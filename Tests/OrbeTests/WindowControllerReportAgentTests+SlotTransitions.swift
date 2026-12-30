@@ -38,7 +38,9 @@ extension WindowControllerReportAgentTests {
   }
 
   private func listTabRow(_ wc: WindowController, tabId: Int) -> [String: Any]? {
-    (try? wc.controlListTabs(workspaceId: nil).get())?.first { $0["tabId"] as? Int == tabId }
+    (try? wc.session.controlListTabs(workspaceId: nil).get())?.first {
+      $0["tabId"] as? Int == tabId
+    }
   }
 
   private func snapshotAgent(_ tab: WorkspaceTab) -> AgentSession? { tab.tabState().agent }

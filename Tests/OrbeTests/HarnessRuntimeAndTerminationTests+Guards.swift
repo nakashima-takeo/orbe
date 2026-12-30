@@ -58,12 +58,12 @@ extension HarnessRuntimeAndTerminationTests {
     ])
     defer { wc.finalizeHarnessForTermination() }
 
-    ControlServer.shared.start(target: wc)
+    ControlServer.shared.start(wc)
     ControlServer.shared.queue.sync {}
     defer { ControlServer.shared.stop() }
     let path = ControlServer.shared.socketPath
     XCTAssertFalse(path.isEmpty)
-    XCTAssertTrue(ControlServer.shared.target === wc)
+    XCTAssertTrue(ControlServer.shared.target === wc.session)
 
     let delegate = AppDelegate.failingOnConfirmation()
     var replies: [Bool] = []
@@ -182,7 +182,8 @@ extension HarnessRuntimeAndTerminationTests {
       "終了ガード中は restoreDormantTab が nil を返す")
     XCTAssertTrue(wc.workspaces[0].tabs.isEmpty)
 
-    let restoreResult = wc.controlRestoreSessions(sessionIds: ["term-guard-1"], openedByJob: false)
+    let restoreResult = wc.session.controlRestoreSessions(
+      sessionIds: ["term-guard-1"], openedByJob: false)
     if case .failure(let error) = restoreResult {
       XCTAssertEqual(error.code, ControlServer.applicationTerminating.code)
       XCTAssertEqual(error.message, ControlServer.applicationTerminating.message)

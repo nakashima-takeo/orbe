@@ -111,7 +111,9 @@ final class HarnessCLIProcessTests: OrbeTestCase {
   func testWorkspaceFlagTargetsTheNamedBackgroundWorkspace() throws {
     let control = try startControlProcess()
     let background = try XCTUnwrap(
-      control.target.controlListWorkspaces().first { $0["name"] as? String == "background" }?["id"]
+      control.target.session.controlListWorkspaces().first {
+        $0["name"] as? String == "background"
+      }?["id"]
         as? String)
 
     XCTAssertEqual(

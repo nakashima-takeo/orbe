@@ -56,7 +56,8 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
       ])
     try JSONEncoder().encode(file).write(to: workspacesFile())
     let wc = WindowController()
-    _ = wc.controlActivateWorkspace(workspaceId: try XCTUnwrap(wc.regularWorkspaces.last).id)
+    _ = wc.session.controlActivateWorkspace(
+      workspaceId: try XCTUnwrap(wc.regularWorkspaces.last).id)
     XCTAssertTrue(wc.regularWorkspaces.allSatisfy(\.activated), "前提: どちらも activate 済み")
     let tabs = try wc.regularWorkspaces.map {
       try XCTUnwrap($0.tabs.first)

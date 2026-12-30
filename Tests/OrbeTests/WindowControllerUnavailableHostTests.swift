@@ -29,7 +29,7 @@ final class WindowControllerUnavailableHostTests: OrbeTestCase {
     let link = TerminalHostLink(paths, answerLimit: answerLimit, launch: launch)
     let terminals = HostTerminals(paths, link: link)
     let wc = WindowController(window: OrbeWindowFake(), terminals: terminals)
-    _ = try wc.controlConfigSet(
+    _ = try wc.session.controlConfigSet(
       key: "agent-command-claude", value: "/bin/cat", scope: "global", workspaceId: nil
     ).get()
     return (wc, terminals)

@@ -32,7 +32,7 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
     let closedTabId: Int = try autoreleasepool {
       let opened = try XCTUnwrap(
         wc.openHarnessTab(workspaceIndex: 0, cwd: TestScratch.caseDir.path, selects: true))
-      let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+      let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
       let body = try XCTUnwrap(tab.harnessBody)
       let host = try XCTUnwrap(wc.harnessHost(of: tab))
       let model = try XCTUnwrap(host.streamModel)

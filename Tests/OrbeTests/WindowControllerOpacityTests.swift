@@ -90,7 +90,7 @@ final class WindowControllerOpacityTests: OrbeTestCase {
       guiConfContent(), "font-size = 30\n" + constLines,
       "切替でも再適用——上書きを持つ元 WS の 30 へ生成 conf が戻る")
 
-    _ = wc.controlFocusTab(tabId: otherTab.id)
+    _ = wc.session.controlFocusTab(tabId: otherTab.id)
     XCTAssertEqual(
       guiConfContent(), "font-size = 12\n" + constLines,
       "別の WS のタブへ移っても再適用——移り先の 12 へ生成 conf が戻る")

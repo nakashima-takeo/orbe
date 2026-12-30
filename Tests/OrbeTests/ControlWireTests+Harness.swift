@@ -32,7 +32,6 @@ extension ControlWireTests {
       ("send_text", ["tabId": hid, "text": "ls"]),
       ("send_key", ["tabId": hid, "key": "enter"]),
       ("prompt_agent", ["tabId": hid, "text": "hello", "timeoutMs": 5000]),
-      ("completion_accept", ["tabId": hid]),
     ]
     for (i, item) in cases.enumerated() {
       let res = w.request(id: i + 1, method: item.method, params: item.params)
@@ -75,31 +74,10 @@ extension ControlWireTests {
       let res = w.request(id: i + 1, method: item.method, params: item.params)
       assertError(res, code: -32602, item.label)
     }
-
-    w.teardown()
-    let noWindow = startWireWithoutTarget()
-    let res = noWindow.request(id: 99, method: "completion_accept", params: ["tabId": hid])
-    assertError(res, code: -32004, message: "tab not found", "completion_accept 未接続")
-  }
-
-  func testSilentCompletionVerbsIgnoreHarnessTabWithoutResponse() {
-    let fake = FakeControlTarget()
-    let hid = fake.harnessTabId
-    let w = startWire(target: fake)
-
-    w.send([
-      "jsonrpc": "2.0", "id": 1, "method": "completion_update",
-      "params": ["tabId": hid, "buffer": "git ", "cursor": 4],
-    ])
-    w.send([
-      "jsonrpc": "2.0", "id": 2, "method": "completion_end",
-      "params": ["tabId": hid],
-    ])
-    w.barrier()
   }
 
   private func enqueueInflightSpawn(target: FakeControlTarget) -> Int32 {
-    ControlServer.shared.target = target
+    ControlServer.shared.connect(target)
     var fds: [Int32] = [-1, -1]
     XCTAssertEqual(socketpair(AF_UNIX, SOCK_STREAM, 0, &fds), 0)
     var on: Int32 = 1
@@ -126,13 +104,15 @@ extension ControlWireTests {
   }
 
   func testControlServerStopClearsTargetAndDropsInflightMainQueueRPC() {
-    defer { ControlServer.shared.target = nil }
+    defer { ControlServer.shared.connect(nil) }
 
     let stoppedFake = FakeControlTarget()
     let stoppedFD = enqueueInflightSpawn(target: stoppedFake)
     defer { Darwin.close(stoppedFD) }
     ControlServer.shared.stop()
     XCTAssertNil(ControlServer.shared.target, "stop() が target を同期で nil 解除する")
+    XCTAssertNil(ControlServer.shared.harness)
+    XCTAssertNil(ControlServer.shared.screen)
     nextTurn()
     XCTAssertTrue(stoppedFake.spawns.isEmpty, "stop() 前に main へ積まれた RPC は実行されない")
 
@@ -158,7 +138,7 @@ extension ControlWireTests {
     }
 
     let fake = FakeControlTarget()
-    server.start(target: fake)
+    server.start(fake)
     server.queue.sync {}
     XCTAssertEqual(server.socketPath, path)
     XCTAssertTrue(FileManager.default.fileExists(atPath: path), "start 後にソケットが作られる")
@@ -176,7 +156,7 @@ extension ControlWireTests {
       "所有権消費後の 2 回目 stop() は後継インスタンスのソケットを削除しない")
     unlink(path)
 
-    server.start(target: fake)
+    server.start(fake)
     server.queue.sync {}
     XCTAssertEqual(server.socketPath, path)
     XCTAssertTrue(FileManager.default.fileExists(atPath: path))

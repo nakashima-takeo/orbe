@@ -126,7 +126,7 @@ final class WindowControllerFacesTests: OrbeTestCase {
     XCTAssertTrue(wc.window.firstResponder === wc.surfaceView(of: tab))
 
     reopen()
-    _ = wc.controlFocusTab(tabId: tab.id)
+    _ = wc.session.controlFocusTab(tabId: tab.id)
     XCTAssertFalse(wc.faces(of: tab.group).view.isEditorOpen, "今のタブへの focus_tab で閉じる")
     XCTAssertTrue(wc.window.firstResponder === wc.surfaceView(of: tab))
   }

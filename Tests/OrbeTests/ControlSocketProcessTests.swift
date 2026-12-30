@@ -15,7 +15,7 @@ final class ControlSocketProcessTests: OrbeTestCase {
     in directory: URL, target: FakeControlTarget = FakeControlTarget()
   ) -> Instance {
     let server = ControlServer(stateDir: directory)
-    server.start(target: target)
+    server.start(target)
     server.queue.sync {}
     addTeardownBlock { server.stop() }
     XCTAssertTrue(FileManager.default.fileExists(atPath: server.socketPath))

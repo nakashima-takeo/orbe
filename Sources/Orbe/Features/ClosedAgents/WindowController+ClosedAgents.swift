@@ -45,7 +45,7 @@ extension WindowController {
       if let existing = store.allTabs().first(where: {
         $0.tab.terminalBody?.agentSlot.session?.sessionId == sessionId
       })?.tab {
-        _ = controlFocusTab(tabId: existing.id)
+        session.select(existing)
         dismissPalette()
         return
       }
@@ -64,7 +64,7 @@ extension WindowController {
       dismissPalette()
     case .harness(let conversationId, _):
       if let existing = store.tab(forHarnessConversationId: conversationId) {
-        _ = controlFocusTab(tabId: existing.id)
+        session.select(existing)
         dismissPalette()
         return
       }

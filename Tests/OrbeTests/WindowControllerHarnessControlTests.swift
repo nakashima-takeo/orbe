@@ -76,7 +76,7 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
       ])
     defer { wc.finalizeHarnessForTermination() }
 
-    let rows = try wc.controlListTabs(workspaceId: nil).get()
+    let rows = try wc.session.controlListTabs(workspaceId: nil).get()
     let frontHarness = try XCTUnwrap(rows.first { ($0["kind"] as? String) == "harness" })
     XCTAssertEqual(frontHarness["title"] as? String, "仕様検討", "explicitTitle でなく conversationTitle")
     XCTAssertEqual(frontHarness["agentState"] as? String, "working", "再開接続試行中のハーネスは working を投影する")
@@ -89,7 +89,7 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
     let frontTerm = rows[1]
     XCTAssertEqual(frontTerm["kind"] as? String, "terminal")
 
-    let wsRows = wc.controlListWorkspaces()
+    let wsRows = wc.session.controlListWorkspaces()
     let frontRow = try XCTUnwrap(wsRows.first { ($0["name"] as? String) == "front" })
     XCTAssertEqual(frontRow["dormantAgentCount"] as? Int, 0, "選択中で起床済みのハーネスは休眠に数えない")
     let bgRow = try XCTUnwrap(wsRows.first { ($0["name"] as? String) == "bg" })
@@ -97,7 +97,7 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
     XCTAssertEqual(bgRow["dormantAgentCount"] as? Int, 2, "dormantAgentCount に休眠ハーネスも含める")
 
     let bgWs = try XCTUnwrap(wc.workspaces.first { $0.name == "bg" })
-    let activated = try XCTUnwrap(wc.controlActivateWorkspace(workspaceId: bgWs.id))
+    let activated = try XCTUnwrap(wc.session.controlActivateWorkspace(workspaceId: bgWs.id))
     XCTAssertEqual(activated.tabIds, bgWs.tabs.map(\.id))
     nextTurn()
     XCTAssertFalse(bgWs.tabs[1].activated, "activate_workspace でも隠れハーネスは休眠維持")
@@ -120,7 +120,7 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
 
     let bgTab = wc.workspaces[1].tabs[0]
     let host = try XCTUnwrap(wc.harnessHost(of: bgTab))
-    let result = wc.controlFocusTab(tabId: bgTab.id)
+    let result = wc.session.controlFocusTab(tabId: bgTab.id)
     guard case .success = result else { return XCTFail("\(result)") }
 
     XCTAssertEqual(wc.activeWorkspace, 1)
@@ -208,7 +208,9 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
     ])
     w.barrier()
 
-    guard case .success = wc.controlCloseTab(tabId: tab1Id) else { return XCTFail("close_tab 失敗") }
+    guard case .success = wc.session.controlCloseTab(tabId: tab1Id) else {
+      return XCTFail("close_tab 失敗")
+    }
     XCTAssertNil(wc.window.attachedSheet, "稼働中ハーネスでも close_tab は確認シートを出さない")
     XCTAssertTrue(hub1.isClosing, "同一ターンで同期停止開始される")
     XCTAssertEqual(
@@ -216,7 +218,7 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
       .controlAPI)
     _ = try XCTUnwrap(w.nextResponse())
 
-    guard case .success = wc.controlRemoveWorkspace(workspaceId: ws2.id) else {
+    guard case .success = wc.session.controlRemoveWorkspace(workspaceId: ws2.id) else {
       return XCTFail("remove_workspace 失敗")
     }
     XCTAssertNil(wc.window.attachedSheet, "稼働中ハーネスでも remove_workspace は確認シートを出さない")
@@ -228,15 +230,16 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
 
     wc.beginTerminationGuard()
     assertControlError(
-      wc.controlCloseTab(tabId: remainTabId), code: -32000, message: "application is terminating")
-    assertControlError(wc.controlCloseTab(tabId: 999_999), code: -32004)
-    assertControlError(wc.controlRemoveWorkspace(workspaceId: UUID()), code: -32004)
+      wc.session.controlCloseTab(tabId: remainTabId), code: -32000,
+      message: "application is terminating")
+    assertControlError(wc.session.controlCloseTab(tabId: 999_999), code: -32004)
+    assertControlError(wc.session.controlRemoveWorkspace(workspaceId: UUID()), code: -32004)
     let homeWs = try XCTUnwrap(wc.workspaces.first { $0.id == wc.store.home?.workspaceId })
     assertControlError(
-      wc.controlRemoveWorkspace(workspaceId: homeWs.id), code: -32000,
+      wc.session.controlRemoveWorkspace(workspaceId: homeWs.id), code: -32000,
       message: "application is terminating")
     assertControlError(
-      wc.controlRemoveWorkspace(workspaceId: ws1.id), code: -32000,
+      wc.session.controlRemoveWorkspace(workspaceId: ws1.id), code: -32000,
       message: "application is terminating")
   }
 

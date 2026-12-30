@@ -194,7 +194,7 @@ extension HarnessLaunchAndFirstInputTests {
 
     let first = try XCTUnwrap(
       wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: "first"))
-    let tab1 = try XCTUnwrap(wc.controlResolveTab(first.tabId))
+    let tab1 = try XCTUnwrap(wc.session.controlResolveTab(first.tabId))
     pumpMain(
       until: {
         guard case .live(let hub) = tab1.harnessBody?.binding else { return false }
@@ -204,7 +204,7 @@ extension HarnessLaunchAndFirstInputTests {
 
     let second = try XCTUnwrap(
       wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: "second"))
-    let tab2 = try XCTUnwrap(wc.controlResolveTab(second.tabId))
+    let tab2 = try XCTUnwrap(wc.session.controlResolveTab(second.tabId))
     pumpMain(
       until: {
         guard case .live(let hub) = tab2.harnessBody?.binding else { return false }

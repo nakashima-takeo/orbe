@@ -299,7 +299,7 @@ final class HarnessTabRestoreTests: OrbeTestCase {
     let id3 = UUID()
     let bgOpened = try XCTUnwrap(
       wc.openHarnessTab(workspaceIndex: 1, cwd: dir, conversationId: id1, selects: true))
-    let bgTab = try XCTUnwrap(wc.controlResolveTab(bgOpened.tabId))
+    let bgTab = try XCTUnwrap(wc.session.controlResolveTab(bgOpened.tabId))
     XCTAssertTrue(bgTab.activated, "新規ハーネスタブは背景 WS でも即座に activated になる")
     XCTAssertTrue(wc.store.containsHarnessConversation(id1))
     XCTAssertTrue(wc.store.presentSessionIds.isEmpty, "presentSessionIds にハーネスを含めない")

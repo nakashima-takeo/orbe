@@ -1,7 +1,7 @@
 ---
 title: 制御 API（外部 → Orbe）
 description: Unix socket 上の JSON-RPC でタブ/workspace/エージェント/ハーネス/カレンダー/ジョブを操作する out-of-band 制御チャネルと、イベント履歴（seq）・待機・MCP ブリッジ・ツール群・対象になるタブの境界
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # 制御 API（外部 → Orbe）
@@ -30,6 +30,21 @@ Orbe 自身が公開し、現在も所有するソケットのパスだけを `O
 
 接続 fd は accept 後に非ブロッキング化し、I/O がキューをブロックしない——詰まった 1 接続が accept・他接続・event 配信・timeout を巻き添えにしないため。送信は per-connection 出力バッファ経由で、書込不可は書込可能まで待機・EINTR はリトライ・EPIPE 等は切断。出力滞留が 8 MiB を超えた接続と、改行が来ないまま受信の 1 行が 8 MiB を超えた接続は切断する（メモリ枯渇防止）。受信の上限を送信に揃えるのは、大きな応答で受け取った内容を、そのまま要求に入れて送り返せるようにするため。
 
+### 要求に答えるもの
+
+タブ・workspace・端末・エージェント・設定の要求には、[`SessionController`](../platform/workspace.md) が答える。ウィンドウが無くても、これらを操作できるようにするため。ウィンドウが無いと失敗するのは、次の動詞だけ。
+
+- 画面に出す動詞: `open_file`・`open_diff`・`completion_*`。
+- ハーネスの動詞: `harness_*`・`job_open_conversation`。
+
+ウィンドウが無い間、この 2 種類は `-32000 "no window"` で失敗する。ただし、`completion_update` と `completion_end` は、応答せずに捨てる。[画面を閉じている](../terminal/core.md#画面を閉じる開く)間は、ウィンドウが隠れているだけなので、この 2 種類は成功する。`open_file` と `open_diff` で開いたものは、次に画面を開いたときに出る。
+
+ほかの動詞は、ウィンドウが無くても成功する。ただし、ウィンドウが無い間は、次のことを行わない。
+
+- `config_set` の値を、見た目と端末に反映すること。値は保存し、次に起動した Orbe が、ウィンドウを作るときに反映する。
+- `close_tab` と `remove_workspace` で消えるハーネスのタブの会話に、閉鎖を記録すること。その会話は、[閉じたエージェント](../palette/closed-agents.md)の一覧に出ない。
+- `remove_workspace` と `set_workspace_root` の結果を、ジョブに伝えること。削除した workspace のジョブは残る。
+
 ### 見えていない間の応答
 
 Orbe が見えていない間も、応答の速さは使用中と変わらない。しばらく使っていなかった後の、最初の要求も同じ。画面をロックした Mac でも、`orb`・MCP・エージェント・ジョブが Orbe に待たされずに進めるようにするため。
@@ -51,7 +66,7 @@ macOS は、ウィンドウもメニューバーの項目も見えていない�
 - `-32004` 宛先（tab / workspace / ジョブ / 優先順の候補など）が見つからない。宛先 ID を解決へ直に渡すメソッド（`get_tab_text` / `send_text` / `send_key` / `completion_accept`）は `tabId` の欠落もここに落ちる（型の違う `tabId` は、ほかの引数と同じく `-32602`）。
 - `-32009` 書き換えの元にした版が、今の版と違うか、書き換えるものが無い。何も変えず、文言に今の版か、無いことを添える（対処は、読み直して、直して、送り直す。引数の誤りの `-32602` とも、今の状態ではできない `-32000` とも分ける）。
 - `-32006` `wait_for_event` の `after` が履歴の保持範囲より古い（対処は seq を取り直す。呼び出し側のバグである `-32602` と分ける）。
-- `-32000` 実行できない（ウィンドウ未接続・spawn 失敗・端末専用動詞のハーネスタブ宛呼び出し `tab is not a terminal`・アプリ終了確定後の `target` 層 `close_tab` / `remove_workspace` / `restore_sessions` / `harness_plugin_set` / `harness_priority_set` / `harness_priority_note_set` / `harness_trust_revoke` `application is terminating`〔終了確定直後に `ControlServer` を即時停止して新規受付停止・既存接続切断・`target` 解除を行うため、`target` 層の防御契約〕・ハーネス設定 DB 利用不可〔`harness_status` を除く `harness_*` 動詞〕・消せない workspace の削除・Home の root 変更・`prompt_agent` の busy / つなぎ直しの途中 / 入力を受けない端末 / シェルの起動前・端末を起動できない間の `spawn` / `spawn_agent` / `resume_agent`・`get_tab_text` の文字が届かない・ready 待ち中のエージェント消滅・[ジョブの動詞](#ジョブの登録と確認の動詞)でのジョブ DB 利用不可と、今の状態ではできない操作）。
+- `-32000` 実行できない（ウィンドウが無い間の、[ウィンドウが要る動詞](#要求に答えるもの)の呼び出し・spawn 失敗・端末専用動詞のハーネスタブ宛呼び出し `tab is not a terminal`・アプリ終了確定後の `close_tab` / `remove_workspace` / `restore_sessions` / `harness_plugin_set` / `harness_priority_set` / `harness_priority_note_set` / `harness_trust_revoke` `application is terminating`〔終了確定直後に `ControlServer` を即時停止して新規受付停止・既存接続切断・受け手の解除を行うため、受け手の側の防御契約〕・ハーネス設定 DB 利用不可〔`harness_status` を除く `harness_*` 動詞〕・消せない workspace の削除・Home の root 変更・`prompt_agent` の busy / つなぎ直しの途中 / 入力を受けない端末 / シェルの起動前・端末を起動できない間の `spawn` / `spawn_agent` / `resume_agent`・`get_tab_text` の文字が届かない・ready 待ち中のエージェント消滅・[ジョブの動詞](#ジョブの登録と確認の動詞)でのジョブ DB 利用不可と、今の状態ではできない操作）。
 
 無応答契約を持つのは `completion_update` / `completion_end` の 2 つだけで、他は必ず 1 行応答を返す——読めない行にも返すことで、クライアントが応答待ちでハングしない。無応答の 2 つは、拒否すべき要求（知らない鍵・型違い・オブジェクトでない params・知らない鍵を持つ封筒）を何もせずに捨てる。
 
@@ -164,12 +179,12 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 - `create_workspace {name, rootPath?}` → `{workspaceId, name, rootPath}` … `name` 空（trim 後）は `-32602`。`rootPath` は実在するフォルダの絶対パスで（[引数の照らし](#引数の照らし)）、省略はホームディレクトリ。端末ホストにつながっていない間も成功する。開くのはコマンドを持たないタブだけで、つながった後に起動するため。socket 専用。
 - `rename_workspace {workspaceId, name}` … 未知 id は `-32004`、`name` 空は `-32602`。socket 専用。
 - `set_workspace_root {workspaceId, rootPath}` … `rootPath` は実在するフォルダの絶対パス（[引数の照らし](#引数の照らし)）。`rootPath` を確かめた後は GUI パレットのディレクトリ変更と同一経路（アクティブなら chrome 即時更新・永続化）。未知 id は `-32004`、[Home](../platform/workspace.md#home) は `-32000`。socket 専用。
-- `remove_workspace {workspaceId}` … 未知 id は `-32004`。終了確定直後に `ControlServer` を即時停止（新規受付停止・既存接続切断・`target` 解除）し、`target` 層でも終了確定後は `-32000 "application is terminating"` で拒否する。Home と最後の通常 workspace は削除不可で `-32000`（理由はメッセージで分かる。可否は [workspace](../platform/workspace.md#home) の判断に従う）。配下にハーネスタブがある場合は確認を挟まず全件へ同期停止開始と閉鎖記録を行う。その workspace のジョブも、確認を挟まずに、動いている実行を中断して、履歴ごと消す（→ [jobs](../platform/jobs.md#workspace-とジョブを削除したとき)）。socket 専用。
+- `remove_workspace {workspaceId}` … 未知 id は `-32004`。終了確定直後に `ControlServer` を即時停止（新規受付停止・既存接続切断・受け手の解除）し、受け手の側でも終了確定後は `-32000 "application is terminating"` で拒否する。Home と最後の通常 workspace は削除不可で `-32000`（理由はメッセージで分かる。可否は [workspace](../platform/workspace.md#home) の判断に従う）。配下にハーネスタブがある場合は確認を挟まず全件へ同期停止開始と閉鎖記録を行う。その workspace のジョブも、確認を挟まずに、動いている実行を中断して、履歴ごと消す（→ [jobs](../platform/jobs.md#workspace-とジョブを削除したとき)）。socket 専用。
 - `focus_tab {tabId}` … そのタブを選択して、エディターを開いていれば閉じ、そのタブの面（端末は surface、ハーネスはホスト面。休眠ハーネスタブは会話 DB へ再結合）へフォーカスを移す（→ [chrome/layout](../chrome/layout.md) のフォーカス）。別 workspace のタブなら activate を伴う（手元 Mac のアクティブ workspace も切り替わる。途中の workspace は描かない）。前面にパレットなどのオーバーレイが開いている間は、選択とエディターの開閉だけが替わってオーバーレイは開いたまま残り、フォーカスはオーバーレイを閉じたときに移る——人がパレットに打っている文字や esc・↵ を、移り先の端末やエージェントへ届けないため（`open_file` / `open_diff` も同じ）。タブに結び付くオーバーレイ（「＋」のメニューと、ハーネスのカード直結ポップオーバー）だけは、結び付いたタブが見えなくなると閉じ、フォーカスは移り先へ着く。冪等。未知 tab は `-32004`。socket 専用。
 - `open_file {tabId, path}` … そのタブの連のエディター（同じ worktree のタブが共有する → [editor/faces](../editor/faces.md)）でファイルを開いて Files の画面を選び（→ [editor/code](../editor/code.md)・[editor/shell](../editor/shell.md) の画面と本体）、タブを選び、エディターを開いて本体へフォーカスを移す（整形できる文書は、既に開いていなければ整形表示で開く → [editor/rendered](../editor/rendered.md#見せ方)。別 workspace のタブなら activate を伴う）。人がその文書を選ぶか、再起動で復元するまでは、文書に書かれた外部の画像を、押されない限り取得しない（→ [editor/rendered](../editor/rendered.md#開いた後に増えた画像)）。再起動の後、まだ表示していない連のタブを指定して呼ぶと、連の文書も復元される。`path` が保存されていた一覧に在れば、そのときの本文に書かれた画像を取得する。`path` は絶対か、`~` 展開の上でタブの実効 cwd からの相対——symlink は実体へ解く（別の綴りで開いても同じ文書、保存も実体へ届く）。休眠ハーネスタブ宛では、検証前に読み取り専用で会話 DB から正本 `cwd` を参照し（DB 利用不可・破損・未発見時はキャッシュ `cwd` へフォールバック）、検証通過後に再結合・正本連収束を行ってから正本連のエディターで開く（失敗時は休眠状態・連・画面・保存予約・再開接続を変更しない）。既に開いているファイルは今の文書にするだけ。開いた文書は普通の文書として開いている文書の列に入り（既に仮の文書として開いていれば普通の文書に変わる——人の次のクリックが入れ替えない）、連の根の下なら Files の画面の左の列のエクスプローラーがその祖先を開いて選択表示する（→ [editor/shell](../editor/shell.md)）。未知 tab は `-32004`、`path` 欠落・空は `-32602`、読めない・UTF-8 でないファイルと、Metal の装置が取れずテキスト面を作れない環境では `-32000`（それぞれ `cannot read: <path>`・`not UTF-8: <path>`・`no Metal device: <path>`。面は変わらない）。socket 専用。
 - `open_diff {tabId, path, kind}` … そのタブの連のエディターで diff を Changes の変更タブの個別の diff として開き、Changes の画面を選ぶ（グラフタブを出していれば変更タブへ切り替わる。→ [editor/diff](../editor/diff.md)。エージェントが人に変更を見せる入口）。`kind` は `workingTree`（index の版 ↔ 作業ツリーの文書）か `staged`（HEAD の版 ↔ index の版）。`path` は `open_file` と同じ解き方（絶対か、`~` 展開の上でタブの実効 cwd からの相対）で、それを含む worktree の根と根からの相対パスにする（親ごと消えたファイルも、実在する祖先まで解いて根と比べる）——ファイル自体の symlink は解かない（diff は git の座標の上のもので、作業ツリーのパスがシンボリックリンクなら diff は「表示できない」の一文になる）。各パス成分の先頭にある `U+FEFF` は名前の一部として保持する。休眠ハーネスタブ宛では、`open_file` と同じく検証前に読み取り専用で会話 DB の正本 `cwd` とその worktree 根を参照し（DB 利用不可・破損・未発見時はキャッシュ `cwd` へフォールバック）、検証通過後に再結合・正本連収束を行ってから正本連のエディターで開く（失敗時は休眠状態・連・画面・保存予約・再開接続を変更しない）。`open_file` と同じく、タブを選び、エディターを開いて diff の本体へフォーカスを移し、左の列のソース管理の一覧でその行を選択表示する（行がまだ一覧に無ければ、行ができたときに。行が無ければ選択を外す）。同じ path と kind が既に開いていれば開き直さない（位置は保つ）。保持している一覧は、そのファイルの戻り先と一致すればキャッシュとして残し、違えば手放す（戻り先は固定しない → [editor/diff](../editor/diff.md#一覧の種類)）。見せた diff は、人が左の列で別の行を選べば入れ替わる。新しく開いた diff は、監視の知らせより先に呼ばれても（ファイルを書いた・`git add` した直後）、開いた時点の中身に追いついてから最初の変更へ送る。バイナリ・UTF-8 でない・読めない・競合中・git から取れないファイルと、サブモジュールとして見せられないディレクトリ（`workingTree` のとき）と、両側とも無いパス（`workingTree` なら index にも作業ツリーにも無い、`staged` なら HEAD にも index にも無い——タブの cwd からの解き方のずれや typo）でも diff は開く（本体に理由の一文。応答は `{ok:true}` のまま）。未知 tab は `-32004`、`tabId`・`path` の欠落・空と `kind` の欠落・未知の値に加えて、NUL を含む `path`（`invalid path: must not contain NUL`。タブ解決より前に拒否する）およびタブの worktree に属することを確認した後の相対パスに `.git` 成分（大文字小文字を区別しない）を含む場合（`invalid path: <相対パス>`）は `-32602`、git 管理外のパス（`not in a git worktree: <path>`）と、タブの worktree の外のパス（それを含む worktree の根がタブの連の根と違う。`not in the tab's worktree: <path>`）と、Metal の装置が取れない環境（`no Metal device: <path>`）は `-32000`（どれも画面は変わらない）。socket 専用。
-- `close_tab {tabId}` … GUI（Cmd+W）と同一のカスケード——アクティブ workspace の最後のタブを閉じても、0 タブの空状態でアクティブに残る（ウィンドウは閉じない）。連の最後のタブを閉じるときは、その連のエディターの未保存の文書を確認せず黙って捨てる（無人の操作に確認は出せない → [editor/shell](../editor/shell.md)。連にほかのタブが残るなら、エディターは残る）。ハーネスタブでは [Stash](../agent/harness-stream.md#stash) の編集を確定する。ジョブが保持する会話はタブだけを閉じ、ジョブの実行を継続する。ほかの会話は同期して閉鎖を記録した後、停止処理を開始する。発言済みの会話とジョブが保持する会話には Stash と入力欄の書きかけを残し、未発言の通常のタブでは両方を削除する。`remove_workspace` でも[同じ保存規則](../platform/persistence.md#送信前の文)を適用する。応答の `seq` より前にタブが消える（応答直後の `list_tabs` に出ない）。未知 tab は `-32004`。終了確定直後に `ControlServer` を即時停止（新規受付停止・既存接続切断・`target` 解除）し、`target` 層でも終了確定後は `-32000 "application is terminating"` で拒否する。socket 専用。
-- `session_log {since?, until?, limit?, sessionId?}` → `{events:[…], truncated}` … [寿命ログ](../platform/session-log.md)の生イベント列を、記録した順で返す（`ts` の順とは限らない → [ファイル](../platform/session-log.md#ファイル)）。各要素は `ts`（UTC・ミリ秒・`Z`）・`event`（`opened` / `closed`）・`workspace{name, rootPath}`・`cwd`・`agent{command, sessionId}`、`closed` はさらに `origin`（`agent` / `gesture` / `process` / `controlAPI` / `unresolved`）と任意の `reason`・`title`。`since` / `until` は閉区間の ISO 8601、`limit` は既定 1000・上限 10000 で、超えたら、先に記録した行から落として `truncated: true`。派生（閉じたまま戻っていないもの・時刻 T に生きていた集合）はこの API では作らず呼び出し側が組む——「戻っていない」は、`sessionId` ごとに最後に記録したイベントが `closed` で `list_tabs` の `agentSessionId` に無いもの。ウィンドウ未接続でも答え、ファイル不在は空の成功。型違い・ISO として読めない値・値域外・JSON の真偽値を数として渡した `limit` は `-32602`。
+- `close_tab {tabId}` … GUI（Cmd+W）と同一のカスケード——アクティブ workspace の最後のタブを閉じても、0 タブの空状態でアクティブに残る（ウィンドウは閉じない）。連の最後のタブを閉じるときは、その連のエディターの未保存の文書を確認せず黙って捨てる（無人の操作に確認は出せない → [editor/shell](../editor/shell.md)。連にほかのタブが残るなら、エディターは残る）。ハーネスタブでは [Stash](../agent/harness-stream.md#stash) の編集を確定する。ジョブが保持する会話はタブだけを閉じ、ジョブの実行を継続する。ほかの会話は同期して閉鎖を記録した後、停止処理を開始する。発言済みの会話とジョブが保持する会話には Stash と入力欄の書きかけを残し、未発言の通常のタブでは両方を削除する。`remove_workspace` でも[同じ保存規則](../platform/persistence.md#送信前の文)を適用する。応答の `seq` より前にタブが消える（応答直後の `list_tabs` に出ない）。未知 tab は `-32004`。終了確定直後に `ControlServer` を即時停止（新規受付停止・既存接続切断・受け手の解除）し、受け手の側でも終了確定後は `-32000 "application is terminating"` で拒否する。socket 専用。
+- `session_log {since?, until?, limit?, sessionId?}` → `{events:[…], truncated}` … [寿命ログ](../platform/session-log.md)の生イベント列を、記録した順で返す（`ts` の順とは限らない → [ファイル](../platform/session-log.md#ファイル)）。各要素は `ts`（UTC・ミリ秒・`Z`）・`event`（`opened` / `closed`）・`workspace{name, rootPath}`・`cwd`・`agent{command, sessionId}`、`closed` はさらに `origin`（`agent` / `gesture` / `process` / `controlAPI` / `unresolved`）と任意の `reason`・`title`。`since` / `until` は閉区間の ISO 8601、`limit` は既定 1000・上限 10000 で、超えたら、先に記録した行から落として `truncated: true`。派生（閉じたまま戻っていないもの・時刻 T に生きていた集合）はこの API では作らず呼び出し側が組む——「戻っていない」は、`sessionId` ごとに最後に記録したイベントが `closed` で `list_tabs` の `agentSessionId` に無いもの。ファイル不在は空の成功。型違い・ISO として読めない値・値域外・JSON の真偽値を数として渡した `limit` は `-32602`。
 - `restore_sessions {sessionIds}` → `{results:[{sessionId, status, workspaceId?, tabId?}]}` … 閉じたセッションを休眠チケットとして戻す（[寿命ログ](../platform/session-log.md)）。id ごとに、ログに最後に記録したイベントを引き、無ければ `unknown`、既に同じ id のタブ（live／休眠）があれば `already-present`、それ以外は所属 workspace（rootPath 照合。無ければログの名前・rootPath で作る）にチケットを足して `restored`（位置は[新しいタブと同じ](../chrome/chrome.md#タブの並びと新しいタブの位置)）。起動も選択も前面化もしない——起床は [layout](../chrome/layout.md) の規律に従う（アクティブ workspace に足した分は次の選択操作で、起動していないほかのタブと順次起き、背景 workspace の分はその workspace のアクティブ化で起きる）。ただしアクティブ workspace が空表示だったときだけは、見えないタブを作らないよう、足したタブを選んで見せる（そのタブはそこで起きる）。部分成功は成功、冪等。`sessionIds` は非空・上限 100・各 id は `resume_agent` と同じ[セッション ID の規則](../agent/launch.md#会話の再開の組み立て)に従い、違反は `-32602`。多数を一度に戻す入口はこれ（GUI の ⇧⌘T は 1 件ずつ）。終了確定後は `-32000 "application is terminating"` で拒否する。
 - `quit_for_update {}` → `{accepted}` … [更新のための終了](../platform/update.md#更新のための終了)を頼む。確認があれば、人が答えてから応答する。`accepted` は、終了へ進むとき `true`、取り消されたとき `false`。ほかの終了の確認か処理が進んでいるとき、先に受けた `quit_for_update` に応答していないとき、アプリ全体の操作を止める確認の画面が出ているときは、確認を出さず、待たせずに `false` を返す。応答が無いまま接続が切れたら、ほかの終了が先に確定している。
 - `prompt_agent {tabId, text, timeoutMs?}` → `{state, message?, failed?, seq}` / `{timedOut:true, seq}` … エージェントに問うて答えを待つ高水準動詞。テキストを送って enter を押し、**その送信より後**で最初にターンが止まる `agent_state`（`done` / `waiting` / `clear`）で返す。`clear` は、セッションが終わったか、codex・agy が終了か一時停止でシェルに戻ったことを表す。`message` はその遷移の文言（done なら最終応答。waiting なら質問文か、何の承認かを示す文言。無ければキー欠落）、`failed` は失敗したターンの印（[イベント](#イベントと履歴seq)と同じ）、`seq` はそのイベントの seq。利用側は seq を扱わない——送信が引き起こす遷移は制御キューの FIFO により待機より後に積まれるので、送信直後に済んだ遷移も取りこぼさない。
@@ -178,7 +193,7 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
   - [追いついていない](../terminal/core.md#動いている端末へのつなぎ直し)端末は `-32000 "tab reconnecting (agent state not up to date; retry in a moment)"` で何も送らない——エージェントの状態が古く、`waiting` を見落とすことがあるため。少し待って呼び直せば通る。`send_text` / `send_key` は状態を見ないので、断らない。
   - 入力を受けない端末（起動していないタブ・[入力を受けない状態](../terminal/core.md#端末の状態)・シェルが終わった後）は `-32000 "tab not mounted"`——send が no-op なので黙って時間切れまで待つ形を作らない。起動を頼んで、その応答が届いていない端末は `-32000 "tab starting (shell not running yet; retry in a moment)"`——起動に失敗すると、待たせた入力は届かないため。未知 tab は `-32004`。待機中にそのタブが消えたら `-32004 "tab closed"`（タブ消滅はエージェントの状態ではないので `state` に混ぜない）。`timeoutMs` 既定 1 時間・上限 24 時間・不正は送る前に `-32602`。
 - `wait_for_event {tabId?, kinds?, value?, after?, timeoutMs?}` → `{event, seq}` / `{timedOut:true, seq}` … 状態変化を待つ低水準の口。`kinds` ⊆ {agent_state, title, pwd, tab_closed}、`value` は kind 固有値の完全一致、`after` は「この seq より後」（0 可）。`after` を渡すと保持中の履歴を seq 昇順に見て、フィルタ一致が既にあれば**待たずにそのイベント**（最初の一致）で返し、無ければ待つ——`list_tabs` や書き込み応答の `seq` を `after` に渡せば、snapshot と待機の隙間に済んだ変化を取りこぼさず、前ターンの古いイベントも掴まない。`after` を省くと登録後のイベントだけで起きる。1 接続に複数の待機を張れ、応答は各リクエストの `id` で返る。**params は待機を張る前に検証する**——未知 kind・空 kinds・型違いの tabId / after / value・値域外の timeoutMs は `-32602`、`after` が保持範囲より古ければ `-32006`、最新 seq より大きければ `-32602`（観測しえない値＝呼び出し側のバグ）。黙って通すと「永久に一致せずただ時間切れ」「絞り込みが外れて別タブのイベントを掴む」という、呼び出し側から何も起きなかったのと区別できない形になるため。timeoutMs に上限を置くのも同じ理由で、際限なく大きな値は待機の期限が事実上訪れなくなる。
-- `completion_update` / `completion_end` / `completion_accept` … コマンド補完用（[completion](../palette/completion.md)）。前 2 つは**無応答**で、宛先不在でも、拒否すべき要求でも応答を出さない（打鍵ごとの update が accept fd に行を積まない）。`completion_accept` はウィンドウを問わず、タブが解けなければ `-32004`。読めない行にはエラー行を返すため、accept fd から読める行が accept 応答だけとは限らない——クライアントは `id` で自分の応答を選ぶ（[completion](../palette/completion.md)）。socket 専用。
+- `completion_update` / `completion_end` / `completion_accept` … コマンド補完用（[completion](../palette/completion.md)）。前 2 つは**無応答**で、宛先不在でも、拒否すべき要求でも応答を出さない（打鍵ごとの update が accept fd に行を積まない）。`completion_accept` は、ウィンドウが無ければ `-32000 "no window"`、タブを解決できなければ `-32004`。読めない行にはエラー行を返すため、accept fd から読める行が accept 応答だけとは限らない——クライアントは `id` で自分の応答を選ぶ（[completion](../palette/completion.md)）。socket 専用。
 
 ### ハーネスの拡張と設定の動詞
 
@@ -214,7 +229,7 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 
 ### ジョブの登録と確認の動詞
 
-ジョブ（[jobs](../platform/jobs.md)）の動詞は、ウィンドウではなくジョブ基盤が応える。Orbe の起動直後で、前の Orbe が残したプロセスを止めている間などに呼ぶと、操作できるようになるのを待ってから応える。`job_guide` だけは、ジョブ基盤によらず、すぐに応える。
+ジョブ（[jobs](../platform/jobs.md)）の動詞は、ジョブ基盤が応える。Orbe の起動直後で、前の Orbe が残したプロセスを止めている間などに呼ぶと、操作できるようになるのを待ってから応える。`job_guide` だけは、ジョブ基盤によらず、すぐに応える。
 
 - `calendar_list {calendarId?}` → `{calendars:[{calendarId, version, definition, error?}]}` … 登録したカレンダー。`calendarId` を渡すとその 1 件で、無ければ `-32004`。保存した定義を読めないものも省かず、`error` に理由を、`definition` に保存した JSON を載せる。
 - `calendar_set {definition, version?}` → `{calendarId, version}` … カレンダーの登録と書き換え。
@@ -266,9 +281,9 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 
 端末専用（応答あり）5 動詞の検証順（前段の封筒・未知キー検証の後）は経路別に次のとおり。
 
-- `prompt_agent`: ① 制御キュー上で `tabId`・`text` の必須／型および `timeoutMs` 値域検証（`-32602`）→ ② ウィンドウ接続確認（`-32000 "no window"`）→ ③ タブ存在解決（`-32004`）→ ④ 端末本体要求（`-32000 "tab is not a terminal"`）
-- `get_tab_text` / `send_text` / `send_key`: ① ウィンドウ接続確認（`-32000 "no window"`）→ ② 全引数の型検証（`-32602`）→ ③ タブ存在解決（`-32004`、`tabId` 欠落を含む）→ ④ 残余必須引数／値検証（`-32602`、`send_key` は `key` の値検証を含む）→ ⑤ 端末本体要求（`-32000 "tab is not a terminal"`）
-- `completion_accept`: ① 制御キュー上で全引数の型検証（`-32602`）→ ② タブ存在解決（`-32004`、ウィンドウ未接続時および `tabId` 欠落時を含む）→ ③ 端末本体要求（`-32000 "tab is not a terminal"`）
+- `prompt_agent`: ① 制御キュー上で `tabId`・`text` の必須／型および `timeoutMs` 値域検証（`-32602`）→ ② 終了中でないことの確認（`-32000 "application is terminating"`）→ ③ タブ存在解決（`-32004`）→ ④ 端末本体要求（`-32000 "tab is not a terminal"`）
+- `get_tab_text` / `send_text` / `send_key`: ① 終了中でないことの確認（`-32000 "application is terminating"`）→ ② 全引数の型検証（`-32602`）→ ③ タブ存在解決（`-32004`、`tabId` 欠落を含む）→ ④ 残余必須引数／値検証（`-32602`、`send_key` は `key` の値検証を含む）→ ⑤ 端末本体要求（`-32000 "tab is not a terminal"`）
+- `completion_accept`: ① ウィンドウの確認（`-32000 "no window"`）→ ② 全引数の型検証（`-32602`）→ ③ タブ存在解決（`-32004`、`tabId` 欠落を含む）→ ④ 端末本体要求（`-32000 "tab is not a terminal"`）
 
 `list_workspaces` の `tabCount` / `activated` / `dormantAgentCount` は両形態を含める。`activate_workspace` は全タブ ID を返しつつ隠れハーネスタブは休眠を維持する。`spawn_agent` の起動対象と既定解決は外部 CLI に限定し、`default-agent` が `"harness"` の場合は外部 CLI 先頭へフォールバックする。
 
@@ -307,6 +322,6 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 
 ## 開発検証
 
-制御 API の導通は `swift test` のプロセス境界のテストが担う。テストプロセス内に実 `WindowController` を target とした `ControlServer` を立て、外部プロセスの `orbe-mcp` / `orb` から駆動して assert する。「タブで実際に実行された」ことは、コマンド行の中で 2 つのリテラルに割った目印（`echo L4D""ONE_<id>`）を送り、連結された `L4DONE_<id>` が `get_tab_text` に現れるまでポーリングして見る——連結形はシェルが引用符除去を評価した出力にしか現れないので、プロンプトの描画挙動に依らない。`.app` の起動経路と `AppDelegate` の配線はその外側で、隔離した使い捨てインスタンスを起こす `sandbox-run`（`.claude/skills/`）が同じ形の煙探知を通す。再起動の orchestration も制御 API の外側に置く——socket はアプリと心中するため、自己再起動は循環になる。
+制御 API の導通は `swift test` のプロセス境界のテストが担う。テストプロセス内に、実物の `SessionController` と `WindowController` を受け手とした `ControlServer` を立て、外部プロセスの `orbe-mcp` / `orb` から駆動して assert する。「タブで実際に実行された」ことは、コマンド行の中で 2 つのリテラルに割った目印（`echo L4D""ONE_<id>`）を送り、連結された `L4DONE_<id>` が `get_tab_text` に現れるまでポーリングして見る——連結形はシェルが引用符除去を評価した出力にしか現れないので、プロンプトの描画挙動に依らない。`.app` の起動経路と `AppDelegate` の配線はその外側で、隔離した使い捨てインスタンスを起こす `sandbox-run`（`.claude/skills/`）が同じ形の煙探知を通す。再起動の orchestration も制御 API の外側に置く——socket はアプリと心中するため、自己再起動は循環になる。
 
 CLI は `orbe-mcp`（MCP ブリッジ）・`orb`（ユーザー/AI 向け操作 CLI・[cli](cli.md)）。どちらも `.app` に同梱される。

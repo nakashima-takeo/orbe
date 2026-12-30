@@ -9,7 +9,7 @@ extension JobRunnerTests {
   func serveControl() {
     let target = FakeControlTarget()
     let server = ControlServer.shared
-    server.start(target: target)
+    server.start(target)
     server.queue.sync {}
     server.jobs = runner
     addTeardownBlock {

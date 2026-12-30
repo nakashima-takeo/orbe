@@ -126,7 +126,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
   }
 
   private func startControlServer(for wc: WindowController) -> String {
-    ControlServer.shared.start(target: wc)
+    ControlServer.shared.start(wc)
     ControlServer.shared.queue.sync {}
     let path = ControlServer.shared.socketPath
     assertControlServerAlive(for: wc, at: path)
@@ -137,7 +137,8 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     for wc: WindowController, at path: String, file: StaticString = #filePath, line: UInt = #line
   ) {
     XCTAssertTrue(
-      ControlServer.shared.target === wc, "確認キャンセル時は ControlServer を維持", file: file, line: line)
+      ControlServer.shared.target === wc.session, "確認キャンセル時は ControlServer を維持", file: file,
+      line: line)
     XCTAssertFalse(path.isEmpty, file: file, line: line)
     XCTAssertEqual(ControlServer.shared.socketPath, path, file: file, line: line)
     XCTAssertTrue(FileManager.default.fileExists(atPath: path), file: file, line: line)
