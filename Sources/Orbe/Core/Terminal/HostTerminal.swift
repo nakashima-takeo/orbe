@@ -10,14 +10,12 @@ final class HostTerminal: TabTerminal {
   private var id: TerminalID
   private let terminals: HostTerminals
   private let connection = HostTerminalConnection()
+  private let inputs: TerminalInputQueue
   private var stage = Stage.idle
   private var screen: HostScreen?
   private var surface: GhosttySurface?
-  private var needsScreen = false {
-    didSet { if needsScreen { readsHostScreen = true } }
-  }
-  // 大きさの決まらない surface に VT 形式で戻した画面は、行の位置が端末ホストと違う。
-  private var readsHostScreen = false
+  private var arguments: [[UInt8]] = []
+  private var needsScreen = false
   private var awaitsState = false
   private var wait = HostWait()
   private let textReader: HostTextReader
@@ -25,6 +23,7 @@ final class HostTerminal: TabTerminal {
   init(_ id: TerminalID, in terminals: HostTerminals) {
     self.id = id
     self.terminals = terminals
+    inputs = TerminalInputQueue(connection, handling: .discard)
     textReader = HostTextReader(connection, limit: terminals.responseLimit)
     connection.onEvent = { [weak self] in self?.receive($0) }
     connection.onClose = { [weak self] in self?.connectionClosed() }
@@ -32,12 +31,12 @@ final class HostTerminal: TabTerminal {
 
   deinit { close() }
 
+  var isAwaitingStart = false {
+    didSet { if isAwaitingStart != oldValue { updateStatus() } }
+  }
+
   var acceptsInput: Bool {
-    switch stage {
-    case .idle, .awaitingHost: surface != nil && terminals.canReachHost
-    case .launching, .detached, .reattaching, .running: true
-    case .lost, .ended, .launchFailed, .quitting, .closed: false
-    }
+    stage.acceptsInput(isAwaitingStart: isAwaitingStart, canReachHost: terminals.canReachHost)
   }
 
   var hasRunningShell: Bool { stage.hasRunningShell }
@@ -46,29 +45,29 @@ final class HostTerminal: TabTerminal {
 
   var needsConfirmQuit: Bool {
     guard hasRunningShell else { return false }
-    guard readsHostScreen else { return surface?.needsConfirmQuit == true }
-    switch terminals.settings.closeConfirmation {
-    case .never: return false
-    case .unlessAtPrompt: return !connection.isAtPrompt
-    case .always: return true
-    }
+    if let surface, !needsScreen { return surface.needsConfirmQuit }
+    return terminals.settings.needsConfirmClose(isAtPrompt: connection.isAtPrompt)
   }
 
   func start(_ launch: TerminalLaunch) {
     guard case .idle = stage else { return }
+    defer { isAwaitingStart = false }
     let content = launch.withGhosttyLaunch(in: Ghostty.shared.app) {
       (launch: ShellLaunch($0), title: $0.initialTitle)
     }
     guard let (launch, title) = content else { return failLaunch(.unreadableInput) }
     if let title = terminals.settings.title ?? title { reportLater(.title(title)) }
+    arguments = launch.arguments
+    screen?.setArguments(arguments)
     enter(.awaitingHost(launch))
     connectLater()
   }
 
   func reconnect(to terminal: RunningTerminal) {
     guard case .idle = stage else { return }
+    defer { isAwaitingStart = false }
     id = terminal.id
-    needsScreen = true
+    needsScreen = surface != nil
     if let title = terminals.settings.title { reportLater(.title(title)) }
     enter(.detached)
     connectLater()
@@ -76,15 +75,9 @@ final class HostTerminal: TabTerminal {
 
   func keep(_ value: Data) { connection.keep(value) }
 
-  func paste(_ text: String) {
-    if acceptsInput { surface?.paste(text) }
-  }
-
-  func press(_ key: SurfaceKeyInput) {
-    if acceptsInput { surface?.press(key) }
-  }
-
-  func discardHeldInputs() { surface?.discardHeldInputs() }
+  func paste(_ text: String) { inputs.accept(control: .text(text)) }
+  func press(_ key: TerminalKeyPress) { inputs.accept(control: .key(key)) }
+  func discardHeldInputs() { inputs.discardHeld() }
 
   func readText(scrollback: Bool, completion: @escaping (String?) -> Void) {
     guard readsHostScreen else {
@@ -98,19 +91,20 @@ final class HostTerminal: TabTerminal {
     let hasReportedExit = stage.isEnded
     let screen = HostScreen(
       connection, staysOpenAfterExit: hasReportedExit || terminals.settings.staysOpenAfterExit)
-    guard let surface = GhosttySurface(screen, in: view) else { return nil }
+    guard let surface = GhosttySurface(screen, inputs: inputs, in: view) else { return nil }
     surface.onEvent = { [weak self] event in
       if case .exitedStayingOpen = event, hasReportedExit { return }
       self?.onEvent?(event)
     }
-    screen.onRestore = { [weak self] in self?.screenRestored(matchesSize: $0) }
-    // ウィンドウに載せない画面は、大きさが決まらないまま使う。
-    screen.start(surface, awaitsSize: view.window != nil)
+    surface.onSizeInWindow = { [weak terminals] in terminals?.sizeInWindow = $0 }
+    screen.setArguments(arguments)
+    screen.onRestore = { [weak self] in self?.screenRestored() }
+    screen.start(surface)
+    needsScreen = stage.hasRequestedShell
     self.screen = screen
     self.surface = surface
     if case .running = stage { awaitResponse() }
     updateStatus()
-    connectLater()
     return surface
   }
 
@@ -189,7 +183,7 @@ final class HostTerminal: TabTerminal {
   func updateStatus() {
     trackWaiting()
     screen?.setAcceptsInput(acceptsInput)
-    surface?.inputHandling = inputHandling
+    inputs.handling = inputHandling
     let current = currentStatus
     guard current != status else { return }
     status = current
@@ -198,9 +192,9 @@ final class HostTerminal: TabTerminal {
 
   private var isWaiting: Bool {
     switch stage {
-    case .idle, .awaitingHost, .launching: surface != nil
-    case .detached, .reattaching: true
-    case .running: needsScreen && surface != nil
+    case .idle: isAwaitingStart
+    case .awaitingHost, .launching, .detached, .reattaching: true
+    case .running: needsScreen
     case .lost, .ended, .launchFailed, .quitting, .closed: false
     }
   }
@@ -223,17 +217,17 @@ final class HostTerminal: TabTerminal {
     updateStatus()
   }
 
-  // 起動を頼む大きさは、makeSurface から戻った後に、画面の部品が決める。
+  // 表示しながら開くタブでは、start の後に画面の部品ができ、その大きさが決まる。その大きさで起動を頼むため、main の次の run loop に回す。
   private func connectLater() {
     DispatchQueue.main.async { [weak self] in self?.connect() }
   }
 
   private func requestLaunch(_ launch: ShellLaunch) {
-    guard let screen, let surface, let socket = openSocket() else { return }
-    screen.setArguments(launch.arguments)
+    guard let socket = openSocket() else { return }
     do throws(Refusal) {
       try connection.launch(
-        launch, as: id, size: surface.gridSize, settings: terminals.settings, over: socket)
+        launch, as: id, size: surface?.gridSize ?? terminals.sizeWithoutScreen,
+        settings: terminals.settings, over: socket)
       enter(.launching(launch))
     } catch {
       failLaunch(.rejected(reason: error.reason))
@@ -276,10 +270,10 @@ final class HostTerminal: TabTerminal {
     case (.refused(let refusal), _): failLaunch(.rejected(reason: refusal.reason))
     case (.disconnected, _):
       if case .running = stage { wait.wasCut = true }
-      needsScreen = true
+      needsScreen = surface != nil
       enter(.detached)
       terminals.retryLater { [weak self] in self?.connect() }
-    case (.exited, _): end()
+    case (.exited(let exit), _): end(exit)
     case (.title(let title), _):
       if terminals.settings.title == nil { onEvent?(.title(title)) }
     case (.workingDirectory(let path), _): onEvent?(.pwd(path))
@@ -300,17 +294,16 @@ final class HostTerminal: TabTerminal {
     terminals.retryLater { [weak self] in self?.connect() }
   }
 
-  private func screenRestored(matchesSize: Bool) {
+  private func screenRestored() {
     needsScreen = false
-    if matchesSize { readsHostScreen = false }
     updateStatus()
   }
 
-  private func end() {
+  private func end(_ exit: ShellExit) {
     enter(.ended)
     if surface == nil {
-      onEvent?(terminals.settings.staysOpenAfterExit ? .exitedStayingOpen : .closeRequested)
-    } else if !readsHostScreen {
+      onEvent?(terminals.settings.staysOpen(after: exit) ? .exitedStayingOpen : .closeRequested)
+    } else if !needsScreen {
       leaveHostScreen()
     }
   }
@@ -338,7 +331,7 @@ final class HostTerminal: TabTerminal {
   }
 
   private func leaveHostScreen() {
-    (needsScreen, readsHostScreen) = (false, false)
+    needsScreen = false
     textReader.answerAll { stage.isEnded ? surface?.readText(scrollback: $0) ?? "" : nil }
   }
 
@@ -353,12 +346,17 @@ final class HostTerminal: TabTerminal {
 }
 
 extension HostTerminal {
-  private var inputHandling: GhosttySurface.InputHandling {
+  private var readsHostScreen: Bool {
+    (surface == nil || needsScreen) && stage.hasRequestedShell
+      && (!stage.isEnded || connection.isOpen)
+  }
+
+  private var inputHandling: TerminalInputQueue.Handling {
     switch stage {
     case .idle, .awaitingHost: acceptsInput ? .hold : .discard
     case .launching, .detached, .reattaching: .hold
     case .running: needsScreen ? .hold : .pass
-    case .ended: .pass
+    case .ended: .passToEndedScreen
     case .lost, .launchFailed, .quitting, .closed: .discard
     }
   }

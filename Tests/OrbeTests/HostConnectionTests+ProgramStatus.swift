@@ -17,14 +17,14 @@ extension HostConnectionTests {
           read line; printf '\\033]7501;state=blocked\\033\\\\'
           read line; printf '\\033]133;D\\007'; read line
           """), as: id))
-    first.send(.requestScreen(size: nil, encoding: .vt))
+    first.send(.requestScreen(size: HostedShell.size, encoding: .vt))
     first.type("shown\n")
     pumpMain(until: { first.reports.count == 1 }, "待ちの通知が届く")
     waitUntilHandled(by: first)
 
     let second = try host.peer()
     second.send(.open(id))
-    second.send(.requestScreen(size: nil, encoding: .vt))
+    second.send(.requestScreen(size: HostedShell.size, encoding: .vt))
     waitUntilHandled(by: second)
 
     XCTAssertFalse(second.text.contains("shown"), "前提: 映し終えなかった画面を捨てる")

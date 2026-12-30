@@ -48,7 +48,7 @@ final class TerminalProgramStatusTests: OrbeTestCase {
     pumpMain(
       until: {
         tab.screenText(scrollback: false).contains("READY")
-          && surface.surface?.inputHandling == .pass
+          && surface.surface?.inputs.handling == .pass
       }, timeout: ControlProcess.tabSettleTimeout, "端末が対応の有無の問い合わせに答える")
     controller.deliverReport(
       tab: tab, report: AgentHookReport(agent: "claude", state: "working"))

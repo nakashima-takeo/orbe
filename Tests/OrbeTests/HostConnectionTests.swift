@@ -54,7 +54,7 @@ final class HostConnectionTests: OrbeTestCase {
       ))
     peer.send(.open(id))
     peer.send(Frame(kind: Self.resizeKind, payload: Array("{}".utf8)))
-    peer.send(.requestScreen(size: nil, encoding: .vt))
+    peer.send(.requestScreen(size: HostedShell.size, encoding: .vt))
     peer.send(.resize(Self.newSize))
     pumpMain(until: { peer.text.contains("ready") }, "画面: \(peer.text)")
     peer.type("typed\n")
@@ -234,7 +234,7 @@ final class HostConnectionTests: OrbeTestCase {
     let shown = try host.peer()
     shown.send(
       .launch(.sh("stty -echo; read line; seq 1 5000; echo LAST; exit 7"), as: host.newID()))
-    shown.send(.requestScreen(size: nil, encoding: .vt))
+    shown.send(.requestScreen(size: HostedShell.size, encoding: .vt))
     pumpMain(until: { shown.messages.contains(.screenEnd) }, "画面が届く")
     shown.type("\n")
     pumpMain(until: { shown.isClosed }, "送り終えた接続が閉じる")
@@ -247,7 +247,7 @@ final class HostConnectionTests: OrbeTestCase {
     unshown.send(.launch(.sh("echo LAST; exit 7"), as: host.newID()))
     pumpMain(until: { !unshown.exits.isEmpty }, "画面を求めなくても、終了が届く")
     XCTAssertEqual(unshown.messages.output, [], "画面を求める前の出力")
-    unshown.send(.requestScreen(size: nil, encoding: .vt))
+    unshown.send(.requestScreen(size: HostedShell.size, encoding: .vt))
     pumpMain(until: { unshown.isClosed }, "最後の画面を送った接続が閉じる")
 
     XCTAssertEqual(unshown.exits.map(\.status), [.code(7)])
@@ -271,7 +271,7 @@ final class HostConnectionTests: OrbeTestCase {
             """), as: id))
       pumpMain(until: { FileManager.default.fileExists(atPath: written.path) }, timeout: 60, name)
 
-      peer.send(.requestScreen(size: nil, encoding: .vt))
+      peer.send(.requestScreen(size: HostedShell.size, encoding: .vt))
       peer.type("\n")
 
       pumpMain(until: { peer.messages.contains(.screenEnd) }, "\(name): 画面が届く")
@@ -307,7 +307,7 @@ final class HostConnectionTests: OrbeTestCase {
           show \(imageCounts[0]) '\(shown[0].path)'; show \(imageCounts[1]) '\(shown[1].path)'
           dd bs=1 count=5 2>/dev/null; exit 7
           """), as: id))
-    peer.send(.requestScreen(size: nil, encoding: .vt))
+    peer.send(.requestScreen(size: HostedShell.size, encoding: .vt))
     pumpMain(until: { peer.text.contains("ready") }, "画面: \(peer.text)")
     let written = try String(contentsOf: started, encoding: .utf8)
     let shell = try XCTUnwrap(pid_t(written.trimmingCharacters(in: .whitespacesAndNewlines)))

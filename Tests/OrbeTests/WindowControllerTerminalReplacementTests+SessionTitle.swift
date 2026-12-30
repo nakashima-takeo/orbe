@@ -10,7 +10,7 @@ extension WindowControllerTerminalReplacementTests {
       key: "agent-command-claude", value: "custom-claude", scope: "global", workspaceId: nil
     ).get()
     wc.sessionTitleTracker?.stop()
-    pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: どのタブの画面もウィンドウに載っている")
+    waitUntilEveryTabStarts()
     let (agent, shell) = (wc.current.tabs[0], wc.current.tabs[1])
     setReportedState(agent, "working", sessionId: "s-1")
     agent.terminalBody!.applySessionTitle(

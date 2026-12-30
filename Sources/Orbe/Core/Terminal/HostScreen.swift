@@ -11,8 +11,13 @@ final class HostScreen {
     case stopped
   }
 
+  private enum StepAfterInput {
+    case send(TerminalInputQueue.ControlInput)
+    case leave(() -> Void)
+  }
+
   let connection: HostTerminalConnection
-  var onRestore: ((_ matchesSize: Bool) -> Void)?
+  var onRestore: (() -> Void)?
   private let staysOpenAfterExit: Bool
   private var surface: GhosttySurface?
   private var snapshot: [UInt8] = []
@@ -21,20 +26,18 @@ final class HostScreen {
   private var arguments: [[UInt8]] = []
   private var stage = Stage.awaitingAttach
   private var hasRequestedScreen = false
-  private var awaitsSize = true
   private var size: TerminalSize?
   private var hasResizedSinceRequest = false
   private var acceptsInput = true
-  private var onInputEnd: (() -> Void)?
+  private var stepsAfterInput: [StepAfterInput] = []
 
   init(_ connection: HostTerminalConnection, staysOpenAfterExit: Bool) {
     self.connection = connection
     self.staysOpenAfterExit = staysOpenAfterExit
   }
 
-  func start(_ surface: GhosttySurface, awaitsSize: Bool = true) {
+  func start(_ surface: GhosttySurface) {
     self.surface = surface
-    lock.withLock { self.awaitsSize = awaitsSize }
     connection.startScreen { [self] in receive($0) }
   }
 
@@ -43,7 +46,7 @@ final class HostScreen {
 
   // surface のロックの中から呼ばれるので、surface の関数を呼ばず、待たない。
   func write(_ input: [UInt8]) {
-    if lock.withLock({ acceptsInput || onInputEnd != nil }) { connection.write(input) }
+    if lock.withLock({ acceptsInput || !stepsAfterInput.isEmpty }) { connection.write(input) }
   }
 
   // surface のロックの中から呼ばれるので、surface の関数を呼ばず、待たない。
@@ -57,6 +60,7 @@ final class HostScreen {
       case .awaitingAttach, .stopped: break
       }
     }
+    DispatchQueue.main.async { [weak self] in self?.surface?.reportSize() }
   }
 
   func stop() {
@@ -66,7 +70,7 @@ final class HostScreen {
       surface = nil
       snapshot = []
       // 入力を渡し終える前に surface を破棄すると、渡し終えた知らせは届かない。
-      endInput()
+      while takeStepAfterInput() {}
     }
   }
 
@@ -79,7 +83,7 @@ final class HostScreen {
   }
 
   func leave(completion: @escaping () -> Void) {
-    finishInput { [self] in
+    let leave = { [self] in
       // 離れると伝えずに閉じると、端末ホストは、映し終えていない画面が原因で落ちたとみなし、その画面を捨てる。
       lock.withLock {
         if stage != .stopped, hasRequestedScreen { connection.leave() }
@@ -88,34 +92,44 @@ final class HostScreen {
       stop()
       completion()
     }
+    if !waitForInput(before: .leave(leave)) { leave() }
+  }
+
+  func send(_ input: TerminalInputQueue.ControlInput) {
+    if !waitForInput(before: .send(input)) { connection.send(input) }
   }
 
   // surface は、受けた入力を、自分のスレッドで後から write に渡す。
-  private func finishInput(completion: @escaping () -> Void) {
-    let isStopped = lock.withLock { stage == .stopped }
-    guard let surface, !isStopped else { return completion() }
-    lock.withLock { onInputEnd = completion }
+  private func waitForInput(before step: StepAfterInput) -> Bool {
+    guard let surface, lock.withLock({ stage != .stopped }) else { return false }
+    lock.withLock { stepsAfterInput.append(step) }
     surface.flushInput()
+    return true
   }
 
-  // surface のロックの中から呼ばれるので、surface の関数を呼ばず、待たない。
-  func endInput() {
-    let onInputEnd = lock.withLock {
-      defer { self.onInputEnd = nil }
-      return self.onInputEnd
+  // surface のロックの中から呼ばれるので、surface の関数を呼ばず、待たない。main を経ると、次の打鍵が先に届く。
+  func endInput() { _ = takeStepAfterInput() }
+
+  private func takeStepAfterInput() -> Bool {
+    let step = lock.withLock { stepsAfterInput.isEmpty ? nil : stepsAfterInput.removeFirst() }
+    switch step {
+    case .send(let input): connection.send(input)
+    case .leave(let leave): DispatchQueue.main.async(execute: leave)
+    case nil: return false
     }
-    if let onInputEnd { DispatchQueue.main.async(execute: onInputEnd) }
+    return true
   }
 
   // 起動の応答より前の大きさは伝えない。伝えると、シェルが起動した直後に、古い大きさで描き直す。
   private func requestFirstScreen() {
     lock.withLock {
       guard stage != .stopped else { return }
-      if size == nil, awaitsSize { stage = .awaitingSize } else { requestScreen() }
+      requestScreen()
     }
   }
 
   private func requestScreen(as encoding: ScreenEncoding? = nil) {
+    guard let size else { return stage = .awaitingSize }
     stage = .requested
     hasRequestedScreen = true
     hasResizedSinceRequest = false
@@ -130,9 +144,8 @@ final class HostScreen {
       isReadingPassword = state.isReadingPassword
     case .snapshot(let bytes): snapshot += bytes
     case .screenEnd:
-      let matchesSize = snapshot.isEmpty ? finishVTScreen() : restore(surface) ? true : nil
-      if let matchesSize {
-        DispatchQueue.main.async { [weak self] in self?.onRestore?(matchesSize) }
+      if snapshot.isEmpty ? isVTScreenIntact : restore(surface) {
+        DispatchQueue.main.async { [weak self] in self?.onRestore?() }
       } else {
         requestScreenAgain()
       }
@@ -161,16 +174,7 @@ final class HostScreen {
   }
 
   // VT 形式の書き出しは、端末ホストと違う大きさの surface が読むと、行とカーソルの位置がずれる。
-  // 端末ホストと同じ大きさで読んだかを返す。求めた後に大きさが変わっていれば nil。
-  private func finishVTScreen() -> Bool? {
-    lock.withLock {
-      if size == nil {
-        if stage == .requested { stage = .awaitingSize }
-        return false
-      }
-      return hasResizedSinceRequest ? nil : true
-    }
-  }
+  private var isVTScreenIntact: Bool { lock.withLock { !hasResizedSinceRequest } }
 
   private func requestScreenAgain() {
     lock.withLock {
@@ -185,9 +189,13 @@ final class HostScreen {
     }
     defer { copies.forEach { free($0) } }
     ghostty_surface_process_exit(
-      surface, exit.status.exitCode, UInt64(max(0, exit.runtime / .milliseconds(1))),
+      surface, exit.status.exitCode, exit.runtimeInMilliseconds,
       copies.map { UnsafePointer($0) } + [nil], staysOpenAfterExit)
   }
+}
+
+extension ShellExit {
+  var runtimeInMilliseconds: UInt64 { UInt64(max(0, runtime / .milliseconds(1))) }
 }
 
 extension ShellExit.Status {

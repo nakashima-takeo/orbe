@@ -1,5 +1,4 @@
-import Carbon.HIToolbox
-import GhosttyKit
+import OrbeTerminalCore
 
 enum ControlEvent {
   case agentState(
@@ -76,73 +75,36 @@ enum WaitTimeout {
 }
 
 enum ControlKey {
-  struct NamedKey {
-    let keycode: UInt32
-    let text: String?
-    let unshiftedCodepoint: UInt32
-
-    init(_ keycode: Int, text: String? = nil, unshiftedCodepoint: UInt32 = 0) {
-      self.keycode = UInt32(keycode)
-      self.text = text
-      self.unshiftedCodepoint = unshiftedCodepoint
-    }
-  }
-
-  static let namedKeys: [String: NamedKey] = [
-    "enter": NamedKey(kVK_Return), "return": NamedKey(kVK_Return),
-    "tab": NamedKey(kVK_Tab),
-    "escape": NamedKey(kVK_Escape), "esc": NamedKey(kVK_Escape),
-    "space": NamedKey(kVK_Space, text: " ", unshiftedCodepoint: 0x20),
-    "backspace": NamedKey(kVK_Delete), "delete": NamedKey(kVK_ForwardDelete),
-    "up": NamedKey(kVK_UpArrow), "down": NamedKey(kVK_DownArrow),
-    "left": NamedKey(kVK_LeftArrow), "right": NamedKey(kVK_RightArrow),
-    "home": NamedKey(kVK_Home), "end": NamedKey(kVK_End),
-    "pageup": NamedKey(kVK_PageUp), "pagedown": NamedKey(kVK_PageDown),
+  static let namedKeys: [String: TerminalKeyPress.NamedKey] = [
+    "enter": .enter, "return": .enter, "tab": .tab, "escape": .escape, "esc": .escape,
+    "space": .space, "backspace": .backspace, "delete": .delete,
+    "up": .up, "down": .down, "left": .left, "right": .right,
+    "home": .home, "end": .end, "pageup": .pageUp, "pagedown": .pageDown,
   ]
 
-  static let enter = input(for: NamedKey(kVK_Return), mods: 0)
+  static let enter = TerminalKeyPress(.named(.enter))
 
-  private static func input(for named: NamedKey, mods: UInt32) -> SurfaceKeyInput {
-    SurfaceKeyInput(
-      keycode: named.keycode, text: named.text, unshiftedCodepoint: named.unshiftedCodepoint,
-      mods: ghostty_input_mods_e(rawValue: mods), consumedMods: ghostty_input_mods_e(rawValue: 0))
-  }
-
-  private static let modTokens: [String: ghostty_input_mods_e] = [
-    "ctrl": GHOSTTY_MODS_CTRL, "control": GHOSTTY_MODS_CTRL,
-    "alt": GHOSTTY_MODS_ALT, "opt": GHOSTTY_MODS_ALT, "option": GHOSTTY_MODS_ALT,
-    "meta": GHOSTTY_MODS_ALT,
-    "shift": GHOSTTY_MODS_SHIFT,
-    "cmd": GHOSTTY_MODS_SUPER, "super": GHOSTTY_MODS_SUPER,
+  private static let modifiers: [String: TerminalKeyPress.Modifiers] = [
+    "ctrl": .control, "control": .control,
+    "alt": .alt, "opt": .alt, "option": .alt, "meta": .alt,
+    "shift": .shift,
+    "cmd": .command, "super": .command,
   ]
 
-  static func parse(_ spec: String) -> SurfaceKeyInput? {
+  static func parse(_ spec: String) -> TerminalKeyPress? {
     let parts = spec.lowercased().split(separator: "+").map(String.init)
     guard let base = parts.last, !base.isEmpty else { return nil }
-    var mods: UInt32 = 0
+    var modifiers: TerminalKeyPress.Modifiers = []
     for token in parts.dropLast() {
-      guard let m = modTokens[token] else { return nil }
-      mods |= m.rawValue
+      guard let modifier = Self.modifiers[token] else { return nil }
+      modifiers.insert(modifier)
     }
 
-    if let named = namedKeys[base] { return input(for: named, mods: mods) }
+    if let named = namedKeys[base] { return TerminalKeyPress(.named(named), modifiers: modifiers) }
 
-    guard base.unicodeScalars.count == 1, let scalar = base.unicodeScalars.first,
-      SurfaceKeyInput.textCarriesToKey(base),
-      mods & GHOSTTY_MODS_SUPER.rawValue == 0
+    guard base.unicodeScalars.count == 1, let character = base.unicodeScalars.first,
+      SurfaceKeyInput.textCarriesToKey(base), !modifiers.contains(.command)
     else { return nil }
-    var text = base
-    var consumed: UInt32 = 0
-    if mods & GHOSTTY_MODS_SHIFT.rawValue != 0 {
-      let upper = base.uppercased()
-      if upper.unicodeScalars.count == 1, upper != base {
-        text = upper
-        consumed = GHOSTTY_MODS_SHIFT.rawValue
-      }
-    }
-    return SurfaceKeyInput(
-      keycode: SurfaceKeyInput.noKeycode, text: text, unshiftedCodepoint: scalar.value,
-      mods: ghostty_input_mods_e(rawValue: mods),
-      consumedMods: ghostty_input_mods_e(rawValue: consumed))
+    return TerminalKeyPress(.character(character), modifiers: modifiers)
   }
 }

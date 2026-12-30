@@ -1,4 +1,5 @@
 import Foundation
+import OrbeTerminalCore
 import OrbeTerminalWire
 
 @testable import Orbe
@@ -7,6 +8,7 @@ final class TabTerminalsFake: TabTerminals {
   var isListing = false
   var isUnavailable = false
   var canStartTerminals: Bool { !isListing && !isUnavailable }
+  let sizeInWindow: TerminalSize? = HostedShell.size
   var onListed: ((_ running: [RunningTerminal], _ isRemainingHost: Bool) -> Void)?
   var onUnavailable: (() -> Void)?
   var onLost: ((_ showsNotice: Bool) -> Void)?
@@ -55,7 +57,7 @@ final class TabTerminalsFake: TabTerminals {
 final class TabTerminalFake: TabTerminal {
   enum Input: Equatable {
     case text(String)
-    case key(SurfaceKeyInput)
+    case key(TerminalKeyPress)
   }
 
   enum Ending {
@@ -70,6 +72,7 @@ final class TabTerminalFake: TabTerminal {
   var onEvent: ((TerminalEvent) -> Void)?
   var onStatusChange: (() -> Void)?
   var status = TerminalStatus.available { didSet { onStatusChange?() } }
+  var isAwaitingStart = false
   let acceptsInput = true
   var hasRunningShell: Bool { !launches.isEmpty || !reconnections.isEmpty }
   var isCatchingUp = false
@@ -93,11 +96,15 @@ final class TabTerminalFake: TabTerminal {
   init(tabId: Int = TestTabIds.next()) { self.tabId = tabId }
 
   func start(_ launch: TerminalLaunch) {
+    isAwaitingStart = false
     launches.append(launch)
     if let statusOnStart { status = statusOnStart }
   }
 
-  func reconnect(to terminal: RunningTerminal) { reconnections.append(terminal) }
+  func reconnect(to terminal: RunningTerminal) {
+    isAwaitingStart = false
+    reconnections.append(terminal)
+  }
 
   func keep(_ value: Data) {
     kept = value
@@ -106,7 +113,7 @@ final class TabTerminalFake: TabTerminal {
 
   func paste(_ text: String) { inputs.append(.text(text)) }
 
-  func press(_ key: SurfaceKeyInput) { inputs.append(.key(key)) }
+  func press(_ key: TerminalKeyPress) { inputs.append(.key(key)) }
 
   func discardHeldInputs() { inputs = [] }
 
@@ -119,8 +126,10 @@ final class TabTerminalFake: TabTerminal {
     self.view = view
     if let statusOnEnteringWindow { status = statusOnEnteringWindow }
     if showsScreen {
+      let connection = HostTerminalConnection()
       surface = GhosttySurface(
-        HostScreen(HostTerminalConnection(), staysOpenAfterExit: false), in: view)
+        HostScreen(connection, staysOpenAfterExit: false),
+        inputs: TerminalInputQueue(connection), in: view)
     }
     return surface
   }
