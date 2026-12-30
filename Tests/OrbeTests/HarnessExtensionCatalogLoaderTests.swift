@@ -115,7 +115,8 @@ final class HarnessExtensionCatalogLoaderTests: OrbeTestCase {
       grouping: catalog.full.userStandalone.agents.map(\.agent), by: \.name.rawValue)
     XCTAssertEqual(agents["reviewer"]?.first?.filePath, Fixture.canonicalPath(file))
     XCTAssertEqual(agents["reviewer"]?.first?.relativePath, "agents/review/check.md")
-    XCTAssertEqual(agents["reviewer"]?.first?.diagnostics, [])
+    XCTAssertEqual(
+      agents["reviewer"]?.first?.diagnostics.map(\.code), [.unenforcedRestriction(["tools"])])
     XCTAssertEqual(agents["Upper"]?.first?.diagnostics.map(\.code), [.invalidAgentName("Upper")])
     XCTAssertEqual(
       agents["missing"]?.first?.diagnostics.map(\.code), [.missingRequiredKey("description")])
@@ -152,8 +153,8 @@ final class HarnessExtensionCatalogLoaderTests: OrbeTestCase {
       }
       initialPrompt: |
         初回の指示
-      tools:
-      - Read
+      skills:
+      - review
       description: 確認
       ---
       変更を確認します。

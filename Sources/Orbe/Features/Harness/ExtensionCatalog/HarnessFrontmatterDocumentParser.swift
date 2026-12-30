@@ -6,12 +6,13 @@ enum HarnessFrontmatterDocumentParser {
   enum ScalarValue: Equatable {
     case string(String)
     case null
-    case bool
+    case bool(Bool)
     case number
     case collection
   }
 
   struct Document {
+    let keys: Set<String>
     let fields: [String: Field]
     let body: String
   }
@@ -23,12 +24,14 @@ enum HarnessFrontmatterDocumentParser {
 
   static let firstFrontmatterLine = 2
 
-  static func parse(data: Data, capturedKeys: Set<String>) throws(HarnessExtensionDiagnostic)
-    -> Document
-  {
+  static func parse(
+    data: Data, capturedKeys: Set<String>, optionalKeys: Set<String> = []
+  ) throws(HarnessExtensionDiagnostic) -> Document {
     do {
       let (lines, body) = try extractDocument(data)
-      return Document(fields: try scanTopLevel(lines, capturedKeys: capturedKeys), body: body)
+      let (keys, fields) = try scanTopLevel(
+        lines, capturedKeys: capturedKeys, optionalKeys: optionalKeys)
+      return Document(keys: keys, fields: fields, body: body)
     } catch let diagnostic as HarnessExtensionDiagnostic {
       throw diagnostic
     } catch {
@@ -116,9 +119,9 @@ enum HarnessFrontmatterDocumentParser {
     throw failure(.forbiddenCharacter, "本文に NUL バイトは使用できません。", line: line)
   }
 
-  private static func scanTopLevel(_ lines: [ScalarSlice], capturedKeys: Set<String>) throws
-    -> [String: Field]
-  {
+  private static func scanTopLevel(
+    _ lines: [ScalarSlice], capturedKeys: Set<String>, optionalKeys: Set<String>
+  ) throws -> (keys: Set<String>, fields: [String: Field]) {
     try validateRawLines(lines)
     var fields: [String: Field] = [:]
     var keys: Set<String> = []
@@ -142,6 +145,11 @@ enum HarnessFrontmatterDocumentParser {
       }
       let rest = skipHorizontalSpaces(afterColon)
       guard capturedKeys.contains(key) else {
+        if optionalKeys.contains(key),
+          let (value, _) = try? parseFieldValue(rest: rest, lines: lines, index: index)
+        {
+          fields[key] = Field(value: value, line: lineNumber)
+        }
         index = skipIgnoredValue(rest: rest, lines: lines, from: index + 1)
         continue
       }
@@ -149,7 +157,7 @@ enum HarnessFrontmatterDocumentParser {
       fields[key] = Field(value: value, line: lineNumber)
       index = next
     }
-    return fields
+    return (keys, fields)
   }
 
   private static func validateRawLines(_ lines: [ScalarSlice]) throws {

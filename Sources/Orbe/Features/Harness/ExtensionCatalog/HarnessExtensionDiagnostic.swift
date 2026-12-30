@@ -50,6 +50,7 @@ enum HarnessExtensionDiagnosticCode: Equatable, Sendable {
   case invalidAgentName(String)
   case agentNameCollision(String)
   case skillNameCollision(String)
+  case unenforcedRestriction([String])
   case unsupportedComponent(String)
   case invalidMCPServerName(String)
   case reservedMCPServerName(String)
@@ -111,6 +112,7 @@ extension HarnessExtensionDiagnosticCode {
     case .invalidAgentName: "invalidAgentName"
     case .agentNameCollision: "agentNameCollision"
     case .skillNameCollision: "skillNameCollision"
+    case .unenforcedRestriction: "unenforcedRestriction"
     case .unsupportedComponent: "unsupportedComponent"
     case .invalidMCPServerName: "invalidMCPServerName"
     case .reservedMCPServerName: "reservedMCPServerName"

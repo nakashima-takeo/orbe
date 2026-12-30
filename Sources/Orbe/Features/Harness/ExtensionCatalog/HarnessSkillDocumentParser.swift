@@ -6,6 +6,7 @@ enum HarnessSkillDocumentParser {
   ) -> HarnessDefinitionDocument {
     HarnessDefinitionDocument.parse(
       data: data, fallbackLocalName: fallbackLocalName,
+      restrictions: .init(flags: ["disable-model-invocation"]),
       resolveName: { declared, diagnostics in
         let name = declared?.text ?? fallbackLocalName
         let label = HarnessExtensionDiagnostic.safeLabel(name)

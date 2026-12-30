@@ -19,6 +19,11 @@ struct HarnessDefinitionDocument: Equatable, Sendable {
     let line: Int
   }
 
+  struct Restrictions {
+    var keys: [String] = []
+    var flags: [String] = []
+  }
+
   private static let unavailablePlaceholders = ["${CLAUDE_PLUGIN_DATA}", "${CLAUDE_PROJECT_DIR}"]
 
   let localName: String
@@ -34,13 +39,14 @@ struct HarnessDefinitionDocument: Equatable, Sendable {
   }
 
   static func parse(
-    data: Data, fallbackLocalName: String,
+    data: Data, fallbackLocalName: String, restrictions: Restrictions,
     resolveName: (DeclaredName?, inout [HarnessExtensionDiagnostic]) -> Name
   ) -> Self {
     let document: HarnessFrontmatterDocumentParser.Document
     do {
       document = try HarnessFrontmatterDocumentParser.parse(
-        data: data, capturedKeys: ["name", "description"])
+        data: data, capturedKeys: ["name", "description"],
+        optionalKeys: Set(restrictions.keys + restrictions.flags))
     } catch {
       return invalid(localName: fallbackLocalName, error)
     }
@@ -59,7 +65,8 @@ struct HarnessDefinitionDocument: Equatable, Sendable {
     return Self(
       localName: name.localName, collisionKey: name.isResolved ? name.localName : nil,
       description: isValid ? description : nil, body: isValid ? document.body : nil,
-      diagnostics: diagnostics + unavailablePlaceholderNotes(document.body))
+      diagnostics: diagnostics + restrictionNotes(restrictions, in: document)
+        + unavailablePlaceholderNotes(document.body))
   }
 
   private static func declaredName(
@@ -110,9 +117,21 @@ struct HarnessDefinitionDocument: Equatable, Sendable {
     return trimmed
   }
 
+  private static func restrictionNotes(
+    _ restrictions: Restrictions, in document: HarnessFrontmatterDocumentParser.Document
+  ) -> [HarnessExtensionDiagnostic] {
+    let keys =
+      restrictions.keys.filter {
+        document.keys.contains($0) && document.fields[$0]?.value != .null
+      } + restrictions.flags.filter { document.fields[$0]?.value == .bool(true) }
+    guard !keys.isEmpty else { return [] }
+    let labels = keys.map { "「\($0)」" }.joined()
+    return [.note(.unenforcedRestriction(keys), "キー\(labels)による制限は適用しません。")]
+  }
+
   private static func unavailablePlaceholderNotes(_ body: String) -> [HarnessExtensionDiagnostic] {
     unavailablePlaceholders.filter { body.range(of: $0, options: .literal) != nil }.map {
-      .note(.unsupportedPlaceholder($0), "本文の \($0) が指す場所は Orbe にありません。")
+      .note(.unsupportedPlaceholder($0), "本文の \($0) には対応していません。")
     }
   }
 }

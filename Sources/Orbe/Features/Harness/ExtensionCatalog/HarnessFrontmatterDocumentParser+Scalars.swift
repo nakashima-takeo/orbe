@@ -5,7 +5,8 @@ extension HarnessFrontmatterDocumentParser {
     "&", "*", "!", "{", "[", "@", "`", "%", "?", ",", "}", "]", "|", ">", "\"", "'",
   ]
   private static let nullLiterals = ["null", "Null", "NULL", "~"]
-  private static let boolLiterals = ["true", "True", "TRUE", "false", "False", "FALSE"]
+  private static let trueLiterals = ["true", "True", "TRUE"]
+  private static let falseLiterals = ["false", "False", "FALSE"]
 
   static func isHorizontalSpace(_ scalar: UnicodeScalar) -> Bool {
     scalar == " " || scalar == "\t"
@@ -44,13 +45,15 @@ extension HarnessFrontmatterDocumentParser {
       return try parsePlainScalar(first, lines: lines, index: index)
     }
     let lineNumber = firstFrontmatterLine + index
+    var line = first
     var content = String.UnicodeScalarView(first)
     var isClosed = closesQuote(first.dropFirst(), quote: quote)
     var next = index + 1
     while !isClosed {
       guard let continuation = continuation(in: lines, from: next) else { break }
-      foldQuotedLine(continuation, quote: quote, into: &content)
-      isClosed = closesQuote(continuation.text, quote: quote)
+      foldQuotedLine(continuation, after: line, quote: quote, into: &content)
+      line = continuation.text
+      isClosed = closesQuote(line, quote: quote)
       next = continuation.next
     }
     let slice = Substring(String(content)).unicodeScalars
@@ -102,14 +105,17 @@ extension HarnessFrontmatterDocumentParser {
   }
 
   private static func foldQuotedLine(
-    _ continuation: Continuation, quote: UnicodeScalar, into content: inout String.UnicodeScalarView
+    _ continuation: Continuation, after line: ScalarSlice, quote: UnicodeScalar,
+    into content: inout String.UnicodeScalarView
   ) {
     var trimmed: UnicodeScalar?
     while let last = content.last, isHorizontalSpace(last) {
       trimmed = last
       content.removeLast()
     }
-    let backslashes = quote == "\"" ? content.reversed().prefix { $0 == "\\" }.count : 0
+    let backslashes =
+      quote == "\""
+      ? trimTrailingHorizontalSpaces(line).reversed().prefix { $0 == "\\" }.count : 0
     let escapesLast = !backslashes.isMultiple(of: 2)
     if escapesLast, let trimmed {
       content.append(trimmed)
@@ -177,7 +183,12 @@ extension HarnessFrontmatterDocumentParser {
       throw failure(.invalidSyntax, "平文スカラーの先頭構文が不正です。", line: lineNumber)
     }
     if nullLiterals.contains(where: { slice.elementsEqual($0.unicodeScalars) }) { return .null }
-    if boolLiterals.contains(where: { slice.elementsEqual($0.unicodeScalars) }) { return .bool }
+    if trueLiterals.contains(where: { slice.elementsEqual($0.unicodeScalars) }) {
+      return .bool(true)
+    }
+    if falseLiterals.contains(where: { slice.elementsEqual($0.unicodeScalars) }) {
+      return .bool(false)
+    }
     if isNumber(slice) { return .number }
     return .string(String(slice))
   }
