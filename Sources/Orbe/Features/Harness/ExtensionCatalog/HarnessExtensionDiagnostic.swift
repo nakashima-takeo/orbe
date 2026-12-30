@@ -153,8 +153,7 @@ struct HarnessExtensionDiagnostic: Error, Equatable, Sendable {
       return true
     }
     if list[limit - 1].code != .diagnosticLimitExceeded {
-      list[limit - 1] = .error(
-        .diagnosticLimitExceeded, "診断件数が上限（64 件）を超えたため、以降の診断を省略しました。")
+      list[limit - 1] = .diagnosticLimitExceeded()
     }
     return false
   }
@@ -162,6 +161,10 @@ struct HarnessExtensionDiagnostic: Error, Equatable, Sendable {
   static func safeLabel(_ raw: String) -> String {
     let cleaned = HarnessTextSanitizer.sanitizeTitle(raw, limit: 120)
     return cleaned.isEmpty ? "（空）" : cleaned
+  }
+
+  static func diagnosticLimitExceeded() -> Self {
+    .error(.diagnosticLimitExceeded, "診断件数が上限（64 件）を超えたため、以降の診断を省略しました。")
   }
 
   static func layerReadLimitExceeded() -> Self {

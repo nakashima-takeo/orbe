@@ -3,16 +3,34 @@ import Foundation
 extension HarnessExtensionCatalogLoader {
   private typealias AgentReader = HarnessExtensionPackageReader
 
+  private static let maxCollisionPaths = 8
+
   struct AgentsSection {
+    let plugin: String?
+    let rootPath: String
     var agents: [HarnessExtensionAgent] = []
     var incomplete = false
-    var diagnostics: [HarnessExtensionLayerDiagnostic] = []
+    private(set) var diagnostics: [HarnessExtensionLayerDiagnostic] = []
+
+    init(plugin: String?, rootPath: String) {
+      self.plugin = plugin
+      self.rootPath = rootPath
+    }
 
     mutating func report(
       _ diagnostic: HarnessExtensionDiagnostic, in reader: HarnessExtensionPackageReader,
-      plugin: String?, name: String? = nil
+      name: String? = nil
     ) {
       incomplete = true
+      let limit = HarnessFileConfinement.Limits.maxEntryDiagnostics
+      guard diagnostics.count < limit else {
+        if diagnostics[limit - 1].diagnostic.code != .diagnosticLimitExceeded {
+          diagnostics[limit - 1] = .init(
+            source: reader.source, plugin: plugin, section: .agents, path: rootPath,
+            diagnostic: .diagnosticLimitExceeded())
+        }
+        return
+      }
       diagnostics.append(
         .init(
           source: reader.source, plugin: plugin, section: .agents,
@@ -24,23 +42,24 @@ extension HarnessExtensionCatalogLoader {
     _ reader: HarnessExtensionPackageReader, plugin: String?,
     budget: inout HarnessExtensionPackageReader.LayerBudget
   ) -> AgentsSection {
-    guard reader.hasOptionalChild("agents") else { return .init() }
-    var scan = AgentScan(plugin: plugin)
+    let empty = AgentsSection(plugin: plugin, rootPath: reader.childPath("agents"))
+    guard reader.hasOptionalChild("agents") else { return empty }
+    var scan = AgentScan(section: empty)
     if budget.isExhausted {
-      scan.section.report(.layerReadLimitExceeded(), in: reader, plugin: plugin, name: "agents")
+      scan.section.report(.layerReadLimitExceeded(), in: reader, name: "agents")
       return scan.section
     }
     let result = reader.withSubdirectory("agents") { agents in
-      scan.scan(agents, package: reader)
+      scan.scan(agents, package: reader, budget: &budget)
       let files = loadAgentCandidates(
         scan.candidates, parent: agents, package: reader, budget: &budget)
       scan.section.agents = resolveAgentCollisions(files, source: reader.source, plugin: plugin)
       if budget.isExhausted {
-        scan.section.report(.layerReadLimitExceeded(), in: agents, plugin: plugin)
+        scan.section.report(.layerReadLimitExceeded(), in: agents)
       }
     }
     if case .failed(let failure) = result {
-      scan.section.report(.fromConfinement(failure), in: reader, plugin: plugin, name: "agents")
+      scan.section.report(.fromConfinement(failure), in: reader, name: "agents")
     }
     return scan.section
   }
@@ -154,11 +173,13 @@ extension HarnessExtensionCatalogLoader {
     var collisions: [String: HarnessExtensionDiagnostic] = [:]
     for (key, group) in paths where group.count > 1 {
       let label = HarnessExtensionDiagnostic.safeLabel(key)
-      let locations = group.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
-        .map(HarnessExtensionDiagnostic.safeLabel).joined(separator: "、")
+      var locations = group.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
+        .prefix(maxCollisionPaths).map(HarnessExtensionDiagnostic.safeLabel)
+      let rest = group.count - locations.count
+      if rest > 0 { locations.append("ほか \(rest) 件") }
       collisions[key] = .error(
         .agentNameCollision(key),
-        "エージェント名「\(label)」が同一コンテナ内で衝突しています（\(locations)）。")
+        "エージェント名「\(label)」が同一コンテナ内で衝突しています（\(locations.joined(separator: "、"))）。")
     }
     return files.map { file in
       let parsed = file.parsed

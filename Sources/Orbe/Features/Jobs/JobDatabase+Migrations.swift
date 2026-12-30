@@ -13,12 +13,13 @@ extension JobDatabase {
   private static func migrateDefinitions(
     _ db: SQLiteDatabase, table: String, key: String, readKey: (SQLiteStatement) -> SQLiteValue?
   ) throws {
-    let rows = try db.prepare("SELECT \(key), definition_json FROM \(table)")
-    while try rows.step() {
-      guard let id = readKey(rows), let raw = rows.text(at: 1),
+    let updates = try db.select(
+      "SELECT \(key), definition_json FROM \(table)", []
+    ) { row -> [SQLiteValue]? in
+      guard let id = readKey(row), let raw = row.text(at: 1),
         case .object(var root) = try? OrbeJobCore.JSONValue(json: Data(raw.utf8)),
         case .array(var steps) = root["steps"]
-      else { continue }
+      else { return nil }
       var changed = false
       for index in steps.indices {
         guard case .object(var step) = steps[index], step["kind"] == .string("harness"),
@@ -28,11 +29,12 @@ extension JobDatabase {
         steps[index] = .object(step)
         changed = true
       }
-      guard changed else { continue }
+      guard changed else { return nil }
       root["steps"] = .array(steps)
-      try db.run(
-        "UPDATE \(table) SET definition_json = ? WHERE \(key) = ?",
-        [.text(OrbeJobCore.JSONValue.object(root).compactText), id])
+      return [.text(OrbeJobCore.JSONValue.object(root).compactText), id]
+    }
+    for case let values? in updates {
+      try db.run("UPDATE \(table) SET definition_json = ? WHERE \(key) = ?", values)
     }
   }
 }

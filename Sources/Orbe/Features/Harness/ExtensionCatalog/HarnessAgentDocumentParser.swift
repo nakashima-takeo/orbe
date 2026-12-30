@@ -21,14 +21,13 @@ enum HarnessAgentDocumentParser {
     }
 
     var diagnostics: [HarnessExtensionDiagnostic] = []
-    let name = resolveName(
+    let (localName, collisionKey) = resolveName(
       document.fields["name"], fallback: fallbackLocalName, diagnostics: &diagnostics)
-    let collisionKey = diagnostics.isEmpty ? name : nil
     let description = HarnessFrontmatterDocumentParser.validateDescription(
       document.fields["description"], diagnostics: &diagnostics)
     let valid = description != nil && !diagnostics.contains { $0.severity == .error }
     return Outcome(
-      localName: name ?? fallbackLocalName,
+      localName: localName,
       collisionKey: collisionKey,
       description: valid ? description : nil,
       instructions: valid && !document.body.isEmpty ? document.body : nil,
@@ -38,32 +37,33 @@ enum HarnessAgentDocumentParser {
   private static func resolveName(
     _ field: HarnessFrontmatterDocumentParser.Field?, fallback: String,
     diagnostics: inout [HarnessExtensionDiagnostic]
-  ) -> String? {
+  ) -> (localName: String, collisionKey: String?) {
     let name: String
     if let field {
       guard case .string(let raw) = field.value else {
         diagnostics.append(
           .error(.typeMismatch(key: "name"), "キー「name」は文字列である必要があります。", line: field.line))
-        return nil
+        return (fallback, nil)
       }
       guard !HarnessIdentifier.containsForbiddenScalarCharacter(raw) else {
         diagnostics.append(
           .error(.forbiddenCharacter, "キー「name」に禁止された制御文字が含まれています。", line: field.line))
-        return nil
+        return (fallback, nil)
       }
       guard !HarnessInstructionText.trimUnicodeWhitespace(raw).isEmpty else {
         diagnostics.append(.error(.emptyValue(key: "name"), "キー「name」は空にできません。", line: field.line))
-        return nil
+        return (fallback, nil)
       }
       name = raw
     } else {
       name = fallback
     }
-    if !HarnessIdentifier.isValidSegment(name) {
+    guard HarnessIdentifier.isValidSegment(name) else {
       let label = HarnessExtensionDiagnostic.safeLabel(name)
       diagnostics.append(
         .error(.invalidAgentName(name), "エージェント名「\(label)」が規約に違反しています。", line: field?.line))
+      return (name, nil)
     }
-    return name
+    return (name, name)
   }
 }

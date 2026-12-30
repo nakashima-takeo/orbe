@@ -36,21 +36,24 @@ extension HarnessConversationPersistence {
       DROP TABLE sessions;
       ALTER TABLE sessions_v10 RENAME TO sessions;
       """)
-    let rows = try db.prepare(
+    let updates = try db.select(
       """
       SELECT conversation_id, session_id, seq, entry_type, payload_json FROM entries
       WHERE entry_type IN ('connected', 'agent-started', 'tool-rejected', 'parent-handoff')
-      """)
-    while try rows.step() {
-      guard let conversation = rows.text(at: 0), let session = rows.text(at: 1),
-        let type = rows.text(at: 3), let payload = rows.text(at: 4),
+      """, []
+    ) { row -> [SQLiteValue]? in
+      guard let conversation = row.text(at: 0), let session = row.text(at: 1),
+        let type = row.text(at: 3), let payload = row.text(at: 4),
         let updated = migratedPayload(payload, type: type)
-      else { continue }
+      else { return nil }
+      return [.text(updated), .text(conversation), .text(session), .integer(row.int64(at: 2))]
+    }
+    for case let values? in updates {
       try db.run(
         """
         UPDATE entries SET payload_json = ?1
         WHERE conversation_id = ?2 AND session_id = ?3 AND seq = ?4
-        """, [.text(updated), .text(conversation), .text(session), .integer(rows.int64(at: 2))])
+        """, values)
     }
   }
 
@@ -82,7 +85,8 @@ extension HarnessConversationPersistence {
       guard migrateChildren(in: &object) else { return nil }
     default: return nil
     }
-    guard
+    // 範囲外の数値は無限大として読み込まれ、書き出すと捕捉できない例外になる。
+    guard JSONSerialization.isValidJSONObject(object),
       let data = try? JSONSerialization.data(
         withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])
     else { return nil }

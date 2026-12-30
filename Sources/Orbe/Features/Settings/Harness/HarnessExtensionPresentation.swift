@@ -252,13 +252,14 @@ struct HarnessExtensionPreviewBuilder {
   mutating func package(
     _ package: HarnessExtensionPackage, conflictedServers: Set<String>
   ) -> HarnessExtensionPackageItems {
-    HarnessExtensionPackageItems(
-      skills: section(package.skills) { $0.skill($1) },
-      agents: groupedSection(package.agentGroups) { $0.agent($1) },
-      mcpServers: section(package.mcpServers) {
-        $0.mcpServer($1, isConflicted: conflictedServers.contains($1.name))
-      },
-      hooks: section(package.hooks) { $0.hook($1) },
+    let mcpServers = section(package.mcpServers) {
+      $0.mcpServer($1, isConflicted: conflictedServers.contains($1.name))
+    }
+    let hooks = section(package.hooks) { $0.hook($1) }
+    let agents = groupedSection(package.agentGroups) { $0.agent($1) }
+    let skills = section(package.skills) { $0.skill($1) }
+    return HarnessExtensionPackageItems(
+      skills: skills, agents: agents, mcpServers: mcpServers, hooks: hooks,
       diagnostics: layerDiagnostics(package.diagnostics),
       incomplete: package.incomplete)
   }

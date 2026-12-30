@@ -14,17 +14,17 @@ extension HarnessExtensionCatalogLoader {
   }
 
   struct AgentScan {
-    let plugin: String?
     private var rawCount = 0
     private var ancestors: Set<HarnessPOSIXFileID> = []
     private var hitLimit = false
     private(set) var candidates: [AgentFileCandidate] = []
-    var section = AgentsSection()
+    var section: AgentsSection
 
-    init(plugin: String?) { self.plugin = plugin }
+    init(section: AgentsSection) { self.section = section }
 
     mutating func scan(
-      _ reader: HarnessExtensionPackageReader, package: HarnessExtensionPackageReader
+      _ reader: HarnessExtensionPackageReader, package: HarnessExtensionPackageReader,
+      budget: inout HarnessExtensionPackageReader.LayerBudget
     ) {
       if reader.source == .user {
         var root = stat()
@@ -34,17 +34,20 @@ extension HarnessExtensionCatalogLoader {
         }
         ancestors.insert(HarnessPOSIXFileID(root))
       }
-      scanDirectory(reader, path: [])
+      scanDirectory(reader, path: [], budget: &budget)
       if hitLimit {
         section.report(
           .error(
             .entryLimitExceeded,
             "エントリ数が上限（走査 4,096 件／候補 512 件）を超えました。"),
-          in: reader, plugin: plugin)
+          in: reader)
       }
     }
 
-    private mutating func scanDirectory(_ reader: HarnessExtensionPackageReader, path: [String]) {
+    private mutating func scanDirectory(
+      _ reader: HarnessExtensionPackageReader, path: [String],
+      budget: inout HarnessExtensionPackageReader.LayerBudget
+    ) {
       var info = stat()
       guard fstat(reader.fd, &info) == 0 else {
         report(.unreadable, in: reader)
@@ -59,7 +62,8 @@ extension HarnessExtensionCatalogLoader {
       do {
         let names = try entries(reader)
         for name in names {
-          classify(name, in: reader, path: path)
+          guard !budget.isExhausted else { break }
+          classify(name, in: reader, path: path, budget: &budget)
         }
       } catch {
         report((error as? HarnessFileConfinement.Failure) ?? .unreadable, in: reader)
@@ -80,8 +84,7 @@ extension HarnessExtensionCatalogLoader {
         if bytes.first == UInt8(ascii: ".") { continue }
         guard !bytes.contains(0), let name = String(validating: bytes, as: UTF8.self) else {
           section.report(
-            HarnessExtensionPackageReader.invalidUTF8EntryDiagnostic(bytes), in: reader,
-            plugin: plugin)
+            HarnessExtensionPackageReader.invalidUTF8EntryDiagnostic(bytes), in: reader)
           continue
         }
         names.append(name)
@@ -90,7 +93,8 @@ extension HarnessExtensionCatalogLoader {
     }
 
     private mutating func classify(
-      _ name: String, in reader: HarnessExtensionPackageReader, path: [String]
+      _ name: String, in reader: HarnessExtensionPackageReader, path: [String],
+      budget: inout HarnessExtensionPackageReader.LayerBudget
     ) {
       let isMarkdown = name.utf8.count > 3 && name.utf8.suffix(3).elementsEqual(".md".utf8)
       var info = stat()
@@ -105,7 +109,7 @@ extension HarnessExtensionCatalogLoader {
       if failure == nil {
         switch info.st_mode & S_IFMT {
         case S_IFDIR:
-          descend(name, in: reader, path: path)
+          descend(name, in: reader, path: path, budget: &budget)
           return
         case S_IFLNK:
           if !isMarkdown { failure = .symlinkRejected }
@@ -127,14 +131,21 @@ extension HarnessExtensionCatalogLoader {
     }
 
     private mutating func descend(
-      _ name: String, in reader: HarnessExtensionPackageReader, path: [String]
+      _ name: String, in reader: HarnessExtensionPackageReader, path: [String],
+      budget: inout HarnessExtensionPackageReader.LayerBudget
     ) {
       guard rawCount <= HarnessFileConfinement.Limits.maxLayerRawEntries else { return }
       guard path.count + 2 < HarnessFileConfinement.Limits.maxDirectoryStackDepth else {
         report(.symlinkLoop, in: reader, name: name)
         return
       }
-      switch reader.withSubdirectory(name, { scanDirectory($0, path: path + [name]) }) {
+      do {
+        try budget.consumeResolutionSteps(1)
+      } catch { return }
+      let result = reader.withSubdirectory(name) {
+        scanDirectory($0, path: path + [name], budget: &budget)
+      }
+      switch result {
       case .opened: break
       case .absent: report(.notFound, in: reader, name: name)
       case .failed(let failure): report(failure, in: reader, name: name)
@@ -164,7 +175,7 @@ extension HarnessExtensionCatalogLoader {
       _ failure: HarnessFileConfinement.Failure, in reader: HarnessExtensionPackageReader,
       name: String? = nil
     ) {
-      section.report(.fromConfinement(failure), in: reader, plugin: plugin, name: name)
+      section.report(.fromConfinement(failure), in: reader, name: name)
     }
   }
 }

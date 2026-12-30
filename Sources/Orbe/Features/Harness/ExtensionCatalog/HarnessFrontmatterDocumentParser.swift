@@ -203,7 +203,8 @@ enum HarnessFrontmatterDocumentParser {
       var line = rest
       while try !flow.consume(line, lineNumber: firstFrontmatterLine + index - 1) {
         guard index < lines.count else {
-          throw failure(.invalidSyntax, "フローコレクションが閉じていません。", line: start + 1)
+          throw failure(
+            .invalidSyntax, "フローコレクションが閉じていません。", line: firstFrontmatterLine + start - 1)
         }
         line = lines[index]
         index += 1
@@ -229,12 +230,22 @@ enum HarnessFrontmatterDocumentParser {
     return next.map(isHorizontalSpace) ?? true
   }
 
+  private static func startsBlockCollection(_ line: ScalarSlice, lineNumber: Int) -> Bool {
+    let content = skipHorizontalSpaces(line)
+    if isDashLine(content) { return true }
+    return line.first == " " && (try? parseKey(content, lineNumber: lineNumber)) != nil
+  }
+
   private static func parseFieldValue(
     rest: ScalarSlice, lines: [ScalarSlice], index: Int
   ) throws -> (ScalarValue, Int) {
     let lineNumber = firstFrontmatterLine + index
     if rest.isEmpty || rest.first == "#" {
-      return (.null, index + 1)
+      let next = lines[(index + 1)...].firstIndex { !isBlankOrCommentLine($0) } ?? lines.endIndex
+      guard next < lines.endIndex,
+        startsBlockCollection(lines[next], lineNumber: firstFrontmatterLine + next)
+      else { return (.null, next) }
+      return (.collection, try skipIgnoredValue(rest: rest, lines: lines, from: next))
     }
     if rest.first == "|" || rest.first == ">" {
       let (text, next) = try parseBlockScalar(header: rest, lines: lines, from: index + 1)
@@ -281,17 +292,26 @@ extension HarnessFrontmatterDocumentParser {
     var quote: UnicodeScalar?
 
     private func canStartQuote(after scalar: UnicodeScalar) -> Bool {
-      isHorizontalSpace(scalar) || "[{,:'".unicodeScalars.contains(scalar)
+      isHorizontalSpace(scalar) || "[{,:".unicodeScalars.contains(scalar)
+    }
+
+    private func isEscape(
+      _ scalar: UnicodeScalar, followedBy next: UnicodeScalar, in quote: UnicodeScalar
+    ) -> Bool {
+      quote == "\"" ? scalar == "\\" : scalar == "'" && next == "'"
     }
 
     mutating func consume(_ line: ScalarSlice, lineNumber: Int) throws -> Bool {
-      var scalars = line.makeIterator()
+      var index = line.startIndex
       var previous: UnicodeScalar = " "
-      while let scalar = scalars.next() {
+      while index < line.endIndex {
+        let scalar = line[index]
+        let next = line.index(after: index)
+        index = next
         defer { previous = scalar }
         if let quote {
-          if quote == "\"", scalar == "\\" {
-            _ = scalars.next()
+          if next < line.endIndex, isEscape(scalar, followedBy: line[next], in: quote) {
+            index = line.index(after: next)
           } else if scalar == quote {
             self.quote = nil
           }
@@ -305,7 +325,10 @@ extension HarnessFrontmatterDocumentParser {
           closing.append(scalar == "[" ? "]" : "}")
         } else if scalar == "]" || scalar == "}" {
           try close(scalar, lineNumber: lineNumber)
-          if closing.isEmpty { return true }
+          if closing.isEmpty {
+            try verifyTrailingComment(line[next...], lineNumber: lineNumber)
+            return true
+          }
         }
       }
       return false
