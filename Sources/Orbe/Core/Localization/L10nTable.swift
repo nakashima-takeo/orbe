@@ -11,6 +11,7 @@ enum L10n {
     .merging(pullRequestTable) { a, _ in a }
     .merging(itemListTable) { a, _ in a }
     .merging(sourceControlTable) { a, _ in a }
+    .merging(gitTable) { a, _ in a }
     .merging(explorerTable) { a, _ in a }
     .merging(editorMenuTable) { a, _ in a }
     .merging(tabAddMenuTable) { a, _ in a }
@@ -52,17 +53,6 @@ enum L10n {
 
     .commonLoading: ("読み込み中…", "Loading…"),
     .commonCancel: ("キャンセル", "Cancel"),
-
-    .gitTimedOut: ("git から応答が無いため中断しました", "Stopped: no response from git"),
-    .gitHookFailed: ("%@ フックが終了コード %d で失敗しました", "The %@ hook failed with exit code %d"),
-    .gitWorktreePathOccupied: (
-      "作成先 %1$@ は既存の worktree（%2$@）が使用しています",
-      "Destination %1$@ is already used by an existing worktree (%2$@)"
-    ),
-    .gitWorktreePathOccupiedDetached: (
-      "作成先 %@ は既存の worktree（detached）が使用しています",
-      "Destination %@ is already used by an existing worktree (detached)"
-    ),
 
     .relativeJustNow: ("たった今", "just now"),
     .relativeAgo: ("%@前", "%@ ago"),
@@ -321,9 +311,7 @@ enum L10n {
     .updateAutoInstallSub: ("オフにすると再起動ボタンからのみ", "When off, install only via the restart button"),
     .updateCheckNow: ("今すぐ確認", "Check Now"),
   ]
-}
 
-extension L10n {
   static func string(_ key: L10nKey, _ language: Language) -> String {
     let entry = table[key]!
     return language == .ja ? entry.ja : entry.en
