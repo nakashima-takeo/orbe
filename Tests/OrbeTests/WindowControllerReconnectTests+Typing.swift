@@ -15,7 +15,7 @@ extension WindowControllerReconnectTests {
 
     tabTerminals.finishListing([try running(1), try running(9)])
     for workspace in [front, back] {
-      _ = try wc.controlSpawn(
+      _ = try wc.session.controlSpawn(
         workspaceId: workspace, cwd: "/tmp", command: nil, selects: false, openedByJob: true
       ).get()
     }

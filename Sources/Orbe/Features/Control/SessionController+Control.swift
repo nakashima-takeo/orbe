@@ -1,7 +1,6 @@
-import AppKit
-import OrbeEditorCore
+import Foundation
 
-extension WindowController: ControlTarget {
+extension SessionController: ControlTarget {
   func controlListWorkspaces() -> [[String: Any]] {
     workspaces.enumerated().map { i, ws in
       [
@@ -46,23 +45,14 @@ extension WindowController: ControlTarget {
     } else {
       target = current
     }
-    return .success(Self.agentRows(session.availableAgents(in: target)))
+    return .success(Self.agentRows(availableAgents(in: target)))
   }
 
   static func agentRows(_ agents: [ResolvedAgent]) -> [[String: Any]] {
     agents.map(\.controlDict)
   }
 
-  func surfaceView(ofTab id: Int) -> SurfaceView? {
-    controlResolveTab(id).flatMap(surfaceView(of:))
-  }
-
-  func controlResolveTab(_ id: Int) -> WorkspaceTab? {
-    for ws in workspaces {
-      for tab in ws.tabs where tab.id == id { return tab }
-    }
-    return nil
-  }
+  func controlResolveTab(_ id: Int) -> WorkspaceTab? { store.listedTab(id: id) }
 
   func controlPromptAgent(tab: WorkspaceTab, terminal body: TerminalTabBody, text: String)
     -> ControlError?
@@ -101,7 +91,7 @@ extension WindowController: ControlTarget {
     }
     if let refusal = startRefusal { return .failure(refusal) }
     guard
-      let opened = session.openTab(
+      let opened = openTab(
         workspaceIndex: index, cwd: cwd, command: command,
         selection: selects ? .tab : .unselected, openedByJob: openedByJob)
     else { return .failure(ControlError(code: -32000, message: "spawn failed")) }
@@ -118,16 +108,16 @@ extension WindowController: ControlTarget {
 
   func controlActivateWorkspace(workspaceId: UUID) -> (activeWorkspaceId: UUID, tabIds: [Int])? {
     guard let index = workspaces.firstIndex(where: { $0.id == workspaceId }) else { return nil }
-    session.switchWorkspace(to: index)
+    switchWorkspace(to: index)
     let ws = workspaces[index]
     return (ws.id, ws.tabs.map(\.id))
   }
 
   func controlFocusTab(tabId: Int) -> Result<Any, ControlError> {
-    guard let tab = controlResolveTab(tabId), let index = store.workspaceIndex(of: tab) else {
+    guard let tab = controlResolveTab(tabId) else {
       return .failure(ControlError(code: -32004, message: "tab not found"))
     }
-    session.select(.tab(tab), inWorkspaceAt: index)
+    select(tab)
     return .success(["ok": true])
   }
 
@@ -138,79 +128,8 @@ extension WindowController: ControlTarget {
     guard !isTerminatingHarness else {
       return .failure(ControlServer.applicationTerminating)
     }
-    session.closeTab(tab, origin: .controlAPI)
+    closeTab(tab, origin: .controlAPI)
     return .success(["ok": true])
-  }
-
-  func controlOpenFile(tabId: Int, path: String) -> Result<Any, ControlError> {
-    guard let tab = controlResolveTab(tabId), let wsIndex = store.workspaceIndex(of: tab) else {
-      return .failure(ControlError(code: -32004, message: "tab not found"))
-    }
-    let location = resolveControlLocation(for: tab)
-    let url = Self.controlURL(path, cwd: location.cwd)
-    do {
-      try openInControlEditor(for: tab, in: workspaces[wsIndex], location: location, file: url)
-    } catch EditorDocumentError.notUTF8 {
-      return .failure(ControlError(code: -32000, message: "not UTF-8: \(url.path)"))
-    } catch EditorSurfaceError.noMetalDevice {
-      return .failure(ControlError(code: -32000, message: "no Metal device: \(url.path)"))
-    } catch {
-      return .failure(ControlError(code: -32000, message: "cannot read: \(url.path)"))
-    }
-    return .success(["ok": true])
-  }
-
-  func controlOpenDiff(tabId: Int, path: String, kind: EditorDiff.Kind) -> Result<Any, ControlError>
-  {
-    guard !path.utf8.contains(0) else {
-      return .failure(ControlError(code: -32602, message: "invalid path: must not contain NUL"))
-    }
-    guard let tab = controlResolveTab(tabId), let wsIndex = store.workspaceIndex(of: tab) else {
-      return .failure(ControlError(code: -32004, message: "tab not found"))
-    }
-    let location = resolveControlLocation(for: tab)
-    let url = Self.controlURL(path, cwd: location.cwd).standardizedFileURL
-    let directory = GitWorktreeRoot.normalizedPath(
-      evenIfMissing: url.deletingLastPathComponent().path)
-    guard let root = GitWorktreeRoot.locate(cwd: directory),
-      let relative = Self.worktreeRelativePath(
-        directory: directory, root: root, lastComponent: (url.path as NSString).lastPathComponent)
-    else {
-      return .failure(ControlError(code: -32000, message: "not in a git worktree: \(url.path)"))
-    }
-    guard root == location.groupKey else {
-      return .failure(ControlError(code: -32000, message: "not in the tab's worktree: \(url.path)"))
-    }
-    guard GitWorktreeRoot.isValidWorktreeRelativePath(relative) else {
-      return .failure(ControlError(code: -32602, message: "invalid path: \(relative)"))
-    }
-    let diffKey = EditorDiff.Key(root: root, path: relative, kind: kind)
-    do {
-      try openInControlEditor(for: tab, in: workspaces[wsIndex], location: location, diff: diffKey)
-    } catch {
-      return .failure(ControlError(code: -32000, message: "no Metal device: \(url.path)"))
-    }
-    return .success(["ok": true])
-  }
-
-  static func worktreeRelativePath(
-    directory: String, root: String, lastComponent: String
-  ) -> String? {
-    guard directory.utf8.first == UInt8(ascii: "/"), root.utf8.first == UInt8(ascii: "/")
-    else { return nil }
-    let rootParts = root.unicodeScalars.split(separator: "/").map(String.init)
-    let dirParts = directory.unicodeScalars.split(separator: "/").map(String.init)
-    guard !rootParts.isEmpty, dirParts.count >= rootParts.count,
-      zip(dirParts, rootParts).allSatisfy(==)
-    else { return nil }
-    return (Array(dirParts[rootParts.count...]) + [lastComponent]).joined(separator: "/")
-  }
-
-  private static func controlURL(_ path: String, cwd: String) -> URL {
-    let expanded = (path as NSString).expandingTildeInPath
-    return expanded.hasPrefix("/")
-      ? URL(fileURLWithPath: expanded)
-      : URL(fileURLWithPath: expanded, relativeTo: URL(fileURLWithPath: cwd, isDirectory: true))
   }
 
   func controlConfigList(workspaceId: UUID?) -> Result<Any, ControlError> {
@@ -224,7 +143,7 @@ extension WindowController: ControlTarget {
       targetWorkspace = current
     }
     let global = settingsStore.global
-    let available = session.availableGUIAgents(in: targetWorkspace).map(\.command)
+    let available = availableGUIAgents(in: targetWorkspace).map(\.command)
     let rows = SettingsRegistry.all.map {
       Self.configRow(
         descriptor: $0, global: global, override: targetWorkspace.settingsOverride,
@@ -323,7 +242,7 @@ extension WindowController: ControlTarget {
       }
       target = ws
     }
-    session.applySetting(change, scope: scope == "workspace" ? .workspace : .global, target: target)
+    applySetting(change, scope: scope == "workspace" ? .workspace : .global, target: target)
     return .success(["ok": true, "key": key, "value": Self.jsonValue(change.value), "scope": scope])
   }
 
@@ -334,7 +253,7 @@ extension WindowController: ControlTarget {
       return .failure(rejection)
     }
     let root = rootPath ?? SessionStore.defaultNewWorkspaceRoot
-    guard let id = session.createWorkspace(name: name, rootPath: root, openedByJob: openedByJob)
+    guard let id = createWorkspace(name: name, rootPath: root, openedByJob: openedByJob)
     else {
       return .failure(ControlError(code: -32602, message: "workspace name is empty"))
     }
@@ -349,7 +268,7 @@ extension WindowController: ControlTarget {
     guard !name.trimmingCharacters(in: .whitespaces).isEmpty else {
       return .failure(ControlError(code: -32602, message: "workspace name is empty"))
     }
-    session.renameWorkspace(index, to: name)
+    renameWorkspace(index, to: name)
     return .success(["ok": true])
   }
 
@@ -364,7 +283,7 @@ extension WindowController: ControlTarget {
       return .failure(
         ControlError(code: -32000, message: "cannot change Home's directory"))
     }
-    session.setWorkspaceDir(index, to: rootPath)
+    setWorkspaceDir(index, to: rootPath)
     return .success(["ok": true])
   }
 
@@ -384,7 +303,7 @@ extension WindowController: ControlTarget {
     case nil:
       break
     }
-    session.closeWorkspace(index, origin: .controlAPI)
+    closeWorkspace(index, origin: .controlAPI)
     return .success(["ok": true])
   }
 }

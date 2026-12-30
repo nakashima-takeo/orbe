@@ -75,9 +75,6 @@ extension ControlWireTests {
     XCTAssertEqual(
       result(3, "send_key", ["tabId": tab, "key": "enter"])?["ok"] as? Bool, true,
       "send_key の成功は ok: true")
-    XCTAssertTrue(
-      result(4, "completion_accept", ["tabId": tab])?["buffer"] is NSNull,
-      "popup が無ければ completion_accept は buffer: null（zsh はこの非 null で分岐する）")
   }
 
   func testActivateWorkspaceReturnsActiveIdAndTabIds() {

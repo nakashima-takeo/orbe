@@ -80,7 +80,7 @@ final class ControlProcess {
       "制御ソケットの待受先が隔離先と一致しません", file: file, line: line)
     ControlServer.shared.prepareSocket()
     target = WindowController()
-    ControlServer.shared.start(target: target)
+    ControlServer.shared.start(target)
     ControlServer.shared.queue.sync {}
     XCTAssertTrue(
       FileManager.default.fileExists(atPath: ControlServer.shared.socketPath),

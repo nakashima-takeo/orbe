@@ -80,7 +80,6 @@ extension ControlWireTests {
       RequiredParam(method: "set_workspace_root", key: "workspaceId", code: -32602),
       RequiredParam(method: "set_workspace_root", key: "rootPath", code: -32602),
       RequiredParam(method: "remove_workspace", key: "workspaceId", code: -32602),
-      RequiredParam(method: "completion_accept", key: "tabId", code: -32004),
       RequiredParam(method: "restore_sessions", key: "sessionIds", code: -32602),
       RequiredParam(method: "harness_plugin_set", key: "plugin", code: -32602),
       RequiredParam(method: "harness_plugin_set", key: "enabled", code: -32602),

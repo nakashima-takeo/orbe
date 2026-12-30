@@ -23,9 +23,9 @@ extension HarnessRuntimeAndTerminationTests {
     let wc = try restoreWorkspaces([
       WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
     ])
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
-    wc.beginTerminationGuard()
+    wc.session.beginTerminationGuard()
     XCTAssertNil(wc.session.openTab(workspaceIndex: 0, cwd: repo.root))
     XCTAssertNil(
       wc.session.openResumedTab(
@@ -56,14 +56,14 @@ extension HarnessRuntimeAndTerminationTests {
     let wc = try restoreWorkspaces([
       WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
     ])
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
-    ControlServer.shared.start(target: wc)
+    ControlServer.shared.start(wc)
     ControlServer.shared.queue.sync {}
     defer { ControlServer.shared.stop() }
     let path = ControlServer.shared.socketPath
     XCTAssertFalse(path.isEmpty)
-    XCTAssertTrue(ControlServer.shared.target === wc)
+    XCTAssertTrue(ControlServer.shared.target === wc.session)
 
     let delegate = AppDelegate.failingOnConfirmation()
     var replies: [Bool] = []
@@ -83,7 +83,7 @@ extension HarnessRuntimeAndTerminationTests {
       "起動時旧世代回収タスクが同期キャンセルされ旧世代が残存する")
     pumpMain(until: { delegate.terminationState == .readyToTerminate }, "終了が確定しない")
     XCTAssertEqual(replies, [true])
-    wc.finalizeHarnessForTermination()
+    wc.session.finalizeHarnessForTermination()
   }
 
   func testTerminatingGuardBlocksWorktreeEntriesClosedAgentsAndRestoreSessions() throws {
@@ -103,7 +103,7 @@ extension HarnessRuntimeAndTerminationTests {
     let wc = try restoreWorkspaces([
       WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
     ])
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     wc.sessionLog.record(
       SessionEvent(
@@ -122,7 +122,7 @@ extension HarnessRuntimeAndTerminationTests {
       repoPath: worktreeBase,
       slug: WorktreePathTemplate.slug(forBranch: "feat/stale-guard"))
 
-    wc.beginTerminationGuard()
+    wc.session.beginTerminationGuard()
 
     try assertWorktreePaletteEntriesBlocked(
       palette: palette, staleWtPath: staleWtPath, staleHeadBefore: staleHeadBefore,
@@ -182,7 +182,8 @@ extension HarnessRuntimeAndTerminationTests {
       "終了ガード中は restoreDormantTab が nil を返す")
     XCTAssertTrue(wc.workspaces[0].tabs.isEmpty)
 
-    let restoreResult = wc.controlRestoreSessions(sessionIds: ["term-guard-1"], openedByJob: false)
+    let restoreResult = wc.session.controlRestoreSessions(
+      sessionIds: ["term-guard-1"], openedByJob: false)
     if case .failure(let error) = restoreResult {
       XCTAssertEqual(error.code, ControlServer.applicationTerminating.code)
       XCTAssertEqual(error.message, ControlServer.applicationTerminating.message)

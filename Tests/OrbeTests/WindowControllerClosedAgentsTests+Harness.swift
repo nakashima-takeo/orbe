@@ -44,12 +44,12 @@ extension WindowControllerClosedAgentsTests {
     let wc = try makeHarnessController(dirA: dirA.path, dirB: dirB.path, adapterCommand: fakeCmd)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: dirA.path, firstInput: "!say closed-msg"))
-    let originalTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+      wc.session.launchHarnessTab(workspaceIndex: 0, cwd: dirA.path, firstInput: "!say closed-msg"))
+    let originalTab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let original = try XCTUnwrap(originalTab.harnessBody)
     let convId = original.conversationId
     pumpMain(
@@ -69,7 +69,8 @@ extension WindowControllerClosedAgentsTests {
     pumpMain(until: { !wc.hasAnyLiveHarnessEntries }, "閉鎖完了")
 
     let restoreRes = try XCTUnwrap(
-      try wc.controlRestoreSessions(sessionIds: [convId.uuidString], openedByJob: false).get()
+      try wc.session.controlRestoreSessions(sessionIds: [convId.uuidString], openedByJob: false)
+        .get()
         as? [String: Any])
     let restoreResults = try XCTUnwrap(restoreRes["results"] as? [[String: Any]])
     XCTAssertEqual(restoreResults.first?["status"] as? String, "unknown", "restore_sessions に非混在")
@@ -116,13 +117,13 @@ extension WindowControllerClosedAgentsTests {
       dirA: dirA.path, dirB: dirB.path, adapterCommand: "'\(gatedScript)'")
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     defer { FileManager.default.createFile(atPath: allowExit, contents: Data()) }
 
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: dirA.path, firstInput: "persist-turn"))
-    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+      wc.session.launchHarnessTab(workspaceIndex: 0, cwd: dirA.path, firstInput: "persist-turn"))
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let convId = try XCTUnwrap(tab.harnessBody?.conversationId)
     pumpMain(
       until: {
@@ -171,11 +172,11 @@ extension WindowControllerClosedAgentsTests {
     let wc = try makeHarnessController(dirA: dirA.path, dirB: dirB.path, adapterCommand: fakeCmd)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let termOpened = try XCTUnwrap(wc.session.openTab(workspaceIndex: 0, cwd: dirA.path))
-    let termTab = try XCTUnwrap(wc.controlResolveTab(termOpened.tabId))
+    let termTab = try XCTUnwrap(wc.session.controlResolveTab(termOpened.tabId))
     termTab.terminalBody?.applyReport(
       AgentHookReport(agent: "claude", state: "idle", sessionId: "term-survives"))
     wc.closeTab(termTab)
@@ -196,12 +197,13 @@ extension WindowControllerClosedAgentsTests {
       dir: dirA.path, oldWsId: oldWsId, currentWsId: currentWsId)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: dirA.path, firstInput: "!say created-in-old"))
-    let originalTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+      wc.session.launchHarnessTab(
+        workspaceIndex: 0, cwd: dirA.path, firstInput: "!say created-in-old"))
+    let originalTab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let convId = try XCTUnwrap(originalTab.harnessBody?.conversationId)
     pumpMain(
       until: {

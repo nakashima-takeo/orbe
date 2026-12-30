@@ -16,11 +16,11 @@ extension WindowControllerTerminalReplacementTests {
 
   func testLostTerminalsAreReopenedInTheSameTabs() throws {
     let wc = try restore(tabCounts: [1, 1], window: OrbeWindowFake())
-    _ = try wc.controlConfigSet(
+    _ = try wc.session.controlConfigSet(
       key: "agent-command-claude", value: "custom-claude", scope: "global", workspaceId: nil
     ).get()
     for command in ["make watch", nil] {
-      _ = try wc.controlSpawn(
+      _ = try wc.session.controlSpawn(
         workspaceId: nil, cwd: nil, command: command, openedByJob: command != nil
       ).get()
     }
@@ -136,7 +136,7 @@ extension WindowControllerTerminalReplacementTests {
       guard let sessionId else { continue }
       XCTAssertEqual(tab.terminalBody?.agentSlot, AgentSlot.none, name)
       XCTAssertNil(KeptTab(terminal.kept).agent, "開き直すと会話が戻る: \(name)")
-      _ = try wc.controlCloseTab(tabId: tab.id).get()
+      _ = try wc.session.controlCloseTab(tabId: tab.id).get()
       let ends = wc.sessionLog.events.filter { $0.sessionId == sessionId }.map(\.closeOrigin)
       XCTAssertEqual(ends, [nil, .process], name)
     }
@@ -153,7 +153,7 @@ extension WindowControllerTerminalReplacementTests {
 
   func testLaunchingAnAgentEndsAsSoonAsItsTerminalFailsToStart() throws {
     let wc = try restore(tabCounts: [1])
-    _ = try wc.controlConfigSet(
+    _ = try wc.session.controlConfigSet(
       key: "agent-command-claude", value: "custom-claude", scope: "global", workspaceId: nil
     ).get()
     let wire = connect(to: wc)
@@ -180,17 +180,18 @@ extension WindowControllerTerminalReplacementTests {
 
   func testNoTabIsOpenedWhileTerminalsCannotStart() throws {
     let wc = try restore(tabCounts: [1])
-    _ = try wc.controlConfigSet(
+    _ = try wc.session.controlConfigSet(
       key: "agent-command-claude", value: "custom-claude", scope: "global", workspaceId: nil
     ).get()
     tabTerminals.isUnavailable = true
 
     let results = [
-      "spawn": wc.controlSpawn(workspaceId: nil, cwd: nil, command: nil, openedByJob: false),
-      "spawn_agent": wc.controlSpawnAgent(
+      "spawn": wc.session.controlSpawn(
+        workspaceId: nil, cwd: nil, command: nil, openedByJob: false),
+      "spawn_agent": wc.session.controlSpawnAgent(
         command: "claude", workspaceId: nil, cwd: nil, prompt: nil, openedByJob: false
       ).map(\.tabId),
-      "resume_agent": wc.controlResumeAgent(
+      "resume_agent": wc.session.controlResumeAgent(
         command: "claude", sessionId: "s-1", workspaceId: nil, cwd: nil, openedByJob: false
       ).map(\.tabId),
     ]

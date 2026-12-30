@@ -24,6 +24,13 @@ enum SessionChange {
   case workspaceRemoved(UUID)
   case workspaceListChanged(resetsToActive: Bool)
   case settingApplied(SettingChange, SettingsScope, Workspace)
+  // 会話と下書きは、まだ変わっていない。変換中の文字と編集中の Stash の項目を、ここで保存先へ渡す。
+  case draftsFlushing([WorkspaceTab])
+  // 会話の下書きは、まだ保存していない。入力欄のいまの文を、変わっていなくても、ここで保存先へ渡す。
+  case homeAdvanced(WorkspaceTab, sending: HarnessHumanInput?)
+  case harnessReconciled
   case tabsListed
   case terminalsReopened
+  // 未読の一覧を更新したか、見逃したジョブの知らせが変わった。
+  case attentionUpdated
 }

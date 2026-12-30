@@ -39,7 +39,7 @@ final class AppLaunchModeTests: OrbeTestCase {
       AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
     let window = OrbeWindowFake()
     let wc = WindowController(window: window, terminals: TabTerminalsFake())
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let operations: [(name: String, perform: @MainActor (AppDelegate) -> Void)] = [
       ("開き直す", { _ = $0.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false) }),
       (

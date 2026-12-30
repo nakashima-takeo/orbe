@@ -50,7 +50,7 @@ final class SettingsPaletteLoginItemTests: OrbeTestCase {
     AppStatePersistence.save(
       AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
     let controller = WindowController(window: OrbeWindowFake(), terminals: TabTerminalsFake())
-    defer { controller.finalizeHarnessForTermination() }
+    defer { controller.session.finalizeHarnessForTermination() }
     let backend = FakeLoginItemBackend(status: .off)
     controller.loginItem = LoginItem(backend: backend, queue: backend.queue)
     for (status, value) in [(LoginItem.Status.off, "オフ"), (.on, "オン")] {

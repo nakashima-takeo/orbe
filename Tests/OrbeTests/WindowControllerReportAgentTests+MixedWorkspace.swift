@@ -29,10 +29,10 @@ extension WindowControllerReportAgentTests {
     let wc = WindowController()
     let workspace = try XCTUnwrap(wc.workspaces.first { $0.name == "mixed" })
     workspace.lastUsedAt = Date(timeIntervalSinceReferenceDate: 9_000)
-    let tabId = try wc.controlSpawn(
+    let tabId = try wc.session.controlSpawn(
       workspaceId: workspace.id, cwd: nil, command: nil, openedByJob: false
     ).get()
-    let live = try XCTUnwrap(wc.controlResolveTab(tabId))
+    let live = try XCTUnwrap(wc.session.controlResolveTab(tabId))
 
     XCTAssertFalse(wc.current === workspace)
     XCTAssertTrue(workspace.activated)
@@ -54,6 +54,7 @@ extension WindowControllerReportAgentTests {
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "question")))
     fixture.wc.flushChrome()
+    fixture.wc.session.attention.refresh()
 
     XCTAssertEqual(fixture.wc.attentionStore.rows.map(\.tabId), [fixture.live.id])
     XCTAssertEqual(fixture.wc.attentionStore.transient?.row?.tabId, fixture.live.id)
@@ -76,11 +77,12 @@ extension WindowControllerReportAgentTests {
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "question")))
-    fixture.wc.flushChrome()
+    fixture.wc.session.attention.refresh()
     let liveTab = try XCTUnwrap(fixture.workspace.tabs.first { $0.activated })
 
     fixture.wc.session.closeTab(liveTab, origin: .controlAPI)
     fixture.wc.flushChrome()
+    fixture.wc.session.attention.refresh()
 
     XCTAssertFalse(fixture.workspace.activated)
     XCTAssertEqual(fixture.workspace.tabs.count, 1)
@@ -90,7 +92,9 @@ extension WindowControllerReportAgentTests {
     XCTAssertEqual(fixture.wc.attentionStore.transient?.retracted, true)
     XCTAssertEqual(fixture.workspace.lastUsedAt, stampBefore)
     let row = try XCTUnwrap(
-      fixture.wc.controlListWorkspaces().first { workspaceUUID($0["id"]) == fixture.workspace.id })
+      fixture.wc.session.controlListWorkspaces().first {
+        workspaceUUID($0["id"]) == fixture.workspace.id
+      })
     XCTAssertEqual(row["activated"] as? Bool, false)
     XCTAssertEqual(row["dormantAgentCount"] as? Int, 1)
     fixture.wc.showWorkspacePalette()
@@ -129,8 +133,10 @@ extension WindowControllerReportAgentTests {
     XCTAssertTrue(try live().dormant, "前提: 配下のタブを一度も起こしていない")
     wc.flushChrome()
 
-    _ = try wc.controlSpawn(workspaceId: sleeping.id, cwd: nil, command: nil, openedByJob: false)
-      .get()
+    _ = try wc.session.controlSpawn(
+      workspaceId: sleeping.id, cwd: nil, command: nil, openedByJob: false
+    )
+    .get()
     wc.flushChrome()
 
     XCTAssertFalse(try live().dormant, "素シェル 1 枚の起床で行の減光が解ける")

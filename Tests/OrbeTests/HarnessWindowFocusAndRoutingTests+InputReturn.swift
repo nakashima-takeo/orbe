@@ -11,7 +11,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let host = env.host
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     pumpMain(
       until: {
@@ -61,7 +61,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let host = env.host
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     env.body.binding = .failed(
       "crashed", snapshot: HarnessConversationSnapshot(cwd: env.hub.cwd, sessions: []))
@@ -89,7 +89,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let (wc, window, stream) = (env.wc, env.window, env.stream)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     pumpMain(
       until: {
@@ -127,7 +127,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let (wc, window, stream) = (env.wc, env.window, env.stream)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     env.hub.submitHuman(try makeSingleChoiceAskLine())
     pumpMain(until: { stream.inquiries.count == 1 }, timeout: Support.timeout)
@@ -151,7 +151,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let (wc, window, stream) = (env.wc, env.window, env.stream)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     env.hub.submitHuman("!permission keyboard-scroll")
     _ = try Support.waitForPermission(in: env.hub, title: "keyboard-scroll", sessionId: "s1")
@@ -185,7 +185,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let host = env.host
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let composer = try awaitMountedComposer(stream: stream, window: window)
     window.makeFirstResponder(composer)

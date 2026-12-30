@@ -19,10 +19,6 @@ struct WorktreeCleanProber {
     let group = DispatchGroup()
     for worktree in worktrees where !worktree.isMain && occupancy[worktree.path] == nil {
       probes[worktree.path] = WorktreeCleanPostPruneProbe()
-      if !worktree.isPrunable {
-        probes[worktree.path]?.operation = GitWorktreeOperationProbe.detect(
-          worktreeAt: worktree.path)
-      }
       group.enter()
       repo.unpushedSubmoduleCommitCount(at: worktree.path) { count in
         probes[worktree.path]?.submoduleCommits = count
@@ -41,6 +37,11 @@ struct WorktreeCleanProber {
         probes[worktree.path]?.containment = containment
         group.leave()
       }
+    }
+    group.enter()
+    repo.linkedWorktreeOperations(at: Array(probes.keys)) { states in
+      for (path, state) in states { probes[path]?.operation = state }
+      group.leave()
     }
     group.notify(queue: .main) { completion(probes) }
   }

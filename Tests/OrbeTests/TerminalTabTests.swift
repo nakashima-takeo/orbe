@@ -10,7 +10,7 @@ final class TerminalTabTests: OrbeTestCase {
     let tab = try XCTUnwrap(wc.activeTab)
     wc.surfaceView(of: tab)!.perform(.closeTab)
     nextTurn()
-    XCTAssertNil(wc.controlResolveTab(tab.id), "⌘W はタブを閉じる")
+    XCTAssertNil(wc.session.controlResolveTab(tab.id), "⌘W はタブを閉じる")
   }
 
   func testPwdChangeForwardsOnlyOnRealChange() {

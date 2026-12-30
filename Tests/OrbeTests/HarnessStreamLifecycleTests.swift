@@ -19,7 +19,7 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
     let (wc, window) = try makeWindowControllerWithTerminalTab()
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let wire = ControlWire(target: nil)
     defer { wire.teardown() }
@@ -31,8 +31,8 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
 
     let closedTabId: Int = try autoreleasepool {
       let opened = try XCTUnwrap(
-        wc.openHarnessTab(workspaceIndex: 0, cwd: TestScratch.caseDir.path, selects: true))
-      let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+        wc.session.openHarnessTab(workspaceIndex: 0, cwd: TestScratch.caseDir.path, selects: true))
+      let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
       let body = try XCTUnwrap(tab.harnessBody)
       let host = try XCTUnwrap(wc.harnessHost(of: tab))
       let model = try XCTUnwrap(host.streamModel)
@@ -131,6 +131,8 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
         events.append(.entriesAppended)
       case .hubEvent:
         events.append(.otherHubEvent)
+      case .draftLoaded, .firstInputResent:
+        XCTFail("下書きの読み込みも最初の入力の送り直しも無い場面での通知: \(change)")
       }
     }
   }

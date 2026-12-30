@@ -87,7 +87,7 @@ extension ControlSocketProcessTests {
     let invalid = ControlServer(stateDir: alias)
     let other = FakeControlTarget()
     for server in [pending, invalid] {
-      server.start(target: other)
+      server.start(other)
       addTeardownBlock { server.stop() }
       server.queue.sync {}
       XCTAssertEqual(OrbePaths.FileID(socketAt: path), original)

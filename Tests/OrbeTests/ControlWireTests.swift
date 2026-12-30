@@ -79,16 +79,20 @@ final class ControlWireTests: OrbeTestCase {
     XCTAssertEqual(errorCode(response), -32601, "ウィンドウの有無で未知 method の語彙を変えない")
   }
 
-  func testWithoutTargetIsNoWindow() {
+  func testAVerbWithoutItsReceiverIsRefusedBeforeItsParamsAreRead() {
     let wire = startWireWithoutTarget()
+    let verbs = [
+      ("list_tabs", "application is terminating"), ("get_tab_text", "application is terminating"),
+      ("harness_status", "application is terminating"), ("open_file", "no window"),
+      ("open_diff", "no window"), ("completion_accept", "no window"),
+    ]
 
-    for (id, method) in ["list_tabs", "get_tab_text"].enumerated() {
+    for (id, (method, message)) in verbs.enumerated() {
       let response = wire.request(id: id, method: method)
 
-      XCTAssertEqual(errorCode(response), -32000, "\(method): target 不在は -32000")
+      XCTAssertEqual(errorCode(response), -32000, method)
       XCTAssertEqual(
-        (response?["error"] as? [String: Any])?["message"] as? String, "no window",
-        "\(method): message も契約の一部（クライアントが「Orbe 未起動」と区別する）")
+        (response?["error"] as? [String: Any])?["message"] as? String, message, method)
     }
   }
 

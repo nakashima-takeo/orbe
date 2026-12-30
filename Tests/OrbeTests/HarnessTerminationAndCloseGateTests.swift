@@ -26,7 +26,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
   func restoreWorkspaces(
     _ workspaces: [WorkspaceState],
     active: Int = 0,
-    harnessResumeConnector: WindowController.HarnessResumeConnector? = nil,
+    harnessResumeConnector: SessionController.HarnessResumeConnector? = nil,
     terminals: any TabTerminals = TabTerminalsFake()
   ) throws -> WindowController {
     let file = WorkspacesFile(
@@ -69,7 +69,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
       ], terminals: terminals)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let delegate = AppDelegate.failingOnConfirmation()
@@ -126,7 +126,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
   }
 
   private func startControlServer(for wc: WindowController) -> String {
-    ControlServer.shared.start(target: wc)
+    ControlServer.shared.start(wc)
     ControlServer.shared.queue.sync {}
     let path = ControlServer.shared.socketPath
     assertControlServerAlive(for: wc, at: path)
@@ -137,7 +137,8 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     for wc: WindowController, at path: String, file: StaticString = #filePath, line: UInt = #line
   ) {
     XCTAssertTrue(
-      ControlServer.shared.target === wc, "確認キャンセル時は ControlServer を維持", file: file, line: line)
+      ControlServer.shared.target === wc.session, "確認キャンセル時は ControlServer を維持", file: file,
+      line: line)
     XCTAssertFalse(path.isEmpty, file: file, line: line)
     XCTAssertEqual(ControlServer.shared.socketPath, path, file: file, line: line)
     XCTAssertTrue(FileManager.default.fileExists(atPath: path), file: file, line: line)
@@ -213,7 +214,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     let wc = try restoreWorkspaces(
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],
       terminals: terminals)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let delegate = AppDelegate.failingOnConfirmation()
     var replies: [Bool] = []
     delegate.replyToShouldTerminate = { replies.append($0) }
@@ -236,7 +237,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
           name: "main", rootPath: repo.root, activeTab: 0,
           tabs: [.harness(cwd: repo.root, conversationId: UUID())])
       ], terminals: terminals)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     let doc = try wc.faces(of: wc.current.tabs[0].group).editor.open(repo.url("a.txt"), as: .pinned)
     edit(doc)

@@ -20,7 +20,7 @@ extension HarnessTerminationAndCloseGateTests {
     let wc = try restoreWorkspaces(
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],
       terminals: terminals)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
     window.isScreenOpen = false
     let delegate = AppDelegate.failingOnConfirmation()
@@ -55,7 +55,7 @@ extension HarnessTerminationAndCloseGateTests {
         ], terminals: terminals)
       defer {
         Support.shutdownAll(wc.harnessHubRegistry)
-        wc.finalizeHarnessForTermination()
+        wc.session.finalizeHarnessForTermination()
       }
       let tab = wc.current.tabs[0]
       edit(try wc.faces(of: tab.group).editor.open(repo.url("a.txt"), as: .pinned))
@@ -86,7 +86,7 @@ extension HarnessTerminationAndCloseGateTests {
     let wc = try restoreWorkspaces(
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],
       terminals: terminals)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let delegate = AppDelegate.failingOnConfirmation()
     delegate.windowController = wc
     delegate.terminateApp = {}
@@ -133,7 +133,7 @@ extension HarnessTerminationAndCloseGateTests {
     let wc = try restoreWorkspaces(
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],
       terminals: TabTerminalsFake())
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let delegate = AppDelegate.failingOnConfirmation()
     delegate.windowController = wc
     delegate.terminateApp = { [unowned delegate] in
@@ -164,7 +164,7 @@ extension HarnessTerminationAndCloseGateTests {
     let wc = try restoreWorkspaces(
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],
       terminals: terminals)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     var hasBegun = false
     wc.session.whenListed { hasBegun = true }
     terminals.start()
@@ -200,7 +200,7 @@ extension HarnessTerminationAndCloseGateTests {
       ], terminals: terminals)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let tab = wc.current.tabs[0]
     edit(try wc.faces(of: tab.group).editor.open(repo.url("a.txt"), as: .pinned))

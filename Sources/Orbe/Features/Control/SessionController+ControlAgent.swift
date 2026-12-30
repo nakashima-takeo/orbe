@@ -1,7 +1,7 @@
-import AppKit
+import Foundation
 import OrbeSessionLog
 
-extension WindowController {
+extension SessionController {
   func controlSpawnAgent(
     command: String?, workspaceId: UUID?, cwd: String?, prompt: String?, openedByJob: Bool
   ) -> Result<AgentLaunch, ControlError> {
@@ -34,7 +34,7 @@ extension WindowController {
       return !terminal.isDormant && terminal.agentSlot.session == session
     }) {
       let openWorkspace = workspaces[open.workspaceIndex]
-      let resolved = self.session.availableAgents(in: openWorkspace).first { $0.command == command }
+      let resolved = availableAgents(in: openWorkspace).first { $0.command == command }
       let state = open.tab.agentState
       return .success(
         AgentLaunch(
@@ -46,7 +46,7 @@ extension WindowController {
     return resolveAgentLaunch(command: command, workspaceId: workspaceId).flatMap { target in
       if let refusal = startRefusal { return .failure(refusal) }
       guard
-        let opened = self.session.openResumedTab(
+        let opened = openResumedTab(
           session, workspaceIndex: target.workspaceIndex, cwd: cwd, openedByJob: openedByJob)
       else {
         return .failure(ControlError(code: -32000, message: "spawn failed"))
@@ -76,7 +76,7 @@ extension WindowController {
 
     let ws = workspaces[index]
     if let command {
-      let available = session.availableAgents(in: ws)
+      let available = availableAgents(in: ws)
       guard let agent = available.first(where: { $0.command == command }) else {
         return .failure(
           ControlError(code: -32602, message: "agent not detected: \(command)"))
@@ -84,7 +84,7 @@ extension WindowController {
       return .success(AgentLaunchTarget(workspaceIndex: index, agent: agent))
     }
 
-    guard let agent = session.resolveDefaultAgent(in: ws) else {
+    guard let agent = resolveDefaultAgent(in: ws) else {
       return .failure(ControlError(code: -32000, message: "no agent detected"))
     }
     return .success(AgentLaunchTarget(workspaceIndex: index, agent: agent))
@@ -96,7 +96,7 @@ extension WindowController {
   ) -> Result<AgentLaunch, ControlError> {
     if let refusal = startRefusal { return .failure(refusal) }
     guard
-      let opened = session.openTab(
+      let opened = openTab(
         workspaceIndex: target.workspaceIndex, cwd: cwd, command: command,
         env: agentLauncher.launchEnvironment, openedByJob: openedByJob)
     else {

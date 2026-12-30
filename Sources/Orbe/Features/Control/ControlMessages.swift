@@ -61,7 +61,7 @@ extension ControlEvent {
     case .title(let title): self = .title(tabId: tabId, title: title)
     case .pwd(let path): self = .pwd(tabId: tabId, path: path)
     case .agentChanged, .needsAttention, .identity, .closeRequested, .terminalStatusChanged,
-      .cwdSynced:
+      .cwdSynced, .connectionChanged:
       return nil
     }
   }

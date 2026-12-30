@@ -180,8 +180,8 @@ extension SettingsPaletteHarnessFallbackTests {
     in wc: WindowController, cwd: String, input: String
   ) throws -> WorkspaceTab {
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: cwd, firstInput: input))
-    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+      wc.session.launchHarnessTab(workspaceIndex: 0, cwd: cwd, firstInput: input))
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     pumpMain(
       until: {
         guard case .live(let hub) = tab.harnessBody?.binding else { return false }
@@ -216,7 +216,7 @@ extension SettingsPaletteHarnessFallbackTests {
     let wc = WindowController(window: OrbeWindowFake())
     defer {
       HarnessEngineTestSupport.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let tab1 = try launchConnectedTab(in: wc, cwd: repo.root, input: "tab1")
     let tab2 = try launchConnectedTab(in: wc, cwd: repo.root, input: "tab2")

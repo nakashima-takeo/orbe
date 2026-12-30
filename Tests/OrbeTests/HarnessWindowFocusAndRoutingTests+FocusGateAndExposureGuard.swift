@@ -11,7 +11,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let (wc, _, _, _, _, _) = (env.wc, env.window, env.tab, env.body, env.stream, env.hub)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let composer = try verifyNonKeyEvacuateResponderStaysNoneUntilBecomeKey(env: env)
@@ -23,7 +23,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let (wc, _, _, _, stream, _) = (env.wc, env.window, env.tab, env.body, env.stream, env.hub)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let otherHarnessTab = try openUnconnectedHarnessTab(in: wc, dir: TestScratch.caseDir.path)
     wc.session.select(.tab(env.tab))
@@ -43,7 +43,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let (wc, window, _, _, stream, _) = (env.wc, env.window, env.tab, env.body, env.stream, env.hub)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let composer = try awaitMountedComposer(stream: stream, window: window)
     window.makeFirstResponder(composer)

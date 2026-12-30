@@ -101,7 +101,7 @@ extension ControlSocketProcessTests {
   func testFirstConnectionRejectsAnotherBoundPathInTheSameProcess() throws {
     prepareControlSocket()
     let server = ControlServer(stateDir: TestScratch.caseDir)
-    server.start(target: FakeControlTarget())
+    server.start(FakeControlTarget())
     defer { server.stop() }
     server.queue.sync {}
     let other = server.socketPath
@@ -149,7 +149,7 @@ extension ControlSocketProcessTests {
       XCTAssertEqual((error as? POSIXError)?.code, .ECONNREFUSED)
     }
     let target = FakeControlTarget()
-    server.start(target: target)
+    server.start(target)
     server.queue.sync {}
     let descriptor = try UnixSocket.connect(to: path)
     let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)

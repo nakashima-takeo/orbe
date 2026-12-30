@@ -1,6 +1,23 @@
 import Foundation
 
-extension WindowController {
+extension SessionController {
+  func reflectInHarness(_ change: SettingChange, scope: SettingsScope, target: Workspace) {
+    guard
+      let trigger = HarnessSettingsOrAdapterChangeTrigger.from(
+        settingID: change.id, scope: scope, workspaceId: target.id)
+    else { return }
+    MainActor.assumeIsolated {
+      reconcileHarnessTabsAfterChange(trigger)
+      guard case .adapterCommandChanged(let kind, _, _) = trigger else { return }
+      harnessRuntime.notifyFallbackPolicyChanged(.adapterConfiguration([kind]))
+      if scope == .global || target === current {
+        harnessRuntime.invalidateAdapterConfiguration(for: kind)
+      } else {
+        harnessRuntime.modelProbeStore.invalidateAdapterConfiguration(for: kind)
+      }
+    }
+  }
+
   @MainActor
   @discardableResult
   func reconcileHarnessTabsAfterChange(
@@ -19,7 +36,7 @@ extension WindowController {
     } else {
       refreshDraftSettingsWithoutInspection(trigger)
     }
-    if let activeTab { syncOpenHarnessPalettes(for: activeTab) }
+    notify(.harnessReconciled)
     return retriedKinds
   }
 
@@ -63,7 +80,7 @@ extension WindowController {
         didChange = didChange || body.connectFailure != before
       }
     }
-    if didChange, let activeTab { syncOpenHarnessPalettes(for: activeTab) }
+    if didChange { notify(.harnessReconciled) }
     rescheduleFallbackRecoveryCheck()
   }
 
@@ -162,11 +179,7 @@ extension WindowController {
     workspace: Workspace,
     inspection: HarnessWorkspaceInspection
   ) -> AutoRetryOutcome {
-    guard let stream = harnessHost(of: tab)?.streamModel,
-      let input = stream.autoRetryFreshInput(
-        editingStashSeq: model.harnessStashPopover?.stream === stream
-          ? model.harnessStashPopover?.editedSeq : nil)
-    else {
+    guard let input = body.firstInputToResend else {
       body.updateDraftEnvironment(inspection.environment) { draft, _ in
         draft.fillUnresolvedKind(from: inspection.makeInitialDraft())
         draft.applyImplicitApprovalPolicy(inspection.approvalPolicy)
@@ -178,7 +191,7 @@ extension WindowController {
       body: body, tab: tab, workspace: workspace, overrideDraft: draft,
       pendingFirstInput: input, preinspected: inspection)
     guard let target = body.connectingTarget else { return .notStarted }
-    stream.clearComposerAfterFreshStart(of: input)
+    body.onChange?(.firstInputResent(input))
     return .started(target.kind)
   }
 

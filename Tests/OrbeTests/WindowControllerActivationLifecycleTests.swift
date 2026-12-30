@@ -37,7 +37,7 @@ final class WindowControllerActivationLifecycleTests: OrbeTestCase {
     let wc = WindowController()
     XCTAssertEqual(wc.current.tabs.map(\.activated), [true, false, false])
     XCTAssertEqual(wc.current.dormantAgentCount(), 2)
-    let control = try XCTUnwrap(wc.controlListWorkspaces().first)
+    let control = try XCTUnwrap(wc.session.controlListWorkspaces().first)
     XCTAssertEqual(control["active"] as? Bool, true)
     XCTAssertEqual(control["activated"] as? Bool, true)
     XCTAssertEqual(control["dormantAgentCount"] as? Int, 2)

@@ -14,7 +14,7 @@ extension WindowController {
     case .cli(let agent):
       session.launchAgent(agent)
     case .harness:
-      launchHarnessTab(workspaceIndex: activeWorkspace, cwd: nil, firstInput: nil)
+      session.launchHarnessTab(workspaceIndex: activeWorkspace, cwd: nil, firstInput: nil)
     }
   }
 

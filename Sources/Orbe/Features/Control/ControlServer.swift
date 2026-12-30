@@ -8,6 +8,7 @@ final class ControlServer {
   nonisolated(unsafe) static let shared = ControlServer(stateDir: StateDir.base())
 
   weak var target: ControlTarget?
+  weak var screen: ControlScreen?
   var jobs: JobRunner?
   var onQuitForUpdate: (_ onDecision: @escaping (Bool) -> Void) -> Void = { $0(false) }
 
@@ -42,8 +43,9 @@ final class ControlServer {
     queue.sync { self.publishSocketIfNeeded() }
   }
 
-  func start(target: ControlTarget) {
+  func start(target: ControlTarget, screen: ControlScreen?) {
     self.target = target
+    self.screen = screen
     queue.async {
       self.publishSocketIfNeeded()
       self.startAcceptingIfNeeded()
@@ -52,6 +54,7 @@ final class ControlServer {
 
   func stop() {
     target = nil
+    screen = nil
     jobs = nil
     queue.sync {
       connections.forEach { $0.close() }
@@ -198,26 +201,49 @@ final class ControlServer {
       return
     }
     switch verb.reply {
-    case .window(let handler):
-      DispatchQueue.main.async {
-        let result = self.onWindow { target in
-          Result { () throws(ControlError) in try handler(target, params) }.flatMap { $0 }
-        }
-        self.queue.async { conn.respond(id: id, result: result) }
+    case .session(let handler):
+      answer(id: id, conn: conn) { () throws(ControlError) in
+        try handler(self.requireTarget(), params)
+      }
+    case .screen(let handler):
+      answer(id: id, conn: conn) { () throws(ControlError) in
+        try handler(self.requireScreen(), params)
       }
     case .connection(let handler):
       handler(self)(id, params, conn)
     case .jobs(let missing, let handler):
       withJobs(id: id, conn: conn, missing: missing) { try handler($0, params) }
     case .silent(let handler):
-      handler(self)(params)
+      DispatchQueue.main.async {
+        if let screen = self.screen { handler(screen, params) }
+      }
     }
   }
 
-  func onWindow<T>(_ body: (ControlTarget) -> Result<T, ControlError>) -> Result<T, ControlError> {
+  private func answer(
+    id: Any?, conn: Connection,
+    _ body: @escaping () throws(ControlError) -> Result<Any, ControlError>
+  ) {
+    DispatchQueue.main.async {
+      let result = Result { () throws(ControlError) in try body() }.flatMap { $0 }
+      self.queue.async { conn.respond(id: id, result: result) }
+    }
+  }
+
+  func requireTarget() throws(ControlError) -> ControlTarget {
+    try require(target, orThrow: Self.applicationTerminating)
+  }
+
+  private func requireScreen() throws(ControlError) -> ControlScreen {
+    try require(screen, orThrow: Self.noWindow)
+  }
+
+  private func require<Receiver>(_ receiver: Receiver?, orThrow error: ControlError)
+    throws(ControlError) -> Receiver
+  {
     dispatchPrecondition(condition: .onQueue(.main))
-    guard let target else { return .failure(ControlError(code: -32000, message: "no window")) }
-    return body(target)
+    guard let receiver else { throw error }
+    return receiver
   }
 
   static func listWorkspaces(_ target: ControlTarget, _: ControlParams) -> Result<
@@ -263,46 +289,25 @@ final class ControlServer {
   static let notATerminalTab = ControlError(code: -32000, message: "tab is not a terminal")
   static let applicationTerminating = ControlError(
     code: -32000, message: "application is terminating")
+  private static let noWindow = ControlError(code: -32000, message: "no window")
 
-  func completionUpdate(params p: ControlParams) {
+  static func completionUpdate(_ screen: ControlScreen, _ p: ControlParams) {
     guard let tabId = try? p.optionalInt("tabId"), let buffer = try? p.optionalString("buffer"),
       let cursor = try? p.optionalInt("cursor")
     else { return }
-    DispatchQueue.main.async {
-      guard let target = self.target, let tab = target.controlResolveTab(tabId) else { return }
-      target.surfaceView(ofTab: tabId)?
-        .completionUpdate(buffer: buffer, cursor: cursor, cwd: tab.cwd)
-    }
+    screen.controlCompletionUpdate(tabId: tabId, buffer: buffer, cursor: cursor)
   }
 
-  func completionEnd(params p: ControlParams) {
+  static func completionEnd(_ screen: ControlScreen, _ p: ControlParams) {
     guard let tabId = try? p.optionalInt("tabId") else { return }
-    DispatchQueue.main.async { self.target?.surfaceView(ofTab: tabId)?.completionEnd() }
+    screen.controlCompletionEnd(tabId: tabId)
   }
 
-  func completionAccept(id: Any?, params p: ControlParams, conn: Connection) {
-    let tabId: Int?
-    let advance: Bool
-    do throws(ControlError) {
-      tabId = try p.optionalInt("tabId")
-      advance = try p.optionalBool("advance") ?? true
-    } catch {
-      return conn.respond(id: id, result: .failure(error))
-    }
-    DispatchQueue.main.async {
-      let result: Result<Any, ControlError>
-      if let tab = tabId.flatMap({ self.target?.controlResolveTab($0) }) {
-        if tab.isTerminal {
-          let applied = self.target?.surfaceView(ofTab: tab.id)?.completionAccept(advance: advance)
-          result = .success(
-            applied.map { ["buffer": $0.buffer, "cursor": $0.cursor] } ?? ["buffer": NSNull()])
-        } else {
-          result = .failure(Self.notATerminalTab)
-        }
-      } else {
-        result = .failure(ControlError(code: -32004, message: "tab not found"))
-      }
-      self.queue.async { conn.respond(id: id, result: result) }
-    }
+  static func completionAccept(_ screen: ControlScreen, _ p: ControlParams) throws(ControlError)
+    -> Result<Any, ControlError>
+  {
+    let tabId = try p.optionalInt("tabId")
+    let advance = try p.optionalBool("advance") ?? true
+    return screen.controlCompletionAccept(tabId: tabId, advance: advance)
   }
 }

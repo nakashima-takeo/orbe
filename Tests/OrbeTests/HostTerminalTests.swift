@@ -187,7 +187,7 @@ final class HostTerminalTests: OrbeTestCase {
     ])
     XCTAssertEqual(host.launchSizes, [])
 
-    _ = try wc.controlSpawn(
+    _ = try wc.session.controlSpawn(
       workspaceId: wc.workspaces[1].id, cwd: "/tmp", command: nil, openedByJob: false
     ).get()
 

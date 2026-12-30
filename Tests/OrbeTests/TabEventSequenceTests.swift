@@ -43,7 +43,7 @@ final class TabEventSequenceTests: OrbeTestCase {
     sessionId: String? = nil
   ) throws {
     setReportedState(
-      try XCTUnwrap(wc.controlResolveTab(tabId)), state,
+      try XCTUnwrap(wc.session.controlResolveTab(tabId)), state,
       message: message.map { AgentMessage(text: $0, source: "tool") }, sessionId: sessionId)
   }
 
@@ -79,7 +79,7 @@ final class TabEventSequenceTests: OrbeTestCase {
     let recorder = TabEventRecorder(wc)
     defer { recorder.teardown() }
 
-    try autoreleasepool { _ = try wc.controlCloseTab(tabId: ids[0]).get() }
+    try autoreleasepool { _ = try wc.session.controlCloseTab(tabId: ids[0]).get() }
     nextTurn()
 
     XCTAssertEqual(
@@ -143,7 +143,7 @@ final class TabEventSequenceTests: OrbeTestCase {
     waitUntilActiveTabsStart(wc)
     let id = wc.current.tabs[0].id
 
-    wc.beginTerminationGuard()
+    wc.session.beginTerminationGuard()
     try report("working", on: id, of: wc, sessionId: "s-1")
 
     let terminal = try XCTUnwrap(tabTerminals.made.last { $0.tabId == id })

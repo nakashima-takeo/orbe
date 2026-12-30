@@ -6,7 +6,7 @@ extension WindowController {
       store.removalBlocker(index) == nil
     else { return }
     let workspace = workspaces[index]
-    whenJobsReady { [weak self, weak workspace] in
+    session.whenJobsReady { [weak self, weak workspace] in
       guard let self, let workspace else { return }
       self.beginClosing(workspace)
     }
@@ -27,7 +27,7 @@ extension WindowController {
           return GestureCloseState(
             unsaved: unsaved,
             busyHarnessCount: self.activeOrWaitingHarnessCount(in: workspace),
-            jobs: self.jobsToConfirm?(workspace.id) ?? HarnessCloseGate.WorkspaceJobs())
+            jobs: self.session.jobsToConfirm?(workspace.id) ?? HarnessCloseGate.WorkspaceJobs())
         },
         perform: { [weak self, weak workspace] in
           guard let self, let workspace,

@@ -64,14 +64,14 @@ private final class WindowPinFlowStage {
     controller.model.windowIsMain = true
 
     let opened = try XCTUnwrap(
-      controller.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
-    let body = try XCTUnwrap(controller.controlResolveTab(opened.tabId)?.harnessBody)
+      controller.session.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
+    let body = try XCTUnwrap(controller.session.controlResolveTab(opened.tabId)?.harnessBody)
     body.cancelResumeTask()
     Self.populate(try XCTUnwrap(controller.harnessHost(of: body)?.streamModel))
   }
 
   func tearDown() {
-    controller.finalizeHarnessForTermination()
+    controller.session.finalizeHarnessForTermination()
     window.contentView = nil
     settle(0.02)
   }

@@ -329,9 +329,8 @@ extension L10n {
     ),
     .worktreePaletteReasonNotFoundShort: ("ブランチ %@ を fetch できません", "can’t fetch branch %@"),
     .worktreePaletteReasonCannotCreate: (
-      "ブランチ %@ を作れません。既存のブランチと名前がぶつかるか、作成先に worktree がすでにあります。",
-      "Can’t create branch %@. Its name conflicts with an existing branch, "
-        + "or a worktree already exists at its location."
+      "ブランチ %@ を作れません。既存のブランチと名前が衝突しています。",
+      "Can’t create branch %@. Its name conflicts with an existing branch."
     ),
     .worktreePaletteReasonCannotCreateShort: ("ブランチ %@ を作れません", "can’t create branch %@"),
   ]

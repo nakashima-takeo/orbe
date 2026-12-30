@@ -12,7 +12,6 @@ extension WindowController {
     if let tab = activeTab, !isTerminatingHarness { makeTerminalFace(of: tab) }
     reconcileContent()
     focusSelection()
-    consumeVisibleTabDone()
     refreshChrome()
     if case .tab(let tab) = presentation, tab.harnessBody != nil {
       MainActor.assumeIsolated { harnessUsageStore.refreshIfStale() }

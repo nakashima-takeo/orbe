@@ -35,7 +35,7 @@ final class WindowControllerContentBackstopTests: OrbeTestCase {
     let wc = WindowController()
     let tab = try XCTUnwrap(wc.current.tabs.first)
 
-    guard case .success = wc.controlCloseTab(tabId: tab.id) else {
+    guard case .success = wc.session.controlCloseTab(tabId: tab.id) else {
       return XCTFail("close_tab は success")
     }
 

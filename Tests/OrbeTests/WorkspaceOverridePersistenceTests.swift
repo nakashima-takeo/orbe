@@ -59,7 +59,7 @@ final class WorkspaceOverridePersistenceTests: OrbeTestCase {
     let effective = EffectiveSettings(global.overlaid(with: override))
     for (id, choice) in choices {
       XCTAssertEqual(effective.value(id), .string(choice), "\(id)")
-      let row = WindowController.configRow(
+      let row = SessionController.configRow(
         descriptor: SettingsRegistry.descriptor(id), global: global, override: override,
         availableAgents: ["harness"])
       XCTAssertEqual(row["scope"] as? String, "global", "\(id)")

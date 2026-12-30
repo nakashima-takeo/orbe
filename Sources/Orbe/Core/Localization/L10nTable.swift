@@ -11,6 +11,7 @@ enum L10n {
     .merging(pullRequestTable) { a, _ in a }
     .merging(itemListTable) { a, _ in a }
     .merging(sourceControlTable) { a, _ in a }
+    .merging(gitTable) { a, _ in a }
     .merging(explorerTable) { a, _ in a }
     .merging(editorMenuTable) { a, _ in a }
     .merging(tabAddMenuTable) { a, _ in a }
@@ -53,9 +54,6 @@ enum L10n {
 
     .commonLoading: ("読み込み中…", "Loading…"),
     .commonCancel: ("キャンセル", "Cancel"),
-
-    .gitTimedOut: ("git から応答が無いため中断しました", "Stopped: no response from git"),
-    .gitHookFailed: ("%@ フックが終了コード %d で失敗しました", "The %@ hook failed with exit code %d"),
 
     .relativeJustNow: ("たった今", "just now"),
     .relativeAgo: ("%@前", "%@ ago"),

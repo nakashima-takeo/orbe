@@ -55,7 +55,7 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
       global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     XCTAssertEqual(
@@ -77,9 +77,9 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
     XCTAssertFalse(wc.hasAnyLiveHarnessEntries, "ACP プロセスを起動しない")
 
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(
+      wc.session.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say hello-first-input"))
-    let inputTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let inputTab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(inputTab.harnessBody)
     pumpMain(
       until: {
@@ -101,12 +101,13 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: "!say retry-input"))
-    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+      wc.session.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: "!say retry-input")
+    )
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(tab.harnessBody)
     XCTAssertEqual(body.connectFailure, .adapterNotInstalled(nil), "全種アダプタ未導入エラー着地")
     XCTAssertFalse(body.isConnecting)
@@ -117,22 +118,23 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
 
     wc.settingsStore.applyGlobal(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand()))
-    XCTAssertFalse(body.isConnecting, "前提: 手動 retryHarnessConnect 前に自動再接続が走っていない")
-    wc.retryHarnessConnect(for: tab)
+    XCTAssertFalse(body.isConnecting, "前提: 手動の再試行の前に自動再接続が走っていない")
+    stream.retryFreshInput()
     pumpMain(
       until: {
         guard case .live(let hub) = body.binding else { return false }
         return Support.outcomeCount(in: hub) >= 1
       },
-      "retryHarnessConnect 成功と firstInput 送信")
+      "再試行の成功と firstInput 送信")
     guard case .live(let hub) = body.binding else { return XCTFail(".live でない") }
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("retry-input"))
     XCTAssertNil(body.pendingFirstInput)
     XCTAssertEqual(stream.composer.draft, "", "再試行で送り直した入力は入力欄から消える")
 
     let bgOpened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 1, cwd: dirB.path, firstInput: "!say bg-immediate"))
-    let bgTab = try XCTUnwrap(wc.controlResolveTab(bgOpened.tabId))
+      wc.session.launchHarnessTab(
+        workspaceIndex: 1, cwd: dirB.path, firstInput: "!say bg-immediate"))
+    let bgTab = try XCTUnwrap(wc.session.controlResolveTab(bgOpened.tabId))
     let bgBody = try XCTUnwrap(bgTab.harnessBody)
     XCTAssertTrue(bgTab.activated, "背景 WS へのハーネス新規起動は即座に activated になる")
     XCTAssertEqual(wc.workspaces[1].dormantAgentCount(), 0, "新規起動タブは休眠計上に含めない")
@@ -207,7 +209,7 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
       global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let termTab = try XCTUnwrap(wc.current.tabs.first)
@@ -215,8 +217,9 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
       tab: termTab, report: AgentHookReport(agent: "claude", state: "working", sessionId: "t1"))
 
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: "!permission reset-check"))
-    let harnessTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+      wc.session.launchHarnessTab(
+        workspaceIndex: 0, cwd: repo.root, firstInput: "!permission reset-check"))
+    let harnessTab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     pumpMain(until: { harnessTab.agentState == "waiting" }, "ハーネス waiting 到達")
     wc.flushChrome()
 
@@ -245,12 +248,12 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
       global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let draftOpened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 1, cwd: dirB.path, firstInput: nil))
-    let draftTab = try XCTUnwrap(wc.controlResolveTab(draftOpened.tabId))
+      wc.session.launchHarnessTab(workspaceIndex: 1, cwd: dirB.path, firstInput: nil))
+    let draftTab = try XCTUnwrap(wc.session.controlResolveTab(draftOpened.tabId))
     XCTAssertTrue(draftTab.activated, "背景 WS の初回入力なし起動も即座に activated になる")
     nextTurn()
     XCTAssertEqual(draftTab.harnessBody?.draftConfig?.kind, .claude, "背景でもドラフト待機（接続しない）")
@@ -258,8 +261,8 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
     XCTAssertFalse(wc.hasAnyLiveHarnessEntries, "初回入力なしの背景起動は ACP プロセスを起動しない")
 
     let bgOpened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 1, cwd: dirB.path, firstInput: "!say bg-live"))
-    let bgTab = try XCTUnwrap(wc.controlResolveTab(bgOpened.tabId))
+      wc.session.launchHarnessTab(workspaceIndex: 1, cwd: dirB.path, firstInput: "!say bg-live"))
+    let bgTab = try XCTUnwrap(wc.session.controlResolveTab(bgOpened.tabId))
     let bgBody = try XCTUnwrap(bgTab.harnessBody)
     XCTAssertTrue(bgTab.activated, "背景 WS 新規起動は即座に activated になる")
     pumpMain(
@@ -270,7 +273,7 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
       "背景タブが新規起動直後に .live に到達")
     guard case .live(let initialHub) = bgBody.binding else { return XCTFail(".live でない") }
 
-    wc.retryHarnessConnect(for: bgTab)
+    wc.session.retryHarnessConnect(for: bgTab)
     nextTurn()
     XCTAssertFalse(bgBody.isConnecting)
     guard case .live(let afterRetryHub) = bgBody.binding else {

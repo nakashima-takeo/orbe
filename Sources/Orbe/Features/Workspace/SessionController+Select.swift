@@ -19,6 +19,11 @@ extension SessionController {
     select(selection, inWorkspaceAt: activeWorkspace)
   }
 
+  func select(_ tab: WorkspaceTab) {
+    guard let index = store.workspaceIndex(of: tab) else { return }
+    select(.tab(tab), inWorkspaceAt: index)
+  }
+
   func select(
     _ selection: ScreenState.Selection, inWorkspaceAt index: Int, inEditor: Bool = false
   ) {
@@ -26,7 +31,7 @@ extension SessionController {
     let changes = switches || store.screen.selection(of: current) != selection
     guard store.recordSelection(selection, inWorkspaceAt: index, inEditor: inEditor) else { return }
     selectionDidChange(isRepeat: !changes)
-    if switches { onChange?(.activeWorkspaceChanged) }
+    if switches { notify(.activeWorkspaceChanged) }
     if changes { scheduleSave() }
   }
 
@@ -38,14 +43,13 @@ extension SessionController {
   func selectionDidChange(isRepeat: Bool = false) {
     let ws = current
     if let tab = activeTab { wakeTab(tab, in: ws) }
-    onChange?(.selectionChanged(isRepeat: isRepeat))
+    notify(.selectionChanged(isRepeat: isRepeat))
     scheduleHiddenWakes(for: ws)
   }
 
   @discardableResult
   func wakeTab(_ tab: WorkspaceTab, in ws: Workspace) -> Bool {
     guard !isTerminatingHarness else { return false }
-    if tab.harnessBody != nil, connectConversation == nil { return false }
     if tab.isTerminal, !tab.activated, !terminals.canStartTerminals {
       tab.terminalBody?.terminal.isAwaitingStart = true
       return true
@@ -58,7 +62,7 @@ extension SessionController {
 
   func wakeHidden(_ tab: WorkspaceTab, in ws: Workspace) {
     let wakes = wakeTab(tab, in: ws)
-    onChange?(.layoutChanged(awakened: wakes ? tab : nil))
+    notify(.layoutChanged(awakened: wakes ? tab : nil))
   }
 
   func scheduleHiddenWakes(for ws: Workspace) {

@@ -79,10 +79,10 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
-    let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: repo.root, selects: true))
-    let harnessTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let opened = try XCTUnwrap(wc.session.openHarnessTab(workspaceIndex: 0, cwd: repo.root))
+    let harnessTab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(harnessTab.harnessBody)
     let hub = try attachWorkerHub(to: harnessTab, in: wc, workspace: wc.current)
     wc.session.select(.tab(wc.current.tabs[0]))
@@ -114,7 +114,7 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
       "params": ["kinds": ["agent_state"], "tabId": harnessTab.id, "after": waitingSeq],
     ])
     wire.barrier()
-    wc.flushChrome()
+    wc.session.attention.refresh()
 
     let head = try XCTUnwrap(hub.currentInquiry)
     XCTAssertEqual(sound.played.count - soundsBefore, 1, "通知音は初回 waiting エッジの 1 回のみ")
@@ -157,7 +157,7 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     window.isKey = false
     XCTAssertNil(wc.visibleTab)
     try hub.answer(inquiryId: answered.id, with: .permission(optionId: "allow"))
-    wc.flushChrome()
+    wc.session.attention.refresh()
 
     let pill = try XCTUnwrap(wc.attentionStore.transient)
     XCTAssertEqual(pill.row?.message, permission.title)
@@ -181,10 +181,11 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
-    let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: repo.root, selects: true))
-    let harnessTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let opened = try XCTUnwrap(
+      wc.session.openHarnessTab(workspaceIndex: 0, cwd: repo.root, selects: true))
+    let harnessTab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let hub = try attachWorkerHub(to: harnessTab, in: wc, workspace: wc.current)
     let sound = try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake)
     let soundsBefore = sound.played.count
@@ -216,12 +217,12 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     hub.submitHuman("!say background-turn")
     Support.waitForOutcomes(in: hub, atLeast: beforeBg + 1)
     pumpMain(until: { harnessTab.agentState == "done" }, "背面タブ done 到達")
-    wc.flushChrome()
+    wc.session.attention.refresh()
     XCTAssertEqual(sound.played.count - soundsBefore, 1, "背面タブの done は通知音を 1 回鳴らす")
     XCTAssertNotNil(wc.attentionStore.transient, "背面タブの done は②ピルを立てる")
 
     wc.session.select(.tab(harnessTab))
-    wc.flushChrome()
+    wc.session.attention.refresh()
     XCTAssertEqual(harnessTab.agentState, "idle", "選択で done を消費する")
     XCTAssertEqual(wc.attentionStore.transient?.retracted, true, "消費で②ピルを取り下げる")
   }
@@ -234,17 +235,18 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
-    let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: repo.root, selects: true))
-    let harnessTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let opened = try XCTUnwrap(
+      wc.session.openHarnessTab(workspaceIndex: 0, cwd: repo.root, selects: true))
+    let harnessTab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let hub = try attachWorkerHub(to: harnessTab, in: wc, workspace: wc.current)
     wc.session.select(.tab(wc.current.tabs[0]))
 
     hub.submitHuman("!stop max_tokens")
     Support.waitForOutcomes(in: hub, atLeast: 1)
     pumpMain(until: { harnessTab.agentState == "done" }, "親失敗 done 到達")
-    wc.flushChrome()
+    wc.session.attention.refresh()
     XCTAssertEqual(wc.attentionStore.rows.first?.message, "ターンが失敗しました")
     let arrival = try XCTUnwrap(wc.attentionStore.transient)
     XCTAssertEqual(arrival.row, wc.attentionStore.rows.first)
@@ -258,7 +260,7 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     wc.showSettingsPalette()
     wc.model.settingsPalette?.onSelectLanguage(.en)
     wc.dismissPalette()
-    wc.flushChrome()
+    wc.session.attention.refresh()
     wire.barrier()
 
     XCTAssertEqual(wc.attentionStore.rows.first?.message, "Turn failed")

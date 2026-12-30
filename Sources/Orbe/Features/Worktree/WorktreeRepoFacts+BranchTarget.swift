@@ -22,6 +22,7 @@ enum WorktreeBranchUnavailable: Equatable {
   case localBranchUnverified(String)
   case notFound(String)
   case cannotCreate(String)
+  case worktreePathOccupied(path: String, branch: String?)
 }
 
 enum WorktreeBranchTarget: Equatable {

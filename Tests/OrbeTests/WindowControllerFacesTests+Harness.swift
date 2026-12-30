@@ -23,7 +23,7 @@ extension WindowControllerFacesTests {
     let window = OrbeWindowFake()
     window.setContentSize(NSSize(width: 960, height: 600))
     let wc = WindowController(window: window)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     _ = holdUntilTestEnds(window)
 
     struct UnderlayLabelCase {

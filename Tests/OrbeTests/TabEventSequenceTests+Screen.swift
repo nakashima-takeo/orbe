@@ -37,10 +37,10 @@ extension TabEventSequenceTests {
     let recorder = TabEventRecorder(wc)
     defer { recorder.teardown() }
 
-    _ = try wc.controlFocusTab(tabId: chosen.id).get()
+    _ = try wc.session.controlFocusTab(tabId: chosen.id).get()
     nextTurn()
     XCTAssertEqual(recorder.take(), [], "閉じている間")
-    let active = try wc.controlListTabs(workspaceId: nil).get()
+    let active = try wc.session.controlListTabs(workspaceId: nil).get()
       .filter { $0["active"] as? Bool == true }
     XCTAssertEqual(active.map { $0["tabId"] as? Int }, [chosen.id])
 

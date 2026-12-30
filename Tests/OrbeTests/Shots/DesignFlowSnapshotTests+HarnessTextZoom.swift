@@ -89,15 +89,15 @@ private final class HarnessTextZoomStage {
     window.isKey = true
     tabs = try [false, true].map { isSecond in
       let opened = try XCTUnwrap(
-        controller.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: !isSecond))
-      let tab = try XCTUnwrap(controller.controlResolveTab(opened.tabId))
+        controller.session.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: !isSecond))
+      let tab = try XCTUnwrap(controller.session.controlResolveTab(opened.tabId))
       tab.harnessBody?.cancelResumeTask()
       return tab
     }
   }
 
   func tearDown() {
-    controller.finalizeHarnessForTermination()
+    controller.session.finalizeHarnessForTermination()
     window.contentView = nil
     settle(0.02)
   }
