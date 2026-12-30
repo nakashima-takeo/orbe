@@ -26,7 +26,7 @@ extension WindowController {
       scheduleHiddenMounts(for: current)
     }
     scheduleSave()
-    if showsNotice { showReopenedNotice() }
+    if showsNotice, presentsUI { showReopenedNotice() }
   }
 
   private func showReopenedNotice() {
