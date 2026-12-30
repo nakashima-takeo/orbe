@@ -11,7 +11,7 @@ final class KeptTabTests: OrbeTestCase {
     {"tab":7,"workspace":"\(workspace)","cwd":"/usr/作業","openedByJob":true,\
     "agent":{"command":"claude","sessionId":"s-1"},\
     "report":{"state":"working","message":{"text":"文言","source":"tool"},"stateChangedAt":60.5,\
-    "notifiedWait":{"state":"ended","at":59.5}}}
+    "notifiedWait":{"state":"ended","at":59.5}},"endedTitle":"前の作業"}
     """
 
   func testTheKeptValueKeepsThePublishedForm() throws {
@@ -22,7 +22,8 @@ final class KeptTabTests: OrbeTestCase {
       report: AgentReport(
         state: "working", message: AgentMessage(text: "文言", source: "tool"),
         stateChangedAt: Date(timeIntervalSince1970: 60.5),
-        notifiedWait: .ended(at: Date(timeIntervalSince1970: 59.5))))
+        notifiedWait: .ended(at: Date(timeIntervalSince1970: 59.5))),
+      endedTitle: "前の作業")
 
     XCTAssertEqual(try read(content.merging(["added": ["later": 1]]) { $1 }), kept)
     XCTAssertEqual(try self.content(of: kept.encoded()) as NSDictionary, content as NSDictionary)
@@ -47,6 +48,7 @@ final class KeptTabTests: OrbeTestCase {
       (
         ["report", "notifiedWait", "at"], { $0.report?.notifiedWait = .ended(at: Self.receivedAt) }
       ),
+      (["endedTitle"], { $0.endedTitle = nil }),
     ]
     for (path, expect) in items {
       var expected = kept

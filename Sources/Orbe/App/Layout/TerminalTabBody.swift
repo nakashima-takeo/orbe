@@ -13,6 +13,7 @@ final class TerminalTabBody {
   var surfaceView: SurfaceView? { face?.surfaceView }
 
   var onTitleChange: (() -> Void)?
+  var onEndedTitleChange: (() -> Void)?
   var onPwdChange: (() -> Void)?
   var onWindowCommand: ((WindowCommand) -> Void)?
   var onCloseRequest: (() -> Void)?
@@ -27,6 +28,10 @@ final class TerminalTabBody {
   var cwd: String { reportedCwd ?? launch.cwd }
 
   private(set) var sessionTitle: String?
+  // 端末ホストは、消したタイトルを持ち続け、Orbe を開き直したときの一覧に載せる。
+  private(set) var endedTitle: String? {
+    didSet { if endedTitle != oldValue { onEndedTitleChange?() } }
+  }
 
   private(set) var agentSlot: AgentSlot = .none {
     didSet {
@@ -126,6 +131,7 @@ final class TerminalTabBody {
     launch = TerminalLaunch(cwd: cwd)
     reportedCwd = nil
     title = ""
+    endedTitle = nil
     let hadState = agentState != nil
     if let session = agentSlot.session, session.sessionId != nil {
       agentSlot = .dormant(session)
@@ -147,6 +153,7 @@ final class TerminalTabBody {
   private func receive(_ event: TerminalEvent) {
     switch event {
     case .title(let reported):
+      endedTitle = nil
       guard reported != title else { return }
       title = reported
       onTitleChange?()
@@ -191,7 +198,8 @@ final class TerminalTabBody {
   func reconnect(to running: RunningTerminal, keptAs kept: KeptTab) {
     mayHaveShell = true
     if agentSlot.identity != kept.agentSlot.identity { sessionTitle = nil }
-    title = running.title ?? ""
+    endedTitle = running.title == kept.endedTitle ? kept.endedTitle : nil
+    title = endedTitle == nil ? running.title ?? "" : ""
     agentSlot = kept.agentSlot
     receive(.pwd(running.workingDirectory))
     onTitleChange?()
@@ -250,6 +258,7 @@ final class TerminalTabBody {
   private func clearSessionTitles() {
     guard sessionTitle != nil || !title.isEmpty else { return }
     sessionTitle = nil
+    if !title.isEmpty { endedTitle = title }
     title = ""
     onTitleChange?()
   }

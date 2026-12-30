@@ -64,6 +64,29 @@ final class HostTerminalsCatchUpTests: OrbeTestCase {
     XCTAssertEqual(count, 1)
   }
 
+  func testATitleTheTabAlreadyHasIsNotGivenAgainWhenTheTerminalReconnects() throws {
+    let (host, terminals) = try connectedTerminals(responseLimit: .seconds(600))
+    let terminal = reopen(1, title: "listed", in: terminals)
+    var titles: [String] = []
+    terminal.onEvent = { if case .title(let title) = $0 { titles.append(title) } }
+
+    for (current, expected) in [
+      ("listed", []), ("changed", ["changed"]), ("changed", ["changed"]),
+    ] {
+      let count = host.terminals.count
+      host.terminals.last?.close()
+      pumpMain(until: { host.terminals.count > count }, "前提: \(current): 端末を開く")
+      var state = TerminalState.blank
+      state.title = current
+      try XCTUnwrap(host.terminals.last).send(.attached, .state(state))
+      pumpMain(until: { !terminal.isCatchingUp }, "\(current): 今の状態が届く")
+      XCTAssertEqual(titles, expected, current)
+    }
+
+    try XCTUnwrap(host.terminals.last).send(.title("changed"))
+    pumpMain(until: { titles == ["changed", "changed"] }, "プログラムが改めて付けたタイトルは届く: \(titles)")
+  }
+
   private func catchUp(_ peer: FakeHostPeer, _ terminal: any TabTerminal) {
     var isAttached = false
     terminal.onEvent = { _ in isAttached = true }
@@ -87,11 +110,13 @@ final class HostTerminalsCatchUpTests: OrbeTestCase {
     return (host, terminals)
   }
 
-  private func reopen(_ id: Int, in terminals: HostTerminals) -> any TabTerminal {
+  private func reopen(
+    _ id: Int, title: String? = nil, in terminals: HostTerminals
+  ) -> any TabTerminal {
     let terminal = terminals.makeTerminal(for: id)
     addTeardownBlock { terminal.close() }
     terminal.reconnect(
-      to: RunningTerminal(id: TerminalID(id), title: nil, workingDirectory: "/usr", kept: nil))
+      to: RunningTerminal(id: TerminalID(id), title: title, workingDirectory: "/usr", kept: nil))
     return terminal
   }
 }

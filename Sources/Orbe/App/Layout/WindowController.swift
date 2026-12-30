@@ -213,7 +213,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     tab.onWindowCommand = { [weak self] command in self?.handleWindowCommand(command) }
     switch tab.body {
     case .terminal(let body):
-      wireSessionTitle(of: body)
+      wireSessionTitle(of: body, in: tab)
       body.onPwdChange = { [weak self, weak tab, weak workspace] in
         self?.tabDidReportPwd(tab, in: workspace)
       }
