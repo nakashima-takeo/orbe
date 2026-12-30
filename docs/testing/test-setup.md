@@ -45,7 +45,7 @@ updated: 2026-12-30
 - **要点（本番コード側の主な設計変更）**:
   - `WindowController.init()` へ、依存（永続化・設定・端末の集合・エディターサーフェスファクトリ・通知音・Updater・クロック）を注入できるようにし、起動副作用（実 PTY spawn、Sparkle 初期化、バックグラウンド PATH 走査、SQLite オープン）をコンポジションルートへ分離する。
   - `extension WindowController` に同居する業務ロジック（`WorktreePalette` 配線）および `MenuBarController` の時間・判断ロジックを独立した型へ切り出す。
-  - `ControlServer` をインスタンス生成可能にし、テストごとに独立した `EventHistory` と `target` を持てるようにする（`TerminalTabBody.agentSlot` からの `ControlServer.shared` 直呼びも注入へ移行）。
+  - `ControlServer` をインスタンス生成可能にし、テストごとに独立した `EventHistory` と `target` を持てるようにする（`WindowController` からの `ControlServer.shared` 直呼びも注入へ移行）。
   - `UpdaterService` / `MenuBarController` / `StatusRowView` の `UserDefaults.standard` 直参照は `AppPreferences`（`PreferenceStoring` / `SystemPreferences`）と `UpdateBackend`（`SparkleUpdateBackend` / `UpdateBackendFactory`）へ分離済み。`TestIsolation.beginCase()` が毎ケースで `InMemoryPreferences` と `FakeUpdateBackend` を差し替え、`.swiftlint.yml` の `user_defaults_seam` が `AppPreferences.swift` 以外での `UserDefaults`・`NSUserDefaults*`・`AppStorage` の直接参照を静的エラーにする。
   - `CompletionLearning`・`CompletionEngine` をインスタンス化・リセット可能にし（不可逆な `failed` 固着を廃止）、`TitleGlyphs.notoEmoji` の `static let` による固定化を `BundledResources.root` 連動へ改める。
   - エディター系の強参照静的レジストリ 4 種（`SourceControl`, `ScmAutoFetch`, `BranchPullRequest`, `PullRequestState`）および直呼びしている `RootFiles.shared` / `GitHubCache.shared` を、スコープ所有（ワークスペース／セッション寿命）へ移す。
