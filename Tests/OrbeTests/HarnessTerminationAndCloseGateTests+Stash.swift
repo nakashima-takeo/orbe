@@ -233,6 +233,27 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertEqual(try store.loadComposerDraft(scope: scope), "変換中")
   }
 
+  func testReleasingTheWindowKeepsMarkedTextInUnstartedTab() throws {
+    weak var released: WindowController?
+    let conversation = try autoreleasepool {
+      let wc = try restoreWorkspaces([
+        WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
+      ])
+      released = wc
+      let body = try XCTUnwrap(try openDraft(in: wc).harnessBody)
+      let composer = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel?.composer)
+      composer.setComposing(true)
+      composer.updateDraftFromUser("変換中")
+      return body.conversationId
+    }
+    nextTurn()
+    XCTAssertNil(released, "前提: WindowController が解放された")
+
+    let store = HarnessConversationStore.open(holding: [conversation.uuidString])
+    defer { store.close() }
+    XCTAssertEqual(try store.loadComposerDraft(scope: .conversation(conversation)), "変換中")
+  }
+
   func testClosingOtherTabsAndWorkspacesKeepsStashEditing() throws {
     let dormant = UUID()
     let scope = HarnessConversationScope.conversation(dormant)

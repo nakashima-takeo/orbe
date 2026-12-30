@@ -183,7 +183,7 @@ final class SessionControllerTests: OrbeTestCase {
     XCTAssertEqual(session.current.tabs.map(\.id), [1, 2])
   }
 
-  @MainActor func testConversationsAndHomeStayAsleep() throws {
+  @MainActor func testChoosingAConversationOrHomeWakesIt() throws {
     let conversation = UUID()
     let session = try start([
       workspace(
@@ -193,6 +193,7 @@ final class SessionControllerTests: OrbeTestCase {
     ])
     let harness = session.current.tabs[1]
     let home = try XCTUnwrap(session.store.home).tab
+    XCTAssertEqual([harness, home].map(\.activated), [false, false])
 
     session.select(1)
     XCTAssertTrue(session.activeTab === harness)
@@ -200,9 +201,9 @@ final class SessionControllerTests: OrbeTestCase {
     XCTAssertTrue(session.activeTab === home)
 
     for tab in [harness, home] {
-      XCTAssertFalse(tab.activated)
-      guard case .dormant = try XCTUnwrap(tab.harnessBody).binding else {
-        return XCTFail("会話が起動している")
+      XCTAssertTrue(tab.activated)
+      guard case .fresh = try XCTUnwrap(tab.harnessBody).binding else {
+        return XCTFail("会話を始められる状態になっていない")
       }
     }
     XCTAssertTrue(session.flushSave())
