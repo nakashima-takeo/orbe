@@ -123,7 +123,7 @@ extension WindowController {
     }
   }
 
-  func fitToContent(_ view: GroupFacesView) {
+  private func fitToContent(_ view: GroupFacesView) {
     view.autoresizingMask = [.width, .height]
     if view.frame != model.content.bounds { view.frame = model.content.bounds }
     view.layoutSubtreeIfNeeded()
