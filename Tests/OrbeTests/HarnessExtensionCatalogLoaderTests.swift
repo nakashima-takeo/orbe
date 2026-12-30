@@ -31,7 +31,7 @@ final class HarnessExtensionCatalogLoaderTests: OrbeTestCase {
     let orbe = repo.appendingPathComponent(".orbe")
     try Fixture.skill(in: home, "u-skill")
     try Fixture.agent(in: home, "u-agent", description: "ユーザーエージェント")
-    let kit = home.appendingPathComponent("plugins/kit")
+    let kit = Fixture.registeredFolder("kit", for: home)
     try Fixture.skill(in: kit, "k-skill")
     try Fixture.agent(in: kit, "k-agent", description: "プラグインエージェント")
     try Fixture.skill(in: orbe, "r-skill")
@@ -71,7 +71,7 @@ final class HarnessExtensionCatalogLoaderTests: OrbeTestCase {
 
   func testBrokenPluginManifestExcludesWholePluginWithoutReadingContents() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
-    let kit = home.appendingPathComponent("plugins/kit")
+    let kit = Fixture.registeredFolder("kit", for: home)
     try Fixture.write("{", to: kit.appendingPathComponent(".claude-plugin/plugin.json"))
     try Fixture.write(#"{"name": "kit"}"#, to: kit.appendingPathComponent("plugin.json"))
     try Fixture.skill(in: kit, "k-skill")
@@ -133,7 +133,7 @@ final class HarnessExtensionCatalogLoaderTests: OrbeTestCase {
 
   func testPluginAgentIgnoresForeignSettingsWithoutChangingTheCatalog() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
-    let kit = home.appendingPathComponent("plugins/kit")
+    let kit = Fixture.registeredFolder("kit", for: home)
     func load() -> HarnessExtensionCatalog {
       loadExtensionCatalog(userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
     }

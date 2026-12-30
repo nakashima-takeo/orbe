@@ -1,5 +1,11 @@
 import Foundation
 
+struct HarnessRegisteredPluginLocation: Equatable, Sendable {
+  let id: String
+  let folder: String
+  var marketplaceItemFile: String?
+}
+
 struct HarnessRegisteredPlugin: Equatable, Sendable {
   enum Source: Equatable, Sendable {
     case local(path: String)
@@ -19,6 +25,19 @@ struct HarnessRegisteredPlugin: Equatable, Sendable {
   var source: Source
   var registeredAt: Date
   var updatedAt: Date
+
+  var location: HarnessRegisteredPluginLocation? {
+    switch source {
+    case .local(let path):
+      return HarnessRegisteredPluginLocation(id: id, folder: path)
+    case .gitHub(let gitHub):
+      guard let package = HarnessPluginPackage(id: id, commit: gitHub.commit) else { return nil }
+      return HarnessRegisteredPluginLocation(
+        id: id, folder: package.pluginFolder.path,
+        marketplaceItemFile: gitHub.marketplacePlugin == nil
+          ? nil : package.marketplaceItemFile.path)
+    }
+  }
 
   var gitHub: GitHub? {
     if case .gitHub(let gitHub) = source { return gitHub }

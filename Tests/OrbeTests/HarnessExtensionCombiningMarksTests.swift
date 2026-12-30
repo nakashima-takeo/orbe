@@ -10,7 +10,7 @@ final class HarnessExtensionCombiningMarksTests: OrbeTestCase {
   private var home: URL { TestScratch.caseDir.appendingPathComponent("home") }
 
   func testCombiningMarksDoNotBypassPluginPlaceholdersInMCPAndHooks() throws {
-    let kit = home.appendingPathComponent("plugins/kit")
+    let kit = Fixture.registeredFolder("kit", for: home)
     try Fixture.executable(at: kit.appendingPathComponent("bin/server"))
     try Fixture.mcp(
       in: kit,

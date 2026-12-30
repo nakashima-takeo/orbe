@@ -68,14 +68,18 @@ extension HarnessEngineTests {
 
   func testDefinitionsTellWhereThePathVariablesInTheirBodiesPoint() throws {
     let userRoot = TestScratch.caseDir.appendingPathComponent("variables/home", isDirectory: true)
-    let kit = userRoot.appendingPathComponent("plugins/kit", isDirectory: true)
+    let kit = ExtensionCatalogFixture.registeredFolder("kit", for: userRoot)
     let body = "${CLAUDE_PLUGIN_ROOT}/bin/run と ${CLAUDE_SKILL_DIR}/notes.md を使う。"
     try ExtensionCatalogFixture.skill(in: kit, "run", body: body)
     try ExtensionCatalogFixture.agent(in: kit, "lead", body: body)
     try ExtensionCatalogFixture.skill(in: userRoot, "solo", body: body)
+    let config = HarnessConfigSnapshot(
+      isAvailable: true, unavailableReason: nil,
+      extensions: HarnessExtensionConfigState(
+        registeredPlugins: ExtensionCatalogFixture.registeredPlugins(for: userRoot)))
     let provider = HarnessLiveContextProvider(
       tabCwd: nil, workspaceRootPath: userRoot.path, workspaceId: AgentSupport.defaultWorkspaceId,
-      userRoot: { userRoot }, configSnapshot: { .emptyAvailable })
+      userRoot: { userRoot }, configSnapshot: { config })
     guard
       case .available(let agent, let skill?) = provider.resolveAgentForStart(
         name: "kit:lead", skillName: "kit:run"),

@@ -42,7 +42,7 @@ final class HarnessStandaloneModelTests: OrbeTestCase {
 
   func testTrustedLayersOrderByCompositionAndKeepUserOnBrokenRepository() throws {
     let layers = try makeLayers()
-    let kit = layers.userRoot.appendingPathComponent("plugins/kit")
+    let kit = Fixture.registeredFolder("kit", for: layers.userRoot)
     try Fixture.write(#"{"name": "kit"}"#, to: kit.appendingPathComponent("plugin.json"))
     try Fixture.mcp(in: kit, #"{"mcpServers": {"docs": {"command": "/bin/cat"}}}"#)
     try Fixture.agent(in: layers.userRoot, "reviewer", description: "個人")
@@ -80,7 +80,7 @@ final class HarnessStandaloneModelTests: OrbeTestCase {
 
   func testCollidingOverridingMCPServerIsDimmed() throws {
     let layers = try makeLayers()
-    let kit = layers.userRoot.appendingPathComponent("plugins/kit")
+    let kit = Fixture.registeredFolder("kit", for: layers.userRoot)
     try Fixture.write(#"{"name": "kit"}"#, to: kit.appendingPathComponent("plugin.json"))
     try Fixture.mcp(in: kit, #"{"mcpServers": {"github": {"command": "/bin/cat"}}}"#)
     try Fixture.mcp(
@@ -152,7 +152,10 @@ final class HarnessStandaloneModelTests: OrbeTestCase {
 
   func testSummaryStandaloneAttentionExcludesPluginOnlyIssues() throws {
     let layers = try makeLayers()
-    try Fixture.write("{", to: layers.userRoot.appendingPathComponent("plugins/broken/plugin.json"))
+    try Fixture.write(
+      "{",
+      to: Fixture.registeredFolder("broken", for: layers.userRoot).appendingPathComponent(
+        "plugin.json"))
     let l10n = LocalizationStore(language: .ja)
     let policy = Fixture.policy(trusted: false)
 
@@ -176,8 +179,12 @@ final class HarnessStandaloneModelTests: OrbeTestCase {
   func testSummaryRequestsReviewForUnlaunchableServersButNotForNotes() throws {
     let layers = try makeLayers()
     func summary(server: String) throws -> HarnessExtensionSummary {
+      let plugins = [
+        "user": Fixture.registeredFolder("user-kit", for: layers.userRoot),
+        "repo": layers.orbe.appendingPathComponent("plugins/repo-kit"),
+      ]
       for (layer, root) in ["user": layers.userRoot, "repo": layers.orbe] {
-        let plugin = root.appendingPathComponent("plugins/\(layer)-kit")
+        let plugin = try XCTUnwrap(plugins[layer])
         try Fixture.write("x", to: plugin.appendingPathComponent("commands/run.md"))
         for (name, folder) in ["\(layer)-solo": root, "\(layer)-kit": plugin] {
           try Fixture.mcp(in: folder, "{\"mcpServers\": {\"\(name)\": \(server)}}")
@@ -204,7 +211,7 @@ final class HarnessStandaloneModelTests: OrbeTestCase {
   func testSummaryPluginOnlyCollisionDoesNotMarkStandalone() throws {
     let layers = try makeLayers()
     for name in ["alpha", "beta"] {
-      let plugin = layers.userRoot.appendingPathComponent("plugins/\(name)")
+      let plugin = Fixture.registeredFolder(name, for: layers.userRoot)
       try Fixture.write(#"{"name": "\#(name)"}"#, to: plugin.appendingPathComponent("plugin.json"))
       try Fixture.mcp(in: plugin, #"{"mcpServers": {"search": {"command": "/bin/cat"}}}"#)
     }
@@ -227,7 +234,7 @@ final class HarnessStandaloneModelTests: OrbeTestCase {
     }
     XCTAssertFalse(load().hasStandaloneAttention)
 
-    let kit = layers.userRoot.appendingPathComponent("plugins/kit")
+    let kit = Fixture.registeredFolder("kit", for: layers.userRoot)
     try Fixture.write(#"{"name": "kit"}"#, to: kit.appendingPathComponent("plugin.json"))
     try Fixture.mcp(in: kit, #"{"mcpServers": {"search": {"command": "/bin/cat"}}}"#)
     XCTAssertTrue(load().hasStandaloneAttention)

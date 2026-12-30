@@ -246,6 +246,7 @@ struct HarnessConfigSnapshot: Equatable, Sendable {
     }
     return .available(
       isRepositoryTrusted: target.flatMap(trustBasis) != nil,
+      registeredPlugins: extensions.registeredPlugins.compactMap(\.location),
       disabledPlugins: disabledPlugins(workspaceId: workspaceId))
   }
 

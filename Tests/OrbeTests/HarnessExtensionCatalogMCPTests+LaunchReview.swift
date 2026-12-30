@@ -34,7 +34,7 @@ extension HarnessExtensionCatalogMCPTests {
 
   func testServersWithUnsupportedSettingsAreNeverLaunched() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
-    let kit = home.appendingPathComponent("plugins/kit")
+    let kit = Fixture.registeredFolder("kit", for: home)
     let launched: KeyValuePairs<String, String> = [
       "annotated":
         #"{"command": "node", "_meta": {"a": 1}, "note": "x", "_note": "x", "_comment": "x"}"#,
@@ -76,7 +76,7 @@ extension HarnessExtensionCatalogMCPTests {
 
   func testLaterDeclarationReplacesTheServerEvenWhenItIsNotLaunched() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
-    let kit = home.appendingPathComponent("plugins/kit")
+    let kit = Fixture.registeredFolder("kit", for: home)
     try Fixture.write(
       #"""
       {"mcpServers": {

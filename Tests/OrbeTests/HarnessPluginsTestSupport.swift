@@ -15,10 +15,6 @@ struct HarnessPluginsTestEnv {
   var target: HarnessRepositoryTarget { context.repositoryTarget! }
   var isTrusted: Bool { store.snapshot().trustBasis(of: target) != nil }
 
-  func userPlugin(_ name: String) -> URL {
-    userRoot.appendingPathComponent("plugins/\(name)", isDirectory: true)
-  }
-
   static func make(
     resolvesTarget: Bool = true, corruptible: Bool = false,
     prepare: (_ userRoot: URL, _ orbe: URL) throws -> Void = { _, _ in }
@@ -46,6 +42,9 @@ struct HarnessPluginsTestEnv {
       corruptibleDatabase = (raw, file)
     } else {
       store = HarnessConfigStore.open(folder: folder)
+    }
+    for plugin in ExtensionCatalogFixture.registeredPlugins(for: userRoot) {
+      try store.saveRegisteredPlugin(plugin)
     }
     let context = HarnessSettingsContext(
       configStore: store, workspaceId: UUID(), workspaceName: "main",

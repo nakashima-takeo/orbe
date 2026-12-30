@@ -38,7 +38,7 @@ final class HarnessExtensionCatalogMCPResolverTests: OrbeTestCase {
     try Fixture.mcp(
       in: home, #"{"mcpServers": {"shared": {"command": "s"}, "solo": {"command": "s"}}}"#)
     try Fixture.mcp(
-      in: home.appendingPathComponent("plugins/alpha"),
+      in: Fixture.registeredFolder("alpha", for: home),
       #"""
       {"mcpServers": {
         "shared": {"command": "a"}, "own": {"command": "a"},
@@ -46,10 +46,10 @@ final class HarnessExtensionCatalogMCPResolverTests: OrbeTestCase {
       }}
       """#)
     try Fixture.mcp(
-      in: home.appendingPathComponent("plugins/off"), #"{"mcpServers": {"solo": {"command": "o"}}}"#
+      in: Fixture.registeredFolder("off", for: home), #"{"mcpServers": {"solo": {"command": "o"}}}"#
     )
     try Fixture.mcp(
-      in: home.appendingPathComponent("plugins/kit"),
+      in: Fixture.registeredFolder("kit", for: home),
       #"{"mcpServers": {"own": {"command": "user"}}}"#)
     try Fixture.mcp(in: orbe.appendingPathComponent("plugins/kit"), #"{"mcpServers": {}}"#)
 
@@ -110,7 +110,7 @@ final class HarnessExtensionCatalogMCPResolverTests: OrbeTestCase {
   }
 
   func testStdioServersReceivePackageRootAsPluginRootEnvironment() throws {
-    let kit = home.appendingPathComponent("plugins/kit")
+    let kit = Fixture.registeredFolder("kit", for: home)
     try Fixture.executable(at: kit.appendingPathComponent("bin/server"))
     try Fixture.mcp(
       in: kit,

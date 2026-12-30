@@ -7,7 +7,7 @@ import XCTest
 extension HarnessPluginsSubpaletteTests {
   func testListAndDetailCountOneNameAndIdentifyBothCollidingFiles() throws {
     let env = try HarnessPluginsTestEnv.make { userRoot, _ in
-      let kit = userRoot.appendingPathComponent("plugins/kit")
+      let kit = Fixture.registeredFolder("kit", for: userRoot)
       try Fixture.agent(in: kit, "a/check")
       try Fixture.agent(in: kit, "b/check")
     }
@@ -37,7 +37,7 @@ extension HarnessPluginsSubpaletteTests {
     XCTAssertFalse(enablement.isGloballyEnabled)
   }
 
-  func testEnablementWriteFailureShowsReasonAndDisablesRows() throws {
+  func testEnablementWriteFailureShowsReasonInTheList() throws {
     let env = try makeEnv(corruptible: true)
     defer { env.store.close() }
     let ctrl = try open(env)
@@ -46,23 +46,22 @@ extension HarnessPluginsSubpaletteTests {
     try env.corruptDatabase()
 
     env.palette.render.onActivate()
-    XCTAssertEqual(ctrl.page, .detail("alpha"))
+    XCTAssertEqual(ctrl.page, .list, "登録の一覧を読めないので、詳細を続けて表示しない")
+    XCTAssertFalse(ctrl.listRows.contains(.plugin("alpha")))
     let banner = try XCTUnwrap(env.palette.render.rows.first)
     XCTAssertTrue(banner.failure)
     XCTAssertNotEqual(
       banner.label, env.palette.localization.string(.settingsHarnessDbUnavailable),
       "汎用の DB 利用不可ではなく書込の失敗理由を出す")
-    let index = try XCTUnwrap(ctrl.detailRows.firstIndex(of: .globalEnablement))
-    XCTAssertFalse(env.palette.render.rows[index].enabled, "再読込で DB 利用不可を反映する")
   }
 
   func testNonconformingPluginDetailFocusesCardAndReturns() throws {
-    let env = try HarnessPluginsTestEnv.make { userRoot, _ in
+    let env = try HarnessPluginsTestEnv.make { _, orbe in
       try Fixture.write(
-        #"{"name": "MyPlugin"}"#,
-        to: userRoot.appendingPathComponent("plugins/MyPlugin/plugin.json"))
+        #"{"name": "MyPlugin"}"#, to: orbe.appendingPathComponent("plugins/MyPlugin/plugin.json"))
     }
     defer { env.store.close() }
+    try env.store.setRepositoryTrust(scope: env.target.scope)
     let ctrl = try open(env)
     let listIndex = try XCTUnwrap(ctrl.listRows.firstIndex(of: .plugin("MyPlugin")))
     env.palette.render.selected = listIndex
@@ -85,7 +84,8 @@ extension HarnessPluginsSubpaletteTests {
   func testBrokenTrustedRepositoryPluginDoesNotFallBackToUserPlugin() throws {
     let env = try HarnessPluginsTestEnv.make { userRoot, orbe in
       try Fixture.write(
-        #"{"name": "kit"}"#, to: userRoot.appendingPathComponent("plugins/kit/plugin.json"))
+        #"{"name": "kit"}"#,
+        to: Fixture.registeredFolder("kit", for: userRoot).appendingPathComponent("plugin.json"))
       try Fixture.write("{", to: orbe.appendingPathComponent("plugins/kit/plugin.json"))
     }
     defer { env.store.close() }

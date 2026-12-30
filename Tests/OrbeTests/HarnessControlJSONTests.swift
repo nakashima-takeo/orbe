@@ -25,7 +25,7 @@ final class HarnessControlJSONTests: OrbeTestCase {
 
   func testUnmatchedPluginOverridesAreOrphanedOnlyWhenEveryListIsComplete() throws {
     try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
-    try Fixture.skill(in: home.appendingPathComponent("plugins/kit"), "a")
+    try Fixture.skill(in: Fixture.registeredFolder("kit", for: home), "a")
     let plugins = HarnessPluginConfigState(
       globalDisabled: ["kit", "ghost"], workspaceOverrides: [workspace: ["phantom": true]])
 
@@ -56,11 +56,9 @@ final class HarnessControlJSONTests: OrbeTestCase {
       repositoryUnknown.map { $0["catalogStatus"] as? String }, ["unknown", "unknown"])
     try FileManager.default.removeItem(at: repositoryPlugins)
 
-    try FileManager.default.removeItem(at: home.appendingPathComponent("plugins"))
-    try Fixture.write("x", to: home.appendingPathComponent("plugins"))
     let broken = loadExtensionCatalog(
-      userRoot: home, repository: repo, policy: Fixture.policy(trusted: false))
-    XCTAssertTrue(broken.full.userPluginsListIncomplete, "前提: plugins が読めない")
+      userRoot: home, repository: repo, policy: .unavailable(reason: "設定 DB を開けません"))
+    XCTAssertTrue(broken.full.userPluginsListIncomplete, "前提: 登録の一覧を読めない")
     let unknown =
       HarnessControlJSON.pluginList(inspection(broken, plugins: plugins))["unmatchedOverrides"]
       as? [[String: Any]] ?? []

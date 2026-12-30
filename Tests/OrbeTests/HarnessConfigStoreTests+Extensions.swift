@@ -129,15 +129,17 @@ extension HarnessConfigStoreTests {
 
     XCTAssertEqual(
       store.snapshot().extensionCatalogPolicy(target: target, workspaceId: nil),
-      .available(isRepositoryTrusted: false, disabledPlugins: ["tools"]))
+      .available(
+        isRepositoryTrusted: false, registeredPlugins: [], disabledPlugins: ["tools"]))
     try store.setRepositoryTrust(scope: target.scope)
     try store.setPluginEnabled(true, for: "tools", scope: .workspace(Self.wsA))
     XCTAssertEqual(
       store.snapshot().extensionCatalogPolicy(target: target, workspaceId: Self.wsA),
-      .available(isRepositoryTrusted: true, disabledPlugins: []))
+      .available(isRepositoryTrusted: true, registeredPlugins: [], disabledPlugins: []))
     XCTAssertEqual(
       store.snapshot().extensionCatalogPolicy(target: nil, workspaceId: nil),
-      .available(isRepositoryTrusted: false, disabledPlugins: ["tools"]),
+      .available(
+        isRepositoryTrusted: false, registeredPlugins: [], disabledPlugins: ["tools"]),
       "リポジトリ外では信頼しない")
 
     store.close()

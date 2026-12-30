@@ -7,9 +7,9 @@ import XCTest
 extension HarnessExtensionCatalogLoaderTests {
   func testInspectionOnlyPluginsUseSeparateBudgetFromRuntimeTargets() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
-    try Fixture.budgetExhaustingSkills(in: home.appendingPathComponent("plugins/a-disabled"))
-    try Fixture.skill(in: home.appendingPathComponent("plugins/b-disabled"), "b")
-    try Fixture.skill(in: home.appendingPathComponent("plugins/kit"), "a")
+    try Fixture.budgetExhaustingSkills(in: Fixture.registeredFolder("a-disabled", for: home))
+    try Fixture.skill(in: Fixture.registeredFolder("b-disabled", for: home), "b")
+    try Fixture.skill(in: Fixture.registeredFolder("kit", for: home), "a")
 
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: nil,
@@ -37,7 +37,7 @@ extension HarnessExtensionCatalogLoaderTests {
         withDestinationPath: dotPrefixedPath("../real.md", dots: 500))
     }
     try Fixture.skill(in: orbe.appendingPathComponent("plugins/kit"), "a")
-    try Fixture.skill(in: home.appendingPathComponent("plugins/kit"), "a")
+    try Fixture.skill(in: Fixture.registeredFolder("kit", for: home), "a")
 
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: repo, policy: Fixture.policy(trusted: true))

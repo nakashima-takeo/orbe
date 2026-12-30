@@ -18,7 +18,7 @@ final class HarnessExtensionCatalogHooksTests: OrbeTestCase {
       #"{"hooks": {"SessionStart": [{"command": "bin/start", "args": ["${PLUGIN_ROOT}/a", "x"]}]}}"#
     )
     try Fixture.hooks(in: orbe, #"{"hooks": {"SessionStart": [{"command": "/usr/bin/true"}]}}"#)
-    let zeta = home.appendingPathComponent("plugins/zeta")
+    let zeta = Fixture.registeredFolder("zeta", for: home)
     try Fixture.write("{}", to: zeta.appendingPathComponent(".claude-plugin/plugin.json"))
     try Fixture.hooks(in: zeta, #"{"hooks": {"SessionStart": [{"command": "zeta-hook"}]}}"#)
     let alpha = orbe.appendingPathComponent("plugins/alpha")
@@ -232,8 +232,9 @@ final class HarnessExtensionCatalogHooksTests: OrbeTestCase {
     XCTAssertTrue(check(Fixture.policy(trusted: true)))
 
     try FileManager.default.removeItem(at: orbe.appendingPathComponent("hooks.json"))
-    try Fixture.hooks(in: home.appendingPathComponent("plugins/kit"), "{}")
-    XCTAssertFalse(check(Fixture.policy(trusted: true, disabled: ["kit"])), "無効なプラグインは見ない")
-    XCTAssertTrue(check(Fixture.policy(trusted: true)))
+    try Fixture.hooks(in: Fixture.registeredFolder("kit", for: home), "{}")
+    XCTAssertFalse(
+      check(Fixture.policy(trusted: true, disabled: ["kit"], registeredFor: home)), "無効なプラグインは見ない")
+    XCTAssertTrue(check(Fixture.policy(trusted: true, registeredFor: home)))
   }
 }

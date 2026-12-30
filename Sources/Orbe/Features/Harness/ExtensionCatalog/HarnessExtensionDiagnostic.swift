@@ -65,6 +65,7 @@ enum HarnessExtensionDiagnosticCode: Equatable, Sendable {
   case unsupportedHookEvent(String)
   case invalidHookCommand
   case unsupportedPlaceholder(String)
+  case conflictingDefinitions
 }
 
 extension HarnessExtensionDiagnosticCode {
@@ -128,6 +129,7 @@ extension HarnessExtensionDiagnosticCode {
     case .unsupportedHookEvent: "unsupportedHookEvent"
     case .invalidHookCommand: "invalidHookCommand"
     case .unsupportedPlaceholder: "unsupportedPlaceholder"
+    case .conflictingDefinitions: "conflictingDefinitions"
     }
   }
 }

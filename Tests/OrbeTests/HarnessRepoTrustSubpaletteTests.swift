@@ -228,7 +228,8 @@ final class HarnessRepoTrustSubpaletteTests: OrbeTestCase {
   func testUntrustedSameNamePluginShowsReplacesUser() throws {
     let env = try HarnessPluginsTestEnv.make { userRoot, orbe in
       try Fixture.write(
-        #"{"name": "kit"}"#, to: userRoot.appendingPathComponent("plugins/kit/plugin.json"))
+        #"{"name": "kit"}"#,
+        to: Fixture.registeredFolder("kit", for: userRoot).appendingPathComponent("plugin.json"))
       try Fixture.write(
         #"{"name": "kit"}"#, to: orbe.appendingPathComponent("plugins/kit/plugin.json"))
       try Fixture.write(
@@ -246,7 +247,7 @@ final class HarnessRepoTrustSubpaletteTests: OrbeTestCase {
     let env = try HarnessPluginsTestEnv.make { userRoot, orbe in
       for name in ["alpha", "beta"] {
         try Fixture.mcp(
-          in: userRoot.appendingPathComponent("plugins/\(name)"),
+          in: Fixture.registeredFolder(name, for: userRoot),
           #"{"mcpServers": {"search": {"command": "\#(name)"}}}"#)
       }
       try Fixture.mcp(

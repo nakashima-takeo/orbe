@@ -78,13 +78,16 @@ extension HarnessEngineTests {
     try ExtensionCatalogFixture.mcp(
       in: userRoot, #"{"mcpServers": {"home-tool": {"command": "/bin/cat"}}}"#)
     try ExtensionCatalogFixture.mcp(
-      in: userRoot.appendingPathComponent("plugins/kit"),
+      in: ExtensionCatalogFixture.registeredFolder("kit", for: userRoot),
       #"{"mcpServers": {"kit-tool": {"command": "/bin/cat"}}}"#)
     try ExtensionCatalogFixture.mcp(
       in: repo.appendingPathComponent(".orbe"),
       #"{"mcpServers": {"repo-tool": {"command": "/bin/cat"}}}"#)
     let configStore = HarnessConfigStore.open()
     defer { configStore.close() }
+    for plugin in ExtensionCatalogFixture.registeredPlugins(for: userRoot) {
+      try configStore.saveRegisteredPlugin(plugin)
+    }
     let scope = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repo.path)).scope
     try configStore.setRepositoryTrust(scope: scope)
     let registry = HarnessHubRegistry(configStore: configStore, userRoot: { userRoot })

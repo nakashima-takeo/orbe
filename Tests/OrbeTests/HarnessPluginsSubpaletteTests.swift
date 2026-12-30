@@ -10,13 +10,13 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
 
   func makeEnv(corruptible: Bool = false) throws -> HarnessPluginsTestEnv {
     try HarnessPluginsTestEnv.make(corruptible: corruptible) { userRoot, _ in
-      let alpha = userRoot.appendingPathComponent("plugins/alpha")
+      let alpha = Fixture.registeredFolder("alpha", for: userRoot)
       try Fixture.write(
         #"{"name": "alpha", "displayName": "Alpha Kit", "keywords": ["lint"]}"#,
         to: alpha.appendingPathComponent("plugin.json"))
       try Fixture.write(
         #"{"name": "beta"}"#,
-        to: userRoot.appendingPathComponent("plugins/beta/plugin.json"))
+        to: Fixture.registeredFolder("beta", for: userRoot).appendingPathComponent("plugin.json"))
     }
   }
 
@@ -99,8 +99,7 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     XCTAssertEqual(ctrl.page, .detail("alpha"))
     let focusToken = env.palette.render.focusToken
 
-    try FileManager.default.removeItem(at: env.userPlugin("alpha"))
-    try env.store.setPluginEnabled(false, for: "beta", scope: .global)
+    XCTAssertTrue(try env.store.removeRegisteredPlugin("alpha"))
     XCTAssertEqual(ctrl.page, .list)
     XCTAssertNotEqual(env.palette.render.focusToken, focusToken, "戻した面へ焦点を置き直す")
     XCTAssertEqual(ctrl.listRows, [.plugin("beta")])
@@ -125,10 +124,12 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
   func testDetailDistinguishesBrokenEmptyAndPartlySupportedPlugins() throws {
     let env = try HarnessPluginsTestEnv.make { userRoot, _ in
       try Fixture.write(
-        "{", to: userRoot.appendingPathComponent("plugins/broken/plugin.json"))
+        "{",
+        to: Fixture.registeredFolder("broken", for: userRoot).appendingPathComponent("plugin.json"))
       try Fixture.write(
-        #"{"name": "empty"}"#, to: userRoot.appendingPathComponent("plugins/empty/plugin.json"))
-      let partial = userRoot.appendingPathComponent("plugins/partial")
+        #"{"name": "empty"}"#,
+        to: Fixture.registeredFolder("empty", for: userRoot).appendingPathComponent("plugin.json"))
+      let partial = Fixture.registeredFolder("partial", for: userRoot)
       try Fixture.skill(in: partial, "own")
       try Fixture.write("x", to: partial.appendingPathComponent("commands/run.md"))
     }
@@ -155,7 +156,8 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
   func testUntrustedCandidateGuideAndTrustRoundTrip() throws {
     let env = try HarnessPluginsTestEnv.make { userRoot, orbe in
       try Fixture.write(
-        #"{"name": "kit"}"#, to: userRoot.appendingPathComponent("plugins/kit/plugin.json"))
+        #"{"name": "kit"}"#,
+        to: Fixture.registeredFolder("kit", for: userRoot).appendingPathComponent("plugin.json"))
       try Fixture.write(
         #"{"name": "kit"}"#, to: orbe.appendingPathComponent("plugins/kit/plugin.json"))
     }

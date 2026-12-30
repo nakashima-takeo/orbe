@@ -245,7 +245,7 @@ extension HarnessExtensionRuntimeView.RejectionIndex {
     case .unavailable(let reason):
       let detail = HarnessExtensionDiagnostic.safeLabel(reason)
       return "設定を読み込めないため、リポジトリ層のエージェント「\(label)」は継続できません（\(detail)）。"
-    case .available(let isTrusted, _):
+    case .available(let isTrusted, _, _):
       return isTrusted ? nil : "リポジトリが信頼されていないため、リポジトリ層のエージェント「\(label)」は継続できません。"
     }
   }
