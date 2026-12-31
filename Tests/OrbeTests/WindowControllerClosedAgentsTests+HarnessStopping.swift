@@ -143,7 +143,7 @@ extension WindowControllerClosedAgentsTests {
   {
     wc.showClosedAgentsPalette()
     let palette = try XCTUnwrap(wc.model.closedAgentsPalette)
-    XCTAssertEqual(palette.items.map(\.anchorKey), ["harness:\(conversationId.uuidString)"])
+    XCTAssertEqual(palette.rows.map(\.item.anchorKey), ["harness:\(conversationId.uuidString)"])
     palette.activate()
     return try XCTUnwrap(wc.current.tabs.first { $0.harnessBody?.conversationId == conversationId })
   }

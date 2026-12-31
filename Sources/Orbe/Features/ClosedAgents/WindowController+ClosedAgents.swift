@@ -9,34 +9,17 @@ extension WindowController {
     let p = ClosedAgentsPaletteModel(localization: localization)
     p.onDismiss = { [weak self] in self?.dismissPalette() }
     p.onRestore = { [weak self] item in self?.restoreClosedAgent(item) }
-    p.setItems(currentClosedAgentItems())
+    p.setItems(session.closedAgentItems())
     model.closedAgentsPalette = p
     model.overlay = .closedAgentsPalette
     p.focus()
     reconfirmFocusNextTick()
+    session.refreshClosedAgentRecords()
   }
 
   func refreshClosedAgentsPalette() {
     guard model.overlay == .closedAgentsPalette else { return }
-    model.closedAgentsPalette?.setItems(currentClosedAgentItems())
-  }
-
-  func currentClosedAgentItems() -> [ClosedAgentItem] {
-    let closedConversations: [HarnessConversationSummary] = MainActor.assumeIsolated {
-      do {
-        return try harnessConversationStore.listConversations(restorableOnly: true)
-      } catch {
-        NSLog("%@", "[harness] failed to list closed conversations: \(error)")
-        return []
-      }
-    }
-    return ClosedAgentsSnapshot.items(
-      events: sessionLog.events,
-      present: store.presentSessionIds,
-      closedConversations: closedConversations,
-      openConversationIds: store.openHarnessConversationIds,
-      workspaceId: current.id,
-      rootPath: current.rootPath)
+    model.closedAgentsPalette?.setItems(session.closedAgentItems())
   }
 
   private func restoreClosedAgent(_ item: ClosedAgentItem) {

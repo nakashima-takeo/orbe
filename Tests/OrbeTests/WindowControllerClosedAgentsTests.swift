@@ -42,14 +42,14 @@ final class WindowControllerClosedAgentsTests: OrbeTestCase {
     XCTAssertTrue(wc.handleWindowKeyCommand(.showClosedAgentsPalette))
     XCTAssertEqual(wc.presentedOverlay, .closedAgentsPalette)
     let palette = try XCTUnwrap(wc.model.closedAgentsPalette)
-    XCTAssertEqual(palette.items.map(\.anchorKey), ["terminal:m-1"])
-    XCTAssertEqual(palette.items.first?.origin, .gesture)
+    XCTAssertEqual(palette.rows.map(\.item.anchorKey), ["terminal:m-1"])
 
     wc.dismissPalette()
     wc.session.switchWorkspace(to: 1)
     wc.showClosedAgentsPalette()
     XCTAssertEqual(
-      wc.model.closedAgentsPalette?.items.map(\.anchorKey), ["terminal:o-1"], "別 workspace では別の一覧")
+      wc.model.closedAgentsPalette?.rows.map(\.item.anchorKey), ["terminal:o-1"],
+      "別 workspace では別の一覧")
   }
 
   func testEnterRestoresTheChosenOneAtItsRunsEndSelectsItAndRemovesItFromTheList() throws {
@@ -62,7 +62,7 @@ final class WindowControllerClosedAgentsTests: OrbeTestCase {
     wc.showClosedAgentsPalette()
     let palette = try XCTUnwrap(wc.model.closedAgentsPalette)
     XCTAssertEqual(
-      palette.items.map(\.anchorKey), ["terminal:m-2", "terminal:m-1"], "同じ事故の 2 件も平らに新しい順")
+      palette.rows.map(\.item.anchorKey), ["terminal:m-2", "terminal:m-1"], "同じ事故の 2 件も平らに新しい順")
     palette.render.selected = 1
     palette.activate()
 
@@ -76,7 +76,7 @@ final class WindowControllerClosedAgentsTests: OrbeTestCase {
 
     wc.showClosedAgentsPalette()
     XCTAssertEqual(
-      wc.model.closedAgentsPalette?.items.map(\.anchorKey), ["terminal:m-2"], "戻ったものは一覧から消える")
+      wc.model.closedAgentsPalette?.rows.map(\.item.anchorKey), ["terminal:m-2"], "戻ったものは一覧から消える")
   }
 
   func testEnterRestoresIntoAnEmptiedWorkspace() throws {
@@ -87,7 +87,7 @@ final class WindowControllerClosedAgentsTests: OrbeTestCase {
 
     XCTAssertTrue(wc.handleWindowKeyCommand(.showClosedAgentsPalette), "0 タブでも開く")
     let palette = try XCTUnwrap(wc.model.closedAgentsPalette)
-    XCTAssertEqual(palette.items.map(\.anchorKey), ["terminal:m-1"])
+    XCTAssertEqual(palette.rows.map(\.item.anchorKey), ["terminal:m-1"])
     palette.activate()
 
     XCTAssertEqual(
@@ -103,13 +103,12 @@ final class WindowControllerClosedAgentsTests: OrbeTestCase {
     tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "m-1"))
     wc.showClosedAgentsPalette()
     let palette = try XCTUnwrap(wc.model.closedAgentsPalette)
-    XCTAssertTrue(palette.items.isEmpty, "前提: 生きている同一性は出ない")
+    XCTAssertTrue(palette.rows.isEmpty, "前提: 生きている同一性は出ない")
 
     wc.session.closeTab(tab, origin: .process)
     wc.flushChrome()
 
     XCTAssertEqual(wc.presentedOverlay, .closedAgentsPalette, "開いたまま")
-    XCTAssertEqual(palette.items.map(\.anchorKey), ["terminal:m-1"], "閉じた分が一覧に増える")
-    XCTAssertEqual(palette.items.first?.origin, .process)
+    XCTAssertEqual(palette.rows.map(\.item.anchorKey), ["terminal:m-1"], "閉じた分が一覧に増える")
   }
 }

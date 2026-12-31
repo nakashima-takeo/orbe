@@ -9,6 +9,7 @@ final class SessionController {
   let agentLauncher = AgentLauncher()
   let sessionLog = AgentSessionLog()
   private(set) lazy var sessionTitleTracker = makeSessionTitleTracker()
+  private(set) lazy var closedAgentRecords = makeClosedAgentRecords()
   var lastEmittedTitles: [Int: String] = [:]
   let localization = LocalizationStore(
     language: Language(rawValue: AppStatePersistence.load()?.preferredLanguage ?? "")
@@ -79,6 +80,7 @@ final class SessionController {
     }
     ensureHome()
     agentLauncher.syncAgentPluginOnLaunch()
+    loadClosedAgentRecords()
   }
 
   func notify(_ change: SessionChange) {

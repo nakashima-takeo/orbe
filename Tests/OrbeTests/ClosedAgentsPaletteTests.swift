@@ -1,5 +1,4 @@
 import Foundation
-import OrbeSessionLog
 import XCTest
 
 @testable import Orbe
@@ -9,12 +8,12 @@ final class ClosedAgentsPaletteTests: OrbeTestCase {
   private let base = Date(timeIntervalSince1970: 1_800_000_000)
 
   private func item(
-    _ id: String, at seconds: TimeInterval, origin: SessionEvent.CloseOrigin = .process,
-    title: String? = nil
+    _ id: String, at seconds: TimeInterval, title: String? = nil
   ) -> ClosedAgentItem {
     ClosedAgentItem(
-      kind: .terminal(sessionId: id, command: "claude"), cwd: "/repo/\(id)", rootPath: "/repo",
-      title: title, closedAt: base.addingTimeInterval(seconds), origin: origin)
+      kind: .terminal(sessionId: id, command: "claude"), cwd: "/repo", title: title,
+      sentMessages: nil, titleAtClose: nil, isInWorkspaceFolder: true,
+      closedAt: base.addingTimeInterval(seconds))
   }
 
   private func model(_ items: [ClosedAgentItem]) -> (ClosedAgentsPaletteModel, () -> [String]) {
@@ -35,7 +34,7 @@ final class ClosedAgentsPaletteTests: OrbeTestCase {
 
   func testRowsAreFlatWithTitleAsLabelAndEnterRestoresOnlyTheSelectedOne() {
     let (m, restored) = model([
-      item("c", at: 100, origin: .gesture, title: "release notes"),
+      item("c", at: 100, title: "release notes"),
       item("b", at: 12), item("a", at: 10),
     ])
     XCTAssertEqual(m.render.rows.map(\.label), ["release notes", "Terminal", "Terminal"])
@@ -71,10 +70,12 @@ final class ClosedAgentsPaletteTests: OrbeTestCase {
     let shared = UUID()
     let termItem = ClosedAgentItem(
       kind: .terminal(sessionId: shared.uuidString, command: "claude"), cwd: "/repo",
-      rootPath: "/repo", title: "端末", closedAt: base.addingTimeInterval(20), origin: .gesture)
+      title: "端末", sentMessages: nil, titleAtClose: nil, isInWorkspaceFolder: true,
+      closedAt: base.addingTimeInterval(20))
     let harnessItem = ClosedAgentItem(
       kind: .harness(conversationId: shared, rootKind: .claude), cwd: "/repo",
-      rootPath: "/repo", title: "ハーネス会話", closedAt: base.addingTimeInterval(10), origin: .gesture)
+      title: "ハーネス会話", sentMessages: nil, titleAtClose: nil, isInWorkspaceFolder: true,
+      closedAt: base.addingTimeInterval(10))
 
     let (m, restored) = model([termItem, harnessItem])
     m.render.selected = 1

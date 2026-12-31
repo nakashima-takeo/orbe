@@ -1,31 +1,4 @@
-import OrbeSessionLog
 import SwiftUI
-
-private struct CloseOriginBadge: View {
-  let origin: SessionEvent.CloseOrigin
-  @Environment(\.localization) private var l10n
-
-  var body: some View {
-    Text(l10n.string(Self.key(origin)))
-      .font(Font.theme.meta)
-      .foregroundStyle(Color.theme.textMuted)
-      .lineLimit(1)
-      .fixedSize()
-      .padding(.horizontal, Theme.Space.step)
-      .padding(.vertical, Theme.Space.hair)
-      .background(RoundedRectangle(cornerRadius: Theme.Radius.sm).fill(Color.theme.plainPillFill))
-  }
-
-  private static func key(_ origin: SessionEvent.CloseOrigin) -> L10nKey {
-    switch origin {
-    case .gesture: return .closedAgentsOriginGesture
-    case .process: return .closedAgentsOriginProcess
-    case .agent: return .closedAgentsOriginAgent
-    case .controlAPI: return .closedAgentsOriginControlAPI
-    case .unresolved: return .closedAgentsOriginUnresolved
-    }
-  }
-}
 
 private struct ElapsedSince: View {
   let date: Date
@@ -40,40 +13,76 @@ private struct ElapsedSince: View {
 }
 
 struct ClosedAgentRowView: View {
-  let item: ClosedAgentItem
+  let row: ClosedAgentRow
+  let match: ClosedAgentMatch?
 
-  @Environment(\.chromeFontResolver) private var fontResolver
-  @Environment(\.localization) private var l10n
+  @Environment(\.paletteRowSelected) private var isSelected
+
+  private var item: ClosedAgentItem { row.item }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      fontResolver.text(item.title ?? TabTitle.fallback, base: Theme.Typography.workspaceName)
-        .font(Font.theme.workspaceName)
-        .foregroundStyle(Color.theme.textPrimary)
-        .lineLimit(1)
-        .truncationMode(.tail)
-      HStack(spacing: Theme.Space.step) {
-        fontResolver.text(item.agentLabel(l10n: l10n), base: Theme.Typography.chrome)
-          .font(Font.theme.chrome)
-          .foregroundStyle(Color.theme.textSecondary)
-          .lineLimit(1)
-          .layoutPriority(1)
-        Text("›")
-          .font(Font.theme.meta)
-          .foregroundStyle(Color.theme.textMuted)
-        fontResolver.text(
-          TabTitle.derive(pwd: item.cwd, root: item.rootPath), base: Theme.Typography.chrome
+    HStack(alignment: .top, spacing: Theme.Layout.closedAgentsRowGap) {
+      badge
+      VStack(alignment: .leading, spacing: Theme.Space.tick) {
+        ClosedAgentMatchedLine(
+          text: item.heading, match: match, font: Theme.Typography.workspaceName
         )
-        .font(Font.theme.chrome)
-        .foregroundStyle(Color.theme.textSecondary)
-        .lineLimit(1)
-        .truncationMode(.tail)
-        Spacer(minLength: Theme.Space.step)
-        CloseOriginBadge(origin: item.origin)
-        ElapsedSince(date: item.closedAt)
+        .foregroundStyle(Color.theme.textPrimary)
+        HStack(spacing: Theme.Space.step) {
+          if let folder = item.folderName {
+            folderLabel(folder).layoutPriority(1)
+          }
+          if let message = row.message {
+            ClosedAgentMatchedLine(
+              text: message, match: match, font: Theme.Typography.closedAgentsMessage
+            )
+            .foregroundStyle(Color.theme.textMuted)
+          }
+        }
       }
-      .padding(.top, Theme.Space.tick)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.trailing, Theme.Layout.closedAgentsRowGap)
+      VStack(alignment: .trailing, spacing: Theme.Space.tick) {
+        ElapsedSince(date: item.closedAt).padding(.top, Theme.Stroke.hairline)
+        if let count = item.sentMessages?.count { countLabel(count) }
+      }
+      .fixedSize()
     }
     .padding(.vertical, Theme.Space.hair)
+  }
+
+  private var badge: some View {
+    ClosedAgentMatchedText(
+      text: item.cliName, match: match, font: Theme.Typography.closedAgentsBadge
+    )
+    .foregroundStyle(isSelected ? Color.theme.textPrimary : Color.theme.textSecondary)
+    .lineLimit(1)
+    .frame(
+      width: Theme.Layout.closedAgentsBadgeWidth, height: Theme.Layout.closedAgentsBadgeHeight
+    )
+    .background(
+      RoundedRectangle(cornerRadius: Theme.Layout.closedAgentsBadgeRadius)
+        .fill(Color.theme.plainPillFill))
+  }
+
+  private func folderLabel(_ name: String) -> some View {
+    HStack(spacing: Theme.Space.tick) {
+      MarkGlyph(
+        kind: .folderWithFlap, width: Theme.Layout.closedAgentsRowFolderGlyph,
+        color: Color.theme.textSecondary)
+      ClosedAgentMatchedLine(text: name, match: match, font: Theme.Typography.paneRow)
+        .foregroundStyle(Color.theme.textSecondary)
+    }
+  }
+
+  private func countLabel(_ count: Int) -> some View {
+    HStack(spacing: Theme.Layout.closedAgentsRowCountGap) {
+      MarkGlyph(
+        kind: .bubble, width: Theme.Layout.closedAgentsRowBubbleGlyph,
+        color: Color.theme.textMuted)
+      Text("\(count)")
+        .font(Font.theme.meta)
+        .foregroundStyle(Color.theme.textMuted)
+    }
   }
 }

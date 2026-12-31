@@ -198,6 +198,27 @@ final class AgentSessionTitleReaderTests: OrbeTestCase {
     XCTAssertEqual(reader.lookup(command: "agy", sessionId: "a-err"), .unavailable)
   }
 
+  func testWholeClaudeRecordIsSearchedOnlyWhenRequested() throws {
+    let roots = try makeRoots()
+    let padding = paddingBlock(bytes: 1_200_000)
+    let title = #"{"type":"ai-title","aiTitle":"先頭の題","sessionId":"titled"}"# + "\n"
+    try writeUTF8(
+      title + padding, to: claudeJSONLURL(roots: roots, dirName: "-proj", sessionId: "titled"))
+    try writeUTF8(
+      padding, to: claudeJSONLURL(roots: roots, dirName: "-proj", sessionId: "untitled"))
+
+    let tail = AgentSessionTitleReader(roots: roots)
+    let whole = AgentSessionTitleReader(roots: roots, searchesWholeClaudeRecord: true)
+    for id in ["titled", "untitled"] {
+      XCTAssertEqual(
+        tail.lookup(command: "claude", sessionId: id, cwdHints: ["/proj"]), .unavailable, id)
+    }
+    XCTAssertEqual(
+      whole.lookup(command: "claude", sessionId: "titled", cwdHints: ["/proj"]), .found("先頭の題"))
+    XCTAssertEqual(
+      whole.lookup(command: "claude", sessionId: "untitled", cwdHints: ["/proj"]), .absent)
+  }
+
   func testPermissionDeniedReturnsUnavailableAcrossAllCLIsAndRecovers() throws {
     let roots = try makeRoots()
     let reader = AgentSessionTitleReader(roots: roots)

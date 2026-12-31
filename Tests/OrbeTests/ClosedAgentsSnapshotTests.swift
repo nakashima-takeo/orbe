@@ -30,21 +30,22 @@ final class ClosedAgentsSnapshotTests: OrbeTestCase {
       event("c", at: 0), event("c", at: 100, closed: .gesture, title: "release notes"),
       event("live", at: 0),
     ]
-    let items = ClosedAgentsSnapshot.items(events: events, present: [], rootPath: "/repo")
+    func items(present: Set<String> = [], rootPath: String) -> [ClosedAgentItem] {
+      ClosedAgentsSnapshot(events: events, present: present, rootPath: rootPath)
+        .items(record: { _ in .unavailable }, sentMessages: { _ in .unavailable })
+    }
+    let closed = items(rootPath: "/repo")
 
     XCTAssertEqual(
-      items.map(\.anchorKey), ["terminal:c", "terminal:b", "terminal:a"],
+      closed.map(\.anchorKey), ["terminal:c", "terminal:b", "terminal:a"],
       "平らに新しい順・他 WS は落ちる・生きているものは出ない")
-    XCTAssertEqual(items.map(\.origin), [.gesture, .process, .process])
     XCTAssertEqual(
-      items.map(\.title), ["release notes", nil, "deploy-api"], "closed の title をそのまま持つ")
+      closed.map(\.heading), ["release notes", "Terminal", "deploy-api"],
+      "記録を読めなければ、閉じた時点のタイトルを見出しにする")
     XCTAssertEqual(
-      ClosedAgentsSnapshot.items(events: events, present: ["b"], rootPath: "/repo").map(
-        \.anchorKey),
-      ["terminal:c", "terminal:a"], "present は除く")
-    XCTAssertTrue(
-      ClosedAgentsSnapshot.items(events: events, present: [], rootPath: "/nowhere").isEmpty,
-      "一致する workspace が無ければ空")
+      items(present: ["b"], rootPath: "/repo").map(\.anchorKey), ["terminal:c", "terminal:a"],
+      "present は除く")
+    XCTAssertTrue(items(rootPath: "/nowhere").isEmpty, "一致する workspace が無ければ空")
   }
 
   func testMergesTerminalAndHarnessClosedConversationsWithWorkspaceMatchAndExclusions() {
@@ -81,18 +82,16 @@ final class ClosedAgentsSnapshotTests: OrbeTestCase {
       summary(otherWS, ws: UUID(), root: "/other", title: "別WS", closedAt: 50),
       summary(unclosed, ws: wsId, root: "/repo", title: "未閉鎖", closedAt: nil),
     ]
-    let items = ClosedAgentsSnapshot.items(
+    let items = ClosedAgentsSnapshot(
       events: events, present: [], closedConversations: summaries,
-      openConversationIds: [alreadyOpen], workspaceId: wsId, rootPath: "/repo")
+      openConversationIds: [alreadyOpen], workspaceId: wsId, rootPath: "/repo"
+    ).items(record: { _ in .unavailable }, sentMessages: { _ in .unavailable })
 
     XCTAssertEqual(
       items.map(\.anchorKey),
       ["harness:\(idMatch.uuidString)", "terminal:term-1", "harness:\(rootMatch.uuidString)"],
       "closedAt 降順で統合し、開中・別 WS・未閉鎖を除外する")
-    XCTAssertEqual(items.map(\.title), ["移動後会話", "端末作業", "閉鎖名"])
-    XCTAssertEqual(
-      items[0].agentLabel(l10n: LocalizationStore(language: .ja)), "harness · codex")
-    XCTAssertEqual(
-      items[0].agentLabel(l10n: LocalizationStore(language: .en)), "harness · codex")
+    XCTAssertEqual(items.map(\.heading), ["移動後会話", "端末作業", "閉鎖名"])
+    XCTAssertEqual(items.map(\.cliName), ["codex", "claude", "claude"])
   }
 }

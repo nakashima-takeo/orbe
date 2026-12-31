@@ -1,7 +1,7 @@
 ---
 title: Orbe デザインシステム
 description: 外観の思想・契約を記す自由記述ドキュメント。値の正は DesignSystem/ の Swift、思想・契約の正は本書
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Orbe デザインシステム
@@ -11,6 +11,7 @@ updated: 2026-12-30
 > ガラス質感・elevation・glow は `Sources/Orbe/DesignSystem/DesignTokens+Glass.swift` が所有（本書は再定義しない）。
 > エディター面のトークン（`editor.*` / `diff.*` / `syntax.*` / `type.editor*` / `layout.editor*` / `opacity.editor*` / `stroke.editor*` / `editorSlider*` `editorScrollbar*`）は `Sources/Orbe/DesignSystem/DesignTokens+Editor.swift` が所有。ただし PR のパネル・PR の概要・PR のコメントの色・字・寸法・モーション（§5 の PR panel・PR overview・PR comments・PR bar parts・PR review popup が使うものと、§2.3 の type の `editorPr…` の行・`motion.editorPrThreadHighlight`）は `Sources/Orbe/DesignSystem/DesignTokens+PullRequest.swift` が所有。上のバーの共通の部品（§5 の Editor bar の札・アイコンのボタン・右端の主な操作のボタン）のトークンは `Sources/Orbe/DesignSystem/DesignTokens+EditorBar.swift`、上のバーの右下の置き場（§5 の Editor dock）のトークンは `Sources/Orbe/DesignSystem/DesignTokens+EditorDock.swift`、1 行の入力欄の枠（§5 の Field frame）のトークンは `Sources/Orbe/DesignSystem/DesignTokens+EditorField.swift`、コンテキストメニューの対象の枠は `DesignTokens+EditorMenuTarget.swift`、ツリーの行内入力欄は `DesignTokens+EditorInlineInput.swift`、面の中の確認（§5 の Editor confirm）の字と寸法は `Sources/Orbe/DesignSystem/DesignTokens+EditorConfirm.swift`（幕の色 `editor.confirmVeil` は `DesignTokens+Editor.swift`）、Changes の上のバーの部品とコミットのポップアップ（§5 の Changes bar parts・Commit popup）のトークンは `Sources/Orbe/DesignSystem/DesignTokens+EditorCommit.swift`、ソース管理パネル・区分の一覧の先頭の帯・変更タブ下部の未 push コミット（§5 の Source control panel。§2.3 の type の `editorScm…` の行）の字・寸法・不透明度は `Sources/Orbe/DesignSystem/DesignTokens+SourceControl.swift`、コミット一覧・コミット概要（§5 の Commit list・Commit overview。`editorCommitList…`・`editorCommitOverview…`・`color.editor.commitOverviewCardBorder`）の色・字・寸法・不透明度は `Sources/Orbe/DesignSystem/DesignTokens+Commit.swift`、差分のファイルの見出し（§5 の Diff file header）の字・寸法・不透明度・見出し状態色は `Sources/Orbe/DesignSystem/DesignTokens+EditorDiffHeader.swift`、diff の本体・畳んだ未変更行の帯・3 層差分の重なりステップ見出し・操作ガター・変更行選択と選択バナー（§5 の Diff body・Diff fold band・Diff selection banner）の字・寸法・不透明度・各状態色は `Sources/Orbe/DesignSystem/DesignTokens+EditorDiff.swift` が所有（基本の diff 色は `DesignTokens+Editor.swift`）。整形表示（§5 の Rendered view）の本文の字・行高・幅の上限と、SVG の絵の余白・市松模様（`type.editorRenderedBody`・`type.editorRenderedBody.lineHeight`・`layout.editorRendered…`・`color.editor.renderedCheck…`）は `Sources/Orbe/DesignSystem/DesignTokens+EditorRendered.swift` が所有し、見出しと表の字の大きさ・余白・角丸など、トークンに無い値は `app/rendered-view/rendered.css` が持つ。
 > ハーネスストリーム UI（Z=0）のトークン（`harness.*` / `type.harness*` / `layout.harness*` / `opacity.harness*` / `motion.harness*`）は `Sources/Orbe/DesignSystem/DesignTokens+Harness.swift` が所有。ただしカード直結ポップオーバー・effort の一覧・フッター帯（作業場所・Usage）・親 CLI 切替の境界線・Usage の温存トグル（`harness.usageBar…` `reserveToggle…` / `type.harnessPopover…` `harnessPickerCrumbMono` `harnessUsage…` `harnessHandoff…` / `layout.harnessPopover…` `harnessEffort…` `harnessUsage…` `harnessReserve…` `harnessComposerOuterPadBottomWithFooter` `harnessHandoff…` / `opacity.harnessUsageFooter…` `harnessUsageReservedMeters` `harnessPopoverRowDisabled` `harnessPopoverRowUnavailable`）は `Sources/Orbe/DesignSystem/DesignTokens+HarnessPopover.swift`、設定パレットのフォールバック優先順の行（`harness.priorityActionHover` / `type.harnessPriority…` / `layout.harnessPriority…` / `opacity.harnessPriorityActionDisabled`）は `Sources/Orbe/DesignSystem/DesignTokens+HarnessFallback.swift`、発言ジャンプバー・ホバー 2 行プレビューカード・着地ハイライト（`harness.turnTick…` / `harness.turnLanding…` / `type.harnessTurnPreview…` / `layout.harnessTurnSpine…` / `layout.harnessTurnLanding…` / `motion.harnessTurnLandingHighlight`）は `Sources/Orbe/DesignSystem/DesignTokens+HarnessTurnSpine.swift`、会話内検索バーと検索結果の表示位置（`layout.harnessSearch…`）は `DesignTokens+HarnessSearch.swift`、0 ターン目ドラフト画面・初回接続失敗と一時エラー共通のバナーの閉じる印・ドラフトとストリーム共通の `/` 補完の最小表示高（`type.harnessDraft…` / `layout.harnessDraft…` `harnessSlashMinDisplayHeight` `harnessBannerDismissGlyph`）は `Sources/Orbe/DesignSystem/DesignTokens+HarnessDraft.swift`、Stash（`harness.stash…` / `type.harnessStash…` / `layout.harnessStash…` `harnessPopoverStash…` / `opacity.harnessStash…`）は `Sources/Orbe/DesignSystem/DesignTokens+HarnessStash.swift`、Assistant 本文の Markdown 描画（`harnessMd.*` / `type.harnessMd*` / `layout.harnessMd*`）は `Sources/Orbe/DesignSystem/DesignTokens+HarnessMarkdown.swift` が所有。会話と入力欄の文字の倍率に応じた書体と寸法の解決は `Sources/Orbe/DesignSystem/DesignTokens+HarnessTextMetrics.swift` が所有する。
+> 閉じた会話 パレットの行と右の詳細（`closedAgents…` / `type.closedAgents…` / `layout.closedAgents…`）は `Sources/Orbe/DesignSystem/DesignTokens+ClosedAgents.swift` が所有。
 > Home の固定セル・画面・送信の動き（`home.*` / `type.homeTip…` / `layout.home…` / `motion.home…`）は `Sources/Orbe/DesignSystem/DesignTokens+Home.swift` が所有。
 > 本書は外観の思想と契約を定める。SwiftUI の共通プロパティは `DesignTokens+SwiftUI.swift`、機能固有のプロパティは各機能の定義ファイルが所有する。
 
@@ -237,8 +238,10 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 | `tint.conflict` | `rgba(226,205,109,.14)` | `rgba(177,123,0,.13)` | 注意色（`conflict`）の淡塗り（リンクホバーの `\u{XXXX}` 強調等） |
 | `conflictBorder` | `rgba(226,205,109,.40)` | `rgba(177,123,0,.35)` | 注意状態の 1px 枠（リンクホバーの危険文字混入時） |
 | `smallPillFill` | `rgba(255,255,255,.04)` | `rgba(58,49,81,.06)` | ⌘⇧S 等のキーバッジ地 |
-| `plainPillFill` | `rgba(255,255,255,.06)` | `rgba(58,49,81,.08)` | 事実だけを述べる無色チップ地（worktree パレットの掃除の `[gone]` / `prunable`） |
-| `railFill` | `rgba(10,8,14,.24)` | `rgba(58,49,81,.032)` | worktree パレットの 2 ペインのカードの左レールの地（右ペインより一段沈める） |
+| `plainPillFill` | `rgba(255,255,255,.06)` | `rgba(58,49,81,.08)` | 事実だけを述べる無色チップ地（worktree パレットの掃除の `[gone]` / `prunable`、閉じた会話 パレットの CLI 名と日付） |
+| `railFill` | `rgba(10,8,14,.24)` | `rgba(58,49,81,.032)` | worktree パレットの左レールと、閉じた会話 パレットの右の詳細の地（一覧より一段沈める） |
+| `closedAgentsBubble` | `rgba(144,104,240,.30)` | `rgba(109,67,216,.16)` | 閉じた会話 パレットの、自分が送った文の吹き出しの地 |
+| `closedAgentsDots` | `rgba(199,185,235,.45)` | `rgba(110,90,170,.45)` | 閉じた会話 パレットの、間の文を省いたことを示す 3 点 |
 | `scrim` | `rgba(10,8,14,.35)` | `rgba(58,49,81,.18)` | Workspace 等の通常暗幕 |
 | `scrimStrong` | `rgba(10,8,14,.40)` | `rgba(58,49,81,.22)` | 設定等の強い暗幕 |
 
@@ -422,6 +425,8 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 | `type.homeTip` | 12 / regular / sans | Home の tips の文 |
 | `type.homeTipLabel` | 10.5 / regular / mono | tips の札（`Tip`・`Rare tip`） |
 | `type.homeTipKey` | 11 / regular / mono | tips の文の中のキー |
+| `type.closedAgentsBadge` | 10.5 / medium / mono | 閉じた会話 パレットの行の CLI 名 |
+| `type.closedAgentsMessage` | 11 / regular / sans | 閉じた会話 パレットの行の 2 行目の送った文 |
 | `type.harnessPriorityNumber` / `harnessPriorityMetric` | 11 / regular / mono | 設定パレットのフォールバック優先順の番号・行右端の評価結果 |
 
 **フォントとメトリクス**。各フォントに `size`（pt）、`weight`、`family` を指定する。数字のみ等幅の場合は `family` を `system`、`digits` を `monospaced` とする。フォント固有の行高倍率は `lineHeight`、字間は `tracking`（pt）、固定行高は `line`（pt）。Swift の定数名はフォント名に `LineHeight`、`Tracking`、`Line` を付ける。倍率による行高は、最初の行の上と最後の行の下にも差の半分ずつを配分する。
@@ -520,6 +525,10 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 - **Tab のセル**: padding 横8・グリフとタイトルの間 6・幅は床40〜上限140（超える名前は末尾省略）。状態グリフとジョブの印の両方が出るセルだけ床50（padding・グリフ・印・間の合計）。非選択＝地なし（器の地が透ける）・文字 `text.secondary`（idle/dormant/なしも同じ）・状態グリフ 12px（working は stroke 1.6。idle は非表示）。**選択＝地 `text.primary`（前景色反転。区切り線を持つセルでは左 1px を空けて線を残す）・文字 `tab.activeText`・グリフ＝`state.*Inverse`（対テーマ状態色）**、done の check 線のみ `text.primary`。タブ背景を状態色で塗らない。窓が main でない間は反転しない（§5.1）。**ジョブの印**＝タイトルの右（間 6）に `MarkGlyph` の `.job` 10。色は非選択＝タイトルと同じ、選択＝`text.secondaryInverse`。タイトルの省略が先で、印は縮めない。
 - **TopBar 設定歯車**: TopBar 右端（ステータスストリップの右・間隔 `Space.beat` 12）へ角寄せ常設するアイコンボタン。当たり 22×20・角丸 5・`MarkGlyph(.gear)`（建築的 6 歯・デュオトーン線画、線幅 1.25、内部透過塗り 15%）14pt。素は地なし・印 `text.muted`（窓が main でない間は `text.mutedInactive`）、ホバーで地 `surfaceInk` 8%（`Motion.quick`）・印 `text.primary`＋内部透過塗り 27%（`Motion.base`）・スプリング 90° 回転（Reduce Motion 時・非アクティブ窓・オーバーレイ表示中は回転なし・遷移なしで即時切替）。予告表示なしの長時間（5 秒）ホバー隠し演出を持つ（Reduce Motion 時は非発動、クリック・オーバーレイ表示・非アクティブ化・ウィンドウサイズ変化で即中止）。押してもフォーカスを取らない。固定ツールチップ `設定 (⌘,)` / `Settings (⌘,)`。
 - **Palette row**: default＝`text.secondary`（workspace 行の名前＝最優先状態の色）。hover＝`hoverFill`＋`text.primary`。selected＝`selectionFill` 地。dormant＝`Opacity.dormant`。情報行＝`text.muted`・選択不可。そのうち直前の操作が失敗した理由を述べる行だけ `danger`（§3）——中立な補足と同じ弱さで出さない。操作できる行の補足で失敗を述べるときも同じ。行= padding 5×10・radius 8。workspace 行の右詰め＝状態別カウントピル（padding 1×7・radius pill・地 tint .12・文字 状態色・グリフ 9px）。
+- **右に詳細を持つ Palette**（閉じた会話 パレット。→ [palette/closed-agents](../spec/palette/closed-agents.md)）: カード幅 768・本体の高さ 364。本体は左 436 の一覧と右の詳細に分け、間に 1px `surface1`。ウィンドウが狭ければ比を保って縮め、件数では大きさを変えない。
+  - 行: radius 7・padding 7×10・行の間 1・列の間 10。左の札は 50×18・radius 5・地 `plainPillFill`・`type.closedAgentsBadge` `text.secondary`（選んでいる行は `text.primary`）。1 行目は `type.workspaceName` `text.primary`、2 行目はフォルダー（`MarkGlyph(.folderWithFlap)` 12 と `type.paneRow`、`text.secondary`）と送った文（`type.closedAgentsMessage` `text.muted`）。右端は経過時間と、`MarkGlyph(.bubble)` 11.5 を付けた送った文の数（`type.meta` `text.muted`）。
+  - 詳細: 地 `railFill`・余白 20。見出し `type.title`（2 行まで）、下に CLI 名の札（`type.meta`）とフォルダーのパス（`MarkGlyph(.folderWithFlap)` 13.5 と `type.chrome`、`text.secondary`。中央を省略）。送った文は右寄せの吹き出し（地 `closedAgentsBubble`・radius 13・padding 8×12・`type.body` `text.primary`・5 行まで）で、左下に時刻（`type.sectionLabel` `text.muted`）、上の中央に日付の札（地 `plainPillFill`・pill・`type.meta` `text.secondary`）。間の文を省いたときは、径 3 の点を縦に 3 つ `closedAgentsDots`。
+  - 絞り込みに一致した箇所は、太字の `accent.bright`。
 - **Palette セクション見出し**: パレット一覧の区分見出し行（`sectionHeader`）。`type.sectionLabel`（9.5pt mono。カテゴリ見出しは大文字化、ファイル名等は元の大小文字を維持）・字間 `type.trackingLabel`（1）・`text.muted`・選択不可（↑↓・⌘↑↓ で飛び越える）。padding 上 4（先頭行）/ 10（2 番目以降）・下 2・左右 10。
 - **Button**: primary（主 CTA）＝塗り `accent.primary`・文字 `on.accent`・radius `md`。secondary＝塗りなし・文字 `accent.primary`・枠 1px `surface.1`・hover で `hoverFill`。disabled＝`Opacity.disabled`。
 - **Search field**（端末のスクロールバック検索のバーと、ハーネスの会話内検索のバー）: 外枠＝popup の段のガラス（`Glass.surface(.popup)`＋1px `Glass.border(.popup)`）＋radius `md`。focus＝リング `accent.focus`。no-match＝`danger`。件数＝`captionDigit`。

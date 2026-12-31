@@ -22,6 +22,7 @@ enum MarkGlyphKind: Equatable {
   case trash
   case repository
   case folder
+  case folderWithFlap
   case chevronLeft
   case chevronRight
   case chevronDown
@@ -35,6 +36,7 @@ enum MarkGlyphKind: Equatable {
   case home
   case job
   case pencil
+  case bubble
 
   fileprivate var box: CGSize {
     switch self {
@@ -48,6 +50,8 @@ enum MarkGlyphKind: Equatable {
     case .branch, .terminal, .list, .remote, .issue, .pullRequest, .trash, .repository, .folder,
       .gear, .history, .copy, .stash, .stashSave:
       CGSize(width: 16, height: 16)
+    case .folderWithFlap: CGSize(width: 12, height: 10)
+    case .bubble: CGSize(width: 11.5, height: 10)
     }
   }
 
@@ -63,6 +67,8 @@ enum MarkGlyphKind: Equatable {
     case .list, .remote, .pullRequest, .trash, .repository, .folder, .chevronLeft, .chevronRight,
       .chevronDown, .history, .copy, .stashSave:
       1.4
+    case .folderWithFlap: 0.7
+    case .bubble: 0.67
     }
   }
 
@@ -114,8 +120,8 @@ enum MarkGlyphKind: Equatable {
         [p(1.2, 8.8), p(1.8, 6.4), p(6.8, 1.4), p(8.6, 3.2), p(3.6, 8.2), p(1.2, 8.8)],
         [p(5.5, 2.7), p(7.3, 4.5)],
       ]
-    case .warning, .errorCircle, .info, .branch, .issue, .pullRequest, .folder, .gear, .history,
-      .search, .refresh, .copy, .stash, .stashSave, .job:
+    case .warning, .errorCircle, .info, .branch, .issue, .pullRequest, .folder, .folderWithFlap,
+      .gear, .history, .search, .refresh, .copy, .stash, .stashSave, .job, .bubble:
       return []
     }
   }
@@ -124,14 +130,7 @@ enum MarkGlyphKind: Equatable {
     var path = Path()
     switch self {
     case .warning:
-      path.move(to: CGPoint(x: 6 * k, y: 1.5 * k))
-      path.addLine(to: CGPoint(x: 10.8 * k, y: 10.2 * k))
-      path.addLine(to: CGPoint(x: 1.2 * k, y: 10.2 * k))
-      path.closeSubpath()
-      path.move(to: CGPoint(x: 6 * k, y: 4.7 * k))
-      path.addLine(to: CGPoint(x: 6 * k, y: 7.1 * k))
-      path.move(to: CGPoint(x: 6 * k, y: 8.7 * k))
-      path.addLine(to: CGPoint(x: 6 * k, y: 8.75 * k))
+      Self.addWarning(to: &path, scale: k)
     case .errorCircle:
       Self.addErrorCircle(to: &path, scale: k)
     case .info:
@@ -154,6 +153,8 @@ enum MarkGlyphKind: Equatable {
       Self.addPullRequest(to: &path, scale: k)
     case .folder:
       Self.addFolder(to: &path, scale: k)
+    case .folderWithFlap:
+      path = Self.folderWithFlapPath(scale: k)
     case .gear:
       path = Self.gearPath(scale: k)
     case .history:
@@ -170,6 +171,8 @@ enum MarkGlyphKind: Equatable {
       path = Self.stashSavePath(scale: k)
     case .job:
       Self.addJob(to: &path, scale: k)
+    case .bubble:
+      path = Self.bubblePath(scale: k)
     default:
       for line in strokes {
         guard let first = line.first else { continue }
@@ -178,6 +181,17 @@ enum MarkGlyphKind: Equatable {
       }
     }
     return (path, StrokeStyle(lineWidth: lineWidth * k, lineCap: .round, lineJoin: .round))
+  }
+
+  private static func addWarning(to path: inout Path, scale k: CGFloat) {
+    path.move(to: CGPoint(x: 6 * k, y: 1.5 * k))
+    path.addLine(to: CGPoint(x: 10.8 * k, y: 10.2 * k))
+    path.addLine(to: CGPoint(x: 1.2 * k, y: 10.2 * k))
+    path.closeSubpath()
+    path.move(to: CGPoint(x: 6 * k, y: 4.7 * k))
+    path.addLine(to: CGPoint(x: 6 * k, y: 7.1 * k))
+    path.move(to: CGPoint(x: 6 * k, y: 8.7 * k))
+    path.addLine(to: CGPoint(x: 6 * k, y: 8.75 * k))
   }
 
   private static func addErrorCircle(to path: inout Path, scale k: CGFloat) {

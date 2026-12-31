@@ -224,10 +224,10 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
     press(Key.returnKey, "\r", to: wc)
     XCTAssertEqual(
       wc.presentedOverlay, .closedAgentsPalette,
-      "有効行の起動で閉じたエージェント パレットへ移る（無効時の非遷移確認と同一時点の対）")
+      "有効行の起動で「閉じた会話」のパレットへ移る（無効時の非遷移確認と同一時点の対）")
     XCTAssertNil(wc.model.tabAddMenu, "メニューは解放されて残らない")
     XCTAssertEqual(
-      wc.model.closedAgentsPalette?.items.map(\.kind),
+      wc.model.closedAgentsPalette?.rows.map(\.item.kind),
       [.terminal(sessionId: "o-1", command: "claude")])
 
     press(Key.escape, "\u{1B}", to: wc)

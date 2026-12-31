@@ -16,14 +16,16 @@ final class AgentSessionTitleReader {
 
   let roots: AgentRecordRoots
   let claudeLocator: ClaudeSessionLocator
+  let searchesWholeClaudeRecord: Bool
 
   var claudeFileMeta: [String: CachedLookup] = [:]
   var claudeHasCustomTitle: Set<String> = []
   private var codexIndex = AgentRecordFileCache<[String: String]>()
   private var agyAnnotations: [String: AgentRecordFileCache<AgentRecordLookup<String>>] = [:]
 
-  init(roots: AgentRecordRoots) {
+  init(roots: AgentRecordRoots, searchesWholeClaudeRecord: Bool = false) {
     self.roots = roots
+    self.searchesWholeClaudeRecord = searchesWholeClaudeRecord
     claudeLocator = ClaudeSessionLocator(projectsDir: roots.claudeProjectsDir)
   }
 

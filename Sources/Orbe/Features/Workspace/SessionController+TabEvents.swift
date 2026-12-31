@@ -92,10 +92,13 @@ extension SessionController {
         origin: origin, reason: reason, title: tab.displayTitle(workspaceRoot: ws.rootPath))
       agent = identity
     }
-    sessionLog.record(
-      SessionEvent(
-        ts: date, kind: kind,
-        workspace: SessionEvent.Workspace(name: ws.name, rootPath: ws.rootPath),
-        cwd: tab.cwd, agent: agent))
+    let event = SessionEvent(
+      ts: date, kind: kind,
+      workspace: SessionEvent.Workspace(name: ws.name, rootPath: ws.rootPath),
+      cwd: tab.cwd, agent: agent)
+    sessionLog.record(event)
+    if event.closeOrigin != nil {
+      closedAgentRecords.refresh([ClosedAgentRecords.Request(event)])
+    }
   }
 }

@@ -22,6 +22,7 @@ extension AgentSessionTitleReader {
 
   private static let customTitleNeedle = Data("\"custom-title\"".utf8)
   private static let aiTitleNeedle = Data("\"ai-title\"".utf8)
+  private static let titleMarker = Array("-title\"".utf8)
 
   func readClaude(sessionId: String, cwdHints: [String]) -> AgentRecordLookup<String> {
     switch claudeLocator.locate(sessionId: sessionId, cwdHints: cwdHints) {
@@ -66,7 +67,10 @@ extension AgentSessionTitleReader {
       claudeFileMeta.removeValue(forKey: sessionId)
       return .unavailable
     }
-    let result = scanClaudeTailChunks(fd: fd, fileSize: openedStamp.size, sessionId: sessionId)
+    var result = scanClaudeTailChunks(fd: fd, fileSize: openedStamp.size, sessionId: sessionId)
+    if result == .unavailable, searchesWholeClaudeRecord {
+      result = scanWholeClaudeRecord(at: path, sessionId: sessionId)
+    }
     if result == .unavailable {
       claudeFileMeta.removeValue(forKey: sessionId)
     } else {
@@ -98,6 +102,18 @@ extension AgentSessionTitleReader {
       }
     }
     return .unavailable
+  }
+
+  private func scanWholeClaudeRecord(at path: String, sessionId: String)
+    -> AgentRecordLookup<String>
+  {
+    var scan = ClaudeChunkScan(firstCompleteLineOffset: 0)
+    let contents = AgentRecordFile.scanLines(at: path, containing: Self.titleMarker) { line in
+      Self.consumeClaudeLine(line, relativeStart: 0, sessionId: sessionId, into: &scan)
+    }
+    guard case .loaded = contents else { return .unavailable }
+    return decideClaudeLookup(
+      scan: scan, isWholeFile: true, isFinalChunk: true, sessionId: sessionId) ?? .unavailable
   }
 
   private func decideClaudeLookup(
