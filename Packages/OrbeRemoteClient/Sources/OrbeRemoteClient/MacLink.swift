@@ -13,6 +13,7 @@ public final class MacLink: Identifiable {
   public private(set) var mac: RegisteredMac
   public private(set) var status = Status.connecting
   public private(set) var state: RemoteState?
+  public private(set) var clockOffset: TimeInterval = 0
 
   public nonisolated let id: UUID
 
@@ -39,6 +40,4 @@ public final class MacLink: Identifiable {
   public func close() { fatalError("unimplemented") }
 
   public func unregister() async -> Bool { fatalError("unimplemented") }
-
-  public func date(of timestamp: RemoteTimestamp) -> Date { fatalError("unimplemented") }
 }
