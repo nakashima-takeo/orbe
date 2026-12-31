@@ -66,14 +66,14 @@ final class RemoteRequestLogTests: OrbeTestCase {
     let log = reopen()
     let gate = AsyncGate()
     let sent = key()
-    var replies: [String] = []
+    var replies: [String?] = []
     for _ in 0..<2 {
       Task {
         let reply = await self.run(sent, in: log) {
           _ = await gate.wait()
           return "finished"
         }
-        replies.append(try reply.get())
+        replies.append(try? reply.get())
       }
     }
     pumpMain(until: { gate.hasEntered }, "始まらない")
