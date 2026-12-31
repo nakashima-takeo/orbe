@@ -358,6 +358,8 @@
     let acceptsInput = false
     let hasRunningShell = false
     let isCatchingUp = false
+    let isAtPrompt = false
+    let passesInput = false
 
     func start(_ launch: TerminalLaunch) {}
     func reconnect(to terminal: RunningTerminal) {}

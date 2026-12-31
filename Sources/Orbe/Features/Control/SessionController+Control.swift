@@ -57,24 +57,8 @@ extension SessionController: ControlTarget {
   func controlPromptAgent(tab: WorkspaceTab, terminal body: TerminalTabBody, text: String)
     -> ControlError?
   {
-    guard !body.terminal.isCatchingUp else {
-      return ControlError(
-        code: -32000, message: "tab reconnecting (agent state not up to date; retry in a moment)")
-    }
-    if let state = body.agentState, state == "working" || state == "waiting" {
-      return ControlError(
-        code: -32000,
-        message: "agent busy (state: \(state); answer a waiting agent with send_key)")
-    }
-    guard body.terminal.acceptsInput else {
-      return ControlError(code: -32000, message: "tab not mounted")
-    }
-    guard body.terminal.hasRunningShell else {
-      return ControlError(
-        code: -32000, message: "tab starting (shell not running yet; retry in a moment)")
-    }
-    body.terminal.paste(text)
-    body.terminal.press(ControlKey.enter)
+    if let refusal = body.promptRefusal { return ControlError(refusal) }
+    body.submit(text)
     return nil
   }
 
