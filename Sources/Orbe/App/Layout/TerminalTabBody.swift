@@ -20,9 +20,16 @@ final class TerminalTabBody {
 
   private(set) var agentSlot: AgentSlot = .none {
     didSet {
+      if let identity = oldValue.identity { heldConversations.insert(identity) }
       if agentState != oldValue.report?.state { emitAgentState() }
       if agentSlot != oldValue { onEvent?(.agentChanged) }
     }
+  }
+
+  // 会話は、CLI が終わるか別の会話に替わると agentSlot から離れるが、記録はタブを閉じるまで残る。
+  private var heldConversations: Set<SessionEvent.Agent> = []
+  var conversations: Set<SessionEvent.Agent> {
+    agentSlot.identity.map { heldConversations.union([$0]) } ?? heldConversations
   }
 
   var agentReport: AgentReport? { agentSlot.report }
@@ -173,7 +180,10 @@ final class TerminalTabBody {
     }
     // agentSlot を変えると、端末ホストに預ける。その後に落ちると、もう一度届いた報告では同一性が変わらず、記録が欠ける。
     for change in changes { record(change) }
-    if !exchanges.isEmpty { onEvent?(.exchangesReported(exchanges)) }
+    if !exchanges.isEmpty {
+      heldConversations.formUnion(exchanges.map(\.conversation))
+      onEvent?(.exchangesReported(exchanges))
+    }
     agentSlot = slot
     if hasHook { onEvent?(.hookReported) }
     if hasChangedState, agentState == "waiting" || agentState == "done" {

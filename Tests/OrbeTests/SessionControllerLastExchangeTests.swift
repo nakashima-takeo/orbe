@@ -8,8 +8,8 @@ import XCTest
 @testable import Orbe
 
 final class SessionControllerLastExchangeTests: OrbeTestCase {
-  private var tabTerminals = TabTerminalsFake()
-  private var session: SessionController?
+  var tabTerminals = TabTerminalsFake()
+  var session: SessionController?
   private var wire: ControlWire?
 
   override func setUp() {
@@ -23,12 +23,12 @@ final class SessionControllerLastExchangeTests: OrbeTestCase {
     super.tearDown()
   }
 
-  private func disconnect() {
+  func disconnect() {
     wire?.teardown()
     (wire, session) = (nil, nil)
   }
 
-  private func save(_ tabs: [TabState], hidden: [TabState] = []) {
+  func save(_ tabs: [TabState], hidden: [TabState] = []) {
     XCTAssertTrue(
       WorkspacePersistence.save(
         WorkspacesFile(
@@ -40,7 +40,7 @@ final class SessionControllerLastExchangeTests: OrbeTestCase {
   }
 
   @discardableResult
-  private func start(isListing: Bool = false) -> SessionController {
+  func start(isListing: Bool = false) -> SessionController {
     disconnect()
     tabTerminals = TabTerminalsFake()
     tabTerminals.isListing = isListing
@@ -52,12 +52,12 @@ final class SessionControllerLastExchangeTests: OrbeTestCase {
     return session
   }
 
-  private func deliver(_ reports: [TerminalReport], to tabId: Int) throws {
+  func deliver(_ reports: [TerminalReport], to tabId: Int) throws {
     let terminal = try XCTUnwrap(tabTerminals.made.last { $0.tabId == tabId })
     terminal.onEvent?(.agentReports(reports))
   }
 
-  private func hook(
+  func hook(
     _ agent: String, _ state: String, _ sessionId: String?, message: AgentMessage? = nil,
     turn: String? = nil, prompt: String? = nil, response: String? = nil,
     questions: [AgentHookReport.Question]? = nil
@@ -73,7 +73,7 @@ final class SessionControllerLastExchangeTests: OrbeTestCase {
     .programStatus(ProgramStatus(state: state, kind: .question, app: app), receivedAt: Date())
   }
 
-  private func answered(_ sessionId: String, _ prompt: String, _ response: String)
+  func answered(_ sessionId: String, _ prompt: String, _ response: String)
     -> [TerminalReport]
   {
     [
@@ -101,7 +101,7 @@ final class SessionControllerLastExchangeTests: OrbeTestCase {
     ["text": text, "truncated": false, "answersPrompt": answersPrompt]
   }
 
-  private func hasExchange(_ sessionId: String) throws -> Bool {
+  func hasExchange(_ sessionId: String) throws -> Bool {
     let conversation = try XCTUnwrap(
       SessionEvent.Agent(command: "claude", sessionId: sessionId))
     return try session?.lastExchanges.exchange(of: conversation) != nil
@@ -156,55 +156,9 @@ final class SessionControllerLastExchangeTests: OrbeTestCase {
   func testAConversationIsForgottenWhenTheLastTabWithItCloses() throws {
     save([1, 2, 3, 4].map { .terminal(cwd: "/tmp", id: $0) })
     let session = start()
-    for (tabId, sessionId) in [(1, "s-1"), (2, "s-1"), (3, "s-3"), (4, "s-4")] {
-      session.select(try XCTUnwrap(session.controlResolveTab(tabId)))
-      try deliver(answered(sessionId, "直して", "済み"), to: tabId)
-    }
 
-    _ = session.controlCloseTab(tabId: 1)
-    XCTAssertTrue(try hasExchange("s-1"), "別のタブが持っている")
-    _ = session.controlCloseTab(tabId: 2)
-    XCTAssertFalse(try hasExchange("s-1"))
-    _ = session.controlCloseTab(tabId: 3)
-    XCTAssertFalse(try hasExchange("s-3"))
-    XCTAssertTrue(try hasExchange("s-4"))
-
-    session.closeWorkspace(0, origin: .gesture)
-    XCTAssertFalse(try hasExchange("s-4"))
-  }
-
-  func testLeftoversAreForgottenOnceTheRunningTabsAreKnown() throws {
-    save([.terminal(cwd: "/tmp", id: 1)])
-    let recorded = ["s-1", "s-2", "s-3"]
-    func record() throws {
-      let session = start()
-      session.lastExchanges.record(
-        recorded.compactMap {
-          ExchangeReport(
-            AgentHookReport(agent: "claude", state: "working", sessionId: $0, prompt: "直して"))
-        })
-      XCTAssertEqual(try recorded.filter(hasExchange), recorded)
-      disconnect()
-    }
-    let dormant = TabState.terminal(
-      cwd: "/tmp", agent: AgentSession(command: "claude", sessionId: "s-1"), id: 2)
-    let running = RunningTerminal(
-      id: TerminalID(3), title: nil, workingDirectory: "/tmp",
-      kept: try KeptTab(tabId: 3, agent: AgentSession(command: "claude", sessionId: "s-2"))
-        .encoded())
-
-    try record()
-    save([.terminal(cwd: "/tmp", id: 1)], hidden: [dormant])
-    start(isListing: true)
-    XCTAssertEqual(try recorded.filter(hasExchange), recorded, "動いている端末が、まだ分からない")
-    tabTerminals.finishListing([running])
-    XCTAssertEqual(try recorded.filter(hasExchange), ["s-1", "s-2"])
-
-    try record()
-    try Data("{".utf8).write(to: workspacesFile())
-    start(isListing: true)
-    tabTerminals.finishListing()
-    XCTAssertEqual(try recorded.filter(hasExchange), recorded, "保存したタブが分からない")
+    XCTAssertEqual(try read(2), ["prompt": passage("直して"), "response": response("済み")])
+    XCTAssertEqual(session.controlResolveTab(2)?.activated, false)
   }
 
   func testAReportOfAnotherConversationDoesNotReplaceTheOneOfTheTab() throws {

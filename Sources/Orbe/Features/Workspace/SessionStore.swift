@@ -106,7 +106,7 @@ final class SessionStore {
   }
 
   var terminalConversations: Set<SessionEvent.Agent> {
-    Set(allTabs().compactMap { $0.tab.terminalBody?.agentSlot.identity })
+    Set(allTabs().flatMap { $0.tab.terminalBody?.conversations ?? [] })
   }
 
   func baseDirectory(inWorkspaceAt i: Int) -> String {
