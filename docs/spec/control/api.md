@@ -105,7 +105,7 @@ workspace の ID を読む動詞は、どれも同じ規則で `workspaceId` を
 
 ## イベントと履歴（seq）
 
-制御 API が観測できる出来事は 4 種——`agent_state`（状態語の実変化）・`title`（画面に出る表示名の実変化。解決規則は [chrome](../chrome/chrome.md#タブタイトルの解決)）・`pwd`・`tab_closed`。イベント源はタブの表示名・cwd・agentState の実変化と、タブを閉じる処理の終わり。これらは、端末が知らせるタイトルと作業フォルダ（[terminal/core](../terminal/core.md#端末と画面の部品)）・エージェントの報告（[agent/notify](../agent/notify.md)）・会話名の解決（[agent/session-title](../agent/session-title.md)）・ハーネス会話のタイトル変更通知および状態投影（[agent/harness](../agent/harness.md)）・⌘R の改名・workspace の root の変更から生まれる。優先順位が上のタイトルに隠れている下位のタイトルの変化では、`title` は発火しない。**生の PTY 出力はイベントにならない**。`tab_closed` は、そのタブの最後のイベントになる。
+制御 API が観測できる出来事は 4 種——`agent_state`（状態語の実変化）・`title`（画面に出る表示名の実変化。解決規則は [chrome](../chrome/chrome.md#タブタイトルの解決)）・`pwd`・`tab_closed`。イベント源はタブの表示名・cwd・agentState の実変化と、タブを閉じる処理の終わり。これらは、端末が知らせるタイトルと作業フォルダ（[terminal/core](../terminal/core.md#端末と画面の部品)）・エージェントの報告（[agent/notify](../agent/notify.md)）・会話名の解決（[agent/session-title](../agent/session-title.md)）・ハーネス会話のタイトル変更通知および状態投影（[agent/harness](../agent/harness.md)）・会話 DB に合わせたハーネスタブの cwd の更新（`pwd` は発火しない。[platform/persistence](../platform/persistence.md#復元の挙動)）・⌘R の改名・workspace の root の変更から生まれる。優先順位が上のタイトルに隠れている下位のタイトルの変化では、`title` は発火しない。**生の PTY 出力はイベントにならない**。`tab_closed` は、そのタブの最後のイベントになる。
 
 全イベントに、kind やタブを問わず **1 本の単調増加 `seq`**（1 始まり・プロセス内のみ・永続しない）を振り、直近の一定件数を履歴として保持する。列を 1 本にするのは、待機のフィルタが kind とタブを自由に組み合わせるため——列が分かれると「この位置より後」を 1 つの数で言えない。
 
