@@ -55,17 +55,23 @@ extension AgentRequestReport.Request {
   static func raised(
     _ id: String = UUID().uuidString, sessionId: String = "s-1", toolName: String = "Bash",
     subject: String? = nil, background: String? = nil, isInTmux: Bool = false,
-    isSubagent: Bool = false, at date: Date? = nil
+    subagentId: String? = nil, at date: Date? = nil
   ) -> Self {
     Self(
       id: id, sessionId: sessionId, toolName: toolName, subject: subject,
       background: background.map { AgentRequestReport.Background(cwd: $0) }, isInTmux: isInTmux,
-      isSubagent: isSubagent, raisedAt: date)
+      subagentId: subagentId, raisedAt: date)
   }
 }
 
 extension TerminalTabBody {
   func applyReport(_ report: AgentHookReport, now: Date = Date()) {
+    applyReports([.hook(report.bytes)], receivedAt: now)
+  }
+
+  func endTools(of subagentId: String, at endedAt: Date = Date(), now: Date = Date()) {
+    let report = SubagentToolEndReport(
+      terminal: TerminalID(1), shellId: nil, subagentId: subagentId, endedAt: endedAt)
     applyReports([.hook(report.bytes)], receivedAt: now)
   }
 

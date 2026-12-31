@@ -11,12 +11,12 @@ public struct AgentRequestReport: Equatable, Sendable {
     // 会話を端末から切り離しているときだけ持つ。
     public var background: Background?
     public var isInTmux: Bool
-    public var isSubagent: Bool
+    public var subagentId: String?
     public var raisedAt: Date?
 
     public init(
       id: String, sessionId: String, toolName: String, subject: String?, background: Background?,
-      isInTmux: Bool, isSubagent: Bool, raisedAt: Date?
+      isInTmux: Bool, subagentId: String?, raisedAt: Date?
     ) {
       self.id = id
       self.sessionId = sessionId
@@ -24,9 +24,11 @@ public struct AgentRequestReport: Equatable, Sendable {
       self.subject = subject
       self.background = background
       self.isInTmux = isInTmux
-      self.isSubagent = isSubagent
+      self.subagentId = subagentId
       self.raisedAt = raisedAt
     }
+
+    public var isSubagent: Bool { subagentId != nil }
   }
 
   public struct Background: Codable, Equatable, Sendable {
@@ -91,9 +93,8 @@ private struct WireAgentRequestReport: Codable {
 // 端末ホストに預ける値も、同じ形で書く。
 extension AgentRequestReport.Request: Codable {
   private enum CodingKeys: String, CodingKey {
-    case id, sessionId, toolName, subject, background, raisedAt
+    case id, sessionId, toolName, subject, background, subagentId, raisedAt
     case isInTmux = "tmux"
-    case isSubagent = "subagent"
   }
 
   public init(from decoder: any Decoder) throws {
@@ -104,7 +105,7 @@ extension AgentRequestReport.Request: Codable {
     subject = content.value(.subject, or: nil)
     background = content.value(.background, or: nil)
     isInTmux = content.value(.isInTmux, or: false)
-    isSubagent = content.value(.isSubagent, or: false)
+    subagentId = content.value(.subagentId, or: nil)
     let raisedAt: Double? = content.value(.raisedAt, or: nil)
     self.raisedAt = raisedAt.map(Date.init(timeIntervalSince1970:))
   }
@@ -117,7 +118,7 @@ extension AgentRequestReport.Request: Codable {
     try content.encodeIfPresent(subject, forKey: .subject)
     try content.encodeIfPresent(background, forKey: .background)
     if isInTmux { try content.encode(true, forKey: .isInTmux) }
-    if isSubagent { try content.encode(true, forKey: .isSubagent) }
+    try content.encodeIfPresent(subagentId, forKey: .subagentId)
     try content.encodeIfPresent(raisedAt?.timeIntervalSince1970, forKey: .raisedAt)
   }
 }

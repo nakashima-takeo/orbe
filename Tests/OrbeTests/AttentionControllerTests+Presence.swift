@@ -75,7 +75,7 @@ extension AttentionControllerTests {
     wc.session.acceptsDeviceAnswers = { true }
     setReportedState(tab, "working")
     tab.terminalBody?.applyProgramStatus(ProgramStatus(state: .working, app: "claude-code"))
-    tab.terminalBody?.raise(.raised(subject: "ls", isSubagent: true))
+    tab.terminalBody?.raise(.raised(subject: "ls", subagentId: "a-1"))
     wc.session.attention.refresh()
     XCTAssertTrue(tab.hasHeldRequest, "前提: 見ている人がいない")
   }

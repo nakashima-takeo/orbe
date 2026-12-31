@@ -32,15 +32,17 @@ func raisedRequest(from input: [String: Any], env: [String: String]) -> AgentReq
   guard let session = sessionId(from: input), let tool = toolName(from: input) else { return nil }
   let isAttended = env["CLAUDE_CODE_SESSION_ATTENDED"] != "0"
   let isInTmux = env["TMUX"] != nil
-  let isSubagent = isSubagentReport(input)
+  let subagentId = subagentId(from: input)
   // claude は、フックが待つ間、背景のサブエージェントの確認を画面に出さない。タブが決まらないと、見られても出せない。
-  guard !isSubagent || isAttended && !isInTmux else { return nil }
+  guard !isSubagentReport(input) || subagentId != nil && isAttended && !isInTmux else {
+    return nil
+  }
   return AgentRequestReport.Request(
     id: UUID().uuidString, sessionId: session, toolName: tool,
     subject: subject(of: input["tool_input"] as? [String: Any] ?? [:]),
     background: isAttended
       ? nil : AgentRequestReport.Background(cwd: input["cwd"] as? String ?? ""),
-    isInTmux: isInTmux, isSubagent: isSubagent, raisedAt: Date())
+    isInTmux: isInTmux, subagentId: subagentId, raisedAt: Date())
 }
 
 func subject(of toolInput: [String: Any]) -> String? {

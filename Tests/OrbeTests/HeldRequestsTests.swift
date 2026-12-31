@@ -26,7 +26,7 @@ final class HeldRequestsTests: OrbeTestCase {
   private static func subagent(
     _ id: String, _ subject: String?, toolName: String = "Bash"
   ) -> Input {
-    .raise(.raised(id, toolName: toolName, subject: subject, isSubagent: true))
+    .raise(.raised(id, toolName: toolName, subject: subject, subagentId: "a-1"))
   }
 
   private func apply(_ input: Input, to body: TerminalTabBody, at now: Date = Date()) {
@@ -139,6 +139,34 @@ final class HeldRequestsTests: OrbeTestCase {
     for input in [Input.notice(.done), .notice(.clear), .commandEnd, .hook("clear")] {
       play("\(input)", [Self.subagent(Self.one, "ls"), input], leaves: [:])
     }
+  }
+
+  func testTheEndOfTheToolsEndsOnlyTheEarlierRequestsOfTheSubagentThatAreNotOnTheScreen() throws {
+    let start = Date(timeIntervalSince1970: 1_000)
+    func raise(_ id: String, _ subagentId: String?, after seconds: TimeInterval) -> Input {
+      .raise(.raised(id, subject: id, subagentId: subagentId, at: start + seconds))
+    }
+    let (next, other) = (UUID().uuidString, UUID().uuidString)
+    let body = play(
+      "2 つのサブエージェントと主会話",
+      [
+        raise(Self.one, "a-1", after: 0), .show, raise(Self.two, "a-1", after: 1),
+        raise(other, "a-2", after: 1), Self.asks(Self.main), raise(Self.main, nil, after: 2),
+        raise(next, "a-1", after: 10),
+      ],
+      leaves: [
+        Self.one: .appearing, Self.two: .held, other: .held, Self.main: .shown, next: .held,
+      ])
+    let slot = body.agentSlot
+    body.endTools(of: "a-1", at: start + 5)
+    XCTAssertEqual(shown(in: body), [other: .held, Self.main: .shown, next: .held])
+    XCTAssertEqual(body.agentSlot, slot, "エージェントの状態には使わない")
+
+    let foreground = play(
+      "主会話が終わりを待つサブエージェント", [Self.asks("ls"), Self.subagent(Self.one, "ls")],
+      leaves: [Self.one: .shown])
+    foreground.endTools(of: "a-1")
+    XCTAssertEqual(shown(in: foreground), [Self.one: .shown], "画面に出た確認の終わりは、通知で知る")
   }
 
   func testTheNoticeOfClaudeTellsWhichRequestAppeared() {

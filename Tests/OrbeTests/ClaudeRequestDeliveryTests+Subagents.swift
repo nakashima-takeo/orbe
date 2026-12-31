@@ -17,7 +17,7 @@ extension ClaudeRequestDeliveryTests {
 
   private func askBySubagent(_ command: String) throws -> String {
     let id = UUID().uuidString
-    try terminal().raise(.raised(id, subject: command, isSubagent: true))
+    try terminal().raise(.raised(id, subject: command, subagentId: "a-1"))
     return id
   }
 
@@ -110,7 +110,7 @@ extension ClaudeRequestDeliveryTests {
     let next = UUID().uuidString
     let hook = connect(next)
     XCTAssertNotNil(clock.awaitReservation(), "期限を予約しない")
-    try terminal().raise(.raised(next, subject: "pwd", isSubagent: true))
+    try terminal().raise(.raised(next, subject: "pwd", subagentId: "a-1"))
     XCTAssertNil(try decision(from: hook), "フックが先につながった")
   }
 
@@ -138,6 +138,21 @@ extension ClaudeRequestDeliveryTests {
     let behind = hold(try askBySubagent("pwd"))
     XCTAssertNil(errorMessage(call("send_key", ["key": "enter"])), "画面には、別の確認がある")
     XCTAssertNil(try decision(from: behind))
+  }
+
+  func testARequestDecidedByAnotherHookEndsWithTheToolsOfTheSubagent() throws {
+    try startWorking()
+    let hook = hold(try askBySubagent("ls"))
+    try terminal().endTools(of: "a-1")
+    XCTAssertNil(try decision(from: hook), "待つフックが残る")
+    XCTAssertEqual(try rows(), [])
+    XCTAssertEqual(try terminal().agentState, "working")
+
+    _ = hold(try askBySubagent("pwd"))
+    XCTAssertNotNil(errorMessage(call("get_tab_text")))
+    try terminal().endTools(of: "a-1")
+    XCTAssertNil(errorMessage(call("get_tab_text")), "出ない確認のために、読めないまま残る")
+    XCTAssertEqual(try rows(), [])
   }
 
   func testADeviceReadsATabWithoutShowingItsRequest() throws {

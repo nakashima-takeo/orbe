@@ -76,7 +76,7 @@ struct RaisedRequests: Equatable {
       if let report = AgentRequestReport(bytes)?.validated {
         return raise(report, during: run, receivedAt: receivedAt, holds: holds)
       }
-      return []
+      return SubagentToolEndReport(bytes).map { apply($0, receivedAt: receivedAt) } ?? []
     case .programStatus(let status, let reportedAt):
       return apply(
         status.validated, during: run, at: AgentReport.time(reportedAt, receivedAt: receivedAt))
@@ -182,6 +182,14 @@ struct RaisedRequests: Equatable {
 
   private func noticeMatch(_ request: AgentRequestReport.Request) -> RequestNotice.Match {
     notice.flatMap(RequestNotice.init)?.match(request) ?? .unknown
+  }
+
+  // 利用者の別のフックが先に決めた確認は、画面に出ないまま、待つフックも終わらない。
+  private mutating func apply(_ report: SubagentToolEndReport, receivedAt: Date) -> [Ended] {
+    let endedAt = AgentReport.time(report.endedAt, receivedAt: receivedAt)
+    return remove(.answered, at: endedAt) {
+      $0.display != .shown && $0.report.subagentId == report.subagentId && $0.raisedAt <= endedAt
+    }
   }
 
   private mutating func apply(_ report: AgentHookReport, at date: Date) -> [Ended] {

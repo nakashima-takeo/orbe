@@ -258,7 +258,7 @@ extension ClaudeRequestDeliveryTests {
     let subject: String
     var background: AgentRequestReport.Background?
     var isInTmux = false
-    var isSubagent = false
+    var subagentId: String?
   }
 
   func testTheReportTellsWhatIsAskedAndWhereTheConversationRuns() throws {
@@ -278,7 +278,7 @@ extension ClaudeRequestDeliveryTests {
       Asked(
         toolName: "WebFetch", toolInput: ["url": "https://example.com", "prompt": "要約"],
         subject: "https://example.com"),
-      Asked(toolName: "Bash", toolInput: ["command": "ls"], subject: "ls", isSubagent: true),
+      Asked(toolName: "Bash", toolInput: ["command": "ls"], subject: "ls", subagentId: "a-1"),
     ]
     serve()
     mac.access.setEnabled(false)
@@ -289,7 +289,7 @@ extension ClaudeRequestDeliveryTests {
         Self.program, ["claude"], env: environment(item.env),
         stdin: String(
           bytes: try hookInput(
-            item.toolName, item.toolInput, item.isSubagent ? ["agent_id": "a-1"] : [:]),
+            item.toolName, item.toolInput, item.subagentId.map { ["agent_id": $0] } ?? [:]),
           encoding: .utf8))
       XCTAssertEqual([outcome.stdout, String(outcome.status)], ["", "0"], item.toolName)
       pumpMain(until: { requests.count > index }, "始まりの報告が届かない")
@@ -298,7 +298,7 @@ extension ClaudeRequestDeliveryTests {
       XCTAssertEqual(request.subject, item.subject, item.toolName)
       XCTAssertEqual(request.background, item.background, item.toolName)
       XCTAssertEqual(request.isInTmux, item.isInTmux, item.toolName)
-      XCTAssertEqual(request.isSubagent, item.isSubagent, item.toolName)
+      XCTAssertEqual(request.subagentId, item.subagentId, item.toolName)
     }
   }
 }
