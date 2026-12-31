@@ -15,10 +15,12 @@ extension EnvironmentValues {
 @MainActor
 final class HarnessLinkHoverController {
   private(set) weak var activeOwner: HarnessInlineLinkTextView?
+  private weak var pressedOwner: HarnessInlineLinkTextView?
   private(set) var activeLink: HarnessInlineLinkPayload?
   private(set) var isSlashPopupVisible = false
 
   var canShowLinkHover: () -> Bool = { true }
+  var allowsAccessibilityPress: () -> Bool = { true }
   var hostWindow: () -> NSWindow? = { nil }
   var streamAnchorView: () -> NSView? = { nil }
   var onApplyOverlay: ((_ url: String, _ windowPoint: NSPoint) -> Bool)?
@@ -43,6 +45,19 @@ final class HarnessLinkHoverController {
     if visible {
       clearAll()
     }
+  }
+
+  func beginPress(owner: HarnessInlineLinkTextView) {
+    cancelPendingPress()
+    pressedOwner = owner
+  }
+
+  func endPress(owner: HarnessInlineLinkTextView) {
+    if pressedOwner === owner { pressedOwner = nil }
+  }
+
+  func cancelPendingPress() {
+    pressedOwner?.cancelPendingLinkInteraction()
   }
 
   @discardableResult
