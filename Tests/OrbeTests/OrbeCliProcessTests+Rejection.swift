@@ -11,17 +11,32 @@ extension OrbeCliProcessTests {
       ["tab", "new", "--workspace=3"],
       ["config", "unset", "font-size", "--workspace=3"],
       ["config", "set", "theme", "dark", "--workspace", "-1"],
-      ["config", "set", "font-size", "14", "--workspace", "current", "--workspace", "nosuch"],
     ] {
       failure(
         control.orb(args), code: 2, message: "unknown option:",
         "解釈されなかった `\(args.joined(separator: " "))`")
     }
 
-    let negative = control.orb(["config", "set", "font-size", "-1"])
-    failure(
-      negative, code: 1, message: "error -32602: invalid key or value for font-size",
-      "config set font-size -1")
+    for args in [
+      ["config", "set", "font-size", "-1"],
+      ["config", "set", "font-size", "--workspace", "-1"],
+    ] {
+      failure(
+        control.orb(args), code: 1, message: "error -32602: invalid key or value for font-size",
+        args.joined(separator: " "))
+    }
+  }
+
+  func testDuplicateConfigWorkspaceIsRejectedBeforeHelpAndPositionals() {
+    for args in [
+      ["config", "set", "font-size", "14", "--workspace", "current", "--workspace", "nosuch"],
+      ["config", "set", "tab-title-font-family", "--workspace", "--workspace"],
+      ["config", "list", "--workspace", "current", "--workspace", "--help"],
+      ["config", "set", "font-size", "--workspace", "current", "--workspace", "--help"],
+      ["config", "get", "--workspace", "font-size", "--workspace", "-h"],
+    ] {
+      XCTAssertEqual(usageError(args), "error: unknown option: --workspace\n", "\(args)")
+    }
   }
 
   func testConfigKeySlotRejectsFlagLikeTokensBeforeTouchingTheSocket() {

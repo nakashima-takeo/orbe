@@ -143,6 +143,25 @@ extension OrbeCliProcessTests {
     }
   }
 
+  func testDuplicateSingleValueOptionsPrecedeHelp() {
+    for (path, option, value) in [
+      (["tab", "list"], "--workspace", "current"),
+      (["tab", "send", "5"], "--text", "x"),
+      (["ws", "new", "proj"], "--dir", "/tmp"),
+      (["wait"], "--timeout-ms", "100"),
+      (["job", "reschedule"], "--to", "2026-12-23T09:00:00+09:00"),
+      (["job", "log"], "--step", "build"),
+      (["harness", "trust", "revoke"], "--kind", "git"),
+    ] {
+      let args = path + [option, value, option]
+      for flag in Self.helpFlags {
+        for command in [args + [flag], args + [value, flag]] {
+          XCTAssertEqual(usageError(command), "error: unknown option: \(option)\n", "\(command)")
+        }
+      }
+    }
+  }
+
   private static let valueOptions: [(String, [String])] = [
     (
       "--workspace",
@@ -171,7 +190,7 @@ extension OrbeCliProcessTests {
     ("--until", ["session log"]),
     ("--limit", ["session log", "job runs"]),
     ("--session", ["session log"]),
-    ("--kind", ["wait", "harness trust revoke"]),
+    ("--kind", ["wait", "wait --kind title", "harness trust revoke"]),
     ("--value", ["wait"]),
     ("--after", ["wait"]),
     (
@@ -181,7 +200,7 @@ extension OrbeCliProcessTests {
     ("--version", ["calendar set", "job set", "job resource set"]),
     ("--days", ["job dry-run", "job plans"]),
     ("--capacity", ["job resource set"]),
-    ("--param", ["job run"]),
+    ("--param", ["job run", "job run --param n=1"]),
     ("--payload", ["job emit"]),
     ("--trigger", ["job hold", "job release", "job skip", "job reschedule", "job run-now"]),
     (
@@ -192,8 +211,8 @@ extension OrbeCliProcessTests {
     (
       "--step",
       [
-        "job hold", "job release", "job skip", "job force-succeed", "job rerun", "job log",
-        "job open-conversation",
+        "job hold", "job release", "job skip", "job force-succeed", "job rerun",
+        "job rerun --step build", "job log", "job open-conversation",
       ]
     ),
     ("--before", ["job runs"]),

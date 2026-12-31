@@ -61,7 +61,7 @@ func timedOutDie(_ result: Any) -> Never {
 }
 
 func commandGroup(
-  _ args: [String], _ group: String? = nil, _ actions: [String: ([String]) -> Never],
+  _ args: [String], _ group: String?, _ actions: [String: ([String]) -> Never],
   _ usage: String
 ) -> Never {
   guard let action = args.first else { usageExit(usage, 2) }
@@ -117,7 +117,9 @@ func parseBool(_ s: String) -> Bool? {
   }
 }
 
-func takeOption(_ args: inout [String], _ name: String, requires label: String) -> String? {
+private func takeSingleOption(_ args: inout [String], _ name: String, requires label: String)
+  -> String?
+{
   guard let i = args.firstIndex(of: name) else { return nil }
   guard i + 1 < args.count, !args[i + 1].hasPrefix("-"),
     !args[i + 1].trimmingCharacters(in: .whitespaces).isEmpty
@@ -129,9 +131,15 @@ func takeOption(_ args: inout [String], _ name: String, requires label: String) 
   return value
 }
 
+func takeOption(_ args: inout [String], _ name: String, requires label: String) -> String? {
+  guard let value = takeSingleOption(&args, name, requires: label) else { return nil }
+  if args.contains(name) { usageDie("unknown option: \(name)") }
+  return value
+}
+
 func takeOptions(_ args: inout [String], _ name: String, requires label: String) -> [String] {
   var out: [String] = []
-  while let value = takeOption(&args, name, requires: label) { out.append(value) }
+  while let value = takeSingleOption(&args, name, requires: label) { out.append(value) }
   return out
 }
 
@@ -194,8 +202,8 @@ func takeWorkspaceToken(_ args: inout [String]) -> String? {
   return token
 }
 
-func finishArgs(_ args: [String], positionals: Int, help usage: String, dashOK: Int = 0) {
-  checkArgs(args, positionals: positionals, help: usage, dashOK: dashOK, excessMessage: nil)
+func finishArgs(_ args: [String], positionals: Int, help usage: String) {
+  checkArgs(args, positionals: positionals, help: usage, dashOK: 0, excessMessage: nil)
 }
 
 func finishConfigArgs(
@@ -213,6 +221,7 @@ func finishConfigArgs(
       bareCandidate = candidate
       target = .active
     }
+    if args.contains("--workspace") { usageDie("unknown option: --workspace") }
   } else {
     target = .none
   }
