@@ -58,16 +58,21 @@ final class AgentSentMessageReaderTests: OrbeTestCase {
       ["直して", "並べて", "左を [Image #3] と同じに", "[Pasted text #2 +3 lines]", "[下書き] を消して"])
   }
 
-  func testClaudeWithoutHistoryRowIsAbsentOnlyWhenTheTranscriptHasNoSentText() throws {
+  func testClaudeWithNothingSentInHistoryIsAbsentOnlyWhenTheTranscriptHasNoSentText() throws {
     XCTAssertEqual(
       reader.lookup(command: "claude", sessionId: "typed"), .unavailable, "履歴のファイルが無い")
-    try write([], to: roots.claudeHistoryURL)
     func transcript(_ id: String, _ rows: [String]) throws {
       try write(rows, to: roots.claudeProjectsDir.appendingPathComponent("-repo/\(id).jsonl"))
     }
     let sent = #"{"type":"user","entrypoint":"cli","message":{"role":"user","content":"頼みごと"}}"#
     try transcript("typed", [#"{"type":"summary"}"#, sent])
     try transcript("sdk", [sent.replacingOccurrences(of: #""cli""#, with: #""sdk-cli""#)])
+    try transcript(
+      "blocks",
+      [
+        #"{"type":"user","entrypoint":"cli","origin":{"kind":"human"},"#
+          + #""message":{"role":"user","content":[{"type":"text","text":"頼みごと"}]}}"#
+      ])
     try transcript(
       "hidden",
       [
@@ -76,9 +81,16 @@ final class AgentSentMessageReaderTests: OrbeTestCase {
         #"{"type":"user","message":{"role":"user","content":"<command-name>/model</command-name>"}}"#,
       ])
 
-    XCTAssertEqual(reader.lookup(command: "claude", sessionId: "typed"), .unavailable)
-    XCTAssertEqual(reader.lookup(command: "claude", sessionId: "sdk"), .absent)
-    XCTAssertEqual(reader.lookup(command: "claude", sessionId: "hidden"), .absent)
+    let onlyCommands = ["typed", "sdk", "hidden"].map { claudeRow("/voice", $0) }
+    for history in [[], onlyCommands] {
+      try write(history, to: roots.claudeHistoryURL)
+      for id in ["typed", "blocks"] {
+        XCTAssertEqual(
+          reader.lookup(command: "claude", sessionId: id), .unavailable, "\(id) \(history)")
+      }
+      XCTAssertEqual(reader.lookup(command: "claude", sessionId: "sdk"), .absent, "\(history)")
+      XCTAssertEqual(reader.lookup(command: "claude", sessionId: "hidden"), .absent, "\(history)")
+    }
   }
 
   func testClaudeTranscriptIsAbsentOnlyWhenWhatWasReadSettlesIt() throws {

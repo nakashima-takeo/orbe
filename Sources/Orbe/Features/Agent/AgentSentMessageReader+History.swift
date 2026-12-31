@@ -25,10 +25,8 @@ extension AgentSentMessageReader {
       AgentRecordFile.read(at: $0, maxBytes: Self.maxHistoryBytes).map(Self.parseClaudeHistory)
     }
     guard case .found(let rows) = history else { return .unavailable }
-    let messages = rows.bySession[sessionId]
-    if let sent = SentMessages(messages ?? []) { return .found(sent) }
+    if let sent = SentMessages(rows.bySession[sessionId] ?? []) { return .found(sent) }
     if rows.hasUnreadableLine(of: sessionId) { return .unavailable }
-    if messages != nil { return .absent }
     return lookUpUnrecordedClaudeMessage(sessionId: sessionId, cwdHints: cwdHints)
   }
 
@@ -70,14 +68,12 @@ extension AgentSentMessageReader {
 
   private static func parseClaudeHistory(_ data: Data) -> AgentRecordRows<[SentMessages.Message]> {
     AgentRecordRows(data, as: ClaudeHistoryRow.self) { row, sessions in
-      var messages = sessions[row.sessionId] ?? []
       let sentAt = Date(timeIntervalSince1970: row.timestamp / 1000)
       if !isClaudeCLICommand(row.display),
         let message = SentMessages.Message(typedText(in: row.display), sentAt: sentAt)
       {
-        messages.append(message)
+        sessions[row.sessionId, default: []].append(message)
       }
-      sessions[row.sessionId] = messages
     }
   }
 
