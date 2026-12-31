@@ -16,7 +16,7 @@ updated: 2027-01-01
 ## `orbe-report` の契約
 
 - `ORBE_TAB`・`ORBE_SOCK` 欠落や接続不能時は即 no-op（終了コード常に 0）。順序保証のため端末ホストが並べ終えるまで最大 0.5 秒待機する。
-- `codex` デーモン経由、サブエージェント実行中（`claude` の `agent_id`、`agy` の `conversationId != rootConversationId`）、非対話起動（`claude -p` 相当・`codex exec`/`review`）は接続前に落とす（判別不能時は通す）。
+- `codex` デーモン経由、サブエージェント実行中（`claude` の `agent_id`、`agy` の `conversationId != rootConversationId`）、非対話起動（`claude -p` 相当・`codex exec`/`review`）は接続前に落とす（判別不能時は通す）。`claude` のサブエージェントのツールの終わりだけは、状態の報告とは別の形で送る（[claude の確認](claude-requests.md)が使う）。
 - セッション ID は[再開規則](launch.md)を満たす最初の候補のみ採用する。`done` でも bg 作業残存時は `working` へ読み替えつつ、応答終了と応答文を別項目（`completion`）で付す（非対応旧版の誤完了を防ぐ）。文言と終了理由は無害化し出所（通知／ツール）を付す。
 
 ## 端末状態通知（OSC 7501）と hook の統合
