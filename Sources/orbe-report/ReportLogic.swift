@@ -132,9 +132,11 @@ private let claudePaste = try! NSRegularExpression(
   pattern: #"^<pasted_content id="(\w+)">\n(.*?)\n</pasted_content id="\1">$"#,
   options: [.anchorsMatchLines, .dotMatchesLineSeparators, .useUnixLineSeparators])
 
+// claude は、バックグラウンドの作業の完了と、サブエージェントからの報告や連絡も、利用者の指示と同じ hook で知らせる。
+private let claudeNotices = ["<task-notification>", "<agent-message "]
+
 private func userText(inClaudePrompt prompt: String) -> String? {
-  // claude は、バックグラウンドの作業の完了も、利用者の指示と同じ hook で知らせる。
-  guard !prompt.hasPrefix("<task-notification>") else { return nil }
+  guard !claudeNotices.contains(where: prompt.hasPrefix) else { return nil }
   return claudePaste.stringByReplacingMatches(
     in: prompt, range: NSRange(location: 0, length: prompt.utf16.count), withTemplate: "$2")
 }

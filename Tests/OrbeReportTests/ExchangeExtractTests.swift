@@ -70,13 +70,21 @@ final class ExchangeExtractTests: XCTestCase {
     XCTAssertEqual(passage?.truncated, true)
   }
 
-  func testAFinishedBackgroundTaskIsNotAPrompt() {
-    let notice: [String: Any] = [
-      "prompt": "<task-notification>\n<task-id>b1</task-id>\n</task-notification>",
-      "prompt_id": "p-2",
-    ]
-    XCTAssertNil(promptPassage(agent: "claude", state: "working", stdin: notice))
-    XCTAssertEqual(turnId(from: notice), "p-2")
+  func testWhatClaudeReportsFromItsOwnWorkIsNotAPrompt() {
+    for text in [
+      "<task-notification>\n<task-id>b1</task-id>\n</task-notification>",
+      "<agent-message from=\"kid\">\n報告\n</agent-message>",
+    ] {
+      let notice = ["prompt": text, "prompt_id": "p-2"]
+      XCTAssertNil(promptPassage(agent: "claude", state: "working", stdin: notice), text)
+      XCTAssertEqual(turnId(from: notice), "p-2")
+    }
+
+    let fromAnotherSession =
+      "<cross-session-message from=\"s-2\">\n直して\n</cross-session-message>"
+    XCTAssertEqual(
+      promptPassage(agent: "claude", state: "working", stdin: ["prompt": fromAnotherSession])?.text,
+      fromAnotherSession)
   }
 
   func testTheResponseIsTakenWhetherOrNotBackgroundWorkIsLeft() {
