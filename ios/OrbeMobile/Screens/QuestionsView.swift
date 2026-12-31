@@ -4,7 +4,6 @@ struct QuestionsView: View {
   let request: RequestRef
   let content: RequestContent
   let questions: [Question]
-  let choices: [Choice]
 
   @Environment(AppState.self) private var state
   @State private var choiceHasFailed = false
@@ -77,7 +76,7 @@ struct QuestionsView: View {
       VStack(spacing: 0) {
         if draft.hasFailed || choiceHasFailed { FailureLine(text: ChoicesFooter.failure) }
         HStack(spacing: 8) {
-          ForEach(choices) { choice in
+          ForEach(content.choices) { choice in
             Button(choice.label) {
               choiceHasFailed = !state.choose(choice, for: request, content)
             }

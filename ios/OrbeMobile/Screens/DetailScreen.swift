@@ -38,14 +38,14 @@ private struct RequestView: View {
 
   var body: some View {
     switch content {
-    case .questions(let questions, let choices):
-      QuestionsView(request: request, content: content, questions: questions, choices: choices)
+    case .questions(let questions, _):
+      QuestionsView(request: request, content: content, questions: questions)
     case .permission(let permission):
       ScreenBody(top: 14, side: 20, bottom: 20) { PermissionView(permission: permission) }
-      ChoicesFooter(request: request, content: content, choices: permission.choices)
-    case .plan(let markdown, let choices):
+      ChoicesFooter(request: request, content: content)
+    case .plan(let markdown, _):
       ScreenBody(top: 12, side: 20, bottom: 24) { MarkdownView(source: markdown, style: .plan) }
-      ChoicesFooter(request: request, content: content, choices: choices)
+      ChoicesFooter(request: request, content: content)
     }
   }
 }

@@ -3,7 +3,6 @@ import SwiftUI
 struct ChoicesFooter: View {
   let request: RequestRef
   let content: RequestContent
-  let choices: [Choice]
 
   @Environment(AppState.self) private var state
   @State private var writing: Choice?
@@ -17,7 +16,7 @@ struct ChoicesFooter: View {
           Composer(placeholder: "修正内容を入力…") { choose(writing, text: $0) }
         } else {
           VStack(spacing: 8) {
-            ForEach(choices) { choice in
+            ForEach(content.choices) { choice in
               Button(choice.label) {
                 if choice.requiresText { writing = choice } else { choose(choice) }
               }
