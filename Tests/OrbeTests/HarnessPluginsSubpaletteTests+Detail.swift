@@ -53,6 +53,30 @@ extension HarnessPluginsSubpaletteTests {
     XCTAssertNotEqual(
       banner.label, env.palette.localization.string(.settingsHarnessDbUnavailable),
       "汎用の DB 利用不可ではなく書込の失敗理由を出す")
+    XCTAssertEqual(ctrl.listRows.last, .register)
+    XCTAssertEqual(env.palette.render.rows.last?.enabled, false, "登録を始められない")
+  }
+
+  func testEnablementWriteFailureKeepsTheDetailOfARepositoryPlugin() throws {
+    let env = try HarnessPluginsTestEnv.make(corruptible: true) { _, orbe in
+      try Fixture.write(
+        #"{"name": "kit"}"#, to: orbe.appendingPathComponent("plugins/kit/plugin.json"))
+    }
+    defer { env.store.close() }
+    try env.store.setRepositoryTrust(scope: env.target.scope)
+    let ctrl = try open(env)
+    env.palette.render.onActivate()
+    try select(.globalEnablement, in: ctrl, env)
+    try env.corruptDatabase()
+
+    env.palette.render.onActivate()
+    XCTAssertEqual(ctrl.page, .detail("kit"))
+    XCTAssertEqual(ctrl.detailRows.first, .errorBanner)
+    XCTAssertNotEqual(
+      env.palette.render.rows.first?.label,
+      env.palette.localization.string(.settingsHarnessDbUnavailable),
+      "汎用の DB 利用不可ではなく書込の失敗理由を出す")
+    XCTAssertFalse(env.palette.render.rows.contains(where: \.enabled), "保存できない行を選ばせない")
   }
 
   func testNonconformingPluginDetailFocusesCardAndReturns() throws {

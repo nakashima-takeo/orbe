@@ -108,8 +108,9 @@ extension HarnessPluginsSubpaletteTests {
     XCTAssertEqual(ctrl.listRows, [.plugin("legal"), .register])
   }
 
-  func testLeavingWhileFetchingCancelsTheRegistration() throws {
-    let env = try HarnessPluginsTestEnv.make()
+  func testFetchWaitsForItsScreenAndIsCancelledWhenTheScreenIsLeft() throws {
+    let clock = ManualClock()
+    let env = try HarnessPluginsTestEnv.make(gitRunner: GitRunner(clock: clock.waits))
     defer { env.store.close() }
     let remote = try HarnessPluginRemoteFixture()
     try remote.skill("review")
@@ -119,6 +120,10 @@ extension HarnessPluginsSubpaletteTests {
     try remote.holdConnections()
     env.palette.render.onActivate()
     pumpMain(until: { remote.connections == 1 }, "取得の開始")
+    let waits = "画面を開いている間は、応答を待ち続ける"
+    let sleeper = try XCTUnwrap(clock.awaitSleeper(until: nil), waits)
+    clock.advance(by: 86_400)
+    XCTAssertTrue(clock.isAsleep(sleeper), waits)
 
     env.palette.render.onEscape()
     XCTAssertEqual(ctrl.page, .list)
@@ -126,6 +131,42 @@ extension HarnessPluginsSubpaletteTests {
     try remote.releaseConnections()
     XCTAssertEqual(env.store.registeredPlugins, [])
     XCTAssertEqual(ctrl.page, .list)
+  }
+
+  func testFailuresAppearOnTheScreenThatStartedThem() throws {
+    let clock = ManualClock()
+    let env = try HarnessPluginsTestEnv.make(gitRunner: GitRunner(clock: clock.waits))
+    defer { env.store.close() }
+    let remote = try marketplaceWithBrokenItem()
+    func assertInputShows(
+      _ error: HarnessPluginError, _ ctrl: HarnessPluginsSubpaletteController, line: UInt = #line
+    ) {
+      pumpMain(until: { ctrl.registrationRows.first == .errorBanner }, "失敗の表示", line: line)
+      XCTAssertEqual(ctrl.page, .registration, line: line)
+      XCTAssertEqual(env.palette.render.rows.first?.label, error.message(.ja), line: line)
+      XCTAssertEqual(env.palette.render.query, remote.url, "入力を残す", line: line)
+    }
+
+    let fetching = try openRegistration(env)
+    type(remote.url, env)
+    try remote.refuseConnections("ERROR: Repository not found.")
+    env.palette.render.onActivate()
+    assertInputShows(.repositoryNotAccessible, fetching)
+    try remote.acceptConnections()
+
+    let silent = try startRegisteringAllItems(of: remote, env)
+    XCTAssertTrue(
+      waitUntil(10) { clock.advance(ifNextDeadlineIsAfter: GitRunner.idleTimeout) != nil },
+      "選んだ項目の登録は、応答の無いサーバーを待ち続けない")
+    assertInputShows(.noResponse, silent)
+    try remote.releaseConnections()
+
+    let partial = try startRegisteringAllItems(of: remote, env)
+    try remote.releaseConnections()
+    pumpMain(until: { partial.page == .list }, "登録の完了")
+    XCTAssertEqual(partial.listRows, [.errorBanner, .plugin("sales"), .register])
+    XCTAssertEqual(env.palette.render.rows.first?.label.hasPrefix("broken: "), true)
+    XCTAssertEqual(env.palette.render.selected, 1, "登録したプラグインを選ぶ")
   }
 
   func testFailureOfARegistrationLeftRunningAppearsInTheOpenList() throws {

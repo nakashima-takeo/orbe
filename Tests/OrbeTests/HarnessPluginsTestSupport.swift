@@ -16,7 +16,7 @@ struct HarnessPluginsTestEnv {
   var isTrusted: Bool { store.snapshot().trustBasis(of: target) != nil }
 
   static func make(
-    resolvesTarget: Bool = true, corruptible: Bool = false,
+    resolvesTarget: Bool = true, corruptible: Bool = false, gitRunner: GitRunner = .shared,
     choosePluginFolder: @escaping () -> URL? = { nil },
     prepare: (_ userRoot: URL, _ orbe: URL) throws -> Void = { _, _ in }
   ) throws -> HarnessPluginsTestEnv {
@@ -51,6 +51,9 @@ struct HarnessPluginsTestEnv {
       configStore: store, workspaceId: UUID(), workspaceName: "main",
       repositoryTarget: resolvesTarget
         ? try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repoRoot.path)) : nil,
+      pluginCoordinator: HarnessPluginCoordinator(
+        configStore: store, packageUsage: HarnessPluginPackageUsage(), gitRunner: gitRunner,
+        hasUsableDatabases: { store.isAvailable }),
       choosePluginFolder: choosePluginFolder, userRoot: userRoot,
       scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })
     let palette = SettingsPaletteModel(
