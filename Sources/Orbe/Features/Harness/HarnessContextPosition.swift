@@ -32,6 +32,11 @@ enum HarnessSessionOpening: Equatable, Sendable {
 struct HarnessTurnContextPosition: Equatable, Sendable {
   private(set) var id: String?
   private var isAtTurnStart = true
+  private var isSteered = false
+
+  mutating func steer() {
+    isSteered = true
+  }
 
   mutating func follow(_ update: [String: HarnessJSONValue], from kind: HarnessAgentKind) {
     let type = update["sessionUpdate"]?.stringValue
@@ -50,8 +55,14 @@ struct HarnessTurnContextPosition: Equatable, Sendable {
       }
       isAtTurnStart = false
     case .agy:
-      guard type == "agent_message_chunk" || type == "agent_thought_chunk" else { return }
-      id = update["messageId"]?.stringValue ?? id
+      switch type {
+      case "agent_message_chunk", "agent_thought_chunk":
+        id = update["messageId"]?.stringValue ?? id
+      case "tool_call" where isSteered, "tool_call_update" where isSteered:
+        id = nil
+      default:
+        return
+      }
     }
   }
 }
