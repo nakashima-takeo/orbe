@@ -122,7 +122,12 @@ extension LastExchangeStore {
     _ exchange: LastExchange, of conversation: SessionEvent.Agent, to database: SQLiteDatabase
   ) throws {
     try database.run(
-      "INSERT OR REPLACE INTO exchanges VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      """
+      INSERT OR REPLACE INTO exchanges (
+        command, session_id, prompt, is_prompt_truncated, response, is_response_truncated,
+        relation, prompt_turn, latest_turn, is_prompt_added_to_running_turn)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      """,
       [
         .text(conversation.command), .text(conversation.sessionId),
         .optional(exchange.prompt?.text), .bool(exchange.prompt?.truncated == true),
