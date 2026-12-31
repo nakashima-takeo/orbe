@@ -14,12 +14,13 @@ struct RequestContentTests {
   @Test(
     "許可の題名は、材料から読み取れなければ出す",
     arguments: [
-      ("Fetch https://example.com", .text(Excerpt(text: "変更点を要約する"))),
-      ("Bash", .arguments(Excerpt(text: "{}"))),
-      ("Edit", .diff(Diff(path: "README.md"))),
-    ] as [(String, Material)])
-  func showsTitle(title: String, material: Material) {
-    #expect(permission([material], title: title).visibleTitle == title)
+      ("Fetch https://example.com", [.text(Excerpt(text: "変更点を要約する"))]),
+      ("Bash", [.arguments(Excerpt(text: "{}"))]),
+      ("Edit", [.diff(Diff(path: "README.md"))]),
+      ("example.com への接続", []),
+    ] as [(String, [Material])])
+  func showsTitle(title: String, materials: [Material]) {
+    #expect(permission(materials, title: title).visibleTitle == title)
   }
 
   @Test(
@@ -34,16 +35,16 @@ struct RequestContentTests {
   }
 
   @Test(
-    "許可の材料が引数だけのときは、引数を最初から開く",
+    "許可の引数は、ほかの材料が無いときだけ、最初から開く",
     arguments: [
       ([], true),
-      ([.arguments(Excerpt(text: "{}"))], true),
-      ([.arguments(Excerpt(text: "{}")), .command(Excerpt(text: "ls"))], false),
+      ([.command(Excerpt(text: "ls"))], false),
       ([.text(Excerpt(text: "README を読む"))], false),
       ([.diff(Diff(path: "README.md"))], false),
     ] as [([Material], Bool)])
-  func opensArgumentsWithoutOtherMaterials(materials: [Material], isDescribedOnlyByTitle: Bool) {
-    #expect(permission(materials).isDescribedOnlyByTitle == isDescribedOnlyByTitle)
+  func opensArgumentsWithoutOtherMaterials(others: [Material], isOpen: Bool) {
+    let arguments = Material.arguments(Excerpt(text: "{}"))
+    #expect(permission([arguments] + others).isDescribedOnlyByTitle == isOpen)
   }
 
   @Test(
