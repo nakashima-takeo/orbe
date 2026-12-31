@@ -118,6 +118,87 @@ extension HarnessPluginsSubpaletteTests {
     XCTAssertEqual(ctrl.page, .list)
   }
 
+  func testFailureOfARegistrationLeftRunningAppearsInTheOpenList() throws {
+    let env = try HarnessPluginsTestEnv.make()
+    defer { env.store.close() }
+    let remote = try marketplaceWithBrokenItem()
+    let ctrl = try startRegisteringAllItems(of: remote, env)
+
+    env.palette.render.onEscape()
+    XCTAssertEqual(ctrl.listRows, [.empty, .register])
+    try remote.releaseConnections()
+    pumpMain(until: { ctrl.listRows.first == .errorBanner }, "失敗の表示")
+
+    XCTAssertEqual(
+      env.palette.render.rows.first?.label,
+      "broken: プラグインが不正です: .claude-plugin/plugin.json を JSON として解釈できません。")
+    XCTAssertEqual(ctrl.listRows, [.errorBanner, .plugin("sales"), .register])
+    XCTAssertEqual(env.palette.render.selected, 2, "選んでいた行を保つ")
+    XCTAssertEqual(env.palette.render.scrollEdgeRequest?.edge, .top, "失敗の見える位置へ移る")
+    env.palette.render.selected = 1
+    env.palette.render.onActivate()
+    env.palette.render.onEscape()
+    XCTAssertEqual(ctrl.listRows, [.plugin("sales"), .register], "一度示した失敗は残さない")
+  }
+
+  func testFailureAfterClosingAppearsInTheNextListUnlessCancelled() throws {
+    let env = try HarnessPluginsTestEnv.make()
+    defer { env.store.close() }
+    let remote = try marketplaceWithBrokenItem()
+
+    _ = try startRegisteringAllItems(of: remote, env)
+    env.palette.render.onActivate()
+    env.palette.settleSubpalette()
+    pumpMain(until: { !env.context.pluginCoordinator.hasPendingWork }, "取消の完了")
+    try remote.releaseConnections()
+    XCTAssertEqual(try open(env).listRows, [.empty, .register], "取り消した登録は示さない")
+
+    _ = try startRegisteringAllItems(of: remote, env)
+    env.palette.settleSubpalette()
+    try FileManager.default.removeItem(atPath: remote.bare)
+    try remote.releaseConnections()
+    let coordinator = env.context.pluginCoordinator
+    pumpMain(until: { !coordinator.unseenRegistrationFailures.isEmpty }, "登録の失敗")
+    XCTAssertEqual(try open(env).listRows, [.errorBanner, .empty, .register])
+    XCTAssertEqual(
+      env.palette.render.rows.first?.label.hasPrefix("acme/kit: "), true,
+      "登録全体の失敗は、リポジトリの名前で示す")
+  }
+
+  private func marketplaceWithBrokenItem() throws -> HarnessPluginRemoteFixture {
+    let remote = try HarnessPluginRemoteFixture()
+    try remote.skill("draft", in: "sales")
+    try remote.repository.write("broken/.claude-plugin/plugin.json", "{")
+    try remote.marketplace(
+      """
+      {"name":"acme","plugins":[
+        {"name":"sales","source":"./sales"},
+        {"name":"broken","source":"./broken"}
+      ]}
+      """)
+    remote.publish()
+    return remote
+  }
+
+  private func startRegisteringAllItems(
+    of remote: HarnessPluginRemoteFixture, _ env: HarnessPluginsTestEnv
+  ) throws -> HarnessPluginsSubpaletteController {
+    let ctrl = try openRegistration(env)
+    type(remote.url, env)
+    env.palette.render.onActivate()
+    pumpMain(until: { ctrl.page == .selection }, "項目の一覧")
+    for row in [1, 2] {
+      env.palette.render.selected = row
+      env.palette.render.onActivate()
+    }
+    try remote.holdConnections()
+    let connections = remote.connections
+    env.palette.render.selected = 0
+    env.palette.render.onActivate()
+    pumpMain(until: { remote.connections > connections }, "中身の取得の開始")
+    return ctrl
+  }
+
   func testChosenLocalFolderIsRegistered() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("local-kit", isDirectory: true)
     try Fixture.skill(in: folder, "review")

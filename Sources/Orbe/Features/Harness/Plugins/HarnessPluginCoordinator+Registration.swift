@@ -120,6 +120,27 @@ extension HarnessPluginCoordinator {
     }
   }
 
+  func keepFailures(
+    of registration: Task<HarnessPluginRegistrationReport, Error>, from fetch: HarnessPluginFetch
+  ) {
+    Task { @MainActor [weak self] in
+      let result = await registration.result
+      guard let self, !registration.isCancelled else { return }
+      switch result {
+      case .success(let report):
+        unseenRegistrationFailures += report.failed
+      case .failure(let error):
+        unseenRegistrationFailures.append(
+          .init(name: fetch.location.remote.fullName, error: .normalized(error)))
+      }
+    }
+  }
+
+  func takeUnseenRegistrationFailures() -> [HarnessPluginRegistrationReport.Failure] {
+    defer { unseenRegistrationFailures = [] }
+    return unseenRegistrationFailures
+  }
+
   private var localPaths: [String: String] {
     configStore.registeredPlugins.reduce(into: [:]) { paths, plugin in
       if case .local(let path) = plugin.source { paths[plugin.id] = path }

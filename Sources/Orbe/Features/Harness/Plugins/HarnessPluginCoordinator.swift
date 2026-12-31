@@ -37,6 +37,7 @@ final class HarnessPluginCoordinator {
 
   var manualUpdates: [String: ManualUpdate] = [:]
   var lastChecks: [String: Check] = [:]
+  var unseenRegistrationFailures: [HarnessPluginRegistrationReport.Failure] = []
   @ObservationIgnored var automaticUpdates: [String: HarnessPluginAutomaticUpdate] = [:]
   @ObservationIgnored var sleepBeforeNextCheck: @Sendable (TimeInterval) async throws -> Void = {
     try await Task.sleep(for: .seconds($0))

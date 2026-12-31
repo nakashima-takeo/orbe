@@ -49,7 +49,6 @@ extension HarnessPluginsSubpaletteController {
       let error = HarnessPluginError.normalized(error)
       errorMessage = error == .cancelled ? nil : error.message(host.localization.language)
     }
-    pendingSelection = selectedDetailRow.map(PendingSelection.detail)
-    host.requestRebuild(refocus: false)
+    rebuildKeepingSelection()
   }
 }

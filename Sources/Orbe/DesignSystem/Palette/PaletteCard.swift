@@ -58,9 +58,7 @@ struct PaletteCard: View {
               .frame(maxHeight: listMaxHeight)
               .fixedSize(horizontal: false, vertical: true)
               .scrollIndicators(.automatic)
-              .onChange(of: model.selected) { proxy.scrollTo(model.selected) }
-              .onChange(of: listMaxHeight) { proxy.scrollTo(model.selected) }
-              .onAppear { proxy.scrollTo(model.selected) }
+              .modifier(rowScroll(proxy, maxHeight: listMaxHeight))
               .padding(Self.listPadding)
           }
         }

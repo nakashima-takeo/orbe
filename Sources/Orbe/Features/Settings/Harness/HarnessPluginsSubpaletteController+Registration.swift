@@ -5,6 +5,7 @@ struct HarnessPluginRegistrationState {
     let row: HarnessPluginRows.RegistrationRowKind
     let progress: HarnessPluginProgress
     let cancel: () -> Void
+    let leave: () -> Void
   }
 
   struct Selection {
@@ -26,12 +27,12 @@ struct HarnessPluginRegistrationState {
 }
 
 extension HarnessPluginsSubpaletteController {
-  private var selectedRegistrationRow: HarnessPluginRows.RegistrationRowKind? {
+  var selectedRegistrationRow: HarnessPluginRows.RegistrationRowKind? {
     registrationRows.indices.contains(host.selectedIndex)
       ? registrationRows[host.selectedIndex] : nil
   }
 
-  private var selectedSelectionRow: HarnessPluginRows.SelectionRowKind? {
+  var selectedSelectionRow: HarnessPluginRows.SelectionRowKind? {
     selectionRows.indices.contains(host.selectedIndex) ? selectionRows[host.selectedIndex] : nil
   }
 
@@ -92,15 +93,10 @@ extension HarnessPluginsSubpaletteController {
   }
 
   func leaveRegistration() {
-    switch page {
-    case .registration:
-      registration.operation?.cancel()
-    case .selection:
-      if registration.operation == nil, let selection = registration.selection {
-        context.pluginCoordinator.discard(selection.fetch)
-      }
-    case .list, .detail, .repositoryTrust:
-      return
+    if let operation = registration.operation {
+      operation.leave()
+    } else if let selection = registration.selection {
+      context.pluginCoordinator.discard(selection.fetch)
     }
     registration.operation = nil
     registration.selection = nil
@@ -194,11 +190,13 @@ extension HarnessPluginsSubpaletteController {
   }
 
   private func register(_ fetch: HarnessPluginFetch, plugins: [String]) {
+    let coordinator = context.pluginCoordinator
     let progress = HarnessPluginProgress()
+    let registering = coordinator.register(
+      fetch, plugins: plugins, autoUpdate: registration.autoUpdate, progress: progress)
     follow(
-      context.pluginCoordinator.register(
-        fetch, plugins: plugins, autoUpdate: registration.autoUpdate, progress: progress),
-      on: .remote, progress
+      registering, on: .remote, progress,
+      leave: page == .selection ? { coordinator.keepFailures(of: registering, from: fetch) } : nil
     ) { controller, result in
       controller?.finishRegistration(result, on: .remote)
     }
@@ -218,11 +216,12 @@ extension HarnessPluginsSubpaletteController {
 
   private func follow<Value: Sendable>(
     _ task: Task<Value, Error>, on row: HarnessPluginRows.RegistrationRowKind,
-    _ progress: HarnessPluginProgress,
+    _ progress: HarnessPluginProgress, leave: (() -> Void)? = nil,
     finish: @escaping @MainActor (HarnessPluginsSubpaletteController?, Result<Value, Error>) -> Void
   ) {
     errorMessage = nil
-    registration.operation = .init(row: row, progress: progress, cancel: { task.cancel() })
+    registration.operation = .init(
+      row: row, progress: progress, cancel: { task.cancel() }, leave: leave ?? { task.cancel() })
     pendingSelection = page == .selection ? .selection(.register) : .registration(row)
     host.requestRebuild(refocus: false)
     Task { @MainActor [weak self] in
@@ -245,16 +244,28 @@ extension HarnessPluginsSubpaletteController {
     case .failure(let error): return returnToInput(with: error, selecting: row)
     case .success(let finished): report = finished
     }
-    let failures = report.failed.map {
-      "\(HarnessPluginRows.safeName($0.name)): \($0.error.message(host.localization.language))"
-    }
-    let message = failures.isEmpty ? nil : failures.joined(separator: "\n")
+    let message = failureMessage(report.failed)
     registration.selection = nil
     if let first = report.registered.first {
       show(.list, selecting: .list(.plugin(first.id)), error: message)
     } else {
       show(.registration, selecting: .registration(row), error: message)
     }
+  }
+
+  func showUnseenRegistrationFailures() {
+    let unseen = failureMessage(context.pluginCoordinator.takeUnseenRegistrationFailures())
+    guard let unseen else { return }
+    errorMessage = [errorMessage, unseen].compactMap(\.self).joined(separator: "\n")
+  }
+
+  private func failureMessage(
+    _ failures: [HarnessPluginRegistrationReport.Failure]
+  ) -> String? {
+    guard !failures.isEmpty else { return nil }
+    return failures.map {
+      "\(HarnessPluginRows.safeName($0.name)): \($0.error.message(host.localization.language))"
+    }.joined(separator: "\n")
   }
 
   private func returnToInput(

@@ -1,6 +1,16 @@
 import Foundation
 
 extension HarnessPluginsSubpaletteController {
+  var currentSelection: PendingSelection? {
+    switch page {
+    case .list: selectedListRow.map(PendingSelection.list)
+    case .detail: selectedDetailRow.map(PendingSelection.detail)
+    case .registration: selectedRegistrationRow.map(PendingSelection.registration)
+    case .selection: selectedSelectionRow.map(PendingSelection.selection)
+    case .repositoryTrust: nil
+    }
+  }
+
   private var selectedListRow: HarnessPluginRows.ListRowKind? {
     listRows.indices.contains(host.selectedIndex) ? listRows[host.selectedIndex] : nil
   }

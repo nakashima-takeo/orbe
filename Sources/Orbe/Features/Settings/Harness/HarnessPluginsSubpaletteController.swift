@@ -45,6 +45,7 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
   var followedUpdate: HarnessPluginProgress?
   var lastRenderedDetail: String?
   private var lastDetailBannerSignature: [String] = []
+  private var lastRenderedListError: String?
   private var listener: UUID?
 
   init(
@@ -57,6 +58,7 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
     (config, catalog) = summary.loadNow()
     groups = HarnessPluginGroup.groups(from: catalog.full)
     listener = summary.addListener { [weak self] kind in self?.handleExternalChange(kind) }
+    observeCoordinator()
   }
 
   var trustActions: HarnessRepositoryTrustActions {
@@ -102,6 +104,7 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
   }
 
   private func renderList(into palette: PaletteModel) -> Int? {
+    showUnseenRegistrationFailures()
     let l10n = host.localization
     lastRenderedDetail = nil
     palette.fieldVisible = true
@@ -121,6 +124,10 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
         canRegister: context.pluginCoordinator.canChangeRegistrations, l10n: l10n))
     listRows = built.kinds
     palette.rows = built.items
+    if errorMessage != nil, errorMessage != lastRenderedListError {
+      palette.requestScrollEdge(.top)
+    }
+    lastRenderedListError = errorMessage
     return takeSelection(kinds: built.kinds, items: built.items) { pending in
       if case .list(let kind) = pending { return kind }
       return nil
@@ -204,6 +211,7 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
     page = next
     errorMessage = error
     updateResult = nil
+    lastRenderedListError = nil
     pendingClearQuery = true
     pendingSelection = selection
     host.requestRebuild(refocus: true)
@@ -259,10 +267,38 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
     switch kind {
     case .databaseFault, .trust, .pluginEnablement, .pluginRegistration:
       reload()
-      host.requestRebuild(refocus: false)
+      rebuildKeepingSelection()
     case .fallbackPriorities, .fallbackPriorityNotes, .reservedPools, .manualSelection,
       .defaultEfforts:
       break
+    }
+  }
+
+  func rebuildKeepingSelection() {
+    pendingSelection = pendingSelection ?? currentSelection
+    host.requestRebuild(refocus: false)
+  }
+
+  private func observeCoordinator() {
+    withObservationTracking {
+      _ = context.pluginCoordinator.unseenRegistrationFailures
+      _ = context.pluginCoordinator.lastChecks
+    } onChange: { [weak self] in
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated {
+          guard let self, self.listener != nil else { return }
+          if self.showsCoordinatorState { self.rebuildKeepingSelection() }
+          self.observeCoordinator()
+        }
+      }
+    }
+  }
+
+  private var showsCoordinatorState: Bool {
+    switch page {
+    case .list: !context.pluginCoordinator.unseenRegistrationFailures.isEmpty
+    case .detail: true
+    case .registration, .selection, .repositoryTrust: false
     }
   }
 
