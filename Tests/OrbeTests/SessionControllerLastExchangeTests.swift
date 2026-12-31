@@ -153,6 +153,7 @@ final class SessionControllerLastExchangeTests: OrbeTestCase {
     XCTAssertEqual(session.controlResolveTab(2)?.activated, false)
   }
 
+  @MainActor
   func testADormantHarnessTabIsReadWithoutStartingIt() throws {
     let id = UUID()
     let now = Date(timeIntervalSince1970: 1_760_000_000)
