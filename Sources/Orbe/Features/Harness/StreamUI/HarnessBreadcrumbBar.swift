@@ -102,7 +102,7 @@ struct HarnessBreadcrumbBar: View {
   private func barRow(_ segments: [Segment]) -> some View {
     let modelPair = crumbs.last?.modelPair
     return HStack(spacing: 0) {
-      ForEach(segments.indices, id: \.self) { index in
+      ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
         if index > 0 {
           Text(verbatim: "/")
             .font(Font.theme.harnessBreadcrumb)
@@ -110,7 +110,7 @@ struct HarnessBreadcrumbBar: View {
             .fixedSize()
             .padding(.horizontal, Theme.Space.note)
         }
-        switch segments[index] {
+        switch segment {
         case .node(let crumb) where crumb.isCurrent:
           fontResolver.text(
             crumb.label.resolve(with: localization), base: Theme.Typography.harnessBreadcrumbCurrent

@@ -48,14 +48,14 @@ struct HarnessInquiryPermissionActionsView: View {
 
   private func optionButtonsWrap(isDockActive: Bool, isPolicyBusy: Bool) -> some View {
     WrapLayout(spacing: Theme.Space.note, lineSpacing: Theme.Space.note) {
-      ForEach(options.indices, id: \.self) { idx in
+      ForEach(Array(options.enumerated()), id: \.offset) { idx, option in
         HarnessDockButton(
-          title: options[idx].name,
-          role: role(of: options[idx].kind),
+          title: option.name,
+          role: role(of: option.kind),
           isKeyboardSelected: isDockActive && selectedButtonIndex == idx,
           isDisabled: isPolicyBusy
         ) {
-          model.submitPermissionFromClick(inquiryId: inquiryId, optionId: options[idx].optionId)
+          model.submitPermissionFromClick(inquiryId: inquiryId, optionId: option.optionId)
         }
       }
     }
