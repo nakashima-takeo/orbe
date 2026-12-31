@@ -1,18 +1,22 @@
 import Foundation
 
 public struct WatchCheck: Equatable, Sendable {
-  public internal(set) var at: Date
+  private static let lastingFailures = 3
+
+  public private(set) var at: Date
   public let folder: String
   public let succeeded: Bool
   public let exitCode: Int?
   public let reason: String?
   public internal(set) var outputDigest: String?
-  public internal(set) var failures: Int
+  public private(set) var failures: Int
+  public private(set) var problemSince: Date?
   public internal(set) var isFollowedByRun: Bool
 
   public init(
     at: Date, folder: String, succeeded: Bool, exitCode: Int? = nil, reason: String? = nil,
-    outputDigest: String? = nil, failures: Int = 0, isFollowedByRun: Bool = false
+    outputDigest: String? = nil, failures: Int = 0, problemSince: Date? = nil,
+    isFollowedByRun: Bool = false
   ) {
     self.at = at
     self.folder = folder
@@ -21,7 +25,18 @@ public struct WatchCheck: Equatable, Sendable {
     self.reason = reason
     self.outputDigest = outputDigest
     self.failures = failures
+    self.problemSince = failures < Self.lastingFailures ? nil : problemSince ?? at
     self.isFollowedByRun = isFollowedByRun
+  }
+
+  mutating func countFailure(after previous: WatchCheck?) {
+    failures = (previous?.failures ?? 0) + 1
+    problemSince = failures < Self.lastingFailures ? nil : previous?.problemSince ?? at
+  }
+
+  mutating func clamp(to now: Date) {
+    at = min(at, now)
+    problemSince = problemSince.map { min($0, now) }
   }
 
   public static func payload(output: String, json: JSONValue?) -> JSONValue? {
@@ -77,7 +92,7 @@ extension EventTriggerState {
     let previous = lastCheck(in: check.folder)
     var check = check
     if !check.succeeded { check.outputDigest = previous?.outputDigest }
-    if !condition.isKnown(from: check) { check.failures = (previous?.failures ?? 0) + 1 }
+    if !condition.isKnown(from: check) { check.countFailure(after: previous) }
     if !condition.isBasis(check) { check.isFollowedByRun = previous?.isFollowedByRun ?? false }
     lastCheck = check
     guard check.succeeded else { return false }

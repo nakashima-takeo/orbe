@@ -46,7 +46,7 @@ extension JobStoreTests {
     let run = try runner.start(job)
     try runner.finish(run, "a", StepAttemptEnd(succeeded: false, reason: "exit 1"))
     store.close()
-    try rewriteDatabase("PRAGMA user_version = 1")
+    try rewriteDatabase(Self.restoringTriggersOfVersion3 + "PRAGMA user_version = 1")
 
     let migrated = openStore()
 
@@ -98,15 +98,15 @@ extension JobStoreTests {
       {"id":"good","steps":[{"id":"a","kind":"harness","prompt":"再確認","role":"editor"}]}
       """
     try rewriteDatabase(
-      """
-      PRAGMA user_version = 1;
-      UPDATE jobs SET definition_json = '\(updatedV1)' WHERE id = 'good';
-      UPDATE jobs SET definition_json = '\(unchanged)' WHERE id = 'plain';
-      UPDATE runs SET definition_json = replace(definition_json, '"agent"', '"role"');
-      UPDATE jobs SET definition_json = '\(broken)' WHERE id = 'bad';
-      UPDATE runs SET definition_json = '\(broken)' WHERE job_id = 'bad';
-      UPDATE calendars SET definition_json = '\(broken)';
-      """)
+      Self.restoringTriggersOfVersion3 + """
+        PRAGMA user_version = 1;
+        UPDATE jobs SET definition_json = '\(updatedV1)' WHERE id = 'good';
+        UPDATE jobs SET definition_json = '\(unchanged)' WHERE id = 'plain';
+        UPDATE runs SET definition_json = replace(definition_json, '"agent"', '"role"');
+        UPDATE jobs SET definition_json = '\(broken)' WHERE id = 'bad';
+        UPDATE runs SET definition_json = '\(broken)' WHERE job_id = 'bad';
+        UPDATE calendars SET definition_json = '\(broken)';
+        """)
 
     let reopened = openStore()
 
@@ -126,6 +126,61 @@ extension JobStoreTests {
       try reopened.attempts(of: StepAddress(run: run, step: "a")).map(\.reason), ["exit 1"])
     _ = try reopened.setJob(bad, in: Self.workspace, basedOn: jobs[0].version, now: Self.base)
     XCTAssertEqual(try reopened.jobs()[0].definition, .success(bad))
+  }
+
+  private static let restoringTriggersOfVersion3 = """
+    PRAGMA foreign_keys = OFF;
+    CREATE TABLE previous (
+      job_number INTEGER NOT NULL REFERENCES jobs(number) ON DELETE CASCADE,
+      id TEXT NOT NULL CHECK (length(id) > 0),
+      kind TEXT NOT NULL,
+      evaluated_at INTEGER NOT NULL,
+      stopped_at INTEGER,
+      stop_reason TEXT,
+      launched_at INTEGER,
+      pending_json TEXT,
+      repeat_count INTEGER,
+      repeat_since INTEGER,
+      condition_error TEXT,
+      checked_at INTEGER,
+      check_json TEXT,
+      PRIMARY KEY (job_number, id),
+      CHECK ((stopped_at IS NULL) = (stop_reason IS NULL)),
+      CHECK ((repeat_count IS NULL) = (repeat_since IS NULL)),
+      CHECK ((checked_at IS NULL) = (check_json IS NULL))
+    ) STRICT;
+    INSERT INTO previous SELECT job_number, id, kind, evaluated_at, stopped_at, stop_reason,
+      launched_at, pending_json, repeat_count, repeat_since, condition_error, checked_at, check_json
+      FROM triggers;
+    DROP TABLE triggers;
+    ALTER TABLE previous RENAME TO triggers;
+
+    """
+
+  func testProblemsSavedWithoutTheirTimeGetOneWhenOpened() throws {
+    let store = openStore()
+    let key = try register(
+      Self.define("job", ["triggers": ["good", "bad"].map { Self.event($0) }]), in: store)
+    store.close()
+    let check = #"{"folder":"/a","succeeded":false,"failures":5,"isFollowedByRun":false}"#
+    try rewriteDatabase(
+      Self.restoringTriggersOfVersion3 + """
+        PRAGMA user_version = 3;
+        UPDATE triggers SET condition_error = 'cannot compare',
+          checked_at = \(Int(Self.base.timeIntervalSince1970 * 1000)), check_json = '\(check)'
+          WHERE id = 'bad';
+        """)
+    let openedAt = Date()
+
+    let migrated = openStore()
+
+    let states = try migrated.eventStates(of: key)
+    XCTAssertEqual(states["good"], EventTriggerState())
+    let problems = try XCTUnwrap(states["bad"]).datedProblems
+    XCTAssertEqual(problems.map(\.problem), [.check, .condition(reason: "cannot compare")])
+    XCTAssertEqual(problems.first?.since, Self.base)
+    XCTAssertEqual(
+      try XCTUnwrap(problems.last).since.timeIntervalSince(openedAt), 0, accuracy: 60)
   }
 
   func testUnreadableActiveRunsAreCancelledTogetherWithTheRunsTheyCalled() throws {
