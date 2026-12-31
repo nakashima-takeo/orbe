@@ -110,7 +110,8 @@ import XCTest
     XCTAssertTrue(app.textFields["修正内容を入力…"].waitForExistence(timeout: 10))
     app.buttons["戻る"].tap()
     row("自動再接続").tap()
-    XCTAssertTrue(app.buttons["中断"].waitForExistence(timeout: 10), "開き直すと、ほかの答えを選べる")
+    XCTAssertTrue(
+      app.buttons["承認（編集ごとに確認）"].waitForExistence(timeout: 10), "開き直すと、ほかの答えを選べる")
   }
 
   func testNewConversationShowsNotice() {
