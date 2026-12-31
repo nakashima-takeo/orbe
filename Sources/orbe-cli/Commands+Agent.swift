@@ -56,10 +56,12 @@ let agentUsage = """
   Without --json, stdout is the agent's message only (empty if none). A working
   or waiting agent, or a tab whose shell has not started yet (tab starting) or
   that is still reconnecting (tab reconnecting), is refused with -32000 and
-  nothing is sent; retry the last two in a moment. --text / --stdin follow
-  `orb tab send`. After exit 3, get the final answer with `orb wait` (see
-  WAITING), starting from the seq of `prompt --json`, or of the
-  `orb tab key --json` that answered.
+  nothing is sent; retry the last two in a moment. A tab at the shell prompt
+  (no agent started, or the agent exited or was suspended) is refused with
+  -32000 too; run shell commands with `orb tab send` and `orb tab key`.
+  --text / --stdin follow `orb tab send`. After exit 3, get the final answer
+  with `orb wait` (see WAITING), starting from the seq of `prompt --json`, or
+  of the `orb tab key --json` that answered.
 
   WAITING:
   `orb wait <tab> --kind agent_state --kind tab_closed --after <seq> --json`

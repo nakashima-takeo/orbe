@@ -173,7 +173,8 @@ let tools: [[String: Any]] =
         "description",
         "既存セッションを再開する形でエージェントを新タブで起こす（claude --resume / codex resume / agy --conversation）。"
           + "既に同じ会話が生きたタブにあれば新規起動せずそのタブ（所属 workspace の workspaceId・agent、再解決不能時は"
-          + " {command, path: null}）を即返す。codex / agy が終了・一時停止でシェルに戻ったタブも返すが、CLI は起きない。"
+          + " {command, path: null}）を即返す。このときの ready は、そのエージェントに今すぐ入力できるか。"
+          + "エージェントが終了・一時停止でシェルに戻ったタブも返すが（ready:false）、CLI は起きない。"
           + "get_tab_text で画面を確かめ、一時停止なら fg、終了なら CLI の再開コマンドを、そのシェルで実行する。"
           + "起動経路・戻り値（ready / agentSessionId / timeoutMs の意味）・"
           + "起動できないときのエラーは spawn_agent と同じで、対象 workspace は前面化しない。sessionId の出所は spawn_agent / list_tabs の"
