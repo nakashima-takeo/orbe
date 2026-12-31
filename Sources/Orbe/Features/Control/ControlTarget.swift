@@ -9,6 +9,10 @@ protocol ControlTarget: ControlHarnessTarget, ControlHarnessPluginTarget {
   func controlRequest(id: String) -> Result<RemoteRequestContent, ControlError>
   func controlAnswerRequest(_ answer: RemoteRequestAnswer, from deviceKey: Data)
     -> Result<RemoteAnswerOutcome, ControlError>
+  @MainActor
+  func controlAwaitRequestAnswer(_ request: ClaudeRequest, id: String) async
+    -> WaitingRequestHook.Outcome
+  func controlEndRequest(id: String)
   func controlResolveTab(_ id: Int) -> WorkspaceTab?
   func controlReadConversation(tabId: Int) -> Result<RemoteConversation, ControlError>
   func controlSpawn(

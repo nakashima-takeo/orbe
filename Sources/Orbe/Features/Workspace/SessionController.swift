@@ -31,6 +31,9 @@ final class SessionController {
   var foldersUsedByJobs: (() -> [String])?
   var conversationsHeldByJobs: (() -> [ConversationHeldByJob])?
   var requestEndings = RequestEndings()
+  var requestHooks: [String: WaitingRequestHook] = [:]
+  let terminalWaits: TerminalWaits
+  let clock: TimerClock
   var losesUnsavedDocuments: (_ closing: WorkspaceTab) -> Bool = { _ in false }
   lazy var isUsedByJobRun: (_ conversation: UUID) -> Bool = { [harnessRuntime] conversation in
     MainActor.assumeIsolated { harnessRuntime.conversationStore.isJobConversation(conversation) }
@@ -48,10 +51,13 @@ final class SessionController {
   init(
     terminals: any TabTerminals = TabTerminalsFactory.make(),
     soundPlayer: AgentSoundPlaying = AgentSoundOutput.make(),
-    harnessResumeConnector: HarnessResumeConnector? = nil
+    harnessResumeConnector: HarnessResumeConnector? = nil,
+    clock: TimerClock = .uptime
   ) {
     self.terminals = terminals
     self.harnessResumeConnector = harnessResumeConnector
+    self.clock = clock
+    terminalWaits = TerminalWaits(clock: clock)
     attention = AttentionController(
       store: store, settings: settingsStore, localization: localization, soundPlayer: soundPlayer)
     let saved = WorkspacePersistence.loadOutcome()
@@ -64,6 +70,7 @@ final class SessionController {
     if let size = saved.file?.windowSize { store.setWindowSize(size) }
     // 一覧の更新が次の更新を呼ばないよう、attention には返さない。
     attention.onUpdate = { [weak self] in self?.onChange?(.attentionUpdated) }
+    terminalWaits.onSettle = { ControlServer.shared.remoteStateDidChange() }
     wireTerminals()
     wireHarnessRuntime()
   }

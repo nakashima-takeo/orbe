@@ -2,7 +2,7 @@ import Foundation
 import OrbeRemoteWire
 
 extension ControlServer {
-  private static let maxPromptBytes = 128 << 10
+  static let maxPromptBytes = 128 << 10
 
   func listStartOptions(
     deviceKey _: Data, id: Any?, params: ControlParams, conn: Connection

@@ -12,7 +12,7 @@ extension RemoteState {
 
 extension RemoteStateChange.Rows {
   fileprivate init(from old: [Row], to new: [Row]) {
-    let before = Dictionary(uniqueKeysWithValues: old.map { ($0.id, $0) })
+    let before = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
     let remaining = Set(new.map(\.id))
     self.init(
       changed: new.filter { before[$0.id] != $0 },

@@ -9,7 +9,7 @@ extension SessionController {
     let inJobs = (conversationsHeldByJobs?() ?? []).flatMap { held in
       held.hub.inquiries.map { OpenRequest($0, in: held.hub, owner: .job(held.outermostRun)) }
     }
-    let inTerminals = tabs.compactMap { OpenRequest(terminal: $0, localization: localization) }
+    let inTerminals = tabs.flatMap { terminalRequests(in: $0) }
     return inTabs + inJobs + inTerminals
   }
 
@@ -55,22 +55,41 @@ extension SessionController {
     guard let request = openRequests.first(where: { $0.id == answer.answer.requestId }) else {
       return .notDelivered(.notFound)
     }
-    guard request.isAnswerable, case .harness(let inquiry, let hub) = request.source else {
-      return .notDelivered(.macOnly)
+    guard request.isAnswerable else { return .notDelivered(.macOnly) }
+    let decision = try request.decision(for: answer.answer)
+    switch request.source {
+    case .harness(let inquiry, let hub):
+      try deliver(decision, to: inquiry, in: hub)
+      requestEndings.accept(answer)
+    case .raised(let raised, let content?):
+      guard let output = content.output(for: decision) else {
+        throw ControlError(code: -32000, message: "cannot answer the request")
+      }
+      requestHooks.removeValue(forKey: raised.id)?.resume(.output(output))
+      requestEndings.accept(answer)
+      terminal(raising: raised.id)?.endRequest(raised.id, .answered)
+    case .raised(_, nil), .terminal: return .notDelivered(.macOnly)
     }
-    let decision = try OpenRequest.decision(
-      for: answer.answer, to: inquiry, among: request.choices)
+    return .accepted
+  }
+
+  @MainActor
+  private func deliver(
+    _ decision: OpenRequest.Decision, to inquiry: HarnessInquiry, in hub: HarnessHub
+  ) throws(ControlError) {
+    let answer: HarnessInquiryAnswer
     switch decision {
-    case .interrupt:
+    case .choice(.interrupt, _):
       let undelivered = hub.interrupt()
       if !undelivered.isEmpty { hub.notify(.recoveredInput(undelivered)) }
-    case .answer(let harnessAnswer):
-      do { try hub.answer(inquiryId: inquiry.id, with: harnessAnswer) } catch {
-        throw ControlError(
-          code: -32000, message: "cannot answer the request: \(error.localizedDescription)")
-      }
+      return
+    case .choice(.cli(let option), _): answer = .permission(optionId: option.optionId)
+    case .answers(let texts): answer = .question(answers: texts)
+    case .choice(.claude, _): throw ControlError(code: -32602, message: "invalid optionId")
     }
-    requestEndings.accept(answer)
-    return .accepted
+    do { try hub.answer(inquiryId: inquiry.id, with: answer) } catch {
+      throw ControlError(
+        code: -32000, message: "cannot answer the request: \(error.localizedDescription)")
+    }
   }
 }

@@ -1882,4 +1882,17 @@ enum L10nKey: String, CaseIterable, Sendable {
   case terminalsReopenedTitle
   case terminalsReopenedMessage
   case terminalsReopenedOK
+  case requestAllow
+  case requestAllowAlways
+  case requestReject
+  case requestPlanAcceptEdits
+  case requestPlanConfirmEdits
+  case requestPlanRevise
+  case requestScopeRules
+  case requestScopeDirectories
+  case requestScopeAcceptEdits
+  case requestScopeSession
+  case requestScopeLocal
+  case requestScopeProject
+  case requestScopeUser
 }
