@@ -9,8 +9,8 @@ extension L10n {
     ),
     .harnessPluginErrCancelled: ("操作はキャンセルされました。", "Operation was cancelled."),
     .harnessPluginErrUnsupportedURL: (
-      "対応していない URL です。https または SSH の URL を入力してください。",
-      "Unsupported URL. Enter an https or SSH URL."
+      "対応していない指定です。owner/repo か、リポジトリの https または SSH の URL を入力してください。",
+      "Unsupported input. Enter owner/repo, or the repository's https or SSH URL."
     ),
     .harnessPluginErrRepository: (
       "リポジトリが見つからないか、アクセス権がありません。",

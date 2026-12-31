@@ -61,7 +61,7 @@ extension HarnessPluginsSubpaletteController {
     palette.placeholder = l10n.string(.settingsHarnessPluginsPlaceholder)
     palette.headerPills = [
       PaletteModel.HeaderPill(
-        label: registration.selection?.fetch.location.remote.fullName ?? "")
+        label: registration.selection?.fetch.location.remote.displayName ?? "")
     ]
     palette.hint = l10n.string(
       registration.operation == nil

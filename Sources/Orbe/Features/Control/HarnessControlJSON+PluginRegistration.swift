@@ -30,7 +30,7 @@ extension HarnessControlJSON {
     case .local(let path): return ["kind": "local", "path": path, "registeredAt": registeredAt]
     case .gitHub(let gitHub):
       var json: [String: Any] = [
-        "kind": "github", "repository": gitHub.remote.fullName, "url": gitHub.remote.url,
+        "kind": "github", "repository": gitHub.remote.displayName, "url": gitHub.remote.url,
         "commit": gitHub.commit, "autoUpdate": gitHub.autoUpdate, "registeredAt": registeredAt,
         "updatedAt": SessionEvent.iso8601(plugin.updatedAt),
       ]

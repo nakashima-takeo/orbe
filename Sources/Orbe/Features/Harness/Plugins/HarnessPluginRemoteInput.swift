@@ -8,16 +8,17 @@ struct HarnessPluginRemoteInput: Equatable, Sendable {
 
   init?(_ text: String) {
     var url = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let isWeb = url.hasPrefix(Self.webScheme)
+    if isWeb { url = String(url.prefix { !"?#".contains($0) }) }
     if url.hasSuffix("/") { url.removeLast() }
     if !url.contains(":") {
-      url = "\(Self.webScheme)github.com/\(url)\(url.hasSuffix(".git") ? "" : ".git")"
+      url =
+        "\(Self.webScheme)\(HarnessPluginRemote.defaultHost)/\(url)\(url.hasSuffix(".git") ? "" : ".git")"
     }
     var treePath: [String] = []
     let parts = url.split(separator: "/", omittingEmptySubsequences: false)
-    if url.hasPrefix(Self.webScheme), parts.count > 6, parts[5] == "tree" {
-      let components = parts[6...].map { part in
-        part.contains(where: { "?#".contains($0) }) ? nil : String(part).removingPercentEncoding
-      }
+    if isWeb, parts.count > 6, parts[5] == "tree" {
+      let components = parts[6...].map { String($0).removingPercentEncoding }
       treePath = components.compactMap(\.self)
       guard treePath.count == components.count,
         HarnessRegisteredPlugin.isValidSubpath(treePath.joined(separator: "/"))
@@ -38,6 +39,8 @@ struct HarnessPluginRemoteLocation: Equatable, Sendable {
 }
 
 struct HarnessPluginRemote: Equatable, Sendable {
+  static let defaultHost = "github.com"
+
   let url: String
   let host: String
   let owner: String
@@ -55,7 +58,10 @@ struct HarnessPluginRemote: Equatable, Sendable {
     self.repository = repository
   }
 
-  var fullName: String { "\(owner)/\(repository)" }
+  var displayName: String {
+    let name = "\(owner)/\(repository)"
+    return host == Self.defaultHost ? name : "\(host)/\(name)"
+  }
 
   func isSameRepository(as other: Self) -> Bool {
     host == other.host && owner.lowercased() == other.owner.lowercased()

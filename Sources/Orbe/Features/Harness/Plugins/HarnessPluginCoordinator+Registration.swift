@@ -136,7 +136,7 @@ extension HarnessPluginCoordinator {
         unseenRegistrationFailures += report.failed
       case .failure(let error):
         unseenRegistrationFailures.append(
-          .init(name: fetch.location.remote.fullName, error: .normalized(error)))
+          .init(name: fetch.location.remote.displayName, error: .normalized(error)))
       }
     }
   }

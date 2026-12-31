@@ -132,7 +132,7 @@ extension HarnessPluginRows {
       return HarnessSettingsContext.abbreviateHomePath(path)
     case .gitHub(let gitHub):
       let parts = [
-        gitHub.remote.fullName, gitHub.subpath, gitHub.marketplacePlugin, gitHub.ref?.shortName,
+        gitHub.remote.displayName, gitHub.subpath, gitHub.marketplacePlugin, gitHub.ref?.shortName,
         shortCommit(gitHub.commit),
       ]
       return HarnessTextSanitizer.sanitizeApprovalIdentifier(
