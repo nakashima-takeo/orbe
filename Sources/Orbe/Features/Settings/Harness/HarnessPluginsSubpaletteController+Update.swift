@@ -15,7 +15,7 @@ extension HarnessPluginsSubpaletteController {
     errorMessage = nil
     updateResult = nil
     do {
-      _ = try coordinator.update(id, origin: .palette)
+      _ = try coordinator.update(id)
     } catch {
       errorMessage = HarnessSettingsContext.sanitizedStoreError(error, l10n: host.localization)
     }

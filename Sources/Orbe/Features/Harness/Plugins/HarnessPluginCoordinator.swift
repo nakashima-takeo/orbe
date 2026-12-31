@@ -44,6 +44,7 @@ final class HarnessPluginCoordinator {
   }
   @ObservationIgnored let configStore: HarnessConfigStore
   @ObservationIgnored let packageUsage: HarnessPluginPackageUsage
+  @ObservationIgnored private let gitRunner: GitRunner
   @ObservationIgnored private let hasUsableDatabases: () -> Bool
   @ObservationIgnored private var isTerminating = false
   @ObservationIgnored private var works: [UUID: Work] = [:]
@@ -54,10 +55,11 @@ final class HarnessPluginCoordinator {
 
   init(
     configStore: HarnessConfigStore, packageUsage: HarnessPluginPackageUsage,
-    hasUsableDatabases: @escaping () -> Bool
+    gitRunner: GitRunner = .shared, hasUsableDatabases: @escaping () -> Bool
   ) {
     self.configStore = configStore
     self.packageUsage = packageUsage
+    self.gitRunner = gitRunner
     self.hasUsableDatabases = hasUsableDatabases
     packageUsage.onRelease = { [weak self] in self?.collectUnused() }
   }
@@ -103,6 +105,15 @@ final class HarnessPluginCoordinator {
     }
     guard let gitHub = plugin.gitHub else { throw HarnessPluginError.notUpdatable(id) }
     return (plugin, gitHub)
+  }
+
+  func git(
+    for remote: HarnessPluginRemote, _ mode: HarnessPluginRequestMode,
+    progress: HarnessPluginProgress
+  ) -> HarnessPluginGit {
+    HarnessPluginGit(remote: remote, mode: mode, runner: gitRunner) {
+      progress.enter(.fetching(percent: $0))
+    }
   }
 
   func save(_ plugin: HarnessRegisteredPlugin) throws {

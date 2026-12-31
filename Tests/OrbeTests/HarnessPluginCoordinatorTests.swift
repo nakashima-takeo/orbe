@@ -17,19 +17,19 @@ final class HarnessPluginCoordinatorTests: OrbeTestCase {
     XCTAssertEqual(plugin.map(\.id), ["review-kit"])
     XCTAssertEqual(env.skillBody("review-kit:review"), "最初の本文")
     XCTAssertEqual(packages(), ["review-kit/\(first)"])
-    let unchanged = try finish(env.coordinator.update("review-kit", origin: .controlAPI))
+    let unchanged = try finish(env.coordinator.update("review-kit"))
     XCTAssertEqual(unchanged, HarnessPluginUpdateResult(previousCommit: first, commit: first))
 
     let folder = try XCTUnwrap(plugin.first?.location?.folder)
     try FileManager.default.removeItem(atPath: folder)
     XCTAssertNil(env.skillBody("review-kit:review"))
-    _ = try finish(env.coordinator.update("review-kit", origin: .controlAPI))
+    _ = try finish(env.coordinator.update("review-kit"))
     XCTAssertEqual(env.skillBody("review-kit:review"), "最初の本文", "消えた版は、更新で取り直す")
 
     try remote.skill("review", body: "次の本文")
     try remote.marketplace(#"{"name":"acme","plugins":[{"name":"other","source":"./other"}]}"#)
     let second = remote.publish()
-    let updated = try finish(env.coordinator.update("review-kit", origin: .controlAPI))
+    let updated = try finish(env.coordinator.update("review-kit"))
     XCTAssertEqual(updated, HarnessPluginUpdateResult(previousCommit: first, commit: second))
     XCTAssertEqual(env.skillBody("review-kit:review"), "次の本文")
     pumpMain(until: { self.packages() == ["review-kit/\(second)"] }, "古い版の回収")
@@ -74,7 +74,7 @@ final class HarnessPluginCoordinatorTests: OrbeTestCase {
       [nil, .folderMissing, .folderMissing, .otherSource("acme/other"), nil])
     let report = try finish(
       env.coordinator.register(
-        fetched, plugins: ["sales", "legal", "missing"], autoUpdate: false,
+        fetched, plugins: ["sales", "legal", "missing"], autoUpdate: false, mode: .detached,
         progress: HarnessPluginProgress()))
 
     XCTAssertEqual(report.registered.map(\.id), ["sales", "legal"])
@@ -191,7 +191,7 @@ final class HarnessPluginCoordinatorTests: OrbeTestCase {
     let input = try XCTUnwrap(HarnessPluginRemoteInput(url))
     return try finish(
       env.coordinator.fetch(
-        input, origin: .controlAPI, progress: progress ?? HarnessPluginProgress()))
+        input, mode: .detached, progress: progress ?? HarnessPluginProgress()))
   }
 
   func registerAll(
@@ -200,7 +200,8 @@ final class HarnessPluginCoordinatorTests: OrbeTestCase {
     let progress = HarnessPluginProgress()
     let fetched = try fetch(url ?? remote.url, env, progress: progress)
     return try finish(
-      env.coordinator.register(fetched, plugins: [], autoUpdate: false, progress: progress)
+      env.coordinator.register(
+        fetched, plugins: [], autoUpdate: false, mode: .detached, progress: progress)
     ).registered
   }
 

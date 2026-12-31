@@ -36,7 +36,7 @@ extension HarnessPluginCoordinatorTests {
     try remote.skill("review", body: "次の本文")
     let second = remote.publish()
 
-    _ = try finish(env.coordinator.update("kit", origin: .controlAPI))
+    _ = try finish(env.coordinator.update("kit"))
     pumpMain(until: { !env.coordinator.hasPendingWork }, "回収の終わり")
     XCTAssertEqual(packages(), ["kit/\(first)", "kit/\(second)"].sorted())
     XCTAssertTrue(FileManager.default.fileExists(atPath: skill.directory))
@@ -97,7 +97,7 @@ extension HarnessPluginCoordinatorTests {
     let progress = HarnessPluginProgress()
 
     try remote.holdConnections()
-    let fetching = env.coordinator.fetch(input, origin: .controlAPI, progress: progress)
+    let fetching = env.coordinator.fetch(input, mode: .detached, progress: progress)
     pumpMain(until: { remote.connections == 1 }, "取得の開始")
     let working = stagings()
     XCTAssertEqual(working.count, 1, "前提: 作業場所を作ってから取得する")
@@ -110,7 +110,8 @@ extension HarnessPluginCoordinatorTests {
 
     let fetched = try finish(fetching)
     let report = try finish(
-      env.coordinator.register(fetched, plugins: [], autoUpdate: false, progress: progress))
+      env.coordinator.register(
+        fetched, plugins: [], autoUpdate: false, mode: .detached, progress: progress))
     XCTAssertEqual(report.registered.map(\.id), ["kit"])
     XCTAssertEqual(env.skillBody("kit:review"), "本文")
   }
@@ -124,7 +125,7 @@ extension HarnessPluginCoordinatorTests {
     try remote.holdConnections()
     let input = try XCTUnwrap(HarnessPluginRemoteInput(remote.url))
     let fetching = env.coordinator.fetch(
-      input, origin: .controlAPI, progress: HarnessPluginProgress())
+      input, mode: .detached, progress: HarnessPluginProgress())
     pumpMain(until: { remote.connections == 1 }, "取得の開始")
     XCTAssertTrue(env.runtime.needsDeferredShutdown)
 
@@ -135,7 +136,7 @@ extension HarnessPluginCoordinatorTests {
       XCTAssertEqual($0 as? HarnessPluginError, .cancelled)
     }
     let refused = env.coordinator.fetch(
-      input, origin: .controlAPI, progress: HarnessPluginProgress())
+      input, mode: .detached, progress: HarnessPluginProgress())
     XCTAssertThrowsError(try finish(refused)) {
       XCTAssertEqual($0 as? HarnessPluginError, .unavailable)
     }

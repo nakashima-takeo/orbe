@@ -78,7 +78,7 @@ extension HarnessPluginCoordinatorTests {
     try remote.skill("review", body: "次の本文", in: "plugins/fiori")
     let second = remote.publish("release/1.0")
     let updated = try registered.map {
-      try finish(env.coordinator.update($0.id, origin: .controlAPI)).commit
+      try finish(env.coordinator.update($0.id)).commit
     }
     XCTAssertEqual(updated, [second, first, first], "ブランチだけが新しいコミットへ進む")
     XCTAssertEqual(env.skillBody("fiori:review"), "次の本文")

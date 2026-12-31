@@ -1,8 +1,8 @@
 import Foundation
 
-enum HarnessPluginRequestOrigin: Sendable {
-  case palette
-  case controlAPI
+enum HarnessPluginRequestMode: Sendable {
+  case attended
+  case detached
   case automatic
 }
 
@@ -20,7 +20,8 @@ struct HarnessPluginGit: Sendable {
   private static let outsideRepositories = URL(fileURLWithPath: "/", isDirectory: true)
 
   let remote: HarnessPluginRemote
-  let origin: HarnessPluginRequestOrigin
+  let mode: HarnessPluginRequestMode
+  let runner: GitRunner
   let onProgress: @MainActor @Sendable (Int) -> Void
 
   func commit(of ref: HarnessPluginRef?) async throws -> String {
@@ -84,11 +85,11 @@ struct HarnessPluginGit: Sendable {
   @discardableResult
   func run(_ arguments: [String], in folder: URL, stdin: Data? = nil) async throws -> Data {
     try Task.checkCancellation()
-    let handle = GitRunner.Handle(attended: origin == .palette)
+    let handle = GitRunner.Handle(attended: mode == .attended)
     let onProgress = onProgress
     let output = await withTaskCancellationHandler {
       await withCheckedContinuation { continuation in
-        GitRunner.shared.run(
+        runner.run(
           Self.restrictions + arguments, cwd: folder.path, stdin: stdin, environment: environment,
           onProgress: { line in
             guard let percent = Self.receivedPercent(line) else { return }
@@ -104,7 +105,7 @@ struct HarnessPluginGit: Sendable {
   }
 
   private var environment: [String: String] {
-    let base = origin == .automatic ? GitRunner.unattendedEnvironment : [:]
+    let base = mode == .automatic ? GitRunner.unattendedEnvironment : [:]
     return base.merging(["GIT_LFS_SKIP_SMUDGE": "1"]) { _, added in added }
   }
 

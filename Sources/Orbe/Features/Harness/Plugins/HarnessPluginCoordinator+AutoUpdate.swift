@@ -42,12 +42,13 @@ extension HarnessPluginCoordinator {
   ) async {
     let update = HarnessPluginAutomaticUpdate(Set(plugins.map(\.id)))
     let task: Task<[String: HarnessPluginError], Error> = start { [self] in
-      let git = HarnessPluginGit(remote: source.remote, origin: .automatic) { _ in }
+      let progress = HarnessPluginProgress()
+      let git = git(for: source.remote, .automatic, progress: progress)
       let commit = try await git.commit(of: source.ref)
       let outdated = plugins.filter { $0.gitHub?.commit != commit }
       guard !outdated.isEmpty else { return [:] }
       return try await install(
-        commit, for: outdated, using: git, progress: HarnessPluginProgress(),
+        commit, for: outdated, using: git, progress: progress,
         isAccepted: { [self] in
           update.ids.contains($0.id)
             && configStore.registeredPlugin($0.id)?.gitHub?.autoUpdate == true

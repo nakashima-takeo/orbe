@@ -16,7 +16,7 @@ extension SessionController {
         return HarnessControlJSON.pluginRegistration(.init(registered: [registered]))
       case .repository(let input, let plugins, let autoUpdate):
         let progress = HarnessPluginProgress()
-        let fetch = try await coordinator.fetch(input, origin: .controlAPI, progress: progress)
+        let fetch = try await coordinator.fetch(input, mode: .detached, progress: progress)
           .value
         if plugins.isEmpty, let choices = coordinator.selectionRequired(for: fetch) {
           coordinator.discard(fetch)
@@ -24,7 +24,7 @@ extension SessionController {
         }
         return HarnessControlJSON.pluginRegistration(
           try await coordinator.register(
-            fetch, plugins: plugins, autoUpdate: autoUpdate, progress: progress
+            fetch, plugins: plugins, autoUpdate: autoUpdate, mode: .detached, progress: progress
           ).value)
       }
     }
@@ -32,7 +32,7 @@ extension SessionController {
 
   func controlHarnessPluginUpdate(plugin: String) async -> Result<Any, ControlError> {
     await changeHarnessPlugins { coordinator in
-      let result = try await coordinator.update(plugin, origin: .controlAPI).value
+      let result = try await coordinator.update(plugin).value
       return [
         "ok": true, "plugin": plugin, "updated": result.commit != result.previousCommit,
         "commit": result.commit, "previousCommit": result.previousCommit,

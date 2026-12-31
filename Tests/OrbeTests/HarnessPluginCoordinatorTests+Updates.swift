@@ -17,7 +17,7 @@ extension HarnessPluginCoordinatorTests {
 
     try remote.holdConnections()
     let connections = remote.connections
-    let update = try env.coordinator.update(id, origin: .controlAPI)
+    let update = try env.coordinator.update(id)
     pumpMain(until: { remote.connections > connections }, "更新の開始")
     try env.coordinator.unregister(id)
     try remote.releaseConnections()
@@ -75,7 +75,7 @@ extension HarnessPluginCoordinatorTests {
 
     try remote.marketplace(#"{"name":"acme","plugins":[{"name":"sales","source":"./sales"}]}"#)
     remote.publish()
-    _ = try finish(env.coordinator.update("sales", origin: .controlAPI))
+    _ = try finish(env.coordinator.update("sales"))
     XCTAssertNotNil(env.coordinator.lastChecks["sales"])
     XCTAssertNil(env.coordinator.lastChecks["sales"]?.error, "手動の更新が成功すると、以前の失敗を示さない")
   }
@@ -96,9 +96,9 @@ extension HarnessPluginCoordinatorTests {
     let connections = remote.connections
     let automatic = Task { await env.coordinator.updateAutomatically() }
     pumpMain(until: { remote.connections > connections }, "自動更新の開始")
-    let manual = try env.coordinator.update("kit", origin: .controlAPI)
+    let manual = try env.coordinator.update("kit")
     HarnessEngineTestSupport.awaitMainVoid { await automatic.value }
-    XCTAssertEqual(try env.coordinator.update("kit", origin: .controlAPI), manual)
+    XCTAssertEqual(try env.coordinator.update("kit"), manual)
     HarnessEngineTestSupport.awaitMainVoid { await env.coordinator.updateAutomatically() }
     XCTAssertNil(env.coordinator.lastChecks["kit"], "手動の更新中は、自動では確かめない")
     try remote.releaseConnections()

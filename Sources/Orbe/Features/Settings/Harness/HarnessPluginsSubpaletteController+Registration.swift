@@ -168,7 +168,7 @@ extension HarnessPluginsSubpaletteController {
     let coordinator = context.pluginCoordinator
     let progress = HarnessPluginProgress()
     follow(
-      coordinator.fetch(input, origin: .palette, progress: progress), on: .remote, progress
+      coordinator.fetch(input, mode: .attended, progress: progress), on: .remote, progress
     ) { controller, result in
       if case .success(let fetch) = result, controller == nil || progress.isCancelling {
         coordinator.discard(fetch)
@@ -196,11 +196,14 @@ extension HarnessPluginsSubpaletteController {
   private func register(_ fetch: HarnessPluginFetch, plugins: [String]) {
     let coordinator = context.pluginCoordinator
     let progress = HarnessPluginProgress()
+    let continuesAfterLeaving = page == .selection
     let registering = coordinator.register(
-      fetch, plugins: plugins, autoUpdate: registration.autoUpdate, progress: progress)
+      fetch, plugins: plugins, autoUpdate: registration.autoUpdate,
+      mode: continuesAfterLeaving ? .detached : .attended, progress: progress)
     follow(
       registering, on: .remote, progress,
-      leave: page == .selection ? { coordinator.keepFailures(of: registering, from: fetch) } : nil
+      leave: continuesAfterLeaving
+        ? { coordinator.keepFailures(of: registering, from: fetch) } : nil
     ) { controller, result in
       controller?.finishRegistration(result, on: .remote)
     }

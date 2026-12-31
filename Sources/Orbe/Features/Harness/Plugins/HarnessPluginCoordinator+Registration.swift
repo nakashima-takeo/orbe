@@ -46,14 +46,12 @@ extension HarnessPluginCoordinator {
   }
 
   func fetch(
-    _ input: HarnessPluginRemoteInput, origin: HarnessPluginRequestOrigin,
+    _ input: HarnessPluginRemoteInput, mode: HarnessPluginRequestMode,
     progress: HarnessPluginProgress
   ) -> Task<HarnessPluginFetch, Error> {
     start { [self] in
       try requireChangeable()
-      let git = HarnessPluginGit(remote: input.remote, origin: origin) {
-        progress.enter(.fetching(percent: $0))
-      }
+      let git = git(for: input.remote, mode, progress: progress)
       let location = try await git.locate(input.treePath)
       let staging = try openStaging()
       do {
@@ -91,7 +89,7 @@ extension HarnessPluginCoordinator {
 
   func register(
     _ fetch: HarnessPluginFetch, plugins: [String], autoUpdate: Bool,
-    progress: HarnessPluginProgress
+    mode: HarnessPluginRequestMode, progress: HarnessPluginProgress
   ) -> Task<HarnessPluginRegistrationReport, Error> {
     start { [self] in
       defer { discard(fetch) }
@@ -100,7 +98,8 @@ extension HarnessPluginCoordinator {
       let candidates = try candidates(
         named: plugins, in: fetch, autoUpdate: autoUpdate, failures: &report.failed)
       guard !candidates.isEmpty else { return report }
-      let repository = fetch.repository
+      var repository = fetch.repository
+      repository.git = git(for: fetch.location.remote, mode, progress: progress)
       try await repository.fetchContents(of: candidates.map(\.target))
       progress.enter(.verifying)
       for (number, candidate) in candidates.enumerated() {

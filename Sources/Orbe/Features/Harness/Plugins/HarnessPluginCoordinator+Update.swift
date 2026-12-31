@@ -6,9 +6,7 @@ struct HarnessPluginUpdateResult: Equatable, Sendable {
 }
 
 extension HarnessPluginCoordinator {
-  func update(
-    _ id: String, origin: HarnessPluginRequestOrigin
-  ) throws -> Task<HarnessPluginUpdateResult, Error> {
+  func update(_ id: String) throws -> Task<HarnessPluginUpdateResult, Error> {
     try requireChangeable()
     let (plugin, gitHub) = try updatablePlugin(id)
     if let running = manualUpdates[id] { return running.task }
@@ -16,9 +14,7 @@ extension HarnessPluginCoordinator {
     let progress = HarnessPluginProgress()
     let task = start { [self] in
       defer { manualUpdates[id] = nil }
-      let git = HarnessPluginGit(remote: gitHub.remote, origin: origin) {
-        progress.enter(.fetching(percent: $0))
-      }
+      let git = git(for: gitHub.remote, .detached, progress: progress)
       let commit = try await git.commit(of: gitHub.ref)
       if try await needsPackage(plugin, commit: commit) {
         let failures = try await install(

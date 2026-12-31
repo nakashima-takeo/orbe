@@ -11,7 +11,7 @@ struct HarnessPluginRepository: Sendable {
     let manifestName: String?
   }
 
-  let git: HarnessPluginGit
+  var git: HarnessPluginGit
   let staging: URL
   let folder: URL
   let commit: String
