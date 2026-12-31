@@ -46,15 +46,20 @@ extension SidebarScrollbarTests {
       track.addSubview(thumb)
       let metrics = SidebarScrollbar.Metrics(position: position, total: 1000, visible: 200)
       thumb.reflect(metrics)
+      thumb.hover(true)
       var requests: [CGFloat] = []
       thumb.onScroll = { requests.append($0) }
 
       let start = NSPoint(x: thumb.frame.midX, y: thumb.frame.midY)
+      XCTAssertIdentical(thumb.hitTest(start), thumb, "\(name)でのホバー中の当たり判定")
       let horizontal = NSPoint(x: start.x - 40, y: start.y)
-      let inside = NSPoint(x: horizontal.x, y: start.y - inward)
+      let outside = NSPoint(x: start.x, y: start.y + inward)
+      let inside = NSPoint(x: start.x, y: start.y - inward)
       thumb.mouseDown(with: track.mouseEvent(.leftMouseDown, at: start))
       thumb.mouseDragged(with: track.mouseEvent(.leftMouseDragged, at: horizontal))
       XCTAssertEqual(requests, [], "\(name)を越えた位置での横方向の移動ではスクロール要求なし")
+      thumb.mouseDragged(with: track.mouseEvent(.leftMouseDragged, at: outside))
+      XCTAssertEqual(requests, [], "\(name)を越えた位置から外向きの移動ではスクロール要求なし")
       thumb.mouseDragged(with: track.mouseEvent(.leftMouseDragged, at: inside))
       XCTAssertEqual(
         requests, [metrics.geometry.position(afterDragging: inward)],

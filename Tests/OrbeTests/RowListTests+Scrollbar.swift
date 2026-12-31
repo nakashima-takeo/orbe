@@ -105,6 +105,22 @@ extension RowListTests {
     XCTAssertIdentical(rows.hitTest(onThumb), thumb, "一覧内では表示")
   }
 
+  func testReattachingTheListAfterReleasingTheBottomGapKeepsTheThumbHidden() {
+    let hosted = hostWithABottomGap()
+    let thumb = hosted.rows.scrollbar
+    var center: NSPoint { NSPoint(x: thumb.frame.midX, y: thumb.frame.midY) }
+    thumb.hover(true)
+    XCTAssertIdentical(thumb.hitTest(center), thumb, "取り外し前のホバーで表示")
+
+    hosted.window.contentView = nil
+    hosted.window.contentView = hosted.rows
+    XCTAssertEqual(hosted.list.frame.height, 9 * rowHeight + rowHeight, "行の固定解除で末尾の空きを解消")
+    XCTAssertEqual(hosted.list.visibleRect.minY, 100, "末尾に合わせた位置補正")
+    XCTAssertNil(thumb.hitTest(center), "再接続直後はつまみの当たりなし")
+    scroll(hosted, by: -rowHeight)
+    XCTAssertIdentical(thumb.hitTest(center), thumb, "再接続後の最初のスクロールで表示")
+  }
+
   func testASelectionRevealedBeforeTheListHasASizeIsShownOnceItDoes() {
     for (selection, check) in [(50, "見えるところまで"), (0, "先頭の行は欠けない")] {
       let source = Source()

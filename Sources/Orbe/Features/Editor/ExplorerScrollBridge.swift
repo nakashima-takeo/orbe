@@ -37,6 +37,7 @@ final class ExplorerScrollController {
       pendingMove = .offset(tree.scrollOffset)
     }
     isPendingInitialMove = pendingMove != nil
+    scrollbar.onVerticalDrag = { [weak self] in self?.userDidInteract() }
     scrollbar.onScroll = { [weak self] offset in self?.scrollTo(offset: offset) }
   }
 

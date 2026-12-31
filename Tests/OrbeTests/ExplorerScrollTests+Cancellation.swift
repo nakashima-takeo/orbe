@@ -9,7 +9,7 @@ extension ExplorerScrollTests {
     _ hosted: Hosted, from previous: NSScrollView
   ) throws -> NSScrollView {
     hosted.pane.filesPanel = .search
-    pumpMain(until: { self.explorerScrollView(in: hosted.pane) == nil }, "ツリーが外れる")
+    pumpMain(until: { hosted.pane.searchResults.window === hosted.window }, "検索結果の一覧の表示")
     hosted.pane.showExplorer()
     hosted.pane.sideHost.layoutSubtreeIfNeeded()
     let rebuilt = try XCTUnwrap(explorerScrollView(in: hosted.pane))
@@ -26,6 +26,35 @@ extension ExplorerScrollTests {
     let flip = NSScreen.screens.first?.frame.height ?? 0
     wheel.location = CGPoint(x: windowPoint.x, y: flip - windowPoint.y)
     return try XCTUnwrap(NSEvent(cgEvent: wheel))
+  }
+
+  func testOnlyVerticalThumbDragsAtTheTopCancelPendingRestore() throws {
+    let saved: CGFloat = 300
+    for (direction, delta, expected) in [
+      ("上方向", NSPoint(x: 0, y: 8), CGFloat.zero),
+      ("水平方向", NSPoint(x: -8, y: 0), saved),
+    ] {
+      let (hosted, initial) = try hostExplorer()
+      scroll(initial, to: saved)
+      let pending = try rebuildScrollViewBeforePendingApplies(hosted, from: initial)
+      XCTAssertEqual(hosted.tree.scrollOffset, saved)
+      let thumb = try XCTUnwrap(pending.subviews.compactMap { $0 as? SidebarScrollbar }.first)
+      thumb.hover(true)
+      let center = NSPoint(x: thumb.frame.midX, y: thumb.frame.midY)
+      XCTAssertIdentical(thumb.hitTest(center), thumb)
+      let start = thumb.centerInWindow
+      let end = NSPoint(x: start.x + delta.x, y: start.y + delta.y)
+      thumb.mouseDown(with: .mouse(.leftMouseDown, at: start, in: hosted.window))
+      thumb.mouseDragged(with: .mouse(.leftMouseDragged, at: end, in: hosted.window))
+      thumb.mouseUp(with: .mouse(.leftMouseUp, at: end, in: hosted.window))
+      XCTAssertEqual(hosted.tree.scrollOffset, expected, "\(direction)のドラッグ直後の保存位置")
+
+      nextTurn()
+      XCTAssertEqual(pending.documentVisibleRect.minY, expected, "\(direction)のドラッグ後の復元位置")
+      let rebuilt = try rebuildScrollViewBeforePendingApplies(hosted, from: pending)
+      nextTurn()
+      XCTAssertEqual(rebuilt.documentVisibleRect.minY, expected, "\(direction)のドラッグ後の再表示位置")
+    }
   }
 
   func testUserScrollCancelsPendingRestoreWithoutPullingBack() throws {

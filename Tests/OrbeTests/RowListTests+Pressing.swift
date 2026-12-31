@@ -243,7 +243,7 @@ extension RowListTests {
     XCTAssertEqual(list.frame.height, 9 * rowHeight + rowHeight, "版進行で一時の空きを外す")
   }
 
-  private func hostWithABottomGap() -> Hosted {
+  func hostWithABottomGap() -> Hosted {
     let hosted = host(rowCount: 10)
     let list = hosted.list
     scroll(hosted, by: 120)

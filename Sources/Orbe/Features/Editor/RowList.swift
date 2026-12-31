@@ -168,7 +168,7 @@ final class RowList<Source: RowListSource>: NSScrollView {
     guard contentSize.height > 0, pendingReveal == nil else { return }
     let metrics = SidebarScrollbar.Metrics(
       position: contentView.bounds.minY, total: list.frame.height, visible: contentSize.height)
-    scrollbar.reflect(metrics, notesChange: selectionPhase != .restoring)
+    scrollbar.reflect(metrics, notesChange: window != nil && selectionPhase != .restoring)
   }
 
   override func scrollWheel(with event: NSEvent) {
