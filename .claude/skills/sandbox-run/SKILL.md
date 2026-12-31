@@ -16,7 +16,7 @@ Orbe は強制終了後も macOS の状態復元確認ダイアログを抑止�
 
 1. **対象の選択**
 
-   無人モードの対象は、`LSBackgroundOnly` に応じてバックグラウンドで起動できる Orbe ビルドに限る。既定は `./scripts/build-app.sh` が生成する `./build/Orbe.app`（[ビルド手順](../../../docs/guides/build.md)）。呼び出し元がバンドルを指定した場合は、その `.app` を使用する。DMG を使用する場合は同名ボリュームとの混同を避けるため、`hdiutil attach <dmg> -mountpoint <dir> -nobrowse` でマウント先を指定する。
+   無人モードの対象は、`LSBackgroundOnly` に対応してバックグラウンドで起動できる Orbe ビルドに限る。呼び出し元がバンドルを指定した場合は、その `.app` を使用する。指定がない場合は、先に `./scripts/build-app.sh` を実行し、生成された debug ビルドの `./build/Orbe.app` を使用する（[ビルド手順](../../../docs/guides/build.md)）。`start` は既存の `.app` を新旧の区別なく起動するため、前回の成果物があってもビルドを省かない。速さや滑らかさを確認する場合は `-c release` を付けてビルドする。DMG を使用する場合は同名ボリュームとの混同を避けるため、`hdiutil attach <dmg> -mountpoint <dir> -nobrowse` でマウント先を指定する。
 2. **隔離起動と煙探知**
    - 承認モード（既定） `./scripts/sandbox-run.sh start [<app>] [--seed <dir>]`
    - 無人モード `./scripts/sandbox-run.sh start --unattended [<app>] [--seed <dir>]`
