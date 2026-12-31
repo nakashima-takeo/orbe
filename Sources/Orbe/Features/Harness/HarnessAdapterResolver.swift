@@ -109,73 +109,23 @@ struct HarnessAdapterResolver: Sendable {
   func resolveCommand(
     for kind: HarnessAgentKind,
     customCommand: String?,
-    path shellPATH: String
+    path: String
   ) throws(HarnessAdapterError) -> HarnessAdapterCommand {
-    let adapter = try resolveAdapter(for: kind, customCommand: customCommand, path: shellPATH)
-    var command = adapter.command
-    if kind == .agy, let usage = adapter.agySubcommand(HarnessAgyUsageCommand.arguments) {
-      command.agyUsage = .init(customAdapterCommand: customCommand, arguments: usage.arguments)
-    }
-    return command
-  }
-
-  private enum Invocation {
-    case shell(String)
-    case installed([String], entryPoint: String? = nil)
-  }
-
-  private struct ResolvedAdapter {
-    let executable: String
-    let environment: [String: String]
-    let invocation: Invocation
-
-    var command: HarnessAdapterCommand {
-      switch invocation {
-      case .shell(let text): shellCommand(text)
-      case .installed(let arguments, let entryPoint): installedCommand(entryPoint, arguments)
-      }
-    }
-
-    func agySubcommand(_ arguments: [String]) -> HarnessAdapterCommand? {
-      switch invocation {
-      case .shell(let text):
-        guard let prefix = HarnessAdapterResolver.agySubcommandPrefix(from: text) else {
-          return nil
-        }
-        return shellCommand(prefix, arguments)
-      case .installed(_, let entryPoint):
-        return installedCommand(entryPoint, arguments)
-      }
-    }
-
-    private func shellCommand(_ prefix: String, _ arguments: [String] = []) -> HarnessAdapterCommand
-    {
-      HarnessAdapterCommand(
-        executable: executable, arguments: ["-c", "--", prefix + " \"$@\"", "_"] + arguments,
-        environment: environment)
-    }
-
-    private func installedCommand(
-      _ entryPoint: String?, _ arguments: [String]
-    ) -> HarnessAdapterCommand {
-      HarnessAdapterCommand(
-        executable: executable, arguments: (entryPoint.map { [$0] } ?? []) + arguments,
-        environment: environment, resolvesExecutableByPATH: false)
-    }
-  }
-
-  private func resolveAdapter(
-    for kind: HarnessAgentKind, customCommand: String?, path: String
-  ) throws(HarnessAdapterError) -> ResolvedAdapter {
     if let customCommand {
       switch AgentLaunchCommand.normalizeAndCheckSyntax(customCommand) {
       case .failure(let error):
         throw .invalidCustomCommand(kind, String(describing: error))
       case .success(let normalized):
-        return ResolvedAdapter(
-          executable: "/bin/sh",
+        func shellArguments(_ prefix: String) -> [String] {
+          ["-c", "--", prefix + " \"$@\"", "_"]
+        }
+        let prefix = kind == .agy ? Self.agySubcommandPrefix(from: normalized) : nil
+        return HarnessAdapterCommand(
+          executable: "/bin/sh", arguments: shellArguments(normalized),
           environment: composeEnvironment(for: kind, manifestEnv: [:], shellPATH: path),
-          invocation: .shell(normalized))
+          agyProbe: prefix.map {
+            .init(customAdapterCommand: customCommand, prefix: shellArguments($0))
+          })
       }
     }
     switch lookupManaged(for: kind) {
@@ -183,10 +133,9 @@ struct HarnessAdapterResolver: Sendable {
       guard let resolved = HarnessProcess.resolveExecutable(kind.pathExecutable, path: path) else {
         throw .adapterNotInstalled(kind)
       }
-      return ResolvedAdapter(
-        executable: resolved,
-        environment: composeEnvironment(for: kind, manifestEnv: [:], shellPATH: path),
-        invocation: .installed(kind.pathArguments))
+      return installedCommand(
+        kind, executable: resolved, arguments: kind.pathArguments,
+        environment: composeEnvironment(for: kind, manifestEnv: [:], shellPATH: path))
     case .corrupt(let error):
       throw error
     case .installed(let verified):
@@ -194,10 +143,21 @@ struct HarnessAdapterResolver: Sendable {
     }
   }
 
+  private func installedCommand(
+    _ kind: HarnessAgentKind, executable: String, arguments: [String],
+    environment: [String: String], entryPoint: String? = nil
+  ) -> HarnessAdapterCommand {
+    let prefix = entryPoint.map { [$0] } ?? []
+    return HarnessAdapterCommand(
+      executable: executable, arguments: prefix + arguments, environment: environment,
+      resolvesExecutableByPATH: false,
+      agyProbe: kind == .agy ? .init(customAdapterCommand: nil, prefix: prefix) : nil)
+  }
+
   private func resolveManaged(
     _ verified: HarnessAdapterPersistence.VerifiedManagedAdapter,
     kind: HarnessAgentKind, path: String
-  ) throws(HarnessAdapterError) -> ResolvedAdapter {
+  ) throws(HarnessAdapterError) -> HarnessAdapterCommand {
     let target = verified.realTargetPath
     func environment(_ manifestEnv: [String: String]) -> [String: String] {
       composeEnvironment(
@@ -206,20 +166,19 @@ struct HarnessAdapterResolver: Sendable {
     }
     switch verified.manifest.distribution {
     case .binary(let bin):
-      return ResolvedAdapter(
-        executable: target, environment: environment(bin.env), invocation: .installed(bin.args))
+      return installedCommand(
+        kind, executable: target, arguments: bin.args, environment: environment(bin.env))
     case .npx(let npx):
       let env = environment(npx.env)
       switch npx.runtime {
       case .direct:
-        return ResolvedAdapter(
-          executable: target, environment: env, invocation: .installed(npx.args))
+        return installedCommand(kind, executable: target, arguments: npx.args, environment: env)
       case .node:
         guard let node = HarnessProcess.resolveExecutable("node", path: path) else {
           throw .missingNodeRuntime(kind)
         }
-        return ResolvedAdapter(
-          executable: node, environment: env, invocation: .installed(npx.args, entryPoint: target))
+        return installedCommand(
+          kind, executable: node, arguments: npx.args, environment: env, entryPoint: target)
       }
     }
   }
@@ -293,11 +252,7 @@ enum AgySubcommandResolution: Equatable, Sendable {
 extension HarnessAdapterResolver {
   func resolveAgyModels(customCommand: String?, path shellPATH: String) -> AgySubcommandResolution {
     do throws(HarnessAdapterError) {
-      let adapter = try resolveAdapter(for: .agy, customCommand: customCommand, path: shellPATH)
-      guard let command = adapter.agySubcommand(["models"]) else {
-        return .unsupportedCustomCommand
-      }
-      return .command(command)
+      return try resolveCommand(for: .agy, customCommand: customCommand, path: shellPATH).agyModels
     } catch {
       return .failed(error)
     }

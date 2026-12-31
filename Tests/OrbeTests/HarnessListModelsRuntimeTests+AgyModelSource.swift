@@ -8,10 +8,12 @@ private final class UnsettledShellPATH: ShellPATHProviding, @unchecked Sendable 
   let isAwaited = LockedBox(false)
   private let condition = NSCondition()
   private let loginPATH: String
+  private let initialPATH: String?
   private var isSettled = false
 
-  init(_ loginPATH: String) {
+  init(_ loginPATH: String, initial: String? = nil) {
     self.loginPATH = loginPATH
+    initialPATH = initial
   }
 
   func start() {}
@@ -23,7 +25,7 @@ private final class UnsettledShellPATH: ShellPATHProviding, @unchecked Sendable 
       isAwaited.set(true)
       while !isSettled { condition.wait() }
     }
-    return ShellPATH.compose(login: isSettled ? loginPATH : nil)
+    return ShellPATH.compose(login: isSettled ? loginPATH : initialPATH)
   }
 
   func settle() {
@@ -165,6 +167,51 @@ extension HarnessListModelsRuntimeTests {
       if !changesConfiguration {
         assertLaunches(true, of: "gemini-x", in: runtime, workspace)
       }
+    }
+  }
+
+  func testReportedEffortUpdatesOnlyTheExecutableConnectedWhilePATHSettles() throws {
+    let connected = TestScratch.caseDir.appendingPathComponent("connected")
+    let settled = TestScratch.caseDir.appendingPathComponent("settled")
+    let model = "fake-small"
+    let script = """
+      #!/bin/sh
+      exec '\(HarnessTestSupport.fakeACPPath)' --cli-style agy --efforts-json '{"fake-small":{"values":["high"]}}'
+      """
+    try HarnessAdapterTestSupport.makeExecutable(in: connected, name: "agy", body: script)
+    try HarnessAdapterTestSupport.makeExecutable(in: settled, name: "agy")
+    for changes in [true, false] {
+      let login = changes ? settled : connected
+      let path = UnsettledShellPATH("\(login.path):/other", initial: connected.path)
+      ShellPATH.shared = path
+      let models = StubHarnessModelProbeProvider()
+      models.outcomes.set([.agy: offered(model, effort: "low")])
+      let runtime = makeRuntime(models: models)
+      defer {
+        path.settle()
+        Support.shutdownAll(runtime.hubRegistry)
+        runtime.finalizeForTermination()
+      }
+      let workspace = UUID()
+      let request = fetchModels(in: runtime, workspace)
+      pumpMain(until: { path.isAwaited.get() })
+      let launcher = runtime.makeAdapterLauncher {
+        runtime.effectiveSettingsForWorkspace(workspace)
+      }
+      let hub = try Support.awaitMain {
+        try await runtime.hubRegistry.openNew(
+          Support.makeOptions(workspaceId: workspace, kind: .agy, model: model, launcher: launcher))
+      }
+      path.settle()
+      let fetched = try Support.awaitMain { await request.value }
+      XCTAssertEqual(fetched.efforts?[model]?.fetchedOptions?.map(\.value), ["low"])
+      hub.submitHuman("!effort-update high")
+      Support.waitForOutcomes(in: hub, atLeast: 1)
+
+      let cli = try listAgy(in: runtime, workspace)
+      let option = try XCTUnwrap(cli["models"]?.arrayValue?.first { $0["id"] == .string(model) })
+      XCTAssertEqual(option["efforts"], .array([.string(changes ? "low" : "high")]))
+      XCTAssertEqual(models.calls.get().count, 1)
     }
   }
 

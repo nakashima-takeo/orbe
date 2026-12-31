@@ -41,6 +41,11 @@ extension HarnessUsageStore {
     _ response: HarnessStandaloneQuotaResponse, for key: RefreshKey, isManual: Bool
   ) -> HarnessCLIQuota? {
     let kind = key.kind
+    if kind == .agy,
+      !response.adapterCommand.hasSameTarget(as: agyAdapterCommandProvider(key.agyCommand))
+    {
+      return confirmedQuota(from: response.outcome, for: kind)
+    }
     let uptime = monotonicNow()
     guard let result = confirmedQuota(from: response.outcome, for: kind) else {
       recordFailedRefresh(

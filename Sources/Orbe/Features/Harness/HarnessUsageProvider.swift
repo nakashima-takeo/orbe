@@ -10,13 +10,10 @@ struct HarnessAgyUsageCommand: Sendable {
 
 extension HarnessAgyUsageCommand {
   init?(adapterCommand: HarnessAdapterCommand) {
-    guard let usage = adapterCommand.agyUsage else { return nil }
+    guard let command = adapterCommand.agySubcommand(Self.arguments) else { return nil }
     self.init(
-      customAdapterCommand: usage.customAdapterCommand, adapterCommand: adapterCommand,
-      command: HarnessAdapterCommand(
-        executable: adapterCommand.executable, arguments: usage.arguments,
-        environment: adapterCommand.environment,
-        resolvesExecutableByPATH: adapterCommand.resolvesExecutableByPATH))
+      customAdapterCommand: adapterCommand.agyProbe?.customAdapterCommand,
+      adapterCommand: adapterCommand, command: command)
   }
 }
 

@@ -132,7 +132,7 @@ final class HarnessAgyConnectionWorld {
     effective = HarnessAdapterCommand(
       executable: connected.executable, arguments: connected.arguments,
       environment: connected.environment?.merging(["PATH": path]) { $1 },
-      resolvesExecutableByPATH: connected.resolvesExecutableByPATH, agyUsage: connected.agyUsage)
+      resolvesExecutableByPATH: connected.resolvesExecutableByPATH, agyProbe: connected.agyProbe)
   }
 }
 

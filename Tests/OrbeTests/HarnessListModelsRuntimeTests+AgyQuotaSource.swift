@@ -16,6 +16,10 @@ extension HarnessListModelsRuntimeTests {
       try await runtime.listModels(
         .init(cli: .agy, refresh: refresh), workspaceId: workspace, currentHub: nil)
     }
+    return try agyReport(json)
+  }
+
+  private func agyReport(_ json: String) throws -> HarnessJSONValue {
     let root = try XCTUnwrap(HarnessJSONValue.parse(line: Data(json.utf8)))
     return try XCTUnwrap(root["clis"]?.arrayValue?.first)
   }
@@ -174,13 +178,19 @@ extension HarnessListModelsRuntimeTests {
     }
     pumpMain(until: { runtime.modelProbeStore.cacheRevision == 1 })
     XCTAssertEqual(gate.wasCancelled, changesExecutable)
+    func assertQuota() throws {
+      let json = try Support.awaitMain { try await request.value }
+      let quota = try XCTUnwrap(agyReport(json)["quota"])
+      XCTAssertEqual(quota["state"], .string("loaded"))
+      XCTAssertEqual(quota["pools"]?.arrayValue?.first?["fiveHour"]?["usedPercent"], .int(10))
+    }
     if changesExecutable {
-      _ = try Support.awaitMain { try await request.value }
+      try assertQuota()
       load(100, into: usage)
     }
     gate.release()
     Support.awaitMainVoid { await earlier.value }
-    _ = try Support.awaitMain { try await request.value }
+    if !changesExecutable { try assertQuota() }
     let model = try XCTUnwrap(listAgy(in: runtime, workspace)["models"]?.arrayValue?.first)
     XCTAssertEqual(model["exhausted"], .bool(false))
     XCTAssertEqual(usage.callCount, changesExecutable ? 2 : 1)

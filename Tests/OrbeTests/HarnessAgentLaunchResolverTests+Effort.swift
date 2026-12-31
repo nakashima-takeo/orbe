@@ -26,18 +26,21 @@ extension HarnessAgentLaunchResolverTests {
     XCTAssertEqual(resolve("max", known: nil), launched, "候補が未取得なら接続後の確認に任せる")
     XCTAssertEqual(resolve("max", known: ["low"]), fetchAgain)
     XCTAssertEqual(resolve("max", known: []), fetchAgain)
-    func fetched(_ values: [String]) -> HarnessModelProbeResult {
+    func fetched(_ values: [String]?) -> HarnessModelProbeResult {
       .fetched(
         .init(
           configId: "model", currentValue: "gpt-5.4",
           options: [.init(value: "gpt-5.4", name: "GPT")]),
-        efforts: [
-          "gpt-5.4": HarnessEffortCandidates(
-            options: values.map { HarnessEffortOption(value: $0, detail: nil) },
-            recommended: nil, isFetched: true)
-        ])
+        efforts: values.map { values in
+          [
+            "gpt-5.4": HarnessEffortCandidates(
+              options: values.map { HarnessEffortOption(value: $0, detail: nil) },
+              recommended: nil, isFetched: true)
+          ]
+        } ?? [:])
     }
     XCTAssertEqual(resolve("max", known: ["low"], probe: fetched(["low", "max"])), launched)
+    XCTAssertEqual(resolve("max", known: ["low"], probe: fetched(nil)), launched)
     XCTAssertEqual(
       resolve("max", known: ["low"], probe: .alreadyAvailable(nil, efforts: [:])), launched)
     XCTAssertEqual(

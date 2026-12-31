@@ -196,7 +196,7 @@ extension HarnessAutoFallbackEngineTests {
           return HarnessAdapterCommand(
             executable: command.executable, arguments: command.arguments,
             environment: command.environment, resolvesExecutableByPATH: resolvesByPATH,
-            agyUsage: command.agyUsage)
+            agyProbe: command.agyProbe)
         })
       defer { Support.shutdown(hub) }
       let agy = HarnessAgyConnectionWorld(

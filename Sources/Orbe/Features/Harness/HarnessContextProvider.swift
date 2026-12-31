@@ -1,37 +1,52 @@
 import Foundation
 
 struct HarnessAdapterCommand: Hashable, Sendable {
-  struct AgyUsage: Hashable, Sendable {
+  struct AgyProbe: Hashable, Sendable {
     let customAdapterCommand: String?
-    let arguments: [String]
+    let prefix: [String]
   }
 
   let executable: String
   let arguments: [String]
   private(set) var environment: [String: String]?
   let resolvesExecutableByPATH: Bool
-  var agyUsage: AgyUsage?
+  let agyProbe: AgyProbe?
 
   init(
     executable: String,
     arguments: [String] = [],
     environment: [String: String]? = nil,
     resolvesExecutableByPATH: Bool = true,
-    agyUsage: AgyUsage? = nil
+    agyProbe: AgyProbe? = nil
   ) {
     self.executable = executable
     self.arguments = arguments
     self.environment = environment
     self.resolvesExecutableByPATH = resolvesExecutableByPATH
-    self.agyUsage = agyUsage
+    self.agyProbe = agyProbe
+  }
+
+  func agySubcommand(_ arguments: [String]) -> HarnessAdapterCommand? {
+    guard let agyProbe else { return nil }
+    return HarnessAdapterCommand(
+      executable: executable, arguments: agyProbe.prefix + arguments, environment: environment,
+      resolvesExecutableByPATH: resolvesExecutableByPATH)
+  }
+
+  var agyModels: AgySubcommandResolution {
+    guard let command = agySubcommand(["models"]) else { return .unsupportedCustomCommand }
+    return .command(command)
+  }
+
+  var target: HarnessAdapterCommand {
+    guard !resolvesExecutableByPATH else { return self }
+    var target = self
+    target.environment?["PATH"] = nil
+    return target
   }
 
   func hasSameTarget(as other: HarnessAdapterCommand) -> Bool {
-    guard !resolvesExecutableByPATH, !other.resolvesExecutableByPATH else { return self == other }
-    var (own, compared) = (self, other)
-    own.environment?["PATH"] = nil
-    compared.environment?["PATH"] = nil
-    return own == compared
+    target == other.target
   }
 }
 

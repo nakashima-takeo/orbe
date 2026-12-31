@@ -4,7 +4,7 @@ extension HarnessUsageStore {
   struct AgyVerificationKey: Hashable {
     let workspaceId: UUID
     let customAdapterCommand: String?
-    let command: HarnessAdapterCommand
+    let target: HarnessAdapterCommand
   }
 
   struct AgyVerification {
@@ -23,7 +23,7 @@ extension HarnessUsageStore {
     guard !isTerminating, !isAdapterMutating(.agy) else { return .inconclusive }
     let key = AgyVerificationKey(
       workspaceId: workspaceId, customAdapterCommand: usage.customAdapterCommand,
-      command: usage.command)
+      target: usage.command.target)
     let generation = source(for: key)
     var running = beginAgyVerification(usage, key: key, generation: generation)
     while true {
@@ -74,9 +74,6 @@ extension HarnessUsageStore {
         self.latestAgyVerification[key]?.serial == serial,
         generation == self.source(for: key)
       else { return nil }
-      guard self.targetsCurrentAdapter(usage) else {
-        return self.confirmedQuota(from: outcome, for: .agy)
-      }
       return self.applyStandaloneOutcome(
         .init(outcome: outcome, adapterCommand: usage.adapterCommand),
         for: refreshKey, isManual: false)
