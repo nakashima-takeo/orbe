@@ -90,6 +90,16 @@ extension PushSenderTests {
       try push.sent(2).last?.message().orbe.requestId, first, "開き直した会話の待ちを送らない")
   }
 
+  func testAWaitOfCodexIsNotTakenForTheRequestOfAClaudeInTheBackground() throws {
+    let body = try terminal(1)
+    let id = UUID().uuidString
+    setReportedState(tabs[1], "waiting", sessionId: "s-2")
+    body.raise(.raised(id, sessionId: "s-2", subject: "pwd", background: "/tmp"))
+    XCTAssertEqual(try push.sent(1).last?.message().orbe.requestId, id)
+    body.applyProgramStatus(ProgramStatus(state: .blocked, app: "codex", message: "Run ls?"))
+    XCTAssertEqual(try push.sent(2).last?.details(for: phone).agent, "codex")
+  }
+
   func testAWaitInsideTmuxIsPushedWithItsRequest() throws {
     let body = try terminal(1)
     let (first, second) = (UUID().uuidString, UUID().uuidString)

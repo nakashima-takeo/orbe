@@ -83,6 +83,10 @@ extension TerminalTabBody {
     return AgentCatalog.profile(agent)?.programStatus.decides == .hookGaps
   }
 
+  var awaitedRequest: RaisedRequest? {
+    waitsForRequest ? raisedRequests.awaited(during: agentRun) : nil
+  }
+
   fileprivate var uncoveredSince: Date? {
     agentReport.flatMap { raisedRequests.uncoveredSince($0, during: agentRun) }
   }
