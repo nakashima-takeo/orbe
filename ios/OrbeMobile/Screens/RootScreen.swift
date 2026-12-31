@@ -65,6 +65,6 @@ extension View {
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
       .background { Backdrop() }
       .background(SwipeBack())
-      .toolbar(.hidden, for: .navigationBar)
+      .toolbarVisibility(.hidden, for: .navigationBar)
   }
 }

@@ -19,7 +19,7 @@ struct ChoicesFooter: View {
           VStack(spacing: 8) {
             ForEach(choices) { choice in
               Button(choice.label) {
-                if choice.acceptsText { writing = choice } else { choose(choice) }
+                if choice.requiresText { writing = choice } else { choose(choice) }
               }
               .buttonStyle(ActionButtonStyle(style: content.style(of: choice)))
             }

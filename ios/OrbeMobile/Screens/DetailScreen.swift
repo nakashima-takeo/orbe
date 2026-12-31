@@ -16,6 +16,7 @@ struct DetailScreen: View {
   var body: some View {
     let current = Detail(subject, in: state.macs)
     VStack(spacing: 0) {
+      // 一覧へ戻るアニメーションの間は、開いていたときの中身を出し続ける。
       if let detail = isOpen ? current : shown {
         ScreenHeader(detail.header)
         switch detail.body {

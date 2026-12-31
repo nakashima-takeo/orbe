@@ -6,7 +6,7 @@ extension RequestContent {
   func style(of choice: Choice) -> ActionStyle {
     switch choice.kind {
     case .interrupt: .plain
-    case .reject where !choice.acceptsText: .destructive
+    case .reject where !choice.requiresText: .destructive
     default: choice.id == primaryChoice ? .primary : .secondary
     }
   }

@@ -7,7 +7,6 @@ import SwiftUI
     WindowGroup {
       RootScreen()
         .environment(state)
-        .preferredColorScheme(.dark)
     }
   }
 

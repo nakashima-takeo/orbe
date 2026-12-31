@@ -91,7 +91,7 @@ enum SampleTexts {
   static let planChoices = [
     Choice(id: "auto", label: "承認（編集は自動で許可）", kind: .allowAlways),
     Choice(id: "ask", label: "承認（編集ごとに確認）", kind: .allowOnce),
-    Choice(id: "revise", label: "修正を依頼", kind: .reject, acceptsText: true),
+    Choice(id: "revise", label: "修正を依頼", kind: .reject, requiresText: true),
   ]
 
   static let reconnectPlan = """

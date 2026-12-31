@@ -3,7 +3,6 @@ import Foundation
 struct AgentList: Equatable {
   struct Row: Identifiable, Equatable {
     let subject: Subject
-    let id: String
     let workspace: String
     let title: String
     let agent: String
@@ -11,6 +10,8 @@ struct AgentList: Equatable {
     let since: Date
     let message: String?
     var isJob = false
+
+    var id: Subject { subject }
   }
 
   private(set) var waiting: [Row] = []
@@ -46,7 +47,7 @@ extension AgentList.Row {
     guard let origin = contents.origin(of: request) else { return nil }
     self.init(
       subject: .request(RequestRef(mac: mac.id, id: request.id)),
-      id: "\(mac.id)/\(request.id)", workspace: origin.workspace, title: origin.title,
+      workspace: origin.workspace, title: origin.title,
       agent: request.agent, mac: label, since: request.raisedAt,
       message: request.isAnswerable ? request.heading : mac.answerOnMacText,
       isJob: origin.tab == nil)
@@ -57,7 +58,7 @@ extension AgentList.Row {
     label: String?, message: String?
   ) {
     self.init(
-      subject: .tab(TabRef(mac: mac.id, id: tab.id)), id: "\(mac.id)/\(tab.id)",
+      subject: .tab(TabRef(mac: mac.id, id: tab.id)),
       workspace: contents.workspaceName(tab.workspaceID), title: tab.title,
       agent: activity.agent, mac: label, since: activity.changedAt, message: message)
   }

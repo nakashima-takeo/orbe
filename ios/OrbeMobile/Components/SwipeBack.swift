@@ -8,6 +8,7 @@ struct SwipeBack: UIViewControllerRepresentable {
   final class Controller: UIViewController, UIGestureRecognizerDelegate {
     override func viewDidAppear(_ animated: Bool) {
       super.viewDidAppear(animated)
+      // 標準のナビゲーションバーを隠すと、iOS の既定の delegate はスワイプで戻る操作を止める。
       navigationController?.interactivePopGestureRecognizer?.delegate = self
     }
 

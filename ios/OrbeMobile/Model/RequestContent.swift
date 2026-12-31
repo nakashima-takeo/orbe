@@ -26,7 +26,7 @@ struct Choice: Identifiable, Hashable, Sendable {
   let id: String
   var label: String
   var kind: Kind
-  var acceptsText = false
+  var requiresText = false
 }
 
 struct Permission: Equatable, Sendable {
