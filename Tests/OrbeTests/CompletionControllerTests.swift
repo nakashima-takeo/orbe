@@ -13,6 +13,41 @@ final class CompletionControllerTests: OrbeTestCase {
     CompletionChoice(value: value, description: "", insertValue: nil, type: type)
   }
 
+  func testNarrowingCompletionsAfterJumpingToTheEndShowsTheNewSelection() throws {
+    enableSwiftUIAccessibility()
+    let controller = controller()
+    func update(_ values: [String]) {
+      let result = CompletionResult(
+        choices: values.map { choice($0, type: "file") },
+        replaceLength: 0, query: "", commandPath: ["cat"])
+      controller.update(buffer: "cat ", result: result, replaceStart: 4, replaceEnd: 4)
+    }
+
+    let files = (0..<80).map { "file-\($0)" }
+    update(files)
+    let window = holdUntilTestEnds(
+      OrbeWindowFake(
+        contentRect: NSRect(origin: Self.offscreenOrigin, size: controller.preferredSize),
+        styleMask: [.borderless], backing: .buffered, defer: false))
+    window.contentView = controller
+    let fullHeight = controller.preferredSize.height
+    XCTAssertEqual(try accessibilityStaticTexts(in: window).first, files.first)
+
+    for matches in [["alpha", "beta"], []] {
+      update(files)
+      controller.jumpSelection(1)
+      let tail = try accessibilityStaticTexts(in: window)
+      XCTAssertEqual(tail.last, files.last)
+      XCTAssertLessThan(tail.count, files.count)
+      XCTAssertEqual(controller.current?.value, files.last)
+
+      update(matches)
+      XCTAssertEqual(try accessibilityStaticTexts(in: window), matches)
+      XCTAssertEqual(controller.current?.value, matches.first)
+      XCTAssertLessThan(controller.preferredSize.height, fullHeight)
+    }
+  }
+
   func testUpdateRanksWithEngineMatchingToken() {
     let controller = controller()
     let result = CompletionResult(

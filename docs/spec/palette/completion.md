@@ -1,7 +1,7 @@
 ---
 title: コマンド補完
 description: zsh の zle フックと control.sock を直結し、JSC 埋め込みエンジンでカーソル下に候補を提示する
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # コマンド補完
@@ -17,7 +17,8 @@ updated: 2026-12-31
 
 ## UI・エンジン・学習
 
-- **UI と IME**: 非 focusable ガラスパネル（透過連動 → [config](../platform/config.md)）で first responder を維持し popup 操作は端末へ透過しない（[core](../terminal/core.md)）。IME preedit 中は popup を抑止しキーを IME へ帰属。種別順仮想リスト＋description 有のみ汎用詳細カード。
+- **UI と IME**: 非 focusable ガラスパネル（透過連動 → [config](../platform/config.md)）で first responder を維持し popup 操作は端末へ透過しない（[core](../terminal/core.md)）。IME preedit 中は popup を抑止しキーを IME へ帰属。
+- **候補表示**: 種別順の仮想リストは、表示範囲の候補と選択を同じ時点の状態で描画し、選択行を表示範囲内に保つ。説明のある候補のみ詳細カードを表示。
 - **エンジン**: JSC バンドル（`vendor/completion-engine/`）を専用 serial queue で非同期実行（token で stale 破棄）。JS は純関数（字句解析・走査・整形）のみ、動的 generator は Swift native がタブ cwd・子プロセス PATH・タイムアウト・プロセスグループ kill で隔離実行。
 - **同期 accept と学習**: エンジンが解析事実と確定表現を返し host は main 同期で accept を組む（閉じ引用符終端・クォート付コマンド名は抑止）。種別化前に frecency 安定再ソートし**一致品質最上位（完全一致優先不可侵）**。静的＝確定コマンド列・動的＝先頭語を record/rank 共有、永続版不一致時は破棄。
 

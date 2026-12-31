@@ -47,9 +47,9 @@ struct HarnessInquiryPermissionView: View {
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
         }
-        ForEach(materials.indices, id: \.self) { index in
+        ForEach(Array(materials.enumerated()), id: \.offset) { index, material in
           materialSection(
-            materials[index],
+            material,
             showsRawToggle: index == materials.count - 1 && arguments != nil,
             isRawExpanded: draft.isRawInputExpanded
           )

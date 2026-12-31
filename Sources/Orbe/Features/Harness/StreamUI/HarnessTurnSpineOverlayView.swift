@@ -116,15 +116,17 @@ struct HarnessTurnSpineOverlayView: View {
   private func rail(_ geometry: Geometry) -> some View {
     let layout = geometry.layout
     let target = effectiveTarget(geometry)
+    let slots = layout.slots.map { (slot: $0, item: geometry.items[$0.target.jumpIndex]) }
     return ZStack(alignment: .topTrailing) {
-      ForEach(layout.slots, id: \.target) { slot in
+      ForEach(slots, id: \.slot.target) { slot, item in
         slotView(
-          slot, geometry: geometry, isHovered: slot.target == target, isRailHovered: target != nil
+          slot.target, item: item, isActive: slot.target.jumpIndex == geometry.activeIndex,
+          isHovered: slot.target == target, isRailHovered: target != nil
         )
         .frame(width: geometry.bandWidth, height: slot.height, alignment: .trailing)
         .offset(y: slot.minY)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityLabel(for: slot.target, items: geometry.items))
+        .accessibilityLabel(accessibilityLabel(for: slot.target, item: item))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { onSelectTurn(slot.target.jumpIndex) }
       }
@@ -156,13 +158,13 @@ struct HarnessTurnSpineOverlayView: View {
 
   @ViewBuilder
   private func slotView(
-    _ slot: HarnessTurnSpineLayout.Slot, geometry: Geometry, isHovered: Bool, isRailHovered: Bool
+    _ target: Target, item: HarnessTurnSpineItem, isActive: Bool, isHovered: Bool,
+    isRailHovered: Bool
   ) -> some View {
-    switch slot.target {
-    case .turn(let index):
+    switch target {
+    case .turn:
       let style = barStyle(
-        geometry.items[index], isActive: index == geometry.activeIndex, isHovered: isHovered,
-        isRailHovered: isRailHovered)
+        item, isActive: isActive, isHovered: isHovered, isRailHovered: isRailHovered)
       Capsule()
         .fill(style.color)
         .frame(width: style.width)
@@ -205,11 +207,10 @@ struct HarnessTurnSpineOverlayView: View {
       .frame(width: width, height: width / 2)
   }
 
-  private func accessibilityLabel(for target: Target, items: [HarnessTurnSpineItem]) -> String {
+  private func accessibilityLabel(for target: Target, item: HarnessTurnSpineItem) -> String {
     switch target {
     case .turn(let index):
-      let excerpt = items.indices.contains(index) ? items[index].promptExcerpt : ""
-      return localization.format(.harnessTurnSpineSegmentLabel, index + 1, excerpt)
+      return localization.format(.harnessTurnSpineSegmentLabel, index + 1, item.promptExcerpt)
     case .overflowAbove(_, let hidden):
       return localization.format(.harnessTurnSpineOverflowAbove, hidden)
     case .overflowBelow(_, let hidden):

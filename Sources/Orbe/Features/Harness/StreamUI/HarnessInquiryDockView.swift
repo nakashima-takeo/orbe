@@ -73,19 +73,23 @@ struct HarnessInquiryDockView: View {
   private func questionTabsLeading(inquiryId: String, questions: [HarnessUserQuestion]) -> some View
   {
     let draft = model.questionDraft(for: inquiryId, count: questions.count)
+    let tabs = questions.enumerated().map { index, question in
+      let answered = model.isQuestionAnswered(at: index, in: inquiryId, questions: questions)
+      return (index: index, question: question, answered: answered)
+    }
     return HStack(spacing: Theme.Space.beat) {
       StatusGlyphView(kind: .waiting, size: Theme.Layout.harnessInquiryHeaderGlyphSize)
       ScrollViewReader { proxy in
         ScrollView(.horizontal) {
           HStack(spacing: Theme.Space.beat) {
-            ForEach(questions.indices, id: \.self) { idx in
+            ForEach(tabs, id: \.index) { tab in
               questionTabButton(
-                index: idx,
-                inquiryId: inquiryId,
-                questions: questions,
-                isCurrent: idx == draft.currentQuestionIndex
+                index: tab.index,
+                question: tab.question,
+                answered: tab.answered,
+                isCurrent: tab.index == draft.currentQuestionIndex
               )
-              .id(idx)
+              .id(tab.index)
             }
           }
         }
@@ -104,13 +108,12 @@ struct HarnessInquiryDockView: View {
 
   private func questionTabButton(
     index: Int,
-    inquiryId: String,
-    questions: [HarnessUserQuestion],
+    question: HarnessUserQuestion,
+    answered: Bool,
     isCurrent: Bool
   ) -> some View {
-    let header = HarnessTextSanitizer.sanitizeTitle(questions[index].header)
+    let header = HarnessTextSanitizer.sanitizeTitle(question.header)
     let title = header.isEmpty ? "\(index + 1)" : header
-    let answered = model.isQuestionAnswered(at: index, in: inquiryId, questions: questions)
     let isHovered = hoveredTabIndex == index
     let foreground: Color =
       isCurrent

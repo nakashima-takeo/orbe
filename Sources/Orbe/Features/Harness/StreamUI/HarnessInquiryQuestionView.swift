@@ -55,12 +55,12 @@ struct HarnessInquiryQuestionView: View {
     return ScrollViewReader { proxy in
       ScrollView(.vertical) {
         VStack(alignment: .leading, spacing: 1) {
-          ForEach(question.options.indices, id: \.self) { idx in
+          ForEach(Array(question.options.enumerated()), id: \.offset) { idx, option in
             optionRow(
               OptionRowData(
                 index: idx,
-                label: HarnessTextSanitizer.sanitizeTitle(question.options[idx].label),
-                description: HarnessTextSanitizer.sanitizeTitle(question.options[idx].description),
+                label: HarnessTextSanitizer.sanitizeTitle(option.label),
+                description: HarnessTextSanitizer.sanitizeTitle(option.description),
                 isMulti: question.multiSelect,
                 isSelected: isRowHighlighted(idx, multi: question.multiSelect, draft: itemDraft),
                 isChecked: itemDraft.checkedIndices.contains(idx),

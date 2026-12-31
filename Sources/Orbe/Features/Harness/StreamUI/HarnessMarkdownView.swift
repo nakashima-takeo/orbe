@@ -22,6 +22,21 @@ struct HarnessMarkdownView: View {
   }
 }
 
+private struct SpacedRow<Element> {
+  let index: Int
+  let element: Element
+  let topGap: CGFloat
+}
+
+private func spacedRows<Element>(_ elements: [Element], gap: (Element, Element) -> CGFloat)
+  -> [SpacedRow<Element>]
+{
+  elements.enumerated().map { index, element in
+    let topGap = index == 0 ? 0 : gap(elements[index - 1], element)
+    return SpacedRow(index: index, element: element, topGap: topGap)
+  }
+}
+
 private struct HarnessMarkdownBlockListView: View {
   let blocks: [HarnessMarkdownBlock]
   let highlightStore: HarnessCodeHighlightStore
@@ -40,17 +55,15 @@ private struct HarnessMarkdownBlockListView: View {
           HarnessStreamingCaretBar(caret: caret)
         }
       } else {
-        ForEach(blocks.indices, id: \.self) { index in
-          let topGap =
-            index > 0
-            ? HarnessMarkdownSpacing.gap(
-              after: blocks[index - 1], before: blocks[index],
-              inListItem: inListItem, textMetrics: textMetrics)
-            : 0
-          let blockCaret = index == blocks.count - 1 ? caret : nil
-          blockView(blocks[index], caret: blockCaret)
-            .harnessSearchPart(.block(index))
-            .padding(.top, topGap)
+        let rows = spacedRows(blocks) { previous, block in
+          HarnessMarkdownSpacing.gap(
+            after: previous, before: block, inListItem: inListItem, textMetrics: textMetrics)
+        }
+        ForEach(rows, id: \.index) { row in
+          let blockCaret = row.index == blocks.count - 1 ? caret : nil
+          blockView(row.element, caret: blockCaret)
+            .harnessSearchPart(.block(row.index))
+            .padding(.top, row.topGap)
         }
       }
     }
@@ -194,17 +207,15 @@ private struct HarnessMarkdownListView: View {
   }
 
   var body: some View {
+    let rows = spacedRows(list.items) { previous, item in
+      HarnessMarkdownSpacing.listItemGap(
+        after: previous, before: item, isTight: list.isTight, textMetrics: textMetrics)
+    }
     VStack(alignment: .leading, spacing: 0) {
-      ForEach(list.items.indices, id: \.self) { index in
-        let item = list.items[index]
-        let itemCaret = index == list.items.count - 1 ? caret : nil
-        listItemRow(item: item, index: index, caret: itemCaret)
-          .padding(
-            .top,
-            index > 0
-              ? HarnessMarkdownSpacing.listItemGap(
-                after: list.items[index - 1], before: item, isTight: list.isTight,
-                textMetrics: textMetrics) : 0)
+      ForEach(rows, id: \.index) { row in
+        let itemCaret = row.index == list.items.count - 1 ? caret : nil
+        listItemRow(item: row.element, index: row.index, caret: itemCaret)
+          .padding(.top, row.topGap)
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)

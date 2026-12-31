@@ -143,6 +143,17 @@ struct StatusRowView: View {
     }
   }
 
+  private struct PositionedCell {
+    let cell: TabStrip.Cell
+    let width: CGFloat
+  }
+
+  private struct RenderedSegment: Identifiable {
+    let id: Int
+    let segment: TabStrip.Segment
+    let cells: [PositionedCell]
+  }
+
   private var tabStrip: some View {
     GeometryReader { geo in
       let strip = model.strip
@@ -152,16 +163,21 @@ struct StatusRowView: View {
         available: geo.size.width)
       let widths = tabWidths(strip, in: row)
       let geometry = StatusTabLayout.geometry(widths: widths, in: row)
+      let segments = strip.segments.enumerated().map { index, segment in
+        RenderedSegment(
+          id: index, segment: segment,
+          cells: zip(segment.cells, widths[segment.range]).map(PositionedCell.init))
+      }
       ScrollViewReader { proxy in
         ScrollView(.horizontal, showsIndicators: false) {
           HStack(spacing: Chrome.tabGap) {
-            ForEach(0..<row.jobStart, id: \.self) { s in
-              tabSegment(s, of: strip, geometry: geometry, hasPlus: s == row.plusSegment)
+            ForEach(segments.prefix(row.jobStart)) { segment in
+              tabSegment(segment, geometry: geometry, hasPlus: segment.id == row.plusSegment)
             }
             StatusWorktreeButton(width: row.worktreeWidth, action: model.onOpenWorktreePalette)
               .frame(minWidth: row.worktreeWidth, maxWidth: .infinity, alignment: .leading)
-            ForEach(row.jobStart..<strip.segments.count, id: \.self) { s in
-              tabSegment(s, of: strip, geometry: geometry, hasPlus: false)
+            ForEach(segments.dropFirst(row.jobStart)) { segment in
+              tabSegment(segment, geometry: geometry, hasPlus: false)
             }
           }
           .frame(width: geometry.width, alignment: .leading)
@@ -199,9 +215,10 @@ struct StatusRowView: View {
   }
 
   private func tabSegment(
-    _ s: Int, of strip: TabStrip, geometry: StatusTabLayout.Geometry, hasPlus: Bool
+    _ rendered: RenderedSegment, geometry: StatusTabLayout.Geometry, hasPlus: Bool
   ) -> some View {
-    let segment = strip.segments[s]
+    let s = rendered.id
+    let segment = rendered.segment
     let grabbed = drag.flatMap { $0.source == .segment(s) ? $0 : nil }
     return DSTabSegment(
       kind: segment.isGroup ? .group(colorIndex: segment.colorIndex) : .single
@@ -210,8 +227,9 @@ struct StatusRowView: View {
         DSSegmentBar(colorIndex: segment.colorIndex)
           .gesture(dragGesture(.segment(s), geometry: geometry))
       }
-      ForEach(segment.cells) { cell in
-        tabCell(cell, in: segment, width: geometry.cells[cell.index].width)
+      ForEach(rendered.cells, id: \.cell.id) { positioned in
+        let cell = positioned.cell
+        tabCell(cell, in: segment, width: positioned.width)
           .gesture(
             dragGesture(segment.isGroup ? .tab(cell.index) : .segment(s), geometry: geometry),
             including: model.editingIndex == cell.index ? .subviews : .all)
