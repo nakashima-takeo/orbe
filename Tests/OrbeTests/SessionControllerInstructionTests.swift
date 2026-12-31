@@ -1,6 +1,7 @@
 import Foundation
 import OrbeRemoteWire
 import OrbeTerminalCore
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
