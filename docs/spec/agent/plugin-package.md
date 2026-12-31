@@ -6,14 +6,14 @@ updated: 2026-12-31
 
 # エージェントプラグイン（配布物）
 
-`app/agent-plugin/` は claude / codex / agy へ届けるプラグインパッケージ。2 つのものを各 CLI へ届ける。1 つは状態追跡の hook で、Orbe の状態報告シムを呼び、[notify](notify.md) の経路で端末ホストへ報告する。もう 1 つは MCP サーバーで、Orbe のタブで起こした agent に Orbe の MCP ツール（[api](../control/api.md) の MCP ブリッジ）を出す。利用者は何も設定しない。ただし codex は、人が codex の画面で hook を一度承認するまで hook を走らせない（→ [codex の hook の承認](#codex-の-hook-の承認)）。プラグインには binary を入れず純テキストのまま保つ（シムが `.app` 同梱の `orbe-report` / `orbe-mcp` を env パスで指す）。パッケージルートには各 CLI の marketplace 定義と、各 CLI へ冪等導入する `install.sh` を置く。
+`app/agent-plugin/` は claude / codex / agy へ届けるプラグインパッケージ。各 CLI へ届けるものは 3 つある。1 つ目は状態追跡の hook で、Orbe の状態報告シムを呼び、[notify](notify.md) の経路で端末ホストへ報告する。2 つ目は MCP サーバーで、Orbe のタブで起こした agent に Orbe の MCP ツール（[api](../control/api.md) の MCP ブリッジ）を出す。3 つ目は claude だけの[確認に答える hook](notify.md#確認に答えるフック) で、質問と許可に、登録したデバイスから答えられるようにする。利用者は何も設定しない。ただし codex は、人が codex の画面で hook を一度承認するまで hook を走らせない（→ [codex の hook の承認](#codex-の-hook-の承認)）。プラグインには binary を入れず純テキストのまま保つ（シムが `.app` 同梱の `orbe-report` / `orbe-mcp` を env パスで指し、`orbe-request` は `orbe-report` と同じフォルダーから起動する）。パッケージルートには各 CLI の marketplace 定義と、各 CLI へ冪等導入する `install.sh` を置く。
 
 プラグイン本体は 2 つのディレクトリに分かれる。
 
-- **`plugins/<プラグイン名>/`**: claude と agy が読む。claude・agy のマニフェストと hook 定義、MCP 定義、状態追跡のシム・MCP のシム・空サーバーを持つ。claude の marketplace 定義はここを指し、agy はここを直接導入する。
-- **`codex/<プラグイン名>/`**: codex だけが読む。codex のマニフェスト、codex の hook 定義、2 つのシム、空サーバー、チャネルの刻印だけを持つ。codex の marketplace 定義はここを指す。
+- **`plugins/<プラグイン名>/`**: claude と agy が読む。claude・agy のマニフェストと hook 定義、MCP 定義、状態追跡のシム・確認のシム・MCP のシム・空サーバーを持つ。claude の marketplace 定義はここを指し、agy はここを直接導入する。
+- **`codex/<プラグイン名>/`**: codex だけが読む。codex のマニフェスト、codex の hook 定義、状態追跡のシム、MCP のシム、空サーバー、チャネルの刻印だけを持つ。codex の marketplace 定義はここを指す。
 
-codex を分けるのは、codex が hook の承認を、導入したディレクトリ全体の中身に結び付けるため（→ [codex の hook の承認](#codex-の-hook-の承認)）。claude・agy のファイルと同じディレクトリに置くと、claude の hook 定義を直すだけで codex の hook が止まる。シムと空サーバーは `plugins/<プラグイン名>/` を正とし、リポジトリの `codex/<プラグイン名>/` には置かない。`.app` へ同梱するときにビルドがコピーして、codex のディレクトリが完成する（→ [`.app` 同梱と実体化](#app-同梱と実体化)）。シンボリックリンクにしないのは、codex が導入のコピーにリンクを含めないため。
+codex を分けるのは、codex が hook の承認を、導入したディレクトリ全体の中身に結び付けるため（→ [codex の hook の承認](#codex-の-hook-の承認)）。claude・agy のファイルと同じディレクトリに置くと、claude の hook 定義を直すだけで codex の hook が止まる。この 2 つのシムと空サーバーは `plugins/<プラグイン名>/` を正とし、リポジトリの `codex/<プラグイン名>/` には置かない。`.app` へ同梱するときにビルドがコピーして、codex のディレクトリが完成する（→ [`.app` 同梱と実体化](#app-同梱と実体化)）。シンボリックリンクにしないのは、codex が導入のコピーにリンクを含めないため。
 
 ## チャネル別のプラグイン名
 
@@ -42,7 +42,7 @@ hook からシムを呼ぶ経路も CLI ごとに違う: claude / codex はそ�
 
 ## チャネル判定
 
-状態追跡のシムと MCP のシムは、どちらも**自分と同じチャネルのタブからの呼び出しにだけ応える**。プラグインのルートの `channel`（実体化時に Orbe が刻む、チャネルの bundle ID）とタブの `ORBE_BUNDLE_ID` を突き合わせ、食い違えば応えない（状態追跡は no-op、MCP は空サーバー）。dev / release の plugin は別枠として両方 enabled になり、CLI は有効な全 plugin の hook と MCP サーバーを全セッションで走らせるため。判定材料が片方でも欠けたら通す——状態追跡を黙って殺さない。刻印は 2 つのシムが共有する事実なので、片方の持ち物（`hooks/`）ではなくプラグインのルートに置く。ルートは 2 つ（`plugins/<name>/` と `codex/<name>/`）あり、実体化が両方の直下に同じ刻印を書く。codex と agy はそれぞれのプラグインのディレクトリだけをコピーして導入するが、刻印はその中にあるので届く（claude は実体化先をそのまま読む）。
+状態追跡のシムと確認のシムと MCP のシムは、どれも**自分と同じチャネルのタブからの呼び出しにだけ応える**。プラグインのルートの `channel`（実体化時に Orbe が刻む、チャネルの bundle ID）とタブの `ORBE_BUNDLE_ID` を突き合わせ、食い違えば応えない（状態追跡と確認は no-op、MCP は空サーバー）。dev / release の plugin は別枠として両方 enabled になり、CLI は有効な全 plugin の hook と MCP サーバーを全セッションで走らせるため。判定材料が片方でも欠けたら通す——状態追跡を黙って殺さない。刻印は、どのシムも使う事実なので、片方の持ち物（`hooks/`）ではなくプラグインのルートに置く。ルートは 2 つ（`plugins/<name>/` と `codex/<name>/`）あり、実体化が両方の直下に同じ刻印を書く。codex と agy はそれぞれのプラグインのディレクトリだけをコピーして導入するが、刻印はその中にあるので届く（claude は実体化先をそのまま読む）。
 
 ## デーモン経由の呼び出しの判定
 
@@ -97,13 +97,15 @@ CLI は、hook が終わるまで会話の処理を止めて待ち、時間を�
 | codex | 中断（`Interrupt`）は 1 秒（[資料](https://learn.chatgpt.com/docs/hooks.md)） |
 | agy | すべての hook に、hook 定義で 5 秒を指定している |
 
+claude の[確認に答える hook](notify.md#確認に答えるフック)（`PermissionRequest`）には、hook 定義で 24 時間を指定している。答えを待つ間、動き続けるため。指定しなければ 10 分で打ち切られる。打ち切られても、確認は Mac の画面に残る。
+
 ## `.app` 同梱と実体化
 
-`build-app.sh` が `app/agent-plugin/` と、状態報告 CLI `orbe-report`・MCP ブリッジ `orbe-mcp` をバンドルへ同梱する（実行ビット保持・binary は app 署名対象）。シムはこれらの binary を env 越しに `exec` する。同梱するとき、`plugins/<プラグイン名>/` の 2 つのシムと空サーバーを `codex/<プラグイン名>/` へコピーし、プラグイン名を dev チャネルの名前へ置き換える処理を両方のディレクトリに掛ける。同梱物は完成した配布物で、実体化はそれを安定パスへコピーして刻印を足すだけ。
+`build-app.sh` が `app/agent-plugin/` と、状態報告 CLI `orbe-report`・答えを待つ `orbe-request`・MCP ブリッジ `orbe-mcp` をバンドルへ同梱する（実行ビット保持・binary は app 署名対象）。シムはこれらの binary を env 越しに `exec` する。同梱するとき、`plugins/<プラグイン名>/` の状態追跡のシム・MCP のシム・空サーバーを `codex/<プラグイン名>/` へコピーし、プラグイン名を dev チャネルの名前へ置き換える処理を両方のディレクトリに掛ける。同梱物は完成した配布物で、実体化はそれを安定パスへコピーして刻印を足すだけ。
 
 Orbe は**起動ごとに**同梱パッケージを **state フォルダの下の安定パス**（[persistence](../platform/persistence.md)。常用なら Application Support 配下で、bundle id 由来なのでチャネルごとに別——[channel](../platform/channel.md)。テスト用に実体化先を差し替える seam を持つ）へ実体化する（tmp へコピー→原子的差し替え＝冪等・途中失敗でも既存を壊さない・実行ビット保持）。毎起動やり直すのは、claude が登録先ディレクトリをライブ参照するため——同梱が更新されても実体化が走らなければ古い定義が読まれ続ける。安定パスを使うのは `marketplace add` が記録する登録先が消えて dangling しないため（`.app` を消しても manifest は読める）。実体化のときチャネルの bundle ID（[channel](../platform/channel.md)）を 2 つのプラグインのルートの `channel` へ刻む。
 
-**隔離インスタンス（`ORBE_STATE_DIR`）は実体化も各 CLI への登録もしない**（下の入れ直しも初回オンボーディングもしない）。実体化を読むのは登録だけなので、登録しないなら実体化も要らない。登録は利用者の CLI の設定そのもの——claude の marketplace の登録先、codex / agy のコピー——を書き換え、検証のために起こした Orbe が利用者の agent の中身を差し替えてしまう。隔離インスタンスのタブの agent は、常用の Orbe が登録したプラグイン（hook・MCP のシム）で動き、シムが env 越しに exec する `orbe-report` / `orbe-mcp` は隔離インスタンスの `.app` のもの。
+**隔離インスタンス（`ORBE_STATE_DIR`）は実体化も各 CLI への登録もしない**（下の入れ直しも初回オンボーディングもしない）。実体化を読むのは登録だけなので、登録しないなら実体化も要らない。登録は利用者の CLI の設定そのもの——claude の marketplace の登録先、codex / agy のコピー——を書き換え、検証のために起こした Orbe が利用者の agent の中身を差し替えてしまう。隔離インスタンスのタブの agent は、常用の Orbe が登録したプラグイン（hook・MCP のシム）で動き、シムが exec する `orbe-report` / `orbe-request` / `orbe-mcp` は隔離インスタンスの `.app` のもの。
 
 オンボーディング完了後の無音登録は**CLI ごとに未登録または中身の指紋が変わったときだけ**走らせる: 最後に登録できた実体化済みパッケージの指紋（全ファイルの相対パスと中身から作る SHA-256）を CLI ごとに覚え、CLI 検出（[launch](launch.md#検出と利用可能集合)）で見つかった CLI のうち未記録または今回実体化した中身の指紋と違うものだけを対象に `install.sh` を無音でバックグラウンド実行する。オンボーディング後に新しく導入された CLI は、アプリ起動時または起動パレットの再走査で検出された時点で未記録としてその CLI だけが登録され、既に同じ指紋で登録済みの CLI は走らない。無音登録はバックグラウンドで非同期に走り、タブや起動パレットからの CLI 起動は登録の完了を待たない。再検出の直後にそのまま起動した初回セッションには登録が間に合わないことがある。codex / agy は自分のコピーを読むので、パッケージの中身が変わったときは入れ直さなければ更新が届かない。名前も刻印もパッケージの中にあるので、チャネルの違いも指紋の違いに含まれる。指紋はパッケージ全体から作るので、claude・agy のファイルだけが変わっても codex は入れ直されるが、codex 専用のディレクトリの中身が同じなら codex の hook の承認は保たれる。成功した CLI ごとに指紋を更新し、失敗した CLI は同じ起動中には繰り返さず次回起動でその CLI だけを再試行する。CLI 別の指紋記録をまだ持たない利用者は、検出された各 CLI が未記録として一度そろえられる。
 

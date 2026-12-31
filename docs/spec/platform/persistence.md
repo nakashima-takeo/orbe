@@ -10,13 +10,13 @@ updated: 2026-12-31
 
 保存先は `~/Library/Application Support/<bundle-id>/` 直下。`<bundle-id>` はビルドチャネルごとに異なるため（[channel](channel.md)）、dev（Orbe Dev）と release は state を共有しない。環境変数 `ORBE_STATE_DIR`（非空）を設定するとその dir 直下へ移る——検証用の隔離インスタンス用途で、tab-ids.json・settings.json・ハーネス会話 DB のフォルダ `harness/conversations/`・ハーネス設定 DB のフォルダ `harness/config/`・ハーネス管理導入 ACP アダプタの非 DB フォルダ `harness/adapters/`（会話 DB・設定 DB の退避対象外。`<種別>/versions/<UUID>/` に不変世代を配置し `<種別>/current.json` の `renameat` で切り替え、稼働中は旧世代を保持して非稼働時に参照外世代を回収する → [agent/harness](../agent/harness.md#acp-アダプタの解決と公式-registry-管理)）・GitHub から取得したハーネスのプラグインの非 DB フォルダ `harness/plugins/`（`<識別子>/<コミット>/` に版を置き、設定 DB が指す版だけを使う。設定 DB の退避とは別に残り、参照の無い版は回収する → [agent/harness](../agent/harness.md#プラグインの登録取得更新)）・[直前の指示と最後の応答](../agent/last-exchange.md)の DB のフォルダ `last-exchanges/`・ジョブの DB と成果物のフォルダ `jobs/`・gui.conf・取り込んだ通知音の `sounds/`・[整形表示](../editor/rendered.md#整形の中身)の読み込みの規則をコンパイルした `rendered-rules/`・[ほかのデバイスからの接続](../control/remote.md)の remote-access.json と remote-requests.json・[制御 API](../control/api.md) の control.sock・端末ホストの host.sock と report.sock・エージェントプラグインの実体化先（[plugin-package](../agent/plugin-package.md)）も同じ dir に同居する。[Home](workspace.md#home) のフォルダも隔離時だけはこの dir の `home/` に置く（通常起動では state の外のホームディレクトリ直下）。テスト用にファイル位置を差し替える seam を持つ。
 
-`ORBE_STATE_DIR` は、先頭の `~/` をホームディレクトリに展開し、相対パスは作業ディレクトリを基準に解決する。[`orb` と `orbe-mcp` の接続先](../control/cli.md#文脈解決)にも同じ規則を使う。
+`ORBE_STATE_DIR` は、先頭の `~/` をホームディレクトリに展開し、相対パスは作業ディレクトリを基準に解決する。[`orb`・`orbe-mcp`・`orbe-request` の接続先](../control/cli.md#文脈解決)にも同じ規則を使う。
 
 ## state ディレクトリの専有
 
 1 つの state ディレクトリを使う GUI プロセスは同時に 1 つに保つ。2 つの Orbe が同じ state を使うと、JSON は後から書いた側の内容で丸ごと置き換わって構成が失われ、control.sock は後から起動した側のものになって、先に起動した Orbe に `orb`・MCP が届かなくなる。起動の経路（Finder・`open -n`・実行ファイルの直接起動）によらず防ぐために、守る対象である state ディレクトリそのものを専有する。
 
-- 専有は state に触れる最初の処理より前に取り、プロセスの終了まで持つ。チャネルや `ORBE_STATE_DIR` で state ディレクトリが分かれていれば、互いに妨げず同時に起動できる。`orb`・`orbe-mcp` は control.sock、`orbe-report` は端末ホストの `report.sock` 越しに操作するだけなので専有しない。
+- 専有は state に触れる最初の処理より前に取り、プロセスの終了まで持つ。チャネルや `ORBE_STATE_DIR` で state ディレクトリが分かれていれば、互いに妨げず同時に起動できる。`orb`・`orbe-mcp` は control.sock、`orbe-report` は端末ホストの `report.sock`、`orbe-request` はその両方を通して操作するだけなので専有しない。
 - 別の Orbe が専有中の場合、起動した Orbe は state に書き込まずに終了する。画面を開く起動（通常起動と承認モード）では、ロックファイルのプロセス番号で専有中の Orbe を特定できた場合に限り、その[画面を開いて](../terminal/core.md#画面を閉じる開く)前面に出す。`--background` を付けた起動と[無人モード](channel.md#隔離起動)では、何もせずに終了する。画面を開かない起動が、利用者の閉じた画面を開かないようにするため。ログイン項目としての起動は、専有を取った後でなければ見分けられないので、画面を開く起動として扱う（→ [ログイン時の起動](login-item.md#ログインでの起動の見分け方)）。
 - 専有は OS のロックで持ち、プロセスが消えれば OS が外す。強制終了の後も次の起動を妨げない。ロックは子プロセスへ引き継がないので、Orbe が起動したプロセスが Orbe より長く残っても変わらない。
 - ロックが使えないとき（ロックファイルを作れない・ファイルシステムがロックに対応しないなど）は、ログを残して専有なしで起動を続ける。端末ホストも専有を取れなければ端末は起動しないが、エディターとハーネスは使え、端末が起動しない理由も画面に出せるため。
@@ -57,7 +57,7 @@ updated: 2026-12-31
 
 起動時に、[端末ホストで動いている端末の一覧](../terminal/host-connection.md#動いている端末の一覧)とタブを突き合わせ、動いているシェルをタブに戻す。前の Orbe を終了していれば、一覧は空になる。一覧が届くまで、シェルは 1 つも起動しない——シェルが続いているタブで、同じ会話をもう 1 つ起こさないため。選んでいるタブの画面の部品だけを先に作り、打鍵を[待たせる](../terminal/core.md#画面が戻るまでの入力と読み取り)。端末ホストを使えないと決まったときも、つながるまでシェルを起動しない。このときの打鍵は[受けない](../terminal/core.md#端末の状態)。
 
-タブの番号・workspace の ID・cwd・ジョブのタブか・エージェントセッションとその報告・[claude の実行の段階](../agent/notify.md#claude-の実行と応答の終わり)は、端末ごとに[端末ホストへ預けてある](../terminal/host.md#画面側から預かる値)。預けるのは、起動を頼むとき・つなぎ直したとき・エージェントの状態が変わるたび。起動の応答を待たずに預けるので、タブを開いた直後に落ちても、元の workspace に戻る。デバウンスを待たないので、`workspaces.json` より新しい。
+タブの番号・workspace の ID・cwd・ジョブのタブか・エージェントセッションとその報告・[claude の実行の段階](../agent/notify.md#claude-の実行と応答の終わり)・[出ている確認](../agent/notify.md#出ている確認)は、端末ごとに[端末ホストへ預けてある](../terminal/host.md#画面側から預かる値)。預けるのは、起動を頼むとき・つなぎ直したとき・エージェントの状態か出ている確認が変わるたび。起動の応答を待たずに預けるので、タブを開いた直後に落ちても、元の workspace に戻る。デバウンスを待たないので、`workspaces.json` より新しい。
 
 | 一覧の端末 | 扱い |
 |---|---|
@@ -74,7 +74,7 @@ updated: 2026-12-31
 - **動いているシェルのタブの番号が変わるのは、同じ番号を預けた端末が 2 つあるか、起動を始めたタブと番号が重なったときだけ。** 後から照合した方が新しい番号になり、そのシェルの `ORBE_TAB` は、元の番号のタブを指し続ける。シェルを起こし直すまで、[補完](../palette/completion.md)と、宛先を省いた [`orb`](../control/cli.md) は、元の番号のタブに届く。
 - **タブを足しても、選択は変えない。** 何も選んでいない workspace でだけ、足したタブを選ぶ。
 - **[制御 API](../control/api.md) と[ジョブ](jobs.md#orbe-を起動したとき)は、照合が済み、つなぎ直した端末がすべて[追いついて](../terminal/core.md#動いている端末へのつなぎ直し)から始める。** 先に始めると、作業中のエージェントを、古い状態のまま空いているとみなすため。つなぎ直せなかった端末・終わった端末・閉じたタブは待たない。追いつかない端末があっても、一覧が届いてから 10 秒で始める。端末ホストを使えないときは、使えないと決まった時点で始める。応答が無いだけでは、使えないと決めずに待つ。先に始めると、シェルが動いている作業場を片付けるおそれがあるため。端末ホストの応答が戻るか、利用者が[「強制終了して開き直す」](../terminal/core.md#端末の状態)を押して、一覧が届くと始まる。
-- **預ける値が[上限](../terminal/host-connection.md#接続と端末)を超えたら、収まるまで削る。** まず agy の質問の問いと選択肢を除き、足りなければ、報告の文章を短くし、それでも足りなければ、報告・cwd・エージェントセッションの順に除く。
+- **預ける値が[上限](../terminal/host-connection.md#接続と端末)を超えたら、収まるまで削る。** まず agy の質問の問いと選択肢を除き、足りなければ、報告の文章を短くし、それでも足りなければ、報告・出ている確認・cwd・エージェントセッションの順に除く。
 
 #### 預ける値の形
 
@@ -103,6 +103,10 @@ JSON のオブジェクト。正本は `KeptTab.swift` の `WireKeptTab`。**公
 | `report.turn.question` | 答えを待っている質問文（`text`・`source`・`questions`） | 質問文は無いものとする |
 | `report.turn.endedAt` | ターンが終わった時刻 | ターンは終わっていないものとする |
 | `notifiedWorking` | claude が[作業中と通知している](../agent/notify.md#claude-の実行と応答の終わり)なら `true`。`report` が無くても付く | 作業中とは通知されていないものとする。次に claude が通知するまで、状態を hook の報告だけで決める |
+| `requests` | claude の[出ている確認](../agent/notify.md#出ている確認)。確認か、待ちの文言か、hook の報告による待ちがあるときに付く。`report` が無くても付く | 確認は出ていないものとする |
+| `requests.raised` | 出ている確認の並び。1 つに、CLI 名（`agent`）・[始まりの報告](../terminal/host-connection.md#報告の形)の確認（`request`）・終わりを通知で知れるか（`endsWithNotice`）を持つ | 読めない確認だけを除く。`endsWithNotice` が無ければ、通知では知れない |
+| `requests.notice` | claude が通知した、今の待ちの文言 | 文言は無いものとする |
+| `requests.wait` | hook が報告した待ちの、会話の ID（`sessionId`）・始まりの時刻（`since`）・対応する確認があったか（`hasRequest`） | hook の報告による待ちは無いものとする |
 
 - 時刻は、[エージェントの報告](../terminal/host-connection.md#報告の形)と同じく、1970 年からの秒。
 - **項目ごとに読み、使えない項目だけを、表のとおりに扱う。** 知らない項目は無視する。どの場合も、タブは戻す。

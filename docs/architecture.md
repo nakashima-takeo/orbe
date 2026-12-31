@@ -6,7 +6,7 @@ updated: 2026-12-31
 
 # 全体構成
 
-Orbe は GUI 本体 1 つ・端末ホスト 1 つ・端末ホストを起動するプロセス 1 つ・CLI 3 つの計 6 実行体からなる（ほかに配布しない dev CLI が 1 つ）。すべてルートの SwiftPM パッケージ（`Package.swift`）からビルドされ、Xcode プロジェクトは持たない。個々の仕様は [spec/](spec/README.md)、ビルド手順は [guides/build.md](guides/build.md) が持つ。
+Orbe は GUI 本体 1 つ・端末ホスト 1 つ・端末ホストを起動するプロセス 1 つ・CLI 4 つの計 7 実行体からなる（ほかに配布しない dev CLI が 1 つ）。すべてルートの SwiftPM パッケージ（`Package.swift`）からビルドされ、Xcode プロジェクトは持たない。個々の仕様は [spec/](spec/README.md)、ビルド手順は [guides/build.md](guides/build.md) が持つ。
 
 ## 実行体と接続
 
@@ -23,6 +23,8 @@ flowchart LR
     HOST["端末ホスト<br>（.app 同梱の別のアプリ・タブのシェルを動かす）<br>host.sock / report.sock"]
     app <-->|シェルの入出力・状態の報告・動いている端末の一覧| HOST
     REP["orbe-report<br>（.app 同梱・agent hook が exec）"] -->|状態の報告| HOST
+    REQ["orbe-request<br>（.app 同梱・claude の hook が exec）"] -->|確認の始まり| HOST
+    REQ -->|確認の中身と答え| CS
     app --- STATE[("state dir<br>workspaces.json / settings.json<br>app-state.json / gui.conf")]
 ```
 
@@ -32,11 +34,12 @@ flowchart LR
 | `OrbeTerminalHost.app` | 画面を持たずに、タブのシェルを動かし続ける端末ホスト。実行ファイルは `orbe-terminal-host` | GhosttyVt・OrbeTerminalHost（AppKit 非依存） | [terminal/host-process](spec/terminal/host-process.md) |
 | `orbe-terminal-host-launcher` | Orbe に代わって端末ホストを起動し、プロセス番号を返して終わる | AppKit | 同上 |
 | `orb` | Orbe 自身を操作する CLI（config / ws / tab / agent / session / harness / wait / job / calendar） | Foundation・OrbeJobCore | [control/cli](spec/control/cli.md) |
-| `orbe-report` | エージェント CLI の hook から、端末ホストへ状態を報告 | Foundation・OrbeTerminalWire | [agent/notify](spec/agent/notify.md) |
+| `orbe-report` | エージェント CLI の hook から、端末ホストへ状態を報告 | Foundation・OrbeAgentHook | [agent/notify](spec/agent/notify.md) |
+| `orbe-request` | claude の確認（質問・許可・計画の承認）に、登録したデバイスが答えるのを待つ hook | Foundation・OrbeAgentHook・OrbeControlClient | 同上 |
 | `orbe-mcp` | MCP（stdio）を制御チャネルへ転送するブリッジ | Foundation・OrbeJobCore | [control/api](spec/control/api.md) |
 | `orbe-sound` | 通知音の制作ループ CLI（dev 専用・`.app` 非同梱・制御チャネルに繋がない） | Foundation・OrbeSound | [agent/sound](spec/agent/sound.md) |
 
-GUI 本体・`orb`・`orbe-mcp`・`orbe-report`・端末ホストは `OrbePaths`（`Sources/OrbePaths/`）を共有する。state dir とソケットの解決規則を 1 箇所に閉じ、同じチャネルでビルドされた GUI と CLI が必ず同じ socket を見ることを構造で保証する薄い土台で、state dir を専有するファイルのロックと、`control.sock` の所有プロセス ID の記録・読取も持つ。`orb`・`orbe-mcp` は、制御チャネルへつなぐ `OrbeControlClient`（`Sources/OrbeControlClient/`）を共有する。送信前に[接続先を照合し](spec/control/api.md#トランスポート)、1 つの要求を 1 つの接続で送って応答の 1 行を受け取り、接続が切れてもプロセスは終わらず、理由を返す。JSON の中身は扱わない。端末ホストを起動するプロセス・`orbe-report`・`orbe-mcp`・GUI 本体は、動いているプロセスの情報を読む `OrbeProcess`（`Sources/OrbeProcess/`）を共有する。起動引数と環境変数の読み取りと、hook や MCP サーバーを起動した CLI の見分けを 1 箇所に置く。`orb` と `orbe-mcp` は、ジョブの値を `OrbeJobCore` の `JSONValue` で読み書きし、小数を書き換えずに渡す。GUI 本体と `orbe-sound` は `OrbeSound`（`Sources/OrbeSound/`）を共有し、通知音は両者で同じ合成定義から鳴る。
+GUI 本体・`orb`・`orbe-mcp`・`orbe-report`・`orbe-request`・端末ホストは `OrbePaths`（`Sources/OrbePaths/`）を共有する。state dir とソケットの解決規則を 1 箇所に閉じ、同じチャネルでビルドされた GUI と CLI が必ず同じ socket を見ることを構造で保証する薄い土台で、state dir を専有するファイルのロックと、`control.sock` の所有プロセス ID の記録・読取も持つ。`orb`・`orbe-mcp`・`orbe-request` は、制御チャネルへつなぐ `OrbeControlClient`（`Sources/OrbeControlClient/`）を共有する。送信前に[接続先を照合し](spec/control/api.md#トランスポート)、1 つの要求を 1 つの接続で送って応答の 1 行を受け取り、接続が切れてもプロセスは終わらず、理由を返す。JSON の中身は扱わない。`orbe-report` と `orbe-request` は、hook の入力の読み取りと `report.sock` への書き込みを `OrbeAgentHook`（`Sources/OrbeAgentHook/`）で共有する。端末ホストを起動するプロセス・`orbe-report`・`orbe-mcp`・GUI 本体は、動いているプロセスの情報を読む `OrbeProcess`（`Sources/OrbeProcess/`）を共有する。起動引数と環境変数の読み取りと、hook や MCP サーバーを起動した CLI の見分けを 1 箇所に置く。`orb` と `orbe-mcp` は、ジョブの値を `OrbeJobCore` の `JSONValue` で読み書きし、小数を書き換えずに渡す。GUI 本体と `orbe-sound` は `OrbeSound`（`Sources/OrbeSound/`）を共有し、通知音は両者で同じ合成定義から鳴る。
 
 端末ホストは、Orbe の通常の終了と一緒に終わる。[更新のための終了](spec/platform/update.md#更新のための終了)のときと、Orbe だけが落ちたときは、シェルを動かしたまま残り、次に開いた Orbe がつなぎ直す。Orbe の起動は、次の順に進む。
 
@@ -88,6 +91,7 @@ Sources/
     DesignSystem/        トークン・パレット・共有コンポーネント（正は design/）
   OrbePaths/             state dir と各ソケット（control.sock・host.sock・report.sock）の解決、control.sock の所有プロセス ID の記録・読取、state dir・端末ホストの専有の共有土台（Foundation のみ）
   OrbeControlClient/     control.sock への接続・送信前の接続先の照合・1 往復（JSON を扱わない。Foundation・os のみ）
+  OrbeAgentHook/         エージェント CLI の hook の入力の読み取りと、端末ホストへの報告（OrbeSessionLog・OrbeTerminalWire を使う。AppKit 非依存）
   OrbeProcess/           動いているプロセスの情報（親・制御端末の有無・起動引数・環境変数）の読み取りと、CLI からの呼び出しの判定（Foundation のみ）
   OrbeJobCore/           ジョブの定義の検証・条件式の評価・予定の計算・実行の進み方の計算（今の時刻・画面・保存・外部プロセスに触れない。Foundation のみ）
   OrbeTerminalCore/      画面側と端末ホストの両方が使う値の型（起動の内容・端末の番号と設定・シェルの終了。Foundation のみ）
@@ -99,6 +103,7 @@ Sources/
   orbe-cli/              orb 実行ターゲット
   orbe-mcp/              MCP ブリッジ実行ターゲット
   orbe-report/           状態報告実行ターゲット
+  orbe-request/          claude の確認への答えを待つ実行ターゲット
   orbe-terminal-host/    端末ホストの実行ターゲット（起動の引数の解釈と、終了の要求の受け取り。AppKit 非依存）
   orbe-terminal-host-launcher/  端末ホストを起動するプロセスの実行ターゲット
   orbe-sound/            通知音の制作ループ CLI（dev 専用・非同梱）

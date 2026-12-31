@@ -11,6 +11,7 @@ Orbe は、作業場所の準備・エージェントの起動・状態確認を
 | 全体像（実行体・制御チャネル・モジュール構成） | [architecture.md](architecture.md) |
 | 機能ごとの現状仕様 | [spec/](spec/README.md)（下に目次） |
 | ビルド手順 | [guides/build.md](guides/build.md) |
+| claude の版が上がったときの確かめ方 | [guides/claude-requests.md](guides/claude-requests.md) |
 | 外観の思想・トークン | [design/design-system.md](design/design-system.md)（機械可読ミラー [design/tokens.json](design/tokens.json)） |
 | テストの種類と方針 | [testing/test-architecture.md](testing/test-architecture.md) |
 | テスト基盤の導入メモ | [testing/test-setup.md](testing/test-setup.md) |
