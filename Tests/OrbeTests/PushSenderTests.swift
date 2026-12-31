@@ -121,7 +121,13 @@ final class PushSenderTests: OrbeTestCase {
     push.awaitRecord { $0.sent == [first] }
     XCTAssertEqual(push.push?.lastSentAt, RemoteTimestamp(RemoteMac.date))
 
-    push.restart()
+    let since = try XCTUnwrap(tabs[1].agentStatus).stateChangedAt
+    push.reopen()
+    clearAgentState(tabs[1])
+    pumpMain(until: { session.attention.list.count == 0 }, "前提: つなぎ直す前のタブは、一覧に無い")
+    nextTurn()
+    setReportedState(tabs[1], "waiting", at: since)
+    push.start()
     try push.connect(phone)
     setReportedState(tabs[2], "waiting")
     XCTAssertEqual(try tabId(of: push.sent(2).last), tabs[2].id, "同じ待ちを、もう 1 度送った")
@@ -138,14 +144,13 @@ final class PushSenderTests: OrbeTestCase {
     setReportedState(tabs[1], "waiting")
     pumpMain(until: { session.attention.list.count == 1 }, "一覧に載らない")
     nextTurn()
-    XCTAssertEqual(push.apple.sent.count, 0)
     try push.keys.delete()
     push.mac.access.setEnabled(true)
     nextTurn()
-    nextTurn()
-    XCTAssertEqual(push.apple.sent.count, 0)
-    try push.keys.importKey(from: PushKeyTests.keyFile())
-    XCTAssertEqual(try tabId(of: push.sent(1).last), tabs[1].id)
+    try push.keys.importKey(from: PushKeyTests.keyFile("AuthKey_ZZ99ZZ99ZZ.p8"))
+    let sent = try XCTUnwrap(push.sent(1).last)
+    XCTAssertEqual(try tabId(of: sent), tabs[1].id)
+    XCTAssertEqual(try sent.keyId(), "ZZ99ZZ99ZZ", "オフの間か、鍵が無い間に送った")
   }
 
   func testNothingIsPushedWithoutTheTeam() throws {
@@ -156,8 +161,21 @@ final class PushSenderTests: OrbeTestCase {
     setReportedState(tabs[1], "waiting")
     pumpMain(until: { session.attention.list.count == 1 }, "一覧に載らない")
     nextTurn()
-    nextTurn()
-    XCTAssertEqual(withoutTeam.apple.sent.count, 0)
+    withoutTeam.stop()
+
+    let withTeam = try PushFixture(session)
+    addTeardownBlock { @MainActor in withTeam.stop() }
+    _ = try withTeam.register()
+    XCTAssertEqual(try tabId(of: withTeam.sent(1).last), tabs[1].id)
+    XCTAssertEqual(withoutTeam.apple.sent.count, 0, "チームが無いのに送った")
+  }
+
+  func testAnAppFromTheStoreIsPushedThroughTheProductionServer() throws {
+    try push.connect(phone, environment: .production)
+    setReportedState(tabs[1], "waiting")
+    XCTAssertEqual(
+      push.sent(1).last?.request.url?.absoluteString,
+      "https://api.push.apple.com/3/device/a1b2c3")
   }
 
   func testTheLargestNoticeFitsInOneNotification() throws {

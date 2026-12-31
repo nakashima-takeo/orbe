@@ -99,12 +99,13 @@ final class PushFixture {
     mac.stop()
   }
 
-  func restart() {
+  func reopen() {
     stop()
     mac = RemoteMac(id: .success(macId), directory: directory)
     sender = PushSender(session: session, access: mac.access, keys: keys, teamId: teamId)
-    sender.start()
   }
+
+  func start() { sender.start() }
 
   func register() throws -> RemoteDevice {
     let device = try mac.register()
@@ -112,8 +113,11 @@ final class PushFixture {
     return device
   }
 
-  func connect(_ device: RemoteDevice, token: String = "a1b2c3") throws {
-    try mac.signIn(device).accepts("register_push", device.pushDestination(token))
+  func connect(
+    _ device: RemoteDevice, token: String = "a1b2c3",
+    environment: PushDestination.Environment = .development
+  ) throws {
+    try mac.signIn(device).accepts("register_push", device.pushDestination(token, environment))
   }
 
   var push: PushRegistration? { mac.access.devices.first?.push }
