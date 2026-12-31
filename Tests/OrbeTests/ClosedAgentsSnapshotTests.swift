@@ -9,7 +9,7 @@ final class ClosedAgentsSnapshotTests: OrbeTestCase {
 
   private func event(
     _ id: String, at seconds: TimeInterval, closed: SessionEvent.CloseOrigin? = nil,
-    rootPath: String = "/repo", title: String? = nil
+    rootPath: String = "/repo", cwd: String? = nil, title: String? = nil
   ) -> SessionEvent {
     guard let agent = SessionEvent.Agent(command: "claude", sessionId: id) else {
       preconditionFailure("unsafe fixture sessionId: \(id)")
@@ -17,7 +17,7 @@ final class ClosedAgentsSnapshotTests: OrbeTestCase {
     return SessionEvent(
       ts: base.addingTimeInterval(seconds),
       kind: closed.map { .closed(origin: $0, reason: nil, title: title) } ?? .opened,
-      workspace: .init(name: "ws", rootPath: rootPath), cwd: rootPath + "/src/\(id)",
+      workspace: .init(name: "ws", rootPath: rootPath), cwd: cwd ?? rootPath + "/src/\(id)",
       agent: agent)
   }
 
@@ -25,7 +25,7 @@ final class ClosedAgentsSnapshotTests: OrbeTestCase {
     let events = [
       event("a", at: 0), event("b", at: 0), event("other", at: 0, rootPath: "/elsewhere"),
       event("a", at: 10, closed: .process, title: "deploy-api"),
-      event("b", at: 12, closed: .process),
+      event("b", at: 12, closed: .process, cwd: "/repo/"),
       event("other", at: 13, closed: .process, rootPath: "/elsewhere"),
       event("c", at: 0), event("c", at: 100, closed: .gesture, title: "release notes"),
       event("live", at: 0),
@@ -42,6 +42,8 @@ final class ClosedAgentsSnapshotTests: OrbeTestCase {
     XCTAssertEqual(
       closed.map(\.heading), ["release notes", "Terminal", "deploy-api"],
       "記録を読めなければ、閉じた時点のタイトルを見出しにする")
+    XCTAssertEqual(
+      closed.map(\.folderName), ["c", nil, "a"], "フォルダーは、cwd が workspace のルートと違う会話だけに出す")
     XCTAssertEqual(
       items(present: ["b"], rootPath: "/repo").map(\.anchorKey), ["terminal:c", "terminal:a"],
       "present は除く")

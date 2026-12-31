@@ -1,6 +1,7 @@
 import AppKit
 import OrbeSessionLog
 import OrbeTerminalWire
+import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
@@ -96,7 +97,7 @@ final class WindowControllerClosedAgentsTests: OrbeTestCase {
     XCTAssertTrue(wc.current.tabs[0].activated, "選択して起こす")
   }
 
-  func testOpenPaletteFollowsATabThatCloses() throws {
+  func testPaletteFollowsATabThatClosesAndRecordsWrittenAfterwards() throws {
     let wc = try restore()
     let opened = try XCTUnwrap(wc.session.openTab(workspaceIndex: 0, cwd: "/tmp"))
     let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
@@ -104,11 +105,31 @@ final class WindowControllerClosedAgentsTests: OrbeTestCase {
     wc.showClosedAgentsPalette()
     let palette = try XCTUnwrap(wc.model.closedAgentsPalette)
     XCTAssertTrue(palette.rows.isEmpty, "前提: 生きている同一性は出ない")
+    let roots = try XCTUnwrap(AgentRecordRoots.override)
+    func write(_ row: String, to record: URL) throws {
+      try FileManager.default.createDirectory(
+        at: record.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try Data(row.utf8).write(to: record)
+    }
+    try write(
+      #"{"display":"頼みごと","timestamp":1790000000000,"sessionId":"m-1"}"#,
+      to: roots.claudeHistoryURL)
 
     wc.session.closeTab(tab, origin: .process)
     wc.flushChrome()
 
     XCTAssertEqual(wc.presentedOverlay, .closedAgentsPalette, "開いたまま")
     XCTAssertEqual(palette.rows.map(\.item.anchorKey), ["terminal:m-1"], "閉じた分が一覧に増える")
+    pumpMain(
+      until: { palette.rows.map(\.item.heading) == ["頼みごと"] }, "前提: 閉じたときの読み取りが終わる")
+
+    wc.dismissPalette()
+    try write(
+      #"{"type":"ai-title","aiTitle":"会話名","sessionId":"m-1"}"#,
+      to: roots.claudeProjectsDir.appendingPathComponent("-tmp/m-1.jsonl"))
+    wc.showClosedAgentsPalette()
+    pumpMain(
+      until: { wc.model.closedAgentsPalette?.rows.map(\.item.heading) == ["会話名"] },
+      "開き直した一覧に、閉じた後に付いた会話名が届く")
   }
 }

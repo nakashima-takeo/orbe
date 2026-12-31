@@ -35,13 +35,18 @@ final class ClosedAgentsPaletteTests: OrbeTestCase {
   func testRowsAreFlatWithTitleAsLabelAndEnterRestoresOnlyTheSelectedOne() {
     let (m, restored) = model([
       item("c", at: 100, title: "release notes"),
-      item("b", at: 12), item("a", at: 10),
+      item("b", at: 12, title: "deploy api"), item("a", at: 10, title: "deploy web"),
     ])
-    XCTAssertEqual(m.render.rows.map(\.label), ["release notes", "Terminal", "Terminal"])
+    XCTAssertEqual(m.render.rows.map(\.label), ["release notes", "deploy api", "deploy web"])
 
-    m.render.selected = 1
+    m.render.selected = 2
     m.activate()
-    XCTAssertEqual(restored(), ["terminal:b"], "↵ は選んだ 1 件だけ")
+    XCTAssertEqual(restored(), ["terminal:a"], "↵ は選んだ 1 件だけ")
+
+    m.render.query = "deploy"
+    m.render.onQueryChange()
+    m.activate()
+    XCTAssertEqual(restored(), ["terminal:a", "terminal:b"], "絞り込んだ後の ↵ は、残った先頭の 1 件")
   }
 
   func testSelectionFollowsTheSessionWhenNewerRowsArriveOrOthersLeave() {
