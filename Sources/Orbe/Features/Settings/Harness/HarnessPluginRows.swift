@@ -33,7 +33,6 @@ enum HarnessPluginRows {
 
   static func buildList(_ input: ListInput) -> Built<ListRowKind> {
     let l10n = input.l10n
-    let view = input.view
     var built = Built<ListRowKind>()
     if let message = input.errorMessage
       ?? (input.config.isAvailable ? nil : l10n.string(.settingsHarnessDbUnavailable))

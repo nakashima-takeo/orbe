@@ -7,7 +7,8 @@ extension HarnessConfigStore {
     registeredPlugins.first { $0.id == id }
   }
 
-  func saveRegisteredPlugin(_ plugin: HarnessRegisteredPlugin) throws {
+  @discardableResult
+  func saveRegisteredPlugin(_ plugin: HarnessRegisteredPlugin) throws -> HarnessRegisteredPlugin {
     let database = try requireDatabase()
     guard HarnessIdentifier.isValidPluginName(plugin.id) else {
       throw HarnessConfigStoreError.invalidPluginName(plugin.id)
@@ -27,6 +28,7 @@ extension HarnessConfigStore {
       extensionState.registeredPlugins.append(stored)
     }
     notifyChange(.pluginRegistration)
+    return stored
   }
 
   @discardableResult

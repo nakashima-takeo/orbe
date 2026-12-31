@@ -122,9 +122,10 @@ final class HarnessPluginCoordinator {
     lastChecks[id] = Check(at: Date(), error: error)
   }
 
-  func save(_ plugin: HarnessRegisteredPlugin) throws {
+  @discardableResult
+  func save(_ plugin: HarnessRegisteredPlugin) throws -> HarnessRegisteredPlugin {
     do {
-      try configStore.saveRegisteredPlugin(plugin)
+      return try configStore.saveRegisteredPlugin(plugin)
     } catch {
       throw HarnessPluginError.normalized(error)
     }

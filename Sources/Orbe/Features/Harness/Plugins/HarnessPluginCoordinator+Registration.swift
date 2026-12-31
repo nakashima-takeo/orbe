@@ -236,11 +236,8 @@ extension HarnessPluginCoordinator {
     let id = HarnessPluginNaming.identifier(from: candidates, isTaken: ids.contains)
     try place(id)
     let now = Date()
-    try save(HarnessRegisteredPlugin(id: id, source: source, registeredAt: now, updatedAt: now))
-    guard let registered = configStore.registeredPlugin(id) else {
-      throw HarnessPluginError.notRegistered(id)
-    }
-    return registered
+    return try save(
+      HarnessRegisteredPlugin(id: id, source: source, registeredAt: now, updatedAt: now))
   }
 
   nonisolated private static func verifiedManifestName(
