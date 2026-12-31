@@ -8,7 +8,7 @@ updated: 2026-12-31
 
 アプリを再起動しても作業の構成——workspace・タブ・cwd・エージェントセッション——が戻るための永続層。
 
-保存先は `~/Library/Application Support/<bundle-id>/` 直下。`<bundle-id>` はビルドチャネルごとに異なるため（[channel](channel.md)）、dev（Orbe Dev）と release は state を共有しない。環境変数 `ORBE_STATE_DIR`（非空）を設定するとその dir 直下へ移る——検証用の隔離インスタンス用途で、tab-ids.json・settings.json・ハーネス会話 DB のフォルダ `harness/conversations/`・ハーネス設定 DB のフォルダ `harness/config/`・ハーネス管理導入 ACP アダプタの非 DB フォルダ `harness/adapters/`（会話 DB・設定 DB の退避対象外。`<種別>/versions/<UUID>/` に不変世代を配置し `<種別>/current.json` の `renameat` で切り替え、稼働中は旧世代を保持して非稼働時に参照外世代を回収する → [agent/harness](../agent/harness.md#acp-アダプタの解決と公式-registry-管理)）・GitHub から取得したハーネスのプラグインの非 DB フォルダ `harness/plugins/`（`<識別子>/<コミット>/` に版を置き、設定 DB が指す版だけを使う。設定 DB の退避とは別に残り、参照の無い版は回収する → [agent/harness](../agent/harness.md#プラグインの登録取得更新)）・ジョブの DB と成果物のフォルダ `jobs/`・gui.conf・取り込んだ通知音の `sounds/`・[整形表示](../editor/rendered.md#整形の中身)の読み込みの規則をコンパイルした `rendered-rules/`・[制御 API](../control/api.md) の control.sock・端末ホストの host.sock と report.sock・エージェントプラグインの実体化先（[plugin-package](../agent/plugin-package.md)）も同じ dir に同居する。[Home](workspace.md#home) のフォルダも隔離時だけはこの dir の `home/` に置く（通常起動では state の外のホームディレクトリ直下）。テスト用にファイル位置を差し替える seam を持つ。
+保存先は `~/Library/Application Support/<bundle-id>/` 直下。`<bundle-id>` はビルドチャネルごとに異なるため（[channel](channel.md)）、dev（Orbe Dev）と release は state を共有しない。環境変数 `ORBE_STATE_DIR`（非空）を設定するとその dir 直下へ移る——検証用の隔離インスタンス用途で、tab-ids.json・settings.json・ハーネス会話 DB のフォルダ `harness/conversations/`・ハーネス設定 DB のフォルダ `harness/config/`・ハーネス管理導入 ACP アダプタの非 DB フォルダ `harness/adapters/`（会話 DB・設定 DB の退避対象外。`<種別>/versions/<UUID>/` に不変世代を配置し `<種別>/current.json` の `renameat` で切り替え、稼働中は旧世代を保持して非稼働時に参照外世代を回収する → [agent/harness](../agent/harness.md#acp-アダプタの解決と公式-registry-管理)）・GitHub から取得したハーネスのプラグインの非 DB フォルダ `harness/plugins/`（`<識別子>/<コミット>/` に版を置き、設定 DB が指す版だけを使う。設定 DB の退避とは別に残り、参照の無い版は回収する → [agent/harness](../agent/harness.md#プラグインの登録取得更新)）・ジョブの DB と成果物のフォルダ `jobs/`・gui.conf・取り込んだ通知音の `sounds/`・[整形表示](../editor/rendered.md#整形の中身)の読み込みの規則をコンパイルした `rendered-rules/`・[ほかのデバイスからの接続](../control/remote.md)の remote-access.json・[制御 API](../control/api.md) の control.sock・端末ホストの host.sock と report.sock・エージェントプラグインの実体化先（[plugin-package](../agent/plugin-package.md)）も同じ dir に同居する。[Home](workspace.md#home) のフォルダも隔離時だけはこの dir の `home/` に置く（通常起動では state の外のホームディレクトリ直下）。テスト用にファイル位置を差し替える seam を持つ。
 
 `ORBE_STATE_DIR` は、先頭の `~/` をホームディレクトリに展開し、相対パスは作業ディレクトリを基準に解決する。[`orb` と `orbe-mcp` の接続先](../control/cli.md#文脈解決)にも同じ規則を使う。
 
@@ -233,3 +233,12 @@ workspace の未設定項目はグローバル設定を継承し、両方で未�
 - **パスとコマンド**　`worktree-dir` は[パステンプレート](../palette/worktree.md)の規則を満たす場合に保持する。`agent-command-*` と `harness-adapter-command-*` は前後の ASCII スペースを除去し、同期の字句検査を通過した値を保持する。読出時に `/bin/sh -n` は実行しない。
 
 camelCase 形式のグローバル設定は、設定全体を復号できた場合に同じ規則で正規化する。version 2 / 3 の workspace 上書きは、camelCase 部分（全体の復号成功時に正規化）と kebab-case 部分（キー単位で復号・正規化）を、重複時は kebab-case 側を優先して重ねる。移行時の camelCase 側の `theme` は候補外なら `auto` とする。
+
+## remote-access.json
+
+[ほかのデバイスからの接続](../control/remote.md)の、Mac の ID・オンとオフ・ポート・登録したデバイス（名前・公開鍵・その登録の Mac の秘密鍵・登録した時刻・最後に接続した時刻）を持つ。
+
+- **`settings.json` に入れない。** 設定の値は制御 API から書き換えられるため。
+- **自分だけが読み書きできるファイル（0600）にする。** 初めからその権限で作った一時ファイルに書いてから、リネームする。
+- **保存した Mac の ID が今の Mac の ID と違えば、ファイルを消し、登録が無い状態から始める。** state ディレクトリを別の Mac にコピーしたときに、元の Mac の登録で接続を受けないようにするため。Mac の ID を計算できないときは、ファイルに触れず、待ち受けもしない。
+- 読めない中身は、登録が無いものとして扱い、次の保存で書き換える。
