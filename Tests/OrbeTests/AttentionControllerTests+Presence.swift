@@ -57,6 +57,19 @@ extension AttentionControllerTests {
     XCTAssertEqual(shown.agentState, "idle")
   }
 
+  @MainActor func testOperatingTheWindowReadsTheCompletionOfTheVisibleTab() throws {
+    let wc = openWindowWithTwoTabs()
+    let shown = wc.current.tabs[0]
+    user.pass(5)
+    setReportedState(shown, "done")
+    wc.session.attention.refresh()
+
+    NSApp.sendEvent(.key("a", []))
+    XCTAssertEqual(shown.agentState, "done", "ウィンドウの外の操作で、読んだことにした")
+    NSApp.sendEvent(.mouse(.otherMouseDown, at: .zero, in: wc.window))
+    XCTAssertEqual(shown.agentState, "idle", "ウィンドウを操作しても、完了が残る")
+  }
+
   @MainActor func testLeavingAVisibleTabReadsItOnlyWhenTheUserOperatedAfterTheCompletion() throws {
     let session = startWithTwoTabs()
     let (first, second) = (session.current.tabs[0], session.current.tabs[1])

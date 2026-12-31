@@ -27,7 +27,10 @@ extension AttentionController {
     waits.first.map(showTransient)
   }
 
+  var awaitsOperation: Bool { !missedNotices.isEmpty || visibleTab?.agentState == "done" }
+
   func userOperated() {
+    visibleTab?.consumeDoneState()
     guard visibility.isKey, !visibility.isFullScreen else { return }
     if let shownPill {
       missedNotices.removeAll { $0 == shownPill.jobNotice }

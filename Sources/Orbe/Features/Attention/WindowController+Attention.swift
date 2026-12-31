@@ -5,8 +5,7 @@ extension WindowController {
     if model.overlay == .attentionPalette {
       model.attentionPalette?.setRows(attentionStore.rows)
     }
-    userOperationMonitor.isActive =
-      !session.attention.missedNotices.isEmpty || visibleTab?.agentState == "done"
+    userOperationMonitor.isActive = session.attention.awaitsOperation
   }
 
   func toggleAttentionPalette() {
