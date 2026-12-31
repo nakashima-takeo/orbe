@@ -7,18 +7,20 @@ extension HarnessHub {
     guard !trimmed.isEmpty else { return }
     store?.appendInputHistory(cwd: cwd, text: text)
 
-    if let slash = HarnessSlashInput(trimmed) {
-      if slash.name == "model" {
-        handleSlashModel(argument: slash.argument)
-        return
-      }
-      if HarnessIdentifier.isValidSkillName(slash.name),
-        case .available(let skill) = contextProvider.resolveSkill(name: slash.name)
-      {
-        return send(HarnessMessages.humanSkill(shown: text, skill: skill, args: slash.argument))
-      }
+    if let slash = HarnessSlashInput(trimmed), slash.name == "model" {
+      return handleSlashModel(argument: slash.argument)
     }
-    send(HarnessMessages.humanMessage(text))
+    send(utterance(text))
+  }
+
+  func utterance(_ text: String) -> HarnessDelivery {
+    if let slash = HarnessSlashInput(text.trimmingCharacters(in: .whitespacesAndNewlines)),
+      HarnessIdentifier.isValidSkillName(slash.name),
+      case .available(let skill) = contextProvider.resolveSkill(name: slash.name)
+    {
+      return HarnessMessages.humanSkill(shown: text, skill: skill, args: slash.argument)
+    }
+    return HarnessMessages.humanMessage(text)
   }
 
   func send(_ delivery: HarnessDelivery) {

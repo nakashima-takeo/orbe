@@ -69,7 +69,7 @@ final class HarnessSession {
   var kind: HarnessAgentKind
   weak var parent: HarnessSession?
   let agentIdentity: HarnessAgentIdentity?
-  let transcript: HarnessTranscript
+  private(set) var transcript: HarnessTranscript
   let autoFallbackDisabled: Bool
   var recoveryWait: HarnessSessionRecoveryWait?
   var fallbackCycle = FallbackCycleLedger()
@@ -304,6 +304,16 @@ final class HarnessSession {
     let last = transcript.finalMessage()
     if !last.isEmpty { parts.append(last) }
     return parts.joined(separator: "\n\n")
+  }
+
+  func restoreHistory(_ entries: [HarnessEntry]) {
+    transcript = HarnessTranscript(restored: entries)
+    waits.removeAll()
+    heldReports.removeAll()
+    inbox.removeAll()
+    for delivery in entries.undeliveredForNextTurn {
+      enqueueRestored(delivery: delivery)
+    }
   }
 
   func appendCommitted(_ entry: HarnessEntry) {

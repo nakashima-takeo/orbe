@@ -128,7 +128,7 @@ enum HarnessMessages {
     let text = "[Orbe] 質問 \(questionId) に対する利用者からの回答です。\n\(body)"
     return HarnessDelivery(
       kind: .userAnswer,
-      summary: "質問 \(questionId) の回答",
+      summary: userAnswerSummary(questionId: questionId),
       shown: body,
       text: text
     )
@@ -334,5 +334,22 @@ enum HarnessMessages {
 
   private static func summarize(_ raw: String) -> String {
     HarnessTextSanitizer.sanitizeTitle(raw, limit: summaryLimit)
+  }
+}
+
+extension HarnessMessages {
+  private static func userAnswerSummary(questionId: String) -> String {
+    "質問 \(questionId) の回答"
+  }
+
+  static func isAnswer(_ delivery: HarnessDelivery, to wait: HarnessWait) -> Bool {
+    switch (wait, delivery.kind) {
+    case (.child(let id), .childDone), (.child(let id), .childFailed):
+      extractLeadingSessionId(from: delivery.summary) == id
+    case (.user(let questionId), .userAnswer):
+      delivery.summary == userAnswerSummary(questionId: questionId)
+    default:
+      false
+    }
   }
 }

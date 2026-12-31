@@ -222,7 +222,8 @@ final class HarnessTabBody {
       }
     case .recoveredInput(let deliveries):
       if !acceptUndelivered(deliveries) { stash.add(undelivered: deliveries) }
-    case .entriesAppended, .pendingChanged, .liveProgressChanged, .contextUsageChanged:
+    case .entriesAppended, .historyTruncated, .pendingChanged, .liveProgressChanged,
+      .contextUsageChanged:
       onChange?(.hubEvent(event))
     }
   }

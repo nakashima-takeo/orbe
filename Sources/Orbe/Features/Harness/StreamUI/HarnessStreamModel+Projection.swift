@@ -83,6 +83,9 @@ extension HarnessStreamModel {
       guard sessionId == activeDisplayedSessionId else { return }
       rebuildCommittedForDisplayedSession()
       autoScrollToBottomIfPinned(in: sessionId)
+    case .historyTruncated(let sessionId, _):
+      guard sessionId == activeDisplayedSessionId else { return }
+      rebuildCommittedForDisplayedSession()
     case .pendingChanged(let sessionId):
       guard sessionId == activeDisplayedSessionId else { return }
       let changed = rebuildPendingForDisplayedSession()

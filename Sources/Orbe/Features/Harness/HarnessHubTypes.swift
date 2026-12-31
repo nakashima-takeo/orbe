@@ -123,6 +123,7 @@ enum HarnessHubEvent: Equatable {
   case titleChanged(String)
   case fatal(String)
   case recoveredInput([HarnessDelivery])
+  case historyTruncated(sessionId: String, count: Int)
 }
 
 enum HarnessModelSwitchOrigin: Equatable, Sendable {

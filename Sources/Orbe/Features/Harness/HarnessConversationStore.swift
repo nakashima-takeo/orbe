@@ -329,6 +329,9 @@ extension HarnessConversationStore {
         approvalPolicy: batch.approvalPolicy, origin: batch.origin
       ))
     if batch.clearClosure { try database.markOpened(id: canonicalId) }
+    for sessionId in batch.removedSessionIds {
+      try database.deleteSession(conversationId: canonicalId, sessionId: sessionId)
+    }
     for session in orderedSessions {
       try writeSessionSyncItem(
         session, conversationId: canonicalId, updatedAt: batch.updatedAt, into: database)
@@ -356,6 +359,10 @@ extension HarnessConversationStore {
       else {
         throw HarnessStoreError.invalidSyncBatch("子セッション \(session.id) の seq が親以下です。")
       }
+    }
+    if session.discardsFollowingEntries {
+      try database.deleteEntries(
+        conversationId: conversationId, sessionId: session.id, from: session.startSeq)
     }
     let nextSeq = try database.nextEntrySeq(conversationId: conversationId, sessionId: session.id)
     guard session.startSeq == nextSeq else {

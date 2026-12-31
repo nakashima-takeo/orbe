@@ -79,6 +79,8 @@ final class HarnessHub: HarnessSessionHost {
   let groupTracker = HarnessGroupTracker()
 
   var writtenCounts: [String: Int] = [:]
+  var truncatedSessionIds: Set<String> = []
+  var removedSessionIds: Set<String> = []
   var lastLiveProgressById: [String: HarnessSessionLiveProgress] = [:]
   var recorderAttached: Bool
   var pendingClearClosure = false
@@ -162,6 +164,11 @@ final class HarnessHub: HarnessSessionHost {
     updatedAt = HarnessConversationPersistence.storedInstant(Date())
     flushDatabaseIfReady()
     notify(.titleChanged(title))
+  }
+
+  func clearTitle(derivedFrom shown: String) {
+    guard title == HarnessMessages.conversationTitle(from: shown) else { return }
+    title = ""
   }
 
   func answer(inquiryId: String, with answer: HarnessInquiryAnswer) throws {
@@ -329,6 +336,7 @@ extension HarnessHub {
           agentSessionId: agentSessionId,
           autoFallbackDisabled: session.autoFallbackDisabled,
           startSeq: written,
+          discardsFollowingEntries: truncatedSessionIds.contains(session.id),
           newEntries: newEntries
         )
       )
@@ -345,10 +353,13 @@ extension HarnessHub {
       clearClosure: pendingClearClosure,
       approvalPolicy: approvalPolicy,
       origin: origin,
-      sessions: syncItems
+      sessions: syncItems,
+      removedSessionIds: removedSessionIds
     )
     if store.syncConversation(batch, isFinal: isFinal) {
       pendingClearClosure = false
+      truncatedSessionIds = []
+      removedSessionIds = []
       for item in syncItems {
         writtenCounts[item.id] = item.startSeq + item.newEntries.count
       }

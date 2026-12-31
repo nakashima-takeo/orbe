@@ -13,6 +13,7 @@ extension HarnessConversationStore {
     let agentSessionId: String
     let autoFallbackDisabled: Bool
     let startSeq: Int
+    let discardsFollowingEntries: Bool
     let newEntries: [HarnessEntry]
 
     init(
@@ -27,6 +28,7 @@ extension HarnessConversationStore {
       agentSessionId: String,
       autoFallbackDisabled: Bool = false,
       startSeq: Int,
+      discardsFollowingEntries: Bool = false,
       newEntries: [HarnessEntry]
     ) {
       self.id = id
@@ -40,6 +42,7 @@ extension HarnessConversationStore {
       self.agentSessionId = agentSessionId
       self.autoFallbackDisabled = autoFallbackDisabled
       self.startSeq = startSeq
+      self.discardsFollowingEntries = discardsFollowingEntries
       self.newEntries = newEntries
     }
   }
@@ -56,5 +59,6 @@ extension HarnessConversationStore {
     var approvalPolicy: HarnessApprovalPolicy = .auto
     var origin: HarnessConversationOrigin = .manual
     let sessions: [SessionSyncItem]
+    var removedSessionIds: Set<String> = []
   }
 }
