@@ -8,6 +8,7 @@ final class SessionController {
   let settingsStore = SettingsStore()
   let agentLauncher = AgentLauncher()
   let sessionLog = AgentSessionLog()
+  let lastExchanges = LastExchangeStore()
   private(set) lazy var sessionTitleTracker = makeSessionTitleTracker()
   var lastEmittedTitles: [Int: String] = [:]
   let localization = LocalizationStore(

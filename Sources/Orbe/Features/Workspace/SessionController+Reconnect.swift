@@ -40,6 +40,9 @@ extension SessionController {
     let selectedId = activeTab?.id
     for (terminal, kept) in listed { reconnect(to: terminal, keptAs: kept) }
     closedBeforeConnecting = []
+    if harnessRuntime.areSavedTabsKnown {
+      lastExchanges.removeAll(except: store.terminalConversations)
+    }
     if isRemainingHost { discardInputsForEndedShells() }
     renumberWaitingTabs(avoiding: Set(running.map(\.id.rawValue)))
     startWaitingTabs()
