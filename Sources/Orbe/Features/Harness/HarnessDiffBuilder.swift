@@ -6,6 +6,13 @@ enum HarnessDiffRow: Equatable, Sendable {
   case added(lineNumber: Int, text: String)
   case removed(lineNumber: Int, text: String)
   case hunkSeparator(skippedLines: Int)
+
+  var lineText: String? {
+    switch self {
+    case .added(_, let text), .removed(_, let text), .context(_, let text): text
+    case .hunkSeparator: nil
+    }
+  }
 }
 
 struct HarnessDiffResult: Equatable, Sendable {
@@ -13,6 +20,7 @@ struct HarnessDiffResult: Equatable, Sendable {
   let addedCount: Int
   let removedCount: Int
   let truncatedRowCount: Int
+  let hasTruncatedLine: Bool
   let isInputTooLarge: Bool
 
   init(
@@ -20,12 +28,14 @@ struct HarnessDiffResult: Equatable, Sendable {
     addedCount: Int,
     removedCount: Int,
     truncatedRowCount: Int,
+    hasTruncatedLine: Bool = false,
     isInputTooLarge: Bool = false
   ) {
     self.rows = rows
     self.addedCount = addedCount
     self.removedCount = removedCount
     self.truncatedRowCount = truncatedRowCount
+    self.hasTruncatedLine = hasTruncatedLine
     self.isInputTooLarge = isInputTooLarge
   }
 
@@ -90,38 +100,74 @@ enum HarnessDiffBuilder {
 
   private struct RowCollector {
     let maxRows: Int
-    var rows: [HarnessDiffRow] = []
-    var truncatedCount = 0
+    var remainingBytes: Int
+    private(set) var rows: [HarnessDiffRow] = []
+    private(set) var truncatedCount = 0
+    private(set) var hasTruncatedLine = false
 
-    mutating func append(_ makeRow: () -> HarnessDiffRow) {
-      if rows.count < maxRows {
-        rows.append(makeRow())
-      } else {
-        truncatedCount += 1
-      }
+    init(maxRows: Int, maxBytes: Int) {
+      self.maxRows = maxRows
+      remainingBytes = maxBytes
     }
+
+    mutating func append(line: String, as makeRow: (String) -> HarnessDiffRow) {
+      guard hasRoomForRow else {
+        truncatedCount += 1
+        return
+      }
+      let display = HarnessDiffBuilder.displayLine(line)
+      let bytes = display.text.utf8.count
+      guard bytes <= remainingBytes else {
+        truncatedCount += 1
+        return
+      }
+      remainingBytes -= bytes
+      hasTruncatedLine = hasTruncatedLine || display.isTruncated
+      rows.append(makeRow(display.text))
+    }
+
+    mutating func appendSeparator(skippedLines: Int) {
+      guard hasRoomForRow else {
+        truncatedCount += 1
+        return
+      }
+      rows.append(.hunkSeparator(skippedLines: skippedLines))
+    }
+
+    func result(addedCount: Int, removedCount: Int) -> HarnessDiffResult {
+      HarnessDiffResult(
+        rows: rows, addedCount: addedCount, removedCount: removedCount,
+        truncatedRowCount: truncatedCount, hasTruncatedLine: hasTruncatedLine)
+    }
+
+    private var hasRoomForRow: Bool { truncatedCount == 0 && rows.count < maxRows }
   }
 
   static func build(
     oldText: String?,
     newText: String,
     contextLines: Int = defaultContextLines,
-    maxDisplayRows: Int = defaultMaxDisplayRows
+    maxDisplayRows: Int = defaultMaxDisplayRows,
+    maxBytes: Int = .max,
+    requiresExactChanges: Bool = false
   ) -> HarnessDiffResult {
-    let safeContext = max(0, contextLines)
-    let safeMaxRows = max(0, maxDisplayRows)
-
     if HarnessDiffMetrics.isInputTooLarge(oldText: oldText, newText: newText) {
       return .inputTooLarge
     }
 
+    var collector = RowCollector(maxRows: max(0, maxDisplayRows), maxBytes: max(0, maxBytes))
     guard let old = oldText else {
-      return buildNewFile(newText: newText, maxDisplayRows: safeMaxRows)
+      return buildNewFile(newText: newText, into: &collector)
     }
     if old.utf8.elementsEqual(newText.utf8) { return .empty }
 
-    let hunks = LineDiff.hunks(
-      base: old, current: TextRope(newText), limit: .edits(HarnessDiffMetrics.editLimit))
+    let current = TextRope(newText)
+    let limit = LineDiff.Limit.edits(HarnessDiffMetrics.editLimit)
+    guard
+      let hunks = requiresExactChanges
+        ? LineDiff.exactHunks(base: old, current: current, limit: limit)
+        : LineDiff.hunks(base: old, current: current, limit: limit)
+    else { return .inputTooLarge }
     guard !hunks.isEmpty else { return .empty }
 
     let totalAdded = hunks.reduce(0) { $0 + $1.newCount }
@@ -129,65 +175,53 @@ enum HarnessDiffBuilder {
     let ctx = LinesContext(
       oldLines: splitLines(old),
       newLines: splitLines(newText),
-      contextLines: safeContext,
+      contextLines: max(0, contextLines),
       hasTrailingSentinel: old.utf8.last == 0x0A || newText.utf8.last == 0x0A
     )
 
-    var collector = RowCollector(maxRows: safeMaxRows)
     assembleRows(hunks: hunks, context: ctx, into: &collector)
-    return HarnessDiffResult(
-      rows: collector.rows,
-      addedCount: totalAdded,
-      removedCount: totalRemoved,
-      truncatedRowCount: collector.truncatedCount
-    )
+    return collector.result(addedCount: totalAdded, removedCount: totalRemoved)
   }
 
-  static func sanitizeDiffLine(_ raw: String, maxScalars: Int = maxLineScalars) -> String {
-    guard !raw.isEmpty else { return "" }
+  private static func displayLine(_ raw: String) -> (text: String, isTruncated: Bool) {
+    guard !raw.isEmpty else { return ("", false) }
     var output = String.UnicodeScalarView()
-    output.reserveCapacity(min(raw.utf8.count, maxScalars))
+    output.reserveCapacity(min(raw.utf8.count, maxLineScalars))
     var emitted = 0
     for scalar in raw.unicodeScalars {
       if HarnessTextSanitizer.isHiddenOrSpoofingScalar(scalar, mode: .multilineStrict) {
         let escaped = HarnessTextSanitizer.formatEscapedScalar(scalar)
         let length = escaped.unicodeScalars.count
-        if emitted + length > maxScalars {
+        if emitted + length > maxLineScalars {
           output.append("…")
-          break
+          return (String(output), true)
         }
         output.append(contentsOf: escaped.unicodeScalars)
         emitted += length
       } else {
-        if emitted >= maxScalars {
+        if emitted >= maxLineScalars {
           output.append("…")
-          break
+          return (String(output), true)
         }
         output.append(scalar)
         emitted += 1
       }
     }
-    return String(output)
+    return (String(output), false)
   }
 
-  private static func buildNewFile(newText: String, maxDisplayRows: Int) -> HarnessDiffResult {
+  private static func buildNewFile(
+    newText: String, into collector: inout RowCollector
+  ) -> HarnessDiffResult {
     guard !newText.isEmpty else { return .empty }
     var lines = splitLines(newText)
     if newText.utf8.last == 0x0A, lines.last?.isEmpty == true {
       lines.removeLast()
     }
-    let displayCount = min(lines.count, maxDisplayRows)
-    var rows: [HarnessDiffRow] = []
-    rows.reserveCapacity(displayCount)
-    for idx in 0..<displayCount {
-      rows.append(.added(lineNumber: idx + 1, text: sanitizeDiffLine(lines[idx])))
+    for (index, line) in lines.enumerated() {
+      collector.append(line: line) { .added(lineNumber: index + 1, text: $0) }
     }
-    return HarnessDiffResult(
-      rows: rows,
-      addedCount: lines.count,
-      removedCount: 0,
-      truncatedRowCount: lines.count - displayCount
-    )
+    return collector.result(addedCount: lines.count, removedCount: 0)
   }
 
   private static func assembleRows(
@@ -218,13 +252,13 @@ enum HarnessDiffBuilder {
       }
 
       for oldIdx in oldRange where context.oldLines.indices.contains(oldIdx) {
-        collector.append {
-          .removed(lineNumber: oldIdx + 1, text: sanitizeDiffLine(context.oldLines[oldIdx]))
+        collector.append(line: context.oldLines[oldIdx]) {
+          .removed(lineNumber: oldIdx + 1, text: $0)
         }
       }
       for newIdx in newRange where context.newLines.indices.contains(newIdx) {
-        collector.append {
-          .added(lineNumber: newIdx + 1, text: sanitizeDiffLine(context.newLines[newIdx]))
+        collector.append(line: context.newLines[newIdx]) {
+          .added(lineNumber: newIdx + 1, text: $0)
         }
       }
       prevOldEnd = oldRange.upperBound
@@ -259,7 +293,7 @@ enum HarnessDiffBuilder {
       appendContext(
         oldStart: prevEnd.old, newStart: prevEnd.new, count: margin,
         context: context, into: &collector)
-      collector.append { .hunkSeparator(skippedLines: gap - margin * 2) }
+      collector.appendSeparator(skippedLines: gap - margin * 2)
       appendContext(
         oldStart: nextStart.old - margin, newStart: nextStart.new - margin, count: margin,
         context: context, into: &collector
@@ -287,8 +321,8 @@ enum HarnessDiffBuilder {
       {
         continue
       }
-      collector.append {
-        .context(lineNumber: newIdx + 1, text: sanitizeDiffLine(context.newLines[newIdx]))
+      collector.append(line: context.newLines[newIdx]) {
+        .context(lineNumber: newIdx + 1, text: $0)
       }
     }
   }

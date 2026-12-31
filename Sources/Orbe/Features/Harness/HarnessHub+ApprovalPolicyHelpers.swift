@@ -254,7 +254,7 @@ extension HarnessHub {
     excludingSessionIds: Set<String> = []
   ) -> [(HarnessInquiryQueue.DrainedPermission, HarnessACPPermissionOutcome)] {
     let drained = inquiryQueue.drainResolvablePermissions(
-      excludingSessionIds: excludingSessionIds
+      excludingSessionIds: excludingSessionIds, ending: .answered
     ) { options in
       Self.selectAutoApproveOption(from: options)?.optionId
     }

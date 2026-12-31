@@ -239,7 +239,21 @@ extension JobRunner {
   }
 }
 
+struct ConversationHeldByJob {
+  let hub: HarnessHub
+  let outermostRun: JobRun
+}
+
 extension JobRunner {
+  var conversationsAwaitingAnswers: [ConversationHeldByJob] {
+    conversations.compactMap { running in
+      guard running.end == nil, running.policies.interaction != .fail, let hub = running.hub,
+        let run = runs[running.address.run]
+      else { return nil }
+      return ConversationHeldByJob(hub: hub, outermostRun: runs.callers(of: run).last ?? run)
+    }
+  }
+
   func stopConversation(_ address: StepAddress) {
     guard let running = conversations.first(where: { $0.address == address }) else { return }
     settle(running, succeeded: false, "stopped")

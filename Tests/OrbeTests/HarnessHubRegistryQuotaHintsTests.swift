@@ -250,7 +250,8 @@ final class HarnessHubRegistryQuotaHintsTests: OrbeTestCase {
     let script = try makeHintACPAdapterScript()
 
     let runningHub = try openHub(in: registry, script: script, args: ["Opus 4.6"])
-    try openHub(in: registry, script: script, args: ["Haiku 4.5"]).prepareShutdown()
+    try openHub(in: registry, script: script, args: ["Haiku 4.5"]).prepareShutdown(
+      inquiryEnding: .closed)
     let nonReadyPreferred = try HarnessHub.makeNew(Support.makeOptions(kind: .claude))
     nonReadyPreferred.rootSession.latestModelChoice = claudeDefaultChoice("Sonnet 4.6")
     func preferredHint() -> String? {
@@ -264,12 +265,12 @@ final class HarnessHubRegistryQuotaHintsTests: OrbeTestCase {
     XCTAssertEqual(preferredHint(), "Opus 5.5")
     nonReadyPreferred.clearVerifiedModelChoice(for: .claude)
     XCTAssertEqual(preferredHint(), "Opus 4.6")
-    runningHub.prepareShutdown()
+    runningHub.prepareShutdown(inquiryEnding: .closed)
     XCTAssertNil(registry.liveModelChoice(for: .claude))
     XCTAssertEqual(preferredHint(), "Haiku 4.5")
     nonReadyPreferred.recordModelChoice(
       claudeDefaultChoice("Opus 5.5"), for: .claude, isRecoveryVerification: true)
-    nonReadyPreferred.prepareShutdown()
+    nonReadyPreferred.prepareShutdown(inquiryEnding: .closed)
     XCTAssertEqual(preferredHint(), "Haiku 4.5")
   }
 }

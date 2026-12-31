@@ -73,6 +73,21 @@ extension DesignGallerySnapshotTests {
         makeModel: { DesignSceneFixtures.harnessInquiryPermissionModel() }
       ),
       dir: dir)
+    let permissionModels: [(name: String, makeModel: () -> HarnessStreamModel)] = [
+      ("command", { DesignSceneFixtures.harnessCommandPermissionModel() }),
+      (
+        "command_note",
+        { DesignSceneFixtures.harnessCommandPermissionModel(note: "ストリームのテストを実行する") }
+      ),
+      ("large_diff", { DesignSceneFixtures.harnessLargeDiffPermissionModel() }),
+    ]
+    for (name, makeModel) in permissionModels {
+      try writeInteractiveHarnessPair(
+        InteractiveHarnessShot(
+          name: "harness_inquiry_permission_\(name).png", size: size, focus: .dock,
+          makeModel: makeModel),
+        dir: dir)
+    }
     try renderHarnessSlashSnapshots(size: size, dir: dir)
 
     try writeInteractiveHarnessPair(

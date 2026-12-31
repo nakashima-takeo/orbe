@@ -1,23 +1,6 @@
 import Foundation
 
 extension HarnessTextSanitizer {
-  static let maxPermissionContentItems = 16
-  static let maxPermissionContentBytes = 64 * 1024
-  static let maxPermissionRawInputBytes = 16 * 1024
-
-  struct SanitizedPreviewText {
-    let text: String
-    let bytes: Int
-    let truncated: Bool
-  }
-
-  struct SanitizedDiff {
-    let item: HarnessACPToolContent
-    let usedBytes: Int
-    let bodyTruncated: Bool
-    let pathTruncated: Bool
-  }
-
   static func sanitizePermissionOptions(
     _ options: [HarnessACPPermissionOption]
   ) -> [HarnessACPPermissionOption] {
@@ -30,62 +13,13 @@ extension HarnessTextSanitizer {
     }
   }
 
-  static func sanitizePermissionContent(
-    _ items: [HarnessACPToolContent]?
-  ) -> (items: [HarnessACPToolContent], truncated: Bool) {
-    guard let items, !items.isEmpty else { return ([], false) }
-    var result: [HarnessACPToolContent] = []
-    var remaining = maxPermissionContentBytes
-    var pathTruncated = false
-
-    for item in items {
-      guard result.count < maxPermissionContentItems, remaining > 0 else {
-        return (result, true)
-      }
-      switch item {
-      case .text(let raw):
-        let safe = sanitizeMultilinePreview(raw, maxBytes: remaining)
-        if safe.text.isEmpty, safe.truncated {
-          return (result, true)
-        }
-        remaining -= safe.bytes
-        result.append(.text(safe.text))
-        if safe.truncated { return (result, true) }
-      case .diff(let path, let oldText, let newText):
-        guard
-          let diff = sanitizePermissionDiff(
-            path: path, oldText: oldText, newText: newText, remaining: remaining)
-        else {
-          return (result, true)
-        }
-        remaining -= diff.usedBytes
-        result.append(diff.item)
-        if diff.pathTruncated { pathTruncated = true }
-        if diff.bodyTruncated { return (result, true) }
-      }
-    }
-    return (result, pathTruncated)
-  }
-
-  static func formatPermissionRawInput(
-    _ value: HarnessJSONValue?
-  ) -> (text: String?, truncated: Bool) {
-    guard let value else { return (nil, false) }
-    var writer = BoundedJSONWriter(maxBytes: maxPermissionRawInputBytes)
+  static func formatJSONPreview(_ value: HarnessJSONValue, maxBytes: Int) -> HarnessPermissionText {
+    var writer = BoundedJSONWriter(maxBytes: maxBytes)
     writer.writeValue(value, indent: 0)
-    return (writer.buffer, writer.truncated)
+    return HarnessPermissionText(text: writer.buffer, isTruncated: writer.truncated)
   }
 
-  private static func sanitizeMultilinePreview(
-    _ raw: String,
-    maxBytes: Int
-  ) -> SanitizedPreviewText {
-    guard !raw.isEmpty else {
-      return SanitizedPreviewText(text: "", bytes: 0, truncated: false)
-    }
-    guard maxBytes > 0 else {
-      return SanitizedPreviewText(text: "", bytes: 0, truncated: true)
-    }
+  static func sanitizeMultilinePreview(_ raw: String, maxBytes: Int) -> HarnessPermissionText {
     let scalars = raw.unicodeScalars
     var index = scalars.startIndex
     var output = String.UnicodeScalarView()
@@ -95,12 +29,7 @@ extension HarnessTextSanitizer {
       let scalar = scalars[index]
       let next = scalars.index(after: index)
       if scalar == "\r", next < scalars.endIndex, scalars[next] == "\n" {
-        index = scalars.index(after: next)
-        guard usedBytes + 1 <= maxBytes else {
-          return SanitizedPreviewText(text: String(output), bytes: usedBytes, truncated: true)
-        }
-        output.append("\n")
-        usedBytes += 1
+        index = next
         continue
       }
       index = next
@@ -108,10 +37,10 @@ extension HarnessTextSanitizer {
         appendStrictMultilineScalar(
           scalar, maxBytes: maxBytes, output: &output, usedBytes: &usedBytes)
       else {
-        return SanitizedPreviewText(text: String(output), bytes: usedBytes, truncated: true)
+        return HarnessPermissionText(text: String(output), isTruncated: true)
       }
     }
-    return SanitizedPreviewText(text: String(output), bytes: usedBytes, truncated: false)
+    return HarnessPermissionText(text: String(output), isTruncated: false)
   }
 
   private static func appendStrictMultilineScalar(

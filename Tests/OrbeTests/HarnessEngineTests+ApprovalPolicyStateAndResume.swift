@@ -74,7 +74,7 @@ extension HarnessEngineTests {
     XCTAssertEqual(hub.approvalPolicySwitchBlocker, .switching)
 
     observedDuringShutdown.removeAll()
-    hub.prepareShutdown()
+    hub.prepareShutdown(inquiryEnding: .closed)
     XCTAssertFalse(hub.isApprovalPolicySwitching, "prepareShutdown 同期直後に切替中フラグが落ちる")
     XCTAssertEqual(hub.approvalPolicySwitchBlocker, .closing)
     XCTAssertEqual(

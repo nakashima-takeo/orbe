@@ -54,7 +54,7 @@ struct PaletteCard: View {
           combinedBodyView(customBody, maxHeight: customBodyMaxHeight)
         } else if let customBody = model.customBody, customBodyMaxHeight > 0 {
           customBodyOnlyView(customBody, maxHeight: customBodyMaxHeight)
-        } else if !model.rows.isEmpty, listMaxHeight > 0 {
+        } else if !scrolledRows.isEmpty, listMaxHeight > 0 {
           ScrollViewReader { proxy in
             ScrollView { rowStackView }
               .frame(maxHeight: listMaxHeight)
@@ -63,6 +63,14 @@ struct PaletteCard: View {
               .modifier(rowScroll(proxy, maxHeight: listMaxHeight))
               .padding(Self.listPadding)
           }
+        }
+
+        if let pinned = model.pinnedRowIndex {
+          VStack(alignment: .leading, spacing: 0) {
+            divider
+            rowView(pinned, model.rows[pinned]).padding(Self.listPadding)
+          }
+          .background(chromeProbe)
         }
 
         if !model.hint.isEmpty || !model.hintKeys.isEmpty {
@@ -251,9 +259,13 @@ struct PaletteCard: View {
       }
   }
 
+  private var scrolledRows: ArraySlice<PaletteModel.RowItem> {
+    model.rows.prefix(model.pinnedRowIndex ?? model.rows.count)
+  }
+
   var rowStackView: some View {
     VStack(spacing: 0) {
-      ForEach(Array(model.rows.enumerated()), id: \.offset) { i, row in
+      ForEach(Array(scrolledRows.enumerated()), id: \.offset) { i, row in
         rowView(i, row)
           .id(i)
       }
