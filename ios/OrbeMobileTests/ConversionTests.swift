@@ -131,6 +131,44 @@ struct ConversionTests {
             ])))
   }
 
+  struct PlanMaterials {
+    let materials: [Wire.Material]
+    var omitted = 0
+    let isTruncated: Bool
+  }
+
+  @Test(
+    "計画を省略したと示すのは、本文が切れたときと、本文のほかに出していない材料があるときだけ",
+    arguments: [
+      PlanMaterials(
+        materials: [.init(kind: "text", text: "# 計画", truncated: false)], isTruncated: false),
+      PlanMaterials(
+        materials: [.init(kind: "text", text: "# 計画", truncated: true)], isTruncated: true),
+      PlanMaterials(
+        materials: [.init(kind: "text", text: "# 計画", truncated: false)], omitted: 1,
+        isTruncated: true),
+      PlanMaterials(
+        materials: [
+          .init(kind: "text", text: "# 計画", truncated: false),
+          .init(kind: "command", text: "ls", truncated: false),
+        ], isTruncated: true),
+      PlanMaterials(materials: [], isTruncated: true),
+    ])
+  func planOmission(plan: PlanMaterials) {
+    let arguments = Wire.Material(
+      kind: "arguments", text: "{\"plan\":\"# 計画\"}", truncated: true)
+    let content = RequestContent(
+      Wire(
+        requestId: "a", cwd: "/tmp", planTitle: "# 計画", materials: plan.materials + [arguments],
+        omittedMaterials: plan.omitted, choices: []))
+    #expect(
+      content
+        == .plan(
+          Plan(
+            folder: "/tmp", body: Excerpt(text: "# 計画", isTruncated: plan.isTruncated),
+            choices: [])))
+  }
+
   @Test("質問は、作業フォルダーを残し、見出しが無ければ番号を付け、答えは質問の順に、選択肢と文で渡す") func questions() {
     let options = [Wire.Option(optionId: "0", label: "A", description: nil)]
     let questions = ["方式", nil].enumerated().map { index, header in

@@ -31,12 +31,19 @@ extension Plan {
     _ content: RemoteRequestContent, _ materials: [Material], omitted: Int, _ choices: [Choice]
   ) {
     let texts = materials.compactMap { if case .text(let text) = $0 { text } else { nil } }
+    let hasUnshown = materials.contains { material in
+      switch material {
+      case .text: false
+      // Mac は、計画の本文を含む引数の全体も必ず付ける。
+      case .arguments: texts.isEmpty
+      case .command, .diff: true
+      }
+    }
     self.init(
       folder: content.cwd,
       body: Excerpt(
         text: texts.isEmpty ? content.title ?? "" : texts.map(\.text).joined(separator: "\n\n"),
-        isTruncated: omitted > 0 || texts.count < materials.count
-          || texts.contains(where: \.isTruncated)),
+        isTruncated: omitted > 0 || hasUnshown || texts.contains(where: \.isTruncated)),
       choices: choices)
   }
 }
