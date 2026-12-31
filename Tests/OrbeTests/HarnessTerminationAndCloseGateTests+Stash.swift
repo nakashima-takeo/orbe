@@ -12,9 +12,12 @@ extension HarnessTerminationAndCloseGateTests {
     return try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
   }
 
-  private func openSpoken(in wc: WindowController) throws -> WorkspaceTab {
+  private func openSpoken(
+    in wc: WindowController, launcher: HarnessAdapterLauncher? = nil
+  ) throws -> WorkspaceTab {
     let tab = try openDraft(in: wc)
-    let (hub, inquiry) = try attachBusyHub(to: tab, in: wc, workspace: wc.current)
+    let (hub, inquiry) = try attachBusyHub(
+      to: tab, in: wc, workspace: wc.current, launcher: launcher)
     try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
     Support.waitForOutcomes(in: hub, atLeast: 1)
     return tab
@@ -252,6 +255,43 @@ extension HarnessTerminationAndCloseGateTests {
     let store = HarnessConversationStore.open(holding: [conversation.uuidString])
     defer { store.close() }
     XCTAssertEqual(try store.loadComposerDraft(scope: .conversation(conversation)), "変換中")
+  }
+
+  func testEndingWhileRewindingKeepsBothTexts() throws {
+    let gate = TestScratch.caseDir.appendingPathComponent("connection.gate")
+    let endings: [(name: String, end: (WindowController, WorkspaceTab) -> Void)] = [
+      ("タブを閉じる", { $0.session.closeTab($1, origin: .controlAPI) }), ("終了", { _, _ in }),
+    ]
+    for (name, end) in endings {
+      for isSubmitted in [false, true] {
+        FileManager.default.createFile(atPath: gate.path, contents: nil)
+        let wc = try restoreWorkspaces([
+          WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
+        ])
+        let tab = try openSpoken(
+          in: wc, launcher: Support.fakeLauncher(defaultArgs: ["--new-session-gate", gate.path]))
+        try FileManager.default.removeItem(at: gate)
+        let body = try XCTUnwrap(tab.harnessBody)
+        let stream = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
+        stream.composer.updateDraftFromUser("書きかけ")
+        stream.beginRewind()
+        XCTAssertEqual(stream.composer.draft, "!permission gate", "前提: 戻す発話を選んでいる")
+        stream.composer.updateDraftFromUser("書き換え")
+        if isSubmitted { stream.submitComposer() }
+        XCTAssertEqual(stream.canCompose, !isSubmitted, "前提: 送った発話は接続を待つ")
+
+        end(wc, tab)
+        wc.session.finalizeHarnessForTermination()
+        Support.shutdownAll(wc.harnessHubRegistry)
+
+        let store = HarnessConversationStore.open(holding: [body.conversationId.uuidString])
+        defer { store.close() }
+        let scope = HarnessConversationScope.conversation(body.conversationId)
+        let message = "\(name) 送信済み: \(isSubmitted)"
+        XCTAssertEqual(try store.loadStash(scope: scope).map(\.text), ["書き換え"], message)
+        XCTAssertEqual(try store.loadComposerDraft(scope: scope), "書きかけ", message)
+      }
+    }
   }
 
   func testUndeliveredInputReturnsToTheComposer() throws {
