@@ -135,6 +135,13 @@ import Observation
     update(request.mac) { contents in contents.requests.removeAll { $0.id == request.id } }
   }
 
+  func stopAccepting(_ tab: TabRef) {
+    update(tab.mac) { contents in
+      guard let index = contents.tabs.firstIndex(where: { $0.id == tab.id }) else { return }
+      contents.tabs[index].acceptsInstruction = false
+    }
+  }
+
   func closeTab(_ tab: TabRef) {
     update(tab.mac) { contents in contents.tabs.removeAll { $0.id == tab.id } }
   }

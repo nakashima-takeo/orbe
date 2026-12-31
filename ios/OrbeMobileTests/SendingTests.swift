@@ -80,6 +80,19 @@ import Testing
     #expect(macs.attempts[1] != macs.attempts[2])
   }
 
+  @Test("指示の送信中にタブが受け付けない状態になっても、結果が出るまで入力欄のままにする")
+  func keepsComposerWhileSending() async throws {
+    let tab = SampleData.ciTab
+    let screen = Detail.Content.screen(SampleTexts.ciScreen)
+    let operation = Task { await state.instruct(tab, "もう一度") }
+    await macs.waitUntilHeld()
+    macs.sample.stopAccepting(tab)
+    #expect(try state.detail(.tab(tab)).body == .content(screen, .reply(tab)))
+    await macs.finish(operation, with: .noResponse)
+    #expect(
+      try state.detail(.tab(tab)).body == .content(screen, .status("現在、指示を受け付けていません")))
+  }
+
   @Test("動き出していない指示は、端末の文字と、Mac で確認する案内を出し、状態が変わると消える") func notStarted() async throws {
     macs.start = .notStarted
     let tab = SampleData.ciTab

@@ -131,15 +131,14 @@ extension Detail {
     case .waiting: return .content(conversation(of: tab, ref), nil)
     case .done, .idle, nil: break
     }
-    if tab.acceptsInstruction {
+    // Mac が指示を受け取ると、実行中に変わるより先に、受け付けない状態になることがある。
+    if tab.acceptsInstruction || state.isSending(.instruct(ref)) {
       return .content(conversation(of: tab, ref), .reply(ref, isDormant: tab.isDormant))
     }
-    if tab.kind == .harness {
-      return .content(conversation(of: tab, ref), .status("ジョブが使用中です"))
-    }
+    let isUsedByJob = tab.isHeldByJob || (tab.kind == .harness && tab.activity != nil)
     return .content(
       tab.hasScreen ? screen(of: ref) : conversation(of: tab, ref),
-      .status("\(mac.name) で確認してください"))
+      .status(isUsedByJob ? "ジョブが使用中です" : "現在、指示を受け付けていません"))
   }
 
   private mutating func content(of request: Mac.Request, _ ref: RequestRef) -> Detail.Content {

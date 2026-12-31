@@ -104,7 +104,7 @@ import Testing
       ),
       StoppedTab(
         extra: .blockedTab, tab: SampleData.blockedTab,
-        body: .content(.screen(SampleTexts.blockedScreen), .status("MacBook Pro で確認してください"))
+        body: .content(.screen(SampleTexts.blockedScreen), .status("現在、指示を受け付けていません"))
       ),
     ])
   func tabNotRunning(stopped: StoppedTab) throws {
