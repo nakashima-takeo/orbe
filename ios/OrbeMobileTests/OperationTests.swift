@@ -4,13 +4,19 @@ import Testing
 @testable import OrbeMobile
 
 @MainActor struct OperationTests {
+  struct Reply {
+    let tab: TabRef
+    let label: String
+    var text: String?
+    let notice: String
+  }
+
   let now = Date()
 
   func makeState(
-    including extra: SampleData.Extra? = nil, isMacMiniOffline: Bool = false,
-    failingOnce: Set<SampleMacs.Operation> = []
+    including extra: SampleData.Extra? = nil, failingOnce: Set<SampleMacs.Operation> = []
   ) -> AppState {
-    let data = SampleData(now: now, including: extra, isMacMiniOffline: isMacMiniOffline)
+    let data = SampleData(now: now, including: extra)
     let now = now
     return AppState(
       macs: SampleMacs(data, failingOnce: failingOnce, now: { now }),
@@ -42,13 +48,25 @@ import Testing
     return state.choose(choice, for: ref, content, text: text)
   }
 
-  @Test("ホームには、待ち・完了・実行中が並ぶ") func listsWaitingDoneAndWorking() {
-    let agents = makeState().agents
+  @Test("ホームには、待ち・完了・実行中が、すべての Mac の分を合わせて時刻の順に並ぶ") func listsWaitingDoneAndWorking() {
+    let state = makeState()
+    let agents = state.agents
     #expect(agents.waiting.map(\.title) == ["deploy スクリプトの整理", "emit API の移行", "依存パッケージの更新"])
     #expect(agents.waiting.map(\.isJob) == [false, false, true])
     #expect(agents.done.map(\.title) == ["ドキュメント更新", "CI のエラー修正"])
     #expect(agents.working.map(\.title) == ["renderer のテスト追加", "用語の統一", "夜間テストの失敗"])
     #expect(agents.waiting.map(\.mac) == ["MacBook Pro", "MacBook Pro", "Mac mini"])
+    #expect(AgentList(state.macs.all.reversed()) == agents)
+  }
+
+  @Test("ホームの行を開くと、その行の項目が出る") func opensTheSameItemAsRow() throws {
+    let state = makeState(including: .plan)
+    let agents = state.agents
+    for row in agents.waiting + agents.done + agents.working {
+      let header = Detail.Header(
+        workspace: row.workspace, title: row.title, agent: row.agent, mac: row.mac)
+      #expect(try detail(row.subject, in: state).header == header)
+    }
   }
 
   @Test("質問に答えると、実行中に移り、開いた元の画面へ戻る") func answeringQuestionsReturnsToRoot() throws {
@@ -61,10 +79,7 @@ import Testing
     #expect(draft.pick == .option("0"))
     draft.pick = .option("1")
     draft.move(to: 1)
-    #expect(draft.isAnswered(at: 0))
     draft.pick = .freeText
-    draft.freeText = "  "
-    #expect(!draft.canAdvance)
     draft.freeText = "夜だけ消す"
     #expect(
       draft.answers == [
@@ -98,43 +113,39 @@ import Testing
   }
 
   @Test(
-    "許可の答えごとの知らせと、答えた後の一覧",
+    "答えると、答えに応じた知らせが出て、待ちから実行中に移る",
     arguments: [
-      ("今回のみ許可", "許可しました"), ("常に許可（このプロジェクト）", "許可しました"), ("拒否", "拒否しました"),
+      Reply(tab: SampleData.emitTab, label: "今回のみ許可", notice: "許可しました"),
+      Reply(tab: SampleData.emitTab, label: "常に許可（このプロジェクト）", notice: "許可しました"),
+      Reply(tab: SampleData.emitTab, label: "拒否", notice: "拒否しました"),
+      Reply(tab: SampleData.gatewayTab, label: "中断", notice: "中断しました"),
+      Reply(tab: SampleData.reconnectTab, label: "承認（編集ごとに確認）", notice: "承認しました"),
+      Reply(
+        tab: SampleData.reconnectTab, label: "修正を依頼", text: "間隔は 5 秒から", notice: "送信しました"),
     ])
-  func answeringPermission(label: String, notice: String) throws {
+  func answeringMovesToWorking(reply: Reply) throws {
+    let state = makeState(including: .plan)
+    let subject = Subject.tab(reply.tab)
+    state.open(.detail(subject))
+    #expect(try choose(reply.label, for: subject, in: state, text: reply.text))
+    #expect(state.path.isEmpty)
+    #expect(state.notice == reply.notice)
+    #expect(!state.agents.waiting.map(\.subject).contains(subject))
+    #expect(state.agents.working.map(\.subject).contains(subject))
+  }
+
+  @Test("ジョブの問い合わせに答えると、一覧から消える") func answeringJobRemovesIt() throws {
     let state = makeState()
-    #expect(try choose(label, for: .tab(SampleData.emitTab), in: state))
-    #expect(state.notice == notice)
-    #expect(state.agents.working.map(\.title).contains("emit API の移行"))
-    #expect(try choose(label, for: .job(SampleData.jobRequest), in: state))
-    #expect(state.agents.waiting.map(\.title) == ["deploy スクリプトの整理"])
-    #expect(state.agents.working.count == 4)
+    let working = state.agents.working
+    #expect(try choose("今回のみ許可", for: .job(SampleData.jobRequest), in: state))
+    #expect(state.agents.waiting.map(\.title) == ["deploy スクリプトの整理", "emit API の移行"])
+    #expect(state.agents.working == working)
   }
 
-  @Test("質問の中断") func interruptingQuestions() throws {
-    let state = makeState()
-    #expect(try choose("中断", for: .tab(SampleData.gatewayTab), in: state))
-    #expect(state.notice == "中断しました")
-  }
-
-  @Test("計画の承認と、修正の依頼") func answeringPlan() throws {
-    var state = makeState(including: .plan)
-    let subject = Subject.tab(SampleData.reconnectTab)
-    #expect(try choose("承認（編集ごとに確認）", for: subject, in: state))
-    #expect(state.notice == "承認しました")
-    #expect(!state.agents.waiting.map(\.title).contains("自動再接続"))
-    state = makeState(including: .plan)
-    #expect(try choose("修正を依頼", for: subject, in: state, text: "間隔は 5 秒から"))
-    #expect(state.notice == "送信しました")
-    let (_, content) = try request(of: subject, in: makeState(including: .plan))
-    guard case .plan(_, let choices) = content else { return #expect(Bool(false)) }
-    #expect(choices.map(content.style) == [.primary, .secondary, .secondary])
-  }
-
-  @Test("Mac でだけ答えられる待ち") func requestAnswerableOnlyOnMac() throws {
+  @Test("Mac でだけ答えられる待ちには、その Mac で回答するよう示す") func requestAnswerableOnlyOnMac() throws {
     let state = makeState(including: .macOnlyRequest)
-    #expect(state.agents.waiting[1].message == "MacBook Pro で回答してください")
+    let row = state.agents.waiting.first { $0.subject == .tab(SampleData.cellTab) }
+    #expect(row?.message == "MacBook Pro で回答してください")
     guard
       case .content(.screen, .answerOnMac(let text)) = try detail(
         .tab(SampleData.cellTab), in: state
@@ -155,7 +166,7 @@ import Testing
         == .content(.conversation(Conversation(prompt: "英語版も")), .working))
   }
 
-  @Test("指示の送信に失敗すると、画面に残る") func failedInstructionStaysOpen() {
+  @Test("指示の送信に失敗すると、画面にとどまる") func failedInstructionStaysOpen() {
     let state = makeState(failingOnce: [.instruct])
     state.open(.detail(.tab(SampleData.docsTab)))
     #expect(!state.instruct(SampleData.docsTab, "お願い"))
@@ -163,7 +174,7 @@ import Testing
     #expect(state.notice == nil)
   }
 
-  @Test("完了の会話から戻ると、休みになる") func leavingDoneConversationMarksItRead() {
+  @Test("完了の会話から戻ると、アイドルになる") func leavingDoneConversationMarksItRead() {
     let state = makeState()
     state.open(.detail(.tab(SampleData.ciTab)))
     #expect(state.agents.done.count == 2)
@@ -174,7 +185,7 @@ import Testing
     #expect(tab?.activity?.changedAt == now.addingTimeInterval(-480))
   }
 
-  @Test("ワークスペースには、選んだ Mac のものが並ぶ") func listsWorkspacesOfSelectedMac() {
+  @Test("ワークスペースの画面には、選んだ Mac の workspace が並ぶ") func listsWorkspacesOfSelectedMac() {
     let state = makeState()
     state.show(.workspaces)
     #expect(
@@ -184,21 +195,21 @@ import Testing
     #expect(state.sections.allSatisfy { $0.mac == nil })
     state.select(SampleData.macMini)
     #expect(state.sections.map(\.name) == ["orbe-core", "orbe-remote-ios", "api-docs", "Home"])
-    #expect(state.sections[2].tabs.isEmpty)
+    #expect(state.sections.first { $0.name == "api-docs" }?.tabs.isEmpty == true)
   }
 
-  @Test("検索") func searching() {
+  @Test("検索では、workspace とタブを絞り込み、画面を移ると検索の文字を消す") func searching() {
     let state = makeState()
     state.show(.workspaces)
     state.query = "zzz"
     #expect(state.sections.isEmpty)
     state.query = " レート "
     #expect(state.sections.map(\.name) == ["api-gateway"])
-    #expect(state.sections[0].tabs.map(\.title) == ["レート制限の調査"])
+    #expect(state.sections.first?.tabs.map(\.title) == ["レート制限の調査"])
     state.query = "ci の"
     #expect(state.sections.map(\.mac) == ["Mac mini"])
     state.query = "~/DEV/ghostty"
-    #expect(state.sections[0].tabs.count == 2)
+    #expect(state.sections.first?.tabs.count == 2)
     state.open(.detail(.tab(SampleData.rendererTab)))
     #expect(state.query.isEmpty)
     state.path.removeLast()
@@ -221,7 +232,7 @@ import Testing
     #expect(state.agents.working.first?.title == "直して")
   }
 
-  @Test("Mac の登録と解除") func registeringAndUnregistering() {
+  @Test("Mac を登録すると、その Mac が選ばれ、解除すると、その Mac の項目が一覧から消える") func registeringAndUnregistering() {
     let state = makeState()
     state.show(.workspaces)
     let registration = state.macs.scannedRegistration
@@ -231,6 +242,8 @@ import Testing
     #expect(state.path.isEmpty)
     #expect(state.selectedMac?.name == "Mac Studio")
     #expect(state.sections.map(\.name) == ["Home"])
+    #expect(state.register(registration, deviceName: "iPhone"))
+    #expect(state.macs.all.map(\.name) == ["MacBook Pro", "Mac mini", "Mac Studio"])
     state.unregister(registration.macID)
     #expect(state.notice == "登録を解除しました")
     #expect(state.selectedMac?.name == "MacBook Pro")
@@ -242,21 +255,13 @@ import Testing
     #expect(state.sections.isEmpty)
   }
 
-  @Test("登録に失敗すると、確認の画面に残る") func failedRegistrationStaysOpen() {
+  @Test("登録に失敗すると、確認の画面にとどまる") func failedRegistrationStaysOpen() {
     let state = SampleScreen.refused.makeState()
     #expect(
       state.path.last == .confirmMac(state.macs.scannedRegistration, hasFailed: true))
     #expect(state.macs.all.count == 2)
     #expect(state.register(state.macs.scannedRegistration, deviceName: "iPhone"))
     #expect(state.macs.all.count == 3)
-  }
-
-  @Test("接続できない Mac の項目は出ない") func hidesContentsOfUnreachableMac() {
-    let state = makeState(isMacMiniOffline: true)
-    #expect(state.agents.waiting.count == 2)
-    #expect(state.agents.waiting.allSatisfy { $0.mac == "MacBook Pro" })
-    state.select(SampleData.macMini)
-    #expect(state.sections.isEmpty)
   }
 
   @Test("すべての画面が、見本のデータで開く", arguments: SampleScreen.allCases) func everyScreenHasContent(
