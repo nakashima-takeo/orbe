@@ -46,7 +46,7 @@ extension JobStoreTests {
     let run = try runner.start(job)
     try runner.finish(run, "a", StepAttemptEnd(succeeded: false, reason: "exit 1"))
     store.close()
-    try rewriteDatabase(Self.withoutConditionErrorTimes + "PRAGMA user_version = 1")
+    try rewriteDatabase(Self.restoringTriggersOfVersion3 + "PRAGMA user_version = 1")
 
     let migrated = openStore()
 
@@ -98,7 +98,7 @@ extension JobStoreTests {
       {"id":"good","steps":[{"id":"a","kind":"harness","prompt":"再確認","role":"editor"}]}
       """
     try rewriteDatabase(
-      Self.withoutConditionErrorTimes + """
+      Self.restoringTriggersOfVersion3 + """
         PRAGMA user_version = 1;
         UPDATE jobs SET definition_json = '\(updatedV1)' WHERE id = 'good';
         UPDATE jobs SET definition_json = '\(unchanged)' WHERE id = 'plain';
@@ -128,8 +128,7 @@ extension JobStoreTests {
     XCTAssertEqual(try reopened.jobs()[0].definition, .success(bad))
   }
 
-  // 版 3 までの Orbe が作った `triggers` の形。
-  private static let withoutConditionErrorTimes = """
+  private static let restoringTriggersOfVersion3 = """
     PRAGMA foreign_keys = OFF;
     CREATE TABLE previous (
       job_number INTEGER NOT NULL REFERENCES jobs(number) ON DELETE CASCADE,
@@ -165,7 +164,7 @@ extension JobStoreTests {
     store.close()
     let check = #"{"folder":"/a","succeeded":false,"failures":5,"isFollowedByRun":false}"#
     try rewriteDatabase(
-      Self.withoutConditionErrorTimes + """
+      Self.restoringTriggersOfVersion3 + """
         PRAGMA user_version = 3;
         UPDATE triggers SET condition_error = 'cannot compare',
           checked_at = \(Int(Self.base.timeIntervalSince1970 * 1000)), check_json = '\(check)'
@@ -179,8 +178,9 @@ extension JobStoreTests {
     XCTAssertEqual(states["good"], EventTriggerState())
     let problems = try XCTUnwrap(states["bad"]).datedProblems
     XCTAssertEqual(problems.map(\.problem), [.check, .condition(reason: "cannot compare")])
-    XCTAssertEqual(problems[0].since, Self.base)
-    XCTAssertEqual(problems[1].since.timeIntervalSince(openedAt), 0, accuracy: 60)
+    XCTAssertEqual(problems.first?.since, Self.base)
+    XCTAssertEqual(
+      try XCTUnwrap(problems.last).since.timeIntervalSince(openedAt), 0, accuracy: 60)
   }
 
   func testUnreadableActiveRunsAreCancelledTogetherWithTheRunsTheyCalled() throws {

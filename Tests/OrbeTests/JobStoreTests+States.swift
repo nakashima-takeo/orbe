@@ -18,8 +18,10 @@ extension JobStoreTests {
       try store.perform {
         try $0.db.run(
           """
-          UPDATE runs SET status = ?1, started_at = ?2, ended_at = ?3, stage = 'begun',
-            waiting_since = NULL WHERE id = ?4
+          UPDATE runs SET status = ?1, started_at = ?2, ended_at = ?3, waiting_since = NULL,
+            stage = CASE WHEN ?2 IS NOT NULL THEN 'begun' WHEN ?1 = 'skipped' THEN 'dismissed'
+              ELSE 'expired' END
+            WHERE id = ?4
           """,
           [
             .text(ended.status.rawValue), .optional(ended.startedAt), .date(ended.endedAt),
