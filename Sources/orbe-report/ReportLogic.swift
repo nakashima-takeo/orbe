@@ -1,4 +1,5 @@
 import Foundation
+import OrbeAgentHook
 import OrbeSessionLog
 import OrbeTerminalWire
 
@@ -8,6 +9,12 @@ func turnId(from obj: [String: Any]?) -> String? {
     .first { !$0.isEmpty }
   guard let candidate, AgentSessionId.isSafe(candidate) else { return nil }
   return candidate
+}
+
+// claude は、サブエージェントが 1 度に始めたツールがすべて終わると、このフックを動かす。
+func subagentEndingTools(from obj: [String: Any]?) -> String? {
+  guard obj?["hook_event_name"] as? String == "PostToolBatch" else { return nil }
+  return subagentId(from: obj)
 }
 
 func isNonInteractiveLaunch(

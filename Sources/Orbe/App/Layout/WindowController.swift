@@ -121,7 +121,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     }
     statusModel.onResetAgentState = { [weak self] id in
       guard let self, let tab = self.current.tabs.first(where: { $0.id == id }) else { return }
-      tab.resetAgentState()
+      self.session.resetAgentState(of: tab)
       self.refreshChrome()
     }
     statusModel.onOpenTabAddMenu = { [weak self] in self?.showTabAddMenu() }

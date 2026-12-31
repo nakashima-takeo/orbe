@@ -57,6 +57,7 @@ extension SessionController: ControlTarget {
   func controlPromptAgent(tab: WorkspaceTab, terminal body: TerminalTabBody, text: String)
     -> ControlError?
   {
+    showHeldRequests(in: tab)
     if let refusal = body.promptRefusal { return ControlError(refusal) }
     body.submit(text)
     return nil

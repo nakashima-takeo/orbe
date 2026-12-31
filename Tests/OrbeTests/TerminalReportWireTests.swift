@@ -93,7 +93,7 @@ final class TerminalReportWireTests: OrbeTestCase {
     let request: Content = [
       "id": "0B5E4C3A-0000-4000-8000-000000000001", "sessionId": "s-1", "toolName": "Bash",
       "subject": "touch one.txt", "background": ["cwd": "/usr/作業"], "tmux": true,
-      "raisedAt": 1000.5,
+      "subagentId": "a-1", "raisedAt": 1000.5,
     ]
     let published: Content = [
       "terminal": 7, "shellId": "shell-1", "agent": "claude", "request": request,
@@ -103,7 +103,7 @@ final class TerminalReportWireTests: OrbeTestCase {
       request: .init(
         id: "0B5E4C3A-0000-4000-8000-000000000001", sessionId: "s-1", toolName: "Bash",
         subject: "touch one.txt", background: .init(cwd: "/usr/作業"), isInTmux: true,
-        raisedAt: Date(timeIntervalSince1970: 1000.5)))
+        subagentId: "a-1", raisedAt: Date(timeIntervalSince1970: 1000.5)))
     XCTAssertEqual(try requestReport(published.merging(["added": 1]) { $1 }), report)
     XCTAssertEqual(try content(of: report.bytes) as NSDictionary, published as NSDictionary)
 
@@ -130,12 +130,41 @@ final class TerminalReportWireTests: OrbeTestCase {
       terminal: TerminalID(7), shellId: "shell-1", agent: "claude",
       request: .init(
         id: UUID().uuidString, sessionId: "s-1", toolName: "Bash", subject: nil, background: nil,
-        isInTmux: false, raisedAt: nil))
+        isInTmux: false, subagentId: nil, raisedAt: nil))
     let header = try XCTUnwrap(AgentHookReport.header(in: report.bytes))
     XCTAssertEqual(header.terminal, TerminalID(7))
     XCTAssertEqual(header.shellId, "shell-1")
     XCTAssertNil(header.state)
     XCTAssertNil(AgentHookReport(report.bytes))
+    XCTAssertNil(SubagentToolEndReport(report.bytes))
+  }
+
+  func testTheEndOfTheToolsOfASubagentKeepsThePublishedFormThatAnOlderOrbeSkips() throws {
+    let end: Content = ["subagentId": "a-1", "endedAt": 1000.5]
+    let published: Content = ["terminal": 7, "shellId": "shell-1", "toolEnd": end]
+    let report = SubagentToolEndReport(
+      terminal: TerminalID(7), shellId: "shell-1", subagentId: "a-1",
+      endedAt: Date(timeIntervalSince1970: 1000.5))
+    XCTAssertEqual(try content(of: report.bytes) as NSDictionary, published as NSDictionary)
+    let added: Content = ["added": 1, "toolEnd": end.merging(["added": 1]) { $1 }]
+    XCTAssertEqual(try toolEndReport(published.merging(added) { $1 }), report)
+    for name in published.keys {
+      let read = try toolEndReport(published.filter { $0.key != name })
+      XCTAssertEqual(read == nil, name != "shellId", name)
+    }
+    for name in end.keys {
+      let missing: Content = ["toolEnd": end.filter { $0.key != name }]
+      XCTAssertNil(try toolEndReport(published.merging(missing) { $1 }), name)
+    }
+
+    let header = try XCTUnwrap(AgentHookReport.header(in: report.bytes))
+    XCTAssertEqual([header.shellId, header.state], ["shell-1", nil])
+    XCTAssertNil(AgentHookReport(report.bytes))
+    XCTAssertNil(AgentRequestReport(report.bytes))
+  }
+
+  private func toolEndReport(_ content: Content) throws -> SubagentToolEndReport? {
+    SubagentToolEndReport(try JSONSerialization.data(withJSONObject: content))
   }
 
   private func requestReport(_ content: Content) throws -> AgentRequestReport? {

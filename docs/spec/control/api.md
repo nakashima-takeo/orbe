@@ -19,7 +19,7 @@ updated: 2027-01-01
 - `-32700` JSON 解析不可（128 段超入れ子・NUL 含む → [harness](../agent/harness.md)）/ `-32600` 不正構造 / `-32601` 未知 method（窓有無非依存）。
 - `-32602` 引数欠落・型不一致・値域外・未知キー（封筒・入れ子含む）・不正パス・定義誤り。
 - `-32004` 宛先不在（tab・WS・ジョブ・問い合わせ・優先順候補・登録プラグイン等）/ `-32006` `after` 履歴外 / `-32009` 楽観ロック競合・対象不在 / `-32010`〜`-32013` デバイス接続認証・登録エラー（[remote](remote.md)）。
-- `-32000` 実行不可（画面系動詞の窓不在・終了確定後の書込／`harness_plugin_*`・端末専用動詞のハーネス宛・DB 利用不可・プラグイン登録/更新/解除失敗・`prompt_agent` の busy / シェルのプロンプト / 追いつき前 / 入力不可・端末ホスト未接続・削除不可等）。
+- `-32000` 実行不可（画面系動詞の窓不在・終了確定後の書込／`harness_plugin_*`・端末専用動詞のハーネス宛・DB 利用不可・プラグイン登録/更新/解除失敗・`prompt_agent` の busy / シェルのプロンプト / 追いつき前 / 入力不可・確認が画面に出る前の端末入出力・端末ホスト未接続・削除不可等）。
 
 ## 引数検証・ID・`fromJob`・後方互換
 
@@ -36,8 +36,8 @@ updated: 2027-01-01
 ## 動詞カテゴリと境界
 
 - **WS / タブ**: `list_workspaces`・`list_tabs`（`title` は画面同一の表示名、[Home](../chrome/layout.md) 固定タブ除外）・`activate_workspace`・`spawn`・`focus_tab`・`close_tab`・`open_file`・`open_diff`・WS CRUD。
-- **端末入出力**: `get_tab_text`・`send_text`（bracketed paste で非実行）・`send_key`（キー割り当て非経由で libghostty-vt 符号化 → [host](../terminal/host.md)）。起動・再接続済み端末のみ作用する。
-- **エージェント / セッション**: `list_agents`/`spawn_agent`/`resume_agent`/`prompt_agent`/`wait_for_event`/`session_log`/`restore_sessions`。`spawn_agent`/`resume_agent` は外部 CLI 専用（[launch](../agent/launch.md)）で既存会話を再利用する。`prompt_agent` は空入力欄のみ送り、`working`/`waiting`・追いつき前（誤承認防止）と、シェルのプロンプトに戻ったタブ（コマンドとしての実行防止。シェル統合で知るため ssh 先や tmux の中では見分けられない）は `-32000` 拒否する。エージェントを一時停止したシェルで vim などほかのプログラムを開いている間も見分けられず、依頼文はそのプログラムに入る。スクリーンリーダーモードの claude は、プロンプトの印を自分で出すので、最初のターンの後は拒否する（`send_text`・`send_key` では送れる）。
+- **端末入出力**: `get_tab_text`・`send_text`（bracketed paste で非実行）・`send_key`（キー割り当て非経由で libghostty-vt 符号化 → [host](../terminal/host.md)）。起動・再接続済み端末のみ作用する。claude の確認がまだ[画面に出ていない](../agent/claude-requests.md#バックグラウンドのサブエージェントの許可)間は、`control.sock` から呼ぶと、確認を画面に出して `-32000` を返す（確認の無い画面を見て送った答えが、入力欄に入ることを防ぐ）。画面に別の確認があれば拒否しない。デバイスの `get_tab_text` は、確認を出さずに今の画面を返す。
+- **エージェント / セッション**: `list_agents`/`spawn_agent`/`resume_agent`/`prompt_agent`/`wait_for_event`/`session_log`/`restore_sessions`。`spawn_agent`/`resume_agent` は外部 CLI 専用（[launch](../agent/launch.md)）で既存会話を再利用する。`prompt_agent` は空入力欄のみ送り、`working`/`waiting`・追いつき前（誤承認防止）と、シェルのプロンプトに戻ったタブ（コマンドとしての実行防止。シェル統合で知るため ssh 先や tmux の中では見分けられない）は `-32000` 拒否する。まだ画面に出ていない claude の確認は、画面に出してから拒否する。エージェントを一時停止したシェルで vim などほかのプログラムを開いている間も見分けられず、依頼文はそのプログラムに入る。スクリーンリーダーモードの claude は、プロンプトの印を自分で出すので、最初のターンの後は拒否する（`send_text`・`send_key` では送れる）。
 - **会話の直前やり取りと問い合わせ（socket 専用・デバイス可）**: `read_conversation` は休眠タブを起こさず直前の指示と最後の応答を返し（[last-exchange](../agent/last-exchange.md)）、`get_request` は答えを待つ質問・許可・計画の承認の中身を返す（[requests](requests.md)。答える動詞は `control.sock` に無い）。`watch_state`（[state](state.md)）とともに登録デバイスからも TCP 接続で呼ぶ（[remote](remote.md)）。
 - **claude の確認（socket 専用）**: `await_request_answer` は claude の[確認に答える hook](../agent/claude-requests.md)だけが呼び、答えが決まるまで応答しない。
 - **設定・補完・状態購読・更新（socket 専用）**: `config_list`/`config_set`（[settings](../palette/settings.md) 同経路）、`completion_*`（[completion](../palette/completion.md)）、`watch_state`（[state](state.md)）、`quit_for_update`。

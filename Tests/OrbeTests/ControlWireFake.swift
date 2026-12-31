@@ -146,6 +146,10 @@ final class FakeControlTarget: ControlTarget, ControlScreen {
 
   func controlEndRequest(id: String) {}
 
+  func controlShowRequest(id: String) {}
+
+  func controlShowRequests(in tab: WorkspaceTab) -> ControlError? { nil }
+
   func controlListWorkspaces() -> [[String: Any]] {
     workspaceListCount += 1
     return workspaces
