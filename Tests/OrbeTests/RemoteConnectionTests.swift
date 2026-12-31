@@ -27,7 +27,11 @@ final class RemoteConnectionTests: OrbeTestCase {
     XCTAssertEqual(reply.macId, device.info?.macId)
     XCTAssertEqual(reply.macName, "書斎の Mac")
     XCTAssertEqual(
-      reply.verbs, ["get_tab_text", "list_tabs", "list_workspaces", "unregister", "watch_state"])
+      reply.verbs,
+      [
+        "get_tab_text", "list_start_options", "list_tabs", "list_workspaces", "start_conversation",
+        "unregister", "watch_state",
+      ])
     XCTAssertEqual(reply.now, RemoteTimestamp(RemoteMac.date))
     let tabs = try wire.call("list_tabs")["result"] as? [String: Any]
     XCTAssertEqual((tabs?["tabs"] as? [[String: Any]])?.first?["tabId"] as? Int, 7)
@@ -137,7 +141,9 @@ final class RemoteConnectionTests: OrbeTestCase {
   func testTheControlSocketDoesNotOfferTheVerbsForDevices() {
     let wire = ControlWire(target: FakeControlTarget())
     addTeardownBlock { wire.teardown() }
-    for method in ["register", "hello", "authenticate", "unregister"] {
+    for method in [
+      "register", "hello", "authenticate", "unregister", "list_start_options", "start_conversation",
+    ] {
       let error = wire.request(id: 1, method: method)?["error"] as? [String: Any]
       XCTAssertEqual(error?["code"] as? Int, -32601, method)
     }

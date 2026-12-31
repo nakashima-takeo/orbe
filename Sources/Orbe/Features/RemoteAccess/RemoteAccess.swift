@@ -27,6 +27,7 @@ final class RemoteAccess {
 
   private let server: ControlServer
   private let file: RemoteAccessFile
+  private let requestLog: RemoteRequestLog
   private let monitor: any TailnetAddressMonitoring
   private let peers: TailnetAddress.Range
   private var isStarted = false
@@ -47,6 +48,7 @@ final class RemoteAccess {
   ) {
     self.server = server
     self.file = file
+    requestLog = RemoteRequestLog(directory: file.directory)
     self.identity = identity
     self.monitor = monitor
     self.peers = peers
@@ -165,9 +167,17 @@ final class RemoteAccess {
 
   func remove(_ deviceKey: Data, beforeDisconnecting reply: () -> Void = {}) throws {
     try commit { $0.devices.removeAll { $0.deviceKey == deviceKey } }
+    requestLog.forget(deviceKey)
     reply()
     server.disconnect(deviceKey: deviceKey)
     refresh()
+  }
+
+  func requests(of deviceKey: Data) throws(ControlError) -> RemoteRequestLog {
+    guard devices.contains(where: { $0.deviceKey == deviceKey }) else {
+      throw ControlError(.notRegistered)
+    }
+    return requestLog
   }
 
   private func commit(_ change: (inout RemoteAccessFile.Contents) -> Void) throws {

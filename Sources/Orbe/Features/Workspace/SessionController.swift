@@ -21,6 +21,7 @@ final class SessionController {
   var closedBeforeConnecting: Set<Int> = []
   var onChange: ((SessionChange) -> Void)?
   var onFirstListed: (() -> Void)?
+  var conversationStartWaits: [UUID: ConversationStartWait] = [:]
   var onWorkspaceRemoved: ((UUID) -> Void)?
   var onWorkspaceDirChanged: (() -> Void)?
   var whenJobsReady: (@escaping () -> Void) -> Void = { $0() }
@@ -85,6 +86,7 @@ final class SessionController {
   func notify(_ change: SessionChange) {
     onChange?(change)
     attention.receive(change)
+    settleConversationStarts(after: change)
     ControlServer.shared.remoteStateDidChange()
   }
 }

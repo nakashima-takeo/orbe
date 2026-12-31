@@ -1,0 +1,220 @@
+import Foundation
+import OrbeRemoteWire
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+@MainActor
+final class SessionControllerStartConversationTests: OrbeTestCase {
+  private typealias Support = HarnessEngineTestSupport
+
+  private let ids = (main: UUID(), other: UUID(), moved: UUID())
+  private var tabTerminals = TabTerminalsFake()
+  private var session: SessionController!
+
+  override func setUpWithError() throws {
+    try super.setUpWithError()
+    AppStatePersistence.save(
+      AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
+    tabTerminals = TabTerminalsFake()
+  }
+
+  override func tearDown() {
+    session.beginTerminationGuard()
+    Support.awaitMainVoid { await self.session.beginShutdownAllHarnesses().value }
+    session.finalizeHarnessForTermination()
+    session = nil
+    super.tearDown()
+  }
+
+  private var folder: String { TestScratch.caseDir.path }
+
+  private func start(
+    agents: [String] = [], defaultAgent: String? = nil, hasHarnessCLI: Bool = false,
+    detects: Bool = true
+  ) throws {
+    var global = SettingsLayer()
+    for agent in agents {
+      global[try XCTUnwrap(SettingKeys.agentLaunchCommand(for: agent))] = agent
+    }
+    global[SettingKeys.defaultAgent] = defaultAgent
+    if hasHarnessCLI {
+      try Support.stageBundledOrbeMcp()
+      global[SettingKeys.harnessAdapterCommandClaude] =
+        "'\(HarnessTestSupport.fakeACPPath)' --cli-style claude"
+    }
+    SettingsPersistence.saveGlobal(global)
+    XCTAssertTrue(
+      WorkspacePersistence.save(
+        WorkspacesFile(
+          version: WorkspacePersistence.version, activeWorkspace: 0,
+          workspaces: [
+            WorkspaceState(
+              name: "main", rootPath: folder, activeTab: 1,
+              tabs: [.terminal(cwd: folder, id: 1), .terminal(cwd: "/usr", id: 2)], id: ids.main),
+            WorkspaceState(
+              name: "other", rootPath: folder, activeTab: 0,
+              tabs: [.terminal(cwd: "/usr", id: 3)], id: ids.other),
+            WorkspaceState(
+              name: "moved", rootPath: folder + "/moved", activeTab: 0, tabs: [], id: ids.moved),
+          ])))
+    session = SessionController(terminals: tabTerminals)
+    session.start()
+    if detects { pumpMain(until: { session.agentLauncher.hasResolvedCatalog }, "検出が終わらない") }
+  }
+
+  private func request(
+    _ agent: String, in workspace: UUID? = nil, prompt: String = "直して"
+  ) -> StartConversationRequest {
+    StartConversationRequest(
+      workspaceId: workspace ?? ids.main, agent: agent, prompt: prompt, requestId: UUID())
+  }
+
+  private func finish(
+    _ started: RemoteRequestLog.Started<StartConversationReply>
+  ) throws -> StartConversationReply {
+    try Support.awaitMain { await started.finish() }
+  }
+
+  private func options(in workspace: UUID? = nil) throws -> [StartOptions.Agent] {
+    try session.controlStartOptions(workspaceId: workspace ?? ids.main).agents
+  }
+
+  private var tabIds: [Int] { session.store.allTabs().map(\.tab.id) }
+
+  private func assertRefused(
+    _ code: Int, file: StaticString = #filePath, line: UInt = #line, _ body: () throws -> Void
+  ) {
+    XCTAssertThrowsError(try body(), file: file, line: line) {
+      XCTAssertEqual(($0 as? ControlError)?.code, code, file: file, line: line)
+    }
+  }
+
+  func testTheAgentsThatCanStartAreListedInOrderWithTheDefault() throws {
+    try start(agents: ["agy", "claude", "codex"], defaultAgent: "codex", hasHarnessCLI: true)
+    XCTAssertEqual(try options().map(\.id), ["claude", "codex", "agy", "harness"])
+    XCTAssertEqual(try options().filter(\.isDefault).map(\.id), ["codex"])
+    assertRefused(-32004) { _ = try options(in: UUID()) }
+  }
+
+  func testAHarnessWithoutAnyCLIIsNotListedAndLeavesNoDefault() throws {
+    try start(agents: ["claude"], defaultAgent: "harness")
+    XCTAssertEqual(try options(), [.init(id: "claude", isDefault: false)])
+  }
+
+  func testNothingIsListedOrStartedUntilTheAgentsAreDetected() throws {
+    let release = DispatchSemaphore(value: 0)
+    let previous = ShellPATH.shared
+    ShellPATH.shared = ShellPATH(probe: {
+      _ = release.wait(timeout: .now() + 10)
+      return "/usr/bin:/bin"
+    })
+    AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
+    defer {
+      release.signal()
+      ShellPATH.shared = previous
+    }
+    try start(agents: ["claude"], detects: false)
+
+    assertRefused(-32000) { _ = try options() }
+    let before = tabIds
+    let reply = try finish(session.controlStartConversation(request("claude")))
+    XCTAssertEqual(
+      reply,
+      StartConversationReply(
+        outcome: .failed, message: "使えるエージェントを検出しています。少し待ってから、もう一度始めてください。"))
+    XCTAssertEqual(tabIds, before)
+  }
+
+  func testATerminalAgentStartsInTheWorkspaceFolderWithoutChangingTheSelection() throws {
+    try start(agents: ["claude", "codex", "agy"])
+    for (agent, seat) in [("claude", "--"), ("codex", "--"), ("agy", "-i")] {
+      for (index, workspace) in [ids.main, ids.other].enumerated() {
+        let selected = session.workspaces.map { session.store.screen.selectedTab(in: $0)?.id }
+        let started = try session.controlStartConversation(request(agent, in: workspace))
+        let tabId = try XCTUnwrap(started.ifInterrupted.tabId)
+        XCTAssertEqual(started.ifInterrupted.outcome, .unknown)
+        let tab = try XCTUnwrap(session.workspaces[index].tabs.first { $0.id == tabId })
+        XCTAssertFalse(tab.isJobTab)
+        let launches = tabTerminals.made.last { $0.tabId == tabId }?.launches
+        XCTAssertEqual(launches?.map(\.cwd), [session.workspaces[index].rootPath])
+        XCTAssertEqual(
+          launches?.map(\.command), ["/bin/sh -c -- '\(agent) \"$@\"' _ \(seat) '直して'"])
+        XCTAssertEqual(launches?.first?.env["PATH"], ShellPATH.shared.value())
+        XCTAssertEqual(session.activeWorkspace, 0)
+        XCTAssertEqual(
+          session.workspaces.map { session.store.screen.selectedTab(in: $0)?.id }, selected)
+
+        setReportedState(tab, "working", command: agent)
+        XCTAssertEqual(
+          try finish(started), StartConversationReply(outcome: .started, tabId: tabId))
+      }
+    }
+  }
+
+  func testAHarnessStartsWithTheFirstInputWithoutChangingTheSelection() throws {
+    try start(hasHarnessCLI: true)
+    let selected = session.activeTab?.id
+    for workspace in [ids.main, ids.other] {
+      let started = try session.controlStartConversation(
+        request("harness", in: workspace, prompt: "!say hello"))
+      let tabId = try XCTUnwrap(started.ifInterrupted.tabId)
+      XCTAssertEqual(try finish(started), StartConversationReply(outcome: .started, tabId: tabId))
+      let tab = try XCTUnwrap(session.store.allTabs().map(\.tab).first { $0.id == tabId })
+      XCTAssertEqual(tab.cwd, session.current.rootPath)
+      guard case .live(let hub) = tab.harnessBody?.binding else {
+        return XCTFail("つながっていない")
+      }
+      Support.waitForOutcomes(in: hub, atLeast: 1)
+      XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("hello"))
+      XCTAssertEqual(session.activeWorkspace, 0)
+      XCTAssertEqual(session.activeTab?.id, selected)
+    }
+  }
+
+  func testAnAgentThatHasNotStartedOrHasEndedIsReportedWithItsTab() throws {
+    try start(agents: ["agy", "claude"])
+    let waiting = try session.controlStartConversation(request("agy"))
+    let waitingId = try XCTUnwrap(waiting.ifInterrupted.tabId)
+    setReportedState(
+      try XCTUnwrap(session.current.tabs.first { $0.id == waitingId }), "waiting", command: "agy")
+    XCTAssertEqual(
+      try finish(waiting), StartConversationReply(outcome: .notStarted, tabId: waitingId))
+
+    let ended = try session.controlStartConversation(request("claude"))
+    let endedId = try XCTUnwrap(ended.ifInterrupted.tabId)
+    tabTerminals.made.last { $0.tabId == endedId }?.onEvent?(.closeRequested)
+    XCTAssertEqual(
+      try finish(ended),
+      StartConversationReply(
+        outcome: .failed, tabId: endedId, message: "エージェントが終了したか、タブが閉じられました。"))
+  }
+
+  func testAConversationThatCannotStartOpensNoTabAndGivesTheReason() throws {
+    try start(agents: ["claude"], hasHarnessCLI: true)
+    let before = tabIds
+    func assertFails(
+      _ request: StartConversationRequest, _ message: String, line: UInt = #line
+    ) throws {
+      let started = try session.controlStartConversation(request)
+      let expected = StartConversationReply(outcome: .failed, message: message)
+      XCTAssertEqual(started.ifInterrupted, expected, line: line)
+      XCTAssertEqual(try finish(started), expected, line: line)
+      XCTAssertEqual(tabIds, before, line: line)
+    }
+
+    assertRefused(-32004) {
+      _ = try session.controlStartConversation(request("claude", in: UUID()))
+    }
+    let unavailable = "選んだエージェントは、この workspace では使えません。"
+    try assertFails(request("codex"), unavailable)
+    try assertFails(request("/bin/sh"), unavailable)
+    try assertFails(request("claude", in: ids.moved), "フォルダが存在しません")
+    tabTerminals.isUnavailable = true
+    try assertFails(
+      request("claude"), "端末を開けません。Mac で Orbe の端末の状態を確認してください。")
+    session.beginTerminationGuard()
+    try assertFails(request("harness"), "Orbe は終了処理中です。")
+  }
+}

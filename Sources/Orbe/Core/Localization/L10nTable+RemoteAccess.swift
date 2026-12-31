@@ -76,5 +76,27 @@ extension L10n {
     .settingsRemoteAccessSaveFailed: (
       "設定を保存できませんでした（%@）", "Couldn’t save the settings (%@)"
     ),
+    .conversationStartQuitting: ("Orbe は終了処理中です。", "Orbe is quitting."),
+    .conversationStartDetecting: (
+      "使えるエージェントを検出しています。少し待ってから、もう一度始めてください。",
+      "Orbe is still detecting agents. Try again in a moment."
+    ),
+    .conversationStartAgentUnavailable: (
+      "選んだエージェントは、この workspace では使えません。",
+      "The selected agent isn’t available in this workspace."
+    ),
+    .conversationStartTerminalsUnavailable: (
+      "端末を開けません。Mac で Orbe の端末の状態を確認してください。",
+      "Terminals can’t be opened. Check the terminal status in Orbe on your Mac."
+    ),
+    .conversationStartTabClosed: (
+      "エージェントが終了したか、タブが閉じられました。",
+      "The agent quit or its tab was closed."
+    ),
+    .conversationStartAgentExited: (
+      "エージェントが起動の直後に終了しました。",
+      "The agent quit right after starting."
+    ),
+    .conversationStartCancelled: ("接続が取り消されました。", "The connection was cancelled."),
   ]
 }
