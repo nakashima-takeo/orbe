@@ -191,6 +191,7 @@ final class FakeSession {
   var mode: String
   var effort: String?
   var isEffortExplicit = false
+  var hasOutput = false
   var hasTurnOutput = false
 
   private let cancelCondition = NSCondition()

@@ -35,6 +35,7 @@ final class FakeACPServer {
   func sendUpdate(sessionId: String, update: [String: Any]) {
     switch update["sessionUpdate"] as? String {
     case "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update":
+      session(for: sessionId)?.hasOutput = true
       session(for: sessionId)?.hasTurnOutput = true
     default: break
     }
@@ -235,7 +236,7 @@ final class FakeACPServer {
       .joined()
     if let path = config.dumpPromptsPath { appendJSONLine(path: path, object: ["text": text]) }
     session.beginTurn()
-    sendTurnStartPosition(sessionId: sessionId)
+    sendTurnStartPosition(of: session)
     config.sessionMemory?.hear(text, in: sessionId)
     Thread.detachNewThread {
       switch answerPrompt(server: self, session: session, text: text) {

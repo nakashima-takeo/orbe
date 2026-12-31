@@ -75,13 +75,13 @@ extension FakeACPServer {
     config.sessionMemory?.recall(sessionId) ?? ""
   }
 
-  func sendTurnStartPosition(sessionId: String) {
-    if config.cliStyle != .agy { sendCursor("before", sessionId: sessionId) }
+  func sendTurnStartPosition(of session: FakeSession) {
+    if config.cliStyle != .agy, session.hasOutput { sendCursor("before", sessionId: session.id) }
   }
 
   func sendTurnEndPosition(of session: FakeSession) {
     switch config.cliStyle {
-    case .claude: break
+    case .claude: guard session.hasOutput else { return }
     case .codex: guard session.hasTurnOutput else { return }
     case .agy: return
     }
