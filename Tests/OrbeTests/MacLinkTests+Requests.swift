@@ -82,9 +82,14 @@ extension MacLinkTests {
     }
     pumpMain(until: { mac.connectionCount == 0 }, "接続が残る")
     XCTAssertEqual(link.status, .connecting)
+    mac.goAway()
+    link.resume()
+    phone.awaitWaits([1, 15])
+    link.suspend()
     phone.awaitWaits([])
     phone.clock.advance(by: 3600)
 
+    mac.comeBack()
     link.resume()
     XCTAssertEqual(try reading.value(), TabTerminalFake.visibleText)
     gate.release()
@@ -121,6 +126,7 @@ extension MacLinkTests {
     mac.comeBack()
     XCTAssertEqual(try instruct(link).value(), SendInstructionReply(outcome: .sent))
     XCTAssertEqual(link.status, .connected)
+    XCTAssertEqual(mac.target.instructions.count, 1, "失敗を返した指示が、後から実行された")
   }
 
   func testARefusalIsToldApartByItsReason() throws {
@@ -157,9 +163,13 @@ extension MacLinkTests {
     link.close()
     XCTAssertEqual(try sending.failure(), .cancelled)
     XCTAssertEqual(try instruct(link).failure(), .cancelled)
-    link.resume()
-    phone.awaitWaits([])
     pumpMain(until: { mac.connectionCount == 0 }, "接続が残る")
+
+    let other = phone.link(to: link.mac)
+    link.resume()
+    other.resume()
+    awaitStatus(.connected, of: other)
+    XCTAssertEqual(mac.connectionCount, 1, "閉じた接続がつなぎに行った")
   }
 
   func testUnregisteringWaitsForTheRepliesAndIsConfirmed() throws {
