@@ -63,6 +63,7 @@ extension JobConversationTabTests {
   func testAWaitingConversationIsAnsweredWithoutTheConversationDatabase() throws {
     let id = try start("!permission deploy")
     let notice = try XCTUnwrap(awaitJobPill().jobNotice)
+    try closeTab(of: notice)
     wc.harnessConversationStore.close()
 
     wc.openConversation(of: notice)

@@ -234,9 +234,10 @@ extension JobConversationTabTests {
     XCTAssertEqual(wc.current.id, workspace)
   }
 
-  func testEveryWaitIsListedOnceUntilAnsweredAndOpensItsOwnConversation() throws {
+  func testEveryWaitIsListedAndCountedUntilAnsweredAndOpensItsOwnConversation() throws {
+    let (working, responder) = (try XCTUnwrap(wc.activeTab), wc.window.firstResponder)
     let id = try start(
-      steps: ["a", "b"].map { JobRunnerTests.agent($0, "!permission \($0)") })
+      ["notify": "none"], steps: ["a", "b"].map { JobRunnerTests.agent($0, "!permission \($0)") })
     pumpMain(until: { runner.conversationWaits.count == 2 }, timeout: 20, "確認待ちが 2 つにならない")
     let waits = runner.conversationWaits
     XCTAssertEqual(
@@ -245,6 +246,25 @@ extension JobConversationTabTests {
     let rows = wc.attentionStore.rows
     XCTAssertEqual(
       rows.map(\.source), waits.reversed().map(AttentionRow.Source.job), "新しい順に並ばない")
+    XCTAssertEqual(Set(rows.map(\.message)), ["a", "b"], "確認の内容を出さない")
+    XCTAssertNil(shown)
+    XCTAssertEqual(try playedSounds(), [])
+    XCTAssertEqual(
+      Set(wc.current.tabs.compactMap { $0.harnessBody?.conversationId }),
+      Set(waits.map(\.conversation)), "会話のタブを開かない")
+    XCTAssertTrue(wc.activeTab === working, "裏で開いたタブへ移った")
+    XCTAssertTrue(wc.window.firstResponder === responder, "裏で開いたタブがフォーカスを取った")
+
+    wc.closeTab(try XCTUnwrap(wc.store.tab(forHarnessConversationId: waits[0].conversation)))
+    wc.session.createWorkspace(name: "other", rootPath: TestScratch.caseDir.path)
+    XCTAssertEqual(waitingCount, 2)
+    wc.session.attention.refresh()
+    XCTAssertEqual(wc.attentionStore.rows, rows, "会話のタブを閉じると、行が変わる")
+    wc.showWorkspacePalette()
+    let palette = try XCTUnwrap(wc.model.workspacePalette)
+    XCTAssertEqual(
+      palette.items.flatMap(\.live.rollup).map(\.count), [2], "ジョブの無い workspace にも数えた")
+    wc.dismissPalette()
 
     for (row, wait) in zip(rows, waits.reversed()) {
       wc.focusAttentionRow(row)
@@ -256,6 +276,7 @@ extension JobConversationTabTests {
     try allow(in: XCTUnwrap(wc.visibleTab?.harnessBody))
     pumpMain(until: { wc.attentionStore.count == 1 }, timeout: 20, "答えた確認待ちが件数に残る")
     XCTAssertEqual(wc.attentionStore.rows.map(\.source), [.job(waits[1])])
+    XCTAssertEqual(waitingCount, 1)
   }
 
   func testAnOpenTabDoesNotRepeatTheNotices() throws {
@@ -281,6 +302,11 @@ extension JobConversationTabTests {
   }
 
   private var shown: JobNotice? { wc.attentionStore.transient?.jobNotice }
+
+  private var waitingCount: Int? {
+    wc.flushChrome()
+    return wc.statusModel.rollup.first { $0.state == "waiting" }?.count
+  }
 
   private var others: String? {
     guard case .job(_, _, let others) = wc.attentionStore.transient?.content else { return nil }
