@@ -20,10 +20,10 @@ struct TerminalAgent: Equatable {
     return raised.endAll(.agentEnded)
   }
 
-  mutating func reset() {
+  mutating func reset() -> [RaisedRequests.Ended] {
     run = nil
-    raised.treatAllAsShown()
     slot.updateReport { $0.reset() }
+    return raised.endUnshown(.agentEnded, at: Date())
   }
 }
 

@@ -96,6 +96,10 @@ struct RaisedRequests: Equatable {
     return ended
   }
 
+  mutating func endUnshown(_ ending: RequestEnding, at date: Date) -> [Ended] {
+    remove(ending, at: date) { $0.display != .shown }
+  }
+
   // まだ画面に出ていない確認のうち、先に始まったもの。
   var firstUnshown: RaisedRequest? { requests.first { $0.display != .shown } }
 
@@ -110,10 +114,6 @@ struct RaisedRequests: Equatable {
       ids.append(requests[index].id)
     }
     return ids
-  }
-
-  mutating func treatAllAsShown() {
-    for index in requests.indices { requests[index].display = .shown }
   }
 
   // タブの待ちに対応する、画面に出ている確認。
