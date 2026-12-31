@@ -6,16 +6,68 @@ import XCTest
 final class ExchangeExtractTests: XCTestCase {
   func testThePromptIsTakenFromTheReportThatStartsWork() {
     let claude = ["hook_event_name": "UserPromptSubmit", "prompt": " 1. 直す\n\t`a` \u{1b}[0m\n"]
-    XCTAssertEqual(promptPassage(state: "working", stdin: claude)?.text, "1. 直す\n\t`a` [0m")
     XCTAssertEqual(
-      promptPassage(state: "working", stdin: ["lastUserInput": "調べて"])?.text, "調べて")
+      promptPassage(agent: "claude", state: "working", stdin: claude)?.text,
+      "1. 直す\n\t`a` [0m")
+    XCTAssertEqual(
+      promptPassage(agent: "agy", state: "working", stdin: ["lastUserInput": "調べて"])?.text, "調べて")
 
     for state in ["idle", "waiting", "done", "clear"] {
-      XCTAssertNil(promptPassage(state: state, stdin: ["lastUserInput": "調べて"]), state)
+      XCTAssertNil(
+        promptPassage(agent: "agy", state: state, stdin: ["lastUserInput": "調べて"]), state)
     }
     for unusable in [["prompt": " \n"], ["prompt": 1], [:]] as [[String: Any]] {
-      XCTAssertNil(promptPassage(state: "working", stdin: unusable), "\(unusable)")
+      XCTAssertNil(
+        promptPassage(agent: "claude", state: "working", stdin: unusable), "\(unusable)")
     }
+  }
+
+  func testTheLinesClaudePutsAroundPastedTextAreNotPartOfThePrompt() {
+    func prompt(_ text: String, of agent: String = "claude") -> String? {
+      promptPassage(agent: agent, state: "working", stdin: ["prompt": text])?.text
+    }
+    let pasted = """
+      これを直す
+      <pasted_content id="e4a5">
+      - `a` $1 \\1
+
+      \t<pasted_content id="e4a5">
+      </pasted_content id="e4a5">
+      続き
+      <pasted_content id="0b1c">
+      b
+      </pasted_content id="0b1c">
+      """
+    XCTAssertEqual(
+      prompt(pasted),
+      """
+      これを直す
+      - `a` $1 \\1
+
+      \t<pasted_content id="e4a5">
+      続き
+      b
+      """)
+    XCTAssertEqual(prompt(pasted, of: "codex"), pasted)
+
+    for kept in [
+      "<pasted_content id=\"a\">\nx\n</pasted_content id=\"b\">",
+      "<pasted_content id=\"a\">\nx",
+      "x\n</pasted_content id=\"a\">",
+      "x <pasted_content id=\"a\">\nx\n</pasted_content id=\"a\">",
+      "<pasted_content id=\"a\">\nx\n</pasted_content id=\"a\"> x",
+    ] {
+      XCTAssertEqual(prompt(kept), kept)
+    }
+  }
+
+  func testALongPasteIsCutWithoutLeavingItsOpeningLine() {
+    let long = String(repeating: "あ", count: Passage.byteLimit)
+    let passage = promptPassage(
+      agent: "claude", state: "working",
+      stdin: ["prompt": "<pasted_content id=\"a\">\n\(long)\n</pasted_content id=\"a\">"])
+    XCTAssertEqual(passage, Passage(long))
+    XCTAssertEqual(passage?.truncated, true)
   }
 
   func testAFinishedBackgroundTaskIsNotAPrompt() {
@@ -23,7 +75,7 @@ final class ExchangeExtractTests: XCTestCase {
       "prompt": "<task-notification>\n<task-id>b1</task-id>\n</task-notification>",
       "prompt_id": "p-2",
     ]
-    XCTAssertNil(promptPassage(state: "working", stdin: notice))
+    XCTAssertNil(promptPassage(agent: "claude", state: "working", stdin: notice))
     XCTAssertEqual(turnId(from: notice), "p-2")
   }
 

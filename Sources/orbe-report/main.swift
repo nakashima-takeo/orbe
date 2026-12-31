@@ -32,7 +32,7 @@ let report = AgentHookReport(
   state: reportedState, sessionId: sessionId(from: hookObj, env: env), message: message?.text,
   messageSource: message?.source, reason: endReason(from: hookObj), reportedAt: Date(),
   completion: completionLeavingBackgroundWork(state: state, stdin: hookObj),
-  turnId: turnId(from: hookObj), prompt: promptPassage(state: state, stdin: hookObj),
+  turnId: turnId(from: hookObj), prompt: promptPassage(agent: agent, state: state, stdin: hookObj),
   response: responsePassage(state: state, stdin: hookObj),
   questions: agentQuestions(state: state, stdin: hookObj))
 

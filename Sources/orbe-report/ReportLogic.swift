@@ -119,13 +119,24 @@ func agentMessage(state: String, stdin obj: [String: Any]?) -> (text: String, so
   }
 }
 
-func promptPassage(state: String, stdin obj: [String: Any]?) -> Passage? {
+func promptPassage(agent: String, state: String, stdin obj: [String: Any]?) -> Passage? {
   guard state == "working",
-    let text = obj?["prompt"] as? String ?? obj?["lastUserInput"] as? String,
-    // claude は、バックグラウンドの作業の完了も、利用者の指示と同じ hook で知らせる。
-    !text.hasPrefix("<task-notification>")
+    let prompt = obj?["prompt"] as? String ?? obj?["lastUserInput"] as? String
   else { return nil }
-  return Passage(text)
+  return (agent == "claude" ? userText(inClaudePrompt: prompt) : prompt).flatMap { Passage($0) }
+}
+
+// claude は、貼り付けた文を、同じ id の 2 行で囲んで渡す。
+// swiftlint:disable:next force_try
+private let claudePaste = try! NSRegularExpression(
+  pattern: #"^<pasted_content id="(\w+)">\n(.*?)\n</pasted_content id="\1">$"#,
+  options: [.anchorsMatchLines, .dotMatchesLineSeparators, .useUnixLineSeparators])
+
+private func userText(inClaudePrompt prompt: String) -> String? {
+  // claude は、バックグラウンドの作業の完了も、利用者の指示と同じ hook で知らせる。
+  guard !prompt.hasPrefix("<task-notification>") else { return nil }
+  return claudePaste.stringByReplacingMatches(
+    in: prompt, range: NSRange(location: 0, length: prompt.utf16.count), withTemplate: "$2")
 }
 
 func responsePassage(state: String, stdin obj: [String: Any]?) -> Passage? {
