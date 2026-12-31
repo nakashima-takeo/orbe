@@ -7,6 +7,7 @@ import SwiftUI
     WindowGroup {
       RootScreen()
         .environment(state)
+        .environment(\.codeSource, .sample(SampleData.registration.code))
     }
   }
 
