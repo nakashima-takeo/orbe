@@ -198,14 +198,17 @@ extension HarnessRewindTests {
     }
   }
 
+  func lastMemory(of hub: HarnessHub, _ sessionId: String = "s1") -> String? {
+    hub.entries(forSession: sessionId).reversed().lazy.compactMap { entry in
+      if case .message(let text) = entry, text.hasPrefix("memory: ") { text } else { nil }
+    }.first
+  }
+
   func assertMemory(
     of hub: HarnessHub, _ sessionId: String = "s1", has known: [String], lacks unknown: [String],
     _ message: String = "", file: StaticString = #filePath, line: UInt = #line
   ) {
-    let memory = hub.entries(forSession: sessionId).reversed().lazy.compactMap { entry in
-      if case .message(let text) = entry, text.hasPrefix("memory: ") { text } else { nil }
-    }.first
-    guard let memory else {
+    guard let memory = lastMemory(of: hub, sessionId) else {
       return XCTFail("エージェントが覚えていることを答えていない \(message)", file: file, line: line)
     }
     for word in known {

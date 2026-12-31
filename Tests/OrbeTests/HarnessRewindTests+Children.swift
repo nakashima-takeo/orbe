@@ -76,13 +76,9 @@ extension HarnessRewindTests {
   }
 
   private func receivingAnswer(_ hub: HarnessHub) throws -> HarnessHub {
-    let question = try Support.toolLine(
-      "AskUserQuestion",
-      ["questions": [["question": "q", "header": "h", "options": [], "multiSelect": false]]])
-    hub.submitHuman("\(question)\n!permission 親の作業")
+    hub.submitHuman(try askingUser() + "\n!permission 親の作業")
     _ = try Support.waitForPermission(in: hub, title: "親の作業")
-    let asked = try XCTUnwrap(hub.inquiries.first { !$0.isPermission })
-    try hub.answer(inquiryId: asked.id, with: .question(answers: ["選んだ答え"]))
+    try answerQuestion(in: hub)
     hub.submitHuman("みかん\n!say はい")
     try allow("親の作業", in: hub)
     Support.waitForOutcomes(in: hub, atLeast: 2)
@@ -97,6 +93,53 @@ extension HarnessRewindTests {
     hub.interrupt()
     awaitRest(of: hub)
     return hub
+  }
+
+  func testWhatAStoppedTurnReceivedIsDeliveredOnceHoweverOftenRewound() throws {
+    for switchesCLI in [false, true] {
+      let hub = try open(switchesCLI ? .claude : .codex)
+      let name = "CLI の切替の直後: \(switchesCLI)"
+      send(try startChild("!permission 子の作業"), in: hub)
+      hub.submitHuman(try askingUser() + "\n!hang")
+      pumpMain(until: { hub.inquiries.contains { !$0.isPermission } }, "質問の受付")
+      try answerQuestion(in: hub)
+      try allow("子の作業", in: hub)
+      pumpMain(
+        until: { hub.sessionSnapshot(id: "s2")?.isConnected == false }, timeout: Support.timeout,
+        "子の完了")
+      hub.interrupt()
+      awaitRest(of: hub)
+      if switchesCLI {
+        XCTAssertEqual(
+          try Support.awaitMain { await hub.handoffRoot(to: .codex) },
+          .switched(kind: .codex, model: "fake-small"))
+      }
+      hub.submitHuman("みかん\n!hang")
+      pumpMain(until: { hub.rootSession.turn != nil }, "みかん への応答の開始")
+      XCTAssertEqual(
+        Support.deliveredItems(in: hub, sessionId: "s1").last?.map(\.kind)
+          .filter { !$0.isUserInput && $0 != .notice },
+        [.userAnswer, .childDone], "前提: 出力の前に止まるターンで届く")
+      hub.interrupt()
+      awaitRest(of: hub)
+      say("ぶどう", in: hub)
+
+      try rewind(hub, to: "ぶどう", sending: "!recall 一度目")
+      assertDeliveredOnce(in: hub, "\(name) 一度目")
+      try rewind(hub, to: "一度目", sending: "!recall 二度目")
+      assertDeliveredOnce(in: hub, "\(name) 二度目")
+    }
+  }
+
+  private func assertDeliveredOnce(
+    in hub: HarnessHub, _ message: String, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    for kind in ["childDone", "userAnswer"] {
+      let deliveries = lastMemory(of: hub)?.components(
+        separatedBy: "ORBE_DELIVERY kind=\"\(kind)\"")
+      XCTAssertEqual(
+        deliveries.map { $0.count - 1 }, 1, "\(message) \(kind)", file: file, line: line)
+    }
   }
 
   func testAnAnswerTheAgentMightNotRememberCannotBeRewoundTo() throws {
@@ -153,6 +196,17 @@ extension HarnessRewindTests {
         HarnessRewindPoint.all(in: saved.sessions[0].entries).map { $0.text.prefix(3) },
         closesWhileFull ? ["りんご", "すもも"] : ["りんご", "すもも", "ぶどう"])
     }
+  }
+
+  private func askingUser() throws -> String {
+    try Support.toolLine(
+      "AskUserQuestion",
+      ["questions": [["question": "q", "header": "h", "options": [], "multiSelect": false]]])
+  }
+
+  private func answerQuestion(in hub: HarnessHub) throws {
+    let asked = try XCTUnwrap(hub.inquiries.first { !$0.isPermission })
+    try hub.answer(inquiryId: asked.id, with: .question(answers: ["選んだ答え"]))
   }
 
   private func allow(_ title: String, in hub: HarnessHub) throws {
