@@ -1,4 +1,5 @@
 import Foundation
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
@@ -269,6 +270,37 @@ extension HarnessRewindTests {
         HarnessRewindPoint.all(in: saved.sessions[0].entries).map { $0.text.prefix(3) },
         closesWhileFull ? ["りんご", "すもも"] : ["りんご", "すもも", "ぶどう"])
     }
+  }
+
+  func testTheLastExchangeComesFromTheConversationThatRemains() throws {
+    let hub = try open(.claude)
+    let id = try XCTUnwrap(UUID(uuidString: hub.conversationId))
+    send([try askingUser(), try startChild("!permission 子の作業")].joined(separator: "\n"), in: hub)
+    send("りんご\n!say 残す応答", in: hub)
+    say("みかん", in: hub)
+    let outcomes = Support.outcomeCount(in: hub)
+    try allow("子の作業", in: hub)
+    Support.waitForOutcomes(in: hub, atLeast: outcomes + 1)
+    hub.interrupt()
+    awaitRest(of: hub)
+    let kept = try XCTUnwrap(rewindPoint("みかん", in: hub)).entryIndex
+
+    let sent = "ぶどう\n!permission 親の作業"
+    try Support.awaitMain { try await hub.rewind(to: kept, sending: sent) }
+    _ = try Support.waitForPermission(in: hub, title: "親の作業")
+    XCTAssertEqual(
+      hub.entries(forSession: "s1")[(kept - 1)...].prefix(3).map(\.entryType),
+      ["context-position", "undelivered", "cancelled"], "前提: 巻き戻しに伴う記録がある")
+    var exchange = try store.lastExchange(of: id)
+    XCTAssertEqual([exchange.prompt, exchange.response], [Passage(sent), Passage("残す応答")])
+    XCTAssertEqual(exchange.relation, .earlier)
+
+    try allow("親の作業", in: hub)
+    awaitRest(of: hub)
+    exchange = try store.lastExchange(of: id)
+    XCTAssertEqual(
+      [exchange.prompt, exchange.response], [Passage(sent), Passage("permission: allow")])
+    XCTAssertEqual(exchange.relation, .answer)
   }
 
   private func askingUser() throws -> String {
