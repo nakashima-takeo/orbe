@@ -81,17 +81,20 @@ extension WindowController {
       self.soundPlayer.play(source, event: event, volume: volume)
     }
     p.pickSoundFile = { [weak self] in
-      let panel = NSOpenPanel()
-      panel.allowsMultipleSelection = false
-      panel.canChooseDirectories = false
-      panel.allowedContentTypes = [.audio]
-      let chosen = panel.runAppModal() == .OK ? panel.url : nil
-      self?.model.settingsPalette?.focus()
-      self?.reconfirmFocusNextTick()
-      return chosen
+      self?.chooseForSettings { $0.allowedContentTypes = [.audio] }
     }
     p.importSoundFile = { SoundFileImporter.importFile(at: $0) }
     p.onDismiss = { [weak self] in self?.dismissPalette() }
+  }
+
+  private func chooseForSettings(_ configure: (NSOpenPanel) -> Void) -> URL? {
+    let panel = NSOpenPanel()
+    panel.allowsMultipleSelection = false
+    configure(panel)
+    let chosen = panel.runAppModal() == .OK ? panel.url : nil
+    model.settingsPalette?.focus()
+    reconfirmFocusNextTick()
+    return chosen
   }
 
   func openHarnessAdapterSettings(
@@ -128,6 +131,13 @@ extension WindowController {
         folder: folder,
         adapterResolver: harnessRuntime.adapterResolver,
         adapterCoordinator: harnessRuntime.adapterCoordinator,
+        pluginCoordinator: harnessRuntime.pluginCoordinator,
+        choosePluginFolder: { [weak self] in
+          self?.chooseForSettings {
+            $0.canChooseFiles = false
+            $0.canChooseDirectories = true
+          }
+        },
         resolveModelOptions: { [weak self] kind in
           guard let self else { return .empty }
           return HarnessModelCatalog.resolveOptions(

@@ -18,9 +18,11 @@ struct HarnessPluginDeclarations: Equatable, Sendable {
     case inline([String: HarnessJSONValue])
   }
 
+  let definedIn: String
   var skills: [String]?
   var agents: [String]?
   var mcpServers: [MCPServers]?
+  var listsEverySkill = false
 }
 
 struct HarnessPackageLayout: Equatable, Sendable {
@@ -36,8 +38,13 @@ struct HarnessPackageLayout: Equatable, Sendable {
     case inline([String: HarnessJSONValue], definedIn: String)
   }
 
-  static let skillsFolder = "skills"
-  static let agentsFolder = "agents"
+  private enum DocumentFolder: String {
+    case skills
+    case agents
+  }
+
+  static let skillsFolder = DocumentFolder.skills.rawValue
+  static let agentsFolder = DocumentFolder.agents.rawValue
   static let mcpFile = "mcp.json"
   static let claudeMCPFile = ".mcp.json"
 
@@ -49,22 +56,29 @@ struct HarnessPackageLayout: Equatable, Sendable {
     skills: [standardSkills], agents: [standardAgents], mcpServers: [.firstExisting([mcpFile])],
     mayHoldOtherToolHooks: false)
 
+  static let undeclaredPlugin = HarnessPackageLayout(
+    skills: [standardSkills, rootSkill], agents: [standardAgents],
+    mcpServers: [.firstExisting([claudeMCPFile, mcpFile])], mayHoldOtherToolHooks: false)
+
   let skills: [DocumentPlace]
   let agents: [DocumentPlace]
   let mcpServers: [MCPPlace]
   let mayHoldOtherToolHooks: Bool
 
   static func plugin(
-    format selected: HarnessPluginFormat?, declarations: HarnessPluginDeclarations
+    format: HarnessPluginFormat, declarations: HarnessPluginDeclarations,
+    supplement: HarnessPluginDeclarations? = nil
   ) -> HarnessPackageLayout {
-    let format = selected ?? .claude
+    let addedSkills = supplement.flatMap { documentPlaces($0.skills, .skills, $0.definedIn) } ?? []
+    let addedAgents = supplement.flatMap { documentPlaces($0.agents, .agents, $0.definedIn) } ?? []
+    let listsEverySkill = declarations.listsEverySkill || supplement?.listsEverySkill == true
     return HarnessPackageLayout(
-      skills: skills(format: format, declared: declarations.skills),
-      agents: declarations.agents.map {
-        documentPlaces($0, folder: agentsFolder, manifest: format.manifestPath)
-      } ?? [standardAgents],
-      mcpServers: mcpServers(format: format, declared: declarations.mcpServers),
-      mayHoldOtherToolHooks: selected == .claude || selected == .cursor)
+      skills: skills(format: format, declarations, readsStandardFolder: !listsEverySkill)
+        + addedSkills,
+      agents: (documentPlaces(declarations.agents, .agents, declarations.definedIn)
+        ?? [standardAgents]) + addedAgents,
+      mcpServers: mcpServers(format: format, declarations),
+      mayHoldOtherToolHooks: format == .claude || format == .cursor)
   }
 
   static func relativeComponents(_ path: String) -> [String]? {
@@ -73,37 +87,39 @@ struct HarnessPackageLayout: Equatable, Sendable {
   }
 
   private static func skills(
-    format: HarnessPluginFormat, declared: [String]?
+    format: HarnessPluginFormat, _ declarations: HarnessPluginDeclarations,
+    readsStandardFolder: Bool
   ) -> [DocumentPlace] {
-    guard let declared else { return [standardSkills, rootSkill] }
-    let manifest = format.manifestPath
-    let places = documentPlaces(declared, folder: skillsFolder, manifest: manifest)
+    let manifest = declarations.definedIn
+    guard let places = documentPlaces(declarations.skills, .skills, manifest) else {
+      return readsStandardFolder ? [standardSkills, rootSkill] : []
+    }
     let declaredTree = DocumentPlace.tree(skillsFolder, declaredIn: manifest)
     if places.contains(declaredTree) {
       return [declaredTree] + places.filter { $0 != declaredTree }
     }
-    return format == .claude ? [standardSkills] + places : places
+    return format == .claude && readsStandardFolder ? [standardSkills] + places : places
   }
 
   private static func documentPlaces(
-    _ declared: [String], folder: String, manifest: String
-  ) -> [DocumentPlace] {
-    declared.map {
-      relativeComponents($0) == [folder]
-        ? .tree(folder, declaredIn: manifest) : .declared($0, in: manifest)
+    _ declared: [String]?, _ folder: DocumentFolder, _ manifest: String
+  ) -> [DocumentPlace]? {
+    declared?.map {
+      relativeComponents($0) == [folder.rawValue]
+        ? .tree(folder.rawValue, declaredIn: manifest) : .declared($0, in: manifest)
     }
   }
 
   private static func mcpServers(
-    format: HarnessPluginFormat, declared: [HarnessPluginDeclarations.MCPServers]?
+    format: HarnessPluginFormat, _ declarations: HarnessPluginDeclarations
   ) -> [MCPPlace] {
     let standard = MCPPlace.firstExisting(
       format == .claude ? [claudeMCPFile, mcpFile] : [mcpFile, claudeMCPFile])
-    guard let declared else { return [standard] }
+    guard let declared = declarations.mcpServers else { return [standard] }
     let places = declared.map { declaration in
       switch declaration {
-      case .path(let path): MCPPlace.declared(path, in: format.manifestPath)
-      case .inline(let servers): MCPPlace.inline(servers, definedIn: format.manifestPath)
+      case .path(let path): MCPPlace.declared(path, in: declarations.definedIn)
+      case .inline(let servers): MCPPlace.inline(servers, definedIn: declarations.definedIn)
       }
     }
     return format == .claude ? [standard] + places : places

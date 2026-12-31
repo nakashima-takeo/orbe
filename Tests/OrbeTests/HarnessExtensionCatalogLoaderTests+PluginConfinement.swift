@@ -9,7 +9,7 @@ extension HarnessExtensionCatalogLoaderTests {
     let home = TestScratch.caseDir.appendingPathComponent("home")
     let outside = try makeOutsideDefinitions()
     let linked = TestScratch.caseDir.appendingPathComponent("dev/linked")
-    try Fixture.symlink(home.appendingPathComponent("plugins/linked"), to: linked)
+    try Fixture.symlink(Fixture.registeredFolder("linked", for: home), to: linked)
     try Fixture.skill(in: linked, "own")
     try Fixture.agent(in: linked, "own")
     for (link, target) in [
@@ -20,7 +20,7 @@ extension HarnessExtensionCatalogLoaderTests {
       try Fixture.symlink(
         linked.appendingPathComponent(link), to: outside.appendingPathComponent(target))
     }
-    let tools = home.appendingPathComponent("plugins/tools")
+    let tools = Fixture.registeredFolder("tools", for: home)
     try Fixture.executable(at: tools.appendingPathComponent("bin/own"))
     try Fixture.symlink(
       tools.appendingPathComponent("bin/leak"), to: outside.appendingPathComponent("bin/leak"))
@@ -73,7 +73,7 @@ extension HarnessExtensionCatalogLoaderTests {
   func testUserPluginRejectsManifestPathsLeavingItsFolder() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
     let outside = try makeOutsideDefinitions()
-    let kit = home.appendingPathComponent("plugins/kit")
+    let kit = Fixture.registeredFolder("kit", for: home)
     try Fixture.symlink(kit.appendingPathComponent("linked"), to: outside)
     let escapes = ["../../../outside", outside.path, "linked"]
     let declared = { (path: String) in
@@ -87,7 +87,7 @@ extension HarnessExtensionCatalogLoaderTests {
     try Fixture.skill(in: kit, "own")
     try Fixture.agent(in: kit, "own")
     try Fixture.mcp(in: kit, #"{"mcpServers": {"own": {"command": "node"}}}"#)
-    let external = home.appendingPathComponent("plugins/external")
+    let external = Fixture.registeredFolder("external", for: home)
     try Fixture.write("{}", to: outside.appendingPathComponent("plugin.json"))
     try Fixture.symlink(
       external.appendingPathComponent(".claude-plugin/plugin.json"),
@@ -121,7 +121,7 @@ extension HarnessExtensionCatalogLoaderTests {
   func testLinkChainsAndLinkedFoldersNeverReachOutsideThePlugin() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
     let outside = try makeOutsideDefinitions()
-    let kit = home.appendingPathComponent("plugins/kit")
+    let kit = Fixture.registeredFolder("kit", for: home)
     try Fixture.skill(in: kit, "own")
     try Fixture.agent(in: kit, "own")
     for (link, target) in [
@@ -139,7 +139,7 @@ extension HarnessExtensionCatalogLoaderTests {
     ] {
       try Fixture.symlink(kit.appendingPathComponent(link), toPath: target)
     }
-    let roots = home.appendingPathComponent("plugins/roots")
+    let roots = Fixture.registeredFolder("roots", for: home)
     for folder in ["skills", "agents"] {
       try Fixture.symlink(
         roots.appendingPathComponent(folder), toPath: "../../../outside/\(folder)")
@@ -177,7 +177,7 @@ extension HarnessExtensionCatalogLoaderTests {
 
   func testLinksInsideAPluginAreReadOncePerNameByTheShallowestPath() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
-    let kit = home.appendingPathComponent("plugins/kit")
+    let kit = Fixture.registeredFolder("kit", for: home)
     try Fixture.skill(in: kit, "own")
     for path in ["shared/skills/linked/SKILL.md", "shared/agents/lead.md", "README.md"] {
       try Fixture.write("---\ndescription: 説明\n---\n", to: kit.appendingPathComponent(path))
@@ -190,7 +190,7 @@ extension HarnessExtensionCatalogLoaderTests {
     ] {
       try Fixture.symlink(kit.appendingPathComponent(link), toPath: target)
     }
-    let moved = home.appendingPathComponent("plugins/moved")
+    let moved = Fixture.registeredFolder("moved", for: home)
     try Fixture.skill(in: moved.appendingPathComponent(".agents"), "own")
     try Fixture.symlink(moved.appendingPathComponent("skills"), toPath: ".agents/skills")
 

@@ -19,6 +19,13 @@ extension WindowController {
     MainActor.assumeIsolated { harnessRuntime.pruneUnusedAdaptersOnLaunch() }
   }
 
+  func startHarnessPluginMaintenance() {
+    MainActor.assumeIsolated {
+      harnessRuntime.pluginCoordinator.startMaintenance(
+        updatesAutomatically: harnessRuntime.updatesPluginsAutomatically)
+    }
+  }
+
   func wireHarnessAdapters() {
     MainActor.assumeIsolated {
       harnessAdapterCoordinator.onOperationsBecameIdle = { [weak self] in

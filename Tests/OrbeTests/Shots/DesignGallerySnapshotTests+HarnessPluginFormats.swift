@@ -25,7 +25,7 @@ extension DesignGallerySnapshotTests {
     try fixture.trustRepository()
     let stage = PluginFormatsStage(fixture: fixture, language: language, dir: dir)
     try renderRoot(stage, name: "root_unsupported_only")
-    try renderSubpalette(stage, .harnessPlugins, height: 200, name: "list_unsupported_only")
+    try renderSubpalette(stage, .harnessPlugins, height: 240, name: "list_unsupported_only")
   }
 
   private func renderPluginFormats(language: Language, dir: URL) throws {
@@ -36,7 +36,7 @@ extension DesignGallerySnapshotTests {
     try fixture.trustRepository()
     try renderRoot(stage, name: "root")
     try renderSubpalette(stage, .harnessPlugins, height: 410, name: "list")
-    try renderPluginDetail(stage, "release-kit", height: 760)
+    try renderPluginDetail(stage, "release-kit", height: 860)
     try renderPluginDetail(stage, "style-guide", height: 600)
     try renderPluginDetail(stage, "ops-tools", height: 890)
     try renderSubpalette(stage, .harnessStandalone, height: 1_640, name: "standalone")

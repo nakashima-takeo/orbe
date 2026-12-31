@@ -69,18 +69,20 @@ struct HarnessExtensionShotFixture {
       withIntermediateDirectories: true)
     try FileManager.default.createDirectory(at: userRoot, withIntermediateDirectories: true)
     try installAgents(base: base)
-    let userPlugins = userRoot.appendingPathComponent("plugins", isDirectory: true)
     let repositoryPlugins = repoDir.appendingPathComponent(".orbe/plugins", isDirectory: true)
     if contents != .empty {
-      try writeClaudePlugin(userPlugins.appendingPathComponent("release-kit"))
+      try writeClaudePlugin(Fixture.registeredFolder("release-kit", for: userRoot))
       try writeCursorPlugin(repositoryPlugins.appendingPathComponent("style-guide"))
     }
     if contents == .all {
-      try writePlugins(user: userPlugins, repository: repositoryPlugins)
+      try writePlugins(userRoot: userRoot, repository: repositoryPlugins)
       try writeUserStandalone(userRoot)
       try writeRepositoryStandalone(repoDir)
     }
     let store = HarnessConfigStore.open(folder: base.appendingPathComponent("config-db"))
+    for plugin in Fixture.registeredPlugins(for: userRoot) {
+      try store.saveRegisteredPlugin(plugin)
+    }
     try store.setPluginEnabled(false, for: "formatter", scope: .global)
     return HarnessExtensionShotFixture(
       base: base, userRoot: userRoot, repoDir: repoDir, store: store,
@@ -92,8 +94,8 @@ struct HarnessExtensionShotFixture {
     try store.setRepositoryTrust(scope: target.scope)
   }
 
-  private static func writePlugins(user plugins: URL, repository: URL) throws {
-    let auto = plugins.appendingPathComponent("auto", isDirectory: true)
+  private static func writePlugins(userRoot: URL, repository: URL) throws {
+    let auto = Fixture.registeredFolder("auto", for: userRoot)
     try Fixture.write(
       #"{"name": "auto", "displayName": "Auto Kit", "version": "0.3.0", "description": "計画とレビューのエージェント"}"#,
       to: auto.appendingPathComponent("plugin.json"))
@@ -102,20 +104,20 @@ struct HarnessExtensionShotFixture {
     try Fixture.agent(in: auto, "plan", description: "実装計画を立てるエージェント")
     try Fixture.skill(in: auto, "triage-notes", description: "調査メモを整理する", body: "要点を箇条書きで整理します。")
 
-    let formatter = plugins.appendingPathComponent("formatter", isDirectory: true)
+    let formatter = Fixture.registeredFolder("formatter", for: userRoot)
     try Fixture.write(
       #"{"name": "formatter"}"#, to: formatter.appendingPathComponent("plugin.json"))
     try Fixture.agent(in: formatter, "fixer", description: "整形の修正担当")
     try Fixture.mcp(
-      in: plugins.appendingPathComponent("web-search"),
+      in: Fixture.registeredFolder("web-search", for: userRoot),
       #"{"mcpServers": {"docs": {"type": "http", "url": "https://mcp.example.com/docs"}}}"#)
     try Fixture.mcp(
-      in: plugins.appendingPathComponent("ticket-sync"),
+      in: Fixture.registeredFolder("ticket-sync", for: userRoot),
       #"{"mcpServers": {"ticket-sync": {"command": "uvx", "args": ["ticket-sync"], "cwd": "/srv"}}}"#
     )
     try Fixture.write(
       #"{"name": "notes", "description": "個人用の議事メモ整理"}"#,
-      to: plugins.appendingPathComponent("notes/plugin.json"))
+      to: Fixture.registeredFolder("notes", for: userRoot).appendingPathComponent("plugin.json"))
     try Fixture.write(
       #"{"name": "notes", "description": "チーム版の議事メモ整理"}"#,
       to: repository.appendingPathComponent("notes/plugin.json"))

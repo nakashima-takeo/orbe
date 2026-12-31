@@ -1,16 +1,23 @@
 import Foundation
 
 enum HarnessExtensionCatalogPolicy: Equatable, Sendable {
-  case available(isRepositoryTrusted: Bool, disabledPlugins: Set<String>)
+  case available(
+    isRepositoryTrusted: Bool, registeredPlugins: [HarnessRegisteredPluginLocation],
+    disabledPlugins: Set<String>)
   case unavailable(reason: String)
 
   var isRepositoryTrusted: Bool {
-    if case .available(let trusted, _) = self { return trusted }
+    if case .available(let trusted, _, _) = self { return trusted }
     return false
   }
 
+  var registeredPlugins: [HarnessRegisteredPluginLocation] {
+    if case .available(_, let registered, _) = self { return registered }
+    return []
+  }
+
   var disabledPlugins: Set<String> {
-    if case .available(_, let disabled) = self { return disabled }
+    if case .available(_, _, let disabled) = self { return disabled }
     return []
   }
 }
@@ -160,7 +167,6 @@ struct HarnessExtensionCatalogView: Equatable, Sendable {
   let userStandalone: HarnessExtensionStandaloneView
   let repositoryStandalone: HarnessExtensionStandaloneView?
   let layerDiagnostics: [HarnessExtensionLayerDiagnostic]
-  let mcpCollisions: [HarnessExtensionMCPCollision]
   let userRuntimeIncomplete: Bool
   let repositoryRuntimeIncomplete: Bool
   let userInspectionIncomplete: Bool

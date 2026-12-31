@@ -10,6 +10,7 @@ final class HarnessHubRegistry {
 
   let store: HarnessConversationStore?
   let configStore: HarnessConfigStore?
+  let pluginPackageUsage = HarnessPluginPackageUsage()
   private let userRoot: () -> URL
   var entries: [String: Entry] = [:]
   var orphanedStoppingHubs: [ObjectIdentifier: (hub: HarnessHub, task: Task<Void, Never>)] = [:]
@@ -368,6 +369,7 @@ extension HarnessHubRegistry {
       workspaceRootPath: workspaceRootPath,
       workspaceId: workspaceId,
       configStore: configStore,
+      pluginPackageUsage: pluginPackageUsage,
       userRoot: userRoot
     )
   }

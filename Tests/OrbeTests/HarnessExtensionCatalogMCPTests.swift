@@ -11,7 +11,7 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
   private var repo: URL { TestScratch.caseDir.appendingPathComponent("repo") }
 
   func testStdioAndHTTPServersExpandPluginRootOnlyInArgsAndEnv() throws {
-    let kit = home.appendingPathComponent("plugins/kit")
+    let kit = Fixture.registeredFolder("kit", for: home)
     try Fixture.executable(at: kit.appendingPathComponent("bin/server"))
     try Fixture.mcp(
       in: kit,
@@ -284,7 +284,7 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
   }
 
   func testServersBeyondTheTotalLimitAreDroppedButLaterReplacementsStillApply() throws {
-    let kit = home.appendingPathComponent("plugins/kit")
+    let kit = Fixture.registeredFolder("kit", for: home)
     let names = (0...HarnessMCPManifestParser.maxServers).map { String(format: "s%04d", $0) }
     let entries = names.map { "\"\($0)\": {\"command\": \"node\"}" }
     try Fixture.write(

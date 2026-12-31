@@ -14,6 +14,7 @@ final class HarnessPluginManifestParserTests: OrbeTestCase {
         "author": { "name": "Orbe", "pronouns": "they" },
         "keywords": ["review", "lint"],
         "extensions": { "other-tool": { "anything": [1, 2] } },
+        "relevance": { "topics": ["review"] },
         "futureKey": 1
       }
       """

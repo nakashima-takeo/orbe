@@ -78,13 +78,16 @@ extension HarnessEngineTests {
     try ExtensionCatalogFixture.mcp(
       in: userRoot, #"{"mcpServers": {"home-tool": {"command": "/bin/cat"}}}"#)
     try ExtensionCatalogFixture.mcp(
-      in: userRoot.appendingPathComponent("plugins/kit"),
+      in: ExtensionCatalogFixture.registeredFolder("kit", for: userRoot),
       #"{"mcpServers": {"kit-tool": {"command": "/bin/cat"}}}"#)
     try ExtensionCatalogFixture.mcp(
       in: repo.appendingPathComponent(".orbe"),
       #"{"mcpServers": {"repo-tool": {"command": "/bin/cat"}}}"#)
     let configStore = HarnessConfigStore.open()
     defer { configStore.close() }
+    for plugin in ExtensionCatalogFixture.registeredPlugins(for: userRoot) {
+      try configStore.saveRegisteredPlugin(plugin)
+    }
     let scope = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repo.path)).scope
     try configStore.setRepositoryTrust(scope: scope)
     let registry = HarnessHubRegistry(configStore: configStore, userRoot: { userRoot })
@@ -117,6 +120,71 @@ extension HarnessEngineTests {
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 6)
     XCTAssertEqual(
       Self.connectedEntries(hub, "s2").count, connections, "信頼を失った場所では子を再接続しない")
+  }
+
+  func testPluginServersKeepTheNamesOfTheConnectionInUse() throws {
+    typealias Support = HarnessEngineTestSupport
+    let userRoot = TestScratch.caseDir.appendingPathComponent("home", isDirectory: true)
+    let repo = TestScratch.caseDir.appendingPathComponent("repo", isDirectory: true)
+    try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+    for (plugin, command) in [("alpha", "/bin/cat"), ("beta", "/bin/echo")] {
+      let folder = ExtensionCatalogFixture.registeredFolder(plugin, for: userRoot)
+      try ExtensionCatalogFixture.mcp(
+        in: folder, #"{"mcpServers": {"tickets": {"command": "\#(command)"}}}"#)
+      try ExtensionCatalogFixture.skill(in: folder, "run")
+    }
+    let configStore = HarnessConfigStore.open()
+    defer { configStore.close() }
+    func registerFolders() throws {
+      for plugin in ExtensionCatalogFixture.registeredPlugins(for: userRoot)
+      where configStore.registeredPlugin(plugin.id) == nil {
+        try configStore.saveRegisteredPlugin(plugin)
+      }
+    }
+    try registerFolders()
+    try configStore.setRepositoryTrust(
+      scope: XCTUnwrap(HarnessRepositoryTarget.resolve(path: repo.path)).scope)
+    let registry = HarnessHubRegistry(configStore: configStore, userRoot: { userRoot })
+    defer { Support.shutdownAll(registry) }
+    let hub = try openLiveHub(
+      registry: registry, cwd: repo.path, workspaceId: Support.defaultWorkspaceId)
+    let renamed = "プラグイン「beta」の MCP サーバー「tickets」は、この会話では「beta_tickets」という名前です。"
+
+    try configStore.setPluginEnabled(false, for: "alpha", scope: .global)
+    let gamma = ExtensionCatalogFixture.registeredFolder("gamma", for: userRoot)
+    try ExtensionCatalogFixture.mcp(
+      in: gamma, #"{"mcpServers": {"notes": {"command": "/bin/cat"}}}"#)
+    try ExtensionCatalogFixture.skill(in: gamma, "run")
+    try registerFolders()
+
+    hub.submitHuman("/beta:run !echo")
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+    XCTAssertTrue(lastMessage(in: hub, sessionId: "s1").hasPrefix(renamed), "接続したときの名前を伝える")
+    hub.submitHuman("/gamma:run !echo")
+    Support.waitForOutcomes(in: hub, atLeast: 2)
+    XCTAssertTrue(
+      lastMessage(in: hub, sessionId: "s1").hasPrefix(
+        "プラグイン「gamma」の MCP サーバー「notes」は、この会話では接続していません。次の接続から使えます。"))
+    hub.submitHuman(try Support.toolLine("Skill", ["skill": "beta:run"]))
+    Support.waitForOutcomes(in: hub, atLeast: 3)
+    XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("tool Skill ok: \(renamed)"))
+
+    hub.submitHuman(try Support.toolLine("Agent", ["skill": "beta:run", "prompt": "!echo"]))
+    Support.waitForOutcomes(in: hub, sessionId: "s2", atLeast: 1)
+    let child = lastMessage(in: hub, sessionId: "s2")
+    XCTAssertTrue(child.hasPrefix("スキル: beta:run\n"), "新しい接続の名前では、注記が要らない: \(child)")
+    pumpMain(
+      until: { hub.parentHandoffBlocker == nil }, timeout: Support.timeout,
+      "子の CLI の回収が終わり、親を切り替えられる")
+
+    let outcomes = Support.outcomeCount(in: hub, sessionId: "s1")
+    _ = try Support.awaitMain {
+      await hub.handoffRoot(to: .codex, model: .cliDefault, origin: .manual)
+    }
+    hub.submitHuman("/beta:run !echo")
+    Support.waitForOutcomes(in: hub, atLeast: outcomes + 1)
+    let switched = lastMessage(in: hub, sessionId: "s1")
+    XCTAssertTrue(switched.hasPrefix("スキル: beta:run\n"), "切り替えた後も、新しい接続の名前を使う: \(switched)")
   }
 
   private func sessionInfoServerNames(_ hub: HarnessHub, _ sessionId: String) throws -> [String]? {

@@ -52,7 +52,6 @@ struct HarnessExtensionSummary: Equatable {
         (!view.policy.isRepositoryTrusted && Self.elementCount($0) > 0)
           || Self.standaloneNeedsReview($0)
       } == true
-      || view.mcpCollisions.contains { $0.sources.contains { $0.plugin == nil } }
     repositoryNeedsReview =
       view.layerDiagnostics.contains { $0.source == .repository }
       || view.repositoryRuntimeIncomplete || view.repositoryInspectionIncomplete
@@ -65,8 +64,7 @@ struct HarnessExtensionSummary: Equatable {
     pluginCount = groups.count
     hasPluginAttention =
       view.layerDiagnostics.contains { $0.section == .root || $0.section == .plugins }
-      || groups.contains { $0.severity(in: view) != .ok }
-      || view.mcpCollisions.contains { $0.sources.contains { $0.plugin != nil } }
+      || groups.contains { $0.severity != .ok }
   }
 
   var repositoryElementCount: Int { repositoryPluginCount + repositoryStandaloneCount }

@@ -102,8 +102,7 @@ enum HarnessPromptComposer {
       switch catalog.runtime.resolveAgentForResume(identity) {
       case .available(let active):
         let definition = HarnessAgentDefinition(
-          identity: active.identity, pluginRootPath: active.pluginRootPath,
-          instructions: active.instructions)
+          identity: active.identity, plugin: active.plugin, instructions: active.instructions)
         return composeForRuntime(
           kind: kind, session: .child(agent: definition, canSpawnAgent: true),
           workspaceId: workspaceId, preloaded: catalog, config: config)
@@ -184,9 +183,10 @@ extension HarnessPromptComposer {
     appendCatalogSections(into: &sections, plan: plan)
     let priorityNotes = makeModelPriorityNotesSection(plan: plan, config: config)
     if let priorityNotes { sections.append(priorityNotes.section) }
-    if let agentBody = plan.agentBodyDefinition.flatMap(makeAgentBodySection) {
-      sections.append(agentBody)
+    let agentBody = plan.agentBodyDefinition.flatMap {
+      makeAgentBodySection(agent: $0, mcpNames: context.runtime.mcpConnectionNames)
     }
+    if let agentBody { sections.append(agentBody) }
     return HarnessSystemPromptPreview(
       kind: kind, agent: plan.agentIdentity, repositoryTarget: context.repositoryTarget,
       sections: sections, sharedInstructions: context.sharedInstructions,
@@ -285,14 +285,16 @@ extension HarnessPromptComposer {
     return fence + padding + value + padding + fence
   }
 
-  private static func makeAgentBodySection(agent: HarnessAgentDefinition) -> HarnessPromptSection? {
+  private static func makeAgentBodySection(
+    agent: HarnessAgentDefinition, mcpNames: HarnessMCPConnectionNames
+  ) -> HarnessPromptSection? {
     guard let instructions = agent.instructions else { return nil }
     let trimmedBody = HarnessInstructionText.normalizeForPrompt(instructions)
     guard !trimmedBody.isEmpty else { return nil }
-    let placeholders = HarnessMessages.placeholderLocations(
-      in: trimmedBody, pluginRootPath: agent.pluginRootPath)
-    let body = (placeholders.isEmpty ? [] : [placeholders.joined(separator: "\n")]) + [trimmedBody]
-    let content = body.joined(separator: "\n\n")
+    let notes = HarnessMessages.pluginNotes(for: trimmedBody, plugin: agent.plugin)
+    let body = (notes.isEmpty ? [] : [notes.joined(separator: "\n")]) + [trimmedBody]
+    let content = HarnessMessages.explainingMCPServers(
+      of: agent.plugin, connectedAs: mcpNames, before: body.joined(separator: "\n\n"))
     return HarnessPromptSection(
       kind: .agentBody(agent.identity), text: "# エージェントの指示: \(agent.name)\n\n\(content)",
       body: content)

@@ -32,7 +32,6 @@ enum HarnessExtensionCatalogResolver {
   private static func fullView(_ layers: LoadedLayers) -> HarnessExtensionCatalogView {
     let isTrusted = isRepositoryTrusted(layers)
     let mcp = resolveMCP(layers)
-    let collided = mcp.collidedNames
     let repositoryLayer = layers.repository ?? layers.untrustedRepository
     let repositoryStandalone = repositoryLayer?.standalone
     let layerDiagnostics = [layers.user, layers.repository, layers.untrustedRepository]
@@ -42,16 +41,15 @@ enum HarnessExtensionCatalogResolver {
     return HarnessExtensionCatalogView(
       repositoryTarget: layers.repositoryTarget,
       policy: layers.policy,
-      plugins: pluginEntries(layers, isTrusted: isTrusted, collided: collided),
+      plugins: pluginEntries(layers, isTrusted: isTrusted, mcp: mcp),
       userStandalone: standaloneView(
         layers.user.standalone, counterpart: repositoryStandalone, isTrusted: isTrusted,
-        collided: collided),
+        mcp: mcp),
       repositoryStandalone: repositoryStandalone.map {
         standaloneView(
-          $0, counterpart: layers.user.standalone, isTrusted: isTrusted, collided: collided)
+          $0, counterpart: layers.user.standalone, isTrusted: isTrusted, mcp: mcp)
       },
       layerDiagnostics: (layerDiagnostics + disabledDiagnostics).flatMap { $0 },
-      mcpCollisions: mcp.collisions,
       userRuntimeIncomplete: layers.user.incomplete,
       repositoryRuntimeIncomplete: layers.repository?.incomplete ?? false,
       userInspectionIncomplete: layers.userDisabledPlugins?.incomplete ?? false,
@@ -66,7 +64,7 @@ enum HarnessExtensionCatalogResolver {
   }
 
   private static func pluginEntries(
-    _ layers: LoadedLayers, isTrusted: Bool, collided: Set<String>
+    _ layers: LoadedLayers, isTrusted: Bool, mcp: MCPResolution
   ) -> [HarnessExtensionPluginEntry] {
     let disabled = layers.policy.disabledPlugins
     let userPlugins = layers.user.plugins.plugins + (layers.userDisabledPlugins?.plugins ?? [])
@@ -96,7 +94,7 @@ enum HarnessExtensionCatalogResolver {
       return HarnessExtensionPluginEntry(
         plugin: plugin, isEnabled: isEnabled, isActive: isActive, overrideStatus: status,
         mcpServers: pluginMCPEntries(
-          plugin, isActive: isActive, overrideStatus: status, collided: collided))
+          plugin, isActive: isActive, overrideStatus: status, mcp: mcp))
     }
     return entries.sorted { lhs, rhs in
       guard lhs.plugin.name.utf8.elementsEqual(rhs.plugin.name.utf8) else {
@@ -108,7 +106,7 @@ enum HarnessExtensionCatalogResolver {
 
   private static func standaloneView(
     _ package: HarnessExtensionPackage, counterpart: HarnessExtensionPackage?, isTrusted: Bool,
-    collided: Set<String>
+    mcp: MCPResolution
   ) -> HarnessExtensionStandaloneView {
     let isRepository = package.source == .repository
     let counterpartSkills = Dictionary(grouping: counterpart?.skills ?? [], by: \.name)
@@ -133,7 +131,7 @@ enum HarnessExtensionCatalogResolver {
       source: package.source, resolvedRootPath: package.resolvedRootPath, skills: skills,
       agents: agents,
       mcpServers: standaloneMCPEntries(
-        package, counterpart: counterpart, isTrusted: isTrusted, collided: collided),
+        package, counterpart: counterpart, isTrusted: isTrusted, mcp: mcp),
       hooks: standaloneHookEntries(package, isTrusted: isTrusted),
       skillsIncomplete: package.skillsIncomplete, agentsIncomplete: package.agentsIncomplete,
       mcpIncomplete: package.mcpIncomplete, hooksIncomplete: package.hooksIncomplete,

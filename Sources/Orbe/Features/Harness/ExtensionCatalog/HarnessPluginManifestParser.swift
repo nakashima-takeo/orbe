@@ -3,15 +3,15 @@ import Foundation
 enum HarnessPluginManifestParser {
   struct Outcome: Equatable, Sendable {
     let manifest: HarnessPluginManifest?
-    var declarations = HarnessPluginDeclarations()
+    var declarations: HarnessPluginDeclarations
     var unsupportedComponents: Set<HarnessUnsupportedComponent> = []
     var hookPaths: [String] = []
-    let diagnostics: [HarnessExtensionDiagnostic]
+    var diagnostics: [HarnessExtensionDiagnostic]
   }
 
   private struct Contents {
     var manifest = HarnessPluginManifest()
-    var declarations = HarnessPluginDeclarations()
+    var declarations: HarnessPluginDeclarations
     var unsupportedComponents: Set<HarnessUnsupportedComponent> = []
     var hookPaths: [String] = []
   }
@@ -22,17 +22,22 @@ enum HarnessPluginManifestParser {
   private static let ignoredKeys: Set<String> = [
     "extensions", "logo", "icon", "category", "tags", "publisher", "metadata",
     "minClientVersions", "engines", "network", "types", "documentationUrl", "supportUrl",
+    "relevance",
   ]
 
   static func parse(data: Data, path: String) -> Outcome {
-    let object: [String: HarnessJSONValue]
     switch HarnessExtensionJSONDocument.parseObject(data, fileName: path) {
     case .failure(let diagnostic):
-      return Outcome(manifest: nil, diagnostics: [diagnostic])
-    case .success(let parsed):
-      object = parsed
+      Outcome(
+        manifest: nil, declarations: HarnessPluginDeclarations(definedIn: path),
+        diagnostics: [diagnostic])
+    case .success(let object):
+      parse(object, path: path)
     }
-    var contents = Contents()
+  }
+
+  static func parse(_ object: [String: HarnessJSONValue], path: String) -> Outcome {
+    var contents = Contents(declarations: HarnessPluginDeclarations(definedIn: path))
     var diagnostics: [HarnessExtensionDiagnostic] = []
     for key in HarnessExtensionJSONDocument.sortedKeys(object) {
       guard let value = object[key] else { continue }

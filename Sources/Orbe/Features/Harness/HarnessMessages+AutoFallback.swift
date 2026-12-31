@@ -10,9 +10,11 @@ extension HarnessMessages {
   static func turnPrompt(
     _ budget: ActiveTurnBudget,
     continuation: AutoFallbackContinuation?,
-    cliCommands: [HarnessCLICommand]
+    cliCommands: [HarnessCLICommand],
+    mcpNames: HarnessMCPConnectionNames
   ) -> String {
-    let original = formatTurnPrompt(budget.originalDeliveries, cliCommands: cliCommands)
+    let original = formatTurnPrompt(
+      budget.originalDeliveries, cliCommands: cliCommands, mcpNames: mcpNames)
     guard let continuation, budget.hasProgress else { return original }
     return autoFallbackContinuePrompt(continuation, originalPrompt: original)
   }

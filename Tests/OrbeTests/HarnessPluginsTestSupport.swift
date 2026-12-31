@@ -15,12 +15,9 @@ struct HarnessPluginsTestEnv {
   var target: HarnessRepositoryTarget { context.repositoryTarget! }
   var isTrusted: Bool { store.snapshot().trustBasis(of: target) != nil }
 
-  func userPlugin(_ name: String) -> URL {
-    userRoot.appendingPathComponent("plugins/\(name)", isDirectory: true)
-  }
-
   static func make(
-    resolvesTarget: Bool = true, corruptible: Bool = false,
+    resolvesTarget: Bool = true, corruptible: Bool = false, gitRunner: GitRunner = .shared,
+    choosePluginFolder: @escaping () -> URL? = { nil },
     prepare: (_ userRoot: URL, _ orbe: URL) throws -> Void = { _, _ in }
   ) throws -> HarnessPluginsTestEnv {
     let base = TestScratch.caseDir.appendingPathComponent(
@@ -47,11 +44,18 @@ struct HarnessPluginsTestEnv {
     } else {
       store = HarnessConfigStore.open(folder: folder)
     }
+    for plugin in ExtensionCatalogFixture.registeredPlugins(for: userRoot) {
+      try store.saveRegisteredPlugin(plugin)
+    }
     let context = HarnessSettingsContext(
       configStore: store, workspaceId: UUID(), workspaceName: "main",
       repositoryTarget: resolvesTarget
         ? try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repoRoot.path)) : nil,
-      userRoot: userRoot, scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })
+      pluginCoordinator: HarnessPluginCoordinator(
+        configStore: store, packageUsage: HarnessPluginPackageUsage(), gitRunner: gitRunner,
+        hasUsableDatabases: { store.isAvailable }),
+      choosePluginFolder: choosePluginFolder, userRoot: userRoot,
+      scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })
     let palette = SettingsPaletteModel(
       values: ScopedSettingsValues(scope: .global, global: SettingsLayer()),
       fontNames: ["Menlo"], agents: ["claude", "codex", "agy"],

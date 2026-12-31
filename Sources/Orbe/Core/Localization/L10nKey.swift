@@ -531,7 +531,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessExtHideInstructions
   case settingsHarnessExtInvalidBadge
   case settingsHarnessExtSkippedBadge
-  case settingsHarnessExtCollisionBadge
+  case settingsHarnessExtMcpConnectedName
   case settingsHarnessExtReplacesUser
   case settingsHarnessExtPackageUnreadable
   case settingsHarnessExtPackageEmpty
@@ -573,11 +573,49 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessRepoTrustHintTrust
   case settingsHarnessRepoTrustHintRevoke
   case settingsHarnessRepoTrustHintBack
+  case harnessPluginErrUnavailable
+  case harnessPluginErrCancelled
+  case harnessPluginErrUnsupportedURL
+  case harnessPluginErrRepository
+  case harnessPluginErrRef
+  case harnessPluginErrNoPlugin
+  case harnessPluginErrMarketplaceFolder
+  case harnessPluginErrInvalidMarketplace
+  case harnessPluginErrSinglePlugin
+  case harnessPluginErrItemNotFound
+  case harnessPluginErrAlreadyRegistered
+  case harnessPluginErrInvalidPlugin
+  case harnessPluginErrRegistrationChanged
+  case harnessPluginErrNotRegistered
+  case harnessPluginErrNotUpdatable
+  case harnessPluginErrStorage
+  case harnessPluginItemOtherSource
+  case harnessPluginItemFolderMissing
+  case harnessPluginItemRegistered
+  case settingsHarnessPluginsRegister
+  case settingsHarnessPluginRegisterBreadcrumb
+  case settingsHarnessPluginRegisterPlaceholder
+  case settingsHarnessPluginRegisterHint
+  case settingsHarnessPluginRegisterHintBusy
+  case settingsHarnessPluginRegisterRemote
+  case settingsHarnessPluginRegisterLocal
+  case settingsHarnessPluginRegisterSelected
+  case settingsHarnessPluginSelectionHint
+  case settingsHarnessPluginSelectionHintBusy
+  case settingsHarnessPluginFetching
+  case settingsHarnessPluginVerifying
+  case settingsHarnessPluginAutoUpdate
+  case settingsHarnessPluginAutoUpdateNote
+  case settingsHarnessPluginUpdateFailed
+  case settingsHarnessPluginDetailSecSource
+  case settingsHarnessPluginUpdate
+  case settingsHarnessPluginUpToDate
+  case settingsHarnessPluginUpdatedTo
+  case settingsHarnessPluginUnregister
+  case settingsHarnessPluginUnregisterLocalNote
   case settingsHarnessPluginsBreadcrumb
   case settingsHarnessPluginsPlaceholder
-  case settingsHarnessPluginsListHint
   case settingsHarnessPluginsUntrustedGuide
-  case settingsHarnessPluginsCollisionNote
   case settingsHarnessPluginsLayerDiagNote
   case settingsHarnessPluginsEmpty
   case settingsHarnessPluginsNoMatch
@@ -595,6 +633,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessPluginDetailWorkspace
   case settingsHarnessPluginDetailWsEffective
   case settingsHarnessPluginDetailHint
+  case settingsHarnessPluginDetailHintSource
   case settingsHarnessPluginDetailHintBack
   case settingsHarnessPluginInfoTitle
   case settingsHarnessPluginInfoLocation

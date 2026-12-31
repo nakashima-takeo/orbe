@@ -105,6 +105,7 @@ final class HarnessSession {
   var hasFailedInitialConnect = false
   var connection: HarnessACPConnection?
   var mcpServer: HarnessMCPServer?
+  var mcpConnectionNames: HarnessMCPConnectionNames = [:]
   var closingConnections: [ClosingConnection] = []
   var closingMCPServers: [HarnessMCPServer] = []
   var closeConnectionWaiters: [CheckedContinuation<Void, Never>] = []

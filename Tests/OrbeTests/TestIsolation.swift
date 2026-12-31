@@ -239,6 +239,10 @@ enum TestIsolation {
       dir
       .appendingPathComponent("harness", isDirectory: true)
       .appendingPathComponent("adapters", isDirectory: true)
+    HarnessPluginPackage.rootOverride =
+      dir
+      .appendingPathComponent("harness", isDirectory: true)
+      .appendingPathComponent("plugins", isDirectory: true)
     HarnessAdapterHTTPTransportFactory.makeOverride = { BlockedHarnessAdapterHTTPTransport() }
     HarnessAdapterNPXRunnerFactory.makeOverride = { BlockedHarnessAdapterNPXRunner() }
     HarnessUsageProviderFactory.makeOverride = { BlockedHarnessUsageProvider() }
