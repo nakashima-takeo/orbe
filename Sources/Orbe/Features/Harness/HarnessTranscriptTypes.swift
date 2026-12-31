@@ -1,50 +1,5 @@
 import Foundation
 
-enum HarnessDeliveryKind: String, Codable, Equatable, Sendable {
-  case human
-  case skill
-  case childDone
-  case childFailed
-  case childQuestion
-  case fromParent
-  case userAnswer
-  case notice
-
-  var isUserUtterance: Bool { self == .human || self == .skill }
-}
-
-struct HarnessDelivery: Codable, Equatable, Sendable {
-  let kind: HarnessDeliveryKind
-  let summary: String
-  let shown: String
-  let text: String
-  var escapesCommands = false
-  var plugin: HarnessPluginContext?
-
-  private enum CodingKeys: String, CodingKey { case kind, summary, shown, text }
-}
-
-struct HarnessDeliveredItem: Codable, Equatable, Sendable {
-  let kind: HarnessDeliveryKind
-  let summary: String
-  let shown: String
-  let text: String?
-
-  init(kind: HarnessDeliveryKind, summary: String, shown: String, text: String? = nil) {
-    self.kind = kind
-    self.summary = summary
-    self.shown = shown
-    self.text = text
-  }
-
-  init(from delivery: HarnessDelivery) {
-    self.kind = delivery.kind
-    self.summary = delivery.summary
-    self.shown = delivery.shown
-    self.text = delivery.kind.isUserUtterance ? nil : delivery.text
-  }
-}
-
 enum HarnessCancelCause: String, Codable, Equatable, Sendable {
   case interrupt
   case exit

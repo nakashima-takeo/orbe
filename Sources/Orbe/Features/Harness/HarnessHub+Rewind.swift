@@ -56,7 +56,7 @@ extension HarnessHub {
     let entries = rootSession.transcript.committed
     if HarnessRewindPoint.all(in: Array(entries[..<plan.root.keptCount])).isEmpty,
       case .delivered(let items) = entries[plan.root.keptCount],
-      let first = items.first(where: \.kind.isUserUtterance)
+      let first = items.first(where: \.kind.isUserInput)
     {
       clearTitle(derivedFrom: first.shown)
     }

@@ -7,7 +7,7 @@ struct HarnessRewindPoint: Equatable, Sendable {
   static func all(in entries: [HarnessEntry]) -> [HarnessRewindPoint] {
     entries.enumerated().compactMap { index, entry in
       guard case .delivered(let items) = entry else { return nil }
-      let utterances = items.filter(\.kind.isUserUtterance)
+      let utterances = items.filter(\.kind.isUserInput)
       guard !utterances.isEmpty else { return nil }
       return HarnessRewindPoint(
         entryIndex: index, text: utterances.map(\.shown).joined(separator: "\n"))
@@ -18,7 +18,7 @@ struct HarnessRewindPoint: Equatable, Sendable {
 extension HarnessEntry {
   var isRewindPoint: Bool {
     if case .delivered(let items) = self {
-      items.contains(where: \.kind.isUserUtterance)
+      items.contains(where: \.kind.isUserInput)
     } else {
       false
     }

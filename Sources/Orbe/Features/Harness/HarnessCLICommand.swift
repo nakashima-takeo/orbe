@@ -41,12 +41,7 @@ extension HarnessDelivery {
     kind == .human && !escapesCommands ? HarnessSlashInput(text) : nil
   }
 
-  var isUserInput: Bool {
-    switch kind {
-    case .human, .skill: true
-    case .childDone, .childFailed, .childQuestion, .fromParent, .userAnswer, .notice: false
-    }
-  }
+  var isUserInput: Bool { kind.isUserInput }
 
   func promptText(
     using commands: [HarnessCLICommand], mcpNames: HarnessMCPConnectionNames

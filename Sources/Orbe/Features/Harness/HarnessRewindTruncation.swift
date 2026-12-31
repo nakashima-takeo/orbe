@@ -93,7 +93,7 @@ struct HarnessRewindTruncation {
   ) -> [HarnessDelivery]? {
     guard case .delivered(let selected) = history.entries[index] else { return nil }
     var moved: [HarnessDelivery?] = selected.filter { item in
-      !item.kind.isUserUtterance && item.kind != .fromParent && item.kind != .notice
+      !item.kind.isUserInput && item.kind != .fromParent && item.kind != .notice
     }.map(HarnessDelivery.init(restoring:))
 
     for report in reports(to: history) where report.deliveryIndex > index {
