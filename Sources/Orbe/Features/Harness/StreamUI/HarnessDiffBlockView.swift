@@ -18,7 +18,6 @@ struct HarnessDiffBlockView: View {
   let path: String
   let result: HarnessDiffResult
   var link: HarnessDiffLink?
-  var isTruncatedSource = false
   var showsPathHeader = true
 
   @Environment(\.localization) private var localization
@@ -35,19 +34,21 @@ struct HarnessDiffBlockView: View {
           .truncationMode(.middle)
           .padding(.bottom, Theme.Space.hair)
       }
-      if result.isInputTooLarge || (result.rows.isEmpty && isTruncatedSource) {
+      if result.isInputTooLarge {
         notice(
           localization.string(
             link == nil ? .harnessDiffInputTooLargePreview : .harnessDiffInputTooLarge),
           line: nil)
-      } else if result.rows.isEmpty {
+      } else if result.rows.isEmpty, result.truncatedRowCount == 0 {
         Text(localization.string(.harnessDiffEmpty))
           .font(textMetrics.font(Theme.Typography.harnessMeta))
           .foregroundStyle(Color.theme.textMuted)
       } else {
-        HarnessDiffRowsView(rows: result.rows, link: link)
-          .harnessSearchPart(.text)
-          .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
+        if !result.rows.isEmpty {
+          HarnessDiffRowsView(rows: result.rows, link: link)
+            .harnessSearchPart(.text)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
+        }
         if result.truncatedRowCount > 0 {
           notice(
             localization.plural(
@@ -75,6 +76,11 @@ struct HarnessDiffBlockView: View {
       HarnessSearchableText(string: displayPath)
         .foregroundStyle(Color.theme.textMuted)
         .textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .harnessStreamFocusAnchor()
+        .transformEnvironment(\.harnessStreamFocusScope) { scope in
+          if case .body(let id)? = scope?.logPart { scope?.logPart = .path(id) }
+        }
     }
   }
 
@@ -276,13 +282,6 @@ extension HarnessDiffRow {
     switch self {
     case .added(let number, _), .context(let number, _): number
     case .removed, .hunkSeparator: nil
-    }
-  }
-
-  fileprivate var lineText: String? {
-    switch self {
-    case .added(_, let text), .removed(_, let text), .context(_, let text): text
-    case .hunkSeparator: nil
     }
   }
 

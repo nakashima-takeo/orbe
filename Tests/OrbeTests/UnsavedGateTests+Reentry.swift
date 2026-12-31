@@ -7,46 +7,46 @@ import XCTest
 
 extension UnsavedGateTests {
   func testFileTabCloseSheetClosesTheDocumentItAskedAboutEvenIfTheFocusMoved() throws {
-    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    tab.group.editor.selectScreen(.files)
+    let tab = LoneTab(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    tab.faces.editor.selectScreen(.files)
     let window = hostEditor(tab, width: 900)
-    let a = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
+    let a = try tab.faces.editor.open(repo.url("a.txt"), as: .pinned)
     edit(a)
 
-    tab.group.view.editor.requestClose([a.url])
+    tab.faces.view.editor.requestClose([a.url])
     try repo.write("b.txt", "b\n")
-    let b = try tab.group.editor.open(repo.url("b.txt"), as: .pinned)
+    let b = try tab.faces.editor.open(repo.url("b.txt"), as: .pinned)
     window.endSheet(try XCTUnwrap(window.attachedSheet), returnCode: .alertSecondButtonReturn)
 
     XCTAssertEqual(
-      tab.group.editor.documents.map(\.url.lastPathComponent), ["b.txt"], "確認した文書だけ閉じる")
-    XCTAssertTrue(tab.group.editor.activeDocument === b)
+      tab.faces.editor.documents.map(\.url.lastPathComponent), ["b.txt"], "確認した文書だけ閉じる")
+    XCTAssertTrue(tab.faces.editor.activeDocument === b)
   }
 
   func testOverwriteDoesNothingWhenTheDocumentWasClosedMeanwhile() throws {
-    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    tab.group.editor.selectScreen(.files)
+    let tab = LoneTab(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    tab.faces.editor.selectScreen(.files)
     let window = hostEditor(tab, width: 900)
-    let pane = tab.group.view.editor
-    let a = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
+    let pane = tab.faces.view.editor
+    let a = try tab.faces.editor.open(repo.url("a.txt"), as: .pinned)
     window.makeFirstResponder(a.surface.placeView)
     edit(a)
     try repo.write("a.txt", "outside\n")
 
     XCTAssertTrue(pane.performKeyEquivalent(with: .key("s")))
     let sheet = try XCTUnwrap(window.attachedSheet)
-    tab.group.editor.close(a)
+    tab.faces.editor.close(a)
     window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
 
     XCTAssertEqual(try String(contentsOf: repo.url("a.txt"), encoding: .utf8), "outside\n")
   }
 
   func testOverwriteThatCannotWriteKeepsTheMarks() throws {
-    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    tab.group.editor.selectScreen(.files)
+    let tab = LoneTab(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    tab.faces.editor.selectScreen(.files)
     let window = hostEditor(tab, width: 900)
-    let pane = tab.group.view.editor
-    let a = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
+    let pane = tab.faces.view.editor
+    let a = try tab.faces.editor.open(repo.url("a.txt"), as: .pinned)
     window.makeFirstResponder(a.surface.placeView)
     edit(a)
     try repo.write("a.txt", "outside\n")
@@ -69,11 +69,11 @@ extension UnsavedGateTests {
     ])
     let first = try XCTUnwrap(wc.activeTab)
     let second = wc.current.tabs[1]
-    edit(try first.group.editor.open(repo.url("a.txt"), as: .pinned))
+    edit(try wc.faces(of: first.group).editor.open(repo.url("a.txt"), as: .pinned))
 
-    wc.closeTab(first, origin: .gesture)
+    wc.closeTab(first)
     let sheet = try XCTUnwrap(wc.window.attachedSheet)
-    wc.closeTab(first, origin: .process)
+    wc.session.closeTab(first, origin: .process)
     XCTAssertEqual(wc.current.tabs.count, 1, "シェル終了で先に消える")
     wc.window.endSheet(sheet, returnCode: .alertSecondButtonReturn)
 
@@ -83,15 +83,16 @@ extension UnsavedGateTests {
 
   func testCloseWorkspaceSheetTargetsTheWorkspaceItAskedAboutAfterAnotherIsRemoved() throws {
     let wc = try restore([TabState(cwd: repo.root, agent: nil, explicitTitle: nil)])
-    wc.createWorkspace(name: "other", rootPath: repo.root)
+    wc.session.createWorkspace(name: "other", rootPath: repo.root)
     let other = wc.activeWorkspace
-    edit(try XCTUnwrap(wc.activeTab).group.editor.open(repo.url("a.txt"), as: .pinned))
-    wc.createWorkspace(name: "third", rootPath: repo.root)
+    edit(
+      try wc.faces(of: XCTUnwrap(wc.activeTab).group).editor.open(repo.url("a.txt"), as: .pinned))
+    wc.session.createWorkspace(name: "third", rootPath: repo.root)
     XCTAssertEqual(wc.regularWorkspaces.map(\.name), ["main", "other", "third"])
 
-    wc.closeWorkspace(other, origin: .gesture)
+    wc.closeWorkspace(other)
     let sheet = try XCTUnwrap(wc.window.attachedSheet)
-    wc.closeWorkspace(0, origin: .controlAPI)
+    wc.session.closeWorkspace(0, origin: .controlAPI)
     XCTAssertEqual(wc.regularWorkspaces.map(\.name), ["other", "third"], "先頭が消えて位置がずれる")
     wc.window.endSheet(sheet, returnCode: .alertSecondButtonReturn)
 

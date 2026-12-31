@@ -60,7 +60,7 @@ extension PullRequestPaneTests {
           + "18b7cb099a9ea3f50ba899b5ba81e0d377a5f3b16f8f6eeb8b3e58cd4692b993"
       ])
     try choose(.editorMenuOpenFile, in: menu)
-    let session = hosted.tab.group.editor
+    let session = hosted.tab.faces.editor
     XCTAssertEqual(session.screen, .files)
     XCTAssertEqual(session.activeURL?.lastPathComponent, "a.txt")
     XCTAssertNil(session.previewURL, "普通の文書として開く")

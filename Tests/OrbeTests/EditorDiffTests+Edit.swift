@@ -19,12 +19,12 @@ extension EditorDiffTests {
   func testTypingInAnInlineDiffEditsTheDocumentAndTheRowsFollow() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab()
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let diff = try tab.faces.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "変更が出る") { $0.boundaries == [1] }
     let document = try XCTUnwrap(diff.document)
     XCTAssertTrue(document.waitUntilCaughtUp())
     let surface = try engine(diff.newSurface)
-    tab.group.view.editor.focusDiff(surface)
+    tab.faces.view.editor.focusDiff(surface)
 
     type("\nADDED", at: 7, on: surface)
     XCTAssertEqual(string(document.text), "one\nTWO\nADDED\nthree\nfour\n")
@@ -41,7 +41,7 @@ extension EditorDiffTests {
   func testTheRightSideOfASideBySideDiffIsEditedAndStaysAligned() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab(width: Self.sideWidth)
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let diff = try tab.faces.editor.openDiff(id("a.txt", .workingTree))
     pumpMain(until: { diff.content == .ready && diff.oldSurface != nil }, "並列")
     let document = try XCTUnwrap(diff.document)
     XCTAssertTrue(document.waitUntilCaughtUp())
@@ -51,7 +51,7 @@ extension EditorDiffTests {
       left.rows.lastUnit(lineCount: oldLines)
         == right.rows.lastUnit(lineCount: document.text.lineCount)
     }
-    tab.group.view.editor.focusDiff(right)
+    tab.faces.view.editor.focusDiff(right)
 
     type("\nnew", at: 13, on: right)
     XCTAssertEqual(string(document.text), "one\nTWO\nthree\nnew\nfour\n")
@@ -70,7 +70,7 @@ extension EditorDiffTests {
   func testAddingLinesToAnUntrackedFileKeepsTheSideBySideAligned() throws {
     try repo.write("new.txt", "x\ny\n")
     let (tab, window) = tab(width: Self.sideWidth)
-    let diff = try tab.group.editor.openDiff(id("new.txt", .workingTree))
+    let diff = try tab.faces.editor.openDiff(id("new.txt", .workingTree))
     pumpMain(until: { diff.content == .ready && diff.oldSurface != nil }, "並列")
     let document = try XCTUnwrap(diff.document)
     let (left, right) = (try engine(diff.oldSurface), try engine(diff.newSurface))
@@ -80,7 +80,7 @@ extension EditorDiffTests {
         - right.rows.lastUnit(lineCount: document.text.lineCount)
     }
     let opened = gap()
-    tab.group.view.editor.focusDiff(right)
+    tab.faces.view.editor.focusDiff(right)
 
     for added in 1...3 {
       type("\n", at: 0, on: right)
@@ -91,11 +91,11 @@ extension EditorDiffTests {
   func testTheCompositionContinuesWhileTheRowsChangeUnderIt() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab()
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let diff = try tab.faces.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "変更が出る") { self.removedLines($0) == [1] }
     let document = try XCTUnwrap(diff.document)
     let surface = try engine(diff.newSurface)
-    tab.group.view.editor.focusDiff(surface)
+    tab.faces.view.editor.focusDiff(surface)
     surface.selectedRange = NSRange(location: 8, length: 5)
     let client = try XCTUnwrap(surface.placeView as? NSTextInputClient)
     let whole = NSRange(location: NSNotFound, length: 0)
@@ -119,21 +119,21 @@ extension EditorDiffTests {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     try repo.write("b.txt", "b\n")
     let (tab, window) = tab()
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let diff = try tab.faces.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     let document = try XCTUnwrap(diff.document)
-    XCTAssertTrue(tab.group.editor.documents.isEmpty, "前提: 列は空")
+    XCTAssertTrue(tab.faces.editor.documents.isEmpty, "前提: 列は空")
     let surface = try engine(diff.newSurface)
-    tab.group.view.editor.focusDiff(surface)
+    tab.faces.view.editor.focusDiff(surface)
 
     type("Z", at: 0, on: surface)
-    XCTAssertEqual(tab.group.editor.documents.map(\.url), [document.url], "未保存になった文書が列に入る")
-    XCTAssertNil(tab.group.editor.previewURL, "普通の文書")
-    XCTAssertEqual(tab.group.editor.screen, .changes, "画面は変わらない")
-    XCTAssertEqual(tab.group.editor.documents.map(\.isDirty), [true], "列の文書が未保存")
+    XCTAssertEqual(tab.faces.editor.documents.map(\.url), [document.url], "未保存になった文書が列に入る")
+    XCTAssertNil(tab.faces.editor.previewURL, "普通の文書")
+    XCTAssertEqual(tab.faces.editor.screen, .changes, "画面は変わらない")
+    XCTAssertEqual(tab.faces.editor.documents.map(\.isDirty), [true], "列の文書が未保存")
 
-    try tab.group.editor.openDiff(id("b.txt", .workingTree))
-    XCTAssertEqual(tab.group.editor.documents.map(\.url), [document.url], "別の diff へ入れ替えても文書は残る")
+    try tab.faces.editor.openDiff(id("b.txt", .workingTree))
+    XCTAssertEqual(tab.faces.editor.documents.map(\.url), [document.url], "別の diff へ入れ替えても文書は残る")
     XCTAssertTrue(document.isDirty)
   }
 
@@ -142,34 +142,34 @@ extension EditorDiffTests {
     try repo.write("c.txt", "c\n")
     try repo.write("d.txt", "d\n")
     let (tab, window) = tab()
-    let c = try tab.group.editor.open(repo.url("c.txt"), as: .pinned)
-    let d = try tab.group.editor.open(repo.url("d.txt"), as: .pinned)
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let c = try tab.faces.editor.open(repo.url("c.txt"), as: .pinned)
+    let d = try tab.faces.editor.open(repo.url("d.txt"), as: .pinned)
+    let diff = try tab.faces.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     let document = try XCTUnwrap(diff.document)
     let surface = try engine(diff.newSurface)
-    tab.group.view.editor.focusDiff(surface)
+    tab.faces.view.editor.focusDiff(surface)
 
     type("Z", at: 0, on: surface)
     XCTAssertTrue(
-      tab.group.editor.documents.elementsEqual([d, document, c], by: ===), "2 番目に入る")
-    XCTAssertTrue(tab.group.editor.activeDocument === d, "今の文書は替わらない")
+      tab.faces.editor.documents.elementsEqual([d, document, c], by: ===), "2 番目に入る")
+    XCTAssertTrue(tab.faces.editor.activeDocument === d, "今の文書は替わらない")
   }
 
   func testSavingFromTheDiffWritesTheDocument() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab()
-    let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let pane = tab.faces.view.editor
+    let diff = try tab.faces.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     let document = try XCTUnwrap(diff.document)
     let surface = try engine(diff.newSurface)
-    tab.group.view.editor.focusDiff(surface)
+    tab.faces.view.editor.focusDiff(surface)
 
     type("Z", at: 0, on: surface)
     XCTAssertTrue(pane.performKeyEquivalent(with: .key("s")))
     XCTAssertFalse(document.isDirty)
-    XCTAssertEqual(tab.group.editor.documents.map(\.isDirty), [false], "未保存が消える")
+    XCTAssertEqual(tab.faces.editor.documents.map(\.isDirty), [false], "未保存が消える")
     XCTAssertEqual(
       try String(contentsOf: repo.url("a.txt"), encoding: .utf8), "Zone\nTWO\nthree\nfour\n")
 
@@ -187,8 +187,8 @@ extension EditorDiffTests {
   func testEditsAfterTheFileComesBackStillShiftTheProjectSearchMatches() throws {
     try repo.write("a.txt", "one\nneedle\nthree\nfour\n")
     let (tab, window) = tab()
-    let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let pane = tab.faces.view.editor
+    let diff = try tab.faces.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     let contents = try Data(contentsOf: repo.url("a.txt"))
     try FileManager.default.removeItem(at: repo.url("a.txt"))
@@ -201,11 +201,11 @@ extension EditorDiffTests {
     search.setPattern("needle")
     search.search()
     pumpMain(until: { search.phase == .done }, "検索が終わる")
-    tab.group.editor.selectScreen(.changes)
+    tab.faces.editor.selectScreen(.changes)
     waitRows(diff, "戻った diff の並びが出る") { !$0.isEmpty }
 
     let surface = try engine(diff.newSurface)
-    tab.group.view.editor.focusDiff(surface)
+    tab.faces.view.editor.focusDiff(surface)
     type("abc", at: 4, on: surface)
     XCTAssertEqual(
       search.results["a.txt"]?.document?.ranges, [NSRange(location: 7, length: 6)], "一致は編集でずれる")

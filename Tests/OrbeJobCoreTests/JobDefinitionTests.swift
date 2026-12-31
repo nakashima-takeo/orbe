@@ -177,8 +177,9 @@ final class JobDefinitionTests: XCTestCase {
           Fixture.harness(
             "b",
             [
-              "dependsOn": ["a"], "join": "any", "on": "any", "skill": "review", "role": "reviewer",
-              "cli": "claude", "model": "opus", "approvalPolicy": "never",
+              "dependsOn": ["a"], "join": "any", "on": "any", "skill": "review",
+              "agent": "reviewer",
+              "cli": "claude", "model": "opus", "effort": "high", "approvalPolicy": "never",
               "interactionPolicy": "wait", "interactionTimeoutSeconds": 7200,
             ]),
           Fixture.harness("c", ["dependsOn": ["b"], "continueFrom": "b"]),
@@ -203,9 +204,10 @@ final class JobDefinitionTests: XCTestCase {
     XCTAssertEqual(job.steps[1].join, .any)
     XCTAssertEqual(job.steps[1].on, .any)
     XCTAssertEqual(harness.skill, "review")
-    XCTAssertEqual(harness.role, "reviewer")
+    XCTAssertEqual(harness.agent, "reviewer")
     XCTAssertEqual(harness.cli, .claude)
     XCTAssertEqual(harness.model, "opus")
+    XCTAssertEqual(harness.effort, "high")
     XCTAssertEqual(harness.policies.approval, .never)
     XCTAssertEqual(harness.policies.interaction, .wait)
     XCTAssertEqual(harness.policies.interactionTimeoutSeconds, 7200)

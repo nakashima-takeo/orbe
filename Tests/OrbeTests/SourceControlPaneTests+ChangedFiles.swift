@@ -157,7 +157,7 @@ extension SourceControlPaneTests {
     let other = EditorDiff.Key(root: hosted.repo.root, path: "a.txt", kind: .workingTree)
     try hosted.pane.openDiff(other)
     XCTAssertEqual(hosted.pane.diff?.id, other, "別戻り先の個別 diff が開く")
-    XCTAssertNil(hosted.tab.group.editor.heldDiffList(on: .changes), "前の保持一覧は手放す")
+    XCTAssertNil(hosted.tab.faces.editor.heldDiffList(on: .changes), "前の保持一覧は手放す")
     XCTAssertTrue(hosted.pane.itemList.isOpen, "旧一覧の close による不整合再入で閉じない")
     XCTAssertTrue(hosted.pane.focusIsInItemList, "焦点も一覧に残る")
   }
@@ -180,7 +180,7 @@ extension SourceControlPaneTests {
     XCTAssertFalse(hosted.pane.itemList.isOpen, "⌘P で 0 行ポップオーバーが開かない")
 
     let clean = EditorDiff.Key(root: repo.root, path: "clean.txt", kind: .workingTree)
-    try hosted.tab.group.openDiff(clean)
+    try hosted.tab.faces.openDiff(clean)
     XCTAssertEqual(hosted.pane.diff?.id, clean, "open_diff 自体の表示は維持する")
     pumpMain(until: { hosted.pane.shell.currentItem != nil }, "項目ボタンが出る")
     XCTAssertFalse(hosted.pane.shell.canOpenItemList, "0 件ではボタン無効")

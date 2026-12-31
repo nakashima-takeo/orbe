@@ -29,7 +29,7 @@ extension JobRunner {
   }
 
   private func isReclaimable(_ run: UUID) -> Bool {
-    guard phase == .ready, !isQuitting, !isUnsaved, cancelReclaimRetry == nil,
+    guard phase == .ready, startsWork, !isUnsaved, cancelReclaimRetry == nil,
       worktrees[run] != nil, runs[run] == nil, creations[run] == nil
     else { return false }
     do { return try !runsToContinue().contains(run) } catch {

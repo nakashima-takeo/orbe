@@ -30,8 +30,12 @@ final class HarnessHub: HarnessSessionHost {
   var fallbackLaunchContextProvider: (@MainActor () -> HarnessFallbackLaunchContext?)?
   var agentModelOptionsProvider:
     (@MainActor (HarnessAgentKind, HarnessSession) -> [HarnessModelCatalogOption])?
+  var effortCandidatesProvider: (@MainActor (HarnessAgentKind, String) -> HarnessEffortCandidates?)?
   var agentModelOptionsProbe:
-    (@MainActor (HarnessAgentKind) async -> HarnessAgentModelProbeOutcome)?
+    (
+      @MainActor (HarnessAgentKind, HarnessModelProbeCondition) async ->
+        HarnessAgentModelProbeOutcome
+    )?
   var onManualModelSelection: (@MainActor (HarnessAgentKind, String?) -> Void)?
   var effortPolicyProvider: (@MainActor () -> HarnessEffortPolicy)?
   var onEffortObserved: (@MainActor (HarnessEffortObservation) -> Void)?
@@ -75,6 +79,8 @@ final class HarnessHub: HarnessSessionHost {
   let groupTracker = HarnessGroupTracker()
 
   var writtenCounts: [String: Int] = [:]
+  var truncatedSessionIds: Set<String> = []
+  var removedSessionIds: Set<String> = []
   var lastLiveProgressById: [String: HarnessSessionLiveProgress] = [:]
   var recorderAttached: Bool
   var pendingClearClosure = false
@@ -158,6 +164,11 @@ final class HarnessHub: HarnessSessionHost {
     updatedAt = HarnessConversationPersistence.storedInstant(Date())
     flushDatabaseIfReady()
     notify(.titleChanged(title))
+  }
+
+  func clearTitle(derivedFrom shown: String) {
+    guard title == HarnessMessages.conversationTitle(from: shown) else { return }
+    title = ""
   }
 
   func answer(inquiryId: String, with answer: HarnessInquiryAnswer) throws {
@@ -318,13 +329,14 @@ extension HarnessHub {
           seq: session.seq,
           kind: session.kind,
           parentId: session.parentId,
-          role: session.role,
-          roleSource: session.roleSource,
+          agent: session.agent,
+          agentSource: session.agentSource,
           model: session.currentModel,
           effort: session.desiredEffort,
           agentSessionId: agentSessionId,
           autoFallbackDisabled: session.autoFallbackDisabled,
           startSeq: written,
+          discardsFollowingEntries: truncatedSessionIds.contains(session.id),
           newEntries: newEntries
         )
       )
@@ -341,10 +353,13 @@ extension HarnessHub {
       clearClosure: pendingClearClosure,
       approvalPolicy: approvalPolicy,
       origin: origin,
-      sessions: syncItems
+      sessions: syncItems,
+      removedSessionIds: removedSessionIds
     )
     if store.syncConversation(batch, isFinal: isFinal) {
       pendingClearClosure = false
+      truncatedSessionIds = []
+      removedSessionIds = []
       for item in syncItems {
         writtenCounts[item.id] = item.startSeq + item.newEntries.count
       }
@@ -358,8 +373,8 @@ extension HarnessHub {
   ) -> Bool {
     guard session.isRoot, !isMaterialized || title.isEmpty else { return false }
     for entry in entries {
-      guard case .delivered(let items) = entry else { continue }
-      if let first = items.first(where: { $0.kind == .human || $0.kind == .skill }) {
+      guard case .delivered(let items, _) = entry else { continue }
+      if let first = items.first(where: \.kind.isUserInput) {
         isMaterialized = true
         if title.isEmpty {
           let derived = HarnessMessages.conversationTitle(from: first.shown)

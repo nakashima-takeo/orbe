@@ -11,7 +11,7 @@ protocol ControlHarnessTarget: AnyObject {
   func controlHarnessPluginSet(
     plugin: String, enabled: ClearableValue<Bool>, scope: HarnessControlScope
   ) -> Result<Any, ControlError>
-  func controlHarnessRoleList(workspaceId: UUID?, dir: String?) -> Result<Any, ControlError>
+  func controlHarnessAgentList(workspaceId: UUID?, dir: String?) -> Result<Any, ControlError>
   func controlHarnessPriorityList() -> Result<Any, ControlError>
   func controlHarnessPrioritySet(chain: [HarnessFallbackCandidate]) -> Result<Any, ControlError>
   func controlHarnessPriorityNoteSet(key: HarnessFallbackCandidateKey, note: String?)
@@ -19,6 +19,9 @@ protocol ControlHarnessTarget: AnyObject {
   func controlHarnessTrustList() -> Result<Any, ControlError>
   func controlHarnessTrustRevoke(path: String, kind: HarnessRepositoryScopeKind?)
     -> Result<Any, ControlError>
+  func controlOpenConversation(
+    _ conversations: [StepConversation]
+  ) -> Result<[String: Any], ControlError>
 }
 
 extension ControlServer {
@@ -36,11 +39,11 @@ extension ControlServer {
     return target.controlHarnessPluginList(workspaceId: workspaceId, dir: dir)
   }
 
-  static func harnessRoleList(_ target: ControlHarnessTarget, _ p: ControlParams)
+  static func harnessAgentList(_ target: ControlHarnessTarget, _ p: ControlParams)
     throws(ControlError) -> Result<Any, ControlError>
   {
     let (workspaceId, dir) = try p.harnessInspectionTarget()
-    return target.controlHarnessRoleList(workspaceId: workspaceId, dir: dir)
+    return target.controlHarnessAgentList(workspaceId: workspaceId, dir: dir)
   }
 
   static func harnessPriorityList(_ target: ControlHarnessTarget, _ p: ControlParams)
@@ -59,10 +62,8 @@ extension ControlServer {
     guard let plugin else { throw p.missing("plugin") }
     guard let enabled else { throw p.missing("enabled") }
     let resolved = try p.harnessScope(scope, workspaceId: workspaceId)
-    guard HarnessIdentifier.isValidPluginName(plugin) else {
-      throw p.invalidIdentifier("plugin", plugin)
-    }
-    return target.controlHarnessPluginSet(plugin: plugin, enabled: enabled, scope: resolved)
+    return target.controlHarnessPluginSet(
+      plugin: try p.harnessPluginName(plugin), enabled: enabled, scope: resolved)
   }
 
   static func harnessPrioritySet(_ target: ControlHarnessTarget, _ p: ControlParams)
@@ -106,6 +107,11 @@ extension ControlServer {
 }
 
 extension ControlParams {
+  func harnessPluginName(_ raw: String) throws(ControlError) -> String {
+    guard HarnessIdentifier.isValidPluginName(raw) else { throw invalidIdentifier("plugin", raw) }
+    return raw
+  }
+
   fileprivate func harnessInspectionTarget() throws(ControlError) -> (UUID?, String?) {
     (try optionalWorkspaceId(), try optionalAbsolutePath("dir"))
   }

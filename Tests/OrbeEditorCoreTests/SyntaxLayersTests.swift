@@ -162,23 +162,34 @@ final class Tracker {
     roles.roles(in: NSRange(location: offset, length: 1)).first?.role
   }
 
+  func assertNoSyntaxErrors(file: StaticString = #filePath, line: UInt = #line) {
+    if let invalid = layers.allLayers.first(where: { $0.layer.tree?.hasError != false }) {
+      let layer = Self.describe(invalid, textLength: text.length).layer
+      XCTFail("構文木の欠落または構文エラー（\(layer)）", file: file, line: line)
+    }
+  }
+
   func compare(with fresh: Tracker) -> Comparison {
-    let mine = Dictionary(grouping: layers.allLayers.map(Self.describe), by: \.layer)
-    let theirs = Dictionary(grouping: fresh.layers.allLayers.map(Self.describe), by: \.layer)
-    var diverged = false
+    let mine = layerTrees()
+    let theirs = fresh.layerTrees()
+    var diverged = IndexSet()
     for (layer, trees) in mine {
       guard let others = theirs[layer], trees.map(\.tree).sorted() != others.map(\.tree).sorted()
       else { continue }
       guard others.contains(where: \.hasError) else {
         return .different("誤りの無い本文で構文木が違う: \(layer)")
       }
-      diverged = true
+      for tree in others where tree.hasError { diverged.formUnion(tree.coverage) }
     }
     let all = NSRange(location: 0, length: text.length)
     let tracked = perUnit(roles.roles(in: all))
     let rebuilt = perUnit(fresh.roles.roles(in: all))
-    if let first = tracked.indices.first(where: { tracked[$0] != rebuilt[$0] }) {
-      guard !diverged else { return .diverged }
+    var comparison = Comparison.same
+    for first in tracked.indices where tracked[first] != rebuilt[first] {
+      if diverged.contains(first) {
+        comparison = .diverged
+        continue
+      }
       let lower = max(0, first - 30)
       let around = text.substring(NSRange(location: lower, length: min(60, text.length - lower)))
       return .different(
@@ -187,8 +198,14 @@ final class Tracker {
     }
     let mineSet = Set(mine.keys)
     let theirSet = Set(theirs.keys)
-    guard mineSet != theirSet else { return .same }
-    guard !diverged else { return .diverged }
+    guard mineSet != theirSet else { return comparison }
+    let full = IndexSet(integersIn: 0..<text.length)
+    let unmatched = mineSet.symmetricDifference(theirSet).flatMap { mine[$0] ?? theirs[$0] ?? [] }
+    guard
+      unmatched.contains(where: {
+        $0.coverage.isEmpty ? diverged != full : !$0.coverage.isSubset(of: diverged)
+      })
+    else { return .diverged }
     return .different(
       "層: 追った側だけ \(mineSet.subtracting(theirSet).sorted()) "
         + "新しく解いた側だけ \(theirSet.subtracting(mineSet).sorted())")
@@ -206,18 +223,31 @@ final class Tracker {
     let layer: String
     let tree: String
     let hasError: Bool
+    let coverage: IndexSet
   }
 
-  private static func describe(_ placed: Placed) -> LayerTree {
+  private func layerTrees() -> [String: [LayerTree]] {
+    let trees = layers.allLayers.map { Self.describe($0, textLength: text.length) }
+    return Dictionary(grouping: trees, by: \.layer)
+  }
+
+  private static func describe(_ placed: Placed, textLength: Int) -> LayerTree {
     let ranges = placed.layer.includedRanges.map {
-      "\(placed.origin + Int($0.start_byte) / 2)..<\(placed.origin + Int($0.end_byte) / 2)"
+      (placed.origin + Int($0.start_byte) / 2)..<(placed.origin + Int($0.end_byte) / 2)
+    }
+    var coverage = ranges.reduce(into: IndexSet()) { $0.insert(integersIn: $1) }
+    if placed.layer.depth == 0 {
+      coverage = IndexSet(integersIn: 0..<textLength)
+    } else if coverage.isEmpty {
+      coverage = IndexSet(integersIn: placed.origin..<(placed.origin + placed.layer.extent))
     }
     let combined = placed.layer.isCombined ? " 束ねた" : ""
     let layer = "\(placed.layer.depth) \(placed.layer.rules.grammar)\(combined) \(ranges)"
     guard let tree = placed.layer.tree, let string = ts_node_string(tree.root) else {
-      return LayerTree(layer: layer, tree: "", hasError: false)
+      return LayerTree(layer: layer, tree: "", hasError: false, coverage: coverage)
     }
     defer { free(string) }
-    return LayerTree(layer: layer, tree: String(cString: string), hasError: tree.hasError)
+    return LayerTree(
+      layer: layer, tree: String(cString: string), hasError: tree.hasError, coverage: coverage)
   }
 }

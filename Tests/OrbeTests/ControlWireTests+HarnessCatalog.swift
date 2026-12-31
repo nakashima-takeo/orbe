@@ -14,7 +14,14 @@ extension ControlWireTests {
         "harness_plugin_set",
         ["plugin": "kit", "enabled": false, "scope": "workspace", "workspaceId": ws]
       ),
-      ("harness_role_list", read),
+      (
+        "harness_plugin_register",
+        ["repository": "acme/kit", "plugins": ["sales"], "autoUpdate": true]
+      ),
+      ("harness_plugin_update", ["plugin": "kit"]),
+      ("harness_plugin_auto_update_set", ["plugin": "kit", "enabled": true]),
+      ("harness_plugin_unregister", ["plugin": "kit"]),
+      ("harness_agent_list", read),
       ("harness_priority_list", [:]),
       ("harness_priority_set", ["chain": [["cli": "claude", "model": "opus"]]]),
       ("harness_priority_note_set", ["cli": "claude", "model": "opus", "note": "設計"]),
@@ -38,14 +45,14 @@ extension ControlWireTests {
       params: ["workspaceId": workspace.uuidString, "dir": "/repo"])
     _ = wire.request(id: 2, method: "harness_plugin_list", params: ["dir": "/repo/sub"])
     _ = wire.request(
-      id: 3, method: "harness_role_list", params: ["workspaceId": workspace.uuidString])
+      id: 3, method: "harness_agent_list", params: ["workspaceId": workspace.uuidString])
     _ = wire.request(id: 4, method: "harness_priority_list")
     XCTAssertEqual(
       fake.harnessCalls,
       [
         .status(workspaceId: workspace, dir: "/repo"),
         .pluginList(workspaceId: nil, dir: "/repo/sub"),
-        .roleList(workspaceId: workspace, dir: nil),
+        .agentList(workspaceId: workspace, dir: nil),
         .priorityList,
       ])
 
@@ -99,6 +106,48 @@ extension ControlWireTests {
     ]
     for (index, entry) in refused.enumerated() {
       let response = wire.request(id: 10 + index, method: "harness_plugin_set", params: entry.0)
+      XCTAssertEqual(harnessError(response).code, -32602, entry.1)
+      XCTAssertEqual(harnessError(response).message, entry.1)
+    }
+    XCTAssertEqual(fake.harnessCalls.count, 3, "拒否した要求は target へ届かない")
+  }
+
+  func testHarnessPluginRegistrationTakesExactlyOneSource() throws {
+    let fake = FakeControlTarget()
+    let wire = startWire(target: fake)
+    let input = try XCTUnwrap(HarnessPluginRemoteInput("acme/kit"))
+
+    _ = wire.request(id: 1, method: "harness_plugin_register", params: ["path": "/repo/kit"])
+    _ = wire.request(
+      id: 2, method: "harness_plugin_register", params: ["repository": "acme/kit"])
+    _ = wire.request(
+      id: 3, method: "harness_plugin_register",
+      params: ["repository": "acme/kit", "plugins": ["sales"], "autoUpdate": true])
+    XCTAssertEqual(
+      fake.harnessCalls,
+      [
+        .pluginRegister(.folder("/repo/kit")),
+        .pluginRegister(.repository(input, plugins: [], autoUpdate: false)),
+        .pluginRegister(.repository(input, plugins: ["sales"], autoUpdate: true)),
+      ])
+
+    let refused: [([String: Any], String)] = [
+      ([:], "missing path or repository"),
+      (["path": "kit"], "invalid path: must be an absolute path"),
+      (
+        ["path": "/repo/kit", "repository": "acme/kit"],
+        "invalid repository: pass only one of path and repository"
+      ),
+      (["path": "/repo/kit", "plugins": ["sales"]], "invalid plugins: path takes no plugins"),
+      (["path": "/repo/kit", "autoUpdate": true], "invalid autoUpdate: path takes no autoUpdate"),
+      (
+        ["repository": "http://github.com/acme/kit"],
+        "invalid repository: pass owner/repo, or an https or SSH URL"
+      ),
+    ]
+    for (index, entry) in refused.enumerated() {
+      let response = wire.request(
+        id: 10 + index, method: "harness_plugin_register", params: entry.0)
       XCTAssertEqual(harnessError(response).code, -32602, entry.1)
       XCTAssertEqual(harnessError(response).message, entry.1)
     }
@@ -243,9 +292,10 @@ extension ControlWireTests {
     XCTAssertEqual(
       Set(harnessVerbs),
       [
-        "harness_status", "harness_plugin_list", "harness_plugin_set", "harness_role_list",
+        "harness_status", "harness_plugin_list", "harness_plugin_set", "harness_agent_list",
         "harness_priority_list", "harness_priority_set", "harness_priority_note_set",
-        "harness_trust_list", "harness_trust_revoke",
-      ], "ハーネスの動詞はこの 9 つだけで、信頼を付与する動詞を持たない")
+        "harness_trust_list", "harness_trust_revoke", "harness_plugin_register",
+        "harness_plugin_update", "harness_plugin_auto_update_set", "harness_plugin_unregister",
+      ], "ハーネスの動詞はこれだけで、信頼を付与する動詞を持たない")
   }
 }

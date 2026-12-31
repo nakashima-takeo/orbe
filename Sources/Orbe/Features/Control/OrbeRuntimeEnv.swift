@@ -1,4 +1,6 @@
 import Foundation
+import OrbeJobCore
+import OrbeTerminalWire
 
 enum OrbeRuntimeEnv {
   enum Marker: String, CaseIterable {
@@ -9,7 +11,9 @@ enum OrbeRuntimeEnv {
     case sock = "ORBE_SOCK"
   }
 
-  static var markerNames: [String] { Marker.allCases.map(\.rawValue) }
+  static var markerNames: [String] {
+    Marker.allCases.map(\.rawValue) + [AgentHookReport.shellIdVariable]
+  }
 
   static let inheritedSessionMarkers = [
     "CLAUDECODE",
@@ -19,6 +23,10 @@ enum OrbeRuntimeEnv {
     "CLAUDE_EFFORT",
     "AI_AGENT",
   ]
+
+  static var namesRemovedAtLaunch: [String] {
+    inheritedSessionMarkers + markerNames + JobEnvironmentName.allCases.map(\.rawValue)
+  }
 
   static let shellFeaturesName = "GHOSTTY_SHELL_FEATURES"
 
@@ -65,24 +73,25 @@ enum OrbeRuntimeEnv {
   }
 
   static func inject(into env: inout [String: String], tabId: Int) {
-    injectConnection(into: &env)
-    for (marker, value) in tabMarkers(tabId: tabId) { env[marker.rawValue] = value }
+    let sock = controlSocketPath
+    injectConnection(into: &env, sock: sock)
+    env[Marker.tab.rawValue] = String(tabId)
+    env[Marker.bundleId.rawValue] = StateDir.channelBundleId
+    env[Marker.reportBin.rawValue] = reportBinaryPath
+    env[Marker.mcpBin.rawValue] = sock == nil ? nil : mcpBinaryPath
   }
 
   static func injectConnection(into env: inout [String: String]) {
+    injectConnection(into: &env, sock: controlSocketPath)
+  }
+
+  private static func injectConnection(into env: inout [String: String], sock: String?) {
     prependBundledBin(to: &env)
-    if let sock = controlSocketPath { env[Marker.sock.rawValue] = sock }
+    env[Marker.sock.rawValue] = sock
   }
 
   static var controlSocketPath: String? {
     let sock = ControlServer.shared.socketPath
     return sock.isEmpty ? nil : sock
-  }
-
-  private static func tabMarkers(tabId: Int) -> [Marker: String] {
-    var markers: [Marker: String] = [.tab: String(tabId), .bundleId: StateDir.channelBundleId]
-    if let bin = reportBinaryPath { markers[.reportBin] = bin }
-    if let bin = mcpBinaryPath { markers[.mcpBin] = bin }
-    return markers
   }
 }

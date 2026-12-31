@@ -39,7 +39,12 @@ extension WindowController {
   }
 
   func windowDidFailToEnterFullScreen(_ window: NSWindow) {
+    reportVisibility()
     setWindowPinFullScreen(false)
+  }
+
+  func windowDidFailToExitFullScreen(_ window: NSWindow) {
+    reportVisibility()
   }
 
   func windowWillMiniaturize(_ notification: Notification) {

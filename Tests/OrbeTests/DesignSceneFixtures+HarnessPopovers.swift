@@ -163,7 +163,7 @@ extension DesignSceneFixtures {
     if includeDuplicateAndUnsetModel {
       sessions.append(
         HarnessStreamSessionSummary(
-          id: "s7", seq: 7, kind: .agy, parentId: "s1", role: "reviewer", roleSource: .user,
+          id: "s7", seq: 7, kind: .agy, parentId: "s1", agent: "reviewer", agentSource: .user,
           model: nil, state: .idle))
     }
     return HarnessSessionsPaletteModel(
@@ -285,10 +285,10 @@ extension DesignSceneFixtures {
   ) -> HarnessStreamModel {
     let sessions = [
       HarnessStreamSessionSummary(
-        id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+        id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
         model: "claude-opus-4-7", state: hasRunningTurn ? .working : .idle),
       HarnessStreamSessionSummary(
-        id: "s2", seq: 2, kind: .codex, parentId: "s1", role: "reviewer", roleSource: nil,
+        id: "s2", seq: 2, kind: .codex, parentId: "s1", agent: "reviewer", agentSource: nil,
         model: "gpt-5.4", state: .working),
     ]
     let entries: [String: [HarnessEntry]] = [
@@ -321,10 +321,10 @@ extension DesignSceneFixtures {
   static func harnessHandoffStreamModel(expanded: Bool = false) -> HarnessStreamModel {
     let sessions = [
       HarnessStreamSessionSummary(
-        id: "s1", seq: 1, kind: .codex, parentId: nil, role: nil, roleSource: nil,
+        id: "s1", seq: 1, kind: .codex, parentId: nil, agent: nil, agentSource: nil,
         model: "gpt-5.4", state: .idle),
       HarnessStreamSessionSummary(
-        id: "s2", seq: 2, kind: .claude, parentId: "s1", role: "reviewer", roleSource: nil,
+        id: "s2", seq: 2, kind: .claude, parentId: "s1", agent: "reviewer", agentSource: nil,
         model: "claude-sonnet-4-6", state: .idle),
     ]
     let handoff = HarnessParentHandoffEntry(
@@ -340,9 +340,9 @@ extension DesignSceneFixtures {
       totalChangedFileCount: 5,
       resumableChildren: [
         HarnessHandoffResumableChild(
-          id: "s2", role: "reviewer", kind: .claude, model: "claude-sonnet-4-6"),
+          id: "s2", agent: "reviewer", kind: .claude, model: "claude-sonnet-4-6"),
         HarnessHandoffResumableChild(
-          id: "s3", role: "explorer", kind: .agy, model: nil),
+          id: "s3", agent: "explorer", kind: .agy, model: nil),
       ],
       totalResumableChildCount: 2)
     let entries: [String: [HarnessEntry]] = [

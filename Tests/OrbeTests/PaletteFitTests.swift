@@ -120,7 +120,7 @@ final class PaletteFitTests: OrbeTestCase {
     let rows = model.rows
     let customBody = model.customBody
     let isCustomOnly = customBody != nil && rows.isEmpty
-    model.rows = []
+    model.rows = rows.filter(\.pinned)
     model.customBody = isCustomOnly ? AnyView(Color.clear.frame(height: 0)) : nil
     defer {
       model.rows = rows
@@ -150,7 +150,18 @@ final class PaletteFitTests: OrbeTestCase {
       ("font", settingsModel { drill($0, into: "フォント ") }),
       ("settings_root", settingsModel { _ in }),
       ("rename", renameModel()),
+      ("pinned_row", pinnedRowModel()),
     ]
+  }
+
+  private func pinnedRowModel() -> PaletteModel {
+    let model = PaletteModel()
+    model.fieldVisible = false
+    model.breadcrumb = "attention"
+    model.hint = "↵ ジョブの一覧へ"
+    model.rows =
+      (0..<30).map { .init(label: "行 \($0)") } + [.init(label: "ジョブ", pinned: true)]
+    return model
   }
 
   private func combinedDetailModel() -> PaletteModel {

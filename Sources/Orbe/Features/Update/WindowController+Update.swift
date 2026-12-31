@@ -11,7 +11,7 @@ extension WindowController {
   }
 
   func showUpdateChanges() {
-    guard updateState.ready != nil else { return }
+    guard !model.overlayMustStayOpen, updateState.ready != nil else { return }
     updateState.dismissToast()
     model.overlay = .updateChanges
     window.makeFirstResponder(nil)
@@ -31,7 +31,7 @@ extension WindowController {
   }
 
   func showUpdateCheck() {
-    guard !model.overlay.isModal else { return }
+    guard !model.overlayMustStayOpen else { return }
     showSettingsPalette()
     model.settingsPalette?.drillIntoUpdate()
     updateState.onCheckNow()

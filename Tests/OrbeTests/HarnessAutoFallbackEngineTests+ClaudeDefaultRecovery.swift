@@ -121,7 +121,7 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertTrue(Probe.handoffs(hub).isEmpty)
     XCTAssertEqual(hub.rootSession.kind, .codex)
     XCTAssertTrue(Probe.isWaitingRecovery(hub))
-    XCTAssertEqual(hub.queuedHumanInputs, ["!say 待機"], "受信箱を変えない")
+    XCTAssertEqual(hub.queuedHumanInputs.map(\.shown), ["!say 待機"], "受信箱を変えない")
     XCTAssertEqual(try store.loadConversation(id: hub.conversationId), savedBefore)
 
     let pools = try XCTUnwrap(world.quotas[.claude]?.pools)
@@ -182,7 +182,7 @@ extension HarnessAutoFallbackEngineTests {
     var claudeLaunchCount = 0
     var claudeDescription = "Sonnet 4.6"
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
     let hub = try openRegistryCodexHub(
       in: registry, script: script, resetText: resetText, contextProvider: provider,
       claudeDescription: {
@@ -194,7 +194,7 @@ extension HarnessAutoFallbackEngineTests {
     installRegistryWorld(world, on: hub, registry: registry)
 
     hub.submitHuman(
-      try Support.toolLine("Agent", ["role": "worker", "cli": "claude", "prompt": "child-done"]))
+      try Support.toolLine("Agent", ["agent": "worker", "cli": "claude", "prompt": "child-done"]))
     pumpMain(
       until: {
         Support.outcomeCount(in: hub, sessionId: "s1") >= 2
@@ -221,7 +221,7 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertEqual(claudeLaunchCount, 2)
     XCTAssertTrue(Probe.handoffs(hub).isEmpty)
     XCTAssertEqual(hub.rootSession.kind, .codex)
-    XCTAssertEqual(hub.queuedHumanInputs, ["!say 待機"])
+    XCTAssertEqual(hub.queuedHumanInputs.map(\.shown), ["!say 待機"])
     XCTAssertEqual(hub.modelChoice(forSession: "s2"), claudeDefaultChoice("Sonnet 4.6"))
 
     claudeDescription = "Haiku 4.5"
@@ -345,7 +345,9 @@ extension HarnessAutoFallbackEngineTests {
     hub.handleFallbackPolicyChange(.usage(.codex))
     XCTAssertEqual(hub.rootExhaustedStopBanner, banner)
     let live = try XCTUnwrap(registry.liveModelChoice(for: .claude))
-    XCTAssertEqual(registry.commitModelCache(kind: .claude, choice: live, origin: .acp), .saved)
+    XCTAssertEqual(
+      registry.commitModelCache(kind: .claude, choice: live, origin: .acp),
+      .preservedAuthoritative)
     hub.handleFallbackPolicyChange(.settings)
     XCTAssertEqual(hub.rootExhaustedStopBanner, banner)
     world.reserved.remove(reserved)

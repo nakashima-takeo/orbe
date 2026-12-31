@@ -42,7 +42,7 @@ extension EditorDiffTests {
     let (diff, tab) = try commentedTab(Remote()) {
       try self.repo.write("a.txt", "zero\none\nlet limit = 256\nreturn limit\n")
     }
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let surface = try engine(diff.newSurface)
     let layer = try XCTUnwrap(diff.comments)
     let stack = try XCTUnwrap(pane.diffList?.stack as? MetalSurfaceStack)

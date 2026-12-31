@@ -21,6 +21,7 @@ final class HarnessStreamModel {
   var home: HomeScreenModel?
 
   @ObservationIgnored private weak var body: HarnessTabBody?
+  @ObservationIgnored private(set) weak var hostView: HarnessTabHostView?
   @ObservationIgnored var previewSource: PreviewSource?
   @ObservationIgnored let popoverAnchorHost = HarnessPopoverAnchorHost()
   @ObservationIgnored var interruptGeneration: UInt64 = 0
@@ -44,11 +45,15 @@ final class HarnessStreamModel {
   var approvalPolicy: HarnessApprovalPolicy = .auto
   var isApprovalPolicySwitching = false
   var hasUnappliedStrictApprovalDowngrade = false
-  var queuedHumanInputs: [String] = []
+  var queuedHumanInputs: [HarnessQueuedInput] = []
+  var acceptsSteering = false
   private(set) var inspectedSessionId: String?
   private(set) var expandAllLogs = false
   private(set) var inquiryFocusRequest: HarnessInquiryFocusRequest?
   var sessionStates: [String: HarnessSessionViewState] = [:]
+  var rewindSelection: HarnessRewindSelection?
+  var rewindSubmission: HarnessRewindSubmission?
+  private(set) var displayedStreamRevision = 0
 
   var displayedItems: [HarnessStreamItem] = []
   var displayedTurnAnchorIDs: [String] = []
@@ -82,7 +87,10 @@ final class HarnessStreamModel {
   @ObservationIgnored var lastLiveActivityShowsInline = false
   @ObservationIgnored var lastSyncedScreenMode: HarnessStreamScreenMode = .statePanel(.dormant)
   @ObservationIgnored var lastSyncedHadBanner = false
-  @ObservationIgnored var inFlightFreshFirstInput: String?
+  @ObservationIgnored var inFlightInput: HarnessInFlightInput?
+  @ObservationIgnored var displayedRewindIndex: Int?
+  @ObservationIgnored var rewindRedrawTask: Task<Void, Never>?
+  @ObservationIgnored let rewindConfirmGuard = HarnessConfirmGuard()
 
   var activeDisplayedSessionId: String { inspectedSessionId ?? rootSessionId }
 
@@ -96,11 +104,19 @@ final class HarnessStreamModel {
 
   var popoverPlacement: HarnessPopoverPlacement { isDraft ? .below : .above }
 
-  var canCompose: Bool { (isLive || isDraft || isFreshFailure) && !asksTrust }
+  var canCompose: Bool {
+    (isLive || isDraft || isFreshFailure) && !asksTrust && rewindSubmission == nil
+  }
 
-  var canInterrupt: Bool { (isLive && hasRunningTurn) || isFreshConnecting }
+  var canInterrupt: Bool {
+    (isLive && hasRunningTurn) || isFreshConnecting || rewindSubmission != nil
+  }
 
   var canStop: Bool { canInterrupt || hasActiveInquiry }
+
+  var acceptsModelCommand: Bool { !hasActiveInquiry && !isRewinding }
+
+  var acceptsConversationControls: Bool { canCompose && acceptsModelCommand }
 
   var showsComposerInput: Bool { !hasActiveInquiry || isComposerExpandedDuringInquiry }
 
@@ -160,6 +176,8 @@ final class HarnessStreamModel {
     reloadAll()
   }
 
+  func attach(to hostView: HarnessTabHostView) { self.hostView = hostView }
+
   func handleFocusInquiry(sessionId: String) {
     if sessionId == rootSessionId {
       inspectSession(nil)
@@ -175,6 +193,7 @@ final class HarnessStreamModel {
   }
 
   func inspectSession(_ sessionId: String?) {
+    guard !isRewinding else { return }
     let normalized = sessionId == rootSessionId ? nil : sessionId
     if let normalized, !sessions.contains(where: { $0.id == normalized }) { return }
     guard inspectedSessionId != normalized else { return }
@@ -191,12 +210,12 @@ final class HarnessStreamModel {
   func toggleLogExpanded(_ logId: String, in sessionId: String? = nil) {
     let sid = sessionId ?? activeDisplayedSessionId
     if sid == activeDisplayedSessionId {
-      boundBody?.hostView.clearHoveredLink()
+      hostView?.clearHoveredLink()
     }
     var state = sessionStates[sid] ?? HarnessSessionViewState()
     let current = state.expandedOverrides[logId] ?? expandAllLogs
     if current, sid == activeDisplayedSessionId {
-      evacuateOtherInStream()
+      evacuateOtherInStream(removing: .expanded(logId))
     }
     let expanding = !current
     state.expandedOverrides[logId] = expanding
@@ -213,9 +232,9 @@ final class HarnessStreamModel {
 
   func toggleExpandAllLogs() {
     guard screenMode.isStream else { return }
-    boundBody?.hostView.clearHoveredLink()
+    hostView?.clearHoveredLink()
     if expandAllLogs {
-      evacuateOtherInStream()
+      evacuateOtherInStream(removing: .allExpanded)
     }
     expandAllLogs.toggle()
     for sid in sessionStates.keys {
@@ -245,9 +264,17 @@ final class HarnessStreamModel {
     return false
   }
 
+  func restartDisplayedStream() {
+    applyDisplayedSessionSwitch(to: nil)
+    displayedStreamRevision &+= 1
+    rebuildDisplayedSession()
+    scrollToBottom(in: rootSessionId)
+    actions.onStreamStateChanged()
+  }
+
   private func applyDisplayedSessionSwitch(to normalized: String?) {
-    boundBody?.hostView.clearHoveredLink()
-    evacuateOtherInStream()
+    hostView?.clearHoveredLink()
+    evacuateOtherInStream(removing: .entireStream)
     let previousId = activeDisplayedSessionId
     scrollTracker(for: previousId).scrollLatch?.beginIntent(.streamReset)
     sessionStates[previousId]?.scrollRequest = nil
@@ -264,9 +291,10 @@ final class HarnessStreamModel {
     search.sessionDidSwitch()
   }
 
-  func evacuateOtherInStream() {
+  func evacuateOtherInStream(removing removal: HarnessStreamFocusRemoval) {
     focusCoordinator.evacuateOtherInStream(
-      in: boundBody?.hostView,
+      removing: removal,
+      in: hostView,
       canCompose: canCompose,
       hasDockPrompt: hasDockPrompt,
       showsComposerInput: showsComposerInput

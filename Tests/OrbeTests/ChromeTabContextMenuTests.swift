@@ -14,25 +14,25 @@ final class ChromeTabContextMenuTests: OrbeTestCase {
 
   func testResetsOnlyTheTargetTabWithoutSwitchingSelection() throws {
     let wc = WindowController()
-    wc.newTab()
+    wc.session.newTab()
     XCTAssertEqual(wc.current.tabs.count, 2, "前提: タブ 2 枚で末尾がアクティブ")
     let target = tab(wc, at: 0)
     let other = tab(wc, at: 1)
     setReportedState(target, "waiting")
     setReportedState(other, "working")
-    let active = wc.current.selectedTab
+    let active = wc.activeTab
 
     wc.statusModel.onResetAgentState(wc.current.tabs[0].id)
 
     XCTAssertEqual(target.agentState, "idle", "指されたタブは idle へ")
     XCTAssertEqual(other.agentState, "working", "他のタブは変わらない")
-    XCTAssertTrue(wc.current.selectedTab === active, "アクティブタブは切り替わらない")
+    XCTAssertTrue(wc.activeTab === active, "アクティブタブは切り替わらない")
   }
 
   func testResolvesTargetTabByIdentityAfterTabsShift() throws {
     let wc = WindowController()
-    wc.newTab()
-    wc.newTab()
+    wc.session.newTab()
+    wc.session.newTab()
     XCTAssertEqual(wc.current.tabs.count, 3, "前提: タブ 3 枚")
     let target = tab(wc, at: 1)
     let neighbor = tab(wc, at: 2)
@@ -40,7 +40,7 @@ final class ChromeTabContextMenuTests: OrbeTestCase {
     setReportedState(neighbor, "waiting")
     let targetId = wc.current.tabs[1].id
 
-    wc.closeTab(wc.current.tabs[0], origin: .gesture)
+    wc.closeTab(wc.current.tabs[0])
 
     wc.statusModel.onResetAgentState(targetId)
 
@@ -50,11 +50,11 @@ final class ChromeTabContextMenuTests: OrbeTestCase {
 
   func testUnknownTabIdChangesNothing() throws {
     let wc = WindowController()
-    wc.newTab()
+    wc.session.newTab()
     let closedId = wc.current.tabs[0].id
     let survivor = tab(wc, at: 1)
     setReportedState(survivor, "waiting")
-    wc.closeTab(wc.current.tabs[0], origin: .gesture)
+    wc.closeTab(wc.current.tabs[0])
 
     wc.statusModel.onResetAgentState(closedId)
 
@@ -67,11 +67,13 @@ final class ChromeTabContextMenuTests: OrbeTestCase {
     let tab = tab(wc, at: 0)
     setReportedState(tab, "waiting", message: AgentMessage(text: "approve?", source: "tool"))
     wc.flushChrome()
+    wc.session.attention.refresh()
     XCTAssertEqual(wc.statusModel.strip.glyphs.first, .waiting, "前提: タブに waiting グリフが出ている")
     XCTAssertEqual(wc.attentionStore.rows.map(\.state), ["waiting"], "前提: Attention 一覧に載っている")
 
     wc.statusModel.onResetAgentState(wc.current.tabs[0].id)
     wc.flushChrome()
+    wc.session.attention.refresh()
 
     XCTAssertNil(wc.statusModel.strip.glyphs.first ?? nil, "タブグリフが消える")
     XCTAssertEqual(wc.statusModel.rollup.map(\.state), ["idle"], "横断ストリップは休止へ移る")

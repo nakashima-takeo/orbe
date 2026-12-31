@@ -39,7 +39,7 @@ final class EditorDiffListPullRequestTests: OrbeTestCase {
   override func tearDown() {
     window?.contentView = nil
     scene?.cleanup()
-    scene?.group.editor.closeDiff(on: .pullRequest)
+    scene?.faces.editor.closeDiff(on: .pullRequest)
     list = nil
     window = nil
     scene = nil

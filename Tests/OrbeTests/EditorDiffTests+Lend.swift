@@ -10,8 +10,8 @@ extension EditorDiffTests {
   func testDiscardingADocumentTheDiffBorrowsLeavesItsSurfaceOnNoStack() throws {
     try repo.write("a.txt", "changed\n")
     let (tab, window) = tab()
-    let editor = tab.group.editor
-    let pane = tab.group.view.editor
+    let editor = tab.faces.editor
+    let pane = tab.faces.view.editor
     let document = try editor.open(repo.url("a.txt"), as: .pinned)
     editor.documentStack(of: document).responder.perform(Selector(("insertText:")), with: "Z")
     XCTAssertTrue(document.isDirty, "前提: Files で打って未保存")

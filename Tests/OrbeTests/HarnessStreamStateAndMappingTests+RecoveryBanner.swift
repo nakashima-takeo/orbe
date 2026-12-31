@@ -7,11 +7,11 @@ extension HarnessStreamStateAndMappingTests {
   private static let bannerNow = Date(timeIntervalSince1970: 1_800_000_000)
 
   private func waitingSummary(
-    _ id: String, seq: Int, parentId: String?, role: String? = nil, inMinutes: Int?
+    _ id: String, seq: Int, parentId: String?, agent: String? = nil, inMinutes: Int?
   ) -> HarnessStreamSessionSummary {
     HarnessStreamSessionSummary(
-      id: id, seq: seq, kind: .codex, parentId: parentId, role: role,
-      roleSource: role == nil ? nil : .user, model: "gpt-5.4", state: .waitingRecovery,
+      id: id, seq: seq, kind: .codex, parentId: parentId, agent: agent,
+      agentSource: agent == nil ? nil : .user, model: "gpt-5.4", state: .waitingRecovery,
       recoveryWait: HarnessRecoveryWaitSnapshot(
         earliestRecoveryAt: inMinutes.map {
           Self.bannerNow.addingTimeInterval(TimeInterval($0 * 60))
@@ -35,7 +35,7 @@ extension HarnessStreamStateAndMappingTests {
 
   func testRecoveryWaitBannerPriorityAndActions() {
     let rootIdle = makeSummary(id: "s1", seq: 1, parentId: nil)
-    let early = waitingSummary("s2", seq: 2, parentId: "s1", role: "implementer", inMinutes: 42)
+    let early = waitingSummary("s2", seq: 2, parentId: "s1", agent: "implementer", inMinutes: 42)
     let late = waitingSummary("s3", seq: 3, parentId: "s1", inMinutes: 90)
 
     let rootWait = bannerModel(sessions: [
@@ -67,12 +67,12 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(text(elapsed.liveFallbackBanner), "子セッション s2 が利用枠の回復を待っています（まもなく再確認）")
   }
 
-  func testRecoveryWaitBannerKeepsLongestQualifiedRoleName() throws {
+  func testRecoveryWaitBannerKeepsLongestQualifiedAgentName() throws {
     let segment = String(repeating: "a", count: HarnessIdentifier.maxSegmentBytes)
     let longest = "\(segment):\(segment)"
     let model = bannerModel(sessions: [
       makeSummary(id: "s1", seq: 1, parentId: nil),
-      waitingSummary("s2", seq: 2, parentId: "s1", role: longest, inMinutes: 42),
+      waitingSummary("s2", seq: 2, parentId: "s1", agent: longest, inMinutes: 42),
     ])
     XCTAssertTrue(try XCTUnwrap(text(model.liveFallbackBanner)).contains("（\(longest)）"))
   }

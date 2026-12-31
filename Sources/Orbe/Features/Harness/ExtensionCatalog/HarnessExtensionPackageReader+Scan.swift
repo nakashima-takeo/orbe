@@ -2,19 +2,13 @@ import Darwin
 import Foundation
 
 extension HarnessExtensionPackageReader {
-  enum ContainerKind: Equatable, Sendable {
-    case plugins
-    case standaloneSkills
-    case pluginSkills
-  }
-
   struct Candidate: Equatable, Sendable {
     let name: String
     let nameBytes: [UInt8]
     let prefailure: HarnessFileConfinement.Failure?
   }
 
-  struct ContainerScan: Equatable, Sendable {
+  struct PluginsScan: Equatable, Sendable {
     let candidates: [Candidate]
     let incomplete: Bool
     let diagnostics: [HarnessExtensionDiagnostic]
@@ -44,13 +38,13 @@ extension HarnessExtensionPackageReader {
     return String(validating: decoded[..<end], as: UTF8.self)
   }
 
-  func scanContainer(_ kind: ContainerKind) -> ContainerScan {
+  func scanPlugins() -> PluginsScan {
     let dir: UnsafeMutablePointer<DIR>
     do {
       dir = try HarnessFileConfinement.duplicateAndOpenDir(fd)
     } catch {
       let failure = (error as? HarnessFileConfinement.Failure) ?? .unreadable
-      return ContainerScan(
+      return PluginsScan(
         candidates: [], incomplete: true, diagnostics: [.fromConfinement(failure)])
     }
     defer { closedir(dir) }
@@ -74,7 +68,7 @@ extension HarnessExtensionPackageReader {
             Self.invalidUTF8EntryDiagnostic(bytes), into: &diagnostics)
           continue
         }
-        if let candidate = classify(name: name, bytes: bytes, kind: kind) {
+        if let candidate = classify(name: name, bytes: bytes) {
           Self.insertBounded(candidate, into: &candidates, hitLimit: &hitLimit)
         }
       }
@@ -91,10 +85,10 @@ extension HarnessExtensionPackageReader {
           "エントリ数が上限（走査 4,096 件／候補 512 件）を超えたため走査を打ち切りました。"),
         into: &diagnostics)
     }
-    return ContainerScan(candidates: candidates, incomplete: incomplete, diagnostics: diagnostics)
+    return PluginsScan(candidates: candidates, incomplete: incomplete, diagnostics: diagnostics)
   }
 
-  private func classify(name: String, bytes: [UInt8], kind: ContainerKind) -> Candidate? {
+  private func classify(name: String, bytes: [UInt8]) -> Candidate? {
     var lst = stat()
     guard fstatat(fd, name, &lst, AT_SYMLINK_NOFOLLOW) == 0 else {
       if errno == ENOENT { return nil }
@@ -105,40 +99,12 @@ extension HarnessExtensionPackageReader {
     case S_IFDIR:
       return Candidate(name: name, nameBytes: bytes, prefailure: nil)
     case S_IFREG:
-      guard source == .repository, Self.isValidEntryName(name, kind: kind) else { return nil }
+      guard HarnessIdentifier.isValidPluginName(name) else { return nil }
       return Candidate(name: name, nameBytes: bytes, prefailure: .notADirectory)
     case S_IFLNK:
-      return classifySymlink(name: name, bytes: bytes, kind: kind)
-    default:
-      return Candidate(name: name, nameBytes: bytes, prefailure: .unsupportedFileType)
-    }
-  }
-
-  private func classifySymlink(name: String, bytes: [UInt8], kind: ContainerKind) -> Candidate? {
-    if source == .repository {
-      guard kind == .plugins || Self.isValidEntryName(name, kind: kind) else { return nil }
       return Candidate(name: name, nameBytes: bytes, prefailure: .symlinkRejected)
-    }
-    var target = stat()
-    guard fstatat(fd, name, &target, 0) == 0 else {
-      let failure = HarnessFileConfinement.mapErrno(errno, whenSymlink: true)
-      return Candidate(name: name, nameBytes: bytes, prefailure: failure)
-    }
-    switch target.st_mode & S_IFMT {
-    case S_IFDIR:
-      return Candidate(name: name, nameBytes: bytes, prefailure: nil)
-    case S_IFREG:
-      return nil
     default:
       return Candidate(name: name, nameBytes: bytes, prefailure: .unsupportedFileType)
-    }
-  }
-
-  private static func isValidEntryName(_ name: String, kind: ContainerKind) -> Bool {
-    switch kind {
-    case .plugins: HarnessIdentifier.isValidPluginName(name)
-    case .standaloneSkills: HarnessIdentifier.isValidStandaloneSkillName(name)
-    case .pluginSkills: HarnessIdentifier.isValidSegment(name)
     }
   }
 
@@ -165,7 +131,7 @@ extension HarnessExtensionPackageReader {
     candidates.insert(candidate, at: low)
   }
 
-  private static func invalidUTF8EntryDiagnostic(_ bytes: [UInt8]) -> HarnessExtensionDiagnostic {
+  static func invalidUTF8EntryDiagnostic(_ bytes: [UInt8]) -> HarnessExtensionDiagnostic {
     let preview = bytes.prefix(24).map { byte -> String in
       if byte >= 0x20, byte <= 0x7E { return String(UnicodeScalar(byte)) }
       return String(format: "\\x%02x", byte)

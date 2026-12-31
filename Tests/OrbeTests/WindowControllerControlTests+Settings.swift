@@ -7,7 +7,7 @@ extension WindowControllerControlTests {
     _ controller: WindowController, key: String, value: Any,
     file: StaticString = #filePath, line: UInt = #line
   ) throws {
-    let result = controller.controlConfigSet(
+    let result = controller.session.controlConfigSet(
       key: key, value: value, scope: "global", workspaceId: nil)
     XCTAssertEqual(
       failure(result)?.code, -32602, "\(key) \(value)", file: file, line: line)
@@ -24,7 +24,7 @@ extension WindowControllerControlTests {
       """
     try Data(raw.utf8).write(to: settingsFile())
     let controller = try restore(activeWorkspace: 0, [tabbed("main", tabs: [])])
-    let result = try controller.controlConfigList(workspaceId: nil).get()
+    let result = try controller.session.controlConfigList(workspaceId: nil).get()
     let rows = try XCTUnwrap((result as? [String: Any])?["settings"] as? [[String: Any]])
     XCTAssertEqual(rows.count, SettingID.allCases.count)
     func row(_ key: String) throws -> [String: Any] {
@@ -58,11 +58,11 @@ extension WindowControllerControlTests {
   func testAgentIconsAcceptUnknownStatesAndExplicitEmptyOverrides() throws {
     let controller = try restore(activeWorkspace: 0, [tabbed("main", tabs: [])])
     let icons = ["working": "future.symbol", "future-state": "custom.symbol"]
-    _ = try controller.controlConfigSet(
+    _ = try controller.session.controlConfigSet(
       key: "agent-state-icons", value: icons, scope: "global", workspaceId: nil
     ).get()
     XCTAssertEqual(SettingsPersistence.loadGlobal()[SettingKeys.agentStateIcons], icons)
-    _ = try controller.controlConfigSet(
+    _ = try controller.session.controlConfigSet(
       key: "agent-state-icons", value: [String: String](), scope: "workspace", workspaceId: nil
     ).get()
     let override = try XCTUnwrap(controller.current.settingsOverride)
@@ -74,10 +74,10 @@ extension WindowControllerControlTests {
 
   func testConfigSetAcceptsSupportedAgentsIndependentlyOfAvailableCommands() throws {
     let controller = try restore(activeWorkspace: 0, [tabbed("main", tabs: [])])
-    XCTAssertTrue(try controller.controlListAgents(workspaceId: nil).get().isEmpty)
+    XCTAssertTrue(try controller.session.controlListAgents(workspaceId: nil).get().isEmpty)
     for agent in ["claude", "codex", "agy", "harness"] {
       let response =
-        try controller.controlConfigSet(
+        try controller.session.controlConfigSet(
           key: "default-agent", value: agent, scope: "global", workspaceId: nil
         ).get() as? [String: Any]
       XCTAssertEqual(response?["value"] as? String, agent)
@@ -104,12 +104,12 @@ extension WindowControllerControlTests {
     let timeout = "job-default-interaction-timeout"
     for (boolean, expected) in zip(values.suffix(2), [true, false]) {
       try assertInvalidSetting(controller, key: timeout, value: boolean)
-      _ = try controller.controlConfigSet(
+      _ = try controller.session.controlConfigSet(
         key: "background-blur", value: boolean, scope: "global", workspaceId: nil
       ).get()
       XCTAssertEqual(SettingsPersistence.loadGlobal()[SettingKeys.backgroundBlur], expected)
     }
-    _ = try controller.controlConfigSet(
+    _ = try controller.session.controlConfigSet(
       key: timeout, value: values[0], scope: "global", workspaceId: nil
     ).get()
     XCTAssertEqual(SettingsPersistence.loadGlobal()[SettingKeys.jobDefaultInteractionTimeout], 1)
@@ -131,10 +131,10 @@ extension WindowControllerControlTests {
     let layer = try JSONDecoder().decode(SettingsLayer.self, from: data)
     XCTAssertEqual(layer[SettingKeys.fontFamily], name)
     XCTAssertEqual(layer[SettingKeys.tabTitleFontFamily], name)
-    let result = controller.controlConfigSet(
+    let result = controller.session.controlConfigSet(
       key: "font-family", value: name, scope: "global", workspaceId: nil)
     XCTAssertEqual(failure(result)?.code, -32602)
-    _ = try controller.controlConfigSet(
+    _ = try controller.session.controlConfigSet(
       key: "tab-title-font-family", value: name, scope: "global", workspaceId: nil
     ).get()
     XCTAssertEqual(SettingsPersistence.loadGlobal()[SettingKeys.tabTitleFontFamily], name)
@@ -160,7 +160,7 @@ extension WindowControllerControlTests {
     for key in SettingKeys.customSoundSources {
       for name in ["", "  ", "\u{3000}", "a\nb", "a\tb", "a\u{7F}", "\u{9F}b"] {
         let value = ["file": "a.wav", "duration": "1", "name": name]
-        let result = controller.controlConfigSet(
+        let result = controller.session.controlConfigSet(
           key: SettingsRegistry.confKey(key.id), value: value, scope: "global", workspaceId: nil)
         XCTAssertEqual(failure(result)?.code, -32602, "\(key.id) \(value)")
       }
@@ -186,7 +186,7 @@ extension WindowControllerControlTests {
         XCTAssertEqual(source.settingValue, .stringMap(expected))
         XCTAssertEqual(CustomSoundSource(settingValue: source.settingValue), source)
         let response =
-          try controller.controlConfigSet(
+          try controller.session.controlConfigSet(
             key: name, value: input, scope: "global", workspaceId: nil
           ).get() as? [String: Any]
         XCTAssertEqual(response?["value"] as? [String: String], expected)
@@ -195,7 +195,7 @@ extension WindowControllerControlTests {
         XCTAssertEqual(layer[key], source)
       }
       let extended = ["file": "a.wav", "duration": "2.5", "future": "x"]
-      let result = controller.controlConfigSet(
+      let result = controller.session.controlConfigSet(
         key: name, value: extended, scope: "global", workspaceId: nil)
       XCTAssertEqual(failure(result)?.code, -32602)
       let data = try JSONSerialization.data(withJSONObject: [name: extended])

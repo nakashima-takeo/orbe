@@ -80,6 +80,16 @@ final class SessionLogQueryTests: XCTestCase {
     XCTAssertEqual(groups[0].at, Fixture.base.addingTimeInterval(100))
   }
 
+  func testTheSameClosedLineTwiceIsOneSession() {
+    let events = [
+      Fixture.opened("a", at: 0), Fixture.opened("b", at: 0),
+      Fixture.closed("a", at: 10, origin: .agent), Fixture.closed("a", at: 10, origin: .agent),
+      Fixture.closed("b", at: 12, origin: .agent),
+    ]
+    let groups = SessionLogQuery.closedGroups(events: events, present: [])
+    XCTAssertEqual(groups.map { $0.sessions.map(\.sessionId) }, [["a", "b"]])
+  }
+
   func testGroupsAreAscendingAndAtISOMatchesWire() {
     let events = [
       Fixture.opened("a", at: 0), Fixture.closed("a", at: 1.5),

@@ -155,9 +155,9 @@ extension L10n {
 
     .settingsHarnessPreviewLabel: ("合成プレビュー", "Composed Preview"),
     .settingsHarnessPreviewBreadcrumb: ("‹ 合成プレビュー", "‹ Composed Preview"),
-    .settingsHarnessPreviewRootRole: ("親 (s1)", "Parent (s1)"),
-    .settingsHarnessPreviewRoleRepo: ("%@（リポジトリ）", "%@ (Repository)"),
-    .settingsHarnessPreviewRoleUser: ("%@（ユーザー）", "%@ (User)"),
+    .settingsHarnessPreviewRootAgent: ("親 (s1)", "Parent (s1)"),
+    .settingsHarnessPreviewAgentRepo: ("%@（リポジトリ）", "%@ (Repository)"),
+    .settingsHarnessPreviewAgentUser: ("%@（ユーザー）", "%@ (User)"),
     .settingsHarnessPreviewCharCountOne: ("%lld 文字", "%lld char"),
     .settingsHarnessPreviewCharCountOther: ("%lld 文字", "%lld chars"),
     .settingsHarnessPreviewCopy: ("コピー", "Copy"),
@@ -186,10 +186,10 @@ extension L10n {
     .settingsHarnessPreviewSharedAbsent: ("不在", "Missing"),
     .settingsHarnessPreviewSharedEmpty: ("空ファイル", "Empty file"),
     .settingsHarnessPreviewCatalogSummary: (
-      "スキル %lld 件 · 役割 %lld 件", "Skills: %lld · Roles: %lld"
+      "スキル %lld 件 · エージェント %lld 件", "Skills: %lld · Agents: %lld"
     ),
-    .settingsHarnessPreviewRoleBodyApplied: ("役割の指示あり", "Role instructions included"),
-    .settingsHarnessPreviewRoleBodyMissing: ("役割の指示なし", "No role instructions"),
+    .settingsHarnessPreviewAgentBodyApplied: ("エージェントの指示あり", "Agent instructions included"),
+    .settingsHarnessPreviewAgentBodyMissing: ("エージェントの指示なし", "No agent instructions"),
     .settingsHarnessPreviewHiddenWarn: (
       "不可視文字または制御文字が含まれるため、\\u{XXXX} 形式で可視表示しています（「コピー」は原文をコピーします）。",
       "Contains invisible or control characters, shown as \\u{XXXX} (Copy copies the original text)."

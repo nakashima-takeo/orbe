@@ -27,7 +27,8 @@ struct HarnessCLIEffortQuery: Equatable, Sendable {
     guard let reported = HarnessReportedEffort(configOptions)?.value else { return nil }
     switch kind {
     case .claude: return reported
-    case .codex: return options.option(reported)?.value ?? recommended
+    case .codex:
+      return (options.option(reported) ?? recommended.flatMap(options.option))?.value
     case .agy: return nil
     }
   }

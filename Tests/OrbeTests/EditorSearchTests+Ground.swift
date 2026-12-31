@@ -167,7 +167,7 @@ extension EditorSearchTests {
 
     XCTAssertEqual(bodyText(document), text)
     XCTAssertFalse(document.isDirty)
-    XCTAssertTrue(hosted.tab.group.editor.documentsToDiscard().isEmpty)
+    XCTAssertTrue(hosted.tab.faces.editor.documentsToDiscard().isEmpty)
     XCTAssertEqual(document.surface.placeView.undoManager?.canUndo, false)
   }
 }

@@ -7,30 +7,31 @@ import XCTest
 
 extension HarnessWindowFocusAndRoutingTests {
   func testAttentionJumpLandsOnInquiryDockAndSurvivesNextTickReconfirm() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: true)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: true)
     let (wc, window, harnessTab, _, stream, hub) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
     )
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
-    wc.select(.tab(wc.current.tabs[0]))
+    wc.session.select(.tab(wc.current.tabs[0]))
     let call = try Support.toolLine(
-      "Agent", ["role": "worker", "prompt": "!permission child-attention"])
+      "Agent", ["agent": "worker", "prompt": "!permission child-attention"])
     hub.submitHuman(call)
     let inq = try Support.waitForPermission(in: hub, title: "child-attention")
     pumpMain(
       until: {
-        wc.flushChrome()
+        wc.session.attention.refresh()
         return wc.attentionStore.rows.contains {
-          $0.tabId == harnessTab.id && $0.state == "waiting" && $0.inquirySessionId == inq.sessionId
+          $0.source == .tab(harnessTab.id) && $0.state == "waiting"
+            && $0.inquirySessionId == inq.sessionId
         }
       },
       timeout: Support.timeout, "waiting の Attention 行が立つ")
     let row = try XCTUnwrap(
-      wc.attentionStore.rows.first { $0.tabId == harnessTab.id && $0.state == "waiting" })
+      wc.attentionStore.rows.first { $0.source == .tab(harnessTab.id) && $0.state == "waiting" })
 
     wc.showAttentionPalette()
     XCTAssertEqual(wc.model.overlay, .attentionPalette)

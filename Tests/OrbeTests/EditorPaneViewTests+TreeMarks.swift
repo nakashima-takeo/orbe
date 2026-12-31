@@ -7,20 +7,20 @@ import XCTest
 @MainActor
 final class EditorPaneViewTreeMarksTests: OrbeTestCase {
   private struct Hosted {
-    let tab: WorkspaceTab
+    let tab: LoneTab
     let window: NSWindow
-    @MainActor var pane: EditorPaneView { tab.group.view.editor }
-    @MainActor var session: EditorSession { tab.group.editor }
+    @MainActor var pane: EditorPaneView { tab.faces.view.editor }
+    @MainActor var session: EditorSession { tab.faces.editor }
   }
 
   private func host() throws -> Hosted {
     for name in ["a.txt", "b.txt"] { _ = try caseFile(name, name) }
-    let tab = WorkspaceTab.alone(
+    let tab = LoneTab(
       cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let window = hostEditor(tab, width: 900)
     pumpMain(
       until: {
-        Set(tab.group.view.editor.tree.rows.map(\.name)).isSuperset(of: ["a.txt", "b.txt"])
+        Set(tab.faces.view.editor.tree.rows.map(\.name)).isSuperset(of: ["a.txt", "b.txt"])
       },
       "ファイルの行が出る")
     return Hosted(tab: tab, window: window)

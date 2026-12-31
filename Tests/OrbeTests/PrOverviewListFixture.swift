@@ -19,7 +19,7 @@ extension PrFixtures.Scene {
         !state.isReading && !state.isReadingReview && state.content?.files.count == expected
           && state.diffEnds != nil && self.isReady
       }, timeout: 60, "\(expected) files: PR の中身と端が揃う")
-    let session = group.editor
+    let session = faces.editor
     if session.chosenScreen != .pullRequest {
       session.selectScreen(.pullRequest)
     }
@@ -38,7 +38,7 @@ extension PrFixtures.Scene {
       prepareOverviewFiles(fileCount)
     }
     guard state.content != nil else { return nil }
-    let session = group.editor
+    let session = faces.editor
     let root = panel.root
     let files = state.changedFiles.order(asTree: panel.asTree).files.map {
       EditorDiff.Key(root: root, path: $0.path, kind: .pullRequest(state))

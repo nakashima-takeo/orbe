@@ -24,10 +24,11 @@ extension WindowController {
   }
 
   func chromeSelection(of ws: Workspace) -> StatusRowModel.Selection {
-    switch ws.selection {
+    switch store.screen.selection(of: ws) {
     case .empty: return .empty
     case .tab(let tab):
-      return store.isHomeTab(tab) ? .home : ws.selectedTabIndex.map { .tab($0) } ?? .empty
+      return store.isHomeTab(tab)
+        ? .home : store.screen.selectedTabIndex(in: ws).map { .tab($0) } ?? .empty
     }
   }
 }

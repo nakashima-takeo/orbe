@@ -15,8 +15,8 @@ final class EditorPaneViewInlineInputTests: OrbeTestCase {
 
   func testTypedNameAndReturnCreateTheFileOpenItAndFocusTheTextSurface() throws {
     let dir = TestScratch.caseDir
-    let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let pane = tab.group.view.editor
+    let tab = LoneTab(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let pane = tab.faces.view.editor
     let window = hostEditor(tab, width: 900)
     window.makeFirstResponder(nil)
 
@@ -29,17 +29,17 @@ final class EditorPaneViewInlineInputTests: OrbeTestCase {
     XCTAssertTrue(
       FileManager.default.fileExists(atPath: dir.appendingPathComponent("fresh.txt").path))
     XCTAssertEqual(pane.document?.url.lastPathComponent, "fresh.txt", "作ったファイルはそのまま開く")
-    XCTAssertNil(tab.group.editor.preview, "作ったファイルは普通の文書")
+    XCTAssertNil(tab.faces.editor.preview, "作ったファイルは普通の文書")
     XCTAssertEqual(pane.tree.selected, "fresh.txt")
     XCTAssertTrue(window.firstResponder === pane.document?.surface.placeView, "焦点はテキスト面へ")
   }
 
   func testEscapeCancelsTheInputAndReturnsTheFocusToThePane() throws {
     let dir = TestScratch.caseDir
-    let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let pane = tab.group.view.editor
+    let tab = LoneTab(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let pane = tab.faces.view.editor
     let window = hostEditor(tab, width: 900)
-    let document = try tab.group.editor.open(try caseFile("a.txt", "a"), as: .pinned)
+    let document = try tab.faces.editor.open(try caseFile("a.txt", "a"), as: .pinned)
 
     pane.shell.createDirectory()
     let field = try inputField(pane, in: window)
@@ -54,11 +54,11 @@ final class EditorPaneViewInlineInputTests: OrbeTestCase {
 
   func testChromeKeysStillWorkWhileTheInputHasTheFocus() throws {
     let dir = TestScratch.caseDir
-    let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let pane = tab.group.view.editor
+    let tab = LoneTab(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let pane = tab.faces.view.editor
     let window = hostEditor(tab, width: 900)
     var commands: [WindowCommand] = []
-    tab.group.onWindowCommand = { commands.append($0) }
+    tab.faces.onWindowCommand = { commands.append($0) }
 
     pane.shell.createFile()
     let field = try inputField(pane, in: window)
@@ -71,11 +71,11 @@ final class EditorPaneViewInlineInputTests: OrbeTestCase {
 
   func testLeavingTheInputForAnotherViewCancelsWithoutPullingTheFocusBack() throws {
     let dir = TestScratch.caseDir
-    let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let pane = tab.group.view.editor
+    let tab = LoneTab(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let pane = tab.faces.view.editor
     let window = hostEditor(tab, width: 900)
     let outsider = NSTextField(frame: NSRect(x: 0, y: 0, width: 50, height: 20))
-    tab.group.view.addSubview(outsider)
+    tab.faces.view.addSubview(outsider)
 
     pane.shell.createFile()
     _ = try inputField(pane, in: window)
@@ -98,8 +98,8 @@ final class EditorPaneViewInlineInputTests: OrbeTestCase {
 
   func testSwitchingTheKindWhileTypingFocusesTheNewInput() throws {
     let dir = TestScratch.caseDir
-    let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let pane = tab.group.view.editor
+    let tab = LoneTab(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let pane = tab.faces.view.editor
     let window = hostEditor(tab, width: 900)
 
     pane.shell.createFile()
@@ -117,12 +117,12 @@ final class EditorPaneViewInlineInputTests: OrbeTestCase {
 
   func testInputEndingBeforeTheRowTakesFocusHandsTheFocusToTheTextSurface() throws {
     let dir = TestScratch.caseDir
-    let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let pane = tab.group.view.editor
+    let tab = LoneTab(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let pane = tab.faces.view.editor
     let window = hostEditor(tab, width: 900)
-    let document = try tab.group.editor.open(try caseFile("a.txt", "a"), as: .pinned)
+    let document = try tab.faces.editor.open(try caseFile("a.txt", "a"), as: .pinned)
     let outsider = NSTextField(frame: NSRect(x: 0, y: 0, width: 50, height: 20))
-    tab.group.view.addSubview(outsider)
+    tab.faces.view.addSubview(outsider)
     XCTAssertTrue(window.makeFirstResponder(outsider))
 
     pane.shell.createFile()
@@ -140,8 +140,8 @@ final class EditorPaneViewInlineInputTests: OrbeTestCase {
         withIntermediateDirectories: true)
     }
     let deep = try caseFile("d19/deep.txt", "x")
-    let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let pane = tab.group.view.editor
+    let tab = LoneTab(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let pane = tab.faces.view.editor
     let window = hostEditor(tab, width: 900, height: 240)
     let scroll = try XCTUnwrap(scrollView(in: pane.sideHost))
     XCTAssertEqual(scroll.documentVisibleRect.minY, 0, "前提: 先頭に居る")

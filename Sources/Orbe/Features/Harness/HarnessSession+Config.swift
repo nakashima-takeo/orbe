@@ -4,7 +4,7 @@ extension HarnessSession {
     let seq: Int
     let kind: HarnessAgentKind
     let parent: HarnessSession?
-    let roleIdentity: HarnessRoleIdentity?
+    let agentIdentity: HarnessAgentIdentity?
     let requestedInitialModel: String?
     let requestedInitialModelMode: HarnessACPInitialModelMode
     let restoredModel: String?
@@ -12,7 +12,7 @@ extension HarnessSession {
     let restoredAgentSessionId: String?
     let restoredEntries: [HarnessEntry]
     let effort: HarnessEffortChoice?
-    let initialRoleDefinition: HarnessRoleDefinition?
+    let initialAgentDefinition: HarnessAgentDefinition?
     let autoFallbackDisabled: Bool
 
     init(
@@ -20,7 +20,7 @@ extension HarnessSession {
       seq: Int,
       kind: HarnessAgentKind,
       parent: HarnessSession?,
-      roleIdentity: HarnessRoleIdentity?,
+      agentIdentity: HarnessAgentIdentity?,
       requestedInitialModel: String?,
       requestedInitialModelMode: HarnessACPInitialModelMode = .required,
       restoredModel: String?,
@@ -28,14 +28,14 @@ extension HarnessSession {
       restoredAgentSessionId: String?,
       restoredEntries: [HarnessEntry],
       effort: HarnessEffortChoice? = nil,
-      initialRoleDefinition: HarnessRoleDefinition?,
+      initialAgentDefinition: HarnessAgentDefinition?,
       autoFallbackDisabled: Bool = false
     ) {
       self.id = id
       self.seq = seq
       self.kind = kind
       self.parent = parent
-      self.roleIdentity = roleIdentity
+      self.agentIdentity = agentIdentity
       self.requestedInitialModel = requestedInitialModel
       self.requestedInitialModelMode = requestedInitialModelMode
       self.restoredModel = restoredModel
@@ -43,7 +43,7 @@ extension HarnessSession {
       self.restoredAgentSessionId = restoredAgentSessionId
       self.restoredEntries = restoredEntries
       self.effort = effort
-      self.initialRoleDefinition = initialRoleDefinition
+      self.initialAgentDefinition = initialAgentDefinition
       self.autoFallbackDisabled = autoFallbackDisabled
     }
   }

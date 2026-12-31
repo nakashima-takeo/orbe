@@ -170,7 +170,7 @@ extension HarnessACPConnection {
         let detail = acpError.errorDescription ?? String(describing: acpError)
         return .rejected(reason: .rejected(detail), detail: detail)
       case .executableNotFound, .spawnFailed, .unsupportedProtocolVersion,
-        .unsupportedCapability, .invalidResponse, .modelOptionUnavailable,
+        .unsupportedCapability, .invalidResponse, .modelOptionUnavailable, .effortUnavailable,
         .approvalModeUnavailable, .processExited, .connectionClosed:
         throw acpError
       }
@@ -198,7 +198,7 @@ extension HarnessACPConnection {
     case .approvalModeUnavailable, .rpcError:
       true
     case .executableNotFound, .spawnFailed, .unsupportedProtocolVersion,
-      .unsupportedCapability, .invalidResponse, .modelOptionUnavailable,
+      .unsupportedCapability, .invalidResponse, .modelOptionUnavailable, .effortUnavailable,
       .processExited, .connectionClosed:
       false
     }

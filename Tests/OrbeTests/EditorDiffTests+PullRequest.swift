@@ -18,7 +18,7 @@ extension EditorDiffTests {
       files: [.init(path: "b.txt", change: .renamed, isViewed: false)])
   }
 
-  private func pullRequestTab() -> (WorkspaceTab, NSWindow) {
+  private func pullRequestTab() -> (LoneTab, NSWindow) {
     XCTAssertTrue(
       repo.git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"]).isSuccess)
     _ = BranchPullRequest.shared(
@@ -29,7 +29,7 @@ extension EditorDiffTests {
         reply: { _, _, _, _, _ in },
         results: { _, _ in }))
     let hosted = tab()
-    hosted.0.group.editor.selectScreen(.pullRequest)
+    hosted.0.faces.editor.selectScreen(.pullRequest)
     return hosted
   }
 
@@ -65,7 +65,7 @@ extension EditorDiffTests {
     let state = try pullRequest(reply)
     let (tab, _) = pullRequestTab()
 
-    let diff = try tab.group.editor.openDiff(id("b.txt", .pullRequest(state)))
+    let diff = try tab.faces.editor.openDiff(id("b.txt", .pullRequest(state)))
 
     waitRows(diff, "元のパスと比べた 1 行の変更") { self.removedLines($0) == [2] }
     XCTAssertFalse(diff.isSubmodule, "通常ファイルの PR 差分では isSubmodule が false")
@@ -100,7 +100,7 @@ extension EditorDiffTests {
     reply.content = content(base: base, head: head)
     let state = try pullRequest(reply)
     let (tab, _) = pullRequestTab()
-    let diff = try tab.group.editor.openDiff(id("x.bad", .pullRequest(state)))
+    let diff = try tab.faces.editor.openDiff(id("x.bad", .pullRequest(state)))
     pumpMain(until: { diff.content == .unavailable(.failed) }, "前提: 版の本文を読めない")
 
     XCTAssertTrue(repo.git(["config", "filter.bad.smudge", "cat"]).isSuccess)
@@ -110,17 +110,17 @@ extension EditorDiffTests {
 
   func testAPullRequestDiffThatCannotBeShownSaysWhy() throws {
     let (tab, _) = pullRequestTab()
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let reply = Reply()
     reply.content = content(base: repo.head(), head: repo.head())
-    let nowhere = try tab.group.editor.openDiff(
+    let nowhere = try tab.faces.editor.openDiff(
       id("nope.txt", .pullRequest(try pullRequest(reply))))
     pumpMain(until: { pane.diffNotice == .editorDiffNowherePullRequest }, "どちらの側にもない")
     XCTAssertEqual(nowhere.content, .unavailable(.nowhere))
 
     let missing = Reply()
     missing.content = content(base: repo.head(), head: String(repeating: "0", count: 40), number: 6)
-    _ = try tab.group.editor.openDiff(
+    _ = try tab.faces.editor.openDiff(
       id("a.txt", .pullRequest(try pullRequest(missing, number: 6))))
     pumpMain(
       until: { pane.diffNotice == .editorDiffPullRequestCommitsMissing }, "コミットを取得できない")
@@ -138,7 +138,7 @@ extension EditorDiffTests {
     pumpMain(until: { reply.requests == 1 }, "前提: ほかの者が見始めて読んだ")
     let (tab, _) = pullRequestTab()
 
-    let diff = try tab.group.editor.openDiff(id("a.txt", .pullRequest(state)))
+    let diff = try tab.faces.editor.openDiff(id("a.txt", .pullRequest(state)))
 
     waitRows(diff, "先に読んである中身で出る") { _ in diff.newRevision != nil }
     XCTAssertEqual(reply.requests, 1, "開いても問い直さない")
@@ -154,11 +154,11 @@ extension EditorDiffTests {
     reply.content = content(base: base, head: repo.head())
     let state = try pullRequest(reply)
     let (tab, _) = pullRequestTab()
-    let diff = try tab.group.editor.openDiff(id("a.txt", .pullRequest(state)))
+    let diff = try tab.faces.editor.openDiff(id("a.txt", .pullRequest(state)))
     pumpMain(until: { self.text(diff.newRevision) == first }, "前提: 本体に出た diff が中身を読む")
     XCTAssertEqual(reply.requests, 1)
 
-    tab.group.editor.selectScreen(.files)
+    tab.faces.editor.selectScreen(.files)
     let pushed = "one\ntwo\nTHREE\nfour\nfive\n"
     try repo.write("a.txt", pushed)
     XCTAssertTrue(repo.git(["commit", "-qam", "push"]).isSuccess)
@@ -167,16 +167,16 @@ extension EditorDiffTests {
     XCTAssertEqual(reply.requests, 1, "Files の画面の間は読まない")
     XCTAssertEqual(text(diff.newRevision), first, "古い両端のまま残る")
 
-    tab.group.editor.selectScreen(.pullRequest)
+    tab.faces.editor.selectScreen(.pullRequest)
     pumpMain(until: { self.text(diff.newRevision) == pushed }, "出し直すと読み直し、新しい両端になる")
     XCTAssertEqual(reply.requests, 2)
 
-    tab.group.view.show(.tab, animated: false)
-    tab.group.view.layoutSubtreeIfNeeded()
+    tab.faces.view.show(.tab, animated: false)
+    tab.faces.view.layoutSubtreeIfNeeded()
     state.reload()
     XCTAssertEqual(reply.requests, 2, "エディターを閉じている間は読まない")
-    tab.group.view.show(.editor, animated: false)
-    tab.group.view.layoutSubtreeIfNeeded()
+    tab.faces.view.show(.editor, animated: false)
+    tab.faces.view.layoutSubtreeIfNeeded()
     pumpMain(until: { reply.requests == 3 }, "エディターを開き直すと読み直す")
   }
 }

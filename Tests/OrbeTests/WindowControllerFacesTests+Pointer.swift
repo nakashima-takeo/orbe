@@ -10,9 +10,10 @@ extension WindowControllerFacesTests {
     let wc = WindowController()
     let tab = try XCTUnwrap(wc.activeTab)
     wc.handleWindowCommand(.toggleEditorFace)
-    let document = try tab.group.editor.open(try caseFile("a.swift", "let a = 1\n"), as: .pinned)
+    let document = try wc.faces(of: tab.group).editor.open(
+      try caseFile("a.swift", "let a = 1\n"), as: .pinned)
     layout(wc)
-    let pane = tab.group.view.editor
+    let pane = wc.faces(of: tab.group).view.editor
     let body = pane.convert(NSPoint(x: pane.bodyRect.midX, y: pane.bodyRect.midY), to: nil)
     let text = try XCTUnwrap(engine(document).place).view
     NSCursor.arrow.set()

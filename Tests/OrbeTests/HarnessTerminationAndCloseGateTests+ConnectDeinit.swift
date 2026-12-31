@@ -56,8 +56,8 @@ extension HarnessTerminationAndCloseGateTests {
       let body: HarnessTabBody
       if mode == .new {
         let opened = try XCTUnwrap(
-          wc.launchHarnessTab(workspaceIndex: 0, cwd: repoRoot, firstInput: "接続待機中の初回入力"))
-        body = try XCTUnwrap(wc.controlResolveTab(opened.tabId)?.harnessBody)
+          wc.session.launchHarnessTab(workspaceIndex: 0, cwd: repoRoot, firstInput: "接続待機中の初回入力"))
+        body = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId)?.harnessBody)
       } else {
         body = try XCTUnwrap(wc.current.tabs.first?.harnessBody)
       }
@@ -95,7 +95,7 @@ extension HarnessTerminationAndCloseGateTests {
           title: "再開待ち解放", createdAt: now, updatedAt: now, clearClosure: false,
           sessions: [
             .init(
-              id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+              id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
               model: "fake-small", agentSessionId: "agent-s1", startSeq: 0,
               newEntries: [.message(text: "hello")])
           ])))

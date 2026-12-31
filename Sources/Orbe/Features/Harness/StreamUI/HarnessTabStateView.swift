@@ -7,31 +7,13 @@ struct HarnessTabStateView: View {
   @Environment(\.localization) private var localization
 
   var body: some View {
-    VStack(spacing: Theme.Space.beat) {
-      panelIcon
-      Text(titleText)
-        .font(Font.theme.harnessStateTitle)
-        .foregroundStyle(Color.theme.textPrimary)
-      if !detailText.isEmpty {
-        Text(verbatim: detailText)
-          .font(Font.theme.harnessStateBody)
-          .lineSpacing(
-            Theme.Typography.harnessStateBody.extraLeading(lineHeight: Theme.Typography.lineBody)
-          )
-          .foregroundStyle(Color.theme.textSecondary)
-          .multilineTextAlignment(.center)
-          .textSelection(.enabled)
-          .fixedSize(horizontal: false, vertical: true)
-      }
-      if case .fatal = kind {
-        HarnessActionButton(
-          title: localization.string(.harnessActionReconnect), isPrimary: true,
-          action: actions.onRetryConnect)
-      }
-    }
-    .padding(Theme.Space.phrase)
-    .frame(maxWidth: Theme.Layout.harnessStatePanelMaxWidth)
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    TabStatePanel(title: titleText, detail: detailText, action: action) { panelIcon }
+  }
+
+  private var action: TabStateAction? {
+    guard case .fatal = kind else { return nil }
+    return TabStateAction(
+      title: localization.string(.harnessActionReconnect), perform: actions.onRetryConnect)
   }
 
   @ViewBuilder
@@ -154,38 +136,38 @@ struct HarnessStreamBannerView: View {
   private func actionButton(_ action: HarnessStreamBanner.Action, isPrimary: Bool) -> some View {
     switch action {
     case .configureAdapter(let kind):
-      HarnessActionButton(
+      StatusActionButton(
         title: localization.string(.harnessActionConfigureAdapter), isPrimary: isPrimary,
         action: { actions.onOpenAdapterSettings(kind) })
     case .retryConnect:
-      HarnessActionButton(
+      StatusActionButton(
         title: localization.string(.harnessActionRetry), isPrimary: isPrimary,
         action: actions.onRetryConnect)
     case .reconnect:
-      HarnessActionButton(
+      StatusActionButton(
         title: localization.string(.harnessActionReconnect), isPrimary: isPrimary,
         action: actions.onRetryConnect)
     case .retryFreshSubmit:
       HarnessBannerFreshRetryButton(
         canRetry: canRetryFreshSubmit, isPrimary: isPrimary, onRetry: onRetryFreshSubmit)
     case .openModelPalette:
-      HarnessActionButton(
+      StatusActionButton(
         title: localization.string(.harnessActionSwitchModel), isPrimary: isPrimary,
         action: actions.onOpenModelPalette)
     case .selectModel:
-      HarnessActionButton(
+      StatusActionButton(
         title: localization.string(.harnessActionSelectModel), isPrimary: isPrimary,
         action: actions.onOpenModelPalette)
     case .openUsagePopover:
-      HarnessActionButton(
+      StatusActionButton(
         title: localization.string(.harnessActionOpenUsage), isPrimary: isPrimary,
         action: actions.onOpenUsagePopover)
     case .interruptConversation:
-      HarnessActionButton(
+      StatusActionButton(
         title: localization.string(.harnessActionStopConversation), isPrimary: isPrimary,
         isDestructive: true, action: onInterrupt)
     case .inspectSession(let sessionId, let label):
-      HarnessActionButton(
+      StatusActionButton(
         title: localization.format(.harnessActionOpenNamedSession, label), isPrimary: isPrimary,
         action: { onInspectSession(sessionId) })
     }
@@ -201,7 +183,7 @@ private struct HarnessBannerFreshRetryButton: View {
 
   var body: some View {
     let isEnabled = canRetry()
-    HarnessActionButton(
+    StatusActionButton(
       title: localization.string(.harnessActionRetry), isPrimary: isPrimary, action: onRetry
     )
     .disabled(!isEnabled)
@@ -243,47 +225,5 @@ private struct HarnessBannerDismissButton: View {
     case .returnToDraft: .harnessActionReturnToDraftHelp
     case .dismissExhaustedStopBanner: .harnessBannerExhaustedStopDismissHelp
     }
-  }
-}
-
-private struct HarnessActionButton: View {
-  let title: String
-  let isPrimary: Bool
-  var isDestructive = false
-  let action: () -> Void
-
-  @State private var isHovered = false
-
-  var body: some View {
-    Button(action: action) {
-      Text(verbatim: title)
-        .font(isPrimary ? Font.theme.harnessButtonPrimary : Font.theme.harnessButton)
-        .foregroundStyle(foregroundColor)
-        .padding(.horizontal, Theme.Layout.harnessButtonPadX)
-        .frame(height: Theme.Layout.harnessButtonHeight)
-        .background(buttonBackground)
-        .overlay(
-          RoundedRectangle(cornerRadius: Theme.Layout.harnessButtonRadius)
-            .stroke(
-              isPrimary ? Color.clear : Color.theme.surface2,
-              lineWidth: Theme.Stroke.hairline)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.harnessButtonRadius))
-    }
-    .buttonStyle(.plain)
-    .onHover { isHovered = $0 }
-    .fixedSize()
-  }
-
-  private var foregroundColor: Color {
-    if isPrimary { return Color.theme.onAccent }
-    return isDestructive ? Color.theme.danger : Color.theme.textPrimary
-  }
-
-  private var buttonBackground: Color {
-    if isPrimary {
-      return isHovered ? Color.theme.accentBright : Color.theme.accentPrimary
-    }
-    return isHovered ? Color.theme.hoverFill : Color.theme.bgSunken
   }
 }

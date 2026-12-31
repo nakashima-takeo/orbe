@@ -2,7 +2,8 @@ import Foundation
 
 enum HarnessHookResolutionSource: Sendable {
   case live(
-    config: HarnessConfigSnapshot, userRoot: URL, repositoryPath: String, workspaceId: UUID)
+    config: HarnessConfigSnapshot, userRoot: URL, repositoryPath: String, workspaceId: UUID,
+    pluginPackages: HarnessPluginPackageLease)
   case fixed([HarnessExtensionRuntimeHook])
 
   static let none = HarnessHookResolutionSource.fixed([])
@@ -12,11 +13,16 @@ enum HarnessHookResolutionSource: Sendable {
     return false
   }
 
+  var pluginPackages: HarnessPluginPackageLease? {
+    if case .live(_, _, _, _, let pluginPackages) = self { return pluginPackages }
+    return nil
+  }
+
   func resolve(_ event: HarnessHookEvent) -> [HarnessExtensionRuntimeHook] {
     switch self {
     case .fixed(let hooks):
       return hooks.filter { $0.event == event }
-    case .live(let config, let userRoot, let repositoryPath, let workspaceId):
+    case .live(let config, let userRoot, let repositoryPath, let workspaceId, _):
       let policy = { config.extensionCatalogPolicy(target: $0, workspaceId: workspaceId) }
       guard
         HarnessExtensionCatalogLoader.hasAnyPotentialHooksManifest(
@@ -35,7 +41,7 @@ struct HarnessHookSessionContext: Equatable, Sendable {
   let cwd: String
   let kind: HarnessAgentKind
   let isRoot: Bool
-  let role: String?
+  let agent: String?
 }
 
 struct HarnessHookToolPayload: Equatable, Sendable {

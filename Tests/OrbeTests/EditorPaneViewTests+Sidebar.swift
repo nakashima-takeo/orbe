@@ -11,8 +11,8 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
 
   func testSidebarStaysOpenInNarrowColumnsWithItsShownWidthTrimmed() throws {
     let root = TestScratch.caseDir.path
-    let tab = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let pane = tab.group.view.editor
+    let tab = LoneTab(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let pane = tab.faces.view.editor
     let window = hostEditor(tab, width: 900)
 
     XCTAssertTrue(pane.sidebar.isOpen)
@@ -22,13 +22,13 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     let wide = try probe(pane) { p in try !PaneProbe.same(p.rgb(60), p.rgb(side + 60)) }
     let explorerGround = try wide.rgb(60)
 
-    let document = try tab.group.editor.open(try caseFile("a.swift", "let a = 1\n"), as: .pinned)
-    tab.group.view.layoutSubtreeIfNeeded()
+    let document = try tab.faces.editor.open(try caseFile("a.swift", "let a = 1\n"), as: .pinned)
+    tab.faces.view.layoutSubtreeIfNeeded()
     XCTAssertEqual(pane.bodyRect.minY, bar, "文書があっても本体の上端はバーのすぐ下")
     XCTAssertEqual(document.surface.placeView.frame, pane.bodyRect)
 
     window.setContentSize(NSSize(width: 360, height: 400))
-    tab.group.view.layoutSubtreeIfNeeded()
+    tab.faces.view.layoutSubtreeIfNeeded()
     XCTAssertTrue(pane.sidebar.isOpen, "狭い面でも隠れない")
     XCTAssertEqual(pane.shownSidebarWidth, 360 - 1 - 160, "本体に 160 残るまで表示幅を切り詰める")
     XCTAssertEqual(pane.bodyRect.minX, 199 + 1)
@@ -38,33 +38,33 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     try assertSidebarContentFills(pane, width: 199)
 
     window.setContentSize(NSSize(width: 120, height: 400))
-    tab.group.view.layoutSubtreeIfNeeded()
+    tab.faces.view.layoutSubtreeIfNeeded()
     XCTAssertEqual(pane.shownSidebarWidth, 0, "極端な幅では残りをそのまま分け、0 まで縮む")
     XCTAssertTrue(pane.sidebar.isOpen, "見えるかは開閉だけで決まる（面の幅は関係ない）")
     XCTAssertEqual(pane.bodyRect.minX, 1)
     try assertSidebarContentIsGone(pane, explorerGround: explorerGround)
 
     window.setContentSize(NSSize(width: 900, height: 400))
-    tab.group.view.layoutSubtreeIfNeeded()
+    tab.faces.view.layoutSubtreeIfNeeded()
     XCTAssertEqual(pane.shownSidebarWidth, 264, "広がれば記憶の幅に戻る")
     XCTAssertEqual(pane.bodyRect.minX, side)
 
     pane.toggleSidebar()
-    tab.group.view.layoutSubtreeIfNeeded()
+    tab.faces.view.layoutSubtreeIfNeeded()
     XCTAssertFalse(pane.sidebar.isOpen, "バーの左端で閉じる")
     XCTAssertEqual(pane.bodyRect.minX, 0, "本体が全幅になる")
     XCTAssertEqual(document.surface.placeView.frame, pane.bodyRect)
 
     pane.toggleSidebar()
-    tab.group.view.layoutSubtreeIfNeeded()
+    tab.faces.view.layoutSubtreeIfNeeded()
     XCTAssertTrue(pane.sidebar.isOpen, "もう一度押すと開く")
     XCTAssertEqual(pane.bodyRect.minX, side, "閉じる前の幅で開く")
   }
 
   func testDraggingInATrimmedColumnStartsFromTheDrawnEdge() throws {
     let root = TestScratch.caseDir.path
-    let tab = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let pane = tab.group.view.editor
+    let tab = LoneTab(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let pane = tab.faces.view.editor
     let window = hostEditor(tab, width: 360)
     XCTAssertEqual(pane.shownSidebarWidth, 199)
 
@@ -87,7 +87,7 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     pane.sidebar.commit()
 
     window.setContentSize(NSSize(width: 300, height: 400))
-    tab.group.view.layoutSubtreeIfNeeded()
+    tab.faces.view.layoutSubtreeIfNeeded()
     XCTAssertEqual(pane.shownSidebarWidth, 139, "下限 180 を割って切り詰まる")
     XCTAssertTrue(handle.isHidden, "下限までも出せない面では当たりを出さない（本体の左端を覆わない）")
     handle.mouseDown(with: .mouse(.leftMouseDown, at: panePoint(pane, 139), in: window))
@@ -101,14 +101,14 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
   func testDraggingTheHandleResizesTheSidebarWithinBounds() throws {
     let state = EditorSidebarState()
     let root = TestScratch.caseDir.path
-    let tab = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let other = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = LoneTab(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let other = LoneTab(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     for t in [tab, other] {
-      t.group.view.configure(
+      t.faces.view.configure(
         translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),
         fontResolver: ChromeFontResolver(), sidebar: state)
     }
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let window = hostEditor(tab, width: 900)
 
     let handle = pane.sidebarHandle
@@ -118,13 +118,13 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
       "hairline と左右 3pt ずつ（バーの下だけ）")
     let hit = pane.hitTest(pane.convert(NSPoint(x: 264, y: 200), to: pane.superview))
     XCTAssertTrue(hit === handle, "境は当たりが受ける")
-    let document = try tab.group.editor.open(try caseFile("a.swift", "let a = 1\n"), as: .pinned)
-    tab.group.view.layoutSubtreeIfNeeded()
+    let document = try tab.faces.editor.open(try caseFile("a.swift", "let a = 1\n"), as: .pinned)
+    tab.faces.view.layoutSubtreeIfNeeded()
     let edge = pane.hitTest(
       pane.convert(NSPoint(x: pane.bodyRect.minX + 2.5, y: 200), to: pane.superview))
     XCTAssertTrue(edge === handle, "文書を開いていても当たりの右 3pt はテキスト面に覆われない")
-    tab.group.editor.close(document)
-    tab.group.view.layoutSubtreeIfNeeded()
+    tab.faces.editor.close(document)
+    tab.faces.view.layoutSubtreeIfNeeded()
 
     func point(_ x: CGFloat) -> NSPoint { panePoint(pane, x) }
     handle.mouseDown(with: .mouse(.leftMouseDown, at: point(264), in: window))
@@ -140,10 +140,10 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     handle.mouseUp(with: .mouse(.leftMouseUp, at: point(264 + 600), in: window))
 
     hostEditor(other, width: 900)
-    XCTAssertEqual(other.group.view.editor.bodyRect.minX, 480 + 1, "同じ状態を配られた面は同じ幅")
+    XCTAssertEqual(other.faces.view.editor.bodyRect.minX, 480 + 1, "同じ状態を配られた面は同じ幅")
 
     window.setContentSize(NSSize(width: 600, height: 400))
-    tab.group.view.layoutSubtreeIfNeeded()
+    tab.faces.view.layoutSubtreeIfNeeded()
     handle.mouseDown(with: .mouse(.leftMouseDown, at: point(439), in: window))
     handle.mouseDragged(with: .mouse(.leftMouseDragged, at: point(439 - 40), in: window))
     handle.mouseDragged(with: .mouse(.leftMouseDragged, at: point(439 + 100), in: window))
@@ -153,8 +153,8 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
 
   func testToggleRemovesAndRestoresTheExplorerContent() throws {
     let root = TestScratch.caseDir.path
-    let tab = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let pane = tab.group.view.editor
+    let tab = LoneTab(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let pane = tab.faces.view.editor
     hostEditor(tab, width: 900)
     let open = try probe(pane) { p in try !PaneProbe.same(p.rgb(60), p.rgb(side + 60)) }
     let explorerGround = try open.rgb(60)
@@ -162,7 +162,7 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     func settled(_ bodyMinX: CGFloat, _ message: String) {
       pumpMain(
         until: {
-          tab.group.view.layoutSubtreeIfNeeded()
+          tab.faces.view.layoutSubtreeIfNeeded()
           return pane.bodyRect.minX == bodyMinX
         }, message)
     }
@@ -183,22 +183,22 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
   func testSharedSidebarStateMovesEveryHostedPane() throws {
     let state = EditorSidebarState()
     let root = TestScratch.caseDir.path
-    let tab = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let other = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = LoneTab(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let other = LoneTab(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     for t in [tab, other] {
-      t.group.view.configure(
+      t.faces.view.configure(
         translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),
         fontResolver: ChromeFontResolver(), sidebar: state)
     }
-    let pane = tab.group.view.editor
-    let otherPane = other.group.view.editor
+    let pane = tab.faces.view.editor
+    let otherPane = other.faces.view.editor
     let window = hostEditor(tab, width: 900)
     hostEditor(other, width: 900)
     func settled(_ bodyMinX: CGFloat, _ message: String) {
       pumpMain(
         until: {
-          other.group.view.layoutSubtreeIfNeeded()
-          tab.group.view.layoutSubtreeIfNeeded()
+          other.faces.view.layoutSubtreeIfNeeded()
+          tab.faces.view.layoutSubtreeIfNeeded()
           return otherPane.bodyRect.minX == bodyMinX && pane.bodyRect.minX == bodyMinX
         }, message)
     }
@@ -217,13 +217,13 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
   }
 
   func testSidebarAndBodyNeverOverlapAtAnyWidth() throws {
-    let tab = WorkspaceTab.alone(
+    let tab = LoneTab(
       cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let window = hostEditor(tab, width: 1100)
     for width in [1100, 800, 640, 520, 360, 240, 161, 120, 40, 0] as [CGFloat] {
       window.setContentSize(NSSize(width: width, height: 400))
-      tab.group.view.layoutSubtreeIfNeeded()
+      tab.faces.view.layoutSubtreeIfNeeded()
       let body = pane.bodyRect
       XCTAssertGreaterThanOrEqual(body.width, 0, "幅 \(width): 本体の幅は負にならない")
       XCTAssertLessThanOrEqual(pane.sideHost.frame.maxX, body.minX, "幅 \(width): 左の列は本体に重ならない")

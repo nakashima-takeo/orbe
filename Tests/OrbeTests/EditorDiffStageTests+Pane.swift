@@ -10,9 +10,9 @@ extension EditorDiffStageTests {
   func testEscapePriorityOrder() throws {
     try repo.write("a.txt", "CHANGED 0\nline 1\n")
     let (tab, window) = makeTab()
-    let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(key("a.txt", .workingTree))
-    tab.group.editor.selectScreen(.changes)
+    let pane = tab.faces.view.editor
+    let diff = try tab.faces.editor.openDiff(key("a.txt", .workingTree))
+    tab.faces.editor.selectScreen(.changes)
     pumpMain(until: { diff.content == .ready && diff.applied?.plan != nil }, "diff 準備")
     let list = try XCTUnwrap(pane.diffList)
     let surface = try XCTUnwrap(diff.newSurface as? MetalTextSurface)
@@ -111,9 +111,9 @@ extension EditorDiffStageTests {
   func testBannerButtonsAndEscapeForgetTheRevealedSection() throws {
     try repo.write("a.txt", "CHANGED 0\nline 1\n")
     let (tab, window) = makeTab()
-    let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(key("a.txt", .workingTree))
-    tab.group.editor.selectScreen(.changes)
+    let pane = tab.faces.view.editor
+    let diff = try tab.faces.editor.openDiff(key("a.txt", .workingTree))
+    tab.faces.editor.selectScreen(.changes)
     pumpMain(until: { diff.content == .ready && diff.applied != nil }, "diff 準備")
     let stack = try XCTUnwrap(pane.diffList?.stack as? MetalSurfaceStack)
     let surface = try XCTUnwrap(diff.newSurface as? MetalTextSurface)
@@ -148,7 +148,7 @@ extension EditorDiffStageTests {
     try repo.write("z.txt", "Z0\n")
 
     let (tab, _) = makeTab(width: 900, height: 420)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let opened = try openAllChangesPane(pane, path: "a.txt")
     opened.diff.openFolds(opened.diff.folding.placed.map(\.old))
     opened.list.setCollapsed(true, of: key("z.txt", .allChanges))
@@ -183,10 +183,10 @@ extension EditorDiffStageTests {
     try repo.write("a.txt", changed.joined(separator: "\n") + "\n")
 
     let (tab, _) = makeTab(width: 900, height: 420)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     pane.isHidden = true
-    let diff = try tab.group.editor.openDiff(key("a.txt", .workingTree))
-    tab.group.editor.selectScreen(.changes)
+    let diff = try tab.faces.editor.openDiff(key("a.txt", .workingTree))
+    tab.faces.editor.selectScreen(.changes)
     pane.layoutSubtreeIfNeeded()
     pumpMain(
       until: { diff.content == .ready && diff.applied?.plan != nil && diff.placement == .placed },

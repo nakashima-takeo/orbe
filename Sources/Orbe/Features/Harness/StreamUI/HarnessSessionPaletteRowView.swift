@@ -20,7 +20,7 @@ struct HarnessSessionPaletteRowView: View {
       ? Font.theme.harnessPopoverSessionRowStrong
       : Font.theme.harnessPopoverSessionRow
     let name = HarnessSessionPresentation.shortName(
-      id: row.summary.id, isRoot: row.isRoot, role: row.summary.role,
+      id: row.summary.id, isRoot: row.isRoot, agent: row.summary.agent,
       localization: localization)
     let modelLabel = HarnessModelPairParts.modelPair(
       kind: row.summary.kind, model: row.summary.model

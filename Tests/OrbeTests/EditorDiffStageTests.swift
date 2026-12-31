@@ -24,7 +24,7 @@ final class EditorDiffStageTests: OrbeTestCase {
     let (tab, _) = makeTab(width: 1280, height: 500)
     detachBody(tab)
 
-    let diff = try tab.group.editor.openDiff(key("sub", .workingTree))
+    let diff = try tab.faces.editor.openDiff(key("sub", .workingTree))
     pumpMain(until: { diff.isCaughtUp }, "サブモジュール準備")
     guard case .twoWay(let lines, _)? = diff.applied?.plan else {
       return XCTFail("2 層サブモジュールは .twoWay")
@@ -40,7 +40,7 @@ final class EditorDiffStageTests: OrbeTestCase {
     XCTAssertTrue(repo.git(["-C", "sub", "commit", "-qm", "b"]).isSuccess)
     XCTAssertTrue(repo.git(["add", "sub"]).isSuccess)
     try repo.write("sub/t.txt", "c\n")
-    let layeredSub = try tab.group.editor.openDiff(key("sub", .allChanges))
+    let layeredSub = try tab.faces.editor.openDiff(key("sub", .allChanges))
     pumpMain(
       until: { layeredSub.isCaughtUp && layeredSub.oldSurface != nil }, "3 層サブモジュール並列")
     guard case .layered(let layers, _)? = layeredSub.applied?.plan else {
@@ -227,19 +227,19 @@ final class EditorDiffStageTests: OrbeTestCase {
       list: list, stack: stack, keyA: keyA, keyB: keyB, sourceA: sourceA)
   }
 
-  func makeTab(width: CGFloat = 900, height: CGFloat = 500) -> (WorkspaceTab, NSWindow) {
+  func makeTab(width: CGFloat = 900, height: CGFloat = 500) -> (LoneTab, NSWindow) {
     let surfaces = EditorSurfaces(queriesRoot: nil, language: { .ja }, style: EditorStyle.make)
-    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: surfaces)
+    let tab = LoneTab(cwd: repo.root, editorSurfaces: surfaces)
     let window = hostEditor(tab, width: width, height: height)
-    tab.group.view.editor.configure(
+    tab.faces.view.editor.configure(
       translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),
       fontResolver: ChromeFontResolver(), sidebar: EditorSidebarState())
     addTeardownBlock { withExtendedLifetime(tab) {} }
     return (tab, window)
   }
 
-  func detachBody(_ tab: WorkspaceTab) {
-    tab.group.view.editor.scm.onChangesDidApply = { _, _ in }
+  func detachBody(_ tab: LoneTab) {
+    tab.faces.view.editor.scm.onChangesDidApply = { _, _ in }
   }
 
   func key(_ path: String, _ kind: EditorDiff.Kind) -> EditorDiff.Key {

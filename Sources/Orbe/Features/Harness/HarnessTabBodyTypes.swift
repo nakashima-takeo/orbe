@@ -7,13 +7,22 @@ extension HarnessTabBody {
   }
 
   enum Change {
-    case bodyChanged(recoveredUnsentFirstInput: HarnessHumanInput? = nil)
+    case bodyChanged
     case hubEvent(HarnessHubEvent)
+    case draftLoaded(String?)
+    case firstInputResent(HarnessHumanInput)
+    case rewindChanged
   }
 
-  struct ProjectionChange {
-    let previousState: String?
-    let current: TabAgentStatus?
+  var latestRootKind: HarnessAgentKind? {
+    if let connectingTarget { return connectingTarget.kind }
+    return switch binding {
+    case .fresh(let draft, _, _): draft.kind
+    case .saved(let saved, _), .awaitingJob(let saved): saved.sessions.first?.kind ?? rootKind
+    case .live(let hub): MainActor.assumeIsolated { hub.sessionList.first?.kind } ?? rootKind
+    case .failed(_, let snapshot): snapshot?.sessions.first?.kind ?? rootKind
+    case .dormant, .unavailable: rootKind
+    }
   }
 }
 
@@ -224,8 +233,8 @@ struct HarnessFrozenSession: Equatable, Sendable {
   let seq: Int
   let kind: HarnessAgentKind
   let parentId: String?
-  let role: String?
-  let roleSource: HarnessRoleSource?
+  let agent: String?
+  let agentSource: HarnessExtensionSource?
   let model: String?
   let entries: [HarnessEntry]
 }

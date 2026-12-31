@@ -31,7 +31,7 @@ extension HarnessDiffAndMarkdownTests {
     XCTAssertEqual(Data(codes[0].utf8), Data("a\n\u{0301}b\n\u{0308}c".utf8))
   }
 
-  func testDiffCacheKeyUTF8EqualityAndCachesDoNotCollideOnNfcNfd() throws {
+  func testDiffCacheKeyUTF8EqualityAndCacheDoesNotCollideOnNfcNfd() throws {
     let nfc = "\u{304C}\n"
     let nfd = "\u{304B}\u{3099}\n"
     XCTAssertEqual(nfc, nfd, "前提: Swift の String == では NFC と NFD が等価")
@@ -56,7 +56,6 @@ extension HarnessDiffAndMarkdownTests {
     XCTAssertEqual(Set([kNfcNfc, bridgedKey]).count, 1)
 
     try assertCommittedDiffCacheDoesNotCollideOnNfcNfd(nfc: nfc, nfd: nfd)
-    assertPermissionDiffCacheDoesNotCollideOnNfcNfd(nfc: nfc, nfd: nfd)
   }
 
   private func assertQuoteOverconsumptionAndTabFenceDoNotCorrupt() {
@@ -207,10 +206,10 @@ extension HarnessDiffAndMarkdownTests {
     }
     let sessions = [
       HarnessStreamSessionSummary(
-        id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+        id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
         model: nil, state: .working),
       HarnessStreamSessionSummary(
-        id: "s2", seq: 2, kind: .claude, parentId: "s1", role: "w", roleSource: .user,
+        id: "s2", seq: 2, kind: .claude, parentId: "s1", agent: "w", agentSource: .user,
         model: nil, state: .idle),
     ]
     let model = HarnessStreamModel.preview(
@@ -233,23 +232,6 @@ extension HarnessDiffAndMarkdownTests {
     let nfdToNfc = try extractDiffResult(from: logs[1])
     let nilToNfc = try extractDiffResult(from: logs[2])
     let emptyToNfc = try extractDiffResult(from: logs[3])
-
-    assertNfcNfdDirection(nfcToNfd, expectedRemoved: "\u{304C}", expectedAdded: "\u{304B}\u{3099}")
-    assertNfcNfdDirection(nfdToNfc, expectedRemoved: "\u{304B}\u{3099}", expectedAdded: "\u{304C}")
-    XCTAssertEqual(nilToNfc.removedCount, 0)
-    XCTAssertEqual(nilToNfc.addedCount, 1)
-    XCTAssertEqual(emptyToNfc.removedCount, 0)
-    XCTAssertEqual(emptyToNfc.addedCount, 1)
-  }
-
-  private func assertPermissionDiffCacheDoesNotCollideOnNfcNfd(nfc: String, nfd: String) {
-    let dock = HarnessInquiryDockModel()
-    XCTAssertEqual(dock.cachedDiff(oldText: nfc, newText: nfc), .empty)
-
-    let nfcToNfd = dock.cachedDiff(oldText: nfc, newText: nfd)
-    let nfdToNfc = dock.cachedDiff(oldText: nfd, newText: nfc)
-    let nilToNfc = dock.cachedDiff(oldText: nil, newText: nfc)
-    let emptyToNfc = dock.cachedDiff(oldText: "", newText: nfc)
 
     assertNfcNfdDirection(nfcToNfd, expectedRemoved: "\u{304C}", expectedAdded: "\u{304B}\u{3099}")
     assertNfcNfdDirection(nfdToNfc, expectedRemoved: "\u{304B}\u{3099}", expectedAdded: "\u{304C}")

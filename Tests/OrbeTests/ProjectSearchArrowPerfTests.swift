@@ -9,9 +9,9 @@ import XCTest
 final class ProjectSearchArrowPerfTests: OrbeTestCase {
   private struct Hosted {
     let repo: TempGitRepo
-    let tab: WorkspaceTab
+    let tab: LoneTab
     let window: NSWindow
-    @MainActor var pane: EditorPaneView { tab.group.view.editor }
+    @MainActor var pane: EditorPaneView { tab.faces.view.editor }
     @MainActor var search: ProjectSearch { pane.projectSearch }
   }
 
@@ -30,7 +30,7 @@ final class ProjectSearchArrowPerfTests: OrbeTestCase {
       try repo.write(String(format: "f%02d.swift", index), "// needle\n" + body)
     }
     let queries = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
-    let tab = WorkspaceTab.alone(
+    let tab = LoneTab(
       cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: queries))
     let window = hostEditor(tab, width: 1200, height: 800)
     window.appearance = NSAppearance(named: .darkAqua)
@@ -110,7 +110,7 @@ final class ProjectSearchArrowPerfTests: OrbeTestCase {
     let open = hosted.search.onOpen
     hosted.search.onOpen = { _, _ in }
     defer { hosted.search.onOpen = open }
-    for document in hosted.tab.group.editor.documents { hosted.tab.group.editor.close(document) }
+    for document in hosted.tab.faces.editor.documents { hosted.tab.faces.editor.close(document) }
     hosted.search.select(ProjectSearch.RowID(path: "f00.swift", match: nil))
     idle(0.2)
     let reference = hold(hosted, repeats: 66, interval: 0.03).quiet
@@ -120,7 +120,7 @@ final class ProjectSearchArrowPerfTests: OrbeTestCase {
 
   func testMeasuresReplacingThePreviewAgainstAPlainOpen() throws {
     let hosted = try host()
-    let editor = hosted.tab.group.editor
+    let editor = hosted.tab.faces.editor
     let match = { (index: Int) in
       ProjectSearch.RowID(path: String(format: "f%02d.swift", index), match: 0)
     }

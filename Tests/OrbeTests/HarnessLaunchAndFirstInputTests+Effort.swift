@@ -16,7 +16,7 @@ extension HarnessLaunchAndFirstInputTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let (body, stream) = try launchDraft(in: wc)
     let configStore = wc.harnessRuntime.configStore
@@ -31,7 +31,7 @@ extension HarnessLaunchAndFirstInputTests {
       [
         "fake-small": HarnessEffortCandidates(
           options: HarnessEffortScene.claudeEfforts, recommended: "medium")
-      ], for: .claude)
+      ], for: .claude, startedAt: .now)
     try selectDraftEffort("low", in: wc)
     XCTAssertEqual(stream.displayedEffort, .value("low"))
     try configStore.setDefaultEffort("high", kind: .claude, model: "fake-small")

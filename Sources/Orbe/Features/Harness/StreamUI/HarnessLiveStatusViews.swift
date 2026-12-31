@@ -46,7 +46,7 @@ struct HarnessLiveStatusPresentation: Equatable {
     case .waitingChildren(let children, let startedAt):
       let names = children.map {
         HarnessSessionPresentation.shortName(
-          id: $0.id, isRoot: $0.isRoot, role: $0.role, localization: localization)
+          id: $0.id, isRoot: $0.isRoot, agent: $0.agent, localization: localization)
       }
       return Self(
         phaseKey: .harnessLivePhaseWaitingChildren,
@@ -58,11 +58,11 @@ struct HarnessLiveStatusPresentation: Equatable {
     case .backgroundWorking(let sessions, let startedAt):
       let names = sessions.map {
         HarnessSessionPresentation.shortName(
-          id: $0.id, isRoot: $0.isRoot, role: $0.role, localization: localization)
+          id: $0.id, isRoot: $0.isRoot, agent: $0.agent, localization: localization)
       }
       let target = sessions.first.map { first in
         let rawName = HarnessSessionPresentation.shortName(
-          id: first.id, isRoot: first.isRoot, role: first.role, localization: localization)
+          id: first.id, isRoot: first.isRoot, agent: first.agent, localization: localization)
         let shortName = HarnessTextSanitizer.sanitizeTitle(rawName, limit: 28)
         return BackgroundTarget(id: first.id, isRoot: first.isRoot, shortName: shortName)
       }
@@ -102,9 +102,9 @@ struct HarnessLiveShimmerText: View {
         .font(textMetrics.font(Theme.Typography.harnessLivePhase))
         .foregroundStyle(Color.theme.textSecondary)
     } else {
-      TimelineView(.animation) { context in
+      VisibleTimelineView(.animation) { date in
         let period = Theme.Motion.harnessLiveShimmer
-        let raw = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(
+        let raw = date.timeIntervalSinceReferenceDate.truncatingRemainder(
           dividingBy: period)
         let cycle = (raw >= 0 ? raw : raw + period) / period
         let eased = (1 - cos(cycle * .pi)) / 2
@@ -141,8 +141,8 @@ struct HarnessElapsedTimeText: View {
     if let fixedNow {
       label(now: fixedNow)
     } else {
-      TimelineView(.periodic(from: startedAt, by: 1)) { context in
-        label(now: context.date)
+      VisibleTimelineView(.periodic(from: startedAt, by: 1)) { date in
+        label(now: date)
       }
     }
   }

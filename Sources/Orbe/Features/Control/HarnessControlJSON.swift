@@ -21,18 +21,6 @@ enum HarnessControlJSON {
     return json
   }
 
-  static func mcpCollision(_ collision: HarnessExtensionMCPCollision) -> [String: Any] {
-    [
-      "serverName": collision.serverName,
-      "sources": collision.sources.map { source -> [String: Any] in
-        var json: [String: Any] = ["source": source.source.rawValue]
-        json["plugin"] = source.plugin
-        return json
-      },
-      "diagnostic": diagnostic(collision.diagnostic),
-    ]
-  }
-
   static func plugin(
     _ entry: HarnessExtensionPluginEntry, enablement: HarnessResolvedPluginEnablement
   ) -> [String: Any] {
@@ -44,7 +32,7 @@ enum HarnessControlJSON {
       "validity": plugin.validity.rawValue, "active": entry.isActive,
       "overrideStatus": entry.overrideStatus.wireName,
       "skills": (package?.skills ?? []).map { skill($0, element) },
-      "roles": (package?.roles ?? []).map { role($0, element) },
+      "agents": (package?.agents ?? []).map { agent($0, element) },
       "mcpServers": entry.mcpServers.map(mcpServer),
       "hooks": (package?.hooks ?? []).map {
         hook($0, isActive: entry.isActive && $0.validity == .valid)
@@ -89,7 +77,7 @@ enum HarnessControlJSON {
 
   private static func sectionIncomplete(_ package: HarnessExtensionPackage?) -> [String: Any] {
     [
-      "skills": package?.skillsIncomplete ?? false, "roles": package?.rolesIncomplete ?? false,
+      "skills": package?.skillsIncomplete ?? false, "agents": package?.agentsIncomplete ?? false,
       "mcp": package?.mcpIncomplete ?? false, "hooks": package?.hooksIncomplete ?? false,
     ]
   }
@@ -100,11 +88,11 @@ enum HarnessControlJSON {
       "skills": view.skills.map {
         skill($0.skill, Element(isActive: $0.isActive, overrideStatus: $0.overrideStatus))
       },
-      "roles": view.roles.map(role),
+      "agents": view.agents.map(agent),
       "mcpServers": view.mcpServers.map(mcpServer),
       "hooks": view.hooks.map { hook($0.handler, isActive: $0.isActive) },
       "incomplete": [
-        "skills": view.skillsIncomplete, "roles": view.rolesIncomplete,
+        "skills": view.skillsIncomplete, "agents": view.agentsIncomplete,
         "mcp": view.mcpIncomplete, "hooks": view.hooksIncomplete,
       ],
       "diagnostics": view.diagnostics.map(layerDiagnostic),
@@ -119,7 +107,8 @@ enum HarnessControlJSON {
   private static func skill(_ skill: HarnessExtensionSkill, _ element: Element) -> [String: Any] {
     var json: [String: Any] = [
       "name": skill.name.rawValue, "source": skill.source.rawValue,
-      "directoryPath": skill.directoryPath, "validity": skill.validity.rawValue,
+      "directoryPath": skill.directoryPath, "relativePath": skill.relativePath,
+      "validity": skill.validity.rawValue,
       "active": element.isActive && skill.validity == .valid,
       "overrideStatus": element.overrideStatus.wireName,
       "diagnostics": skill.diagnostics.map(diagnostic),
@@ -129,21 +118,22 @@ enum HarnessControlJSON {
     return json
   }
 
-  static func role(_ entry: HarnessExtensionRoleEntry) -> [String: Any] {
-    role(entry.role, Element(isActive: entry.isActive, overrideStatus: entry.overrideStatus))
+  static func agent(_ entry: HarnessExtensionAgentEntry) -> [String: Any] {
+    agent(entry.agent, Element(isActive: entry.isActive, overrideStatus: entry.overrideStatus))
   }
 
-  static func role(_ role: HarnessExtensionRole, _ element: Element) -> [String: Any] {
+  static func agent(_ agent: HarnessExtensionAgent, _ element: Element) -> [String: Any] {
     var json: [String: Any] = [
-      "name": role.name.rawValue, "source": role.source.rawValue,
-      "hasInstructions": role.instructions != nil, "validity": role.validity.rawValue,
-      "active": element.isActive && role.validity == .valid,
+      "name": agent.name.rawValue, "source": agent.source.rawValue,
+      "hasInstructions": agent.instructions != nil, "validity": agent.validity.rawValue,
+      "active": element.isActive && agent.validity == .valid,
       "overrideStatus": element.overrideStatus.wireName,
-      "diagnostics": role.diagnostics.map(diagnostic),
+      "diagnostics": agent.diagnostics.map(diagnostic),
     ]
-    json["plugin"] = role.name.plugin
-    json["description"] = role.description
-    json["instructionsFilePath"] = role.instructionsFilePath
+    json["plugin"] = agent.name.plugin
+    json["description"] = agent.description
+    json["filePath"] = agent.filePath
+    json["relativePath"] = agent.relativePath
     return json
   }
 
@@ -153,9 +143,10 @@ enum HarnessControlJSON {
       "name": server.name, "source": server.source.rawValue,
       "pluginRootPath": server.pluginRootPath, "validity": server.validity.rawValue,
       "active": entry.isActive, "overrideStatus": entry.overrideStatus.wireName,
-      "conflicted": entry.isConflicted, "diagnostics": server.diagnostics.map(diagnostic),
+      "diagnostics": server.diagnostics.map(diagnostic),
     ]
     json["plugin"] = server.plugin
+    json["connectedName"] = entry.connectedName
     json["transport"] = server.transport.map(transport)
     return json
   }

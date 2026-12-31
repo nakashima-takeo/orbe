@@ -63,7 +63,7 @@ extension RenderedStage {
 
     | 名前 | 役割 | 書く側 | 読む側 | 寿命 | 保存 | 補足 |
     |---|---|---|---|---|---|---|
-    | EditorSession.documents | 開いている文書の列 | EditorSession だけが書く | EditorPaneView と TabGroup \##
+    | EditorSession.documents | 開いている文書の列 | EditorSession だけが書く | EditorPaneView と GroupFaces \##
     | 連が在る間 | 復元のために順とパスを保存する | 先頭が今の文書 |
     | DocumentStack.place | 読んでいた所 | 整形表示と差分 | コード表示と整形表示と差分 | 文書が開いている間 | 保存しない | 本文が変わると同じ行へ追従する |
 

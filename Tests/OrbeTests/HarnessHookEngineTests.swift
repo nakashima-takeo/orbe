@@ -52,13 +52,14 @@ final class HarnessHookEngineTests: OrbeTestCase {
 
   func startHub(
     provider: StubHarnessContextProvider, runner: HarnessHookRunner,
-    kind: HarnessAgentKind = .claude, role: HarnessRoleDefinition? = nil,
-    approvalPolicy: HarnessApprovalPolicy = .auto
+    kind: HarnessAgentKind = .claude, agent: HarnessAgentDefinition? = nil,
+    approvalPolicy: HarnessApprovalPolicy = .auto, adapterArguments: [String] = []
   ) throws -> HarnessHub {
     let hub = try Support.awaitMain {
       try await HarnessHub.start(
         Support.makeOptions(
-          kind: kind, role: role, approvalPolicy: approvalPolicy, contextProvider: provider))
+          kind: kind, agent: agent, approvalPolicy: approvalPolicy,
+          launcher: Support.fakeLauncher(defaultArgs: adapterArguments), contextProvider: provider))
     }
     hub.hookRunner = runner
     return hub
@@ -70,7 +71,7 @@ final class HarnessHookEngineTests: OrbeTestCase {
     let runner = HarnessHookRunner()
     let hub = try startHub(
       provider: provider, runner: runner,
-      role: .init(identity: .init(name: "worker", source: .user)))
+      agent: .init(identity: .init(name: "worker", source: .user)))
     defer { Support.shutdown(hub) }
 
     let prompt =
@@ -91,12 +92,31 @@ final class HarnessHookEngineTests: OrbeTestCase {
     XCTAssertNil(tools.first?["tool_output"], "表示用の内容が無ければ項目を省く")
     XCTAssertEqual(tools.last?["tool_result"], .null, "完了後に届いた rawOutput では発火し直さない")
     XCTAssertEqual(recorded(.stop).first?["is_root"], .bool(true))
-    XCTAssertEqual(recorded(.stop).first?["role"], .string("worker"), "親の役割も渡す")
+    XCTAssertEqual(recorded(.stop).first?["agent"], .string("worker"), "親のエージェントも渡す")
 
     hub.submitHuman("!prompt-error -32603 {}")
     Support.waitForOutcomes(in: hub, atLeast: 2)
     awaitRecorded(count: 5, "失敗したターンは入力だけ")
     XCTAssertEqual(recorded(.stop).count, 1)
+  }
+
+  func testSentNowInputFiresUserPromptSubmitOnceWhetherOrNotCLITakesIt() throws {
+    let provider = StubHarnessContextProvider()
+    provider.hookSource = .fixed(try recordingHooks([.userPromptSubmit]))
+    let hub = try startHub(
+      provider: provider, runner: HarnessHookRunner(), adapterArguments: ["--steering"])
+    defer { Support.shutdown(hub) }
+    let (request, accepted, declined) = ("!await-steer", "受理される文", "!steer error")
+
+    Support.startSteerableTurn(request, in: hub)
+    try Support.queueAndSendNow(declined, in: hub)
+    try Support.queueAndSendNow(accepted, in: hub)
+    Support.waitForOutcomes(in: hub, atLeast: 2)
+    awaitRecorded(count: 3, "届けた入力ごとに 1 回")
+
+    XCTAssertEqual(
+      Set(recorded(.userPromptSubmit).map { $0["prompt"]?.stringValue }),
+      [request, accepted, declined])
   }
 
   func testPostToolUseSkipsSelfToolsRecordedInHistory() throws {
@@ -119,18 +139,18 @@ final class HarnessHookEngineTests: OrbeTestCase {
 
   func testChildFiresSessionStartOnFirstConnection() throws {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
     provider.hookSource = .fixed(try recordingHooks([.sessionStart]))
     let hub = try startHub(provider: provider, runner: HarnessHookRunner())
     defer { Support.shutdown(hub) }
 
-    hub.submitHuman(try Support.toolLine("Agent", ["role": "worker", "prompt": "!say ok"]))
+    hub.submitHuman(try Support.toolLine("Agent", ["agent": "worker", "prompt": "!say ok"]))
     Support.waitForOutcomes(in: hub, atLeast: 1)
     awaitRecorded(count: 1, "子の初回接続 1 件")
 
     let start = try XCTUnwrap(recorded(.sessionStart).first)
     XCTAssertEqual(start["is_root"], .bool(false))
-    XCTAssertEqual(start["role"], .string("worker"))
+    XCTAssertEqual(start["agent"], .string("worker"))
     XCTAssertEqual(start["resumed"], .bool(false))
   }
 

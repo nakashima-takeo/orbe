@@ -15,8 +15,8 @@ extension ExplorerScrollTests {
     let root = URL(fileURLWithPath: repo.root)
     try makeDirectories(in: root, count: 40)
     try repo.write("d20/sub/leaf/x.txt", "x\n")
-    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    tab.group.editor.selectScreen(.files)
+    let tab = LoneTab(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    tab.faces.editor.selectScreen(.files)
     let window = hostEditor(tab, width: 900, height: 240)
     let hosted = Hosted(dir: root, tab: tab, window: window)
     let initial = try XCTUnwrap(explorerScrollView(in: hosted.pane))
@@ -42,12 +42,12 @@ extension ExplorerScrollTests {
     scroll(initial, to: 20)
 
     let outside = try caseFile("outside.txt", "out")
-    _ = try hosted.tab.group.editor.open(outside, as: .pinned)
+    _ = try hosted.tab.faces.editor.open(outside, as: .pinned)
     pumpMain(until: { hosted.tree.selected == nil }, "前提: 根の外を開いて選択が外れる")
     flush(hosted.window)
 
     let rebuilt = try hideAndShow(hosted, from: initial) {
-      _ = try hosted.tab.group.editor.open(
+      _ = try hosted.tab.faces.editor.open(
         hosted.dir.appendingPathComponent("d20/f.txt"), as: .pinned)
       XCTAssertEqual(hosted.tree.selected, "d20/f.txt")
     }
@@ -162,7 +162,7 @@ extension ExplorerScrollTests {
 
     let outside = try caseFile("outside-top.txt", "out")
     let cleared = try hideAndShow(hosted, from: initial) {
-      _ = try hosted.tab.group.editor.open(outside, as: .pinned)
+      _ = try hosted.tab.faces.editor.open(outside, as: .pinned)
       XCTAssertNil(hosted.tree.selected, "前提: 隠蔽中に根の外を開いて選択が外れる")
     }
     pumpMain(
@@ -175,7 +175,7 @@ extension ExplorerScrollTests {
     XCTAssertEqual(cleared.documentVisibleRect.minY, 0, "前提: スクロールせずに先頭に留まる")
 
     let reopened = try hideAndShow(hosted, from: cleared) {
-      _ = try hosted.tab.group.editor.open(
+      _ = try hosted.tab.faces.editor.open(
         hosted.dir.appendingPathComponent("d20/f.txt"), as: .pinned)
       XCTAssertEqual(hosted.tree.selected, "d20/f.txt")
     }
@@ -189,13 +189,13 @@ extension ExplorerScrollTests {
     XCTAssertEqual(scrollView.documentVisibleRect.minY, 0, "前提: 先頭にいる")
 
     let outside = try caseFile("outside-cancel.txt", "out")
-    _ = try hosted.tab.group.editor.open(
+    _ = try hosted.tab.faces.editor.open(
       hosted.dir.appendingPathComponent("d30/c.txt"), as: .pinned)
     hosted.pane.sideHost.layoutSubtreeIfNeeded()
     XCTAssertEqual(hosted.tree.selected, "d30/c.txt", "前提: 画面外行が選ばれる")
     XCTAssertEqual(scrollView.documentVisibleRect.minY, 0, "前提: 保留移動の適用前である")
 
-    _ = try hosted.tab.group.editor.open(outside, as: .pinned)
+    _ = try hosted.tab.faces.editor.open(outside, as: .pinned)
     hosted.pane.sideHost.layoutSubtreeIfNeeded()
     XCTAssertNil(hosted.tree.selected, "前提: 保留適用前に選択が外れる")
 
@@ -209,18 +209,18 @@ extension ExplorerScrollTests {
 
   private func hostUnloadedExplorerOnTabFace(
     in dir: URL, opening: String?
-  ) throws -> (WorkspaceTab, NSWindow) {
-    let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+  ) throws -> (LoneTab, NSWindow) {
+    let tab = LoneTab(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     if let opening {
-      _ = try tab.group.editor.open(dir.appendingPathComponent(opening), as: .pinned)
+      _ = try tab.faces.editor.open(dir.appendingPathComponent(opening), as: .pinned)
     }
     let window = OrbeWindowFake(
       contentRect: NSRect(x: 0, y: 0, width: 900, height: 240),
       styleMask: [.borderless], backing: .buffered, defer: false)
     holdUntilTestEnds(window)
-    window.contentView = tab.group.view
-    tab.group.view.show(.tab, animated: false)
-    tab.group.view.layoutSubtreeIfNeeded()
+    window.contentView = tab.faces.view
+    tab.faces.view.show(.tab, animated: false)
+    tab.faces.view.layoutSubtreeIfNeeded()
     flush(window)
     nextTurn()
     return (tab, window)
@@ -237,20 +237,20 @@ extension ExplorerScrollTests {
     for initialOpening in [nil, "d05/a.txt"] as [String?] {
       for flushBeforeShow in [true, false] {
         let (tab, window) = try hostUnloadedExplorerOnTabFace(in: dir, opening: initialOpening)
-        let pane = tab.group.view.editor
+        let pane = tab.faces.view.editor
         XCTAssertNotNil(explorerScrollView(in: pane), "前提: エクスプローラーが未読込のままマウントされている")
         XCTAssertFalse(pane.tree.hasLoadedEntries, "前提: 端末面の間は一覧を読み込まない")
 
-        _ = try tab.group.editor.open(secondFile, as: .pinned)
+        _ = try tab.faces.editor.open(secondFile, as: .pinned)
         if flushBeforeShow {
           flush(window)
           nextTurn()
           XCTAssertFalse(pane.tree.hasLoadedEntries, "前提: 選択変更後もまだ未読込")
         }
 
-        tab.group.view.show(.editor, animated: false)
+        tab.faces.view.show(.editor, animated: false)
         XCTAssertTrue(pane.tree.hasLoadedEntries, "前提: エディター面の表示で同期的に一覧を読み込む")
-        tab.group.view.layoutSubtreeIfNeeded()
+        tab.faces.view.layoutSubtreeIfNeeded()
         pumpMain(
           until: {
             guard pane.tree.hasLoadedEntries,

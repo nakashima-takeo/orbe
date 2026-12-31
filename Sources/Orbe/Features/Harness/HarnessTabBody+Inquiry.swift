@@ -41,8 +41,8 @@ extension HarnessTabBody {
           seq: session.seq,
           kind: session.kind,
           parentId: session.parentId,
-          role: session.role,
-          roleSource: session.roleSource,
+          agent: session.agent,
+          agentSource: session.agentSource,
           model: session.currentModel,
           entries: session.transcript.committed
         )

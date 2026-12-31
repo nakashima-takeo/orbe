@@ -75,7 +75,9 @@ extension SurfaceLinkHoverTests {
 
     let window = OrbeWindowFake()
     window.setContentSize(NSSize(width: 800, height: 500))
-    let controller = WindowController(window: window)
+    let terminals = TabTerminalsFake()
+    terminals.showsScreen = true
+    let controller = WindowController(window: window, terminals: terminals)
     holdUntilTestEnds(window)
     addTeardownBlock {
       MainActor.assumeIsolated {
@@ -84,12 +86,13 @@ extension SurfaceLinkHoverTests {
           window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
         }
         _ = controller
+        terminals.made.forEach { $0.close() }
       }
     }
     window.isKey = true
     window.contentView?.layoutSubtreeIfNeeded()
     let tab = try XCTUnwrap(controller.activeTab)
-    let surface = try XCTUnwrap(tab.surface)
+    let surface = try XCTUnwrap(controller.surfaceView(of: tab))
     let ptr = try XCTUnwrap(surface.surfacePtr)
     XCTAssertTrue(window.makeFirstResponder(surface))
     return TerminalFixture(
@@ -129,17 +132,17 @@ extension SurfaceLinkHoverTests {
       select.select([0], [], [], 30)
       """
     try script.write(to: scriptURL, atomically: true, encoding: .utf8)
-    let tabId = try controller.controlSpawn(
+    let tabId = try controller.session.controlSpawn(
       workspaceId: nil, cwd: nil, command: "/usr/bin/python3 \(scriptURL.path)", openedByJob: false
     ).get()
-    let tab = try XCTUnwrap(controller.controlResolveTab(tabId))
-    let surface = try XCTUnwrap(tab.surface)
+    let tab = try XCTUnwrap(controller.session.controlResolveTab(tabId))
+    let surface = try XCTUnwrap(controller.surfaceView(of: tab))
     let ptr = try XCTUnwrap(surface.surfacePtr)
     window.contentView?.layoutSubtreeIfNeeded()
     XCTAssertTrue(window.makeFirstResponder(surface))
     pumpMain(
       until: {
-        (surface.controlReadText(scrollback: false)?.contains("READY") ?? false)
+        tab.screenText(scrollback: false).contains("READY")
           && surface.cellSize.width > 0 && surface.cellSize.height > 0
       }, timeout: 5, "OSC 8 と正規表現リンクおよび cellSize が確定する")
     return TerminalFixture(

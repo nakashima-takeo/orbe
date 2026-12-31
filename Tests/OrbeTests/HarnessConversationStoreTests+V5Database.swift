@@ -14,8 +14,11 @@ extension HarnessConversationStoreTests {
       try raw.exec(Self.v5Schema)
       try raw.run("ATTACH DATABASE ? AS source", [.text(source.path)])
       for (table, columns) in Self.v5Columns {
+        let sourceColumns =
+          table == "sessions"
+          ? columns.replacingOccurrences(of: "role", with: "agent") : columns
         try raw.exec(
-          "INSERT INTO main.\(table) (\(columns)) SELECT \(columns) FROM source.\(table);")
+          "INSERT INTO main.\(table) (\(columns)) SELECT \(sourceColumns) FROM source.\(table);")
       }
       try raw.exec("DETACH DATABASE source; PRAGMA foreign_keys = OFF;")
       try raw.transaction {

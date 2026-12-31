@@ -9,9 +9,9 @@ final class EditorTreeMenuTests: OrbeTestCase {
   @MainActor
   struct Hosted {
     let repo: TempGitRepo
-    let tab: WorkspaceTab
+    let tab: LoneTab
     let window: NSWindow
-    var pane: EditorPaneView { tab.group.view.editor }
+    var pane: EditorPaneView { tab.faces.view.editor }
     var tree: FileTree { pane.tree }
     var names: [String] {
       tree.rows.map { String(repeating: "  ", count: $0.depth) + $0.shownName }
@@ -21,8 +21,8 @@ final class EditorTreeMenuTests: OrbeTestCase {
   func host(_ files: [String], rows: [String], height: CGFloat = 400) throws -> Hosted {
     let repo = try TempGitRepo()
     for file in files { try repo.write(file, "x\n") }
-    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    tab.group.editor.selectScreen(.files)
+    let tab = LoneTab(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    tab.faces.editor.selectScreen(.files)
     let window = hostEditor(tab, width: 900, height: height)
     let hosted = Hosted(repo: repo, tab: tab, window: window)
     showInJapanese(hosted.pane)
@@ -208,8 +208,8 @@ final class EditorTreeMenuTests: OrbeTestCase {
     let docs = hosted.repo.root + "/docs"
     var opened: [String] = []
     var trashed: [String] = []
-    hosted.tab.group.onOpenTab = { opened.append($0.path) }
-    hosted.tab.group.onMoveToTrash = { trashed.append($0.path) }
+    hosted.tab.faces.onOpenTab = { opened.append($0.path) }
+    hosted.tab.faces.onMoveToTrash = { trashed.append($0.path) }
     let menu = try menu(hosted, row: 0)
     try choose(.editorMenuOpenInNewTab, in: menu)
     try choose(.editorMenuRevealInFinder, in: menu)
@@ -242,9 +242,9 @@ final class EditorTreeMenuTests: OrbeTestCase {
 
     let other = try TempGitRepo()
     try other.write("docs/b.md", "b\n")
-    hosted.tab.group.rekey(other.root)
+    hosted.tab.faces.rekey(other.root)
     pumpMain(until: { hosted.names == ["docs", "a.txt"] }, "新しい根の行が揃う")
-    hosted.tab.group.onMoveToTrash = { XCTFail("\($0.path) をゴミ箱に入れる") }
+    hosted.tab.faces.onMoveToTrash = { XCTFail("\($0.path) をゴミ箱に入れる") }
     for key in [L10nKey.editorNewFile, .editorMenuRename, .editorMenuMoveToTrash] {
       try choose(key, in: folder)
     }

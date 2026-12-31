@@ -25,7 +25,7 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: active, workspaces: workspaces)
     try JSONEncoder().encode(file).write(to: workspacesFile())
-    return WindowController(window: OrbeWindowFake())
+    return WindowController(window: OrbeWindowFake(), terminals: TabTerminalsFake())
   }
 
   func testLaunchPruneRunsOnceWithoutNetworkAndWeakRegistryFailsClosed() throws {
@@ -107,7 +107,7 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
     let wc = try restoreWorkspaces([
       WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
     ])
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     let fetchTask = Task { @MainActor in
       _ = try? await wc.harnessAdapterManager.fetchRegistry()
@@ -116,13 +116,11 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
     pumpMain(
       until: { gate.hasEntered && wc.harnessAdapterManager.hasActiveTasks }, "adapterManager 開始")
     XCTAssertFalse(wc.hasAnyLiveHarnessEntries, "前提: 生存ハブは 0 件")
-    XCTAssertTrue(wc.needsDeferredHarnessShutdown, "hasActiveTasks により遅延終了対象になる")
+    XCTAssertTrue(wc.session.needsDeferredHarnessShutdown, "hasActiveTasks により遅延終了対象になる")
 
-    let delegate = AppDelegate()
+    let delegate = AppDelegate.failingOnConfirmation()
     var busyPrompts = 0
     var replies: [Bool] = []
-    delegate.confirmUnsaved = { _, _ in true }
-    delegate.hasTerminalProcessForQuit = { false }
     delegate.confirmBusy = { _, _ in
       busyPrompts += 1
       return true
@@ -138,9 +136,9 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
     gate.release()
     pumpMain(until: { delegate.terminationState == .readyToTerminate }, "タスク回収完了")
     XCTAssertEqual(replies, [true], "回収完了後に reply(true) を 1 回だけ呼ぶ")
-    XCTAssertFalse(wc.needsDeferredHarnessShutdown)
+    XCTAssertFalse(wc.session.needsDeferredHarnessShutdown)
 
-    wc.finalizeHarnessForTermination()
+    wc.session.finalizeHarnessForTermination()
     let reopenedConv = HarnessConversationStore.open(pruneOnOpen: false)
     defer { reopenedConv.close() }
     let reopenedConfig = HarnessConfigStore.open()
@@ -160,7 +158,7 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
       WorkspaceState(name: "drop", rootPath: dirA.path, activeTab: 0, tabs: []),
       WorkspaceState(name: "keep", rootPath: dirB.path, activeTab: 0, tabs: []),
     ])
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     let dropId = wc.workspaces[1].id
     let keepId = wc.workspaces[2].id
@@ -172,7 +170,7 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
     try wc.harnessConfigStore.setInstruction("drop-rule", scope: .workspace(dropId))
     try wc.harnessConfigStore.setInstruction("keep-rule", scope: .workspace(keepId))
 
-    wc.closeWorkspace(1, origin: .controlAPI)
+    wc.session.closeWorkspace(1, origin: .controlAPI)
     XCTAssertEqual(wc.harnessConfigStore.disabledPlugins(workspaceId: dropId), [])
     XCTAssertNil(wc.harnessConfigStore.instruction(scope: .workspace(dropId)))
     XCTAssertEqual(wc.harnessConfigStore.disabledPlugins(workspaceId: keepId), ["tools"])
@@ -182,11 +180,11 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
 
     try assertRemovalBlockerPreservesWorkspaceConfig(in: wc)
 
-    _ = wc.createWorkspace(name: "extra", rootPath: dirB.path)
+    _ = wc.session.createWorkspace(name: "extra", rootPath: dirB.path)
     wc.harnessConfigStore.close()
     XCTAssertFalse(wc.harnessConfigStore.isAvailable)
     let countBefore = wc.workspaces.count
-    wc.closeWorkspace(wc.workspaces.count - 1, origin: .controlAPI)
+    wc.session.closeWorkspace(wc.workspaces.count - 1, origin: .controlAPI)
     XCTAssertEqual(wc.workspaces.count, countBefore - 1, "config DB 不達でも workspace 削除は完走する")
   }
 }
@@ -200,8 +198,11 @@ extension HarnessRuntimeAndTerminationTests {
       "claude/versions/\(UUID().uuidString)", isDirectory: true)
     let stagingEntry = adaptersDir.appendingPathComponent(
       ".staging/claude-\(UUID().uuidString)", isDirectory: true)
-    try FileManager.default.createDirectory(at: staleGen, withIntermediateDirectories: true)
-    try FileManager.default.createDirectory(at: stagingEntry, withIntermediateDirectories: true)
+    let plugin = try XCTUnwrap(HarnessPluginPackage.root).appendingPathComponent(
+      "kit/\(String(repeating: "a", count: 40))/plugin", isDirectory: true)
+    for folder in [staleGen, stagingEntry, plugin] {
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
 
     do {
       let convBlocker = HarnessConversationStore.open(pruneOnOpen: false)
@@ -210,8 +211,12 @@ extension HarnessRuntimeAndTerminationTests {
       defer { runtime.finalizeForTermination() }
       XCTAssertFalse(runtime.conversationStore.isAvailable, "前提: 会話 DB ロック取得不可")
       XCTAssertNil(runtime.pruneUnusedAdaptersOnLaunch(), "会話 DB 不達時は起動時 prune しない")
-      XCTAssertTrue(FileManager.default.fileExists(atPath: staleGen.path))
-      XCTAssertTrue(FileManager.default.fileExists(atPath: stagingEntry.path))
+      runtime.pluginCoordinator.startMaintenance(updatesAutomatically: false)
+      nextTurn()
+      XCTAssertFalse(runtime.pluginCoordinator.hasPendingWork)
+      for folder in [staleGen, stagingEntry, plugin] {
+        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.path))
+      }
     }
 
     do {
@@ -221,16 +226,25 @@ extension HarnessRuntimeAndTerminationTests {
       defer { runtime.finalizeForTermination() }
       XCTAssertFalse(runtime.configStore.isAvailable, "前提: 設定 DB ロック取得不可")
       XCTAssertNil(runtime.pruneUnusedAdaptersOnLaunch(), "設定 DB 不達時は起動時 prune しない")
-      XCTAssertTrue(FileManager.default.fileExists(atPath: staleGen.path))
-      XCTAssertTrue(FileManager.default.fileExists(atPath: stagingEntry.path))
+      runtime.pluginCoordinator.startMaintenance(updatesAutomatically: false)
+      nextTurn()
+      XCTAssertFalse(runtime.pluginCoordinator.hasPendingWork)
+      for folder in [staleGen, stagingEntry, plugin] {
+        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.path))
+      }
     }
 
     let runtime = HarnessRuntime.open(for: .absentOrEmpty)
     defer { runtime.finalizeForTermination() }
     let task = try XCTUnwrap(runtime.pruneUnusedAdaptersOnLaunch())
     Support.awaitMainVoid { await task.value }
-    XCTAssertFalse(FileManager.default.fileExists(atPath: staleGen.path))
-    XCTAssertFalse(FileManager.default.fileExists(atPath: stagingEntry.path))
+    runtime.pluginCoordinator.startMaintenance(updatesAutomatically: false)
+    nextTurn()
+    XCTAssertTrue(runtime.pluginCoordinator.hasPendingWork, "DB が使えれば、同じ時点で回収を始めている")
+    pumpMain(until: { !runtime.pluginCoordinator.hasPendingWork }, "プラグインの回収の終わり")
+    for folder in [staleGen, stagingEntry, plugin] {
+      XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+    }
   }
 
   func testFinalizeForTerminationCancelsActiveAdapterManagerTasksSynchronously() throws {

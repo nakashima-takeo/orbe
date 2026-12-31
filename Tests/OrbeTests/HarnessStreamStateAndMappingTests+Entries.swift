@@ -4,20 +4,20 @@ import XCTest
 @testable import Orbe
 
 extension HarnessStreamStateAndMappingTests {
-  func testEntryMapperCoversAll25CommittedAnd3PendingTypesWithNoiseSuppression() throws {
+  func testEntryMapperCoversAll27CommittedAnd3PendingTypesWithNoiseSuppression() throws {
     let context = makeMapperContext(
       sessions: [
         makeSummary(id: "s1", seq: 1, parentId: nil, state: .working),
         makeSummary(
-          id: "s2", seq: 2, parentId: "s1", role: "worker", state: .done),
+          id: "s2", seq: 2, parentId: "s1", agent: "worker", state: .done),
       ]
     )
 
-    let entries = buildAll25SampleEntries()
+    let entries = buildAll27SampleEntries()
     let projection = HarnessStreamEntryMapper.mapCommitted(entries, context: context)
     XCTAssertEqual(
       projection.items.count, 20,
-      "確定エントリ全 25 種を静的分類どおりに作業グループ 3 件・発話/回答 2 件・境界線 1 件・構造ログ 14 件へ写像する（.released は透過）")
+      "確定エントリ全 27 種を静的分類どおりに作業グループ 3 件・発話/回答 2 件・境界線 1 件・構造ログ 14 件へ写像する（.released・文脈位置は透過）")
     XCTAssertEqual(projection.items.standaloneLogs.count, 14)
     let logs = projection.items.flattenedLogs
     XCTAssertEqual(logs.count, 27, "単体ログ 14 件＋作業ステップ 13 件（思考・ツール・委譲・質問・回答・組・自動許可）")
@@ -44,9 +44,9 @@ extension HarnessStreamStateAndMappingTests {
       sessions: [
         makeSummary(id: "s1", seq: 1, parentId: nil, state: .working),
         makeSummary(
-          id: "s2", seq: 2, parentId: "s1", role: "plan", state: .done),
+          id: "s2", seq: 2, parentId: "s1", agent: "plan", state: .done),
         makeSummary(
-          id: "s3", seq: 3, parentId: "s1", role: "impl", state: .waitingParent),
+          id: "s3", seq: 3, parentId: "s1", agent: "impl", state: .waitingParent),
       ])
     let delivered: [HarnessEntry] = [
       .delivered(items: [
@@ -74,7 +74,7 @@ extension HarnessStreamStateAndMappingTests {
 
     let reportGroup = try unwrapWorkGroup(items[3])
     XCTAssertEqual(reportGroup.id, "wg-0-3")
-    XCTAssertEqual(reportGroup.delegatedRoles, ["plan"])
+    XCTAssertEqual(reportGroup.delegatedAgents, ["plan"])
     let doneKnown = reportGroup.steps[0].log
     XCTAssertEqual(doneKnown.openSessionId, "s2", "既知子への報告のみ開くアクションを持つ")
     XCTAssertNil(doneKnown.note, "子完了報告ステップに注記は付かない")
@@ -88,7 +88,7 @@ extension HarnessStreamStateAndMappingTests {
 
     let qaGroup = try unwrapWorkGroup(items[5])
     XCTAssertEqual(qaGroup.id, "wg-0-6")
-    XCTAssertEqual(qaGroup.delegatedRoles, ["impl", "plan"])
+    XCTAssertEqual(qaGroup.delegatedAgents, ["impl", "plan"])
     let qFirst = qaGroup.steps[0].log
     XCTAssertEqual(qFirst.dot, .done, "作業ステップの子質問は動的状態に依存せず静かな done ドット")
     XCTAssertEqual(qFirst.openSessionId, "s3")
@@ -99,12 +99,12 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(try unwrapLog(items[6]).dot, .warning)
   }
 
-  private func buildAll25SampleEntries() -> [HarnessEntry] {
+  private func buildAll27SampleEntries() -> [HarnessEntry] {
     let baseConnected = HarnessConnectedEntry(
-      resumed: false, agent: "claude-agent-acp", version: "1.0", role: nil, roleSource: nil,
+      resumed: false, acpAgent: "claude-agent-acp", version: "1.0", agent: nil, agentSource: nil,
       systemPromptDelivery: .standard, tools: ["Skill"], model: "claude-opus-4-6")
     let resumedConnected = HarnessConnectedEntry(
-      resumed: true, agent: "claude-agent-acp", version: "1.0", role: nil, roleSource: nil,
+      resumed: true, acpAgent: "claude-agent-acp", version: "1.0", agent: nil, agentSource: nil,
       systemPromptDelivery: .standard, tools: [], model: nil)
     return [
       .connected(baseConnected),
@@ -122,7 +122,7 @@ extension HarnessStreamStateAndMappingTests {
       .skillAccepted(skill: "ship", args: "引数"),
       .agentStarted(
         HarnessAgentStartedEntry(
-          child: "s2", childKind: .codex, role: "worker", roleSource: .user, skill: "plan",
+          child: "s2", childKind: .codex, agent: "worker", agentSource: .user, skill: "plan",
           group: nil, model: "gpt-5.4-codex", assigned: true)),
       .agentResumed(child: "s2", childKind: .codex, group: nil),
       .askParentAccepted(question: "古い質問"),
@@ -162,6 +162,8 @@ extension HarnessStreamStateAndMappingTests {
       .outcome(.cancelled(cause: .interrupt)),
       .cancelled(cause: .interrupt, waits: [.parent]),
       .released(exited: true),
+      .contextPosition(.init(kind: .claude, sessionId: "agent-s1", id: "p1")),
+      .rewound(.init(kind: .claude, sessionId: "agent-s1", id: "p1")),
       .undelivered(items: []),
       .undelivered(items: [
         HarnessDelivery(kind: .notice, summary: "保留通知", shown: "詳細", text: "詳細")
@@ -192,7 +194,7 @@ extension HarnessStreamStateAndMappingTests {
       "思考 1 件、ツール〜回答記録 9 件、組保留〜組配送 2 件（自動許可は付随吸収）")
     XCTAssertEqual(groups[0].steps.first?.log.main, .raw("方針を検討"))
     XCTAssertEqual(groups[0].steps.first?.log.bodyBlocks, [.prose("方針を検討")])
-    XCTAssertEqual(groups[1].delegatedRoles, ["worker"])
+    XCTAssertEqual(groups[1].delegatedAgents, ["worker"])
     let assistantText = items.compactMap { item -> String? in
       if case .assistantMessage(let blocks, _) = item.kind { return blocks.first?.plainText }
       return nil
@@ -299,7 +301,7 @@ extension HarnessStreamStateAndMappingTests {
 
   private func assertOppositeBranches(context: HarnessStreamEntryMapper.Context) {
     let conn = HarnessConnectedEntry(
-      resumed: false, agent: "acp", version: "1", role: nil, roleSource: nil,
+      resumed: false, acpAgent: "acp", version: "1", agent: nil, agentSource: nil,
       systemPromptDelivery: .standard, tools: [], model: nil)
     let connItems = HarnessStreamEntryMapper.mapCommitted(
       [.connected(conn), .connected(conn)], context: context

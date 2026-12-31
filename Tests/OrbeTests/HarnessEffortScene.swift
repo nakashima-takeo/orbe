@@ -19,7 +19,7 @@ final class HarnessEffortScene {
   ].map { HarnessEffortOption(value: $0.0, detail: $0.1) }
 
   let configStore: HarnessConfigStore
-  let catalog = HarnessEffortCatalog()
+  let catalog: HarnessEffortCatalog
   let provider = StubHarnessModelProbeProvider()
   let probeStore: HarnessModelProbeStore
   let usageStore = DesignSceneFixtures.harnessPreviewUsageStore()
@@ -31,8 +31,10 @@ final class HarnessEffortScene {
 
   init(
     isConfigAvailable: Bool = true,
+    conversationStore: HarnessConversationStore? = nil,
     claudeModels: [String] = ["opus", "fable", "sonnet", "claude-haiku-4-5-20251001"]
   ) throws {
+    catalog = HarnessEffortCatalog(store: conversationStore)
     configStore =
       isConfigAvailable
       ? HarnessConfigStore.open(
@@ -86,7 +88,7 @@ final class HarnessEffortScene {
       screenMode: .stream(banner: nil), cwd: "/Users/demo/github/orbe",
       sessions: [
         HarnessStreamSessionSummary(
-          id: "s1", seq: 1, kind: kind, parentId: nil, role: nil, roleSource: nil, model: model,
+          id: "s1", seq: 1, kind: kind, parentId: nil, agent: nil, agentSource: nil, model: model,
           effort: effort, state: hasRunningTurn ? .working : .idle)
       ],
       entriesBySession: [
@@ -155,11 +157,11 @@ final class HarnessEffortScene {
         "opus": HarnessEffortCandidates(options: Self.claudeEfforts, recommended: "medium"),
         "sonnet": HarnessEffortCandidates(options: Self.claudeEfforts, recommended: "medium"),
         "claude-haiku-4-5-20251001": HarnessEffortCandidates(options: [], recommended: nil),
-      ], for: .claude)
+      ], for: .claude, startedAt: .now)
     catalog.recordFetched(
       [
         "gpt-6.3-astra": HarnessEffortCandidates(
           options: Self.codexEfforts, recommended: "medium")
-      ], for: .codex)
+      ], for: .codex, startedAt: .now)
   }
 }

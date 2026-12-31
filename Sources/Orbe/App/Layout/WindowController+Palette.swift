@@ -6,12 +6,10 @@ extension WindowController {
       clearAllHoveredLinks(detaching: true)
     }
     MainActor.assumeIsolated {
-      if model.overlay != .settingsPalette && model.overlay != .updateChanges {
-        model.settingsPalette?.settleSubpalette()
-        model.settingsPalette = nil
-        if !harnessRuntime.adapterCoordinator.hasActiveOperations {
-          pendingAdapterRetryTab = nil
-        }
+      if model.overlay != .settingsPalette, model.overlay != .updateChanges,
+        !harnessRuntime.adapterCoordinator.hasActiveOperations
+      {
+        session.pendingAdapterRetryTab = nil
       }
     }
     syncHarnessPopoverTracking()
@@ -43,10 +41,10 @@ extension WindowController {
   func showFirstRunFlow() {
     if AppStatePersistence.load()?.preferredLanguage == nil {
       showLanguageSelect { [weak self] in
-        self?.agentLauncher.showOnboardingIfNeeded()
+        self?.showOnboardingIfNeeded()
       }
     } else {
-      agentLauncher.showOnboardingIfNeeded()
+      showOnboardingIfNeeded()
     }
   }
 
@@ -54,11 +52,8 @@ extension WindowController {
     let m = LanguageSelectModel(current: localization.language)
     m.onConfirm = { [weak self] language in
       guard let self else { return }
-      self.localization.language = language
-      AppStatePersistence.update { $0.preferredLanguage = language.rawValue }
+      self.session.setLanguage(language)
       self.onLanguageChanged?()
-      self.refreshChrome()
-      self.model.languageSelect = nil
       self.model.overlay = .none
       continuation()
       self.focusSelection()
@@ -77,7 +72,7 @@ extension WindowController {
     }
     let p = WorkspacePaletteModel(localization: localization)
     p.onSwitch = { [weak self] i in
-      self?.switchWorkspace(to: i)
+      self?.session.switchWorkspace(to: i)
       self?.dismissPalette()
     }
     p.onCreateFlow = { [weak self] name in
@@ -85,14 +80,14 @@ extension WindowController {
       self?.showWorkspaceCreate(name: name)
     }
     p.onRename = { [weak self] i, name in
-      self?.renameWorkspace(i, to: name)
+      self?.session.renameWorkspace(i, to: name)
       self?.reloadPalette()
     }
     p.onSetDir = { [weak self] i, dir in
-      self?.setWorkspaceDir(i, to: dir)
+      self?.session.setWorkspaceDir(i, to: dir)
       self?.reloadPalette()
     }
-    p.onClose = { [weak self] i in self?.closeWorkspace(i, origin: .gesture) }
+    p.onClose = { [weak self] i in self?.closeWorkspace(i) }
     p.onDismiss = { [weak self] in self?.dismissPalette() }
     model.workspacePalette = p
     model.overlay = .workspacePalette
@@ -104,7 +99,7 @@ extension WindowController {
     let m = WorkspaceCreateModel(path: initialPath, name: name, localization: localization)
     m.onCreate = { [weak self] path, name in
       guard let self else { return }
-      self.createWorkspace(name: name, rootPath: path)
+      self.session.createWorkspace(name: name, rootPath: path)
       self.dismissPalette()
     }
     m.onClone = { url, dest, done in GitRepo.clone(url: url, dest: dest, completion: done) }
@@ -116,13 +111,14 @@ extension WindowController {
   }
 
   func reloadPalette(resetToActive: Bool = false) {
+    let waits = conversationWaits
     let items = workspaces.enumerated().map { entry in
       WorkspacePaletteModel.Item(
         index: entry.offset, name: entry.element.name,
         isActive: entry.offset == activeWorkspace, dir: entry.element.rootPath,
         canSetDir: store.canChangeDir(entry.offset),
         canClose: store.removalBlocker(entry.offset) == nil,
-        live: entry.element.paletteLiveState())
+        live: entry.element.paletteLiveState(adding: waits))
     }
     let origin = store.originWorkspaceIndex
     let order = workspaces.enumerated().sorted { a, b in
@@ -140,7 +136,9 @@ extension WindowController {
 
   func refreshWorkspacePaletteLiveStates() {
     guard model.overlay == .workspacePalette else { return }
-    model.workspacePalette?.updateLiveStates(workspaces.map { $0.paletteLiveState() })
+    let waits = conversationWaits
+    model.workspacePalette?.updateLiveStates(
+      workspaces.map { $0.paletteLiveState(adding: waits) })
   }
 
   func showHelp() {
@@ -153,40 +151,27 @@ extension WindowController {
   }
 
   func dismissHelp() {
-    model.help = nil
-    model.overlay = .none
-    focusSelection()
-    reconfirmFocusNextTick()
+    guard model.overlay == .help else { return }
+    dismissPalette()
   }
 
   func dismissPalette() {
     model.overlay = .none
-    model.languageSelect = nil
-    model.workspacePalette = nil
-    model.workspaceCreate = nil
-    model.agentPalette = nil
-    model.worktreePalette = nil
-    model.worktreePaletteProvider = nil
-    model.settingsPalette = nil
-    model.attentionPalette = nil
-    model.closedAgentsPalette = nil
-    model.help = nil
     focusSelection()
     reconfirmFocusNextTick()
   }
 
   func beginTabRename() {
-    guard let tab = activeTab, let index = current.selectedTabIndex else { return }
+    guard let tab = activeTab, let index = store.screen.selectedTabIndex(in: current) else {
+      return
+    }
     clearAllHoveredLinks(detaching: false)
     statusModel.editingIndex = index
     statusModel.editingText = tab.displayTitle(workspaceRoot: current.rootPath)
     statusModel.editingPlaceholder = tab.derivedTitle(workspaceRoot: current.rootPath)
     statusModel.onCommitRename = { [weak self, weak tab] name in
       guard let self else { return }
-      let trimmed = name.trimmingCharacters(in: .whitespaces)
-      tab?.explicitTitle = trimmed.isEmpty ? nil : trimmed
-      self.refreshChrome()
-      self.scheduleSave()
+      if let tab { self.session.renameTab(tab, to: name) }
       self.endTabRename()
     }
     statusModel.onCancelRename = { [weak self] in self?.endTabRename() }
@@ -203,16 +188,18 @@ extension WindowController {
   }
 
   func endTabRenameIfDetached() {
-    guard let editing = statusModel.editingIndex, editing != current.selectedTabIndex else {
-      return
-    }
+    guard let editing = statusModel.editingIndex,
+      editing != store.screen.selectedTabIndex(in: current)
+    else { return }
     endTabRename()
   }
 
   func clearAllHoveredLinks(detaching: Bool) {
-    for case let faces as GroupFacesView in model.content.subviews {
-      faces.clearAllHoveredLinks(detaching: detaching)
+    for case let view as GroupFacesView in model.content.subviews {
+      view.clearAllHoveredLinks(detaching: detaching)
     }
-    activeTab?.group.view.clearAllHoveredLinks(detaching: detaching)
+    if let tab = activeTab {
+      faces(of: tab.group).view.clearAllHoveredLinks(detaching: detaching)
+    }
   }
 }

@@ -12,7 +12,7 @@ extension HarnessFileConfinement {
     return .opened(fd)
   }
 
-  static func openRepositorySubdirectory(parentFd: Int32, name: String) -> DirectoryOpenOutcome {
+  static func openConfinedSubdirectory(parentFd: Int32, name: String) -> DirectoryOpenOutcome {
     guard !name.isEmpty, !name.utf8.contains(0) else { return .failed(.unreadable) }
     var lst = stat()
     guard fstatat(parentFd, name, &lst, AT_SYMLINK_NOFOLLOW) == 0 else {
@@ -38,7 +38,7 @@ extension HarnessFileConfinement {
       close(fd)
       return .failed(.unreadable)
     }
-    return finalizeOpenedRepositoryDirectory(fd: fd, expectedName: name)
+    return finalizeConfinedDirectory(fd: fd, expectedName: name)
   }
 
   private static func checkExactEntryOutcome(
@@ -53,7 +53,7 @@ extension HarnessFileConfinement {
     }
   }
 
-  static func openUserDirectory(path: String) -> DirectoryOpenOutcome {
+  static func openFollowingDirectory(path: String) -> DirectoryOpenOutcome {
     guard !path.isEmpty, !path.utf8.contains(0) else { return .failed(.unreadable) }
     var lst = stat()
     guard lstat(path, &lst) == 0 else {
@@ -68,7 +68,7 @@ extension HarnessFileConfinement {
     return .opened(fd)
   }
 
-  static func openUserSubdirectory(parentFd: Int32, name: String) -> DirectoryOpenOutcome {
+  static func openFollowingSubdirectory(parentFd: Int32, name: String) -> DirectoryOpenOutcome {
     guard !name.isEmpty, !name.utf8.contains(0) else { return .failed(.unreadable) }
     var lst = stat()
     guard fstatat(parentFd, name, &lst, AT_SYMLINK_NOFOLLOW) == 0 else {

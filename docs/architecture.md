@@ -1,112 +1,71 @@
 ---
 title: 全体構成
-description: 実行体と制御チャネル・state dir・Sources/ モジュール構成の一望図
-updated: 2026-12-26
+description: 実行体・制御チャネル・state dir・モジュール構成・環境変数・外部依存の一望図
+updated: 2026-12-31
 ---
 
 # 全体構成
 
-Orbe は GUI 本体 1 つと CLI 3 つの計 4 実行体からなる（ほかに配布しない dev CLI が 1 つ）。すべて 1 つの SwiftPM パッケージ（`Package.swift`）でビルドされ、Xcode プロジェクトは持たない。個々の仕様は [spec/](spec/README.md)、ビルド手順は [guides/build.md](guides/build.md) が持つ。
+Orbe は GUI 本体・端末ホスト・同起動ヘルパー・CLI 3 種の計 6 実行体（＋ dev 専用 `orbe-sound`）をルートの SwiftPM パッケージ（`Package.swift`）でビルドする（Xcode プロジェクトなし）。
 
 ## 実行体と接続
 
 ```mermaid
 flowchart LR
     subgraph app ["Orbe.app（GUI 本体）"]
-        GK["GhosttyKit<br>（libghostty・静的リンク）"]
-        CS["ControlServer<br>control.sock"]
+        GK["GhosttyKit（libghostty）"]
+        CS["ControlServer / control.sock"]
     end
-    ORB["orb<br>（.app 同梱・全タブ PATH）"] -->|JSON-RPC| CS
-    REP["orbe-report<br>（.app 同梱・agent hook が exec）"] -->|JSON-RPC| CS
-    MCP["orbe-mcp<br>（.app 同梱・agent プラグインの MCP シムが exec）"] -->|JSON-RPC 転送| CS
-    AI["MCP クライアント<br>（エージェント）"] -->|stdio| MCP
-    ZSH["zsh zle フック<br>（補完）"] -->|JSON-RPC| CS
-    app --- STATE[("state dir<br>workspaces.json / settings.json<br>app-state.json / gui.conf")]
+    ORB["orb（全タブ PATH）"] -->|JSON-RPC| CS
+    MCP["orbe-mcp（MCP ブリッジ）"] -->|JSON-RPC 転送| CS
+    AI["MCP クライアント"] -->|stdio| MCP
+    ZSH["zsh 補完フック"] -->|JSON-RPC| CS
+    HOST["端末ホスト（host.sock / report.sock）"]
+    app <-->|入出力・状態報告・端末一覧| HOST
+    REP["orbe-report（agent hook）"] -->|状態報告| HOST
+    app --- STATE[("state dir")]
 ```
 
-| 実行体 | 役割 | 依存 | spec |
-|---|---|---|---|
-| `Orbe.app` | ターミナル本体。libghostty を静的リンクし Metal 描画 | GhosttyKit・swift-cmark・WebKit・Sparkle | [terminal/core](spec/terminal/core.md) |
-| `orb` | Orbe 自身を操作する CLI（config / ws / tab / agent / session / harness / wait / job / calendar） | Foundation・OrbeJobCore | [control/cli](spec/control/cli.md) |
-| `orbe-report` | エージェント CLI の hook から状態を報告 | Foundation のみ | [agent/notify](spec/agent/notify.md) |
-| `orbe-mcp` | MCP（stdio）を制御チャネルへ転送するブリッジ | Foundation・OrbeJobCore | [control/api](spec/control/api.md) |
-| `orbe-sound` | 通知音の制作ループ CLI（dev 専用・`.app` 非同梱・制御チャネルに繋がない） | Foundation・OrbeSound | [agent/sound](spec/agent/sound.md) |
+| 実行体 | 役割 | spec |
+|---|---|---|
+| `Orbe.app` | GUI 本体（`orbe-app` → `Orbe`）。libghostty 静的リンク・Metal 描画 | [terminal/core](spec/terminal/core.md) |
+| `OrbeTerminalHost.app` | 画面なしでシェルを動かす端末ホスト（`orbe-terminal-host`・AppKit 非依存） | [terminal/host](spec/terminal/host.md) |
+| `orbe-terminal-host-launcher` | 端末ホストを起動して PID を返すヘルパー | 同上 |
+| `orb` | Orbe 操作 CLI | [control/cli](spec/control/cli.md) |
+| `orbe-report` | エージェント hook から端末ホストへ状態を報告 | [agent/notify](spec/agent/notify.md) |
+| `orbe-mcp` | MCP（stdio）を制御チャネル／ハーネス中継へ転送 | [control/api](spec/control/api.md) |
+| `orbe-sound` | 通知音制作 CLI（dev 専用・非同梱） | [agent/notify](spec/agent/notify.md) |
 
-GUI 本体・`orb`・`orbe-mcp` は `OrbePaths`（`Sources/OrbePaths/`）を共有する。state dir と control.sock の解決規則を 1 箇所に閉じ、同じチャネルでビルドされた GUI と CLI が必ず同じ socket を見ることを構造で保証する薄い土台。`orb`・`orbe-mcp`・`orbe-report` は、制御チャネルへつなぐ `OrbeControlClient`（`Sources/OrbeControlClient/`）を共有する。1 つの要求を 1 つの接続で送って応答の 1 行を受け取り、接続が切れてもプロセスは終わらず、理由を返す。JSON の中身は扱わない。`orb` と `orbe-mcp` は、ジョブの値を `OrbeJobCore` の `JSONValue` で読み書きし、小数を書き換えずに渡す。GUI 本体と `orbe-sound` は `OrbeSound`（`Sources/OrbeSound/`）を共有し、通知音は両者で同じ合成定義から鳴る。
-
-**制御チャネル**が外部→Orbe の唯一の操作面で、Unix socket 上の改行区切り JSON-RPC 2.0（[control/api](spec/control/api.md)）。エージェント状態報告・`orb` の全サブコマンド・MCP ツール・コマンド補完（[palette/completion](spec/palette/completion.md)）がすべてここに集約される。
+- **外部操作の集約**: `orb`・MCP・補完は `control.sock` の JSON-RPC 2.0 へ集約。エージェント状態報告のみ端末ホスト（`report.sock`）が受け Orbe 不在中も保持する。
+- **非可視常駐と応答性**: 画面閉鎖中（`⌘Q`/`✕`・ログイン起動・`--background` → [chrome/layout](spec/chrome/layout.md)）も本体・端末ホスト・制御 API・ジョブは稼働継続し、起動から終了まで `.latencyCritical` 付きで App Nap を抑止する（スリープは妨げず、非可視時は描画・時刻表示のみ停止 → [terminal/core](spec/terminal/core.md)・[chrome](spec/chrome/chrome.md)）。
+- **起動順序**: ① 制御ソケット公開・保存構成からタブ復元（未起動）→ ② 端末ホスト接続（不在起動・版違い無停止入替）→ ③ 稼働中端末を照合再接続 → ④ 残りタブ起動・追いつき後に制御 API 待受とジョブ開始（待受前接続は拒否）。更新終了・クラッシュ時は端末ホストがシェルを保持。
 
 ## state dir
 
-`~/Library/Application Support/<bundle-id>/` 直下（`ORBE_STATE_DIR` で隔離可）。bundle ID がチャネルごとに違うため、dev と release は state を共有せず同時起動できる（[platform/channel](spec/platform/channel.md)）。
+`~/Library/Application Support/<bundle-id>/`（`ORBE_STATE_DIR` で隔離可）。bundle ID がチャネルごとに異なり dev / release は完全分離。
 
-| ファイル | 中身 | spec |
+| パス | 用途 | spec |
 |---|---|---|
-| `workspaces.json` | workspace・タブ・cwd・エージェントセッション・ウィンドウサイズ | [platform/persistence](spec/platform/persistence.md) |
-| `settings.json` | ユーザー設定（global 層） | 同上 |
-| `app-state.json` | アプリの内部簿記（PATH キャッシュ・UI 言語など） | 同上 |
-| `gui.conf` | 設定パレットが再生成する ghostty conf の最終層 | [platform/config](spec/platform/config.md) |
-| `jobs/` | ジョブの DB（定義・カレンダー・リソース・実行の履歴とログ）と、実行ごとの成果物 | [platform/persistence](spec/platform/persistence.md#ジョブの-db) |
-| `control.sock` | 制御チャネルの Unix socket | [control/api](spec/control/api.md) |
-| `instance.lock` | state dir の専有（同時に使う GUI プロセスを 1 つに保つ） | [platform/persistence](spec/platform/persistence.md#state-ディレクトリの専有) |
+| `workspaces.json` / `tab-ids.json` / `settings.json` / `app-state.json` / `remote-access.json` | 構成・タブ番号・設定・内部簿記・リモートデバイス登録 | [platform/persistence](spec/platform/persistence.md) |
+| `gui.conf` | 設定パレットが再生成する ghostty conf 最終層 | [platform/config](spec/platform/config.md) |
+| `jobs/` | ジョブ DB と実行成果物 | [platform/jobs](spec/platform/jobs.md) |
+| `control.sock` / `control.lock` / `instance.lock` | 制御 API ソケット・ソケット公開/削除ロック・GUI 専有ロック | [control/api](spec/control/api.md) |
+| `host.sock` / `report.sock` / `terminal-host.lock` | 端末ホスト通信・状態報告ソケット・専有ロック | [terminal/host](spec/terminal/host.md) |
 
-## Sources/ モジュール構成
+## モジュール構成
 
-```
-Sources/
-  Orbe/                  GUI 本体（実行ターゲット）
-    App/                 起動・AppState・メニュー・state dir（AppDelegate.swift ほか）
-    Core/
-      Terminal/          libghostty 埋め込み（SurfaceView・入力・描画）
-      Git/               git 実行層（AppKit 非依存）
-      Localization/      日英 2 言語 i18n コア
-      Markdown/          Markdown の AST 解析・HTML 化・脚注の前処理（AppKit 非依存）
-      Shell/             ログインシェル由来の PATH 解決・GUI エディタ起動・
-                         画面を持たないコマンドの実行と、残ったプロセスの停止
-    Features/            機能単位（Agent / Attention / Chrome / Completion /
-                         Control / Editor / Harness / Help / Jobs / MenuBar /
-                         Search / Settings / Sound / Update / Workspace /
-                         Worktree / WorktreePalette）
-    DesignSystem/        トークン・パレット・共有コンポーネント（正は design/）
-  OrbePaths/             state dir / control.sock 解決の共有土台（Foundation のみ）
-  OrbeControlClient/     control.sock への接続と 1 往復（JSON を扱わない。Foundation のみ）
-  OrbeJobCore/           ジョブの定義の検証・条件式の評価・予定の計算・実行の進み方の計算（今の時刻・画面・保存・外部プロセスに触れない。Foundation のみ）
-  OrbeSound/             通知音の純 DSP 層（合成語彙・カタログ・レンダラ・取り込み・解析。Foundation のみ）
-  orbe-cli/              orb 実行ターゲット
-  orbe-mcp/              MCP ブリッジ実行ターゲット
-  orbe-report/           状態報告実行ターゲット
-  orbe-sound/            通知音の制作ループ CLI（dev 専用・非同梱）
-```
+- `Sources/Orbe`: GUI 本体（`App/` 起動・状態、`Core/` Terminal・Git・L10n・Markdown・Shell、`Features/` 機能別、`DesignSystem/` トークン・パレット・共有部品）
+- `Sources/OrbeEditorCore` / `OrbeEditorEngine`: エディター文書・構文解析・差分・Metal 描画
+- `Sources/OrbeTerminalCore` / `OrbeTerminalWire` / `OrbeHostPosix` / `OrbeTerminalHost`: 端末ホストと通信層（AppKit 非依存）
+- `Sources/OrbeJobCore`: ジョブ定義検証・条件式・予定計算・状態遷移の純計算層（時刻・I/O 非依存）
+- `Sources/OrbePaths` / `OrbeControlClient` / `OrbeProcess` / `OrbeSessionLog` / `OrbeSound`: 共有 Foundation 層（`OrbePaths` は `control.sock` 所有 PID 記録・読取、`OrbeControlClient` は送信前の接続先照合を含む）
+- `Sources/orbe-app` / `orbe-cli` / `orbe-mcp` / `orbe-report` / `orbe-terminal-host` / `orbe-terminal-host-launcher` / `orbe-sound`: 実行ターゲット
+- `Packages/OrbeRemoteWire`: 他パッケージ非依存の独立 SwiftPM パッケージ（デバイス側アプリが本体依存を取得せず参照可）。`watch_state` の状態型、`read_conversation` の会話型、[問い合わせ](spec/control/requests.md)の型、登録・認証計算（macOS 固有 API 非依存・Foundation / CryptoKit）
+- `app/`: バンドル素材（`Info.plist`・既定 conf・テーマ・エージェントプラグイン・zsh shim・補完・整形表示シェル）
 
-spec の領域フォルダ（[spec/README.md](spec/README.md)）は概ね `Features/` 配下の単位に対応する。`app/` にはバンドル素材（Info.plist・既定 conf・テーマ・エージェントプラグイン・zsh shim・補完エンジン・整形表示の殻のページ）が置かれ、`scripts/build-app.sh` が `.app` へ焼き込む。
+## 環境変数（外部契約）
 
-## 環境変数
-
-Orbe が**タブへ注入する**もの（外部契約。CLI・hook・補完が読む）:
-
-| 変数 | 意味 | spec |
-|---|---|---|
-| `ORBE_TAB` | タブ自身の ID | [agent/notify](spec/agent/notify.md) |
-| `ORBE_SOCK` | このインスタンスの control.sock 絶対パス。ハーネスの会話の CLI にも渡す | 同上 |
-| `ORBE_REPORT_BIN` | 同梱 `orbe-report` の絶対パス | 同上 |
-| `ORBE_BUNDLE_ID` | チャネル identity（dev/release 判別） | 同上 |
-| `ZDOTDIR` | zsh shim（補完の自動有効化） | [palette/completion](spec/palette/completion.md) |
-
-Orbe が**読む**もの（利用者・スクリプトが立てる）:
-
-| 変数 | 意味 | spec |
-|---|---|---|
-| `ORBE_STATE_DIR` | state dir の隔離（検証用インスタンス） | [platform/persistence](spec/platform/persistence.md) |
-| `ORBE_CHANNEL` | ビルド時のチャネル選択（`build-app.sh` の入力） | [platform/channel](spec/platform/channel.md) |
-| `GHOSTTY_RESOURCES_DIR` | 非バンドル起動時のみ ghostty リソースの所在 | [guides/build.md](guides/build.md) |
-
-## 外部依存
-
-- **libghostty** — ghostty の fork（`nakashima-takeo/ghostty`）が固定 SHA で焼いた配布物（fork の Release）を、url と checksum の `binaryTarget` で取り込む。外部契約は [terminal/libghostty](spec/terminal/libghostty.md)。
-- **swift-cmark** — リリースノート・エディターの整形表示・PR のコメント・ハーネスの本文の Markdown の解析（GFM の拡張を含む）。
-- **WebKit** — エディターの整形表示の描画だけに使う（[editor/rendered](spec/editor/rendered.md)）。Web の閲覧には使わない。
-- **Sparkle**（MIT） — アプリ内アップデート（[platform/update](spec/platform/update.md)）。
-- **git / gh** — サブプロセスとして実行。gh は無くても劣化動作（[palette/worktree](spec/palette/worktree.md)）。
-- **補完エンジン** — `vendor/completion-engine/` の prebuilt JS バンドル（[palette/completion](spec/palette/completion.md)）。
-
-帰属の正は `NOTICE`（[platform/licensing](spec/platform/licensing.md)）。
+- **Orbe がタブへ注入**: `ORBE_TAB`（タブ ID）、`ORBE_SOCK`（所有 `control.sock`、ハーネス CLI にも渡す）、`ORBE_REPORT_BIN`、`ORBE_MCP_BIN`（`ORBE_SOCK` 注入時のみ）、`ORBE_BUNDLE_ID`、`ORBE_SHELL_ID`、`ZDOTDIR`、`ORBE_USER_ZDOTDIR`
+- **Orbe が参照**: `ORBE_STATE_DIR`（隔離）、`ORBE_CHANNEL`（チャネル）、`GHOSTTY_RESOURCES_DIR`（テスト用リソース位置）
+- **外部依存**: **libghostty**（`nakashima-takeo/ghostty` 固定 SHA 静的リンク） / **tree-sitter**（15 言語） / **swift-cmark**（GFM） / **WebKit**（整形表示専用） / **Sparkle**（自動更新） / **git・gh**（`gh` なしでも劣化動作） / **補完エンジン**（`vendor/completion-engine/`）。
+- **PATH と帰属**: 子プロセス `PATH` は `Core/Shell/` がログイン対話シェルから単一解決・温存し、第三者帰属正本は `NOTICE`。

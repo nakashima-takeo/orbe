@@ -3,6 +3,7 @@ import Foundation
 struct HarnessAgentLaunchRequest: Equatable, Sendable {
   let explicitKind: HarnessAgentKind?
   let explicitModel: String?
+  let explicitEffort: String?
   let globalChain: [HarnessFallbackCandidate]
   let callerKind: HarnessAgentKind
   let callerModel: String?
@@ -13,6 +14,7 @@ struct HarnessAgentLaunchRequest: Equatable, Sendable {
 struct HarnessAgentPreferredTarget: Equatable, Sendable {
   let kind: HarnessAgentKind
   let model: String?
+  var effort: HarnessEffortChoice?
 
   func matches(_ candidate: HarnessFallbackCandidate) -> Bool {
     candidate.kind == kind && candidate.model == model
@@ -23,6 +25,7 @@ struct HarnessAgentLaunchTarget: Equatable, Sendable {
   let kind: HarnessAgentKind
   let model: String?
   let initialModelMode: HarnessACPInitialModelMode
+  var effort: HarnessEffortChoice?
   let assigned: Bool
   let explicitlySpecified: Bool
   let fallbackFrom: HarnessAgentPreferredTarget?
@@ -30,19 +33,21 @@ struct HarnessAgentLaunchTarget: Equatable, Sendable {
 
 enum HarnessAgentLaunchResolution: Equatable, Sendable {
   case launch(HarnessAgentLaunchTarget)
-  case needsModelProbe(kind: HarnessAgentKind)
+  case needsModelProbe(kind: HarnessAgentKind, condition: HarnessModelProbeCondition)
   case allFallbackCandidatesUnavailable(
     evaluations: [HarnessCandidateEvaluation], explicitOnly: Bool,
     probeFailure: HarnessAgentPreferredTarget?)
   case explicitModelInvalid(kind: HarnessAgentKind, requested: String, availableModels: [String])
   case explicitModelOptionsUnavailable(kind: HarnessAgentKind, requested: String)
+  case explicitEffortUnavailable(HarnessUnavailableEffort)
 }
 
 extension HarnessFallbackResolver {
   static func resolveAgentLaunch(
     _ request: HarnessAgentLaunchRequest,
     modelOptions: (HarnessAgentKind) -> [String],
-    didProbeModelOptions: Bool
+    effortCandidates: (HarnessAgentKind, String) -> HarnessEffortCandidates?,
+    probe: HarnessAgentModelProbeOutcome?
   ) -> HarnessAgentLaunchResolution {
     guard let (preferred, mode) = preferredTarget(of: request) else {
       return resolveFromPriority(request)
@@ -54,14 +59,25 @@ extension HarnessFallbackResolver {
     let evaluation = request.policy.map {
       HarnessFallbackEvaluator.evaluate(kind: preferred.kind, model: preferred.model, policy: $0)
     }
+    let isAdapterAvailable = evaluation?.isAdapterAvailable ?? true
     let unregisteredModel =
       request.globalChain.contains(where: preferred.matches) ? nil : request.explicitModel
     let options = unregisteredModel == nil ? [] : modelOptions(preferred.kind)
-    if let requested = unregisteredModel, evaluation?.isAdapterAvailable ?? true,
-      !options.isEmpty, !options.contains(requested)
+    if let requested = unregisteredModel, isAdapterAvailable, !options.isEmpty,
+      !options.contains(requested)
     {
       return .explicitModelInvalid(
         kind: preferred.kind, requested: requested, availableModels: options)
+    }
+    if let effort = preferred.effort {
+      let check = effort.launchCheck(
+        candidates: effortCandidates(effort.kind, effort.model),
+        adapterStatuses: request.policy?.adapterStatuses, probe: probe)
+      switch check {
+      case .usable: break
+      case .needsProbe: return .needsModelProbe(kind: effort.kind, condition: .always)
+      case .unavailable(let unavailable): return .explicitEffortUnavailable(unavailable)
+      }
     }
     let remaining = request.globalChain.filter { !preferred.matches($0) }
     let remainingResolution = request.policy.map {
@@ -81,14 +97,16 @@ extension HarnessFallbackResolver {
       }
     }
     if let requested = unregisteredModel, options.isEmpty {
-      guard didProbeModelOptions else { return .needsModelProbe(kind: preferred.kind) }
+      guard probe != nil else {
+        return .needsModelProbe(kind: preferred.kind, condition: .modelsMissing)
+      }
       return resolveAfterProbeFailure(
         preferred: preferred, requested: requested, remaining: remainingResolution)
     }
     return .launch(
       HarnessAgentLaunchTarget(
-        kind: preferred.kind, model: preferred.model, initialModelMode: mode, assigned: true,
-        explicitlySpecified: true, fallbackFrom: nil))
+        kind: preferred.kind, model: preferred.model, initialModelMode: mode,
+        effort: preferred.effort, assigned: true, explicitlySpecified: true, fallbackFrom: nil))
   }
 
   private static func resolveAfterProbeFailure(
@@ -109,7 +127,10 @@ extension HarnessFallbackResolver {
   ) -> (HarnessAgentPreferredTarget, HarnessACPInitialModelMode)? {
     if let model = request.explicitModel {
       let kind = request.explicitKind ?? request.callerKind
-      return (HarnessAgentPreferredTarget(kind: kind, model: model), .required)
+      let effort = request.explicitEffort.map {
+        HarnessEffortChoice(kind: kind, model: model, effort: $0, isRequired: true)
+      }
+      return (HarnessAgentPreferredTarget(kind: kind, model: model, effort: effort), .required)
     }
     guard let kind = request.explicitKind else { return nil }
     if let ranked = request.globalChain.first(where: { $0.kind == kind }) {

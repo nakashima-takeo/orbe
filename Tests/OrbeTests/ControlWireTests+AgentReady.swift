@@ -70,7 +70,7 @@ extension ControlWireTests {
     XCTAssertNil(launched?["agentSessionId"], "session id 無しなら agentSessionId キーを落とす")
   }
 
-  func testAgentThatCannotReportIdleReturnsAtOnceWithReadyFalse() {
+  func testAgentWhoseReadinessCannotBeAwaitedReturnsAtOnceWithReadyFalse() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
 
@@ -92,21 +92,26 @@ extension ControlWireTests {
 
     XCTAssertEqual(launched?["tabId"] as? Int, 4344, "時間切れでも開いたタブの宛先を返す")
     XCTAssertEqual(launched?["ready"] as? Bool, false)
-    XCTAssertEqual(launched?["timedOut"] as? Bool, true, "「報告できない agent」と区別する印")
+    XCTAssertEqual(launched?["timedOut"] as? Bool, true, "待たない agent と区別する印")
     XCTAssertNil(launched?["agentSessionId"])
   }
 
-  func testTabClosedWhileWaitingForReadyIsAgentExited() {
+  func testLosingTheAgentWhileWaitingForReadyIsAgentExited() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
+    let losses: [ControlEvent] = [
+      .tabClosed(tabId: 4344),
+      .agentState(tabId: 4344, state: nil, message: nil, sessionId: nil),
+    ]
+    for (index, loss) in losses.enumerated() {
+      launch(wire, id: index, method: "spawn_agent", command: "claude")
+      ControlServer.shared.emit(loss)
+      let response = wire.nextResponse()
 
-    launch(wire, id: 1, method: "spawn_agent", command: "claude")
-    ControlServer.shared.emit(.tabClosed(tabId: 4344))
-    let response = wire.nextResponse()
-
-    XCTAssertEqual(errorCode(response), -32000)
-    XCTAssertEqual(
-      (response?["error"] as? [String: Any])?["message"] as? String, "agent exited")
+      XCTAssertEqual(errorCode(response), -32000, loss.kind)
+      XCTAssertEqual(
+        (response?["error"] as? [String: Any])?["message"] as? String, "agent exited", loss.kind)
+    }
   }
 
   func testInvalidTimeoutIsRejectedBeforeLaunching() {

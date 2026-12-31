@@ -203,7 +203,7 @@ extension SourceControlPaneTests {
 
     let hosted = host(root: shallowDir.path)
     let pane = hosted.pane
-    let editor = hosted.tab.group.editor
+    let editor = hosted.tab.faces.editor
     hosted.scm.onSelectTab(.graph)
     pumpMain(
       until: { pane.commitDetails.entries[headOid] == .failed(.shallowParentMissing) },

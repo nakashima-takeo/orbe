@@ -15,14 +15,14 @@ extension HarnessLiveStateTests {
 
     var clock = Date(timeIntervalSince1970: 1_000)
     let body = HarnessTabBody(
-      conversationId: convId, cwd: TestScratch.caseDir.path, hostView: HarnessTabHostView(),
-      binding: .fresh())
+      conversationId: convId, cwd: TestScratch.caseDir.path,
+      binding: .fresh(draft: HarnessDraftConfig(kind: .claude)))
     defer { body.detachForClose() }
     body.now = { clock }
 
     var transitions: [String?] = []
-    body.onProjectionChange = { change in
-      transitions.append(change.current?.state)
+    body.onEvent = { [unowned body] event in
+      if case .agentChanged = event { transitions.append(body.projectedStatus?.state) }
     }
 
     let gate = AsyncGate()
@@ -65,7 +65,7 @@ extension HarnessLiveStateTests {
     let wc = try makeGatedResumeWindowController(
       dir: dir, includeLeadingTerminal: true, gate: gate, errorToThrow: HarnessHubError.hubClosed)
     defer {
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
       gate.release()
     }
 
@@ -84,15 +84,16 @@ extension HarnessLiveStateTests {
     ])
     wire.barrier()
 
-    wc.select(.tab(harnessTab))
+    wc.session.select(.tab(harnessTab))
     pumpMain(
       until: { gate.hasEntered && harnessTab.harnessBody?.isConnecting == true },
       "再開接続中へ到達")
     wc.flushChrome()
 
     XCTAssertEqual(harnessTab.agentState, "working", "接続中ハーネスタブは working を投影する")
-    XCTAssertEqual(AgentRollup.grandTotal(of: wc.workspaces)["working"], 1, "TopBar ロールアップへ計上される")
-    let listed = try wc.controlListTabs(workspaceId: wc.current.id).get()
+    XCTAssertEqual(
+      AgentRollup.grandTotal(of: wc.workspaces, adding: [])["working"], 1, "TopBar ロールアップへ計上される")
+    let listed = try wc.session.controlListTabs(workspaceId: wc.current.id).get()
     let row = try XCTUnwrap(listed.first { $0["tabId"] as? Int == harnessTab.id })
     XCTAssertEqual(row["agentState"] as? String, "working", "list_tabs も接続中 working を返す")
     XCTAssertEqual(sound.played.count, soundsBefore, "接続中投影では通知音を鳴らさない")
@@ -128,7 +129,7 @@ extension HarnessLiveStateTests {
     ])
     wire.barrier()
 
-    wc.finalizeHarnessForTermination()
+    wc.session.finalizeHarnessForTermination()
     XCTAssertNil(tab.agentState, "前提: cancelResumeTask によりタブ投影自体は消去される")
     wire.barrier()
     gate.release()
@@ -170,11 +171,13 @@ extension HarnessLiveStateTests {
       workspaceRootPath: dir, title: "再開", createdAt: stamp, updatedAt: stamp, closure: nil,
       sessions: [])
     let body2 = HarnessTabBody(
-      conversationId: convId2, cwd: dir, hostView: HarnessTabHostView(),
-      binding: .saved(saved, failure: nil))
+      conversationId: convId2, cwd: dir,
+      binding: .saved(saved, failure: nil), rootKind: .claude)
     defer { body2.detachForClose() }
     var transitions2: [String?] = []
-    body2.onProjectionChange = { transitions2.append($0.current?.state) }
+    body2.onEvent = { [unowned body2] event in
+      if case .agentChanged = event { transitions2.append(body2.projectedStatus?.state) }
+    }
     var savedToken: UInt64 = 0
     body2.beginConnectTask { token in
       savedToken = token
@@ -186,9 +189,11 @@ extension HarnessLiveStateTests {
     XCTAssertEqual(transitions2, ["working", "idle"], "firstInput なし attachHub で idle へ 1 回遷移")
 
     let body3 = HarnessTabBody(
-      conversationId: UUID(), cwd: dir, hostView: HarnessTabHostView(), binding: .fresh())
+      conversationId: UUID(), cwd: dir, binding: .fresh())
     var transitions3: [String?] = []
-    body3.onProjectionChange = { transitions3.append($0.current?.state) }
+    body3.onEvent = { [unowned body3] event in
+      if case .agentChanged = event { transitions3.append(body3.projectedStatus?.state) }
+    }
     var failToken: UInt64 = 0
     body3.beginConnectTask { token in
       failToken = token
@@ -206,7 +211,7 @@ extension HarnessLiveStateTests {
     body3.beginConnectTask { _ in Task { _ = await gate.wait(resumeOnCancel: true) } }
     transitions3.removeAll()
     body3.detachForClose()
-    XCTAssertTrue(transitions3.isEmpty, "detachForClose では onProjectionChange を発火しない")
+    XCTAssertTrue(transitions3.isEmpty, "detachForClose ではイベントを出さない")
     XCTAssertNil(body3.projectedStatus)
   }
 
@@ -222,7 +227,7 @@ extension HarnessLiveStateTests {
           clearClosure: false,
           sessions: [
             .init(
-              id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+              id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
               model: "fake-small", agentSessionId: "a1", startSeq: 0, newEntries: [])
           ])))
   }

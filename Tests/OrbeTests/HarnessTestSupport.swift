@@ -81,7 +81,7 @@ enum HarnessTestSupport {
     initialModel: String? = nil,
     initialModelMode: HarnessACPInitialModelMode = .required,
     preferredApprovalModes: [String] = [],
-    resumeSessionId: String? = nil,
+    opening: HarnessSessionOpening = .new,
     deliveryQueue: DispatchQueue? = nil,
     timing: HarnessProcess.Timing = .default,
     processRecorder: HarnessProcessRecorder? = nil
@@ -97,7 +97,7 @@ enum HarnessTestSupport {
       initialModel: initialModel,
       initialModelMode: initialModelMode,
       preferredApprovalModes: preferredApprovalModes,
-      resumeSessionId: resumeSessionId,
+      opening: opening,
       deliveryQueue: deliveryQueue,
       timing: timing,
       processRecorder: processRecorder

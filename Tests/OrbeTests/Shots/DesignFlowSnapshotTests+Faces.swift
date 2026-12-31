@@ -7,7 +7,7 @@ extension DesignFlowSnapshotTests {
   func testFacesOverlay() throws {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
     let scene = try EditorShellFixtures.scene(queriesRoot: queriesRoot, in: TestScratch.caseDir)
-    let view = scene.group.view
+    let view = scene.faces.view
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 1100, height: 640), styleMask: [.borderless],
       backing: .buffered, defer: false)

@@ -15,11 +15,11 @@ final class EditorPaneSurfaceTests: OrbeTestCase {
   }
 
   func testWheelNotchMatchesNSScrollView() throws {
-    let tab = WorkspaceTab.alone(cwd: TestScratch.caseDir.path, editorSurfaces: surfaces)
+    let tab = LoneTab(cwd: TestScratch.caseDir.path, editorSurfaces: surfaces)
     let window = hostEditor(tab, width: 900, height: 500)
     defer { window.contentView = nil }
-    let document = try tab.group.editor.open(try caseFile("a.swift", lines(400)), as: .pinned)
-    tab.group.view.editor.layoutSubtreeIfNeeded()
+    let document = try tab.faces.editor.open(try caseFile("a.swift", lines(400)), as: .pinned)
+    tab.faces.view.editor.layoutSubtreeIfNeeded()
     let surface = try engine(document)
     let lineScroll = NSScrollView().verticalLineScroll
     for notches: Int32 in [1, 3] {
@@ -37,11 +37,11 @@ final class EditorPaneSurfaceTests: OrbeTestCase {
   }
 
   func testSearchMatchesFollowTheBatchesOfTheSurface() throws {
-    let tab = WorkspaceTab.alone(cwd: TestScratch.caseDir.path, editorSurfaces: surfaces)
+    let tab = LoneTab(cwd: TestScratch.caseDir.path, editorSurfaces: surfaces)
     let window = hostEditor(tab, width: 900, height: 500)
     defer { window.contentView = nil }
-    let document = try tab.group.editor.open(try caseFile("a.swift", lines(30)), as: .pinned)
-    let pane = tab.group.view.editor
+    let document = try tab.faces.editor.open(try caseFile("a.swift", lines(30)), as: .pinned)
+    let pane = tab.faces.view.editor
     pane.layoutSubtreeIfNeeded()
     pane.showSearch()
     pane.search.setNeedle("value")

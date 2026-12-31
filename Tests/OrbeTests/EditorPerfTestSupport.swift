@@ -6,14 +6,14 @@ import XCTest
 @testable import OrbeEditorCore
 
 struct OpenedEditor {
-  let tab: WorkspaceTab
+  let tab: LoneTab
   let pane: EditorPaneView
   let window: NSWindow
   let document: EditorDocument
 }
 
 struct EditorWindow {
-  let tab: WorkspaceTab
+  let tab: LoneTab
   let pane: EditorPaneView
   let window: NSWindow
 }
@@ -23,7 +23,7 @@ extension OrbeTestCase {
   func openEditor(_ text: String, extension ext: String = "swift") throws -> OpenedEditor {
     let host = try editorWindow()
     let url = try caseFile("big-\(UUID().uuidString).\(ext)", text)
-    let document = try host.tab.group.editor.open(url, as: .pinned)
+    let document = try host.tab.faces.editor.open(url, as: .pinned)
     host.pane.layoutSubtreeIfNeeded()
     pumpMain(until: { document.surface.viewport.visibleLines > 0 }, "面が大きさを持つ")
     XCTAssertTrue(document.waitUntilCaughtUp(timeout: 60))
@@ -35,12 +35,12 @@ extension OrbeTestCase {
   @MainActor
   func editorWindow() throws -> EditorWindow {
     let queries = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
-    let tab = WorkspaceTab.alone(
+    let tab = LoneTab(
       cwd: TestScratch.caseDir.path,
       editorSurfaces: EditorSurfaces(queriesRoot: queries))
     let window = mountEditor(tab, width: 1200, height: 800)
     window.appearance = NSAppearance(named: .darkAqua)
-    return EditorWindow(tab: tab, pane: tab.group.view.editor, window: window)
+    return EditorWindow(tab: tab, pane: tab.faces.view.editor, window: window)
   }
 
   @MainActor

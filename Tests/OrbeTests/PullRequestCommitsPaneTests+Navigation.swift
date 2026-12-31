@@ -275,20 +275,20 @@ extension PullRequestCommitsPaneTests {
     XCTAssertEqual(hosted.panel.listState, .rows)
 
     XCTAssertTrue(pane.handleCycleKey(.key("\t", [])))
-    XCTAssertEqual(hosted.tab.group.editor.screen, .files)
+    XCTAssertEqual(hosted.tab.faces.editor.screen, .files)
     XCTAssertTrue(hosted.window.firstResponder === pane.focusTarget)
 
     XCTAssertTrue(pane.handleCycleKey(.key("\u{19}", [.shift])))
-    XCTAssertEqual(hosted.tab.group.editor.screen, .pullRequest)
+    XCTAssertEqual(hosted.tab.faces.editor.screen, .pullRequest)
     pumpMain(
       until: { hosted.window.firstResponder === hosted.commitList },
       "⇧Tab で PR コミットタブへ戻るとコミット列へ焦点が復帰する")
     XCTAssertTrue(hosted.panel.commitTree.isFocused)
 
     XCTAssertTrue(pane.handleCycleKey(.key("\u{19}", [.shift])))
-    XCTAssertEqual(hosted.tab.group.editor.screen, .changes)
+    XCTAssertEqual(hosted.tab.faces.editor.screen, .changes)
     XCTAssertTrue(pane.handleCycleKey(.key("\t", [])))
-    XCTAssertEqual(hosted.tab.group.editor.screen, .pullRequest)
+    XCTAssertEqual(hosted.tab.faces.editor.screen, .pullRequest)
     pumpMain(
       until: { hosted.window.firstResponder === hosted.commitList },
       "Changes からの Tab でも PR コミット列へ焦点が入る")
@@ -298,7 +298,7 @@ extension PullRequestCommitsPaneTests {
     pumpMain(until: { hosted.panel.listState == .none }, "前提: 0 コミットで listState == .none")
     XCTAssertTrue(pane.handleCycleKey(.key("\t", [])))
     XCTAssertTrue(pane.handleCycleKey(.key("\u{19}", [.shift])))
-    XCTAssertEqual(hosted.tab.group.editor.screen, .pullRequest)
+    XCTAssertEqual(hosted.tab.faces.editor.screen, .pullRequest)
     XCTAssertFalse(hosted.panel.commitTree.wantsFocus)
     XCTAssertTrue(hosted.window.firstResponder === pane.focusTarget)
   }

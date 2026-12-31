@@ -84,7 +84,7 @@ extension HarnessLaunchAndFirstInputTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let config = wc.harnessConfigStore
     try config.recordManualSelection(kind: .claude, model: "default")
@@ -189,12 +189,12 @@ extension HarnessLaunchAndFirstInputTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let first = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: "first"))
-    let tab1 = try XCTUnwrap(wc.controlResolveTab(first.tabId))
+      wc.session.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: "first"))
+    let tab1 = try XCTUnwrap(wc.session.controlResolveTab(first.tabId))
     pumpMain(
       until: {
         guard case .live(let hub) = tab1.harnessBody?.binding else { return false }
@@ -203,8 +203,8 @@ extension HarnessLaunchAndFirstInputTests {
       "タブ 1 の接続完了")
 
     let second = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: "second"))
-    let tab2 = try XCTUnwrap(wc.controlResolveTab(second.tabId))
+      wc.session.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: "second"))
+    let tab2 = try XCTUnwrap(wc.session.controlResolveTab(second.tabId))
     pumpMain(
       until: {
         guard case .live(let hub) = tab2.harnessBody?.binding else { return false }
@@ -212,8 +212,8 @@ extension HarnessLaunchAndFirstInputTests {
       },
       "タブ 2 の接続完了")
 
-    let stream1 = try XCTUnwrap(tab1.harnessBody?.hostView.streamModel)
-    let stream2 = try XCTUnwrap(tab2.harnessBody?.hostView.streamModel)
+    let stream1 = try XCTUnwrap(wc.harnessHost(of: tab1)?.streamModel)
+    let stream2 = try XCTUnwrap(wc.harnessHost(of: tab2)?.streamModel)
     XCTAssertEqual(stream1.fallbackPolicy.modelHints().claudeDefaultDescription, "Sonnet 4.6")
     XCTAssertEqual(stream2.fallbackPolicy.modelHints().claudeDefaultDescription, "Opus 4.6")
   }

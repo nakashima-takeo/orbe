@@ -73,7 +73,7 @@ final class EditorItemListTests: OrbeTestCase {
   }
 
   struct Hosted {
-    let tab: WorkspaceTab
+    let tab: LoneTab
     let pane: EditorPaneView
     let window: NSWindow
     let document: EditorDocument
@@ -81,12 +81,12 @@ final class EditorItemListTests: OrbeTestCase {
   }
 
   func host() throws -> Hosted {
-    let tab = WorkspaceTab.alone(
+    let tab = LoneTab(
       cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let window = hostEditor(tab, width: 900, height: 600)
-    let document = try tab.group.editor.open(try caseFile("a.txt", "a"), as: .pinned)
+    let document = try tab.faces.editor.open(try caseFile("a.txt", "a"), as: .pinned)
     window.makeFirstResponder(document.surface.placeView)
-    return Hosted(tab: tab, pane: tab.group.view.editor, window: window, document: document)
+    return Hosted(tab: tab, pane: tab.faces.view.editor, window: window, document: document)
   }
 
   private func key(_ hosted: Hosted, _ action: RowListKey.Action) {
@@ -197,7 +197,7 @@ final class EditorItemListTests: OrbeTestCase {
     XCTAssertTrue(hosted.window.firstResponder === hosted.document.surface.placeView)
 
     let outsider = NSTextField(frame: NSRect(x: 0, y: 0, width: 50, height: 20))
-    hosted.tab.group.view.addSubview(outsider)
+    hosted.tab.faces.view.addSubview(outsider)
     hosted.itemList.open(Owner(rows: Rows(count: 4)))
     XCTAssertTrue(hosted.window.makeFirstResponder(outsider))
     XCTAssertFalse(hosted.itemList.isOpen, "フォーカスが外へ移れば閉じる")

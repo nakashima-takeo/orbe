@@ -19,8 +19,8 @@ extension EditorDiffTests {
     }
     try stage(index)
     let (tab, _) = tab()
-    let editor = tab.group.editor
-    let pane = tab.group.view.editor
+    let editor = tab.faces.editor
+    let pane = tab.faces.view.editor
     let diff = try editor.openDiff(id("long.txt", .staged))
     editor.selectScreen(.changes)
     pane.layoutSubtreeIfNeeded()

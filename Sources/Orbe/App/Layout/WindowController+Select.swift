@@ -1,83 +1,33 @@
 import AppKit
 
 extension WindowController {
-  func nextTab() {
-    guard let selection = store.nextSelection() else { return }
-    select(selection)
-  }
-  func prevTab() {
-    guard let selection = store.prevSelection() else { return }
-    select(selection)
-  }
-
-  func select(_ index: Int) {
-    guard current.tabs.indices.contains(index) else { return }
-    select(.tab(current.tabs[index]))
-  }
-
-  func select(_ selection: Workspace.Selection) {
-    select(selection, inWorkspaceAt: activeWorkspace)
-  }
-
-  func select(
-    _ selection: Workspace.Selection, inWorkspaceAt index: Int, inEditor: Bool = false
-  ) {
-    let switches = index != activeWorkspace
-    let inPlace = !switches && current.selection == selection
-    guard store.recordSelection(selection, inWorkspaceAt: index) else { return }
-    editorShownTab = inEditor ? current.selectedTab : nil
-    renderSelection(animated: inPlace)
-    guard switches else { return }
-    applyActiveWorkspaceConfig()
-    scheduleSave()
-  }
-
   func renderSelection(animated: Bool = false) {
-    let ws = current
-    if let shown = editorShownTab, shown !== ws.selectedTab { editorShownTab = nil }
-    if animated, let tab = ws.selectedTab {
-      tab.group.view.show(facesMode(of: tab.group), animated: true)
+    renderedEditorTab = editorShownTab
+    if animated, let tab = activeTab {
+      faces(of: tab.group).view.show(facesMode(of: tab.group), animated: true)
     }
     if statusModel.editingIndex != nil { endTabRename() }
     dismissTabAddMenuIfDetached()
     dismissHarnessPalettesIfDetached()
-    if let tab = ws.selectedTab { store.recordMaterialization(of: tab, in: ws) }
+    if let tab = activeTab, !isTerminatingHarness { makeTerminalFace(of: tab) }
     reconcileContent()
     focusSelection()
-    consumeVisibleTabDone()
     refreshChrome()
-    scheduleHiddenMounts(for: ws)
     if case .tab(let tab) = presentation, tab.harnessBody != nil {
       MainActor.assumeIsolated { harnessUsageStore.refreshIfStale() }
     }
     syncHomeScreen()
   }
 
-  func mountTab(_ tab: WorkspaceTab, in ws: Workspace) {
-    guard store.recordMaterialization(of: tab, in: ws) else { return }
-    reconcileContent()
-  }
-
-  private func scheduleHiddenMounts(for ws: Workspace) {
-    guard ws.tabs.contains(where: { !$0.activated && $0.isTerminal }) else { return }
-    DispatchQueue.main.async { [weak self, weak ws] in
-      guard let self, let ws, self.current === ws else { return }
-      guard let tab = ws.tabs.first(where: { !$0.activated && $0.isTerminal }) else { return }
-      self.mountTab(tab, in: ws)
-      self.scheduleHiddenMounts(for: ws)
-    }
-  }
-
   func focusSelection() {
     if model.overlay == .none {
       switch presentation {
-      case .tab(let tab): tab.focus(in: window)
-      case .editor(let tab), .peek(let tab): tab.group.view.editor.focusEditor()
+      case .tab(let tab): focusFace(of: tab)
+      case .editor(let tab), .peek(let tab): faces(of: tab.group).view.editor.focusEditor()
       case .empty: window.makeFirstResponder(nil)
       }
     }
     syncActiveHarnessFocus(firstResponder: window.firstResponder)
     syncExposedHarnessConfirmGuard()
   }
-
 }

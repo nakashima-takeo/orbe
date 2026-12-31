@@ -11,7 +11,7 @@ enum HarnessHookEvent: String, CaseIterable, Equatable, Hashable, Sendable {
 
 struct HarnessExtensionHookHandler: Equatable, Sendable {
   let event: HarnessHookEvent
-  let source: HarnessRoleSource
+  let source: HarnessExtensionSource
   let plugin: String?
   let pluginRootPath: String
   let command: HarnessExtensionCommand?
@@ -27,7 +27,7 @@ struct HarnessExtensionHookEntry: Equatable, Sendable {
 
 struct HarnessExtensionRuntimeHook: Equatable, Sendable {
   let event: HarnessHookEvent
-  let source: HarnessRoleSource
+  let source: HarnessExtensionSource
   let plugin: String?
   let pluginRootPath: String
   let command: HarnessExtensionCommand

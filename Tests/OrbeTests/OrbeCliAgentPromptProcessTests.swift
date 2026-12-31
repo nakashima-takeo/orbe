@@ -123,7 +123,8 @@ final class OrbeCliAgentPromptProcessTests: OrbeTestCase {
       ["agent", "prompt", "--text", "x"], ["agent", "prompt", "1"],
       ["agent", "prompt", "1", "--text", "x", "--stdin"],
     ] {
-      let outcome = ControlProcess.orbWithoutServer(args, env: ["ORBE_TAB": "1"])
+      let outcome = ControlProcess.orbWithoutServer(
+        args, env: ControlProcess.enclosingEnv(tab: "1"))
       XCTAssertEqual(
         outcome.status, 2, "`\(args.joined(separator: " "))` は usage エラー: \(outcome.stderr)")
     }
@@ -185,6 +186,41 @@ final class OrbeCliAgentPromptProcessTests: OrbeTestCase {
 
     XCTAssertEqual(ended.status, 4, "clear は exit 4: \(ended.stdout)\(ended.stderr)")
     XCTAssertEqual(ended.stdout, "\n", "message が無ければ空")
+  }
+
+  func testPromptExitsFiveWhenTheTurnFails() throws {
+    AppStatePersistence.save(AppStateFile(preferredLanguage: Language.ja.rawValue))
+    _ = try stageFakeAgent(
+      "codex",
+      body: """
+        notify() { printf '\\033]7501;state=%s:app=codex\\033\\\\' "$1"; }
+        notify idle
+        while IFS= read -r line; do
+          notify working
+          notify error
+        done
+        """)
+    let control = try startControlProcess(workspaces: ["main"])
+    waitForDetection(control, "codex")
+    let spawned = control.orbJSON(["agent", "spawn", "codex"])
+    let tab = try XCTUnwrap(spawned["tabId"] as? Int)
+    let ready = control.orbJSON([
+      "wait", "\(tab)", "--kind", "agent_state", "--value", "idle", "--after",
+      "\(try XCTUnwrap(spawned["seq"] as? Int))", "--timeout-ms", "\(Self.waitTimeoutMs)",
+    ])
+
+    let failed = control.orb([
+      "agent", "prompt", "\(tab)", "--text", "hello", "--timeout-ms", "\(Self.waitTimeoutMs)",
+    ])
+
+    XCTAssertEqual(failed.status, 5, "失敗したターンは exit 5: \(failed.stdout)\(failed.stderr)")
+    XCTAssertEqual(failed.stdout, "ターンが失敗しました\n")
+    let done = control.orbJSON([
+      "wait", "\(tab)", "--kind", "agent_state", "--value", "done", "--after",
+      "\(try XCTUnwrap(ready["seq"] as? Int))", "--timeout-ms", "\(Self.waitTimeoutMs)",
+    ])
+    XCTAssertEqual(
+      (done["event"] as? [String: Any])?["failed"] as? Bool, true, "イベントにも失敗の印が付く")
   }
 
   func testPromptTimeoutExits124() throws {

@@ -3,7 +3,7 @@ import Foundation
 struct HarnessSlashCandidate: Identifiable, Equatable, Sendable {
   enum Kind: Equatable, Sendable {
     case command
-    case skill(source: HarnessRoleSource, overridesUser: Bool)
+    case skill(source: HarnessExtensionSource, overridesUser: Bool)
     case cliCommand(HarnessAgentKind)
   }
 

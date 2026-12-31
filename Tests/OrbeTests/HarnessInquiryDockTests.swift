@@ -138,7 +138,7 @@ final class HarnessInquiryDockTests: OrbeTestCase {
         HarnessPermissionInquiry(
           toolCallId: "tc1", title: "Run",
           options: [HarnessACPPermissionOption(optionId: "allow", name: "Allow", kind: .allowOnce)],
-          rawInput: "{\"cmd\":\"ls\"}")))
+          materials: HarnessPermissionMaterials(rawInput: .object(["cmd": .string("ls")])))))
     let q0 = HarnessInquiry(
       id: "q0", sessionId: "s1",
       kind: .question(questions: [
@@ -180,7 +180,8 @@ extension HarnessInquiryDockTests {
     dock: HarnessInquiryDockModel,
     stream: HarnessStreamModel
   ) throws -> (OrbeWindowFake, HarnessInquiryFocusView) {
-    let host = try XCTUnwrap(stream.boundBody?.hostView)
+    let host = HarnessTabHostView()
+    host.streamModel = stream
     let window = OrbeWindowFake(
       contentRect: NSRect(x: 0, y: 0, width: 760, height: 480),
       styleMask: [.borderless], backing: .buffered, defer: false)
@@ -336,7 +337,7 @@ extension HarnessInquiryDockTests {
     XCTAssertTrue(hub.inquiries.isEmpty, "全問回答済みの確定で実ハブへ回答が受理される")
     XCTAssertTrue(
       hub.entries(forSession: "s1").contains(
-        .userAnswered(question: inquiryId, answers: ["案B", "X, Z, custom", "only-other"])))
+        .userAnswered(question: "q1", answers: ["案B", "X, Z, custom", "only-other"])))
     Support.waitForOutcomes(in: hub, atLeast: 1)
   }
 
@@ -354,7 +355,7 @@ extension HarnessInquiryDockTests {
     let hub = try Support.awaitMain { try await HarnessHub.start(options) }
     let body = HarnessTabBody(
       conversationId: try XCTUnwrap(UUID(uuidString: hub.conversationId)),
-      cwd: hub.cwd, hostView: HarnessTabHostView(), binding: .fresh())
+      cwd: hub.cwd, binding: .fresh())
     let stream = HarnessStreamModel(body: body)
     body.onChange = { [weak stream] change in
       MainActor.assumeIsolated { stream?.handleBodyChange(change) }

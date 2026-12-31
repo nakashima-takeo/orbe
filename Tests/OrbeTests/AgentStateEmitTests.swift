@@ -34,10 +34,12 @@ final class AgentStateEmitTests: OrbeTestCase {
     let w = armAgentStateWait(id: 1)
 
     let dormant = WorkspaceTab.alone(
-      restoring: TabState(cwd: "/w", agent: ticket, explicitTitle: nil), resumeSpawn: resume)
+      restoring: TabState(cwd: "/w", agent: ticket, explicitTitle: nil), resumeSpawn: resume
+    ).emitsToControlAPI()
     dormant.recordMaterializationStarted()
     let plain = WorkspaceTab.alone(
-      restoring: TabState(cwd: "/w", agent: nil, explicitTitle: nil), resumeSpawn: resume)
+      restoring: TabState(cwd: "/w", agent: nil, explicitTitle: nil), resumeSpawn: resume
+    ).emitsToControlAPI()
     plain.recordMaterializationStarted()
 
     w.barrier()
@@ -53,7 +55,8 @@ final class AgentStateEmitTests: OrbeTestCase {
     let tab = WorkspaceTab.alone(
       restoring: TabState(
         cwd: "/w", agent: AgentSession(command: "unknown", sessionId: "x"), explicitTitle: nil),
-      resumeSpawn: noResume)
+      resumeSpawn: noResume
+    ).emitsToControlAPI()
     tab.recordMaterializationStarted()
 
     w.barrier()
@@ -61,7 +64,7 @@ final class AgentStateEmitTests: OrbeTestCase {
   }
 
   func testConsumeDoneStateEmitsIdle() throws {
-    let tab = WorkspaceTab.alone(cwd: "/tmp")
+    let tab = WorkspaceTab.alone(cwd: "/tmp").emitsToControlAPI()
     setReportedState(tab, "done")
     let w = armAgentStateWait(id: 1, tabId: tab.id)
 
@@ -74,10 +77,10 @@ final class AgentStateEmitTests: OrbeTestCase {
   }
 
   func testConsumeDoneStateEmitsNothingWithoutADoneState() throws {
-    let waiting = WorkspaceTab.alone(cwd: "/tmp")
+    let waiting = WorkspaceTab.alone(cwd: "/tmp").emitsToControlAPI()
     setReportedState(waiting, "waiting")
-    let unreported = liveUnreportedTab(session: ticket)
-    let plain = WorkspaceTab.alone(cwd: "/tmp")
+    let unreported = liveUnreportedTab(session: ticket).emitsToControlAPI()
+    let plain = WorkspaceTab.alone(cwd: "/tmp").emitsToControlAPI()
     let w = armAgentStateWait(id: 1)
 
     for tab in [waiting, unreported, plain] { tab.consumeDoneState() }
@@ -86,7 +89,7 @@ final class AgentStateEmitTests: OrbeTestCase {
   }
 
   func testResetAgentStatesEmitsIdle() throws {
-    let tab = WorkspaceTab.alone(cwd: "/tmp")
+    let tab = WorkspaceTab.alone(cwd: "/tmp").emitsToControlAPI()
     setReportedState(tab, "waiting")
     let w = armAgentStateWait(id: 1, tabId: tab.id)
 
@@ -99,10 +102,10 @@ final class AgentStateEmitTests: OrbeTestCase {
   }
 
   func testResetAgentStatesEmitsNothingWithoutAResettableState() throws {
-    let idle = WorkspaceTab.alone(cwd: "/tmp")
+    let idle = WorkspaceTab.alone(cwd: "/tmp").emitsToControlAPI()
     setReportedState(idle, "idle")
-    let unreported = liveUnreportedTab(session: ticket)
-    let plain = WorkspaceTab.alone(cwd: "/tmp")
+    let unreported = liveUnreportedTab(session: ticket).emitsToControlAPI()
+    let plain = WorkspaceTab.alone(cwd: "/tmp").emitsToControlAPI()
     let w = armAgentStateWait(id: 1)
 
     for tab in [idle, unreported, plain] { tab.resetAgentState() }

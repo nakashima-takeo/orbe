@@ -1,3 +1,4 @@
+import OrbeTerminalWire
 import XCTest
 
 @testable import Orbe

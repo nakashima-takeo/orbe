@@ -81,15 +81,15 @@ struct HarnessWorkGroup: Identifiable, Equatable {
   let steps: [HarnessWorkStep]
   let workStepCount: Int
   let breakdown: [BreakdownEntry]
-  let delegatedRoles: [String]
+  let delegatedAgents: [String]
   let totalDiffStats: HarnessDiffStats?
   let failedCount: Int
   let isThoughtOnly: Bool
 
-  init(id: String, steps: [HarnessWorkStep], delegatedRoles: [String] = []) {
+  init(id: String, steps: [HarnessWorkStep], delegatedAgents: [String] = []) {
     self.id = id
     self.steps = steps
-    self.delegatedRoles = delegatedRoles
+    self.delegatedAgents = delegatedAgents
     var entries: [BreakdownEntry] = []
     var primaryCount = 0
     var added = 0
@@ -163,8 +163,8 @@ extension HarnessWorkGroup {
       let text = main.isEmpty ? verb : "\(verb) · \(main)"
       return (text, !single.category.usesProseLabel)
     }
-    if !delegatedRoles.isEmpty {
-      return (delegatedRoles.joined(separator: ", "), false)
+    if !delegatedAgents.isEmpty {
+      return (delegatedAgents.joined(separator: ", "), false)
     }
     let breakdown = breakdown.map {
       "\($0.category.label.resolve(with: localization, now: now)) \($0.count)"

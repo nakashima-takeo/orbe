@@ -21,7 +21,8 @@ final class StubHarnessModelProbeProvider: HarnessModelProbeProvider, @unchecked
 
   func fetchCLIEffort(
     _ query: HarnessCLIEffortQuery,
-    customAdapterCommand: String?
+    customAdapterCommand: String?,
+    canLaunch: @MainActor @Sendable () -> Bool
   ) async -> String? {
     cliEfforts.get()[query.model]
   }

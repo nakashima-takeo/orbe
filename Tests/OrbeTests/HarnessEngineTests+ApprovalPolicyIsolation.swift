@@ -22,11 +22,11 @@ extension HarnessEngineTests {
         rejectModeOnCall: ["default": 1]))
 
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      HarnessRoleDefinition(
+    provider.registerAgent(
+      HarnessAgentDefinition(
         identity: .init(name: "good", source: .user), instructions: "g"))
-    provider.registerRole(
-      HarnessRoleDefinition(
+    provider.registerAgent(
+      HarnessAgentDefinition(
         identity: .init(name: "bad", source: .user), instructions: "b"))
 
     let hub = try openHub(
@@ -76,11 +76,11 @@ extension HarnessEngineTests {
         permLogPath: permLog))
 
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      HarnessRoleDefinition(
+    provider.registerAgent(
+      HarnessAgentDefinition(
         identity: .init(name: "mid", source: .user), instructions: "m"))
-    provider.registerRole(
-      HarnessRoleDefinition(
+    provider.registerAgent(
+      HarnessAgentDefinition(
         identity: .init(name: "leaf", source: .user), instructions: "l"))
 
     let hub = try openHub(
@@ -123,8 +123,8 @@ extension HarnessEngineTests {
         promptLogPath: childPromptLog))
 
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      HarnessRoleDefinition(
+    provider.registerAgent(
+      HarnessAgentDefinition(
         identity: .init(name: "sync-fail", source: .user), instructions: "f"))
 
     let hub = try openHub(
@@ -228,8 +228,8 @@ extension HarnessEngineTests {
         promptLogPath: childPromptLog))
 
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      HarnessRoleDefinition(
+    provider.registerAgent(
+      HarnessAgentDefinition(
         identity: .init(name: "delayed", source: .user), instructions: "d"))
 
     let hub = try openHub(
@@ -284,8 +284,8 @@ extension HarnessEngineTests {
         modeLogPath: childModeLog, promptLogPath: childPromptLog))
 
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      HarnessRoleDefinition(
+    provider.registerAgent(
+      HarnessAgentDefinition(
         identity: .init(name: "sync-child", source: .user), instructions: "s"))
 
     let hub = try openHub(

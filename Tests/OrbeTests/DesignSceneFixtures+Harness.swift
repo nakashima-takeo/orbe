@@ -28,22 +28,22 @@ extension DesignSceneFixtures {
   static func harnessSampleSessions() -> [HarnessStreamSessionSummary] {
     [
       HarnessStreamSessionSummary(
-        id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+        id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
         model: "claude-opus-4-6", state: .working),
       HarnessStreamSessionSummary(
-        id: "s2", seq: 2, kind: .agy, parentId: "s1", role: "plan", roleSource: .repository,
+        id: "s2", seq: 2, kind: .agy, parentId: "s1", agent: "plan", agentSource: .repository,
         model: "gemini-3-pro", state: .done),
       HarnessStreamSessionSummary(
-        id: "s3", seq: 3, kind: .codex, parentId: "s1", role: "reviewer", roleSource: .user,
+        id: "s3", seq: 3, kind: .codex, parentId: "s1", agent: "reviewer", agentSource: .user,
         model: "gpt-5.4-codex", state: .done),
       HarnessStreamSessionSummary(
-        id: "s4", seq: 4, kind: .claude, parentId: "s1", role: "spec-reviewer", roleSource: .user,
+        id: "s4", seq: 4, kind: .claude, parentId: "s1", agent: "spec-reviewer", agentSource: .user,
         model: "claude-opus-4-6", state: .working),
       HarnessStreamSessionSummary(
-        id: "s5", seq: 5, kind: .claude, parentId: "s1", role: "implement", roleSource: .user,
+        id: "s5", seq: 5, kind: .claude, parentId: "s1", agent: "implement", agentSource: .user,
         model: "claude-opus-4-6", state: .permission),
       HarnessStreamSessionSummary(
-        id: "s6", seq: 6, kind: .claude, parentId: "s2", role: "spec-check", roleSource: .user,
+        id: "s6", seq: 6, kind: .claude, parentId: "s2", agent: "spec-check", agentSource: .user,
         model: "claude-sonnet-4-6", state: .done),
     ]
   }
@@ -97,7 +97,7 @@ extension DesignSceneFixtures {
   static func harnessMultiTurnModel() -> HarnessStreamModel {
     let sessions = [
       HarnessStreamSessionSummary(
-        id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+        id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
         model: "claude-opus-4-6", state: .idle)
     ]
     var entries: [HarnessEntry] = []
@@ -256,7 +256,8 @@ extension DesignSceneFixtures {
     [
       .connected(
         HarnessConnectedEntry(
-          resumed: false, agent: "claude-agent-acp", version: "0.9.1", role: nil, roleSource: nil,
+          resumed: false, acpAgent: "claude-agent-acp", version: "0.9.1", agent: nil,
+          agentSource: nil,
           systemPromptDelivery: .standard,
           tools: ["Skill", "Agent", "ListModels", "AskParent", "AskUserQuestion"],
           model: "claude-opus-4-6")),
@@ -266,10 +267,10 @@ extension DesignSceneFixtures {
           shown: "/ship スキル階層（ユーザー < リポジトリ）とローカル指示解決器を追加する")
       ]),
       .skillAccepted(skill: "ship", args: "スキル階層とローカル指示解決器"),
-      .thought(text: "調査と計画は role: plan（agy / gemini-3-pro）へ委譲し、承認後に実装へ進みます。"),
+      .thought(text: "調査と計画は agent: plan（agy / gemini-3-pro）へ委譲し、承認後に実装へ進みます。"),
       .agentStarted(
         HarnessAgentStartedEntry(
-          child: "s2", childKind: .agy, role: "plan", roleSource: .repository, skill: "plan",
+          child: "s2", childKind: .agy, agent: "plan", agentSource: .repository, skill: "plan",
           group: nil, model: "gemini-3-pro", assigned: true)),
       .delivered(items: [
         HarnessDeliveredItem(
@@ -308,11 +309,11 @@ extension DesignSceneFixtures {
       ]),
       .agentStarted(
         HarnessAgentStartedEntry(
-          child: "s3", childKind: .codex, role: "reviewer", roleSource: .user, skill: nil,
+          child: "s3", childKind: .codex, agent: "reviewer", agentSource: .user, skill: nil,
           group: "reviewers", model: "gpt-5.4-codex", assigned: true)),
       .agentStarted(
         HarnessAgentStartedEntry(
-          child: "s4", childKind: .claude, role: "spec-reviewer", roleSource: .user, skill: nil,
+          child: "s4", childKind: .claude, agent: "spec-reviewer", agentSource: .user, skill: nil,
           group: "reviewers", model: "claude-opus-4-6", assigned: false)),
       .model(
         HarnessModelEntry(
@@ -332,7 +333,7 @@ extension DesignSceneFixtures {
       .skillAccepted(skill: "plan", args: nil),
       .agentStarted(
         HarnessAgentStartedEntry(
-          child: "s6", childKind: .claude, role: "spec-check", roleSource: .user, skill: nil,
+          child: "s6", childKind: .claude, agent: "spec-check", agentSource: .user, skill: nil,
           group: nil, model: "claude-sonnet-4-6", assigned: true)),
       .message(
         text: """

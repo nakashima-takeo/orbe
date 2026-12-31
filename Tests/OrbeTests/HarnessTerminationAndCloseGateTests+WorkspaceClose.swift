@@ -23,7 +23,7 @@ extension HarnessTerminationAndCloseGateTests {
           clearClosure: false,
           sessions: [
             .init(
-              id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+              id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
               model: "fake-small", agentSessionId: "a1", startSeq: 0,
               newEntries: [.message(text: "hi")])
           ])))
@@ -40,20 +40,20 @@ extension HarnessTerminationAndCloseGateTests {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let ws1 = wc.workspaces[0]
     let tab1 = ws1.tabs[0]
     let (hub1, _) = try attachBusyHub(to: tab1, in: wc, workspace: ws1, permissionTitle: "c-tab")
-    wc.closeTab(tab1, origin: .gesture)
+    wc.closeTab(tab1)
     let tabSheet = try XCTUnwrap(wc.window.attachedSheet)
     wc.window.endSheet(tabSheet, returnCode: .alertSecondButtonReturn)
     XCTAssertFalse(wc.isConfirmingClose)
     XCTAssertFalse(hub1.isClosing, "キャンセル時はハブを停止しない")
     XCTAssertEqual(ws1.tabs.count, 1, "キャンセル時はタブが残る")
 
-    wc.closeTab(tab1, origin: .gesture)
+    wc.closeTab(tab1)
     wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertFirstButtonReturn)
     XCTAssertTrue(ws1.tabs.isEmpty, "再閉鎖できる")
 
@@ -88,13 +88,13 @@ extension HarnessTerminationAndCloseGateTests {
       ], active: 2)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let target = wc.workspaces[1]
     let tab = target.tabs[0]
     _ = try attachBusyHub(to: tab, in: wc, workspace: target, permissionTitle: "ws-2stage")
-    let docA = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
+    let docA = try wc.faces(of: tab.group).editor.open(repo.url("a.txt"), as: .pinned)
     edit(docA, "DISCARD-")
 
     wc.showWorkspacePalette()
@@ -104,7 +104,7 @@ extension HarnessTerminationAndCloseGateTests {
     wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertSecondButtonReturn)
     let busySheet = try XCTUnwrap(wc.window.attachedSheet, "WS 削除でも 2 枚目ハーネス確認が出る")
     try wc.assertCloseSelected(for: target.name)
-    let docB = try tab.group.editor.open(repo.url("b.txt"), as: .pinned)
+    let docB = try wc.faces(of: tab.group).editor.open(repo.url("b.txt"), as: .pinned)
     edit(docB, "SAVE-")
     wc.window.endSheet(busySheet, returnCode: .alertFirstButtonReturn)
 
@@ -130,14 +130,14 @@ extension HarnessTerminationAndCloseGateTests {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let saveWs = wc.workspaces[1]
     _ = try attachBusyHub(to: saveWs.tabs[0], in: wc, workspace: saveWs, permissionTitle: "ws-s")
-    let docS = try saveWs.tabs[0].group.editor.open(repo.url("a.txt"), as: .pinned)
+    let docS = try wc.faces(of: saveWs.tabs[0].group).editor.open(repo.url("a.txt"), as: .pinned)
     edit(docS, "S1-")
-    wc.closeWorkspace(1, origin: .gesture)
+    wc.closeWorkspace(1)
     wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertFirstButtonReturn)
     let busyS = try XCTUnwrap(wc.window.attachedSheet)
     edit(docS, "S2-")
@@ -150,9 +150,9 @@ extension HarnessTerminationAndCloseGateTests {
     let discardIdx = try XCTUnwrap(wc.workspaces.firstIndex { $0 === discardWs })
     _ = try attachBusyHub(
       to: discardWs.tabs[0], in: wc, workspace: discardWs, permissionTitle: "ws-d")
-    let docD = try discardWs.tabs[0].group.editor.open(repo.url("a.txt"), as: .pinned)
+    let docD = try wc.faces(of: discardWs.tabs[0].group).editor.open(repo.url("a.txt"), as: .pinned)
     edit(docD, "D1-")
-    wc.closeWorkspace(discardIdx, origin: .gesture)
+    wc.closeWorkspace(discardIdx)
     wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertSecondButtonReturn)
     let busyD = try XCTUnwrap(wc.window.attachedSheet)
     edit(docD, "D2-")
@@ -174,7 +174,7 @@ extension HarnessTerminationAndCloseGateTests {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let ws1 = wc.workspaces[0]
@@ -182,21 +182,21 @@ extension HarnessTerminationAndCloseGateTests {
     _ = try attachBusyHub(to: ws1.tabs[0], in: wc, workspace: ws1, permissionTitle: "t-term")
     _ = try attachBusyHub(to: ws2.tabs[0], in: wc, workspace: ws2, permissionTitle: "w-term")
 
-    wc.closeTab(ws1.tabs[0], origin: .gesture)
+    wc.closeTab(ws1.tabs[0])
     let tabSheet = try XCTUnwrap(wc.window.attachedSheet)
-    wc.beginTerminationGuard()
+    wc.session.beginTerminationGuard()
     wc.window.endSheet(tabSheet, returnCode: .alertFirstButtonReturn)
     XCTAssertFalse(wc.isConfirmingClose)
     XCTAssertEqual(ws1.tabs.count, 1, "シート中終了確定でタブを閉じない")
     XCTAssertNil(try wc.harnessConversationStore.loadConversation(id: tabId.uuidString).closure)
 
-    wc.closeTab(ws1.tabs[0], origin: .gesture)
-    wc.closeTab(ws1.tabs[0], origin: .controlAPI)
+    wc.closeTab(ws1.tabs[0])
+    wc.session.closeTab(ws1.tabs[0], origin: .controlAPI)
     XCTAssertNil(wc.window.attachedSheet)
     XCTAssertEqual(ws1.tabs.count, 1)
 
-    wc.closeWorkspace(1, origin: .gesture)
-    wc.closeWorkspace(1, origin: .controlAPI)
+    wc.closeWorkspace(1)
+    wc.session.closeWorkspace(1, origin: .controlAPI)
     XCTAssertNil(wc.window.attachedSheet)
     XCTAssertTrue(wc.workspaces.contains { $0 === ws2 })
     XCTAssertNil(try wc.harnessConversationStore.loadConversation(id: wsConvId.uuidString).closure)
@@ -252,31 +252,31 @@ extension HarnessTerminationAndCloseGateTests {
     )
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     try Support.trust(repo.root, in: wc.harnessConfigStore)
 
     let tabs = wc.workspaces[0].tabs
-    wc.closeTab(tabs[1], origin: .controlAPI)
+    wc.session.closeTab(tabs[1], origin: .controlAPI)
     for tab in [tabs[2], tabs[3]] {
-      wc.select(.tab(tab))
+      wc.session.select(.tab(tab))
       guard case .unavailable(.corruptConversation) = tab.harnessBody?.binding else {
         return XCTFail("前提: 個別破損会話は .unavailable")
       }
-      wc.closeTab(tab, origin: .controlAPI)
+      wc.session.closeTab(tab, origin: .controlAPI)
     }
     for tab in [tabs[4], tabs[5]] {
-      wc.select(.tab(tab))
+      wc.session.select(.tab(tab))
       pumpMain(
         until: {
           if case .live = tab.harnessBody?.binding { return true }
           return false
         },
         timeout: Support.timeout, "再開接続で .live になる")
-      wc.closeTab(tab, origin: .controlAPI)
+      wc.session.closeTab(tab, origin: .controlAPI)
     }
-    wc.closeWorkspace(1, origin: .controlAPI)
+    wc.session.closeWorkspace(1, origin: .controlAPI)
 
     let byId = Dictionary(
       uniqueKeysWithValues: try wc.harnessConversationStore.listConversations().map { ($0.id, $0) })

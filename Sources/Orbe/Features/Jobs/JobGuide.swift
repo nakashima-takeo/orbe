@@ -19,9 +19,9 @@ enum JobGuide {
   private static let procedure = Section(
     "進め方",
     #"""
-    workspaceId は list_workspaces の id。自分のいる workspace は、Orbe のタブの中なら環境変数 ORBE_TAB \#
-    の番号を list_tabs の tabId と照らして調べ、ジョブのステップの中なら環境変数 ORBE_JOB_WORKSPACE \#
-    の値を使う。Orbe のハーネスの会話では、システムプロンプトに書いてある。
+    workspaceId は接続先の list_workspaces の id。非空の ORBE_SOCK が接続先を指す場合は、\#
+    タブの ORBE_TAB を list_tabs の tabId と照合し、ジョブのステップでは ORBE_JOB_WORKSPACE の値を使う。\#
+    Orbe のハーネスの会話では、システムプロンプトに記載されている。
     環境変数 CLAUDE_JOB_DIR がある会話（claude の背景のセッション）では、ORBE_TAB が別のタブを指すことがある。\#
     ORBE_TAB は使わず、list_workspaces の rootPath と作業フォルダから選び、決まらなければ利用者に聞く。
     作る: job_dry_run で issues が空になるまで直し、warnings（注意）・plans の日時・steps の打ち切り時間を \#
@@ -113,10 +113,12 @@ enum JobGuide {
     command と cwd に、~ で始まるパスは書けない。
     idleTimeoutSeconds は、標準出力にも標準エラーにも何も出ないまま、打ち切るまでの時間。
     retry の count は、最初の 1 回の後に試す回数。0 以外の終了コードと打ち切りを対象にする。
-    kind: harness は AI エージェント。prompt が必須。ほかに skill、role、cli（claude・codex・agy）、\#
-    model（cli と一緒に）、approvalPolicy（ask・auto・never）、interactionPolicy（wait・fail）、\#
-    interactionTimeoutSeconds、continueFrom。
-    continueFrom は、先行する harness のステップの ID。その会話を続ける。role・cli・model \#
+    kind: harness は AI エージェント。prompt が必須。ほかに skill、agent、cli（claude・codex・agy）、\#
+    model（cli と一緒に）、effort（推論の深さ。model と一緒に）、approvalPolicy（ask・auto・never）、\#
+    interactionPolicy（wait・fail）、interactionTimeoutSeconds、continueFrom。
+    effort に書ける値は、モデルごとに違う。モデルに無い値なら、会話を始めずに失敗し、失敗の理由に、\#
+    選べる値か、effort を省く案内が出る。省くと、モデルの既定で動く。
+    continueFrom は、先行する harness のステップの ID。その会話を続ける。agent・cli・model・effort \#
     とは併記できない。approvalPolicy は引き継がないので、続けるステップにも、ジョブの harness にも書ける。
     kind: subjob は同じ workspace のジョブを呼ぶ。job（必須）と params。
     subjob のステップから読めるのは status だけで、呼ばれるジョブの output と json は読めない。\#
@@ -139,11 +141,12 @@ enum JobGuide {
     要る値は env に書くか、shell の中で読み込む。
     トークンなどの秘密の値は、定義に書かない（job_get と orb job export でそのまま読める）。
     標準入力は空。
-    コマンドの中の orb は、このジョブを動かしている Orbe につながる。
-    orb で --workspace を省いて、このジョブの workspace が対象になるのは、ジョブの ID を渡す orb job \#
-    のコマンドと、orb job emit・export だけ。
-    orb tab new と orb agent spawn は、利用者が表示している workspace に開くので、shell の中で \#
-    --workspace "$ORBE_JOB_WORKSPACE" を付ける。
+    orb の既定の接続先は、このジョブを実行する Orbe。
+    ジョブの ID を指定する orb job の操作と orb job emit・export では、非空の ORBE_SOCK が接続先を指す場合に限り、\#
+    --workspace を省略してこのジョブの workspace を対象にできる。
+    orb tab new と orb agent spawn でこのジョブの workspace にタブを開くには、shell で \#
+    --workspace "$ORBE_JOB_WORKSPACE" を指定する。
+    別の Orbe に接続する場合は、接続先の orb ws list で ID を確認し、--workspace <id> を指定する。
     コマンドが終わると、& で背景に残した子プロセスも終わる。サーバーを使う処理は、同じ shell の中に書く。
     標準出力（末尾 \#(StepOutput.limit / 1024) KB）が output になる。
     環境変数 ORBE_JOB_OUTPUT のパスのファイルへ JSON を書くと json になる。書かなければ、標準出力の全体が \#

@@ -238,8 +238,8 @@ struct HarnessComposerToolbar: View {
 
   private var trailingControls: some View {
     HStack(spacing: Theme.Layout.harnessComposerToolbarGap) {
-      if composer.isInterruptArmed {
-        Text(localization.string(.harnessComposerInterruptArmHint))
+      if let operation = composer.armedEscape {
+        Text(localization.string(operation.hintKey))
           .font(Font.theme.harnessToolbar)
           .foregroundStyle(Color.theme.stateWaiting)
           .lineLimit(1)
@@ -255,5 +255,14 @@ struct HarnessComposerToolbar: View {
   private func ghostForeground(isHovered: Bool, base: Color) -> Color {
     guard showsEnabledControls else { return Color.theme.harnessTextSubtle }
     return isHovered ? Color.theme.textPrimary : base
+  }
+}
+
+extension HarnessComposerModel.EscapeOperation {
+  fileprivate var hintKey: L10nKey {
+    switch self {
+    case .interrupt: .harnessComposerInterruptArmHint
+    case .rewind: .harnessComposerRewindArmHint
+    }
   }
 }

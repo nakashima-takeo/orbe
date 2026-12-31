@@ -139,10 +139,10 @@ extension HarnessEngineTests {
         permLogPath: paths.grandPermLog, mcpLogPath: paths.grandMcpLog))
 
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
+    provider.registerAgent(
       .init(
         identity: .init(name: "mid", source: .user), instructions: "m"))
-    provider.registerRole(
+    provider.registerAgent(
       .init(
         identity: .init(name: "leaf", source: .user), instructions: "l"))
     let hub = try openHub(
@@ -216,13 +216,13 @@ extension HarnessEngineTests {
       named: "pc_claude_fail",
       config: ApprovalStubConfig(rejectModes: ["bypassPermissions"]))
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
+    provider.registerAgent(
       .init(
         identity: .init(name: "mid", source: .user), instructions: "m"))
-    provider.registerRole(
+    provider.registerAgent(
       .init(
         identity: .init(name: "leaf-fail", source: .user), instructions: "f"))
-    provider.registerRole(
+    provider.registerAgent(
       .init(
         identity: .init(name: "leaf-ok", source: .user), instructions: "o")
     )

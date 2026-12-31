@@ -65,18 +65,18 @@ final class HarnessHandoffContextTests: OrbeTestCase {
     XCTAssertTrue(try XCTUnwrap(context.promptBlock).contains("- ほか 8 件"))
   }
 
-  func testResumableChildrenAreDirectValidRoleChildrenCappedAtSixteen() throws {
+  func testResumableChildrenAreDirectValidAgentChildrenCappedAtSixteen() throws {
     var children: [HarnessHandoffContextFixture.Child] = (2...19).map {
       .init(id: "s\($0)", entries: [Fixture.delivered(.fromParent, "依頼 \($0)")])
     }
     children.append(.init(id: "s20", parentId: "s2", entries: []))
-    children.append(.init(id: "s21", role: "removed", entries: []))
+    children.append(.init(id: "s21", agent: "removed", entries: []))
     let context = try Fixture.extract(
       root: [Fixture.delivered(.human, "委譲"), Fixture.agentStarted("s2")], children: children)
 
     XCTAssertEqual(context.totalResumableChildCount, 18)
     XCTAssertEqual(context.resumableChildren.map(\.id), (4...19).map { "s\($0)" })
-    XCTAssertEqual(context.resumableChildren.first?.role, "worker")
+    XCTAssertEqual(context.resumableChildren.first?.agent, "worker")
     XCTAssertEqual(context.resumableChildren.first?.kind, .claude)
     let block = try XCTUnwrap(context.promptBlock)
     XCTAssertTrue(block.contains("## 継続可能な子セッション"))
@@ -96,7 +96,8 @@ final class HarnessHandoffContextTests: OrbeTestCase {
       .cancelled(cause: .interrupt, waits: []),
       Fixture.delivered(.human, String(repeating: "長", count: 1_500)), .thought(text: "思考は渡さない"),
       .outcome(.failed(reason: "接続断", waits: [])),
-      Fixture.delivered(.userAnswer, "はい"), .message(text: "最新の応答"),
+      Fixture.delivered(.userAnswer, "はい"), .message(text: "割り込み前の応答"),
+      Fixture.delivered(.human, "割り込み"), .message(text: "最新の応答"),
     ]
     let context = try Fixture.extract(root: root)
     let block = try XCTUnwrap(context.promptBlock)
@@ -106,7 +107,8 @@ final class HarnessHandoffContextTests: OrbeTestCase {
     XCTAssertTrue(block.contains("入力 2"))
     XCTAssertTrue(block.contains("### ターン [中断]\n入力:\n[子報告（完了）] 子の報告"))
     XCTAssertTrue(block.contains("### ターン [失敗: 接続断]"))
-    XCTAssertTrue(block.contains("[利用者回答] はい\n応答:\n最新の応答"))
+    XCTAssertTrue(
+      block.contains("[利用者回答] はい\n[利用者] 割り込み\n応答:\n最新の応答"), "割り込んだ発言は同じターンの入力に含める")
     XCTAssertFalse(block.contains("思考は渡さない"))
     XCTAssertTrue(block.contains(HarnessHandoffContext.omissionMarker))
     let longLine = try XCTUnwrap(block.split(separator: "\n").first { $0.hasPrefix("[利用者] 長") })
@@ -206,7 +208,7 @@ enum HarnessHandoffContextFixture {
   struct Child {
     var id: String
     var parentId = "s1"
-    var role: String? = "worker"
+    var agent: String? = "worker"
     var entries: [HarnessEntry]
   }
 
@@ -220,19 +222,21 @@ enum HarnessHandoffContextFixture {
     boundaryGenerator: () -> String = HarnessMessages.defaultBoundary
   ) throws -> HarnessHandoffContext {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
+    provider.registerAgent(
       .init(identity: .init(name: "worker", source: .user)))
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     let sessions: [HarnessSavedSession] =
       [
         .init(
-          id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+          id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
           model: "fake-small", agentSessionId: "a1", entries: root)
       ]
       + children.enumerated().map { offset, child in
         .init(
-          id: child.id, seq: offset + 2, kind: .claude, parentId: child.parentId, role: child.role,
-          roleSource: child.role == nil ? nil : .user, model: nil, agentSessionId: "a-\(child.id)",
+          id: child.id, seq: offset + 2, kind: .claude, parentId: child.parentId,
+          agent: child.agent,
+          agentSource: child.agent == nil ? nil : .user, model: nil,
+          agentSessionId: "a-\(child.id)",
           entries: child.entries)
       }
     let saved = HarnessSavedConversation(
@@ -244,7 +248,7 @@ enum HarnessHandoffContextFixture {
       options: HarnessEngineTestSupport.makeResumeOptions(contextProvider: provider))
     let target = try XCTUnwrap(hub.sessionList.first { $0.id == targetId })
     var source = HarnessHandoffContext.Source(
-      target: target, subtreeSessions: [target] + hub.collectDescendants(of: targetId), cwd: cwd,
+      target: target.history, subtreeSessions: hub.subtreeHistories(of: target), cwd: cwd,
       contextProvider: provider, fromKind: .claude, fromModel: "fake-small")
     source.targetEntryLimit = targetEntryLimit
     source.inProgressTurnHint = inProgressTurnHint
@@ -276,14 +280,15 @@ enum HarnessHandoffContextFixture {
   static func agentStarted(_ child: String) -> HarnessEntry {
     .agentStarted(
       .init(
-        child: child, childKind: .claude, role: "worker", roleSource: .user, skill: nil, group: nil,
+        child: child, childKind: .claude, agent: "worker", agentSource: .user, skill: nil,
+        group: nil,
         model: nil, assigned: false))
   }
 
   static func connected() -> HarnessEntry {
     .connected(
       .init(
-        resumed: false, agent: "fake", version: "1", role: nil, roleSource: nil,
+        resumed: false, acpAgent: "fake", version: "1", agent: nil, agentSource: nil,
         systemPromptDelivery: .standard, tools: [], model: nil))
   }
 }

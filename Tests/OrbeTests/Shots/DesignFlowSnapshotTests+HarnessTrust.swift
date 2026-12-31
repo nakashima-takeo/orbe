@@ -66,7 +66,7 @@ private final class HarnessTrustFlowDriver {
   private let environment = DesignSceneFixtures.harnessDraftEnvironment(
     available: Set(HarnessAgentKind.allCases))
   private lazy var body = HarnessTabBody(
-    conversationId: UUID(), cwd: target.folder, hostView: HarnessTabHostView(),
+    conversationId: UUID(), cwd: target.folder,
     binding: .fresh(draft: draft, environment: environment, failure: nil))
 
   private(set) lazy var stream: HarnessStreamModel = {
@@ -80,6 +80,13 @@ private final class HarnessTrustFlowDriver {
       usageStore: DesignSceneFixtures.harnessPreviewUsageStore())
     body.onChange = { [weak stream] change in
       MainActor.assumeIsolated { stream?.handleBodyChange(change) }
+    }
+    body.acceptUnsentFirstInput = { [weak stream] text in
+      MainActor.assumeIsolated {
+        guard let stream else { return false }
+        stream.composer.forceRestoreUnsentFirstInput(text)
+        return true
+      }
     }
     return stream
   }()

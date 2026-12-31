@@ -59,7 +59,7 @@ extension EditorPaneView {
     commitMarkedText()
     switch action.owner {
     case .window:
-      if let command = action.windowCommand { group?.requestWindowCommand(command) }
+      if let command = action.windowCommand { faces?.requestWindowCommand(command) }
       return true
     case .editor:
       switch action {
@@ -84,7 +84,7 @@ extension EditorPaneView {
   private func confirmKeyEquivalent(_ event: NSEvent) -> Bool {
     guard let action = Keybindings.chromeAction(for: event) else { return false }
     if action.owner == .window, let command = action.windowCommand {
-      group?.requestWindowCommand(command)
+      faces?.requestWindowCommand(command)
     }
     return true
   }
@@ -92,16 +92,16 @@ extension EditorPaneView {
   override func keyDown(with event: NSEvent) {}
 
   func saveEdited(then next: @escaping (EditorDocument) -> Void = { _ in }) {
-    guard let group, let target = group.editor.editedDocument else { return }
+    guard let faces, let target = faces.editor.editedDocument else { return }
     do {
-      try group.editor.saveEdited()
+      try faces.editor.saveEdited()
       next(target)
     } catch EditorDocumentError.diskChanged {
       guard let window else { return }
       let alert = UnsavedGate.overwriteAlert(language: localization.language)
       alert.beginSheetModal(for: window) { [weak self, weak target] response in
-        guard let self, let group = self.group, let target,
-          group.editor.holds(target),
+        guard let self, let faces = self.faces, let target,
+          faces.editor.holds(target),
           UnsavedGate.shouldOverwrite(response)
         else { return }
         do {
@@ -145,7 +145,7 @@ extension EditorPaneView {
       flags.isSubset(of: [.control, .shift]),
       (window?.firstResponder as? NSTextInputClient)?.hasMarkedText() != true,
       flags.contains(.control) || isCyclingScreens || !focusTakesTyping,
-      let screen = group?.editor.screen
+      let screen = faces?.editor.screen
     else { return false }
     switchScreen(screen.neighbor(forward: !flags.contains(.shift)))
     isCyclingScreens = true

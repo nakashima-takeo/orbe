@@ -1,4 +1,5 @@
 import AppKit
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
@@ -6,7 +7,7 @@ import XCTest
 
 extension WindowControllerReportAgentTests {
   private func done(_ wc: WindowController, _ tab: WorkspaceTab) {
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: tab,
       report: AgentHookReport(
         agent: "claude", state: "done", sessionId: nil, message: AgentMessage(text: "d")))
@@ -46,7 +47,7 @@ extension WindowControllerReportAgentTests {
     XCTAssertTrue(wc.visibleTab === tab, "透かしている間は見ているタブ")
     XCTAssertEqual(tab.agentState, "idle", "見ているタブの done の印は消える")
 
-    wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "working"))
+    wc.deliverReport(tab: tab, report: AgentHookReport(agent: "claude", state: "working"))
     wc.attentionStore.transient = nil
     let played = sound.played.count
     done(wc, tab)
@@ -76,9 +77,9 @@ extension WindowControllerReportAgentTests {
     let wc = WindowController(window: window)
     let there = try XCTUnwrap(wc.workspaces.first { $0.name == "there" })
     let (a, c) = (there.tabs[0], there.tabs[1])
-    _ = wc.controlActivateWorkspace(workspaceId: there.id)
+    _ = wc.session.controlActivateWorkspace(workspaceId: there.id)
     pumpMain(until: { c.activated }, "隠れたタブが起きる")
-    wc.switchWorkspace(to: try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "here" }))
+    wc.session.switchWorkspace(to: try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "here" }))
     window.isKey = true
     done(wc, a)
     done(wc, c)
@@ -90,7 +91,7 @@ extension WindowControllerReportAgentTests {
     let bg = try doneInTheBackgroundWorkspace()
     let (wc, a, c) = (bg.wc, bg.a, bg.c)
 
-    _ = wc.controlFocusTab(tabId: c.id)
+    _ = wc.session.controlFocusTab(tabId: c.id)
 
     XCTAssertTrue(wc.activeTab === c)
     XCTAssertEqual(c.agentState, "idle", "移り先の done は消える")

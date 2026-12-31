@@ -58,7 +58,7 @@ extension EditorDiffTests {
     XCTAssertTrue(repo.git(["add", "index.txt"]).isSuccess)
     let (tab, _) = tab(width: Self.sideWidth)
     for (path, kind) in kinds {
-      let diff = try tab.group.editor.openDiff(id(path, kind))
+      let diff = try tab.faces.editor.openDiff(id(path, kind))
       waitMarked(
         diff, left: Marked(document: ["let limit = [-4096-]"]),
         right: Marked(document: ["let limit = {+64+}"]), path)
@@ -71,10 +71,10 @@ extension EditorDiffTests {
     XCTAssertTrue(repo.git(["commit", "-qm", "area"]).isSuccess)
     try repo.write("n.txt", "let area = measure(width, height, 256)\n")
     let (tab, window) = tab(width: Self.sideWidth)
-    let document = try tab.group.editor.open(repo.url("n.txt"), as: .pinned)
+    let document = try tab.faces.editor.open(repo.url("n.txt"), as: .pinned)
     pumpMain(
       until: { document.hunksAreCurrent && !document.hunks.isEmpty }, "前提: ガターの行差分が届いている")
-    let diff = try tab.group.editor.openDiff(id("n.txt", .workingTree))
+    let diff = try tab.faces.editor.openDiff(id("n.txt", .workingTree))
     waitMarked(
       diff, left: Marked(document: ["let area = measure(width, height, [-64-])"]),
       right: Marked(document: ["let area = measure(width, height, {+256+})"]), "開いた後")
@@ -99,7 +99,7 @@ extension EditorDiffTests {
     resize(window, width: 900)
     pumpMain(until: { diff.presented == .inline }, "もう一度インライン")
     XCTAssertFalse(surface.rows.insertedCharacters.characters.isEmpty, "前提: 差し込みがある")
-    tab.group.editor.show(document)
+    tab.faces.editor.show(document)
     XCTAssertEqual(marked(surface), Marked(), "コードの見え方の面には、範囲が残らない")
     XCTAssertTrue(surface.rows.insertedCharacters.characters.isEmpty, "コードの見え方の面には、差し込みが残らない")
   }
@@ -124,7 +124,7 @@ extension EditorDiffTests {
     XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
     try repo.write("n.txt", work)
     let (tab, _) = tab(width: Self.sideWidth)
-    let diff = try tab.group.editor.openDiff(id("n.txt", .allChanges))
+    let diff = try tab.faces.editor.openDiff(id("n.txt", .allChanges))
     let left = Marked(
       document: ["let first = [-1-]", "let second = [-1-]", "let third = [-1-]"],
       inserted: ["let third = [-2-]"])

@@ -7,13 +7,13 @@ import XCTest
 
 extension HarnessWindowFocusAndRoutingTests {
   func testInquiryArrivalAutoFocusesDockWith350msGuardAndDockStayOptionClick() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, _, _, _, stream, _) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
     )
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     var clock: TimeInterval = 5_000
     stream.inquiryDock.confirmGuard.monotonicNow = { clock }
@@ -27,13 +27,13 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   func testFocusRestoreAfterOverlayOrTabSwitchArms350msGuardAndToolbarPopoversAutoDismiss() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, window, harnessTab, _, stream, hub) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
     )
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     var clock: TimeInterval = 6_000
     stream.inquiryDock.confirmGuard.monotonicNow = { clock }
@@ -98,7 +98,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let emptyOther = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 40))
     emptyOther.string = "cleared selection"
     emptyOther.setSelectedRange(NSRange(location: 0, length: 0))
-    body.hostView.addSubview(emptyOther)
+    env.host.addSubview(emptyOther)
     defer { emptyOther.removeFromSuperview() }
     window.makeFirstResponder(emptyOther)
 
@@ -117,7 +117,7 @@ extension HarnessWindowFocusAndRoutingTests {
       ])
     hub.submitHuman(askLine)
     pumpMain(until: { stream.inquiries.count == 1 }, timeout: Support.timeout)
-    let askId = try XCTUnwrap(stream.inquiryDock.activeInquiryId)
+    let number = try XCTUnwrap(stream.inquiryDock.activeInquiry?.questionNumber)
     let dock = try awaitMountedDockFocus(stream: stream, window: window)
     pumpMain(
       until: { window.firstResponder === dock },
@@ -132,7 +132,7 @@ extension HarnessWindowFocusAndRoutingTests {
       timeout: Support.timeout,
       ".dock 滞在中の選択肢クリック直後は 350ms ガードを再起動せず Enter で即確定できる")
     XCTAssertTrue(
-      hub.entries(forSession: "s1").contains(.userAnswered(question: askId, answers: ["案2"])),
+      hub.entries(forSession: "s1").contains(.userAnswered(question: number, answers: ["案2"])),
       "クリック選択した 2 番目の選択肢がそのまま送信される")
   }
 
@@ -144,10 +144,10 @@ extension HarnessWindowFocusAndRoutingTests {
     let composer = try awaitComposerLanding(
       stream: stream, window: window, "次シナリオ前に入力欄へ復帰する")
     let otherView = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 40))
-    body.hostView.addSubview(otherView)
+    env.host.addSubview(otherView)
     defer { otherView.removeFromSuperview() }
 
-    window.makeFirstResponder(body.hostView)
+    window.makeFirstResponder(env.host)
     deliverKeyDown(NSEvent.key("\t", []), to: window)
     XCTAssertTrue(window.firstResponder === composer, "非確認待ちの .host から Tab 1 打で入力欄へ移る")
     window.makeFirstResponder(otherView)
@@ -168,7 +168,7 @@ extension HarnessWindowFocusAndRoutingTests {
 
     deliverKeyDown(NSEvent.key("\t", []), to: window)
     XCTAssertTrue(window.firstResponder === dock, "選択保護中の .other から Tab 1 打で確認カード本体へ移る")
-    window.makeFirstResponder(body.hostView)
+    window.makeFirstResponder(env.host)
     deliverKeyDown(NSEvent.key("\t", []), to: window)
     XCTAssertTrue(window.firstResponder === dock, "確認待ち中の .host から Tab 1 打で確認カード本体へ移る")
 
@@ -203,8 +203,8 @@ extension HarnessWindowFocusAndRoutingTests {
       "パレット閉鎖直後の Enter は .none → .dock 進入の 350ms ガードで抑止される")
 
     advanceClock(1.0)
-    wc.select(.tab(wc.current.tabs[0]))
-    wc.select(.tab(harnessTab))
+    wc.session.select(.tab(wc.current.tabs[0]))
+    wc.session.select(.tab(harnessTab))
     flush(window)
     XCTAssertTrue(window.firstResponder === dock, "タブ切替復帰で確認カードへ戻る")
     deliverKeyDown(NSEvent.key("\r", []), to: window)

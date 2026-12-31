@@ -123,7 +123,7 @@ extension HarnessGroupWaitingFor: Codable {
 extension HarnessEntry: Codable {
   enum EntryCodingKeys: String, CodingKey {
     case type, text, id, title, kind, status, content, output
-    case resumed, agent, version, role, roleSource, systemPromptDelivery, tools
+    case resumed, acpAgent, version, agent, agentSource, systemPromptDelivery, tools
     case model, exited, items
     case fromKind, fromModel, toKind, toModel, recentTurnCount
     case changedFiles, totalChangedFileCount, resumableChildren, totalResumableChildCount
@@ -131,10 +131,10 @@ extension HarnessEntry: Codable {
     case question, questions, answers, tool, error, reason
     case waitingFor, waitingChildren, children, result, requested, current, options
     case policy, requestedMode, appliedMode, appliesOnNextTurn
-    case outcome, waits, reportedTo, held, cause, durationMs, effort
+    case outcome, waits, reportedTo, held, cause, durationMs, effort, desiredEffort
     case trigger, reasonPoolLabel, reasonThresholdPercent, reasonResetAtMs, recoveredFromWait
     case candidateRank, mode, fallbackExhausted, explicitlySpecified, autoFallbackDisabled
-    case excludedMCPServers
+    case excludedMCPServers, sessionId, position, childEntryCount
   }
 
   init(from decoder: Decoder) throws {
@@ -200,10 +200,10 @@ extension HarnessEntry: Codable {
     case "connected":
       let entry = HarnessConnectedEntry(
         resumed: try c.decode(Bool.self, forKey: .resumed),
-        agent: try c.decode(String.self, forKey: .agent),
+        acpAgent: try c.decode(String.self, forKey: .acpAgent),
         version: try c.decode(String.self, forKey: .version),
-        role: try c.decodeIfPresent(String.self, forKey: .role),
-        roleSource: try c.decodeIfPresent(HarnessRoleSource.self, forKey: .roleSource),
+        agent: try c.decodeIfPresent(String.self, forKey: .agent),
+        agentSource: try c.decodeIfPresent(HarnessExtensionSource.self, forKey: .agentSource),
         systemPromptDelivery: try c.decode(
           HarnessSystemPromptDelivery.self, forKey: .systemPromptDelivery),
         tools: try c.decode([String].self, forKey: .tools),
@@ -219,9 +219,15 @@ extension HarnessEntry: Codable {
     case "released":
       return .released(exited: try c.decode(Bool.self, forKey: .exited))
     case "delivered":
-      return .delivered(items: try c.decode([HarnessDeliveredItem].self, forKey: .items))
+      return .delivered(
+        items: try c.decode([HarnessDeliveredItem].self, forKey: .items),
+        effort: try HarnessEffortRecord.decode(from: c))
     case "undelivered":
       return .undelivered(items: try c.decode([HarnessDelivery].self, forKey: .items))
+    case "context-position":
+      return .contextPosition(try HarnessContextPosition.decode(from: c))
+    case "rewound":
+      return .rewound(try HarnessContextPosition.decode(from: c))
     default:
       return nil
     }
@@ -238,35 +244,13 @@ extension HarnessEntry: Codable {
         args: try c.decodeIfPresent(String.self, forKey: .args)
       )
     case "agent-started":
-      let role = try c.decodeIfPresent(String.self, forKey: .role)
-      let roleSource = try c.decodeIfPresent(HarnessRoleSource.self, forKey: .roleSource)
-      let hasRole = role.map { !$0.isEmpty } ?? false
-      guard hasRole ? roleSource != nil : role == nil && roleSource == nil else {
-        throw DecodingError.dataCorruptedError(
-          forKey: .role, in: c,
-          debugDescription: "agent-started の role と roleSource は両方あるか両方無い必要があります。")
-      }
-      return .agentStarted(
-        HarnessAgentStartedEntry(
-          child: try c.decode(String.self, forKey: .child),
-          childKind: try c.decode(HarnessAgentKind.self, forKey: .childKind),
-          role: role,
-          roleSource: roleSource,
-          skill: try c.decodeIfPresent(String.self, forKey: .skill),
-          group: try c.decodeIfPresent(String.self, forKey: .group),
-          model: try c.decodeIfPresent(String.self, forKey: .model),
-          assigned: try c.decode(Bool.self, forKey: .assigned),
-          explicitlySpecified: try c.decodeIfPresent(Bool.self, forKey: .explicitlySpecified)
-            ?? false,
-          autoFallbackDisabled: try c.decodeIfPresent(Bool.self, forKey: .autoFallbackDisabled)
-            ?? false
-        )
-      )
+      return .agentStarted(try HarnessAgentStartedEntry.decode(from: c))
     case "agent-resumed":
       return .agentResumed(
         child: try c.decode(String.self, forKey: .child),
         childKind: try c.decode(HarnessAgentKind.self, forKey: .childKind),
-        group: try c.decodeIfPresent(String.self, forKey: .group)
+        group: try c.decodeIfPresent(String.self, forKey: .group),
+        childEntryCount: try c.decodeIfPresent(Int.self, forKey: .childEntryCount)
       )
     case "ask-parent-accepted":
       return .askParentAccepted(question: try c.decode(String.self, forKey: .question))

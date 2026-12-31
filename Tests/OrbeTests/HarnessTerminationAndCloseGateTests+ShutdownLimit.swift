@@ -11,7 +11,7 @@ extension HarnessTerminationAndCloseGateTests {
         name: "main", rootPath: repo.root, activeTab: 0,
         tabs: [.harness(cwd: repo.root, conversationId: UUID())])
     ])
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let dir = TestScratch.caseDir
     let allowExit = dir.appendingPathComponent("limit-allow").path
     let pidFile = dir.appendingPathComponent("limit.pid").path
@@ -32,8 +32,7 @@ extension HarnessTerminationAndCloseGateTests {
     }
     workspace.tabs[0].harnessBody?.attachHub(hub)
     let child = try HarnessTestSupport.waitForPid(atPath: pidFile)
-    let delegate = AppDelegate()
-    delegate.hasTerminalProcessForQuit = { false }
+    let delegate = AppDelegate.failingOnConfirmation()
     delegate.confirmBusy = { _, _ in true }
     delegate.shutdownLimit = 0
     var replies: [Bool] = []

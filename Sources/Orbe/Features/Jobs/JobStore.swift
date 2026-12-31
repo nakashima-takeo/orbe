@@ -54,6 +54,7 @@ final class JobStore {
   private nonisolated static func openDatabase(folder: URL, now: Date) -> State {
     switch StateDatabase.open(
       folder: folder, version: JobDatabase.version, schema: JobDatabase.schema,
+      migrations: JobDatabase.migrations,
       read: { try JobDatabase.recordHistoryStart(in: $0, now: now) })
     {
     case .refused(let reason):
@@ -190,6 +191,10 @@ extension JobStore {
   func deleteResource(_ name: String) throws -> Bool { try perform { try $0.deleteResource(name) } }
 
   func jobs() throws -> [StoredJob] { try perform { try $0.jobs() } }
+
+  func jobStates() throws -> [StoredJobState] { try perform { try $0.jobStates() } }
+
+  func lastRunEnds() throws -> [JobKey: Date] { try perform { try $0.lastRunEnds() } }
 
   func jobCount(in workspace: UUID) throws -> Int {
     try perform { try $0.jobCount(in: workspace) }

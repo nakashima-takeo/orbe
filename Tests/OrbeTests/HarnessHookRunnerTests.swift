@@ -10,7 +10,7 @@ final class HarnessHookRunnerTests: OrbeTestCase {
 
   let context = HarnessHookSessionContext(
     conversationId: "C1", sessionId: "s1", cwd: "/tmp/work", kind: .claude, isRoot: true,
-    role: nil)
+    agent: nil)
 
   var root: URL { TestScratch.caseDir }
 
@@ -168,7 +168,7 @@ final class HarnessHookRunnerTests: OrbeTestCase {
     let runner = HarnessHookRunner(limits: limits, pathProvider: { "/usr/bin:/bin" })
     let other = HarnessHookSessionContext(
       conversationId: "C2", sessionId: "s1", cwd: "/tmp/work", kind: .claude, isRoot: true,
-      role: nil)
+      agent: nil)
     let started = scratch("started")
     let blocking = try hook(
       "blocking", ": > '\(started)'; while [ ! -e '\(release)' ]; do sleep 0.05; done",
@@ -269,7 +269,7 @@ final class HarnessHookRunnerTests: OrbeTestCase {
       .userPromptSubmit(prompt: "こんにちは", skill: "kit:review"),
       context: HarnessHookSessionContext(
         conversationId: "C1", sessionId: "s2", cwd: "/tmp/work", kind: .codex, isRoot: false,
-        role: "kit:worker"),
+        agent: "kit:worker"),
       source: .fixed([hook]))
     pumpMain(until: { !runner.hasActiveRuns }, timeout: Support.timeout, "ハンドラが記録を書き終える")
     Support.awaitMainVoid { await runner.cancelAllAndWait() }
@@ -281,7 +281,7 @@ final class HarnessHookRunnerTests: OrbeTestCase {
       .object([
         "hook_event_name": .string("UserPromptSubmit"), "session_id": .string("C1:s2"),
         "conversation_id": .string("C1"), "cwd": .string("/tmp/work"), "cli": .string("codex"),
-        "is_root": .bool(false), "role": .string("kit:worker"), "prompt": .string("こんにちは"),
+        "is_root": .bool(false), "agent": .string("kit:worker"), "prompt": .string("こんにちは"),
         "skill": .string("kit:review"),
       ]))
     let pwd = try String(contentsOfFile: output + ".pwd", encoding: .utf8)

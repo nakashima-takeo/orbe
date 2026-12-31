@@ -12,7 +12,7 @@ final class RenderedRemoteImagesTests: OrbeTestCase {
 
   func testImagesAddedAfterOpeningWaitToBePressed() throws {
     let hosted = try hostRendered()
-    let (group, session, pane) = (hosted.tab.group, hosted.session, hosted.pane)
+    let (faces, session, pane) = (hosted.tab.faces, hosted.session, hosted.pane)
     let written = try RemoteImage("開いたときの図")
     let other = try caseFile("other.md", "ほかの文書\n")
     try hosted.show(try caseFile("a.md", "段落" + written.markdown))
@@ -43,17 +43,17 @@ final class RenderedRemoteImagesTests: OrbeTestCase {
         "名前の変更",
         {
           self.append($0, to: try current())
-          XCTAssertTrue(group.rename(try current().url, to: "b.md"))
+          XCTAssertTrue(faces.rename(try current().url, to: "b.md"))
         }
       ),
       (
         "別の連の、書き換えた同じ文書と 1 つになる",
         {
           try session.saveEdited()
-          let from = TabGroup(key: TestScratch.caseDir.path, editorSurfaces: session.surfaces)
+          let from = LoneTab(cwd: TestScratch.caseDir.path, editorSurfaces: session.surfaces).faces
           let edited = try from.editor.open(try current().url, as: .pinned)
           self.append($0, to: edited)
-          group.absorb(from)
+          faces.absorb(from)
           XCTAssertTrue(try current() === edited, "前提: 書き換えた文書が残る")
         }
       ),
@@ -117,7 +117,7 @@ final class RenderedRemoteImagesTests: OrbeTestCase {
 
       <picture>\(sources(hidden))<img src="http://127.0.0.1:9/a.png" alt="\(hidden.name)"></picture>
       """)
-    try hosted.tab.group.openFile(url)
+    try hosted.tab.faces.openFile(url)
     hosted.waitShown()
     let images = [plain, candidate, themed, nested]
     try waitHeld(images.map(\.name), in: hosted)
@@ -208,7 +208,7 @@ final class RenderedRemoteImagesTests: OrbeTestCase {
       </details>
 
       """)
-    try hosted.tab.group.openFile(url)
+    try hosted.tab.faces.openFile(url)
     hosted.waitShown()
     let document = try XCTUnwrap(session.activeDocument)
     try view.run("document.querySelector('summary').click()")

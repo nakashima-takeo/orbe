@@ -1,5 +1,6 @@
 import AppKit
 import OrbeSessionLog
+import OrbeTerminalWire
 import XCTest
 
 @testable import Orbe
@@ -39,12 +40,12 @@ final class WindowControllerRestoreSessionsTests: OrbeTestCase {
 
   func testRestoresIntoTheMatchingWorkspaceWithoutSelectingOrActivating() throws {
     let wc = try restore()
-    let selected = try XCTUnwrap(wc.current.selectedTab)
+    let selected = try XCTUnwrap(wc.activeTab)
     wc.sessionLog.record(try closed("b-1", rootPath: "/tmp/bg", cwd: "/tmp/bg/src"))
     wc.sessionLog.record(try closed("m-1", rootPath: "/tmp/main"))
 
     let rows = try results(
-      wc.controlRestoreSessions(sessionIds: ["b-1", "m-1"], openedByJob: false))
+      wc.session.controlRestoreSessions(sessionIds: ["b-1", "m-1"], openedByJob: false))
 
     XCTAssertEqual(rows.map { $0["status"] as? String }, ["restored", "restored"])
     XCTAssertEqual(workspaceUUID(rows[0]["workspaceId"]), wc.workspaces[1].id)
@@ -52,8 +53,8 @@ final class WindowControllerRestoreSessionsTests: OrbeTestCase {
     XCTAssertEqual(rows[0]["tabId"] as? Int, tab.id)
     XCTAssertTrue(tab.terminalBody!.isDormant, "休眠チケットのまま（起こさない）")
     XCTAssertEqual(tab.cwd, "/tmp/bg/src")
-    XCTAssertEqual(wc.workspaces[1].selectedTabIndex, 0, "背景 WS の選択は動かさない")
-    XCTAssertTrue(wc.current.selectedTab === selected, "前面 WS の選択も動かさない")
+    XCTAssertEqual(wc.store.screen.selectedTabIndex(in: wc.workspaces[1]), 0, "背景 WS の選択は動かさない")
+    XCTAssertTrue(wc.activeTab === selected, "前面 WS の選択も動かさない")
     XCTAssertEqual(wc.activeWorkspace, 0, "前面化しない")
     XCTAssertEqual(wc.sessionLog.lastEvent(sessionId: "b-1")?.closeOrigin, .process, "復元では書かない")
   }
@@ -63,22 +64,25 @@ final class WindowControllerRestoreSessionsTests: OrbeTestCase {
     XCTAssertTrue(wc.model.contentIsEmpty, "前提: 前面 WS は空表示")
     wc.sessionLog.record(try closed("m-1", rootPath: "/tmp/main"))
 
-    _ = try results(wc.controlRestoreSessions(sessionIds: ["m-1"], openedByJob: false))
+    _ = try results(wc.session.controlRestoreSessions(sessionIds: ["m-1"], openedByJob: false))
 
     let tab = try XCTUnwrap(wc.current.tabs.first)
-    XCTAssertTrue(wc.current.selectedTab === tab)
+    XCTAssertTrue(wc.activeTab === tab)
     XCTAssertEqual(
-      wc.model.content.subviews.filter { !$0.isHidden }, [tab.group.view], "そのタブの連の器が見える")
-    XCTAssertTrue(tab.group.view.shownFace?.view === tab.terminal, "器はそのタブの端末を見せる")
+      wc.model.content.subviews.filter { !$0.isHidden }, [wc.faces(of: tab.group).view],
+      "そのタブの連の器が見える")
+    XCTAssertTrue(
+      wc.faces(of: tab.group).view.shownFace?.view === wc.tabFace(of: tab)?.view, "器はそのタブの端末を見せる")
     XCTAssertFalse(wc.model.contentIsEmpty, "空表示の地を重ねない")
-    XCTAssertTrue(wc.window.firstResponder === tab.surface, "焦点はそのタブ")
+    XCTAssertTrue(wc.window.firstResponder === wc.surfaceView(of: tab), "焦点はそのタブ")
   }
 
   func testCreatesTheWorkspaceFromTheLogWhenNoneMatches() throws {
     let wc = try restore()
     wc.sessionLog.record(try closed("n-1", rootPath: "/tmp/new", name: "newws"))
 
-    let rows = try results(wc.controlRestoreSessions(sessionIds: ["n-1"], openedByJob: false))
+    let rows = try results(
+      wc.session.controlRestoreSessions(sessionIds: ["n-1"], openedByJob: false))
 
     XCTAssertEqual(wc.regularWorkspaces.count, 3)
     let created = try XCTUnwrap(wc.workspaces.last)
@@ -97,7 +101,8 @@ final class WindowControllerRestoreSessionsTests: OrbeTestCase {
       AgentHookReport(agent: "claude", state: "idle", sessionId: "live-1"))
 
     let rows = try results(
-      wc.controlRestoreSessions(sessionIds: ["m-1", "m-1", "live-1", "nope"], openedByJob: false))
+      wc.session.controlRestoreSessions(
+        sessionIds: ["m-1", "m-1", "live-1", "nope"], openedByJob: false))
 
     XCTAssertEqual(
       rows.map { $0["status"] as? String },
@@ -105,8 +110,9 @@ final class WindowControllerRestoreSessionsTests: OrbeTestCase {
       "同一リクエスト内の重複は 2 枚目が already-present・live の id も already-present・ログに無い id は unknown")
     XCTAssertEqual(wc.current.tabs.count, 2, "1 枚だけ足す")
     XCTAssertEqual(
-      try results(wc.controlRestoreSessions(sessionIds: ["m-1"], openedByJob: false)).first?[
-        "status"] as? String,
+      try results(wc.session.controlRestoreSessions(sessionIds: ["m-1"], openedByJob: false))
+        .first?[
+          "status"] as? String,
       "already-present", "再実行は already-present（休眠チケットも present）")
   }
 }

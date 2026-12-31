@@ -145,13 +145,13 @@ struct HarnessPromptPreviewSummaryCard: View {
   private var catalogSummaryLine: some View {
     var parts = [
       l10n.format(
-        .settingsHarnessPreviewCatalogSummary, model.preview.skillCount, model.preview.roleCount)
+        .settingsHarnessPreviewCatalogSummary, model.preview.skillCount, model.preview.agentCount)
     ]
-    if case .role = model.selectedTarget {
+    if case .agent = model.selectedTarget {
       parts.append(
         l10n.string(
-          model.hasAppliedRoleBody
-            ? .settingsHarnessPreviewRoleBodyApplied : .settingsHarnessPreviewRoleBodyMissing))
+          model.hasAppliedAgentBody
+            ? .settingsHarnessPreviewAgentBodyApplied : .settingsHarnessPreviewAgentBodyMissing))
     }
     if model.hasIncompleteCatalog {
       parts.append(l10n.string(.settingsHarnessPreviewPartiallyLoaded))

@@ -7,7 +7,7 @@ import XCTest
 @MainActor
 final class PullRequestPaneTests: OrbeTestCase {
   struct Hosted {
-    let tab: WorkspaceTab
+    let tab: LoneTab
     let pane: EditorPaneView
     let window: NSWindow
     var list: NSView { pane.pullRequestList.list }
@@ -97,9 +97,9 @@ final class PullRequestPaneTests: OrbeTestCase {
   }
 
   func host(_ root: String) -> Hosted {
-    let tab = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    tab.group.editor.selectScreen(.files)
-    let pane = tab.group.view.editor
+    let tab = LoneTab(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    tab.faces.editor.selectScreen(.files)
+    let pane = tab.faces.view.editor
     let window = OrbeWindowFake(
       contentRect: NSRect(x: 0, y: 0, width: 900, height: 400), styleMask: [.borderless],
       backing: .buffered, defer: false)
@@ -201,7 +201,7 @@ final class PullRequestPaneTests: OrbeTestCase {
       try focus(area, in: hosted)
 
       let next = try registeredRoot()
-      hosted.tab.group.rekey(next)
+      hosted.tab.faces.rekey(next)
       XCTAssertFalse(previous.isWatched, "前の根の PR を見るのをやめる")
       pumpMain(until: { hosted.pane.pullRequest.state != nil }, "新しい根の PR を見る")
       XCTAssertEqual(hosted.pane.pullRequest.root, next)

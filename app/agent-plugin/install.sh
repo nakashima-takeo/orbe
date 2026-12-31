@@ -76,19 +76,22 @@ install_codex() {
     # marketplace add は冪等。plugin add の再実行はキャッシュのコピーを丸ごと置き換えるが、同時に必ず
     # 有効へ戻すので、利用者が無効にしていれば入れ直さない（次に中身が変わって有効なら入れ直す）。
     tmo "$REGISTER_LIMIT" codex plugin marketplace add "$DIR" >/dev/null
-    tmo "$LIST_LIMIT" codex plugin list --json --marketplace "$NAME" >"$LIST"
-    # 0: 利用者が無効にしている / 1: 無効ではない / 2: 一覧を読めない（installed の配列が無い形も含む）。
-    perl -MJSON::PP -0777 -e '
-        my $id = shift;
-        my $list = eval { decode_json(<STDIN>) };
-        exit 2 unless ref $list eq "HASH" && ref $list->{installed} eq "ARRAY";
-        exit((grep { $_->{pluginId} eq $id && !$_->{enabled} } @{ $list->{installed} }) ? 0 : 1);
-      ' "${NAME}@${NAME}" <"$LIST" 2>/dev/null
-    case $? in
-      0) DISABLED=yes ;;
-      1) DISABLED=no ;;
-      *) DISABLED=unknown ;;
-    esac
+    if tmo "$LIST_LIMIT" codex plugin list --json --marketplace "$NAME" >"$LIST"; then
+      # 0: 利用者が無効にしている / 1: 無効ではない / 2: 一覧を読めない（installed の配列が無い形も含む）。
+      perl -MJSON::PP -0777 -e '
+          my $id = shift;
+          my $list = eval { decode_json(<STDIN>) };
+          exit 2 unless ref $list eq "HASH" && ref $list->{installed} eq "ARRAY";
+          exit((grep { $_->{pluginId} eq $id && !$_->{enabled} } @{ $list->{installed} }) ? 0 : 1);
+        ' "${NAME}@${NAME}" <"$LIST" 2>/dev/null
+      case $? in
+        0) DISABLED=yes ;;
+        1) DISABLED=no ;;
+        *) DISABLED=unknown ;;
+      esac
+    else
+      DISABLED=unknown
+    fi
     if [ "$DISABLED" = yes ]; then
       echo "unchanged codex"
     elif [ "$DISABLED" = unknown ]; then

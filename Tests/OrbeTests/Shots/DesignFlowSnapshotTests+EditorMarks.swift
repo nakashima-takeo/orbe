@@ -9,7 +9,7 @@ extension DesignFlowSnapshotTests {
   func testEditorDecor() throws {
     let scene = try codeScene()
     defer { scene.cleanup() }
-    let go = try scene.group.editor.open(
+    let go = try scene.faces.editor.open(
       scene.directory.appendingPathComponent("main.go"), as: .pinned)
     let pane = scene.pane
     pumpMain(

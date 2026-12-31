@@ -20,9 +20,10 @@ struct HarnessWorkGroupRowView: View {
       if isOpen {
         if group.usesSingleStepDirectBody, let step = group.steps.first {
           HarnessStreamLogBodyView(
-            blocks: step.log.bodyBlocks, fileLinks: fileLinks, onOpenSession: onOpenSession
+            content: step.log.body, fileLinks: fileLinks, onOpenSession: onOpenSession
           )
           .harnessSearchPart(.step(step.id))
+          .harnessExpandedFocusScope(group.id)
           .padding(.vertical, Theme.Layout.harnessLogBodyPadY)
           .harnessGuideRail(
             indent: textMetrics.length(Theme.Layout.harnessWorkTreeIndent),
@@ -32,6 +33,7 @@ struct HarnessWorkGroupRowView: View {
           .padding(.bottom, Theme.Space.step)
         } else {
           stepTree
+            .harnessExpandedFocusScope(group.id)
         }
       }
     }
@@ -187,8 +189,9 @@ private struct HarnessWorkStepRowView: View {
       }
       if isExpanded {
         HarnessStreamLogBodyView(
-          blocks: step.log.bodyBlocks, fileLinks: fileLinks, onOpenSession: onOpenSession
+          content: step.log.body, fileLinks: fileLinks, onOpenSession: onOpenSession
         )
+        .harnessExpandedFocusScope(step.id)
         .padding(.vertical, Theme.Layout.harnessLogBodyPadY)
         .harnessGuideRail(
           indent: textMetrics.length(Theme.Layout.harnessWorkStepDetailIndent),

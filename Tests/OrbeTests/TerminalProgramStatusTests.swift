@@ -1,3 +1,4 @@
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
@@ -39,15 +40,17 @@ final class TerminalProgramStatusTests: OrbeTestCase {
     let controller = WindowController(window: OrbeWindow())
     let scriptURL = TestScratch.caseDir.appendingPathComponent("program-status.py")
     try Self.script.write(to: scriptURL, atomically: true, encoding: .utf8)
-    let tabId = try controller.controlSpawn(
+    let tabId = try controller.session.controlSpawn(
       workspaceId: nil, cwd: nil, command: "/usr/bin/python3 \(scriptURL.path)", openedByJob: false
     ).get()
-    let tab = try XCTUnwrap(controller.controlResolveTab(tabId))
-    let surface = try XCTUnwrap(tab.surface)
+    let tab = try XCTUnwrap(controller.session.controlResolveTab(tabId))
+    let surface = try XCTUnwrap(controller.surfaceView(of: tab))
     pumpMain(
-      until: { surface.controlReadText(scrollback: false)?.contains("READY") ?? false },
-      timeout: ControlProcess.tabSettleTimeout, "端末が対応の有無の問い合わせに答える")
-    controller.controlReportAgent(
+      until: {
+        tab.screenText(scrollback: false).contains("READY")
+          && surface.surface?.inputs.handling == .pass
+      }, timeout: ControlProcess.tabSettleTimeout, "端末が対応の有無の問い合わせに答える")
+    controller.deliverReport(
       tab: tab, report: AgentHookReport(agent: "claude", state: "working"))
 
     for (scene, state, message) in [
@@ -58,7 +61,7 @@ final class TerminalProgramStatusTests: OrbeTestCase {
       PhysicalKey.a.type(into: surface)
 
       pumpMain(until: { tab.agentState == state }, scene)
-      XCTAssertEqual(tab.terminalBody!.agentReport?.message?.text, message, scene)
+      XCTAssertEqual(shownMessage(of: tab), message, scene)
     }
   }
 }

@@ -1,5 +1,6 @@
 import AppKit
 import OrbeSessionLog
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
@@ -32,8 +33,8 @@ final class WindowControllerFacesTests: OrbeTestCase {
     wc.window.contentView?.layoutSubtreeIfNeeded()
   }
 
-  private func settle(_ tab: WorkspaceTab) {
-    pumpMain(until: { !tab.group.view.isFading }, timeout: 2, "開閉の動きが終わる")
+  private func settle(_ tab: WorkspaceTab, in wc: WindowController) {
+    pumpMain(until: { !wc.faces(of: tab.group).view.isFading }, timeout: 2, "開閉の動きが終わる")
   }
 
   func testToggleEditorFaceOpensAndClosesTheEditorAndMovesFocus() throws {
@@ -41,40 +42,41 @@ final class WindowControllerFacesTests: OrbeTestCase {
     let tab = try XCTUnwrap(wc.activeTab)
 
     wc.handleWindowCommand(.toggleEditorFace)
-    XCTAssertTrue(tab.group.view.isEditorOpen)
+    XCTAssertTrue(wc.faces(of: tab.group).view.isEditorOpen)
     XCTAssertTrue(
-      wc.window.firstResponder === tab.group.view.editor, "エディター pane が first responder")
-    settle(tab)
-    XCTAssertTrue(tab.terminal!.isHiddenOrHasHiddenAncestor, "開き終われば下の端末を見せない")
+      wc.window.firstResponder === wc.faces(of: tab.group).view.editor,
+      "エディター pane が first responder")
+    settle(tab, in: wc)
+    XCTAssertTrue(wc.tabFace(of: tab)!.view.isHiddenOrHasHiddenAncestor, "開き終われば下の端末を見せない")
 
     wc.handleWindowCommand(.toggleEditorFace)
-    XCTAssertFalse(tab.group.view.isEditorOpen)
-    XCTAssertTrue(wc.window.firstResponder === tab.surface, "端末 surface へ戻る")
-    settle(tab)
-    XCTAssertTrue(tab.group.view.editor.isHiddenOrHasHiddenAncestor)
+    XCTAssertFalse(wc.faces(of: tab.group).view.isEditorOpen)
+    XCTAssertTrue(wc.window.firstResponder === wc.surfaceView(of: tab), "端末 surface へ戻る")
+    settle(tab, in: wc)
+    XCTAssertTrue(wc.faces(of: tab.group).view.editor.isHiddenOrHasHiddenAncestor)
   }
 
   func testOpeningAndClosingNeverResizesTheTerminal() throws {
     let wc = WindowController()
     let tab = try XCTUnwrap(wc.activeTab)
     layout(wc)
-    let size = tab.surface!.bounds.size
+    let size = wc.surfaceView(of: tab)!.bounds.size
     XCTAssertGreaterThan(size.width, 0, "前提: 端末が実サイズを持つ")
 
     wc.handleWindowCommand(.toggleEditorFace)
-    settle(tab)
+    settle(tab, in: wc)
     layout(wc)
-    XCTAssertEqual(tab.surface!.bounds.size, size, "開いても変わらない")
+    XCTAssertEqual(wc.surfaceView(of: tab)!.bounds.size, size, "開いても変わらない")
 
     wc.window.setContentSize(NSSize(width: 1000, height: 600))
     layout(wc)
     let content = wc.model.content.bounds.size
-    XCTAssertEqual(tab.surface!.bounds.size, content, "覆われている間も窓の resize に追従する")
+    XCTAssertEqual(wc.surfaceView(of: tab)!.bounds.size, content, "覆われている間も窓の resize に追従する")
 
     wc.handleWindowCommand(.toggleEditorFace)
-    settle(tab)
+    settle(tab, in: wc)
     layout(wc)
-    XCTAssertEqual(tab.surface!.bounds.size, content, "閉じても変わらない")
+    XCTAssertEqual(wc.surfaceView(of: tab)!.bounds.size, content, "閉じても変わらない")
   }
 
   func testCommandEInAWorkspaceWithoutTabsOpensANewTabAtTheRootInTheEditor() throws {
@@ -87,65 +89,66 @@ final class WindowControllerFacesTests: OrbeTestCase {
     let tab = try XCTUnwrap(wc.activeTab, "新しいタブが選ばれる")
     XCTAssertEqual(wc.current.tabs.count, 1)
     XCTAssertEqual(tab.cwd, root, "workspace の root で開く")
-    XCTAssertTrue(tab.group.view.isEditorOpen, "エディターで表示される")
-    XCTAssertFalse(tab.group.view.isFading, "開くアニメーションを付けずに即時に表示される")
+    XCTAssertTrue(wc.faces(of: tab.group).view.isEditorOpen, "エディターで表示される")
+    XCTAssertFalse(wc.faces(of: tab.group).view.isFading, "開くアニメーションを付けずに即時に表示される")
     XCTAssertTrue(
-      wc.window.firstResponder === tab.group.view.editor.focusTarget, "フォーカスはエディターへ移る")
+      wc.window.firstResponder === wc.faces(of: tab.group).view.editor.focusTarget, "フォーカスはエディターへ移る"
+    )
   }
 
   @MainActor
   func testSelectingATabClosesTheEditorAndKeepsItsDocuments() throws {
     let wc = WindowController()
     let tab = try XCTUnwrap(wc.activeTab)
-    let document = try tab.group.editor.open(try caseFile("a.txt", "a"), as: .pinned)
+    let document = try wc.faces(of: tab.group).editor.open(try caseFile("a.txt", "a"), as: .pinned)
     let reopen = {
       wc.handleWindowCommand(.toggleEditorFace)
-      XCTAssertTrue(tab.group.view.isEditorOpen)
+      XCTAssertTrue(wc.faces(of: tab.group).view.isEditorOpen)
     }
 
     reopen()
-    wc.select(0)
-    XCTAssertFalse(tab.group.view.isEditorOpen, "今のタブのクリックで閉じる")
-    XCTAssertTrue(wc.window.firstResponder === tab.surface)
+    wc.session.select(0)
+    XCTAssertFalse(wc.faces(of: tab.group).view.isEditorOpen, "今のタブのクリックで閉じる")
+    XCTAssertTrue(wc.window.firstResponder === wc.surfaceView(of: tab))
 
     reopen()
-    XCTAssertTrue(tab.group.view.editor.document === document, "開き直すと元の文書")
-    wc.newTab()
+    XCTAssertTrue(wc.faces(of: tab.group).view.editor.document === document, "開き直すと元の文書")
+    wc.session.newTab()
     let sibling = try XCTUnwrap(wc.activeTab)
     XCTAssertTrue(sibling.group === tab.group, "前提: 同じ連")
-    XCTAssertFalse(tab.group.view.isEditorOpen, "新しいタブは端末で出る")
-    XCTAssertTrue(wc.window.firstResponder === sibling.surface)
+    XCTAssertFalse(wc.faces(of: tab.group).view.isEditorOpen, "新しいタブは端末で出る")
+    XCTAssertTrue(wc.window.firstResponder === wc.surfaceView(of: sibling))
 
     reopen()
-    wc.prevTab()
+    wc.session.prevTab()
     XCTAssertTrue(wc.activeTab === tab)
-    XCTAssertFalse(tab.group.view.isEditorOpen, "巡回のキーで閉じる")
-    XCTAssertTrue(wc.window.firstResponder === tab.surface)
+    XCTAssertFalse(wc.faces(of: tab.group).view.isEditorOpen, "巡回のキーで閉じる")
+    XCTAssertTrue(wc.window.firstResponder === wc.surfaceView(of: tab))
 
     reopen()
-    _ = wc.controlFocusTab(tabId: tab.id)
-    XCTAssertFalse(tab.group.view.isEditorOpen, "今のタブへの focus_tab で閉じる")
-    XCTAssertTrue(wc.window.firstResponder === tab.surface)
+    _ = wc.session.controlFocusTab(tabId: tab.id)
+    XCTAssertFalse(wc.faces(of: tab.group).view.isEditorOpen, "今のタブへの focus_tab で閉じる")
+    XCTAssertTrue(wc.window.firstResponder === wc.surfaceView(of: tab))
   }
 
   func testOnlyClosingTheShownTabClosesTheEditor() throws {
     let wc = try restore([Self.plain, Self.plain, Self.plain])
     let (a, b, c) = (wc.current.tabs[0], wc.current.tabs[1], wc.current.tabs[2])
     wc.handleWindowCommand(.findInProject)
-    pumpMain(until: { a.group.view.editor.focusIsInSidebar }, "前提: 検索パネルの入力欄にフォーカス")
+    pumpMain(until: { wc.faces(of: a.group).view.editor.focusIsInSidebar }, "前提: 検索パネルの入力欄にフォーカス")
     let field = wc.window.firstResponder
 
-    wc.closeTab(c, origin: .gesture)
-    XCTAssertTrue(a.group.view.isEditorOpen, "選んでいないタブが閉じてもエディターのまま")
+    wc.closeTab(c)
+    XCTAssertTrue(wc.faces(of: a.group).view.isEditorOpen, "選んでいないタブが閉じてもエディターのまま")
     XCTAssertTrue(wc.window.firstResponder === field, "選んでいないタブが閉じても、打っている欄のまま")
 
-    wc.openTab(workspaceIndex: wc.activeWorkspace, cwd: "/tmp", selection: .unselected)
-    XCTAssertTrue(a.group.view.isEditorOpen, "選ばずに足したタブではエディターのまま")
+    wc.session.openTab(workspaceIndex: wc.activeWorkspace, cwd: "/tmp", selection: .unselected)
+    XCTAssertTrue(wc.faces(of: a.group).view.isEditorOpen, "選ばずに足したタブではエディターのまま")
 
-    wc.closeTab(a, origin: .gesture)
+    wc.closeTab(a)
     XCTAssertTrue(wc.activeTab === b)
-    XCTAssertFalse(b.group.view.isEditorOpen, "見ているタブを閉じれば隣の端末")
-    XCTAssertTrue(wc.window.firstResponder === b.surface)
+    XCTAssertFalse(wc.faces(of: b.group).view.isEditorOpen, "見ているタブを閉じれば隣の端末")
+    XCTAssertTrue(wc.window.firstResponder === wc.surfaceView(of: b))
   }
 
   func testSwitchingWorkspacesShowsTheTerminal() throws {
@@ -156,15 +159,15 @@ final class WindowControllerFacesTests: OrbeTestCase {
     let a = try XCTUnwrap(wc.activeTab)
     wc.toggleEditorFace()
 
-    wc.switchWorkspace(to: 1)
+    wc.session.switchWorkspace(to: 1)
     let b = try XCTUnwrap(wc.activeTab)
-    XCTAssertFalse(b.group.view.isEditorOpen)
-    XCTAssertFalse(a.group.view.isEditorOpen, "content から外れた器は閉じている")
-    XCTAssertTrue(wc.window.firstResponder === b.surface)
+    XCTAssertFalse(wc.faces(of: b.group).view.isEditorOpen)
+    XCTAssertFalse(wc.faces(of: a.group).view.isEditorOpen, "content から外れた器は閉じている")
+    XCTAssertTrue(wc.window.firstResponder === wc.surfaceView(of: b))
 
-    wc.switchWorkspace(to: 0)
-    XCTAssertFalse(a.group.view.isEditorOpen)
-    XCTAssertTrue(wc.window.firstResponder === a.surface)
+    wc.session.switchWorkspace(to: 0)
+    XCTAssertFalse(wc.faces(of: a.group).view.isEditorOpen)
+    XCTAssertTrue(wc.window.firstResponder === wc.surfaceView(of: a))
   }
 
   func testHelpDismissReturnsFocusToTheEditorPane() throws {
@@ -174,12 +177,13 @@ final class WindowControllerFacesTests: OrbeTestCase {
 
     wc.showHelp()
     wc.window.makeFirstResponder(nil)
-    XCTAssertFalse(wc.window.firstResponder === tab.group.view.editor, "前提: 焦点はヘルプ側にある")
+    XCTAssertFalse(
+      wc.window.firstResponder === wc.faces(of: tab.group).view.editor, "前提: 焦点はヘルプ側にある")
     wc.dismissHelp()
     nextTurn()
 
-    XCTAssertTrue(tab.group.view.isEditorOpen)
-    XCTAssertTrue(wc.window.firstResponder === tab.group.view.editor)
+    XCTAssertTrue(wc.faces(of: tab.group).view.isEditorOpen)
+    XCTAssertTrue(wc.window.firstResponder === wc.faces(of: tab.group).view.editor)
   }
 
   @MainActor
@@ -196,19 +200,20 @@ final class WindowControllerFacesTests: OrbeTestCase {
     let wc = WindowController()
     let tab = try XCTUnwrap(wc.activeTab)
 
-    XCTAssertFalse(tab.group.view.isEditorOpen, "端末で起きる")
-    XCTAssertTrue(wc.window.firstResponder === tab.surface)
+    XCTAssertFalse(wc.faces(of: tab.group).view.isEditorOpen, "端末で起きる")
+    XCTAssertTrue(wc.window.firstResponder === wc.surfaceView(of: tab))
 
     wc.toggleEditorFace()
     XCTAssertEqual(
-      tab.group.view.editor.document?.url.resolvingSymlinksInPath(), file.resolvingSymlinksInPath(),
+      wc.faces(of: tab.group).view.editor.document?.url.resolvingSymlinksInPath(),
+      file.resolvingSymlinksInPath(),
       "開いていた文書が戻る")
   }
 
   func testCloseTabCommandClosesTheActiveTabAsAGesture() throws {
     let wc = try restore([TabState(cwd: "/tmp", agent: nil, explicitTitle: nil)])
     let tab = try XCTUnwrap(wc.activeTab)
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: tab, report: AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
 
     wc.handleWindowCommand(.closeTab)
@@ -240,7 +245,7 @@ final class WindowControllerFacesTests: OrbeTestCase {
 
     let file = src.appendingPathComponent("a.txt")
     try Data("x".utf8).write(to: file)
-    try XCTUnwrap(wc.activeTab).group.openFile(file)
+    try wc.faces(of: XCTUnwrap(wc.activeTab).group).openFile(file)
     wc.flushChrome()
     XCTAssertEqual(
       wc.statusModel.location, [.dim(normalizedRoot + "/"), .text("src/a.txt")],
@@ -248,13 +253,13 @@ final class WindowControllerFacesTests: OrbeTestCase {
 
     let outside = TestScratch.caseDir.appendingPathComponent("o.txt")
     try Data("x".utf8).write(to: outside)
-    try XCTUnwrap(wc.activeTab).group.openFile(outside)
+    try wc.faces(of: XCTUnwrap(wc.activeTab).group).openFile(outside)
     wc.flushChrome()
     XCTAssertEqual(
       wc.statusModel.location, [.text(outside.resolvingSymlinksInPath().path)], "根の外の文書は絶対パス 1 本")
 
-    let group = try XCTUnwrap(wc.activeTab).group
-    MainActor.assumeIsolated { group.editor.selectScreen(.changes) }
+    let faces = try wc.faces(of: XCTUnwrap(wc.activeTab).group)
+    MainActor.assumeIsolated { faces.editor.selectScreen(.changes) }
     wc.flushChrome()
     XCTAssertEqual(wc.statusModel.location, [.dim(normalizedRoot)], "Changes の画面は根だけ")
   }

@@ -110,6 +110,7 @@ final class SessionEventCodingTests: XCTestCase {
       "セッション1",
       "セッションカ\u{3099}1",
       "cafe\u{0301}",
+      String(repeating: "a", count: 255),
     ] {
       XCTAssertTrue(AgentSessionId.isSafe(valid), valid)
     }
@@ -132,6 +133,9 @@ final class SessionEventCodingTests: XCTestCase {
       "\u{0D4E}'\u{0301}\u{0D4E};.\u{0D4E}/pwn\u{0D4E}'\u{0301}",
       "\u{0D4E}'\u{0301}\u{0D4E} -p\u{0D4E}'\u{0301}",
       "a\u{200D}b",
+      ".",
+      "..",
+      String(repeating: "a", count: 256),
     ] {
       XCTAssertFalse(AgentSessionId.isSafe(invalid), invalid)
     }

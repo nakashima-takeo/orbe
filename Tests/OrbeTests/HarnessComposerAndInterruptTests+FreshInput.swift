@@ -159,7 +159,7 @@ extension HarnessComposerAndInterruptTests {
     XCTAssertTrue(connecting.canInterrupt)
     XCTAssertTrue(connecting.canStop, "接続中は停止ボタンを出す")
     XCTAssertEqual(
-      connecting.displayedItems.last?.id, HarnessStreamModel.freshPendingInputItemId,
+      connecting.displayedItems.last?.id, HarnessStreamModel.inFlightInputItemId,
       "接続中は送った初回入力を仮の発話カードで示す")
     connecting.interruptConversation()
     XCTAssertEqual(cancelled, 1, "接続中の中断は初回接続の取り消しへ直結する")

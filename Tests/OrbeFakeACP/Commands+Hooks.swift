@@ -12,8 +12,12 @@ func runHookScriptCommand(
     handleToolOutput(server: server, sessionId: sessionId, rest: rest)
   case "!permission-for":
     handlePermissionFor(server: server, sessionId: sessionId, rest: rest)
+  case "!permission-open":
+    handlePermissionOpen(server: server, sessionId: sessionId, title: rest)
   case "!permission-custom":
     handlePermissionCustom(server: server, sessionId: sessionId, rest: rest)
+  case "!permission-call":
+    handlePermissionCall(server: server, sessionId: sessionId, rest: rest)
   case "!permission-cancel":
     handlePermissionCancel(server: server, sessionId: sessionId, rest: rest)
   default:
@@ -139,7 +143,7 @@ private func handlePermissionCancel(server: FakeACPServer, sessionId: String, re
     text: "permission: \(extractPermissionOutcome(response))")
 }
 
-private func decodeJSONValue(_ text: String) -> Any? {
+func decodeJSONValue(_ text: String) -> Any? {
   guard !text.isEmpty else { return nil }
   return try? JSONSerialization.jsonObject(with: Data(text.utf8), options: [.fragmentsAllowed])
 }

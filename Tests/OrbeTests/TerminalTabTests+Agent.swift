@@ -1,4 +1,5 @@
 import AppKit
+import OrbeTerminalWire
 import XCTest
 
 @testable import Orbe
@@ -73,8 +74,74 @@ extension TerminalTabTests {
       let message = step.text.map { AgentMessage(text: $0, source: step.source) }
       setReportedState(tab, step.state, at: now, message: message)
       let report = try XCTUnwrap(tab.terminalBody!.agentReport)
-      XCTAssertEqual(report.message?.text, step.shows, "\(index): \(step.why)")
+      XCTAssertEqual(shownMessage(of: tab), step.shows, "\(index): \(step.why)")
       XCTAssertEqual(report.stateChangedAt, changedAt, "\(index): \(step.why)")
+    }
+  }
+
+  func testAReportIsUsedOnlyWithinTheLimitsOfWhatTheHookSends() {
+    let rejected = [
+      AgentHookReport(agent: "claude", state: "busy"),
+      AgentHookReport(agent: "", state: "done"),
+      AgentHookReport(agent: "claude\u{1B}[2J", state: "done"),
+      AgentHookReport(agent: String(repeating: "a", count: 65), state: "done"),
+      AgentHookReport(
+        agent: "claude", state: "done", sessionId: String(repeating: "a", count: 256)),
+    ]
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
+    for report in rejected { tab.terminalBody!.applyReport(report) }
+    XCTAssertEqual(tab.terminalBody!.agentSlot, .none)
+
+    let long = "\u{1B}]0;x\u{9B}2J" + String(repeating: "e\u{0301}", count: 1000)
+    tab.terminalBody!.applyReport(
+      AgentHookReport(
+        agent: "claude", state: "done", message: AgentMessage(text: long, source: "unknown")))
+    guard case .text(let message)? = tab.terminalBody!.agentReport?.message else {
+      return XCTFail("文言が無い")
+    }
+    XCTAssertTrue(message.text.hasPrefix("]0;x2J"))
+    XCTAssertEqual(message.text.unicodeScalars.count, 1000)
+    XCTAssertNil(message.source)
+
+    tab.terminalBody!.applyReport(
+      AgentHookReport(
+        agent: "claude", state: "working", completion: AgentHookReport.Completion(message: long)))
+    tab.terminalBody!.applyProgramStatus(ProgramStatus(state: .done, app: "claude-code"))
+    XCTAssertEqual(shownMessage(of: tab), message.text, "バックグラウンドの作業を残した応答")
+  }
+
+  func testTheTextOfAProgramStatusIsUsedOnlyWithinTheLimitsOfAReport() {
+    let long = "\u{1B}]0;x\u{9B}2J" + String(repeating: "e\u{0301}", count: 1000)
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
+    tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "working"))
+    for (text, used) in [
+      (long, "]0;x2J" + String(repeating: "e\u{0301}", count: 497)), ("\u{1B} \n", nil),
+    ] {
+      tab.terminalBody!.applyProgramStatus(
+        ProgramStatus(state: .blocked, app: "claude-code", message: text))
+
+      XCTAssertEqual(tab.agentState, "waiting")
+      XCTAssertEqual(shownMessage(of: tab), used)
+    }
+  }
+
+  func testAReportedTimeIsUsedOnlyFromTheEpochToItsArrival() {
+    let receivedAt = 1_000_000_000.0
+    let times: [(reported: Double?, used: Double)] = [
+      (0, 0), (receivedAt - 1, receivedAt - 1), (receivedAt, receivedAt),
+      (-1, receivedAt), (receivedAt + 1, receivedAt), (1e20, receivedAt), (-1e20, receivedAt),
+      (nil, receivedAt),
+    ]
+    for time in times {
+      let tab = WorkspaceTab.alone(cwd: "/tmp")
+      var report = AgentHookReport(agent: "claude", state: "working")
+      report.reportedAt = time.reported.map(Date.init(timeIntervalSince1970:))
+
+      tab.terminalBody?.applyReport(report, now: Date(timeIntervalSince1970: receivedAt))
+
+      XCTAssertEqual(
+        tab.terminalBody?.agentReport?.stateChangedAt, Date(timeIntervalSince1970: time.used),
+        "報告の時刻: \(String(describing: time.reported))")
     }
   }
 
@@ -124,7 +191,7 @@ extension TerminalTabTests {
     XCTAssertEqual(tab.agentState, "idle")
     XCTAssertEqual(
       tab.terminalBody!.agentSlot.session, session, "resume 用の同一性（command・sessionId）は保持")
-    XCTAssertEqual(tab.terminalBody!.agentSlot.report?.message, question, "文言は保持")
+    XCTAssertEqual(tab.terminalBody!.agentSlot.report?.message, .text(question), "文言は保持")
     XCTAssertEqual(
       tab.terminalBody!.agentSlot.report?.stateChangedAt, reportedAt, "報告以外の書き戻しは打刻を進めない")
   }

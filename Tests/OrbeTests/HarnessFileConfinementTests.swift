@@ -111,7 +111,7 @@ final class HarnessFileConfinementTests: OrbeTestCase {
 
   func testConfinementRejectsCombiningMarkSlashEscape() throws {
     let root = TestScratch.caseDir.appendingPathComponent("comb-escape", isDirectory: true)
-    let boundary = root.appendingPathComponent("roles", isDirectory: true)
+    let boundary = root.appendingPathComponent("agents", isDirectory: true)
     let accentOutside = root.appendingPathComponent("\u{0301}", isDirectory: true)
     let vsOutside = root.appendingPathComponent("\u{FE0F}", isDirectory: true)
     try FileManager.default.createDirectory(at: boundary, withIntermediateDirectories: true)

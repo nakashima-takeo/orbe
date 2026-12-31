@@ -73,6 +73,21 @@ extension DesignGallerySnapshotTests {
         makeModel: { DesignSceneFixtures.harnessInquiryPermissionModel() }
       ),
       dir: dir)
+    let permissionModels: [(name: String, makeModel: () -> HarnessStreamModel)] = [
+      ("command", { DesignSceneFixtures.harnessCommandPermissionModel() }),
+      (
+        "command_note",
+        { DesignSceneFixtures.harnessCommandPermissionModel(note: "ストリームのテストを実行する") }
+      ),
+      ("large_diff", { DesignSceneFixtures.harnessLargeDiffPermissionModel() }),
+    ]
+    for (name, makeModel) in permissionModels {
+      try writeInteractiveHarnessPair(
+        InteractiveHarnessShot(
+          name: "harness_inquiry_permission_\(name).png", size: size, focus: .dock,
+          makeModel: makeModel),
+        dir: dir)
+    }
     try renderHarnessSlashSnapshots(size: size, dir: dir)
 
     try writeInteractiveHarnessPair(
@@ -94,6 +109,7 @@ extension DesignGallerySnapshotTests {
       dir: dir)
 
     try renderHarnessLiveSnapshots(size: size, dir: dir)
+    try renderHarnessRewindSnapshots(size: size, dir: dir)
     try renderHarnessPopoverSnapshots(dir: dir)
   }
 
@@ -104,7 +120,7 @@ extension DesignGallerySnapshotTests {
         size: size,
         focus: .composer,
         makeModel: { DesignSceneFixtures.harnessLiveRunningModel() },
-        prepare: { _ = $0.composer.handleInterruptEscape() }
+        prepare: { _ = $0.composer.handleEscape(for: .interrupt) }
       ),
       dir: dir)
     try writeInteractiveHarnessPair(
@@ -130,7 +146,7 @@ extension DesignGallerySnapshotTests {
       harnessStage(DesignSceneFixtures.harnessBreadcrumbDuplicateModel()),
       size: size, name: "harness_breadcrumb_duplicate.png", dir: dir)
     try writePNG(
-      harnessStage(DesignSceneFixtures.harnessBreadcrumbDuplicateModel(longRoles: true)),
+      harnessStage(DesignSceneFixtures.harnessBreadcrumbDuplicateModel(longAgents: true)),
       size: NSSize(width: 470, height: 680), name: "harness_breadcrumb_duplicate_narrow.png",
       dir: dir)
   }
@@ -223,7 +239,7 @@ extension DesignGallerySnapshotTests {
       }
     }
     if let delegated = expanded.displayedItems.workGroups.first(where: {
-      !$0.delegatedRoles.isEmpty
+      !$0.delegatedAgents.isEmpty
     }) {
       expanded.toggleLogExpanded(delegated.id)
     }

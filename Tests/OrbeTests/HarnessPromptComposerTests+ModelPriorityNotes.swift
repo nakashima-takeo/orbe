@@ -28,7 +28,7 @@ extension HarnessPromptComposerTests {
       HarnessFallbackCandidate(kind: .agy, model: "agy-gemini-pro", note: "大規模コード読解"),
     ]
 
-    let root = try XCTUnwrap(section(.root(role: nil), chain: chain))
+    let root = try XCTUnwrap(section(.root(agent: nil), chain: chain))
     let rows = root.body.split(separator: "\n").filter { $0.first?.isNumber == true }
     XCTAssertEqual(rows.count, chain.count, "メモの無い候補も順位に含める")
     for (index, (row, candidate)) in zip(rows, chain).enumerated() {
@@ -40,10 +40,10 @@ extension HarnessPromptComposerTests {
         "メモはその候補の行だけに示す")
     }
 
-    XCTAssertEqual(try section(.child(role: nil, canSpawnAgent: true), chain: chain), root)
+    XCTAssertEqual(try section(.child(agent: nil, canSpawnAgent: true), chain: chain), root)
     XCTAssertNil(
-      try section(.child(role: nil, canSpawnAgent: false), chain: chain), "子を起動できない会話へ送らない")
+      try section(.child(agent: nil, canSpawnAgent: false), chain: chain), "子を起動できない会話へ送らない")
     XCTAssertNil(
-      try section(.root(role: nil), chain: [chain[1]]), "メモが 1 件も無ければ節を出さない")
+      try section(.root(agent: nil), chain: [chain[1]]), "メモが 1 件も無ければ節を出さない")
   }
 }

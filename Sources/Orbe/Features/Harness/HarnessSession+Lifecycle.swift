@@ -67,6 +67,7 @@ extension HarnessSession {
     let approvalPolicy: HarnessApprovalPolicy
     let approvalPolicyRevision: UInt64
     let excludedMCPServers: [HarnessExcludedMCPServer]
+    let mcpConnectionNames: HarnessMCPConnectionNames
   }
 
   struct EstablishedConnection {
@@ -149,7 +150,7 @@ extension HarnessSession {
     token: UInt64,
     modelOverride: String?
   ) throws -> PreparedConnection {
-    let roleDef = try resolveRoleForConnect(host: host, resumed: resumed)
+    let agentDef = try resolveAgentForConnect(host: host, resumed: resumed)
     let exposure = host.makeToolExposure(for: self, token: token)
     let server = try HarnessMCPServer(
       exposure: exposure,
@@ -157,7 +158,7 @@ extension HarnessSession {
     )
     let basePrompt = host.contextProvider.composeSystemPrompt(
       kind: kind,
-      session: .forSession(isRoot: isRoot, role: roleDef, canSpawnAgent: canSpawnChildByDepth))
+      session: .forSession(isRoot: isRoot, agent: agentDef, canSpawnAgent: canSpawnChildByDepth))
     let systemPrompt = Self.systemPrompt(
       basePrompt, handoffBlock: resumed ? nil : host.lastHandoffBlock(for: self))
     let mcp = Self.resolveMCPServers(host: host, harnessServer: server, command: command)
@@ -188,7 +189,9 @@ extension HarnessSession {
           ? .reconnect(model: currentModel, effort: desiredEffort) : .newSession(initialEffort)),
       preferredApprovalModes: kind.preferredACPModes(for: approvalPolicy),
       fallbackApprovalModes: fallbackApprovalModes,
-      resumeSessionId: agentSessionId,
+      opening: agentSessionId.map {
+        transcript.committed.opening(ofSaved: $0, kind: kind)
+      } ?? .new,
       deliveryQueue: .main,
       timing: host.processTiming,
       processRecorder: host.processRecorder
@@ -196,7 +199,7 @@ extension HarnessSession {
     return PreparedConnection(
       server: server, options: options,
       approvalPolicy: approvalPolicy, approvalPolicyRevision: approvalPolicyRevision,
-      excludedMCPServers: mcp.excluded
+      excludedMCPServers: mcp.excluded, mcpConnectionNames: mcp.connectionNames
     )
   }
 
@@ -211,26 +214,26 @@ extension HarnessSession {
       searchPATH: command.environment?["PATH"])
     return HarnessResolvedMCPServers(
       servers: [harnessServer.mcpServerSpec] + [control].compactMap { $0 } + external.servers,
-      excluded: external.excluded)
+      excluded: external.excluded, connectionNames: external.connectionNames)
   }
 
-  func resolveRoleForConnect(
+  func resolveAgentForConnect(
     host: HarnessSessionHost,
     resumed: Bool
-  ) throws -> HarnessRoleDefinition? {
-    guard let identity = roleIdentity else { return nil }
-    if !resumed, let snapshot = initialRoleDefinition {
+  ) throws -> HarnessAgentDefinition? {
+    guard let identity = agentIdentity else { return nil }
+    if !resumed, let snapshot = initialAgentDefinition {
       return snapshot
     }
-    switch host.contextProvider.resolveRoleForResume(identity) {
+    switch host.contextProvider.resolveAgentForResume(identity) {
     case .available(let definition) where definition.identity == identity:
       return definition
     case .available:
-      throw HarnessHubError.roleUnavailable(
-        "役割「\(identity.name)」（\(identity.source.rawValue)）の所属層または名称が一致しません。"
+      throw HarnessHubError.agentUnavailable(
+        "エージェント「\(identity.name)」（\(identity.source.rawValue)）の所属層または名称が一致しません。"
       )
     case .unavailable(let reason):
-      throw HarnessHubError.roleUnavailable(reason)
+      throw HarnessHubError.agentUnavailable(reason)
     }
   }
 
@@ -259,8 +262,9 @@ extension HarnessSession {
     resumed: Bool,
     host: HarnessSessionHost
   ) {
-    initialRoleDefinition = nil
+    initialAgentDefinition = nil
     connection = conn
+    mcpConnectionNames = prepared.mcpConnectionNames
     agentSessionId = conn.sessionId
     let choice = conn.modelChoice()
     latestModelChoice = choice
@@ -283,10 +287,10 @@ extension HarnessSession {
 
     let connectedEntry = HarnessConnectedEntry(
       resumed: resumed,
-      agent: conn.info.name,
+      acpAgent: conn.info.name,
       version: conn.info.version,
-      role: role,
-      roleSource: roleSource,
+      agent: agent,
+      agentSource: agentSource,
       systemPromptDelivery: conn.info.systemPromptDelivery,
       tools: prepared.server.exposedToolNames,
       model: currentModel,

@@ -34,10 +34,11 @@ extension HarnessPalettesTests {
     let window = OrbeWindowFake()
     window.isKey = true
     let wc = WindowController(window: window)
-    let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: dir.path, selects: true))
-    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let opened = try XCTUnwrap(
+      wc.session.openHarnessTab(workspaceIndex: 0, cwd: dir.path, selects: true))
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(tab.harnessBody)
-    let stream = try XCTUnwrap(body.hostView.streamModel)
+    let stream = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
     body.cancelResumeTask()
     let provider = contextProvider ?? StubHarnessContextProvider()
     let hub = try Support.awaitMain {
@@ -58,7 +59,7 @@ extension HarnessPalettesTests {
     let (wc, tab, body, stream) = (env.wc, env.tab, env.body, env.stream)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     wc.showHarnessUsagePopover(for: tab)
@@ -81,7 +82,7 @@ extension HarnessPalettesTests {
         closure: nil,
         sessions: [
           HarnessSavedSession(
-            id: "s1", seq: 1, kind: .codex, parentId: nil, role: nil, roleSource: nil,
+            id: "s1", seq: 1, kind: .codex, parentId: nil, agent: nil, agentSource: nil,
             model: "gpt-5.4", agentSessionId: "a1", entries: [])
         ]))
     wc.showHarnessUsagePopover(for: tab)
@@ -106,7 +107,7 @@ extension HarnessPalettesTests {
     defer {
       gate.release()
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let composer = try XCTUnwrap(env.stream.focusCoordinator.composerTextView)

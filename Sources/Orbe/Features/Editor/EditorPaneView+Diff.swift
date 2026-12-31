@@ -51,7 +51,7 @@ extension EditorPaneView {
   }
 
   func syncHeldDiffListBeforePresent(_ list: EditorDiffList) {
-    guard let session = group?.editor,
+    guard let session = faces?.editor,
       let held = DiffSlot.allCases.compactMap({ session.heldDiffList(in: $0) }).first(where: {
         $0.list === list
       })
@@ -159,7 +159,7 @@ extension EditorPaneView {
   }
 
   private var emptyScreen: EditorEmptyView.Screen {
-    group?.editor.screen == .changes ? .changes : .files
+    faces?.editor.screen == .changes ? .changes : .files
   }
 
   func openDiff(_ key: EditorDiff.Key) throws {
@@ -167,8 +167,8 @@ extension EditorPaneView {
   }
 
   func openDiff(_ key: EditorDiff.Key, returnTo target: EditorSession.DiffReturn) throws {
-    guard let group else { return }
-    try group.editor.openDiff(key, returnTo: target)
+    guard let faces else { return }
+    try faces.editor.openDiff(key, returnTo: target)
     revealRow(of: key)
     if diffAwaitingRow != nil {
       switch key.kind {
@@ -187,8 +187,8 @@ extension EditorPaneView {
   }
 
   func showScmList(_ id: DiffListID) throws {
-    guard let group else { return }
-    let session = group.editor
+    guard let faces else { return }
+    let session = faces.editor
     guard ScmBodyRules.canShow(id, in: scm.changes) else {
       session.closeDiff(in: id.slot)
       return
@@ -260,8 +260,8 @@ extension EditorPaneView {
 
   func reconcileWithLists() {
     advanceListFocusHold()
-    guard let group else { return }
-    let session = group.editor
+    guard let faces else { return }
+    let session = faces.editor
     if hasPullRequestAnswer {
       let switched = pullRequest.consumePullRequestSwitch()
       let stale = session.pullRequestState.map { $0 !== pullRequest.state } ?? false

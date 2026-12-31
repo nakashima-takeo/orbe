@@ -21,6 +21,43 @@ extension HarnessTabBody {
   }
 
   @MainActor
+  var firstInputToResend: HarnessHumanInput? {
+    guard let failed = failedFirstInput,
+      HarnessSlashCommandParser.parseModelCommand(failed.text) == nil, !isBeingEdited(failed)
+    else { return nil }
+    if let seq = failed.stashSeq, stash.item(seq: seq)?.text != failed.text { return nil }
+    return failed
+  }
+
+  func setPendingFirstInput(_ input: HarnessHumanInput) {
+    let isBlank = input.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    pendingFirstInput = isBlank ? nil : input
+  }
+
+  func takePendingFirstInput() -> HarnessHumanInput? {
+    defer { pendingFirstInput = nil }
+    return pendingFirstInput
+  }
+
+  @MainActor
+  @discardableResult
+  func recoverPendingFirstInputLocked() -> HarnessHumanInput? {
+    guard let unsent = takePendingFirstInput() else { return nil }
+    guard unsent.origin == .composer, !acceptUnsentFirstInput(unsent.text) else { return unsent }
+    return stash.add(unsent.text).map(HarnessHumanInput.stash)
+  }
+
+  @MainActor
+  func applyConnectFailureLocked(
+    binding failureBinding: HarnessTabBinding,
+    recoverUnsentFirstInput: Bool
+  ) {
+    let recovered = recoverUnsentFirstInput ? recoverPendingFirstInputLocked() : nil
+    binding = failureBinding
+    if let recovered, draftConfig != nil, connectFailure != nil { failedFirstInput = recovered }
+  }
+
+  @MainActor
   func failFreshConnectImmediately(
     draft: HarnessDraftConfig,
     environment: HarnessDraftEnvironment,
@@ -37,6 +74,19 @@ extension HarnessTabBody {
           recoverUnsentFirstInput: true)
       }
       recomputeProjection()
+    }
+  }
+
+  @MainActor
+  func failSavedConnectImmediately(
+    _ saved: HarnessSavedConversation, failure: HarnessConnectFailure
+  ) {
+    guard !isClosed else { return }
+    batchProjection {
+      batchBodyChange {
+        resetConnectionLocked()
+        applySavedConversation(saved, failure: failure)
+      }
     }
   }
 

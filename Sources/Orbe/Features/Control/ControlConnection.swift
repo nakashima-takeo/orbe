@@ -1,10 +1,12 @@
 import Darwin
 import Foundation
+import OrbeRemoteWire
 
-final class Connection: Hashable {
+final class Connection {
   private static let maxLineBytes = 8 << 20
   private static let maxOutBytes = 8 << 20
 
+  var peer: ControlPeer
   private let fd: Int32
   private weak var server: ControlServer?
   private let queue: DispatchQueue
@@ -14,6 +16,7 @@ final class Connection: Hashable {
   private var framer = LineFramer(maxLineBytes: Connection.maxLineBytes)
   private var outBuffer = Data()
   private var outStart = 0
+  private var receivedBytes = 0
   private var closed = false
 
   private struct PendingWait {
@@ -23,9 +26,18 @@ final class Connection: Hashable {
   }
   private var pending: [PendingWait] = []
   private var waitGen = 0
+  private var tasks: [UUID: Task<Void, Never>] = [:]
 
-  init(fd: Int32, server: ControlServer, queue: DispatchQueue) {
+  private struct WatchedState {
+    var sent: RemoteState
+    var latest: RemoteState
+  }
+  var isWatchingState = false
+  private var watchedState: WatchedState?
+
+  init(fd: Int32, peer: ControlPeer, server: ControlServer, queue: DispatchQueue) {
     self.fd = fd
+    self.peer = peer
     self.server = server
     self.queue = queue
   }
@@ -52,9 +64,12 @@ final class Connection: Hashable {
     outBuffer.removeAll(keepingCapacity: false)
     outStart = 0
     pending.removeAll()
+    tasks.values.forEach { $0.cancel() }
+    tasks.removeAll()
+    watchedState = nil
   }
 
-  private func disconnect() {
+  func disconnect() {
     server?.remove(self)
     close()
   }
@@ -64,6 +79,11 @@ final class Connection: Hashable {
     while true {
       let n = read(fd, &tmp, tmp.count)
       if n > 0 {
+        receivedBytes += n
+        if let limit = peer.receiveLimit, receivedBytes > limit {
+          disconnect()
+          return
+        }
         switch framer.feed(Data(tmp[0..<n])) {
         case .overflow:
           disconnect()
@@ -100,6 +120,17 @@ final class Connection: Hashable {
     case .failure(let err): msg["error"] = ["code": err.code, "message": err.message]
     }
     write(msg)
+  }
+
+  func answer(id: Any?, _ body: @escaping @MainActor () async -> Result<Any, ControlError>) {
+    let key = UUID()
+    tasks[key] = Task { @MainActor in
+      let result = await body()
+      self.queue.async {
+        self.tasks[key] = nil
+        self.respond(id: id, result: result)
+      }
+    }
   }
 
   func waitForEvent(id: Any?, purpose: WaitPurpose, after: Int?, timeoutMs: Int) {
@@ -142,10 +173,34 @@ final class Connection: Hashable {
     }
   }
 
+  func startWatching(id: Any?, from state: RemoteState) {
+    watchedState = WatchedState(sent: state, latest: state)
+    respond(id: id, result: ControlServer.object(state))
+  }
+
+  func publish(_ state: RemoteState) {
+    guard watchedState != nil else { return }
+    watchedState?.latest = state
+    sendStateChange()
+  }
+
+  private func sendStateChange() {
+    guard outBuffer.isEmpty, let watched = watchedState,
+      let change = watched.latest.change(from: watched.sent),
+      let line = try? JSONEncoder().encode(StateChangedNotification(params: change))
+    else { return }
+    watchedState?.sent = watched.latest
+    write(line: line)
+  }
+
   private func write(_ obj: [String: Any]) {
+    guard let line = try? JSONSerialization.data(withJSONObject: obj) else { return }
+    write(line: line)
+  }
+
+  private func write(line: Data) {
     guard !closed else { return }
-    guard var data = try? JSONSerialization.data(withJSONObject: obj) else { return }
-    data.append(0x0A)
+    let data = line + [0x0A]
     if outBuffer.count - outStart + data.count > Connection.maxOutBytes {
       disconnect()
       return
@@ -179,6 +234,7 @@ final class Connection: Hashable {
     outBuffer.removeAll(keepingCapacity: false)
     outStart = 0
     suspendWriteSource()
+    sendStateChange()
   }
 
   private func resumeWriteSource() {
@@ -199,7 +255,4 @@ final class Connection: Hashable {
       writeSourceActive = false
     }
   }
-
-  static func == (lhs: Connection, rhs: Connection) -> Bool { lhs === rhs }
-  func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
 }

@@ -4,7 +4,11 @@ let harnessUsageLines = [
   "orb harness status [--workspace <id|current>] [--dir <absPath>] [--json]",
   "orb harness plugin list [--workspace <id|current>] [--dir <absPath>] [--json]",
   "orb harness plugin enable|disable|unset <plugin> [--workspace <id|current>] [--json]",
-  "orb harness role list [--workspace <id|current>] [--dir <absPath>] [--json]",
+  "orb harness plugin register <absPath|owner/repo|url> [--plugin <name>]... [--auto-update] [--json]",
+  "orb harness plugin update <plugin> [--json]",
+  "orb harness plugin auto-update <plugin> <on|off> [--json]",
+  "orb harness plugin unregister <plugin> [--json]",
+  "orb harness agent list [--workspace <id|current>] [--dir <absPath>] [--json]",
   "orb harness priority list [--json]",
   "orb harness priority set <cli>:<model>... [--json]",
   "orb harness priority set (--file <path> | --stdin) [--json]",
@@ -15,7 +19,7 @@ let harnessUsageLines = [
 ]
 
 let harnessUsage = """
-  orb harness — harness plugins, roles, fallback priority and repository trust
+  orb harness — harness plugins, agents, fallback priority and repository trust
 
   USAGE:
   \(usageBlock(harnessUsageLines))
@@ -25,10 +29,20 @@ let harnessUsage = """
   --dir <absPath> selects the directory used to find the repository; it must
   be an existing directory given as an absolute path (default: the root
   directory of the workspace). The two flags are independent.
-  status prints the whole catalog: plugins, standalone skills / roles / MCP
-  servers / hooks, diagnostics, MCP name collisions and repository trust.
+  status prints the whole catalog: plugins, standalone skills / agents / MCP
+  servers / hooks, diagnostics and repository trust.
   plugin enable / disable write an explicit state; unset removes the workspace
   override (with --workspace) or restores the global default (enabled).
+  plugin register adds a plugin to the user layer. An absolute path registers a
+  local folder in place; owner/repo or a URL fetches from GitHub over https or
+  SSH and keeps the fetched commit. A GitHub URL may contain /tree/<ref>/<path>.
+  When the repository is a marketplace with several plugins, nothing is
+  registered and stderr lists them: pass --plugin once for each one to register.
+  --auto-update updates the plugin at launch and every hour; updated hooks and
+  MCP servers then run without confirmation. update fetches the latest commit
+  now. Stopping register before it finishes cancels the registration; an update
+  continues in Orbe. unregister removes the registration; a local folder is
+  kept.
   priority is the model fallback order shared by the whole app: list prints
   <rank> <cli> <model> <note>, set replaces the order and unset clears it.
   Candidates are <cli>:<model> with cli one of claude, codex, agy. set --file /
@@ -36,6 +50,13 @@ let harnessUsage = """
   <cli>:<model> have no usage note. note writes or clears the usage note of one
   candidate. The note is a single line of at most 200 Unicode scalars. Agents
   with the Agent tool read it when they choose a model for a child agent.
+  plugin list ends each row with element counts, diag:N (errors and warnings)
+  and notes:N (items that Orbe does not load, with no action needed), then the
+  source: local:<path>, github:<repository>@<commit> auto:<on|off>, or - for a
+  plugin of the repository. <repository> is owner/repo, preceded by the host
+  unless it is github.com. failed:<reason> follows while the last check or
+  update has failed. An MCP server in the state skipped is defined correctly
+  but not launched by Orbe.
   plugin list also shows settings stored for plugins that the catalog does not
   contain: orphaned (not found in the user layer or in the repository of the
   selected directory) or unknown (loading was incomplete). Settings apply by
@@ -54,7 +75,7 @@ func runHarness(_ args: [String]) -> Never {
     args, "harness",
     [
       "status": { harnessRead($0, method: "harness_status", render: printHarnessStatus) },
-      "plugin": runHarnessPlugin, "role": runHarnessRole, "priority": runHarnessPriority,
+      "plugin": runHarnessPlugin, "agent": runHarnessAgent, "priority": runHarnessPriority,
       "trust": runHarnessTrust,
     ], harnessUsage)
 }
@@ -67,13 +88,15 @@ private func runHarnessPlugin(_ args: [String]) -> Never {
       "enable": { harnessPluginSet($0, action: "enable", enabled: true) },
       "disable": { harnessPluginSet($0, action: "disable", enabled: false) },
       "unset": { harnessPluginSet($0, action: "unset", enabled: NSNull()) },
+      "register": harnessPluginRegister, "update": harnessPluginUpdate,
+      "auto-update": harnessPluginAutoUpdate, "unregister": harnessPluginUnregister,
     ], harnessUsage)
 }
 
-private func runHarnessRole(_ args: [String]) -> Never {
+private func runHarnessAgent(_ args: [String]) -> Never {
   commandGroup(
-    args, "harness role",
-    ["list": { harnessRead($0, method: "harness_role_list", render: printHarnessRoleList) }],
+    args, "harness agent",
+    ["list": { harnessRead($0, method: "harness_agent_list", render: printHarnessAgentList) }],
     harnessUsage)
 }
 
@@ -100,7 +123,7 @@ private func harnessScopeParams(_ workspace: String?) -> [String: Any] {
   return ["scope": "workspace", "workspaceId": resolveWorkspaceId(workspace)]
 }
 
-private func harnessRespond(_ result: Any, _ render: ([String: Any]) -> Void) -> Never {
+func harnessRespond(_ result: Any, _ render: ([String: Any]) -> Void) -> Never {
   if wantJSON {
     printJSON(result)
   } else {

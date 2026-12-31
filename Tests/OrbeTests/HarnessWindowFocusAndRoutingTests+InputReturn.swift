@@ -6,12 +6,12 @@ import XCTest
 
 extension HarnessWindowFocusAndRoutingTests {
   func testTypingAndPasteReturnFocusToComposerFromHostAndReadOnlyText() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, window, stream) = (env.wc, env.window, env.stream)
-    let host = env.body.hostView
+    let host = env.host
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     pumpMain(
       until: {
@@ -56,12 +56,12 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   func testTypingAndPasteDoNotReturnToUneditableComposer() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, window, stream) = (env.wc, env.window, env.stream)
-    let host = env.body.hostView
+    let host = env.host
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     env.body.binding = .failed(
       "crashed", snapshot: HarnessConversationSnapshot(cwd: env.hub.cwd, sessions: []))
@@ -85,11 +85,11 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   func testComposerKeepsPageKeysOnlyWhileItOverflows() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, window, stream) = (env.wc, env.window, env.stream)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     pumpMain(
       until: {
@@ -123,11 +123,11 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   func testInquiryOtherFieldKeepsPageKeysOnlyWhileItOverflows() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, window, stream) = (env.wc, env.window, env.stream)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     env.hub.submitHuman(try makeSingleChoiceAskLine())
     pumpMain(until: { stream.inquiries.count == 1 }, timeout: Support.timeout)
@@ -147,11 +147,11 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   func testInquiryDockKeepsFocusForTypingPasteAndScrollKeys() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, window, stream) = (env.wc, env.window, env.stream)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     env.hub.submitHuman("!permission keyboard-scroll")
     _ = try Support.waitForPermission(in: env.hub, title: "keyboard-scroll", sessionId: "s1")
@@ -164,9 +164,9 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertFalse(window.performKeyEquivalent(with: .key("v")))
     XCTAssertTrue(window.firstResponder === dock)
 
-    window.makeFirstResponder(env.body.hostView)
+    window.makeFirstResponder(env.host)
     deliverKeyDown(.key("a", []), to: window)
-    XCTAssertTrue(window.firstResponder === env.body.hostView, "畳まれた入力欄は展開しない")
+    XCTAssertTrue(window.firstResponder === env.host, "畳まれた入力欄は展開しない")
     XCTAssertFalse(stream.showsComposerInput)
     XCTAssertEqual(stream.composer.draft, "")
 
@@ -180,12 +180,12 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   func testTypingAndPasteDoNotReturnToComposerWhileInquiryIsPending() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, window, stream) = (env.wc, env.window, env.stream)
-    let host = env.body.hostView
+    let host = env.host
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let composer = try awaitMountedComposer(stream: stream, window: window)
     window.makeFirstResponder(composer)

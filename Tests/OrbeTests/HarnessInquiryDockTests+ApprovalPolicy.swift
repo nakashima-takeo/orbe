@@ -97,7 +97,7 @@ extension HarnessInquiryDockTests {
     }
     let body = HarnessTabBody(
       conversationId: try XCTUnwrap(UUID(uuidString: hub.conversationId)),
-      cwd: hub.cwd, hostView: HarnessTabHostView(), binding: .fresh())
+      cwd: hub.cwd, binding: .fresh())
     let stream = HarnessStreamModel(body: body, localization: LocalizationStore(language: language))
     body.onChange = { [weak stream] change in
       MainActor.assumeIsolated { stream?.handleBodyChange(change) }
@@ -169,8 +169,7 @@ extension HarnessInquiryDockTests {
       id: "p-empty", sessionId: "s1",
       kind: .permission(
         .init(
-          toolCallId: "t1", title: "empty", kind: nil, options: [], content: [],
-          contentTruncated: false, rawInput: nil, rawInputTruncated: false)))
+          toolCallId: "t1", title: "empty", options: [])))
     let question = HarnessInquiry(
       id: "q-1", sessionId: "s1",
       kind: .question(questions: [
@@ -182,9 +181,8 @@ extension HarnessInquiryDockTests {
       id: "p-valid", sessionId: "s1",
       kind: .permission(
         .init(
-          toolCallId: "t2", title: "run", kind: nil,
-          options: [.init(optionId: "allow", name: "Allow", kind: .allowOnce)],
-          content: [], contentTruncated: false, rawInput: nil, rawInputTruncated: false)))
+          toolCallId: "t2", title: "run",
+          options: [.init(optionId: "allow", name: "Allow", kind: .allowOnce)])))
 
     let afterGuard = ProcessInfo.processInfo.systemUptime + 1.0
     for (inquiry, policy, label) in [

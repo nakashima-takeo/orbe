@@ -11,21 +11,21 @@ final class EditorSearchTests: OrbeTestCase {
   let style = EditorStyle.make()
 
   struct Hosted {
-    let tab: WorkspaceTab
+    let tab: LoneTab
     let pane: EditorPaneView
     let document: EditorDocument
     let window: NSWindow
   }
 
   func host(_ text: String, name: String = "s.txt", wraps: Bool = true) throws -> Hosted {
-    let tab = WorkspaceTab.alone(
+    let tab = LoneTab(
       cwd: TestScratch.caseDir.path,
       editorSurfaces: EditorSurfaces(
         queriesRoot: nil, style: wraps ? EditorStyle.make : EditorStyle.unwrapped))
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let window = hostEditor(tab, width: 700)
     window.appearance = NSAppearance(named: .darkAqua)
-    let document = try tab.group.editor.open(try caseFile(name, text), as: .pinned)
+    let document = try tab.faces.editor.open(try caseFile(name, text), as: .pinned)
     pane.layoutSubtreeIfNeeded()
     window.makeFirstResponder(document.surface.placeView)
     pumpMain(until: { document.surface.viewport.visibleLines > 0 }, "viewport が出る")
@@ -269,7 +269,7 @@ final class EditorSearchTests: OrbeTestCase {
     catchUp(pane)
     XCTAssertEqual(pane.search.matches.count, 2)
 
-    let other = try hosted.tab.group.editor.open(try caseFile("t.txt", "one\n"), as: .pinned)
+    let other = try hosted.tab.faces.editor.open(try caseFile("t.txt", "one\n"), as: .pinned)
     catchUp(pane)
     XCTAssertTrue(pane.search.document === other)
     XCTAssertEqual(pane.search.matches.count, 1, "新しい文書の一致")
@@ -277,10 +277,10 @@ final class EditorSearchTests: OrbeTestCase {
     pumpMain(until: { seen().last?.1 == 1 }, "件数")
     XCTAssertNotNil(pane.findField.model, "欄は残る")
 
-    hosted.tab.group.editor.close(other)
+    hosted.tab.faces.editor.close(other)
     catchUp(pane)
     XCTAssertEqual(pane.search.matches.count, 2, "戻れば元の文書の一致")
-    hosted.tab.group.editor.close(hosted.document)
+    hosted.tab.faces.editor.close(hosted.document)
     XCTAssertNil(pane.findField.model, "文書が無くなれば欄は閉じる")
   }
 }

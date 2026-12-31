@@ -122,14 +122,14 @@ extension EditorDiffListPullRequestTests {
 
   func testEditorDiffListPropagatesWatchingDeduplicatesStopsOnCloseAndWiresRedraw() throws {
     let lead = StubDiffLead()
-    let surfaces = scene.group.editor.surfaces
+    let surfaces = scene.faces.editor.surfaces
     let sampleKey = try key("README.md")
     let custom = try EditorDiffList(
       shape: .files, lead: lead, files: [sampleKey], surfaces: surfaces,
-      documentStack: { self.scene.group.editor.documentStack(of: $0) },
+      documentStack: { self.scene.faces.editor.documentStack(of: $0) },
       makeDiff: { id in
         try EditorDiff(
-          id: id, documents: self.scene.group.editor.diffSideDocuments, surfaces: surfaces)
+          id: id, documents: self.scene.faces.editor.diffSideDocuments, surfaces: surfaces)
       })
     defer { custom.close() }
     let stack = try XCTUnwrap(custom.stack as? MetalSurfaceStack)

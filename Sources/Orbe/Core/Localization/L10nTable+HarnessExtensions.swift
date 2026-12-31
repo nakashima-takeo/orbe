@@ -3,7 +3,7 @@ import Foundation
 extension L10n {
   static let harnessExtensionsTable: [L10nKey: (ja: String, en: String)] =
     commonTable.merging(repositoryTrustTable) { a, _ in a }.merging(pluginsTable) { a, _ in a }
-    .merging(standaloneTable) { a, _ in a }
+    .merging(standaloneTable) { a, _ in a }.merging(pluginRegistrationTable) { a, _ in a }
 
   private static let commonTable: [L10nKey: (ja: String, en: String)] = [
     .settingsHarnessRepoTrustLabel: ("リポジトリの信頼", "Repository Trust"),
@@ -16,7 +16,7 @@ extension L10n {
     .settingsHarnessExtCountPlugins: ("プラグイン %lld", "Plugins %lld"),
     .settingsHarnessExtCountStandalone: ("単発 %lld", "Standalone %lld"),
     .settingsHarnessExtCountSkills: ("スキル %lld", "Skills %lld"),
-    .settingsHarnessExtCountRoles: ("役割 %lld", "Roles %lld"),
+    .settingsHarnessExtCountAgents: ("エージェント %lld", "Agents %lld"),
     .settingsHarnessExtCountMcp: ("MCP サーバー %lld", "MCP servers %lld"),
     .settingsHarnessExtCountHooks: ("フック %lld", "Hooks %lld"),
     .settingsHarnessExtCountDiagnostics: ("診断 %lld", "Diagnostics %lld"),
@@ -33,7 +33,11 @@ extension L10n {
     .settingsHarnessExtShowInstructions: ("指示を表示", "Show instructions"),
     .settingsHarnessExtHideInstructions: ("指示を隠す", "Hide instructions"),
     .settingsHarnessExtInvalidBadge: ("異常", "Invalid"),
-    .settingsHarnessExtCollisionBadge: ("衝突中", "Collision"),
+    .settingsHarnessExtSkippedBadge: ("起動対象外", "Not launched"),
+    .settingsHarnessExtMcpConnectedName: (
+      "同じ名前の別の定義があるため、「%@」として接続します。",
+      "Connected as \"%@\" because another definition uses the same name."
+    ),
     .settingsHarnessExtReplacesUser: ("ユーザー層を置換", "Replaces user layer"),
     .settingsHarnessExtPackageUnreadable: (
       "定義エラーのため同梱要素を読み込めませんでした。診断を確認してください。",
@@ -58,6 +62,7 @@ extension L10n {
     .settingsHarnessExtMetaTerms: ("利用規約", "Terms of service"),
     .settingsHarnessExtMetaKeywords: ("キーワード", "Keywords"),
     .settingsHarnessExtSecDiagnostics: ("診断", "Diagnostics"),
+    .settingsHarnessExtSecUnsupported: ("未対応の要素", "Unsupported Components"),
   ]
 
   private static let repositoryTrustTable: [L10nKey: (ja: String, en: String)] = [
@@ -129,14 +134,9 @@ extension L10n {
   private static let pluginsTable: [L10nKey: (ja: String, en: String)] = [
     .settingsHarnessPluginsBreadcrumb: ("‹ プラグイン", "‹ Plugins"),
     .settingsHarnessPluginsPlaceholder: ("プラグインを絞り込み", "Filter plugins"),
-    .settingsHarnessPluginsListHint: ("↵ 詳細   ←/esc 戻る", "↵ Details   ←/esc Back"),
     .settingsHarnessPluginsUntrustedGuide: (
       "未信頼リポジトリのプラグイン %lld 件 · 確認して信頼",
       "Untrusted repository plugins: %lld · Review and trust"
-    ),
-    .settingsHarnessPluginsCollisionNote: (
-      "MCP サーバー名の衝突 %lld 件（衝突した定義は接続しません）",
-      "MCP server name collisions: %lld (colliding definitions are not connected)"
     ),
     .settingsHarnessPluginsLayerDiagNote: (
       "プラグイン一覧の読み込みの診断 %lld 件", "Plugin list load diagnostics: %lld"
@@ -168,6 +168,10 @@ extension L10n {
     .settingsHarnessPluginDetailWsEffective: ("（この WS では %@）", "(%@ in this WS)"),
     .settingsHarnessPluginDetailHint: (
       "↵ 切替   ⌫ 継承に戻す   ←/esc 戻る", "↵ Toggle   ⌫ Revert to inherited   ←/esc Back"
+    ),
+    .settingsHarnessPluginDetailHintSource: (
+      "↵ 切替/実行   ⌫ 継承に戻す   ←/esc 戻る",
+      "↵ Toggle/Run   ⌫ Revert to inherited   ←/esc Back"
     ),
     .settingsHarnessPluginDetailHintBack: ("←/esc 戻る", "←/esc Back"),
     .settingsHarnessPluginInfoTitle: ("プラグイン情報", "Plugin"),

@@ -16,7 +16,7 @@ extension WindowControllerClosedAgentsTests {
     try withFullDisk(in: harnessConversationsFolder()) {
       try hub(of: tab).submitHuman("!say second")
       pumpMain(until: { (try? messages(of: tab).count) == 2 }, "返答が届かない")
-      wc.closeTab(tab, origin: .gesture)
+      wc.closeTab(tab)
       pumpMain(until: { !wc.hasAnyLiveHarnessEntries }, "会話が終わらない")
 
       XCTAssertEqual(
@@ -29,7 +29,7 @@ extension WindowControllerClosedAgentsTests {
         try hub(of: restored).entries(forSession: "s1")
           .contains { if case .cancelled = $0 { true } else { false } },
         "終わった会話を、中断されたものとして開いている")
-      wc.closeTab(restored, origin: .gesture)
+      wc.closeTab(restored)
       pumpMain(until: { !wc.hasAnyLiveHarnessEntries }, "会話が終わらない")
     }
     finish(wc)
@@ -49,12 +49,12 @@ extension WindowControllerClosedAgentsTests {
     pumpMain(until: { !wc.hasAnyLiveHarnessEntries }, "会話が終わらない")
 
     try withFullDisk(in: harnessConversationsFolder()) {
-      wc.closeTab(tab, origin: .gesture)
+      wc.closeTab(tab)
 
       XCTAssertNil(try XCTUnwrap(written(id, by: wc)).closure, "前提: 書けていない")
       wc.showClosedAgentsPalette()
       XCTAssertEqual(
-        wc.model.closedAgentsPalette?.items.map(\.anchorKey), ["harness:\(id.uuidString)"])
+        wc.model.closedAgentsPalette?.rows.map(\.item.anchorKey), ["harness:\(id.uuidString)"])
     }
     finish(wc)
 
@@ -72,16 +72,16 @@ extension WindowControllerClosedAgentsTests {
 
   private func finish(_ wc: WindowController) {
     Support.shutdownAll(wc.harnessHubRegistry)
-    wc.finalizeHarnessForTermination()
+    wc.session.finalizeHarnessForTermination()
   }
 
   private func openConversation(
     in wc: WindowController, saying text: String
   ) throws -> (WorkspaceTab, UUID) {
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(
+      wc.session.launchHarnessTab(
         workspaceIndex: 0, cwd: TestScratch.caseDir.path, firstInput: "!say \(text)"))
-    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     pumpMain(until: { (try? messages(of: tab)) == [text] }, "返答が届かない")
     return (tab, try XCTUnwrap(tab.harnessBody).conversationId)
   }
@@ -89,7 +89,7 @@ extension WindowControllerClosedAgentsTests {
   private func restore(_ id: UUID, in wc: WindowController) throws -> WorkspaceTab {
     wc.showClosedAgentsPalette()
     let palette = try XCTUnwrap(wc.model.closedAgentsPalette)
-    XCTAssertEqual(palette.items.map(\.anchorKey), ["harness:\(id.uuidString)"])
+    XCTAssertEqual(palette.rows.map(\.item.anchorKey), ["harness:\(id.uuidString)"])
     palette.activate()
     let tab = try XCTUnwrap(wc.current.tabs.first { $0.harnessBody?.conversationId == id })
     pumpMain(until: { (try? hub(of: tab)) != nil }, "会話が開かない")

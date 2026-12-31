@@ -118,7 +118,7 @@ final class HarnessSettingsPaletteCardTests: PaletteCardWindowTestCase {
     let previewCtrl = try XCTUnwrap(
       settings.activeSubpalette as? HarnessPromptPreviewSubpaletteController)
     send(kTab, "\t", to: window)
-    XCTAssertEqual(previewCtrl.previewModel.activeAgent, .codex)
+    XCTAssertEqual(previewCtrl.previewModel.activeCLI, .codex)
     send(kLeft, "\u{F702}", to: window)
     XCTAssertNil(settings.activeSubpalette)
   }

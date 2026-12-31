@@ -14,7 +14,7 @@ extension HarnessStreamEntryMapper {
     let log: HarnessStreamLogItem
     let isAuxiliary: Bool
     let isFailed: Bool
-    var delegatedRole: String?
+    var delegatedAgent: String?
 
     var startSubIndex: Int? {
       if case .entrySub(_, let subIndex) = key { return subIndex }
@@ -41,12 +41,6 @@ extension HarnessStreamEntryMapper {
     mutating func append(_ step: RawWorkStep) {
       rawSteps.append(step)
       if !step.isAuxiliary { hasPrimaryStep = true }
-    }
-
-    func closedPieces() -> [MappedPiece] {
-      guard hasPrimaryStep else { return rawSteps.map { .log($0.log) } }
-      let group = makeWorkGroup(id: groupId, rawSteps: rawSteps)
-      return [MappedPiece(id: group.id, isTurnAnchor: false, kind: .workGroup(group))]
     }
   }
 
@@ -90,10 +84,10 @@ extension HarnessStreamEntryMapper {
     context: Context
   ) -> RawWorkStep {
     let log = mapAgentStarted(info: info, cursor: cursor, context: context)
-    let role = HarnessTextSanitizer.sanitizeOptionalTitle(info.role) ?? info.child
+    let agent = HarnessTextSanitizer.sanitizeOptionalTitle(info.agent) ?? info.child
     return RawWorkStep(
       key: .entry(cursor.index), category: .delegate, log: log,
-      isAuxiliary: false, isFailed: false, delegatedRole: role)
+      isAuxiliary: false, isFailed: false, delegatedAgent: agent)
   }
 
   static func agentResumedStep(
@@ -105,10 +99,10 @@ extension HarnessStreamEntryMapper {
   ) -> RawWorkStep {
     let log = mapAgentResumed(
       child: child, childKind: childKind, group: group, cursor: cursor, context: context)
-    let role = context.sessionsById[child]?.role ?? child
+    let agent = context.sessionsById[child]?.agent ?? child
     return RawWorkStep(
       key: .entry(cursor.index), category: .delegate, log: log,
-      isAuxiliary: false, isFailed: false, delegatedRole: role)
+      isAuxiliary: false, isFailed: false, delegatedAgent: agent)
   }
 
   static func askParentStep(question: String, at index: Int) -> RawWorkStep {
@@ -195,41 +189,13 @@ extension HarnessStreamEntryMapper {
     return (items, streamingMessageItemId)
   }
 
-  static func needsStreamFocusEvacuation(
-    previous: [HarnessStreamItem],
-    next: [HarnessStreamItem],
-    isExpanded: (String) -> Bool
-  ) -> Bool {
-    guard !previous.isEmpty else { return false }
-    var nextKinds: [String: HarnessStreamItem.Kind] = [:]
-    nextKinds.reserveCapacity(next.count)
-    for item in next { nextKinds[item.id] = item.kind }
-    for item in previous {
-      let nextKind = nextKinds[item.id]
-      switch item.kind {
-      case .workGroup(let group):
-        if workGroupLosesExpandedSubtree(group, next: nextKind, isExpanded: isExpanded) {
-          return true
-        }
-      case .log(let log):
-        guard let nextKind else { return true }
-        if isExpanded(log.id), log.isExpandable, case .log(let nextLog) = nextKind,
-          !nextLog.isExpandable
-        {
-          return true
-        }
-      case .userTurn, .assistantMessage, .turnMeta, .parentHandoff:
-        if nextKind == nil { return true }
-      }
-    }
-    return false
-  }
-
-  static func makeWorkGroup(id: String, rawSteps: [RawWorkStep]) -> HarnessWorkGroup {
+  static func makeWorkGroup(
+    id: String, rawSteps: [RawWorkStep], previousBodies: [String: HarnessStreamLogItem.Body]
+  ) -> HarnessWorkGroup {
     var toolOccurrences: [String: Int] = [:]
     var thoughtOrdinal = 0
-    var seenRoles: Set<String> = []
-    var delegatedRoles: [String] = []
+    var seenAgents: Set<String> = []
+    var delegatedAgents: [String] = []
     let steps = rawSteps.map { raw in
       let stepId: String
       switch raw.key {
@@ -245,33 +211,15 @@ extension HarnessStreamEntryMapper {
       case .entrySub(let entryIndex, let subIndex):
         stepId = "\(id)-c-\(entryIndex)-\(subIndex)"
       }
-      if let role = raw.delegatedRole, !role.isEmpty, seenRoles.insert(role).inserted {
-        delegatedRoles.append(role)
+      if let agent = raw.delegatedAgent, !agent.isEmpty, seenAgents.insert(agent).inserted {
+        delegatedAgents.append(agent)
       }
       return HarnessWorkStep(
-        id: stepId, category: raw.category, log: raw.log.withId(stepId),
+        id: stepId, category: raw.category,
+        log: raw.log.identified(by: stepId, previous: previousBodies[stepId]),
         isAuxiliary: raw.isAuxiliary, isFailed: raw.isFailed)
     }
-    return HarnessWorkGroup(id: id, steps: steps, delegatedRoles: delegatedRoles)
-  }
-
-  private static func workGroupLosesExpandedSubtree(
-    _ group: HarnessWorkGroup,
-    next nextKind: HarnessStreamItem.Kind?,
-    isExpanded: (String) -> Bool
-  ) -> Bool {
-    guard isExpanded(group.id), group.isExpandable else { return false }
-    guard case .workGroup(let nextGroup)? = nextKind, nextGroup.isExpandable else { return true }
-    if group.usesSingleStepDirectBody != nextGroup.usesSingleStepDirectBody { return true }
-    if group.usesSingleStepDirectBody {
-      return group.steps.first?.id != nextGroup.steps.first?.id
-    }
-    for step in group.steps where isExpanded(step.id) && step.log.isExpandable {
-      guard let nextStep = nextGroup.steps.first(where: { $0.id == step.id }),
-        nextStep.log.isExpandable
-      else { return true }
-    }
-    return false
+    return HarnessWorkGroup(id: id, steps: steps, delegatedAgents: delegatedAgents)
   }
 
   static func toolStep(
@@ -306,6 +254,82 @@ extension HarnessStreamEntryMapper {
     case "Search": return .search
     case "Fetch": return .fetch
     default: return .tool
+    }
+  }
+}
+
+extension HarnessStreamEntryMapper {
+  static func removedFocusTargets(
+    previous: [HarnessStreamItem],
+    next: [HarnessStreamItem],
+    isExpanded: (String) -> Bool
+  ) -> HarnessStreamFocusRemoval {
+    guard !previous.isEmpty else { return .none }
+    var nextKinds: [String: HarnessStreamItem.Kind] = [:]
+    nextKinds.reserveCapacity(next.count)
+    for item in next { nextKinds[item.id] = item.kind }
+    var itemIds: Set<String> = []
+    var removed = RemovedExpansions()
+    for item in previous {
+      switch (item.kind, nextKinds[item.id]) {
+      case (.log(let log), .log(let nextLog)?):
+        if isExpanded(log.id), log.isExpandable {
+          removed.collect(log, next: nextLog, expansionId: log.id)
+        }
+      case (.workGroup(let group), .workGroup(let nextGroup)?):
+        if isExpanded(group.id), group.isExpandable {
+          removed.collect(group, next: nextGroup, isExpanded: isExpanded)
+        }
+      case (.userTurn, .userTurn?), (.assistantMessage, .assistantMessage?),
+        (.turnMeta, .turnMeta?), (.parentHandoff, .parentHandoff?):
+        continue
+      default:
+        itemIds.insert(item.id)
+      }
+    }
+    let removal = HarnessStreamFocusRemoval.targets(
+      itemIds: itemIds, expandedIds: removed.ids, logParts: removed.parts)
+    return removal.isEmpty ? .none : removal
+  }
+
+  private struct RemovedExpansions {
+    var ids: Set<String> = []
+    var parts: [String: Set<HarnessStreamFocusScope.LogPart>] = [:]
+
+    mutating func collect(
+      _ group: HarnessWorkGroup, next: HarnessWorkGroup, isExpanded: (String) -> Bool
+    ) {
+      guard next.isExpandable, group.usesSingleStepDirectBody == next.usesSingleStepDirectBody
+      else {
+        ids.insert(group.id)
+        return
+      }
+      if group.usesSingleStepDirectBody {
+        guard let step = group.steps.first, let nextStep = next.steps.first,
+          step.id == nextStep.id
+        else {
+          ids.insert(group.id)
+          return
+        }
+        collect(step.log, next: nextStep.log, expansionId: group.id)
+        return
+      }
+      var nextLogs: [String: HarnessStreamLogItem] = [:]
+      for step in next.steps { nextLogs[step.id] = step.log }
+      for step in group.steps where isExpanded(step.id) && step.log.isExpandable {
+        collect(step.log, next: nextLogs[step.id], expansionId: step.id)
+      }
+    }
+
+    mutating func collect(
+      _ log: HarnessStreamLogItem, next: HarnessStreamLogItem?, expansionId: String
+    ) {
+      guard let next, next.isExpandable else {
+        ids.insert(expansionId)
+        return
+      }
+      let removed = log.body.removedFocusParts(next: next.body)
+      if !removed.isEmpty { parts[expansionId] = removed }
     }
   }
 }

@@ -9,9 +9,9 @@ import XCTest
 extension EditorDiffTests {
   func testAnUnwrappedDocumentComesBackFromItsDiffAtItsSidewaysPosition() throws {
     let scrolled = try scrolledSideways()
-    let pane = scrolled.tab.group.view.editor
-    let diff = try scrolled.tab.group.editor.openDiff(id("a.txt", .workingTree))
-    scrolled.tab.group.editor.selectScreen(.changes)
+    let pane = scrolled.tab.faces.view.editor
+    let diff = try scrolled.tab.faces.editor.openDiff(id("a.txt", .workingTree))
+    scrolled.tab.faces.editor.selectScreen(.changes)
     pane.layoutSubtreeIfNeeded()
     waitRows(diff, "変更が出る") { !$0.isEmpty }
 
@@ -20,11 +20,11 @@ extension EditorDiffTests {
 
   func testAnUnwrappedDocumentComesBackFromAListAtItsSidewaysPosition() throws {
     let scrolled = try scrolledSideways()
-    let editor = scrolled.tab.group.editor
+    let editor = scrolled.tab.faces.editor
     editor.selectScreen(.changes)
     let list = try editor.showDiffList(
       .section(.changes), files: [id("a.txt", .workingTree)], lead: nil)
-    scrolled.tab.group.view.editor.layoutSubtreeIfNeeded()
+    scrolled.tab.faces.view.editor.layoutSubtreeIfNeeded()
     pumpMain(
       until: { list.diff(of: self.id("a.txt", .workingTree))?.content == .ready }, "区画の差分が揃う")
     XCTAssertTrue(
@@ -35,7 +35,7 @@ extension EditorDiffTests {
   }
 
   private struct Scrolled {
-    let tab: WorkspaceTab
+    let tab: LoneTab
     let document: EditorDocument
     let x: Double
   }
@@ -48,9 +48,9 @@ extension EditorDiffTests {
     changed[30] = "CHANGED 30"
     try repo.write("a.txt", changed.joined(separator: "\n") + "\n")
     let (tab, _) = tab(style: EditorStyle.unwrapped)
-    let document = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
-    tab.group.editor.selectScreen(.files)
-    tab.group.view.editor.layoutSubtreeIfNeeded()
+    let document = try tab.faces.editor.open(repo.url("a.txt"), as: .pinned)
+    tab.faces.editor.selectScreen(.files)
+    tab.faces.view.editor.layoutSubtreeIfNeeded()
     let surface = try engine(document.surface)
     pumpMain(
       until: {
@@ -64,8 +64,8 @@ extension EditorDiffTests {
   }
 
   private func assertComesBack(_ scrolled: Scrolled, line: UInt = #line) throws {
-    scrolled.tab.group.editor.show(scrolled.document)
-    scrolled.tab.group.view.editor.layoutSubtreeIfNeeded()
+    scrolled.tab.faces.editor.show(scrolled.document)
+    scrolled.tab.faces.view.editor.layoutSubtreeIfNeeded()
     let surface = try engine(scrolled.document.surface)
     surface.flush()
     XCTAssertEqual(surface.scrollPosition.x, scrolled.x, "差分へ行く前の横の位置", line: line)

@@ -39,6 +39,8 @@ extension HarnessHub {
     parent: HarnessSession,
     delivery: HarnessDelivery
   ) {
+    var delivery = delivery
+    delivery.childEntryCount = child.transcript.committed.count
     switch groupTracker.recordReport(childId: child.id, delivery: delivery) {
     case .notGrouped:
       parent.enqueue(delivery: delivery, answers: .child(child.id), startsTurn: true)
@@ -130,7 +132,8 @@ extension HarnessHub {
       throw HarnessHubError.toolRejected(message: reason, reason: .skillUnavailable)
     case .available(let skill):
       session.appendCommitted(.skillAccepted(skill: skill.name, args: input.args))
-      return HarnessMessages.skillToolResult(skill: skill, args: input.args)
+      return HarnessMessages.skillToolResult(
+        skill: skill, args: input.args, mcpNames: session.mcpConnectionNames)
     }
   }
 
@@ -143,11 +146,12 @@ extension HarnessHub {
     }
     session.appendCommitted(.askParentAccepted(question: input.question))
     session.openWait(.parent)
-    let delivery = HarnessMessages.childQuestion(
+    var delivery = HarnessMessages.childQuestion(
       childId: session.id,
-      role: session.role,
+      agent: session.agent,
       question: input.question
     )
+    delivery.childEntryCount = session.transcript.committed.count
     parent.enqueue(delivery: delivery, answers: nil, startsTurn: true)
     notify(.sessionsChanged)
     return HarnessMessages.askParentAcceptedResult()
@@ -155,29 +159,29 @@ extension HarnessHub {
 
   private func executeAskUser(_ input: HarnessAskUserInput, session: HarnessSession) -> String {
     let questions = input.questions
-    var assignedId = ""
+    var number = ""
     let onAnswer: ([String]) -> Void = { [weak self, weak session] answers in
       guard let self, let session, !self.closing else { return }
       self.withDatabaseBatch {
-        session.appendCommitted(.userAnswered(question: assignedId, answers: answers))
+        session.appendCommitted(.userAnswered(question: number, answers: answers))
         let delivery = HarnessMessages.userAnswer(
-          questionId: assignedId,
+          questionId: number,
           questions: questions,
           answers: answers
         )
-        session.enqueue(delivery: delivery, answers: .user(assignedId), startsTurn: true)
+        session.enqueue(delivery: delivery, answers: .user(number), startsTurn: true)
       }
     }
-    assignedId = inquiryQueue.enqueueQuestion(
+    number = inquiryQueue.enqueueQuestion(
       sessionId: session.id,
       questions: questions,
       onAnswer: onAnswer
     )
-    session.appendCommitted(.askUserAccepted(question: assignedId, questions: questions))
-    session.openWait(.user(assignedId))
+    session.appendCommitted(.askUserAccepted(question: number, questions: questions))
+    session.openWait(.user(number))
     notify(.inquiriesChanged)
     notify(.sessionsChanged)
-    return HarnessMessages.askUserAcceptedResult(questionId: assignedId)
+    return HarnessMessages.askUserAcceptedResult(questionId: number)
   }
 
   static func reject(

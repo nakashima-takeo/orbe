@@ -1,5 +1,3 @@
-import AppKit
-
 extension WorkspaceTab {
   var agentStateKind: AgentStateIcon.Kind? { AgentStateIcon.tabKind(state: agentState) }
 

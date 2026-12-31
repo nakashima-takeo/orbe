@@ -80,11 +80,11 @@ extension HarnessComposerCardTests {
     startedAt: Date,
     localization ja: LocalizationStore
   ) {
-    let chipRoot = HarnessLiveSessionRef(id: "s1", isRoot: true, role: nil)
-    let longDirtyRole = "\u{1B}[31m" + String(repeating: "あ", count: 35) + "\u{202E}"
-    let chipLongChild = HarnessLiveSessionRef(id: "s2", isRoot: false, role: longDirtyRole)
-    let chipRoleless = HarnessLiveSessionRef(id: "s3", isRoot: false, role: nil)
-    let chipCoder = HarnessLiveSessionRef(id: "s4", isRoot: false, role: "coder")
+    let chipRoot = HarnessLiveSessionRef(id: "s1", isRoot: true, agent: nil)
+    let longDirtyAgent = "\u{1B}[31m" + String(repeating: "あ", count: 35) + "\u{202E}"
+    let chipLongChild = HarnessLiveSessionRef(id: "s2", isRoot: false, agent: longDirtyAgent)
+    let chipAgentless = HarnessLiveSessionRef(id: "s3", isRoot: false, agent: nil)
+    let chipCoder = HarnessLiveSessionRef(id: "s4", isRoot: false, agent: "coder")
 
     let emptyWaiting = HarnessLiveStatusPresentation.make(
       from: .init(
@@ -97,7 +97,7 @@ extension HarnessComposerCardTests {
     let multiWaiting = HarnessLiveStatusPresentation.make(
       from: .init(
         mode: .waitingChildren(
-          children: [chipRoot, chipRoleless, chipCoder], startedAt: startedAt),
+          children: [chipRoot, chipAgentless, chipCoder], startedAt: startedAt),
         displayedPhase: .waitingChild),
       localization: ja)
     XCTAssertEqual(multiWaiting?.phaseKey, .harnessLivePhaseWaitingChildren)
@@ -135,10 +135,10 @@ extension HarnessComposerCardTests {
 
   private func assertComposerLiveStatusVisibilityContract() {
     let workingRoot = HarnessStreamSessionSummary(
-      id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+      id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
       model: "claude-opus-4-6", state: .working)
     let idleChild = HarnessStreamSessionSummary(
-      id: "s2", seq: 2, kind: .codex, parentId: "s1", role: "reviewer", roleSource: .user,
+      id: "s2", seq: 2, kind: .codex, parentId: "s1", agent: "reviewer", agentSource: .user,
       model: "gpt-5.4", state: .done)
     let model = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil), sessions: [workingRoot, idleChild],
@@ -213,7 +213,7 @@ extension HarnessComposerCardTests {
       screenMode: .stream(banner: nil),
       sessions: [
         Self.summary(id: "s1", kind: .claude, state: .working),
-        Self.summary(id: "s2", kind: .codex, role: "reviewer", state: .done),
+        Self.summary(id: "s2", kind: .codex, agent: "reviewer", state: .done),
       ],
       entriesBySession: ["s1": [], "s2": []],
       previewNow: Date(timeIntervalSince1970: 1_700_000_042))
@@ -254,7 +254,7 @@ extension HarnessComposerCardTests {
 
     let switchedSessions = [
       Self.summary(id: "s1", kind: .claude, state: .idle),
-      Self.summary(id: "s2", kind: .codex, role: "reviewer", state: .working),
+      Self.summary(id: "s2", kind: .codex, agent: "reviewer", state: .working),
     ]
     model.previewSource = HarnessStreamModel.PreviewSource(
       screenMode: .stream(banner: nil), cwd: "/Users/demo/orbe", sessions: switchedSessions,
@@ -265,7 +265,7 @@ extension HarnessComposerCardTests {
     let childJumpLabel = L10n.format(.harnessLiveJumpSession, .ja, "reviewer")
     let childButton = try XCTUnwrap(
       findButton(titled: childJumpLabel, in: try accessibilityNodes(in: window)),
-      "子の裏稼働時は『<役割名>へ』ボタンが現れる")
+      "子の裏稼働時は『<エージェント名>へ』ボタンが現れる")
     XCTAssertTrue(childButton.performPress())
     XCTAssertEqual(model.activeDisplayedSessionId, "s2")
     XCTAssertEqual(model.inspectedSessionId, "s2")
@@ -291,12 +291,12 @@ extension HarnessComposerCardTests {
   private static func summary(
     id: String,
     kind: HarnessAgentKind,
-    role: String? = nil,
+    agent: String? = nil,
     state: HarnessSessionState
   ) -> HarnessStreamSessionSummary {
     HarnessStreamSessionSummary(
-      id: id, seq: Int(id.dropFirst()) ?? 1, kind: kind, parentId: role == nil ? nil : "s1",
-      role: role, roleSource: role == nil ? nil : .user,
+      id: id, seq: Int(id.dropFirst()) ?? 1, kind: kind, parentId: agent == nil ? nil : "s1",
+      agent: agent, agentSource: agent == nil ? nil : .user,
       model: kind == .claude ? "claude-opus-4-6" : "gpt-5.4",
       state: state)
   }

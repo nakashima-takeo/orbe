@@ -111,7 +111,7 @@ private final class HarnessDraftFlowDriver {
       [
         "gpt-5.4": HarnessEffortCandidates(
           options: HarnessEffortScene.codexEfforts, recommended: "medium")
-      ], for: .codex)
+      ], for: .codex, startedAt: .now)
   }
 
   var actions: HarnessStreamActions {
@@ -265,7 +265,11 @@ private final class HarnessDraftFlowDriver {
     source.pendingFirstInput = connecting ? pendingFirstInput : nil
     source.connectingStartedAt = connecting ? DesignSceneFixtures.harnessPreviewTurnStartedAt : nil
     stream.previewSource = source
-    stream.reloadAll(recoveredUnsentFirstInput: recovered)
+    if let recovered {
+      stream.failedFreshInput = recovered
+      stream.composer.forceRestoreUnsentFirstInput(recovered.text)
+    }
+    stream.reloadAll()
   }
 }
 

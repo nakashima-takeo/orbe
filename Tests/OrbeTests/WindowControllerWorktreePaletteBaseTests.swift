@@ -11,7 +11,7 @@ final class WindowControllerWorktreePaletteBaseTests: OrbeTestCase {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0, workspaces: [workspace])
     try JSONEncoder().encode(file).write(to: workspacesFile())
-    return WindowController()
+    return WindowController(terminals: TabTerminalsFake())
   }
 
   func testWorkspaceWithTabsSearchesRepositoryFromActiveTabCwd() throws {
@@ -19,7 +19,7 @@ final class WindowControllerWorktreePaletteBaseTests: OrbeTestCase {
       WorkspaceState(
         name: "main", rootPath: "/tmp/ws-root", activeTab: 0,
         tabs: [TabState(cwd: "/tmp/tab", agent: nil, explicitTitle: nil)]))
-    try XCTUnwrap(wc.current.tabs.first).surface!.currentPwd = "/tmp/tab/elsewhere"
+    try XCTUnwrap(wc.current.tabs.first).report(.pwd("/tmp/tab/elsewhere"))
 
     wc.showWorktreePalette()
     defer { wc.dismissPalette() }
@@ -52,7 +52,8 @@ final class WindowControllerWorktreePaletteBaseTests: OrbeTestCase {
     XCTAssertEqual(wc.current.tabs.map(\.cwd), [toplevel], "選んだ行の解決先で新タブが 1 枚開く")
     let opened = try XCTUnwrap(wc.current.tabs.first)
     XCTAssertTrue(
-      waitUntil(20) { wc.window.firstResponder === opened.surface }, "キー入力はその新タブの surface へ入る")
+      waitUntil(20) { wc.window.firstResponder === wc.surfaceView(of: opened) },
+      "キー入力はその新タブの surface へ入る")
   }
 
   func testEnterOpensTheTabInTheWorkspaceThePaletteWasOpenedIn() throws {
@@ -64,7 +65,7 @@ final class WindowControllerWorktreePaletteBaseTests: OrbeTestCase {
         WorkspaceState(name: "other", rootPath: "/tmp", activeTab: 0, tabs: []),
       ])
     try JSONEncoder().encode(file).write(to: workspacesFile())
-    let wc = WindowController()
+    let wc = WindowController(terminals: TabTerminalsFake())
     let toplevel = GitRunner.shared.runSync(["rev-parse", "--show-toplevel"], cwd: repo)
       .stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -73,7 +74,7 @@ final class WindowControllerWorktreePaletteBaseTests: OrbeTestCase {
     XCTAssertTrue(
       waitUntil(20) { palette.items.contains { $0.action == .open(.directory(path: toplevel)) } })
     palette.chooseTarget(at: try XCTUnwrap(palette.targets.firstIndex(of: .shell)))
-    wc.switchWorkspace(to: 1)
+    wc.session.switchWorkspace(to: 1)
     XCTAssertEqual(wc.current.name, "other", "前提: アクティブな workspace が替わった")
 
     palette.activate(
@@ -92,7 +93,7 @@ final class WorktreePaletteWorkspaceBindingTests: OrbeTestCase {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0, workspaces: workspaces)
     try JSONEncoder().encode(file).write(to: workspacesFile())
-    return WindowController()
+    return WindowController(terminals: TabTerminalsFake())
   }
 
   func testPreviousBaseIsReadFromTheOpeningWorkspace() throws {
@@ -105,7 +106,7 @@ final class WorktreePaletteWorkspaceBindingTests: OrbeTestCase {
     XCTAssertEqual(wc.model.worktreePaletteProvider?.previousBase, "origin/rel")
     wc.dismissPalette()
 
-    wc.switchWorkspace(to: 1)
+    wc.session.switchWorkspace(to: 1)
     wc.showWorktreePalette()
     defer { wc.dismissPalette() }
     XCTAssertNil(wc.model.worktreePaletteProvider?.previousBase, "別の workspace の前回は読まない")
@@ -128,7 +129,7 @@ final class WorktreePaletteWorkspaceBindingTests: OrbeTestCase {
     XCTAssertEqual(palette.selectedBaseChoice?.role, .defaultBranch, "前提: 前回が無いので既定から作る")
 
     palette.activate()
-    wc.switchWorkspace(to: 1)
+    wc.session.switchWorkspace(to: 1)
 
     XCTAssertTrue(waitUntil(20) { wc.workspaces[0].tabs.count == 1 }, "開いた workspace にタブが開く")
     XCTAssertTrue(

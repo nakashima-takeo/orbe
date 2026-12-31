@@ -67,7 +67,7 @@ final class EditorDockTests: OrbeTestCase {
   }
 
   struct Hosted {
-    let tab: WorkspaceTab
+    let tab: LoneTab
     let pane: EditorPaneView
     let window: NSWindow
     let document: EditorDocument
@@ -75,12 +75,12 @@ final class EditorDockTests: OrbeTestCase {
   }
 
   func host() throws -> Hosted {
-    let tab = WorkspaceTab.alone(
+    let tab = LoneTab(
       cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let window = hostEditor(tab, width: 900, height: 600)
-    let document = try tab.group.editor.open(try caseFile("a.txt", "a"), as: .pinned)
+    let document = try tab.faces.editor.open(try caseFile("a.txt", "a"), as: .pinned)
     window.makeFirstResponder(document.surface.placeView)
-    return Hosted(tab: tab, pane: tab.group.view.editor, window: window, document: document)
+    return Hosted(tab: tab, pane: tab.faces.view.editor, window: window, document: document)
   }
 
   func openAndSettle(_ hosted: Hosted, _ owner: Owner) {
@@ -108,8 +108,8 @@ final class EditorDockTests: OrbeTestCase {
   func testClosingReturnsTheFocusToTheListItWasOpenedFrom() throws {
     let repo = try TempGitRepo()
     try repo.write("a.txt", "edited\n")
-    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let pane = tab.group.view.editor
+    let tab = LoneTab(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let pane = tab.faces.view.editor
     let window = hostEditor(tab, width: 900, height: 600)
     let list = pane.scmList.list
     pane.switchScreen(.changes)
@@ -131,7 +131,7 @@ final class EditorDockTests: OrbeTestCase {
     let hosted = try host()
     let owner = Owner()
     let outsider = NSTextField(frame: NSRect(x: 0, y: 0, width: 50, height: 20))
-    hosted.tab.group.view.addSubview(outsider)
+    hosted.tab.faces.view.addSubview(outsider)
     hosted.popup.toggle(owner)
 
     hosted.window.makeFirstResponder(owner.other)
@@ -165,14 +165,14 @@ final class EditorDockTests: OrbeTestCase {
     pumpMain(until: { !hosted.popup.isOpen }, "画面を切り替えると閉じる")
 
     hosted.popup.toggle(owner)
-    hosted.tab.group.rekey(GitWorktreeRoot.root(of: other.path))
+    hosted.tab.faces.rekey(GitWorktreeRoot.root(of: other.path))
     pumpMain(until: { !hosted.popup.isOpen }, "cd で閉じる")
 
     hosted.popup.toggle(owner)
-    hosted.tab.group.view.show(.tab, animated: false)
+    hosted.tab.faces.view.show(.tab, animated: false)
     XCTAssertFalse(hosted.popup.isOpen, "面が隠れると閉じる")
 
-    hosted.tab.group.view.show(.editor, animated: false)
+    hosted.tab.faces.view.show(.editor, animated: false)
     hosted.popup.toggle(owner)
     hosted.window.contentView = nil
     XCTAssertFalse(hosted.popup.isOpen, "面が窓から外れると閉じる")

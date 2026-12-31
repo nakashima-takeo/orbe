@@ -2,7 +2,7 @@ import Foundation
 
 struct HarnessParentHandoffChildItem: Identifiable, Equatable, Sendable {
   let id: String
-  let role: String?
+  let agent: String?
   let modelPair: HarnessModelPairParts
   let canOpen: Bool
 }

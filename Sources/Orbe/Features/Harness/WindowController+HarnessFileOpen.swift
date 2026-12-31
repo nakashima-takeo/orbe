@@ -43,14 +43,14 @@ extension WindowController {
     target.open { url, _ in
       let document: EditorDocument
       do {
-        document = try tab.group.openFile(url, countsAsOpened: true)
+        document = try faces(of: tab.group).openFile(url, countsAsOpened: true)
       } catch {
         SystemBeep.ring()
         return
       }
       let documentTarget = harnessDocumentTarget(at: position, in: document.text)
       showInEditor(tab)
-      tab.group.view.editor.revealOpened(document, at: documentTarget)
+      faces(of: tab.group).view.editor.revealOpened(document, at: documentTarget)
     }
   }
 

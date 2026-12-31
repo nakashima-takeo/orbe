@@ -106,13 +106,13 @@
     }.joined(separator: "\n")
 
     @MainActor final class Scene {
-      let group: TabGroup
+      let faces: GroupFaces
       let directory: URL
-      var pane: EditorPaneView { group.view.editor }
+      var pane: EditorPaneView { faces.view.editor }
       var root: String { GitWorktreeRoot.normalizedPath(directory.path) }
 
-      init(group: TabGroup, directory: URL) {
-        self.group = group
+      init(faces: GroupFaces, directory: URL) {
+        self.faces = faces
         self.directory = directory
       }
 
@@ -174,10 +174,10 @@
     }
 
     @MainActor static func open(_ dir: URL, queriesRoot: URL) -> Scene {
-      let group = TabGroup(
-        key: GitWorktreeRoot.root(of: dir.path),
+      let faces = GroupFaces(
+        group: TabGroup(key: GitWorktreeRoot.root(of: dir.path)),
         editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))
-      return Scene(group: group, directory: dir)
+      return Scene(faces: faces, directory: dir)
     }
   }
 #endif

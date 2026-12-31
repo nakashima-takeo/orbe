@@ -11,7 +11,7 @@ extension SourceControlPaneTests {
     try repo.write("a.txt", "edited\n")
     try repo.write("b.txt", "new\n")
     let hosted = host(repo)
-    let editor = hosted.tab.group.editor
+    let editor = hosted.tab.faces.editor
     pumpMain(until: { editor.heldDiffList(on: .changes) != nil }, "本体に一覧が出る")
     XCTAssertEqual(editor.heldDiffList(on: .changes)?.id, .allChanges)
     XCTAssertNil(hosted.pane.diff, "個別は開かない")
@@ -33,7 +33,7 @@ extension SourceControlPaneTests {
     XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
     try repo.write("b.txt", "new\n")
     let hosted = host(repo)
-    let editor = hosted.tab.group.editor
+    let editor = hosted.tab.faces.editor
     pumpMain(until: { editor.heldDiffList(on: .changes)?.id == .allChanges }, "前提: すべての変更の一覧")
 
     let stagedHeader = try XCTUnwrap(hosted.scm.layout.index[.section(.staged)])
@@ -106,12 +106,12 @@ extension SourceControlPaneTests {
     XCTAssertEqual(hosted.scm.selection, .section(.staged))
 
     let clean = EditorDiff.Key(root: repo.root, path: "a.txt", kind: .workingTree)
-    try hosted.tab.group.openDiff(clean)
+    try hosted.tab.faces.openDiff(clean)
     XCTAssertEqual(hosted.pane.diff?.id, clean, "前提: open_diff で行なし個別を開ける")
     hosted.scm.click(stagedHeader, in: hosted.scm.layout)
     XCTAssertNil(hosted.pane.diffList, "件数 0 の区分見出しは開いている個別も閉じて変更なしにする")
 
-    try hosted.tab.group.openDiff(clean)
+    try hosted.tab.faces.openDiff(clean)
     let allRow = try XCTUnwrap(hosted.scm.layout.index[.allChanges])
     hosted.scm.click(allRow, in: hosted.scm.layout)
     XCTAssertNil(hosted.pane.diffList, "件数 0 の「すべての変更」も差分を閉じて変更なしにする")
@@ -134,7 +134,7 @@ extension SourceControlPaneTests {
     try XCTUnwrap(list.header(of: bothKey)).zone(.pressed(DiffHeaderControl.path))
     let expectedBoth = EditorDiff.Key(root: repo.root, path: "a.txt", kind: .workingTree)
     XCTAssertEqual(hosted.pane.diff?.id, expectedBoth, "両方にあるファイルは作業ツリー diff")
-    XCTAssertTrue(hosted.tab.group.editor.heldDiffList(on: .changes)?.list === list, "一覧を保つ")
+    XCTAssertTrue(hosted.tab.faces.editor.heldDiffList(on: .changes)?.list === list, "一覧を保つ")
     XCTAssertEqual(hosted.scm.selection, .file(.changes, "a.txt"))
     let single = try XCTUnwrap(hosted.pane.diffList)
     XCTAssertEqual(single.headerValue(expectedBoth)?.navigation, .back(.list), "個別には「一覧」が出る")
@@ -180,14 +180,14 @@ extension SourceControlPaneTests {
     XCTAssertTrue(repo.git(["add", "s.txt"]).isSuccess)
     try repo.write("b.txt", "new\n")
     let hosted = host(repo)
-    let editor = hosted.tab.group.editor
+    let editor = hosted.tab.faces.editor
     pumpMain(until: { editor.heldDiffList(on: .changes)?.id == .allChanges }, "前提: 一覧")
     let stagedHeader = try XCTUnwrap(hosted.scm.layout.index[.section(.staged)])
     hosted.scm.click(stagedHeader, in: hosted.scm.layout)
     XCTAssertEqual(editor.heldDiffList(on: .changes)?.id, .section(.staged), "前提: ステージ済みの一覧")
 
     let key = EditorDiff.Key(root: repo.root, path: "a.txt", kind: .workingTree)
-    try hosted.tab.group.openDiff(key)
+    try hosted.tab.faces.openDiff(key)
     XCTAssertEqual(hosted.pane.diff?.id, key)
     XCTAssertNil(hosted.scm.selection, "行の無いファイルは左の列で選ばない")
     XCTAssertNil(editor.heldDiffList(on: .changes), "前提: 保持している一覧は無い")
@@ -205,7 +205,7 @@ extension SourceControlPaneTests {
     try repo.write("b.txt", "new\n")
     XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
     let hosted = host(repo)
-    let editor = hosted.tab.group.editor
+    let editor = hosted.tab.faces.editor
     pumpMain(until: { editor.heldDiffList(on: .changes)?.id == .allChanges }, "前提: 一覧")
     hosted.scm.click(
       try XCTUnwrap(hosted.scm.layout.index[.section(.staged)]), in: hosted.scm.layout)
@@ -294,7 +294,7 @@ extension SourceControlPaneTests {
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
     try repo.write("b.txt", "unstaged\n")
     let hosted = host(repo)
-    let editor = hosted.tab.group.editor
+    let editor = hosted.tab.faces.editor
     pumpMain(
       until: { hosted.scm.changes.staged.count == 1 && hosted.scm.changes.changes.count == 1 },
       "前提: 2 区分に 1 件ずつ")

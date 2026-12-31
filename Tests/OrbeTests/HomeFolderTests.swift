@@ -10,11 +10,13 @@ final class HomeFolderTests: OrbeTestCase {
     let wc = WindowController()
     XCTAssertEqual(try XCTUnwrap(wc.workspaces.last).rootPath, HomeFolder.url.path)
 
-    let roles = HomeFolder.url.appendingPathComponent("roles.json")
-    XCTAssertNoThrow(
-      try "人が書いた中身".write(to: roles, atomically: true, encoding: .utf8), "起動でフォルダができている")
+    let agents = HomeFolder.url.appendingPathComponent("agents")
+    try FileManager.default.createDirectory(at: agents, withIntermediateDirectories: false)
+    let file = agents.appendingPathComponent("helper.md")
+    let document = "---\ndescription: 補助\n---\n指示"
+    try document.write(to: file, atomically: true, encoding: .utf8)
     _ = WindowController()
-    XCTAssertEqual(try String(contentsOf: roles, encoding: .utf8), "人が書いた中身")
+    XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), document)
   }
 
   func testAnIsolatedInstanceKeepsHomeInsideItsStateDir() {

@@ -14,6 +14,9 @@ extension HarnessHub {
       case .failed(let failure):
         shouldMarkUnread = handleTurnFailed(session, failure: failure)
       }
+      if let position = session.connection?.contextPosition {
+        session.appendCommitted(.contextPosition(position))
+      }
       if detectParentWaitDeadlockIfNeeded() {
         shouldMarkUnread = true
       }
@@ -76,7 +79,7 @@ extension HarnessHub {
       .outcome(.completed(waits: [], reportedTo: parent.id, held: false, meta: meta)))
     let delivery = HarnessMessages.childDone(
       childId: session.id,
-      role: session.role,
+      agent: session.agent,
       body: body,
       group: groupTracker.groupName(forChild: session.id)
     )
@@ -136,7 +139,7 @@ extension HarnessHub {
     let normalized = lastMessage.flatMap { $0.isEmpty ? nil : $0 }
     let delivery = HarnessMessages.childFailed(
       childId: session.id,
-      role: session.role,
+      agent: session.agent,
       reason: reason,
       lastMessage: normalized,
       group: groupTracker.groupName(forChild: session.id)

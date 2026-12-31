@@ -77,12 +77,12 @@ extension EditorDiffTests {
     let remote: Remote
     let state: PullRequestState
     let diff: EditorDiff
-    let tab: WorkspaceTab
+    let tab: LoneTab
     let disagreement: () -> String?
     private(set) var disagreements: [String] = []
 
     init(
-      remote: Remote, state: PullRequestState, opened: (diff: EditorDiff, tab: WorkspaceTab),
+      remote: Remote, state: PullRequestState, opened: (diff: EditorDiff, tab: LoneTab),
       disagreement: @escaping () -> String?
     ) {
       self.remote = remote
@@ -108,7 +108,7 @@ extension EditorDiffTests {
       placementThread("T_file", line: nil),
     ]
     let opened = try commentedTab(remote)
-    let pane = opened.tab.group.view.editor
+    let pane = opened.tab.faces.view.editor
     pane.reviewPopup.onOpenURL = { XCTFail("ブラウザを開かない: \($0)") }
     let state = try XCTUnwrap(pane.pullRequest.state)
     let scene = PlacementScene(remote: remote, state: state, opened: opened) {

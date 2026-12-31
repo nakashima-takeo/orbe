@@ -17,8 +17,8 @@ extension EditorTreeMenuTests {
 
   private func hostRenaming(_ files: [String], rows: [String]) throws -> Hosted {
     let hosted = try host(files, rows: rows)
-    hosted.tab.group.onRename = { [weak group = hosted.tab.group] move in
-      group?.rename(
+    hosted.tab.faces.onRename = { [weak faces = hosted.tab.faces] move in
+      faces?.rename(
         URL(fileURLWithPath: move.from), to: (move.to as NSString).lastPathComponent) ?? false
     }
     return hosted
@@ -54,7 +54,7 @@ extension EditorTreeMenuTests {
     XCTAssertEqual(hosted.tree.selected, "guide/part/x.md")
     guard case .file(let url, _, _) = hosted.tree.rows[2].kind else { return XCTFail("ファイルの行") }
     XCTAssertEqual(url.resolvingSymlinksInPath(), hosted.repo.url("guide/part/x.md"))
-    XCTAssertTrue(hosted.tab.group.editor.documents.isEmpty)
+    XCTAssertTrue(hosted.tab.faces.editor.documents.isEmpty)
   }
 
   func testAFolderInTheMiddleOfAChainIsRenamed() throws {
@@ -109,7 +109,7 @@ extension EditorTreeMenuTests {
     }
     XCTAssertEqual(badge, .modified)
 
-    let document = try hosted.tab.group.editor.open(hosted.repo.url("Docs/a.md"), as: .pinned)
+    let document = try hosted.tab.faces.editor.open(hosted.repo.url("Docs/a.md"), as: .pinned)
     pumpMain(until: { document.baseline == "x\n" }, "index の版が届く")
 
     try choose(.editorMenuOpenDiff, in: try menu(hosted, row: 1))

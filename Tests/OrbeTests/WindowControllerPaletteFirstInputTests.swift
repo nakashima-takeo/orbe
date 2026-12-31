@@ -70,13 +70,13 @@ final class WindowControllerPaletteFirstInputTests: OrbeTestCase {
     let wc = try launch()
     defer {
       HarnessEngineTestSupport.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let agentPalette = try openPalette(wc, target: .cli)
     agentPalette.onExecute(try XCTUnwrap(mainDirectory(agentPalette)), issue)
     XCTAssertTrue(waitUntil(20) { wc.current.tabs.count == 1 }, "CLI agent のタブが開く")
-    let agentCommand = try XCTUnwrap(wc.current.tabs.last?.surface?.initialCommand)
+    let agentCommand = try XCTUnwrap(wc.current.tabs.last?.terminalBody?.launch.command)
     XCTAssertTrue(agentCommand.contains(issueURL), agentCommand)
 
     let harnessPalette = try openPalette(wc, target: .harness)
@@ -90,14 +90,15 @@ final class WindowControllerPaletteFirstInputTests: OrbeTestCase {
     let harnessBody = try XCTUnwrap(harnessTab.harnessBody)
     let expectedFirstInput = WorktreePaletteFirstInput.text(for: issue, l10n: wc.localization)
     let heldInput =
-      harnessBody.pendingFirstInput?.text ?? harnessBody.hostView.streamModel?.composer.draft
+      harnessBody.pendingFirstInput?.text
+      ?? wc.harnessHost(of: harnessBody)?.streamModel?.composer.draft
     XCTAssertEqual(heldInput, expectedFirstInput)
     XCTAssertTrue(heldInput?.contains(issueURL) == true)
 
     let shellPalette = try openPalette(wc, target: .shell)
     shellPalette.onExecute(try XCTUnwrap(mainDirectory(shellPalette)), issue)
     XCTAssertTrue(waitUntil(20) { wc.current.tabs.count == 3 }, "shell のタブが開く")
-    let shellCommand = wc.current.tabs.last?.surface?.initialCommand ?? ""
+    let shellCommand = wc.current.tabs.last?.terminalBody?.launch.command ?? ""
     XCTAssertFalse(shellCommand.contains(issueURL), shellCommand)
   }
 
@@ -105,7 +106,7 @@ final class WindowControllerPaletteFirstInputTests: OrbeTestCase {
     let wc = try launch()
     defer {
       HarnessEngineTestSupport.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let palette = try openPalette(wc, target: .cli)
 
@@ -114,7 +115,7 @@ final class WindowControllerPaletteFirstInputTests: OrbeTestCase {
     palette.confirmRefresh(.asIs)
 
     XCTAssertTrue(waitUntil(30) { wc.current.tabs.count == 1 }, "stale の worktree でタブが開く")
-    let command = try XCTUnwrap(wc.current.tabs.last?.surface?.initialCommand)
+    let command = try XCTUnwrap(wc.current.tabs.last?.terminalBody?.launch.command)
     XCTAssertTrue(command.contains(issueURL), command)
   }
 }

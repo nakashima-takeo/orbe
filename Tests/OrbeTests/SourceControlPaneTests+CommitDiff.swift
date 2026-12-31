@@ -14,7 +14,7 @@ extension SourceControlPaneTests {
     try repo.write("b.txt", numberedLines(40, prefix: "new"))
 
     let hosted = host(repo)
-    let editor = hosted.tab.group.editor
+    let editor = hosted.tab.faces.editor
     pumpMain(until: { hosted.pane.diffList?.files.count == 2 }, "前提: すべての変更に 2 ファイル")
     let changesList = try XCTUnwrap(hosted.pane.diffList)
     let firstFile = changesList.files[0]
@@ -125,7 +125,7 @@ extension SourceControlPaneTests {
     try repo.write("a.txt", "working change\n")
 
     let hosted = host(repo)
-    let editor = hosted.tab.group.editor
+    let editor = hosted.tab.faces.editor
     hosted.scm.onSelectTab(.graph)
     pumpMain(
       until: { hosted.pane.diffList?.files.map(\.path) == ["a.txt", "gone.txt"] },
@@ -149,7 +149,7 @@ extension SourceControlPaneTests {
     hosted.pane.switchScreen(.changes)
     XCTAssertEqual(hosted.scm.tab, .graph)
     let workingKey = EditorDiff.Key(root: repo.root, path: "a.txt", kind: .workingTree)
-    try hosted.tab.group.openDiff(workingKey)
+    try hosted.tab.faces.openDiff(workingKey)
     XCTAssertEqual(editor.diffMode(on: .changes), .primary)
     XCTAssertEqual(hosted.scm.tab, .changes)
     XCTAssertEqual(hosted.pane.diff?.id, workingKey)
@@ -173,14 +173,14 @@ extension SourceControlPaneTests {
     tree.expand(firstOid)
     pumpMain(
       until: { tree.layout.index[.file(oid: firstOid, path: "a.txt")] != nil }, "古いコミットの子行が出る")
-    XCTAssertEqual(hosted.tab.group.editor.commitOid(in: .changesCommit), secondOid)
+    XCTAssertEqual(hosted.tab.faces.editor.commitOid(in: .changesCommit), secondOid)
 
     let firstFileRow = try XCTUnwrap(tree.layout.index[.file(oid: firstOid, path: "a.txt")])
     tree.click(firstFileRow, in: tree.layout)
     let single = try XCTUnwrap(hosted.pane.diffList)
     let singleKey = try XCTUnwrap(hosted.pane.diff?.id)
     XCTAssertEqual(singleKey.path, "a.txt")
-    XCTAssertEqual(hosted.tab.group.editor.commitOid(in: .changesCommit), firstOid)
+    XCTAssertEqual(hosted.tab.faces.editor.commitOid(in: .changesCommit), firstOid)
     XCTAssertEqual(
       single.headerValue(singleKey)?.navigation, .back(.commit(String(firstOid.prefix(7)))),
       "別コミットの子ファイルを開いた見出しの戻り先は子ファイルの親コミット")
@@ -188,7 +188,7 @@ extension SourceControlPaneTests {
     try XCTUnwrap(single.header(of: singleKey)).zone(.pressed(DiffHeaderControl.back))
     XCTAssertNil(hosted.pane.diff)
     XCTAssertEqual(hosted.pane.diffList?.files.map(\.path), ["a.txt"])
-    XCTAssertEqual(hosted.tab.group.editor.commitOid(in: .changesCommit), firstOid)
+    XCTAssertEqual(hosted.tab.faces.editor.commitOid(in: .changesCommit), firstOid)
     XCTAssertEqual(tree.selection, .commit(oid: firstOid))
   }
 
@@ -198,7 +198,7 @@ extension SourceControlPaneTests {
     try repo.write("working.txt", "dirty\n")
 
     let hosted = host(repo)
-    let editor = hosted.tab.group.editor
+    let editor = hosted.tab.faces.editor
     pumpMain(until: { hosted.pane.diffList?.files.map(\.path) == ["working.txt"] }, "前提: 変更一覧")
     let changesList = try XCTUnwrap(hosted.pane.diffList)
 

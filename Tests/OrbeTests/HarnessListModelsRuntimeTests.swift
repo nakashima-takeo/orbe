@@ -114,6 +114,63 @@ final class HarnessListModelsRuntimeTests: OrbeTestCase {
     XCTAssertEqual(pools.map { $0["thresholdReached"] }, [.bool(true), .bool(false)])
   }
 
+  func testListModelsReturnsTheEffortsOfEachModelOfTheCallingConversation() throws {
+    let provider = StubHarnessModelProbeProvider()
+    HarnessModelProbeProviderFactory.makeOverride = { provider }
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    defer {
+      HarnessEngineTestSupport.shutdownAll(runtime.hubRegistry)
+      runtime.finalizeForTermination()
+    }
+    runtime.effectiveSettingsForWorkspace = { _ in
+      var layer = SettingsLayer()
+      layer[SettingKeys.harnessAdapterCommandClaude] = "'\(HarnessTestSupport.fakeACPPath)'"
+      return EffectiveSettings(layer)
+    }
+    let hub = try HarnessEngineTestSupport.awaitMain {
+      try await runtime.hubRegistry.openNew(HarnessEngineTestSupport.makeOptions(kind: .claude))
+    }
+    let (small, large) = (HarnessEffortTestCase.small, HarnessEffortTestCase.large)
+    func setCLIEfforts(_ efforts: [String: [String]]) {
+      provider.outcomes.set([
+        .claude: .fetched(
+          choice: HarnessModelChoice(configId: "model", currentValue: small, options: []),
+          origin: .acp,
+          efforts: efforts.mapValues { values in
+            HarnessEffortCandidates(
+              options: values.map { HarnessEffortOption(value: $0, detail: nil) },
+              recommended: nil)
+          })
+      ])
+    }
+    func listedEfforts(refresh: Bool = false) throws -> [String: [HarnessJSONValue]] {
+      let json = try HarnessEngineTestSupport.awaitMain {
+        try await runtime.listModels(
+          HarnessListModelsInput(cli: .claude, refresh: refresh), workspaceId: self.workspace,
+          currentHub: hub)
+      }
+      let root = try XCTUnwrap(HarnessJSONValue.parse(line: Data(json.utf8)))
+      let models = try XCTUnwrap(root["clis"]?.arrayValue?.first?["models"]?.arrayValue)
+      XCTAssertEqual(models.map { $0["id"] }, [.string(small), .string(large)])
+      return models.reduce(into: [:]) { efforts, model in
+        guard let id = model["id"]?.stringValue else { return }
+        efforts[id] = model["efforts"]?.arrayValue
+      }
+    }
+
+    setCLIEfforts([small: ["low", "high"]])
+    XCTAssertEqual(try listedEfforts(), [small: [.string("low"), .string("high")]])
+    setCLIEfforts([small: ["low", "max"], large: []])
+    XCTAssertEqual(
+      try listedEfforts(), [small: [.string("low"), .string("high")]], "取得済みなら取り直さない")
+    XCTAssertEqual(
+      try listedEfforts(refresh: true), [small: [.string("low"), .string("max")], large: []])
+
+    setCLIEfforts([small: ["ultra"]])
+    runtime.invalidateAdapterConfiguration(for: .claude)
+    XCTAssertEqual(try listedEfforts(), [small: [.string("ultra")]])
+  }
+
   func testFallbackPolicyChangesAreDeliveredThroughSingleSignal() throws {
     let runtime = HarnessRuntime.open(for: .absentOrEmpty)
     defer { runtime.finalizeForTermination() }

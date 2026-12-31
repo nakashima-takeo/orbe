@@ -102,7 +102,8 @@ struct HarnessSlashPopupView: View {
       HStack(spacing: Theme.Space.tick) {
         layerLabel(
           localization.string(
-            source == .repository ? .harnessRoleSourceRepository : .harnessRoleSourceUser))
+            source == .repository ? .harnessExtensionSourceRepository : .harnessExtensionSourceUser)
+        )
         if overridesUser {
           MarkGlyph(
             kind: .arrowUp,

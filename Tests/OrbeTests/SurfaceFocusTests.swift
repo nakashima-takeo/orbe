@@ -15,7 +15,7 @@ final class SurfaceFocusTests: OrbeTestCase {
       stream.next(bytes: expected.count / 2, file: file, line: line), expected, message,
       file: file, line: line)
     let marker = "!"
-    stream.surface.pasteText(marker)
+    stream.surface.surface?.paste(marker)
     XCTAssertEqual(
       stream.next(bytes: 1, file: file, line: line), TtyDumpStream.hex(marker),
       "期待した受信データの直後に目印が必要です。", file: file, line: line)
@@ -58,14 +58,14 @@ final class SurfaceFocusTests: OrbeTestCase {
     let controller = dump.controller
     let other = try XCTUnwrap(controller.regularWorkspaces.last)
     expect(Self.focusOut, from: dump.stream, "通知の有効化時はフォーカスなし")
-    XCTAssertTrue(window.firstResponder === dump.tab.surface, "初期状態では端末が first responder であること")
+    XCTAssertTrue(window.firstResponder === dump.surface, "初期状態では端末が first responder であること")
     window.isKey = true
     expect(Self.focusIn, from: dump.stream, "ワークスペース切替前に端末がフォーカスを取得")
 
-    XCTAssertNotNil(controller.controlActivateWorkspace(workspaceId: other.id))
+    XCTAssertNotNil(controller.session.controlActivateWorkspace(workspaceId: other.id))
     expect(Self.focusOut, from: dump.stream)
 
-    _ = try controller.controlFocusTab(tabId: dump.tab.id).get()
+    _ = try controller.session.controlFocusTab(tabId: dump.tab.id).get()
     expect(Self.focusIn, from: dump.stream)
   }
 }

@@ -7,6 +7,17 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
+private final class TrackingExitEvent: NSEvent {
+  private var area: NSTrackingArea?
+  override var type: NSEvent.EventType { .mouseExited }
+  override var trackingArea: NSTrackingArea? { area }
+
+  convenience init(area: NSTrackingArea) {
+    self.init()
+    self.area = area
+  }
+}
+
 extension OrbeTestCase {
   func caseFile(_ name: String, _ text: String) throws -> URL {
     let dir = TestScratch.caseDir
@@ -16,17 +27,17 @@ extension OrbeTestCase {
   }
 
   @discardableResult
-  func hostEditor(_ tab: WorkspaceTab, width: CGFloat, height: CGFloat = 400) -> NSWindow {
+  func hostEditor(_ tab: LoneTab, width: CGFloat, height: CGFloat = 400) -> NSWindow {
     holdUntilTestEnds(mountEditor(tab, width: width, height: height))
   }
 
-  func mountEditor(_ tab: WorkspaceTab, width: CGFloat, height: CGFloat = 400) -> NSWindow {
+  func mountEditor(_ tab: LoneTab, width: CGFloat, height: CGFloat = 400) -> NSWindow {
     let window = OrbeWindowFake(
       contentRect: NSRect(x: 0, y: 0, width: width, height: height),
       styleMask: [.borderless], backing: .buffered, defer: false)
-    window.contentView = tab.group.view
-    tab.group.view.show(.editor, animated: false)
-    tab.group.view.layoutSubtreeIfNeeded()
+    window.contentView = tab.faces.view
+    tab.faces.view.show(.editor, animated: false)
+    tab.faces.view.layoutSubtreeIfNeeded()
     return window
   }
 
@@ -97,6 +108,9 @@ extension OrbeTestCase {
     target.mouseExited(with: event)
     target.mouseEntered(with: event)
     target.mouseMoved(with: event)
+    forEachExplorerTracker(from: target, through: host) { tracker, _ in
+      tracker.mouseMoved(with: event)
+    }
   }
 
   @MainActor
@@ -109,7 +123,34 @@ extension OrbeTestCase {
       XCTFail("ポインタを出す点 \(point) の下に view が無い", file: file, line: line)
       return
     }
-    target.mouseExited(with: timedMouse(.mouseMoved, at: NSPoint(x: -10, y: -10), in: pane.window))
+    for area in target.trackingAreas where area.owner === target {
+      if area.options.contains(.mouseEnteredAndExited) {
+        target.mouseExited(with: TrackingExitEvent(area: area))
+      }
+    }
+    forEachExplorerTracker(from: target, through: host) { tracker, area in
+      guard area.options.contains(.mouseEnteredAndExited) else { return }
+      tracker.mouseExited(with: TrackingExitEvent(area: area))
+    }
+  }
+
+  @MainActor
+  private func forEachExplorerTracker(
+    from target: NSView, through host: NSView,
+    deliver: (ExplorerScrollHoverTracker, NSTrackingArea) -> Void
+  ) {
+    var view: NSView? = target
+    var delivered = Set<ObjectIdentifier>()
+    while let current = view {
+      for area in current.trackingAreas {
+        guard let tracker = area.owner as? ExplorerScrollHoverTracker,
+          delivered.insert(ObjectIdentifier(tracker)).inserted
+        else { continue }
+        deliver(tracker, area)
+      }
+      if current === host { break }
+      view = current.superview
+    }
   }
 
   @MainActor

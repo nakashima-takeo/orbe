@@ -8,10 +8,10 @@ import XCTest
 final class EditorPaneViewShellTests: OrbeTestCase {
   func testInlineInputIsRecreatedPerRequestAndEndsWhenItsStateDrops() throws {
     let dir = TestScratch.caseDir
-    let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let pane = tab.group.view.editor
+    let tab = LoneTab(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let pane = tab.faces.view.editor
     let window = hostEditor(tab, width: 900)
-    let document = try tab.group.editor.open(try caseFile("a.txt", "a"), as: .pinned)
+    let document = try tab.faces.editor.open(try caseFile("a.txt", "a"), as: .pinned)
 
     pane.shell.createFile()
     XCTAssertTrue(window.firstResponder === pane, "入力を出す前に面自身が焦点を取る")
@@ -49,7 +49,7 @@ final class EditorPaneViewShellTests: OrbeTestCase {
     try endsWhenTheStateDrops("作成先のディレクトリを畳む") { pane.tree.toggle("d") }
     let other = dir.appendingPathComponent("other")
     try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
-    try endsWhenTheStateDrops("cd") { tab.group.rekey(GitWorktreeRoot.root(of: other.path)) }
+    try endsWhenTheStateDrops("cd") { tab.faces.rekey(GitWorktreeRoot.root(of: other.path)) }
   }
 
   func testShellActionsReachTheSessionTreeAndFocus() throws {
@@ -58,8 +58,8 @@ final class EditorPaneViewShellTests: OrbeTestCase {
     try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
     let a = try caseFile("a.swift", "a")
     let b = try caseFile("b.md", "b")
-    let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let pane = tab.group.view.editor
+    let tab = LoneTab(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let pane = tab.faces.view.editor
     let window = hostEditor(tab, width: 900)
     window.makeFirstResponder(nil)
 
@@ -69,10 +69,10 @@ final class EditorPaneViewShellTests: OrbeTestCase {
 
     pane.shell.open(a, .preview)
     XCTAssertEqual(pane.document?.url.lastPathComponent, "a.swift", "ツリーの行で開く")
-    XCTAssertTrue(tab.group.editor.preview === pane.document, "ツリーの行の 1 回目は仮の文書")
+    XCTAssertTrue(tab.faces.editor.preview === pane.document, "ツリーの行の 1 回目は仮の文書")
     XCTAssertTrue(window.firstResponder === pane.document?.surface.placeView, "焦点はテキスト面へ")
     pane.shell.open(a, .pinned)
-    XCTAssertNil(tab.group.editor.preview, "2 回目（ダブルクリック）で普通の文書")
+    XCTAssertNil(tab.faces.editor.preview, "2 回目（ダブルクリック）で普通の文書")
     pane.shell.open(b, .preview)
     window.makeFirstResponder(nil)
     pane.activate(a)
@@ -93,14 +93,14 @@ final class EditorPaneViewShellTests: OrbeTestCase {
     XCTAssertTrue(pane.tree.expanded.isEmpty)
 
     pane.shell.selectScreen(.changes)
-    XCTAssertEqual(tab.group.editor.screen, .changes, "上のバーの切り替えで画面を選ぶ")
+    XCTAssertEqual(tab.faces.editor.screen, .changes, "上のバーの切り替えで画面を選ぶ")
     pane.shell.toggleSidebar()
     XCTAssertFalse(pane.sidebar.isOpen, "上のバーの左端で左の列を閉じる")
   }
 
   func testEmptyStateFixesOnlyTheBodyToThePane() throws {
-    let tab = WorkspaceTab.alone(cwd: "/tmp", editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let pane = tab.group.view.editor
+    let tab = LoneTab(cwd: "/tmp", editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let pane = tab.faces.view.editor
     hostEditor(tab, width: 900)
 
     func hit(_ x: CGFloat, _ y: CGFloat) -> NSView? {
@@ -114,8 +114,8 @@ final class EditorPaneViewShellTests: OrbeTestCase {
   }
 
   func testTreeAndProjectSearchHoldTheRootServiceOnlyWhileVisible() throws {
-    let tab = WorkspaceTab.alone(cwd: "/tmp", editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let pane = tab.group.view.editor
+    let tab = LoneTab(cwd: "/tmp", editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let pane = tab.faces.view.editor
     XCTAssertFalse(pane.tree.isLive, "窓に付く前は握らない")
     XCTAssertFalse(pane.projectSearch.isLive)
 
@@ -123,38 +123,38 @@ final class EditorPaneViewShellTests: OrbeTestCase {
     XCTAssertTrue(pane.tree.isLive, "窓に付いて見えていれば握る")
     XCTAssertTrue(pane.projectSearch.isLive)
 
-    tab.group.view.show(.tab, animated: false)
-    tab.group.view.layoutSubtreeIfNeeded()
+    tab.faces.view.show(.tab, animated: false)
+    tab.faces.view.layoutSubtreeIfNeeded()
     XCTAssertTrue(pane.isHiddenOrHasHiddenAncestor, "前提: 閉じた面は隠れる")
     XCTAssertFalse(pane.tree.isLive, "面が隠れれば離す（祖先の hidden でも viewDidHide が届く）")
     XCTAssertFalse(pane.projectSearch.isLive)
 
-    tab.group.view.show(.editor, animated: false)
-    tab.group.view.layoutSubtreeIfNeeded()
+    tab.faces.view.show(.editor, animated: false)
+    tab.faces.view.layoutSubtreeIfNeeded()
     XCTAssertTrue(pane.tree.isLive, "戻れば握り直す")
     XCTAssertTrue(pane.projectSearch.isLive)
 
-    tab.group.view.isHidden = true
+    tab.faces.view.isHidden = true
     XCTAssertFalse(pane.tree.isLive, "連の器が隠れても離す")
     XCTAssertFalse(pane.projectSearch.isLive)
-    tab.group.view.isHidden = false
+    tab.faces.view.isHidden = false
     XCTAssertTrue(pane.tree.isLive)
     XCTAssertTrue(pane.projectSearch.isLive)
 
-    tab.group.view.removeFromSuperview()
+    tab.faces.view.removeFromSuperview()
     XCTAssertFalse(pane.tree.isLive, "窓から外れれば離す")
     XCTAssertFalse(pane.projectSearch.isLive)
   }
 
   func testChangingTheRootRebuildsTheTree() throws {
-    let tab = WorkspaceTab.alone(cwd: "/tmp", editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let pane = tab.group.view.editor
+    let tab = LoneTab(cwd: "/tmp", editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let pane = tab.faces.view.editor
     hostEditor(tab, width: 900)
     let before = pane.tree
     XCTAssertEqual(before.root, GitWorktreeRoot.normalizedPath("/tmp"))
 
     let other = TestScratch.caseDir.path
-    tab.group.rekey(GitWorktreeRoot.root(of: other))
+    tab.faces.rekey(GitWorktreeRoot.root(of: other))
     XCTAssertFalse(pane.tree === before, "作り直す")
     XCTAssertEqual(pane.tree.root, GitWorktreeRoot.root(of: other))
     XCTAssertTrue(pane.tree.isLive)
@@ -163,12 +163,12 @@ final class EditorPaneViewShellTests: OrbeTestCase {
 
   func testShellMirrorsTheSessionAndRevealsTheActiveDocument() throws {
     let dir = TestScratch.caseDir
-    let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let pane = tab.group.view.editor
+    let tab = LoneTab(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let pane = tab.faces.view.editor
     hostEditor(tab, width: 900)
 
-    let a = try tab.group.editor.open(try caseFile("a.swift", "a"), as: .pinned)
-    let b = try tab.group.editor.open(try caseFile("b.md", "b"), as: .pinned)
+    let a = try tab.faces.editor.open(try caseFile("a.swift", "a"), as: .pinned)
+    let b = try tab.faces.editor.open(try caseFile("b.md", "b"), as: .pinned)
     XCTAssertEqual(pane.tree.selected, "b.md", "アクティブにした文書の行を選択表示する")
 
     try FileManager.default.createDirectory(
@@ -181,7 +181,7 @@ final class EditorPaneViewShellTests: OrbeTestCase {
     pane.activate(b.url)
     XCTAssertEqual(pane.tree.selected, "b.md", "既に焦点の文書へ切り替えても同じ")
 
-    tab.group.editor.close(b)
+    tab.faces.editor.close(b)
     XCTAssertTrue(pane.document === a)
     XCTAssertEqual(pane.tree.selected, "a.swift")
   }

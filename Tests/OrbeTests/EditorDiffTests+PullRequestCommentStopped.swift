@@ -19,8 +19,8 @@ extension EditorDiffTests {
       lines[2] = "THREE"
       try self.repo.write("a.txt", lines.joined(separator: "\n") + "\n")
     }
-    opened.tab.group.view.editor.reviewPopup.onOpenURL = { XCTFail("ブラウザを開かない: \($0)") }
-    let state = try XCTUnwrap(opened.tab.group.view.editor.pullRequest.state)
+    opened.tab.faces.view.editor.reviewPopup.onOpenURL = { XCTFail("ブラウザを開かない: \($0)") }
+    let state = try XCTUnwrap(opened.tab.faces.view.editor.pullRequest.state)
     let diff = opened.diff
     let surface = try engine(diff.newSurface)
     let window = try XCTUnwrap(surface.placed.view.window)

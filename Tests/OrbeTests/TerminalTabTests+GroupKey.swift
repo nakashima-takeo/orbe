@@ -20,9 +20,11 @@ extension TerminalTabTests {
     let group = tab.group
     let key = tab.groupKey
     var notified = false
-    tab.terminalBody!.onPwdChange = { notified = true }
+    tab.onEvent = { event in
+      if case .pwd = event { notified = true }
+    }
 
-    tab.surface!.currentPwd = root.appendingPathComponent("src").path
+    tab.report(.pwd(root.appendingPathComponent("src").path))
 
     XCTAssertTrue(notified)
     XCTAssertTrue(tab.group === group)

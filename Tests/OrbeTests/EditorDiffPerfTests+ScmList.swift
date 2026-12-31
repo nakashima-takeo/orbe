@@ -28,11 +28,11 @@ extension EditorDiffPerfTests {
     let (repo, paths) = try scmListRepo(count: count)
     let (tab, window) = diffWindow(repo, width: 1200)
     defer {
-      tab.group.editor.closeDiff(on: .changes)
+      tab.faces.editor.closeDiff(on: .changes)
       window.orderOut(nil)
       window.contentView = nil
     }
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     pane.switchScreen(.changes)
     let scm = pane.scm
     pumpMain(until: { pane.diffList?.files.count == count }, timeout: 60, "\(count): 一覧が出る")

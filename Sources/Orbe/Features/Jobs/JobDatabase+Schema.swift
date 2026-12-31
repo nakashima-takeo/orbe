@@ -1,7 +1,7 @@
 import Foundation
 
 extension JobDatabase {
-  static let version: Int32 = 1
+  static let version: Int32 = 4
 
   static func recordHistoryStart(in db: SQLiteDatabase, now: Date) throws {
     try db.run(
@@ -59,9 +59,11 @@ extension JobDatabase {
       condition_error TEXT,
       checked_at INTEGER,
       check_json TEXT,
+      condition_error_at INTEGER,
       PRIMARY KEY (job_number, id),
       CHECK ((stopped_at IS NULL) = (stop_reason IS NULL)),
       CHECK ((repeat_count IS NULL) = (repeat_since IS NULL)),
+      CHECK ((condition_error IS NULL) = (condition_error_at IS NULL)),
       CHECK ((checked_at IS NULL) = (check_json IS NULL))
     ) STRICT;
 

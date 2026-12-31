@@ -22,7 +22,7 @@ final class JobConversations {
   struct Opening {
     let message: HarnessDelivery
     fileprivate let request: Request
-    fileprivate let start: (target: HarnessJobLaunchTarget, role: HarnessRoleDefinition?)?
+    fileprivate let start: (target: HarnessJobLaunchTarget, agent: HarnessAgentDefinition?)?
     fileprivate let context: HarnessContextProvider
   }
 
@@ -44,13 +44,13 @@ final class JobConversations {
     {
       throw HarnessHubError.repositoryUntrusted(target)
     }
-    let (role, skill) = try Self.roleAndSkill(of: request.step, in: context)
+    let (agent, skill) = try Self.agentAndSkill(of: request.step, in: context)
     let message = Self.message(request.prompt, skill)
     guard request.step.continueFrom == nil else {
       return Opening(message: message, request: request, start: nil, context: context)
     }
     let target = try await launchTarget(of: request.step, in: request.workspace)
-    return Opening(message: message, request: request, start: (target, role), context: context)
+    return Opening(message: message, request: request, start: (target, agent), context: context)
   }
 
   static func untrusted(_ target: HarnessRepositoryTarget) -> String {
@@ -72,13 +72,15 @@ final class JobConversations {
     let hub: HarnessHub
     do {
       hub =
-        if let (target, role) = opening.start {
-          try await openNew(id, opening, target, role, recorder: recorder)
+        if let (target, agent) = opening.start {
+          try await openNew(id, opening, target, agent, recorder: recorder)
         } else {
           try await resume(id, opening, recorder: recorder)
         }
     } catch let error as HarnessAdapterError {
       throw Unavailable(reason: reason(error))
+    } catch HarnessACPError.effortUnavailable(let unavailable) {
+      throw Unavailable(reason: Self.reason(unavailable))
     }
     onHubChange?(id)
     return hub
@@ -86,14 +88,15 @@ final class JobConversations {
 
   private func openNew(
     _ id: UUID, _ opening: Opening, _ target: HarnessJobLaunchTarget,
-    _ role: HarnessRoleDefinition?, recorder: HarnessProcessRecorder
+    _ agent: HarnessAgentDefinition?, recorder: HarnessProcessRecorder
   ) async throws -> HarnessHub {
     let request = opening.request
     return try await runtime.hubRegistry.openNew(
       HarnessHubOptions(
         conversationId: id.uuidString, cwd: request.folder, workspaceId: request.workspace,
         workspaceRootPath: request.workspaceFolder, kind: target.kind,
-        model: target.model, initialModelMode: target.initialModelMode, origin: .job, role: role,
+        model: target.model, initialModelMode: target.initialModelMode, effort: target.effort,
+        origin: .job, agent: agent,
         autoFallbackDisabled: target.autoFallbackDisabled,
         approvalPolicy: request.approval, adapterLauncher: launcher(for: request.workspace),
         contextProvider: opening.context, owner: .job, processRecorder: recorder))
@@ -140,6 +143,10 @@ final class JobConversations {
 
   func isJobConversation(_ id: UUID) -> Bool { runtime.conversationStore.isJobConversation(id) }
 
+  func status(of id: UUID) -> HarnessStatusProjection? {
+    runtime.hubRegistry.jobHub(for: id.uuidString).flatMap(HarnessStatusProjection.derive)
+  }
+
   func delete(_ conversations: [UUID]) throws {
     guard let inTabs = runtime.conversationsInTabs() else {
       throw Unavailable(reason: "the conversations in tabs are unknown")
@@ -161,13 +168,13 @@ final class JobConversations {
       shown: "/\(skill.name) \(prompt)", skill: skill, args: prompt)
   }
 
-  private static func roleAndSkill(
+  private static func agentAndSkill(
     of step: HarnessStep, in context: HarnessContextProvider
-  ) throws(Unavailable) -> (HarnessRoleDefinition?, HarnessSkillDefinition?) {
-    if let role = step.role {
-      switch context.resolveRoleForStart(name: role, skillName: step.skill) {
-      case .available(let role, let skill): return (role, skill)
-      case .roleUnavailable(let reason): throw Unavailable(reason: "role: \(reason)")
+  ) throws(Unavailable) -> (HarnessAgentDefinition?, HarnessSkillDefinition?) {
+    if let agent = step.agent {
+      switch context.resolveAgentForStart(name: agent, skillName: step.skill) {
+      case .available(let agent, let skill): return (agent, skill)
+      case .agentUnavailable(let reason): throw Unavailable(reason: "agent: \(reason)")
       case .skillUnavailable(let reason): throw Unavailable(reason: "skill: \(reason)")
       }
     }
@@ -193,15 +200,17 @@ extension JobConversations {
         try launchRequest(of: step, inspection),
         modelOptions: { kind in
           runtime.modelCatalog(settings: settings).entry(for: kind).options.map(\.value)
-        }, didProbeModelOptions: probe != nil)
+        },
+        effortCandidates: { runtime.effortCatalog.candidates(for: $0, model: $1) },
+        probe: probe)
       switch resolution {
       case .launch(let target):
         if await waitForInstall(of: target.kind, inspection) { continue }
         return target
-      case .needsModelProbe(let kind):
+      case .needsModelProbe(let kind, let condition):
         if await waitForInstall(of: kind, inspection) { continue }
         probe =
-          await runtime.hubRegistry.agentModelOptionsProbe?(kind, workspace)
+          await runtime.hubRegistry.agentModelOptionsProbe?(kind, condition, workspace)
           ?? .failed("the models cannot be read")
       case .allFallbackCandidatesUnavailable(let resolution):
         return try candidateToRecover(in: resolution)
@@ -213,6 +222,8 @@ extension JobConversations {
         throw Unavailable(
           reason: "could not read the models of \(kind.rawValue) to check \"\(requested)\"\(detail)"
         )
+      case .explicitEffortUnavailable(let unavailable):
+        throw Unavailable(reason: Self.reason(unavailable))
       case .explicitTargetUnavailable(let evaluation):
         throw Unavailable(reason: reason([evaluation]))
       }
@@ -240,7 +251,8 @@ extension JobConversations {
       throw Unavailable(reason: "no agent CLI can be used: \(reason(error))")
     }
     return HarnessJobLaunchRequest(
-      explicitKind: explicitKind, explicitModel: step.model, globalChain: inspection.rootChain,
+      explicitKind: explicitKind, explicitModel: step.model, explicitEffort: step.effort,
+      globalChain: inspection.rootChain,
       fallbackKind: fallbackKind, fallbackModel: initial.model,
       lastManualModel: explicitKind.flatMap { inspection.config.lastManualModel(for: $0) },
       policy: inspection.policy)
@@ -279,6 +291,16 @@ extension JobConversations {
       return unusable(candidate.kind, candidate.model, detail)
     }
     return ((isPinned ? [] : [noUsableCandidate]) + candidates).joined(separator: "\n")
+  }
+
+  private static func reason(_ unavailable: HarnessUnavailableEffort) -> String {
+    let target = "\(unavailable.kind.rawValue)/\(unavailable.model)"
+    let problem = "\"\(unavailable.effort)\" is not an effort of \(target)"
+    return switch unavailable.selectable {
+    case nil: "\(problem); remove effort to use the default of the model"
+    case []?: "\(target) has no effort setting; remove effort"
+    case let efforts?: "\(problem); its efforts are \(efforts.joined(separator: ", "))"
+    }
   }
 
   private func reason(_ evaluations: [HarnessCandidateEvaluation]) -> String {

@@ -1,3 +1,4 @@
+import OrbeTerminalWire
 import XCTest
 
 @testable import Orbe
@@ -6,6 +7,7 @@ extension WindowControllerReportAgentTests {
 
   private func flushDelivered(_ wc: WindowController) {
     wc.flushChrome()
+    wc.session.attention.refresh()
   }
 
   func testWaitingReportsUpdateThePillWithoutAnotherNotification() throws {
@@ -14,7 +16,7 @@ extension WindowControllerReportAgentTests {
     let sound = try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake)
 
     func report(_ message: AgentMessage?) throws -> AttentionStore.Transient {
-      wc.controlReportAgent(
+      wc.deliverReport(
         tab: tab, report: AgentHookReport(agent: "claude", state: "waiting", message: message))
       flushDelivered(wc)
       XCTAssertEqual(sound.played.map(\.event), [.waiting])
@@ -22,7 +24,7 @@ extension WindowControllerReportAgentTests {
     }
 
     let arrival = try report(nil)
-    XCTAssertEqual(arrival.row?.tabId, tab.id)
+    XCTAssertEqual(arrival.row?.source, .tab(tab.id))
     XCTAssertEqual(arrival.row?.state, "waiting")
     XCTAssertNil(arrival.row?.message)
 
@@ -44,7 +46,7 @@ extension WindowControllerReportAgentTests {
   func testWaitingToIdleRetractsAttentionAndMovesTopBarWithoutNewNotification() throws {
     let (wc, tab) = try makeControllerAndTab()
     let sound = try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake)
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: tab,
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
@@ -52,7 +54,7 @@ extension WindowControllerReportAgentTests {
     flushDelivered(wc)
     let played = sound.played.count
 
-    wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "idle"))
+    wc.deliverReport(tab: tab, report: AgentHookReport(agent: "claude", state: "idle"))
     flushDelivered(wc)
 
     XCTAssertEqual(sound.played.count, played, "idle への変化で新しい音は鳴らさない")
@@ -65,7 +67,7 @@ extension WindowControllerReportAgentTests {
   func testTransientWithdrawnWhenDoneConsumedToIdle() throws {
     let window = OrbeWindowFake()
     let (wc, tab) = try makeControllerAndTab(window: window)
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: tab,
       report: AgentHookReport(
         agent: "claude", state: "done", sessionId: nil, message: AgentMessage(text: "d")))
@@ -83,7 +85,7 @@ extension WindowControllerReportAgentTests {
     XCTAssertFalse(wc.window.isKeyWindow, "前提: 背面（非 key）なので見ているタブの抑制は効かない")
     let sound = try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake)
 
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: dormantTab,
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
@@ -106,7 +108,7 @@ extension WindowControllerReportAgentTests {
     wc.workspaces[1].settingsOverride = activeOverride
     XCTAssertTrue(wc.current === wc.workspaces[1], "前提: アクティブは発信元でない方")
 
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: tabs[0],
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,

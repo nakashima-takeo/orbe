@@ -57,23 +57,23 @@ extension SessionStoreTabGroupTests {
 
   func testRegroupKeepsActiveOnSameTabWhenAnotherTabMoves() {
     let store = makeStore(["a", "a", "a", "b"], active: 2)
-    let viewed = activeTab(store.current)
+    let viewed = activeTab(of: store)
     let moved = store.current.tabs[0]
     moved.group = TabGroup(key: "b")
 
     XCTAssertEqual(store.regroup(moved), 0)
-    XCTAssertTrue(activeTab(store.current) === viewed, "index がずれても同じタブ")
-    XCTAssertEqual(store.current.selectedTabIndex, 1)
+    XCTAssertTrue(activeTab(of: store) === viewed, "index がずれても同じタブ")
+    XCTAssertEqual(store.screen.selectedTabIndex(in: store.current), 1)
   }
 
   func testRegroupFollowsActiveTabWhenItMoves() {
     let store = makeStore(["a", "a", "a", "b"], active: 0)
-    let moved = activeTab(store.current)
+    let moved = activeTab(of: store)
     moved.group = TabGroup(key: "b")
 
     XCTAssertEqual(store.regroup(moved), 0)
-    XCTAssertTrue(activeTab(store.current) === moved, "移動後の自分")
-    XCTAssertEqual(store.current.selectedTabIndex, 3)
+    XCTAssertTrue(activeTab(of: store) === moved, "移動後の自分")
+    XCTAssertEqual(store.screen.selectedTabIndex(in: store.current), 3)
   }
 
   func testRegroupHandlesBackgroundWorkspaceAndReportsItsIndex() {

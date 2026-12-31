@@ -5,7 +5,7 @@ extension HarnessStreamModel {
     let screenMode: HarnessStreamScreenMode
     let cwd: String
     let sessions: [HarnessStreamSessionSummary]
-    let entriesBySession: [String: [HarnessEntry]]
+    var entriesBySession: [String: [HarnessEntry]]
     let pendingBySession: [String: [HarnessPendingEntry]]
     let activeGroupsByParent: [String: [HarnessGroupTracker.GroupSnapshot]]
     let inquiries: [HarnessInquiry]
@@ -17,7 +17,8 @@ extension HarnessStreamModel {
     var approvalPolicy: HarnessApprovalPolicy = .auto
     var isApprovalPolicySwitching = false
     var hasUnappliedStrictApprovalDowngrade = false
-    var queuedHumanInputs: [String] = []
+    var queuedHumanInputs: [HarnessQueuedInput] = []
+    var refusesSteering = false
     var previewNow: Date?
     var previewTurnStartedAt: Date?
     var contextUsageBySession: [String: HarnessContextUsage] = [:]
@@ -31,10 +32,14 @@ extension HarnessStreamModel {
     var connectingStartedAt: Date?
     var rootExhaustedStop: HarnessFallbackExhaustedDetail?
     var stashItems: [HarnessStashItem] = []
+    var rewindSelection: HarnessRewindSelection?
+    var rewindSubmission: HarnessRewindSubmission?
 
     var queuesHumanInput: Bool {
       hasRunningTurn || isModelSwitching || isApprovalPolicySwitching
     }
+
+    var acceptsSteering: Bool { hasRunningTurn && !refusesSteering }
   }
 
   static func preview(
@@ -63,6 +68,7 @@ extension HarnessStreamModel {
     trustRequest: HarnessTrustRequest? = nil,
     rootExhaustedStop: HarnessFallbackExhaustedDetail? = nil,
     stashItems: [HarnessStashItem] = [],
+    rewind: PreviewRewind? = nil,
     actions: HarnessStreamActions = .none,
     localization: LocalizationStore = LocalizationStore(language: .systemDefault)
   ) -> HarnessStreamModel {
@@ -90,7 +96,9 @@ extension HarnessStreamModel {
       pendingFirstInput: fresh?.pendingFirstInput,
       connectingStartedAt: fresh?.connectingStartedAt,
       rootExhaustedStop: rootExhaustedStop,
-      stashItems: stashItems
+      stashItems: stashItems,
+      rewindSelection: rewind?.selection,
+      rewindSubmission: rewind?.submission
     )
     let model = HarnessStreamModel(
       preview: source, actions: actions, localization: localization, usageStore: usageStore)
@@ -101,10 +109,23 @@ extension HarnessStreamModel {
     if expandAllLogs {
       model.toggleExpandAllLogs()
     }
-    if let composerDraft = fresh?.composerDraft {
+    if let composerDraft = fresh?.composerDraft ?? rewind?.selection?.point.text {
       model.composer.replaceDraftProgrammatically(composerDraft, discardUndo: true)
     }
     return model
+  }
+
+  enum PreviewRewind {
+    case selecting(HarnessRewindSelection)
+    case submitting(HarnessRewindSubmission)
+
+    var selection: HarnessRewindSelection? {
+      if case .selecting(let selection) = self { selection } else { nil }
+    }
+
+    var submission: HarnessRewindSubmission? {
+      if case .submitting(let submission) = self { submission } else { nil }
+    }
   }
 
   struct PreviewFreshState {

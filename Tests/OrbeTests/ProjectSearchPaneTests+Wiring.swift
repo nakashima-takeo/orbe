@@ -114,7 +114,7 @@ extension ProjectSearchPaneTests {
       hosted.search.focusRequest, .field,
       "⌘⇧F は、その場で入力欄への焦点を求める。"
         + "これが待たずに成り立たなくなれば、testAFocusRequestIsNotReplayedWhenThePanelReappears の確かめる時点も成り立たない")
-    XCTAssertEqual(hosted.tab.group.editor.screen, .files)
+    XCTAssertEqual(hosted.tab.faces.editor.screen, .files)
     XCTAssertTrue(pane.showsSearchPanel, "左の列を検索パネルで開く")
     pumpMain(
       until: { hosted.search.focusedArea == .field && pane.focusIsInSidebar }, "入力欄に焦点")
@@ -149,7 +149,7 @@ extension ProjectSearchPaneTests {
   func testClickingMatchesBrowsesInOnePreviewTab() throws {
     let hosted = try host(["a.txt": "needle\n", "b.txt": "needle\n", "c.txt": "needle\n"])
     searchAll(hosted, "needle")
-    let editor = hosted.tab.group.editor
+    let editor = hosted.tab.faces.editor
 
     hosted.search.click(RowID(path: "a.txt", match: 0))
     hosted.search.click(RowID(path: "b.txt", match: 0))
@@ -185,7 +185,7 @@ extension ProjectSearchPaneTests {
     deliverKeyDown(.key("\u{1b}", []), to: hosted.window)
     flush(hosted.window)
     XCTAssertFalse(hosted.pane.showsSearchPanel, "エクスプローラーへ戻る")
-    XCTAssertEqual(hosted.tab.group.editor.screen, .files)
+    XCTAssertEqual(hosted.tab.faces.editor.screen, .files)
     pumpMain(until: { textHasFocus(hosted) }, "焦点は本文へ")
   }
 
@@ -227,12 +227,12 @@ extension ProjectSearchPaneTests {
     searchAll(hosted, "needle")
 
     hosted.pane.isHidden = true
-    hosted.tab.group.rekey(other.root)
+    hosted.tab.faces.rekey(other.root)
     XCTAssertEqual(hosted.search.phase, .idle, "見えていない面では探さない")
     XCTAssertTrue(hosted.search.results.isEmpty)
 
     hosted.pane.isHidden = false
-    hosted.tab.group.rekey(hosted.repo.root)
+    hosted.tab.faces.rekey(hosted.repo.root)
     pumpMain(until: { hosted.search.phase == .done }, "見えている面は探し直す")
     XCTAssertEqual(hosted.search.results.files.map(\.path), ["a.txt"])
   }

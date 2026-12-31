@@ -5,7 +5,7 @@ import XCTest
 
 final class HarnessHookPayloadTests: OrbeTestCase {
   private let context = HarnessHookSessionContext(
-    conversationId: "C1", sessionId: "s1", cwd: "/tmp", kind: .claude, isRoot: true, role: nil)
+    conversationId: "C1", sessionId: "s1", cwd: "/tmp", kind: .claude, isRoot: true, agent: nil)
 
   private func object(_ data: Data) throws -> [String: HarnessJSONValue] {
     try XCTUnwrap(HarnessJSONValue.parse(line: data)?.objectValue)

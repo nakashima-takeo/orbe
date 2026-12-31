@@ -68,7 +68,7 @@ extension HarnessConversationStoreTests {
           .init(path: "b.swift", addedLines: nil, removedLines: nil),
         ],
         totalChangedFileCount: 40,
-        resumableChildren: [.init(id: "s2", role: "worker", kind: .agy, model: nil)],
+        resumableChildren: [.init(id: "s2", agent: "worker", kind: .agy, model: nil)],
         totalResumableChildCount: 17))
   }
 }

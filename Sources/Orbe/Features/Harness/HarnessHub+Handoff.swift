@@ -21,14 +21,6 @@ enum SessionHandoffOutcome: Equatable {
 }
 
 extension HarnessHub {
-  private struct HandoffAttempt {
-    let spec: SessionHandoffSpec
-    let oldConn: HarnessACPConnection?
-    let oldToken: UInt64
-    let fromKind: HarnessAgentKind
-    let fromModel: String?
-  }
-
   private static func cliLabel(_ session: HarnessSession) -> String {
     session.isRoot ? "親 CLI" : "子セッション \(session.id) の CLI"
   }
@@ -95,190 +87,99 @@ extension HarnessHub {
 
   func executeSessionHandoff(_ spec: SessionHandoffSpec) async -> SessionHandoffOutcome {
     let session = spec.session
-    guard !closing, !session.stopped else {
-      return .rejected(HarnessParentHandoffBlocker.closing.message)
-    }
-    let attempt = HandoffAttempt(
-      spec: spec, oldConn: session.connection, oldToken: session.connectionToken,
-      fromKind: session.kind, fromModel: session.currentModel)
-    let task = session.beginHandoffConnection(
-      host: self,
+    let fromKind = session.kind
+    let fromModel = session.currentModel
+    let replacement = ConnectionReplacementSpec(
+      session: session,
       request: .init(
-        targetKind: spec.targetKind, initialModel: spec.initialModel,
-        initialModelMode: spec.initialModelMode,
-        extractContext: { self.extractHandoffContext(for: spec) }))
-    setUnreadCompletion(false)
-    notify(.sessionsChanged)
-
-    let outcome: Result<HarnessSession.EstablishedHandoff, Error>
+        purpose: .handoff, targetKind: spec.targetKind, opening: .new,
+        initialModel: spec.initialModel, initialModelMode: spec.initialModelMode,
+        effortScene: .newSession(nil),
+        extractContext: { self.extractHandoffContext(for: spec) }),
+      recoveryGeneration: spec.recoveryGeneration, quotaVerifier: spec.quotaVerifier)
     do {
-      outcome = .success(
-        try await withTaskCancellationHandler {
-          try await task.value
-        } onCancel: {
-          task.cancel()
-        })
+      try await replaceConnection(replacement) { committed, context in
+        self.recordHandoff(
+          spec, from: (fromKind, fromModel), committed: committed, context: context)
+      }
+      return .switched(kind: session.kind, model: session.currentModel)
     } catch {
-      outcome = .failure(error)
+      switch error {
+      case .closing: return .rejected(HarnessParentHandoffBlocker.closing.message)
+      case .cancelled, .conflicted: return .rejected(Self.handoffCancelledMessage(session))
+      case .notSelected: return .notSelected
+      case .aborted: return .aborted
+      case .launchFailed(let error):
+        return .rejected(
+          HarnessTextSanitizer.sanitizeErrorMessage(
+            HarnessSession.describeError(error),
+            fallback: "\(Self.cliLabel(session)) の起動に失敗しました。"))
+      }
     }
-    return await finishHandoff(attempt, outcome: outcome)
+  }
+
+  private func recordHandoff(
+    _ spec: SessionHandoffSpec, from source: (kind: HarnessAgentKind, model: String?),
+    committed: HarnessSession.CommittedReplacement, context: HarnessHandoffContext?
+  ) {
+    let session = spec.session
+    guard let context else {
+      session.replaceUnmaterializedHistory(with: committed)
+      settleRecoveryWaitAfterManualSwitch(session)
+      return
+    }
+    session.transcript.resetToolTrackingForHandoff()
+    var boundary = HarnessParentHandoffEntry(
+      fromKind: source.kind,
+      fromModel: source.model,
+      toKind: session.kind,
+      toModel: session.currentModel,
+      recentTurnCount: context.recentTurnCount,
+      changedFiles: context.changedFiles,
+      totalChangedFileCount: context.totalChangedFileCount,
+      resumableChildren: context.resumableChildren,
+      totalResumableChildCount: context.totalResumableChildCount
+    ).withReason(trigger: spec.trigger, meta: spec.reasonMeta)
+    boundary.excludedMCPServers = committed.connected.excludedMCPServers
+    session.appendCommitted(.parentHandoff(boundary))
+    session.appendFallbacks(of: committed)
+    settleRecoveryWaitAfterManualSwitch(session)
   }
 
   private func extractHandoffContext(for spec: SessionHandoffSpec) -> HarnessHandoffContext? {
     let session = spec.session
     guard !session.isRoot || isMaterialized || writtenCounts[session.id] != nil else { return nil }
     var source = handoffSource(
-      for: session, fromKind: session.kind, fromModel: session.currentModel)
+      of: subtreeHistories(of: session), fromKind: session.kind, fromModel: session.currentModel)
     source.targetEntryLimit = spec.contextEntryLimit
     source.inProgressTurnHint = spec.inProgressTurnHint
     return HarnessHandoffContext.extract(source)
   }
 
+  func subtreeHistories(of session: HarnessSession) -> [HarnessSessionHistory] {
+    ([session] + collectDescendants(of: session.id)).map(\.history)
+  }
+
   private func handoffSource(
-    for session: HarnessSession, fromKind: HarnessAgentKind, fromModel: String?
+    of subtree: [HarnessSessionHistory], fromKind: HarnessAgentKind, fromModel: String?
   ) -> HarnessHandoffContext.Source {
     HarnessHandoffContext.Source(
-      target: session, subtreeSessions: [session] + collectDescendants(of: session.id),
-      cwd: cwd, contextProvider: contextProvider, fromKind: fromKind, fromModel: fromModel)
+      target: subtree[0], subtreeSessions: subtree, cwd: cwd, contextProvider: contextProvider,
+      fromKind: fromKind, fromModel: fromModel)
   }
 
   func lastHandoffBlock(for session: HarnessSession) -> String? {
-    let entries = session.transcript.committed
-    for (index, entry) in entries.enumerated().reversed() {
+    lastHandoffContext(of: subtreeHistories(of: session))?.promptBlock
+  }
+
+  func lastHandoffContext(of subtree: [HarnessSessionHistory]) -> HarnessHandoffContext? {
+    for (index, entry) in subtree[0].entries.enumerated().reversed() {
       guard case .parentHandoff(let handoff) = entry else { continue }
       var source = handoffSource(
-        for: session, fromKind: handoff.fromKind, fromModel: handoff.fromModel)
+        of: subtree, fromKind: handoff.fromKind, fromModel: handoff.fromModel)
       source.targetEntryLimit = index
-      return HarnessHandoffContext.extract(source).promptBlock
+      return HarnessHandoffContext.extract(source)
     }
     return nil
-  }
-
-  private func finishHandoff(
-    _ attempt: HandoffAttempt,
-    outcome: Result<HarnessSession.EstablishedHandoff, Error>
-  ) async -> SessionHandoffOutcome {
-    let session = attempt.spec.session
-    switch outcome {
-    case .success(let established):
-      guard canCommitHandoff(attempt, established: established) else {
-        await session.abandonHandoff(established)
-        return settleRejectedHandoff(attempt, reason: Self.handoffCancelledMessage(session))
-      }
-      if let quotaVerifier = attempt.spec.quotaVerifier {
-        let result = await quotaVerifier.verify(established.connection)
-        guard result == .verified else {
-          await session.abandonHandoff(established)
-          notify(.sessionsChanged)
-          return result == .aborted ? .aborted : .notSelected
-        }
-        guard canCommitHandoff(attempt, established: established) else {
-          await session.abandonHandoff(established)
-          return settleRejectedHandoff(attempt, reason: Self.handoffCancelledMessage(session))
-        }
-      }
-      return commitHandoff(attempt, established: established)
-    case .failure(let error):
-      session.clearInFlightHandoff()
-      let reason =
-        error is CancellationError
-        ? Self.handoffCancelledMessage(session)
-        : HarnessTextSanitizer.sanitizeErrorMessage(
-          HarnessSession.describeError(error), fallback: "\(Self.cliLabel(session)) の起動に失敗しました。")
-      return settleRejectedHandoff(attempt, reason: reason)
-    }
-  }
-
-  private func canCommitHandoff(
-    _ attempt: HandoffAttempt,
-    established: HarnessSession.EstablishedHandoff
-  ) -> Bool {
-    let session = attempt.spec.session
-    guard let inFlight = session.inFlightHandoff,
-      inFlight.token == established.prepared.token
-    else {
-      return false
-    }
-    return !Task.isCancelled && !closing && !session.stopped && !inFlight.cancelledByInterrupt
-      && session.connection === attempt.oldConn && session.connectionToken == attempt.oldToken
-      && attempt.oldConn?.hasExited != true && !established.connection.hasExited
-      && approvalPolicyRevision == established.prepared.approvalPolicyRevision
-      && attempt.spec.quotaVerifier?.isCurrent() != false
-      && attempt.spec.recoveryGeneration.map { session.recoveryWait?.generation == $0 } ?? true
-  }
-
-  private func commitHandoff(
-    _ attempt: HandoffAttempt,
-    established: HarnessSession.EstablishedHandoff
-  ) -> SessionHandoffOutcome {
-    let session = attempt.spec.session
-    let newConn = established.connection
-    let committed = withDatabaseBatch {
-      let committed = session.commitHandoff(
-        newConn, replacing: attempt.oldConn, prepared: established.prepared)
-      guard let context = established.prepared.context else {
-        session.replaceUnmaterializedHistory(with: committed)
-        settleRecoveryWaitAfterManualSwitch(session)
-        return committed
-      }
-      session.transcript.resetToolTrackingForHandoff()
-      var boundary = HarnessParentHandoffEntry(
-        fromKind: attempt.fromKind,
-        fromModel: attempt.fromModel,
-        toKind: session.kind,
-        toModel: session.currentModel,
-        recentTurnCount: context.recentTurnCount,
-        changedFiles: context.changedFiles,
-        totalChangedFileCount: context.totalChangedFileCount,
-        resumableChildren: context.resumableChildren,
-        totalResumableChildCount: context.totalResumableChildCount
-      ).withReason(trigger: attempt.spec.trigger, meta: attempt.spec.reasonMeta)
-      boundary.excludedMCPServers = committed.connected.excludedMCPServers
-      session.appendCommitted(.parentHandoff(boundary))
-      if let approvalFallback = committed.approvalFallback {
-        session.appendCommitted(.approvalPolicy(approvalFallback))
-      }
-      if let modelFallback = committed.modelFallback {
-        session.appendCommitted(.model(modelFallback))
-      }
-      settleRecoveryWaitAfterManualSwitch(session)
-      return committed
-    }
-    recordModelChoice(committed.choice, for: session.kind)
-    recordOpeningEffort(of: session)
-    if attempt.fromKind == .claude { onQuotaModelHintsSourceChanged?() }
-    recordAvailableCommands(of: session)
-    notify(.contextUsageChanged(sessionId: session.id, usage: nil))
-    if newConn.info.supportsQuota {
-      onUsageSignal?(.quotaCapableSessionConnected(kind: session.kind))
-    }
-    notify(.sessionsChanged)
-    session.reconcile()
-    return .switched(kind: session.kind, model: session.currentModel)
-  }
-
-  private func settleRejectedHandoff(
-    _ attempt: HandoffAttempt,
-    reason: String
-  ) -> SessionHandoffOutcome {
-    let session = attempt.spec.session
-    if closing || session.stopped {
-      return .rejected(HarnessParentHandoffBlocker.closing.message)
-    }
-    if session.isRoot, let oldConn = attempt.oldConn, session.connection === oldConn,
-      oldConn.hasExited
-    {
-      let exit =
-        oldConn.ioQueue.sync { oldConn.exitReason }
-        ?? HarnessACPExitReason(cause: nil, exitCode: nil, signal: nil, stderrTail: "")
-      if exit.cause != .requested {
-        onTopSessionExited(exit)
-        return .rejected(HarnessParentHandoffBlocker.closing.message)
-      }
-    }
-    notify(.sessionsChanged)
-    session.reconcile()
-    if attempt.spec.quotaVerifier?.isCurrent() == false { return .aborted }
-    return .rejected(reason)
   }
 }

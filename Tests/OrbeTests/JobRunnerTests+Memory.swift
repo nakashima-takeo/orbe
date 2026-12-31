@@ -109,20 +109,20 @@ extension JobRunnerTests {
     try Support.stageBundledOrbeMcp()
     AppStatePersistence.save(AppStateFile(cachedShellPath: "/usr/bin:/bin"))
     let window = WindowController(window: OrbeWindowFake())
-    Self.useFakeCLIs(in: window)
+    Self.useFakeCLIs(in: window.session)
     harness = window.harnessRuntime
     let job = JobKey(workspace: window.current.id, id: "job")
     folders[job.workspace] = TestScratch.caseDir.path
     openRunner()
-    window.connectJobs(runner)
+    window.session.connectJobs(runner)
     try register("job", steps: [Self.agent("a", "!permission deploy")], in: job.workspace)
-    let closeTab = { window.closeTab(try XCTUnwrap(window.current.selectedTab), origin: .gesture) }
+    let closeTab = { window.closeTab(try XCTUnwrap(window.activeTab)) }
 
     for (name, closesFirst) in [("終わる前に閉じる", true), ("終わった後に閉じる", false)] {
       let id = try runner.start(job, params: [:])
       let traces = traces(name)
       awaitStatus(.waitingInput, id)
-      XCTAssertNotNil(window.openFirst(of: try runner.conversationsToOpen(of: id)), name)
+      XCTAssertNotNil(window.session.openFirst(of: try runner.conversationsToOpen(of: id)), name)
       if closesFirst { try closeTab() }
       let inquiry = try XCTUnwrap(traces.hub?.currentInquiry).id
       try traces.hub?.answer(inquiryId: inquiry, with: .permission(optionId: "allow"))

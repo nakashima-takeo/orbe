@@ -16,13 +16,13 @@ final class HarnessIdentifierTests: OrbeTestCase {
   func testQualifiedNameRequiresExactlyOneColonBetweenValidSegments() {
     let maxSegment = String(repeating: "a", count: HarnessIdentifier.maxSegmentBytes)
     XCTAssertEqual(
-      HarnessIdentifier.parseRoleName("p:reviewer"),
+      HarnessIdentifier.parseAgentName("p:reviewer"),
       HarnessIdentifier.QualifiedName(plugin: "p", localName: "reviewer"))
     XCTAssertEqual(
-      HarnessIdentifier.parseRoleName("\(maxSegment):\(maxSegment)")?.rawValue.utf8.count,
+      HarnessIdentifier.parseAgentName("\(maxSegment):\(maxSegment)")?.rawValue.utf8.count,
       HarnessIdentifier.maxQualifiedNameBytes)
     for invalid in [":a", "a:", "a::b", "a:b:c", "P:a", "a:\(maxSegment)a"] {
-      XCTAssertNil(HarnessIdentifier.parseRoleName(invalid), invalid)
+      XCTAssertNil(HarnessIdentifier.parseAgentName(invalid), invalid)
       XCTAssertNil(HarnessIdentifier.parseSkillName(invalid), invalid)
     }
   }
@@ -33,7 +33,7 @@ final class HarnessIdentifierTests: OrbeTestCase {
     XCTAssertEqual(
       HarnessIdentifier.parseSkillName("p:model"),
       HarnessIdentifier.QualifiedName(plugin: "p", localName: "model"))
-    XCTAssertTrue(HarnessIdentifier.isValidRoleName("model"))
+    XCTAssertTrue(HarnessIdentifier.isValidAgentName("model"))
     XCTAssertTrue(HarnessIdentifier.isValidPluginName("model"))
   }
 

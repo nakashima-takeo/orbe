@@ -1,4 +1,3 @@
-import Darwin
 import Foundation
 
 enum HarnessSystemPromptDelivery: Equatable, Sendable {
@@ -45,6 +44,16 @@ struct HarnessACPApprovalPolicyDowngrade: Equatable, Sendable {
   let detail: String?
 }
 
+enum HarnessACPSteeringMethod: Equatable, Sendable {
+  case steeringRequest
+  case overlappingPrompt
+}
+
+enum HarnessACPSteerOutcome: Equatable, Sendable {
+  case accepted
+  case declined
+}
+
 struct HarnessACPConnectionInfo: Equatable, Sendable {
   let name: String
   let version: String
@@ -54,6 +63,7 @@ struct HarnessACPConnectionInfo: Equatable, Sendable {
   let approvalPolicyDowngrade: HarnessACPApprovalPolicyDowngrade?
   let desiredEffort: String?
   let supportsQuota: Bool
+  let steeringMethod: HarnessACPSteeringMethod?
   let excludedHTTPMCPServers: [String]
 
   func effectiveModel(choice: HarnessModelChoice?, fallback: String? = nil) -> String? {
@@ -73,6 +83,7 @@ struct HarnessACPConnectionInfo: Equatable, Sendable {
     approvalPolicyDowngrade: HarnessACPApprovalPolicyDowngrade?,
     desiredEffort: String? = nil,
     supportsQuota: Bool = false,
+    steeringMethod: HarnessACPSteeringMethod? = nil,
     excludedHTTPMCPServers: [String] = []
   ) {
     self.name = name
@@ -83,6 +94,7 @@ struct HarnessACPConnectionInfo: Equatable, Sendable {
     self.approvalPolicyDowngrade = approvalPolicyDowngrade
     self.desiredEffort = desiredEffort
     self.supportsQuota = supportsQuota
+    self.steeringMethod = steeringMethod
     self.excludedHTTPMCPServers = excludedHTTPMCPServers
   }
 }
@@ -107,7 +119,7 @@ struct HarnessACPStartOptions {
   let effortRule: HarnessEffortRule
   let preferredApprovalModes: [String]
   let fallbackApprovalModes: [HarnessACPApprovalModeFallback]
-  let resumeSessionId: String?
+  let opening: HarnessSessionOpening
   let deliveryQueue: DispatchQueue?
   let timing: HarnessProcess.Timing
   let processRecorder: HarnessProcessRecorder?
@@ -126,7 +138,7 @@ struct HarnessACPStartOptions {
     effortRule: HarnessEffortRule = .init(scene: .newSession(nil), policy: .init()),
     preferredApprovalModes: [String] = [],
     fallbackApprovalModes: [HarnessACPApprovalModeFallback] = [],
-    resumeSessionId: String? = nil,
+    opening: HarnessSessionOpening = .new,
     deliveryQueue: DispatchQueue? = nil,
     timing: HarnessProcess.Timing = .default,
     processRecorder: HarnessProcessRecorder? = nil
@@ -144,7 +156,7 @@ struct HarnessACPStartOptions {
     self.effortRule = effortRule
     self.preferredApprovalModes = preferredApprovalModes
     self.fallbackApprovalModes = fallbackApprovalModes
-    self.resumeSessionId = resumeSessionId
+    self.opening = opening
     self.deliveryQueue = deliveryQueue
     self.timing = timing
     self.processRecorder = processRecorder
@@ -350,50 +362,4 @@ struct HarnessACPExitReason: Equatable, Sendable, CustomStringConvertible {
 enum HarnessRequiredCapability: String, Equatable, Sendable {
   case resume
   case systemPromptAppend
-}
-
-enum HarnessACPError: Error, LocalizedError, Equatable, Sendable {
-  static let quotaExceededCode: Int64 = -32003
-
-  case executableNotFound(String)
-  case spawnFailed(executable: String, errno: Int32)
-  case unsupportedProtocolVersion(HarnessJSONValue?)
-  case unsupportedCapability(HarnessRequiredCapability)
-  case invalidResponse(method: String, detail: String)
-  case rpcError(method: String, code: Int64, message: String, data: HarnessJSONValue? = nil)
-  case modelOptionUnavailable(requested: String)
-  case approvalModeUnavailable(preferred: [String], detail: String?)
-  case processExited(HarnessACPExitReason)
-  case connectionClosed
-
-  var errorDescription: String? {
-    switch self {
-    case .executableNotFound(let executable):
-      "ACP 実行ファイルが見つかりません: \(executable)"
-    case .spawnFailed(let executable, let code):
-      "ACP プロセスを起動できません（\(executable)）: \(String(cString: strerror(code)))"
-    case .unsupportedProtocolVersion(let version):
-      "未対応の ACP プロトコルバージョンです: \(String(describing: version))"
-    case .unsupportedCapability(.resume):
-      "必須機能 sessionCapabilities.resume が申告されていません。"
-    case .unsupportedCapability(.systemPromptAppend):
-      "必須機能 systemPrompt append が申告されていません。"
-    case .invalidResponse(let method, let detail):
-      "ACP 応答が不正です（\(method)）: \(detail)"
-    case .rpcError(let method, let code, let message, _):
-      "ACP RPC エラー（\(method), code \(code)）: \(message)"
-    case .modelOptionUnavailable(let requested):
-      "モデル設定項目が存在しないため、モデル \(requested) を指定できません。"
-    case .approvalModeUnavailable(let preferred, let detail):
-      if let detail, !detail.isEmpty {
-        "承認モード（\(preferred.joined(separator: ", "))）を適用できません: \(detail)"
-      } else {
-        "承認モード（\(preferred.joined(separator: ", "))）に対応する設定項目または選択肢が存在しません。"
-      }
-    case .processExited(let reason):
-      reason.description
-    case .connectionClosed:
-      "ACP 接続は終了しています。"
-    }
-  }
 }

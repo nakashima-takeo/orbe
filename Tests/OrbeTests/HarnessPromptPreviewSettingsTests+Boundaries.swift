@@ -10,7 +10,7 @@ extension HarnessPromptPreviewSettingsTests {
     let raw: SQLiteDatabase
     let dbFile: URL
     let context: HarnessSettingsContext
-    let repoRoleId: HarnessRoleIdentity
+    let repoAgentId: HarnessAgentIdentity
   }
 
   private func makeCorruptibleTrustedFixture(subdir: String) throws -> CorruptiblePreviewFixture {
@@ -31,13 +31,13 @@ extension HarnessPromptPreviewSettingsTests {
     try TempGitRepo.place(at: repo)
     try writeSkill(
       at: userRoot.appendingPathComponent("skills/user-sk"), name: "user-sk", desc: "u")
-    try writeRoles(in: userRoot, #"{"user-rl": {"description": "ur", "instructions": "ub"}}"#)
+    try ExtensionCatalogFixture.agent(in: userRoot, "user-rl", description: "ur", body: "ub")
     try writeSkill(
       at: repo.appendingPathComponent(".orbe/skills/repo-sk"),
       name: "repo-sk", desc: "REPO_SKILL_DESC")
-    try writeRoles(
-      in: repo.appendingPathComponent(".orbe"),
-      #"{"repo-rl": {"description": "REPO_ROLE_DESC", "instructions": "REPO_ROLE_BODY"}}"#)
+    try ExtensionCatalogFixture.agent(
+      in: repo.appendingPathComponent(".orbe"), "repo-rl", description: "REPO_AGENT_DESC",
+      body: "REPO_AGENT_BODY")
     try Data("claude-shared-body\n".utf8).write(to: repo.appendingPathComponent("CLAUDE.md"))
 
     let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repo.path))
@@ -56,7 +56,7 @@ extension HarnessPromptPreviewSettingsTests {
       scope: target.scope, file: .claudeMd, digestSHA256: sharedDigest)
 
     try store.setRepositoryTrust(scope: target.scope)
-    let repoRoleId = HarnessRoleIdentity(name: "repo-rl", source: .repository)
+    let repoAgentId = HarnessAgentIdentity(name: "repo-rl", source: .repository)
 
     let ctx = HarnessSettingsContext(
       configStore: store, workspaceId: wsId, workspaceName: "main",
@@ -64,7 +64,7 @@ extension HarnessPromptPreviewSettingsTests {
       userRoot: userRoot,
       scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })
     return CorruptiblePreviewFixture(
-      store: store, raw: raw, dbFile: dbFile, context: ctx, repoRoleId: repoRoleId)
+      store: store, raw: raw, dbFile: dbFile, context: ctx, repoAgentId: repoAgentId)
   }
 
   private func corruptDatabaseExternally(_ fx: CorruptiblePreviewFixture) throws {
@@ -87,25 +87,25 @@ extension HarnessPromptPreviewSettingsTests {
     guard case .trusted = model.repositoryExtensionsState else {
       return XCTFail("信頼済みの .orbe/ を反映する")
     }
-    XCTAssertTrue(model.availableRoles.contains { $0.identity == fx.repoRoleId })
+    XCTAssertTrue(model.availableAgents.contains { $0.identity == fx.repoAgentId })
     XCTAssertTrue(model.preview.text.contains("claude-shared-body"))
     XCTAssertTrue(model.preview.text.contains("REPO_SKILL_DESC"))
 
     try corruptDatabaseExternally(fx)
     XCTAssertFalse(fx.store.isAvailable, "前提: 外部 DB 破損で store が利用不可になった")
 
-    model.selectAgent(.codex)
-    model.selectTarget(.role(fx.repoRoleId))
+    model.selectCLI(.codex)
+    model.selectTarget(.agent(fx.repoAgentId))
     XCTAssertTrue(model.isConfigAvailable)
     XCTAssertTrue(model.preview.sharedInstructions.isConfigAvailable)
     XCTAssertEqual(model.instructionCharCount(for: .globalInstruction), "global-inst".count)
     XCTAssertEqual(model.instructionCharCount(for: .repositoryInstruction), "repo-inst".count)
     XCTAssertEqual(model.instructionCharCount(for: .workspaceInstruction), "ws-inst".count)
-    XCTAssertTrue(model.preview.text.contains("REPO_ROLE_BODY"))
+    XCTAssertTrue(model.preview.text.contains("REPO_AGENT_BODY"))
 
-    model.selectAgent(.claude)
+    model.selectCLI(.claude)
     XCTAssertTrue(model.preview.text.contains("claude-shared-body"), "信頼済み共有補完も維持する")
-    XCTAssertTrue(model.preview.text.contains("REPO_ROLE_BODY"))
+    XCTAssertTrue(model.preview.text.contains("REPO_AGENT_BODY"))
 
     let reentered = HarnessPromptPreviewModel(context: fx.context)
     XCTAssertFalse(reentered.isConfigAvailable)
@@ -115,11 +115,11 @@ extension HarnessPromptPreviewSettingsTests {
     XCTAssertNil(reentered.instructionCharCount(for: .repositoryInstruction))
     XCTAssertNil(reentered.instructionCharCount(for: .workspaceInstruction))
     XCTAssertFalse(reentered.preview.text.contains("claude-shared-body"), "共有補完を遮断する")
-    XCTAssertFalse(reentered.availableRoles.contains { $0.identity == fx.repoRoleId })
+    XCTAssertFalse(reentered.availableAgents.contains { $0.identity == fx.repoAgentId })
     XCTAssertFalse(reentered.preview.text.contains("REPO_SKILL_DESC"), "リポジトリスキルを遮断する")
-    XCTAssertFalse(reentered.preview.text.contains("REPO_ROLE_DESC"), "リポジトリ役割を遮断する")
+    XCTAssertFalse(reentered.preview.text.contains("REPO_AGENT_DESC"), "リポジトリエージェントを遮断する")
     XCTAssertEqual(reentered.preview.skillCount, 1, "ユーザー層スキルのみ残る")
-    XCTAssertEqual(reentered.preview.roleCount, 1, "ユーザー層役割のみ残る")
+    XCTAssertEqual(reentered.preview.agentCount, 1, "ユーザー層エージェントのみ残る")
   }
 
   func testUntrustedAndUnresolvedRepositoryLoadOnlyUserLayer() throws {
@@ -128,8 +128,9 @@ extension HarnessPromptPreviewSettingsTests {
     let userRoot = base.appendingPathComponent("home", isDirectory: true)
     let repo = base.appendingPathComponent("repo", isDirectory: true)
     try TempGitRepo.place(at: repo)
-    try writeRoles(in: userRoot, #"{"user-rl": {"description": "ur"}}"#)
-    try writeRoles(in: repo.appendingPathComponent(".orbe"), #"{"repo-rl": {"description": "rr"}}"#)
+    try ExtensionCatalogFixture.agent(in: userRoot, "user-rl", description: "ur")
+    try ExtensionCatalogFixture.agent(
+      in: repo.appendingPathComponent(".orbe"), "repo-rl", description: "rr")
     let store = HarnessConfigStore.open()
     defer { store.close() }
     func context(target: HarnessRepositoryTarget?) -> HarnessSettingsContext {
@@ -141,12 +142,12 @@ extension HarnessPromptPreviewSettingsTests {
     let untrusted = HarnessPromptPreviewModel(
       context: context(target: try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repo.path))))
     XCTAssertEqual(untrusted.repositoryExtensionsState, .untrusted)
-    XCTAssertEqual(untrusted.availableRoles.map(\.identity.name), ["user-rl"])
+    XCTAssertEqual(untrusted.availableAgents.map(\.identity.name), ["user-rl"])
 
     let unresolved = HarnessPromptPreviewModel(context: context(target: nil))
     XCTAssertEqual(unresolved.repositoryExtensionsState, .unresolved)
     XCTAssertNil(unresolved.catalog.repositoryTarget)
-    XCTAssertEqual(unresolved.availableRoles.map(\.identity.name), ["user-rl"])
+    XCTAssertEqual(unresolved.availableAgents.map(\.identity.name), ["user-rl"])
     XCTAssertFalse(unresolved.hasIncompleteCatalog)
   }
 }

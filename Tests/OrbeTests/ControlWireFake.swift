@@ -1,14 +1,22 @@
-import AppKit
 import Foundation
+import OrbeRemoteWire
 
 @testable import Orbe
 
-final class FakeControlTarget: ControlTarget {
+final class FakeControlTarget: ControlTarget, ControlScreen {
 
   var workspaces: [[String: Any]] = []
   var tabs: [[String: Any]] = []
   var agents: [[String: Any]] = []
+  var remoteState = RemoteState(workspaces: [], tabs: [], requests: [])
+  var onRemoteStateBuilt: (() -> Void)?
+  private(set) var remoteStateCount = 0
   let spawnedTabId = 4242
+  var startOptions = StartOptions(agents: [])
+  private(set) var startRequests: [StartConversationRequest] = []
+  var startOutcome: @MainActor () async -> StartConversationReply = {
+    StartConversationReply(outcome: .started, tabId: 4242)
+  }
   var activateResult: (activeWorkspaceId: UUID, tabIds: [Int])? = (
     activeWorkspaceId: FakeControlTarget.workspaceId, tabIds: []
   )
@@ -20,15 +28,6 @@ final class FakeControlTarget: ControlTarget {
     return .success(value)
   }
 
-  struct ReportedAgent {
-    let tabId: Int
-    let agent: String
-    let state: String
-    let sessionId: String?
-    let messageText: String?
-    let messageSource: String?
-    let reason: String?
-  }
   struct Spawn {
     let workspaceId: UUID?
     let cwd: String?
@@ -71,12 +70,12 @@ final class FakeControlTarget: ControlTarget {
     let workspaceId: UUID
     let rootPath: String
   }
-  private(set) var reportedAgents: [ReportedAgent] = []
   private(set) var spawns: [Spawn] = []
   private(set) var agentSpawns: [AgentSpawn] = []
   private(set) var prompts: [Prompt] = []
   private(set) var configSets: [ConfigSet] = []
   private(set) var configLists: [UUID?] = []
+  private(set) var workspaceListCount = 0
   private(set) var tabLists: [UUID?] = []
   private(set) var agentLists: [UUID?] = []
   var customAgentLaunch: ((Int, String) -> AgentLaunch)?
@@ -86,6 +85,7 @@ final class FakeControlTarget: ControlTarget {
   private(set) var removedWorkspaceIds: [UUID] = []
   private(set) var activatedWorkspaceIds: [UUID] = []
   private(set) var focusedTabIds: [Int] = []
+  private(set) var resolvedTabIds: [Int] = []
   private(set) var openedFiles: [(tabId: Int, path: String)] = []
   struct OpenedDiff {
     let tabId: Int
@@ -97,7 +97,11 @@ final class FakeControlTarget: ControlTarget {
   private(set) var restoredSessions: [RestoredSessions] = []
   var harnessCalls: [FakeHarnessCall] = []
 
-  let tab = WorkspaceTab.alone(cwd: "/tmp")
+  let tab = {
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
+    tab.recordMaterializationStarted()
+    return tab
+  }()
   private var createdHarnessTab: WorkspaceTab?
   var harnessTab: WorkspaceTab {
     if let existing = createdHarnessTab { return existing }
@@ -109,12 +113,32 @@ final class FakeControlTarget: ControlTarget {
   var harnessTabId: Int { harnessTab.id }
 
   func controlResolveTab(_ id: Int) -> WorkspaceTab? {
+    resolvedTabIds.append(id)
     if id == tab.id { return tab }
     if let createdHarnessTab, id == createdHarnessTab.id { return createdHarnessTab }
     return nil
   }
 
-  func controlListWorkspaces() -> [[String: Any]] { workspaces }
+  func controlReadConversation(tabId: Int) -> Result<RemoteConversation, ControlError> {
+    if let failure = domainFailure { return .failure(failure) }
+    return .success(RemoteConversation(prompt: nil, response: nil))
+  }
+
+  func controlRequest(id: String) -> Result<RemoteRequestContent, ControlError> {
+    if let failure = domainFailure { return .failure(failure) }
+    return .success(RemoteRequestContent(requestId: id, questions: [], choices: []))
+  }
+
+  func controlAnswerRequest(
+    _ answer: RemoteRequestAnswer, from deviceKey: Data
+  ) -> Result<RemoteAnswerOutcome, ControlError> {
+    .success(.accepted)
+  }
+
+  func controlListWorkspaces() -> [[String: Any]] {
+    workspaceListCount += 1
+    return workspaces
+  }
   func controlListTabs(workspaceId: UUID?) -> Result<[[String: Any]], ControlError> {
     tabLists.append(workspaceId)
     if let failure = domainFailure { return .failure(failure) }
@@ -124,6 +148,12 @@ final class FakeControlTarget: ControlTarget {
     agentLists.append(workspaceId)
     if let failure = domainFailure { return .failure(failure) }
     return .success(agents)
+  }
+
+  func controlRemoteState() -> RemoteState {
+    remoteStateCount += 1
+    defer { onRemoteStateBuilt?() }
+    return remoteState
   }
 
   func controlSpawn(
@@ -157,6 +187,21 @@ final class FakeControlTarget: ControlTarget {
     return launch(tabId: 4347, command: command)
   }
 
+  func controlStartOptions(workspaceId: UUID) throws(ControlError) -> StartOptions {
+    if let domainFailure { throw domainFailure }
+    return startOptions
+  }
+
+  func controlStartConversation(_ request: StartConversationRequest) throws(ControlError)
+    -> RemoteRequestLog.Started<StartConversationReply>
+  {
+    startRequests.append(request)
+    if let domainFailure { throw domainFailure }
+    return RemoteRequestLog.Started(
+      ifInterrupted: StartConversationReply(outcome: .unknown, tabId: spawnedTabId),
+      finish: startOutcome)
+  }
+
   private func launch(tabId: Int, command: String) -> Result<
     AgentLaunch, ControlError
   > {
@@ -184,14 +229,6 @@ final class FakeControlTarget: ControlTarget {
     return activateResult
   }
 
-  func controlReportAgent(tab: WorkspaceTab, terminal: TerminalTabBody, report: AgentHookReport) {
-    reportedAgents.append(
-      ReportedAgent(
-        tabId: tab.id, agent: report.agent, state: report.state, sessionId: report.sessionId,
-        messageText: report.message?.text, messageSource: report.message?.source,
-        reason: report.reason))
-  }
-
   func controlFocusTab(tabId: Int) -> Result<Any, ControlError> {
     focusedTabIds.append(tabId)
     return outcome(["ok": true])
@@ -212,6 +249,14 @@ final class FakeControlTarget: ControlTarget {
     openedDiffs.append(OpenedDiff(tabId: tabId, path: path, kind: kind))
     return outcome(["ok": true])
   }
+
+  func controlCompletionUpdate(tabId: Int, buffer: String, cursor: Int) {}
+
+  func controlCompletionAccept(tabId: Int?, advance: Bool) -> Result<Any, ControlError> {
+    outcome(["buffer": NSNull()])
+  }
+
+  func controlCompletionEnd(tabId: Int) {}
 
   func controlConfigList(workspaceId: UUID?) -> Result<Any, ControlError> {
     configLists.append(workspaceId)

@@ -121,7 +121,7 @@ extension DesignSceneFixtures {
       screenMode: .stream(banner: nil), cwd: "/Users/demo/github/orbe",
       sessions: [
         harnessLiveSession("s1", seq: 1, state: .idle),
-        harnessLiveSession("s2", seq: 2, parentId: "s1", role: "worker", state: .idle),
+        harnessLiveSession("s2", seq: 2, parentId: "s1", agent: "worker", state: .idle),
       ],
       entriesBySession: [
         "s1": [searchHuman("対象を挙げてください。"), .message(text: "対象 A と対象 B です。")],

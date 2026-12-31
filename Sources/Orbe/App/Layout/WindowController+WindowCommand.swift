@@ -3,15 +3,15 @@ import AppKit
 extension WindowController {
   func handleWindowCommand(_ command: WindowCommand) {
     switch command {
-    case .closeTab: activeTab?.close(origin: .gesture)
+    case .closeTab: closeActiveTab()
     case .showClosedAgentsPalette: showClosedAgentsPalette()
-    case .nextTab: nextTab()
-    case .prevTab: prevTab()
+    case .nextTab: session.nextTab()
+    case .prevTab: session.prevTab()
     case .switchWorkspace: showWorkspacePalette()
-    case .launchDefaultAgent: agentLauncher.launchDefault()
-    case .showAgentPalette: agentLauncher.showPalette()
+    case .launchDefaultAgent: launchDefaultAgent()
+    case .showAgentPalette: showAgentPalette()
     case .showWorktreePalette: showWorktreePalette()
-    case .newTab: newTab()
+    case .newTab: session.newTab()
     case .openEditor: openEditor()
     case .renameTab: beginTabRename()
     case .showSettings: showSettingsPalette()
@@ -20,6 +20,11 @@ extension WindowController {
     case .findInProject: findInProject()
     case .toggleWindowPin: toggleWindowPin()
     }
+  }
+
+  private func closeActiveTab() {
+    guard let tab = activeTab else { return }
+    DispatchQueue.main.async { [weak self, weak tab] in self?.closeTab(tab) }
   }
 
   private func openEditor() {
@@ -48,6 +53,6 @@ extension WindowController {
 
   var activeHarnessOwnsKeyRouting: Bool {
     guard case .tab(let tab) = presentation else { return false }
-    return tab.harnessBody?.hostView.ownsKeyRouting == true
+    return harnessHost(of: tab)?.ownsKeyRouting == true
   }
 }

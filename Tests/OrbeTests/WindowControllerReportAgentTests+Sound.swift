@@ -1,4 +1,5 @@
 import OrbeSound
+import OrbeTerminalWire
 import XCTest
 
 @testable import Orbe
@@ -22,7 +23,7 @@ extension WindowControllerReportAgentTests {
     wc.workspaces[1].settingsOverride = activeOverride
     XCTAssertTrue(wc.current === wc.workspaces[1], "前提: アクティブは発信元でない方")
 
-    wc.controlReportAgent(tab: tabs[0], report: AgentHookReport(agent: "claude", state: "done"))
+    wc.deliverReport(tab: tabs[0], report: AgentHookReport(agent: "claude", state: "done"))
     XCTAssertEqual(
       sound.played, [SoundPlayerFake.Played.synth(.steel, event: .done, volume: 30)],
       "案は発信元 workspace の上書き、音量は全体の設定で鳴る（アクティブ側の値は使わない）")
@@ -67,7 +68,7 @@ extension WindowControllerReportAgentTests {
         SettingKeys.notificationSoundCustomDone,
         CustomSoundSource(file: "old.wav", name: "old.mp3", duration: 1)))
 
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(
         SettingKeys.notificationSoundCustomDone,
         CustomSoundSource(file: "new.wav", name: "new.mp3", duration: 2)), scope: .global)
@@ -86,7 +87,7 @@ extension WindowControllerReportAgentTests {
       wc.workspaces[index].settingsOverride = override
     }
 
-    wc.closeWorkspace(0, origin: .gesture)
+    wc.closeWorkspace(0)
 
     XCTAssertEqual(try soundFileNames(), ["kept.wav"], "残った workspace の上書きが指す音源は消えない")
   }

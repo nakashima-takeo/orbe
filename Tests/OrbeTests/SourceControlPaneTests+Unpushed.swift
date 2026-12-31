@@ -34,8 +34,8 @@ extension SourceControlPaneTests {
     try commitFile(repo, path: "u1.txt", content: "one\n", message: "unpushed 1")
     let u1 = repo.head()
 
-    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let pane = tab.group.view.editor
+    let tab = LoneTab(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let pane = tab.faces.view.editor
     let window = OrbeWindowFake(
       contentRect: NSRect(x: 0, y: 0, width: 900, height: 400), styleMask: [.borderless],
       backing: .buffered, defer: false)
@@ -43,7 +43,7 @@ extension SourceControlPaneTests {
     pane.layoutSubtreeIfNeeded()
     holdUntilTestEnds(window)
 
-    let editor = tab.group.editor
+    let editor = tab.faces.editor
     XCTAssertEqual(editor.screen, .changes, "前提: git リポジトリの既定画面は Changes")
     XCTAssertNil(editor.chosenScreen, "前提: まだ明示選択していない")
     pumpMain(until: { pane.scm.unpushedCommits.map(\.oid) == [u1] }, "前提: 未 push が揃う")
@@ -96,7 +96,7 @@ extension SourceControlPaneTests {
     let pane = hosted.pane
     pane.switchScreen(.changes)
     let scm = hosted.scm
-    let editor = hosted.tab.group.editor
+    let editor = hosted.tab.faces.editor
     scm.graphLimit = 1
     scm.refresh()
     pumpMain(

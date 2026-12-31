@@ -79,6 +79,6 @@ extension SourceControlPaneTests {
         hosted.scm.layout.items.count == 5 && hosted.window.firstResponder === pane.scmList.list
           && pane.heldListFocus == nil
       }, "区分の見出しと注記の行に作り直し、焦点は列へ")
-    XCTAssertNil(hosted.tab.group.editor.diffList(on: .changes), "個別の diff も diff の一覧も出さない")
+    XCTAssertNil(hosted.tab.faces.editor.diffList(on: .changes), "個別の diff も diff の一覧も出さない")
   }
 }

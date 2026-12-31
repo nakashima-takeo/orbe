@@ -44,7 +44,7 @@ extension PullRequestCommitsPaneTests {
         hosted.panel.state === cachedS2 && hosted.panel.tab == .files
           && pane.shownDiffList == .pullRequestOverview(cachedS2)
       }, "キャッシュ済み PR #22 の変更ファイルタブ・概要一覧へ復帰する")
-    XCTAssertNil(hosted.tab.group.editor.diffList(in: .pullRequestCommit))
+    XCTAssertNil(hosted.tab.faces.editor.diffList(in: .pullRequestCommit))
     XCTAssertFalse(hosted.window.firstResponder === hosted.window, "焦点が窓へ落ちない")
     XCTAssertTrue(hosted.window.firstResponder === pane.focusTarget, "焦点が本文へ退避される")
   }
@@ -60,7 +60,7 @@ extension PullRequestCommitsPaneTests {
     gitHub.number = 23
 
     let hosted = host(repo)
-    let editor = hosted.tab.group.editor
+    let editor = hosted.tab.faces.editor
     hosted.panel.onSelectTab(.commits)
     editor.closeDiff(in: .pullRequest)
     XCTAssertEqual(hosted.panel.tab, .commits)
@@ -192,7 +192,7 @@ extension PullRequestCommitsPaneTests {
 
     let hosted = host(repo)
     let pane = hosted.pane
-    let editor = hosted.tab.group.editor
+    let editor = hosted.tab.faces.editor
     let s1 = try XCTUnwrap(hosted.panel.state)
     hosted.panel.onSelectTab(.commits)
     pumpMain(
@@ -251,7 +251,7 @@ extension PullRequestCommitsPaneTests {
     gitHub.number = 29
     let hosted = host(repo)
     let pane = hosted.pane
-    let editor = hosted.tab.group.editor
+    let editor = hosted.tab.faces.editor
     let cachedS2 = try XCTUnwrap(hosted.panel.state)
     cachedS2.beginWatching()
     addTeardownBlock { MainActor.assumeIsolated { cachedS2.endWatching() } }

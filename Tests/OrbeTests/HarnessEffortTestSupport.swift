@@ -84,11 +84,14 @@ class HarnessEffortTestCase: OrbeTestCase {
   func openConversation(
     _ kind: HarnessAgentKind = .claude, model: String? = nil,
     modelMode: HarnessACPInitialModelMode = .required, effort: String? = nil,
+    requiredEffort: String? = nil,
     launcher: HarnessAdapterLauncher? = nil, onFatal: ((String) -> Void)? = nil
   ) throws -> HarnessHub {
-    let choice = effort.map {
-      HarnessEffortChoice(kind: kind, model: Self.small, effort: $0)
-    }
+    let choice =
+      requiredEffort.map {
+        HarnessEffortChoice(kind: kind, model: model ?? Self.small, effort: $0, isRequired: true)
+      }
+      ?? effort.map { HarnessEffortChoice(kind: kind, model: Self.small, effort: $0) }
     return try Support.awaitMain { [runtime, launcher = launcher ?? self.launcher()] in
       try await runtime!.hubRegistry.openNew(
         Support.makeOptions(

@@ -8,10 +8,10 @@ struct CommitListHost: View {
   @Environment(\.localization) private var l10n
 
   var body: some View {
-    TimelineView(.everyMinute) { timeline in
+    VisibleTimelineView(.everyMinute) { date in
       RowListHost(
         list: list,
-        rowsVersion: Self.combinedVersion(rowsVersion: model.rowsVersion, now: timeline.date),
+        rowsVersion: Self.combinedVersion(rowsVersion: model.rowsVersion, now: date),
         selection: model.selection,
         revealVersion: model.revealVersion,
         emoji: fontResolver.emojiFont,

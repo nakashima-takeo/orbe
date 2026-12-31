@@ -19,7 +19,7 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
     let (wc, window) = try makeWindowControllerWithTerminalTab()
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let wire = ControlWire(target: nil)
     defer { wire.teardown() }
@@ -31,10 +31,10 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
 
     let closedTabId: Int = try autoreleasepool {
       let opened = try XCTUnwrap(
-        wc.openHarnessTab(workspaceIndex: 0, cwd: TestScratch.caseDir.path, selects: true))
-      let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+        wc.session.openHarnessTab(workspaceIndex: 0, cwd: TestScratch.caseDir.path, selects: true))
+      let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
       let body = try XCTUnwrap(tab.harnessBody)
-      let host = body.hostView
+      let host = try XCTUnwrap(wc.harnessHost(of: tab))
       let model = try XCTUnwrap(host.streamModel)
       XCTAssertNotNil(body.onChange, "前提: wireHarnessBody が onChange を結線している")
       XCTAssertNotNil(body.onFocusInquiry, "前提: wireHarnessBody が onFocusInquiry を結線している")
@@ -48,7 +48,7 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
       weakModel = model
 
       armTabClosed(wire: wire, tabId: opened.tabId)
-      wc.closeTab(tab, origin: .controlAPI)
+      wc.session.closeTab(tab, origin: .controlAPI)
       assertHooksCleared(body: body, host: host)
       return opened.tabId
     }
@@ -62,7 +62,7 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
     XCTAssertNil(weakModel, "HarnessStreamModel が強参照循環せず解放される")
     let event = try XCTUnwrap(
       (wire.nextResponse()?["result"] as? [String: Any])?["event"] as? [String: Any])
-    XCTAssertEqual(event["tabId"] as? Int, closedTabId, "deinit 由来の tab_closed イベントが届く")
+    XCTAssertEqual(event["tabId"] as? Int, closedTabId, "閉じたタブの tab_closed イベントが届く")
   }
 
   func testTabBodyBatchesCompoundChangesAndEmitsBodyChangedBeforePendingFirstInput() throws {
@@ -74,7 +74,7 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
     }
 
     let body = HarnessTabBody(
-      conversationId: convId, cwd: "/repo/old", hostView: HarnessTabHostView(), binding: .dormant)
+      conversationId: convId, cwd: "/repo/old", binding: .dormant)
     defer { body.detachForClose() }
 
     let recorder = BodyChangeRecorder()
@@ -131,6 +131,8 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
         events.append(.entriesAppended)
       case .hubEvent:
         events.append(.otherHubEvent)
+      case .draftLoaded, .firstInputResent, .rewindChanged:
+        XCTFail("下書きの読み込みも最初の入力の送り直しも巻き戻しも無い場面での通知: \(change)")
       }
     }
   }
@@ -193,7 +195,7 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
       workspaceRootPath: cwd, title: "過去会話", createdAt: stamp, updatedAt: stamp, closure: nil,
       sessions: [
         HarnessSavedSession(
-          id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+          id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
           model: "fake-small", agentSessionId: "a1", entries: [.message(text: "saved")])
       ])
   }

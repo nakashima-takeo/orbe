@@ -14,14 +14,11 @@ extension HarnessModelCatalogTests {
     defer { Support.shutdownAll(registry) }
     let customScript = try makeModelCatalogAdapterScript()
 
-    let otherHub = try Support.awaitMain {
-      try await registry.openNew(
-        Support.makeOptions(
-          kind: .claude,
-          launcher: { _ in
-            HarnessAdapterCommand(executable: customScript, arguments: ["other-claude"])
-          }))
-    }
+    let otherHub = try openCatalogHub(
+      registry: registry, kind: .claude, script: customScript, modelId: "other-claude")
+    try openCatalogHub(
+      registry: registry, kind: .claude, script: customScript, modelId: "cached-claude"
+    ).prepareShutdown(inquiryEnding: .closed)
     let emptyRootHub = try Support.awaitMain {
       try await registry.openNew(
         Support.makeOptions(
@@ -30,12 +27,6 @@ extension HarnessModelCatalogTests {
             HarnessAdapterCommand(executable: customScript, arguments: ["none"])
           }))
     }
-    registry.commitModelCache(
-      kind: .claude,
-      choice: HarnessModelChoice(
-        configId: "model", currentValue: "cached-claude",
-        options: [HarnessACPSelectOption(value: "cached-claude", name: "Cached Claude")]),
-      origin: .acp)
 
     XCTAssertEqual(emptyRootHub.rootSession.process, .ready)
     XCTAssertEqual(
@@ -44,7 +35,7 @@ extension HarnessModelCatalogTests {
       .empty,
       "現在タブ親が候補空なら他ハブや model_caches へすり抜けない")
 
-    emptyRootHub.prepareShutdown()
+    emptyRootHub.prepareShutdown(inquiryEnding: .closed)
     let afterClosing = HarnessModelCatalog.resolveOptions(
       for: .claude, hubRegistry: registry, currentHub: emptyRootHub)
     XCTAssertEqual(afterClosing.source, .live)
@@ -61,7 +52,7 @@ extension HarnessModelCatalogTests {
       currentHub: emptyRootHub)
     XCTAssertFalse(snap.entry(for: .claude).isCurrentRoot, "closing な currentHub は親扱いしない")
 
-    otherHub.prepareShutdown()
+    otherHub.prepareShutdown(inquiryEnding: .closed)
     let fallbackCache = HarnessModelCatalog.resolveOptions(
       for: .claude, hubRegistry: registry, currentHub: emptyRootHub)
     XCTAssertEqual(fallbackCache.source, .cached)
@@ -96,7 +87,7 @@ extension HarnessModelCatalogTests {
     XCTAssertEqual(afterBump.options.map(\.value), ["newer-codex"])
 
     let spawnLine = try Support.toolLine(
-      "Agent", ["role": "codex-worker", "prompt": "hold-permission"])
+      "Agent", ["agent": "codex-worker", "prompt": "hold-permission"])
     currentClaudeHub.submitHuman(spawnLine)
     let gate = try Support.waitForPermission(
       in: currentClaudeHub, title: "hold-child", sessionId: "s2")
@@ -125,8 +116,8 @@ extension HarnessModelCatalogTests {
     registry: HarnessHubRegistry, codexScript: String, codexModelId: String
   ) throws -> HarnessHub {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      HarnessRoleDefinition(
+    provider.registerAgent(
+      HarnessAgentDefinition(
         identity: .init(name: "codex-worker", source: .user)))
     Support.prioritize(registry, Support.fake(.codex, codexModelId))
     return try Support.awaitMain {

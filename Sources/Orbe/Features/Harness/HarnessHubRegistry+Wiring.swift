@@ -3,6 +3,7 @@ import Foundation
 extension HarnessHubRegistry {
   func wireRuntimeServices(hub: HarnessHub, workspaceId: UUID) {
     hub.hookRunner = hookRunner
+    hub.inquiryQueue.onChange = { [weak self] in self?.onInquiryChange?($0) }
     hub.nextModelChoiceObservationSeq = { [weak self] in
       self?.nextModelChoiceObservationSeq() ?? 0
     }
@@ -27,11 +28,14 @@ extension HarnessHubRegistry {
       return HarnessModelCatalog.resolveAgentOptions(
         for: kind, caller: caller, hub: hub, hubRegistry: self)
     }
-    hub.agentModelOptionsProbe = { [weak self] kind in
+    hub.effortCandidatesProvider = { [weak self] kind, model in
+      self?.effortCandidatesProvider?(kind, model)
+    }
+    hub.agentModelOptionsProbe = { [weak self] kind, condition in
       guard let probe = self?.agentModelOptionsProbe else {
         return .failed(HarnessMessages.listModelsUnavailableError)
       }
-      return await probe(kind, workspaceId)
+      return await probe(kind, condition, workspaceId)
     }
     hub.onManualModelSelection = { [weak self] kind, model in
       self?.onManualModelSelection?(kind, model)

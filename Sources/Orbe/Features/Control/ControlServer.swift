@@ -1,54 +1,73 @@
 import Darwin
 import Foundation
+import OrbeJobCore
+import OrbePaths
+import OrbeTerminalWire
+import os
 
 final class ControlServer {
-  nonisolated(unsafe) static let shared = ControlServer()
+  nonisolated(unsafe) static let shared = ControlServer(stateDir: StateDir.base())
 
   weak var target: ControlTarget?
+  weak var screen: ControlScreen?
   var jobs: JobRunner?
-
-  private struct SocketID: Equatable {
-    let dev: dev_t
-    let ino: ino_t
-  }
+  weak var remoteAccess: RemoteAccess?
+  var onQuitForUpdate: (_ onDecision: @escaping (Bool) -> Void) -> Void = { $0(false) }
 
   let queue = DispatchQueue(label: "dev.orbe.control")
   private var listenFD: Int32 = -1
   private var acceptSource: DispatchSourceRead?
-  private var ownedSocketID: SocketID?
-  private var connections: Set<Connection> = []
+  private let listenerClosed = DispatchGroup()
+  private(set) var connections: [Connection] = [] {
+    didSet { updateRemoteStateWatched() }
+  }
+  let isRemoteStateWatched = OSAllocatedUnfairLock(initialState: false)
+  var isRemoteStateScheduled = false
   private var history = EventHistory(capacity: EventHistory.retainedRecords)
-  private(set) var socketPath = ""
+  private let stateDir: URL?
+  private let listeningSocket: OrbePaths.ControlSocket?
+  private let ownedSocket = OSAllocatedUnfairLock<OrbePaths.SocketIdentity?>(initialState: nil)
 
-  private init() {
-    guard let dir = StateDir.base() else { return }
-    let path = dir.appendingPathComponent("control.sock").path
-    guard path.utf8.count < 104 else {
-      NSLog("%@", "[control] socket path too long, control API disabled: \(path)")
-      return
-    }
-    socketPath = path
+  var configuredSocketPath: String { listeningSocket?.path ?? "" }
+
+  var socketPath: String {
+    guard let listeningSocket, let owned = ownedSocket.withLock({ $0 }),
+      listeningSocket.observe()?.identity == owned
+    else { return "" }
+    return listeningSocket.path
   }
 
-  func start(target: ControlTarget) {
+  init(stateDir: URL?) {
+    self.stateDir = stateDir
+    listeningSocket = stateDir.flatMap { OrbePaths.listeningSocket(in: $0) }
+    if let stateDir, listeningSocket == nil {
+      NSLog("%@", "[control] socket path unavailable, control API disabled for \(stateDir.path)")
+    }
+  }
+
+  func prepareSocket() {
+    queue.sync { self.publishSocketIfNeeded() }
+  }
+
+  func start(target: ControlTarget, screen: ControlScreen?) {
     self.target = target
-    guard !socketPath.isEmpty else { return }
-    queue.async { self.openSocket() }
+    self.screen = screen
+    queue.async {
+      self.publishSocketIfNeeded()
+      self.startAcceptingIfNeeded()
+    }
   }
 
   func stop() {
     target = nil
+    screen = nil
     jobs = nil
     queue.sync {
-      acceptSource?.cancel()
-      acceptSource = nil
       connections.forEach { $0.close() }
       connections.removeAll()
-      listenFD = -1
-      let owned = ownedSocketID
-      ownedSocketID = nil
-      unlinkOwnedSocket(owned)
+      withdrawSocket()
     }
+    listenerClosed.wait()
   }
 
   func emit(_ event: ControlEvent) {
@@ -68,133 +87,182 @@ final class ControlServer {
     return history.replay(after: after, where: matches)
   }
 
-  private func openSocket() {
-    let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-    guard fd >= 0 else { return }
-    unlink(socketPath)
-
-    var addr = sockaddr_un()
-    addr.sun_family = sa_family_t(AF_UNIX)
-    let pathBytes = socketPath.utf8CString
-    withUnsafeMutablePointer(to: &addr.sun_path) { raw in
-      raw.withMemoryRebound(to: CChar.self, capacity: 104) { dst in
-        pathBytes.withUnsafeBufferPointer { src in
-          dst.update(from: src.baseAddress!, count: min(src.count, 104))
-        }
+  private func publishSocketIfNeeded() {
+    guard listenFD < 0, let stateDir, let listeningSocket,
+      OrbePaths.listeningSocket(in: stateDir) == listeningSocket
+    else { return }
+    withExclusiveAccess(to: listeningSocket) {
+      guard let pending = UnpublishedControlSocket(replacing: listeningSocket), pending.publish()
+      else {
+        NSLog("%@", "[control] cannot publish the socket at \(listeningSocket.path)")
+        return
       }
+      listenFD = pending.descriptor
+      ownedSocket.withLock { $0 = pending.identity }
     }
-    let len = socklen_t(MemoryLayout<sockaddr_un>.size)
-    let bound = withUnsafePointer(to: &addr) {
-      $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, len) }
-    }
-    guard bound == 0 else {
-      Darwin.close(fd)
-      return
-    }
-    let socketID = Self.socketFileID(at: socketPath)
-    guard listen(fd, 8) == 0 else {
-      Darwin.close(fd)
-      unlinkOwnedSocket(socketID)
-      return
-    }
-    ownedSocketID = socketID
-    chmod(socketPath, 0o600)
-    listenFD = fd
+  }
 
+  private func withdrawSocket() {
+    let owned = ownedSocket.withLock { identity in
+      defer { identity = nil }
+      return identity
+    }
+    if let acceptSource {
+      acceptSource.cancel()
+      self.acceptSource = nil
+    } else if listenFD >= 0 {
+      Darwin.close(listenFD)
+    }
+    listenFD = -1
+    if let owned { unlinkSocket(owned) }
+  }
+
+  private func unlinkSocket(_ owned: OrbePaths.SocketIdentity) {
+    guard let listeningSocket else { return }
+    withExclusiveAccess(to: listeningSocket) {
+      let path = listeningSocket.physicalPath
+      if OrbePaths.FileID(socketAt: path) == owned.fileID { unlink(path) }
+    }
+  }
+
+  private func withExclusiveAccess(to socket: OrbePaths.ControlSocket, _ body: () -> Void) {
+    let directory = URL(fileURLWithPath: socket.directory, isDirectory: true)
+    let lock = StateDirLock.acquire(.controlSocket, in: directory, waitsForHolder: true)
+    withExtendedLifetime(lock, body)
+  }
+
+  private func startAcceptingIfNeeded() {
+    guard listenFD >= 0, acceptSource == nil else { return }
+    let fd = listenFD
+    do {
+      try UnixSocket.startListening(on: fd)
+    } catch {
+      let reason = String(cString: strerror(error.code.rawValue))
+      NSLog("%@", "[control] cannot listen on the socket at \(configuredSocketPath): \(reason)")
+      withdrawSocket()
+      return
+    }
     let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
     source.setEventHandler { [weak self] in self?.acceptOne() }
-    source.setCancelHandler { Darwin.close(fd) }
+    listenerClosed.enter()
+    source.setCancelHandler { [listenerClosed] in
+      Darwin.close(fd)
+      listenerClosed.leave()
+    }
     acceptSource = source
     source.resume()
-  }
-
-  private static func socketFileID(at path: String) -> SocketID? {
-    var st = stat()
-    guard lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFSOCK else { return nil }
-    return SocketID(dev: st.st_dev, ino: st.st_ino)
-  }
-
-  private func unlinkOwnedSocket(_ expected: SocketID?) {
-    guard let expected, !socketPath.isEmpty, Self.socketFileID(at: socketPath) == expected else {
-      return
-    }
-    unlink(socketPath)
   }
 
   private func acceptOne() {
     let cfd = accept(listenFD, nil, nil)
     guard cfd >= 0 else { return }
-    attach(fd: cfd)
+    attach(fd: cfd, peer: .controlSocket)
   }
 
   func adopt(fd: Int32) {
     dispatchPrecondition(condition: .notOnQueue(queue))
-    queue.sync { attach(fd: fd) }
+    _ = queue.sync { attach(fd: fd, peer: .controlSocket) }
   }
 
-  private func attach(fd: Int32) {
+  @discardableResult
+  func attach(fd: Int32, peer: ControlPeer) -> Connection? {
     dispatchPrecondition(condition: .onQueue(queue))
     let flags = fcntl(fd, F_GETFL)
     guard flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) >= 0 else {
       Darwin.close(fd)
-      return
+      return nil
     }
-    let conn = Connection(fd: fd, server: self, queue: queue)
-    connections.insert(conn)
+    let conn = Connection(fd: fd, peer: peer, server: self, queue: queue)
+    connections.append(conn)
     conn.resume()
+    return conn
   }
 
   func remove(_ conn: Connection) {
-    connections.remove(conn)
+    connections.removeAll { $0 === conn }
   }
 
   func handle(line: Data, from conn: Connection) {
-    guard let value = try? JSONSerialization.jsonObject(with: line) else {
+    guard JSONNesting.isWithin(JSONNesting.longest, line),
+      let value = try? JSONSerialization.jsonObject(with: line)
+    else {
       conn.respond(id: nil, result: .failure(ControlError(code: -32700, message: "parse error")))
       return
     }
-    guard let obj = value as? [String: Any], let method = obj["method"] as? String else {
+    let object = value as? [String: Any]
+    let id = object?["id"]
+    // JSONSerialization は、-1e400 のような数を負の無限大として読む。書くときは、捕まえられない例外で異常終了する。
+    let canReturnId = JSONSerialization.isValidJSONObject([id ?? NSNull()])
+    guard canReturnId, let request = object, let method = request["method"] as? String else {
       conn.respond(
-        id: (value as? [String: Any])?["id"],
+        id: canReturnId ? id : nil,
         result: .failure(ControlError(code: -32600, message: "invalid request")))
       return
     }
-    let id = obj["id"]
-    guard let verb = Self.verbs[method] else {
-      conn.respond(
-        id: id,
-        result: .failure(ControlError(code: -32601, message: "method not found: \(method)")))
+    guard let verb = conn.peer.verb(named: method) else {
+      conn.respond(id: id, result: .failure(conn.peer.refusal(of: method)))
       return
     }
     let params: ControlParams
     do throws(ControlError) {
-      params = try ControlParams(request: obj, line: line, accepting: verb.params)
+      params = try ControlParams(request: request, line: line, accepting: verb.params)
     } catch {
       if case .silent = verb.reply { return }
       conn.respond(id: id, result: .failure(error))
       return
     }
     switch verb.reply {
-    case .window(let handler):
-      DispatchQueue.main.async {
-        let result = self.onWindow { target in
-          Result { () throws(ControlError) in try handler(target, params) }.flatMap { $0 }
+    case .session(let handler):
+      answer(id: id, conn: conn) { () throws(ControlError) in
+        try handler(self.requireTarget(), params)
+      }
+    case .screen(let handler):
+      answer(id: id, conn: conn) { () throws(ControlError) in
+        try handler(self.requireScreen(), params)
+      }
+    case .task(let handler):
+      conn.answer(id: id) {
+        do throws(ControlError) {
+          return try await handler(self.requireTarget(), params)
+        } catch {
+          return .failure(error)
         }
-        self.queue.async { conn.respond(id: id, result: result) }
       }
     case .connection(let handler):
       handler(self)(id, params, conn)
     case .jobs(let missing, let handler):
       withJobs(id: id, conn: conn, missing: missing) { try handler($0, params) }
     case .silent(let handler):
-      handler(self)(params)
+      DispatchQueue.main.async {
+        if let screen = self.screen { handler(screen, params) }
+      }
     }
   }
 
-  func onWindow<T>(_ body: (ControlTarget) -> Result<T, ControlError>) -> Result<T, ControlError> {
+  private func answer(
+    id: Any?, conn: Connection,
+    _ body: @escaping () throws(ControlError) -> Result<Any, ControlError>
+  ) {
+    DispatchQueue.main.async {
+      let result = Result { () throws(ControlError) in try body() }.flatMap { $0 }
+      self.queue.async { conn.respond(id: id, result: result) }
+    }
+  }
+
+  func requireTarget() throws(ControlError) -> ControlTarget {
+    try require(target, orThrow: Self.applicationTerminating)
+  }
+
+  private func requireScreen() throws(ControlError) -> ControlScreen {
+    try require(screen, orThrow: Self.noWindow)
+  }
+
+  private func require<Receiver>(_ receiver: Receiver?, orThrow error: ControlError)
+    throws(ControlError) -> Receiver
+  {
     dispatchPrecondition(condition: .onQueue(.main))
-    guard let target else { return .failure(ControlError(code: -32000, message: "no window")) }
-    return body(target)
+    guard let receiver else { throw error }
+    return receiver
   }
 
   static func listWorkspaces(_ target: ControlTarget, _: ControlParams) -> Result<
@@ -240,47 +308,25 @@ final class ControlServer {
   static let notATerminalTab = ControlError(code: -32000, message: "tab is not a terminal")
   static let applicationTerminating = ControlError(
     code: -32000, message: "application is terminating")
+  private static let noWindow = ControlError(code: -32000, message: "no window")
 
-  func completionUpdate(params p: ControlParams) {
+  static func completionUpdate(_ screen: ControlScreen, _ p: ControlParams) {
     guard let tabId = try? p.optionalInt("tabId"), let buffer = try? p.optionalString("buffer"),
       let cursor = try? p.optionalInt("cursor")
     else { return }
-    DispatchQueue.main.async {
-      self.target?.controlResolveTab(tabId)?.terminalBody?.surface.completionUpdate(
-        buffer: buffer, cursor: cursor)
-    }
+    screen.controlCompletionUpdate(tabId: tabId, buffer: buffer, cursor: cursor)
   }
 
-  func completionEnd(params p: ControlParams) {
+  static func completionEnd(_ screen: ControlScreen, _ p: ControlParams) {
     guard let tabId = try? p.optionalInt("tabId") else { return }
-    DispatchQueue.main.async {
-      self.target?.controlResolveTab(tabId)?.terminalBody?.surface.completionEnd()
-    }
+    screen.controlCompletionEnd(tabId: tabId)
   }
 
-  func completionAccept(id: Any?, params p: ControlParams, conn: Connection) {
-    let tabId: Int?
-    let advance: Bool
-    do throws(ControlError) {
-      tabId = try p.optionalInt("tabId")
-      advance = try p.optionalBool("advance") ?? true
-    } catch {
-      return conn.respond(id: id, result: .failure(error))
-    }
-    DispatchQueue.main.async {
-      let result: Result<Any, ControlError>
-      if let tab = tabId.flatMap({ self.target?.controlResolveTab($0) }) {
-        if let terminal = tab.terminalBody {
-          let applied = terminal.surface.completionAccept(advance: advance)
-          result = .success(
-            applied.map { ["buffer": $0.buffer, "cursor": $0.cursor] } ?? ["buffer": NSNull()])
-        } else {
-          result = .failure(Self.notATerminalTab)
-        }
-      } else {
-        result = .failure(ControlError(code: -32004, message: "tab not found"))
-      }
-      self.queue.async { conn.respond(id: id, result: result) }
-    }
+  static func completionAccept(_ screen: ControlScreen, _ p: ControlParams) throws(ControlError)
+    -> Result<Any, ControlError>
+  {
+    let tabId = try p.optionalInt("tabId")
+    let advance = try p.optionalBool("advance") ?? true
+    return screen.controlCompletionAccept(tabId: tabId, advance: advance)
   }
 }

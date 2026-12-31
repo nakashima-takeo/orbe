@@ -29,12 +29,12 @@ struct HarnessExtensionPackageItemsView: View {
           HarnessExtensionOmittedNote(count: items.hooks.omitted)
         }
       }
-      if !items.roles.isEmpty {
-        group(.settingsHarnessExtCountRoles, Self.headingCount(items.roles)) {
-          ForEach(Array(items.roles.items.enumerated()), id: \.offset) { _, item in
-            HarnessExtensionDocumentRow(item: item, kind: .role, onCopyRaw: onCopyRaw)
+      if !items.agents.isEmpty {
+        group(.settingsHarnessExtCountAgents, Self.headingCount(items.agents)) {
+          ForEach(Array(items.agents.items.enumerated()), id: \.offset) { _, item in
+            HarnessExtensionDocumentRow(item: item, kind: .agent, onCopyRaw: onCopyRaw)
           }
-          HarnessExtensionOmittedNote(count: items.roles.omitted)
+          HarnessExtensionOmittedNote(count: items.agents.omitted)
         }
       }
       if !items.skills.isEmpty {

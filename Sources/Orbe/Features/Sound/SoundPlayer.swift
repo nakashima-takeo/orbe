@@ -13,6 +13,11 @@ enum AgentSoundOutput {
   static func make() -> AgentSoundPlaying { makeOverride?() ?? SoundPlayer() }
 }
 
+final class SilentSoundPlayer: AgentSoundPlaying {
+  func play(_ source: ResolvedSource, event: AgentSoundEvent, volume: Int) {}
+  func stopPreview() {}
+}
+
 final class SoundPlayer: AgentSoundPlaying {
   private struct CacheKey: Hashable {
     let source: ResolvedSource

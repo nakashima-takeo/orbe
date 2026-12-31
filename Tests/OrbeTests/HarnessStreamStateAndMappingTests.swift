@@ -19,7 +19,7 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
   func testAllSixBindingsMapToExpectedScreenModesAndConnectingPriority() throws {
     let convId = UUID()
     let body = HarnessTabBody(
-      conversationId: convId, cwd: TestScratch.caseDir.path, hostView: HarnessTabHostView(),
+      conversationId: convId, cwd: TestScratch.caseDir.path,
       binding: .dormant)
     defer { body.detachForClose() }
     let model = HarnessStreamModel(body: body)
@@ -52,13 +52,14 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
     defer {
       gate.release()
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
-    let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
-    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let opened = try XCTUnwrap(
+      wc.session.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(tab.harnessBody)
-    let model = try XCTUnwrap(body.hostView.streamModel)
+    let model = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
 
     XCTAssertEqual(wc.model.overlay, .none)
     model.actions.onOpenAdapterSettings(.codex)
@@ -72,7 +73,7 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
       workspaceRootPath: dir, title: "再開対象", createdAt: stamp, updatedAt: stamp, closure: nil,
       sessions: [
         HarnessSavedSession(
-          id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+          id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
           model: "claude-opus-4-6", agentSessionId: "a1", entries: [.message(text: "過去")])
       ])
     body.applySavedConversation(saved, failure: .other("temporary failure"))
@@ -135,7 +136,7 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
     XCTAssertEqual(
       model.screenMode, .stream(banner: nil), "接続中は残存 failure より接続中（バナーなし）を優先する")
     XCTAssertEqual(
-      model.displayedItems.last?.id, HarnessStreamModel.freshPendingInputItemId,
+      model.displayedItems.last?.id, HarnessStreamModel.inFlightInputItemId,
       "接続中は送った初回入力を仮の発話カードで示す")
     body.cancelResumeTask()
     XCTAssertNil(body.pendingFirstInput, "終了・閉鎖用の取消は未送信入力を残さない")
@@ -165,7 +166,7 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
       approvalPolicy: .ask,
       sessions: [
         HarnessSavedSession(
-          id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+          id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
           model: "claude-opus-4-6", agentSessionId: "a1", entries: [.message(text: "過去ログ")])
       ])
 
@@ -262,7 +263,7 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
 
     body.detachForClose()
     let freshBody = HarnessTabBody(
-      conversationId: UUID(), cwd: TestScratch.caseDir.path, hostView: HarnessTabHostView(),
+      conversationId: UUID(), cwd: TestScratch.caseDir.path,
       binding: .failed("crash"))
     defer { freshBody.detachForClose() }
     let freshModel = HarnessStreamModel(body: freshBody)

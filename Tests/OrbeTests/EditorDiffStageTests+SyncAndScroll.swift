@@ -110,12 +110,12 @@ extension EditorDiffStageTests {
     for name in ["a.txt", "b.txt", "c.txt"] { try repo.write(name, edited) }
 
     let (tab, _) = makeTab(width: 900, height: 420)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     pane.scm.isLive = true
     pane.scm.isShown = true
     pumpMain(until: { pane.scm.changes.changes.count == 3 }, "3 ファイル検知")
     try pane.showScmList(.section(.changes))
-    tab.group.editor.selectScreen(.changes)
+    tab.faces.editor.selectScreen(.changes)
     pane.layoutSubtreeIfNeeded()
     let list = try XCTUnwrap(pane.diffList)
     let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
@@ -141,7 +141,7 @@ extension EditorDiffStageTests {
   func testSameRangeRewriteTrailingNewlineAndLayeredIndexChangeClearSelection() throws {
     try repo.write("untracked_no_nl.txt", "a\nb")
     let (tab, _) = makeTab(width: 900, height: 500)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let opened = try openAllChangesPane(pane, path: "untracked_no_nl.txt")
     opened.diff.surface(
       try XCTUnwrap(opened.diff.newSurface),
@@ -159,7 +159,7 @@ extension EditorDiffStageTests {
     XCTAssertEqual(try String(contentsOf: repo.url("untracked_no_nl.txt"), encoding: .utf8), "a\n")
 
     try repo.write("a.txt", "AAA\nline 1\n")
-    let wtDiff = try tab.group.editor.openDiff(key("a.txt", .workingTree))
+    let wtDiff = try tab.faces.editor.openDiff(key("a.txt", .workingTree))
     pumpMain(until: { wtDiff.isCaughtUp }, "作業ツリー準備")
     let wtList = try XCTUnwrap(pane.diffList)
     let wtSurf = try XCTUnwrap(wtDiff.newSurface as? MetalTextSurface)
@@ -175,7 +175,7 @@ extension EditorDiffStageTests {
     try repo.write("a.txt", "IDX_1\nline 1\n")
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
     try repo.write("a.txt", "WORK_1\nline 1\n")
-    let layeredDiff = try tab.group.editor.openDiff(key("a.txt", .allChanges))
+    let layeredDiff = try tab.faces.editor.openDiff(key("a.txt", .allChanges))
     pumpMain(until: { layeredDiff.isCaughtUp && layeredDiff.resolved.layeredIndex != nil }, "3 層準備")
     let layeredList = try XCTUnwrap(pane.diffList)
     layeredDiff.surface(

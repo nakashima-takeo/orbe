@@ -229,7 +229,7 @@ struct HarnessInquiryDockView: View {
     return HarnessSessionPresentation.shortName(
       id: sessionId,
       isRoot: session.map { $0.parentId == nil } ?? (sessionId == stream.rootSessionId),
-      role: session?.role,
+      agent: session?.agent,
       localization: localization
     )
   }

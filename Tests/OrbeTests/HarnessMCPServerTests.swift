@@ -251,6 +251,10 @@ extension HarnessMCPServerTests {
       label: "null_optional", params: #"{"name":"Skill","arguments":{"skill":"a","args":null}}"#,
       isProtocolError: false),
     .init(
+      label: "unknown_agent_role",
+      params: #"{"name":"Agent","arguments":{"prompt":"go","role":"worker"}}"#,
+      isProtocolError: false),
+    .init(
       label: "empty_group", params: #"{"name":"Agent","arguments":{"prompt":"go","group":""}}"#,
       isProtocolError: false),
     .init(
@@ -293,6 +297,10 @@ extension HarnessMCPServerTests {
       ["Skill", "Agent", "ListModels", "AskParent", "AskUserQuestion"]
     )
     XCTAssertTrue(listed.allSatisfy { $0["annotations"] == nil }, "annotations は付けない")
+    let agent = try XCTUnwrap(listed.first { $0["name"] == .string("Agent") })
+    let properties = try XCTUnwrap(agent["inputSchema"]?["properties"]?.objectValue)
+    XCTAssertEqual(properties["agent"]?["type"], .string("string"))
+    XCTAssertNil(properties["role"])
     try sendToolCall(client, id: .int(2), name: "AskParent", argsJSON: #"{"question":"why"}"#)
     let errRes = try XCTUnwrap(try client.readJSON())
     XCTAssertNil(errRes["error"], "業務エラーは JSON-RPC error にしない")

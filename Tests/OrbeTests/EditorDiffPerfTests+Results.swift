@@ -31,11 +31,11 @@ extension EditorDiffPerfTests {
   ) throws {
     let (tab, window) = diffWindow(repo, width: mode == .side ? 1400 : 1200)
     defer {
-      tab.group.editor.closeDiff(on: .changes)
+      tab.faces.editor.closeDiff(on: .changes)
       window.orderOut(nil)
       window.contentView = nil
     }
-    let diff = try tab.group.editor.openDiff(
+    let diff = try tab.faces.editor.openDiff(
       EditorDiff.Key(root: repo.root, path: "big.swift", kind: .workingTree))
     settle(diff, name)
     XCTAssertEqual(diff.presented, mode, "前提: 見せ方")

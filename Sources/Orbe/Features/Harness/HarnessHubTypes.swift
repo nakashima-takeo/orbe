@@ -8,12 +8,12 @@ enum HarnessHubError: Error, LocalizedError, Equatable {
   case conversationAlreadyOpen(String)
   case conversationCurrentlyOpen(String)
   case invalidSavedConversation(String)
-  case inquiryNotFound(String)
-  case inquiryAnswerTypeMismatch(inquiryId: String)
-  case invalidPermissionOption(inquiryId: String, optionId: String)
-  case invalidQuestionAnswerCount(inquiryId: String, expected: Int, actual: Int)
+  case inquiryNotFound
+  case inquiryAnswerTypeMismatch
+  case invalidPermissionOption(optionId: String)
+  case invalidQuestionAnswerCount(expected: Int, actual: Int)
   case toolRejected(message: String, reason: HarnessToolRejectReason?)
-  case roleUnavailable(String)
+  case agentUnavailable(String)
   case folderMissing(String)
   case repositoryUntrusted(HarnessRepositoryTarget)
 
@@ -33,17 +33,17 @@ enum HarnessHubError: Error, LocalizedError, Equatable {
       "起動中または停止処理中の会話は削除できません: \(id)"
     case .invalidSavedConversation(let detail):
       "保存済み会話の構造が不正です: \(detail)"
-    case .inquiryNotFound(let id):
-      "問い合わせが見つかりません: \(id)"
-    case .inquiryAnswerTypeMismatch(let id):
-      "問い合わせ \(id) に対する回答種別が一致しません。"
-    case .invalidPermissionOption(let inquiryId, let optionId):
-      "許可要求 \(inquiryId) に選択肢 \(optionId) は存在しません。"
-    case .invalidQuestionAnswerCount(let inquiryId, let expected, let actual):
-      "質問 \(inquiryId) の回答数が一致しません（期待: \(expected)、実際: \(actual)）。"
+    case .inquiryNotFound:
+      "この問い合わせは終わっています。"
+    case .inquiryAnswerTypeMismatch:
+      "問い合わせと回答の種別が一致しません。"
+    case .invalidPermissionOption(let optionId):
+      "この許可要求に、選択肢 \(optionId) は存在しません。"
+    case .invalidQuestionAnswerCount(let expected, let actual):
+      "質問の回答数が一致しません（期待: \(expected)、実際: \(actual)）。"
     case .toolRejected(let message, _):
       message
-    case .roleUnavailable(let reason):
+    case .agentUnavailable(let reason):
       reason
     case .folderMissing(let folder):
       "フォルダが存在しません: \(folder)"
@@ -64,8 +64,8 @@ struct HarnessSessionSnapshot: Equatable, Sendable {
   let seq: Int
   let kind: HarnessAgentKind
   let parentId: String?
-  let role: String?
-  let roleSource: HarnessRoleSource?
+  let agent: String?
+  let agentSource: HarnessExtensionSource?
   let model: String?
   let effort: String?
   let agentSessionId: String?
@@ -73,6 +73,12 @@ struct HarnessSessionSnapshot: Equatable, Sendable {
   let waits: [HarnessWait]
   let isConnected: Bool
   var recoveryWait: HarnessRecoveryWaitSnapshot?
+}
+
+struct HarnessQueuedInput: Equatable, Identifiable, Sendable {
+  let id: UUID
+  let shown: String
+  let isSendNowTarget: Bool
 }
 
 enum HarnessLivePhase: String, Equatable, Sendable {
@@ -123,6 +129,7 @@ enum HarnessHubEvent: Equatable {
   case titleChanged(String)
   case fatal(String)
   case recoveredInput([HarnessDelivery])
+  case historyTruncated(sessionId: String, count: Int)
 }
 
 enum HarnessModelSwitchOrigin: Equatable, Sendable {
@@ -172,7 +179,7 @@ struct HarnessHubOptions {
   let initialModelMode: HarnessACPInitialModelMode
   let effort: HarnessEffortChoice?
   let origin: HarnessConversationOrigin
-  let role: HarnessRoleDefinition?
+  let agent: HarnessAgentDefinition?
   let autoFallbackDisabled: Bool
   let approvalPolicy: HarnessApprovalPolicy
   let adapterLauncher: HarnessAdapterLauncher
@@ -197,7 +204,7 @@ struct HarnessHubOptions {
     initialModelMode: HarnessACPInitialModelMode = .required,
     effort: HarnessEffortChoice? = nil,
     origin: HarnessConversationOrigin = .manual,
-    role: HarnessRoleDefinition? = nil,
+    agent: HarnessAgentDefinition? = nil,
     autoFallbackDisabled: Bool = false,
     approvalPolicy: HarnessApprovalPolicy = .auto,
     adapterLauncher: @escaping HarnessAdapterLauncher,
@@ -221,7 +228,7 @@ struct HarnessHubOptions {
     self.initialModelMode = initialModelMode
     self.effort = effort
     self.origin = origin
-    self.role = role
+    self.agent = agent
     self.autoFallbackDisabled = autoFallbackDisabled
     self.approvalPolicy = approvalPolicy
     self.adapterLauncher = adapterLauncher

@@ -19,7 +19,7 @@ extension SessionStore {
 
   var isHomeTabSelected: Bool {
     guard let home, let homeIndex else { return false }
-    return workspaces[homeIndex].selectedTab === home.tab
+    return screen.selectedTab(in: workspaces[homeIndex]) === home.tab
   }
 
   func allTabs(in ws: Workspace) -> [WorkspaceTab] {
@@ -37,6 +37,10 @@ extension SessionStore {
     workspaces.enumerated().flatMap { wi, ws in
       ws.tabs.map { TabRef(workspaceIndex: wi, tab: $0) }
     }
+  }
+
+  func listedTab(id: Int) -> WorkspaceTab? {
+    listedTabs().first { $0.tab.id == id }?.tab
   }
 
   func groups(in ws: Workspace) -> [TabGroup] {

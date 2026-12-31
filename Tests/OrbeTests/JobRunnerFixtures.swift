@@ -26,12 +26,7 @@ extension JobRunnerTests {
         now: now, clock: clock,
         localTimeZone: { [unowned self] in localTimeZone }, extensionCatalog: { _ in nil },
         workspaceFolder: { [unowned self] in folders[$0] },
-        windowUsage: { [unowned self] in windowUsage }, harness: JobConversations(harness),
-        beginActivity: { [unowned self] in
-          let begun = NSObject()
-          activity = begun
-          return begun
-        }))
+        windowUsage: { [unowned self] in windowUsage }, harness: JobConversations(harness)))
   }
 
   static func fakeHarness() -> HarnessRuntime {
@@ -45,10 +40,10 @@ extension JobRunnerTests {
     runtime.effectiveSettingsForWorkspace = { _ in settings }
   }
 
-  static func useFakeCLIs(in window: WindowController) {
+  static func useFakeCLIs(in session: SessionController) {
     let settings = fakeHarnessSettings()
     for key in HarnessAgentKind.allCases.map(SettingKeys.harnessAdapterCommand) {
-      window.settingsStore.applyGlobal(SettingChange(key, settings[key]))
+      session.settingsStore.applyGlobal(SettingChange(key, settings[key]))
     }
   }
 

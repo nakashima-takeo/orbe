@@ -19,7 +19,7 @@ extension EditorDiffTests {
   }
 
   private func runTransitions(seeds: some Sequence<UInt64>, steps: Int) throws {
-    var tabs: [WorkspaceTab] = []
+    var tabs: [LoneTab] = []
     for seed in seeds {
       if !tabs.isEmpty { try setUpWithError() }
       let tab = tab()
@@ -29,10 +29,10 @@ extension EditorDiffTests {
   }
 
   private func runTransitions(
-    seed: UInt64, steps: Int, in tab: WorkspaceTab, window: NSWindow
+    seed: UInt64, steps: Int, in tab: LoneTab, window: NSWindow
   ) throws -> Bool {
-    let session = tab.group.editor
-    let pane = tab.group.view.editor
+    let session = tab.faces.editor
+    let pane = tab.faces.view.editor
     try repo.write("other.txt", "other\n")
     let other = try session.open(repo.url("other.txt"), as: .pinned)
     try session.openDiff(id("a.txt", .workingTree))

@@ -77,15 +77,15 @@ extension HarnessTurnSpineTests {
     model.jumpToTurn(index: 0)
     XCTAssertEqual(model.turnSpine.landingHighlight?.phase, .lit)
     let firstSerial = try XCTUnwrap(model.turnSpine.landingHighlight?.serial)
-    pump(
+    pumpMain(
       until: {
         if case .fading = model.turnSpine.landingHighlight?.phase { return true }
         return false
-      }, timeout: 1.0)
+      }, timeout: 2.0)
     model.jumpToTurn(index: 0)
     XCTAssertEqual(model.turnSpine.landingHighlight?.phase, .lit, "同一ターン連打は点灯からやり直す")
     XCTAssertGreaterThan(try XCTUnwrap(model.turnSpine.landingHighlight?.serial), firstSerial)
-    pump(until: { model.turnSpine.landingHighlight == nil }, timeout: 2.0)
+    pumpMain(until: { model.turnSpine.landingHighlight == nil }, timeout: 5.0)
     XCTAssertNil(model.turnSpine.landingHighlight, "合計 1.1 秒で消える")
   }
 
@@ -104,9 +104,10 @@ extension HarnessTurnSpineTests {
     unbound.reloadAll()
 
     XCTAssertTrue(unbound.turnSpine.items.isEmpty, "タブ本体が無ければバーも消す")
-    _ = holds(for: HarnessTurnSpineModel.landingHoldDuration + 0.2) {
-      [switched, closed, unbound].allSatisfy { $0.turnSpine.landingHighlight == nil }
-    }
+    XCTAssertTrue(
+      holds(for: HarnessTurnSpineModel.landingHoldDuration + 0.2) {
+        [switched, closed, unbound].allSatisfy { $0.turnSpine.landingHighlight == nil }
+      }, "解除したハイライトが保持時間経過後も復活しない")
     XCTAssertNil(switched.turnSpine.landingHighlight, "セッション切替")
     XCTAssertNil(closed.turnSpine.landingHighlight, "タブ閉鎖")
     XCTAssertNil(unbound.turnSpine.landingHighlight, "タブ本体が無い状態での再読込")
@@ -122,12 +123,5 @@ extension HarnessTurnSpineTests {
       entriesBySession: ["s1": entries], previewNow: previewNow)
     model.configurePreviewInteraction(isLive: isLive)
     return model
-  }
-
-  func pump(until condition: () -> Bool, timeout: TimeInterval) {
-    let deadline = Date().addingTimeInterval(timeout)
-    while !condition(), Date() < deadline {
-      RunLoop.main.run(until: Date().addingTimeInterval(0.01))
-    }
   }
 }

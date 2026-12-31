@@ -24,6 +24,6 @@ extension EditorPaneView: RenderedDocumentHost {
   }
 
   func renderedViewDidFail(_ rendered: RenderedDocument) {
-    group?.editor.setForm(.code, of: rendered.document.url)
+    faces?.editor.setForm(.code, of: rendered.document.url)
   }
 }

@@ -95,7 +95,7 @@ extension HarnessEngineTests {
     let registry = HarnessHubRegistry(store: store)
     defer { Support.shutdownAll(registry) }
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
+    provider.registerAgent(
       .init(identity: .init(name: "worker", source: .user)))
 
     let childGrandPidFile = TestScratch.caseDir.appendingPathComponent("child-gc.pid").path
@@ -115,7 +115,7 @@ extension HarnessEngineTests {
       if case .fatal(let msg) = $0 { eventFatals.append(msg) }
     }
 
-    let spawn = try Support.toolLine("Agent", ["role": "worker", "prompt": "!hang"])
+    let spawn = try Support.toolLine("Agent", ["agent": "worker", "prompt": "!hang"])
     Support.prioritize(hub, Support.fake(.codex))
     hub.submitHuman("\(spawn)\n!permission gate-crash\n!crash 42 boom")
     let gate = try Support.waitForPermission(in: hub, title: "gate-crash", sessionId: "s1")
@@ -243,7 +243,7 @@ extension HarnessEngineTests {
       timeout: Support.timeout,
       "set_config_option がアダプタへ届く"
     )
-    hub2.prepareShutdown()
+    hub2.prepareShutdown(inquiryEnding: .closed)
     try Data("go".utf8).write(to: URL(fileURLWithPath: replyFlag))
     pumpMain(until: { modelResult != nil }, timeout: Support.timeout)
     modelTask.cancel()

@@ -13,7 +13,7 @@ extension EditorDiffTests {
       pendingThread("T_mid", line: 80, resolved: true),
     ]
     let opened = try longCommentedTab(remote, withSecondFile: true)
-    let pane = opened.tab.group.view.editor
+    let pane = opened.tab.faces.view.editor
     let state = try XCTUnwrap(pane.pullRequest.state)
     _ = try open(state, path: "b.txt", into: opened.tab)
     XCTAssertEqual(pane.diff?.id.path, "b.txt", "前提: ほかのファイルの diff を見ている")
@@ -61,7 +61,7 @@ extension EditorDiffTests {
       let replaced = lines[..<10] + (1...50).map { "new \($0)" } + lines[110...]
       try self.repo.write("a.txt", replaced.joined(separator: "\n") + "\n")
     }
-    let pane = opened.tab.group.view.editor
+    let pane = opened.tab.faces.view.editor
     let state = try XCTUnwrap(pane.pullRequest.state)
     pane.reviewPopup.onOpenURL = { XCTFail("置ける行ではブラウザを開かない: \($0)") }
     let press = { (thread: String) in
@@ -108,7 +108,7 @@ extension EditorDiffTests {
         })
     ]
     let opened = try longCommentedTab(remote, withSecondFile: true)
-    let pane = opened.tab.group.view.editor
+    let pane = opened.tab.faces.view.editor
     let state = try XCTUnwrap(pane.pullRequest.state)
     pane.reviewPopup.onOpenURL = { XCTFail("置ける行ではブラウザを開かない: \($0)") }
     _ = try open(state, path: "b.txt", into: opened.tab)
@@ -133,7 +133,7 @@ extension EditorDiffTests {
   func testAUserOperationBeforeTheThreadIsPlacedCancelsTheReveal() throws {
     let remote = Remote()
     let opened = try longCommentedTab(remote)
-    let pane = opened.tab.group.view.editor
+    let pane = opened.tab.faces.view.editor
     pane.reviewPopup.onOpenURL = { XCTFail("ブラウザを開かない: \($0)") }
     let state = try XCTUnwrap(pane.pullRequest.state)
     pane.showOverview()
@@ -191,7 +191,7 @@ extension EditorDiffTests {
     let opened = try commentedTab(remote) {
       try self.repo.write("a.txt", lines.joined(separator: "\n") + "\n")
     }
-    let pane = opened.tab.group.view.editor
+    let pane = opened.tab.faces.view.editor
     pane.reviewPopup.onOpenURL = { XCTFail("ブラウザを開かない: \($0)") }
     let state = try XCTUnwrap(pane.pullRequest.state)
     pane.showOverview()
@@ -242,7 +242,7 @@ extension EditorDiffTests {
   }
 
   func longCommentedTab(_ remote: Remote, withSecondFile: Bool = false) throws -> (
-    diff: EditorDiff, tab: WorkspaceTab
+    diff: EditorDiff, tab: LoneTab
   ) {
     var lines = (1...200).map { "line \($0)" }
     try repo.write("a.txt", lines.joined(separator: "\n") + "\n")

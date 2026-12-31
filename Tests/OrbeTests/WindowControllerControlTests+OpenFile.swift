@@ -18,20 +18,21 @@ extension WindowControllerControlTests {
             TabState(cwd: dir.path, agent: nil, explicitTitle: nil),
           ])
       ])
-    let tabs = try wc.controlListTabs(workspaceId: nil).get()
+    let tabs = try wc.session.controlListTabs(workspaceId: nil).get()
     let second = try XCTUnwrap(tabs[1]["tabId"] as? Int)
-    let tab = try XCTUnwrap(wc.controlResolveTab(second))
-    XCTAssertFalse(tab.group.view.isEditorOpen)
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(second))
+    XCTAssertFalse(wc.faces(of: tab.group).view.isEditorOpen)
 
     let result = wc.controlOpenFile(tabId: second, path: "note.md")
     guard case .success = result else { return XCTFail("\(result)") }
-    XCTAssertTrue(tab.group.view.isEditorOpen, "エディターが開く")
-    let opened = MainActor.assumeIsolated { tab.group.editor.activeDocument?.url }
+    XCTAssertTrue(wc.faces(of: tab.group).view.isEditorOpen, "エディターが開く")
+    let opened = MainActor.assumeIsolated { wc.faces(of: tab.group).editor.activeDocument?.url }
     XCTAssertEqual(opened, url.resolvingSymlinksInPath())
     XCTAssertTrue(
-      try wc.controlListTabs(workspaceId: nil).get()[1]["active"] as? Bool == true, "そのタブが選ばれる")
+      try wc.session.controlListTabs(workspaceId: nil).get()[1]["active"] as? Bool == true,
+      "そのタブが選ばれる")
     XCTAssertTrue(
-      wc.window.firstResponder === tab.group.view.editor.focusTarget, "テキスト面へフォーカス")
+      wc.window.firstResponder === wc.faces(of: tab.group).view.editor.focusTarget, "テキスト面へフォーカス")
   }
 
   func testOpenFileOnADormantTabKeepsTheRequestedDocumentActiveThroughRestore() throws {
@@ -54,26 +55,31 @@ extension WindowControllerControlTests {
           ]),
       ])
     let tab = wc.workspaces[1].tabs[0]
-    XCTAssertTrue(MainActor.assumeIsolated { tab.group.editor.documents.isEmpty }, "前提: まだ起きていない")
+    XCTAssertTrue(
+      MainActor.assumeIsolated { wc.faces(of: tab.group).editor.documents.isEmpty }, "前提: まだ起きていない")
 
     let result = wc.controlOpenFile(tabId: tab.id, path: c.path)
     guard case .success = result else { return XCTFail("\(result)") }
 
     XCTAssertEqual(wc.activeWorkspace, 1, "そのタブの workspace が前面に出る")
     let (documents, active) = MainActor.assumeIsolated {
-      (tab.group.editor.documents.map(\.url), tab.group.editor.activeDocument?.url)
+      (
+        wc.faces(of: tab.group).editor.documents.map(\.url),
+        wc.faces(of: tab.group).editor.activeDocument?.url
+      )
     }
     XCTAssertEqual(active, c, "要求した文書が焦点のまま（復元が奪わない）")
     XCTAssertEqual(Set(documents), [a, c], "前回開いていた文書も戻る")
-    let shown = MainActor.assumeIsolated { tab.group.view.editor.document?.url }
+    let shown = MainActor.assumeIsolated { wc.faces(of: tab.group).view.editor.document?.url }
     XCTAssertEqual(shown, c, "面に載っているのも要求した文書")
-    XCTAssertTrue(tab.group.view.isEditorOpen, "移り先でエディターが開く")
+    XCTAssertTrue(wc.faces(of: tab.group).view.isEditorOpen, "移り先でエディターが開く")
   }
 
   func testOpenFileErrors() throws {
     let wc = try restore(activeWorkspace: 0, [tabbed("main")])
-    let tabId = try XCTUnwrap(try wc.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
-    let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
+    let tabId = try XCTUnwrap(
+      try wc.session.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(tabId))
 
     if case .failure(let error) = wc.controlOpenFile(tabId: 999_999, path: "/tmp/x") {
       XCTAssertEqual(error.code, -32004)
@@ -94,8 +100,8 @@ extension WindowControllerControlTests {
     } else {
       XCTFail("UTF-8 でないファイルは -32000")
     }
-    XCTAssertFalse(tab.group.view.isEditorOpen, "失敗ではエディターは開かない")
-    XCTAssertNil(MainActor.assumeIsolated { tab.group.editor.activeDocument })
+    XCTAssertFalse(wc.faces(of: tab.group).view.isEditorOpen, "失敗ではエディターは開かない")
+    XCTAssertNil(MainActor.assumeIsolated { wc.faces(of: tab.group).editor.activeDocument })
   }
 
   func testOpenFileContinuesToOpenDotGitConfig() throws {
@@ -103,14 +109,15 @@ extension WindowControllerControlTests {
     let wc = try restore(
       activeWorkspace: 0,
       [tabbed("main", tabs: [TabState(cwd: repo.root, agent: nil, explicitTitle: nil)])])
-    let tabId = try XCTUnwrap(try wc.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
-    let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
+    let tabId = try XCTUnwrap(
+      try wc.session.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(tabId))
 
     let result = wc.controlOpenFile(tabId: tabId, path: ".git/config")
     guard case .success = result else { return XCTFail("open_file は .git/config を開ける: \(result)") }
-    XCTAssertTrue(tab.group.view.isEditorOpen)
+    XCTAssertTrue(wc.faces(of: tab.group).view.isEditorOpen)
     XCTAssertEqual(
-      MainActor.assumeIsolated { tab.group.editor.activeDocument?.url },
+      MainActor.assumeIsolated { wc.faces(of: tab.group).editor.activeDocument?.url },
       repo.url(".git/config").resolvingSymlinksInPath())
   }
 }

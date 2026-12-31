@@ -39,7 +39,7 @@ extension HarnessAutoFallbackEngineTests {
       if let hub, hub.rootSession.recoveryWait?.isProbing == true, !submitted {
         submitted = true
         Task { @MainActor in
-          XCTAssertTrue(hub.rootSession.isHandoffInProgress)
+          XCTAssertTrue(hub.rootSession.isReplacingConnection)
           result = await hub.setApprovalPolicy(.never)
         }
       }
@@ -166,7 +166,7 @@ extension HarnessAutoFallbackEngineTests {
   func testDormantChildRejectsApprovalChangeDuringRecoveryConnection() throws {
     let launch = AsyncGate()
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
     let script = try makeClaudeDefaultQuotaScript()
     let reset = iso8601String(HarnessFallbackFixtures.now.addingTimeInterval(900))
     var launches = 0
@@ -199,7 +199,7 @@ extension HarnessAutoFallbackEngineTests {
     world.recover(.claude)
     world.fireLatestTimer()
     pumpMain(until: { launch.hasEntered }, "再接続の起動保留")
-    XCTAssertFalse(child.isHandoffInProgress)
+    XCTAssertFalse(child.isReplacingConnection)
     XCTAssertNotNil(child.connectTask)
     let result = try Support.awaitMain { await hub.setApprovalPolicy(.never) }
     guard case .rejected = result else { return XCTFail("再接続中に承認変更が受理されました。") }
@@ -219,7 +219,7 @@ extension HarnessAutoFallbackEngineTests {
 
   private func assertDormantChildRestartsClaude(returnsLaunchError: Bool) throws {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
     let script = try makeClaudeDefaultQuotaScript()
     let reset = iso8601String(HarnessFallbackFixtures.now.addingTimeInterval(900))
     let launch = AsyncGate()

@@ -157,11 +157,11 @@ extension DesignFlowSnapshotTests {
     let settings = makeHarnessFlowPalette(context: fixture.context)
     let stage = NSSize(width: 540, height: 600)
     let entryIdx = try XCTUnwrap(settings.rootRowIndex(for: .subpalette(.harnessPromptPreview)))
-    func selectRole(_ name: String) {
+    func selectAgent(_ name: String) {
       guard let ctrl = settings.activeSubpalette as? HarnessPromptPreviewSubpaletteController,
-        let role = ctrl.previewModel.availableRoles.first(where: { $0.name.rawValue == name })
-      else { return XCTFail("役割 \(name) が合成プレビューの候補にない") }
-      ctrl.previewModel.selectTarget(.role(role.identity))
+        let agent = ctrl.previewModel.availableAgents.first(where: { $0.name.rawValue == name })
+      else { return XCTFail("エージェント \(name) が合成プレビューの候補にない") }
+      ctrl.previewModel.selectTarget(.agent(agent.identity))
     }
 
     try flow(
@@ -172,8 +172,8 @@ extension DesignFlowSnapshotTests {
         ("root", { settings.render.selected = entryIdx }),
         ("claude_root", { settings.render.onActivate() }),
         ("tab_codex", { _ = settings.render.onTab() }),
-        ("role_with_instructions", { selectRole("auto:review") }),
-        ("role_without_instructions", { selectRole("auto:plan") }),
+        ("agent_with_instructions", { selectAgent("auto:review") }),
+        ("agent_without_instructions", { selectAgent("auto:plan") }),
       ])
     settings.settleSubpalette()
   }

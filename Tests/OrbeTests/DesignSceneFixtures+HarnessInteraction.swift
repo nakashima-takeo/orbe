@@ -54,7 +54,7 @@ extension DesignSceneFixtures {
       kind: .permission(
         HarnessPermissionInquiry(
           toolCallId: "tc-perm-1",
-          title: "Bash 実行許可",
+          title: "swift test --filter HarnessStreamTests",
           kind: "execute",
           options: [
             HarnessACPPermissionOption(
@@ -64,21 +64,66 @@ extension DesignSceneFixtures {
             HarnessACPPermissionOption(
               optionId: "reject_once", name: "拒否", kind: .rejectOnce),
           ],
-          content: [
-            .diff(
-              path:
-                "Sources/Orbe/Features/Harness/ExtensionCatalog/HarnessExtensionCatalogLoader.swift",
-              oldText: harnessDiffSample.old,
-              newText: harnessDiffSample.new
-            ),
-            .text("swift test --filter HarnessStreamTests"),
-          ],
-          contentTruncated: true,
-          rawInput: "{\n  \"command\": \"swift test --filter HarnessStreamTests\"\n}",
-          rawInputTruncated: false
+          materials: HarnessPermissionMaterials(
+            command: "swift test --filter HarnessStreamTests",
+            content: [
+              .diff(
+                path:
+                  "Sources/Orbe/Features/Harness/ExtensionCatalog/HarnessExtensionCatalogLoader.swift",
+                oldText: harnessDiffSample.old,
+                newText: harnessDiffSample.new
+              )
+            ],
+            rawInput: .object(["command": .string("swift test --filter HarnessStreamTests")])
+          )
         )
       )
     )
+  }
+
+  static func harnessCommandPermissionModel(note: String? = nil) -> HarnessStreamModel {
+    let command =
+      "swift build --build-tests &&\n  swift test --skip-build --filter HarnessStreamTests"
+    return harnessPermissionModel(
+      title: HarnessTextSanitizer.sanitizeApprovalSingleLine(
+        command, limit: HarnessTextSanitizer.maxToolTitleLimit),
+      kind: "execute", command: command,
+      content: note.map { [.text($0)] } ?? [],
+      rawInput: .object([
+        "command": .string(command), "description": note.map { .string($0) } ?? .null,
+      ]))
+  }
+
+  static func harnessLargeDiffPermissionModel() -> HarnessStreamModel {
+    let path = "Sources/Orbe/Features/Harness/StreamUI/HarnessStreamRow.swift"
+    func lines(_ suffix: String) -> String {
+      (1...520).map { "  static let row\($0) = HarnessStreamRow(index: \($0)\(suffix))\n" }.joined()
+    }
+    return harnessPermissionModel(
+      title: path, kind: "edit",
+      content: [.diff(path: path, oldText: lines(""), newText: lines(", isPinned: false"))],
+      rawInput: .object(["file_path": .string(path)]))
+  }
+
+  private static func harnessPermissionModel(
+    title: String, kind: String, command: String? = nil, content: [HarnessACPToolContent],
+    rawInput: HarnessJSONValue
+  ) -> HarnessStreamModel {
+    makeLiveStreamModel(
+      inquiries: [
+        HarnessInquiry(
+          id: "p-materials", sessionId: "s1",
+          kind: .permission(
+            HarnessPermissionInquiry(
+              toolCallId: "tc-materials", title: title, kind: kind,
+              options: [
+                HarnessACPPermissionOption(optionId: "allow_once", name: "Yes", kind: .allowOnce),
+                HarnessACPPermissionOption(optionId: "reject_once", name: "No", kind: .rejectOnce),
+              ],
+              materials: HarnessPermissionMaterials(
+                command: command, content: content, rawInput: rawInput))))
+      ],
+      hasRunningTurn: true)
   }
 
   static func harnessSampleSlashSkills() -> [HarnessExtensionRuntimeSkill] {
@@ -122,10 +167,7 @@ extension DesignSceneFixtures {
     makeLiveStreamModel(
       inquiries: [],
       hasRunningTurn: true,
-      queuedHumanInputs: [
-        "完了後に docs/spec/agent/harness-stream.md の確認もお願いします。",
-        "Dark / Light 両方の PNG を撮影して差分を確認してください。",
-      ],
+      queuedHumanInputs: harnessSampleQueuedInputs,
       actions: harnessSlashActions()
     )
   }
@@ -133,7 +175,7 @@ extension DesignSceneFixtures {
   static func harnessApprovalPolicyNextTurnDowngradeModel() -> HarnessStreamModel {
     let sessions: [HarnessStreamSessionSummary] = [
       HarnessStreamSessionSummary(
-        id: "s1", seq: 1, kind: .codex, parentId: nil, role: nil, roleSource: nil,
+        id: "s1", seq: 1, kind: .codex, parentId: nil, agent: nil, agentSource: nil,
         model: "gpt-5.4", state: .working)
     ]
     let entriesBySession: [String: [HarnessEntry]] = [
@@ -228,7 +270,7 @@ extension DesignSceneFixtures {
     isModelSwitching: Bool = false,
     approvalPolicy: HarnessApprovalPolicy = .auto,
     isApprovalPolicySwitching: Bool = false,
-    queuedHumanInputs: [String] = [],
+    queuedHumanInputs: [HarnessQueuedInput] = [],
     actions: HarnessStreamActions = .none
   ) -> HarnessStreamModel {
     let base = harnessRichStreamModel()

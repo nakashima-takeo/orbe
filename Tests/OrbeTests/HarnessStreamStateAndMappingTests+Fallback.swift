@@ -96,7 +96,7 @@ extension HarnessStreamStateAndMappingTests {
     let entry = HarnessParentHandoffEntry(
       fromKind: .claude, fromModel: "opus-4-7", toKind: .codex, toModel: "gpt-5.4",
       recentTurnCount: 2, changedFiles: [], totalChangedFileCount: 0,
-      resumableChildren: [.init(id: "s3", role: nil, kind: .codex, model: "gpt-5.4")],
+      resumableChildren: [.init(id: "s3", agent: nil, kind: .codex, model: "gpt-5.4")],
       totalResumableChildCount: 1)
     let automatic = entry.withReason(trigger: .quotaExhausted, meta: meta)
 
@@ -107,7 +107,7 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(
       rootReason.text(now: Self.fallbackNow, localization: Self.ja),
       "claude の 5h 枠上限（回復 42m）により自動引き継ぎ")
-    XCTAssertNil(root.resumableChildren.first?.role)
+    XCTAssertNil(root.resumableChildren.first?.agent)
 
     let childContext = makeMapperContext(isRoot: false, sessions: [])
     let child = try XCTUnwrap(
@@ -215,17 +215,17 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertFalse(texts.contains("-0"), "削除 0 行は -0 を表示しない")
   }
 
-  func testParentHandoffKeepsLongestQualifiedRoleName() {
+  func testParentHandoffKeepsLongestQualifiedAgentName() {
     let segment = String(repeating: "a", count: HarnessIdentifier.maxSegmentBytes)
     let longest = "\(segment):\(segment)"
     let entry = HarnessParentHandoffEntry(
       fromKind: .claude, fromModel: "opus-4-7", toKind: .codex, toModel: "gpt-5.4",
       recentTurnCount: 1, changedFiles: [], totalChangedFileCount: 0,
-      resumableChildren: [.init(id: "s3", role: longest, kind: .codex, model: "gpt-5.4")],
+      resumableChildren: [.init(id: "s3", agent: longest, kind: .codex, model: "gpt-5.4")],
       totalResumableChildCount: 1)
     let mapped = HarnessStreamEntryMapper.mapParentHandoff(
       id: "h", entry: entry, context: makeMapperContext(sessions: []))
-    XCTAssertEqual(mapped.resumableChildren.first?.role, longest)
+    XCTAssertEqual(mapped.resumableChildren.first?.agent, longest)
   }
 
   func testAutomaticModelSwitchNoteCarriesTrigger() throws {

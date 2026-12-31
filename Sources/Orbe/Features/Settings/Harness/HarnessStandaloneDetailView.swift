@@ -30,10 +30,9 @@ struct HarnessStandaloneDetailView: View {
             .fixedSize(horizontal: false, vertical: true)
         }
       }
-      if !model.diagnostics.isEmpty || !model.collisions.isEmpty {
+      if !model.diagnostics.isEmpty {
         HarnessExtensionCard(title: l10n.string(.settingsHarnessExtSecDiagnostics)) {
           HarnessExtensionDiagnosticList(section: model.diagnostics)
-          HarnessExtensionDiagnosticList(section: model.collisions)
         }
       }
     }
@@ -74,7 +73,7 @@ struct HarnessStandaloneDetailView: View {
     let parts: [(L10nKey, Int)] = [
       (.settingsHarnessExtCountMcp, counts.mcpServers),
       (.settingsHarnessExtCountHooks, counts.hooks),
-      (.settingsHarnessExtCountRoles, counts.roles),
+      (.settingsHarnessExtCountAgents, counts.agents),
       (.settingsHarnessExtCountSkills, counts.skills),
     ]
     let texts = parts.filter { $0.1 > 0 }.map { l10n.format($0.0, $0.1) }

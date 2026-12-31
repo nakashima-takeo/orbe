@@ -16,7 +16,7 @@ extension WindowControllerControlTests {
       ])
     let active = try XCTUnwrap(wc.workspaces.first { $0.name == "active" })
     XCTAssertTrue(
-      waitUntil(5) { active.tabs.allSatisfy(\.activated) }, "前提: active 側は隠れタブも遅延 mount で起床")
+      waitUntil(5) { active.tabs.allSatisfy(\.activated) }, "前提: active 側は隠れタブも 1 枚ずつ起きる")
     XCTAssertEqual(row(wc, name: "active")?["activated"] as? Bool, true)
     XCTAssertEqual(
       row(wc, name: "active")?["dormantAgentCount"] as? Int, 0,
@@ -32,11 +32,13 @@ extension WindowControllerControlTests {
       [tabbed("main"), tabbed("mixed", tabs: [agentTab("sleeping")])])
     let mixedId = try XCTUnwrap(workspaceUUID(row(wc, name: "mixed")?["id"]))
 
-    _ = try wc.controlSpawn(workspaceId: mixedId, cwd: nil, command: nil, openedByJob: false).get()
+    _ = try wc.session.controlSpawn(
+      workspaceId: mixedId, cwd: nil, command: nil, openedByJob: false
+    ).get()
 
     let mixed = try XCTUnwrap(row(wc, name: "mixed"))
     XCTAssertEqual(mixed["active"] as? Bool, false, "前面 workspace は奪わない")
-    XCTAssertEqual(mixed["activated"] as? Bool, true, "新規タブは off-screen materialize 済み")
+    XCTAssertEqual(mixed["activated"] as? Bool, true, "新規タブは表示せずに起こす")
     XCTAssertEqual(mixed["dormantAgentCount"] as? Int, 1, "既存復元タブは休眠のまま保つ")
     let owner = try XCTUnwrap(wc.workspaces.first { $0.name == "mixed" })
     XCTAssertEqual(owner.tabs.count, 2)
@@ -47,7 +49,7 @@ extension WindowControllerControlTests {
     let wc = try restore(
       activeWorkspace: 0,
       [tabbed("main"), tabbed("dormant", tabs: [agentTab("sleeping")])])
-    let rows = try wc.controlListTabs(workspaceId: nil).get()
+    let rows = try wc.session.controlListTabs(workspaceId: nil).get()
     XCTAssertEqual(
       Set(rows.compactMap { $0["workspaceName"] as? String }), ["main", "dormant"],
       "休眠 workspace のタブも列挙する")

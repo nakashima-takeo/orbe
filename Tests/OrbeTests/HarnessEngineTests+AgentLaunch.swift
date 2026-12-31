@@ -10,6 +10,7 @@ extension HarnessEngineTests {
   @MainActor
   private final class ModelProbeControl {
     var requested: [HarnessAgentKind] = []
+    var conditions: [HarnessModelProbeCondition] = []
     var fetched: Set<HarnessAgentKind> = []
     var outcome: HarnessAgentModelProbeOutcome = .available
     var held: CheckedContinuation<Void, Never>?
@@ -20,11 +21,12 @@ extension HarnessEngineTests {
         guard self.fetched.contains(kind) else { return [] }
         return models.map { .init(value: $0, displayName: $0, displayValue: $0) }
       }
-      hub.agentModelOptionsProbe = { [unowned self] kind in
+      hub.agentModelOptionsProbe = { [unowned self] kind, condition in
         if self.holds {
           await withCheckedContinuation { self.held = $0 }
         }
         self.requested.append(kind)
+        self.conditions.append(condition)
         if self.outcome == .available { self.fetched.insert(kind) }
         return self.outcome
       }
@@ -56,25 +58,25 @@ extension HarnessEngineTests {
     }.first
   }
 
-  func testRolelessChildLaunchesWithoutAnyRole() throws {
+  func testAgentlessChildLaunchesWithoutAnyAgent() throws {
     let hub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions(kind: .claude, model: "fake-small"))
     }
     defer { Support.shutdown(hub) }
 
-    hub.submitHuman(try Support.toolLine("Agent", ["prompt": "!say roleless-ok"]))
+    hub.submitHuman(try Support.toolLine("Agent", ["prompt": "!say agentless-ok"]))
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)
 
     let started = try XCTUnwrap(agentStartedEntries(hub).first)
-    XCTAssertNil(started.role)
-    XCTAssertNil(started.roleSource)
+    XCTAssertNil(started.agent)
+    XCTAssertNil(started.agentSource)
     XCTAssertEqual(started.childKind, .claude, "判定材料が無ければ呼び出し元の CLI を継承する")
     XCTAssertFalse(started.assigned)
     XCTAssertFalse(started.explicitlySpecified)
     XCTAssertFalse(started.autoFallbackDisabled)
 
     let connected = try XCTUnwrap(connectedEntry(hub, "s2"))
-    XCTAssertNil(connected.role)
+    XCTAssertNil(connected.agent)
     XCTAssertTrue(connected.tools.contains("Agent"))
     XCTAssertTrue(connected.tools.contains(HarnessMCPToolRegistry.listModelsToolName))
 
@@ -111,7 +113,7 @@ extension HarnessEngineTests {
     let saved = try store.loadConversation(id: hub.conversationId)
     let child = try XCTUnwrap(saved.sessions.first { $0.id == "s2" })
     XCTAssertFalse(child.autoFallbackDisabled)
-    XCTAssertNil(child.role)
+    XCTAssertNil(child.agent)
     let savedStarted = saved.sessions.first { $0.id == "s1" }?.entries.compactMap {
       if case .agentStarted(let entry) = $0 { return entry }
       return nil
@@ -130,7 +132,10 @@ extension HarnessEngineTests {
 
     hub.submitHuman(
       try Support.toolLine(
-        "Agent", ["cli": "claude", "model": "fake-large", "prompt": "!say substituted"]))
+        "Agent",
+        [
+          "cli": "claude", "model": "fake-large", "effort": "low", "prompt": "!say substituted",
+        ]))
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 1)
     pumpMain(
       until: { Support.messages(in: hub, sessionId: "s2").contains("substituted") },
@@ -143,7 +148,8 @@ extension HarnessEngineTests {
 
     let response = Support.messages(in: hub, sessionId: "s1")
     XCTAssertTrue(response.contains("codex/fake-small"), "実際の起動先を伝える: \(response)")
-    XCTAssertTrue(response.contains("claude/fake-large"), "使えなかった指定も伝える: \(response)")
+    XCTAssertTrue(
+      response.contains("claude/fake-large（effort: low）"), "使えなかった指定も伝える: \(response)")
   }
 
   func testExplicitModelOutsideOptionsIsRejectedWithCandidates() throws {
@@ -175,6 +181,7 @@ extension HarnessEngineTests {
       try Support.toolLine("Agent", ["cli": "codex", "model": "fake-large", "prompt": "!say x"]))
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 1)
     XCTAssertEqual(control.requested, [.codex])
+    XCTAssertEqual(control.conditions, [.modelsMissing])
     let rejection = try XCTUnwrap(agentRejections(hub).first)
     XCTAssertTrue(rejection.error.contains("取得できませんでした。"), rejection.error)
     XCTAssertNil(hub.sessionSnapshot(id: "s2"))
@@ -222,9 +229,9 @@ extension HarnessEngineTests {
     XCTAssertTrue(agentStartedEntries(hub).isEmpty)
   }
 
-  func testRoleChildLaunchesAndResumesRolelessGrandchild() throws {
+  func testAgentChildLaunchesAndResumesAgentlessGrandchild() throws {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "lead", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "lead", source: .user)))
     let hub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions(contextProvider: provider))
     }
@@ -234,33 +241,33 @@ extension HarnessEngineTests {
       try Support.toolLine("Agent", ["prompt": "!say grandchild-ok"]),
       "!say lead-done",
     ].joined(separator: "\n")
-    hub.submitHuman(try Support.toolLine("Agent", ["role": "lead", "prompt": leadPrompt]))
+    hub.submitHuman(try Support.toolLine("Agent", ["agent": "lead", "prompt": leadPrompt]))
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)
     pumpMain(
       until: { Support.messages(in: hub, sessionId: "s3").contains("grandchild-ok") },
-      timeout: Support.timeout, "役割なしの孫が応答する")
+      timeout: Support.timeout, "エージェント指定なしの孫が応答する")
 
     XCTAssertTrue(agentRejections(hub, "s2").isEmpty)
     let grandchild = try XCTUnwrap(hub.sessionList.first { $0.id == "s3" })
     XCTAssertEqual(grandchild.parentId, "s2")
-    XCTAssertNil(grandchild.roleIdentity)
+    XCTAssertNil(grandchild.agentIdentity)
 
     pumpMain(
       until: {
         hub.sessionSnapshot(id: "s2")?.isConnected == false
           && hub.sessionSnapshot(id: "s3")?.isConnected == false
       },
-      timeout: Support.timeout, "役割ありの子と役割なしの孫が休止する")
+      timeout: Support.timeout, "エージェントありの子とエージェント指定なしの孫が休止する")
     let resumeGrandchild = try Support.toolLine(
       "Agent", ["resume": "s3", "prompt": "!say grandchild-again"])
     hub.submitHuman(try Support.toolLine("Agent", ["resume": "s2", "prompt": resumeGrandchild]))
     pumpMain(
       until: { Support.messages(in: hub, sessionId: "s3").contains("grandchild-again") },
-      timeout: Support.timeout, "役割ありの子が役割なしの孫を継続する")
+      timeout: Support.timeout, "エージェントありの子がエージェント指定なしの孫を継続する")
     XCTAssertTrue(agentRejections(hub, "s2").isEmpty)
     XCTAssertTrue(
       hub.entries(forSession: "s2").contains {
-        if case .agentResumed(child: "s3", _, _) = $0 { return true }
+        if case .agentResumed(child: "s3", _, _, _) = $0 { return true }
         return false
       })
   }
@@ -290,12 +297,12 @@ extension HarnessEngineTests {
     let deepestTools = try XCTUnwrap(connectedEntry(hub, "s11")).tools
     XCTAssertFalse(deepestTools.contains("Agent"))
     XCTAssertFalse(deepestTools.contains(HarnessMCPToolRegistry.listModelsToolName))
-    XCTAssertEqual(provider.composedSessions.last, .child(role: nil, canSpawnAgent: false))
+    XCTAssertEqual(provider.composedSessions.last, .child(agent: nil, canSpawnAgent: false))
     XCTAssertEqual(
-      provider.composedSessions.filter { $0 == .child(role: nil, canSpawnAgent: true) }.count, 9)
+      provider.composedSessions.filter { $0 == .child(agent: nil, canSpawnAgent: true) }.count, 9)
   }
 
-  func testRolelessChildResumesAfterReopen() throws {
+  func testAgentlessChildResumesAfterReopen() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
     let registry = HarnessHubRegistry(store: store)
@@ -313,13 +320,15 @@ extension HarnessEngineTests {
         conversationId: id, options: Support.makeResumeOptions(store: store))
     }
     let before = Support.outcomeCount(in: resumed)
+    let childEntryCount = resumed.entries(forSession: "s2").count
     resumed.submitHuman(try Support.toolLine("Agent", ["resume": "s2", "prompt": "!say second"]))
     Support.waitForOutcomes(in: resumed, sessionId: "s1", atLeast: before + 2)
 
     XCTAssertTrue(agentRejections(resumed).isEmpty)
     XCTAssertTrue(
       resumed.entries(forSession: "s1").contains(
-        .agentResumed(child: "s2", childKind: .claude, group: nil)))
+        .agentResumed(
+          child: "s2", childKind: .claude, group: nil, childEntryCount: childEntryCount)))
     XCTAssertTrue(Support.messages(in: resumed, sessionId: "s2").contains("second"))
   }
 }

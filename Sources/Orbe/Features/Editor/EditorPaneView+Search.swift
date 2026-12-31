@@ -13,7 +13,7 @@ extension EditorPaneView {
 
   func showSearch(seed given: String? = nil) {
     if let rendered, rendered.finder == nil {
-      group?.editor.setForm(.code, of: rendered.document.url)
+      faces?.editor.setForm(.code, of: rendered.document.url)
     }
     guard let finder else { return }
     let seed = given ?? searchSeed

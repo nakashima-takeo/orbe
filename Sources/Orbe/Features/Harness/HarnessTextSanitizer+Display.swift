@@ -90,6 +90,12 @@ extension HarnessTextSanitizer {
     return cleaned.isEmpty ? nil : cleaned
   }
 
+  static func firstApprovalLine(_ raw: String?, limit: Int) -> String? {
+    raw?.split(whereSeparator: \.isNewline).lazy
+      .compactMap { sanitizeOptionalApprovalSingleLine(String($0), limit: limit) }
+      .first
+  }
+
   static func sanitizeApprovalSingleLineResult(
     _ raw: String,
     limit: Int = defaultTitleLimit

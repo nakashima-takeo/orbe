@@ -50,6 +50,27 @@ final class TriggerPlanTests: XCTestCase {
     }
   }
 
+  func testTheNextStartIsTheEarliestOccurrenceThatWillStart() throws {
+    let month: TimeInterval = 30 * 24 * 3600
+    func next(_ changes: [PlannedRun], within period: TimeInterval = month) throws -> Date? {
+      try hourly(changes: changes, evaluatedAt: "09:00").nextStart(
+        at: Self.at("09:30"), within: period)
+    }
+    XCTAssertEqual(try next([]), Self.at("10:00"))
+    XCTAssertEqual(
+      try next([
+        Self.run("10:00", .skipped), Self.run("11:00", .held), Self.run("12:00", .started),
+        Self.run("13:00", movedTo: "15:30"),
+      ]), Self.at("14:00"))
+    XCTAssertEqual(try next([Self.run("20:00", movedTo: "09:45")]), Self.at("09:45"))
+    XCTAssertNil(try next([], within: 60))
+
+    let skipped = (10..<72).map { hour in
+      PlannedRun(scheduledAt: Self.at("00:00") + Double(hour) * 3600, status: .skipped)
+    }
+    XCTAssertEqual(try next(skipped), Self.at("00:00") + 72 * 3600)
+  }
+
   func testThePlanShowsEveryRemainingOccurrenceWithItsChange() throws {
     let overdue = Self.run("09:00", .held)
     let gone = Self.run("10:30", .held)

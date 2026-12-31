@@ -17,7 +17,7 @@ extension HarnessEngineTests {
     let store = HarnessConversationStore.open()
     defer { store.close() }
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "w", source: .user), instructions: "w"))
+    provider.registerAgent(.init(identity: .init(name: "w", source: .user), instructions: "w"))
 
     let convChainId = try seedSavedNeverConversation(store: store, provider: provider)
     try verifyNeverToAutoThenAskDowngradeAndChildNoDowngrade(
@@ -74,7 +74,7 @@ extension HarnessEngineTests {
     XCTAssertEqual(hub.approvalPolicySwitchBlocker, .switching)
 
     observedDuringShutdown.removeAll()
-    hub.prepareShutdown()
+    hub.prepareShutdown(inquiryEnding: .closed)
     XCTAssertFalse(hub.isApprovalPolicySwitching, "prepareShutdown 同期直後に切替中フラグが落ちる")
     XCTAssertEqual(hub.approvalPolicySwitchBlocker, .closing)
     XCTAssertEqual(

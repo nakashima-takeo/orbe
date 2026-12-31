@@ -19,7 +19,7 @@ extension EditorDiffTests {
     _ remote: Remote, path: String = "a.txt",
     change: GitHubPullRequestContent.Change = .modified, width: CGFloat = 900,
     edit: (() throws -> Void)? = nil
-  ) throws -> (diff: EditorDiff, tab: WorkspaceTab) {
+  ) throws -> (diff: EditorDiff, tab: LoneTab) {
     let base = repo.head()
     XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)
     try (edit ?? { try self.repo.write("a.txt", "one\ntwo\nTHREE\nfour\n") })()
@@ -82,11 +82,11 @@ extension EditorDiffTests {
 
   func open(
     _ state: PullRequestState, path: String = "a.txt", width: CGFloat = 900,
-    into: WorkspaceTab? = nil
-  ) throws -> (diff: EditorDiff, tab: WorkspaceTab) {
+    into: LoneTab? = nil
+  ) throws -> (diff: EditorDiff, tab: LoneTab) {
     let tab = into ?? tab(width: width).0
-    let diff = try tab.group.editor.openDiff(id(path, .pullRequest(state)))
-    tab.group.editor.selectScreen(.pullRequest)
+    let diff = try tab.faces.editor.openDiff(id(path, .pullRequest(state)))
+    tab.faces.editor.selectScreen(.pullRequest)
     pumpMain(
       until: {
         diff.content == .ready && diff.comments?.isSettled == true && diff.newSurface != nil

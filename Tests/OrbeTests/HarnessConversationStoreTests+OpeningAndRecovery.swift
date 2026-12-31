@@ -48,7 +48,7 @@ extension HarnessConversationStoreTests {
     -> [(String, (SQLiteDatabase, String) throws -> Void)]
   {
     let insertSession = """
-      INSERT INTO sessions (conversation_id, id, seq, kind, parent_id, role, role_source, agent_session_id)
+      INSERT INTO sessions (conversation_id, id, seq, kind, parent_id, agent, agent_source, agent_session_id)
       """
     return [
       (

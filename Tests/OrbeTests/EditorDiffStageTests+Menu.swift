@@ -11,7 +11,7 @@ extension EditorDiffStageTests {
   func testMenuItemsDependOnThePressedLineAndTheDiff() throws {
     try write("a.txt") { $0[3] = "EDIT 3" }
     let (tab, _) = makeTab()
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let list = try openAllChangesPane(pane, path: "a.txt").list
     let editing = [.menuCut, .menuCopy, .menuPaste, .editorMenuCopyPathWithLine].map(title)
     let reading = [.menuCopy, .editorMenuCopyPathWithLine].map(title)
@@ -56,7 +56,7 @@ extension EditorDiffStageTests {
       $0[8] = "EDIT 8"
     }
     let (tab, window) = makeTab(height: 900)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let list = try openTwoFiles(pane)
     _ = try menu(list, "a.txt", .document(3))
     let focused = pane.scmList.list
@@ -93,7 +93,7 @@ extension EditorDiffStageTests {
       $0[8] = "EDIT 8"
     }
     let (tab, _) = makeTab(height: 900)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let list = try openTwoFiles(pane)
     _ = try menu(list, "a.txt", .document(3))
 
@@ -113,7 +113,7 @@ extension EditorDiffStageTests {
       $0.remove(at: 3)
     }
     let (tab, _) = makeTab(width: 1280)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let list = try openAllChangesPane(pane, path: "a.txt", waitForSide: true).list
 
     let right = try menu(list, "a.txt", .document(8))
@@ -133,7 +133,7 @@ extension EditorDiffStageTests {
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
     try write("a.txt") { $0[3] = "NEW" }
     let (tab, _) = makeTab(width: 1280)
-    let list = try openAllChangesPane(tab.group.view.editor, path: "a.txt", waitForSide: true).list
+    let list = try openAllChangesPane(tab.faces.view.editor, path: "a.txt", waitForSide: true).list
     let removed = try menu(list, "a.txt", .document(3), onOldSide: true)
     XCTAssertEqual(try copied(removed), "line 3")
     XCTAssertEqual(try reference(removed), "a.txt:4")
@@ -145,7 +145,7 @@ extension EditorDiffStageTests {
       $0[9] = "EDIT 9"
     }
     let (tab, _) = makeTab(width: 1280)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let opened = try openAllChangesPane(pane, path: "a.txt", waitForSide: true)
     let list = opened.list
     let right = try XCTUnwrap(opened.diff.newSurface as? MetalTextSurface)
@@ -192,7 +192,7 @@ extension EditorDiffStageTests {
   func testPartialItemsAreRefusedOnceTheLinesHaveChanged() throws {
     try write("a.txt") { $0[3] = "SEEN" }
     let (tab, _) = makeTab()
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let opened = try openAllChangesPane(pane, path: "a.txt")
     let before = try menu(opened.list, "a.txt", .document(3))
     let document = try XCTUnwrap(opened.diff.document)
@@ -222,7 +222,7 @@ extension EditorDiffStageTests {
   func testDiscardingAnUntrackedFileIsRefusedOnceItHasChanged() throws {
     try repo.write("new.txt", "SEEN\n")
     let (tab, _) = makeTab()
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let scm = pane.scm
     let opened = try openAllChangesPane(pane, path: "new.txt")
     let document = try XCTUnwrap(opened.diff.document)
@@ -271,10 +271,10 @@ extension EditorDiffStageTests {
     return list
   }
 
-  func open(_ key: EditorDiff.Key, in tab: WorkspaceTab) throws -> EditorDiffList {
-    let diff = try tab.group.editor.openDiff(key)
+  func open(_ key: EditorDiff.Key, in tab: LoneTab) throws -> EditorDiffList {
+    let diff = try tab.faces.editor.openDiff(key)
     pumpMain(until: { diff.isCaughtUp && diff.applied != nil }, "\(key.kind) の差分")
-    return try XCTUnwrap(tab.group.view.editor.diffList)
+    return try XCTUnwrap(tab.faces.view.editor.diffList)
   }
 
   func menu(

@@ -59,30 +59,23 @@ struct HarnessPluginGroup: Equatable {
     !isRepositoryTrusted && primary.plugin.source == .repository
   }
 
-  func collisions(in view: HarnessExtensionCatalogView) -> [HarnessExtensionMCPCollision] {
-    let origin = HarnessExtensionMCPSource(source: primary.plugin.source, plugin: name)
-    return view.mcpCollisions.filter { $0.sources.contains(origin) }
-  }
-
   var allDiagnostics: [HarnessExtensionDiagnostic] {
     var result = primary.plugin.diagnostics
     guard let package else { return result }
     result += package.diagnostics.map(\.diagnostic)
     result += package.skills.flatMap(\.diagnostics)
-    result += package.roles.flatMap(\.diagnostics)
+    result += package.agents.flatMap(\.diagnostics)
     result += package.mcpServers.flatMap(\.diagnostics)
     result += package.hooks.flatMap(\.diagnostics)
     return result
   }
 
-  func severity(in view: HarnessExtensionCatalogView) -> Severity {
+  var severity: Severity {
     let diagnostics = allDiagnostics
-    if isInvalid || diagnostics.contains(where: { $0.severity == .error })
-      || !collisions(in: view).isEmpty
+    if isInvalid || diagnostics.contains(where: { $0.severity == .error }) { return .error }
+    if hasUntrustedRepository || package?.incomplete == true
+      || diagnostics.contains(where: \.needsReview)
     {
-      return .error
-    }
-    if hasUntrustedRepository || package?.incomplete == true || !diagnostics.isEmpty {
       return .warning
     }
     return .ok
@@ -91,7 +84,7 @@ struct HarnessPluginGroup: Equatable {
   func matches(_ query: String) -> Bool {
     guard !query.isEmpty else { return true }
     let fields =
-      [name, manifest?.displayName, manifest?.description].compactMap { $0 }
+      [name, manifest?.displayName, manifest?.name, manifest?.description].compactMap { $0 }
       + (manifest?.keywords ?? [])
     return fields.contains { $0.localizedCaseInsensitiveContains(query) }
   }

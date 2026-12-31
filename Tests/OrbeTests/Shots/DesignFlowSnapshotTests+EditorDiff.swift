@@ -211,7 +211,7 @@ private final class DiffStage {
   @discardableResult
   func open(_ path: String, _ kind: EditorDiff.Kind) throws -> EditorDiff {
     let key = scene.key(path, kind)
-    try scene.group.openDiff(key)
+    try scene.faces.openDiff(key)
     let pane = pane
     pumpMain(until: { pane.scm.selection == pane.scm.rowID(of: key) }, "左の列でその行を選ぶ")
     settle()

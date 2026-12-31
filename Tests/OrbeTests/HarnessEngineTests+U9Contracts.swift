@@ -88,7 +88,7 @@ extension HarnessEngineTests {
       "開始時の sessionsChanged 通知で isModelSwitching == true を受け取れる")
 
     hub.submitHuman("queued-during-switch")
-    XCTAssertEqual(hub.queuedHumanInputs, ["queued-during-switch"], "切替中の入力は送信待ちへ載る")
+    XCTAssertEqual(hub.queuedHumanInputs.map(\.shown), ["queued-during-switch"], "切替中の入力は送信待ちへ載る")
 
     clearObserved()
     try Self.writeDecisionStrict("ok", to: decPath)
@@ -156,7 +156,7 @@ extension HarnessEngineTests {
     }.count
 
     clearObserved()
-    hub.prepareShutdown()
+    hub.prepareShutdown(inquiryEnding: .closed)
     let shutdownSnap = try XCTUnwrap(readObserved().last)
     XCTAssertFalse(shutdownSnap.isModelSwitching, "prepareShutdown の最終通知で切替中は false")
     XCTAssertEqual(shutdownSnap.blocker, .closing)

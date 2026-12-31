@@ -42,7 +42,7 @@ extension EditorDiffTests {
     XCTAssertTrue(repo.git(["commit", "-qam", "base"]).isSuccess)
     try repo.write("a.txt", "let a = 2\nlet b = 1\nlet c = 1\nlast\n")
     let (tab, _) = tab()
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let diff = try tab.faces.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "変更の行が出る") { $0.style(ofLine: 0) == DiffStyle.modified }
     let surface = try engine(diff.newSurface)
     XCTAssertEqual(removedLines(surface.rows), [])
@@ -69,7 +69,7 @@ extension EditorDiffTests {
     XCTAssertTrue(repo.git(["commit", "-qam", "base"]).isSuccess)
     try repo.write("a.txt", "let a = 2\nlast\n")
     let (tab, _) = tab()
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let diff = try tab.faces.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "変更の行が出る") { $0.style(ofLine: 0) == DiffStyle.modified }
     let surface = try engine(diff.newSurface)
     let document = try XCTUnwrap(diff.document)
@@ -123,7 +123,7 @@ extension EditorDiffTests {
     XCTAssertTrue(repo.git(["commit", "-qm", "long"]).isSuccess)
     let (tab, _) = tab()
     let assertShown = { (kind: EditorDiff.Kind, rewritten: Int, folds: [Range<Int>]) in
-      let diff = try tab.group.editor.openDiff(self.id("long.txt", kind))
+      let diff = try tab.faces.editor.openDiff(self.id("long.txt", kind))
       self.waitRows(diff, "変更の行が出る") { $0.style(ofLine: rewritten) == DiffStyle.modified }
       pumpMain(until: { diff.placement == .placed }, "位置を決める")
       let surface = try self.engine(diff.newSurface)
@@ -144,9 +144,9 @@ extension EditorDiffTests {
     XCTAssertTrue(repo.git(["commit", "-qam", "base"]).isSuccess)
     try repo.write("a.txt", "let a = 2\nlet b = 1\nlast\n")
     let (tab, window) = tab(width: Self.sideWidth)
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let diff = try tab.faces.editor.openDiff(id("a.txt", .workingTree))
     pumpMain(until: { diff.presented == .side && diff.oldSurface != nil }, "並列")
-    let list = try XCTUnwrap(tab.group.view.editor.diffList)
+    let list = try XCTUnwrap(tab.faces.view.editor.diffList)
     diff.surface(
       try engine(diff.newSurface),
       didSelectNumbers: .toggle(.document(0), group: DiffStageBucket.unstaged.rawValue))
@@ -163,9 +163,9 @@ extension EditorDiffTests {
     XCTAssertTrue(repo.git(["commit", "-qam", "base"]).isSuccess)
     try repo.write("a.txt", "let a = 2\nlet b = 2\nlast\n")
     let (tab, _) = tab()
-    let diff = try tab.group.editor.openDiff(id("a.txt", .allChanges))
+    let diff = try tab.faces.editor.openDiff(id("a.txt", .allChanges))
     waitRows(diff, "変更の行が出る") { $0.style(ofLine: 1) == DiffStyle.modified }
-    let list = try XCTUnwrap(tab.group.view.editor.diffList)
+    let list = try XCTUnwrap(tab.faces.view.editor.diffList)
     let surface = try engine(diff.newSurface)
     diff.surface(
       surface,

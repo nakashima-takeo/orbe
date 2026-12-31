@@ -64,12 +64,12 @@ extension JobRunnerTests {
 
   func testAnAgentStepFailsInAnUntrustedFolderWithTheWaysToTrustIt() throws {
     let library = try TempGitRepo(name: "library")
-    try ExtensionCatalogFixture.roles(
-      in: library.dir.appendingPathComponent(".orbe"), #"{"fixer": {"description": "x"}}"#)
+    try ExtensionCatalogFixture.agent(
+      in: library.dir.appendingPathComponent(".orbe"), "fixer", description: "x")
     openRunner()
     harness.configStore.workspaceRoots = { [] }
     folders[Self.workspace] = library.root
-    try registerUnchecked("job", steps: [Self.agent("a", "!say x", ["role": "fixer"])])
+    try registerUnchecked("job", steps: [Self.agent("a", "!say x", ["agent": "fixer"])])
 
     let run = try ended(start("job"))
 
@@ -87,6 +87,7 @@ extension JobRunnerTests {
     let markers = OrbeRuntimeEnv.markerNames + OrbeRuntimeEnv.inheritedSessionMarkers
     TestEnvironment.set(Dictionary(uniqueKeysWithValues: markers.map { ($0, "parent") }))
     openRunner()
+    serveControl()
     try register("job", steps: [Self.agent("a", "!say x")])
 
     XCTAssertEqual(try ended(start("job")).status, .succeeded)
@@ -100,22 +101,21 @@ extension JobRunnerTests {
     XCTAssertEqual(environment["PATH"], .string("\(bundled):\(login)"))
   }
 
-  func testAnAgentUsesTheRoleAndSkillNamedByItsStep() throws {
+  func testAnAgentUsesTheAgentAndSkillNamedByItsStep() throws {
     try Support.stageBundledOrbeMcp()
-    try ExtensionCatalogFixture.roles(
-      in: HomeFolder.url, #"{"reviewer": {"description": "x", "instructions": "x"}}"#)
+    try ExtensionCatalogFixture.agent(in: HomeFolder.url, "reviewer", description: "x", body: "x")
     try ExtensionCatalogFixture.skill(in: HomeFolder.url, "check", body: "スキルの本文")
     openRunner()
     try harness.configStore.setGlobalFallbackPriority([Support.fake(.codex)])
     try registerUnchecked(
-      "named", steps: [Self.agent("a", "!echo", ["role": "reviewer", "skill": "check"])])
+      "named", steps: [Self.agent("a", "!echo", ["agent": "reviewer", "skill": "check"])])
     try register("plain", steps: [Self.agent("a", "/check\n!echo")])
 
     let named = try XCTUnwrap(ended(start("named")).result("a"))
     let session = try harness.conversationStore.loadConversation(
       id: XCTUnwrap(named.conversation).uuidString
     ).sessions[0]
-    XCTAssertEqual(session.role, "reviewer")
+    XCTAssertEqual(session.agent, "reviewer")
     XCTAssertEqual(session.kind, .codex)
     XCTAssertTrue(named.output?.contains("スキルの本文") == true, named.output ?? "")
     let plain = try XCTUnwrap(ended(start("plain")).result("a")?.output)
@@ -136,7 +136,7 @@ extension JobRunnerTests {
     HarnessModelProbeProviderFactory.makeOverride = { models }
     openRunner()
     let cases: [(JobFields, String)] = [
-      (Self.agent("a", "!say x", ["role": "none"]), "role: "),
+      (Self.agent("a", "!say x", ["agent": "none"]), "agent: "),
       (Self.agent("a", "!say x", ["skill": "none"]), "skill: "),
       (Self.agent("a", "!say x", ["cli": "claude", "model": "none"]), "\"none\" is not a model"),
       (Self.agent("a", "{{params.blank}}"), "prompt: "),
@@ -232,12 +232,12 @@ extension JobRunnerTests {
       runner.onWaitEnded = { endedWaits.append($0) }
       let id = try start("job")
       awaitStatus(.waitingInput, id)
-      let wait = try XCTUnwrap(runner.waitNotices.first?.wait)
+      let wait = try XCTUnwrap(runner.conversationWaits.first)
 
       try end(id)
       awaitStatus(.running, id)
       XCTAssertEqual(endedWaits, [wait])
-      XCTAssertNil(runner.waitNotices.first)
+      XCTAssertNil(runner.conversationWaits.first)
       var returned: JobRunStatus?
       try runner.wait(for: id, seconds: 3600) { _ in returned = try? self.stored(id).status }
 

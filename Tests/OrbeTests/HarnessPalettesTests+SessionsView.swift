@@ -18,16 +18,16 @@ extension HarnessPalettesTests {
       viewSummary(
         "s1", seq: 1, parent: nil, kind: .claude, model: "claude-opus-4-7", state: .working),
       viewSummary(
-        "s2", seq: 2, parent: "s1", role: "reviewer", kind: .codex, model: "codex-gpt-5.4",
+        "s2", seq: 2, parent: "s1", agent: "reviewer", kind: .codex, model: "codex-gpt-5.4",
         state: .idle),
       viewSummary(
-        "s3", seq: 3, parent: "s1", role: "reviewer", kind: .agy, model: nil,
+        "s3", seq: 3, parent: "s1", agent: "reviewer", kind: .agy, model: nil,
         state: .done),
       viewSummary(
-        "s4", seq: 4, parent: "s1", role: "plan", kind: .claude, model: "claude-sonnet-4-6",
+        "s4", seq: 4, parent: "s1", agent: "plan", kind: .claude, model: "claude-sonnet-4-6",
         state: .working),
       viewSummary(
-        "s5", seq: 5, parent: "s1", role: nil, kind: .agy, model: nil,
+        "s5", seq: 5, parent: "s1", agent: nil, kind: .agy, model: nil,
         state: .idle),
     ]
     let inquiries = ["q1", "q2"].map { id in
@@ -45,12 +45,12 @@ extension HarnessPalettesTests {
 
     XCTAssertTrue(texts.contains("メイン"))
     XCTAssertEqual(texts.filter { $0 == "reviewer" }.count, 2)
-    XCTAssertTrue(texts.contains("s2"), "重複役割の 1 件目に識別用 ID を添える")
-    XCTAssertTrue(texts.contains("s3"), "重複役割の 2 件目に識別用 ID を添える")
+    XCTAssertTrue(texts.contains("s2"), "重複エージェントの 1 件目に識別用 ID を添える")
+    XCTAssertTrue(texts.contains("s3"), "重複エージェントの 2 件目に識別用 ID を添える")
     XCTAssertTrue(texts.contains("plan"))
-    XCTAssertTrue(texts.contains("s5"), "役割なし子は ID を主表示名にする")
+    XCTAssertTrue(texts.contains("s5"), "エージェント指定のない子は ID を主表示名にする")
     XCTAssertFalse(texts.contains("s1"), "親行に ID を併記しない")
-    XCTAssertFalse(texts.contains("s4"), "単独役割の子に ID を併記しない")
+    XCTAssertFalse(texts.contains("s4"), "単独エージェントの子に ID を併記しない")
 
     XCTAssertTrue(texts.contains("opus-4-7"), "右端は <CLI>- 接頭辞を除いた短縮モデル名にする")
     XCTAssertTrue(texts.contains("gpt-5.4"))
@@ -74,15 +74,15 @@ extension HarnessPalettesTests {
   func testSessionsPopoverCardEqualDepthIndent288ptBalanceAndCurrentCheck() throws {
     enableSwiftUIAccessibility()
     let longModel = "sonnet-4-6-extended-preview"
-    let roleName = "implementer"
+    let agentName = "implementer"
     let sessions = [
       viewSummary("s1", seq: 1, parent: nil, kind: .claude, model: "claude-opus-4-7"),
-      viewSummary("s2", seq: 2, parent: "s1", role: "d1", kind: .claude, model: "claude-opus-4-7"),
-      viewSummary("s3", seq: 3, parent: "s2", role: "d2", kind: .claude, model: "claude-opus-4-7"),
-      viewSummary("s4", seq: 4, parent: "s3", role: "d3", kind: .claude, model: "claude-opus-4-7"),
+      viewSummary("s2", seq: 2, parent: "s1", agent: "d1", kind: .claude, model: "claude-opus-4-7"),
+      viewSummary("s3", seq: 3, parent: "s2", agent: "d2", kind: .claude, model: "claude-opus-4-7"),
+      viewSummary("s4", seq: 4, parent: "s3", agent: "d3", kind: .claude, model: "claude-opus-4-7"),
       viewSummary(
-        "s5", seq: 5, parent: "s4", role: roleName, kind: .claude, model: "claude-\(longModel)"),
-      viewSummary("s6", seq: 6, parent: "s1", role: roleName, kind: .codex, model: "gpt-5.4"),
+        "s5", seq: 5, parent: "s4", agent: agentName, kind: .claude, model: "claude-\(longModel)"),
+      viewSummary("s6", seq: 6, parent: "s1", agent: agentName, kind: .codex, model: "gpt-5.4"),
     ]
     let popoverWidth = Theme.Layout.harnessPopoverSessionsWidth
 
@@ -93,7 +93,7 @@ extension HarnessPalettesTests {
     let narrowOther = try renderSessionsCard(
       sessions: sessions, inquiries: [], activeSessionId: "s1", width: popoverWidth)
 
-    let depthNames = ["メイン", "d1", "d2", "d3", roleName]
+    let depthNames = ["メイン", "d1", "d2", "d3", agentName]
     let depthMinXs: [CGFloat] = try depthNames.map { name in
       let node = try XCTUnwrap(
         narrowCurrent.first { $0.text == name }, "深さ行 '\(name)' が描画される")
@@ -106,17 +106,17 @@ extension HarnessPalettesTests {
         "深さ \(depth - 1)→\(depth) のインデント差が \(indentStep)pt になる")
     }
 
-    let wideRole = try XCTUnwrap(wide.first { $0.text == roleName })
+    let wideAgent = try XCTUnwrap(wide.first { $0.text == agentName })
     let wideId = try XCTUnwrap(wide.first { $0.text == "s5" })
     let wideModel = try XCTUnwrap(wide.first { $0.text == longModel })
-    let currentRole = try XCTUnwrap(narrowCurrent.first { $0.text == roleName })
+    let currentAgent = try XCTUnwrap(narrowCurrent.first { $0.text == agentName })
     let currentId = try XCTUnwrap(narrowCurrent.first { $0.text == "s5" })
     let currentModel = try XCTUnwrap(narrowCurrent.first { $0.text == longModel })
     let otherModel = try XCTUnwrap(narrowOther.first { $0.text == longModel })
 
     XCTAssertEqual(
-      currentRole.frame.width, wideRole.frame.width, accuracy: 0.5,
-      "幅 288pt・深さ 4 でも短い役割名が長いモデル名より先に省略されない")
+      currentAgent.frame.width, wideAgent.frame.width, accuracy: 0.5,
+      "幅 288pt・深さ 4 でも短いエージェント名が長いモデル名より先に省略されない")
     XCTAssertEqual(
       currentId.frame.width, wideId.frame.width, accuracy: 0.5,
       "幅 288pt・深さ 4 でも重複時の識別用 ID が縮まない")
@@ -136,13 +136,13 @@ extension HarnessPalettesTests {
     _ id: String,
     seq: Int,
     parent: String?,
-    role: String? = nil,
+    agent: String? = nil,
     kind: HarnessAgentKind = .claude,
     model: String? = "claude-opus-4-7",
     state: HarnessSessionState = .idle
   ) -> HarnessStreamSessionSummary {
     HarnessStreamSessionSummary(
-      id: id, seq: seq, kind: kind, parentId: parent, role: role, roleSource: .user,
+      id: id, seq: seq, kind: kind, parentId: parent, agent: agent, agentSource: .user,
       model: model, state: state)
   }
 

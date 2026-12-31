@@ -20,7 +20,7 @@ fi
 # control.sock へ AF_UNIX クライアント接続し fd を確保する（未接続時のみ）。失敗は静かに無効化。
 _orbe_connect() {
   [[ -n $_ORBE_FD ]] && return 0
-  if zsocket $ORBE_SOCK 2>/dev/null; then
+  if zsocket "$ORBE_SOCK" 2>/dev/null; then
     _ORBE_FD=$REPLY
     return 0
   fi
@@ -79,18 +79,19 @@ _orbe_json_unescape() {
   REPLY=$out
 }
 
-# 1 行 JSON を fd へ送る（fire-and-forget）。書込み失敗で fd を捨て次回 init で再接続。
 _orbe_send() {
-  if ! print -ru$_ORBE_FD -- "$1" 2>/dev/null; then
+  # Orbe が入れ替わると前の接続は切れ、そのことは書き込んだときに初めて分かる。
+  repeat 2; do
+    _orbe_connect || return
+    print -ru$_ORBE_FD -- "$1" 2>/dev/null && return
+    exec {_ORBE_FD}>&-
     _ORBE_FD=
-    return 1
-  fi
-  return 0
+  done
+  return 1
 }
 
 # 現在の $BUFFER/$CURSOR を completion_update（無応答）で host へ送る。
 _orbe_send_update() {
-  _orbe_connect || return
   local REPLY
   _orbe_json_escape "$BUFFER"
   _orbe_send \
@@ -128,8 +129,7 @@ _orbe_line_finish() {
 _orbe_try_accept() {
   local advance=$1
   local -i id=$(( ++_ORBE_ACCEPT_ID ))
-  _orbe_connect \
-    && _orbe_send "{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"completion_accept\",\"params\":{\"tabId\":$ORBE_TAB,\"advance\":$advance}}" \
+  _orbe_send "{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"completion_accept\",\"params\":{\"tabId\":$ORBE_TAB,\"advance\":$advance}}" \
     || return 1
   local line resp=
   # 応答のキー順は保証が無いので、id の直後が値の終端（`,` か `}`）であることまで見る

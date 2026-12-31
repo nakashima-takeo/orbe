@@ -52,7 +52,7 @@ extension SourceControlPaneTests {
     pumpMain(until: { (try? self.isBlank(hosted.pane.faceHost)) == false }, "「変更なし」が描画される")
 
     let key = EditorDiff.Key(root: repo.root, path: "a.txt", kind: .workingTree)
-    try hosted.tab.group.openDiff(key)
+    try hosted.tab.faces.openDiff(key)
     XCTAssertEqual(hosted.pane.diff?.id, key)
     XCTAssertTrue(hosted.pane.faceHost.isHidden, "前提: 個別表示中は空表示を隠す")
 
@@ -156,7 +156,7 @@ extension SourceControlPaneTests {
     let fresh = host(repo)
     XCTAssertTrue(fresh.scm.layout.items.isEmpty)
     XCTAssertTrue(fresh.scm.changesArePending)
-    try fresh.tab.group.editor.showDiffList(.section(.staged), files: [], lead: nil)
+    try fresh.tab.faces.editor.showDiffList(.section(.staged), files: [], lead: nil)
     fresh.pane.revealListRow(.section(.staged))
     XCTAssertEqual(fresh.pane.shownScmList, .section(.staged))
     pumpMain(until: { !fresh.scm.changesArePending }, "初回の行の組が届く")
@@ -177,7 +177,7 @@ extension SourceControlPaneTests {
     hosted.scm.statusDidChange()
     XCTAssertTrue(hosted.scm.changesArePending, "前提: status 再構築中")
     let clean = EditorDiff.Key(root: repo.root, path: "clean.txt", kind: .workingTree)
-    try hosted.tab.group.openDiff(clean)
+    try hosted.tab.faces.openDiff(clean)
     XCTAssertNil(hosted.scm.selection, "行の無いファイルを開いた時点で古い選択を外す")
     pumpMain(until: { !hosted.scm.changesArePending }, "再構築完了を待つ")
     XCTAssertNil(hosted.scm.selection, "構築完了後も古い選択が残留しない")

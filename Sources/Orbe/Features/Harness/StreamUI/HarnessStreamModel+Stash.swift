@@ -6,7 +6,7 @@ extension HarnessStreamModel {
     return stash.items.filter { $0.seq != connectingStashSeq }
   }
 
-  var canStashComposer: Bool { canCompose && composer.hasSubmittableText }
+  var canStashComposer: Bool { canCompose && composer.hasSubmittableText && !isRewinding }
 
   func stashComposer() {
     focusCoordinator.composerTextView?.confirmComposition()
@@ -27,7 +27,7 @@ extension HarnessStreamModel {
   }
 
   func openStashPopover() {
-    guard !screenMode.isStatePanel, !asksTrust else { return }
+    guard !screenMode.isStatePanel, !asksTrust, !isRewinding else { return }
     actions.onOpenStashPopover()
   }
 
@@ -35,6 +35,6 @@ extension HarnessStreamModel {
     guard !deliveries.isEmpty else { return }
     let texts = deliveries.map(\.shown)
     if composer.restoreRecoveredInput(texts.joined(separator: "\n")) { return }
-    for text in texts.reversed() { stash.add(text) }
+    stash.add(undelivered: deliveries)
   }
 }

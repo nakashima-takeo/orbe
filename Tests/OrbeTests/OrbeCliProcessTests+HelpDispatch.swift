@@ -10,8 +10,11 @@ extension OrbeCliProcessTests {
     (["agent"], ["list", "spawn", "resume", "prompt"]),
     (["session"], ["log", "closed", "restore"]),
     (["harness"], ["status"]),
-    (["harness", "plugin"], ["list", "enable", "disable", "unset"]),
-    (["harness", "role"], ["list"]),
+    (
+      ["harness", "plugin"],
+      ["list", "enable", "disable", "unset", "register", "update", "auto-update", "unregister"]
+    ),
+    (["harness", "agent"], ["list"]),
     (["harness", "priority"], ["list", "set", "note", "unset"]),
     (["harness", "trust"], ["list", "revoke"]),
     (["calendar"], ["list", "get", "set", "delete"]),
@@ -46,6 +49,7 @@ extension OrbeCliProcessTests {
         XCTAssertEqual(expected, usage([path[0], "--help"]), "\(path)")
       }
       let error = (["error: unknown"] + path + ["command: bogus\n"]).joined(separator: " ")
+      XCTAssertEqual(usageError(path + ["bogus"]), error, "\(path)")
       for flag in Self.helpFlags {
         XCTAssertEqual(usage(path + [flag]), expected, "\(path) \(flag)")
         XCTAssertEqual(usage(path + [flag, "bogus"]), expected, "\(path) \(flag) bogus")
@@ -106,7 +110,14 @@ extension OrbeCliProcessTests {
           ["spawn", "--text", "x", "--stdin"], ["prompt", "--text", "x", "--stdin"],
         ]
       ),
-      (["harness"], [["plugin", "enable", "--workspace", "current"]]),
+      (
+        ["harness"],
+        [
+          ["agent", "list", "--workspace", "current"],
+          ["plugin", "enable", "--workspace", "current"],
+          ["plugin", "register", "--plugin", "example", "--auto-update"],
+        ]
+      ),
       (["job"], [["get", "--workspace", "current"], ["set", "--workspace", "current"]]),
     ] {
       let expected = usage(path + ["--help"])
@@ -138,7 +149,7 @@ extension OrbeCliProcessTests {
       [
         "tab list", "tab new", "agent list", "agent spawn", "agent resume", "harness status",
         "harness plugin list", "harness plugin enable", "harness plugin disable",
-        "harness plugin unset", "harness role list", "job list", "job get", "job set",
+        "harness plugin unset", "harness agent list", "job list", "job get", "job set",
         "job dry-run", "job enable", "job disable", "job delete", "job export", "job import",
         "job run", "job emit", "job plans", "job hold", "job release", "job skip",
         "job reschedule", "job run-now", "job cancel-waiting", "job runs",
@@ -148,9 +159,10 @@ extension OrbeCliProcessTests {
       "--dir",
       [
         "ws new proj", "tab new", "agent spawn", "agent resume", "harness status",
-        "harness plugin list", "harness role list",
+        "harness plugin list", "harness agent list",
       ]
     ),
+    ("--plugin", ["harness plugin register", "harness plugin register --plugin example"]),
     ("--cmd", ["tab new"]),
     ("--text", ["tab send 5", "agent spawn", "agent prompt", "harness priority note"]),
     ("--key", ["tab key"]),

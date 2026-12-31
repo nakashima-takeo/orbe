@@ -13,7 +13,7 @@ final class WindowControllerFocusRestoreTests: OrbeTestCase {
   func testWindowCommandRoutesSurfaceToWindowController() {
     let wc = WindowController()
     let surface = wc.window.firstResponder as! SurfaceView
-    wc.newTab()
+    wc.session.newTab()
     let second = wc.window.firstResponder as! SurfaceView
     XCTAssertFalse(second === surface, "前提: 新タブの surface へフォーカスが移っている")
 
@@ -43,7 +43,7 @@ final class WindowControllerFocusRestoreTests: OrbeTestCase {
     let wc = WindowController(window: window)
     window.isKey = true
     let tab = try XCTUnwrap(wc.activeTab)
-    _ = try tab.group.editor.open(docURL, as: .pinned)
+    _ = try wc.faces(of: tab.group).editor.open(docURL, as: .pinned)
     wc.toggleEditorFace()
     window.contentView?.layoutSubtreeIfNeeded()
 

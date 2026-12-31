@@ -180,74 +180,9 @@ final class RowListTests: OrbeTestCase {
     XCTAssertTrue(window.firstResponder === other, "焦点はそのまま")
     XCTAssertEqual(list.source.clicks, [2], "押した行は源へ渡る")
   }
+}
 
-  func testOnlyTheShownThumbIsGrabbedAndItFollowsTheDrag() {
-    let hosted = host()
-    let rows = hosted.rows
-    let thumb = rows.scrollbar
-    func inParent(_ point: NSPoint) -> NSPoint { rows.superview!.convert(point, from: rows) }
-    var onThumb: NSPoint { inParent(NSPoint(x: thumb.frame.midX, y: thumb.frame.midY)) }
-    XCTAssertFalse(rows.hitTest(onThumb) === thumb, "消えているつまみは当たらない")
-
-    scroll(hosted, by: 1)
-    XCTAssertTrue(rows.hitTest(onThumb) === thumb, "位置が変わると見えて当たる")
-    let band = inParent(NSPoint(x: thumb.frame.midX, y: thumb.frame.maxY + rowHeight))
-    XCTAssertTrue(
-      rows.hitTest(band)?.isDescendant(of: hosted.list) == true, "帯のつまみの外は行へ通る")
-
-    func mouse(_ type: NSEvent.EventType, y: CGFloat) -> NSEvent {
-      NSEvent.mouseEvent(
-        with: type, location: NSPoint(x: onThumb.x, y: y), modifierFlags: [], timestamp: 0,
-        windowNumber: hosted.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
-        pressure: 1)!
-    }
-    let grab = onThumb.y
-    let top = thumb.frame.minY
-    thumb.mouseDown(with: mouse(.leftMouseDown, y: grab))
-    thumb.mouseDragged(with: mouse(.leftMouseDragged, y: grab - 8))
-    XCTAssertEqual(thumb.frame.minY - top, 8, accuracy: 0.5, "8pt 引けばつまみも 8pt 下りる")
-    thumb.mouseUp(with: mouse(.leftMouseUp, y: grab - 8))
-  }
-
-  func testMovingThePointerOverAReplacedListShowsTheThumb() {
-    let hosted = host()
-    let rows = hosted.rows
-    let thumb = rows.scrollbar
-    hosted.window.contentView = nil
-    hosted.window.contentView = rows
-    rows.layoutSubtreeIfNeeded()
-    let onThumb = rows.superview!.convert(
-      NSPoint(x: thumb.frame.midX, y: thumb.frame.midY), from: rows)
-    func moved(to point: NSPoint) {
-      rows.mouseMoved(
-        with: NSEvent.mouseEvent(
-          with: .mouseMoved, location: point, modifierFlags: [], timestamp: 0,
-          windowNumber: hosted.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
-          pressure: 1)!)
-    }
-    moved(to: NSPoint(x: 100, y: 300))
-    XCTAssertFalse(rows.hitTest(onThumb) === thumb, "外で動いても見せない")
-    moved(to: NSPoint(x: 100, y: 50))
-    XCTAssertTrue(rows.hitTest(onThumb) === thumb, "上で動けば見える")
-  }
-
-  func testASelectionRevealedBeforeTheListHasASizeIsShownOnceItDoes() {
-    for (selection, check) in [(50, "見えるところまで"), (0, "先頭の行は欠けない")] {
-      let source = Source()
-      let rows = RowList(source: source, rowHeight: rowHeight)
-      rows.update(
-        rowsVersion: 0, selection: selection, emoji: nil, wantsFocus: false)
-      rows.frame = NSRect(x: 0, y: 0, width: 200, height: 100)
-      rows.tile()
-      if selection == 0 {
-        XCTAssertEqual(rows.list.visibleRect.minY, 0, check)
-      } else {
-        XCTAssertEqual(
-          rows.list.visibleRect.maxY, CGFloat(selection + 1) * rowHeight, accuracy: 0.5, check)
-      }
-    }
-  }
-
+extension RowListTests {
   func testTheSelectionIsMirroredAndRevealedOnlyWhenItChanges() {
     let hosted = host()
     let list = hosted.list

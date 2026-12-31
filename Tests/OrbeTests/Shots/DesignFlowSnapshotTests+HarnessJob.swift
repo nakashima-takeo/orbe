@@ -13,12 +13,12 @@ extension DesignFlowSnapshotTests {
       updatedAt: stamp, closure: nil, approvalPolicy: .auto, origin: .job,
       sessions: [
         HarnessSavedSession(
-          id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+          id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
           model: "claude-opus-4-6", agentSessionId: "a1",
           entries: DesignSceneFixtures.harnessLiveCompletedEntries())
       ])
     let body = HarnessTabBody(
-      conversationId: id, cwd: saved.cwd, hostView: HarnessTabHostView(), binding: .dormant)
+      conversationId: id, cwd: saved.cwd, binding: .dormant)
     defer { body.detachForClose() }
     let localization = LocalizationStore(language: .ja)
     let tab = HarnessStreamModel(body: body, localization: localization)

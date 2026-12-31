@@ -20,7 +20,7 @@ extension EditorDiffStageTests {
     try repo.write("a.txt", lines.joined(separator: "\n") + "\n")
 
     let (tab, _) = makeTab(width: 1280, height: 600)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let opened = try openAllChangesPane(pane, path: "a.txt", waitForSide: true)
     XCTAssertEqual(
       pane.stageState(for: opened.key, diff: opened.diff),
@@ -117,13 +117,13 @@ extension EditorDiffStageTests {
     try (bom + Data("first\nSECOND\nthird\nFOURTH\n".utf8)).write(to: repo.url("bom.txt"))
 
     let (tab, _) = makeTab(width: 900, height: 500)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     pane.scm.isLive = true
     pane.scm.isShown = true
     pumpMain(until: { pane.scm.changes.changes.map(\.path) == ["bom.txt"] }, "BOM 変更検知")
 
-    let wtDiff = try tab.group.editor.openDiff(key("bom.txt", .workingTree))
-    tab.group.editor.selectScreen(.changes)
+    let wtDiff = try tab.faces.editor.openDiff(key("bom.txt", .workingTree))
+    tab.faces.editor.selectScreen(.changes)
     pumpMain(until: { wtDiff.isCaughtUp }, "作業ツリー diff 準備")
     XCTAssertEqual(
       wtDiff.applied?.plan.changeHunks,
@@ -151,7 +151,7 @@ extension EditorDiffStageTests {
   }
 
   private func verifyBOMDiscardAndStagedUnstage(
-    tab: WorkspaceTab, pane: EditorPaneView, allDiff: EditorDiff, bom: Data
+    tab: LoneTab, pane: EditorPaneView, allDiff: EditorDiff, bom: Data
   ) throws {
     let discard3 = try XCTUnwrap(
       allDiff.gutterActions.firstIndex { $0.operation == .discard && $0.selection.oldLines == [3] })
@@ -166,7 +166,7 @@ extension EditorDiffStageTests {
       try Data(contentsOf: repo.url("bom.txt")), bom: bom,
       body: "first\nSECOND\nthird\nfourth\n", label: "部分破棄後の作業ツリー")
 
-    let stagedDiff = try tab.group.editor.openDiff(key("bom.txt", .staged))
+    let stagedDiff = try tab.faces.editor.openDiff(key("bom.txt", .staged))
     pumpMain(until: { stagedDiff.isCaughtUp }, "ステージ済み diff 準備")
     XCTAssertEqual(
       stagedDiff.applied?.plan.changeHunks, [LineHunk(old: 1..<2, new: 1..<2)],
@@ -193,8 +193,8 @@ extension EditorDiffStageTests {
     lines[1] = "CHANGED 1"
     try repo.write("a.txt", lines.joined(separator: "\n") + "\n")
     let (tab, _) = makeTab()
-    let diff = try tab.group.editor.openDiff(key("a.txt", .workingTree))
-    tab.group.editor.selectScreen(.changes)
+    let diff = try tab.faces.editor.openDiff(key("a.txt", .workingTree))
+    tab.faces.editor.selectScreen(.changes)
     pumpMain(until: { diff.isCaughtUp }, "作業ツリー diff 準備")
     let document = try XCTUnwrap(diff.document)
 
@@ -233,7 +233,7 @@ extension EditorDiffStageTests {
     let (tab, rawWindow) = makeTab(width: 1440, height: 600)
     let window = try XCTUnwrap(rawWindow as? OrbeWindowFake)
     window.isKey = true
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let opened = try openAllChangesPane(pane, path: "a.txt", waitForSide: true)
     let stack = try XCTUnwrap(opened.list.stack as? MetalSurfaceStack)
     let leftSurface = try XCTUnwrap(opened.diff.oldSurface as? MetalTextSurface)
@@ -280,7 +280,7 @@ extension EditorDiffStageTests {
     XCTAssertTrue(repo.git(["add", "renamed.txt"]).isSuccess)
 
     let (tab, _) = makeTab(width: 900, height: 500)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let opened = try openAllChangesPane(pane, path: "renamed.txt")
     let unstageFirst = try XCTUnwrap(
       opened.diff.gutterActions.firstIndex {

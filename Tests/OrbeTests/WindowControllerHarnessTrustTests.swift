@@ -40,7 +40,7 @@ final class WindowControllerHarnessTrustTests: OrbeTestCase {
     let wc = WindowController(window: OrbeWindowFake())
     addTeardownBlock { @MainActor in
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     return wc
   }
@@ -51,14 +51,14 @@ final class WindowControllerHarnessTrustTests: OrbeTestCase {
     in wc: WindowController, cwd: String? = nil, firstInput: String? = nil
   ) throws -> Opened {
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(
+      wc.session.launchHarnessTab(
         workspaceIndex: 0, cwd: cwd ?? library.root, firstInput: firstInput))
-    return try resolve(XCTUnwrap(wc.controlResolveTab(opened.tabId)))
+    return try resolve(XCTUnwrap(wc.session.controlResolveTab(opened.tabId)), in: wc)
   }
 
-  private func resolve(_ tab: WorkspaceTab) throws -> Opened {
+  private func resolve(_ tab: WorkspaceTab, in wc: WindowController) throws -> Opened {
     let body = try XCTUnwrap(tab.harnessBody)
-    let stream = try XCTUnwrap(body.hostView.streamModel)
+    let stream = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
     let now = stream.trustPrompt.confirmGuard.monotonicNow
     stream.trustPrompt.confirmGuard.monotonicNow = { [unowned self] in now() + elapsed }
     return Opened(tab: tab, body: body, stream: stream)
@@ -141,12 +141,13 @@ final class WindowControllerHarnessTrustTests: OrbeTestCase {
     XCTAssertEqual(opened.body.connectFailure, .adapterNotInstalled(nil))
     XCTAssertFalse(opened.stream.asksTrust)
 
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand), scope: .global)
     XCTAssertTrue(opened.stream.asksTrust, "自動の再試行でも確認する")
     XCTAssertFalse(opened.body.isConnecting)
 
-    wc.applySetting(SettingChange(SettingKeys.harnessAdapterCommandCodex, "x"), scope: .global)
+    wc.session.applySetting(
+      SettingChange(SettingKeys.harnessAdapterCommandCodex, "x"), scope: .global)
     XCTAssertTrue(opened.stream.asksTrust, "アダプタの変化では確認を閉じない")
     choose(.trust, in: opened.stream)
     let hub = try awaitOutcome(of: opened)
@@ -202,8 +203,8 @@ final class WindowControllerHarnessTrustTests: OrbeTestCase {
       .terminal(cwd: workspace.root), .harness(cwd: library.root, conversationId: id),
     ])
     let tab = wc.current.tabs[1]
-    wc.select(.tab(tab))
-    let opened = try resolve(tab)
+    wc.session.select(.tab(tab))
+    let opened = try resolve(tab, in: wc)
     let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: library.root))
 
     XCTAssertEqual(
@@ -236,13 +237,13 @@ final class WindowControllerHarnessTrustTests: OrbeTestCase {
     ])
     try Support.trust(library.root, in: wc.harnessConfigStore)
     let tab = wc.current.tabs[1]
-    wc.select(.tab(tab))
-    let opened = try resolve(tab)
+    wc.session.select(.tab(tab))
+    let opened = try resolve(tab, in: wc)
     XCTAssertTrue(opened.body.isConnecting, "前提: 会話を再開している")
     let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: library.root))
     XCTAssertTrue(try wc.harnessConfigStore.revokeRepositoryTrust(scope: target.scope))
 
-    wc.loadAndBindConversation(body: opened.body, tab: tab, workspace: wc.current)
+    wc.session.loadAndBindConversation(body: opened.body, tab: tab, workspace: wc.current)
 
     XCTAssertFalse(opened.body.isConnecting, "前の接続を残さない")
     XCTAssertEqual(
@@ -260,7 +261,7 @@ final class WindowControllerHarnessTrustTests: OrbeTestCase {
           title: "保存会話", createdAt: now, updatedAt: now, clearClosure: false,
           sessions: [
             .init(
-              id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+              id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
               model: "fake-small", agentSessionId: "agent-s1", startSeq: 0,
               newEntries: [.message(text: "hello")])
           ])))

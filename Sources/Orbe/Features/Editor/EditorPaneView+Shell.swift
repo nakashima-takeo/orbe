@@ -29,7 +29,7 @@ extension EditorPaneView {
 
   func wireTree() {
     tree.onCreated = { [weak self] url in self?.open(url, as: .pinned, form: .code) }
-    tree.onRename = { [weak self] move in self?.group?.onRename?(move) ?? false }
+    tree.onRename = { [weak self] move in self?.faces?.onRename?(move) ?? false }
     tree.onInputEnded = { [weak self] in self?.inlineInputDidEnd() }
   }
 
@@ -54,13 +54,13 @@ extension EditorPaneView {
   }
 
   func switchScreen(_ screen: EditorScreen) {
-    guard let group else { return }
-    group.editor.selectScreen(screen)
+    guard let faces else { return }
+    faces.editor.selectScreen(screen)
     returnFocus(to: .list)
   }
 
   func returnFocus(to place: FocusPlace) {
-    let screen = group?.editor.screen ?? .files
+    let screen = faces?.editor.screen ?? .files
     if place == .list, sidebar.isOpen, screen != .files {
       if listHasFocus(screen) { return }
       if listState(of: screen) != .none {
@@ -130,15 +130,15 @@ extension EditorPaneView {
     _ url: URL, as mode: EditorSession.OpenMode, form: DocumentForm? = nil,
     at target: DocumentTarget? = nil
   ) {
-    guard let group else { return }
+    guard let faces else { return }
     let document: EditorDocument
     do {
-      document = try group.editor.open(url, as: mode, form: form, countsAsOpened: true)
+      document = try faces.editor.open(url, as: mode, form: form, countsAsOpened: true)
     } catch {
       SystemBeep.ring()
       return
     }
-    group.editor.selectScreen(.files)
+    faces.editor.selectScreen(.files)
     revealOpened(document, at: target)
   }
 
@@ -146,12 +146,12 @@ extension EditorPaneView {
     tree.reveal(document.url)
     switch target {
     case .pointed(let lines):
-      group?.editor.setForm(.code, of: document.url)
+      faces?.editor.setForm(.code, of: document.url)
       reveal(lines, in: document)
     case .suggested(let lines):
       reveal(lines, in: document)
     case .heading(let heading):
-      group?.editor.setForm(.rendered, of: document.url)
+      faces?.editor.setForm(.rendered, of: document.url)
       rendered?.reveal(heading: heading)
     case nil: break
     }
@@ -182,27 +182,27 @@ extension EditorPaneView {
   }
 
   func activate(_ url: URL) {
-    guard let group, group.editor.document(at: url) != nil else { return }
-    group.editor.activate(url)
-    group.editor.selectScreen(.files)
+    guard let faces, faces.editor.document(at: url) != nil else { return }
+    faces.editor.activate(url)
+    faces.editor.selectScreen(.files)
     tree.reveal(url)
     focusEditor()
   }
 
   func requestClose(_ urls: [URL]) {
-    guard let group else { return }
-    let documents = urls.compactMap(group.editor.document(at:))
+    guard let faces else { return }
+    let documents = urls.compactMap(faces.editor.document(at:))
     let unsaved = documents.filter(\.isDirty).count
     guard unsaved > 0, let window else {
-      group.editor.close(urls)
+      faces.editor.close(urls)
       return
     }
     let alert = UnsavedGate.alert(count: unsaved, language: localization.language)
     alert.beginSheetModal(for: window) { [weak self] response in
-      guard let group = self?.group else { return }
-      let open = documents.filter { group.editor.document(at: $0.url) === $0 }
+      guard let faces = self?.faces else { return }
+      let open = documents.filter { faces.editor.document(at: $0.url) === $0 }
       guard UnsavedGate.proceed(response, discarding: open.filter(\.isDirty)) else { return }
-      group.editor.close(open.map(\.url))
+      faces.editor.close(open.map(\.url))
     }
   }
 

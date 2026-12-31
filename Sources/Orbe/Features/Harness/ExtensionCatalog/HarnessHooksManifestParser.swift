@@ -4,19 +4,24 @@ enum HarnessHooksManifestParser {
   struct Section: Equatable, Sendable {
     var handlers: [HarnessExtensionHookHandler] = []
     var incomplete = false
+    var isUnsupportedFormat = false
     var diagnostics: [HarnessExtensionDiagnostic] = []
   }
 
   struct Context {
     let reader: HarnessExtensionPackageReader
     let plugin: String?
+    let mayHoldOtherToolFormat: Bool
   }
 
   static let fileName = "hooks.json"
   static let maxEvents = 64
   static let maxHandlersPerEvent = 128
 
+  private static let rootVariables: [HarnessPluginRootVariable] = [.agentPlugins]
   private static let handlerKeys: Set<String> = ["command", "args", "extensions"]
+  private static let agentPluginsEvents = Set(HarnessHookEvent.allCases.map(\.rawValue))
+    .union(["PreToolUse"])
 
   private enum HandlerOutcome {
     case parsed(HarnessExtensionHookHandler)
@@ -39,6 +44,12 @@ enum HarnessHooksManifestParser {
     case .success(let parsed):
       object = parsed
     }
+    if context.plugin != nil, isOtherToolFormat(object) {
+      return Section(isUnsupportedFormat: true)
+    }
+    if context.mayHoldOtherToolFormat, !isAgentPluginsFormat(object) {
+      return Section(isUnsupportedFormat: true)
+    }
     var section = Section()
     for key in HarnessExtensionJSONDocument.sortedKeys(object) where key != "hooks" {
       guard let value = object[key] else { continue }
@@ -60,6 +71,27 @@ enum HarnessHooksManifestParser {
     }
     parseEvents(events, context: context, budget: &budget, into: &section)
     return section
+  }
+
+  private static func isOtherToolFormat(_ object: [String: HarnessJSONValue]) -> Bool {
+    guard object["version"] == nil else { return true }
+    let handlers = (object["hooks"]?.objectValue ?? [:]).values.flatMap { $0.arrayValue ?? [] }
+    return handlers.contains { $0.objectValue?["hooks"]?.arrayValue != nil }
+  }
+
+  private static func isAgentPluginsFormat(_ object: [String: HarnessJSONValue]) -> Bool {
+    guard object["$schema"] == nil else { return true }
+    guard let events = object["hooks"]?.objectValue else { return false }
+    return events.isEmpty
+      || events.contains { event, handlers in
+        agentPluginsEvents.contains(event)
+          && (handlers.arrayValue ?? []).contains(where: isAgentPluginsHandler)
+      }
+  }
+
+  private static func isAgentPluginsHandler(_ value: HarnessJSONValue) -> Bool {
+    guard let handler = value.objectValue else { return false }
+    return handler["command"]?.stringValue != nil && handler.keys.allSatisfy(handlerKeys.contains)
   }
 
   private static func topLevelDiagnostic(
@@ -144,7 +176,8 @@ enum HarnessHooksManifestParser {
       return handler(event, context, command: nil, diagnostics: fields.diagnostics)
     }
     switch HarnessExtensionCommandResolver.resolve(
-      command, malformed: .invalidHookCommand, reader: context.reader, budget: &budget)
+      command, malformed: .invalidHookCommand, rootVariables: rootVariables,
+      reader: context.reader, budget: &budget)
     {
     case .resolved(let resolved):
       return handler(event, context, command: resolved, args: fields.args)
@@ -187,7 +220,9 @@ enum HarnessHooksManifestParser {
         into: &fields.diagnostics)
     }
     if let value = object["args"] {
-      switch HarnessExtensionCommandResolver.validateArgs(value, pluginRoot: pluginRoot) {
+      switch HarnessExtensionCommandResolver.validateArgs(
+        value, rootVariables: rootVariables, pluginRoot: pluginRoot)
+      {
       case .success(let args): fields.args = args
       case .failure(let diagnostic):
         HarnessExtensionDiagnostic.appendBounded(diagnostic, into: &fields.diagnostics)

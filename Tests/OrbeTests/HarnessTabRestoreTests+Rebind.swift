@@ -39,12 +39,12 @@ extension HarnessTabRestoreTests {
         ]))
 
     let wc = WindowController(window: OrbeWindowFake())
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     try Support.trust(canonicalDir, in: wc.harnessConfigStore)
 
     var scheduledSave = false
-    wc.saveDelay.schedule = { _, _ in scheduledSave = true }
+    wc.session.saveDelay.schedule = { _, _ in scheduledSave = true }
 
     let harnessTab = wc.current.tabs[1]
     let canonicalTerminal = wc.current.tabs[2]
@@ -58,7 +58,7 @@ extension HarnessTabRestoreTests {
     ])
     w.barrier()
 
-    wc.select(.tab(harnessTab))
+    wc.session.select(.tab(harnessTab))
 
     guard case .saved(let saved, let failure) = harnessTab.harnessBody?.binding else {
       return XCTFail("選択後は .saved に再結合される")
@@ -67,7 +67,7 @@ extension HarnessTabRestoreTests {
     XCTAssertEqual(saved.workspaceId, foreignWsId, "DB の workspace_id を書き換えず許容する")
     XCTAssertEqual(harnessTab.cwd, canonicalDir, "DB 正本 cwd へ更新される")
     XCTAssertTrue(harnessTab.group === canonicalTerminal.group, "正本 cwd の既存連へ移る")
-    XCTAssertEqual(harnessTab.reportedTitle, "設計メモ")
+    XCTAssertEqual(harnessTab.harnessBody?.conversationTitle, "設計メモ")
     XCTAssertTrue(scheduledSave, "cwd 乖離収束で保存予約される")
 
     let response = try XCTUnwrap(w.nextResponse())
@@ -78,9 +78,91 @@ extension HarnessTabRestoreTests {
     XCTAssertEqual(persisted.workspaceId, foreignWsId, "DB 上の workspace_id も不変")
 
     harnessTab.harnessBody?.syncConversationTitle("更新後")
-    wc.select(0)
-    wc.select(.tab(harnessTab))
-    XCTAssertEqual(harnessTab.reportedTitle, "更新後")
+    wc.session.select(0)
+    wc.session.select(.tab(harnessTab))
+    XCTAssertEqual(harnessTab.harnessBody?.conversationTitle, "更新後")
+  }
+
+  func testHarnessTitleEventsAndListTabsFollowTheDisplayedTitle() throws {
+    let cachedDir = try makeDir("cached")
+    let canonicalDir = try makeDir("canonical")
+    let convId = UUID()
+    do {
+      let store = HarnessConversationStore.open(pruneOnOpen: false)
+      defer { store.close() }
+      seedConversation(in: store, id: convId, cwd: canonicalDir, title: "")
+    }
+    try writeSingleWorkspace(
+      dir: TestScratch.caseDir.path,
+      tabs: [.terminal(cwd: cachedDir), .harness(cwd: cachedDir, conversationId: convId)])
+    let session = SessionController()
+    session.start()
+    defer { session.finalizeHarnessForTermination() }
+    let tab = session.current.tabs[1]
+    let body = try XCTUnwrap(tab.harnessBody)
+    let root = session.current.rootPath
+
+    let w = ControlWire(target: nil)
+    wire = w
+    func assertTitleEvent(
+      id: Int, _ expected: String, _ why: String, line: UInt = #line, by change: () -> Void
+    ) throws {
+      w.send([
+        "jsonrpc": "2.0", "id": id, "method": "wait_for_event",
+        "params": ["kinds": ["title"], "tabId": tab.id],
+      ])
+      w.barrier()
+      change()
+      let event = (w.nextResponse()?["result"] as? [String: Any])?["event"] as? [String: Any]
+      XCTAssertEqual(event?["value"] as? String, expected, why, line: line)
+      let row = try session.controlListTabs(workspaceId: nil).get()
+        .first { ($0["tabId"] as? Int) == tab.id }
+      XCTAssertEqual(row?["title"] as? String, expected, why, line: line)
+    }
+
+    let derived = TabTitle.derive(pwd: canonicalDir, root: root)
+    XCTAssertNotEqual(tab.displayTitle(workspaceRoot: root), derived, "前提: 保存時の cwd の派生名")
+    try assertTitleEvent(id: 1, derived, "会話名が無い会話は cwd の収束が表示名を変える") {
+      session.select(.tab(tab))
+    }
+    try assertTitleEvent(id: 2, "設計メモ", "会話名が cwd 派生名より優先") {
+      body.syncConversationTitle("設計メモ")
+    }
+    try assertTitleEvent(id: 3, "固定名", "explicitTitle が会話名より優先") {
+      tab.explicitTitle = "固定名"
+    }
+    try assertTitleEvent(id: 4, "更新後", "explicitTitle の下での会話名の変化はイベントにならない") {
+      body.syncConversationTitle("更新後")
+      w.barrier()
+      tab.explicitTitle = nil
+    }
+  }
+
+  func testRebindingIntoAnExistingGroupReleasesTheOldFaces() throws {
+    let cachedDir = try makeDir("cached-wt")
+    let canonicalDir = try makeDir("canonical-wt")
+    let convId = UUID()
+    do {
+      let store = HarnessConversationStore.open(pruneOnOpen: false)
+      defer { store.close() }
+      seedConversation(in: store, id: convId, cwd: canonicalDir)
+    }
+    try writeSingleWorkspace(
+      dir: cachedDir,
+      tabs: [.terminal(cwd: canonicalDir), .harness(cwd: cachedDir, conversationId: convId)])
+    let wc = WindowController(window: OrbeWindowFake())
+    defer { wc.session.finalizeHarnessForTermination() }
+    try Support.trust(canonicalDir, in: wc.harnessConfigStore)
+    let (terminalTab, harnessTab) = (wc.current.tabs[0], wc.current.tabs[1])
+    weak var gone = wc.faces(of: harnessTab.group)
+    weak var kept = wc.faces(of: terminalTab.group)
+    XCTAssertNotNil(gone, "前提: 面がある")
+
+    wc.session.select(.tab(harnessTab))
+
+    XCTAssertTrue(harnessTab.group === terminalTab.group, "前提: 正本 cwd の連に統合")
+    pumpMain(until: { gone == nil }, "無くなった連の面は解放される")
+    XCTAssertNotNil(kept, "行き先の連の面は残る")
   }
 
   func writeSingleWorkspace(dir: String, tabs: [TabState]) throws {
@@ -93,6 +175,8 @@ extension HarnessTabRestoreTests {
   func testSelectingDormantHarnessMapsMissingCorruptAndDatabaseUnavailable() throws {
     let dir = try makeDir("errors")
     let (missingId, corruptId, lockedId) = (UUID(), UUID(), UUID())
+    let corruptState = TabState.harness(
+      cwd: dir, conversationId: corruptId, explicitTitle: "keep-me", id: TestTabIds.next())
     do {
       let store = HarnessConversationStore.open(pruneOnOpen: false)
       defer { store.close() }
@@ -110,20 +194,20 @@ extension HarnessTabRestoreTests {
       tabs: [
         .terminal(cwd: dir),
         .harness(cwd: dir, conversationId: missingId),
-        .harness(cwd: dir, conversationId: corruptId, explicitTitle: "keep-me"),
+        corruptState,
       ])
 
     do {
       let wc = WindowController(window: OrbeWindowFake())
-      defer { wc.finalizeHarnessForTermination() }
+      defer { wc.session.finalizeHarnessForTermination() }
 
-      wc.select(1)
+      wc.session.select(1)
       guard case .fresh = wc.current.tabs[1].harnessBody?.binding else {
         return XCTFail("未発見会話は .fresh になる")
       }
       let body = try XCTUnwrap(wc.current.tabs[1].harnessBody)
       XCTAssertEqual(body.stash.items, [.init(seq: 2, text: "stash")])
-      let composer = try XCTUnwrap(body.hostView.streamModel?.composer)
+      let composer = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel?.composer)
       composer.setComposerFocused(true)
       XCTAssertEqual(composer.draft, "/model")
       XCTAssertFalse(composer.isSlashPopupOpen)
@@ -134,17 +218,16 @@ extension HarnessTabRestoreTests {
       composer.updateDraftFromUser("/model")
       XCTAssertTrue(composer.isSlashPopupOpen)
 
-      wc.select(2)
+      wc.session.select(2)
       guard case .unavailable(.corruptConversation) = wc.current.tabs[2].harnessBody?.binding
       else {
         return XCTFail("個別破損会話は .unavailable(.corruptConversation) になる")
       }
 
-      wc.flushSave()
+      wc.session.flushSave()
       let saved = try XCTUnwrap(WorkspacePersistence.load())
       XCTAssertEqual(
-        saved.workspaces[0].tabs[2],
-        .harness(cwd: dir, conversationId: corruptId, explicitTitle: "keep-me"),
+        saved.workspaces[0].tabs[2], corruptState,
         ".unavailable でも保存時に TabState を失わない")
     }
 
@@ -152,7 +235,7 @@ extension HarnessTabRestoreTests {
     defer { blocker.close() }
     try writeSingleWorkspace(dir: dir, tabs: [.harness(cwd: dir, conversationId: lockedId)])
     let wc2 = WindowController(window: OrbeWindowFake())
-    defer { wc2.finalizeHarnessForTermination() }
+    defer { wc2.session.finalizeHarnessForTermination() }
     guard case .unavailable(.databaseUnavailable) = wc2.current.tabs[0].harnessBody?.binding else {
       return XCTFail("排他ロック競合時は .unavailable(.databaseUnavailable) になる")
     }
@@ -191,7 +274,7 @@ extension HarnessTabRestoreTests {
     }
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let failTab = wc.current.tabs[0]
@@ -205,7 +288,7 @@ extension HarnessTabRestoreTests {
     XCTAssertNotNil(reloadedFail.closure, "親 ACP 接続失敗時は clearClosure されない")
 
     let okTab = wc.current.tabs[1]
-    wc.select(.tab(okTab))
+    wc.session.select(.tab(okTab))
     pumpMain(
       until: {
         guard case .live = okTab.harnessBody?.binding else { return false }
@@ -258,18 +341,18 @@ extension HarnessTabRestoreTests {
       closedGate.release()
       termGate.release()
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let closedTab = wc.current.tabs[0]
     pumpMain(until: { closedStarted.get() }, "閉鎖レース用 connector 到達")
-    wc.closeTab(closedTab, origin: .controlAPI)
+    wc.session.closeTab(closedTab, origin: .controlAPI)
     assertLateHubDiscarded(
       tab: closedTab, id: closedId, gate: closedGate, returned: closedReturned, in: wc)
 
     let termTab = wc.current.tabs[0]
     pumpMain(until: { termStarted.get() }, "終了レース用 connector 到達")
-    wc.beginTerminationGuard()
+    wc.session.beginTerminationGuard()
     assertLateHubDiscarded(
       tab: termTab, id: termId, gate: termGate, returned: termReturned, in: wc)
   }

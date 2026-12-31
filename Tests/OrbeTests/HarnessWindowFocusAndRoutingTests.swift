@@ -17,13 +17,13 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
   }
 
   func testFourRegionFirstResponderSyncTabCyclingAndIMEProtectionThroughWindowGate() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: true)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: true)
     let (wc, window, _, body, stream, hub) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
     )
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let askLine = try Support.toolLine(
@@ -37,7 +37,7 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
         ]
       ])
     let permLine = try Support.toolLine(
-      "Agent", ["role": "worker", "prompt": "!permission gate-tab"])
+      "Agent", ["agent": "worker", "prompt": "!permission gate-tab"])
     hub.submitHuman("\(askLine)\n\(permLine)")
     pumpMain(
       until: { stream.inquiries.count == 2 && stream.inquiryDock.activeInquiry != nil },
@@ -47,7 +47,7 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
     let views = try awaitFourRegionViews(stream: stream, window: window)
 
     verifyFourRegionFirstResponderSync(
-      wc: wc, window: window, host: body.hostView, stream: stream, views: views)
+      wc: wc, window: window, host: env.host, stream: stream, views: views)
     let composer = try verifyTabAndBacktabSingleGateCycling(
       window: window, stream: stream, views: views)
     try verifyIMECompositionProtectsAllSingleGateKeys(
@@ -59,14 +59,15 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
     let (wc, window) = try makeWindowController(dir: dir)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     try verifyLiveLandingBlockedDuringOverlayAndUnfocusedHost(wc: wc, window: window, dir: dir)
 
     let tab2 = try openUnconnectedHarnessTab(in: wc, dir: dir)
     let body2 = try XCTUnwrap(tab2.harnessBody)
-    let stream2 = try XCTUnwrap(body2.hostView.streamModel)
+    let host2 = try XCTUnwrap(wc.harnessHost(of: body2))
+    let stream2 = try XCTUnwrap(host2.streamModel)
     let connectGate = AsyncGate()
     defer { connectGate.release() }
     body2.beginConnectTask(pendingFirstInput: .composer("接続完了で送る依頼")) { _ in
@@ -74,9 +75,9 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
     }
     XCTAssertFalse(stream2.canCompose, "前提: 初回接続中は入力できない")
     flush(window)
-    window.makeFirstResponder(body2.hostView)
-    XCTAssertTrue(body2.hostView.ownsKeyRouting)
-    XCTAssertTrue(window.firstResponder === body2.hostView)
+    window.makeFirstResponder(host2)
+    XCTAssertTrue(host2.ownsKeyRouting)
+    XCTAssertTrue(window.firstResponder === host2)
 
     let hub2 = try Support.awaitMain {
       try await wc.harnessHubRegistry.openNew(
@@ -98,11 +99,11 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
       stream2.focusCoordinator.composerTextView?.isEditable, true,
       "入力不可から入力可へ変わった入力欄は、着地の時点で編集可能になっている")
 
-    _ = stream2.composer.handleInterruptEscape()
-    XCTAssertTrue(stream2.composer.isInterruptArmed)
-    body2.detachForClose()
-    XCTAssertNil(body2.hostView.focusTarget, "閉鎖時に focusTarget を解放する")
-    XCTAssertFalse(stream2.composer.isInterruptArmed, "閉鎖時に中断タイマーを解除する")
+    _ = stream2.composer.handleEscape(for: .interrupt)
+    XCTAssertEqual(stream2.composer.armedEscape, .interrupt)
+    _ = try wc.session.controlCloseTab(tabId: tab2.id).get()
+    XCTAssertNil(host2.focusTarget, "閉鎖時に focusTarget を解放する")
+    XCTAssertNil(stream2.composer.armedEscape, "閉鎖時に中断タイマーを解除する")
   }
 
   private func verifyLiveLandingBlockedDuringOverlayAndUnfocusedHost(
@@ -112,10 +113,11 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
   ) throws {
     let tab1 = try openUnconnectedHarnessTab(in: wc, dir: dir)
     let body1 = try XCTUnwrap(tab1.harnessBody)
-    let stream1 = try XCTUnwrap(body1.hostView.streamModel)
+    let host1 = try XCTUnwrap(wc.harnessHost(of: body1))
+    let stream1 = try XCTUnwrap(host1.streamModel)
     flush(window)
     wc.showHelp()
-    XCTAssertFalse(body1.hostView.ownsKeyRouting)
+    XCTAssertFalse(host1.ownsKeyRouting)
     let hub1 = try Support.awaitMain {
       try await wc.harnessHubRegistry.openNew(
         Support.makeOptions(
@@ -139,11 +141,12 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
 
     let tabRename = try openUnconnectedHarnessTab(in: wc, dir: dir)
     let bodyRename = try XCTUnwrap(tabRename.harnessBody)
-    let streamRename = try XCTUnwrap(bodyRename.hostView.streamModel)
+    let hostRename = try XCTUnwrap(wc.harnessHost(of: bodyRename))
+    let streamRename = try XCTUnwrap(hostRename.streamModel)
     flush(window)
     wc.beginTabRename()
     pumpMain(
-      until: { window.firstResponder is NSTextView && !bodyRename.hostView.focusIsInside },
+      until: { window.firstResponder is NSTextView && !hostRename.focusIsInside },
       timeout: Support.timeout, "前提: タブ改名欄へ焦点がある")
     let renameEditor = try XCTUnwrap(window.firstResponder)
     let hubRename = try Support.awaitMain {
@@ -174,6 +177,7 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
     let window: OrbeWindowFake
     let tab: WorkspaceTab
     let body: HarnessTabBody
+    let host: HarnessTabHostView
     let stream: HarnessStreamModel
     let hub: HarnessHub
   }
@@ -198,23 +202,25 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
   }
 
   func openUnconnectedHarnessTab(in wc: WindowController, dir: String) throws -> WorkspaceTab {
-    let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
-    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let opened = try XCTUnwrap(
+      wc.session.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     tab.harnessBody?.cancelResumeTask()
     return tab
   }
 
-  func makeLiveHarnessWindow(withWorkerRole: Bool) throws -> LiveHarnessWindow {
+  func makeLiveHarnessWindow(withWorkerAgent: Bool) throws -> LiveHarnessWindow {
     let dir = TestScratch.caseDir.path
     let (wc, window) = try makeWindowController(dir: dir)
     let tab = try openUnconnectedHarnessTab(in: wc, dir: dir)
     let body = try XCTUnwrap(tab.harnessBody)
-    let stream = try XCTUnwrap(body.hostView.streamModel)
+    let host = try XCTUnwrap(wc.harnessHost(of: body))
+    let stream = try XCTUnwrap(host.streamModel)
     let provider = StubHarnessContextProvider()
-    if withWorkerRole {
-      provider.registerRole(
-        HarnessRoleDefinition(
-          identity: HarnessRoleIdentity(name: "worker", source: .user),
+    if withWorkerAgent {
+      provider.registerAgent(
+        HarnessAgentDefinition(
+          identity: HarnessAgentIdentity(name: "worker", source: .user),
           instructions: "work"))
     }
     let hub = try Support.awaitMain {
@@ -227,7 +233,7 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
     body.attachHub(hub)
     flush(window)
     return LiveHarnessWindow(
-      wc: wc, window: window, tab: tab, body: body, stream: stream, hub: hub)
+      wc: wc, window: window, tab: tab, body: body, host: host, stream: stream, hub: hub)
   }
 }
 
@@ -252,9 +258,9 @@ extension HarnessWindowFocusAndRoutingTests {
 
     window.makeFirstResponder(views.composer)
     XCTAssertEqual(stream.focusCoordinator.activeFocus, .composer)
-    wc.select(.tab(wc.current.tabs[0]))
+    wc.session.select(.tab(wc.current.tabs[0]))
     XCTAssertEqual(stream.focusCoordinator.activeFocus, .none, "背面化で activeFocus が張り付かない")
-    wc.select(.tab(wc.current.tabs[1]))
+    wc.session.select(.tab(wc.current.tabs[1]))
     flush(window)
   }
 
@@ -351,7 +357,7 @@ extension HarnessWindowFocusAndRoutingTests {
     activeComposer.setSelectedRange(NSRange(location: 0, length: 0))
     markIn(activeComposer)
     deliverKeyDown(NSEvent.key("\u{1b}", []), to: window)
-    XCTAssertFalse(stream.composer.isInterruptArmed, "変換中の Esc は中断アームしない")
+    XCTAssertNil(stream.composer.armedEscape, "変換中の Esc は中断アームしない")
     XCTAssertTrue(hub.hasRunningTurn)
     markIn(activeComposer)
     deliverKeyDown(NSEvent.key("c", .control), to: window)
@@ -361,7 +367,7 @@ extension HarnessWindowFocusAndRoutingTests {
     activeComposer.string = ""
     activeComposer.setSelectedRange(NSRange(location: 0, length: 0))
     deliverKeyDown(NSEvent.key("\u{1b}", []), to: window)
-    XCTAssertTrue(stream.composer.isInterruptArmed, "対照: 非変換の Esc は中断アームする")
+    XCTAssertEqual(stream.composer.armedEscape, .interrupt, "対照: 非変換の Esc は中断アームする")
     deliverKeyDown(NSEvent.key("c", .control), to: window)
     pumpMain(until: { !hub.hasRunningTurn }, timeout: Support.timeout, "対照: 非変換の ⌃C は中断する")
     stream.composer.updateDraftFromUser("")

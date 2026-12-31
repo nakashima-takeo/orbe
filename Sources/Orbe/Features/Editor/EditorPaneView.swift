@@ -3,7 +3,7 @@ import OrbeEditorCore
 import SwiftUI
 
 final class EditorPaneView: NSView {
-  weak var group: TabGroup?
+  weak var faces: GroupFaces?
   var onPullRequestChange: () -> Void = {}
   let shell = EditorShellModel()
   private(set) var tree: FileTree
@@ -208,12 +208,12 @@ final class EditorPaneView: NSView {
   }
 
   func sessionDidChange() {
-    guard let group else { return }
+    guard let faces else { return }
     syncPanel()
-    show(group.editor.body)
+    show(faces.editor.body)
     refreshFace()
     diffList?.refreshHeaders()
-    let active = group.editor.activeDocument
+    let active = faces.editor.activeDocument
     if active !== revealedDocument {
       revealedDocument = active
       if let active { tree.reveal(active.url) }
@@ -261,7 +261,7 @@ final class EditorPaneView: NSView {
     projectSearch.setRoot(root, searchNow: showsSearchPanel && projectSearch.isLive)
     updateLiveness()
     installRoots()
-    if let url = group?.editor.activeURL { tree.reveal(url) }
+    if let url = faces?.editor.activeURL { tree.reveal(url) }
     refreshCurrentItem()
     refreshOpenMarks()
   }

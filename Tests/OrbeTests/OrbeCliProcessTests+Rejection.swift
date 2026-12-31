@@ -42,7 +42,7 @@ extension OrbeCliProcessTests {
       (["ws", "list", "--"], "--"),
       (["ws", "new", "proj", "--dir=/tmp/orbe-l4"], "--dir=/tmp/orbe-l4"),
     ] {
-      let error = usageError(args, env: ["ORBE_TAB": "1"])
+      let error = usageError(args, env: ControlProcess.enclosingEnv(tab: "1"))
       XCTAssertEqual(error, "error: unknown option: \(option)\n", "\(args)")
     }
   }
@@ -97,7 +97,7 @@ extension OrbeCliProcessTests {
       ["wait", "5", "6"],
     ] + Self.excessJobPositionals {
       failure(
-        ControlProcess.orbWithoutServer(args, env: ["ORBE_TAB": "1"]), code: 2,
+        ControlProcess.orbWithoutServer(args, env: ControlProcess.enclosingEnv(tab: "1")), code: 2,
         message: "unexpected argument:",
         "席から溢れた `\(args.joined(separator: " "))`")
     }

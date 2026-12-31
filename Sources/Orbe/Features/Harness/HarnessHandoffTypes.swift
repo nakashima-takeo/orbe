@@ -53,7 +53,7 @@ struct HarnessHandoffChangedFile: Codable, Equatable, Sendable {
 
 struct HarnessHandoffResumableChild: Codable, Equatable, Sendable {
   let id: String
-  let role: String?
+  let agent: String?
   let kind: HarnessAgentKind
   let model: String?
 }
@@ -152,7 +152,7 @@ extension HarnessParentHandoffEntry {
       && changedFiles.allSatisfy { file in
         !file.path.isEmpty && (file.addedLines ?? 0) >= 0 && (file.removedLines ?? 0) >= 0
       }
-      && resumableChildren.allSatisfy { !$0.id.isEmpty && $0.role?.isEmpty != true }
+      && resumableChildren.allSatisfy { !$0.id.isEmpty && $0.agent?.isEmpty != true }
       && reasonThresholdPercent.map { (1...100).contains($0) } ?? true
       && candidateRank.map { $0 >= 1 } ?? true
       && reasonPoolLabel?.isEmpty != true

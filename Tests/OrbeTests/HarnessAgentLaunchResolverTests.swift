@@ -5,53 +5,75 @@ import XCTest
 @testable import Orbe
 
 final class HarnessAgentLaunchResolverTests: OrbeTestCase {
-  private typealias Fixture = HarnessFallbackFixtures
+  typealias Fixture = HarnessFallbackFixtures
 
-  private let opus = Fixture.candidate(.claude, "claude-opus-4-6")
-  private let gpt = Fixture.candidate(.codex, "gpt-5.4")
-  private let gptMini = Fixture.candidate(.codex, "gpt-5.4-mini")
-  private let gemini = Fixture.candidate(.agy, "gemini-3-pro")
-  private let codexExhausted = Fixture.quota(
+  let opus = Fixture.candidate(.claude, "claude-opus-4-6")
+  let gpt = Fixture.candidate(.codex, "gpt-5.4")
+  let gptMini = Fixture.candidate(.codex, "gpt-5.4-mini")
+  let gemini = Fixture.candidate(.agy, "gemini-3-pro")
+  let codexExhausted = Fixture.quota(
     .codex, pools: [Fixture.pool("codex", fiveHour: 100, resetsIn: 1_800)])
 
-  private func request(
+  func request(
     cli: HarnessAgentKind? = nil,
     model: String? = nil,
+    effort: String? = nil,
     chain: [HarnessFallbackCandidate] = [],
     lastManualModel: String? = nil,
     policy: HarnessFallbackPolicyContext = Fixture.policy()
   ) -> HarnessAgentLaunchRequest {
     HarnessAgentLaunchRequest(
-      explicitKind: cli, explicitModel: model, globalChain: chain, callerKind: .claude,
-      callerModel: "claude-opus-4-6", lastManualModel: lastManualModel, policy: policy)
+      explicitKind: cli, explicitModel: model, explicitEffort: effort, globalChain: chain,
+      callerKind: .claude, callerModel: "claude-opus-4-6", lastManualModel: lastManualModel,
+      policy: policy)
   }
 
-  private func resolve(
+  func resolve(
     _ request: HarnessAgentLaunchRequest,
     options: [HarnessAgentKind: [String]] = [:],
-    didProbe: Bool = false
+    fetchedEfforts: [String: [String]] = [:],
+    probe: HarnessAgentModelProbeOutcome? = nil
   ) -> HarnessAgentLaunchResolution {
     HarnessFallbackResolver.resolveAgentLaunch(
-      request, modelOptions: { options[$0] ?? [] }, didProbeModelOptions: didProbe)
+      request, modelOptions: { options[$0] ?? [] },
+      effortCandidates: { _, model in
+        fetchedEfforts[model].map { values in
+          HarnessEffortCandidates(
+            options: values.map { HarnessEffortOption(value: $0, detail: nil) },
+            recommended: nil, isFetched: true)
+        }
+      },
+      probe: probe)
   }
 
-  private func specified(
-    _ kind: HarnessAgentKind, _ model: String?, mode: HarnessACPInitialModelMode = .required
+  func choice(
+    _ effort: String, for candidate: HarnessFallbackCandidate
+  ) -> HarnessEffortChoice {
+    HarnessEffortChoice(
+      kind: candidate.kind, model: candidate.model, effort: effort, isRequired: true)
+  }
+
+  func specified(
+    _ kind: HarnessAgentKind, _ model: String?, mode: HarnessACPInitialModelMode = .required,
+    effort: HarnessEffortChoice? = nil
   ) -> HarnessAgentLaunchResolution {
     .launch(
       HarnessAgentLaunchTarget(
-        kind: kind, model: model, initialModelMode: mode, assigned: true,
+        kind: kind, model: model, initialModelMode: mode, effort: effort, assigned: true,
         explicitlySpecified: true, fallbackFrom: nil))
   }
 
-  private func fallback(
-    to candidate: HarnessFallbackCandidate, from preferred: (HarnessAgentKind, String?)? = nil
+  func fallback(
+    to candidate: HarnessFallbackCandidate, from preferred: (HarnessAgentKind, String?)? = nil,
+    unusedEffort: HarnessEffortChoice? = nil
   ) -> HarnessAgentLaunchResolution {
     .launch(
       HarnessAgentLaunchTarget(
         kind: candidate.kind, model: candidate.model, initialModelMode: .required, assigned: true,
         explicitlySpecified: false,
-        fallbackFrom: preferred.map { HarnessAgentPreferredTarget(kind: $0.0, model: $0.1) }))
+        fallbackFrom: preferred.map {
+          HarnessAgentPreferredTarget(kind: $0.0, model: $0.1, effort: unusedEffort)
+        }))
   }
 
   func testUsableSpecifiedTargetPrecedesGlobalPriority() {
@@ -141,9 +163,9 @@ final class HarnessAgentLaunchResolverTests: OrbeTestCase {
 
   func testUncachedOptionsRequireProbeUnlessModelIsInPriority() {
     let uncached = request(cli: .agy, model: "gemini-3-pro")
-    XCTAssertEqual(resolve(uncached), .needsModelProbe(kind: .agy))
+    XCTAssertEqual(resolve(uncached), .needsModelProbe(kind: .agy, condition: .modelsMissing))
     XCTAssertEqual(
-      resolve(uncached, options: [.agy: ["gemini-3-pro"]], didProbe: true),
+      resolve(uncached, options: [.agy: ["gemini-3-pro"]], probe: .available),
       specified(.agy, "gemini-3-pro"))
     XCTAssertEqual(
       resolve(request(cli: .agy, model: "gemini-3-pro", chain: [opus, gemini])),
@@ -152,17 +174,18 @@ final class HarnessAgentLaunchResolverTests: OrbeTestCase {
 
   func testFailedProbeFallsBackThroughGlobalPriority() {
     let model = "gemini-3-pro"
+    let failed = HarnessAgentModelProbeOutcome.failed("応答がありません。")
     XCTAssertEqual(
-      resolve(request(cli: .agy, model: model), didProbe: true),
+      resolve(request(cli: .agy, model: model), probe: failed),
       .explicitModelOptionsUnavailable(kind: .agy, requested: model))
     XCTAssertEqual(
-      resolve(request(cli: .agy, model: model, chain: [opus]), didProbe: true),
+      resolve(request(cli: .agy, model: model, chain: [opus]), probe: failed),
       fallback(to: opus, from: (.agy, model)))
 
     let blocked = resolve(
       request(
         cli: .agy, model: model, chain: [gpt], policy: Fixture.policy(quotas: [codexExhausted])),
-      didProbe: true)
+      probe: failed)
     guard
       case .allFallbackCandidatesUnavailable(let evaluations, false, let probeFailure?) = blocked
     else { return XCTFail("取得失敗と優先順の不可をまとめて示す: \(blocked)") }

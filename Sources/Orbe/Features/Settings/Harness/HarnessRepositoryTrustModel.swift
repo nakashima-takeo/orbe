@@ -16,6 +16,7 @@ struct HarnessRepositoryTrustModel: Equatable {
     let isInvalid: Bool
     let diagnostics: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
     let items: HarnessExtensionPackageItems?
+    let notes: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
   }
 
   let state: State
@@ -86,29 +87,28 @@ struct HarnessRepositoryTrustModel: Equatable {
     _ entry: HarnessExtensionPluginEntry, builder: inout HarnessExtensionPreviewBuilder
   ) -> PluginCard {
     let plugin = entry.plugin
-    let conflicted = Set(entry.mcpServers.filter(\.isConflicted).map(\.server.name))
     return PluginCard(
       name: builder.text(plugin.name, .identifier),
       meta: builder.manifest(plugin.manifest),
       replacesUser: entry.overrideStatus == .overridesUser
         || entry.overrideStatus == .overrideCandidate,
       isInvalid: plugin.validity == .invalid,
-      diagnostics: builder.diagnostics(plugin.diagnostics),
-      items: plugin.package.map { builder.package($0, conflictedServers: conflicted) })
+      diagnostics: builder.diagnostics(plugin.diagnostics.filter(\.needsReview)),
+      items: plugin.package.map { builder.package($0, mcpServers: entry.mcpServers) },
+      notes: builder.diagnostics(plugin.diagnostics.filter { !$0.needsReview }))
   }
 
   private static func standaloneItems(
     _ view: HarnessExtensionStandaloneView, builder: inout HarnessExtensionPreviewBuilder
   ) -> HarnessExtensionPackageItems {
-    HarnessExtensionPackageItems(
-      skills: builder.section(view.skills) { $0.skill($1.skill) },
-      roles: builder.section(view.roles) { $0.role($1.role) },
-      mcpServers: builder.section(view.mcpServers) {
-        $0.mcpServer($1.server, isConflicted: $1.isConflicted)
-      },
-      hooks: builder.section(view.hooks) { $0.hook($1.handler) },
+    let mcpServers = builder.section(view.mcpServers) { $0.mcpServer($1) }
+    let hooks = builder.section(view.hooks) { $0.hook($1.handler) }
+    let agents = builder.groupedSection(view.agentGroups) { $0.agent($1.agent) }
+    let skills = builder.groupedSection(view.skillGroups) { $0.skill($1.skill) }
+    return HarnessExtensionPackageItems(
+      skills: skills, agents: agents, mcpServers: mcpServers, hooks: hooks,
       diagnostics: builder.layerDiagnostics(view.diagnostics),
-      incomplete: view.skillsIncomplete || view.rolesIncomplete || view.mcpIncomplete
+      incomplete: view.skillsIncomplete || view.agentsIncomplete || view.mcpIncomplete
         || view.hooksIncomplete)
   }
 }

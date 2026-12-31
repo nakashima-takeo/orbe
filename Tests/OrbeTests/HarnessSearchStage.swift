@@ -34,11 +34,11 @@ final class HarnessSearchStage {
     window.isKey = true
 
     let opened = try XCTUnwrap(
-      controller.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
-    let body = try XCTUnwrap(controller.controlResolveTab(opened.tabId)?.harnessBody)
+      controller.session.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
+    let body = try XCTUnwrap(controller.session.controlResolveTab(opened.tabId)?.harnessBody)
     body.cancelResumeTask()
-    host = body.hostView
-    stream = try XCTUnwrap(body.hostView.streamModel)
+    host = try XCTUnwrap(controller.harnessHost(of: body))
+    stream = try XCTUnwrap(host.streamModel)
     show(source)
     host.focus(in: window)
     waitFor({ self.focus == .composer || self.focus == .dock }, "会話に焦点が入る")
@@ -46,7 +46,7 @@ final class HarnessSearchStage {
 
   func tearDown() {
     host.teardownLinkHover()
-    controller.finalizeHarnessForTermination()
+    controller.session.finalizeHarnessForTermination()
     window.contentView = nil
     nextTurn()
   }

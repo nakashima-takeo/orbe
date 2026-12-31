@@ -18,7 +18,7 @@ extension EditorDiffPerfTests {
     window.contentView = scene.pane
     defer {
       window.contentView = nil
-      scene.group.editor.closeDiff(on: .pullRequest)
+      scene.faces.editor.closeDiff(on: .pullRequest)
     }
     scene.pane.configure(
       translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),

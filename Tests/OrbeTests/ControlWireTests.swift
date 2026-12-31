@@ -49,7 +49,7 @@ final class ControlWireTests: OrbeTestCase {
   func testFailureEnvelopeCarriesErrorAndNoResult() {
     let wire = startWire(target: FakeControlTarget())
 
-    wire.send(["jsonrpc": "2.0", "id": 12, "method": "no_such_method"])
+    wire.send(["jsonrpc": "2.0", "id": 12, "method": "harness_role_list"])
     let response = wire.nextResponse()
 
     XCTAssertEqual(response?["jsonrpc"] as? String, "2.0")
@@ -79,16 +79,22 @@ final class ControlWireTests: OrbeTestCase {
     XCTAssertEqual(errorCode(response), -32601, "ウィンドウの有無で未知 method の語彙を変えない")
   }
 
-  func testWithoutTargetIsNoWindow() {
+  func testAVerbWithoutItsReceiverIsRefusedBeforeItsParamsAreRead() {
     let wire = startWireWithoutTarget()
+    let verbs = [
+      ("list_tabs", "application is terminating"), ("get_tab_text", "application is terminating"),
+      ("harness_status", "application is terminating"),
+      ("harness_plugin_update", "application is terminating"), ("open_file", "no window"),
+      ("open_diff", "no window"), ("completion_accept", "no window"),
+    ]
 
-    wire.send(["jsonrpc": "2.0", "id": 16, "method": "list_tabs"])
-    let response = wire.nextResponse()
+    for (id, (method, message)) in verbs.enumerated() {
+      let response = wire.request(id: id, method: method)
 
-    XCTAssertEqual(errorCode(response), -32000, "target 不在は -32000")
-    XCTAssertEqual(
-      (response?["error"] as? [String: Any])?["message"] as? String, "no window",
-      "message も契約の一部（クライアントが「Orbe 未起動」と区別する）")
+      XCTAssertEqual(errorCode(response), -32000, method)
+      XCTAssertEqual(
+        (response?["error"] as? [String: Any])?["message"] as? String, message, method)
+    }
   }
 
   func testCompletionSilentMethodsStaySilentWithoutTarget() {

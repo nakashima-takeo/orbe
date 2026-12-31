@@ -174,8 +174,18 @@ extension JobDefinitionTests {
         ".idleTimeoutSeconds"
       ),
       (Fixture.command("b", ["idleTimeoutSeconds": 24 * 60 * 60]), ".idleTimeoutSeconds"),
+      (Fixture.harness("b", ["role": "reviewer"]), ".role"),
       (Fixture.harness("b", ["model": "opus"]), ".model"),
+      (
+        Fixture.harness("b", ["dependsOn": ["h"], "continueFrom": "h", "agent": "reviewer"]),
+        ".agent"
+      ),
+      (Fixture.harness("b", ["cli": "claude", "effort": "high"]), ".effort"),
       (Fixture.harness("b", ["dependsOn": ["h"], "continueFrom": "h", "cli": "codex"]), ".cli"),
+      (
+        Fixture.harness("b", ["dependsOn": ["h"], "continueFrom": "h", "effort": "high"]),
+        ".effort"
+      ),
     ])
     XCTAssertEqual(
       try Fixture.places(Fixture.job(["harness": ["approvalPolicy": "auto"]])), ["harness"])

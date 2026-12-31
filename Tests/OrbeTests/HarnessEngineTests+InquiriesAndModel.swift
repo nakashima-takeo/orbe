@@ -27,7 +27,9 @@ extension HarnessEngineTests {
     }
 
     try assertLateSelfPermissionCancelled(label: "interrupt") { _ = $0.interrupt() }
-    try assertLateSelfPermissionCancelled(label: "shutdown") { $0.prepareShutdown() }
+    try assertLateSelfPermissionCancelled(label: "shutdown") {
+      $0.prepareShutdown(inquiryEnding: .closed)
+    }
   }
 
   func testLateMcpToolCallAfterInterruptIsRejectedWithoutSideEffectsAndMapsInterruptedNote() throws
@@ -40,7 +42,7 @@ extension HarnessEngineTests {
         mode: "mcp", promptFlag: promptFlag, outcomePath: outcomePath)
     )
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
     let hub = try Support.awaitMain {
       try await HarnessHub.start(
         Support.makeOptions(
@@ -145,7 +147,7 @@ extension HarnessEngineTests {
 
   func testPermissionAndAskUserQuestionFifoOrderAndSynchronousResume() throws {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
     let store = HarnessConversationStore.open()
     defer { store.close() }
     let hub = try Support.awaitMain {
@@ -169,7 +171,7 @@ extension HarnessEngineTests {
     let rootPrompt = [
       askLine,
       try Support.toolLine(
-        "Agent", ["role": "worker", "prompt": "!permission gate-child\n!say done"]),
+        "Agent", ["agent": "worker", "prompt": "!permission gate-child\n!say done"]),
     ].joined(separator: "\n")
     hub.submitHuman(rootPrompt)
 
@@ -178,22 +180,23 @@ extension HarnessEngineTests {
       timeout: Support.timeout,
       "質問と許可要求が単一 FIFO に並ぶ"
     )
-    XCTAssertEqual(hub.inquiries.map(\.id), ["q1", "p1"])
-    XCTAssertEqual(hub.currentInquiry?.id, "q1")
+    let ids = hub.inquiries.map(\.id)
+    XCTAssertEqual(hub.inquiries.map(\.questionNumber), ["q1", nil])
+    XCTAssertEqual(hub.currentInquiry?.id, ids[0])
 
-    XCTAssertThrowsError(try hub.answer(inquiryId: "q1", with: .question(answers: [])))
-    XCTAssertEqual(hub.inquiries.map(\.id), ["q1", "p1"])
+    XCTAssertThrowsError(try hub.answer(inquiryId: ids[0], with: .question(answers: [])))
+    XCTAssertEqual(hub.inquiries.map(\.id), ids)
 
-    try hub.answer(inquiryId: "q1", with: .question(answers: ["A"]))
+    try hub.answer(inquiryId: ids[0], with: .question(answers: ["A"]))
     XCTAssertTrue(
       hub.entries(forSession: "s1").contains(.userAnswered(question: "q1", answers: ["A"])))
     XCTAssertFalse(hub.sessionSnapshot(id: "s1")?.waits.contains(.user("q1")) ?? true)
     XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.state, .working)
-    XCTAssertEqual(hub.inquiries.map(\.id), ["p1"])
+    XCTAssertEqual(hub.inquiries.map(\.id), [ids[1]])
 
     XCTAssertEqual(try store.loadInputHistory(cwd: hub.cwd).count, 1)
 
-    try hub.answer(inquiryId: "p1", with: .permission(optionId: "allow"))
+    try hub.answer(inquiryId: ids[1], with: .permission(optionId: "allow"))
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)
   }
 
@@ -205,7 +208,7 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.skills["greet"] = .init(
       name: "greet", directory: "/skills/greet", body: "!say from-skill")
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
 
     let hub = try Support.awaitMain {
       try await registry.openNew(Support.makeOptions(kind: .claude, contextProvider: provider))
@@ -233,7 +236,7 @@ extension HarnessEngineTests {
     hub.consumeUnreadCompletion()
     XCTAssertFalse(hub.hasUnreadCompletion)
 
-    let spawnLine = try Support.toolLine("Agent", ["role": "worker", "prompt": "!say child-ok"])
+    let spawnLine = try Support.toolLine("Agent", ["agent": "worker", "prompt": "!say child-ok"])
     hub.submitHuman("!permission gate-root\n\(spawnLine)")
     let gate = try Support.waitForPermission(in: hub, title: "gate-root", sessionId: "s1")
     hub.submitHuman("!say queued-after")
@@ -353,7 +356,7 @@ extension HarnessEngineTests {
              "options": [{"label": "A", "description": "d"}], "multiSelect": False}
         res = call_mcp(mcp_sock, [
           {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-           "params": {"name": "Agent", "arguments": {"role": "worker", "prompt": "!say never"}}},
+           "params": {"name": "Agent", "arguments": {"agent": "worker", "prompt": "!say never"}}},
           {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
            "params": {"name": "AskUserQuestion", "arguments": {"questions": [q]}}}])
         atomic_write(outcome_path, json.dumps({"agent": res[0], "ask": res[1]}))

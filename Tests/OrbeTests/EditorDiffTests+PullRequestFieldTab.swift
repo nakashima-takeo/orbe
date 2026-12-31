@@ -18,7 +18,7 @@ extension EditorDiffTests {
         ])
     ]
     let opened = try commentedTab(remote)
-    let editor = opened.tab.group.editor
+    let editor = opened.tab.faces.editor
     let surface = try engine(opened.diff.newSurface)
     let window = try XCTUnwrap(surface.placed.view.window)
     let zone = try XCTUnwrap(opened.diff.comments?.zone(thread: "T"))

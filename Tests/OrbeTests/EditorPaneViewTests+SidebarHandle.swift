@@ -7,12 +7,12 @@ import XCTest
 extension EditorPaneViewTests {
   func testDoubleClickingTheHandleResetsTheWidth() throws {
     let state = EditorSidebarState(width: 400)
-    let tab = WorkspaceTab.alone(
+    let tab = LoneTab(
       cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    tab.group.view.configure(
+    tab.faces.view.configure(
       translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),
       fontResolver: ChromeFontResolver(), sidebar: state)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let window = hostEditor(tab, width: 900)
     let handle = pane.sidebarHandle
 
@@ -26,15 +26,15 @@ extension EditorPaneViewTests {
     handle.mouseUp(with: .mouse(.leftMouseUp, at: panePoint(pane, 450), in: window))
     pumpMain(
       until: {
-        tab.group.view.layoutSubtreeIfNeeded()
+        tab.faces.view.layoutSubtreeIfNeeded()
         return pane.bodyRect.minX == 264 + 1
       }, "面も標準の幅で置き直す")
   }
 
   func testTheHandleHighlightsWhileHoveredOrGrabbed() throws {
-    let tab = WorkspaceTab.alone(
+    let tab = LoneTab(
       cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let window = hostEditor(tab, width: 900)
     let handle = pane.sidebarHandle
     let at = panePoint(pane, 264)
@@ -56,7 +56,7 @@ extension EditorPaneViewTests {
     func settled(hidden: Bool, _ message: String) {
       pumpMain(
         until: {
-          tab.group.view.layoutSubtreeIfNeeded()
+          tab.faces.view.layoutSubtreeIfNeeded()
           return handle.isHidden == hidden
         }, message)
     }
@@ -68,9 +68,9 @@ extension EditorPaneViewTests {
   }
 
   func testARightClickOnTheHandleDoesNotReachWhatIsBehindIt() throws {
-    let tab = WorkspaceTab.alone(
+    let tab = LoneTab(
       cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let window = hostEditor(tab, width: 900)
     placeOffscreen(window)
     let behind = try countRightClicks(behind: pane.sidebarHandle)

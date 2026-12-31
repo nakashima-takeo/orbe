@@ -8,26 +8,26 @@ import XCTest
 @MainActor
 final class EditorPaneViewOpenFilesTests: OrbeTestCase {
   struct Hosted {
-    let tab: WorkspaceTab
+    let tab: LoneTab
     let window: OrbeWindowFake
-    var pane: EditorPaneView { tab.group.view.editor }
-    var session: EditorSession { tab.group.editor }
+    var pane: EditorPaneView { tab.faces.view.editor }
+    var session: EditorSession { tab.faces.editor }
     var itemList: EditorItemList { pane.itemList }
   }
 
   func host(_ names: [String] = ["a.txt", "b.txt", "c.txt"]) throws -> Hosted {
     let dir = TestScratch.caseDir
-    let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = LoneTab(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let window = try XCTUnwrap(hostEditor(tab, width: 1000, height: 600) as? OrbeWindowFake)
     for name in names {
       let url = dir.appendingPathComponent(name)
       try FileManager.default.createDirectory(
         at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
       try Data(name.utf8).write(to: url)
-      try tab.group.editor.open(url, as: .pinned)
+      try tab.faces.editor.open(url, as: .pinned)
     }
-    tab.group.editor.selectScreen(.files)
-    if let document = tab.group.editor.activeDocument {
+    tab.faces.editor.selectScreen(.files)
+    if let document = tab.faces.editor.activeDocument {
       window.makeFirstResponder(document.surface.placeView)
     }
     return Hosted(tab: tab, window: window)
@@ -218,11 +218,11 @@ final class EditorPaneViewOpenFilesTests: OrbeTestCase {
     let home = try TempGitRepo(name: "orbe-open-files-home")
     let repo = try TempGitRepo(name: "orbe-open-files-other")
     try repo.write("n.txt", "n\n")
-    let tab = WorkspaceTab.alone(cwd: home.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = LoneTab(cwd: home.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     hostEditor(tab, width: 1000, height: 600)
-    try tab.group.editor.open(repo.url("n.txt"), as: .pinned)
-    tab.group.editor.selectScreen(.files)
-    let pane = tab.group.view.editor
+    try tab.faces.editor.open(repo.url("n.txt"), as: .pinned)
+    tab.faces.editor.selectScreen(.files)
+    let pane = tab.faces.view.editor
     pane.toggleItemList()
     func badge() -> GitStatus.Badge? {
       guard case .file(let file) = pane.itemList.content?.rows.row(at: 1) else { return nil }
@@ -249,7 +249,7 @@ final class EditorPaneViewOpenFilesTests: OrbeTestCase {
 
     hosted.pane.switchScreen(.files)
     let outsider = NSTextField(frame: NSRect(x: 0, y: 0, width: 50, height: 20))
-    hosted.tab.group.view.addSubview(outsider)
+    hosted.tab.faces.view.addSubview(outsider)
     XCTAssertTrue(hosted.window.makeFirstResponder(outsider))
     XCTAssertFalse(hosted.pane.performKeyEquivalent(with: commandP), "面の外のフォーカスには効かない")
     XCTAssertFalse(hosted.itemList.isOpen)

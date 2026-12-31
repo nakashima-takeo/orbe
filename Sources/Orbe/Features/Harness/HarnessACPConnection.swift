@@ -3,12 +3,18 @@ import Foundation
 final class HarnessACPConnection: @unchecked Sendable {
   struct PendingRPC {
     let method: String
-    let continuation: CheckedContinuation<HarnessJSONValue, Error>
+    let complete: (Result<HarnessJSONValue, Error>) -> Void
   }
 
   struct PendingPermission {
     let token: UInt64
+    let toolCallId: String
     var task: Task<Void, Never>?
+  }
+
+  struct WaitingSteer {
+    let text: String
+    let onOutcome: (HarnessACPSteerOutcome) -> Void
   }
 
   let ioQueue: DispatchQueue
@@ -17,6 +23,7 @@ final class HarnessACPConnection: @unchecked Sendable {
   let process: HarnessProcess
   let kind: HarnessAgentKind
   let cwd: String
+  let startedAt: ContinuousClock.Instant
   private(set) var info = HarnessACPConnectionInfo(
     name: "",
     version: "",
@@ -30,6 +37,8 @@ final class HarnessACPConnection: @unchecked Sendable {
 
   var nextRequestId: Int64 = 1
   var pendingRPC: [Int64: PendingRPC] = [:]
+  var turnLedger = HarnessACPTurnLedger()
+  var waitingSteer: WaitingSteer?
   var cancelledRequestIds: Set<Int64> = []
   var lastQuotaStatus: HarnessACPQuotaStatus?
   var initialRateLimits: [String: HarnessACPClaudeRateLimit]? = [:]
@@ -37,6 +46,7 @@ final class HarnessACPConnection: @unchecked Sendable {
   var nextPermissionToken: UInt64 = 1
   var configOptions: [HarnessACPConfigOption] = []
   var availableCommands: [HarnessACPAvailableCommand]?
+  var turnContextPosition = HarnessTurnContextPosition()
   var lastKnownModeOption: HarnessACPConfigOption?
   var confirmedApprovalModeState: String?
   var exited = false
@@ -49,7 +59,8 @@ final class HarnessACPConnection: @unchecked Sendable {
     deliveryQueue: DispatchQueue,
     events: HarnessACPEvents,
     process: HarnessProcess,
-    options: HarnessACPStartOptions
+    options: HarnessACPStartOptions,
+    startedAt: ContinuousClock.Instant
   ) {
     self.ioQueue = ioQueue
     self.deliveryQueue = deliveryQueue
@@ -57,6 +68,7 @@ final class HarnessACPConnection: @unchecked Sendable {
     self.process = process
     self.kind = options.kind
     self.cwd = options.cwd
+    self.startedAt = startedAt
   }
 
   static func start(
@@ -77,13 +89,15 @@ final class HarnessACPConnection: @unchecked Sendable {
         options.processRecorder?.environment ?? [:]
       ) { $1 }
     )
+    let startedAt = ContinuousClock.now
     let process = try HarnessProcess.launch(spec, queue: ioQueue)
     let conn = HarnessACPConnection(
       ioQueue: ioQueue,
       deliveryQueue: delivery,
       events: events,
       process: process,
-      options: options
+      options: options,
+      startedAt: startedAt
     )
     process.start(
       onLine: { [weak conn] line in conn?.handleLine(line) },
@@ -124,13 +138,10 @@ final class HarnessACPConnection: @unchecked Sendable {
   }
 
   nonisolated(nonsending) func prompt(_ text: String) async throws -> HarnessACPStopReason {
+    ioQueue.sync { turnContextPosition = HarnessTurnContextPosition() }
     let result = try await sendRequest(
-      method: "session/prompt",
-      params: [
-        "sessionId": .string(sessionId),
-        "prompt": .array([.object(["type": .string("text"), "text": .string(text)])]),
-      ]
-    )
+      method: "session/prompt", params: promptParams(text),
+      onWrite: { [self] id in turnLedger.beginTurn(requestId: id) })
     return try HarnessACPDecode.stopReason(result)
   }
 
@@ -164,6 +175,7 @@ final class HarnessACPConnection: @unchecked Sendable {
     ioQueue.async { [self] in
       guard !closing, !exited else { return }
       sendNotification(method: "session/cancel", params: ["sessionId": .string(sessionId)])
+      cancelSteering()
       for id in Array(pendingPermissions.keys) {
         cancelPermission(id: id, replyCancelled: true)
       }
@@ -207,7 +219,7 @@ final class HarnessACPConnection: @unchecked Sendable {
       params: [
         "protocolVersion": .int(1),
         "clientInfo": .object(["name": .string("orbe"), "version": .string("0.1.0")]),
-        "clientCapabilities": .object([:]),
+        "clientCapabilities": .object(["session": .object(["cursors": .object([:])])]),
       ]
     )
     let initResult = try HarnessACPDecode.initializeResult(
@@ -243,9 +255,11 @@ final class HarnessACPConnection: @unchecked Sendable {
       approvalPolicyDowngrade: approvalPolicyDowngrade,
       desiredEffort: desiredEffort,
       supportsQuota: initResult.supportsQuota,
+      steeringMethod: initResult.supportsSteeringRequest
+        ? .steeringRequest : options.kind.undeclaredSteeringMethod,
       excludedHTTPMCPServers: excludedHTTP
     )
-    try markEstablished()
+    try markEstablished(options.effortRule)
   }
 
   private func applyInitialModel(
@@ -285,7 +299,7 @@ final class HarnessACPConnection: @unchecked Sendable {
             reason: .rejected(detail)
           )
         case .executableNotFound, .spawnFailed, .unsupportedProtocolVersion,
-          .unsupportedCapability, .invalidResponse, .approvalModeUnavailable,
+          .unsupportedCapability, .invalidResponse, .effortUnavailable, .approvalModeUnavailable,
           .processExited, .connectionClosed:
           throw acpError
         }
@@ -293,17 +307,20 @@ final class HarnessACPConnection: @unchecked Sendable {
     }
   }
 
-  private func markEstablished() throws {
+  private func markEstablished(_ effortRule: HarnessEffortRule) throws {
     try ioQueue.sync {
       if exited, let reason = exitReason {
         throw HarnessACPError.processExited(reason)
       }
       if closing { throw HarnessACPError.connectionClosed }
       if Task.isCancelled { throw CancellationError() }
+      try HarnessReportedConfig(configOptions).requireChoice(of: effortRule)
       established = true
     }
   }
+}
 
+extension HarnessACPConnection {
   private static func modelOption(
     from options: [HarnessACPConfigOption]
   ) -> HarnessACPConfigOption? {

@@ -41,7 +41,7 @@ final class RenderedRecoveryTests: OrbeTestCase {
     let hosted = try hostRendered { RenderedView(root: $0, memoryLimit: 200 << 20) }
     let document = try hosted.show(try caseFile("a.md", "段落\n"))
     let renderer = try rendererID(of: hosted.view)
-    hosted.tab.group.view.show(.tab, animated: false)
+    hosted.tab.faces.view.show(.tab, animated: false)
     XCTAssertFalse(hosted.view.isVisible, "前提: 本体が隠れている")
 
     let web = try XCTUnwrap(hosted.view.responder as? WKWebView)
@@ -51,7 +51,7 @@ final class RenderedRecoveryTests: OrbeTestCase {
     waitUntilEnded(renderer)
     pumpMain(until: { hosted.pane.rendered?.isShown == false }, "文書が面を返す")
 
-    hosted.tab.group.view.show(.editor, animated: false)
+    hosted.tab.faces.view.show(.editor, animated: false)
     hosted.waitShown()
     XCTAssertEqual(hosted.session.form(of: document.url), .rendered)
   }

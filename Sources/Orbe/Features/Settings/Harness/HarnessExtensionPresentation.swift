@@ -16,7 +16,7 @@ struct HarnessExtensionPreviewSection<Item: Equatable>: Equatable {
 }
 
 struct HarnessExtensionDiagnosticItem: Equatable {
-  let isError: Bool
+  let severity: HarnessDiagnosticSeverity
   let message: HarnessExtensionText
   let location: HarnessExtensionText?
   let line: Int?
@@ -38,8 +38,8 @@ struct HarnessExtensionMCPItem: Equatable {
   let target: HarnessExtensionText?
   let pairs: HarnessExtensionPreviewSection<HarnessExtensionPair>
   let pairsAreHeaders: Bool
-  let isInvalid: Bool
-  let isConflicted: Bool
+  let validity: HarnessExtensionValidity
+  let connectedName: HarnessExtensionText?
   let diagnostics: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
   var badges: [HarnessExtensionBadge] = []
   var isInactive = false
@@ -56,6 +56,7 @@ struct HarnessExtensionHookItem: Equatable {
 
 struct HarnessExtensionDocumentItem: Equatable {
   let name: HarnessExtensionText
+  let location: HarnessExtensionText?
   let description: HarnessExtensionText?
   let body: HarnessExtensionText?
   let rawBody: String?
@@ -67,7 +68,7 @@ struct HarnessExtensionDocumentItem: Equatable {
 
 struct HarnessExtensionPackageItems: Equatable {
   var skills = HarnessExtensionPreviewSection<HarnessExtensionDocumentItem>()
-  var roles = HarnessExtensionPreviewSection<HarnessExtensionDocumentItem>()
+  var agents = HarnessExtensionPreviewSection<HarnessExtensionDocumentItem>()
   var mcpServers = HarnessExtensionPreviewSection<HarnessExtensionMCPItem>()
   var hooks = HarnessExtensionPreviewSection<HarnessExtensionHookItem>()
   var diagnostics = HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>()
@@ -75,7 +76,7 @@ struct HarnessExtensionPackageItems: Equatable {
   var hooksNote: String?
 
   var isEmpty: Bool {
-    skills.isEmpty && roles.isEmpty && mcpServers.isEmpty && hooks.isEmpty
+    skills.isEmpty && agents.isEmpty && mcpServers.isEmpty && hooks.isEmpty
   }
 }
 
@@ -191,16 +192,19 @@ struct HarnessExtensionPreviewBuilder {
     _ diagnostic: HarnessExtensionDiagnostic, path: String?
   ) -> HarnessExtensionDiagnosticItem {
     HarnessExtensionDiagnosticItem(
-      isError: diagnostic.severity == .error,
+      severity: diagnostic.severity,
       message: text(diagnostic.message, .description),
       location: optionalText(path.map(HarnessSettingsContext.abbreviateHomePath), .identifier),
       line: diagnostic.line)
   }
 
   mutating func mcpServer(
-    _ server: HarnessExtensionMCPServer, isConflicted: Bool
+    _ entry: HarnessExtensionMCPServerEntry
   ) -> HarnessExtensionMCPItem {
+    let server = entry.server
     let name = text(server.name, .identifier)
+    let connectedName = optionalText(
+      entry.connectedName == server.name ? nil : entry.connectedName, .identifier)
     let diagnostics = diagnostics(server.diagnostics)
     switch server.transport {
     case .stdio(let command, let args, let env):
@@ -208,19 +212,19 @@ struct HarnessExtensionPreviewBuilder {
         name: name, transport: "stdio",
         target: text(Self.commandLine(command, args: args), .command),
         pairs: pairs(env.map { ($0.name, $0.value) }), pairsAreHeaders: false,
-        isInvalid: server.validity == .invalid, isConflicted: isConflicted,
+        validity: server.validity, connectedName: connectedName,
         diagnostics: diagnostics)
     case .http(let url, let headers):
       return HarnessExtensionMCPItem(
         name: name, transport: "HTTP", target: text(url, .command),
         pairs: pairs(headers.map { ($0.name, $0.value) }), pairsAreHeaders: true,
-        isInvalid: server.validity == .invalid, isConflicted: isConflicted,
+        validity: server.validity, connectedName: connectedName,
         diagnostics: diagnostics)
     case nil:
       return HarnessExtensionMCPItem(
         name: name, transport: nil, target: nil, pairs: HarnessExtensionPreviewSection(),
         pairsAreHeaders: false,
-        isInvalid: true, isConflicted: isConflicted, diagnostics: diagnostics)
+        validity: server.validity, connectedName: connectedName, diagnostics: diagnostics)
     }
   }
 
@@ -231,32 +235,33 @@ struct HarnessExtensionPreviewBuilder {
       isInvalid: handler.validity == .invalid, diagnostics: diagnostics(handler.diagnostics))
   }
 
-  mutating func role(_ role: HarnessExtensionRole) -> HarnessExtensionDocumentItem {
+  mutating func agent(_ agent: HarnessExtensionAgent) -> HarnessExtensionDocumentItem {
     HarnessExtensionDocumentItem(
-      name: text(role.name.rawValue, .identifier),
-      description: optionalText(role.description, .description),
-      body: optionalText(role.instructions, .body), rawBody: role.instructions,
-      isInvalid: role.validity == .invalid, diagnostics: diagnostics(role.diagnostics))
+      name: text(agent.name.rawValue, .identifier),
+      location: text(agent.relativePath, .identifier),
+      description: optionalText(agent.description, .description),
+      body: optionalText(agent.instructions, .body), rawBody: agent.instructions,
+      isInvalid: agent.validity == .invalid, diagnostics: diagnostics(agent.diagnostics))
   }
 
   mutating func skill(_ skill: HarnessExtensionSkill) -> HarnessExtensionDocumentItem {
     HarnessExtensionDocumentItem(
       name: text(skill.name.rawValue, .identifier),
+      location: text(skill.relativePath, .identifier),
       description: optionalText(skill.description, .description),
       body: optionalText(skill.body, .body), rawBody: skill.body,
       isInvalid: skill.validity == .invalid, diagnostics: diagnostics(skill.diagnostics))
   }
 
   mutating func package(
-    _ package: HarnessExtensionPackage, conflictedServers: Set<String>
+    _ package: HarnessExtensionPackage, mcpServers: [HarnessExtensionMCPServerEntry]
   ) -> HarnessExtensionPackageItems {
-    HarnessExtensionPackageItems(
-      skills: section(package.skills) { $0.skill($1) },
-      roles: section(package.roles) { $0.role($1) },
-      mcpServers: section(package.mcpServers) {
-        $0.mcpServer($1, isConflicted: conflictedServers.contains($1.name))
-      },
-      hooks: section(package.hooks) { $0.hook($1) },
+    let mcpServers = section(mcpServers) { $0.mcpServer($1) }
+    let hooks = section(package.hooks) { $0.hook($1) }
+    let agents = groupedSection(package.agentGroups) { $0.agent($1) }
+    let skills = groupedSection(package.skillGroups) { $0.skill($1) }
+    return HarnessExtensionPackageItems(
+      skills: skills, agents: agents, mcpServers: mcpServers, hooks: hooks,
       diagnostics: layerDiagnostics(package.diagnostics),
       incomplete: package.incomplete)
   }
@@ -334,5 +339,33 @@ struct HarnessExtensionPreviewBuilder {
       escaped.append(scalar)
     }
     return "\"\(String(escaped))\""
+  }
+}
+
+extension HarnessExtensionPackage {
+  var skillGroups: [[HarnessExtensionSkill]] {
+    Dictionary(grouping: skills, by: \.name.rawValue).values.sorted {
+      $0[0].name < $1[0].name
+    }
+  }
+
+  var agentGroups: [[HarnessExtensionAgent]] {
+    Dictionary(grouping: agents, by: \.name.rawValue).values.sorted {
+      $0[0].name < $1[0].name
+    }
+  }
+}
+
+extension HarnessExtensionStandaloneView {
+  var skillGroups: [[HarnessExtensionSkillEntry]] {
+    Dictionary(grouping: skills, by: \.skill.name.rawValue).values.sorted {
+      $0[0].skill.name < $1[0].skill.name
+    }
+  }
+
+  var agentGroups: [[HarnessExtensionAgentEntry]] {
+    Dictionary(grouping: agents, by: \.agent.name.rawValue).values.sorted {
+      $0[0].agent.name < $1[0].agent.name
+    }
   }
 }

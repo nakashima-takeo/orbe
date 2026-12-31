@@ -185,49 +185,6 @@ final class HarnessConversationStore {
     }
   }
 
-  func listConversations(
-    workspaceId: UUID? = nil,
-    workspaceRootPath: String? = nil,
-    cwd: String? = nil,
-    restorableOnly: Bool = false
-  ) throws -> [HarnessConversationSummary] {
-    do {
-      return try read {
-        try $0.listConversations(
-          workspaceId: workspaceId,
-          workspaceRootPath: workspaceRootPath,
-          cwd: cwd,
-          restorableOnly: restorableOnly
-        )
-      }
-    } catch {
-      faultIfBroken(error)
-      throw mapError(error)
-    }
-  }
-
-  func readOnlyCanonicalCwd(for conversationId: String) -> String? {
-    guard let canonical = HarnessConversationPersistence.canonicalUUIDString(conversationId) else {
-      return nil
-    }
-    return try? read(canonical) { try $0.readOnlyCanonicalCwd(for: canonical) }
-  }
-
-  func loadConversation(id: String) throws -> HarnessSavedConversation {
-    guard let canonical = HarnessConversationPersistence.canonicalUUIDString(id) else {
-      throw HarnessStoreError.invalidConversationId(id)
-    }
-    do {
-      guard let saved = try read(canonical, { try $0.loadConversation(id: canonical) }) else {
-        throw HarnessStoreError.conversationNotFound(canonical)
-      }
-      return saved
-    } catch {
-      faultIfBroken(error)
-      throw mapError(error)
-    }
-  }
-
   @discardableResult
   func appendInputHistory(cwd: String, text: String, at: Date = Date()) -> Bool {
     guard let database else { return false }
@@ -329,6 +286,9 @@ extension HarnessConversationStore {
         approvalPolicy: batch.approvalPolicy, origin: batch.origin
       ))
     if batch.clearClosure { try database.markOpened(id: canonicalId) }
+    for sessionId in batch.removedSessionIds {
+      try database.deleteSession(conversationId: canonicalId, sessionId: sessionId)
+    }
     for session in orderedSessions {
       try writeSessionSyncItem(
         session, conversationId: canonicalId, updatedAt: batch.updatedAt, into: database)
@@ -344,7 +304,7 @@ extension HarnessConversationStore {
     try database.upsertSession(
       .init(
         conversationId: conversationId, id: session.id, seq: session.seq, kind: session.kind,
-        parentId: session.parentId, role: session.role, roleSource: session.roleSource,
+        parentId: session.parentId, agent: session.agent, agentSource: session.agentSource,
         model: session.model, effort: session.effort, agentSessionId: session.agentSessionId,
         autoFallbackDisabled: session.autoFallbackDisabled
       ))
@@ -356,6 +316,10 @@ extension HarnessConversationStore {
       else {
         throw HarnessStoreError.invalidSyncBatch("子セッション \(session.id) の seq が親以下です。")
       }
+    }
+    if session.discardsFollowingEntries {
+      try database.deleteEntries(
+        conversationId: conversationId, sessionId: session.id, from: session.startSeq)
     }
     let nextSeq = try database.nextEntrySeq(conversationId: conversationId, sessionId: session.id)
     guard session.startSeq == nextSeq else {
@@ -380,7 +344,7 @@ extension HarnessConversationStore {
         session.seq >= 1, !session.agentSessionId.isEmpty,
         (session.id == "s1") == (session.parentId == nil),
         session.parentId != session.id, session.startSeq >= 0,
-        (session.role == nil) == (session.roleSource == nil), session.role?.isEmpty != true
+        (session.agent == nil) == (session.agentSource == nil), session.agent?.isEmpty != true
       else {
         throw HarnessStoreError.invalidSyncBatch("セッション定義が不正です: \(session.id)")
       }

@@ -18,7 +18,7 @@ extension HarnessStreamModel {
   }
 
   func openApprovalPolicyPalette() {
-    guard canCompose, !hasActiveInquiry else { return }
+    guard acceptsConversationControls else { return }
     actions.onOpenApprovalPolicyPalette()
   }
 
@@ -37,7 +37,8 @@ extension HarnessStreamModel {
     approvalPolicy: HarnessApprovalPolicy? = nil,
     isApprovalPolicySwitching: Bool = false,
     hasUnappliedStrictApprovalDowngrade: Bool = false,
-    queuedHumanInputs: [String] = []
+    queuedHumanInputs: [HarnessQueuedInput] = [],
+    refusesSteering: Bool = false
   ) {
     guard var source = previewSource else { return }
     source.isLiveOverride = isLive
@@ -48,6 +49,7 @@ extension HarnessStreamModel {
     source.isApprovalPolicySwitching = isApprovalPolicySwitching
     source.hasUnappliedStrictApprovalDowngrade = hasUnappliedStrictApprovalDowngrade
     source.queuedHumanInputs = queuedHumanInputs
+    source.refusesSteering = refusesSteering
     previewSource = source
     syncRuntimeSnapshot()
   }

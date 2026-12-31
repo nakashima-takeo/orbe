@@ -22,13 +22,13 @@ extension HarnessAutoFallbackEngineTests {
     }
 
     let askParent = try Support.toolLine("AskParent", ["question": "確認"])
-    hub.submitHuman(try Support.toolLine("Agent", ["role": "worker", "prompt": askParent]))
+    hub.submitHuman(try Support.toolLine("Agent", ["agent": "worker", "prompt": askParent]))
     pumpMain(
       until: { hub.sessionSnapshot(id: "s2")?.state == .waitingParent && !hub.hasRunningTurn },
       timeout: Support.timeout, "子 s2 が親待ちで静止する")
 
     useGated.set(true)
-    hub.submitHuman(try Support.toolLine("Agent", ["role": "gated", "prompt": "ok"]))
+    hub.submitHuman(try Support.toolLine("Agent", ["agent": "gated", "prompt": "ok"]))
     pumpMain(
       until: {
         FileManager.default.fileExists(atPath: termFlag)
@@ -78,8 +78,8 @@ extension HarnessAutoFallbackEngineTests {
       named: "cont_closing_gate.py", termFlag: termFlag, allowExit: allowExit,
       holdInitializeUntil: holdInit)
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "gated", source: .user)))
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "gated", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
     let longKill = HarnessProcess.Timing(killGrace: 30, drainGrace: 0.2, exitWaitGrace: 1)
     return try Support.awaitMain {
       try await HarnessHub.start(

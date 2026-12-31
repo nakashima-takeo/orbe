@@ -169,11 +169,15 @@ extension RowListTests {
         "つまみ",
         { hosted in
           let thumb = hosted.rows.scrollbar
-          let grab = thumb.convert(NSPoint(x: thumb.bounds.midX, y: thumb.bounds.midY), to: nil)
+          let height = hosted.list.frame.height
+          let grab = thumb.centerInWindow
+          let horizontal = NSPoint(x: grab.x - 8, y: grab.y)
+          let down = NSPoint(x: horizontal.x, y: horizontal.y - 8)
           thumb.mouseDown(with: .mouse(.leftMouseDown, at: grab, in: hosted.window))
-          thumb.mouseDragged(
-            with: .mouse(
-              .leftMouseDragged, at: NSPoint(x: grab.x, y: grab.y - 8), in: hosted.window))
+          thumb.mouseDragged(with: .mouse(.leftMouseDragged, at: horizontal, in: hosted.window))
+          XCTAssertEqual(hosted.list.frame.height, height, "水平方向のドラッグでは一時的な空きを維持")
+          thumb.mouseDragged(with: .mouse(.leftMouseDragged, at: down, in: hosted.window))
+          thumb.mouseUp(with: .mouse(.leftMouseUp, at: down, in: hosted.window))
         }
       ),
       (
@@ -239,7 +243,7 @@ extension RowListTests {
     XCTAssertEqual(list.frame.height, 9 * rowHeight + rowHeight, "版進行で一時の空きを外す")
   }
 
-  private func hostWithABottomGap() -> Hosted {
+  func hostWithABottomGap() -> Hosted {
     let hosted = host(rowCount: 10)
     let list = hosted.list
     scroll(hosted, by: 120)

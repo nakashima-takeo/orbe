@@ -89,20 +89,20 @@ private final class HarnessTextZoomStage {
     window.isKey = true
     tabs = try [false, true].map { isSecond in
       let opened = try XCTUnwrap(
-        controller.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: !isSecond))
-      let tab = try XCTUnwrap(controller.controlResolveTab(opened.tabId))
+        controller.session.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: !isSecond))
+      let tab = try XCTUnwrap(controller.session.controlResolveTab(opened.tabId))
       tab.harnessBody?.cancelResumeTask()
       return tab
     }
   }
 
   func tearDown() {
-    controller.finalizeHarnessForTermination()
+    controller.session.finalizeHarnessForTermination()
     window.contentView = nil
     settle(0.02)
   }
 
-  var stream: HarnessStreamModel { tabs[shownTab].harnessBody!.hostView.streamModel! }
+  var stream: HarnessStreamModel { controller.harnessHost(of: tabs[shownTab])!.streamModel! }
   var percent: Int { controller.harnessTextZoom.percent }
 
   func showConversations() {
@@ -121,7 +121,7 @@ private final class HarnessTextZoomStage {
   }
 
   func select(tab index: Int) {
-    controller.select(.tab(tabs[index]))
+    controller.session.select(.tab(tabs[index]))
     shownTab = index
     settle()
   }
@@ -189,7 +189,7 @@ private final class HarnessTextZoomStage {
   }
 
   private func focusComposer() {
-    tabs[shownTab].harnessBody?.hostView.focus(in: window)
+    controller.harnessHost(of: tabs[shownTab])?.focus(in: window)
     settle(0.1)
   }
 }

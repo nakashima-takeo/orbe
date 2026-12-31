@@ -14,19 +14,19 @@ extension HarnessTerminationAndCloseGateTests {
         ["kept", "target"].map {
           WorkspaceState(name: $0, rootPath: repo.root, activeTab: 0, tabs: [])
         })
-      defer { wc.finalizeHarnessForTermination() }
+      defer { wc.session.finalizeHarnessForTermination() }
       let index = try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "target" })
       let target = wc.workspaces[index].id
       var removed: [UUID] = []
-      wc.onWorkspaceRemoved = { removed.append($0) }
-      wc.jobsToConfirm = { $0 == target ? jobs : HarnessCloseGate.WorkspaceJobs() }
+      wc.session.onWorkspaceRemoved = { removed.append($0) }
+      wc.session.jobsToConfirm = { $0 == target ? jobs : HarnessCloseGate.WorkspaceJobs() }
 
-      wc.closeWorkspace(index, origin: .gesture)
+      wc.closeWorkspace(index)
       wc.window.endSheet(
         try XCTUnwrap(wc.window.attachedSheet, "\(jobs)"), returnCode: .alertSecondButtonReturn)
       XCTAssertEqual(removed, [], "取り消すと、ジョブを消さない: \(jobs)")
 
-      wc.closeWorkspace(index, origin: .gesture)
+      wc.closeWorkspace(index)
       wc.window.endSheet(
         try XCTUnwrap(wc.window.attachedSheet, "\(jobs)"), returnCode: .alertFirstButtonReturn)
       XCTAssertEqual(removed, [target], "\(jobs)")
@@ -38,7 +38,7 @@ extension HarnessTerminationAndCloseGateTests {
       ["target", "kept"].map {
         WorkspaceState(name: $0, rootPath: repo.root, activeTab: 0, tabs: [])
       }, active: 1)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let index = try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "target" })
     let target = wc.workspaces[index].id
     let before = launchJobRunner(wc)
@@ -53,7 +53,7 @@ extension HarnessTerminationAndCloseGateTests {
     nextTurn()
     let runner = launchJobRunner(wc)
     defer { runner.close() }
-    wc.connectJobs(runner)
+    wc.session.connectJobs(runner)
 
     XCTAssertEqual(runner.phase, .preparing, "前提: ジョブの数がまだ分からない")
     try wc.requestWorkspaceCloseFromPalette("target")
@@ -74,14 +74,14 @@ extension HarnessTerminationAndCloseGateTests {
       ["main", "target", "other"].map {
         WorkspaceState(name: $0, rootPath: repo.root, activeTab: 0, tabs: [])
       })
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let target = wc.workspaces[1].id
-    wc.jobsToConfirm = { _ in .init(registered: 1) }
+    wc.session.jobsToConfirm = { _ in .init(registered: 1) }
     wc.showWorkspacePalette()
     try wc.requestWorkspaceCloseFromPalette("target")
     let sheet = try XCTUnwrap(wc.window.attachedSheet)
 
-    _ = try wc.controlRemoveWorkspace(workspaceId: target).get()
+    _ = try wc.session.controlRemoveWorkspace(workspaceId: target).get()
     nextTurn()
     let render = try XCTUnwrap(wc.model.workspacePalette?.render)
     XCTAssertNil(render.breadcrumb)
@@ -99,13 +99,13 @@ extension HarnessTerminationAndCloseGateTests {
       ["kept", "target"].map {
         WorkspaceState(name: $0, rootPath: repo.root, activeTab: 0, tabs: [])
       })
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     JobRunnerTests.useFakeCLIs(in: wc.harnessRuntime)
     let index = try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "target" })
     let target = wc.workspaces[index].id
     let runner = launchJobRunner(wc)
     defer { runner.close() }
-    wc.connectJobs(runner)
+    wc.session.connectJobs(runner)
     pumpMain(until: { runner.phase == .ready }, "前提: ジョブを操作できる")
     _ = try runner.setJob(
       JobStoreTests.define("job", steps: [JobRunnerTests.agent("a", "!permission deploy")]),
@@ -121,24 +121,74 @@ extension HarnessTerminationAndCloseGateTests {
     }
     pumpMain(until: isSaved, "前提: 会話が保存されている")
 
-    let delegate = AppDelegate()
+    let delegate = AppDelegate.failingOnConfirmation()
     var asked: [[HarnessCloseGate.BusyKind]] = []
-    delegate.hasTerminalProcessForQuit = { false }
     delegate.confirmBusy = { kinds, _ in
       asked.append(kinds)
       return false
     }
-    XCTAssertEqual(
-      delegate.handleShouldTerminate(windowController: wc, jobRunner: runner), .terminateCancel)
-    XCTAssertEqual(asked, [[.job]])
+    for reason in [QuitReason.quit, .update] {
+      XCTAssertEqual(
+        delegate.handleShouldTerminate(for: reason, windowController: wc, jobRunner: runner),
+        .terminateCancel)
+    }
+    XCTAssertEqual(asked, [[.job], [.job]])
 
-    wc.closeWorkspace(index, origin: .gesture)
+    wc.closeWorkspace(index)
     wc.window.endSheet(
       try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertFirstButtonReturn)
 
     XCTAssertTrue(HarnessTestSupport.waitForProcessExit(process), "CLI のプロセスが残っている")
     pumpMain(until: { !isSaved() }, timeout: Support.timeout, "会話の記録が残っている")
     XCTAssertFalse(wc.harnessHubRegistry.hasAnyLiveEntries)
+  }
+
+  func testQuittingKeepsTheTabOfAConversationAwaitingItsRun() throws {
+    try Support.stageBundledOrbeMcp()
+    let wc = try restoreWorkspaces([
+      WorkspaceState(
+        name: "main", rootPath: repo.root, activeTab: 0, tabs: [.terminal(cwd: repo.root)])
+    ])
+    defer { wc.session.finalizeHarnessForTermination() }
+    JobRunnerTests.useFakeCLIs(in: wc.harnessRuntime)
+    let runner = launchJobRunner(wc)
+    defer { runner.close() }
+    wc.session.connectJobs(runner)
+    pumpMain(until: { runner.phase == .ready }, "前提: ジョブを操作できる")
+    let gate = try CommandGate()
+    _ = try runner.setJob(
+      JobStoreTests.define(
+        "job",
+        steps: [
+          JobRunnerTests.agent("a", "!say 1"),
+          JobRunnerTests.shell("wait", gate.wait, ["dependsOn": ["a"]]),
+        ]),
+      in: wc.current.id, basedOn: nil)
+    let run = try runner.start(JobKey(workspace: wc.current.id, id: "job"), params: [:])
+    pumpMain(
+      until: { runner.runs[run]?.steps["wait"]?.status == .running }, timeout: Support.timeout,
+      "前提: 後のステップが動いている")
+    let opened = try XCTUnwrap(wc.session.openFirst(of: runner.conversationsToOpen(of: run)))
+    XCTAssertEqual(opened.tab.harnessBody?.isAwaitingJob, true, "前提: 実行の終わりを待っている")
+    wc.session.select(0)
+    XCTAssertFalse(wc.activeTab === opened.tab, "前提: 選んでいない")
+    let delegate = AppDelegate.failingOnConfirmation()
+    delegate.confirmBusy = { _, _ in true }
+    delegate.replyToShouldTerminate = { _ in }
+
+    XCTAssertEqual(
+      delegate.handleShouldTerminate(for: .quit, windowController: wc, jobRunner: runner),
+      .terminateLater)
+    pumpMain(
+      until: { delegate.terminationState == .readyToTerminate }, timeout: Support.timeout,
+      "終了が確定しない")
+
+    XCTAssertEqual(try runner.store.run(run)?.status, .cancelled, "前提: 終了で実行が終わった")
+    XCTAssertTrue(wc.session.flushSave())
+    XCTAssertEqual(
+      try XCTUnwrap(WorkspacePersistence.load()).workspaces[0].tabs.compactMap(\.conversationId),
+      [opened.conversation.id],
+      "次の起動で、会話のタブが戻らない")
   }
 
   private func launchJobRunner(_ window: WindowController) -> JobRunner {

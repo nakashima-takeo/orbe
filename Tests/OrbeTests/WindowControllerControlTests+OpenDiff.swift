@@ -11,14 +11,15 @@ extension WindowControllerControlTests {
     let wc = try restore(
       activeWorkspace: 0,
       [tabbed("main", tabs: [TabState(cwd: repo.root, agent: nil, explicitTitle: nil)])])
-    let tabId = try XCTUnwrap(wc.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
-    let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
-    let pane = tab.group.view.editor
-    MainActor.assumeIsolated { tab.group.editor.selectScreen(.files) }
+    let tabId = try XCTUnwrap(
+      wc.session.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(tabId))
+    let pane = wc.faces(of: tab.group).view.editor
+    MainActor.assumeIsolated { wc.faces(of: tab.group).editor.selectScreen(.files) }
 
     let result = wc.controlOpenDiff(tabId: tabId, path: "a.txt", kind: .workingTree)
     guard case .success = result else { return XCTFail("\(result)") }
-    XCTAssertTrue(tab.group.view.isEditorOpen, "エディターが開く")
+    XCTAssertTrue(wc.faces(of: tab.group).view.isEditorOpen, "エディターが開く")
     let opened = try XCTUnwrap(MainActor.assumeIsolated { pane.diff }, "Files の画面からでも本体に出る")
     XCTAssertEqual(
       MainActor.assumeIsolated { opened.id },
@@ -34,7 +35,8 @@ extension WindowControllerControlTests {
     _ = wc.controlOpenDiff(tabId: tabId, path: repo.url("a.txt").path, kind: .workingTree)
     XCTAssertTrue(wc.window.firstResponder === pane.focusTarget, "開き直すと diff の面へフォーカス")
     XCTAssertTrue(
-      MainActor.assumeIsolated { tab.group.editor.diff(on: .changes) } === opened, "同じ diff は開き直さない"
+      MainActor.assumeIsolated { wc.faces(of: tab.group).editor.diff(on: .changes) } === opened,
+      "同じ diff は開き直さない"
     )
   }
 
@@ -45,11 +47,12 @@ extension WindowControllerControlTests {
     let wc = try restore(
       activeWorkspace: 0,
       [tabbed("main", tabs: [TabState(cwd: repo.root, agent: nil, explicitTitle: nil)])])
-    let tabId = try XCTUnwrap(wc.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
-    let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
-    let pane = tab.group.view.editor
+    let tabId = try XCTUnwrap(
+      wc.session.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(tabId))
+    let pane = wc.faces(of: tab.group).view.editor
     nextTurn()
-    MainActor.assumeIsolated { tab.group.editor.selectScreen(.files) }
+    MainActor.assumeIsolated { wc.faces(of: tab.group).editor.selectScreen(.files) }
     wc.handleWindowCommand(.toggleEditorFace)
     XCTAssertTrue(MainActor.assumeIsolated { pane.sidebar.isOpen }, "前提: 左の列を開いている")
     pane.switchScreen(.changes)
@@ -76,20 +79,22 @@ extension WindowControllerControlTests {
     let wc = try restore(
       activeWorkspace: 0,
       [tabbed("main", tabs: [TabState(cwd: repo.root, agent: nil, explicitTitle: nil)])])
-    let tabId = try XCTUnwrap(wc.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
-    let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
+    let tabId = try XCTUnwrap(
+      wc.session.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(tabId))
 
     let result = wc.controlOpenDiff(
       tabId: tabId, path: "/private" + repo.root + "/sub/b.txt", kind: .workingTree)
     guard case .success = result else { return XCTFail("\(result)") }
     XCTAssertEqual(
-      MainActor.assumeIsolated { tab.group.editor.diff(on: .changes)?.id },
+      MainActor.assumeIsolated { wc.faces(of: tab.group).editor.diff(on: .changes)?.id },
       EditorDiff.Key(root: repo.root, path: "sub/b.txt", kind: .workingTree))
   }
 
   func testOpenDiffErrors() throws {
     let wc = try restore(activeWorkspace: 0, [tabbed("main")])
-    let tabId = try XCTUnwrap(wc.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
+    let tabId = try XCTUnwrap(
+      wc.session.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
     if case .failure(let error) = wc.controlOpenDiff(tabId: 999_999, path: "/tmp/x", kind: .staged)
     {
       XCTAssertEqual(error.code, -32004)
@@ -113,9 +118,10 @@ extension WindowControllerControlTests {
     let wc = try restore(
       activeWorkspace: 0,
       [tabbed("main", tabs: [TabState(cwd: repo.root, agent: nil, explicitTitle: nil)])])
-    let tabId = try XCTUnwrap(wc.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
-    let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
-    MainActor.assumeIsolated { tab.group.editor.selectScreen(.files) }
+    let tabId = try XCTUnwrap(
+      wc.session.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(tabId))
+    MainActor.assumeIsolated { wc.faces(of: tab.group).editor.selectScreen(.files) }
 
     let path = other.url("a.txt").path
     guard
@@ -123,8 +129,10 @@ extension WindowControllerControlTests {
     else { return XCTFail("別の worktree は断る") }
     XCTAssertEqual(error.code, -32000)
     XCTAssertEqual(error.message, "not in the tab's worktree: \(path)")
-    XCTAssertNil(MainActor.assumeIsolated { tab.group.editor.diff(on: .changes) }, "diff は開かない")
-    XCTAssertEqual(MainActor.assumeIsolated { tab.group.editor.screen }, .files, "画面は変わらない")
+    XCTAssertNil(
+      MainActor.assumeIsolated { wc.faces(of: tab.group).editor.diff(on: .changes) }, "diff は開かない")
+    XCTAssertEqual(
+      MainActor.assumeIsolated { wc.faces(of: tab.group).editor.screen }, .files, "画面は変わらない")
   }
 
   func testWorktreeRelativePathHandlesNormalizationAndCombiningMarks() {
@@ -205,14 +213,15 @@ extension WindowControllerControlTests {
     let wc = try restore(
       activeWorkspace: 0,
       [tabbed("main", tabs: [TabState(cwd: repo.root, agent: nil, explicitTitle: nil)])])
-    let tabId = try XCTUnwrap(wc.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
-    let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
+    let tabId = try XCTUnwrap(
+      wc.session.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(tabId))
 
     for relative in ["\u{FEFF}a.txt", "\u{FEFF}.git"] {
       let result = wc.controlOpenDiff(tabId: tabId, path: relative, kind: .workingTree)
       guard case .success = result else { return XCTFail("\(result)") }
       XCTAssertEqual(
-        MainActor.assumeIsolated { tab.group.editor.diff(on: .changes)?.id },
+        MainActor.assumeIsolated { wc.faces(of: tab.group).editor.diff(on: .changes)?.id },
         EditorDiff.Key(root: repo.root, path: relative, kind: .workingTree))
     }
   }
@@ -222,9 +231,10 @@ extension WindowControllerControlTests {
     let wc = try restore(
       activeWorkspace: 0,
       [tabbed("main", tabs: [TabState(cwd: repo.root, agent: nil, explicitTitle: nil)])])
-    let tabId = try XCTUnwrap(wc.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
-    let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
-    MainActor.assumeIsolated { tab.group.editor.selectScreen(.files) }
+    let tabId = try XCTUnwrap(
+      wc.session.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(tabId))
+    MainActor.assumeIsolated { wc.faces(of: tab.group).editor.selectScreen(.files) }
 
     for bad in ["a.txt\0extra", "a.txt\0", "\0", "foo\0/../a.txt", ".git/config\0"] {
       for targetTab in [tabId, 999_999] {
@@ -236,9 +246,11 @@ extension WindowControllerControlTests {
         XCTAssertEqual(error.message, "invalid path: must not contain NUL")
       }
     }
-    XCTAssertFalse(tab.group.view.isEditorOpen, "NUL 拒否時はエディターを開かない")
-    XCTAssertNil(MainActor.assumeIsolated { tab.group.editor.diff(on: .changes) }, "diff を開かない")
-    XCTAssertEqual(MainActor.assumeIsolated { tab.group.editor.screen }, .files, "画面を変えない")
+    XCTAssertFalse(wc.faces(of: tab.group).view.isEditorOpen, "NUL 拒否時はエディターを開かない")
+    XCTAssertNil(
+      MainActor.assumeIsolated { wc.faces(of: tab.group).editor.diff(on: .changes) }, "diff を開かない")
+    XCTAssertEqual(
+      MainActor.assumeIsolated { wc.faces(of: tab.group).editor.screen }, .files, "画面を変えない")
   }
 
   func testOpenDiffRejectsDotGitComponentsAcrossFormsSymlinksAndGitDirCwd() throws {
@@ -255,11 +267,11 @@ extension WindowControllerControlTests {
             TabState(cwd: repo.root + "/.git", agent: nil, explicitTitle: nil),
           ])
       ])
-    let tabs = try wc.controlListTabs(workspaceId: nil).get()
+    let tabs = try wc.session.controlListTabs(workspaceId: nil).get()
     let rootTabId = try XCTUnwrap(tabs[0]["tabId"] as? Int)
     let gitDirTabId = try XCTUnwrap(tabs[1]["tabId"] as? Int)
-    let rootTab = try XCTUnwrap(wc.controlResolveTab(rootTabId))
-    MainActor.assumeIsolated { rootTab.group.editor.selectScreen(.files) }
+    let rootTab = try XCTUnwrap(wc.session.controlResolveTab(rootTabId))
+    MainActor.assumeIsolated { wc.faces(of: rootTab.group).editor.selectScreen(.files) }
 
     struct ForbiddenCase {
       let tabId: Int
@@ -291,15 +303,15 @@ extension WindowControllerControlTests {
         XCTAssertTrue(error.message.hasPrefix("invalid path: "), error.message)
       }
     }
-    XCTAssertFalse(rootTab.group.view.isEditorOpen, "拒否時はエディターを開かない")
-    XCTAssertNil(MainActor.assumeIsolated { rootTab.group.editor.diff(on: .changes) })
-    XCTAssertEqual(MainActor.assumeIsolated { rootTab.group.editor.screen }, .files)
+    XCTAssertFalse(wc.faces(of: rootTab.group).view.isEditorOpen, "拒否時はエディターを開かない")
+    XCTAssertNil(MainActor.assumeIsolated { wc.faces(of: rootTab.group).editor.diff(on: .changes) })
+    XCTAssertEqual(MainActor.assumeIsolated { wc.faces(of: rootTab.group).editor.screen }, .files)
 
     guard
       case .success = wc.controlOpenDiff(tabId: gitDirTabId, path: "../a.txt", kind: .workingTree)
     else { return XCTFail(".git 配下 cwd でも親 worktree の通常ファイルは開ける") }
     XCTAssertEqual(
-      MainActor.assumeIsolated { rootTab.group.editor.diff(on: .changes)?.id },
+      MainActor.assumeIsolated { wc.faces(of: rootTab.group).editor.diff(on: .changes)?.id },
       EditorDiff.Key(root: repo.root, path: "a.txt", kind: .workingTree))
   }
 
@@ -316,22 +328,23 @@ extension WindowControllerControlTests {
     let wc = try restore(
       activeWorkspace: 0,
       [tabbed("main", tabs: [TabState(cwd: linkedRoot, agent: nil, explicitTitle: nil)])])
-    let tabId = try XCTUnwrap(wc.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
-    let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
+    let tabId = try XCTUnwrap(
+      wc.session.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(tabId))
 
     guard
       case .failure(let error) = wc.controlOpenDiff(tabId: tabId, path: ".git", kind: .workingTree)
     else { return XCTFail("linked worktree の .git ファイルは拒否する") }
     XCTAssertEqual(error.code, -32602)
     XCTAssertEqual(error.message, "invalid path: .git")
-    XCTAssertFalse(tab.group.view.isEditorOpen)
-    XCTAssertNil(MainActor.assumeIsolated { tab.group.editor.diff(on: .changes) })
+    XCTAssertFalse(wc.faces(of: tab.group).view.isEditorOpen)
+    XCTAssertNil(MainActor.assumeIsolated { wc.faces(of: tab.group).editor.diff(on: .changes) })
 
     guard case .success = wc.controlOpenDiff(tabId: tabId, path: "a.txt", kind: .workingTree) else {
       return XCTFail("対: linked worktree 内の通常ファイルは開ける")
     }
     XCTAssertEqual(
-      MainActor.assumeIsolated { tab.group.editor.diff(on: .changes)?.id },
+      MainActor.assumeIsolated { wc.faces(of: tab.group).editor.diff(on: .changes)?.id },
       EditorDiff.Key(root: linkedRoot, path: "a.txt", kind: .workingTree))
   }
 
@@ -356,17 +369,17 @@ extension WindowControllerControlTests {
             TabState(cwd: nestedRoot, agent: nil, explicitTitle: nil),
           ])
       ])
-    let tabs = try wc.controlListTabs(workspaceId: nil).get()
+    let tabs = try wc.session.controlListTabs(workspaceId: nil).get()
     let combTabId = try XCTUnwrap(tabs[0]["tabId"] as? Int)
     let nestedTabId = try XCTUnwrap(tabs[1]["tabId"] as? Int)
-    let combTab = try XCTUnwrap(wc.controlResolveTab(combTabId))
-    let nestedTab = try XCTUnwrap(wc.controlResolveTab(nestedTabId))
+    let combTab = try XCTUnwrap(wc.session.controlResolveTab(combTabId))
+    let nestedTab = try XCTUnwrap(wc.session.controlResolveTab(nestedTabId))
 
     for relative in ["\u{0301}a", "\u{0301}sub/b.txt"] {
       guard case .success = wc.controlOpenDiff(tabId: combTabId, path: relative, kind: .workingTree)
       else { return XCTFail("先頭結合文字のファイル名は受理する: \(relative.debugDescription)") }
       XCTAssertEqual(
-        MainActor.assumeIsolated { combTab.group.editor.diff(on: .changes)?.id },
+        MainActor.assumeIsolated { wc.faces(of: combTab.group).editor.diff(on: .changes)?.id },
         EditorDiff.Key(root: repo.root, path: relative, kind: .workingTree),
         "先頭結合文字が欠損せず EditorDiff.Key に載る")
     }
@@ -376,7 +389,7 @@ extension WindowControllerControlTests {
       case .success = wc.controlOpenDiff(tabId: nestedTabId, path: nestedPath, kind: .workingTree)
     else { return XCTFail("上位ディレクトリ名に .git を含むリポ内のファイルは受理する") }
     XCTAssertEqual(
-      MainActor.assumeIsolated { nestedTab.group.editor.diff(on: .changes)?.id },
+      MainActor.assumeIsolated { wc.faces(of: nestedTab.group).editor.diff(on: .changes)?.id },
       EditorDiff.Key(root: nestedRoot, path: "a.txt", kind: .workingTree))
   }
 }

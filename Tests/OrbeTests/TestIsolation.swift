@@ -52,6 +52,27 @@ extension OrbeTestCase {
   func jobsFolder() throws -> URL { try XCTUnwrap(JobStore.folder) }
 }
 
+enum TestTabIds {
+  private static let idsPerCase = 10_000
+  private nonisolated(unsafe) static var lastStandalone = 1_000_000
+  private nonisolated(unsafe) static var lastReserved = 1_000_000_000
+
+  static func next() -> Int {
+    lastStandalone += 1
+    return lastStandalone
+  }
+
+  static func reserveCase(in dir: URL) {
+    do {
+      try Data(#"{"last":\#(lastReserved)}"#.utf8)
+        .write(to: dir.appendingPathComponent("tab-ids.json"))
+    } catch {
+      fatalError("タブ番号の開始値を書けない: \(error)")
+    }
+    lastReserved += idsPerCase
+  }
+}
+
 enum TestIsolation {
   struct OpenedInEditor: Equatable {
     let path: String
@@ -98,6 +119,8 @@ enum TestIsolation {
       "隔離根が長すぎる（\(dir.path.utf8.count) > \(maxRootPathBytes)）: \(dir.path)")
     stateDir = dir
 
+    TestEnvironment.setBaseline(
+      Dictionary(uniqueKeysWithValues: OrbeRuntimeEnv.namesRemovedAtLaunch.map { ($0, nil) }))
     TestEnvironment.setBaseline([OrbePaths.stateDirEnvVar: dir.path])
     TestEnvironment.setBaseline([
       "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null",
@@ -120,8 +143,10 @@ enum TestIsolation {
     CompletionLearning.fileURLOverride = dir.appendingPathComponent("completion-learning.json")
     _ = CompletionLearning.shared
 
-    let expected = dir.appendingPathComponent("control.sock").path
-    let actual = ControlServer.shared.socketPath
+    guard let expected = OrbePaths.listeningSocket(in: dir)?.path else {
+      fatalError("隔離先のソケットパスが上限を超えています")
+    }
+    let actual = ControlServer.shared.configuredSocketPath
     guard actual == expected else {
       fatalError(
         "ControlServer が隔離前に構築された（socketPath=\(actual) 期待=\(expected)）。"
@@ -146,6 +171,7 @@ enum TestIsolation {
     }
     TestEnvironment.setBaseline([
       "SHELL": script.path, "ZDOTDIR": zdotdir.path, "BASH_ENV": nil, "ENV": nil,
+      "TERM_PROGRAM": "ghostty", "GHOSTTY_MAC_LAUNCH_SOURCE": nil,
     ])
   }
 
@@ -167,6 +193,7 @@ enum TestIsolation {
     let dir = TestScratch.caseDir
 
     WorkspacePersistence.fileURLOverride = dir.appendingPathComponent("workspaces.json")
+    TestTabIds.reserveCase(in: dir)
     SettingsPersistence.fileURLOverride = dir.appendingPathComponent("settings.json")
     AppStatePersistence.fileURLOverride = dir.appendingPathComponent("app-state.json")
     GuiConfig.fileURLOverride = dir.appendingPathComponent("gui.conf")
@@ -178,6 +205,11 @@ enum TestIsolation {
 
     AgentPluginInstaller.stablePluginDirOverride =
       dir.appendingPathComponent("agent-plugin", isDirectory: true)
+    let agentRecords = dir.appendingPathComponent("agent-records", isDirectory: true)
+    AgentRecordRoots.override = AgentRecordRoots(
+      claude: agentRecords.appendingPathComponent("claude", isDirectory: true),
+      codex: agentRecords.appendingPathComponent("codex", isDirectory: true),
+      agy: agentRecords.appendingPathComponent("agy", isDirectory: true))
 
     Config.userFileURLOverride = dir.appendingPathComponent("ghostty-user.conf")
 
@@ -208,10 +240,16 @@ enum TestIsolation {
       .appendingPathComponent("harness", isDirectory: true)
       .appendingPathComponent("config", isDirectory: true)
     JobStore.folderOverride = dir.appendingPathComponent("jobs", isDirectory: true)
+    LastExchangeStore.folderOverride =
+      dir.appendingPathComponent("last-exchanges", isDirectory: true)
     HarnessAdapterPersistence.folderOverride =
       dir
       .appendingPathComponent("harness", isDirectory: true)
       .appendingPathComponent("adapters", isDirectory: true)
+    HarnessPluginPackage.rootOverride =
+      dir
+      .appendingPathComponent("harness", isDirectory: true)
+      .appendingPathComponent("plugins", isDirectory: true)
     HarnessAdapterHTTPTransportFactory.makeOverride = { BlockedHarnessAdapterHTTPTransport() }
     HarnessAdapterNPXRunnerFactory.makeOverride = { BlockedHarnessAdapterNPXRunner() }
     HarnessUsageProviderFactory.makeOverride = { BlockedHarnessUsageProvider() }
@@ -222,6 +260,8 @@ enum TestIsolation {
         "dev.orbe.tests.\(stateDir.lastPathComponent).\(dir.lastPathComponent)"))
     Ghostty.pasteboard = pasteboard
     AppPasteboard.current = pasteboard
+
+    TabTerminalsFactory.makeOverride = { SharedTerminalHost.makeTerminals() }
 
     isolateSystemRequests()
   }
@@ -247,6 +287,7 @@ enum TestIsolation {
   }
 
   static func endCase() {
+    SharedTerminalHost.closeTerminals()
     TestEnvironment.restore()
     Ghostty.pasteboard.releaseGlobally()
   }
@@ -267,9 +308,12 @@ enum CursorVisibility {
 
 final class InMemoryPreferences: PreferenceStoring {
   private var bools: [String: Bool] = [:]
+  private var defaultBools: [String: Bool] = [:]
   private var strings: [String: String] = [:]
 
-  func bool(forKey key: String) -> Bool? { bools[key] }
+  func bool(forKey key: String) -> Bool? { bools[key] ?? defaultBools[key] }
+
+  func registerDefault(_ value: Bool, forKey key: String) { defaultBools[key] = value }
 
   func set(_ value: Bool, forKey key: String) { bools[key] = value }
 

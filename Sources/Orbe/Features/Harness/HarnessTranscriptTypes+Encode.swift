@@ -39,10 +39,10 @@ extension HarnessEntry {
     switch self {
     case .connected(let info):
       try c.encode(info.resumed, forKey: .resumed)
-      try c.encode(info.agent, forKey: .agent)
+      try c.encode(info.acpAgent, forKey: .acpAgent)
       try c.encode(info.version, forKey: .version)
-      try c.encodeIfPresent(info.role, forKey: .role)
-      try c.encodeIfPresent(info.roleSource, forKey: .roleSource)
+      try c.encodeIfPresent(info.agent, forKey: .agent)
+      try c.encodeIfPresent(info.agentSource, forKey: .agentSource)
       try c.encode(info.systemPromptDelivery, forKey: .systemPromptDelivery)
       try c.encode(info.tools, forKey: .tools)
       try c.encodeIfPresent(info.model, forKey: .model)
@@ -51,10 +51,13 @@ extension HarnessEntry {
       }
     case .released(let exited):
       try c.encode(exited, forKey: .exited)
-    case .delivered(let items):
+    case .delivered(let items, let effort):
       try c.encode(items, forKey: .items)
+      try effort?.encode(to: &c)
     case .undelivered(let items):
       try c.encode(items, forKey: .items)
+    case .contextPosition(let position), .rewound(let position):
+      try position.encode(to: &c)
     default:
       return false
     }
@@ -71,8 +74,8 @@ extension HarnessEntry {
     case .agentStarted(let entry):
       try c.encode(entry.child, forKey: .child)
       try c.encode(entry.childKind, forKey: .childKind)
-      try c.encodeIfPresent(entry.role, forKey: .role)
-      try c.encodeIfPresent(entry.roleSource, forKey: .roleSource)
+      try c.encodeIfPresent(entry.agent, forKey: .agent)
+      try c.encodeIfPresent(entry.agentSource, forKey: .agentSource)
       try c.encodeIfPresent(entry.skill, forKey: .skill)
       try c.encodeIfPresent(entry.group, forKey: .group)
       try c.encodeIfPresent(entry.model, forKey: .model)
@@ -83,10 +86,11 @@ extension HarnessEntry {
       if entry.autoFallbackDisabled {
         try c.encode(true, forKey: .autoFallbackDisabled)
       }
-    case .agentResumed(let child, let childKind, let group):
+    case .agentResumed(let child, let childKind, let group, let childEntryCount):
       try c.encode(child, forKey: .child)
       try c.encode(childKind, forKey: .childKind)
       try c.encodeIfPresent(group, forKey: .group)
+      try c.encodeIfPresent(childEntryCount, forKey: .childEntryCount)
     case .askParentAccepted(let question):
       try c.encode(question, forKey: .question)
     case .askUserAccepted(let question, let questions):

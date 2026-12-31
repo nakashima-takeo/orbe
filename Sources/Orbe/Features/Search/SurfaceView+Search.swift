@@ -10,9 +10,9 @@ extension SurfaceView {
     let bar = SearchBar(
       translucency: chromeTranslucency ?? ChromeTranslucency(),
       localization: localization ?? LocalizationStore(language: .systemDefault))
-    bar.onNeedleChange = { [weak self] needle in self?.surfaceBinding("search:\(needle)") }
-    bar.onNext = { [weak self] in self?.surfaceBinding("navigate_search:next") }
-    bar.onPrev = { [weak self] in self?.surfaceBinding("navigate_search:previous") }
+    bar.onNeedleChange = { [weak self] needle in self?.surface?.performBinding("search:\(needle)") }
+    bar.onNext = { [weak self] in self?.surface?.performBinding("navigate_search:next") }
+    bar.onPrev = { [weak self] in self?.surface?.performBinding("navigate_search:previous") }
     bar.onClose = { [weak self] in self?.closeSearch() }
     addSubview(bar)
     NSLayoutConstraint.activate([
@@ -25,7 +25,7 @@ extension SurfaceView {
   }
 
   private func closeSearch() {
-    surfaceBinding("end_search")
+    surface?.performBinding("end_search")
     searchBar?.removeFromSuperview()
     searchBar = nil
     searchSelected = nil

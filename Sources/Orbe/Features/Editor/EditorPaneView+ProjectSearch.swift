@@ -3,7 +3,7 @@ import OrbeEditorCore
 
 extension EditorPaneView {
   func wireProjectSearch() {
-    projectSearch.documents = { [weak self] in self?.group?.editor.heldDocuments ?? [] }
+    projectSearch.documents = { [weak self] in self?.faces?.editor.heldDocuments ?? [] }
     projectSearch.onOpen = { [weak self] id, opening in self?.openProjectMatch(id, opening) }
     projectSearch.onGroundChange = { [weak self] in self?.pushFindGround() }
     projectSearch.onLeave = { [weak self] in self?.showExplorer() }
@@ -53,7 +53,7 @@ extension EditorPaneView {
 
   private func showSearchPanel() {
     filesPanel = .search
-    group?.editor.selectScreen(.files)
+    faces?.editor.selectScreen(.files)
     sidebar.setOpen(true)
   }
 
@@ -62,17 +62,17 @@ extension EditorPaneView {
   }
 
   func openProjectMatch(_ id: ProjectSearch.RowID, _ opening: ProjectSearch.Opening) {
-    guard let group else { return }
+    guard let faces else { return }
     let url = searchResultURL(id.path)
     let document: EditorDocument
     do {
-      document = try group.editor.open(
+      document = try faces.editor.open(
         url, as: opening.mode, form: .code, countsAsOpened: true)
     } catch {
       SystemBeep.ring()
       return
     }
-    group.editor.selectScreen(.files)
+    faces.editor.selectScreen(.files)
     tree.reveal(document.url)
     layoutSubtreeIfNeeded()
     projectSearch.documentDidShow(document)
@@ -82,7 +82,7 @@ extension EditorPaneView {
       document.surface.reveal(range, policy: .center)
     }
     if opening.focusesText {
-      window?.makeFirstResponder(group.editor.documentStack(of: document).responder)
+      window?.makeFirstResponder(faces.editor.documentStack(of: document).responder)
     }
     pushFindGround()
   }

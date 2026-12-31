@@ -18,7 +18,7 @@ extension HarnessTerminationAndCloseGateTests {
           clearClosure: false,
           sessions: [
             .init(
-              id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+              id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
               model: "fake-small", agentSessionId: "a1", startSeq: 0,
               newEntries: [.message(text: "hi")])
           ])))
@@ -38,11 +38,11 @@ extension HarnessTerminationAndCloseGateTests {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let dormantTab = wc.workspaces[1].tabs[0]
-    wc.closeTab(dormantTab, origin: .gesture)
+    wc.closeTab(dormantTab)
     XCTAssertNil(wc.window.attachedSheet, "休眠タブは確認不要")
     let dormantSaved = try wc.harnessConversationStore.loadConversation(id: dormantId.uuidString)
     XCTAssertEqual(dormantSaved.title, "本来の会話名")
@@ -50,13 +50,13 @@ extension HarnessTerminationAndCloseGateTests {
 
     let busyTab = wc.workspaces[0].tabs[0]
     _ = try attachBusyHub(to: busyTab, in: wc, workspace: wc.workspaces[0], permissionTitle: "t1")
-    let doc = try busyTab.group.editor.open(repo.url("a.txt"), as: .pinned)
+    let doc = try wc.faces(of: busyTab.group).editor.open(repo.url("a.txt"), as: .pinned)
     edit(doc)
 
-    wc.closeTab(busyTab, origin: .gesture)
+    wc.closeTab(busyTab)
     let sheet1 = try XCTUnwrap(wc.window.attachedSheet)
-    wc.closeTab(busyTab, origin: .gesture)
-    wc.closeWorkspace(0, origin: .gesture)
+    wc.closeTab(busyTab)
+    wc.closeWorkspace(0)
     XCTAssertTrue(wc.window.attachedSheet === sheet1, "多重シートを起動しない")
 
     wc.window.endSheet(sheet1, returnCode: .alertThirdButtonReturn)
@@ -64,12 +64,12 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertFalse(wc.isConfirmingClose)
 
     try repo.write("a.txt", "outside\n")
-    wc.closeTab(busyTab, origin: .gesture)
+    wc.closeTab(busyTab)
     let sheetSaveFail = try XCTUnwrap(wc.window.attachedSheet)
     wc.window.endSheet(sheetSaveFail, returnCode: .alertFirstButtonReturn)
     XCTAssertFalse(wc.isConfirmingClose)
 
-    wc.closeTab(busyTab, origin: .gesture)
+    wc.closeTab(busyTab)
     wc.window.endSheet(
       try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertSecondButtonReturn)
     let harnessSheet = try XCTUnwrap(wc.window.attachedSheet, "2 枚目のハーネス確認が出る")
@@ -97,17 +97,17 @@ extension HarnessTerminationAndCloseGateTests {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let tab1 = wc.workspaces[0].tabs[0]
     let sibling = wc.workspaces[0].tabs[1]
     _ = try attachBusyHub(to: tab1, in: wc, workspace: wc.workspaces[0], permissionTitle: "sib")
-    edit(try tab1.group.editor.open(repo.url("a.txt"), as: .pinned))
+    edit(try wc.faces(of: tab1.group).editor.open(repo.url("a.txt"), as: .pinned))
 
-    wc.closeTab(tab1, origin: .gesture)
+    wc.closeTab(tab1)
     let busySheet = try XCTUnwrap(wc.window.attachedSheet)
-    wc.closeTab(sibling, origin: .controlAPI)
+    wc.session.closeTab(sibling, origin: .controlAPI)
     wc.window.endSheet(busySheet, returnCode: .alertFirstButtonReturn)
     let unsavedSheet = try XCTUnwrap(
       wc.window.attachedSheet, "兄弟タブ消滅で未保存文書が露出し再確認が出る")
@@ -117,9 +117,9 @@ extension HarnessTerminationAndCloseGateTests {
     let tab2 = wc.workspaces[1].tabs[0]
     let (hub2, inq2) = try attachBusyHub(
       to: tab2, in: wc, workspace: wc.workspaces[1], permissionTitle: "idle")
-    edit(try tab2.group.editor.open(repo.url("a.txt"), as: .pinned))
+    edit(try wc.faces(of: tab2.group).editor.open(repo.url("a.txt"), as: .pinned))
 
-    wc.closeTab(tab2, origin: .gesture)
+    wc.closeTab(tab2)
     let firstSheet = try XCTUnwrap(wc.window.attachedSheet)
     try hub2.answer(inquiryId: inq2.id, with: .permission(optionId: "allow"))
     Support.waitForOutcomes(in: hub2, atLeast: 1)
@@ -141,7 +141,7 @@ extension HarnessTerminationAndCloseGateTests {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let ws1 = wc.workspaces[0]
@@ -150,10 +150,10 @@ extension HarnessTerminationAndCloseGateTests {
     _ = try attachBusyHub(to: ws2.tabs[0], in: wc, workspace: ws2, permissionTitle: "w2")
 
     let ws2Idx = try XCTUnwrap(wc.workspaces.firstIndex { $0 === ws2 })
-    wc.closeWorkspace(ws2Idx, origin: .gesture)
+    wc.closeWorkspace(ws2Idx)
     let ws2Sheet = try XCTUnwrap(wc.window.attachedSheet)
     let ws1Idx = try XCTUnwrap(wc.workspaces.firstIndex { $0 === ws1 })
-    wc.closeWorkspace(ws1Idx, origin: .controlAPI)
+    wc.session.closeWorkspace(ws1Idx, origin: .controlAPI)
     let saved1 = try wc.harnessConversationStore.loadConversation(id: id1.uuidString)
     XCTAssertEqual(saved1.closure?.origin, .controlAPI, "空 rootPath でも閉鎖記録が残る")
 
@@ -173,32 +173,33 @@ extension HarnessTerminationAndCloseGateTests {
         name: "ws2", rootPath: repo.root, activeTab: 0,
         tabs: [.harness(cwd: repo.root, conversationId: UUID())]),
     ])
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     let tab1 = wc.workspaces[0].tabs[0]
-    edit(try tab1.group.editor.open(repo.url("a.txt"), as: .pinned), "GONE-")
-    wc.closeTab(tab1, origin: .gesture)
+    edit(try wc.faces(of: tab1.group).editor.open(repo.url("a.txt"), as: .pinned), "GONE-")
+    wc.closeTab(tab1)
     let goneSheet = try XCTUnwrap(wc.window.attachedSheet)
-    wc.closeTab(tab1, origin: .controlAPI)
+    wc.session.closeTab(tab1, origin: .controlAPI)
     wc.window.endSheet(goneSheet, returnCode: .alertFirstButtonReturn)
     XCTAssertFalse(wc.isConfirmingClose)
     XCTAssertEqual(try String(contentsOf: repo.url("a.txt"), encoding: .utf8), "one\n")
 
     let ws2 = wc.workspaces[1]
-    edit(try ws2.tabs[0].group.editor.open(repo.url("b.txt"), as: .pinned), "BLOCKED-")
-    wc.closeWorkspace(1, origin: .gesture)
+    edit(
+      try wc.faces(of: ws2.tabs[0].group).editor.open(repo.url("b.txt"), as: .pinned), "BLOCKED-")
+    wc.closeWorkspace(1)
     let wsSheet = try XCTUnwrap(wc.window.attachedSheet)
-    wc.closeWorkspace(0, origin: .controlAPI)
+    wc.session.closeWorkspace(0, origin: .controlAPI)
     wc.window.endSheet(wsSheet, returnCode: .alertFirstButtonReturn)
     XCTAssertFalse(wc.isConfirmingClose)
     XCTAssertTrue(wc.workspaces.contains { $0 === ws2 })
     XCTAssertEqual(try String(contentsOf: repo.url("b.txt"), encoding: .utf8), "orig-b\n")
 
     let tab2 = ws2.tabs[0]
-    edit(try tab2.group.editor.open(repo.url("c.txt"), as: .pinned), "TERM-")
-    wc.closeTab(tab2, origin: .gesture)
+    edit(try wc.faces(of: tab2.group).editor.open(repo.url("c.txt"), as: .pinned), "TERM-")
+    wc.closeTab(tab2)
     let termSheet = try XCTUnwrap(wc.window.attachedSheet)
-    wc.beginTerminationGuard()
+    wc.session.beginTerminationGuard()
     wc.window.endSheet(termSheet, returnCode: .alertFirstButtonReturn)
     XCTAssertFalse(wc.isConfirmingClose)
     XCTAssertEqual(ws2.tabs.count, 1)
@@ -213,18 +214,18 @@ extension HarnessTerminationAndCloseGateTests {
         name: "main", rootPath: repo.root, activeTab: 0,
         tabs: [.harness(cwd: repo.root, conversationId: UUID())])
     ])
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     let tab = wc.current.tabs[0]
-    let docA = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
-    let docB = try tab.group.editor.open(repo.url("b.txt"), as: .pinned)
+    let docA = try wc.faces(of: tab.group).editor.open(repo.url("a.txt"), as: .pinned)
+    let docB = try wc.faces(of: tab.group).editor.open(repo.url("b.txt"), as: .pinned)
     edit(docA, "CLOSED-")
     edit(docB, "KEEP-")
 
-    wc.closeTab(tab, origin: .gesture)
+    wc.closeTab(tab)
     let sheet = try XCTUnwrap(wc.window.attachedSheet)
-    tab.group.editor.close(docA)
-    let docC = try tab.group.editor.open(repo.url("c.txt"), as: .pinned)
+    wc.faces(of: tab.group).editor.close(docA)
+    let docC = try wc.faces(of: tab.group).editor.open(repo.url("c.txt"), as: .pinned)
     edit(docC, "NEW-")
 
     wc.window.endSheet(sheet, returnCode: .alertFirstButtonReturn)

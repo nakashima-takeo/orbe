@@ -87,7 +87,7 @@ extension DesignFlowSnapshotTests {
   private func makeAdapterMissingStreamModel(cwd: String) -> HarnessStreamModel {
     HarnessStreamModel(
       body: HarnessTabBody(
-        conversationId: UUID(), cwd: cwd, hostView: HarnessTabHostView(),
+        conversationId: UUID(), cwd: cwd,
         binding: .fresh(failure: .adapterNotInstalled(.claude))),
       actions: HarnessStreamActions(
         onRetryConnect: {}, onOpenAdapterSettings: { _ in },

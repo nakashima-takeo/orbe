@@ -15,7 +15,7 @@ extension SurfacePointerTests {
     window.isKey = true
     placeOffscreen(window)
     window.contentView?.layoutSubtreeIfNeeded()
-    let surface = try XCTUnwrap(dump.tab.surface)
+    let surface = dump.surface
     XCTAssertTrue(window.makeFirstResponder(surface))
 
     let exposed = try mouseReports(
@@ -66,7 +66,7 @@ extension SurfacePointerTests {
 
   @MainActor
   private func mouseReports(in dump: TtyDumpTab, pokingAt point: NSPoint) throws -> String {
-    let surface = try XCTUnwrap(dump.tab.surface)
+    let surface = dump.surface
     let window = try XCTUnwrap(surface.window)
     let dragged = NSPoint(x: point.x + 20, y: point.y)
     for (type, location) in [

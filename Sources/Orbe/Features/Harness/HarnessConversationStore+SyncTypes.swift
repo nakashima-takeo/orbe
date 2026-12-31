@@ -6,13 +6,14 @@ extension HarnessConversationStore {
     let seq: Int
     let kind: HarnessAgentKind
     let parentId: String?
-    let role: String?
-    let roleSource: HarnessRoleSource?
+    let agent: String?
+    let agentSource: HarnessExtensionSource?
     let model: String?
     let effort: String?
     let agentSessionId: String
     let autoFallbackDisabled: Bool
     let startSeq: Int
+    let discardsFollowingEntries: Bool
     let newEntries: [HarnessEntry]
 
     init(
@@ -20,26 +21,28 @@ extension HarnessConversationStore {
       seq: Int,
       kind: HarnessAgentKind,
       parentId: String?,
-      role: String?,
-      roleSource: HarnessRoleSource?,
+      agent: String?,
+      agentSource: HarnessExtensionSource?,
       model: String?,
       effort: String? = nil,
       agentSessionId: String,
       autoFallbackDisabled: Bool = false,
       startSeq: Int,
+      discardsFollowingEntries: Bool = false,
       newEntries: [HarnessEntry]
     ) {
       self.id = id
       self.seq = seq
       self.kind = kind
       self.parentId = parentId
-      self.role = role
-      self.roleSource = roleSource
+      self.agent = agent
+      self.agentSource = agentSource
       self.model = model
       self.effort = effort
       self.agentSessionId = agentSessionId
       self.autoFallbackDisabled = autoFallbackDisabled
       self.startSeq = startSeq
+      self.discardsFollowingEntries = discardsFollowingEntries
       self.newEntries = newEntries
     }
   }
@@ -56,5 +59,6 @@ extension HarnessConversationStore {
     var approvalPolicy: HarnessApprovalPolicy = .auto
     var origin: HarnessConversationOrigin = .manual
     let sessions: [SessionSyncItem]
+    var removedSessionIds: Set<String> = []
   }
 }

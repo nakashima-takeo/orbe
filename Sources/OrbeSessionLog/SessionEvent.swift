@@ -20,7 +20,7 @@ public struct SessionEvent: Codable, Equatable {
     }
   }
 
-  public struct Agent: Codable, Equatable {
+  public struct Agent: Codable, Hashable {
     public let command: String
     public let sessionId: String
 

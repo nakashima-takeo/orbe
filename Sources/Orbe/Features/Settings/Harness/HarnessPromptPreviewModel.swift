@@ -7,27 +7,27 @@ final class HarnessPromptPreviewModel {
   let configSnapshot: HarnessConfigSnapshot
   let catalog: HarnessExtensionRuntimeLoadResult
 
-  private(set) var activeAgent: HarnessAgentKind
+  private(set) var activeCLI: HarnessAgentKind
   private(set) var selectedTarget: HarnessPromptPreviewTarget = .root
   private(set) var preview: HarnessSystemPromptPreview
   private(set) var totalCharacterCount: Int
   private(set) var displayPreview: HarnessTextSanitizer.UntrustedDisplayPreview
   private(set) var copiedFeedback = false
 
-  init(context: HarnessSettingsContext, initialAgent: HarnessAgentKind? = nil) {
+  init(context: HarnessSettingsContext, initialCLI: HarnessAgentKind? = nil) {
     self.context = context
     let configSnapshot = context.configStore.snapshot()
     let loadedCatalog = context.loadRuntimeCatalog(config: configSnapshot)
-    let resolvedAgent = initialAgent ?? .claude
+    let resolvedCLI = initialCLI ?? .claude
     let initialPreview = HarnessPromptComposer.previewRuntime(
-      kind: resolvedAgent,
+      kind: resolvedCLI,
       target: .root,
       workspaceId: context.workspaceId,
       catalog: loadedCatalog,
       config: configSnapshot)
     self.configSnapshot = configSnapshot
     self.catalog = loadedCatalog
-    self.activeAgent = resolvedAgent
+    self.activeCLI = resolvedCLI
     self.preview = initialPreview
     self.totalCharacterCount = initialPreview.text.count
     self.displayPreview = HarnessTextSanitizer.formatForUntrustedDisplay(initialPreview.text)
@@ -43,7 +43,7 @@ final class HarnessPromptPreviewModel {
     catalog.runtime.userRuntimeIncomplete || catalog.runtime.repositoryRuntimeIncomplete
   }
 
-  var availableRoles: [HarnessExtensionRuntimeRole] { catalog.runtime.roles }
+  var availableAgents: [HarnessExtensionRuntimeAgent] { catalog.runtime.agents }
 
   var displayText: String { displayPreview.text }
 
@@ -51,18 +51,18 @@ final class HarnessPromptPreviewModel {
 
   var containsHiddenCharacters: Bool { displayPreview.containsHiddenCharacters }
 
-  func selectAgent(_ kind: HarnessAgentKind) {
-    guard kind != activeAgent else { return }
-    activeAgent = kind
+  func selectCLI(_ kind: HarnessAgentKind) {
+    guard kind != activeCLI else { return }
+    activeCLI = kind
     copiedFeedback = false
     recompose()
   }
 
-  func cycleAgent(forward: Bool) {
+  func cycleCLI(forward: Bool) {
     let all = HarnessAgentKind.allCases
-    guard let current = all.firstIndex(of: activeAgent) else { return }
+    guard let current = all.firstIndex(of: activeCLI) else { return }
     let next = (current + (forward ? 1 : all.count - 1)) % all.count
-    selectAgent(all[next])
+    selectCLI(all[next])
   }
 
   func selectTarget(_ target: HarnessPromptPreviewTarget) {
@@ -81,16 +81,16 @@ final class HarnessPromptPreviewModel {
     preview.sections.first(where: { $0.kind == kind })?.body.count
   }
 
-  var hasAppliedRoleBody: Bool {
-    guard case .role(let identity) = selectedTarget,
-      let section = preview.sections.first(where: { $0.kind == .roleBody(identity) })
+  var hasAppliedAgentBody: Bool {
+    guard case .agent(let identity) = selectedTarget,
+      let section = preview.sections.first(where: { $0.kind == .agentBody(identity) })
     else { return false }
     return !section.body.isEmpty
   }
 
   private func recompose() {
     let updated = HarnessPromptComposer.previewRuntime(
-      kind: activeAgent,
+      kind: activeCLI,
       target: selectedTarget,
       workspaceId: context.workspaceId,
       catalog: catalog,

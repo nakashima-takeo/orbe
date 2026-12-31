@@ -19,11 +19,11 @@ extension EditorDiffTests {
     return paths
   }
 
-  func openList(_ tab: WorkspaceTab, _ paths: [String]) throws -> EditorDiffList {
-    tab.group.editor.selectScreen(.changes)
-    let list = try tab.group.editor.showDiffList(
+  func openList(_ tab: LoneTab, _ paths: [String]) throws -> EditorDiffList {
+    tab.faces.editor.selectScreen(.changes)
+    let list = try tab.faces.editor.showDiffList(
       .section(.changes), files: paths.map { id($0, .workingTree) }, lead: nil)
-    tab.group.view.editor.layoutSubtreeIfNeeded()
+    tab.faces.view.editor.layoutSubtreeIfNeeded()
     pumpMain(
       until: {
         let visible = list.stack.visibleSections.compactMap { $0.base as? EditorDiff.Key }
@@ -78,10 +78,10 @@ extension EditorDiffTests {
   func testAListPreparesTheVisibleFilesInTheTurnItIsShown() throws {
     let paths = try changedFiles(3)
     let (tab, _) = tab()
-    tab.group.editor.selectScreen(.changes)
-    let list = try tab.group.editor.showDiffList(
+    tab.faces.editor.selectScreen(.changes)
+    let list = try tab.faces.editor.showDiffList(
       .section(.changes), files: paths.map { id($0, .workingTree) }, lead: nil)
-    tab.group.view.editor.layoutSubtreeIfNeeded()
+    tab.faces.view.editor.layoutSubtreeIfNeeded()
     let visible = list.stack.visibleSections.compactMap { $0.base as? EditorDiff.Key }
     XCTAssertFalse(visible.isEmpty, "前提: 配置で見えている区画が決まる")
     XCTAssertTrue(visible.allSatisfy { list.diff(of: $0) != nil }, "見えている区画の差分がある")
@@ -133,7 +133,7 @@ extension EditorDiffTests {
   func testTypingInAListSectionAndSavingWritesThatFile() throws {
     let paths = try changedFiles(3)
     let (tab, _) = tab()
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let list = try openList(tab, paths)
     let key = id(paths[1], .workingTree)
     pumpMain(until: { list.diff(of: key)?.content == .ready }, "2 番目の区画を用意する")
@@ -158,7 +158,7 @@ extension EditorDiffTests {
   func testAnUnsavedDocumentSurvivesItsSectionBeingReleased() throws {
     let paths = try changedFiles(30)
     let (tab, _) = tab()
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let list = try openList(tab, paths)
     let (first, second) = (id(paths[0], .workingTree), id(paths[1], .workingTree))
     pumpMain(until: { list.diff(of: second)?.content == .ready }, "2 番目の区画を用意する")
@@ -173,7 +173,7 @@ extension EditorDiffTests {
     list.stack.scroll(toSection: AnyHashable(id(paths[paths.count - 1], .workingTree)))
     try stack(list).place.flush()
     pumpMain(until: { list.diff(of: first) == nil }, "先頭の区画を手放す")
-    XCTAssertTrue(tab.group.editor.documents.contains { $0 === document }, "未保存の文書は列に残る")
+    XCTAssertTrue(tab.faces.editor.documents.contains { $0 === document }, "未保存の文書は列に残る")
 
     list.stack.scroll(toSection: AnyHashable(first))
     try stack(list).place.flush()
@@ -185,7 +185,7 @@ extension EditorDiffTests {
   func testTheModeAndTheDividerAreSharedByEveryFile() throws {
     let paths = try changedFiles(3)
     let (tab, _) = tab(width: Self.sideWidth)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let list = try openList(tab, paths)
     let keys = paths.map { id($0, .workingTree) }
     pumpMain(
@@ -200,10 +200,10 @@ extension EditorDiffTests {
   func testAListStartsAtTheTopAndKeepsTheFilesPosition() throws {
     let paths = try changedFiles(2)
     let (tab, _) = tab()
-    let document = try tab.group.editor.open(repo.url(paths[0]), as: .pinned)
+    let document = try tab.faces.editor.open(repo.url(paths[0]), as: .pinned)
     let surface = try engine(document.surface)
-    tab.group.editor.selectScreen(.files)
-    tab.group.view.editor.layoutSubtreeIfNeeded()
+    tab.faces.editor.selectScreen(.files)
+    tab.faces.view.editor.layoutSubtreeIfNeeded()
     surface.scroll(toFirstLine: 45)
     surface.flush()
     let filesTop = surface.viewport.top
@@ -215,8 +215,8 @@ extension EditorDiffTests {
     XCTAssertTrue(list.stack.visibleSections.first == AnyHashable(key), "先頭の区画から出す")
     XCTAssertEqual(try stack(list).place.scroll.peek(at: CACurrentMediaTime()).position.y, 0)
 
-    tab.group.editor.show(document)
-    tab.group.view.editor.layoutSubtreeIfNeeded()
+    tab.faces.editor.show(document)
+    tab.faces.view.editor.layoutSubtreeIfNeeded()
     surface.flush()
     XCTAssertEqual(surface.viewport.top, filesTop, "Files の位置は一覧で動かない")
   }
@@ -225,7 +225,7 @@ extension EditorDiffTests {
     let paths = try changedFiles(2)
     let (tab, _) = tab()
     detachBodyFromChanges(tab)
-    let editor = tab.group.editor
+    let editor = tab.faces.editor
     let list = try openList(tab, paths)
     let keys = paths.map { id($0, .workingTree) }
     try XCTUnwrap(list.header(of: keys[1])).zone(.pressed(DiffHeaderControl.toggle))
@@ -252,7 +252,7 @@ extension EditorDiffTests {
     changed[75] = "CHANGED 75"
     try repo.write("a.txt", changed.joined(separator: "\n") + "\n")
     let (tab, _) = tab()
-    let document = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
+    let document = try tab.faces.editor.open(repo.url("a.txt"), as: .pinned)
     let list = try openList(tab, ["a.txt"])
     let key = id("a.txt", .workingTree)
     let diff = try XCTUnwrap(list.diff(of: key))
@@ -269,14 +269,14 @@ extension EditorDiffTests {
     XCTAssertGreaterThan(shown.line, 0, "前提: 区画の途中が見えている")
 
     try XCTUnwrap(list.header(of: key)).zone(.pressed(DiffHeaderControl.openFile))
-    tab.group.view.editor.layoutSubtreeIfNeeded()
+    tab.faces.view.editor.layoutSubtreeIfNeeded()
     surface.flush()
-    XCTAssertTrue(tab.group.editor.activeDocument === document)
+    XCTAssertTrue(tab.faces.editor.activeDocument === document)
     XCTAssertEqual(surface.viewport.top, shown, "一覧で見えていた所から出る")
   }
 
   private struct ReadingInFiles {
-    let tab: WorkspaceTab
+    let tab: LoneTab
     let document: EditorDocument
     let list: EditorDiffList
     let key: EditorDiff.Key
@@ -284,10 +284,10 @@ extension EditorDiffTests {
 
   private func readLine45ThenOpenList(_ paths: [String]) throws -> ReadingInFiles {
     let (tab, _) = tab()
-    let document = try tab.group.editor.open(repo.url(paths[0]), as: .pinned)
+    let document = try tab.faces.editor.open(repo.url(paths[0]), as: .pinned)
     let surface = try engine(document.surface)
-    tab.group.editor.selectScreen(.files)
-    tab.group.view.editor.layoutSubtreeIfNeeded()
+    tab.faces.editor.selectScreen(.files)
+    tab.faces.view.editor.layoutSubtreeIfNeeded()
     surface.scroll(toFirstLine: 45)
     surface.flush()
     XCTAssertEqual(surface.viewport.top.line, 45, "前提: Files で行 45 を読む")
@@ -297,9 +297,9 @@ extension EditorDiffTests {
     return ReadingInFiles(tab: tab, document: document, list: list, key: key)
   }
 
-  private func filesTopLine(_ tab: WorkspaceTab, _ document: EditorDocument) throws -> Int {
-    tab.group.editor.show(document)
-    tab.group.view.editor.layoutSubtreeIfNeeded()
+  private func filesTopLine(_ tab: LoneTab, _ document: EditorDocument) throws -> Int {
+    tab.faces.editor.show(document)
+    tab.faces.view.editor.layoutSubtreeIfNeeded()
     let surface = try engine(document.surface)
     surface.flush()
     return surface.viewport.top.line

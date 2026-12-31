@@ -44,7 +44,7 @@ extension PullRequestCommitsPaneTests {
     let setup = try hostTwoCommitPullRequest()
     let (hosted, c1, c2) = (setup.hosted, setup.c1, setup.c2)
     let pane = hosted.pane
-    let editor = hosted.tab.group.editor
+    let editor = hosted.tab.faces.editor
     let panel = hosted.panel
     pumpMain(until: { pane.diffList?.files.count == 2 }, "前提: PR 概要一覧が出る")
 
@@ -104,7 +104,7 @@ extension PullRequestCommitsPaneTests {
     let setup = try hostTwoCommitPullRequest()
     let (hosted, c1, c2) = (setup.hosted, setup.c1, setup.c2)
     let pane = hosted.pane
-    let editor = hosted.tab.group.editor
+    let editor = hosted.tab.faces.editor
     let tree = hosted.panel.commitTree
     hosted.panel.onSelectTab(.commits)
     pumpMain(

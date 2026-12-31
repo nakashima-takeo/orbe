@@ -20,6 +20,8 @@ extension WindowController {
     NSApp.appearance = settings[SettingKeys.theme].appearance
     GuiConfig.regenerate(from: settings)
     scheduleConfigReload()
-    for group in workspaces.flatMap(store.groups(in:)) { group.view.editor.settingsDidChange() }
+    for group in workspaces.flatMap(store.groups(in:)) {
+      faces(of: group).view.editor.settingsDidChange()
+    }
   }
 }

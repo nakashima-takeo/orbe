@@ -12,11 +12,11 @@ extension EditorDiffTests {
   func tab(
     width: CGFloat = 900, height: CGFloat = 400,
     style: @escaping @MainActor () -> TextSurfaceStyle = EditorStyle.make
-  ) -> (WorkspaceTab, NSWindow) {
+  ) -> (LoneTab, NSWindow) {
     let surfaces = EditorSurfaces(queriesRoot: nil, language: { Self.language }, style: style)
-    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: surfaces)
+    let tab = LoneTab(cwd: repo.root, editorSurfaces: surfaces)
     let window = hostEditor(tab, width: width, height: height)
-    tab.group.view.editor.configure(
+    tab.faces.view.editor.configure(
       translucency: ChromeTranslucency(), localization: LocalizationStore(language: Self.language),
       fontResolver: ChromeFontResolver(), sidebar: EditorSidebarState())
     addTeardownBlock { withExtendedLifetime(tab) {} }
@@ -31,8 +31,8 @@ extension EditorDiffTests {
     window.contentView?.layoutSubtreeIfNeeded()
   }
 
-  func detachBodyFromChanges(_ tab: WorkspaceTab) {
-    tab.group.view.editor.scm.onChangesDidApply = { _, _ in }
+  func detachBodyFromChanges(_ tab: LoneTab) {
+    tab.faces.view.editor.scm.onChangesDidApply = { _, _ in }
   }
 
   func id(_ path: String, _ kind: EditorDiff.Kind) -> EditorDiff.Key {

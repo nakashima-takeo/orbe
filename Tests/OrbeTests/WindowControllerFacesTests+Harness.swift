@@ -23,7 +23,7 @@ extension WindowControllerFacesTests {
     let window = OrbeWindowFake()
     window.setContentSize(NSSize(width: 960, height: 600))
     let wc = WindowController(window: window)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     _ = holdUntilTestEnds(window)
 
     struct UnderlayLabelCase {
@@ -52,8 +52,8 @@ extension WindowControllerFacesTests {
       XCTAssertFalse(termTexts.contains(item.harnessPeek))
       XCTAssertFalse(termTexts.contains(item.harnessBack))
 
-      wc.select(1)
-      if !wc.current.tabs[1].group.view.isEditorOpen { wc.toggleEditorFace() }
+      wc.session.select(1)
+      if !wc.faces(of: wc.current.tabs[1].group).view.isEditorOpen { wc.toggleEditorFace() }
       let harnessTexts = try accessibilityStaticTexts(in: window)
       XCTAssertTrue(
         harnessTexts.contains(item.harnessPeek), "\(item.lang): ハーネスエディターの ⌥ 案内が描画される")

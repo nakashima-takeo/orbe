@@ -9,7 +9,7 @@ import XCTest
 final class PullRequestCommitsPaneTests: OrbeTestCase {
   @MainActor
   struct Hosted {
-    let tab: WorkspaceTab
+    let tab: LoneTab
     let pane: EditorPaneView
     let window: NSWindow
     var panel: PrPanel { pane.pullRequest }
@@ -109,9 +109,9 @@ final class PullRequestCommitsPaneTests: OrbeTestCase {
   func host(root path: String) -> Hosted {
     let root = GitWorktreeRoot.root(of: path)
     _ = BranchPullRequest.shared(for: root, source: gitHub.source)
-    let tab = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    tab.group.editor.selectScreen(.files)
-    let pane = tab.group.view.editor
+    let tab = LoneTab(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    tab.faces.editor.selectScreen(.files)
+    let pane = tab.faces.view.editor
     var settings = SettingsLayer()
     settings[SettingKeys.scmAutoFetch] = false
     pane.settings = { EffectiveSettings(settings) }
@@ -174,7 +174,7 @@ final class PullRequestCommitsPaneTests: OrbeTestCase {
     pumpMain(
       until: {
         hosted.panel.tab == .commits
-          && hosted.tab.group.editor.heldDiffList(in: .pullRequestCommit)?.id
+          && hosted.tab.faces.editor.heldDiffList(in: .pullRequestCommit)?.id
             == .commit(oid: c1, origin: .pullRequest(state))
           && hosted.pane.diffList?.files.map(\.path) == ["first.txt"]
       }, "先頭コミット c1 が自動展開・表示される")

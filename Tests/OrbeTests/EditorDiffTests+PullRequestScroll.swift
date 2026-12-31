@@ -132,7 +132,7 @@ extension EditorDiffTests {
         })
     ]
     let opened = try longCommentedTab(remote)
-    let pane = opened.tab.group.view.editor
+    let pane = opened.tab.faces.view.editor
     let window = try XCTUnwrap(pane.window)
     let pending = try XCTUnwrap(pane.pullRequest.state?.pendingComments.first)
     pane.reviewPopup.onOpenURL = { XCTFail("スレッドの移動先がブラウザです。\($0)") }
@@ -205,7 +205,7 @@ extension EditorDiffTests {
         ]),
     ]
     let opened = try longCommentedTab(remote)
-    let pane = opened.tab.group.view.editor
+    let pane = opened.tab.faces.view.editor
     let window = try XCTUnwrap(pane.window)
     pane.showOverview()
     let overview = try XCTUnwrap(pane.diffList?.lead as? PrOverviewZone)

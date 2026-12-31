@@ -25,7 +25,7 @@ extension WindowControllerClosedAgentsTests {
       dirA: dirA.path, dirB: dirB.path, adapterCommand: "'\(gated)'")
     defer {
       StoppingSupport.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     defer { FileManager.default.createFile(atPath: allowExit, contents: Data()) }
 
@@ -45,8 +45,8 @@ extension WindowControllerClosedAgentsTests {
     let recordingAdapter = try makeLaunchRecordingACPWrapper(
       named: "record_resume_acp.sh", logPath: launchLog)
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: dirA, firstInput: "persist-for-skip"))
-    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+      wc.session.launchHarnessTab(workspaceIndex: 0, cwd: dirA, firstInput: "persist-for-skip"))
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let convId = try XCTUnwrap(tab.harnessBody?.conversationId)
     pumpMain(
       until: {
@@ -55,9 +55,9 @@ extension WindowControllerClosedAgentsTests {
       },
       "初回ターン完了・DB 保存")
 
-    wc.closeTab(tab, origin: .gesture)
+    wc.closeTab(tab)
     pumpMain(until: { FileManager.default.fileExists(atPath: termFlag) }, ".stopping 窓へ移行")
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, "'\(recordingAdapter)'"),
       scope: .global)
 
@@ -65,7 +65,7 @@ extension WindowControllerClosedAgentsTests {
     let closedBody = try XCTUnwrap(closedTab.harnessBody)
     nextTurn()
     XCTAssertTrue(closedBody.isConnecting)
-    wc.closeTab(closedTab, origin: .controlAPI)
+    wc.session.closeTab(closedTab, origin: .controlAPI)
 
     let detachedTab = try restoreFromClosedAgents(wc: wc, conversationId: convId)
     let detachedBody = try XCTUnwrap(detachedTab.harnessBody)
@@ -112,16 +112,17 @@ extension WindowControllerClosedAgentsTests {
     _ = wc.harnessHubRegistry.beginShutdown(conversationId: hub.conversationId)
     pumpMain(until: { FileManager.default.fileExists(atPath: termFlag) }, "新規接続用の .stopping 窓")
 
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(
         SettingKeys.harnessAdapterCommandClaude,
         "'\(HarnessTestSupport.fakeACPPath)' --cli-style claude"),
       scope: .global)
     let opened = try XCTUnwrap(
-      wc.openHarnessTab(workspaceIndex: 0, cwd: dirA, conversationId: freshId, selects: true))
-    let freshTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+      wc.session.openHarnessTab(
+        workspaceIndex: 0, cwd: dirA, conversationId: freshId, selects: true))
+    let freshTab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let freshBody = try XCTUnwrap(freshTab.harnessBody)
-    XCTAssertTrue(wc.submitFreshFirstInput(.composer("停止待ち後の初回入力"), for: freshTab))
+    XCTAssertTrue(wc.session.submitFreshFirstInput(.composer("停止待ち後の初回入力"), for: freshTab))
     nextTurn()
     XCTAssertTrue(freshBody.isConnecting, "前提: 停止待ち中")
 
@@ -142,7 +143,7 @@ extension WindowControllerClosedAgentsTests {
   {
     wc.showClosedAgentsPalette()
     let palette = try XCTUnwrap(wc.model.closedAgentsPalette)
-    XCTAssertEqual(palette.items.map(\.anchorKey), ["harness:\(conversationId.uuidString)"])
+    XCTAssertEqual(palette.rows.map(\.item.anchorKey), ["harness:\(conversationId.uuidString)"])
     palette.activate()
     return try XCTUnwrap(wc.current.tabs.first { $0.harnessBody?.conversationId == conversationId })
   }

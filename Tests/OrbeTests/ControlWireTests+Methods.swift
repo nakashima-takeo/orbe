@@ -12,11 +12,15 @@ extension ControlWireTests {
     var id = 0
 
     let resultReturning = [
-      "list_tabs", "list_agents", "spawn", "focus_tab", "close_tab", "open_file", "open_diff",
+      "list_tabs", "list_agents", "read_conversation", "get_request", "spawn", "focus_tab",
+      "close_tab",
+      "open_file", "open_diff",
       "spawn_agent", "resume_agent", "prompt_agent",
       "config_list", "config_set", "create_workspace", "rename_workspace",
       "set_workspace_root", "remove_workspace", "restore_sessions",
-      "harness_status", "harness_plugin_list", "harness_plugin_set", "harness_role_list",
+      "harness_status", "harness_plugin_list", "harness_plugin_set", "harness_agent_list",
+      "harness_plugin_register", "harness_plugin_update", "harness_plugin_auto_update_set",
+      "harness_plugin_unregister",
       "harness_priority_list", "harness_priority_set", "harness_priority_note_set",
       "harness_trust_list", "harness_trust_revoke",
     ]
@@ -67,17 +71,14 @@ extension ControlWireTests {
     }
 
     XCTAssertEqual(
-      result(1, "get_tab_text", ["tabId": tab])?["text"] as? String, "",
-      "get_tab_text は text で返す（surface 不在は空文字であってエラーではない）")
+      result(1, "get_tab_text", ["tabId": tab])?["text"] as? String, TabTerminalFake.visibleText,
+      "get_tab_text は text で返す")
     XCTAssertEqual(
       result(2, "send_text", ["tabId": tab, "text": "hi"])?["ok"] as? Bool, true,
       "send_text の成功は ok: true")
     XCTAssertEqual(
       result(3, "send_key", ["tabId": tab, "key": "enter"])?["ok"] as? Bool, true,
       "send_key の成功は ok: true")
-    XCTAssertTrue(
-      result(4, "completion_accept", ["tabId": tab])?["buffer"] is NSNull,
-      "popup が無ければ completion_accept は buffer: null（zsh はこの非 null で分岐する）")
   }
 
   func testActivateWorkspaceReturnsActiveIdAndTabIds() {
@@ -94,7 +95,19 @@ extension ControlWireTests {
     XCTAssertEqual(
       result?["activeWorkspaceId"] as? String, workspace.uuidString,
       "前面化した workspace を activeWorkspaceId で返す")
-    XCTAssertEqual(result?["tabIds"] as? [Int], [11, 12], "mount したタブ一式を tabIds で返す")
+    XCTAssertEqual(result?["tabIds"] as? [Int], [11, 12], "workspace の全タブを tabIds で返す")
+  }
+
+  func testQuitForUpdateAnswersWhetherTheQuitIsAccepted() {
+    let wire = startWire(target: FakeControlTarget())
+
+    for accepts in [true, false] {
+      ControlServer.shared.onQuitForUpdate = { $0(accepts) }
+
+      let result = wire.request(id: 1, method: "quit_for_update")?["result"] as? [String: Any]
+
+      XCTAssertEqual(result?["accepted"] as? Bool, accepts)
+    }
   }
 
   func testDestinationIdsReachTheirOwnDomainVerb() {

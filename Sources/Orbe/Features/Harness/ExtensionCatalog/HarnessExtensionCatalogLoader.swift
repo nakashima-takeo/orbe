@@ -17,7 +17,7 @@ enum HarnessExtensionCatalogLoader {
   }
 
   struct LayerLoad: Equatable, Sendable {
-    let source: HarnessRoleSource
+    let source: HarnessExtensionSource
     var standalone: HarnessExtensionPackage
     var plugins = PluginsLoad()
     var diagnostics: [HarnessExtensionLayerDiagnostic] = []
@@ -26,12 +26,12 @@ enum HarnessExtensionCatalogLoader {
       standalone.incomplete || plugins.incomplete
     }
 
-    static func absent(source: HarnessRoleSource, path: String) -> LayerLoad {
+    static func absent(source: HarnessExtensionSource, path: String) -> LayerLoad {
       LayerLoad(source: source, standalone: .empty(source: source, path: path, incomplete: false))
     }
 
     static func failed(
-      source: HarnessRoleSource, path: String, diagnostic: HarnessExtensionDiagnostic
+      source: HarnessExtensionSource, path: String, diagnostic: HarnessExtensionDiagnostic
     ) -> LayerLoad {
       LayerLoad(
         source: source,
@@ -123,33 +123,37 @@ enum HarnessExtensionCatalogLoader {
   ) -> Bool {
     let target = repositoryPath.flatMap(HarnessRepositoryTarget.resolve(path:))
     let policy = policyForTarget(target)
-    let excluded = policy.disabledPlugins
-    let user = HarnessExtensionPackageReader.withUserRoot(userRoot) {
-      mayHaveHooks($0, excluded: excluded)
+    let hasHooks = { (reader: HarnessExtensionPackageReader) in
+      reader.hasOptionalChild(HarnessHooksManifestParser.fileName)
     }
-    if case .opened(true) = user { return true }
+    if case .opened(true) = HarnessExtensionPackageReader.withUserRoot(userRoot, hasHooks) {
+      return true
+    }
+    let registered = policy.registeredPlugins.filter { !policy.disabledPlugins.contains($0.id) }
+    for plugin in registered {
+      let outcome = HarnessExtensionPackageReader.withRegisteredFolder(plugin.folder, hasHooks)
+      if case .opened(true) = outcome { return true }
+    }
     guard let target, policy.isRepositoryTrusted else { return false }
     let repository = HarnessExtensionPackageReader.withRepositoryRoot(target) {
-      mayHaveHooks($0, excluded: excluded)
+      hasHooks($0) || pluginMayHaveHooks(in: $0, excluded: policy.disabledPlugins)
     }
     if case .opened(true) = repository { return true }
     return false
   }
 
-  private static func mayHaveHooks(
-    _ reader: HarnessExtensionPackageReader, excluded: Set<String>
+  private static func pluginMayHaveHooks(
+    in reader: HarnessExtensionPackageReader, excluded: Set<String>
   ) -> Bool {
-    let fileName = HarnessHooksManifestParser.fileName
-    if reader.hasOptionalChild(fileName) { return true }
     let outcome = reader.withSubdirectory("plugins") { pluginsReader -> Bool in
-      let scan = pluginsReader.scanContainer(.plugins)
+      let scan = pluginsReader.scanPlugins()
       if scan.incomplete { return true }
       return scan.candidates.contains { candidate in
         guard candidate.prefailure == nil, !excluded.contains(candidate.name),
           HarnessIdentifier.isValidPluginName(candidate.name)
         else { return false }
         let plugin = pluginsReader.withSubdirectory(candidate.name) {
-          $0.hasOptionalChild(fileName)
+          $0.hasOptionalChild(HarnessHooksManifestParser.fileName)
         }
         if case .opened(true) = plugin { return true }
         return false
@@ -173,7 +177,7 @@ enum HarnessExtensionCatalogLoader {
     inspects: Bool
   ) -> LoadedLayers {
     let disabled = policy.disabledPlugins
-    let user = loadUserLayer(userRoot, excluded: disabled, loadsExcluded: inspects)
+    let user = loadUserLayer(userRoot, policy: policy, loadsExcluded: inspects)
     var repository: LayerOutcome?
     var untrustedRepository: LayerLoad?
     if let target {
@@ -196,79 +200,104 @@ enum HarnessExtensionCatalogLoader {
   }
 
   private static func loadUserLayer(
-    _ userRoot: URL, excluded: Set<String>, loadsExcluded: Bool
+    _ userRoot: URL, policy: HarnessExtensionCatalogPolicy, loadsExcluded: Bool
   ) -> LayerOutcome {
     let path =
       HarnessExtensionPackageReader.validatedUserRootPath(userRoot).map(
         HarnessExtensionPackageReader.canonicalizeResolvedPath) ?? userRoot.absoluteString
+    var budget = HarnessExtensionPackageReader.LayerBudget()
     let outcome = HarnessExtensionPackageReader.withUserRoot(userRoot) {
-      loadLayerContents($0, excluded: excluded, loadsExcluded: loadsExcluded)
+      standaloneLayer($0, budget: &budget)
     }
-    return unwrap(outcome, source: .user, path: path, loadsExcluded: loadsExcluded)
+    var layer = unwrap(outcome, source: .user, path: path)
+    if case .unavailable(let reason) = policy {
+      let detail = HarnessExtensionDiagnostic.safeLabel(reason)
+      layer.plugins = PluginsLoad(
+        isListIncomplete: true,
+        diagnostics: [
+          HarnessExtensionLayerDiagnostic(
+            source: .user, plugin: nil, section: .plugins, path: path,
+            diagnostic: .error(.unreadable, "登録したプラグインを読み込めません（\(detail)）。"))
+        ])
+      return LayerOutcome(layer: layer, excludedPlugins: loadsExcluded ? PluginsLoad() : nil)
+    }
+    let registered = Dictionary(grouping: policy.registeredPlugins) {
+      policy.disabledPlugins.contains($0.id)
+    }
+    layer.plugins = loadRegisteredPlugins(
+      registered[false] ?? [], layerPath: path, budget: &budget)
+    guard loadsExcluded else { return LayerOutcome(layer: layer, excludedPlugins: nil) }
+    var excludedBudget = HarnessExtensionPackageReader.LayerBudget()
+    let excluded = loadRegisteredPlugins(
+      registered[true] ?? [], layerPath: path, budget: &excludedBudget)
+    return LayerOutcome(layer: layer, excludedPlugins: excluded)
   }
 
   private static func loadRepositoryLayer(
     _ target: HarnessRepositoryTarget, excluded: Set<String>, loadsExcluded: Bool
   ) -> LayerOutcome {
-    let outcome = HarnessExtensionPackageReader.withRepositoryRoot(target) {
-      loadLayerContents($0, excluded: excluded, loadsExcluded: loadsExcluded)
+    var excludedPlugins = loadsExcluded ? PluginsLoad() : nil
+    let outcome = HarnessExtensionPackageReader.withRepositoryRoot(target) { reader in
+      var budget = HarnessExtensionPackageReader.LayerBudget()
+      var layer = standaloneLayer(reader, budget: &budget)
+      loadRepositoryPlugins(
+        in: reader, excluded: excluded, into: &layer.plugins, excludedPlugins: &excludedPlugins,
+        budget: &budget)
+      return layer
     }
-    return unwrap(
+    let layer = unwrap(
       outcome, source: .repository,
-      path: HarnessExtensionPackageReader.joinedPath(target.worktreeRoot, ".orbe"),
-      loadsExcluded: loadsExcluded)
+      path: HarnessExtensionPackageReader.joinedPath(target.worktreeRoot, ".orbe"))
+    return LayerOutcome(layer: layer, excludedPlugins: excludedPlugins)
   }
 
   private static func unwrap(
-    _ outcome: HarnessExtensionPackageReader.Opened<LayerOutcome>,
-    source: HarnessRoleSource, path: String, loadsExcluded: Bool
-  ) -> LayerOutcome {
-    let emptyExcluded = loadsExcluded ? PluginsLoad() : nil
+    _ outcome: HarnessExtensionPackageReader.Opened<LayerLoad>, source: HarnessExtensionSource,
+    path: String
+  ) -> LayerLoad {
     switch outcome {
-    case .opened(let loaded):
-      return loaded
-    case .absent:
-      return LayerOutcome(
-        layer: .absent(source: source, path: path), excludedPlugins: emptyExcluded)
+    case .opened(let layer): layer
+    case .absent: .absent(source: source, path: path)
     case .failed(let failure):
-      let failed = LayerLoad.failed(
-        source: source, path: path, diagnostic: .fromConfinement(failure))
-      return LayerOutcome(layer: failed, excludedPlugins: emptyExcluded)
+      .failed(source: source, path: path, diagnostic: .fromConfinement(failure))
     }
   }
 
-  private static func loadLayerContents(
-    _ reader: HarnessExtensionPackageReader, excluded: Set<String>, loadsExcluded: Bool
-  ) -> LayerOutcome {
-    var budget = HarnessExtensionPackageReader.LayerBudget()
-    var layer = LayerLoad(
-      source: reader.source, standalone: loadPackage(reader, plugin: nil, budget: &budget))
-    var excludedPlugins = loadsExcluded ? PluginsLoad() : nil
+  private static func standaloneLayer(
+    _ reader: HarnessExtensionPackageReader,
+    budget: inout HarnessExtensionPackageReader.LayerBudget
+  ) -> LayerLoad {
+    LayerLoad(
+      source: reader.source,
+      standalone: loadPackage(reader, plugin: nil, layout: .standalone, budget: &budget).package)
+  }
+
+  private static func loadRepositoryPlugins(
+    in reader: HarnessExtensionPackageReader, excluded: Set<String>, into load: inout PluginsLoad,
+    excludedPlugins: inout PluginsLoad?, budget: inout HarnessExtensionPackageReader.LayerBudget
+  ) {
     let pluginsPath = reader.childPath("plugins")
     let outcome = reader.withSubdirectory("plugins") { pluginsReader in
-      let scan = pluginsReader.scanContainer(.plugins)
-      layer.plugins.isListIncomplete = scan.incomplete
-      layer.plugins.diagnostics = scan.diagnostics.map {
+      let scan = pluginsReader.scanPlugins()
+      load.isListIncomplete = scan.incomplete
+      load.diagnostics = scan.diagnostics.map {
         HarnessExtensionLayerDiagnostic(
           source: reader.source, plugin: nil, section: .plugins, path: pluginsPath, diagnostic: $0)
       }
       let partition = Dictionary(grouping: scan.candidates) { excluded.contains($0.name) }
-      loadPlugins(
-        partition[false] ?? [], from: pluginsReader, into: &layer.plugins, budget: &budget)
-      guard loadsExcluded else { return }
+      loadPlugins(partition[false] ?? [], from: pluginsReader, into: &load, budget: &budget)
+      guard var loaded = excludedPlugins else { return }
       var excludedBudget = HarnessExtensionPackageReader.LayerBudget()
-      var loaded = PluginsLoad()
       loadPlugins(
         partition[true] ?? [], from: pluginsReader, into: &loaded, budget: &excludedBudget)
       excludedPlugins = loaded
     }
     if case .failed(let failure) = outcome {
-      layer.plugins.isListIncomplete = true
-      layer.plugins.diagnostics.append(
+      load.isListIncomplete = true
+      load.diagnostics.append(
         HarnessExtensionLayerDiagnostic(
           source: reader.source, plugin: nil, section: .plugins, path: pluginsPath,
           diagnostic: .fromConfinement(failure)))
     }
-    return LayerOutcome(layer: layer, excludedPlugins: excludedPlugins)
   }
 }

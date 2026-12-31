@@ -133,14 +133,14 @@ final class TtyDumpStream {
     self.surface = surface
     let ready = waitUntil(ControlProcess.tabSettleTimeout) {
       self.reader.update(self.screen())
-      return self.reader.isReady
+      return self.reader.isReady && self.surface.surface?.inputs.handling == .pass
     }
     guard ready else {
       XCTFail("端末の起動待機中に READY を確認できませんでした。\n\(screen())", file: file, line: line)
       throw NotReady()
     }
     guard mode == .focusReport else { return }
-    surface.pasteText("!")
+    surface.surface?.paste("!")
     let completed = waitUntil(ControlProcess.tabSettleTimeout) {
       self.reader.update(self.screen())
       return self.reader.isArmed || self.reader.hasUnexpected
@@ -177,22 +177,28 @@ final class TtyDumpStream {
     return nil
   }
 
-  private func screen() -> String { surface.controlReadText(scrollback: true) ?? "" }
+  private func screen() -> String { surface.surface?.readText(scrollback: true) ?? "" }
 }
 
 final class TtyDumpSurface {
   let window: OrbeWindow
   let surface: SurfaceView
   let stream: TtyDumpStream
+  private let terminal: any TabTerminal
 
   init(
     in window: OrbeWindow = OrbeWindowFake(), mode: TtyDumpStream.Mode,
     file: StaticString = #filePath, line: UInt = #line
   ) throws {
     let scriptURL = try TtyDumpStream.writeScript()
-    let surface = SurfaceView(frame: window.contentLayoutRect, cwd: TestScratch.caseDir.path)
-    surface.initialCommand = "/usr/bin/python3 \(scriptURL.path) \(mode.rawValue)"
+    let terminal = SharedTerminalHost.makeTerminals().makeTerminal(for: TestTabIds.next())
+    terminal.start(
+      TerminalLaunch(
+        cwd: TestScratch.caseDir.path,
+        command: "/usr/bin/python3 \(scriptURL.path) \(mode.rawValue)"))
+    let surface = SurfaceView(frame: window.contentLayoutRect, terminal: terminal)
     self.window = window
+    self.terminal = terminal
     self.surface = surface
     window.contentView = surface
     do {
@@ -223,6 +229,7 @@ final class TtyDumpTab {
   let controller: WindowController
   let tab: WorkspaceTab
   let stream: TtyDumpStream
+  var surface: SurfaceView { stream.surface }
 
   init(
     in controller: WindowController, mode: Mode,
@@ -232,13 +239,13 @@ final class TtyDumpTab {
       controller.presentedOverlay, .none, "端末起動の前提条件はオーバーレイの非表示", file: file, line: line)
     self.controller = controller
     let scriptURL = try TtyDumpStream.writeScript()
-    let tabId = try controller.controlSpawn(
+    let tabId = try controller.session.controlSpawn(
       workspaceId: nil, cwd: nil,
       command: "/usr/bin/python3 \(scriptURL.path) \(mode.rawValue)", openedByJob: false
     ).get()
-    let tab = try XCTUnwrap(controller.controlResolveTab(tabId), file: file, line: line)
+    let tab = try XCTUnwrap(controller.session.controlResolveTab(tabId), file: file, line: line)
     self.tab = tab
-    let surface = try XCTUnwrap(tab.surface, file: file, line: line)
+    let surface = try XCTUnwrap(controller.surfaceView(of: tab), file: file, line: line)
     stream = try TtyDumpStream(surface: surface, mode: mode, file: file, line: line)
   }
 
@@ -270,6 +277,8 @@ struct PhysicalKey {
     keyCode: kVK_Delete, characters: "\u{7f}", unmodified: "\u{7f}", modifiers: .shift)
   static let optionBackspace = PhysicalKey(
     keyCode: kVK_Delete, characters: "\u{7f}", unmodified: "\u{7f}", modifiers: .option)
+  static let commandK = PhysicalKey(
+    keyCode: kVK_ANSI_K, characters: "k", unmodified: "k", modifiers: .command)
   static let commandS = PhysicalKey(
     keyCode: kVK_ANSI_S, characters: "s", unmodified: "s", modifiers: .command)
 
@@ -298,6 +307,16 @@ extension OrbeTestCase {
     Ghostty.shared.reloadConfig()
     addTeardownBlock {
       try? FileManager.default.removeItem(at: staged)
+      Ghostty.shared.reloadConfig()
+    }
+  }
+
+  func useUserConfig(_ contents: String) throws {
+    let userConfig = try XCTUnwrap(Config.userFileURLOverride)
+    try contents.write(to: userConfig, atomically: true, encoding: .utf8)
+    Ghostty.shared.reloadConfig()
+    addTeardownBlock {
+      try? FileManager.default.removeItem(at: userConfig)
       Ghostty.shared.reloadConfig()
     }
   }

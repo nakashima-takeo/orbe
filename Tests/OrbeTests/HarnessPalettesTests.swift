@@ -138,8 +138,8 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
     func rowWidth(depth: Int) -> CGFloat {
       let row = HarnessSessionsPaletteModel.Row(
         summary: HarnessStreamSessionSummary(
-          id: "s2", seq: 2, kind: .claude, parentId: "s1", role: "kit:reviewer",
-          roleSource: .user, model: "m", state: .idle),
+          id: "s2", seq: 2, kind: .claude, parentId: "s1", agent: "kit:reviewer",
+          agentSource: .user, model: "m", state: .idle),
         depth: depth, isRoot: false, disambiguationId: nil, inquiryCount: 0, isCurrent: false)
       let host = NSHostingView(rootView: HarnessSessionPaletteRowView(row: row, isSelected: false))
       host.layoutSubtreeIfNeeded()
@@ -151,23 +151,23 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
 
   func testSessionsPaletteDfsPreorderSiblingSeqOrphansDepthClampAnchorAndSelection() {
     func summary(
-      _ id: String, seq: Int, parent: String?, role: String? = nil,
+      _ id: String, seq: Int, parent: String?, agent: String? = nil,
       state: HarnessSessionState = .idle
     ) -> HarnessStreamSessionSummary {
       HarnessStreamSessionSummary(
-        id: id, seq: seq, kind: .claude, parentId: parent, role: role, roleSource: .user,
+        id: id, seq: seq, kind: .claude, parentId: parent, agent: agent, agentSource: .user,
         model: "m", state: state)
     }
     let sessions = [
       summary("s8", seq: 8, parent: "missing"),
-      summary("s3", seq: 3, parent: "s1", role: "review", state: .connecting),
-      summary("s6", seq: 6, parent: "s5", role: "leaf-3"),
+      summary("s3", seq: 3, parent: "s1", agent: "review", state: .connecting),
+      summary("s6", seq: 6, parent: "s5", agent: "leaf-3"),
       summary("s1", seq: 1, parent: nil),
-      summary("s7", seq: 7, parent: "s6", role: "leaf-4"),
+      summary("s7", seq: 7, parent: "s6", agent: "leaf-4"),
       summary("s10", seq: 10, parent: "s7"),
       summary("s4", seq: 4, parent: "missing", state: .done),
-      summary("s2", seq: 2, parent: "s1", role: "plan"),
-      summary("s5", seq: 5, parent: "s2", role: "impl"),
+      summary("s2", seq: 2, parent: "s1", agent: "plan"),
+      summary("s5", seq: 5, parent: "s2", agent: "impl"),
     ]
     let inquiries = ["q1", "q2"].map { id in
       HarnessInquiry(
@@ -194,33 +194,33 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
       [true, false, false, false, false, false, false, false, false])
     XCTAssertTrue(
       palette.rows.allSatisfy { $0.disambiguationId == nil },
-      "役割重複が無い一覧では識別用 ID を添えない")
+      "エージェント重複が無い一覧では識別用 ID を添えない")
     XCTAssertEqual(palette.selectedId, "s5", "初期選択は現在閲覧中セッション s5")
 
     verifySessionsPaletteLiveUpdateClampAndActivate(
       palette: palette,
       baseSessions: sessions,
-      extraSession: summary("s9", seq: 9, parent: "s2", role: "extra"),
+      extraSession: summary("s9", seq: 9, parent: "s2", agent: "extra"),
       inquiries: inquiries)
   }
 
-  func testSessionsPaletteDuplicateRoleDisambiguationAndRootSelectionContract() {
+  func testSessionsPaletteDuplicateAgentDisambiguationAndRootSelectionContract() {
     func summary(
-      _ id: String, seq: Int, parent: String?, role: String? = nil
+      _ id: String, seq: Int, parent: String?, agent: String? = nil
     ) -> HarnessStreamSessionSummary {
       HarnessStreamSessionSummary(
-        id: id, seq: seq, kind: .claude, parentId: parent, role: role, roleSource: .user,
+        id: id, seq: seq, kind: .claude, parentId: parent, agent: agent, agentSource: .user,
         model: "claude-opus-4-7", state: .idle)
     }
     let sessions = [
-      summary("s1", seq: 1, parent: nil, role: "plan"),
-      summary("s2", seq: 2, parent: "s1", role: "reviewer"),
-      summary("s3", seq: 3, parent: "s1", role: "rev\u{202E}iewer"),
-      summary("s4", seq: 4, parent: "s1", role: "plan"),
-      summary("s5", seq: 5, parent: "s1", role: nil),
-      summary("s6", seq: 6, parent: "s1", role: nil),
-      summary("root-alt", seq: 7, parent: nil, role: "orphan"),
-      summary("s8", seq: 8, parent: "missing", role: "orphan"),
+      summary("s1", seq: 1, parent: nil, agent: "plan"),
+      summary("s2", seq: 2, parent: "s1", agent: "reviewer"),
+      summary("s3", seq: 3, parent: "s1", agent: "rev\u{202E}iewer"),
+      summary("s4", seq: 4, parent: "s1", agent: "plan"),
+      summary("s5", seq: 5, parent: "s1", agent: nil),
+      summary("s6", seq: 6, parent: "s1", agent: nil),
+      summary("root-alt", seq: 7, parent: nil, agent: "orphan"),
+      summary("s8", seq: 8, parent: "missing", agent: "orphan"),
     ]
     let palette = HarnessSessionsPaletteModel(
       workspaceId: UUID(), tabId: 1,
@@ -230,7 +230,7 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
       palette.rows.map(\.isRoot), [true, false, false, false, false, false, false, false])
     XCTAssertEqual(
       palette.rows.map(\.disambiguationId), [nil, "s2", "s3", nil, nil, nil, "root-alt", "s8"],
-      "非ルートで無害化後に 2 件以上重複する役割（孤立ノード含む）だけに ID を添え、ルートの role や役割なし子は対象外")
+      "非ルートで無害化後に 2 件以上重複するエージェント（孤立ノード含む）だけに ID を添え、ルートの agent やエージェント指定のない子は対象外")
 
     palette.update(
       snapshot: .init(
@@ -238,7 +238,7 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
         activeSessionId: "s2"))
     XCTAssertTrue(
       palette.rows.allSatisfy { $0.disambiguationId == nil },
-      "ライブ更新で同一役割が 1 件へ減ったら識別用 ID を外す")
+      "ライブ更新で同一エージェントが 1 件へ減ったら識別用 ID を外す")
 
     var selectedTargets: [String?] = []
     palette.onSelectSession = { selectedTargets.append($0) }

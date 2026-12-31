@@ -134,8 +134,8 @@ extension HarnessHandoffContext {
     let lines = children.map { child in
       let entry = child.entry
       let model = HarnessTextSanitizer.sanitizeOptionalTitle(entry.model) ?? "既定モデル"
-      let rolePart = entry.role.map { "役割: \($0)、" } ?? ""
-      var line = "- \(entry.id)（\(rolePart)CLI: \(entry.kind.rawValue)、モデル: \(model)）"
+      let agentPart = entry.agent.map { "エージェント: \($0)、" } ?? ""
+      var line = "- \(entry.id)（\(agentPart)CLI: \(entry.kind.rawValue)、モデル: \(model)）"
       let excerpt = bounded(child.excerpt, maxBytes: childExcerptBytes, maxLines: childExcerptLines)
       if !excerpt.isEmpty {
         line +=
@@ -189,7 +189,7 @@ extension HarnessHandoffContext {
         return "- \(tool.displayVerb) \(tool.displaySummary)"
       case .agentStarted(let info):
         return "- Agent \(info.child) 起動"
-      case .agentResumed(let child, _, _):
+      case .agentResumed(let child, _, _, _):
         return "- Agent \(child) 続行"
       default:
         return nil

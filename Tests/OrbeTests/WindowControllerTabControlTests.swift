@@ -36,13 +36,13 @@ final class WindowControllerTabControlTests: OrbeTestCase {
   }
 
   private func row(_ wc: WindowController, name: String) -> [String: Any]? {
-    wc.controlListWorkspaces().first { $0["name"] as? String == name }
+    wc.session.controlListWorkspaces().first { $0["name"] as? String == name }
   }
 
   func testCreatedWorkspaceFirstTabOpensAtRootPath() throws {
     let expected = ("~/orbe-create-test" as NSString).expandingTildeInPath
     let wc = try restore(activeWorkspace: 0, [tabbed("default")])
-    wc.createWorkspace(name: "infra", rootPath: "~/orbe-create-test")
+    wc.session.createWorkspace(name: "infra", rootPath: "~/orbe-create-test")
     XCTAssertEqual(wc.current.name, "infra", "作成した WS がアクティブ")
     XCTAssertEqual(wc.current.rootPath, expected, "rootPath は ~ 展開して保存")
     XCTAssertEqual(wc.current.tabs.count, 1, "0タブから初回シェル 1 枚")
@@ -58,7 +58,7 @@ final class WindowControllerTabControlTests: OrbeTestCase {
     let stamp = Date(timeIntervalSinceReferenceDate: 1)
     wc.current.lastUsedAt = stamp
 
-    wc.closeTab(wc.current.tabs[0], origin: .controlAPI)
+    wc.session.closeTab(wc.current.tabs[0], origin: .controlAPI)
 
     XCTAssertEqual(wc.current.tabs.count, 1)
     XCTAssertTrue(wc.current.tabs[0].activated, "描き直しで残存タブは同期 materialize")
@@ -70,16 +70,18 @@ final class WindowControllerTabControlTests: OrbeTestCase {
   func testCloseTabByIdRemovesTab() throws {
     let wc = try restore(activeWorkspace: 0, [twoTabbed("main")])
     let tabIds = Set(
-      try wc.controlListTabs(workspaceId: nil).get().compactMap { $0["tabId"] as? Int })
+      try wc.session.controlListTabs(workspaceId: nil).get().compactMap { $0["tabId"] as? Int })
     XCTAssertEqual(tabIds.count, 2, "前提: 2 タブ")
     let victim = try XCTUnwrap(tabIds.first)
     let victimTab = try XCTUnwrap(wc.current.tabs.first { $0.id == victim })
     setReportedState(victimTab, "idle", sessionId: "live-1")
-    guard case .success = wc.controlCloseTab(tabId: victim) else {
+    guard case .success = wc.session.controlCloseTab(tabId: victim) else {
       return XCTFail("close_tab は success")
     }
     XCTAssertFalse(
-      try wc.controlListTabs(workspaceId: nil).get().contains { $0["tabId"] as? Int == victim },
+      try wc.session.controlListTabs(workspaceId: nil).get().contains {
+        $0["tabId"] as? Int == victim
+      },
       "閉じたタブは消える")
     XCTAssertEqual(
       wc.sessionLog.lastEvent(sessionId: "live-1")?.closeOrigin, .controlAPI,
@@ -90,26 +92,26 @@ final class WindowControllerTabControlTests: OrbeTestCase {
     let wc = try restore(activeWorkspace: 0, [tabbed("main"), tabbed("background")])
     XCTAssertEqual(wc.window.title, "main", "前提: main がアクティブ")
     let main = try XCTUnwrap(wc.activeTab)
-    let terminal = try XCTUnwrap(main.surface)
+    let terminal = try XCTUnwrap(wc.surfaceView(of: main))
     terminal.showSearch()
     let searchBar = try XCTUnwrap(terminal.searchBar)
     pumpMain(until: { wc.window.firstResponder is NSTextView }, "前提: main の検索欄にフォーカス")
     let bgId = try XCTUnwrap(workspaceUUID(row(wc, name: "background")?["id"]))
     let bgTab = try XCTUnwrap(
-      try wc.controlListTabs(workspaceId: nil).get().first {
+      try wc.session.controlListTabs(workspaceId: nil).get().first {
         workspaceUUID($0["workspaceId"]) == bgId
       }?["tabId"] as? Int)
-    guard case .success = wc.controlFocusTab(tabId: bgTab) else {
+    guard case .success = wc.session.controlFocusTab(tabId: bgTab) else {
       return XCTFail("focus_tab は success")
     }
     XCTAssertEqual(wc.window.title, "background", "別 WS のタブ focus は当該 WS を activate する")
     XCTAssertTrue(
-      wc.window.firstResponder === wc.current.selectedTab?.surface,
+      wc.window.firstResponder === wc.activeTab.flatMap { wc.surfaceView(of: $0) },
       "first responder はそのタブの surface へ移る")
 
     wc.showWorkspacePalette()
     pumpMain(until: { wc.window.firstResponder is NSTextView }, "前提: パレットの入力欄にフォーカス")
-    guard case .success = wc.controlFocusTab(tabId: main.id) else {
+    guard case .success = wc.session.controlFocusTab(tabId: main.id) else {
       return XCTFail("focus_tab は success")
     }
     XCTAssertTrue(wc.activeTab === main, "パレットが開いていても選択は移る")
@@ -136,12 +138,12 @@ final class WindowControllerTabControlTests: OrbeTestCase {
           tabs: [Self.plainTab, Self.plainTab]),
       ])
     let background = try XCTUnwrap(wc.workspaces.first { $0.name == "background" })
-    XCTAssertEqual(background.selectedTabIndex, 1, "前提: 背景 WS は 2 枚目を選択中")
-    guard case .success = wc.controlFocusTab(tabId: wc.current.tabs[1].id) else {
+    XCTAssertEqual(wc.store.screen.selectedTabIndex(in: background), 1, "前提: 背景 WS は 2 枚目を選択中")
+    guard case .success = wc.session.controlFocusTab(tabId: wc.current.tabs[1].id) else {
       return XCTFail("focus_tab は success")
     }
 
-    let active = try wc.controlListTabs(workspaceId: nil).get().filter {
+    let active = try wc.session.controlListTabs(workspaceId: nil).get().filter {
       $0["active"] as? Bool == true
     }
 
@@ -170,7 +172,7 @@ final class WindowControllerTabControlTests: OrbeTestCase {
     defer { wire.teardown() }
     armTabClosedWait(wire, id: 1, tabId: victim)
 
-    guard case .success = wc.controlCloseTab(tabId: victim) else {
+    guard case .success = wc.session.controlCloseTab(tabId: victim) else {
       return XCTFail("close_tab は success")
     }
 
@@ -185,7 +187,7 @@ final class WindowControllerTabControlTests: OrbeTestCase {
     defer { wire.teardown() }
     for (i, tabId) in held.enumerated() { armTabClosedWait(wire, id: i + 1, tabId: tabId) }
 
-    wc.closeWorkspace(doomed, origin: .gesture)
+    wc.closeWorkspace(doomed)
 
     XCTAssertEqual(
       Set([closedTabId(wire.nextResponse()), closedTabId(wire.nextResponse())].compactMap { $0 }),
@@ -196,7 +198,7 @@ final class WindowControllerTabControlTests: OrbeTestCase {
     let wc = try restore(activeWorkspace: 0, [tabbed("main")])
     let main = try XCTUnwrap(workspaceUUID(row(wc, name: "main")?["id"]))
     guard
-      case .failure(let error) = wc.controlConfigSet(
+      case .failure(let error) = wc.session.controlConfigSet(
         key: "font-size", value: 21, scope: "global", workspaceId: main)
     else { return XCTFail("global に workspaceId を添えた config_set が通った") }
     XCTAssertEqual(error.code, -32602)
@@ -208,11 +210,11 @@ final class WindowControllerTabControlTests: OrbeTestCase {
     let wc = try restore(activeWorkspace: 0, [tabbed("main"), tabbed("background")])
     let bgId = try XCTUnwrap(workspaceUUID(row(wc, name: "background")?["id"]))
 
-    let rows = try wc.controlListTabs(workspaceId: bgId).get()
+    let rows = try wc.session.controlListTabs(workspaceId: bgId).get()
 
     XCTAssertEqual(rows.count, 1)
     XCTAssertEqual(rows.first.flatMap { workspaceUUID($0["workspaceId"]) }, bgId)
-    guard case .failure(let error) = wc.controlListTabs(workspaceId: UUID()) else {
+    guard case .failure(let error) = wc.session.controlListTabs(workspaceId: UUID()) else {
       return XCTFail("未知 id の list_tabs が通った")
     }
     XCTAssertEqual(error.code, -32004)

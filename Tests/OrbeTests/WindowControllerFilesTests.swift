@@ -32,7 +32,7 @@ final class WindowControllerFilesTests: OrbeTestCase {
   }
 
   private func editor(_ wc: WindowController, _ workspace: Int = 0) -> EditorSession {
-    wc.workspaces[workspace].tabs[0].group.editor
+    wc.faces(of: wc.workspaces[workspace].tabs[0].group).editor
   }
 
   private func url(_ path: String) -> URL {
@@ -85,7 +85,7 @@ final class WindowControllerFilesTests: OrbeTestCase {
     XCTAssertEqual(try text("new/a.txt"), "xone\n")
     XCTAssertFalse(exists("old"))
 
-    wc.flushSave()
+    wc.session.flushSave()
     let saved = try XCTUnwrap(WorkspacePersistence.load()).workspaces[2].groups.first?.editor
     let (movedA, movedB) = (root + "/new/a.txt", root + "/new/b.txt")
     XCTAssertEqual(
@@ -198,7 +198,7 @@ final class WindowControllerFilesTests: OrbeTestCase {
     let wc = launch()
     let document = try editor(wc).open(write("a.txt"), as: .pinned)
     wc.handleWindowCommand(.toggleEditorFace)
-    let pane = try XCTUnwrap(wc.activeTab).group.view.editor
+    let pane = try wc.faces(of: XCTUnwrap(wc.activeTab).group).view.editor
     pumpMain(until: { pane.tree.rows.map(\.name) == ["a.txt"] }, "行が出る")
     pane.tree.reveal(document.url)
     flush(wc.window)

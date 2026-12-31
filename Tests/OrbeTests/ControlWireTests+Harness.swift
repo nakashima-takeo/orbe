@@ -32,14 +32,11 @@ extension ControlWireTests {
       ("send_text", ["tabId": hid, "text": "ls"]),
       ("send_key", ["tabId": hid, "key": "enter"]),
       ("prompt_agent", ["tabId": hid, "text": "hello", "timeoutMs": 5000]),
-      ("report_agent", ["tabId": hid, "agent": "claude", "state": "working"]),
-      ("completion_accept", ["tabId": hid]),
     ]
     for (i, item) in cases.enumerated() {
       let res = w.request(id: i + 1, method: item.method, params: item.params)
       assertError(res, code: -32000, message: "tab is not a terminal", item.method)
     }
-    XCTAssertTrue(fake.reportedAgents.isEmpty, "report_agent は target を呼ばない")
     XCTAssertTrue(fake.prompts.isEmpty, "prompt_agent は送信しない")
     ControlServer.shared.emit(.agentState(tabId: hid, state: "done", message: nil, sessionId: nil))
     w.barrier()
@@ -65,12 +62,6 @@ extension ControlWireTests {
       ArgCase(label: "send_key key 欠落", method: "send_key", params: ["tabId": hid]),
       ArgCase(
         label: "send_key key 不正", method: "send_key", params: ["tabId": hid, "key": "nosuchkey"]),
-      ArgCase(
-        label: "report_agent 型違い", method: "report_agent",
-        params: ["tabId": hid, "agent": 1, "state": "idle"]),
-      ArgCase(
-        label: "report_agent state 欠落", method: "report_agent",
-        params: ["tabId": hid, "agent": "claude"]),
       ArgCase(label: "prompt_agent text 欠落", method: "prompt_agent", params: ["tabId": hid]),
       ArgCase(
         label: "prompt_agent timeoutMs 0", method: "prompt_agent",
@@ -83,31 +74,10 @@ extension ControlWireTests {
       let res = w.request(id: i + 1, method: item.method, params: item.params)
       assertError(res, code: -32602, item.label)
     }
-
-    w.teardown()
-    let noWindow = startWireWithoutTarget()
-    let res = noWindow.request(id: 99, method: "completion_accept", params: ["tabId": hid])
-    assertError(res, code: -32004, message: "tab not found", "completion_accept 未接続")
-  }
-
-  func testSilentCompletionVerbsIgnoreHarnessTabWithoutResponse() {
-    let fake = FakeControlTarget()
-    let hid = fake.harnessTabId
-    let w = startWire(target: fake)
-
-    w.send([
-      "jsonrpc": "2.0", "id": 1, "method": "completion_update",
-      "params": ["tabId": hid, "buffer": "git ", "cursor": 4],
-    ])
-    w.send([
-      "jsonrpc": "2.0", "id": 2, "method": "completion_end",
-      "params": ["tabId": hid],
-    ])
-    w.barrier()
   }
 
   private func enqueueInflightSpawn(target: FakeControlTarget) -> Int32 {
-    ControlServer.shared.target = target
+    ControlServer.shared.connect(target)
     var fds: [Int32] = [-1, -1]
     XCTAssertEqual(socketpair(AF_UNIX, SOCK_STREAM, 0, &fds), 0)
     var on: Int32 = 1
@@ -134,13 +104,14 @@ extension ControlWireTests {
   }
 
   func testControlServerStopClearsTargetAndDropsInflightMainQueueRPC() {
-    defer { ControlServer.shared.target = nil }
+    defer { ControlServer.shared.connect(nil) }
 
     let stoppedFake = FakeControlTarget()
     let stoppedFD = enqueueInflightSpawn(target: stoppedFake)
     defer { Darwin.close(stoppedFD) }
     ControlServer.shared.stop()
     XCTAssertNil(ControlServer.shared.target, "stop() が target を同期で nil 解除する")
+    XCTAssertNil(ControlServer.shared.screen)
     nextTurn()
     XCTAssertTrue(stoppedFake.spawns.isEmpty, "stop() 前に main へ積まれた RPC は実行されない")
 
@@ -156,37 +127,44 @@ extension ControlWireTests {
 
   func testControlServerStopUnlinksOnlyOwnedSocketIdentity() throws {
     let server = ControlServer.shared
-    let path = server.socketPath
-    XCTAssertFalse(path.isEmpty)
     server.stop()
+    let path = server.configuredSocketPath
+    XCTAssertFalse(path.isEmpty)
+    XCTAssertTrue(server.socketPath.isEmpty)
     defer {
       server.stop()
       unlink(path)
     }
 
     let fake = FakeControlTarget()
-    server.start(target: fake)
+    server.start(fake)
     server.queue.sync {}
+    XCTAssertEqual(server.socketPath, path)
     XCTAssertTrue(FileManager.default.fileExists(atPath: path), "start 後にソケットが作られる")
 
     server.stop()
+    XCTAssertTrue(server.socketPath.isEmpty)
     XCTAssertFalse(FileManager.default.fileExists(atPath: path), "初回 stop() で所有ソケットを削除")
 
     let otherFD = try bindUnixSocket(at: path)
     defer { Darwin.close(otherFD) }
     server.stop()
+    XCTAssertTrue(server.socketPath.isEmpty)
     XCTAssertTrue(
       FileManager.default.fileExists(atPath: path),
       "所有権消費後の 2 回目 stop() は後継インスタンスのソケットを削除しない")
     unlink(path)
 
-    server.start(target: fake)
+    server.start(fake)
     server.queue.sync {}
+    XCTAssertEqual(server.socketPath, path)
     XCTAssertTrue(FileManager.default.fileExists(atPath: path))
     unlink(path)
     let replacementFD = try bindUnixSocket(at: path)
     defer { Darwin.close(replacementFD) }
+    XCTAssertTrue(server.socketPath.isEmpty)
     server.stop()
+    XCTAssertTrue(server.socketPath.isEmpty)
     XCTAssertTrue(
       FileManager.default.fileExists(atPath: path),
       "inode 不一致の差し替わりソケットは stop() で削除しない")

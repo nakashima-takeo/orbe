@@ -1,116 +1,70 @@
 ---
 title: ビルド手順
-description: Orbe.app の生成・起動まで。前提ツール・ghostty の pin と改造・チャネル・lint / format
-updated: 2026-12-23
+description: Orbe.app の生成・開発版入れ替え・チャネル・バージョン pin・lint / format
+updated: 2026-12-31
 ---
 
 # ビルド手順
 
-libghostty は、ghostty の fork [`nakashima-takeo/ghostty`](https://github.com/nakashima-takeo/ghostty) が固定 SHA で焼いた配布物（Release の `GhosttyKit.zip`）を、SwiftPM が取得して使う。Orbe のビルドは ghostty を焼かない。
-
 ## 前提ツール
 
-| ツール | 要否 | 入手 |
-|---|---|---|
-| **フル Xcode（26 系以上）** | **必須** | App Store か Apple Developer から。Swift ツールチェーンと Icon Composer 形式のアイコンを扱う `actool` を使う。CLT だけでは不可。 |
-| [mise](https://mise.jdx.dev/) | lint に必須 | `brew install mise`。[`mise.toml`](../../mise.toml) が固定する SwiftLint の版と、CI の Linux で使う Swift の版を管理するツール。導入は `mise install`（macOS では SwiftLint だけが入る）。 |
+- **フル Xcode（26 系以上、必須）**: Swift ツールチェーンと `app/Orbe.icon` 用 `actool` に必要（CLT のみ不可、`xcode-select -p` で確認）。
+- **mise**: `mise.toml` 固定の SwiftLint / CI 用 Swift 管理（`brew install mise && mise install`）。
 
-Xcode を導入して初回セットアップを済ませたら、使用中の開発ツールを確認する。
+## ビルドと起動
 
 ```bash
-xcode-select -p
-xcodebuild -version
-```
-
-`xcode-select -p` が `/Library/Developer/CommandLineTools` を指している場合は、使う Xcode へ切り替える。標準の配置なら次のコマンドを使う。
-
-```bash
-sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer
-```
-
-アイコンは [`app/Orbe.icon`](../../app/Orbe.icon/) の [Icon Composer 形式](https://developer.apple.com/documentation/xcode/creating-your-app-icon-using-icon-composer)を使い、[`build-app.sh`](../../scripts/build-app.sh) が `actool` でコンパイルする。CLT には `actool` が無い（実測）ので、フル Xcode は回避不能。
-
-## バージョン pin
-
-- ghostty: [`Package.swift`](../../Package.swift) の GhosttyKit の url にあるタグ `ghosttykit-<SHA>` が pin。SHA を直書きするのはここだけ。タグはその SHA のコミットを指す。API の正はその SHA の `include/ghostty.h`（xcframework の `Headers/` にも入っている。外部契約は [spec/terminal/libghostty.md](../spec/terminal/libghostty.md)）。
-- libghostty は alpha・API 非安定のため、**main 追従ではなく固定 SHA で pin**。アップグレード時はヘッダの型差分を確認。
-- 配布物 `GhosttyKit.zip` の中身は `GhosttyKit.xcframework`（ReleaseFast・arm64）、`share/{ghostty,terminfo}`、`fonts/`（JetBrains Mono Nerd Font 4 本）、配布物自身の帰属表記（`NOTICE`・`licenses/`）。焼き方は fork の `orbe/build.sh` が持つ。
-- pin を進める:
-  1. 新しい SHA が fork に無ければ、上流の追従（fork の `orbe/README.md`）か、改造の push で fork のブランチに入れる。
-  2. 所有者のトークン（手元の `gh` の認証）で tag を打つ。workflow の GITHUB_TOKEN は、workflow ファイルが既定ブランチと違うコミットに tag を作れないため。
-     ```bash
-     gh api repos/nakashima-takeo/ghostty/git/refs -f ref=refs/tags/ghosttykit-<40 桁 SHA> -f sha=<40 桁 SHA>
-     ```
-  3. fork の workflow を `main` から起動する（`gh workflow run orbe-ghosttykit.yml --repo nakashima-takeo/ghostty --ref main -f ghostty_sha=<40 桁 SHA>`）。zig の版は焼くソースの `build.zig.zon`（`minimum_zig_version`）から決まる。workflow は zip を自己検証してから、その tag に Release `ghosttykit-<SHA>` を出し、`GhosttyKit.zip` と `GhosttyKit.zip.sha256` を置く。Release を出す前に失敗したら、同じ tag のまま起動し直せばよい。
-  4. `Package.swift` の url を新しい tag に、checksum を `.sha256` の中身に書き換える。
-- 依存の顔ぶれが変わったときは [licensing](../spec/platform/licensing.md) に従う。
-- 公開した Release は差し替えない（checksum を全員が固定しているため。fork は Immutable releases にしてある）。焼き直しが要るときは ghostty の SHA を変える。
-- tree-sitter 本体は `exact: "0.26.11"`（C API を `OrbeEditorCore` から直接呼ぶ）。0.26.12・0.26.13 はエラー回復が退行していて、Orbe のソースを連結した 1.2MB の Swift が文書全体で ERROR 1 つに崩れ、色がほぼ消える。退行は 2 つある——0.26.12 の 3ee7c639（master の 15ea3328）は UTF-16 の入力で、0.26.13 の f837fc98（master の 869638f6、上流 Issue #5910）は UTF-8 でも崩す。どちらも 0.27.0 にある。0.26.12〜13 で入った query の修正は、同梱の queries の結果を変えない（直ったのは量化子のすぐ隣に置いた anchor と `(MISSING)` の扱いで、どちらも使っていない）。
-- tree-sitter を上げるときに確かめること: 実在の大きなファイル（Orbe の `Sources` を連結した Swift など）を UTF-16 で解析して（Orbe の入力。tree-sitter の CLI は UTF-8 で解くので、UTF-16 だけの崩れを見逃す）全体 ERROR に崩れない／同梱の queries（highlights は連結、injections は単独）がすべて組める／誤りの無い見本（16 文法）の構文木と capture の列が前の版と一致する。
-- tree-sitter 0.27 以降は上流の `Package.swift` が無い。上げるときは `lib` の C ソースを取り込む自前の target に移る（sources は `lib/src/lib.c` の 1 本、公開ヘッダは `lib/include`——上流の CMake と同じ組み方。0.27.0 の `lib/src` には wasm 用の C（`src/wasm-stdlib`）があり、`lib/src` を丸ごと sources にするとそれまで拾ってネイティブでは組めない）。
-- 文法のうち javascript 0.23.1 / css 0.23.2 / python 0.23.6 / yaml 0.7.0 は `exact`。これより新しいタグ（javascript / css / python の v0.25.0、yaml の v0.7.1 以降）の `Package.swift` は `sources` を `FileManager.default.fileExists(atPath: "src/scanner.c")` で条件分岐しており、依存として評価されると cwd 相対の判定が false になって scanner.c がリンクされない（ファイル自体は存在する）。上げるときは当該タグの `Package.swift` の `sources` が `fileExists` で分岐していないか確認する——分岐していれば scanner.c を持つ文法は必ずリンクに失敗する。`from:` の文法も上流が同じ manifest へ移れば同じ失敗をする。
-- swift 0.7.3-with-generated-files も `exact`。生成済みの `src/parser.c` を持つのは `-with-generated-files` の付いたタグだけで（素のタグ `0.7.3` の `src/` には無い）、SemVer ではこれはプレリリースなので素のタグより古い版になる。`from:` にすると parser.c の無いタグに解決されてビルドが落ちる。上げるときも `-with-generated-files` の付いたタグを `exact` で指す。
-
-## ビルド手順（Xcode 導入後）
-
-```bash
-git clone https://github.com/nakashima-takeo/orbe.git
-cd orbe
+git clone https://github.com/nakashima-takeo/orbe.git && cd orbe
 ./scripts/build-app.sh
 open build/Orbe.app
 ```
 
-`git worktree add` で切った作業場でも、何も準備せずに同じコマンドで動く。`GhosttyKit.zip`（約 40MB）は初回の `swift build` で取得され、ユーザー単位のキャッシュ（`~/Library/Caches/org.swift.swiftpm`）に残るので、2 つ目以降の作業場では再ダウンロードしない。展開先は作業場ごとの `.build`。
+- `build-app.sh` は既定で **debug** の `build/Orbe.app` を生成（`-c debug|release` 指定可、出力先同一）。`debug` は `swift build --build-tests` と成果物を共有し、`release` は常用開発版（`install.sh`）・公開版（`release-app.sh`）・速度計測で使う。
+- `git worktree` でも準備不要で、ghostty 配布物は初回取得後に SwiftPM キャッシュへ残る。
+- 1 state dir あたり同時 1 プロセスのみ。常用起動中の検証は `scripts/sandbox-run.sh start` で `ORBE_STATE_DIR` 隔離起動する（`.claude/skills/sandbox-run/SKILL.md`）。`.build/debug/Orbe` 直接起動は端末ホスト不在で端末を開けない。
 
-`build/Orbe.app` と `/Applications/Orbe Dev.app` は同じ bundle id なので、state も control.sock も共有する。1 つの state ディレクトリを使える Orbe は同時に 1 つなので（[persistence](../spec/platform/persistence.md#state-ディレクトリの専有)）、常用の Orbe Dev を起動したまま新ビルドを起動すると、`open` でも実行ファイルの直接起動（`.build/debug/Orbe` を含む）でも、常用の Orbe Dev が前面に出るだけで、新ビルドのウィンドウは開かない（症状は「新ビルドにしたのに直っていない」という遠い形で出る）。入れ替えるには先に常用を quit するか、本物に触らず確かめるなら `ORBE_STATE_DIR` で隔離する（`scripts/sandbox-run.sh start`。手順は `.claude/skills/sandbox-run`）。
+### 開発版の入れ替え
 
-`build-app.sh` は `swift build -c release` の後、SwiftPM が `GhosttyKit.zip` を展開した先（`.build/artifacts/<作業場のディレクトリ名の小文字>/GhosttyKit/`）から share とフォントを Orbe.app に同梱する。見つからなければ止まる。
+- `./scripts/install.sh` は release ビルド生成後、`scripts/sandbox-run.sh start --unattended` で画面を出さずに隔離起動を確認し、`scripts/swap-app.py` で `/Applications/Orbe Dev.app` を入れ替え再起動する。ビルド・起動確認・後片付けのいずれかが失敗すれば常用版を変えず終了する。
+- 更新終了経路のためシェルは止まらず、未保存文書・稼働中ハーネス・ジョブがあれば確認が出る。実行元から切り離して進むため Orbe Dev 内タブからも実行可（ログは state dir の `swap.log`）。
 
-### ビルドチャネル（ORBE_CHANNEL）
+### ビルドチャネル（`ORBE_CHANNEL`）と隔離起動
 
-`ORBE_CHANNEL`（既定 `dev`）がチャネルの唯一の入力。`build-app.sh` がここから identity・Swift 定義・
-アイコンをすべて導出する。`release-app.sh`（公開リリース）だけが `export ORBE_CHANNEL=release` して呼ぶ。
+`ORBE_CHANNEL`（厳密一致 `release` のみ release、既定 `dev`）を唯一のチャネル入力とし、release 正本（`Info.plist`・`Orbe.icon`・`agent-plugin/`）から dev 差分を導出する（`release-app.sh` のみ `release`）。最適化構成（`-c`）はチャネルから独立し、常用開発版は dev チャネルの release ビルド。
 
-| | dev（既定） | release |
+| 項目 | `dev`（既定） | `release` |
 |---|---|---|
-| CFBundleIdentifier | `dev.orbe.app.dev` | `dev.orbe.app` |
-| CFBundleName / DisplayName | Orbe Dev | Orbe |
-| Swift 定義 | なし | `-Xswiftc -DORBE_RELEASE` |
-| アイコン背景 | アンバー | 白/紫 |
-| `install.sh` の据え先 | `/Applications/Orbe Dev.app` | （公開 DMG から手で置く） |
+| `CFBundleIdentifier` | `dev.orbe.app.dev` | `dev.orbe.app` |
+| 表示名 / Home | Orbe Dev / `~/orbe-dev/` | Orbe / `~/orbe/` |
+| プラグイン・MCP | `orbe-agent-dev` | `orbe-agent` |
+| Swift 定義 / アイコン背景 | なし / アンバー | `-DORBE_RELEASE` / 白・紫 |
 
-- dev と release は**別 identity のアプリとして共存する**。state dir・control.sock・UserDefaults は
-  bundle id 由来なので自動で分かれる（[persistence](../spec/platform/persistence.md)）。成果物パスは両者とも `build/Orbe.app`。
-- release をオプトインにしてあるのは、素の `swift build`（`scripts/orbe-mcp.sh` 等）がフラグ差分で
-  焼き直しても dev のままになるようにするため。逆にすると、そこで本番 identity へ静かに落ちる。
+- `-DORBE_RELEASE` 判定を `OrbePaths.channel` へ集約し、state dir・ソケット・登録済みハーネスプラグイン・UserDefaults・端末ホスト・非バンドル CLI を完全分離する。ログイン項目の初回自動登録は `release` のみ（`dev` は手動 → [chrome/layout](../spec/chrome/layout.md)）。
+- `scripts/sandbox-run.sh` はコピーへ `ORBE_STATE_DIR` を埋め込み `dev.orbe.app.sandbox` で隔離起動する（承認／無人 `--unattended` は `Info.plist` 引継ぎ、`-ApplePersistenceIgnoreState YES` で OS 復元抑止）。隔離時はログイン項目・ハーネスアダプタ自動導入・プラグイン自動更新を行わない。
 
-> 静的ライブラリのため Package.swift で Metal/CoreText/AppKit 等のシステムフレームワークを明示リンクしている。
+### リソース解決
 
-### リソース解決（GHOSTTY_RESOURCES_DIR は不要）
+`build-app.sh` は ghostty リソース（`ghostty` / `terminfo` / フォント）・tree-sitter 文法 16 個・ヘルパー（`OrbeTerminalHost.app`・`orbe-terminal-host-launcher`）・同梱 CLI（`orb` / `orbe-mcp` / `orbe-report`）を `.app` 内へ配置し自己完結させる。テストは `.build/debug` へ明示注入する。
 
-ghostty は shell-integration / themes / terminfo を**実行体からの相対**で自動検出する（`Contents/Resources/terminfo/78/xterm-ghostty` をセンチネルに climb）。`build-app.sh` がこれらを `Orbe.app/Contents/Resources/{ghostty,terminfo}` に同梱するため、`.app` は **環境変数なしで自己完結**する（ghostty 公式アプリと同じ方式）。
+## バージョン pin と更新
 
-エディターの色付け規則（tree-sitter の queries）は SwiftPM が文法ごとに `TreeSitter<Pkg>_TreeSitter<Target>.bundle` へ写す。`build-app.sh` がそれを `Contents/Resources/` 直下へ並べ（16 個揃わなければ落ちる）、`swift build` ではビルド成果物の隣（`.build/<config>/`）にあるので、どちらでも `LanguageRegistry` が実行体の隣から解く。テストは同梱物を持たない実行体なので `.build/debug` を明示注入する。
+### libghostty（`nakashima-takeo/ghostty`）
 
-`swift build` の **debug バイナリを単体起動する dev 時のみ**、リソースが実行体の隣に無いため env を渡す:
-```bash
-GHOSTTY_RESOURCES_DIR="$PWD/.build/artifacts/$(basename "$PWD" | tr '[:upper:]' '[:lower:]')/GhosttyKit/share/ghostty" .build/debug/Orbe
-```
+API 非安定のため `Package.swift` の `ghosttyRelease`（タグ `ghosttykit-<40桁SHA>`）で固定し、fork Release の `GhosttyKit.zip` / `GhosttyVt.zip` を `binaryTarget` で取り込む。改造は上流版ブランチへ積み fork `main` は配布生成のみ。モジュールキャッシュ事故防止のため checksum/path を全ターゲット C 定義へ注入する。
 
-## ghostty を改造して試す
+**pin 更新手順**:
+1. 改造ブランチを push し手元 `gh` 認証でタグ `ghosttykit-<SHA>` を作成。
+2. `gh workflow run orbe-ghosttykit.yml --repo nakashima-takeo/ghostty --ref main -f ghostty_sha=<SHA>` で不変 Release と `.sha256` を生成。
+3. `Package.swift` の `ghosttyRelease` と checksum 2 件を更新。依存・同梱物・fork 構成変更時は `NOTICE`・`licenses/`・fork 側 `orbe/NOTICE` を対で更新する（本体 GPL-3.0-or-later、`vendor/` は上流維持）。
 
-前提: Metal Toolchain（`xcodebuild -downloadComponent MetalToolchain`）と、焼くソースの `build.zig.zon` の `minimum_zig_version` に合う Zig（ghostty の build は major.minor の一致と、patch が最小値以上であることを要求する）。
+**手元改造検証**: `git clone --no-tags` で取得・改造し `orbe/build.sh` と `orbe/verify/check.sh` 通過後に `Package.swift` を一時的に `binaryTarget(name:path:)` へ差し替える（未コミット維持・比較時は別パス配置。Metal Toolchain と適合 Zig 必須）。
 
-1. fork を `git clone --no-tags https://github.com/nakashima-takeo/ghostty.git` で取り、pin の SHA からブランチを切って改造する。タグを取らないのは、ghostty の build が HEAD に付いたタグをリリースの版とみなし、焼いたコミットに付く fork の Release タグで止まるため。
-2. fork の `main` の `orbe/build.sh <改造したソース> <zip>` で zip を作る。ソースが `orbe/` を含まないときは、`main` の checkout（または `git worktree`）から build.sh を実行する。
-3. Orbe の `Package.swift` の GhosttyKit を一時的に `.binaryTarget(name: "GhosttyKit", path: "<zip への相対パス>")` に差し替え、`swift build` か `build-app.sh` を実行する。zip を作り直せば次のビルドで再展開される。差し替えはコミットしない。
+### tree-sitter と文法
 
-改造を pin にするときは、ブランチを fork に push し、その SHA で「pin を進める」の 2 から従う。
+- **`tree-sitter`（`exact: "0.26.11"`）**: 0.26.12〜0.27.0 は大ファイル（UTF-16 含む）で全体 ERROR 化する退行があり 0.27 以降は上流 `Package.swift` も無い。更新時は 1MB 級 UTF-16 解析・全 query・16 文法一致を確認する。
+- **`exact` 固定文法**: `javascript` / `css` / `python` / `yaml` は後続版の cwd 相対 `fileExists` 分岐でリンク失敗するため、`tree-sitter-swift`（`exact: "0.7.3-with-generated-files"`）は SemVer プレリリース扱いで `from:` が素タグへ落ちるため固定。
 
 ## lint・format
 
-- lint: `mise exec -- swiftlint lint --strict --quiet`（SwiftLint。バージョンは mise.toml で pin。導入は `mise install`）
-- format チェック: `swift format lint --strict --recursive Sources Tests Plugins Tools Package.swift`／整形: `swift format --in-place --recursive Sources Tests Plugins Tools Package.swift`（toolchain 内蔵）
-- コミット時の自動チェック: `brew install lefthook && lefthook install`（clone 後 1 回）
-- CI（GitHub Actions）が push / PR で lint・format・build・test を実行する。lint・format は Linux（`ubuntu-24.04`）、build・test は macOS（`macos-26`）で動く
-- CI の `swift format` の版は、`mise.toml` の `swift` で決まる。build・test が使う Xcode に付属する Swift の版に揃え、その Xcode を上げるときに合わせて上げる。手元の Xcode に付属する版と CI の版で結果が違うときは、CI の結果に合わせる
+- lint / format: `mise exec -- swiftlint lint --strict --quiet` / `swift format lint --strict --recursive Sources Packages Tests Package.swift`（整形 `--in-place`）。フックは `lefthook install`。
+- CI（`.github/workflows/ci.yml`）は Linux で lint・format・Python テスト、macOS で build・test を実行。`swift format` 差分時は `mise.toml` の版に合わせる。

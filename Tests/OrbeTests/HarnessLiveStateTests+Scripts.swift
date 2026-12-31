@@ -10,9 +10,9 @@ extension HarnessLiveStateTests {
     childScript: String
   ) throws -> HarnessHub {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      HarnessRoleDefinition(
-        identity: HarnessRoleIdentity(name: "scripted", source: .user),
+    provider.registerAgent(
+      HarnessAgentDefinition(
+        identity: HarnessAgentIdentity(name: "scripted", source: .user),
         instructions: "work"))
     Support.prioritize(registry, Support.fake(.codex))
     return try Support.awaitMain {

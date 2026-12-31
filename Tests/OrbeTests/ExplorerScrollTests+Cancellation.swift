@@ -9,7 +9,7 @@ extension ExplorerScrollTests {
     _ hosted: Hosted, from previous: NSScrollView
   ) throws -> NSScrollView {
     hosted.pane.filesPanel = .search
-    pumpMain(until: { self.explorerScrollView(in: hosted.pane) == nil }, "ツリーが外れる")
+    pumpMain(until: { hosted.pane.searchResults.window === hosted.window }, "検索結果の一覧の表示")
     hosted.pane.showExplorer()
     hosted.pane.sideHost.layoutSubtreeIfNeeded()
     let rebuilt = try XCTUnwrap(explorerScrollView(in: hosted.pane))
@@ -26,6 +26,60 @@ extension ExplorerScrollTests {
     let flip = NSScreen.screens.first?.frame.height ?? 0
     wheel.location = CGPoint(x: windowPoint.x, y: flip - windowPoint.y)
     return try XCTUnwrap(NSEvent(cgEvent: wheel))
+  }
+
+  func testOnlyVerticalThumbDragsAtTheTopCancelPendingRestore() throws {
+    try checkThumbDrag(by: NSPoint(x: 0, y: 8), at: 0, afterRestore: 0)
+    try checkThumbDrag(by: NSPoint(x: -8, y: 0), at: 0, afterRestore: 300)
+  }
+
+  func testHorizontalThumbDragAfterRestorationKeepsTheRestoredPosition() throws {
+    try checkThumbDrag(by: NSPoint(x: -8, y: 0), at: 300, afterRestore: 300) { _ in
+      nextTurn()
+    }
+  }
+
+  func testHorizontalThumbDragAfterCorrectionKeepsThePendingRestore() throws {
+    try checkThumbDrag(by: NSPoint(x: -8, y: 0), at: 12, afterRestore: 300) { pending in
+      scroll(pending, to: 12)
+    }
+  }
+
+  private func checkThumbDrag(
+    by delta: NSPoint, at position: CGFloat, afterRestore expected: CGFloat,
+    beforeDrag: (NSScrollView) -> Void = { _ in }
+  ) throws {
+    let (hosted, initial) = try hostExplorer()
+    scroll(initial, to: 300)
+    XCTAssertEqual(initial.documentVisibleRect.minY, 300)
+    let pending = try rebuildScrollViewBeforePendingApplies(hosted, from: initial)
+    let thumb = try XCTUnwrap(pending.subviews.compactMap { $0 as? SidebarScrollbar }.first)
+    thumb.hover(true)
+    let center = NSPoint(x: thumb.frame.midX, y: thumb.frame.midY)
+    XCTAssertIdentical(thumb.hitTest(center), thumb)
+    let start = thumb.centerInWindow
+    let end = NSPoint(x: start.x + delta.x, y: start.y + delta.y)
+    thumb.mouseDown(with: .mouse(.leftMouseDown, at: start, in: hosted.window))
+    beforeDrag(pending)
+    XCTAssertEqual(pending.documentVisibleRect.minY, position, "ドラッグ直前の表示位置")
+
+    let onScroll = try XCTUnwrap(thumb.onScroll)
+    var requests: [CGFloat] = []
+    thumb.onScroll = { offset in
+      requests.append(offset)
+      onScroll(offset)
+    }
+    defer { thumb.onScroll = onScroll }
+    thumb.mouseDragged(with: .mouse(.leftMouseDragged, at: end, in: hosted.window))
+    XCTAssertEqual(requests, [], "水平移動と上端からの上向きの移動ではスクロール要求なし")
+    XCTAssertEqual(pending.documentVisibleRect.minY, position, "ドラッグ直後の表示位置")
+    thumb.mouseUp(with: .mouse(.leftMouseUp, at: end, in: hosted.window))
+
+    nextTurn()
+    XCTAssertEqual(pending.documentVisibleRect.minY, expected, "解放と復元処理後の表示位置")
+    let rebuilt = try rebuildScrollViewBeforePendingApplies(hosted, from: pending)
+    nextTurn()
+    XCTAssertEqual(rebuilt.documentVisibleRect.minY, expected, "再表示後の位置")
   }
 
   func testUserScrollCancelsPendingRestoreWithoutPullingBack() throws {

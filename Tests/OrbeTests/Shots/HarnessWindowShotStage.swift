@@ -38,16 +38,16 @@ class HarnessWindowShotStage {
     window.isKey = true
 
     let opened = try XCTUnwrap(
-      controller.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
-    tab = try XCTUnwrap(controller.controlResolveTab(opened.tabId))
+      controller.session.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
+    tab = try XCTUnwrap(controller.session.controlResolveTab(opened.tabId))
     tab.harnessBody?.cancelResumeTask()
-    host = try XCTUnwrap(tab.harnessBody?.hostView)
+    host = try XCTUnwrap(controller.harnessHost(of: tab))
     stream = try XCTUnwrap(host.streamModel)
   }
 
   func tearDown() {
     host.teardownLinkHover()
-    controller.finalizeHarnessForTermination()
+    controller.session.finalizeHarnessForTermination()
     window.contentView = nil
     RunLoop.current.run(until: Date().addingTimeInterval(0.02))
   }

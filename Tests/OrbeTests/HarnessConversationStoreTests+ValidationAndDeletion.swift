@@ -134,12 +134,12 @@ extension HarnessConversationStoreTests {
       [makeChildItem(id: "s3", seq: 6, agentSessionId: "")],
       [
         .init(
-          id: "s1", seq: 1, kind: .claude, parentId: "s2", role: nil, roleSource: nil,
+          id: "s1", seq: 1, kind: .claude, parentId: "s2", agent: nil, agentSource: nil,
           model: nil, agentSessionId: "a", startSeq: 1, newEntries: [])
       ],
       [
         .init(
-          id: "s3", seq: 6, kind: .codex, parentId: nil, role: "worker", roleSource: .user,
+          id: "s3", seq: 6, kind: .codex, parentId: nil, agent: "worker", agentSource: .user,
           model: nil, agentSessionId: "a", startSeq: 0, newEntries: [])
       ],
       [makeChildItem(id: "s3", seq: 6, startSeq: -1)],
@@ -149,7 +149,7 @@ extension HarnessConversationStoreTests {
         makeRootItem(startSeq: 1, entries: [.message(text: "r1")]),
         makeChildItem(id: "s2", seq: 5, startSeq: 0, entries: []),
       ],
-      [makeChildItem(id: "s3", seq: 6, role: "")],
+      [makeChildItem(id: "s3", seq: 6, agent: "")],
     ]
     for sessions in invalidBatches {
       XCTAssertFalse(
@@ -173,7 +173,7 @@ extension HarnessConversationStoreTests {
 
   private static func tierOneCorruptionCases() -> [TierOneCorruptionCase] {
     let insertSession = """
-      INSERT INTO sessions (conversation_id, id, seq, kind, parent_id, role, role_source, agent_session_id)
+      INSERT INTO sessions (conversation_id, id, seq, kind, parent_id, agent, agent_source, agent_session_id)
       """
     return [
       .init(name: "header-closure-mismatch", viaList: false) { db, id in

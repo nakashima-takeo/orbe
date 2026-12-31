@@ -59,7 +59,7 @@ extension HarnessEffortTests {
       [
         Self.large: HarnessEffortCandidates(
           options: [HarnessEffortOption(value: "medium", detail: nil)], recommended: "medium")
-      ], for: .codex)
+      ], for: .codex, startedAt: .now)
     struct Case {
       let kind: HarnessAgentKind
       var arguments: [String] = []
@@ -90,6 +90,32 @@ extension HarnessEffortTests {
         let options = queries.first?["params"]?["_meta"]?["claudeCode"]?["options"]
         XCTAssertEqual(options?["model"]?.stringValue, Self.large, "切替先のモデルの設定を問い合わせる")
       }
+    }
+  }
+
+  func testSwitchingKeepsTheReportedEffortUnlessTheRecommendationIsFetchedAndSelectable() throws {
+    let cases = [
+      (name: "取得済みの印が無い候補", recommended: "medium", isFetched: false),
+      (name: "接続の選択肢に無い値", recommended: "ultra", isFetched: true),
+    ]
+    for item in cases {
+      runtime.effortCatalog.recordFetched(
+        [
+          Self.large: HarnessEffortCandidates(
+            options: [HarnessEffortOption(value: item.recommended, detail: nil)],
+            recommended: item.recommended)
+        ], for: .codex, startedAt: .now)
+      if !item.isFetched { runtime.effortCatalog.markUnfetched(for: .codex) }
+      let hub = try openConversation(.codex, launcher: launcher(["--cli-effort", "xhigh"]))
+      runTurn(in: hub)
+      try select("low", in: hub)
+      requests.clear()
+
+      try switchModel(to: Self.large, in: hub)
+
+      XCTAssertTrue(requests.sent.contains("session/options"), item.name)
+      XCTAssertEqual(sentEfforts(), [], item.name)
+      XCTAssertEqual(try savedEffort(of: hub), "low", item.name)
     }
   }
 

@@ -143,7 +143,7 @@ extension EditorDiffTests {
     let layer = try XCTUnwrap(diff.comments)
     let zone = try XCTUnwrap(layer.zone(thread: "T"))
     pumpMain(until: { surface.rows.block(ofZone: ObjectIdentifier(zone)) != nil }, "スレッドが置かれる")
-    let confirm = tab.group.view.editor.confirm
+    let confirm = tab.faces.view.editor.confirm
 
     zone.zone(.pressed(PrCommentControl.delete(comment: "own")))
     XCTAssertEqual(remote.writes, [.write(.deleteComment("own"))], "未送信のコメントは確認なし")
@@ -176,7 +176,7 @@ extension EditorDiffTests {
     zone.zone(.pressed(PrCommentControl.edit(comment: "own")))
     surface.replaceText(of: try XCTUnwrap(zone.editors["own"]).composer.field, with: "直しかけ")
 
-    tab.group.editor.closeDiff(on: .pullRequest)
+    tab.faces.editor.closeDiff(on: .pullRequest)
     let (reopened, _) = try open(layer.state, into: tab)
     let next = try XCTUnwrap(reopened.comments?.zone(thread: "T"))
     let nextSurface = try engine(reopened.newSurface)
