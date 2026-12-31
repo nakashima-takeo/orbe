@@ -2,7 +2,7 @@ import Foundation
 
 struct SampleData {
   enum Extra {
-    case plan, macOnlyRequest
+    case plan, macOnlyRequest, secondRequest
   }
 
   private(set) var macs: [Mac] = []
@@ -15,7 +15,7 @@ struct SampleData {
     var pro = Mac.Contents(workspaces: [
       Self.core, Self.gateway, Self.home, Self.ghostty, Self.docs, Self.notes,
     ])
-    addCore(to: &pro)
+    addCore(to: &pro, including: extra)
     addGateway(to: &pro)
     addGhostty(to: &pro, including: extra)
     addDocs(to: &pro)
@@ -58,6 +58,8 @@ extension SampleData {
   static let reconnectTab = TabRef(mac: macMini, id: 3)
   static let ciTab = TabRef(mac: macMini, id: 4)
 
+  static let emitRequest = RequestRef(mac: macBookPro, id: "emit")
+  static let adapterRequest = RequestRef(mac: macBookPro, id: "adapter")
   static let gatewayRequest = RequestRef(mac: macBookPro, id: "gateway")
   static let jobRequest = RequestRef(mac: macMini, id: "job")
 
@@ -94,16 +96,23 @@ extension SampleData {
     requestContents[RequestRef(mac: mac, id: request.id)] = content
   }
 
-  private mutating func addCore(to contents: inout Mac.Contents) {
+  private mutating func addCore(to contents: inout Mac.Contents, including extra: Extra?) {
     add(
       Self.emitTab, to: &contents, in: Self.core, "emit API の移行",
       Mac.Activity(agent: "claude", state: .waiting, changedAt: minutesAgo(3)),
       showing: .conversation(Conversation(prompt: "emit API を新しいテーブルに移行して")))
     add(
       Mac.Request(
-        id: "emit", owner: .tab(Self.emitTab.id), agent: "claude",
+        id: Self.emitRequest.id, owner: .tab(Self.emitTab.id), agent: "claude",
         heading: "bin/rails db:migrate", raisedAt: minutesAgo(3), isAnswerable: true),
       on: Self.macBookPro, to: &contents, showing: .permission(SampleTexts.migration))
+    if extra == .secondRequest {
+      add(
+        Mac.Request(
+          id: Self.adapterRequest.id, owner: .tab(Self.emitTab.id), agent: "claude",
+          heading: "config/initializers/emit.rb", raisedAt: minutesAgo(2), isAnswerable: true),
+        on: Self.macBookPro, to: &contents, showing: .permission(SampleTexts.adapter))
+    }
     add(
       Self.docsTab, to: &contents, in: Self.core, "ドキュメント更新",
       Mac.Activity(

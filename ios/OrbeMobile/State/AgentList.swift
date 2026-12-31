@@ -45,8 +45,7 @@ extension AgentList.Row {
   ) {
     guard let origin = contents.origin(of: request) else { return nil }
     self.init(
-      subject: origin.tab.map { .tab(TabRef(mac: mac.id, id: $0)) }
-        ?? .job(RequestRef(mac: mac.id, id: request.id)),
+      subject: .request(RequestRef(mac: mac.id, id: request.id)),
       id: "\(mac.id)/\(request.id)", workspace: origin.workspace, title: origin.title,
       agent: request.agent, mac: label, since: request.raisedAt,
       message: request.isAnswerable ? request.heading : mac.answerOnMacText,

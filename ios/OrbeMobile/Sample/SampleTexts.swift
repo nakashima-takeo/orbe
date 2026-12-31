@@ -66,6 +66,23 @@ enum SampleTexts {
       .command(Excerpt(text: "bin/rails db:migrate")),
     ], choices: permissionChoices)
 
+  static let adapter = Permission(
+    title: "config/initializers/emit.rb",
+    materials: [
+      .diff(
+        Diff(
+          path: "config/initializers/emit.rb",
+          changes: Diff.Changes(
+            added: 1, removed: 1,
+            rows: [
+              .context("Emit.configure do |config|"),
+              .removed("  config.adapter = :memory"),
+              .added(
+                "  config.adapter = PostgresAdapter.new(url: ENV.fetch(\"DATABASE_URL\"), pool: 5)"),
+              .context("end"),
+            ])))
+    ], choices: permissionChoices)
+
   static let push = Permission(
     title: "git push origin deps/2026-12",
     materials: [.command(Excerpt(text: "git push origin deps/2026-12"))],

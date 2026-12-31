@@ -45,13 +45,19 @@ extension Detail {
           content.hidingResponse(tab.activity?.state == .working),
           requests.isEmpty ? Footer(tab, ref) : .answerOnMac(mac.answerOnMacText))
       }
-    case .job(let ref):
+    case .request(let ref):
       guard let request = contents.requests.first(where: { $0.id == ref.id }),
-        let origin = contents.origin(of: request), let content = macs.content(of: ref)
+        let origin = contents.origin(of: request)
       else { return nil }
       header = Header(
         workspace: origin.workspace, title: origin.title, agent: request.agent, mac: label)
-      body = .request(ref, content)
+      if !request.isAnswerable, let tab = origin.tab {
+        guard let content = macs.content(of: TabRef(mac: mac.id, id: tab)) else { return nil }
+        body = .content(content, .answerOnMac(mac.answerOnMacText))
+      } else {
+        guard let content = macs.content(of: ref) else { return nil }
+        body = .request(ref, content)
+      }
     }
   }
 }

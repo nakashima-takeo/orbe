@@ -3,6 +3,7 @@ import Foundation
 enum SampleScreen: String, CaseIterable {
   case list, gw, emit, plan, docs, job, mac, fail, offline
   case spaces, rate, server, new, add, confirm, refused, settings
+  case diff
 
   @MainActor func makeState() -> AppState {
     let state = AppState(macs: SampleMacs(data, failingOnce: failingOnce))
@@ -13,7 +14,7 @@ enum SampleScreen: String, CaseIterable {
     case .emit: state.path = [.detail(.tab(SampleData.emitTab))]
     case .plan: state.path = [.detail(.tab(SampleData.reconnectTab))]
     case .docs: state.path = [.detail(.tab(SampleData.docsTab))]
-    case .job: state.path = [.detail(.job(SampleData.jobRequest))]
+    case .job: state.path = [.detail(.request(SampleData.jobRequest))]
     case .mac: state.path = [.detail(.tab(SampleData.cellTab))]
     case .fail:
       var draft = QuestionDraft(SampleTexts.cleanupQuestions)
@@ -44,6 +45,7 @@ enum SampleScreen: String, CaseIterable {
     case .settings:
       state.show(.workspaces)
       state.path = [.settings(opening: SampleData.macMini)]
+    case .diff: state.path = [.detail(.request(SampleData.adapterRequest))]
     }
     return state
   }
@@ -52,6 +54,7 @@ enum SampleScreen: String, CaseIterable {
     switch self {
     case .plan: SampleData(now: Date(), including: .plan)
     case .mac: SampleData(now: Date(), including: .macOnlyRequest)
+    case .diff: SampleData(now: Date(), including: .secondRequest)
     case .offline, .settings: SampleData(now: Date(), isMacMiniOffline: true)
     default: SampleData(now: Date())
     }

@@ -125,33 +125,56 @@ import Testing
     ])
   func answeringMovesToWorking(reply: Reply) throws {
     let state = makeState(including: .plan)
+    let waitingCount = state.agents.waiting.count
     let subject = Subject.tab(reply.tab)
     state.open(.detail(subject))
     #expect(try choose(reply.label, for: subject, in: state, text: reply.text))
     #expect(state.path.isEmpty)
     #expect(state.notice == reply.notice)
-    #expect(!state.agents.waiting.map(\.subject).contains(subject))
+    #expect(state.agents.waiting.count == waitingCount - 1)
     #expect(state.agents.working.map(\.subject).contains(subject))
+  }
+
+  @Test("1 つのタブで 2 件待っているとき、行からはその問い合わせが、タブからは古いほうが開く")
+  func rowOpensItsOwnRequest() throws {
+    let state = makeState(including: .secondRequest)
+    let rows = state.agents.waiting.filter { $0.title == "emit API の移行" }
+    let opened = try rows.map { try request(of: $0.subject, in: state).0 }
+    #expect(opened == [SampleData.emitRequest, SampleData.adapterRequest])
+    let tab = Subject.tab(SampleData.emitTab)
+    #expect(try request(of: tab, in: state).0 == SampleData.emitRequest)
+  }
+
+  @Test("2 件のうち 1 件に答えると、答えたほうだけが消え、タブは待ちのまま残る") func answeringOneKeepsTheOther() throws {
+    let state = makeState(including: .secondRequest)
+    let working = state.agents.working
+    let subject = Subject.request(SampleData.adapterRequest)
+    state.open(.detail(subject))
+    #expect(try choose("今回のみ許可", for: subject, in: state))
+    #expect(state.path.isEmpty)
+    #expect(state.notice == "許可しました")
+    let remaining = state.agents.waiting.filter { $0.title == "emit API の移行" }
+    #expect(remaining.map(\.subject) == [.request(SampleData.emitRequest)])
+    #expect(state.agents.working == working)
   }
 
   @Test("ジョブの問い合わせに答えると、一覧から消える") func answeringJobRemovesIt() throws {
     let state = makeState()
     let working = state.agents.working
-    #expect(try choose("今回のみ許可", for: .job(SampleData.jobRequest), in: state))
+    #expect(try choose("今回のみ許可", for: .request(SampleData.jobRequest), in: state))
     #expect(state.agents.waiting.map(\.title) == ["deploy スクリプトの整理", "emit API の移行"])
     #expect(state.agents.working == working)
   }
 
   @Test("Mac でだけ答えられる待ちには、その Mac で回答するよう示す") func requestAnswerableOnlyOnMac() throws {
     let state = makeState(including: .macOnlyRequest)
-    let row = state.agents.waiting.first { $0.subject == .tab(SampleData.cellTab) }
-    #expect(row?.message == "MacBook Pro で回答してください")
-    guard
-      case .content(.screen, .answerOnMac(let text)) = try detail(
-        .tab(SampleData.cellTab), in: state
-      ).body
-    else { return #expect(Bool(false)) }
-    #expect(text == "MacBook Pro で回答してください")
+    let row = try #require(state.agents.waiting.first { $0.title == "セル描画の修正" })
+    #expect(row.message == "MacBook Pro で回答してください")
+    for subject in [row.subject, .tab(SampleData.cellTab)] {
+      guard case .content(.screen, .answerOnMac(let text)) = try detail(subject, in: state).body
+      else { return #expect(Bool(false)) }
+      #expect(text == "MacBook Pro で回答してください")
+    }
   }
 
   @Test("指示を送ると、実行中になる") func instructingStartsWorking() throws {

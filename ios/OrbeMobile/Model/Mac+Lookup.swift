@@ -2,12 +2,12 @@ import Foundation
 
 enum Subject: Hashable, Sendable {
   case tab(TabRef)
-  case job(RequestRef)
+  case request(RequestRef)
 
   var mac: Mac.ID {
     switch self {
     case .tab(let ref): ref.mac
-    case .job(let ref): ref.mac
+    case .request(let ref): ref.mac
     }
   }
 }
