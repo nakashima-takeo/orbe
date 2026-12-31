@@ -48,13 +48,15 @@ private struct AgentCount: View {
   let count: Int
 
   var body: some View {
-    HStack(spacing: 5) {
-      StatusGlyph(kind: kind, size: 13)
-      Text("\(count)")
-        .textStyle(14, line: 21, isMono: true)
-        .foregroundStyle(Palette.count)
+    if count > 0 {
+      HStack(spacing: 5) {
+        StatusGlyph(kind: kind, size: 13)
+        Text("\(count)")
+          .textStyle(14, line: 21, isMono: true)
+          .foregroundStyle(Palette.count)
+      }
+      .accessibilityElement(children: .combine)
     }
-    .accessibilityElement(children: .combine)
   }
 }
 
