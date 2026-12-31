@@ -87,5 +87,6 @@ final class SessionController {
   func notify(_ change: SessionChange) {
     onChange?(change)
     attention.receive(change)
+    ControlServer.shared.remoteStateDidChange()
   }
 }

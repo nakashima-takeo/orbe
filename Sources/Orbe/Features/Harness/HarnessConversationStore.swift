@@ -222,6 +222,10 @@ final class HarnessConversationStore {
     return try? read(canonical) { try $0.readOnlyCanonicalCwd(for: canonical) }
   }
 
+  func rootKind(of id: UUID) -> HarnessAgentKind? {
+    try? read(id.uuidString) { try $0.rootKind(of: id) }
+  }
+
   func loadConversation(id: String) throws -> HarnessSavedConversation {
     guard let canonical = HarnessConversationPersistence.canonicalUUIDString(id) else {
       throw HarnessStoreError.invalidConversationId(id)

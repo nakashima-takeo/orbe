@@ -25,6 +25,7 @@ final class HarnessTabBody {
     }
   }
   private(set) var conversationTitle: String?
+  private(set) var rootKind: HarnessAgentKind?
   private(set) var isClosed = false
   private(set) var pendingFirstInput: HarnessHumanInput? {
     didSet { if pendingFirstInput != oldValue { markBodyChanged() } }
@@ -77,6 +78,7 @@ final class HarnessTabBody {
     binding: HarnessTabBinding,
     storageScope: HarnessConversationScope? = nil,
     conversationTitle: String? = nil,
+    rootKind: HarnessAgentKind? = nil,
     rebind: Rebind? = nil
   ) {
     self.conversationId = conversationId
@@ -86,7 +88,9 @@ final class HarnessTabBody {
     self.binding = binding
     if case .dormant = binding { pendingDraftRestoration = [.stash, .composer] }
     self.conversationTitle = Self.normalizeTitle(conversationTitle)
+    self.rootKind = rootKind
     self.rebind = rebind
+    syncRootKind()
   }
 
   deinit {
@@ -203,6 +207,7 @@ final class HarnessTabBody {
   private func handleHubEvent(_ event: HarnessHubEvent) {
     switch event {
     case .sessionsChanged, .inquiriesChanged, .unreadCompletionChanged:
+      syncRootKind()
       recomputeProjection(preserveTimestampOnDoneToIdle: isConsumingDone)
       onChange?(.hubEvent(event))
     case .titleChanged(let next):
@@ -248,8 +253,16 @@ final class HarnessTabBody {
   }
 
   private func notifyBodyChanged() {
+    syncRootKind()
     onChange?(.bodyChanged)
     onEvent?(.connectionChanged)
+  }
+
+  private func syncRootKind() {
+    let latest = latestRootKind
+    guard latest != rootKind else { return }
+    rootKind = latest
+    onEvent?(.agentChanged)
   }
 
   @MainActor
