@@ -160,6 +160,25 @@ final class SessionControllerInstructionTests: OrbeTestCase {
     assertRefused(-32004) { _ = try send("続けて", to: 99) }
   }
 
+  func testAnInstructionIsNotTypedIntoARequestThatRemainsAfterAReset() throws {
+    try start()
+    let tab = try tab(1)
+    let body = try XCTUnwrap(tab.terminalBody)
+    setReportedState(tab, "working")
+    body.applyProgramStatus(
+      ProgramStatus(state: .blocked, app: "claude-code", message: "approve Bash: ls"))
+    body.raise(.raised(subject: "ls"))
+    tab.resetAgentState()
+    XCTAssertEqual(tab.agentState, "idle", "前提")
+    XCTAssertFalse(tab.acceptsInstruction)
+    assertRefused { _ = try send("続けて", to: 1) }
+    XCTAssertEqual(try terminal(1).inputs, [])
+
+    body.applyProgramStatus(ProgramStatus(state: .idle, app: "claude-code"))
+    XCTAssertTrue(tab.acceptsInstruction)
+    XCTAssertEqual(try finish(send("続けて", to: 1)), SendInstructionReply(outcome: .sent))
+  }
+
   func testADormantAgentResumesWithTheInstructionWithoutChangingTheSelection() throws {
     try start()
     let selected = session.workspaces.map { session.store.screen.selectedTab(in: $0)?.id }

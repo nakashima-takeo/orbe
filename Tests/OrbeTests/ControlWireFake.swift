@@ -140,6 +140,12 @@ final class FakeControlTarget: ControlTarget, ControlScreen {
     .success(.accepted)
   }
 
+  func controlAwaitRequestAnswer(
+    _ request: ClaudeRequest, id: String
+  ) async -> WaitingRequestHook.Outcome { .released }
+
+  func controlEndRequest(id: String) {}
+
   func controlListWorkspaces() -> [[String: Any]] {
     workspaceListCount += 1
     return workspaces

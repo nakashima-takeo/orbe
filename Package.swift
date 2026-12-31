@@ -81,6 +81,11 @@ let package = Package(
       swiftSettings: [.swiftLanguageMode(.v6)]
     ),
     .target(
+      name: "OrbeAgentHook",
+      dependencies: ["OrbePaths", "OrbeSessionLog", "OrbeTerminalWire"],
+      swiftSettings: [.swiftLanguageMode(.v6)]
+    ),
+    .target(
       name: "OrbeHostPosix"
     ),
     .target(
@@ -172,7 +177,14 @@ let package = Package(
     .executableTarget(
       name: "orbe-report",
       dependencies: [
-        "OrbePaths", "OrbeProcess", "OrbeSessionLog", "OrbeTerminalCore", "OrbeTerminalWire",
+        "OrbeAgentHook", "OrbeProcess", "OrbeSessionLog", "OrbeTerminalCore", "OrbeTerminalWire",
+      ],
+      swiftSettings: [.swiftLanguageMode(.v5)]
+    ),
+    .executableTarget(
+      name: "orbe-request",
+      dependencies: [
+        "OrbeAgentHook", "OrbeControlClient", "OrbePaths", "OrbeTerminalCore", "OrbeTerminalWire",
       ],
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
@@ -257,7 +269,7 @@ let package = Package(
     ),
     .testTarget(
       name: "OrbeReportTests",
-      dependencies: ["orbe-report", "OrbeTestSupport"],
+      dependencies: ["OrbeAgentHook", "orbe-report", "OrbeTestSupport"],
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
   ]

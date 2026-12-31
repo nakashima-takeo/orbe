@@ -33,6 +33,9 @@ final class SessionController {
   var foldersUsedByJobs: (() -> [String])?
   var conversationsHeldByJobs: (() -> [ConversationHeldByJob])?
   var requestEndings = RequestEndings()
+  var requestHooks: [String: WaitingRequestHook] = [:]
+  let terminalWaits: TerminalWaits
+  let clock: TimerClock
   var losesUnsavedDocuments: (_ closing: WorkspaceTab) -> Bool = { _ in false }
   lazy var isUsedByJobRun: (_ conversation: UUID) -> Bool = { [harnessRuntime] conversation in
     MainActor.assumeIsolated { harnessRuntime.conversationStore.isJobConversation(conversation) }
@@ -51,10 +54,13 @@ final class SessionController {
     terminals: any TabTerminals = TabTerminalsFactory.make(),
     soundPlayer: AgentSoundPlaying = AgentSoundOutput.make(),
     presence: UserPresence = .make(),
-    harnessResumeConnector: HarnessResumeConnector? = nil
+    harnessResumeConnector: HarnessResumeConnector? = nil,
+    clock: TimerClock = .uptime
   ) {
     self.terminals = terminals
     self.harnessResumeConnector = harnessResumeConnector
+    self.clock = clock
+    terminalWaits = TerminalWaits(clock: clock)
     attention = AttentionController(
       store: store, settings: settingsStore, localization: localization, soundPlayer: soundPlayer,
       presence: presence)
@@ -72,6 +78,10 @@ final class SessionController {
       self?.onAttentionUpdated?()
     }
     attention.onJobsChanged = { [weak self] in self?.onChange?(.jobsChanged) }
+    terminalWaits.onSettle = { [weak self] in
+      ControlServer.shared.remoteStateDidChange()
+      self?.attention.setNeedsRefresh()
+    }
     wireTerminals()
     wireHarnessRuntime()
   }

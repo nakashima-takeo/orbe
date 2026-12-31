@@ -9,13 +9,14 @@ import XCTest
 @MainActor
 final class PushSenderTests: OrbeTestCase {
   let user = UserPresenceFake()
+  let clock = ManualClock()
   private(set) var session: SessionController!
   private(set) var push: PushFixture!
   private(set) var phone: RemoteDevice!
 
   override func setUpWithError() throws {
     try super.setUpWithError()
-    session = .started(tabs: 5, user: user)
+    session = .started(tabs: 5, user: user, clock: clock.makeTimers().clock)
     session.attention.screenDidChange(ScreenVisibility(isKey: true))
     push = try PushFixture(session)
     phone = try push.register()
@@ -38,6 +39,7 @@ final class PushSenderTests: OrbeTestCase {
       let tab = tabs[index + 1]
       setReportedState(
         tab, "waiting", message: AgentMessage(text: "approve Bash: git push"), command: agent)
+      if agent == "claude" { clock.advance(by: 2) }
       let since = RemoteTimestamp(try XCTUnwrap(tab.agentStatus).stateChangedAt).milliseconds
       let waiting = try XCTUnwrap(push.sent(index * 2 + 1).last)
       var message = try waiting.message()
@@ -90,17 +92,17 @@ final class PushSenderTests: OrbeTestCase {
 
   func testTheWatchedTabIsPushedOnlyOnceTheUserLeavesIt() throws {
     let (shown, other) = (tabs[0], tabs[1])
-    setReportedState(shown, "waiting")
-    setReportedState(other, "waiting")
+    setReportedState(shown, "waiting", command: "codex")
+    setReportedState(other, "waiting", command: "codex")
     XCTAssertEqual(try tabId(of: push.sent(1).last), other.id)
     user.change { $0.isLocked = true }
     XCTAssertEqual(try tabId(of: push.sent(2).last), shown.id)
 
     user.change { $0 = UserPresence.Reading() }
-    setReportedState(shown, "working")
+    setReportedState(shown, "working", command: "codex")
     user.pass(5)
-    setReportedState(shown, "done")
-    setReportedState(tabs[2], "done")
+    setReportedState(shown, "done", command: "codex")
+    setReportedState(tabs[2], "done", command: "codex")
     XCTAssertEqual(try tabId(of: push.sent(3).last), tabs[2].id, "見ているタブの完了を送った")
     user.pass(UserPresence.awayDelay)
     let left = push.sent(4).last
@@ -108,15 +110,15 @@ final class PushSenderTests: OrbeTestCase {
     XCTAssertEqual(try left?.message().orbe.kind, "done")
 
     user.change { $0 = UserPresence.Reading() }
-    setReportedState(shown, "working")
-    setReportedState(shown, "done")
+    setReportedState(shown, "working", command: "codex")
+    setReportedState(shown, "done", command: "codex")
     XCTAssertEqual(shown.agentState, "idle", "前提")
     XCTAssertFalse(
       session.pushNotices.contains { $0.source == .tab(shown.id) }, "読んだ完了を送ろうとする")
   }
 
   func testAWaitIsPushedOnceEvenWhenOrbeAndTheAppComeBack() throws {
-    setReportedState(tabs[1], "waiting")
+    setReportedState(tabs[1], "waiting", command: "codex")
     let first = try XCTUnwrap(push.sent(1).last?.message().orbe.requestId)
     push.awaitRecord { $0.sent == [first] }
     XCTAssertEqual(push.push?.lastSentAt, RemoteTimestamp(RemoteMac.date))
@@ -126,22 +128,22 @@ final class PushSenderTests: OrbeTestCase {
     clearAgentState(tabs[1])
     pumpMain(until: { session.attention.list.count == 0 }, "前提: つなぎ直す前のタブは、一覧に無い")
     nextTurn()
-    setReportedState(tabs[1], "waiting", at: since)
+    setReportedState(tabs[1], "waiting", at: since, command: "codex")
     push.start()
     try push.connect(phone)
-    setReportedState(tabs[2], "waiting")
+    setReportedState(tabs[2], "waiting", command: "codex")
     XCTAssertEqual(try tabId(of: push.sent(2).last), tabs[2].id, "同じ待ちを、もう 1 度送った")
 
-    setReportedState(tabs[1], "working")
+    setReportedState(tabs[1], "working", command: "codex")
     push.awaitRecord { !$0.sent.contains(first) }
-    setReportedState(tabs[1], "waiting")
+    setReportedState(tabs[1], "waiting", command: "codex")
     XCTAssertEqual(try tabId(of: push.sent(3).last), tabs[1].id)
     XCTAssertNotEqual(try push.sent(3).last?.message().orbe.requestId, first)
   }
 
   func testNothingIsPushedWhileConnectionsAreOffOrAKeyIsMissing() throws {
     push.mac.access.setEnabled(false)
-    setReportedState(tabs[1], "waiting")
+    setReportedState(tabs[1], "waiting", command: "codex")
     pumpMain(until: { session.attention.list.count == 1 }, "一覧に載らない")
     nextTurn()
     try push.keys.delete()
@@ -158,7 +160,7 @@ final class PushSenderTests: OrbeTestCase {
     let withoutTeam = try PushFixture(session, teamId: nil)
     addTeardownBlock { @MainActor in withoutTeam.stop() }
     _ = try withoutTeam.register()
-    setReportedState(tabs[1], "waiting")
+    setReportedState(tabs[1], "waiting", command: "codex")
     pumpMain(until: { session.attention.list.count == 1 }, "一覧に載らない")
     nextTurn()
     withoutTeam.stop()
@@ -172,7 +174,7 @@ final class PushSenderTests: OrbeTestCase {
 
   func testAnAppFromTheStoreIsPushedThroughTheProductionServer() throws {
     try push.connect(phone, environment: .production)
-    setReportedState(tabs[1], "waiting")
+    setReportedState(tabs[1], "waiting", command: "codex")
     XCTAssertEqual(
       push.sent(1).last?.request.url?.absoluteString,
       "https://api.push.apple.com/3/device/a1b2c3")

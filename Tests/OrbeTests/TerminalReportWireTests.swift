@@ -56,7 +56,8 @@ final class TerminalReportWireTests: OrbeTestCase {
         "completion":{"message":"応答"},"turnId":"t-1",\
         "prompt":{"text":"直して","truncated":false},\
         "response":{"text":"# 結果\\n済み","truncated":true},\
-        "questions":[{"question":"色は？","options":["赤","青"],"multiSelect":true}]}
+        "questions":[{"question":"色は？","options":["赤","青"],"multiSelect":true}],\
+        "toolName":"AskUserQuestion"}
         """.utf8))
     let report = AgentHookReport(
       terminal: TerminalID(7), shellId: "shell-1", agent: "claude", state: "waiting",
@@ -64,7 +65,8 @@ final class TerminalReportWireTests: OrbeTestCase {
       reportedAt: Date(timeIntervalSince1970: 1000.5),
       completion: AgentHookReport.Completion(message: "応答"), turnId: "t-1",
       prompt: Passage("直して"), response: Passage("# 結果\n済み", truncated: true),
-      questions: [.init(question: "色は？", options: ["赤", "青"], multiSelect: true)])
+      questions: [.init(question: "色は？", options: ["赤", "青"], multiSelect: true)],
+      toolName: "AskUserQuestion")
     XCTAssertEqual(agentReport(published.merging(["added": ["later": 1]]) { $1 }), report)
     XCTAssertEqual(try content(of: report.bytes) as NSDictionary, published as NSDictionary)
 
@@ -85,6 +87,59 @@ final class TerminalReportWireTests: OrbeTestCase {
     withoutReply.completion = AgentHookReport.Completion(message: nil)
     XCTAssertEqual(
       AgentHookReport(withoutReply.bytes), withoutReply, "応答文が無くても、応答が終わったことは伝わる")
+  }
+
+  func testTheStartOfARequestKeepsThePublishedFormAndLosesOnlyTheItemsItCannotRead() throws {
+    let request: Content = [
+      "id": "0B5E4C3A-0000-4000-8000-000000000001", "sessionId": "s-1", "toolName": "Bash",
+      "subject": "touch one.txt", "background": ["cwd": "/usr/作業"], "tmux": true,
+      "raisedAt": 1000.5,
+    ]
+    let published: Content = [
+      "terminal": 7, "shellId": "shell-1", "agent": "claude", "request": request,
+    ]
+    let report = AgentRequestReport(
+      terminal: TerminalID(7), shellId: "shell-1", agent: "claude",
+      request: .init(
+        id: "0B5E4C3A-0000-4000-8000-000000000001", sessionId: "s-1", toolName: "Bash",
+        subject: "touch one.txt", background: .init(cwd: "/usr/作業"), isInTmux: true,
+        raisedAt: Date(timeIntervalSince1970: 1000.5)))
+    XCTAssertEqual(try requestReport(published.merging(["added": 1]) { $1 }), report)
+    XCTAssertEqual(try content(of: report.bytes) as NSDictionary, published as NSDictionary)
+
+    for name in published.keys {
+      let read = try requestReport(published.filter { $0.key != name })
+      XCTAssertEqual(read == nil, name != "shellId", name)
+    }
+    for name in request.keys {
+      let missing = request.filter { $0.key != name }
+      for changed in [missing, request.merging([name: [1]]) { $1 }] {
+        let read = try requestReport(published.merging(["request": changed]) { $1 })
+        if ["id", "sessionId", "toolName"].contains(name) {
+          XCTAssertNil(read, name)
+        } else {
+          let kept = try content(of: XCTUnwrap(read, name).bytes)
+          XCTAssertEqual(kept["request"] as? NSDictionary, missing as NSDictionary, name)
+        }
+      }
+    }
+  }
+
+  func testAnOlderTerminalHostPassesTheStartOfARequestThatAnOlderOrbeSkips() throws {
+    let report = AgentRequestReport(
+      terminal: TerminalID(7), shellId: "shell-1", agent: "claude",
+      request: .init(
+        id: UUID().uuidString, sessionId: "s-1", toolName: "Bash", subject: nil, background: nil,
+        isInTmux: false, raisedAt: nil))
+    let header = try XCTUnwrap(AgentHookReport.header(in: report.bytes))
+    XCTAssertEqual(header.terminal, TerminalID(7))
+    XCTAssertEqual(header.shellId, "shell-1")
+    XCTAssertNil(header.state)
+    XCTAssertNil(AgentHookReport(report.bytes))
+  }
+
+  private func requestReport(_ content: Content) throws -> AgentRequestReport? {
+    AgentRequestReport(try JSONSerialization.data(withJSONObject: content))
   }
 
   private func agentReport(_ content: Content) -> AgentHookReport? {

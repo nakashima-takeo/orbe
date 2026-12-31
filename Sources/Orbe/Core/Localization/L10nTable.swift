@@ -27,6 +27,7 @@ enum L10n {
     .merging(terminalTable) { a, _ in a }
     .merging(loginItemTable) { a, _ in a }
     .merging(remoteAccessTable) { a, _ in a }
+    .merging(requestsTable) { a, _ in a }
 
   private static let baseTable: [L10nKey: (ja: String, en: String)] = [
     .menuServices: ("サービス", "Services"),
@@ -51,7 +52,6 @@ enum L10n {
     .languageSelectHint: ("↑↓ 選択   ↵ 決定", "↑↓ Select   ↵ Confirm"),
     .settingsLanguageLabel: ("言語", "Language"),
     .settingsLanguageBreadcrumb: ("‹ 言語", "‹ Language"),
-    .settingsSubHintApply: ("↵ 設定   ←/esc 戻る", "↵ Set   ←/esc Back"),
 
     .commonLoading: ("読み込み中…", "Loading…"),
     .commonCancel: ("キャンセル", "Cancel"),

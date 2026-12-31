@@ -10,6 +10,9 @@
       { "matcher": "permission_prompt|worker_permission_prompt", "hooks": [{ "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/orbe-agent-status.sh claude waiting" }] },
       { "matcher": "quota_auto_resume_disabled", "hooks": [{ "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/orbe-agent-status.sh claude done" }] }
     ],
+    "PermissionRequest": [
+      { "hooks": [{ "type": "command", "timeout": 86400, "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/orbe-agent-request.sh claude" }] }
+    ],
     "PreToolUse": [
       { "matcher": "AskUserQuestion|ExitPlanMode", "hooks": [{ "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/orbe-agent-status.sh claude waiting" }] }
     ],

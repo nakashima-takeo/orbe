@@ -52,6 +52,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BUILD_DIR/Orbe" "$APP/Contents/MacOS/Orbe"
 mkdir -p "$APP/Contents/Resources/bin"
 cp "$BUILD_DIR/orbe-report" "$APP/Contents/Resources/bin/orbe-report"  # エージェント hook が env パスで指す状態報告 CLI（署名対象）
+cp "$BUILD_DIR/orbe-request" "$APP/Contents/Resources/bin/orbe-request"  # claude の確認への答えを待つ CLI（プラグインの hook シムが orbe-report の隣を指す・署名対象）
 cp "$BUILD_DIR/orbe-cli" "$APP/Contents/Resources/bin/orb"  # Orbe 構成 CLI（bare `orb` へ改名・タブの PATH で解決・署名対象）
 cp "$BUILD_DIR/orbe-mcp" "$APP/Contents/Resources/bin/orbe-mcp"  # MCP ブリッジ（プラグインの MCP シムが env パスで指す・署名対象）
 cp "$ROOT/app/Info.plist" "$APP/Contents/Info.plist"

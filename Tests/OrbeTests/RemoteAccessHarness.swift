@@ -42,7 +42,7 @@ final class RemoteMac {
     prefix: Array(repeating: 0, count: 15) + [1])
   static let date = Date(timeIntervalSince1970: 1_798_693_950.123)
 
-  let server = ControlServer(stateDir: nil)
+  let server: ControlServer
   let target = FakeControlTarget()
   let clock = ManualClock()
   let monitor = FakeTailnetAddressMonitor(RemoteMac.loopback)
@@ -52,8 +52,10 @@ final class RemoteMac {
 
   init(
     id: Result<UUID, POSIXError> = .success(UUID()), directory: URL = TestScratch.caseDir,
-    peers: TailnetAddress.Range = RemoteMac.loopbackRange
+    peers: TailnetAddress.Range = RemoteMac.loopbackRange,
+    server: ControlServer = ControlServer(stateDir: nil)
   ) {
+    self.server = server
     file = RemoteAccessFile(directory: directory)
     access = RemoteAccess(
       server: server, file: file, identity: MacIdentity(id: id, name: { "書斎の Mac" }),
