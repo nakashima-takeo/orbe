@@ -232,6 +232,51 @@ extension ClaudeRequestDeliveryTests {
 
     mac.access.setEnabled(false)
     XCTAssertEqual(try output(input), "", "受け付けがオフ")
-    XCTAssertEqual(reported, 1)
+    pumpMain(until: { reported == 1 }, "始まりの報告が届かない")
+  }
+
+  private struct Asked {
+    let toolName: String
+    let toolInput: [String: Any]
+    var env: [String: String] = [:]
+    let subject: String
+    var background: AgentRequestReport.Background?
+    var isInTmux = false
+  }
+
+  func testTheReportTellsWhatIsAskedAndWhereTheConversationRuns() throws {
+    let cases = [
+      Asked(toolName: "Bash", toolInput: ["command": "ls\n-l"], subject: "ls\n-l"),
+      Asked(
+        toolName: "AskUserQuestion",
+        toolInput: ["questions": [["question": "色は？"], ["question": "理由は？"]]],
+        env: ["CLAUDE_CODE_SESSION_ATTENDED": "0"], subject: "色は？",
+        background: AgentRequestReport.Background(cwd: "/tmp")),
+      Asked(
+        toolName: "ExitPlanMode", toolInput: ["plan": "\n \n# 計画\n\n1. 直す"],
+        env: ["TMUX": "/tmp/tmux-501/default,1,0"], subject: "# 計画", isInTmux: true),
+      Asked(
+        toolName: "NotebookEdit", toolInput: ["notebook_path": "/a\u{7F}.ipynb"],
+        subject: "/a\u{7F}.ipynb"),
+      Asked(
+        toolName: "WebFetch", toolInput: ["url": "https://example.com", "prompt": "要約"],
+        subject: "https://example.com"),
+    ]
+    serve()
+    mac.access.setEnabled(false)
+    var requests: [AgentRequestReport.Request?] = []
+    try receiveReports { requests.append(AgentRequestReport($0)?.request) }
+    for (index, item) in cases.enumerated() {
+      let outcome = ControlProcess.run(
+        Self.program, ["claude"], env: environment(item.env),
+        stdin: String(bytes: try hookInput(item.toolName, item.toolInput), encoding: .utf8))
+      XCTAssertEqual([outcome.stdout, String(outcome.status)], ["", "0"], item.toolName)
+      pumpMain(until: { requests.count > index }, "始まりの報告が届かない")
+      let request = try XCTUnwrap(requests[index], item.toolName)
+      XCTAssertEqual([request.sessionId, request.toolName], ["s-1", item.toolName])
+      XCTAssertEqual(request.subject, item.subject, item.toolName)
+      XCTAssertEqual(request.background, item.background, item.toolName)
+      XCTAssertEqual(request.isInTmux, item.isInTmux, item.toolName)
+    }
   }
 }

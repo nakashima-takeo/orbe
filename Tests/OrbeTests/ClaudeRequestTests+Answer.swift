@@ -10,17 +10,17 @@ extension ClaudeRequestTests {
     "rules": [["toolName": "Bash", "ruleContent": "touch one.txt"]],
   ]
 
-  private func alwaysAllows(_ suggestions: Any?) throws -> String? {
+  private func alwaysAllows(_ suggestions: Any?) throws -> Content.Choice? {
     let request = Self.open(
       "Bash", subject: "ls",
       try Self.request("Bash", ["command": "ls"], suggestions: suggestions))
     let content = try XCTUnwrap(request.content(localization: Self.localization))
-    return content.choices.first { $0.optionId == "allow_always" }?.description
+    return content.choices.first { $0.optionId == "allow_always" }
   }
 
   func testAlwaysAllowExplainsEverythingThatIsSaved() throws {
     XCTAssertEqual(
-      try alwaysAllows([Self.rule]),
+      try alwaysAllows([Self.rule])?.description,
       """
       次の操作を、確認なしで許可します。
       Bash(touch one.txt)
@@ -38,7 +38,7 @@ extension ClaudeRequestTests {
     ]
     let mode: JSON = ["type": "setMode", "mode": "acceptEdits", "destination": "userSettings"]
     XCTAssertEqual(
-      try alwaysAllows([rules, folders, mode]),
+      try alwaysAllows([rules, folders, mode])?.description,
       """
       次の操作を、確認なしで許可します。
       Bash(mkfifo zz *)

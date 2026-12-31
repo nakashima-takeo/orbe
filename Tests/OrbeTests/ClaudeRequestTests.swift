@@ -131,6 +131,10 @@ final class ClaudeRequestTests: OrbeTestCase {
       let materials = try XCTUnwrap(content.materials)
       XCTAssertEqual(Array(materials.dropLast()), item.materials, item.toolName)
       XCTAssertEqual(materials.last?.kind, "arguments", item.toolName)
+      for key in item.toolInput.keys {
+        XCTAssertEqual(
+          materials.last?.text?.contains("\"\(key)\""), true, "\(item.toolName) \(key)")
+      }
       XCTAssertEqual(
         content.choices.map(\.optionId), ["allow_once", "reject", "interrupt"], item.toolName)
     }
