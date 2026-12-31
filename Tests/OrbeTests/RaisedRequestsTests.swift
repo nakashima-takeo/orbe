@@ -239,6 +239,28 @@ final class RaisedRequestsTests: OrbeTestCase {
     XCTAssertEqual(try uncoveredSince(body), Self.date(4), "確認が外れた時から数える")
   }
 
+  func testTheNoticeOfAReopenedBackgroundConversationIsCoveredByItsRequest() throws {
+    let cases: [(notice: String, request: AgentRequestReport.Request)] = [
+      ("approve Bash: ls", .raised(Self.one, subject: "ls", background: "/tmp")),
+      (
+        "approve plan",
+        .raised(Self.one, toolName: "ExitPlanMode", subject: "直す", background: "/tmp")
+      ),
+    ]
+    for item in cases {
+      let body = play(
+        item.notice,
+        [
+          Step(Self.hook("working"), leaves: []), Step(.notice(.blocked, item.notice), leaves: []),
+        ])
+      XCTAssertNotNil(try uncoveredSince(body), item.notice)
+      body.raise(item.request)
+      XCTAssertNil(try uncoveredSince(body), item.notice)
+      apply(.notice(.blocked, "approve Bash: pwd"), to: body, at: Self.date(9))
+      XCTAssertNotNil(try uncoveredSince(body), "タブの claude の、別の待ち")
+    }
+  }
+
   func testAReportedWaitStaysCoveredAfterItsRequestEnds() throws {
     func waits(_ message: String) -> Input {
       Self.hook(

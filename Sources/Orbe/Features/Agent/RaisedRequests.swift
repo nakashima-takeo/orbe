@@ -84,7 +84,12 @@ struct RaisedRequests: Equatable {
   // タブの待ちに対応する確認があれば nil。無ければ、無くなった時刻。
   func uncoveredSince(_ report: AgentReport, during run: AgentRun?) -> Date? {
     if run?.phase == .waiting {
-      if requests.contains(where: { !$0.report.isDetached }) { return nil }
+      let shown = notice.flatMap(RequestNotice.init)
+      // 背景の会話をタブで開き直すと、その待ちの通知もタブに届く。
+      let isCovered = requests.contains {
+        !$0.report.isDetached || shown?.isAbout($0.report) == true
+      }
+      if isCovered { return nil }
       return lastEndedAt.values.reduce(report.stateChangedAt, max)
     }
     guard let reportedWait else { return report.stateChangedAt }
@@ -202,6 +207,7 @@ private struct RequestNotice: Equatable {
   }
 
   func isAbout(_ request: AgentRequestReport.Request) -> Bool {
+    if text == "approve plan" { return request.kind == .plan }
     guard let subject = request.subject.map(Self.joiningLines) else { return false }
     switch form {
     case .approval:
