@@ -20,7 +20,7 @@ struct NotRequest: Error {
 
   func request(of subject: Subject) throws -> (RequestRef, RequestContent) {
     let body = try detail(subject).body
-    guard case .request(let ref, let content) = body else { throw NotRequest(body: body) }
+    guard case .request(let ref, let content, nil) = body else { throw NotRequest(body: body) }
     return (ref, content)
   }
 

@@ -17,10 +17,10 @@ import Testing
     let state = makeState { $0.link = .unreachable(.tailscaleOff, lastConnected: now) }
     #expect(state.agents.waiting.map(\.title) == ["依存パッケージの更新"])
     #expect(state.sections.isEmpty)
-    let detail = try state.detail(.tab(SampleData.rateTab))
     #expect(
-      detail.outage == Outage(mac: "MacBook Pro", obstacle: .tailscaleOff, lastConnected: now))
-    #expect(detail.header.title == "レート制限の調査")
+      state.macs.all[0].outage
+        == Outage(mac: "MacBook Pro", obstacle: .tailscaleOff, lastConnected: now))
+    #expect(try state.detail(.tab(SampleData.rateTab)).header.title == "レート制限の調査")
   }
 
   @Test("接続中は、最後に受け取った項目を出し続ける") func connectingMac() {

@@ -10,8 +10,7 @@ struct Detail: Equatable {
   }
 
   enum Body: Equatable {
-    case request(RequestRef, RequestContent)
-    case unanswerable(RequestRef, RequestContent, String)
+    case request(RequestRef, RequestContent, ending: String? = nil)
     case content(Content, Footer?)
   }
 
@@ -33,7 +32,6 @@ struct Detail: Equatable {
   var header: Header
   var body: Body
   var sources: Set<Source> = []
-  var outage: Outage?
 }
 
 extension Detail {
@@ -66,13 +64,12 @@ extension Detail {
       body = reader.body(of: request)
     }
     sources = reader.sources
-    outage = mac.outage
   }
 
   @MainActor func followed(by current: Detail?, for subject: Subject, in state: AppState) -> Detail
   {
     switch body {
-    case .request(let request, let content), .unanswerable(let request, let content, _):
+    case .request(let request, let content, _):
       return staying(on: request, content, with: current, in: state)
     case .content(let content, _):
       if let current { return current }
@@ -81,7 +78,12 @@ extension Detail {
         case .tab: "このタブは閉じられています"
         case .request: "Mac で回答済みです"
         }
-      return ending(with: .content(content, .status(text)), header: nil)
+      let ended: Body =
+        switch content {
+        case .loading, .message: .content(.message(text), nil)
+        case .conversation, .screen, .permission: .content(content, .status(text))
+        }
+      return ending(with: ended, header: nil)
     }
   }
 
@@ -90,9 +92,9 @@ extension Detail {
   ) -> Detail {
     let mac = state.macs.all[request.mac]
     if state.hasEndedOnMac(request) {
-      let text = state.failure(of: .answer(request))?.text(on: mac?.name ?? "Mac")
+      let failure = state.failure(of: .answer(request))?.textAfterEnding(on: mac?.name ?? "Mac")
       return ending(
-        with: .unanswerable(request, content, text ?? "Mac で回答済みです"), header: current?.header)
+        with: .request(request, content, ending: failure ?? "Mac で回答済みです"), header: current?.header)
     }
     guard let mac, let pending = mac.contents?.requests.first(where: { $0.id == request.id }) else {
       return current ?? self
@@ -100,7 +102,7 @@ extension Detail {
     var detail = Detail(.request(request), in: state) ?? self
     detail.header = current?.header ?? header
     if !pending.isAnswerable {
-      detail.body = .unanswerable(request, content, mac.answerOnMacText)
+      detail.body = .request(request, content, ending: mac.answerOnMacText)
       detail.sources = []
     } else if case .content = detail.body {
       detail.body = .request(request, content)

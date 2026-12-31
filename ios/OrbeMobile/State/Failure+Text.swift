@@ -33,3 +33,13 @@ extension Failure {
     }
   }
 }
+
+extension Failure {
+  func textAfterEnding(on mac: String) -> String? {
+    switch self {
+    case .undelivered(.closed), .undelivered(.agentEnded): text(on: mac)
+    case .noResponse, .unconfirmed: Failure.unconfirmed.text(on: mac)
+    case .unreachable, .undelivered(.macOnly), .unavailable, .invalid, .refused: nil
+    }
+  }
+}

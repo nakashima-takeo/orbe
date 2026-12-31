@@ -25,10 +25,8 @@ struct DetailScreen: View {
       if let detail {
         ScreenHeader(detail.header)
         switch detail.body {
-        case .request(let request, let content):
-          RequestView(request: request, content: content).id(request)
-        case .unanswerable(let request, let content, let text):
-          RequestView(request: request, content: content, ending: text).id(request)
+        case .request(let request, let content, let ending):
+          RequestView(request: request, content: content, ending: ending).id(request)
         case .content(let content, let footer):
           DetailContentView(content: content, footer: footer)
         }
@@ -37,7 +35,7 @@ struct DetailScreen: View {
         DetailContentView(content: .message("この会話は閉じられています。"), footer: nil)
       }
     }
-    .environment(\.outage, detail?.outage)
+    .environment(\.outage, state.macs.all[subject.mac]?.outage)
     .task(id: detail?.sources) {
       await withTaskGroup { group in
         for source in detail?.sources ?? [] {
@@ -52,7 +50,7 @@ struct DetailScreen: View {
 private struct RequestView: View {
   let request: RequestRef
   let content: RequestContent
-  var ending: String?
+  let ending: String?
 
   @State private var isAcceptingAnswers = false
 
