@@ -269,6 +269,7 @@ enum TestIsolation {
   private static func isolateSystemRequests() {
     requests.withLock { $0 = SystemRequests() }
     UserPresence.makeOverride = { UserPresenceFake().presence }
+    APNsTransport.makeOverride = { { _ in throw URLError(.notConnectedToInternet) } }
     SystemBeep.current = { requests.withLock { $0.beepCount += 1 } }
     ExternalOpener.current = { target in
       requests.withLock { $0.openedExternally.append(target) }

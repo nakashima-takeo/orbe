@@ -21,6 +21,7 @@ final class SessionController {
   private var savedFile: WorkspacesFile?
   var closedBeforeConnecting: Set<Int> = []
   var onChange: ((SessionChange) -> Void)?
+  var onAttentionUpdated: (() -> Void)?
   var onFirstListed: (() -> Void)?
   var conversationStartWaits: [UUID: ConversationStartWait] = [:]
   var onWorkspaceRemoved: ((UUID) -> Void)?
@@ -65,7 +66,10 @@ final class SessionController {
     savedFile = saved.file
     if let size = saved.file?.windowSize { store.setWindowSize(size) }
     // 一覧の更新が次の更新を呼ばないよう、attention には返さない。
-    attention.onUpdate = { [weak self] in self?.onChange?(.attentionUpdated) }
+    attention.onUpdate = { [weak self] in
+      self?.onChange?(.attentionUpdated)
+      self?.onAttentionUpdated?()
+    }
     wireTerminals()
     wireHarnessRuntime()
   }

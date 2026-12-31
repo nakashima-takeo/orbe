@@ -5,7 +5,7 @@ import XCTest
 
 extension AttentionControllerTests {
   @MainActor func testACompletionStaysUnreadUntilTheUserOperatesAfterIt() throws {
-    let session = try startWithTwoTabs()
+    let session = startWithTwoTabs()
     let attention = session.attention
     let shown = session.current.tabs[0]
     let screen = ScreenVisibility(isKey: true)
@@ -31,7 +31,7 @@ extension AttentionControllerTests {
   }
 
   @MainActor func testLeavingAVisibleTabReadsItOnlyWhenTheUserOperatedAfterTheCompletion() throws {
-    let session = try startWithTwoTabs()
+    let session = startWithTwoTabs()
     let (first, second) = (session.current.tabs[0], session.current.tabs[1])
     let back = try XCTUnwrap(session.workspaces.firstIndex { $0.name == "back" })
     let attention = session.attention
@@ -60,7 +60,7 @@ extension AttentionControllerTests {
   }
 
   @MainActor func testAnUnattendedMacNotifiesEvenForTheTabOnTheScreen() throws {
-    let session = try startWithTwoTabs()
+    let session = startWithTwoTabs()
     let attention = session.attention
     let shown = session.current.tabs[0]
     attention.screenDidChange(ScreenVisibility(isKey: true))
@@ -85,7 +85,7 @@ extension AttentionControllerTests {
   }
 
   @MainActor func testLeavingTheMacIsNoticedWhileTheVisibleTabNeedsAttention() throws {
-    let session = try startWithTwoTabs()
+    let session = startWithTwoTabs()
     let attention = session.attention
     let shown = session.current.tabs[0]
     attention.screenDidChange(ScreenVisibility(isKey: true))

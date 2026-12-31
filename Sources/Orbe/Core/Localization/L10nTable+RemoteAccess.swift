@@ -76,6 +76,9 @@ extension L10n {
     .settingsRemoteAccessSaveFailed: (
       "設定を保存できませんでした（%@）", "Couldn’t save the settings (%@)"
     ),
+    .pushWaiting: ("エージェントが入力を待っています", "An agent is waiting for your input"),
+    .pushJobWaiting: ("ジョブが確認を待っています", "A job is waiting for confirmation"),
+    .pushDone: ("エージェントの応答が完了しました", "An agent finished responding"),
     .conversationStartQuitting: ("Orbe は終了処理中です。", "Orbe is quitting."),
     .conversationStartDetecting: (
       "使えるエージェントを検出しています。少し待ってから、もう一度始めてください。",

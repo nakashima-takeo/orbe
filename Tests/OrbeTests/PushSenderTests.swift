@@ -1,0 +1,194 @@
+import Foundation
+import OrbeRemoteWire
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+@MainActor
+final class PushSenderTests: OrbeTestCase {
+  let user = UserPresenceFake()
+  private(set) var session: SessionController!
+  private(set) var push: PushFixture!
+  private(set) var phone: RemoteDevice!
+
+  override func setUpWithError() throws {
+    try super.setUpWithError()
+    session = .started(tabs: 5, user: user)
+    session.attention.screenDidChange(ScreenVisibility(isKey: true))
+    push = try PushFixture(session)
+    phone = try push.register()
+  }
+
+  override func tearDown() {
+    push?.stop()
+    (push, session, phone) = (nil, nil, nil)
+    super.tearDown()
+  }
+
+  var tabs: [WorkspaceTab] { session.current.tabs }
+
+  func tabId(of sent: APNsFake.Sent?) throws -> Int? { try XCTUnwrap(sent).message().orbe.tabId }
+
+  func testEveryAgentIsPushedForItsWaitAndForItsReply() throws {
+    let macId = try XCTUnwrap(push.mac.access.contents?.macId)
+    let storedUntil = Int(RemoteMac.date.timeIntervalSince1970) + 24 * 60 * 60
+    for (index, agent) in ["claude", "codex", "agy"].enumerated() {
+      let tab = tabs[index + 1]
+      setReportedState(
+        tab, "waiting", message: AgentMessage(text: "approve Bash: git push"), command: agent)
+      let since = RemoteTimestamp(try XCTUnwrap(tab.agentStatus).stateChangedAt).milliseconds
+      let waiting = try XCTUnwrap(push.sent(index * 2 + 1).last)
+      var message = try waiting.message()
+      XCTAssertEqual(
+        message.aps,
+        PushPresentation(
+          body: "エージェントが入力を待っています", sound: "default", interruptionLevel: .timeSensitive))
+      XCTAssertEqual(
+        message.orbe,
+        PushSubject(
+          macId: macId, kind: .waiting, tabId: tab.id, requestId: "tab-\(tab.id)-\(since)",
+          details: message.orbe.details))
+      XCTAssertEqual(
+        try waiting.details(for: phone),
+        PushDetails(
+          macName: "書斎の Mac", workspace: "main", agent: agent, heading: "approve Bash: git push"))
+      XCTAssertEqual(waiting.header("apns-expiration"), "\(storedUntil)")
+
+      setReportedState(tab, "done", message: AgentMessage(text: "終わりました"), command: agent)
+      let done = try XCTUnwrap(push.sent(index * 2 + 2).last)
+      message = try done.message()
+      XCTAssertEqual(
+        message.aps,
+        PushPresentation(body: "エージェントの応答が完了しました", sound: nil, interruptionLevel: .active))
+      XCTAssertEqual(
+        message.orbe,
+        PushSubject(macId: macId, kind: .done, tabId: tab.id, details: message.orbe.details))
+      XCTAssertEqual(
+        try done.details(for: phone),
+        PushDetails(macName: "書斎の Mac", workspace: "main", agent: agent))
+      XCTAssertEqual(done.header("apns-expiration"), "0")
+
+      for sent in [waiting, done] {
+        XCTAssertEqual(
+          sent.request.url?.absoluteString, "https://api.sandbox.push.apple.com/3/device/a1b2c3")
+        XCTAssertEqual(sent.request.httpMethod, "POST")
+        XCTAssertEqual(sent.header("apns-topic"), "dev.orbe.ios")
+        XCTAssertEqual(sent.header("apns-push-type"), "alert")
+        XCTAssertEqual(sent.header("apns-priority"), "10")
+        XCTAssertEqual(
+          sent.header("apns-collapse-id"), "\(macId.bytes.base64URL)-t\(tab.id)")
+        XCTAssertEqual(try sent.keyId(), "AB12CD34EF")
+        let body = String(bytes: sent.body, encoding: .utf8) ?? ""
+        for secret in ["git push", "書斎の Mac"] {
+          XCTAssertFalse(body.contains(secret), "\(secret)が、暗号化しない部分にある")
+        }
+      }
+    }
+  }
+
+  func testTheWatchedTabIsPushedOnlyOnceTheUserLeavesIt() throws {
+    let (shown, other) = (tabs[0], tabs[1])
+    setReportedState(shown, "waiting")
+    setReportedState(other, "waiting")
+    XCTAssertEqual(try tabId(of: push.sent(1).last), other.id)
+    user.change { $0.isLocked = true }
+    XCTAssertEqual(try tabId(of: push.sent(2).last), shown.id)
+
+    user.change { $0 = UserPresence.Reading() }
+    setReportedState(shown, "working")
+    user.pass(5)
+    setReportedState(shown, "done")
+    setReportedState(tabs[2], "done")
+    XCTAssertEqual(try tabId(of: push.sent(3).last), tabs[2].id, "見ているタブの完了を送った")
+    user.pass(UserPresence.awayDelay)
+    let left = push.sent(4).last
+    XCTAssertEqual(try tabId(of: left), shown.id)
+    XCTAssertEqual(try left?.message().orbe.kind, .done)
+
+    user.change { $0 = UserPresence.Reading() }
+    setReportedState(shown, "working")
+    setReportedState(shown, "done")
+    XCTAssertEqual(shown.agentState, "idle", "前提")
+    XCTAssertFalse(
+      session.pushNotices.contains { $0.source == .tab(shown.id) }, "読んだ完了を送ろうとする")
+  }
+
+  func testAWaitIsPushedOnceEvenWhenOrbeAndTheAppComeBack() throws {
+    setReportedState(tabs[1], "waiting")
+    let first = try XCTUnwrap(push.sent(1).last?.message().orbe.requestId)
+    push.awaitRecord { $0.sent == [first] }
+    XCTAssertEqual(push.push?.lastSentAt, RemoteTimestamp(RemoteMac.date))
+
+    push.restart()
+    try push.connect(phone)
+    setReportedState(tabs[2], "waiting")
+    XCTAssertEqual(try tabId(of: push.sent(2).last), tabs[2].id, "同じ待ちを、もう 1 度送った")
+
+    setReportedState(tabs[1], "working")
+    push.awaitRecord { !$0.sent.contains(first) }
+    setReportedState(tabs[1], "waiting")
+    XCTAssertEqual(try tabId(of: push.sent(3).last), tabs[1].id)
+    XCTAssertNotEqual(try push.sent(3).last?.message().orbe.requestId, first)
+  }
+
+  func testNothingIsPushedWhileConnectionsAreOffOrAKeyIsMissing() throws {
+    push.mac.access.setEnabled(false)
+    setReportedState(tabs[1], "waiting")
+    pumpMain(until: { session.attention.list.count == 1 }, "一覧に載らない")
+    nextTurn()
+    XCTAssertEqual(push.apple.sent.count, 0)
+    try push.keys.delete()
+    push.mac.access.setEnabled(true)
+    nextTurn()
+    nextTurn()
+    XCTAssertEqual(push.apple.sent.count, 0)
+    try push.keys.importKey(from: PushKeyTests.keyFile())
+    XCTAssertEqual(try tabId(of: push.sent(1).last), tabs[1].id)
+  }
+
+  func testNothingIsPushedWithoutTheTeam() throws {
+    push.stop()
+    let withoutTeam = try PushFixture(session, teamId: nil)
+    addTeardownBlock { @MainActor in withoutTeam.stop() }
+    _ = try withoutTeam.register()
+    setReportedState(tabs[1], "waiting")
+    pumpMain(until: { session.attention.list.count == 1 }, "一覧に載らない")
+    nextTurn()
+    nextTurn()
+    XCTAssertEqual(withoutTeam.apple.sent.count, 0)
+  }
+
+  func testTheLargestNoticeFitsInOneNotification() throws {
+    let long = [
+      "引用符": String(repeating: "\"", count: 300), "漢字": String(repeating: "漢", count: 300),
+      "4 バイトの字": String(repeating: "𠮷", count: 300),
+      "絵文字": String(repeating: "👨‍👩‍👧‍👦", count: 300),
+      "記号の重なり": "a" + String(repeating: "\u{0301}", count: 5000),
+      "制御文字": String(repeating: "\u{1}a", count: 300),
+    ]
+    let localization = LocalizationStore(language: .ja)
+    for (label, text) in long {
+      let wait = ConversationWait(
+        conversation: UUID(), run: UUID(), job: JobKey(workspace: UUID(), id: text), name: text,
+        notify: .always, since: Date())
+      let notice = PushNotice(
+        id: text, kind: .jobWaiting, source: .job(wait), requestId: UUID().uuidString,
+        isWatched: false, workspaceName: text, agent: "claude", heading: text)
+      let request = try notice.request(
+        to: phone.pushDestination(), from: UUID(), named: text, at: Date(),
+        localization: localization)
+      XCTAssertLessThanOrEqual(request.body.count, 4096, label)
+      XCTAssertLessThanOrEqual(request.collapseId.utf8.count, 64)
+      let subject = try JSONDecoder().decode(PushMessage.self, from: request.body).orbe
+      let details = try subject.details.open(from: subject.macId, with: phone.pushKey)
+      XCTAssertEqual(subject.runId, wait.run)
+      XCTAssertNil(subject.tabId)
+      for name in [details.macName, details.workspace, details.job?.jobId, details.job?.name] {
+        XCTAssertLessThanOrEqual(name?.count ?? 0, 64, label)
+        XCTAssertLessThanOrEqual(name?.utf8.count ?? 0, 256, label)
+      }
+      XCTAssertEqual(details.heading?.last, "…", label)
+    }
+  }
+}

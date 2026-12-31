@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   var windowController: WindowController!
   private var menuBarController: MenuBarController?
   private var jobRunner: JobRunner?
+  private var pushSender: PushSender?
   private var localCmdTap: CmdDoubleTapMonitor?
   private var globalCmdTap: CmdDoubleTapMonitor?
   private var launchOrigin: LaunchOrigin?
@@ -82,7 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     windowController.onLanguageChanged = { [weak self] in self?.installMainMenu() }
     installMainMenu()
     windowController.loginItem = SystemLoginItemBackend().map { LoginItem(backend: $0) }
-    MainActor.assumeIsolated { windowController.remoteAccess = RemoteAccess.forThisMac() }
+    MainActor.assumeIsolated { openToDevices() }
     startScreen()
     if launchMode.presentsUI {
       menuBarController = MenuBarController(
@@ -350,18 +351,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 extension AppDelegate {
+  @MainActor
+  private func openToDevices() {
+    windowController.remoteAccess = RemoteAccess.forThisMac()
+    guard let access = windowController.remoteAccess, let keys = PushKeyStore.forThisMac()
+    else { return }
+    pushSender = PushSender(session: windowController.session, access: access, keys: keys)
+  }
+
   private func startOutsideWork() {
     ControlServer.shared.start(
       target: windowController.session, screen: windowController)
     MainActor.assumeIsolated {
       windowController.remoteAccess?.start()
+      pushSender?.start()
       jobRunner?.isAwaitingTabs = false
     }
   }
 
   // ControlServer.stop() は、外からの受け口を閉じない。残すと、終了の処理の間もデバイスがつなぎ直せる。
   private func stopOutsideWork() {
-    MainActor.assumeIsolated { windowController?.remoteAccess?.stop() }
+    MainActor.assumeIsolated {
+      pushSender?.stop()
+      windowController?.remoteAccess?.stop()
+    }
     ControlServer.shared.stop()
   }
 }
