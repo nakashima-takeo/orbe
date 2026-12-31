@@ -128,7 +128,7 @@ private struct WorkspaceSectionView: View {
     HStack(spacing: 10) {
       Text(section.name)
         .textStyle(16, line: 24, weight: .semibold, isMono: true)
-        .fixedSize()
+        .layoutPriority(1)
         .accessibilityAddTraits(.isHeader)
       Text(section.path)
         .textStyle(13, line: 20, isMono: true)

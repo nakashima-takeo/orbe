@@ -47,14 +47,12 @@ private struct MarkdownBlockView: View {
   var body: some View {
     switch block.kind {
     case .heading(let level):
-      Text(block.text)
-        .textStyle(
-          style.size + (level == 1 ? 2 : 0), line: style.line + (level == 1 ? 1 : 0),
-          weight: .semibold
-        )
+      let size = style.size + (level == 1 ? 2 : 0)
+      Text(block.text.settingBoldFont(size: size))
+        .textStyle(size, line: style.line + (level == 1 ? 1 : 0), weight: .semibold)
         .accessibilityAddTraits(.isHeader)
     case .paragraph:
-      Text(block.text)
+      Text(block.text.settingBoldFont(size: style.size))
         .textStyle(style.size, line: style.line)
         .foregroundStyle(isLead ? Palette.textSecondary : Palette.text)
     case .code:
@@ -65,10 +63,23 @@ private struct MarkdownBlockView: View {
           .textStyle(style.size, line: style.line)
           .foregroundStyle(style == .plan ? Palette.text : Palette.textMuted)
           .frame(minWidth: style == .plan ? 18 : 7, alignment: .trailing)
-        Text(block.text)
+        Text(block.text.settingBoldFont(size: style.size))
           .textStyle(style.size, line: style.line)
       }
       .padding(.leading, CGFloat(depth - 1) * 18)
+    }
+  }
+}
+
+extension AttributedString {
+  // SwiftUI が太字の指定を適用すると、UIFont.text で指定した日本語の書体が外れる。
+  fileprivate func settingBoldFont(size: CGFloat) -> AttributedString {
+    runs.reduce(into: self) { result, run in
+      guard let intent = run.inlinePresentationIntent, intent.contains(.stronglyEmphasized)
+      else { return }
+      result[run.range].font = Font(
+        UIFont.text(size, weight: .bold, isMono: intent.contains(.code)))
+      result[run.range].inlinePresentationIntent = intent.subtracting([.stronglyEmphasized, .code])
     }
   }
 }

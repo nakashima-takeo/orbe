@@ -12,7 +12,7 @@ struct Composer: View {
     VStack(alignment: .trailing, spacing: 6) {
       MultilineField(placeholder: placeholder, label: placeholder, text: $text)
       Button {
-        if !instruction.isEmpty { send(instruction) }
+        send(instruction)
       } label: {
         Icon(.send, size: 18, color: Palette.onAccent)
           .frame(width: 44, height: 44)
@@ -22,6 +22,7 @@ struct Composer: View {
       }
       .buttonStyle(RowButtonStyle())
       .accessibilityLabel("送信")
+      .disabled(instruction.isEmpty)
     }
     .padding(EdgeInsets(top: 13, leading: 17, bottom: 11, trailing: 11))
     .background {
