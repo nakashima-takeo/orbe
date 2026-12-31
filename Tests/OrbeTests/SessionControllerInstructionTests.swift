@@ -249,7 +249,9 @@ final class SessionControllerInstructionTests: OrbeTestCase {
     try receiver.assertFollows("シェルに戻る") { tab.terminalBody?.applyCommandEnd() }
     XCTAssertEqual(accepts(), false)
     XCTAssertEqual(receiver.tab(1)?.agentState, "idle")
-    try receiver.assertFollows("エージェントの次の報告") { setReportedState(tab, "idle") }
+    try receiver.assertFollows("入力欄に戻る") {
+      tab.terminalBody?.applyProgramStatus(ProgramStatus(state: .idle, app: "claude-code"))
+    }
     XCTAssertEqual(accepts(), true)
   }
 }
