@@ -85,8 +85,8 @@ struct HarnessMarkdownInlineTextView: View {
         endsWithCodeChip: endsWithCodeChip
       )
       let schedule = CaretSchedule(caret: caret, reduceMotion: reduceMotion)
-      TimelineView(schedule) { timeline in
-        textView(config: config, isCaretVisible: schedule.isVisible(at: timeline.date))
+      VisibleTimelineView(schedule) { date in
+        textView(config: config, isCaretVisible: schedule.isVisible(at: date))
       }
     }
   }
