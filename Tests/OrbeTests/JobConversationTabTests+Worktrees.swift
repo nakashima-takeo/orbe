@@ -59,20 +59,22 @@ extension JobConversationTabTests {
   }
 
   func testAConversationOfARemovedWorktreeIsReadableAndContinuesOnceItReturns() throws {
-    let gate = try CommandGate()
     let id = try startInWorktree([
       JobRunnerTests.agent("a", "!permission first"),
-      JobRunnerTests.shell("wait", gate.wait, ["dependsOn": ["a"]]),
+      JobRunnerTests.shell("b", "true", ["dependsOn": ["a"]]),
     ])
-    wc.openConversation(of: try XCTUnwrap(awaitJobPill().jobNotice))
-    let tab = try XCTUnwrap(wc.visibleTab)
+    let last = StepAddress(run: id, step: "b")
+    try runner.hold(last)
+    let conversation = try XCTUnwrap(awaitJobPill().jobNotice?.wait?.conversation)
+    let tab = try XCTUnwrap(wc.store.tab(forHarnessConversationId: conversation))
     try allow(in: XCTUnwrap(tab.harnessBody))
     pumpMain(
-      until: { runner.runs[id]?.steps["wait"]?.status == .running }, timeout: 20, "前のステップが終わらない")
+      until: { runner.runs[id]?.steps["a"]?.status == .succeeded && runner.isIdle }, timeout: 20,
+      "前のステップが終わらない")
 
-    wc.closeTab(tab)
-    try gate.open()
+    _ = try runner.forceSucceed(last)
 
+    XCTAssertFalse(wc.store.containsHarnessConversation(conversation), "終わった実行のタブが残る")
     let worktree = try settledWorktree(of: id)
     XCTAssertEqual(worktree.state, .removed, worktree.note ?? "")
     XCTAssertFalse(FileManager.default.fileExists(atPath: worktree.path))

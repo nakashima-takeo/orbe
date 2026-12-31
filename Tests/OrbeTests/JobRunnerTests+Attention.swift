@@ -8,20 +8,8 @@ import XCTest
 extension JobRunnerTests {
   func testWithoutAWindowJobsAreNotifiedAndMissedOnesAreShownOnceTheScreenOpens() throws {
     try HarnessEngineTestSupport.stageBundledOrbeMcp()
-    AppStatePersistence.save(
-      AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
-    XCTAssertTrue(
-      WorkspacePersistence.save(
-        WorkspacesFile(
-          version: WorkspacePersistence.version, activeWorkspace: 0,
-          workspaces: [
-            WorkspaceState(
-              name: "main", rootPath: "/tmp", activeTab: 0, tabs: [.terminal(cwd: "/tmp")],
-              id: Self.workspace)
-          ])))
     let sound = SoundPlayerFake()
-    let session = SessionController(terminals: TabTerminalsFake(), soundPlayer: sound)
-    session.start()
+    let session = startSession(soundPlayer: sound)
     harness = session.harnessRuntime
     Self.useFakeCLIs(in: harness)
     openRunner()
@@ -68,7 +56,29 @@ extension JobRunnerTests {
     }
     XCTAssertEqual(sound.played.count, 4, "知らせ直すときは鳴らさない")
 
+    let conversation = try XCTUnwrap(runner.conversationWaits.first).conversation
+    XCTAssertTrue(session.store.containsHarnessConversation(conversation), "前提: タブがある")
     try runner.cancel(asking)
     pumpMain(until: { attention.list.rows.isEmpty }, timeout: 20, "終わった確認待ちが一覧に残る")
+    _ = try ended(asking)
+    XCTAssertFalse(
+      session.store.containsHarnessConversation(conversation), "中断した実行のタブが残る")
+  }
+
+  private func startSession(soundPlayer: SoundPlayerFake) -> SessionController {
+    AppStatePersistence.save(
+      AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
+    XCTAssertTrue(
+      WorkspacePersistence.save(
+        WorkspacesFile(
+          version: WorkspacePersistence.version, activeWorkspace: 0,
+          workspaces: [
+            WorkspaceState(
+              name: "main", rootPath: "/tmp", activeTab: 0, tabs: [.terminal(cwd: "/tmp")],
+              id: Self.workspace)
+          ])))
+    let session = SessionController(terminals: TabTerminalsFake(), soundPlayer: soundPlayer)
+    session.start()
+    return session
   }
 }
