@@ -49,6 +49,7 @@ struct RemoteRegistrationView: View {
       case .ready(let code, let offer):
         VStack(spacing: Theme.Space.tick) {
           note(.settingsRemoteAccessScanNote)
+          note(.settingsRemoteAccessKeepOpenNote)
           note(.settingsRemoteAccessPowerNote)
         }
         codeView(code)

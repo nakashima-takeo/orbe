@@ -67,9 +67,9 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
   func testTheAcceptanceRowTellsWhyDevicesCanOrCannotConnect() throws {
     let mac = makeMac()
     let palette = openList(mac)
-    XCTAssertEqual(selected(palette)?.label, "接続を受け付ける  オフ")
-    XCTAssertEqual(selected(palette)?.detail, "登録済みのデバイスも接続できません")
-    palette.render.onActivate()
+    XCTAssertEqual(selected(palette)?.label, "デバイスを登録", "登録が無い間は、登録から始める")
+    XCTAssertEqual(palette.render.rows.first?.detail, "デバイスを登録すると接続できます")
+    try activate("接続を受け付ける  オフ", in: palette)
     XCTAssertEqual(selected(palette)?.label, "接続を受け付ける  オン")
     XCTAssertEqual(selected(palette)?.detail, "デバイスを登録すると接続できます")
     let device = try mac.register()
@@ -86,11 +86,23 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
     other.stop()
     other.waitUntilClosed()
 
-    palette.render.onActivate()
+    XCTAssertTrue(palette.render.onRight())
+    XCTAssertEqual(selected(palette)?.detail, "登録済みのデバイスも接続できません")
     let register = try XCTUnwrap(palette.render.rows.first { $0.label == "デバイスを登録" })
     XCTAssertFalse(register.enabled, "登録があるのにオフの間は選べない")
     XCTAssertEqual(register.detail, "「接続を受け付ける」をオンにすると登録できます")
     XCTAssertEqual(labels(palette).suffix(2), ["登録済みのデバイス", device.name])
+  }
+
+  func testAFailureToSaveTheSwitchIsShownUntilItIsSaved() throws {
+    let palette = openList(makeMac())
+    XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o500), 0)
+    try activate("接続を受け付ける  オフ", in: palette)
+    XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o700), 0)
+    XCTAssertEqual(palette.render.rows.first?.failure, true)
+    XCTAssertEqual(selected(palette)?.label, "接続を受け付ける  オン")
+    palette.render.onActivate()
+    XCTAssertEqual(labels(palette), ["接続を受け付ける  オフ", "デバイスを登録"])
   }
 
   func testLeavingTheRegistrationPageWithdrawsTheInfo() throws {
@@ -174,17 +186,21 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
     palette.render.onActivate()
     wire.waitForDisconnect()
     XCTAssertEqual(labels(palette), ["接続を受け付ける  オン", "デバイスを登録"])
+    XCTAssertEqual(selected(palette)?.label, "デバイスを登録")
   }
 
   func testTheDevicePageClosesWhenTheDeviceUnregistersItself() throws {
     let mac = makeMac()
     let device = try mac.register()
     let wire = try mac.signIn(device)
+    _ = try mac.register(RemoteDevice(name: "iPad"))
     let palette = openList(mac)
     try activate(device.name, in: palette)
     try wire.accepts("unregister")
     XCTAssertEqual(palette.render.breadcrumb, "‹ ほかのデバイスからの接続")
-    XCTAssertEqual(labels(palette), ["接続を受け付ける  オン", "デバイスを登録"])
+    XCTAssertEqual(
+      labels(palette), ["接続を受け付ける  オン", "デバイスを登録", "登録済みのデバイス", "iPad"])
+    XCTAssertEqual(selected(palette)?.label, "iPad", "受け付けの切り替えを選ばない")
   }
 
   func testTheCodeIsReadBackAsTheInfo() throws {

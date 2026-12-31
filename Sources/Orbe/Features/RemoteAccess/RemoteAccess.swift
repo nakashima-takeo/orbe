@@ -72,7 +72,7 @@ final class RemoteAccess {
 
   var status: Status {
     if case .failure(let error) = identity.id { return .failed(Self.reason(error)) }
-    guard isEnabled else { return .off }
+    guard isEnabled || devices.isEmpty else { return .off }
     guard isWanted else { return .noDevice }
     if let listener { return .listening(port: listener.port) }
     guard let failure else { return .noTailnet }

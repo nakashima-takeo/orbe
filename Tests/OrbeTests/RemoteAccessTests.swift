@@ -24,7 +24,8 @@ final class RemoteAccessTests: OrbeTestCase {
 
   func testNothingListensUntilARegistrationInfoIsShown() throws {
     let mac = makeMac()
-    XCTAssertEqual(mac.access.status, .off)
+    XCTAssertFalse(mac.access.isEnabled)
+    XCTAssertEqual(mac.access.status, .noDevice)
     XCTAssertFalse(mac.monitor.isWatching)
     mac.access.setEnabled(true)
     XCTAssertEqual(mac.access.status, .noDevice)
@@ -121,7 +122,7 @@ final class RemoteAccessTests: OrbeTestCase {
     _ = try first.register()
     first.stop()
     let second = makeMac(id: .success(UUID()))
-    XCTAssertEqual(second.access.status, .off)
+    XCTAssertFalse(second.access.isEnabled)
     XCTAssertTrue(second.access.devices.isEmpty)
     XCTAssertFalse(FileManager.default.fileExists(atPath: savedFile.path))
   }
@@ -129,7 +130,8 @@ final class RemoteAccessTests: OrbeTestCase {
   func testAnUnreadableFileCountsAsNoRegistration() throws {
     try Data("{".utf8).write(to: savedFile)
     let mac = makeMac()
-    XCTAssertEqual(mac.access.status, .off)
+    XCTAssertFalse(mac.access.isEnabled)
+    XCTAssertTrue(mac.access.devices.isEmpty)
     _ = try mac.register()
     XCTAssertEqual(mac.file.read(macId: macId).devices.count, 1)
   }

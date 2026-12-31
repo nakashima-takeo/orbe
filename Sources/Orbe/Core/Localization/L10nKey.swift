@@ -1348,6 +1348,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsRemoteAccessDeviceNote
   case settingsRemoteAccessNeverConnected
   case settingsRemoteAccessScanNote
+  case settingsRemoteAccessKeepOpenNote
   case settingsRemoteAccessPowerNote
   case settingsRemoteAccessRemaining
   case settingsRemoteAccessCopy

@@ -16,7 +16,9 @@ extension L10n {
     .settingsRemoteAccessDeviceBreadcrumb: (
       "‹ ほかのデバイスからの接続 › %@", "‹ Connections from Other Devices › %@"
     ),
-    .settingsRemoteAccessListHint: ("↵ 切替/開く   ←/esc 戻る", "↵ Toggle/Open   ←/esc Back"),
+    .settingsRemoteAccessListHint: (
+      "↵/→ 切替・開く   ←/esc 戻る", "↵/→ Toggle / Open   ←/esc Back"
+    ),
     .settingsRemoteAccessActionHint: ("↵ 実行   ←/esc 戻る", "↵ Run   ←/esc Back"),
     .settingsRemoteAccessAccept: ("接続を受け付ける", "Accept Connections"),
     .settingsRemoteAccessOff: (
@@ -46,6 +48,10 @@ extension L10n {
     .settingsRemoteAccessNeverConnected: ("なし", "never"),
     .settingsRemoteAccessScanNote: (
       "Orbe のアプリで QR コードを読み取ってください。", "Scan the QR code with the Orbe app."
+    ),
+    .settingsRemoteAccessKeepOpenNote: (
+      "登録が終わるまで、この画面を開いたままにしてください。",
+      "Keep this screen open until the registration is complete."
     ),
     .settingsRemoteAccessPowerNote: (
       "登録したデバイスは、この Mac で任意のコマンドを実行できるのと同じ権限を持ちます。",

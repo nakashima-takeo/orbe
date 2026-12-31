@@ -14,7 +14,7 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
   private let host: SettingsSubpaletteHost
   private var page: Page = .list
   private var rows: [RemoteAccessRows.Kind] = []
-  private var pendingSelection: RemoteAccessRows.Kind? = .acceptance
+  private var pendingSelection: RemoteAccessRows.Kind?
   private var notice = ""
   private var errorMessage: String?
   private var isCopied = false
@@ -23,6 +23,7 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
   init(access: RemoteAccess, host: SettingsSubpaletteHost) {
     self.access = access
     self.host = host
+    pendingSelection = access.devices.isEmpty ? .register : .acceptance
     listener = access.addListener { [weak self] in self?.handle($0) }
   }
 
@@ -41,6 +42,10 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
     return access.devices.first { $0.deviceKey == key }
   }
 
+  private var rowAfterUnregistering: RemoteAccessRows.Kind {
+    access.devices.first.map { .device($0.deviceKey) } ?? .register
+  }
+
   private var selectedRow: RemoteAccessRows.Kind? {
     rows.indices.contains(host.selectedIndex) ? rows[host.selectedIndex] : nil
   }
@@ -48,7 +53,7 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
   func render(into palette: PaletteModel) -> Int? {
     if case .device = page, shownDevice == nil {
       page = .list
-      pendingSelection = .acceptance
+      pendingSelection = rowAfterUnregistering
     }
     palette.query = ""
     palette.fieldVisible = false
@@ -178,7 +183,7 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
     guard case .device(let key) = page else { return }
     do {
       try access.remove(key)
-      show(.list)
+      show(.list, selecting: rowAfterUnregistering)
     } catch {
       errorMessage = l10n.format(
         .settingsRemoteAccessUnregisterFailed, error.localizedDescription)
