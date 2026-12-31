@@ -187,20 +187,6 @@ enum HarnessMessages {
     return String(repeating: "0", count: 16 - raw.count) + raw
   }
 
-  static func notice(cause: HarnessCancelCause) -> HarnessDelivery {
-    let body: String
-    let summary: String
-    switch cause {
-    case .interrupt:
-      summary = "中断通知"
-      body = "[Orbe] 利用者の中断により、その時点で未完了だった処理と待機は終了しました。"
-    case .exit:
-      summary = "終了に伴う中断通知"
-      body = "[Orbe] 前回の終了に伴い、未完了の処理と待機は中断されました。"
-    }
-    return HarnessDelivery(kind: .notice, summary: summary, shown: body, text: body)
-  }
-
   static func askParentAcceptedResult() -> String {
     "親セッションへの質問を受け付けました。回答は次のメッセージで届きます。"
   }
@@ -350,5 +336,26 @@ extension HarnessMessages {
     default:
       false
     }
+  }
+
+  static func notice(
+    cause: HarnessCancelCause, steeredInputs: [HarnessDeliveredItem]
+  ) -> HarnessDelivery {
+    let body: String
+    let summary: String
+    switch cause {
+    case .interrupt:
+      summary = "中断通知"
+      body = "[Orbe] 利用者の中断により、その時点で未完了だった処理と待機は終了しました。"
+    case .exit:
+      summary = "終了に伴う中断通知"
+      body = "[Orbe] 前回の終了に伴い、未完了の処理と待機は中断されました。"
+    }
+    let steered =
+      steeredInputs.isEmpty
+      ? ""
+      : "\n\n次の発言は、中断されたターンの途中で届いたもので、読まれていない可能性があります。\n\n"
+        + HarnessHandoffContext.inputText(steeredInputs)
+    return HarnessDelivery(kind: .notice, summary: summary, shown: body, text: body + steered)
   }
 }

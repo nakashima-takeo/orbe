@@ -295,7 +295,7 @@ extension HarnessEngineTests {
       return XCTFail("承認ポリシー切替中は重複切替を拒否する")
     }
     hub.submitHuman("queued-during-switch")
-    XCTAssertEqual(hub.queuedHumanInputs, ["queued-during-switch"])
+    XCTAssertEqual(hub.queuedHumanInputs.map(\.shown), ["queued-during-switch"])
     let outcomesBefore = Support.outcomeCount(in: hub)
     let promptsBefore = readLinesIfPresent(atPath: paths.promptLog).count
     try touchFlag(atPath: paths.modeRelease)

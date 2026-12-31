@@ -318,27 +318,4 @@ extension [HarnessEntry] {
     }
     return nil
   }
-
-  var lastUndelivered: [HarnessDelivery] {
-    entriesSinceLastTurnInput.lazy.compactMap { entry -> [HarnessDelivery]? in
-      if case .undelivered(let items) = entry { items } else { nil }
-    }.first ?? []
-  }
-
-  var undeliveredForNextTurn: [HarnessDelivery] {
-    let cancelCause = entriesSinceLastTurnInput.lazy.compactMap { entry -> HarnessCancelCause? in
-      switch entry {
-      case .cancelled(let cause, _), .outcome(.cancelled(let cause)): cause
-      default: nil
-      }
-    }.first
-    return lastUndelivered + (cancelCause.map { [HarnessMessages.notice(cause: $0)] } ?? [])
-  }
-
-  private var entriesSinceLastTurnInput: some Sequence<HarnessEntry> {
-    reversed().prefix { entry in
-      guard case .delivered(let items, _) = entry else { return true }
-      return items.count == 1 && items[0].isCLICommandInput
-    }
-  }
 }

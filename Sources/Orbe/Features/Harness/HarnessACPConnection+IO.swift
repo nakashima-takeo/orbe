@@ -7,13 +7,14 @@ extension HarnessACPConnection {
 
   nonisolated(nonsending) func sendRequest(
     method: String,
-    params: [String: HarnessJSONValue]
+    params: [String: HarnessJSONValue],
+    onWrite: ((Int64) -> Void)? = nil
   ) async throws -> HarnessJSONValue {
     try await withCheckedThrowingContinuation { continuation in
       ioQueue.async { [self] in
-        let id = nextRequestId
-        nextRequestId += 1
-        writeRequest(id: id, method: method, params: params, continuation: continuation)
+        writeRequest(method: method, params: params, onWrite: onWrite) {
+          continuation.resume(with: $0)
+        }
       }
     }
   }
@@ -22,10 +23,7 @@ extension HarnessACPConnection {
     method: String,
     params: [String: HarnessJSONValue]
   ) async throws -> HarnessJSONValue {
-    let reqId: Int64 = ioQueue.sync {
-      defer { nextRequestId += 1 }
-      return nextRequestId
-    }
+    let reqId = ioQueue.sync { takeRequestId() }
     return try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { continuation in
         ioQueue.async { [self] in
@@ -33,13 +31,13 @@ extension HarnessACPConnection {
             deliveryQueue.async { continuation.resume(throwing: CancellationError()) }
             return
           }
-          writeRequest(id: reqId, method: method, params: params, continuation: continuation)
+          writeRequest(id: reqId, method: method, params: params) { continuation.resume(with: $0) }
         }
       }
     } onCancel: {
       ioQueue.async { [self] in
         if let pending = pendingRPC.removeValue(forKey: reqId) {
-          resumeRPC(pending, with: .failure(CancellationError()))
+          completeRPC(pending, with: .failure(CancellationError()))
         } else if !exited {
           cancelledRequestIds.insert(reqId)
         }
@@ -47,23 +45,29 @@ extension HarnessACPConnection {
     }
   }
 
-  private func writeRequest(
-    id: Int64,
+  private func takeRequestId() -> Int64 {
+    defer { nextRequestId += 1 }
+    return nextRequestId
+  }
+
+  func writeRequest(
+    id reservedId: Int64? = nil,
     method: String,
     params: [String: HarnessJSONValue],
-    continuation: CheckedContinuation<HarnessJSONValue, Error>
+    onWrite: ((Int64) -> Void)? = nil,
+    completion: @escaping (Result<HarnessJSONValue, Error>) -> Void
   ) {
     dispatchPrecondition(condition: .onQueue(ioQueue))
+    let pending = PendingRPC(method: method, complete: completion)
     if exited, let reason = exitReason {
-      deliveryQueue.async {
-        continuation.resume(throwing: HarnessACPError.processExited(reason))
-      }
+      completeRPC(pending, with: .failure(HarnessACPError.processExited(reason)))
       return
     }
     if closing {
-      deliveryQueue.async { continuation.resume(throwing: HarnessACPError.connectionClosed) }
+      completeRPC(pending, with: .failure(HarnessACPError.connectionClosed))
       return
     }
+    let id = reservedId ?? takeRequestId()
     let payload = HarnessJSONValue.object([
       "jsonrpc": .string("2.0"),
       "id": .int(id),
@@ -72,10 +76,11 @@ extension HarnessACPConnection {
     ])
     guard let data = payload.encodeNDJSON() else {
       let err = HarnessACPError.invalidResponse(method: method, detail: "要求の符号化に失敗しました")
-      deliveryQueue.async { continuation.resume(throwing: err) }
+      completeRPC(pending, with: .failure(err))
       return
     }
-    pendingRPC[id] = PendingRPC(method: method, continuation: continuation)
+    pendingRPC[id] = pending
+    onWrite?(id)
     _ = process.write(data)
   }
 
@@ -115,10 +120,8 @@ extension HarnessACPConnection {
     _ = process.write(data)
   }
 
-  func resumeRPC(_ pending: PendingRPC, with result: Result<HarnessJSONValue, Error>) {
-    deliveryQueue.async {
-      pending.continuation.resume(with: result)
-    }
+  func completeRPC(_ pending: PendingRPC, with result: Result<HarnessJSONValue, Error>) {
+    deliveryQueue.async { pending.complete(result) }
   }
 
   func handleLine(_ line: Data) {
@@ -195,7 +198,10 @@ extension HarnessACPConnection {
         if let limit = usage.claudeRateLimit, let type = limit.rateLimitType {
           initialRateLimits?[type] = limit
         }
-      case .agentMessageChunk, .agentThoughtChunk, .toolCall, .toolCallUpdate:
+      case .toolCallUpdate(let update):
+        turnLedger.resumeToolCall(id: update.toolCallId)
+        advanceWaitingSteer()
+      case .agentMessageChunk, .agentThoughtChunk, .toolCall:
         break
       }
       guard established else { return }
@@ -229,28 +235,25 @@ extension HarnessACPConnection {
     else {
       return
     }
+    let result: Result<HarnessJSONValue, Error>
     if let err = object["error"]?.objectValue {
       let code = err["code"]?.intValue ?? -32603
       let message = err["message"]?.stringValue ?? "unknown error"
-      resumeRPC(
-        pending,
-        with: .failure(
-          HarnessACPError.rpcError(
-            method: pending.method, code: code, message: message, data: err["data"]))
-      )
-    } else if let result = object["result"] {
-      applyResponseConfigOptions(method: pending.method, result: result)
-      resumeRPC(pending, with: .success(result))
+      result = .failure(
+        HarnessACPError.rpcError(
+          method: pending.method, code: code, message: message, data: err["data"]))
+    } else if let value = object["result"] {
+      applyResponseConfigOptions(method: pending.method, result: value)
+      result = .success(value)
     } else {
       if pending.method == "session/set_config_option" {
         confirmedApprovalModeState = nil
       }
-      let err = HarnessACPError.invalidResponse(
-        method: pending.method,
-        detail: "result または error がありません"
-      )
-      resumeRPC(pending, with: .failure(err))
+      result = .failure(
+        HarnessACPError.invalidResponse(
+          method: pending.method, detail: "result または error がありません"))
     }
+    settle(pending, requestId: reqId, with: result)
   }
 
   private func applyResponseConfigOptions(method: String, result: HarnessJSONValue) {
@@ -284,7 +287,8 @@ extension HarnessACPConnection {
     }
     let token = nextPermissionToken
     nextPermissionToken &+= 1
-    pendingPermissions[id] = PendingPermission(token: token, task: nil)
+    pendingPermissions[id] = PendingPermission(
+      token: token, toolCallId: request.toolCall.toolCallId, task: nil)
     deliveryQueue.async { [weak self] in
       guard let self else { return }
       self.ioQueue.sync {
@@ -315,6 +319,8 @@ extension HarnessACPConnection {
     pendingPermissions.removeValue(forKey: id)
     guard !closing, !exited else { return }
     sendResult(id: id.jsonValue, result: outcome.jsonValue)
+    turnLedger.answerPermission(toolCallId: entry.toolCallId)
+    advanceWaitingSteer()
   }
 
   func cancelPermission(id: HarnessJSONRPCID, replyCancelled: Bool) {
@@ -324,6 +330,7 @@ extension HarnessACPConnection {
     if replyCancelled, !closing, !exited {
       sendResult(id: id.jsonValue, result: HarnessACPPermissionOutcome.cancelled.jsonValue)
     }
+    advanceWaitingSteer()
   }
 
   func handleProcessExit(_ reason: HarnessACPExitReason) {
@@ -336,13 +343,14 @@ extension HarnessACPConnection {
     let pending = pendingRPC
     pendingRPC.removeAll()
     for entry in pending.values {
-      resumeRPC(entry, with: .failure(rpcError))
+      completeRPC(entry, with: .failure(rpcError))
     }
     let permissions = pendingPermissions
     pendingPermissions.removeAll()
     for entry in permissions.values {
       entry.task?.cancel()
     }
+    advanceWaitingSteer()
     if established {
       let exitHandler = events.onExit
       deliveryQueue.async { exitHandler(reason) }

@@ -45,7 +45,8 @@ final class HarnessStreamModel {
   var approvalPolicy: HarnessApprovalPolicy = .auto
   var isApprovalPolicySwitching = false
   var hasUnappliedStrictApprovalDowngrade = false
-  var queuedHumanInputs: [String] = []
+  var queuedHumanInputs: [HarnessQueuedInput] = []
+  var acceptsSteering = false
   private(set) var inspectedSessionId: String?
   private(set) var expandAllLogs = false
   private(set) var inquiryFocusRequest: HarnessInquiryFocusRequest?

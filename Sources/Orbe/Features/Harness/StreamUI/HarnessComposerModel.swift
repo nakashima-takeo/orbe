@@ -231,18 +231,14 @@ final class HarnessComposerModel {
     hasSelection: Bool,
     isAtFirstVisualLine: Bool
   ) -> Bool {
-    guard canCompose else { return false }
+    guard canCompose, command != .moveRight else { return false }
     if isSlashPopupOpen {
       moveSlashSelection(delta: command == .moveUp ? -1 : 1)
       return true
     }
     guard !hasSelection else { return false }
-    switch command {
-    case .moveUp:
-      return stepHistoryOlder(isAtFirstVisualLine: isAtFirstVisualLine)
-    case .moveDown:
-      return stepHistoryNewer()
-    }
+    return command == .moveUp
+      ? stepHistoryOlder(isAtFirstVisualLine: isAtFirstVisualLine) : stepHistoryNewer()
   }
 
   func handleEscape(for operation: EscapeOperation) -> Bool {

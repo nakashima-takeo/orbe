@@ -102,7 +102,7 @@ extension HarnessEffortTests {
     let policy = try Support.awaitMain { await hub.setApprovalPolicy(.never) }
     guard case .rejected = policy else { return XCTFail("承認ポリシーの切替を拒否する: \(policy)") }
     hub.submitHuman("!say x")
-    XCTAssertEqual(hub.queuedHumanInputs, ["!say x"])
+    XCTAssertEqual(hub.queuedHumanInputs.map(\.shown), ["!say x"])
     pumpMain(until: { hub.rootSession.pumpTask == nil }, timeout: Support.timeout)
 
     try Data().write(to: gate)
@@ -132,7 +132,7 @@ extension HarnessEffortTests {
     hub.submitHuman("!say x")
     pumpMain(until: { self.sentEfforts() == ["low"] }, timeout: Support.timeout)
 
-    XCTAssertEqual(hub.queuedHumanInputs, ["!say x"])
+    XCTAssertEqual(hub.queuedHumanInputs.map(\.shown), ["!say x"])
     XCTAssertEqual(hub.interrupt().map(\.shown), ["!say x"])
     try Data().write(to: gate)
     pumpMain(until: { hub.rootSession.pumpTask == nil }, timeout: Support.timeout)

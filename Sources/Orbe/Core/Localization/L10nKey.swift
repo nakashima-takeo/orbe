@@ -1705,6 +1705,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessDraftNoAdapterLabel
   case harnessComposerQueuedHeader
   case harnessComposerQueuedMore
+  case harnessComposerSendNow
   case harnessComposerStop
   case harnessComposerStopHelp
   case harnessComposerSendHelp

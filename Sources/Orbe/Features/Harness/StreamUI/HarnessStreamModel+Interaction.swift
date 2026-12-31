@@ -80,18 +80,21 @@ extension HarnessStreamModel {
       queuesHumanInput = preview.queuesHumanInput
       isModelSwitching = preview.isModelSwitching
       queuedHumanInputs = preview.queuedHumanInputs
+      acceptsSteering = isLive && preview.acceptsSteering
     } else if let hub = liveHub {
       isLive = true
       hasRunningTurn = hub.hasRunningTurn
       queuesHumanInput = hub.queuesHumanInput
       isModelSwitching = hub.isModelSwitching || hub.isParentHandoffInProgress
       queuedHumanInputs = hub.queuedHumanInputs
+      acceptsSteering = hub.acceptsSteering
     } else {
       isLive = false
       hasRunningTurn = false
       queuesHumanInput = false
       isModelSwitching = false
       queuedHumanInputs = []
+      acceptsSteering = false
       transientHandoffError = nil
     }
     syncApprovalPolicyRuntimeFlags()
@@ -172,7 +175,10 @@ extension HarnessStreamModel {
   }
 
   private func handleInquiryArrival(in hostView: HarnessTabHostView?) {
-    if !composer.draft.isEmpty || composer.isComposing {
+    let returnSendsQueuedInput =
+      nextSendableQueuedInput != nil
+      && (focusCoordinator.activeFocus == .composer || activePopoverKind == .queue)
+    if !composer.draft.isEmpty || composer.isComposing || returnSendsQueuedInput {
       updateComposerExpandedDuringInquiry(true)
       return
     }
@@ -281,6 +287,7 @@ extension HarnessStreamModel {
   }
 
   func handleComposerMoveCommand(_ command: MessageTextView.KeyCommand) -> Bool {
+    if command == .moveRight { return openQueuePopoverFromEmptyComposer() }
     let textView = focusCoordinator.composerTextView
     if rewindSelection != nil, !composer.isSlashPopupOpen {
       return handleRewindMoveCommand(command, isRepeat: textView?.isRepeatingKey == true)
@@ -297,6 +304,10 @@ extension HarnessStreamModel {
   func handleComposerCommit() {
     if composer.isSlashPopupOpen {
       composer.completeSlashSelection(via: .enter)
+      return
+    }
+    if sendsQueuedInputByReturn, let next = nextSendableQueuedInput {
+      sendNow(next.id)
       return
     }
     submitComposer()
@@ -332,13 +343,15 @@ extension HarnessStreamModel {
       return isLive ? false : submitFresh(input)
     }
     consume(input)
-    clearTransientHandoffError()
-    if inspectedSessionId != nil {
-      inspectSession(nil)
-    }
-    scrollToBottom(in: rootSessionId)
+    prepareToSendToRoot()
     hub.submitHuman(input.text)
     return true
+  }
+
+  func prepareToSendToRoot() {
+    clearTransientHandoffError()
+    if inspectedSessionId != nil { inspectSession(nil) }
+    scrollToBottom(in: rootSessionId)
   }
 
   func consume(_ input: HarnessHumanInput) {

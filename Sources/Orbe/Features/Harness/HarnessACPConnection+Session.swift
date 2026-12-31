@@ -1,6 +1,14 @@
 import Foundation
 
 extension HarnessACPConnection {
+  var contextPosition: HarnessContextPosition? {
+    ioQueue.sync {
+      turnContextPosition.id.map {
+        HarnessContextPosition(kind: kind, sessionId: sessionId, id: $0)
+      }
+    }
+  }
+
   func openSession(
     options: HarnessACPStartOptions,
     delivery: HarnessSystemPromptDelivery,

@@ -119,6 +119,7 @@ extension L10n {
     .harnessDraftNoAdapterLabel: ("アダプタ未導入", "No adapter"),
     .harnessComposerQueuedHeader: ("予約 %lld", "Queued %lld"),
     .harnessComposerQueuedMore: ("ほか %lld 件", "+%lld more"),
+    .harnessComposerSendNow: ("今すぐ送る", "Send now"),
     .harnessComposerStop: ("停止", "Stop"),
     .harnessComposerStopHelp: ("会話を中断します（Esc×2）", "Interrupt the conversation (Esc×2)"),
     .harnessComposerSendHelp: ("送信（Enter）", "Send (Enter)"),

@@ -239,8 +239,12 @@ struct HarnessHandoffContext {
     for entry in targetEntries {
       switch entry {
       case .delivered(let items, _):
-        close(status: nil)
-        current = Turn(items: items)
+        if current == nil {
+          current = Turn(items: items)
+        } else {
+          current?.items += items
+          current?.body.append(entry)
+        }
       case .cancelled, .outcome(.cancelled):
         close(status: "[中断]")
       case .outcome(.failed(let reason, _, _)):
@@ -272,14 +276,14 @@ struct HarnessHandoffContext {
     return (latest.isEmpty ? all : latest).joined()
   }
 
-  static func inputText(_ items: [HarnessDeliveredItem]) -> String {
+  nonisolated static func inputText(_ items: [HarnessDeliveredItem]) -> String {
     let visible = items.count == 1 ? items : items.filter { $0.kind != .notice }
     return visible.compactMap { item in
       inputLabel(item.kind).map { "[\($0)] \(item.shown)" }
     }.joined(separator: "\n")
   }
 
-  private static func inputLabel(_ kind: HarnessDeliveryKind) -> String? {
+  private nonisolated static func inputLabel(_ kind: HarnessDeliveryKind) -> String? {
     switch kind {
     case .human: "利用者"
     case .skill: "利用者（スキル）"

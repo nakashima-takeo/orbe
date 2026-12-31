@@ -186,8 +186,9 @@ extension Theme.Layout {
   static let harnessRewindStripPadLeading: CGFloat = 14
   static let harnessRewindStripPadTrailing: CGFloat = 12
   static let harnessRewindStripGap: CGFloat = 14
-  static let harnessComposerQueuedPadX: CGFloat = 14
-  static let harnessComposerQueuedPadY: CGFloat = 6
+  static let harnessComposerQueuedHeight: CGFloat = 30
+  static let harnessComposerQueuedPadLeading: CGFloat = 14
+  static let harnessComposerQueuedPadTrailing: CGFloat = 8
   static let harnessLiveInlinePadBottom: CGFloat = 4
   static let harnessLiveInlineGap: CGFloat = 7
   static let harnessLiveInlineGlyphSize: CGFloat = 11
