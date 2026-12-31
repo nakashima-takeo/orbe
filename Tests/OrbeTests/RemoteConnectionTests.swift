@@ -95,6 +95,8 @@ final class RemoteConnectionTests: OrbeTestCase {
       closed.isSuperset(of: ["list_agents", "spawn", "send_text", "config_set", "register"]))
     for method in closed.sorted() { try wire.refuses(method, with: -32601, method) }
     for method in ["list_workspaces", "list_tabs", "watch_state"] { try wire.accepts(method) }
+    let reply = try wire.call("get_tab_text", ["tabId": mac.target.tabId])["result"]
+    XCTAssertEqual((reply as? [String: Any])?["text"] as? String, TabTerminalFake.visibleText)
   }
 
   func testANumberThatJSONCannotWriteIsRefusedOnEveryConnection() throws {
@@ -199,6 +201,17 @@ final class RemoteConnectionTests: OrbeTestCase {
     try mac.dial().refuses(
       "hello", HelloRequest(deviceKey: phone.publicKey, deviceNonce: .remoteNonce()),
       with: -32011)
+  }
+
+  func testUnregisteringRemovesOnlyTheDeviceThatAsked() throws {
+    let mac = makeMac()
+    let phoneWire = try mac.signIn(mac.register())
+    let tablet = try mac.register(RemoteDevice(name: "iPad"))
+    let tabletWires = try (0..<2).map { _ in try mac.signIn(tablet) }
+    try tabletWires[0].accepts("unregister")
+    for wire in tabletWires { wire.waitForDisconnect() }
+    XCTAssertEqual(mac.access.devices.map(\.name), ["iPhone"])
+    try phoneWire.accepts("list_tabs")
   }
 
   func testTheLastDeviceGetsTheReplyBeforeItsOwnRemovalClosesThePort() throws {

@@ -211,7 +211,7 @@ class WireClient {
       }
     }
     if !closed {
-      XCTFail("接続が切れない（上限超過で切断する契約が働いていない）", file: file, line: line)
+      XCTFail("接続が切れない", file: file, line: line)
     }
   }
 
