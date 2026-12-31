@@ -45,7 +45,7 @@ GUI 本体・`orb`・`orbe-mcp`・`orbe-report`・端末ホストは `OrbePaths`
 3. 動いている端末の一覧を受け取り、対応するタブをつなぎ直す（[照合](spec/platform/persistence.md#動いている端末との照合)）。
 4. 残りのタブのシェルを起動する。制御チャネルの待受とジョブは、つなぎ直した端末が追いついてから始める（追いつかないときと、端末ホストを使えないときも、[照合](spec/platform/persistence.md#動いている端末との照合)が持つ）。待受を始めるまで、制御チャネルへの接続は拒否する。
 
-**制御チャネル**が外部→Orbe の操作面で、Unix socket 上の改行区切り JSON-RPC 2.0（[control/api](spec/control/api.md)）。`orb` の全サブコマンド・MCP ツール・コマンド補完（[palette/completion](spec/palette/completion.md)）がすべてここに集約される。エージェントの状態の報告だけは端末ホストが受け取り、Orbe が動いていない間の報告も持ち続ける（[agent/notify](spec/agent/notify.md)）。
+**制御チャネル**が外部→Orbe の操作面で、Unix socket 上の改行区切り JSON-RPC 2.0（[control/api](spec/control/api.md)）。[登録したデバイス](spec/control/remote.md)からは、同じプロトコルを Tailscale 経由の TCP で受ける。`orb` の全サブコマンド・MCP ツール・コマンド補完（[palette/completion](spec/palette/completion.md)）がすべてここに集約される。エージェントの状態の報告だけは端末ホストが受け取り、Orbe が動いていない間の報告も持ち続ける（[agent/notify](spec/agent/notify.md)）。
 
 ## state dir
 
