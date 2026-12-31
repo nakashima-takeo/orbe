@@ -2,8 +2,10 @@ import Foundation
 
 extension SessionController {
   struct OpenedTab {
-    let tabId: Int
+    let tab: WorkspaceTab
     let workspaceId: UUID
+
+    var tabId: Int { tab.id }
   }
 
   enum NewTabSelection {
@@ -63,7 +65,7 @@ extension SessionController {
       }
     }
     scheduleSave()
-    return OpenedTab(tabId: tab.id, workspaceId: ws.id)
+    return OpenedTab(tab: tab, workspaceId: ws.id)
   }
 
   @discardableResult

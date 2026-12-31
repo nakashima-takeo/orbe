@@ -83,17 +83,9 @@ extension WindowController {
     dismissPalette()
     guard let index = workspaces.firstIndex(where: { $0 === workspace }) else { return }
     switch target {
-    case .agent(.cli(let agent)):
-      session.openTab(
-        workspaceIndex: index, cwd: dir,
-        command: AgentCatalog.startCommand(
-          agent,
-          firstInput: firstInput.map { WorktreePaletteFirstInput.text(for: $0, l10n: localization) }
-        ),
-        env: agentLauncher.launchEnvironment)
-    case .agent(.harness):
-      session.launchHarnessTab(
-        workspaceIndex: index, cwd: dir,
+    case .agent(let option):
+      session.launchConversation(
+        option, workspaceIndex: index, cwd: dir,
         firstInput: firstInput.map { WorktreePaletteFirstInput.text(for: $0, l10n: localization) })
     case .shell:
       session.openTab(workspaceIndex: index, cwd: dir)

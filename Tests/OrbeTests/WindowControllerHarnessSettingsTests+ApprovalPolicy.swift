@@ -76,7 +76,7 @@ extension WindowControllerHarnessSettingsTests {
   private func launchAndAwaitLiveHub(wc: WindowController, cwd: String) throws -> HarnessHub {
     let opened = try XCTUnwrap(
       wc.session.launchHarnessTab(
-        workspaceIndex: 0, cwd: cwd, firstInput: "!say ready", selects: true))
+        workspaceIndex: 0, cwd: cwd, firstInput: "!say ready", selection: .tab))
     let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(tab.harnessBody)
     pumpMain(
