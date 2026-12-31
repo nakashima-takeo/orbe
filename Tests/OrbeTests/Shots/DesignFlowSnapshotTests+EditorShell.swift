@@ -101,7 +101,7 @@ extension DesignFlowSnapshotTests {
     let pane = scene.pane
     let faces = scene.faces
     let shallow = try XCTUnwrap(
-      faces.editor.documents.first { $0.url.lastPathComponent == "tokens.json" })
+      faces.editor.documents.first { $0.url.lastPathComponent == "theme.json" })
     let deep = try XCTUnwrap(
       faces.editor.documents.first { $0.url.lastPathComponent == "FileTree.swift" })
     scene.warmUp(size: NSSize(width: 1100, height: 240))
