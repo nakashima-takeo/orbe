@@ -95,7 +95,7 @@ final class TabTerminalTests: OrbeTestCase {
     XCTAssertEqual(tab.cwd, try String(contentsOf: record, encoding: .utf8))
   }
 
-  func testATabNotOpenedYetHasEmptyText() throws {
+  func testATabNotOpenedYetHasNoScreenToRead() throws {
     let other = WorkspaceState(
       name: "other", rootPath: "/tmp", activeTab: 0, tabs: [.terminal(cwd: "/tmp", id: 1)])
     let wc = try openWindow(others: [other])
@@ -106,7 +106,9 @@ final class TabTerminalTests: OrbeTestCase {
     let response = wire.request(id: 1, method: "get_tab_text", params: ["tabId": 1])
 
     XCTAssertEqual(wc.session.controlResolveTab(1)?.activated, false, "前提: 開いていない")
-    XCTAssertEqual((response?["result"] as? [String: Any])?["text"] as? String, "")
+    let error = response?["error"] as? [String: Any]
+    XCTAssertEqual(error?["code"] as? Int, -32000)
+    XCTAssertEqual(error?["message"] as? String, "tab is dormant (no screen)")
   }
 
   func testTheTabClosesWhenItsShellExits() throws {

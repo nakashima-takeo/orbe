@@ -15,6 +15,7 @@ extension ControlWireTests {
       ("list_tabs", ["workspaceId": ws]),
       ("list_agents", ["workspaceId": ws]),
       ("get_tab_text", ["tabId": tab]),
+      ("read_conversation", ["tabId": 8]),
       ("send_text", ["tabId": tab, "text": "hello"]),
       ("send_key", ["tabId": tab, "key": "ctrl+c"]),
       ("spawn", ["workspaceId": ws, "cwd": "/tmp/cwd", "command": "zsh -l", "select": false]),
@@ -36,6 +37,7 @@ extension ControlWireTests {
       ("open_file", ["tabId": 8, "path": "/tmp/f.txt"]),
       ("open_diff", ["tabId": 8, "path": "/tmp/f.txt", "kind": "workingTree"]),
       ("completion_accept", ["tabId": tab]),
+      ("watch_state", [:]),
       ("session_log", ["since": "2026-01-01T00:00:00.000Z", "limit": 10]),
       ("restore_sessions", ["sessionIds": ["sess-1"]]),
       ("quit_for_update", [:]),
@@ -55,6 +57,7 @@ extension ControlWireTests {
   var requiredParams: [RequiredParam] {
     [
       RequiredParam(method: "get_tab_text", key: "tabId", code: -32004),
+      RequiredParam(method: "read_conversation", key: "tabId", code: -32602),
       RequiredParam(method: "send_text", key: "tabId", code: -32004),
       RequiredParam(method: "send_text", key: "text", code: -32602),
       RequiredParam(method: "send_key", key: "tabId", code: -32004),

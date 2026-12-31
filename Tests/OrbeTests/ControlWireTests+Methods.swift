@@ -12,7 +12,8 @@ extension ControlWireTests {
     var id = 0
 
     let resultReturning = [
-      "list_tabs", "list_agents", "spawn", "focus_tab", "close_tab", "open_file", "open_diff",
+      "list_tabs", "list_agents", "read_conversation", "spawn", "focus_tab", "close_tab",
+      "open_file", "open_diff",
       "spawn_agent", "resume_agent", "prompt_agent",
       "config_list", "config_set", "create_workspace", "rename_workspace",
       "set_workspace_root", "remove_workspace", "restore_sessions",

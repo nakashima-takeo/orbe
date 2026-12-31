@@ -89,6 +89,8 @@ extension SessionController {
       ControlServer.shared.emit(.tabClosed(tabId: tab.id))
     }
     scheduleSessionTitleSync()
+    let closed = Set(tabs.flatMap { $0.terminalBody?.conversations ?? [] })
+    lastExchanges.remove(closed.subtracting(store.terminalConversations))
   }
 
   private func closeTerminals(of tabs: [WorkspaceTab]) {

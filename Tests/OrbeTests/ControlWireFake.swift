@@ -1,4 +1,5 @@
 import Foundation
+import OrbeRemoteWire
 
 @testable import Orbe
 
@@ -7,6 +8,9 @@ final class FakeControlTarget: ControlTarget, ControlScreen {
   var workspaces: [[String: Any]] = []
   var tabs: [[String: Any]] = []
   var agents: [[String: Any]] = []
+  var remoteState = RemoteState(workspaces: [], tabs: [])
+  var onRemoteStateBuilt: (() -> Void)?
+  private(set) var remoteStateCount = 0
   let spawnedTabId = 4242
   var activateResult: (activeWorkspaceId: UUID, tabIds: [Int])? = (
     activeWorkspaceId: FakeControlTarget.workspaceId, tabIds: []
@@ -88,7 +92,11 @@ final class FakeControlTarget: ControlTarget, ControlScreen {
   private(set) var restoredSessions: [RestoredSessions] = []
   var harnessCalls: [FakeHarnessCall] = []
 
-  let tab = WorkspaceTab.alone(cwd: "/tmp")
+  let tab = {
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
+    tab.recordMaterializationStarted()
+    return tab
+  }()
   private var createdHarnessTab: WorkspaceTab?
   var harnessTab: WorkspaceTab {
     if let existing = createdHarnessTab { return existing }
@@ -106,6 +114,11 @@ final class FakeControlTarget: ControlTarget, ControlScreen {
     return nil
   }
 
+  func controlReadConversation(tabId: Int) -> Result<RemoteConversation, ControlError> {
+    if let failure = domainFailure { return .failure(failure) }
+    return .success(RemoteConversation(prompt: nil, response: nil, questions: nil))
+  }
+
   func controlListWorkspaces() -> [[String: Any]] {
     workspaceListCount += 1
     return workspaces
@@ -119,6 +132,12 @@ final class FakeControlTarget: ControlTarget, ControlScreen {
     agentLists.append(workspaceId)
     if let failure = domainFailure { return .failure(failure) }
     return .success(agents)
+  }
+
+  func controlRemoteState() -> RemoteState {
+    remoteStateCount += 1
+    defer { onRemoteStateBuilt?() }
+    return remoteState
   }
 
   func controlSpawn(

@@ -1,3 +1,4 @@
+import OrbeTerminalWire
 import XCTest
 
 @testable import Orbe
@@ -19,8 +20,13 @@ final class KeptTabTests: OrbeTestCase {
     "report":{"state":"done","message":{"text":"上限","failed":true},"stateChangedAt":60.5,\
     "turn":{"hasConversation":true,\
     "completion":{"sessionId":"c-2","message":{"text":"応答","source":"tool"}},\
-    "question":{"text":"質問"},"endedAt":59.5}}}
+    "question":{"text":"質問",\
+    "questions":[{"question":"質問","options":["はい"],"multiSelect":false}]},\
+    "endedAt":59.5}}}
     """
+  private static let questions = [
+    AgentHookReport.Question(question: "質問", options: ["はい"], multiSelect: false)
+  ]
 
   func testTheKeptValueKeepsThePublishedForm() throws {
     let waited = KeptTab(
@@ -86,6 +92,10 @@ final class KeptTabTests: OrbeTestCase {
         { $0.report?.notified = Self.turn { $0.completion?.message = nil } }
       ),
       (["report", "turn", "question"], { $0.report?.notified = Self.turn { $0.question = nil } }),
+      (
+        ["report", "turn", "question", "questions"],
+        { $0.report?.notified = Self.turn { $0.question = AgentMessage(text: "質問") } }
+      ),
       (["report", "turn", "endedAt"], { $0.report?.notified = Self.turn { $0.endedAt = nil } }),
     ]
     for (published, items) in [(Self.published, items), (Self.publishedTurn, turnItems)] {
@@ -154,7 +164,7 @@ final class KeptTabTests: OrbeTestCase {
       Self.turn { $0.completion?.message = AgentMessage(text: "a[2J", source: "tool") })
     XCTAssertEqual(
       try report("report", "turn", "question", "text", as: "a\u{1b}[2J")?.notified,
-      Self.turn { $0.question = AgentMessage(text: "a[2J") })
+      Self.turn { $0.question = AgentMessage(text: "a[2J", questions: Self.questions) })
     XCTAssertEqual(
       try report("report", "turn", "endedAt", as: 1001)?.notified,
       Self.turn { $0.endedAt = Self.receivedAt })
@@ -180,6 +190,23 @@ final class KeptTabTests: OrbeTestCase {
     }
   }
 
+  func testQuestionsAreDroppedBeforeTheMessageIsShortened() throws {
+    func kept(_ message: AgentMessage) -> KeptTab {
+      KeptTab(
+        agent: AgentSession(command: "agy", sessionId: "a-1"),
+        report: AgentReport(
+          state: "waiting", message: .text(message), stateChangedAt: Self.receivedAt,
+          notified: .state(AgentReport.Turn(question: message))))
+    }
+    let asked = kept(AgentMessage(text: "質問", source: "tool", questions: Self.questions))
+    let whole = try asked.encoded()
+
+    XCTAssertEqual(KeptTab(whole, receivedAt: Self.receivedAt), asked)
+    XCTAssertEqual(
+      KeptTab(try asked.encoded(within: whole.count - 1), receivedAt: Self.receivedAt),
+      kept(AgentMessage(text: "質問", source: "tool")))
+  }
+
   private static func turn(
     _ change: (inout AgentReport.Turn) -> Void = { _ in }
   ) -> AgentReport.Notified {
@@ -187,7 +214,8 @@ final class KeptTabTests: OrbeTestCase {
       hasConversation: true,
       completion: AgentReport.Completion(
         sessionId: "c-2", message: AgentMessage(text: "応答", source: "tool")),
-      question: AgentMessage(text: "質問"), endedAt: Date(timeIntervalSince1970: 59.5))
+      question: AgentMessage(text: "質問", questions: questions),
+      endedAt: Date(timeIntervalSince1970: 59.5))
     change(&turn)
     return .state(turn)
   }
