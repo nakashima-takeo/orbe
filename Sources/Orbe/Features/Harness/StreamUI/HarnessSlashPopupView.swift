@@ -13,8 +13,8 @@ struct HarnessSlashPopupView: View {
       ScrollViewReader { proxy in
         ScrollView(.vertical) {
           LazyVStack(alignment: .leading, spacing: Theme.Space.hair) {
-            ForEach(model.slashCandidates.indices, id: \.self) { index in
-              rowView(index: index, candidate: model.slashCandidates[index])
+            ForEach(Array(model.slashCandidates.enumerated()), id: \.offset) { index, candidate in
+              rowView(index: index, candidate: candidate)
                 .id(index)
             }
           }

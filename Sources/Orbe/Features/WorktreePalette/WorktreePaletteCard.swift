@@ -232,9 +232,7 @@ struct WorktreePaletteCard: View {
               }
             }
           } else {
-            ForEach(WorktreePaletteSkeletonRow.widths.indices, id: \.self) { index in
-              WorktreePaletteSkeletonRow(barWidth: WorktreePaletteSkeletonRow.widths[index])
-            }
+            skeletonRows
           }
         }
         .padding(6)
@@ -270,12 +268,16 @@ struct WorktreePaletteCard: View {
     )
   }
 
+  private var skeletonRows: some View {
+    ForEach(Array(WorktreePaletteSkeletonRow.widths.enumerated()), id: \.offset) { _, width in
+      WorktreePaletteSkeletonRow(barWidth: width)
+    }
+  }
+
   @ViewBuilder private var gitHubNote: some View {
     switch model.listSummary.gitHubNote {
     case .loading?:
-      ForEach(WorktreePaletteSkeletonRow.widths.indices, id: \.self) { index in
-        WorktreePaletteSkeletonRow(barWidth: WorktreePaletteSkeletonRow.widths[index])
-      }
+      skeletonRows
     case .some(let note):
       WorktreePaletteEmptyNote(text: note.text(l10n))
     case nil:

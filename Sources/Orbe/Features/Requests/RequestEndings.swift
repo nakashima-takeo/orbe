@@ -31,6 +31,8 @@ struct RequestEndings {
     insert(Record(ending: .answered, accepted: accepted), for: accepted.answer.requestId)
   }
 
+  func isRecorded(_ id: String) -> Bool { records[id] != nil }
+
   func outcome(of answer: AcceptedAnswer) -> RemoteAnswerOutcome? {
     guard let record = records[answer.answer.requestId] else { return nil }
     if record.accepted == answer { return .accepted }

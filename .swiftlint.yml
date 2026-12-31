@@ -101,6 +101,51 @@ custom_rules:
     message: "警告音には SystemBeep.ring() を使用してください"
     severity: error
 
+  foreach_index_iteration:
+    name: "ForEach への添字・範囲の受け渡し"
+    included: ".*/Sources/.*\\.swift"
+    # 配列の縮小時も SwiftUI が更新前の子を評価し得るため、描画に必要な値をまとめて渡す。
+    # 文字列を含む式も検査するため、構文種別による除外は ForEach だけに適用する。
+    # 第 1 引数の括弧と配列・範囲の初期化式を展開し、呼び出し（2 階層）・添字・クロージャの内部は読み飛ばす。
+    # Array(items).indices も検査するため、先頭の括弧は 1 階層ずつ戻せるようにする。
+    # 空のキャプチャ iteration で添字・範囲の出現を記録し、閉じ括弧に続く map などを除く。
+    regex: |-
+      (?sx)
+      \bForEach\b
+      (?=\s*+\(\s*+
+        (?:
+          (?:
+              (?:Array|Range|ClosedRange)(?:<\s*+\w++(?:\.\w++)*+\s*+>)?+\s*+
+            | \[\s*+\w++(?:\.\w++)*+\s*+\]
+          )?+
+          \(\s*+
+        )*
+        (?:
+            [^.,()\[\]{}"/]++
+          | "(?:\\.|[^"\\]++)*+"
+          | /\*.*?\*/ | //[^\r\n]*+ | /(?![*/])
+          | \(
+              (?:
+                  [^()"/]++ | "(?:\\.|[^"\\]++)*+" | /\*.*?\*/ | //[^\r\n]*+ | /(?![*/])
+                | \((?:[^()"/]++ | "(?:\\.|[^"\\]++)*+" | /\*.*?\*/ | //[^\r\n]*+ | /(?![*/]))*+\)
+              )*+
+            \)
+          | \[(?:[^\[\]"/]++ | "(?:\\.|[^"\\]++)*+" | /\*.*?\*/ | //[^\r\n]*+ | /(?![*/]))*+\]
+          | \{(?:[^{}"/]++ | "(?:\\.|[^"\\]++)*+" | /\*.*?\*/ | //[^\r\n]*+ | /(?![*/]))*+\}
+          | (?:
+                \.\.[<.]
+              | \.\s*+indices\b
+                (?!(?:\s++ | /\*.*?\*/ | //[^\r\n]*+)*+ \.\s*+(?:count|map|compactMap|flatMap)\b)
+            )(?<iteration>)
+          | \.
+        )*+
+        \k<iteration>
+        (?!(?:\)(?:\s++ | /\*.*?\*/ | //[^\r\n]*+)*+)++ \.\s*+(?:map|compactMap|flatMap)\b)
+      )
+    excluded_match_kinds: [comment, doccomment, string, string_interpolation_anchor]
+    message: "ForEach には表示する値を渡してください。元の添字も必要な場合は Array(zip(collection.indices, collection)) を使用してください"
+    severity: error
+
   timeline_view_seam:
     name: "TimelineView は VisibleTimelineView 経由"
     included: ".*/Sources/.*\\.swift"

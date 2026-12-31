@@ -115,8 +115,8 @@ private struct HarnessDiffRowsView: View {
   var body: some View {
     let lineNumberWidth = lineNumberWidth
     VStack(alignment: .leading, spacing: 0) {
-      ForEach(rows.indices, id: \.self) { index in
-        baseRow(rows[index], lineNumberWidth: lineNumberWidth)
+      ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+        baseRow(row, lineNumberWidth: lineNumberWidth)
       }
     }
     .overlay(alignment: .topLeading) {

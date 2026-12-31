@@ -34,6 +34,7 @@ final class SessionController {
   var conversationsHeldByJobs: (() -> [ConversationHeldByJob])?
   var requestEndings = RequestEndings()
   var requestHooks: [String: WaitingRequestHook] = [:]
+  var acceptsDeviceAnswers: () -> Bool = { false }
   let terminalWaits: TerminalWaits
   let clock: TimerClock
   var losesUnsavedDocuments: (_ closing: WorkspaceTab) -> Bool = { _ in false }
@@ -72,8 +73,9 @@ final class SessionController {
     harnessRuntime = MainActor.assumeIsolated { HarnessRuntime.open(for: saved) }
     savedFile = saved.file
     if let size = saved.file?.windowSize { store.setWindowSize(size) }
-    // 一覧の更新が次の更新を呼ばないよう、attention には返さない。
     attention.onUpdate = { [weak self] in
+      self?.showHeldRequestsInWatchedTab()
+      // 一覧の更新が次の更新を呼ばないよう、attention には返さない。
       self?.onChange?(.attentionUpdated)
       self?.onAttentionUpdated?()
     }

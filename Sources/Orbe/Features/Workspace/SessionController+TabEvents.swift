@@ -8,6 +8,10 @@ extension SessionController {
       guard let self, let tab else { return }
       receive(event, from: tab)
     }
+    tab.terminalBody?.holdsRequests = { [weak self, weak tab] in
+      guard let self, let tab else { return false }
+      return holdsRequests(in: tab)
+    }
     tab.harnessBody.map(wireStashPersistence(of:))
     notify(.tabCreated(tab))
     scheduleSessionTitleSync()

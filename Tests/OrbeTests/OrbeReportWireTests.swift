@@ -142,9 +142,24 @@ final class OrbeReportWireTests: OrbeTestCase {
       "応答の全文は、読み替える前の状態で決めて載せる")
   }
 
-  func testSubagentPayloadNeverConnects() {
-    let result = run(state: "done", stdin: #"{"session_id":"s-1","agent_id":"sub-1"}"#)
-    XCTAssertNil(result.report, "agent_id 入りの報告は socket へ接続しない")
+  func testASubagentReportsOnlyTheEndOfItsTools() throws {
+    let before = Date().timeIntervalSince1970
+    let report = try report(
+      state: "working",
+      stdin: #"{"session_id":"s-1","agent_id":"sub-1","hook_event_name":"PostToolBatch"}"#)
+    XCTAssertEqual(Set(report.keys), ["terminal", "shellId", "toolEnd"])
+    let end = try XCTUnwrap(report["toolEnd"] as? [String: Any])
+    XCTAssertEqual(Set(end.keys), ["subagentId", "endedAt"])
+    XCTAssertEqual(end["subagentId"] as? String, "sub-1")
+    let endedAt = try XCTUnwrap(end["endedAt"] as? Double)
+    XCTAssertTrue((before...Date().timeIntervalSince1970).contains(endedAt), "\(endedAt)")
+
+    for (state, event) in [("done", "SubagentStop"), ("working", "UserPromptSubmit")] {
+      let input = #"{"session_id":"s-1","agent_id":"sub-1","hook_event_name":"\#(event)"}"#
+      XCTAssertNil(run(state: state, stdin: input).report, event)
+    }
+    let unsafe = #"{"agent_id":"--resume","hook_event_name":"PostToolBatch"}"#
+    XCTAssertNil(run(state: "working", stdin: unsafe).report)
   }
 
   func testMissingTabOrSocketEnvNeverConnects() {

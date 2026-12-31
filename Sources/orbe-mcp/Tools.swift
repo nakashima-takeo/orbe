@@ -72,6 +72,8 @@ let tools: [[String: Any]] =
           + "scrollback=true で履歴全体、false で最新の画面だけ。端末から文字が届かなければ "
           + "terminal not responding エラーになり、空の画面とは区別できる。"
           + "まだ起動していないタブでは tab is dormant エラーになる。"
+          + "画面に確認が無く、まだ出ていない claude のサブエージェントの許可があれば、画面に出して "
+          + "confirmation not on the screen yet エラーになる。もう一度読むと確認が見え、send_key で答えられる。"
       ),
       (
         "inputSchema",
@@ -89,6 +91,9 @@ let tools: [[String: Any]] =
           + "自己実行せずプロンプトに留まる。コマンドを実行するには送信後に send_key で enter を送る。"
           + "エージェントに問うなら prompt_agent を使う。応答の seq はこの送信以前の履歴位置で、"
           + "wait_for_event の after に渡せる。"
+          + "画面に確認が無く、まだ出ていない確認があれば、何も送らずに "
+          + "confirmation not on the screen yet エラーになる"
+          + "（get_tab_text の説明）。"
       ),
       (
         "inputSchema",
@@ -108,6 +113,9 @@ let tools: [[String: Any]] =
           + "'alt+b'）。shift は大文字化（'shift+a' は A）。cmd は名前付きキーにだけ付けられる"
           + "（単一文字に付けると拒否）。端末のキー割り当てを通らず、タブのプログラムへ直接届く。"
           + "単語の移動は alt+b / alt+f、行頭・行末は ctrl+a / ctrl+e、行の削除は ctrl+u。"
+          + "画面に確認が無く、まだ出ていない確認があれば、何も送らずに "
+          + "confirmation not on the screen yet エラーになる"
+          + "（get_tab_text の説明）。"
       ),
       (
         "inputSchema",
@@ -215,7 +223,8 @@ let tools: [[String: Any]] =
           + "戻り値は state（done=応答を終えた / waiting=質問か承認を求めている / clear=セッションが終わったか、codex / agy が終了・一時停止でシェルに戻った）・"
           + "message（その時点の文言。done なら最終応答、waiting なら質問文か、何の承認かを示す文言。無ければキー欠落）・"
           + "failed（ターンが API エラーや利用上限で失敗したときだけ true。codex / agy だけが付け、message は失敗の文言）・seq。"
-          + "waiting で返ったら、send_key で答えた後の最終応答は wait_for_event で待つ（手順は wait_for_event の説明）。"
+          + "waiting で返ったら、get_tab_text で確認を読んでから send_key で答え、その後の最終応答は wait_for_event で待つ"
+          + "（手順は wait_for_event の説明）。"
           + "送信直後に済んだ遷移も取りこぼさない。エージェントに問う用途はこれを使い、send_text＋send_key は"
           + "生の入力（waiting への応答・シェルコマンド）に、wait_for_event は特殊な待ち（spawn_agent に"
           + "prompt を添えて起こした後と、waiting で返った後の結果待ちなど）にだけ使う。"
