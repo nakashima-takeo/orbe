@@ -79,6 +79,8 @@ struct UpdateNotesTableView: View {
 
   var body: some View {
     let shape = RoundedRectangle(cornerRadius: Theme.Radius.row)
+    let rows = Array(table.rows.enumerated())
+    let headers = zip(table.headers, table.alignments)
     ScrollView(.horizontal) {
       UpdateNotesTableLayout(
         columnCount: table.columnCount,
@@ -86,16 +88,16 @@ struct UpdateNotesTableView: View {
         availableWidth: availableWidth
       ) {
         headerRowBackground
-        ForEach(table.rows.indices, id: \.self) { rowIndex in
+        ForEach(rows, id: \.offset) { rowIndex, _ in
           bodyRowBackground(isLast: rowIndex == table.rows.count - 1)
         }
-        ForEach(0..<table.columnCount, id: \.self) { col in
-          cellView(runs: table.headers[col], alignment: table.alignments[col], isHeader: true)
+        ForEach(Array(headers.enumerated()), id: \.offset) { _, header in
+          cellView(runs: header.0, alignment: header.1, isHeader: true)
         }
-        ForEach(table.rows.indices, id: \.self) { rowIndex in
-          ForEach(0..<table.columnCount, id: \.self) { col in
-            cellView(
-              runs: table.rows[rowIndex][col], alignment: table.alignments[col], isHeader: false)
+        ForEach(rows, id: \.offset) { _, row in
+          let cells = zip(row, table.alignments)
+          ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
+            cellView(runs: cell.0, alignment: cell.1, isHeader: false)
           }
         }
       }

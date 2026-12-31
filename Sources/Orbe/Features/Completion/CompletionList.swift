@@ -52,10 +52,16 @@ struct CompletionList: View {
       .map(\.element)
   }
 
-  private var panelWidth: CGFloat {
+  private struct VisibleRow: Identifiable {
+    let index: Int
+    let choice: CompletionChoice
+    var id: Int { index }
+  }
+
+  private func panelWidth(for choices: [CompletionChoice]) -> CGFloat {
     let font = Theme.Typography.codeCompact
     let longest =
-      model.choices
+      choices
       .map { ceil(($0.value as NSString).size(withAttributes: [.font: font]).width) }
       .max() ?? 0
     let fit = longest + 12 + 4 + Self.scrollbarWidth * 2
@@ -63,25 +69,30 @@ struct CompletionList: View {
   }
 
   var body: some View {
-    let width = panelWidth
-    let count = model.choices.count
+    let choices = model.choices
+    let selected = model.selected
+    let query = model.query
+    let width = panelWidth(for: choices)
+    let count = choices.count
     let content = CGFloat(count) * Self.rowHeight
     let viewportHeight = min(content, Self.capHeight)
     let maxScroll = max(0, content - Self.capHeight)
-    let selectedBottom = CGFloat(model.selected + 1) * Self.rowHeight
+    let selectedBottom = CGFloat(selected + 1) * Self.rowHeight
     let scrollY = min(max(0, selectedBottom + Self.fadeHeight - Self.capHeight), maxScroll)
     let overflow = content > Self.capHeight
 
-    let firstVisible = max(0, Int(scrollY / Self.rowHeight))
+    let firstVisible = min(count, max(0, Int(scrollY / Self.rowHeight)))
     let visibleCount = Int(ceil(Self.capHeight / Self.rowHeight)) + 2
     let lastVisible = min(count, firstVisible + visibleCount)
+    let slice = choices[firstVisible..<lastVisible]
+    let visibleRows = zip(slice.indices, slice).map(VisibleRow.init)
     let sliceOffset = CGFloat(firstVisible) * Self.rowHeight - scrollY
 
     return GlassPanel(level: .popup, cornerRadius: Theme.Radius.row) {
       VStack(alignment: .leading, spacing: 0) {
-        ForEach(Array(firstVisible..<lastVisible), id: \.self) { index in
+        ForEach(visibleRows) { row in
           CompletionRow(
-            choice: model.choices[index], query: model.query, selected: index == model.selected,
+            choice: row.choice, query: query, selected: row.index == selected,
             rowHeight: Self.rowHeight)
         }
       }

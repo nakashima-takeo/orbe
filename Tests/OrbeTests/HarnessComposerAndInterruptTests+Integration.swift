@@ -64,6 +64,47 @@ extension HarnessComposerAndInterruptTests {
       stream: stream, textView: textView, hosting: hosting, window: window)
   }
 
+  func testNarrowingSlashCandidatesAfterScrollingShowsAndAcceptsTheFirstMatch() throws {
+    enableSwiftUIAccessibility()
+    let commands = (0..<60).map { HarnessACPAvailableCommand(name: "task-\($0)", description: "") }
+    let stream = DesignSceneFixtures.makeLiveStreamModel(
+      inquiries: [], hasRunningTurn: false,
+      actions: HarnessStreamActions(loadCLICommands: { _, _ in commands }))
+    stream.focusCoordinator.setSimulatedFocus(.composer)
+    let composer = stream.composer
+    composer.updateDraftFromUser("/")
+    pumpMain(until: { composer.slashCandidates.count >= commands.count })
+
+    let height = Theme.Layout.harnessSlashRowHeight * 4
+    let window = holdUntilTestEnds(
+      OrbeWindowFake(
+        contentRect: NSRect(x: 0, y: 0, width: 640, height: height),
+        styleMask: [.borderless], backing: .buffered, defer: false))
+    let host = NSHostingView(rootView: HarnessSlashPopupView(model: composer, maxHeight: height))
+    window.contentView = host
+    flush(window)
+    let scroll = try XCTUnwrap(scrollView(in: host))
+    let top = scroll.documentVisibleRect.minY
+    composer.moveSlashSelection(delta: -1)
+    pumpMain(until: { scroll.documentVisibleRect.minY > top + height })
+
+    composer.updateDraftFromUser("/task-1")
+    pumpMain(until: { scroll.documentVisibleRect.minY == top })
+    XCTAssertGreaterThan(try XCTUnwrap(scroll.documentView).bounds.height, height)
+    func visibleCandidates() throws -> [AXNode] {
+      let nodes = try accessibilityNodes(in: window)
+      let viewport = window.convertToScreen(scroll.convert(scroll.bounds, to: nil))
+      return nodes.filter { node in
+        let center = NSPoint(x: viewport.midX, y: node.frame.midY)
+        return node.role == .button && node.frame.contains(center) && viewport.contains(center)
+      }
+    }
+    let first = try XCTUnwrap(visibleCandidates().max { $0.frame.maxY < $1.frame.maxY })
+    XCTAssertTrue(first.performPress())
+    XCTAssertEqual(composer.draft, "/task-1 ")
+    XCTAssertTrue(try visibleCandidates().isEmpty)
+  }
+
   func testSlashEscAsyncNoResurrectExplicitAnchorHistorySuppressionAndFocusReload() {
     verifyEscAsyncNoResurrect()
     verifySameQueryAsyncExplicitAndImplicitSelection()
