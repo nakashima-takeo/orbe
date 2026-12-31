@@ -11,6 +11,7 @@ extension HarnessTabBody {
     case hubEvent(HarnessHubEvent)
     case draftLoaded(String?)
     case firstInputResent(HarnessHumanInput)
+    case rewindChanged
   }
 }
 

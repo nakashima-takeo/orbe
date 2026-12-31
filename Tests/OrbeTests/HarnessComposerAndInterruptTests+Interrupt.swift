@@ -73,14 +73,14 @@ extension HarnessComposerAndInterruptTests {
     stream.focusCoordinator.registerComposer(composerField)
     window.makeFirstResponder(composerField)
     stream.focusCoordinator.sync(firstResponder: composerField)
-    stream.composer.interruptArmDuration = 0.08
+    stream.composer.escapeArmDuration = 0.08
     defer { window.contentView = nil }
 
     let esc = NSEvent.key("\u{1b}", [])
     let ctrlC = NSEvent.key("c", .control)
 
     XCTAssertTrue(stream.handleLocalKeyDown(esc))
-    XCTAssertFalse(stream.composer.isInterruptArmed)
+    XCTAssertNil(stream.composer.armedEscape)
     XCTAssertFalse(stream.handleLocalKeyDown(ctrlC))
 
     try verifyInquiryWaitingEscapeModelGuardAndCtrlCInterrupt(
@@ -109,7 +109,7 @@ extension HarnessComposerAndInterruptTests {
     composerField.window?.makeFirstResponder(composerField)
     stream.focusCoordinator.sync(firstResponder: composerField)
     XCTAssertTrue(stream.handleLocalKeyDown(esc))
-    XCTAssertFalse(stream.composer.isInterruptArmed, "確認待ち中の最小入力欄では Esc で中断アームしない")
+    XCTAssertNil(stream.composer.armedEscape, "確認待ち中の最小入力欄では Esc で中断アームしない")
     XCTAssertTrue(stream.handleLocalKeyDown(esc))
     XCTAssertEqual(hub.inquiries.count, 1)
 
@@ -159,14 +159,14 @@ extension HarnessComposerAndInterruptTests {
     XCTAssertFalse(stream.handleLocalKeyDown(ctrlC), "補完展開中は ⌃C で中断しない")
     XCTAssertTrue(stream.handleLocalKeyDown(esc))
     XCTAssertFalse(stream.composer.isSlashPopupOpen, "補完展開中の Esc は補完を閉じる")
-    XCTAssertFalse(stream.composer.isInterruptArmed, "補完閉鎖の Esc で中断アームしない")
+    XCTAssertNil(stream.composer.armedEscape, "補完閉鎖の Esc で中断アームしない")
     stream.composer.updateDraftFromUser("")
 
     XCTAssertTrue(stream.handleLocalKeyDown(escRepeat))
-    XCTAssertFalse(stream.composer.isInterruptArmed)
+    XCTAssertNil(stream.composer.armedEscape)
     XCTAssertTrue(stream.handleLocalKeyDown(esc))
-    XCTAssertTrue(stream.composer.isInterruptArmed)
-    pumpMain(until: { !stream.composer.isInterruptArmed }, "タイムアウトで自動解除される")
+    XCTAssertEqual(stream.composer.armedEscape, .interrupt)
+    pumpMain(until: { stream.composer.armedEscape == nil }, "タイムアウトで自動解除される")
     XCTAssertTrue(hub.hasRunningTurn, "1 打目のみでは中断されない")
 
     composerField.string = "keep-my-draft"
@@ -178,7 +178,7 @@ extension HarnessComposerAndInterruptTests {
     hub.submitHuman("queued-will-not-overwrite")
     composerField.setSelectedRange(NSRange(location: 13, length: 0))
     XCTAssertTrue(stream.handleLocalKeyDown(esc))
-    XCTAssertTrue(stream.composer.isInterruptArmed)
+    XCTAssertEqual(stream.composer.armedEscape, .interrupt)
     XCTAssertTrue(stream.handleLocalKeyDown(esc))
     pumpMain(until: { !hub.hasRunningTurn }, timeout: Support.timeout, "期限内 2 打目 Esc で中断")
     XCTAssertEqual(

@@ -56,6 +56,10 @@ enum HarnessStreamEntryMapper {
     static let boundary: Self = .elements([])
   }
 
+  static func startEntryIndex(ofLogId logId: String) -> Int? {
+    logId.split(separator: "-").dropFirst().first.flatMap { Int($0) }
+  }
+
   @MainActor
   static func mapCommitted(
     _ rawEntries: [HarnessEntry],

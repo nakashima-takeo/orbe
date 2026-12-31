@@ -90,6 +90,8 @@ struct HarnessComposerCardView: View {
     } else if stream.hasActiveInquiry {
       HarnessInquiryDockView(model: inquiryDock, stream: stream)
       if stream.showsComposerInput || stream.showsQueuedInputs { dockDivider }
+    } else if let selection = stream.rewindSelection {
+      HarnessComposerRewindStrip(selection: selection, stream: stream)
     } else if stream.showsComposerLiveStatus {
       HarnessComposerLiveStatusView(stream: stream)
     }
@@ -137,7 +139,9 @@ struct HarnessComposerCardView: View {
   }
 
   private var placeholderKey: L10nKey {
-    if stream.isFreshConnecting { return .harnessComposerPlaceholderConnecting }
+    if stream.isFreshConnecting || stream.rewindSubmission != nil {
+      return .harnessComposerPlaceholderConnecting
+    }
     if stream.isDraft || stream.isFreshFailure { return .harnessComposerPlaceholderDraft }
     if !stream.isLive { return .harnessComposerPlaceholderOffline }
     if stream.inspectedSessionId != nil { return .harnessComposerPlaceholderSubagent }

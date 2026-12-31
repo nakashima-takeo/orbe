@@ -9,9 +9,14 @@ final class HarnessComposerModel {
     case click
   }
 
-  static let defaultInterruptArmDuration: TimeInterval = 1.5
+  enum EscapeOperation: Equatable {
+    case interrupt
+    case rewind
+  }
 
-  @ObservationIgnored fileprivate weak var stream: HarnessStreamModel?
+  static let defaultEscapeArmDuration: TimeInterval = 1.5
+
+  @ObservationIgnored private(set) weak var stream: HarnessStreamModel?
   @ObservationIgnored var onPersistableDraftChange: ((String?) -> Void)?
   @ObservationIgnored private var lastNotifiedPersistedDraft: String?
 
@@ -25,18 +30,18 @@ final class HarnessComposerModel {
   private(set) var programmaticTextSerial: UInt64 = 0
   private(set) var programmaticDiscardUndo = false
   private(set) var isComposing = false
-  private(set) var isInterruptArmed = false
+  private(set) var armedEscape: EscapeOperation?
   fileprivate(set) var slashCandidates: [HarnessSlashCandidate] = []
   fileprivate(set) var slashSelectedIndex = 0
-  fileprivate(set) var historyIndex: Int?
+  var historyIndex: Int?
 
-  @ObservationIgnored var interruptArmDuration: TimeInterval = defaultInterruptArmDuration
-  @ObservationIgnored fileprivate var currentCwd = ""
+  @ObservationIgnored var escapeArmDuration: TimeInterval = defaultEscapeArmDuration
+  @ObservationIgnored private(set) var currentCwd = ""
   @ObservationIgnored fileprivate var canCompose = false
-  @ObservationIgnored fileprivate var hasInquiries = false
+  @ObservationIgnored fileprivate var acceptsModelCommand = true
   @ObservationIgnored fileprivate var isComposerFocused = false
-  @ObservationIgnored fileprivate var historyEntries: [String] = []
-  @ObservationIgnored fileprivate var stashedDraft: String?
+  @ObservationIgnored var historyEntries: [String] = []
+  @ObservationIgnored var stashedDraft: String?
   @ObservationIgnored fileprivate var isSlashSessionActive = false
   @ObservationIgnored private(set) var isSlashPopupDisplaySuppressed = false
   @ObservationIgnored fileprivate var loadedSlashSkills: [HarnessSlashCandidate]?
@@ -45,11 +50,11 @@ final class HarnessComposerModel {
   @ObservationIgnored fileprivate var isSlashSelectionExplicit = false
   @ObservationIgnored fileprivate var slashLoadGeneration: UInt64 = 0
   @ObservationIgnored fileprivate var slashLoadTask: Task<Void, Never>?
-  @ObservationIgnored fileprivate var interruptArmTask: Task<Void, Never>?
+  @ObservationIgnored private var escapeArmTask: Task<Void, Never>?
 
   deinit {
     slashLoadTask?.cancel()
-    interruptArmTask?.cancel()
+    escapeArmTask?.cancel()
   }
 
   func attach(stream: HarnessStreamModel) {
@@ -66,7 +71,7 @@ final class HarnessComposerModel {
   }
 
   func cancelBackgroundWork() {
-    disarmInterrupt()
+    disarmEscape()
     slashLoadTask?.cancel()
     slashLoadTask = nil
     slashLoadGeneration &+= 1
@@ -74,20 +79,20 @@ final class HarnessComposerModel {
     loadedSlashSkills = nil
   }
 
-  func sync(cwd: String, canCompose: Bool, canInterrupt: Bool, hasInquiries: Bool) {
+  func sync(
+    cwd: String, canCompose: Bool, escapeOperation: EscapeOperation?, acceptsModelCommand: Bool
+  ) {
     if currentCwd != cwd {
       currentCwd = cwd
-      historyEntries = []
-      historyIndex = nil
-      stashedDraft = nil
+      resetInputHistory()
       if isSlashSessionActive {
         restartSlashSkillLoad()
       }
     }
     self.canCompose = canCompose
-    self.hasInquiries = hasInquiries
-    if !canInterrupt || hasInquiries {
-      disarmInterrupt()
+    self.acceptsModelCommand = acceptsModelCommand
+    if armedEscape != escapeOperation {
+      disarmEscape()
     }
     refreshSlashState()
   }
@@ -100,10 +105,8 @@ final class HarnessComposerModel {
 
   func updateDraftFromUser(_ newText: String) {
     draft = newText
-    historyIndex = nil
-    historyEntries = []
-    stashedDraft = nil
-    disarmInterrupt()
+    resetInputHistory()
+    disarmEscape()
     if let dismissed = dismissedSlashToken, dismissed != newText {
       dismissedSlashToken = nil
     }
@@ -147,9 +150,7 @@ final class HarnessComposerModel {
   }
 
   func loadPersistedDraft(_ text: String) {
-    historyIndex = nil
-    historyEntries = []
-    stashedDraft = nil
+    resetInputHistory()
     dismissedSlashToken = Self.isSlashToken(text) ? text : nil
     lastNotifiedPersistedDraft = Self.storableDraft(text)
     draft = text
@@ -164,33 +165,30 @@ final class HarnessComposerModel {
   }
 
   func clearAfterSubmit() {
-    historyIndex = nil
-    historyEntries = []
-    stashedDraft = nil
+    resetInputHistory()
     dismissedSlashToken = nil
-    disarmInterrupt()
+    disarmEscape()
     replaceDraftProgrammatically("", discardUndo: true)
   }
 
   func restoreRecoveredInput(_ recovered: String) -> Bool {
     guard !isComposing, !hasSubmittableText else { return false }
-    historyIndex = nil
-    historyEntries = []
-    stashedDraft = nil
+    resetInputHistory()
     replaceDraftProgrammatically(recovered, discardUndo: false)
     return true
   }
 
   func forceRestoreUnsentFirstInput(_ recovered: String) {
-    historyIndex = nil
-    historyEntries = []
-    stashedDraft = nil
+    guard draft == recovered else { return replaceDraftWithoutCompletion(recovered) }
+    resetInputHistory()
     dismissedSlashToken = Self.isSlashToken(recovered) ? recovered : nil
-    if draft == recovered {
-      refreshSlashState()
-    } else {
-      replaceDraftProgrammatically(recovered, discardUndo: true)
-    }
+    refreshSlashState()
+  }
+
+  func replaceDraftWithoutCompletion(_ text: String) {
+    resetInputHistory()
+    dismissedSlashToken = Self.isSlashToken(text) ? text : nil
+    replaceDraftProgrammatically(text, discardUndo: true)
   }
 
   func dismissSlashPopup() {
@@ -213,11 +211,9 @@ final class HarnessComposerModel {
     let targetIndex = index ?? slashSelectedIndex
     guard slashCandidates.indices.contains(targetIndex) else { return }
     let candidate = slashCandidates[targetIndex]
-    historyIndex = nil
-    historyEntries = []
-    stashedDraft = nil
+    resetInputHistory()
     if candidate.kind == .command, candidate.name == HarnessSlashCandidate.modelCommandName {
-      guard !hasInquiries else { return }
+      guard acceptsModelCommand else { return }
       switch trigger {
       case .tab:
         replaceDraftProgrammatically("/model ", discardUndo: false)
@@ -249,65 +245,30 @@ final class HarnessComposerModel {
     }
   }
 
-  func handleInterruptEscape() -> Bool {
-    if isInterruptArmed {
-      disarmInterrupt()
+  func handleEscape(for operation: EscapeOperation) -> Bool {
+    if armedEscape == operation {
+      disarmEscape()
       return true
     }
-    isInterruptArmed = true
-    interruptArmTask?.cancel()
-    let duration = interruptArmDuration
-    interruptArmTask = Task { @MainActor [weak self] in
+    armedEscape = operation
+    escapeArmTask?.cancel()
+    let duration = escapeArmDuration
+    escapeArmTask = Task { @MainActor [weak self] in
       try? await Task.sleep(for: .seconds(duration))
       guard !Task.isCancelled else { return }
-      self?.disarmInterrupt()
+      self?.disarmEscape()
     }
     return false
   }
 
-  func disarmInterrupt() {
-    interruptArmTask?.cancel()
-    interruptArmTask = nil
-    if isInterruptArmed { isInterruptArmed = false }
+  func disarmEscape() {
+    escapeArmTask?.cancel()
+    escapeArmTask = nil
+    if armedEscape != nil { armedEscape = nil }
   }
 }
 
 extension HarnessComposerModel {
-  fileprivate func stepHistoryOlder(isAtFirstVisualLine: Bool) -> Bool {
-    if let current = historyIndex {
-      let next = min(current + 1, historyEntries.count - 1)
-      if next != current, historyEntries.indices.contains(next) {
-        historyIndex = next
-        replaceDraftProgrammatically(historyEntries[next], discardUndo: true)
-      }
-      return true
-    }
-    guard isAtFirstVisualLine else { return false }
-    let loaded = stream?.actions.loadInputHistory(currentCwd) ?? []
-    guard !loaded.isEmpty else { return false }
-    historyEntries = loaded
-    stashedDraft = draft
-    historyIndex = 0
-    replaceDraftProgrammatically(historyEntries[0], discardUndo: true)
-    return true
-  }
-
-  fileprivate func stepHistoryNewer() -> Bool {
-    guard let current = historyIndex else { return false }
-    if current > 0 {
-      let next = current - 1
-      historyIndex = next
-      replaceDraftProgrammatically(historyEntries[next], discardUndo: true)
-      return true
-    }
-    let restored = stashedDraft ?? ""
-    historyIndex = nil
-    historyEntries = []
-    stashedDraft = nil
-    replaceDraftProgrammatically(restored, discardUndo: true)
-    return true
-  }
-
   fileprivate func refreshSlashState() {
     guard canCompose, isComposerFocused, !isComposing, historyIndex == nil, Self.isSlashToken(draft)
     else {
@@ -379,7 +340,7 @@ extension HarnessComposerModel {
       ? slashCandidates[slashSelectedIndex].name : nil
 
     let filtered = HarnessSlashCandidate.matching(
-      query: query, includesModel: !hasInquiries, skills: loadedSlashSkills,
+      query: query, includesModel: acceptsModelCommand, skills: loadedSlashSkills,
       source: loadedSlashSkills == nil ? nil : stream?.cliCommandSource)
     if slashCandidates != filtered { slashCandidates = filtered }
     slashSelectedIndex =

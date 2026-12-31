@@ -50,6 +50,9 @@ final class HarnessStreamModel {
   private(set) var expandAllLogs = false
   private(set) var inquiryFocusRequest: HarnessInquiryFocusRequest?
   var sessionStates: [String: HarnessSessionViewState] = [:]
+  var rewindSelection: HarnessRewindSelection?
+  var rewindSubmission: HarnessRewindSubmission?
+  private(set) var displayedStreamRevision = 0
 
   var displayedItems: [HarnessStreamItem] = []
   var displayedTurnAnchorIDs: [String] = []
@@ -83,7 +86,9 @@ final class HarnessStreamModel {
   @ObservationIgnored var lastLiveActivityShowsInline = false
   @ObservationIgnored var lastSyncedScreenMode: HarnessStreamScreenMode = .statePanel(.dormant)
   @ObservationIgnored var lastSyncedHadBanner = false
-  @ObservationIgnored var inFlightFreshFirstInput: String?
+  @ObservationIgnored var inFlightInput: HarnessInFlightInput?
+  @ObservationIgnored var displayedRewindIndex: Int?
+  @ObservationIgnored var rewindRedrawTask: Task<Void, Never>?
 
   var activeDisplayedSessionId: String { inspectedSessionId ?? rootSessionId }
 
@@ -97,11 +102,19 @@ final class HarnessStreamModel {
 
   var popoverPlacement: HarnessPopoverPlacement { isDraft ? .below : .above }
 
-  var canCompose: Bool { (isLive || isDraft || isFreshFailure) && !asksTrust }
+  var canCompose: Bool {
+    (isLive || isDraft || isFreshFailure) && !asksTrust && rewindSubmission == nil
+  }
 
-  var canInterrupt: Bool { (isLive && hasRunningTurn) || isFreshConnecting }
+  var canInterrupt: Bool {
+    (isLive && hasRunningTurn) || isFreshConnecting || rewindSubmission != nil
+  }
 
   var canStop: Bool { canInterrupt || hasActiveInquiry }
+
+  var acceptsModelCommand: Bool { !hasActiveInquiry && !isRewinding }
+
+  var acceptsConversationControls: Bool { canCompose && acceptsModelCommand }
 
   var showsComposerInput: Bool { !hasActiveInquiry || isComposerExpandedDuringInquiry }
 
@@ -178,6 +191,7 @@ final class HarnessStreamModel {
   }
 
   func inspectSession(_ sessionId: String?) {
+    guard !isRewinding else { return }
     let normalized = sessionId == rootSessionId ? nil : sessionId
     if let normalized, !sessions.contains(where: { $0.id == normalized }) { return }
     guard inspectedSessionId != normalized else { return }
@@ -246,6 +260,14 @@ final class HarnessStreamModel {
       return true
     }
     return false
+  }
+
+  func restartDisplayedStream() {
+    applyDisplayedSessionSwitch(to: nil)
+    displayedStreamRevision &+= 1
+    rebuildDisplayedSession()
+    scrollToBottom(in: rootSessionId)
+    actions.onStreamStateChanged()
   }
 
   private func applyDisplayedSessionSwitch(to normalized: String?) {

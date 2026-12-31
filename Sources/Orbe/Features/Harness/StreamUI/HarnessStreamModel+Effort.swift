@@ -2,10 +2,13 @@ import Foundation
 
 extension HarnessStreamModel {
   var rootSummary: HarnessStreamSessionSummary? {
-    sessions.first { $0.id == rootSessionId } ?? sessions.first
+    let root = sessions.first { $0.id == rootSessionId } ?? sessions.first
+    guard let rewindSettings else { return root }
+    return root?.rewound(to: rewindSettings)
   }
 
   var displayedEffort: HarnessEffortDisplay? {
+    if let rewindSettings { return rewindSettings.effort.map { .value($0) } }
     guard let draftPresentation else { return conversationEffort }
     return efforts.flatMap { draftPresentation.effort(from: $0) }
   }
@@ -22,7 +25,7 @@ extension HarnessStreamModel {
   }
 
   func openEffortPalette() {
-    guard canCompose, !hasActiveInquiry, displayedEffort != nil else { return }
+    guard acceptsConversationControls, displayedEffort != nil else { return }
     actions.onOpenEffortPalette()
   }
 
