@@ -46,6 +46,7 @@ final class HarnessACPConnection: @unchecked Sendable {
   var nextPermissionToken: UInt64 = 1
   var configOptions: [HarnessACPConfigOption] = []
   var availableCommands: [HarnessACPAvailableCommand]?
+  var turnContextPosition = HarnessTurnContextPosition()
   var lastKnownModeOption: HarnessACPConfigOption?
   var confirmedApprovalModeState: String?
   var exited = false
@@ -137,6 +138,7 @@ final class HarnessACPConnection: @unchecked Sendable {
   }
 
   nonisolated(nonsending) func prompt(_ text: String) async throws -> HarnessACPStopReason {
+    ioQueue.sync { turnContextPosition = HarnessTurnContextPosition() }
     let result = try await sendRequest(
       method: "session/prompt", params: promptParams(text),
       onWrite: { [self] id in turnLedger.beginTurn(requestId: id) })
@@ -217,7 +219,7 @@ final class HarnessACPConnection: @unchecked Sendable {
       params: [
         "protocolVersion": .int(1),
         "clientInfo": .object(["name": .string("orbe"), "version": .string("0.1.0")]),
-        "clientCapabilities": .object([:]),
+        "clientCapabilities": .object(["session": .object(["cursors": .object([:])])]),
       ]
     )
     let initResult = try HarnessACPDecode.initializeResult(

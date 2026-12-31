@@ -136,6 +136,18 @@ extension L10n {
       "もう一度 Esc で中断",
       "Press Esc again to interrupt"
     ),
+    .harnessComposerRewindArmHint: (
+      "もう一度 Esc で巻き戻し",
+      "Press Esc again to rewind"
+    ),
+    .harnessRewindSelecting: ("%lld つ前に戻しています", "Rewinding by %lld"),
+    .harnessRewindSelectingNote: ("送ると確定します", "Takes effect when you send"),
+    .harnessRewindUnavailable: ("ここへは戻せません", "Can't rewind to here"),
+    .harnessRewindUnavailableNote: ("位置の記録がありません", "No recorded position"),
+    .harnessRewindFailed: ("%@ に接続できませんでした", "Couldn't connect to %@"),
+    .harnessRewindFailedNote: ("会話は変わっていません", "The conversation is unchanged"),
+    .harnessRewindEarlier: ("さらに前", "Earlier"),
+    .harnessRewindRestore: ("元に戻す", "Restore"),
     .harnessSlashCommandLayer: ("コマンド", "Command"),
     .harnessSlashModelDesc: (
       "親セッションのモデルを切り替える",

@@ -270,10 +270,10 @@ extension HarnessHub {
   }
 
   private static func applyResumeRecovery(to session: HarnessSession) {
-    if session.transcript.endsInsideTurn() {
+    if session.transcript.committed.endsInsideTurn {
       _ = session.transcript.add(.cancelled(cause: .exit, waits: []))
     } else if !session.transcript.hasUndeliveredAfterLastBoundary(),
-      let boundary = session.transcript.lastBoundary()
+      let boundary = session.transcript.committed.lastBoundary
     {
       switch boundary {
       case .outcome(.completed(let waits, _, _, _)) where !waits.isEmpty:
@@ -285,7 +285,7 @@ extension HarnessHub {
       }
     }
 
-    for delivery in session.transcript.undeliveredForNextTurn() {
+    for delivery in session.transcript.committed.undeliveredForNextTurn {
       session.enqueueRestored(delivery: delivery)
     }
   }

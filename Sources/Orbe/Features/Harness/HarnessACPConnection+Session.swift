@@ -1,6 +1,14 @@
 import Foundation
 
 extension HarnessACPConnection {
+  var contextPosition: HarnessContextPosition? {
+    ioQueue.sync {
+      turnContextPosition.id.map {
+        HarnessContextPosition(kind: kind, sessionId: sessionId, id: $0)
+      }
+    }
+  }
+
   func openSession(
     options: HarnessACPStartOptions,
     delivery: HarnessSystemPromptDelivery,
@@ -8,17 +16,28 @@ extension HarnessACPConnection {
   ) async throws -> String {
     var params = Self.buildSessionParams(
       options: options, delivery: delivery, mcpServers: mcpServers)
-    if let resumeId = options.resumeSessionId {
+    switch options.opening {
+    case .new:
+      return try await createSession(method: "session/new", params: params)
+    case .resume(let resumeId):
       params["sessionId"] = .string(resumeId)
       let raw = try await sendRequest(method: "session/resume", params: params)
       guard raw.objectValue != nil else {
         throw HarnessACPError.invalidResponse(method: "session/resume", detail: "オブジェクトではありません")
       }
       return resumeId
+    case .fork(let position):
+      return try await createSession(
+        method: "session/fork", params: options.kind.forkParams(params, at: position))
     }
-    let raw = try await sendRequest(method: "session/new", params: params)
+  }
+
+  private func createSession(
+    method: String, params: [String: HarnessJSONValue]
+  ) async throws -> String {
+    let raw = try await sendRequest(method: method, params: params)
     guard let newId = raw["sessionId"]?.stringValue, !newId.isEmpty else {
-      throw HarnessACPError.invalidResponse(method: "session/new", detail: "sessionId がありません")
+      throw HarnessACPError.invalidResponse(method: method, detail: "sessionId がありません")
     }
     return newId
   }

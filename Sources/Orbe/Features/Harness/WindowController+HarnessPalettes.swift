@@ -4,7 +4,7 @@ extension WindowController {
   func showHarnessModelPalette(for tab: WorkspaceTab) {
     guard let stream = harnessPopoverStream(for: tab) else { return }
     let palette: HarnessModelPaletteModel? = MainActor.assumeIsolated {
-      guard stream.canCompose, !stream.hasActiveInquiry,
+      guard stream.acceptsConversationControls,
         let target = makeHarnessModelTarget(stream: stream, tab: tab),
         let p = HarnessModelPaletteModel(
           workspaceId: current.id, tabId: tab.id, target: target, localization: localization)
@@ -67,7 +67,7 @@ extension WindowController {
   func showHarnessEffortPalette(for tab: WorkspaceTab) {
     guard let stream = harnessPopoverStream(for: tab) else { return }
     let palette: HarnessEffortPaletteModel? = MainActor.assumeIsolated {
-      guard stream.canCompose, !stream.hasActiveInquiry, let efforts = stream.efforts else {
+      guard stream.acceptsConversationControls, let efforts = stream.efforts else {
         return nil
       }
       let target: HarnessEffortPaletteTarget =
@@ -91,7 +91,7 @@ extension WindowController {
   func showHarnessApprovalPolicyPalette(for tab: WorkspaceTab) {
     guard let stream = harnessPopoverStream(for: tab) else { return }
     let palette: HarnessApprovalPolicyPaletteModel? = MainActor.assumeIsolated {
-      guard stream.canCompose, !stream.hasActiveInquiry else { return nil }
+      guard stream.acceptsConversationControls else { return nil }
       let target: HarnessApprovalPolicyPaletteTarget =
         stream.liveHub.map { .live(stream: stream, hub: $0) } ?? .draft(stream: stream)
       guard

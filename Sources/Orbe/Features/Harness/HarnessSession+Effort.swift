@@ -22,6 +22,11 @@ extension HarnessSession {
     return reported.effort?.value
   }
 
+  var effortRecord: HarnessEffortRecord? {
+    guard let usedEffort else { return nil }
+    return desiredEffort.map(HarnessEffortRecord.desired) ?? .reported(usedEffort)
+  }
+
   func effortRule(_ scene: HarnessEffortRule.Scene) -> HarnessEffortRule {
     HarnessEffortRule(scene: scene, policy: host?.effortPolicy ?? HarnessEffortPolicy())
   }

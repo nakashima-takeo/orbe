@@ -26,7 +26,7 @@ extension HarnessConversationDatabase {
         isCompleted = if case .completed = outcome { true } else { false }
       case .cancelled:
         (body, isCompleted) = ([], false)
-      case .delivered(let items):
+      case .delivered(let items, _):
         if isCompleted, exchange.response == nil {
           exchange.response = Passage(HarnessHandoffContext.finalResponse(of: body.reversed()))
           if exchange.response != nil, exchange.prompt == nil { exchange.relation = .answer }

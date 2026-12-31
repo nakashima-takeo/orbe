@@ -1510,6 +1510,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpShortcutHarnessNextSession
   case helpShortcutHarnessToggleLogs
   case helpShortcutHarnessInterrupt
+  case helpShortcutHarnessRewind
   case helpShortcutAttentionPalette
   case helpShortcutFind
   case helpShortcutScrollTop
@@ -1729,6 +1730,15 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessComposerStopHelp
   case harnessComposerSendHelp
   case harnessComposerInterruptArmHint
+  case harnessComposerRewindArmHint
+  case harnessRewindSelecting
+  case harnessRewindSelectingNote
+  case harnessRewindUnavailable
+  case harnessRewindUnavailableNote
+  case harnessRewindFailed
+  case harnessRewindFailedNote
+  case harnessRewindEarlier
+  case harnessRewindRestore
   case harnessLivePhaseConnecting
   case harnessLivePhaseWaitingResponse
   case harnessLivePhaseThinking

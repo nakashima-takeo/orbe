@@ -99,11 +99,11 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
       stream2.focusCoordinator.composerTextView?.isEditable, true,
       "入力不可から入力可へ変わった入力欄は、着地の時点で編集可能になっている")
 
-    _ = stream2.composer.handleInterruptEscape()
-    XCTAssertTrue(stream2.composer.isInterruptArmed)
+    _ = stream2.composer.handleEscape(for: .interrupt)
+    XCTAssertEqual(stream2.composer.armedEscape, .interrupt)
     _ = try wc.session.controlCloseTab(tabId: tab2.id).get()
     XCTAssertNil(host2.focusTarget, "閉鎖時に focusTarget を解放する")
-    XCTAssertFalse(stream2.composer.isInterruptArmed, "閉鎖時に中断タイマーを解除する")
+    XCTAssertNil(stream2.composer.armedEscape, "閉鎖時に中断タイマーを解除する")
   }
 
   private func verifyLiveLandingBlockedDuringOverlayAndUnfocusedHost(
@@ -357,7 +357,7 @@ extension HarnessWindowFocusAndRoutingTests {
     activeComposer.setSelectedRange(NSRange(location: 0, length: 0))
     markIn(activeComposer)
     deliverKeyDown(NSEvent.key("\u{1b}", []), to: window)
-    XCTAssertFalse(stream.composer.isInterruptArmed, "変換中の Esc は中断アームしない")
+    XCTAssertNil(stream.composer.armedEscape, "変換中の Esc は中断アームしない")
     XCTAssertTrue(hub.hasRunningTurn)
     markIn(activeComposer)
     deliverKeyDown(NSEvent.key("c", .control), to: window)
@@ -367,7 +367,7 @@ extension HarnessWindowFocusAndRoutingTests {
     activeComposer.string = ""
     activeComposer.setSelectedRange(NSRange(location: 0, length: 0))
     deliverKeyDown(NSEvent.key("\u{1b}", []), to: window)
-    XCTAssertTrue(stream.composer.isInterruptArmed, "対照: 非変換の Esc は中断アームする")
+    XCTAssertEqual(stream.composer.armedEscape, .interrupt, "対照: 非変換の Esc は中断アームする")
     deliverKeyDown(NSEvent.key("c", .control), to: window)
     pumpMain(until: { !hub.hasRunningTurn }, timeout: Support.timeout, "対照: 非変換の ⌃C は中断する")
     stream.composer.updateDraftFromUser("")

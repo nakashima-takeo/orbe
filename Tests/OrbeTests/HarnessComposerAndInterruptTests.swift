@@ -74,7 +74,7 @@ final class HarnessComposerAndInterruptTests: OrbeTestCase {
       composer.handleMoveCommand(.moveUp, hasSelection: false, isAtFirstVisualLine: true))
     XCTAssertEqual(composer.draft, "from-other-tab", "履歴開始時に最新 DB 履歴を再読込する")
 
-    composer.sync(cwd: cwdB, canCompose: true, canInterrupt: false, hasInquiries: false)
+    composer.sync(cwd: cwdB, canCompose: true, escapeOperation: nil, acceptsModelCommand: true)
     XCTAssertTrue(
       composer.handleMoveCommand(.moveUp, hasSelection: false, isAtFirstVisualLine: true))
     XCTAssertEqual(composer.draft, "only-b")
@@ -112,12 +112,13 @@ final class HarnessComposerAndInterruptTests: OrbeTestCase {
     pumpMain(
       until: { composer.slashCandidates.count == 4 }, timeout: Support.timeout,
       "信頼済みスキル 3 件＋/model が揃う")
-    composer.sync(cwd: env.repoRoot.path, canCompose: true, canInterrupt: false, hasInquiries: true)
+    composer.sync(
+      cwd: env.repoRoot.path, canCompose: true, escapeOperation: nil, acceptsModelCommand: false)
     XCTAssertEqual(
       Set(composer.slashCandidates.map(\.name)), ["shared", "repo-trusted", "user-only"],
       "確認待ち中は /model を除外しつつ信頼済みスキル候補を維持する")
     composer.sync(
-      cwd: env.repoRoot.path, canCompose: true, canInterrupt: false, hasInquiries: false)
+      cwd: env.repoRoot.path, canCompose: true, escapeOperation: nil, acceptsModelCommand: true)
     XCTAssertEqual(composer.slashCandidates.first?.name, "model", "確認待ち解除で /model が先頭へ復帰する")
     let byName = Dictionary(uniqueKeysWithValues: composer.slashCandidates.map { ($0.name, $0) })
     XCTAssertEqual(byName["shared"]?.kind, .skill(source: .repository, overridesUser: true))
@@ -247,7 +248,7 @@ extension HarnessComposerAndInterruptTests {
     XCTAssertTrue(composer.isSlashPopupOpen)
     composer.dismissSlashPopup()
     XCTAssertFalse(composer.isSlashPopupOpen)
-    composer.sync(cwd: cwd, canCompose: true, canInterrupt: false, hasInquiries: false)
+    composer.sync(cwd: cwd, canCompose: true, escapeOperation: nil, acceptsModelCommand: true)
     XCTAssertFalse(composer.isSlashPopupOpen, "Esc で閉じた同一トークンは再表示しない")
     composer.updateDraftFromUser("/mod")
     XCTAssertTrue(composer.isSlashPopupOpen, "トークン変更で補完が再活性化する")

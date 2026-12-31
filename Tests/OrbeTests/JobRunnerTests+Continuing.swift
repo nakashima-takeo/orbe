@@ -88,6 +88,28 @@ extension JobRunnerTests {
       "終わったステップを、中断されたものとして続けている")
   }
 
+  func testAContinuingStepEndsWithTheAnswerInItsRewoundConversation() throws {
+    try Support.stageBundledOrbeMcp()
+    openRunner()
+    try register(
+      "job", steps: [Self.agent("a", "!say 1"), Self.continuing("b", "!say 2\n!hang")])
+    let id = try start("job")
+    pumpMain(
+      until: {
+        runner.runs[id]?.steps["b"]?.status == .running
+          && harness.hubRegistry.activeHubs.first?.rootSession.turn != nil
+      }, timeout: 20, "前提: 続きのステップで AI が動いている")
+    let hub = try conversation()
+    hub.interrupt()
+    awaitStatus(.waitingInput, id)
+    pumpMain(until: { hub.canRewind }, "前提: 会話を戻せる")
+    let first = try XCTUnwrap(HarnessRewindPoint.all(in: hub.entries(forSession: "s1")).first)
+
+    try Support.awaitMain { try await hub.rewind(to: first.entryIndex, sending: "!say 直した") }
+
+    XCTAssertEqual(try ended(id).result("b")?.output, "直した")
+  }
+
   func testStepsContinuingOneConversationTakeTurns() throws {
     try Support.stageBundledOrbeMcp()
     openRunner(isTimed: true)

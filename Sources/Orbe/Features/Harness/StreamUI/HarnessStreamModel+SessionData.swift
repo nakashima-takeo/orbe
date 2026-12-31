@@ -2,6 +2,7 @@ extension HarnessStreamModel {
   func makeSessionStreamData() -> HarnessSessionStreamData {
     let sid = activeDisplayedSessionId
     return HarnessSessionStreamData(
+      id: HarnessDisplayedStreamID(sessionId: sid, revision: displayedStreamRevision),
       sessionId: sid,
       items: displayedItems,
       showsEmptyPlaceholder: !isFreshConnecting && !isFreshFailure && !hasRunningTurn,

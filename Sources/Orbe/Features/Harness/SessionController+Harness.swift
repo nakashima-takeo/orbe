@@ -135,7 +135,10 @@ extension SessionController {
     harnessRuntime.markTerminating()
     let tabs = store.allTabs().map(\.tab).filter { $0.harnessBody != nil }
     notify(.draftsFlushing(tabs))
-    for tab in tabs { tab.harnessBody?.cancelResumeTask() }
+    for body in tabs.compactMap(\.harnessBody) {
+      body.cancelResumeTask()
+      body.settleRewind()
+    }
     harnessRuntime.finalizeForTermination()
   }
 
@@ -158,7 +161,8 @@ extension SessionController {
 
   @MainActor
   func saveComposerDraft(_ text: String?, of body: HarnessTabBody) {
-    guard !body.isClosed, !body.pendingDraftRestoration.contains(.composer) else { return }
+    guard !body.isClosed, body.rewind == nil, !body.pendingDraftRestoration.contains(.composer)
+    else { return }
     harnessConversationStore.scheduleComposerDraftSave(text, scope: body.storageScope)
   }
 }
