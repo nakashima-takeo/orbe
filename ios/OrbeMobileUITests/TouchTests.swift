@@ -108,7 +108,8 @@ import XCTest
     add(picture)
     XCTAssertTrue(field.isHittable)
     XCTAssertLessThanOrEqual(field.frame.maxY, button.frame.minY, "ボタンが入力欄に重ならない")
-    XCTAssertLessThanOrEqual(button.frame.maxY, keyboard.frame.minY, "ボタンがキーボードに隠れない")
+    XCTAssertLessThanOrEqual(
+      button.frame.maxY + 7, keyboard.frame.minY, "ボタンとキーボードの間が空き、キーボードに隠れない")
     button.tap()
     XCTAssertTrue(field.waitForNonExistence(timeout: 10), "キーボードが出たまま、ボタンを押せる")
   }

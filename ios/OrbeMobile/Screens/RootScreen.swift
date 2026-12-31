@@ -9,7 +9,7 @@ struct RootScreen: View {
       HomeScreen()
         .asScreen()
         .navigationDestination(for: Route.self) { route in
-          destination(route).asScreen()
+          AboveKeyboard { destination(route) }.asScreen()
         }
     }
     .foregroundStyle(Palette.text)
