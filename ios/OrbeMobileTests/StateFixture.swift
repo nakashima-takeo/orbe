@@ -66,6 +66,9 @@ struct NotRequest: Error {
   var all: [Mac] { sample.all }
   var now: Date { sample.now }
 
+  func resume() {}
+  func suspend() async {}
+
   func conversation(of tab: TabRef) -> Loading<Conversation> { sample.conversation(of: tab) }
   func screen(of tab: TabRef) -> Loading<String> { sample.screen(of: tab) }
   func content(of request: RequestRef) -> Loading<RequestContent> { sample.content(of: request) }

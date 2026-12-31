@@ -34,6 +34,9 @@ import Observation
 
   var now: Date { clock() }
 
+  func resume() {}
+  func suspend() async {}
+
   func conversation(of tab: TabRef) -> Loading<Conversation> {
     isReadable ? .loaded(conversations[tab] ?? Conversation()) : .failed
   }

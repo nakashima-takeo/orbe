@@ -62,7 +62,7 @@ import Testing
     "応答が届かなかった送り直しには同じ ID を使い、結果が届いた後のやり直しには新しい ID を使う",
     arguments: [
       (.noResponse, true), (.unreachable(.noAnswer), true), (.unconfirmed, false),
-      (.refused(reason: nil), false),
+      (.unavailable, false),
     ] as [(Failure, Bool)])
   func reusesAttempt(failure: Failure, isSame: Bool) async {
     await macs.finish(instruct(), with: failure)

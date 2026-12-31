@@ -1,0 +1,209 @@
+import Foundation
+import Observation
+import OrbeRemoteClient
+import OrbeRemoteWire
+
+@MainActor @Observable final class RemoteMacs: Macs {
+  private(set) var links: [any RemoteLink] = []
+  var readings = Readings()
+  private var answered: Set<RequestRef> = []
+  private var sending = 0
+  private var isActive = false
+  private let make: RemoteLinks
+  private let retryInterval: Duration
+  @ObservationIgnored private var store: RegistrationStore
+
+  init(
+    folder: URL = .applicationSupportDirectory.appending(path: "Registrations"),
+    links make: RemoteLinks = .tailnet, retryInterval: Duration = .seconds(1)
+  ) {
+    self.make = make
+    self.retryInterval = retryInterval
+    store = RegistrationStore(folder: folder)
+    links = store.entries.compactMap { entry in
+      guard let mac = entry.mac, let key = try? make.key(entry.key) else { return nil }
+      return make.open(mac, key)
+    }
+    Task { [weak self] in
+      for await macs in Observations({ [weak self] in self?.links.map(\.mac) }) {
+        guard let self, let macs else { return }
+        for mac in macs { try? store.save(mac) }
+      }
+    }
+  }
+
+  var all: [Mac] { links.map { Mac($0, hiding: answered) } }
+
+  var now: Date { Date() }
+
+  func link(_ mac: Mac.ID) -> (any RemoteLink)? { links.first { $0.mac.id == mac } }
+
+  func resume() {
+    guard !isActive else { return }
+    isActive = true
+    for link in links { link.resume() }
+  }
+
+  func suspend() async {
+    isActive = false
+    await wait(upTo: nil) { [weak self] in self.map { $0.isActive || $0.sending == 0 } ?? true }
+    guard !isActive else { return }
+    for link in links { link.suspend() }
+  }
+
+  func answer(_ request: RequestRef, with answer: Answer) async throws(Failure) -> Receipt {
+    let outcome = try await send(to: request.mac) { link throws(RequestFailure) in
+      try await link.answer(answer.remote(to: request.id))
+    }
+    let receipt = try Receipt(outcome)
+    answered.insert(request)
+    return receipt
+  }
+
+  func instruct(_ tab: TabRef, _ text: String, attempt: UUID) async throws(Failure) -> Start {
+    let before = row(of: tab)?.stateChangedAt
+    let request = SendInstructionRequest(tabId: tab.id, text: text, requestId: attempt)
+    let reply = try await send(
+      to: tab.mac, retryingWhile: { row(of: tab)?.acceptsInstruction == true },
+      { link throws(RequestFailure) in try await link.instruct(request) })
+    switch reply.outcome {
+    case .sent:
+      readings.expect(text, in: tab)
+      await wait { [weak self] in self?.row(of: tab)?.stateChangedAt != before }
+      if row(of: tab)?.stateChangedAt == before { await read(.conversation(tab)) }
+      return .started
+    case .notStarted: return .notStarted
+    case .failed: throw Failure(reason: reply.message)
+    case .unknown:
+      await read(.conversation(tab))
+      throw .unconfirmed
+    }
+  }
+
+  func start(
+    in workspace: WorkspaceRef, agent: StartOption.ID, prompt: String, attempt: UUID
+  ) async throws(Failure) -> (TabRef, Start) {
+    let request = StartConversationRequest(
+      workspaceId: workspace.id, agent: agent, prompt: prompt, requestId: attempt)
+    let reply = try await send(to: workspace.mac) { link throws(RequestFailure) in
+      try await link.start(request)
+    }
+    let tab = reply.tabId.map { TabRef(mac: workspace.mac, id: $0) }
+    switch (reply.outcome, tab) {
+    case (.started, let tab?), (.notStarted, let tab?):
+      await wait { [weak self] in self?.row(of: tab) != nil }
+      return (tab, reply.outcome == .started ? .started : .notStarted)
+    case (.failed, _): throw Failure(reason: reply.message)
+    case (.unknown, _), (_, nil): throw .unconfirmed
+    }
+  }
+
+  func markRead(_ tab: TabRef) {
+    guard let link = link(tab.mac), let done = readings.done(in: tab), let row = row(of: tab),
+      row.agentState == "done", row.stateChangedAt == done
+    else { return }
+    sending += 1
+    Task {
+      _ = try? await link.markRead(MarkReadRequest(tabId: tab.id, stateChangedAt: done))
+      sending -= 1
+    }
+  }
+
+  func registration(from code: String) throws(Registration.CodeFailure) -> Registration {
+    do {
+      let info = try RegistrationInfo(text: code)
+      return Registration(macID: info.macId, macName: info.macName, code: code)
+    } catch .newerFormat { throw .newerFormat } catch { throw .unrecognized }
+  }
+
+  func register(_ registration: Registration, deviceName: String)
+    async throws(Registration.Failure)
+  {
+    guard let info = try? RegistrationInfo(text: registration.code) else { throw .refused }
+    sending += 1
+    defer { sending -= 1 }
+    let key: DeviceKey
+    do { key = try savedKey(for: info.macId) } catch { throw .notSavedOnPhone }
+    let link: any RemoteLink
+    do { link = try await make.register(info, deviceName, key) } catch {
+      throw Registration.Failure(error)
+    }
+    do { try store.save(link.mac) } catch {
+      link.close()
+      throw .notSavedOnPhone
+    }
+    if let index = links.firstIndex(where: { $0.mac.id == info.macId }) {
+      links[index].close()
+      links[index] = link
+    } else {
+      links.append(link)
+    }
+    if !isActive { link.suspend() }
+  }
+
+  func unregister(_ mac: Mac.ID) async -> Bool {
+    guard let link = link(mac) else { return true }
+    sending += 1
+    defer { sending -= 1 }
+    let isConfirmed = await link.unregister()
+    link.close()
+    links.removeAll { $0 === link }
+    readings.remove(mac)
+    try? store.remove(mac)
+    return isConfirmed
+  }
+
+  private func savedKey(for mac: Mac.ID) throws -> DeviceKey {
+    if let data = store.key(for: mac), let key = try? make.key(data) { return key }
+    let data = try make.makeKey()
+    try store.save(key: data, for: mac)
+    return try make.key(data)
+  }
+
+  private func send<Reply>(
+    to mac: Mac.ID, retryingWhile canRetry: () -> Bool = { false },
+    _ work: (any RemoteLink) async throws(RequestFailure) -> Reply
+  ) async throws(Failure) -> Reply {
+    guard let link = link(mac) else { throw .unreachable(.notRegistered) }
+    sending += 1
+    defer { sending -= 1 }
+    do throws(RequestFailure) {
+      return try await retrying(while: canRetry) { () throws(RequestFailure) in try await work(link)
+      }
+    } catch { throw Failure(error) }
+  }
+
+  func retrying<Reply>(
+    while canRetry: () -> Bool, _ work: () async throws(RequestFailure) -> Reply
+  ) async throws(RequestFailure) -> Reply {
+    for _ in 0..<3 {
+      do throws(RequestFailure) { return try await work() } catch {
+        guard case .unavailable = error, canRetry() else { throw error }
+      }
+      try? await Task.sleep(for: retryInterval)
+    }
+    return try await work()
+  }
+
+  func row(of tab: TabRef) -> RemoteState.Tab? {
+    link(tab.mac)?.state?.tabs.first { $0.tabId == tab.id }
+  }
+
+  private func wait(
+    upTo limit: Duration? = .seconds(5), until isReady: @escaping @MainActor @Sendable () -> Bool
+  ) async {
+    let waiting = Task { for await ready in Observations({ isReady() }) where ready { return } }
+    let timer = limit.map { limit in
+      Task {
+        try? await Task.sleep(for: limit)
+        waiting.cancel()
+      }
+    }
+    await withTaskCancellationHandler {
+      await waiting.value
+    } onCancel: {
+      waiting.cancel()
+    }
+    timer?.cancel()
+  }
+}

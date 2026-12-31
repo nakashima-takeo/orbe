@@ -141,6 +141,13 @@ struct Notice: Equatable {
 
   func dismissNotice() { notice = nil }
 
+  func resume() { macs.resume() }
+
+  func suspend() async {
+    for case .detail(.tab(let tab)) in path { macs.markRead(tab) }
+    await macs.suspend()
+  }
+
   private func didMove(from old: [Route]) {
     guard path != old else { return }
     query = ""

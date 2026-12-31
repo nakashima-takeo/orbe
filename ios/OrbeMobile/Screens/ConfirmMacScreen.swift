@@ -63,8 +63,8 @@ struct ConfirmMacScreen: View {
 extension Registration.Failure {
   fileprivate var needsNewCode: Bool {
     switch self {
-    case .expired, .used: true
-    case .unreachable, .tailscaleOff, .notSaved: false
+    case .expired, .used, .refused: true
+    case .unreachable, .tailscaleOff, .notSavedOnMac, .notSavedOnPhone: false
     }
   }
 
@@ -76,7 +76,9 @@ extension Registration.Failure {
     case .used:
       "この QR コードは、別のデバイスの登録に使用済みです。新しい QR コードを表示し、読み取ってください。"
         + "心当たりが無い場合は、\(mac) の Orbe の「登録済みのデバイス」で、その登録を解除してください。"
-    case .notSaved: "\(mac) が登録を保存できませんでした。もう一度登録してください。"
+    case .refused: "\(mac) が登録を受け付けませんでした。新しい QR コードを表示し、読み取ってください。"
+    case .notSavedOnMac: "\(mac) が登録を保存できませんでした。もう一度登録してください。"
+    case .notSavedOnPhone: "この iPhone に登録を保存できませんでした。空き容量を確認し、もう一度登録してください。"
     }
   }
 }

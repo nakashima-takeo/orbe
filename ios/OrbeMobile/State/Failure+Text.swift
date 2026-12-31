@@ -27,8 +27,9 @@ extension Failure {
     case .undelivered(.closed): "会話が閉じられたため、回答を送信できませんでした。"
     case .undelivered(.agentEnded): "エージェントが終了したため、回答を送信できませんでした。"
     case .undelivered(.macOnly): "この問い合わせには、\(mac) でだけ回答できます。"
-    case .refused(let reason?): reason
-    case .refused(nil): "\(mac) が受け付けませんでした。時間をおいて、もう一度送信してください。"
+    case .unavailable: "\(mac) が受け付けませんでした。時間をおいて、もう一度送信してください。"
+    case .invalid: "\(mac) が内容を受け付けませんでした。文章が長い場合は、短くして送信してください。"
+    case .refused(let reason): reason
     }
   }
 }

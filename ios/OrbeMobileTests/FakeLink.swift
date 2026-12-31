@@ -1,0 +1,113 @@
+import Foundation
+import Observation
+import OrbeRemoteClient
+import OrbeRemoteWire
+
+@testable import OrbeMobile
+
+@MainActor @Observable final class FakeLink: RemoteLink {
+  var mac: RegisteredMac
+  var status = MacLink.Status.connected
+  var state: RemoteState?
+  var clockOffset: TimeInterval = 0
+  var isActive = false
+  var isClosed = false
+  var unregisters = true
+
+  @ObservationIgnored var conversations: [Result<RemoteConversation, RequestFailure>] = []
+  @ObservationIgnored var contents: [String: RemoteRequestContent] = [:]
+  @ObservationIgnored var outcome = RemoteAnswerOutcome.accepted
+  @ObservationIgnored var replies: [Result<SendInstructionReply, RequestFailure>] = []
+  @ObservationIgnored var started = StartConversationReply(outcome: .started, tabId: 1)
+  @ObservationIgnored var didInstruct: (() -> Void)?
+  private(set) var reads = 0
+  private(set) var instructions: [SendInstructionRequest] = []
+  private(set) var marks: [MarkReadRequest] = []
+
+  init(_ mac: RegisteredMac, tabs: [RemoteState.Tab] = [], requests: [RemoteRequest] = []) {
+    self.mac = mac
+    state = RemoteState(workspaces: [.sample], tabs: tabs, requests: requests)
+  }
+
+  func replace(_ tabs: [RemoteState.Tab]) {
+    guard let state else { return }
+    self.state = RemoteState(workspaces: state.workspaces, tabs: tabs, requests: state.requests)
+  }
+
+  func resume() { isActive = true }
+  func suspend() { isActive = false }
+  func close() { isClosed = true }
+  func unregister() async -> Bool { unregisters }
+
+  func content(of requestId: String) async throws(RequestFailure) -> RemoteRequestContent {
+    guard let content = contents[requestId] else { throw .notFound }
+    return content
+  }
+
+  func answer(_ answer: RemoteRequestAnswer) async throws(RequestFailure) -> RemoteAnswerOutcome {
+    outcome
+  }
+
+  func conversation(of tabId: Int) async throws(RequestFailure) -> RemoteConversation {
+    reads += 1
+    return try (conversations.count > 1 ? conversations.removeFirst() : conversations[0]).get()
+  }
+
+  func screenText(of tabId: Int) async throws(RequestFailure) -> String { "$ ls" }
+
+  func instruct(_ request: SendInstructionRequest) async throws(RequestFailure)
+    -> SendInstructionReply
+  {
+    instructions.append(request)
+    let reply = try replies.removeFirst().get()
+    didInstruct?()
+    return reply
+  }
+
+  func markRead(_ request: MarkReadRequest) async throws(RequestFailure) -> MarkReadReply {
+    marks.append(request)
+    return MarkReadReply(outcome: .read)
+  }
+
+  func startOptions(in workspaceId: UUID) async throws(RequestFailure) -> StartOptions {
+    StartOptions(agents: [
+      .init(id: "claude", isDefault: true), .init(id: "harness", isDefault: false),
+    ])
+  }
+
+  func start(_ request: StartConversationRequest) async throws(RequestFailure)
+    -> StartConversationReply
+  {
+    started
+  }
+}
+
+extension RemoteState.Workspace {
+  static let sample = Self(id: UUID(), name: "orbe-core", rootPath: "/Users/me/dev/orbe", order: 0)
+}
+
+extension RemoteState.Tab {
+  static func row(
+    _ state: String?, at seconds: TimeInterval = 0, id: Int = 1, kind: String = "terminal",
+    agent: String? = "claude", message: String? = nil, isDormant: Bool = false
+  ) -> Self {
+    Self(
+      tabId: id, workspaceId: RemoteState.Workspace.sample.id, order: id, title: "タブ \(id)",
+      kind: kind, agent: agent, agentState: state,
+      stateChangedAt: state.map { _ in RemoteTimestamp(Date(timeIntervalSince1970: seconds)) },
+      message: message, dormant: isDormant, heldByJob: false,
+      acceptsInstruction: isDormant || ["done", "idle"].contains(state))
+  }
+}
+
+extension RemoteRequest {
+  static func permission(
+    _ id: String, tab: Int? = 1, job: Job? = nil, background: Background? = nil,
+    kind: String? = "permission", heading: String? = "ls", answerable: Bool = true
+  ) -> RemoteRequest {
+    RemoteRequest(
+      requestId: id, tabId: tab, job: job, background: background, agent: "claude", kind: kind,
+      heading: heading, raisedAt: RemoteTimestamp(Date(timeIntervalSince1970: 0)),
+      answerable: answerable, reason: nil)
+  }
+}

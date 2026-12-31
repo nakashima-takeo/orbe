@@ -1,0 +1,171 @@
+import Foundation
+import OrbeRemoteClient
+import OrbeRemoteWire
+import Testing
+
+@testable import OrbeMobile
+
+@MainActor struct RemoteMacsTests {
+  let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  let mac = RegisteredMac(
+    id: UUID(), name: "MacBook Pro", host: "fd7a:115c:a1e0::1", port: 47_100, macKey: Data([1]))
+
+  var tab: TabRef { TabRef(mac: mac.id, id: 1) }
+
+  func makeLinks(_ link: FakeLink) -> RemoteLinks {
+    let key = DeviceKey(publicKey: Data()) { $0 }
+    return RemoteLinks(
+      makeKey: { Data([7]) }, key: { _ in key }, open: { _, _ in link },
+      register: { _, _, _ async throws(RegistrationFailure) in link })
+  }
+
+  func makeMacs(_ link: FakeLink) throws -> RemoteMacs {
+    var store = RegistrationStore(folder: folder)
+    try store.save(key: Data([7]), for: mac.id)
+    try store.save(mac)
+    return RemoteMacs(folder: folder, links: makeLinks(link), retryInterval: .zero)
+  }
+
+  func wait(_ isReady: () -> Bool) async {
+    while !isReady() { await Task.yield() }
+  }
+
+  func said(_ text: String) -> Result<RemoteConversation, RequestFailure> {
+    .success(
+      RemoteConversation(
+        prompt: nil, response: .init(text: text, truncated: false, answersPrompt: true)))
+  }
+
+  @Test("開いている間、行が変わったときとつなぎ直したときに読み直し、その間は前の中身を出しておく")
+  func rereadsOnChange() async throws {
+    let link = FakeLink(mac, tabs: [.row("idle")])
+    link.conversations = [said("1 回目"), said("2 回目"), said("3 回目")]
+    let macs = try makeMacs(link)
+    #expect(macs.conversation(of: tab) == .loading)
+    let reading = Task { await macs.keepReading(.conversation(tab)) }
+    await wait { macs.conversation(of: tab) == .loaded(Conversation(nil, "1 回目")) }
+    link.replace([.row("done", at: 1)])
+    await wait { macs.conversation(of: tab) == .loaded(Conversation(nil, "2 回目")) }
+    link.status = .unreachable(.noResponse)
+    await Task.yield()
+    #expect(macs.conversation(of: tab) == .loaded(Conversation(nil, "2 回目")))
+    await wait { macs.all[0].outage != nil }
+    link.status = .connected
+    await wait { macs.conversation(of: tab) == .loaded(Conversation(nil, "3 回目")) }
+    #expect(link.reads == 3)
+    reading.cancel()
+    await reading.value
+  }
+
+  @Test("今は読めないと返ったら 3 回まで読み直し、それでも読めなければ、読めないことを示す", arguments: [3, 4])
+  func retriesReading(failures: Int) async throws {
+    let link = FakeLink(mac, tabs: [.row("idle")])
+    link.conversations =
+      Array(repeating: .failure(.unavailable(message: "")), count: failures) + [said("応答")]
+    let macs = try makeMacs(link)
+    await macs.read(.conversation(tab))
+    #expect(
+      macs.conversation(of: tab) == (failures == 3 ? .loaded(Conversation(nil, "応答")) : .failed))
+  }
+
+  @Test("完了の会話を読めた後だけ、読んだ時点の完了を既読にする") func marksOnlyWhatWasRead() async throws {
+    let done = RemoteState.Tab.row("done", at: 5)
+    let link = FakeLink(mac, tabs: [done])
+    link.conversations = [said("応答")]
+    let macs = try makeMacs(link)
+    macs.markRead(tab)
+    await macs.read(.conversation(tab))
+    macs.markRead(tab)
+    await wait { !link.marks.isEmpty }
+    #expect(
+      link.marks == [MarkReadRequest(tabId: 1, stateChangedAt: try #require(done.stateChangedAt))])
+    link.replace([.row("done", at: 9)])
+    macs.markRead(tab)
+    await Task.yield()
+    #expect(link.marks.count == 1)
+  }
+
+  @Test(
+    "答えた問い合わせは、Mac の一覧に残っていても出さない",
+    arguments: [
+      RemoteAnswerOutcome.accepted, .alreadyAnswered,
+    ])
+  func hidesAnsweredRequest(outcome: RemoteAnswerOutcome) async throws {
+    let link = FakeLink(mac, tabs: [.row("waiting")], requests: [.permission("a")])
+    link.outcome = outcome
+    let macs = try makeMacs(link)
+    #expect(macs.all[0].contents?.requests.count == 1)
+    let receipt = try await macs.answer(RequestRef(mac: mac.id, id: "a"), with: .choice("allow"))
+    #expect(receipt == (outcome == .accepted ? .accepted : .alreadyAnswered))
+    #expect(macs.all[0].contents?.requests.isEmpty == true)
+  }
+
+  @Test("指示は、受け付ける状態のまま断られたときだけ同じ ID で 3 回まで送り直し、届くと直前の指示になる")
+  func retriesInstruction() async throws {
+    let link = FakeLink(mac, tabs: [.row("idle")])
+    link.replies =
+      Array(repeating: .failure(.unavailable(message: "")), count: 3)
+      + [.success(SendInstructionReply(outcome: .sent))]
+    link.didInstruct = { [weak link] in link?.replace([.row("working", at: 2)]) }
+    link.conversations = [said("応答")]
+    let macs = try makeMacs(link)
+    await macs.read(.conversation(tab))
+    let attempt = UUID()
+    #expect(try await macs.instruct(tab, "続けて", attempt: attempt) == .started)
+    #expect(macs.conversation(of: tab) == .loaded(Conversation(prompt: Excerpt(text: "続けて"))))
+    #expect(link.instructions.map(\.requestId) == Array(repeating: attempt, count: 4))
+    link.replies = [.failure(.unavailable(message: ""))]
+    await #expect(throws: Failure.unavailable) {
+      _ = try await macs.instruct(tab, "続けて", attempt: UUID())
+    }
+    #expect(link.instructions.count == 5)
+  }
+
+  @Test("背面に回ると、送信中のものの結果を待ってから切り、前面に戻るとつなぐ") func suspendsAfterSending() async throws {
+    let link = FakeLink(mac, tabs: [.row("idle")])
+    link.replies = [.success(SendInstructionReply(outcome: .sent))]
+    let macs = try makeMacs(link)
+    macs.resume()
+    #expect(link.isActive)
+    let operation = Task { _ = try await macs.instruct(tab, "続けて", attempt: UUID()) }
+    await wait { !link.instructions.isEmpty }
+    let suspension = Task { await macs.suspend() }
+    link.replace([.row("working", at: 2)])
+    try await operation.value
+    await suspension.value
+    #expect(!link.isActive)
+    macs.resume()
+    #expect(link.isActive)
+  }
+
+  @Test("登録し直すと、同じ鍵のまま前の接続を閉じて置き換え、次の起動でも残る") func replacesRegistration() async throws {
+    let old = FakeLink(mac)
+    let macs = try makeMacs(old)
+    var moved = mac
+    moved.name = "書斎の Mac"
+    let new = FakeLink(moved)
+    let info = RegistrationInfo(
+      macId: mac.id, macName: "書斎の Mac", host: mac.host, port: mac.port, macKey: mac.macKey,
+      secret: Data([2]), expiresAt: RemoteTimestamp(Date()))
+    let registration = try macs.registration(from: info.text())
+    let registering = RemoteMacs(folder: folder, links: makeLinks(new), retryInterval: .zero)
+    try await registering.register(registration, deviceName: "iPhone")
+    #expect(registering.all.map(\.name) == ["書斎の Mac"])
+    #expect(
+      RegistrationStore(folder: folder).entries == [
+        .init(id: mac.id, key: Data([7]), mac: moved)
+      ])
+    #expect(await registering.unregister(mac.id))
+    #expect(new.isClosed)
+    #expect(registering.all.isEmpty)
+    #expect(RegistrationStore(folder: folder).entries.isEmpty)
+  }
+}
+
+extension Conversation {
+  fileprivate init(_ prompt: String?, _ response: String) {
+    self.init(
+      prompt: prompt.map { Excerpt(text: $0) },
+      response: Response(text: Excerpt(text: response)))
+  }
+}

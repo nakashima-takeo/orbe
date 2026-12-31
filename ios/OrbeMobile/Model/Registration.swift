@@ -6,7 +6,7 @@ struct Registration: Hashable, Sendable {
   }
 
   enum Failure: Error, Hashable {
-    case unreachable, tailscaleOff, expired, used, notSaved
+    case unreachable, tailscaleOff, expired, used, refused, notSavedOnMac, notSavedOnPhone
   }
 
   let macID: Mac.ID

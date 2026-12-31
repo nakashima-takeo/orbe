@@ -4,6 +4,9 @@ import Foundation
   var all: [Mac] { get }
   var now: Date { get }
 
+  func resume()
+  func suspend() async
+
   func conversation(of tab: TabRef) -> Loading<Conversation>
   func screen(of tab: TabRef) -> Loading<String>
   func content(of request: RequestRef) -> Loading<RequestContent>

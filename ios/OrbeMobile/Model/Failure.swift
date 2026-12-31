@@ -7,12 +7,14 @@ enum Failure: Error, Equatable, Sendable {
   case noResponse
   case unconfirmed
   case undelivered(Undelivered)
-  case refused(reason: String? = nil)
+  case unavailable
+  case invalid
+  case refused(reason: String)
 
   var hasResult: Bool {
     switch self {
     case .unreachable, .noResponse: false
-    case .unconfirmed, .undelivered, .refused: true
+    case .unconfirmed, .undelivered, .unavailable, .invalid, .refused: true
     }
   }
 }
