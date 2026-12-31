@@ -77,10 +77,18 @@ struct ControlParams {
   }
 
   func decoded<Request: Decodable>(_ type: Request.Type) throws(ControlError) -> Request {
+    // JSONSerialization は、無限大の数を渡すと、捕まえられない例外で異常終了する。
+    guard JSONSerialization.isValidJSONObject(values) else { throw invalid("params") }
     do {
       return try JSONDecoder().decode(type, from: JSONSerialization.data(withJSONObject: values))
+    } catch DecodingError.keyNotFound(let key, _) {
+      throw missing(key.stringValue)
+    } catch DecodingError.typeMismatch(_, let context),
+      DecodingError.valueNotFound(_, let context), DecodingError.dataCorrupted(let context)
+    {
+      throw invalid(context.codingPath.first?.stringValue ?? "params")
     } catch {
-      throw ControlError(code: -32602, message: "invalid params")
+      throw invalid("params")
     }
   }
 

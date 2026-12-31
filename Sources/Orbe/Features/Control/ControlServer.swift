@@ -189,20 +189,23 @@ final class ControlServer {
       conn.respond(id: nil, result: .failure(ControlError(code: -32700, message: "parse error")))
       return
     }
-    guard let obj = value as? [String: Any], let method = obj["method"] as? String else {
+    let object = value as? [String: Any]
+    let id = object?["id"]
+    // JSONSerialization は、大きすぎる数を無限大として読む。書くときは、捕まえられない例外で異常終了する。
+    let canReturnId = JSONSerialization.isValidJSONObject([id ?? NSNull()])
+    guard canReturnId, let request = object, let method = request["method"] as? String else {
       conn.respond(
-        id: (value as? [String: Any])?["id"],
+        id: canReturnId ? id : nil,
         result: .failure(ControlError(code: -32600, message: "invalid request")))
       return
     }
-    let id = obj["id"]
     guard let verb = conn.peer.verb(named: method) else {
       conn.respond(id: id, result: .failure(conn.peer.refusal(of: method)))
       return
     }
     let params: ControlParams
     do throws(ControlError) {
-      params = try ControlParams(request: obj, line: line, accepting: verb.params)
+      params = try ControlParams(request: request, line: line, accepting: verb.params)
     } catch {
       if case .silent = verb.reply { return }
       conn.respond(id: id, result: .failure(error))

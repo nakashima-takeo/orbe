@@ -85,6 +85,41 @@ final class RemoteConnectionTests: OrbeTestCase {
     for method in ["list_workspaces", "list_tabs"] { try wire.accepts(method) }
   }
 
+  func testANumberThatJSONCannotWriteIsRefusedOnEveryConnection() throws {
+    let mac = makeMac()
+    _ = try mac.register()
+    let local = ControlWire(target: FakeControlTarget())
+    addTeardownBlock { local.teardown() }
+    let connections: [(WireClient, helloCode: Int)] = [(try mac.dial(), -32602), (local, -32601)]
+    for (wire, helloCode) in connections {
+      for (line, code) in [
+        (#"{"id":-1e400,"method":"x"}"#, -32600),
+        (
+          #"{"id":1,"method":"hello","params":{"deviceKey":-1e400,"deviceNonce":""}}"#, helloCode
+        ),
+      ] {
+        wire.sendRaw(Data((line + "\n").utf8))
+        let error = wire.nextResponse()?["error"] as? [String: Any]
+        XCTAssertEqual(error?["code"] as? Int, code, line)
+      }
+    }
+  }
+
+  func testARefusalNamesTheParameterThatCannotBeRead() throws {
+    let mac = makeMac()
+    _ = try mac.register()
+    let wire = try mac.dial()
+    let cases: [([String: Any], String)] = [
+      (["deviceKey": "AA=="], "missing deviceNonce"),
+      (["deviceKey": "AA==", "deviceNonce": 1], "invalid deviceNonce"),
+      (["deviceKey": "?", "deviceNonce": "AA=="], "invalid deviceKey"),
+    ]
+    for (params, message) in cases {
+      let response = wire.request(id: 1, method: "hello", params: params)
+      XCTAssertEqual((response?["error"] as? [String: Any])?["message"] as? String, message)
+    }
+  }
+
   func testTheControlSocketDoesNotOfferTheVerbsForDevices() {
     let wire = ControlWire(target: FakeControlTarget())
     addTeardownBlock { wire.teardown() }
