@@ -236,13 +236,20 @@ extension AppState {
   func unregister(_ mac: Mac.ID) async {
     guard canUnregister(mac), let name = macs.all[mac]?.name else { return }
     progress[.unregister(mac)] = .sending
-    let isConfirmed = await macs.unregister(mac)
+    let removal = await macs.unregister(mac)
     progress[.unregister(mac)] = nil
-    flash(
-      isConfirmed
-        ? Notice(text: "登録を解除しました")
-        : Notice(
+    switch removal {
+    case .confirmed: flash(Notice(text: "登録を解除しました"))
+    case .unconfirmed:
+      flash(
+        Notice(
           text: "登録を解除しました。\(name) の Orbe の「登録済みのデバイス」でも解除してください。", kind: .warning))
+    case .notSaved:
+      flash(
+        Notice(
+          text: "この iPhone に変更を保存できず、\(name) の登録を解除できませんでした。空き容量を確認し、もう一度解除してください。",
+          kind: .warning))
+    }
   }
 
   private struct Outcome {

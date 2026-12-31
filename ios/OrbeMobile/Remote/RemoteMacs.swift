@@ -141,16 +141,16 @@ import OrbeRemoteWire
     if !isActive { link.suspend() }
   }
 
-  func unregister(_ mac: Mac.ID) async -> Bool {
-    guard let link = link(mac) else { return true }
+  func unregister(_ mac: Mac.ID) async -> Registration.Removal {
+    guard let link = link(mac) else { return .confirmed }
+    do { try store.remove(mac) } catch { return .notSaved }
     sending += 1
     defer { sending -= 1 }
     let isConfirmed = await link.unregister()
     link.close()
     links.removeAll { $0 === link }
     readings.remove(mac)
-    try? store.remove(mac)
-    return isConfirmed
+    return isConfirmed ? .confirmed : .unconfirmed
   }
 
   private func savedKey(for mac: Mac.ID) throws -> DeviceKey {

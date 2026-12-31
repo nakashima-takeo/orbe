@@ -9,6 +9,10 @@ struct Registration: Hashable, Sendable {
     case unreachable, tailscaleOff, expired, used, refused, notSavedOnMac, notSavedOnPhone
   }
 
+  enum Removal {
+    case confirmed, unconfirmed, notSaved
+  }
+
   let macID: Mac.ID
   let macName: String
   let code: String

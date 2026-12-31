@@ -250,6 +250,23 @@ import Testing
     #expect(state.macs.all.count == 2)
   }
 
+  @Test("解除を iPhone に保存できなかったときは、登録を残して知らせ、もう一度解除できる") func unsavedUnregistration() async {
+    let macs = HeldMacs(SampleData(now: now))
+    let state = AppState(macs: macs)
+    macs.canSave = false
+    await state.unregister(SampleData.macMini)
+    #expect(state.macs.all.map(\.name) == ["MacBook Pro", "Mac mini"])
+    #expect(
+      state.notice
+        == Notice(
+          text: "この iPhone に変更を保存できず、Mac mini の登録を解除できませんでした。空き容量を確認し、もう一度解除してください。",
+          kind: .warning))
+    macs.canSave = true
+    await state.unregister(SampleData.macMini)
+    #expect(state.macs.all.map(\.name) == ["MacBook Pro"])
+    #expect(state.notice == Notice(text: "登録を解除しました"))
+  }
+
   @Test("解除を確認できなかったときは、Mac でも解除する案内を、消さずに出しておく") func unconfirmedUnregistration() async {
     let data = SampleData(now: now, isMacMiniOffline: true)
     let state = AppState(macs: SampleMacs(data))

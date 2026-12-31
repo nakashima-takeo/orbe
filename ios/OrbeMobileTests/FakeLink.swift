@@ -37,7 +37,10 @@ import OrbeRemoteWire
   func resume() { isActive = true }
   func suspend() { isActive = false }
   func close() { isClosed = true }
-  func unregister() async -> Bool { unregisters }
+  func unregister() async -> Bool {
+    close()
+    return unregisters
+  }
 
   func content(of requestId: String) async throws(RequestFailure) -> RemoteRequestContent {
     guard let content = contents[requestId] else { throw .notFound }

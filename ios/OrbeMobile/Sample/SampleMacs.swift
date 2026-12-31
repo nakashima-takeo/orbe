@@ -125,10 +125,10 @@ import Observation
         contents: Mac.Contents(workspaces: [SampleData.home])))
   }
 
-  func unregister(_ mac: Mac.ID) async -> Bool {
+  func unregister(_ mac: Mac.ID) async -> Registration.Removal {
     let isConnected = all[mac]?.outage == nil
     all.removeAll { $0.id == mac }
-    return isConnected
+    return isConnected ? .confirmed : .unconfirmed
   }
 
   func endOnMac(_ request: RequestRef) {

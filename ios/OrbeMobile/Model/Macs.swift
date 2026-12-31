@@ -23,7 +23,7 @@ import Foundation
   func registration(from code: String) throws(Registration.CodeFailure) -> Registration
   func register(_ registration: Registration, deviceName: String)
     async throws(Registration.Failure)
-  func unregister(_ mac: Mac.ID) async -> Bool
+  func unregister(_ mac: Mac.ID) async -> Registration.Removal
 }
 
 enum Loading<Value: Equatable & Sendable>: Equatable, Sendable {

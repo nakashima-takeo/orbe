@@ -40,6 +40,7 @@ struct NotRequest: Error {
   let sample: SampleMacs
   var start = Start.started
   var receipt = Receipt.accepted
+  var canSave = true
   private(set) var attempts: [UUID] = []
   private(set) var calls = 0
   private var held: CheckedContinuation<Failure?, Never>?
@@ -109,5 +110,7 @@ struct NotRequest: Error {
     try await sample.register(registration, deviceName: deviceName)
   }
 
-  func unregister(_ mac: Mac.ID) async -> Bool { await sample.unregister(mac) }
+  func unregister(_ mac: Mac.ID) async -> Registration.Removal {
+    canSave ? await sample.unregister(mac) : .notSaved
+  }
 }

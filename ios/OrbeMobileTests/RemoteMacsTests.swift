@@ -155,9 +155,24 @@ import Testing
       RegistrationStore(folder: folder).entries == [
         .init(id: mac.id, key: Data([7]), mac: moved)
       ])
-    #expect(await registering.unregister(mac.id))
+    #expect(await registering.unregister(mac.id) == .confirmed)
     #expect(new.isClosed)
     #expect(registering.all.isEmpty)
+    #expect(RegistrationStore(folder: folder).entries.isEmpty)
+  }
+
+  @Test("解除を保存できなければ、Mac に解除を送らず、接続と登録を残して、もう一度解除できる") func keepsUnsavedRemoval() async throws {
+    let link = FakeLink(mac)
+    let macs = try makeMacs(link)
+    let files = FileManager.default
+    try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+    #expect(await macs.unregister(mac.id) == .notSaved)
+    #expect(!link.isClosed)
+    #expect(macs.all.map(\.id) == [mac.id])
+    #expect(RegistrationStore(folder: folder).entries.map(\.id) == [mac.id])
+    try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+    #expect(await macs.unregister(mac.id) == .confirmed)
+    #expect(link.isClosed)
     #expect(RegistrationStore(folder: folder).entries.isEmpty)
   }
 }
