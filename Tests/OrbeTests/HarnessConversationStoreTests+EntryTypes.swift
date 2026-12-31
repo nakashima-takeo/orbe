@@ -27,7 +27,7 @@ extension HarnessConversationStoreTests {
         XCTAssertEqual(rows[index].1, entry.entryType)
       }
       let deliveredJSON = try XCTUnwrap(rows.first { $0.1 == "delivered" }?.2)
-      XCTAssertFalse(deliveredJSON.contains("secret-delivered-body"), "delivered に text を残さない")
+      XCTAssertFalse(deliveredJSON.contains("secret-delivered-body"), "利用者の発話の本文は、delivered に残さない")
       let undeliveredJSON = try XCTUnwrap(rows.first { $0.1 == "undelivered" }?.2)
       XCTAssertTrue(
         undeliveredJSON.contains("kept-undelivered-body"), "undelivered は text を保持する")

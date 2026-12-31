@@ -4,7 +4,7 @@ import XCTest
 @testable import Orbe
 
 extension HarnessStreamStateAndMappingTests {
-  func testEntryMapperCoversAll25CommittedAnd3PendingTypesWithNoiseSuppression() throws {
+  func testEntryMapperCoversAll27CommittedAnd3PendingTypesWithNoiseSuppression() throws {
     let context = makeMapperContext(
       sessions: [
         makeSummary(id: "s1", seq: 1, parentId: nil, state: .working),
@@ -13,11 +13,11 @@ extension HarnessStreamStateAndMappingTests {
       ]
     )
 
-    let entries = buildAll25SampleEntries()
+    let entries = buildAll27SampleEntries()
     let projection = HarnessStreamEntryMapper.mapCommitted(entries, context: context)
     XCTAssertEqual(
       projection.items.count, 20,
-      "確定エントリ全 25 種を静的分類どおりに作業グループ 3 件・発話/回答 2 件・境界線 1 件・構造ログ 14 件へ写像する（.released は透過）")
+      "確定エントリ全 27 種を静的分類どおりに作業グループ 3 件・発話/回答 2 件・境界線 1 件・構造ログ 14 件へ写像する（.released・文脈位置は透過）")
     XCTAssertEqual(projection.items.standaloneLogs.count, 14)
     let logs = projection.items.flattenedLogs
     XCTAssertEqual(logs.count, 27, "単体ログ 14 件＋作業ステップ 13 件（思考・ツール・委譲・質問・回答・組・自動許可）")
@@ -99,7 +99,7 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(try unwrapLog(items[6]).dot, .warning)
   }
 
-  private func buildAll25SampleEntries() -> [HarnessEntry] {
+  private func buildAll27SampleEntries() -> [HarnessEntry] {
     let baseConnected = HarnessConnectedEntry(
       resumed: false, acpAgent: "claude-agent-acp", version: "1.0", agent: nil, agentSource: nil,
       systemPromptDelivery: .standard, tools: ["Skill"], model: "claude-opus-4-6")
@@ -162,6 +162,8 @@ extension HarnessStreamStateAndMappingTests {
       .outcome(.cancelled(cause: .interrupt)),
       .cancelled(cause: .interrupt, waits: [.parent]),
       .released(exited: true),
+      .contextPosition(.init(kind: .claude, sessionId: "agent-s1", id: "p1")),
+      .rewound(.init(kind: .claude, sessionId: "agent-s1", id: "p1")),
       .undelivered(items: []),
       .undelivered(items: [
         HarnessDelivery(kind: .notice, summary: "保留通知", shown: "詳細", text: "詳細")
