@@ -41,7 +41,7 @@ extension LastExchange {
   private mutating func replacePrompt(with prompt: Passage, turn: String?) {
     // 端末ホストは、反映の途中で終わった Orbe に渡した報告を、もう一度渡す。
     let isRepeated = prompt == self.prompt && turn == promptTurn
-    if !isRepeated, turn != nil, turn == latestTurn { isPromptAddedToRunningTurn = true }
+    if !isRepeated { isPromptAddedToRunningTurn = turn != nil && turn == latestTurn }
     (self.prompt, promptTurn, relation) = (prompt, turn, .earlier)
   }
 

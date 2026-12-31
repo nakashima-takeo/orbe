@@ -96,8 +96,11 @@ final class LastExchangeTests: OrbeTestCase {
       "次のターンで、作業を残して答えた",
       answeredFirst + [.turn("2"), .response(turn: "2", "rb"), .notice(.working)], isAnswer: true)
     check(
-      "次のターンで、また足した", answeredFirst + [next, .response(turn: "2", "rb")],
-      isAnswer: false)
+      "完了が知らされないまま、次の指示に答えた",
+      answeredFirst + [next, .response(turn: "2", "rc")], isAnswer: true)
+    check(
+      "次のターンで、また足した",
+      answeredFirst + [.turn("2"), next, .response(turn: "2", "rb")], isAnswer: false)
     check("次のターンに回って、失敗した", answeredFirst + [.notice(.error)], isAnswer: false)
     check(
       "完了の通知が、応答より先に並んだ",
