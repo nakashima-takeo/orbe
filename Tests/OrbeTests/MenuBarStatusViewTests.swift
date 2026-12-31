@@ -18,7 +18,7 @@ final class MenuBarStatusViewTests: OrbeTestCase {
 
   private func row(tabId: Int = 1, state: String, message: String? = nil) -> AttentionRow {
     AttentionRow(
-      tabId: tabId, workspaceName: "ws", tabTitle: "tab", state: state, message: message,
+      source: .tab(tabId), workspaceName: "ws", title: "tab", state: state, message: message,
       stateChangedAt: Date())
   }
 
@@ -37,7 +37,7 @@ final class MenuBarStatusViewTests: OrbeTestCase {
   private func transientStore(workspace: String, message: String) -> AttentionStore {
     let store = AttentionStore()
     let row = AttentionRow(
-      tabId: 1, workspaceName: workspace, tabTitle: "tab", state: "waiting", message: message,
+      source: .tab(1), workspaceName: workspace, title: "tab", state: "waiting", message: message,
       stateChangedAt: Date())
     store.apply(rows: [row])
     store.noteTransient(.tab(row), dwell: anyDwell)
@@ -54,8 +54,8 @@ final class MenuBarStatusViewTests: OrbeTestCase {
   func testTransientPillCapsOverallWidth() {
     let store = AttentionStore()
     let longRow = AttentionRow(
-      tabId: 1, workspaceName: String(repeating: "workspace-name-", count: 10),
-      tabTitle: "tab", state: "waiting",
+      source: .tab(1), workspaceName: String(repeating: "workspace-name-", count: 10),
+      title: "tab", state: "waiting",
       message: String(repeating: "とても長い文言 ", count: 40), stateChangedAt: Date())
     store.apply(rows: [longRow])
     store.noteTransient(.tab(longRow), dwell: anyDwell)

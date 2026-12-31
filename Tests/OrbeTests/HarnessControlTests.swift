@@ -35,6 +35,23 @@ final class HarnessControlTests: OrbeTestCase {
     return nil
   }
 
+  private func registrationChanges(
+    _ wc: WindowController, folder: String
+  ) throws -> [(String, Result<Any, ControlError>)] {
+    let session = wc.session
+    return try HarnessEngineTestSupport.awaitMain {
+      [
+        ("plugin_register", await session.controlHarnessPluginRegister(.folder(folder))),
+        ("plugin_update", await session.controlHarnessPluginUpdate(plugin: "kit")),
+        (
+          "plugin_auto_update_set",
+          await session.controlHarnessPluginAutoUpdateSet(plugin: "kit", enabled: true)
+        ),
+        ("plugin_unregister", await session.controlHarnessPluginUnregister(plugin: "kit")),
+      ]
+    }
+  }
+
   func testReadVerbsCheckDirThenWorkspaceAndNeverClimbFromAMissingRoot() throws {
     let parent = try TempGitRepo(name: "parent")
     let missingRoot = parent.root + "/removed-workspace"
@@ -162,7 +179,8 @@ final class HarnessControlTests: OrbeTestCase {
       ),
       ("trust_revoke", wc.session.controlHarnessTrustRevoke(path: repo.root, kind: nil)),
     ]
-    for (verb, result) in refused {
+    let registrations = try registrationChanges(wc, folder: repo.root)
+    for (verb, result) in refused + registrations {
       XCTAssertEqual(failure(result)?.code, -32000, verb)
       XCTAssertEqual(
         failure(result)?.message, "harness config database unavailable: database closed", verb)
@@ -190,7 +208,8 @@ final class HarnessControlTests: OrbeTestCase {
       ),
       ("trust_revoke", wc.session.controlHarnessTrustRevoke(path: "/gone/project", kind: nil)),
     ]
-    for (verb, result) in writes {
+    let registrations = try registrationChanges(wc, folder: repo.root)
+    for (verb, result) in writes + registrations {
       XCTAssertEqual(failure(result)?.code, -32000, verb)
       XCTAssertEqual(failure(result)?.message, "application is terminating", verb)
     }

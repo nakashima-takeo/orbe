@@ -119,6 +119,7 @@ extension JobRunner {
       running.isAssigned = true
       try await harness.takeFromTab(running.id)
       guard running.end == nil else { return }
+      conversationsToRelease.insert(running.id)
       let hub = try await harness.open(
         opening, as: running.id,
         recorder: try recorder(
@@ -188,7 +189,8 @@ extension JobRunner {
       settle(
         running, succeeded: false,
         "the agent needs an answer, and interactionPolicy is fail")
-    case .waitingAnswer, .interrupted: setWaitingInput(true, running)
+    case .waitingAnswer, .interrupted:
+      if running.wait == nil { setWaitingInput(true, running) } else { onWaitUpdated?() }
     case .succeeded: settle(running, succeeded: true)
     case .failed(let reason): settle(running, succeeded: false, reason)
     }
@@ -197,8 +199,10 @@ extension JobRunner {
   private func setWaitingInput(_ isWaitingInput: Bool, _ running: RunningConversation) {
     guard (running.wait != nil) != isWaitingInput else { return }
     if isWaitingInput {
+      guard let run = runs[running.address.run] else { return }
       if let since = running.countingSince { running.timeLeft? -= clock.now() - since }
-      running.wait = ConversationWait(conversation: running.id, since: clock.now())
+      running.wait = ConversationWait(
+        running.id, in: runs.callers(of: run).last ?? run, since: now())
     } else if let wait = running.wait {
       running.wait = nil
       onWaitEnded?(wait)

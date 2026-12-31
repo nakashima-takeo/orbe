@@ -67,7 +67,7 @@ extension HarnessExtensionCatalogLoaderTests {
     try Fixture.symlink(
       home.appendingPathComponent("agents/broken.md"),
       to: dotfiles.appendingPathComponent("missing.md"))
-    try Fixture.symlink(home.appendingPathComponent("plugins/kit"), to: kit)
+    try Fixture.symlink(Fixture.registeredFolder("kit", for: home), to: kit)
     try Fixture.skill(in: dotfiles, "solo")
     try Fixture.symlink(
       home.appendingPathComponent("skills/solo"), to: dotfiles.appendingPathComponent("skills/solo")

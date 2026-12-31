@@ -118,7 +118,7 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
 
     let head = try XCTUnwrap(hub.currentInquiry)
     XCTAssertEqual(sound.played.count - soundsBefore, 1, "通知音は初回 waiting エッジの 1 回のみ")
-    XCTAssertEqual(AgentRollup.grandTotal(of: wc.workspaces)["waiting"], 1, "TopBar 集計は 1 タブ 1 件")
+    XCTAssertEqual(AgentRollup.grandTotal(of: wc.workspaces, adding: [])["waiting"], 1, "1 タブ 1 件")
     XCTAssertEqual(wc.attentionStore.rows.count, 1, "Attention / メニューバーは 1 タブ 1 行")
     let row = try XCTUnwrap(wc.attentionStore.rows.first)
     XCTAssertEqual(row.inquirySessionId, head.sessionId)

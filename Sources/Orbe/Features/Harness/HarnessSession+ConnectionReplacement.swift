@@ -39,6 +39,7 @@ extension HarnessSession {
     let approvalPolicy: HarnessApprovalPolicy
     let approvalPolicyRevision: UInt64
     let excludedMCPServers: [HarnessExcludedMCPServer]
+    let mcpConnectionNames: HarnessMCPConnectionNames
   }
 
   struct EstablishedReplacement {
@@ -140,7 +141,7 @@ extension HarnessSession {
     return PreparedReplacement(
       kind: targetKind, token: token, server: server, options: options, context: context,
       approvalPolicy: approvalPolicy, approvalPolicyRevision: host.approvalPolicyRevision,
-      excludedMCPServers: mcp.excluded)
+      excludedMCPServers: mcp.excluded, mcpConnectionNames: mcp.connectionNames)
   }
 
   static func systemPrompt(_ base: String, handoffBlock: String?) -> String {
@@ -159,6 +160,7 @@ extension HarnessSession {
     kind = prepared.kind
     connection = newConn
     mcpServer = prepared.server
+    mcpConnectionNames = prepared.mcpConnectionNames
     agentSessionId = newConn.sessionId
     requestedInitialModel = nil
     contextUsage = nil

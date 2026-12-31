@@ -20,6 +20,12 @@ private func overrideText(_ element: [String: Any]) -> String {
   return status == nil || status == "none" ? "-" : text(status)
 }
 
+private func connectedName(_ server: [String: Any]) -> String {
+  guard let connected = server["connectedName"] as? String, connected != server["name"] as? String
+  else { return "-" }
+  return "as:\(text(connected))"
+}
+
 private func enablement(_ element: [String: Any]) -> String {
   if let override = element["workspaceOverride"] as? Bool {
     return override ? "enabled(ws)" : "disabled(ws)"
@@ -75,16 +81,6 @@ func printHarnessStatus(_ result: [String: Any]) {
     guard let package = standalone[source] as? [String: Any] else { continue }
     section("standalone (\(source)):", elementRows(package, indent: "  "))
   }
-  section(
-    "mcpCollisions:",
-    objects(result["mcpCollisions"]).map { collision in
-      let sources = objects(collision["sources"]).map { source in
-        source["plugin"].map { "\(text(source["source"])):\(text($0))" } ?? text(source["source"])
-      }
-      let message = (collision["diagnostic"] as? [String: Any])?["message"]
-      return "  "
-        + row([text(collision["serverName"]), sources.joined(separator: ","), text(message)])
-    })
   section("diagnostics:", diagnosticRows(result))
 }
 
@@ -147,7 +143,7 @@ private func elementRows(_ package: [String: Any], indent: String) -> [String] {
   let servers = objects(package["mcpServers"]).map {
     row([
       "mcp", text($0["name"]), state($0), text(($0["transport"] as? [String: Any])?["type"]),
-      overrideText($0), flag($0["conflicted"]) ? "conflicted" : "-",
+      overrideText($0), connectedName($0),
     ])
   }
   let hooks = objects(package["hooks"]).map {
@@ -218,14 +214,56 @@ func printHarnessPluginList(_ result: [String: Any]) {
         [
           text(plugin["name"]), text(plugin["source"]), state(plugin), enablement(plugin),
           overrideText(plugin),
-        ] + counts(plugin)))
+        ] + counts(plugin) + [pluginSource(plugin)]))
   }
   for stored in objects(result["unmatchedOverrides"]) {
     print(
       row(
         [text(stored["name"]), text(stored["catalogStatus"]), "-", enablement(stored)]
-          + Array(repeating: "-", count: 7)))
+          + Array(repeating: "-", count: 8)))
   }
+}
+
+private func shortCommit(_ value: Any?) -> String { String(text(value).prefix(7)) }
+
+private func pluginSource(_ plugin: [String: Any]) -> String {
+  guard let registration = plugin["registration"] as? [String: Any] else { return "-" }
+  if registration["kind"] as? String == "local" { return "local:\(text(registration["path"]))" }
+  let source =
+    "github:\(text(registration["repository"]))@\(shortCommit(registration["commit"]))"
+    + " auto:\(flag(registration["autoUpdate"]) ? "on" : "off")"
+  guard let error = (registration["lastCheck"] as? [String: Any])?["error"] else { return source }
+  return "\(source) failed:\(text(error))"
+}
+
+func printHarnessPluginRegistration(_ result: [String: Any]) {
+  if let selection = result["selectionRequired"] as? [String: Any] {
+    stderrLine("error: this repository has several plugins; pass --plugin <name> for each one")
+    for plugin in objects(selection["plugins"]) {
+      stderrLine(
+        "  "
+          + row([
+            text(plugin["name"]), flag(plugin["selectable"]) ? "-" : text(plugin["reason"]),
+            text(plugin["description"]),
+          ]))
+    }
+    return
+  }
+  for plugin in objects(result["registered"]) {
+    print("registered: \(row([text(plugin["plugin"]), pluginSource(plugin)]))")
+  }
+  for plugin in objects(result["failed"]) {
+    stderrLine("failed: \(row([text(plugin["plugin"]), text(plugin["reason"])]))")
+  }
+}
+
+func printHarnessPluginUpdate(_ result: [String: Any]) {
+  let plugin = text(result["plugin"])
+  let commit = shortCommit(result["commit"])
+  print(
+    flag(result["updated"])
+      ? "updated: \(plugin) \(shortCommit(result["previousCommit"])) -> \(commit)"
+      : "up to date: \(plugin) \(commit)")
 }
 
 func printHarnessAgentList(_ result: [String: Any]) {

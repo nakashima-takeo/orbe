@@ -41,7 +41,9 @@ final class HarnessCLICommandTests: OrbeTestCase {
 
   func testPromptRewritesOnlyHumanInputThatStartsWithListedSkill() {
     let commands = commands(.codex, ["$deploy", "compact"])
-    func prompt(_ delivery: HarnessDelivery) -> String { delivery.promptText(using: commands) }
+    func prompt(_ delivery: HarnessDelivery) -> String {
+      delivery.promptText(using: commands, mcpNames: [:])
+    }
 
     XCTAssertEqual(
       prompt(HarnessMessages.humanMessage(" \n/deploy  prod\n2 \n")), "$deploy  prod\n2")

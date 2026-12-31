@@ -102,6 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       self.toggleAttentionPalette()
     }
     windowController.pruneUnusedHarnessAdaptersOnLaunch()
+    windowController.startHarnessPluginMaintenance()
   }
 
   func launched(by origin: LaunchOrigin) {

@@ -271,8 +271,9 @@ final class HostTerminalConnection: @unchecked Sendable {
         screenRevision += 1
         isShellAtPrompt = state.isAtPrompt
       }
-      if let title = state.title { report(.title(title), in: attempt) }
+      // タイトルを先に知らせると、タイトルの代わりに届く作業フォルダーのパスが、そのまま表示名になる。
       report(.workingDirectory(state.workingDirectory), in: attempt)
+      if let title = state.title { report(.title(title), in: attempt) }
       report(.caughtUp, in: attempt)
     case .title(let title): report(.title(title), in: attempt)
     case .workingDirectory(let path): report(.workingDirectory(path), in: attempt)

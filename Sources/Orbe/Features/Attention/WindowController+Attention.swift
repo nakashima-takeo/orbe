@@ -34,12 +34,19 @@ extension WindowController {
   }
 
   func focusAttentionRow(_ row: AttentionRow) {
-    guard !model.overlayMustStayOpen, let tab = store.listedTab(id: row.tabId) else { return }
+    switch row.source {
+    case .tab(let id): focusTab(id, inquirySessionId: row.inquirySessionId)
+    case .job(let wait): openConversation(of: wait)
+    }
+  }
+
+  private func focusTab(_ id: Int, inquirySessionId: String?) {
+    guard !model.overlayMustStayOpen, let tab = store.listedTab(id: id) else { return }
     session.select(tab)
     if model.overlay != .none { dismissPalette() }
-    guard let requestedSessionId = row.inquirySessionId, let body = tab.harnessBody else { return }
+    guard let inquirySessionId, let body = tab.harnessBody else { return }
     MainActor.assumeIsolated {
-      body.requestFocusInquiry(preferredSessionId: requestedSessionId)
+      body.requestFocusInquiry(preferredSessionId: inquirySessionId)
     }
   }
 }

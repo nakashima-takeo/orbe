@@ -7,7 +7,7 @@ import XCTest
 extension HarnessExtensionCatalogLoaderTests {
   func testFirstExistingManifestDecidesWhereThePluginIsRead() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
-    let kit = home.appendingPathComponent("plugins/kit")
+    let kit = Fixture.registeredFolder("kit", for: home)
     let formats = [
       (
         manifest: ".claude-plugin/plugin.json", skills: ["kit:added", "kit:base"], server: "dotted"
@@ -53,7 +53,7 @@ extension HarnessExtensionCatalogLoaderTests {
 
   func testDeclaredPlacesAreReadOneLevelDeepAndOnlyOnce() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
-    let kit = home.appendingPathComponent("plugins/kit")
+    let kit = Fixture.registeredFolder("kit", for: home)
     try Fixture.write(
       """
       {"skills": ["./skills/", "./skills/base", "./samples", "."],
@@ -85,7 +85,7 @@ extension HarnessExtensionCatalogLoaderTests {
 
   func testSkillNamesFallBackToFoldersAndFoldersWithoutSkillsAreReported() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
-    let kit = home.appendingPathComponent("plugins/kit")
+    let kit = Fixture.registeredFolder("kit", for: home)
     let documents = [
       "skills/group/unnamed": "description: 説明",
       "skills/folder": "name: renamed\ndescription: 説明",
@@ -101,9 +101,9 @@ extension HarnessExtensionCatalogLoaderTests {
     let checkout = TestScratch.caseDir.appendingPathComponent("dev/checkout-1")
     try Fixture.write(
       "---\ndescription: 説明\n---\n", to: checkout.appendingPathComponent("SKILL.md"))
-    try Fixture.symlink(home.appendingPathComponent("plugins/solo"), to: checkout)
+    try Fixture.symlink(Fixture.registeredFolder("solo", for: home), to: checkout)
     for (plugin, path) in ["flat": "skills/SKILL.md", "hollow": "skills/empty/notes.md"] {
-      let root = home.appendingPathComponent("plugins/\(plugin)")
+      let root = Fixture.registeredFolder(plugin, for: home)
       try Fixture.write(
         #"{"skills": "./skills"}"#, to: root.appendingPathComponent(".claude-plugin/plugin.json"))
       try Fixture.write("---\ndescription: 説明\n---\n", to: root.appendingPathComponent(path))
@@ -129,7 +129,8 @@ extension HarnessExtensionCatalogLoaderTests {
         },
         [
           "missingSkillFile "
-            + Fixture.canonicalPath(home.appendingPathComponent("plugins/\(plugin)/\(folder)"))
+            + Fixture.canonicalPath(
+              Fixture.registeredFolder(plugin, for: home).appendingPathComponent("\(folder)"))
         ], plugin)
     }
   }
@@ -148,7 +149,7 @@ extension HarnessExtensionCatalogLoaderTests {
       "skills/v1/same": "name: same\ndescription: 説明",
     ]
     for (plugin, manifest) in manifests {
-      let root = home.appendingPathComponent("plugins/\(plugin)")
+      let root = Fixture.registeredFolder(plugin, for: home)
       try Fixture.write(manifest, to: root.appendingPathComponent(".claude-plugin/plugin.json"))
       for (folder, frontmatter) in documents {
         try Fixture.write(
@@ -188,7 +189,7 @@ extension HarnessExtensionCatalogLoaderTests {
 
   func testUnsupportedComponentsAreNotedOnceAndTheRestStaysUsable() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
-    let kit = home.appendingPathComponent("plugins/kit")
+    let kit = Fixture.registeredFolder("kit", for: home)
     let claudeHooks =
       #"{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "notify"}]}]}}"#
     try Fixture.write(

@@ -25,7 +25,7 @@ extension SessionController: ControlTarget {
         return [
           "tabId": tab.id, "workspaceId": ws.id.uuidString, "workspaceName": ws.name,
           "kind": tab.kind.rawValue,
-          "title": tab.reportedTitle,
+          "title": tab.displayTitle(workspaceRoot: ws.rootPath),
           "cwd": tab.cwd,
           "agentState": tab.agentState.map { $0 as Any } ?? NSNull(),
           "agentSessionId": tab.terminalBody?.agentSlot.session?.sessionId.map { $0 as Any }

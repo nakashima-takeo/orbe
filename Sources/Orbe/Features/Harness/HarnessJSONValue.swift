@@ -1,5 +1,6 @@
 import CoreFoundation
 import Foundation
+import OrbeJobCore
 
 enum HarnessJSONValue: Equatable, Sendable {
   case null
@@ -11,7 +12,9 @@ enum HarnessJSONValue: Equatable, Sendable {
   case object([String: HarnessJSONValue])
 
   static func parse(line: Data) -> HarnessJSONValue? {
-    guard let raw = try? JSONSerialization.jsonObject(with: line) else { return nil }
+    guard JSONNesting.isWithin(JSONNesting.longest, line),
+      let raw = try? JSONSerialization.jsonObject(with: line)
+    else { return nil }
     return fromFoundation(raw)
   }
 

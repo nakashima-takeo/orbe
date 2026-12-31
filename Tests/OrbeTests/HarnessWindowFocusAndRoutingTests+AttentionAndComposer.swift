@@ -25,12 +25,13 @@ extension HarnessWindowFocusAndRoutingTests {
       until: {
         wc.session.attention.refresh()
         return wc.attentionStore.rows.contains {
-          $0.tabId == harnessTab.id && $0.state == "waiting" && $0.inquirySessionId == inq.sessionId
+          $0.source == .tab(harnessTab.id) && $0.state == "waiting"
+            && $0.inquirySessionId == inq.sessionId
         }
       },
       timeout: Support.timeout, "waiting の Attention 行が立つ")
     let row = try XCTUnwrap(
-      wc.attentionStore.rows.first { $0.tabId == harnessTab.id && $0.state == "waiting" })
+      wc.attentionStore.rows.first { $0.source == .tab(harnessTab.id) && $0.state == "waiting" })
 
     wc.showAttentionPalette()
     XCTAssertEqual(wc.model.overlay, .attentionPalette)

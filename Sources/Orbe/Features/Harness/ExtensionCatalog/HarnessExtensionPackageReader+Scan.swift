@@ -99,29 +99,10 @@ extension HarnessExtensionPackageReader {
     case S_IFDIR:
       return Candidate(name: name, nameBytes: bytes, prefailure: nil)
     case S_IFREG:
-      guard confinement == .strict, HarnessIdentifier.isValidPluginName(name) else { return nil }
+      guard HarnessIdentifier.isValidPluginName(name) else { return nil }
       return Candidate(name: name, nameBytes: bytes, prefailure: .notADirectory)
     case S_IFLNK:
-      return classifySymlink(name: name, bytes: bytes)
-    default:
-      return Candidate(name: name, nameBytes: bytes, prefailure: .unsupportedFileType)
-    }
-  }
-
-  private func classifySymlink(name: String, bytes: [UInt8]) -> Candidate? {
-    if confinement == .strict {
       return Candidate(name: name, nameBytes: bytes, prefailure: .symlinkRejected)
-    }
-    var target = stat()
-    guard fstatat(fd, name, &target, 0) == 0 else {
-      let failure = HarnessFileConfinement.mapErrno(errno, whenSymlink: true)
-      return Candidate(name: name, nameBytes: bytes, prefailure: failure)
-    }
-    switch target.st_mode & S_IFMT {
-    case S_IFDIR:
-      return Candidate(name: name, nameBytes: bytes, prefailure: nil)
-    case S_IFREG:
-      return nil
     default:
       return Candidate(name: name, nameBytes: bytes, prefailure: .unsupportedFileType)
     }

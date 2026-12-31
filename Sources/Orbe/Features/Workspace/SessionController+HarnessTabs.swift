@@ -8,7 +8,7 @@ extension SessionController {
       binding: .dormant, storageScope: .home,
       rebind: { [weak self, weak workspace] in self?.connect(weakTab, workspace) })
     weakTab = tab
-    return wire(tab)
+    return wire(tab, in: workspace)
   }
 
   // swiftlint:disable:next function_parameter_count
@@ -35,7 +35,7 @@ extension SessionController {
     tab.harnessBody?.isUsedByJobRun = { [weak self] in
       self?.isUsedByJobRun(conversationId) == true
     }
-    return wire(tab)
+    return wire(tab, in: workspace)
   }
 
   private func connect(_ tab: WorkspaceTab?, _ workspace: Workspace?) {

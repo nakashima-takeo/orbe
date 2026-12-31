@@ -78,7 +78,9 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
 
     let rows = try wc.session.controlListTabs(workspaceId: nil).get()
     let frontHarness = try XCTUnwrap(rows.first { ($0["kind"] as? String) == "harness" })
-    XCTAssertEqual(frontHarness["title"] as? String, "仕様検討", "explicitTitle でなく conversationTitle")
+    XCTAssertEqual(
+      wc.workspaces[0].tabs[0].harnessBody?.conversationTitle, "仕様検討", "前提: 会話名は読込済み")
+    XCTAssertEqual(frontHarness["title"] as? String, "別名", "画面と同じく explicitTitle が優先")
     XCTAssertEqual(frontHarness["agentState"] as? String, "working", "再開接続試行中のハーネスは working を投影する")
     XCTAssertTrue(frontHarness["agentSessionId"] is NSNull)
     XCTAssertEqual(frontHarness["active"] as? Bool, true)
@@ -124,7 +126,7 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
     guard case .success = result else { return XCTFail("\(result)") }
 
     XCTAssertEqual(wc.activeWorkspace, 1)
-    XCTAssertEqual(bgTab.reportedTitle, "再結合済み")
+    XCTAssertEqual(bgTab.harnessBody?.conversationTitle, "再結合済み")
     XCTAssertTrue(wc.window.firstResponder === host)
   }
 

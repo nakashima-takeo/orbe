@@ -97,11 +97,13 @@ extension SessionController {
 
   private func renumber(_ tab: WorkspaceTab) {
     let id = tabIds.next()
+    lastEmittedTitles[id] = lastEmittedTitles.removeValue(forKey: tab.id)
     let replaced = tab.renumber(id, with: tab.isTerminal ? terminals.makeTerminal(for: id) : nil)
     if let replaced {
       notify(.terminalsReplaced([tab]))
       replaced.close()
     }
+    scheduleSessionTitleSync()
     scheduleSave()
   }
 

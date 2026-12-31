@@ -53,7 +53,7 @@ extension WindowControllerTerminalReplacementTests {
     XCTAssertEqual(terminal(of: job)?.launches.map(\.command), [nil], "指定したコマンドは実行し直さない")
     XCTAssertEqual(terminal(of: job)?.launches.map(\.cwd), ["/private/tmp"])
     XCTAssertEqual(job.explicitTitle, "監視")
-    XCTAssertEqual(job.reportedTitle, "")
+    XCTAssertEqual(job.terminalBody!.title, "")
     XCTAssertTrue(job.isJobTab)
     XCTAssertEqual(terminal(of: background)?.launches.count, 0, "背景の workspace は、選ぶまで起動しない")
   }

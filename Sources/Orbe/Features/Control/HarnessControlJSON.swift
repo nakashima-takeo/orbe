@@ -21,18 +21,6 @@ enum HarnessControlJSON {
     return json
   }
 
-  static func mcpCollision(_ collision: HarnessExtensionMCPCollision) -> [String: Any] {
-    [
-      "serverName": collision.serverName,
-      "sources": collision.sources.map { source -> [String: Any] in
-        var json: [String: Any] = ["source": source.source.rawValue]
-        json["plugin"] = source.plugin
-        return json
-      },
-      "diagnostic": diagnostic(collision.diagnostic),
-    ]
-  }
-
   static func plugin(
     _ entry: HarnessExtensionPluginEntry, enablement: HarnessResolvedPluginEnablement
   ) -> [String: Any] {
@@ -155,9 +143,10 @@ enum HarnessControlJSON {
       "name": server.name, "source": server.source.rawValue,
       "pluginRootPath": server.pluginRootPath, "validity": server.validity.rawValue,
       "active": entry.isActive, "overrideStatus": entry.overrideStatus.wireName,
-      "conflicted": entry.isConflicted, "diagnostics": server.diagnostics.map(diagnostic),
+      "diagnostics": server.diagnostics.map(diagnostic),
     ]
     json["plugin"] = server.plugin
+    json["connectedName"] = entry.connectedName
     json["transport"] = server.transport.map(transport)
     return json
   }

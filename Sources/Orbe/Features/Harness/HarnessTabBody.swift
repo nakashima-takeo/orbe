@@ -180,7 +180,7 @@ final class HarnessTabBody {
     let normalized = Self.normalizeTitle(raw)
     guard normalized != conversationTitle else { return }
     conversationTitle = normalized
-    onEvent?(.title(normalized ?? ""))
+    onEvent?(.titleChanged)
   }
 
   @MainActor

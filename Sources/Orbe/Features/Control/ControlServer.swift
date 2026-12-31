@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import OrbeJobCore
 import OrbePaths
 import OrbeTerminalWire
 import os
@@ -175,7 +176,9 @@ final class ControlServer {
   }
 
   func handle(line: Data, from conn: Connection) {
-    guard let value = try? JSONSerialization.jsonObject(with: line) else {
+    guard JSONNesting.isWithin(JSONNesting.longest, line),
+      let value = try? JSONSerialization.jsonObject(with: line)
+    else {
       conn.respond(id: nil, result: .failure(ControlError(code: -32700, message: "parse error")))
       return
     }
@@ -208,6 +211,14 @@ final class ControlServer {
     case .screen(let handler):
       answer(id: id, conn: conn) { () throws(ControlError) in
         try handler(self.requireScreen(), params)
+      }
+    case .task(let handler):
+      conn.answer(id: id) {
+        do throws(ControlError) {
+          return try await handler(self.requireTarget(), params)
+        } catch {
+          return .failure(error)
+        }
       }
     case .connection(let handler):
       handler(self)(id, params, conn)

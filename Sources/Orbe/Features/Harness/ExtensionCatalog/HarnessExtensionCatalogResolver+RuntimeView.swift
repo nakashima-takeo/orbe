@@ -9,7 +9,7 @@ struct HarnessExtensionRuntimeSkill: Equatable, Sendable {
   let name: HarnessIdentifier.QualifiedName
   let source: HarnessExtensionSource
   let directoryPath: String
-  var pluginRootPath: String?
+  var plugin: HarnessPluginContext?
   let description: String
   let body: String
   let overridesUser: Bool
@@ -18,7 +18,7 @@ struct HarnessExtensionRuntimeSkill: Equatable, Sendable {
 struct HarnessExtensionRuntimeAgent: Equatable, Sendable {
   let name: HarnessIdentifier.QualifiedName
   let source: HarnessExtensionSource
-  var pluginRootPath: String?
+  var plugin: HarnessPluginContext?
   let description: String
   let instructions: String?
   let overridesUser: Bool
@@ -102,7 +102,7 @@ struct HarnessExtensionRuntimeView: Equatable, Sendable {
   let skills: [HarnessExtensionRuntimeSkill]
   let agents: [HarnessExtensionRuntimeAgent]
   let mcpServers: [HarnessExtensionRuntimeMCPServer]
-  let mcpCollisions: [HarnessExtensionMCPCollision]
+  let mcpConnectionNames: HarnessMCPConnectionNames
   let hooks: [HarnessExtensionRuntimeHook]
   let userRuntimeIncomplete: Bool
   let repositoryRuntimeIncomplete: Bool
@@ -121,8 +121,10 @@ struct HarnessExtensionRuntimeView: Equatable, Sendable {
   ) {
     self.skills = skills.sorted { $0.name < $1.name }
     self.agents = agents.sorted { $0.name < $1.name }
-    self.mcpServers = mcp.servers
-    self.mcpCollisions = mcp.collisions
+    self.mcpServers = mcp.servers.sorted {
+      $0.name.utf8.lexicographicallyPrecedes($1.name.utf8)
+    }
+    self.mcpConnectionNames = mcp.connectionNames
     self.hooks = hooks
     self.userRuntimeIncomplete = userRuntimeIncomplete
     self.repositoryRuntimeIncomplete = repositoryRuntimeIncomplete
@@ -245,7 +247,7 @@ extension HarnessExtensionRuntimeView.RejectionIndex {
     case .unavailable(let reason):
       let detail = HarnessExtensionDiagnostic.safeLabel(reason)
       return "設定を読み込めないため、リポジトリ層のエージェント「\(label)」は継続できません（\(detail)）。"
-    case .available(let isTrusted, _):
+    case .available(let isTrusted, _, _):
       return isTrusted ? nil : "リポジトリが信頼されていないため、リポジトリ層のエージェント「\(label)」は継続できません。"
     }
   }
@@ -292,29 +294,37 @@ extension HarnessExtensionCatalogResolver {
   ) -> [(package: HarnessExtensionPackage, overridesUser: Bool)] {
     let userPlugins = pluginsByName(layers.user.plugins.plugins)
     let repositoryPlugins = pluginsByName(layers.repository?.plugins.plugins ?? [])
-    var packages: [(package: HarnessExtensionPackage, overridesUser: Bool)] = []
-    for name in Set(userPlugins.keys).union(repositoryPlugins.keys) {
+    let repositoryNames = repositoryPlugins.keys.sorted {
+      $0.utf8.lexicographicallyPrecedes($1.utf8)
+    }
+    let registeredNames = layers.policy.registeredPlugins.map(\.id).filter {
+      repositoryPlugins[$0] == nil
+    }
+    return (repositoryNames + registeredNames).compactMap { name in
       guard let plugin = repositoryPlugins[name] ?? userPlugins[name], plugin.validity == .valid,
         let package = plugin.package
-      else { continue }
-      packages.append((package, plugin.source == .repository && userPlugins[name] != nil))
+      else { return nil }
+      return (package, plugin.source == .repository && userPlugins[name] != nil)
     }
-    return packages
   }
 
   static func runtimeView(_ layers: LoadedLayers) -> HarnessExtensionRuntimeView {
     let repository = layers.repository
     let userPlugins = pluginsByName(layers.user.plugins.plugins)
     let repositoryPlugins = pluginsByName(repository?.plugins.plugins ?? [])
-    let packages = activePluginPackages(layers)
-    var skills = packages.flatMap { package, overrides in
-      package.skills.compactMap {
-        runtimeSkill($0, pluginRootPath: package.resolvedRootPath, overridesUser: overrides)
+    var skills: [HarnessExtensionRuntimeSkill] = []
+    var agents: [HarnessExtensionRuntimeAgent] = []
+    for (package, overrides) in activePluginPackages(layers) {
+      let plugin = package.plugin.map {
+        HarnessPluginContext(
+          name: $0, rootPath: package.resolvedRootPath,
+          mcpServers: package.mcpServers.filter { $0.transport != nil }.map(\.identity))
       }
-    }
-    var agents = packages.flatMap { package, overrides in
-      package.agents.compactMap {
-        runtimeAgent($0, pluginRootPath: package.resolvedRootPath, overridesUser: overrides)
+      skills += package.skills.compactMap {
+        runtimeSkill($0, plugin: plugin, overridesUser: overrides)
+      }
+      agents += package.agents.compactMap {
+        runtimeAgent($0, plugin: plugin, overridesUser: overrides)
       }
     }
     skills += standaloneSkills(user: layers.user.standalone, repository: repository?.standalone)
@@ -363,23 +373,21 @@ extension HarnessExtensionCatalogResolver {
   }
 
   private static func runtimeSkill(
-    _ skill: HarnessExtensionSkill, pluginRootPath: String? = nil, overridesUser: Bool
+    _ skill: HarnessExtensionSkill, plugin: HarnessPluginContext? = nil, overridesUser: Bool
   ) -> HarnessExtensionRuntimeSkill? {
     guard skill.validity == .valid, let description = skill.description, let body = skill.body
     else { return nil }
     return HarnessExtensionRuntimeSkill(
       name: skill.name, source: skill.source, directoryPath: skill.directoryPath,
-      pluginRootPath: pluginRootPath, description: description, body: body,
-      overridesUser: overridesUser)
+      plugin: plugin, description: description, body: body, overridesUser: overridesUser)
   }
 
   private static func runtimeAgent(
-    _ agent: HarnessExtensionAgent, pluginRootPath: String? = nil, overridesUser: Bool
+    _ agent: HarnessExtensionAgent, plugin: HarnessPluginContext? = nil, overridesUser: Bool
   ) -> HarnessExtensionRuntimeAgent? {
     guard agent.validity == .valid, let description = agent.description else { return nil }
     return HarnessExtensionRuntimeAgent(
-      name: agent.name, source: agent.source, pluginRootPath: pluginRootPath,
-      description: description,
+      name: agent.name, source: agent.source, plugin: plugin, description: description,
       instructions: agent.instructions, overridesUser: overridesUser)
   }
 }

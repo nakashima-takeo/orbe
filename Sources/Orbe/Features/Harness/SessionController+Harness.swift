@@ -77,7 +77,7 @@ extension SessionController {
         group: group(for: initialCwd, in: ws),
         binding: .fresh(draft: draft, environment: inspection.environment),
         explicitTitle: explicitTitle
-      ))
+      ), in: ws)
     return place(
       tab, workspaceIndex: workspaceIndex, selection: selects ? .tab : .unselected)
   }

@@ -8,6 +8,7 @@ struct HarnessControlInspection {
   let userRoot: String
   let config: HarnessConfigSnapshot
   let catalog: HarnessExtensionCatalog
+  let pluginChecks: [String: HarnessPluginCoordinator.Check]
 }
 
 extension HarnessControlJSON {
@@ -24,7 +25,6 @@ extension HarnessControlJSON {
         "unmatchedPluginOverrides": unmatchedPluginOverrides(inspection),
         "standalone": standalone,
         "layerDiagnostics": full.layerDiagnostics.map(layerDiagnostic),
-        "mcpCollisions": full.mcpCollisions.map(mcpCollision),
       ]
     ) { _, new in new }
   }
@@ -94,11 +94,18 @@ extension HarnessControlJSON {
   }
 
   private static func plugins(_ inspection: HarnessControlInspection) -> [[String: Any]] {
-    inspection.catalog.full.plugins.map {
-      plugin(
-        $0,
+    inspection.catalog.full.plugins.map { entry in
+      let name = entry.plugin.name
+      var json = plugin(
+        entry,
         enablement: inspection.config.resolvePluginEnablement(
-          for: $0.plugin.name, workspaceId: inspection.workspaceId))
+          for: name, workspaceId: inspection.workspaceId))
+      if entry.plugin.source == .user {
+        json["registration"] = inspection.config.extensions.registeredPlugins
+          .first { $0.id == name }
+          .map { registration($0, lastCheck: inspection.pluginChecks[name]) }
+      }
+      return json
     }
   }
 

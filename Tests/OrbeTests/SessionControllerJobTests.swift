@@ -60,12 +60,19 @@ final class SessionControllerJobTests: OrbeTestCase {
   }
 
   func testAConversationOfAJobIsOpenedAnsweredAndTakenOverWithoutAWindow() throws {
+    session.attention.screenDidChange(ScreenVisibility(isKey: true))
     _ = try runner.setJob(
       JobStoreTests.define("job", steps: [JobRunnerTests.agent("a", "!permission deploy")]),
       in: workspaces.main, basedOn: nil)
     let run = try runner.start(JobKey(workspace: workspaces.main, id: "job"))
     pumpMain(
       until: { runner.runs[run]?.status == .waitingInput }, timeout: 20, "確認待ちにならない")
+    let wait = try XCTUnwrap(runner.conversationWaits.first)
+    XCTAssertEqual(
+      session.activeTab?.harnessBody?.conversationId, wait.conversation,
+      "タブの無い workspace に、会話のタブを見せない")
+    XCTAssertEqual(
+      session.attention.list.transient?.jobNotice?.wait, wait, "会話のタブを見せて、知らせなかった")
 
     let opened = try call("job_open_conversation", ["runId": run.uuidString])
 

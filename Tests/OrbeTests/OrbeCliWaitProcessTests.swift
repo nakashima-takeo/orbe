@@ -103,6 +103,24 @@ final class OrbeCliWaitProcessTests: OrbeTestCase {
     XCTAssertEqual(event["value"] as? String, "working", "--value で絞った状態語のイベント")
   }
 
+  func testControlCharactersInATabNameAreShownAsSpaces() throws {
+    let control = try startControlProcess(workspaces: ["main"])
+    let tab = try XCTUnwrap(control.target.current.tabs.first, "タブが無い")
+    let before = try XCTUnwrap(control.orbJSON(["tab", "list"])["seq"] as? Int, "seq の出所")
+
+    tab.explicitTitle = "a\tb\u{1B}[31m"
+
+    let listed = control.orb(["tab", "list"]).stdout.split(separator: "\n").map {
+      $0.split(separator: "\t", omittingEmptySubsequences: false)
+    }
+    XCTAssertEqual(listed.map(\.count), [5])
+    XCTAssertEqual(listed.first?[2], "a b [31m")
+    let waited = control.orb([
+      "wait", "\(tab.id)", "--kind", "title", "--after", "\(before)", "--timeout-ms", "3000",
+    ])
+    XCTAssertEqual(waited.stdout, "title\t\(tab.id)\ta b [31m\n")
+  }
+
   func testAfterAcceptsZeroAndRejectsNegativeOrNonNumeric() {
     for value in ["-1", "abc"] {
       let outcome = ControlProcess.orbWithoutServer(["wait", "--after", value])

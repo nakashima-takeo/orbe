@@ -203,13 +203,13 @@ final class TabTerminalTests: OrbeTestCase {
       inTab: tabId, of: wc)
 
     pumpMain(until: { tab.cwd == folder }, "プログラムからの通知が届く")
-    XCTAssertEqual(tab.reportedTitle, "pinned")
+    XCTAssertEqual(tab.terminalBody!.title, "pinned")
 
     PhysicalKey.a.type(into: try XCTUnwrap(wc.surfaceView(of: tab)))
 
     pumpMain(
-      until: { tab.reportedTitle == "given by key" },
-      "キー割り当てで付けたタイトルになる（タイトル: \(tab.reportedTitle)）")
+      until: { tab.terminalBody!.title == "given by key" },
+      "キー割り当てで付けたタイトルになる（タイトル: \(tab.terminalBody!.title)）")
   }
 
   func testATitleGivenByAKeyBindingIsReplacedByTheProgramsNextTitle() throws {
@@ -222,12 +222,14 @@ final class TabTerminalTests: OrbeTestCase {
     for (key, given) in [(PhysicalKey.a, "given to surface"), (.shiftA, "given to tab")] {
       key.type(into: try XCTUnwrap(wc.surfaceView(of: tab)))
       pumpMain(
-        until: { tab.reportedTitle == given }, "キー割り当てで \(given) になる（タイトル: \(tab.reportedTitle)）")
+        until: { tab.terminalBody!.title == given },
+        "キー割り当てで \(given) になる（タイトル: \(tab.terminalBody!.title)）")
 
       let next = "after \(given)"
       try run(#"printf '\033]2;\#(next)\007'"#, inTab: tabId, of: wc)
       pumpMain(
-        until: { tab.reportedTitle == next }, "プログラムの次のタイトルになる（タイトル: \(tab.reportedTitle)）")
+        until: { tab.terminalBody!.title == next },
+        "プログラムの次のタイトルになる（タイトル: \(tab.terminalBody!.title)）")
     }
   }
 

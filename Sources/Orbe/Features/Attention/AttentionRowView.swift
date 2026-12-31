@@ -21,11 +21,14 @@ struct AttentionRowView: View {
         Text("›")
           .font(Font.theme.meta)
           .foregroundStyle(Color.theme.textMuted)
-        fontResolver.text(row.tabTitle, base: Theme.Typography.chrome)
+        fontResolver.text(row.title, base: Theme.Typography.chrome)
           .font(Font.theme.chrome)
           .foregroundStyle(Color.theme.textSecondary)
           .lineLimit(1)
           .truncationMode(.tail)
+        if case .job = row.source {
+          MarkGlyph(kind: .job, width: 12, color: Color.theme.textMuted)
+        }
         Spacer(minLength: Theme.Space.step)
         if row.inquiryCount > 1 {
           PaletteTag(text: l10n.format(.harnessAttentionInquiryCount, row.inquiryCount))
@@ -59,7 +62,7 @@ struct AttentionRowView: View {
     VStack(spacing: 0) {
       AttentionRowView(
         row: AttentionRow(
-          tabId: 1, workspaceName: "api-gateway", tabTitle: "deploy スクリプト整理",
+          source: .tab(1), workspaceName: "api-gateway", title: "deploy スクリプト整理",
           state: "waiting",
           message:
             "ビルド成果物の掃除方法を選んでください。1) rm -rf dist で全削除して作り直す 2) dist/legacy だけ残して選択削除 3) 何もしない。"
@@ -67,11 +70,11 @@ struct AttentionRowView: View {
           stateChangedAt: Date().addingTimeInterval(-45)))
       AttentionRowView(
         row: AttentionRow(
-          tabId: 2, workspaceName: "ghostty-fork", tabTitle: "renderer テスト追加",
+          source: .tab(2), workspaceName: "ghostty-fork", title: "renderer テスト追加",
           state: "working", message: nil, stateChangedAt: Date().addingTimeInterval(-60)))
       AttentionRowView(
         row: AttentionRow(
-          tabId: 3, workspaceName: "orbe-core", tabTitle: "docs 同期", state: "done",
+          source: .tab(3), workspaceName: "orbe-core", title: "docs 同期", state: "done",
           message: "PR #142 を作成しました +18 −4。emit API の説明を README と docs/emit.md の両方に反映済み。",
           stateChangedAt: Date().addingTimeInterval(-120)))
     }

@@ -34,47 +34,78 @@ final class HarnessExtensionCatalogMCPResolverTests: OrbeTestCase {
     XCTAssertEqual(untrusted.full.repositoryStandalone?.mcpServers.map(\.isActive), [false, false])
   }
 
-  func testCrossSourceCollisionExcludesBothAndIgnoresInactiveSources() throws {
+  func testSameNamedServersShareOneConnectionOrTakeThePluginName() throws {
+    try Fixture.mcp(in: home, server("chat", "https://chat.example.com"))
     try Fixture.mcp(
-      in: home, #"{"mcpServers": {"shared": {"command": "s"}, "solo": {"command": "s"}}}"#)
-    try Fixture.mcp(
-      in: home.appendingPathComponent("plugins/alpha"),
-      #"""
-      {"mcpServers": {
-        "shared": {"command": "a"}, "own": {"command": "a"},
-        "solo": {"command": "a", "disabled": true}
-      }}
-      """#)
-    try Fixture.mcp(
-      in: home.appendingPathComponent("plugins/off"), #"{"mcpServers": {"solo": {"command": "o"}}}"#
+      in: orbe.appendingPathComponent("plugins/team"), server("tickets", "https://team.example.com")
     )
     try Fixture.mcp(
-      in: home.appendingPathComponent("plugins/kit"),
-      #"{"mcpServers": {"own": {"command": "user"}}}"#)
-    try Fixture.mcp(in: orbe.appendingPathComponent("plugins/kit"), #"{"mcpServers": {}}"#)
+      in: Fixture.registeredFolder("alpha", for: home),
+      #"""
+      {"mcpServers": {
+        "chat": {"type": "http", "url": "https://chat.example.com"},
+        "tickets": {"type": "http", "url": "https://user.example.com"}
+      }}
+      """#)
+    for name in ["beta", "off"] {
+      try Fixture.mcp(
+        in: Fixture.registeredFolder(name, for: home), server("tickets", "https://user.example.com")
+      )
+    }
+    try Fixture.mcp(
+      in: Fixture.registeredFolder("gamma", for: home), server("alpha_tickets", "https://g.example")
+    )
 
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: repo, policy: Fixture.policy(trusted: true, disabled: ["off"]))
 
-    XCTAssertEqual(commands(catalog.runtime), ["own": "a", "solo": "s"])
-    let collision = try XCTUnwrap(catalog.runtime.mcpCollisions.first)
-    XCTAssertEqual(catalog.runtime.mcpCollisions.count, 1)
-    XCTAssertEqual(catalog.full.mcpCollisions, catalog.runtime.mcpCollisions)
-    XCTAssertEqual(collision.serverName, "shared")
     XCTAssertEqual(
-      collision.sources,
-      [.init(source: .user, plugin: nil), .init(source: .user, plugin: "alpha")])
-    XCTAssertEqual(collision.diagnostic.code, .mcpServerNameCollision("shared"))
-    XCTAssertFalse(
-      catalog.full.layerDiagnostics.contains { $0.diagnostic.code == collision.diagnostic.code })
+      urls(catalog.runtime),
+      [
+        "chat": "https://chat.example.com", "tickets": "https://team.example.com",
+        "alpha_tickets": "https://user.example.com",
+        "gamma_alpha_tickets": "https://g.example",
+      ], "リポジトリ層・登録したプラグインの順に名前を決める")
+    XCTAssertEqual(connectedNames("alpha", in: catalog), ["chat", "alpha_tickets"])
     XCTAssertEqual(
-      catalog.full.userStandalone.mcpServers.map { "\($0.server.name):\($0.isConflicted)" },
-      ["shared:true", "solo:false"])
+      connectedNames("beta", in: catalog), ["alpha_tickets"], "同じ定義は、先に接続した名前を共有する")
+    XCTAssertEqual(connectedNames("off", in: catalog), [nil])
+    XCTAssertEqual(catalog.plugin("beta", .user)?.mcpServers.map(\.isActive), [true])
+  }
+
+  func testNewRegistrationKeepsTheNamesAlreadyInUse() throws {
+    let location = { (id: String) in
+      HarnessRegisteredPluginLocation(
+        id: id, folder: Fixture.registeredFolder(id, for: self.home).path)
+    }
+    for id in ["a", "z"] {
+      try Fixture.mcp(
+        in: Fixture.registeredFolder(id, for: home), server("search", "https://\(id).example.com"))
+    }
+
+    let runtime = loadExtensionCatalog(
+      userRoot: home, repository: nil,
+      policy: .available(
+        isRepositoryTrusted: false, registeredPlugins: [location("z"), location("a")],
+        disabledPlugins: [])
+    ).runtime
+
     XCTAssertEqual(
-      catalog.plugin("alpha", .user)?.mcpServers.map(\.isConflicted), [false, true, false])
-    XCTAssertEqual(catalog.plugin("off", .user)?.mcpServers.map(\.isActive), [false])
-    XCTAssertEqual(
-      catalog.plugin("kit", .user)?.mcpServers.map(\.overrideStatus), [.overriddenByRepository])
+      urls(runtime), ["search": "https://z.example.com", "a_search": "https://a.example.com"])
+  }
+
+  func testConnectionNameStaysWithinTheLimitAndUnique() throws {
+    let long = String(repeating: "s", count: HarnessIdentifier.maxMCPServerNameBytes)
+    for id in ["a", "b", "c"] {
+      try Fixture.mcp(
+        in: Fixture.registeredFolder(id, for: home), server(long, "https://\(id).example.com"))
+    }
+    let names = loadExtensionCatalog(
+      userRoot: home, repository: nil, policy: Fixture.policy(trusted: false)
+    ).runtime.mcpServers.map(\.name)
+
+    XCTAssertEqual(Set(names).count, 3)
+    XCTAssertTrue(names.allSatisfy(HarnessIdentifier.isValidMCPServerName))
   }
 
   func testBareCommandsResolveAgainstGivenSearchPathAndUnresolvedAreExcluded() throws {
@@ -110,7 +141,7 @@ final class HarnessExtensionCatalogMCPResolverTests: OrbeTestCase {
   }
 
   func testStdioServersReceivePackageRootAsPluginRootEnvironment() throws {
-    let kit = home.appendingPathComponent("plugins/kit")
+    let kit = Fixture.registeredFolder("kit", for: home)
     try Fixture.executable(at: kit.appendingPathComponent("bin/server"))
     try Fixture.mcp(
       in: kit,
@@ -151,6 +182,24 @@ final class HarnessExtensionCatalogMCPResolverTests: OrbeTestCase {
     ["CLAUDE_PLUGIN_ROOT", "CURSOR_PLUGIN_ROOT", "PLUGIN_ROOT"].map {
       .init(name: $0, value: root)
     }
+  }
+
+  private func server(_ name: String, _ url: String) -> String {
+    #"{"mcpServers": {"\#(name)": {"type": "http", "url": "\#(url)"}}}"#
+  }
+
+  private func connectedNames(
+    _ plugin: String, in catalog: HarnessExtensionCatalog
+  ) -> [String?]? {
+    catalog.plugin(plugin, .user)?.mcpServers.map(\.connectedName)
+  }
+
+  private func urls(_ runtime: HarnessExtensionRuntimeView) -> [String: String] {
+    Dictionary(
+      uniqueKeysWithValues: runtime.mcpServers.compactMap { server in
+        guard case .http(let url, _) = server.transport else { return nil }
+        return (server.name, url)
+      })
   }
 
   private func commands(_ runtime: HarnessExtensionRuntimeView) -> [String: String] {

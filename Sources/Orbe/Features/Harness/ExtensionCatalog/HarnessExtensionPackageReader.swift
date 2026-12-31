@@ -50,6 +50,16 @@ struct HarnessExtensionPackageReader {
 
   static func withUserRoot<T>(_ url: URL, _ body: (Self) -> T) -> Opened<T> {
     guard let path = validatedUserRootPath(url) else { return .failed(.unreadable) }
+    return withUserFolder(path, confinement: .followingLinks, body)
+  }
+
+  static func withRegisteredFolder<T>(_ path: String, _ body: (Self) -> T) -> Opened<T> {
+    withUserFolder(path, confinement: .strict, body)
+  }
+
+  private static func withUserFolder<T>(
+    _ path: String, confinement: Confinement, _ body: (Self) -> T
+  ) -> Opened<T> {
     switch HarnessFileConfinement.openFollowingDirectory(path: path) {
     case .absent:
       return .absent
@@ -59,7 +69,7 @@ struct HarnessExtensionPackageReader {
       defer { close(rootFd) }
       guard let resolved = canonicalResolvedPath(forFD: rootFd) else { return .failed(.unreadable) }
       return .opened(
-        body(Self(source: .user, confinement: .followingLinks, rootPath: resolved, fd: rootFd)))
+        body(Self(source: .user, confinement: confinement, rootPath: resolved, fd: rootFd)))
     }
   }
 
@@ -105,16 +115,6 @@ struct HarnessExtensionPackageReader {
   }
 
   func withSubdirectory<T>(_ name: String, _ body: (Self) -> T) -> Opened<T> {
-    withSubdirectory(name, confinement: confinement, body)
-  }
-
-  func withPluginRoot<T>(_ name: String, _ body: (Self) -> T) -> Opened<T> {
-    withSubdirectory(name, confinement: .strict, body)
-  }
-
-  private func withSubdirectory<T>(
-    _ name: String, confinement childConfinement: Confinement, _ body: (Self) -> T
-  ) -> Opened<T> {
     let outcome =
       switch confinement {
       case .strict: HarnessFileConfinement.openConfinedSubdirectory(parentFd: fd, name: name)
@@ -139,7 +139,7 @@ struct HarnessExtensionPackageReader {
         path = resolved
       }
       return .opened(
-        body(Self(source: source, confinement: childConfinement, rootPath: path, fd: childFd)))
+        body(Self(source: source, confinement: confinement, rootPath: path, fd: childFd)))
     }
   }
 

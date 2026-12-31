@@ -227,7 +227,7 @@ extension HarnessTabRestoreTests {
       return XCTFail("終了確定後は .dormant のまま再結合しない")
     }
     XCTAssertEqual(harnessTab.cwd, cachedDir, "cwd 収束しない")
-    XCTAssertEqual(harnessTab.reportedTitle, "", "タイトル読込しない")
+    XCTAssertNil(harnessTab.harnessBody?.conversationTitle, "タイトル読込しない")
     XCTAssertFalse(connectorCalled.get(), "再開接続を起動しない")
     XCTAssertNil(harnessTab.harnessBody?.resumeTask)
   }

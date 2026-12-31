@@ -23,13 +23,14 @@ extension SessionController {
   ) -> OpenedTab? {
     guard !isTerminatingHarness, workspaces.indices.contains(workspaceIndex) else { return nil }
     let initialCwd = cwd ?? store.baseDirectory(inWorkspaceAt: workspaceIndex)
-    let group = group(for: initialCwd, in: workspaces[workspaceIndex])
+    let ws = workspaces[workspaceIndex]
+    let group = group(for: initialCwd, in: ws)
     let id = tabIds.next()
     let tab = wire(
       WorkspaceTab(
         id: id, cwd: initialCwd, group: group, terminal: terminals.makeTerminal(for: id),
-        command: command, env: env, openedByJob: openedByJob,
-        resumeSpawn: resumeSpawn(in: workspaces[workspaceIndex])))
+        command: command, env: env, openedByJob: openedByJob, resumeSpawn: resumeSpawn(in: ws)),
+      in: ws)
     return place(tab, workspaceIndex: workspaceIndex, selection: selection)
   }
 
@@ -90,7 +91,8 @@ extension SessionController {
         WorkspaceTab(
           id: id, restoringTerminalCwd: state.cwd, agent: agent, openedByJob: openedByJob,
           explicitTitle: state.explicitTitle, group: group,
-          terminal: terminals.makeTerminal(for: id), resumeSpawn: resumeSpawn(in: workspace)))
+          terminal: terminals.makeTerminal(for: id), resumeSpawn: resumeSpawn(in: workspace)),
+        in: workspace)
     case .harness(let conversationId):
       return makeDormantHarnessTab(
         id: id, conversationId: conversationId, cwd: state.cwd,

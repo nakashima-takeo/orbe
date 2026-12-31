@@ -134,7 +134,6 @@ struct HarnessExtensionItemHeader: View {
   let name: String
   var detail: String?
   var isInvalid = false
-  var isConflicted = false
   var badges: [HarnessExtensionBadge] = []
   var isInactive = false
   @Environment(\.localization) private var l10n
@@ -156,9 +155,6 @@ struct HarnessExtensionItemHeader: View {
       ForEach(Array(badges.enumerated()), id: \.offset) { _, badge in
         HarnessExtensionPill(text: badge.text, tone: badge.tone)
       }
-      if isConflicted {
-        HarnessExtensionPill(text: l10n.string(.settingsHarnessExtCollisionBadge), tone: .danger)
-      }
       if isInvalid {
         HarnessExtensionPill(text: l10n.string(.settingsHarnessExtInvalidBadge), tone: .danger)
       }
@@ -175,7 +171,13 @@ struct HarnessExtensionMCPRow: View {
     VStack(alignment: .leading, spacing: Theme.Space.tick) {
       HarnessExtensionItemHeader(
         name: item.name.text, detail: item.transport, isInvalid: item.validity == .invalid,
-        isConflicted: item.isConflicted, badges: badges, isInactive: item.isInactive)
+        badges: badges, isInactive: item.isInactive)
+      if let connectedName = item.connectedName {
+        Text(l10n.format(.settingsHarnessExtMcpConnectedName, connectedName.text))
+          .font(Font.theme.meta)
+          .foregroundStyle(Color.theme.textMuted)
+          .fixedSize(horizontal: false, vertical: true)
+      }
       if let target = item.target {
         HarnessExtensionCodeText(text: target)
       }

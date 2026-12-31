@@ -23,6 +23,7 @@ final class Connection: Hashable {
   }
   private var pending: [PendingWait] = []
   private var waitGen = 0
+  private var tasks: [UUID: Task<Void, Never>] = [:]
 
   init(fd: Int32, server: ControlServer, queue: DispatchQueue) {
     self.fd = fd
@@ -52,6 +53,8 @@ final class Connection: Hashable {
     outBuffer.removeAll(keepingCapacity: false)
     outStart = 0
     pending.removeAll()
+    tasks.values.forEach { $0.cancel() }
+    tasks.removeAll()
   }
 
   private func disconnect() {
@@ -100,6 +103,17 @@ final class Connection: Hashable {
     case .failure(let err): msg["error"] = ["code": err.code, "message": err.message]
     }
     write(msg)
+  }
+
+  func answer(id: Any?, _ body: @escaping @MainActor () async -> Result<Any, ControlError>) {
+    let key = UUID()
+    tasks[key] = Task { @MainActor in
+      let result = await body()
+      self.queue.async {
+        self.tasks[key] = nil
+        self.respond(id: id, result: result)
+      }
+    }
   }
 
   func waitForEvent(id: Any?, purpose: WaitPurpose, after: Int?, timeoutMs: Int) {

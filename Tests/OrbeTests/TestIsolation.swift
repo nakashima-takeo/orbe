@@ -205,6 +205,11 @@ enum TestIsolation {
 
     AgentPluginInstaller.stablePluginDirOverride =
       dir.appendingPathComponent("agent-plugin", isDirectory: true)
+    let sessionTitles = dir.appendingPathComponent("agent-session-titles", isDirectory: true)
+    AgentSessionTitleReader.rootsOverride = AgentSessionTitleReader.Roots(
+      claudeProjectsDir: sessionTitles.appendingPathComponent("claude-projects", isDirectory: true),
+      codexSessionIndexURL: sessionTitles.appendingPathComponent("codex-session-index.jsonl"),
+      agyAnnotationsDir: sessionTitles.appendingPathComponent("agy-annotations", isDirectory: true))
 
     Config.userFileURLOverride = dir.appendingPathComponent("ghostty-user.conf")
 
@@ -239,6 +244,10 @@ enum TestIsolation {
       dir
       .appendingPathComponent("harness", isDirectory: true)
       .appendingPathComponent("adapters", isDirectory: true)
+    HarnessPluginPackage.rootOverride =
+      dir
+      .appendingPathComponent("harness", isDirectory: true)
+      .appendingPathComponent("plugins", isDirectory: true)
     HarnessAdapterHTTPTransportFactory.makeOverride = { BlockedHarnessAdapterHTTPTransport() }
     HarnessAdapterNPXRunnerFactory.makeOverride = { BlockedHarnessAdapterNPXRunner() }
     HarnessUsageProviderFactory.makeOverride = { BlockedHarnessUsageProvider() }

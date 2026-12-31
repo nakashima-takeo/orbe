@@ -29,7 +29,7 @@ final class TerminalTabTests: OrbeTestCase {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     var fired = 0
     tab.onEvent = { event in
-      if case .title = event { fired += 1 }
+      if case .titleChanged = event { fired += 1 }
     }
     tab.report(.title("vim"))
     tab.report(.title("vim"))
@@ -62,7 +62,7 @@ final class TerminalTabTests: OrbeTestCase {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     tab.report(.title("vim"))
     tab.explicitTitle = ""
-    XCTAssertEqual(tab.displayTitle(workspaceRoot: nil), "vim", "空の explicitTitle は無視し ② へ")
+    XCTAssertEqual(tab.displayTitle(workspaceRoot: nil), "vim", "空の explicitTitle は無視し ③ へ")
   }
 
   func testDisplayTitleIgnoresPwdFallbackTitle() {
@@ -71,7 +71,7 @@ final class TerminalTabTests: OrbeTestCase {
     tab.report(.title("/Users/me/proj/src/app"))
     XCTAssertEqual(
       tab.displayTitle(workspaceRoot: "/Users/me/proj"), "p/s/app",
-      "title == 報告された pwd（pwd フォールバック）は ② にせず ③ で圧縮")
+      "title == 報告された pwd（pwd フォールバック）は ③ にせず ④ で圧縮")
   }
 
   func testDisplayTitleIgnoresLaunchDirectoryTitleWhilePwdIsUnreported() {
@@ -86,7 +86,7 @@ final class TerminalTabTests: OrbeTestCase {
     tab.report(.title("vim"))
     XCTAssertEqual(
       tab.displayTitle(workspaceRoot: "/Users/me/proj"), "vim",
-      "title != 報告された pwd は本物のアプリタイトル → ②")
+      "title != 報告された pwd は本物のアプリタイトル → ③")
   }
 
   func testTabStateCarriesCwdSessionAndExplicitTitle() {

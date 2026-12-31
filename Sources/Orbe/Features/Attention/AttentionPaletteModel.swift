@@ -37,10 +37,10 @@ import SwiftUI
 
   func setRows(_ rows: [AttentionRow]) {
     let anchor =
-      self.rows.indices.contains(render.selected) ? self.rows[render.selected].tabId : nil
+      self.rows.indices.contains(render.selected) ? self.rows[render.selected].source : nil
     self.rows = rows
     rebuild()
-    if let anchor, let i = rows.firstIndex(where: { $0.tabId == anchor }) {
+    if let anchor, let i = rows.firstIndex(where: { $0.source == anchor }) {
       render.restoreSelection(i)
       return
     }
@@ -58,7 +58,7 @@ import SwiftUI
       ? [PaletteModel.RowItem(label: localization.string(.attentionEmpty), enabled: false)]
       : rows.map { row in
         PaletteModel.RowItem(
-          label: "\(row.workspaceName) › \(row.tabTitle)",
+          label: "\(row.workspaceName) › \(row.title)",
           customContent: AnyView(AttentionRowView(row: row)))
       }
   }

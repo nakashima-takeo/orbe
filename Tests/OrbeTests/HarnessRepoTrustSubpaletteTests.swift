@@ -228,7 +228,8 @@ final class HarnessRepoTrustSubpaletteTests: OrbeTestCase {
   func testUntrustedSameNamePluginShowsReplacesUser() throws {
     let env = try HarnessPluginsTestEnv.make { userRoot, orbe in
       try Fixture.write(
-        #"{"name": "kit"}"#, to: userRoot.appendingPathComponent("plugins/kit/plugin.json"))
+        #"{"name": "kit"}"#,
+        to: Fixture.registeredFolder("kit", for: userRoot).appendingPathComponent("plugin.json"))
       try Fixture.write(
         #"{"name": "kit"}"#, to: orbe.appendingPathComponent("plugins/kit/plugin.json"))
       try Fixture.write(
@@ -240,26 +241,6 @@ final class HarnessRepoTrustSubpaletteTests: OrbeTestCase {
     let replaces = Dictionary(
       uniqueKeysWithValues: model.plugins.items.map { ($0.name.text, $0.replacesUser) })
     XCTAssertEqual(replaces, ["kit": true, "lint": false])
-  }
-
-  func testUserLayerCollisionDoesNotMarkUntrustedRepositoryPlugin() throws {
-    let env = try HarnessPluginsTestEnv.make { userRoot, orbe in
-      for name in ["alpha", "beta"] {
-        try Fixture.mcp(
-          in: userRoot.appendingPathComponent("plugins/\(name)"),
-          #"{"mcpServers": {"search": {"command": "\#(name)"}}}"#)
-      }
-      try Fixture.mcp(
-        in: orbe.appendingPathComponent("plugins/remote"),
-        #"{"mcpServers": {"search": {"command": "remote"}}}"#)
-    }
-    defer { env.store.close() }
-    let model = try controller(env).model
-    XCTAssertEqual(model.state, .untrusted)
-    let card = try XCTUnwrap(model.plugins.items.first { $0.name.text == "remote" })
-    let servers = try XCTUnwrap(card.items).mcpServers.items
-    XCTAssertEqual(servers.map(\.name.text), ["search"])
-    XCTAssertEqual(servers.map(\.isConflicted), [false])
   }
 
   func testUnresolvedTargetRejectsTrustOperations() throws {

@@ -61,10 +61,10 @@ enum HarnessExtensionDiagnosticCode: Equatable, Sendable {
   case notExecutable
   case invalidMCPURL
   case invalidMCPHeaderName(String)
-  case mcpServerNameCollision(String)
   case unsupportedHookEvent(String)
   case invalidHookCommand
   case unsupportedPlaceholder(String)
+  case conflictingDefinitions
 }
 
 extension HarnessExtensionDiagnosticCode {
@@ -124,10 +124,10 @@ extension HarnessExtensionDiagnosticCode {
     case .notExecutable: "notExecutable"
     case .invalidMCPURL: "invalidMCPURL"
     case .invalidMCPHeaderName: "invalidMCPHeaderName"
-    case .mcpServerNameCollision: "mcpServerNameCollision"
     case .unsupportedHookEvent: "unsupportedHookEvent"
     case .invalidHookCommand: "invalidHookCommand"
     case .unsupportedPlaceholder: "unsupportedPlaceholder"
+    case .conflictingDefinitions: "conflictingDefinitions"
     }
   }
 }

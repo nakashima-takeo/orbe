@@ -5,6 +5,7 @@ extension SessionController {
     store.ensureHome(rootPath: HomeFolder.url.path) { ws in
       makeHomeTab(in: ws, group: group(for: HomeFolder.url.path, in: ws))
     }
+    if let homeIndex = store.homeIndex { syncLastEmittedTitles(in: workspaces[homeIndex]) }
     scheduleSave()
   }
 
@@ -38,6 +39,7 @@ extension SessionController {
 
   func setWorkspaceDir(_ index: Int, to path: String) {
     guard store.setWorkspaceDir(index, to: path) else { return }
+    for tab in workspaces[index].tabs { emitTitleIfChanged(of: tab) }
     notify(.chromeChanged)
     scheduleSave()
     onWorkspaceDirChanged?()

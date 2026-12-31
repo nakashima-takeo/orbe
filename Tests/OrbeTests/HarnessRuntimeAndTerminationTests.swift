@@ -198,8 +198,11 @@ extension HarnessRuntimeAndTerminationTests {
       "claude/versions/\(UUID().uuidString)", isDirectory: true)
     let stagingEntry = adaptersDir.appendingPathComponent(
       ".staging/claude-\(UUID().uuidString)", isDirectory: true)
-    try FileManager.default.createDirectory(at: staleGen, withIntermediateDirectories: true)
-    try FileManager.default.createDirectory(at: stagingEntry, withIntermediateDirectories: true)
+    let plugin = try XCTUnwrap(HarnessPluginPackage.root).appendingPathComponent(
+      "kit/\(String(repeating: "a", count: 40))/plugin", isDirectory: true)
+    for folder in [staleGen, stagingEntry, plugin] {
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
 
     do {
       let convBlocker = HarnessConversationStore.open(pruneOnOpen: false)
@@ -208,8 +211,12 @@ extension HarnessRuntimeAndTerminationTests {
       defer { runtime.finalizeForTermination() }
       XCTAssertFalse(runtime.conversationStore.isAvailable, "前提: 会話 DB ロック取得不可")
       XCTAssertNil(runtime.pruneUnusedAdaptersOnLaunch(), "会話 DB 不達時は起動時 prune しない")
-      XCTAssertTrue(FileManager.default.fileExists(atPath: staleGen.path))
-      XCTAssertTrue(FileManager.default.fileExists(atPath: stagingEntry.path))
+      runtime.pluginCoordinator.startMaintenance(updatesAutomatically: false)
+      nextTurn()
+      XCTAssertFalse(runtime.pluginCoordinator.hasPendingWork)
+      for folder in [staleGen, stagingEntry, plugin] {
+        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.path))
+      }
     }
 
     do {
@@ -219,16 +226,25 @@ extension HarnessRuntimeAndTerminationTests {
       defer { runtime.finalizeForTermination() }
       XCTAssertFalse(runtime.configStore.isAvailable, "前提: 設定 DB ロック取得不可")
       XCTAssertNil(runtime.pruneUnusedAdaptersOnLaunch(), "設定 DB 不達時は起動時 prune しない")
-      XCTAssertTrue(FileManager.default.fileExists(atPath: staleGen.path))
-      XCTAssertTrue(FileManager.default.fileExists(atPath: stagingEntry.path))
+      runtime.pluginCoordinator.startMaintenance(updatesAutomatically: false)
+      nextTurn()
+      XCTAssertFalse(runtime.pluginCoordinator.hasPendingWork)
+      for folder in [staleGen, stagingEntry, plugin] {
+        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.path))
+      }
     }
 
     let runtime = HarnessRuntime.open(for: .absentOrEmpty)
     defer { runtime.finalizeForTermination() }
     let task = try XCTUnwrap(runtime.pruneUnusedAdaptersOnLaunch())
     Support.awaitMainVoid { await task.value }
-    XCTAssertFalse(FileManager.default.fileExists(atPath: staleGen.path))
-    XCTAssertFalse(FileManager.default.fileExists(atPath: stagingEntry.path))
+    runtime.pluginCoordinator.startMaintenance(updatesAutomatically: false)
+    nextTurn()
+    XCTAssertTrue(runtime.pluginCoordinator.hasPendingWork, "DB が使えれば、同じ時点で回収を始めている")
+    pumpMain(until: { !runtime.pluginCoordinator.hasPendingWork }, "プラグインの回収の終わり")
+    for folder in [staleGen, stagingEntry, plugin] {
+      XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+    }
   }
 
   func testFinalizeForTerminationCancelsActiveAdapterManagerTasksSynchronously() throws {

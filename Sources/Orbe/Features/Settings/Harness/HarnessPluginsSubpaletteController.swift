@@ -12,6 +12,8 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
   enum Page: Equatable {
     case list
     case detail(String)
+    case registration
+    case selection
     case repositoryTrust(TrustReturn)
   }
 
@@ -19,6 +21,9 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
     case firstEnabled
     case list(HarnessPluginRows.ListRowKind)
     case detail(HarnessPluginRows.DetailRowKind)
+    case registration(HarnessPluginRows.RegistrationRowKind)
+    case selection(HarnessPluginRows.SelectionRowKind)
+    case firstSelectableItem
   }
 
   let context: HarnessSettingsContext
@@ -33,8 +38,13 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
   var pendingSelection: PendingSelection? = .firstEnabled
   var listRows: [HarnessPluginRows.ListRowKind] = []
   var detailRows: [HarnessPluginRows.DetailRowKind] = []
-  private var lastRenderedDetail: String?
+  var registrationRows: [HarnessPluginRows.RegistrationRowKind] = []
+  var selectionRows: [HarnessPluginRows.SelectionRowKind] = []
+  var registration = HarnessPluginRegistrationState()
+  private(set) var shownUpdate: HarnessPluginProgress?
+  var lastRenderedDetail: String?
   private var lastDetailBannerSignature: [String] = []
+  private var lastRenderedListError: String?
   private var listener: UUID?
 
   init(
@@ -47,6 +57,7 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
     (config, catalog) = summary.loadNow()
     groups = HarnessPluginGroup.groups(from: catalog.full)
     listener = summary.addListener { [weak self] kind in self?.handleExternalChange(kind) }
+    observeCoordinator()
   }
 
   var trustActions: HarnessRepositoryTrustActions {
@@ -65,16 +76,26 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
   }
 
   private func renderPage(into palette: PaletteModel) -> Int? {
-    if page != .list || pendingClearQuery {
-      pendingClearQuery = false
+    switch page {
+    case .list, .selection:
+      if pendingClearQuery { palette.query = "" }
+    case .registration:
+      if pendingClearQuery { palette.query = registration.text }
+      registration.text = palette.query
+    case .detail, .repositoryTrust:
       palette.query = ""
     }
+    pendingClearQuery = false
     palette.clearScrollEdgeRequest()
     switch page {
     case .list:
       return renderList(into: palette)
     case .detail(let name):
       return renderDetail(name: name, into: palette)
+    case .registration:
+      return renderRegistration(into: palette)
+    case .selection:
+      return renderSelection(into: palette)
     case .repositoryTrust:
       renderRepositoryTrust(into: palette)
       return nil
@@ -82,6 +103,7 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
   }
 
   private func renderList(into palette: PaletteModel) -> Int? {
+    showUnseenRegistrationFailures()
     let l10n = host.localization
     lastRenderedDetail = nil
     palette.fieldVisible = true
@@ -93,13 +115,18 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
     palette.caption = ""
     palette.customBody = nil
     palette.customBodyFocusesCard = false
-    palette.hint = l10n.string(.settingsHarnessPluginsListHint)
+    palette.hint = l10n.string(.settingsSubHintOpen)
     let built = HarnessPluginRows.buildList(
       HarnessPluginRows.ListInput(
         groups: groups, query: palette.query, view: catalog.full, config: config,
-        workspaceId: context.workspaceId, errorMessage: errorMessage, l10n: l10n))
+        workspaceId: context.workspaceId, errorMessage: errorMessage,
+        canRegister: context.pluginCoordinator.canChangeRegistrations, l10n: l10n))
     listRows = built.kinds
     palette.rows = built.items
+    if errorMessage != nil, errorMessage != lastRenderedListError {
+      palette.requestScrollEdge(.top)
+    }
+    lastRenderedListError = errorMessage
     return takeSelection(kinds: built.kinds, items: built.items) { pending in
       if case .list(let kind) = pending { return kind }
       return nil
@@ -109,6 +136,10 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
   private func renderDetail(name: String, into palette: PaletteModel) -> Int? {
     guard let group = group(named: name) else { return nil }
     let l10n = host.localization
+    let coordinator = context.pluginCoordinator
+    let registered = registeredPlugin(name)
+    let changeable = group.replacesUser ? nil : registered
+    shownUpdate = coordinator.manualUpdates[name]?.progress
     palette.fieldVisible = false
     palette.fieldIsFilter = false
     palette.placeholder = ""
@@ -121,14 +152,18 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
       HarnessPluginRows.DetailInput(
         group: group, config: config, workspaceId: context.workspaceId,
         workspaceName: context.workspaceName, hasTarget: context.repositoryTarget != nil,
+        registered: changeable, canChangeRegistration: coordinator.canChangeRegistrations,
+        lastCheck: coordinator.lastChecks[name], updateProgress: shownUpdate,
         errorMessage: errorMessage, l10n: l10n))
     detailRows = built.kinds
     palette.rows = built.items
     palette.customBodyFocusesCard = built.items.isEmpty
     palette.hint = l10n.string(
-      built.items.contains(where: \.enabled)
-        ? .settingsHarnessPluginDetailHint : .settingsHarnessPluginDetailHintBack)
-    let info = HarnessPluginDetailInfoModel(group: group, view: catalog.full, l10n: l10n)
+      !built.items.contains(where: \.enabled)
+        ? .settingsHarnessPluginDetailHintBack
+        : changeable == nil
+          ? .settingsHarnessPluginDetailHint : .settingsHarnessPluginDetailHintSource)
+    let info = HarnessPluginDetailInfoModel(group: group, registered: registered, l10n: l10n)
     let copy = context.copyToClipboard
     palette.customBody = AnyView(
       HarnessPluginDetailInfoView(model: info, onCopyRaw: { copy($0) }))
@@ -160,7 +195,7 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
       onRevoke: { [weak self] in self?.revokeRepository() })
   }
 
-  private func takeSelection<Kind: Equatable>(
+  func takeSelection<Kind: Equatable>(
     kinds: [Kind], items: [PaletteModel.RowItem], match: (PendingSelection) -> Kind?
   ) -> Int? {
     guard let pending = pendingSelection else { return nil }
@@ -171,9 +206,12 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
     return items.firstIndex(where: \.enabled)
   }
 
-  func show(_ next: Page, selecting selection: PendingSelection = .firstEnabled) {
+  func show(
+    _ next: Page, selecting selection: PendingSelection = .firstEnabled, error: String? = nil
+  ) {
     page = next
-    errorMessage = nil
+    errorMessage = error
+    lastRenderedListError = nil
     pendingClearQuery = true
     pendingSelection = selection
     host.requestRebuild(refocus: true)
@@ -227,12 +265,41 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
 
   private func handleExternalChange(_ kind: HarnessConfigChangeKind) {
     switch kind {
-    case .databaseFault, .trust, .pluginEnablement:
+    case .databaseFault, .trust, .pluginEnablement, .pluginRegistration:
       reload()
-      host.requestRebuild(refocus: false)
+      rebuildKeepingSelection()
     case .fallbackPriorities, .fallbackPriorityNotes, .reservedPools, .manualSelection,
       .defaultEfforts:
       break
+    }
+  }
+
+  func rebuildKeepingSelection() {
+    pendingSelection = pendingSelection ?? currentSelection
+    host.requestRebuild(refocus: false)
+  }
+
+  private func observeCoordinator() {
+    withObservationTracking {
+      _ = context.pluginCoordinator.unseenRegistrationFailures
+      _ = context.pluginCoordinator.lastChecks
+      _ = context.pluginCoordinator.manualUpdates
+    } onChange: { [weak self] in
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated {
+          guard let self, self.listener != nil else { return }
+          if self.showsCoordinatorState { self.rebuildKeepingSelection() }
+          self.observeCoordinator()
+        }
+      }
+    }
+  }
+
+  private var showsCoordinatorState: Bool {
+    switch page {
+    case .list: !context.pluginCoordinator.unseenRegistrationFailures.isEmpty
+    case .detail: true
+    case .registration, .selection, .repositoryTrust: false
     }
   }
 
@@ -245,6 +312,7 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
   }
 
   func willLeave() {
+    leaveRegistration()
     guard let listener else { return }
     summary.removeListener(listener)
     self.listener = nil

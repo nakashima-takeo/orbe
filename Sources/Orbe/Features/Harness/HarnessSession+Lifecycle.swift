@@ -67,6 +67,7 @@ extension HarnessSession {
     let approvalPolicy: HarnessApprovalPolicy
     let approvalPolicyRevision: UInt64
     let excludedMCPServers: [HarnessExcludedMCPServer]
+    let mcpConnectionNames: HarnessMCPConnectionNames
   }
 
   struct EstablishedConnection {
@@ -198,7 +199,7 @@ extension HarnessSession {
     return PreparedConnection(
       server: server, options: options,
       approvalPolicy: approvalPolicy, approvalPolicyRevision: approvalPolicyRevision,
-      excludedMCPServers: mcp.excluded
+      excludedMCPServers: mcp.excluded, mcpConnectionNames: mcp.connectionNames
     )
   }
 
@@ -213,7 +214,7 @@ extension HarnessSession {
       searchPATH: command.environment?["PATH"])
     return HarnessResolvedMCPServers(
       servers: [harnessServer.mcpServerSpec] + [control].compactMap { $0 } + external.servers,
-      excluded: external.excluded)
+      excluded: external.excluded, connectionNames: external.connectionNames)
   }
 
   func resolveAgentForConnect(
@@ -263,6 +264,7 @@ extension HarnessSession {
   ) {
     initialAgentDefinition = nil
     connection = conn
+    mcpConnectionNames = prepared.mcpConnectionNames
     agentSessionId = conn.sessionId
     let choice = conn.modelChoice()
     latestModelChoice = choice

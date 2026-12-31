@@ -19,6 +19,7 @@ struct HarnessDelivery: Codable, Equatable, Sendable {
   let shown: String
   let text: String
   var escapesCommands = false
+  var plugin: HarnessPluginContext?
 
   private enum CodingKeys: String, CodingKey { case kind, summary, shown, text }
 }

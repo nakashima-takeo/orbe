@@ -3,6 +3,9 @@ import AppKit
 extension WindowController {
   func wireSession() {
     session.onChange = { [weak self] in self?.receive($0) }
+    session.losesUnsavedDocuments = { [weak self] tab in
+      self.map { !$0.documentsLost(byClosing: tab).isEmpty } ?? false
+    }
     agentLauncher.onDetect = { [weak self] in self?.agentDetectionDidFinish($0) }
   }
 
@@ -50,8 +53,8 @@ extension WindowController {
 
   private func show(_ event: TabEvent, of tab: WorkspaceTab) {
     switch event {
-    case .agentState, .needsAttention, .closeRequested, .connectionChanged: break
-    case .agentChanged, .title, .pwd, .identity: refreshChrome()
+    case .agentState, .needsAttention, .hookReported, .closeRequested, .connectionChanged: break
+    case .agentChanged, .titleChanged, .pwd, .identity: refreshChrome()
     case .terminalStatusChanged: showTerminalStatus(of: tab)
     case .cwdSynced: releaseFacesOfRemovedGroups()
     }

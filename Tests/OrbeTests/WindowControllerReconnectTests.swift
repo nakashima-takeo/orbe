@@ -98,7 +98,7 @@ final class WindowControllerReconnectTests: OrbeTestCase {
 
     let tabs = [1, job].map(wc.session.controlResolveTab)
     XCTAssertEqual(tabs.map { $0?.terminalBody?.agentSlot }, slots)
-    XCTAssertEqual(tabs.map { $0?.reportedTitle }, ["title 1", "title \(job)"])
+    XCTAssertEqual(tabs.map { $0?.terminalBody?.title }, ["title 1", "title \(job)"])
     XCTAssertEqual(tabs.map { $0?.cwd }, ["/private/tmp", "/private/tmp"])
     XCTAssertEqual(tabs.map { $0?.activated }, [true, true])
     XCTAssertEqual(tabs[0]?.explicitTitle, "名前")

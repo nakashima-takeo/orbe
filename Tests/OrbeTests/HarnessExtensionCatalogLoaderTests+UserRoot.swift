@@ -42,16 +42,22 @@ extension HarnessExtensionCatalogLoaderTests {
     }
   }
 
-  func testInvalidUserRootFailsOnlyUserLayerAndKeepsTrustedRepositoryLayer() throws {
+  func testInvalidUserRootKeepsRegisteredPluginsAndTrustedRepositoryLayer() throws {
     let repo = TestScratch.caseDir.appendingPathComponent("repo")
     try Fixture.skill(in: repo.appendingPathComponent(".orbe"), "keep")
+    let kit = TestScratch.caseDir.appendingPathComponent("kit")
+    try Fixture.skill(in: kit, "review")
 
     for userRoot in [
       try XCTUnwrap(URL(string: "https://example.com/home")),
       URL(fileURLWithPath: TestScratch.caseDir.path + "/home\0x"),
     ] {
       let catalog = loadExtensionCatalog(
-        userRoot: userRoot, repository: repo, policy: Fixture.policy(trusted: true))
+        userRoot: userRoot, repository: repo,
+        policy: .available(
+          isRepositoryTrusted: true,
+          registeredPlugins: [HarnessRegisteredPluginLocation(id: "kit", folder: kit.path)],
+          disabledPlugins: []))
 
       XCTAssertTrue(catalog.runtime.userRuntimeIncomplete, "\(userRoot)")
       XCTAssertEqual(
@@ -59,7 +65,8 @@ extension HarnessExtensionCatalogLoaderTests {
           "\($0.section):\($0.diagnostic.code)"
         },
         ["root:unreadable"], "\(userRoot)")
-      XCTAssertEqual(catalog.runtime.skills.map(\.name.rawValue), ["keep"], "\(userRoot)")
+      XCTAssertEqual(
+        catalog.runtime.skills.map(\.name.rawValue).sorted(), ["keep", "kit:review"], "\(userRoot)")
       XCTAssertFalse(catalog.runtime.repositoryRuntimeIncomplete, "\(userRoot)")
     }
   }

@@ -11,23 +11,27 @@ final class TabEventEmitTests: OrbeTestCase {
     super.tearDown()
   }
 
-  private func armWait(id: Int, kind: String, tabId: Int) -> ControlWire {
+  func armWait(id: Int, kind: String, tabId: Int) -> ControlWire {
+    armWait(id: id, kinds: [kind], tabId: tabId)
+  }
+
+  func armWait(id: Int, kinds: [String], tabId: Int?) -> ControlWire {
     let w = wire ?? ControlWire(target: nil)
     wire = w
-    w.send([
-      "jsonrpc": "2.0", "id": id, "method": "wait_for_event",
-      "params": ["kinds": [kind], "tabId": tabId],
-    ])
+    var params: [String: Any] = ["kinds": kinds]
+    if let tabId { params["tabId"] = tabId }
+    w.send(["jsonrpc": "2.0", "id": id, "method": "wait_for_event", "params": params])
     w.barrier()
     return w
   }
 
-  private func event(_ response: [String: Any]?) -> [String: Any]? {
+  func event(_ response: [String: Any]?) -> [String: Any]? {
     (response?["result"] as? [String: Any])?["event"] as? [String: Any]
   }
 
   func testTitleChangeEmitsTitleOnlyOnRealChange() throws {
-    let tab = WorkspaceTab.alone(cwd: "/tmp").emitsToControlAPI()
+    let session = try startWithBackgroundWorkspace()
+    let tab = try XCTUnwrap(session.workspaces[1].tabs.first)
     let w = armWait(id: 1, kind: "title", tabId: tab.id)
 
     tab.report(.title("vim"))

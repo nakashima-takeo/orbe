@@ -5,7 +5,23 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/build/Orbe.app"
 
-# release-app.sh が release を明示した場合だけ本番の識別子を使う。
+usage() {
+  echo "使い方: $(basename "$0") [-c debug|release]" >&2
+  exit 2
+}
+
+CONFIG="debug"
+if [ $# -gt 0 ]; then
+  [ $# -eq 2 ] && [ "$1" = "-c" ] || usage
+  CONFIG="$2"
+fi
+case "$CONFIG" in
+  debug | release) ;;
+  *) usage ;;
+esac
+BUILD_DIR="$ROOT/.build/$CONFIG"
+
+# `ORBE_CHANNEL=release`（`release-app.sh` だけが指定する）のときだけ本番の識別子を使う。
 # アプリ本体とプラグインのチャネルが一致するよう、ここで一度だけ解決する。
 if [ "${ORBE_CHANNEL:-}" = "release" ]; then
   CHANNEL="release"
@@ -15,14 +31,14 @@ else
   APP_NAME="Orbe Dev"
 fi
 
-echo "==> swift build -c release"
+echo "==> swift build -c $CONFIG"
 # release チャネルだけが -DORBE_RELEASE を焼く（読むのは `OrbePaths.channel` だけ）。
 # release 側をオプトインにするのは、素の `swift build`（scripts/orbe-mcp.sh が叩く）が
 # フラグ差分で再コンパイルしても dev のままになるようにするため。dev をオプトインにすると、そこで
 # .build/release のバイナリが静かに本番 identity へ落ちる。
 REL_DEFINE=()
 [ "$CHANNEL" = "release" ] && REL_DEFINE=(-Xswiftc -DORBE_RELEASE)
-swift build -c release ${REL_DEFINE[@]+"${REL_DEFINE[@]}"} --package-path "$ROOT"
+swift build -c "$CONFIG" ${REL_DEFINE[@]+"${REL_DEFINE[@]}"} --package-path "$ROOT"
 # GhosttyKit の zip（xcframework と、.app へ同梱する share・フォント）を SwiftPM が展開した先。root package の
 # identity はディレクトリ名を小文字にしたもので、上の --package-path に渡した $ROOT から決まる。
 GHOSTTYKIT="$ROOT/.build/artifacts/$(basename "$ROOT" | tr '[:upper:]' '[:lower:]')/GhosttyKit"
@@ -33,11 +49,11 @@ done
 echo "==> バンドル生成: $APP"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$ROOT/.build/release/Orbe" "$APP/Contents/MacOS/Orbe"
+cp "$BUILD_DIR/Orbe" "$APP/Contents/MacOS/Orbe"
 mkdir -p "$APP/Contents/Resources/bin"
-cp "$ROOT/.build/release/orbe-report" "$APP/Contents/Resources/bin/orbe-report"  # エージェント hook が env パスで指す状態報告 CLI（署名対象）
-cp "$ROOT/.build/release/orbe-cli" "$APP/Contents/Resources/bin/orb"  # Orbe 構成 CLI（bare `orb` へ改名・タブの PATH で解決・署名対象）
-cp "$ROOT/.build/release/orbe-mcp" "$APP/Contents/Resources/bin/orbe-mcp"  # MCP ブリッジ（プラグインの MCP シムが env パスで指す・署名対象）
+cp "$BUILD_DIR/orbe-report" "$APP/Contents/Resources/bin/orbe-report"  # エージェント hook が env パスで指す状態報告 CLI（署名対象）
+cp "$BUILD_DIR/orbe-cli" "$APP/Contents/Resources/bin/orb"  # Orbe 構成 CLI（bare `orb` へ改名・タブの PATH で解決・署名対象）
+cp "$BUILD_DIR/orbe-mcp" "$APP/Contents/Resources/bin/orbe-mcp"  # MCP ブリッジ（プラグインの MCP シムが env パスで指す・署名対象）
 cp "$ROOT/app/Info.plist" "$APP/Contents/Info.plist"
 # identity は app/Info.plist が SSOT（＝release の値）。dev チャネルのときだけ導出値で上書きし、
 # 別アプリとして共存させる。CFBundleExecutable は Orbe のまま（実行体名を変えるとバイナリ配置と
@@ -58,8 +74,9 @@ cp -R "$SPARKLE_FW" "$APP/Contents/Frameworks/Sparkle.framework"
 if ! otool -l "$APP/Contents/MacOS/Orbe" | grep -q "@executable_path/../Frameworks"; then
   install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP/Contents/MacOS/Orbe"
 fi
-# git 短縮 SHA を build-id として刻む（検証インスタンスが鮮度を名乗るため。dirty なら +）。
+# git 短縮 SHA を build-id として刻む（検証インスタンスでビルドの鮮度と構成を見分けるため。debug なら -debug、dirty なら + を続ける）。
 BUILD_ID="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+[ "$CONFIG" = "release" ] || BUILD_ID="$BUILD_ID-$CONFIG"
 git -C "$ROOT" diff --quiet 2>/dev/null || BUILD_ID="$BUILD_ID+"
 /usr/libexec/PlistBuddy -c "Add :OrbeBuildID string $BUILD_ID" "$APP/Contents/Info.plist"
 # macOS が許可の理由の文を OS の言語で読むため、日英の InfoPlist.strings を同梱して構文を検証する。
@@ -91,18 +108,18 @@ cp -R "$ROOT/licenses" "$APP/Contents/Resources/licenses"  # 第三者ライセ�
 # tree-sitter の queries（色付けの規則）。SwiftPM が文法ごとに資源バンドルへ写したものを Resources 直下へ並べ、
 # `LanguageRegistry` が `BundledResources.root` 直下から解く。16 個（文法 14 パッケージ・TypeScript と
 # Markdown は 2 つずつ）揃わなければ色の無いエディターが黙って出荷されるので、ここで落とす。
-cp -R "$ROOT"/.build/release/TreeSitter*.bundle "$APP/Contents/Resources/"
+cp -R "$BUILD_DIR"/TreeSitter*.bundle "$APP/Contents/Resources/"
 QUERY_BUNDLES="$(find "$APP/Contents/Resources" -maxdepth 1 -name 'TreeSitter*.bundle' | wc -l | tr -d ' ')"
 if [ "$QUERY_BUNDLES" != "16" ]; then
-  echo "エラー: tree-sitter の queries バンドルが 16 個でない ($QUERY_BUNDLES)。swift build -c release が全文法を焼いたか確認せよ" >&2
+  echo "エラー: tree-sitter の queries バンドルが 16 個でない ($QUERY_BUNDLES)。swift build -c $CONFIG が全文法を焼いたか確認せよ" >&2
   exit 1
 fi
 # 上流の代わりに持つ queries（queries/<文法>/<ファイル>）は Orbe 自身の資源バンドル。無ければ色が黙って欠けたまま
 # 出荷されるので、ここで落とす。
-cp -R "$ROOT/.build/release/Orbe_OrbeEditorCore.bundle" "$APP/Contents/Resources/"
+cp -R "$BUILD_DIR/Orbe_OrbeEditorCore.bundle" "$APP/Contents/Resources/"
 ORBE_QUERIES="$(find "$APP/Contents/Resources/Orbe_OrbeEditorCore.bundle" -path '*/queries/*.scm' | wc -l | tr -d ' ')"
 if [ "$ORBE_QUERIES" != "1" ]; then
-  echo "エラー: Orbe の queries が 1 個でない ($ORBE_QUERIES)。swift build -c release が Orbe_OrbeEditorCore.bundle を焼いたか確認せよ" >&2
+  echo "エラー: Orbe の queries が 1 個でない ($ORBE_QUERIES)。swift build -c $CONFIG が Orbe_OrbeEditorCore.bundle を焼いたか確認せよ" >&2
   exit 1
 fi
 # アプリアイコン: Icon Composer の app/Orbe.icon を actool でコンパイルし、
@@ -143,7 +160,7 @@ xcrun actool "$ICON_SRC" \
 # ID・表示名・版は、チャネルの上書きが済んだ Orbe の Info.plist から導く。
 HOST="$APP/Contents/Helpers/OrbeTerminalHost.app"
 mkdir -p "$HOST/Contents/MacOS" "$HOST/Contents/Resources"
-cp "$ROOT/.build/release/orbe-terminal-host" "$HOST/Contents/MacOS/orbe-terminal-host"
+cp "$BUILD_DIR/orbe-terminal-host" "$HOST/Contents/MacOS/orbe-terminal-host"
 cp "$ROOT/app/terminal-host/Info.plist" "$HOST/Contents/Info.plist"
 derive_host_info() {
   local key="$1" suffix="${2:-}" value
@@ -158,7 +175,7 @@ derive_host_info CFBundleVersion
 derive_host_info LSMinimumSystemVersion
 copy_info_strings "$ROOT/app/terminal-host" "$HOST/Contents/Resources"
 cp "$APP/Contents/Resources/Orbe.icns" "$HOST/Contents/Resources/Orbe.icns"  # 許可の画面に出る
-cp "$ROOT/.build/release/orbe-terminal-host-launcher" "$APP/Contents/Helpers/orbe-terminal-host-launcher"  # Orbe が端末ホストを起動するときに実行する（署名対象）
+cp "$BUILD_DIR/orbe-terminal-host-launcher" "$APP/Contents/Helpers/orbe-terminal-host-launcher"  # Orbe が端末ホストを起動するときに実行する（署名対象）
 cp -R "$GHOSTTYKIT/share/ghostty" "$APP/Contents/Resources/ghostty"
 # themes は ghostty stock を同梱せず Orbe 自前の 2枚のみ（テーマは Auto/Dark/Light の外観スイッチで、
 # 端末色はこのペアに固定。ghostty の named theme 解決はこのディレクトリを見るため 2 枚は必須）。

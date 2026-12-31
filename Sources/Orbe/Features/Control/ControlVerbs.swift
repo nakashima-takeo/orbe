@@ -6,11 +6,15 @@ struct ControlVerb {
   >
   typealias ConnectionHandler = (ControlServer) -> (Any?, ControlParams, Connection) -> Void
   typealias SilentHandler = (ControlScreen, ControlParams) -> Void
+  typealias TaskHandler =
+    @MainActor (ControlTarget, ControlParams) async throws(ControlError) ->
+    Result<Any, ControlError>
   typealias JobsHandler = @MainActor (JobRunner, ControlParams) throws -> [String: Any]
 
   enum Reply {
     case session(Handler<ControlTarget>)
     case screen(Handler<ControlScreen>)
+    case task(TaskHandler)
     case connection(ConnectionHandler)
     case jobs(missing: String, JobsHandler)
     case silent(SilentHandler)
@@ -28,9 +32,10 @@ struct ControlVerb {
 }
 
 extension ControlServer {
-  static let verbs = [jobDefinitionVerbs, jobRunVerbs].reduce(coreVerbs) { verbs, more in
-    verbs.merging(more) { _, _ in preconditionFailure("動詞が 2 つの表にある") }
-  }
+  static let verbs = [harnessPluginRegistrationVerbs, jobDefinitionVerbs, jobRunVerbs]
+    .reduce(coreVerbs) { verbs, more in
+      verbs.merging(more) { _, _ in preconditionFailure("動詞が 2 つの表にある") }
+    }
 
   private static let coreVerbs: [String: ControlVerb] = [
     "list_workspaces": ControlVerb(.session(listWorkspaces)),
