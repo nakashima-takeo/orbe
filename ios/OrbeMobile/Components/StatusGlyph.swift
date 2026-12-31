@@ -40,9 +40,8 @@ struct StatusGlyph: View {
       }
     case .idle:
       ZStack {
-        ForEach(Self.sleep.indices, id: \.self) { index in
-          scaled(Self.sleep[index].path)
-            .stroke(Palette.idle, style: line(Self.sleep[index].width))
+        ForEach(Self.sleep.enumerated(), id: \.offset) { _, letter in
+          scaled(letter.path).stroke(Palette.idle, style: line(letter.width))
         }
       }
     }

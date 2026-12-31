@@ -54,22 +54,26 @@ struct QuestionsView: View {
   }
 
   private var tabs: some View {
-    ScrollViewReader { proxy in
+    let tabs = draft.questions.enumerated().map { index, question in
+      QuestionTab(
+        index: index, title: question.header, isCurrent: index == draft.index,
+        isAnswered: draft.isAnswered(at: index))
+    }
+    return ScrollViewReader { proxy in
       ScrollView(.horizontal) {
         HStack(spacing: 20) {
-          ForEach(draft.questions.indices, id: \.self) { index in
-            let isCurrent = index == draft.index
+          ForEach(tabs, id: \.index) { tab in
             Button {
-              state.move(&draft, to: index, for: request)
+              state.move(&draft, to: tab.index, for: request)
             } label: {
-              UnderlinedTab(title: draft.questions[index].header, isSelected: isCurrent) {
-                if draft.isAnswered(at: index) {
+              UnderlinedTab(title: tab.title, isSelected: tab.isCurrent) {
+                if tab.isAnswered {
                   Icon(.check, size: 16, color: Palette.accentBright, label: "回答済み")
                 }
               }
             }
             .buttonStyle(RowButtonStyle())
-            .accessibilityAddTraits(isCurrent ? .isSelected : [])
+            .accessibilityAddTraits(tab.isCurrent ? .isSelected : [])
           }
         }
       }
@@ -111,22 +115,28 @@ struct QuestionsView: View {
   }
 }
 
+private struct QuestionTab {
+  let index: Int
+  let title: String
+  let isCurrent: Bool
+  let isAnswered: Bool
+}
+
 private struct QuestionText: View {
   let text: String
 
   var body: some View {
     let paragraphs = text.split(separator: /\n\s*\n/).map(String.init)
     VStack(alignment: .leading, spacing: 9) {
-      ForEach(paragraphs.indices, id: \.self) { index in
-        if index == paragraphs.count - 1 {
-          Text(paragraphs[index])
-            .textStyle(17, line: 25, weight: .semibold)
-            .padding(.top, index == 0 ? 0 : 5)
-        } else {
-          Text(paragraphs[index])
-            .textStyle(15, line: 23)
-            .foregroundStyle(Palette.textSecondary)
-        }
+      ForEach(paragraphs.dropLast().enumerated(), id: \.offset) { _, paragraph in
+        Text(paragraph)
+          .textStyle(15, line: 23)
+          .foregroundStyle(Palette.textSecondary)
+      }
+      if let question = paragraphs.last {
+        Text(question)
+          .textStyle(17, line: 25, weight: .semibold)
+          .padding(.top, paragraphs.count == 1 ? 0 : 5)
       }
     }
   }
@@ -142,8 +152,7 @@ private struct QuestionOptions: View {
   var body: some View {
     let question = draft.current
     VStack(spacing: 6) {
-      ForEach(question.options.indices, id: \.self) { index in
-        let option = question.options[index]
+      ForEach(question.options.enumerated(), id: \.element.id) { index, option in
         QuestionOptionRow(
           mark: "\(index + 1)", label: option.label, description: option.description,
           isSelected: draft.isPicked(.option(option.id))

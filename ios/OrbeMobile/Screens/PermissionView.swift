@@ -10,8 +10,8 @@ struct PermissionView: View {
         .accessibilityAddTraits(.isHeader)
       if let folder = permission.folder { FolderLine(folder: folder) }
       if let title = permission.visibleTitle { MaterialText(text: title) }
-      ForEach(permission.materials.indices, id: \.self) { index in
-        switch permission.materials[index] {
+      ForEach(permission.materials.enumerated(), id: \.offset) { _, material in
+        switch material {
         case .command(let excerpt): CommandBox(command: excerpt.text.markingBlankLines)
         case .text(let excerpt): MaterialText(text: excerpt.text)
         case .arguments(let excerpt):
