@@ -2,6 +2,7 @@ included:
   - Sources
   - Packages
   - Tests
+  - ios
 excluded:
   - vendor
   - build
