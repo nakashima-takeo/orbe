@@ -100,6 +100,13 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
     self.recoveryWait = recoveryWait
   }
 
+  func rewound(to settings: HarnessRewindSettings) -> Self {
+    Self(
+      id: id, seq: seq, kind: settings.kind, parentId: parentId, agent: agent,
+      agentSource: agentSource, model: settings.model, effort: settings.effort?.value, state: state,
+      recoveryWait: recoveryWait)
+  }
+
   init(live snapshot: HarnessSessionSnapshot) {
     self.init(
       id: snapshot.id,
@@ -252,6 +259,17 @@ struct HarnessStreamItem: Identifiable, Equatable {
   static func userTurnText(skill: String?, text: String) -> String {
     [skill, text.isEmpty ? nil : text].compactMap(\.self).joined(separator: " ")
   }
+
+  static func splitSkillTurn(_ input: String) -> (
+    tag: Substring.UnicodeScalarView, body: Substring.UnicodeScalarView
+  )? {
+    let whitespace = CharacterSet.whitespacesAndNewlines
+    let command = input.unicodeScalars.drop(while: whitespace.contains)
+    guard command.first == "/" else { return nil }
+    let tag = command.prefix { !whitespace.contains($0) }
+    let body = command[tag.endIndex...].drop(while: whitespace.contains)
+    return (tag, body)
+  }
 }
 
 struct HarnessScrollRequest: Equatable {
@@ -293,7 +311,18 @@ struct HarnessSessionViewState {
   var layoutSettleRequest: HarnessLayoutSettleRequest?
 }
 
+struct HarnessInFlightInput: Equatable, Sendable {
+  let text: String
+  let precedingTurnCount: Int
+}
+
+struct HarnessDisplayedStreamID: Hashable {
+  let sessionId: String
+  let revision: Int
+}
+
 struct HarnessSessionStreamData {
+  let id: HarnessDisplayedStreamID
   let sessionId: String
   let items: [HarnessStreamItem]
   let showsEmptyPlaceholder: Bool

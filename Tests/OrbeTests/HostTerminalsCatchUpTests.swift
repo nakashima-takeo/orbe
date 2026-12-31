@@ -64,6 +64,23 @@ final class HostTerminalsCatchUpTests: OrbeTestCase {
     XCTAssertEqual(count, 1)
   }
 
+  func testInputPassesStraightThroughOnlyAfterTheScreenIsBack() throws {
+    let (host, terminals) = try connectedTerminals(responseLimit: .seconds(600))
+    let terminal = reopen(1, in: terminals)
+    _ = try terminal.openScreen()
+    pumpMain(until: { host.terminals.count == 1 }, "前提: 端末を開く")
+
+    host.terminals[0].send(.attached, .state(.blank))
+    pumpMain(until: { !terminal.isCatchingUp }, "今の状態が届く")
+    XCTAssertTrue(terminal.hasRunningShell)
+    XCTAssertFalse(terminal.passesInput, "画面を戻す途中")
+    XCTAssertFalse(terminal.isAtPrompt)
+
+    host.terminals[0].send(.screenEnd, .atPrompt(true))
+    pumpMain(until: { terminal.passesInput }, "画面が戻る")
+    pumpMain(until: { terminal.isAtPrompt }, "プロンプトに戻る")
+  }
+
   private func catchUp(_ peer: FakeHostPeer, _ terminal: any TabTerminal) {
     var isAttached = false
     terminal.onEvent = { _ in isAttached = true }

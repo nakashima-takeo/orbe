@@ -89,6 +89,23 @@ final class HarnessStreamSearchTests: OrbeTestCase {
     XCTAssertNil(text.marked(HarnessSearchHighlight(needle: "cargo", currentOrdinal: nil)))
   }
 
+  func testCurrentMatchColorsTheEntireGraphemeSharedByTwoMatches() throws {
+    let string = "e\u{0301}\u{0301}"
+    let accent = "\u{0301}"
+    XCTAssertEqual(
+      HarnessStreamSearchIndex.ranges(of: accent, in: string),
+      [NSRange(location: 1, length: 1), NSRange(location: 2, length: 1)])
+    let text = HarnessSearchableText(string: string)
+    for ordinal in 0...1 {
+      let marked = try XCTUnwrap(
+        text.marked(HarnessSearchHighlight(needle: accent, currentOrdinal: ordinal)))
+      XCTAssertEqual(marked.runs.count, 1)
+      XCTAssertEqual(
+        marked.swiftUI.backgroundColor, Color(nsColor: Theme.Color.editorFindMatchCurrent))
+      XCTAssertEqual(marked.swiftUI.foregroundColor, Color.theme.textPrimary)
+    }
+  }
+
   func testTypingKeepsPositionAndReturnRevealsHiddenMatchesInOrder() throws {
     let stage = try makeLongStage()
     stage.scrollToBottom()
@@ -263,8 +280,8 @@ final class HarnessStreamSearchTests: OrbeTestCase {
     _ stage: HarnessSearchStage, file: StaticString = #filePath, line: UInt = #line
   ) {
     XCTAssertFalse(stage.search.isPresented, file: file, line: line)
-    XCTAssertFalse(
-      stage.stream.composer.isInterruptArmed, "閉じる操作を応答の中断に数えない", file: file, line: line)
+    XCTAssertNil(
+      stage.stream.composer.armedEscape, "閉じる操作を応答の中断に数えない", file: file, line: line)
     XCTAssertEqual(stage.search.bar.needle, "", file: file, line: line)
     XCTAssertNil(stage.search.bar.matchTotal, file: file, line: line)
     stage.settle()

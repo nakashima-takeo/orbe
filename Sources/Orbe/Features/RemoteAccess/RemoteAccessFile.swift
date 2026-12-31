@@ -26,6 +26,7 @@ struct RegisteredDevice: Codable {
   var macKey: MacSigningKey
   var registeredAt: RemoteTimestamp
   var lastConnectedAt: RemoteTimestamp?
+  var push: PushRegistration?
 }
 
 struct RemoteAccessFile {
@@ -57,23 +58,6 @@ struct RemoteAccessFile {
   }
 
   func write(_ contents: Contents) throws {
-    let data = try JSONEncoder().encode(contents)
-    let temporary = directory.appendingPathComponent(".\(Self.name).\(UUID().uuidString)")
-    let descriptor = open(
-      temporary.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
-    guard descriptor >= 0 else { throw Self.lastError() }
-    do {
-      let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: false)
-      defer { try? handle.close() }
-      try handle.write(contentsOf: data)
-      guard rename(temporary.path, url.path) == 0 else { throw Self.lastError() }
-    } catch {
-      unlink(temporary.path)
-      throw error
-    }
-  }
-
-  private static func lastError() -> POSIXError {
-    POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    try PrivateFile.write(JSONEncoder().encode(contents), to: url)
   }
 }

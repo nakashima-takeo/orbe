@@ -57,8 +57,7 @@ private let jobResourceActions: [String: ([String]) -> Never] = [
 private func jobList(_ args: [String]) -> Never {
   var rest = args
   let workspace = takeWorkspaceToken(&rest)
-  if hasHelp(rest) { usageExit(jobUsage, 0) }
-  rejectLeftovers(rest, positionals: 0)
+  finishArgs(rest, positionals: 0, help: jobUsage)
   respond(callJobOrExit("job_list", scopeParams(nil, workspace))) { result in
     for job in result["jobs"]?.elements ?? [] {
       let marks = [
@@ -112,8 +111,7 @@ private func jobOperate(_ action: String, _ args: [String]) -> Never {
 func takeJob(_ args: [String], verb: String) -> (job: String, workspace: String?) {
   var rest = args
   let workspace = takeWorkspaceToken(&rest)
-  if hasHelp(rest) { usageExit(jobUsage, 0) }
-  rejectLeftovers(rest, positionals: 1)
+  finishArgs(rest, positionals: 1, help: jobUsage)
   guard let job = rest.first else { usageDie("\(verb) requires <job>") }
   return (job, workspace)
 }
@@ -172,8 +170,7 @@ private func noteWhatStaysStopped(_ result: [String: JSONValue]) {
 private func jobExport(_ args: [String]) -> Never {
   var rest = args
   let workspace = takeWorkspaceToken(&rest)
-  if hasHelp(rest) { usageExit(jobUsage, 0) }
-  rejectLeftovers(rest, positionals: 0)
+  finishArgs(rest, positionals: 0, help: jobUsage)
   respond(callJobOrExit("job_export", ["workspaceId": resolveJobWorkspace(workspace)])) {
     if let bundle = $0["bundle"] { printJSON(bundle) }
   }
@@ -204,8 +201,7 @@ private func takeWorkspaceDocument(
 ) -> (document: JSONValue, workspace: JSONValue) {
   let workspace = takeWorkspaceToken(&rest)
   let source = takeDocumentSource(&rest)
-  if hasHelp(rest) { usageExit(jobUsage, 0) }
-  rejectLeftovers(rest, positionals: 0)
+  finishArgs(rest, positionals: 0, help: jobUsage)
   guard let workspace else { usageDie("\(verb) requires --workspace <id>") }
   guard let id = UUID(uuidString: workspace)?.uuidString else {
     let hint = callerWorkspaceId().map { "the calling workspace is \($0)" } ?? "see: orb ws list"
@@ -216,8 +212,7 @@ private func takeWorkspaceDocument(
 }
 
 private func jobResourceList(_ args: [String]) -> Never {
-  if hasHelp(args) { usageExit(jobUsage, 0) }
-  rejectLeftovers(args, positionals: 0)
+  finishArgs(args, positionals: 0, help: jobUsage)
   respond(callJobOrExit("job_resource_list", [:])) { result in
     for resource in result["resources"]?.elements ?? [] {
       printRow([
@@ -232,8 +227,7 @@ private func jobResourceSet(_ args: [String]) -> Never {
   var rest = args
   let version = takeIntOption(&rest, "--version", requires: "a version number")
   let capacity = takeIntOption(&rest, "--capacity", requires: "an integer of 1 or more")
-  if hasHelp(rest) { usageExit(jobUsage, 0) }
-  rejectLeftovers(rest, positionals: 1)
+  finishArgs(rest, positionals: 1, help: jobUsage)
   guard let name = rest.first else { usageDie("job resource set requires <name>") }
   guard let capacity else { usageDie("job resource set requires --capacity <n>") }
   var params = ["name": JSONValue.string(name), "capacity": JSONValue(integer: capacity)]
@@ -244,8 +238,7 @@ private func jobResourceSet(_ args: [String]) -> Never {
 }
 
 private func jobResourceDelete(_ args: [String]) -> Never {
-  if hasHelp(args) { usageExit(jobUsage, 0) }
-  rejectLeftovers(args, positionals: 1)
+  finishArgs(args, positionals: 1, help: jobUsage)
   guard let name = args.first else { usageDie("job resource delete requires <name>") }
   respond(callJobOrExit("job_resource_delete", ["name": .string(name)])) { _ in
     print("ok: delete \(tsvCell(name))")

@@ -11,6 +11,7 @@ final class FakeACPServer {
   private var handlingPermissions = 0
   let quotaState = FakeQuotaState()
   private(set) var clientDeclaresModelEfforts = false
+  private(set) var clientDeclaresCursors = false
 
   init(config: FakeACPConfig) {
     self.config = config
@@ -33,6 +34,12 @@ final class FakeACPServer {
   }
 
   func sendUpdate(sessionId: String, update: [String: Any]) {
+    switch update["sessionUpdate"] as? String {
+    case "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update":
+      session(for: sessionId)?.hasOutput = true
+      session(for: sessionId)?.hasTurnOutput = true
+    default: break
+    }
     send([
       "jsonrpc": "2.0",
       "method": "session/update",
@@ -95,12 +102,15 @@ final class FakeACPServer {
     switch method {
     case "initialize":
       clientDeclaresModelEfforts = Self.declaresModelEfforts(params)
+      clientDeclaresCursors = Self.declaresCursors(params)
       guard let id, !config.noConnect else { return }
       sendResult(id: id, result: buildInitializeResult())
-    case "session/new", "session/resume":
+    case "session/new", "session/resume", "session/fork":
       guard let id else { return }
-      handleSessionOpen(
-        id: id, method: method, params: params, resumed: method == "session/resume")
+      afterGate(method == "session/resume" ? nil : config.newSessionGatePath) {
+        self.handleSessionOpen(
+          id: id, method: method, params: params, resumed: method == "session/resume")
+      }
     case "session/options":
       guard let id else { return }
       handleSessionOptions(id: id, params: params)
@@ -148,6 +158,11 @@ final class FakeACPServer {
     return (meta?["jetbrains"] as? [String: Any])?["air"] != nil
   }
 
+  private static func declaresCursors(_ params: [String: Any]) -> Bool {
+    let capabilities = params["clientCapabilities"] as? [String: Any]
+    return (capabilities?["session"] as? [String: Any])?["cursors"] != nil
+  }
+
   private func buildInitializeResult() -> [String: Any] {
     var sessionCaps: [String: Any] = [:]
     if supportsSessionOptions { sessionCaps["options"] = [String: Any]() }
@@ -188,6 +203,10 @@ final class FakeACPServer {
     if let path = config.dumpSessionPath {
       writeJSONFile(path: path, object: ["method": method, "params": params])
     }
+    if method == "session/fork", config.rejectsFork {
+      sendError(id: id, code: -32602, message: "fork rejected")
+      return
+    }
     let sessionId: String
     if resumed {
       guard let requested = params["sessionId"] as? String, !requested.isEmpty else {
@@ -197,6 +216,10 @@ final class FakeACPServer {
       sessionId = requested
     } else {
       sessionId = UUID().uuidString
+    }
+    guard openMemory(of: sessionId, method: method, params: params) else {
+      sendError(id: id, code: -32602, message: "unknown session or position")
+      return
     }
     let session = FakeSession(
       id: sessionId,
@@ -236,11 +259,14 @@ final class FakeACPServer {
       return
     }
     session.beginTurn(promptId: id)
+    sendTurnStartPosition(of: session)
+    config.sessionMemory?.hear(text, in: sessionId)
     Thread.detachNewThread {
       let ending = answerPrompt(server: self, session: session, text: text)
       let id = session.endTurn() ?? id
       switch ending {
       case .stop(let stopReason):
+        self.sendTurnEndPosition(of: session)
         self.sendResult(id: id, result: ["stopReason": stopReason])
       case .error(let code, let message, let data):
         var error: [String: Any] = ["code": code, "message": message]

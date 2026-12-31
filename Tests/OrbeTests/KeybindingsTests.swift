@@ -125,6 +125,7 @@ final class KeybindingsTests: OrbeTestCase {
     case "ud": return [arrow(.upArrow, flags), arrow(.downArrow, flags)]
     case "return": return [.key("\r", flags)]
     case "tab": return [.key(shift ? "\u{19}" : "\t", flags)]
+    case "esc": return [.key("\u{1b}", flags)]
     default:
       guard id.count == 1 else { return [] }
       guard shift else { return [.key(id, flags)] }

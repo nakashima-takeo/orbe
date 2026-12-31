@@ -25,6 +25,13 @@ extension OrbeCliProcessTests {
       "JSON オブジェクトとして読めない: \(text)", file: file, line: line)
   }
 
+  func usageError(_ args: [String], env: [String: String] = [:]) -> String {
+    let outcome = ControlProcess.orbWithoutServer(args, env: env)
+    XCTAssertEqual(outcome.status, 2, "\(args) \(outcome.stderr)")
+    XCTAssertEqual(outcome.stdout, "", "\(args)")
+    return outcome.stderr
+  }
+
   func testUsageErrorsAreRejectedBeforeTouchingTheSocket() {
     failure(
       ControlProcess.orbWithoutServer(["config", "get"]), code: 2,
@@ -57,24 +64,26 @@ extension OrbeCliProcessTests {
       code: 2, message: "not both", "id と --at の併用")
   }
 
-  func testHelpInAValueSlotIsNotTreatedAsHelp() {
-    for value in ["-h", "--help"] {
-      let outcome = ControlProcess.orbWithoutServer(["tab", "send", "5", "--text", value])
-      XCTAssertEqual(
-        outcome.status, 2,
-        "`--text \(value)` が help に化けて exit \(outcome.status): \(outcome.stdout)")
-      XCTAssertFalse(
-        outcome.stdout.contains("orb tab — inspect"), "usage を出して成功扱いにしない")
+  func testRequiredArgumentsAreCheckedBeforeResolvingTheCurrentWorkspace() {
+    for (args, message) in [
+      (["config", "get"], "config get requires <key>"),
+      (["config", "set", "font-size"], "config set requires <key> <value>"),
+      (["config", "unset"], "config unset requires <key>"),
+      (["agent", "spawn", "--text", "x", "--stdin"], "pass only one of --text / --stdin"),
+      (["agent", "resume", "codex"], "agent resume requires <agent> and <session-id>"),
+    ] {
+      let command = args + ["--workspace", "current"]
+      XCTAssertEqual(usageError(command), "error: \(message)\n", "\(command)")
     }
-    let help = ControlProcess.orbWithoutServer(["tab", "send", "--help"])
-    XCTAssertEqual(help.status, 0, "tab send --help は exit 0: \(help.stderr)")
   }
 
   func testUnreachableSocketExitsOneWithStructuredMessage() throws {
     let missing = TestScratch.caseDir.appendingPathComponent("no-orbe-here").path
-    let plain = ControlProcess.orbWithoutServer(
-      ["ws", "list"], env: [OrbePaths.stateDirEnvVar: missing])
-    failure(plain, code: 1, message: "Orbe not running (cannot connect", "socket 不達")
+    for args in [["ws", "list"], ["wait"]] {
+      let plain = ControlProcess.orbWithoutServer(args, env: [OrbePaths.stateDirEnvVar: missing])
+      failure(plain, code: 1, message: "Orbe not running (cannot connect", "\(args)")
+      XCTAssertEqual(plain.stdout, "", "\(args)")
+    }
 
     let structured = ControlProcess.orbWithoutServer(
       ["ws", "list", "--json"], env: [OrbePaths.stateDirEnvVar: missing])
@@ -339,8 +348,8 @@ extension OrbeCliProcessTests {
   }
 
   func testUnknownCommandExitsTwo() {
-    failure(
-      ControlProcess.orbWithoutServer(["pane", "list"]), code: 2,
-      message: "unknown command: pane", "`orb pane`")
+    for args in [["pane", "list"], ["bogus"], ["help"]] {
+      XCTAssertEqual(usageError(args), "error: unknown command: \(args[0])\n", "\(args)")
+    }
   }
 }

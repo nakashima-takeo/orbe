@@ -21,7 +21,7 @@ extension HarnessHub {
     guard verifier.isCurrent() else { return .aborted }
     session.recoveryWait?.activeVerifyKind = target.candidate.kind
     session.recoveryWait?.activeVerifyCanceller = { [weak session] in
-      session?.inFlightHandoff?.task.cancel()
+      session?.connectionReplacement?.task.cancel()
       session?.connectTask?.cancel()
     }
     defer {

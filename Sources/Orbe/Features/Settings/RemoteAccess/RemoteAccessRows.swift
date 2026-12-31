@@ -5,22 +5,29 @@ enum RemoteAccessRows {
   enum Kind: Equatable {
     case acceptance
     case register
+    case pushKey
     case devicesHeader
     case device(Data)
     case copy
     case renew
+    case chooseKey
+    case deleteKey
     case failure
+    case pushStatus
     case unregister
   }
 
   typealias Row = (kind: Kind, item: PaletteModel.RowItem)
 
-  static func list(_ access: RemoteAccess, l10n: LocalizationStore) -> [Row] {
+  static func list(_ settings: RemoteAccessSettings, l10n: LocalizationStore) -> [Row] {
+    let access = settings.access
     let saveFailure = access.saveError.map { error in
       failure(l10n.format(.settingsRemoteAccessSaveFailed, error.localizedDescription))
     }
-    var rows = [saveFailure, acceptance(access, l10n: l10n), register(access, l10n: l10n)]
-      .compactMap(\.self)
+    var rows = [
+      saveFailure, acceptance(access, l10n: l10n), register(access, l10n: l10n),
+      pushKey(settings, l10n: l10n),
+    ].compactMap(\.self)
     guard !access.devices.isEmpty else { return rows }
     rows.append(
       (
@@ -34,7 +41,8 @@ enum RemoteAccessRows {
       (
         .device(device.deviceKey),
         PaletteModel.RowItem(
-          label: device.name, chevron: true, detail: deviceNote(device, now: now, l10n: l10n))
+          label: device.name, chevron: true, leading: pushFailureMark(device),
+          detail: deviceNote(device, now: now, l10n: l10n))
       )
     }
     return rows
@@ -66,14 +74,14 @@ enum RemoteAccessRows {
     )
   }
 
-  private static func row(
+  static func row(
     _ label: String, chevron: Bool = false, enabled: Bool, failure: Bool = false, detail: String?
   ) -> PaletteModel.RowItem {
     var item = PaletteModel.RowItem(
       label: label, chevron: chevron, enabled: enabled, failure: failure, detail: detail)
     if !enabled {
       item.customContent = AnyView(
-        RemoteAccessUnavailableRow(title: label, reason: detail, isFailure: failure))
+        RemoteAccessNoteRow(title: label, note: detail, isFailure: failure))
     }
     return item
   }
@@ -92,17 +100,20 @@ enum RemoteAccessRows {
     }
   }
 
-  static func device(errorMessage: String?, l10n: LocalizationStore) -> [Row] {
+  static func device(
+    _ device: RegisteredDevice, errorMessage: String?, now: Date, l10n: LocalizationStore
+  ) -> [Row] {
     let unregister: Row = (
       .unregister,
       PaletteModel.RowItem(
         label: l10n.string(.settingsHarnessPluginUnregister),
         detail: l10n.string(.settingsRemoteAccessUnregisterNote))
     )
-    return [errorMessage.map { failure($0) }, unregister].compactMap(\.self)
+    let status = pushStatus(device.push, now: now, l10n: l10n)
+    return [errorMessage.map { failure($0) }, status, unregister].compactMap(\.self)
   }
 
-  private static func failure(_ message: String) -> Row {
+  static func failure(_ message: String) -> Row {
     (.failure, PaletteModel.RowItem(label: message, enabled: false, failure: true))
   }
 
@@ -128,25 +139,25 @@ enum RemoteAccessRows {
   }
 }
 
-private struct RemoteAccessUnavailableRow: View {
+private struct RemoteAccessNoteRow: View {
   let title: String
-  let reason: String?
+  let note: String?
   let isFailure: Bool
 
   @Environment(\.chromeFontResolver) private var fontResolver
 
   var body: some View {
-    HStack(spacing: Theme.Space.step) {
+    HStack(alignment: .firstTextBaseline, spacing: Theme.Space.step) {
       fontResolver.text(title, base: Theme.Typography.workspaceName)
         .font(Font.theme.workspaceName)
         .foregroundStyle(Color.theme.textMuted)
         .lineLimit(1)
         .layoutPriority(1)
-      if let reason {
-        fontResolver.text(reason, base: Theme.Typography.meta)
+      if let note {
+        fontResolver.text(note, base: Theme.Typography.meta)
           .font(Font.theme.meta)
           .foregroundStyle(isFailure ? Color.theme.danger : Color.theme.textMuted)
-          .lineLimit(1)
+          .fixedSize(horizontal: false, vertical: true)
       }
     }
   }

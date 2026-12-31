@@ -1,52 +1,5 @@
 import Foundation
 
-enum HarnessDeliveryKind: String, Codable, Equatable, Sendable {
-  case human
-  case skill
-  case childDone
-  case childFailed
-  case childQuestion
-  case fromParent
-  case userAnswer
-  case notice
-
-  var isUserInput: Bool {
-    switch self {
-    case .human, .skill: true
-    case .childDone, .childFailed, .childQuestion, .fromParent, .userAnswer, .notice: false
-    }
-  }
-}
-
-struct HarnessDelivery: Codable, Equatable, Sendable {
-  let kind: HarnessDeliveryKind
-  let summary: String
-  let shown: String
-  let text: String
-  var escapesCommands = false
-  var plugin: HarnessPluginContext?
-
-  private enum CodingKeys: String, CodingKey { case kind, summary, shown, text }
-}
-
-struct HarnessDeliveredItem: Codable, Equatable, Sendable {
-  let kind: HarnessDeliveryKind
-  let summary: String
-  let shown: String
-
-  init(kind: HarnessDeliveryKind, summary: String, shown: String) {
-    self.kind = kind
-    self.summary = summary
-    self.shown = shown
-  }
-
-  init(from delivery: HarnessDelivery) {
-    self.kind = delivery.kind
-    self.summary = delivery.summary
-    self.shown = delivery.shown
-  }
-}
-
 enum HarnessCancelCause: String, Codable, Equatable, Sendable {
   case interrupt
   case exit
@@ -283,11 +236,12 @@ enum HarnessEntry: Equatable, Sendable {
   case toolContent(id: String, title: String, content: [HarnessACPToolContent])
   case connected(HarnessConnectedEntry)
   case released(exited: Bool)
-  case delivered(items: [HarnessDeliveredItem])
+  case delivered(items: [HarnessDeliveredItem], effort: HarnessEffortRecord? = nil)
   case undelivered(items: [HarnessDelivery])
   case skillAccepted(skill: String, args: String?)
   case agentStarted(HarnessAgentStartedEntry)
-  case agentResumed(child: String, childKind: HarnessAgentKind, group: String?)
+  case agentResumed(
+    child: String, childKind: HarnessAgentKind, group: String?, childEntryCount: Int? = nil)
   case askParentAccepted(question: String)
   case askUserAccepted(question: String, questions: [HarnessUserQuestion])
   case userAnswered(question: String, answers: [String])
@@ -302,6 +256,8 @@ enum HarnessEntry: Equatable, Sendable {
   case deadlock(waitingChildren: [String])
   case outcome(HarnessTurnOutcome)
   case cancelled(cause: HarnessCancelCause, waits: [HarnessWait])
+  case contextPosition(HarnessContextPosition)
+  case rewound(HarnessContextPosition)
 
   var entryType: String {
     switch self {
@@ -330,12 +286,15 @@ enum HarnessEntry: Equatable, Sendable {
     case .deadlock: "deadlock"
     case .outcome: "outcome"
     case .cancelled: "cancelled"
+    case .contextPosition: "context-position"
+    case .rewound: "rewound"
     }
   }
 
   var flushesActiveSpeech: Bool {
     switch self {
-    case .toolContent, .autoApproved, .approvalPolicy, .userAnswered, .groupHeld, .groupDelivered:
+    case .toolContent, .autoApproved, .approvalPolicy, .userAnswered, .groupHeld, .groupDelivered,
+      .contextPosition, .rewound:
       false
     case .model(let entry):
       switch entry.result {

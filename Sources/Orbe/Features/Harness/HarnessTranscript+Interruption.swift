@@ -1,43 +1,29 @@
 import Foundation
 
-extension HarnessTranscript {
-  func endsInsideTurn(before end: Int? = nil) -> Bool {
-    for entry in committed[..<(end ?? committed.count)].reversed() {
-      switch entry {
-      case .delivered: return true
-      case .outcome, .cancelled: return false
-      default: continue
-      }
-    }
-    return false
+extension BidirectionalCollection where Element == HarnessEntry {
+  var lastUndelivered: [HarnessDelivery] {
+    indicesSinceTurnStart.lazy.compactMap { index -> [HarnessDelivery]? in
+      if case .undelivered(let items) = self[index] { items } else { nil }
+    }.first ?? []
   }
 
-  func undeliveredForNextTurn() -> [HarnessDelivery] {
-    let indices = committed.indices.reversed().prefix { index in
-      guard case .delivered(let items) = committed[index], !endsInsideTurn(before: index) else {
-        return true
-      }
-      return items.count == 1 && items[0].isCLICommandInput
-    }
-    let undelivered = indices.lazy.compactMap { index -> [HarnessDelivery]? in
-      if case .undelivered(let items) = self.committed[index] { items } else { nil }
-    }.first
-    let notice = indices.lazy.compactMap { index -> HarnessDelivery? in
-      switch self.committed[index] {
+  var undeliveredForNextTurn: [HarnessDelivery] {
+    let notice = indicesSinceTurnStart.lazy.compactMap { index -> HarnessDelivery? in
+      switch self[index] {
       case .cancelled(let cause, _), .outcome(.cancelled(let cause)):
         HarnessMessages.notice(
-          cause: cause, steeredInputs: self.inputsSteeredIntoInterruptedTurn(before: index))
+          cause: cause, steeredInputs: self[..<index].inputsSteeredIntoInterruptedTurn)
       default: nil
       }
     }.first
-    return (undelivered ?? []) + (notice.map { [$0] } ?? [])
+    return lastUndelivered + (notice.map { [$0] } ?? [])
   }
 
-  func inputsSteeredIntoInterruptedTurn(before end: Int? = nil) -> [HarnessDeliveredItem] {
+  var inputsSteeredIntoInterruptedTurn: [HarnessDeliveredItem] {
     var deliveries: [[HarnessDeliveredItem]] = []
-    scan: for entry in committed[..<(end ?? committed.count)].reversed() {
+    scan: for entry in reversed() {
       switch entry {
-      case .delivered(let items):
+      case .delivered(let items, _):
         deliveries.append(items)
       case .cancelled, .outcome(.cancelled):
         if !deliveries.isEmpty { break scan }
@@ -48,5 +34,14 @@ extension HarnessTranscript {
       }
     }
     return deliveries.reversed().dropFirst().flatMap { $0 }
+  }
+
+  private var indicesSinceTurnStart: some Sequence<Index> {
+    indices.reversed().prefix { index in
+      guard case .delivered(let items, _) = self[index], !self[..<index].endsInsideTurn else {
+        return true
+      }
+      return items.count == 1 && items[0].isCLICommandInput
+    }
   }
 }

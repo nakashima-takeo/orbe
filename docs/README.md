@@ -63,7 +63,7 @@ Orbe は作業場所の準備・エージェントの起動・状態確認をま
 - [notify](spec/agent/notify.md) — エージェント状態報告・ローカル記録からの会話名と送った文の解決・通知音
 - [last-exchange](spec/agent/last-exchange.md) — 会話ごとの直前の指示と最後の応答の全文保持（`read_conversation`）
 - [plugin-package](spec/agent/plugin-package.md) — 配布プラグインパッケージ
-- [harness](spec/agent/harness.md) — ACP v1 ハーネス実行層・マルチエージェント・拡張カタログと信頼制御
+- [harness](spec/agent/harness.md) — ACP v1 ハーネス実行層・マルチエージェント・会話の巻き戻し・拡張カタログと信頼制御
 - [harness-stream](spec/agent/harness-stream.md) — ハーネス単一ストリーム UI
 
 **control/ — 外部からの操作**
@@ -72,6 +72,7 @@ Orbe は作業場所の準備・エージェントの起動・状態確認をま
 - [state](spec/control/state.md) — 全 workspace・タブの状態購読（`watch_state`）
 - [requests](spec/control/requests.md) — 答えを待つ質問と許可の一覧・中身・デバイスからの答え（`get_request`・`answer_request`）
 - [remote](spec/control/remote.md) — ほかのデバイスからの Tailscale 経由接続と相互認証
+- [push](spec/control/push.md) — 登録済みデバイスへの APNs 通知（送る条件・暗号化・鍵の安全境界）
 - [cli](spec/control/cli.md) — `orb` CLI
 
 **platform/ — アプリ基盤**

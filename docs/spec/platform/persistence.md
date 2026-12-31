@@ -13,7 +13,7 @@ updated: 2026-12-31
 保存先は `~/Library/Application Support/<bundle-id>/`（チャネル別 → [build](../../guides/build.md)）。`ORBE_STATE_DIR` は先頭 `~/` 展開・相対パスを cwd 基準で解決し（[cli](../control/cli.md) 共通）、全 state・ソケット・隔離 `home/` を移す。
 
 - **ロック**: `instance.lock`（GUI 専有、`StateDirLock`）・`terminal-host.lock`（[terminal/host](../terminal/host.md)）・`control.lock`（`control.sock` の公開・削除時のみ排他、[api](../control/api.md)）。
-- **JSON・資産**: `workspaces.json`・`tab-ids.json`・`settings.json`・`app-state.json`・`remote-access.json`・`remote-requests.json`・`agent-sessions.jsonl`・`sounds/`・`rendered-rules/`・`gui.conf`・プラグイン・ソケット（`control.sock` / `host.sock` / `report.sock`）。
+- **JSON・資産**: `workspaces.json`・`tab-ids.json`・`settings.json`・`app-state.json`・`remote-access.json`・`push-key.json`・`remote-requests.json`・`agent-sessions.jsonl`・`sounds/`・`rendered-rules/`・`gui.conf`・プラグイン・ソケット（`control.sock` / `host.sock` / `report.sock`）。
 - **DB と非 DB**: `harness/conversations/`・`harness/config/`・`jobs/`（`runs/` 同居）・`last-exchanges/` と、管理アダプタ `harness/adapters/`・GitHub プラグイン `harness/plugins/`（`<識別子>/<コミット>/` 配置・参照外回収 → [agent/harness](../agent/harness.md)）を分け退避影響を閉じる。
 
 ## 専有ロック
@@ -27,10 +27,11 @@ updated: 2026-12-31
 - **`workspaces.json` (`WorkspacePersistence`)**: `SessionController` が保存・復元する v5 厳格平坦形（`kind` 必須）で連のエディター・画面・検索条件を持つ（未保存・diff・開閉非保存）。デバウンス保存・終了時 flush・OS 復元抑止（無窓時も保存サイズ保持）。不在 cwd 端末はホーム等で起動しシェル報告で cwd・連が上書きされる。
 - **破損退避**: 読込不能・破損・非互換原本は `*-broken-<日時>` へ退避（最新 1 件、失敗時は原位置へ書かない）。SQLite DB 群にも共通。
 - **`tab-ids.json` (`TabIdSequence`)**: 払出前に同期書込して再利用を防ぐ。`{"last": N}` は版跨ぎ契約。起動時は記録・保存タブ・稼働中端末の最大値から続行。
-- **稼働中端末照合 (`KeptTab`)**: [terminal/host](../terminal/host.md) 一覧取得まで新規シェルを起動せず、`WireKeptTab`（項目追加のみ、claude の `report.completion`・`notifiedWorking`、agy の待ち `questions` 含む）と番号で再結合。衝突時は `ORBE_TAB` 不変の稼働中側を残し未起動側を振り直す。[control/api](../control/api.md) と [jobs](jobs.md) は照合・追いつき（上限 10 秒）後に開始。
+- **稼働中端末照合 (`KeptTab`)**: [terminal/host](../terminal/host.md) 一覧取得まで新規シェルを起動せず、`WireKeptTab`（項目追加のみ、claude の `report.completion`・`report.hasLeftInput`・`notifiedWorking`、agy の待ち `questions` 含む）と番号で再結合。衝突時は `ORBE_TAB` 不変の稼働中側を残し未起動側を振り直す。[control/api](../control/api.md) と [jobs](jobs.md) は照合・追いつき（上限 10 秒）後に開始。
 - **休眠復元**: 端末会話名は非永続で休眠中も各 CLI ローカル記録から非同期解決。不正 `session_id` のみ素シェル化し有効値は起床時キャッシュ PATH で resume（[agent/launch](../agent/launch.md)）。ハーネスは `conversationId` を保護集合へ渡し「1 会話 = 最大 1 タブ」で選択時 DB 不変 `cwd` 正本で再結合。
 - **破損保護・設定層**: `workspaces.json` 破損時は会話・送信前文を守るため起動時回収を見送り、復元後 [Home](workspace.md) を保証。`settings.json` と `app-state.json`（内部簿記）を分離し、`settingsOverride` と共通検証で不正項目のみ未設定へ落とす。
-- **`remote-access.json`**: [ほかのデバイスからの接続](../control/remote.md)の設定と登録デバイスを保持。制御 API からの改変を防ぐため `settings.json` と分離し `0600` で原子的保存する。保存済み Mac ID が現在値と異なれば消去して未登録から始める（算出不能時は非変更・非待受）。
+- **`remote-access.json`**: [ほかのデバイスからの接続](../control/remote.md)の設定と登録デバイス（[通知](../control/push.md)の宛先と送った記録を含む）を保持。制御 API からの改変を防ぐため `settings.json` と分離し `0600` で原子的保存する。保存済み Mac ID が現在値と異なれば消去して未登録から始める（算出不能時は非変更・非待受）。
+- **`push-key.json`**: [iPhone への通知](../control/push.md)の署名の鍵。登録が無くなっても残すため `remote-access.json` と分け、同じく `0600` で原子的保存する。
 - **`remote-requests.json`**: デバイスの要求を[2 回実行しない](../control/remote.md#会話の開始)ための記録（公開鍵・`requestId`・動詞・結果。指示の本文は含めない）。要求のたびに書くため、秘密鍵を持つ `remote-access.json` と分離する。
 
 ## エージェントセッションの寿命ログ（`agent-sessions.jsonl`）
@@ -43,7 +44,7 @@ updated: 2026-12-31
 ## SQLite DB 群の規律と役割
 
 - **共通規律**: フォルダ単位で 1 原本・FK 有効の 1 トランザクション確定。起動時に `user_version`・`quick_check`・構造一覧を検査し旧版移行（非互換は版上げ必須）。移行失敗・上位版・I/O や占有失敗は退避せず不使用とし、破損・非 DB・形不一致のみ退避し空で再開。排他ロック保持、運転中破損は即接続解放。
-- **ハーネス会話 (`HarnessConversationStore`)**: 会話・セッション・追記ログ・Stash/書きかけ・履歴・候補キャッシュを保持。破損は 3 段階（構造違反＝遮断、個別 payload 不正＝該当会話拒否、キャッシュ不正＝スキップ）分離。書きかけ保存は `SessionController` 単一入口で閉鎖済・未読込を拒否し、Home 交代は現在入力文を移管（無窓時は Home 保持）。上限回収は手動会話のみ、閉鎖時書込失敗分はメモリ保持し再試行・参照へ反映。
+- **ハーネス会話 (`HarnessConversationStore`)**: 会話・セッション・確定履歴（[巻き戻し](../agent/harness.md)以外は追記のみ）・Stash/書きかけ・履歴・候補キャッシュを保持。破損は 3 段階（構造違反＝遮断、個別 payload 不正＝該当会話拒否、キャッシュ不正＝スキップ）分離。書きかけ保存は `SessionController` 単一入口で閉鎖済・未読込・巻き戻し中を拒否し、Home 交代は現在入力文を移管（無窓時は Home 保持）。上限回収は手動会話のみ、閉鎖時書込失敗分はメモリ保持し再試行・参照へ反映。
 - **ハーネス設定 (`HarnessConfigStore`)**: 信頼（リポジトリ・チーム共有 1:1 SHA-256）・プラグイン登録（ローカル／GitHub 取得元・固定コミット・自動更新、登録順が MCP 名解決順）と有効/無効・ローカル指示・読込方針・フォールバック・既定 effort を `STRICT` 15 表（版 7、v6→v7 空表移行）・生 UTF-8 照合で保持。起動時 FS 非依存全列検証、障害時は全キャッシュ破棄で登録プラグイン不使用含む安全側へ倒し、WS 削除時に関連行回収。
 - **ジョブ (`JobStore`)**: 定義・カレンダー・リソース・トリガー・履歴・ログ・プロセスグループを持つ（[jobs](jobs.md)）。裏スレッド検査・回収、二重実行防止のため確定ごとにディスク書込待機。検証不能旧定義は個別読込不可。参照外ジョブ会話回収は残存プロセス停止後・DB と `workspaces.json` 正常・DB 作成開始以降に限り、WS 不在ジョブは自動削除しない。
 - **直前の指示と最後の応答 (`last-exchanges/`)**: 端末タブ会話ごとの全文・省略有無・ターン ID を専用 DB へ分離保持し、退避影響をハーネス会話へ及ぼさない（[last-exchange](../agent/last-exchange.md)）。報告反映内で書込後に端末ホストへ応答し、書込失敗時はログ記録して状態反映を継続する。

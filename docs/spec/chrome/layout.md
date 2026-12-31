@@ -13,7 +13,7 @@ updated: 2026-12-31
 - **階層と面の器**: `AppShell`（`ChromeHostingView`）配下に `BackgroundGlow`・上段 chrome・下段 content（AppKit passthrough）。content は連ごとの器（Z=0 タブ面／Z=1 エディター → [editor/shell](../editor/shell.md)）でエディター表示中は下を隠し二重 veil 防止。
 - **環境とオーバーレイ**: main 状態・信号機・`ChromeTranslucency` は `WindowController` が単一注入。パレット・オンボーディング・ハーネスポップオーバー・[タブ追加](chrome.md)は `AppShell` 単一オーバーレイへ載せ背後操作を遮断。
 - **ドメインと画面の分離**: 純粋型 `SessionStore`・`ScreenState`（前面 WS・各 WS 選択・エディター表示・窓寸法）を `SessionController` が所有し、タブ/WS 操作・起床・連管理・採番・永続・端末照合・設定適用を画面非依存で担う（[workspace](../platform/workspace.md)）。`WindowController` は窓・chrome・画面部品（タブ面・`GroupFaces`）を束ね `SessionChange` を即時投影。
-- **通知制御の分離**: `SessionController` 配下の `AttentionController` が `SessionChange` から見ているタブ判定・`done` 消費・通知音・ピル・未読一覧を担う。`WindowController` は窓キー・全画面・⌥ 透かし中タブのみ伝え、画面無しでも通知・未読が機能する。
+- **通知制御の分離**: `SessionController` 配下の `AttentionController` が `SessionChange` から見ているタブ判定・`done` 消費・通知音・ピル・未読一覧を担う。`WindowController` は窓キー・全画面・⌥ 透かし中タブと、ウィンドウが操作を受け取ったことを伝え、画面無しでも通知・未読が機能する。
 
 ## 照合・起床・通知
 
@@ -46,3 +46,4 @@ updated: 2026-12-31
 
 - **固定タブの境界**: タブ行左端の横スクロール外固定セル（選択・先頭巡回のみ、閉鎖・移動・改名なし）。実体は Home 専用フォルダの[0 ターン目ドラフト](../agent/harness-stream.md)で、タブ配列・`workspaces.json`・件数・[制御 API](../control/api.md)一覧から除外しつつ、エディター・設定・焦点・終了取消・[worktree 掃除](../palette/worktree.md)使用中判定に含める。Stash・書きかけは会話 DB 専用領域へ永続化。
 - **昇格と tips**: 初回接続開始で通常タブへ昇格し空ドラフト補充（失敗・取消でも戻さず、送信外 Stash を引継ぎ `workspaces.json` 保存後に会話 DB へ永続化。開始不能時は残留）。表示・前面復帰時は描画後遅延で診断を再評価し空入力・非失敗時のみ CLI・モデルを選び直す。tips は操作・レア tip を共通非重複順で出しホバー・入力中・非表示・Reduce Motion 時は停止。
+- **送信時の表示位置**: 入力欄に収まらない文は、送信時に見えていた先頭の文字を含む行から表示する。折り返しが変わっても、その行が入力欄の上端で隠れていた高さを保って上がり始め、上下の行が順に現れる。

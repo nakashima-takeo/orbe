@@ -1,5 +1,6 @@
 import AppKit
 import OrbeTestSupport
+import SwiftUI
 import XCTest
 
 @testable import Orbe
@@ -43,18 +44,45 @@ extension HarnessStreamSearchTests {
   }
 
   func testTypingSelectsFirstMatchInViewWithinLongRequest() throws {
-    let request = (1...90).map { line in
-      [2, 45, 88].contains(line) ? "\(line). sessionToken を渡す。" : "\(line). 順に確かめる。"
-    }
-    let stage = try makeStage(
-      DesignSceneFixtures.harnessSearchRequestSource(request: request.joined(separator: "\n")))
+    let lines = [2, 500, 998]
+    let request = (1...1_000).map { line in
+      lines.contains(line) ? "\(line). ✳🚀 sessionToken" : "\(line). 確認項目"
+    }.joined(separator: "\n")
+    let stage = try makeStage(DesignSceneFixtures.harnessSearchRequestSource(request: request))
     stage.scrollToBottom()
     stage.openSearch(typing: needle)
     XCTAssertEqual(stage.search.bar.matchTotal, 3)
     XCTAssertEqual(stage.search.bar.matchSelected, 3)
+    let turn = try XCTUnwrap(stage.currentMatchLocation?.view as? HarnessUserTurnTextView)
+    XCTAssertTrue(turn.searchString.utf16.elementsEqual(request.utf16))
+    let rowHeight =
+      Theme.Typography.harnessUserBody.pointSize * Theme.Typography.harnessUserBodyLineHeight
+    XCTAssertEqual(turn.logicalBounds.height, 1_000 * rowHeight, accuracy: 1)
+    XCTAssertEqual(turn.fittingSize(for: .zero), CGSize(width: 0, height: ceil(rowHeight)))
+    let layout = turn.harnessLayoutManager
+    let ranges = layout.searchRanges
+    XCTAssertEqual(ranges.count, lines.count)
+    for (line, range) in zip(lines, ranges) {
+      let match = try XCTUnwrap(Range(range, in: request))
+      XCTAssertEqual(String(request[match]), needle)
+      let rect = try XCTUnwrap(turn.searchMatchRect(for: range))
+      XCTAssertFalse(rect.isEmpty)
+      XCTAssertEqual(rect.midY, (CGFloat(line) - 0.5) * rowHeight, accuracy: 1)
+    }
+    func highlightedLines() -> [Int] {
+      zip(lines, ranges).compactMap { line, range in
+        let color =
+          layout.temporaryAttribute(
+            .foregroundColor, atCharacterIndex: range.location, effectiveRange: nil) as? NSColor
+        return color == Theme.Color.textPrimary ? line : nil
+      }
+    }
+    XCTAssertEqual(highlightedLines(), [998])
+
     deliverKeyDown(.specialKey(.carriageReturn, .shift), to: stage.window)
     stage.waitFor({ stage.search.bar.matchSelected == 2 }, "1 つ前の一致へ戻る")
     stage.awaitCurrentMatch("発話の中ほど")
+    XCTAssertEqual(highlightedLines(), [500])
 
     reopenSearch(stage)
     XCTAssertEqual(stage.search.bar.matchSelected, 2)
@@ -88,6 +116,30 @@ extension HarnessStreamSearchTests {
 
   func testReturnRevealsMatchesAcrossCodeFarTallerThanView() throws {
     try assertEveryMatchIsRevealed(lines: 2_000, size: NSSize(width: 920, height: 300))
+  }
+
+  func testReturnRevealsLogLineWhenMatchEndsBeforeCombiningMark() throws {
+    let lines = (1...200).map { $0 == 150 ? "Cafe\u{0301}.txt" : "file-\($0).txt" }
+    let output = lines.joined(separator: "\n")
+    let stage = try makeStage(
+      DesignSceneFixtures.harnessSearchStepsSource(outputs: [output]),
+      size: NSSize(width: 920, height: 300))
+    stage.stream.toggleExpandAllLogs()
+    stage.settle()
+    XCTAssertTrue(stage.window.performKeyEquivalent(with: .specialKey(.upArrow, .command)))
+    stage.settle()
+    stage.openSearch(typing: "Cafe")
+    XCTAssertEqual(stage.search.bar.matchTotal, 1)
+    let location = try XCTUnwrap(stage.currentMatchLocation)
+    XCTAssertTrue(location.view.searchString.utf16.elementsEqual(output.utf16))
+    XCTAssertFalse(location.view.visibleRect.intersects(location.rect))
+    let lineHeight = location.view.bounds.height / CGFloat(lines.count)
+    let lineCenter = 149.5 * lineHeight
+    XCTAssertEqual(location.rect.midY, lineCenter, accuracy: lineHeight)
+
+    pressReturn([], selecting: 1, in: stage, "展開ログの 150 行目")
+    let visible = try XCTUnwrap(stage.currentMatchLocation).view.visibleRect
+    XCTAssertTrue((visible.minY...visible.maxY).contains(lineCenter))
   }
 
   func testReturnWrapsAcrossLongConversation() throws {
@@ -202,12 +254,14 @@ extension HarnessStreamSearchTests {
   }
 
   func testMatchInMiddleOfTruncatedPathIsTreatedAsHidden() throws {
-    let folders = (1...30).map { "folder\($0)" }
+    let folders = (1...30).map { $0 == 16 ? "Cafe\u{0301}" : "folder\($0)" }
     let path = "Sources/" + folders.joined(separator: "/") + "/Request.swift"
     let stage = try makeStage(DesignSceneFixtures.harnessSearchDiffSource(path: path))
     stage.stream.toggleExpandAllLogs()
     stage.settle()
-    for (needle, isTruncated) in [("Sources/", false), ("folder15/", true), ("Request.sw", false)] {
+    for (needle, isTruncated) in [
+      ("Sources/", false), ("folder15/", true), ("Cafe", true), ("Request.sw", false),
+    ] {
       stage.openSearch(typing: needle)
       XCTAssertEqual(stage.search.bar.matchTotal, 2, "\(needle): ステップの行と差分のパス")
       stage.search.step(.next)

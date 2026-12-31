@@ -80,6 +80,14 @@ extension ControlServer {
     }
   }
 
+  func registerPush(deviceKey: Data, id: Any?, params: ControlParams, conn: Connection) {
+    decide(id: id, params: params, conn: conn) { access, destination throws(ControlError) in
+      try access.registerPush(destination, of: deviceKey)
+    } then: { _ in
+      .success([:])
+    }
+  }
+
   func unregister(deviceKey: Data, id: Any?, params _: ControlParams, conn: Connection) {
     DispatchQueue.main.async {
       MainActor.assumeIsolated {

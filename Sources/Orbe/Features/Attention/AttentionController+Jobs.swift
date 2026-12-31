@@ -30,7 +30,10 @@ extension AttentionController {
     waits.first.map(showTransient)
   }
 
+  var awaitsOperation: Bool { !missedNotices.isEmpty || visibleTab?.agentState == "done" }
+
   func userOperated() {
+    visibleTab?.consumeDoneState()
     guard visibility.isKey, !visibility.isFullScreen else { return }
     if let shownPill {
       missedNotices.removeAll { $0 == shownPill.jobNotice }
@@ -77,7 +80,7 @@ extension AttentionController {
   }
 
   private func notification(for notice: JobNotice, others: Int = 0) -> ChromeNotification? {
-    if let wait = notice.wait, visibleTab?.harnessBody?.conversationId == wait.conversation {
+    if let wait = notice.wait, watchedTab?.harnessBody?.conversationId == wait.conversation {
       return nil
     }
     guard let workspace = workspace(of: notice.job) else { return nil }

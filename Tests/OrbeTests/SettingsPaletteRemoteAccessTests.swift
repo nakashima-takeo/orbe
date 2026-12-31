@@ -8,19 +8,26 @@ import XCTest
 
 @MainActor
 final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
-  private func makeMac() -> RemoteMac {
+  private(set) lazy var pushKeys = PushKeyStore(directory: TestScratch.caseDir)
+  var chosenKeyFile: URL?
+
+  func makeMac() -> RemoteMac {
     let mac = RemoteMac()
     addTeardownBlock { @MainActor in mac.stop() }
     return mac
   }
 
   private func makePalette(_ access: RemoteAccess?) -> SettingsPaletteModel {
-    SettingsPaletteModel(
+    let settings = access.map {
+      RemoteAccessSettings(
+        access: $0, pushKeys: pushKeys, chooseKeyFile: { [unowned self] in chosenKeyFile })
+    }
+    return SettingsPaletteModel(
       values: ScopedSettingsValues(global: SettingsLayer()), fontNames: [], agents: [],
-      localization: LocalizationStore(language: .ja), remoteAccess: access)
+      localization: LocalizationStore(language: .ja), remoteAccess: settings)
   }
 
-  private func openList(_ mac: RemoteMac) -> SettingsPaletteModel {
+  func openList(_ mac: RemoteMac) -> SettingsPaletteModel {
     let palette = makePalette(mac.access)
     palette.openSubpalette(.remoteAccess)
     return palette
@@ -32,16 +39,16 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
     return palette
   }
 
-  private func labels(_ palette: SettingsPaletteModel) -> [String] {
+  func labels(_ palette: SettingsPaletteModel) -> [String] {
     palette.render.rows.map(\.label)
   }
 
-  private func selected(_ palette: SettingsPaletteModel) -> PaletteModel.RowItem? {
+  func selected(_ palette: SettingsPaletteModel) -> PaletteModel.RowItem? {
     let render = palette.render
     return render.rows.indices.contains(render.selected) ? render.rows[render.selected] : nil
   }
 
-  private func activate(
+  func activate(
     _ label: String, in palette: SettingsPaletteModel, file: StaticString = #filePath,
     line: UInt = #line
   ) throws {
@@ -53,7 +60,7 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
   func testTheRowIsInTheAppSectionAndFoundByItsNote() throws {
     XCTAssertNil(makePalette(nil).rootRowIndex(for: .subpalette(.remoteAccess)))
     let palette = makePalette(makeMac().access)
-    for query in ["iPhone", "Tailscale", "ほかのデバイス"] {
+    for query in ["iPhone", "Tailscale", "ほかのデバイス", "通知の鍵"] {
       palette.render.query = query
       palette.render.onQueryChange()
       XCTAssertEqual(labels(palette), ["アプリ", "ほかのデバイスからの接続"], query)
@@ -87,7 +94,7 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
     other.waitUntilClosed()
 
     XCTAssertTrue(palette.render.onRight())
-    XCTAssertEqual(selected(palette)?.detail, "登録済みのデバイスも接続できません")
+    XCTAssertEqual(selected(palette)?.detail, "登録済みのデバイスは接続できず、通知も届きません")
     let register = try XCTUnwrap(palette.render.rows.first { $0.label == "デバイスを登録" })
     XCTAssertFalse(register.enabled, "登録があるのにオフの間は選べない")
     XCTAssertEqual(register.detail, "「接続を受け付ける」をオンにすると登録できます")
@@ -102,7 +109,7 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
     XCTAssertEqual(palette.render.rows.first?.failure, true)
     XCTAssertEqual(selected(palette)?.label, "接続を受け付ける  オン")
     palette.render.onActivate()
-    XCTAssertEqual(labels(palette), ["接続を受け付ける  オフ", "デバイスを登録"])
+    XCTAssertEqual(labels(palette), ["接続を受け付ける  オフ", "デバイスを登録", "通知の鍵"])
   }
 
   func testLeavingTheRegistrationPageWithdrawsTheInfo() throws {
@@ -186,7 +193,7 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
 
     palette.render.onActivate()
     wire.waitForDisconnect()
-    XCTAssertEqual(labels(palette), ["接続を受け付ける  オン", "デバイスを登録"])
+    XCTAssertEqual(labels(palette), ["接続を受け付ける  オン", "デバイスを登録", "通知の鍵"])
     XCTAssertEqual(selected(palette)?.label, "デバイスを登録")
   }
 
@@ -200,7 +207,8 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
     try wire.accepts("unregister")
     XCTAssertEqual(palette.render.breadcrumb, "‹ ほかのデバイスからの接続")
     XCTAssertEqual(
-      labels(palette), ["接続を受け付ける  オン", "デバイスを登録", "登録済みのデバイス", "iPad"])
+      labels(palette),
+      ["接続を受け付ける  オン", "デバイスを登録", "通知の鍵", "登録済みのデバイス", "iPad"])
     XCTAssertEqual(selected(palette)?.label, "iPad", "受け付けの切り替えを選ばない")
   }
 

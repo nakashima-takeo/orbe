@@ -49,7 +49,7 @@ enum HomeExitPart {
 
   static let userTextTop = Theme.Layout.harnessStreamPadTop + Theme.Layout.harnessUserCardPadY
 
-  fileprivate func distance(
+  func distance(
     from card: CGRect, to place: CGRect, textMetrics: HarnessTextMetrics
   ) -> CGSize {
     typealias Layout = Theme.Layout
@@ -68,9 +68,11 @@ enum HomeExitPart {
       let column = place.insetBy(
         dx: max(0, place.width - Layout.harnessStreamMaxWidth) / 2 + Layout.harnessStreamPadX, dy: 0
       )
+      let (turnFont, turnLineHeight) = textMetrics.userTurnTypography
+      let turnLead = (turnLineHeight - turnFont.ascender + turnFont.descender) / 2
       let turn = CGPoint(
         x: column.minX + HarnessUserTurnCardView.textInset(textMetrics),
-        y: column.minY + Self.userTextTop)
+        y: column.minY + Self.userTextTop + turnLead)
       return CGSize(width: input.x - turn.x, height: input.y - turn.y)
     }
   }

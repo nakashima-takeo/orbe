@@ -1359,6 +1359,31 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsRemoteAccessUnregisterNote
   case settingsRemoteAccessUnregisterFailed
   case settingsRemoteAccessSaveFailed
+  case pushWaiting
+  case pushJobWaiting
+  case pushDone
+  case settingsPushKey
+  case settingsPushKeyBreadcrumb
+  case settingsPushKeyNone
+  case settingsPushKeyId
+  case settingsPushKeyRejected
+  case settingsPushKeyNote
+  case settingsPushKeyChoose
+  case settingsPushKeyDelete
+  case settingsPushKeyDeleteNote
+  case settingsPushKeyDeleteFailed
+  case settingsPushKeyUnknownId
+  case settingsPushKeyUnreadable
+  case settingsPushStatus
+  case settingsPushNoDestination
+  case settingsPushDestinationInvalid
+  case settingsPushLastSent
+  case settingsPushNothingSent
+  case settingsPushFailed
+  case settingsPushReasonInvalidKey
+  case settingsPushReasonOtherEnvironment
+  case settingsPushReasonOtherApp
+  case settingsPushReasonClock
   case conversationStartQuitting
   case conversationStartDetecting
   case conversationStartAgentUnavailable
@@ -1366,6 +1391,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case conversationStartTabClosed
   case conversationStartAgentExited
   case conversationStartCancelled
+  case conversationStartNotSaved
   case updateToastTitle
   case updateToastAutoApply
   case updateToastManualApply
@@ -1509,6 +1535,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpShortcutHarnessNextSession
   case helpShortcutHarnessToggleLogs
   case helpShortcutHarnessInterrupt
+  case helpShortcutHarnessRewind
   case helpShortcutAttentionPalette
   case helpShortcutFind
   case helpShortcutScrollTop
@@ -1728,6 +1755,15 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessComposerStopHelp
   case harnessComposerSendHelp
   case harnessComposerInterruptArmHint
+  case harnessComposerRewindArmHint
+  case harnessRewindSelecting
+  case harnessRewindSelectingNote
+  case harnessRewindUnavailable
+  case harnessRewindUnavailableNote
+  case harnessRewindFailed
+  case harnessRewindFailedNote
+  case harnessRewindEarlier
+  case harnessRewindRestore
   case harnessLivePhaseConnecting
   case harnessLivePhaseWaitingResponse
   case harnessLivePhaseThinking

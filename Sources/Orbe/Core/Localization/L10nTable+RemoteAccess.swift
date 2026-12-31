@@ -22,7 +22,8 @@ extension L10n {
     .settingsRemoteAccessActionHint: ("↵ 実行   ←/esc 戻る", "↵ Run   ←/esc Back"),
     .settingsRemoteAccessAccept: ("接続を受け付ける", "Accept Connections"),
     .settingsRemoteAccessOff: (
-      "登録済みのデバイスも接続できません", "Registered devices can’t connect either"
+      "登録済みのデバイスは接続できず、通知も届きません",
+      "Registered devices can’t connect or get notifications"
     ),
     .settingsRemoteAccessNoDevice: (
       "デバイスを登録すると接続できます", "Register a device to connect"
@@ -76,14 +77,68 @@ extension L10n {
     .settingsRemoteAccessSaveFailed: (
       "設定を保存できませんでした（%@）", "Couldn’t save the settings (%@)"
     ),
+    .pushWaiting: ("エージェントが入力を待っています", "An agent is waiting for your input"),
+    .pushJobWaiting: ("ジョブが確認を待っています", "A job is waiting for confirmation"),
+    .pushDone: ("エージェントのターンが終わりました", "An agent’s turn has ended"),
+    .settingsPushKey: ("通知の鍵", "Notification Key"),
+    .settingsPushKeyBreadcrumb: (
+      "‹ ほかのデバイスからの接続 › 通知の鍵", "‹ Connections from Other Devices › Notification Key"
+    ),
+    .settingsPushKeyNone: (
+      "取り込むと、待ちと完了をデバイスに通知します", "Import a key to get notified on your devices"
+    ),
+    .settingsPushKeyId: ("鍵の ID: %@", "Key ID: %@"),
+    .settingsPushKeyRejected: ("Apple に拒否されました: %@", "Rejected by Apple: %@"),
+    .settingsPushKeyNote: (
+      "Apple Developer のサイトで作った、Orbe のアプリ宛ての鍵（.p8）を取り込みます。"
+        + "ダウンロードは 1 回だけなので、ほかの Mac で使うために元のファイルを保管してください。",
+      "Import a key (.p8) created for the Orbe app on the Apple Developer site. "
+        + "It can be downloaded only once, so keep the original file for your other Macs."
+    ),
+    .settingsPushKeyChoose: ("鍵のファイルを選択", "Choose Key File"),
+    .settingsPushKeyDelete: ("鍵を削除", "Delete Key"),
+    .settingsPushKeyDeleteNote: (
+      "この Mac からの通知が止まります。戻すには、元のファイルが必要です。",
+      "Stops notifications from this Mac. Restoring needs the original file."
+    ),
+    .settingsPushKeyDeleteFailed: ("鍵を削除できませんでした（%@）", "Couldn’t delete the key (%@)"),
+    .settingsPushKeyUnknownId: (
+      "ファイル名から鍵の ID を読み取れません。ダウンロードしたときの名前（AuthKey_ で始まる名前）に戻してください。",
+      "Can’t read the key ID from the file name. Restore the name it was downloaded with (starting with AuthKey_)."
+    ),
+    .settingsPushKeyUnreadable: ("通知の鍵として読み取れません", "Can’t read this file as a notification key"),
+    .settingsPushStatus: ("通知", "Notifications"),
+    .settingsPushNoDestination: (
+      "宛先が未登録です。デバイスで Orbe のアプリを開き、通知を許可してください。",
+      "No destination yet. Open the Orbe app on the device and allow notifications."
+    ),
+    .settingsPushDestinationInvalid: (
+      "宛先が無効になりました。デバイスで Orbe のアプリを開くと、登録し直されます。",
+      "The destination is no longer valid. Open the Orbe app on the device to renew it."
+    ),
+    .settingsPushLastSent: ("最後の通知 %@", "Last notification %@"),
+    .settingsPushNothingSent: ("まだ通知はありません", "No notifications yet"),
+    .settingsPushFailed: ("送れませんでした（%1$@）: %2$@", "Couldn’t send (%1$@): %2$@"),
+    .settingsPushReasonInvalidKey: (
+      "鍵が無効か、アプリとは別のチームの鍵です", "The key is invalid or belongs to another team"
+    ),
+    .settingsPushReasonOtherEnvironment: (
+      "鍵の環境（開発用・本番用）が、アプリと合っていません",
+      "The key is for a different environment (development or production)"
+    ),
+    .settingsPushReasonOtherApp: ("この鍵では Orbe のアプリに送れません", "This key can’t send to the Orbe app"),
+    .settingsPushReasonClock: (
+      "Mac の時刻がずれています。時刻を直してからデバイスで Orbe のアプリを開くと、送信を再開します。",
+      "This Mac’s clock is off. Fix it, then open the Orbe app on the device to resume."
+    ),
     .conversationStartQuitting: ("Orbe は終了処理中です。", "Orbe is quitting."),
     .conversationStartDetecting: (
       "使えるエージェントを検出しています。少し待ってから、もう一度始めてください。",
       "Orbe is still detecting agents. Try again in a moment."
     ),
     .conversationStartAgentUnavailable: (
-      "選んだエージェントは、この workspace では使えません。",
-      "The selected agent isn’t available in this workspace."
+      "このエージェントは、この workspace では使えません。",
+      "This agent isn’t available in this workspace."
     ),
     .conversationStartTerminalsUnavailable: (
       "端末を開けません。Mac で Orbe の端末の状態を確認してください。",
@@ -98,5 +153,6 @@ extension L10n {
       "The agent quit right after starting."
     ),
     .conversationStartCancelled: ("接続が取り消されました。", "The connection was cancelled."),
+    .conversationStartNotSaved: ("この会話は保存されていません。", "This conversation isn’t saved."),
   ]
 }
