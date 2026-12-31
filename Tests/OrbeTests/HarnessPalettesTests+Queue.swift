@@ -45,7 +45,8 @@ extension HarnessPalettesTests {
     pumpMain(until: { window.firstResponder !== composer }, "一覧へフォーカスが移る")
     press(.leftArrow, false)
     XCTAssertEqual(wc.model.overlay, .none, "← で閉じる")
-    XCTAssertEqual(queued(), ["三", "四", "五"], "閉じるだけでは送らない")
+    XCTAssertEqual(
+      hub.queuedHumanInputs.map(\.isSendNowTarget), [true, true, true], "閉じるだけでは送らない")
 
     pumpMain(until: { window.firstResponder === composer }, "閉じると入力欄へ戻る")
     press(.rightArrow, false)
@@ -115,22 +116,56 @@ extension HarnessPalettesTests {
     let composer = try XCTUnwrap(stream.focusCoordinator.composerTextView)
     window.makeFirstResponder(composer)
     Support.startSteerableTurn("!hang", in: hub)
-    hub.submitHuman("一")
-    hub.submitHuman("二")
-    XCTAssertTrue(stream.sendsQueuedInputByReturn, "変換していなければ Enter で送れる")
+    for text in ["一", "二", "三"] { hub.submitHuman(text) }
+    let sendable = { hub.queuedHumanInputs.filter(\.isSendNowTarget).map(\.shown) }
+    let press = { (key: NSEvent.SpecialKey) in
+      self.send(0, String(UnicodeScalar(key.rawValue)!), to: window)
+    }
     let pressWhileComposing = { (key: NSEvent.SpecialKey) in
       composer.setMarkedText(
         "へんかん", selectedRange: NSRange(location: 4, length: 0),
         replacementRange: NSRange(location: NSNotFound, length: 0))
       XCTAssertTrue(composer.hasMarkedText())
-      self.send(0, String(UnicodeScalar(key.rawValue)!), to: window)
+      press(key)
     }
+
+    press(.rightArrow)
+    XCTAssertEqual(wc.model.overlay, .harnessQueuePopover, "変換していなければ、→ を押した時点で一覧が開く")
+    pumpMain(until: { window.firstResponder !== composer }, "一覧へフォーカスが移る")
+    press(.leftArrow)
+    pumpMain(until: { window.firstResponder === composer }, "閉じると入力欄へ戻る")
+    press(.carriageReturn)
+    XCTAssertEqual(sendable(), ["二", "三"], "変換していなければ、Enter を押した時点で先頭の予約を送る")
 
     pressWhileComposing(.rightArrow)
     XCTAssertEqual(wc.model.overlay, .none, "変換中の → は一覧を開かない")
     pressWhileComposing(.carriageReturn)
-    XCTAssertEqual(
-      hub.queuedHumanInputs.prefix(2).map(\.isSendNowTarget), [true, true], "変換中の Enter は予約を送らない")
+    XCTAssertEqual(sendable().prefix(2), ["二", "三"], "変換中の Enter は予約を送らない")
+  }
+
+  func testOpenQueueListFollowsQueueAndStaysOpenDuringInquiry() throws {
+    let env = try makeLivePaletteWindow(
+      "ws-queue-live", launcher: Support.fakeLauncher(defaultArgs: ["--steering"]))
+    let (wc, hub) = (env.wc, env.hub)
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.session.finalizeHarnessForTermination()
+    }
+    Support.startSteerableTurn("!await-steer\n!permission gate", in: hub)
+    for text in ["一", "二", "三"] { hub.submitHuman(text) }
+    wc.showHarnessQueuePopover(for: env.tab)
+    let list = try XCTUnwrap(wc.model.harnessQueuePopover)
+
+    try Support.sendNow("一", in: hub)
+    let inquiry = try Support.waitForPermission(in: hub, title: "gate")
+    pumpMain(until: { env.stream.hasActiveInquiry }, "確認カードが出る")
+    XCTAssertTrue(wc.model.harnessQueuePopover === list, "確認が届いても閉じない")
+    XCTAssertEqual(list.inputs.map(\.shown), ["二", "三"])
+    XCTAssertEqual(list.selectedId, list.inputs.first?.id, "選んでいた予約が届いたら次の予約を選ぶ")
+
+    try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
+    pumpMain(
+      until: { wc.model.overlay == .none }, timeout: Support.timeout, "予約が無くなったら閉じる")
   }
 
   func testQueueListKeepsSelectedInputWhileQueueShrinks() throws {
@@ -156,7 +191,5 @@ extension HarnessPalettesTests {
     XCTAssertEqual(selectedAfterLeaving([alreadySent]), "送信済み")
     list.activate()
     XCTAssertEqual(dismissed, 0, "割り込みを指示済みの予約は、確定しても送らず、一覧も閉じない")
-    XCTAssertNil(selectedAfterLeaving([]))
-    XCTAssertEqual(dismissed, 1, "予約が無くなったら閉じる")
   }
 }
