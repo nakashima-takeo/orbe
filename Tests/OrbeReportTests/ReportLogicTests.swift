@@ -1,3 +1,4 @@
+import OrbeAgentHook
 import XCTest
 
 @testable import orbe_report

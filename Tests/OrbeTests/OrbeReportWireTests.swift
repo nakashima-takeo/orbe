@@ -92,13 +92,14 @@ final class OrbeReportWireTests: OrbeTestCase {
   func testReportCarriesTheFullSetOfItems() throws {
     let before = Date().timeIntervalSince1970
     let report = try report(
-      state: "waiting", stdin: #"{"session_id":"s-1","message":"許可しますか"}"#)
+      state: "waiting",
+      stdin: #"{"session_id":"s-1","message":"許可しますか","tool_name":"AskUserQuestion"}"#)
 
     XCTAssertEqual(
       Set(report.keys),
       [
         "terminal", "shellId", "agent", "state", "sessionId", "message", "messageSource",
-        "reportedAt",
+        "reportedAt", "toolName",
       ], "項目の名前は、版の違う端末ホストと Orbe が読む")
     XCTAssertEqual(report["terminal"] as? Int, Self.tabId, "宛先は ORBE_TAB の値")
     XCTAssertEqual(report["shellId"] as? String, "shell-1", "ORBE_SHELL_ID の値")
@@ -108,6 +109,7 @@ final class OrbeReportWireTests: OrbeTestCase {
     XCTAssertEqual(report["message"] as? String, "許可しますか")
     XCTAssertEqual(
       report["messageSource"] as? String, "notification", "抽出した出所の語をそのまま載せる")
+    XCTAssertEqual(report["toolName"] as? String, "AskUserQuestion", "stdin の tool_name")
     let reportedAt = try XCTUnwrap(report["reportedAt"] as? Double)
     XCTAssertTrue(
       (before...Date().timeIntervalSince1970).contains(reportedAt), "1970 年からの秒: \(reportedAt)")

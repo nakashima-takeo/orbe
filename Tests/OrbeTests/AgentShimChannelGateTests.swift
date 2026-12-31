@@ -22,26 +22,30 @@ final class AgentShimChannelGateTests: OrbeTestCase {
     try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
     pluginRoot = try ControlProcess.stagePlugin()
     reportLog = work.appendingPathComponent("report.log")
-    reportBin = work.appendingPathComponent("orbe-report")
+    reportBin = try stageProgram("orbe-report")
+  }
+
+  private func stageProgram(_ name: String) throws -> URL {
+    let program = work.appendingPathComponent(name)
     let script = """
       #!/bin/sh
-      { echo "args:$*"; echo "stdin:$(cat)"; } > "\(reportLog.path)"
+      { echo "\(name)"; echo "args:$*"; echo "stdin:$(cat)"; } > "\(reportLog.path)"
       """
-    try Data(script.utf8).write(to: reportBin)
-    try FileManager.default.setAttributes(
-      [.posixPermissions: 0o755], ofItemAtPath: reportBin.path)
+    try Data(script.utf8).write(to: program)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: program.path)
+    return program
   }
 
   private func runShim(
+    _ name: String = "orbe-agent-status.sh", _ arguments: [String] = ["claude", "working"],
     bundleId: String?, withReportBin: Bool = true, relative: Bool = false
   ) throws -> Result {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/bin/sh")
     let shim =
       relative
-      ? "./hooks/orbe-agent-status.sh"
-      : pluginRoot.appendingPathComponent("hooks/orbe-agent-status.sh").path
-    process.arguments = [shim, "claude", "working"]
+      ? "./hooks/\(name)" : pluginRoot.appendingPathComponent("hooks/\(name)").path
+    process.arguments = [shim] + arguments
     process.currentDirectoryURL = relative ? pluginRoot : work
     var env = ["PATH": "/usr/bin:/bin"]
     if withReportBin { env["ORBE_REPORT_BIN"] = reportBin.path }
@@ -101,5 +105,24 @@ final class AgentShimChannelGateTests: OrbeTestCase {
   func testMissingBundleIdDelegates() throws {
     let result = try runShim(bundleId: nil)
     XCTAssertNotNil(result.delegated)
+  }
+
+  func testTheRequestShimDelegatesToTheProgramNextToTheReporter() throws {
+    func run(on channel: String) throws -> Result {
+      try runShim("orbe-agent-request.sh", ["claude"], bundleId: channel)
+    }
+    let missing = try run(on: StateDir.channelBundleId)
+    XCTAssertNil(missing.delegated, "前の版の Orbe には orbe-request が無い")
+    XCTAssertEqual(missing.exitCode, 0)
+
+    _ = try stageProgram("orbe-request")
+    let other = try run(on: Self.otherChannel)
+    XCTAssertNil(other.delegated)
+    XCTAssertEqual(other.exitCode, 0)
+
+    let matching = try run(on: StateDir.channelBundleId)
+    XCTAssertEqual(
+      matching.delegated, "orbe-request\nargs:claude\nstdin:{\"session_id\":\"s1\"}\n")
+    XCTAssertEqual(matching.exitCode, 0)
   }
 }

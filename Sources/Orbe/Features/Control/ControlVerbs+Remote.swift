@@ -33,7 +33,8 @@ extension ControlServer {
 
   static let deviceOnlyVerbs = [
     "answer_request": DeviceVerb(
-      ["requestId": .string, "optionId": .string, "answers": .objects], answerRequest),
+      ["requestId": .string, "optionId": .string, "text": .string, "answers": .objects],
+      answerRequest),
     "list_start_options": DeviceVerb(["workspaceId": .workspaceId], listStartOptions),
     "mark_read": DeviceVerb(["tabId": .int, "stateChangedAt": .string], markRead),
     "register_push": DeviceVerb(

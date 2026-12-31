@@ -267,9 +267,9 @@ final class WorkspaceTab {
     }
   }
 
-  func reconnect(to running: RunningTerminal, agent: AgentSlot, run: AgentRun?) {
+  func reconnect(to running: RunningTerminal, keptAs kept: KeptTab) {
     activated = true
-    terminalBody?.reconnect(to: running, agent: agent, run: run)
+    terminalBody?.reconnect(to: running, keptAs: kept)
   }
 
   func returnToDormant(with terminal: any TabTerminal) -> (any TabTerminal)? {

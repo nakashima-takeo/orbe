@@ -23,7 +23,9 @@ extension SessionController {
     case .agentState, .needsAttention, .terminalStatusChanged: break
     case .agentChanged:
       keep(tab)
+      reviewWait(of: tab)
       scheduleSessionTitleSync()
+    case .requestsEnded(let ended): requestsDidEnd(ended)
     case .hookReported:
       if let body = tab.terminalBody { sessionTitleTracker.refreshIfTracked(body) }
     case .exchangesReported(let reports): lastExchanges.record(reports)

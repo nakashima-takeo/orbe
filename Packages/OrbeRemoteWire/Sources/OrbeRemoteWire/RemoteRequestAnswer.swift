@@ -3,17 +3,20 @@ import Foundation
 public struct RemoteRequestAnswer: Codable, Equatable, Sendable {
   public let requestId: String
   public let optionId: String?
+  public let text: String?
   public let answers: [Answer]?
 
-  public init(requestId: String, optionId: String) {
+  public init(requestId: String, optionId: String, text: String? = nil) {
     self.requestId = requestId
     self.optionId = optionId
+    self.text = text
     answers = nil
   }
 
   public init(requestId: String, answers: [Answer]) {
     self.requestId = requestId
     optionId = nil
+    text = nil
     self.answers = answers
   }
 

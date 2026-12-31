@@ -77,8 +77,9 @@ class AssembleAgentPluginTests(unittest.TestCase):
         self.assertTrue(path.is_file(), path)
         self.assertTrue(path.stat().st_mode & stat.S_IXUSR, path)
 
-    def assert_hook_command(self, cli: str, command: str) -> None:
-        script = "hooks/orbe-agent-status.sh"
+    def assert_hook_command(
+        self, cli: str, command: str, script: str = "hooks/orbe-agent-status.sh"
+    ) -> None:
         root = {"claude": "${CLAUDE_PLUGIN_ROOT}", "codex": "${PLUGIN_ROOT}", "agy": "."}[cli]
         self.assertEqual(shlex.split(command)[0], f"{root}/{script}")
         if cli != "agy":
@@ -87,13 +88,16 @@ class AssembleAgentPluginTests(unittest.TestCase):
 
     def assert_commands(self, cli: str, root: Path, events: dict, servers: dict) -> None:
         self.assertTrue(events)
-        for groups in events.values():
+        for event, groups in events.items():
+            waits = cli == "claude" and event == "PermissionRequest"
+            script = "request" if waits else "status"
             self.assertTrue(groups)
             for group in groups:
                 commands = group.get("hooks", [group])
                 self.assertTrue(commands)
                 for hook in commands:
-                    self.assert_hook_command(cli, hook["command"])
+                    self.assert_hook_command(
+                        cli, hook["command"], f"hooks/orbe-agent-{script}.sh")
         self.assertEqual(set(servers), {root.name})
         server = servers[root.name]
         if cli == "codex":
@@ -101,6 +105,8 @@ class AssembleAgentPluginTests(unittest.TestCase):
             self.assertEqual(server["args"], ["codex"])
         mcp_prefix = "${CLAUDE_PLUGIN_ROOT}" if cli == "claude" else "."
         self.assertEqual(server["command"], f"{mcp_prefix}/mcp/orbe-mcp.sh")
+        if cli == "claude":
+            self.assert_executable(root / "hooks/orbe-agent-request.sh")
         self.assert_executable(root / "hooks/orbe-agent-status.sh")
         self.assert_executable(root / "mcp/orbe-mcp.sh")
 
@@ -182,7 +188,8 @@ class AssembleAgentPluginTests(unittest.TestCase):
                         tokens = re.findall(r"[\w.-]*orbe-agent[\w.-]*", text, re.ASCII)
                         if "orbe-agent" in path.name:
                             tokens.append(path.name)
-                        self.assertLessEqual(set(tokens), {name, "orbe-agent-status.sh"}, path)
+                        scripts = {"orbe-agent-status.sh", "orbe-agent-request.sh"}
+                        self.assertLessEqual(set(tokens), {name} | scripts, path)
                     else:
                         self.assertNotIn("orbe-agent-dev", path.name)
                         self.assertNotIn("orbe-agent-dev", text)

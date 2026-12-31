@@ -44,7 +44,7 @@ open build/Orbe.app
 
 ### リソース解決
 
-`build-app.sh` は ghostty リソース（`ghostty` / `terminfo` / フォント）・tree-sitter 文法 16 個・ヘルパー（`OrbeTerminalHost.app`・`orbe-terminal-host-launcher`）・同梱 CLI（`orb` / `orbe-mcp` / `orbe-report`）を `.app` 内へ配置し自己完結させる。テストは `.build/debug` へ明示注入する。
+`build-app.sh` は ghostty リソース（`ghostty` / `terminfo` / フォント）・tree-sitter 文法 16 個・ヘルパー（`OrbeTerminalHost.app`・`orbe-terminal-host-launcher`）・同梱 CLI（`orb` / `orbe-mcp` / `orbe-report` / `orbe-request`）を `.app` 内へ配置し自己完結させる。テストは `.build/debug` へ明示注入する。
 
 ## バージョン pin と更新
 

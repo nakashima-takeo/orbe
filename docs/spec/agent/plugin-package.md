@@ -6,7 +6,7 @@ updated: 2026-12-31
 
 # エージェントプラグイン（配布物）
 
-`app/agent-plugin/` は `claude` / `codex` / `agy` へ状態追跡 hook（[notify](notify.md)）と Orbe MCP サーバー（[api](../control/api.md)）を届ける純テキストパッケージ。シムが `.app` 同梱の `orbe-report` / `orbe-mcp` を環境変数越しに `exec` し、本体と版を揃える。
+`app/agent-plugin/` は `claude` / `codex` / `agy` へ状態追跡 hook（[notify](notify.md)）と Orbe MCP サーバー（[api](../control/api.md)）を、`claude` にはさらに[確認に答える hook](claude-requests.md)を届ける純テキストパッケージ。シムが `.app` 同梱の `orbe-report` / `orbe-mcp` / `orbe-request` を環境変数越しに `exec` し、本体と版を揃える。
 
 ## 構造・チャネル分離・導入契約
 
