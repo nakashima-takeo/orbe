@@ -57,8 +57,8 @@ extension WindowController {
 
   private func show(_ event: TabEvent, of tab: WorkspaceTab) {
     switch event {
-    case .agentState, .needsAttention, .hookReported, .exchangesReported, .closeRequested,
-      .connectionChanged:
+    case .agentState, .needsAttention, .hookReported, .exchangesReported, .requestsEnded,
+      .closeRequested, .connectionChanged:
       break
     case .agentChanged, .titleChanged, .pwd, .identity: refreshChrome()
     case .terminalStatusChanged: showTerminalStatus(of: tab)

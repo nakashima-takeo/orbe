@@ -1,7 +1,7 @@
 import Foundation
 
 extension ControlParams {
-  private static let maxPromptBytes = 128 << 10
+  static let maxPromptBytes = 128 << 10
 
   func checkPrompt(_ key: String, _ text: String) throws(ControlError) {
     guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {

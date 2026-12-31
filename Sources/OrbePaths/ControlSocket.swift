@@ -72,6 +72,8 @@ extension OrbePaths {
   }
 
   public struct ControlSocket: Equatable, Sendable {
+    public static let lineLimit = 8 << 20
+
     public let path: String
     public let physicalPath: String
     public let isEnclosingInstance: Bool

@@ -25,12 +25,12 @@ extension PushSenderTests {
   func testAFailedPushIsRetriedWithoutHoldingBackTheNextWait() throws {
     let (first, second, third) = (tabs[1], tabs[2], tabs[3])
     push.apple.willAnswer(.unreachable)
-    setReportedState(first, "waiting")
+    setReportedState(first, "waiting", command: "codex")
     XCTAssertEqual(try tabId(of: push.sent(1).last), first.id)
     push.awaitRecord { $0.failure?.isKeyRejected == false }
 
     push.mac.clock.advance(by: 9)
-    setReportedState(second, "waiting")
+    setReportedState(second, "waiting", command: "codex")
     XCTAssertEqual(try tabId(of: push.sent(2).last), second.id, "10 秒より前に送り直した")
     push.awaitRecord { $0.failure == nil }
 
@@ -39,13 +39,13 @@ extension PushSenderTests {
     push.awaitRecord { $0.sent.count == 2 }
 
     push.apple.willAnswer(.unreachable)
-    setReportedState(first, "working")
-    setReportedState(first, "waiting")
+    setReportedState(first, "working", command: "codex")
+    setReportedState(first, "waiting", command: "codex")
     XCTAssertEqual(try tabId(of: push.sent(4).last), first.id)
     push.awaitRecord { $0.failure != nil }
-    setReportedState(first, "working")
+    setReportedState(first, "working", command: "codex")
     push.mac.clock.advance(by: 10)
-    setReportedState(third, "waiting")
+    setReportedState(third, "waiting", command: "codex")
     XCTAssertEqual(try tabId(of: push.sent(5).last), third.id, "解けた待ちを送り直した")
   }
 
@@ -75,7 +75,7 @@ extension PushSenderTests {
   func testTheDelayBetweenRetriesDoublesUpToFiveMinutes() throws {
     let delays: [TimeInterval] = [10, 20, 40, 80, 160, 300, 300]
     push.apple.willAnswer(.status(429, "r0"))
-    setReportedState(tabs[1], "waiting")
+    setReportedState(tabs[1], "waiting", command: "codex")
     awaitFailure("r0")
     for (index, delay) in delays.enumerated() {
       awaitRetry(in: delay)
@@ -88,7 +88,7 @@ extension PushSenderTests {
 
   func testAppleBeingDownIsRetriedAfterFifteenMinutes() throws {
     push.apple.willAnswer(.status(503, "ServiceUnavailable"))
-    setReportedState(tabs[1], "waiting")
+    setReportedState(tabs[1], "waiting", command: "codex")
     awaitFailure("ServiceUnavailable")
     awaitRetry(in: 15 * 60)
     push.mac.clock.advance(by: 15 * 60)
@@ -98,9 +98,9 @@ extension PushSenderTests {
 
   func testARejectedKeyStopsPushingUntilTheKeyIsReplacedOrTheAppComesBack() throws {
     push.apple.willAnswer(.status(403, "InvalidProviderToken"))
-    setReportedState(tabs[1], "waiting")
+    setReportedState(tabs[1], "waiting", command: "codex")
     push.awaitRecord { $0.failure?.isKeyRejected == true }
-    setReportedState(tabs[2], "waiting")
+    setReportedState(tabs[2], "waiting", command: "codex")
     pumpMain(until: { session.attention.list.count == 2 }, "一覧に載らない")
     push.apple.willAnswer(.status(200), .status(200), .status(403, "InvalidProviderToken"))
     try push.keys.importKey(from: PushKeyTests.keyFile("AuthKey_ZZ99ZZ99ZZ.p8"))
@@ -109,7 +109,7 @@ extension PushSenderTests {
       "拒否された鍵で送り続けた")
     push.awaitRecord { $0.failure == nil && $0.sent.count == 2 }
 
-    setReportedState(tabs[3], "waiting")
+    setReportedState(tabs[3], "waiting", command: "codex")
     push.awaitRecord { $0.failure?.isKeyRejected == true }
     try push.connect(phone)
     XCTAssertEqual(try tabId(of: push.sent(5).last), tabs[3].id)
@@ -119,18 +119,18 @@ extension PushSenderTests {
   func testAnExpiredTokenIsRenewedOnlyOnce() throws {
     let expired = APNsFake.Answer.status(403, "ExpiredProviderToken")
     push.apple.willAnswer(expired)
-    setReportedState(tabs[1], "waiting")
+    setReportedState(tabs[1], "waiting", command: "codex")
     var tokens = push.sent(2).map { $0.header("authorization") }
     XCTAssertNotEqual(tokens[0], tokens[1])
     push.awaitRecord { $0.sent.count == 1 && $0.failure == nil }
 
-    setReportedState(tabs[2], "waiting")
+    setReportedState(tabs[2], "waiting", command: "codex")
     tokens = push.sent(3).map { $0.header("authorization") }
     XCTAssertEqual(tokens[1], tokens[2], "通知のたびに、トークンを作り直した")
     push.awaitRecord { $0.sent.count == 2 }
     push.mac.clock.advance(by: 50 * 60)
     push.apple.willAnswer(expired, expired)
-    setReportedState(tabs[3], "waiting")
+    setReportedState(tabs[3], "waiting", command: "codex")
     tokens = push.sent(5).map { $0.header("authorization") }
     XCTAssertNotEqual(tokens[2], tokens[3], "50 分たったトークンを使い続けた")
     awaitFailure("ExpiredProviderToken")
@@ -139,7 +139,7 @@ extension PushSenderTests {
 
   func testAnInvalidDestinationIsForgottenUntilTheAppSendsItAgain() throws {
     push.apple.willAnswer(.status(410, "Unregistered", since: RemoteMac.date - 1))
-    setReportedState(tabs[1], "waiting")
+    setReportedState(tabs[1], "waiting", command: "codex")
     awaitFailure("Unregistered")
     XCTAssertNotNil(push.push?.destination, "宛先を受け取るより前の知らせで、宛先を消した")
 
@@ -158,7 +158,7 @@ extension PushSenderTests {
   func testAnAnswerAboutAReplacedDestinationLeavesTheNewOne() throws {
     let gate = AsyncGate()
     push.apple.willAnswer(.status(400, "BadDeviceToken"), after: gate)
-    setReportedState(tabs[1], "waiting")
+    setReportedState(tabs[1], "waiting", command: "codex")
     pumpMain(until: { gate.hasEntered }, "送らない")
     try push.connect(phone, token: "d4e5")
     gate.release()
@@ -168,10 +168,10 @@ extension PushSenderTests {
 
   func testAnUndeliverableNoticeIsNotRetried() throws {
     push.apple.willAnswer(.status(400, "BadCollapseId"))
-    setReportedState(tabs[1], "waiting")
+    setReportedState(tabs[1], "waiting", command: "codex")
     awaitFailure("BadCollapseId")
     XCTAssertEqual(push.push?.sent.count, 1)
-    setReportedState(tabs[2], "waiting")
+    setReportedState(tabs[2], "waiting", command: "codex")
     XCTAssertEqual(try tabId(of: push.sent(2).last), tabs[2].id)
   }
 

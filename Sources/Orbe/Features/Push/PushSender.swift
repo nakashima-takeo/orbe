@@ -81,7 +81,8 @@ final class PushSender {
     cancelRetry()
     guard isStarted, access.isEnabled, let client else { return }
     let notices = session.pushNotices
-    let current = Set(notices.map(\.id))
+    // 別の会話の報告で待ちが途切れても、確認は出たままのことがある。
+    let current = Set(notices.map(\.id) + session.openRequests.map(\.id))
     retries = retries.filter { current.contains($0.key.noticeId) }
     for device in access.devices {
       guard let push = device.push else { continue }

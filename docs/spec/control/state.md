@@ -1,7 +1,7 @@
 ---
 title: 状態の全体と変化（watch_state）
 description: 制御 API の watch_state で全 workspace・全タブ・問い合わせの初回スナップショットと差分通知を受け取り続ける外部契約
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # 状態の全体と変化（`watch_state`）
@@ -18,5 +18,5 @@ Orbe の外の画面が定期ポーリングなしで全 workspace・全タブ�
 - **workspace 行**: `id`・`name`・`rootPath`・`order`（[Home](../chrome/layout.md) を含む）。
 - **タブ行の基本項目**: `tabId`・`workspaceId`・`order`・`title`（画面同一の表示名 → [chrome](../chrome/chrome.md)）・`kind`（`terminal`/`harness`）・`dormant`（一覧で起こさない。ジョブ稼働中は `false`）・`heldByJob`（ジョブ実行の稼働中会話に接続中のみ `true`）・`acceptsInstruction`（登録したデバイスから[次の指示](remote.md#次の指示と完了の既読)を送れるか）。Home の固定タブは `list_tabs` と同じく除外する。
 - **タブ行のエージェント項目**: `agent`（端末は CLI 名、ハーネスは主会話 CLI。休眠会話は DB から読取。`codex`/`agy` のシェル復帰後も残り稼働を示すものではない）・`agentState`・`stateChangedAt`（UTC ミリ秒、人の既読/リセットによる `idle` では非更新）・`message`（`waiting`/`done` のみ、Attention 同一規則で表示言語。全文は `read_conversation` → [last-exchange](../agent/last-exchange.md)）。
-- **問い合わせ行**: 答えを待つ質問と許可（[requests](requests.md)）。ID は `requestId`、並び順は `raisedAt` で決める。
+- **問い合わせ行**: 答えを待つ質問・許可・計画の承認（[requests](requests.md)）。ID は `requestId`、並び順は `raisedAt` で決める。
 - **件数・未読の境界**: 確認待ち（`waiting`）・未読（`done`）・実行中（`working`）は `heldByJob == false` のタブのみ数える。ジョブの確認待ち（[jobs](../platform/jobs.md)）は `requests` の `job` 付きの行で渡す。1 つの会話が複数の問い合わせを出すことがあり、問い合わせの無い確認待ちもあるため、行の数は Orbe が表示するジョブの確認待ちの件数と一致しないことがある。

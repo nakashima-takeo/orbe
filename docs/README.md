@@ -11,6 +11,7 @@ Orbe は作業場所の準備・エージェントの起動・状態確認をま
 | 全体像（実行体・制御チャネル・モジュール構成） | [architecture.md](architecture.md) |
 | 機能ごとの設計意図・不変条件・外部契約 | 下の「spec 規約・目次」 |
 | ビルド手順・チャネル・依存 pin | [guides/build.md](guides/build.md) |
+| claude の版が上がったときの確かめ方 | [guides/claude-requests.md](guides/claude-requests.md) |
 | 外観の思想・契約（値の正は `Sources/Orbe/DesignSystem/`） | [design/design-system.md](design/design-system.md) |
 | テストの層・容易性原則・待ち規約 | [testing/test-architecture.md](testing/test-architecture.md) |
 
@@ -61,6 +62,7 @@ Orbe は作業場所の準備・エージェントの起動・状態確認をま
 
 - [launch](spec/agent/launch.md) — CLI 検出と起動（⌘⇧A / ⌘⇧C）
 - [notify](spec/agent/notify.md) — エージェント状態報告・ローカル記録からの会話名と送った文の解決・通知音
+- [claude-requests](spec/agent/claude-requests.md) — 端末のタブの claude の確認に、登録したデバイスから答える待つフック
 - [last-exchange](spec/agent/last-exchange.md) — 会話ごとの直前の指示と最後の応答の全文保持（`read_conversation`）
 - [plugin-package](spec/agent/plugin-package.md) — 配布プラグインパッケージ
 - [harness](spec/agent/harness.md) — ACP v1 ハーネス実行層・マルチエージェント・会話の巻き戻し・拡張カタログと信頼制御
@@ -70,7 +72,7 @@ Orbe は作業場所の準備・エージェントの起動・状態確認をま
 
 - [api](spec/control/api.md) — 制御 API（`control.sock` 上の JSON-RPC 2.0）と MCP ブリッジ
 - [state](spec/control/state.md) — 全 workspace・タブの状態購読（`watch_state`）
-- [requests](spec/control/requests.md) — 答えを待つ質問と許可の一覧・中身・デバイスからの答え（`get_request`・`answer_request`）
+- [requests](spec/control/requests.md) — 答えを待つ質問・許可・計画の承認の、一覧・中身・デバイスからの答え（`get_request`・`answer_request`）
 - [remote](spec/control/remote.md) — ほかのデバイスからの Tailscale 経由接続と相互認証
 - [push](spec/control/push.md) — 登録済みデバイスへの APNs 通知（送る条件・暗号化・鍵の安全境界）
 - [cli](spec/control/cli.md) — `orb` CLI
