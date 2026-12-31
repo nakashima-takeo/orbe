@@ -239,6 +239,22 @@ final class RaisedRequestsTests: OrbeTestCase {
     XCTAssertEqual(try uncoveredSince(body), Self.date(4), "確認が外れた時から数える")
   }
 
+  func testAWaitThatStartsDuringTheWaitOfABackgroundSessionIsCountedFromItsOwnStart() throws {
+    let body = play(
+      "背景セッションの確認の間に、タブの claude が確認を出す",
+      [
+        Step(Self.hook("working"), leaves: []),
+        Step(Self.hook("waiting", sessionId: "s-2"), leaves: []),
+        Step(
+          .raise(.raised(Self.one, sessionId: "s-2", background: "/tmp")), leaves: [Self.one]),
+      ])
+    XCTAssertNil(try uncoveredSince(body))
+    for seconds in [9, 11] {
+      apply(Self.asks("ls"), to: body, at: Self.date(seconds))
+      XCTAssertEqual(try uncoveredSince(body), Self.date(9))
+    }
+  }
+
   func testTheNoticeOfAReopenedBackgroundConversationIsCoveredByItsRequest() throws {
     let cases: [(notice: String, request: AgentRequestReport.Request)] = [
       ("approve Bash: ls", .raised(Self.one, subject: "ls", background: "/tmp")),

@@ -96,9 +96,11 @@ struct RaisedRequests: Equatable {
 
   // 対応する確認の無い待ちが始まった時刻。
   func uncoveredSince(_ report: AgentReport, during run: AgentRun?) -> Date? {
-    if run?.phase == .waiting {
+    if let run, run.phase == .waiting {
       guard awaited(during: run) == nil else { return nil }
-      return lastEndedAt.values.reduce(report.stateChangedAt, max)
+      // タブは、その前から、背景の会話の待ちのことがある。
+      let startedAt = run.waitStartedAt ?? report.stateChangedAt
+      return lastEndedAt.values.reduce(max(startedAt, report.stateChangedAt), max)
     }
     guard let reportedWait else { return report.stateChangedAt }
     return reportedWait.hasRequest ? nil : reportedWait.since

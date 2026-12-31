@@ -90,6 +90,18 @@ extension PushSenderTests {
       try push.sent(2).last?.message().orbe.requestId, first, "開き直した会話の待ちを送らない")
   }
 
+  func testARequestRaisedDuringTheWaitOfABackgroundSessionIsPushedOnce() throws {
+    let body = try terminal(1)
+    let (first, second) = (UUID().uuidString, UUID().uuidString)
+    setReportedState(tabs[1], "waiting", at: Date() - 10, sessionId: "s-2")
+    body.raise(.raised(first, sessionId: "s-2", subject: "pwd", background: "/tmp"))
+    XCTAssertEqual(try push.sent(1).last?.message().orbe.requestId, first)
+    asks("ls", in: body)
+    assertHeldBack("背景セッションの待ちの始まりから数える")
+    body.raise(.raised(second, subject: "ls"))
+    XCTAssertEqual(try push.sent(2).last?.message().orbe.requestId, second)
+  }
+
   func testAWaitOfCodexIsNotTakenForTheRequestOfAClaudeInTheBackground() throws {
     let body = try terminal(1)
     let id = UUID().uuidString

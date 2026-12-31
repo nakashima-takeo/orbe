@@ -8,6 +8,7 @@ struct AgentRun: Equatable {
   static let crossingWindow: TimeInterval = 5
 
   var phase: Phase
+  var waitStartedAt: Date?
   var waitEndedAt: Date?
   var endedAt: Date?
 }
@@ -20,6 +21,9 @@ extension AgentRun {
       case .blocked: .waiting
       case .done, .error, .idle, .clear: .ended
       }
+    if phase == .waiting {
+      waitStartedAt = prior?.phase == .waiting ? prior?.waitStartedAt : date
+    }
     waitEndedAt = prior?.phase == .waiting && phase != .waiting ? date : prior?.waitEndedAt
     endedAt = phase == .ended ? date : prior?.endedAt
   }
