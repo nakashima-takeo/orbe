@@ -49,8 +49,10 @@ final class AttentionPaletteTests: OrbeTestCase {
 
   private static let workspace = UUID()
 
-  private func job(_ id: String, _ state: JobState = .idle) -> ListedJob {
-    ListedJob(key: JobKey(workspace: Self.workspace, id: id), name: id, state: state)
+  private func job(
+    _ id: String, _ state: JobState = .idle, in workspace: UUID = workspace
+  ) -> ListedJob {
+    ListedJob(key: JobKey(workspace: workspace, id: id), name: id, state: state)
   }
 
   private func waiting(_ id: String) -> ListedJob {
@@ -170,12 +172,16 @@ final class AttentionPaletteTests: OrbeTestCase {
 
   func testTheSelectionFollowsTheJobWhileTheListChanges() {
     let jobs = Jobs()
+    let namesake = job("b", in: UUID())
     jobs.listed = [job("a"), job("b"), job("c")]
     let model = palette(jobs)
     model.reloadJobs()
     openJobs(model)
     model.render.selected = 1
 
+    jobs.listed = [namesake, job("a"), job("b"), job("c")]
+    model.reloadJobs()
+    XCTAssertEqual(model.render.selected, 2, "ほかの workspace にある同じ ID のジョブへ移った")
     jobs.listed = [waiting("b"), job("a"), job("c")]
     model.reloadJobs()
     XCTAssertEqual(model.render.selected, 0)
@@ -192,8 +198,8 @@ final class AttentionPaletteTests: OrbeTestCase {
 
     jobs.listed = []
     model.reloadJobs()
-    XCTAssertEqual(model.render.breadcrumb, "attention", "ジョブが無くなれば、一覧へ戻る")
+    XCTAssertEqual(model.render.breadcrumb, "attention", "ジョブが無くなれば、対応するものの一覧へ戻る")
     XCTAssertEqual(model.render.rows.map(\.label), ["ws1 › tab", "ws2 › tab"])
-    XCTAssertEqual(model.render.selected, 0, "開いたときと同じ行を選ぶ")
+    XCTAssertEqual(model.render.selected, 0, "パレットを開いた直後と同じ行を選ぶ")
   }
 }

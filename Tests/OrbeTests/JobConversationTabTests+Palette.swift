@@ -16,18 +16,24 @@ extension JobConversationTabTests {
   func testAskingAboutAJobStartsAConversationWithADraft() throws {
     let run = try start(["name": "夜間テスト"], steps: [JobRunnerTests.shell("a", "exit 1")])
     try awaitRun(run)
-    let before = wc.current.tabs.count
+    let workspace = wc.current
+    let elsewhere = TestScratch.caseDir.appendingPathComponent("elsewhere")
+    try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+    _ = wc.session.openTab(workspaceIndex: wc.activeWorkspace, cwd: elsewhere.path)
+    let before = workspace.tabs.count
+    wc.session.createWorkspace(name: "other", rootPath: TestScratch.caseDir.path)
 
     let palette = try openJobs()
     XCTAssertEqual(palette.render.rows.map(\.label), ["夜間テスト"])
     palette.activate()
 
     XCTAssertEqual(wc.presentedOverlay, .none)
-    XCTAssertEqual(wc.current.tabs.count, before + 1)
+    XCTAssertTrue(wc.current === workspace, "ジョブの workspace へ移らない")
+    XCTAssertEqual(workspace.tabs.count, before + 1)
     let body = try XCTUnwrap(wc.visibleTab?.harnessBody)
-    XCTAssertEqual(body.cwd, wc.current.rootPath)
+    XCTAssertEqual(body.cwd, workspace.rootPath, "選んでいたタブのフォルダで開いた")
     XCTAssertTrue(wc.harnessHubRegistry.activeHubs.isEmpty, "送信するまで、CLI を起動しない")
-    let draft = "ジョブ「夜間テスト」（ID: job）が「失敗」になっています。原因を調べて、直し方を教えてください。"
+    let draft = try XCTUnwrap(wc.session.attention.listedJobs().first).draft(wc.localization)
     XCTAssertEqual(wc.harnessHost(of: body)?.streamModel?.composer.draft, draft)
     XCTAssertEqual(
       try wc.harnessConversationStore.loadComposerDraft(scope: body.storageScope), draft)

@@ -100,6 +100,7 @@ final class SessionControllerJobTests: OrbeTestCase {
     try runner.setEnabled(false, job)
     XCTAssertEqual(count, 0)
     pumpMain(until: { count > 0 }, "変化が届かない")
+    nextTurn()
     XCTAssertEqual(count, 1)
     XCTAssertEqual(session.attention.jobSummary(), .disabled)
     XCTAssertEqual(session.attention.listedJobs().map(\.key), [job])
