@@ -144,7 +144,7 @@ final class HarnessComposerCardTests: OrbeTestCase {
   func testComposerCardViewHidesToolbarAndKeepsQueuedRowDuringInquiry() throws {
     enableSwiftUIAccessibility()
     let model = Self.liveModel()
-    model.previewSource?.queuedHumanInputs = ["後続の指示"]
+    model.previewSource?.queuedHumanInputs = [HarnessQueuedInput("後続の指示")]
     model.syncRuntimeSnapshot()
     let queuedHeader = L10n.format(.harnessComposerQueuedHeader, .ja, 1)
     let policyLabel = L10n.string(HarnessApprovalPolicy.auto.labelKey, .ja)

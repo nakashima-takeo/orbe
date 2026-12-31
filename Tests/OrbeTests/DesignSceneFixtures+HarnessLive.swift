@@ -11,7 +11,9 @@ extension DesignSceneFixtures {
     inquiries: [HarnessInquiry] = [],
     inspectedSessionId: String? = nil,
     hasRunningTurn: Bool,
-    queuedHumanInputs: [String] = []
+    queuedHumanInputs: [HarnessQueuedInput] = [],
+    refusesSteering: Bool = false,
+    actions: HarnessStreamActions = .none
   ) -> HarnessStreamModel {
     let model = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil),
@@ -23,10 +25,12 @@ extension DesignSceneFixtures {
       waitsBySession: waitsBySession,
       inspectedSessionId: inspectedSessionId,
       previewNow: designOpenedAt,
-      previewTurnStartedAt: harnessPreviewTurnStartedAt
+      previewTurnStartedAt: harnessPreviewTurnStartedAt,
+      actions: actions
     )
     model.configurePreviewInteraction(
-      isLive: true, hasRunningTurn: hasRunningTurn, queuedHumanInputs: queuedHumanInputs)
+      isLive: true, hasRunningTurn: hasRunningTurn, queuedHumanInputs: queuedHumanInputs,
+      refusesSteering: refusesSteering)
     return model
   }
 
@@ -47,7 +51,7 @@ extension DesignSceneFixtures {
   static let harnessSampleQueuedInputs = [
     "完了後に docs/spec/agent/harness-stream.md の確認もお願いします。",
     "Dark / Light 両方の PNG を撮影して差分を確認してください。",
-  ]
+  ].map { HarnessQueuedInput($0) }
 
   static func harnessLiveRunningModel() -> HarnessStreamModel {
     harnessLiveStageModel(

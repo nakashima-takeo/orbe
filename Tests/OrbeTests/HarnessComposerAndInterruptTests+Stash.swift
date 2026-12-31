@@ -17,7 +17,7 @@ extension HarnessComposerAndInterruptTests {
     let item = try XCTUnwrap(body.stash.add("!say from-stash"))
 
     XCTAssertTrue(stream.submit(.stash(item)))
-    XCTAssertEqual(hub.queuedHumanInputs, ["!say from-stash"])
+    XCTAssertEqual(hub.queuedHumanInputs.map(\.shown), ["!say from-stash"])
     XCTAssertTrue(stream.queuesHumanInput, "画面も送信先を予約と示す")
     XCTAssertEqual(body.stash.items.map(\.text), ["後で送る"])
   }

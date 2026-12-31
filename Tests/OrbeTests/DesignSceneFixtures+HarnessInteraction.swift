@@ -167,10 +167,7 @@ extension DesignSceneFixtures {
     makeLiveStreamModel(
       inquiries: [],
       hasRunningTurn: true,
-      queuedHumanInputs: [
-        "完了後に docs/spec/agent/harness-stream.md の確認もお願いします。",
-        "Dark / Light 両方の PNG を撮影して差分を確認してください。",
-      ],
+      queuedHumanInputs: harnessSampleQueuedInputs,
       actions: harnessSlashActions()
     )
   }
@@ -273,7 +270,7 @@ extension DesignSceneFixtures {
     isModelSwitching: Bool = false,
     approvalPolicy: HarnessApprovalPolicy = .auto,
     isApprovalPolicySwitching: Bool = false,
-    queuedHumanInputs: [String] = [],
+    queuedHumanInputs: [HarnessQueuedInput] = [],
     actions: HarnessStreamActions = .none
   ) -> HarnessStreamModel {
     let base = harnessRichStreamModel()

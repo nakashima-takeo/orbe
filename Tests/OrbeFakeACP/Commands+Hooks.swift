@@ -12,6 +12,8 @@ func runHookScriptCommand(
     handleToolOutput(server: server, sessionId: sessionId, rest: rest)
   case "!permission-for":
     handlePermissionFor(server: server, sessionId: sessionId, rest: rest)
+  case "!permission-open":
+    handlePermissionOpen(server: server, sessionId: sessionId, title: rest)
   case "!permission-custom":
     handlePermissionCustom(server: server, sessionId: sessionId, rest: rest)
   case "!permission-call":
@@ -104,19 +106,6 @@ private func handlePermissionCustom(server: FakeACPServer, sessionId: String, re
     params: [
       "sessionId": sessionId, "toolCall": toolCall,
       "options": decodeJSONValue(optionsJSON) ?? [],
-    ])
-  emitChunk(
-    server: server, sessionId: sessionId, kind: "agent_message_chunk",
-    text: "permission: \(extractPermissionOutcome(response))")
-}
-
-private func handlePermissionCall(server: FakeACPServer, sessionId: String, rest: String) {
-  guard var toolCall = decodeJSONValue(rest) as? [String: Any] else { return }
-  toolCall["toolCallId"] = UUID().uuidString
-  let response = server.sendClientRequest(
-    method: "session/request_permission",
-    params: [
-      "sessionId": sessionId, "toolCall": toolCall, "options": defaultPermissionOptions(),
     ])
   emitChunk(
     server: server, sessionId: sessionId, kind: "agent_message_chunk",
