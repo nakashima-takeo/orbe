@@ -13,10 +13,12 @@ import Testing
   var tab: TabRef { TabRef(mac: mac.id, id: 1) }
 
   func makeLinks(_ link: FakeLink, registering new: FakeLink? = nil) -> RemoteLinks {
-    let key = DeviceKey(publicKey: Data()) { $0 }
-    return RemoteLinks(
-      makeKey: { Data([7]) }, key: { _ in key }, open: { _, _ in link },
-      register: { _, _, _ async throws(RegistrationFailure) in new ?? link })
+    RemoteLinks(
+      makeKey: { Data(UUID().uuidString.utf8) }, key: { DeviceKey(publicKey: $0) { $0 } },
+      open: { _, _ in link },
+      register: { _, _, key async throws(RegistrationFailure) in
+        try (new ?? link).register(key)
+      })
   }
 
   func makeMacs(_ link: FakeLink, registering new: FakeLink? = nil) throws -> RemoteMacs {
@@ -39,10 +41,6 @@ import Testing
       _ = try await work()
       return nil
     } catch { return error }
-  }
-
-  func wait(_ isReady: () -> Bool) async {
-    while !isReady() { await Task.yield() }
   }
 
   func said(_ text: String) -> Result<RemoteConversation, RequestFailure> {
@@ -138,24 +136,30 @@ import Testing
     #expect(link.instructions.count == 5)
   }
 
-  @Test("背面に回ると、送信中のものの結果を待ってから切り、前面に戻るとつなぐ") func suspendsAfterSending() async throws {
+  @Test(
+    "バックグラウンドに回ると、送信中のものの結果を待ってから接続を切り、待つ間にフォアグラウンドへ戻っていれば切らない", arguments: [false, true])
+  func suspendsAfterSending(returns: Bool) async throws {
     let link = FakeLink(mac, tabs: [.row("idle")])
     link.replies = [.success(SendInstructionReply(outcome: .sent))]
+    link.isSilent = true
     let macs = try makeMacs(link)
     macs.resume()
-    #expect(link.isActive)
     let operation = Task { _ = try await macs.instruct(tab, "続けて", attempt: UUID()) }
-    await wait { !link.instructions.isEmpty }
-    let suspension = Task { await macs.suspend() }
+    await wait { link.unanswered == 1 }
+    let suspension = Task.immediate { await macs.suspend() }
+    #expect(link.isActive)
+    if returns { macs.resume() }
+    link.isSilent = false
     link.replace([.row("working", at: 2)])
     try await operation.value
+    guard await wait(until: { link.isActive == returns }) else { return }
     await suspension.value
-    #expect(!link.isActive)
+    #expect(link.isActive == returns)
     macs.resume()
     #expect(link.isActive)
   }
 
-  @Test("背面で待てる時間のうちに結果が出ない指示と会話の開始は取り消し、答えだけを持ち越す")
+  @Test("バックグラウンドで待てる時間のうちに結果が出ない指示と会話の開始は取り消し、答えだけを持ち越す")
   func cancelsInstructionsInBackground() async throws {
     let link = FakeLink(mac, tabs: [.row("idle")], requests: [.permission("a")])
     link.isSilent = true
@@ -177,15 +181,11 @@ import Testing
       try await macs.answer(RequestRef(mac: mac.id, id: "a"), with: .choice("allow"))
     }
     await wait { link.unanswered == 3 }
-    let suspension = Task { await macs.suspend() }
-    await Task.yield()
-    #expect(link.isActive)
+    let suspension = Task.immediate { await macs.suspend() }
     suspension.cancel()
-    await suspension.value
-    #expect(!link.isActive)
+    guard await wait(until: { !link.isActive && link.unanswered == 1 }) else { return }
     #expect(await instruction.value == .noResponse)
     #expect(await start.value == .noResponse)
-    #expect(link.unanswered == 1)
     macs.resume()
     link.isSilent = false
     #expect(try await answer.value == .accepted)
@@ -213,10 +213,44 @@ import Testing
       ])
   }
 
-  @Test("登録し直すと、待っていた指示を新しい接続で送り直さず、会話の確認を求める") func dropsInstructionOnRegistration() async throws {
+  @Test("指示の送信と会話の開始が、動き出していないか、拒否されたか、結果が不明かを区別して返し、指示の結果が不明なときは会話を読み直す")
+  func distinguishesOutcomes() async throws {
+    let link = FakeLink(mac, tabs: [.row("idle")])
+    link.conversations = [said("応答")]
+    link.replies = [.notStarted, .failed, .unknown].map {
+      .success(SendInstructionReply(outcome: $0, message: "理由"))
+    }
+    let macs = try makeMacs(link)
+    #expect(
+      try await macs.instruct(tab, "続けて", attempt: UUID()) == .notStarted(message: "理由"))
+    for failure in [Failure.refused(reason: "理由"), .unconfirmed] {
+      await #expect(throws: failure) {
+        _ = try await macs.instruct(tab, "続けて", attempt: UUID())
+      }
+    }
+    #expect(macs.conversation(of: tab) == .loaded(Conversation(nil, "応答")))
+
+    func start(_ outcome: StartConversationReply.Outcome) async throws(Failure) -> Start {
+      link.started = StartConversationReply(outcome: outcome, tabId: 1, message: "理由")
+      let (opened, start) = try await macs.start(
+        in: WorkspaceRef(mac: mac.id, id: UUID()), agent: "claude", prompt: "直して",
+        attempt: UUID())
+      #expect(opened == tab)
+      return start
+    }
+    #expect(try await start(.started) == .started)
+    #expect(try await start(.notStarted) == .notStarted(message: "理由"))
+    await #expect(throws: Failure.refused(reason: "理由")) { try await start(.failed) }
+    await #expect(throws: Failure.unconfirmed) { try await start(.unknown) }
+  }
+
+  @Test("登録し直すと、同じ鍵のまま前の接続を閉じて置き換え、応答を待っていた指示は送り直さずに会話の確認を求める")
+  func replacesRegistration() async throws {
     let old = FakeLink(mac, tabs: [.row("idle")])
     old.isSilent = true
-    let new = FakeLink(mac, tabs: [.row("idle")])
+    var moved = mac
+    moved.name = "書斎の Mac"
+    let new = FakeLink(moved, tabs: [.row("idle")])
     let macs = try makeMacs(old, registering: new)
     let instruction = Task {
       await failure { () throws(Failure) in
@@ -224,29 +258,35 @@ import Testing
       }
     }
     await wait { old.unanswered == 1 }
-    try await macs.register(try registration(of: mac), deviceName: "iPhone")
-    #expect(await instruction.value == .unconfirmed)
-    #expect(new.instructions.isEmpty)
-  }
-
-  @Test("登録し直すと、同じ鍵のまま前の接続を閉じて置き換え、次の起動でも残る") func replacesRegistration() async throws {
-    let old = FakeLink(mac)
-    let macs = try makeMacs(old)
-    var moved = mac
-    moved.name = "書斎の Mac"
-    let new = FakeLink(moved)
     let registration = try macs.registration(from: try registration(of: moved).code)
-    let registering = RemoteMacs(folder: folder, links: makeLinks(new), retryInterval: .zero)
-    try await registering.register(registration, deviceName: "iPhone")
-    #expect(registering.all.map(\.name) == ["書斎の Mac"])
+    try await macs.register(registration, deviceName: "iPhone")
+    #expect(new.registeredKeys == [Data([7])])
+    #expect(macs.all.map(\.name) == ["書斎の Mac"])
     #expect(
       RegistrationStore(folder: folder).entries == [
         .init(id: mac.id, key: Data([7]), mac: moved)
       ])
-    #expect(await registering.unregister(mac.id) == .confirmed)
-    #expect(new.isClosed)
-    #expect(registering.all.isEmpty)
-    #expect(RegistrationStore(folder: folder).entries.isEmpty)
+    try #require(old.isClosed)
+    #expect(await instruction.value == .unconfirmed)
+    #expect(new.instructions.isEmpty)
+  }
+
+  @Test("応答が届かなかった登録は一覧に出さず、アプリを開き直した後の登録でも同じ鍵を送る") func reusesUnansweredKey() async throws {
+    let link = FakeLink(mac)
+    let registration = try registration(of: mac)
+    let first = RemoteMacs(folder: folder, links: makeLinks(link))
+    link.registrationFailure = .noResponse
+    await #expect(throws: Registration.Failure.unreachable) {
+      try await first.register(registration, deviceName: "iPhone")
+    }
+    #expect(first.all.isEmpty)
+    let second = RemoteMacs(folder: folder, links: makeLinks(link))
+    #expect(second.all.isEmpty)
+    link.registrationFailure = nil
+    try await second.register(registration, deviceName: "iPhone")
+    #expect(second.all.map(\.id) == [mac.id])
+    #expect(link.registeredKeys.count == 2)
+    #expect(Set(link.registeredKeys).count == 1)
   }
 
   @Test("解除を保存できなければ、Mac に解除を送らず、接続と登録を残して、もう一度解除できる") func keepsUnsavedRemoval() async throws {
@@ -261,6 +301,7 @@ import Testing
     try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
     #expect(await macs.unregister(mac.id) == .confirmed)
     #expect(link.isClosed)
+    #expect(macs.all.isEmpty)
     #expect(RegistrationStore(folder: folder).entries.isEmpty)
   }
 }

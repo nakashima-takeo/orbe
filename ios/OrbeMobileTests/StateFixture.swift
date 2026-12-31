@@ -1,7 +1,26 @@
 import Foundation
+import Observation
 import Testing
 
 @testable import OrbeMobile
+
+@MainActor @discardableResult func wait(
+  sourceLocation: SourceLocation = #_sourceLocation,
+  until isReady: @escaping @MainActor @Sendable () -> Bool
+) async -> Bool {
+  let waiting = Task {
+    for await ready in Observations({ isReady() }) where ready { return true }
+    return false
+  }
+  let limit = Task {
+    try await Task.sleep(for: .seconds(10))
+    waiting.cancel()
+  }
+  defer { limit.cancel() }
+  let isMet = await waiting.value
+  if !isMet { Issue.record("待っていた状態になりませんでした", sourceLocation: sourceLocation) }
+  return isMet
+}
 
 struct NotRequest: Error {
   let body: Detail.Body
@@ -36,7 +55,7 @@ struct NotRequest: Error {
   }
 }
 
-@MainActor final class HeldMacs: Macs {
+@MainActor @Observable final class HeldMacs: Macs {
   let sample: SampleMacs
   var start = Start.started
   var receipt = Receipt.accepted
@@ -47,19 +66,25 @@ struct NotRequest: Error {
 
   init(_ data: SampleData) { sample = SampleMacs(data) }
 
-  func finish(_ operation: Task<Void, Never>, with failure: Failure? = nil) async {
-    await waitUntilHeld()
+  func finish(
+    _ operation: Task<Void, Never>, with failure: Failure? = nil,
+    sourceLocation: SourceLocation = #_sourceLocation
+  ) async {
+    guard await waitUntilHeld(sourceLocation: sourceLocation) else { return }
     held?.resume(returning: failure)
     held = nil
     await operation.value
   }
 
-  func waitUntilHeld() async {
-    while held == nil { await Task.yield() }
+  @discardableResult func waitUntilHeld(
+    sourceLocation: SourceLocation = #_sourceLocation
+  ) async -> Bool {
+    await wait(sourceLocation: sourceLocation) { self.held != nil }
   }
 
   private func hold() async throws(Failure) {
     calls += 1
+    guard held == nil else { return }
     let failure = await withCheckedContinuation { held = $0 }
     if let failure { throw failure }
   }

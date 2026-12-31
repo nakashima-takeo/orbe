@@ -13,6 +13,7 @@ import OrbeRemoteWire
   var isActive = false
   var isClosed = false
   var unregisters = true
+  var isSilent = false
 
   @ObservationIgnored var conversations: [Result<RemoteConversation, RequestFailure>] = []
   @ObservationIgnored var contents: [String: RemoteRequestContent] = [:]
@@ -20,11 +21,12 @@ import OrbeRemoteWire
   @ObservationIgnored var replies: [Result<SendInstructionReply, RequestFailure>] = []
   @ObservationIgnored var started = StartConversationReply(outcome: .started, tabId: 1)
   @ObservationIgnored var didInstruct: (() -> Void)?
-  @ObservationIgnored var isSilent = false
+  @ObservationIgnored var registrationFailure: RegistrationFailure?
   private(set) var unanswered = 0
   private(set) var reads = 0
   private(set) var instructions: [SendInstructionRequest] = []
   private(set) var marks: [MarkReadRequest] = []
+  private(set) var registeredKeys: [Data] = []
 
   init(_ mac: RegisteredMac, tabs: [RemoteState.Tab] = [], requests: [RemoteRequest] = []) {
     self.mac = mac
@@ -39,10 +41,16 @@ import OrbeRemoteWire
   private func respond() async throws(RequestFailure) {
     unanswered += 1
     defer { unanswered -= 1 }
-    while isSilent {
-      guard !Task.isCancelled, !isClosed else { throw .cancelled }
-      await Task.yield()
+    for await isReleased in Observations({ !self.isSilent || self.isClosed }) where isReleased {
+      break
     }
+    if isSilent { throw .cancelled }
+  }
+
+  func register(_ key: DeviceKey) throws(RegistrationFailure) -> FakeLink {
+    registeredKeys.append(key.publicKey)
+    if let registrationFailure { throw registrationFailure }
+    return self
   }
 
   func resume() { isActive = true }
