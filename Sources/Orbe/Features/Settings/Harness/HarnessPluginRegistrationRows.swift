@@ -190,11 +190,46 @@ struct HarnessPluginChoiceRowContent: View {
   let obstacle: String?
   let isSelected: Bool
 
+  private static let minDescriptionWidth: CGFloat = 80
+
+  @Environment(\.chromeFontResolver) private var fontResolver
+
   var body: some View {
     HStack(spacing: Theme.Space.step) {
       CleanCheckbox(isOn: isSelected)
-      HarnessSettingsRowContent(title: name, meta: description, trailingMeta: obstacle)
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: Theme.Space.step) {
+          nameText
+          metaText(description ?? "")
+            .frame(
+              minWidth: 0, idealWidth: Self.minDescriptionWidth, maxWidth: .infinity,
+              alignment: .leading)
+          if let obstacle { metaText(obstacle).fixedSize() }
+        }
+        VStack(alignment: .leading, spacing: Theme.Space.hair) {
+          nameText
+          metaText(
+            HarnessExtensionSummary.joined([obstacle, description].compactMap(\.self)))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
     }
+  }
+
+  private var nameText: some View {
+    fontResolver.text(name, base: Theme.Typography.workspaceName)
+      .font(Font.theme.workspaceName)
+      .foregroundStyle(Color.theme.textPrimary)
+      .lineLimit(1)
+      .layoutPriority(1)
+  }
+
+  private func metaText(_ text: String) -> some View {
+    fontResolver.text(text, base: Theme.Typography.meta)
+      .font(Font.theme.meta)
+      .foregroundStyle(Color.theme.textMuted)
+      .lineLimit(1)
+      .truncationMode(.tail)
   }
 }
 

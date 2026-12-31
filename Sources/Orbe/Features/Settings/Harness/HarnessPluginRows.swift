@@ -182,23 +182,18 @@ struct HarnessPluginRowContent: View {
       MarkGlyph(kind: glyph, width: 11, color: glyphColor)
         .frame(width: 14)
       if let trailingMeta, !trailingMeta.isEmpty {
-        let status = fontResolver.text(trailingMeta, base: Theme.Typography.meta)
-          .font(Font.theme.meta)
-          .foregroundStyle(Color.theme.textMuted)
         ViewThatFits(in: .horizontal) {
           HStack(spacing: Theme.Space.step) {
-            nameAndLayer
+            nameLine(meta: meta)
             Spacer(minLength: Theme.Space.tick)
-            status.lineLimit(1)
+            metaText(trailingMeta).lineLimit(1)
           }
-          VStack(alignment: .leading, spacing: Theme.Space.hair) {
-            nameAndLayer
-            status.fixedSize(horizontal: false, vertical: true)
-          }
-          .frame(maxWidth: .infinity, alignment: .leading)
+          twoLines(meta: meta, trailingMeta)
+          twoLines(
+            meta: nil, HarnessExtensionSummary.joined([meta, trailingMeta].compactMap(\.self)))
         }
       } else {
-        nameAndLayer
+        nameLine(meta: meta)
         Spacer(minLength: Theme.Space.tick)
       }
       Text("›")
@@ -207,23 +202,32 @@ struct HarnessPluginRowContent: View {
     }
   }
 
-  private var nameAndLayer: some View {
+  private func twoLines(meta: String?, _ second: String) -> some View {
+    VStack(alignment: .leading, spacing: Theme.Space.hair) {
+      nameLine(meta: meta)
+      metaText(second).fixedSize(horizontal: false, vertical: true)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  private func nameLine(meta: String?) -> some View {
     HStack(spacing: Theme.Space.step) {
       fontResolver.text(title, base: Theme.Typography.workspaceName)
         .font(Font.theme.workspaceName)
         .foregroundStyle(muted ? Color.theme.textMuted : Color.theme.textPrimary)
         .lineLimit(1)
-        .layoutPriority(1)
       if replacesUser {
         MarkGlyph(kind: .arrowUp, width: 8, color: Color.theme.accentBright)
       }
       if let meta, !meta.isEmpty {
-        fontResolver.text(meta, base: Theme.Typography.meta)
-          .font(Font.theme.meta)
-          .foregroundStyle(Color.theme.textMuted)
-          .lineLimit(1)
-          .truncationMode(.tail)
+        metaText(meta).lineLimit(1)
       }
     }
+  }
+
+  private func metaText(_ text: String) -> some View {
+    fontResolver.text(text, base: Theme.Typography.meta)
+      .font(Font.theme.meta)
+      .foregroundStyle(Color.theme.textMuted)
   }
 }
