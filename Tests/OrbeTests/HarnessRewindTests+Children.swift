@@ -272,7 +272,7 @@ extension HarnessRewindTests {
     }
   }
 
-  func testTheLastExchangeComesFromTheConversationThatRemains() throws {
+  func testTheLastExchangeAndSentMessagesComeFromTheConversationThatRemains() throws {
     let hub = try open(.claude)
     let id = try XCTUnwrap(UUID(uuidString: hub.conversationId))
     send([try askingUser(), try startChild("!permission 子の作業")].joined(separator: "\n"), in: hub)
@@ -301,6 +301,9 @@ extension HarnessRewindTests {
     XCTAssertEqual(
       [exchange.prompt, exchange.response], [Passage(sent), Passage("permission: allow")])
     XCTAssertEqual(exchange.relation, .answer)
+    let messages = try XCTUnwrap(store.sentMessages(in: hub.conversationId))
+    XCTAssertEqual(
+      messages.all.dropFirst().map(\.text), ["りんご !say 残す応答", "ぶどう !permission 親の作業"])
   }
 
   private func askingUser() throws -> String {
