@@ -61,15 +61,21 @@ func timedOutDie(_ result: Any) -> Never {
 }
 
 func commandGroup(
-  _ args: [String], _ group: String, _ actions: [String: ([String]) -> Never], _ usage: String
+  _ args: [String], _ group: String? = nil, _ actions: [String: ([String]) -> Never],
+  _ usage: String
 ) -> Never {
   guard let action = args.first else { usageExit(usage, 2) }
   if let run = actions[action] { run(Array(args.dropFirst())) }
-  if hasHelp([action]) { usageExit(usage, 0) }
-  usageDie("unknown \(group) command: \(action)")
+  if isHelpFlag(action) { usageExit(usage, 0) }
+  let label = group.map { "unknown \($0) command" } ?? "unknown command"
+  usageDie("\(label): \(action)")
 }
 
-func usageExit(_ usage: String, _ status: Int32) -> Never {
+private func isHelpFlag(_ arg: String) -> Bool { arg == "--help" || arg == "-h" }
+
+private func hasHelp(_ args: [String]) -> Bool { args.contains(where: isHelpFlag) }
+
+private func usageExit(_ usage: String, _ status: Int32) -> Never {
   print(usage)
   exit(status)
 }
@@ -110,8 +116,6 @@ func parseBool(_ s: String) -> Bool? {
   default: return nil
   }
 }
-
-func hasHelp(_ args: [String]) -> Bool { args.contains("--help") || args.contains("-h") }
 
 func takeOption(_ args: inout [String], _ name: String, requires label: String) -> String? {
   guard let i = args.firstIndex(of: name) else { return nil }
@@ -172,39 +176,61 @@ func takeFlag(_ args: inout [String], _ name: String) -> Bool {
 enum WorkspaceTarget {
   case none
   case active
-  case id(String)
-}
+  case token(String)
 
-func takeWorkspaceTarget(_ args: inout [String], positionals: Int) -> WorkspaceTarget {
-  guard let i = args.firstIndex(of: "--workspace") else { return .none }
-  let candidate = (i + 1 < args.count && !args[i + 1].hasPrefix("-")) ? args[i + 1] : nil
-  if let candidate, let id = workspaceIdIfResolvable(candidate) {
-    args.removeSubrange(i...(i + 1))
-    return .id(id)
+  func resolveWorkspaceIdIfExplicit() -> String? {
+    if case .token(let token) = self { return resolveWorkspaceId(token) }
+    return nil
   }
-  args.remove(at: i)
-  if let candidate, args.count > positionals { usageDie("invalid workspace id: \(candidate)") }
-  return .active
 }
 
-func takeWorkspaceId(_ args: inout [String]) -> String? {
-  takeWorkspaceToken(&args).map(resolveWorkspaceId)
+private func isWorkspaceToken(_ token: String) -> Bool {
+  UUID(uuidString: token) != nil || token == "current"
 }
 
 func takeWorkspaceToken(_ args: inout [String]) -> String? {
   guard let token = takeOption(&args, "--workspace", requires: "an <id>") else { return nil }
-  guard UUID(uuidString: token) != nil || token == "current" else {
-    usageDie("invalid workspace id: \(token)")
-  }
+  guard isWorkspaceToken(token) else { usageDie("invalid workspace id: \(token)") }
   return token
 }
 
-func rejectLeftovers(_ args: [String], positionals: Int, dashOK: Int = 0) {
+func finishArgs(_ args: [String], positionals: Int, help usage: String, dashOK: Int = 0) {
+  checkArgs(args, positionals: positionals, help: usage, dashOK: dashOK, excessMessage: nil)
+}
+
+func finishConfigArgs(
+  _ args: inout [String], positionals: Int, help usage: String, dashOK: Int = 0
+) -> WorkspaceTarget {
+  var bareCandidate: String?
+  let target: WorkspaceTarget
+  if let i = args.firstIndex(of: "--workspace") {
+    let candidate = (i + 1 < args.count && !args[i + 1].hasPrefix("-")) ? args[i + 1] : nil
+    if let candidate, isWorkspaceToken(candidate) {
+      args.removeSubrange(i...(i + 1))
+      target = .token(candidate)
+    } else {
+      args.remove(at: i)
+      bareCandidate = candidate
+      target = .active
+    }
+  } else {
+    target = .none
+  }
+  checkArgs(
+    args, positionals: positionals, help: usage, dashOK: dashOK,
+    excessMessage: bareCandidate.map { "invalid workspace id: \($0)" })
+  return target
+}
+
+private func checkArgs(
+  _ args: [String], positionals: Int, help usage: String, dashOK: Int, excessMessage: String?
+) {
+  if hasHelp(args) { usageExit(usage, 0) }
   if let flag = args.dropFirst(dashOK).first(where: { $0.hasPrefix("-") }) {
     usageDie("unknown option: \(flag)")
   }
   if args.count > positionals {
-    usageDie("unexpected argument: \(args[positionals])")
+    usageDie(excessMessage ?? "unexpected argument: \(args[positionals])")
   }
 }
 
@@ -228,12 +254,6 @@ func parseISOOrDie(_ raw: String, flag: String) -> String {
     usageDie("\(flag) requires an ISO 8601 time (e.g. 2026-09-06T10:32:37Z)")
   }
   return SessionEvent.iso8601(parsed)
-}
-
-func workspaceIdIfResolvable(_ token: String) -> String? {
-  if let id = UUID(uuidString: token) { return id.uuidString }
-  if token == "current" { return activeWorkspaceId() }
-  return nil
 }
 
 func resolveCurrentTab() -> Int? {
@@ -265,6 +285,7 @@ func activeWorkspaceId() -> String {
 }
 
 func resolveWorkspaceId(_ arg: String) -> String {
-  guard let id = workspaceIdIfResolvable(arg) else { usageDie("invalid workspace id: \(arg)") }
-  return id
+  if arg == "current" { return activeWorkspaceId() }
+  guard let id = UUID(uuidString: arg) else { usageDie("invalid workspace id: \(arg)") }
+  return id.uuidString
 }

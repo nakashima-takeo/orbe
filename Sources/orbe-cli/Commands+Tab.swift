@@ -38,37 +38,20 @@ let tabUsage = """
   """
 
 func runTab(_ args: [String]) -> Never {
-  let rest = Array(args.dropFirst())
-  switch args.first {
-  case "list": tabList(rest)
-  case "new": tabNew(rest)
-  case "close": tabClose(rest)
-  case "focus": tabFocus(rest)
-  case "text": tabText(rest)
-  case "send": tabSend(rest)
-  case "key": tabKey(rest)
-  case nil:
-    print(tabUsage)
-    exit(2)
-  case .some(let other):
-    if hasHelp([other]) {
-      print(tabUsage)
-      exit(0)
-    }
-    usageDie("unknown tab command: \(other)")
-  }
+  commandGroup(
+    args, "tab",
+    [
+      "list": tabList, "new": tabNew, "close": tabClose, "focus": tabFocus, "text": tabText,
+      "send": tabSend, "key": tabKey,
+    ], tabUsage)
 }
 
 private func tabList(_ rest: [String]) -> Never {
-  if hasHelp(rest) {
-    print(tabUsage)
-    exit(0)
-  }
   var args = rest
-  let workspaceId = takeWorkspaceId(&args)
-  rejectLeftovers(args, positionals: 0)
+  let workspace = takeWorkspaceToken(&args)
+  finishArgs(args, positionals: 0, help: tabUsage)
   var params: [String: Any] = [:]
-  if let workspaceId { params["workspaceId"] = workspaceId }
+  if let id = workspace.map(resolveWorkspaceId) { params["workspaceId"] = id }
   let result = callOrExit("list_tabs", params)
   let tabs = (result as? [String: Any])?["tabs"] as? [[String: Any]] ?? []
   if wantJSON {
@@ -89,17 +72,13 @@ private func tabList(_ rest: [String]) -> Never {
 }
 
 private func tabNew(_ rest: [String]) -> Never {
-  if hasHelp(rest) {
-    print(tabUsage)
-    exit(0)
-  }
   var args = rest
   let dir = takeDirectory(&args)
   let cmd = takeOption(&args, "--cmd", requires: "a value")
-  let workspaceId = takeWorkspaceId(&args)
-  rejectLeftovers(args, positionals: 0)
+  let workspace = takeWorkspaceToken(&args)
+  finishArgs(args, positionals: 0, help: tabUsage)
   var params: [String: Any] = [:]
-  if let workspaceId { params["workspaceId"] = workspaceId }
+  if let id = workspace.map(resolveWorkspaceId) { params["workspaceId"] = id }
   if let dir { params["cwd"] = dir }
   if let cmd { params["command"] = cmd }
   let result = callOrExit("spawn", params)
@@ -112,11 +91,7 @@ private func tabNew(_ rest: [String]) -> Never {
 }
 
 private func tabClose(_ rest: [String]) -> Never {
-  if hasHelp(rest) {
-    print(tabUsage)
-    exit(0)
-  }
-  rejectLeftovers(rest, positionals: 1)
+  finishArgs(rest, positionals: 1, help: tabUsage)
   guard let tab = resolveTabArg(rest) else { tabContextDie() }
   let result = callOrExit("close_tab", ["tabId": tab])
   if wantJSON { printJSON(result) } else { print("closed tab \(tab)") }
@@ -124,11 +99,7 @@ private func tabClose(_ rest: [String]) -> Never {
 }
 
 private func tabFocus(_ rest: [String]) -> Never {
-  if hasHelp(rest) {
-    print(tabUsage)
-    exit(0)
-  }
-  rejectLeftovers(rest, positionals: 1)
+  finishArgs(rest, positionals: 1, help: tabUsage)
   guard let arg = rest.first, let tab = Int(arg) else {
     usageDie("tab focus requires a <tab> id")
   }
@@ -138,13 +109,9 @@ private func tabFocus(_ rest: [String]) -> Never {
 }
 
 private func tabText(_ rest: [String]) -> Never {
-  if hasHelp(rest) {
-    print(tabUsage)
-    exit(0)
-  }
   var args = rest
   let scrollback = takeFlag(&args, "--scrollback")
-  rejectLeftovers(args, positionals: 1)
+  finishArgs(args, positionals: 1, help: tabUsage)
   guard let tab = resolveTabArg(args) else { tabContextDie() }
   let result = callOrExit("get_tab_text", ["tabId": tab, "scrollback": scrollback])
   if wantJSON {
@@ -159,12 +126,8 @@ private func tabSend(_ rest: [String]) -> Never {
   var args = rest
   let text = takeOption(&args, "--text", requires: "a value (use --stdin for text starting with -)")
   let useStdin = takeFlag(&args, "--stdin")
-  if hasHelp(args) {
-    print(tabUsage)
-    exit(0)
-  }
+  finishArgs(args, positionals: 1, help: tabUsage)
   requireTextSource(text: text, useStdin: useStdin, verb: "tab send")
-  rejectLeftovers(args, positionals: 1)
   guard let tab = resolveTabArg(args) else { tabContextDie() }
 
   let payload = text ?? readStdinText()
@@ -176,12 +139,8 @@ private func tabSend(_ rest: [String]) -> Never {
 private func tabKey(_ rest: [String]) -> Never {
   var args = rest
   let key = takeOption(&args, "--key", requires: "a <key> name")
-  if hasHelp(args) {
-    print(tabUsage)
-    exit(0)
-  }
+  finishArgs(args, positionals: 1, help: tabUsage)
   guard let key else { usageDie("tab key requires --key <key>") }
-  rejectLeftovers(args, positionals: 1)
   guard let tab = resolveTabArg(args) else { tabContextDie() }
   let result = callOrExit("send_key", ["tabId": tab, "key": key])
   if wantJSON { printJSON(result) } else { print("sent key \(key) to tab \(tab)") }

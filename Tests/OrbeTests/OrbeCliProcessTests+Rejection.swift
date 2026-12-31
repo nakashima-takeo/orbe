@@ -19,32 +19,53 @@ extension OrbeCliProcessTests {
     }
 
     let negative = control.orb(["config", "set", "font-size", "-1"])
-    XCTAssertFalse(
-      negative.stderr.contains("unknown option"),
-      "`<value>` の席の `-1` を未知フラグとして弾いている: \(negative.stderr)")
+    failure(
+      negative, code: 1, message: "error -32602: invalid key or value for font-size",
+      "config set font-size -1")
   }
 
   func testConfigKeySlotRejectsFlagLikeTokensBeforeTouchingTheSocket() {
-    for args in [
-      ["config", "set", "-x", "5"], ["config", "set", "--workspce", "3"],
-      ["config", "get", "-x"], ["config", "unset", "-x"],
+    for (args, message) in [
+      (["config", "set", "-x", "5"], "config set requires <key> <value>"),
+      (["config", "set", "--workspce", "3"], "config set requires <key> <value>"),
+      (["config", "get", "-x"], "config get requires <key>"),
+      (["config", "unset", "-x"], "config unset requires <key>"),
     ] {
-      failure(
-        ControlProcess.orbWithoutServer(args), code: 2, message: "requires <key>",
-        "`<key>` の席の `-` 始まり `\(args.joined(separator: " "))`")
+      XCTAssertEqual(usageError(args), "error: \(message)\n", "\(args)")
     }
   }
 
   func testFlagLikeLeftoversAreRejectedBeforeTouchingTheSocket() {
-    for args in [
-      ["tab", "close", "--bogus"],
-      ["tab", "close", "5", "--workspce", "3"],
-      ["ws", "new", "proj", "--dir=/tmp/orbe-l4"],
+    for (args, option) in [
+      (["tab", "close", "--bogus"], "--bogus"),
+      (["tab", "close", "5", "--workspce", "3"], "--workspce"),
+      (["ws", "list", "--"], "--"),
+      (["ws", "new", "proj", "--dir=/tmp/orbe-l4"], "--dir=/tmp/orbe-l4"),
     ] {
-      failure(
-        ControlProcess.orbWithoutServer(args, env: ["ORBE_TAB": "1"]), code: 2,
-        message: "unknown option:",
-        "解釈されなかったフラグを捨てた `\(args.joined(separator: " "))`")
+      let error = usageError(args, env: ["ORBE_TAB": "1"])
+      XCTAssertEqual(error, "error: unknown option: \(option)\n", "\(args)")
+    }
+  }
+
+  func testUnknownOptionsPrecedeRequiredArgumentsAndWorkspaceLookup() {
+    for args in [
+      ["tab", "send", "5"],
+      ["tab", "key", "5"],
+      ["agent", "prompt", "5"],
+      ["agent", "spawn", "--text", "x", "--stdin"],
+      ["tab", "list", "--workspace", "current"],
+      ["tab", "new", "--workspace", "current"],
+      ["agent", "list", "--workspace", "current"],
+      ["agent", "spawn", "--workspace", "current"],
+      ["agent", "resume", "--workspace", "current"],
+      ["config", "list", "--workspace", "current"],
+      ["config", "get", "--workspace", "font-size"],
+      ["config", "get", "font-size", "--workspace", "current"],
+      ["config", "set", "font-size", "14", "--workspace", "current"],
+      ["config", "unset", "font-size", "--workspace", "current"],
+    ] {
+      let command = args + ["--bogus"]
+      XCTAssertEqual(usageError(command), "error: unknown option: --bogus\n", "\(command)")
     }
   }
 
