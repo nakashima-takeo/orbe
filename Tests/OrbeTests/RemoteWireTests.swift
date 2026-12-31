@@ -36,6 +36,16 @@ final class RemoteWireTests: OrbeTestCase {
     }
   }
 
+  func testATabFromAnOrbeThatDoesNotTellWhetherItAcceptsInstructionsIsRead() throws {
+    let row = """
+      {"tabId":1,"workspaceId":"\(macId)","order":0,"title":"main","kind":"terminal",\
+      "dormant":false,"heldByJob":false}
+      """
+    let tab = try JSONDecoder().decode(RemoteState.Tab.self, from: Data(row.utf8))
+    XCTAssertEqual(tab.title, "main")
+    XCTAssertNil(tab.acceptsInstruction)
+  }
+
   func testTheRegistrationProofCoversEveryValueInIt() {
     let request = RegistrationRequest(name: "iPhone", deviceKey: deviceKey, for: info())
     XCTAssertTrue(request.isValid(macId: macId, secret: secret))

@@ -25,6 +25,6 @@ extension SessionController {
       agent: tab.agentName, agentState: status?.state,
       stateChangedAt: status.map { RemoteTimestamp($0.stateChangedAt) },
       message: status?.shownMessage?.resolve(with: localization), dormant: tab.isDormant,
-      heldByJob: tab.harnessBody?.isHeldByJob == true)
+      heldByJob: tab.harnessBody?.isHeldByJob == true, acceptsInstruction: tab.acceptsInstruction)
   }
 }

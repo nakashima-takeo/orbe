@@ -98,5 +98,6 @@ extension L10n {
       "The agent quit right after starting."
     ),
     .conversationStartCancelled: ("接続が取り消されました。", "The connection was cancelled."),
+    .conversationStartNotSaved: ("この会話は保存されていません。", "This conversation isn’t saved."),
   ]
 }

@@ -33,6 +33,9 @@ extension ControlServer {
 
   static let deviceOnlyVerbs = [
     "list_start_options": DeviceVerb(["workspaceId": .workspaceId], listStartOptions),
+    "mark_read": DeviceVerb(["tabId": .int, "stateChangedAt": .string], markRead),
+    "send_instruction": DeviceVerb(
+      ["tabId": .int, "text": .string, "requestId": .string], sendInstruction),
     "start_conversation": DeviceVerb(
       ["workspaceId": .workspaceId, "agent": .string, "prompt": .string, "requestId": .string],
       startConversation),

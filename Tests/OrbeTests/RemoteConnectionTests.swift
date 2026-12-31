@@ -29,8 +29,8 @@ final class RemoteConnectionTests: OrbeTestCase {
     XCTAssertEqual(
       reply.verbs,
       [
-        "get_tab_text", "list_start_options", "list_tabs", "list_workspaces", "read_conversation",
-        "start_conversation", "unregister", "watch_state",
+        "get_tab_text", "list_start_options", "list_tabs", "list_workspaces", "mark_read",
+        "read_conversation", "send_instruction", "start_conversation", "unregister", "watch_state",
       ])
     XCTAssertEqual(reply.now, RemoteTimestamp(RemoteMac.date))
     let tabs = try wire.call("list_tabs")["result"] as? [String: Any]
