@@ -211,6 +211,37 @@ import Testing
       ])
   }
 
+  @Test("指示の送信と会話の開始が、動き出していないか、拒否されたか、結果が不明かを区別して返し、指示の結果が不明なときは会話を読み直す")
+  func distinguishesOutcomes() async throws {
+    let link = FakeLink(mac, tabs: [.row("idle")])
+    link.conversations = [said("応答")]
+    link.replies = [.notStarted, .failed, .unknown].map {
+      .success(SendInstructionReply(outcome: $0, message: "理由"))
+    }
+    let macs = try makeMacs(link)
+    #expect(
+      try await macs.instruct(tab, "続けて", attempt: UUID()) == .notStarted(message: "理由"))
+    for failure in [Failure.refused(reason: "理由"), .unconfirmed] {
+      await #expect(throws: failure) {
+        _ = try await macs.instruct(tab, "続けて", attempt: UUID())
+      }
+    }
+    #expect(macs.conversation(of: tab) == .loaded(Conversation(nil, "応答")))
+
+    func start(_ outcome: StartConversationReply.Outcome) async throws(Failure) -> Start {
+      link.started = StartConversationReply(outcome: outcome, tabId: 1, message: "理由")
+      let (opened, start) = try await macs.start(
+        in: WorkspaceRef(mac: mac.id, id: UUID()), agent: "claude", prompt: "直して",
+        attempt: UUID())
+      #expect(opened == tab)
+      return start
+    }
+    #expect(try await start(.started) == .started)
+    #expect(try await start(.notStarted) == .notStarted(message: "理由"))
+    await #expect(throws: Failure.refused(reason: "理由")) { try await start(.failed) }
+    await #expect(throws: Failure.unconfirmed) { try await start(.unknown) }
+  }
+
   @Test("登録し直すと、同じ鍵のまま前の接続を閉じて置き換え、待っていた指示は送り直さずに会話の確認を求める")
   func replacesRegistration() async throws {
     let old = FakeLink(mac, tabs: [.row("idle")])
