@@ -2,6 +2,13 @@ enum RequestContent: Equatable, Sendable {
   case questions([Question], choices: [Choice])
   case permission(Permission)
   case plan(markdown: String, choices: [Choice])
+
+  var choices: [Choice] {
+    switch self {
+    case .questions(_, let choices), .plan(_, let choices): choices
+    case .permission(let permission): permission.choices
+    }
+  }
 }
 
 struct Question: Identifiable, Hashable, Sendable {

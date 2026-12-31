@@ -43,12 +43,14 @@ import Observation
 
   func answer(_ request: RequestRef, with answer: Answer) throws {
     try reach(for: .answer)
+    let isInterrupt = interrupts(request, answer)
     update(request.mac) { contents in
-      guard let index = contents.requests.firstIndex(where: { $0.id == request.id }) else { return }
-      let owner = contents.requests.remove(at: index).owner
+      guard let owner = contents.requests.first(where: { $0.id == request.id })?.owner
+      else { return }
+      contents.requests.removeAll { $0.id == request.id || (isInterrupt && $0.owner == owner) }
       guard case .tab(let id) = owner, !contents.requests.contains(where: { $0.owner == owner })
       else { return }
-      setState(.working, of: id, in: &contents)
+      setState(isInterrupt ? .idle : .working, of: id, in: &contents)
     }
   }
 
@@ -91,6 +93,11 @@ import Observation
 
   func unregister(_ mac: Mac.ID) {
     all.removeAll { $0.id == mac }
+  }
+
+  private func interrupts(_ request: RequestRef, _ answer: Answer) -> Bool {
+    guard case .choice(let id, _) = answer else { return false }
+    return content(of: request)?.choices.first { $0.id == id }?.kind == .interrupt
   }
 
   private func reach(for operation: Operation) throws {

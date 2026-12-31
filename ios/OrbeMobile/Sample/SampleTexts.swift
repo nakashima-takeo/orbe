@@ -81,7 +81,7 @@ enum SampleTexts {
                 "  config.adapter = PostgresAdapter.new(url: ENV.fetch(\"DATABASE_URL\"), pool: 5)"),
               .context("end"),
             ])))
-    ], choices: permissionChoices)
+    ], choices: permissionChoices + [interrupt])
 
   static let push = Permission(
     title: "git push origin deps/2026-12",

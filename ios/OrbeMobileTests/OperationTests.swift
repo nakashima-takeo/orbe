@@ -38,13 +38,7 @@ import Testing
     throws -> Bool
   {
     let (ref, content) = try request(of: subject, in: state)
-    let choices =
-      switch content {
-      case .questions(_, let choices): choices
-      case .permission(let permission): permission.choices
-      case .plan(_, let choices): choices
-      }
-    let choice = try #require(choices.first { $0.label == label })
+    let choice = try #require(content.choices.first { $0.label == label })
     return state.choose(choice, for: ref, content, text: text)
   }
 
@@ -118,7 +112,6 @@ import Testing
       Reply(tab: SampleData.emitTab, label: "今回のみ許可", notice: "許可しました"),
       Reply(tab: SampleData.emitTab, label: "常に許可（このプロジェクト）", notice: "許可しました"),
       Reply(tab: SampleData.emitTab, label: "拒否", notice: "拒否しました"),
-      Reply(tab: SampleData.gatewayTab, label: "中断", notice: "中断しました"),
       Reply(tab: SampleData.reconnectTab, label: "承認（編集ごとに確認）", notice: "承認しました"),
       Reply(
         tab: SampleData.reconnectTab, label: "修正を依頼", text: "間隔は 5 秒から", notice: "送信しました"),
@@ -156,6 +149,21 @@ import Testing
     let remaining = state.agents.waiting.filter { $0.title == "emit API の移行" }
     #expect(remaining.map(\.subject) == [.request(SampleData.emitRequest)])
     #expect(state.agents.working == working)
+  }
+
+  @Test("中断すると、タブはアイドルになり、同じタブのほかの問い合わせも消える") func interruptingEndsTurn() throws {
+    let state = makeState(including: .secondRequest)
+    let working = state.agents.working
+    let subject = Subject.request(SampleData.adapterRequest)
+    state.open(.detail(subject))
+    #expect(try choose("中断", for: subject, in: state))
+    #expect(state.path.isEmpty)
+    #expect(state.notice == "中断しました")
+    #expect(state.agents.waiting.map(\.title) == ["deploy スクリプトの整理", "依存パッケージの更新"])
+    #expect(state.agents.working == working)
+    guard case .content(_, let footer) = try detail(.tab(SampleData.emitTab), in: state).body
+    else { return #expect(Bool(false)) }
+    #expect(footer == .reply(SampleData.emitTab))
   }
 
   @Test("答えた後に次の画面を開くと、知らせが消える") func openingNextScreenHidesNotice() throws {
