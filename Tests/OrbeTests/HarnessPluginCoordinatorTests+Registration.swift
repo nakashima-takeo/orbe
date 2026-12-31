@@ -120,6 +120,31 @@ extension HarnessPluginCoordinatorTests {
     XCTAssertEqual(env.skillBody("kit:review"), "本文")
   }
 
+  func testCancellingKeepsAndReportsTheItemsAlreadyRegistered() throws {
+    let env = makeEnv()
+    let remote = try HarnessPluginRemoteFixture()
+    for name in ["sales", "legal"] { try remote.skill("draft", in: name) }
+    try remote.marketplace(
+      """
+      {"name":"acme","plugins":[
+        {"name":"sales","source":"./sales"},{"name":"legal","source":"./legal"}
+      ]}
+      """)
+    remote.publish()
+    let fetched = try fetch(remote.url, env)
+    let registering = env.coordinator.register(
+      fetched, plugins: ["sales", "legal"], autoUpdate: false, mode: .detached,
+      progress: HarnessPluginProgress())
+    let observer = env.configStore.addChangeObserver { _ in registering.cancel() }
+    defer { env.configStore.removeChangeObserver(observer) }
+
+    let report = try finish(registering)
+
+    XCTAssertEqual(report.registered.map(\.id), ["sales"])
+    XCTAssertEqual(report.failed, [])
+    XCTAssertEqual(env.configStore.registeredPlugins.map(\.id), ["sales"])
+  }
+
   private func register(
     _ fetched: HarnessPluginFetch, _ plugins: [String], _ env: Env
   ) throws -> HarnessPluginRegistrationReport {

@@ -12,20 +12,23 @@ extension SessionController {
     return await changeHarnessPlugins { coordinator in
       switch request {
       case .folder(let path):
-        let registered = try await coordinator.registerLocal(path).value
+        let registered = try await Self.cancellableValue(of: coordinator.registerLocal(path))
         return HarnessControlJSON.pluginRegistration(.init(registered: [registered]))
       case .repository(let input, let plugins, let autoUpdate):
         let progress = HarnessPluginProgress()
-        let fetch = try await coordinator.fetch(input, mode: .detached, progress: progress)
-          .value
-        if plugins.isEmpty, let choices = coordinator.selectionRequired(for: fetch) {
+        let fetch = try await Self.cancellableValue(
+          of: coordinator.fetch(input, mode: .detached, progress: progress))
+        if plugins.isEmpty, let choices = coordinator.selectionRequired(for: fetch),
+          choices.contains(where: { $0.obstacle == nil })
+        {
           coordinator.discard(fetch)
           return HarnessControlJSON.pluginSelection(choices)
         }
         return HarnessControlJSON.pluginRegistration(
-          try await coordinator.register(
-            fetch, plugins: plugins, autoUpdate: autoUpdate, mode: .detached, progress: progress
-          ).value)
+          try await Self.cancellableValue(
+            of: coordinator.register(
+              fetch, plugins: plugins, autoUpdate: autoUpdate, mode: .detached, progress: progress))
+        )
       }
     }
   }
@@ -69,6 +72,16 @@ extension SessionController {
       guard !isTerminatingHarness else { return .failure(ControlServer.applicationTerminating) }
       guard store.isAvailable else { return .failure(Self.harnessConfigUnavailable(store)) }
       return .failure(Self.controlError(HarnessPluginError.normalized(error)))
+    }
+  }
+
+  private static func cancellableValue<Value: Sendable>(
+    of task: Task<Value, Error>
+  ) async throws -> Value {
+    try await withTaskCancellationHandler {
+      try await task.value
+    } onCancel: {
+      task.cancel()
     }
   }
 

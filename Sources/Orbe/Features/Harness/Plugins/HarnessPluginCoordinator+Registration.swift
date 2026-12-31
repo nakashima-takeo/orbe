@@ -114,6 +114,7 @@ extension HarnessPluginCoordinator {
           report.registered.append(try confirm(staged, candidate, in: fetch))
         } catch {
           let error = HarnessPluginError.normalized(error)
+          if error == .cancelled, !report.registered.isEmpty { return report }
           guard let name = candidate.source.marketplacePlugin, error != .cancelled else {
             throw error
           }

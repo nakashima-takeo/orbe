@@ -40,7 +40,9 @@ let harnessUsage = """
   registered and stderr lists them: pass --plugin once for each one to register.
   --auto-update updates the plugin at launch and every hour; updated hooks and
   MCP servers then run without confirmation. update fetches the latest commit
-  now. unregister removes the registration; a local folder is kept.
+  now. Stopping register before it finishes cancels the registration; an update
+  continues in Orbe. unregister removes the registration; a local folder is
+  kept.
   priority is the model fallback order shared by the whole app: list prints
   <rank> <cli> <model> <note>, set replaces the order and unset clears it.
   Candidates are <cli>:<model> with cli one of claude, codex, agy. set --file /
