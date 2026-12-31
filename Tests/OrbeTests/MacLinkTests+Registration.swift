@@ -60,5 +60,8 @@ extension MacLinkTests {
     XCTAssertEqual(try phone.register(info).failure(), .noResponse)
     phone.date = info.expiresAt.date
     XCTAssertEqual(try phone.register(info).failure(), .expired)
+
+    mac.comeBack()
+    XCTAssertEqual(try phone.register(info).value().status, .connected)
   }
 }

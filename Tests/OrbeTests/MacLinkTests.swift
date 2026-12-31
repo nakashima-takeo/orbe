@@ -122,19 +122,28 @@ final class MacLinkTests: OrbeTestCase {
   }
 
   func testAMacThatDoesNotAnswerIsGivenTenSecondsForEachConnection() throws {
-    let (_, phone) = makePair()
+    let (mac, phone) = makePair()
     let silent = try RemoteListener(
       address: RemoteMac.loopback, port: .random(in: 40_000...49_151), reusesAddress: false)
+    let accepted = LockedBox<[Int32]>([])
     silent.start(on: DispatchQueue(label: "silent-mac")) { descriptor, _ in
-      self.addTeardownBlock { close(descriptor) }
+      accepted.mutate { $0.append(descriptor) }
     }
     addTeardownBlock {
       silent.stop()
       silent.waitUntilClosed()
+      for descriptor in accepted.get() { close(descriptor) }
     }
+    var info = try mac.offer()
+    info.port = silent.port
+    let registering = phone.register(info)
+    phone.awaitWaits([10])
+    phone.clock.advance(by: 10)
+    XCTAssertEqual(try registering.failure(), .noResponse)
+
     let link = phone.link(
       to: RegisteredMac(
-        id: UUID(), name: "", host: "::1", port: silent.port, macKey: Data(count: 33)))
+        id: info.macId, name: "", host: info.host, port: info.port, macKey: info.macKey))
     link.resume()
     phone.awaitWaits([10, 15])
     phone.clock.advance(by: 10)
@@ -187,33 +196,35 @@ final class MacLinkTests: OrbeTestCase {
     awaitStatus(.unreachable(.notRegistered), of: link)
   }
 
-  func testAnOrbeWithoutTheNeededVerbsIsOutdated() throws {
+  func testAnOrbeWithoutTheNeededVerbsIsRegisteredAsOutdated() throws {
     let (mac, phone) = makePair()
-    let current = try phone.connect(to: mac)
-    let old = try OutdatedMac(standingInFor: mac)
+    let old = try StandInMac(for: mac, .lacksAVerb)
     addTeardownBlock { @MainActor in old.stop() }
-    let link = phone.link(to: old.address(of: current.mac))
+    let link = try phone.register(old.offer()).value()
+    XCTAssertEqual(link.status, .unreachable(.orbeOutdated))
+    phone.awaitWaits([2])
+
+    link.suspend()
     link.resume()
     awaitStatus(.unreachable(.orbeOutdated), of: link)
     phone.awaitWaits([2])
   }
 
-  func testAMacWithAnotherKeyIsNotAnswered() throws {
+  func testAMacWithAnotherKeyIsNeitherRegisteredNorAnswered() throws {
     let (mac, phone) = makePair()
-    let device = try mac.register()
-    let known = try XCTUnwrap(device.info)
-    let link = MacLink(
-      RegisteredMac(
-        id: known.macId, name: "", host: known.host, port: known.port,
-        macKey: RemoteDevice().publicKey),
-      key: DeviceKey(publicKey: device.publicKey) { data in
-        XCTFail("Mac を確かめる前に署名した")
-        return data
-      }, tailnet: phone.tailnet.interface, clock: LinkClock(phone.clock))
-    addTeardownBlock { @MainActor in link.close() }
+    let known = try phone.connect(to: mac).mac
+    let impostor = try StandInMac(for: mac, .signsWithAnotherKey)
+    addTeardownBlock { @MainActor in impostor.stop() }
+    phone.deviceKey = DeviceKey(publicKey: phone.deviceKey.publicKey) { data in
+      XCTFail("Mac を確かめる前に署名した")
+      return data
+    }
+    let link = phone.link(to: impostor.address(of: known))
     link.resume()
     phone.awaitWaits([1, 15])
     phone.clock.advance(by: 15)
     awaitStatus(.unreachable(.noResponse), of: link)
+
+    XCTAssertEqual(try phone.register(impostor.offer()).failure(), .noResponse)
   }
 }
