@@ -13,7 +13,9 @@ extension L10n {
       "次のフォルダーを、作業フォルダーに加えます。", "Adds these folders to the working directories:"
     ),
     .requestScopeAcceptEdits: (
-      "ファイルの編集を、確認なしで許可します。", "Allows file edits without asking."
+      "作業フォルダーの中のファイルの編集と、作成・移動・コピー・削除のコマンドを、確認なしで許可します。",
+      "Allows file edits, and commands that create, move, copy, or delete files, in the working"
+        + " directories without asking."
     ),
     .requestScopeSession: ("有効な範囲: この会話の間", "Scope: this conversation"),
     .requestScopeLocal: (

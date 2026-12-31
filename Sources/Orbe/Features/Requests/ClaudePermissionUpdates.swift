@@ -31,6 +31,10 @@ struct ClaudePermissionUpdates: Equatable, Sendable {
   func text(_ localization: LocalizationStore) -> String {
     items.map { $0.text(localization) }.joined(separator: "\n\n")
   }
+
+  static func acceptingEditsInSession(_ localization: LocalizationStore) -> String {
+    Item(change: .acceptsEdits, destination: .session).text(localization)
+  }
 }
 
 extension ClaudePermissionUpdates.Item {

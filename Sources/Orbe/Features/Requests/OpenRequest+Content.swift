@@ -105,11 +105,9 @@ extension RemoteRequestContent.Choice {
       self.init(optionId: choice.id, label: option.name, kind: option.kind.remoteName)
     case .claude(let answer):
       let (label, kind) = answer.shown
-      var scope: String?
-      if case .allowAlways(let updates) = answer { scope = updates.text(localization) }
       self.init(
-        optionId: choice.id, label: localization.string(label), kind: kind, description: scope,
-        requiresText: choice.requiresText)
+        optionId: choice.id, label: localization.string(label), kind: kind,
+        description: answer.scope(localization), requiresText: choice.requiresText)
     case .interrupt:
       self.init(
         optionId: choice.id, label: localization.string(.harnessInquiryInterrupt),
@@ -127,6 +125,14 @@ extension ClaudeChoice {
     case .approveAcceptingEdits: (.requestPlanAcceptEdits, "allow_always")
     case .approve: (.requestPlanConfirmEdits, "allow_once")
     case .revise: (.requestPlanRevise, "reject")
+    }
+  }
+
+  fileprivate func scope(_ localization: LocalizationStore) -> String? {
+    switch self {
+    case .allowAlways(let updates): updates.text(localization)
+    case .approveAcceptingEdits: ClaudePermissionUpdates.acceptingEditsInSession(localization)
+    case .allow, .reject, .approve, .revise: nil
     }
   }
 }
