@@ -34,7 +34,7 @@ extension AgentRun {
     switch hookReport.state {
     // 続きのターンが始まった後に、前のターンの中断の報告が届くことがある。
     case "idle": return isOngoing
-    case "working": return phase == .waiting || hasEnded(since: date)
+    case "working": return phase == .waiting || !isOngoing && hasEnded(since: date)
     case "waiting" where phase == .waiting: return isNotification || hookReport.message == nil
     // CLI は、hook の報告が受け取られるのを待たずに、待ちの始まりと終わりを通知することがある。
     case "waiting":

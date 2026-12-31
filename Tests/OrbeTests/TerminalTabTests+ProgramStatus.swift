@@ -66,13 +66,14 @@ extension TerminalTabTests {
 
   func testAWaitLastsFromItsScreenUntilItsAnswer() {
     play(
-      "承認待ちは、親の会話の終わり・別の作業の完了・遅れて届く Notification では消えず、承認で working に戻る",
+      "承認待ちは、親の会話の終わり・別の作業の完了・遅れて届く Notification・別の claude の始まりでは消えず、承認で working に戻る",
       [
         Step(input: Self.hook("working"), state: "working"),
         Step(input: Self.approvalOpens, state: "waiting", shows: Self.approval),
         Step(input: Self.hook("done"), state: "waiting", shows: Self.approval),
         Step(input: Self.hook("working"), state: "waiting", shows: Self.approval),
         Step(input: Self.notification, state: "waiting", shows: Self.approval),
+        Step(input: Self.hook("idle"), state: "waiting", shows: Self.approval),
         Step(input: Self.terminal(.working), state: "working"),
         Step(input: Self.hook("done", message: AgentMessage(text: "完了")), state: "working"),
         Step(input: Self.terminal(.done), state: "done", shows: "完了"),
@@ -106,18 +107,21 @@ extension TerminalTabTests {
         Step(input: Self.approvalOpens, at: 2, state: "waiting", since: 2, shows: Self.approval),
         Step(input: Self.hook("waiting"), at: 1, state: "waiting", since: 2, shows: Self.approval),
       ])
-    for message in [nil, AgentMessage(text: Self.question, source: "tool")] {
-      play(
-        "hook の報告が遅れて読まれ、拒否の通知の後に並んでも、終わった待ちに戻らない",
-        [
-          Step(input: Self.hook("working"), state: "working"),
-          Step(input: Self.approvalOpens, at: 2, state: "waiting", since: 2, shows: Self.approval),
-          Step(input: Self.terminal(.idle), at: 3, state: "idle", since: 3),
-          Step(input: Self.hook("waiting", message: message), at: 1, state: "idle", since: 3),
-          Step(
-            input: Self.hook("waiting", message: message), at: 4, state: "waiting", since: 4,
-            shows: message?.text),
-        ])
+    for (end, state) in [(ProgramStatus.State.idle, "idle"), (.working, "working")] {
+      for message in [nil, AgentMessage(text: Self.question, source: "tool")] {
+        play(
+          "hook の報告が遅れて読まれ、待ちの終わりの通知（\(end)）の後に並んでも、終わった待ちに戻らない",
+          [
+            Step(input: Self.hook("working"), state: "working"),
+            Step(
+              input: Self.approvalOpens, at: 2, state: "waiting", since: 2, shows: Self.approval),
+            Step(input: Self.terminal(end), at: 3, state: state, since: 3),
+            Step(input: Self.hook("waiting", message: message), at: 1, state: state, since: 3),
+            Step(
+              input: Self.hook("waiting", message: message), at: 4, state: "waiting", since: 4,
+              shows: message?.text),
+          ])
+      }
     }
   }
 
@@ -184,7 +188,7 @@ extension TerminalTabTests {
       ),
     ] {
       play(
-        "\(scene)では、最初の hook の報告が届くまで通知を使わない", on: tab,
+        "\(scene)では、最初の hook の報告が届くまで、通知だけでは状態を作らない", on: tab,
         [
           Step(input: Self.terminal(.blocked), state: nil),
           Step(input: Self.terminal(.clear, app: nil), state: nil),

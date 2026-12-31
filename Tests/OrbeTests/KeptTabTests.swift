@@ -35,7 +35,8 @@ final class KeptTabTests: OrbeTestCase {
       report: AgentReport(
         state: "working", message: .text(AgentMessage(text: "文言", source: "tool")),
         stateChangedAt: Date(timeIntervalSince1970: 60.5),
-        heldEnd: AgentReport.HeldEnd(message: AgentMessage(text: "応答", source: "tool"))),
+        heldEnd: AgentReport.HeldEnd(
+          message: AgentMessage(text: "応答", source: "tool"), hasResponse: true)),
       run: AgentRun(phase: .working, waitEndedAt: Date(timeIntervalSince1970: 59.5)))
     let failed = KeptTab(
       agent: AgentSession(command: "codex", sessionId: "c-1"),

@@ -92,9 +92,9 @@ private struct WireKeptTab: Codable {
     notifiedWorking = content.value(.notifiedWorking, or: nil)
   }
 
-  func run(with report: AgentReport?, receivedAt: Date) -> AgentRun? {
-    let wait = report == nil ? nil : self.report?.notifiedWait
-    if wait?.state == .waiting, report?.state == "waiting" { return AgentRun(phase: .waiting) }
+  func run(with validReport: AgentReport?, receivedAt: Date) -> AgentRun? {
+    let wait = validReport == nil ? nil : report?.notifiedWait
+    if wait?.state == .waiting, validReport?.state == "waiting" { return AgentRun(phase: .waiting) }
     let waitEndedAt = wait?.endedAt(receivedAt: receivedAt)
     if notifiedWorking == true { return AgentRun(phase: .working, waitEndedAt: waitEndedAt) }
     return waitEndedAt.map { AgentRun(phase: .ended, waitEndedAt: $0) }
@@ -160,7 +160,7 @@ private struct WireReport: Codable {
       state: state, message: message?.value,
       stateChangedAt: stateChangedAt.map(Date.init(timeIntervalSince1970:)) ?? receivedAt,
       turn: turn?.value,
-      heldEnd: completion.map { AgentReport.HeldEnd(message: $0.value.message) })
+      heldEnd: completion.map { AgentReport.HeldEnd(message: $0.value.message, hasResponse: true) })
   }
 }
 
