@@ -221,7 +221,7 @@ extension HarnessEffortTests {
     XCTAssertEqual(usedEfforts(in: hub), [Self.cliSetting, "low"])
   }
 
-  private func showStream(of hub: HarnessHub) throws -> HarnessStreamModel {
+  func showStream(of hub: HarnessHub) throws -> HarnessStreamModel {
     let body = HarnessTabBody(
       conversationId: try XCTUnwrap(UUID(uuidString: hub.conversationId)), cwd: hub.cwd,
       binding: .fresh())

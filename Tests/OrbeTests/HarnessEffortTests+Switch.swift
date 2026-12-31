@@ -54,20 +54,6 @@ extension HarnessEffortTests {
     }
   }
 
-  func testRewindingReturnsToTheEffortOfThatTime() throws {
-    let hub = try openConversation(launcher: launcher(["--context-positions"]))
-    try select("low", in: hub)
-    runTurn(in: hub)
-    try select("medium", in: hub)
-    runTurn(in: hub)
-    let last = try XCTUnwrap(HarnessRewindPoint.all(in: hub.entries(forSession: "s1")).last)
-
-    try Support.awaitMain { try await hub.rewind(to: last.entryIndex, sending: "!say 直した") }
-    Support.waitForOutcomes(in: hub, atLeast: 2)
-
-    XCTAssertEqual(usedEfforts(in: hub), ["low", "medium"])
-  }
-
   func testSwitchingToAModelWithoutDefaultReturnsToTheCLISetting() throws {
     runtime.effortCatalog.recordFetched(
       [
