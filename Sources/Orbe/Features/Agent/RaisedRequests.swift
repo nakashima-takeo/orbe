@@ -123,8 +123,10 @@ struct RaisedRequests: Equatable {
       guard let reportedWait, reportedWait.hasRequest else { return nil }
       return shown.last { $0.report.sessionId == reportedWait.sessionId }
     }
+    let ofTab = shown.filter { !$0.report.isDetached }
     // 背景の会話をタブで開き直すと、その待ちの通知もタブに届く。
-    return shown.first { !$0.report.isDetached } ?? shown.last { noticeMatch($0.report) == .same }
+    return ofTab.first { noticeMatch($0.report) == .same } ?? ofTab.first
+      ?? shown.last { noticeMatch($0.report) == .same }
   }
 
   // 対応する確認の無い待ちが始まった時刻。
