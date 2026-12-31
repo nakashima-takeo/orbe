@@ -105,7 +105,7 @@ final class PushSenderTests: OrbeTestCase {
     user.pass(UserPresence.awayDelay)
     let left = push.sent(4).last
     XCTAssertEqual(try tabId(of: left), shown.id)
-    XCTAssertEqual(try left?.message().orbe.kind, .done)
+    XCTAssertEqual(try left?.message().orbe.kind, "done")
 
     user.change { $0 = UserPresence.Reading() }
     setReportedState(shown, "working")

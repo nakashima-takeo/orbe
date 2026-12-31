@@ -23,7 +23,7 @@ extension JobConversationTabTests {
       message.aps,
       PushPresentation(body: "ジョブが確認を待っています", sound: "default", interruptionLevel: .timeSensitive)
     )
-    XCTAssertEqual(message.orbe.kind, .jobWaiting)
+    XCTAssertEqual(message.orbe.kind, "job_waiting")
     XCTAssertEqual(message.orbe.runId, id)
     XCTAssertNil(message.orbe.tabId)
     XCTAssertEqual(message.orbe.requestId, requests[0])

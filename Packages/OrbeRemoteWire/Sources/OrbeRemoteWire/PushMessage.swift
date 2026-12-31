@@ -43,14 +43,14 @@ public struct PushPresentation: Codable, Equatable, Sendable {
 }
 
 public struct PushSubject: Codable, Equatable, Sendable {
-  public enum Kind: String, Codable, Sendable {
+  public enum Kind: String, Sendable {
     case waiting
     case jobWaiting = "job_waiting"
     case done
   }
 
   public var macId: UUID
-  public var kind: Kind
+  public var kind: String
   public var tabId: Int?
   public var runId: UUID?
   public var requestId: String?
@@ -61,7 +61,7 @@ public struct PushSubject: Codable, Equatable, Sendable {
     details: SealedPushDetails
   ) {
     self.macId = macId
-    self.kind = kind
+    self.kind = kind.rawValue
     self.tabId = tabId
     self.runId = runId
     self.requestId = requestId

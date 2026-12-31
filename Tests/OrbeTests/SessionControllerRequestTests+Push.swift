@@ -29,7 +29,7 @@ extension SessionControllerRequestTests {
 
     try hub.answer(inquiryId: permission, with: .permission(optionId: "allow"))
     subject = try XCTUnwrap(push.sent(3).last).message().orbe
-    XCTAssertEqual(subject.kind, .done)
+    XCTAssertEqual(subject.kind, "done")
     XCTAssertEqual(subject.tabId, tab.id)
   }
 }
