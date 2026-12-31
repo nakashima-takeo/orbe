@@ -12,9 +12,9 @@ struct DetailContentView: View {
       ScreenBody(top: 12, side: 22, bottom: 20) {
         Text(text).textStyle(15, line: 23).foregroundStyle(Palette.textSecondary)
       }
-    case .conversation(let conversation, let heading):
+    case .conversation(let conversation, let heading, let folder):
       ScreenBody(top: 12, side: 18, bottom: 20) {
-        ConversationView(conversation: conversation, heading: heading)
+        ConversationView(conversation: conversation, heading: heading, folder: folder)
       }
     case .screen(let text):
       ScreenBody(top: 12, side: 18, bottom: 24) { TerminalText(text: text) }
@@ -37,6 +37,7 @@ struct DetailContentView: View {
 private struct ConversationView: View {
   let conversation: Conversation
   let heading: String?
+  let folder: String?
 
   var body: some View {
     VStack(alignment: .leading, spacing: 18) {
@@ -46,6 +47,7 @@ private struct ConversationView: View {
           .accessibilityAddTraits(.isHeader)
           .padding(.horizontal, 4)
       }
+      if let folder { FolderLine(folder: folder).padding(.horizontal, 4) }
       if let prompt = conversation.prompt {
         HStack(alignment: .top, spacing: 9) {
           Icon(.prompt, size: 13, color: Palette.accent).padding(.top, 5)

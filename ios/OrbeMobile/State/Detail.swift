@@ -16,7 +16,7 @@ struct Detail: Equatable {
 
   enum Content: Equatable {
     case loading
-    case conversation(Conversation, heading: String? = nil)
+    case conversation(Conversation, heading: String? = nil, folder: String? = nil)
     case screen(String)
     case permission(Permission)
     case message(String)
@@ -132,7 +132,7 @@ extension Detail {
       return .content(content(of: request, ref), .answerOnMac(mac.answerOnMacText))
     }
     switch self.request(ref) {
-    case .loaded(let content): return .request(ref, content.folderFilled(from: request.owner))
+    case .loaded(let content): return .request(ref, content)
     case .loading: return .content(waiting, nil)
     case .failed: return .content(Self.unreadable, nil)
     }
@@ -154,8 +154,8 @@ extension Detail {
     }
     switch tab.activity?.state {
     case .working: return .content(conversation(of: tab, ref), .working)
-    case .waiting: return .content(conversation(of: tab, ref), nil)
-    case .done, .idle, nil: break
+    case .waiting where !tab.isHeldByJob: return .content(conversation(of: tab, ref), nil)
+    case .waiting, .done, .idle, nil: break
     }
     // Mac が指示を受け取ると、実行中に変わるより先に、受け付けない状態になることがある。
     if tab.acceptsInstruction || isSending {
@@ -169,7 +169,10 @@ extension Detail {
   }
 
   private mutating func content(of request: Mac.Request, _ ref: RequestRef) -> Detail.Content {
-    let headingOnly = Detail.Content.conversation(Conversation(), heading: request.heading)
+    let folder: String? =
+      if case .background(_, let folder) = request.owner, !folder.isEmpty { folder } else { nil }
+    let headingOnly = Detail.Content.conversation(
+      Conversation(), heading: request.heading, folder: folder)
     if case .tab(let id) = request.owner {
       let tab = TabRef(mac: mac.id, id: id)
       guard contents.tab(id)?.hasScreen != true else { return screen(of: tab) }
@@ -222,21 +225,4 @@ extension Detail {
   }
 
   private static let unreadable = Detail.Content.message("内容を読み取れませんでした。")
-}
-
-extension RequestContent {
-  fileprivate func folderFilled(from owner: Mac.Request.Owner) -> RequestContent {
-    guard case .background(_, let folder) = owner else { return self }
-    switch self {
-    case .questions(var questions):
-      questions.folder = questions.folder ?? folder
-      return .questions(questions)
-    case .permission(var permission):
-      permission.folder = permission.folder ?? folder
-      return .permission(permission)
-    case .plan(var plan):
-      plan.folder = plan.folder ?? folder
-      return .plan(plan)
-    }
-  }
 }

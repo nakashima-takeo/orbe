@@ -112,6 +112,34 @@ import Testing
     #expect(try state.detail(.tab(stopped.tab)).body == stopped.body)
   }
 
+  @Test("ジョブが使用中のタブは、確認待ちの間も、使用中であることを示す", arguments: [true, false])
+  func tabHeldByJob(isWaiting: Bool) throws {
+    var data = SampleData(now: Date())
+    let tab = SampleData.rateTab
+    let index = try #require(data.macs[0].contents?.tabs.firstIndex { $0.id == tab.id })
+    data.macs[0].contents?.tabs[index].kind = .harness
+    data.macs[0].contents?.tabs[index].isHeldByJob = true
+    data.macs[0].contents?.tabs[index].acceptsInstruction = false
+    if isWaiting { data.macs[0].contents?.tabs[index].activity?.state = .waiting }
+    let state = AppState(macs: SampleMacs(data))
+    #expect(
+      try state.detail(.tab(tab)).body
+        == .content(
+          .conversation(
+            Conversation("429 が急に増えた原因を調べて", response: SampleTexts.rateResponse)),
+          .status("ジョブが使用中です")))
+  }
+
+  @Test("バックグラウンドの作業の、Mac でだけ答えられる問い合わせには、見出しと作業フォルダーを出す") func backgroundRequestOnMac() throws {
+    let state = AppState.sample(including: .backgroundOnMac)
+    #expect(
+      try state.detail(.request(SampleData.backgroundRequest)).body
+        == .content(
+          .conversation(
+            Conversation(), heading: "swift test --filter EmitTests", folder: "/Users/me/dev/orbe"),
+          .answerOnMac("MacBook Pro で回答してください")))
+  }
+
   @Test("バックグラウンドの作業の問い合わせは、作業フォルダーとともに行から開き、回答すると一覧に戻る")
   func backgroundRequest() async throws {
     let state = AppState.sample(including: .scopedPermission)

@@ -3,5 +3,5 @@ enum SampleScreen: String, CaseIterable {
   case spaces, rate, server, new, add, confirm, refused, settings
   case diff, heading, arguments, omitted, tail
   case connecting, none, multi, scope, sending, cut, unreadable
-  case answered, blocked, dormant, older
+  case answered, blocked, dormant, older, background
 }

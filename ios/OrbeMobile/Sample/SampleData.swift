@@ -3,7 +3,7 @@ import Foundation
 struct SampleData {
   enum Extra: Equatable {
     case plan, macOnlyRequest(screen: String), macOnlyWithoutScreen, secondRequest, otherPermissions
-    case multipleChoice, scopedPermission, blockedTab, dormantTab, olderResponse
+    case multipleChoice, scopedPermission, backgroundOnMac, blockedTab, dormantTab, olderResponse
   }
 
   var macs: [Mac] = []
@@ -77,6 +77,7 @@ extension SampleData {
   static let formatRequest = RequestRef(mac: macMini, id: "format")
   static let checksRequest = RequestRef(mac: macMini, id: "checks")
   static let scopedRequest = RequestRef(mac: macBookPro, id: "scoped")
+  static let backgroundRequest = RequestRef(mac: macBookPro, id: "background")
 
   private static func workspace(_ name: String, _ path: String) -> Mac.Workspace {
     Mac.Workspace(id: UUID(), name: name, path: path)
@@ -308,6 +309,13 @@ extension SampleData {
           owner: .background(tab: Self.emitTab.id, folder: "/Users/me/dev/orbe"), agent: "claude",
           heading: "swift test --filter EmitTests", raisedAt: minutesAgo(1), isAnswerable: true),
         on: Self.macBookPro, to: &pro, showing: .permission(SampleTexts.scoped))
+    }
+    if extra == .backgroundOnMac {
+      pro.requests.append(
+        Mac.Request(
+          id: Self.backgroundRequest.id,
+          owner: .background(tab: Self.emitTab.id, folder: "/Users/me/dev/orbe"), agent: "claude",
+          heading: "swift test --filter EmitTests", raisedAt: minutesAgo(1), isAnswerable: false))
     }
   }
 

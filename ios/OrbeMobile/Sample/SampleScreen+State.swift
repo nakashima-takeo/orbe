@@ -62,6 +62,7 @@ extension SampleScreen {
     case .blocked: [.detail(.tab(SampleData.blockedTab))]
     case .dormant: [.detail(.tab(SampleData.dormantTab))]
     case .older: [.detail(.tab(SampleData.olderTab))]
+    case .background: [.detail(.request(SampleData.backgroundRequest))]
     }
   }
 
@@ -93,6 +94,7 @@ extension SampleScreen {
     case .blocked: .blockedTab
     case .dormant: .dormantTab
     case .older: .olderResponse
+    case .background: .backgroundOnMac
     default: nil
     }
   }
