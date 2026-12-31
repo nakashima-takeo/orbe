@@ -59,7 +59,7 @@ extension DesignFlowSnapshotTests {
           label: "interrupt_armed",
           action: {
             model.composer.updateDraftFromUser("")
-            _ = model.composer.handleInterruptEscape()
+            _ = model.composer.handleEscape(for: .interrupt)
           }),
       ]
     )

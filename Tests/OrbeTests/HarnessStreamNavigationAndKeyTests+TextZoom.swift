@@ -77,8 +77,8 @@ extension HarnessStreamNavigationAndKeyTests {
 
   func testTextZoomKeyCancelsTheWaitForASecondEscape() {
     let model = HarnessStreamModel.preview(screenMode: .stream(banner: nil))
-    XCTAssertFalse(model.composer.handleInterruptEscape(), "1 回目の Esc は中断しない")
+    XCTAssertFalse(model.composer.handleEscape(for: .interrupt), "1 回目の Esc は中断しない")
     XCTAssertTrue(model.handleFaceAction(.adjustTextZoom(.increase)))
-    XCTAssertFalse(model.composer.handleInterruptEscape(), "次の Esc は 1 回目として数え直す")
+    XCTAssertFalse(model.composer.handleEscape(for: .interrupt), "次の Esc は 1 回目として数え直す")
   }
 }

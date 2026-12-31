@@ -162,6 +162,9 @@ extension JobRunner {
   private func conversationChanged(_ running: RunningConversation, _ event: HarnessHubEvent) {
     switch event {
     case .fatal(let message): running.fatalError = message
+    case .historyTruncated(let sessionId, let count):
+      guard sessionId == running.hub?.rootSession.id else { return }
+      running.entriesBeforePrompt = min(running.entriesBeforePrompt, count)
     case .sessionsChanged, .inquiriesChanged, .entriesAppended: break
     case .pendingChanged, .liveProgressChanged, .contextUsageChanged, .unreadCompletionChanged,
       .titleChanged, .recoveredInput:

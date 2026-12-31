@@ -29,7 +29,9 @@ extension FakeACPServer {
       return
     }
     reply(to: text, id: id) {
-      let accepted = session.steer(text, isRead: !self.hasUnansweredRequest) { _ in
+      let isRead = !self.hasUnansweredRequest
+      let accepted = session.steer(text, isRead: isRead) { _ in
+        if isRead { self.config.sessionMemory?.hear(text, in: session.id) }
         self.sendResult(id: id, result: ["outcome": "injected"])
       }
       if !accepted { self.sendResult(id: id, result: ["outcome": "promptRequired"]) }
@@ -44,6 +46,7 @@ extension FakeACPServer {
     let answersPrevious = SteerReply(script: text) != .silent
     reply(to: text, id: id) {
       let accepted = session.steer(text, promptId: id, isRead: true) {
+        self.config.sessionMemory?.hear(text, in: session.id)
         if answersPrevious { self.sendResult(id: $0, result: ["stopReason": "end_turn"]) }
       }
       if !accepted { self.sendError(id: id, code: -32603, message: "no running turn") }

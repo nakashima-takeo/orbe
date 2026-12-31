@@ -267,7 +267,7 @@ extension HarnessEngineTests {
     XCTAssertTrue(agentRejections(hub, "s2").isEmpty)
     XCTAssertTrue(
       hub.entries(forSession: "s2").contains {
-        if case .agentResumed(child: "s3", _, _) = $0 { return true }
+        if case .agentResumed(child: "s3", _, _, _) = $0 { return true }
         return false
       })
   }
@@ -320,13 +320,15 @@ extension HarnessEngineTests {
         conversationId: id, options: Support.makeResumeOptions(store: store))
     }
     let before = Support.outcomeCount(in: resumed)
+    let childEntryCount = resumed.entries(forSession: "s2").count
     resumed.submitHuman(try Support.toolLine("Agent", ["resume": "s2", "prompt": "!say second"]))
     Support.waitForOutcomes(in: resumed, sessionId: "s1", atLeast: before + 2)
 
     XCTAssertTrue(agentRejections(resumed).isEmpty)
     XCTAssertTrue(
       resumed.entries(forSession: "s1").contains(
-        .agentResumed(child: "s2", childKind: .claude, group: nil)))
+        .agentResumed(
+          child: "s2", childKind: .claude, group: nil, childEntryCount: childEntryCount)))
     XCTAssertTrue(Support.messages(in: resumed, sessionId: "s2").contains("second"))
   }
 }

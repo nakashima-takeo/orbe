@@ -45,7 +45,7 @@ final class HarnessEngineTests: OrbeTestCase {
       + "ここで待たずに成り立たなくなれば相手テストの否定時点も成り立たない）"
     XCTAssertTrue(
       hub.entries(forSession: "s1").contains {
-        if case .agentResumed(child: "s2", _, _) = $0 { true } else { false }
+        if case .agentResumed(child: "s2", _, _, _) = $0 { true } else { false }
       },
       "有効エージェントの resume で .agentResumed が記録される\(reverseLink)")
     XCTAssertTrue(
@@ -73,7 +73,7 @@ final class HarnessEngineTests: OrbeTestCase {
     pumpMain(
       until: {
         hub.entries(forSession: "s1").contains {
-          if case .agentResumed(child: "s2", _, _) = $0 { true } else { false }
+          if case .agentResumed(child: "s2", _, _, _) = $0 { true } else { false }
         }
       },
       timeout: Support.timeout,

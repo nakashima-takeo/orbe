@@ -138,6 +138,7 @@ extension HarnessACPConnection {
         completeRPC(other, with: result)
       }
     case .turnMoved(let steerId):
+      turnContextPosition.steer()
       if let steer = pendingRPC.updateValue(pending, forKey: steerId) {
         completeRPC(steer, with: .success(.null))
       }

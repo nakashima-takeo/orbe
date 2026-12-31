@@ -41,7 +41,8 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     to tab: WorkspaceTab,
     in wc: WindowController,
     workspace: Workspace,
-    permissionTitle: String = "gate"
+    permissionTitle: String = "gate",
+    launcher: HarnessAdapterLauncher? = nil
   ) throws -> (hub: HarnessHub, inquiry: HarnessInquiry) {
     let body = try XCTUnwrap(tab.harnessBody)
     let root = workspace.rootPath.isEmpty ? nil : workspace.rootPath
@@ -49,7 +50,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
       try await wc.harnessHubRegistry.openNew(
         Support.makeOptions(
           conversationId: body.conversationId.uuidString, cwd: tab.cwd, workspaceId: workspace.id,
-          workspaceRootPath: root, store: wc.harnessConversationStore))
+          workspaceRootPath: root, launcher: launcher, store: wc.harnessConversationStore))
     }
     body.attachHub(hub)
     hub.submitHuman("!permission \(permissionTitle)")

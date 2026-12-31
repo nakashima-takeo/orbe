@@ -18,7 +18,7 @@ extension HarnessStreamModel {
   }
 
   func openApprovalPolicyPalette() {
-    guard canCompose, !hasActiveInquiry else { return }
+    guard acceptsConversationControls else { return }
     actions.onOpenApprovalPolicyPalette()
   }
 
