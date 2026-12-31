@@ -49,7 +49,7 @@ struct HarnessComposerCardView: View {
       topSection
       if stream.showsQueuedInputs {
         HarnessComposerQueuedRow(
-          inputs: stream.queuedHumanInputs,
+          inputs: stream.queuedHumanInputs.map(\.shown),
           isTopEdge: !stream.hasActiveInquiry && !stream.showsComposerLiveStatus,
           isBottomEdge: !stream.showsComposerInput
         )

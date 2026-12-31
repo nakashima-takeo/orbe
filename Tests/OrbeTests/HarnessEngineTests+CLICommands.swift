@@ -52,9 +52,11 @@ extension HarnessEngineTests {
     let hub = try startHubHoldingFirstTurn(log: HarnessPromptLog())
     defer { Support.shutdown(hub) }
     for text in ["A", "/x", "B"] { hub.submitHuman(text) }
-    var listed = [hub.queuedHumanInputs]
+    var listed = [hub.queuedHumanInputs.map(\.shown)]
     let observer = hub.addObserver { [weak hub] _ in
-      if let inputs = hub?.queuedHumanInputs, listed.last != inputs { listed.append(inputs) }
+      if let inputs = hub?.queuedHumanInputs.map(\.shown), listed.last != inputs {
+        listed.append(inputs)
+      }
     }
     defer { hub.removeObserver(observer) }
 

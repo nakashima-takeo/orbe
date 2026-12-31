@@ -11,7 +11,7 @@ extension DesignSceneFixtures {
     inquiries: [HarnessInquiry] = [],
     inspectedSessionId: String? = nil,
     hasRunningTurn: Bool,
-    queuedHumanInputs: [String] = []
+    queuedHumanInputs: [HarnessQueuedInput] = []
   ) -> HarnessStreamModel {
     let model = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil),
@@ -47,7 +47,7 @@ extension DesignSceneFixtures {
   static let harnessSampleQueuedInputs = [
     "完了後に docs/spec/agent/harness-stream.md の確認もお願いします。",
     "Dark / Light 両方の PNG を撮影して差分を確認してください。",
-  ]
+  ].map { HarnessQueuedInput($0) }
 
   static func harnessLiveRunningModel() -> HarnessStreamModel {
     harnessLiveStageModel(

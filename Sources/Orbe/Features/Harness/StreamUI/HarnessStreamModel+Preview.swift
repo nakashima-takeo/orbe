@@ -17,7 +17,7 @@ extension HarnessStreamModel {
     var approvalPolicy: HarnessApprovalPolicy = .auto
     var isApprovalPolicySwitching = false
     var hasUnappliedStrictApprovalDowngrade = false
-    var queuedHumanInputs: [String] = []
+    var queuedHumanInputs: [HarnessQueuedInput] = []
     var previewNow: Date?
     var previewTurnStartedAt: Date?
     var contextUsageBySession: [String: HarnessContextUsage] = [:]

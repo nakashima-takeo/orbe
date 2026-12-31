@@ -37,7 +37,7 @@ extension HarnessStreamModel {
     approvalPolicy: HarnessApprovalPolicy? = nil,
     isApprovalPolicySwitching: Bool = false,
     hasUnappliedStrictApprovalDowngrade: Bool = false,
-    queuedHumanInputs: [String] = []
+    queuedHumanInputs: [HarnessQueuedInput] = []
   ) {
     guard var source = previewSource else { return }
     source.isLiveOverride = isLive

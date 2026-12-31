@@ -126,7 +126,7 @@ extension HarnessComposerAndInterruptTests {
     XCTAssertEqual(hub.inquiries.count, 1)
 
     hub.submitHuman("/greet raw-args")
-    XCTAssertEqual(stream.queuedHumanInputs, ["/greet raw-args"])
+    XCTAssertEqual(stream.queuedHumanInputs.map(\.shown), ["/greet raw-args"])
     composerField.string = ""
     composerField.setSelectedRange(NSRange(location: 0, length: 0))
     stream.composer.updateDraftFromUser("")
