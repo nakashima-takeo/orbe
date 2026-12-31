@@ -135,6 +135,9 @@ final class SessionControllerInstructionTests: OrbeTestCase {
       Scene("プロンプトにいる", isListed: true, takesPrompt: false) { terminal.isAtPrompt = true },
       Scene("つなぎ直し中", isListed: true, takesPrompt: false) { terminal.isCatchingUp = true },
       Scene("画面を戻す途中", isListed: true, takesPrompt: false) { terminal.passesInput = false },
+      Scene("hook の報告より先に届いた実行中の通知", isListed: false, takesPrompt: false) {
+        body.applyProgramStatus(ProgramStatus(state: .working, app: "claude-code"))
+      },
       Scene("シェルに戻った後に開いた別のプログラム", isListed: false, takesPrompt: true) {
         body.applyCommandEnd()
       },
@@ -295,6 +298,13 @@ final class SessionControllerInstructionTests: OrbeTestCase {
     for (state, accepted) in [("done", true), ("working", false), ("idle", true)] {
       try receiver.assertFollows(state) { setReportedState(tab, state) }
       XCTAssertEqual(accepts(), accepted, state)
+    }
+    for (state, accepted) in [(ProgramStatus.State.working, false), (.idle, true)] {
+      try receiver.assertFollows("状態の変わらない \(state) の通知") {
+        tab.terminalBody?.applyProgramStatus(ProgramStatus(state: state, app: "claude-code"))
+      }
+      XCTAssertEqual(accepts(), accepted, "\(state)")
+      XCTAssertEqual(receiver.tab(1)?.agentState, "idle", "\(state)")
     }
     try receiver.assertFollows("シェルに戻る") { tab.terminalBody?.applyCommandEnd() }
     XCTAssertEqual(accepts(), false)
