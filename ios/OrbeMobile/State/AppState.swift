@@ -64,24 +64,21 @@ enum Route: Hashable {
   func choose(
     _ choice: Choice, for request: RequestRef, _ content: RequestContent, text: String? = nil
   ) -> Bool {
-    let interrupted = choice.kind == .interrupt ? macs.all.tab(waitingOn: request) : nil
-    return finish(
-      showing: interrupted.map { [.detail(.tab($0))] } ?? [],
-      notice: text == nil ? content.notice(for: choice) : "送信しました"
-    ) {
-      try macs.answer(request, with: .choice(choice.id, text: text))
-    }
+    answer(
+      request, with: .choice(choice.id, text: text),
+      notice: text == nil ? content.notice(for: choice) : "送信しました")
   }
 
   func submit(_ draft: inout QuestionDraft, to request: RequestRef) {
     guard let answers = draft.answers else { return }
-    draft.hasFailed = !finish(notice: "回答を送信しました") {
-      try macs.answer(request, with: .questions(answers))
-    }
+    draft.hasFailed = !answer(request, with: .questions(answers), notice: "回答を送信しました")
   }
 
   func instruct(_ tab: TabRef, _ text: String) -> Bool {
-    finish(notice: "送信しました") { try macs.instruct(tab, text) }
+    finish(notice: "送信しました") {
+      try macs.instruct(tab, text)
+      return tab
+    }
   }
 
   func start(in workspace: WorkspaceRef, agent: StartOption.ID, prompt: String) -> Bool {
@@ -94,6 +91,7 @@ enum Route: Hashable {
     finish(notice: "\(registration.macName) を登録しました") {
       try macs.register(registration, deviceName: deviceName)
       select(registration.macID)
+      return nil
     }
   }
 
@@ -102,11 +100,16 @@ enum Route: Hashable {
     flash("登録を解除しました")
   }
 
-  private func finish(
-    showing path: [Route] = [], notice: String, _ operation: () throws -> Void
-  ) -> Bool {
-    do { try operation() } catch { return false }
-    self.path = path
+  private func answer(_ request: RequestRef, with answer: Answer, notice: String) -> Bool {
+    let tab = macs.all.tab(waitingOn: request)
+    return finish(notice: notice) {
+      try macs.answer(request, with: answer)
+      return tab
+    }
+  }
+
+  private func finish(notice: String, _ operation: () throws -> TabRef?) -> Bool {
+    do { path = try operation().map { [.detail(.tab($0))] } ?? [] } catch { return false }
     flash(notice)
     return true
   }

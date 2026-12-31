@@ -63,17 +63,19 @@ import Observation
     update(tab.mac) { setState(.working, of: tab.id, in: &$0) }
   }
 
-  func start(in workspace: WorkspaceRef, agent: StartOption.ID, prompt: String) throws {
+  func start(in workspace: WorkspaceRef, agent: StartOption.ID, prompt: String) throws -> TabRef {
     try reach(for: .start)
+    let last = all[workspace.mac]?.contents?.tabs.map(\.id).max() ?? 0
+    let tab = TabRef(mac: workspace.mac, id: last + 1)
+    tabContents[tab] = .conversation(Conversation(prompt: prompt))
     update(workspace.mac) { contents in
-      let id = (contents.tabs.map(\.id).max() ?? 0) + 1
       contents.tabs.append(
         Mac.Tab(
-          id: id, workspaceID: workspace.id, title: prompt,
+          id: tab.id, workspaceID: workspace.id, title: prompt,
           activity: Mac.Activity(
             agent: agent == "harness" ? "claude" : agent, state: .working, changedAt: now)))
-      tabContents[TabRef(mac: workspace.mac, id: id)] = .conversation(Conversation(prompt: prompt))
     }
+    return tab
   }
 
   func markRead(_ tab: TabRef) {

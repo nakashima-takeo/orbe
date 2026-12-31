@@ -21,10 +21,23 @@ import XCTest
       "左端からのスワイプで戻る。待たずに成り立たなければ、testDiffScrollsWithoutGoingBack の「画面にとどまる」の確認も早すぎる")
   }
 
+  func testRepeatedTapDoesNotAnswerNextRequest() {
+    openDiff()
+    app.buttons["戻る"].tap()
+    row("bin/rails db:migrate").tap()
+    XCTAssertTrue(allow.waitForExistence(timeout: 10))
+    let place = app.coordinate(withNormalizedOffset: .zero)
+      .withOffset(CGVector(dx: allow.frame.midX, dy: allow.frame.midY))
+    place.doubleTap()
+    XCTAssertTrue(longLine.waitForExistence(timeout: 10), "答えると、次の問い合わせに替わる")
+    XCTAssertFalse(longLine.waitForNonExistence(timeout: 1), "続けて押しても、次の問い合わせには答えない")
+    place.tap()
+    XCTAssertTrue(longLine.waitForNonExistence(timeout: 10), "間を空けて同じ場所を押すと、次の問い合わせに答える")
+  }
+
   func testLeftEdgeSwipeGoesBackToList() {
     open("list")
-    let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'bin/rails db:migrate'"))
-      .firstMatch
+    let row = row("bin/rails db:migrate")
     XCTAssertTrue(row.waitForExistence(timeout: 10))
     row.tap()
     XCTAssertTrue(allow.waitForExistence(timeout: 10))
@@ -52,8 +65,7 @@ import XCTest
 
   func testInterruptStaysInConversation() {
     open("list")
-    let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'deploy スクリプトの整理'"))
-      .firstMatch
+    let row = row("deploy スクリプトの整理")
     XCTAssertTrue(row.waitForExistence(timeout: 10))
     row.tap()
     let interrupt = app.buttons["中断"]
@@ -69,11 +81,21 @@ import XCTest
   func testInstructionStaysAboveKeyboard() {
     open("docs")
     write(in: "続けて指示を入力…", andPress: "送信")
+    checkConversationIsOpen()
   }
 
   func testNewConversationStaysAboveKeyboard() {
     open("new")
     write(in: "指示を入力…", andPress: "送信")
+    checkConversationIsOpen()
+    app.buttons["戻る"].tap()
+    XCTAssertTrue(app.buttons["ワークスペース"].waitForExistence(timeout: 10), "戻ると、ワークスペースに戻る")
+  }
+
+  private func checkConversationIsOpen() {
+    XCTAssertTrue(app.buttons["戻る"].exists, "送った後も、その会話に残る")
+    XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10), "送ると、キーボードが閉じる")
+    keepPicture()
   }
 
   func testPlanRevisionStaysAboveKeyboard() {

@@ -36,7 +36,18 @@ private struct RequestView: View {
   let request: RequestRef
   let content: RequestContent
 
+  @State private var isAcceptingAnswers = false
+
   var body: some View {
+    VStack(spacing: 0) { answers }
+      .allowsHitTesting(isAcceptingAnswers)
+      .task {
+        try? await Task.sleep(for: .milliseconds(350))
+        isAcceptingAnswers = true
+      }
+  }
+
+  @ViewBuilder private var answers: some View {
     switch content {
     case .questions(let questions, _):
       QuestionsView(request: request, content: content, questions: questions)

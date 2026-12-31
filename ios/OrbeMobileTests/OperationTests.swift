@@ -66,7 +66,7 @@ import Testing
     }
   }
 
-  @Test("質問に答えると、実行中に移り、開いた元の画面へ戻る") func answeringQuestionsReturnsToRoot() throws {
+  @Test("質問に答えると、実行中に移り、その会話に残る") func answeringQuestionsStaysInConversation() throws {
     let state = makeState()
     let subject = Subject.tab(SampleData.gatewayTab)
     state.open(.detail(subject))
@@ -85,7 +85,7 @@ import Testing
         QuestionAnswer(question: "1", value: .text("夜だけ消す")),
       ])
     state.submit(&draft, to: ref)
-    #expect(state.path.isEmpty)
+    #expect(state.path == [.detail(subject)])
     #expect(state.notice == "回答を送信しました")
     #expect(state.agents.waiting.count == 2)
     #expect(state.agents.working.first?.title == "deploy スクリプトの整理")
@@ -113,12 +113,12 @@ import Testing
     #expect(state.agents.waiting.count == 3)
     state.submit(&draft, to: SampleData.gatewayRequest)
     #expect(!draft.hasFailed)
-    #expect(state.path.isEmpty)
+    #expect(state.path == [route])
     #expect(state.notice == "回答を送信しました")
   }
 
   @Test(
-    "答えると、答えに応じた知らせが出て、待ちから実行中に移る",
+    "答えると、その会話に残り、答えに応じた知らせが出て、待ちから実行中に移る",
     arguments: [
       Reply(tab: SampleData.emitTab, label: "今回のみ許可", notice: "許可しました"),
       Reply(tab: SampleData.emitTab, label: "常に許可（このプロジェクト）", notice: "許可しました"),
@@ -133,7 +133,7 @@ import Testing
     let subject = Subject.tab(reply.tab)
     state.open(.detail(subject))
     #expect(try choose(reply.label, for: subject, in: state, text: reply.text))
-    #expect(state.path.isEmpty)
+    #expect(state.path == [.detail(subject)])
     #expect(state.notice == reply.notice)
     #expect(state.agents.waiting.count == waitingCount - 1)
     #expect(state.agents.working.map(\.subject).contains(subject))
@@ -157,45 +157,48 @@ import Testing
     #expect(oldest == SampleData.emitRequest)
   }
 
-  @Test("2 件のうち 1 件に答えると、答えたほうだけが消え、タブは待ちのまま残る") func answeringOneKeepsTheOther() throws {
+  @Test(
+    "2 件のうち 1 件に答えると、答えたほうだけが消え、残った問い合わせが、その場で出る",
+    arguments: [
+      (.request(SampleData.adapterRequest), SampleData.emitRequest),
+      (.tab(SampleData.emitTab), SampleData.adapterRequest),
+    ] as [(Subject, RequestRef)])
+  func answeringOneShowsTheOther(subject: Subject, other: RequestRef) throws {
     let state = makeState(including: .secondRequest)
     let working = state.agents.working
-    let subject = Subject.request(SampleData.adapterRequest)
+    let conversation = Subject.tab(SampleData.emitTab)
     state.open(.detail(subject))
     #expect(try choose("今回のみ許可", for: subject, in: state))
-    #expect(state.path.isEmpty)
-    #expect(state.notice == "許可しました")
+    #expect(state.path == [.detail(conversation)])
+    #expect(try request(of: conversation, in: state).0 == other)
     let remaining = state.agents.waiting.filter { $0.title == "emit API の移行" }
-    #expect(remaining.map(\.subject) == [.request(SampleData.emitRequest)])
+    #expect(remaining.map(\.subject) == [.request(other)])
     #expect(state.agents.working == working)
   }
 
-  @Test("答えた後に次の画面を開くと、知らせが消える") func openingNextScreenHidesNotice() throws {
-    let state = makeState()
-    let subject = Subject.tab(SampleData.emitTab)
-    state.open(.detail(subject))
-    #expect(try choose("今回のみ許可", for: subject, in: state))
-    #expect(state.notice == "許可しました")
-    state.open(.detail(.request(SampleData.jobRequest)))
-    #expect(state.notice == nil)
-  }
-
-  @Test("ジョブの問い合わせに答えると、一覧から消える") func answeringJobRemovesIt() throws {
+  @Test("ジョブの問い合わせに答えると、一覧へ戻り、その待ちが消える") func answeringJobRemovesIt() throws {
     let state = makeState()
     let working = state.agents.working
-    #expect(try choose("今回のみ許可", for: .request(SampleData.jobRequest), in: state))
+    let subject = Subject.request(SampleData.jobRequest)
+    state.open(.detail(subject))
+    #expect(try choose("今回のみ許可", for: subject, in: state))
+    #expect(state.path.isEmpty)
+    #expect(state.notice(on: nil) == "許可しました")
     #expect(state.agents.waiting.map(\.title) == ["deploy スクリプトの整理", "emit API の移行"])
     #expect(state.agents.working == working)
   }
 
-  @Test("指示を送ると、実行中になる") func instructingStartsWorking() throws {
+  @Test("完了の会話に指示を送ると、その会話に残り、一覧へ戻った後も実行中のままになる") func instructingStartsWorking() throws {
     let state = makeState()
+    let subject = Subject.tab(SampleData.docsTab)
     state.show(.workspaces)
-    state.open(.detail(.tab(SampleData.tocTab)))
-    #expect(state.instruct(SampleData.tocTab, "英語版も"))
-    #expect(state.root == .workspaces)
+    state.open(.detail(subject))
+    #expect(state.instruct(SampleData.docsTab, "英語版も"))
+    #expect(state.path == [.detail(subject)])
     #expect(state.notice == "送信しました")
-    let body = try detail(.tab(SampleData.tocTab), in: state).body
+    state.path = []
+    #expect(state.root == .workspaces)
+    let body = try detail(subject, in: state).body
     #expect(body == .content(.conversation(Conversation(prompt: "英語版も")), .working))
   }
 
@@ -270,15 +273,20 @@ import Testing
     #expect(state.query.isEmpty)
   }
 
-  @Test("新しい会話は、その workspace の最後のタブになる") func newConversationBecomesLastTab() throws {
+  @Test("始めた会話は、その場で開き、その workspace の最後のタブになる") func newConversationBecomesLastTab() throws {
     let state = makeState()
     state.show(.workspaces)
     let workspace = WorkspaceRef(mac: SampleData.macMini, id: SampleData.core.id)
     state.openNewConversation(in: workspace)
     #expect(state.start(in: workspace, agent: "harness", prompt: "直して"))
     #expect(state.selectedMac?.id == SampleData.macMini)
-    #expect(state.root == .workspaces)
     let row = try #require(state.sections.first { $0.id == workspace }?.tabs.last)
+    #expect(state.path == [.detail(.tab(row.id))])
+    #expect(
+      try detail(.tab(row.id), in: state).body
+        == .content(.conversation(Conversation(prompt: "直して")), .working))
+    state.path = []
+    #expect(state.root == .workspaces)
     #expect(row.title == "直して")
     #expect(row.activity == Mac.Activity(agent: "claude", state: .working, changedAt: now))
     #expect(state.agents.working.first?.title == "直して")
