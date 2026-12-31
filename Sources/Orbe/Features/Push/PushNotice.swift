@@ -38,7 +38,6 @@ extension SessionController {
 }
 
 extension PushNotice {
-  @MainActor
   fileprivate init?(
     _ row: AttentionRow, in tab: WorkspaceTab, among requests: [OpenRequest], isWatched: Bool
   ) {
