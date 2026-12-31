@@ -34,7 +34,7 @@ final class RemoteAccess {
   private(set) var saveError: (any Error)?
   private(set) var offer: RegistrationOffer?
   private var cancelExpiry: () -> Void = {}
-  private var listener: RemoteListener?
+  private(set) var listener: RemoteListener?
   private var failure: POSIXError?
   private var cancelRetry: () -> Void = {}
   private var listeners: [UUID: (Change) -> Void] = [:]

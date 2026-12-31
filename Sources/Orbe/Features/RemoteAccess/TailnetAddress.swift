@@ -27,6 +27,8 @@ struct TailnetAddress: Equatable {
     bytes.withUnsafeBytes { $0.loadUnaligned(as: in6_addr.self) }
   }
 
+  var data: Data { Data(bytes) }
+
   var text: String {
     var address = value
     var buffer = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))

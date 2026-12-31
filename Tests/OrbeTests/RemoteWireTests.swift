@@ -56,8 +56,8 @@ final class RemoteWireTests: OrbeTestCase {
 
   func testASessionSignatureHoldsOnlyForItsSideKeysAndNonces() throws {
     let challenge = SessionChallenge(
-      macId: macId, macKey: mac.publicKey.compressedRepresentation, deviceKey: deviceKey,
-      deviceNonce: .remoteNonce(), macNonce: .remoteNonce())
+      macId: macId, macKey: mac.publicKey.compressedRepresentation, hostAddress: Data(count: 16),
+      deviceKey: deviceKey, deviceNonce: .remoteNonce(), macNonce: .remoteNonce())
     let macSignature = try mac.signature(for: challenge.message(signedBy: .mac)).rawRepresentation
     let deviceSignature =
       try device.signature(for: challenge.message(signedBy: .device)).rawRepresentation
@@ -78,7 +78,7 @@ final class RemoteWireTests: OrbeTestCase {
     let stranger = P256.Signing.PrivateKey().publicKey.compressedRepresentation
     let changes: [(String, (inout SessionChallenge) -> Void)] = [
       ("Mac の ID", { $0.macId = UUID() }), ("Mac の公開鍵", { $0.macKey = stranger }),
-      ("デバイスの公開鍵", { $0.deviceKey = stranger }),
+      ("宛先", { $0.hostAddress[15] = 1 }), ("デバイスの公開鍵", { $0.deviceKey = stranger }),
       ("デバイスの乱数", { $0.deviceNonce = .remoteNonce() }),
       ("Mac の乱数", { $0.macNonce = .remoteNonce() }),
     ]

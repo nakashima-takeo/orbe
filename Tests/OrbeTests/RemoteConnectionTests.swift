@@ -78,11 +78,19 @@ final class RemoteConnectionTests: OrbeTestCase {
     let mac = makeMac()
     let device = try mac.register()
     let wire = try mac.dial()
-    var relayed = try device.greet(on: wire).challenge
-    relayed.macKey = RemoteDevice().publicKey
-    try wire.refuses(
-      "authenticate", AuthenticateRequest(signature: device.sign(relayed)), with: -32011,
-      "偽の登録の情報を読んだデバイスの署名を、別の機械が中継する")
+    let changes: [(String, (inout SessionChallenge) -> Void)] = [
+      ("Mac の公開鍵", { $0.macKey = RemoteDevice().publicKey }),
+      ("宛先", { $0.hostAddress = Data(count: 16) }),
+    ]
+    for (label, change) in changes {
+      let greeting = try device.greet(on: wire)
+      var relayed = greeting.challenge
+      change(&relayed)
+      XCTAssertFalse(relayed.isValid(greeting.macSignature, by: .mac), label)
+      try wire.refuses(
+        "authenticate", AuthenticateRequest(signature: device.sign(relayed)), with: -32011,
+        "\(label)を替えた登録の情報を読んだデバイスの署名を、別の機械が中継する")
+    }
   }
 
   func testADeviceCallsOnlyTheVerbsOpenToIt() throws {

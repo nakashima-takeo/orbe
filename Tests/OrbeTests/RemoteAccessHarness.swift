@@ -135,8 +135,9 @@ struct RemoteDevice {
     let info = try XCTUnwrap(info, file: file, line: line)
     let hello = HelloRequest(deviceKey: publicKey, deviceNonce: .remoteNonce())
     let reply: HelloReply = try wire.reply(to: "hello", hello, file: file, line: line)
+    let host = try XCTUnwrap(TailnetAddress(info.host), file: file, line: line)
     let challenge = SessionChallenge(
-      macId: info.macId, macKey: info.macKey, deviceKey: publicKey,
+      macId: info.macId, macKey: info.macKey, hostAddress: host.data, deviceKey: publicKey,
       deviceNonce: hello.deviceNonce, macNonce: reply.macNonce)
     XCTAssertTrue(
       challenge.isValid(reply.signature, by: .mac), "Mac の署名", file: file, line: line)
