@@ -86,6 +86,16 @@ extension HarnessPluginsSubpaletteTests {
       ctrl.selectionRows, [.register, .item("sales"), .item("legal"), .item("gone")],
       "選べる項目を先に並べる")
     XCTAssertEqual(env.palette.render.rows.map(\.enabled), [false, true, true, false])
+    env.palette.render.selected = 1
+    env.palette.render.onActivate()
+    type("gone", env)
+    XCTAssertEqual(ctrl.selectionRows, [.register, .item("gone")])
+    XCTAssertEqual(
+      env.palette.render.rows.map(\.enabled), [false, false], "選べる項目が残らない絞り込みでは登録しない")
+    type("", env)
+    XCTAssertEqual(env.palette.render.rows.first?.enabled, true)
+    env.palette.render.selected = 1
+    env.palette.render.onActivate()
     type("契約", env)
     XCTAssertEqual(ctrl.selectionRows, [.register, .item("legal")])
     env.palette.render.onActivate()

@@ -50,6 +50,13 @@ extension HarnessPluginRows {
   ) -> Built<SelectionRowKind> {
     var built = Built<SelectionRowKind>()
     guard let selection = state.selection else { return built }
+    let query = query.trimmingCharacters(in: .whitespaces)
+    let matched = selection.choices.filter { choice in
+      query.isEmpty
+        || [choice.name, choice.description].compactMap(\.self).contains {
+          $0.localizedCaseInsensitiveContains(query)
+        }
+    }
     if let operation = state.operation {
       built.append(.register, progressRow(operation.progress))
     } else {
@@ -57,14 +64,8 @@ extension HarnessPluginRows {
         .register,
         PaletteModel.RowItem(
           label: l10n.format(.settingsHarnessPluginRegisterSelected, selection.names.count),
-          enabled: !selection.names.isEmpty))
-    }
-    let query = query.trimmingCharacters(in: .whitespaces)
-    let matched = selection.choices.filter { choice in
-      query.isEmpty
-        || [choice.name, choice.description].compactMap(\.self).contains {
-          $0.localizedCaseInsensitiveContains(query)
-        }
+          enabled: !selection.names.isEmpty
+            && (query.isEmpty || matched.contains { $0.obstacle == nil })))
     }
     guard !matched.isEmpty else {
       built.append(
