@@ -29,6 +29,9 @@ extension SessionController {
       group: group,
       binding: .dormant,
       explicitTitle: explicitTitle,
+      rootKind: MainActor.assumeIsolated {
+        harnessConversationStore.rootKind(of: conversationId)
+      },
       rebind: { [weak self, weak workspace] in self?.connect(weakTab, workspace) }
     )
     weakTab = tab

@@ -32,6 +32,7 @@ extension WindowController {
       localization: localization,
       update: updateState,
       loginItem: loginItem,
+      remoteAccess: remoteAccess,
       cmdTapPermissionGranted: { CmdDoubleTapMonitor.globalMonitoringPermitted },
       hasResolvedCatalog: agentLauncher.hasResolvedCatalog,
       harnessContext: harnessContext,

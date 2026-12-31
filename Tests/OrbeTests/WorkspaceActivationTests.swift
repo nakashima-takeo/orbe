@@ -74,22 +74,22 @@ final class WorkspaceActivationTests: OrbeTestCase {
       restoring: TabState(cwd: "/tmp", agent: nil, explicitTitle: nil), resumeSpawn: noResume)
     ws.tabs = [liveA, liveB, dormant, plain]
 
-    XCTAssertEqual(ws.agentCounts(), [:])
+    XCTAssertEqual(ws.agentCounts(adding: []), [:])
     XCTAssertEqual(ws.dormantAgentCount(), 3, "起きていない素のシェルは数えない")
 
     liveA.recordMaterializationStarted()
     liveB.recordMaterializationStarted()
     XCTAssertFalse(liveA.terminalBody!.isDormant)
     XCTAssertEqual(ws.dormantAgentCount(), 1)
-    XCTAssertEqual(ws.agentCounts(), [:], "hook 報告前は live 状態も 0")
+    XCTAssertEqual(ws.agentCounts(adding: []), [:], "hook 報告前は live 状態も 0")
 
     setReportedState(liveA, "working")
     setReportedState(liveB, "waiting")
-    XCTAssertEqual(ws.agentCounts(), ["working": 1, "waiting": 1])
+    XCTAssertEqual(ws.agentCounts(adding: []), ["working": 1, "waiting": 1])
     XCTAssertEqual(ws.dormantAgentCount(), 1, "live と休眠は別軸で二重計上しない")
 
     liveA.recordMaterializationStarted()
-    XCTAssertEqual(ws.agentCounts(), ["working": 1, "waiting": 1])
+    XCTAssertEqual(ws.agentCounts(adding: []), ["working": 1, "waiting": 1])
     XCTAssertEqual(ws.dormantAgentCount(), 1)
   }
 
@@ -102,8 +102,8 @@ final class WorkspaceActivationTests: OrbeTestCase {
       ws.tabs.append(tab)
     }
 
-    XCTAssertEqual(ws.agentCounts(), ["working": 2, "waiting": 1, "done": 1, "idle": 1])
-    let ordered = AgentRollup.ordered(AgentRollup.grandTotal(of: [ws]))
+    XCTAssertEqual(ws.agentCounts(adding: []), ["working": 2, "waiting": 1, "done": 1, "idle": 1])
+    let ordered = AgentRollup.ordered(AgentRollup.grandTotal(of: [ws], adding: []))
     XCTAssertEqual(ordered.map(\.state), ["working", "waiting", "done", "idle"])
     XCTAssertEqual(ordered.map(\.count), [2, 1, 1, 1])
   }

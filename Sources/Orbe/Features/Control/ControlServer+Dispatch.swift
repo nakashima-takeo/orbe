@@ -33,6 +33,9 @@ extension ControlServer {
     let scrollback = try p.optionalBool("scrollback") ?? false
     guard let tab = tabId.flatMap(target.controlResolveTab) else { return .failure(tabNotFound) }
     guard let body = tab.terminalBody else { return .failure(notATerminalTab) }
+    guard tab.activated else {
+      return .failure(ControlError(code: -32000, message: "tab is dormant (no screen)"))
+    }
     return .success((body.terminal, scrollback))
   }
 

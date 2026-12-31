@@ -42,6 +42,7 @@ extension ControlServer {
     "list_tabs": ControlVerb(["workspaceId": .workspaceId], .session(listTabs)),
     "list_agents": ControlVerb(["workspaceId": .workspaceId], .session(listAgents)),
     "get_tab_text": ControlVerb(["tabId": .int, "scrollback": .bool], .connection(getTabText)),
+    "read_conversation": ControlVerb(["tabId": .int], .session(readConversation)),
     "send_text": ControlVerb(["tabId": .int, "text": .string], .session(sendText)),
     "send_key": ControlVerb(["tabId": .int, "key": .string], .session(sendKey)),
     "spawn": ControlVerb(
@@ -64,6 +65,7 @@ extension ControlServer {
     "wait_for_event": ControlVerb(
       ["tabId": .int, "kinds": .strings, "value": .string, "after": .int, "timeoutMs": .int],
       .connection(waitForEvent)),
+    "watch_state": ControlVerb(.connection(watchState)),
     "session_log": ControlVerb(
       ["since": .string, "until": .string, "limit": .int, "sessionId": .string],
       .connection(sessionLog)),

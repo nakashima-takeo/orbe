@@ -271,10 +271,10 @@ import SwiftUI
 }
 
 extension Workspace {
-  func paletteLiveState() -> WorkspacePaletteModel.LiveState {
+  func paletteLiveState(adding waits: [ConversationWait]) -> WorkspacePaletteModel.LiveState {
     let dormantCount = dormantAgentCount()
     return WorkspacePaletteModel.LiveState(
-      rollup: AgentRollup.ordered(agentCounts())
+      rollup: AgentRollup.ordered(agentCounts(adding: waits))
         + (dormantCount > 0 ? [(state: "dormant", count: dormantCount)] : []),
       dormant: !activated)
   }

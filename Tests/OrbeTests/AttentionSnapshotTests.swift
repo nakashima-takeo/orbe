@@ -33,9 +33,9 @@ final class AttentionSnapshotTests: OrbeTestCase {
 
     XCTAssertTrue(ws.activated, "live sibling があれば workspace は activated")
     XCTAssertFalse(dormant.activated)
-    XCTAssertEqual(AttentionSnapshot.rows(of: [ws]).map(\.state), ["waiting"])
-    XCTAssertEqual(ws.agentCounts(), ["waiting": 1])
-    XCTAssertEqual(AgentRollup.grandTotal(of: [ws]), ["waiting": 1])
+    XCTAssertEqual(AttentionSnapshot.rows(of: [ws], adding: []).map(\.state), ["waiting"])
+    XCTAssertEqual(ws.agentCounts(adding: []), ["waiting": 1])
+    XCTAssertEqual(AgentRollup.grandTotal(of: [ws], adding: []), ["waiting": 1])
   }
 
   func testIdleAndNilExcluded() {
@@ -53,13 +53,14 @@ final class AttentionSnapshotTests: OrbeTestCase {
     setState(working, state: "working", at: Date())
     let workspaces = [idle, none, unknown, waiting, done, working]
     XCTAssertEqual(
-      Set(AttentionSnapshot.rows(of: workspaces).map(\.state)), ["waiting", "done", "working"])
+      Set(AttentionSnapshot.rows(of: workspaces, adding: []).map(\.state)),
+      ["waiting", "done", "working"])
     XCTAssertEqual(
-      AgentRollup.grandTotal(of: workspaces),
+      AgentRollup.grandTotal(of: workspaces, adding: []),
       ["idle": 1, "waiting": 1, "done": 1, "working": 1], "idle は live 集計だけ、nil/unknown は両面から除外")
   }
 
-  func testSortNewestFirstWithTabIdTieBreak() throws {
+  func testSortNewestFirstWithTabIdTieBreak() {
     let base = Date()
     let old = workspace(name: "old")
     setState(old, state: "done", at: base.addingTimeInterval(-100))
@@ -69,17 +70,15 @@ final class AttentionSnapshotTests: OrbeTestCase {
     setState(tieA, state: "working", at: base.addingTimeInterval(-50))
     let tieB = workspace(name: "tieB")
     setState(tieB, state: "working", at: base.addingTimeInterval(-50))
-    let rows = AttentionSnapshot.rows(of: [old, tieA, tieB, newer])
+    let rows = AttentionSnapshot.rows(of: [old, tieA, tieB, newer], adding: [])
     XCTAssertEqual(rows.map(\.workspaceName), ["newer", "tieB", "tieA", "old"])
-    let tieBRow = try XCTUnwrap(rows.first { $0.workspaceName == "tieB" })
-    let tieARow = try XCTUnwrap(rows.first { $0.workspaceName == "tieA" })
-    XCTAssertGreaterThan(tieBRow.tabId, tieARow.tabId)
+    XCTAssertGreaterThan(tieB.tabs[0].id, tieA.tabs[0].id, "前提")
   }
 
   func testWorkingMessageSuppressed() throws {
     let ws = workspace(name: "w")
     setState(ws, state: "working", message: "stale な文言", at: Date())
-    let row = try XCTUnwrap(AttentionSnapshot.rows(of: [ws]).first)
+    let row = try XCTUnwrap(AttentionSnapshot.rows(of: [ws], adding: []).first)
     XCTAssertNil(row.message)
   }
 
@@ -88,7 +87,7 @@ final class AttentionSnapshotTests: OrbeTestCase {
     setState(w, state: "waiting", message: "質問文", at: Date())
     let d = workspace(name: "d")
     setState(d, state: "done", message: "最終応答", at: Date().addingTimeInterval(-1))
-    let rows = AttentionSnapshot.rows(of: [w, d])
+    let rows = AttentionSnapshot.rows(of: [w, d], adding: [])
     XCTAssertEqual(rows.map(\.message), ["質問文", "最終応答"])
   }
 
@@ -100,7 +99,7 @@ final class AttentionSnapshotTests: OrbeTestCase {
     setState(d, state: "done", at: base.addingTimeInterval(-1))
     let g = workspace(name: "g")
     setState(g, state: "working", at: base.addingTimeInterval(-2))
-    let rows = AttentionSnapshot.rows(of: [w, d, g])
+    let rows = AttentionSnapshot.rows(of: [w, d, g], adding: [])
     XCTAssertEqual(AttentionSnapshot.listRows(rows).map(\.workspaceName), ["w", "d"])
     XCTAssertEqual(AttentionSnapshot.listRows(rows).count, 2)
   }
@@ -115,14 +114,15 @@ final class AttentionSnapshotTests: OrbeTestCase {
     setReportedState(a.tabs[1], "working", at: base.addingTimeInterval(-1))
     let b = workspace(name: "alpha")
     setState(b, state: "working", at: base.addingTimeInterval(-2))
-    let rows = AttentionSnapshot.rows(of: [a, b])
+    let rows = AttentionSnapshot.rows(of: [a, b], adding: [])
     let summary = AttentionSnapshot.workingSummary(rows)
     XCTAssertEqual(summary?.count, 3, "件数は WS 数ではなく working タブ数")
     XCTAssertEqual(summary?.names, ["zeta", "alpha"], "重複排除して出現順（辞書順に直さない）")
 
     let waitingOnly = workspace(name: "w")
     setState(waitingOnly, state: "waiting", at: base)
-    XCTAssertNil(AttentionSnapshot.workingSummary(AttentionSnapshot.rows(of: [waitingOnly])))
+    XCTAssertNil(
+      AttentionSnapshot.workingSummary(AttentionSnapshot.rows(of: [waitingOnly], adding: [])))
   }
 
   func testElapsedLabelBoundaries() {

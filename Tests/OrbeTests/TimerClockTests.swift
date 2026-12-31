@@ -3,7 +3,6 @@ import XCTest
 @testable import Orbe
 
 final class TimerClockTests: OrbeTestCase {
-  private let clock = TimerClock.uptime
   private let queue = DispatchQueue(label: "dev.orbe.tests.timer-clock")
   private let onQueue = DispatchSpecificKey<Bool>()
 
@@ -15,6 +14,10 @@ final class TimerClockTests: OrbeTestCase {
   }
 
   func testAReservationRunsOnItsQueueAtItsDeadlineEvenWhenItsCancelIsDropped() throws {
+    for clock in [TimerClock.uptime, .continuous] { try assertAReservationRuns(on: clock) }
+  }
+
+  private func assertAReservationRuns(on clock: TimerClock) throws {
     queue.setSpecific(key: onQueue, value: true)
     let record = Record()
     let fired = expectation(description: "fire")
@@ -31,6 +34,12 @@ final class TimerClockTests: OrbeTestCase {
   }
 
   func testACancelledReservationDoesNotRun() throws {
+    for clock in [TimerClock.uptime, .continuous] {
+      assertACancelledReservationDoesNotRun(on: clock)
+    }
+  }
+
+  private func assertACancelledReservationDoesNotRun(on clock: TimerClock) {
     let cancelled = Record()
     queue.sync {
       let cancel = clock.schedule(clock.now() + 0.01, queue) { [clock] in

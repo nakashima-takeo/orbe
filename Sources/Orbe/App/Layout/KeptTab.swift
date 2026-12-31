@@ -22,7 +22,9 @@ struct KeptTab: Equatable {
 
   // 失うと困るものほど後に削る。会話の ID は、開き直したときの再開に使う。
   private mutating func shorten() -> Bool {
-    if let message = report?.message {
+    if report?.dropQuestions() == true {
+      return true
+    } else if let message = report?.message {
       report?.message = message.shortened
     } else if report != nil {
       report = nil
@@ -154,23 +156,33 @@ private struct WireReport: Codable {
 
 private struct WireMessage: Codable {
   private enum CodingKeys: String, CodingKey {
-    case text, source, failed
+    case text, source, failed, questions
   }
 
   let text: String?
   let source: String?
   // ターンの失敗。text は、その詳細。
   let failed: Bool?
+  let questions: [AgentHookReport.Question]?
 
   init(_ value: AgentReport.Message) {
     switch value {
-    case .text(let message): (text, source, failed) = (message.text, message.source, nil)
-    case .turnFailed(let detail): (text, source, failed) = (detail, nil, true)
+    case .text(let message): self.init(message)
+    case .turnFailed(let detail): self.init(text: detail, failed: true)
     }
   }
 
   init(_ value: AgentMessage) {
-    (text, source, failed) = (value.text, value.source, nil)
+    self.init(
+      text: value.text, source: value.source,
+      questions: value.questions.isEmpty ? nil : value.questions)
+  }
+
+  private init(
+    text: String?, source: String? = nil, failed: Bool? = nil,
+    questions: [AgentHookReport.Question]? = nil
+  ) {
+    (self.text, self.source, self.failed, self.questions) = (text, source, failed, questions)
   }
 
   init(from decoder: any Decoder) throws {
@@ -178,13 +190,16 @@ private struct WireMessage: Codable {
     text = content.value(.text, or: nil)
     source = content.value(.source, or: nil)
     failed = content.value(.failed, or: nil)
+    questions = content.value(.questions, or: nil)
   }
 
   var value: AgentReport.Message? {
     failed == true ? .turnFailed(detail: text) : agentMessage.map(AgentReport.Message.text)
   }
 
-  var agentMessage: AgentMessage? { text.map { AgentMessage(text: $0, source: source) } }
+  var agentMessage: AgentMessage? {
+    text.map { AgentMessage(text: $0, source: source, questions: questions ?? []) }
+  }
 }
 
 private struct WireTurn: Codable {
@@ -243,6 +258,24 @@ private struct WireCompletion: Codable {
   var value: AgentReport.Completion {
     AgentReport.Completion(sessionId: sessionId, message: message?.agentMessage)
   }
+}
+
+extension AgentReport {
+  fileprivate mutating func dropQuestions() -> Bool {
+    var fitting = self
+    if case .text(let message)? = message { fitting.message = .text(message.withoutQuestions) }
+    if case .state(var turn) = notified {
+      turn.question = turn.question?.withoutQuestions
+      fitting.notified = .state(turn)
+    }
+    let hadQuestions = fitting != self
+    self = fitting
+    return hadQuestions
+  }
+}
+
+extension AgentMessage {
+  fileprivate var withoutQuestions: AgentMessage { AgentMessage(text: text, source: source) }
 }
 
 extension AgentReport.Message {
