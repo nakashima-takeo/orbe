@@ -123,13 +123,17 @@ extension ClaudeRequestTests {
   }
 
   func testTheAnswersAreAddedToTheInputOfTheQuestion() throws {
+    let long = String(repeating: "赤", count: 1_001)
     let questions: [JSON] = [
-      ["question": "色は？", "multiSelect": true, "options": [["label": "赤"], ["label": "青"]]],
+      ["question": "色は？", "multiSelect": true, "options": [["label": long], ["label": "青"]]],
       ["question": "理由は？"],
     ]
     let input: JSON = ["questions": questions, "added": 1]
     let hook = try Self.request("AskUserQuestion", input)
     let request = Self.open("AskUserQuestion", subject: "色は？", hook)
+    XCTAssertEqual(
+      request.content(localization: Self.localization)?.questions?.first?.options.first?.label,
+      String(long.prefix(999)) + "…")
     let answer = RemoteRequestAnswer(
       requestId: request.id,
       answers: [
@@ -137,7 +141,7 @@ extension ClaudeRequestTests {
         .init(questionId: "0", optionIds: ["1", "0"], text: nil),
       ])
     var answered = input
-    answered["answers"] = ["色は？": "赤, 青", "理由は？": "好きな色"]
+    answered["answers"] = ["色は？": "\(long), 青", "理由は？": "好きな色"]
     XCTAssertEqual(
       try Self.decision(hook.output(for: request.decision(for: answer))) as NSDictionary,
       ["behavior": "allow", "updatedInput": answered])
