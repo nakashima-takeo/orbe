@@ -131,15 +131,25 @@ extension ControlWireTests {
         .pluginRegister(.repository(input, plugins: ["sales"], autoUpdate: true)),
       ])
 
-    let refused: [[String: Any]] = [
-      [:], ["path": "kit"], ["path": "/repo/kit", "repository": "acme/kit"],
-      ["path": "/repo/kit", "plugins": ["sales"]], ["path": "/repo/kit", "autoUpdate": true],
-      ["repository": "http://github.com/acme/kit"],
+    let refused: [([String: Any], String)] = [
+      ([:], "missing path or repository"),
+      (["path": "kit"], "invalid path: must be an absolute path"),
+      (
+        ["path": "/repo/kit", "repository": "acme/kit"],
+        "invalid repository: pass only one of path and repository"
+      ),
+      (["path": "/repo/kit", "plugins": ["sales"]], "invalid plugins: path takes no plugins"),
+      (["path": "/repo/kit", "autoUpdate": true], "invalid autoUpdate: path takes no autoUpdate"),
+      (
+        ["repository": "http://github.com/acme/kit"],
+        "invalid repository: pass owner/repo, or an https or SSH URL"
+      ),
     ]
-    for (index, params) in refused.enumerated() {
+    for (index, entry) in refused.enumerated() {
       let response = wire.request(
-        id: 10 + index, method: "harness_plugin_register", params: params)
-      XCTAssertEqual(harnessError(response).code, -32602, "\(params)")
+        id: 10 + index, method: "harness_plugin_register", params: entry.0)
+      XCTAssertEqual(harnessError(response).code, -32602, entry.1)
+      XCTAssertEqual(harnessError(response).message, entry.1)
     }
     XCTAssertEqual(fake.harnessCalls.count, 3, "拒否した要求は target へ届かない")
   }

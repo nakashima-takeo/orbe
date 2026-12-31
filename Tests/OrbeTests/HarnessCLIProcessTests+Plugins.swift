@@ -10,6 +10,11 @@ extension HarnessCLIProcessTests {
     func orb(_ args: [String]) -> ControlProcess.Outcome {
       control.orb(["harness", "plugin"] + args)
     }
+    let missingFolder = orb(["register", "/tmp/orbe-no-such-dir"])
+    XCTAssertEqual(missingFolder.status, 1)
+    XCTAssertTrue(
+      missingFolder.stderr.contains("-32602: invalid path: not an existing directory"),
+      missingFolder.stderr)
     let remote = try HarnessPluginRemoteFixture("acme/market")
     try remote.skill("draft", in: "sales")
     try remote.marketplace(
@@ -29,6 +34,22 @@ extension HarnessCLIProcessTests {
     try remote.acceptConnections()
     XCTAssertEqual(orb(["update", "sales"]).status, 0)
     XCTAssertTrue(orb(["list"]).stdout.hasSuffix("auto:off\n"))
+  }
+
+  func testStatusShowsTheConnectionNameOfARenamedServer() throws {
+    let control = try startControlProcess()
+    for (plugin, command) in [("alpha", "/bin/cat"), ("beta", "/bin/echo")] {
+      let folder = TestScratch.caseDir.appendingPathComponent(plugin, isDirectory: true)
+      try ExtensionCatalogFixture.mcp(
+        in: folder, #"{"mcpServers": {"search": {"command": "\#(command)"}}}"#)
+      XCTAssertEqual(control.orb(["harness", "plugin", "register", folder.path]).status, 0)
+    }
+
+    let servers = control.orb(["harness", "status"]).stdout.split(separator: "\n")
+      .map { $0.trimmingCharacters(in: .whitespaces).components(separatedBy: "\t") }
+      .filter { $0.first == "mcp" }
+    XCTAssertEqual(servers.map { $0[1] }, ["search", "search"])
+    XCTAssertEqual(servers.map(\.last), ["-", "as:beta_search"])
   }
 
   @MainActor

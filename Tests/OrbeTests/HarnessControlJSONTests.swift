@@ -79,7 +79,7 @@ final class HarnessControlJSONTests: OrbeTestCase {
     )
     let commit = String(repeating: "a", count: 40)
     let gitHub = HarnessRegisteredPlugin.GitHub(
-      remote: try XCTUnwrap(HarnessPluginRemote(url: "https://github.com/acme/market.git")),
+      remote: try XCTUnwrap(HarnessPluginRemote(url: "https://git.example.com/acme/market.git")),
       ref: .name("refs/heads/main"), subpath: "plugins", marketplacePlugin: "Kit",
       commit: commit, autoUpdate: true)
     let inspected = inspection(
@@ -95,7 +95,8 @@ final class HarnessControlJSONTests: OrbeTestCase {
 
     let expected: [NSDictionary] = [
       [
-        "kind": "github", "repository": "acme/market", "url": "https://github.com/acme/market.git",
+        "kind": "github", "repository": "git.example.com/acme/market",
+        "url": "https://git.example.com/acme/market.git",
         "ref": "refs/heads/main", "subpath": "plugins", "marketplacePlugin": "Kit",
         "commit": commit, "autoUpdate": true, "registeredAt": "1970-01-01T00:00:00.000Z",
         "updatedAt": "1970-01-01T00:01:00.000Z",

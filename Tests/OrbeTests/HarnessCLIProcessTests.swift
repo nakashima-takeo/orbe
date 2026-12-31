@@ -101,15 +101,15 @@ final class HarnessCLIProcessTests: OrbeTestCase {
     XCTAssertEqual(selection.status, 2, selection.stderr)
     XCTAssertEqual(selection.stdout, "")
     XCTAssertEqual(
-      selection.stderr.split(separator: "\n").dropFirst().map { $0.split(separator: "\t").first },
-      ["  sales", "  legal", "  gone"])
+      selection.stderr.split(separator: "\n").dropFirst(),
+      ["  sales\t-\t営業", "  legal\t-\t-", "  gone\tFolder not found\t-"])
     XCTAssertEqual(orb(["list"]).stdout, "", "選択が要るときは何も登録しない")
 
     let partial = orb(["register", remote.url, "--plugin", "sales", "--plugin", "gone"])
     XCTAssertEqual(partial.status, 1, partial.stderr)
     XCTAssertEqual(
       partial.stdout, "registered: sales\tgithub:acme/market@\(first) auto:off\n")
-    XCTAssertTrue(partial.stderr.hasPrefix("failed: gone\t"), partial.stderr)
+    XCTAssertEqual(partial.stderr, "failed: gone\tFolder not found\n")
 
     let folder = TestScratch.caseDir.appendingPathComponent("local-kit", isDirectory: true)
     try ExtensionCatalogFixture.skill(in: folder, "review")
