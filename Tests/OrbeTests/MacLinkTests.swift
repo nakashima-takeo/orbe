@@ -173,8 +173,10 @@ final class MacLinkTests: OrbeTestCase {
   }
 
   func testTheTailnetIsFoundByTheAddressesOfThisDevice() {
-    XCTAssertTrue(TailnetInterface(prefix: RemoteMac.loopbackRange.prefix).isUp())
-    XCTAssertFalse(TailnetInterface(prefix: [0x20, 0x01, 0x0d, 0xb8]).isUp())
+    let loopback = RemoteMac.loopbackRange.prefix
+    XCTAssertTrue(TailnetInterface(prefix: loopback, on: "lo").isUp())
+    XCTAssertFalse(TailnetInterface(prefix: loopback, on: "utun").isUp())
+    XCTAssertFalse(TailnetInterface(prefix: [0x20, 0x01, 0x0d, 0xb8], on: "lo").isUp())
   }
 
   func testADeviceRemovedOnTheMacStopsTryingUntilItReturnsToTheFront() throws {
