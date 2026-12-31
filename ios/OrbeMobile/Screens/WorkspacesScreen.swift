@@ -16,7 +16,7 @@ struct WorkspacesScreen: View {
       ScrollView {
         LazyVStack(spacing: 0) {
           if !isSearching, let mac = state.selectedMac, case .disconnected(let date) = mac.link {
-            UnreachableMacLine(name: mac.name, lastConnected: date)
+            UnreachableMacLine(name: mac.name, lastConnected: date, now: now)
               .padding(.vertical, 12)
               .padding(.horizontal, 4)
           }

@@ -13,7 +13,7 @@ struct AgentsScreen: View {
         LazyVStack(spacing: 8) {
           ForEach(state.macs.all) { mac in
             if case .disconnected(let date) = mac.link {
-              UnreachableMacLine(name: mac.name, lastConnected: date)
+              UnreachableMacLine(name: mac.name, lastConnected: date, now: now)
             }
           }
           ForEach(agents.waiting) { AgentRow(row: $0, kind: .waiting, now: now) }
@@ -143,6 +143,7 @@ struct Elapsed: View {
 struct UnreachableMacLine: View {
   let name: String
   let lastConnected: Date
+  let now: Date
 
   var body: some View {
     HStack(spacing: 9) {
@@ -151,7 +152,7 @@ struct UnreachableMacLine: View {
         .textStyle(14, line: 21)
         .foregroundStyle(Palette.textSecondary)
         .frame(maxWidth: .infinity, alignment: .leading)
-      Text("最終接続: \(RelativeTime.clock(lastConnected))")
+      Text("最終接続: \(RelativeTime.clockOrDay(of: lastConnected, now: now))")
         .textStyle(13, line: 21)
         .foregroundStyle(Palette.textMuted)
     }

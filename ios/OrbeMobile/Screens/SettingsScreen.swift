@@ -81,7 +81,8 @@ private struct RegisteredMacRow: View {
   private var status: String {
     switch mac.link {
     case .connected: "接続中"
-    case .disconnected(let date): "最終接続: \(RelativeTime.clock(date))"
+    case .disconnected(let date):
+      "最終接続: \(RelativeTime.clockOrDay(of: date, now: state.macs.now))"
     }
   }
 
