@@ -6,8 +6,8 @@ struct SwipeBack: UIViewControllerRepresentable {
   func updateUIViewController(_ controller: Controller, context: Context) {}
 
   final class Controller: UIViewController, UIGestureRecognizerDelegate {
-    override func didMove(toParent parent: UIViewController?) {
-      super.didMove(toParent: parent)
+    override func viewDidAppear(_ animated: Bool) {
+      super.viewDidAppear(animated)
       navigationController?.interactivePopGestureRecognizer?.delegate = self
     }
 

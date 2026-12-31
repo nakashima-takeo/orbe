@@ -7,7 +7,6 @@ struct RootScreen: View {
     @Bindable var state = state
     NavigationStack(path: $state.path) {
       HomeScreen()
-        .background(SwipeBack())
         .asScreen()
         .navigationDestination(for: Route.self) { route in
           destination(route).asScreen()
@@ -65,6 +64,7 @@ extension View {
     VStack(spacing: 0) { self }
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
       .background { Backdrop() }
+      .background(SwipeBack())
       .toolbar(.hidden, for: .navigationBar)
   }
 }
