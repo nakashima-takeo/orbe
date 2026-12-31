@@ -217,7 +217,7 @@ import Testing
     #expect(body == .content(.conversation(Conversation(prompt: "英語版も")), .working))
   }
 
-  @Test("指示・会話の開始・登録に失敗すると、開いていた画面にとどまる") func failedOperationStaysOpen() {
+  @Test("指示・会話の開始・登録に失敗すると、Mac のデータは変わらず、開いていた画面にとどまる") func failedOperationStaysOpen() {
     let state = makeState(failingOnce: [.instruct, .start, .register])
     let workspace = WorkspaceRef(mac: SampleData.macBookPro, id: SampleData.core.id)
     let registration = state.macs.scannedRegistration
@@ -229,9 +229,11 @@ import Testing
       ),
       (.confirmMac(registration), { state.register(registration, deviceName: "iPhone") }),
     ]
+    let macs = state.macs.all
     for (route, attempt) in attempts {
       state.path = [route]
       #expect(!attempt())
+      #expect(state.macs.all == macs)
       #expect(state.path == [route])
       #expect(state.notice == nil)
     }

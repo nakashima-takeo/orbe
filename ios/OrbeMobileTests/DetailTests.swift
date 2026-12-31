@@ -36,6 +36,14 @@ import Testing
     }
   }
 
+  @Test("Mac でだけ答えられる待ちが先に出ていても、タブからは、アプリから答えられる問い合わせを開く")
+  func tabPrefersAnswerableRequest() {
+    let macs = SampleMacs(SampleData(now: Date(), including: .macOnlyWithoutScreen))
+    #expect(
+      Detail(.tab(SampleData.emitTab), in: macs)?.body
+        == .request(SampleData.emitRequest, .permission(SampleTexts.migration)))
+  }
+
   @Test(
     "完了とアイドルの会話には、応答と、続けて指示を送る欄を出し、シェルには欄を出さない",
     arguments: [

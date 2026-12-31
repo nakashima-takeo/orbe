@@ -104,6 +104,7 @@ struct RequestContentTests {
     #expect(draft.next == nil)
     draft.move(to: 0)
     #expect(draft.freeText == "来週消す")
+    #expect(draft.isAnswered(at: 1))
   }
 
   @Test("1 番目の選択肢は、表示した問いでだけ選ばれ、見ていない問いが残る間は送れない") func unseenQuestionIsNotAnswered() {

@@ -109,6 +109,12 @@ extension SampleData {
         id: Self.emitRequest.id, owner: .tab(Self.emitTab.id), agent: "claude",
         heading: "bin/rails db:migrate", raisedAt: minutesAgo(3), isAnswerable: true),
       on: Self.macBookPro, to: &contents, showing: .permission(SampleTexts.migration))
+    if extra == .macOnlyWithoutScreen {
+      contents.requests.append(
+        Mac.Request(
+          id: "subagent", owner: .tab(Self.emitTab.id), agent: "claude",
+          heading: "rm -rf tmp/cache", raisedAt: minutesAgo(4), isAnswerable: false))
+    }
     if extra == .secondRequest {
       add(
         Mac.Request(
