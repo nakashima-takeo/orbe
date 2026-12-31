@@ -101,6 +101,7 @@ import SwiftUI
   var isCustomBodyOnly: Bool { customBody != nil && rows.isEmpty }
   private var isCombinedCustomBody: Bool { customBody != nil && !rows.isEmpty }
   var customBodyFocusesCard = false
+  var sidePane: ((_ selected: Int) -> AnyView)?
   var hint = ""
 
   struct HintKey: Identifiable {

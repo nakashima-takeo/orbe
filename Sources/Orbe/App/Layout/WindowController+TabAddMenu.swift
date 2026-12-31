@@ -33,7 +33,7 @@ extension WindowController {
 
   func refreshTabAddMenuClosedAgents() {
     guard model.overlay == .tabAddMenu else { return }
-    model.tabAddMenu?.setCanResumeSession(!currentClosedAgentItems().isEmpty)
+    model.tabAddMenu?.setCanResumeSession(session.closedAgentItems()?.isEmpty == false)
   }
 
   func dismissTabAddMenuIfDetached() {

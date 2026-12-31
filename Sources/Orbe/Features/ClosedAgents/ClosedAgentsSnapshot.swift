@@ -9,10 +9,11 @@ struct ClosedAgentItem: Equatable {
 
   let kind: Kind
   let cwd: String
-  let rootPath: String
   let title: String?
+  let sentMessages: SentMessages?
+  let titleAtClose: String?
+  let isAtWorkspaceRoot: Bool
   let closedAt: Date
-  let origin: SessionEvent.CloseOrigin
 
   var anchorKey: String {
     switch kind {
@@ -21,71 +22,78 @@ struct ClosedAgentItem: Equatable {
     }
   }
 
-  func agentLabel(l10n: LocalizationStore) -> String {
+  var cliName: String {
     switch kind {
-    case .terminal(_, let command):
-      command
-    case .harness(_, let rootKind):
-      "\(l10n.string(.harnessAgentName)) · \(rootKind.rawValue)"
+    case .terminal(_, let command): command
+    case .harness(_, let rootKind): rootKind.rawValue
     }
+  }
+
+  var heading: String {
+    title ?? sentMessages?.first.text ?? titleAtClose ?? TabTitle.fallback
+  }
+
+  var folderName: String? {
+    isAtWorkspaceRoot ? nil : (cwd as NSString).lastPathComponent
+  }
+
+  var folderPath: String? {
+    isAtWorkspaceRoot ? nil : (cwd as NSString).abbreviatingWithTildeInPath
   }
 }
 
-enum ClosedAgentsSnapshot {
-  static func items(
-    events: [SessionEvent],
-    present: Set<String>,
-    closedConversations: [HarnessConversationSummary] = [],
-    openConversationIds: Set<UUID> = [],
-    workspaceId: UUID? = nil,
-    rootPath: String
-  ) -> [ClosedAgentItem] {
-    let terminalItems = SessionLogQuery.closedNotPresent(events: events, present: present)
+struct ClosedAgentsSnapshot {
+  let events: [SessionEvent]
+  let present: Set<String>
+  var closedConversations: [HarnessConversationSummary] = []
+  var openConversationIds: Set<UUID> = []
+  var workspaceId: UUID?
+  let rootPath: String
+
+  var closedEvents: [SessionEvent] {
+    SessionLogQuery.closedNotPresent(events: events, present: present)
       .filter { $0.workspace.rootPath == rootPath }
-      .compactMap(terminalItem)
-    let harnessItems = closedConversations.compactMap { summary in
-      harnessItem(
-        summary,
-        openConversationIds: openConversationIds,
-        workspaceId: workspaceId,
-        rootPath: rootPath)
+  }
+
+  func items(
+    record: (SessionEvent.Agent) -> AgentConversationRecord,
+    sentMessages: (HarnessConversationSummary) -> AgentRecordLookup<SentMessages>
+  ) -> [ClosedAgentItem] {
+    let terminals = closedEvents.compactMap { event in
+      item(
+        kind: .terminal(sessionId: event.sessionId, command: event.agent.command),
+        cwd: event.cwd, record: record(event.agent), titleAtClose: event.closeTitle,
+        closedAt: event.ts)
     }
-    return (terminalItems + harnessItems).sorted { lhs, rhs in
+    let conversations = closedConversations.compactMap { summary -> ClosedAgentItem? in
+      guard let closure = summary.closure, let id = UUID(uuidString: summary.id),
+        !openConversationIds.contains(id),
+        summary.workspaceId == workspaceId || summary.workspaceRootPath == rootPath
+      else { return nil }
+      return item(
+        kind: .harness(conversationId: id, rootKind: summary.rootKind), cwd: summary.cwd,
+        record: AgentConversationRecord(title: .absent, sentMessages: sentMessages(summary)),
+        titleAtClose: closure.title ?? (summary.title.isEmpty ? nil : summary.title),
+        closedAt: closure.closedAt)
+    }
+    return (terminals + conversations).sorted { lhs, rhs in
       if lhs.closedAt != rhs.closedAt { return lhs.closedAt > rhs.closedAt }
       return lhs.anchorKey > rhs.anchorKey
     }
   }
 
-  private static func terminalItem(_ event: SessionEvent) -> ClosedAgentItem? {
-    guard let origin = event.closeOrigin else { return nil }
+  private func item(
+    kind: ClosedAgentItem.Kind, cwd: String, record: AgentConversationRecord,
+    titleAtClose: String?, closedAt: Date
+  ) -> ClosedAgentItem? {
+    if record.title == .absent, record.sentMessages == .absent { return nil }
     return ClosedAgentItem(
-      kind: .terminal(sessionId: event.sessionId, command: event.agent.command),
-      cwd: event.cwd,
-      rootPath: event.workspace.rootPath,
-      title: event.closeTitle,
-      closedAt: event.ts,
-      origin: origin)
+      kind: kind, cwd: cwd, title: record.title.value, sentMessages: record.sentMessages.value,
+      titleAtClose: titleAtClose, isAtWorkspaceRoot: trimSlash(cwd) == trimSlash(rootPath),
+      closedAt: closedAt)
   }
 
-  private static func harnessItem(
-    _ summary: HarnessConversationSummary,
-    openConversationIds: Set<UUID>,
-    workspaceId: UUID?,
-    rootPath: String
-  ) -> ClosedAgentItem? {
-    guard let closure = summary.closure,
-      let conversationId = UUID(uuidString: summary.id)
-    else { return nil }
-    guard !openConversationIds.contains(conversationId),
-      summary.workspaceId == workspaceId || summary.workspaceRootPath == rootPath
-    else { return nil }
-    let title = closure.title ?? (summary.title.isEmpty ? nil : summary.title)
-    return ClosedAgentItem(
-      kind: .harness(conversationId: conversationId, rootKind: summary.rootKind),
-      cwd: summary.cwd,
-      rootPath: summary.workspaceRootPath,
-      title: title,
-      closedAt: closure.closedAt,
-      origin: closure.origin)
+  private func trimSlash(_ path: String) -> Substring {
+    path.count > 1 && path.hasSuffix("/") ? path.dropLast() : path[...]
   }
 }
