@@ -49,7 +49,8 @@ extension HarnessConversationStoreTests {
       from: .init(kind: .human, summary: "s", shown: "hi", text: "secret-delivered-body")
     )
     let undelivered = HarnessDelivery(
-      kind: .childDone, summary: "done", shown: "ok", text: "kept-undelivered-body"
+      kind: .childDone, summary: "done", shown: "ok", text: "kept-undelivered-body",
+      childEntryCount: 3
     )
     return [
       .message(text: "本文"),
@@ -67,6 +68,7 @@ extension HarnessConversationStoreTests {
         )),
       .released(exited: true),
       .delivered(items: [delivered], effort: .desired("medium")),
+      .delivered(items: [.init(from: undelivered)], effort: .reported("high")),
       .undelivered(items: [undelivered]),
       .skillAccepted(skill: "review", args: "--fast"),
       .agentStarted(
