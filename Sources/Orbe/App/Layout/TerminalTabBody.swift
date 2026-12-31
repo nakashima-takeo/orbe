@@ -38,6 +38,7 @@ final class TerminalTabBody {
   var agentStatus: TabAgentStatus? { agentReport.map(TabAgentStatus.init) }
   var agentState: String? { agentReport?.state }
   var isDormant: Bool { agentSlot.isDormant }
+  private(set) var hasEndedShell = false
 
   private let resumeSpawn: WorkspaceTab.ResumeSpawn?
 
@@ -65,6 +66,7 @@ final class TerminalTabBody {
 
   // シェルが無いのに、タブが残る。
   private func endAgent() {
+    hasEndedShell = true
     let hadState = agentState != nil
     recordDetached(origin: .process)
     clearSessionTitle()
@@ -92,6 +94,7 @@ final class TerminalTabBody {
 
   func returnToDormant(with replacement: any TabTerminal) -> any TabTerminal {
     let ended = replaceTerminal(with: replacement)
+    hasEndedShell = false
     launch = TerminalLaunch(cwd: cwd)
     reportedCwd = nil
     title = ""
@@ -135,6 +138,7 @@ final class TerminalTabBody {
 
   func materialize() {
     mayHaveShell = true
+    hasEndedShell = false
     if case .dormant(let session) = agentSlot {
       let identity = agentSlot.identity
       if let spawn = resumeSpawn?(session) {

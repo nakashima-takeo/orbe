@@ -152,10 +152,10 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
 
     let bgOpened = try XCTUnwrap(
       wc.session.launchHarnessTab(
-        workspaceIndex: 0, cwd: repo.root, firstInput: "!say background", selects: false))
+        workspaceIndex: 0, cwd: repo.root, firstInput: "!say background", selection: .unselected))
     let fgOpened = try XCTUnwrap(
       wc.session.launchHarnessTab(
-        workspaceIndex: 0, cwd: repo.root, firstInput: "!say auto-reconnected", selects: true))
+        workspaceIndex: 0, cwd: repo.root, firstInput: "!say auto-reconnected", selection: .tab))
     let bgTab = try XCTUnwrap(wc.session.controlResolveTab(bgOpened.tabId))
     let fgTab = try XCTUnwrap(wc.session.controlResolveTab(fgOpened.tabId))
     let bgBody = try XCTUnwrap(bgTab.harnessBody)
@@ -275,7 +275,7 @@ extension WindowControllerHarnessAdapterTests {
 
     let opened = try XCTUnwrap(
       wc.session.launchHarnessTab(
-        workspaceIndex: 0, cwd: repo.root, firstInput: "終了ガード確認", selects: true))
+        workspaceIndex: 0, cwd: repo.root, firstInput: "終了ガード確認", selection: .tab))
     let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(tab.harnessBody)
     XCTAssertFalse(body.isConnecting, "未導入の選択中 CLI は接続中を経由せず同期で失敗する")
