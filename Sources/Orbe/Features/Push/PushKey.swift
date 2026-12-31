@@ -76,7 +76,9 @@ final class PushKeyStore {
   }
 
   func delete() throws {
-    try FileManager.default.removeItem(at: url)
+    do {
+      try FileManager.default.removeItem(at: url)
+    } catch CocoaError.fileNoSuchFile {}
     key = nil
     onChange()
   }

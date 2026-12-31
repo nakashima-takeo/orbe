@@ -44,6 +44,13 @@ extension SettingsPaletteRemoteAccessTests {
     XCTAssertEqual(selected(palette)?.detail, "鍵の ID: ZZ99ZZ99ZZ")
 
     XCTAssertTrue(palette.render.onRight())
+    XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o500), 0)
+    palette.render.onActivate()
+    XCTAssertTrue(labels(palette)[0].hasPrefix("設定を保存できませんでした"), labels(palette)[0])
+    try activate("鍵を削除", in: palette)
+    XCTAssertTrue(labels(palette)[0].hasPrefix("鍵を削除できませんでした"), labels(palette)[0])
+    XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o700), 0)
+    XCTAssertEqual(pushKeys.key?.id, "ZZ99ZZ99ZZ", "失敗したのに、鍵を失った")
     try activate("鍵を削除", in: palette)
     XCTAssertNil(pushKeys.key)
     XCTAssertEqual(labels(palette), ["鍵のファイルを選択"])

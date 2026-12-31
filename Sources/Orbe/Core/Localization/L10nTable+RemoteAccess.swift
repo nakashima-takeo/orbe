@@ -100,6 +100,7 @@ extension L10n {
       "この Mac からの通知が止まります。戻すには、元のファイルが必要です。",
       "Stops notifications from this Mac. You need the original file to restore it."
     ),
+    .settingsPushKeyDeleteFailed: ("鍵を削除できませんでした（%@）", "Couldn’t delete the key (%@)"),
     .settingsPushKeyUnknownId: (
       "ファイル名から鍵の ID を読み取れません。ダウンロードしたときの名前（AuthKey_ で始まる名前）に戻してください。",
       "Can’t read the key ID from the file name. Restore the name it was downloaded with (starting with AuthKey_)."

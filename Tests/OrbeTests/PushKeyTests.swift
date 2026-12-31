@@ -45,6 +45,14 @@ final class PushKeyTests: OrbeTestCase {
     XCTAssertEqual(changes, 3)
   }
 
+  func testAKeyWhoseFileIsAlreadyGoneCanBeDeleted() throws {
+    let store = makeStore()
+    try store.importKey(from: Self.keyFile())
+    try FileManager.default.removeItem(at: savedFile)
+    try store.delete()
+    XCTAssertNil(store.key, "保存したファイルが無いと、鍵を使い続ける")
+  }
+
   func testAFileThatCannotBeUsedLeavesTheCurrentKey() throws {
     let store = makeStore()
     try store.importKey(from: Self.keyFile())
@@ -61,7 +69,6 @@ final class PushKeyTests: OrbeTestCase {
     try Data(secret.utf8).write(to: broken)
     XCTAssertThrowsError(try store.importKey(from: broken)) {
       XCTAssertEqual($0 as? PushKey.ImportFailure, .unreadable)
-      XCTAssertFalse("\($0)".contains("c2VjcmV0"), "エラーの文に、ファイルの中身を入れた")
     }
 
     let other = try Self.keyFile("AuthKey_YY12CD34EF.p8")

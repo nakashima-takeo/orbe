@@ -132,8 +132,11 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
       access.offerRegistration()
     case .chooseKey:
       guard let file = settings.chooseKeyFile() else { return }
-      changeKey { try settings.pushKeys.importKey(from: file) }
-    case .deleteKey: changeKey { try settings.pushKeys.delete() }
+      changeKey(orShow: .settingsRemoteAccessSaveFailed) {
+        try settings.pushKeys.importKey(from: file)
+      }
+    case .deleteKey:
+      changeKey(orShow: .settingsPushKeyDeleteFailed) { try settings.pushKeys.delete() }
     case .unregister: unregister()
     case .devicesHeader, .failure, .pushStatus: break
     }
@@ -205,12 +208,12 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
     rebuildKeepingSelection()
   }
 
-  private func changeKey(_ change: () throws -> Void) {
+  private func changeKey(orShow failure: L10nKey, _ change: () throws -> Void) {
     do {
       try change()
       errorMessage = nil
     } catch {
-      errorMessage = RemoteAccessRows.keyFailure(error, l10n: l10n)
+      errorMessage = RemoteAccessRows.keyFailure(error, otherwise: failure, l10n: l10n)
     }
     rebuildKeepingSelection()
   }

@@ -1371,6 +1371,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsPushKeyChoose
   case settingsPushKeyDelete
   case settingsPushKeyDeleteNote
+  case settingsPushKeyDeleteFailed
   case settingsPushKeyUnknownId
   case settingsPushKeyUnreadable
   case settingsPushStatus

@@ -32,11 +32,13 @@ extension RemoteAccessRows {
     return [problem.map { failure($0) }, choose, delete].compactMap(\.self)
   }
 
-  static func keyFailure(_ error: any Error, l10n: LocalizationStore) -> String {
+  static func keyFailure(
+    _ error: any Error, otherwise message: L10nKey, l10n: LocalizationStore
+  ) -> String {
     switch error {
     case PushKey.ImportFailure.unknownId: l10n.string(.settingsPushKeyUnknownId)
     case PushKey.ImportFailure.unreadable: l10n.string(.settingsPushKeyUnreadable)
-    default: l10n.format(.settingsRemoteAccessSaveFailed, error.localizedDescription)
+    default: l10n.format(message, error.localizedDescription)
     }
   }
 
