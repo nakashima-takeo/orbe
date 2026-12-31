@@ -154,7 +154,7 @@ extension AgentSlot {
     switch (status.state, heldEnd) {
     case (.idle, _): return prior.isRunning && change(to: "idle", at: date)
     case (.done, let end?): return change(to: "done", saying: end.message, at: date)
-    // 続きのターンが API のエラーで終わったときは、続けて届く hook の報告が、エラーの文を運ぶ。
+    // 預かったのが応答なら使わない。エラーになったのはその後の応答で、エラーの文は、続けて届く hook の報告が運ぶ。
     case (.error, let end?) where !end.hasResponse:
       return change(to: "done", saying: end.message, at: date)
     default: return wasWaiting && endWait(as: "idle", at: date)
@@ -284,7 +284,7 @@ struct AgentReport: Equatable {
   struct HeldEnd: Equatable {
     var message: AgentMessage?
     // API のエラーで終わったターンの報告は、応答を持たない。
-    var hasResponse = true
+    var hasResponse: Bool
   }
 
   struct Completion: Equatable {

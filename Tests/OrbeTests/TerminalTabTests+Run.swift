@@ -89,7 +89,18 @@ extension TerminalTabTests {
       "タブをリセットした後",
       [
         Step(input: .reset, state: "idle"),
-        Step(input: Self.stops(Self.first), at: 1, state: "done", since: 1, shows: Self.first),
+        Step(input: Self.hook("working"), at: 1, state: "working", since: 1),
+        Step(input: Self.stops(Self.first), at: 2, state: "done", since: 2, shows: Self.first),
+      ])
+  }
+
+  func testAReplyIsStillShownWhenTheCommandEndsBeforeClaudeSaysItIsDone() {
+    playTurn(
+      "応答の後、完了の通知より先にコマンドの終わりが届いても、その応答で done になる",
+      [
+        Step(input: Self.stops(Self.first), at: 1, state: "working"),
+        Step(input: .commandEnd, at: 2, state: "working"),
+        Step(input: Self.terminal(.done), at: 3, state: "done", since: 3, shows: Self.first),
       ])
   }
 
@@ -102,9 +113,19 @@ extension TerminalTabTests {
         Step(input: Self.hook("working"), at: 2, state: "idle", since: 3),
         Step(input: Self.interrupted, at: 4, state: "idle", since: 3),
         Step(input: Self.terminal(.working), at: 5, state: "idle", since: 3),
+        Step(input: Self.hook("waiting"), at: 2, state: "idle", since: 3),
         Step(input: Self.hook("working"), at: 6, state: "working", since: 6),
         Step(input: Self.terminal(.done), at: 8, state: "working", since: 6),
         Step(input: Self.stops(Self.last), at: 7, state: "done", since: 7, shows: Self.last),
+      ])
+    playTurn(
+      "前の終わりの通知が遅れて読まれ、その時刻より前に次のターンの報告が送られていても、次のターンは working になる",
+      [
+        Step(input: Self.terminal(.idle), at: 2, state: "idle", since: 2),
+        Step(input: Self.terminal(.working), at: 2, state: "idle", since: 2),
+        Step(input: Self.hook("working"), at: 1, state: "working", since: 1),
+        Step(input: Self.stops(Self.first), at: 3, state: "working", since: 1),
+        Step(input: Self.terminal(.done), at: 4, state: "done", since: 4, shows: Self.first),
       ])
     playTurn(
       "足した指示の応答が始まった後に届く中断の報告では、working のまま続く",
