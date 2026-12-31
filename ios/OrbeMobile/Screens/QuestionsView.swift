@@ -1,9 +1,12 @@
 import SwiftUI
 
 struct QuestionsView: View {
+  private static let topID = "top"
+
   let request: RequestRef
-  let content: RequestContent
+  let folder: String?
   let questions: [Question]
+  let choices: [Choice]
   let ending: String?
 
   @Environment(AppState.self) private var state
@@ -18,6 +21,7 @@ struct QuestionsView: View {
     ScrollViewReader { proxy in
       ScreenBody(top: 16, side: 20, bottom: 20) {
         VStack(alignment: .leading, spacing: 16) {
+          if let folder { FolderLine(folder: folder) }
           QuestionText(text: draft.current.body)
           if draft.current.allowsMultiple {
             Text("複数選択できます。")
@@ -29,6 +33,7 @@ struct QuestionsView: View {
             .padding(.horizontal, -8)
             .disabled(ending != nil || state.isSending(.answer(request)))
         }
+        .id(Self.topID)
       }
       .onGeometryChange(for: CGFloat.self) {
         $0.size.height
@@ -38,7 +43,7 @@ struct QuestionsView: View {
       .onChange(of: draft.freeText) { showFreeText(proxy) }
       .onChange(of: draft.isPicked(.freeText)) { showFreeText(proxy) }
       .onChange(of: draft.index) {
-        proxy.scrollTo(QuestionText.id, anchor: .top)
+        proxy.scrollTo(Self.topID, anchor: .top)
       }
     }
     if let ending { StateFooter(text: ending) } else { footer }
@@ -81,7 +86,7 @@ struct QuestionsView: View {
     ScreenFooter {
       OperationFailureLine(operation: .answer(request))
       HStack(spacing: 8) {
-        ForEach(content.choices) { choice in
+        ForEach(choices) { choice in
           Button(choice.label) { Task { await state.choose(choice, for: request) } }
             .buttonStyle(ActionButtonStyle(style: .plain))
         }
@@ -107,8 +112,6 @@ struct QuestionsView: View {
 }
 
 private struct QuestionText: View {
-  static let id = "question"
-
   let text: String
 
   var body: some View {
@@ -126,7 +129,6 @@ private struct QuestionText: View {
         }
       }
     }
-    .id(Self.id)
   }
 }
 

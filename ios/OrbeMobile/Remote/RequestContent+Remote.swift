@@ -10,8 +10,11 @@ extension RequestContent {
     case "question":
       guard let questions = content.questions, !questions.isEmpty else { return nil }
       self = .questions(
-        questions.enumerated().map { Question($1, at: questions.count > 1 ? $0 + 1 : nil) },
-        choices: choices)
+        Questions(
+          folder: content.cwd,
+          items: questions.enumerated().map {
+            Question($1, at: questions.count > 1 ? $0 + 1 : nil)
+          }, choices: choices))
     case "permission":
       self = .permission(
         Permission(

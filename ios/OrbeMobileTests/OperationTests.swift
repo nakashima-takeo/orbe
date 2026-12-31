@@ -23,7 +23,8 @@ import Testing
     state.open(.detail(subject))
     let (ref, content) = try state.request(of: subject)
     let questions = SampleTexts.cleanupQuestions
-    #expect(content == .questions(questions, choices: [SampleTexts.interrupt]))
+    #expect(
+      content == .questions(Questions(items: questions, choices: [SampleTexts.interrupt])))
     var draft = QuestionDraft(questions)
     #expect(draft.isPicked(.option("0")))
     draft.pick(.option("1"))

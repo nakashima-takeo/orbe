@@ -67,8 +67,10 @@ private struct RequestView: View {
 
   @ViewBuilder private var answers: some View {
     switch content {
-    case .questions(let questions, _):
-      QuestionsView(request: request, content: content, questions: questions, ending: ending)
+    case .questions(let questions):
+      QuestionsView(
+        request: request, folder: questions.folder, questions: questions.items,
+        choices: questions.choices, ending: ending)
     case .permission(let permission):
       ScreenBody(top: 14, side: 20, bottom: 20) { PermissionView(permission: permission) }
       choices

@@ -201,7 +201,9 @@ extension RequestContent {
   fileprivate func folderFilled(from owner: Mac.Request.Owner) -> RequestContent {
     guard case .background(_, let folder) = owner else { return self }
     switch self {
-    case .questions: return self
+    case .questions(var questions):
+      questions.folder = questions.folder ?? folder
+      return .questions(questions)
     case .permission(var permission):
       permission.folder = permission.folder ?? folder
       return .permission(permission)

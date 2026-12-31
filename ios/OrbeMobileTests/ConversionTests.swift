@@ -131,20 +131,22 @@ struct ConversionTests {
             ])))
   }
 
-  @Test("質問は、見出しが無ければ番号を付け、答えは質問の順に、選択肢と文で渡す") func questions() {
+  @Test("質問は、作業フォルダーを残し、見出しが無ければ番号を付け、答えは質問の順に、選択肢と文で渡す") func questions() {
     let options = [Wire.Option(optionId: "0", label: "A", description: nil)]
     let questions = ["方式", nil].enumerated().map { index, header in
       Wire.Question(
         questionId: String(index), header: header, question: "どちらですか", multiSelect: index == 1,
         freeText: true, options: options)
     }
-    let content = RequestContent(Wire(requestId: "a", questions: questions, choices: []))
-    guard case .questions(let shown, _) = content else {
+    let content = RequestContent(
+      Wire(requestId: "a", cwd: "/tmp", questions: questions, choices: []))
+    guard case .questions(let shown) = content else {
       Issue.record("質問になりません")
       return
     }
-    #expect(shown.map(\.header) == ["方式", "質問 2"])
-    #expect(shown.map(\.allowsMultiple) == [false, true])
+    #expect(shown.folder == "/tmp")
+    #expect(shown.items.map(\.header) == ["方式", "質問 2"])
+    #expect(shown.items.map(\.allowsMultiple) == [false, true])
     let answer = Answer.questions([
       QuestionAnswer(question: "0", options: ["0"]),
       QuestionAnswer(question: "1", options: ["0"], text: "両方"),

@@ -1,15 +1,21 @@
 enum RequestContent: Equatable, Sendable {
-  case questions([Question], choices: [Choice])
+  case questions(Questions)
   case permission(Permission)
   case plan(Plan)
 
   var choices: [Choice] {
     switch self {
-    case .questions(_, let choices): choices
+    case .questions(let questions): questions.choices
     case .permission(let permission): permission.choices
     case .plan(let plan): plan.choices
     }
   }
+}
+
+struct Questions: Equatable, Sendable {
+  var folder: String?
+  var items: [Question]
+  var choices: [Choice]
 }
 
 struct Question: Identifiable, Hashable, Sendable {

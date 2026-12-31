@@ -180,7 +180,8 @@ extension SampleData {
         heading: "dist/legacy は夜間の集計ジョブがまだ参照しています。これも削除しますか？",
         raisedAt: minutesAgo(12), isAnswerable: true),
       on: Self.macBookPro, to: &contents,
-      showing: .questions(SampleTexts.cleanupQuestions, choices: [SampleTexts.interrupt]))
+      showing: .questions(
+        Questions(items: SampleTexts.cleanupQuestions, choices: [SampleTexts.interrupt])))
     add(
       Self.rateTab, to: &contents, in: Self.gateway, "レート制限の調査",
       Agent("claude", .idle, minutesAgo(180)),
@@ -295,7 +296,10 @@ extension SampleData {
           agent: "codex", heading: "公開前に、どの点検を実行しますか？", raisedAt: minutesAgo(1),
           isAnswerable: true),
         on: Self.macMini, to: &mini,
-        showing: .questions(SampleTexts.checkQuestions, choices: [SampleTexts.interrupt]))
+        showing: .questions(
+          Questions(
+            folder: "/Users/me/dev/docs-site", items: SampleTexts.checkQuestions,
+            choices: [SampleTexts.interrupt])))
     }
     if extra == .scopedPermission {
       add(
