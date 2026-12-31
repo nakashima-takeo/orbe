@@ -47,6 +47,10 @@ extension TabAgentStatus {
       stateChangedAt: report.stateChangedAt)
   }
 
+  var shownMessage: Message? {
+    state == "waiting" || state == "done" ? message : nil
+  }
+
   var hasFailed: Bool {
     if case .turnFailed? = message { return state == "done" }
     return false
