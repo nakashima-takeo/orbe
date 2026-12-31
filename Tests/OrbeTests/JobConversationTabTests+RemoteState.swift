@@ -17,14 +17,19 @@ extension JobConversationTabTests {
       JobRunnerTests.agent(
         "b", "!permission second", ["continueFrom": "a", "dependsOn": ["wait"]]),
     ])
-    let notice = try XCTUnwrap(awaitJobPill().jobNotice)
-
-    try receiver.assertFollows("ジョブの会話を開く") { wc.openConversation(of: notice) }
-    let tab = try XCTUnwrap(wc.visibleTab)
+    var opened: WorkspaceTab?
+    try receiver.assertFollows("確認待ちの会話のタブが裏で開く") {
+      let wait = try XCTUnwrap(awaitJobPill().jobNotice?.wait)
+      opened = wc.store.tab(forHarnessConversationId: wait.conversation)
+    }
+    let tab = try XCTUnwrap(opened)
     let body = try XCTUnwrap(tab.harnessBody)
     let row = { try XCTUnwrap(receiver.tab(tab.id)) }
+    XCTAssertFalse(wc.visibleTab === tab)
     XCTAssertTrue(try row().heldByJob)
+    XCTAssertFalse(try row().dormant)
     XCTAssertEqual(try row().agentState, "waiting")
+    wc.session.select(tab)
 
     try receiver.assertFollows("ジョブが会話を離れる") {
       try allow(in: body)
@@ -40,7 +45,7 @@ extension JobConversationTabTests {
     }
     XCTAssertTrue(try row().heldByJob)
 
-    try receiver.assertFollows("実行の後にタブが引き継ぐ") {
+    try receiver.assertFollows("実行の後に、選んでいるタブが引き継ぐ") {
       try allow(in: body)
       try awaitRun(id)
       _ = try tabHub(of: body)
