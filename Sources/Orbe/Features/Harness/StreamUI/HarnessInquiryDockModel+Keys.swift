@@ -4,24 +4,12 @@ extension HarnessInquiryDockModel {
   func formattedAnswer(for question: HarnessUserQuestion, draft: HarnessInquiryDraft.QuestionItem)
     -> String?
   {
-    let otherIndex = question.options.count
-    let trimmedOther = draft.otherText.trimmingCharacters(in: .whitespacesAndNewlines)
-    if !question.multiSelect {
-      guard let selected = draft.selectedOptionIndex else { return nil }
-      if selected == otherIndex {
-        return trimmedOther.isEmpty ? nil : trimmedOther
-      }
-      guard question.options.indices.contains(selected) else { return nil }
-      return question.options[selected].label
-    }
-    var parts: [String] = []
-    for (idx, option) in question.options.enumerated() where draft.checkedIndices.contains(idx) {
-      parts.append(option.label)
-    }
-    if draft.checkedIndices.contains(otherIndex), !trimmedOther.isEmpty {
-      parts.append(trimmedOther)
-    }
-    return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    let selected =
+      question.multiSelect
+      ? draft.checkedIndices : Set(draft.selectedOptionIndex.map { [$0] } ?? [])
+    let isOtherSelected = selected.contains(question.options.count)
+    return question.answerText(
+      optionIndices: selected, freeText: isOtherSelected ? draft.otherText : nil)
   }
 
   func isQuestionAnswered(

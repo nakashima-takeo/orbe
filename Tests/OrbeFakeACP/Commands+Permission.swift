@@ -48,6 +48,19 @@ private func requestPermission(
   return response
 }
 
+func handlePermissionCall(server: FakeACPServer, sessionId: String, rest: String) {
+  guard var toolCall = decodeJSONValue(rest) as? [String: Any] else { return }
+  toolCall["toolCallId"] = UUID().uuidString
+  let response = server.sendClientRequest(
+    method: "session/request_permission",
+    params: [
+      "sessionId": sessionId, "toolCall": toolCall, "options": defaultPermissionOptions(),
+    ])
+  emitChunk(
+    server: server, sessionId: sessionId, kind: "agent_message_chunk",
+    text: "permission: \(extractPermissionOutcome(response))")
+}
+
 func handleMCPPermission(server: FakeACPServer, sessionId: String, rest: String) {
   let (serverName, toolName) = splitHeadAndTail(rest)
   guard !serverName.isEmpty, !toolName.isEmpty else { return }

@@ -43,7 +43,8 @@ extension HarnessEngineTests {
     resumed.submitHuman("!echo\n\(ask)\n\(spawnS4)")
     pumpMain(
       until: {
-        resumed.inquiries.contains { $0.id == "q2" } && resumed.sessionSnapshot(id: "s4") != nil
+        resumed.inquiries.contains { $0.questionNumber == "q2" }
+          && resumed.sessionSnapshot(id: "s4") != nil
       },
       timeout: Support.timeout,
       "復元後の採番が s4 / q2 として引き継がれる"

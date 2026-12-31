@@ -20,6 +20,7 @@ final class HarnessHubRegistry {
   var shutdownAllCount = 0
   private(set) var isTerminating = false
   var onUsageSignal: ((HarnessUsageSignal) -> Void)?
+  var onInquiryChange: ((HarnessInquiryQueue.Change) -> Void)?
   var agyQuotaVerifier: (@MainActor (String?) async -> HarnessAgyExhaustionVerification)?
   var onModelCacheUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
   var onQuotaModelHintsChanged: (@MainActor (HarnessAgentKind, Set<ObjectIdentifier>) -> Void)?

@@ -156,29 +156,29 @@ extension HarnessHub {
 
   private func executeAskUser(_ input: HarnessAskUserInput, session: HarnessSession) -> String {
     let questions = input.questions
-    var assignedId = ""
+    var number = ""
     let onAnswer: ([String]) -> Void = { [weak self, weak session] answers in
       guard let self, let session, !self.closing else { return }
       self.withDatabaseBatch {
-        session.appendCommitted(.userAnswered(question: assignedId, answers: answers))
+        session.appendCommitted(.userAnswered(question: number, answers: answers))
         let delivery = HarnessMessages.userAnswer(
-          questionId: assignedId,
+          questionId: number,
           questions: questions,
           answers: answers
         )
-        session.enqueue(delivery: delivery, answers: .user(assignedId), startsTurn: true)
+        session.enqueue(delivery: delivery, answers: .user(number), startsTurn: true)
       }
     }
-    assignedId = inquiryQueue.enqueueQuestion(
+    number = inquiryQueue.enqueueQuestion(
       sessionId: session.id,
       questions: questions,
       onAnswer: onAnswer
     )
-    session.appendCommitted(.askUserAccepted(question: assignedId, questions: questions))
-    session.openWait(.user(assignedId))
+    session.appendCommitted(.askUserAccepted(question: number, questions: questions))
+    session.openWait(.user(number))
     notify(.inquiriesChanged)
     notify(.sessionsChanged)
-    return HarnessMessages.askUserAcceptedResult(questionId: assignedId)
+    return HarnessMessages.askUserAcceptedResult(questionId: number)
   }
 
   static func reject(

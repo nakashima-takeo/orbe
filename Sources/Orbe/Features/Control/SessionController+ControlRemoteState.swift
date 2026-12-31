@@ -12,7 +12,8 @@ extension SessionController {
         workspace.tabs.enumerated().map { order, tab in
           remoteTab(tab, in: workspace, order: order)
         }
-      })
+      },
+      requests: MainActor.assumeIsolated { openRequests.map(\.row) })
   }
 
   private func remoteTab(

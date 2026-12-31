@@ -6,7 +6,7 @@ updated: 2026-12-31
 
 # ほかのデバイスからの接続
 
-Mac の設定で登録した iPhone 等のデバイスから、Tailscale 経由で workspace・タブ状態、端末文字、エージェントへの直前の指示と最後の応答を読み、新しい会話を始め、エージェントに次の指示を送り、見た完了を既読にする TCP 制御口（[api](api.md) 同一処理、許可動詞のみ分離）。通信型と認証計算は独立パッケージ `Packages/OrbeRemoteWire`（Foundation・CryptoKit）が正本で、アプリ側が Orbe 本体の依存を取得せずに共有できる。
+Mac の設定で登録した iPhone 等のデバイスから、Tailscale 経由で workspace・タブ状態、端末文字、エージェントへの直前の指示と最後の応答を読み、新しい会話を始め、エージェントに次の指示を送り、[質問と許可](requests.md)に答え、見た完了を既読にする TCP 制御口（[api](api.md) 同一処理、許可動詞のみ分離）。通信型と認証計算は独立パッケージ `Packages/OrbeRemoteWire`（Foundation・CryptoKit）が正本で、アプリ側が Orbe 本体の依存を取得せずに共有できる。
 
 ## 待ち受けと安全境界
 
@@ -21,7 +21,7 @@ Mac の設定で登録した iPhone 等のデバイスから、Tailscale 経由�
 
 ## 許可動詞・エラー・アプリ側責務
 
-- **許可動詞と `unregister`**: デバイス許可は接続相手別の明示表で限定する（`list_workspaces`・`list_tabs`・`get_tab_text`・[`read_conversation`](../agent/last-exchange.md)・[`watch_state`](state.md)・[`list_start_options`・`start_conversation`](#会話の開始)・[`send_instruction`・`mark_read`](#次の指示と完了の既読)・`unregister`。起動コマンドに秘密情報を含みうる `list_agents` は除外）。デバイス専用動詞は公開鍵必須型で `control.sock` へ混入させず、`unregister` は自登録解除・応答後に全切断する。
+- **許可動詞と `unregister`**: デバイス許可は接続相手別の明示表で限定する（`list_workspaces`・`list_tabs`・`get_tab_text`・[`read_conversation`](../agent/last-exchange.md)・[`watch_state`](state.md)・[`list_start_options`・`start_conversation`](#会話の開始)・[`send_instruction`・`mark_read`](#次の指示と完了の既読)・[`get_request`・`answer_request`](requests.md)・`unregister`。起動コマンドに秘密情報を含みうる `list_agents` は除外）。デバイス専用動詞は公開鍵必須型で `control.sock` へ混入させず、`unregister` は自登録解除・応答後に全切断する。
 - **追加エラー**: `-32010` 未認証 / `-32011` 未登録または署名不一致 / `-32012` 登録情報期限切れ・取消 / `-32013` 別デバイス登録済み。
 - **アプリ側契約**: 自端末も `fd7a:115c:a1e0::/48` 保有を検証してから接続する。`-32011` 受信で鍵を自動削除しない（偽応答対策）。生存確認はアプリ側で行い、未知フィールドは無視する。
 

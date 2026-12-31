@@ -27,7 +27,9 @@ extension HarnessEngineTests {
     }
 
     try assertLateSelfPermissionCancelled(label: "interrupt") { _ = $0.interrupt() }
-    try assertLateSelfPermissionCancelled(label: "shutdown") { $0.prepareShutdown() }
+    try assertLateSelfPermissionCancelled(label: "shutdown") {
+      $0.prepareShutdown(inquiryEnding: .closed)
+    }
   }
 
   func testLateMcpToolCallAfterInterruptIsRejectedWithoutSideEffectsAndMapsInterruptedNote() throws
@@ -178,22 +180,23 @@ extension HarnessEngineTests {
       timeout: Support.timeout,
       "質問と許可要求が単一 FIFO に並ぶ"
     )
-    XCTAssertEqual(hub.inquiries.map(\.id), ["q1", "p1"])
-    XCTAssertEqual(hub.currentInquiry?.id, "q1")
+    let ids = hub.inquiries.map(\.id)
+    XCTAssertEqual(hub.inquiries.map(\.questionNumber), ["q1", nil])
+    XCTAssertEqual(hub.currentInquiry?.id, ids[0])
 
-    XCTAssertThrowsError(try hub.answer(inquiryId: "q1", with: .question(answers: [])))
-    XCTAssertEqual(hub.inquiries.map(\.id), ["q1", "p1"])
+    XCTAssertThrowsError(try hub.answer(inquiryId: ids[0], with: .question(answers: [])))
+    XCTAssertEqual(hub.inquiries.map(\.id), ids)
 
-    try hub.answer(inquiryId: "q1", with: .question(answers: ["A"]))
+    try hub.answer(inquiryId: ids[0], with: .question(answers: ["A"]))
     XCTAssertTrue(
       hub.entries(forSession: "s1").contains(.userAnswered(question: "q1", answers: ["A"])))
     XCTAssertFalse(hub.sessionSnapshot(id: "s1")?.waits.contains(.user("q1")) ?? true)
     XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.state, .working)
-    XCTAssertEqual(hub.inquiries.map(\.id), ["p1"])
+    XCTAssertEqual(hub.inquiries.map(\.id), [ids[1]])
 
     XCTAssertEqual(try store.loadInputHistory(cwd: hub.cwd).count, 1)
 
-    try hub.answer(inquiryId: "p1", with: .permission(optionId: "allow"))
+    try hub.answer(inquiryId: ids[1], with: .permission(optionId: "allow"))
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)
   }
 

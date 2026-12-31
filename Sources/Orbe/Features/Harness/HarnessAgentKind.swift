@@ -141,6 +141,16 @@ enum HarnessAgentKind: String, CaseIterable, Sendable {
     return candidates.lazy.compactMap { $0 }.first { !$0.isEmpty } ?? "tool"
   }
 
+  func executedCommand(of call: HarnessACPToolCallInfo) -> String? {
+    guard call.kind?.lowercased() == "execute" else { return nil }
+    let key =
+      switch self {
+      case .claude, .codex: "command"
+      case .agy: "CommandLine"
+      }
+    return call.rawInput?[key]?.stringValue
+  }
+
   func extraOutput(from update: HarnessACPToolCallUpdate) -> String? {
     switch self {
     case .codex:

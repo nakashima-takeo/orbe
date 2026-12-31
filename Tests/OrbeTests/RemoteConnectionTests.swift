@@ -29,8 +29,9 @@ final class RemoteConnectionTests: OrbeTestCase {
     XCTAssertEqual(
       reply.verbs,
       [
-        "get_tab_text", "list_start_options", "list_tabs", "list_workspaces", "mark_read",
-        "read_conversation", "send_instruction", "start_conversation", "unregister", "watch_state",
+        "answer_request", "get_request", "get_tab_text", "list_start_options", "list_tabs",
+        "list_workspaces", "mark_read", "read_conversation", "send_instruction",
+        "start_conversation", "unregister", "watch_state",
       ])
     XCTAssertEqual(reply.now, RemoteTimestamp(RemoteMac.date))
     let tabs = try wire.call("list_tabs")["result"] as? [String: Any]
@@ -108,6 +109,8 @@ final class RemoteConnectionTests: OrbeTestCase {
     for method in closed.sorted() { try wire.refuses(method, with: -32601, method) }
     for method in ["list_workspaces", "list_tabs", "watch_state"] { try wire.accepts(method) }
     try wire.accepts("read_conversation", ["tabId": mac.target.tabId])
+    try wire.accepts("get_request", ["requestId": "r-1"])
+    try wire.accepts("answer_request", RemoteRequestAnswer(requestId: "r-1", optionId: "a"))
     let reply = try wire.call("get_tab_text", ["tabId": mac.target.tabId])["result"]
     XCTAssertEqual((reply as? [String: Any])?["text"] as? String, TabTerminalFake.visibleText)
   }
@@ -151,8 +154,8 @@ final class RemoteConnectionTests: OrbeTestCase {
     let wire = ControlWire(target: FakeControlTarget())
     addTeardownBlock { wire.teardown() }
     for method in [
-      "register", "hello", "authenticate", "unregister", "list_start_options", "start_conversation",
-      "mark_read", "send_instruction",
+      "register", "hello", "authenticate", "unregister", "answer_request", "list_start_options",
+      "start_conversation", "mark_read", "send_instruction",
     ] {
       let error = wire.request(id: 1, method: method)?["error"] as? [String: Any]
       XCTAssertEqual(error?["code"] as? Int, -32601, method)

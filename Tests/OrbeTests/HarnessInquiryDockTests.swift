@@ -138,7 +138,7 @@ final class HarnessInquiryDockTests: OrbeTestCase {
         HarnessPermissionInquiry(
           toolCallId: "tc1", title: "Run",
           options: [HarnessACPPermissionOption(optionId: "allow", name: "Allow", kind: .allowOnce)],
-          rawInput: "{\"cmd\":\"ls\"}")))
+          materials: HarnessPermissionMaterials(rawInput: .object(["cmd": .string("ls")])))))
     let q0 = HarnessInquiry(
       id: "q0", sessionId: "s1",
       kind: .question(questions: [
@@ -337,7 +337,7 @@ extension HarnessInquiryDockTests {
     XCTAssertTrue(hub.inquiries.isEmpty, "全問回答済みの確定で実ハブへ回答が受理される")
     XCTAssertTrue(
       hub.entries(forSession: "s1").contains(
-        .userAnswered(question: inquiryId, answers: ["案B", "X, Z, custom", "only-other"])))
+        .userAnswered(question: "q1", answers: ["案B", "X, Z, custom", "only-other"])))
     Support.waitForOutcomes(in: hub, atLeast: 1)
   }
 

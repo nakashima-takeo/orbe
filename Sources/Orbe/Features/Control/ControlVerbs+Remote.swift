@@ -32,6 +32,8 @@ extension ControlServer {
   ]
 
   static let deviceOnlyVerbs = [
+    "answer_request": DeviceVerb(
+      ["requestId": .string, "optionId": .string, "answers": .objects], answerRequest),
     "list_start_options": DeviceVerb(["workspaceId": .workspaceId], listStartOptions),
     "mark_read": DeviceVerb(["tabId": .int, "stateChangedAt": .string], markRead),
     "send_instruction": DeviceVerb(
@@ -43,8 +45,10 @@ extension ControlServer {
   ]
 
   static let verbsOpenToDevices = verbs.filter {
-    ["list_workspaces", "list_tabs", "get_tab_text", "read_conversation", "watch_state"]
-      .contains($0.key)
+    [
+      "list_workspaces", "list_tabs", "get_tab_text", "read_conversation", "watch_state",
+      "get_request",
+    ].contains($0.key)
   }
 
   static var deviceVerbNames: [String] {
