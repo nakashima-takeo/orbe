@@ -53,6 +53,7 @@ final class HeldRequestsTests: OrbeTestCase {
     line: UInt = #line
   ) -> TerminalTabBody {
     let body = WorkspaceTab.alone(cwd: "/tmp").terminalBody!
+    body.holdsRequests = { true }
     apply(.hook("working"), to: body)
     apply(.notice(.working), to: body)
     for input in inputs { apply(input, to: body) }
@@ -85,6 +86,45 @@ final class HeldRequestsTests: OrbeTestCase {
         .notice(.blocked, "permission prompt"), .raise(.raised(Self.main, subject: "ls")),
         Self.subagent(Self.one, "ls"),
       ], leaves: [Self.main: .shown, Self.one: .held])
+  }
+
+  func testARequestThatIsNotHeldIsKnownFromTheNoticeOfClaude() throws {
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
+    let body = try XCTUnwrap(tab.terminalBody)
+    var ended: [String] = []
+    var notices = 0
+    tab.onEvent = {
+      switch $0 {
+      case .requestsEnded(let requests): ended += requests.map(\.id)
+      case .needsAttention: notices += 1
+      default: break
+      }
+    }
+    apply(.hook("working"), to: body)
+    apply(.notice(.working), to: body)
+    apply(Self.subagent(Self.one, "ls"), to: body)
+    XCTAssertEqual(ended, [Self.one], "フックを待たせたままにする")
+    XCTAssertEqual(shown(in: body), [:])
+    XCTAssertEqual(body.agentState, "working")
+    XCTAssertEqual(notices, 0)
+
+    apply(Self.asks("ls"), to: body)
+    XCTAssertEqual(body.agentState, "waiting")
+    XCTAssertNotNil(body.agent.uncoveredSince, "claude の通知から行を出さない")
+    XCTAssertEqual(notices, 1)
+  }
+
+  func testARequestIsNotHeldWhileClaudeDoesNotNotifyTheTerminal() throws {
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
+    let body = try XCTUnwrap(tab.terminalBody)
+    body.holdsRequests = { true }
+    var ended: [String] = []
+    tab.onEvent = { if case .requestsEnded(let requests) = $0 { ended += requests.map(\.id) } }
+    apply(.hook("working"), to: body)
+    apply(Self.subagent(Self.one, "ls"), to: body)
+    XCTAssertEqual(ended, [Self.one], "画面に出した後の終わりを知れない")
+    XCTAssertEqual(shown(in: body), [:])
+    XCTAssertEqual(body.agentState, "working")
   }
 
   func testAHeldRequestIsNotEndedByTheProgressOfTheMainConversation() {
@@ -148,6 +188,7 @@ final class HeldRequestsTests: OrbeTestCase {
   func testTheTabWaitsOnceFromTheStartUntilTheAnswer() throws {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     let body = try XCTUnwrap(tab.terminalBody)
+    body.holdsRequests = { true }
     var states: [String?] = []
     var notices = 0
     tab.onEvent = {

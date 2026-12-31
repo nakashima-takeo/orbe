@@ -6,18 +6,15 @@ extension SessionController {
     acceptsDeviceAnswers = { [weak access] in
       MainActor.assumeIsolated { access?.acceptsAnswers == true }
     }
-    _ = access.addListener { [weak self] _ in self?.reviewHeldRequests() }
-  }
-
-  private func reviewHeldRequests() {
-    for tab in store.allTabs().map(\.tab) { reviewHeldRequests(in: tab) }
-  }
-
-  func reviewHeldRequests(in tab: WorkspaceTab) {
-    guard tab.hasHeldRequest, !acceptsDeviceAnswers() || tab === attention.watchedTab else {
-      return
+    _ = access.addListener { [weak self] _ in
+      guard let self, !acceptsDeviceAnswers() else { return }
+      store.allTabs().map(\.tab).forEach(showHeldRequests)
     }
-    showHeldRequests(in: tab)
+  }
+
+  // サブエージェントの確認を、画面に出さずに、デバイスの答えを待たせるか。
+  func holdsRequests(in tab: WorkspaceTab) -> Bool {
+    acceptsDeviceAnswers() && tab !== attention.watchedTab
   }
 
   func showHeldRequestsInWatchedTab() {

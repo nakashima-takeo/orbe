@@ -1,3 +1,4 @@
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
@@ -73,6 +74,7 @@ extension AttentionControllerTests {
   @MainActor private func holdRequest(in tab: WorkspaceTab, of wc: WindowController) {
     wc.session.acceptsDeviceAnswers = { true }
     setReportedState(tab, "working")
+    tab.terminalBody?.applyProgramStatus(ProgramStatus(state: .working, app: "claude-code"))
     tab.terminalBody?.raise(.raised(subject: "ls", isSubagent: true))
     wc.session.attention.refresh()
     XCTAssertTrue(tab.hasHeldRequest, "前提: 見ている人がいない")

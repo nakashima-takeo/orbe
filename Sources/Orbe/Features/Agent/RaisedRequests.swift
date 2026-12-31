@@ -66,7 +66,7 @@ struct RaisedRequests: Equatable {
   var isEmpty: Bool { requests.isEmpty && notice == nil && reportedWait == nil }
 
   mutating func apply(
-    _ report: TerminalReport, during run: AgentRun?, receivedAt: Date
+    _ report: TerminalReport, during run: AgentRun?, receivedAt: Date, holds: () -> Bool
   ) -> [Ended] {
     switch report {
     case .hook(let bytes):
@@ -74,7 +74,7 @@ struct RaisedRequests: Equatable {
         return apply(report, at: AgentReport.time(report.reportedAt, receivedAt: receivedAt))
       }
       if let report = AgentRequestReport(bytes)?.validated {
-        raise(report, during: run, receivedAt: receivedAt)
+        return raise(report, during: run, receivedAt: receivedAt, holds: holds)
       }
       return []
     case .programStatus(let status, let reportedAt):
@@ -144,24 +144,29 @@ struct RaisedRequests: Equatable {
   }
 
   private mutating func raise(
-    _ report: AgentRequestReport, during run: AgentRun?, receivedAt: Date
-  ) {
+    _ report: AgentRequestReport, during run: AgentRun?, receivedAt: Date, holds: () -> Bool
+  ) -> [Ended] {
     let isDetached = report.request.isDetached
     let isSubagent = report.request.isSubagent
+    let isShown = !isSubagent || isOnScreen(report.request, during: run)
+    // claude が端末へ状態を通知しなければ、画面に出した後の終わりを知れない。
+    guard isShown || run != nil && holds() else {
+      return [Ended(id: report.request.id, ending: .agentEnded)]
+    }
     let request = RaisedRequest(
       report.request, of: report.agent,
       endsWithNotice: isSubagent || !isDetached && run?.phase == .waiting,
-      display: isSubagent && !isOnScreen(report.request, during: run) ? .held : .shown,
-      receivedAt: receivedAt)
+      display: isShown ? .shown : .held, receivedAt: receivedAt)
     let hasEnded =
       switch run?.phase {
       case .working: !isSubagent
       case .ended: run?.hasEnded(since: request.raisedAt) == true
       case .waiting, nil: false
       }
-    guard isDetached || !hasEnded else { return }
+    guard isDetached || !hasEnded else { return [] }
     insert(request)
     if reportedWait?.sessionId == request.report.sessionId { reportedWait?.hasRequest = true }
+    return []
   }
 
   // claude は、主会話が終わりを待つサブエージェントの確認を、フックが動く前に画面へ出す。

@@ -90,6 +90,17 @@ extension ClaudeRequestDeliveryTests {
     }
   }
 
+  func testARequestIsNotHeldWhileNoDeviceCanAnswer() throws {
+    mac.access.setEnabled(false)
+    try startWorking()
+    _ = try askBySubagent("ls")
+    XCTAssertEqual(session.controlResolveTab(1)?.hasHeldRequest, false)
+    try notice(.blocked, "permission prompt")
+    try notice(.working)
+    XCTAssertEqual(try rows(), [])
+    XCTAssertEqual(try terminal().agentState, "working")
+  }
+
   func testARequestInAWatchedTabIsNotHeldWhicheverArrivesFirst() throws {
     try startWorking()
     session.attention.screenDidChange(ScreenVisibility(isKey: true))

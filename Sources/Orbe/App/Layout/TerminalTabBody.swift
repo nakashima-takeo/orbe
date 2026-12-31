@@ -10,6 +10,7 @@ final class TerminalTabBody {
   private(set) var terminal: any TabTerminal
 
   var onEvent: ((TabEvent) -> Void)?
+  var holdsRequests: () -> Bool = { false }
 
   private(set) var launch: TerminalLaunch
   private(set) var title = ""
@@ -177,7 +178,7 @@ final class TerminalTabBody {
     var exchanges: [ExchangeReport] = []
     for report in reports {
       let before = next
-      let (applied, ended) = next.apply(report, receivedAt: receivedAt)
+      let (applied, ended) = next.apply(report, receivedAt: receivedAt, holds: holdsRequests)
       endedRequests += ended
       if next.report?.state != before.report?.state { hasChangedState = true }
       guard let applied else { continue }

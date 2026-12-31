@@ -8,9 +8,9 @@ struct TerminalAgent: Equatable {
   var requests = RaisedRequests()
 
   mutating func apply(
-    _ report: TerminalReport, receivedAt: Date
+    _ report: TerminalReport, receivedAt: Date, holds: () -> Bool
   ) -> (applied: AgentSlot.Applied?, ended: [RaisedRequests.Ended]) {
-    let ended = requests.apply(report, during: run, receivedAt: receivedAt)
+    let ended = requests.apply(report, during: run, receivedAt: receivedAt, holds: holds)
     return (slot.apply(report, run: &run, receivedAt: receivedAt), ended)
   }
 
