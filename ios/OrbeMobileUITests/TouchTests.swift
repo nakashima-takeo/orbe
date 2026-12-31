@@ -50,6 +50,22 @@ import XCTest
     XCTAssertTrue(allow.isHittable, "差分の先頭で右へスワイプしても、画面にとどまる")
   }
 
+  func testInterruptStaysInConversation() {
+    open("list")
+    let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'deploy スクリプトの整理'"))
+      .firstMatch
+    XCTAssertTrue(row.waitForExistence(timeout: 10))
+    row.tap()
+    let interrupt = app.buttons["中断"]
+    XCTAssertTrue(interrupt.waitForExistence(timeout: 10))
+    interrupt.tap()
+    keepPicture()
+    XCTAssertTrue(
+      app.textFields["続けて指示を入力…"].waitForExistence(timeout: 10), "中断すると、次の指示の入力欄が出る")
+    app.buttons["戻る"].tap()
+    XCTAssertTrue(app.staticTexts["Orbe"].waitForExistence(timeout: 10), "戻ると、開いた元の一覧に戻る")
+  }
+
   func testInstructionStaysAboveKeyboard() {
     open("docs")
     write(in: "続けて指示を入力…", andPress: "送信")
@@ -95,6 +111,12 @@ import XCTest
       thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: end, dy: height)))
   }
 
+  private func keepPicture() {
+    let picture = XCTAttachment(screenshot: app.screenshot())
+    picture.lifetime = .keepAlways
+    add(picture)
+  }
+
   private func write(in label: String, andPress title: String) {
     let field = app.textFields[label]
     let button = app.buttons[title]
@@ -103,9 +125,7 @@ import XCTest
     field.tap()
     field.typeText(String(repeating: "英語版の例も、同じ順番で足してください。", count: 6))
     XCTAssertTrue(keyboard.waitForExistence(timeout: 10))
-    let picture = XCTAttachment(screenshot: app.screenshot())
-    picture.lifetime = .keepAlways
-    add(picture)
+    keepPicture()
     XCTAssertTrue(field.isHittable)
     XCTAssertLessThanOrEqual(field.frame.maxY, button.frame.minY, "ボタンが入力欄に重ならない")
     XCTAssertLessThanOrEqual(

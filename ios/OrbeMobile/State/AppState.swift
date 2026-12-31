@@ -64,30 +64,34 @@ enum Route: Hashable {
   func choose(
     _ choice: Choice, for request: RequestRef, _ content: RequestContent, text: String? = nil
   ) -> Bool {
-    returningToRoot(notice: text == nil ? content.notice(for: choice) : "送信しました") {
+    let interrupted = choice.kind == .interrupt ? macs.all.tab(waitingOn: request) : nil
+    return finish(
+      showing: interrupted.map { [.detail(.tab($0))] } ?? [],
+      notice: text == nil ? content.notice(for: choice) : "送信しました"
+    ) {
       try macs.answer(request, with: .choice(choice.id, text: text))
     }
   }
 
   func submit(_ draft: inout QuestionDraft, to request: RequestRef) {
     guard let answers = draft.answers else { return }
-    draft.hasFailed = !returningToRoot(notice: "回答を送信しました") {
+    draft.hasFailed = !finish(notice: "回答を送信しました") {
       try macs.answer(request, with: .questions(answers))
     }
   }
 
   func instruct(_ tab: TabRef, _ text: String) -> Bool {
-    returningToRoot(notice: "送信しました") { try macs.instruct(tab, text) }
+    finish(notice: "送信しました") { try macs.instruct(tab, text) }
   }
 
   func start(in workspace: WorkspaceRef, agent: StartOption.ID, prompt: String) -> Bool {
-    returningToRoot(notice: "送信しました") {
+    finish(notice: "送信しました") {
       try macs.start(in: workspace, agent: agent, prompt: prompt)
     }
   }
 
   func register(_ registration: Registration, deviceName: String) -> Bool {
-    returningToRoot(notice: "\(registration.macName) を登録しました") {
+    finish(notice: "\(registration.macName) を登録しました") {
       try macs.register(registration, deviceName: deviceName)
       select(registration.macID)
     }
@@ -98,9 +102,11 @@ enum Route: Hashable {
     flash("登録を解除しました")
   }
 
-  private func returningToRoot(notice: String, _ operation: () throws -> Void) -> Bool {
+  private func finish(
+    showing path: [Route] = [], notice: String, _ operation: () throws -> Void
+  ) -> Bool {
     do { try operation() } catch { return false }
-    path = []
+    self.path = path
     flash(notice)
     return true
   }

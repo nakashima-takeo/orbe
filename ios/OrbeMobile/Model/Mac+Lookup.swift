@@ -21,6 +21,12 @@ extension [Mac] {
 
   func label(for mac: Mac) -> String? { count > 1 ? mac.name : nil }
 
+  func tab(waitingOn request: RequestRef) -> TabRef? {
+    let owner = self[request.mac]?.contents?.requests.first { $0.id == request.id }?.owner
+    guard case .tab(let id) = owner else { return nil }
+    return TabRef(mac: request.mac, id: id)
+  }
+
   func hasEnded(_ request: RequestRef) -> Bool {
     guard let mac = self[request.mac] else { return true }
     guard let contents = mac.contents else { return false }

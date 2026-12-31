@@ -46,7 +46,7 @@ import Testing
   }
 
   @Test(
-    "完了とアイドルの会話には、応答と、続けて指示を送る欄を出し、シェルには欄を出さない",
+    "完了とアイドルのタブには、会話か端末の文字と、続けて指示を送る欄を出し、シェルには欄を出さない",
     arguments: [
       (
         SampleData.docsTab,
@@ -63,6 +63,7 @@ import Testing
             Conversation(prompt: "429 が急に増えた原因を調べて", response: SampleTexts.rateResponse)),
           .reply(SampleData.rateTab))
       ),
+      (SampleData.ciTab, .content(.screen(SampleTexts.ciScreen), .reply(SampleData.ciTab))),
       (SampleData.serverTab, .content(.screen(SampleTexts.serverScreen), nil)),
     ] as [(TabRef, Detail.Body)])
   func tabWithoutRequest(tab: TabRef, body: Detail.Body) {

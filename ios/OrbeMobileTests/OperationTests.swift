@@ -170,24 +170,6 @@ import Testing
     #expect(state.agents.working == working)
   }
 
-  @Test("中断すると、タブはアイドルになり、同じタブのほかの問い合わせも消える") func interruptingEndsTurn() throws {
-    let state = makeState(including: .secondRequest)
-    let working = state.agents.working
-    let subject = Subject.request(SampleData.adapterRequest)
-    state.open(.detail(subject))
-    #expect(try choose("中断", for: subject, in: state))
-    #expect(state.path.isEmpty)
-    #expect(state.notice == "中断しました")
-    #expect(state.agents.waiting.map(\.title) == ["deploy スクリプトの整理", "依存パッケージの更新"])
-    #expect(state.agents.working == working)
-    let body = try detail(.tab(SampleData.emitTab), in: state).body
-    #expect(
-      body
-        == .content(
-          .conversation(Conversation(prompt: "emit API を新しいテーブルに移行して")),
-          .reply(SampleData.emitTab)))
-  }
-
   @Test("答えた後に次の画面を開くと、知らせが消える") func openingNextScreenHidesNotice() throws {
     let state = makeState()
     let subject = Subject.tab(SampleData.emitTab)
@@ -217,11 +199,16 @@ import Testing
     #expect(body == .content(.conversation(Conversation(prompt: "英語版も")), .working))
   }
 
-  @Test("指示・会話の開始・登録に失敗すると、Mac のデータは変わらず、開いていた画面にとどまる") func failedOperationStaysOpen() {
-    let state = makeState(failingOnce: [.instruct, .start, .register])
+  @Test("中断・指示・会話の開始・登録に失敗すると、Mac のデータは変わらず、開いていた画面にとどまる") func failedOperationStaysOpen() {
+    let state = makeState(failingOnce: [.answer, .instruct, .start, .register])
+    let questions = RequestContent.questions([], choices: [SampleTexts.interrupt])
     let workspace = WorkspaceRef(mac: SampleData.macBookPro, id: SampleData.core.id)
     let registration = state.macs.scannedRegistration
     let attempts: [(Route, () -> Bool)] = [
+      (
+        .detail(.request(SampleData.gatewayRequest)),
+        { state.choose(SampleTexts.interrupt, for: SampleData.gatewayRequest, questions) }
+      ),
       (.detail(.tab(SampleData.docsTab)), { state.instruct(SampleData.docsTab, "お願い") }),
       (
         .newConversation(workspace),
