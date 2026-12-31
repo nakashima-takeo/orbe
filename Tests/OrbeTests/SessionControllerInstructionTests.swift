@@ -162,21 +162,52 @@ final class SessionControllerInstructionTests: OrbeTestCase {
 
   func testAnInstructionIsNotTypedIntoARequestThatRemainsAfterAReset() throws {
     try start()
+    let (tab, terminal) = (try tab(1), try terminal(1))
+    let body = try XCTUnwrap(tab.terminalBody)
+    for profile in AgentCatalog.profiles {
+      let (agent, app) = (profile.command, profile.programStatus.app)
+      setReportedState(tab, "working", command: agent)
+      body.applyProgramStatus(ProgramStatus(state: .blocked, app: app))
+      tab.resetAgentState()
+      XCTAssertEqual(tab.agentState, "idle", "前提: \(agent)")
+      XCTAssertFalse(tab.acceptsInstruction, agent)
+      assertRefused(-32000, agent) { _ = try send("続けて", to: 1) }
+      XCTAssertNotNil(session.controlPromptAgent(tab: tab, terminal: body, text: "hi"), agent)
+      XCTAssertEqual(terminal.inputs, [], agent)
+
+      body.applyProgramStatus(ProgramStatus(state: .idle, app: app))
+      XCTAssertTrue(tab.acceptsInstruction, agent)
+      XCTAssertEqual(try finish(send("続けて", to: 1)), SendInstructionReply(outcome: .sent), agent)
+      terminal.discardHeldInputs()
+    }
+  }
+
+  func testAResetTabTakesInstructionsAgainOnceNoRequestIsOnItsScreen() throws {
+    try start()
     let tab = try tab(1)
     let body = try XCTUnwrap(tab.terminalBody)
-    setReportedState(tab, "working")
-    body.applyProgramStatus(
-      ProgramStatus(state: .blocked, app: "claude-code", message: "approve Bash: ls"))
-    body.raise(.raised(subject: "ls"))
+    let notice = { body.applyProgramStatus(ProgramStatus(state: $0, app: "claude-code")) }
+    setReportedState(tab, "waiting")
     tab.resetAgentState()
-    XCTAssertEqual(tab.agentState, "idle", "前提")
-    XCTAssertFalse(tab.acceptsInstruction)
-    assertRefused { _ = try send("続けて", to: 1) }
-    XCTAssertEqual(try terminal(1).inputs, [])
+    XCTAssertTrue(tab.acceptsInstruction, "端末へ通知しない claude")
 
-    body.applyProgramStatus(ProgramStatus(state: .idle, app: "claude-code"))
-    XCTAssertTrue(tab.acceptsInstruction)
-    XCTAssertEqual(try finish(send("続けて", to: 1)), SendInstructionReply(outcome: .sent))
+    notice(.idle)
+    setReportedState(tab, "waiting")
+    tab.resetAgentState()
+    XCTAssertTrue(tab.acceptsInstruction, "入力欄にいる claude に、終わった待ちの報告だけが残っていた")
+
+    let restarts: [(String, () -> Void)] = [
+      ("確認の画面で強制終了した claude を起動し直した", { notice(.idle) }),
+      ("端末ホストが止まり、シェルを起こし直した", { _ = tab.returnToDormant(with: TabTerminalFake()) }),
+    ]
+    for (scene, restart) in restarts {
+      notice(.blocked)
+      tab.resetAgentState()
+      XCTAssertFalse(tab.acceptsInstruction, "前提: \(scene)")
+      restart()
+      setReportedState(tab, "idle")
+      XCTAssertTrue(tab.acceptsInstruction, scene)
+    }
   }
 
   func testADormantAgentResumesWithTheInstructionWithoutChangingTheSelection() throws {
