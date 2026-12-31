@@ -53,7 +53,7 @@ Orbe は作業場所の準備・エージェントの起動・状態確認をま
 **palette/ — オーバーレイ型 UI**
 
 - [worktree](spec/palette/worktree.md) — worktree・ブランチ・Issue・PR 選択と掃除（⌘⇧X）
-- [workspace](spec/palette/workspace.md) — 共有パレット規律・workspace 切替/作成（⌘⇧S）・Attention（⌘⌘）・閉じた会話（⌘⇧T）
+- [workspace](spec/palette/workspace.md) — 共有パレット規律・workspace 切替/作成（⌘⇧S）・Attention とジョブの一覧（⌘⌘）・閉じた会話（⌘⇧T）
 - [settings](spec/palette/settings.md) — 設定パレット（⌘,）
 - [completion](spec/palette/completion.md) — コマンド補完ドロップダウン
 
