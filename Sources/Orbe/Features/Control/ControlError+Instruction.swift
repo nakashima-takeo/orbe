@@ -3,7 +3,7 @@ extension ControlError {
     let message =
       switch refusal {
       case .noAgent: "no agent running in the tab"
-      case .returnedToShell: "agent returned to the shell"
+      case .leftInput: "agent not at its input field (tab at the shell or on another screen)"
       case .catchingUp: "tab reconnecting (agent state not up to date; retry in a moment)"
       case .busy(let state):
         "agent busy (state: \(state); answer a waiting agent with send_key)"

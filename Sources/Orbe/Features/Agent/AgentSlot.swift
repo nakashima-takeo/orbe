@@ -89,14 +89,13 @@ extension AgentSlot {
       return false
     }
     let message = hookReport.agentMessage.map(AgentReport.Message.text)
-    // シェルに戻る直前に送られた報告が、後から届くことがある。
-    let returnedToShellAt = report?.returnedToShellAt.flatMap { date <= $0 ? $0 : nil }
+    let hasLeftInput = ownReport?.hasLeftInput == true
     guard let prior = report, prior.state == hookReport.state else {
       self = .live(
         session: session,
         report: AgentReport(
           state: hookReport.state, message: message, stateChangedAt: date, heldEnd: heldEnd,
-          returnedToShellAt: returnedToShellAt))
+          hasLeftInput: hasLeftInput))
       return true
     }
     let keepsMessage = hookReport.messageSource != "tool" && prior.message?.isFromTool == true
@@ -105,7 +104,7 @@ extension AgentSlot {
       report: AgentReport(
         state: prior.state, message: keepsMessage ? prior.message : message,
         stateChangedAt: prior.stateChangedAt, heldEnd: heldEnd,
-        returnedToShellAt: returnedToShellAt))
+        hasLeftInput: hasLeftInput))
     return false
   }
 
@@ -114,9 +113,7 @@ extension AgentSlot {
       self = .live(session: session, report: nil)
       return true
     }
-    let hasChangedState = loseRun(&run, at: date)
-    setReturnedToShell(at: date)
-    return hasChangedState
+    return loseRun(&run, at: date)
   }
 
   private mutating func apply(
@@ -132,7 +129,7 @@ extension AgentSlot {
       let wasWaiting = run?.phase == .waiting
       run = AgentRun(status.state, after: run, at: date)
       guard session?.command == sender.command else { return false }
-      setReturnedToShell(at: nil)
+      setLeftInput(false)
       return follow(status, wasWaiting: wasWaiting, at: date)
     case .state:
       if status.state == .working, self == .none { return false }
@@ -142,6 +139,7 @@ extension AgentSlot {
 
   // CLI は、会話を背景へ移すときにも clear を通知し、その会話の hook の報告は、その後も同じタブに届く。
   private mutating func loseRun(_ run: inout AgentRun?, at date: Date) -> Bool {
+    defer { setLeftInput(true) }
     guard let prior = run, prior.isOngoing else { return false }
     run = AgentRun(.clear, after: prior, at: date)
     return prior.phase == .waiting && endWait(as: "idle", at: date)
@@ -311,7 +309,7 @@ struct AgentReport: Equatable {
   var stateChangedAt: Date
   var turn: Turn?
   var heldEnd: HeldEnd?
-  var returnedToShellAt: Date?
+  var hasLeftInput = false
 }
 
 extension AgentReport {

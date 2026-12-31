@@ -137,6 +137,9 @@ final class SessionControllerInstructionTests: OrbeTestCase {
       Scene("シェルに戻った後に開いた別のプログラム", isListed: false, takesPrompt: true) {
         body.applyCommandEnd()
       },
+      Scene("claude の一覧の画面", isListed: false, takesPrompt: true) {
+        body.applyProgramStatus(ProgramStatus(state: .clear))
+      },
     ]
     for scene in scenes {
       (terminal.isAtPrompt, terminal.isCatchingUp, terminal.passesInput) = (false, false, true)

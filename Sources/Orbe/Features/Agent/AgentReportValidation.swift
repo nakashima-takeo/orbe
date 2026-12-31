@@ -51,7 +51,7 @@ extension AgentReport {
       stateChangedAt: Self.time(stateChangedAt, receivedAt: receivedAt),
       turn: decides == .state ? turn?.validated(receivedAt: receivedAt) : nil,
       heldEnd: decides == .hookGaps ? validatedHeldEnd : nil,
-      returnedToShellAt: returnedToShellAt.map { Self.time($0, receivedAt: receivedAt) })
+      hasLeftInput: hasLeftInput)
   }
 
   private var validatedHeldEnd: HeldEnd? {

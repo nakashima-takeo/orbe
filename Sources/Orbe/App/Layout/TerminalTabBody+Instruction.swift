@@ -1,6 +1,6 @@
 enum InstructionRefusal: Equatable {
   case noAgent
-  case returnedToShell
+  case leftInput
   case catchingUp
   case busy(state: String)
   case notMounted
@@ -10,25 +10,27 @@ enum InstructionRefusal: Equatable {
 }
 
 extension TerminalTabBody {
-  var acceptsInstruction: Bool {
-    guard !isDormant else { return true }
-    guard let agentReport else { return false }
-    return !agentReport.isRunning && agentReport.returnedToShellAt == nil
-  }
+  var acceptsInstruction: Bool { isDormant || (absenceRefusal ?? busyRefusal) == nil }
 
-  var instructionRefusal: InstructionRefusal? {
-    guard let agentReport else { return .noAgent }
-    guard agentReport.returnedToShellAt == nil else { return .returnedToShell }
-    return promptRefusal
-  }
+  var instructionRefusal: InstructionRefusal? { absenceRefusal ?? promptRefusal }
 
   var promptRefusal: InstructionRefusal? {
     guard !terminal.isCatchingUp else { return .catchingUp }
-    if let agentReport, agentReport.isRunning { return .busy(state: agentReport.state) }
+    if let busyRefusal { return busyRefusal }
     guard terminal.acceptsInput else { return .notMounted }
     guard terminal.hasRunningShell else { return .starting }
     guard !terminal.isAtPrompt else { return .atPrompt }
     return terminal.passesInput ? nil : .restoringScreen
+  }
+
+  private var absenceRefusal: InstructionRefusal? {
+    guard let agentReport else { return .noAgent }
+    return agentReport.hasLeftInput ? .leftInput : nil
+  }
+
+  private var busyRefusal: InstructionRefusal? {
+    guard let agentReport, agentReport.isRunning else { return nil }
+    return .busy(state: agentReport.state)
   }
 
   func submit(_ text: String) {
