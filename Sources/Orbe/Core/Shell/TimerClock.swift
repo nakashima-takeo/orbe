@@ -39,4 +39,21 @@ extension TimerClock {
         return { timer.cancel() }
       })
   }()
+
+  static let continuous: TimerClock = {
+    let origin = ContinuousClock.now
+    return TimerClock(
+      now: { Instant(seconds: (ContinuousClock.now - origin) / .seconds(1)) },
+      schedule: { deadline, queue, fire in
+        nonisolated(unsafe) let work = DispatchWorkItem(block: fire)
+        let sleep = Task {
+          try await Task.sleep(until: origin + .seconds(deadline.seconds), clock: .continuous)
+          queue.async(execute: work)
+        }
+        return {
+          sleep.cancel()
+          work.cancel()
+        }
+      })
+  }()
 }

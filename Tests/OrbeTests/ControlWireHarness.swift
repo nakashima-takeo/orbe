@@ -16,18 +16,10 @@ extension ControlServer {
   func start(_ wc: WindowController) { start(target: wc.session, screen: wc) }
 }
 
-final class ControlWire {
-  private static let deadlineSeconds: TimeInterval = 2
-  private static let stepSeconds: TimeInterval = 0.005
-
+final class ControlWire: WireClient {
   let target: FakeControlTarget?
   let jobs: JobRunner
   private let ownedHarness: HarnessRuntime?
-
-  private var clientFD: Int32 = -1
-  private var pending = Data()
-  private var barrierSeq = 0
-  private var readable: CFFileDescriptor?
 
   init(target: FakeControlTarget?, jobs: JobRunner? = nil) {
     self.target = target
@@ -49,33 +41,14 @@ final class ControlWire {
     var fds: [Int32] = [-1, -1]
     let made = socketpair(AF_UNIX, SOCK_STREAM, 0, &fds)
     precondition(made == 0, "socketpair に失敗した（errno=\(errno)）")
-    clientFD = fds[0]
-
-    for fd in fds { Self.silencePipeSignal(fd) }
-    let flags = fcntl(clientFD, F_GETFL)
-    precondition(flags >= 0 && fcntl(clientFD, F_SETFL, flags | O_NONBLOCK) >= 0, "O_NONBLOCK 失敗")
-
-    let descriptor = CFFileDescriptorCreate(nil, clientFD, false, { _, _, _ in }, nil)
-    if let descriptor, let source = CFFileDescriptorCreateRunLoopSource(nil, descriptor, 0) {
-      CFRunLoopAddSource(CFRunLoopGetMain(), source, .defaultMode)
-    }
-    readable = descriptor
+    Self.silencePipeSignal(fds[1])
+    super.init(fd: fds[0])
 
     ControlServer.shared.adopt(fd: fds[1])
   }
 
-  private static func silencePipeSignal(_ fd: Int32) {
-    var on: Int32 = 1
-    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
-  }
-
-  func teardown() {
-    if let readable { CFFileDescriptorInvalidate(readable) }
-    readable = nil
-    if clientFD >= 0 {
-      Darwin.close(clientFD)
-      clientFD = -1
-    }
+  override func teardown() {
+    super.teardown()
     ControlServer.shared.connect(nil)
     ControlServer.shared.jobs = nil
     ControlServer.shared.onQuitForUpdate = { $0(false) }
@@ -90,6 +63,43 @@ final class ControlWire {
       pumpMain(until: { isReady }, "ジョブ基盤が使えるようにならない")
       jobs.close()
       ownedHarness.finalizeForTermination()
+    }
+  }
+}
+
+class WireClient {
+  private static let deadlineSeconds: TimeInterval = 2
+  private static let stepSeconds: TimeInterval = 0.005
+
+  private var clientFD: Int32
+  private var pending = Data()
+  private var barrierSeq = 0
+  private var readable: CFFileDescriptor?
+
+  init(fd: Int32) {
+    clientFD = fd
+    Self.silencePipeSignal(fd)
+    let flags = fcntl(fd, F_GETFL)
+    precondition(flags >= 0 && fcntl(fd, F_SETFL, flags | O_NONBLOCK) >= 0, "O_NONBLOCK 失敗")
+
+    let descriptor = CFFileDescriptorCreate(nil, fd, false, { _, _, _ in }, nil)
+    if let descriptor, let source = CFFileDescriptorCreateRunLoopSource(nil, descriptor, 0) {
+      CFRunLoopAddSource(CFRunLoopGetMain(), source, .defaultMode)
+    }
+    readable = descriptor
+  }
+
+  static func silencePipeSignal(_ fd: Int32) {
+    var on: Int32 = 1
+    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+  }
+
+  func teardown() {
+    if let readable { CFFileDescriptorInvalidate(readable) }
+    readable = nil
+    if clientFD >= 0 {
+      Darwin.close(clientFD)
+      clientFD = -1
     }
   }
 

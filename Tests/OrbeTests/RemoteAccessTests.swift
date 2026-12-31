@@ -1,0 +1,177 @@
+import Foundation
+import OrbeRemoteWire
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+@MainActor
+final class RemoteAccessTests: OrbeTestCase {
+  private let macId = UUID()
+
+  private func makeMac(
+    id: Result<UUID, POSIXError>? = nil,
+    peers: TailnetAddress.Range = RemoteMac.loopbackRange
+  ) -> RemoteMac {
+    let mac = RemoteMac(id: id ?? .success(macId), peers: peers)
+    addTeardownBlock { @MainActor in mac.stop() }
+    return mac
+  }
+
+  private var savedFile: URL {
+    TestScratch.caseDir.appendingPathComponent(RemoteAccessFile.name)
+  }
+
+  func testNothingListensUntilARegistrationInfoIsShown() throws {
+    let mac = makeMac()
+    XCTAssertEqual(mac.access.status, .off)
+    XCTAssertFalse(mac.monitor.isWatching)
+    mac.access.setEnabled(true)
+    XCTAssertEqual(mac.access.status, .noDevice)
+
+    let info = try mac.offer()
+    XCTAssertEqual(mac.access.status, .listening(port: info.port))
+    XCTAssertTrue((40_000...49_151).contains(info.port))
+    XCTAssertTrue(TCP.isRefused(host: "127.0.0.1", port: info.port), "ほかのアドレスでは待たない")
+
+    mac.clock.advance(by: RegistrationOffer.lifetime)
+    XCTAssertEqual(mac.access.status, .noDevice)
+    XCTAssertNil(mac.access.registrationInfo)
+    XCTAssertTrue(TCP.isRefused(port: info.port), "登録が無いまま期限が切れたら閉じる")
+  }
+
+  func testShowingARegistrationInfoTurnsAcceptanceOnOnlyWithoutDevices() throws {
+    let mac = makeMac()
+    let device = try mac.register()
+    let wire = try mac.signIn(device)
+    let port = try XCTUnwrap(mac.port)
+    mac.access.setEnabled(false)
+    wire.waitForDisconnect()
+    XCTAssertTrue(TCP.isRefused(port: port))
+    XCTAssertFalse(mac.monitor.isWatching, "オフの間は監視しない")
+    XCTAssertFalse(mac.access.canRegister)
+    mac.access.offerRegistration()
+    XCTAssertEqual(mac.access.status, .off)
+    XCTAssertNil(mac.access.offer)
+
+    mac.access.setEnabled(true)
+    XCTAssertEqual(mac.port, port)
+    try mac.signIn(device).accepts("list_tabs")
+  }
+
+  func testTheListenerFollowsTheAddress() throws {
+    let mac = makeMac()
+    let device = try mac.register()
+    let wire = try mac.signIn(device)
+    let port = try XCTUnwrap(mac.port)
+    mac.monitor.change(to: nil)
+    wire.waitForDisconnect()
+    XCTAssertEqual(mac.access.status, .noTailnet)
+    XCTAssertTrue(TCP.isRefused(port: port))
+    mac.monitor.change(to: RemoteMac.loopback)
+    XCTAssertEqual(mac.port, port, "番号は変わらない")
+    try mac.signIn(device).accepts("list_tabs")
+  }
+
+  func testAPeerOutsideTheRangeIsCutAtOnce() throws {
+    let mac = makeMac(peers: .tailscale)
+    _ = try mac.offer()
+    try mac.dial().waitForDisconnect()
+  }
+
+  func testAnOccupiedPortIsRetriedWithoutChangingIt() throws {
+    var mac = makeMac()
+    let device = try mac.register()
+    let port = try XCTUnwrap(mac.port)
+    mac.stop()
+
+    let other = try RemoteListener(address: RemoteMac.loopback, port: port, reusesAddress: true)
+    other.start(on: .global()) { descriptor, _ in close(descriptor) }
+    mac = makeMac()
+    XCTAssertEqual(mac.access.status, .portInUse(port))
+    other.stop()
+    other.waitUntilClosed()
+    mac.clock.advance(by: 9)
+    XCTAssertEqual(mac.access.status, .portInUse(port))
+    mac.clock.advance(by: 1)
+    XCTAssertEqual(mac.port, port)
+    try mac.signIn(device).accepts("list_tabs")
+  }
+
+  func testRegistrationsSurviveARestartInAPrivateFile() throws {
+    let first = makeMac()
+    let device = try first.register()
+    let port = first.port
+    first.stop()
+    let mode = try FileManager.default.attributesOfItem(atPath: savedFile.path)[.posixPermissions]
+    XCTAssertEqual(mode as? Int, 0o600)
+    let files = try FileManager.default.contentsOfDirectory(atPath: TestScratch.caseDir.path)
+    XCTAssertEqual(
+      files.filter { $0.contains(RemoteAccessFile.name) }, [RemoteAccessFile.name],
+      "一時ファイルを残さない")
+
+    let second = makeMac()
+    XCTAssertEqual(second.port, port)
+    try second.signIn(device).accepts("list_tabs")
+    try second.dial().accepts("register", device.registration())
+  }
+
+  func testRegistrationsCopiedToAnotherMacAreDiscarded() throws {
+    let first = makeMac()
+    _ = try first.register()
+    first.stop()
+    let second = makeMac(id: .success(UUID()))
+    XCTAssertEqual(second.access.status, .off)
+    XCTAssertTrue(second.access.devices.isEmpty)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: savedFile.path))
+  }
+
+  func testAnUnreadableFileCountsAsNoRegistration() throws {
+    try Data("{".utf8).write(to: savedFile)
+    let mac = makeMac()
+    XCTAssertEqual(mac.access.status, .off)
+    _ = try mac.register()
+    XCTAssertEqual(mac.file.read(macId: macId).devices.count, 1)
+  }
+
+  func testWithoutAMacIdTheRegistrationsAreKeptAndNothingListens() throws {
+    let first = makeMac()
+    _ = try first.register()
+    first.stop()
+    let saved = try Data(contentsOf: savedFile)
+    let second = makeMac(id: .failure(POSIXError(.EWOULDBLOCK)))
+    second.access.setEnabled(true)
+    second.access.offerRegistration()
+    XCTAssertFalse(second.access.canRegister)
+    guard case .failed = second.access.status else {
+      return XCTFail("\(second.access.status)")
+    }
+    XCTAssertFalse(second.monitor.isWatching)
+    XCTAssertEqual(try Data(contentsOf: savedFile), saved)
+  }
+
+  func testTheMacIdDependsOnTheHardwareAndTheStateDirectory() throws {
+    let folder = TestScratch.caseDir.appendingPathComponent("state")
+    let link = TestScratch.caseDir.appendingPathComponent("link")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: folder)
+    let hardware = UUID()
+    let id = MacIdentity.id(hardware: hardware, stateDir: folder)
+    XCTAssertEqual(MacIdentity.id(hardware: hardware, stateDir: link), id)
+    XCTAssertNotEqual(MacIdentity.id(hardware: hardware, stateDir: TestScratch.caseDir), id)
+    XCTAssertNotEqual(MacIdentity.id(hardware: UUID(), stateDir: folder), id)
+    XCTAssertNotEqual(id, hardware)
+  }
+
+  func testTheTailscaleRangeIsItsOwnPrefix() throws {
+    for (text, isInside) in [
+      ("fd7a:115c:a1e0::1", true), ("fd7a:115c:a1e0:ab12:4843:cd96:6258:b240", true),
+      ("fd7a:115c:a1e1::1", false), ("fe80::1", false), ("::1", false),
+    ] {
+      let address = try XCTUnwrap(TailnetAddress(text))
+      XCTAssertEqual(address.text, text)
+      XCTAssertEqual(TailnetAddress.Range.tailscale.contains(address), isInside, text)
+    }
+    XCTAssertNil(TailnetAddress("100.64.0.1"))
+  }
+}

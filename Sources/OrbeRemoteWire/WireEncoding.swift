@@ -2,8 +2,11 @@ import CryptoKit
 import Foundation
 
 extension Data {
+  public static let remoteNonceLength = 32
+
   public static func remoteNonce() -> Data {
-    SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+    SymmetricKey(size: SymmetricKeySize(bitCount: remoteNonceLength * 8))
+      .withUnsafeBytes { Data($0) }
   }
 
   var base64URL: String {

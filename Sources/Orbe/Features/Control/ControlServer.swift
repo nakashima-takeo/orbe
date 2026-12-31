@@ -11,13 +11,14 @@ final class ControlServer {
   weak var target: ControlTarget?
   weak var screen: ControlScreen?
   var jobs: JobRunner?
+  weak var remoteAccess: RemoteAccess?
   var onQuitForUpdate: (_ onDecision: @escaping (Bool) -> Void) -> Void = { $0(false) }
 
   let queue = DispatchQueue(label: "dev.orbe.control")
   private var listenFD: Int32 = -1
   private var acceptSource: DispatchSourceRead?
   private let listenerClosed = DispatchGroup()
-  private var connections: Set<Connection> = []
+  var connections: [Connection] = []
   private var history = EventHistory(capacity: EventHistory.retainedRecords)
   private let stateDir: URL?
   private let listeningSocket: OrbePaths.ControlSocket?
@@ -156,23 +157,25 @@ final class ControlServer {
 
   func adopt(fd: Int32) {
     dispatchPrecondition(condition: .notOnQueue(queue))
-    queue.sync { attach(fd: fd, peer: .controlSocket) }
+    _ = queue.sync { attach(fd: fd, peer: .controlSocket) }
   }
 
-  private func attach(fd: Int32, peer: ControlPeer) {
+  @discardableResult
+  func attach(fd: Int32, peer: ControlPeer) -> Connection? {
     dispatchPrecondition(condition: .onQueue(queue))
     let flags = fcntl(fd, F_GETFL)
     guard flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) >= 0 else {
       Darwin.close(fd)
-      return
+      return nil
     }
     let conn = Connection(fd: fd, peer: peer, server: self, queue: queue)
-    connections.insert(conn)
+    connections.append(conn)
     conn.resume()
+    return conn
   }
 
   func remove(_ conn: Connection) {
-    connections.remove(conn)
+    connections.removeAll { $0 === conn }
   }
 
   func handle(line: Data, from conn: Connection) {
@@ -189,10 +192,8 @@ final class ControlServer {
       return
     }
     let id = obj["id"]
-    guard let verb = conn.peer.verbs[method] else {
-      conn.respond(
-        id: id,
-        result: .failure(ControlError(code: -32601, message: "method not found: \(method)")))
+    guard let verb = conn.peer.verb(named: method) else {
+      conn.respond(id: id, result: .failure(conn.peer.refusal(of: method)))
       return
     }
     let params: ControlParams

@@ -82,6 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     windowController.onLanguageChanged = { [weak self] in self?.installMainMenu() }
     installMainMenu()
     windowController.loginItem = SystemLoginItemBackend().map { LoginItem(backend: $0) }
+    MainActor.assumeIsolated { windowController.remoteAccess = RemoteAccess.forThisMac() }
     startScreen()
     if launchMode.presentsUI {
       menuBarController = MenuBarController(
@@ -273,7 +274,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return .terminateCancel
       }
       reportUpdateQuitDecision(true)
-      ControlServer.shared.stop()
+      stopOutsideWork()
       target?.session.beginTerminationGuard()
       let stops = beginShutdown(for: reason, windowController: target, jobRunner: jobRunner)
       guard !stops.isEmpty else {
@@ -340,7 +341,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationWillTerminate(_ notification: Notification) {
-    ControlServer.shared.stop()
+    stopOutsideWork()
     windowController?.settleSettingsPaletteEditing()
     MainActor.assumeIsolated { windowController?.session.finalizeHarnessForTermination() }
     windowController?.session.flushSave()
@@ -352,6 +353,15 @@ extension AppDelegate {
   private func startOutsideWork() {
     ControlServer.shared.start(
       target: windowController.session, screen: windowController)
-    MainActor.assumeIsolated { jobRunner?.isAwaitingTabs = false }
+    MainActor.assumeIsolated {
+      windowController.remoteAccess?.start()
+      jobRunner?.isAwaitingTabs = false
+    }
+  }
+
+  // 先に外からの受け口を止めないと、終了の間にアドレスが変わったときに開き直す。
+  private func stopOutsideWork() {
+    MainActor.assumeIsolated { windowController?.remoteAccess?.stop() }
+    ControlServer.shared.stop()
   }
 }

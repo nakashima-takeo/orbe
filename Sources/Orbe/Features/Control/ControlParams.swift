@@ -76,6 +76,14 @@ struct ControlParams {
     return params
   }
 
+  func decoded<Request: Decodable>(_ type: Request.Type) throws(ControlError) -> Request {
+    do {
+      return try JSONDecoder().decode(type, from: JSONSerialization.data(withJSONObject: values))
+    } catch {
+      throw ControlError(code: -32602, message: "invalid params")
+    }
+  }
+
   func missing(_ key: String) -> ControlError {
     ControlError(code: -32602, message: "missing \(prefix)\(key)")
   }

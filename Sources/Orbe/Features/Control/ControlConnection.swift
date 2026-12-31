@@ -1,11 +1,11 @@
 import Darwin
 import Foundation
 
-final class Connection: Hashable {
+final class Connection {
   private static let maxLineBytes = 8 << 20
   private static let maxOutBytes = 8 << 20
 
-  let peer: ControlPeer
+  var peer: ControlPeer
   private let fd: Int32
   private weak var server: ControlServer?
   private let queue: DispatchQueue
@@ -15,6 +15,7 @@ final class Connection: Hashable {
   private var framer = LineFramer(maxLineBytes: Connection.maxLineBytes)
   private var outBuffer = Data()
   private var outStart = 0
+  private var receivedBytes = 0
   private var closed = false
 
   private struct PendingWait {
@@ -59,7 +60,7 @@ final class Connection: Hashable {
     tasks.removeAll()
   }
 
-  private func disconnect() {
+  func disconnect() {
     server?.remove(self)
     close()
   }
@@ -69,6 +70,11 @@ final class Connection: Hashable {
     while true {
       let n = read(fd, &tmp, tmp.count)
       if n > 0 {
+        receivedBytes += n
+        if let limit = peer.receiveLimit, receivedBytes > limit {
+          disconnect()
+          return
+        }
         switch framer.feed(Data(tmp[0..<n])) {
         case .overflow:
           disconnect()
@@ -215,7 +221,4 @@ final class Connection: Hashable {
       writeSourceActive = false
     }
   }
-
-  static func == (lhs: Connection, rhs: Connection) -> Bool { lhs === rhs }
-  func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
 }
