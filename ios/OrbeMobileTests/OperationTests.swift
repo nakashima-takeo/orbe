@@ -97,17 +97,26 @@ import Testing
       body == .content(.conversation(Conversation(prompt: "deploy スクリプトを整理して")), .working))
   }
 
-  @Test("送信に失敗しても、答えを残したまま再試行できる") func failedAnswerCanBeRetried() {
-    let state = SampleScreen.fail.makeState()
-    guard case .detail(_, var draft?) = state.path.first else { return #expect(Bool(false)) }
+  @Test("回答の送信に失敗すると、答えを残したまま画面にとどまり、再試行できる") func failedAnswerCanBeRetried() throws {
+    let state = makeState(failingOnce: [.answer])
+    let route = Route.detail(.tab(SampleData.gatewayTab))
+    state.open(route)
+    var draft = QuestionDraft(SampleTexts.cleanupQuestions)
+    draft.pick = .option("1")
+    draft.move(to: 1)
+    draft.pick = .freeText
+    draft.freeText = "夜だけ消す"
+    let answers = try #require(draft.answers)
+    state.submit(&draft, to: SampleData.gatewayRequest)
     #expect(draft.hasFailed)
-    #expect(draft.isLast)
+    #expect(draft.answers == answers)
+    #expect(state.path == [route])
     #expect(state.notice == nil)
     #expect(state.agents.waiting.count == 3)
     state.submit(&draft, to: SampleData.gatewayRequest)
     #expect(!draft.hasFailed)
-    #expect(state.notice == "回答を送信しました")
     #expect(state.path.isEmpty)
+    #expect(state.notice == "回答を送信しました")
   }
 
   @Test(
@@ -202,12 +211,24 @@ import Testing
     #expect(body == .content(.conversation(Conversation(prompt: "英語版も")), .working))
   }
 
-  @Test("指示の送信に失敗すると、画面にとどまる") func failedInstructionStaysOpen() {
-    let state = makeState(failingOnce: [.instruct])
-    state.open(.detail(.tab(SampleData.docsTab)))
-    #expect(!state.instruct(SampleData.docsTab, "お願い"))
-    #expect(state.path.count == 1)
-    #expect(state.notice == nil)
+  @Test("指示・会話の開始・登録に失敗すると、開いていた画面にとどまる") func failedOperationStaysOpen() {
+    let state = makeState(failingOnce: [.instruct, .start, .register])
+    let workspace = WorkspaceRef(mac: SampleData.macBookPro, id: SampleData.core.id)
+    let registration = state.macs.scannedRegistration
+    let attempts: [(Route, () -> Bool)] = [
+      (.detail(.tab(SampleData.docsTab)), { state.instruct(SampleData.docsTab, "お願い") }),
+      (
+        .newConversation(workspace),
+        { state.start(in: workspace, agent: "claude", prompt: "直して") }
+      ),
+      (.confirmMac(registration), { state.register(registration, deviceName: "iPhone") }),
+    ]
+    for (route, attempt) in attempts {
+      state.path = [route]
+      #expect(!attempt())
+      #expect(state.path == [route])
+      #expect(state.notice == nil)
+    }
   }
 
   @Test("完了の会話から戻ると、アイドルになる") func leavingDoneConversationMarksItRead() {
@@ -289,15 +310,6 @@ import Testing
     state.unregister(SampleData.macBookPro)
     #expect(state.selectedMac == nil)
     #expect(state.sections.isEmpty)
-  }
-
-  @Test("登録に失敗すると、確認の画面にとどまる") func failedRegistrationStaysOpen() {
-    let state = SampleScreen.refused.makeState()
-    #expect(
-      state.path.last == .confirmMac(state.macs.scannedRegistration, hasFailed: true))
-    #expect(state.macs.all.count == 2)
-    #expect(state.register(state.macs.scannedRegistration, deviceName: "iPhone"))
-    #expect(state.macs.all.count == 3)
   }
 
   @Test("すべての画面が、見本のデータで開く", arguments: SampleScreen.allCases) func everyScreenHasContent(
