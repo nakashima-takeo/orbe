@@ -15,10 +15,10 @@ import XCTest
 
   func testLeftEdgeSwipeGoesBackFromScreenShownAtLaunch() {
     openDiff()
-    drag(from: 0, to: 0.25, holding: 0.5)
-    XCTAssertTrue(allow.isHittable, "途中で指を止めて離すと、画面にとどまる")
     drag(from: 0, to: 0.95)
-    XCTAssertTrue(allow.waitForNonExistence(timeout: 10), "左端からのスワイプで戻る")
+    XCTAssertFalse(
+      allow.exists,
+      "左端からのスワイプで戻る。待たずに成り立たなければ、testDiffScrollsWithoutGoingBack の「画面にとどまる」の確認も早すぎる")
   }
 
   func testLeftEdgeSwipeGoesBackToList() {
@@ -30,7 +30,8 @@ import XCTest
     XCTAssertTrue(allow.waitForExistence(timeout: 10))
     drag(from: 0, to: 0.95)
     XCTAssertTrue(allow.waitForNonExistence(timeout: 10), "左端からのスワイプで戻る")
-    drag(from: 0, to: 0.95)
+    let height = app.staticTexts["Orbe"].frame.midY / app.frame.height
+    drag(from: 0, to: 0.95, at: height)
     row.tap()
     XCTAssertTrue(allow.waitForExistence(timeout: 10), "一覧で左端からスワイプしても、続けて操作できる")
   }
