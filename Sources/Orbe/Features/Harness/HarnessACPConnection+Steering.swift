@@ -91,7 +91,7 @@ extension HarnessACPConnection {
     }
     // claude は、許可要求の回答を待つ間に届いた割り込みを受理しても、残りの作業がすべて終わるまで読まない。
     guard pendingPermissions.isEmpty else { return }
-    // agy は、許可要求の回答を処理し終えるまで 2 つ目の session/prompt を拒否し、処理し終えるとその道具の更新を送る。
+    // agy は、許可要求の回答を処理し終えるまで 2 つ目の session/prompt を拒否し、処理し終えるとそのツールの更新を送る。
     guard method == .steeringRequest || turnLedger.answeredToolCallIds.isEmpty else { return }
     waitingSteer = nil
     write(steer, by: method)
