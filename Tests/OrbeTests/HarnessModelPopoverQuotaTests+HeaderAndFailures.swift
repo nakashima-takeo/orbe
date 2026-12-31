@@ -198,7 +198,7 @@ extension HarnessModelPopoverQuotaTests {
           currentKind: currentKind, currentModel: currentModel,
           modelSwitchBlocker: nil, parentHandoffBlocker: nil),
         query: query, isDraft: isDraft, isSubmitting: isSubmitting,
-        quotasByKind: policy.quotasByKind, probeStatuses: probeStatuses, policy: policy),
+        probeStatuses: probeStatuses, policy: policy),
       localization: LocalizationStore(language: language))
   }
 }

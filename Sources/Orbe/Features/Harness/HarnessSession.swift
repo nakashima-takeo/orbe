@@ -10,7 +10,7 @@ enum HarnessProcessState: Equatable, Sendable {
 struct HarnessInboxItem: Equatable, Sendable {
   let delivery: HarnessDelivery
   var startsTurn: Bool
-  var recoveredConnectionToken: UInt64?
+  var recoveryConnectionToken: UInt64?
 }
 
 @MainActor
@@ -52,13 +52,16 @@ protocol HarnessSessionHost: AnyObject {
   func onRootStartingInboxEnqueued()
   func onSessionContextUsageChanged(_ session: HarnessSession)
   func onSessionUsageSignal(_ signal: HarnessUsageSignal)
-  func verifyAgyQuotaExhaustion(forModel modelId: String?) async -> HarnessAgyExhaustionVerification
+  func verifyAgyQuotaExhaustion(
+    forModel modelId: String?, usage: HarnessAgyUsageCommand
+  ) async -> HarnessAgyExhaustionVerification
   func autoFallbackBeforeTurn(_ session: HarnessSession) async -> HarnessPreTurnFallbackOutcome
   func handleTurnQuotaExceeded(
     _ session: HarnessSession, failure: HarnessTurnFailure, budget: ActiveTurnBudget
   ) async -> HarnessTurnQuotaHandling
   func processRecoveryProbe(for session: HarnessSession) async
-  func sendEffortBeforeTurn(_ session: HarnessSession) async
+  func holdContinuationIfUnavailable(_ session: HarnessSession) -> Bool
+  func sendEffortBeforeTurn(_ session: HarnessSession) async -> Bool
   func emitHook(_ notification: HarnessHookNotification, for session: HarnessSession)
 }
 
@@ -110,6 +113,7 @@ final class HarnessSession {
   var closeConnectionWaiters: [CheckedContinuation<Void, Never>] = []
   var connectionToken: UInt64 = 0
   var lastAllocatedConnectionToken: UInt64 = 0
+  var lastHandoffToken: UInt64?
   var inFlightHandoff: InFlightHandoff?
   var handoffSettleWaiters: [CheckedContinuation<Void, Never>] = []
   var activeConnectCount = 0

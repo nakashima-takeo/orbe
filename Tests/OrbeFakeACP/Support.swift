@@ -40,6 +40,7 @@ struct FakeACPConfig {
   var noResume = false
   var noSystemPrompt = false
   var systemPromptMode: SystemPromptMode = .standard
+  var models = ["fake-small", "fake-large"]
   var groupedModels = false
   var ignoreSigterm = false
   var spawnGrandchildPidFile: String?
@@ -69,6 +70,7 @@ struct FakeACPConfig {
   var modelRejectedAfterSwitch: String?
   var modelAfterModeSwitch: String?
   var effortAfterModeSwitch: String?
+  var newSessionId: String?
 
   static func parse(_ arguments: [String]) -> FakeACPConfig {
     var config = FakeACPConfig()
@@ -88,6 +90,8 @@ struct FakeACPConfig {
         if let raw = nextValue(), let mode = SystemPromptMode(rawValue: raw) {
           config.systemPromptMode = mode
         }
+      case "--add-model":
+        if let model = nextValue() { config.models.append(model) }
       case "--grouped-models": config.groupedModels = true
       case "--ignore-sigterm": config.ignoreSigterm = true
       case "--spawn-grandchild": config.spawnGrandchildPidFile = nextValue()
@@ -143,6 +147,7 @@ struct FakeACPConfig {
     case "--reject-model-after-switch": modelRejectedAfterSwitch = nextValue()
     case "--model-after-mode-switch": modelAfterModeSwitch = nextValue()
     case "--effort-after-mode-switch": effortAfterModeSwitch = nextValue()
+    case "--new-session-id": newSessionId = nextValue()
     default: break
     }
   }

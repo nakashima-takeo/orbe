@@ -57,7 +57,7 @@ final class HarnessModelPaletteModel {
     self.localization = localization
     self.state = state
     self.catalog = target.initialCatalog
-    self.quotasByKind = target.usageStore?.quotasByKind ?? [:]
+    self.quotasByKind = target.launchQuotas
     self.probeStatuses = target.modelProbeStore?.statusByKind ?? [:]
     self.policyRevision = target.policy.revision
     rebuild(.initial)
@@ -93,7 +93,7 @@ final class HarnessModelPaletteModel {
       return
     }
     let nextCatalog = target.refreshCatalog()
-    let nextQuotas = target.usageStore?.quotasByKind ?? [:]
+    let nextQuotas = target.launchQuotas
     let nextStatuses = target.modelProbeStore?.statusByKind ?? [:]
     let nextRevision = target.policy.revision
     guard
@@ -258,7 +258,7 @@ final class HarnessModelPaletteModel {
     content = HarnessModelPopoverRows.build(
       .init(
         catalog: catalog, state: state, query: query, isDraft: target.isDraft,
-        isSubmitting: isSubmitting, quotasByKind: quotasByKind, probeStatuses: probeStatuses,
+        isSubmitting: isSubmitting, probeStatuses: probeStatuses,
         policy: target.policy.context(
           quotasByKind: quotasByKind, now: target.previewNow ?? Date())),
       localization: localization)

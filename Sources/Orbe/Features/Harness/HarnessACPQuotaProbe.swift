@@ -20,11 +20,13 @@ final class HarnessStandaloneUsageProvider: HarnessUsageProvider, @unchecked Sen
   func fetchStandaloneQuota(
     for kind: HarnessAgentKind,
     customAdapterCommand: String?
-  ) async -> HarnessUsageFetchOutcome {
+  ) async -> HarnessStandaloneQuotaResponse {
     switch kind {
-    case .claude: .unavailable
-    case .codex: await probeCodex(customAdapterCommand: customAdapterCommand)
-    case .agy: await runAgyUsage()
+    case .claude: .init(outcome: .unavailable, adapterCommand: nil)
+    case .codex:
+      .init(
+        outcome: await probeCodex(customAdapterCommand: customAdapterCommand), adapterCommand: nil)
+    case .agy: await runAgyUsage(customAdapterCommand: customAdapterCommand)
     }
   }
 
@@ -77,12 +79,20 @@ final class HarnessStandaloneUsageProvider: HarnessUsageProvider, @unchecked Sen
     }
   }
 
-  private func runAgyUsage() async -> HarnessUsageFetchOutcome {
-    let run = await HarnessAgyCommand.run(
-      arguments: ["usage", "--json"], baseEnvironment: adapterResolver.baseEnvironment,
-      pathProvider: pathProvider, timeout: timeout, stoppers: stoppers)
-    switch run {
-    case .notFound: return .unavailable
+  private func runAgyUsage(customAdapterCommand: String?) async -> HarnessStandaloneQuotaResponse {
+    let adapterCommand = await Task.detached { [adapterResolver, pathProvider] in
+      try? adapterResolver.resolveCommand(
+        for: .agy, customCommand: customAdapterCommand, path: pathProvider())
+    }.value
+    guard let usage = adapterCommand.flatMap(HarnessAgyUsageCommand.init(adapterCommand:)) else {
+      return .init(outcome: .unavailable, adapterCommand: adapterCommand)
+    }
+    return .init(outcome: await fetchAgyQuota(usage), adapterCommand: adapterCommand)
+  }
+
+  func fetchAgyQuota(_ usage: HarnessAgyUsageCommand) async -> HarnessUsageFetchOutcome {
+    switch await HarnessAgyCommand.run(command: usage.command, timeout: timeout, stoppers: stoppers)
+    {
     case .cancelled: return .failed
     case .finished(let outcome): return Self.classifyAgyOutcome(outcome)
     }

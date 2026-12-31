@@ -107,17 +107,35 @@ extension HarnessSession {
     return true
   }
 
+  private var recoveredInputConnectionToken: UInt64? {
+    inbox.first(where: \.startsTurn)?.recoveryConnectionToken
+  }
+
+  var hasRecoveredInputForConnection: Bool {
+    recoveredInputConnectionToken == connectionToken
+  }
+
+  var isResumingFromRecovery: Bool {
+    recoveryWait != nil || pendingTurnContinuation != nil || recoveredInputConnectionToken != nil
+  }
+
+  private var canStartTurn: Bool { process == .ready && hasStartingInbox && !stopped }
+
   private func startTurnFromPump(host: HarnessSessionHost) async {
     guard await syncApprovalPolicyBeforeTurnIfNeeded() else { return }
     if await host.autoFallbackBeforeTurn(self) == .handled { return }
-    await host.sendEffortBeforeTurn(self)
-    guard process == .ready, hasStartingInbox, !stopped else { return }
+    if await host.sendEffortBeforeTurn(self) {
+      guard canStartTurn, await host.autoFallbackBeforeTurn(self) == .proceed else { return }
+    }
+    guard canStartTurn else { return }
     await runTurn()
   }
 
   private func resumeContinuationFromPump(host: HarnessSessionHost) async {
-    await host.sendEffortBeforeTurn(self)
-    guard process == .ready, !stopped, let pending = pendingTurnContinuation else { return }
+    _ = await host.sendEffortBeforeTurn(self)
+    guard process == .ready, !stopped, !host.holdContinuationIfUnavailable(self),
+      let pending = pendingTurnContinuation
+    else { return }
     pendingTurnContinuation = nil
     await resumeDeliveredTurn(pending.budget, continuation: pending.continuation)
   }

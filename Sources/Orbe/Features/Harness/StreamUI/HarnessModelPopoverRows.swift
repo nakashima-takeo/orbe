@@ -7,7 +7,6 @@ enum HarnessModelPopoverRows {
     let query: String
     let isDraft: Bool
     let isSubmitting: Bool
-    let quotasByKind: [HarnessAgentKind: HarnessCLIQuota]
     let probeStatuses: [HarnessAgentKind: HarnessModelProbeStatus]
     let policy: HarnessFallbackPolicyContext
     var now: Date { policy.now }
@@ -104,7 +103,7 @@ private struct Builder {
   func section(for entry: HarnessModelCatalogEntry) -> HarnessModelPopoverSection? {
     guard query.admits(entry.kind) else { return nil }
     let kind = entry.kind
-    let quota = input.quotasByKind[kind] ?? .idle(kind)
+    let quota = input.policy.quotasByKind[kind] ?? .idle(kind)
     let quotaModel = kind == state.currentKind ? state.currentModel : nil
     let primaryPool = quota.primaryPool(
       forModel: quotaModel, hints: input.policy.modelHints, at: input.now)
@@ -294,7 +293,7 @@ extension Builder {
   func fallbackSections(query: HarnessModelPopoverRows.Query) -> [HarnessModelPopoverSection] {
     guard query.scopedKind == nil, isFallbackModelId(query.rawTerm) else { return [] }
     return input.catalog.entries.filter(\.isUncachedAvailable).map { entry in
-      let quota = input.quotasByKind[entry.kind] ?? .idle(entry.kind)
+      let quota = input.policy.quotasByKind[entry.kind] ?? .idle(entry.kind)
       let headerPool = quota.primaryPool(
         forModel: nil, hints: input.policy.modelHints, at: input.now)
       return HarnessModelPopoverSection(

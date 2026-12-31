@@ -63,11 +63,6 @@ final class HarnessRuntime {
     wireEffort()
   }
 
-  func invalidateAdapterConfiguration(for kind: HarnessAgentKind) {
-    usageStore.invalidateAdapterConfiguration(for: kind)
-    modelProbeStore.invalidateAdapterConfiguration(for: kind)
-  }
-
   func inspectAdapters(
     settings: EffectiveSettings, path: String? = nil
   ) -> [HarnessAgentKind: HarnessAdapterStatus] {
@@ -103,8 +98,10 @@ final class HarnessRuntime {
         break
       }
     }
-    usageStore.onPolicyChange = { [weak self] kind, isManual in
-      self?.notifyFallbackPolicyChanged(.usage(kind, isManual: isManual))
+    usageStore.onPolicyChange = { [weak self] key, isManual in
+      guard let self else { return }
+      let targets = key.kind == .agy ? self.hubRegistry.hubIds(forAgyCommand: key.agyCommand) : nil
+      self.notifyFallbackPolicyChanged(.usage(key.kind, isManual: isManual), targetHubIds: targets)
     }
     hubRegistry.fallbackLaunchContextProvider = { [weak self] workspaceId, hub in
       self?.fallbackLaunchContext(workspaceId: workspaceId, preferredHub: hub)
@@ -125,8 +122,6 @@ final class HarnessRuntime {
   }
 
   private func wireUsageStore() {
-    let hubRegistry = self.hubRegistry
-    let usageStore = self.usageStore
     usageStore.liveQuotaConnection = { [weak hubRegistry] kind in
       hubRegistry?.activeQuotaCapableConnection(for: kind)
     }
@@ -137,12 +132,20 @@ final class HarnessRuntime {
       self?.isAdapterMutating(kind) ?? false
     }
     usageStore.isAdapterMutating = isAdapterMutating
+    usageStore.agyAdapterCommandProvider = { [adapterResolver] customCommand in
+      try? adapterResolver.resolveCommand(
+        for: .agy, customCommand: customCommand, path: adapterResolver.pathProvider())
+    }
     modelProbeStore.isAdapterMutating = isAdapterMutating
+    hubRegistry.probeSourceProvider = { [weak self] kind, workspaceId in
+      self?.probeSource(for: kind, workspaceId: workspaceId)
+    }
     hubRegistry.onUsageSignal = { [weak usageStore] signal in
       usageStore?.handleSignal(signal)
     }
-    hubRegistry.agyQuotaVerifier = { [weak usageStore] model in
-      await usageStore?.verifyAgyQuotaExhaustion(forModel: model) ?? .inconclusive
+    hubRegistry.agyQuotaVerifier = { [weak usageStore] model, usage, workspaceId in
+      await usageStore?.verifyAgyQuotaExhaustion(
+        forModel: model, workspaceId: workspaceId, usage: usage) ?? .inconclusive
     }
   }
 
@@ -151,16 +154,19 @@ final class HarnessRuntime {
   }
 
   private func wireModelProbeStore() {
-    let hubRegistry = self.hubRegistry
-    let modelProbeStore = self.modelProbeStore
     modelProbeStore.liveModelChoice = { [weak hubRegistry] kind in
       hubRegistry?.liveModelChoice(for: kind)
     }
     modelProbeStore.cachedModelChoice = { [weak hubRegistry] kind in
       hubRegistry?.cachedModelChoice(for: kind)
     }
-    modelProbeStore.commitModelCache = { [weak hubRegistry] kind, choice, origin in
-      hubRegistry?.commitModelCache(kind: kind, choice: choice, origin: origin) ?? .failed
+    modelProbeStore.probeSourceProvider = { [weak self] kind, command in
+      self?.probeSource(for: kind, workspaceId: nil, customAdapterCommand: command)
+    }
+    modelProbeStore.settleShellPATH = { _ = ShellPATH.shared.value(wait: .settled) }
+    modelProbeStore.commitModelCache = { [weak hubRegistry] choice, origin, source in
+      hubRegistry?.commitModelCache(
+        kind: source.kind, choice: choice, origin: origin, source: source) ?? .failed
     }
     modelProbeStore.effortCatalog = effortCatalog
     modelProbeStore.canLaunchCLI = { [weak configStore] folder in
@@ -182,13 +188,9 @@ final class HarnessRuntime {
       return try await self.listModels(input, workspaceId: workspaceId, currentHub: hub)
     }
     hubRegistry.agentModelOptionsProbe = { [weak self] kind, condition, workspaceId in
-      guard let self else { return .failed(HarnessMessages.modelProbeTerminating) }
-      let command = self.effectiveSettingsForWorkspace(workspaceId)[
-        SettingKeys.harnessAdapterCommand(for: kind)]
-      let result = await self.modelProbeStore.fetchModels(
-        for: kind, customAdapterCommand: .some(command), condition: condition)
-      if case .failed(let message) = result { return .failed(message) }
-      return .available
+      guard let self else { return nil }
+      let source = self.probeSource(for: kind, workspaceId: workspaceId)
+      return await self.probeModels(from: source, condition: condition)
     }
   }
 
@@ -314,6 +316,14 @@ final class HarnessRuntime {
 }
 
 extension HarnessRuntime {
+  func invalidateAdapterConfiguration(
+    for kind: HarnessAgentKind, scope: HarnessAdapterInvalidationScope = .all
+  ) {
+    usageStore.invalidateAdapterConfiguration(for: kind, scope: scope)
+    modelProbeStore.invalidateAdapterConfiguration(for: kind)
+    hubRegistry.expireModelCache(for: kind, scope: scope)
+  }
+
   private func wireEffort() {
     hubRegistry.effortPolicyProvider = { [weak configStore, weak effortCatalog] in
       HarnessEffortPolicy(
@@ -339,53 +349,5 @@ extension HarnessRuntime {
       hubRegistry: hubRegistry,
       currentHub: currentHub
     )
-  }
-
-  func listModels(
-    _ input: HarnessListModelsInput,
-    workspaceId: UUID,
-    currentHub: HarnessHub?
-  ) async throws -> String {
-    let settings = effectiveSettingsForWorkspace(workspaceId)
-    let targets = input.cli.map { [$0] } ?? HarnessAgentKind.allCases
-    let adapterStatuses = inspectAdapters(settings: settings)
-    let availableTargets = targets.filter { adapterStatuses[$0]?.isAvailable == true }
-    let commands = Dictionary(
-      uniqueKeysWithValues: availableTargets.map {
-        ($0, settings[SettingKeys.harnessAdapterCommand(for: $0)])
-      })
-    let usageTask =
-      input.refresh
-      ? usageStore.refresh(kinds: availableTargets, force: true, customAdapterCommands: commands)
-      : usageStore.refreshIfStale(kinds: availableTargets, customAdapterCommands: commands)
-    let modelProbeStore = self.modelProbeStore
-    var fetchErrors: [HarnessAgentKind: String] = [:]
-    await withTaskGroup(of: (HarnessAgentKind, String?).self) { group in
-      for kind in availableTargets {
-        let command = commands[kind] ?? nil
-        group.addTask { @MainActor in
-          let result = await modelProbeStore.fetchModels(
-            for: kind, customAdapterCommand: .some(command),
-            condition: input.refresh ? .always : .modelsOrEffortsMissing)
-          if case .failed(let message) = result { return (kind, message) }
-          return (kind, nil)
-        }
-      }
-      for await (kind, message) in group {
-        if let message { fetchErrors[kind] = message }
-      }
-    }
-    if let usageTask { _ = try? await HarnessTaskWait.value(of: usageTask) }
-    try Task.checkCancellation()
-    let catalog = modelCatalog(settings: settings, currentHub: currentHub)
-    let report = HarnessListModelsReport(
-      targets: targets,
-      catalog: catalog,
-      efforts: effortCatalog.candidates,
-      fetchErrors: fetchErrors,
-      policy: fallbackPolicyContext(
-        settings: settings, adapterStatuses: catalog.adapterStatuses,
-        preferredHub: currentHub))
-    return try report.encodedJSON()
   }
 }

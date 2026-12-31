@@ -19,7 +19,7 @@ final class HarnessTurnState {
 struct HarnessTurnQuotaExceeded: Equatable, Sendable {
   enum Source: Equatable, Sendable {
     case acpError
-    case agyWarningVerified
+    case agyWarningVerified(HarnessCLIQuota)
   }
 
   let poolId: String?
@@ -51,7 +51,7 @@ enum HarnessTurnResult: Equatable {
 }
 
 enum HarnessAgyExhaustionVerification: Equatable, Sendable {
-  case exhausted(poolId: String?, resetsAt: Date?)
+  case exhausted(quota: HarnessCLIQuota, summary: HarnessQuotaExhaustionSummary)
   case notExhausted
   case inconclusive
 }

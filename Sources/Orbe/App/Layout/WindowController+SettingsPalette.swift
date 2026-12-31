@@ -177,11 +177,9 @@ extension WindowController {
         }
         reconcileHarnessTabsAfterChange(trigger)
         harnessRuntime.notifyFallbackPolicyChanged(.adapterConfiguration([kind]))
-        if scope == .global || target === current {
-          harnessRuntime.invalidateAdapterConfiguration(for: kind)
-        } else {
-          harnessRuntime.modelProbeStore.invalidateAdapterConfiguration(for: kind)
-        }
+        harnessRuntime.invalidateAdapterConfiguration(
+          for: kind,
+          scope: scope == .global ? .all : .workspace(target.id, affectsFront: target === current))
       }
     }
   }

@@ -59,7 +59,8 @@ extension HarnessModelPaletteTarget {
         return .kept
       },
       efforts: stream.efforts,
-      policy: stream.fallbackPolicy
+      policy: stream.fallbackPolicy,
+      agyCommand: { settings()[SettingKeys.harnessAdapterCommand(for: .agy)] }
     )
   }
 }

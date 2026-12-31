@@ -6,12 +6,18 @@ extension HarnessHub {
     detail: HarnessFallbackExhaustedDetail,
     reason: HarnessAutoFallbackReason
   ) {
+    let plan = fallbackPlan(for: session, entersRecovery: true)
+    let settled =
+      plan.map {
+        exhaustedDetail(
+          of: session, plan: $0, ledger: session.fallbackCycle, reason: reason, previous: detail)
+      } ?? detail
     session.fallbackCycle = FallbackCycleLedger()
-    if detail.hasRecoverableQuotaCandidate, let plan = fallbackPlan(for: session) {
-      enterRecoveryWait(session, detail: detail, reason: reason, budget: nil, plan: plan)
+    guard settled.hasRecoverableQuotaCandidate, let plan else {
+      stopUndeliveredExhausted(session, detail: settled)
       return
     }
-    stopUndeliveredExhausted(session, detail: detail)
+    enterRecoveryWait(session, detail: settled, reason: reason, budget: nil, plan: plan)
   }
 
   func stopUndeliveredExhausted(
@@ -42,7 +48,7 @@ extension HarnessHub {
     plan: HarnessSessionFallbackPlan
   ) {
     lastRecoveryWaitGeneration &+= 1
-    let baseline = Self.recoveryBaseline(chain: plan.chain, policy: plan.policy)
+    let baseline = Self.recoveryBaseline(plan)
     let nextProbeAt = recoveryServices.timing.nextProbeDate(
       recoveryDates: Self.recoveryDates(detail), backoffStep: 0, isInitial: true, now: now())
     session.fallbackCycle = FallbackCycleLedger()
@@ -56,10 +62,31 @@ extension HarnessHub {
     notify(.sessionsChanged)
   }
 
+  func holdContinuationIfUnavailable(_ session: HarnessSession) -> Bool {
+    guard let pending = session.pendingTurnContinuation, let plan = fallbackPlan(for: session)
+    else { return false }
+    let current = evaluateCurrent(session, policy: plan.policy)
+    guard plan.defersAgyConnection || !current.isLaunchable else { return false }
+    let unavailability = plan.unavailability(of: current)
+    lastRecoveryWaitGeneration &+= 1
+    var wait = HarnessSessionRecoveryWait(
+      generation: lastRecoveryWaitGeneration, inProgressTurn: pending.budget,
+      reason: HarnessAutoFallbackReason(unavailability),
+      detail: Self.exhaustedDetail(of: session, reason: unavailability),
+      nextProbeAt: now(), baselineUsable: [:], excludedUntilTimer: [])
+    wait.pendingProbe = .policyChange(RecoveryPolicyChangeSet(.usage(session.kind)))
+    session.pendingTurnContinuation = nil
+    session.recoveryWait = wait
+    notify(.sessionsChanged)
+    return true
+  }
+
   static func recoveryBaseline(
-    chain: [HarnessFallbackCandidate], policy: HarnessFallbackPolicyContext
+    _ plan: HarnessSessionFallbackPlan
   ) -> (usable: [HarnessFallbackCandidateKey: Bool], launchable: Set<HarnessFallbackCandidateKey>) {
-    let evaluations = HarnessFallbackEvaluator.resolve(chain: chain, policy: policy).evaluations
+    let chain = plan.selectableChain
+    let evaluations = HarnessFallbackEvaluator.resolve(chain: chain, policy: plan.policy)
+      .evaluations
     var usable: [HarnessFallbackCandidateKey: Bool] = [:]
     var launchable = Set<HarnessFallbackCandidateKey>()
     for (candidate, evaluation) in zip(chain, evaluations) {

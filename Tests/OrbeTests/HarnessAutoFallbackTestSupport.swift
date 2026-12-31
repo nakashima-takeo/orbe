@@ -47,14 +47,9 @@ final class HarnessFallbackWorld {
 
   func install(on hub: HarnessHub) {
     hub.fallbackLaunchContextProvider = { self.context }
-    hub.now = { self.now }
-    var services = hub.recoveryServices
-    services.scheduleTimer = { fireAt, onFire in
-      let index = self.timers.count
-      self.timers.append(ScheduledTimer(fireAt: fireAt, onFire: onFire))
-      return { self.timers[index].isCancelled = true }
-    }
-    services.refreshUsage = { kinds in
+    installTimer(on: hub)
+    hub.recoveryServices.agyAdapterCommand = nil
+    hub.recoveryServices.refreshUsage = { kinds in
       self.refreshRequests.append(kinds)
       if self.holdsRefresh {
         await withCheckedContinuation { self.heldRefresh = $0 }
@@ -63,7 +58,15 @@ final class HarnessFallbackWorld {
         self.quotas.merge(self.refreshedQuotas.removeFirst()) { _, new in new }
       }
     }
-    hub.recoveryServices = services
+  }
+
+  func installTimer(on hub: HarnessHub) {
+    hub.now = { self.now }
+    hub.recoveryServices.scheduleTimer = { fireAt, onFire in
+      let index = self.timers.count
+      self.timers.append(ScheduledTimer(fireAt: fireAt, onFire: onFire))
+      return { self.timers[index].isCancelled = true }
+    }
   }
 
   var isRefreshHeld: Bool { heldRefresh != nil }
@@ -95,6 +98,41 @@ final class HarnessFallbackWorld {
     let poolId = kind == .codex ? HarnessQuotaPool.codexBasePoolId : "plan"
     return Fixture.quota(
       kind, pools: [Fixture.pool(poolId, fiveHour: percent, resetsIn: resetsIn)])
+  }
+}
+
+@MainActor
+final class HarnessAgyConnectionWorld {
+  let connected: HarnessAdapterCommand
+  private let world: HarnessFallbackWorld
+  private var effective: HarnessAdapterCommand
+
+  init(connected: HarnessAdapterCommand, world: HarnessFallbackWorld) {
+    self.connected = connected
+    self.world = world
+    effective = connected
+  }
+
+  func install(on hub: HarnessHub) {
+    hub.recoveryServices.agyAdapterCommand = { self.effective }
+  }
+
+  func load(_ percent: Int) {
+    let pool = HarnessFallbackFixtures.pool("gemini", fiveHour: percent, resetsIn: nil)
+    world.quotas[.agy] = HarnessFallbackFixtures.quota(.agy, pools: [pool])
+  }
+
+  func changeCommand() {
+    effective = HarnessAdapterCommand(executable: "/opt/other/agy", arguments: ["acp"])
+    world.quotas[.agy] = nil
+  }
+
+  func changePATH() {
+    let path = "/opt/other/bin:\(connected.environment?["PATH"] ?? "")"
+    effective = HarnessAdapterCommand(
+      executable: connected.executable, arguments: connected.arguments,
+      environment: connected.environment?.merging(["PATH": path]) { $1 },
+      resolvesExecutableByPATH: connected.resolvesExecutableByPATH, agyUsage: connected.agyUsage)
   }
 }
 

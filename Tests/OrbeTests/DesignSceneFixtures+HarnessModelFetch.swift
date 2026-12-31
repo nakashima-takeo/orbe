@@ -9,14 +9,11 @@ final class StubHarnessModelProbeProvider: HarnessModelProbeProvider, @unchecked
   let calls = LockedBox<[(kind: HarnessAgentKind, command: String?)]>([])
   let cliEfforts = LockedBox<[String: String]>([:])
 
-  func fetchModels(
-    for kind: HarnessAgentKind,
-    customAdapterCommand: String?
-  ) async -> HarnessModelProbeOutcome {
-    calls.mutate { $0.append((kind, customAdapterCommand)) }
+  func fetchModels(from source: HarnessProbeSource) async -> HarnessModelProbeOutcome {
+    calls.mutate { $0.append((source.kind, source.customAdapterCommand)) }
     let gate = gates.mutate { $0.isEmpty ? nil : $0.removeFirst() }
     if let gate, await !gate.wait() { return .failed("取得を取り消しました。") }
-    return outcomes.get()[kind] ?? .unavailable("未対応です。")
+    return outcomes.get()[source.kind] ?? .unavailable("未対応です。")
   }
 
   func fetchCLIEffort(
@@ -35,6 +32,7 @@ final class HarnessModelFetchScene {
   let usageStore: HarnessUsageStore
   let probeStore: HarnessModelProbeStore
   let provider = StubHarnessModelProbeProvider()
+  private let usageProvider = StubHarnessUsageProvider()
   let stream: HarnessStreamModel
   let policySignals = HarnessFallbackPolicySignals()
   var parentHandoffBlocker: HarnessParentHandoffBlocker?
@@ -57,7 +55,7 @@ final class HarnessModelFetchScene {
           HarnessModelCatalogOption(value: $0, displayName: $0, displayValue: $0)
         }),
     ]
-    usageStore = Self.makeUsageStore()
+    usageStore = Self.makeUsageStore(usageProvider)
     probeStore = HarnessModelProbeStore(provider: provider)
     stream = DesignSceneFixtures.harnessUsageStreamModel(usageStore: usageStore)
     _ = usageStore.addChangeObserver { [policySignals] _ in policySignals.bump() }
@@ -72,8 +70,8 @@ final class HarnessModelFetchScene {
           HarnessACPSelectOption(value: $0.value, name: $0.displayName)
         })
     }
-    probeStore.commitModelCache = { [weak self] kind, choice, _ in
-      self?.options[kind] = HarnessModelCatalogResolvedOptions(source: .cached, choice: choice)
+    probeStore.commitModelCache = { [weak self] choice, _, source in
+      self?.options[source.kind] = .init(source: .cached, choice: choice)
       return .saved
     }
     palette = HarnessModelPaletteModel(
@@ -87,14 +85,11 @@ final class HarnessModelFetchScene {
         HarnessACPClaudeRateLimit(
           rateLimitType: "five_hour", status: .exceeded, utilization: 1,
           resetsAt: designOpenedAt.addingTimeInterval(42 * Self.minute))))
-    usageStore.handleSignal(
-      .quotaExceeded(
-        kind: .agy, model: "claude-sonnet-4-6", sessionModelHints: nil,
-        detail: HarnessTurnQuotaExceeded(
-          poolId: "claude-gpt", meterId: nil,
-          resetsAt: designOpenedAt.addingTimeInterval(Self.hour + 12 * Self.minute),
-          rateLimit: nil,
-          source: .acpError)))
+    let exhausted = Self.agyQuota(
+      claudeFiveHour: Self.window(100, resetIn: Self.hour + 12 * Self.minute))
+    usageProvider.outcomes.mutate { $0[.agy] = exhausted }
+    let task = usageStore.refresh(kinds: [.agy], force: true)
+    HarnessEngineTestSupport.awaitMainVoid { await task.value }
   }
 
   func clearOptions(for kind: HarnessAgentKind) {
@@ -158,8 +153,19 @@ final class HarnessModelFetchScene {
       status: percent >= 100 ? .exceeded : nil)
   }
 
-  private static func makeUsageStore() -> HarnessUsageStore {
-    let provider = StubHarnessUsageProvider()
+  private static func agyQuota(claudeFiveHour: HarnessQuotaWindow?) -> HarnessUsageFetchOutcome {
+    .loaded(
+      pools: [
+        HarnessQuotaPool(
+          id: "gemini", label: "Gemini Models",
+          fiveHour: window(14, resetIn: 20 * minute), weekly: window(38, resetIn: 2 * day)),
+        HarnessQuotaPool(
+          id: "claude-gpt", label: "Claude & GPT",
+          fiveHour: claudeFiveHour, weekly: window(71, resetIn: 6 * day)),
+      ], overage: nil)
+  }
+
+  private static func makeUsageStore(_ provider: StubHarnessUsageProvider) -> HarnessUsageStore {
     provider.outcomes.set([
       .codex: .loaded(
         pools: [
@@ -167,17 +173,10 @@ final class HarnessModelFetchScene {
             id: HarnessQuotaPool.codexBasePoolId, label: nil,
             fiveHour: window(31, resetIn: 2 * hour), weekly: window(54, resetIn: 3 * day))
         ], overage: nil),
-      .agy: .loaded(
-        pools: [
-          HarnessQuotaPool(
-            id: "gemini", label: "Gemini Models",
-            fiveHour: window(14, resetIn: 20 * minute), weekly: window(38, resetIn: 2 * day)),
-          HarnessQuotaPool(
-            id: "claude-gpt", label: "Claude & GPT",
-            fiveHour: window(62, resetIn: 2.5 * hour), weekly: window(71, resetIn: 6 * day)),
-        ], overage: nil),
+      .agy: agyQuota(claudeFiveHour: window(62, resetIn: 2.5 * hour)),
     ])
     let store = HarnessUsageStore(provider: provider)
+    store.agyAdapterCommandProvider = { provider.agyAdapter(for: $0) }
     store.now = { DesignSceneFixtures.designOpenedAt }
     let task = store.refresh(kinds: [.codex, .agy], force: true)
     HarnessEngineTestSupport.awaitMainVoid { await task.value }

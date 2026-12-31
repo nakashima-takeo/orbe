@@ -3,9 +3,14 @@ import Observation
 @MainActor
 @Observable
 final class HarnessEffortCatalog {
+  private struct Fetch {
+    let startedAt: ContinuousClock.Instant
+    let source: HarnessProbeSource?
+  }
+
   private(set) var candidates: [HarnessAgentKind: [String: HarnessEffortCandidates]]
   private var openingEfforts: [HarnessAgentKind: String] = [:]
-  @ObservationIgnored private var fetchStarts: [HarnessAgentKind: ContinuousClock.Instant] = [:]
+  @ObservationIgnored private var lastFetches: [HarnessAgentKind: Fetch] = [:]
   @ObservationIgnored private let store: HarnessConversationStore?
 
   init(store: HarnessConversationStore? = nil) {
@@ -17,8 +22,16 @@ final class HarnessEffortCatalog {
     candidates[kind]?[model]
   }
 
-  func hasFetchedCandidates(for kind: HarnessAgentKind) -> Bool {
-    candidates[kind]?.values.contains(where: \.isFetched) ?? false
+  func fetchedCandidates(for source: HarnessProbeSource) -> [String: HarnessEffortCandidates] {
+    guard hasSameTargetAsLastFetch(source, of: source.kind) else { return [:] }
+    return candidates[source.kind]?.filter(\.value.isFetched) ?? [:]
+  }
+
+  private func hasSameTargetAsLastFetch(
+    _ source: HarnessProbeSource?, of kind: HarnessAgentKind
+  ) -> Bool {
+    guard let source, let fetched = lastFetches[kind]?.source else { return true }
+    return source.hasSameTarget(as: fetched)
   }
 
   func openingEffort(for kind: HarnessAgentKind) -> String? {
@@ -33,14 +46,15 @@ final class HarnessEffortCatalog {
     switch observation {
     case .opened(let kind, let effort):
       openingEfforts[kind] = effort
-    case .reported(let kind, let model, let effort, let connectedAt):
+    case .reported(let kind, let model, let effort, let connectedAt, let source):
       guard HarnessIdentifier.isValidModelName(model) else { return }
       let reported = effort?.selectableOptions(for: kind) ?? []
       let known =
         candidates[kind]?[model] ?? HarnessEffortCandidates(options: [], recommended: nil)
-      let isOlderThanFetch = fetchStarts[kind].map { connectedAt < $0 } ?? false
+      let isOlderThanFetch = lastFetches[kind].map { connectedAt < $0.startedAt } ?? false
+      let updatesFetched = !isOlderThanFetch && hasSameTargetAsLastFetch(source, of: kind)
       let options =
-        known.isFetched && isOlderThanFetch
+        known.isFetched && !updatesFetched
         ? known.options.fillingDetails(from: reported) : reported
       let updated = HarnessEffortCandidates(
         options: options, recommended: known.recommended, isFetched: known.isFetched)
@@ -48,19 +62,21 @@ final class HarnessEffortCatalog {
     }
   }
 
+  @discardableResult
   func recordFetched(
     _ fetched: [String: HarnessEffortCandidates], for kind: HarnessAgentKind,
-    startedAt: ContinuousClock.Instant
-  ) {
-    fetchStarts[kind] = startedAt
-    var updates = unfetchedCandidates(of: kind)
+    startedAt: ContinuousClock.Instant, source: HarnessProbeSource? = nil
+  ) -> [String: HarnessEffortCandidates] {
+    lastFetches[kind] = Fetch(startedAt: startedAt, source: source)
+    var confirmed: [String: HarnessEffortCandidates] = [:]
     for (model, latest) in fetched {
       let known = candidates[kind]?[model]?.options ?? []
-      updates[model] = HarnessEffortCandidates(
+      confirmed[model] = HarnessEffortCandidates(
         options: latest.options.fillingDetails(from: known), recommended: latest.recommended,
         isFetched: true)
     }
-    save(updates, for: kind)
+    save(unfetchedCandidates(of: kind).merging(confirmed) { $1 }, for: kind)
+    return confirmed
   }
 
   func markUnfetched(for kind: HarnessAgentKind) {

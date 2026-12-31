@@ -66,6 +66,23 @@ extension HarnessModelProbeStoreTests {
       candidates(["low", "high"], details: ["low": "速い"]))
   }
 
+  func testConversationOnAnotherCommandOnlyAddsMissingDetailsToFetchedEfforts() {
+    let catalog = HarnessEffortCatalog()
+    catalog.recordFetched(
+      ["a": candidates(["low", "max"])], for: .agy, startedAt: .now,
+      source: .init(kind: .agy, customAdapterCommand: "a acp"))
+    let effort = reported([("low", "速い"), ("high", nil)])
+    for (command, values) in [("b acp", ["low", "max"]), ("a acp", ["low", "high"])] {
+      catalog.record(
+        .reported(
+          kind: .agy, model: "a", effort: effort, connectedAt: .now,
+          source: .init(kind: .agy, customAdapterCommand: command)))
+      XCTAssertEqual(
+        catalog.candidates(for: .agy, model: "a"), candidates(values, details: ["low": "速い"]),
+        command)
+    }
+  }
+
   func testOnlyTheModelsInTheLatestFetchStayFetchedUntilTheAdapterIsReplaced() {
     let runtime = openRuntime()
     defer { runtime.finalizeForTermination() }
@@ -110,12 +127,12 @@ extension HarnessModelProbeStoreTests {
     }
     let models = try XCTUnwrap(hub.modelChoice())
     let latest = candidates(["low", "ultra"], recommended: "ultra")
+    let other = HarnessModelChoice(
+      configId: "model", currentValue: "other",
+      options: [HarnessACPSelectOption(value: "other", name: "other")])
     provider.outcomes.set([
       .claude: .fetched(
-        choice: HarnessModelChoice(
-          configId: "model", currentValue: "other",
-          options: [HarnessACPSelectOption(value: "other", name: "other")]),
-        origin: .acp, efforts: [HarnessEffortTestCase.small: latest])
+        choice: other, origin: .acp, efforts: [HarnessEffortTestCase.small: latest])
     ])
 
     catalog.recordFetched(
@@ -129,7 +146,8 @@ extension HarnessModelProbeStoreTests {
     let result = try HarnessEngineTestSupport.awaitMain {
       await runtime.modelProbeStore.fetchModels(for: .claude, condition: .always)
     }
-    XCTAssertEqual(result, .preservedAuthoritative)
+    XCTAssertEqual(
+      result, .fetched(other, efforts: [HarnessEffortTestCase.small: latest]))
     XCTAssertEqual(provider.calls.get().count, 1)
     XCTAssertEqual(runtime.hubRegistry.cachedModelChoice(for: .claude), models)
 
@@ -138,6 +156,57 @@ extension HarnessModelProbeStoreTests {
     XCTAssertEqual(
       catalog.candidates(for: .claude, model: HarnessEffortTestCase.small), latest,
       "取得より前から動いている会話の報告では戻らない")
+  }
+
+  func testEffortRecheckUsesTheCallingWorkspaceAfterAnotherProbeFinishes() throws {
+    let runtime = openRuntime()
+    defer { runtime.finalizeForTermination() }
+    let workspace = UUID()
+    runtime.effectiveSettingsForWorkspace = { id in
+      var settings = SettingsLayer()
+      settings[SettingKeys.harnessAdapterCommandAgy] = id == workspace ? "a acp" : "b acp"
+      return EffectiveSettings(settings)
+    }
+    let model = "gemini-3-pro"
+    let choice = HarnessModelChoice(
+      configId: "model", currentValue: "", options: [.init(value: model, name: model)])
+    let probe = try XCTUnwrap(runtime.hubRegistry.agentModelOptionsProbe)
+    func fetch(_ id: UUID, efforts: [String]) throws -> HarnessModelProbeResult {
+      provider.outcomes.set([
+        .agy: .fetched(
+          choice: choice, origin: .cliModels,
+          efforts: [model: candidates(efforts, isFetched: false)])
+      ])
+      let response = try XCTUnwrap(
+        HarnessEngineTestSupport.awaitMain { await probe(.agy, .always, id) })
+      return response.validated(for: runtime.probeSource(for: .agy, workspaceId: id))
+    }
+    let policy = HarnessFallbackFixtures.policy(sources: [.agy: .custom(command: "a acp")])
+    let request = HarnessJobLaunchRequest(
+      explicitKind: .agy, explicitModel: model, explicitEffort: "max", globalChain: [],
+      fallbackKind: .agy, fallbackModel: nil, lastManualModel: nil, policy: policy)
+    func resolve(_ result: HarnessModelProbeResult?) -> HarnessJobLaunchResolution {
+      HarnessFallbackResolver.resolveJobLaunch(
+        request, modelOptions: { _ in HarnessFallbackFixtures.cachedOptions([model]) },
+        effortCandidates: { runtime.effortCatalog.candidates(for: $0, model: $1) },
+        probe: result)
+    }
+    let other = UUID()
+    _ = try fetch(other, efforts: ["low"])
+    XCTAssertEqual(resolve(nil), .needsModelProbe(kind: .agy, condition: .always))
+    let confirmed = try fetch(workspace, efforts: ["low", "max"])
+    let later = try fetch(other, efforts: ["low"])
+    XCTAssertEqual(provider.calls.get().map(\.command), ["b acp", "a acp", "b acp"])
+    XCTAssertEqual(
+      runtime.effortCatalog.candidates(for: .agy, model: model)?.options.map(\.value), ["low"])
+    guard case .launch(let target) = resolve(confirmed) else {
+      return XCTFail("再取得で確認した effort の起動が拒否されました。")
+    }
+    XCTAssertEqual(target.effort?.effort, "max")
+    XCTAssertEqual(
+      resolve(later),
+      .explicitEffortUnavailable(
+        HarnessUnavailableEffort(kind: .agy, model: model, effort: "max", selectable: ["low"])))
   }
 
   func testCLISettingIsReadOnlyWhereTheCLIMayBeLaunched() throws {

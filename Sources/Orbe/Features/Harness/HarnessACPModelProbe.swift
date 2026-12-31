@@ -19,15 +19,13 @@ final class HarnessStandaloneModelProbeProvider: HarnessModelProbeProvider, @unc
     self.timeout = timeout
   }
 
-  func fetchModels(
-    for kind: HarnessAgentKind,
-    customAdapterCommand: String?
-  ) async -> HarnessModelProbeOutcome {
-    switch kind {
+  func fetchModels(from source: HarnessProbeSource) async -> HarnessModelProbeOutcome {
+    switch source.kind {
     case .claude, .codex:
-      await probeSessionOptions(kind: kind, customAdapterCommand: customAdapterCommand)
+      await probeSessionOptions(
+        kind: source.kind, customAdapterCommand: source.customAdapterCommand)
     case .agy:
-      await runAgyModels()
+      await runAgyModels(source.agyModels)
     }
   }
 
@@ -134,13 +132,21 @@ final class HarnessStandaloneModelProbeProvider: HarnessModelProbeProvider, @unc
     }
   }
 
-  private func runAgyModels() async -> HarnessModelProbeOutcome {
-    let run = await HarnessAgyCommand.run(
-      arguments: ["models"], baseEnvironment: adapterResolver.baseEnvironment,
-      pathProvider: pathProvider, timeout: timeout, stoppers: stoppers)
-    switch run {
-    case .notFound:
+  private func runAgyModels(
+    _ resolution: AgySubcommandResolution?
+  ) async -> HarnessModelProbeOutcome {
+    let command: HarnessAdapterCommand
+    switch resolution {
+    case .command(let resolved):
+      command = resolved
+    case .unsupportedCustomCommand:
+      return .unavailable(HarnessMessages.modelProbeUnsupported)
+    case .failed(let error):
+      return .unavailable(error.errorDescription ?? HarnessMessages.modelProbeUnavailable)
+    case nil:
       return .unavailable(HarnessMessages.modelProbeUnavailable)
+    }
+    switch await HarnessAgyCommand.run(command: command, timeout: timeout, stoppers: stoppers) {
     case .cancelled:
       return .failed(HarnessMessages.modelProbeTimedOut)
     case .finished(let outcome):
@@ -172,9 +178,12 @@ final class HarnessStandaloneModelProbeProvider: HarnessModelProbeProvider, @unc
 
 extension HarnessAdapterStatus {
   var answersModelProbe: Bool {
-    switch kind {
-    case .claude, .codex: isAvailable
-    case .agy: if case .shellPATH? = activeSource { true } else { false }
+    guard kind == .agy else { return isAvailable }
+    return switch resolution {
+    case .launchable(.shellPATH), .launchable(.managed), .installing: true
+    case .launchable(.custom(let command)):
+      HarnessAdapterResolver.agySubcommandPrefix(from: command) != nil
+    case .failed: false
     }
   }
 }

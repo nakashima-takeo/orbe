@@ -91,6 +91,7 @@ extension HarnessSession {
         activityStartedAt = nil
         return
       }
+      budget.handoffTokenAtLastPrompt = lastHandoffToken
       let closeTools: Bool
       if case .completed = result { closeTools = false } else { closeTools = true }
       emitEffect(transcript.endTurn(closeRunningTools: closeTools), emitsLiveProgress: false)
@@ -113,12 +114,12 @@ extension HarnessSession {
       let handling = await host.handleTurnQuotaExceeded(self, failure: failure, budget: budget)
       if closeTurnStoppedDuringAutoFallback(turnState, host: host) { return }
       switch handling {
-      case .continueTurn(let next):
+      case .continueTurn:
         guard let continued = continuedTurnState(budget) else {
           finishTurn(result, host: host)
           return
         }
-        continuation = next
+        continuation = .switched
         turnState = continued
         turn = continued
         host.onSessionStateChanged(self)
@@ -166,7 +167,7 @@ extension HarnessSession {
     }
     let token = connectionToken
     let prompt = HarnessMessages.turnPrompt(
-      budget, continuation: continuation, cliCommands: cliCommands)
+      budget, continuation: continuation, handoffToken: lastHandoffToken, cliCommands: cliCommands)
     do {
       let stopReason = try await conn.prompt(prompt)
       let reported = conn.reportedConfig()

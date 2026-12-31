@@ -1,6 +1,11 @@
 import Foundation
 import Observation
 
+enum HarnessAdapterInvalidationScope: Equatable, Sendable {
+  case all
+  case workspace(UUID, affectsFront: Bool)
+}
+
 @MainActor
 @Observable
 final class HarnessUsageStore {
@@ -9,10 +14,18 @@ final class HarnessUsageStore {
     case standalone(customAdapterCommand: String?)
   }
 
+  typealias RefreshTask = Task<HarnessCLIQuota?, Never>
+
+  struct RefreshKey: Hashable {
+    let kind: HarnessAgentKind
+    let agyCommand: String?
+  }
+
   struct RunningRefresh {
     let serial: UInt64
-    let task: Task<Void, Never>
-    var isManual = false
+    let agyAdapterCommand: HarnessAdapterCommand?
+    let task: RefreshTask
+    var isManual: Bool
   }
 
   private(set) var quotasByKind: [HarnessAgentKind: HarnessCLIQuota]
@@ -20,6 +33,8 @@ final class HarnessUsageStore {
 
   @ObservationIgnored
   var customAdapterCommandProvider: @MainActor (HarnessAgentKind) -> String? = { _ in nil }
+  @ObservationIgnored
+  var agyAdapterCommandProvider: @MainActor (String?) -> HarnessAdapterCommand? = { _ in nil }
   @ObservationIgnored
   var liveQuotaConnection: @MainActor (HarnessAgentKind) -> HarnessACPConnection? = { _ in nil }
   @ObservationIgnored
@@ -32,20 +47,22 @@ final class HarnessUsageStore {
 
   @ObservationIgnored let configuration: Configuration
   @ObservationIgnored let provider: any HarnessUsageProvider
-  @ObservationIgnored var currentRefresh: [HarnessAgentKind: RunningRefresh] = [:]
-  @ObservationIgnored var inFlight: [UInt64: Task<Void, Never>] = [:]
+  var currentRefresh: [RefreshKey: RunningRefresh] = [:]
+  @ObservationIgnored var inFlight: [UInt64: RefreshTask] = [:]
   @ObservationIgnored private var nextSerial: UInt64 = 0
   @ObservationIgnored private var activeProbeCounts: [HarnessAgentKind: Int] = [:]
-  @ObservationIgnored var schedule: Schedule
-  @ObservationIgnored private var configGeneration: [HarnessAgentKind: UInt64] = [:]
-  @ObservationIgnored private var latestAgyVerification: (serial: UInt64, succeeded: Bool?)?
-  @ObservationIgnored var onPolicyChange: (@MainActor (HarnessAgentKind, Bool) -> Void)?
+  @ObservationIgnored var schedules: [HarnessAgentKind: Schedule] = [:]
+  @ObservationIgnored private var globalConfigGeneration: [HarnessAgentKind: UInt64] = [:]
+  @ObservationIgnored private var workspaceConfigGeneration: [HarnessAgentKind: [UUID: UInt64]] =
+    [:]
+  @ObservationIgnored var agyUsageByCommand: [String?: AgyUsage] = [:]
+  @ObservationIgnored var latestAgyVerification: [AgyVerificationKey: AgyVerification] = [:]
+  @ObservationIgnored var onPolicyChange: (@MainActor (RefreshKey, Bool) -> Void)?
   @ObservationIgnored private var changeObservers: [UUID: (HarnessAgentKind) -> Void] = [:]
 
   init(provider: any HarnessUsageProvider, configuration: Configuration = .default) {
     self.provider = provider
     self.configuration = configuration
-    self.schedule = Schedule(configuration: configuration)
     var initial: [HarnessAgentKind: HarnessCLIQuota] = [:]
     for kind in HarnessAgentKind.allCases {
       initial[kind] = .idle(kind)
@@ -59,6 +76,10 @@ final class HarnessUsageStore {
 
   var isAnyRefreshing: Bool {
     quotasByKind.values.contains(where: \.isRefreshing)
+  }
+
+  var canRefreshManually: Bool {
+    !isTerminating && currentRefresh.isEmpty
   }
 
   var hasActiveProbes: Bool {
@@ -98,36 +119,6 @@ final class HarnessUsageStore {
     }
   }
 
-  func verifyAgyQuotaExhaustion(forModel modelId: String?) async
-    -> HarnessAgyExhaustionVerification
-  {
-    guard !isTerminating, !isAdapterMutating(.agy) else { return .inconclusive }
-    let generation = configGeneration[.agy, default: 0]
-    var running = beginAgyVerification()
-    while true {
-      do {
-        try await HarnessTaskWait.value(of: running.task)
-      } catch {
-        return .inconclusive
-      }
-      guard !isTerminating, !Task.isCancelled, configGeneration[.agy, default: 0] == generation,
-        let latest = latestAgyVerification
-      else { return .inconclusive }
-      if latest.serial == running.serial || latest.succeeded != nil { break }
-      guard let newer = currentRefresh[.agy], newer.serial == latest.serial else {
-        return .inconclusive
-      }
-      running = newer
-    }
-    guard latestAgyVerification?.succeeded == true else { return .inconclusive }
-    let quota = quota(for: .agy)
-    guard quota.state == .loaded else { return .inconclusive }
-    let summary = quota.exhaustionSummary(
-      forModel: modelId, hints: modelHintsProvider(), at: now())
-    guard summary.isExhausted else { return .notExhausted }
-    return .exhausted(poolId: summary.exhaustedPools.first?.id, resetsAt: summary.recoveryAt)
-  }
-
   @discardableResult
   func refresh(
     kinds: [HarnessAgentKind] = HarnessAgentKind.allCases,
@@ -135,33 +126,25 @@ final class HarnessUsageStore {
     isManual: Bool = false,
     customAdapterCommands: [HarnessAgentKind: String?] = [:]
   ) -> Task<Void, Never> {
-    let policy: RefreshPolicy = force ? .forced : .staleAuto
     let tasks = kinds.compactMap {
       enqueueRefresh(
-        kind: $0, policy: policy, isManual: isManual,
+        kind: $0, policy: force ? .forced : .staleAuto, isManual: isManual,
         customAdapterCommand: customAdapterCommands[$0])
     }
-    return Task { @MainActor in
-      for task in tasks {
-        await task.value
-      }
-    }
+    return waitForAll(tasks)
   }
 
   @discardableResult
   func refreshIfStale(
-    kinds: [HarnessAgentKind] = HarnessAgentKind.allCases,
-    customAdapterCommands: [HarnessAgentKind: String?] = [:]
+    kinds: [HarnessAgentKind] = HarnessAgentKind.allCases
   ) -> Task<Void, Never>? {
-    let tasks = kinds.compactMap {
-      enqueueRefresh(
-        kind: $0, policy: .staleAuto, customAdapterCommand: customAdapterCommands[$0])
-    }
-    guard !tasks.isEmpty else { return nil }
-    return Task { @MainActor in
-      for task in tasks {
-        await task.value
-      }
+    let tasks = kinds.compactMap { enqueueRefresh(kind: $0, policy: .staleAuto) }
+    return tasks.isEmpty ? nil : waitForAll(tasks)
+  }
+
+  private func waitForAll(_ tasks: [RefreshTask]) -> Task<Void, Never> {
+    Task { @MainActor in
+      for task in tasks { _ = await task.value }
     }
   }
 
@@ -171,16 +154,21 @@ final class HarnessUsageStore {
     policy: RefreshPolicy,
     isManual: Bool = false,
     customAdapterCommand: String?? = nil
-  ) -> Task<Void, Never>? {
+  ) -> RefreshTask? {
     guard !isTerminating, !isManual || !Task.isCancelled else { return nil }
-    if let running = currentRefresh[kind] {
-      if isManual { currentRefresh[kind]?.isManual = true }
+    let command = customAdapterCommand ?? customAdapterCommandProvider(kind)
+    let key = RefreshKey(kind: kind, agyCommand: kind == .agy ? command : nil)
+    let agyAdapterCommand = kind == .agy ? agyAdapterCommandProvider(command) : nil
+    if let running = currentRefresh[key],
+      running.agyAdapterCommand.hasSameTarget(as: agyAdapterCommand)
+    {
+      if isManual { currentRefresh[key]?.isManual = true }
       return running.task
     }
-    let shouldRefresh = shouldAttempt(kind: kind, policy: policy)
-    let connection = shouldRefresh ? liveQuotaConnection(kind) : nil
+    let shouldRefresh = shouldAttempt(key, policy: policy)
+    let connection = shouldRefresh && kind != .agy ? liveQuotaConnection(kind) : nil
     guard shouldRefresh, connection != nil || kind == .claude || !isAdapterMutating(kind) else {
-      if isManual { onPolicyChange?(kind, true) }
+      if isManual { onPolicyChange?(key, true) }
       return nil
     }
     let route: Route
@@ -192,26 +180,20 @@ final class HarnessUsageStore {
         settleDisconnectedClaude(isManual: isManual)
         return nil
       }
-      route = .standalone(
-        customAdapterCommand: customAdapterCommand ?? customAdapterCommandProvider(kind))
+      route = .standalone(customAdapterCommand: command)
       beginProbe(kind)
     }
-    beginRefreshing(kind, isManual: isManual)
-    schedule.recordAttempt(kind, at: monotonicNow())
-    nextSerial &+= 1
-    let serial = nextSerial
-    let task = Task { @MainActor [weak self] in
-      guard let self else { return }
-      await self.run(route: route, kind: kind, policy: policy, serial: serial)
+    let superseded = currentRefresh[key]
+    superseded?.task.cancel()
+    let serial = beginRefreshing(kind, isManual: isManual)
+    let task = RefreshTask { @MainActor [weak self] in
+      await self?.run(route: route, key: key, policy: policy, serial: serial)
     }
-    currentRefresh[kind] = RunningRefresh(serial: serial, task: task, isManual: isManual)
+    currentRefresh[key] = RunningRefresh(
+      serial: serial, agyAdapterCommand: agyAdapterCommand, task: task,
+      isManual: isManual || superseded?.isManual == true)
     inFlight[serial] = task
     return task
-  }
-
-  private func shouldAttempt(kind: HarnessAgentKind, policy: RefreshPolicy) -> Bool {
-    schedule.shouldAttempt(
-      kind: kind, policy: policy, quota: quota(for: kind), uptime: monotonicNow(), now: now())
   }
 
   private func settleDisconnectedClaude(isManual: Bool) {
@@ -230,52 +212,22 @@ final class HarnessUsageStore {
       isRefreshing: false, isManual: isManual)
   }
 
-  private func beginAgyVerification() -> RunningRefresh {
-    if let running = currentRefresh.removeValue(forKey: .agy) {
-      running.task.cancel()
-      finishRefreshing(.agy)
-    }
-    let customAdapterCommand = customAdapterCommandProvider(.agy)
-    beginProbe(.agy)
-    beginRefreshing(.agy)
-    schedule.recordAttempt(.agy, at: monotonicNow())
-    nextSerial &+= 1
-    let serial = nextSerial
-    latestAgyVerification = (serial, nil)
-    let task = Task { @MainActor [weak self] in
-      guard let self else { return }
-      await self.runAgyVerification(serial: serial, customAdapterCommand: customAdapterCommand)
-    }
-    let running = RunningRefresh(serial: serial, task: task)
-    currentRefresh[.agy] = running
-    inFlight[serial] = task
-    return running
-  }
-
-  private func runAgyVerification(serial: UInt64, customAdapterCommand: String?) async {
-    defer {
-      inFlight[serial] = nil
-      if currentRefresh[.agy]?.serial == serial {
-        currentRefresh[.agy] = nil
-        if !isTerminating { finishRefreshing(.agy) }
-      }
-    }
-    let succeeded = await runStandalone(kind: .agy, customAdapterCommand: customAdapterCommand)
-    if latestAgyVerification?.serial == serial {
-      latestAgyVerification = (serial, succeeded)
-    }
-  }
-
-  private func beginRefreshing(_ kind: HarnessAgentKind, isManual: Bool = false) {
+  func beginRefreshing(_ kind: HarnessAgentKind, isManual: Bool = false) -> UInt64 {
     let current = quota(for: kind)
     let state: HarnessQuotaLoadState =
       current.state == .idle || current.state == .unavailable ? .loading : current.state
     store(
       current, state: state, pools: current.pools, updatedAt: current.updatedAt,
       overage: current.overage, isRefreshing: true, isManual: isManual)
+    schedules[kind, default: Schedule()].attempted = monotonicNow()
+    nextSerial &+= 1
+    return nextSerial
   }
 
-  func finishRefreshing(_ kind: HarnessAgentKind) {
+  func finishRefreshingIfIdle(_ kind: HarnessAgentKind) {
+    guard !isTerminating, !currentRefresh.keys.contains(where: { $0.kind == kind }),
+      kind != .agy || !latestAgyVerification.values.contains(where: { inFlight[$0.serial] != nil })
+    else { return }
     let current = quota(for: kind)
     let state: HarnessQuotaLoadState = current.state == .loading ? .idle : current.state
     store(
@@ -312,9 +264,9 @@ final class HarnessUsageStore {
     )
     if next != current { quotasByKind[current.kind] = next }
     let changed = state != current.state || pools != current.pools || overage != current.overage
-    let beganRefreshing = !current.isRefreshing && next.isRefreshing
-    if isManual ? !beganRefreshing : changed {
-      onPolicyChange?(current.kind, isManual)
+    let startsRefresh = isRefreshing == true
+    if current.kind != .agy, isManual ? !startsRefresh : changed {
+      onPolicyChange?(RefreshKey(kind: current.kind, agyCommand: nil), isManual)
     }
     if changed {
       for handler in Array(changeObservers.values) { handler(current.kind) }
@@ -323,24 +275,49 @@ final class HarnessUsageStore {
 }
 
 extension HarnessUsageStore {
-  func invalidateAdapterConfiguration(for kind: HarnessAgentKind) {
-    configGeneration[kind, default: 0] &+= 1
-    schedule.reset(kind)
-    if let running = currentRefresh.removeValue(forKey: kind) {
-      running.task.cancel()
-      finishRefreshing(kind)
+  func probeSource(
+    for kind: HarnessAgentKind, workspaceId: UUID?, customAdapterCommand: String?
+  ) -> HarnessProbeSource {
+    HarnessProbeSource(
+      kind: kind, workspaceId: workspaceId, customAdapterCommand: customAdapterCommand,
+      globalGeneration: globalConfigGeneration[kind, default: 0],
+      workspaceGeneration: workspaceId.flatMap { workspaceConfigGeneration[kind]?[$0] } ?? 0)
+  }
+
+  func invalidateAdapterConfiguration(
+    for kind: HarnessAgentKind, scope: HarnessAdapterInvalidationScope = .all
+  ) {
+    switch scope {
+    case .all:
+      globalConfigGeneration[kind, default: 0] &+= 1
+      if kind == .agy { cancelAgyVerifications(matchingWorkspace: nil) }
+    case .workspace(let id, let affectsFront):
+      workspaceConfigGeneration[kind, default: [:]][id, default: 0] &+= 1
+      if kind == .agy { cancelAgyVerifications(matchingWorkspace: id) }
+      guard affectsFront else { return }
     }
+    schedules[kind] = nil
+    cancelRefreshes(for: kind)
     guard !isTerminating, !isAdapterMutating(kind) else { return }
     refresh(kinds: [kind], force: true)
+  }
+
+  private func cancelRefreshes(for kind: HarnessAgentKind) {
+    for (key, running) in currentRefresh where key.kind == kind {
+      currentRefresh[key] = nil
+      running.task.cancel()
+    }
+    finishRefreshingIfIdle(kind)
   }
 
   func markTerminating() {
     guard !isTerminating else { return }
     isTerminating = true
     for kind in HarnessAgentKind.allCases {
-      configGeneration[kind, default: 0] &+= 1
+      globalConfigGeneration[kind, default: 0] &+= 1
     }
     currentRefresh.removeAll()
+    latestAgyVerification.removeAll()
     for task in inFlight.values {
       task.cancel()
     }
@@ -349,7 +326,7 @@ extension HarnessUsageStore {
   func cancelAllAndWait() async {
     markTerminating()
     for task in Array(inFlight.values) {
-      await task.value
+      _ = await task.value
     }
   }
 
@@ -369,10 +346,7 @@ extension HarnessUsageStore {
   }
 
   func forceLiveRefreshAfterRuntimeRejection(_ kind: HarnessAgentKind) {
-    if let running = currentRefresh.removeValue(forKey: kind) {
-      running.task.cancel()
-      finishRefreshing(kind)
-    }
+    cancelRefreshes(for: kind)
     enqueueRefresh(kind: kind, policy: .liveOnly(cooldown: 0))
   }
 }

@@ -87,8 +87,8 @@ extension HarnessHub {
     }
   }
 
-  func sendEffortBeforeTurn(_ session: HarnessSession) async {
-    guard session.effortAwaitsNextTurn, let conn = session.connection else { return }
+  func sendEffortBeforeTurn(_ session: HarnessSession) async -> Bool {
+    guard session.effortAwaitsNextTurn, let conn = session.connection else { return false }
     let outcome = await changeConfig(.effort, of: session, on: conn) {
       if let effort = session.pendingEffort {
         try await conn.sendEffortAcceptingRejection(effort)
@@ -98,6 +98,7 @@ extension HarnessHub {
       session.setDesiredEffort(session.desiredEffort, awaitingNextTurn: false)
     }
     onSessionStateChanged(session)
+    return true
   }
 
   func recordReportedEffort(of session: HarnessSession) {
@@ -106,7 +107,8 @@ extension HarnessHub {
     guard let model = reported.model else { return }
     onEffortObserved?(
       .reported(
-        kind: session.kind, model: model, effort: reported.effort, connectedAt: conn.startedAt))
+        kind: session.kind, model: model, effort: reported.effort, connectedAt: conn.startedAt,
+        source: probeSourceProvider?(session.kind)))
   }
 
   func recordOpeningEffort(of session: HarnessSession) {

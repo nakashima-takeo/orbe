@@ -218,6 +218,10 @@ struct HarnessCLIQuota: Equatable, Sendable, Identifiable {
     HarnessCLIQuota(kind: kind, state: .idle, pools: [], updatedAt: nil, isRefreshing: false)
   }
 
+  static func unavailable(_ kind: HarnessAgentKind) -> HarnessCLIQuota {
+    HarnessCLIQuota(kind: kind, state: .unavailable, pools: [], updatedAt: nil, isRefreshing: false)
+  }
+
   func activePools(at now: Date) -> [HarnessQuotaPool] {
     pools.compactMap { $0.pruningExpired(at: now) }
   }

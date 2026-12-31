@@ -26,44 +26,19 @@ extension HarnessUsageStore {
   }
 
   struct Schedule {
-    let configuration: Configuration
-    private var confirmed: [HarnessAgentKind: TimeInterval] = [:]
-    private var failed: [HarnessAgentKind: TimeInterval] = [:]
-    private var updated: [HarnessAgentKind: TimeInterval] = [:]
-    private var attempted: [HarnessAgentKind: TimeInterval] = [:]
+    private var confirmed: TimeInterval?
+    var failed: TimeInterval?
+    var updated: TimeInterval?
+    var attempted: TimeInterval?
 
-    init(configuration: Configuration) {
-      self.configuration = configuration
-    }
-
-    mutating func reset(_ kind: HarnessAgentKind) {
-      confirmed[kind] = nil
-      failed[kind] = nil
-      updated[kind] = nil
-      attempted[kind] = nil
-    }
-
-    mutating func recordAttempt(_ kind: HarnessAgentKind, at uptime: TimeInterval) {
-      attempted[kind] = uptime
-    }
-
-    mutating func recordConfirmed(_ kind: HarnessAgentKind, updated: Bool, at uptime: TimeInterval)
-    {
-      confirmed[kind] = uptime
-      failed[kind] = nil
-      if updated { self.updated[kind] = uptime }
-    }
-
-    mutating func recordUpdated(_ kind: HarnessAgentKind, at uptime: TimeInterval) {
-      updated[kind] = uptime
-    }
-
-    mutating func recordFailed(_ kind: HarnessAgentKind, at uptime: TimeInterval) {
-      failed[kind] = uptime
+    mutating func recordConfirmed(updated: Bool, at uptime: TimeInterval) {
+      confirmed = uptime
+      failed = nil
+      if updated { self.updated = uptime }
     }
 
     func shouldAttempt(
-      kind: HarnessAgentKind,
+      configuration: Configuration,
       policy: RefreshPolicy,
       quota: HarnessCLIQuota,
       uptime: TimeInterval,
@@ -77,20 +52,68 @@ extension HarnessUsageStore {
       case .forced:
         return true
       case .staleAuto:
-        if let failedAt = failed[kind], failedAt >= (confirmed[kind] ?? -.infinity) {
+        if let failedAt = failed {
           return !within(failedAt, configuration.failedRetryCooldown)
         }
-        guard within(confirmed[kind], configuration.autoRefreshTTL) else { return true }
+        guard within(confirmed, configuration.autoRefreshTTL) else { return true }
         return quota.state == .loaded && !isFreshLoaded
       case .liveOnly(let cooldown):
-        if within(failed[kind], cooldown) || within(attempted[kind], cooldown) { return false }
+        if within(failed, cooldown) || within(attempted, cooldown) { return false }
         let isSettled = quota.state != .loaded || isFreshLoaded
-        if isSettled && within(confirmed[kind], cooldown) { return false }
-        return !(isFreshLoaded && within(updated[kind], cooldown))
+        if isSettled && within(confirmed, cooldown) { return false }
+        return !(isFreshLoaded && within(updated, cooldown))
       case .standaloneCooldowned(let cooldown):
-        return !within(updated[kind], cooldown) && !within(attempted[kind], cooldown)
+        return !within(updated, cooldown) && !within(attempted, cooldown)
       }
     }
+  }
+
+  struct AgyUsage {
+    let adapterCommand: HarnessAdapterCommand?
+    var confirmed: HarnessCLIQuota?
+    var schedule = Schedule()
+  }
+
+  func agyUsage(for customAdapterCommand: String?) -> AgyUsage? {
+    guard let usage = agyUsageByCommand[customAdapterCommand],
+      usage.adapterCommand.hasSameTarget(as: agyAdapterCommandProvider(customAdapterCommand))
+    else { return nil }
+    return usage
+  }
+
+  func launchQuotas(agyCommand: String?) -> [HarnessAgentKind: HarnessCLIQuota] {
+    var quotas = quotasByKind
+    quotas[.agy] = agyUsage(for: agyCommand)?.confirmed
+    return quotas
+  }
+
+  func updateAgyUsage(
+    for key: RefreshKey, adapterCommand: HarnessAdapterCommand?, _ update: (inout AgyUsage) -> Void
+  ) {
+    var usage = AgyUsage(adapterCommand: adapterCommand)
+    if let known = agyUsageByCommand[key.agyCommand],
+      known.adapterCommand.hasSameTarget(as: adapterCommand)
+    {
+      usage = known
+    }
+    update(&usage)
+    agyUsageByCommand[key.agyCommand] = usage
+  }
+
+  func shouldAttempt(_ key: RefreshKey, policy: RefreshPolicy) -> Bool {
+    let schedule: Schedule
+    let quota: HarnessCLIQuota
+    if key.kind == .agy, policy == .staleAuto {
+      let usage = agyUsage(for: key.agyCommand)
+      schedule = usage?.schedule ?? Schedule()
+      quota = usage?.confirmed ?? .idle(.agy)
+    } else {
+      schedule = schedules[key.kind, default: Schedule()]
+      quota = self.quota(for: key.kind)
+    }
+    return schedule.shouldAttempt(
+      configuration: configuration, policy: policy, quota: quota, uptime: monotonicNow(), now: now()
+    )
   }
 
   static func fetchLiveQuota(

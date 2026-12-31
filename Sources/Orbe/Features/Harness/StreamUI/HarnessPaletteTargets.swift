@@ -38,6 +38,11 @@ struct HarnessModelPaletteTarget {
   var confirmCurrent: HarnessTargetApply<Void, HarnessModelTargetResult> = .sync { .kept }
   var efforts: HarnessDefaultEffortSource?
   var policy = HarnessFallbackPolicyReader()
+  var agyCommand: () -> String? = { nil }
+
+  var launchQuotas: [HarnessAgentKind: HarnessCLIQuota] {
+    usageStore?.launchQuotas(agyCommand: agyCommand()) ?? [:]
+  }
 }
 
 struct HarnessApprovalPolicyTargetState: Equatable, Sendable {

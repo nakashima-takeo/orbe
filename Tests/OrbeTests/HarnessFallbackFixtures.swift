@@ -23,6 +23,12 @@ enum HarnessFallbackFixtures {
       updateState: nil)
   }
 
+  static func cachedOptions(_ values: [String]) -> HarnessModelCatalogResolvedOptions {
+    .init(
+      source: .cached,
+      options: values.map { .init(value: $0, displayName: $0, displayValue: $0) })
+  }
+
   static func window(
     _ percent: Int, resetsIn: TimeInterval? = 3_600, exceeded: Bool = false
   ) -> HarnessQuotaWindow? {
@@ -69,6 +75,14 @@ enum HarnessFallbackFixtures {
       overage: overage)
   }
 
+  static func verifiedAgyExhaustion(
+    _ pool: HarnessQuotaPool, other: [HarnessQuotaPool] = []
+  ) -> HarnessAgyExhaustionVerification {
+    .exhausted(
+      quota: quota(.agy, pools: other + [pool]),
+      summary: HarnessQuotaExhaustionSummary(applicablePools: [pool]))
+  }
+
   static func policy(
     threshold: HarnessFallbackThreshold = .limitOnly,
     overage: HarnessOveragePolicy = .never,
@@ -86,6 +100,32 @@ enum HarnessFallbackFixtures {
           sources.map { ($0, status($0, source: $1)) }, uniquingKeysWith: { $1 })
       },
       modelHints: modelHints, now: now)
+  }
+
+  @MainActor
+  static func agyUsageStore(_ usedPercents: [(command: String, percent: Int)])
+    -> HarnessUsageStore
+  {
+    let provider = StubHarnessUsageProvider()
+    let store = HarnessUsageStore(provider: provider)
+    store.agyAdapterCommandProvider = { provider.agyAdapter(for: $0) }
+    store.now = { now }
+    for (command, percent) in usedPercents {
+      load(agyUsage: percent, of: command, from: provider, into: store)
+    }
+    return store
+  }
+
+  @MainActor
+  static func load(
+    agyUsage percent: Int, of command: String, from provider: StubHarnessUsageProvider,
+    into store: HarnessUsageStore
+  ) {
+    provider.outcomes.set([
+      .agy: .loaded(pools: [pool("gemini", fiveHour: percent, resetsIn: nil)], overage: nil)
+    ])
+    let task = store.refresh(kinds: [.agy], customAdapterCommands: [.agy: command])
+    HarnessEngineTestSupport.awaitMainVoid { await task.value }
   }
 
   static func candidate(_ kind: HarnessAgentKind, _ model: String) -> HarnessFallbackCandidate {

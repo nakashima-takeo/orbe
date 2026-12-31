@@ -94,10 +94,8 @@ struct HarnessProcessRecorder {
 
 struct HarnessACPStartOptions {
   let kind: HarnessAgentKind
-  let executable: String
-  let arguments: [String]
+  let command: HarnessAdapterCommand
   let cwd: String
-  let environment: [String: String]?
   let addedEnvironment: [String: String]
   let systemPrompt: String
   let mcpServers: [HarnessACPMCPServer]
@@ -113,10 +111,8 @@ struct HarnessACPStartOptions {
 
   init(
     kind: HarnessAgentKind,
-    executable: String,
-    arguments: [String] = [],
+    command: HarnessAdapterCommand,
     cwd: String,
-    environment: [String: String]? = nil,
     addedEnvironment: [String: String] = [:],
     systemPrompt: String = "",
     mcpServers: [HarnessACPMCPServer] = [],
@@ -131,10 +127,8 @@ struct HarnessACPStartOptions {
     processRecorder: HarnessProcessRecorder? = nil
   ) {
     self.kind = kind
-    self.executable = executable
-    self.arguments = arguments
+    self.command = command
     self.cwd = cwd
-    self.environment = environment
     self.addedEnvironment = addedEnvironment
     self.systemPrompt = systemPrompt
     self.mcpServers = mcpServers

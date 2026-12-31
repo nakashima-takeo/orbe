@@ -110,10 +110,8 @@ extension HarnessSession {
     let approvalPolicy = host.approvalPolicy
     let options = HarnessACPStartOptions(
       kind: targetKind,
-      executable: command.executable,
-      arguments: command.arguments,
+      command: command,
       cwd: host.cwd,
-      environment: command.environment,
       addedEnvironment: host.originEnvironment,
       systemPrompt: systemPrompt,
       mcpServers: mcp.servers,
@@ -146,6 +144,7 @@ extension HarnessSession {
     let oldServer = mcpServer
     let oldKind = kind
     connectionToken = prepared.token
+    lastHandoffToken = prepared.token
     kind = prepared.kind
     connection = newConn
     mcpServer = prepared.server

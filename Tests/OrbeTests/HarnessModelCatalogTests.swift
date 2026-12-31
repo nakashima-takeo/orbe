@@ -6,6 +6,92 @@ import XCTest
 
 @MainActor
 final class HarnessModelCatalogTests: OrbeTestCase {
+  func testConcurrentACPResponsesKeepTheCallersModelsAndEffortsTogether() throws {
+    let workspace = UUID()
+    let models = StubHarnessModelProbeProvider()
+    let usage = StubHarnessUsageProvider()
+    HarnessModelProbeProviderFactory.makeOverride = { models }
+    HarnessUsageProviderFactory.makeOverride = { usage }
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    let gate = AsyncGate()
+    defer {
+      gate.release()
+      runtime.finalizeForTermination()
+    }
+    let kinds: [HarnessAgentKind] = [.claude, .codex]
+    runtime.effectiveSettingsForWorkspace = { id in
+      var settings = SettingsLayer()
+      for kind in kinds {
+        settings[SettingKeys.harnessAdapterCommand(for: kind)] = id == workspace ? "a" : "b"
+      }
+      settings[SettingKeys.harnessAdapterCommandAgy] = "'"
+      return EffectiveSettings(settings)
+    }
+    func setModels(_ id: String, effort: String) {
+      let result = HarnessModelProbeOutcome.fetched(
+        choice: .init(configId: "model", currentValue: id, options: [.init(value: id, name: id)]),
+        origin: .acp,
+        efforts: [id: .init(options: [.init(value: effort, detail: nil)], recommended: nil)])
+      models.outcomes.set([.claude: result, .codex: result])
+    }
+    usage.gates.set([gate])
+    setModels("x", effort: "low")
+    let request = Task { @MainActor in
+      try await runtime.listModels(
+        .init(cli: nil, refresh: true), workspaceId: workspace, currentHub: nil)
+    }
+    pumpMain(until: { gate.hasEntered && runtime.modelProbeStore.cacheRevision == 2 })
+    setModels("y", effort: "high")
+    for kind in kinds {
+      let other = runtime.probeSource(for: kind, workspaceId: UUID())
+      HarnessEngineTestSupport.awaitMainVoid {
+        _ = await runtime.probeModels(from: other, condition: .always)
+      }
+      XCTAssertEqual(runtime.hubRegistry.cachedModelChoice(for: kind)?.currentValue, "y")
+    }
+    gate.release()
+    let json = try HarnessEngineTestSupport.awaitMain { try await request.value }
+    let root = try XCTUnwrap(HarnessJSONValue.parse(line: Data(json.utf8)))
+    let entries = try XCTUnwrap(root["clis"]?.arrayValue)
+    for kind in kinds {
+      let cli = try XCTUnwrap(entries.first { $0["cli"] == .string(kind.rawValue) })
+      XCTAssertEqual(cli["currentModel"], .string("x"))
+      XCTAssertEqual(cli["models"]?.arrayValue?.map { $0["id"] }, [.string("x")])
+      XCTAssertEqual(cli["models"]?.arrayValue?.first?["efforts"], .array([.string("low")]))
+    }
+  }
+
+  func testLaunchUsesTheCallersACPModelsWhenAnotherCommandHasUpdatedTheCache() {
+    func choice(_ id: String) -> HarnessModelChoice {
+      .init(configId: "model", currentValue: id, options: [.init(value: id, name: id)])
+    }
+    let probe = HarnessModelProbeResult.fetched(
+      choice("x"),
+      efforts: [
+        "x": .init(options: [.init(value: "low", detail: nil)], recommended: nil, isFetched: true)
+      ])
+    let cache = HarnessModelCatalogResolvedOptions(source: .cached, choice: choice("y"))
+    let policy = HarnessFallbackFixtures.policy()
+    for kind in [HarnessAgentKind.claude, .codex] {
+      let agent = HarnessFallbackResolver.resolveAgentLaunch(
+        .init(
+          explicitKind: kind, explicitModel: "x", explicitEffort: "low", globalChain: [],
+          callerKind: .agy, callerModel: nil, lastManualModel: nil, policy: policy),
+        modelOptions: { _ in cache }, effortCandidates: { _, _ in nil }, probe: probe)
+      let job = HarnessFallbackResolver.resolveJobLaunch(
+        .init(
+          explicitKind: kind, explicitModel: "x", explicitEffort: "low", globalChain: [],
+          fallbackKind: .agy, fallbackModel: nil, lastManualModel: nil, policy: policy),
+        modelOptions: { _ in cache }, effortCandidates: { _, _ in nil }, probe: probe)
+      guard case .launch(let child) = agent, case .launch(let step) = job else {
+        return XCTFail("指定モデルの起動拒否 \(agent) \(job)")
+      }
+      let effort = HarnessEffortChoice(kind: kind, model: "x", effort: "low", isRequired: true)
+      XCTAssertEqual(child.effort, effort)
+      XCTAssertEqual(step.effort, effort)
+    }
+  }
+
   func testSanitizeOptionsKeepsOriginalValueAndTruncatesDisplay() {
     let longValid = String(repeating: "a", count: 140)
     let sanitized = HarnessModelCatalog.sanitizeOptions(
@@ -171,11 +257,11 @@ final class HarnessModelCatalogTests: OrbeTestCase {
 
     let codex = HarnessModelCatalog.resolveAgentOptions(
       for: .codex, caller: caller, hub: hub, hubRegistry: registry)
-    XCTAssertEqual(codex.map(\.value), ["cached-x"])
+    XCTAssertEqual(codex.options.map(\.value), ["cached-x"])
 
     let claude = HarnessModelCatalog.resolveAgentOptions(
       for: .claude, caller: caller, hub: hub, hubRegistry: registry)
-    XCTAssertEqual(claude.map(\.value), ["fake-small", "fake-large"])
+    XCTAssertEqual(claude.options.map(\.value), ["fake-small", "fake-large"])
   }
 }
 

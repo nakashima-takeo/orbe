@@ -1,0 +1,292 @@
+import Foundation
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+final class HarnessAgyProbeTests: OrbeTestCase {
+  private typealias Support = HarnessAdapterTestSupport
+
+  private static let script = #"""
+    #!/bin/sh
+    if [ -n "$PROBE_LOG" ]; then
+      printf '%s %s\n' "$PROFILE" "$*" >> "$PROBE_LOG"
+    fi
+    if [ "$#" = 1 ] && [ "$1" = models ]; then
+      printf '%s-high\t%s (high)\n' "$PROFILE" "$PROFILE"
+    elif [ "$#" = 2 ] && [ "$1" = usage ] && [ "$2" = --json ]; then
+      printf '%s%s%s\n' '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"' \
+        "$PROFILE" '","buckets":[{"window":"5h","remaining_fraction":0.25}]}]}}}'
+    else
+      exit 2
+    fi
+    """#
+
+  private func fetch(
+    _ resolver: HarnessAdapterResolver, path: String, custom: String? = nil
+  ) throws -> (models: HarnessModelProbeOutcome, usage: HarnessUsageFetchOutcome) {
+    let models = HarnessStandaloneModelProbeProvider(
+      adapterResolver: resolver, pathProvider: { path }, timeout: 10)
+    let usage = HarnessStandaloneUsageProvider(
+      adapterResolver: resolver, pathProvider: { path }, timeout: 10)
+    let source = HarnessProbeSource(
+      kind: .agy, customAdapterCommand: custom,
+      agyModels: resolver.resolveAgyModels(customCommand: custom, path: path))
+    return try HarnessTestSupport.awaitResult {
+      (
+        await models.fetchModels(from: source),
+        await usage.fetchStandaloneQuota(for: .agy, customAdapterCommand: custom).outcome
+      )
+    }
+  }
+
+  func testModelsAndUsageUseTheConversationExecutableAndEnvironment() throws {
+    let home = TestScratch.caseDir
+    let bin = home.appendingPathComponent("bin")
+    let adapters = home.appendingPathComponent("adapters")
+    let resolver = HarnessAdapterResolver(
+      adaptersFolder: { adapters }, pathProvider: { home.path },
+      baseEnvironment: ["HOME": home.path, "PROFILE": "path"])
+    func check(
+      _ profile: String, path: String, custom: String? = nil, line: UInt = #line
+    ) throws {
+      let result = try fetch(resolver, path: path, custom: custom)
+      guard case .fetched(let choice, .cliModels, let efforts) = result.models,
+        case .loaded(let pools, _) = result.usage
+      else { return XCTFail("\(result)", line: line) }
+      XCTAssertEqual(choice.options.map(\.value), [profile], line: line)
+      XCTAssertEqual(efforts[profile]?.options.map(\.value), ["high"], line: line)
+      XCTAssertEqual(pools.map(\.id), [profile], line: line)
+      XCTAssertEqual(pools.first?.fiveHour?.usedPercent, 75, line: line)
+    }
+
+    try Support.makeExecutable(in: bin, name: "agy", body: Self.script)
+    try check("path", path: bin.path)
+    try Support.seedManagedBinary(
+      in: adapters,
+      seed: .init(
+        kind: .agy, cmd: "antigravity", args: ["acp", "--process-per-session"],
+        env: ["PROFILE": "managed"], body: Self.script))
+    try check("managed", path: home.path)
+    try check("managed", path: bin.path)
+    try Support.makeExecutable(in: bin, name: "custom agy", body: Self.script)
+    try check(
+      "custom", path: home.path,
+      custom: #"exec /usr/bin/env PROFILE=custom "$HOME/bin/custom agy" acp --process-per-session"#)
+    try check("custom", path: bin.path, custom: #"'exec' /usr/bin/env 'PROFILE=custom' agy acp"#)
+    try check("tilde", path: home.path, custom: "PROFILE=tilde ~/bin/agy 'acp'")
+  }
+
+  func testCustomPrefixPreservesShellSyntaxAndReplacesAllACPArguments() throws {
+    let resolver = HarnessAdapterResolver(adaptersFolder: { nil })
+    for prefix in [
+      "agy", "/opt/bin/agy", "'/opt/custom bin/agy'", "exec ~/bin/agy",
+      #"KEY="a b" exec env PROFILE=work COLOR=1 "$HOME/bin/agy""#,
+      "env 'PROFILE=A' agy", "'exec' agy", #""command" agy"#, "'env' PROFILE=A agy",
+      #"PATH=/opt/bin:$PATH agy"#, #"env "PATH=/usr/bin:${PATH}" agy"#,
+      "exec /usr/bin/./env PROFILE=A agy", "PROFILE='$ORBE_JOB_WORKSPACE' agy",
+      #"PROFILE='$1' "${HOME}/bin/agy""#, #"PROFILE="\$(setup)" agy"#,
+      "env KEY=value my-wrapper", "'/usr/bin/env' /opt/agy",
+      #""$HOME/bin/agy""#, "$HOME/bin/agy", "${HOME}/bin/agy", "my-wrapper",
+      "PROFILE='$DIRSTACK' agy", "PROFILE=$MY_PROFILE agy",
+      #"env PROFILE="{a,b}" agy"#, #"env PROFILE=\{a,b\} agy"#, "PROFILE='{1..3}' agy",
+      #"env PROFILE={a\,b} agy"#, "PATH=/bin:${PATH} agy", "/opt/homebrew/bin/agy",
+      "/usr/local/bin/agy", "/usr/bin/../local/bin/agy", "exec /usr/bin/env /usr/local/bin/agy",
+      "/USR/BIN/ENV PROFILE=A agy", "/Opt/Bin/Agy", #""$HOME/lib/../bin/agy""#,
+      "env PATH=/opt/bin:$PATH agy", "env PROFILE=$HOME/x agy", "PROFILE=~ agy",
+    ] {
+      let custom = "  \(prefix)  \"acp\" --process-per-session --flag  "
+      let resolution = resolver.resolveAgyModels(customCommand: custom, path: "/bin")
+      guard case .command(let models) = resolution else { return XCTFail(custom) }
+      let launched = try resolver.resolveCommand(for: .agy, customCommand: custom, path: "/bin")
+      let usage = try XCTUnwrap(HarnessAgyUsageCommand(adapterCommand: launched), custom)
+      for (probe, arguments) in [(models, ["models"]), (usage.command, ["usage", "--json"])] {
+        XCTAssertEqual(probe.executable, "/bin/sh", custom)
+        XCTAssertEqual(probe.arguments, ["-c", "--", prefix + " \"$@\"", "_"] + arguments, custom)
+      }
+      XCTAssertTrue(
+        HarnessFallbackFixtures.status(.agy, source: .custom(command: custom)).answersModelProbe)
+    }
+  }
+
+  func testOnlyStableCommandsWithACPAsFirstArgumentCanBeProbed() throws {
+    let resolver = HarnessAdapterResolver(adaptersFolder: { nil })
+    for custom in [
+      "wrapper", "node adapter.js acp", "agy --mode acp", "agy $MODE", "agy acp | filter",
+      "setup && agy acp", "agy acp >file", "if acp", "'' acp", "exec", "exec acp",
+      "exec -a acp", "exec '-l' acp", "exec exec acp", "exec KEY=x acp", "exec if acp",
+      "env acp", "env -i acp", "env KEY=x -$FLAG acp", "/usr/bin/env env acp",
+      "exec /usr/bin/env KEY=value /usr/bin/env acp",
+      "'exec' acp", "env 'PROFILE=A' acp", "command acp", "'command' acp",
+      #""$1" acp"#, "$@ acp", #""${1:-agy}" acp"#, "PROFILE=$* agy acp",
+      #"env "PROFILE=${@}" agy acp"#, "PROFILE=$# agy acp", #"env PROFILE="$1" agy acp"#,
+      #"PROFILE="$(setup && select-profile)" agy acp"#, "env KEY=`setup` agy acp",
+      "$(select-command) acp", #""${PROFILE:-$(setup)}" acp"#, "PROFILE=$((1+2)) agy acp",
+      "ag* acp", "$COMMAND acp",
+      "PROFILE=$RANDOM agy acp", #"env "PROFILE=$PPID" agy acp"#,
+      "./bin/agy acp", "bin/agy acp", "exec '../bin/agy' acp", #""$PWD/bin/agy" acp"#,
+      #"env "PROFILE=${PWD}" agy acp"#, "PATH=.:$PATH agy acp", "PATH=./bin:$PATH agy acp",
+      "PATH=:/bin agy acp", "PATH=/bin: agy acp", "PATH=/bin::/opt agy acp", "PATH= agy acp",
+      "/usr/bin/./env acp", "/usr//bin/env acp", "exec '/usr/bin/../bin/env' acp",
+      "'eval' acp", #"e"val" acp"#, "'source' acp", "command . acp", "builtin acp", "trap acp",
+      "/usr/bin/time acp", "/usr/bin/nice acp", #""/usr/bin/env${SUFFIX}" acp"#,
+      "/bin/sh acp", "'sudo' acp", "exec /bin/exec acp", "/usr/bin/command acp",
+      #""$HOME/bin/$PROGRAM" acp"#, "env {KEY,PATH}=./bin:/usr/bin agy acp",
+      "env KEY={a..z} agy acp", "env KEY={a,{b,c}} agy acp", "/opt/{a,b}/agy acp",
+      "PROFILE=$DIRSTACK agy acp", "PROFILE=$BASH_EXECUTION_STRING agy acp",
+      "PROFILE=$BASH agy acp", "PROFILE=$LINENO agy acp", "PROFILE=$ORBE_JOB_OUTPUT agy acp",
+      "PROFILE+=A acp", "PATH+=:./bin agy acp",
+      "PATH=/opt/$EXTRA_PATH:$PATH agy acp", #"env "PATH=/opt/${EXTRA_PATH}" agy acp"#,
+      "PATH=/opt/$PATH agy acp", "PATH=$HOME/bin agy acp",
+      #""$HOME/bin/$ORBE_JOB_WORKSPACE/agy" acp"#, #""/opt/${ORBE_JOB_ARTIFACTS}/agy" acp"#,
+      "PROFILE=$ORBE_JOB_ARTIFACTS agy acp", #"env "PROFILE=${ORBE_JOB_WORKSPACE}" agy acp"#,
+      "env 'PATH=/bin:bin' agy acp", "PATH=$PWD/bin agy acp", "'~/bin/agy' acp",
+      "taskpolicy acp", "'osascript' acp", "/usr/sbin/taskpolicy acp", "/usr/bin/osascript acp",
+      "/bin/ls acp", "/sbin/mount acp", "exec '/usr/bin/open' acp", "/opt/homebrew/bin/env acp",
+      "/usr/bin/env KEY=value /usr/sbin/taskpolicy acp", "//usr/sbin/screencapture acp",
+      "/usr/local/../bin/open acp", "/opt/./../usr/sbin/screencapture acp",
+      "/USR/BIN/OSASCRIPT acp", "OsaScript acp", "/Usr/Local/../Bin/Open acp", "EXEC agy acp",
+      #""/usr/bin/${UNSET_DIR}/open" acp"#, #""/opt/${UNSET_DIR}/agy" acp"#,
+      #""$HOME/${UNSET_DIR}/agy" acp"#, #""$HOME/../../usr/bin/open" acp"#,
+      "agy acp --gemini-dir /x", #"agy acp --gemini-dir="$HOME/x""#,
+      "agy acp --process-per-session --app-data-dir x", "agy acp --gemini_dir=/x",
+    ] {
+      XCTAssertEqual(
+        resolver.resolveAgyModels(customCommand: custom, path: "/bin"), .unsupportedCustomCommand,
+        custom)
+      let launched = try resolver.resolveCommand(for: .agy, customCommand: custom, path: "/bin")
+      XCTAssertNil(HarnessAgyUsageCommand(adapterCommand: launched), custom)
+      XCTAssertFalse(
+        HarnessFallbackFixtures.status(.agy, source: .custom(command: custom)).answersModelProbe,
+        custom)
+    }
+  }
+
+  func testUnsupportedCommandsAndSyntaxErrorsDoNotSelectAnInstalledAdapter() throws {
+    let root = TestScratch.caseDir
+    let bin = root.appendingPathComponent("bin")
+    let adapters = root.appendingPathComponent("adapters")
+    let log = root.appendingPathComponent("launches")
+    let resolver = HarnessAdapterResolver(
+      adaptersFolder: { adapters }, baseEnvironment: ["PROFILE": "path", "PROBE_LOG": log.path])
+    try Support.makeExecutable(in: bin, name: "agy", body: Self.script)
+    let error = HarnessAdapterError.invalidCustomCommand(
+      .agy, String(describing: AgentLaunchCommand.SyntaxError.unclosedSingleQuote))
+    let invalid = try XCTUnwrap(error.errorDescription)
+    for profile in ["path", "managed"] {
+      if profile == "managed" {
+        try Support.seedManagedBinary(
+          in: adapters, seed: .init(kind: .agy, env: ["PROFILE": profile], body: Self.script))
+      }
+      try Data().write(to: log)
+      let control = try fetch(resolver, path: bin.path)
+      guard case .loaded(let pools, _) = control.usage else {
+        return XCTFail("使用量の取得失敗 \(profile)")
+      }
+      XCTAssertEqual(pools.map(\.id), [profile])
+      XCTAssertEqual(
+        try String(contentsOf: log, encoding: .utf8), "\(profile) models\n\(profile) usage --json\n"
+      )
+      for (custom, reason) in [
+        ("agy --mode acp", HarnessMessages.modelProbeUnsupported), ("agy acp '", invalid),
+      ] {
+        try Data().write(to: log)
+        let result = try fetch(resolver, path: bin.path, custom: custom)
+        XCTAssertEqual(result.models, .unavailable(reason))
+        XCTAssertEqual(result.usage, .unavailable)
+        XCTAssertEqual(try Data(contentsOf: log), Data(), "\(profile) \(custom)")
+      }
+    }
+    let missing = try fetch(resolver, path: bin.path, custom: "'\(root.path)/missing' acp")
+    XCTAssertEqual(missing.models, .failed(HarnessMessages.modelProbeExited))
+    XCTAssertEqual(missing.usage, .failed)
+  }
+
+  @MainActor
+  func testWarningUsesTheConnectedPATHWhileStandaloneUsageWaitsForSettledPATH() throws {
+    let root = TestScratch.caseDir
+    let connected = root.appendingPathComponent("connected")
+    let settled = root.appendingPathComponent("settled")
+    try Support.makeExecutable(in: connected, name: "agy", body: Self.script)
+    try Support.makeExecutable(in: settled, name: "agy", body: "#!/bin/sh\nexit 2\n")
+    let resolver = HarnessAdapterResolver(
+      adaptersFolder: { nil }, pathProvider: { settled.path }, baseEnvironment: ["PROFILE": "A"])
+    let reads = LockedBox(0)
+    let provider = HarnessStandaloneUsageProvider(
+      adapterResolver: resolver,
+      pathProvider: {
+        reads.mutate { $0 += 1 }
+        return settled.path
+      }, timeout: 10)
+    let store = HarnessUsageStore(provider: provider)
+    store.agyAdapterCommandProvider = {
+      try? resolver.resolveCommand(for: .agy, customCommand: $0, path: connected.path)
+    }
+    let commands: [String?] = [nil, "agy acp"]
+    for custom in commands {
+      let launched = try resolver.resolveCommand(
+        for: .agy, customCommand: custom, path: connected.path)
+      let usage = try XCTUnwrap(HarnessAgyUsageCommand(adapterCommand: launched))
+      XCTAssertEqual(usage.customAdapterCommand, custom)
+      XCTAssertEqual(usage.adapterCommand, launched)
+      XCTAssertEqual(usage.command.environment, launched.environment)
+      XCTAssertEqual(usage.command.executable, launched.executable)
+      let result = try HarnessEngineTestSupport.awaitMain {
+        await store.verifyAgyQuotaExhaustion(forModel: nil, workspaceId: UUID(), usage: usage)
+      }
+      XCTAssertEqual(result, .notExhausted)
+      XCTAssertEqual(store.quota(for: .agy).pools.map(\.id), ["a"])
+      XCTAssertEqual(reads.get(), 0)
+    }
+    let outcome = try HarnessEngineTestSupport.awaitMain {
+      await provider.fetchStandaloneQuota(for: .agy, customAdapterCommand: "agy acp")
+    }
+    XCTAssertEqual(outcome.outcome, .failed)
+    XCTAssertEqual(
+      outcome.adapterCommand,
+      try resolver.resolveCommand(for: .agy, customCommand: "agy acp", path: settled.path))
+    XCTAssertEqual(reads.get(), 1)
+  }
+
+  func testManagedFailuresAndNodeRuntimePreserveResolutionPriority() throws {
+    let root = TestScratch.caseDir
+    let bin = root.appendingPathComponent("bin")
+    let adapters = root.appendingPathComponent("adapters")
+    let resolver = HarnessAdapterResolver(adaptersFolder: { adapters }, pathProvider: { bin.path })
+    let settings = EffectiveSettings(SettingsLayer())
+    func resolve() -> AgySubcommandResolution {
+      resolver.resolveAgyModels(customCommand: nil, path: bin.path)
+    }
+    XCTAssertEqual(resolve(), .failed(.adapterNotInstalled(.agy)))
+    XCTAssertFalse(
+      resolver.inspect(for: .agy, settings: settings, installingKinds: []).answersModelProbe)
+    XCTAssertTrue(
+      resolver.inspect(for: .agy, settings: settings, installingKinds: [.agy]).answersModelProbe)
+    try Support.makeExecutable(in: bin, name: "agy")
+    try Support.seedManagedBinary(in: adapters, seed: .init(kind: .agy, mode: 0o644))
+    guard case .failed(.corruptManagedAdapter(.agy, _)) = resolve() else {
+      return XCTFail("実行権限のない管理導入の検出失敗")
+    }
+    try Support.seedManagedNPX(
+      in: adapters, seed: .init(kind: .agy, runtime: .node, args: ["acp"], env: ["KEY": "node"]))
+    XCTAssertEqual(resolve(), .failed(.missingNodeRuntime(.agy)))
+    let node = try Support.makeExecutable(in: bin, name: "node")
+    let launch = try resolver.resolveCommand(for: .agy, settings: settings)
+    let entry = try XCTUnwrap(launch.arguments.first)
+    guard case .command(let command) = resolve() else { return XCTFail("node の解決失敗") }
+    XCTAssertEqual(command.executable, node.path)
+    XCTAssertEqual(command.arguments, [entry, "models"])
+    XCTAssertEqual(command.environment?["KEY"], "node")
+
+    try Support.seedManagedNPX(
+      in: adapters,
+      seed: .init(
+        kind: .agy, binRel: "bin/agy", runtime: .direct, args: ["acp"], env: ["KEY": "direct"],
+        mode: 0o755))
+    let direct = try resolver.resolveCommand(for: .agy, settings: settings)
+    guard case .command(let probe) = resolve() else { return XCTFail("実行ファイルの解決失敗") }
+    XCTAssertEqual(probe.executable, direct.executable)
+    XCTAssertEqual(probe.arguments, ["models"])
+    XCTAssertEqual(probe.environment?["KEY"], "direct")
+  }
+}

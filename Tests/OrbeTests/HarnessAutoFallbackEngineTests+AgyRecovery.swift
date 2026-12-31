@@ -1,0 +1,230 @@
+import Foundation
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+extension HarnessAutoFallbackEngineTests {
+  private func usageRuntime(
+    _ provider: StubHarnessUsageProvider, hub: HarnessHub, world: HarnessFallbackWorld
+  ) -> HarnessRuntime {
+    HarnessUsageProviderFactory.makeOverride = { provider }
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    let id = hub.workspaceId
+    runtime.effectiveSettingsForWorkspace = { workspace in
+      var settings = SettingsLayer()
+      settings[SettingKeys.harnessAdapterCommandAgy] = workspace == id ? "a acp" : "b acp"
+      return EffectiveSettings(settings)
+    }
+    runtime.usageStore.now = { world.now }
+    let connected = hub.rootSession.connection?.adapterCommand
+    if let connected { provider.agyAdapters.set(["a acp": connected]) }
+    runtime.usageStore.agyAdapterCommandProvider = {
+      $0 == "a acp" ? connected : StubHarnessUsageProvider.resolveAgyAdapter($0)
+    }
+    hub.recoveryServices = runtime.recoveryServices(workspaceId: id)
+    hub.recoveryServices.agyAdapterCommand = { connected }
+    world.installTimer(on: hub)
+    _ = runtime.usageStore.addChangeObserver { [weak runtime] kind in
+      guard let store = runtime?.usageStore else { return }
+      world.quotas[kind] =
+        kind == .agy ? store.agyUsage(for: "a acp")?.confirmed : store.quota(for: kind)
+    }
+    return runtime
+  }
+
+  func testFailedAgyRecoveryKeepsDeliveredTurnWaitingForUnknownReset() throws {
+    let log = HarnessPromptLog()
+    let (hub, world) = try startHub(
+      kind: .agy, chain: [Support.fake(.agy)],
+      launcher: Support.fakeLauncher(defaultArgs: log.launchArguments))
+    let provider = StubHarnessUsageProvider()
+    let runtime = usageRuntime(provider, hub: hub, world: world)
+    defer {
+      Support.shutdown(hub)
+      runtime.finalizeForTermination()
+    }
+    let exhausted = HarnessFallbackFixtures.pool("gemini", fiveHour: 100, resetsIn: nil)
+    provider.outcomes.set([.agy: .loaded(pools: [exhausted], overage: nil)])
+    let workspace = hub.workspaceId
+    hub.agyQuotaVerifier = { model, usage in
+      await runtime.usageStore.verifyAgyQuotaExhaustion(
+        forModel: model, workspaceId: workspace,
+        usage: .init(
+          customAdapterCommand: "a acp", adapterCommand: usage.adapterCommand,
+          command: .init(executable: "a")))
+    }
+    hub.submitHuman("!say-json \"前半の回答です。\\n\"\n!say ⚠ Quota exceeded.")
+    pumpMain(until: { Probe.isWaitingRecovery(hub) })
+    XCTAssertNotNil(hub.rootSession.recoveryWait?.inProgressTurn)
+    XCTAssertNil(hub.rootSession.recoveryWait?.earliestRecoveryAt)
+    provider.outcomes.set([.agy: .failed])
+    world.fireLatestTimer()
+    pumpMain(until: { hub.rootSession.pumpTask == nil })
+    XCTAssertEqual(world.timers.count, 2)
+    XCTAssertEqual(world.pendingTimers.count, 1)
+    XCTAssertEqual(provider.calls.get().map(\.command), ["a acp", "a acp"])
+    XCTAssertEqual(world.quotas[.agy]?.pools, [exhausted])
+    XCTAssertTrue(Probe.isWaitingRecovery(hub))
+    XCTAssertEqual(log.texts.count, 1)
+    XCTAssertEqual(Probe.outcomes(hub).count, 0)
+
+    provider.outcomes.set([.agy: .unavailable])
+    world.fireLatestTimer()
+    pumpMain(until: { hub.rootSession.pumpTask == nil })
+    XCTAssertEqual(log.texts.count, 2)
+    XCTAssertEqual(Probe.outcomes(hub).count, 1)
+    XCTAssertFalse(Probe.isWaitingRecovery(hub))
+  }
+
+  func testUndeliveredInputUsesItsOwnAgyRecoveryWhileAnotherWorkspaceUpdatesQuota() throws {
+    for (caller, other) in [(10, 100), (100, 10)] {
+      let (hub, world) = try startHub(
+        kind: .agy, chain: [Support.fake(.agy), Support.fake(.codex)])
+      let provider = StubHarnessUsageProvider()
+      let runtime = usageRuntime(provider, hub: hub, world: world)
+      let codex = AsyncGate()
+      defer {
+        codex.release()
+        Support.shutdown(hub)
+        runtime.finalizeForTermination()
+      }
+      let store = runtime.usageStore
+      let limit = HarnessFallbackFixtures.pool("codex", fiveHour: 100, resetsIn: nil)
+      func setUsage(_ percent: Int) {
+        let pool = HarnessFallbackFixtures.pool("gemini", fiveHour: percent, resetsIn: nil)
+        provider.outcomes.set([
+          .agy: .loaded(pools: [pool], overage: nil), .codex: .loaded(pools: [limit], overage: nil),
+        ])
+      }
+      setUsage(100)
+      Support.awaitMainVoid { await hub.recoveryServices.refreshUsage([.agy]) }
+      world.exhaust(.codex, resetsIn: nil)
+      hub.submitHuman("!say 回復後の回答")
+      pumpMain(until: { Probe.isWaitingRecovery(hub) })
+      XCTAssertEqual(Probe.deliveredCount(hub), 0)
+      setUsage(caller)
+      provider.gates.set([codex])
+      store.refresh(kinds: [.codex])
+      pumpMain(until: { codex.hasEntered })
+      world.fireLatestTimer()
+      pumpMain(until: { provider.callCount == 3 && !store.isKindInUse(.agy) })
+      setUsage(other)
+      let second = runtime.recoveryServices(workspaceId: UUID())
+      Support.awaitMainVoid { await second.refreshUsage([.agy]) }
+      XCTAssertEqual(store.quota(for: .agy).pools.first?.fiveHour?.usedPercent, other)
+      XCTAssertEqual(provider.calls.get().map(\.command), ["a acp", nil, "a acp", "b acp"])
+      codex.release()
+      pumpMain(until: { hub.rootSession.pumpTask == nil })
+      XCTAssertEqual(Probe.isWaitingRecovery(hub), caller == 100)
+      XCTAssertEqual(Probe.deliveredCount(hub), caller == 100 ? 0 : 1)
+      if caller == 100 {
+        XCTAssertEqual(hub.queuedHumanInputs, ["!say 回復後の回答"])
+      } else {
+        XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("回復後の回答"))
+      }
+    }
+  }
+
+  private func openRegisteredAgy(
+    _ runtime: HarnessRuntime, provider: StubHarnessUsageProvider, world: HarnessFallbackWorld,
+    workspace: UUID
+  ) throws -> HarnessHub {
+    runtime.usageStore.now = { world.now }
+    try runtime.configStore.setGlobalFallbackPriority(world.chain)
+    let launcher = runtime.makeAdapterLauncher { runtime.effectiveSettingsForWorkspace(workspace) }
+    let hub = try Support.awaitMain {
+      try await runtime.hubRegistry.openNew(
+        Support.makeOptions(
+          workspaceId: workspace, kind: .agy, model: "fake-small", launcher: launcher))
+    }
+    world.installTimer(on: hub)
+    let settings = runtime.effectiveSettingsForWorkspace(workspace)
+    let otherSettings = runtime.effectiveSettingsForWorkspace(UUID())
+    let connected = try XCTUnwrap(hub.rootSession.connection?.adapterCommand)
+    let other = try runtime.adapterResolver.resolveCommand(for: .agy, settings: otherSettings)
+    XCTAssertNotEqual(connected, other)
+    provider.agyAdapters.set([
+      settings[SettingKeys.harnessAdapterCommandAgy]: connected,
+      otherSettings[SettingKeys.harnessAdapterCommandAgy]: other,
+    ])
+    refreshAgy(100, provider: provider, services: hub.recoveryServices)
+    return hub
+  }
+
+  private func refreshAgy(
+    _ percent: Int, provider: StubHarnessUsageProvider, services: HarnessRecoveryServices
+  ) {
+    let pool = HarnessFallbackFixtures.pool("gemini", fiveHour: percent, resetsIn: nil)
+    provider.outcomes.set([.agy: .loaded(pools: [pool], overage: nil)])
+    Support.awaitMainVoid { await services.refreshUsage([.agy]) }
+  }
+
+  private enum RecoveryTrigger: CaseIterable {
+    case timer
+    case usage
+    case commandChange
+  }
+
+  func testRegisteredHubDeliversOnlyWhileItsAgyCommandIsUnchanged() throws {
+    for trigger in RecoveryTrigger.allCases {
+      let changesCommand = trigger == .commandChange
+      let provider = StubHarnessUsageProvider()
+      HarnessUsageProviderFactory.makeOverride = { provider }
+      let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+      defer {
+        Support.shutdownAll(runtime.hubRegistry)
+        runtime.finalizeForTermination()
+      }
+      let workspace = UUID()
+      let world = HarnessFallbackWorld(chain: [Support.fake(.agy)])
+      let first = "PROFILE=A '\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy"
+      let second = "PROFILE=B '\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy"
+      var command = first
+      runtime.effectiveSettingsForWorkspace = { id in
+        var layer = SettingsLayer()
+        layer[SettingKeys.harnessAdapterCommandAgy] = id == workspace ? command : second
+        return EffectiveSettings(layer)
+      }
+      let hub = try openRegisteredAgy(
+        runtime, provider: provider, world: world, workspace: workspace)
+      let connected = try XCTUnwrap(hub.rootSession.connection?.adapterCommand)
+      let recovered = recoveredInputs(of: hub)
+      let input = "!say 回復後の回答"
+      hub.submitHuman(input)
+      pumpMain(until: { Probe.isWaitingRecovery(hub) && hub.rootSession.pumpTask == nil })
+      refreshAgy(10, provider: provider, services: runtime.recoveryServices(workspaceId: UUID()))
+      pumpMain(until: { hub.rootSession.pumpTask == nil })
+      XCTAssertEqual(
+        runtime.usageStore.quota(for: .agy).pools.first?.fiveHour?.usedPercent, 10)
+      XCTAssertTrue(Probe.isWaitingRecovery(hub))
+      XCTAssertEqual(Probe.deliveredCount(hub), 0)
+
+      switch trigger {
+      case .timer:
+        world.fireLatestTimer()
+      case .usage:
+        refreshAgy(10, provider: provider, services: hub.recoveryServices)
+      case .commandChange:
+        command = second
+        runtime.notifyFallbackPolicyChanged(.adapterConfiguration([.agy]))
+        runtime.invalidateAdapterConfiguration(
+          for: .agy, scope: .workspace(workspace, affectsFront: false))
+      }
+      pumpMain(until: { hub.rootSession.pumpTask == nil })
+      XCTAssertEqual(
+        provider.calls.get().map(\.command),
+        changesCommand ? [first, second] : [first, second, first])
+      XCTAssertEqual(hub.rootSession.connection?.adapterCommand, connected)
+      XCTAssertFalse(Probe.isWaitingRecovery(hub))
+      XCTAssertTrue(world.pendingTimers.isEmpty)
+      XCTAssertTrue(hub.queuedHumanInputs.isEmpty)
+      XCTAssertEqual(Probe.deliveredCount(hub), changesCommand ? 0 : 1)
+      XCTAssertEqual(Probe.outcomes(hub).count, changesCommand ? 0 : 1)
+      XCTAssertEqual(recovered.get(), changesCommand ? [input] : [])
+      XCTAssertEqual(
+        hub.rootExhaustedStopBanner?.candidates.map(\.reason),
+        changesCommand ? [.adapterUnavailable] : nil)
+    }
+  }
+}

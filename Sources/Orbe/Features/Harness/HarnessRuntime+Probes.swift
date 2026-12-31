@@ -1,0 +1,128 @@
+import Foundation
+
+struct HarnessProbeSource: Equatable, Sendable {
+  let kind: HarnessAgentKind
+  var workspaceId: UUID?
+  let customAdapterCommand: String?
+  var agyModels: AgySubcommandResolution?
+  var globalGeneration: UInt64 = 0
+  var workspaceGeneration: UInt64 = 0
+
+  func hasSameTarget(as other: HarnessProbeSource) -> Bool {
+    guard customAdapterCommand == other.customAdapterCommand else { return false }
+    guard case .command(let command) = agyModels, case .command(let otherCommand) = other.agyModels
+    else { return agyModels == other.agyModels }
+    return command.hasSameTarget(as: otherCommand)
+  }
+
+  func hasSameTargetAndConfiguration(as other: HarnessProbeSource) -> Bool {
+    kind == other.kind && workspaceId == other.workspaceId
+      && globalGeneration == other.globalGeneration
+      && workspaceGeneration == other.workspaceGeneration && hasSameTarget(as: other)
+  }
+}
+
+struct HarnessModelProbeResponse: Sendable {
+  let source: HarnessProbeSource
+  let result: HarnessModelProbeResult
+
+  func validated(for current: HarnessProbeSource?) -> HarnessModelProbeResult {
+    current?.hasSameTargetAndConfiguration(as: source) == true ? result : .invalidated
+  }
+}
+
+extension HarnessRuntime {
+  func probeModels(
+    from source: HarnessProbeSource, condition: HarnessModelProbeCondition
+  ) async -> HarnessModelProbeResponse {
+    guard let id = source.workspaceId,
+      probeSource(for: source.kind, workspaceId: id).hasSameTargetAndConfiguration(as: source)
+    else {
+      return HarnessModelProbeResponse(source: source, result: .invalidated)
+    }
+    return await modelProbeStore.fetchModels(
+      from: source,
+      condition: hubRegistry.hasOutdatedModelCache(for: source) ? .always : condition)
+  }
+
+  func probeSource(
+    for kind: HarnessAgentKind, workspaceId: UUID, settings: EffectiveSettings? = nil
+  ) -> HarnessProbeSource {
+    let settings = settings ?? effectiveSettingsForWorkspace(workspaceId)
+    return probeSource(
+      for: kind, workspaceId: workspaceId,
+      customAdapterCommand: settings[SettingKeys.harnessAdapterCommand(for: kind)])
+  }
+
+  func probeSource(
+    for kind: HarnessAgentKind, workspaceId: UUID?, customAdapterCommand: String?
+  ) -> HarnessProbeSource {
+    var source = usageStore.probeSource(
+      for: kind, workspaceId: workspaceId, customAdapterCommand: customAdapterCommand)
+    if kind == .agy {
+      source.agyModels = adapterResolver.resolveAgyModels(
+        customCommand: customAdapterCommand, path: adapterResolver.pathProvider())
+    }
+    return source
+  }
+
+  func listModels(
+    _ input: HarnessListModelsInput,
+    workspaceId: UUID,
+    currentHub: HarnessHub?
+  ) async throws -> String {
+    let settings = effectiveSettingsForWorkspace(workspaceId)
+    let targets = input.cli.map { [$0] } ?? HarnessAgentKind.allCases
+    let statuses = inspectAdapters(settings: settings)
+    let sources = targets.filter { statuses[$0]?.isAvailable == true }.map {
+      probeSource(for: $0, workspaceId: workspaceId, settings: settings)
+    }
+    let commands = Dictionary(
+      uniqueKeysWithValues: sources.map { ($0.kind, $0.customAdapterCommand) })
+    let usage = usageStore.refresh(
+      kinds: sources.map(\.kind), force: input.refresh, customAdapterCommands: commands)
+    var responses: [HarnessAgentKind: HarnessModelProbeResponse] = [:]
+    await withTaskGroup(of: HarnessModelProbeResponse.self) { group in
+      for source in sources {
+        group.addTask { @MainActor in
+          await self.probeModels(
+            from: source, condition: input.refresh ? .always : .modelsOrEffortsMissing)
+        }
+      }
+      for await response in group { responses[response.source.kind] = response }
+    }
+    try await HarnessTaskWait.value(of: usage)
+    try Task.checkCancellation()
+    let current = effectiveSettingsForWorkspace(workspaceId)
+    let currentSources = Dictionary(
+      uniqueKeysWithValues: HarnessAgentKind.allCases.map {
+        ($0, probeSource(for: $0, workspaceId: workspaceId, settings: current))
+      })
+    let results = responses.mapValues { $0.validated(for: currentSources[$0.source.kind]) }
+    let catalog = HarnessModelCatalog.snapshot(
+      settings: current, adapterResolver: adapterResolver,
+      installingKinds: adapterCoordinator.installingKinds,
+      resolveOptions: { kind in
+        HarnessModelCatalog.resolveOptions(
+          for: kind, hubRegistry: hubRegistry, currentHub: currentHub,
+          source: currentSources[kind], probe: results[kind])
+      }, currentRootKind: currentHub?.rootSession.kind)
+    var policy = fallbackPolicyContext(
+      settings: current, adapterStatuses: catalog.adapterStatuses, preferredHub: currentHub)
+    var efforts = currentSources.mapValues { effortCatalog.fetchedCandidates(for: $0) }
+    for (kind, result) in results {
+      switch result {
+      case .fetched(_, _, let confirmed): efforts[kind] = confirmed
+      case .alreadyAvailable(_, let known): efforts[kind, default: [:]].merge(known) { $1 }
+      case .invalidated:
+        efforts[kind] = nil
+        policy.quotasByKind[kind] = nil
+      case .failed: break
+      }
+    }
+    let report = HarnessListModelsReport(
+      targets: targets, catalog: catalog, efforts: efforts,
+      fetchErrors: results.compactMapValues(\.failureReason), policy: policy)
+    return try report.encodedJSON()
+  }
+}

@@ -32,9 +32,9 @@ enum HarnessJobLaunchResolution: Equatable, Sendable {
 extension HarnessFallbackResolver {
   static func resolveJobLaunch(
     _ request: HarnessJobLaunchRequest,
-    modelOptions: (HarnessAgentKind) -> [String],
+    modelOptions: (HarnessAgentKind) -> HarnessModelCatalogResolvedOptions,
     effortCandidates: (HarnessAgentKind, String) -> HarnessEffortCandidates?,
-    probe: HarnessAgentModelProbeOutcome?
+    probe: HarnessModelProbeResult?
   ) -> HarnessJobLaunchResolution {
     guard let kind = request.explicitKind else { return resolveFromPriority(request) }
     let ranked = request.globalChain.first { $0.kind == kind }
@@ -45,7 +45,7 @@ extension HarnessFallbackResolver {
     guard evaluation.isAdapterAvailable else { return .explicitTargetUnavailable(evaluation) }
     var effort: HarnessEffortChoice?
     if let requested = request.explicitModel {
-      let options = modelOptions(kind)
+      let options = modelOptions(kind).modelNames(after: probe)
       guard HarnessIdentifier.isValidModelName(requested) else {
         return .explicitModelInvalid(kind: kind, requested: requested, availableModels: options)
       }

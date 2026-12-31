@@ -82,17 +82,14 @@ struct HarnessEffortChoice: Equatable, Sendable {
   func launchCheck(
     candidates: HarnessEffortCandidates?,
     adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus]?,
-    probe: HarnessAgentModelProbeOutcome?
+    probe: HarnessModelProbeResult?
   ) -> HarnessEffortLaunchCheck {
     let answersProbe = adapterStatuses.map { $0[kind]?.answersModelProbe == true } ?? true
-    let options = answersProbe ? candidates?.fetchedOptions : nil
-    guard let unavailable = unavailability(in: options) else { return .usable }
-    guard kind.isSelectableEffort(effort) else { return .unavailable(unavailable) }
-    return switch probe {
-    case nil: .needsProbe
-    case .available: .unavailable(unavailable)
-    case .failed: .usable
-    }
+    let options =
+      probe == nil ? candidates?.fetchedOptions : probe?.efforts?[model]?.fetchedOptions
+    guard let unavailable = unavailability(in: answersProbe ? options : nil) else { return .usable }
+    if probe == nil, kind.isSelectableEffort(effort) { return .needsProbe }
+    return .unavailable(unavailable)
   }
 }
 
@@ -113,5 +110,5 @@ enum HarnessEffortObservation: Equatable, Sendable {
   case opened(kind: HarnessAgentKind, effort: String?)
   case reported(
     kind: HarnessAgentKind, model: String, effort: HarnessReportedEffort?,
-    connectedAt: ContinuousClock.Instant)
+    connectedAt: ContinuousClock.Instant, source: HarnessProbeSource? = nil)
 }

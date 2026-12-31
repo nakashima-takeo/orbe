@@ -45,16 +45,18 @@ enum HarnessAgentLaunchResolution: Equatable, Sendable {
 extension HarnessFallbackResolver {
   static func resolveAgentLaunch(
     _ request: HarnessAgentLaunchRequest,
-    modelOptions: (HarnessAgentKind) -> [String],
+    modelOptions: (HarnessAgentKind) -> HarnessModelCatalogResolvedOptions,
     effortCandidates: (HarnessAgentKind, String) -> HarnessEffortCandidates?,
-    probe: HarnessAgentModelProbeOutcome?
+    probe: HarnessModelProbeResult?
   ) -> HarnessAgentLaunchResolution {
     guard let (preferred, mode) = preferredTarget(of: request) else {
       return resolveFromPriority(request)
     }
+    let kind = preferred.kind
     if let requested = request.explicitModel, !HarnessIdentifier.isValidModelName(requested) {
       return .explicitModelInvalid(
-        kind: preferred.kind, requested: requested, availableModels: modelOptions(preferred.kind))
+        kind: kind, requested: requested,
+        availableModels: modelOptions(kind).modelNames(after: probe))
     }
     let evaluation = request.policy.map {
       HarnessFallbackEvaluator.evaluate(kind: preferred.kind, model: preferred.model, policy: $0)
@@ -62,12 +64,11 @@ extension HarnessFallbackResolver {
     let isAdapterAvailable = evaluation?.isAdapterAvailable ?? true
     let unregisteredModel =
       request.globalChain.contains(where: preferred.matches) ? nil : request.explicitModel
-    let options = unregisteredModel == nil ? [] : modelOptions(preferred.kind)
+    let options = unregisteredModel == nil ? [] : modelOptions(kind).modelNames(after: probe)
     if let requested = unregisteredModel, isAdapterAvailable, !options.isEmpty,
       !options.contains(requested)
     {
-      return .explicitModelInvalid(
-        kind: preferred.kind, requested: requested, availableModels: options)
+      return .explicitModelInvalid(kind: kind, requested: requested, availableModels: options)
     }
     if let effort = preferred.effort {
       let check = effort.launchCheck(

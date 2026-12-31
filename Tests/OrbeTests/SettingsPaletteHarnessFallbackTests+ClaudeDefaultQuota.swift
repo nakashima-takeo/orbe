@@ -26,7 +26,7 @@ extension SettingsPaletteHarnessFallbackTests {
     return store
   }
 
-  private func renderRowTexts(_ item: PaletteModel.RowItem) throws -> [String] {
+  func renderRowTexts(_ item: PaletteModel.RowItem) throws -> [String] {
     enableSwiftUIAccessibility()
     let view = try XCTUnwrap(item.customContent)
       .frame(width: 440, height: 32)

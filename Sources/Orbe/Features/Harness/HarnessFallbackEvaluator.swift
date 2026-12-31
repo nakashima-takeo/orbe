@@ -4,7 +4,7 @@ struct HarnessFallbackPolicyContext: Equatable, Sendable {
   let threshold: HarnessFallbackThreshold
   let overagePolicy: HarnessOveragePolicy
   let reservedPools: Set<HarnessQuotaPoolKey>
-  let quotasByKind: [HarnessAgentKind: HarnessCLIQuota]
+  var quotasByKind: [HarnessAgentKind: HarnessCLIQuota]
   let adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus]?
   let modelHints: HarnessQuotaModelHints
   let now: Date

@@ -36,8 +36,6 @@ final class HarnessFallbackChainEditor {
     self.host = host
   }
 
-  var conditions: EffectiveSettings { EffectiveSettings(host.values.global) }
-
   var storedChain: [HarnessFallbackCandidate] {
     context.configStore.snapshot().globalFallbackPriority
   }
@@ -74,10 +72,11 @@ final class HarnessFallbackChainEditor {
   }
 
   func buildList() -> HarnessFallbackPriorityRows.BuildResult {
-    let catalog = context.modelCatalog(settings: host.effectiveWorkspaceSettings)
+    let settings = host.effectiveWorkspaceSettings
+    let catalog = context.modelCatalog(settings: settings)
     let statuses = Dictionary(
       uniqueKeysWithValues: catalog.entries.map { ($0.kind, $0.adapterStatus) })
-    let policy = context.fallbackPolicy(conditions: conditions, adapterStatuses: statuses)
+    let policy = context.fallbackPolicy(settings: settings, adapterStatuses: statuses)
     return HarnessFallbackPriorityRows.build(
       HarnessFallbackPriorityRows.Input(
         chain: storedChain,

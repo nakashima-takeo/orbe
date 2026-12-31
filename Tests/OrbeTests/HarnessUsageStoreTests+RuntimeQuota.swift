@@ -21,13 +21,24 @@ extension HarnessUsageStoreTests {
       source: .acpError)
   }
 
-  private func verify(_ store: HarnessUsageStore, model: String?) -> Task<
-    HarnessAgyExhaustionVerification, Never
-  > {
-    Task { @MainActor in await store.verifyAgyQuotaExhaustion(forModel: model) }
+  func verify(
+    _ store: HarnessUsageStore, model: String? = nil, workspaceId: UUID = UUID(),
+    command: String?? = nil, connected: HarnessAdapterCommand? = nil
+  ) -> Task<HarnessAgyExhaustionVerification, Never> {
+    let custom = command ?? store.customAdapterCommandProvider(.agy)
+    let adapter = connected ?? store.agyAdapterCommandProvider(custom) ?? Self.agyAdapter
+    return Task { @MainActor in
+      await store.verifyAgyQuotaExhaustion(
+        forModel: model, workspaceId: workspaceId,
+        usage: .init(
+          customAdapterCommand: custom, adapterCommand: adapter,
+          command: .init(
+            executable: adapter.executable, arguments: HarnessAgyUsageCommand.arguments,
+            environment: adapter.environment)))
+    }
   }
 
-  private func value(
+  func value(
     _ task: Task<HarnessAgyExhaustionVerification, Never>
   ) throws -> HarnessAgyExhaustionVerification {
     try HarnessEngineTestSupport.awaitMain { await task.value }
@@ -275,49 +286,6 @@ extension HarnessUsageStoreTests {
     pumpMain(until: { !store.isAnyRefreshing })
     XCTAssertGreaterThan(liveFetches, fetchesBeforeRejection, "間隔判定に掛けず取り直す")
     XCTAssertNil(store.quota(for: .codex).overage?.runtimeRejection, "取り直した利用枠の着地で消す")
-  }
-
-  func testAgyVerificationRefetchesInsteadOfJoiningInFlightRefresh() throws {
-    let provider = StubHarnessUsageProvider()
-    let stale = AsyncGate()
-    provider.gates.set([stale])
-    provider.outcomes.set([.agy: .loaded(pools: [pool("gemini", used: 0.5)], overage: nil)])
-    let store = makeStore(provider)
-    store.refresh(kinds: [.agy])
-    pumpMain(until: { stale.hasEntered })
-
-    provider.outcomes.set([
-      .agy: .loaded(pools: [pool("gemini", used: 1, resetsAt: baseDate + 3_600)], overage: nil)
-    ])
-    let result = try value(verify(store, model: "gemini-3-pro"))
-
-    XCTAssertEqual(result, .exhausted(poolId: "gemini", resetsAt: baseDate + 3_600))
-    XCTAssertTrue(stale.wasCancelled, "進行中の取得は取り消す")
-    XCTAssertEqual(provider.callCount, 2)
-  }
-
-  func testEarlierAgyVerificationAdoptsLaterRefetch() throws {
-    let provider = StubHarnessUsageProvider()
-    let first = AsyncGate()
-    let second = AsyncGate()
-    provider.gates.set([first, second])
-    provider.outcomes.set([
-      .agy: .loaded(pools: [pool("gemini", used: 1, resetsAt: baseDate + 3_600)], overage: nil)
-    ])
-    let store = makeStore(provider)
-    let earlier = verify(store, model: "gemini-3-pro")
-    pumpMain(until: { first.hasEntered })
-
-    let later = verify(store, model: "gemini-3-pro")
-    pumpMain(until: { second.hasEntered })
-    XCTAssertTrue(first.wasCancelled, "先行の取り直しは取り消す")
-    second.release()
-
-    let expected = HarnessAgyExhaustionVerification.exhausted(
-      poolId: "gemini", resetsAt: baseDate + 3_600)
-    XCTAssertEqual(try value(earlier), expected)
-    XCTAssertEqual(try value(later), expected)
-    XCTAssertEqual(provider.callCount, 2)
   }
 
   func testAgyVerificationIsInconclusiveWithoutFreshQuota() throws {

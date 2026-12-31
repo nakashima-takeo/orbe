@@ -33,7 +33,8 @@ extension HarnessFallbackChainEditor {
         catalog: context.modelCatalog(settings: host.effectiveWorkspaceSettings),
         probeStatuses: context.modelProbeStore?.statusByKind ?? [:],
         canFetchModels: context.modelProbeStore != nil,
-        policy: context.fallbackPolicy(conditions: conditions, adapterStatuses: nil),
+        policy: context.fallbackPolicy(
+          settings: host.effectiveWorkspaceSettings, adapterStatuses: nil),
         defaultEffort: { [efforts] in efforts?.current(kind: $0.kind, model: $0.model) },
         onOpenEfforts: { [weak self] in _ = self?.openEfforts(of: $0) },
         l10n: l10n))

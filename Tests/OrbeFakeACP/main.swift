@@ -181,15 +181,15 @@ final class FakeACPServer {
       }
       sessionId = requested
     } else {
-      sessionId = UUID().uuidString
+      sessionId = config.newSessionId ?? UUID().uuidString
     }
     let session = FakeSession(
       id: sessionId,
       resumed: resumed,
       params: params,
-      initialModel: Self.models[0],
+      initialModel: config.models[0],
       initialMode: config.cliStyle.initialMode,
-      initialEffort: effortOfCLISettings(for: Self.models[0])
+      initialEffort: effortOfCLISettings(for: config.models[0])
     )
     stateLock.lock()
     sessions[sessionId] = session

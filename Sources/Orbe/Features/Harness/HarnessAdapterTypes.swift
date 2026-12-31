@@ -299,11 +299,6 @@ struct HarnessAdapterStatus: Equatable, Sendable {
   let resolution: HarnessAdapterResolution
   let updateState: HarnessAdapterUpdateState?
 
-  var activeSource: HarnessAdapterSource? {
-    if case .launchable(let source) = resolution { return source }
-    return nil
-  }
-
   var resolutionError: HarnessAdapterError? {
     if case .failed(let error) = resolution { return error }
     return nil

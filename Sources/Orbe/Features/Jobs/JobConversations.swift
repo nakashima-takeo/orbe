@@ -186,16 +186,22 @@ extension JobConversations {
   private func launchTarget(
     of step: HarnessStep, in workspace: UUID
   ) async throws -> HarnessJobLaunchTarget {
-    var probe: HarnessAgentModelProbeOutcome?
+    var response: HarnessModelProbeResponse?
     while true {
       let settings = settings(of: workspace)
       let inspection = HarnessWorkspaceInspection.make(
         settings: settings, runtime: runtime,
         adapterStatuses: runtime.inspectAdapters(settings: settings))
+      let probe = response.map {
+        $0.validated(
+          for: runtime.probeSource(for: $0.source.kind, workspaceId: workspace, settings: settings))
+      }
       let resolution = HarnessFallbackResolver.resolveJobLaunch(
         try launchRequest(of: step, inspection),
         modelOptions: { kind in
-          runtime.modelCatalog(settings: settings).entry(for: kind).options.map(\.value)
+          HarnessModelCatalog.resolveOptions(
+            for: kind, hubRegistry: runtime.hubRegistry,
+            source: runtime.probeSource(for: kind, workspaceId: workspace, settings: settings))
         },
         effortCandidates: { runtime.effortCatalog.candidates(for: $0, model: $1) },
         probe: probe)
@@ -205,16 +211,15 @@ extension JobConversations {
         return target
       case .needsModelProbe(let kind, let condition):
         if await waitForInstall(of: kind, inspection) { continue }
-        probe =
-          await runtime.hubRegistry.agentModelOptionsProbe?(kind, condition, workspace)
-          ?? .failed("the models cannot be read")
+        let source = runtime.probeSource(for: kind, workspaceId: workspace)
+        response = await runtime.probeModels(from: source, condition: condition)
       case .allFallbackCandidatesUnavailable(let resolution):
         return try candidateToRecover(in: resolution)
       case .explicitModelInvalid(let kind, let requested, let models):
         let known = models.isEmpty ? "" : "; its models are \(models.joined(separator: ", "))"
         throw Unavailable(reason: "\"\(requested)\" is not a model of \(kind.rawValue)\(known)")
       case .explicitModelOptionsUnavailable(let kind, let requested):
-        let detail = if case .failed(let reason) = probe { ": \(reason)" } else { "" }
+        let detail = probe?.failureReason.map { ": \($0)" } ?? ""
         throw Unavailable(
           reason: "could not read the models of \(kind.rawValue) to check \"\(requested)\"\(detail)"
         )

@@ -1,0 +1,99 @@
+import Foundation
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+extension HarnessEffortTests {
+  private typealias Probe = HarnessAutoFallbackProbe
+
+  private enum Change: CaseIterable {
+    case none
+    case exhausted
+    case command
+  }
+
+  func testAgyIsCheckedAgainAfterTheEffortIsSentDuringRecovery() throws {
+    for delivered in [false, true] {
+      for change in Change.allCases {
+        requests.clear()
+        let gate = TestScratch.caseDir.appendingPathComponent("effort-\(delivered)-\(change).gate")
+        let hub = try openConversation(.agy, launcher: launcher(["--effort-gate", gate.path]))
+        let world = HarnessFallbackWorld(chain: [Support.fake(.agy)])
+        world.install(on: hub)
+        let agy = HarnessAgyConnectionWorld(
+          connected: try XCTUnwrap(hub.rootSession.connection?.adapterCommand), world: world)
+        agy.install(on: hub)
+        agy.load(delivered ? 10 : 100)
+        hub.submitHuman(delivered ? "!say 途中\n!prompt-error -32003 {}" : "!say 回復後の回答")
+        pumpMain(until: { Probe.isWaitingRecovery(hub) && hub.rootSession.pumpTask == nil })
+        try select("low", in: hub)
+        agy.load(10)
+        world.fireLatestTimer()
+        pumpMain(until: { self.sentEfforts() == ["low"] }, "effort の送信")
+
+        switch change {
+        case .none: break
+        case .exhausted: agy.load(100)
+        case .command: agy.changeCommand()
+        }
+        try Data().write(to: gate)
+        pumpMain(until: { hub.rootSession.pumpTask == nil }, "effort の応答後の判定")
+
+        let resumes = change == .none
+        let prompts = requests.sent.filter { $0 == "session/prompt" }.count
+        XCTAssertEqual(prompts, (delivered ? 1 : 0) + (resumes ? 1 : 0), "\(delivered) \(change)")
+        let waits = change == .exhausted
+        XCTAssertEqual(Probe.isWaitingRecovery(hub), waits, "\(delivered) \(change)")
+        let settles = resumes || (delivered && change == .command)
+        XCTAssertEqual(Probe.outcomes(hub).count, settles ? 1 : 0, "\(delivered) \(change)")
+        XCTAssertEqual(world.pendingTimers.count, waits ? 1 : 0, "\(delivered) \(change)")
+      }
+    }
+  }
+
+  func testRecoveredInputIsMatchedAgainAfterSwitchingToAnotherCLI() throws {
+    for changesCommand in [false, true] {
+      requests.clear()
+      let gate = TestScratch.caseDir.appendingPathComponent("effort-\(changesCommand).gate")
+      let switching = AsyncGate()
+      let launch = launcher(["--effort-gate", gate.path])
+      let command = try Support.awaitMain { try await launch(.agy) }
+      let hub = try openConversation(
+        .codex,
+        launcher: { kind in
+          if kind == .agy { _ = await switching.wait() }
+          return try await launch(kind)
+        })
+      defer { switching.release() }
+      let world = HarnessFallbackWorld(chain: [Support.fake(.codex), Support.fake(.agy)])
+      world.install(on: hub)
+      let agy = HarnessAgyConnectionWorld(connected: command, world: world)
+      agy.install(on: hub)
+      agy.load(100)
+      world.exhaust(.codex)
+      let input = "!say 回復後の回答"
+      hub.submitHuman(input)
+      pumpMain(until: { Probe.isWaitingRecovery(hub) && hub.rootSession.pumpTask == nil })
+      try select("low", in: hub)
+      world.recover(.codex)
+      world.fireLatestTimer()
+      pumpMain(until: { self.sentEfforts() == ["low"] }, "effort の送信")
+
+      world.exhaust(.codex)
+      agy.load(10)
+      try Data().write(to: gate)
+      pumpMain(until: { switching.hasEntered }, "agy の起動")
+      if changesCommand { agy.changeCommand() }
+      switching.release()
+      pumpMain(until: { hub.rootSession.pumpTask == nil }, "agy への切替後の判定")
+
+      XCTAssertEqual(hub.rootSession.kind, .agy)
+      XCTAssertEqual(hub.rootSession.connection?.adapterCommand, command)
+      XCTAssertEqual(Probe.deliveredCount(hub), changesCommand ? 0 : 1)
+      XCTAssertEqual(Probe.isWaitingRecovery(hub), changesCommand)
+      XCTAssertEqual(world.pendingTimers.count, changesCommand ? 1 : 0)
+      XCTAssertEqual(hub.queuedHumanInputs, changesCommand ? [input] : [])
+    }
+  }
+}

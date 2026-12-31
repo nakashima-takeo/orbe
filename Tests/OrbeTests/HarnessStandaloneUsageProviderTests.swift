@@ -36,7 +36,7 @@ final class HarnessStandaloneUsageProviderTests: OrbeTestCase {
     timeout: TimeInterval = HarnessTestSupport.timeout
   ) throws -> HarnessUsageFetchOutcome {
     try HarnessTestSupport.awaitResult(timeout: timeout) {
-      await provider.fetchStandaloneQuota(for: .codex, customAdapterCommand: command)
+      await provider.fetchStandaloneQuota(for: .codex, customAdapterCommand: command).outcome
     }
   }
 

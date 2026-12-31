@@ -72,6 +72,29 @@ extension JobRunnerTests {
     XCTAssertFalse(requests.sent.contains("session/prompt"))
   }
 
+  func testAnAgentStepDoesNotUseModelsFetchedBeforeItsCommandChanged() throws {
+    let models = try openRunner(HarnessRequestLog())
+    for changes in [true, false] {
+      try readEfforts(["low"], from: models)
+      models.outcomes.set([.claude: .failed("応答がありません。")])
+      if changes {
+        let settings = Self.fakeHarnessSettings(options: " --add-model other")
+        harness.effectiveSettingsForWorkspace = { _ in settings }
+        harness.invalidateAdapterConfiguration(for: .claude)
+      }
+      let step = Self.agent("a", "!say x", ["cli": "claude", "model": Effort.large])
+      try register("job\(changes)", steps: [step])
+
+      let run = try ended(start("job\(changes)"))
+
+      let reason = run.steps["a"]?.reason ?? ""
+      XCTAssertEqual(run.status, changes ? .failed : .succeeded, reason)
+      XCTAssertEqual(models.calls.get().count, changes ? 1 : 0)
+      XCTAssertEqual(reason.contains("could not read the models of claude"), changes, reason)
+      XCTAssertEqual(reason.contains("応答がありません。"), changes, reason)
+    }
+  }
+
   private func openRunner(_ requests: HarnessRequestLog) throws -> StubHarnessModelProbeProvider {
     try Support.stageBundledOrbeMcp()
     let models = StubHarnessModelProbeProvider()
@@ -87,8 +110,11 @@ extension JobRunnerTests {
     _ efforts: [String], from models: StubHarnessModelProbeProvider
   ) throws {
     models.outcomes.set([.claude: fetched(efforts)])
+    let settings = harness.effectiveSettingsForWorkspace(Self.workspace)
+    let command = settings[SettingKeys.harnessAdapterCommandClaude]
     _ = try Support.awaitMain { [harness] in
-      await harness.modelProbeStore.fetchModels(for: .claude, condition: .always)
+      await harness.modelProbeStore.fetchModels(
+        for: .claude, customAdapterCommand: .some(command), condition: .always)
     }
     models.calls.set([])
   }

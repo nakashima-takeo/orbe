@@ -72,9 +72,9 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
     runtime.hubRegistry.recordSessionModelChoice(choice("gpt-5.4", ["gpt-5.4"]), for: .codex)
     XCTAssertEqual(runtime.modelProbeStore.status(for: .codex), .idle)
 
-    runtime.hubRegistry.commitModelCache(
-      kind: .agy, choice: choice("gemini-3-pro", ["gemini-3-pro"]), origin: .acp)
-    XCTAssertEqual(try value(fetch(runtime, .agy)), .alreadyAvailable)
+    let gemini = choice("gemini-3-pro", ["gemini-3-pro"])
+    runtime.hubRegistry.commitModelCache(kind: .agy, choice: gemini, origin: .acp)
+    XCTAssertEqual(try value(fetch(runtime, .agy)), .alreadyAvailable(gemini, efforts: [:]))
     XCTAssertEqual(runtime.modelProbeStore.status(for: .agy), .idle)
   }
 
@@ -183,7 +183,8 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
     defer { runtime.finalizeForTermination() }
     let approx = choice("", ["gemini-3-pro", "gemini-3-flash"])
     provider.outcomes.set([.agy: .fetched(choice: approx, origin: .cliModels)])
-    XCTAssertEqual(try value(fetch(runtime, .agy, force: true)), .fetched(approx))
+    XCTAssertEqual(
+      try value(fetch(runtime, .agy, force: true)), .fetched(approx, origin: .cliModels))
 
     let authoritative = choice("gemini-3-pro", ["gemini-3-pro"])
     let efforts = HarnessEffortCandidates(
@@ -192,7 +193,9 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
       .agy: .fetched(choice: approx, origin: .cliModels, efforts: ["gemini-3-pro": efforts])
     ])
     runtime.hubRegistry.commitModelCache(kind: .agy, choice: authoritative, origin: .acp)
-    XCTAssertEqual(try value(fetch(runtime, .agy, force: true)), .preservedAuthoritative)
+    XCTAssertEqual(
+      try value(fetch(runtime, .agy, force: true)),
+      .fetched(approx, origin: .cliModels, efforts: ["gemini-3-pro": efforts]))
     XCTAssertEqual(provider.calls.get().count, 2)
     XCTAssertEqual(runtime.effortCatalog.candidates(for: .agy, model: "gemini-3-pro"), efforts)
     XCTAssertEqual(

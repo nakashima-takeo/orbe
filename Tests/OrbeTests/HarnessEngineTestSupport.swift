@@ -149,7 +149,9 @@ enum HarnessEngineTestSupport {
       return HarnessAdapterCommand(
         executable: HarnessTestSupport.fakeACPPath,
         arguments: styleArgs + extra,
-        environment: ["PATH": "/usr/bin:/bin"]
+        environment: ["PATH": "/usr/bin:/bin"],
+        agyUsage: kind == .agy
+          ? .init(customAdapterCommand: nil, arguments: HarnessAgyUsageCommand.arguments) : nil
       )
     }
   }

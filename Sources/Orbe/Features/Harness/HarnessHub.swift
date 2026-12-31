@@ -25,16 +25,18 @@ final class HarnessHub: HarnessSessionHost {
   var onFatal: ((String) -> Void)?
   var onUsageSignal: ((HarnessUsageSignal) -> Void)?
   var onFatalShutdownStarted: ((Task<Void, Never>) -> Void)?
-  var agyQuotaVerifier: (@MainActor (String?) async -> HarnessAgyExhaustionVerification)?
+  var agyQuotaVerifier:
+    (@MainActor (String?, HarnessAgyUsageCommand) async -> HarnessAgyExhaustionVerification)?
   var listModelsProvider: (@MainActor (HarnessListModelsInput) async throws -> String)?
   var fallbackLaunchContextProvider: (@MainActor () -> HarnessFallbackLaunchContext?)?
+  var probeSourceProvider: (@MainActor (HarnessAgentKind) -> HarnessProbeSource?)?
   var agentModelOptionsProvider:
-    (@MainActor (HarnessAgentKind, HarnessSession) -> [HarnessModelCatalogOption])?
+    (@MainActor (HarnessAgentKind, HarnessSession) -> HarnessModelCatalogResolvedOptions)?
   var effortCandidatesProvider: (@MainActor (HarnessAgentKind, String) -> HarnessEffortCandidates?)?
   var agentModelOptionsProbe:
     (
       @MainActor (HarnessAgentKind, HarnessModelProbeCondition) async ->
-        HarnessAgentModelProbeOutcome
+        HarnessModelProbeResponse?
     )?
   var onManualModelSelection: (@MainActor (HarnessAgentKind, String?) -> Void)?
   var effortPolicyProvider: (@MainActor () -> HarnessEffortPolicy)?

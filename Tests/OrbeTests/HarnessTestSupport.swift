@@ -88,10 +88,9 @@ enum HarnessTestSupport {
   ) -> HarnessACPStartOptions {
     HarnessACPStartOptions(
       kind: kind,
-      executable: executable,
-      arguments: arguments,
+      command: HarnessAdapterCommand(
+        executable: executable, arguments: arguments, environment: environment),
       cwd: cwd ?? TestScratch.caseDir.path,
-      environment: environment,
       systemPrompt: systemPrompt,
       mcpServers: mcpServers,
       initialModel: initialModel,

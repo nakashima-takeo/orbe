@@ -9,8 +9,8 @@ extension HarnessHubRegistry {
     hub.onQuotaModelHintsSourceChanged = { [weak self] in
       self?.emitQuotaModelHintsChangeIfNeeded()
     }
-    hub.agyQuotaVerifier = { [weak self] model in
-      await self?.agyQuotaVerifier?(model) ?? .inconclusive
+    hub.agyQuotaVerifier = { [weak self] model, usage in
+      await self?.agyQuotaVerifier?(model, usage, workspaceId) ?? .inconclusive
     }
     hub.listModelsProvider = { [weak self, weak hub] input in
       guard let self, let hub, let provider = self.listModelsProvider else {
@@ -22,19 +22,20 @@ extension HarnessHubRegistry {
     hub.fallbackLaunchContextProvider = { [weak self, weak hub] in
       self?.fallbackLaunchContextProvider?(workspaceId, hub)
     }
+    hub.probeSourceProvider = { [weak self] kind in
+      self?.probeSourceProvider?(kind, workspaceId)
+    }
     hub.agentModelOptionsProvider = { [weak self, weak hub] kind, caller in
-      guard let hub else { return [] }
+      guard let hub else { return .empty }
       return HarnessModelCatalog.resolveAgentOptions(
-        for: kind, caller: caller, hub: hub, hubRegistry: self)
+        for: kind, caller: caller, hub: hub, hubRegistry: self,
+        source: hub.probeSourceProvider?(kind))
     }
     hub.effortCandidatesProvider = { [weak self] kind, model in
       self?.effortCandidatesProvider?(kind, model)
     }
     hub.agentModelOptionsProbe = { [weak self] kind, condition in
-      guard let probe = self?.agentModelOptionsProbe else {
-        return .failed(HarnessMessages.listModelsUnavailableError)
-      }
-      return await probe(kind, condition, workspaceId)
+      await self?.agentModelOptionsProbe?(kind, condition, workspaceId)
     }
     hub.onManualModelSelection = { [weak self] kind, model in
       self?.onManualModelSelection?(kind, model)

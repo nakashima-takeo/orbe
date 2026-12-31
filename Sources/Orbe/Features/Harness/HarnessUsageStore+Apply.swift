@@ -1,60 +1,88 @@
 import Foundation
 
 extension HarnessUsageStore {
-  func run(route: Route, kind: HarnessAgentKind, policy: RefreshPolicy, serial: UInt64)
-    async
+  func run(route: Route, key: RefreshKey, policy: RefreshPolicy, serial: UInt64)
+    async -> HarnessCLIQuota?
   {
+    let kind = key.kind
     defer {
       inFlight[serial] = nil
-      if currentRefresh[kind]?.serial == serial {
-        currentRefresh[kind] = nil
-        if !isTerminating { finishRefreshing(kind) }
+      if currentRefresh[key]?.serial == serial {
+        currentRefresh[key] = nil
+        finishRefreshingIfIdle(kind)
       }
     }
+    let command: String?
     switch route {
     case .live(let conn):
       let result = await Self.fetchLiveQuota(conn, timeout: configuration.liveQuotaTimeout)
-      guard isCurrent(serial, kind: kind) else { return }
+      guard isCurrent(serial, key: key) else { return nil }
+      let manual = currentRefresh[key]?.isManual == true
       switch result {
       case .success(let status):
-        applyACPQuotaStatus(status, for: kind, isManual: currentRefresh[kind]?.isManual == true)
+        applyACPQuotaStatus(status, for: kind, isManual: manual)
+        return quota(for: kind)
       case .failure(let error):
         guard canFallBackToStandalone(kind: kind, policy: policy, error: error) else {
-          recordFailedRefresh(for: kind)
-          return
+          recordFailedRefresh(for: key, isManual: manual)
+          return nil
         }
         beginProbe(kind)
-        await runStandalone(kind: kind, customAdapterCommand: customAdapterCommandProvider(kind))
+        command = customAdapterCommandProvider(kind)
       }
     case .standalone(let customAdapterCommand):
-      await runStandalone(kind: kind, customAdapterCommand: customAdapterCommand)
+      command = customAdapterCommand
     }
+    let response = await provider.fetchStandaloneQuota(for: kind, customAdapterCommand: command)
+    endProbe(kind)
+    guard isCurrent(serial, key: key) else { return nil }
+    return applyStandaloneOutcome(
+      response, for: key, isManual: currentRefresh[key]?.isManual == true)
   }
 
-  @discardableResult
-  func runStandalone(kind: HarnessAgentKind, customAdapterCommand: String?) async -> Bool {
-    let outcome = await provider.fetchStandaloneQuota(
-      for: kind, customAdapterCommand: customAdapterCommand)
-    endProbe(kind)
-    guard !Task.isCancelled, !isTerminating else { return false }
-    let isManual = currentRefresh[kind]?.isManual == true
+  func applyStandaloneOutcome(
+    _ response: HarnessStandaloneQuotaResponse, for key: RefreshKey, isManual: Bool
+  ) -> HarnessCLIQuota? {
+    let kind = key.kind
+    let uptime = monotonicNow()
+    guard let result = confirmedQuota(from: response.outcome, for: kind) else {
+      recordFailedRefresh(
+        for: key, agyAdapterCommand: response.adapterCommand, isManual: isManual)
+      return nil
+    }
+    let updated = result.state == .loaded
+    schedules[kind, default: Schedule()].recordConfirmed(updated: updated, at: uptime)
+    let previous = agyUsageByCommand[key.agyCommand]
+    if kind == .agy {
+      updateAgyUsage(for: key, adapterCommand: response.adapterCommand) {
+        $0.confirmed = result
+        $0.schedule.recordConfirmed(updated: updated, at: uptime)
+      }
+    }
+    store(
+      quota(for: kind), state: result.state, pools: result.pools, updatedAt: result.updatedAt,
+      overage: result.overage, isManual: isManual)
+    if kind == .agy,
+      isManual || previous?.adapterCommand.hasSameTarget(as: response.adapterCommand) != true
+        || previous?.confirmed?.state != result.state
+        || previous?.confirmed?.pools != result.pools
+        || previous?.confirmed?.overage != result.overage
+    {
+      onPolicyChange?(key, isManual)
+    }
+    return result
+  }
+
+  func confirmedQuota(
+    from outcome: HarnessUsageFetchOutcome, for kind: HarnessAgentKind
+  ) -> HarnessCLIQuota? {
     switch outcome {
     case .loaded(let pools, let overage):
-      let current = quota(for: kind)
-      store(
-        current, state: .loaded, pools: pools, updatedAt: now(), overage: overage,
-        isManual: isManual)
-      schedule.recordConfirmed(kind, updated: true, at: monotonicNow())
-      return true
-    case .unavailable:
-      store(
-        quota(for: kind), state: .unavailable, pools: [], updatedAt: nil, overage: nil,
-        isManual: isManual)
-      schedule.recordConfirmed(kind, updated: false, at: monotonicNow())
-      return false
-    case .failed:
-      recordFailedRefresh(for: kind)
-      return false
+      HarnessCLIQuota(
+        kind: kind, state: .loaded, pools: pools, updatedAt: now(), isRefreshing: false,
+        overage: overage)
+    case .unavailable: .unavailable(kind)
+    case .failed: nil
     }
   }
 
@@ -74,8 +102,8 @@ extension HarnessUsageStore {
     }
   }
 
-  private func isCurrent(_ serial: UInt64, kind: HarnessAgentKind) -> Bool {
-    !isTerminating && !Task.isCancelled && currentRefresh[kind]?.serial == serial
+  private func isCurrent(_ serial: UInt64, key: RefreshKey) -> Bool {
+    !isTerminating && !Task.isCancelled && currentRefresh[key]?.serial == serial
   }
 
   func applyACPQuotaStatus(
@@ -92,7 +120,8 @@ extension HarnessUsageStore {
         current, state: .unavailable, pools: [], updatedAt: nil, overage: result.overage,
         isManual: isManual)
     }
-    schedule.recordConfirmed(kind, updated: result.hasQuota, at: monotonicNow())
+    schedules[kind, default: Schedule()].recordConfirmed(
+      updated: result.hasQuota, at: monotonicNow())
   }
 
   func applyClaudeRateLimitPatch(_ rateLimit: HarnessACPClaudeRateLimit) {
@@ -105,7 +134,7 @@ extension HarnessUsageStore {
     } else {
       return
     }
-    schedule.recordUpdated(.claude, at: monotonicNow())
+    schedules[.claude, default: Schedule()].updated = monotonicNow()
   }
 
   func applyRuntimeQuotaExceeded(
@@ -121,7 +150,7 @@ extension HarnessUsageStore {
       return false
     }
     store(current, state: .loaded, pools: patched.pools, updatedAt: now(), overage: patched.overage)
-    schedule.recordUpdated(kind, at: monotonicNow())
+    schedules[kind, default: Schedule()].updated = monotonicNow()
     if patched.overage?.runtimeRejection != nil,
       patched.overage?.runtimeRejection != current.overage?.runtimeRejection
     {
@@ -130,16 +159,21 @@ extension HarnessUsageStore {
     return true
   }
 
-  private func recordFailedRefresh(for kind: HarnessAgentKind) {
+  private func recordFailedRefresh(
+    for key: RefreshKey, agyAdapterCommand: HarnessAdapterCommand? = nil, isManual: Bool
+  ) {
+    let kind = key.kind
+    let uptime = monotonicNow()
+    schedules[kind, default: Schedule()].failed = uptime
+    if kind == .agy {
+      updateAgyUsage(for: key, adapterCommand: agyAdapterCommand) { $0.schedule.failed = uptime }
+    }
     let current = quota(for: kind)
-    let isManual = currentRefresh[kind]?.isManual == true
     if current.state != .loaded {
       store(
         current, state: .unavailable, pools: [], updatedAt: nil, overage: current.overage,
         isManual: isManual)
-    } else if isManual {
-      onPolicyChange?(kind, true)
     }
-    schedule.recordFailed(kind, at: monotonicNow())
+    if isManual, kind == .agy || current.state == .loaded { onPolicyChange?(key, true) }
   }
 }

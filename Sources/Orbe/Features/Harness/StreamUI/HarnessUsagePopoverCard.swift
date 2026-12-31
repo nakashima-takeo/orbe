@@ -173,7 +173,7 @@ private struct HarnessUsagePopoverContent: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
-    .disabled(isRefreshing || target.usageStore == nil)
+    .disabled(target.usageStore?.canRefreshManually != true)
   }
 }
 

@@ -32,10 +32,10 @@ final class HarnessAgentLaunchResolverTests: OrbeTestCase {
     _ request: HarnessAgentLaunchRequest,
     options: [HarnessAgentKind: [String]] = [:],
     fetchedEfforts: [String: [String]] = [:],
-    probe: HarnessAgentModelProbeOutcome? = nil
+    probe: HarnessModelProbeResult? = nil
   ) -> HarnessAgentLaunchResolution {
     HarnessFallbackResolver.resolveAgentLaunch(
-      request, modelOptions: { options[$0] ?? [] },
+      request, modelOptions: { Fixture.cachedOptions(options[$0] ?? []) },
       effortCandidates: { _, model in
         fetchedEfforts[model].map { values in
           HarnessEffortCandidates(
@@ -165,7 +165,8 @@ final class HarnessAgentLaunchResolverTests: OrbeTestCase {
     let uncached = request(cli: .agy, model: "gemini-3-pro")
     XCTAssertEqual(resolve(uncached), .needsModelProbe(kind: .agy, condition: .modelsMissing))
     XCTAssertEqual(
-      resolve(uncached, options: [.agy: ["gemini-3-pro"]], probe: .available),
+      resolve(
+        uncached, options: [.agy: ["gemini-3-pro"]], probe: .alreadyAvailable(nil, efforts: [:])),
       specified(.agy, "gemini-3-pro"))
     XCTAssertEqual(
       resolve(request(cli: .agy, model: "gemini-3-pro", chain: [opus, gemini])),
@@ -174,12 +175,15 @@ final class HarnessAgentLaunchResolverTests: OrbeTestCase {
 
   func testFailedProbeFallsBackThroughGlobalPriority() {
     let model = "gemini-3-pro"
-    let failed = HarnessAgentModelProbeOutcome.failed("応答がありません。")
+    let failed = HarnessModelProbeResult.failed("応答がありません。")
     XCTAssertEqual(
       resolve(request(cli: .agy, model: model), probe: failed),
       .explicitModelOptionsUnavailable(kind: .agy, requested: model))
     XCTAssertEqual(
       resolve(request(cli: .agy, model: model, chain: [opus]), probe: failed),
+      fallback(to: opus, from: (.agy, model)))
+    XCTAssertEqual(
+      resolve(request(cli: .agy, model: model, chain: [opus]), probe: .invalidated),
       fallback(to: opus, from: (.agy, model)))
 
     let blocked = resolve(

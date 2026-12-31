@@ -31,6 +31,27 @@ extension HarnessEffortTests {
     XCTAssertNil(hub.sessionSnapshot(id: "s3"))
   }
 
+  func testAgentChecksTheConnectedCLIWhenTheEffortProbeIsInvalidatedBeforeReturn() throws {
+    let provider = StubHarnessModelProbeProvider()
+    let hub = try openCaller(provider)
+    let workspace = hub.workspaceId
+    record(["low"])
+    provider.outcomes.set([.claude: fetched(["low"])])
+    let probe = try XCTUnwrap(hub.agentModelOptionsProbe)
+    let app = try XCTUnwrap(runtime)
+    hub.agentModelOptionsProbe = { kind, condition in
+      let response = await probe(kind, condition)
+      app.invalidateAdapterConfiguration(
+        for: kind, scope: .workspace(workspace, affectsFront: false))
+      return response
+    }
+    hub.submitHuman(try agentLine(effort: "medium"))
+    waitForChildOutcomes(1, in: hub)
+    Support.waitForOutcomes(in: hub, atLeast: 2)
+    XCTAssertEqual(provider.calls.get().map(\.kind), [.claude])
+    XCTAssertEqual(usedEfforts(in: hub, sessionId: "s2"), ["medium"])
+  }
+
   func testAgentReportsAnEffortTheCLIDoesNotOfferAsAChildFailure() throws {
     let provider = StubHarnessModelProbeProvider()
     let hub = try openCaller(provider)

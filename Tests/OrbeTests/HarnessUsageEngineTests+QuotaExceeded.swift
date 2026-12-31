@@ -18,7 +18,7 @@ extension HarnessUsageEngineTests {
     verifier: @escaping @MainActor (String?) async -> HarnessAgyExhaustionVerification
   ) throws -> HarnessHub {
     let hub = try Support.awaitMain { try await HarnessHub.start(Support.makeOptions(kind: .agy)) }
-    hub.agyQuotaVerifier = verifier
+    hub.agyQuotaVerifier = { model, _ in await verifier(model) }
     return hub
   }
 
@@ -128,7 +128,8 @@ extension HarnessUsageEngineTests {
     var verifiedModels: [String?] = []
     let hub = try startAgyHub { model in
       verifiedModels.append(model)
-      return .exhausted(poolId: "gemini", resetsAt: nil)
+      return HarnessFallbackFixtures.verifiedAgyExhaustion(
+        HarnessFallbackFixtures.pool("gemini", fiveHour: 100, resetsIn: nil))
     }
     defer { Support.shutdown(hub) }
 
@@ -169,7 +170,9 @@ extension HarnessUsageEngineTests {
   func testInterruptDuringAgyVerificationCancelsTurnAndVerification() throws {
     let gate = AsyncGate()
     let hub = try startAgyHub { _ in
-      await gate.wait() ? .exhausted(poolId: "gemini", resetsAt: nil) : .inconclusive
+      guard await gate.wait() else { return .inconclusive }
+      return HarnessFallbackFixtures.verifiedAgyExhaustion(
+        HarnessFallbackFixtures.pool("gemini", fiveHour: 100, resetsIn: nil))
     }
     defer { Support.shutdown(hub) }
 

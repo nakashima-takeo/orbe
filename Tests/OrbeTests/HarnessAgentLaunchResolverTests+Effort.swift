@@ -8,7 +8,7 @@ extension HarnessAgentLaunchResolverTests {
   func testEffortOutsideCandidatesIsFetchedAgainBeforeItIsRejected() {
     let options: [HarnessAgentKind: [String]] = [.codex: ["gpt-5.4"]]
     func resolve(
-      _ effort: String, known: [String]?, probe: HarnessAgentModelProbeOutcome? = nil
+      _ effort: String, known: [String]?, probe: HarnessModelProbeResult? = nil
     ) -> HarnessAgentLaunchResolution {
       self.resolve(
         request(cli: .codex, model: "gpt-5.4", effort: effort, chain: [opus]), options: options,
@@ -26,12 +26,25 @@ extension HarnessAgentLaunchResolverTests {
     XCTAssertEqual(resolve("max", known: nil), launched, "候補が未取得なら接続後の確認に任せる")
     XCTAssertEqual(resolve("max", known: ["low"]), fetchAgain)
     XCTAssertEqual(resolve("max", known: []), fetchAgain)
-    XCTAssertEqual(resolve("max", known: ["low", "max"], probe: .available), launched)
-    XCTAssertEqual(resolve("max", known: nil, probe: .available), launched)
+    func fetched(_ values: [String]) -> HarnessModelProbeResult {
+      .fetched(
+        .init(
+          configId: "model", currentValue: "gpt-5.4",
+          options: [.init(value: "gpt-5.4", name: "GPT")]),
+        efforts: [
+          "gpt-5.4": HarnessEffortCandidates(
+            options: values.map { HarnessEffortOption(value: $0, detail: nil) },
+            recommended: nil, isFetched: true)
+        ])
+    }
+    XCTAssertEqual(resolve("max", known: ["low"], probe: fetched(["low", "max"])), launched)
     XCTAssertEqual(
-      resolve("max", known: ["low"], probe: .available), unavailable("max", selectable: ["low"]))
+      resolve("max", known: ["low"], probe: .alreadyAvailable(nil, efforts: [:])), launched)
     XCTAssertEqual(
-      resolve("max", known: [], probe: .available), unavailable("max", selectable: []))
+      resolve("max", known: ["max"], probe: fetched(["low"])),
+      unavailable("max", selectable: ["low"]))
+    XCTAssertEqual(
+      resolve("max", known: nil, probe: fetched([])), unavailable("max", selectable: []))
     XCTAssertEqual(
       resolve("max", known: ["low"], probe: .failed("応答がありません。")), launched,
       "取り直せなければ、手元の候補を根拠に拒否しない")
@@ -51,15 +64,15 @@ extension HarnessAgentLaunchResolverTests {
     }
     let custom = HarnessAdapterSource.custom(command: "adapter-next")
     let launched = specified(.agy, "gemini-3-pro", effort: choice("max", for: gemini))
+    let probe = HarnessAgentLaunchResolution.needsModelProbe(kind: .agy, condition: .always)
 
     XCTAssertEqual(resolve(gemini, custom), launched)
-    XCTAssertEqual(resolve(gemini, .managed(manifest)), launched)
+    XCTAssertEqual(resolve(gemini, .custom(command: "env ACCOUNT=a agy acp")), probe)
+    XCTAssertEqual(resolve(gemini, .custom(command: "adapter-next --mode acp")), launched)
+    XCTAssertEqual(resolve(gemini, .managed(manifest)), probe)
+    XCTAssertEqual(resolve(gemini, .shellPATH(executable: "/usr/bin/agy", arguments: [])), probe)
     XCTAssertEqual(
-      resolve(gemini, .shellPATH(executable: "/usr/bin/agy", arguments: [])),
-      .needsModelProbe(kind: .agy, condition: .always))
-    XCTAssertEqual(
-      resolve(gpt, custom), .needsModelProbe(kind: .codex, condition: .always),
-      "codex はカスタムコマンドにも候補を聞く")
+      resolve(gpt, custom), .needsModelProbe(kind: .codex, condition: .always))
   }
 
   func testClaudeDefaultEffortIsRejectedWithoutFetching() {

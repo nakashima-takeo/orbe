@@ -215,6 +215,65 @@ final class HarnessListModelsRuntimeTests: OrbeTestCase {
     XCTAssertEqual(runtime.policySignals.revision, start + UInt64(reasons.count))
   }
 
+  func testForcedAgyUsageIsReturnedToItsCallerAfterAnotherWorkspaceUpdatesTheDisplay() throws {
+    let models = StubHarnessModelProbeProvider()
+    let usage = StubHarnessUsageProvider()
+    HarnessModelProbeProviderFactory.makeOverride = { models }
+    HarnessUsageProviderFactory.makeOverride = { usage }
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    let first = AsyncGate()
+    let second = AsyncGate()
+    let modelGate = AsyncGate()
+    defer {
+      first.release()
+      second.release()
+      modelGate.release()
+      runtime.finalizeForTermination()
+    }
+    runtime.effectiveSettingsForWorkspace = { [workspace] id in
+      var settings = SettingsLayer()
+      settings[SettingKeys.harnessAdapterCommandAgy] = id == workspace ? "a acp" : "b acp"
+      return EffectiveSettings(settings)
+    }
+    let model = "gemini-3-pro"
+    models.outcomes.set([
+      .agy: .fetched(
+        choice: HarnessModelChoice(
+          configId: "model", currentValue: "", options: [.init(value: model, name: model)]),
+        origin: .cliModels)
+    ])
+    models.gates.set([modelGate])
+    usage.gates.set([first, second])
+    let input = HarnessListModelsInput(cli: .agy, refresh: true)
+    let request = Task { @MainActor in
+      try await runtime.listModels(input, workspaceId: self.workspace, currentHub: nil)
+    }
+    pumpMain(until: { first.hasEntered && modelGate.hasEntered })
+    let joined = runtime.usageStore.refresh(kinds: [.agy], customAdapterCommands: [.agy: "a acp"])
+    let recovery = runtime.recoveryServices(workspaceId: UUID())
+    let other = Task { @MainActor in await recovery.refreshUsage([.agy]) }
+    pumpMain(until: { second.hasEntered })
+    XCTAssertEqual(usage.calls.get().map(\.command), ["a acp", "b acp"])
+    let exhausted = HarnessFallbackFixtures.pool("gemini", fiveHour: 100, resetsIn: nil)
+    usage.outcomes.set([.agy: .loaded(pools: [exhausted], overage: nil)])
+    first.release()
+    HarnessEngineTestSupport.awaitMainVoid { await joined.value }
+    XCTAssertEqual(
+      runtime.usageStore.agyUsage(for: "a acp")?.confirmed?.pools, [exhausted])
+    let available = HarnessFallbackFixtures.pool("gemini", fiveHour: 5, resetsIn: nil)
+    usage.outcomes.set([.agy: .loaded(pools: [available], overage: nil)])
+    second.release()
+    HarnessEngineTestSupport.awaitMainVoid { await other.value }
+    XCTAssertEqual(runtime.usageStore.agyUsage(for: "b acp")?.confirmed?.pools, [available])
+    XCTAssertEqual(runtime.usageStore.quota(for: .agy).pools, [available])
+    modelGate.release()
+    let json = try HarnessEngineTestSupport.awaitMain { try await request.value }
+    let root = try XCTUnwrap(HarnessJSONValue.parse(line: Data(json.utf8)))
+    let agy = try XCTUnwrap(root["clis"]?.arrayValue?.first)
+    XCTAssertEqual(agy["models"]?.arrayValue?.first?["exhausted"], .bool(true))
+    XCTAssertEqual(usage.callCount, 2)
+  }
+
   func testListModelsFetchesModelsAndQuotaOnlyForAvailableCLIsWithCallerCommand() throws {
     let modelProvider = StubHarnessModelProbeProvider()
     let usageProvider = StubHarnessUsageProvider()

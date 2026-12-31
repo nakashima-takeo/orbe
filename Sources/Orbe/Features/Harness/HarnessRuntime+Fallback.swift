@@ -35,9 +35,11 @@ extension HarnessRuntime {
         changes.insert(change, at: 0)
       }
     case .usage(let kind, let isManual):
-      if let index = changes.firstIndex(where: { $0.reason == .usage(kind) }) {
+      let sameTargets = changes.indices.filter { changes[$0].targetHubIds == targetHubIds }
+      if let index = sameTargets.first(where: { changes[$0].reason == .usage(kind) }) {
         if isManual { changes[index] = change }
-      } else if !changes.contains(where: { $0.reason == .usage(kind, isManual: true) }) {
+      } else if !sameTargets.contains(where: { changes[$0].reason == .usage(kind, isManual: true) })
+      {
         let index = changes.firstIndex { $0.reason == .modelOptions(kind) } ?? changes.endIndex
         changes.insert(change, at: index)
       }
@@ -76,7 +78,8 @@ extension HarnessRuntime {
       threshold: settings.harnessFallbackThreshold,
       overagePolicy: settings.harnessFallbackOverage,
       reservedPools: configStore.reservedPools,
-      quotasByKind: usageStore.quotasByKind,
+      quotasByKind: usageStore.launchQuotas(
+        agyCommand: settings[SettingKeys.harnessAdapterCommand(for: .agy)]),
       adapterStatuses: adapterStatuses,
       modelHints: hubRegistry.quotaModelHints(preferredHub: preferredHub),
       now: usageStore.now())
@@ -87,6 +90,11 @@ extension HarnessRuntime {
     services.performBatchedPolicyUpdates = { [weak self] body in
       guard let self else { return body() }
       self.performBatchedFallbackPolicyChanges(body)
+    }
+    services.agyAdapterCommand = { [weak self] in
+      guard let self else { return nil }
+      return try? self.adapterResolver.resolveCommand(
+        for: .agy, settings: self.effectiveSettingsForWorkspace(workspaceId))
     }
     services.refreshUsage = { [weak self] kinds in
       guard let self else { return }

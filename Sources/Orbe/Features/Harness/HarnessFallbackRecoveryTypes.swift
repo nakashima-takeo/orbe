@@ -6,6 +6,7 @@ struct ActiveTurnBudget: Equatable {
   let startedAt: Date
   let startedUptime: TimeInterval
   var hasProgress: Bool
+  var handoffTokenAtLastPrompt: UInt64?
 }
 
 struct CandidateYieldPair: Hashable {
@@ -16,6 +17,7 @@ struct CandidateYieldPair: Hashable {
 struct FallbackCycleLedger: Equatable {
   var triedCandidates: Set<HarnessFallbackCandidateKey> = []
   var yieldedPairs: Set<CandidateYieldPair> = []
+  var verifiedAgyQuota: HarnessCLIQuota?
   var verifiedModels: [HarnessFallbackCandidateKey: String?] = [:]
   var runtimeExceededCandidates: Set<HarnessFallbackCandidateKey> = []
   var runtimeExceededKinds: Set<HarnessAgentKind> = []
@@ -233,7 +235,7 @@ struct HarnessRecoveryWaitSnapshot: Equatable, Sendable {
 }
 
 enum HarnessTurnQuotaHandling {
-  case continueTurn(HarnessMessages.AutoFallbackContinuation)
+  case continueTurn
   case suspended
   case finish(HarnessTurnResult)
   case notApplicable

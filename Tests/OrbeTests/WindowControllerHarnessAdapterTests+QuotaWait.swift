@@ -5,6 +5,110 @@ import XCTest
 @testable import Orbe
 
 extension WindowControllerHarnessAdapterTests {
+  private func agyCommand(profile: String) -> String {
+    "PROFILE=\(profile) '\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy"
+  }
+
+  private func openAgyConversation(
+    provider: StubHarnessUsageProvider, origin: HarnessConversationOrigin = .manual
+  ) throws -> (WindowController, HarnessHub) {
+    HarnessUsageProviderFactory.makeOverride = { provider }
+    var front = SettingsLayer()
+    front[SettingKeys.harnessAdapterCommandAgy] = "front acp"
+    var settings = SettingsLayer()
+    settings[SettingKeys.harnessAdapterCommandAgy] = agyCommand(profile: "A")
+    let wc = try restoreWorkspaces([
+      WorkspaceState(
+        name: "front", rootPath: repo.root, activeTab: 0, tabs: [], settingsOverride: front),
+      WorkspaceState(
+        name: "background", rootPath: repo.root, activeTab: 0, tabs: [], settingsOverride: settings),
+    ])
+    wc.harnessUsageStore.monotonicNow = { 1_000 }
+    let background = wc.workspaces[1]
+    let hub = try Support.awaitMain {
+      try await wc.harnessHubRegistry.openNew(
+        Support.makeOptions(
+          workspaceId: background.id, kind: .agy, origin: origin, autoFallbackDisabled: true,
+          launcher: wc.makeHarnessAdapterLauncher(for: background)))
+    }
+    return (wc, hub)
+  }
+
+  func testAgyWarningIsVerifiedWithTheCommandOfTheActiveConnection() throws {
+    let provider = StubHarnessUsageProvider()
+    let (wc, hub) = try openAgyConversation(provider: provider)
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    let command = agyCommand(profile: "A")
+    let connection = try XCTUnwrap(hub.rootSession.connection)
+    let usage = try XCTUnwrap(connection.agyUsage)
+    let stale = AsyncGate()
+    provider.gates.set([stale])
+    defer { stale.release() }
+    let original = Task { @MainActor in
+      await hub.verifyAgyQuotaExhaustion(forModel: nil, usage: usage)
+    }
+    pumpMain(until: { stale.hasEntered })
+    XCTAssertEqual(provider.calls.get().map(\.command), [command])
+    wc.applySetting(
+      SettingChange(SettingKeys.harnessAdapterCommandAgy, agyCommand(profile: "B")),
+      scope: .workspace, target: wc.workspaces[1])
+    XCTAssertTrue(
+      stale.wasCancelled,
+      "設定反映直後に取消が届かなければ、testAgyJobVerificationUsesTheConversationWorkspaceDuringFrontChanges"
+        + " で同じ時点に取消の有無を判定できません。")
+    XCTAssertFalse(wc.harnessUsageStore.isAnyRefreshing)
+    XCTAssertEqual(try Support.awaitMain { await original.value }, .inconclusive)
+    let pool = HarnessFallbackFixtures.pool("gemini", fiveHour: 100, resetsIn: nil)
+    provider.outcomes.set([.agy: .loaded(pools: [pool], overage: nil)])
+    hub.submitHuman("!say ⚠ Quota exceeded.")
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+    XCTAssertTrue(hub.rootSession.connection === connection)
+    XCTAssertEqual(provider.calls.get().map(\.command), [command, command])
+    XCTAssertEqual(
+      HarnessAutoFallbackProbe.outcomes(hub).last,
+      .failed(reason: HarnessMessages.agyQuotaExceededError, waits: []))
+  }
+
+  func testAgyJobVerificationUsesTheConversationWorkspaceDuringFrontChanges() throws {
+    let provider = StubHarnessUsageProvider()
+    let (wc, hub) = try openAgyConversation(provider: provider, origin: .job)
+    let current = AsyncGate()
+    let refresh = AsyncGate()
+    provider.gates.set([current, refresh])
+    defer {
+      current.release()
+      refresh.release()
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    let usage = try XCTUnwrap(hub.rootSession.connection?.agyUsage)
+    let check = Task { @MainActor in
+      await hub.verifyAgyQuotaExhaustion(forModel: nil, usage: usage)
+    }
+    pumpMain(until: { current.hasEntered })
+    wc.applySetting(
+      SettingChange(SettingKeys.harnessAdapterCommandAgy, "updated acp"), scope: .workspace)
+    XCTAssertFalse(current.wasCancelled)
+    pumpMain(until: { refresh.hasEntered })
+    XCTAssertEqual(provider.calls.get().map(\.command), [agyCommand(profile: "A"), "updated acp"])
+    let pool = HarnessFallbackFixtures.pool("gemini", fiveHour: 100, resetsIn: nil)
+    provider.outcomes.set([.agy: .loaded(pools: [pool], overage: nil)])
+    current.release()
+    let result = try Support.awaitMain { await check.value }
+    guard case .exhausted(let verified, _) = result else {
+      return XCTFail("接続時と同じ実行先で上限を確認できません。")
+    }
+    XCTAssertEqual(verified.pools, [pool])
+    XCTAssertEqual(wc.harnessUsageStore.quota(for: .agy).pools, [pool])
+    let update = wc.harnessUsageStore.refresh(kinds: [.agy])
+    refresh.release()
+    Support.awaitMainVoid { await update.value }
+    XCTAssertFalse(wc.harnessUsageStore.isAnyRefreshing)
+  }
+
   func testConversationWaitingForQuotaHandsOffWhenInstallStarts() throws {
     let gate = AsyncGate()
     let transport = try makeCodexFakeACPTransport(downloadGate: gate)

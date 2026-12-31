@@ -1,18 +1,47 @@
 import Foundation
 
-struct HarnessAdapterCommand: Equatable, Sendable {
+struct HarnessAdapterCommand: Hashable, Sendable {
+  struct AgyUsage: Hashable, Sendable {
+    let customAdapterCommand: String?
+    let arguments: [String]
+  }
+
   let executable: String
   let arguments: [String]
-  let environment: [String: String]?
+  private(set) var environment: [String: String]?
+  let resolvesExecutableByPATH: Bool
+  var agyUsage: AgyUsage?
 
   init(
     executable: String,
     arguments: [String] = [],
-    environment: [String: String]? = nil
+    environment: [String: String]? = nil,
+    resolvesExecutableByPATH: Bool = true,
+    agyUsage: AgyUsage? = nil
   ) {
     self.executable = executable
     self.arguments = arguments
     self.environment = environment
+    self.resolvesExecutableByPATH = resolvesExecutableByPATH
+    self.agyUsage = agyUsage
+  }
+
+  func hasSameTarget(as other: HarnessAdapterCommand) -> Bool {
+    guard !resolvesExecutableByPATH, !other.resolvesExecutableByPATH else { return self == other }
+    var (own, compared) = (self, other)
+    own.environment?["PATH"] = nil
+    compared.environment?["PATH"] = nil
+    return own == compared
+  }
+}
+
+extension HarnessAdapterCommand? {
+  func hasSameTarget(as other: HarnessAdapterCommand?) -> Bool {
+    switch (self, other) {
+    case (nil, nil): true
+    case (let command?, let other?): command.hasSameTarget(as: other)
+    default: false
+    }
   }
 }
 

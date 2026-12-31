@@ -24,10 +24,11 @@ extension HarnessHub {
     }
   }
 
-  func verifyAgyQuotaExhaustion(forModel modelId: String?) async -> HarnessAgyExhaustionVerification
-  {
+  func verifyAgyQuotaExhaustion(
+    forModel modelId: String?, usage: HarnessAgyUsageCommand
+  ) async -> HarnessAgyExhaustionVerification {
     guard !closing, let verify = agyQuotaVerifier else { return .inconclusive }
-    return await verify(modelId)
+    return await verify(modelId, usage)
   }
 
   func emitRootQuotaConnectedSignalIfSupported() {

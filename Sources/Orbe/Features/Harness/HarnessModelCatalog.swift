@@ -37,6 +37,24 @@ struct HarnessModelCatalogResolvedOptions: Equatable, Sendable {
     }
   }
 
+  func modelNames(after probe: HarnessModelProbeResult?) -> [String] {
+    applying(probe).options.map(\.value)
+  }
+
+  func preservesModels(over origin: HarnessModelCacheOrigin) -> Bool {
+    source == .live || (origin == .cliModels && currentModel != nil)
+  }
+
+  fileprivate func applying(_ probe: HarnessModelProbeResult?) -> Self {
+    switch probe {
+    case .fetched(let choice, let origin, _):
+      return preservesModels(over: origin) ? self : Self(source: .cached, choice: choice)
+    case .alreadyAvailable(let choice, _):
+      return options.isEmpty ? Self(source: .cached, choice: choice) : self
+    case .failed, .invalidated, nil: return self
+    }
+  }
+
   init(source: HarnessModelCatalogOptionSource, choice: HarnessModelChoice?) {
     let current = choice?.currentValue ?? ""
     self.init(
@@ -107,7 +125,9 @@ enum HarnessModelCatalog {
   static func resolveOptions(
     for kind: HarnessAgentKind,
     hubRegistry: HarnessHubRegistry,
-    currentHub: HarnessHub? = nil
+    currentHub: HarnessHub? = nil,
+    source: HarnessProbeSource? = nil,
+    probe: HarnessModelProbeResult? = nil
   ) -> HarnessModelCatalogResolvedOptions {
     let activeCurrentHub = currentHub.flatMap { $0.closing ? nil : $0 }
     if let current = activeCurrentHub, current.rootSession.kind == kind {
@@ -129,7 +149,8 @@ enum HarnessModelCatalog {
     }
 
     return HarnessModelCatalogResolvedOptions(
-      source: .cached, choice: hubRegistry.cachedModelChoice(for: kind))
+      source: .cached, choice: hubRegistry.cachedModelChoice(for: kind, validFor: source)
+    ).applying(probe)
   }
 
   @MainActor
@@ -137,18 +158,21 @@ enum HarnessModelCatalog {
     for kind: HarnessAgentKind,
     caller: HarnessSession,
     hub: HarnessHub,
-    hubRegistry: HarnessHubRegistry?
-  ) -> [HarnessModelCatalogOption] {
+    hubRegistry: HarnessHubRegistry?,
+    source: HarnessProbeSource? = nil
+  ) -> HarnessModelCatalogResolvedOptions {
     if caller.kind == kind, caller.process == .ready {
-      let options = sanitizeOptions(from: caller.currentModelChoice)
-      if !options.isEmpty { return options }
+      let live = HarnessModelCatalogResolvedOptions(
+        source: .live, choice: caller.currentModelChoice)
+      if !live.options.isEmpty { return live }
     }
-    if let live = firstLiveOptions(in: hub, kind: kind, rootFirst: true) { return live.options }
-    guard let hubRegistry else { return [] }
+    if let live = firstLiveOptions(in: hub, kind: kind, rootFirst: true) { return live }
+    guard let hubRegistry else { return .empty }
     for other in hubRegistry.orderedActiveHubs(for: kind, excluding: hub) {
-      if let live = firstLiveOptions(in: other, kind: kind, rootFirst: true) { return live.options }
+      if let live = firstLiveOptions(in: other, kind: kind, rootFirst: true) { return live }
     }
-    return sanitizeOptions(from: hubRegistry.cachedModelChoice(for: kind))
+    return HarnessModelCatalogResolvedOptions(
+      source: .cached, choice: hubRegistry.cachedModelChoice(for: kind, validFor: source))
   }
 
   static func snapshot(

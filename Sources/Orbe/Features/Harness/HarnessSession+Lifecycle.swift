@@ -174,10 +174,8 @@ extension HarnessSession {
       : []
     let options = HarnessACPStartOptions(
       kind: kind,
-      executable: command.executable,
-      arguments: command.arguments,
+      command: command,
       cwd: host.cwd,
-      environment: command.environment,
       addedEnvironment: host.originEnvironment,
       systemPrompt: systemPrompt,
       mcpServers: mcp.servers,

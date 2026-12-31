@@ -20,9 +20,8 @@ extension HarnessHub {
       let kinds = Array(Set(wait.detail.candidates.map(\.kind))).sorted {
         $0.rawValue < $1.rawValue
       }
-      guard await refreshUsageCancellably(session, kinds: kinds),
-        isRecoveryWaitCurrent(session, generation: generation)
-      else { return }
+      await refreshUsageCancellably(session, kinds: kinds)
+      guard isRecoveryWaitCurrent(session, generation: generation) else { return }
       session.recoveryWait?.activeProbeCanceller = nil
     case .policyChange(let changes):
       let suppressedCandidates = wait.excludedFromUsageProbeUntilTimer.filter {
@@ -42,8 +41,8 @@ extension HarnessHub {
     switch run {
     case .aborted:
       interrupted = true
-    case .switched(let continuation):
-      resumeFromRecoveryWait(session, continuation: continuation)
+    case .switched:
+      resumeFromRecoveryWait(session, continuation: .switched)
     case .stayCurrent, .unavailable:
       resumeFromRecoveryWait(session, continuation: .recovered)
     case .exhausted(let detail):
@@ -59,14 +58,14 @@ extension HarnessHub {
 
   private func refreshUsageCancellably(
     _ session: HarnessSession, kinds: [HarnessAgentKind]
-  ) async -> Bool {
+  ) async {
     let refresh = recoveryServices.refreshUsage
-    return await withCheckedContinuation { continuation in
+    await withCheckedContinuation { continuation in
       let once = HarnessResumeOnce(continuation)
-      session.recoveryWait?.activeProbeCanceller = { once.resume(returning: false) }
+      session.recoveryWait?.activeProbeCanceller = { once.resume() }
       Task { @MainActor in
         await refresh(kinds)
-        once.resume(returning: true)
+        once.resume()
       }
     }
   }
@@ -106,7 +105,7 @@ extension HarnessHub {
     if let budget = wait.inProgressTurn {
       session.pendingTurnContinuation = (budget, continuation)
     } else if session.process == .ready, let index = session.inbox.firstIndex(where: \.startsTurn) {
-      session.inbox[index].recoveredConnectionToken = session.connectionToken
+      session.inbox[index].recoveryConnectionToken = session.connectionToken
     }
     notify(.sessionsChanged)
   }
@@ -118,7 +117,7 @@ extension HarnessHub {
     guard var wait = session.recoveryWait, let plan = fallbackPlan(for: session) else {
       return
     }
-    var baseline = Self.recoveryBaseline(chain: plan.chain, policy: plan.policy)
+    var baseline = Self.recoveryBaseline(plan)
     let changed: Set<HarnessAgentKind>
     switch trigger {
     case .timer:
@@ -192,10 +191,11 @@ extension HarnessHub {
       return
     }
     let root = rootSession
-    let chain = fallbackPlan(for: root)?.chain ?? []
-    let currentUsable = evaluateCurrent(root, policy: launch.policy).isLaunchable
+    let plan = sessionPlan(for: root, launch: launch)
+    let chain = root.autoFallbackDisabled ? [] : plan.selectableChain
+    let currentUsable = evaluateCurrent(root, policy: plan.policy).isLaunchable
     if currentUsable
-      || HarnessFallbackEvaluator.resolve(chain: chain, policy: launch.policy).selected != nil
+      || HarnessFallbackEvaluator.resolve(chain: chain, policy: plan.policy).selected != nil
     {
       dismissRootExhaustedStopBanner()
     }
@@ -206,10 +206,11 @@ extension HarnessHub {
     plan: HarnessSessionFallbackPlan,
     changes: RecoveryPolicyChangeSet
   ) -> Bool {
-    let evaluations = HarnessFallbackEvaluator.resolve(chain: plan.chain, policy: plan.policy)
+    let chain = plan.selectableChain
+    let evaluations = HarnessFallbackEvaluator.resolve(chain: chain, policy: plan.policy)
       .evaluations
     var opened = false
-    for (candidate, evaluation) in zip(plan.chain, evaluations) {
+    for (candidate, evaluation) in zip(chain, evaluations) {
       guard changes.evaluates(candidate.key) else { continue }
       guard evaluation.isLaunchable else {
         wait.baselineUsable[candidate.key] = false
@@ -233,7 +234,7 @@ extension HarnessHub {
     return opened
   }
 
-  private func gateRecoveryWait(
+  func gateRecoveryWait(
     _ session: HarnessSession, reason: HarnessFallbackPolicyChangeReason
   ) {
     guard var wait = session.recoveryWait, !wait.isPausedForManualSwitch else { return }
@@ -270,8 +271,8 @@ extension HarnessHub {
     wait.excludedUntilTimer.formIntersection(currentKeys)
     wait.excludedFromUsageProbeUntilTimer.formIntersection(currentKeys)
     let opened = Self.detectOpenedCandidate(in: &wait, plan: plan, changes: changes)
-    let detail = Self.exhaustedDetail(
-      chain: plan.chain, policy: plan.policy, ledger: FallbackCycleLedger(), reason: wait.reason,
+    let detail = exhaustedDetail(
+      of: session, plan: plan, ledger: FallbackCycleLedger(), reason: wait.reason,
       previous: wait.detail)
     session.recoveryWait = wait
     if opened || !detail.hasRecoverableQuotaCandidate {
@@ -279,7 +280,7 @@ extension HarnessHub {
       return
     }
     wait.detail = detail
-    var nextBaselineUsable = Self.recoveryBaseline(chain: plan.chain, policy: plan.policy).usable
+    var nextBaselineUsable = Self.recoveryBaseline(plan).usable
     for candidate in plan.chain where !changes.evaluates(candidate.key) {
       nextBaselineUsable[candidate.key] = wait.baselineUsable[candidate.key]
     }
@@ -340,16 +341,16 @@ private extension HarnessFallbackExhaustedDetail {
 }
 
 @MainActor
-private final class HarnessResumeOnce<Value> {
-  private var continuation: CheckedContinuation<Value, Never>?
+private final class HarnessResumeOnce {
+  private var continuation: CheckedContinuation<Void, Never>?
 
-  init(_ continuation: CheckedContinuation<Value, Never>) {
+  init(_ continuation: CheckedContinuation<Void, Never>) {
     self.continuation = continuation
   }
 
-  func resume(returning value: Value) {
+  func resume() {
     guard let continuation else { return }
     self.continuation = nil
-    continuation.resume(returning: value)
+    continuation.resume()
   }
 }

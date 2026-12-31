@@ -1,0 +1,202 @@
+import Foundation
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+private final class UnsettledShellPATH: ShellPATHProviding, @unchecked Sendable {
+  let isAwaited = LockedBox(false)
+  private let condition = NSCondition()
+  private let loginPATH: String
+  private var isSettled = false
+
+  init(_ loginPATH: String) {
+    self.loginPATH = loginPATH
+  }
+
+  func start() {}
+
+  func value(wait: ShellPATH.Wait) -> String {
+    condition.lock()
+    defer { condition.unlock() }
+    if wait == .settled {
+      isAwaited.set(true)
+      while !isSettled { condition.wait() }
+    }
+    return ShellPATH.compose(login: isSettled ? loginPATH : nil)
+  }
+
+  func settle() {
+    condition.lock()
+    defer { condition.unlock() }
+    isSettled = true
+    condition.broadcast()
+  }
+}
+
+extension HarnessListModelsRuntimeTests {
+  private typealias Support = HarnessEngineTestSupport
+
+  private static let failure = "応答がありません。"
+
+  private func makeRuntime(models: StubHarnessModelProbeProvider) -> HarnessRuntime {
+    HarnessModelProbeProviderFactory.makeOverride = { models }
+    HarnessUsageProviderFactory.makeOverride = { StubHarnessUsageProvider() }
+    return HarnessRuntime.open(for: .absentOrEmpty)
+  }
+
+  private func offered(_ model: String, effort: String) -> HarnessModelProbeOutcome {
+    .fetched(
+      choice: .init(
+        configId: "model", currentValue: "", options: [.init(value: model, name: model)]),
+      origin: .cliModels,
+      efforts: [model: .init(options: [.init(value: effort, detail: nil)], recommended: nil)])
+  }
+
+  private func fetchModels(
+    in runtime: HarnessRuntime, _ workspace: UUID
+  ) -> Task<HarnessModelProbeResult, Never> {
+    let source = runtime.probeSource(for: .agy, workspaceId: workspace)
+    return Task { @MainActor in
+      let response = await runtime.probeModels(from: source, condition: .always)
+      return response.validated(for: runtime.probeSource(for: .agy, workspaceId: workspace))
+    }
+  }
+
+  func testListAgentAndJobUseTheModelsOfTheExecutableThePathResolvesTo() throws {
+    let models = StubHarnessModelProbeProvider()
+    let runtime = makeRuntime(models: models)
+    defer { runtime.finalizeForTermination() }
+    let workspace = UUID()
+    try useAgy(in: "first")
+    models.outcomes.set([.agy: offered("gemini-x", effort: "low")])
+    let first = try listAgy(in: runtime, workspace)
+    XCTAssertEqual(first["models"]?.arrayValue?.map { $0["id"] }, [.string("gemini-x")])
+    assertLaunches(true, of: "gemini-x", in: runtime, workspace)
+
+    try useAgy(in: "second")
+    models.outcomes.set([.agy: .failed(Self.failure)])
+    let failed = try listAgy(in: runtime, workspace)
+    XCTAssertEqual(failed["models"], .array([]))
+    XCTAssertEqual(failed["fetchError"], .string(Self.failure))
+
+    models.outcomes.set([.agy: offered("gemini-y", effort: "high")])
+    let second = try listAgy(in: runtime, workspace)
+    XCTAssertEqual(second["models"]?.arrayValue?.map { $0["id"] }, [.string("gemini-y")])
+    XCTAssertEqual(
+      second["models"]?.arrayValue?.map { $0["efforts"] }, [.array([.string("high")])])
+    assertLaunches(true, of: "gemini-y", in: runtime, workspace)
+    XCTAssertEqual(models.calls.get().count, 3)
+  }
+
+  func testFetchOfThePreviousExecutableIsNeitherSavedNorJoinedAfterThePathChanges() throws {
+    for refetches in [false, true] {
+      let models = StubHarnessModelProbeProvider()
+      let runtime = makeRuntime(models: models)
+      let gate = AsyncGate()
+      defer {
+        gate.release()
+        runtime.finalizeForTermination()
+      }
+      let workspace = UUID()
+      try useAgy(in: "first")
+      models.gates.set([gate])
+      models.outcomes.set([.agy: offered("gemini-x", effort: "low")])
+      let earlier = fetchModels(in: runtime, workspace)
+      pumpMain(until: { gate.hasEntered })
+
+      try useAgy(in: "second")
+      if refetches {
+        models.outcomes.set([.agy: offered("gemini-y", effort: "high")])
+        let later = fetchModels(in: runtime, workspace)
+        let result = try Support.awaitMain { await later.value }
+        XCTAssertEqual(result.efforts?["gemini-y"]?.fetchedOptions?.map(\.value), ["high"])
+        XCTAssertTrue(gate.wasCancelled)
+      }
+      gate.release()
+
+      XCTAssertEqual(try Support.awaitMain { await earlier.value }, .invalidated)
+      let saved = refetches ? ["gemini-y"] : nil
+      XCTAssertEqual(
+        runtime.hubRegistry.cachedModelChoice(for: .agy)?.options.map(\.value), saved)
+      XCTAssertEqual(runtime.effortCatalog.candidates[.agy].map { Array($0.keys) }, saved)
+      XCTAssertEqual(runtime.modelProbeStore.status(for: .agy), .idle)
+      XCTAssertEqual(models.calls.get().count, refetches ? 2 : 1)
+    }
+  }
+
+  func testFetchWaitsForTheSettledPathBeforeResolvingTheExecutable() throws {
+    for changesConfiguration in [false, true] {
+      let bin = TestScratch.caseDir.appendingPathComponent("settled")
+      try HarnessAdapterTestSupport.makeExecutable(in: bin, name: "agy")
+      let path = UnsettledShellPATH(bin.path)
+      ShellPATH.shared = path
+      let models = StubHarnessModelProbeProvider()
+      models.outcomes.set([.agy: offered("gemini-x", effort: "low")])
+      let runtime = makeRuntime(models: models)
+      defer {
+        path.settle()
+        runtime.finalizeForTermination()
+      }
+      let workspace = UUID()
+      let source = { runtime.probeSource(for: .agy, workspaceId: workspace).agyModels }
+      let unsettled = source()
+      let requests = [fetchModels(in: runtime, workspace), fetchModels(in: runtime, UUID())]
+      pumpMain(until: { path.isAwaited.get() })
+      XCTAssertEqual(runtime.modelProbeStore.status(for: .agy), .fetching)
+      XCTAssertEqual(source(), unsettled)
+
+      if changesConfiguration {
+        runtime.invalidateAdapterConfiguration(for: .agy)
+      } else {
+        path.settle()
+      }
+      for request in requests {
+        let result = try Support.awaitMain { await request.value }
+        XCTAssertEqual(result == .invalidated, changesConfiguration)
+        XCTAssertEqual(
+          result.efforts?["gemini-x"]?.fetchedOptions?.map(\.value),
+          changesConfiguration ? nil : ["low"])
+      }
+      pumpMain(until: { !runtime.modelProbeStore.hasActiveProbes })
+      XCTAssertEqual(runtime.modelProbeStore.status(for: .agy), .idle)
+      XCTAssertEqual(source() == unsettled, changesConfiguration)
+      XCTAssertEqual(models.calls.get().count, changesConfiguration ? 0 : 1)
+      if !changesConfiguration {
+        assertLaunches(true, of: "gemini-x", in: runtime, workspace)
+      }
+    }
+  }
+
+  func testConversationModelListsOnlyTheEffortsOfTheCallersCommand() throws {
+    let model = Self.agyModel
+    for succeeds in [true, false] {
+      let models = StubHarnessModelProbeProvider()
+      let runtime = makeRuntime(models: models)
+      defer { runtime.finalizeForTermination() }
+      let caller = UUID()
+      runtime.effectiveSettingsForWorkspace = { id in
+        var settings = SettingsLayer()
+        settings[SettingKeys.harnessAdapterCommandAgy] = id == caller ? "a acp" : "b acp"
+        return EffectiveSettings(settings)
+      }
+      runtime.hubRegistry.recordSessionModelChoice(
+        .init(configId: "model", currentValue: model, options: [.init(value: model, name: model)]),
+        for: .agy)
+      models.outcomes.set([.agy: offered(model, effort: "low")])
+      let other = fetchModels(in: runtime, UUID())
+      Support.awaitMainVoid { _ = await other.value }
+
+      models.outcomes.set([
+        .agy: succeeds ? offered(model, effort: "high") : .failed(Self.failure)
+      ])
+      let cli = try listAgy(in: runtime, caller)
+
+      let listed = try XCTUnwrap(cli["models"]?.arrayValue?.first)
+      XCTAssertEqual(listed["id"], .string(model))
+      XCTAssertEqual(listed["efforts"], succeeds ? .array([.string("high")]) : nil)
+      XCTAssertEqual(cli["fetchError"], succeeds ? nil : .string(Self.failure))
+      XCTAssertEqual(models.calls.get().map(\.command), ["b acp", "a acp"])
+    }
+  }
+}
