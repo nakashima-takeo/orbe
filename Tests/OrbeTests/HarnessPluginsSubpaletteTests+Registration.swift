@@ -34,10 +34,10 @@ extension HarnessPluginsSubpaletteTests {
     env.palette.render.onActivate()
     XCTAssertEqual(env.palette.render.rows.first?.failure, true)
     type(remote.url, env)
-    XCTAssertEqual(ctrl.registrationRows, [.errorBanner, .remote, .autoUpdate, .localFolder])
-    env.palette.render.selected = 2
-    env.palette.render.onActivate()
+    XCTAssertEqual(ctrl.registrationRows, [.remote, .autoUpdate, .localFolder], "入力を直すと失敗を消す")
     env.palette.render.selected = 1
+    env.palette.render.onActivate()
+    env.palette.render.selected = 0
     env.palette.render.onActivate()
     pumpMain(until: { ctrl.page == .list }, "登録の完了")
 

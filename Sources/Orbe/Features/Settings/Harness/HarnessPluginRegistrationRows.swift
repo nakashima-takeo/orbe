@@ -34,6 +34,7 @@ extension HarnessPluginRows {
       } else {
         var item = item
         item.enabled = isAvailable && state.operation == nil
+        item.dimmed = !item.enabled
         built.append(kind, item)
       }
     }
@@ -97,6 +98,7 @@ extension HarnessPluginRows {
     if let gitHub = plugin.gitHub {
       var autoUpdate = autoUpdateRow(gitHub.autoUpdate, l10n: l10n)
       autoUpdate.enabled = input.canChangeRegistration
+      autoUpdate.dimmed = !autoUpdate.enabled
       built.append(.autoUpdate, autoUpdate)
       if gitHub.autoUpdate, let error = input.lastCheck?.error {
         built.append(
@@ -173,7 +175,7 @@ extension HarnessPluginRows {
   ) -> PaletteModel.RowItem {
     let name = safeName(choice.name)
     return PaletteModel.RowItem(
-      label: name, enabled: enabled, dimmed: choice.obstacle != nil,
+      label: name, enabled: enabled, dimmed: !enabled,
       customContent: AnyView(
         HarnessPluginChoiceRowContent(
           name: name,

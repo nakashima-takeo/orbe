@@ -134,7 +134,6 @@ extension L10n {
   private static let pluginsTable: [L10nKey: (ja: String, en: String)] = [
     .settingsHarnessPluginsBreadcrumb: ("‹ プラグイン", "‹ Plugins"),
     .settingsHarnessPluginsPlaceholder: ("プラグインを絞り込み", "Filter plugins"),
-    .settingsHarnessPluginsListHint: ("↵ 詳細   ←/esc 戻る", "↵ Details   ←/esc Back"),
     .settingsHarnessPluginsUntrustedGuide: (
       "未信頼リポジトリのプラグイン %lld 件 · 確認して信頼",
       "Untrusted repository plugins: %lld · Review and trust"
@@ -168,6 +167,9 @@ extension L10n {
     .settingsHarnessPluginDetailWorkspace: ("この workspace（%@）", "This workspace (%@)"),
     .settingsHarnessPluginDetailWsEffective: ("（この WS では %@）", "(%@ in this WS)"),
     .settingsHarnessPluginDetailHint: (
+      "↵ 切替   ⌫ 継承に戻す   ←/esc 戻る", "↵ Toggle   ⌫ Revert to inherited   ←/esc Back"
+    ),
+    .settingsHarnessPluginDetailHintSource: (
       "↵ 切替/実行   ⌫ 継承に戻す   ←/esc 戻る",
       "↵ Toggle/Run   ⌫ Revert to inherited   ←/esc Back"
     ),

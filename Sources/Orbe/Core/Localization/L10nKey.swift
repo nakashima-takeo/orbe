@@ -596,10 +596,12 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessPluginRegisterBreadcrumb
   case settingsHarnessPluginRegisterPlaceholder
   case settingsHarnessPluginRegisterHint
+  case settingsHarnessPluginRegisterHintBusy
   case settingsHarnessPluginRegisterRemote
   case settingsHarnessPluginRegisterLocal
   case settingsHarnessPluginRegisterSelected
   case settingsHarnessPluginSelectionHint
+  case settingsHarnessPluginSelectionHintBusy
   case settingsHarnessPluginFetching
   case settingsHarnessPluginVerifying
   case settingsHarnessPluginAutoUpdate
@@ -613,7 +615,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessPluginUnregisterLocalNote
   case settingsHarnessPluginsBreadcrumb
   case settingsHarnessPluginsPlaceholder
-  case settingsHarnessPluginsListHint
   case settingsHarnessPluginsUntrustedGuide
   case settingsHarnessPluginsLayerDiagNote
   case settingsHarnessPluginsEmpty
@@ -632,6 +633,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessPluginDetailWorkspace
   case settingsHarnessPluginDetailWsEffective
   case settingsHarnessPluginDetailHint
+  case settingsHarnessPluginDetailHintSource
   case settingsHarnessPluginDetailHintBack
   case settingsHarnessPluginInfoTitle
   case settingsHarnessPluginInfoLocation

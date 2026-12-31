@@ -104,7 +104,9 @@ extension HarnessPluginsSubpaletteController {
   func handleQueryChange() {
     switch page {
     case .list: pendingSelection = .firstEnabled
-    case .registration: pendingSelection = .registration(.remote)
+    case .registration:
+      errorMessage = nil
+      pendingSelection = .registration(.remote)
     case .selection: pendingSelection = .firstSelectableItem
     case .detail, .repositoryTrust: return
     }

@@ -116,7 +116,7 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
     palette.caption = ""
     palette.customBody = nil
     palette.customBodyFocusesCard = false
-    palette.hint = l10n.string(.settingsHarnessPluginsListHint)
+    palette.hint = l10n.string(.settingsSubHintOpen)
     let built = HarnessPluginRows.buildList(
       HarnessPluginRows.ListInput(
         groups: groups, query: palette.query, view: catalog.full, config: config,
@@ -160,8 +160,10 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
     palette.rows = built.items
     palette.customBodyFocusesCard = built.items.isEmpty
     palette.hint = l10n.string(
-      built.items.contains(where: \.enabled)
-        ? .settingsHarnessPluginDetailHint : .settingsHarnessPluginDetailHintBack)
+      !built.items.contains(where: \.enabled)
+        ? .settingsHarnessPluginDetailHintBack
+        : registered == nil
+          ? .settingsHarnessPluginDetailHint : .settingsHarnessPluginDetailHintSource)
     let info = HarnessPluginDetailInfoModel(group: group, registered: registered, l10n: l10n)
     let copy = context.copyToClipboard
     palette.customBody = AnyView(

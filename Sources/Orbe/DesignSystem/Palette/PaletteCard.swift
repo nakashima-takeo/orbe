@@ -282,8 +282,8 @@ struct PaletteCard: View {
 
   private func rowKind(_ row: PaletteModel.RowItem, isFirst: Bool) -> PaletteRow.Kind {
     if row.sectionHeader { return .sectionHeader(isFirst: isFirst) }
-    if row.createStyle { return .createAction }
     if !row.enabled { return row.failure ? .failure : .info }
+    if row.createStyle { return .createAction }
     return row.dimmed ? .dormant : .normal
   }
 }

@@ -41,7 +41,9 @@ extension HarnessPluginsSubpaletteController {
     renderRegistrationChrome(into: palette, isFilter: false)
     palette.placeholder = l10n.string(.settingsHarnessPluginRegisterPlaceholder)
     palette.headerPills = []
-    palette.hint = l10n.string(.settingsHarnessPluginRegisterHint)
+    palette.hint = l10n.string(
+      registration.operation == nil
+        ? .settingsHarnessPluginRegisterHint : .settingsHarnessPluginRegisterHintBusy)
     let built = HarnessPluginRows.buildRegistration(
       registration, isAvailable: context.pluginCoordinator.canChangeRegistrations,
       errorMessage: errorMessage, l10n: l10n)
@@ -61,7 +63,9 @@ extension HarnessPluginsSubpaletteController {
       PaletteModel.HeaderPill(
         label: registration.selection?.fetch.location.remote.fullName ?? "")
     ]
-    palette.hint = l10n.string(.settingsHarnessPluginSelectionHint)
+    palette.hint = l10n.string(
+      registration.operation == nil
+        ? .settingsHarnessPluginSelectionHint : .settingsHarnessPluginSelectionHintBusy)
     let built = HarnessPluginRows.buildSelection(registration, query: palette.query, l10n: l10n)
     selectionRows = built.kinds
     palette.rows = built.items

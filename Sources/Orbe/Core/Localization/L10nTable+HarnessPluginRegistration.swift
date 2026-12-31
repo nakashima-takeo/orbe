@@ -59,11 +59,17 @@ extension L10n {
       "owner/repo または GitHub の URL", "owner/repo or GitHub URL"
     ),
     .settingsHarnessPluginRegisterHint: ("↵ 実行   esc 戻る", "↵ Run   esc Back"),
+    .settingsHarnessPluginRegisterHintBusy: (
+      "↵ キャンセル   esc 戻る", "↵ Cancel   esc Back"
+    ),
     .settingsHarnessPluginRegisterRemote: ("GitHub から登録", "Register from GitHub"),
     .settingsHarnessPluginRegisterLocal: ("ローカルフォルダを選択…", "Choose local folder…"),
     .settingsHarnessPluginRegisterSelected: ("%lld 件を登録", "Register %lld"),
     .settingsHarnessPluginSelectionHint: (
       "↵ 切替/登録   ←/esc 戻る", "↵ Toggle/Register   ←/esc Back"
+    ),
+    .settingsHarnessPluginSelectionHintBusy: (
+      "↵ キャンセル   ←/esc 戻る", "↵ Cancel   ←/esc Back"
     ),
     .settingsHarnessPluginFetching: ("取得中…", "Fetching…"),
     .settingsHarnessPluginVerifying: ("検証中…", "Verifying…"),
