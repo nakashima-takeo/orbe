@@ -193,6 +193,10 @@ import Testing
       try state.detail(.tab(tab)).body
         == .content(.conversation(Conversation("もう一度")), .working))
     #expect(state.failure(of: .instruct(tab)) == .unconfirmed)
+    state.open(.settings())
+    #expect(state.failure(of: .instruct(tab)) == .unconfirmed)
+    state[instruction: tab].text = "別の指示"
+    #expect(state.failure(of: .instruct(tab)) == nil)
   }
 
   @Test("最初の報告が届く前のタブでも、送信中は入力欄を、動き出していなければ Mac で確認する案内を、断られたら理由を出す")
@@ -316,5 +320,23 @@ import Testing
     #expect(state.macs.all.count == 2)
     await macs.finish(instruction)
     #expect(state.canUnregister(SampleData.macBookPro))
+  }
+}
+
+extension SendingTests {
+  @Test("始めた会話が後から動き出すと、次に書く指示には、届いたかの確認を求めない") func nextInstructionAfterLateStart() async throws {
+    macs.start = .notStarted(message: nil)
+    state.open(.newConversation(workspace))
+    state[opening: workspace].text = "直して"
+    await macs.finish(Task { await state.start(in: workspace, agent: "claude") })
+    guard case .detail(.tab(let tab)) = state.path.last else {
+      Issue.record("始めた会話が開きません")
+      return
+    }
+    #expect(state.stall(of: tab) != nil)
+    _ = try await macs.sample.instruct(tab, "直して", attempt: UUID())
+    state[instruction: tab].text = "次の指示"
+    #expect(state.stall(of: tab) == nil)
+    #expect(state.failure(of: .instruct(tab)) == nil)
   }
 }

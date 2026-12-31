@@ -41,6 +41,7 @@ struct Notice: Equatable {
 
   struct Stall: Equatable {
     let since: Date?
+    let text: String?
     let message: String?
   }
 
@@ -108,14 +109,15 @@ struct Notice: Equatable {
     case .failed(.noResponse, let since) where since != changedAt(operation): .unconfirmed
     case .failed(let failure, _): failure
     // 動き出していないと返った指示も、後から動き出すことがある。
-    case .notStarted(let stall) where stall.since != changedAt(operation) && hasDraft(operation):
+    case .notStarted(let stall)
+    where stall.since != changedAt(operation) && stall.text == text(of: operation):
       .unconfirmed
     case .sending, .accepted, .notStarted, nil: nil
     }
   }
 
-  private func hasDraft(_ operation: Operation) -> Bool {
-    if case .instruct(let tab) = operation { !self[instruction: tab].text.isEmpty } else { false }
+  private func text(of operation: Operation) -> String? {
+    if case .instruct(let tab) = operation { self[instruction: tab].text } else { nil }
   }
 
   private func changedAt(_ operation: Operation) -> Date? {
@@ -209,8 +211,9 @@ struct Notice: Equatable {
     progress = progress.filter { operation, progress in
       progress.isSending || !operation.hasLostTarget(in: macs)
     }
-    for case (.instruct(let tab), .notStarted) in progress where stall(of: tab) == nil {
-      progress[.instruct(tab)] = failure(of: .instruct(tab)).map { .failed($0) }
+    for case (.instruct(let tab), .notStarted) in progress
+    where stall(of: tab) == nil && failure(of: .instruct(tab)) == nil {
+      progress[.instruct(tab)] = nil
     }
   }
 }
@@ -228,11 +231,12 @@ extension AppState {
   func instruct(_ tab: TabRef) async {
     let since = changedAt(.instruct(tab))
     await perform(.instruct(tab), named: macs.all.tab(tab)?.title ?? "") { () throws(Failure) in
+      let text = self[instruction: tab].text
       let attempt = self[instruction: tab].attempt(since: since)
       do throws(Failure) {
         let start = try await macs.instruct(
           tab, self[instruction: tab].instruction, attempt: attempt)
-        let outcome = outcome(of: start, in: tab, since: since)
+        let outcome = outcome(of: start, in: tab, since: since, text: text)
         if outcome.progress == nil {
           instructions[tab] = nil
         } else {
@@ -256,7 +260,7 @@ extension AppState {
           in: workspace, agent: agent, prompt: self[opening: workspace].instruction,
           attempt: attempt)
         openings[workspace] = nil
-        var outcome = outcome(of: start, in: tab, since: nil)
+        var outcome = outcome(of: start, in: tab, since: nil, text: nil)
         progress[.instruct(tab)] = outcome.progress
         outcome.progress = nil
         return outcome
@@ -305,7 +309,9 @@ extension AppState {
     var next: TabRef?
   }
 
-  private func outcome(of start: Start, in tab: TabRef, since: Date?) -> Outcome {
+  private func outcome(
+    of start: Start, in tab: TabRef, since: Date?, text: String?
+  ) -> Outcome {
     let activity = macs.all.tab(tab)?.activity
     let hasChanged = activity?.changedAt != since
     switch (start, activity?.state) {
@@ -315,7 +321,7 @@ extension AppState {
       return Outcome(notice: "送信しました", next: tab)
     case (.notStarted(let message), _):
       return Outcome(
-        progress: .notStarted(Stall(since: activity?.changedAt, message: message)),
+        progress: .notStarted(Stall(since: activity?.changedAt, text: text, message: message)),
         warning: macs.all[tab.mac]?.notStartedText, next: tab)
     }
   }
