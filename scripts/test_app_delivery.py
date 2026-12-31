@@ -22,7 +22,9 @@ class AppDeliveryTests(unittest.TestCase):
         self.scripts.mkdir()
         (self.scripts / "python3").symlink_to(sys.executable)
         self.replaced = self.root / "replaced"
-        (self.scripts / "swap-app.py").write_text(f"open({str(self.replaced)!r}, 'w').close()\n")
+        (self.scripts / "swap-app.py").write_text(
+            f"from pathlib import Path\nimport sys\nPath({str(self.replaced)!r}).write_text(sys.argv[1])\n"
+        )
 
     def stub(self, name, command):
         path = self.scripts / name
@@ -46,7 +48,8 @@ class AppDeliveryTests(unittest.TestCase):
                     "sandbox-run.sh",
                     f'[ "$1" != {failing} ] || exit 1\n'
                     'case "$1" in\n'
-                    '  start) mkdir -p state && echo "state_dir=$PWD/state" ;;\n'
+                    '  start) printf "%s\\n" "$@" >checked && mkdir -p state\n'
+                    '    echo "state_dir=$PWD/state" && echo smoke=ok ;;\n'
                     '  stop) [ ! -d "$2" ] || rmdir "$2" ;;\n'
                     "esac",
                 )
@@ -55,6 +58,9 @@ class AppDeliveryTests(unittest.TestCase):
 
                 self.assertEqual(result.returncode == 0, failing is None, result.stderr)
                 self.assertEqual(self.replaced.exists(), failing is None)
+        checked = (self.root / "checked").read_text().splitlines()
+        self.assertIn(self.replaced.read_text(), checked, "起動を確認していない .app に入れ替えている")
+        self.assertIn("--unattended", checked, "起動確認のウィンドウが利用者の画面に出る")
         self.assertFalse((self.root / "state").exists(), "起動確認に使った隔離インスタンスが残っている")
 
     def test_installed_and_public_apps_are_optimized_builds(self):
