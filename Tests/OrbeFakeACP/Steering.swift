@@ -1,11 +1,12 @@
 import Foundation
 
-private enum SteerReply {
+private enum SteerReply: Equatable {
   case accept
   case acceptAfter(path: String)
   case outcome(String)
   case error
   case hang
+  case silent
 
   init(script: String) {
     let line = script.split(separator: "\n").first { $0.hasPrefix("!steer ") }.map(String.init)
@@ -15,6 +16,7 @@ private enum SteerReply {
     case "outcome": self = .outcome(argument)
     case "error": self = .error
     case "hang": self = .hang
+    case "silent": self = .silent
     default: self = .accept
     }
   }
@@ -39,9 +41,10 @@ extension FakeACPServer {
       sendError(id: id, code: -32603, message: "the running prompt is waiting for a permission")
       return
     }
+    let answersPrevious = SteerReply(script: text) != .silent
     reply(to: text, id: id) {
       let accepted = session.steer(text, promptId: id, isRead: true) {
-        self.sendResult(id: $0, result: ["stopReason": "end_turn"])
+        if answersPrevious { self.sendResult(id: $0, result: ["stopReason": "end_turn"]) }
       }
       if !accepted { self.sendError(id: id, code: -32603, message: "no running turn") }
     }
@@ -49,7 +52,7 @@ extension FakeACPServer {
 
   private func reply(to text: String, id: Any, accept: @escaping () -> Void) {
     switch SteerReply(script: text) {
-    case .accept: accept()
+    case .accept, .silent: accept()
     case .acceptAfter(let path):
       DispatchQueue.global().async {
         waitForFile(path)

@@ -167,9 +167,10 @@ extension HarnessEngineTests {
     }
   }
 
-  func testInputWaitingForPermissionSurvivesTurnEndAndInterrupt() throws {
-    let request = "!permission-open 未回答\n!permission 回答"
-    for interrupts in [false, true] {
+  func testInputWaitingForPermissionIsSettledHoweverTurnEnds() throws {
+    enum Ending: CaseIterable { case completion, interrupt, exit }
+    for ending in Ending.allCases {
+      let request = "!permission-open 未回答\n!permission 回答" + (ending == .exit ? "\n!crash" : "")
       let hub = try startHub()
       defer { Support.shutdown(hub) }
       Support.startSteerableTurn(request, in: hub)
@@ -177,33 +178,47 @@ extension HarnessEngineTests {
       _ = try Support.waitForPermission(in: hub, title: "未回答")
       try Support.queueAndSendNow("待っている発言", in: hub)
 
-      if interrupts {
+      if ending == .interrupt {
         XCTAssertEqual(hub.interrupt().map(\.shown), ["待っている発言"])
+      } else {
+        try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
+      }
+      switch ending {
+      case .completion:
+        Support.waitForOutcomes(in: hub, atLeast: 2)
+        XCTAssertEqual(shownDeliveries(hub), [[request], ["待っている発言"]])
+      case .interrupt:
         pumpMain(until: { !hub.hasRunningTurn }, timeout: Support.timeout, "停止でターンが終わる")
         XCTAssertEqual(shownDeliveries(hub), [[request]])
         XCTAssertEqual(interruptedOutcomes(hub), 1)
-      } else {
-        try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
-        Support.waitForOutcomes(in: hub, atLeast: 2)
-        XCTAssertEqual(shownDeliveries(hub), [[request], ["待っている発言"]])
+      case .exit:
+        pumpMain(
+          until: { hub.isShutdownComplete }, timeout: Support.timeout, "CLI が落ちたら、会話の終了処理まで終わる")
+        XCTAssertEqual(shownDeliveries(hub), [[request]])
       }
     }
   }
 
-  func testInterruptEndsAgyTurnWhileSentNowInputIsUnanswered() throws {
-    let hub = try startHub(kind: .agy, adapterArguments: [])
-    defer { Support.shutdown(hub) }
-    Support.startSteerableTurn("!hang", in: hub)
-    try Support.queueAndSendNow("!steer hang", in: hub)
+  func testAgyTurnEndsWhicheverPromptIsAnswered() throws {
+    for (reply, interrupts) in [("hang", true), ("silent", true), ("silent", false)] {
+      let label = "\(reply) 停止: \(interrupts)"
+      let hub = try startHub(kind: .agy, adapterArguments: [])
+      defer { Support.shutdown(hub) }
+      let request = interrupts ? "!hang" : "!await-steer"
+      let steered = "!steer \(reply)"
+      Support.startSteerableTurn(request, in: hub)
+      try Support.queueAndSendNow(steered, in: hub)
 
-    XCTAssertEqual(hub.interrupt().map(\.shown), ["!steer hang"])
-    pumpMain(until: { !hub.hasRunningTurn }, timeout: Support.timeout, "停止でターンが終わる")
+      if interrupts { XCTAssertEqual(hub.interrupt().map(\.shown), [steered], label) }
+      pumpMain(until: { !hub.hasRunningTurn }, timeout: Support.timeout, "\(label): ターンが終わる")
 
-    XCTAssertEqual(shownDeliveries(hub), [["!hang"]])
-    XCTAssertEqual(interruptedOutcomes(hub), 1)
+      XCTAssertEqual(
+        shownDeliveries(hub), interrupts ? [[request]] : [[request], [steered]], label)
+      XCTAssertEqual(interruptedOutcomes(hub), interrupts ? 1 : 0, label)
+    }
   }
 
-  func testCodexCommandWaitsForItsOwnTurnWhileSkillJoinsRunningTurn() throws {
+  func testCodexCommandsWaitForTheirOwnTurnsWhileOtherInputsJoinRunningTurn() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
     store.updateCLICommands(
@@ -216,15 +231,16 @@ extension HarnessEngineTests {
     let skill = "/deploy\n!echo"
     let path = "/Users/me/Downloads/error.log を先に見て"
     Support.startSteerableTurn(request, in: hub)
-    for text in ["先の予約", "/compact", path, skill] { hub.submitHuman(text) }
+    for text in ["先の予約", "/compact", "/status", path, skill] { hub.submitHuman(text) }
 
-    for text in ["/compact", path, skill] { try Support.sendNow(text, in: hub) }
-    Support.waitForOutcomes(in: hub, atLeast: 3)
+    for text in ["/status", "/compact", path, skill] { try Support.sendNow(text, in: hub) }
+    Support.waitForOutcomes(in: hub, atLeast: 4)
 
     XCTAssertEqual(
-      shownDeliveries(hub), [[request], [path], [skill], ["/compact"], ["先の予約"]],
-      "割り込めないのは CLI 自身のコマンドだけで、絶対パスで始まる発言は割り込む")
-    XCTAssertEqual(log.texts, [request, "/compact", "先の予約"])
+      shownDeliveries(hub),
+      [[request], [path], [skill], ["/status"], ["/compact"], ["先の予約"]],
+      "割り込まないのは CLI 自身のコマンドだけで、ターンの後に、指示した順で実行する")
+    XCTAssertEqual(log.texts, [request, "/status", "/compact", "先の予約"])
     XCTAssertEqual(Support.messages(in: hub, sessionId: "s1"), "$deploy\n!echo")
   }
 
