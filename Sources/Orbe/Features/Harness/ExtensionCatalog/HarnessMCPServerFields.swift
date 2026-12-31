@@ -15,12 +15,10 @@ enum HarnessMCPServerFields {
   static let maxEnv = 256
   static let maxHeaders = 128
 
-  private static let stdioKeys: Set<String> = ["type", "command", "args", "env", "extensions"]
-  private static let httpKeys: Set<String> = ["type", "url", "headers", "extensions"]
   private static let headerSymbols = Set("!#$%&'*+-.^_`|~".utf8)
 
   static func stdio(_ object: [String: HarnessJSONValue], pluginRoot: String) -> Parsed<Stdio> {
-    var diagnostics = unknownKeyDiagnostics(object, allowed: stdioKeys)
+    var diagnostics: [HarnessExtensionDiagnostic] = []
     var command: String?
     var args: [String] = []
     var env: [HarnessACPMCPServer.EnvEntry] = []
@@ -34,20 +32,20 @@ enum HarnessMCPServerFields {
     }
     if let value = object["args"] {
       record(
-        HarnessExtensionCommandResolver.validateArgs(value, pluginRoot: pluginRoot),
+        HarnessExtensionCommandResolver.validateArgs(
+          value, rootVariables: HarnessPluginRootVariable.allCases, pluginRoot: pluginRoot),
         into: &diagnostics
       ) { args = $0 }
     }
     if let value = object["env"] {
       record(validateEnv(value, pluginRoot: pluginRoot), into: &diagnostics) { env = $0 }
     }
-    validateExtensions(object, into: &diagnostics)
     guard let command, diagnostics.isEmpty else { return .invalid(diagnostics) }
     return .valid(Stdio(command: command, args: args, env: env))
   }
 
   static func http(_ object: [String: HarnessJSONValue]) -> Parsed<HarnessExtensionMCPTransport> {
-    var diagnostics = unknownKeyDiagnostics(object, allowed: httpKeys)
+    var diagnostics: [HarnessExtensionDiagnostic] = []
     var url: String?
     var headers: [HarnessACPMCPServer.HTTPHeader] = []
     if let value = object["url"] {
@@ -59,33 +57,8 @@ enum HarnessMCPServerFields {
     if let value = object["headers"] {
       record(validateHeaders(value), into: &diagnostics) { headers = $0 }
     }
-    validateExtensions(object, into: &diagnostics)
     guard let url, diagnostics.isEmpty else { return .invalid(diagnostics) }
     return .valid(.http(url: url, headers: headers))
-  }
-
-  private static func unknownKeyDiagnostics(
-    _ object: [String: HarnessJSONValue], allowed: Set<String>
-  ) -> [HarnessExtensionDiagnostic] {
-    var diagnostics: [HarnessExtensionDiagnostic] = []
-    for key in HarnessExtensionJSONDocument.sortedKeys(object) where !allowed.contains(key) {
-      let label = HarnessExtensionDiagnostic.safeLabel(key)
-      let diagnostic: HarnessExtensionDiagnostic =
-        key == "cwd" && allowed == stdioKeys
-        ? .error(.unsupportedMCPField(key), "キー「cwd」には対応していません。")
-        : .error(.unknownKey(key), "未定義のキー「\(label)」は使用できません。")
-      HarnessExtensionDiagnostic.appendBounded(diagnostic, into: &diagnostics)
-    }
-    return diagnostics
-  }
-
-  private static func validateExtensions(
-    _ object: [String: HarnessJSONValue], into diagnostics: inout [HarnessExtensionDiagnostic]
-  ) {
-    guard let value = object["extensions"], value.objectValue == nil else { return }
-    HarnessExtensionDiagnostic.appendBounded(
-      .error(.typeMismatch(key: "extensions"), "キー「extensions」はオブジェクトである必要があります。"),
-      into: &diagnostics)
   }
 
   private static func record<Value>(
@@ -122,15 +95,11 @@ enum HarnessMCPServerFields {
       case .failure(let diagnostic):
         return .failure(diagnostic)
       case .success(let text):
-        if let diagnostic = HarnessExtensionCommandResolver.unsupportedPlaceholder(
-          in: text, key: "env.\(key)")
-        {
-          return .failure(diagnostic)
-        }
         entries.append(
           .init(
             name: key,
-            value: HarnessExtensionCommandResolver.expandPluginRoot(text, pluginRoot: pluginRoot)))
+            value: HarnessExtensionCommandResolver.expand(
+              text, HarnessPluginRootVariable.allCases, pluginRoot: pluginRoot)))
       }
     }
     return .success(entries)

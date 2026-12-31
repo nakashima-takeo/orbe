@@ -1,6 +1,6 @@
 import Foundation
 
-final class GitRunner {
+final class GitRunner: Sendable {
   static let shared = GitRunner()
 
   private let queue = DispatchQueue(

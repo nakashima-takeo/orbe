@@ -3,60 +3,92 @@ import Foundation
 enum HarnessPluginManifestParser {
   struct Outcome: Equatable, Sendable {
     let manifest: HarnessPluginManifest?
-    let diagnostics: [HarnessExtensionDiagnostic]
+    var declarations: HarnessPluginDeclarations
+    var unsupportedComponents: Set<HarnessUnsupportedComponent> = []
+    var hookPaths: [String] = []
+    var diagnostics: [HarnessExtensionDiagnostic]
   }
 
-  static let fileName = "plugin.json"
-  static let maxKeywords = 128
-
-  static func parse(data: Data, directoryName: String) -> Outcome {
-    let object: [String: HarnessJSONValue]
-    switch HarnessExtensionJSONDocument.parseObject(data, fileName: fileName) {
-    case .failure(let diagnostic):
-      return Outcome(manifest: nil, diagnostics: [diagnostic])
-    case .success(let parsed):
-      object = parsed
-    }
+  private struct Contents {
     var manifest = HarnessPluginManifest()
+    var declarations: HarnessPluginDeclarations
+    var unsupportedComponents: Set<HarnessUnsupportedComponent> = []
+    var hookPaths: [String] = []
+  }
+
+  static let maxKeywords = 128
+  static let maxDeclarations = 512
+
+  private static let ignoredKeys: Set<String> = [
+    "extensions", "logo", "icon", "category", "tags", "publisher", "metadata",
+    "minClientVersions", "engines", "network", "types", "documentationUrl", "supportUrl",
+    "relevance",
+  ]
+
+  static func parse(data: Data, path: String) -> Outcome {
+    switch HarnessExtensionJSONDocument.parseObject(data, fileName: path) {
+    case .failure(let diagnostic):
+      Outcome(
+        manifest: nil, declarations: HarnessPluginDeclarations(definedIn: path),
+        diagnostics: [diagnostic])
+    case .success(let object):
+      parse(object, path: path)
+    }
+  }
+
+  static func parse(_ object: [String: HarnessJSONValue], path: String) -> Outcome {
+    var contents = Contents(declarations: HarnessPluginDeclarations(definedIn: path))
     var diagnostics: [HarnessExtensionDiagnostic] = []
     for key in HarnessExtensionJSONDocument.sortedKeys(object) {
       guard let value = object[key] else { continue }
-      for diagnostic in apply(key: key, value: value, directoryName: directoryName, to: &manifest) {
+      for diagnostic in apply(key: key, value: value, to: &contents) {
         HarnessExtensionDiagnostic.appendBounded(diagnostic, into: &diagnostics)
       }
     }
-    let hasError = diagnostics.contains { $0.severity == .error }
-    return Outcome(manifest: hasError ? nil : manifest, diagnostics: diagnostics)
+    return Outcome(
+      manifest: contents.manifest, declarations: contents.declarations,
+      unsupportedComponents: contents.unsupportedComponents, hookPaths: contents.hookPaths,
+      diagnostics: diagnostics)
   }
 
   private static func apply(
-    key: String, value: HarnessJSONValue, directoryName: String,
-    to manifest: inout HarnessPluginManifest
+    key: String, value: HarnessJSONValue, to contents: inout Contents
   ) -> [HarnessExtensionDiagnostic] {
     if let keyPath = textKeyPath(for: key) {
       return assign(HarnessExtensionJSONDocument.nonEmptyText(value, key: key)) {
-        manifest[keyPath: keyPath] = $0
+        contents.manifest[keyPath: keyPath] = $0
       }
+    }
+    if let component = HarnessUnsupportedComponent(manifestKey: key) {
+      if component == .hooks { return applyHooks(value, to: &contents) }
+      contents.unsupportedComponents.insert(component)
+      return []
     }
     switch key {
     case "$schema":
-      return assign(HarnessExtensionJSONDocument.plainText(value, key: key)) {
-        manifest.schema = $0
-      }
-    case "name":
-      return applyName(value, directoryName: directoryName, to: &manifest)
+      contents.manifest.schema = value.stringValue
+      return []
     case "author":
-      return applyAuthor(value, to: &manifest)
+      return applyAuthor(value, to: &contents.manifest)
     case "keywords":
-      return applyKeywords(value, to: &manifest)
-    case "extensions":
-      guard value.objectValue != nil else {
-        return [.error(.typeMismatch(key: key), "キー「extensions」はオブジェクトである必要があります。")]
-      }
+      return applyKeywords(value, to: &contents.manifest)
+    case "skills":
+      return declare(
+        value, key: key, element: \.stringValue,
+        store: { contents.declarations.skills = $0 })
+    case "agents":
+      return declare(
+        value, key: key, element: \.stringValue,
+        store: { contents.declarations.agents = $0 })
+    case "mcpServers":
+      return declare(
+        value, key: key, element: mcpServers,
+        store: { contents.declarations.mcpServers = $0 })
+    case _ where ignoredKeys.contains(key):
       return []
     default:
       let label = HarnessExtensionDiagnostic.safeLabel(key)
-      return [.warning(.unknownKey(key), "未定義のキー「\(label)」を無視しました。")]
+      return [.note(.unknownKey(key), "未定義のキー「\(label)」を無視しました。")]
     }
   }
 
@@ -64,6 +96,7 @@ enum HarnessPluginManifestParser {
     HarnessPluginManifest, String?
   >? {
     switch key {
+    case "name": \.name
     case "displayName": \.displayName
     case "version": \.version
     case "description": \.description
@@ -84,34 +117,65 @@ enum HarnessPluginManifestParser {
       store(text)
       return []
     case .failure(let diagnostic):
-      return [diagnostic]
+      return [diagnostic.loweredToWarning()]
     }
   }
 
-  private static func applyName(
-    _ value: HarnessJSONValue, directoryName: String, to manifest: inout HarnessPluginManifest
+  private static func declare<Element>(
+    _ value: HarnessJSONValue, key: String, element: (HarnessJSONValue) -> Element?,
+    store: ([Element]) -> Void
   ) -> [HarnessExtensionDiagnostic] {
-    guard let name = value.stringValue else {
-      return [.error(.typeMismatch(key: "name"), "キー「name」は文字列である必要があります。")]
-    }
-    guard name.utf8.elementsEqual(directoryName.utf8) else {
-      let expected = HarnessExtensionDiagnostic.safeLabel(directoryName)
-      let actual = HarnessExtensionDiagnostic.safeLabel(name)
-      return [
-        .error(
-          .pluginNameMismatch(expected: directoryName, actual: name),
-          "プラグイン名「\(actual)」がディレクトリ名「\(expected)」と一致しません。")
+    let (items, diagnostics) = declaredItems(value, key: key)
+    let elements = items.compactMap(element)
+    if !elements.isEmpty || items.isEmpty { store(elements) }
+    guard elements.count < items.count else { return diagnostics }
+    return diagnostics + [
+      .warning(.typeMismatch(key: key), "キー「\(key)」に対応していない型の値があるため、その値を無視しました。")
+    ]
+  }
+
+  private static func declaredItems(
+    _ value: HarnessJSONValue, key: String
+  ) -> (items: ArraySlice<HarnessJSONValue>, diagnostics: [HarnessExtensionDiagnostic]) {
+    let items = value.arrayValue ?? [value]
+    guard items.count > maxDeclarations else { return (items[...], []) }
+    return (
+      items.prefix(maxDeclarations),
+      [
+        .warning(
+          .tooManyItems(key: key), "キー「\(key)」の要素数が上限（512 件）を超えたため、先頭 512 件だけを使用します。")
       ]
-    }
-    manifest.name = name
-    return []
+    )
+  }
+
+  private static func mcpServers(
+    _ value: HarnessJSONValue
+  ) -> HarnessPluginDeclarations.MCPServers? {
+    if let servers = value.objectValue { return .inline(servers) }
+    return value.stringValue.map { .path($0) }
+  }
+
+  private static func applyHooks(
+    _ value: HarnessJSONValue, to contents: inout Contents
+  ) -> [HarnessExtensionDiagnostic] {
+    let (items, diagnostics) = declaredItems(value, key: "hooks")
+    contents.hookPaths = items.compactMap(\.stringValue)
+    let pointsOnlyToRootFile =
+      contents.hookPaths.count == items.count
+      && contents.hookPaths.allSatisfy {
+        HarnessPackageLayout.relativeComponents($0) == [HarnessHooksManifestParser.fileName]
+      }
+    if !pointsOnlyToRootFile { contents.unsupportedComponents.insert(.hooks) }
+    return diagnostics
   }
 
   private static func applyAuthor(
     _ value: HarnessJSONValue, to manifest: inout HarnessPluginManifest
   ) -> [HarnessExtensionDiagnostic] {
     guard let object = value.objectValue else {
-      return [.error(.typeMismatch(key: "author"), "キー「author」はオブジェクトである必要があります。")]
+      return assign(HarnessExtensionJSONDocument.nonEmptyText(value, key: "author")) {
+        manifest.author = HarnessPluginManifest.Author(name: $0)
+      }
     }
     var author = HarnessPluginManifest.Author()
     var diagnostics: [HarnessExtensionDiagnostic] = []
@@ -124,7 +188,7 @@ enum HarnessPluginManifestParser {
       case "url": keyPath = \.url
       default:
         let label = HarnessExtensionDiagnostic.safeLabel("author.\(key)")
-        diagnostics.append(.warning(.unknownKey("author.\(key)"), "未定義のキー「\(label)」を無視しました。"))
+        diagnostics.append(.note(.unknownKey("author.\(key)"), "未定義のキー「\(label)」を無視しました。"))
         continue
       }
       diagnostics += assign(HarnessExtensionJSONDocument.nonEmptyText(field, key: "author.\(key)"))
@@ -140,11 +204,11 @@ enum HarnessPluginManifestParser {
     _ value: HarnessJSONValue, to manifest: inout HarnessPluginManifest
   ) -> [HarnessExtensionDiagnostic] {
     guard let items = value.arrayValue else {
-      return [.error(.typeMismatch(key: "keywords"), "キー「keywords」は文字列配列である必要があります。")]
+      return [.warning(.typeMismatch(key: "keywords"), "キー「keywords」は文字列配列である必要があります。")]
     }
     guard items.count <= maxKeywords else {
       return [
-        .error(.tooManyItems(key: "keywords"), "キー「keywords」の要素数が上限（128 件）を超えています。")
+        .warning(.tooManyItems(key: "keywords"), "キー「keywords」の要素数が上限（128 件）を超えています。")
       ]
     }
     var keywords: [String] = []
@@ -153,7 +217,7 @@ enum HarnessPluginManifestParser {
       case .success(let keyword):
         keywords.append(keyword)
       case .failure(let diagnostic):
-        return [diagnostic]
+        return [diagnostic.loweredToWarning()]
       }
     }
     manifest.keywords = keywords

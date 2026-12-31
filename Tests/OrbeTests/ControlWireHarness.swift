@@ -6,22 +6,33 @@ import XCTest
 
 @testable import Orbe
 
+extension ControlServer {
+  func connect(_ fake: FakeControlTarget?) { (target, screen) = (fake, fake) }
+
+  func connect(_ wc: WindowController) { (target, screen) = (wc.session, wc) }
+
+  func start(_ fake: FakeControlTarget) { start(target: fake, screen: fake) }
+
+  func start(_ wc: WindowController) { start(target: wc.session, screen: wc) }
+}
+
 final class ControlWire {
   private static let deadlineSeconds: TimeInterval = 2
   private static let stepSeconds: TimeInterval = 0.005
 
   let target: FakeControlTarget?
   let jobs: JobRunner
-  private let harness: HarnessRuntime
+  private let ownedHarness: HarnessRuntime?
 
   private var clientFD: Int32 = -1
   private var pending = Data()
   private var barrierSeq = 0
   private var readable: CFFileDescriptor?
 
-  init(target: FakeControlTarget?) {
+  init(target: FakeControlTarget?, jobs: JobRunner? = nil) {
     self.target = target
-    (harness, jobs) = MainActor.assumeIsolated {
+    (ownedHarness, self.jobs) = MainActor.assumeIsolated { () -> (HarnessRuntime?, JobRunner) in
+      if let jobs { return (nil, jobs) }
       let harness = HarnessRuntime.open(for: .absentOrEmpty)
       return (
         harness,
@@ -32,8 +43,8 @@ final class ControlWire {
           }, windowUsage: { WorktreeUsage() }, harness: JobConversations(harness))
       )
     }
-    ControlServer.shared.target = target
-    ControlServer.shared.jobs = jobs
+    ControlServer.shared.connect(target)
+    ControlServer.shared.jobs = self.jobs
 
     var fds: [Int32] = [-1, -1]
     let made = socketpair(AF_UNIX, SOCK_STREAM, 0, &fds)
@@ -65,19 +76,20 @@ final class ControlWire {
       Darwin.close(clientFD)
       clientFD = -1
     }
-    ControlServer.shared.target = nil
+    ControlServer.shared.connect(nil)
     ControlServer.shared.jobs = nil
     ControlServer.shared.onQuitForUpdate = { $0(false) }
     closeJobs()
   }
 
   private func closeJobs() {
+    guard let ownedHarness else { return }
     MainActor.assumeIsolated {
       var isReady = false
       jobs.whenReady { isReady = true }
       pumpMain(until: { isReady }, "ジョブ基盤が使えるようにならない")
       jobs.close()
-      harness.finalizeForTermination()
+      ownedHarness.finalizeForTermination()
     }
   }
 

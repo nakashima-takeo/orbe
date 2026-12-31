@@ -95,7 +95,7 @@ struct MenuBarStatusView: View {
     }
     textSlot(row.workspaceName, color: Color.theme.textPrimary)
       .pillSlotCap(Self.transientWorkspaceCap)
-    textSlot(row.message ?? row.tabTitle, color: Color.theme.textSecondary)
+    textSlot(row.message ?? row.title, color: Color.theme.textSecondary)
   }
 
   @ViewBuilder private func jobSlots(
@@ -176,7 +176,7 @@ struct MenuBarStatusView: View {
 }
 
 extension JobNotice.Event {
-  fileprivate var color: Color {
+  var color: Color {
     switch self {
     case .waitingInput: Color.theme.stateWaiting
     case .failed, .triggerProblem: Color.theme.danger

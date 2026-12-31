@@ -14,8 +14,8 @@ struct EqBarsView: View {
     if reduceMotion {
       bars(at: Theme.Motion.eq / 4)
     } else {
-      TimelineView(.animation) { context in
-        bars(at: context.date.timeIntervalSinceReferenceDate)
+      VisibleTimelineView(.animation) { date in
+        bars(at: date.timeIntervalSinceReferenceDate)
       }
     }
   }

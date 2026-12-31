@@ -56,7 +56,8 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
       ])
     try JSONEncoder().encode(file).write(to: workspacesFile())
     let wc = WindowController()
-    _ = wc.controlActivateWorkspace(workspaceId: try XCTUnwrap(wc.regularWorkspaces.last).id)
+    _ = wc.session.controlActivateWorkspace(
+      workspaceId: try XCTUnwrap(wc.regularWorkspaces.last).id)
     XCTAssertTrue(wc.regularWorkspaces.allSatisfy(\.activated), "前提: どちらも activate 済み")
     let tabs = try wc.regularWorkspaces.map {
       try XCTUnwrap($0.tabs.first)
@@ -93,7 +94,7 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "q")))
     let transient = try XCTUnwrap(wc.attentionStore.transient)
-    XCTAssertEqual(transient.row?.tabId, tab.id)
+    XCTAssertEqual(transient.row?.source, .tab(tab.id))
     XCTAssertEqual(transient.row?.state, "waiting")
     XCTAssertEqual(transient.row?.message, "q")
 
@@ -115,6 +116,14 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     wc.deliverReport(tab: tab, report: AgentHookReport(agent: "claude", state: "clear"))
     XCTAssertNil(wc.attentionStore.transient, "clear では立てない")
 
+    wc.deliverReport(
+      tab: tab,
+      report: AgentHookReport(
+        agent: "claude", state: "working", completion: AgentHookReport.Completion(message: "b")))
+    XCTAssertNil(wc.attentionStore.transient, "バックグラウンドの作業を残した応答の終わりだけでは立てない")
+    tab.terminalBody!.applyProgramStatus(ProgramStatus(state: .done, app: "claude-code"))
+    XCTAssertEqual(wc.attentionStore.transient?.row?.message, "b", "完了の通知がそろうと立てる")
+
     wc.deliverReport(tab: tab, report: AgentHookReport(agent: "claude", state: "working"))
     tab.terminalBody!.applyProgramStatus(
       ProgramStatus(state: .blocked, app: "claude-code", message: "approve"))
@@ -134,7 +143,7 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     wc.deliverReport(tab: tab, report: AgentHookReport(agent: "codex", state: "done"))
     XCTAssertNil(wc.attentionStore.transient, "通知だけで状態が決まる CLI の hook の報告では立てない")
     XCTAssertEqual(
-      sound.played.map(\.event), [.waiting, .done, .waiting, .done], "音もピルと同じ変化でだけ鳴る")
+      sound.played.map(\.event), [.waiting, .done, .done, .waiting, .done], "音もピルと同じ変化でだけ鳴る")
   }
 
   func testTransientSuppressedOnVisibleTab() throws {
@@ -150,7 +159,8 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
         message: AgentMessage(text: "q")))
     XCTAssertNil(wc.attentionStore.transient, "見ているタブの waiting ではピルを立てない")
     wc.flushChrome()
-    XCTAssertEqual(wc.attentionStore.rows.map(\.tabId), [tab.id], "抑制するのはピルだけ（一覧は従来どおり）")
+    wc.session.attention.refresh()
+    XCTAssertEqual(wc.attentionStore.rows.map(\.source), [.tab(tab.id)], "抑制するのはピルだけ（一覧は従来どおり）")
     XCTAssertEqual(wc.statusModel.rollup.map(\.state), ["waiting"])
 
     wc.deliverReport(tab: tab, report: AgentHookReport(agent: "claude", state: "clear"))
@@ -161,6 +171,7 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     XCTAssertNil(wc.attentionStore.transient, "見ているタブの done でもピルを立てない")
     XCTAssertEqual(tab.agentState, "idle", "done のフォーカス消費は従来どおり効く")
     wc.flushChrome()
+    wc.session.attention.refresh()
     XCTAssertTrue(wc.attentionStore.rows.isEmpty)
     XCTAssertEqual(wc.statusModel.rollup.map(\.state), ["idle"])
     XCTAssertTrue(sound.played.isEmpty, "見ているタブでは音も鳴らさない")
@@ -176,14 +187,14 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "bg")))
-    XCTAssertEqual(wc.attentionStore.transient?.row?.tabId, tabs[1].id)
+    XCTAssertEqual(wc.attentionStore.transient?.row?.source, .tab(tabs[1].id))
 
     wc.deliverReport(
       tab: tabs[0],
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "fg")))
-    XCTAssertEqual(wc.attentionStore.transient?.row?.tabId, tabs[1].id, "抑制は既存のピルを消さない")
+    XCTAssertEqual(wc.attentionStore.transient?.row?.source, .tab(tabs[1].id), "抑制は既存のピルを消さない")
 
     wc.deliverReport(
       tab: tabs[1],
@@ -196,7 +207,8 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     let (wc, tabs) = try makeControllerAndTwoActivatedWorkspaces()
     let shown = wc.current.id
     let row = AttentionRow(
-      tabId: tabs[0].id, workspaceName: "origin", tabTitle: "tab", state: "waiting", message: nil,
+      source: .tab(tabs[0].id), workspaceName: "origin", title: "tab", state: "waiting",
+      message: nil,
       stateChangedAt: Date())
 
     let clickKeeps = { (screen: AppShellModel.Overlay) in

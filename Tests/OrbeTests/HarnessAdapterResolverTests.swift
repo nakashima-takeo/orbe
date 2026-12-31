@@ -142,6 +142,9 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
     baseEnv["KEEP_VAR"] = "kept"
     baseEnv["PATH"] = "/stale"
     let resolver = HarnessAdapterResolver(pathProvider: { binDir.path }, baseEnvironment: baseEnv)
+    let inactive = try resolver.resolveCommand(for: .codex, settings: EffectiveSettings(.init()))
+    XCTAssertNil(inactive.environment?["ORBE_SOCK"])
+    prepareControlSocket()
     let codexCmd = try resolver.resolveCommand(for: .codex, settings: EffectiveSettings(.init()))
     let env = try XCTUnwrap(codexCmd.environment)
     XCTAssertEqual(env["KEEP_VAR"], "kept")

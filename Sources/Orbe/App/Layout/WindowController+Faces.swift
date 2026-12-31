@@ -14,7 +14,7 @@ extension WindowController {
     case .tab(let tab):
       if !store.screen.showsEditor {
         .tab(tab)
-      } else if optionHold.isHolding {
+      } else if optionHold.isHolding, tab === renderedEditorTab {
         .peek(tab)
       } else {
         .editor(tab)
@@ -38,15 +38,12 @@ extension WindowController {
     }
   }
 
-  var visibleTab: WorkspaceTab? {
-    guard window.isKeyWindow else { return nil }
-    switch presentation {
-    case .tab(let tab), .peek(let tab): return tab
-    case .editor, .empty: return nil
-    }
+  func reportVisibility() {
+    session.attention.screenDidChange(
+      ScreenVisibility(
+        isKey: window.isKeyWindow, isFullScreen: window.styleMask.contains(.fullScreen),
+        peekedTab: optionHold.isHolding ? renderedEditorTab : nil))
   }
-
-  func consumeVisibleTabDone() { visibleTab?.consumeDoneState() }
 
   var allowsPeek: Bool {
     guard window.isKeyWindow, model.overlay == .none else { return false }
@@ -58,16 +55,16 @@ extension WindowController {
     switch presentation {
     case .editor(let tab), .peek(let tab):
       faces(of: tab.group).view.show(facesMode(of: tab.group), animated: true)
-      consumeVisibleTabDone()
     case .tab, .empty: break
     }
+    reportVisibility()
   }
 
   @discardableResult
   private func openRootEditorTab() -> WorkspaceTab? {
-    guard openTab(workspaceIndex: activeWorkspace, cwd: nil, selection: .editor) != nil else {
-      return nil
-    }
+    guard
+      session.openTab(workspaceIndex: activeWorkspace, cwd: nil, selection: .editor) != nil
+    else { return nil }
     return activeTab
   }
 
@@ -76,15 +73,14 @@ extension WindowController {
       openRootEditorTab()
       return
     }
-    store.setShowsEditor(!store.screen.showsEditor)
-    renderSelection(animated: true)
+    session.setShowsEditor(!store.screen.showsEditor)
   }
 
   func showInEditor(_ tab: WorkspaceTab) {
     guard editorShownTab !== tab, let index = store.workspaceIndex(of: tab) else {
       return
     }
-    select(.tab(tab), inWorkspaceAt: index, inEditor: true)
+    session.select(.tab(tab), inWorkspaceAt: index, inEditor: true)
   }
 
   func enterReference(_ reference: FileReference) {
@@ -92,7 +88,7 @@ extension WindowController {
       SystemBeep.ring()
       return
     }
-    select(.tab(tab))
+    session.select(.tab(tab))
     surfaceView(of: tab)?.surface?.paste(reference.terminalInput(from: body.cwd))
   }
 

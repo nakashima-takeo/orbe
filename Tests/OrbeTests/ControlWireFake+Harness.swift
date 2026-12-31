@@ -6,6 +6,10 @@ enum FakeHarnessCall: Equatable {
   case status(workspaceId: UUID?, dir: String?)
   case pluginList(workspaceId: UUID?, dir: String?)
   case pluginSet(plugin: String, enabled: Bool?, scope: HarnessControlScope)
+  case pluginRegister(HarnessPluginRegistrationRequest)
+  case pluginUpdate(String)
+  case pluginAutoUpdateSet(String, enabled: Bool)
+  case pluginUnregister(String)
   case agentList(workspaceId: UUID?, dir: String?)
   case priorityList
   case prioritySet(chain: [HarnessFallbackCandidate])
@@ -29,6 +33,30 @@ extension FakeControlTarget {
     plugin: String, enabled: ClearableValue<Bool>, scope: HarnessControlScope
   ) -> Result<Any, ControlError> {
     harnessCalls.append(.pluginSet(plugin: plugin, enabled: enabled.value, scope: scope))
+    return outcome(["ok": true, "plugin": plugin])
+  }
+
+  func controlHarnessPluginRegister(_ request: HarnessPluginRegistrationRequest) async
+    -> Result<Any, ControlError>
+  {
+    harnessCalls.append(.pluginRegister(request))
+    return outcome(["ok": true, "registered": [Any](), "failed": [Any]()])
+  }
+
+  func controlHarnessPluginUpdate(plugin: String) async -> Result<Any, ControlError> {
+    harnessCalls.append(.pluginUpdate(plugin))
+    return outcome(["ok": true, "plugin": plugin])
+  }
+
+  func controlHarnessPluginAutoUpdateSet(plugin: String, enabled: Bool) async
+    -> Result<Any, ControlError>
+  {
+    harnessCalls.append(.pluginAutoUpdateSet(plugin, enabled: enabled))
+    return outcome(["ok": true, "plugin": plugin])
+  }
+
+  func controlHarnessPluginUnregister(plugin: String) async -> Result<Any, ControlError> {
+    harnessCalls.append(.pluginUnregister(plugin))
     return outcome(["ok": true, "plugin": plugin])
   }
 

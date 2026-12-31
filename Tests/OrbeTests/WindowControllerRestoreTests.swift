@@ -1,4 +1,5 @@
 import AppKit
+import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
@@ -81,7 +82,7 @@ final class WindowControllerRestoreTests: OrbeTestCase {
     let wc = WindowController()
     XCTAssertTrue(wc.current.tabs.isEmpty)
     XCTAssertFalse(wc.current.activated, "0 タブは前面表示中でも materialize 済みではない")
-    wc.flushSave()
+    wc.session.flushSave()
 
     let saved = try XCTUnwrap(WorkspacePersistence.load())
     let stamp = try XCTUnwrap(saved.workspaces[0].lastUsedAt)
@@ -114,7 +115,7 @@ final class WindowControllerRestoreTests: OrbeTestCase {
     let before = Date()
 
     let wc = WindowController()
-    wc.flushSave()
+    wc.session.flushSave()
 
     let saved = try XCTUnwrap(WorkspacePersistence.load())
     let stamp = try XCTUnwrap(saved.workspaces[1].lastUsedAt, "アクティブ workspace には刻印が残る")
@@ -134,7 +135,7 @@ final class WindowControllerRestoreTests: OrbeTestCase {
     ).write(to: try workspacesFile())
 
     let wc = WindowController()
-    wc.flushSave()
+    wc.session.flushSave()
 
     let saved = try XCTUnwrap(WorkspacePersistence.load())
     XCTAssertEqual(saved.version, WorkspacePersistence.version, "起動 1 回で現行バージョンへ書き直す")
@@ -157,7 +158,7 @@ final class WindowControllerRestoreTests: OrbeTestCase {
 
     XCTAssertEqual(first.id, shared, "先の方が元の ID を保つ")
     XCTAssertNotEqual(second.id, shared)
-    XCTAssertNotNil(wc.controlActivateWorkspace(workspaceId: second.id))
+    XCTAssertNotNil(wc.session.controlActivateWorkspace(workspaceId: second.id))
     XCTAssertTrue(wc.current === second, "後ろの workspace も ID で指せる")
   }
 
@@ -194,7 +195,7 @@ final class WindowControllerRestoreTests: OrbeTestCase {
     let huge = WindowSize(width: 99_999, height: 99_999)
     let wc = launch(activeWorkspace: 0, [state("dormant", activeTab: 0, tabs: 0)], windowSize: huge)
 
-    wc.flushSave()
+    wc.session.flushSave()
 
     XCTAssertEqual(
       WorkspacePersistence.load()?.windowSize, huge, "記憶はユーザー意図サイズのまま（表示クランプで削られない）")
@@ -212,15 +213,29 @@ final class WindowControllerRestoreTests: OrbeTestCase {
     XCTAssertLessThanOrEqual(wc.window.frame.height, visible.height, "復元高さは画面の可視領域に収まる")
   }
 
+  func testATerminalStartsAtTheRestoredSizeBeforeTheWindowIsShown() throws {
+    let terminals = TabTerminalsFake()
+    let wc = launch(
+      activeWorkspace: 0, [state("work", activeTab: 0, tabs: 1)],
+      windowSize: WindowSize(width: 700, height: 400), terminals: terminals)
+    pumpMain(until: { terminals.made.first?.isInWindow == true }, "前提: タブの画面がウィンドウに載っている")
+    let surface = try XCTUnwrap(terminals.made.first?.view)
+    let started = surface.frame.size
+
+    wc.window.contentView?.layoutSubtreeIfNeeded()
+
+    XCTAssertEqual(started, surface.frame.size, "最初に画面を開いたときに、端末の大きさが変わる")
+  }
+
   @MainActor func testScheduleSaveWritesOnlyAfterDebounce() throws {
     let wc = launch(activeWorkspace: 0, [state("dormant", activeTab: 0, tabs: 0)])
-    wc.flushSave()
+    wc.session.flushSave()
     var deadline: (@MainActor () -> Void)?
-    wc.saveDelay.schedule = { _, fire in deadline = fire }
+    wc.session.saveDelay.schedule = { _, fire in deadline = fire }
     let saved = try workspacesFile()
     try FileManager.default.removeItem(at: saved)
 
-    wc.scheduleSave()
+    wc.session.scheduleSave()
     XCTAssertFalse(
       FileManager.default.fileExists(atPath: saved.path), "予約した直後は書かない（変化をまとめる）")
 
@@ -231,14 +246,14 @@ final class WindowControllerRestoreTests: OrbeTestCase {
   @MainActor func testSelectingAnotherTabInTheSameWorkspaceIsSaved() throws {
     let wc = launch(
       activeWorkspace: 0, [state("work", activeTab: 0, tabs: 2)], terminals: TabTerminalsFake())
-    wc.flushSave()
+    wc.session.flushSave()
     var deadline: (@MainActor () -> Void)?
-    wc.saveDelay.schedule = { _, fire in deadline = fire }
+    wc.session.saveDelay.schedule = { _, fire in deadline = fire }
 
-    wc.select(0)
+    wc.session.select(0)
     XCTAssertNil(deadline, "選択が変わらないのに保存を予約している")
 
-    wc.select(1)
+    wc.session.select(1)
     try XCTUnwrap(deadline, "選択が変わったのに保存が予約されていない")()
     XCTAssertEqual(try XCTUnwrap(WorkspacePersistence.load()).workspaces[0].activeTab, 1)
   }
@@ -246,9 +261,9 @@ final class WindowControllerRestoreTests: OrbeTestCase {
   @MainActor func testFlushSaveCancelsPendingDebounce() throws {
     let wc = launch(activeWorkspace: 0, [state("dormant", activeTab: 0, tabs: 0)])
     var deadline: (@MainActor () -> Void)?
-    wc.saveDelay.schedule = { _, fire in deadline = fire }
-    wc.scheduleSave()
-    wc.flushSave()
+    wc.session.saveDelay.schedule = { _, fire in deadline = fire }
+    wc.session.scheduleSave()
+    wc.session.flushSave()
     let saved = try workspacesFile()
     try FileManager.default.removeItem(at: saved)
 

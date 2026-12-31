@@ -94,7 +94,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let (wc, window) = try makeWindowController(dir: dir)
     addTeardownBlock { @MainActor in
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let tab = try openUnconnectedHarnessTab(in: wc, dir: dir)
     let body = try XCTUnwrap(tab.harnessBody)

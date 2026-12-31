@@ -143,7 +143,7 @@ final class HarnessTrustBasisTests: OrbeTestCase {
     XCTAssertEqual(
       try snapshot(workspaces: [workspace]).extensionCatalogPolicy(
         target: try target(workspace), workspaceId: nil),
-      .available(isRepositoryTrusted: true, disabledPlugins: []))
+      .available(isRepositoryTrusted: true, registeredPlugins: [], disabledPlugins: []))
     guard
       case .unavailable = try snapshot(workspaces: [workspace], isAvailable: false)
         .extensionCatalogPolicy(target: try target(workspace), workspaceId: nil)

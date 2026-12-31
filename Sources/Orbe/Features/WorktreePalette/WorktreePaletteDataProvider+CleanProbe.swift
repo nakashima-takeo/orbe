@@ -7,25 +7,31 @@ enum CleanProbeScope {
 
 extension WorktreePaletteDataProvider {
 
+  var cleanWorktrees: [GitWorktree] {
+    var seen: Set<String> = []
+    return facts.worktrees.filter { seen.insert($0.path).inserted }
+  }
+
   func startCleanProbe(_ repo: GitRepo, _ scope: CleanProbeScope) {
     guard !awaitsTabs else { return }
+    let worktrees = cleanWorktrees
     let extra = WorktreeCleanClassifier.extraContainmentTargets(
-      worktrees: facts.worktrees, branchPullRequests: landedBranchPRs,
+      worktrees: worktrees, branchPullRequests: landedBranchPRs,
       remoteBranchNames: Set(facts.remoteBranches.map(\.name)),
       defaultBranch: facts.defaultBranchName)
     let prober = WorktreeCleanProber(
       repo: repo, defaultBranch: facts.defaultBranchName, extraContainmentTargets: extra)
     let inputs = Dictionary(
-      uniqueKeysWithValues: facts.worktrees.map { ($0.path, prober.targets(for: $0.path)) })
+      uniqueKeysWithValues: worktrees.map { ($0.path, prober.targets(for: $0.path)) })
     let stale: [GitWorktree]
     switch scope {
     case .all:
-      stale = facts.worktrees
+      stale = worktrees
       issuedProbeTargets = inputs
       probeGeneration += 1
     case .changedTargets:
       guard var ledger = issuedProbeTargets else { return }
-      stale = facts.worktrees.filter { inputs[$0.path] != ledger[$0.path] }
+      stale = worktrees.filter { inputs[$0.path] != ledger[$0.path] }
       guard !stale.isEmpty else { return }
       for worktree in stale { ledger[worktree.path] = inputs[worktree.path] }
       issuedProbeTargets = ledger

@@ -1,12 +1,12 @@
 ---
 title: UI 言語
 description: 現在言語ホルダー LocalizationStore を @Environment で全 chrome root へ配る日英 2 言語 i18n コア。型付きキー辞書・即時切替・OS 追従の既定・プロセスロケール不干渉
-updated: 2026-12-28
+updated: 2026-12-31
 ---
 
 # UI 言語
 
-UI 言語は **日本語 / 英語の 2 択**で、再起動なしに切り替わる。現在言語は `LocalizationStore` が唯一の SSOT として保持し（所有は `WindowController`）、`@Environment` で全 SwiftUI root へ注入する——chrome は複数の独立 root に跨るため、1 つのストアを配って全体を同時に動かす。言語を代入すると全 root が再描画され、**UI 全体が即時に切り替わる**。Environment 未注入（preview・浮遊 popup）の既定は OS 追従。
+UI 言語は **日本語 / 英語の 2 択**で、再起動なしに切り替わる。現在言語は `LocalizationStore` が唯一の SSOT として保持し（所有は `SessionController`）、`@Environment` で全 SwiftUI root へ注入する——chrome は複数の独立 root に跨るため、1 つのストアを配って全体を同時に動かす。言語を代入すると全 root が再描画され、**UI 全体が即時に切り替わる**。Environment 未注入（preview・浮遊 popup）の既定は OS 追従。
 
 **プロセスロケール不干渉（境界）**: `AppleLanguages`・プロセスロケールには一切書き込まない。OS 言語は**読むだけ**。端末の CJK 字形は locale 非依存で固定されており（[config](config.md)）、UI 言語切替はその字形描画に影響しない。
 
@@ -22,7 +22,7 @@ UI 文言は型付きキー（フラット enum・粒度は「1 UI 文言 = 1 �
 
 アプリ／編集メニューの文言も現在言語に追従する。アプリメニューには「サービス」があり、中身は macOS が組む（焦点の受け手が渡せる型のサービスが並ぶ）。言語変更のたびにメインメニューを現在言語で組み直す（theme が `NSApp.appearance` を同期するのと同じ位置づけ。言語未確定の初回は OS 追従の言語で建てる）。
 
-言語の確定 UI は 2 つ: 初回起動の言語選択画面（[agent/launch](../agent/launch.md)）と設定パレットの言語ドリルイン行（[settings](../palette/settings.md)）。いずれも「ストア更新 → メインメニュー再構築 → 永続化」を束ねて即時反映する。
+言語の確定 UI は 2 つ: 初回起動の言語選択画面（[agent/launch](../agent/launch.md)）と設定パレットの言語ドリルイン行（[settings](../palette/settings.md)）。いずれも「ストア更新 → 永続化 → メインメニュー再構築」を束ねて即時反映する。
 
 ## OS・フレームワークが解決する文言
 

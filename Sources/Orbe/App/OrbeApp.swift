@@ -1,5 +1,4 @@
 import AppKit
-import OrbeJobCore
 import OrbePaths
 
 public enum OrbeApp {
@@ -7,11 +6,7 @@ public enum OrbeApp {
   public static func run() {
     signal(SIGPIPE, SIG_IGN)
 
-    for key in OrbeRuntimeEnv.inheritedSessionMarkers + OrbeRuntimeEnv.markerNames
-      + JobEnvironmentName.allCases.map(\.rawValue)
-    {
-      unsetenv(key)
-    }
+    for name in OrbeRuntimeEnv.namesRemovedAtLaunch { unsetenv(name) }
     setenv(OrbeRuntimeEnv.shellFeaturesName, "", 1)
     if let path = ProcessInfo.processInfo.environment["PATH"] {
       setenv("PATH", OrbeRuntimeEnv.removingGUIDirectories(from: path), 1)
@@ -26,8 +21,10 @@ public enum OrbeApp {
       stateDirLock = lock
     case .held(let holder):
       NSApplication.shared.setActivationPolicy(.prohibited)
-      if launchMode.presentsUI {
-        holder.flatMap(NSRunningApplication.init(processIdentifier:))?.activate()
+      if launchMode.opensScreen {
+        let running = holder.flatMap(NSRunningApplication.init(processIdentifier:))
+        running?.unhide()
+        running?.activate()
       }
       NSLog(
         "%@",
@@ -49,12 +46,18 @@ public enum OrbeApp {
 
     if !launchMode.presentsUI { SystemBeep.current = {} }
     let app = NSApplication.shared
+    // `.latencyCritical` を外すと、Orbe が見えていない間の優先度が下がり、制御 API の応答が遅れる。
+    let appNapPrevention = ProcessInfo.processInfo.beginActivity(
+      options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+      reason: "responding to agents and running jobs")
     app.setActivationPolicy(launchMode.activationPolicy)
     TerminalFonts.registerBundled()
     _ = Ghostty.shared
     let delegate = AppDelegate(launchMode: launchMode)
     app.delegate = delegate
-    // ローカル変数は最後の使用の後に解放されうる。stateDirLock が解放されると state ディレクトリの専有が外れる。delegate は弱参照でしか持たれない。
-    withExtendedLifetime((stateDirLock, delegate)) { app.run() }
+    if launchMode.opensScreen { LaunchEvent.observeFirst { delegate.launched(by: $0) } }
+    // ローカル変数は最後の使用の後に解放されうる。stateDirLock が解放されると state ディレクトリの専有が外れる。
+    // appNapPrevention が解放されると App Nap の停止が終わる。delegate は弱参照でしか持たれない。
+    withExtendedLifetime((stateDirLock, appNapPrevention, delegate)) { app.run() }
   }
 }

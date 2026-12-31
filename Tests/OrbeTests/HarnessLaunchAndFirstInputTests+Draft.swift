@@ -12,12 +12,12 @@ extension HarnessLaunchAndFirstInputTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil))
-    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+      wc.session.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil))
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(tab.harnessBody)
     let stream = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
     nextTurn()
@@ -30,7 +30,7 @@ extension HarnessLaunchAndFirstInputTests {
 
     stream.composer.updateDraftFromUser("送らずに閉じる依頼")
     let conversationId = body.conversationId.uuidString
-    wc.closeTab(tab, origin: .gesture)
+    wc.closeTab(tab)
     nextTurn()
     let stored = try wc.harnessConversationStore.listConversations()
     XCTAssertFalse(stored.contains { $0.id == conversationId }, "未送信の会話を DB へ保存しない")
@@ -47,7 +47,7 @@ extension HarnessLaunchAndFirstInputTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let (body, stream) = try launchDraft(in: wc)
 
@@ -104,7 +104,7 @@ extension HarnessLaunchAndFirstInputTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let (body, stream) = try launchDraft(in: wc)
 
@@ -146,7 +146,7 @@ extension HarnessLaunchAndFirstInputTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let (body, stream) = try launchDraft(in: wc)
     XCTAssertNil(body.draftConfig?.kind, "全 CLI 未導入かつ手動選択なしなら CLI は未解決")
@@ -193,7 +193,7 @@ extension HarnessLaunchAndFirstInputTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let (body, stream) = try launchDraft(in: wc)
 
@@ -228,7 +228,7 @@ extension HarnessLaunchAndFirstInputTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let (_, connected) = try launchDraft(in: wc)
     connected.composer.updateDraftFromUser("!say 接続")
@@ -266,14 +266,15 @@ extension HarnessLaunchAndFirstInputTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let (body, stream) = try launchDraft(in: wc)
     let codexCommand = "'\(HarnessTestSupport.fakeACPPath)' --cli-style codex"
     let setInstalledCLI = { (claude: String?, codex: String?) in
-      wc.applySetting(
+      wc.session.applySetting(
         SettingChange(SettingKeys.harnessAdapterCommandClaude, claude), scope: .global)
-      wc.applySetting(SettingChange(SettingKeys.harnessAdapterCommandCodex, codex), scope: .global)
+      wc.session.applySetting(
+        SettingChange(SettingKeys.harnessAdapterCommandCodex, codex), scope: .global)
     }
 
     stream.composer.updateDraftFromUser("!say cancelled")
@@ -305,7 +306,7 @@ extension HarnessLaunchAndFirstInputTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let (body, stream) = try launchDraft(in: wc)
 
@@ -328,8 +329,8 @@ extension HarnessLaunchAndFirstInputTests {
 
   func launchDraft(in wc: WindowController) throws -> (HarnessTabBody, HarnessStreamModel) {
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil))
-    let body = try XCTUnwrap(wc.controlResolveTab(opened.tabId)?.harnessBody)
+      wc.session.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil))
+    let body = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId)?.harnessBody)
     let stream = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
     XCTAssertEqual(stream.screenMode, .draft(banner: nil), "前提: 0 ターン目ドラフト")
     return (body, stream)

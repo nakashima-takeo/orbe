@@ -12,7 +12,7 @@ final class HarnessExtensionCatalogResolverTests: OrbeTestCase {
   private var orbe: URL { repo.appendingPathComponent(".orbe") }
 
   func testTrustedRepositoryPluginReplacesUserPluginWithoutMergingElements() throws {
-    let userKit = home.appendingPathComponent("plugins/kit")
+    let userKit = Fixture.registeredFolder("kit", for: home)
     try Fixture.skill(in: userKit, "a", description: "ユーザー版")
     try Fixture.skill(in: userKit, "b")
     try Fixture.agent(in: userKit, "r", description: "d")
@@ -38,12 +38,12 @@ final class HarnessExtensionCatalogResolverTests: OrbeTestCase {
   func testBrokenOrNonDirectoryRepositoryPluginDoesNotFallBackToUserPlugin() throws {
     let names = ["as-file", "as-link", "broken"]
     for name in names {
-      try Fixture.skill(in: home.appendingPathComponent("plugins/\(name)"), "s")
+      try Fixture.skill(in: Fixture.registeredFolder(name, for: home), "s")
     }
     let plugins = orbe.appendingPathComponent("plugins")
     try Fixture.write("", to: plugins.appendingPathComponent("as-file"))
     try Fixture.symlink(
-      plugins.appendingPathComponent("as-link"), to: home.appendingPathComponent("plugins/as-link"))
+      plugins.appendingPathComponent("as-link"), to: Fixture.registeredFolder("as-link", for: home))
     try Fixture.write("{", to: plugins.appendingPathComponent("broken/plugin.json"))
     try Fixture.skill(in: plugins.appendingPathComponent("broken"), "s")
     try Fixture.write("説明", to: plugins.appendingPathComponent("README.md"))
@@ -103,9 +103,9 @@ final class HarnessExtensionCatalogResolverTests: OrbeTestCase {
   }
 
   func testDisabledPluginIsExcludedFromBothLayersButPreviewedForInspection() throws {
-    try Fixture.skill(in: home.appendingPathComponent("plugins/kit"), "a")
+    try Fixture.skill(in: Fixture.registeredFolder("kit", for: home), "a")
     try Fixture.skill(in: orbe.appendingPathComponent("plugins/kit"), "a")
-    try Fixture.skill(in: home.appendingPathComponent("plugins/other"), "o")
+    try Fixture.skill(in: Fixture.registeredFolder("other", for: home), "o")
 
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: repo, policy: Fixture.policy(trusted: true, disabled: ["kit"]))
@@ -122,30 +122,58 @@ final class HarnessExtensionCatalogResolverTests: OrbeTestCase {
     XCTAssertEqual(catalog.plugin("kit", .user)?.overrideStatus, .overriddenByRepository)
   }
 
-  func testUntrustedOrUnavailableRepositoryIsOnlyPreviewed() throws {
-    try Fixture.skill(in: home.appendingPathComponent("plugins/kit"), "a", description: "ユーザー版")
+  func testUntrustedRepositoryIsOnlyPreviewed() throws {
+    try writeSameDefinitionsInBothLayers()
+
+    let catalog = loadExtensionCatalog(
+      userRoot: home, repository: repo, policy: Fixture.policy(trusted: false))
+
+    let runtime = catalog.runtime
+    XCTAssertEqual(runtime.skills.map(\.source), [.user, .user])
+    XCTAssertEqual(runtime.resolveSkill(name: "kit:a").value?.description, "ユーザー版")
+    XCTAssertNil(runtime.resolveSkill(name: "repo-only:z").value)
+    XCTAssertEqual(catalog.plugin("kit", .repository)?.overrideStatus, .overrideCandidate)
+    XCTAssertEqual(catalog.plugin("kit", .repository)?.isActive, false)
+    XCTAssertEqual(catalog.plugin("kit", .user)?.overrideStatus, .protectedFromCandidate)
+    XCTAssertEqual(catalog.plugin("kit", .user)?.isActive, true)
+    assertStandaloneSkillIsOnlyPreviewed(catalog)
+  }
+
+  func testUnavailableConfigKeepsOnlyTheStandaloneUserDefinitions() throws {
+    try writeSameDefinitionsInBothLayers()
+
+    let catalog = loadExtensionCatalog(
+      userRoot: home, repository: repo, policy: .unavailable(reason: "設定 DB を開けません"))
+
+    XCTAssertEqual(catalog.runtime.skills.map(\.name.rawValue), ["x"])
+    XCTAssertNil(catalog.plugin("kit", .user), "何を登録したかが分からないので読まない")
+    XCTAssertEqual(catalog.plugin("kit", .repository)?.isActive, false)
+    XCTAssertTrue(catalog.full.userPluginsListIncomplete)
+    XCTAssertEqual(
+      catalog.full.layerDiagnostics.map(\.diagnostic.message),
+      ["登録したプラグインを読み込めません（設定 DB を開けません）。"])
+    XCTAssertTrue(
+      catalog.runtime.resolveSkill(name: "kit:a").reason?.contains("読み込みが不完全") == true)
+    assertStandaloneSkillIsOnlyPreviewed(catalog)
+  }
+
+  private func writeSameDefinitionsInBothLayers() throws {
+    try Fixture.skill(in: Fixture.registeredFolder("kit", for: home), "a", description: "ユーザー版")
     try Fixture.skill(in: home, "x", description: "ユーザー版")
     try Fixture.skill(in: orbe.appendingPathComponent("plugins/kit"), "a", description: "リポジトリ版")
     try Fixture.skill(in: orbe.appendingPathComponent("plugins/repo-only"), "z")
     try Fixture.skill(in: orbe, "x", description: "リポジトリ版")
+  }
 
-    for policy in [Fixture.policy(trusted: false), .unavailable(reason: "設定 DB を開けません")] {
-      let catalog = loadExtensionCatalog(userRoot: home, repository: repo, policy: policy)
-
-      let runtime = catalog.runtime
-      XCTAssertEqual(runtime.skills.map(\.source), [.user, .user], "\(policy)")
-      XCTAssertEqual(runtime.resolveSkill(name: "kit:a").value?.description, "ユーザー版")
-      XCTAssertNil(runtime.resolveSkill(name: "repo-only:z").value)
-      XCTAssertEqual(catalog.plugin("kit", .repository)?.overrideStatus, .overrideCandidate)
-      XCTAssertEqual(catalog.plugin("kit", .repository)?.isActive, false)
-      XCTAssertEqual(catalog.plugin("kit", .user)?.overrideStatus, .protectedFromCandidate)
-      XCTAssertEqual(catalog.plugin("kit", .user)?.isActive, true)
-      XCTAssertEqual(
-        statuses(catalog.full.repositoryStandalone?.skills ?? [])["x"], "overrideCandidate/inactive"
-      )
-      XCTAssertEqual(
-        statuses(catalog.full.userStandalone.skills)["x"], "protectedFromCandidate/active")
-    }
+  private func assertStandaloneSkillIsOnlyPreviewed(
+    _ catalog: HarnessExtensionCatalog, line: UInt = #line
+  ) {
+    XCTAssertEqual(
+      statuses(catalog.full.repositoryStandalone?.skills ?? [])["x"], "overrideCandidate/inactive",
+      line: line)
+    XCTAssertEqual(
+      statuses(catalog.full.userStandalone.skills)["x"], "protectedFromCandidate/active",
+      line: line)
   }
 
   func testResumeIsPinnedToTheLayerTheAgentStartedIn() throws {
@@ -192,7 +220,6 @@ final class HarnessExtensionCatalogResolverTests: OrbeTestCase {
     try Fixture.write("---\nname: x\n---\n", to: orbe.appendingPathComponent("skills/x/SKILL.md"))
     try Fixture.agent(in: orbe, "q", description: "")
     try Fixture.write("", to: home.appendingPathComponent("skills"))
-    try Fixture.write("", to: home.appendingPathComponent("plugins"))
     try Fixture.write("", to: orbe.appendingPathComponent("plugins"))
 
     let runtime = loadExtensionCatalog(
@@ -211,20 +238,20 @@ final class HarnessExtensionCatalogResolverTests: OrbeTestCase {
       "スキルの読込不完全をエージェントの理由に混ぜない")
     XCTAssertEqual(
       runtime.resolveSkill(name: "kit:a").reason,
-      "スキル「kit:a」はリポジトリ層とユーザー層のプラグイン一覧の読み込みが不完全なため利用できません。")
+      "スキル「kit:a」はリポジトリ層のプラグイン一覧の読み込みが不完全なため利用できません。")
   }
 
   func testRejectionReasonPrefersNameCollisionOverBrokenDefinition() throws {
     let packages: KeyValuePairs<String, URL> = [
       "check": home, "team": orbe,
-      "kit-check": home.appendingPathComponent("plugins/kit"),
+      "kit-check": Fixture.registeredFolder("kit", for: home),
       "tools-check": orbe.appendingPathComponent("plugins/tools"),
     ]
     for (name, root) in packages {
       try Fixture.agent(in: root, "a/\(name)")
       try Fixture.agent(in: root, "b/\(name)")
     }
-    try Fixture.agent(in: home.appendingPathComponent("plugins/tools"), "tools-check")
+    try Fixture.agent(in: Fixture.registeredFolder("tools", for: home), "tools-check")
 
     let runtime = loadExtensionCatalog(
       userRoot: home, repository: repo, policy: Fixture.policy(trusted: true)

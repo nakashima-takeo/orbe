@@ -8,7 +8,7 @@ import XCTest
 final class WindowControllerHomeTests: OrbeTestCase {
   typealias Support = HarnessEngineTestSupport
 
-  private var wc: WindowController!
+  var wc: WindowController!
 
   override func setUpWithError() throws {
     try super.setUpWithError()
@@ -20,17 +20,17 @@ final class WindowControllerHomeTests: OrbeTestCase {
   override func tearDown() {
     if let wc {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     wc = nil
     super.tearDown()
   }
 
-  private func fakeACPCommand(cliStyle: String = "claude") -> String {
+  func fakeACPCommand(cliStyle: String = "claude") -> String {
     "'\(HarnessTestSupport.fakeACPPath)' --cli-style \(cliStyle)"
   }
 
-  private func launch(global: SettingsLayer = SettingsLayer()) throws {
+  func launch(global: SettingsLayer = SettingsLayer()) throws {
     SettingsPersistence.saveGlobal(global)
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
@@ -41,15 +41,15 @@ final class WindowControllerHomeTests: OrbeTestCase {
     wc = WindowController(window: OrbeWindowFake())
   }
 
-  private func showHome() throws -> (body: HarnessTabBody, stream: HarnessStreamModel) {
-    wc.switchWorkspace(to: try XCTUnwrap(wc.store.homeIndex))
+  func showHome() throws -> (body: HarnessTabBody, stream: HarnessStreamModel) {
+    wc.session.switchWorkspace(to: try XCTUnwrap(wc.store.homeIndex))
     let body = try XCTUnwrap(wc.activeTab?.harnessBody)
     return (body, try XCTUnwrap(wc.harnessHost(of: body)?.streamModel))
   }
 
   private func listedHomeTabs() throws -> (ids: [Int], active: [Int]) {
     let home = try XCTUnwrap(wc.store.home).workspaceId
-    let tabs = try wc.controlListTabs(workspaceId: home).get()
+    let tabs = try wc.session.controlListTabs(workspaceId: home).get()
     return (
       tabs.compactMap { $0["tabId"] as? Int },
       tabs.filter { $0["active"] as? Bool == true }.compactMap { $0["tabId"] as? Int }
@@ -65,14 +65,14 @@ final class WindowControllerHomeTests: OrbeTestCase {
     first.body.stash.update(seq: firstItem.seq, text: "改稿")
     first.body.stash.remove(seq: discarded.seq)
     first.stream.composer.updateDraftFromUser("  一行目\0\n二行目  ")
-    wc.switchWorkspace(to: 0)
-    wc.finalizeHarnessForTermination()
-    wc.flushSave()
+    wc.session.switchWorkspace(to: 0)
+    wc.session.finalizeHarnessForTermination()
+    wc.session.flushSave()
 
     wc = WindowController(window: OrbeWindowFake())
     XCTAssertTrue(try XCTUnwrap(wc.store.home?.tab.harnessBody).isDormant)
-    wc.finalizeHarnessForTermination()
-    wc.flushSave()
+    wc.session.finalizeHarnessForTermination()
+    wc.session.flushSave()
 
     wc = WindowController(window: OrbeWindowFake())
     let restored = try showHome()
@@ -236,92 +236,6 @@ final class WindowControllerHomeTests: OrbeTestCase {
 }
 
 extension WindowControllerHomeTests {
-  func testHomeTransferSurvivesStartupPruningBeforeFirstDelivery() throws {
-    var global = SettingsLayer()
-    global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
-    try launch(global: global)
-    let sent = try showHome()
-    let sending = try XCTUnwrap(sent.body.stash.add("!say from-stash"))
-    sent.stream.composer.updateDraftFromUser("書きかけ")
-    let id = sent.body.conversationId
-    let scope = HarnessConversationScope.conversation(id)
-    let store = wc.harnessConversationStore
-
-    XCTAssertTrue(sent.stream.submit(.stash(sending)))
-
-    XCTAssertTrue(sent.body.isConnecting)
-    XCTAssertFalse(try store.requireDatabase().hasConversation(id: id.uuidString))
-    let saved = try XCTUnwrap(WorkspacePersistence.load())
-    let held = Set(
-      saved.workspaces.flatMap { $0.tabs.compactMap { $0.conversationId?.uuidString } })
-    XCTAssertTrue(held.contains(id.uuidString))
-    store.close()
-    let reopened = HarnessConversationStore.open(holding: held)
-    defer { reopened.close() }
-    XCTAssertEqual(try reopened.loadStash(scope: scope), [sending])
-    XCTAssertEqual(try reopened.loadComposerDraft(scope: scope), "書きかけ")
-    XCTAssertEqual(try reopened.loadStash(scope: .home), [])
-    XCTAssertNil(try reopened.loadComposerDraft(scope: .home))
-  }
-
-  func testFailedWorkspaceSaveLeavesHomeDataInPlace() throws {
-    var global = SettingsLayer()
-    global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
-    try launch(global: global)
-    let sent = try showHome()
-    let sending = try XCTUnwrap(sent.body.stash.add("!say from-stash"))
-    let store = wc.harnessConversationStore
-    let database = try store.requireDatabase()
-    sent.stream.composer.updateDraftFromUser("保存済み")
-    store.flushPendingComposerDrafts()
-    sent.stream.composer.updateDraftFromUser("編集中")
-    let previous = WorkspacePersistence.fileURLOverride
-    defer { WorkspacePersistence.fileURLOverride = previous }
-    WorkspacePersistence.fileURLOverride = TestScratch.caseDir.appendingPathComponent(
-      "missing/workspaces.json")
-
-    XCTAssertTrue(sent.stream.submit(.stash(sending)))
-    store.flushPendingComposerDrafts()
-
-    XCTAssertEqual(try database.loadStash(scope: .home), [sending])
-    XCTAssertEqual(try database.loadComposerDraft(scope: .home), "保存済み")
-    XCTAssertEqual(try database.loadStash(scope: sent.body.storageScope), [])
-    XCTAssertNil(try database.loadComposerDraft(scope: sent.body.storageScope))
-  }
-
-  func testFailedHomeTransferPreservesStoredDataWithoutDuplicatingItOnTheNewHome() throws {
-    var global = SettingsLayer()
-    global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
-    try launch(global: global)
-    let sent = try showHome()
-    let sending = try XCTUnwrap(sent.body.stash.add("!say from-stash"))
-    let store = wc.harnessConversationStore
-    let database = try store.requireDatabase()
-    let conversation = HarnessConversationScope.conversation(sent.body.conversationId)
-    sent.stream.composer.updateDraftFromUser("保存済み")
-    store.flushPendingComposerDrafts()
-    sent.stream.composer.updateDraftFromUser("編集中")
-    try database.db.exec(
-      """
-      CREATE TEMP TRIGGER reject_transfer BEFORE INSERT ON composer_drafts
-      BEGIN SELECT RAISE(ABORT, '移管失敗'); END;
-      """)
-
-    XCTAssertTrue(sent.stream.submit(.stash(sending)))
-    try database.db.exec("DROP TRIGGER reject_transfer")
-    store.flushPendingComposerDrafts()
-    wc.statusModel.onSelectHome()
-    let next = try showHome()
-
-    XCTAssertEqual(next.stream.displayedStashItems, [])
-    XCTAssertEqual(next.stream.composer.draft, "")
-    XCTAssertEqual(sent.stream.composer.draft, "編集中")
-    XCTAssertEqual(try database.loadStash(scope: .home), [sending])
-    XCTAssertEqual(try database.loadComposerDraft(scope: .home), "保存済み")
-    XCTAssertEqual(try database.loadStash(scope: conversation), [])
-    XCTAssertNil(try database.loadComposerDraft(scope: conversation))
-  }
-
   func testASendThatCannotStartStaysOnHomeUntilTheAdapterIsConfigured() throws {
     try launch()
     let home = try showHome()
@@ -337,7 +251,7 @@ extension WindowControllerHomeTests {
       return XCTFail("Home の画面のまま理由を示す: \(home.stream.screenMode)")
     }
 
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand()), scope: .global)
 
     XCTAssertTrue(home.body.isConnecting, "同じ文で自動で始まる")
@@ -351,7 +265,7 @@ extension WindowControllerHomeTests {
     global[SettingKeys.harnessAdapterCommandCodex] = fakeACPCommand(cliStyle: "codex")
     try launch(global: global)
     func selectElsewhere(_ kind: HarnessAgentKind) throws {
-      wc.switchWorkspace(to: 0)
+      wc.session.switchWorkspace(to: 0)
       try wc.harnessConfigStore.recordManualSelection(kind: kind, model: nil)
     }
     try selectElsewhere(.claude)

@@ -46,10 +46,14 @@ enum ExtensionCatalogFixture {
   }
 
   static func symlink(_ link: URL, to destination: URL) throws {
+    try symlink(link, toPath: destination.path)
+  }
+
+  static func symlink(_ link: URL, toPath destination: String) throws {
     try FileManager.default.createDirectory(
       at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
     try FileManager.default.createSymbolicLink(
-      atPath: link.path, withDestinationPath: destination.path)
+      atPath: link.path, withDestinationPath: destination)
   }
 
   static func sparseMaxSizeFile(at url: URL) throws {
@@ -76,10 +80,32 @@ enum ExtensionCatalogFixture {
     url.resolvingSymlinksInPath().path
   }
 
+  static func registeredFolder(_ id: String, for userRoot: URL) -> URL {
+    registeredFolders(for: userRoot).appendingPathComponent(id, isDirectory: true)
+  }
+
+  static func registeredPlugins(for userRoot: URL) -> [HarnessRegisteredPlugin] {
+    let root = registeredFolders(for: userRoot)
+    let ids = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+    return ids.sorted().map { id in
+      HarnessRegisteredPlugin(
+        id: id, source: .local(path: registeredFolder(id, for: userRoot).path),
+        registeredAt: Date(timeIntervalSince1970: 0), updatedAt: Date(timeIntervalSince1970: 0))
+    }
+  }
+
+  private static func registeredFolders(for userRoot: URL) -> URL {
+    userRoot.deletingLastPathComponent().appendingPathComponent(
+      "\(userRoot.lastPathComponent)-registered", isDirectory: true)
+  }
+
   static func policy(
-    trusted: Bool, disabled: Set<String> = []
+    trusted: Bool, disabled: Set<String> = [], registeredFor userRoot: URL? = nil
   ) -> HarnessExtensionCatalogPolicy {
-    .available(isRepositoryTrusted: trusted, disabledPlugins: disabled)
+    .available(
+      isRepositoryTrusted: trusted,
+      registeredPlugins: userRoot.map(registeredPlugins)?.compactMap(\.location) ?? [],
+      disabledPlugins: disabled)
   }
 }
 
@@ -88,6 +114,13 @@ extension OrbeTestCase {
     userRoot: URL, repository: URL?, policy: HarnessExtensionCatalogPolicy,
     file: StaticString = #filePath, line: UInt = #line
   ) -> HarnessExtensionCatalog {
+    let policy =
+      switch policy {
+      case .available(let isTrusted, let registered, let disabled) where registered.isEmpty:
+        ExtensionCatalogFixture.policy(
+          trusted: isTrusted, disabled: disabled, registeredFor: userRoot)
+      default: policy
+      }
     let runtime = HarnessExtensionCatalogLoader.loadRuntime(
       userRoot: userRoot, repositoryPath: repository?.path, policyForTarget: { _ in policy })
     let catalog = HarnessExtensionCatalogLoader.loadForInspection(

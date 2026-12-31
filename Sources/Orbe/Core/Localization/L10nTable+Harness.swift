@@ -116,8 +116,8 @@ extension L10n {
       "Disconnected (viewing saved history)"
     ),
     .harnessBannerAwaitingJob: (
-      "ジョブの実行中です。実行が終わると、この会話を続けられます。",
-      "A job is running. You can continue this conversation when the run ends."
+      "ジョブの実行中です。このタブを表示したまま実行が終わると、この会話を続けられます。",
+      "A job is running. Keep this tab in view until the run ends to continue this conversation."
     ),
     .harnessBannerAdapterMissingAll: (
       "ACP アダプタ未導入（過去ログ閲覧中）",

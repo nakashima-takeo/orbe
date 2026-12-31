@@ -1,5 +1,6 @@
 import Foundation
 import OrbeSessionLog
+import OrbeTerminalWire
 
 func parseHookJSON(_ data: Data) -> [String: Any]? {
   guard !data.isEmpty else { return nil }
@@ -71,12 +72,22 @@ private let codexSingleValueOptions: Set = [
 private let codexMultiValueOptions: Set = ["-i", "--image"]
 
 func effectiveState(_ state: String, stdin obj: [String: Any]?) -> String {
-  guard state == "done", let obj else { return state }
+  state == "done" && leavesBackgroundWork(obj) ? "working" : state
+}
+
+func completionLeavingBackgroundWork(
+  state: String, stdin obj: [String: Any]?
+) -> AgentHookReport.Completion? {
+  guard state == "done", leavesBackgroundWork(obj) else { return nil }
+  return AgentHookReport.Completion(message: agentMessage(state: state, stdin: obj)?.text)
+}
+
+private func leavesBackgroundWork(_ obj: [String: Any]?) -> Bool {
   let running =
-    (obj["background_tasks"] as? [[String: Any]])?
+    (obj?["background_tasks"] as? [[String: Any]])?
     .contains(where: { ($0["status"] as? String) == "running" }) ?? false
-  let notFullyIdle = (obj["fullyIdle"] as? Bool) == false
-  return running || notFullyIdle ? "working" : state
+  let notFullyIdle = (obj?["fullyIdle"] as? Bool) == false
+  return running || notFullyIdle
 }
 
 func agentMessage(state: String, stdin obj: [String: Any]?) -> (text: String, source: String)? {

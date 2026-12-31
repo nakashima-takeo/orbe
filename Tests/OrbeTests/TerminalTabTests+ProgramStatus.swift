@@ -4,7 +4,7 @@ import XCTest
 @testable import Orbe
 
 extension TerminalTabTests {
-  private enum Input {
+  enum Input {
     case hook(AgentHookReport)
     case terminal(ProgramStatus)
     case commandEnd
@@ -12,7 +12,7 @@ extension TerminalTabTests {
     case reset
   }
 
-  private struct Step {
+  struct Step {
     let input: Input
     var at: TimeInterval = 0
     let state: String?
@@ -20,28 +20,28 @@ extension TerminalTabTests {
     var shows: String?
   }
 
-  private static let approval = "approve Bash: rm -rf build"
+  static let approval = "approve Bash: rm -rf build"
   private static let question = "赤と青どちらが好きですか"
   private static let notificationText = "Claude needs your permission"
 
   private static let notification = hook(
     "waiting", message: AgentMessage(text: notificationText, source: "notification"))
-  private static let approvalOpens = terminal(.blocked, kind: .permission, message: approval)
+  static let approvalOpens = terminal(.blocked, kind: .permission, message: approval)
 
-  private static func hook(
+  static func hook(
     _ state: String, agent: String = "claude", message: AgentMessage? = nil
   ) -> Input {
     .hook(AgentHookReport(agent: agent, state: state, message: message))
   }
 
-  private static func terminal(
+  static func terminal(
     _ state: ProgramStatus.State, kind: ProgramStatus.Kind? = nil,
     app: String? = "claude-code", message: String? = nil
   ) -> Input {
     .terminal(ProgramStatus(state: state, kind: kind, app: app, message: message))
   }
 
-  private func play(
+  func play(
     _ scene: String, on tab: WorkspaceTab = .alone(cwd: "/tmp"), _ steps: [Step],
     file: StaticString = #filePath, line: UInt = #line
   ) {

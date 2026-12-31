@@ -33,13 +33,15 @@ struct WorktreeBranchPlanner: Equatable {
     self.repositoryNames = repositoryNames
     newBranchRules = WorktreeNewBranchRules(
       localBranches: localBranches.map(\.name), remoteBranches: remoteBranches.map(\.ref),
-      remoteBranchesLanded: remoteFetchLanded, worktreePaths: worktrees.map(\.path),
+      remoteBranchesLanded: remoteFetchLanded, worktrees: worktrees,
       template: worktreeTemplate, repoPath: repoPath)
     localNames = Set(localBranches.map(\.name))
     remoteRefs = Set(remoteBranches.map(\.ref))
     var paths: [String: String] = [:]
     for worktree in worktrees {
-      guard let branch = worktree.branch, paths[branch] == nil else { continue }
+      guard !worktree.isPrunable, let branch = worktree.branch, paths[branch] == nil else {
+        continue
+      }
       paths[branch] = worktree.path
     }
     worktreePaths = paths
@@ -88,7 +90,7 @@ struct WorktreeBranchPlanner: Equatable {
         return .open(
           .remoteBranch(GitRemoteBranchRef(remote: other, branch: name), existingWorktree: nil))
       }
-      guard newBranchRules.allows(name) else { return .unavailable(.cannotCreate(name)) }
+      if let reason = newBranchRules.rejection(for: name) { return .unavailable(reason) }
       return .create(name: name)
     }
   }
@@ -117,7 +119,11 @@ struct WorktreeBranchPlanner: Equatable {
       return .unavailable(.headRepositoryGone)
     case .pullRequest(let number, let head?):
       let target = branchTarget(head.branch, in: head.repo, pullRequest: number)
-      guard case .branch = target, localNames.contains(head.branch) else { return target }
+      guard case .branch = target else { return target }
+      guard localNames.contains(head.branch) else {
+        return worktreePaths[head.branch] == nil
+          ? target : .unavailable(.localBranchUnverified(head.branch))
+      }
       switch localBranch(head.branch, matches: head) {
       case .same: return target
       case .unverified: return .unavailable(.localBranchUnverified(head.branch))

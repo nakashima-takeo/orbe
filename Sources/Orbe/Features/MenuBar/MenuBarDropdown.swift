@@ -5,6 +5,7 @@ final class MenuBarDropdown {
   var onSelectRow: (AttentionRow) -> Void = { _ in }
   var onOpenOrbe: () -> Void = {}
   var onPermissionHint: () -> Void = {}
+  var onQuitAll: () -> Void = {}
   var onClose: () -> Void = {}
 
   private let panel: DropdownPanel
@@ -25,13 +26,15 @@ final class MenuBarDropdown {
     panel.hasShadow = true
     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     panel.hidesOnDeactivate = false
+    panel.canHide = false
 
     let view = MenuBarDropdownView(
       store: store, localization: localization, permissionGranted: permissionGranted,
       iconResolver: iconResolver, fontResolver: fontResolver,
       onSelectRow: { [weak self] row in self?.onSelectRow(row) },
       onOpenOrbe: { [weak self] in self?.onOpenOrbe() },
-      onPermissionHint: { [weak self] in self?.onPermissionHint() })
+      onPermissionHint: { [weak self] in self?.onPermissionHint() },
+      onQuitAll: { [weak self] in self?.onQuitAll() })
     panel.contentView = NSHostingView(rootView: view)
     panel.onEscape = { [weak self] in self?.close() }
     panel.onCmdO = { [weak self] in self?.onOpenOrbe() }
@@ -104,8 +107,9 @@ struct MenuBarDropdownView: View {
   var onSelectRow: (AttentionRow) -> Void
   var onOpenOrbe: () -> Void
   var onPermissionHint: () -> Void
+  var onQuitAll: () -> Void
 
-  @State private var hoveredTabId: Int?
+  @State private var hoveredRow: AttentionRow.Source?
 
   private var panelFill: Color {
     Color(
@@ -126,17 +130,8 @@ struct MenuBarDropdownView: View {
             .padding(.vertical, 5)
             .padding(.horizontal, Theme.Space.step + Theme.Space.hair)
         } else {
-          ForEach(store.listRows, id: \.tabId) { row in
-            AttentionRowView(row: row)
-              .padding(.vertical, 5)
-              .padding(.horizontal, Theme.Space.step + Theme.Space.hair)
-              .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.row)
-                  .fill(hoveredTabId == row.tabId ? Color.theme.selectionFill : .clear)
-              )
-              .contentShape(Rectangle())
-              .onTapGesture { onSelectRow(row) }
-              .onHover { if $0 { hoveredTabId = row.tabId } }
+          ForEach(store.listRows, id: \.source) { row in
+            selectable(row)
           }
         }
         if let working = store.workingSummary {
@@ -189,6 +184,16 @@ struct MenuBarDropdownView: View {
           .contentShape(Rectangle())
           .onTapGesture { onPermissionHint() }
       }
+
+      Rectangle().fill(Color.theme.borderInk.opacity(0.08)).frame(height: Theme.Stroke.hairline)
+      Text(localization.string(.menuQuitAll))
+        .font(Font.theme.meta)
+        .foregroundStyle(Color.theme.textSecondary)
+        .padding(.vertical, Theme.Space.step)
+        .padding(.horizontal, Theme.Space.bar)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .onTapGesture { onQuitAll() }
     }
     .frame(width: 420, alignment: .leading)
     .background(RoundedRectangle(cornerRadius: 14).fill(panelFill))
@@ -199,5 +204,18 @@ struct MenuBarDropdownView: View {
     .environment(\.localization, localization)
     .environment(\.agentIconResolver, iconResolver)
     .environment(\.chromeFontResolver, fontResolver)
+  }
+
+  private func selectable(_ row: AttentionRow) -> some View {
+    AttentionRowView(row: row)
+      .padding(.vertical, 5)
+      .padding(.horizontal, Theme.Space.step + Theme.Space.hair)
+      .background(
+        RoundedRectangle(cornerRadius: Theme.Radius.row)
+          .fill(hoveredRow == row.source ? Color.theme.selectionFill : .clear)
+      )
+      .contentShape(Rectangle())
+      .onTapGesture { onSelectRow(row) }
+      .onHover { if $0 { hoveredRow = row.source } }
   }
 }

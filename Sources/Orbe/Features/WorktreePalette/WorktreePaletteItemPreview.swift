@@ -184,6 +184,8 @@ extension WorktreeBranchUnavailable {
     case .notFound(let name):
       l10n.format(
         short ? .worktreePaletteReasonNotFoundShort : .worktreePaletteReasonNotFound, name)
+    case .worktreePathOccupied(let path, let branch):
+      GitFailure.worktreePathOccupied(path: path, branch: branch).text(l10n)
     case .cannotCreate(let name):
       l10n.format(
         short ? .worktreePaletteReasonCannotCreateShort : .worktreePaletteReasonCannotCreate, name)

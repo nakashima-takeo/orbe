@@ -39,6 +39,10 @@ extension SessionStore {
     }
   }
 
+  func listedTab(id: Int) -> WorkspaceTab? {
+    listedTabs().first { $0.tab.id == id }?.tab
+  }
+
   func groups(in ws: Workspace) -> [TabGroup] {
     var seen = Set<ObjectIdentifier>()
     return allTabs(in: ws).compactMap {

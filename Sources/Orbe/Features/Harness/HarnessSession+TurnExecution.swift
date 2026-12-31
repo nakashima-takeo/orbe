@@ -166,7 +166,8 @@ extension HarnessSession {
     }
     let token = connectionToken
     let prompt = HarnessMessages.turnPrompt(
-      budget, continuation: continuation, cliCommands: cliCommands)
+      budget, continuation: continuation, cliCommands: cliCommands,
+      mcpNames: mcpConnectionNames)
     do {
       let stopReason = try await conn.prompt(prompt)
       let reported = conn.reportedConfig()

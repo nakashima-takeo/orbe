@@ -9,6 +9,7 @@ struct HarnessExtensionRuntimeSkill: Equatable, Sendable {
   let name: HarnessIdentifier.QualifiedName
   let source: HarnessExtensionSource
   let directoryPath: String
+  var plugin: HarnessPluginContext?
   let description: String
   let body: String
   let overridesUser: Bool
@@ -17,6 +18,7 @@ struct HarnessExtensionRuntimeSkill: Equatable, Sendable {
 struct HarnessExtensionRuntimeAgent: Equatable, Sendable {
   let name: HarnessIdentifier.QualifiedName
   let source: HarnessExtensionSource
+  var plugin: HarnessPluginContext?
   let description: String
   let instructions: String?
   let overridesUser: Bool
@@ -38,6 +40,7 @@ struct HarnessExtensionRuntimeView: Equatable, Sendable {
     var agentsIncomplete = false
     var skillNames: Set<String> = []
     var brokenSkillNames: Set<String> = []
+    var collidedSkillNames: Set<String> = []
     var agentNames: Set<String> = []
     var brokenAgentNames: Set<String> = []
     var collidedAgentNames: Set<String> = []
@@ -54,6 +57,11 @@ struct HarnessExtensionRuntimeView: Equatable, Sendable {
       skillNames = Set(package.skills.map(\.name.localName))
       brokenSkillNames = Set(
         package.skills.filter { $0.validity == .invalid }.map(\.name.localName))
+      collidedSkillNames = Set(
+        package.skills.compactMap { skill in
+          let name = skill.name.localName
+          return skill.diagnostics.contains { $0.code == .skillNameCollision(name) } ? name : nil
+        })
       agentNames = Set(package.agents.map(\.name.localName))
       collidedAgentNames = Set(
         package.agents.compactMap { agent in
@@ -70,6 +78,10 @@ struct HarnessExtensionRuntimeView: Equatable, Sendable {
 
     func brokenNames(_ kind: Kind) -> Set<String> {
       kind == .skill ? brokenSkillNames : brokenAgentNames
+    }
+
+    func collidedNames(_ kind: Kind) -> Set<String> {
+      kind == .skill ? collidedSkillNames : collidedAgentNames
     }
 
     func isIncomplete(_ kind: Kind) -> Bool {
@@ -90,7 +102,7 @@ struct HarnessExtensionRuntimeView: Equatable, Sendable {
   let skills: [HarnessExtensionRuntimeSkill]
   let agents: [HarnessExtensionRuntimeAgent]
   let mcpServers: [HarnessExtensionRuntimeMCPServer]
-  let mcpCollisions: [HarnessExtensionMCPCollision]
+  let mcpConnectionNames: HarnessMCPConnectionNames
   let hooks: [HarnessExtensionRuntimeHook]
   let userRuntimeIncomplete: Bool
   let repositoryRuntimeIncomplete: Bool
@@ -109,8 +121,10 @@ struct HarnessExtensionRuntimeView: Equatable, Sendable {
   ) {
     self.skills = skills.sorted { $0.name < $1.name }
     self.agents = agents.sorted { $0.name < $1.name }
-    self.mcpServers = mcp.servers
-    self.mcpCollisions = mcp.collisions
+    self.mcpServers = mcp.servers.sorted {
+      $0.name.utf8.lexicographicallyPrecedes($1.name.utf8)
+    }
+    self.mcpConnectionNames = mcp.connectionNames
     self.hooks = hooks
     self.userRuntimeIncomplete = userRuntimeIncomplete
     self.repositoryRuntimeIncomplete = repositoryRuntimeIncomplete
@@ -187,9 +201,8 @@ extension HarnessExtensionRuntimeView.RejectionIndex {
       "\(kind == .skill ? "スキル" : "エージェント")「\(HarnessExtensionDiagnostic.safeLabel(name.rawValue))」"
     let local = name.localName
     guard let plugin = name.plugin else {
-      if kind == .agent,
-        userStandalone.collidedAgentNames.contains(local)
-          || repositoryStandalone?.collidedAgentNames.contains(local) == true
+      if userStandalone.collidedNames(kind).contains(local)
+        || repositoryStandalone?.collidedNames(kind).contains(local) == true
       {
         return "\(label)は同一コンテナ内で名前が衝突しているため利用できません。"
       }
@@ -216,7 +229,7 @@ extension HarnessExtensionRuntimeView.RejectionIndex {
       guard user.isValid else {
         return "\(pluginLabel)が不正または読み込み上限で打ち切られたため、\(label)は利用できません。"
       }
-      if kind == .agent, user.collidedAgentNames.contains(local) {
+      if user.collidedNames(kind).contains(local) {
         return "\(label)は同一コンテナ内で名前が衝突しているため利用できません。"
       }
       if user.brokenNames(kind).contains(local) { return "\(label)の定義が不正なため利用できません。" }
@@ -234,7 +247,7 @@ extension HarnessExtensionRuntimeView.RejectionIndex {
     case .unavailable(let reason):
       let detail = HarnessExtensionDiagnostic.safeLabel(reason)
       return "設定を読み込めないため、リポジトリ層のエージェント「\(label)」は継続できません（\(detail)）。"
-    case .available(let isTrusted, _):
+    case .available(let isTrusted, _, _):
       return isTrusted ? nil : "リポジトリが信頼されていないため、リポジトリ層のエージェント「\(label)」は継続できません。"
     }
   }
@@ -249,7 +262,7 @@ extension HarnessExtensionRuntimeView.RejectionIndex {
       return "リポジトリ層の\(pluginLabel)が不正または読み込み上限で打ち切られたため、\(label)は利用できません"
         + "（ユーザー層の同名プラグインへは切り替えません）。"
     }
-    if kind == .agent, repository.collidedAgentNames.contains(local) {
+    if repository.collidedNames(kind).contains(local) {
       return "リポジトリ層の\(pluginLabel)にある\(label)は名前が衝突しているため利用できません。"
     }
     if repository.brokenNames(kind).contains(local) {
@@ -281,26 +294,38 @@ extension HarnessExtensionCatalogResolver {
   ) -> [(package: HarnessExtensionPackage, overridesUser: Bool)] {
     let userPlugins = pluginsByName(layers.user.plugins.plugins)
     let repositoryPlugins = pluginsByName(layers.repository?.plugins.plugins ?? [])
-    var packages: [(package: HarnessExtensionPackage, overridesUser: Bool)] = []
-    for name in Set(userPlugins.keys).union(repositoryPlugins.keys) {
+    let repositoryNames = repositoryPlugins.keys.sorted {
+      $0.utf8.lexicographicallyPrecedes($1.utf8)
+    }
+    let registeredNames = layers.policy.registeredPlugins.map(\.id).filter {
+      repositoryPlugins[$0] == nil
+    }
+    return (repositoryNames + registeredNames).compactMap { name in
       guard let plugin = repositoryPlugins[name] ?? userPlugins[name], plugin.validity == .valid,
         let package = plugin.package
-      else { continue }
-      packages.append((package, plugin.source == .repository && userPlugins[name] != nil))
+      else { return nil }
+      return (package, plugin.source == .repository && userPlugins[name] != nil)
     }
-    return packages
   }
 
   static func runtimeView(_ layers: LoadedLayers) -> HarnessExtensionRuntimeView {
     let repository = layers.repository
     let userPlugins = pluginsByName(layers.user.plugins.plugins)
     let repositoryPlugins = pluginsByName(repository?.plugins.plugins ?? [])
-    let packages = activePluginPackages(layers)
-    var skills = packages.flatMap { package, overrides in
-      package.skills.compactMap { runtimeSkill($0, overridesUser: overrides) }
-    }
-    var agents = packages.flatMap { package, overrides in
-      package.agents.compactMap { runtimeAgent($0, overridesUser: overrides) }
+    var skills: [HarnessExtensionRuntimeSkill] = []
+    var agents: [HarnessExtensionRuntimeAgent] = []
+    for (package, overrides) in activePluginPackages(layers) {
+      let plugin = package.plugin.map {
+        HarnessPluginContext(
+          name: $0, rootPath: package.resolvedRootPath,
+          mcpServers: package.mcpServers.filter { $0.transport != nil }.map(\.identity))
+      }
+      skills += package.skills.compactMap {
+        runtimeSkill($0, plugin: plugin, overridesUser: overrides)
+      }
+      agents += package.agents.compactMap {
+        runtimeAgent($0, plugin: plugin, overridesUser: overrides)
+      }
     }
     skills += standaloneSkills(user: layers.user.standalone, repository: repository?.standalone)
     agents += standaloneAgents(user: layers.user.standalone, repository: repository?.standalone)
@@ -348,21 +373,21 @@ extension HarnessExtensionCatalogResolver {
   }
 
   private static func runtimeSkill(
-    _ skill: HarnessExtensionSkill, overridesUser: Bool
+    _ skill: HarnessExtensionSkill, plugin: HarnessPluginContext? = nil, overridesUser: Bool
   ) -> HarnessExtensionRuntimeSkill? {
     guard skill.validity == .valid, let description = skill.description, let body = skill.body
     else { return nil }
     return HarnessExtensionRuntimeSkill(
       name: skill.name, source: skill.source, directoryPath: skill.directoryPath,
-      description: description, body: body, overridesUser: overridesUser)
+      plugin: plugin, description: description, body: body, overridesUser: overridesUser)
   }
 
   private static func runtimeAgent(
-    _ agent: HarnessExtensionAgent, overridesUser: Bool
+    _ agent: HarnessExtensionAgent, plugin: HarnessPluginContext? = nil, overridesUser: Bool
   ) -> HarnessExtensionRuntimeAgent? {
     guard agent.validity == .valid, let description = agent.description else { return nil }
     return HarnessExtensionRuntimeAgent(
-      name: agent.name, source: agent.source, description: description,
+      name: agent.name, source: agent.source, plugin: plugin, description: description,
       instructions: agent.instructions, overridesUser: overridesUser)
   }
 }

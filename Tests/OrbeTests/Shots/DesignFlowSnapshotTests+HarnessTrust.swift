@@ -81,6 +81,13 @@ private final class HarnessTrustFlowDriver {
     body.onChange = { [weak stream] change in
       MainActor.assumeIsolated { stream?.handleBodyChange(change) }
     }
+    body.acceptUnsentFirstInput = { [weak stream] text in
+      MainActor.assumeIsolated {
+        guard let stream else { return false }
+        stream.composer.forceRestoreUnsentFirstInput(text)
+        return true
+      }
+    }
     return stream
   }()
 

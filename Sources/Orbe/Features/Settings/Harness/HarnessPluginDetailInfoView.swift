@@ -3,29 +3,33 @@ import SwiftUI
 struct HarnessPluginDetailInfoModel: Equatable {
   let layer: String
   let location: String
+  let source: String?
   let meta: [HarnessExtensionMetaField]
   let relation: String?
   let items: HarnessExtensionPackageItems?
+  let notes: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
   let diagnostics: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
-  let collisions: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
   let containsHiddenCharacters: Bool
 
-  init(group: HarnessPluginGroup, view: HarnessExtensionCatalogView, l10n: LocalizationStore) {
+  init(
+    group: HarnessPluginGroup, registered: HarnessRegisteredPlugin?, l10n: LocalizationStore
+  ) {
     var builder = HarnessExtensionPreviewBuilder()
     let primary = group.primary
     layer = HarnessPluginRows.layerText(group, l10n: l10n)
     location = HarnessSettingsContext.abbreviateHomePath(primary.plugin.resolvedRootPath)
+    let registration = registered.map(HarnessPluginRows.sourceText)
+    source = group.replacesUser ? nil : registration
     meta = builder.manifest(primary.plugin.manifest)
     relation = group.secondary.map { secondary in
       let path = HarnessSettingsContext.abbreviateHomePath(secondary.plugin.resolvedRootPath)
       return group.replacesUser
-        ? l10n.format(.settingsHarnessPluginInfoReplacedUser, path)
+        ? l10n.format(.settingsHarnessPluginInfoReplacedUser, registration ?? path)
         : l10n.format(.settingsHarnessPluginInfoCandidate, path)
     }
-    let conflicted = Set(primary.mcpServers.filter(\.isConflicted).map(\.server.name))
-    items = primary.plugin.package.map { builder.package($0, conflictedServers: conflicted) }
-    diagnostics = builder.diagnostics(primary.plugin.diagnostics)
-    collisions = builder.diagnostics(group.collisions(in: view).map(\.diagnostic))
+    items = primary.plugin.package.map { builder.package($0, mcpServers: primary.mcpServers) }
+    notes = builder.diagnostics(primary.plugin.diagnostics.filter { !$0.needsReview })
+    diagnostics = builder.diagnostics(primary.plugin.diagnostics.filter(\.needsReview))
     containsHiddenCharacters = builder.containsHiddenCharacters
   }
 }
@@ -42,6 +46,10 @@ struct HarnessPluginDetailInfoView: View {
           label: l10n.string(.settingsHarnessPluginInfoLayer), value: model.layer)
         HarnessExtensionLabeledValue(
           label: l10n.string(.settingsHarnessPluginInfoLocation), value: model.location)
+        if let source = model.source {
+          HarnessExtensionLabeledValue(
+            label: l10n.string(.settingsHarnessPluginDetailSecSource), value: source)
+        }
         HarnessExtensionMetaFieldsView(fields: model.meta)
         if let relation = model.relation {
           Text(relation)
@@ -57,10 +65,14 @@ struct HarnessPluginDetailInfoView: View {
         }
         bundledItems
       }
-      if !model.diagnostics.isEmpty || !model.collisions.isEmpty {
+      if !model.notes.isEmpty {
+        HarnessExtensionCard(title: l10n.string(.settingsHarnessExtSecUnsupported)) {
+          HarnessExtensionDiagnosticList(section: model.notes)
+        }
+      }
+      if !model.diagnostics.isEmpty {
         HarnessExtensionCard(title: l10n.string(.settingsHarnessExtSecDiagnostics)) {
           HarnessExtensionDiagnosticList(section: model.diagnostics)
-          HarnessExtensionDiagnosticList(section: model.collisions)
         }
       }
     }

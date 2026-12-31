@@ -20,7 +20,6 @@ final class JobRunner {
   let harness: JobConversations
   let windowUsage: () -> WorktreeUsage
   let git = JobWorktrees()
-  let beginActivity: () -> AnyObject
 
   var phase = Phase.preparing
   var isQuitting = false
@@ -40,6 +39,7 @@ final class JobRunner {
 
   var commands: [StepAddress: RunningCommand] = [:]
   var conversations: [RunningConversation] = []
+  var conversationsToRelease: Set<UUID> = []
   var isConversationCleanupScheduled = false
   var checks: [TriggerAddress: RunningCheck] = [:]
   var subjobTimeouts: [StepAddress: () -> Void] = [:]
@@ -50,8 +50,10 @@ final class JobRunner {
   var leftoverProcesses: [LeftoverProcesses] = []
   var runWaiters: [UUID: RunWaiter] = [:]
   var onNotice: ((JobNotice) -> Void)?
+  var onWaitBegan: ((ConversationWait) -> Void)?
+  var onWaitUpdated: (() -> Void)?
   var onWaitEnded: ((ConversationWait) -> Void)?
-  var onRunsEnded: (() -> Void)?
+  var onConversationsReleased: ((_ usedByEndedRuns: Set<UUID>) -> Void)?
   var onRunResumed: ((_ run: UUID) -> Void)?
   let launchQueue = DispatchQueue(label: "dev.orbe.jobs.launch", qos: .userInitiated)
 
@@ -66,8 +68,6 @@ final class JobRunner {
   var timeZoneObserver: NSObjectProtocol?
   var clockObserver: NSObjectProtocol?
   var nextEvaluation = Date.distantPast
-  var nextPlannedStart: Date?
-  var activity: AnyObject?
   var cancelLaunchRetry: (() -> Void)?
 
   init(
@@ -75,8 +75,7 @@ final class JobRunner {
     localTimeZone: @escaping () -> TimeZone = { .current },
     extensionCatalog: @escaping (UUID) -> HarnessExtensionRuntimeView?,
     workspaceFolder: @escaping (UUID) -> String?,
-    windowUsage: @escaping () -> WorktreeUsage, harness: JobConversations,
-    beginActivity: @escaping () -> AnyObject = JobRunner.preventAppNap
+    windowUsage: @escaping () -> WorktreeUsage, harness: JobConversations
   ) {
     self.now = now
     self.clock = clock
@@ -86,7 +85,6 @@ final class JobRunner {
     self.workspaceFolder = workspaceFolder
     self.windowUsage = windowUsage
     self.harness = harness
-    self.beginActivity = beginActivity
     var onFault: ((String) -> Void)?
     store = JobStore.open(folder: folder, now: now()) { onFault?($0) }
     onFault = { [weak self] in self?.abandon($0) }
@@ -113,7 +111,6 @@ extension JobRunner {
     let started = try startAndSave(next, adding: changes)
     for planned in changes.plannedRuns.values {
       nextEvaluation = min(nextEvaluation, planned.startsAt)
-      nextPlannedStart = min(nextPlannedStart ?? .distantFuture, planned.startsAt)
     }
     body()
     follow(started)
@@ -201,9 +198,16 @@ extension JobRunner {
     hasRunsToStart = hasRunsToStart || hasAccepted
     cancelSaveRetry?()
     cancelSaveRetry = nil
-    let notices = takeWaitNotices() + ended.compactMap(JobNotice.init(ended:)) + problems
+    followUps += takeBegunWaits().map { wait in { [weak self] in self?.onWaitBegan?(wait) } }
+    let notices = ended.compactMap(JobNotice.init(ended:)) + problems
     followUps += notices.map { notice in { [weak self] in self?.onNotice?(notice) } }
-    if !ended.isEmpty { followUps.append { [weak self] in self?.onRunsEnded?() } }
+    if !ended.isEmpty { releaseConversations(usedBy: ended) }
+  }
+
+  func releaseConversations(usedBy endedRuns: [JobRun]) {
+    let released = conversationsToRelease.intersection(endedRuns.flatMap(\.conversations))
+    conversationsToRelease.subtract(released)
+    followUps.append { [weak self] in self?.onConversationsReleased?(released) }
   }
 
   private func apply(_ changed: [UUID: JobWorktree?]) {
@@ -245,14 +249,12 @@ extension JobRunner {
   }
 
   func armTimer() {
-    syncActivity()
     timer?.cancel()
     timer = nil
     guard phase == .ready, !isUnsaved, startsWork else { return }
     let time = currentTime()
     let launch = cancelLaunchRetry == nil ? nextLaunch(after: time) : nil
-    let deadlines = [runs.nextWaitDeadline, launch, activityStart(after: time)]
-    guard let deadline = deadlines.compactMap(\.self).min() else { return }
+    guard let deadline = [runs.nextWaitDeadline, launch].compactMap(\.self).min() else { return }
     let timer = DispatchSource.makeTimerSource(queue: .main)
     timer.setEventHandler { [weak self] in
       MainActor.assumeIsolated { self?.tick() }
@@ -267,7 +269,6 @@ extension JobRunner {
   }
 
   func notifyIfIdle() {
-    syncActivity()
     guard isIdle else { return }
     let waiters = idleWaiters
     idleWaiters = []
@@ -279,13 +280,14 @@ extension JobRunner {
     for step in [StepAddress](commands.keys) + conversations.map(\.address) { stop(step) }
     for check in checks.values { stop(check) }
     for run in creations.keys { stopCreatingWorktree(of: run) }
-    onRunsEnded?()
+    onConversationsReleased?([])
   }
 
   func discardRuns(_ reason: String) {
     phase = .unavailable(reason)
     runs = ActiveJobRuns()
     savedRuns = [:]
+    conversationsToRelease = []
     unsaved = JobStateChanges()
     worktrees = [:]
     armTimer()
@@ -333,5 +335,6 @@ extension JobRunner {
     worktrees = unsettled
     savedRuns = Dictionary(uniqueKeysWithValues: restored.map { ($0.id, $0) })
     runs = ActiveJobRuns(restored)
+    conversationsToRelease = Set(restored.flatMap(\.conversations))
   }
 }

@@ -21,10 +21,10 @@ extension WindowControllerReconnectTests {
       let terminals = HostTerminals(paths, link: link, responseLimit: .seconds(60))
       leaveAtTeardown(terminals)
       let wc = try open([.terminal(cwd: "/tmp", id: id.rawValue)], terminals: terminals)
-      defer { wc.finalizeHarnessForTermination() }
-      let tab = try XCTUnwrap(wc.controlResolveTab(id.rawValue))
+      defer { wc.session.finalizeHarnessForTermination() }
+      let tab = try XCTUnwrap(wc.session.controlResolveTab(id.rawValue))
       var statesAtBeginning: [String?] = []
-      wc.whenListed { statesAtBeginning.append(tab.agentState) }
+      wc.session.whenListed { statesAtBeginning.append(tab.agentState) }
 
       terminals.start()
 

@@ -123,6 +123,8 @@ final class JobWorktrees {
     case .hookTimedOut(let name):
       "the \(name) hook was stopped after printing nothing for "
         + "\(Int(GitRunner.idleTimeout)) seconds"
+    case .worktreePathOccupied(let path, let branch):
+      "destination \(path) is already used by an existing worktree (\(branch ?? "detached"))"
     case .reason(let reason): reason
     }
   }

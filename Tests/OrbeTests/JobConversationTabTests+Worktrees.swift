@@ -17,6 +17,7 @@ extension JobConversationTabTests {
     let body = try XCTUnwrap(tab.harnessBody)
     let path = try worktree(of: id).path
     XCTAssertEqual(tab.cwd, path)
+    XCTAssertEqual(Set(wc.session.foldersUsedByJobs?() ?? []), [path], "ジョブの作業場が、使用中にならない")
 
     try allow(in: body)
     let hub = try tabHub(of: body)
@@ -32,7 +33,7 @@ extension JobConversationTabTests {
     Support.waitForOutcomes(in: hub, atLeast: outcomes + 1)
   }
 
-  func testADormantTabKeepsTheWorktreeOfItsConversation() throws {
+  func testADormantTabWithADraftKeepsTheWorktreeOfItsConversation() throws {
     let id = try startInWorktree([
       JobRunnerTests.agent("a", "!say 1"),
       JobRunnerTests.agent("b", "!say 2", ["continueFrom": "a", "dependsOn": ["a"]]),
@@ -43,9 +44,11 @@ extension JobConversationTabTests {
       until: { runner.runs[id]?.steps["a"]?.status == .succeeded && runner.isIdle }, timeout: 20,
       "前のステップが終わらない")
     let conversation = try XCTUnwrap(runner.conversationsToOpen(of: id).first).id
-    _ = wc.openTab(workspaceIndex: wc.activeWorkspace, cwd: folder)
+    wc.harnessConversationStore.scheduleComposerDraftSave(
+      "書きかけ", scope: .conversation(conversation))
+    _ = wc.session.openTab(workspaceIndex: wc.activeWorkspace, cwd: folder)
     let tab = try XCTUnwrap(
-      wc.restoreDormantHarnessTab(
+      wc.session.restoreDormantHarnessTab(
         cwd: folder, conversationId: conversation, intoWorkspaceAt: wc.activeWorkspace)
     ).tab
 
@@ -56,24 +59,26 @@ extension JobConversationTabTests {
   }
 
   func testAConversationOfARemovedWorktreeIsReadableAndContinuesOnceItReturns() throws {
-    let gate = try CommandGate()
     let id = try startInWorktree([
       JobRunnerTests.agent("a", "!permission first"),
-      JobRunnerTests.shell("wait", gate.wait, ["dependsOn": ["a"]]),
+      JobRunnerTests.shell("b", "true", ["dependsOn": ["a"]]),
     ])
-    wc.openConversation(of: try XCTUnwrap(awaitJobPill().jobNotice))
-    let tab = try XCTUnwrap(wc.visibleTab)
+    let last = StepAddress(run: id, step: "b")
+    try runner.hold(last)
+    let conversation = try XCTUnwrap(awaitJobPill().jobNotice?.wait?.conversation)
+    let tab = try XCTUnwrap(wc.store.tab(forHarnessConversationId: conversation))
     try allow(in: XCTUnwrap(tab.harnessBody))
     pumpMain(
-      until: { runner.runs[id]?.steps["wait"]?.status == .running }, timeout: 20, "前のステップが終わらない")
+      until: { runner.runs[id]?.steps["a"]?.status == .succeeded && runner.isIdle }, timeout: 20,
+      "前のステップが終わらない")
 
-    wc.closeTab(tab, origin: .gesture)
-    try gate.open()
+    _ = try runner.forceSucceed(last)
 
+    XCTAssertFalse(wc.store.containsHarnessConversation(conversation), "終わった実行のタブが残る")
     let worktree = try settledWorktree(of: id)
     XCTAssertEqual(worktree.state, .removed, worktree.note ?? "")
     XCTAssertFalse(FileManager.default.fileExists(atPath: worktree.path))
-    let reopened = try XCTUnwrap(wc.openFirst(of: runner.conversationsToOpen(of: id))?.tab)
+    let reopened = try XCTUnwrap(wc.session.openFirst(of: runner.conversationsToOpen(of: id))?.tab)
     let body = try XCTUnwrap(reopened.harnessBody)
     let stream = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
     pumpMain(until: { body.connectFailure != nil }, timeout: 20, "続けられないことが分からない")
@@ -91,7 +96,7 @@ extension JobConversationTabTests {
     try FileManager.default.createDirectory(
       atPath: worktree.path, withIntermediateDirectories: true)
     try Support.trust(worktree.path, in: wc.harnessConfigStore)
-    wc.retryHarnessConnect(for: reopened)
+    wc.session.retryHarnessConnect(for: reopened)
 
     XCTAssertEqual(try tabHub(of: body).cwd, worktree.path)
     XCTAssertNil(stream.displayedBanner)
@@ -124,7 +129,7 @@ extension JobConversationTabTests {
     let moved = TestScratch.caseDir.appendingPathComponent("moved")
     try FileManager.default.createDirectory(at: moved, withIntermediateDirectories: true)
     folder = moved.path
-    wc.setWorkspaceDir(wc.activeWorkspace, to: folder)
+    wc.session.setWorkspaceDir(wc.activeWorkspace, to: folder)
 
     pumpMain(until: { checked() == folder }, "新しいフォルダで動かない")
   }

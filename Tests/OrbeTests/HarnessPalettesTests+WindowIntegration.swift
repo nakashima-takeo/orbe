@@ -26,7 +26,7 @@ extension HarnessPalettesTests {
     let wc = WindowController(window: window)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     wc.harnessHubRegistry.commitModelCache(
@@ -37,8 +37,9 @@ extension HarnessPalettesTests {
 
     let script = try HarnessTestSupport.makePythonScript(
       named: "u9_empty_config_options.py", body: Self.emptyConfigOptionsPython)
-    let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: dirA.path, selects: true))
-    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let opened = try XCTUnwrap(
+      wc.session.openHarnessTab(workspaceIndex: 0, cwd: dirA.path, selects: true))
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(tab.harnessBody)
     let stream = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
     body.cancelResumeTask()
@@ -83,11 +84,11 @@ extension HarnessPalettesTests {
     tab: WorkspaceTab,
     stream: HarnessStreamModel
   ) throws {
-    wc.select(.tab(wc.current.tabs[0]))
+    wc.session.select(.tab(wc.current.tabs[0]))
     XCTAssertEqual(wc.model.overlay, .none, "別タブ切替で model ポップオーバーが自動閉鎖される")
     XCTAssertNil(wc.model.harnessModelPalette)
 
-    wc.select(.tab(tab))
+    wc.session.select(.tab(tab))
     wc.showHarnessSessionsPalette(for: tab)
     XCTAssertEqual(wc.model.overlay, .harnessSessionsPalette)
     wc.toggleEditorFace()
@@ -97,9 +98,9 @@ extension HarnessPalettesTests {
 
     wc.showHarnessModelPalette(for: tab)
     XCTAssertEqual(wc.model.overlay, .harnessModelPalette)
-    wc.switchWorkspace(to: 1)
+    wc.session.switchWorkspace(to: 1)
     XCTAssertEqual(wc.model.overlay, .none, "別 workspace 切替で自動閉鎖される")
-    wc.switchWorkspace(to: 0)
+    wc.session.switchWorkspace(to: 0)
 
     let composer = try XCTUnwrap(stream.focusCoordinator.composerTextView)
     wc.focusSelection()

@@ -10,8 +10,8 @@ struct HarnessUsageFooterStrip: View {
       if let now = target.previewNow {
         content(now: now)
       } else {
-        TimelineView(.periodic(from: .now, by: 60)) { context in
-          content(now: context.date)
+        VisibleTimelineView(.periodic(from: .now, by: 60)) { date in
+          content(now: date)
         }
       }
     }

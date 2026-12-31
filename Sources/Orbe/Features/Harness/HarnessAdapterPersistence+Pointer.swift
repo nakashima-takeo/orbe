@@ -60,7 +60,9 @@ extension HarnessAdapterPersistence {
     kind: HarnessAgentKind
   ) -> CurrentPointerLookup {
     let fd: Int32
-    switch openOptionalExactFile(parentFD: kindFD, name: currentPointerFileName) {
+    switch HarnessManagedDirectory.openOptionalExactFile(
+      parentFD: kindFD, name: currentPointerFileName)
+    {
     case .opened(let opened):
       fd = opened
     case .absent:

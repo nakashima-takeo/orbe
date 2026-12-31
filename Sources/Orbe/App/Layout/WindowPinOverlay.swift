@@ -15,10 +15,10 @@ struct WindowPinOverlay: View {
           color: windowIsMain ? Color.theme.windowPinBorder : Color.theme.windowPinBorderInactive,
           width: Theme.Stroke.hairline)
         if let flashStartedAt {
-          TimelineView(.animation) { context in
+          VisibleTimelineView(.animation) { date in
             WindowEdge(color: Color.theme.windowPinFlashBorder, width: 1.5)
               .opacity(
-                WindowPinFlash.opacity(elapsed: context.date.timeIntervalSince(flashStartedAt)))
+                WindowPinFlash.opacity(elapsed: date.timeIntervalSince(flashStartedAt)))
           }
         }
       }

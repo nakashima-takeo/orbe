@@ -9,6 +9,7 @@ final class HarnessPromptComposerTests: OrbeTestCase {
   private static let wsId = UUID(uuidString: "33333333-3333-4333-8333-333333333333")!
 
   func testRuntimeAndPreviewMatchOrderHeadingsAndOmitEmptyLayers() throws {
+    prepareControlSocket()
     let fx = try makeFullFixture()
     defer { fx.store.close() }
     let snap = fx.store.snapshot()
@@ -43,8 +44,7 @@ final class HarnessPromptComposerTests: OrbeTestCase {
       instructions: "  r1\r\nr2  ")
     let childRuntime = HarnessPromptComposer.composeForRuntime(
       kind: .claude, session: .child(agent: childAgent, canSpawnAgent: true),
-      workspaceId: Self.wsId,
-      preloaded: loaded, config: snap)
+      workspaceId: Self.wsId, preloaded: loaded, config: snap)
     let childPreview = HarnessPromptComposer.previewRuntime(
       kind: .claude, target: .agent(childAgent.identity), workspaceId: Self.wsId,
       catalog: loaded, config: snap)
@@ -342,7 +342,7 @@ extension HarnessPromptComposerTests {
   func writeSkill(at dir: URL, name: String, desc: String) throws {
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let yamlDesc =
-      desc.hasPrefix("\"") ? desc : "|\n  " + desc.replacingOccurrences(of: "\n", with: "\n  ")
+      desc.hasPrefix("\"") ? desc : "|\n  " + desc.replacingLiteral("\n", with: "\n  ")
     try Data("---\nname: \(name)\ndescription: \(yamlDesc)\n---\nbody\n".utf8)
       .write(to: dir.appendingPathComponent("SKILL.md"))
   }

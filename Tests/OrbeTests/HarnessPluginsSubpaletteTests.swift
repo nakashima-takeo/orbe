@@ -10,13 +10,13 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
 
   func makeEnv(corruptible: Bool = false) throws -> HarnessPluginsTestEnv {
     try HarnessPluginsTestEnv.make(corruptible: corruptible) { userRoot, _ in
-      let alpha = userRoot.appendingPathComponent("plugins/alpha")
+      let alpha = Fixture.registeredFolder("alpha", for: userRoot)
       try Fixture.write(
         #"{"name": "alpha", "displayName": "Alpha Kit", "keywords": ["lint"]}"#,
         to: alpha.appendingPathComponent("plugin.json"))
       try Fixture.write(
         #"{"name": "beta"}"#,
-        to: userRoot.appendingPathComponent("plugins/beta/plugin.json"))
+        to: Fixture.registeredFolder("beta", for: userRoot).appendingPathComponent("plugin.json"))
     }
   }
 
@@ -32,16 +32,22 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     env.palette.render.selected = try XCTUnwrap(ctrl.detailRows.firstIndex(of: row))
   }
 
+  func updateDetail(
+    _ ctrl: HarnessPluginsSubpaletteController, _ env: HarnessPluginsTestEnv
+  ) -> String? {
+    ctrl.detailRows.firstIndex(of: .update).flatMap { env.palette.render.rows[$0].detail }
+  }
+
   func testListFilterDetailNavigationAndQueryIsolation() throws {
     let env = try makeEnv()
     defer { env.store.close() }
     let ctrl = try open(env)
-    XCTAssertEqual(ctrl.listRows, [.plugin("alpha"), .plugin("beta")])
+    XCTAssertEqual(ctrl.listRows, [.plugin("alpha"), .plugin("beta"), .register])
     XCTAssertTrue(env.palette.render.fieldVisible)
 
     env.palette.render.query = "lint"
     env.palette.render.onQueryChange()
-    XCTAssertEqual(ctrl.listRows, [.plugin("alpha")])
+    XCTAssertEqual(ctrl.listRows, [.plugin("alpha"), .register])
 
     env.palette.render.onActivate()
     XCTAssertEqual(ctrl.page, .detail("alpha"))
@@ -52,7 +58,7 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     env.palette.render.onEscape()
     XCTAssertEqual(ctrl.page, .list)
     XCTAssertEqual(env.palette.render.query, "")
-    XCTAssertEqual(ctrl.listRows, [.plugin("alpha"), .plugin("beta")])
+    XCTAssertEqual(ctrl.listRows, [.plugin("alpha"), .plugin("beta"), .register])
     XCTAssertEqual(env.palette.render.selected, 0, "戻り先は元のプラグイン行")
 
     env.palette.render.selected = 1
@@ -99,11 +105,10 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     XCTAssertEqual(ctrl.page, .detail("alpha"))
     let focusToken = env.palette.render.focusToken
 
-    try FileManager.default.removeItem(at: env.userPlugin("alpha"))
-    try env.store.setPluginEnabled(false, for: "beta", scope: .global)
+    XCTAssertTrue(try env.store.removeRegisteredPlugin("alpha"))
     XCTAssertEqual(ctrl.page, .list)
     XCTAssertNotEqual(env.palette.render.focusToken, focusToken, "戻した面へ焦点を置き直す")
-    XCTAssertEqual(ctrl.listRows, [.plugin("beta")])
+    XCTAssertEqual(ctrl.listRows, [.plugin("beta"), .register])
   }
 
   func testRevokedRepositoryTrustShowsGuideInDetail() throws {
@@ -122,37 +127,49 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     XCTAssertTrue(ctrl.detailRows.contains(.untrustedGuide))
   }
 
-  func testBrokenPluginDetailIsDistinguishedFromEmptyPlugin() throws {
+  func testDetailDistinguishesBrokenEmptyAndPartlySupportedPlugins() throws {
     let env = try HarnessPluginsTestEnv.make { userRoot, _ in
       try Fixture.write(
-        #"{"name": "other"}"#, to: userRoot.appendingPathComponent("plugins/broken/plugin.json"))
+        "{",
+        to: Fixture.registeredFolder("broken", for: userRoot).appendingPathComponent("plugin.json"))
       try Fixture.write(
-        #"{"name": "empty"}"#, to: userRoot.appendingPathComponent("plugins/empty/plugin.json"))
+        #"{"name": "empty"}"#,
+        to: Fixture.registeredFolder("empty", for: userRoot).appendingPathComponent("plugin.json"))
+      let partial = Fixture.registeredFolder("partial", for: userRoot)
+      try Fixture.skill(in: partial, "own")
+      try Fixture.write("x", to: partial.appendingPathComponent("commands/run.md"))
     }
     defer { env.store.close() }
     let ctrl = try open(env)
     let l10n = env.palette.localization
     func info(_ name: String) throws -> HarnessPluginDetailInfoModel {
       HarnessPluginDetailInfoModel(
-        group: try XCTUnwrap(ctrl.group(named: name)), view: ctrl.catalog.full, l10n: l10n)
+        group: try XCTUnwrap(ctrl.group(named: name)), registered: nil, l10n: l10n)
     }
 
     let broken = try info("broken")
     XCTAssertNil(broken.items, "同梱要素を読み込めなかった")
     XCTAssertFalse(broken.diagnostics.isEmpty)
     XCTAssertEqual(try info("empty").items?.isEmpty, true)
+    XCTAssertTrue(try info("empty").notes.isEmpty)
+    let partial = try info("partial")
+    XCTAssertEqual(partial.items?.skills.count, 1)
+    XCTAssertEqual(partial.notes.items.map(\.severity), [.note])
+    XCTAssertTrue(
+      partial.diagnostics.isEmpty, "Orbe が対応していない要素は、確認を求める診断に含めない")
   }
 
   func testUntrustedCandidateGuideAndTrustRoundTrip() throws {
     let env = try HarnessPluginsTestEnv.make { userRoot, orbe in
       try Fixture.write(
-        #"{"name": "kit"}"#, to: userRoot.appendingPathComponent("plugins/kit/plugin.json"))
+        #"{"name": "kit"}"#,
+        to: Fixture.registeredFolder("kit", for: userRoot).appendingPathComponent("plugin.json"))
       try Fixture.write(
         #"{"name": "kit"}"#, to: orbe.appendingPathComponent("plugins/kit/plugin.json"))
     }
     defer { env.store.close() }
     let ctrl = try open(env)
-    XCTAssertEqual(ctrl.listRows, [.untrustedGuide, .plugin("kit")])
+    XCTAssertEqual(ctrl.listRows, [.untrustedGuide, .plugin("kit"), .register])
     var group = try XCTUnwrap(ctrl.group(named: "kit"))
     XCTAssertEqual(group.primary.plugin.source, .user)
     XCTAssertTrue(group.hasUntrustedRepository)

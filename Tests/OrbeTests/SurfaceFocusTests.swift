@@ -62,10 +62,10 @@ final class SurfaceFocusTests: OrbeTestCase {
     window.isKey = true
     expect(Self.focusIn, from: dump.stream, "ワークスペース切替前に端末がフォーカスを取得")
 
-    XCTAssertNotNil(controller.controlActivateWorkspace(workspaceId: other.id))
+    XCTAssertNotNil(controller.session.controlActivateWorkspace(workspaceId: other.id))
     expect(Self.focusOut, from: dump.stream)
 
-    _ = try controller.controlFocusTab(tabId: dump.tab.id).get()
+    _ = try controller.session.controlFocusTab(tabId: dump.tab.id).get()
     expect(Self.focusIn, from: dump.stream)
   }
 }

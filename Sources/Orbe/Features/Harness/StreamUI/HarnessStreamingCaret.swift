@@ -29,12 +29,12 @@ struct HarnessStreamingCaretTimeline<Content: View>: View {
     if caret.isStatic || reduceMotion {
       content(true)
     } else {
-      TimelineView(
+      VisibleTimelineView(
         .periodic(
           from: HarnessStreamingCaretClock.epoch,
           by: HarnessStreamingCaretClock.halfPeriod)
-      ) { timeline in
-        content(HarnessStreamingCaretClock.isVisible(at: timeline.date))
+      ) { date in
+        content(HarnessStreamingCaretClock.isVisible(at: date))
       }
     }
   }
