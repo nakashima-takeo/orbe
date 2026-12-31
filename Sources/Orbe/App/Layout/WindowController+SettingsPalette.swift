@@ -32,7 +32,7 @@ extension WindowController {
       localization: localization,
       update: updateState,
       loginItem: loginItem,
-      remoteAccess: remoteAccess,
+      remoteAccess: remoteAccessSettings,
       cmdTapPermissionGranted: { CmdDoubleTapMonitor.globalMonitoringPermitted },
       hasResolvedCatalog: agentLauncher.hasResolvedCatalog,
       harnessContext: harnessContext,
@@ -44,6 +44,17 @@ extension WindowController {
     loginItem?.refresh()
     p.focus()
     reconfirmFocusNextTick()
+  }
+
+  private var remoteAccessSettings: RemoteAccessSettings? {
+    guard let remoteAccess, let pushKeys else { return nil }
+    return RemoteAccessSettings(
+      access: remoteAccess, pushKeys: pushKeys,
+      chooseKeyFile: { [weak self] in
+        self?.chooseForSettings {
+          $0.allowedContentTypes = [UTType(filenameExtension: "p8")].compactMap(\.self)
+        }
+      })
   }
 
   private func wireSettingsPaletteCallbacks(

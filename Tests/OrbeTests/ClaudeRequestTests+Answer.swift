@@ -151,7 +151,7 @@ extension ClaudeRequestTests {
     let permission = Self.open(
       "Bash", subject: "ls", try Self.request("Bash", ["command": "ls"]))
     let plan = Self.open("ExitPlanMode", try Self.request("ExitPlanMode", ["plan": "1. 直す"]))
-    let longest = String(repeating: "a", count: ControlServer.maxPromptBytes)
+    let longest = String(repeating: "a", count: ControlParams.maxPromptBytes)
     XCTAssertNoThrow(try decision(plan, "revise", text: longest))
     func assertRefused(_ request: OpenRequest, _ answers: [(String, String?)]) {
       for (optionId, text) in answers {

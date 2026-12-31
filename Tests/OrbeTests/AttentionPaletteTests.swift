@@ -1,10 +1,11 @@
 import OrbeJobCore
+import SwiftUI
 import XCTest
 
 @testable import Orbe
 
 @MainActor
-final class AttentionPaletteTests: OrbeTestCase {
+final class AttentionPaletteTests: PaletteCardWindowTestCase {
 
   private func row(_ tabId: Int, at offset: TimeInterval) -> AttentionRow {
     AttentionRow(
@@ -50,7 +51,7 @@ final class AttentionPaletteTests: OrbeTestCase {
     XCTAssertEqual(model.render.inputModality, .pointer, "選んだ行が消えても .keyboard へ戻さない")
   }
 
-  private static let workspace = UUID()
+  private nonisolated static let workspace = UUID()
 
   private func job(
     _ id: String, _ state: JobState = .idle, in workspace: UUID = workspace
@@ -80,6 +81,62 @@ final class AttentionPaletteTests: OrbeTestCase {
       return jobs.listed
     }
     return model
+  }
+
+  private func show(_ model: AttentionPaletteModel) -> NSWindow {
+    enableSwiftUIAccessibility()
+    let size = NSSize(width: 560, height: 500)
+    let card = PaletteCard(model: model.render, maxHeight: size.height)
+      .frame(width: size.width, height: size.height, alignment: .top)
+    let window = host(NSHostingView(rootView: card), size: size)
+    placeOffscreen(window)
+    return window
+  }
+
+  private func point(of text: String, in window: NSWindow) throws -> NSPoint {
+    let node = try XCTUnwrap(
+      accessibilityNodes(in: window).first { $0.stringValue == text || $0.title == text })
+    return window.convertPoint(fromScreen: NSPoint(x: node.frame.midX, y: node.frame.midY))
+  }
+
+  func testAPressedRowDoesNotOpenTheOneThatTakesItsPlace() throws {
+    let model = AttentionPaletteModel()
+    model.setRows([row(1, at: 0), row(2, at: -10), row(3, at: -20)])
+    var opened: [AttentionRow.Source] = []
+    model.onFocusRow = { opened.append($0.source) }
+    let window = show(model)
+    let second = try point(of: "ws2", in: window)
+    deliverClick(at: second, in: window) { flush(window) }
+    XCTAssertEqual(opened, [.tab(2)], "前提: 行が変わらなければ、押した行が開く")
+
+    opened = []
+    deliverClick(at: second, in: window) {
+      model.setRows([row(2, at: -10), row(3, at: -20)])
+      flush(window)
+    }
+    XCTAssertEqual(opened, [], "押した行と違うタブへ移った")
+    click(second, in: window)
+    XCTAssertEqual(opened, [.tab(3)], "前提: 押した位置に、別の行が来ている")
+  }
+
+  func testAPressedJobDoesNotOpenTheOneThatTakesItsPlace() throws {
+    let jobs = Jobs()
+    jobs.listed = [job("first"), job("second"), job("third")]
+    let model = palette(jobs)
+    model.reloadJobs()
+    openJobs(model)
+    var opened: [String] = []
+    model.onOpenJob = { opened.append($0.key.id) }
+    let window = show(model)
+    let second = try point(of: "second", in: window)
+    deliverClick(at: second, in: window) {
+      jobs.listed.removeFirst()
+      model.reloadJobs()
+      flush(window)
+    }
+    XCTAssertEqual(opened, [], "押した行と違うジョブを開いた")
+    click(second, in: window)
+    XCTAssertEqual(opened, ["third"], "前提: 押した位置に、別の行が来ている")
   }
 
   private func hints(_ model: AttentionPaletteModel) -> [String] {

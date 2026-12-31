@@ -114,9 +114,18 @@ final class RemoteMac {
 struct RemoteDevice {
   var name = "iPhone"
   let key = P256.Signing.PrivateKey()
+  let pushKey = P256.KeyAgreement.PrivateKey()
   var info: RegistrationInfo?
 
   var publicKey: Data { key.publicKey.compressedRepresentation }
+
+  func pushDestination(
+    _ token: String = "a1b2c3", _ environment: PushDestination.Environment = .development
+  ) -> PushDestination {
+    PushDestination(
+      token: token, environment: environment,
+      encryptionKey: pushKey.publicKey.compressedRepresentation)
+  }
 
   func registration() throws -> RegistrationRequest {
     RegistrationRequest(name: name, deviceKey: publicKey, for: try XCTUnwrap(info))

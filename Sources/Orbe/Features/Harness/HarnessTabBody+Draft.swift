@@ -53,6 +53,7 @@ extension HarnessTabBody {
     recoverUnsentFirstInput: Bool
   ) {
     let recovered = recoverUnsentFirstInput ? recoverPendingFirstInputLocked() : nil
+    _ = takePendingFirstInput()
     binding = failureBinding
     if let recovered, draftConfig != nil, connectFailure != nil { failedFirstInput = recovered }
   }
@@ -85,6 +86,7 @@ extension HarnessTabBody {
     batchProjection {
       batchBodyChange {
         resetConnectionLocked()
+        _ = takePendingFirstInput()
         applySavedConversation(saved, failure: failure)
       }
     }

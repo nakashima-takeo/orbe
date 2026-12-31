@@ -42,6 +42,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   let updaterService = UpdaterService()
   var loginItem: LoginItem?
   var remoteAccess: RemoteAccess?
+  var pushKeys: PushKeyStore?
   let presentsUI: Bool
   private(set) lazy var editorSurfaces = EditorSurfaces(
     registry: MainActor.assumeIsolated { AppSyntaxRegistry.current() },

@@ -126,9 +126,12 @@ final class AgentCatalog {
     }
   }
 
-  static func resumeCommand(_ agent: ResolvedAgent, sessionId: String) -> String? {
+  static func resumeCommand(
+    _ agent: ResolvedAgent, sessionId: String, firstInput: String? = nil
+  ) -> String? {
     guard AgentSessionId.isSafe(sessionId), let profile = profile(agent.command) else { return nil }
-    return startCommand(agent, arguments: [profile.resumeFlag, sessionId])
+    return startCommand(
+      agent, arguments: [profile.resumeFlag, sessionId], firstInput: firstInput)
   }
 
   static func startCommand(

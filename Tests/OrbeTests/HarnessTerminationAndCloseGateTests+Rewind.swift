@@ -1,4 +1,5 @@
 import Foundation
+import OrbeRemoteWire
 import OrbeTestSupport
 import XCTest
 
@@ -47,10 +48,114 @@ extension HarnessTerminationAndCloseGateTests {
 
     XCTAssertEqual(env.stream.composer.draft, "書き換え")
     XCTAssertEqual(env.body.stash.items, [])
+    XCTAssertEqual(env.wc.session.pushNotices.map(\.id), [], "取り消した巻き戻しを、完了として通知する")
+  }
+
+  func testAnInstructionThatArrivesBeforeTheRewindStartsGoesToTheCurrentConversation() throws {
+    for isSubmitted in [false, true] {
+      let env = try openWindowRewritingAnUtterance(isSubmitted: isSubmitted)
+      defer {
+        Support.shutdownAll(env.wc.harnessHubRegistry)
+        env.wc.session.finalizeHarnessForTermination()
+      }
+      let hub = try hub(of: env)
+      XCTAssertTrue(env.tab.acceptsInstruction)
+
+      XCTAssertEqual(try send("!say 指示", to: env), SendInstructionReply(outcome: .sent))
+      Support.waitForOutcomes(in: hub, atLeast: 2)
+      pumpMain(until: { !env.stream.isRewinding }, timeout: Support.timeout, "巻き戻しの取りやめ")
+
+      let message = "送信済み: \(isSubmitted)"
+      XCTAssertEqual(utterances(in: hub), ["!permission gate", "!say 指示"], message)
+      XCTAssertEqual(env.stream.composer.draft, "書きかけ", message)
+      XCTAssertEqual(env.body.stash.items.map(\.text), ["書き換え"], message)
+    }
+  }
+
+  func testAnInstructionIsRefusedWhileTheConversationRewinds() throws {
+    let env = try openWindowRewritingAnUtterance(isSubmitted: true)
+    defer {
+      Support.shutdownAll(env.wc.harnessHubRegistry)
+      env.wc.session.finalizeHarnessForTermination()
+    }
+    let hub = try hub(of: env)
+    let seen = MarkReadRequest(
+      tabId: env.tab.id,
+      stateChangedAt: RemoteTimestamp(try XCTUnwrap(env.tab.agentStatus).stateChangedAt))
+    pumpMain(
+      until: { hub.rootSession.isReplacingConnection }, timeout: Support.timeout, "巻き戻しの開始")
+
+    XCTAssertFalse(env.tab.acceptsInstruction)
+    XCTAssertThrowsError(try send("!say 指示", to: env)) {
+      XCTAssertEqual(($0 as? ControlError)?.code, -32000)
+    }
+    XCTAssertEqual(try env.wc.session.controlMarkRead(seen), MarkReadReply(outcome: .superseded))
+
+    FileManager.default.createFile(atPath: connectionGate.path, contents: nil)
+    pumpMain(
+      until: { env.body.rewind == nil && !hub.hasRunningTurn }, timeout: Support.timeout,
+      "書き換えた発話への応答")
+    XCTAssertEqual(utterances(in: hub), ["書き換え"])
+    XCTAssertEqual(try env.wc.session.controlMarkRead(seen), MarkReadReply(outcome: .superseded))
+    XCTAssertTrue(env.tab.acceptsInstruction)
+  }
+
+  func testARewindAndAnInstructionPushOnlyTheirOwnCompletions() throws {
+    let user = UserPresenceFake()
+    UserPresence.makeOverride = { user.presence }
+    let env = try openWindowRewritingAnUtterance(isSubmitted: true)
+    defer {
+      Support.shutdownAll(env.wc.harnessHubRegistry)
+      env.wc.session.finalizeHarnessForTermination()
+    }
+    let hub = try hub(of: env)
+    pumpMain(
+      until: { hub.rootSession.isReplacingConnection }, timeout: Support.timeout, "巻き戻しの開始")
+    user.change { $0.isLocked = true }
+    let push = try PushFixture(env.wc.session)
+    addTeardownBlock { @MainActor in push.stop() }
+    _ = try push.register()
+    XCTAssertEqual(env.wc.session.pushNotices.map(\.id), [], "巻き戻す前の完了を通知する")
+
+    FileManager.default.createFile(atPath: connectionGate.path, contents: nil)
+    XCTAssertEqual(try push.sent(1).last?.message().orbe.kind, "done")
+    push.awaitRecord { $0.sent.count == 1 }
+    pumpMain(until: { env.body.rewind == nil }, timeout: Support.timeout, "巻き戻しの終わり")
+
+    XCTAssertEqual(try send("!say 指示", to: env), SendInstructionReply(outcome: .sent))
+    XCTAssertEqual(try push.sent(2).last?.message().orbe.kind, "done")
+    push.awaitRecord { $0.sent.count == 1 }
+
+    let completion = try XCTUnwrap(env.tab.agentStatus)
+    let read = MarkReadRequest(
+      tabId: env.tab.id, stateChangedAt: RemoteTimestamp(completion.stateChangedAt))
+    XCTAssertEqual(try env.wc.session.controlMarkRead(read), MarkReadReply(outcome: .read))
+    push.awaitRecord { $0.sent.isEmpty }
+    XCTAssertEqual(push.apple.sent.count, 2, "余分な通知")
+  }
+
+  private var connectionGate: URL {
+    TestScratch.caseDir.appendingPathComponent("connection.gate")
+  }
+
+  private func hub(of env: RewritingWindow) throws -> HarnessHub {
+    guard case .live(let hub) = env.body.binding else { throw HarnessHubError.hubClosed }
+    return hub
+  }
+
+  private func send(_ text: String, to env: RewritingWindow) throws -> SendInstructionReply {
+    let started = try env.wc.session.controlSendInstruction(
+      SendInstructionRequest(tabId: env.tab.id, text: text, requestId: UUID()))
+    return try Support.awaitMain { await started.finish() }
+  }
+
+  private func utterances(in hub: HarnessHub) -> [String] {
+    Support.deliveredItems(in: hub, sessionId: "s1").joined()
+      .filter(\.kind.isUserInput).map(\.shown)
   }
 
   private func openWindowRewritingAnUtterance(isSubmitted: Bool) throws -> RewritingWindow {
-    let gate = TestScratch.caseDir.appendingPathComponent("connection.gate")
+    let gate = connectionGate
     FileManager.default.createFile(atPath: gate.path, contents: nil)
     let wc = try restoreWorkspaces([
       WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
@@ -71,8 +176,7 @@ extension HarnessTerminationAndCloseGateTests {
   }
 
   private func endFatally(_ env: RewritingWindow) throws {
-    guard case .live(let hub) = env.body.binding else { return XCTFail("前提: 会話は続いている") }
-    hub.triggerFatalShutdown(message: "終了")
+    try hub(of: env).triggerFatalShutdown(message: "終了")
     pumpMain(until: { env.body.rewind == nil }, timeout: Support.timeout, "巻き戻しの終わり")
     XCTAssertEqual(env.body.stash.items.map(\.text), ["書き換え"])
     XCTAssertEqual(env.stream.composer.draft, "書きかけ")

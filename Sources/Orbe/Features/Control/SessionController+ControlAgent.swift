@@ -44,12 +44,11 @@ extension SessionController {
     }) {
       let openWorkspace = workspaces[open.workspaceIndex]
       let resolved = availableAgents(in: openWorkspace).first { $0.command == command }
-      let state = open.tab.agentState
       return .success(
         AgentLaunch(
           tabId: open.tab.id, workspaceId: openWorkspace.id,
           command: command, agent: resolved,
-          readyAsOpened: state == "idle" || state == "done"))
+          readyAsOpened: open.tab.terminalBody.map { $0.instructionRefusal == nil } == true))
     }
 
     return resolveAgentLaunch(command: command, workspaceId: workspaceId).flatMap { target in

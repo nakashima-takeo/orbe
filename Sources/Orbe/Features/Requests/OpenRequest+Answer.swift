@@ -50,7 +50,7 @@ extension OpenRequest.Choice {
 
   fileprivate func accepts(text: String?) -> Bool {
     guard requiresText else { return text == nil }
-    guard let text, text.utf8.count <= ControlServer.maxPromptBytes else { return false }
+    guard let text, text.utf8.count <= ControlParams.maxPromptBytes else { return false }
     return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
 }

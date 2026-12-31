@@ -2,8 +2,6 @@ import Foundation
 import OrbeRemoteWire
 
 extension ControlServer {
-  static let maxPromptBytes = 128 << 10
-
   func listStartOptions(
     deviceKey _: Data, id: Any?, params: ControlParams, conn: Connection
   ) {
@@ -22,12 +20,7 @@ extension ControlServer {
     conn.answer(id: id) {
       do throws(ControlError) {
         let request = try params.decoded(StartConversationRequest.self)
-        guard !request.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-          throw params.invalid("prompt", "must not be blank")
-        }
-        guard request.prompt.utf8.count <= Self.maxPromptBytes else {
-          throw params.invalid("prompt", "must be at most \(Self.maxPromptBytes) bytes")
-        }
+        try params.checkPrompt("prompt", request.prompt)
         let requests = try self.requireRemoteAccess().requests(of: deviceKey)
         let reply = await requests.run(
           RemoteRequestKey(deviceKey: deviceKey, requestId: request.requestId),

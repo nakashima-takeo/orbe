@@ -25,6 +25,10 @@ final class AttentionController {
   let settings: SettingsStore
   let localization: LocalizationStore
   let soundPlayer: AgentSoundPlaying
+  private let presence: UserPresence
+  private var presenceObservations: [NSObjectProtocol] = []
+  private var cancelAwayCheck: (() -> Void)?
+  private weak var lastVisibleTab: WorkspaceTab?
   private(set) var visibility = ScreenVisibility()
   var missedNotices: [JobNotice] = [] {
     didSet { if missedNotices != oldValue { onUpdate?() } }
@@ -41,12 +45,14 @@ final class AttentionController {
 
   init(
     store: SessionStore, settings: SettingsStore, localization: LocalizationStore,
-    soundPlayer: AgentSoundPlaying
+    soundPlayer: AgentSoundPlaying, presence: UserPresence
   ) {
     self.store = store
     self.settings = settings
     self.localization = localization
     self.soundPlayer = soundPlayer
+    self.presence = presence
+    presenceObservations = presence.observe { [weak self] in self?.presenceDidChange() }
   }
 
   var visibleTab: WorkspaceTab? {
@@ -57,14 +63,39 @@ final class AttentionController {
     return tab
   }
 
+  var watchedTab: WorkspaceTab? {
+    visibleTab.flatMap { presence.read().isPresent ? $0 : nil }
+  }
+
   func screenDidChange(_ visibility: ScreenVisibility) {
+    let previous = lastVisibleTab
     self.visibility = visibility
-    visibleTab?.consumeDoneState()
+    markSeenTabsRead()
+    if visibleTab !== previous { setNeedsRefresh() }
+  }
+
+  private func markSeenTabsRead() {
+    let (left, shown) = (lastVisibleTab, visibleTab)
+    lastVisibleTab = shown
+    if let left, left !== shown, store.workspaceIndex(of: left) != nil { markRead(left) }
+    shown.map(markRead)
+  }
+
+  private func markRead(_ tab: WorkspaceTab) {
+    guard let status = tab.agentStatus, status.state == "done" else { return }
+    let reading = presence.read()
+    guard reading.canSeeScreen, reading.lastOperation >= status.stateChangedAt else { return }
+    tab.consumeDoneState()
+  }
+
+  private func presenceDidChange() {
+    markSeenTabsRead()
+    setNeedsRefresh()
   }
 
   func receive(_ change: SessionChange) {
     switch change {
-    case .selectionChanged, .tab(.agentChanged, _): visibleTab?.consumeDoneState()
+    case .selectionChanged, .tab(.agentChanged, _): markSeenTabsRead()
     case .tab(.needsAttention, let tab): notification(for: tab).map(deliver)
     default: break
     }
@@ -83,7 +114,30 @@ final class AttentionController {
     list.apply(
       rows: AttentionSnapshot.rows(
         of: store.workspaces, adding: jobWaitRows, localization: localization))
+    scheduleAwayCheck()
     onUpdate?()
+  }
+
+  private func scheduleAwayCheck() {
+    guard visibleTabNeedsAttention else {
+      cancelAwayCheck?()
+      cancelAwayCheck = nil
+      return
+    }
+    guard cancelAwayCheck == nil else { return }
+    let remaining = UserPresence.awayDelay - presence.read().secondsSinceInput
+    let delay = remaining > 0 ? remaining : UserPresence.awayDelay
+    let check = { [weak self] in
+      self?.cancelAwayCheck = nil
+      self?.presenceDidChange()
+    }
+    cancelAwayCheck = presence.clock.schedule(presence.clock.now() + delay, .main, check)
+  }
+
+  private var visibleTabNeedsAttention: Bool {
+    guard let tab = visibleTab else { return false }
+    if let state = tab.attentionStatus?.state { return state == "waiting" || state == "done" }
+    return conversationWaits().contains { $0.conversation == tab.harnessBody?.conversationId }
   }
 
   func setNeedsJobsRefresh() {
@@ -114,7 +168,7 @@ final class AttentionController {
   }
 
   private func notification(for tab: WorkspaceTab) -> ChromeNotification? {
-    guard tab !== visibleTab, tab.activated,
+    guard tab !== watchedTab, tab.activated,
       let workspace = store.workspaces.first(where: { ws in ws.tabs.contains { $0 === tab } }),
       let row = AttentionSnapshot.row(of: tab, in: workspace, localization: localization)
     else { return nil }

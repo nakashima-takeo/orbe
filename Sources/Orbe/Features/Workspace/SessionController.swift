@@ -22,6 +22,7 @@ final class SessionController {
   private var savedFile: WorkspacesFile?
   var closedBeforeConnecting: Set<Int> = []
   var onChange: ((SessionChange) -> Void)?
+  var onAttentionUpdated: (() -> Void)?
   var onFirstListed: (() -> Void)?
   var conversationStartWaits: [UUID: ConversationStartWait] = [:]
   var onWorkspaceRemoved: ((UUID) -> Void)?
@@ -52,6 +53,7 @@ final class SessionController {
   init(
     terminals: any TabTerminals = TabTerminalsFactory.make(),
     soundPlayer: AgentSoundPlaying = AgentSoundOutput.make(),
+    presence: UserPresence = .make(),
     harnessResumeConnector: HarnessResumeConnector? = nil,
     clock: TimerClock = .uptime
   ) {
@@ -60,7 +62,8 @@ final class SessionController {
     self.clock = clock
     terminalWaits = TerminalWaits(clock: clock)
     attention = AttentionController(
-      store: store, settings: settingsStore, localization: localization, soundPlayer: soundPlayer)
+      store: store, settings: settingsStore, localization: localization, soundPlayer: soundPlayer,
+      presence: presence)
     let saved = WorkspacePersistence.loadOutcome()
     tabIds = TabIdSequence(
       file: WorkspacePersistence.fileURL?.deletingLastPathComponent()
@@ -70,7 +73,10 @@ final class SessionController {
     savedFile = saved.file
     if let size = saved.file?.windowSize { store.setWindowSize(size) }
     // 一覧の更新が次の更新を呼ばないよう、attention には返さない。
-    attention.onUpdate = { [weak self] in self?.onChange?(.attentionUpdated) }
+    attention.onUpdate = { [weak self] in
+      self?.onChange?(.attentionUpdated)
+      self?.onAttentionUpdated?()
+    }
     attention.onJobsChanged = { [weak self] in self?.onChange?(.jobsChanged) }
     terminalWaits.onSettle = { ControlServer.shared.remoteStateDidChange() }
     wireTerminals()

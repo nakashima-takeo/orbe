@@ -49,6 +49,9 @@ protocol TabTerminal: AnyObject {
   var hasRunningShell: Bool { get }
   // つなぎ直しの途中で、エージェントの状態が古いかもしれない。
   var isCatchingUp: Bool { get }
+  // シェル統合の無いシェル・ssh 先・tmux の中では、プロンプトにいても false になる。
+  var isAtPrompt: Bool { get }
+  var passesInput: Bool { get }
 
   func start(_ launch: TerminalLaunch)
   func reconnect(to terminal: RunningTerminal)

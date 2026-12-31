@@ -58,10 +58,16 @@ extension SessionController {
 
   func resumeSpawn(in workspace: Workspace) -> WorkspaceTab.ResumeSpawn {
     { [weak self, weak workspace] session in
-      guard let self else { return nil }
-      let custom = settingsStore.effective(override: workspace?.settingsOverride)
-        .agentLaunchCommand(for: session.command)
-      return agentLauncher.resumeSpawn(for: session, customCommand: custom)
+      self?.resumeCommand(for: session, in: workspace)
     }
+  }
+
+  func resumeCommand(
+    for session: AgentSession, in workspace: Workspace?, firstInput: String? = nil
+  ) -> WorkspaceTab.ResumeCommand? {
+    let custom = settingsStore.effective(override: workspace?.settingsOverride)
+      .agentLaunchCommand(for: session.command)
+    return agentLauncher.resumeSpawn(
+      for: session, customCommand: custom, firstInput: firstInput)
   }
 }

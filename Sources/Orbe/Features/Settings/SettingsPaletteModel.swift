@@ -107,7 +107,7 @@ import SwiftUI
   init(
     values: ScopedSettingsValues, fontNames: [String], allFontNames: [String] = [],
     agents: [String], localization: LocalizationStore, update: UpdateState? = nil,
-    loginItem: LoginItem? = nil, remoteAccess: RemoteAccess? = nil,
+    loginItem: LoginItem? = nil, remoteAccess: RemoteAccessSettings? = nil,
     cmdTapPermissionGranted: (() -> Bool)? = nil, hasResolvedCatalog: Bool = true,
     harnessContext: HarnessSettingsContext? = nil,
     harnessEntries: [SettingsSubpaletteEntry]? = nil,

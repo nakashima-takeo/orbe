@@ -5,7 +5,7 @@ extension WindowController {
     if model.overlay == .attentionPalette {
       model.attentionPalette?.setRows(attentionStore.rows)
     }
-    userOperationMonitor.isActive = !session.attention.missedNotices.isEmpty
+    userOperationMonitor.isActive = session.attention.awaitsOperation
   }
 
   func jobsDidChange() {
@@ -36,6 +36,8 @@ extension WindowController {
     p.workspaceName = { [weak session] id in
       session?.workspaces.first { $0.id == id }?.name ?? ""
     }
+    reportVisibility()
+    session.attention.refresh()
     p.setRows(attentionStore.rows)
     p.reloadJobs()
     model.attentionPalette = p

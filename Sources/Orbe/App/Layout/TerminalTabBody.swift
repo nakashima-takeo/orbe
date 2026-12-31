@@ -42,6 +42,7 @@ final class TerminalTabBody {
   private(set) var hasEndedShell = false
 
   private let resumeSpawn: WorkspaceTab.ResumeSpawn?
+  var preparedResume: WorkspaceTab.ResumeCommand?
 
   init(
     tabId: Int, terminal: any TabTerminal, launch: TerminalLaunch, agent: AgentSession? = nil,
@@ -144,7 +145,9 @@ final class TerminalTabBody {
     hasEndedShell = false
     if case .dormant(let session) = agentSlot {
       let identity = agentSlot.identity
-      if let spawn = resumeSpawn?(session) {
+      let prepared = preparedResume
+      preparedResume = nil
+      if let spawn = prepared ?? resumeSpawn?(session) {
         launch.command = spawn.command
         launch.env = spawn.env
         agentSlot = .live(session: session, report: nil)

@@ -1,16 +1,19 @@
 import Foundation
 
 extension HarnessHub {
-  func submitHuman(_ text: String) {
-    guard !closing else { return }
+  @discardableResult
+  func submitHuman(_ text: String) -> Bool {
+    guard !closing else { return false }
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty else { return }
+    guard !trimmed.isEmpty else { return false }
     store?.appendInputHistory(cwd: cwd, text: text)
 
     if let slash = HarnessSlashInput(trimmed), slash.name == "model" {
-      return handleSlashModel(argument: slash.argument)
+      handleSlashModel(argument: slash.argument)
+    } else {
+      send(utterance(text))
     }
-    send(utterance(text))
+    return true
   }
 
   func utterance(_ text: String) -> HarnessDelivery {

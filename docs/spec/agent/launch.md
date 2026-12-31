@@ -18,5 +18,6 @@ updated: 2026-12-31
 - 既定は絶対パス＋`PATH` 注入で直起動し `argv[0]` 破損を防ぐ。`codex` には `--no-daemon`、`agy` には `--dangerously-skip-permissions` を付与し、フォルダ信頼や hook 承認は省かない。
 - カスタム起動コマンド（`agent-command-*`・[settings](../palette/settings.md)）は `/bin/sh -c -- '<cmd> "$@"' _` で実行し必須引数を自動挿入しない。2 段構文検証（同期字句＋`/bin/sh -n`）を通し、外部起動（前面化なし）を含む全経路へ適用する。
 - 初回入力は `claude`/`codex` で `-- <入力>`、`agy` で `-i <入力>` へ安全引用し、`harness` は接続確立後に自動送信する（[harness-stream](harness-stream.md)）。
+- 再開にも初回入力を添えられる（登録したデバイスからの[次の指示](../control/remote.md#次の指示と完了の既読)）。同じ引用で再開引数の後ろに置き、`agy` は 1.5.32 以上を前提とする。
 - 再開は休眠タブ起床の 1 か所で実効設定と現在 `PATH` から組み立てる（未解決時は通常シェル・[persistence](../platform/persistence.md) に `unresolved`）。セッション ID は非空・先頭 `-` 不可・英数字と `-`/`_`/`.` のみ・255 バイト以下・`.`/`..` 不可に限定する。
 - パレット・メニュー（[chrome](../chrome/chrome.md)）からの既定変更は実効値を決める層（workspace 上書きまたは global）へ書く。
