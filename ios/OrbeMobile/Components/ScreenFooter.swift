@@ -29,7 +29,7 @@ struct OperationFailureLine: View {
   var body: some View {
     if let failure = state.failure(of: operation) {
       FailureLine(text: failure.text(on: state.macs.all[operation.macID]?.name ?? "Mac"))
-        .id(failure.text(on: ""))
+        .id(failure)
     }
   }
 }

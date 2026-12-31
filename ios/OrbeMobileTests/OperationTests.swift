@@ -267,7 +267,7 @@ import Testing
     #expect(state.notice == Notice(text: "登録を解除しました"))
   }
 
-  @Test("解除を確認できなかったときは、Mac でも解除する案内を、消さずに出しておく") func unconfirmedUnregistration() async {
+  @Test("解除を確認できなかったときは、Mac でも解除する案内を、警告として出す") func unconfirmedUnregistration() async {
     let data = SampleData(now: now, isMacMiniOffline: true)
     let state = AppState(macs: SampleMacs(data))
     await state.unregister(SampleData.macMini)

@@ -1,5 +1,5 @@
-enum Failure: Error, Equatable, Sendable {
-  enum Undelivered: Equatable, Sendable {
+enum Failure: Error, Hashable, Sendable {
+  enum Undelivered: Hashable, Sendable {
     case closed, agentEnded, macOnly
   }
 
