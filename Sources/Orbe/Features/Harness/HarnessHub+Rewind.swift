@@ -54,7 +54,7 @@ extension HarnessHub {
 
   private func truncateHistory(with plan: HarnessRewindPlan) {
     let entries = rootSession.transcript.committed
-    if HarnessRewindPoint.all(in: Array(entries[..<plan.root.keptCount])).isEmpty,
+    if !HarnessRewindPoint.exists(in: Array(entries[..<plan.root.keptCount])),
       case .delivered(let items, _) = entries[plan.root.keptCount],
       let first = items.first(where: \.kind.isUserInput)
     {

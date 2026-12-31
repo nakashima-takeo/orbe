@@ -5,23 +5,21 @@ struct HarnessRewindPoint: Equatable, Sendable {
   let text: String
 
   static func all(in entries: [HarnessEntry]) -> [HarnessRewindPoint] {
-    entries.enumerated().compactMap { index, entry in
-      guard case .delivered(let items, _) = entry else { return nil }
-      let utterances = items.filter(\.kind.isUserInput)
-      guard !utterances.isEmpty else { return nil }
-      return HarnessRewindPoint(
-        entryIndex: index, text: utterances.map(\.shown).joined(separator: "\n"))
-    }
+    entries.indices.compactMap { Self(at: $0, in: entries) }
   }
-}
 
-extension HarnessEntry {
-  var isRewindPoint: Bool {
-    if case .delivered(let items, _) = self {
-      items.contains(where: \.kind.isUserInput)
-    } else {
-      false
+  static func exists(in entries: [HarnessEntry]) -> Bool {
+    entries.indices.contains { Self(at: $0, in: entries) != nil }
+  }
+
+  private init?(at index: Int, in entries: [HarnessEntry]) {
+    guard case .delivered(let items, _) = entries[index], !entries[..<index].endsInsideTurn else {
+      return nil
     }
+    let utterances = items.filter(\.kind.isUserInput)
+    guard !utterances.isEmpty else { return nil }
+    entryIndex = index
+    text = utterances.map(\.shown).joined(separator: "\n")
   }
 }
 

@@ -17,7 +17,7 @@ extension HarnessStreamModel {
 
   private var canBeginRewind: Bool {
     guard !isRewinding, !asksTrust, let hub = liveHub, hub.canRewind else { return false }
-    return hub.rootSession.transcript.committed.contains(where: \.isRewindPoint)
+    return HarnessRewindPoint.exists(in: hub.rootSession.transcript.committed)
   }
 
   private var hasEditedRewindText: Bool {
