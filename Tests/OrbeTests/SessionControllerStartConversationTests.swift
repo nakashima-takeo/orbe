@@ -210,7 +210,7 @@ final class SessionControllerStartConversationTests: OrbeTestCase {
     assertRefused(-32004) {
       _ = try session.controlStartConversation(request("claude", in: UUID()))
     }
-    let unavailable = "選んだエージェントは、この workspace では使えません。"
+    let unavailable = "このエージェントは、この workspace では使えません。"
     try assertFails(request("codex"), unavailable)
     try assertFails(request("/bin/sh"), unavailable)
     try assertFails(request("claude", in: ids.moved), "フォルダが存在しません")

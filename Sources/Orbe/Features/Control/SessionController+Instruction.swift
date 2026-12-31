@@ -42,9 +42,12 @@ extension SessionController {
       body.submit(text)
       return Self.settled(SendInstructionReply(outcome: .sent))
     }
-    if let startRefusal { throw startRefusal }
+    guard terminals.canStartTerminals else {
+      return failed(.conversationStartTerminalsUnavailable)
+    }
     guard let resume = resumeCommand(for: session, in: workspace, firstInput: text) else {
-      throw ControlError(code: -32000, message: "agent not detected: \(session.command)")
+      guard agentLauncher.hasResolvedCatalog else { throw Self.agentsNotDetected }
+      return failed(.conversationStartAgentUnavailable)
     }
     body.preparedResume = resume
     wakeHidden(tab, in: workspace)
@@ -63,10 +66,7 @@ extension SessionController {
     body.setPendingFirstInput(.composer(text))
     if body.isDormant { wakeHidden(tab, in: workspace) } else { retryHarnessConnect(for: tab) }
     if !body.isConnecting { _ = body.takePendingFirstInput() }
-    if case .fresh = body.binding {
-      let reason = localization.string(.conversationStartNotSaved)
-      return Self.settled(SendInstructionReply(outcome: .failed, message: reason))
-    }
+    if case .fresh = body.binding { return failed(.conversationStartNotSaved) }
     return awaitingStart(of: tab)
   }
 
@@ -77,6 +77,10 @@ extension SessionController {
       SendInstructionReply(
         await self.conversationStart(of: tab, terminalLimit: Self.resumeLimit))
     }
+  }
+
+  private func failed(_ reason: L10nKey) -> RemoteRequestLog.Started<SendInstructionReply> {
+    Self.settled(SendInstructionReply(outcome: .failed, message: localization.string(reason)))
   }
 
   private static func settled(

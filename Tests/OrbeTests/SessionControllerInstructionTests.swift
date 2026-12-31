@@ -95,6 +95,15 @@ final class SessionControllerInstructionTests: OrbeTestCase {
     }
   }
 
+  private func assertFails(
+    _ id: Int, _ reason: String, file: StaticString = #filePath, line: UInt = #line
+  ) throws {
+    let started = try send("続けて", to: id)
+    let reply = SendInstructionReply(outcome: .failed, message: reason)
+    XCTAssertEqual(started.ifInterrupted, reply, file: file, line: line)
+    XCTAssertEqual(try finish(started), reply, file: file, line: line)
+  }
+
   private func markRead(_ id: Int, at date: Date) throws -> MarkReadReply.Outcome {
     try session.controlMarkRead(
       MarkReadRequest(tabId: id, stateChangedAt: RemoteTimestamp(date))
@@ -184,9 +193,11 @@ final class SessionControllerInstructionTests: OrbeTestCase {
 
   func testAnAgentThatCannotBeResumedStaysDormant() throws {
     try start(agents: ["claude"])
-    assertRefused(-32000, "CLI が無い") { _ = try send("続けて", to: 3) }
+    assertRefused(-32000, "検出の途中") { _ = try send("続けて", to: 3) }
+    pumpMain(until: { session.agentLauncher.hasResolvedCatalog }, "検出が終わらない")
+    try assertFails(3, "このエージェントは、この workspace では使えません。")
     tabTerminals.isUnavailable = true
-    assertRefused(-32000, "端末ホストを使えない") { _ = try send("続けて", to: 2) }
+    try assertFails(2, "端末を開けません。Mac で Orbe の端末の状態を確認してください。")
     tabTerminals.isUnavailable = false
     session.beginTerminationGuard()
     assertRefused(-32000, "終了の途中") { _ = try send("続けて", to: 2) }
