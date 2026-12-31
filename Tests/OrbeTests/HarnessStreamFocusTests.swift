@@ -307,10 +307,12 @@ extension HarnessStreamFocusTests {
       kind: .permission(
         .init(
           toolCallId: "edit", title: "Edit", kind: "edit", options: [],
-          content: [
-            .diff(path: "a.swift", oldText: nil, newText: "let first = 1\n"),
-            .diff(path: "b.swift", oldText: nil, newText: String(repeating: "next\n", count: 64)),
-          ])))
+          materials: HarnessPermissionMaterials(
+            kind: "edit",
+            content: [
+              .diff(path: "a.swift", oldText: nil, newText: "let first = 1\n"),
+              .diff(path: "b.swift", oldText: nil, newText: String(repeating: "next\n", count: 64)),
+            ]))))
     let entry = HarnessEntry.tool(
       .init(
         id: "read", title: "Read", kind: "read", status: .completed,
