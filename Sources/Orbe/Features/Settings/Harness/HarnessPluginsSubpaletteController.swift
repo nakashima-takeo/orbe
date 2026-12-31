@@ -139,6 +139,7 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
     let l10n = host.localization
     let coordinator = context.pluginCoordinator
     let registered = registeredPlugin(name)
+    let changeable = group.replacesUser ? nil : registered
     followUpdate(of: name)
     palette.fieldVisible = false
     palette.fieldIsFilter = false
@@ -152,7 +153,7 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
       HarnessPluginRows.DetailInput(
         group: group, config: config, workspaceId: context.workspaceId,
         workspaceName: context.workspaceName, hasTarget: context.repositoryTarget != nil,
-        registered: registered, canChangeRegistration: coordinator.canChangeRegistrations,
+        registered: changeable, canChangeRegistration: coordinator.canChangeRegistrations,
         lastCheck: coordinator.lastChecks[name],
         updateProgress: coordinator.manualUpdates[name]?.progress, updateResult: updateResult,
         errorMessage: errorMessage, l10n: l10n))
@@ -162,7 +163,7 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
     palette.hint = l10n.string(
       !built.items.contains(where: \.enabled)
         ? .settingsHarnessPluginDetailHintBack
-        : registered == nil
+        : changeable == nil
           ? .settingsHarnessPluginDetailHint : .settingsHarnessPluginDetailHintSource)
     let info = HarnessPluginDetailInfoModel(group: group, registered: registered, l10n: l10n)
     let copy = context.copyToClipboard

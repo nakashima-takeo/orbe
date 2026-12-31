@@ -116,6 +116,29 @@ extension HarnessPluginsSubpaletteTests {
     XCTAssertTrue(ctrl.detailRows.contains(.updateFailure), "詳細を開き直しても示す")
   }
 
+  func testDetailOfARepositoryPluginLeavesOutTheRegistrationItReplaces() throws {
+    let env = try HarnessPluginsTestEnv.make { _, orbe in
+      try Fixture.write(
+        #"{"name": "kit"}"#, to: orbe.appendingPathComponent("plugins/kit/plugin.json"))
+    }
+    defer { env.store.close() }
+    _ = try registerRemote("kit", env)
+    try env.store.setRepositoryTrust(scope: env.target.scope)
+    let ctrl = try open(env)
+    let group = try XCTUnwrap(ctrl.group(named: "kit"))
+    XCTAssertTrue(group.replacesUser)
+    let info = HarnessPluginDetailInfoModel(
+      group: group, registered: env.store.registeredPlugin("kit"), l10n: env.palette.localization)
+
+    XCTAssertNil(info.source)
+    XCTAssertEqual(info.relation?.contains("acme/kit"), true, "置き換えた登録の取得元を示す")
+    env.palette.render.onActivate()
+    XCTAssertEqual(ctrl.page, .detail("kit"))
+    for row in [HarnessPluginRows.DetailRowKind.sourceHeader, .autoUpdate, .update, .unregister] {
+      XCTAssertFalse(ctrl.detailRows.contains(row), "\(row)")
+    }
+  }
+
   private func registerRemote(
     _ name: String, _ env: HarnessPluginsTestEnv
   ) throws -> HarnessPluginRemoteFixture {

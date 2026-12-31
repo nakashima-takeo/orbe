@@ -18,12 +18,13 @@ struct HarnessPluginDetailInfoModel: Equatable {
     let primary = group.primary
     layer = HarnessPluginRows.layerText(group, l10n: l10n)
     location = HarnessSettingsContext.abbreviateHomePath(primary.plugin.resolvedRootPath)
-    source = registered.map(HarnessPluginRows.sourceText)
+    let registration = registered.map(HarnessPluginRows.sourceText)
+    source = group.replacesUser ? nil : registration
     meta = builder.manifest(primary.plugin.manifest)
     relation = group.secondary.map { secondary in
       let path = HarnessSettingsContext.abbreviateHomePath(secondary.plugin.resolvedRootPath)
       return group.replacesUser
-        ? l10n.format(.settingsHarnessPluginInfoReplacedUser, path)
+        ? l10n.format(.settingsHarnessPluginInfoReplacedUser, registration ?? path)
         : l10n.format(.settingsHarnessPluginInfoCandidate, path)
     }
     items = primary.plugin.package.map { builder.package($0, mcpServers: primary.mcpServers) }
