@@ -17,6 +17,7 @@ struct HarnessPluginsTestEnv {
 
   static func make(
     resolvesTarget: Bool = true, corruptible: Bool = false,
+    choosePluginFolder: @escaping () -> URL? = { nil },
     prepare: (_ userRoot: URL, _ orbe: URL) throws -> Void = { _, _ in }
   ) throws -> HarnessPluginsTestEnv {
     let base = TestScratch.caseDir.appendingPathComponent(
@@ -50,7 +51,8 @@ struct HarnessPluginsTestEnv {
       configStore: store, workspaceId: UUID(), workspaceName: "main",
       repositoryTarget: resolvesTarget
         ? try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repoRoot.path)) : nil,
-      userRoot: userRoot, scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })
+      choosePluginFolder: choosePluginFolder, userRoot: userRoot,
+      scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })
     let palette = SettingsPaletteModel(
       values: ScopedSettingsValues(scope: .global, global: SettingsLayer()),
       fontNames: ["Menlo"], agents: ["claude", "codex", "agy"],

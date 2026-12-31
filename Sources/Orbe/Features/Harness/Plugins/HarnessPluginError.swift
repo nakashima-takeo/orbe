@@ -14,7 +14,7 @@ enum HarnessPluginError: Error, LocalizedError, Equatable, Sendable {
   case invalidMarketplace(String)
   case notMarketplace
   case itemNotFound(String)
-  case itemUnavailable(String, HarnessMarketplaceChoice.Obstacle)
+  case itemUnavailable(HarnessMarketplaceChoice.Obstacle)
   case alreadyRegistered(String)
   case invalidPlugin(String)
   case registrationChanged(String)
@@ -43,8 +43,7 @@ enum HarnessPluginError: Error, LocalizedError, Equatable, Sendable {
     case .invalidMarketplace(let path): format(.harnessPluginErrInvalidMarketplace, path)
     case .notMarketplace: string(.harnessPluginErrNotMarketplace)
     case .itemNotFound(let name): format(.harnessPluginErrItemNotFound, name)
-    case .itemUnavailable(let name, let obstacle):
-      "\(Self.shown(name)): \(obstacle.message(language))"
+    case .itemUnavailable(let obstacle): obstacle.message(language)
     case .alreadyRegistered(let id): format(.harnessPluginErrAlreadyRegistered, id)
     case .invalidPlugin(let detail): format(.harnessPluginErrInvalidPlugin, detail)
     case .registrationChanged(let id): format(.harnessPluginErrRegistrationChanged, id)

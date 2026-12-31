@@ -17,6 +17,7 @@ enum HarnessPluginRows {
     case layerDiagnostics
     case plugin(String)
     case empty
+    case register
   }
 
   struct ListInput {
@@ -26,6 +27,7 @@ enum HarnessPluginRows {
     let config: HarnessConfigSnapshot
     let workspaceId: UUID
     let errorMessage: String?
+    let canRegister: Bool
     let l10n: LocalizationStore
   }
 
@@ -44,11 +46,10 @@ enum HarnessPluginRows {
       appendListNotices(input, into: &built)
     }
     let matched = input.groups.filter { $0.matches(query) }
-    guard !matched.isEmpty else {
+    if matched.isEmpty {
       let key: L10nKey =
         input.groups.isEmpty ? .settingsHarnessPluginsEmpty : .settingsHarnessPluginsNoMatch
       built.append(.empty, PaletteModel.RowItem(label: l10n.string(key), enabled: false))
-      return built
     }
     for group in matched {
       let enablement = input.config.resolvePluginEnablement(
@@ -57,6 +58,11 @@ enum HarnessPluginRows {
         .plugin(group.name),
         pluginRow(group, enablement: enablement, l10n: l10n))
     }
+    built.append(
+      .register,
+      PaletteModel.RowItem(
+        label: l10n.string(.settingsHarnessPluginsRegister), enabled: input.canRegister,
+        createStyle: true))
     return built
   }
 

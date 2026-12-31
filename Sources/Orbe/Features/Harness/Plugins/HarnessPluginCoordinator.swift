@@ -10,6 +10,7 @@ final class HarnessPluginProgress {
   }
 
   private(set) var phase = Phase.fetching(percent: nil)
+  var isCancelling = false
 
   func enter(_ phase: Phase) {
     self.phase = phase

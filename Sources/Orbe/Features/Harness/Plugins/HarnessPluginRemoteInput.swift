@@ -146,6 +146,11 @@ enum HarnessPluginRef: Equatable, Sendable {
     }
   }
 
+  var shortName: String? {
+    guard case .name(let name) = self else { return nil }
+    return name.split(separator: "/", maxSplits: 2).last.map(String.init)
+  }
+
   static func isCommit(_ text: String) -> Bool {
     text.utf8.count == 40
       && text.utf8.allSatisfy {

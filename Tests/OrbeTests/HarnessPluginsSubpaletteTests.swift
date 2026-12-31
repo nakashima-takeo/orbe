@@ -36,12 +36,12 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     let env = try makeEnv()
     defer { env.store.close() }
     let ctrl = try open(env)
-    XCTAssertEqual(ctrl.listRows, [.plugin("alpha"), .plugin("beta")])
+    XCTAssertEqual(ctrl.listRows, [.plugin("alpha"), .plugin("beta"), .register])
     XCTAssertTrue(env.palette.render.fieldVisible)
 
     env.palette.render.query = "lint"
     env.palette.render.onQueryChange()
-    XCTAssertEqual(ctrl.listRows, [.plugin("alpha")])
+    XCTAssertEqual(ctrl.listRows, [.plugin("alpha"), .register])
 
     env.palette.render.onActivate()
     XCTAssertEqual(ctrl.page, .detail("alpha"))
@@ -52,7 +52,7 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     env.palette.render.onEscape()
     XCTAssertEqual(ctrl.page, .list)
     XCTAssertEqual(env.palette.render.query, "")
-    XCTAssertEqual(ctrl.listRows, [.plugin("alpha"), .plugin("beta")])
+    XCTAssertEqual(ctrl.listRows, [.plugin("alpha"), .plugin("beta"), .register])
     XCTAssertEqual(env.palette.render.selected, 0, "戻り先は元のプラグイン行")
 
     env.palette.render.selected = 1
@@ -102,7 +102,7 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     XCTAssertTrue(try env.store.removeRegisteredPlugin("alpha"))
     XCTAssertEqual(ctrl.page, .list)
     XCTAssertNotEqual(env.palette.render.focusToken, focusToken, "戻した面へ焦点を置き直す")
-    XCTAssertEqual(ctrl.listRows, [.plugin("beta")])
+    XCTAssertEqual(ctrl.listRows, [.plugin("beta"), .register])
   }
 
   func testRevokedRepositoryTrustShowsGuideInDetail() throws {
@@ -137,7 +137,8 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     let ctrl = try open(env)
     let l10n = env.palette.localization
     func info(_ name: String) throws -> HarnessPluginDetailInfoModel {
-      HarnessPluginDetailInfoModel(group: try XCTUnwrap(ctrl.group(named: name)), l10n: l10n)
+      HarnessPluginDetailInfoModel(
+        group: try XCTUnwrap(ctrl.group(named: name)), registered: nil, l10n: l10n)
     }
 
     let broken = try info("broken")
@@ -162,7 +163,7 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     }
     defer { env.store.close() }
     let ctrl = try open(env)
-    XCTAssertEqual(ctrl.listRows, [.untrustedGuide, .plugin("kit")])
+    XCTAssertEqual(ctrl.listRows, [.untrustedGuide, .plugin("kit"), .register])
     var group = try XCTUnwrap(ctrl.group(named: "kit"))
     XCTAssertEqual(group.primary.plugin.source, .user)
     XCTAssertTrue(group.hasUntrustedRepository)

@@ -53,5 +53,33 @@ extension L10n {
     .harnessPluginItemOtherSource: ("別の取得元: %@", "Other source: %@"),
     .harnessPluginItemFolderMissing: ("フォルダなし", "Folder not found"),
     .harnessPluginItemRegistered: ("登録済み", "Registered"),
+    .settingsHarnessPluginsRegister: ("+ プラグインを登録", "+ Register plugin"),
+    .settingsHarnessPluginRegisterBreadcrumb: ("‹ プラグイン › 登録", "‹ Plugins › Register"),
+    .settingsHarnessPluginRegisterPlaceholder: (
+      "owner/repo または GitHub の URL", "owner/repo or GitHub URL"
+    ),
+    .settingsHarnessPluginRegisterHint: ("↵ 実行   esc 戻る", "↵ Run   esc Back"),
+    .settingsHarnessPluginRegisterRemote: ("GitHub から登録", "Register from GitHub"),
+    .settingsHarnessPluginRegisterLocal: ("ローカルフォルダを選択…", "Choose local folder…"),
+    .settingsHarnessPluginRegisterSelected: ("%lld 件を登録", "Register %lld"),
+    .settingsHarnessPluginSelectionHint: (
+      "↵ 切替/登録   ←/esc 戻る", "↵ Toggle/Register   ←/esc Back"
+    ),
+    .settingsHarnessPluginFetching: ("取得中…", "Fetching…"),
+    .settingsHarnessPluginVerifying: ("検証中…", "Verifying…"),
+    .settingsHarnessPluginAutoUpdate: ("自動更新", "Auto-update"),
+    .settingsHarnessPluginAutoUpdateNote: (
+      "更新されたフックと MCP サーバーも、確認なしで動きます。",
+      "Updated hooks and MCP servers also run without confirmation."
+    ),
+    .settingsHarnessPluginAutoUpdateFailed: ("自動更新の失敗: %@", "Auto-update failed: %@"),
+    .settingsHarnessPluginDetailSecSource: ("取得元", "Source"),
+    .settingsHarnessPluginUpdate: ("更新", "Update"),
+    .settingsHarnessPluginUpToDate: ("最新（%@）", "Up to date (%@)"),
+    .settingsHarnessPluginUpdatedTo: ("%@ に更新", "Updated to %@"),
+    .settingsHarnessPluginUnregister: ("登録を解除", "Unregister"),
+    .settingsHarnessPluginUnregisterLocalNote: (
+      "元のフォルダは残ります。", "The original folder is kept."
+    ),
   ]
 }

@@ -104,7 +104,7 @@ extension DesignFlowSnapshotTests {
     settings.settleSubpalette()
   }
 
-  private func scannedRootIndex(
+  func scannedRootIndex(
     _ id: SettingsSubpaletteID, in settings: SettingsPaletteModel
   ) throws -> Int {
     settings.startHarnessExtensionScan()
@@ -118,12 +118,12 @@ extension DesignFlowSnapshotTests {
     settings.render.onEscape()
   }
 
-  private func selectRow(_ index: Int?, in settings: SettingsPaletteModel) {
+  func selectRow(_ index: Int?, in settings: SettingsPaletteModel) {
     guard let index else { return XCTFail("撮影対象の行が見つからない") }
     settings.render.selected = index
   }
 
-  private func typeQuery(_ query: String, in settings: SettingsPaletteModel) {
+  func typeQuery(_ query: String, in settings: SettingsPaletteModel) {
     settings.render.query = query
     settings.render.onQueryChange()
   }

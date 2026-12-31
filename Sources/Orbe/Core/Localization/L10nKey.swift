@@ -592,6 +592,25 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessPluginItemOtherSource
   case harnessPluginItemFolderMissing
   case harnessPluginItemRegistered
+  case settingsHarnessPluginsRegister
+  case settingsHarnessPluginRegisterBreadcrumb
+  case settingsHarnessPluginRegisterPlaceholder
+  case settingsHarnessPluginRegisterHint
+  case settingsHarnessPluginRegisterRemote
+  case settingsHarnessPluginRegisterLocal
+  case settingsHarnessPluginRegisterSelected
+  case settingsHarnessPluginSelectionHint
+  case settingsHarnessPluginFetching
+  case settingsHarnessPluginVerifying
+  case settingsHarnessPluginAutoUpdate
+  case settingsHarnessPluginAutoUpdateNote
+  case settingsHarnessPluginAutoUpdateFailed
+  case settingsHarnessPluginDetailSecSource
+  case settingsHarnessPluginUpdate
+  case settingsHarnessPluginUpToDate
+  case settingsHarnessPluginUpdatedTo
+  case settingsHarnessPluginUnregister
+  case settingsHarnessPluginUnregisterLocalNote
   case settingsHarnessPluginsBreadcrumb
   case settingsHarnessPluginsPlaceholder
   case settingsHarnessPluginsListHint

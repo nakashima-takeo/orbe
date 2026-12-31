@@ -146,7 +146,7 @@ extension HarnessPluginCoordinator {
         return nil
       }
       if let obstacle = obstacle(to: entry, in: fetch) {
-        failures.append(.init(name: name, error: .itemUnavailable(name, obstacle)))
+        failures.append(.init(name: name, error: .itemUnavailable(obstacle)))
         return nil
       }
       guard case .folder(let folder) = entry.placement else { return nil }

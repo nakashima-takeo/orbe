@@ -72,7 +72,7 @@ final class HarnessPluginCoordinatorTests: OrbeTestCase {
     XCTAssertEqual(report.registered.map(\.id), ["sales", "legal"])
     XCTAssertEqual(
       report.failed,
-      [.init(name: "missing", error: .itemUnavailable("missing", .folderMissing))])
+      [.init(name: "missing", error: .itemUnavailable(.folderMissing))])
     XCTAssertEqual(env.skillBody("sales:draft"), "sales")
     XCTAssertEqual(env.skillBody("legal:draft"), "legal")
     pumpMain(until: { self.stagings().isEmpty }, "作業場所の回収")

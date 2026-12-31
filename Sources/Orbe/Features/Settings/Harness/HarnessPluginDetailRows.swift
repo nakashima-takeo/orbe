@@ -7,6 +7,11 @@ extension HarnessPluginRows {
     case enablementHeader
     case globalEnablement
     case workspaceEnablement
+    case sourceHeader
+    case autoUpdate
+    case autoUpdateFailure
+    case update
+    case unregister
   }
 
   struct DetailInput {
@@ -15,6 +20,11 @@ extension HarnessPluginRows {
     let workspaceId: UUID
     let workspaceName: String
     let hasTarget: Bool
+    let registered: HarnessRegisteredPlugin?
+    let canChangeRegistration: Bool
+    let lastCheck: HarnessPluginCoordinator.Check?
+    let updateProgress: HarnessPluginProgress?
+    let updateResult: HarnessPluginUpdateResult?
     let errorMessage: String?
     let l10n: LocalizationStore
   }
@@ -45,6 +55,9 @@ extension HarnessPluginRows {
     }
     if HarnessIdentifier.isValidPluginName(group.name) {
       appendEnablement(input, into: &built)
+    }
+    if let registered = input.registered {
+      appendRegistration(registered, input, into: &built)
     }
     return built
   }
@@ -86,12 +99,12 @@ extension HarnessPluginRows {
             trailingMeta: workspaceValue, inherited: inherited))))
   }
 
-  private static func enabledText(_ enabled: Bool, l10n: LocalizationStore) -> String {
+  static func enabledText(_ enabled: Bool, l10n: LocalizationStore) -> String {
     l10n.string(
       enabled ? .settingsHarnessPluginsStatusEnabled : .settingsHarnessPluginsStatusDisabled)
   }
 
-  private static func sectionHeader(_ title: String) -> PaletteModel.RowItem {
+  static func sectionHeader(_ title: String) -> PaletteModel.RowItem {
     PaletteModel.RowItem(label: title, chevron: false, enabled: false, sectionHeader: true)
   }
 }

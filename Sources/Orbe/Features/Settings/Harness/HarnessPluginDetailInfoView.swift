@@ -3,6 +3,7 @@ import SwiftUI
 struct HarnessPluginDetailInfoModel: Equatable {
   let layer: String
   let location: String
+  let source: String?
   let meta: [HarnessExtensionMetaField]
   let relation: String?
   let items: HarnessExtensionPackageItems?
@@ -10,11 +11,14 @@ struct HarnessPluginDetailInfoModel: Equatable {
   let diagnostics: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
   let containsHiddenCharacters: Bool
 
-  init(group: HarnessPluginGroup, l10n: LocalizationStore) {
+  init(
+    group: HarnessPluginGroup, registered: HarnessRegisteredPlugin?, l10n: LocalizationStore
+  ) {
     var builder = HarnessExtensionPreviewBuilder()
     let primary = group.primary
     layer = HarnessPluginRows.layerText(group, l10n: l10n)
     location = HarnessSettingsContext.abbreviateHomePath(primary.plugin.resolvedRootPath)
+    source = registered.map(HarnessPluginRows.sourceText)
     meta = builder.manifest(primary.plugin.manifest)
     relation = group.secondary.map { secondary in
       let path = HarnessSettingsContext.abbreviateHomePath(secondary.plugin.resolvedRootPath)
@@ -41,6 +45,10 @@ struct HarnessPluginDetailInfoView: View {
           label: l10n.string(.settingsHarnessPluginInfoLayer), value: model.layer)
         HarnessExtensionLabeledValue(
           label: l10n.string(.settingsHarnessPluginInfoLocation), value: model.location)
+        if let source = model.source {
+          HarnessExtensionLabeledValue(
+            label: l10n.string(.settingsHarnessPluginDetailSecSource), value: source)
+        }
         HarnessExtensionMetaFieldsView(fields: model.meta)
         if let relation = model.relation {
           Text(relation)

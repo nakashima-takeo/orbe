@@ -168,7 +168,8 @@ extension L10n {
     .settingsHarnessPluginDetailWorkspace: ("この workspace（%@）", "This workspace (%@)"),
     .settingsHarnessPluginDetailWsEffective: ("（この WS では %@）", "(%@ in this WS)"),
     .settingsHarnessPluginDetailHint: (
-      "↵ 切替   ⌫ 継承に戻す   ←/esc 戻る", "↵ Toggle   ⌫ Revert to inherited   ←/esc Back"
+      "↵ 切替/実行   ⌫ 継承に戻す   ←/esc 戻る",
+      "↵ Toggle/Run   ⌫ Revert to inherited   ←/esc Back"
     ),
     .settingsHarnessPluginDetailHintBack: ("←/esc 戻る", "←/esc Back"),
     .settingsHarnessPluginInfoTitle: ("プラグイン情報", "Plugin"),
