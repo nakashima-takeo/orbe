@@ -54,6 +54,7 @@ struct Notice: Equatable {
   private var openings: [WorkspaceRef: InstructionDraft] = [:]
   private var selectedMacID: Mac.ID?
   private var noticeTimer: Task<Void, Never>?
+  private var isActive = false
 
   init(macs: any Macs) { self.macs = macs }
 
@@ -147,9 +148,14 @@ struct Notice: Equatable {
 
   func dismissNotice() { notice = nil }
 
-  func resume() { macs.resume() }
+  func resume() {
+    isActive = true
+    macs.resume()
+  }
 
   func suspend() async {
+    guard isActive else { return }
+    isActive = false
     for case .detail(.tab(let tab)) in path { macs.markRead(tab) }
     await macs.suspend()
   }

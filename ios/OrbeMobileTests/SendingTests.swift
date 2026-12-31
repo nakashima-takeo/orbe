@@ -113,6 +113,16 @@ import Testing
         == .content(.conversation(Conversation("もう一度")), .working))
   }
 
+  @Test("完了のタブは、アプリを使った後に背面へ回したときだけ既読にする") func marksReadOnlyAfterUse() async throws {
+    state.open(.detail(docs))
+    let opened = try state.detail(docs).header.state
+    await state.suspend()
+    #expect(try state.detail(docs).header.state == opened)
+    state.resume()
+    await state.suspend()
+    #expect(try state.detail(docs).header.state == .idle)
+  }
+
   @Test("先に回答済みだった問い合わせは、そのことを知らせ、その会話に残る") func alreadyAnswered() async {
     macs.receipt = .alreadyAnswered
     let subject = Subject.tab(SampleData.emitTab)
