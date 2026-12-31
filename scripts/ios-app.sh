@@ -40,7 +40,7 @@ find_team() {
     | openssl crl2pkcs7 -nocrl -certfile /dev/stdin | openssl pkcs7 -print_certs -noout \
     | sed -nE 's/.*OU ?= ?([A-Z0-9]{10}).*/\1/p' | sort -u)}"
   case "$teams" in
-    "") echo "署名用の証明書「Apple Development」がありません。Xcode の設定の「Accounts」でサインインし、「Manage Certificates…」で作成してください。" >&2 ;;
+    "") echo "署名用の証明書「Apple Development」がありません。Xcode の設定の「Apple Accounts」でサインインし、「Manage Certificates…」で作成してください。" >&2 ;;
     *$'\n'*) echo "署名用の証明書のチームが複数あります。使用するチーム ID を、環境変数 ORBE_IOS_TEAM に指定してください。" >&2 ;;
     *) echo "$teams" && return ;;
   esac
