@@ -374,7 +374,7 @@ extension HarnessHub {
     guard session.isRoot, !isMaterialized || title.isEmpty else { return false }
     for entry in entries {
       guard case .delivered(let items, _) = entry else { continue }
-      if let first = items.first(where: { $0.kind == .human || $0.kind == .skill }) {
+      if let first = items.first(where: \.kind.isUserInput) {
         isMaterialized = true
         if title.isEmpty {
           let derived = HarnessMessages.conversationTitle(from: first.shown)
