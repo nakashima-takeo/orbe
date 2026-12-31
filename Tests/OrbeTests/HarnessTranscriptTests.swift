@@ -74,6 +74,7 @@ final class HarnessTranscriptTests: OrbeTestCase {
       .askParentAccepted(question: "q"),
       .askUserAccepted(question: "q1", questions: []),
       .toolRejected(tool: "Agent", error: "err", reason: nil),
+      .delivered(items: [.init(kind: .human, summary: "割り込み", shown: "割り込み")]),
     ]
     for entry in advancing {
       transcript.apply(.agentMessageChunk("旧"), kind: .claude, excludedTools: Self.excludedTools)

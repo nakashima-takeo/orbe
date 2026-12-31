@@ -183,7 +183,7 @@ extension HarnessPalettesTests {
     deliverKeyDown(.key("s", .control), to: env.window)
     try XCTUnwrap(wc.model.harnessStashPopover, "確認待ちの間も ⌃S で開く").send(seq: 1)
     XCTAssertEqual(wc.model.overlay, .none, "送信したら閉じる")
-    XCTAssertEqual(hub.queuedHumanInputs, ["!say later"])
+    XCTAssertEqual(hub.queuedHumanInputs.map(\.shown), ["!say later"])
   }
 
   func testReplacingStashPopoverSavesTextBeingWritten() throws {

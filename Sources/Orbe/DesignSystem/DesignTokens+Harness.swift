@@ -179,8 +179,9 @@ extension Theme.Layout {
   static let harnessComposerStopPadX: CGFloat = 9
   static let harnessComposerStopSquareSize: CGFloat = 6.5
   static let harnessComposerStopSquareRadius: CGFloat = 1.5
-  static let harnessComposerQueuedPadX: CGFloat = 14
-  static let harnessComposerQueuedPadY: CGFloat = 6
+  static let harnessComposerQueuedHeight: CGFloat = 30
+  static let harnessComposerQueuedPadLeading: CGFloat = 14
+  static let harnessComposerQueuedPadTrailing: CGFloat = 8
   static let harnessLiveInlinePadBottom: CGFloat = 4
   static let harnessLiveInlineGap: CGFloat = 7
   static let harnessLiveInlineGlyphSize: CGFloat = 11
