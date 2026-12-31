@@ -16,8 +16,11 @@ extension JobRunnerTests {
     try HarnessEngineTestSupport.stageBundledOrbeMcp()
     var now = Self.at("08:00")
     openRunner { now }
+    let gate = try CommandGate()
     try register("child", steps: [Self.agent("a", "!permission deploy")])
-    try register("job", steps: [Self.subjob("s", "child")])
+    try register(
+      "job",
+      steps: [Self.subjob("s", "child"), Self.shell("wait", gate.wait, ["dependsOn": ["s"]])])
     XCTAssertEqual(try listedJob("job").state, .idle)
 
     let run = try start("job")
@@ -34,17 +37,43 @@ extension JobRunnerTests {
     now += 60
     try allow(hub)
     pumpMain(until: { runner.conversationWaits.isEmpty }, "確認待ちが終わらない")
-    if runner.runs[run] != nil {
-      XCTAssertEqual(
-        try listedJob("job").state, .running(since: startedAt), "確認待ちの前後で、始まりは変わらない")
-    }
+    XCTAssertEqual(
+      try listedJob("job").state, .running(since: startedAt), "確認待ちの前後で、開始時刻は変わらない")
+    try gate.open()
     XCTAssertEqual(try ended(run).status, .succeeded)
 
     let ended = try listedJob("job")
     XCTAssertEqual(ended.state, .idle)
     XCTAssertEqual(ended.lastEnd, now)
-    XCTAssertEqual(try listedJob("child").lastEnd, now, "呼ばれた実行も、前回に数える")
-    XCTAssertEqual(runner.runningSince, [:])
+    XCTAssertEqual(try listedJob("child").lastEnd, now, "呼ばれた実行も、前回の実行に数える")
+
+    now += 24 * 3600
+    _ = try runner.rerun(run, from: ["wait"])
+    XCTAssertEqual(try listedJob("job").state, .running(since: now), "やり直しの経過時間を、最初の開始から数えた")
+  }
+
+  func testTheLongestOfSeveralRunsAndWaitsIsShown() throws {
+    try HarnessEngineTestSupport.stageBundledOrbeMcp()
+    var now = Self.at("08:00")
+    openRunner { now }
+    let startedAt = now
+    let gate = try CommandGate()
+    let parallel: JobFields = ["concurrency": ["kind": "parallel", "limit": 2]]
+    try register("command", parallel, steps: [Self.shell("a", gate.wait)])
+    try register("agent", parallel, steps: [Self.agent("a", "!permission deploy")])
+    for count in 1...2 {
+      for job in ["command", "agent"] { _ = try start(job) }
+      pumpMain(
+        until: { runner.conversationWaits.count == count }, timeout: 20, "確認待ちが \(count) つにならない")
+      now += 60
+    }
+
+    XCTAssertEqual(try listedJob("command").state, .running(since: startedAt))
+    guard case .waiting(let wait) = try listedJob("agent").state else {
+      return XCTFail("確認待ちを示さない")
+    }
+    XCTAssertEqual(wait.since, startedAt)
+    try gate.open()
   }
 
   func testAFailureAndAProblemAreShownUntilTheyAreSolved() throws {
@@ -77,12 +106,18 @@ extension JobRunnerTests {
       ["triggers": [Self.hourly("late", from: "23:30"), Self.hourly("soon", from: "08:45")]],
       steps: steps)
     try register("manual", steps: steps)
+    let leapDay: JobFields = [
+      "id": "t", "kind": "schedule", "rule": ["kind": "cron", "expression": "0 9 29 2 *"],
+    ]
+    try register("leap", ["triggers": [leapDay]], steps: steps)
     try runner.skip(planned("hourly", "09:00"))
 
     let jobs = runner.listedJobs()
 
-    XCTAssertEqual(jobs.map(\.key.id), ["two", "hourly", "manual"])
-    XCTAssertEqual(jobs.map(\.nextStart), [Self.at("08:45"), Self.at("10:00"), nil])
+    XCTAssertEqual(jobs.map(\.key.id), ["two", "hourly", "leap", "manual"])
+    XCTAssertEqual(
+      jobs.map(\.nextStart), [Self.at("08:45"), Self.at("10:00"), nil, nil],
+      "次の 2/29 は 1 年より先で今年の日付に見えるので、出さない")
   }
 
   func testJobsWithoutTheirWorkspaceAreLeftOut() throws {
@@ -106,22 +141,36 @@ extension JobRunnerTests {
     let gate = try CommandGate()
     let usesDatabase: JobFields = ["resources": ["db"], "dependsOn": ["a"]]
     let steps = [Self.shell("a", "true"), Self.shell("b", gate.wait, usesDatabase)]
-    for id in ["holder", "job"] { try register(id, steps: steps) }
+    let waiting = ["first", "second", "third"]
+    for id in ["holder"] + waiting { try register(id, steps: steps) }
+    try register("queued", ["resources": ["db"]], steps: [Self.shell("a", "true")])
     let holder = try start("holder")
-    pumpMain(until: { runner.runs[holder]?.steps["b"]?.status == .running }, "前提: 先に使う")
-    let run = try start("job")
-    pumpMain(until: { runner.runs[run]?.steps["a"]?.status == .succeeded }, "前のステップが終わらない")
-    now += 3600
-    try crash()
+    pumpMain(until: { runner.runs[holder]?.steps["b"]?.status == .running }, "前提: db を先に使う")
+    let runs = try waiting.map { try start($0) }
+    pumpMain(
+      until: { runs.allSatisfy { runner.runs[$0]?.steps["a"]?.status == .succeeded } },
+      "前のステップが終わらない")
+    let queued = try start("queued")
+    XCTAssertEqual(try listedJob("queued").state, .idle, "順番待ちの実行だけで、動作中にした")
 
-    launchRunner { now }
-    XCTAssertEqual(runner.listedJobs(), [], "続きを読み終えるまで、状態を示さない")
-    XCTAssertNil(runner.jobSummary())
-    awaitReady()
+    for restart in 1...2 {
+      now += 3600
+      try crash()
+      launchRunner { now }
+      var isHidden = false
+      runner.store.whenSettled { [runner] in
+        isHidden = runner.listedJobs().isEmpty && runner.jobSummary() == nil
+      }
+      awaitReady()
 
-    XCTAssertEqual(try listedJob("job").state, .running(since: now))
+      XCTAssertTrue(isHidden, "動いていた実行を引き継ぐ前に、状態を示した")
+      for id in waiting.dropFirst(restart - 1) {
+        XCTAssertEqual(try listedJob(id).state, .running(since: now), "\(restart) 回目: \(id)")
+      }
+      XCTAssertEqual(try listedJob("queued").state, .idle)
+    }
     try gate.open()
-    XCTAssertEqual(try ended(run).status, .succeeded)
+    for run in runs.dropFirst() + [queued] { XCTAssertEqual(try ended(run).status, .succeeded) }
   }
 
   func testEveryChangeOfTheStatesIsSignalled() throws {
@@ -134,15 +183,21 @@ extension JobRunnerTests {
       return count > before
     }
 
-    XCTAssertTrue(try signalled { try register("job", steps: [Self.shell("a", "exit 1")]) })
+    let error = Self.event(["when": "trigger.payload > 1"])
+    XCTAssertTrue(
+      try signalled {
+        try register("job", ["triggers": [error]], steps: [Self.shell("a", "exit 1")])
+      })
     var run: UUID?
     XCTAssertTrue(try signalled { run = try start("job") })
     var states: [JobState] = []
     runner.onJobsChanged = { [unowned self] in states += runner.listedJobs().map(\.state) }
     _ = try ended(XCTUnwrap(run))
-    guard case .failed = states.last else { return XCTFail("合図のときに、終わりを読めない") }
+    guard case .failed = states.last else { return XCTFail("合図のときに、終了を読めない") }
     runner.onJobsChanged = { count += 1 }
+    XCTAssertTrue(try signalled { _ = try emit(.string("x")) }, "条件の誤りで合図しない")
     XCTAssertTrue(try signalled { try runner.setEnabled(false, JobStoreTests.key("job")) })
     XCTAssertTrue(try signalled { _ = try runner.delete(JobStoreTests.key("job")) })
+    XCTAssertTrue(signalled { runner.abandon("broken") }, "ジョブの DB が使えなくなっても合図しない")
   }
 }
