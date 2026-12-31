@@ -47,6 +47,7 @@ final class SessionControllerJobTests: OrbeTestCase {
     runner.closeAndStop()
     pumpMain(until: { runner.isIdle }, timeout: 20, "会話が残っている")
     session.finalizeHarnessForTermination()
+    (wire, runner, session) = (nil, nil, nil)
     super.tearDown()
   }
 
@@ -86,6 +87,24 @@ final class SessionControllerJobTests: OrbeTestCase {
     pumpMain(until: { runner.runs[run] == nil }, timeout: 20, "実行が終わらない")
     XCTAssertEqual(try runner.store.run(run)?.run.get().status, .succeeded)
     pumpMain(until: { hub(of: body)?.owner == .tab }, timeout: 20, "終わった会話をタブが引き継ぐ")
+  }
+
+  func testChangesOfTheJobsReachTheScreenOnceATurn() throws {
+    var count = 0
+    let onChange = session.onChange
+    session.onChange = { change in
+      if case .jobsChanged = change { count += 1 }
+      onChange?(change)
+    }
+    let job = JobKey(workspace: workspaces.main, id: "job")
+    _ = try runner.setJob(JobStoreTests.define("job"), in: job.workspace, basedOn: nil)
+    try runner.setEnabled(false, job)
+    XCTAssertEqual(count, 0)
+    pumpMain(until: { count > 0 }, "変化が届かない")
+    nextTurn()
+    XCTAssertEqual(count, 1)
+    XCTAssertEqual(session.attention.jobSummary(), .disabled)
+    XCTAssertEqual(session.attention.listedJobs().map(\.key), [job])
   }
 
   func testAMovedOrRemovedWorkspaceReachesItsJobsWithoutAWindow() throws {

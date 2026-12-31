@@ -37,6 +37,19 @@ extension SessionController {
     return opened
   }
 
+  @MainActor
+  func openConversation(withDraft draft: String, inWorkspaceAt index: Int) -> Bool {
+    guard
+      let opened = launchHarnessTab(
+        workspaceIndex: index, cwd: workspaces[index].rootPath, firstInput: nil),
+      let tab = store.listedTab(id: opened.tabId), let body = tab.harnessBody
+    else { return false }
+    saveComposerDraft(draft, of: body)
+    body.onChange?(.draftLoaded(draft))
+    select(tab)
+    return true
+  }
+
   func makeInitialDraft(
     for workspace: Workspace?
   ) -> (HarnessDraftConfig, HarnessWorkspaceInspection) {

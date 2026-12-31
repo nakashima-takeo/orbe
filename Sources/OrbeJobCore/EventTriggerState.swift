@@ -25,6 +25,16 @@ public struct EventTriggerState: Equatable, Sendable {
     }
   }
 
+  public struct ConditionError: Equatable, Sendable {
+    public internal(set) var at: Date
+    public let reason: String
+
+    public init(at: Date, reason: String) {
+      self.at = at
+      self.reason = reason
+    }
+  }
+
   public struct Repeats: Equatable, Sendable {
     public let count: Int
     public internal(set) var since: Date
@@ -39,14 +49,14 @@ public struct EventTriggerState: Equatable, Sendable {
   public private(set) var launchedAt: Date?
   public internal(set) var pending: PendingEvent?
   public private(set) var repeats: Repeats?
-  public private(set) var conditionError: String?
+  public private(set) var conditionError: ConditionError?
   public internal(set) var lastCheck: WatchCheck?
 
   private var recentLaunches: [Date] = []
 
   public init(
     stop: Stop? = nil, launchedAt: Date? = nil, pending: PendingEvent? = nil,
-    repeats: Repeats? = nil, conditionError: String? = nil, lastCheck: WatchCheck? = nil
+    repeats: Repeats? = nil, conditionError: ConditionError? = nil, lastCheck: WatchCheck? = nil
   ) {
     self.stop = stop
     self.launchedAt = launchedAt
@@ -68,7 +78,8 @@ public struct EventTriggerState: Equatable, Sendable {
       self.pending?.lastAt = min(pending.lastAt, now)
     }
     if let repeats { self.repeats?.since = min(repeats.since, now) }
-    if let lastCheck { self.lastCheck?.at = min(lastCheck.at, now) }
+    if let conditionError { self.conditionError?.at = min(conditionError.at, now) }
+    lastCheck?.clamp(to: now)
   }
 }
 
@@ -97,7 +108,8 @@ extension EventTriggerState {
       conditionError = nil
       guard isMatched else { return .notMatched }
     } catch {
-      conditionError = error.reason
+      let previous = conditionError.flatMap { $0.reason == error.reason ? $0 : nil }
+      conditionError = previous ?? ConditionError(at: event.at, reason: error.reason)
       return .failed(reason: error.reason)
     }
     if rules.skipsDuringRun, event.isDuringRun { return .missed }
@@ -173,13 +185,20 @@ extension EventTriggerState {
     case condition(reason: String)
   }
 
-  private static let lastingFailures = 3
+  public struct DatedProblem: Equatable, Sendable {
+    public let problem: Problem
+    public let since: Date
+  }
 
-  public var problems: [Problem] {
-    var problems: [Problem] = []
-    if stop != nil { problems.append(.stopped) }
-    if let lastCheck, lastCheck.failures >= Self.lastingFailures { problems.append(.check) }
-    if let conditionError { problems.append(.condition(reason: conditionError)) }
-    return problems
+  public var problems: [Problem] { datedProblems.map(\.problem) }
+
+  public var datedProblems: [DatedProblem] {
+    [
+      stop.map { DatedProblem(problem: .stopped, since: $0.at) },
+      lastCheck?.problemSince.map { DatedProblem(problem: .check, since: $0) },
+      conditionError.map {
+        DatedProblem(problem: .condition(reason: $0.reason), since: $0.at)
+      },
+    ].compactMap(\.self)
   }
 }

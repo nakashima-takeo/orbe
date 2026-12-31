@@ -71,6 +71,7 @@ final class SessionController {
       self?.onChange?(.attentionUpdated)
       self?.onAttentionUpdated?()
     }
+    attention.onJobsChanged = { [weak self] in self?.onChange?(.jobsChanged) }
     wireTerminals()
     wireHarnessRuntime()
   }

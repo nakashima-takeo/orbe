@@ -26,11 +26,11 @@ extension JobStoreTests {
     pending: PendingEvent(
       firstAt: base, lastAt: hours(1), payload: .object(["n": .number(1.5), "a": nested]),
       mayBeOwnChange: true),
-    repeats: .init(count: 3, since: base), conditionError: "cannot compare",
+    repeats: .init(count: 3, since: base),
+    conditionError: .init(at: base, reason: "cannot compare"),
     lastCheck: WatchCheck(
       at: hours(1), folder: "/repo", succeeded: false, exitCode: 2, reason: "exited with 2",
-      outputDigest: "ab",
-      failures: 4, isFollowedByRun: true))
+      outputDigest: "ab", failures: 4, problemSince: base, isFollowedByRun: true))
 
   private func registerEvents(in store: JobStore) throws -> JobKey {
     let key = try register(

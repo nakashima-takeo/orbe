@@ -39,7 +39,7 @@ extension JobDatabase {
       """
       UPDATE triggers SET
         stopped_at = NULL, stop_reason = NULL, pending_json = NULL,
-        repeat_count = NULL, repeat_since = NULL, condition_error = NULL
+        repeat_count = NULL, repeat_since = NULL, condition_error = NULL, condition_error_at = NULL
         \(keepsCheck ? "" : ", checked_at = NULL, check_json = NULL")
       WHERE job_number = \(Self.jobNumber) AND id = ?3
       """, Self.values(trigger.job) + [.text(trigger.trigger)])
@@ -50,7 +50,7 @@ extension JobDatabase {
       uniqueKeysWithValues: try db.select(
         """
         SELECT id, stopped_at, stop_reason, launched_at, pending_json, repeat_count, repeat_since,
-          condition_error, checked_at, check_json
+          condition_error, condition_error_at, checked_at, check_json
         FROM triggers WHERE job_number = \(Self.jobNumber)
         """, Self.values(job)
       ) { row in
@@ -63,9 +63,11 @@ extension JobDatabase {
           repeats: row.optionalDate(at: 6).map {
             EventTriggerState.Repeats(count: row.int(at: 5), since: $0)
           },
-          conditionError: row.text(at: 7),
-          lastCheck: row.optionalDate(at: 8).flatMap { at in
-            row.text(at: 9).flatMap { WatchCheck(at: at, json: $0) }
+          conditionError: row.optionalDate(at: 8).flatMap { at in
+            row.text(at: 7).map { EventTriggerState.ConditionError(at: at, reason: $0) }
+          },
+          lastCheck: row.optionalDate(at: 9).flatMap { at in
+            row.text(at: 10).flatMap { WatchCheck(at: at, json: $0) }
           })
         return (try row.requiredText(at: 0), state)
       })
@@ -76,16 +78,16 @@ extension JobDatabase {
       """
       UPDATE triggers SET
         stopped_at = ?4, stop_reason = ?5, launched_at = ?6, pending_json = ?7,
-        repeat_count = ?8, repeat_since = ?9, condition_error = ?10, checked_at = ?11,
-        check_json = ?12
+        repeat_count = ?8, repeat_since = ?9, condition_error = ?10, condition_error_at = ?11,
+        checked_at = ?12, check_json = ?13
       WHERE job_number = \(Self.jobNumber) AND id = ?3
       """,
       Self.values(trigger.job) + [
         .text(trigger.trigger), .optional(state.stop?.at), .optional(state.stop?.reason),
         .optional(state.launchedAt), .optional(state.pending?.json),
         .optional(state.repeats?.count), .optional(state.repeats?.since),
-        .optional(state.conditionError), .optional(state.lastCheck?.at),
-        .optional(state.lastCheck?.json),
+        .optional(state.conditionError?.reason), .optional(state.conditionError?.at),
+        .optional(state.lastCheck?.at), .optional(state.lastCheck?.json),
       ])
   }
 }
@@ -167,7 +169,8 @@ extension WatchCheck {
     self.init(
       at: at, folder: folder, succeeded: succeeded, exitCode: fields["exitCode"]?.integer,
       reason: fields["reason"]?.text, outputDigest: fields["outputDigest"]?.text,
-      failures: fields["failures"]?.integer ?? 0, isFollowedByRun: isFollowedByRun)
+      failures: fields["failures"]?.integer ?? 0, problemSince: fields["problemSince"]?.date,
+      isFollowedByRun: isFollowedByRun)
   }
 
   fileprivate var json: String {
@@ -175,6 +178,7 @@ extension WatchCheck {
       "folder": .string(folder), "succeeded": .bool(succeeded),
       "failures": .number(Decimal(failures)), "isFollowedByRun": .bool(isFollowedByRun),
     ]
+    fields["problemSince"] = problemSince.map(JSONValue.date)
     fields["exitCode"] = exitCode.map { .number(Decimal($0)) }
     fields["reason"] = reason.map(JSONValue.string)
     fields["outputDigest"] = outputDigest.map(JSONValue.string)
