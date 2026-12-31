@@ -181,7 +181,7 @@ final class ClaudeRequestTests: OrbeTestCase {
         .init(
           optionId: "approve_accept_edits", label: "承認（編集は自動で許可）", kind: "allow_always",
           description: """
-            作業フォルダーの中のファイルの編集と、作成・移動・コピー・削除のコマンドを、確認なしで許可します。
+            作業フォルダーの中のファイルの編集と、作成・コピー・削除のコマンドを、確認なしで許可します。
             有効な範囲: この会話の間
             """),
         .init(optionId: "approve", label: "承認（編集ごとに確認）", kind: "allow_once"),
