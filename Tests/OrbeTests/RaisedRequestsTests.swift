@@ -79,6 +79,8 @@ final class RaisedRequestsTests: OrbeTestCase {
       Step(.raise(.raised(Self.two, subject: "touch\n  two.txt")), leaves: [Self.two]),
       Step(.raise(.raised(Self.one, subject: "touch one\u{7}.txt")), leaves: [Self.two, Self.one]),
     ]
+    XCTAssertEqual(
+      play("後ろの確認の始まりが先に届いた", starts).agent.awaitedRequest?.id, Self.one)
     play(
       "先頭に答えると、次の確認の文言に替わる",
       starts + [

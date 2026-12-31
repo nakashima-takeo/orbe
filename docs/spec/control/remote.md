@@ -21,7 +21,7 @@ Mac の設定で登録した iPhone 等のデバイスから、Tailscale 経由�
 
 ## 許可動詞・エラー・アプリ側責務
 
-- **許可動詞と `unregister`**: デバイス許可は接続相手別の明示表で限定する（`list_workspaces`・`list_tabs`・`get_tab_text`・[`read_conversation`](../agent/last-exchange.md)・[`watch_state`](state.md)・[`list_start_options`・`start_conversation`](#会話の開始)・[`send_instruction`・`mark_read`](#次の指示と完了の既読)・[`get_request`・`answer_request`](requests.md)・[`register_push`](push.md)・`unregister`。起動コマンドに秘密情報を含みうる `list_agents` は除外）。デバイス専用動詞は公開鍵必須型で `control.sock` へ混入させず、`unregister` は自登録解除・応答後に全切断する。
+- **許可動詞と `unregister`**: デバイス許可は接続相手別の明示表で限定する（`list_workspaces`・`list_tabs`・`get_tab_text`・[`read_conversation`](../agent/last-exchange.md)・[`watch_state`](state.md)・[`list_start_options`・`start_conversation`](#会話の開始)・[`send_instruction`・`mark_read`](#次の指示と完了の既読)・[`get_request`・`answer_request`](requests.md)・[`register_push`](push.md)・`unregister`。起動コマンドに秘密情報を含みうる `list_agents` は除外）。デバイス専用動詞は公開鍵必須型で `control.sock` へ混入させず、`unregister` は自登録解除・応答後に全切断する。先に送ると、送信済みの指示などの結果を取りこぼすので、デバイスはほかの要求の応答を受け取り終えてから `unregister` を送り、その後は何も送らない（結果を待っている `start_conversation` だけは待たなくてよい。会話は続き、結果は届かない）。
 - **追加エラー**: `-32010` 未認証 / `-32011` 未登録または署名不一致 / `-32012` 登録情報期限切れ・取消 / `-32013` 別デバイス登録済み。
 - **アプリ側契約**: 自端末も `fd7a:115c:a1e0::/48` 保有を検証してから接続する。`-32011` 受信で鍵を自動削除しない（偽応答対策）。生存確認はアプリ側で行い、未知フィールドは無視する。
 
@@ -30,11 +30,11 @@ Mac の設定で登録した iPhone 等のデバイスから、Tailscale 経由�
 登録したデバイスから、既にある workspace で新しい会話を始める。タブを開いて起動する処理は、Mac の画面と同じ 1 本の関数を通す（[agent/launch](../agent/launch.md)）。
 
 - **選べるのはエージェントだけ**: `list_start_options` が、その workspace ですぐに始められるエージェントを返し、`start_conversation` がそのうちの 1 つと最初の指示を受け取る。起動の内容は Mac の設定が持つため、コマンド・引数・環境変数・フォルダは受け取らない。起動コマンドは秘密情報を含みうるので返さない。
-- **Mac の画面を変えない**: 選択中のタブと workspace を変えず、workspace のフォルダで始める（Mac で選択中のタブはデバイスから見えず、そのフォルダでは始まる場所を予測できないため）。接続が切れても会話は続く。
+- **Mac の画面を変えない**: 選択中のタブと workspace を変えず、workspace のフォルダで始める（Mac で選択中のタブはデバイスから見えず、そのフォルダでは始まる場所を予測できないため）。タブの無い workspace では、開いたタブが選ばれる（変わって困る画面が無いため）。接続が切れても会話は続く。
 - **2 回は実行しない**: デバイスが操作ごとに作る `requestId` と公開鍵の組で結果を記録し（`RemoteRequestLog`）、同じ組には最初の結果を返す。実行の前に「結果は不明」と保存し、途中で Orbe が終了しても 2 つ目の会話を作らない。保存できなければ実行しない。エラーの応答は、何も実行していないことを表す。記録は新しいものだけを残すので、古い要求の送り直しは対象外。
 - **始まったと言える条件**: 開いたタブの状態だけで決める（`ConversationStart`）。端末は、最初の指示で動き出したことを示す状態になったとき（起動しただけの `idle` は含めない）、ハーネスは接続が成立したとき。
 - **確かめられない場合**: フォルダの信頼の確認や起動時の画面で止まっていることは、端末のタブの状態からは分からないことがある。このため端末は時間で打ち切り、失敗と区別して「始まったことを確かめられていない」と返す。ハーネスは、後から失敗した理由を返せるよう打ち切らない。
-- **アプリ側契約**: 応答が届かなければ同じ `requestId` で送り直し、結果が届いた後のやり直しには新しい `requestId` を使う。確かめられていないときは `get_tab_text` でタブの画面を見せる。応答の形は `OrbeRemoteWire` が正本。
+- **アプリ側契約**: 応答が届かなければ同じ `requestId` で送り直し、結果が届いた後のやり直しには新しい `requestId` を使う。確かめられていないときは、端末のタブなら `get_tab_text` で画面を見せ、ハーネスのタブなら返った `message` を見せる（`get_tab_text` は端末専用で、エラーになる）。応答の形は `OrbeRemoteWire` が正本。
 
 ## 次の指示と完了の既読
 

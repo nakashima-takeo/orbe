@@ -72,6 +72,7 @@ final class KeptRequestsTests: OrbeTestCase {
     XCTAssertEqual(try requests(["raised": 1]).requests, [])
     XCTAssertEqual(try requests(["raised": 1]).notice, Self.requests.notice)
     XCTAssertEqual(try requests(["notice": "a\u{1b}[2J"]).notice, "a[2J")
+    XCTAssertEqual(try requests(["notice": ""]).notice, "", "文言の無い待ち")
     XCTAssertNil(try requests(["wait": 1]).reportedWait)
     let wait: Content = ["sessionId": "--unsafe", "since": 1001]
     XCTAssertEqual(

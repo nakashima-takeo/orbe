@@ -17,13 +17,13 @@ struct TerminalAgent: Equatable {
   mutating func end(leaving slot: AgentSlot) -> [RaisedRequests.Ended] {
     run = nil
     self.slot = slot
-    return raised.endAll(.agentEnded, at: Date())
+    return raised.endAll(.agentEnded)
   }
 
-  mutating func reset() {
+  mutating func reset() -> [RaisedRequests.Ended] {
     run = nil
-    raised.treatAllAsShown()
     slot.updateReport { $0.reset() }
+    return raised.endUnshown(.agentEnded, at: Date())
   }
 }
 
