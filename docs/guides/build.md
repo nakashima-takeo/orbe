@@ -132,6 +132,7 @@ ghostty は shell-integration / themes / terminfo を**実行体からの相対*
 ```bash
 scripts/ios-app.sh run                            # ビルドして、ホームから開く
 scripts/ios-app.sh run plan                       # 画面の名前を指定すると、その画面から始まる
+scripts/ios-app.sh build                          # アプリと自動テストのビルドだけ。シミュレーターは起動しない
 scripts/ios-app.sh test                           # 自動テスト
 scripts/ios-app.sh shots build/ios/shots          # 見本の画面をすべて撮る
 scripts/ios-app.sh shots build/ios/shots gw plan  # 指定した画面だけを撮る
@@ -146,7 +147,15 @@ scripts/ios-app.sh shots build/ios/shots gw plan  # 指定した画面だけを�
 
 ### アプリの CI
 
-[`ios.yml`](../../.github/workflows/ios.yml) が、`main` への push と、アプリに関わるファイル（`ios/`・`scripts/ios-app.sh`・`ios.yml`）を変えた PR で、`scripts/ios-app.sh test` を実行する。ほかの PR では、`ios-app` のジョブをスキップする。
+[`ios.yml`](../../.github/workflows/ios.yml) が、`main` への push と、アプリに関わるファイル（`ios/`・`scripts/ios-app.sh`・`ios.yml`）を変えた PR で、`scripts/ios-app.sh` の `build`・`test`・`shots` を順に実行する。ほかの PR では、`ios-app` のジョブをスキップする。
+
+撮った見本の画面は、実行ごとの artifact `ios-screenshots` に残る。手元でシミュレーターを起動しなくても、PR の画面を見られるようにするため。テストが失敗しても撮影は行い、ビルドが失敗したときは行わない。画面を撮れないときや、表示中にアプリが終了したときも、ジョブは失敗する。画像の見た目は判定しないので、人が見て確かめる。
+
+```bash
+gh run download <実行の ID> --name ios-screenshots --dir build/ios/shots
+```
+
+テストが失敗したときは、結果を artifact `ios-test-result` に残す。
 
 ランナーは `xcode-27`。Xcode の版は、`ios.yml` の `DEVELOPER_DIR` で指定する。SDK と同じ版の iOS シミュレーターと iPhone 17 がランナーに入っている Xcode のうち、最も新しい版を選ぶ。その版がランナーから外れると、ジョブが失敗する。手元の Xcode のほうが新しいときも、CI の版に無い API は使わない。
 
@@ -155,5 +164,5 @@ scripts/ios-app.sh shots build/ios/shots gw plan  # 指定した画面だけを�
 - lint: `mise exec -- swiftlint lint --strict --quiet`（SwiftLint。バージョンは mise.toml で pin。導入は `mise install`）
 - format チェック: `swift format lint --strict --recursive Sources Tests Plugins Tools ios Package.swift`／整形: `swift format --in-place --recursive Sources Tests Plugins Tools ios Package.swift`（toolchain 内蔵）
 - コミット時の自動チェック: `brew install lefthook && lefthook install`（clone 後 1 回）
-- CI（GitHub Actions）が push / PR で lint・format・build・test を実行する。lint・format は Linux（`ubuntu-24.04`）、build・test は macOS（`macos-26`）で動く。iPhone アプリの build・test は[別のワークフロー](#アプリの-ci)で動く
+- CI（GitHub Actions）が push / PR で lint・format・build・test を実行する。lint・format は Linux（`ubuntu-24.04`）、build・test は macOS（`macos-26`）で動く。iPhone アプリの build・test と画面の撮影は[別のワークフロー](#アプリの-ci)で動く
 - CI の `swift format` の版は、`mise.toml` の `swift` で決まる。build・test が使う Xcode に付属する Swift の版に揃え、その Xcode を上げるときに合わせて上げる。手元の Xcode に付属する版と CI の版で結果が違うときは、CI の結果に合わせる

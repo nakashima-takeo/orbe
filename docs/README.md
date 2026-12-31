@@ -2,7 +2,7 @@
 
 Orbe は、作業場所の準備・エージェントの起動・状態確認をまとめて扱う macOS ネイティブターミナルと、その状態を離れた場所から見て答える iPhone アプリ。この文書は構成・現状仕様・開発手順への入口。インストールと基本操作は[リポジトリの README](../README.md)を参照する。
 
-**技術スタック**: Swift 6 ツールチェーン（言語モード 5）/ macOS 15.7+ / SwiftPM（Xcode プロジェクトなし）/ AppKit + SwiftUI / ターミナルエンジンは [libghostty](spec/terminal/libghostty.md)（固定コミット・静的リンク・Metal 描画）。iPhone アプリは Swift 6 言語モード / iOS 27.0+ / SwiftUI / Xcode プロジェクト（[ios/](../ios/)）。SwiftPM の依存とターゲットは [Package.swift](../Package.swift)、CI の lint・format・build・test は [ci.yml](../.github/workflows/ci.yml)、iPhone アプリの build・test は [ios.yml](../.github/workflows/ios.yml)を参照する。
+**技術スタック**: Swift 6 ツールチェーン（言語モード 5）/ macOS 15.7+ / SwiftPM（Xcode プロジェクトなし）/ AppKit + SwiftUI / ターミナルエンジンは [libghostty](spec/terminal/libghostty.md)（固定コミット・静的リンク・Metal 描画）。iPhone アプリは Swift 6 言語モード / iOS 27.0+ / SwiftUI / Xcode プロジェクト（[ios/](../ios/)）。SwiftPM の依存とターゲットは [Package.swift](../Package.swift)、CI の lint・format・build・test は [ci.yml](../.github/workflows/ci.yml)、iPhone アプリの build・test と画面の撮影は [ios.yml](../.github/workflows/ios.yml)を参照する。
 
 ## 地図
 
