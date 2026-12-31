@@ -74,7 +74,7 @@ extension AttentionController {
   }
 
   private func notification(for notice: JobNotice, others: Int = 0) -> ChromeNotification? {
-    if let wait = notice.wait, visibleTab?.harnessBody?.conversationId == wait.conversation {
+    if let wait = notice.wait, watchedTab?.harnessBody?.conversationId == wait.conversation {
       return nil
     }
     guard let workspace = workspace(of: notice.job) else { return nil }

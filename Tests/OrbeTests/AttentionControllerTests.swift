@@ -4,9 +4,10 @@ import XCTest
 @testable import Orbe
 
 final class AttentionControllerTests: OrbeTestCase {
-  private let sound = SoundPlayerFake()
+  let sound = SoundPlayerFake()
+  let user = UserPresenceFake()
 
-  private func startWithTwoTabs() throws -> SessionController {
+  func startWithTwoTabs() throws -> SessionController {
     AppStatePersistence.save(
       AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
     XCTAssertTrue(
@@ -19,7 +20,8 @@ final class AttentionControllerTests: OrbeTestCase {
               tabs: [.terminal(cwd: "/tmp"), .terminal(cwd: "/tmp")]),
             WorkspaceState(name: "back", rootPath: "/tmp", activeTab: 0, tabs: []),
           ])))
-    let session = SessionController(terminals: TabTerminalsFake(), soundPlayer: sound)
+    let session = SessionController(
+      terminals: TabTerminalsFake(), soundPlayer: sound, presence: user.presence)
     session.start()
     pumpMain(until: { session.current.tabs.allSatisfy(\.activated) }, "前提: 2 つのタブが起動している")
     return session

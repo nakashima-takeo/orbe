@@ -48,12 +48,14 @@ final class SessionController {
   init(
     terminals: any TabTerminals = TabTerminalsFactory.make(),
     soundPlayer: AgentSoundPlaying = AgentSoundOutput.make(),
+    presence: UserPresence = .make(),
     harnessResumeConnector: HarnessResumeConnector? = nil
   ) {
     self.terminals = terminals
     self.harnessResumeConnector = harnessResumeConnector
     attention = AttentionController(
-      store: store, settings: settingsStore, localization: localization, soundPlayer: soundPlayer)
+      store: store, settings: settingsStore, localization: localization, soundPlayer: soundPlayer,
+      presence: presence)
     let saved = WorkspacePersistence.loadOutcome()
     tabIds = TabIdSequence(
       file: WorkspacePersistence.fileURL?.deletingLastPathComponent()
