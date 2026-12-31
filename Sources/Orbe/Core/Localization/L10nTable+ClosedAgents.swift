@@ -2,16 +2,13 @@ import Foundation
 
 extension L10n {
   static let closedAgentsTable: [L10nKey: (ja: String, en: String)] = [
+    .closedAgentsPlaceholder: ("閉じた会話を検索", "Search closed conversations"),
     .closedAgentsEmpty: (
-      "この workspace で閉じたエージェントはありません", "No closed agents in this workspace"
+      "この workspace で閉じた会話はありません", "No closed conversations in this workspace"
     ),
-    .closedAgentsHintRestore: ("復元", "Restore"),
+    .closedAgentsNoMatch: ("一致する会話はありません", "No matching conversations"),
+    .closedAgentsHintRestore: ("再開", "Resume"),
     .closedAgentsHintSelect: ("選択", "Select"),
     .closedAgentsHintClose: ("閉じる", "Close"),
-    .closedAgentsOriginGesture: ("自分で閉じた", "closed by you"),
-    .closedAgentsOriginProcess: ("落ちた", "crashed"),
-    .closedAgentsOriginAgent: ("終了した", "ended"),
-    .closedAgentsOriginControlAPI: ("外部から閉じた", "closed via API"),
-    .closedAgentsOriginUnresolved: ("resume できなかった", "could not resume"),
   ]
 }

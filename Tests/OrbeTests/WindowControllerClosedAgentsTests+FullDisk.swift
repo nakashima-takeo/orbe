@@ -54,7 +54,7 @@ extension WindowControllerClosedAgentsTests {
       XCTAssertNil(try XCTUnwrap(written(id, by: wc)).closure, "前提: 書けていない")
       wc.showClosedAgentsPalette()
       XCTAssertEqual(
-        wc.model.closedAgentsPalette?.items.map(\.anchorKey), ["harness:\(id.uuidString)"])
+        wc.model.closedAgentsPalette?.rows.map(\.item.anchorKey), ["harness:\(id.uuidString)"])
     }
     finish(wc)
 
@@ -89,7 +89,7 @@ extension WindowControllerClosedAgentsTests {
   private func restore(_ id: UUID, in wc: WindowController) throws -> WorkspaceTab {
     wc.showClosedAgentsPalette()
     let palette = try XCTUnwrap(wc.model.closedAgentsPalette)
-    XCTAssertEqual(palette.items.map(\.anchorKey), ["harness:\(id.uuidString)"])
+    XCTAssertEqual(palette.rows.map(\.item.anchorKey), ["harness:\(id.uuidString)"])
     palette.activate()
     let tab = try XCTUnwrap(wc.current.tabs.first { $0.harnessBody?.conversationId == id })
     pumpMain(until: { (try? hub(of: tab)) != nil }, "会話が開かない")

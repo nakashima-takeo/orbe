@@ -174,9 +174,13 @@ extension HarnessInquiryDockTests {
     }
     XCTAssertNil(supplementaryTitle(title: "swift test", command: "swift test"))
     let multiline = "swift build &&\n\tswift test"
-    XCTAssertEqual(
-      supplementaryTitle(title: multiline, command: multiline),
-      "swift build &&\\u{000A}\\u{0009}swift test", "続きの行があることを、題名で示す")
+    XCTAssertNil(supplementaryTitle(title: multiline, command: multiline))
+    for blank in ["", "  "] {
+      let spaced = "ls\n\(blank)\nswift test"
+      XCTAssertEqual(
+        supplementaryTitle(title: spaced, command: spaced),
+        "ls\\u{000A}\(blank)\\u{000A}swift test", "空行の先に続きがあることを、題名で示す")
+    }
     let long = String(repeating: "x", count: 600)
     XCTAssertEqual(
       supplementaryTitle(title: long, command: long), String(repeating: "x", count: 499) + "…")
