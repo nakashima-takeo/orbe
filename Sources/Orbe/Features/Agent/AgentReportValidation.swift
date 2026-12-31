@@ -13,6 +13,7 @@ extension AgentHookReport {
     report.message = message?.text
     report.messageSource = message?.source
     report.reason = reason.flatMap(AgentReportText.sanitized)
+    report.completion?.message = completion?.message.flatMap(AgentReportText.sanitized)
     return report
   }
 }
@@ -42,7 +43,15 @@ extension AgentReport {
     return AgentReport(
       state: state, message: message?.validated,
       stateChangedAt: Self.time(stateChangedAt, receivedAt: receivedAt),
-      notified: validatedNotified(of: command, receivedAt: receivedAt))
+      notified: validatedNotified(of: command, receivedAt: receivedAt),
+      ending: validatedEnding(of: command))
+  }
+
+  private func validatedEnding(of command: String) -> Ending? {
+    guard isRunning, AgentCatalog.profile(command)?.programStatus.decides == .hookGaps,
+      case .reported(let message)? = ending
+    else { return nil }
+    return .reported(message?.validated)
   }
 
   private func validatedNotified(of command: String, receivedAt: Date) -> Notified {
@@ -51,7 +60,7 @@ extension AgentReport {
     case .wait: return state == "waiting" ? .wait : .nothing
     case .waitEnded(let end): return .waitEnded(at: Self.time(end, receivedAt: receivedAt))
     case .state(let turn):
-      // 待ちだけを通知が決める CLI に残すと、hook の報告が状態を動かせなくなる。
+      // hook では分からないことだけを通知が決める CLI に残すと、hook の報告が状態を動かせなくなる。
       guard AgentCatalog.profile(command)?.programStatus.decides == .state else { return .nothing }
       return .state(turn.validated(receivedAt: receivedAt))
     }

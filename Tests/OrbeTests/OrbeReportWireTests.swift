@@ -133,6 +133,8 @@ final class OrbeReportWireTests: OrbeTestCase {
 
     XCTAssertEqual(report["state"] as? String, "working", "走っている裏タスクがあれば done は working")
     XCTAssertNil(report["message"], "working は文言を持たない（done 用の文言は載せない）")
+    XCTAssertEqual(
+      report["completion"] as? [String: String], ["message": "完了"], "応答の終わりと応答文は、状態とは別に載せる")
   }
 
   func testSubagentPayloadNeverConnects() {
