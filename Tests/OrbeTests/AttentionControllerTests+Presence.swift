@@ -147,10 +147,13 @@ extension AttentionControllerTests {
     pumpMain(until: { watched == [true] }, "入力が続いているのに、離席とみなした")
     user.pass(60)
     pumpMain(until: { watched == [true, false] }, "離席に気づかない")
+    user.reading.secondsSinceInput = 0
+    user.pass(UserPresence.awayDelay)
+    pumpMain(until: { watched == [true, false, false] }, "戻った後、もう一度席を離れたことに気づかない")
 
     user.reading.secondsSinceInput = 0
     setReportedState(shown, "working")
-    pumpMain(until: { watched.count == 3 }, "前提")
+    pumpMain(until: { watched.count == 4 }, "前提")
     XCTAssertEqual(user.clock.scheduled.count, 0, "知らせるものが無い間は、離席を待たない")
   }
 }

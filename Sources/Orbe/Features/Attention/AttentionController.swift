@@ -113,13 +113,14 @@ final class AttentionController {
       cancelAwayCheck = nil
       return
     }
+    guard cancelAwayCheck == nil else { return }
     let remaining = UserPresence.awayDelay - presence.read().secondsSinceInput
-    guard cancelAwayCheck == nil, remaining > 0 else { return }
+    let delay = remaining > 0 ? remaining : UserPresence.awayDelay
     let check = { [weak self] in
       self?.cancelAwayCheck = nil
       self?.presenceDidChange()
     }
-    cancelAwayCheck = presence.clock.schedule(presence.clock.now() + remaining, .main, check)
+    cancelAwayCheck = presence.clock.schedule(presence.clock.now() + delay, .main, check)
   }
 
   private var visibleTabNeedsAttention: Bool {
