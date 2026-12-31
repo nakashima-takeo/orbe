@@ -79,6 +79,7 @@ extension AttentionControllerTests {
       ("別のタブを選ぶ", { session.select(.tab(second)) }),
       ("エディターを開く", { session.setShowsEditor(true) }),
       ("workspace を替える", { session.switchWorkspace(to: back) }),
+      ("workspace を作る", { session.createWorkspace(name: "new", rootPath: "/tmp") }),
       ("ほかのアプリへ移る", { attention.screenDidChange(ScreenVisibility()) }),
     ]
     for (name, leave) in leaving {

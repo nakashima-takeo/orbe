@@ -29,7 +29,6 @@ extension SessionController {
   ) {
     let switches = index != activeWorkspace
     let changes = switches || store.screen.selection(of: current) != selection
-    attention.markVisibleTabRead()
     guard store.recordSelection(selection, inWorkspaceAt: index, inEditor: inEditor) else { return }
     selectionDidChange(isRepeat: !changes)
     if switches { notify(.activeWorkspaceChanged) }
@@ -37,7 +36,6 @@ extension SessionController {
   }
 
   func setShowsEditor(_ shows: Bool) {
-    attention.markVisibleTabRead()
     store.setShowsEditor(shows)
     selectionDidChange(isRepeat: true)
   }

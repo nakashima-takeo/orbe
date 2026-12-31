@@ -10,7 +10,6 @@ extension SessionController {
   }
 
   func switchWorkspace(to index: Int) {
-    attention.markVisibleTabRead()
     guard store.setActiveWorkspace(index) else { return }
     activateCurrent()
     scheduleSave()
@@ -26,7 +25,6 @@ extension SessionController {
   func createWorkspace(name: String, rootPath: String, openedByJob: Bool = false) -> UUID? {
     let trimmed = name.trimmingCharacters(in: .whitespaces)
     guard !trimmed.isEmpty else { return nil }
-    attention.markVisibleTabRead()
     store.createWorkspace(name: trimmed, rootPath: rootPath)
     openTab(workspaceIndex: activeWorkspace, cwd: current.rootPath, openedByJob: openedByJob)
     notify(.activeWorkspaceChanged)

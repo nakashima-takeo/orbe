@@ -28,6 +28,7 @@ final class AttentionController {
   private let presence: UserPresence
   private var presenceObservations: [NSObjectProtocol] = []
   private var cancelAwayCheck: (() -> Void)?
+  private weak var lastVisibleTab: WorkspaceTab?
   private(set) var visibility = ScreenVisibility()
   var missedNotices: [JobNotice] = [] {
     didSet { if missedNotices != oldValue { onUpdate?() } }
@@ -63,28 +64,34 @@ final class AttentionController {
   }
 
   func screenDidChange(_ visibility: ScreenVisibility) {
-    markVisibleTabRead()
-    let previous = visibleTab
+    let previous = lastVisibleTab
     self.visibility = visibility
-    markVisibleTabRead()
+    markSeenTabsRead()
     if visibleTab !== previous { setNeedsRefresh() }
   }
 
-  func markVisibleTabRead() {
-    guard let tab = visibleTab, let status = tab.agentStatus, status.state == "done" else { return }
+  private func markSeenTabsRead() {
+    let (left, shown) = (lastVisibleTab, visibleTab)
+    lastVisibleTab = shown
+    if let left, left !== shown, store.workspaceIndex(of: left) != nil { markRead(left) }
+    shown.map(markRead)
+  }
+
+  private func markRead(_ tab: WorkspaceTab) {
+    guard let status = tab.agentStatus, status.state == "done" else { return }
     let reading = presence.read()
     guard reading.canSeeScreen, reading.lastOperation >= status.stateChangedAt else { return }
     tab.consumeDoneState()
   }
 
   private func presenceDidChange() {
-    markVisibleTabRead()
+    markSeenTabsRead()
     setNeedsRefresh()
   }
 
   func receive(_ change: SessionChange) {
     switch change {
-    case .selectionChanged, .tab(.agentChanged, _): markVisibleTabRead()
+    case .selectionChanged, .tab(.agentChanged, _): markSeenTabsRead()
     case .tab(.needsAttention, let tab): notification(for: tab).map(deliver)
     default: break
     }
