@@ -44,7 +44,7 @@ updated: 2027-01-01
 - **コマンド実行**: `shell` は `/bin/bash` + `pipefail`・stdin 空。環境変数は Orbe・子 PATH・`ORBE_SOCK`（[notify](../agent/notify.md)）・定義 `env`・`ORBE_JOB_*`（`ORBE_TAB` 自動非付与、`ORBE_JOB_WORKSPACE` の `fromJob`/WS 補完は接続先一致時のみ有効、開いたタブは右端 → [chrome](../chrome/chrome.md)・[cli](../control/cli.md)）の順で重ねる。
 - **出力と回収**: `ORBE_JOB_OUTPUT`（無ければ stdout 全体）の JSON を `json` とする。stdout/stderr は各 256 KB 末尾保持で保存値と後続渡し値を一致させ、終了時はプロセスグループ単位で回収。`retry` は起動不能・出力 JSON 不正を除く実行失敗のみ対象。
 - **エージェント実行**: タブなしで [harness](../agent/harness.md) 会話を実行し、最後のツール使用または進行中ターンへの割り込み以降の最終発言を `output`（全体 JSON は `json`）とする。`cli` 省略時は優先順・指定時は固定。未信頼フォルダは即失敗し先頭 `/` は境界タグ保護。`continueFrom` は先行会話引継（承認のみ新値）、確認待ち時は `notify` によらず裏タブで、または[登録したデバイス](../control/requests.md)から応答可。
-- **起動先の確認** ではジョブの workspace で解決した `agy` と実行先が一致する利用枠を使う。明示した `effort` は [`Agent` と同じ規則](../agent/harness.md#effortフォールバックアダプタ管理)で事前確認し、接続時に指定値を適用できた場合だけ実行する。候補の再取得時間も `timeoutSeconds` に含める。
+- **起動先の確認** ではジョブの workspace で解決した `agy` と実行先が一致する利用枠を使う。明示したモデルの候補を同じ実行先で確認できていない場合は、起動前にその実行先に問い合わせる。明示した `effort` は [`Agent` と同じ規則](../agent/harness.md#effortフォールバックアダプタ管理)で事前確認し、接続時に指定値を適用できた場合だけ実行する。候補の再取得時間も `timeoutSeconds` に含める。
 
 ## 停止・回収・保存不可
 
