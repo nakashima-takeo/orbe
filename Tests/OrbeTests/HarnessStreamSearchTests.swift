@@ -89,6 +89,23 @@ final class HarnessStreamSearchTests: OrbeTestCase {
     XCTAssertNil(text.marked(HarnessSearchHighlight(needle: "cargo", currentOrdinal: nil)))
   }
 
+  func testCurrentMatchColorsTheEntireGraphemeSharedByTwoMatches() throws {
+    let string = "e\u{0301}\u{0301}"
+    let accent = "\u{0301}"
+    XCTAssertEqual(
+      HarnessStreamSearchIndex.ranges(of: accent, in: string),
+      [NSRange(location: 1, length: 1), NSRange(location: 2, length: 1)])
+    let text = HarnessSearchableText(string: string)
+    for ordinal in 0...1 {
+      let marked = try XCTUnwrap(
+        text.marked(HarnessSearchHighlight(needle: accent, currentOrdinal: ordinal)))
+      XCTAssertEqual(marked.runs.count, 1)
+      XCTAssertEqual(
+        marked.swiftUI.backgroundColor, Color(nsColor: Theme.Color.editorFindMatchCurrent))
+      XCTAssertEqual(marked.swiftUI.foregroundColor, Color.theme.textPrimary)
+    }
+  }
+
   func testTypingKeepsPositionAndReturnRevealsHiddenMatchesInOrder() throws {
     let stage = try makeLongStage()
     stage.scrollToBottom()

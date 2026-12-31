@@ -138,8 +138,7 @@ private func harnessRead(
   var rest = args
   let workspace = takeWorkspaceToken(&rest)
   let dir = takeOption(&rest, "--dir", requires: "an <absPath>")
-  if hasHelp(rest) { usageExit(harnessUsage, 0) }
-  rejectLeftovers(rest, positionals: 0)
+  finishArgs(rest, positionals: 0, help: harnessUsage)
   if let dir { requireAbsolutePath(dir, "--dir") }
   var params: [String: Any] = [:]
   if let workspace { params["workspaceId"] = resolveWorkspaceId(workspace) }
@@ -150,8 +149,7 @@ private func harnessRead(
 private func harnessPluginSet(_ args: [String], action: String, enabled: Any) -> Never {
   var rest = args
   let workspace = takeWorkspaceToken(&rest)
-  if hasHelp(rest) { usageExit(harnessUsage, 0) }
-  rejectLeftovers(rest, positionals: 1)
+  finishArgs(rest, positionals: 1, help: harnessUsage)
   guard let plugin = rest.first else { usageDie("harness plugin \(action) requires <plugin>") }
   var params = harnessScopeParams(workspace)
   params["plugin"] = plugin
@@ -162,16 +160,14 @@ private func harnessPluginSet(_ args: [String], action: String, enabled: Any) ->
 }
 
 private func harnessPriorityList(_ args: [String]) -> Never {
-  if hasHelp(args) { usageExit(harnessUsage, 0) }
-  rejectLeftovers(args, positionals: 0)
+  finishArgs(args, positionals: 0, help: harnessUsage)
   harnessRespond(callOrExit("harness_priority_list", [:]), printHarnessPriorityList)
 }
 
 private func harnessPrioritySet(_ args: [String]) -> Never {
   var rest = args
   let source = takeDocumentSource(&rest)
-  if hasHelp(rest) { usageExit(harnessUsage, 0) }
-  rejectLeftovers(rest, positionals: rest.count)
+  finishArgs(rest, positionals: rest.count, help: harnessUsage)
   let chain: Any
   switch (rest.isEmpty, source.file != nil || source.useStdin) {
   case (false, false): chain = rest.map(harnessCandidate)
@@ -203,8 +199,7 @@ private func harnessPriorityNote(_ args: [String]) -> Never {
   let text = takeOption(&rest, "--text", requires: "a value (use --stdin for text starting with -)")
   let useStdin = takeFlag(&rest, "--stdin")
   let clears = takeFlag(&rest, "--clear")
-  if hasHelp(rest) { usageExit(harnessUsage, 0) }
-  rejectLeftovers(rest, positionals: 1)
+  finishArgs(rest, positionals: 1, help: harnessUsage)
   guard let token = rest.first else { usageDie("harness priority note requires <cli>:<model>") }
   guard [text != nil, useStdin, clears].count(where: \.self) == 1 else {
     usageDie("pass exactly one of --text / --stdin / --clear")
@@ -227,24 +222,21 @@ private func readSingleLineStdin() -> String {
 }
 
 private func harnessPriorityUnset(_ args: [String]) -> Never {
-  if hasHelp(args) { usageExit(harnessUsage, 0) }
-  rejectLeftovers(args, positionals: 0)
+  finishArgs(args, positionals: 0, help: harnessUsage)
   harnessRespond(callOrExit("harness_priority_set", ["chain": NSNull()])) { _ in
     print("unset: priority")
   }
 }
 
 private func harnessTrustList(_ args: [String]) -> Never {
-  if hasHelp(args) { usageExit(harnessUsage, 0) }
-  rejectLeftovers(args, positionals: 0)
+  finishArgs(args, positionals: 0, help: harnessUsage)
   harnessRespond(callOrExit("harness_trust_list", [:]), printHarnessTrustList)
 }
 
 private func harnessTrustRevoke(_ args: [String]) -> Never {
   var rest = args
   let kind = takeOption(&rest, "--kind", requires: "git or directory")
-  if hasHelp(rest) { usageExit(harnessUsage, 0) }
-  rejectLeftovers(rest, positionals: 1)
+  finishArgs(rest, positionals: 1, help: harnessUsage)
   guard let path = rest.first else { usageDie("harness trust revoke requires <absPath>") }
   requireAbsolutePath(path, "harness trust revoke")
   var params: [String: Any] = ["path": path]

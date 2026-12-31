@@ -6,6 +6,15 @@ struct HarnessSearchHighlight: Equatable {
   let currentOrdinal: Int?
 }
 
+private extension NSString {
+  func searchDisplayRange(for match: NSRange) -> NSRange? {
+    guard match.location >= 0, match.length > 0, match.location <= length - match.length else {
+      return nil
+    }
+    return rangeOfComposedCharacterSequences(for: match)
+  }
+}
+
 @MainActor
 protocol HarnessSearchTextLocating: NSView {
   var searchFragment: HarnessSearchFragmentID? { get }
@@ -56,23 +65,18 @@ struct HarnessSearchHighlightReader<Content: View>: View {
 
 struct HarnessSearchableText: View {
   let string: String
-  var plain: Text?
-  var styled: (() -> AttributedString)?
 
   @Environment(\.harnessSearchScope) private var scope
 
   var body: some View {
     HarnessSearchHighlightReader { highlight in
       let isUnfolded = scope.map { $0.model.unfoldedFragment == $0.fragment } ?? false
-      (highlight.flatMap(marked).map { Text($0) } ?? plain ?? Text(verbatim: string))
+      (highlight.flatMap(marked).map { Text($0) } ?? Text(verbatim: string))
         .background {
           if let scope, scope.model.isPresented {
-            HarnessSearchTextLocator(
-              fragment: scope.fragment, string: string,
-              styled: styled ?? { AttributedString(string) }
-            )
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+            HarnessSearchTextLocator(fragment: scope.fragment, string: string)
+              .allowsHitTesting(false)
+              .accessibilityHidden(true)
           }
         }
         .transformEnvironment(\.lineLimit) { if isUnfolded { $0 = nil } }
@@ -82,24 +86,20 @@ struct HarnessSearchableText: View {
   func marked(_ highlight: HarnessSearchHighlight) -> AttributedString? {
     let ranges = HarnessStreamSearchIndex.ranges(of: highlight.needle, in: string)
     guard !ranges.isEmpty else { return nil }
-    var text = styled?() ?? AttributedString(string)
-    var source = string.startIndex
-    var target = text.startIndex
-    func advance(to utf16Offset: Int) {
-      let next = String.Index(utf16Offset: utf16Offset, in: string)
-      target = text.index(target, offsetByCharacters: string.distance(from: source, to: next))
-      source = next
-    }
+    let source = string as NSString
+    var text = AttributedString(string)
+    var current: NSRange?
     for (ordinal, range) in ranges.enumerated() {
-      advance(to: range.location)
-      let start = target
-      advance(to: NSMaxRange(range))
-      let isCurrent = ordinal == highlight.currentOrdinal
-      text[start..<target].backgroundColor = Color(
-        nsColor: isCurrent ? Theme.Color.editorFindMatchCurrent : Theme.Color.editorFindMatch)
-      if isCurrent {
-        text[start..<target].foregroundColor = Color.theme.textPrimary
+      guard let display = source.searchDisplayRange(for: range) else { continue }
+      if ordinal == highlight.currentOrdinal {
+        current = display
+      } else if let match = Range(display, in: text) {
+        text[match].backgroundColor = Color(nsColor: Theme.Color.editorFindMatch)
       }
+    }
+    if let current, let match = Range(current, in: text) {
+      text[match].backgroundColor = Color(nsColor: Theme.Color.editorFindMatchCurrent)
+      text[match].foregroundColor = Color.theme.textPrimary
     }
     return text
   }
@@ -108,7 +108,6 @@ struct HarnessSearchableText: View {
 private struct HarnessSearchTextLocator: NSViewRepresentable {
   let fragment: HarnessSearchFragmentID
   let string: String
-  let styled: () -> AttributedString
 
   func makeNSView(context: Context) -> LocatorView {
     LocatorView(content: self, environment: context.environment)
@@ -138,34 +137,31 @@ private struct HarnessSearchTextLocator: NSViewRepresentable {
     var searchFragment: HarnessSearchFragmentID? { content.fragment }
     var searchString: String { content.string }
 
+    private func displayRange(for range: NSRange) -> Range<String.Index>? {
+      let text = content.string
+      guard let display = (text as NSString).searchDisplayRange(for: range) else { return nil }
+      return Range(display, in: text)
+    }
+
     func searchMatchRect(for range: NSRange) -> NSRect? {
-      guard bounds.width > 0, NSMaxRange(range) <= content.string.utf16.count else { return nil }
-      let text = content.styled()
-      let end = index(at: NSMaxRange(range), in: text)
+      guard bounds.width > 0, let match = displayRange(for: range) else { return nil }
+      let head = AttributedString(content.string[..<match.upperBound])
       let line = size(of: AttributedString(" "), width: bounds.width)
-      let bottom = min(
-        size(of: AttributedString(text[..<end]), width: bounds.width).height, bounds.maxY)
+      let bottom = min(size(of: head, width: bounds.width).height, bounds.maxY)
       return NSRect(
         x: bounds.minX, y: bottom - line.height, width: line.width, height: line.height * 2)
     }
 
     func isSearchMatchTruncated(_ range: NSRange) -> Bool {
-      guard bounds.width > 0, NSMaxRange(range) <= content.string.utf16.count else { return false }
-      let text = content.styled()
-      guard !fits(text, width: bounds.width) else { return false }
+      let text = content.string
+      guard bounds.width > 0, let match = displayRange(for: range),
+        !fits(AttributedString(text), width: bounds.width)
+      else { return false }
       let ellipsis = AttributedString("…")
-      let head = AttributedString(text[..<index(at: NSMaxRange(range), in: text)]) + ellipsis
+      let head = AttributedString(text[..<match.upperBound]) + ellipsis
       guard environment.truncationMode == .middle else { return !fits(head, width: bounds.width) }
-      let tail = ellipsis + text[index(at: range.location, in: text)...]
+      let tail = ellipsis + AttributedString(text[match.lowerBound...])
       return !fits(head, width: bounds.width / 2) && !fits(tail, width: bounds.width / 2)
-    }
-
-    private func index(at utf16Offset: Int, in text: AttributedString) -> AttributedString.Index {
-      let string = content.string
-      return text.index(
-        text.startIndex,
-        offsetByCharacters: string.distance(
-          from: string.startIndex, to: String.Index(utf16Offset: utf16Offset, in: string)))
     }
 
     private func fits(_ text: AttributedString, width: CGFloat) -> Bool {

@@ -78,34 +78,18 @@ let agentUsage = """
   """
 
 func runAgent(_ args: [String]) -> Never {
-  let rest = Array(args.dropFirst())
-  switch args.first {
-  case "list": agentList(rest)
-  case "spawn": agentSpawn(rest)
-  case "resume": agentResume(rest)
-  case "prompt": agentPrompt(rest)
-  case nil:
-    print(agentUsage)
-    exit(2)
-  case .some(let other):
-    if hasHelp([other]) {
-      print(agentUsage)
-      exit(0)
-    }
-    usageDie("unknown agent command: \(other)")
-  }
+  commandGroup(
+    args, "agent",
+    ["list": agentList, "spawn": agentSpawn, "resume": agentResume, "prompt": agentPrompt],
+    agentUsage)
 }
 
 private func agentList(_ rest: [String]) -> Never {
-  if hasHelp(rest) {
-    print(agentUsage)
-    exit(0)
-  }
   var args = rest
-  let workspaceId = takeWorkspaceId(&args)
-  rejectLeftovers(args, positionals: 0)
+  let workspace = takeWorkspaceToken(&args)
+  finishArgs(args, positionals: 0, help: agentUsage)
   var params: [String: Any] = [:]
-  if let workspaceId { params["workspaceId"] = workspaceId }
+  if let id = workspace.map(resolveWorkspaceId) { params["workspaceId"] = id }
   let result = callOrExit("list_agents", params)
   if wantJSON {
     printJSON(result)
@@ -128,18 +112,14 @@ private func agentSpawn(_ rest: [String]) -> Never {
   var args = rest
   let text = takeOption(&args, "--text", requires: "a value (use --stdin for text starting with -)")
   let useStdin = takeFlag(&args, "--stdin")
-  if hasHelp(args) {
-    print(agentUsage)
-    exit(0)
-  }
-  if text != nil && useStdin { usageDie("pass only one of --text / --stdin") }
   let dir = takeDirectory(&args)
-  let workspaceId = takeWorkspaceId(&args)
+  let workspace = takeWorkspaceToken(&args)
   let timeoutMs = takeIntOption(&args, "--timeout-ms", requires: "a positive <milliseconds>")
-  rejectLeftovers(args, positionals: 1)
+  finishArgs(args, positionals: 1, help: agentUsage)
+  if text != nil && useStdin { usageDie("pass only one of --text / --stdin") }
   var params: [String: Any] = [:]
   if let agent = args.first { params["command"] = agent }
-  if let workspaceId { params["workspaceId"] = workspaceId }
+  if let id = workspace.map(resolveWorkspaceId) { params["workspaceId"] = id }
   if let dir { params["cwd"] = dir }
   if let prompt = text ?? (useStdin ? readStdinText() : nil) { params["prompt"] = prompt }
   if let timeoutMs { params["timeoutMs"] = timeoutMs }
@@ -147,18 +127,14 @@ private func agentSpawn(_ rest: [String]) -> Never {
 }
 
 private func agentResume(_ rest: [String]) -> Never {
-  if hasHelp(rest) {
-    print(agentUsage)
-    exit(0)
-  }
   var args = rest
   let dir = takeDirectory(&args)
-  let workspaceId = takeWorkspaceId(&args)
+  let workspace = takeWorkspaceToken(&args)
   let timeoutMs = takeIntOption(&args, "--timeout-ms", requires: "a positive <milliseconds>")
-  rejectLeftovers(args, positionals: 2)
+  finishArgs(args, positionals: 2, help: agentUsage)
   guard args.count == 2 else { usageDie("agent resume requires <agent> and <session-id>") }
   var params: [String: Any] = ["command": args[0], "sessionId": args[1]]
-  if let workspaceId { params["workspaceId"] = workspaceId }
+  if let id = workspace.map(resolveWorkspaceId) { params["workspaceId"] = id }
   if let dir { params["cwd"] = dir }
   if let timeoutMs { params["timeoutMs"] = timeoutMs }
   report(callOrExit("resume_agent", params), verb: "resumed")
@@ -188,12 +164,8 @@ private func agentPrompt(_ rest: [String]) -> Never {
   let text = takeOption(&args, "--text", requires: "a value (use --stdin for text starting with -)")
   let useStdin = takeFlag(&args, "--stdin")
   let timeoutMs = takeIntOption(&args, "--timeout-ms", requires: "a positive <milliseconds>")
-  if hasHelp(args) {
-    print(agentUsage)
-    exit(0)
-  }
+  finishArgs(args, positionals: 1, help: agentUsage)
   requireTextSource(text: text, useStdin: useStdin, verb: "agent prompt")
-  rejectLeftovers(args, positionals: 1)
   guard let arg = args.first, let tab = Int(arg) else {
     usageDie("agent prompt requires a <tab> id")
   }
