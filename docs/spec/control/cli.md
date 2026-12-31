@@ -50,7 +50,7 @@ updated: 2026-12-31
 
 `spawn` も `resume` も、対象 workspace にカスタム起動コマンドが設定されていればそれを `/bin/sh -c` で実行し、未設定なら解決済みの絶対パスを起動する。`resume` はエージェント自身の再開コマンドの形で、起床の時点で所属 workspace の実効カスタム起動コマンドまたは注入 PATH から解決する（永続復元の resume と同じ形）。どちらも既定で「準備できた」（起動後の最初の `idle` 報告）まで待つ——待つのは起動時の `idle` を hook で報告する agent（claude）だけで、codex / agy は準備できたことを待てないので、即返る。人間向け出力は準備できたときだけ行末に ` ready (session <id>)` を添え、`--json` は `ready` / `agentSessionId` / `timedOut` で区別できる（[api](api.md)）。既定 timeout は 30 秒で、時間切れは exit 124 だがタブは開いている（`--json` は tabId を含む result を stdout に出し、人間向けは spawned 行を stdout・`timed out` を stderr に書く）。
 
-`prompt` は「入力欄が空いている状態にだけ届く」動詞で、対象が `working` / `waiting` なら何も送らずエラー（exit 1）——`waiting` へのテキスト送信は承認の確定になるため。waiting への応答は `tab key` で行う。既定 timeout は 1 時間。人間向け stdout は**答えの文言だけ**（`done` なら最終応答。失敗したターンなら失敗の文言。`waiting` なら質問文か、何の承認かを示す文言。無ければ空）で、`answer=$(orb agent prompt …)` の形で受けられる。止まった状態は終了コードで伝える（下記）。`waiting` で返った後の最終応答は、`spawn` と同じ `orb wait` で待つ。`--after` には、`agent prompt --json` か、答えを送った `tab key --json` の応答の `seq` を渡す（[api の手順](api.md#エージェントのターンの終わりを待つ手順)）。
+`prompt` は「入力欄が空いている状態にだけ届く」動詞で、対象が `working` / `waiting` なら何も送らずエラー（exit 1）——`waiting` へのテキスト送信は承認の確定になるため。waiting への応答は `tab key` で行う。エージェントが終了か一時停止でシェルのプロンプトに戻ったタブにも、何も送らずエラー（exit 1）——テキストがシェルのコマンドとして動くため（見分けられない場合は [api](api.md#ツール)）。既定 timeout は 1 時間。人間向け stdout は**答えの文言だけ**（`done` なら最終応答。失敗したターンなら失敗の文言。`waiting` なら質問文か、何の承認かを示す文言。無ければ空）で、`answer=$(orb agent prompt …)` の形で受けられる。止まった状態は終了コードで伝える（下記）。`waiting` で返った後の最終応答は、`spawn` と同じ `orb wait` で待つ。`--after` には、`agent prompt --json` か、答えを送った `tab key --json` の応答の `seq` を渡す（[api の手順](api.md#エージェントのターンの終わりを待つ手順)）。
 
 ### session（閉じたエージェントセッションの記録と復元）
 

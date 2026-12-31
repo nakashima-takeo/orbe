@@ -47,11 +47,13 @@ updated: 2026-12-31
 | `message` | 質問か承認の内容（`waiting`）、または最後の応答（`done`）。ターンが失敗したときと、ハーネスの会話が膠着したときの `done` では、それを知らせる文言。長い文は途中で切る（最後の応答の全文は、[`read_conversation`](../agent/last-exchange.md) で読む）。ほかの状態では省く |
 | `dormant` | [休眠中](../platform/workspace.md)か。休眠中のタブも一覧に出し、一覧に出しても起こさない。[ジョブの実行が使っている会話](../agent/harness.md#ジョブの会話のタブ)のタブは、まだ起こしていなくても `false` |
 | `heldByJob` | タブが、[ジョブが動かしている会話](../agent/harness.md#ジョブの会話のタブ)につながっているか。実行の途中でも、ステップとステップの間と、タブをまだ起こしていない間は `false` |
+| `acceptsInstruction` | [登録したデバイスから次の指示を送れる](remote.md#指示の送信)か。端末のタブでは、休眠中のエージェントか、`idle`・`done` で[シェルに戻った時刻](../agent/notify.md#シェルに戻った時刻)を持たないとき。ハーネスのタブでは、ジョブの実行が会話を使っておらず、休眠中か、接続に失敗したままか、接続していて `idle`・`done` のとき |
 
 - 含むタブは `list_tabs` と同じ。Home の[固定のタブ](../chrome/home.md#固定のタブ)は、会話を始めるまでは入力欄でしかないので含まない。
 - `message` を省く条件は、[Attention](../palette/attention.md) の一覧と同じ。文言は、Orbe の表示言語で渡す。
 - 休眠中の会話の `agent` は、保存した会話から読む。
 - 端末のタブの `agent` は、codex・agy の場合、終了か一時停止でシェルに戻った後も残る（→ [codex・agy の状態](../agent/notify.md#codexagy-の状態)）。このとき `agentState` は省く。`agent` があることは、エージェントが動いていることを表さない。
+- 端末のタブで、`agentState` が `idle` か `done` なのに `acceptsInstruction` が `false` なら、claude のコマンドが終わったか一時停止して、シェルに戻った後である。`fg` で戻していても、claude が次に状態を知らせるまでは `false` のまま。
 
 ### 件数と未読
 
