@@ -173,6 +173,9 @@ final class ClaudeRequestDeliveryTests: OrbeTestCase {
     XCTAssertEqual(try decision(from: hook)?["behavior"] as? String, "allow")
     XCTAssertEqual(try rows(), [], "claude の通知を待たずに、一覧から消える")
     XCTAssertEqual(try choose("allow_once", for: id), .accepted, "送り直し")
+    XCTAssertEqual(
+      try terminal().instructionRefusal, .busy(state: "waiting"),
+      "claude が答えを受け取る前に、次の指示を入力しない")
     XCTAssertEqual(try choose("reject", for: id), .alreadyAnswered)
 
     try notice(.working)
