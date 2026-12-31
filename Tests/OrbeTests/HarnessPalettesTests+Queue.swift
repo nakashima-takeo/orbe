@@ -58,6 +58,36 @@ extension HarnessPalettesTests {
     XCTAssertEqual(wc.model.overlay, .none, "送ると閉じる")
   }
 
+  func testComposingTextNeitherSendsQueuedInputNorOpensList() throws {
+    let env = try makeLivePaletteWindow(
+      "ws-queue-ime", launcher: Support.fakeLauncher(defaultArgs: ["--steering"]))
+    let (wc, window, stream, hub) = (env.wc, env.window, env.stream, env.hub)
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.session.finalizeHarnessForTermination()
+    }
+    pumpMain(until: { stream.focusCoordinator.composerTextView != nil }, "入力欄がマウントされる")
+    let composer = try XCTUnwrap(stream.focusCoordinator.composerTextView)
+    window.makeFirstResponder(composer)
+    Support.startSteerableTurn("!hang", in: hub)
+    hub.submitHuman("一")
+    hub.submitHuman("二")
+    XCTAssertTrue(stream.sendsQueuedInputByReturn, "変換していなければ Enter で送れる")
+    let pressWhileComposing = { (key: NSEvent.SpecialKey) in
+      composer.setMarkedText(
+        "へんかん", selectedRange: NSRange(location: 4, length: 0),
+        replacementRange: NSRange(location: NSNotFound, length: 0))
+      XCTAssertTrue(composer.hasMarkedText())
+      self.send(0, String(UnicodeScalar(key.rawValue)!), to: window)
+    }
+
+    pressWhileComposing(.rightArrow)
+    XCTAssertEqual(wc.model.overlay, .none, "変換中の → は一覧を開かない")
+    pressWhileComposing(.carriageReturn)
+    XCTAssertEqual(
+      hub.queuedHumanInputs.prefix(2).map(\.isSendNowTarget), [true, true], "変換中の Enter は予約を送らない")
+  }
+
   func testQueueListKeepsSelectedInputWhileQueueShrinks() throws {
     let inputs = ["一", "二", "三", "四"].map { HarnessQueuedInput($0) }
     let stream = DesignSceneFixtures.harnessQueueModel(inputs)
