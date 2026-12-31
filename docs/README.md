@@ -53,14 +53,14 @@ Orbe は作業場所の準備・エージェントの起動・状態確認をま
 **palette/ — オーバーレイ型 UI**
 
 - [worktree](spec/palette/worktree.md) — worktree・ブランチ・Issue・PR 選択と掃除（⌘⇧X）
-- [workspace](spec/palette/workspace.md) — 共有パレット規律・workspace 切替/作成（⌘⇧S）・Attention（⌘⌘）・閉じたエージェント（⌘⇧T）
+- [workspace](spec/palette/workspace.md) — 共有パレット規律・workspace 切替/作成（⌘⇧S）・Attention（⌘⌘）・閉じた会話（⌘⇧T）
 - [settings](spec/palette/settings.md) — 設定パレット（⌘,）
 - [completion](spec/palette/completion.md) — コマンド補完ドロップダウン
 
 **agent/ — エージェント**
 
 - [launch](spec/agent/launch.md) — CLI 検出と起動（⌘⇧A / ⌘⇧C）
-- [notify](spec/agent/notify.md) — エージェント状態報告・ローカル会話名解決・通知音
+- [notify](spec/agent/notify.md) — エージェント状態報告・ローカル記録からの会話名と送った文の解決・通知音
 - [last-exchange](spec/agent/last-exchange.md) — 会話ごとの直前の指示と最後の応答の全文保持（`read_conversation`）
 - [plugin-package](spec/agent/plugin-package.md) — 配布プラグインパッケージ
 - [harness](spec/agent/harness.md) — ACP v1 ハーネス実行層・マルチエージェント・拡張カタログと信頼制御

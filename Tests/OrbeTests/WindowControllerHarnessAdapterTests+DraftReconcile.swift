@@ -40,17 +40,19 @@ extension WindowControllerHarnessAdapterTests {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.session.finalizeHarnessForTermination()
     }
-    let launch = { (input: String, selects: Bool) throws -> HarnessTabBody in
+    func launch(
+      _ input: String, _ selection: SessionController.NewTabSelection
+    ) throws -> HarnessTabBody {
       let opened = try XCTUnwrap(
         wc.session.launchHarnessTab(
-          workspaceIndex: 0, cwd: self.repo.root, firstInput: input, selects: selects))
+          workspaceIndex: 0, cwd: repo.root, firstInput: input, selection: selection))
       let body = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId)?.harnessBody)
-      self.waitForAdapterSetupRequired(body: body, kind: .codex, "前提: codex の設定エラーで失敗する")
+      waitForAdapterSetupRequired(body: body, kind: .codex, "前提: codex の設定エラーで失敗する")
       XCTAssertNil(body.draftConfig?.kind, "前提: CLI を選んでいない")
       return body
     }
-    let background = try launch("!say background", false)
-    let front = try launch("!say resent", true)
+    let background = try launch("!say background", .unselected)
+    let front = try launch("!say resent", .tab)
 
     wc.session.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand()), scope: .global)
@@ -77,7 +79,7 @@ extension WindowControllerHarnessAdapterTests {
       [HarnessFallbackCandidate(kind: .claude, model: "fake-small")])
     let opened = try XCTUnwrap(
       wc.session.launchHarnessTab(
-        workspaceIndex: 0, cwd: repo.root, firstInput: "!say fallback-retried", selects: true))
+        workspaceIndex: 0, cwd: repo.root, firstInput: "!say fallback-retried", selection: .tab))
     let body = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId)?.harnessBody)
     let stream = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
     guard case .allFallbackCandidatesUnavailable(_, true)? = body.connectFailure else {
@@ -109,7 +111,7 @@ extension WindowControllerHarnessAdapterTests {
     }
     let (activeBody, activeStream) = try launchFailedFreshTab(in: wc, firstInput: "!say original")
     let (backgroundBody, backgroundStream) = try launchFailedFreshTab(
-      in: wc, firstInput: "!say background", selects: false)
+      in: wc, firstInput: "!say background", selection: .unselected)
     activeStream.composer.updateDraftFromUser("!say edited")
 
     wc.settingsStore.applyGlobal(
@@ -167,11 +169,11 @@ extension WindowControllerHarnessAdapterTests {
   private func launchFailedFreshTab(
     in wc: WindowController,
     firstInput: String,
-    selects: Bool = true
+    selection: SessionController.NewTabSelection = .tab
   ) throws -> (HarnessTabBody, HarnessStreamModel) {
     let opened = try XCTUnwrap(
       wc.session.launchHarnessTab(
-        workspaceIndex: 0, cwd: repo.root, firstInput: firstInput, selects: selects))
+        workspaceIndex: 0, cwd: repo.root, firstInput: firstInput, selection: selection))
     let body = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId)?.harnessBody)
     let stream = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
     XCTAssertEqual(body.connectFailure, .adapterNotInstalled(nil), "前提: 全 CLI 未導入で失敗")

@@ -1,7 +1,7 @@
 import Foundation
 
 extension AgentSessionTitleReader {
-  static func parseAgyAnnotation(_ data: Data) -> SessionTitleLookup {
+  static func parseAgyAnnotation(_ data: Data) -> AgentRecordLookup<String> {
     var parser = AgyAnnotationParser(Array(data))
     return parser.parse()
   }
@@ -15,7 +15,7 @@ private struct AgyAnnotationParser {
     self.bytes = bytes
   }
 
-  mutating func parse() -> SessionTitleLookup {
+  mutating func parse() -> AgentRecordLookup<String> {
     var lastTitle: String?
     while true {
       skipTrivia(includingSeparators: true)
@@ -36,14 +36,14 @@ private struct AgyAnnotationParser {
       index += 1
       skipTrivia(includingSeparators: false)
       guard index < bytes.count else { return false }
-      if fieldName == "title", isQuote(bytes[index]) {
-        guard let decoded = readAdjacentStrings() else { return false }
+      if fieldName == "title" {
+        guard isQuote(bytes[index]), let decoded = readAdjacentStrings() else { return false }
         lastTitle = decoded
         return true
       }
       return skipValue()
     }
-    if next == 0x7B || next == 0x3C {
+    if fieldName != "title", next == 0x7B || next == 0x3C {
       return skipBalancedGroup(open: next)
     }
     return false
