@@ -121,6 +121,7 @@ ios/
     Components/          色・印・共有の部品
     Screens/             画面
   OrbeMobileTests/       自動テスト
+  OrbeMobileUITests/     画面を操作する自動テスト
 ```
 
 画面は、`Sample/` の `SampleMacs` が持つ値を表示し、答え・指示・開始・既読・登録・解除をそこへ渡す。画面の側は、Mac のデータのコピーを持たない。一覧の行と、開いたときの中身は別の型で、中身は、タブか問い合わせを指定して取得する。

@@ -133,7 +133,7 @@ ghostty は shell-integration / themes / terminfo を**実行体からの相対*
 scripts/ios-app.sh run                            # ビルドして、ホームから開く
 scripts/ios-app.sh run plan                       # 画面の名前を指定すると、その画面から始まる
 scripts/ios-app.sh build                          # アプリと自動テストのビルドだけ。シミュレーターは起動しない
-scripts/ios-app.sh test                           # 自動テスト
+scripts/ios-app.sh test                           # 自動テスト（画面を操作するテストを含む）
 scripts/ios-app.sh shots build/ios/shots          # 見本の画面をすべて撮る
 scripts/ios-app.sh shots build/ios/shots gw plan  # 指定した画面だけを撮る
 ```
@@ -155,7 +155,12 @@ scripts/ios-app.sh shots build/ios/shots gw plan  # 指定した画面だけを�
 gh run download <実行の ID> --name ios-screenshots --dir build/ios/shots
 ```
 
-テストが失敗したときは、結果を artifact `ios-test-result` に残す。
+テストの結果は、artifact `ios-test-result` に残る。成功したときも、キーボードを出した画面の画像が入る。次のコマンドで取り出す。
+
+```bash
+gh run download <実行の ID> --name ios-test-result --dir build/ios/test.xcresult
+xcrun xcresulttool export attachments --path build/ios/test.xcresult --output-path build/ios/attachments
+```
 
 ランナーは `xcode-27`。Xcode の版は、`ios.yml` の `DEVELOPER_DIR` で指定する。SDK と同じ版の iOS シミュレーターと iPhone 17 がランナーに入っている Xcode のうち、最も新しい版を選ぶ。その版がランナーから外れると、ジョブが失敗する。手元の Xcode のほうが新しいときも、CI の版に無い API は使わない。
 
