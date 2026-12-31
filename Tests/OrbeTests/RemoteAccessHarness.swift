@@ -102,7 +102,7 @@ final class RemoteMac {
     pumpMain(until: { connectionCount == rest }, "切った接続が残る")
   }
 
-  private var connectionCount: Int { server.queue.sync { server.connections.count } }
+  var connectionCount: Int { server.queue.sync { server.connections.count } }
 
   func signIn(_ device: RemoteDevice) throws -> WireClient {
     let wire = try dial()

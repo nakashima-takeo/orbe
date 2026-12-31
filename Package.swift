@@ -11,6 +11,7 @@ let package = Package(
     .executable(name: "Orbe", targets: ["orbe-app"])
   ],
   dependencies: [
+    .package(path: "Packages/OrbeRemoteClient"),
     .package(path: "Packages/OrbeRemoteWire"),
     .package(url: "https://github.com/swiftlang/swift-cmark.git", from: "0.8.0"),
     .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.11.1"),
@@ -260,6 +261,7 @@ let package = Package(
         "Orbe", "OrbeEditorCore", "OrbeEditorEngine", "OrbeTerminalCore", "OrbeTerminalHost",
         "OrbeTerminalWire", "OrbeTestSupport", "orbe-fake-acp", "GhosttyVt",
         "OrbeControlClient",
+        .product(name: "OrbeRemoteClient", package: "OrbeRemoteClient"),
         .product(name: "OrbeRemoteWire", package: "OrbeRemoteWire"),
       ],
       resources: [.copy("Fixtures")],
