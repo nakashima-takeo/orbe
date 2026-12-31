@@ -146,6 +146,7 @@ struct ControlParams {
   func optionalObjects(_ key: String) throws(ControlError) -> [[String: Any]]? {
     try read(key, .objects) { $0 as? [[String: Any]] }
   }
+
   func clearableObjects(_ key: String) throws(ControlError) -> ClearableValue<[[String: Any]]>? {
     try clearable(key, .objects) { $0 as? [[String: Any]] }
   }
