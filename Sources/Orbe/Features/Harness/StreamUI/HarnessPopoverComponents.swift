@@ -7,6 +7,7 @@ struct HarnessPopoverKeyCapture: ViewModifier {
   let onJump: (Int) -> Void
   let onActivate: () -> Void
   let onForward: (() -> Void)?
+  let onBack: (() -> Void)?
   let onEscape: () -> Void
 
   func body(content: Content) -> some View {
@@ -23,6 +24,10 @@ struct HarnessPopoverKeyCapture: ViewModifier {
         case .rightArrow:
           guard let onForward else { return .ignored }
           onForward()
+          return .handled
+        case .leftArrow:
+          guard let onBack else { return .ignored }
+          onBack()
           return .handled
         default:
           return .ignored
@@ -129,12 +134,13 @@ extension View {
     onJump: @escaping (Int) -> Void,
     onActivate: @escaping () -> Void,
     onForward: (() -> Void)? = nil,
+    onBack: (() -> Void)? = nil,
     onEscape: @escaping () -> Void
   ) -> some View {
     modifier(
       HarnessPopoverKeyCapture(
         hasField: hasField, isEditing: isEditing, onMove: onMove, onJump: onJump,
-        onActivate: onActivate, onForward: onForward, onEscape: onEscape))
+        onActivate: onActivate, onForward: onForward, onBack: onBack, onEscape: onEscape))
   }
 
   func harnessPopoverRowBackground(isSelected: Bool, isEnabled: Bool = true) -> some View {

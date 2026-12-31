@@ -12,6 +12,8 @@ final class HarnessLiveContextProvider: HarnessContextProvider {
   private let workspaceId: UUID
   private let userRoot: () -> URL
   private let configSnapshot: () -> HarnessConfigSnapshot
+  private let pluginPackageUsage: HarnessPluginPackageUsage
+  private var pluginPackageLeases: [HarnessPluginPackage: HarnessPluginPackageLease] = [:]
   private var inConnectionScope = false
   private var scopedContext: ScopedContext?
 
@@ -19,12 +21,14 @@ final class HarnessLiveContextProvider: HarnessContextProvider {
     tabCwd: String?,
     workspaceRootPath: String,
     workspaceId: UUID,
+    pluginPackageUsage: HarnessPluginPackageUsage = HarnessPluginPackageUsage(),
     userRoot: @escaping () -> URL = { HomeFolder.url },
     configSnapshot: @escaping () -> HarnessConfigSnapshot
   ) {
     self.tabCwd = tabCwd
     self.workspaceRootPath = workspaceRootPath
     self.workspaceId = workspaceId
+    self.pluginPackageUsage = pluginPackageUsage
     self.userRoot = userRoot
     self.configSnapshot = configSnapshot
   }
@@ -34,12 +38,14 @@ final class HarnessLiveContextProvider: HarnessContextProvider {
     workspaceRootPath: String,
     workspaceId: UUID,
     configStore: HarnessConfigStore,
+    pluginPackageUsage: HarnessPluginPackageUsage = HarnessPluginPackageUsage(),
     userRoot: @escaping () -> URL = { HomeFolder.url }
   ) {
     self.init(
       tabCwd: tabCwd,
       workspaceRootPath: workspaceRootPath,
       workspaceId: workspaceId,
+      pluginPackageUsage: pluginPackageUsage,
       userRoot: userRoot,
       configSnapshot: { configStore.snapshot() }
     )
@@ -116,12 +122,15 @@ final class HarnessLiveContextProvider: HarnessContextProvider {
   }
 
   func captureHookResolutionSource() -> HarnessHookResolutionSource {
-    .live(
-      config: configSnapshot(),
+    let config = configSnapshot()
+    return .live(
+      config: config,
       userRoot: userRoot(),
       repositoryPath: HarnessRepositoryTarget.effectivePath(
         tabCwd: tabCwd, workspaceRootPath: workspaceRootPath),
-      workspaceId: workspaceId
+      workspaceId: workspaceId,
+      pluginPackages: pluginPackageUsage.lease(
+        config.enabledPluginPackages(workspaceId: workspaceId))
     )
   }
 
@@ -129,6 +138,10 @@ final class HarnessLiveContextProvider: HarnessContextProvider {
     if let scopedContext { return scopedContext }
     let config = configSnapshot()
     let workspaceId = workspaceId
+    for package in config.enabledPluginPackages(workspaceId: workspaceId)
+    where pluginPackageLeases[package] == nil {
+      pluginPackageLeases[package] = pluginPackageUsage.lease([package])
+    }
     let loaded = HarnessExtensionCatalogLoader.loadRuntime(
       userRoot: userRoot(),
       repositoryPath: HarnessRepositoryTarget.effectivePath(
@@ -144,10 +157,12 @@ final class HarnessLiveContextProvider: HarnessContextProvider {
 
   private static func definition(_ skill: HarnessExtensionRuntimeSkill) -> HarnessSkillDefinition {
     HarnessSkillDefinition(
-      name: skill.name.rawValue, directory: skill.directoryPath, body: skill.body)
+      name: skill.name.rawValue, directory: skill.directoryPath,
+      plugin: skill.plugin, body: skill.body)
   }
 
   private static func definition(_ agent: HarnessExtensionRuntimeAgent) -> HarnessAgentDefinition {
-    HarnessAgentDefinition(identity: agent.identity, instructions: agent.instructions)
+    HarnessAgentDefinition(
+      identity: agent.identity, plugin: agent.plugin, instructions: agent.instructions)
   }
 }

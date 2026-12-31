@@ -8,9 +8,19 @@ enum HarnessProcessState: Equatable, Sendable {
 }
 
 struct HarnessInboxItem: Equatable, Sendable {
+  enum SendNow: Equatable, Sendable {
+    case none
+    case steering
+    case afterTurn
+  }
+
+  let id = UUID()
   let delivery: HarnessDelivery
   var startsTurn: Bool
   var recoveredConnectionToken: UInt64?
+  var sendNow = SendNow.none
+
+  var isSendNowTarget: Bool { delivery.isUserInput && sendNow == .none }
 }
 
 @MainActor
@@ -105,6 +115,7 @@ final class HarnessSession {
   var hasFailedInitialConnect = false
   var connection: HarnessACPConnection?
   var mcpServer: HarnessMCPServer?
+  var mcpConnectionNames: HarnessMCPConnectionNames = [:]
   var closingConnections: [ClosingConnection] = []
   var closingMCPServers: [HarnessMCPServer] = []
   var closeConnectionWaiters: [CheckedContinuation<Void, Never>] = []

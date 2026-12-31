@@ -21,8 +21,8 @@ struct HarnessDisplayTextView: View {
     if let displayNow {
       HarnessSearchableText(string: text.resolve(with: localization, now: displayNow))
     } else if text.dependsOnTime {
-      TimelineView(.periodic(from: .now, by: 30)) { context in
-        HarnessSearchableText(string: text.resolve(with: localization, now: context.date))
+      VisibleTimelineView(.periodic(from: .now, by: 30)) { date in
+        HarnessSearchableText(string: text.resolve(with: localization, now: date))
       }
     } else {
       HarnessSearchableText(string: text.resolve(with: localization))

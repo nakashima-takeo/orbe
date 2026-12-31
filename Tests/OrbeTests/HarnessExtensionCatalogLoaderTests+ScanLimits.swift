@@ -8,56 +8,77 @@ import XCTest
 extension HarnessExtensionCatalogLoaderTests {
   private var maxCandidates: Int { HarnessFileConfinement.Limits.maxLayerCandidates }
 
-  func testContainerScanKeepsFirst512CandidatesInRawNameOrder() throws {
+  func testReadsOnlyFirst512PluginsInRawNameOrder() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
-    let names = (0...maxCandidates).map { String(format: "s%03d", $0) }
-    for name in names.dropLast() {
+    let repo = TestScratch.caseDir.appendingPathComponent("repo")
+    let names = (0...maxCandidates).map { String(format: "p%03d", $0) }
+    func addPlugin(_ name: String) throws {
       try FileManager.default.createDirectory(
-        at: home.appendingPathComponent("skills/\(name)"), withIntermediateDirectories: true)
+        at: repo.appendingPathComponent(".orbe/plugins/\(name)"),
+        withIntermediateDirectories: true)
     }
+    for name in names.dropFirst() + [".git"] { try addPlugin(name) }
     let atLimit = loadExtensionCatalog(
-      userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
-    XCTAssertFalse(atLimit.full.userStandalone.skillsIncomplete, "512 件ちょうどは打ち切らない")
+      userRoot: home, repository: repo, policy: Fixture.policy(trusted: true))
+    XCTAssertFalse(atLimit.runtime.repositoryRuntimeIncomplete, "512 件ちょうどは打ち切らず、ドットで始まるフォルダは数えない")
 
-    try FileManager.default.createDirectory(
-      at: home.appendingPathComponent("skills/\(names[maxCandidates])"),
-      withIntermediateDirectories: true)
+    try addPlugin(names[0])
+    let catalog = loadExtensionCatalog(
+      userRoot: home, repository: repo, policy: Fixture.policy(trusted: true))
+
+    XCTAssertEqual(catalog.full.plugins.map(\.plugin.name), Array(names.dropLast()))
+    XCTAssertTrue(catalog.runtime.repositoryRuntimeIncomplete)
+    XCTAssertEqual(
+      catalog.full.layerDiagnostics.map { "\($0.section):\($0.diagnostic.code)" },
+      ["plugins:entryLimitExceeded"])
+  }
+
+  func testOversizedFolderDoesNotHideTheSkillsListedAfterIt() throws {
+    let home = TestScratch.caseDir.appendingPathComponent("home")
+    let assets = home.appendingPathComponent("skills/assets")
+    try FileManager.default.createDirectory(at: assets, withIntermediateDirectories: true)
+    for index in 0...HarnessFileConfinement.Limits.maxLayerRawEntries {
+      createEmptyFile(assets.appendingPathComponent("e\(index)"))
+    }
+    try Fixture.skill(in: home, "review")
+
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
 
+    XCTAssertEqual(catalog.runtime.skills.map(\.name.rawValue), ["review"])
     let standalone = catalog.full.userStandalone
-    XCTAssertEqual(standalone.skills.map(\.skill.name.rawValue), Array(names.dropLast()))
     XCTAssertTrue(standalone.skillsIncomplete)
     XCTAssertEqual(standalone.diagnostics.map(\.diagnostic.code), [.entryLimitExceeded])
   }
 
   func testContainerScanStopsAfter4096RawEntriesIncludingDotEntries() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
-    let plugins = home.appendingPathComponent("plugins")
+    let repo = TestScratch.caseDir.appendingPathComponent("repo")
+    let plugins = repo.appendingPathComponent(".orbe/plugins")
     try FileManager.default.createDirectory(at: plugins, withIntermediateDirectories: true)
     let maxRawEntries = HarnessFileConfinement.Limits.maxLayerRawEntries
     for index in 0..<maxRawEntries {
       createEmptyFile(plugins.appendingPathComponent(".e\(index)"))
     }
     let atLimit = loadExtensionCatalog(
-      userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
-    XCTAssertFalse(atLimit.runtime.userRuntimeIncomplete, "4,096 件ちょうどは打ち切らない")
+      userRoot: home, repository: repo, policy: Fixture.policy(trusted: true))
+    XCTAssertFalse(atLimit.runtime.repositoryRuntimeIncomplete, "4,096 件ちょうどは打ち切らない")
 
     createEmptyFile(plugins.appendingPathComponent(".e\(maxRawEntries)"))
     let catalog = loadExtensionCatalog(
-      userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
+      userRoot: home, repository: repo, policy: Fixture.policy(trusted: true))
 
-    XCTAssertTrue(catalog.runtime.userRuntimeIncomplete)
+    XCTAssertTrue(catalog.runtime.repositoryRuntimeIncomplete)
     XCTAssertEqual(
       catalog.full.layerDiagnostics.map { "\($0.section):\($0.diagnostic.code)" },
       ["plugins:entryLimitExceeded"])
   }
 
-  func testUserLayerScanIgnoresDotEntriesAndExposesBrokenLinks() throws {
+  func testUserLayerScanIgnoresDotEntriesAndUnregisteredPluginsAndExposesBrokenLinks() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
     try Fixture.skill(in: home, "ok")
     try Fixture.skill(in: home, ".hidden")
-    try Fixture.skill(in: home.appendingPathComponent("plugins/.git"), "s")
+    try Fixture.skill(in: home.appendingPathComponent("plugins/kit"), "s")
     try Fixture.symlink(
       home.appendingPathComponent("skills/broken"),
       to: TestScratch.caseDir.appendingPathComponent("nowhere"))
@@ -65,12 +86,12 @@ extension HarnessExtensionCatalogLoaderTests {
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
 
-    let skills = catalog.full.userStandalone.skills.map(\.skill)
-    XCTAssertEqual(skills.map(\.name.rawValue), ["broken", "ok"])
-    XCTAssertEqual(skills.first?.diagnostics.map(\.code), [.brokenSymlink])
+    let standalone = catalog.full.userStandalone
+    XCTAssertEqual(standalone.skills.map(\.skill.name.rawValue), ["ok"])
+    XCTAssertEqual(standalone.diagnostics.map(\.diagnostic.code), [.brokenSymlink])
+    XCTAssertTrue(standalone.skillsIncomplete)
     XCTAssertEqual(catalog.full.plugins, [])
     XCTAssertEqual(catalog.runtime.skills.map(\.name.rawValue), ["ok"])
-    XCTAssertFalse(catalog.runtime.userRuntimeIncomplete)
   }
 
   func testReadsOnlyFirst512AgentsInPathOrder() throws {
@@ -125,13 +146,13 @@ extension HarnessExtensionCatalogLoaderTests {
 
     let atLimit = try load(links: 0..<limit)
     XCTAssertEqual(
-      atLimit.diagnostics.map(\.diagnostic.code), Array(repeating: .symlinkRejected, count: limit),
+      atLimit.diagnostics.map(\.diagnostic.code), Array(repeating: .symlinkEscape, count: limit),
       "上限ちょうどは省略しない")
 
     let exceeded = try load(links: limit..<limit + 2)
     XCTAssertEqual(
       exceeded.diagnostics.map(\.diagnostic.code),
-      Array(repeating: .symlinkRejected, count: limit - 1) + [.diagnosticLimitExceeded])
+      Array(repeating: .symlinkEscape, count: limit - 1) + [.diagnosticLimitExceeded])
     XCTAssertEqual(
       exceeded.diagnostics.last?.path,
       Fixture.canonicalPath(orbe.appendingPathComponent("agents")))

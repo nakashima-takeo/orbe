@@ -22,7 +22,8 @@ extension WindowControllerReconnectTests {
 
   func testANewTabGivesItsNumberToARunningTerminalAndStartsItsOwnCommand() throws {
     let wc = try open([])
-    let taken = try XCTUnwrap(wc.openTab(workspaceIndex: 0, cwd: "/tmp", command: "make")).tabId
+    let taken = try XCTUnwrap(wc.session.openTab(workspaceIndex: 0, cwd: "/tmp", command: "make"))
+      .tabId
     let new = try XCTUnwrap(wc.activeTab)
     let replaced = try XCTUnwrap(terminal(taken))
     pumpMain(until: { replaced.isInWindow }, "前提: 新しいタブの画面が出ている")
@@ -49,7 +50,7 @@ extension WindowControllerReconnectTests {
     let indexes = try [back, front].map { id in
       try XCTUnwrap(wc.workspaces.firstIndex { $0.id == id })
     }
-    wc.switchWorkspace(to: indexes[0])
+    wc.session.switchWorkspace(to: indexes[0])
 
     tabTerminals.finishListing([
       try running(taken, kept: KeptTab(tabId: taken, workspaceId: back))
@@ -58,7 +59,7 @@ extension WindowControllerReconnectTests {
     XCTAssertNotEqual(tab.id, taken)
     XCTAssertEqual(terminal(tab.id)?.launches.count, 1)
     XCTAssertNil(terminal(tab.id)?.view, "表示していないタブの画面を作っている")
-    wc.switchWorkspace(to: indexes[1])
+    wc.session.switchWorkspace(to: indexes[1])
     XCTAssertEqual(terminal(tab.id)?.launches.count, 1)
     XCTAssertEqual(terminal(tab.id)?.isInWindow, true)
   }
@@ -80,8 +81,8 @@ extension WindowControllerReconnectTests {
   func testInputForAnEndedShellIsDiscardedOnlyWhenItsHostWasAlreadyRunning() throws {
     for isRemainingHost in [true, false] {
       let wc = try open([.terminal(cwd: "/tmp", id: 1), .terminal(cwd: "/tmp", id: 2)])
-      let new = try XCTUnwrap(wc.openTab(workspaceIndex: 0, cwd: "/tmp")).tabId
-      for tab in wc.current.tabs { tab.terminalBody?.paste("ls") }
+      let new = try XCTUnwrap(wc.session.openTab(workspaceIndex: 0, cwd: "/tmp")).tabId
+      for tab in wc.current.tabs { tab.terminalBody?.terminal.paste("ls") }
 
       tabTerminals.finishListing([try running(2)], isRemainingHost: isRemainingHost)
 
@@ -95,8 +96,8 @@ extension WindowControllerReconnectTests {
 
   func testClosingANewTabBeforeTheListArrivesLeavesTheTerminalWithItsNumberRunning() throws {
     let wc = try open([.terminal(cwd: "/tmp", id: 1)])
-    let taken = try XCTUnwrap(wc.openTab(workspaceIndex: 0, cwd: "/tmp")).tabId
-    _ = try wc.controlCloseTab(tabId: taken).get()
+    let taken = try XCTUnwrap(wc.session.openTab(workspaceIndex: 0, cwd: "/tmp")).tabId
+    _ = try wc.session.controlCloseTab(tabId: taken).get()
 
     tabTerminals.finishListing([try running(taken)])
 
@@ -107,12 +108,12 @@ extension WindowControllerReconnectTests {
   func testAnUnavailableHostBeginsWaitingWorkAndKeepsTheClosedTabs() throws {
     let wc = try open([.terminal(cwd: "/tmp", id: 1), .terminal(cwd: "/tmp", id: 2)])
     var begun = 0
-    wc.whenListed { begun += 1 }
+    wc.session.whenListed { begun += 1 }
 
     tabTerminals.failConnecting()
     tabTerminals.finishCatchingUp()
     XCTAssertEqual(begun, 1)
-    _ = try wc.controlCloseTab(tabId: 2).get()
+    _ = try wc.session.controlCloseTab(tabId: 2).get()
     tabTerminals.finishListing([try running(2)])
     tabTerminals.finishCatchingUp()
 

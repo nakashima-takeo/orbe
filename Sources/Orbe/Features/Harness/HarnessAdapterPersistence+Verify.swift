@@ -264,7 +264,9 @@ extension HarnessAdapterPersistence {
 
   private static func readManifestBytes(adapterFD: Int32, kind: HarnessAgentKind) throws -> Data {
     let fd: Int32
-    switch openOptionalExactFile(parentFD: adapterFD, name: manifestFileName) {
+    switch HarnessManagedDirectory.openOptionalExactFile(
+      parentFD: adapterFD, name: manifestFileName)
+    {
     case .opened(let opened):
       fd = opened
     case .absent, .invalidType:

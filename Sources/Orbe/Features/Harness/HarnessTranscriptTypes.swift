@@ -17,6 +17,7 @@ struct HarnessDelivery: Codable, Equatable, Sendable {
   let shown: String
   let text: String
   var escapesCommands = false
+  var plugin: HarnessPluginContext?
 
   private enum CodingKeys: String, CodingKey { case kind, summary, shown, text }
 }
@@ -346,7 +347,7 @@ enum HarnessEntry: Equatable, Sendable {
   var advancesToolEpoch: Bool {
     switch self {
     case .skillAccepted, .agentStarted, .agentResumed, .askParentAccepted, .askUserAccepted,
-      .toolRejected, .parentHandoff:
+      .toolRejected, .parentHandoff, .delivered:
       true
     case .model(let entry):
       entry.result == .switched

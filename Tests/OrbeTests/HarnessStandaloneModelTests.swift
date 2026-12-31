@@ -42,7 +42,7 @@ final class HarnessStandaloneModelTests: OrbeTestCase {
 
   func testTrustedLayersOrderByCompositionAndKeepUserOnBrokenRepository() throws {
     let layers = try makeLayers()
-    let kit = layers.userRoot.appendingPathComponent("plugins/kit")
+    let kit = Fixture.registeredFolder("kit", for: layers.userRoot)
     try Fixture.write(#"{"name": "kit"}"#, to: kit.appendingPathComponent("plugin.json"))
     try Fixture.mcp(in: kit, #"{"mcpServers": {"docs": {"command": "/bin/cat"}}}"#)
     try Fixture.agent(in: layers.userRoot, "reviewer", description: "個人")
@@ -66,32 +66,15 @@ final class HarnessStandaloneModelTests: OrbeTestCase {
     XCTAssertEqual(model.counts.agents, 2)
 
     let mcp = model.items.mcpServers.items
-    XCTAssertEqual(mcp.map(\.isInvalid), [false, true], "破損したリポジトリ層より有効なユーザー層を先に並べる")
-    XCTAssertEqual(mcp.map(\.isConflicted), [true, false])
+    XCTAssertEqual(mcp.map(\.validity), [.valid, .invalid], "破損したリポジトリ層より有効なユーザー層を先に並べる")
     XCTAssertEqual(mcp.map { $0.badges.map(\.text) }, [["ユーザー"], ["リポジトリ"]])
     XCTAssertEqual(mcp.last?.badges.first?.tone, .plain, "破損した定義に成功の色を付けない")
-    XCTAssertEqual(mcp.map(\.isInactive), [true, true], "プラグインと衝突したユーザー層も接続しないため減光する")
+    XCTAssertEqual(mcp.map(\.isInactive), [false, true], "同じ名前の定義がプラグインにあっても接続する")
 
     let hooks = model.items.hooks.items
     XCTAssertEqual(hooks.map { $0.badges.map(\.text) }, [["ユーザー"], ["リポジトリ"]])
     XCTAssertEqual(model.counts.hooks, 2, "フックは 2 層を合算して数える")
     XCTAssertNotNil(model.items.hooksNote)
-  }
-
-  func testCollidingOverridingMCPServerIsDimmed() throws {
-    let layers = try makeLayers()
-    let kit = layers.userRoot.appendingPathComponent("plugins/kit")
-    try Fixture.write(#"{"name": "kit"}"#, to: kit.appendingPathComponent("plugin.json"))
-    try Fixture.mcp(in: kit, #"{"mcpServers": {"github": {"command": "/bin/cat"}}}"#)
-    try Fixture.mcp(
-      in: layers.userRoot, #"{"mcpServers": {"github": {"command": "/bin/echo"}}}"#)
-    try Fixture.mcp(in: layers.orbe, #"{"mcpServers": {"github": {"command": "/bin/sh"}}}"#)
-
-    let mcp = try makeModel(layers, trusted: true).items.mcpServers.items
-    XCTAssertEqual(
-      mcp.map { $0.badges.map(\.text) }, [["リポジトリ（上書き中）"], ["ユーザー（上書きにより無効）"]])
-    XCTAssertEqual(mcp.map(\.isConflicted), [true, false])
-    XCTAssertEqual(mcp.map(\.isInactive), [true, true])
   }
 
   func testTrustedRepositoryOnlyBrokenDefinitionsAreNotShownAsActive() throws {
@@ -152,7 +135,10 @@ final class HarnessStandaloneModelTests: OrbeTestCase {
 
   func testSummaryStandaloneAttentionExcludesPluginOnlyIssues() throws {
     let layers = try makeLayers()
-    try Fixture.write("{", to: layers.userRoot.appendingPathComponent("plugins/broken/plugin.json"))
+    try Fixture.write(
+      "{",
+      to: Fixture.registeredFolder("broken", for: layers.userRoot).appendingPathComponent(
+        "plugin.json"))
     let l10n = LocalizationStore(language: .ja)
     let policy = Fixture.policy(trusted: false)
 
@@ -173,36 +159,36 @@ final class HarnessStandaloneModelTests: OrbeTestCase {
     XCTAssertEqual(summary.standaloneDetail(l10n: l10n), "2 件 · 要確認")
   }
 
-  func testSummaryPluginOnlyCollisionDoesNotMarkStandalone() throws {
+  func testSummaryRequestsReviewForUnlaunchableServersButNotForNotes() throws {
     let layers = try makeLayers()
-    for name in ["alpha", "beta"] {
-      let plugin = layers.userRoot.appendingPathComponent("plugins/\(name)")
-      try Fixture.write(#"{"name": "\#(name)"}"#, to: plugin.appendingPathComponent("plugin.json"))
-      try Fixture.mcp(in: plugin, #"{"mcpServers": {"search": {"command": "/bin/cat"}}}"#)
+    func summary(server: String) throws -> HarnessExtensionSummary {
+      let plugins = [
+        "user": Fixture.registeredFolder("user-kit", for: layers.userRoot),
+        "repo": layers.orbe.appendingPathComponent("plugins/repo-kit"),
+      ]
+      for (layer, root) in ["user": layers.userRoot, "repo": layers.orbe] {
+        let plugin = try XCTUnwrap(plugins[layer])
+        try Fixture.write("x", to: plugin.appendingPathComponent("commands/run.md"))
+        for (name, folder) in ["\(layer)-solo": root, "\(layer)-kit": plugin] {
+          try Fixture.mcp(in: folder, "{\"mcpServers\": {\"\(name)\": \(server)}}")
+        }
+      }
+      return HarnessExtensionSummary(
+        catalog: loadExtensionCatalog(
+          userRoot: layers.userRoot, repository: layers.repo, policy: Fixture.policy(trusted: true))
+      )
     }
-    let summary = HarnessExtensionSummary(
-      catalog: loadExtensionCatalog(
-        userRoot: layers.userRoot, repository: layers.repo, policy: Fixture.policy(trusted: false)))
-    XCTAssertTrue(summary.hasPluginAttention)
-    XCTAssertFalse(summary.hasStandaloneAttention)
-  }
 
-  func testSummaryStandaloneCollisionWithPluginMarksStandalone() throws {
-    let layers = try makeLayers()
-    try Fixture.mcp(
-      in: layers.userRoot, #"{"mcpServers": {"search": {"command": "/bin/echo"}}}"#)
-    let load = {
-      HarnessExtensionSummary(
-        catalog: self.loadExtensionCatalog(
-          userRoot: layers.userRoot, repository: layers.repo, policy: Fixture.policy(trusted: false)
-        ))
-    }
-    XCTAssertFalse(load().hasStandaloneAttention)
+    let noted = try summary(server: #"{"command": "node", "disabled": true}"#)
+    XCTAssertEqual(noted.pluginCount, 2)
+    XCTAssertFalse(noted.hasPluginAttention)
+    XCTAssertFalse(noted.hasStandaloneAttention)
+    XCTAssertFalse(noted.repositoryNeedsReview)
 
-    let kit = layers.userRoot.appendingPathComponent("plugins/kit")
-    try Fixture.write(#"{"name": "kit"}"#, to: kit.appendingPathComponent("plugin.json"))
-    try Fixture.mcp(in: kit, #"{"mcpServers": {"search": {"command": "/bin/cat"}}}"#)
-    XCTAssertTrue(load().hasStandaloneAttention)
+    let unlaunchable = try summary(server: #"{"command": "node", "cwd": "/tmp"}"#)
+    XCTAssertTrue(unlaunchable.hasPluginAttention)
+    XCTAssertTrue(unlaunchable.hasStandaloneAttention)
+    XCTAssertTrue(unlaunchable.repositoryNeedsReview)
   }
 
   func testSummaryStandaloneOnlyBreakageDoesNotMarkPlugins() throws {

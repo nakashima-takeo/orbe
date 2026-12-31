@@ -8,6 +8,7 @@ struct CleanDeleteRequest: Equatable {
   let path: String
   let branch: String?
   let head: String
+  var operation: GitWorktreeOperationState = .none
   var submoduleCommits: Int?
   var unreferencedCommits: Int?
   var innerWorktrees: Set<String> = []

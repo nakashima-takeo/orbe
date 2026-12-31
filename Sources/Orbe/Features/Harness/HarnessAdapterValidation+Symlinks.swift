@@ -125,22 +125,7 @@ extension HarnessAdapterPathValidator {
     do {
       return try HarnessPOSIXConfinement.listDirectoryNames(dirFD: dirFD)
     } catch let error as HarnessPOSIXConfinement.DirectoryListError {
-      throw mapDirectoryListError(error)
-    }
-  }
-
-  private static func mapDirectoryListError(
-    _ error: HarnessPOSIXConfinement.DirectoryListError
-  ) -> HarnessAdapterError {
-    switch error {
-    case .openFailed(let code):
-      return .ioFailure("ディレクトリ記述子の複製に失敗しました（\(String(cString: strerror(code)))）")
-    case .fdOpenDirFailed(let code):
-      return .ioFailure("ディレクトリの列挙開始に失敗しました（\(String(cString: strerror(code)))）")
-    case .readFailed(let code):
-      return .ioFailure("ディレクトリの列挙に失敗しました（\(String(cString: strerror(code)))）")
-    case .invalidUTF8Entry:
-      return .ioFailure("ディレクトリエントリ名が不正な UTF-8 です")
+      throw HarnessAdapterError.ioFailure(error.reason)
     }
   }
 

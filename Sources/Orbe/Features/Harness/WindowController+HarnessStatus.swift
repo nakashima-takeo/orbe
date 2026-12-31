@@ -2,7 +2,16 @@ import AppKit
 import SwiftUI
 
 extension WindowController {
-  func wireHarnessBody(_ body: HarnessTabBody, for tab: WorkspaceTab) {
+  func makeHarnessFace(of tab: WorkspaceTab) {
+    guard let body = tab.harnessBody else { return }
+    wireHarnessBody(body, for: tab)
+    guard body.storageScope == .home else { return }
+    MainActor.assumeIsolated {
+      harnessHost(of: tab)?.streamModel?.home = HomeScreenModel(tips: homeTips)
+    }
+  }
+
+  private func wireHarnessBody(_ body: HarnessTabBody, for tab: WorkspaceTab) {
     let host = HarnessTabHostView(translucency: chromeTranslucency)
     tabFaces[ObjectIdentifier(tab)] = (tab, .harness(host))
     host.onWindowCommand = { [weak self] command in self?.handleWindowCommand(command) }
@@ -15,7 +24,11 @@ extension WindowController {
       let model = HarnessStreamModel(
         body: body, actions: actions, localization: localization,
         usageStore: harnessRuntime.usageStore)
-      wireHarnessDraftPersistence(body, composer: model.composer)
+      // ウィンドウの解放中も下書きを渡せるよう、self を通さない。
+      model.composer.onPersistableDraftChange = { [weak session, weak body] text in
+        guard let session, let body else { return }
+        session.saveComposerDraft(text, of: body)
+      }
       model.fallbackPolicy = makeHarnessFallbackPolicyReader(for: tab)
       model.efforts = HarnessDefaultEffortSource(runtime: harnessRuntime) { [weak model] in
         model?.resolvedCwdPath() ?? ""
@@ -24,17 +37,13 @@ extension WindowController {
         guard let self, let tab else { return false }
         return self.exposedHarnessTab === tab
       }
+      host.linkHoverController.allowsAccessibilityPress = { [weak self, weak tab] in
+        guard let self, let tab else { return false }
+        return self.uncoveredTab === tab
+      }
       return model
     }
-    body.onChange = { [weak self, weak streamModel] change in
-      MainActor.assumeIsolated {
-        streamModel?.handleBodyChange(change)
-        if case .bodyChanged = change { self?.rescheduleFallbackRecoveryCheck() }
-      }
-    }
-    body.onFocusInquiry = { [weak streamModel] sessionId in
-      MainActor.assumeIsolated { streamModel?.handleFocusInquiry(sessionId: sessionId) }
-    }
+    connect(body, to: streamModel)
     host.focusTarget = { [weak streamModel] in
       MainActor.assumeIsolated { streamModel?.resolveFocusTarget() }
     }
@@ -60,23 +69,34 @@ extension WindowController {
     host.setContent(hostingView)
   }
 
-  @MainActor
-  private func wireHarnessDraftPersistence(_ body: HarnessTabBody, composer: HarnessComposerModel) {
-    let conversationStore = harnessConversationStore
-    body.stash.onChange = { [weak body, weak conversationStore] items in
-      guard let body, !body.pendingDraftRestoration.contains(.stash) else { return }
-      conversationStore?.saveStash(items, scope: body.storageScope)
+  private func connect(_ body: HarnessTabBody, to streamModel: HarnessStreamModel) {
+    body.onChange = { [weak streamModel] change in
+      MainActor.assumeIsolated { streamModel?.handleBodyChange(change) }
     }
-    body.stash.moveFromComposer = { [weak body, weak conversationStore] items in
-      guard let body, let conversationStore, conversationStore.isAvailable else { return true }
-      guard !body.pendingDraftRestoration.contains(.stash) else { return false }
-      return conversationStore.moveComposerDraftToStash(
-        items, scope: body.storageScope,
-        clearDraft: !body.pendingDraftRestoration.contains(.composer))
+    body.isBeingEdited = { [weak self, weak streamModel] input in
+      MainActor.assumeIsolated {
+        guard let streamModel else { return false }
+        let popover = self?.model.harnessStashPopover
+        return streamModel.isEditing(
+          input, editedStashSeq: popover?.stream === streamModel ? popover?.editedSeq : nil)
+      }
     }
-    composer.onPersistableDraftChange = { [weak body, weak conversationStore] text in
-      guard let body, !body.pendingDraftRestoration.contains(.composer) else { return }
-      conversationStore?.scheduleComposerDraftSave(text, scope: body.storageScope)
+    body.acceptUndelivered = { [weak streamModel] deliveries in
+      MainActor.assumeIsolated {
+        guard let streamModel else { return false }
+        streamModel.restoreUndelivered(deliveries)
+        return true
+      }
+    }
+    body.acceptUnsentFirstInput = { [weak streamModel] text in
+      MainActor.assumeIsolated {
+        guard let streamModel else { return false }
+        streamModel.composer.forceRestoreUnsentFirstInput(text)
+        return true
+      }
+    }
+    body.onFocusInquiry = { [weak streamModel] sessionId in
+      MainActor.assumeIsolated { streamModel?.handleFocusInquiry(sessionId: sessionId) }
     }
   }
 
@@ -94,11 +114,13 @@ extension WindowController {
     }
   }
 
+  private var uncoveredTab: WorkspaceTab? {
+    guard model.overlay == .none, case .tab(let tab) = presentation else { return nil }
+    return tab
+  }
+
   private var exposedHarnessTab: WorkspaceTab? {
-    guard window.isKeyWindow, model.overlay == .none,
-      case .tab(let tab) = presentation,
-      tab.harnessBody != nil
-    else { return nil }
+    guard window.isKeyWindow, let tab = uncoveredTab, tab.harnessBody != nil else { return nil }
     return tab
   }
 
@@ -129,9 +151,7 @@ extension WindowController {
       return self.activeTab.flatMap(self.harnessHost(of:))?.handleLocalKeyDown(event) ?? false
     }
     window.onWillLeftMouseDown = { [weak self] event in
-      guard let self,
-        self.model.overlay == .none,
-        case .tab(let tab) = self.presentation,
+      guard let self, let tab = self.uncoveredTab,
         let host = self.harnessHost(of: tab),
         !host.isHiddenOrHasHiddenAncestor,
         let hit = self.window.contentView?.hitTest(event.locationInWindow),
@@ -139,9 +159,7 @@ extension WindowController {
       else { return nil }
       return { [weak self, weak tab, weak host] in
         guard let self, let tab, let host,
-          self.model.overlay == .none,
-          case .tab(let active) = self.presentation,
-          active === tab,
+          self.uncoveredTab === tab,
           !host.isHiddenOrHasHiddenAncestor,
           !host.focusIsInside
         else { return }

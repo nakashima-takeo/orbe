@@ -30,12 +30,13 @@ final class HarnessCLIProcessTests: OrbeTestCase {
       run(["plugin", "disable", "kit", "--workspace", "current"]),
       "ok: kit disabled [workspace:\(workspace)]")
     XCTAssertEqual(
-      run(["plugin", "list"]), "kit\torphaned\t-\tdisabled(ws)\t-\t-\t-\t-\t-\t-",
+      run(["plugin", "list"]), "kit\torphaned\t-\tdisabled(ws)\t-\t-\t-\t-\t-\t-\t-\t-",
       "カタログに無いプラグインの設定を確認できる")
     XCTAssertEqual(
       run(["plugin", "enable", "kit", "--workspace", "current"]),
       "ok: kit enabled [workspace:\(workspace)]")
-    XCTAssertEqual(run(["plugin", "list"]), "kit\torphaned\t-\tenabled(ws)\t-\t-\t-\t-\t-\t-")
+    XCTAssertEqual(
+      run(["plugin", "list"]), "kit\torphaned\t-\tenabled(ws)\t-\t-\t-\t-\t-\t-\t-\t-")
     XCTAssertEqual(
       run(["plugin", "unset", "kit", "--workspace", workspace]),
       "unset: kit [workspace:\(workspace)] (effective: enabled)")
@@ -79,6 +80,65 @@ final class HarnessCLIProcessTests: OrbeTestCase {
     XCTAssertTrue(invalidKind.stderr.contains("invalid kind"), invalidKind.stderr)
   }
 
+  func testPluginsAreRegisteredUpdatedAndUnregisteredFromTheCommandLine() throws {
+    let control = try startControlProcess()
+    func orb(_ args: [String]) -> ControlProcess.Outcome {
+      control.orb(["harness", "plugin"] + args)
+    }
+    let remote = try HarnessPluginRemoteFixture("acme/market")
+    for name in ["sales", "legal"] { try remote.skill("draft", in: name) }
+    try remote.marketplace(
+      """
+      {"name":"acme","plugins":[
+        {"name":"sales","source":"./sales","description":"営業"},
+        {"name":"legal","source":"./legal"},
+        {"name":"gone","source":"./gone"}
+      ]}
+      """)
+    let first = String(remote.publish().prefix(7))
+
+    let selection = orb(["register", remote.url])
+    XCTAssertEqual(selection.status, 2, selection.stderr)
+    XCTAssertEqual(selection.stdout, "")
+    XCTAssertEqual(
+      selection.stderr.split(separator: "\n").dropFirst(),
+      ["  sales\t-\t営業", "  legal\t-\t-", "  gone\tFolder not found\t-"])
+    XCTAssertEqual(orb(["list"]).stdout, "", "選択が要るときは何も登録しない")
+
+    let partial = orb(["register", remote.url, "--plugin", "sales", "--plugin", "gone"])
+    XCTAssertEqual(partial.status, 1, partial.stderr)
+    XCTAssertEqual(
+      partial.stdout, "registered: sales\tgithub:acme/market@\(first) auto:off\n")
+    XCTAssertEqual(partial.stderr, "failed: gone\tFolder not found\n")
+
+    let folder = TestScratch.caseDir.appendingPathComponent("local-kit", isDirectory: true)
+    try ExtensionCatalogFixture.skill(in: folder, "review")
+    XCTAssertEqual(
+      orb(["register", folder.path]).stdout,
+      "registered: local-kit\tlocal:\(folder.path)\n")
+
+    try remote.skill("draft", body: "次の本文", in: "sales")
+    let second = String(remote.publish().prefix(7))
+    XCTAssertEqual(orb(["update", "sales"]).stdout, "updated: sales \(first) -> \(second)\n")
+    XCTAssertEqual(orb(["update", "sales"]).stdout, "up to date: sales \(second)\n")
+    XCTAssertEqual(orb(["auto-update", "sales", "on"]).stdout, "ok: sales auto-update on\n")
+    XCTAssertEqual(
+      orb(["list"]).stdout.split(separator: "\n").map { $0.components(separatedBy: "\t").last },
+      ["local:\(folder.path)", "github:acme/market@\(second) auto:on"])
+
+    let local = orb(["update", "local-kit"])
+    XCTAssertEqual(local.status, 1)
+    XCTAssertTrue(local.stderr.hasPrefix("error -32602: "), local.stderr)
+    for plugin in ["sales", "local-kit"] {
+      XCTAssertEqual(orb(["unregister", plugin]).stdout, "unregistered: \(plugin)\n")
+    }
+    XCTAssertEqual(orb(["list"]).stdout, "")
+    let missing = orb(["unregister", "sales"])
+    XCTAssertEqual(missing.status, 1)
+    XCTAssertTrue(missing.stderr.hasPrefix("error -32004: "), missing.stderr)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: folder.path), "元のフォルダは残る")
+  }
+
   func testTrustRevokeReportsTheTrustStillInEffect() throws {
     let repo = try TempGitRepo(name: "coexist")
     let control = try startControlProcess()
@@ -111,7 +171,9 @@ final class HarnessCLIProcessTests: OrbeTestCase {
   func testWorkspaceFlagTargetsTheNamedBackgroundWorkspace() throws {
     let control = try startControlProcess()
     let background = try XCTUnwrap(
-      control.target.controlListWorkspaces().first { $0["name"] as? String == "background" }?["id"]
+      control.target.session.controlListWorkspaces().first {
+        $0["name"] as? String == "background"
+      }?["id"]
         as? String)
 
     XCTAssertEqual(
@@ -119,7 +181,7 @@ final class HarnessCLIProcessTests: OrbeTestCase {
       "ok: kit disabled [workspace:\(background)]")
     XCTAssertEqual(
       run(control, ["plugin", "list", "--workspace", background]),
-      "kit\torphaned\t-\tdisabled(ws)\t-\t-\t-\t-\t-\t-", "指定した背景 WS の上書きを読む")
+      "kit\torphaned\t-\tdisabled(ws)\t-\t-\t-\t-\t-\t-\t-\t-", "指定した背景 WS の上書きを読む")
     XCTAssertEqual(run(control, ["plugin", "list"]), "", "背景 WS の上書きはアクティブ WS に混ざらない")
     XCTAssertEqual(
       run(control, ["plugin", "unset", "kit", "--workspace", background]),
@@ -133,6 +195,11 @@ final class HarnessCLIProcessTests: OrbeTestCase {
       ["role", "list"],
       ["plugin", "list", "--dir", "~/repo"],
       ["plugin", "enable"],
+      ["plugin", "register"],
+      ["plugin", "register", "./kit"],
+      ["plugin", "register", "~/kit"],
+      ["plugin", "register", "/kit", "--auto-update"],
+      ["plugin", "auto-update", "kit", "yes"],
       ["priority", "set"],
       ["priority", "set", "claude:opus", "--workspace", "current"],
       ["priority", "set", "claude:"],
@@ -172,28 +239,48 @@ final class HarnessCLIProcessTests: OrbeTestCase {
       cells.last?.hasPrefix("a review orphaned forged") == true, String(cells.last ?? ""))
   }
 
-  func testStatusCountsOneAgentButIdentifiesEachCollidingFileAndDiagnostic() throws {
+  func testStatusCountsNamesAndNotesButIdentifiesEachCollidingFileAndDiagnostic() throws {
     let repo = TestScratch.caseDir.appendingPathComponent("repo")
     let kit = repo.appendingPathComponent(".orbe/plugins/kit")
-    try ExtensionCatalogFixture.agent(in: kit, "a/check")
-    try ExtensionCatalogFixture.agent(in: kit, "b/check")
+    for folder in ["a", "b"] {
+      try ExtensionCatalogFixture.agent(in: kit, "\(folder)/check")
+      try ExtensionCatalogFixture.write(
+        "---\ndescription: 説明\n---\n",
+        to: kit.appendingPathComponent("skills/\(folder)/check/SKILL.md"))
+    }
+    try ExtensionCatalogFixture.write("x", to: kit.appendingPathComponent("commands/run.md"))
+    try ExtensionCatalogFixture.mcp(
+      in: kit, #"{"mcpServers": {"off": {"command": "node", "disabled": true}}}"#)
     let control = try startControlProcess()
 
     let status = run(control, ["status", "--dir", repo.path])
     let rows = status.components(separatedBy: "\n").map {
       $0.trimmingCharacters(in: .whitespaces).components(separatedBy: "\t")
     }
-    let counts = try XCTUnwrap(rows.first { $0.first == "kit" }?.last)
-    XCTAssertTrue(counts.split(separator: " ").contains("agents:1"))
-    XCTAssertTrue(counts.split(separator: " ").contains("diag:2"))
+    XCTAssertEqual(
+      rows.first { $0.first == "kit" }?.last,
+      "skills:1 agents:1 mcp:1 hooks:0 diag:4 notes:2")
+    XCTAssertEqual(
+      rows.filter { $0.first == "skill" }.map { Array($0.dropFirst(4)) },
+      [["skills/a/check/SKILL.md", "-"], ["skills/b/check/SKILL.md", "-"]])
+    XCTAssertEqual(rows.first { $0.first == "mcp" }?.dropFirst(1).prefix(2), ["off", "skipped"])
     let agents = rows.filter { $0.first == "agent" }
     XCTAssertEqual(
       agents.map { Array($0.dropFirst(4)) },
       [["agents/a/check.md", "-", "-"], ["agents/b/check.md", "-", "-"]])
-    let diagnostics = rows.filter { $0.dropLast().last == "agentNameCollision" }
+    let errors = rows.filter { $0.first == "error" }
     XCTAssertEqual(
-      diagnostics.map { $0.last?.components(separatedBy: ": ").first },
-      ["kit:check (agents/a/check.md)", "kit:check (agents/b/check.md)"])
+      errors.map { $0.last?.components(separatedBy: ": ").first },
+      [
+        "kit:check (skills/a/check/SKILL.md)", "kit:check (skills/b/check/SKILL.md)",
+        "kit:check (agents/a/check.md)", "kit:check (agents/b/check.md)",
+      ])
+    XCTAssertEqual(
+      errors.map { $0.dropLast().last },
+      ["skillNameCollision", "skillNameCollision", "agentNameCollision", "agentNameCollision"])
+    XCTAssertEqual(
+      rows.filter { $0.first == "note" }.map { $0.dropLast().last },
+      ["unsupportedComponent", "unsupportedMCPField"])
   }
 
   func testIncompleteCatalogShowsUnknownAndWarnsOnStderr() throws {
@@ -206,7 +293,7 @@ final class HarnessCLIProcessTests: OrbeTestCase {
     XCTAssertEqual(outcome.status, 0, outcome.stderr)
     XCTAssertEqual(
       outcome.stdout.trimmingCharacters(in: .newlines),
-      "kit\tunknown\t-\tdisabled\t-\t-\t-\t-\t-\t-")
+      "kit\tunknown\t-\tdisabled\t-\t-\t-\t-\t-\t-\t-\t-")
     XCTAssertTrue(
       outcome.stderr.hasPrefix("warning: catalog is incomplete (repositoryInspection"),
       outcome.stderr)

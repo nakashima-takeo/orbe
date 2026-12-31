@@ -1,16 +1,20 @@
 ---
 title: workspace
 description: 名前付きコンテナの保持・切替・keep-alive、workspace の ID とタブの番号、リポジトリに依らない常設の Home とその専用フォルダ、workspace の場所がハーネスの信頼の根拠になること、workspace 毎の設定上書き。切替・作成の UI は palette/workspace が持つ
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # workspace
 
 プロジェクトごとにタブ・作業ディレクトリ・設定を分けて持つ、名前付きコンテナ。1 ウィンドウが複数の workspace を束ね、画面に載るのは常にアクティブな 1 つだけ。切替・作成・改名などの UI は [workspace パレット](../palette/workspace.md) が持ち、この文書はコンテナとしての意味論を持つ。
 
-host 所有。ドメイン状態（workspace 配列、[画面の状態](../chrome/layout.md#構造と参照方向)、Home を指す値と固定のタブの組）の実体は Foundation 純粋型 `SessionStore` が所有し、配列 CRUD・選択の規則・MRU 退避先選定はその純メソッド経由で行う。`WindowController` は store を持つ薄いコーディネータで、ビュー mount/reparent・focus・chrome 投影・タブの番号の採番・永続・制御チャネルを担う。タブ閉鎖・選択のような危険な操作は store が「決定（outcome）」を返し、controller がビュー副作用を実行する——判断と副作用を分けてテスト可能に保つ形。
+host 所有。3 つの型で分担する。
 
-起動時は default（root はホームディレクトリ）と [Home](#home) の 2 つ、または永続からの復元に Home を保証したもの（→ [persistence](persistence.md)）。workspace は root path を持つ。worktree パレットで新しいブランチを作れたときのベースを「前回」として workspace ごとに覚え、次の作成で最初に選ぶ（→ [worktree](../palette/worktree.md)）。書くのはウィンドウだけで、パレットは読むだけ。
+- `SessionStore`（Foundation 純粋型）: workspace 配列・[画面の状態](../chrome/layout.md#構造と参照方向)・Home を指す値と固定のタブの組を所有し、配列 CRUD・選択の規則・MRU 退避先選定を純メソッドで行う。タブ閉鎖・選択のような危険な操作は「決定（outcome）」を返し、副作用は `SessionController` が実行する——判断と副作用を分けてテスト可能に保つ形。
+- `SessionController`: store を持ち、タブと workspace の操作、タブを起こすこと、連の付け替え、タブの番号の採番、[保存と復元](persistence.md)、[動いている端末との照合](persistence.md#動いている端末との照合)、設定の値の適用、端末タブの[会話名](../agent/session-title.md)の追跡、会話のタブの操作（会話を開く・つなぐ・終える、[ジョブの会話](jobs.md#会話を開く)を開く・つなぎ直す、そのタブを確認待ちのときに裏で開く・[実行の終わりに閉じる](../agent/harness.md#ジョブの会話のタブ)、[固定のタブの交代](../chrome/home.md#送信と交代)、[送信前の文の保存](persistence.md#送信前の文)）、[制御 API](../control/api.md#要求に答えるもの) への応答を担う。見ているタブの判定・通知・未読の一覧は、中に持つ `AttentionController` に任せる（→ [layout](../chrome/layout.md#構造と参照方向)）。どちらも画面の部品には触れず、ウィンドウが無くても動く。
+- `WindowController`: ビュー mount/reparent・focus・chrome 投影・確認のシート・制御 API のうちウィンドウが要る動詞を担う。`SessionController` が出す状態の変化の知らせ（`SessionChange`）を受け、画面に反映する（→ [layout](../chrome/layout.md#構造と参照方向)）。
+
+起動時は default（root はホームディレクトリ）と [Home](#home) の 2 つ、または永続からの復元に Home を保証したもの（→ [persistence](persistence.md)）。workspace は root path を持つ。worktree パレットで新しいブランチを作れたときのベースを「前回」として workspace ごとに覚え、次の作成で最初に選ぶ（→ [worktree](../palette/worktree.md)）。書くのは `SessionController` だけで、パレットは読むだけ。
 
 ## workspace の ID
 
@@ -31,14 +35,14 @@ workspace は ID を 1 つだけ持つ。UUID で、workspace の間で一意、
 
 - **0 タブ（休眠）でもエントリを保持する。** 0 タブ workspace のアクティブ化（切替・復元・削除後の MRU 繰上げ）は空状態を表示し、シェルは自動起動しない。シェルの起こしは新規作成の明示動作にのみ残す。タブを 1 枚も持たない workspace を配列から削除することはない。
 - 非アクティブ workspace の `WorkspaceTab` は保持され、作成済みの面（端末タブの surface・ハーネスタブのホスト面）は生存する（同一セッション内 keep-alive）。切替は前 workspace のビューを外して切替先を載せるだけで、keep-alive 済みなら再生成ゼロ。背景 workspace は載せず休眠する。
-- **端末タブを起こすときは、シェルを起動するだけ。** [画面の部品](../terminal/core.md#端末と画面の部品)は、原則として初めて表示するときに作り、以後はウィンドウ階層に載せたまま、可視と hidden を切り替える（surface を再生成しない）。復元された**ハーネスタブ**は選択されるまで休眠を維持し、選択時（または検証通過後の `open_file` / `open_diff`）に会話 DB へ再結合して初めてウィンドウ階層に載る。
+- **端末タブを起こすときは、シェルを起動するだけ。** [画面の部品](../terminal/core.md#端末と画面の部品)は、原則として初めて表示するときに作る。前面の workspace では、作った部品をウィンドウ階層に載せたまま、可視と hidden を切り替える（surface を再生成しない）。復元された**ハーネスタブ**は選択されるまで休眠を維持し、選択時（または検証通過後の `open_file` / `open_diff`）に会話 DB へ再結合して初めてウィンドウ階層に載る。
 - **連のエディターで開いていた文書は、連を初めて表示するときに復元する**（→ [editor/shell](../editor/shell.md#開いていた文書と画面の復元)）。隠れたタブを起こしただけでは復元しない。
 - 隠れタブ・背景 workspace・occluded ウィンドウの端末 surface は**描画のみ**停止する（端末状態・pty は前進。表示復帰時に 1 フレーム描画。可視性同期の契約は [terminal/core](../terminal/core.md)）。
 - アクティブ化では選択中の可視タブを即時に起こして表示し（復元ハーネスは会話 DB 再結合）、起動前の隠れ**端末**タブは後続 runloop tick で 1 枚ずつ起こす——1 turn で N 個のシェルの起動を頼まないため。端末タブを起こすのは、端末ホストにつながっている間だけ。つながっていない間（起動時の一覧を待つ間・[停止と起動失敗](../terminal/core.md#端末の状態)の間）に求められた分は、つながった後に起こす。アプリの終了が決まった後は、どのタブも起こさない。起動前の隠れ端末タブも、最終的に必ずシェルが起動する（resume 起動も走る）。復元された隠れハーネスタブはこの自動起床の対象外で、選択まで休眠を維持する。途中で別 workspace へ切り替えたら残りは起こさず、次のアクティブ化で続ける。
 - タブはセッション内だけの `activated` を持ち、中身（端末タブのシェル・ハーネスタブの会話）の起動を始める直前と、端末タブを[動いている端末につなぎ直した](persistence.md#動いている端末との照合)ときに true となる。`activated` が表すのは中身が起動していることだけで、画面の部品（端末のビュー・ハーネスのホスト面）を作ったかどうかは、部品の有無で表す——別の事実なので、タブの印・Attention・件数の集計・`list_workspaces` は `activated` だけを読み、器に面を差すときだけ部品の有無も見る。端末タブの画面の部品は原則として初めて表示するときに作り（端末ホストにつながっていない間に表示したタブでは、起動より先になる）、ハーネスタブのホスト面はタブと同時に作る。端末タブは起動を始めるときに復元 agent の resume 解決と起動指示の確定を行い（解決できないタブは素のシェルで起きる → [persistence](persistence.md)）、復元ハーネスタブは会話 DB への再結合を行う。workspace の `activated` は配下に activated タブが 1 枚以上あるかから導出する現在値で、0 タブまたは全タブ未 activated なら false。workspace 内には起動済みタブと休眠タブが混在でき、最後の activated タブを閉じれば残るタブがすべて休眠の workspace へ戻る。いずれも永続しない。タブの `activated` は、一度 true になると閉じるまで戻らない。例外は、端末ホストが落ちてシェルを失った端末タブと、起動の応答を待つ間に端末ホストを[使えなくなった](../terminal/core.md#端末ホストが終わったとき)端末タブで、起動前に戻る。
 - 端末ホストが落ちると、シェルを失った端末タブは、すべての workspace で休眠に戻り、起動時の復元と同じ順に起きる——前面の workspace では選択中のタブをすぐに、隠れた端末タブを 1 枚ずつ、背景の workspace では前面にしたとき。選択と並びは変わらない（→ [terminal/core](../terminal/core.md#端末ホストが終わったとき)）。
 - 背景 workspace へ新規タブを明示作成したときは、端末タブ・ハーネスタブともその 1 枚だけを、表示せずに即時に起こす（新規起動ハーネスタブは背景 workspace や非選択でも即時起床する。初回入力があるときだけ接続も始める）。computed な workspace も activated になるが、既存の復元タブは起こさず休眠のまま保つ。永続復元や閉じたエージェント復元で追加した休眠ハーネスタブは選択時まで休眠のまま保持する（空の前面 workspace の選択になった場合のみ即時表示する）。通常の workspace 前面化は上記どおり選択中タブを即時に起こし、隠れ端末タブを順次起こす。タブ単位の起床・再休眠を直接操作する公開 UI/API は持たない。
-- 人が見ている workspace とタブを変えずに、裏でタブを起こす経路（`select: false` の [`spawn`](../control/api.md)）は、タブを**選ばずに**起こす。対象が背景 workspace なら上と同じく前面化せずにその 1 枚を起こし、前面の workspace なら隠れタブとして起こす（その workspace が何も出していなかった——空表示だった——ときだけは、見えないタブを作らないよう、選んで見せる）。
+- 人が見ている workspace とタブを変えずに、裏でタブを起こす経路（`select: false` の [`spawn`](../control/api.md) と、[確認待ちになったジョブの会話のタブ](jobs.md#会話を開く)を開く処理）は、タブを**選ばずに**起こす。対象が背景 workspace なら上と同じく前面化せずにその 1 枚を起こし、前面の workspace なら隠れタブとして起こす（その workspace が何も出していなかった——空表示だった——ときだけは、見えないタブを作らないよう、選んで見せる）。
 - workspaceの `active`（現在前面にあるか）と `activated`（起動済みタブがあるか）、`lastUsedAt`（前面で利用したMRU）は別の事実である。0タブworkspaceを前面化すると `active: true / activated: false` のままMRUだけを更新する。背景でのmaterialize、背景workspaceのtab close、前面workspaceを0tab化して空表示にするcloseではMRUを動かさない。一方、前面workspaceでtab close後も残存tabを表示し続ける場合は、新たなforeground useとしてMRUを更新する。
 - 新規 workspace の root path は、作成フォーム経由では入力パス（clone なら clone 先）。制御 API `create_workspace` で rootPath を省略したときはホームディレクトリ。作成フォームの初期値も同じホームディレクトリで、両者は 1 つの既定を読む——今いる場所はたいてい既存の workspace の中にあり、新しい workspace の起点としては中立なホームが適するため。起動時の default の root（ホーム）はこの既定とは別の決定で、片方を変えてももう片方は変わらない。
 - workspace の選択は「何も無い（空）／どのタブか」の 1 つの値で、空になるのはタブが 1 枚も無いときだけ。Home は[固定のタブ](#home)を必ず持つので、空にならない。選んでいるタブを閉じると右隣（末尾なら左隣、2 枚以上の[セグメント](../chrome/chrome.md#下段タブ行)の右端なら同じセグメントの左隣）へ移り、並びにほかのタブが無ければ固定のタブ、それも無ければ空になる。他のタブが閉じても選択は動かない。
@@ -47,7 +51,7 @@ workspace は ID を 1 つだけ持つ。UUID で、workspace の間で一意、
 
 ## Home
 
-リポジトリに依らない常設の workspace。通常の workspace とは別に必ず 1 つあり、表示名は「Home」（日英同じ）。root の専用フォルダは、[ハーネスの拡張カタログ](../agent/harness.md#拡張カタログと信頼制御)のユーザー層（すべての workspace に効くエージェント・スキル・外部 MCP サーバー・フック・プラグイン）の置き場を兼ねる。Home 以外の workspace を「通常の workspace」と呼ぶ。
+リポジトリに依らない常設の workspace。通常の workspace とは別に必ず 1 つあり、表示名は「Home」（日英同じ）。root の専用フォルダは、[ハーネスの拡張カタログ](../agent/harness.md#拡張カタログと信頼制御)のユーザー層の単発（すべての workspace に効くエージェント・スキル・外部 MCP サーバー・フック）の置き場を兼ねる。Home 以外の workspace を「通常の workspace」と呼ぶ。
 
 - **一覧の側が 1 つを指す。** どれが Home かは、アクティブ workspace と同じく一覧が持つ 1 つの値（対象の workspace の ID）で表し、workspace 自身は自分の役割を知らない——「ちょうど 1 つ」を要素ごとの印で表すと 0 個や 2 個も表せてしまうため。
 - **固定のタブを 1 枚持つ。** タブ行の並びとは別に、まだ何も送っていないハーネスの会話のタブを 1 枚だけ持ち、閉じられない。Home を指す値と組で持つので、固定のタブの無い Home も、固定のタブを持つ通常の workspace も表せない。選んでいる間は [Home の画面](../chrome/home.md)を出し、接続が始まるとそのタブは[番号](#タブの番号)を保ったまま並びへ移り、固定のタブは新しいものに替わる。固定のタブ自体は起動のたびに作り、Stash と入力欄の書きかけは[会話 DB](persistence.md#送信前の文) から復元する。
@@ -73,4 +77,4 @@ workspace の信頼だけを取り消すことはできない。この信頼は�
 
 各 workspace は、アプリ全体専用の 2 つ（[フォールバックの切替条件](config.md)）を除く全設定の上書きを 1 つの均一な設定層で持ち、永続する（→ [persistence](persistence.md)）。値の担体がスコープ非依存の単一型なので、gui.conf 経由の設定も、gui.conf を経由せず chrome へ直配信する設定（エージェントアイコン・タブタイトルフォント → [chrome](../chrome/chrome.md)）も、起動系が読む設定（デフォルトエージェント）も一律に上書きできる。空層は「上書き無し」へ畳む。
 
-解決は global 層に当該 workspace の上書き層を重ねた**実効設定**（項目ごとに「上書き ?? global ?? 既定」。エージェントアイコンのマップだけは非 nil ならマップ全体を差し替える＝per-key マージしない）。反映は集約点 `applyActiveWorkspaceConfig()`（外観同期＋gui.conf 再生成＋状態アイコン更新＋右バー gate 再評価）が担い、アクティブ化（workspace 切替・起動復元・空 workspace アクティブ化）・初回起動・workspace 作成・設定パレット適用で呼ぶ——**画面に載るのは常にアクティブ 1 workspace のみ**なので、gui.conf 再生成＋全 surface 一律 reload で常に正しい。上書きの編集は設定パレットのスコープトグル（[settings](../palette/settings.md)）。上書きの無い workspace は global で動く。
+解決は global 層に当該 workspace の上書き層を重ねた**実効設定**（項目ごとに「上書き ?? global ?? 既定」。エージェントアイコンのマップだけは非 nil ならマップ全体を差し替える＝per-key マージしない）。反映は集約点 `applyActiveWorkspaceConfig()`（外観同期＋gui.conf 再生成＋状態アイコン更新）が担い、アクティブ化（workspace 切替・起動復元・空 workspace アクティブ化）・初回起動・workspace 作成・設定パレット適用で呼ぶ——**画面に載るのは常にアクティブ 1 workspace のみ**なので、gui.conf 再生成＋全 surface 一律 reload で常に正しい。上書きの編集は設定パレットのスコープトグル（[settings](../palette/settings.md)）。上書きの無い workspace は global で動く。

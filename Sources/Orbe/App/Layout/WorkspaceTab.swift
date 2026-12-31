@@ -47,6 +47,10 @@ extension TabAgentStatus {
       stateChangedAt: report.stateChangedAt)
   }
 
+  var shownMessage: Message? {
+    state == "waiting" || state == "done" ? message : nil
+  }
+
   var hasFailed: Bool {
     if case .turnFailed? = message { return state == "done" }
     return false
@@ -89,7 +93,11 @@ final class WorkspaceTab {
 
   var onEvent: ((TabEvent) -> Void)?
 
-  var explicitTitle: String?
+  var explicitTitle: String? {
+    didSet {
+      if explicitTitle != oldValue { onEvent?(.titleChanged) }
+    }
+  }
 
   var kind: TabState.Kind {
     switch body {
@@ -123,6 +131,20 @@ final class WorkspaceTab {
 
   var agentState: String? { agentStatus?.state }
 
+  var agentName: String? {
+    switch body {
+    case .terminal(let b): b.agentSlot.session?.command
+    case .harness(let b): b.rootKind?.rawValue
+    }
+  }
+
+  var isDormant: Bool {
+    switch body {
+    case .terminal: !activated
+    case .harness: isDormantAgent
+    }
+  }
+
   var isDormantAgent: Bool {
     switch body {
     case .terminal(let b): b.isDormant
@@ -134,13 +156,6 @@ final class WorkspaceTab {
     switch body {
     case .terminal(let b): b.cwd
     case .harness(let b): b.cwd
-    }
-  }
-
-  var reportedTitle: String {
-    switch body {
-    case .terminal(let b): b.title
-    case .harness(let b): b.conversationTitle ?? ""
     }
   }
 
@@ -163,6 +178,7 @@ final class WorkspaceTab {
   func derivedTitle(workspaceRoot: String?) -> String {
     switch body {
     case .terminal(let b):
+      if let title = b.sessionTitle { return title }
       if !b.title.isEmpty, b.title != b.cwd { return b.title }
       return TabTitle.derive(pwd: b.cwd, root: workspaceRoot)
     case .harness(let b):
@@ -219,6 +235,7 @@ final class WorkspaceTab {
     storageScope: HarnessConversationScope? = nil,
     explicitTitle: String? = nil,
     conversationTitle: String? = nil,
+    rootKind: HarnessAgentKind? = nil,
     rebind: HarnessTabBody.Rebind? = nil
   ) {
     self.id = id
@@ -229,6 +246,7 @@ final class WorkspaceTab {
       binding: binding,
       storageScope: storageScope,
       conversationTitle: conversationTitle,
+      rootKind: rootKind,
       rebind: rebind
     )
     self.body = .harness(harnessBody)
@@ -248,9 +266,9 @@ final class WorkspaceTab {
     }
   }
 
-  func reconnect(to running: RunningTerminal, agent: AgentSlot) {
+  func reconnect(to running: RunningTerminal, agent: AgentSlot, run: AgentRun?) {
     activated = true
-    terminalBody?.reconnect(to: running, agent: agent)
+    terminalBody?.reconnect(to: running, agent: agent, run: run)
   }
 
   func returnToDormant(with terminal: any TabTerminal) -> (any TabTerminal)? {

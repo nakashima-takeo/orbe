@@ -2,6 +2,7 @@ import Foundation
 
 struct ActiveTurnBudget: Equatable {
   let originalDeliveries: [HarnessDelivery]
+  var steeredDeliveries: [HarnessDelivery] = []
   let turnStartCommittedCount: Int
   let startedAt: Date
   let startedUptime: TimeInterval

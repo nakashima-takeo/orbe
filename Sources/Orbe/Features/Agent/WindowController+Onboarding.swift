@@ -29,7 +29,7 @@ extension WindowController {
       dismissOnboarding()
       return
     }
-    applySetting(
+    session.applySetting(
       SettingChange(SettingKeys.defaultAgent, commands[onboarding.selected]), scope: .global)
     onboarding.beginInstalling()
   }

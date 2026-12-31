@@ -78,20 +78,20 @@ extension HarnessConversationStore {
   }
 
   func transferHomeOnAdvance(
-    toConversationId conversationId: UUID,
+    to scope: HarnessConversationScope,
     conversationStash: [HarnessStashItem],
     remainingHomeStash: [HarnessStashItem]?,
-    movedComposerDraft: String?,
-    clearHomeDraft: Bool
+    movesComposerDraft: Bool,
+    isHomeDraftLoaded: Bool
   ) {
-    let scope = HarnessConversationScope.conversation(conversationId)
+    let draft: String? = movesComposerDraft ? pendingComposerDrafts[scope] ?? nil : nil
     removePendingComposerDraft(scope: .home)
     removePendingComposerDraft(scope: scope)
     writeDraftData("transfer Home drafts") { database in
       if let remainingHomeStash { try database.replaceStash(remainingHomeStash, scope: .home) }
       try database.replaceStash(conversationStash, scope: scope)
-      if clearHomeDraft { try database.deleteComposerDraft(scope: .home) }
-      try database.replaceComposerDraft(movedComposerDraft, scope: scope)
+      try database.replaceComposerDraft(draft, scope: scope)
+      if isHomeDraftLoaded { try database.deleteComposerDraft(scope: .home) }
     }
   }
 

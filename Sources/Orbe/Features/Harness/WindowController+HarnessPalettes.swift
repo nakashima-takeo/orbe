@@ -39,7 +39,7 @@ extension WindowController {
   ) -> HarnessModelPaletteTarget? {
     let settings: () -> EffectiveSettings = { [weak self, weak tab] in
       guard let self, let tab else { return EffectiveSettings(SettingsLayer()) }
-      return self.harnessTabSettings(for: tab)
+      return self.session.harnessTabSettings(for: tab)
     }
     let openAdapterSettings: (HarnessAgentKind) -> Void = { [weak self, weak tab] kind in
       self?.openHarnessAdapterSettings(focusing: kind, sourceTab: tab)
@@ -145,6 +145,23 @@ extension WindowController {
     presentHarnessPopover(.harnessUsagePopover, stream: stream) { popover.focus() }
   }
 
+  func showHarnessQueuePopover(for tab: WorkspaceTab) {
+    guard let stream = harnessPopoverStream(for: tab) else { return }
+    let popover: HarnessQueuePopoverModel? = MainActor.assumeIsolated {
+      guard
+        let p = HarnessQueuePopoverModel(workspaceId: current.id, tabId: tab.id, stream: stream)
+      else { return nil }
+      p.onDismiss = { [weak self, weak p] in
+        guard let self, let p, self.model.harnessQueuePopover === p else { return }
+        self.dismissPalette()
+      }
+      return p
+    }
+    guard let popover else { return }
+    model.harnessQueuePopover = popover
+    presentHarnessPopover(.harnessQueuePopover, stream: stream) { popover.focus() }
+  }
+
   func handleOverlayKey(_ event: NSEvent) -> Bool {
     guard model.overlay == .harnessModelPalette, let palette = model.harnessModelPalette,
       let action = HarnessModelPopoverKeyAction.action(for: event),
@@ -192,7 +209,7 @@ extension WindowController {
       case .harnessModelPalette, .harnessEffortPalette, .harnessApprovalPolicyPalette,
         .harnessSessionsPalette:
         stream.hasDockPrompt
-      case .harnessStashPopover: stream.asksTrust
+      case .harnessStashPopover, .harnessQueuePopover: stream.asksTrust
       default: false
       }
     }
@@ -211,6 +228,8 @@ extension WindowController {
       case .harnessSessionsPalette:
         guard let stream else { return }
         model.harnessSessionsPalette?.update(snapshot: sessionsSnapshot(of: stream))
+      case .harnessQueuePopover:
+        model.harnessQueuePopover?.sync()
       default:
         break
       }
@@ -267,6 +286,8 @@ extension WindowController {
         ids = model.harnessUsagePopover.map { ($0.workspaceId, $0.tabId) }
       case .harnessStashPopover:
         ids = model.harnessStashPopover.map { ($0.workspaceId, $0.tabId) }
+      case .harnessQueuePopover:
+        ids = model.harnessQueuePopover.map { ($0.workspaceId, $0.tabId) }
       default:
         ids = nil
       }

@@ -11,7 +11,7 @@ final class WorktreeBranchListBuilderTests: OrbeTestCase {
         worktree("/wt/a", "feat/a"),
         worktree("/wt/a/busy", "feat/busy"),
         worktree("/wt/detached", nil),
-        worktree("/wt/e", "feat/e"),
+        GitWorktree(path: "/wt/e", branchState: .inProgress("feat/e"), head: "1", isMain: false),
         worktree("/wt/gone", "feat/gone", isPrunable: true),
       ],
       localBranches: ["feat/e", "feat/busy", "feat/c", "feat/a", "main", "feat/gone"].map(branch),
@@ -21,6 +21,8 @@ final class WorktreeBranchListBuilderTests: OrbeTestCase {
     let list = WorktreeBranchListBuilder.build(input)
 
     XCTAssertEqual(list.main?.path, "/repo")
+    XCTAssertEqual(list.items.first?.name, "feat/e")
+    XCTAssertEqual(list.items.first?.key, .local("feat/e"))
     XCTAssertEqual(
       list.items.map(\.tier),
       [.unoccupied, .unoccupied, .unoccupied, .notCheckedOut, .notCheckedOut, .occupied])

@@ -44,7 +44,7 @@ let tools: [[String: Any]] =
       (
         "description",
         "タブを列挙する（workspaceId を省けば全 workspace）。tabId（操作の宛先）・所属 workspace・kind（terminal / harness）・"
-          + "タイトル・cwd（休眠ハーネスタブは保存時のキャッシュ値）・agentState（接続中・接続済みハーネスも投影、未接続／休眠は null）・"
+          + "title（画面と同じ表示名）・cwd（休眠ハーネスタブは保存時のキャッシュ値）・agentState（接続中・接続済みハーネスも投影、未接続／休眠は null）・"
           + "agentSessionId（ハーネスは常に null）・その workspace で選択中か（active）を返す。"
           + "応答の seq はこの時点のイベント履歴位置（他の成功応答も同じく seq を持つ）。"
       ),
@@ -71,6 +71,7 @@ let tools: [[String: Any]] =
         "端末タブの画面テキストを平文で取得する（端末専用。ハーネスタブでは tab is not a terminal エラー）。"
           + "scrollback=true で履歴全体、false で最新の画面だけ。端末から文字が届かなければ "
           + "terminal not responding エラーになり、空の画面とは区別できる。"
+          + "まだ起動していないタブでは tab is dormant エラーになる。"
       ),
       (
         "inputSchema",
@@ -242,7 +243,8 @@ let tools: [[String: Any]] =
       ("name", "wait_for_event"),
       (
         "description",
-        "状態変化イベントを待つ（長ポーリング）。扱える kind: agent_state / title / pwd / "
+        "状態変化イベントを待つ（長ポーリング）。扱える kind: agent_state / "
+          + "title（list_tabs と同じ表示名の実変化）/ pwd / "
           + "tab_closed（ハーネスタブは agent_state / title / tab_closed のみ発火し、pwd は発火しない。"
           + "ハーネス固定文言の message は現在 UI 言語）。生のシェル出力は待てない"
           + "（その用途は get_tab_text をポーリング）。エージェントの応答を待つなら prompt_agent を使う。"

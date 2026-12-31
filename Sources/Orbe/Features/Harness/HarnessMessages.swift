@@ -28,7 +28,8 @@ enum HarnessMessages {
       kind: .skill,
       summary: "/\(skill.name)",
       shown: shown,
-      text: formatSkillBody(skill: skill, args: args, tailHeading: "引数")
+      text: formatSkillBody(skill: skill, args: args, tailHeading: "引数"),
+      plugin: skill.plugin
     )
   }
 
@@ -37,8 +38,12 @@ enum HarnessMessages {
     return String(delivery.summary.dropFirst())
   }
 
-  static func skillToolResult(skill: HarnessSkillDefinition, args: String?) -> String {
-    formatSkillBody(skill: skill, args: args, tailHeading: "引数")
+  static func skillToolResult(
+    skill: HarnessSkillDefinition, args: String?, mcpNames: HarnessMCPConnectionNames
+  ) -> String {
+    explainingMCPServers(
+      of: skill.plugin, connectedAs: mcpNames,
+      before: formatSkillBody(skill: skill, args: args, tailHeading: "引数"))
   }
 
   static func childStartPrompt(
@@ -51,7 +56,9 @@ enum HarnessMessages {
     } else {
       text = prompt
     }
-    return HarnessDelivery(kind: .fromParent, summary: summarize(prompt), shown: prompt, text: text)
+    return HarnessDelivery(
+      kind: .fromParent, summary: summarize(prompt), shown: prompt, text: text,
+      plugin: skill?.plugin)
   }
 
   static func childResumePrompt(prompt: String) -> HarnessDelivery {
@@ -137,12 +144,15 @@ enum HarnessMessages {
   static func formatTurnPrompt(
     _ deliveries: [HarnessDelivery],
     cliCommands: [HarnessCLICommand],
+    mcpNames: HarnessMCPConnectionNames,
     boundaryGenerator: () -> String = defaultBoundary
   ) -> String {
     if deliveries.count == 1, isUnframedSingleDelivery(deliveries[0]) {
-      return deliveries[0].promptText(using: cliCommands)
+      return deliveries[0].promptText(using: cliCommands, mcpNames: mcpNames)
     }
-    let items = deliveries.map { (kind: $0.kind, text: $0.promptText(using: cliCommands)) }
+    let items = deliveries.map {
+      (kind: $0.kind, text: $0.promptText(using: cliCommands, mcpNames: mcpNames))
+    }
     var boundary = boundaryGenerator()
     while items.contains(where: { $0.text.range(of: boundary, options: .literal) != nil }) {
       boundary = boundaryGenerator()
@@ -175,20 +185,6 @@ enum HarnessMessages {
     let raw = String(value, radix: 16, uppercase: false)
     if raw.count >= 16 { return raw }
     return String(repeating: "0", count: 16 - raw.count) + raw
-  }
-
-  static func notice(cause: HarnessCancelCause) -> HarnessDelivery {
-    let body: String
-    let summary: String
-    switch cause {
-    case .interrupt:
-      summary = "中断通知"
-      body = "[Orbe] 利用者の中断により、その時点で未完了だった処理と待機は終了しました。"
-    case .exit:
-      summary = "終了に伴う中断通知"
-      body = "[Orbe] 前回の終了に伴い、未完了の処理と待機は中断されました。"
-    }
-    return HarnessDelivery(kind: .notice, summary: summary, shown: body, text: body)
   }
 
   static func askParentAcceptedResult() -> String {
@@ -303,8 +299,10 @@ enum HarnessMessages {
       "スキルのディレクトリ: \(skill.directory)",
       "本文中の相対パス（references/ や scripts/ など）は、このディレクトリを起点に解決してください。",
     ].joined(separator: "\n")
-    var blocks = [header]
     let trimmedBody = HarnessInstructionText.normalizeForPrompt(skill.body)
+    let notes = pluginNotes(
+      for: trimmedBody, plugin: skill.plugin, skillDirectory: skill.directory)
+    var blocks = [([header] + notes).joined(separator: "\n")]
     if !trimmedBody.isEmpty {
       blocks.append(trimmedBody)
     }
@@ -319,5 +317,28 @@ enum HarnessMessages {
 
   private static func summarize(_ raw: String) -> String {
     HarnessTextSanitizer.sanitizeTitle(raw, limit: summaryLimit)
+  }
+}
+
+extension HarnessMessages {
+  static func notice(
+    cause: HarnessCancelCause, steeredInputs: [HarnessDeliveredItem]
+  ) -> HarnessDelivery {
+    let body: String
+    let summary: String
+    switch cause {
+    case .interrupt:
+      summary = "中断通知"
+      body = "[Orbe] 利用者の中断により、その時点で未完了だった処理と待機は終了しました。"
+    case .exit:
+      summary = "終了に伴う中断通知"
+      body = "[Orbe] 前回の終了に伴い、未完了の処理と待機は中断されました。"
+    }
+    let steered =
+      steeredInputs.isEmpty
+      ? ""
+      : "\n\n次の発言は、中断されたターンの途中で届いたもので、読まれていない可能性があります。\n\n"
+        + HarnessHandoffContext.inputText(steeredInputs)
+    return HarnessDelivery(kind: .notice, summary: summary, shown: body, text: body + steered)
   }
 }

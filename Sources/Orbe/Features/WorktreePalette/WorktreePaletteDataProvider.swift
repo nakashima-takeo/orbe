@@ -92,7 +92,7 @@ final class WorktreePaletteDataProvider {
     let rows = cleanProbes.map { postPrune in
       WorktreeCleanClassifier.rows(
         WorktreeCleanClassifier.Input(
-          worktrees: facts.worktrees, localBranches: facts.localBranches,
+          worktrees: cleanWorktrees, localBranches: facts.localBranches,
           branchPRStates: prStates, probes: cleanProbeInputs(postPrune),
           probingPaths: Set(probingPaths.keys).union(cleanStatusPendingPaths),
           occupancies: usage.occupancies))
@@ -138,7 +138,7 @@ final class WorktreePaletteDataProvider {
     return WorktreeBaseFacts(
       previous: previousBase.flatMap { known.contains($0) ? $0 : nil },
       defaultBranch: facts.defaultBranchName,
-      current: facts.currentWorktree?.branch)
+      current: facts.currentWorktree?.checkedOutBranch)
   }
 
   private var baseCandidates: [WorktreeBaseCandidate] {

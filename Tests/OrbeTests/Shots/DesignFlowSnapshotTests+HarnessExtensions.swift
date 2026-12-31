@@ -43,6 +43,11 @@ extension DesignFlowSnapshotTests {
     let selectList = { (row: HarnessPluginRows.ListRowKind) in
       self.selectRow(plugins()?.listRows.firstIndex(of: row), in: settings)
     }
+    let openFromList = { (name: String) in
+      if plugins()?.page != .list { settings.render.onEscape() }
+      selectList(.plugin(name))
+      settings.render.onActivate()
+    }
     let selectDetail = { (row: HarnessPluginRows.DetailRowKind) in
       self.selectRow(plugins()?.detailRows.firstIndex(of: row), in: settings)
     }
@@ -64,13 +69,10 @@ extension DesignFlowSnapshotTests {
           }
         ),
         ("list_trusted", { self.trustAndReturn(in: settings) }),
-        (
-          "detail_enabled",
-          {
-            selectList(.plugin("auto"))
-            settings.render.onActivate()
-          }
-        ),
+        ("detail_claude_format", { openFromList("release-kit") }),
+        ("detail_cursor_format", { openFromList("style-guide") }),
+        ("detail_skipped_servers", { openFromList("ops-tools") }),
+        ("detail_enabled", { openFromList("auto") }),
         (
           "detail_disabled",
           {
@@ -102,7 +104,7 @@ extension DesignFlowSnapshotTests {
     settings.settleSubpalette()
   }
 
-  private func scannedRootIndex(
+  func scannedRootIndex(
     _ id: SettingsSubpaletteID, in settings: SettingsPaletteModel
   ) throws -> Int {
     settings.startHarnessExtensionScan()
@@ -116,12 +118,12 @@ extension DesignFlowSnapshotTests {
     settings.render.onEscape()
   }
 
-  private func selectRow(_ index: Int?, in settings: SettingsPaletteModel) {
+  func selectRow(_ index: Int?, in settings: SettingsPaletteModel) {
     guard let index else { return XCTFail("撮影対象の行が見つからない") }
     settings.render.selected = index
   }
 
-  private func typeQuery(_ query: String, in settings: SettingsPaletteModel) {
+  func typeQuery(_ query: String, in settings: SettingsPaletteModel) {
     settings.render.query = query
     settings.render.onQueryChange()
   }

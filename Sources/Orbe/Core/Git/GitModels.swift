@@ -1,12 +1,46 @@
 import Foundation
 
+enum GitWorktreeBranch: Equatable {
+  case checkedOut(String)
+  case inProgress(String)
+
+  var name: String {
+    switch self {
+    case .checkedOut(let name), .inProgress(let name): name
+    }
+  }
+}
+
 struct GitWorktree: Equatable {
   let path: String
-  let branch: String?
+  let branchState: GitWorktreeBranch?
   let head: String
   let isMain: Bool
   var isPrunable = false
   var lockReason: String?
+
+  var branch: String? { branchState?.name }
+
+  var checkedOutBranch: String? {
+    if case .checkedOut(let name) = branchState { name } else { nil }
+  }
+
+  func holdingBranchInProgress(_ name: String) -> Self {
+    Self(
+      path: path, branchState: .inProgress(name), head: head, isMain: isMain,
+      isPrunable: isPrunable, lockReason: lockReason)
+  }
+}
+
+extension GitWorktree {
+  init(
+    path: String, branch: String?, head: String, isMain: Bool, isPrunable: Bool = false,
+    lockReason: String? = nil
+  ) {
+    self.init(
+      path: path, branchState: branch.map(GitWorktreeBranch.checkedOut), head: head,
+      isMain: isMain, isPrunable: isPrunable, lockReason: lockReason)
+  }
 }
 
 struct GitNewBranch: Equatable {
@@ -32,6 +66,7 @@ struct GitBranch: Equatable {
   let relativeDate: String
   let upstream: GitUpstream?
   var pushRemote: String?
+  var oid: String?
 }
 
 struct GitRemoteBranchRef: Hashable {

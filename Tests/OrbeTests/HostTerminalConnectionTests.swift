@@ -162,6 +162,22 @@ final class HostTerminalConnectionTests: OrbeTestCase {
     XCTAssertEqual(events.last, .refused(.unknown))
   }
 
+  func testTheCurrentStateTellsTheFolderBeforeTheTitle() {
+    let connection = HostTerminalConnection()
+    defer { connection.close() }
+    var events: [HostTerminalConnection.Event] = []
+    connection.onEvent = { events.append($0) }
+    let (descriptor, host) = connectedPair()
+    connection.open(Self.id, settings: settings(foreground: 1), isVisible: true, over: descriptor)
+    var state = TerminalState.blank
+    (state.title, state.workingDirectory) = ("/usr", "/usr")
+
+    host.send(.attached, .state(state))
+
+    pumpMain(until: { events.contains(.caughtUp) }, "今の状態が届く")
+    XCTAssertEqual(events, [.attached, .workingDirectory("/usr"), .title("/usr"), .caughtUp])
+  }
+
   func testAScreenReplacedBeforeItIsShownIsNotReportedAsShown() {
     let connection = HostTerminalConnection()
     defer { connection.close() }

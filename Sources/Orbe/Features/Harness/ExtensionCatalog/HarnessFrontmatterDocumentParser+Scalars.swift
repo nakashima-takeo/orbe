@@ -5,7 +5,8 @@ extension HarnessFrontmatterDocumentParser {
     "&", "*", "!", "{", "[", "@", "`", "%", "?", ",", "}", "]", "|", ">", "\"", "'",
   ]
   private static let nullLiterals = ["null", "Null", "NULL", "~"]
-  private static let boolLiterals = ["true", "True", "TRUE", "false", "False", "FALSE"]
+  private static let trueLiterals = ["true", "True", "TRUE"]
+  private static let falseLiterals = ["false", "False", "FALSE"]
 
   static func isHorizontalSpace(_ scalar: UnicodeScalar) -> Bool {
     scalar == " " || scalar == "\t"
@@ -37,19 +38,113 @@ extension HarnessFrontmatterDocumentParser {
     }
   }
 
-  static func parseSingleLineScalar(_ slice: ScalarSlice, lineNumber: Int) throws -> ScalarValue {
-    if slice.first == "\"" {
-      let (text, rest) = try parseDoubleQuoted(slice, lineNumber: lineNumber)
-      try verifyTrailingComment(rest, lineNumber: lineNumber)
-      return .string(text)
+  static func parseFlowScalar(
+    _ first: ScalarSlice, lines: [ScalarSlice], index: Int
+  ) throws -> (ScalarValue, Int) {
+    guard let quote = first.first, quote == "\"" || quote == "'" else {
+      return try parsePlainScalar(first, lines: lines, index: index)
     }
-    if slice.first == "'" {
-      let (text, rest) = try parseSingleQuoted(slice, lineNumber: lineNumber)
-      try verifyTrailingComment(rest, lineNumber: lineNumber)
-      return .string(text)
+    let lineNumber = firstFrontmatterLine + index
+    var line = first
+    var content = String.UnicodeScalarView(first)
+    var isClosed = closesQuote(first.dropFirst(), quote: quote)
+    var next = index + 1
+    while !isClosed {
+      guard let continuation = continuation(in: lines, from: next) else { break }
+      foldQuotedLine(continuation, after: line, quote: quote, into: &content)
+      line = continuation.text
+      isClosed = closesQuote(line, quote: quote)
+      next = continuation.next
     }
-    return try classifyPlainScalar(
-      trimTrailingHorizontalSpaces(stripInlineComment(slice)), lineNumber: lineNumber)
+    let slice = Substring(String(content)).unicodeScalars
+    let (text, rest) =
+      quote == "\""
+      ? try parseDoubleQuoted(slice, lineNumber: lineNumber)
+      : try parseSingleQuoted(slice, lineNumber: lineNumber)
+    try verifyTrailingComment(rest, lineNumber: firstFrontmatterLine + next - 1)
+    return (.string(text), next)
+  }
+
+  private struct Continuation {
+    let text: ScalarSlice
+    let blankLines: Int
+    let next: Int
+  }
+
+  private static func continuation(in lines: [ScalarSlice], from start: Int) -> Continuation? {
+    guard
+      let index = lines[start...].firstIndex(where: { !skipHorizontalSpaces($0).isEmpty }),
+      lines[index].first == " "
+    else { return nil }
+    return Continuation(
+      text: skipHorizontalSpaces(lines[index]), blankLines: index - start, next: index + 1)
+  }
+
+  private static func parsePlainScalar(
+    _ first: ScalarSlice, lines: [ScalarSlice], index: Int
+  ) throws -> (ScalarValue, Int) {
+    var line = stripInlineComment(first)
+    var content = String.UnicodeScalarView(trimTrailingHorizontalSpaces(line))
+    var hasComment = line.endIndex < first.endIndex
+    var next = index + 1
+    while !hasComment, let continuation = continuation(in: lines, from: next),
+      continuation.text.first != "#"
+    {
+      line = stripInlineComment(continuation.text)
+      hasComment = line.endIndex < continuation.text.endIndex
+      content.append(contentsOf: foldedBreak(continuation.blankLines))
+      content.append(contentsOf: trimTrailingHorizontalSpaces(line))
+      next = continuation.next
+    }
+    let slice = Substring(String(content)).unicodeScalars
+    return (try classifyPlainScalar(slice, lineNumber: firstFrontmatterLine + index), next)
+  }
+
+  private static func foldedBreak(_ blankLines: Int) -> String.UnicodeScalarView {
+    (blankLines == 0 ? " " : String(repeating: "\n", count: blankLines)).unicodeScalars
+  }
+
+  private static func foldQuotedLine(
+    _ continuation: Continuation, after line: ScalarSlice, quote: UnicodeScalar,
+    into content: inout String.UnicodeScalarView
+  ) {
+    var trimmed: UnicodeScalar?
+    while let last = content.last, isHorizontalSpace(last) {
+      trimmed = last
+      content.removeLast()
+    }
+    let backslashes =
+      quote == "\""
+      ? trimTrailingHorizontalSpaces(line).reversed().prefix { $0 == "\\" }.count : 0
+    let escapesLast = !backslashes.isMultiple(of: 2)
+    if escapesLast, let trimmed {
+      content.append(trimmed)
+    } else if escapesLast {
+      content.removeLast()
+      content.append(
+        contentsOf: String(repeating: "\n", count: continuation.blankLines).unicodeScalars)
+      content.append(contentsOf: continuation.text)
+      return
+    }
+    content.append(contentsOf: foldedBreak(continuation.blankLines))
+    content.append(contentsOf: continuation.text)
+  }
+
+  private static func closesQuote(_ line: ScalarSlice, quote: UnicodeScalar) -> Bool {
+    var index = line.startIndex
+    while index < line.endIndex {
+      let scalar = line[index]
+      let next = line.index(after: index)
+      if quote == "\"", scalar == "\\", next < line.endIndex {
+        index = line.index(after: next)
+      } else if scalar == quote {
+        guard quote == "'", next < line.endIndex, line[next] == "'" else { return true }
+        index = line.index(after: next)
+      } else {
+        index = next
+      }
+    }
+    return false
   }
 
   private static func stripInlineComment(_ slice: ScalarSlice) -> ScalarSlice {
@@ -87,17 +182,15 @@ extension HarnessFrontmatterDocumentParser {
     if first == ":" || first == "-", second.map(isHorizontalSpace) ?? true {
       throw failure(.invalidSyntax, "平文スカラーの先頭構文が不正です。", line: lineNumber)
     }
-    if slice.last == ":" || containsColonSpace(slice) {
-      throw failure(.invalidSyntax, "平文スカラー内に `: ` または末尾 `:` は使用できません。", line: lineNumber)
-    }
     if nullLiterals.contains(where: { slice.elementsEqual($0.unicodeScalars) }) { return .null }
-    if boolLiterals.contains(where: { slice.elementsEqual($0.unicodeScalars) }) { return .bool }
+    if trueLiterals.contains(where: { slice.elementsEqual($0.unicodeScalars) }) {
+      return .bool(true)
+    }
+    if falseLiterals.contains(where: { slice.elementsEqual($0.unicodeScalars) }) {
+      return .bool(false)
+    }
     if isNumber(slice) { return .number }
     return .string(String(slice))
-  }
-
-  private static func containsColonSpace(_ slice: ScalarSlice) -> Bool {
-    zip(slice, slice.dropFirst()).contains { $0 == ":" && isHorizontalSpace($1) }
   }
 
   private static func isNumber(_ slice: ScalarSlice) -> Bool {

@@ -14,26 +14,21 @@ extension WindowController {
     let perform: () -> Void
   }
 
-  func closeTab(_ tab: WorkspaceTab?, origin: TabCloseOrigin) {
+  func closeTab(_ tab: WorkspaceTab?) {
     guard let tab, store.canClose(tab), !isTerminatingHarness else { return }
-    guard origin == .gesture else {
-      performClose(tab, origin: origin)
-      return
-    }
     beginGestureClose(
       GestureCloseTarget(
         scope: .tab,
         evaluate: { [weak self, weak tab] in
           guard let self, let tab, self.store.workspaceIndex(of: tab) != nil else { return nil }
-          let unsaved = self.isLastOfGroup(tab) ? self.faces(of: tab.group).unsavedDocuments() : []
           return GestureCloseState(
-            unsaved: unsaved,
+            unsaved: self.documentsLost(byClosing: tab),
             busyHarnessCount: self.hasActiveOrWaitingHarnessWork(tab) ? 1 : 0,
             jobs: HarnessCloseGate.WorkspaceJobs())
         },
         perform: { [weak self, weak tab] in
           guard let self, let tab else { return }
-          self.performClose(tab, origin: .gesture)
+          self.session.closeTab(tab, origin: .gesture)
         }
       ))
   }
@@ -103,70 +98,12 @@ extension WindowController {
     }
   }
 
+  func documentsLost(byClosing tab: WorkspaceTab) -> [EditorDocument] {
+    isLastOfGroup(tab) ? faces(of: tab.group).unsavedDocuments() : []
+  }
+
   private func isLastOfGroup(_ tab: WorkspaceTab) -> Bool {
     guard let index = store.workspaceIndex(of: tab) else { return false }
     return !store.allTabs(in: workspaces[index]).contains { $0 !== tab && $0.group === tab.group }
-  }
-
-  func performClose(_ tab: WorkspaceTab, origin: TabCloseOrigin) {
-    guard !isTerminatingHarness else { return }
-    guard let index = store.workspaceIndex(of: tab) else { return }
-    let ws = workspaces[index]
-    let outcome = store.removeTab(tab, origin: origin)
-    guard outcome != .notFound else { return }
-    closeHarnessConversations(of: [tab], in: ws, origin: origin)
-    switch outcome {
-    case .notFound:
-      return
-    case .activeSelectionChanged:
-      renderSelection()
-    case .activeSelectionUnchanged:
-      endTabRenameIfDetached()
-      reconcileContent()
-      refreshChrome()
-    }
-    finishClosing([tab], selected: nil)
-    releaseFacesOfRemovedGroups()
-    scheduleSave()
-  }
-
-  func finishClosing(_ tabs: [WorkspaceTab], selected: WorkspaceTab?) {
-    closeTerminals(of: tabs)
-    releaseTabFaces(of: tabs)
-    for tab in tabs.filter({ $0 !== selected }) + tabs.filter({ $0 === selected }) {
-      tab.onEvent = nil
-      ControlServer.shared.emit(.tabClosed(tabId: tab.id))
-    }
-  }
-
-  func closeHarnessConversations(
-    of tabs: [WorkspaceTab], in workspace: Workspace, origin: TabCloseOrigin
-  ) {
-    guard tabs.contains(where: { $0.harnessBody != nil }) else { return }
-    settleHarnessStashEditing(in: tabs)
-    MainActor.assumeIsolated {
-      for tab in tabs {
-        guard let body = tab.harnessBody else { continue }
-        let conversationId = body.conversationId.uuidString
-        let host = harnessHost(of: tab)
-        host?.streamModel?.flushComposerDraftForPersistence()
-        body.detachForClose()
-        host?.detach()
-        let heldByJob = harnessHubRegistry.isHeldByJob(conversationId: conversationId)
-        if !heldByJob {
-          harnessHubRegistry.beginShutdown(
-            conversationId: conversationId,
-            closure: HarnessConversationClosure(
-              origin: origin.sessionLogOrigin,
-              title: body.closureTitle(explicitTitle: tab.explicitTitle)),
-            workspaceRootPath: workspace.rootPath.isEmpty ? nil : workspace.rootPath,
-            matchingWorkspaceId: workspace.id
-          )
-        }
-        harnessConversationStore.finalizeTabClose(
-          conversationId: body.conversationId, isHeldByJob: heldByJob)
-      }
-      rescheduleFallbackRecoveryCheck()
-    }
   }
 }

@@ -76,6 +76,11 @@ final class TestIsolationTests: OrbeTestCase {
     XCTAssertEqual(TestIsolation.revealedInFinder, [])
   }
 
+  func testVariablesFromTheCallingOrbeAreRemoved() {
+    let environment = ProcessInfo.processInfo.environment
+    XCTAssertEqual(OrbeRuntimeEnv.namesRemovedAtLaunch.filter { environment[$0] != nil }, [])
+  }
+
   func testTextLinksUsePlainTextWhenNoEditorIsConfigured() {
     let environment = ProcessInfo.processInfo.environment
     XCTAssertNil(environment["VISUAL"])
@@ -259,8 +264,23 @@ final class TestIsolationTests: OrbeTestCase {
       UpdateBackendFactory.make(userDriver: updaterService.driver, delegate: updaterService)
         is FakeUpdateBackend,
       "Sparkle 更新バックエンドは毎テストの Fake へ差し替えられている")
+    XCTAssertNil(SystemLoginItemBackend(), "テストの実行体は、本物のログイン項目に触れる資格を持たない")
     let ghosttyUser = try XCTUnwrap(Config.userFileURLOverride)
     XCTAssertFalse(FileManager.default.fileExists(atPath: ghosttyUser.path), "user 層は不在＝読まれない")
+  }
+
+  func testSessionTitleRootsPointIntoCaseDirWithoutCreatingIt() throws {
+    let dir = TestScratch.caseDir
+    let sessionTitleRoots = try XCTUnwrap(AgentSessionTitleReader.rootsOverride)
+    let sessionTitlesDir = dir.appendingPathComponent("agent-session-titles")
+    for url in [
+      sessionTitleRoots.claudeProjectsDir, sessionTitleRoots.codexSessionIndexURL,
+      sessionTitleRoots.agyAnnotationsDir,
+    ] {
+      XCTAssertEqual(url.deletingLastPathComponent().path, sessionTitlesDir.path)
+      XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "未作成 URL で隔離する")
+    }
+    XCTAssertFalse(FileManager.default.fileExists(atPath: sessionTitlesDir.path))
   }
 
   func testBeginCaseResetsPreferencesAndUpdateBackendToFreshIsolatedDefaults() throws {

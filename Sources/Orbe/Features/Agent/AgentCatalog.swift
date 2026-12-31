@@ -41,7 +41,7 @@ struct ResolvedAgent: Equatable {
 
 struct ProgramStatusSource {
   enum Scope {
-    case waits, state
+    case hookGaps, state
   }
 
   let app: String
@@ -66,7 +66,7 @@ final class AgentCatalog {
   static let profiles = [
     AgentProfile(
       command: "claude", requiredArguments: [], resumeFlag: "--resume", reportsIdleOnStart: true,
-      firstInput: .trailing, programStatus: .init(app: "claude-code", decides: .waits)),
+      firstInput: .trailing, programStatus: .init(app: "claude-code", decides: .hookGaps)),
     AgentProfile(
       command: "codex", requiredArguments: ["--no-daemon"], resumeFlag: "resume",
       reportsIdleOnStart: false,

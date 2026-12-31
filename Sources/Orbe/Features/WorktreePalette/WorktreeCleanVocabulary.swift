@@ -98,6 +98,7 @@ struct CleanRow: Identifiable, Equatable {
   let meta: String
   let branch: String?
   let head: String
+  let operation: GitWorktreeOperationState
   let submoduleCommits: Int?
   let unreferencedCommits: Int?
   let innerWorktrees: Set<String>
@@ -107,6 +108,7 @@ struct CleanRow: Identifiable, Equatable {
   let chips: [CleanChip]
   let lossNotes: [CleanChip]
   let overflowNotes: [CleanChip]
+  let canDeleteBranch: Bool
   let deletesBranchImplicitly: Bool
 }
 
@@ -153,6 +155,7 @@ struct WorktreeCleanFacts: Equatable {
   let path: String
   let branch: String?
   let head: String
+  let hasVerifiedBranchTip: Bool
   let isMain: Bool
   let isPrunable: Bool
   let lockReason: String?
@@ -170,7 +173,8 @@ struct WorktreeCleanFacts: Equatable {
   let isProbing: Bool
 
   init(
-    path: String, branch: String? = nil, head: String = "", isMain: Bool = false,
+    path: String, branch: String? = nil, head: String = "", hasVerifiedBranchTip: Bool = true,
+    isMain: Bool = false,
     isPrunable: Bool = false, lockReason: String? = nil, upstream: String? = nil,
     track: GitUpstreamTrack? = nil, closedPR: WorktreeCleanPR? = nil,
     openPR: CleanOpenPR = .pending,
@@ -182,6 +186,7 @@ struct WorktreeCleanFacts: Equatable {
     self.path = path
     self.branch = branch
     self.head = head
+    self.hasVerifiedBranchTip = hasVerifiedBranchTip
     self.isMain = isMain
     self.isPrunable = isPrunable
     self.lockReason = lockReason

@@ -201,6 +201,20 @@ enum HarnessAgentKind: String, CaseIterable, Sendable {
       }
   }
 
+  var undeclaredSteeringMethod: HarnessACPSteeringMethod? {
+    switch self {
+    case .agy: .overlappingPrompt
+    case .claude, .codex: nil
+    }
+  }
+
+  var runsOwnCommandsDuringTurn: Bool {
+    switch self {
+    case .claude, .agy: true
+    case .codex: false
+    }
+  }
+
   var approvalModeAppliesOnNextTurn: Bool {
     switch self {
     case .codex, .agy: true

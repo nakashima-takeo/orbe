@@ -30,7 +30,7 @@ extension HarnessTabRestoreTests {
     try Data("{broken".utf8).write(to: workspacesFile())
     do {
       let wc = WindowController(window: OrbeWindowFake())
-      defer { wc.finalizeHarnessForTermination() }
+      defer { wc.session.finalizeHarnessForTermination() }
       XCTAssertNoThrow(
         try wc.harnessConversationStore.loadConversation(id: oldId.uuidString),
         ".unusable 起動回は 101 件目以降の閉鎖済み会話を削除しない")
@@ -40,7 +40,7 @@ extension HarnessTabRestoreTests {
       #"{"version":\#(WorkspacePersistence.version),"activeWorkspace":0,"workspaces":[]}"#
     try Data(emptyJSON.utf8).write(to: workspacesFile())
     let wc2 = WindowController(window: OrbeWindowFake())
-    defer { wc2.finalizeHarnessForTermination() }
+    defer { wc2.session.finalizeHarnessForTermination() }
     XCTAssertThrowsError(
       try wc2.harnessConversationStore.loadConversation(id: oldId.uuidString)
     ) { error in
@@ -54,14 +54,14 @@ extension HarnessTabRestoreTests {
     try writeSingleWorkspace(dir: dir, tabs: [.harness(cwd: dir, conversationId: id)])
     do {
       let wc = WindowController(window: OrbeWindowFake())
-      defer { wc.finalizeHarnessForTermination() }
+      defer { wc.session.finalizeHarnessForTermination() }
       let home = try XCTUnwrap(wc.store.home?.tab.harnessBody)
       XCTAssertEqual(wc.harnessRuntime.conversationsInTabs(), [id, home.conversationId])
     }
 
     try Data("{broken".utf8).write(to: workspacesFile())
     let wc = WindowController(window: OrbeWindowFake())
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     XCTAssertNil(wc.harnessRuntime.conversationsInTabs())
   }
 
@@ -88,17 +88,17 @@ extension HarnessTabRestoreTests {
     defer {
       firstGate.release()
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     pumpMain(until: { firstStarted.get() }, "T1 の connector 到達")
-    wc.closeTab(wc.current.tabs[0], origin: .controlAPI)
+    wc.session.closeTab(wc.current.tabs[0], origin: .controlAPI)
     pumpMain(
       until: { !wc.harnessHubRegistry.openConversationIds.contains(convId.uuidString) },
       "hub1 の停止完了")
 
     let ref2 = try XCTUnwrap(
-      wc.restoreDormantHarnessTab(cwd: dir, conversationId: convId, intoWorkspaceAt: 0))
+      wc.session.restoreDormantHarnessTab(cwd: dir, conversationId: convId, intoWorkspaceAt: 0))
     var hub2: HarnessHub?
     pumpMain(
       until: {
@@ -153,11 +153,11 @@ extension HarnessTabRestoreTests {
     defer {
       if let orphanHubB { Support.shutdown(orphanHubB) }
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let tabA = wc.current.tabs[1]
-    wc.select(.tab(tabA))
+    wc.session.select(.tab(tabA))
     pumpMain(
       until: { mismatchedHub != nil && tabA.harnessBody?.resumeTask == nil },
       "異 conversationId の回収完了")
@@ -168,7 +168,7 @@ extension HarnessTabRestoreTests {
       "不一致 hub がレジストリから除去される")
 
     let tabB = wc.current.tabs[2]
-    wc.select(.tab(tabB))
+    wc.session.select(.tab(tabB))
     pumpMain(
       until: { orphanHubB != nil && tabB.harnessBody?.resumeTask == nil },
       "未登録孤立 hub の回収完了")
@@ -191,10 +191,10 @@ extension HarnessTabRestoreTests {
       return try await registry.openResumed(
         conversationId: saved.id, options: Support.makeResumeOptions())
     }
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     let tab = wc.current.tabs[1]
-    wc.select(.tab(tab))
+    wc.session.select(.tab(tab))
     let task = try XCTUnwrap(tab.harnessBody?.resumeTask)
     task.cancel()
     pumpMain(until: { tab.harnessBody?.resumeTask == nil }, "早期キャンセル後も resumeTask 解放")
@@ -216,18 +216,18 @@ extension HarnessTabRestoreTests {
       return try await registry.openResumed(
         conversationId: saved.id, options: Support.makeResumeOptions())
     }
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     let harnessTab = wc.current.tabs[1]
-    wc.beginTerminationGuard()
-    wc.select(.tab(harnessTab))
+    wc.session.beginTerminationGuard()
+    wc.session.select(.tab(harnessTab))
     nextTurn()
 
     guard case .dormant = harnessTab.harnessBody?.binding else {
       return XCTFail("終了確定後は .dormant のまま再結合しない")
     }
     XCTAssertEqual(harnessTab.cwd, cachedDir, "cwd 収束しない")
-    XCTAssertEqual(harnessTab.reportedTitle, "", "タイトル読込しない")
+    XCTAssertNil(harnessTab.harnessBody?.conversationTitle, "タイトル読込しない")
     XCTAssertFalse(connectorCalled.get(), "再開接続を起動しない")
     XCTAssertNil(harnessTab.harnessBody?.resumeTask)
   }

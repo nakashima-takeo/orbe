@@ -35,6 +35,6 @@ extension HarnessStreamModel {
     guard !deliveries.isEmpty else { return }
     let texts = deliveries.map(\.shown)
     if composer.restoreRecoveredInput(texts.joined(separator: "\n")) { return }
-    for text in texts.reversed() { stash.add(text) }
+    stash.add(undelivered: deliveries)
   }
 }

@@ -1,0 +1,91 @@
+import Foundation
+
+final class SessionController {
+  let store = SessionStore()
+  let tabIds: TabIdSequence
+  let terminals: any TabTerminals
+  let harnessRuntime: HarnessRuntime
+  let settingsStore = SettingsStore()
+  let agentLauncher = AgentLauncher()
+  let sessionLog = AgentSessionLog()
+  let lastExchanges = LastExchangeStore()
+  private(set) lazy var sessionTitleTracker = makeSessionTitleTracker()
+  var lastEmittedTitles: [Int: String] = [:]
+  let localization = LocalizationStore(
+    language: Language(rawValue: AppStatePersistence.load()?.preferredLanguage ?? "")
+      ?? .systemDefault)
+  let attention: AttentionController
+  let saveDelay = MainActor.assumeIsolated { EditorDelay() }
+  let harnessResumeConnector: HarnessResumeConnector?
+  weak var pendingAdapterRetryTab: WorkspaceTab?
+  private var savedFile: WorkspacesFile?
+  var closedBeforeConnecting: Set<Int> = []
+  var onChange: ((SessionChange) -> Void)?
+  var onFirstListed: (() -> Void)?
+  var onWorkspaceRemoved: ((UUID) -> Void)?
+  var onWorkspaceDirChanged: (() -> Void)?
+  var whenJobsReady: (@escaping () -> Void) -> Void = { $0() }
+  var jobsToConfirm: ((UUID) -> HarnessCloseGate.WorkspaceJobs)?
+  var jobConversations: ((_ run: UUID) throws -> [StepConversation])?
+  var foldersUsedByJobs: (() -> [String])?
+  var losesUnsavedDocuments: (_ closing: WorkspaceTab) -> Bool = { _ in false }
+  lazy var isUsedByJobRun: (_ conversation: UUID) -> Bool = { [harnessRuntime] conversation in
+    MainActor.assumeIsolated { harnessRuntime.conversationStore.isJobConversation(conversation) }
+  }
+
+  var workspaces: [Workspace] { store.workspaces }
+  var activeWorkspace: Int { store.activeWorkspace }
+  var current: Workspace { store.current }
+  var activeTab: WorkspaceTab? { store.screen.selectedTab(in: current) }
+
+  var isTerminatingHarness: Bool {
+    MainActor.assumeIsolated { harnessRuntime.isTerminating }
+  }
+
+  init(
+    terminals: any TabTerminals = TabTerminalsFactory.make(),
+    soundPlayer: AgentSoundPlaying = AgentSoundOutput.make(),
+    harnessResumeConnector: HarnessResumeConnector? = nil
+  ) {
+    self.terminals = terminals
+    self.harnessResumeConnector = harnessResumeConnector
+    attention = AttentionController(
+      store: store, settings: settingsStore, localization: localization, soundPlayer: soundPlayer)
+    let saved = WorkspacePersistence.loadOutcome()
+    tabIds = TabIdSequence(
+      file: WorkspacePersistence.fileURL?.deletingLastPathComponent()
+        .appendingPathComponent("tab-ids.json"),
+      continuing: saved.file)
+    harnessRuntime = MainActor.assumeIsolated { HarnessRuntime.open(for: saved) }
+    savedFile = saved.file
+    if let size = saved.file?.windowSize { store.setWindowSize(size) }
+    // 一覧の更新が次の更新を呼ばないよう、attention には返さない。
+    attention.onUpdate = { [weak self] in self?.onChange?(.attentionUpdated) }
+    wireTerminals()
+    wireHarnessRuntime()
+  }
+
+  deinit {
+    MainActor.assumeIsolated { finalizeHarnessForTermination() }
+  }
+
+  func start() {
+    HomeFolder.ensureDirectory()
+    if let file = savedFile.take() {
+      restore(from: file)
+    } else {
+      let home = FileManager.default.homeDirectoryForCurrentUser.path
+      store.load(workspaces: [Workspace(name: "default", rootPath: home)], activeWorkspace: 0)
+      newTab()
+      notify(.activeWorkspaceChanged)
+    }
+    ensureHome()
+    agentLauncher.syncAgentPluginOnLaunch()
+  }
+
+  func notify(_ change: SessionChange) {
+    onChange?(change)
+    attention.receive(change)
+    ControlServer.shared.remoteStateDidChange()
+  }
+}

@@ -11,18 +11,18 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
   private var repo: URL { TestScratch.caseDir.appendingPathComponent("repo") }
 
   func testStdioAndHTTPServersExpandPluginRootOnlyInArgsAndEnv() throws {
-    let kit = home.appendingPathComponent("plugins/kit")
+    let kit = Fixture.registeredFolder("kit", for: home)
     try Fixture.executable(at: kit.appendingPathComponent("bin/server"))
     try Fixture.mcp(
       in: kit,
       #"""
       {"$schema": "x", "future": 1, "mcpServers": {
-        "local": {"command": "${PLUGIN_ROOT}/bin/server", "args": ["--root", "${PLUGIN_ROOT}/data"],
-                  "env": {"B": "2", "A": "${PLUGIN_ROOT}"}, "extensions": {"x": 1}},
+        "local": {"command": "${PLUGIN_ROOT}/bin/server", "args": ["${PLUGIN_ROOT}/a", "${CLAUDE_PLUGIN_ROOT}/b"],
+                  "env": {"B": "2", "A": "${CURSOR_PLUGIN_ROOT}"}, "extensions": {"x": 1}},
         "bare": {"type": "stdio", "command": "uvx"},
         "abs": {"command": "/usr/bin/env"},
-        "remote": {"type": "http", "url": "https://example.com/mcp?k=${PLUGIN_ROOT}",
-                   "headers": {"X-Token": "${PLUGIN_ROOT}"}},
+        "remote": {"type": "http", "url": "https://example.com/mcp",
+                   "headers": {"X-Token": "secret"}},
         "remote2": {"type": "streamable-http", "url": "http://127.0.0.1:8080/mcp"}
       }}
       """#)
@@ -38,7 +38,7 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
       .stdio(
         command: .packageRelative(
           resolvedPath: "\(root)/bin/server", raw: "${PLUGIN_ROOT}/bin/server"),
-        args: ["--root", "\(root)/data"],
+        args: ["\(root)/a", "\(root)/b"],
         env: [.init(name: "A", value: root), .init(name: "B", value: "2")]))
     XCTAssertEqual(servers["bare"], .stdio(command: .bareCommand("uvx"), args: [], env: []))
     XCTAssertEqual(
@@ -46,9 +46,7 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
     XCTAssertEqual(
       servers["remote"],
       .http(
-        url: "https://example.com/mcp?k=${PLUGIN_ROOT}",
-        headers: [.init(name: "X-Token", value: "${PLUGIN_ROOT}")]),
-      "url・headers は展開しない")
+        url: "https://example.com/mcp", headers: [.init(name: "X-Token", value: "secret")]))
     XCTAssertEqual(servers["remote2"], .http(url: "http://127.0.0.1:8080/mcp", headers: []))
     XCTAssertEqual(
       catalog.runtime.mcpServers.map(\.name), ["abs", "bare", "local", "remote", "remote2"])
@@ -68,11 +66,9 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
         "bad name": {"command": "node"},
         "OrbeHarness": {"command": "node"},
         "OrbeControl": {"command": "node"},
-        "sse": {"type": "sse", "url": "https://example.com"},
-        "cwd": {"command": "node", "cwd": "${PLUGIN_ROOT}"},
-        "disabled": {"command": "node", "disabled": true},
-        "mixed": {"type": "http", "url": "https://example.com", "command": "node"},
-        "notype": {"url": "https://example.com"},
+        "notype": {"args": []},
+        "ambiguous": {"command": "node", "url": "https://example.com"},
+        "disabledText": {"command": "node", "disabled": "true"},
         "userinfo": {"type": "http", "url": "https://u:p@example.com"},
         "fragment": {"type": "http", "url": "https://example.com/#a"},
         "ftp": {"type": "http", "url": "ftp://example.com"},
@@ -99,11 +95,9 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
     for name in ["OrbeHarness", "OrbeControl"] {
       XCTAssertEqual(codes[name], [.reservedMCPServerName(name)], name)
     }
-    XCTAssertEqual(codes["sse"], [.unsupportedMCPTransport("sse")])
-    XCTAssertEqual(codes["cwd"], [.unsupportedMCPField("cwd")])
-    XCTAssertEqual(codes["disabled"], [.unknownKey("disabled")])
-    XCTAssertEqual(codes["mixed"], [.unknownKey("command")])
-    XCTAssertEqual(codes["notype"], [.missingRequiredKey("type")])
+    XCTAssertEqual(codes["notype"], [.missingRequiredKey("command")])
+    XCTAssertEqual(codes["ambiguous"], [.unsupportedMCPField("url")])
+    XCTAssertEqual(codes["disabledText"], [.typeMismatch(key: "disabled")])
     for name in ["userinfo", "fragment", "ftp"] {
       XCTAssertEqual(codes[name], [.invalidMCPURL], name)
     }
@@ -182,7 +176,7 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
     XCTAssertEqual(codes["missing"], [.notFound])
   }
 
-  func testUserExecutableFollowsSymlinksKeepsFinalNameAndRejectsInvalidPaths() throws {
+  func testStandaloneUserExecutableFollowsSymlinksKeepsFinalNameAndRejectsInvalidPaths() throws {
     let dotfiles = TestScratch.caseDir.appendingPathComponent("dotfiles/kit")
     try Fixture.executable(at: dotfiles.appendingPathComponent("bin/run"))
     let interpreter = TestScratch.caseDir.appendingPathComponent("python/bin/python3.12")
@@ -195,7 +189,7 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
       at: elsewhere.appendingPathComponent("deep"), withIntermediateDirectories: true)
     try Fixture.symlink(
       dotfiles.appendingPathComponent("shared"), to: elsewhere.appendingPathComponent("deep"))
-    try Fixture.symlink(home.appendingPathComponent("plugins/kit"), to: dotfiles)
+    try Fixture.symlink(home, to: dotfiles)
     try Fixture.mcp(
       in: dotfiles,
       #"""
@@ -213,7 +207,7 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
 
-    let entries = catalog.plugin("kit", .user)?.mcpServers ?? []
+    let entries = catalog.full.userStandalone.mcpServers
     let codes = Dictionary(
       uniqueKeysWithValues: entries.map { ($0.server.name, $0.server.diagnostics.map(\.code)) })
     let root = Fixture.canonicalPath(dotfiles)
@@ -289,20 +283,28 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
     XCTAssertEqual(standalone.diagnostics.first?.section, .mcp)
   }
 
-  func testOversizedServerListIsTruncatedAsIncomplete() throws {
-    let entries = (0...HarnessMCPManifestParser.maxServers).map {
-      "\"s\(String(format: "%04d", $0))\": {\"command\": \"node\"}"
-    }
-    try Fixture.mcp(in: home, "{\"mcpServers\": {\(entries.joined(separator: ","))}}")
+  func testServersBeyondTheTotalLimitAreDroppedButLaterReplacementsStillApply() throws {
+    let kit = Fixture.registeredFolder("kit", for: home)
+    let names = (0...HarnessMCPManifestParser.maxServers).map { String(format: "s%04d", $0) }
+    let entries = names.map { "\"\($0)\": {\"command\": \"node\"}" }
+    try Fixture.write(
+      "{\"mcpServers\": {\(entries.joined(separator: ","))}}",
+      to: kit.appendingPathComponent(".mcp.json"))
+    try Fixture.write(
+      #"{"mcpServers": {"s0000": {"command": "node", "disabled": true}, "a": {"command": "node"}}}"#,
+      to: kit.appendingPathComponent(".claude-plugin/plugin.json"))
 
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
 
-    XCTAssertEqual(catalog.runtime.mcpServers.count, HarnessMCPManifestParser.maxServers)
-    XCTAssertTrue(catalog.full.userStandalone.mcpIncomplete)
-    XCTAssertTrue(catalog.runtime.userRuntimeIncomplete)
     XCTAssertEqual(
-      catalog.full.userStandalone.diagnostics.map(\.diagnostic.code), [.entryLimitExceeded])
+      catalog.runtime.mcpServers.map(\.name), Array(names.dropFirst().dropLast()),
+      "上限に達した後でも、後の宣言で無効にしたサーバーは起動しない")
+    XCTAssertTrue(catalog.runtime.userRuntimeIncomplete)
+    let package = try XCTUnwrap(catalog.plugin("kit", .user)?.plugin.package)
+    XCTAssertEqual(package.mcpServers.map(\.name), names.dropLast())
+    XCTAssertTrue(package.mcpIncomplete)
+    XCTAssertEqual(package.diagnostics.map(\.diagnostic.code), [.entryLimitExceeded])
   }
 
   private static let dotComponents = 2_000
