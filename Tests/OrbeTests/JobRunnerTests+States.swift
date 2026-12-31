@@ -82,7 +82,10 @@ extension JobRunnerTests {
     let (first, second) = (try CommandGate("first"), try CommandGate("second"))
     try register(
       "job",
-      steps: [Self.shell("a", first.wait), Self.shell("b", second.wait, ["dependsOn": ["a"]])])
+      steps: [
+        Self.shell("a", first.wait), Self.shell("b", second.wait, ["dependsOn": ["a"]]),
+        Self.shell("c", "true", ["dependsOn": ["b"]]),
+      ])
     let startedAt = now
     let run = try start("job")
     let held = StepAddress(run: run, step: "b")
@@ -95,7 +98,11 @@ extension JobRunnerTests {
     try first.open()
     awaitStatus(.held, run)
     now += 60
-    XCTAssertEqual(try listedJob("job").state, .held(since: heldAt))
+    let later = StepAddress(run: run, step: "c")
+    try runner.hold(later)
+    XCTAssertEqual(
+      try listedJob("job").state, .held(since: heldAt), "後のステップを保留しても、止まった時刻は変わらない")
+    try runner.release(later)
     XCTAssertEqual(runner.jobSummary(), .running)
 
     var isSignalled = false
@@ -281,11 +288,13 @@ extension JobRunnerTests {
     try runner.hold(held)
     awaitStatus(.held, run)
 
-    now += 3600
-    try crash()
-    openRunner { now }
+    for restart in 1...2 {
+      now += 3600
+      try crash()
+      openRunner { now }
+      XCTAssertEqual(try listedJob("job").state, .held(since: now), "再起動 \(restart) 回目")
+    }
     let restartedAt = now
-    XCTAssertEqual(try listedJob("job").state, .held(since: restartedAt))
 
     now += 60
     try runner.release(held)

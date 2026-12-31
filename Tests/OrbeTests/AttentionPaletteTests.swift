@@ -201,10 +201,12 @@ final class AttentionPaletteTests: OrbeTestCase {
     model.reloadJobs()
     XCTAssertEqual(model.render.selected, 1, "無くなったジョブの近くに残る")
 
+    model.render.inputModality = .pointer
     jobs.listed = []
     model.reloadJobs()
     XCTAssertEqual(model.render.breadcrumb, "attention", "ジョブが無くなれば、対応するものの一覧へ戻る")
     XCTAssertEqual(model.render.rows.map(\.label), ["ws1 › tab", "ws2 › tab"])
     XCTAssertEqual(model.render.selected, 0, "パレットを開いた直後と同じ行を選ぶ")
+    XCTAssertEqual(model.render.inputModality, .pointer, "一覧へ戻っても .keyboard へ戻さない")
   }
 }

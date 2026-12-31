@@ -95,13 +95,13 @@ final class JobStateTests: OrbeTestCase {
       job("z", .waiting(Self.wait)), job("a", .waiting(older)),
       job("z", .failed(at: base)), job("m", .problem(.stopped, since: base - 10)),
       job("a", .failed(at: base - 20)),
-      job("z", .held(since: base - 80)), job("a", .held(since: base - 90)),
+      job("z", .held(since: base - 5)), job("a", .held(since: base - 90)),
       job("z", .running(since: base)), job("a", .running(since: base - 60)),
       job("z", .idle, next: base + 60, last: base - 90),
       job("a", .idle, next: base + 120, last: base - 90),
       job("b", .idle, next: base + 120, last: base - 60),
       job("z", .idle, last: base - 60), job("a", .idle, last: base - 90),
-      job("a", .idle, id: "1"), job("a", .idle, id: "2"), job("b", .idle),
+      job("a", .idle, id: "1"), job("a", .idle, id: "2"), job("b", .idle, id: "0"),
       job("a", .disabled), job("z", .disabled),
     ]
     XCTAssertEqual(expected.reversed().sorted(), expected)
