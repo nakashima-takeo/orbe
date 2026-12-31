@@ -49,7 +49,7 @@ extension DesignGallerySnapshotTests {
     try write(palette, language, height: 280, name: "key_none", dir: dir)
     try keys.importKey(from: PushKeyTests.keyFile())
     mac.access.updatePush(of: devices[1]) {
-      $0.failure = .init(reason: "BadEnvironmentKeyIdInToken", isKeyRejected: true, at: sent)
+      $0.failure = .init(reason: "ExpiredProviderToken", isKeyRejected: true, at: sent)
     }
     try write(palette, language, height: 340, name: "key_rejected", dir: dir)
     palette.render.onLeft()
