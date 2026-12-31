@@ -7,6 +7,7 @@ protocol ControlTarget: ControlHarnessTarget, ControlHarnessPluginTarget {
   func controlListAgents(workspaceId: UUID?) -> Result<[[String: Any]], ControlError>
   func controlRemoteState() -> RemoteState
   func controlResolveTab(_ id: Int) -> WorkspaceTab?
+  func controlReadConversation(tabId: Int) -> Result<RemoteConversation, ControlError>
   func controlSpawn(
     workspaceId: UUID?, cwd: String?, command: String?, selects: Bool, openedByJob: Bool
   ) -> Result<Int, ControlError>

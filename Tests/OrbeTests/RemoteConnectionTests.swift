@@ -29,8 +29,8 @@ final class RemoteConnectionTests: OrbeTestCase {
     XCTAssertEqual(
       reply.verbs,
       [
-        "get_tab_text", "list_start_options", "list_tabs", "list_workspaces", "start_conversation",
-        "unregister", "watch_state",
+        "get_tab_text", "list_start_options", "list_tabs", "list_workspaces", "read_conversation",
+        "start_conversation", "unregister", "watch_state",
       ])
     XCTAssertEqual(reply.now, RemoteTimestamp(RemoteMac.date))
     let tabs = try wire.call("list_tabs")["result"] as? [String: Any]
@@ -107,6 +107,7 @@ final class RemoteConnectionTests: OrbeTestCase {
       closed.isSuperset(of: ["list_agents", "spawn", "send_text", "config_set", "register"]))
     for method in closed.sorted() { try wire.refuses(method, with: -32601, method) }
     for method in ["list_workspaces", "list_tabs", "watch_state"] { try wire.accepts(method) }
+    try wire.accepts("read_conversation", ["tabId": mac.target.tabId])
     let reply = try wire.call("get_tab_text", ["tabId": mac.target.tabId])["result"]
     XCTAssertEqual((reply as? [String: Any])?["text"] as? String, TabTerminalFake.visibleText)
   }

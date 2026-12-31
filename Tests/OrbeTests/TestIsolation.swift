@@ -240,6 +240,8 @@ enum TestIsolation {
       .appendingPathComponent("harness", isDirectory: true)
       .appendingPathComponent("config", isDirectory: true)
     JobStore.folderOverride = dir.appendingPathComponent("jobs", isDirectory: true)
+    LastExchangeStore.folderOverride =
+      dir.appendingPathComponent("last-exchanges", isDirectory: true)
     HarnessAdapterPersistence.folderOverride =
       dir
       .appendingPathComponent("harness", isDirectory: true)

@@ -1,12 +1,12 @@
 ---
 title: 全体構成
-description: 実行体と制御チャネル・state dir・Sources/ モジュール構成の一望図
+description: 実行体と制御チャネル・state dir・モジュール構成の一望図
 updated: 2026-12-31
 ---
 
 # 全体構成
 
-Orbe は GUI 本体 1 つ・端末ホスト 1 つ・端末ホストを起動するプロセス 1 つ・CLI 3 つの計 6 実行体からなる（ほかに配布しない dev CLI が 1 つ）。すべて 1 つの SwiftPM パッケージ（`Package.swift`）でビルドされ、Xcode プロジェクトは持たない。個々の仕様は [spec/](spec/README.md)、ビルド手順は [guides/build.md](guides/build.md) が持つ。
+Orbe は GUI 本体 1 つ・端末ホスト 1 つ・端末ホストを起動するプロセス 1 つ・CLI 3 つの計 6 実行体からなる（ほかに配布しない dev CLI が 1 つ）。すべてルートの SwiftPM パッケージ（`Package.swift`）からビルドされ、Xcode プロジェクトは持たない。個々の仕様は [spec/](spec/README.md)、ビルド手順は [guides/build.md](guides/build.md) が持つ。
 
 ## 実行体と接続
 
@@ -66,7 +66,7 @@ GUI 本体・`orb`・`orbe-mcp`・`orbe-report`・端末ホストは `OrbePaths`
 | `report.sock` | エージェントの状態の報告を受け取る、端末ホストの Unix socket | [terminal/host-connection](spec/terminal/host-connection.md#エージェントの状態の報告) |
 | `terminal-host.lock` | 端末ホストの専有（同時に動く端末ホストを 1 つに保つ） | [terminal/host-process](spec/terminal/host-process.md#1-つの-state-ディレクトリに-1-つ) |
 
-## Sources/ モジュール構成
+## モジュール構成
 
 ```
 Sources/
@@ -88,7 +88,6 @@ Sources/
     DesignSystem/        トークン・パレット・共有コンポーネント（正は design/）
   OrbePaths/             state dir と各ソケット（control.sock・host.sock・report.sock）の解決、control.sock の所有プロセス ID の記録・読取、state dir・端末ホストの専有の共有土台（Foundation のみ）
   OrbeControlClient/     control.sock への接続・送信前の接続先の照合・1 往復（JSON を扱わない。Foundation・os のみ）
-  OrbeRemoteWire/        登録したデバイスとの通信の値の型（watch_state が渡すタブと workspace の状態を含む）と、登録・認証の計算（macOS だけの API を使わない。Foundation・CryptoKit のみ）
   OrbeProcess/           動いているプロセスの情報（親・制御端末の有無・起動引数・環境変数）の読み取りと、CLI からの呼び出しの判定（Foundation のみ）
   OrbeJobCore/           ジョブの定義の検証・条件式の評価・予定の計算・実行の進み方の計算（今の時刻・画面・保存・外部プロセスに触れない。Foundation のみ）
   OrbeTerminalCore/      画面側と端末ホストの両方が使う値の型（起動の内容・端末の番号と設定・シェルの終了。Foundation のみ）
@@ -103,6 +102,8 @@ Sources/
   orbe-terminal-host/    端末ホストの実行ターゲット（起動の引数の解釈と、終了の要求の受け取り。AppKit 非依存）
   orbe-terminal-host-launcher/  端末ホストを起動するプロセスの実行ターゲット
   orbe-sound/            通知音の制作ループ CLI（dev 専用・非同梱）
+Packages/                ほかのパッケージに依存しない、独立した SwiftPM パッケージ。Orbe の依存を取得せずに、単体で使える
+  OrbeRemoteWire/        登録したデバイスとの通信の値の型（watch_state が渡すタブと workspace の状態と、read_conversation が渡す会話の値を含む）と、登録・認証の計算（macOS だけの API を使わない。Foundation・CryptoKit のみ）
 ```
 
 spec の領域フォルダ（[spec/README.md](spec/README.md)）は概ね `Features/` 配下の単位に対応する。`app/` にはバンドル素材（Info.plist・既定 conf・テーマ・エージェントプラグイン・zsh shim・補完エンジン・整形表示の殻のページ）が置かれ、`scripts/build-app.sh` が `.app` へ焼き込む。

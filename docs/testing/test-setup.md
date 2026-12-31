@@ -101,7 +101,7 @@ updated: 2026-12-31
 - **要点**:
   - `OrbeTests` のビルド時に `DesignTokensCatalogPlugin` が依存先の定義ファイルを収集し、`DesignTokensCatalogGenerator` が `DesignTokensCatalog.generated.swift` をビルド出力先に生成する。定義の抽出とカタログの生成は `DesignTokensCatalogCore` が担う。
   - PR の `build-test` で `DesignTokensSyncTests` が `Theme` の 8 ドメインと `docs/design/tokens.json` のキーと値を双方向に検証する。定義ファイルの判定、宣言の抽出、JSON の書式も同じテストクラスで検証する。
-  - SwiftLint の `design_tokens_location_seam` は `Theme` のトークンの拡張先をカタログの対象ファイルに限定する。`lint-format` は `Sources/`・`Tests/`・`Plugins/`・`Tools/` を検査し、`swift format` は `Package.swift` も検査する。
+  - SwiftLint の `design_tokens_location_seam` は `Theme` のトークンの拡張先をカタログの対象ファイルに限定する。`lint-format` は `Sources/`・`Packages/`・`Tests/`・`Plugins/`・`Tools/` を検査し、`swift format` は `Package.swift` も検査する。
   - `.swiftlint.yml` のカスタムルール
     - `system_beep_seam` は `Sources/` と `Tests/` で `NSSound`・`NSBeep`・Audio Services の警告音とシステム音の再生を検出する。`SystemBeep.swift` のみ対象外とする。
     - `external_open_seam` は `Sources/` と `Tests/` で外部起動につながる記述を検出する。`ExternalOpener.swift`・`DefaultBrowser.swift`・`FinderReveal.swift` と、端末ホストを起動する独立した実行ファイル `orbe-terminal-host-launcher` は対象外とする。
