@@ -79,7 +79,9 @@ extension PushSenderTests {
   func testARequestOfABackgroundSessionIsNotTakenForTheWaitOfTheTab() throws {
     let body = try terminal(1)
     let (first, second) = (UUID().uuidString, UUID().uuidString)
-    body.raise(.raised(first, sessionId: "s-2", subject: "pwd", background: "/tmp"))
+    for id in [UUID().uuidString, first] {
+      body.raise(.raised(id, sessionId: "s-2", subject: "pwd", background: "/tmp"))
+    }
     asks("ls", in: body)
     assertHeldBack("背景セッションの確認を、タブの待ちとして送ろうとする")
     body.raise(.raised(second, subject: "ls"))
@@ -112,6 +114,21 @@ extension PushSenderTests {
     XCTAssertEqual(try push.sent(2).last?.details(for: phone).agent, "codex")
   }
 
+  func testAnotherSessionDoesNotHaveAnOpenRequestPushedAgain() throws {
+    let body = try terminal(1)
+    let id = UUID().uuidString
+    let wait = AgentMessage(text: "Claude needs your permission", source: "notification")
+    body.raise(.raised(id, sessionId: "s-2", subject: "pwd", background: "/tmp"))
+    setReportedState(tabs[1], "waiting", message: wait, sessionId: "s-2")
+    XCTAssertEqual(try push.sent(1).last?.message().orbe.requestId, id)
+    push.awaitRecord { $0.sent == [id] }
+    setReportedState(tabs[1], "working", sessionId: "s-3")
+    pumpMain(until: { session.attention.list.count == 0 }, "一覧から消えない")
+    nextTurn()
+    setReportedState(tabs[1], "waiting", message: wait, sessionId: "s-2")
+    try assertNothingElseIsPushed(after: 1)
+  }
+
   func testAWaitInsideTmuxIsPushedWithItsRequest() throws {
     let body = try terminal(1)
     let (first, second) = (UUID().uuidString, UUID().uuidString)
@@ -123,6 +140,21 @@ extension PushSenderTests {
     XCTAssertEqual(try push.sent(1).last?.message().orbe.requestId, first)
     body.endRequest(first, .answered)
     assertHeldBack("答えた直後の待ちを送ろうとする")
+    try assertNothingElseIsPushed(after: 1)
+  }
+
+  func testARequestAllowedOnTheMacInsideTmuxIsNotPushedAfterTheNextOne() throws {
+    let body = try terminal(0)
+    let (first, second) = (UUID().uuidString, UUID().uuidString)
+    setReportedState(tabs[0], "waiting", sessionId: "s-1")
+    body.raise(.raised(first, subject: "ls", isInTmux: true))
+    pumpMain(until: { session.pushNotices.map(\.id) == [first] }, "一覧に載らない")
+    XCTAssertEqual(session.pushNotices.map(\.isWatched), [true], "前提")
+    body.raise(.raised(second, subject: "pwd", isInTmux: true))
+    user.change { $0.isLocked = true }
+    XCTAssertEqual(try push.sent(1).last?.message().orbe.requestId, second)
+    body.endRequest(second, .answered)
+    assertHeldBack("Mac で許可した確認を送ろうとする")
     try assertNothingElseIsPushed(after: 1)
   }
 }

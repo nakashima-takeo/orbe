@@ -82,25 +82,25 @@ private struct WireRaisedRequest: Codable {
 
 private struct WireReportedWait: Codable {
   private enum CodingKeys: String, CodingKey {
-    case sessionId, since, hasRequest
+    case sessionId, since, requestId
   }
 
   private let sessionId: String?
   // 1970 年からの秒。
   private let since: Double?
-  private let hasRequest: Bool
+  private let requestId: String?
 
   init(_ value: RaisedRequests.ReportedWait) {
     sessionId = value.sessionId
     since = value.since.timeIntervalSince1970
-    hasRequest = value.hasRequest
+    requestId = value.requestId
   }
 
   init(from decoder: any Decoder) throws {
     let content = try decoder.container(keyedBy: CodingKeys.self)
     sessionId = content.value(.sessionId, or: nil)
     since = content.value(.since, or: nil)
-    hasRequest = content.value(.hasRequest, or: false)
+    requestId = content.value(.requestId, or: nil)
   }
 
   func value(receivedAt: Date) -> RaisedRequests.ReportedWait {
@@ -108,6 +108,6 @@ private struct WireReportedWait: Codable {
       sessionId: sessionId.flatMap { AgentSessionId.isSafe($0) ? $0 : nil },
       since: AgentReport.time(
         since.map(Date.init(timeIntervalSince1970:)), receivedAt: receivedAt),
-      hasRequest: hasRequest)
+      requestId: requestId)
   }
 }

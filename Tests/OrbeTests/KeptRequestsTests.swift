@@ -16,7 +16,7 @@ final class KeptRequestsTests: OrbeTestCase {
     {"agent":"claude","request":{"id":"\(two)","sessionId":"s-2","toolName":"ExitPlanMode",\
     "background":{"cwd":"/usr/作業"},"tmux":true,"raisedAt":61},"endsWithNotice":false}],\
     "notice":"approve Bash: touch one.txt",\
-    "wait":{"sessionId":"s-1","since":59.5,"hasRequest":true}}}
+    "wait":{"sessionId":"s-1","since":59.5,"requestId":"\(one)"}}}
     """
 
   private static func date(_ seconds: Double) -> Date { Date(timeIntervalSince1970: seconds) }
@@ -32,7 +32,7 @@ final class KeptRequestsTests: OrbeTestCase {
           at: date(61)), of: "claude", endsWithNotice: false, receivedAt: receivedAt),
     ], notice: "approve Bash: touch one.txt",
     reportedWait: RaisedRequests.ReportedWait(
-      sessionId: "s-1", since: date(59.5), hasRequest: true))
+      sessionId: "s-1", since: date(59.5), requestId: one))
 
   func testTheKeptValueKeepsThePublishedForm() throws {
     let content = try content(of: Data(Self.published.utf8))
@@ -76,7 +76,7 @@ final class KeptRequestsTests: OrbeTestCase {
     let wait: Content = ["sessionId": "--unsafe", "since": 1001]
     XCTAssertEqual(
       try requests(["wait": wait]).reportedWait,
-      RaisedRequests.ReportedWait(sessionId: nil, since: Self.receivedAt, hasRequest: false))
+      RaisedRequests.ReportedWait(sessionId: nil, since: Self.receivedAt, requestId: nil))
   }
 
   func testRequestsAreDroppedAfterTheReportAndBeforeTheFolder() throws {
