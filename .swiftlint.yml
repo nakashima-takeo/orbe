@@ -3,6 +3,7 @@ included:
   - Tests
   - Plugins
   - Tools
+  - ios
 excluded:
   - vendor
   - build
