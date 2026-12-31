@@ -125,9 +125,11 @@ public enum LineDiff {
     let (prefix, suffix) = commonEnds(old, new, tail: tail)
     let oldRest = old[prefix..<(old.count - suffix)]
     let newRest = new[prefix..<(new.count - suffix)]
-    let rest = restHunks(oldRest, newRest, prefix: prefix, limit: limit)
     let whole = hunk(
       oldStart: prefix, oldCount: oldRest.count, newStart: prefix, newCount: newRest.count)
+    let isOneSided = oldRest.isEmpty != newRest.isEmpty
+    let rest =
+      isOneSided ? [whole] : restHunks(oldRest, newRest, prefix: prefix, limit: limit)
     return Compared(
       hunks: alignedToBlocks(rest ?? [whole], old, new, tail: tail), lines: (old, new),
       exceedsLimit: rest == nil)

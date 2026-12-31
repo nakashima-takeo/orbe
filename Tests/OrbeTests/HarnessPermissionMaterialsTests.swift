@@ -127,6 +127,23 @@ final class HarnessPermissionMaterialsTests: OrbeTestCase {
       changing(atLimit + 1), .inputTooLarge, "変わっていない行を、変更として見せない")
   }
 
+  func testDiffOnlyAddingOrOnlyRemovingIsCalculatedBeyondEditLimit() {
+    let count = HarnessDiffMetrics.editLimit + 1
+    let short = "first\nlast\n"
+    let long = "first\n" + (0..<count).map { "line-\($0)\n" }.joined() + "last\n"
+    let materials = HarnessPermissionMaterials(content: [
+      .diff(path: "added.txt", oldText: short, newText: long),
+      .diff(path: "removed.txt", oldText: long, newText: short),
+    ])
+    let results = materials.items.map { item -> HarnessDiffResult? in
+      if case .diff(let diff) = item { diff.result } else { nil }
+    }
+    XCTAssertEqual(results.map { $0?.addedCount }, [count, 0])
+    XCTAssertEqual(results.map { $0?.removedCount }, [0, count])
+    XCTAssertEqual(results[0]?.rows.first, .context(lineNumber: 1, text: "first"))
+    XCTAssertEqual(results[1]?.rows.dropFirst().first, .removed(lineNumber: 2, text: "line-0"))
+  }
+
   private func assertRowsAreActualChanges(
     _ result: HarnessDiffResult?, old: [String], new: [String],
     file: StaticString = #filePath, line: UInt = #line
