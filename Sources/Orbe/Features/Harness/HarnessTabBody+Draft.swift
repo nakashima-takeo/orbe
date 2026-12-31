@@ -29,6 +29,34 @@ extension HarnessTabBody {
     return failed
   }
 
+  func setPendingFirstInput(_ input: HarnessHumanInput) {
+    let isBlank = input.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    pendingFirstInput = isBlank ? nil : input
+  }
+
+  func takePendingFirstInput() -> HarnessHumanInput? {
+    defer { pendingFirstInput = nil }
+    return pendingFirstInput
+  }
+
+  @MainActor
+  @discardableResult
+  func recoverPendingFirstInputLocked() -> HarnessHumanInput? {
+    guard let unsent = takePendingFirstInput() else { return nil }
+    guard unsent.origin == .composer, !acceptUnsentFirstInput(unsent.text) else { return unsent }
+    return stash.add(unsent.text).map(HarnessHumanInput.stash)
+  }
+
+  @MainActor
+  func applyConnectFailureLocked(
+    binding failureBinding: HarnessTabBinding,
+    recoverUnsentFirstInput: Bool
+  ) {
+    let recovered = recoverUnsentFirstInput ? recoverPendingFirstInputLocked() : nil
+    binding = failureBinding
+    if let recovered, draftConfig != nil, connectFailure != nil { failedFirstInput = recovered }
+  }
+
   @MainActor
   func failFreshConnectImmediately(
     draft: HarnessDraftConfig,

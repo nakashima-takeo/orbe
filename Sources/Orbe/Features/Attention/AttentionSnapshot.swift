@@ -71,7 +71,7 @@ enum AttentionSnapshot {
       workspaceName: ws.name,
       title: tab.displayTitle(workspaceRoot: ws.rootPath),
       state: status.state,
-      message: status.state == "working" ? nil : status.message?.resolve(with: localization),
+      message: status.shownMessage?.resolve(with: localization),
       stateChangedAt: status.stateChangedAt,
       inquirySessionId: status.inquirySessionId,
       inquiryCount: status.inquiryCount)

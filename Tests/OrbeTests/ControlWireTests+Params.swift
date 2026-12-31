@@ -36,6 +36,7 @@ extension ControlWireTests {
       ("open_file", ["tabId": 8, "path": "/tmp/f.txt"]),
       ("open_diff", ["tabId": 8, "path": "/tmp/f.txt", "kind": "workingTree"]),
       ("completion_accept", ["tabId": tab]),
+      ("watch_state", [:]),
       ("session_log", ["since": "2026-01-01T00:00:00.000Z", "limit": 10]),
       ("restore_sessions", ["sessionIds": ["sess-1"]]),
       ("quit_for_update", [:]),

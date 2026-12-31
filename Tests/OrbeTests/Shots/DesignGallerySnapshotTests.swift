@@ -76,6 +76,7 @@ final class DesignGallerySnapshotTests: ShotTestCase {
     try section(renderAttentionSnapshots(dir:))
     try section(renderHelpSnapshots(dir:))
     try section(renderHarnessSnapshots(dir:))
+    try section(renderRemoteAccessSnapshots(dir:))
     try section(renderLinkHoverSnapshots(dir:))
     try section(renderTerminalStatusSnapshots(dir:))
   }
