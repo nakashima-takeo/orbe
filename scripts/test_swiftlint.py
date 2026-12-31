@@ -76,9 +76,30 @@ class SwiftLintTests(unittest.TestCase):
             "/* ForEach(0...last) */",
             'let example = "ForEach(0..<count)"',
         ])
+        self.assertEqual(self.violations("foreach_index_iteration", lines), expected)
+
+    def test_no_nslog(self):
+        lines = [
+            'NSLog("message")',
+            'NSLogv(format, arguments)',
+            'NSLog',
+            '    ("message")',
+            '// NSLog("message")',
+            '/* NSLogv(format, arguments) */',
+            'let text = "NSLog(message)"',
+            'myNSLog("message")',
+        ]
+        for path in ("Sources/App.swift", "Packages/Library/Sources/Library.swift"):
+            with self.subTest(path=path):
+                self.assertEqual(
+                    self.violations("no_nslog", lines, path),
+                    [(1, "Error"), (2, "Error"), (3, "Error")],
+                )
+
+    def violations(self, rule, lines, path="Sources/List.swift"):
         with tempfile.TemporaryDirectory() as directory:
-            source = Path(directory) / "Sources" / "List.swift"
-            source.parent.mkdir()
+            source = Path(directory) / path
+            source.parent.mkdir(parents=True)
             source.write_text("\n".join(lines) + "\n", encoding="utf-8")
             result = subprocess.run(
                 ["mise", "exec", "--", "swiftlint", "lint", "--quiet", "--no-cache",
@@ -86,8 +107,7 @@ class SwiftLintTests(unittest.TestCase):
                 cwd=ROOT, capture_output=True, text=True, timeout=30,
             )
         self.assertIn(result.returncode, (0, 2), result.stderr)
-        actual = [
+        return sorted(
             (v["line"], v["severity"]) for v in json.loads(result.stdout)
-            if v["rule_id"] == "foreach_index_iteration"
-        ]
-        self.assertEqual(sorted(actual), expected)
+            if v["rule_id"] == rule
+        )

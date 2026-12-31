@@ -1,5 +1,6 @@
 import AppKit
 import OrbePaths
+import os
 
 public enum OrbeApp {
   @MainActor
@@ -26,13 +27,16 @@ public enum OrbeApp {
         running?.unhide()
         running?.activate()
       }
-      NSLog(
-        "%@",
-        "[state] state directory is in use by another Orbe (pid \(holder.map(String.init) ?? "unknown")), exiting"
-      )
+      let pid = holder.map(String.init) ?? "unknown"
+      Log.state.notice(
+        "state directory in use by another Orbe (pid \(pid, privacy: .public)), exiting")
       exit(0)
-    case .unavailable(let reason):
-      NSLog("%@", "[state] cannot lock the state directory, continuing without it: \(reason)")
+    case .unavailable(let reason, let path):
+      Log.state.warning(
+        """
+        continuing without state directory lock: \(reason.summary, privacy: .public) \
+        (\(path, privacy: .private))
+        """)
       stateDirLock = nil
     case nil:
       stateDirLock = nil

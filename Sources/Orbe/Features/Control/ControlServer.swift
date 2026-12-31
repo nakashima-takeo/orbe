@@ -41,7 +41,8 @@ final class ControlServer {
     self.stateDir = stateDir
     listeningSocket = stateDir.flatMap { OrbePaths.listeningSocket(in: $0) }
     if let stateDir, listeningSocket == nil {
-      NSLog("%@", "[control] socket path unavailable, control API disabled for \(stateDir.path)")
+      Log.control.error(
+        "socket path unavailable, control API disabled for \(stateDir.path, privacy: .private)")
     }
   }
 
@@ -94,7 +95,7 @@ final class ControlServer {
     withExclusiveAccess(to: listeningSocket) {
       guard let pending = UnpublishedControlSocket(replacing: listeningSocket), pending.publish()
       else {
-        NSLog("%@", "[control] cannot publish the socket at \(listeningSocket.path)")
+        Log.control.error("cannot publish the socket at \(listeningSocket.path, privacy: .private)")
         return
       }
       listenFD = pending.descriptor
@@ -137,8 +138,12 @@ final class ControlServer {
     do {
       try UnixSocket.startListening(on: fd)
     } catch {
-      let reason = String(cString: strerror(error.code.rawValue))
-      NSLog("%@", "[control] cannot listen on the socket at \(configuredSocketPath): \(reason)")
+      Log.control.error(
+        """
+        cannot listen on the socket at \(self.configuredSocketPath, privacy: .private): \
+        \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
       withdrawSocket()
       return
     }

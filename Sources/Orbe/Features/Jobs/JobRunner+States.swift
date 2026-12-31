@@ -1,5 +1,6 @@
 import Foundation
 import OrbeJobCore
+import os
 
 extension JobRunner {
   private static let searchedPeriod: TimeInterval = 366 * 24 * 60 * 60
@@ -27,7 +28,11 @@ extension JobRunner {
   private func readingJobs<T>(_ body: () throws -> T) -> T? {
     guard phase == .ready else { return nil }
     do { return try body() } catch {
-      NSLog("%@", "[jobs] failed to read the states of jobs: \(error)")
+      Log.jobs.error(
+        """
+        failed to read the states of jobs: \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
       return nil
     }
   }

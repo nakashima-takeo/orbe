@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 extension HarnessConversationDatabase {
   private struct SessionKey: Hashable {
@@ -234,7 +235,7 @@ extension HarnessConversationDatabase {
           from: Data(optionsJSON.utf8)
         )
       else {
-        NSLog("[harness] ignoring corrupt model_caches row")
+        Log.harness.warning("ignoring corrupt model_caches row")
         return
       }
       caches[kind] = HarnessModelCacheRecord(

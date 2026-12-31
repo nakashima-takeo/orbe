@@ -1,6 +1,7 @@
 import Foundation
 import OrbePaths
 import OrbeTerminalWire
+import os
 
 @MainActor
 final class TerminalHostLink {
@@ -336,7 +337,7 @@ private final class HostConnection {
       self.executable = executable
     case .swapRefused(let reason):
       hasSwapAnswer = true
-      NSLog("%@", "[terminal] terminal host not swapped: \(reason)")
+      Log.terminal.warning("terminal host not swapped: \(reason, privacy: .private)")
     case .unsupported(Self.swapKind): hasSwapAnswer = true
     case .listedTerminal(let terminal): terminals.append(terminal)
     case .terminalListEnd: hasTerminalList = true

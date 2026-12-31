@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import os
 
 extension HarnessAdapterPersistence {
   private struct PrunePlan {
@@ -98,6 +99,14 @@ extension HarnessAdapterPersistence {
       })
   }
 
+  private static func logSkippedPrune(for kind: HarnessAgentKind, error: any Error) {
+    Log.harness.warning(
+      """
+      skip prune for \(kind.rawValue, privacy: .public): \
+      \(Log.errorSummary(error), privacy: .public) (\(String(describing: error), privacy: .private))
+      """)
+  }
+
   private static func withInspectedPruneContext<T>(
     for kind: HarnessAgentKind,
     in root: RootLocation,
@@ -115,7 +124,7 @@ extension HarnessAdapterPersistence {
     do {
       try assertOptionalRealSubdir(parentFD: rootFD, name: stagingDirectoryName)
     } catch {
-      NSLog("%@", "[harness] skip prune for \(kind.rawValue): \(error)")
+      logSkippedPrune(for: kind, error: error)
       return onSkip()
     }
 
@@ -126,7 +135,7 @@ extension HarnessAdapterPersistence {
       }
       kindFD = opened
     } catch {
-      NSLog("%@", "[harness] skip prune for \(kind.rawValue): \(error)")
+      logSkippedPrune(for: kind, error: error)
       return onSkip()
     }
     defer { Darwin.close(kindFD) }
@@ -156,40 +165,42 @@ extension HarnessAdapterPersistence {
     do {
       versionsFD = try openOptionalVersionsDir(kindFD: kindFD, kind: kind)
     } catch {
-      NSLog("%@", "[harness] skip prune for \(kind.rawValue): \(error)")
+      logSkippedPrune(for: kind, error: error)
       return nil
     }
     defer { if let versionsFD { Darwin.close(versionsFD) } }
 
     switch readCurrentPointer(in: kindFD, kind: kind) {
     case .invalid(let error):
-      NSLog("%@", "[harness] skip prune for \(kind.rawValue): \(error)")
+      logSkippedPrune(for: kind, error: error)
       return nil
     case .absent:
       switch classifyAbsentCurrentPointer(kindFD: kindFD, kind: kind) {
       case .notInstalled:
         return buildPrunePlan(versionsFD: versionsFD, activeGeneration: nil)
       case .retry:
-        NSLog("%@", "[harness] skip prune for \(kind.rawValue): current.json appeared concurrently")
+        Log.harness.notice(
+          "skip prune for \(kind.rawValue, privacy: .public): current.json appeared concurrently")
         return nil
       case .corrupt(let error):
-        NSLog("%@", "[harness] skip prune for \(kind.rawValue): \(error)")
+        logSkippedPrune(for: kind, error: error)
         return nil
       }
     case .present(let pointer):
       guard let versionsFD else {
-        NSLog("%@", "[harness] skip prune for \(kind.rawValue): versions directory missing")
+        Log.harness.warning(
+          "skip prune for \(kind.rawValue, privacy: .public): versions directory missing")
         return nil
       }
       if let entryError = validateAllowedKindEntries(in: kindFD, kind: kind) {
-        NSLog("%@", "[harness] skip prune for \(kind.rawValue): \(entryError)")
+        logSkippedPrune(for: kind, error: entryError)
         return nil
       }
       do {
         _ = try verifyGeneration(
           in: versionsFD, realRoot: realRoot, kind: kind, generation: pointer.generation)
       } catch {
-        NSLog("%@", "[harness] skip prune for \(kind.rawValue): \(error)")
+        logSkippedPrune(for: kind, error: error)
         return nil
       }
       return buildPrunePlan(versionsFD: versionsFD, activeGeneration: pointer.generation)

@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 struct RemoteRequestKey: Hashable, Codable {
   let deviceKey: Data
@@ -118,7 +119,11 @@ final class RemoteRequestLog {
 
   private func saveOrLog() {
     do { try save() } catch {
-      NSLog("%@", "[remote] cannot save the requests: \(error.localizedDescription)")
+      Log.remote.error(
+        """
+        cannot save the requests: \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
     }
   }
 

@@ -1,5 +1,6 @@
 import Foundation
 import OrbeSessionLog
+import os
 
 extension SessionController {
   func makeClosedAgentRecords() -> ClosedAgentRecords {
@@ -37,7 +38,11 @@ extension SessionController {
       do {
         return try harnessRuntime.conversationStore.listConversations(restorableOnly: true)
       } catch {
-        NSLog("%@", "[harness] failed to list closed conversations: \(error)")
+        Log.harness.error(
+          """
+          failed to list closed conversations: \(Log.errorSummary(error), privacy: .public) \
+          (\(String(describing: error), privacy: .private))
+          """)
         return []
       }
     }
@@ -52,7 +57,12 @@ extension SessionController {
           let messages = try harnessRuntime.conversationStore.sentMessages(in: conversation.id)
           return messages.map(AgentRecordLookup.found) ?? .absent
         } catch {
-          NSLog("%@", "[harness] failed to read sent messages of \(conversation.id): \(error)")
+          Log.harness.error(
+            """
+            failed to read sent messages of \(conversation.id, privacy: .public): \
+            \(Log.errorSummary(error), privacy: .public) \
+            (\(String(describing: error), privacy: .private))
+            """)
           return .unavailable
         }
       }

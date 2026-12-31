@@ -1,5 +1,6 @@
 import Foundation
 import OrbeJobCore
+import os
 
 @MainActor
 final class JobStore {
@@ -72,7 +73,11 @@ final class JobStore {
       } catch let error as SQLiteError where error.isBroken {
         return .unavailable(broken(error))
       } catch {
-        NSLog("%@", "[jobs] failed to delete old runs: \(error)")
+        Log.jobs.warning(
+          """
+          failed to delete old runs: \(Log.errorSummary(error), privacy: .public) \
+          (\(String(describing: error), privacy: .private))
+          """)
       }
       return .open(database)
     }
@@ -80,7 +85,11 @@ final class JobStore {
 
   private nonisolated static func broken(_ error: SQLiteError) -> String {
     let reason = "the job database is broken: \(error)"
-    NSLog("%@", "[jobs] \(reason)")
+    Log.jobs.error(
+      """
+      job database broken: \(Log.errorSummary(error), privacy: .public) \
+      (\(String(describing: error), privacy: .private))
+      """)
     return reason
   }
 
@@ -92,7 +101,12 @@ final class JobStore {
     removedWorkspaces = []
     for workspace in removed {
       do { try deleteJobs(in: workspace.id, now: workspace.at) } catch {
-        NSLog("%@", "[jobs] failed to delete jobs of workspace \(workspace.id): \(error)")
+        Log.jobs.error(
+          """
+          failed to delete jobs of workspace \(workspace.id.uuidString, privacy: .public): \
+          \(Log.errorSummary(error), privacy: .public) \
+          (\(String(describing: error), privacy: .private))
+          """)
       }
     }
   }
@@ -139,9 +153,10 @@ final class JobStore {
     let database = try requireDatabase()
     do { return try database.transaction { try body(database) } } catch {
       if let error = error as? JobStoreError { throw error }
-      guard let error = error as? SQLiteError, error.isBroken else {
+      guard let error = error as? SQLiteError else {
         throw JobStoreError.failed("\(error)")
       }
+      guard error.isBroken else { throw JobStoreError.sqlite(error) }
       let reason = Self.broken(error)
       state = .unavailable(reason)
       onFault?(reason)

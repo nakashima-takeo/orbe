@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import os
 
 struct EditorTextField: NSViewRepresentable {
   let text: String
@@ -77,7 +78,7 @@ struct EditorTextField: NSViewRepresentable {
       if let editor = field.currentEditor() {
         editor.selectAll(nil)
       } else if !window.makeFirstResponder(field) {
-        NSLog("[editor] the text field could not become first responder")
+        Log.editor.warning("the text field could not become first responder")
       }
       view.requestDidApply()
     }

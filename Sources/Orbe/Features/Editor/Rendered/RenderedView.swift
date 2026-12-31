@@ -1,5 +1,6 @@
 import AppKit
 import WebKit
+import os
 
 @MainActor
 final class RenderedView: NSView {
@@ -19,7 +20,7 @@ final class RenderedView: NSView {
   private var drawingCount = 0
   private let drawingLimit: TimeInterval
   private lazy var deadline = RenderedDeadline(of: self, limit: drawingLimit) { [weak self] in
-    NSLog("[editor] rendered view did not finish drawing in time")
+    Log.editor.warning("rendered view did not finish drawing in time")
     self?.fail()
   }
   private let memoryLimit: UInt64
@@ -102,7 +103,7 @@ final class RenderedView: NSView {
       let isResponsive = await answer.ends(within: Self.responseLimit)
       clearing = nil
       guard !isResponsive, let web, web === self.web else { return }
-      NSLog("[editor] rendered view does not respond")
+      Log.editor.warning("rendered view does not respond")
       discardProcess()
     }
   }
@@ -142,7 +143,11 @@ final class RenderedView: NSView {
       web?.alphaValue = 1
     } catch {
       try check()
-      NSLog("%@", "[editor] rendered view failed: \(error)")
+      Log.editor.error(
+        """
+        rendered view failed: \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
       discard()
       throw error
     }

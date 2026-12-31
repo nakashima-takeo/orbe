@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 
 @MainActor
 @Observable
@@ -212,9 +213,8 @@ final class HarnessPluginCoordinator {
   }
 
   private func collectOnce() async {
-    guard let inventory = try? await Self.inBackground(HarnessPluginPackageStore.inventory),
-      canChangeRegistrations
-    else { return }
+    let inventory = try? await Self.inBackground { try HarnessPluginPackageStore.inventory() }
+    guard let inventory, canChangeRegistrations else { return }
     let referenced = Set(configStore.registeredPlugins.compactMap(\.package))
     var discarded = inventory.staging.filter { !stagings.contains($0) }
     for package in inventory.packages
@@ -222,7 +222,12 @@ final class HarnessPluginCoordinator {
       do {
         discarded.append(try HarnessPluginPackageStore.retire(package))
       } catch {
-        NSLog("%@", "[harness-plugin] failed to retire \(package.id): \(error)")
+        Log.harnessPlugin.warning(
+          """
+          failed to retire \(package.id, privacy: .private): \
+          \(Log.errorSummary(error), privacy: .public) \
+          (\(String(describing: error), privacy: .private))
+          """)
       }
     }
     let referencedIds = Set(referenced.map(\.id))
@@ -235,7 +240,11 @@ final class HarnessPluginCoordinator {
     do {
       try await Self.inBackground { try HarnessPluginPackageStore.removeStaging(names) }
     } catch {
-      NSLog("%@", "[harness-plugin] failed to remove unused folders: \(error)")
+      Log.harnessPlugin.warning(
+        """
+        failed to remove unused folders: \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
     }
   }
 

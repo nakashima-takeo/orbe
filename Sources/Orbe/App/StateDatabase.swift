@@ -1,5 +1,6 @@
 import Foundation
 import SQLite3
+import os
 
 enum StateDatabase {
   private static let fileName = "db.sqlite"
@@ -34,10 +35,14 @@ enum StateDatabase {
     do {
       expected = try shape(ofSchema: schema)
     } catch {
-      return refuse(url, "schema cannot be built: \(error)")
+      return refuse(url, "schema cannot be built", error: error)
     }
-    func recreate(_ reason: String) -> Opening<Contents> {
-      NSLog("%@", "[state] unusable database \(url.path): \(reason)")
+    func recreate(_ reason: String, detail: String? = nil) -> Opening<Contents> {
+      Log.state.error(
+        """
+        unusable database \(folder.lastPathComponent, privacy: .public): \(reason, privacy: .public) \
+        (\(url.path, privacy: .private) \(detail ?? "", privacy: .private))
+        """)
       var quarantine = StateFileQuarantine()
       quarantine.quarantine(folder)
       guard quarantine.permitsWrite(to: folder), makeFolder(folder) else {
@@ -48,10 +53,10 @@ enum StateDatabase {
     switch inspect(url) {
     case .empty:
       return fresh(url, version: version, schema: schema, read)
-    case .unusable(let reason):
-      return recreate(reason)
+    case .unusable(let reason, let detail):
+      return recreate(reason, detail: detail)
     case .unverifiable(let error):
-      return refuse(url, "cannot be checked: \(error)")
+      return refuse(url, "cannot be checked", error: error)
     case .version(let found, let shape):
       if found > Int64(version) {
         return refuse(
@@ -67,10 +72,10 @@ enum StateDatabase {
       guard chain.allSatisfy({ $0 != nil }) else {
         return recreate("version \(found) has no migration to version \(version)")
       }
-      if let reason = migrate(
+      if let failure = migrate(
         url, from: found, to: version, chain.compactMap { $0 }, expected: expected)
       {
-        return refuse(url, reason)
+        return refuse(url, failure.prefix, error: failure.error)
       }
       return load(url, read, recreate: recreate)
     }
@@ -79,7 +84,7 @@ enum StateDatabase {
   private enum Inspection {
     case empty
     case version(Int64, shape: [String])
-    case unusable(String)
+    case unusable(String, detail: String? = nil)
     case unverifiable(Error)
   }
 
@@ -89,12 +94,12 @@ enum StateDatabase {
       if !db.isReadOnly { try db.exec("PRAGMA locking_mode = EXCLUSIVE") }
       let found = try firstColumn(db, "PRAGMA user_version") { $0.int64(at: 0) } ?? 0
       let check = try firstColumn(db, "PRAGMA quick_check") { $0.text(at: 0) }
-      guard check == "ok" else { return .unusable("quick_check: \(check ?? "no result")") }
+      guard check == "ok" else { return .unusable("quick_check failed", detail: check) }
       let shape = try self.shape(db)
       if found > 0 { return .version(found, shape: shape) }
       return shape.isEmpty ? .empty : .unusable("version 0 with existing schema")
     } catch let error as SQLiteError where error.isBroken {
-      return .unusable("\(error)")
+      return .unusable(error.logPublicSummary, detail: error.description)
     } catch {
       return .unverifiable(error)
     }
@@ -173,41 +178,75 @@ enum StateDatabase {
   }
 
   private static func refuse<Contents>(_ url: URL, _ reason: String) -> Opening<Contents> {
-    NSLog("%@", "[state] database not used, save disabled: \(url.path): \(reason)")
+    let folder = url.deletingLastPathComponent().lastPathComponent
+    Log.state.error(
+      """
+      database \(folder, privacy: .public) not used, save disabled: \(reason, privacy: .public) \
+      (\(url.path, privacy: .private))
+      """)
     return .refused(reason)
+  }
+
+  private static func refuse<Contents>(
+    _ url: URL, _ prefix: String, error: any Error
+  ) -> Opening<Contents> {
+    let folder = url.deletingLastPathComponent().lastPathComponent
+    Log.state.error(
+      """
+      database \(folder, privacy: .public) not used, save disabled: \(prefix, privacy: .public): \
+      \(Log.errorSummary(error), privacy: .public) (\(String(describing: error), privacy: .private)) \
+      \(url.path, privacy: .private)
+      """)
+    return .refused("\(prefix): \(error)")
   }
 
   private static func load<Contents>(
     _ url: URL, _ read: (SQLiteDatabase) throws -> Contents,
-    recreate: (String) -> Opening<Contents>
+    recreate: (String, String?) -> Opening<Contents>
   ) -> Opening<Contents> {
     let result: Result<Opened<Contents>, Error>
     do {
       let db = try connect(url)
       result = Result { Opened(database: db, contents: try read(db)) }
     } catch {
-      return refuse(url, "cannot be opened (another Orbe may hold it): \(error)")
+      return refuse(url, "cannot be opened (another Orbe may hold it)", error: error)
     }
     switch result {
     case .success(let opened): return .opened(opened)
-    case .failure(let error as SQLiteError) where error.isBroken: return recreate("\(error)")
-    case .failure(let error): return refuse(url, "cannot be read: \(error)")
+    case .failure(let error as SQLiteError) where error.isBroken:
+      return recreate(error.logPublicSummary, error.description)
+    case .failure(let error): return refuse(url, "cannot be read", error: error)
     }
   }
 
-  private struct MigrationMismatch: Error, CustomStringConvertible {
-    let description: String
+  enum MigrationMismatch: LogPublicError, CustomStringConvertible {
+    case foreignKeys(tables: String)
+    case schema(version: Int32)
+
+    var logPublicSummary: String {
+      switch self {
+      case .foreignKeys: "foreign keys are broken"
+      case .schema(let version): "the tables differ from version \(version)"
+      }
+    }
+
+    var description: String {
+      switch self {
+      case .foreignKeys(let tables): "\(logPublicSummary) in \(tables)"
+      case .schema: logPublicSummary
+      }
+    }
   }
 
   private static func migrate(
     _ url: URL, from found: Int64, to version: Int32, _ chain: [Migration], expected: [String]
-  ) -> String? {
+  ) -> (prefix: String, error: any Error)? {
     let db: SQLiteDatabase
     do {
       db = try connect(url)
       try db.exec("PRAGMA foreign_keys = OFF")
     } catch {
-      return "cannot be opened (another Orbe may hold it): \(error)"
+      return ("cannot be opened (another Orbe may hold it)", error)
     }
     do {
       try db.transaction {
@@ -216,15 +255,15 @@ enum StateDatabase {
         let broken = try db.select("PRAGMA foreign_key_check", []) { $0.text(at: 0) ?? "" }
         guard broken.isEmpty else {
           let tables = Set(broken).sorted().joined(separator: ", ")
-          throw MigrationMismatch(description: "foreign keys are broken in \(tables)")
+          throw MigrationMismatch.foreignKeys(tables: tables)
         }
         guard try shape(db) == expected else {
-          throw MigrationMismatch(description: "the tables differ from version \(version)")
+          throw MigrationMismatch.schema(version: version)
         }
       }
       return nil
     } catch {
-      return "cannot be migrated from version \(found): \(error)"
+      return ("cannot be migrated from version \(found)", error)
     }
   }
 
@@ -239,7 +278,7 @@ enum StateDatabase {
       }
       return .opened(Opened(database: db, contents: try read(db)))
     } catch {
-      return refuse(url, "cannot be made anew: \(error)")
+      return refuse(url, "cannot be made anew", error: error)
     }
   }
 
@@ -261,7 +300,12 @@ enum StateDatabase {
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
       return true
     } catch {
-      NSLog("%@", "[state] cannot create database folder, save disabled: \(folder.path): \(error)")
+      Log.state.error(
+        """
+        cannot create database folder \(folder.lastPathComponent, privacy: .public), save disabled: \
+        \(Log.errorSummary(error), privacy: .public) (\(String(describing: error), privacy: .private)) \
+        \(folder.path, privacy: .private)
+        """)
       return false
     }
   }

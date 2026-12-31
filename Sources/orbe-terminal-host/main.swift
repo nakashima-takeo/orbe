@@ -2,11 +2,12 @@ import Foundation
 import OrbePaths
 import OrbeTerminalHost
 import OrbeTerminalWire
+import os
 
 // 起動した後にファイルが置き換わると、動いているものと違う値になるので、最初に読む。
 let executable = ExecutableIdentity.ofThisProcess()
 guard let launch = TerminalHostLaunch(commandLine: CommandLine.arguments) else {
-  NSLog("%@", "[terminal-host] invalid arguments, exiting")
+  HostInstance.log.error("invalid arguments, exiting")
   exit(1)
 }
 

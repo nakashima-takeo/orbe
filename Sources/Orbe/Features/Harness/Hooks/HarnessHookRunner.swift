@@ -113,7 +113,7 @@ final class HarnessHookRunner {
 
   private let limits: Limits
   let pathProvider: @Sendable () -> String
-  let logSink: @Sendable (String) -> Void
+  let logSink: @Sendable (LogEntry) -> Void
   private(set) var isTerminating = false
   private var activeRuns: [UUID: ActiveRun] = [:]
   private var activeResolutions: [UUID: Resolution] = [:]
@@ -123,7 +123,7 @@ final class HarnessHookRunner {
   init(
     limits: Limits = .standard,
     pathProvider: @escaping @Sendable () -> String = { ShellPATH.shared.value(wait: .settled) },
-    logSink: @escaping @Sendable (String) -> Void = { NSLog("%@", $0) }
+    logSink: @escaping @Sendable (LogEntry) -> Void = { HarnessHookRunner.defaultLog($0) }
   ) {
     self.limits = limits
     self.pathProvider = pathProvider
@@ -253,7 +253,7 @@ final class HarnessHookRunner {
 
   private func enqueue(_ launch: Launch, lane: Lane) {
     guard lanes[lane, default: LaneState()].queue.count < limits[lane].maxQueued else {
-      log(launch.event, "dropped: \(lane.rawValue) queue is full")
+      logSink(.dropped(event: launch.event, lane: lane))
       return
     }
     lanes[lane, default: LaneState()].queue.append(launch)
@@ -299,8 +299,11 @@ final class HarnessHookRunner {
       }
       if let self {
         self.activeRuns.removeValue(forKey: id)
-        if let ending = Self.describe(outcome.ending) {
-          self.log(launch.event, "\(Self.commandLabel(launch.executable)) \(ending)")
+        if outcome.ending != .exited(0), outcome.ending != .stopped {
+          self.logSink(
+            .ended(
+              event: launch.event, command: Self.commandName(launch.executable),
+              ending: outcome.ending))
         }
       }
       onFinish?()

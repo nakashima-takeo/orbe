@@ -1,5 +1,6 @@
 import Foundation
 import OrbeJobCore
+import os
 
 struct ScheduledTrigger {
   let address: TriggerAddress
@@ -50,7 +51,11 @@ extension JobRunner {
     guard phase == .ready, !isUnsaved, startsWork else { return }
     do { try launchDue(at: currentTime()) } catch {
       guard phase == .ready else { return }
-      NSLog("%@", "[jobs] failed to start due jobs, retrying: \(error)")
+      Log.jobs.warning(
+        """
+        failed to start due jobs, retrying: \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
       retryLaunch()
     }
     syncWatching()

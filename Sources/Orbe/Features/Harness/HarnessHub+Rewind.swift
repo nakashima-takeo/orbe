@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 enum HarnessRewindFailure: Error, Equatable {
   case cancelled
@@ -42,11 +43,12 @@ extension HarnessHub {
       case .conflicted, .notSelected:
         throw .notConnected
       case .launchFailed(let error):
-        NSLog(
-          "%@",
-          "[harness] failed to rewind conversation \(conversationId): "
-            + HarnessTextSanitizer.sanitizeErrorMessage(
-              HarnessSession.describeError(error), fallback: ""))
+        Log.harness.error(
+          """
+          failed to rewind conversation \(self.conversationId, privacy: .public): \
+          \(Log.errorSummary(error), privacy: .public) \
+          (\(String(describing: error), privacy: .private))
+          """)
         throw .notConnected
       }
     }

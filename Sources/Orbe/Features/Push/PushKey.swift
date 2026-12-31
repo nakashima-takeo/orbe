@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import OrbeRemoteWire
+import os
 
 struct PushKey: Codable, Equatable {
   enum ImportFailure: Error, Equatable {
@@ -60,8 +61,16 @@ final class PushKeyStore {
   init(directory: URL) {
     url = directory.appendingPathComponent(Self.fileName)
     guard let data = try? Data(contentsOf: url) else { return }
-    key = try? JSONDecoder().decode(PushKey.self, from: data)
-    if key == nil { NSLog("%@", "[push] cannot read \(url.path)") }
+    do {
+      key = try JSONDecoder().decode(PushKey.self, from: data)
+    } catch {
+      Log.push.error(
+        """
+        cannot read \(Self.fileName, privacy: .public) (\(self.url.path, privacy: .private)): \
+        \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
+    }
   }
 
   static func forThisMac() -> PushKeyStore? {

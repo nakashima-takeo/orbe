@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import OrbeRemoteWire
+import os
 
 struct MacSigningKey: Codable {
   let privateKey: P256.Signing.PrivateKey
@@ -46,8 +47,16 @@ struct RemoteAccessFile {
   func read(macId: UUID) -> Contents {
     let empty = Contents(macId: macId)
     guard let data = try? Data(contentsOf: url) else { return empty }
-    guard let contents = try? JSONDecoder().decode(Contents.self, from: data) else {
-      NSLog("%@", "[remote] cannot read \(url.path)")
+    let contents: Contents
+    do {
+      contents = try JSONDecoder().decode(Contents.self, from: data)
+    } catch {
+      Log.remote.error(
+        """
+        cannot read \(Self.name, privacy: .public) (\(url.path, privacy: .private)): \
+        \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
       return empty
     }
     guard contents.macId == macId else {

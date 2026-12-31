@@ -1,5 +1,6 @@
 import Foundation
 import OrbeTerminalWire
+import os
 
 extension SessionController {
   func wireTerminals() {
@@ -26,7 +27,11 @@ extension SessionController {
       (kept.agent, kept.report) = (session, report)
     }
     do { body.terminal.keep(try kept.encoded()) } catch {
-      NSLog("%@", "[terminal] failed to encode the state of tab \(tab.id): \(error)")
+      Log.terminal.error(
+        """
+        failed to encode the state of tab \(tab.id): \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
     }
   }
 

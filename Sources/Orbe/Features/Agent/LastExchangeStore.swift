@@ -2,6 +2,7 @@ import Foundation
 import OrbeSessionLog
 import OrbeTerminalWire
 import SQLite3
+import os
 
 final class LastExchangeStore {
   struct Unavailable: Error, CustomStringConvertible {
@@ -78,7 +79,11 @@ final class LastExchangeStore {
     do {
       try use { database in try database.transaction { try change(database) } }
     } catch {
-      NSLog("%@", "[agent] failed to write last exchanges: \(error)")
+      Log.agent.error(
+        """
+        failed to write last exchanges: \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
     }
   }
 
@@ -88,7 +93,11 @@ final class LastExchangeStore {
     case .opened(let opened):
       do { return try body(opened.database) } catch let error as SQLiteError where error.isBroken {
         let reason = "broke while running: \(error)"
-        NSLog("%@", "[agent] the last exchange database \(reason)")
+        Log.agent.error(
+          """
+          last exchange database broken: \(Log.errorSummary(error), privacy: .public) \
+          (\(String(describing: error), privacy: .private))
+          """)
         opening = .refused(reason)
         throw Unavailable(description: "the database \(reason)")
       }

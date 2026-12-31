@@ -1,5 +1,6 @@
 import Foundation
 import OrbeRemoteWire
+import os
 
 struct APNsRequest {
   let destination: PushDestination
@@ -84,10 +85,17 @@ final class APNsClient {
       let (body, response) = try await transport(urlRequest(for: request))
       let status = (response as? HTTPURLResponse)?.statusCode ?? 0
       let result = APNsResult(status: status, body: body)
-      if result != .sent { NSLog("%@", "[push] not sent: \(status) \(result)") }
+      if result != .sent {
+        Log.push.warning(
+          "not sent: HTTP \(status) (\(String(describing: result), privacy: .private))")
+      }
       return result
     } catch {
-      NSLog("%@", "[push] not sent: \(error.localizedDescription)")
+      Log.push.warning(
+        """
+        not sent: \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
       return .retry(reason: error.localizedDescription)
     }
   }

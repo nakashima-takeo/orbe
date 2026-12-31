@@ -1,6 +1,6 @@
 import Foundation
 
-enum HarnessAdapterError: Error, LocalizedError, Equatable, Sendable {
+enum HarnessAdapterError: LogPublicError, LocalizedError, Equatable, Sendable {
   case stateDirectoryUnavailable
   case mutationUnavailable
   case networkBlockedInTest
@@ -50,6 +50,17 @@ enum HarnessAdapterError: Error, LocalizedError, Equatable, Sendable {
       kind
     default:
       nil
+    }
+  }
+
+  var logPublicSummary: String {
+    switch self {
+    case .unsafeManagedPath: "unsafeManagedPath"
+    case .corruptManagedAdapter(let kind, _): "corruptManagedAdapter(\(kind.rawValue))"
+    case .ioFailure: "ioFailure"
+    case .invalidRelativePath: "invalidRelativePath"
+    case .cancelled: "cancelled"
+    default: "adapterError"
     }
   }
 

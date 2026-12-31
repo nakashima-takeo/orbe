@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 @MainActor
 final class HarnessConversationStore {
@@ -58,14 +59,19 @@ final class HarnessConversationStore {
     flushPendingComposerDrafts()
     guard database != nil else { return }
     saveUnsaved()
-    disconnect("database closed")
+    disconnect()
   }
 
-  private func disconnect(_ reason: String) {
+  private func disconnect(_ reason: String = "database closed", error: SQLiteError? = nil) {
     database = nil
     unavailableReason = reason
     if !unsavedChanges.isEmpty {
-      NSLog("%@", "[harness] changes to \(unsavedChanges.count) conversations are lost: \(reason)")
+      let cause = error?.logPublicSummary ?? "database closed"
+      Log.harness.error(
+        """
+        changes to \(self.unsavedChanges.count) conversations lost: \(cause, privacy: .public) \
+        (\(reason, privacy: .private))
+        """)
     }
     unsavedChanges = [:]
     cancelSaveRetry?()
@@ -121,7 +127,12 @@ final class HarnessConversationStore {
       removePendingComposerDraft(scope: scope)
       return true
     } catch {
-      NSLog("%@", "[harness] failed to sync conversation \(canonicalId): \(error)")
+      Log.harness.error(
+        """
+        failed to sync conversation \(canonicalId, privacy: .public): \
+        \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
       return isFinal && hold(canonicalId) { $0.contents.append(content) }
     }
   }
@@ -151,7 +162,12 @@ final class HarnessConversationStore {
       try save([canonical], marking)
       return true
     } catch {
-      NSLog("%@", "[harness] failed to mark conversation closed \(canonical): \(error)")
+      Log.harness.error(
+        """
+        failed to mark conversation closed \(canonical, privacy: .public): \
+        \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
       return hold(canonical) { $0.closures.append(marking) }
     }
   }
@@ -166,7 +182,12 @@ final class HarnessConversationStore {
       try save([canonical]) { try $0.markOpened(id: canonical) }
       return true
     } catch {
-      NSLog("%@", "[harness] failed to mark conversation opened \(canonical): \(error)")
+      Log.harness.error(
+        """
+        failed to mark conversation opened \(canonical, privacy: .public): \
+        \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
       return false
     }
   }
@@ -198,7 +219,11 @@ final class HarnessConversationStore {
         )
       }
     } catch {
-      NSLog("%@", "[harness] failed to append input history: \(error)")
+      Log.harness.error(
+        """
+        failed to append input history: \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
       faultIfBroken(error)
       return false
     }
@@ -228,7 +253,12 @@ final class HarnessConversationStore {
           try database.upsertModelCache(kind: kind, choice: choice, updatedAt: storedAt)
         }
       } catch {
-        NSLog("%@", "[harness] failed to save model cache for \(kind.rawValue): \(error)")
+        Log.harness.warning(
+          """
+          failed to save model cache for \(kind.rawValue, privacy: .public): \
+          \(Log.errorSummary(error), privacy: .public) \
+          (\(String(describing: error), privacy: .private))
+          """)
         faultIfBroken(error)
         return false
       }
@@ -252,8 +282,12 @@ final class HarnessConversationStore {
     guard let sqliteError = error as? SQLiteError, sqliteError.isBroken else { return }
     guard database != nil else { return }
     let reason = "harness conversation database broke while running: \(sqliteError)"
-    NSLog("%@", "[harness] \(reason)")
-    disconnect(reason)
+    Log.harness.error(
+      """
+      conversation database broken: \(Log.errorSummary(sqliteError), privacy: .public) \
+      (\(String(describing: sqliteError), privacy: .private))
+      """)
+    disconnect(reason, error: sqliteError)
     if !didNotifyFault {
       didNotifyFault = true
       onFault?(reason)

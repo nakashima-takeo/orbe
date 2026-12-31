@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 extension HarnessConversationDatabase {
   func upsertEffortCandidates(
@@ -37,7 +38,7 @@ extension HarnessConversationDatabase {
         let options = try? decoder.decode(
           [HarnessEffortOption].self, from: Data(optionsJSON.utf8))
       else {
-        NSLog("[harness] ignoring corrupt effort_candidates row")
+        Log.harness.warning("ignoring corrupt effort_candidates row")
         return
       }
       candidates[kind, default: [:]][model] = HarnessEffortCandidates(

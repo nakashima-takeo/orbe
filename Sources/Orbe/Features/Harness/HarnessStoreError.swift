@@ -1,6 +1,6 @@
 import Foundation
 
-enum HarnessStoreError: Error, LocalizedError, Equatable {
+enum HarnessStoreError: LogPublicError, LocalizedError, Equatable {
   case databaseUnavailable(String)
   case invalidConversationId(String)
   case conversationNotFound(String)
@@ -8,6 +8,18 @@ enum HarnessStoreError: Error, LocalizedError, Equatable {
   case invalidWorkspaceRootPath
   case invalidSyncBatch(String)
   case operationFailed(String)
+
+  var logPublicSummary: String {
+    switch self {
+    case .databaseUnavailable: "databaseUnavailable"
+    case .invalidConversationId: "invalidConversationId"
+    case .conversationNotFound: "conversationNotFound"
+    case .corruptConversation: "corruptConversation"
+    case .invalidWorkspaceRootPath: "invalidWorkspaceRootPath"
+    case .invalidSyncBatch: "invalidSyncBatch"
+    case .operationFailed: "operationFailed"
+    }
+  }
 
   var errorDescription: String? {
     switch self {
