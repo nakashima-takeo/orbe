@@ -116,7 +116,7 @@ extension ControlServer {
   }
 
   @MainActor
-  private func requireRemoteAccess() throws(ControlError) -> RemoteAccess {
+  func requireRemoteAccess() throws(ControlError) -> RemoteAccess {
     guard let remoteAccess else { throw Self.applicationTerminating }
     return remoteAccess
   }

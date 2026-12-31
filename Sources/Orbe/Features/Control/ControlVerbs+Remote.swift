@@ -11,6 +11,8 @@ struct DeviceVerb {
     self.handler = handler
   }
 
+  init(_ handler: @escaping Handler) { self.init([:], handler) }
+
   func bound(to deviceKey: Data) -> ControlVerb {
     ControlVerb(
       params,
@@ -30,9 +32,13 @@ extension ControlServer {
   ]
 
   static let deviceOnlyVerbs = [
-    "unregister": DeviceVerb([:], unregister),
     "answer_request": DeviceVerb(
       ["requestId": .string, "optionId": .string, "answers": .objects], answerRequest),
+    "list_start_options": DeviceVerb(["workspaceId": .workspaceId], listStartOptions),
+    "start_conversation": DeviceVerb(
+      ["workspaceId": .workspaceId, "agent": .string, "prompt": .string, "requestId": .string],
+      startConversation),
+    "unregister": DeviceVerb(unregister),
   ]
 
   static let verbsOpenToDevices = verbs.filter {

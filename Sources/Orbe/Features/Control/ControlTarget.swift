@@ -20,6 +20,9 @@ protocol ControlTarget: ControlHarnessTarget, ControlHarnessPluginTarget {
   func controlResumeAgent(
     command: String, sessionId: String, workspaceId: UUID?, cwd: String?, openedByJob: Bool
   ) -> Result<AgentLaunch, ControlError>
+  func controlStartOptions(workspaceId: UUID) throws(ControlError) -> StartOptions
+  func controlStartConversation(_ request: StartConversationRequest) throws(ControlError)
+    -> RemoteRequestLog.Started<StartConversationReply>
   func controlPromptAgent(tab: WorkspaceTab, terminal: TerminalTabBody, text: String)
     -> ControlError?
   func controlActivateWorkspace(workspaceId: UUID) -> (activeWorkspaceId: UUID, tabIds: [Int])?
