@@ -137,12 +137,15 @@ extension HarnessUserTurnCardTests {
       let window = mount(host)
       let turn = try textView(in: window)
       try scrollToBottom(of: turn, in: window)
+      var visibleBounds: NSRect { turn.bounds.intersection(turn.visibleRect) }
+      let top: CGFloat
       if count > 900 {
-        XCTAssertGreaterThan(turn.visibleRect.minY, 900 * turn.targetLineHeight)
+        XCTAssertGreaterThan(visibleBounds.minY, 900 * turn.targetLineHeight)
+        top = visibleBounds.minY + HomeExitPart.userTextTop
       } else {
-        XCTAssertEqual(turn.visibleRect.minY, 0)
+        XCTAssertEqual(visibleBounds, turn.bounds)
+        top = 0
       }
-      let top = turn.visibleRect.minY > 0 ? turn.visibleRect.minY + HomeExitPart.userTextTop : 0
       let first = NSRect(x: 0, y: top, width: turn.bounds.width, height: rowHeight)
 
       for start in starts {
@@ -151,7 +154,7 @@ extension HarnessUserTurnCardTests {
         XCTAssertTrue(try textView(in: window) === turn)
         for row in 0..<3 {
           let band = first.offsetBy(dx: 0, dy: CGFloat(row) * rowHeight)
-          XCTAssertTrue(turn.visibleRect.contains(band))
+          XCTAssertTrue(visibleBounds.contains(band))
           let expected = (lines[start + row] as NSString).size(
             withAttributes: [.font: turn.configuredBaseFont])
           let dirty = row == 1 ? band : turn.visibleRect
@@ -172,7 +175,7 @@ extension HarnessUserTurnCardTests {
       let expanded = first.offsetBy(dx: 0, dy: 4 * rowHeight)
       XCTAssertGreaterThan(try inkWidth(of: turn, in: expanded), 0)
       let last = NSRect(
-        x: 0, y: turn.visibleRect.maxY - rowHeight, width: turn.bounds.width, height: rowHeight)
+        x: 0, y: visibleBounds.maxY - rowHeight, width: turn.bounds.width, height: rowHeight)
       XCTAssertEqual(try inkWidth(of: turn, in: last), 0)
 
       let settled = HomeExitMotion(elapsed: Theme.Motion.homeExit, inputScroll: input)
