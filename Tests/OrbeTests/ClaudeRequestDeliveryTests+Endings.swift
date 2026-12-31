@@ -94,6 +94,6 @@ extension ClaudeRequestDeliveryTests {
     hook.waitForDisconnect()
     pumpMain(until: { session.requestHooks.isEmpty }, "つながっているフックが残る")
     nextTurn()
-    XCTAssertEqual(try terminal().raisedRequests.requests.map(\.id), [id])
+    XCTAssertEqual(try terminal().agent.requests.requests.map(\.id), [id])
   }
 }

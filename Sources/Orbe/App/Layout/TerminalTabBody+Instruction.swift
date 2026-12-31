@@ -31,7 +31,7 @@ extension TerminalTabBody {
   private var busyRefusal: InstructionRefusal? {
     if let agentReport, agentReport.isRunning { return .busy(state: agentReport.state) }
     // 状態をリセットしても、画面の確認は出たまま残る。
-    let hasRequest = raisedRequests.requests.contains(where: \.endsWithNotice)
+    let hasRequest = agent.requests.requests.contains(where: \.endsWithNotice)
     return hasRequest ? .busy(state: "waiting") : nil
   }
 

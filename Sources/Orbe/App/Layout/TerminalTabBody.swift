@@ -18,16 +18,13 @@ final class TerminalTabBody {
 
   private(set) var sessionTitle: String?
 
-  private(set) var agentSlot: AgentSlot = .none {
+  private(set) var agent = TerminalAgent() {
     didSet {
-      if let identity = oldValue.identity { heldConversations.insert(identity) }
+      if let identity = oldValue.slot.identity { heldConversations.insert(identity) }
       if agentState != oldValue.report?.state { emitAgentState() }
-      if agentSlot != oldValue { onEvent?(.agentChanged) }
+      if agent != oldValue { onEvent?(.agentChanged) }
     }
   }
-
-  private(set) var agentRun: AgentRun?
-  private(set) var raisedRequests = RaisedRequests()
 
   // 会話は、CLI が終わるか別の会話に替わると agentSlot から離れるが、記録はタブを閉じるまで残る。
   private var heldConversations: Set<SessionEvent.Agent> = []
@@ -35,7 +32,8 @@ final class TerminalTabBody {
     agentSlot.identity.map { heldConversations.union([$0]) } ?? heldConversations
   }
 
-  var agentReport: AgentReport? { agentSlot.report }
+  var agentSlot: AgentSlot { agent.slot }
+  var agentReport: AgentReport? { agent.report }
   var agentStatus: TabAgentStatus? { agentReport.map(TabAgentStatus.init) }
   var agentState: String? { agentReport?.state }
   var isDormant: Bool { agentSlot.isDormant }
@@ -53,7 +51,7 @@ final class TerminalTabBody {
     self.terminal = terminal
     self.launch = launch
     self.resumeSpawn = resumeSpawn
-    if let agent, agent.sessionId != nil { agentSlot = .dormant(agent) }
+    if let agent, agent.sessionId != nil { self.agent.slot = .dormant(agent) }
     wireTerminal()
   }
 
@@ -72,9 +70,7 @@ final class TerminalTabBody {
     let hadState = agentState != nil
     recordDetached(origin: .process)
     clearSessionTitle()
-    agentRun = nil
-    agentSlot = .none
-    endRequests(.agentEnded)
+    requestsDidEnd(agent.end(leaving: .none))
     // 起動の呼び出しの中で失敗したときも、呼び出した側が待ち始めた後に届ける。
     if !hadState { DispatchQueue.main.async { [weak self] in self?.emitAgentState() } }
   }
@@ -102,14 +98,10 @@ final class TerminalTabBody {
     reportedCwd = nil
     title = ""
     let hadState = agentState != nil
-    agentRun = nil
-    if let session = agentSlot.session, session.sessionId != nil {
-      agentSlot = .dormant(session)
-    } else {
-      agentSlot = .none
-    }
+    let resumable = agentSlot.session.flatMap { $0.sessionId != nil ? $0 : nil }
+    let endedRequests = agent.end(leaving: resumable.map(AgentSlot.dormant) ?? AgentSlot.none)
     if !hadState { emitAgentState() }
-    endRequests(.agentEnded)
+    requestsDidEnd(endedRequests)
     onEvent?(.titleChanged)
     return ended
   }
@@ -150,10 +142,10 @@ final class TerminalTabBody {
       if let spawn = prepared ?? resumeSpawn?(session) {
         launch.command = spawn.command
         launch.env = spawn.env
-        agentSlot = .live(session: session, report: nil)
+        agent.slot = .live(session: session, report: nil)
         if let identity { onEvent?(.identity(.opened(identity), at: Date())) }
       } else {
-        agentSlot = .none
+        agent.slot = .none
         if let identity {
           onEvent?(
             .identity(.closed(identity, origin: .unresolved, reason: nil), at: Date()))
@@ -169,9 +161,7 @@ final class TerminalTabBody {
     mayHaveShell = true
     if agentSlot.identity != kept.agentSlot.identity { sessionTitle = nil }
     title = running.title ?? ""
-    agentRun = kept.run
-    raisedRequests = kept.requests
-    agentSlot = kept.agentSlot
+    agent = TerminalAgent(slot: kept.agentSlot, run: kept.run, requests: kept.requests)
     receive(.pwd(running.workingDirectory))
     onEvent?(.titleChanged)
     terminal.reconnect(to: running)
@@ -179,32 +169,32 @@ final class TerminalTabBody {
 
   // 途中の状態を 1 つずつ入れると、開き直した直後に、過ぎた状態の通知とイベントが続けて出る。
   func applyReports(_ reports: [TerminalReport], receivedAt: Date = Date()) {
-    var slot = agentSlot
-    var run = agentRun
-    var requests = raisedRequests
+    var next = agent
     var endedRequests: [RaisedRequests.Ended] = []
     var hasChangedState = false
     var hasHook = false
     var changes: [AgentSlotChange] = []
     var exchanges: [ExchangeReport] = []
     for report in reports {
-      let before = slot
-      endedRequests += requests.apply(report, during: run, receivedAt: receivedAt)
-      guard let applied = slot.apply(report, run: &run, receivedAt: receivedAt) else { continue }
-      if applied.hasChangedState { hasChangedState = true }
+      let before = next
+      let (applied, ended) = next.apply(report, receivedAt: receivedAt)
+      endedRequests += ended
+      if next.report?.state != before.report?.state { hasChangedState = true }
+      guard let applied else { continue }
       if case .hook = report { hasHook = true }
       if let exchange = applied.exchange { exchanges.append(exchange) }
-      if before.identity != slot.identity {
-        changes.append(AgentSlotChange(before: before, after: slot, applied: applied))
+      if before.slot.identity != next.slot.identity {
+        changes.append(AgentSlotChange(before: before.slot, after: next.slot, applied: applied))
       }
     }
-    // agentSlot を変えると、端末ホストに預ける。その後に落ちると、もう一度届いた報告では同一性が変わらず、記録が欠ける。
+    // agent を変えると、端末ホストに預ける。その後に落ちると、もう一度届いた報告では同一性が変わらず、記録が欠ける。
     for change in changes { record(change) }
     if !exchanges.isEmpty {
       heldConversations.formUnion(exchanges.map(\.conversation))
       onEvent?(.exchangesReported(exchanges))
     }
-    follow(run, slot, requests, ended: endedRequests)
+    agent = next
+    requestsDidEnd(endedRequests)
     if hasHook { onEvent?(.hookReported) }
     if hasChangedState, agentState == "waiting" || agentState == "done" {
       onEvent?(.needsAttention)
@@ -212,28 +202,15 @@ final class TerminalTabBody {
   }
 
   func endRequest(_ id: String, _ ending: RequestEnding) {
-    requestsDidEnd(raisedRequests.end(id, ending, at: Date()))
+    requestsDidEnd(agent.requests.end(id, ending, at: Date()))
   }
 
-  private func endRequests(_ ending: RequestEnding) {
-    requestsDidEnd(raisedRequests.endAll(ending, at: Date()))
+  // 画面に出させた確認の ID を返す。
+  func showHeldRequests(where isShowing: (RaisedRequest) -> Bool = { _ in true }) -> [String] {
+    agent.requests.showHeld(where: isShowing)
   }
 
   private func requestsDidEnd(_ ended: [RaisedRequests.Ended]) {
-    guard !ended.isEmpty else { return }
-    onEvent?(.agentChanged)
-    onEvent?(.requestsEnded(ended))
-  }
-
-  private func follow(
-    _ run: AgentRun?, _ slot: AgentSlot, _ requests: RaisedRequests, ended: [RaisedRequests.Ended]
-  ) {
-    let hasChangedBesidesSlot = run != agentRun || requests != raisedRequests
-    let hasChangedSlot = slot != agentSlot
-    raisedRequests = requests
-    agentRun = run
-    agentSlot = slot
-    if hasChangedBesidesSlot, !hasChangedSlot { onEvent?(.agentChanged) }
     if !ended.isEmpty { onEvent?(.requestsEnded(ended)) }
   }
 
@@ -278,19 +255,12 @@ final class TerminalTabBody {
 
   func consumeDoneState() {
     guard agentState == "done" else { return }
-    updateReport { $0.state = "idle" }
+    agent.slot.updateReport { $0.state = "idle" }
   }
 
   func resetAgentState() {
     guard let agentState, AgentRollup.priorityOrder.contains(agentState) else { return }
-    agentRun = nil
-    updateReport { $0.reset() }
-  }
-
-  private func updateReport(_ update: (inout AgentReport) -> Void) {
-    guard case .live(let session, .some(var report)) = agentSlot else { return }
-    update(&report)
-    agentSlot = .live(session: session, report: report)
+    agent.reset()
   }
 
   func tabState(explicitTitle: String?) -> TabState {

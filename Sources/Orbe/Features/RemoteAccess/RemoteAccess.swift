@@ -70,6 +70,8 @@ final class RemoteAccess {
 
   var devices: [RegisteredDevice] { contents?.devices ?? [] }
 
+  var acceptsAnswers: Bool { isEnabled && !devices.isEmpty }
+
   var canRegister: Bool { contents != nil && (isEnabled || devices.isEmpty) }
 
   var status: Status {

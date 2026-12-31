@@ -24,6 +24,7 @@ extension SessionController {
     case .agentChanged:
       keep(tab)
       reviewWait(of: tab)
+      reviewHeldRequests(in: tab)
       scheduleSessionTitleSync()
     case .requestsEnded(let ended): requestsDidEnd(ended)
     case .hookReported:

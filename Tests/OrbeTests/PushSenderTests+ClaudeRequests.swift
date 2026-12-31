@@ -76,6 +76,24 @@ extension PushSenderTests {
     try assertNothingElseIsPushed(after: 2)
   }
 
+  func testEachRequestOfASubagentIsPushedOnceAfterTheOneOnTheScreen() throws {
+    session.acceptsDeviceAnswers = { true }
+    let body = try terminal(1)
+    let (main, first, second) = (UUID().uuidString, UUID().uuidString, UUID().uuidString)
+    asks("make", in: body)
+    body.raise(.raised(main, subject: "make"))
+    XCTAssertEqual(try push.sent(1).last?.message().orbe.requestId, main)
+    body.raise(.raised(first, subject: "ls", isSubagent: true))
+    body.raise(.raised(second, subject: "pwd", isSubagent: true))
+    body.applyProgramStatus(ProgramStatus(state: .working, app: "claude-code"))
+    XCTAssertEqual(try push.sent(2).last?.message().orbe.requestId, first)
+    session.showHeldRequests(in: tabs[1])
+    asks("ls", in: body)
+    asks("pwd", in: body)
+    XCTAssertEqual(try push.sent(3).last?.message().orbe.requestId, second)
+    try assertNothingElseIsPushed(after: 3)
+  }
+
   func testARequestOfABackgroundSessionIsNotTakenForTheWaitOfTheTab() throws {
     let body = try terminal(1)
     let (first, second) = (UUID().uuidString, UUID().uuidString)

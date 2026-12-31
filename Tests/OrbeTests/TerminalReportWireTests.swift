@@ -93,7 +93,7 @@ final class TerminalReportWireTests: OrbeTestCase {
     let request: Content = [
       "id": "0B5E4C3A-0000-4000-8000-000000000001", "sessionId": "s-1", "toolName": "Bash",
       "subject": "touch one.txt", "background": ["cwd": "/usr/作業"], "tmux": true,
-      "raisedAt": 1000.5,
+      "subagent": true, "raisedAt": 1000.5,
     ]
     let published: Content = [
       "terminal": 7, "shellId": "shell-1", "agent": "claude", "request": request,
@@ -103,7 +103,7 @@ final class TerminalReportWireTests: OrbeTestCase {
       request: .init(
         id: "0B5E4C3A-0000-4000-8000-000000000001", sessionId: "s-1", toolName: "Bash",
         subject: "touch one.txt", background: .init(cwd: "/usr/作業"), isInTmux: true,
-        raisedAt: Date(timeIntervalSince1970: 1000.5)))
+        isSubagent: true, raisedAt: Date(timeIntervalSince1970: 1000.5)))
     XCTAssertEqual(try requestReport(published.merging(["added": 1]) { $1 }), report)
     XCTAssertEqual(try content(of: report.bytes) as NSDictionary, published as NSDictionary)
 
@@ -130,7 +130,7 @@ final class TerminalReportWireTests: OrbeTestCase {
       terminal: TerminalID(7), shellId: "shell-1", agent: "claude",
       request: .init(
         id: UUID().uuidString, sessionId: "s-1", toolName: "Bash", subject: nil, background: nil,
-        isInTmux: false, raisedAt: nil))
+        isInTmux: false, isSubagent: false, raisedAt: nil))
     let header = try XCTUnwrap(AgentHookReport.header(in: report.bytes))
     XCTAssertEqual(header.terminal, TerminalID(7))
     XCTAssertEqual(header.shellId, "shell-1")

@@ -2,14 +2,25 @@ import Foundation
 import OrbeTerminalWire
 
 struct RaisedRequest: Equatable {
+  // 画面への出方。
+  enum Display {
+    // フックが答えを待っていて、claude はまだ画面に出さない。
+    case held
+    // フックを終わらせたので、claude がこれから画面に出す。
+    case appearing
+    case shown
+  }
+
   let agent: String
   let report: AgentRequestReport.Request
   let raisedAt: Date
   // 終わりを、エージェントの通知で知れる。
   let endsWithNotice: Bool
+  fileprivate(set) var display: Display
 
   init(
-    _ report: AgentRequestReport.Request, of agent: String, endsWithNotice: Bool, receivedAt: Date
+    _ report: AgentRequestReport.Request, of agent: String, endsWithNotice: Bool,
+    display: Display = .shown, receivedAt: Date
   ) {
     self.agent = agent
     raisedAt = AgentReport.time(report.raisedAt, receivedAt: receivedAt)
@@ -17,6 +28,7 @@ struct RaisedRequest: Equatable {
     report.raisedAt = raisedAt
     self.report = report
     self.endsWithNotice = endsWithNotice
+    self.display = display
   }
 
   var id: String { report.id }
@@ -66,7 +78,8 @@ struct RaisedRequests: Equatable {
       }
       return []
     case .programStatus(let status, let reportedAt):
-      return apply(status.validated, at: AgentReport.time(reportedAt, receivedAt: receivedAt))
+      return apply(
+        status.validated, during: run, at: AgentReport.time(reportedAt, receivedAt: receivedAt))
     case .commandEnd(let reportedAt):
       return endNoticed(
         .agentEnded, at: AgentReport.time(reportedAt, receivedAt: receivedAt))
@@ -81,16 +94,35 @@ struct RaisedRequests: Equatable {
     remove(ending, at: date) { _ in true }
   }
 
-  // タブの待ちに対応する確認。
+  // まだ画面に出ていない確認のうち、先に出たもの。
+  var firstUnshown: RaisedRequest? { requests.first { $0.display != .shown } }
+
+  var hasHeld: Bool { requests.contains { $0.display == .held } }
+
+  // 画面に出させた確認の ID を返す。
+  mutating func showHeld(where isShowing: (RaisedRequest) -> Bool = { _ in true }) -> [String] {
+    var ids: [String] = []
+    for index in requests.indices
+    where requests[index].display == .held && isShowing(requests[index]) {
+      requests[index].display = .appearing
+      ids.append(requests[index].id)
+    }
+    return ids
+  }
+
+  mutating func treatAllAsShown() {
+    for index in requests.indices { requests[index].display = .shown }
+  }
+
+  // タブの待ちに対応する、画面に出ている確認。
   func awaited(during run: AgentRun?) -> RaisedRequest? {
+    let shown = requests.filter { $0.display == .shown }
     guard run?.phase == .waiting else {
       guard let reportedWait, reportedWait.hasRequest else { return nil }
-      return requests.last { $0.report.sessionId == reportedWait.sessionId }
+      return shown.last { $0.report.sessionId == reportedWait.sessionId }
     }
     // 背景の会話をタブで開き直すと、その待ちの通知もタブに届く。
-    let shown = notice.flatMap(RequestNotice.init)
-    return requests.first { !$0.report.isDetached }
-      ?? requests.last { shown?.isAbout($0.report) == true }
+    return shown.first { !$0.report.isDetached } ?? shown.last { noticeMatch($0.report) == .same }
   }
 
   // 対応する確認の無い待ちが始まった時刻。
@@ -115,18 +147,36 @@ struct RaisedRequests: Equatable {
     _ report: AgentRequestReport, during run: AgentRun?, receivedAt: Date
   ) {
     let isDetached = report.request.isDetached
+    let isSubagent = report.request.isSubagent
     let request = RaisedRequest(
-      report.request, of: report.agent, endsWithNotice: !isDetached && run?.phase == .waiting,
+      report.request, of: report.agent,
+      endsWithNotice: isSubagent || !isDetached && run?.phase == .waiting,
+      display: isSubagent && !isOnScreen(report.request, during: run) ? .held : .shown,
       receivedAt: receivedAt)
     let hasEnded =
       switch run?.phase {
-      case .working: true
+      case .working: !isSubagent
       case .ended: run?.hasEnded(since: request.raisedAt) == true
       case .waiting, nil: false
       }
     guard isDetached || !hasEnded else { return }
     insert(request)
     if reportedWait?.sessionId == request.report.sessionId { reportedWait?.hasRequest = true }
+  }
+
+  // claude は、主会話が終わりを待つサブエージェントの確認を、フックが動く前に画面へ出す。
+  private func isOnScreen(
+    _ request: AgentRequestReport.Request, during run: AgentRun?
+  ) -> Bool {
+    run?.phase == .waiting && !hasShown && noticeMatch(request) != .different
+  }
+
+  private var hasShown: Bool {
+    requests.contains { $0.display == .shown && !$0.report.isDetached }
+  }
+
+  private func noticeMatch(_ request: AgentRequestReport.Request) -> RequestNotice.Match {
+    notice.flatMap(RequestNotice.init)?.match(request) ?? .unknown
   }
 
   private mutating func apply(_ report: AgentHookReport, at date: Date) -> [Ended] {
@@ -144,10 +194,10 @@ struct RaisedRequests: Equatable {
     // 1 つのツールについての報告は、一緒に出ているほかの確認の終わりを表さない。
     case "working", "done", AgentHookReport.clearedState:
       guard report.toolName == nil else { return [] }
-      let ending: RequestEnding =
-        report.state == AgentHookReport.clearedState ? .agentEnded : .answered
-      return remove(ending, at: date) {
+      let isCleared = report.state == AgentHookReport.clearedState
+      return remove(isCleared ? .agentEnded : .answered, at: date) {
         $0.agent == report.agent && $0.report.sessionId == sessionId
+          && (isCleared || !$0.report.isSubagent)
       }
     // 前のターンの中断の報告が、次のターンが始まった後に届くことがある。
     default: return []
@@ -159,26 +209,54 @@ struct RaisedRequests: Equatable {
     return date.timeIntervalSince(endedAt) <= AgentRun.crossingWindow
   }
 
-  private mutating func apply(_ status: ProgramStatus, at date: Date) -> [Ended] {
+  private mutating func apply(
+    _ status: ProgramStatus, during run: AgentRun?, at date: Date
+  ) -> [Ended] {
     // clear は送り主を名乗らない。
     if status.state == .clear { return endNoticed(.agentEnded, at: date) }
     guard let sender = AgentCatalog.profiles.first(where: { $0.programStatus.app == status.app }),
       sender.programStatus.decides == .hookGaps
     else { return [] }
-    guard status.state == .blocked else { return endNoticed(.answered, at: date) }
-    let shown = notice.flatMap(RequestNotice.init)
+    guard status.state == .blocked else {
+      // 背景のサブエージェントが残る間、完了は通知されない。
+      return endNoticed(.answered, includingHeld: status.state == .done, at: date)
+    }
+    let previous = notice
     notice = status.message
-    guard let previous = shown, let next = status.message.flatMap(RequestNotice.init),
-      previous != next
+    let ended = endReplaced(previous, at: date)
+    showNoticed(replacing: run?.phase == .waiting && previous != notice)
+    return ended
+  }
+
+  private mutating func endReplaced(_ previous: String?, at date: Date) -> [Ended] {
+    guard let previous = previous.flatMap(RequestNotice.init),
+      let next = notice.flatMap(RequestNotice.init), previous != next
     else { return [] }
-    let matching = requests.filter { $0.endsWithNotice && previous.isAbout($0.report) }
-    guard matching.count == 1, !next.isAbout(matching[0].report) else { return [] }
+    let matching = requests.filter {
+      $0.endsWithNotice && $0.display == .shown && previous.match($0.report) == .same
+    }
+    guard matching.count == 1, next.match(matching[0].report) != .same else { return [] }
     return end(matching[0].id, .answered, at: date)
   }
 
-  private mutating func endNoticed(_ ending: RequestEnding, at date: Date) -> [Ended] {
+  private mutating func showNoticed(replacing isReplacing: Bool) {
+    let unshown = requests.indices.filter { requests[$0].display != .shown }
+    let candidate =
+      unshown.first { noticeMatch(requests[$0].report) == .same }
+      ?? unshown.first {
+        !hasShown && (isReplacing || requests[$0].display == .appearing)
+          && noticeMatch(requests[$0].report) != .different
+      }
+    if let candidate { requests[candidate].display = .shown }
+  }
+
+  private mutating func endNoticed(
+    _ ending: RequestEnding, includingHeld: Bool = true, at date: Date
+  ) -> [Ended] {
     notice = nil
-    return remove(ending, at: date) { $0.endsWithNotice }
+    return remove(ending, at: date) {
+      $0.endsWithNotice && (includingHeld || $0.display != .held)
+    }
   }
 
   private mutating func remove(
@@ -198,6 +276,8 @@ extension AgentRequestReport.Request {
 
 // claude が、確認の間に端末へ通知する文言。
 private struct RequestNotice: Equatable {
+  enum Match { case same, different, unknown }
+
   private enum Form { case approval, question }
 
   private let form: Form
@@ -215,15 +295,16 @@ private struct RequestNotice: Equatable {
     text = message
   }
 
-  func isAbout(_ request: AgentRequestReport.Request) -> Bool {
-    if text == "approve plan" { return request.kind == .plan }
+  func match(_ request: AgentRequestReport.Request) -> Match {
+    if text == "approve plan" { return request.kind == .plan ? .same : .different }
+    guard (form == .question) == (request.kind == .question) else { return .different }
     let shown = request.subject.flatMap(AgentReportText.sanitized)
-    guard let subject = shown.map(Self.joiningLines) else { return false }
+    guard let subject = shown.map(Self.joiningLines) else { return .unknown }
     switch form {
     case .approval:
-      guard let colon = text.range(of: ": ") else { return false }
-      return text[colon.upperBound...] == subject
-    case .question: return text.hasPrefix("answer: \(subject) (")
+      guard let colon = text.range(of: ": ") else { return .unknown }
+      return text[colon.upperBound...] == subject ? .same : .different
+    case .question: return text.hasPrefix("answer: \(subject) (") ? .same : .different
     }
   }
 

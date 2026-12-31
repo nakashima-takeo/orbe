@@ -54,12 +54,13 @@ extension AgentRequestReport {
 extension AgentRequestReport.Request {
   static func raised(
     _ id: String = UUID().uuidString, sessionId: String = "s-1", toolName: String = "Bash",
-    subject: String? = nil, background: String? = nil, isInTmux: Bool = false, at date: Date? = nil
+    subject: String? = nil, background: String? = nil, isInTmux: Bool = false,
+    isSubagent: Bool = false, at date: Date? = nil
   ) -> Self {
     Self(
       id: id, sessionId: sessionId, toolName: toolName, subject: subject,
       background: background.map { AgentRequestReport.Background(cwd: $0) }, isInTmux: isInTmux,
-      raisedAt: date)
+      isSubagent: isSubagent, raisedAt: date)
   }
 }
 
