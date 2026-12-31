@@ -54,7 +54,7 @@ extension Mac.Tab {
     self.init(
       id: tab.tabId, workspaceID: tab.workspaceId, title: tab.title,
       kind: tab.kind == "terminal" ? .terminal : .harness,
-      agent: tab.agentState != nil || tab.dormant ? tab.agent : nil,
+      agent: tab.kind != "terminal" || tab.agentState != nil || tab.dormant ? tab.agent : nil,
       activity: Mac.Activity(tab), isDormant: tab.dormant, isHeldByJob: tab.heldByJob,
       acceptsInstruction: tab.acceptsInstruction ?? false)
   }

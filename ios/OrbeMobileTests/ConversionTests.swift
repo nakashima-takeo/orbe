@@ -35,6 +35,12 @@ struct ConversionTests {
     #expect(tab.isShell == row.isShell)
   }
 
+  @Test("エージェントの名前は、状態の無いハーネスのタブにも出し、シェルに戻った端末のタブには出さない") func agentName() {
+    #expect(Mac.Tab(.row(nil, kind: "harness")).agent == "claude")
+    #expect(Mac.Tab(.row(nil)).agent == nil)
+    #expect(Mac.Tab(.row("idle")).agent == "claude")
+  }
+
   @Test("問い合わせの持ち主は、ジョブ・バックグラウンドの作業・タブを区別し、知らない種類には答えさせない") func requestOwner() {
     let workspace = UUID()
     let job = RemoteRequest.Job(

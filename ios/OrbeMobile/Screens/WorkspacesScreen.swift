@@ -199,7 +199,7 @@ private struct WorkspaceTabRow: View {
       StatusGlyph(kind: state.glyph, size: state == .idle ? 16 : 15)
     } else {
       Icon(
-        .terminal, size: 18, color: Palette.textSecondary, label: row.agent == nil ? "シェル" : nil)
+        .terminal, size: 18, color: Palette.textSecondary, label: row.isShell ? "シェル" : nil)
     }
   }
 }

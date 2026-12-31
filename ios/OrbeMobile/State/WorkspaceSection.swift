@@ -8,6 +8,7 @@ struct WorkspaceSection: Identifiable, Equatable {
     let state: Mac.AgentState?
     let since: Date?
     let isDormant: Bool
+    let isShell: Bool
   }
 
   let id: WorkspaceRef
@@ -35,7 +36,7 @@ struct WorkspaceSection: Identifiable, Equatable {
             Row(
               id: TabRef(mac: mac.id, id: $0.id), title: $0.title, agent: $0.agent,
               state: $0.activity?.state, since: ($0.activity?.changedAt).map(mac.localTime),
-              isDormant: $0.isDormant)
+              isDormant: $0.isDormant, isShell: $0.isShell)
           })
       }
     }
