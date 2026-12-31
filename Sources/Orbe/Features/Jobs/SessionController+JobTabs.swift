@@ -60,15 +60,16 @@ extension SessionController {
   @MainActor
   private func isToBeKept(_ tab: WorkspaceTab, _ body: HarnessTabBody) -> Bool {
     // 下書きを保存先へ渡させると、入力欄の変換中の文字が確定するので、選んでいるタブかを先に確かめる。
-    tab === activeTab || losesUnsavedDocuments(tab) || hasDraft(tab, body)
+    tab === activeTab || losesUnsavedDocuments(tab) || hasUnsentText(tab, body)
   }
 
   @MainActor
-  private func hasDraft(_ tab: WorkspaceTab, _ body: HarnessTabBody) -> Bool {
+  private func hasUnsentText(_ tab: WorkspaceTab, _ body: HarnessTabBody) -> Bool {
     notify(.draftsFlushing([tab]))
+    let scope = body.storageScope
     do {
-      let draft = try harnessConversationStore.loadComposerDraft(scope: body.storageScope)
-      return draft.flatMap(HarnessComposerModel.storableDraft) != nil
+      return try harnessConversationStore.loadComposerDraft(scope: scope) != nil
+        || !harnessConversationStore.loadStash(scope: scope).isEmpty
     } catch { return true }
   }
 }
