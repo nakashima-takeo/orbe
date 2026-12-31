@@ -1,5 +1,6 @@
 import Foundation
 import OrbeSessionLog
+import OrbeTerminalCore
 import OrbeTerminalWire
 
 // report.sock にも、端末ホストに預けた値にも、Orbe 以外のプログラムが書ける。
@@ -18,7 +19,29 @@ extension AgentHookReport {
     report.turnId = turnId.flatMap { AgentSessionId.isSafe($0) ? $0 : nil }
     report.reason = reason.flatMap(AgentReportText.sanitized)
     report.completion?.message = completion?.message.flatMap(AgentReportText.sanitized)
+    report.toolName = toolName.flatMap(AgentReportText.sanitized)
     return report
+  }
+}
+
+extension AgentRequestReport {
+  var validated: AgentRequestReport? {
+    guard AgentSession.isValidCommand(agent), let request = request.validated else { return nil }
+    return AgentRequestReport(
+      terminal: terminal, shellId: shellId, agent: agent, request: request)
+  }
+}
+
+extension AgentRequestReport.Request {
+  var validated: AgentRequestReport.Request? {
+    guard UUID(uuidString: id) != nil, AgentSessionId.isSafe(sessionId),
+      let toolName = AgentReportText.sanitized(toolName),
+      background.map({ ReportedFolder.isUsable($0.cwd) }) ?? true
+    else { return nil }
+    var request = self
+    request.toolName = toolName
+    request.subject = subject.flatMap(AgentReportText.sanitized)
+    return request
   }
 }
 

@@ -49,12 +49,14 @@ public struct AgentHookReport: Equatable, Sendable {
   public var prompt: Passage?
   public var response: Passage?
   public var questions: [Question]?
+  // ツール 1 つについての報告だけが持つ。
+  public var toolName: String?
 
   public init(
     terminal: TerminalID, shellId: String?, agent: String, state: String, sessionId: String?,
     message: String?, messageSource: String?, reason: String?, reportedAt: Date?,
     completion: Completion?, turnId: String?, prompt: Passage?, response: Passage?,
-    questions: [Question]?
+    questions: [Question]?, toolName: String?
   ) {
     self.terminal = terminal
     self.shellId = shellId
@@ -70,6 +72,7 @@ public struct AgentHookReport: Equatable, Sendable {
     self.prompt = prompt
     self.response = response
     self.questions = questions
+    self.toolName = toolName
   }
 
   public init?(_ bytes: Data) {
@@ -122,7 +125,7 @@ private struct WireAgentHookReport: Codable {
 
   private enum CodingKeys: CodingKey {
     case terminal, shellId, agent, state, sessionId, message, messageSource, reason, reportedAt
-    case completion, turnId, prompt, response, questions
+    case completion, turnId, prompt, response, questions, toolName
   }
 
   init(value: AgentHookReport) {
@@ -143,7 +146,8 @@ private struct WireAgentHookReport: Codable {
       reason: content.value(.reason, or: nil),
       reportedAt: reportedAt.map(Date.init(timeIntervalSince1970:)), completion: completion?.value,
       turnId: content.value(.turnId, or: nil), prompt: content.value(.prompt, or: nil),
-      response: content.value(.response, or: nil), questions: content.value(.questions, or: nil))
+      response: content.value(.response, or: nil), questions: content.value(.questions, or: nil),
+      toolName: content.value(.toolName, or: nil))
   }
 
   func encode(to encoder: any Encoder) throws {
@@ -163,6 +167,7 @@ private struct WireAgentHookReport: Codable {
     try content.encodeIfPresent(value.prompt, forKey: .prompt)
     try content.encodeIfPresent(value.response, forKey: .response)
     try content.encodeIfPresent(value.questions, forKey: .questions)
+    try content.encodeIfPresent(value.toolName, forKey: .toolName)
   }
 }
 

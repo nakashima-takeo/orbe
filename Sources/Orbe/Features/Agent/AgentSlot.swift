@@ -247,7 +247,7 @@ extension AgentHookReport {
     message.map { AgentMessage(text: $0, source: messageSource, questions: questions ?? []) }
   }
 
-  fileprivate var followsRun: Bool {
+  var followsRun: Bool {
     AgentCatalog.profile(agent)?.programStatus.decides == .hookGaps
   }
 

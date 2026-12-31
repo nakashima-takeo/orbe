@@ -10,6 +10,7 @@ struct KeptTab: Equatable {
   var agent: AgentSession?
   var report: AgentReport?
   var run: AgentRun?
+  var requests = RaisedRequests()
 
   var agentSlot: AgentSlot { agent.map { .live(session: $0, report: report) } ?? AgentSlot.none }
 
@@ -29,6 +30,8 @@ struct KeptTab: Equatable {
       report?.message = message.shortened
     } else if report != nil {
       report = nil
+    } else if !requests.isEmpty {
+      requests = RaisedRequests()
     } else if cwd != nil {
       cwd = nil
     } else if agent != nil {
@@ -54,13 +57,14 @@ extension KeptTab {
         of: agent.command, receivedAt: receivedAt)
     }
     run = wire.run(with: report, receivedAt: receivedAt)
+    requests = wire.requests?.value(receivedAt: receivedAt) ?? RaisedRequests()
   }
 }
 
 // 更新の前の Orbe が預けた値を、更新の後の Orbe が読むので、公開した後は、項目を足すことしかできない。
 private struct WireKeptTab: Codable {
   private enum CodingKeys: String, CodingKey {
-    case tab, workspace, cwd, openedByJob, agent, report, notifiedWorking
+    case tab, workspace, cwd, openedByJob, agent, report, notifiedWorking, requests
   }
 
   let tab: Int?
@@ -70,6 +74,7 @@ private struct WireKeptTab: Codable {
   let agent: WireAgent?
   let report: WireReport?
   let notifiedWorking: Bool?
+  let requests: KeptRequests?
 
   init(_ value: KeptTab) {
     tab = value.tabId
@@ -79,6 +84,7 @@ private struct WireKeptTab: Codable {
     agent = value.agent.map { WireAgent(command: $0.command, sessionId: $0.sessionId) }
     report = value.report.map { WireReport($0, run: value.run) }
     notifiedWorking = value.run?.phase == .working ? true : nil
+    requests = value.requests.isEmpty ? nil : KeptRequests(value.requests)
   }
 
   init(from decoder: any Decoder) throws {
@@ -90,6 +96,7 @@ private struct WireKeptTab: Codable {
     agent = content.value(.agent, or: nil)
     report = content.value(.report, or: nil)
     notifiedWorking = content.value(.notifiedWorking, or: nil)
+    requests = content.value(.requests, or: nil)
   }
 
   func run(with validReport: AgentReport?, receivedAt: Date) -> AgentRun? {

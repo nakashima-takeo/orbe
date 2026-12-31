@@ -19,6 +19,10 @@ public func sessionId(from obj: [String: Any]?, env: [String: String] = [:]) -> 
   return candidate
 }
 
+public func toolName(from obj: [String: Any]?) -> String? {
+  (obj?["tool_name"] as? String).flatMap(AgentReportText.sanitized)
+}
+
 public func isSubagentReport(_ obj: [String: Any]?) -> Bool {
   guard let obj else { return false }
   if let id = obj["agent_id"] as? String, !id.isEmpty { return true }

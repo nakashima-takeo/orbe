@@ -5,7 +5,7 @@ struct AgentRun: Equatable {
   enum Phase { case working, waiting, ended }
 
   // 待ちが終わってから、承認とすれ違った Notification フックは遅くて 1.43 秒、次の待ちの Notification フックは早くて 6.14 秒で届く（実測）。
-  private static let crossingWindow: TimeInterval = 5
+  static let crossingWindow: TimeInterval = 5
 
   var phase: Phase
   var waitEndedAt: Date?
