@@ -102,7 +102,7 @@ final class RemoteMac {
     pumpMain(until: { connectionCount == rest }, "切った接続が残る")
   }
 
-  private var connectionCount: Int { server.queue.sync { server.connections.count } }
+  var connectionCount: Int { server.queue.sync { server.connections.count } }
 
   func signIn(_ device: RemoteDevice) throws -> WireClient {
     let wire = try dial()
@@ -155,8 +155,10 @@ struct RemoteDevice {
     return (challenge, reply.signature)
   }
 
-  func sign(_ challenge: SessionChallenge) throws -> Data {
-    try key.signature(for: challenge.message(signedBy: .device)).rawRepresentation
+  func sign(
+    _ challenge: SessionChallenge, as side: SessionChallenge.Side = .device
+  ) throws -> Data {
+    try key.signature(for: challenge.message(signedBy: side)).rawRepresentation
   }
 }
 
