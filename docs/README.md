@@ -82,6 +82,7 @@ Orbe は作業場所の準備・エージェントの起動・状態確認をま
 - [workspace](spec/platform/workspace.md) — 名前付きコンテナの保持・切替・設定上書き
 - [config](spec/platform/config.md) — 設定の 3 層読み込みとテーマ
 - [persistence](spec/platform/persistence.md) — 構成・DB の永続・再起動復元・端末照合・セッション寿命ログ・専有ロック
+- [logging](spec/platform/logging.md) — 統合ログのカテゴリ・記録レベル・公開範囲
 - [jobs](spec/platform/jobs.md) — ジョブ定義・予定計算・実行・多重起動・リソース制御
 - [git](spec/platform/git.md) — Git 実行層・worktree 作成と削除
 - [github](spec/platform/github.md) — GitHub 読み書き・remote 台帳・PR 解決
