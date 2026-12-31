@@ -66,6 +66,7 @@ extension SessionController {
         option, workspaceIndex: index, cwd: workspace.rootPath, firstInput: request.prompt,
         selection: .unselected)
     else { return .refused(.conversationStartQuitting) }
+    opened.tab.harnessBody?.autoResendsFirstInput = false
     return .opened(opened.tab)
   }
 

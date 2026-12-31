@@ -31,6 +31,7 @@ final class HarnessTabBody {
     didSet { if pendingFirstInput != oldValue { markBodyChanged() } }
   }
   var failedFirstInput: HarnessHumanInput?
+  var autoResendsFirstInput = true
   var projectedStatus: TabAgentStatus?
   var pendingFocusInquirySessionId: String?
 
