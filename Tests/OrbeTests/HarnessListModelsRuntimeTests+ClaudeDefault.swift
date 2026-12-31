@@ -126,7 +126,7 @@ extension HarnessListModelsRuntimeTests {
     try installClaudeWeeklyQuota(on: runtime)
 
     for source in [HarnessModelCatalogOptionSource.live, .cached] {
-      if source == .cached { other.prepareShutdown() }
+      if source == .cached { other.prepareShutdown(inquiryEnding: .closed) }
       let options = HarnessModelCatalog.resolveOptions(
         for: .claude, hubRegistry: registry, currentHub: current)
       XCTAssertEqual(options.source, source)

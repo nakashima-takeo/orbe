@@ -167,6 +167,39 @@ final class EventTriggerStateTests: XCTestCase {
     XCTAssertEqual(problems([nil, 0, nil, 1], on: .succeeded), [[], [], [.check], []])
   }
 
+  func testAProblemKeepsTheTimeItBeganUntilItEnds() throws {
+    let rules = try rules("customEvent", ["when": "trigger.payload > 1"])
+    var state = EventTriggerState()
+    func check(_ seconds: TimeInterval, succeeded: Bool = false) -> Date? {
+      let check = WatchCheck(at: start + seconds, folder: "/a", succeeded: succeeded)
+      _ = state.record(check, on: .outputChanged)
+      return state.datedProblems.first { $0.problem == .check }?.since
+    }
+    XCTAssertEqual(
+      [check(0), check(60), check(120), check(180)], [nil, nil, start + 120, start + 120])
+    XCTAssertEqual(
+      [check(240, succeeded: true), check(300), check(360), check(420)],
+      [nil, nil, nil, start + 420])
+
+    func receive(_ seconds: TimeInterval, _ payload: JSONValue) -> Date? {
+      _ = state.receive(event(seconds, payload), by: rules)
+      return state.conditionError?.at
+    }
+    let other = JSONValue.object([:])
+    XCTAssertEqual(
+      [receive(1, .string("x")), receive(2, .string("y")), receive(3, other), receive(4, other)],
+      [start + 1, start + 1, start + 3, start + 3])
+    XCTAssertEqual([receive(5, .number(2)), receive(6, other)], [nil, start + 6])
+  }
+
+  func testClockSetBackKeepsProblemsOutOfTheFuture() {
+    var state = EventTriggerState(
+      conditionError: .init(at: start + 60, reason: "cannot compare"),
+      lastCheck: WatchCheck(at: start + 60, folder: "/a", succeeded: false, failures: 3))
+    state.clamp(to: start)
+    XCTAssertEqual(state.datedProblems.map(\.since), [start, start])
+  }
+
   func testAWatchPayloadNestedToTheLimitCanBeReadBack() throws {
     func payload(_ levels: Int) throws -> JSONValue? {
       let json = String(repeating: "[", count: levels) + String(repeating: "]", count: levels)

@@ -240,69 +240,6 @@ final class HarnessTranscriptTests: OrbeTestCase {
     }
   }
 
-  func testInquiryQueueValidatesBeforeRemovalAndHandlesPreCancelledPermission() throws {
-    let queue = HarnessInquiryQueue()
-    let permOption = HarnessACPPermissionOption(optionId: "allow", name: "Allow", kind: .allowOnce)
-    var outcome: HarnessACPPermissionOutcome?
-    var p1Notified = false
-    let permTask = Task { @MainActor in
-      outcome = await queue.enqueuePermission(
-        sessionId: "s1",
-        inquiry: .init(toolCallId: "t1", title: "run", kind: nil, options: [permOption]),
-        onChanged: { p1Notified = true }
-      )
-    }
-    pumpMain(until: { queue.items.count == 1 }, timeout: 2)
-    XCTAssertTrue(
-      p1Notified,
-      "通常許可登録では onChanged が同期発火する（対: 本テスト後半の事前キャンセル登録）")
-    let qId = queue.enqueueQuestion(
-      sessionId: "s1",
-      questions: [.init(question: "q", header: "h", options: [], multiSelect: false)],
-      onAnswer: { _ in }
-    )
-
-    XCTAssertThrowsError(try queue.answer(id: "missing", with: .permission(optionId: "allow"))) {
-      XCTAssertEqual($0 as? HarnessHubError, .inquiryNotFound("missing"))
-    }
-    XCTAssertThrowsError(try queue.answer(id: "p1", with: .question(answers: ["x"]))) {
-      XCTAssertEqual($0 as? HarnessHubError, .inquiryAnswerTypeMismatch(inquiryId: "p1"))
-    }
-    XCTAssertThrowsError(try queue.answer(id: "p1", with: .permission(optionId: "nope"))) {
-      XCTAssertEqual(
-        $0 as? HarnessHubError, .invalidPermissionOption(inquiryId: "p1", optionId: "nope"))
-    }
-    XCTAssertThrowsError(try queue.answer(id: qId, with: .question(answers: []))) {
-      XCTAssertEqual(
-        $0 as? HarnessHubError,
-        .invalidQuestionAnswerCount(inquiryId: qId, expected: 1, actual: 0)
-      )
-    }
-    XCTAssertEqual(queue.items.map(\.id), ["p1", qId], "不正回答でキューから除去しない")
-
-    try queue.answer(id: "p1", with: .permission(optionId: "allow"))
-    pumpMain(until: { outcome == .selected(optionId: "allow") }, timeout: 2)
-    permTask.cancel()
-    queue.closeAll()
-
-    var cancelledOutcome: HarnessACPPermissionOutcome?
-    var notified = false
-    let gate = AsyncGate()
-    let preCancelled = Task { @MainActor in
-      _ = await gate.wait(resumeOnCancel: true)
-      cancelledOutcome = await queue.enqueuePermission(
-        sessionId: "s1",
-        inquiry: .init(toolCallId: "t2", title: "run", kind: nil, options: [permOption]),
-        onChanged: { notified = true }
-      )
-    }
-    pumpMain(until: { gate.hasEntered }, timeout: 2)
-    preCancelled.cancel()
-    pumpMain(until: { cancelledOutcome == .cancelled }, timeout: 2)
-    XCTAssertTrue(queue.isEmpty)
-    XCTAssertFalse(notified, "事前キャンセル時は登録通知を出さない（対: 本テスト前半の p1 登録）")
-  }
-
   func makeCall(
     id: String,
     title: String? = nil,

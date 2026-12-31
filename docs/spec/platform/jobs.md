@@ -6,7 +6,7 @@ updated: 2026-12-31
 
 # ジョブ
 
-予定や出来事を起点にコマンド・エージェント・子ジョブを依存順に実行する自動化基盤。操作・参照は [control/api](../control/api.md)・[`orb`](../control/cli.md)・MCP、通知は [chrome](../chrome/chrome.md)・[notify](../agent/notify.md)、確認待ち露出は [palette/workspace](../palette/workspace.md) が担う。
+予定や出来事を起点にコマンド・エージェント・子ジョブを依存順に実行する自動化基盤。操作・参照は [control/api](../control/api.md)・[`orb`](../control/cli.md)・MCP、通知は [chrome](../chrome/chrome.md)・[notify](../agent/notify.md)、確認待ち露出とジョブの一覧は [palette/workspace](../palette/workspace.md) が担う。
 
 ## 設計骨格
 
@@ -31,6 +31,8 @@ updated: 2026-12-31
 ## 実行状態・多重起動・リソース・操作
 
 - **状態導出**: 実行状態と使用中リソースはステップ状態から導出し、強制終了後の食い違いを防ぐ。
+- **ジョブの状態 (`JobState`)**: ジョブごとに対処の要否を 1 語で示す分類。保存せず記録から求め、利用者の対処を待つものを先に、確認待ち → 起動停止・監視失敗・条件の誤り → 保留中 → 動作中 → 無効 → 失敗 → 待機中の順で最初に当てはまるものとする。
+- **ジョブの状態の数え方**: `subjob` の実行は、対処の単位である最初の呼出元の状態にだけ数える。中断とスキップは直ったことを示さないため失敗の判定に使わない。きっかけの問題は起きた日時を直るまで保つ。
 - **多重起動とリソース**: `concurrency`（`skip`/`queue`/`parallel`/`cancelPrevious`、既定 `skip`）は `subjob` 対象外（排他は `resources`）。リソースは全必要分が空いた時点で一括確保し空きリソースだけで始められる後続の追い越しを許す。
 - **時間上限**: `command`/`harness` の `timeoutSeconds`（既定 24h）はスリープ除外、`subjob` は呼出先全体の待ちを含む。実時間（スリープ・終了中含む）を数えるのは `waitTimeoutSeconds` のみで超過分は開始可能でも失敗。
 - **運用操作**: 予定回（`trigger.id` + 元予定日時）の保留・スキップ・時刻変更・先行起動は個別オーバーライドで保存。実行・ステップの保留・スキップ・強制正常・途中やり直し・中断・未開始一括取消を備え、やり直しは起動時定義で対象と後続のみ戻す（後続実行中は拒否、完了済み `subjob` は呼出元から操作）。
@@ -41,7 +43,7 @@ updated: 2026-12-31
 - **作業場の保護**: 開いているタブ（終了時自動閉鎖のジョブ会話タブを除く）・未保存文書・他参照のないコミット・サブモジュール未 push コミット・ロックや入れ子 worktree があれば残す。git 無視ファイルは保護せず成果物は `ORBE_JOB_ARTIFACTS` へ書く。
 - **コマンド実行**: `shell` は `/bin/bash` + `pipefail`・stdin 空。環境変数は Orbe・子 PATH・`ORBE_SOCK`（[notify](../agent/notify.md)）・定義 `env`・`ORBE_JOB_*`（`ORBE_TAB` 自動非付与、`ORBE_JOB_WORKSPACE` の `fromJob`/WS 補完は接続先一致時のみ有効、開いたタブは右端 → [chrome](../chrome/chrome.md)・[cli](../control/cli.md)）の順で重ねる。
 - **出力と回収**: `ORBE_JOB_OUTPUT`（無ければ stdout 全体）の JSON を `json` とする。stdout/stderr は各 256 KB 末尾保持で保存値と後続渡し値を一致させ、終了時はプロセスグループ単位で回収。`retry` は起動不能・出力 JSON 不正を除く実行失敗のみ対象。
-- **エージェント実行**: タブなしで [harness](../agent/harness.md) 会話を実行し、最後のツール使用または進行中ターンへの割り込み以降の最終発言を `output`（全体 JSON は `json`）とする。`cli` 省略時は優先順・指定時は固定。未信頼フォルダは即失敗し先頭 `/` は境界タグ保護。`continueFrom` は先行会話引継（承認のみ新値）、確認待ち時は `notify` によらず裏タブで応答可。
+- **エージェント実行**: タブなしで [harness](../agent/harness.md) 会話を実行し、最後のツール使用または進行中ターンへの割り込み以降の最終発言を `output`（全体 JSON は `json`）とする。`cli` 省略時は優先順・指定時は固定。未信頼フォルダは即失敗し先頭 `/` は境界タグ保護。`continueFrom` は先行会話引継（承認のみ新値）、確認待ち時は `notify` によらず裏タブで、または[登録したデバイス](../control/requests.md)から応答可。
 
 ## 停止・回収・保存不可
 

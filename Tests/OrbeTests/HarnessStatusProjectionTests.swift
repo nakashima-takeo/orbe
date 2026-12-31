@@ -48,7 +48,7 @@ final class HarnessStatusProjectionTests: OrbeTestCase {
     try verifyWaitingBeatsWorkingAndPureWorkingProjection(hub: hub)
     try verifyDeadlockDoneAndReadDeadlockStaysIdle(hub: hub)
 
-    hub.prepareShutdown()
+    hub.prepareShutdown(inquiryEnding: .closed)
     XCTAssertNil(HarnessStatusProjection.derive(from: hub), "closing 中は nil を返す")
   }
 

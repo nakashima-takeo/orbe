@@ -17,7 +17,7 @@ extension ControlWireTests {
           tabId: entry.key, workspaceId: Self.workspaceRow.id, order: order, title: entry.value,
           kind: "terminal", agent: nil, agentState: nil, stateChangedAt: nil, message: nil,
           dormant: false, heldByJob: false)
-      })
+      }, requests: [])
   }
 
   private func row(_ id: Int, _ title: String, order: Int = 0) -> [String: Any] {
@@ -68,6 +68,7 @@ extension ControlWireTests {
       [
         "workspaces": [["id": Self.workspace, "name": "main", "rootPath": "/tmp", "order": 0]],
         "tabs": [row(1, "a"), row(2, "b", order: 1)],
+        "requests": [Any](),
       ])
 
     publish(state([2: "c"]), from: fake)
@@ -78,6 +79,7 @@ extension ControlWireTests {
         "params": [
           "workspaces": ["changed": [Any](), "removed": [Any]()],
           "tabs": ["changed": [row(2, "c")], "removed": [1]],
+          "requests": ["changed": [Any](), "removed": [Any]()],
         ],
       ])
 

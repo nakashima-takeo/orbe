@@ -18,7 +18,7 @@ extension HarnessHub {
       interruptedIds.formUnion(cancelActiveTurns(in: sessionList, cause: .interrupt))
       let deliveredWaitIds = releaseRecoveryWaits(in: sessionList)
       for session in sessionList { session.cancelReconnecting() }
-      removedInquiries = inquiryQueue.closeAll()
+      removedInquiries = inquiryQueue.closeAll(ending: .answered)
       recoveredHumans = partitionAllInboxes(recordingInterrupted: &interruptedIds)
       transferCollectedGroupReports(groupTracker.drainAll())
       transferHeldReports(for: sessionList.filter { !$0.isRoot })
@@ -35,7 +35,7 @@ extension HarnessHub {
     return recoveredHumans
   }
 
-  func prepareShutdown() {
+  func prepareShutdown(inquiryEnding: RequestEnding) {
     guard !closing else { return }
     closing = true
     setUnreadCompletion(false)
@@ -44,7 +44,7 @@ extension HarnessHub {
     resumeApprovalPolicySwitchWaiters()
 
     let inTurnIds = cancelAndCloseTurnsForExit().union(releaseRecoveryWaits(in: sessionList))
-    let removedInquiries = inquiryQueue.closeAll()
+    let removedInquiries = inquiryQueue.closeAll(ending: inquiryEnding)
     for session in sessionList { _ = session.partitionInboxForQuiesce() }
     transferCollectedGroupReports(groupTracker.drainAll())
     transferHeldReports(for: sessionList.filter { !$0.isRoot })
@@ -93,7 +93,7 @@ extension HarnessHub {
       await existing.value
       return
     }
-    prepareShutdown()
+    prepareShutdown(inquiryEnding: .closed)
     let task = startShutdownTask()
     await task.value
   }
@@ -107,7 +107,7 @@ extension HarnessHub {
   func triggerFatalShutdown(message: String) {
     guard !closing else { return }
     emitSessionEndIfNeeded(reason: .fatalExit)
-    prepareShutdown()
+    prepareShutdown(inquiryEnding: .agentEnded)
     let task = startShutdownTask()
     onFatalShutdownStarted?(task)
     onFatal?(message)
@@ -120,7 +120,7 @@ extension HarnessHub {
     let subtreeIds = descendantIds.union([root.id])
 
     cancelPermissionHooks { subtreeIds.contains($0) }
-    let removedInquiries = inquiryQueue.close(forSessions: subtreeIds)
+    let removedInquiries = inquiryQueue.close(forSessions: subtreeIds, ending: .agentEnded)
     var interruptedIds = cancelActiveTurns(in: descendants, cause: .interrupt)
     for session in [root] + descendants {
       session.cancelInFlightHandoff()

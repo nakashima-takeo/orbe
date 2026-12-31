@@ -10,8 +10,6 @@ struct HarnessInquiryQuestionView: View {
   @Environment(\.chromeFontResolver) private var fontResolver
   @State private var hoveredRowIndex: Int?
 
-  private static let maxQuestionBytes = 8 * 1024
-  private static let maxQuestionLines = 100
   private static let questionBodyLineHeight: CGFloat = 1.5
   private static let checkboxBorderWidth: CGFloat = 1.3
 
@@ -29,7 +27,7 @@ struct HarnessInquiryQuestionView: View {
       let question = questions[draft.currentQuestionIndex]
       let itemDraft = draft.items[draft.currentQuestionIndex]
       VStack(alignment: .leading, spacing: Theme.Layout.harnessInquiryCardGap) {
-        questionBodyView(question.question, questionIndex: draft.currentQuestionIndex)
+        questionBodyView(question.displayedQuestion, questionIndex: draft.currentQuestionIndex)
         optionsList(
           question: question,
           itemDraft: itemDraft,
@@ -261,13 +259,10 @@ struct HarnessInquiryQuestionView: View {
 }
 
 extension HarnessInquiryQuestionView {
-  private func questionBodyView(_ rawQuestion: String, questionIndex: Int) -> some View {
-    let safeQuestion = HarnessTextSanitizer.sanitizeOutputResult(
-      rawQuestion,
-      maxBytes: Self.maxQuestionBytes,
-      maxLines: Self.maxQuestionLines
-    )
-    return ScrollView(.vertical) {
+  private func questionBodyView(
+    _ safeQuestion: HarnessTextSanitizer.BoundedOutputResult, questionIndex: Int
+  ) -> some View {
+    ScrollView(.vertical) {
       VStack(alignment: .leading, spacing: Theme.Space.tick) {
         fontResolver.text(safeQuestion.text, base: Theme.Typography.harnessInquiryBody)
           .font(Font.theme.harnessInquiryBody)

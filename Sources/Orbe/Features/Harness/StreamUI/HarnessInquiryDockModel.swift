@@ -5,9 +5,6 @@ import Foundation
 final class HarnessInquiryDockModel {
   @ObservationIgnored weak var stream: HarnessStreamModel?
   @ObservationIgnored let confirmGuard = HarnessConfirmGuard()
-  @ObservationIgnored private var permissionDiffCache = HarnessBoundedCache<
-    HarnessDiffCacheKey, HarnessDiffResult
-  >(limit: 32)
 
   private(set) var inquiries: [HarnessInquiry] = []
   private(set) var activeInquiryId: String?
@@ -146,13 +143,6 @@ final class HarnessInquiryDockModel {
 
   func permissionDraft(for inquiryId: String) -> HarnessInquiryDraft.Permission {
     draft(of: inquiryId)?.permission ?? HarnessInquiryDraft.Permission()
-  }
-
-  func cachedDiff(oldText: String?, newText: String) -> HarnessDiffResult {
-    let key = HarnessDiffCacheKey(oldText: oldText, newText: newText)
-    return permissionDiffCache.value(for: key) {
-      HarnessDiffBuilder.build(oldText: oldText, newText: newText)
-    }
   }
 
   func setErrorMessage(_ message: String?) {

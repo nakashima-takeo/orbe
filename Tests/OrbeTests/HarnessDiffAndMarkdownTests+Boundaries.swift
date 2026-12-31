@@ -206,16 +206,15 @@ extension HarnessDiffAndMarkdownTests {
       "Diff is too large to display inline. Open in the editor (⌘E) to inspect."
     XCTAssertTrue(editorLarge.contains(expectedLarge))
 
-    let truncatedEmpty = try renderedDiffBlockStrings(
-      path: "single.txt", result: .empty, isApplied: false, isTruncatedSource: true,
-      localization: en)
-    XCTAssertTrue(truncatedEmpty.contains("Diff is too large to display inline."))
-    XCTAssertFalse(truncatedEmpty.contains("No changes."))
-    XCTAssertFalse(truncatedEmpty.contains { $0.contains("⌘E") })
+    let withoutRows = try renderedDiffBlockStrings(
+      path: "single.txt",
+      result: HarnessDiffResult(rows: [], addedCount: 3, removedCount: 0, truncatedRowCount: 3),
+      isApplied: false, localization: en)
+    XCTAssertTrue(withoutRows.contains(L10n.format(.harnessDiffTruncatedPreviewOther, .en, 3)))
+    XCTAssertFalse(withoutRows.contains("No changes."))
 
     let plainEmpty = try renderedDiffBlockStrings(
-      path: "same.txt", result: .empty, isApplied: false, isTruncatedSource: false,
-      localization: en)
+      path: "same.txt", result: .empty, isApplied: false, localization: en)
     XCTAssertTrue(plainEmpty.contains("No changes."))
     XCTAssertFalse(plainEmpty.contains("Diff is too large to display inline."))
 
@@ -235,7 +234,6 @@ extension HarnessDiffAndMarkdownTests {
     path: String,
     result: HarnessDiffResult,
     isApplied: Bool,
-    isTruncatedSource: Bool = false,
     localization: LocalizationStore
   ) throws -> [String] {
     enableSwiftUIAccessibility()
@@ -252,8 +250,7 @@ extension HarnessDiffAndMarkdownTests {
             files: HarnessFileLinkContext(
               model: .preview(screenMode: .stream(banner: nil)), scope: HarnessFileReferenceScope())
           )
-          : nil,
-        isTruncatedSource: isTruncatedSource
+          : nil
       )
       .frame(width: 640)
       .environment(\.localization, localization)

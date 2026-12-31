@@ -156,7 +156,7 @@ extension HarnessEngineTests {
     }.count
 
     clearObserved()
-    hub.prepareShutdown()
+    hub.prepareShutdown(inquiryEnding: .closed)
     let shutdownSnap = try XCTUnwrap(readObserved().last)
     XCTAssertFalse(shutdownSnap.isModelSwitching, "prepareShutdown の最終通知で切替中は false")
     XCTAssertEqual(shutdownSnap.blocker, .closing)
