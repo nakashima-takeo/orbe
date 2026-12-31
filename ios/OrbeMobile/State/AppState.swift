@@ -251,6 +251,7 @@ extension AppState {
   ) async -> Registration.Failure? {
     let origin = path.last
     do { try await macs.register(registration, deviceName: deviceName) } catch { return error }
+    endAttempts(on: registration.macID)
     select(registration.macID)
     if path.last == origin { path = [] }
     flash(Notice(text: "\(registration.macName) を登録しました"))
@@ -284,6 +285,19 @@ extension AppState {
 
   private func stalled(_ tab: TabRef, _ message: String?) -> Progress {
     .notStarted(Stall(since: macs.all.tab(tab)?.activity?.changedAt, message: message))
+  }
+
+  // 登録を解除した Mac には、実行した操作の記録が残らない。同じ ID で送り直すと、もう一度実行される。
+  private func endAttempts(on mac: Mac.ID) {
+    for tab in instructions.keys where tab.mac == mac { instructions[tab]?.endAttempt() }
+    for workspace in openings.keys where workspace.mac == mac { openings[workspace]?.endAttempt() }
+    for (operation, state) in progress where operation.macID == mac {
+      switch state {
+      case .failed(.noResponse): progress[operation] = .failed(.unconfirmed)
+      case .failed(.unreachable): progress[operation] = nil
+      default: break
+      }
+    }
   }
 
   private func answer(_ request: RequestRef, with answer: Answer) async {

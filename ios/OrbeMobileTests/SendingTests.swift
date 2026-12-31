@@ -125,6 +125,20 @@ import Testing
           .message("フォルダーが信頼されていません。"), .status("まだ動き出していません。MacBook Pro で確認してください。")))
   }
 
+  @Test("登録し直した Mac には、届いたか分からない送信を同じ ID で送り直さず、会話の確認を求める") func registrationEndsAttempts() async {
+    let mac = SampleData.macBookPro
+    state[opening: workspace].text = "直して"
+    await macs.finish(
+      Task { await state.start(in: workspace, agent: "claude") }, with: .noResponse)
+    let registration = Registration(macID: mac, macName: "MacBook Pro", code: "")
+    #expect(await state.register(registration, deviceName: "iPhone") == nil)
+    #expect(state.failure(of: .start(workspace)) == .unconfirmed)
+    #expect(state[opening: workspace].text == "直して")
+    await macs.finish(
+      Task { await state.start(in: workspace, agent: "claude") }, with: .noResponse)
+    #expect(macs.attempts[0] != macs.attempts[1])
+  }
+
   @Test("完了のタブは、アプリを使った後に背面へ回したときだけ既読にする") func marksReadOnlyAfterUse() async throws {
     state.open(.detail(docs))
     let opened = try state.detail(docs).header.state

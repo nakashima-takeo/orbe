@@ -12,6 +12,8 @@ import OrbeRemoteWire
   private let make: RemoteLinks
   private let retryInterval: Duration
   @ObservationIgnored private var store: RegistrationStore
+  @ObservationIgnored private var deliveries: [UUID: () -> Void] = [:]
+  @ObservationIgnored private var unanswered: Set<String> = []
 
   init(
     folder: URL = .applicationSupportDirectory.appending(path: "Registrations"),
@@ -48,11 +50,12 @@ import OrbeRemoteWire
     isActive = false
     await wait(upTo: nil) { [weak self] in self.map { $0.isActive || $0.sending == 0 } ?? true }
     guard !isActive else { return }
+    for cancel in deliveries.values { cancel() }
     for link in links { link.suspend() }
   }
 
   func answer(_ request: RequestRef, with answer: Answer) async throws(Failure) -> Receipt {
-    let outcome = try await send(to: request.mac) { link throws(RequestFailure) in
+    let outcome = try await send(request.id, to: request.mac) { link throws(RequestFailure) in
       try await link.answer(answer.remote(to: request.id))
     }
     let receipt = try Receipt(outcome)
@@ -63,8 +66,8 @@ import OrbeRemoteWire
   func instruct(_ tab: TabRef, _ text: String, attempt: UUID) async throws(Failure) -> Start {
     let before = row(of: tab)?.stateChangedAt
     let request = SendInstructionRequest(tabId: tab.id, text: text, requestId: attempt)
-    let reply = try await send(
-      to: tab.mac, retryingWhile: { row(of: tab)?.acceptsInstruction == true },
+    let reply = try await deliver(
+      attempt, to: tab.mac, retryingWhile: { self.row(of: tab)?.acceptsInstruction == true },
       { link throws(RequestFailure) in try await link.instruct(request) })
     switch reply.outcome {
     case .sent:
@@ -85,7 +88,7 @@ import OrbeRemoteWire
   ) async throws(Failure) -> (TabRef, Start) {
     let request = StartConversationRequest(
       workspaceId: workspace.id, agent: agent, prompt: prompt, requestId: attempt)
-    let reply = try await send(to: workspace.mac) { link throws(RequestFailure) in
+    let reply = try await deliver(attempt, to: workspace.mac) { link throws(RequestFailure) in
       try await link.start(request)
     }
     let tab = reply.tabId.map { TabRef(mac: workspace.mac, id: $0) }
@@ -160,8 +163,23 @@ import OrbeRemoteWire
     return try make.key(data)
   }
 
+  private func deliver<Reply: Sendable>(
+    _ attempt: UUID, to mac: Mac.ID, retryingWhile canRetry: @escaping () -> Bool = { false },
+    _ work: @escaping (any RemoteLink) async throws(RequestFailure) -> Reply
+  ) async throws(Failure) -> Reply {
+    let delivery = Task { () async -> Result<Reply, Failure> in
+      do throws(Failure) {
+        return .success(
+          try await send(attempt.uuidString, to: mac, retryingWhile: canRetry, work))
+      } catch { return .failure(error) }
+    }
+    deliveries[attempt] = delivery.cancel
+    defer { deliveries[attempt] = nil }
+    return try await delivery.value.get()
+  }
+
   private func send<Reply>(
-    to mac: Mac.ID, retryingWhile canRetry: () -> Bool = { false },
+    _ id: String, to mac: Mac.ID, retryingWhile canRetry: () -> Bool = { false },
     _ work: (any RemoteLink) async throws(RequestFailure) -> Reply
   ) async throws(Failure) -> Reply {
     guard let link = link(mac) else { throw .unreachable(.notRegistered) }
@@ -170,7 +188,17 @@ import OrbeRemoteWire
     do throws(RequestFailure) {
       return try await retrying(while: canRetry) { () throws(RequestFailure) in try await work(link)
       }
-    } catch { throw Failure(error) }
+    } catch {
+      let failure = Failure(error)
+      switch failure {
+      case .noResponse:
+        guard links.contains(where: { $0 === link }) else { throw .unconfirmed }
+        unanswered.insert(id)
+      case .unreachable where unanswered.contains(id): throw .noResponse
+      default: break
+      }
+      throw failure
+    }
   }
 
   func retrying<Reply>(

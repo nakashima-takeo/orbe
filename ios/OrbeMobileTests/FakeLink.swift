@@ -20,6 +20,8 @@ import OrbeRemoteWire
   @ObservationIgnored var replies: [Result<SendInstructionReply, RequestFailure>] = []
   @ObservationIgnored var started = StartConversationReply(outcome: .started, tabId: 1)
   @ObservationIgnored var didInstruct: (() -> Void)?
+  @ObservationIgnored var isSilent = false
+  private(set) var unanswered = 0
   private(set) var reads = 0
   private(set) var instructions: [SendInstructionRequest] = []
   private(set) var marks: [MarkReadRequest] = []
@@ -32,6 +34,15 @@ import OrbeRemoteWire
   func replace(_ tabs: [RemoteState.Tab]) {
     guard let state else { return }
     self.state = RemoteState(workspaces: state.workspaces, tabs: tabs, requests: state.requests)
+  }
+
+  private func respond() async throws(RequestFailure) {
+    unanswered += 1
+    defer { unanswered -= 1 }
+    while isSilent {
+      guard !Task.isCancelled, !isClosed else { throw .cancelled }
+      await Task.yield()
+    }
   }
 
   func resume() { isActive = true }
@@ -48,7 +59,8 @@ import OrbeRemoteWire
   }
 
   func answer(_ answer: RemoteRequestAnswer) async throws(RequestFailure) -> RemoteAnswerOutcome {
-    outcome
+    try await respond()
+    return outcome
   }
 
   func conversation(of tabId: Int) async throws(RequestFailure) -> RemoteConversation {
@@ -62,6 +74,7 @@ import OrbeRemoteWire
     -> SendInstructionReply
   {
     instructions.append(request)
+    try await respond()
     let reply = try replies.removeFirst().get()
     didInstruct?()
     return reply
@@ -81,7 +94,8 @@ import OrbeRemoteWire
   func start(_ request: StartConversationRequest) async throws(RequestFailure)
     -> StartConversationReply
   {
-    started
+    try await respond()
+    return started
   }
 }
 
