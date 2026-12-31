@@ -251,17 +251,6 @@ final class HarnessTranscript {
     toolEpoch -= 1
   }
 
-  func endsInsideTurn() -> Bool {
-    for entry in committed.reversed() {
-      switch entry {
-      case .delivered: return true
-      case .outcome, .cancelled: return false
-      default: continue
-      }
-    }
-    return false
-  }
-
   func hasUndeliveredAfterLastBoundary() -> Bool {
     for entry in committed.reversed() {
       switch entry {

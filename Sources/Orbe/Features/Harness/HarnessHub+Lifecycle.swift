@@ -270,7 +270,7 @@ extension HarnessHub {
   }
 
   private static func applyResumeRecovery(to session: HarnessSession) {
-    if session.transcript.endsInsideTurn() {
+    if session.transcript.committed.endsInsideTurn {
       _ = session.transcript.add(.cancelled(cause: .exit, waits: []))
     } else if !session.transcript.hasUndeliveredAfterLastBoundary(),
       let boundary = session.transcript.committed.lastBoundary

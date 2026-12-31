@@ -53,6 +53,17 @@ extension BidirectionalCollection where Element == HarnessEntry {
     return self[(end.map(index(after:)) ?? startIndex)...]
   }
 
+  var endsInsideTurn: Bool {
+    for entry in reversed() {
+      switch entry {
+      case .delivered: return true
+      case .outcome, .cancelled: return false
+      default: continue
+      }
+    }
+    return false
+  }
+
   func opening(ofSaved sessionId: String, kind: HarnessAgentKind) -> HarnessSessionOpening {
     for entry in reversed() {
       switch entry {

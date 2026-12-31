@@ -4,6 +4,7 @@ struct HarnessRewindTruncation {
   let histories: [HarnessSessionHistory]
   private(set) var sessions: [String: HarnessRewindPlan.Session] = [:]
   private(set) var removedSessionIds: Set<String> = []
+  private var requestedIndices: [String: Int] = [:]
 
   init(histories: [HarnessSessionHistory]) {
     self.histories = histories
@@ -75,14 +76,15 @@ struct HarnessRewindTruncation {
     guard let count = resumption.childEntryCount, count <= child.entries.count else {
       return false
     }
-    let requested = child.entries[count...].firstIndex { entry in
-      guard case .delivered(let items, _) = entry else { return false }
-      return items.contains { $0.kind == .fromParent }
+    let delivered = child.entries[count...].firstIndex { $0.deliversParentRequest }
+    let failed = child.entries.indices[count...].first {
+      child.entries[$0].isFailure && !child.entries[..<$0].endsInsideTurn
     }
-    guard let requested else { return true }
+    requestedIndices[childId] = [delivered, failed].compactMap { $0 }.min()
+    guard let delivered else { return true }
     let settings = HarnessRewindSettings(
-      rewinding: child, to: requested, kind: resumption.childKind)
-    return truncate(child, at: requested, settings: settings)
+      rewinding: child, to: delivered, kind: resumption.childKind)
+    return truncate(child, at: delivered, settings: settings)
   }
 
   private func undeliveredItems(
@@ -109,8 +111,10 @@ struct HarnessRewindTruncation {
       guard let childId = HarnessMessages.extractLeadingSessionId(from: item.summary),
         !removedSessionIds.contains(childId)
       else { return false }
-      guard let child = sessions[childId], let count = item.childEntryCount else { return true }
-      return count <= child.keptCount
+      guard let requested = requestedIndices[childId], let count = item.childEntryCount else {
+        return true
+      }
+      return count <= requested
     case .userAnswer:
       return kept.contains { entry in
         guard case .userAnswered(let question, _) = entry else { return false }
@@ -134,6 +138,17 @@ extension HarnessDelivery {
 extension [HarnessDeliveredItem] {
   fileprivate var restoredDeliveries: [HarnessDelivery?] {
     filter(\.kind.isRedeliverable).map(HarnessDelivery.init(restoring:))
+  }
+}
+
+extension HarnessEntry {
+  fileprivate var deliversParentRequest: Bool {
+    guard case .delivered(let items, _) = self else { return false }
+    return items.contains { $0.kind == .fromParent }
+  }
+
+  fileprivate var isFailure: Bool {
+    if case .outcome(.failed) = self { true } else { false }
   }
 }
 
