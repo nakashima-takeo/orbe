@@ -28,7 +28,8 @@ enum HarnessMessages {
       kind: .skill,
       summary: "/\(skill.name)",
       shown: shown,
-      text: formatSkillBody(skill: skill, args: args, tailHeading: "引数")
+      text: formatSkillBody(skill: skill, args: args, tailHeading: "引数"),
+      plugin: skill.plugin
     )
   }
 
@@ -37,8 +38,12 @@ enum HarnessMessages {
     return String(delivery.summary.dropFirst())
   }
 
-  static func skillToolResult(skill: HarnessSkillDefinition, args: String?) -> String {
-    formatSkillBody(skill: skill, args: args, tailHeading: "引数")
+  static func skillToolResult(
+    skill: HarnessSkillDefinition, args: String?, mcpNames: HarnessMCPConnectionNames
+  ) -> String {
+    explainingMCPServers(
+      of: skill.plugin, connectedAs: mcpNames,
+      before: formatSkillBody(skill: skill, args: args, tailHeading: "引数"))
   }
 
   static func childStartPrompt(
@@ -51,7 +56,9 @@ enum HarnessMessages {
     } else {
       text = prompt
     }
-    return HarnessDelivery(kind: .fromParent, summary: summarize(prompt), shown: prompt, text: text)
+    return HarnessDelivery(
+      kind: .fromParent, summary: summarize(prompt), shown: prompt, text: text,
+      plugin: skill?.plugin)
   }
 
   static func childResumePrompt(prompt: String) -> HarnessDelivery {
@@ -137,12 +144,15 @@ enum HarnessMessages {
   static func formatTurnPrompt(
     _ deliveries: [HarnessDelivery],
     cliCommands: [HarnessCLICommand],
+    mcpNames: HarnessMCPConnectionNames,
     boundaryGenerator: () -> String = defaultBoundary
   ) -> String {
     if deliveries.count == 1, isUnframedSingleDelivery(deliveries[0]) {
-      return deliveries[0].promptText(using: cliCommands)
+      return deliveries[0].promptText(using: cliCommands, mcpNames: mcpNames)
     }
-    let items = deliveries.map { (kind: $0.kind, text: $0.promptText(using: cliCommands)) }
+    let items = deliveries.map {
+      (kind: $0.kind, text: $0.promptText(using: cliCommands, mcpNames: mcpNames))
+    }
     var boundary = boundaryGenerator()
     while items.contains(where: { $0.text.range(of: boundary, options: .literal) != nil }) {
       boundary = boundaryGenerator()

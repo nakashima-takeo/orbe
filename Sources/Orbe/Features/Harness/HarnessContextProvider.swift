@@ -30,13 +30,9 @@ struct HarnessAgentIdentity: Hashable, Codable, Equatable, Sendable {
 }
 
 struct HarnessPluginContext: Equatable, Sendable {
-  struct RenamedMCPServer: Equatable, Sendable {
-    let name: String
-    let connectedName: String
-  }
-
+  let name: String
   let rootPath: String
-  let renamedMCPServers: [RenamedMCPServer]
+  let mcpServers: [HarnessMCPServerIdentity]
 }
 
 struct HarnessSkillDefinition: Equatable, Sendable {
@@ -101,6 +97,7 @@ struct HarnessResolvedMCPServers: Equatable, Sendable {
 
   let servers: [HarnessACPMCPServer]
   let excluded: [HarnessExcludedMCPServer]
+  var connectionNames: HarnessMCPConnectionNames = [:]
 }
 
 @MainActor

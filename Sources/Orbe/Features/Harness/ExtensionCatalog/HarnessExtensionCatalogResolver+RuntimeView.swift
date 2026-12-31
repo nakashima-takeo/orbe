@@ -102,6 +102,7 @@ struct HarnessExtensionRuntimeView: Equatable, Sendable {
   let skills: [HarnessExtensionRuntimeSkill]
   let agents: [HarnessExtensionRuntimeAgent]
   let mcpServers: [HarnessExtensionRuntimeMCPServer]
+  let mcpConnectionNames: HarnessMCPConnectionNames
   let hooks: [HarnessExtensionRuntimeHook]
   let userRuntimeIncomplete: Bool
   let repositoryRuntimeIncomplete: Bool
@@ -112,7 +113,7 @@ struct HarnessExtensionRuntimeView: Equatable, Sendable {
   init(
     skills: [HarnessExtensionRuntimeSkill],
     agents: [HarnessExtensionRuntimeAgent],
-    mcpServers: [HarnessExtensionRuntimeMCPServer],
+    mcp: HarnessExtensionCatalogResolver.MCPResolution,
     hooks: [HarnessExtensionRuntimeHook],
     userRuntimeIncomplete: Bool,
     repositoryRuntimeIncomplete: Bool,
@@ -120,7 +121,10 @@ struct HarnessExtensionRuntimeView: Equatable, Sendable {
   ) {
     self.skills = skills.sorted { $0.name < $1.name }
     self.agents = agents.sorted { $0.name < $1.name }
-    self.mcpServers = mcpServers.sorted { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) }
+    self.mcpServers = mcp.servers.sorted {
+      $0.name.utf8.lexicographicallyPrecedes($1.name.utf8)
+    }
+    self.mcpConnectionNames = mcp.connectionNames
     self.hooks = hooks
     self.userRuntimeIncomplete = userRuntimeIncomplete
     self.repositoryRuntimeIncomplete = repositoryRuntimeIncomplete
@@ -308,11 +312,14 @@ extension HarnessExtensionCatalogResolver {
     let repository = layers.repository
     let userPlugins = pluginsByName(layers.user.plugins.plugins)
     let repositoryPlugins = pluginsByName(repository?.plugins.plugins ?? [])
-    let mcp = resolveMCP(layers)
     var skills: [HarnessExtensionRuntimeSkill] = []
     var agents: [HarnessExtensionRuntimeAgent] = []
     for (package, overrides) in activePluginPackages(layers) {
-      let plugin = pluginContext(package, mcp: mcp)
+      let plugin = package.plugin.map {
+        HarnessPluginContext(
+          name: $0, rootPath: package.resolvedRootPath,
+          mcpServers: package.mcpServers.filter { $0.transport != nil }.map(\.identity))
+      }
       skills += package.skills.compactMap {
         runtimeSkill($0, plugin: plugin, overridesUser: overrides)
       }
@@ -332,7 +339,7 @@ extension HarnessExtensionCatalogResolver {
       userPluginsIncomplete: layers.user.plugins.isListIncomplete,
       repositoryPluginsIncomplete: repository?.plugins.isListIncomplete ?? false)
     return HarnessExtensionRuntimeView(
-      skills: skills, agents: agents, mcpServers: mcp.servers, hooks: runtimeHooks(layers),
+      skills: skills, agents: agents, mcp: resolveMCP(layers), hooks: runtimeHooks(layers),
       userRuntimeIncomplete: layers.user.incomplete,
       repositoryRuntimeIncomplete: repository?.incomplete ?? false, rejection: rejection)
   }

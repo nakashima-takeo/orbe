@@ -1,21 +1,9 @@
 import Foundation
 
-private struct MCPDefinition: Hashable {
-  let source: HarnessExtensionSource
-  let plugin: String?
-  let name: String
-
-  init(_ server: HarnessExtensionMCPServer) {
-    source = server.source
-    plugin = server.plugin
-    name = server.name
-  }
-}
-
 extension HarnessExtensionCatalogResolver {
   struct MCPResolution: Equatable, Sendable {
     private(set) var servers: [HarnessExtensionRuntimeMCPServer] = []
-    private var connectedNames: [MCPDefinition: String] = [:]
+    private(set) var connectionNames: HarnessMCPConnectionNames = [:]
     private var usedNames: Set<String> = []
 
     mutating func connect(_ server: HarnessExtensionMCPServer) {
@@ -23,20 +11,16 @@ extension HarnessExtensionCatalogResolver {
       if let shared = servers.first(where: {
         $0.definedName == server.name && $0.transport == transport
       }) {
-        connectedNames[MCPDefinition(server)] = shared.name
+        connectionNames[server.identity] = shared.name
         return
       }
       let name = connectionName(for: server)
       usedNames.insert(name)
-      connectedNames[MCPDefinition(server)] = name
+      connectionNames[server.identity] = name
       servers.append(
         HarnessExtensionRuntimeMCPServer(
           name: name, definedName: server.name, pluginRootPath: server.pluginRootPath,
           transport: transport))
-    }
-
-    func connectedName(of server: HarnessExtensionMCPServer) -> String? {
-      connectedNames[MCPDefinition(server)]
     }
 
     private func connectionName(for server: HarnessExtensionMCPServer) -> String {
@@ -68,7 +52,7 @@ extension HarnessExtensionCatalogResolver {
         isRepository: package.source == .repository, isTrusted: isTrusted)
       return HarnessExtensionMCPServerEntry(
         server: server, isActive: isActive, overrideStatus: status,
-        connectedName: isActive ? mcp.connectedName(of: server) : nil)
+        connectedName: isActive ? mcp.connectionNames[server.identity] : nil)
     }
   }
 
@@ -80,21 +64,8 @@ extension HarnessExtensionCatalogResolver {
       let isServerActive = isActive && server.validity == .valid
       return HarnessExtensionMCPServerEntry(
         server: server, isActive: isServerActive, overrideStatus: overrideStatus,
-        connectedName: isServerActive ? mcp.connectedName(of: server) : nil)
+        connectedName: isServerActive ? mcp.connectionNames[server.identity] : nil)
     }
-  }
-
-  static func pluginContext(
-    _ package: HarnessExtensionPackage, mcp: MCPResolution
-  ) -> HarnessPluginContext {
-    HarnessPluginContext(
-      rootPath: package.resolvedRootPath,
-      renamedMCPServers: package.mcpServers.compactMap { server in
-        guard let connected = mcp.connectedName(of: server), connected != server.name else {
-          return nil
-        }
-        return .init(name: server.name, connectedName: connected)
-      })
   }
 }
 
@@ -128,6 +99,7 @@ extension HarnessExtensionRuntimeView {
         servers.append(.http(name: server.name, url: url, headers: headers))
       }
     }
-    return HarnessResolvedMCPServers(servers: servers, excluded: excluded)
+    return HarnessResolvedMCPServers(
+      servers: servers, excluded: excluded, connectionNames: mcpConnectionNames)
   }
 }

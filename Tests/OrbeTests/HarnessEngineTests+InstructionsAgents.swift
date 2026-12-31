@@ -93,7 +93,7 @@ extension HarnessEngineTests {
       }
     }
 
-    let skillPrompt = HarnessMessages.skillToolResult(skill: skill, args: nil)
+    let skillPrompt = HarnessMessages.skillToolResult(skill: skill, args: nil, mcpNames: [:])
     XCTAssertTrue(explains("CLAUDE_PLUGIN_ROOT", as: kitRoot, in: skillPrompt))
     XCTAssertTrue(explains("CLAUDE_SKILL_DIR", as: "\(kitRoot)/skills/run", in: skillPrompt))
     XCTAssertFalse(skillPrompt.contains("${CURSOR_PLUGIN_ROOT}"), "本文に無い変数は説明しない")
@@ -103,7 +103,8 @@ extension HarnessEngineTests {
       kind: .claude, session: .child(agent: agent, canSpawnAgent: true))
     XCTAssertTrue(explains("CLAUDE_PLUGIN_ROOT", as: kitRoot, in: agentPrompt))
 
-    let standalonePrompt = HarnessMessages.skillToolResult(skill: standalone, args: nil)
+    let standalonePrompt = HarnessMessages.skillToolResult(
+      skill: standalone, args: nil, mcpNames: [:])
     XCTAssertTrue(
       explains(
         "CLAUDE_SKILL_DIR", as: ExtensionCatalogFixture.canonicalPath(userRoot) + "/skills/solo",
@@ -137,20 +138,22 @@ extension HarnessEngineTests {
       case .available(let standalone) = provider.resolveSkill(name: "solo")
     else { return XCTFail("前提: スキルとエージェントを読み込める") }
 
-    XCTAssertEqual(
-      provider.resolveMCPServers(searchPATH: nil).servers.map(\.name),
-      ["kit_tickets", "own", "tickets"])
+    let resolved = provider.resolveMCPServers(searchPATH: nil)
+    XCTAssertEqual(resolved.servers.map(\.name), ["kit_tickets", "own", "tickets"])
+    let names = resolved.connectionNames
     let prompts = [
-      HarnessMessages.skillToolResult(skill: skill, args: nil),
+      HarnessMessages.skillToolResult(skill: skill, args: nil, mcpNames: names),
       provider.composeSystemPrompt(
         kind: .claude, session: .child(agent: agent, canSpawnAgent: true)),
     ]
     for prompt in prompts {
-      XCTAssertTrue(prompt.contains("「tickets」は、「kit_tickets」という名前で接続しています。"))
+      XCTAssertTrue(
+        prompt.contains("プラグイン「kit」の MCP サーバー「tickets」は、この会話では「kit_tickets」という名前です。"))
       XCTAssertFalse(prompt.contains("「own」は"), "名前が変わらないサーバーは伝えない")
     }
     XCTAssertFalse(
-      HarnessMessages.skillToolResult(skill: standalone, args: nil).contains("kit_tickets"))
+      HarnessMessages.skillToolResult(skill: standalone, args: nil, mcpNames: names)
+        .contains("kit_tickets"))
   }
 
   private struct LiveRepoAgentFixture {
