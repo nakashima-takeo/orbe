@@ -67,6 +67,8 @@ import XCTest
   func testFreeAnswerStaysAboveKeyboard() {
     open("gw")
     app.buttons.matching(NSPredicate(format: "label CONTAINS 'その他（自由入力）'")).firstMatch.tap()
+    XCTAssertLessThanOrEqual(
+      app.textFields["回答"].frame.maxY, app.buttons["次へ"].frame.minY, "選ぶと、入力欄の全体が見える")
     write(in: "回答", andPress: "次へ")
   }
 
@@ -95,10 +97,10 @@ import XCTest
   }
 
   private func write(in label: String, andPress title: String) {
-    let multiline = app.textViews[label]
-    let field = multiline.waitForExistence(timeout: 5) ? multiline : app.textFields[label]
+    let field = app.textFields[label]
     let button = app.buttons[title]
     let keyboard = app.keyboards.firstMatch
+    XCTAssertTrue(field.waitForExistence(timeout: 10))
     field.tap()
     field.typeText(String(repeating: "英語版の例も、同じ順番で足してください。", count: 6))
     XCTAssertTrue(keyboard.waitForExistence(timeout: 10))
