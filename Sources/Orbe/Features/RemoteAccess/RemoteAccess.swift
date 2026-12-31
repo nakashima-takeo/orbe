@@ -31,6 +31,7 @@ final class RemoteAccess {
   private let peers: TailnetAddress.Range
   private var isStarted = false
   private(set) var contents: RemoteAccessFile.Contents?
+  private(set) var saveError: (any Error)?
   private(set) var offer: RegistrationOffer?
   private var cancelExpiry: () -> Void = {}
   private var listener: RemoteListener?
@@ -174,12 +175,14 @@ final class RemoteAccess {
     change(&changed)
     try file.write(changed)
     contents = changed
+    saveError = nil
   }
 
   private func saveOrLog() {
     do {
       try commit { _ in }
     } catch {
+      saveError = error
       NSLog("%@", "[remote] cannot save the settings: \(error.localizedDescription)")
     }
   }

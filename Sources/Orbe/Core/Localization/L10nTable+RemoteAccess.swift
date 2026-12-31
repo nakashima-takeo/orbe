@@ -44,9 +44,12 @@ extension L10n {
       "登録 %@・最後の接続 %@", "Registered %@ · Last connected %@"
     ),
     .settingsRemoteAccessNeverConnected: ("なし", "never"),
-    .settingsRemoteAccessRegisterNote: (
-      "Orbe のアプリで QR コードを読み取ってください。登録したデバイスは、この Mac で任意のコマンドを実行できるのと同じ権限を持ちます。",
-      "Scan the QR code with the Orbe app. A registered device has the same power as running any command on this Mac."
+    .settingsRemoteAccessScanNote: (
+      "Orbe のアプリで QR コードを読み取ってください。", "Scan the QR code with the Orbe app."
+    ),
+    .settingsRemoteAccessPowerNote: (
+      "登録したデバイスは、この Mac で任意のコマンドを実行できるのと同じ権限を持ちます。",
+      "A registered device has the same power as running any command on this Mac."
     ),
     .settingsRemoteAccessRemaining: ("残り %@", "%@ left"),
     .settingsRemoteAccessCopy: ("登録の情報をコピー", "Copy Registration Info"),
@@ -63,6 +66,9 @@ extension L10n {
     ),
     .settingsRemoteAccessUnregisterFailed: (
       "登録を解除できませんでした（%@）", "Couldn’t unregister (%@)"
+    ),
+    .settingsRemoteAccessSaveFailed: (
+      "設定を保存できませんでした（%@）", "Couldn’t save the settings (%@)"
     ),
   ]
 }

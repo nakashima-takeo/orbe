@@ -16,7 +16,11 @@ enum RemoteAccessRows {
   typealias Row = (kind: Kind, item: PaletteModel.RowItem)
 
   static func list(_ access: RemoteAccess, l10n: LocalizationStore) -> [Row] {
-    var rows = [acceptance(access, l10n: l10n), register(access, l10n: l10n)]
+    let saveFailure = access.saveError.map { error in
+      failure(l10n.format(.settingsRemoteAccessSaveFailed, error.localizedDescription))
+    }
+    var rows = [saveFailure, acceptance(access, l10n: l10n), register(access, l10n: l10n)]
+      .compactMap(\.self)
     guard !access.devices.isEmpty else { return rows }
     rows.append(
       (
@@ -89,16 +93,17 @@ enum RemoteAccessRows {
   }
 
   static func device(errorMessage: String?, l10n: LocalizationStore) -> [Row] {
-    let failure = errorMessage.map { message -> Row in
-      (.failure, PaletteModel.RowItem(label: message, enabled: false, failure: true))
-    }
     let unregister: Row = (
       .unregister,
       PaletteModel.RowItem(
         label: l10n.string(.settingsHarnessPluginUnregister),
         detail: l10n.string(.settingsRemoteAccessUnregisterNote))
     )
-    return [failure, unregister].compactMap(\.self)
+    return [errorMessage.map { failure($0) }, unregister].compactMap(\.self)
+  }
+
+  private static func failure(_ message: String) -> Row {
+    (.failure, PaletteModel.RowItem(label: message, enabled: false, failure: true))
   }
 
   static func deviceNote(

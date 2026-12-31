@@ -47,11 +47,14 @@ struct RemoteRegistrationView: View {
     VStack(spacing: Theme.Space.beat) {
       switch state {
       case .ready(let code, let offer):
-        note
+        VStack(spacing: Theme.Space.tick) {
+          note(.settingsRemoteAccessScanNote)
+          note(.settingsRemoteAccessPowerNote)
+        }
         codeView(code)
         remaining(of: offer)
       case .expired:
-        note
+        note(.settingsRemoteAccessPowerNote)
         label(l10n.string(.settingsRemoteAccessExpired))
       case .unavailable(let message):
         Text(message)
@@ -66,8 +69,8 @@ struct RemoteRegistrationView: View {
     .padding(.vertical, Theme.Space.beat)
   }
 
-  private var note: some View {
-    Text(l10n.string(.settingsRemoteAccessRegisterNote))
+  private func note(_ key: L10nKey) -> some View {
+    Text(l10n.string(key))
       .font(Font.theme.bodySmall)
       .lineSpacing(3)
       .foregroundStyle(Color.theme.textSecondary)
