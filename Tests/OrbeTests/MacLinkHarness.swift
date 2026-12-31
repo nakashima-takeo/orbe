@@ -17,10 +17,8 @@ final class Phone {
   var date = RemoteMac.date - Phone.clockOffset
   private var links: [MacLink] = []
 
-  var deviceKey: DeviceKey {
-    DeviceKey(publicKey: key.publicKey.compressedRepresentation) { [key] in
-      try key.signature(for: $0).rawRepresentation
-    }
+  lazy var deviceKey = DeviceKey(publicKey: key.publicKey.compressedRepresentation) { [key] in
+    try key.signature(for: $0).rawRepresentation
   }
 
   func link(to mac: RegisteredMac) -> MacLink {

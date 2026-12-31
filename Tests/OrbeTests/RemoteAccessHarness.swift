@@ -155,8 +155,10 @@ struct RemoteDevice {
     return (challenge, reply.signature)
   }
 
-  func sign(_ challenge: SessionChallenge) throws -> Data {
-    try key.signature(for: challenge.message(signedBy: .device)).rawRepresentation
+  func sign(
+    _ challenge: SessionChallenge, as side: SessionChallenge.Side = .device
+  ) throws -> Data {
+    try key.signature(for: challenge.message(signedBy: side)).rawRepresentation
   }
 }
 

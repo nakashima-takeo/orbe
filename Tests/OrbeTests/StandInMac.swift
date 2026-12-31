@@ -5,7 +5,12 @@ import OrbeRemoteWire
 @testable import Orbe
 
 @MainActor
-final class OutdatedMac {
+final class StandInMac {
+  enum Flaw {
+    case lacksAVerb
+    case signsWithAnotherKey
+  }
+
   private struct Request<Params: Decodable>: Decodable {
     let id: Int
     let params: Params
@@ -18,14 +23,16 @@ final class OutdatedMac {
 
   private let listener: RemoteListener
   private let mac: RemoteMac
+  private let flaw: Flaw
   private var challenge: SessionChallenge?
   private var connections: [FileHandle] = []
 
-  init(standingInFor mac: RemoteMac) throws {
+  init(for mac: RemoteMac, _ flaw: Flaw) throws {
     self.mac = mac
+    self.flaw = flaw
     listener = try RemoteListener(
       address: RemoteMac.loopback, port: .random(in: 40_000...49_151), reusesAddress: false)
-    listener.start(on: DispatchQueue(label: "outdated-mac")) { descriptor, _ in
+    listener.start(on: DispatchQueue(label: "stand-in-mac")) { descriptor, _ in
       DispatchQueue.main.async {
         MainActor.assumeIsolated { self.accept(descriptor) }
       }
@@ -35,6 +42,17 @@ final class OutdatedMac {
   func stop() {
     listener.stop()
     listener.waitUntilClosed()
+  }
+
+  func offer() throws -> RegistrationInfo {
+    var info = try mac.offer()
+    info.port = listener.port
+    return info
+  }
+
+  func address(of mac: RegisteredMac) -> RegisteredMac {
+    RegisteredMac(
+      id: mac.id, name: mac.name, host: mac.host, port: listener.port, macKey: mac.macKey)
   }
 
   private func accept(_ descriptor: Int32) {
@@ -48,11 +66,6 @@ final class OutdatedMac {
     }
   }
 
-  func address(of mac: RegisteredMac) -> RegisteredMac {
-    RegisteredMac(
-      id: mac.id, name: mac.name, host: mac.host, port: listener.port, macKey: mac.macKey)
-  }
-
   private func read(_ line: Data, from file: FileHandle) {
     guard !line.isEmpty, let reply = try? reply(to: line) else {
       file.readabilityHandler = nil
@@ -62,15 +75,24 @@ final class OutdatedMac {
   }
 
   private func reply(to line: Data) throws -> Data {
-    if let hello = try? JSONDecoder().decode(Request<HelloRequest>.self, from: line) {
+    let (decoder, encoder) = (JSONDecoder(), JSONEncoder())
+    if let register = try? decoder.decode(Request<RegistrationRequest>.self, from: line) {
+      try mac.access.register(register.params)
+      return try encoder.encode(Reply(id: register.id, result: [String: String]()))
+    }
+    if let hello = try? decoder.decode(Request<HelloRequest>.self, from: line) {
       let greeting = try mac.access.greet(hello.params)
       challenge = greeting.challenge
-      return try JSONEncoder().encode(Reply(id: hello.id, result: greeting.reply))
+      var reply = greeting.reply
+      if flaw == .signsWithAnotherKey {
+        reply.signature = try RemoteDevice().sign(greeting.challenge, as: .mac)
+      }
+      return try encoder.encode(Reply(id: hello.id, result: reply))
     }
-    let request = try JSONDecoder().decode(Request<AuthenticateRequest>.self, from: line)
+    let request = try decoder.decode(Request<AuthenticateRequest>.self, from: line)
     guard let challenge else { throw CocoaError(.coderReadCorrupt) }
     var reply = try mac.access.authenticate(request.params, answering: challenge)
-    reply.verbs.removeAll { $0 == "start_conversation" }
-    return try JSONEncoder().encode(Reply(id: request.id, result: reply))
+    if flaw == .lacksAVerb { reply.verbs.removeAll { $0 == "start_conversation" } }
+    return try encoder.encode(Reply(id: request.id, result: reply))
   }
 }
