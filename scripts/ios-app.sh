@@ -2,6 +2,7 @@
 # iPhone アプリのビルド・自動テスト・画面の撮影（この作業場専用のシミュレーターで行う）
 #
 #   ios-app.sh run [<画面>]                 ビルドして開きます。画面の名前を省くと、ホームを開きます。
+#   ios-app.sh build                        アプリと自動テストをビルドします。シミュレーターは起動しません。
 #   ios-app.sh test                         自動テストを実行します。
 #   ios-app.sh shots <フォルダー> [<画面>…] 見本の画面を順に開き、<画面>.png に保存します。画面の名前を省くと、すべて保存します。
 set -euo pipefail
@@ -15,7 +16,7 @@ DEVICE_NAME="Orbe $(basename "$ROOT")"
 DEVICE_TYPE=com.apple.CoreSimulator.SimDeviceType.iPhone-17
 
 usage() {
-  sed -n '2,6p' "$0" >&2
+  sed -n '2,7p' "$0" >&2
   exit 2
 }
 
@@ -30,6 +31,10 @@ find_or_create_device() {
 xcode() {
   xcodebuild "$@" -project "$ROOT/ios/OrbeMobile.xcodeproj" -scheme OrbeMobile \
     -destination "id=$device" -derivedDataPath "$BUILD"
+}
+
+build_tests() {
+  xcode build-for-testing -quiet
 }
 
 boot() {
@@ -79,14 +84,14 @@ run() {
 
 run_tests() {
   rm -rf "$RESULT"
-  xcode build-for-testing -quiet
+  build_tests
   shut_down_on_exit
   boot
   xcode test-without-building -parallel-testing-enabled NO -resultBundlePath "$RESULT"
 }
 
 shots() {
-  local folder="$1"
+  local folder="$1" name pid
   shift
   xcode build -quiet
   shut_down_on_exit
@@ -99,9 +104,13 @@ shots() {
   xcrun simctl status_bar "$device" override --time 9:41 --batteryState discharging --batteryLevel 100 \
     --wifiBars 3 --cellularBars 4
   while read -r name; do
-    launch --screen "$name" >/dev/null </dev/null
+    pid="$(launch --screen "$name" </dev/null)"
     sleep 3
-    xcrun simctl io "$device" screenshot "$folder/$name.png" </dev/null 2>/dev/null
+    xcrun simctl io "$device" screenshot "$folder/$name.png" </dev/null
+    kill -0 "${pid##* }" 2>/dev/null || {
+      echo "画面 $name の表示中に、アプリが終了しました。" >&2
+      exit 1
+    }
   done <<<"$names"
   xcrun simctl status_bar "$device" clear
 }
@@ -110,7 +119,7 @@ command="${1:-}"
 [ $# -eq 0 ] || shift
 case "$command" in
   run) [ $# -le 1 ] || usage ;;
-  test) [ $# -eq 0 ] || usage ;;
+  build | test) [ $# -eq 0 ] || usage ;;
   shots) [ $# -ge 1 ] || usage ;;
   *) usage ;;
 esac
@@ -118,6 +127,7 @@ esac
 device="$(find_or_create_device)"
 case "$command" in
   run) run "$@" ;;
+  build) build_tests ;;
   test) run_tests ;;
   shots) shots "$@" ;;
 esac
