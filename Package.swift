@@ -79,6 +79,10 @@ let package = Package(
       swiftSettings: [.swiftLanguageMode(.v6)]
     ),
     .target(
+      name: "OrbeRemoteWire",
+      swiftSettings: [.swiftLanguageMode(.v6)]
+    ),
+    .target(
       name: "OrbeHostPosix"
     ),
     .target(
@@ -126,6 +130,7 @@ let package = Package(
         "OrbeEditorCore",
         "OrbeEditorEngine",
         "OrbeProcess",
+        "OrbeRemoteWire",
         "OrbeTerminalCore",
         "OrbeTerminalWire",
         .product(name: "cmark-gfm", package: "swift-cmark"),
@@ -259,8 +264,8 @@ let package = Package(
     .testTarget(
       name: "OrbeTests",
       dependencies: [
-        "Orbe", "OrbeEditorCore", "OrbeEditorEngine", "OrbeTerminalCore", "OrbeTerminalHost",
-        "OrbeTerminalWire", "OrbeTestSupport", "orbe-fake-acp", "GhosttyVt",
+        "Orbe", "OrbeEditorCore", "OrbeEditorEngine", "OrbeRemoteWire", "OrbeTerminalCore",
+        "OrbeTerminalHost", "OrbeTerminalWire", "OrbeTestSupport", "orbe-fake-acp", "GhosttyVt",
         "DesignTokensCatalogCore", "OrbeControlClient",
       ],
       resources: [.copy("Fixtures")],
