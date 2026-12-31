@@ -132,19 +132,25 @@ import Testing
     #expect(link.instructions.count == 5)
   }
 
-  @Test("背面に回ると、送信中のものの結果を待ってから切り、前面に戻るとつなぐ") func suspendsAfterSending() async throws {
+  @Test(
+    "背面に回ると、送信中のものの結果を待ってから切り、待つ間に前面へ戻っていれば切らない", arguments: [false, true])
+  func suspendsAfterSending(returns: Bool) async throws {
     let link = FakeLink(mac, tabs: [.row("idle")])
     link.replies = [.success(SendInstructionReply(outcome: .sent))]
+    link.isSilent = true
     let macs = try makeMacs(link)
     macs.resume()
-    #expect(link.isActive)
     let operation = Task { _ = try await macs.instruct(tab, "続けて", attempt: UUID()) }
-    await wait { !link.instructions.isEmpty }
-    let suspension = Task { await macs.suspend() }
+    await wait { link.unanswered == 1 }
+    let suspension = Task.immediate { await macs.suspend() }
+    #expect(link.isActive)
+    if returns { macs.resume() }
+    link.isSilent = false
     link.replace([.row("working", at: 2)])
     try await operation.value
+    guard await wait(until: { link.isActive == returns }) else { return }
     await suspension.value
-    #expect(!link.isActive)
+    #expect(link.isActive == returns)
     macs.resume()
     #expect(link.isActive)
   }
@@ -171,9 +177,7 @@ import Testing
       try await macs.answer(RequestRef(mac: mac.id, id: "a"), with: .choice("allow"))
     }
     await wait { link.unanswered == 3 }
-    let suspension = Task { await macs.suspend() }
-    await Task.yield()
-    #expect(link.isActive)
+    let suspension = Task.immediate { await macs.suspend() }
     suspension.cancel()
     guard await wait(until: { !link.isActive && link.unanswered == 1 }) else { return }
     #expect(await instruction.value == .noResponse)
