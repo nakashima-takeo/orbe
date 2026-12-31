@@ -48,12 +48,12 @@ final class SessionControllerClosedAgentsTests: OrbeTestCase {
     try Data(lines.joined(separator: "\n").utf8).write(to: roots.claudeHistoryURL)
   }
 
-  private func writeTitle(_ title: String, _ id: String) throws {
+  private func writeTitle(_ title: String, _ id: String, followedBy rest: String = "") throws {
     let transcript = roots.claudeProjectsDir.appendingPathComponent("-tmp/\(id).jsonl")
     try FileManager.default.createDirectory(
       at: transcript.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try Data(#"{"type":"ai-title","aiTitle":"\#(title)","sessionId":"\#(id)"}"#.utf8)
-      .write(to: transcript)
+    let row = #"{"type":"ai-title","aiTitle":"\#(title)","sessionId":"\#(id)"}"#
+    try Data("\(row)\n\(rest)".utf8).write(to: transcript)
   }
 
   private func headings(_ session: SessionController) -> [String]? {
@@ -62,7 +62,7 @@ final class SessionControllerClosedAgentsTests: OrbeTestCase {
 
   func testRecordsAreReadAtStartAndOnlyConversationsKnownToBeEmptyAreLeftOut() throws {
     try writeHistory([("talked", "頼みごと"), ("talked", "続き"), ("commands", "/clear")])
-    try writeTitle("会話名", "talked")
+    try writeTitle("会話名", "talked", followedBy: String(repeating: "x", count: 1_100_000))
     try writeTitle("名前だけの会話", "titled")
 
     let session = try start(closed: [
