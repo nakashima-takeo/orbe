@@ -249,7 +249,7 @@ final class SessionControllerRemoteStateTests: OrbeTestCase {
       pumpMain(until: { hub(of: tab)?.currentInquiry != nil }, "確認待ちにならない")
     }
     let id = try XCTUnwrap(opened)
-    let hub = try XCTUnwrap(hub(of: tab(id)))
+    let tabHub = try XCTUnwrap(hub(of: tab(id)))
     let waiting = try XCTUnwrap(receiver.tab(id))
     XCTAssertEqual(
       [waiting.kind, waiting.agent, waiting.agentState], ["harness", "claude", "waiting"])
@@ -257,9 +257,9 @@ final class SessionControllerRemoteStateTests: OrbeTestCase {
     XCTAssertFalse(waiting.dormant || waiting.heldByJob)
 
     try receiver.assertFollows("確認への答え") {
-      try hub.answer(
-        inquiryId: XCTUnwrap(hub.currentInquiry).id, with: .permission(optionId: "allow"))
-      Support.waitForOutcomes(in: hub, atLeast: 1)
+      try tabHub.answer(
+        inquiryId: XCTUnwrap(tabHub.currentInquiry).id, with: .permission(optionId: "allow"))
+      Support.waitForOutcomes(in: tabHub, atLeast: 1)
     }
     XCTAssertEqual(receiver.tab(id)?.agentState, "done")
     try receiver.assertFollows("未読の応答を見る") { try tab(id).harnessBody?.consumeDoneState() }
@@ -267,7 +267,7 @@ final class SessionControllerRemoteStateTests: OrbeTestCase {
 
     try receiver.assertFollows("引き継ぎ") {
       let result = try Support.awaitMain {
-        await hub.handoffRoot(to: .codex, model: .explicit("fake-large"), origin: .manual)
+        await tabHub.handoffRoot(to: .codex, model: .explicit("fake-large"), origin: .manual)
       }
       XCTAssertEqual(result, .switched(kind: .codex, model: "fake-large"))
     }
@@ -285,16 +285,16 @@ final class SessionControllerRemoteStateTests: OrbeTestCase {
       session.launchHarnessTab(workspaceIndex: 0, cwd: nil, firstInput: "!permission deploy"))
     let tab = try tab(opened.tabId)
     pumpMain(until: { hub(of: tab)?.currentInquiry != nil }, "確認待ちにならない")
-    let hub = try XCTUnwrap(hub(of: tab))
-    try hub.answer(
-      inquiryId: XCTUnwrap(hub.currentInquiry).id, with: .permission(optionId: "allow"))
-    Support.waitForOutcomes(in: hub, atLeast: 1)
+    let tabHub = try XCTUnwrap(hub(of: tab))
+    try tabHub.answer(
+      inquiryId: XCTUnwrap(tabHub.currentInquiry).id, with: .permission(optionId: "allow"))
+    Support.waitForOutcomes(in: tabHub, atLeast: 1)
 
     var working: TabAgentStatus?
     try receiver.assertFollows("作業中の自動の切り替え") {
-      hub.submitHuman("!prompt-error-on claude/fake-small -32003 {}\n!hang")
+      tabHub.submitHuman("!prompt-error-on claude/fake-small -32003 {}\n!hang")
       working = tab.agentStatus
-      pumpMain(until: { hub.rootSession.kind == .codex }, "別の CLI に切り替わらない")
+      pumpMain(until: { tabHub.rootSession.kind == .codex }, "別の CLI に切り替わらない")
       nextTurn()
     }
 
