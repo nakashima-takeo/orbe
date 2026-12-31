@@ -1,4 +1,5 @@
 import Foundation
+import OrbeJobCore
 import OrbeRemoteWire
 import OrbeTestSupport
 import XCTest
