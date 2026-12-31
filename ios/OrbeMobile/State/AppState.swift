@@ -24,15 +24,8 @@ enum Route: Hashable {
 
   private var selectedMacID: Mac.ID?
   private var noticeTimer: Task<Void, Never>?
-  private let sleep: @Sendable (Duration) async throws -> Void
 
-  init(
-    macs: SampleMacs,
-    sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
-  ) {
-    self.macs = macs
-    self.sleep = sleep
-  }
+  init(macs: SampleMacs) { self.macs = macs }
 
   var selectedMac: Mac? {
     selectedMacID.flatMap { macs.all[$0] } ?? macs.all.first
@@ -114,8 +107,8 @@ enum Route: Hashable {
   private func flash(_ text: String) {
     noticeTimer?.cancel()
     notice = text
-    noticeTimer = Task { [weak self, sleep] in
-      guard (try? await sleep(.milliseconds(3200))) != nil else { return }
+    noticeTimer = Task { [weak self] in
+      guard (try? await Task.sleep(for: .milliseconds(3200))) != nil else { return }
       self?.notice = nil
     }
   }

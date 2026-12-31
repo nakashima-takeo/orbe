@@ -22,9 +22,7 @@ import Testing
   ) -> AppState {
     let data = SampleData(now: now, including: extra)
     let now = now
-    return AppState(
-      macs: SampleMacs(data, failingOnce: failingOnce, now: { now }),
-      sleep: { _ in try await Task.sleep(for: .seconds(3600)) })
+    return AppState(macs: SampleMacs(data, failingOnce: failingOnce, now: { now }))
   }
 
   func detail(_ subject: Subject, in state: AppState) throws -> Detail {
