@@ -240,7 +240,7 @@ final class SessionControllerSessionTitleTests: OrbeTestCase {
     try write("途中で変えた会話名", as: first)
     waitForListedTitle("途中で変えた会話名")
     pumpMain(
-      until: { session.attention.list.rows.map(\.tabTitle) == ["途中で変えた会話名"] },
+      until: { session.attention.list.rows.map(\.title) == ["途中で変えた会話名"] },
       "\(screen): 未読の一覧に会話名が出ない", line: line)
     setReportedState(tab, "working", command: "agy", sessionId: "ag-2")
     waitForListedTitle("次の会話名")

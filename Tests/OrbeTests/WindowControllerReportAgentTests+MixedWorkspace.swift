@@ -59,9 +59,9 @@ extension WindowControllerReportAgentTests {
     fixture.wc.flushChrome()
     fixture.wc.session.attention.refresh()
 
-    XCTAssertEqual(fixture.wc.attentionStore.rows.map(\.tabId), [fixture.live.id])
+    XCTAssertEqual(fixture.wc.attentionStore.rows.map(\.source), [.tab(fixture.live.id)])
     XCTAssertEqual(palette.render.rows.map(\.enabled), [true], "開いている一覧に、確認待ちが出ない")
-    XCTAssertEqual(fixture.wc.attentionStore.transient?.row?.tabId, fixture.live.id)
+    XCTAssertEqual(fixture.wc.attentionStore.transient?.row?.source, .tab(fixture.live.id))
     XCTAssertEqual(sound.played.last?.event, .waiting)
     XCTAssertEqual(fixture.wc.statusModel.rollup.map(\.state), ["waiting"])
     XCTAssertEqual(fixture.wc.statusModel.rollup.map(\.count), [1])

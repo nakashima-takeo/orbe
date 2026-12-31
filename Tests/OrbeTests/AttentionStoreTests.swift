@@ -15,7 +15,7 @@ final class AttentionStoreTests: OrbeTestCase {
     inquirySessionId: String? = nil
   ) -> AttentionRow {
     AttentionRow(
-      tabId: tabId, workspaceName: "ws", tabTitle: "tab", state: state, message: message,
+      source: .tab(tabId), workspaceName: "ws", title: "tab", state: state, message: message,
       stateChangedAt: stateChangedAt, inquirySessionId: inquirySessionId)
   }
 
@@ -26,7 +26,7 @@ final class AttentionStoreTests: OrbeTestCase {
     store.noteTransient(.tab(initial), dwell: anyDwell)
     let arrival = try XCTUnwrap(store.transient)
     let renamed = AttentionRow(
-      tabId: 1, workspaceName: "開発", tabTitle: "設計", state: "waiting", message: nil,
+      source: .tab(1), workspaceName: "開発", title: "設計", state: "waiting", message: nil,
       stateChangedAt: stateChangedAt)
 
     for updated in [

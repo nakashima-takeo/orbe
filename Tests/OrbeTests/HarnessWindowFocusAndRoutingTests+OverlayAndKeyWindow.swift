@@ -245,12 +245,12 @@ extension HarnessWindowFocusAndRoutingTests {
       until: {
         wc.session.attention.refresh()
         return wc.attentionStore.rows.contains {
-          $0.tabId == harnessTab.id && $0.state == "waiting"
+          $0.source == .tab(harnessTab.id) && $0.state == "waiting"
         }
       },
       timeout: Support.timeout, "同一ハーネスタブの waiting Attention 行が立つ")
     let row = try XCTUnwrap(
-      wc.attentionStore.rows.first { $0.tabId == harnessTab.id && $0.state == "waiting" })
+      wc.attentionStore.rows.first { $0.source == .tab(harnessTab.id) && $0.state == "waiting" })
 
     XCTAssertTrue(window.firstResponder === minimalComposer)
     wc.showAttentionPalette()

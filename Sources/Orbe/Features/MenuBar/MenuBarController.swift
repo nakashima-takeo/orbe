@@ -119,12 +119,6 @@ final class MenuBarController: NSObject {
       self.windowController.window.bringToFront()
       self.windowController.focusAttentionRow(row)
     }
-    d.onSelectJobWait = { [weak self] row in
-      guard let self else { return }
-      self.closeDropdown()
-      self.windowController.window.bringToFront()
-      self.windowController.openConversation(of: row.notice)
-    }
     d.onOpenOrbe = { [weak self] in
       guard let self else { return }
       self.closeDropdown()
