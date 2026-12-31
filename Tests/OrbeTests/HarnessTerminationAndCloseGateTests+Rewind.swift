@@ -48,6 +48,7 @@ extension HarnessTerminationAndCloseGateTests {
 
     XCTAssertEqual(env.stream.composer.draft, "書き換え")
     XCTAssertEqual(env.body.stash.items, [])
+    XCTAssertEqual(env.wc.session.pushNotices.map(\.id), [], "取り消した巻き戻しを、完了として通知する")
   }
 
   func testAnInstructionThatArrivesBeforeTheRewindStartsGoesToTheCurrentConversation() throws {
@@ -97,6 +98,40 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertEqual(utterances(in: hub), ["書き換え"])
     XCTAssertEqual(try env.wc.session.controlMarkRead(seen), MarkReadReply(outcome: .superseded))
     XCTAssertTrue(env.tab.acceptsInstruction)
+  }
+
+  func testARewindAndAnInstructionPushOnlyTheirOwnCompletions() throws {
+    let user = UserPresenceFake()
+    UserPresence.makeOverride = { user.presence }
+    let env = try openWindowRewritingAnUtterance(isSubmitted: true)
+    defer {
+      Support.shutdownAll(env.wc.harnessHubRegistry)
+      env.wc.session.finalizeHarnessForTermination()
+    }
+    let hub = try hub(of: env)
+    pumpMain(
+      until: { hub.rootSession.isReplacingConnection }, timeout: Support.timeout, "巻き戻しの開始")
+    user.change { $0.isLocked = true }
+    let push = try PushFixture(env.wc.session)
+    addTeardownBlock { @MainActor in push.stop() }
+    _ = try push.register()
+    XCTAssertEqual(env.wc.session.pushNotices.map(\.id), [], "巻き戻す前の完了を通知する")
+
+    FileManager.default.createFile(atPath: connectionGate.path, contents: nil)
+    XCTAssertEqual(try push.sent(1).last?.message().orbe.kind, "done")
+    push.awaitRecord { $0.sent.count == 1 }
+    pumpMain(until: { env.body.rewind == nil }, timeout: Support.timeout, "巻き戻しの終わり")
+
+    XCTAssertEqual(try send("!say 指示", to: env), SendInstructionReply(outcome: .sent))
+    XCTAssertEqual(try push.sent(2).last?.message().orbe.kind, "done")
+    push.awaitRecord { $0.sent.count == 1 }
+
+    let completion = try XCTUnwrap(env.tab.agentStatus)
+    let read = MarkReadRequest(
+      tabId: env.tab.id, stateChangedAt: RemoteTimestamp(completion.stateChangedAt))
+    XCTAssertEqual(try env.wc.session.controlMarkRead(read), MarkReadReply(outcome: .read))
+    push.awaitRecord { $0.sent.isEmpty }
+    XCTAssertEqual(push.apple.sent.count, 2, "余分な通知")
   }
 
   private var connectionGate: URL {

@@ -49,6 +49,29 @@ extension PushSenderTests {
     XCTAssertEqual(try tabId(of: push.sent(5).last), third.id, "解けた待ちを送り直した")
   }
 
+  func testACompletionMarkedReadFromADeviceIsNotRetried() throws {
+    let tab = tabs[1]
+    push.mac.server.target = session
+    let wire = try push.mac.signIn(phone)
+    push.apple.willAnswer(.unreachable)
+    setReportedState(tab, "done")
+    XCTAssertEqual(try tabId(of: push.sent(1).last), tab.id)
+    push.awaitRecord { $0.failure != nil }
+
+    let completion = try XCTUnwrap(tab.agentStatus)
+    let reply: MarkReadReply = try wire.reply(
+      to: "mark_read",
+      MarkReadRequest(tabId: tab.id, stateChangedAt: RemoteTimestamp(completion.stateChangedAt)))
+    XCTAssertEqual(reply, MarkReadReply(outcome: .read))
+    push.mac.clock.advance(by: 10)
+    setReportedState(tabs[2], "done")
+    XCTAssertEqual(try tabId(of: push.sent(2).last), tabs[2].id, "既読にした完了を送り直した")
+
+    setReportedState(tab, "working")
+    setReportedState(tab, "done")
+    XCTAssertEqual(try tabId(of: push.sent(3).last), tab.id, "次の完了を送らない")
+  }
+
   func testTheDelayBetweenRetriesDoublesUpToFiveMinutes() throws {
     let delays: [TimeInterval] = [10, 20, 40, 80, 160, 300, 300]
     push.apple.willAnswer(.status(429, "r0"))
