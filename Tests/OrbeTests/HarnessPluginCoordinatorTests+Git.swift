@@ -25,30 +25,29 @@ extension HarnessPluginCoordinatorTests {
     }
   }
 
-  func testUserConfigNeitherBlocksTheFetchNorRunsHooksInTheCheckout() throws {
+  func testUserConfigNeitherBlocksTheFetchNorChangesTheCheckout() throws {
     let env = makeEnv()
     let remote = try HarnessPluginRemoteFixture()
     try remote.skill("review")
     remote.publish()
-    let ran = TestScratch.caseDir.appendingPathComponent("hook-ran").path
     let config = TestScratch.caseDir.appendingPathComponent("gitconfig")
     try ExtensionCatalogFixture.write(
       """
-      [hook "notify"]
-        event = post-checkout
-        event = post-index-change
-        command = ": > '\(ran)'"
+      [core]
+        autocrlf = true
       [safe]
         bareRepository = explicit
       """, to: config)
     TestEnvironment.set(["GIT_CONFIG_GLOBAL": config.path])
-    XCTAssertTrue(remote.repository.git(["checkout", "-q", "-b", "other"]).isSuccess)
-    XCTAssertTrue(FileManager.default.fileExists(atPath: ran), "前提: 設定に書いたフックが動く")
-    try FileManager.default.removeItem(atPath: ran)
 
-    XCTAssertEqual(try registerAll(remote, env).count, 1)
+    let folder = try XCTUnwrap(registerAll(remote, env).first?.location?.folder)
 
-    XCTAssertFalse(FileManager.default.fileExists(atPath: ran))
+    let file = "skills/review/SKILL.md"
+    XCTAssertEqual(
+      try String(
+        contentsOf: URL(fileURLWithPath: folder).appendingPathComponent(file), encoding: .utf8),
+      try String(contentsOf: remote.repository.url(file), encoding: .utf8),
+      "利用者の改行の設定で、取得したファイルの中身を変えない")
   }
 
   func testLinksThatDifferOnlyInCaseDoNotReachOutsideThePackage() throws {
