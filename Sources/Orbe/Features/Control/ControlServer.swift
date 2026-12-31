@@ -18,7 +18,11 @@ final class ControlServer {
   private var listenFD: Int32 = -1
   private var acceptSource: DispatchSourceRead?
   private let listenerClosed = DispatchGroup()
-  var connections: [Connection] = []
+  private(set) var connections: [Connection] = [] {
+    didSet { updateRemoteStateWatched() }
+  }
+  let isRemoteStateWatched = OSAllocatedUnfairLock(initialState: false)
+  var isRemoteStateScheduled = false
   private var history = EventHistory(capacity: EventHistory.retainedRecords)
   private let stateDir: URL?
   private let listeningSocket: OrbePaths.ControlSocket?

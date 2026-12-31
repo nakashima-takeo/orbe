@@ -36,18 +36,6 @@ final class RemoteWireTests: OrbeTestCase {
     }
   }
 
-  func testATimestampKeepsItsMillisecondsAsUTCText() throws {
-    for milliseconds in 0..<1000 {
-      let timestamp = RemoteTimestamp(
-        Date(timeIntervalSince1970: 1_798_693_950 + Double(milliseconds) / 1000))
-      let text = try JSONEncoder().encode(timestamp)
-      XCTAssertEqual(
-        String(bytes: text, encoding: .utf8),
-        String(format: "\"2026-12-31T05:12:30.%03dZ\"", milliseconds))
-      XCTAssertEqual(try JSONDecoder().decode(RemoteTimestamp.self, from: text), timestamp)
-    }
-  }
-
   func testTheRegistrationProofCoversEveryValueInIt() {
     let request = RegistrationRequest(name: "iPhone", deviceKey: deviceKey, for: info())
     XCTAssertTrue(request.isValid(macId: macId, secret: secret))

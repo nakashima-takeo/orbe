@@ -20,9 +20,11 @@ final class ControlWire: WireClient {
   let target: FakeControlTarget?
   let jobs: JobRunner
   private let ownedHarness: HarnessRuntime?
+  private let ownsServer: Bool
 
   init(target: FakeControlTarget?, jobs: JobRunner? = nil) {
     self.target = target
+    ownsServer = true
     (ownedHarness, self.jobs) = MainActor.assumeIsolated { () -> (HarnessRuntime?, JobRunner) in
       if let jobs { return (nil, jobs) }
       let harness = HarnessRuntime.open(for: .absentOrEmpty)
@@ -37,18 +39,27 @@ final class ControlWire: WireClient {
     }
     ControlServer.shared.connect(target)
     ControlServer.shared.jobs = self.jobs
+    super.init(fd: Self.openConnection())
+  }
 
+  init(sharingServerWith first: ControlWire) {
+    (target, jobs) = (first.target, first.jobs)
+    (ownedHarness, ownsServer) = (nil, false)
+    super.init(fd: Self.openConnection())
+  }
+
+  private static func openConnection() -> Int32 {
     var fds: [Int32] = [-1, -1]
     let made = socketpair(AF_UNIX, SOCK_STREAM, 0, &fds)
     precondition(made == 0, "socketpair に失敗した（errno=\(errno)）")
-    Self.silencePipeSignal(fds[1])
-    super.init(fd: fds[0])
-
+    silencePipeSignal(fds[1])
     ControlServer.shared.adopt(fd: fds[1])
+    return fds[0]
   }
 
   override func teardown() {
     super.teardown()
+    guard ownsServer else { return }
     ControlServer.shared.connect(nil)
     ControlServer.shared.jobs = nil
     ControlServer.shared.onQuitForUpdate = { $0(false) }

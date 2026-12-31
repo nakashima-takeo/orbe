@@ -34,9 +34,7 @@ extension JobRunner {
     case .preparing: harness.isJobConversation(conversation)
     case .ready:
       conversations.contains { $0.id == conversation }
-        || runs.runs.contains { run in
-          run.steps.values.contains { $0.state.result?.conversation == conversation }
-        }
+        || runs.runs.contains { $0.conversations.contains(conversation) }
     case .unavailable: false
     }
   }
@@ -135,6 +133,10 @@ extension JobScope {
     case .job(let key): job == key
     }
   }
+}
+
+extension JobRun {
+  var conversations: [UUID] { steps.values.compactMap { $0.state.result?.conversation } }
 }
 
 extension ActiveJobRuns {

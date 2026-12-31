@@ -85,6 +85,7 @@ extension JobRunner {
       return reset
     } then: {
       onRunResumed?(id)
+      releaseConversations(usedBy: [])
     }
   }
 

@@ -111,13 +111,14 @@ extension WindowController {
   }
 
   func reloadPalette(resetToActive: Bool = false) {
+    let waits = conversationWaits
     let items = workspaces.enumerated().map { entry in
       WorkspacePaletteModel.Item(
         index: entry.offset, name: entry.element.name,
         isActive: entry.offset == activeWorkspace, dir: entry.element.rootPath,
         canSetDir: store.canChangeDir(entry.offset),
         canClose: store.removalBlocker(entry.offset) == nil,
-        live: entry.element.paletteLiveState())
+        live: entry.element.paletteLiveState(adding: waits))
     }
     let origin = store.originWorkspaceIndex
     let order = workspaces.enumerated().sorted { a, b in
@@ -135,7 +136,9 @@ extension WindowController {
 
   func refreshWorkspacePaletteLiveStates() {
     guard model.overlay == .workspacePalette else { return }
-    model.workspacePalette?.updateLiveStates(workspaces.map { $0.paletteLiveState() })
+    let waits = conversationWaits
+    model.workspacePalette?.updateLiveStates(
+      workspaces.map { $0.paletteLiveState(adding: waits) })
   }
 
   func showHelp() {
