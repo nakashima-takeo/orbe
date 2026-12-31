@@ -40,7 +40,7 @@ extension AgentRequestReport.Request {
     else { return nil }
     var request = self
     request.toolName = toolName
-    request.subject = subject.flatMap(AgentReportText.sanitized)
+    request.subject = subject.flatMap(AgentReportText.clipped)
     return request
   }
 }

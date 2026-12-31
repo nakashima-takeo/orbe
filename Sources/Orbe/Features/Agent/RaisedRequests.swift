@@ -208,7 +208,8 @@ private struct RequestNotice: Equatable {
 
   func isAbout(_ request: AgentRequestReport.Request) -> Bool {
     if text == "approve plan" { return request.kind == .plan }
-    guard let subject = request.subject.map(Self.joiningLines) else { return false }
+    let shown = request.subject.flatMap(AgentReportText.sanitized)
+    guard let subject = shown.map(Self.joiningLines) else { return false }
     switch form {
     case .approval:
       guard let colon = text.range(of: ": ") else { return false }

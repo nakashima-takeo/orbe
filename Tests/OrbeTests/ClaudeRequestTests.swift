@@ -150,11 +150,12 @@ final class ClaudeRequestTests: OrbeTestCase {
   }
 
   func testHiddenCharactersInAPermissionTitleAreShownNotRemoved() throws {
-    let path = "/a\u{202E}txt.sh"
+    let path = "/a\u{202E}txt.sh\u{7F}"
     let hook = try Self.request("Edit", ["file_path": path, "old_string": "a", "new_string": "b"])
     let request = Self.open("Edit", subject: path, hook)
-    XCTAssertEqual(request.row.heading, #"/a\u{202E}txt.sh"#)
-    XCTAssertEqual(try content(request).title, #"Edit /a\u{202E}txt.sh"#)
+    XCTAssertEqual(request.row.heading, #"/a\u{202E}txt.sh\u{007F}"#)
+    XCTAssertEqual(try content(request).title, #"Edit /a\u{202E}txt.sh\u{007F}"#)
+    XCTAssertEqual(AgentRequestReport.Request.raised(subject: path).validated?.subject, path)
   }
 
   func testAPlanIsShownLikeAPermission() throws {

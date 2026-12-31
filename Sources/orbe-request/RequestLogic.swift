@@ -45,7 +45,7 @@ func subject(of toolInput: [String: Any]) -> String? {
   let question = (toolInput["questions"] as? [[String: Any]])?.first?["question"] as? String
   let planLine = (toolInput["plan"] as? String)?.split(whereSeparator: \.isNewline)
     .first { !$0.allSatisfy(\.isWhitespace) }.map(String.init)
-  return (argument ?? question ?? planLine).flatMap(AgentReportText.sanitized)
+  return (argument ?? question ?? planLine).flatMap(AgentReportText.clipped)
 }
 
 func awaitMessage(for requestId: String, input: [String: Any]) -> Data? {
