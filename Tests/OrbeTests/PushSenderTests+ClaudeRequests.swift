@@ -143,18 +143,18 @@ extension PushSenderTests {
     try assertNothingElseIsPushed(after: 1)
   }
 
-  func testARequestAllowedOnTheMacInsideTmuxIsNotPushedAfterTheNextOne() throws {
-    let body = try terminal(0)
-    let (first, second) = (UUID().uuidString, UUID().uuidString)
-    setReportedState(tabs[0], "waiting", sessionId: "s-1")
-    body.raise(.raised(first, subject: "ls", isInTmux: true))
-    pumpMain(until: { session.pushNotices.map(\.id) == [first] }, "一覧に載らない")
-    XCTAssertEqual(session.pushNotices.map(\.isWatched), [true], "前提")
-    body.raise(.raised(second, subject: "pwd", isInTmux: true))
-    user.change { $0.isLocked = true }
+  func testEachRequestInsideTmuxIsPushedOnce() throws {
+    let body = try terminal(1)
+    let (first, second, third) = (UUID().uuidString, UUID().uuidString, UUID().uuidString)
+    setReportedState(tabs[1], "waiting", sessionId: "s-1")
+    for id in [first, second] { body.raise(.raised(id, subject: "ls", isInTmux: true)) }
     XCTAssertEqual(try push.sent(1).last?.message().orbe.requestId, second)
     body.endRequest(second, .answered)
-    assertHeldBack("Mac で許可した確認を送ろうとする")
-    try assertNothingElseIsPushed(after: 1)
+    XCTAssertEqual(
+      try push.sent(2).last?.message().orbe.requestId, first, "同時に出た、もう一方の確認を送らない")
+    body.raise(.raised(third, subject: "ls", isInTmux: true))
+    XCTAssertEqual(try push.sent(3).last?.message().orbe.requestId, third)
+    body.endRequest(third, .answered)
+    try assertNothingElseIsPushed(after: 3)
   }
 }

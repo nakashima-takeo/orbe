@@ -32,20 +32,15 @@ struct RaisedRequests: Equatable {
   struct ReportedWait: Equatable {
     let sessionId: String?
     let since: Date
-    // 待ちの間に、最後に始まった確認。終わった後も残す。
-    var requestId: String?
-  }
-
-  private struct LastEnded: Equatable {
-    let id: String
-    let at: Date
+    // 待ちの間に、対応する確認が並びにあった。
+    var hasRequest: Bool
   }
 
   private(set) var requests: [RaisedRequest]
   // 今画面に出ている待ちの文言。
   private(set) var notice: String?
   private(set) var reportedWait: ReportedWait?
-  private var lastEnded: [String: LastEnded] = [:]
+  private var lastEndedAt: [String: Date] = [:]
 
   init(
     requests: [RaisedRequest] = [], notice: String? = nil, reportedWait: ReportedWait? = nil
@@ -89,7 +84,8 @@ struct RaisedRequests: Equatable {
   // タブの待ちに対応する確認。
   func awaited(during run: AgentRun?) -> RaisedRequest? {
     guard run?.phase == .waiting else {
-      return requests.first { $0.id == reportedWait?.requestId }
+      guard let reportedWait, reportedWait.hasRequest else { return nil }
+      return requests.last { $0.report.sessionId == reportedWait.sessionId }
     }
     // 背景の会話をタブで開き直すと、その待ちの通知もタブに届く。
     let shown = notice.flatMap(RequestNotice.init)
@@ -103,10 +99,10 @@ struct RaisedRequests: Equatable {
       guard awaited(during: run) == nil else { return nil }
       // タブは、その前から、背景の会話の待ちのことがある。
       let startedAt = run.waitStartedAt ?? report.stateChangedAt
-      return lastEnded.values.map(\.at).reduce(max(startedAt, report.stateChangedAt), max)
+      return lastEndedAt.values.reduce(max(startedAt, report.stateChangedAt), max)
     }
     guard let reportedWait else { return report.stateChangedAt }
-    return reportedWait.requestId == nil ? reportedWait.since : nil
+    return reportedWait.hasRequest ? nil : reportedWait.since
   }
 
   // 端末ホストは、反映の答えを受け取る前に切れると、同じ報告をもう一度渡す。
@@ -130,7 +126,7 @@ struct RaisedRequests: Equatable {
       }
     guard isDetached || !hasEnded else { return }
     insert(request)
-    if reportedWait?.sessionId == request.report.sessionId { reportedWait?.requestId = request.id }
+    if reportedWait?.sessionId == request.report.sessionId { reportedWait?.hasRequest = true }
   }
 
   private mutating func apply(_ report: AgentHookReport, at date: Date) -> [Ended] {
@@ -139,10 +135,11 @@ struct RaisedRequests: Equatable {
     switch report.state {
     case "waiting":
       // 質問と計画では、待ちの報告が、確認の始まりより先に届く。
-      let hasStarted = report.messageSource == "notification"
-      reportedWait = ReportedWait(
-        sessionId: sessionId, since: date,
-        requestId: hasStarted ? latestRequest(in: sessionId, at: date) : nil)
+      let hasRequest =
+        report.messageSource == "notification"
+        && (hasJustEnded(in: sessionId, at: date)
+          || requests.contains { $0.report.sessionId == sessionId })
+      reportedWait = ReportedWait(sessionId: sessionId, since: date, hasRequest: hasRequest)
       return []
     // 1 つのツールについての報告は、一緒に出ているほかの確認の終わりを表さない。
     case "working", "done", AgentHookReport.clearedState:
@@ -157,13 +154,9 @@ struct RaisedRequests: Equatable {
     }
   }
 
-  private func latestRequest(in sessionId: String?, at date: Date) -> String? {
-    let raised = requests.last { $0.report.sessionId == sessionId }
-    guard let ended = sessionId.flatMap({ lastEnded[$0] }),
-      date.timeIntervalSince(ended.at) <= AgentRun.crossingWindow,
-      raised.map({ $0.raisedAt <= ended.at }) ?? true
-    else { return raised?.id }
-    return ended.id
+  private func hasJustEnded(in sessionId: String?, at date: Date) -> Bool {
+    guard let endedAt = sessionId.flatMap({ lastEndedAt[$0] }) else { return false }
+    return date.timeIntervalSince(endedAt) <= AgentRun.crossingWindow
   }
 
   private mutating func apply(_ status: ProgramStatus, at date: Date) -> [Ended] {
@@ -193,9 +186,7 @@ struct RaisedRequests: Equatable {
   ) -> [Ended] {
     let ended = requests.filter(isEnding)
     requests.removeAll(where: isEnding)
-    for request in ended {
-      lastEnded[request.report.sessionId] = LastEnded(id: request.id, at: date)
-    }
+    for request in ended { lastEndedAt[request.report.sessionId] = date }
     return ended.map { Ended(id: $0.id, ending: ending) }
   }
 }

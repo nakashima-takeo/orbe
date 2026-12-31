@@ -277,26 +277,28 @@ final class RaisedRequestsTests: OrbeTestCase {
     }
   }
 
-  func testANotificationIsAboutTheRequestThatStartedOrEndedLast() {
-    let waits = Self.hook(
-      "waiting", sessionId: "s-2",
-      message: AgentMessage(text: "Claude needs your permission", source: "notification"))
+  func testAReportedWaitIsForTheRequestRaisedLast() {
+    func waits(_ message: String, _ source: String) -> Input {
+      Self.hook(
+        "waiting", sessionId: "s-2", message: AgentMessage(text: message, source: source))
+    }
     let first = Input.raise(.raised(Self.one, sessionId: "s-2", isInTmux: true))
     let second = Input.raise(.raised(Self.two, sessionId: "s-2", isInTmux: true))
-    let started = play(
+    let next = play(
       "確認が終わった直後に、次の確認が始まる",
       [
         Step(first, leaves: [Self.one]),
         Step(Self.hook("working", sessionId: "s-2"), leaves: [], ends: [Self.one: .answered]),
-        Step(second, leaves: [Self.two]), Step(waits, leaves: [Self.two]),
+        Step(second, leaves: [Self.two]),
+        Step(waits("Claude needs your permission", "notification"), leaves: [Self.two]),
       ])
-    XCTAssertEqual(started.raisedRequests.awaited(during: started.agentRun)?.id, Self.two)
-    let ended = play(
-      "Mac で許可した確認が残っている",
-      [Step(first, leaves: [Self.one]), Step(second, leaves: [Self.one, Self.two])])
-    ended.endRequest(Self.two, .answered)
-    apply(waits, to: ended, at: Date())
-    XCTAssertNil(ended.raisedRequests.awaited(during: ended.agentRun))
+    XCTAssertEqual(next.awaitedRequest?.id, Self.two)
+    let question = play(
+      "Mac で許可した確認が残っている間に、質問が出る",
+      [Step(first, leaves: [Self.one]), Step(waits("色は？", "tool"), leaves: [Self.one])])
+    XCTAssertNil(question.awaitedRequest, "質問の始まりが届く前")
+    apply(second, to: question, at: Self.date(2))
+    XCTAssertEqual(question.awaitedRequest?.id, Self.two)
   }
 
   func testAReportedWaitStaysCoveredAfterItsRequestEnds() throws {
