@@ -1,5 +1,6 @@
 included:
   - Sources
+  - Packages
   - Tests
   - Plugins
   - Tools
