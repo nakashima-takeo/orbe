@@ -8,7 +8,8 @@ import XCTest
 
 extension PushSenderTests {
   private func terminal(_ index: Int) throws -> TerminalTabBody {
-    try XCTUnwrap(tabs[index].terminalBody)
+    setReportedState(tabs[index], "working")
+    return try XCTUnwrap(tabs[index].terminalBody)
   }
 
   private func asks(_ command: String, in body: TerminalTabBody) {
