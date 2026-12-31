@@ -52,6 +52,37 @@ extension HarnessComposerAndInterruptTests {
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("from-child-view"))
   }
 
+  func testSendNowIsOfferedOnlyWhileRunningTurnAcceptsIt() throws {
+    let env = try makeLiveStream(actions: .none, kind: .agy)
+    let (hub, body, stream) = (env.hub, env.body, env.stream)
+    var finishVerification: CheckedContinuation<Void, Never>?
+    hub.agyQuotaVerifier = { _ in
+      await withCheckedContinuation { finishVerification = $0 }
+      return .inconclusive
+    }
+    defer {
+      finishVerification?.resume()
+      body.detachForClose()
+      Support.shutdown(hub)
+    }
+    Support.startSteerableTurn(
+      "!permission gate\n" + #"!say-json "\n⚠ Quota exceeded.""#, in: hub)
+    let inquiry = try Support.waitForPermission(in: hub, title: "gate")
+    hub.submitHuman("予約")
+    let queued = try XCTUnwrap(stream.queuedHumanInputs.first)
+    XCTAssertTrue(stream.canSendNow(queued))
+
+    try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
+    pumpMain(
+      until: { finishVerification != nil }, timeout: Support.timeout, "応答の後に利用枠の確認が始まる")
+    nextTurn()
+
+    XCTAssertFalse(hub.acceptsSteering)
+    XCTExpectFailure("現状: 応答の後、agy の利用枠を確認し終えるまで、送れない「今すぐ送る」が画面に残る") {
+      XCTAssertFalse(stream.canSendNow(queued))
+    }
+  }
+
   func testConversationInterruptGuardsEscTimeoutCtrlCSelectionAndRecoveredShownRestore() throws {
     let provider = StubHarnessContextProvider()
     provider.skills["greet"] = .init(
