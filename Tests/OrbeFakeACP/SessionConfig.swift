@@ -146,7 +146,11 @@ extension FakeACPServer {
   }
 
   private func afterEffortGate(_ body: @escaping () -> Void) {
-    guard let path = config.effortGatePath else { return body() }
+    afterGate(config.effortGatePath, body)
+  }
+
+  func afterGate(_ path: String?, _ body: @escaping () -> Void) {
+    guard let path else { return body() }
     DispatchQueue.global().async {
       while access(path, F_OK) != 0 { usleep(2_000) }
       body()

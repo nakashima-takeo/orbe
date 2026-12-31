@@ -46,7 +46,7 @@ final class SessionStore {
     screen = ScreenState(
       activeWorkspaceId: workspaces.indices.contains(activeWorkspace)
         ? workspaces[activeWorkspace].id : nil,
-      selections: selections)
+      selections: selections, windowSize: screen.windowSize)
     self.home = home.flatMap { home in
       workspaces.contains { $0.id == home.workspaceId } ? home : nil
     }
@@ -105,6 +105,10 @@ final class SessionStore {
     Set(allTabs().compactMap { $0.tab.terminalBody?.agentSlot.session?.sessionId })
   }
 
+  var terminalConversations: Set<SessionEvent.Agent> {
+    Set(allTabs().flatMap { $0.tab.terminalBody?.conversations ?? [] })
+  }
+
   func baseDirectory(inWorkspaceAt i: Int) -> String {
     tabCwd(inWorkspaceAt: i) ?? workspaces[i].rootPath
   }
@@ -139,6 +143,8 @@ final class SessionStore {
   }
 
   func setShowsEditor(_ shows: Bool) { screen.setShowsEditor(shows) }
+
+  func setWindowSize(_ size: WindowSize?) { screen.windowSize = size }
 
   func nextSelection() -> ScreenState.Selection? { cycledSelection(by: 1) }
 

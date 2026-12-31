@@ -71,9 +71,9 @@ extension UnsavedGateTests {
     let second = wc.current.tabs[1]
     edit(try wc.faces(of: first.group).editor.open(repo.url("a.txt"), as: .pinned))
 
-    wc.closeTab(first, origin: .gesture)
+    wc.closeTab(first)
     let sheet = try XCTUnwrap(wc.window.attachedSheet)
-    wc.closeTab(first, origin: .process)
+    wc.session.closeTab(first, origin: .process)
     XCTAssertEqual(wc.current.tabs.count, 1, "シェル終了で先に消える")
     wc.window.endSheet(sheet, returnCode: .alertSecondButtonReturn)
 
@@ -83,16 +83,16 @@ extension UnsavedGateTests {
 
   func testCloseWorkspaceSheetTargetsTheWorkspaceItAskedAboutAfterAnotherIsRemoved() throws {
     let wc = try restore([TabState(cwd: repo.root, agent: nil, explicitTitle: nil)])
-    wc.createWorkspace(name: "other", rootPath: repo.root)
+    wc.session.createWorkspace(name: "other", rootPath: repo.root)
     let other = wc.activeWorkspace
     edit(
       try wc.faces(of: XCTUnwrap(wc.activeTab).group).editor.open(repo.url("a.txt"), as: .pinned))
-    wc.createWorkspace(name: "third", rootPath: repo.root)
+    wc.session.createWorkspace(name: "third", rootPath: repo.root)
     XCTAssertEqual(wc.regularWorkspaces.map(\.name), ["main", "other", "third"])
 
-    wc.closeWorkspace(other, origin: .gesture)
+    wc.closeWorkspace(other)
     let sheet = try XCTUnwrap(wc.window.attachedSheet)
-    wc.closeWorkspace(0, origin: .controlAPI)
+    wc.session.closeWorkspace(0, origin: .controlAPI)
     XCTAssertEqual(wc.regularWorkspaces.map(\.name), ["other", "third"], "先頭が消えて位置がずれる")
     wc.window.endSheet(sheet, returnCode: .alertSecondButtonReturn)
 

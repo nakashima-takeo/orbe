@@ -8,10 +8,10 @@ enum HarnessHubError: Error, LocalizedError, Equatable {
   case conversationAlreadyOpen(String)
   case conversationCurrentlyOpen(String)
   case invalidSavedConversation(String)
-  case inquiryNotFound(String)
-  case inquiryAnswerTypeMismatch(inquiryId: String)
-  case invalidPermissionOption(inquiryId: String, optionId: String)
-  case invalidQuestionAnswerCount(inquiryId: String, expected: Int, actual: Int)
+  case inquiryNotFound
+  case inquiryAnswerTypeMismatch
+  case invalidPermissionOption(optionId: String)
+  case invalidQuestionAnswerCount(expected: Int, actual: Int)
   case toolRejected(message: String, reason: HarnessToolRejectReason?)
   case agentUnavailable(String)
   case folderMissing(String)
@@ -33,14 +33,14 @@ enum HarnessHubError: Error, LocalizedError, Equatable {
       "起動中または停止処理中の会話は削除できません: \(id)"
     case .invalidSavedConversation(let detail):
       "保存済み会話の構造が不正です: \(detail)"
-    case .inquiryNotFound(let id):
-      "問い合わせが見つかりません: \(id)"
-    case .inquiryAnswerTypeMismatch(let id):
-      "問い合わせ \(id) に対する回答種別が一致しません。"
-    case .invalidPermissionOption(let inquiryId, let optionId):
-      "許可要求 \(inquiryId) に選択肢 \(optionId) は存在しません。"
-    case .invalidQuestionAnswerCount(let inquiryId, let expected, let actual):
-      "質問 \(inquiryId) の回答数が一致しません（期待: \(expected)、実際: \(actual)）。"
+    case .inquiryNotFound:
+      "この問い合わせは終わっています。"
+    case .inquiryAnswerTypeMismatch:
+      "問い合わせと回答の種別が一致しません。"
+    case .invalidPermissionOption(let optionId):
+      "この許可要求に、選択肢 \(optionId) は存在しません。"
+    case .invalidQuestionAnswerCount(let expected, let actual):
+      "質問の回答数が一致しません（期待: \(expected)、実際: \(actual)）。"
     case .toolRejected(let message, _):
       message
     case .agentUnavailable(let reason):
@@ -73,6 +73,12 @@ struct HarnessSessionSnapshot: Equatable, Sendable {
   let waits: [HarnessWait]
   let isConnected: Bool
   var recoveryWait: HarnessRecoveryWaitSnapshot?
+}
+
+struct HarnessQueuedInput: Equatable, Identifiable, Sendable {
+  let id: UUID
+  let shown: String
+  let isSendNowTarget: Bool
 }
 
 enum HarnessLivePhase: String, Equatable, Sendable {
@@ -123,6 +129,7 @@ enum HarnessHubEvent: Equatable {
   case titleChanged(String)
   case fatal(String)
   case recoveredInput([HarnessDelivery])
+  case historyTruncated(sessionId: String, count: Int)
 }
 
 enum HarnessModelSwitchOrigin: Equatable, Sendable {

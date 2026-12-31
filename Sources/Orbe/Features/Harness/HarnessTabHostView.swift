@@ -53,7 +53,6 @@ final class HarnessTabHostView: NSView {
   }
 
   func detach() {
-    streamModel?.composer.onPersistableDraftChange = nil
     streamModel?.cancelBackgroundWork()
     focusTarget = nil
     onHarnessKeyEquivalent = nil

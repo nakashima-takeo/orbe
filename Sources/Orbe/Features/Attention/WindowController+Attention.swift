@@ -1,12 +1,15 @@
 import AppKit
-import OrbeSound
 
 extension WindowController {
-  func refreshAttentionSnapshot() {
-    attentionStore.apply(rows: AttentionSnapshot.rows(of: workspaces, localization: localization))
+  func attentionDidUpdate() {
     if model.overlay == .attentionPalette {
       model.attentionPalette?.setRows(attentionStore.rows)
     }
+    userOperationMonitor.isActive = !session.attention.missedNotices.isEmpty
+  }
+
+  func jobsDidChange() {
+    if model.overlay == .attentionPalette { model.attentionPalette?.reloadJobs() }
   }
 
   func toggleAttentionPalette() {
@@ -27,7 +30,14 @@ extension WindowController {
     let p = AttentionPaletteModel(localization: localization)
     p.onDismiss = { [weak self] in self?.dismissPalette() }
     p.onFocusRow = { [weak self] row in self?.focusAttentionRow(row) }
+    p.onOpenJob = { [weak self] job in self?.openJob(job) }
+    p.readJobSummary = { [weak session] in session?.attention.jobSummary() }
+    p.readJobs = { [weak session] in session?.attention.listedJobs() ?? [] }
+    p.workspaceName = { [weak session] id in
+      session?.workspaces.first { $0.id == id }?.name ?? ""
+    }
     p.setRows(attentionStore.rows)
+    p.reloadJobs()
     model.attentionPalette = p
     model.overlay = .attentionPalette
     p.focus()
@@ -35,55 +45,19 @@ extension WindowController {
   }
 
   func focusAttentionRow(_ row: AttentionRow) {
-    guard !model.overlayMustStayOpen, case .success = controlFocusTab(tabId: row.tabId)
-    else { return }
+    switch row.source {
+    case .tab(let id): focusTab(id, inquirySessionId: row.inquirySessionId)
+    case .job(let wait): openConversation(of: wait)
+    }
+  }
+
+  private func focusTab(_ id: Int, inquirySessionId: String?) {
+    guard !model.overlayMustStayOpen, let tab = store.listedTab(id: id) else { return }
+    session.select(tab)
     if model.overlay != .none { dismissPalette() }
-    guard let requestedSessionId = row.inquirySessionId,
-      let body = controlResolveTab(row.tabId)?.harnessBody
-    else { return }
+    guard let inquirySessionId, let body = tab.harnessBody else { return }
     MainActor.assumeIsolated {
-      body.requestFocusInquiry(preferredSessionId: requestedSessionId)
+      body.requestFocusInquiry(preferredSessionId: inquirySessionId)
     }
-  }
-
-  func deliver(_ notification: ChromeNotification) {
-    playNotificationSound(notification)
-    showTransient(notification)
-  }
-
-  func showTransient(_ notification: ChromeNotification) {
-    attentionStore.noteTransient(
-      notification.content,
-      dwell: TimeInterval(notification.settings[SettingKeys.menuBarNotificationDuration]))
-  }
-
-  struct ChromeNotification {
-    let content: AttentionStore.TransientContent
-    let settings: EffectiveSettings
-
-    var soundEvent: AgentSoundEvent? {
-      switch content {
-      case .tab(let row): AgentSoundEvent(rawValue: row.state)
-      case .job(let notice, _, _): notice.wait == nil ? .done : .waiting
-      }
-    }
-  }
-
-  func agentNotification(for tab: WorkspaceTab) -> ChromeNotification? {
-    if let visibleTab, tab === visibleTab { return nil }
-    guard tab.activated, let status = tab.attentionStatus,
-      let ws = workspaces.first(where: { ws in ws.tabs.contains { $0 === tab } })
-    else { return nil }
-    let row = AttentionRow(
-      tabId: tab.id,
-      workspaceName: ws.name,
-      tabTitle: tab.displayTitle(workspaceRoot: ws.rootPath),
-      state: status.state,
-      message: status.state == "working" ? nil : status.message?.resolve(with: localization),
-      stateChangedAt: status.stateChangedAt,
-      inquirySessionId: status.inquirySessionId,
-      inquiryCount: status.inquiryCount)
-    return ChromeNotification(
-      content: .tab(row), settings: settingsStore.effective(override: ws.settingsOverride))
   }
 }

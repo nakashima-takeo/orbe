@@ -6,6 +6,59 @@ import XCTest
 @testable import Orbe
 
 extension GitWorktreeOperationTests {
+  func testBranchMarkersPreserveNamesAndDistinguishRebaseFromAm() throws {
+    let gitDir = try makeEmptyDir(TestScratch.caseDir.appendingPathComponent("markers/.git"))
+    let apply = try makeEmptyDir(gitDir.appendingPathComponent("rebase-apply"))
+    let name = "\u{0301}topic/feature\u{3000}"
+    try Data("refs/heads/\(name)\r\n".utf8).write(to: apply.appendingPathComponent("head-name"))
+    try Data().write(to: apply.appendingPathComponent("applying"))
+    XCTAssertNil(GitWorktreeOperationProbe.inProgressBranch(gitDir: gitDir.path))
+
+    try FileManager.default.removeItem(at: apply.appendingPathComponent("applying"))
+    try Data().write(to: apply.appendingPathComponent("rebasing"))
+    XCTAssertEqual(
+      GitWorktreeOperationProbe.inProgressBranch(gitDir: gitDir.path), .rebase(name))
+    try FileManager.default.removeItem(at: apply)
+    try Data("\(name)\n".utf8).write(to: gitDir.appendingPathComponent("BISECT_START"))
+    XCTAssertEqual(
+      GitWorktreeOperationProbe.inProgressBranch(gitDir: gitDir.path), .bisectCandidate(name))
+    XCTAssertEqual(
+      GitWorktreeOperationProbe.detect(worktreeAt: gitDir.deletingLastPathComponent().path),
+      .inProgress(.bisect))
+  }
+
+  func testBranchMarkersRejectUnsafeFilesAndInvalidLines() throws {
+    let manager = FileManager.default
+    let base = try makeEmptyDir(TestScratch.caseDir.appendingPathComponent("branch-markers"))
+    let target = try makeEmptyDir(base.appendingPathComponent("target"))
+    let head = target.appendingPathComponent("head-name")
+    try Data("refs/heads/topic\n".utf8).write(to: head)
+    let merge = base.appendingPathComponent("rebase-merge")
+    try manager.createSymbolicLink(at: merge, withDestinationURL: target)
+    XCTAssertNil(GitWorktreeOperationProbe.inProgressBranch(gitDir: base.path))
+    try manager.removeItem(at: merge)
+    try manager.createDirectory(at: merge, withIntermediateDirectories: false)
+    for file in [
+      merge.appendingPathComponent("head-name"), base.appendingPathComponent("BISECT_START"),
+    ] {
+      try manager.createSymbolicLink(at: file, withDestinationURL: head)
+      XCTAssertNil(GitWorktreeOperationProbe.inProgressBranch(gitDir: base.path), file.path)
+      try manager.removeItem(at: file)
+      XCTAssertEqual(mkfifo(file.path, 0o600), 0)
+      XCTAssertNil(GitWorktreeOperationProbe.inProgressBranch(gitDir: base.path), file.path)
+      try manager.removeItem(at: file)
+      let prefix = file.lastPathComponent == "head-name" ? "refs/heads/" : ""
+      let limit = GitWorktreeOperationProbe.maxPointerFileBytes - prefix.utf8.count
+      for name in ["", "a\0b\n", "a\rb\n", "a\r", String(repeating: "a", count: limit + 1)] {
+        try Data((prefix + name).utf8).write(to: file)
+        XCTAssertNil(GitWorktreeOperationProbe.inProgressBranch(gitDir: base.path), file.path)
+      }
+      try Data((prefix + String(repeating: "a", count: limit)).utf8).write(to: file)
+      XCTAssertNotNil(GitWorktreeOperationProbe.inProgressBranch(gitDir: base.path), file.path)
+      try manager.removeItem(at: file)
+    }
+  }
+
   func testGitDirRejectsUnsafePointersAndAcceptsNormalizedBoundary() throws {
     let base = TestScratch.caseDir.appendingPathComponent("gitdir-safety", isDirectory: true)
     let targetDir = base.appendingPathComponent("real-git", isDirectory: true)

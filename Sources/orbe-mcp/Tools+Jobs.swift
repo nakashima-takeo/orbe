@@ -231,7 +231,7 @@ private let jobRunTools: [[String: Any]] = [
         + "時間が過ぎると timedOut: true を付けて今の状態を返す（実行は続く）。"
         + "timeoutMs は省かず、呼び出し側がツールを待つ上限（既定で agy は 3 分、codex は 5 分、claude は 30 分）"
         + "より短い値（150000 など）を渡し、timedOut なら繰り返す。その上限で呼び出しが失敗しても、実行は続く。"
-        + "waitingInput ではすぐに返るので、待ち直さず、メニューバーの知らせか "
+        + "waitingInput ではすぐに返るので、待ち直さず、⌘⌘ の一覧か、メニューバーの知らせか、"
         + "orb job open-conversation <runId> で会話を開いて答えるよう、利用者に伝える。"
     ),
     (

@@ -6,6 +6,10 @@ enum GitWorktreeRoot {
   }
 
   static func normalizedPath(evenIfMissing path: String) -> String {
+    resolvedPath(path).path
+  }
+
+  private static func resolvedPath(_ path: String) -> (path: String, ancestor: String) {
     var existing = ""
     var missing = (path as NSString).pathComponents[...]
     while let component = missing.first {
@@ -14,8 +18,30 @@ enum GitWorktreeRoot {
       existing = next
       missing = missing.dropFirst()
     }
-    return (normalizedPath(existing) as NSString)
-      .appendingPathComponent(missing.joined(separator: "/"))
+    let ancestor = normalizedPath(existing)
+    let combined = (ancestor as NSString).appendingPathComponent(missing.joined(separator: "/"))
+    return (combined, ancestor)
+  }
+
+  static func worktreePathKey(for path: String) -> String {
+    guard !path.isEmpty, !path.utf8.contains(0) else { return "" }
+    let resolved = resolvedPath(WorktreePathTemplate.lexicallyStandardized(path))
+    let ancestor = resolved.ancestor.isEmpty ? "/" : resolved.ancestor
+    let volume = try? URL(fileURLWithPath: ancestor).resourceValues(
+      forKeys: [.volumeSupportsCaseSensitiveNamesKey])
+    guard volume?.volumeSupportsCaseSensitiveNames == false else { return resolved.path }
+    return resolved.path.precomposedStringWithCanonicalMapping.lowercased()
+  }
+
+  static func sameWorktreePath(_ lhs: String, _ rhs: String) -> Bool {
+    let left = worktreePathKey(for: lhs)
+    let right = worktreePathKey(for: rhs)
+    guard !left.isEmpty, !right.isEmpty else { return false }
+    if left == right { return true }
+    var a = stat()
+    var b = stat()
+    return stat(lhs, &a) == 0 && stat(rhs, &b) == 0
+      && a.st_dev == b.st_dev && a.st_ino == b.st_ino
   }
 
   static func root(of path: String) -> String {

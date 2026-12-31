@@ -75,6 +75,11 @@ extension HarnessConfigStoreTests {
         "bidi-default-effort",
         "INSERT INTO default_efforts VALUES ('claude', 'm', 'hi\u{202E}gh', 1)"
       ),
+      (
+        "registered-plugin-unsafe-remote",
+        "INSERT INTO registered_plugins VALUES ('kit', 'github', 'ext::sh/acme/kit', NULL, NULL, "
+          + "NULL, '\(String(repeating: "a", count: 40))', 1, 1, 1)"
+      ),
     ]
   }
 

@@ -16,8 +16,9 @@ func runPromptScript(server: FakeACPServer, session: FakeSession, text: String) 
         text: decodeJSONString(rest))
     case "!thought":
       emitChunk(server: server, sessionId: session.id, kind: "agent_thought_chunk", text: rest)
-    case "!echo":
-      emitChunk(server: server, sessionId: session.id, kind: "agent_message_chunk", text: text)
+    case "!echo", "!recall":
+      let reply = command == "!echo" ? text : server.recall(session.id)
+      emitChunk(server: server, sessionId: session.id, kind: "agent_message_chunk", text: reply)
     case "!tool-list":
       handleToolList(server: server, session: session)
     case "!tool":
@@ -35,9 +36,8 @@ func runPromptScript(server: FakeACPServer, session: FakeSession, text: String) 
       handlePermission(server: server, sessionId: session.id, title: title)
     case "!mcp-permission":
       handleMCPPermission(server: server, sessionId: session.id, rest: rest)
-    case "!hang":
-      session.waitForCancel()
-      return .stop("cancelled")
+    case "!hang", "!await-steer", "!await-file":
+      if let ending = waitCommand(command, rest, server, session) { return ending }
     case "!config-update", "!effort-update", "!commands-update":
       settingsUpdateCommand(command, rest, server, session)
     case "!stop":
@@ -63,6 +63,23 @@ func runPromptScript(server: FakeACPServer, session: FakeSession, text: String) 
   return .stop(stopReason)
 }
 
+private func waitCommand(
+  _ command: String, _ rest: String, _ server: FakeACPServer, _ session: FakeSession
+) -> PromptEnding? {
+  if command == "!await-file" {
+    waitForFile(rest)
+    return nil
+  }
+  guard command == "!await-steer" else {
+    session.waitForCancel()
+    return .stop("cancelled")
+  }
+  guard let steered = session.waitForSteer() else { return .stop("cancelled") }
+  let ending = runPromptScript(server: server, session: session, text: steered)
+  if case .stop("end_turn") = ending { return nil }
+  return ending
+}
+
 private func promptErrorCommand(
   _ command: String, _ rest: String, _ server: FakeACPServer, _ session: FakeSession
 ) -> PromptEnding? {
@@ -73,10 +90,11 @@ private func promptErrorCommand(
 }
 
 func emitChunk(server: FakeACPServer, sessionId: String, kind: String, text: String) {
-  server.sendUpdate(
-    sessionId: sessionId,
-    update: ["sessionUpdate": kind, "content": ["type": "text", "text": text]]
-  )
+  var update: [String: Any] = [
+    "sessionUpdate": kind, "content": ["type": "text", "text": text],
+  ]
+  if let messageId = server.nextMessageId(in: sessionId) { update["messageId"] = messageId }
+  server.sendUpdate(sessionId: sessionId, update: update)
 }
 
 private func handleRan(server: FakeACPServer, sessionId: String, title: String) {
@@ -168,89 +186,6 @@ private func handleDelayedDiff(server: FakeACPServer, sessionId: String, rest: S
       "content": [["type": "diff", "path": path, "oldText": oldText, "newText": newText]],
     ]
   )
-}
-
-func handlePermission(
-  server: FakeACPServer, sessionId: String, id: String = UUID().uuidString, title: String
-) {
-  let response = server.sendClientRequest(
-    method: "session/request_permission",
-    params: [
-      "sessionId": sessionId,
-      "toolCall": ["toolCallId": id, "title": title, "kind": "execute"],
-      "options": defaultPermissionOptions(),
-    ]
-  )
-  emitChunk(
-    server: server,
-    sessionId: sessionId,
-    kind: "agent_message_chunk",
-    text: "permission: \(extractPermissionOutcome(response))"
-  )
-}
-
-private func handleMCPPermission(server: FakeACPServer, sessionId: String, rest: String) {
-  let (serverName, toolName) = splitHeadAndTail(rest)
-  guard !serverName.isEmpty, !toolName.isEmpty else { return }
-  let id = UUID().uuidString
-  var notifyUpdate: [String: Any] = [
-    "sessionUpdate": "tool_call",
-    "toolCallId": id,
-    "title": toolName,
-    "kind": "other",
-    "status": "pending",
-  ]
-  var requestToolCall: [String: Any] = [
-    "toolCallId": id,
-    "title": toolName,
-    "kind": "other",
-    "status": "pending",
-  ]
-  switch server.config.cliStyle {
-  case .claude:
-    notifyUpdate["_meta"] = ["claudeCode": ["toolName": "mcp__\(serverName)__\(toolName)"]]
-  case .codex:
-    let rawInput = ["server": serverName, "tool": toolName]
-    notifyUpdate["rawInput"] = rawInput
-    requestToolCall["rawInput"] = rawInput
-  case .agy:
-    let prefixed = "mcp_\(serverName)_\(toolName)"
-    notifyUpdate["name"] = prefixed
-    requestToolCall["name"] = prefixed
-  }
-  server.sendUpdate(sessionId: sessionId, update: notifyUpdate)
-  let response = server.sendClientRequest(
-    method: "session/request_permission",
-    params: [
-      "sessionId": sessionId,
-      "toolCall": requestToolCall,
-      "options": defaultPermissionOptions(),
-    ]
-  )
-  emitChunk(
-    server: server,
-    sessionId: sessionId,
-    kind: "agent_message_chunk",
-    text: "permission: \(extractPermissionOutcome(response))"
-  )
-}
-
-private func defaultPermissionOptions() -> [[String: Any]] {
-  [
-    ["optionId": "allow", "name": "Allow", "kind": "allow_once"],
-    ["optionId": "reject", "name": "Reject", "kind": "reject_once"],
-  ]
-}
-
-func extractPermissionOutcome(_ response: [String: Any]?) -> String {
-  guard let result = response?["result"] as? [String: Any],
-    let outcome = result["outcome"] as? [String: Any],
-    outcome["outcome"] as? String == "selected",
-    let optionId = outcome["optionId"] as? String
-  else {
-    return "cancelled"
-  }
-  return optionId
 }
 
 private func handleCrash(rest: String) -> Never {

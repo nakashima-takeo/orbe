@@ -8,9 +8,19 @@ enum HarnessProcessState: Equatable, Sendable {
 }
 
 struct HarnessInboxItem: Equatable, Sendable {
+  enum SendNow: Equatable, Sendable {
+    case none
+    case steering
+    case afterTurn
+  }
+
+  let id = UUID()
   let delivery: HarnessDelivery
   var startsTurn: Bool
   var recoveryConnectionToken: UInt64?
+  var sendNow = SendNow.none
+
+  var isSendNowTarget: Bool { delivery.kind.isUserInput && sendNow == .none }
 }
 
 @MainActor
@@ -65,6 +75,11 @@ protocol HarnessSessionHost: AnyObject {
   func emitHook(_ notification: HarnessHookNotification, for session: HarnessSession)
 }
 
+struct HarnessHeldReport: Equatable, Sendable {
+  let text: String
+  let entryCount: Int
+}
+
 @MainActor
 final class HarnessSession {
   let id: String
@@ -72,7 +87,7 @@ final class HarnessSession {
   var kind: HarnessAgentKind
   weak var parent: HarnessSession?
   let agentIdentity: HarnessAgentIdentity?
-  let transcript: HarnessTranscript
+  private(set) var transcript: HarnessTranscript
   let autoFallbackDisabled: Bool
   var recoveryWait: HarnessSessionRecoveryWait?
   var fallbackCycle = FallbackCycleLedger()
@@ -94,7 +109,7 @@ final class HarnessSession {
   var process: HarnessProcessState = .none
   var inbox: [HarnessInboxItem] = []
   var waits: [HarnessWait] = []
-  var heldReports: [String] = []
+  var heldReports: [HarnessHeldReport] = []
   var turn: HarnessTurnState?
   var activityStartedAt: Date?
   var opening = false
@@ -108,14 +123,15 @@ final class HarnessSession {
   var hasFailedInitialConnect = false
   var connection: HarnessACPConnection?
   var mcpServer: HarnessMCPServer?
+  var mcpConnectionNames: HarnessMCPConnectionNames = [:]
   var closingConnections: [ClosingConnection] = []
   var closingMCPServers: [HarnessMCPServer] = []
   var closeConnectionWaiters: [CheckedContinuation<Void, Never>] = []
   var connectionToken: UInt64 = 0
   var lastAllocatedConnectionToken: UInt64 = 0
   var lastHandoffToken: UInt64?
-  var inFlightHandoff: InFlightHandoff?
-  var handoffSettleWaiters: [CheckedContinuation<Void, Never>] = []
+  var connectionReplacement: ConnectionReplacement?
+  var replacementSettleWaiters: [CheckedContinuation<Void, Never>] = []
   var activeConnectCount = 0
   var connectTask: Task<EstablishedConnection, Error>?
   var pumpTask: Task<Void, Never>?
@@ -193,7 +209,7 @@ final class HarnessSession {
   }
 
   var isAdapterInUse: Bool {
-    isPrimaryConnectionInUse || !closingConnections.isEmpty || inFlightHandoff != nil
+    isPrimaryConnectionInUse || !closingConnections.isEmpty || connectionReplacement != nil
   }
 
   var isPendingUnconnectedChild: Bool {
@@ -205,7 +221,7 @@ final class HarnessSession {
       || (!isRoot && agentSessionId == nil && process == .none && !opening && !hasStartingInbox)
   }
 
-  var isConnecting: Bool { process == .connecting || isHandoffInProgress }
+  var isConnecting: Bool { process == .connecting || isReplacingConnection }
 
   func state(hasPermission: Bool) -> HarnessSessionState {
     if isConnecting { return .connecting }
@@ -219,7 +235,7 @@ final class HarnessSession {
     if waits.contains(.parent) { return .waitingParent }
     if !waits.isEmpty { return .waitingChild }
 
-    switch transcript.lastBoundary() {
+    switch transcript.committed.lastBoundary {
     case .outcome(.failed):
       return .failed
     case .cancelled, .outcome(.cancelled):
@@ -292,22 +308,33 @@ final class HarnessSession {
 
   func appendHeldReport(_ text: String) {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    if !trimmed.isEmpty { heldReports.append(trimmed) }
+    guard !trimmed.isEmpty else { return }
+    heldReports.append(HarnessHeldReport(text: trimmed, entryCount: transcript.committed.count))
   }
 
   func takeHeldReportsOnly() -> String? {
     guard !heldReports.isEmpty else { return nil }
-    let joined = heldReports.joined(separator: "\n\n")
+    let joined = heldReports.map(\.text).joined(separator: "\n\n")
     heldReports.removeAll()
     return joined
   }
 
   func takeJoinedReportBody() -> String {
-    var parts = heldReports
+    var parts = heldReports.map(\.text)
     heldReports.removeAll()
     let last = transcript.finalMessage()
     if !last.isEmpty { parts.append(last) }
     return parts.joined(separator: "\n\n")
+  }
+
+  func restoreHistory(_ entries: [HarnessEntry]) {
+    transcript = HarnessTranscript(restored: entries)
+    waits.removeAll()
+    heldReports.removeAll()
+    inbox.removeAll()
+    for delivery in entries.undeliveredForNextTurn {
+      enqueueRestored(delivery: delivery)
+    }
   }
 
   func appendCommitted(_ entry: HarnessEntry) {
@@ -333,7 +360,7 @@ final class HarnessSession {
 
   func cancelConnectTask() {
     connectTask?.cancel()
-    inFlightHandoff?.task.cancel()
+    connectionReplacement?.task.cancel()
   }
 
   func cancelReconnecting() {

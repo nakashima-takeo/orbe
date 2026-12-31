@@ -256,6 +256,11 @@ final class LineDiffTests: XCTestCase {
       LineDiff.hunks(base: old, current: TextRope(new), limit: .edits(2)),
       [hunk(4, n - 3, 4, n - 2)],
       "編集の上限を越えると 1 区間に畳む")
+    XCTAssertEqual(
+      LineDiff.exactHunks(base: old, current: TextRope(new), limit: .edits(3)), wide)
+    XCTAssertNil(
+      LineDiff.exactHunks(base: old, current: TextRope(new), limit: .edits(2)),
+      "畳んだ区間は、正確な差分として返さない")
   }
 
   func testStringPairMatchesTextRopeDiff() {

@@ -123,6 +123,12 @@ extension HarnessConversationDatabase {
     return cwd
   }
 
+  func rootKind(of id: UUID) throws -> HarnessAgentKind? {
+    try db.select(
+      "SELECT kind FROM sessions WHERE conversation_id = ? AND id = 's1'", [.uuid(id)]
+    ) { $0.text(at: 0).flatMap(HarnessAgentKind.init) }.first ?? nil
+  }
+
   func loadConversation(id: String) throws -> HarnessSavedConversation? {
     guard let header = try readConversationHeader(id: id) else { return nil }
     let sessionMetas = try readSessionMetadata(conversationId: id)

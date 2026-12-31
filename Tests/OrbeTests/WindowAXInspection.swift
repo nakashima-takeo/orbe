@@ -20,6 +20,9 @@ extension OrbeTestCase {
     var stringValue: String? { readValue(forKey: "accessibilityValue") as? String }
     var frame: NSRect { (readValue(forKey: "accessibilityFrame") as? NSValue)?.rectValue ?? .zero }
     var children: [Any] { (readValue(forKey: "accessibilityChildren") as? [Any]) ?? [] }
+    var childrenInNavigationOrder: [Any] {
+      (readValue(forKey: "accessibilityChildrenInNavigationOrder") as? [Any]) ?? children
+    }
 
     func performPress() -> Bool {
       (raw as AnyObject).accessibilityPerformPress?() == true

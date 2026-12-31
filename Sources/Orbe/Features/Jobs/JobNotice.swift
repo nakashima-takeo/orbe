@@ -3,7 +3,7 @@ import OrbeJobCore
 
 struct JobNotice: Equatable {
   enum Event: Equatable {
-    case waitingInput(run: UUID, ConversationWait)
+    case waitingInput(ConversationWait)
     case failed(run: UUID)
     case succeeded(run: UUID)
     case triggerProblem(EventTriggerState.Problem, trigger: String)
@@ -14,12 +14,13 @@ struct JobNotice: Equatable {
   let event: Event
 
   var wait: ConversationWait? {
-    if case .waitingInput(_, let wait) = event { wait } else { nil }
+    if case .waitingInput(let wait) = event { wait } else { nil }
   }
 
   var run: UUID? {
     switch event {
-    case .waitingInput(let run, _), .failed(let run), .succeeded(let run): run
+    case .waitingInput(let wait): wait.run
+    case .failed(let run), .succeeded(let run): run
     case .triggerProblem: nil
     }
   }
@@ -29,10 +30,22 @@ struct JobNotice: Equatable {
   }
 }
 
-struct ConversationWait: Equatable {
+struct ConversationWait: Hashable {
   let id = UUID()
   let conversation: UUID
-  let since: TimerClock.Instant
+  let run: UUID
+  let job: JobKey
+  let name: String
+  let notify: JobNotify
+  let since: Date
+}
+
+extension ConversationWait {
+  init(_ conversation: UUID, in outermost: JobRun, since: Date) {
+    self.init(
+      conversation: conversation, run: outermost.id, job: outermost.job,
+      name: outermost.definition.displayName, notify: outermost.definition.notify, since: since)
+  }
 }
 
 extension JobNotice {
@@ -40,15 +53,16 @@ extension JobNotice {
     _ job: JobKey, _ definition: JobDefinition, _ event: Event, _ kind: JobNotify.Event
   ) {
     guard definition.notify.includes(kind) else { return nil }
-    self.init(job: job, name: definition.name ?? definition.id, event: event)
+    self.init(job: job, name: definition.displayName, event: event)
   }
 
   private init?(_ run: JobRun, _ event: Event, _ kind: JobNotify.Event) {
     self.init(run.job, run.definition, event, kind)
   }
 
-  init?(_ wait: ConversationWait, in outermost: JobRun) {
-    self.init(outermost, .waitingInput(run: outermost.id, wait), .waitingInput)
+  init?(_ wait: ConversationWait) {
+    guard wait.notify.includes(.waitingInput) else { return nil }
+    self.init(job: wait.job, name: wait.name, event: .waitingInput(wait))
   }
 
   init?(ended run: JobRun) {
@@ -85,25 +99,21 @@ extension JobRunner {
     }
   }
 
-  func takeWaitNotices() -> [JobNotice] {
+  func takeBegunWaits() -> [ConversationWait] {
     conversations.filter { $0.wait != $0.consideredWait }.compactMap { running in
       running.consideredWait = running.wait
-      return waitNotice(of: running)
+      return running.wait
     }
   }
 
-  var waitNotices: [JobNotice] {
-    conversations.filter { $0.wait == $0.consideredWait }
-      .compactMap { running in
-        running.wait.flatMap { wait in waitNotice(of: running).map { (wait.since, $0) } }
-      }
-      .sorted { $0.0 < $1.0 }.map(\.1)
+  var conversationWaits: [ConversationWait] {
+    conversations.filter { $0.wait == $0.consideredWait }.compactMap(\.wait)
+      .sorted { $0.since < $1.since }
   }
+}
 
-  private func waitNotice(of running: RunningConversation) -> JobNotice? {
-    guard let wait = running.wait, let run = runs[running.address.run] else { return nil }
-    return JobNotice(wait, in: runs.callers(of: run).last ?? run)
-  }
+extension JobDefinition {
+  var displayName: String { name ?? id }
 }
 
 extension ActiveJobRuns {

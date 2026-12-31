@@ -11,7 +11,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let (wc, _, _, _, _, _) = (env.wc, env.window, env.tab, env.body, env.stream, env.hub)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let composer = try verifyNonKeyEvacuateResponderStaysNoneUntilBecomeKey(env: env)
@@ -23,10 +23,10 @@ extension HarnessWindowFocusAndRoutingTests {
     let (wc, _, _, _, stream, _) = (env.wc, env.window, env.tab, env.body, env.stream, env.hub)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let otherHarnessTab = try openUnconnectedHarnessTab(in: wc, dir: TestScratch.caseDir.path)
-    wc.select(.tab(env.tab))
+    wc.session.select(.tab(env.tab))
     var clock: TimeInterval = 9_000
     stream.inquiryDock.confirmGuard.monotonicNow = { clock }
 
@@ -43,7 +43,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let (wc, window, _, _, stream, _) = (env.wc, env.window, env.tab, env.body, env.stream, env.hub)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let composer = try awaitMountedComposer(stream: stream, window: window)
     window.makeFirstResponder(composer)
@@ -168,12 +168,12 @@ extension HarnessWindowFocusAndRoutingTests {
       stream.focusCoordinator.activeFocus, .composer,
       "対照: 許可条件下の registerView 非同期経路は .composer へ同期する（これが落ちれば上の非昇格検証も無効）")
 
-    wc.select(.tab(wc.current.tabs[0]))
+    wc.session.select(.tab(wc.current.tabs[0]))
     stream.focusCoordinator.sync(firstResponder: composer)
     XCTAssertEqual(
       stream.focusCoordinator.activeFocus, .none,
       "非前面タブでは直接 sync(firstResponder:) も allowsActiveFocus により .none を保つ")
-    wc.select(.tab(harnessTab))
+    wc.session.select(.tab(harnessTab))
   }
 
   private func verifyExposedGuardOnComposerReturnsAndSteadyExposure(
@@ -206,7 +206,7 @@ extension HarnessWindowFocusAndRoutingTests {
     }
 
     advanceClock(0.30)
-    wc.select(.tab(harnessTab))
+    wc.session.select(.tab(harnessTab))
     wc.renderSelection()
     stream.inquiryDock.submitPermissionFromClick(inquiryId: perm.id, optionId: "allow")
     pumpMain(
@@ -234,16 +234,16 @@ extension HarnessWindowFocusAndRoutingTests {
       (
         "端末タブ切替復帰",
         {
-          wc.select(.tab(wc.current.tabs[0]))
-          wc.select(.tab(harnessTab))
+          wc.session.select(.tab(wc.current.tabs[0]))
+          wc.session.select(.tab(harnessTab))
         }
       ),
       (
         "別ハーネスタブ切替復帰",
         {
-          wc.select(.tab(otherHarnessTab))
+          wc.session.select(.tab(otherHarnessTab))
           XCTAssertTrue(wc.lastExposedHarnessTab === otherHarnessTab)
-          wc.select(.tab(harnessTab))
+          wc.session.select(.tab(harnessTab))
         }
       ),
       (
@@ -258,8 +258,8 @@ extension HarnessWindowFocusAndRoutingTests {
       (
         "workspace 切替復帰",
         {
-          wc.switchWorkspace(to: homeIndex)
-          wc.switchWorkspace(to: 0)
+          wc.session.switchWorkspace(to: homeIndex)
+          wc.session.switchWorkspace(to: 0)
         }
       ),
     ]

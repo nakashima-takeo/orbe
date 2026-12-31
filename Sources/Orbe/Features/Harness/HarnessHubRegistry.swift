@@ -10,6 +10,7 @@ final class HarnessHubRegistry {
 
   let store: HarnessConversationStore?
   let configStore: HarnessConfigStore?
+  let pluginPackageUsage = HarnessPluginPackageUsage()
   private let userRoot: () -> URL
   var entries: [String: Entry] = [:]
   var orphanedStoppingHubs: [ObjectIdentifier: (hub: HarnessHub, task: Task<Void, Never>)] = [:]
@@ -19,6 +20,7 @@ final class HarnessHubRegistry {
   var shutdownAllCount = 0
   private(set) var isTerminating = false
   var onUsageSignal: ((HarnessUsageSignal) -> Void)?
+  var onInquiryChange: ((HarnessInquiryQueue.Change) -> Void)?
   var agyQuotaVerifier:
     (@MainActor (String?, HarnessAgyUsageCommand, UUID) async -> HarnessAgyExhaustionVerification)?
   var onModelCacheUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
@@ -347,6 +349,7 @@ extension HarnessHubRegistry {
       workspaceRootPath: workspaceRootPath,
       workspaceId: workspaceId,
       configStore: configStore,
+      pluginPackageUsage: pluginPackageUsage,
       userRoot: userRoot
     )
   }

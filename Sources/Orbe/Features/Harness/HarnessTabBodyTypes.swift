@@ -7,8 +7,22 @@ extension HarnessTabBody {
   }
 
   enum Change {
-    case bodyChanged(recoveredUnsentFirstInput: HarnessHumanInput? = nil)
+    case bodyChanged
     case hubEvent(HarnessHubEvent)
+    case draftLoaded(String?)
+    case firstInputResent(HarnessHumanInput)
+    case rewindChanged
+  }
+
+  var latestRootKind: HarnessAgentKind? {
+    if let connectingTarget { return connectingTarget.kind }
+    return switch binding {
+    case .fresh(let draft, _, _): draft.kind
+    case .saved(let saved, _), .awaitingJob(let saved): saved.sessions.first?.kind ?? rootKind
+    case .live(let hub): MainActor.assumeIsolated { hub.sessionList.first?.kind } ?? rootKind
+    case .failed(_, let snapshot): snapshot?.sessions.first?.kind ?? rootKind
+    case .dormant, .unavailable: rootKind
+    }
   }
 }
 
@@ -16,6 +30,22 @@ enum HarnessTabUnavailableReason: Equatable {
   case databaseUnavailable(String)
   case corruptConversation
   case loadFailed(String)
+
+  func detail(_ localization: LocalizationStore) -> String {
+    switch self {
+    case .databaseUnavailable(let reason):
+      Self.combined(localization.string(.harnessStateDbUnavailableDetail), reason: reason)
+    case .corruptConversation:
+      localization.string(.harnessStateCorruptDetail)
+    case .loadFailed(let reason):
+      Self.combined(localization.string(.harnessStateLoadFailedDetail), reason: reason)
+    }
+  }
+
+  private static func combined(_ guidance: String, reason: String) -> String {
+    let trimmed = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.isEmpty ? guidance : "\(guidance)\n\(trimmed)"
+  }
 }
 
 struct HarnessDraftConfig: Equatable, Sendable {

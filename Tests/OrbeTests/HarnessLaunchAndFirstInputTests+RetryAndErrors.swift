@@ -17,29 +17,30 @@ extension HarnessLaunchAndFirstInputTests {
       global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let existingTab = try XCTUnwrap(wc.current.tabs.first)
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(
-        workspaceIndex: 0, cwd: repo.root, firstInput: "!say bg-unselected", selects: false))
-    let bgTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+      wc.session.launchHarnessTab(
+        workspaceIndex: 0, cwd: repo.root, firstInput: "!say bg-unselected", selection: .unselected)
+    )
+    let bgTab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let bgBody = try XCTUnwrap(bgTab.harnessBody)
 
-    XCTAssertTrue(wc.activeTab === existingTab, "selects: false は選択タブを変更しない")
-    XCTAssertTrue(bgTab.activated, "selects: false の新規起動も即座に activated になる")
+    XCTAssertTrue(wc.activeTab === existingTab, "選択しない起動は、選択タブを変更しない")
+    XCTAssertTrue(bgTab.activated, "選択しない新規起動も即座に activated になる")
     XCTAssertEqual(wc.current.dormantAgentCount(), 0, "新規起動タブは休眠計上に含めない")
     pumpMain(
       until: {
         guard case .live(let hub) = bgBody.binding else { return false }
         return Support.outcomeCount(in: hub) >= 1
       },
-      "selects: false の新規起動が即接続され firstInput が送信される")
+      "選択しない新規起動が即接続され firstInput が送信される")
     guard case .live(let hub) = bgBody.binding else { return XCTFail(".live でない") }
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("bg-unselected"))
 
-    wc.select(.tab(bgTab))
+    wc.session.select(.tab(bgTab))
     nextTurn()
     guard case .live(let afterSelectHub) = bgBody.binding else {
       return XCTFail("選択後も .live を維持するべき")
@@ -66,7 +67,7 @@ extension HarnessLaunchAndFirstInputTests {
       ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     try wc.harnessConfigStore.recordManualSelection(kind: .claude, model: nil)
 
@@ -76,13 +77,13 @@ extension HarnessLaunchAndFirstInputTests {
     let missingBody = try XCTUnwrap(missingTab.harnessBody)
 
     XCTAssertFalse(savedTab.activated)
-    wc.retryHarnessConnect(for: savedTab)
+    wc.session.retryHarnessConnect(for: savedTab)
     nextTurn()
     XCTAssertFalse(savedTab.activated, "未起床 .dormant は retryHarnessConnect で起床しない")
     XCTAssertFalse(savedBody.isConnecting)
     guard case .dormant = savedBody.binding else { return XCTFail(".dormant を維持するべき") }
     savedBody.binding = .fresh()
-    wc.retryHarnessConnect(for: savedTab)
+    wc.session.retryHarnessConnect(for: savedTab)
     nextTurn()
     XCTAssertFalse(savedTab.activated, "未起床タブは .fresh でも retryHarnessConnect で起床しない")
     XCTAssertFalse(savedBody.isConnecting, "tab.activated ガード単独で接続開始を抑止する")
@@ -90,7 +91,7 @@ extension HarnessLaunchAndFirstInputTests {
 
     try verifySavedAndFatalRetry(tab: savedTab, body: savedBody, in: wc)
 
-    wc.select(.tab(missingTab))
+    wc.session.select(.tab(missingTab))
     pumpMain(until: { missingBody.draftConfig != nil }, ".conversationNotFound 後にドラフトへ着地する")
     XCTAssertEqual(missingBody.draftConfig?.kind, .claude, "直近の手動選択の CLI を初期値に使う")
     XCTAssertNil(missingBody.connectFailure)
@@ -212,7 +213,7 @@ extension HarnessLaunchAndFirstInputTests {
     let wc = try restoreWorkspaces([
       WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
     ])
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     XCTAssertEqual(entered.wait(timeout: .now() + 5), .success, "前提: 初回検出 probe 到達")
     nextTurn()
@@ -273,7 +274,7 @@ extension HarnessLaunchAndFirstInputTests {
     body: HarnessTabBody,
     in wc: WindowController
   ) throws {
-    wc.select(.tab(tab))
+    wc.session.select(.tab(tab))
     pumpMain(
       until: { body.connectFailure == .adapterNotInstalled(.claude) && !body.isConnecting },
       "明示 claude 未導入で .saved(failure: .adapterNotInstalled(.claude)) に着地")
@@ -281,7 +282,7 @@ extension HarnessLaunchAndFirstInputTests {
     wc.settingsStore.applyGlobal(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand()))
     XCTAssertFalse(body.isConnecting, "前提: 手動 retryHarnessConnect 前に自動再接続が走っていない")
-    wc.retryHarnessConnect(for: tab)
+    wc.session.retryHarnessConnect(for: tab)
     pumpMain(
       until: {
         if case .live = body.binding { return true }
@@ -298,7 +299,7 @@ extension HarnessLaunchAndFirstInputTests {
       },
       ".fatal により .failed へ遷移")
 
-    wc.retryHarnessConnect(for: tab)
+    wc.session.retryHarnessConnect(for: tab)
     pumpMain(
       until: {
         if case .live = body.binding { return true }
@@ -316,7 +317,7 @@ extension HarnessLaunchAndFirstInputTests {
     var dormantCalls = 0
     let dormant = HarnessTabBody(
       conversationId: UUID(), cwd: repo.root, binding: .dormant,
-      rebind: { _ in dormantCalls += 1 })
+      rebind: { dormantCalls += 1 })
     defer { dormant.detachForClose() }
     dormant.materialize()
     dormant.materialize()
@@ -325,7 +326,7 @@ extension HarnessLaunchAndFirstInputTests {
     var nonDormantCalls = 0
     let fresh = HarnessTabBody(
       conversationId: UUID(), cwd: repo.root, binding: .fresh(),
-      rebind: { _ in nonDormantCalls += 1 })
+      rebind: { nonDormantCalls += 1 })
     defer { fresh.detachForClose() }
     fresh.materialize()
     XCTAssertEqual(nonDormantCalls, 0, ".fresh は materialize() 対象外")
@@ -341,7 +342,7 @@ extension HarnessLaunchAndFirstInputTests {
       let id = UUID(uuidString: liveHub.conversationId) ?? UUID()
       let body = HarnessTabBody(
         conversationId: id, cwd: repo.root, binding: .dormant,
-        rebind: { _ in calls += 1 })
+        rebind: { calls += 1 })
       defer { body.detachForClose() }
       action(body)
       body.binding = .dormant

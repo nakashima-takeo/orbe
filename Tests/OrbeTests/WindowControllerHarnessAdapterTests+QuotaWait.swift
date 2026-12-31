@@ -29,7 +29,7 @@ extension WindowControllerHarnessAdapterTests {
       try await wc.harnessHubRegistry.openNew(
         Support.makeOptions(
           workspaceId: background.id, kind: .agy, origin: origin, autoFallbackDisabled: true,
-          launcher: wc.makeHarnessAdapterLauncher(for: background)))
+          launcher: wc.session.makeHarnessAdapterLauncher(for: background)))
     }
     return (wc, hub)
   }
@@ -39,7 +39,7 @@ extension WindowControllerHarnessAdapterTests {
     let (wc, hub) = try openAgyConversation(provider: provider)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let command = agyCommand(profile: "A")
     let connection = try XCTUnwrap(hub.rootSession.connection)
@@ -52,7 +52,7 @@ extension WindowControllerHarnessAdapterTests {
     }
     pumpMain(until: { stale.hasEntered })
     XCTAssertEqual(provider.calls.get().map(\.command), [command])
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandAgy, agyCommand(profile: "B")),
       scope: .workspace, target: wc.workspaces[1])
     XCTAssertTrue(
@@ -82,14 +82,14 @@ extension WindowControllerHarnessAdapterTests {
       current.release()
       refresh.release()
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let usage = try XCTUnwrap(hub.rootSession.connection?.agyUsage)
     let check = Task { @MainActor in
       await hub.verifyAgyQuotaExhaustion(forModel: nil, usage: usage)
     }
     pumpMain(until: { current.hasEntered })
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandAgy, "updated acp"), scope: .workspace)
     XCTAssertFalse(current.wasCancelled)
     pumpMain(until: { refresh.hasEntered })
@@ -117,7 +117,7 @@ extension WindowControllerHarnessAdapterTests {
     defer {
       gate.release()
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let hub = try startConversationWaitingForClaudeQuota(in: wc, workspaceIndex: 0)
     let coordinator = wc.harnessAdapterCoordinator
@@ -134,11 +134,11 @@ extension WindowControllerHarnessAdapterTests {
     let wc = try openWorkspacesPreferringClaudeThenCodex()
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let hub = try startConversationWaitingForClaudeQuota(in: wc, workspaceIndex: 1)
 
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandCodex, fakeACPCommand(cliStyle: "codex")),
       scope: .workspace, target: wc.workspaces[1])
     pumpMain(until: { hub.rootSession.kind == .codex }, "codex へ引き継ぐ")
@@ -163,11 +163,11 @@ extension WindowControllerHarnessAdapterTests {
     in wc: WindowController, workspaceIndex: Int
   ) throws -> HarnessHub {
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(
+      wc.session.launchHarnessTab(
         workspaceIndex: workspaceIndex, cwd: repo.root,
         firstInput: "!say 途中\n!prompt-error-on claude/fake-small -32003 {}",
-        selects: workspaceIndex == 0))
-    let body = try XCTUnwrap(wc.controlResolveTab(opened.tabId)?.harnessBody)
+        selection: workspaceIndex == 0 ? .tab : .unselected))
+    let body = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId)?.harnessBody)
     var waiting: HarnessHub?
     pumpMain(
       until: {

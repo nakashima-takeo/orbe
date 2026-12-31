@@ -13,7 +13,7 @@ extension HarnessWindowFocusAndRoutingTests {
     )
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     var clock: TimeInterval = 5_000
     stream.inquiryDock.confirmGuard.monotonicNow = { clock }
@@ -33,7 +33,7 @@ extension HarnessWindowFocusAndRoutingTests {
     )
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     var clock: TimeInterval = 6_000
     stream.inquiryDock.confirmGuard.monotonicNow = { clock }
@@ -117,7 +117,7 @@ extension HarnessWindowFocusAndRoutingTests {
       ])
     hub.submitHuman(askLine)
     pumpMain(until: { stream.inquiries.count == 1 }, timeout: Support.timeout)
-    let askId = try XCTUnwrap(stream.inquiryDock.activeInquiryId)
+    let number = try XCTUnwrap(stream.inquiryDock.activeInquiry?.questionNumber)
     let dock = try awaitMountedDockFocus(stream: stream, window: window)
     pumpMain(
       until: { window.firstResponder === dock },
@@ -132,7 +132,7 @@ extension HarnessWindowFocusAndRoutingTests {
       timeout: Support.timeout,
       ".dock 滞在中の選択肢クリック直後は 350ms ガードを再起動せず Enter で即確定できる")
     XCTAssertTrue(
-      hub.entries(forSession: "s1").contains(.userAnswered(question: askId, answers: ["案2"])),
+      hub.entries(forSession: "s1").contains(.userAnswered(question: number, answers: ["案2"])),
       "クリック選択した 2 番目の選択肢がそのまま送信される")
   }
 
@@ -203,8 +203,8 @@ extension HarnessWindowFocusAndRoutingTests {
       "パレット閉鎖直後の Enter は .none → .dock 進入の 350ms ガードで抑止される")
 
     advanceClock(1.0)
-    wc.select(.tab(wc.current.tabs[0]))
-    wc.select(.tab(harnessTab))
+    wc.session.select(.tab(wc.current.tabs[0]))
+    wc.session.select(.tab(harnessTab))
     flush(window)
     XCTAssertTrue(window.firstResponder === dock, "タブ切替復帰で確認カードへ戻る")
     deliverKeyDown(NSEvent.key("\r", []), to: window)

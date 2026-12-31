@@ -1,52 +1,25 @@
 import Foundation
 
 extension HarnessStreamModel {
-  func reloadAll(recoveredUnsentFirstInput: HarnessHumanInput? = nil) {
+  func reloadAll() {
+    abandonRewindIfUnavailable()
     let before = captureRuntimeSyncBefore()
     let wasFreshConnecting = isFreshConnecting
     if let preview = previewSource {
-      screenMode = preview.screenMode
+      applySource(preview)
+    } else if let body = boundBody, !body.isClosed {
+      applySource(body)
+    } else {
       applyFreshState(
-        presentation: preview.draftPresentation, isConnecting: preview.isFreshConnecting,
-        isFailure: preview.isFreshFailure, pendingFirstInput: preview.pendingFirstInput)
-      sessions = preview.sessions.sorted { $0.seq < $1.seq }
-      rootExhaustedStop = preview.rootExhaustedStop
-      inquiries = preview.inquiries
-      trustPrompt.sync(request: preview.trustRequest)
-      applyRuntimeFlagsAndChildModels()
-      applyRecoveredUnsentFirstInput(recoveredUnsentFirstInput)
-      _ = resetInspectedSessionIfMissing()
-      pendingMarkdownSlot = nil
-      syncAllLiveProgress()
-      if screenMode.isStream {
-        rebuildDisplayedSession()
-        if !wasFreshConnecting, isFreshConnecting {
-          scrollToBottom(in: rootSessionId)
-        }
-      } else {
-        clearStreamContent()
-      }
-      refreshWorkingLocation()
-      finishRuntimeSync(from: before)
-      return
-    }
-    guard let body = boundBody, !body.isClosed else {
-      applyFreshState(
-        presentation: nil, isConnecting: false, isFailure: false, pendingFirstInput: nil)
+        presentation: nil, isConnecting: false, isFailure: false, pendingFirstInput: nil,
+        failedFirstInput: nil)
       trustPrompt.sync(request: nil)
       applyRuntimeFlagsAndChildModels()
       clearStreamContent()
       finishRuntimeSync(from: before)
       return
     }
-    screenMode = deriveScreenMode(from: body)
-    applyFreshState(from: body)
-    sessions = deriveSessions(from: body)
-    rootExhaustedStop = liveHub?.rootExhaustedStopBanner
-    inquiries = liveHub?.inquiries ?? []
-    trustPrompt.sync(request: deriveTrustRequest(from: body))
     applyRuntimeFlagsAndChildModels()
-    applyRecoveredUnsentFirstInput(recoveredUnsentFirstInput)
     _ = resetInspectedSessionIfMissing()
     pendingMarkdownSlot = nil
     syncAllLiveProgress()
@@ -62,13 +35,45 @@ extension HarnessStreamModel {
     finishRuntimeSync(from: before)
   }
 
+  private func applySource(_ preview: PreviewSource) {
+    screenMode = preview.screenMode
+    applyFreshState(
+      presentation: preview.draftPresentation, isConnecting: preview.isFreshConnecting,
+      isFailure: preview.isFreshFailure, pendingFirstInput: preview.pendingFirstInput,
+      failedFirstInput: failedFreshInput)
+    sessions = preview.sessions.sorted { $0.seq < $1.seq }
+    rewindSelection = preview.rewindSelection
+    rewindSubmission = preview.rewindSubmission
+    displayedRewindIndex = preview.rewindSelection?.point.entryIndex
+    rootExhaustedStop = preview.rootExhaustedStop
+    inquiries = preview.inquiries
+    trustPrompt.sync(request: preview.trustRequest)
+  }
+
+  private func applySource(_ body: HarnessTabBody) {
+    screenMode = deriveScreenMode(from: body)
+    applyFreshState(from: body)
+    rewindSubmission = body.rewind?.submission
+    sessions = deriveSessions(from: body)
+    rootExhaustedStop = liveHub?.rootExhaustedStopBanner
+    inquiries = liveHub?.inquiries ?? []
+    trustPrompt.sync(request: deriveTrustRequest(from: body))
+  }
+
   func handleBodyChange(_ change: HarnessTabBody.Change) {
     switch change {
-    case .bodyChanged(let recoveredUnsentFirstInput):
-      reloadAll(recoveredUnsentFirstInput: recoveredUnsentFirstInput)
+    case .bodyChanged:
+      reloadAll()
       if isDraft { finishLeavingHome() }
     case .hubEvent(let event):
       handleHubEvent(event)
+    case .draftLoaded(let draft):
+      if let draft { composer.loadPersistedDraft(draft) }
+      boundBody?.pendingDraftRestoration.remove(.composer)
+    case .firstInputResent(let input):
+      clearComposerAfterFreshStart(of: input)
+    case .rewindChanged:
+      syncRewindSubmission()
     }
   }
 
@@ -78,6 +83,8 @@ extension HarnessStreamModel {
       guard sessionId == activeDisplayedSessionId else { return }
       rebuildCommittedForDisplayedSession()
       autoScrollToBottomIfPinned(in: sessionId)
+    case .historyTruncated(let sessionId, let count):
+      discardViewState(of: sessionId, from: count)
     case .pendingChanged(let sessionId):
       guard sessionId == activeDisplayedSessionId else { return }
       let changed = rebuildPendingForDisplayedSession()
@@ -92,6 +99,7 @@ extension HarnessStreamModel {
     case .contextUsageChanged(let sessionId, let usage):
       applyContextUsageChange(sessionId: sessionId, usage: usage)
     case .sessionsChanged:
+      abandonRewindIfUnavailable()
       let previouslyWorking = Set(workingSessionIds)
       if let body = boundBody { sessions = deriveSessions(from: body) }
       rootExhaustedStop = liveHub?.rootExhaustedStopBanner
@@ -104,11 +112,10 @@ extension HarnessStreamModel {
       syncDisplayedContextUsage()
       syncRuntimeSnapshot(allowsLiveAppearAutoScroll: !didResetSession)
     case .inquiriesChanged:
+      abandonRewindIfUnavailable()
       inquiries = liveHub?.inquiries ?? []
       syncRuntimeSnapshot()
-    case .recoveredInput(let recovered):
-      restoreUndelivered(recovered)
-    case .unreadCompletionChanged, .titleChanged, .fatal:
+    case .unreadCompletionChanged, .titleChanged, .fatal, .recoveredInput:
       break
     }
   }
@@ -185,18 +192,21 @@ extension HarnessStreamModel {
     let composed = HarnessStreamEntryMapper.composeDisplayedItems(
       committed: committedProjection, pending: pendingProjection)
     let isRunning = liveHub?.hasRunningTurn ?? hasRunningTurn
-    let keepsInFlightInput =
-      isFreshConnecting
-      || (isLive && isRunning && committedProjection.turnAnchorIDs.isEmpty)
-    if !keepsInFlightInput {
-      inFlightFreshFirstInput = nil
+    let turnCount = committedProjection.turnAnchorIDs.count
+    if let rewindSubmission {
+      inFlightInput = HarnessInFlightInput(
+        text: rewindSubmission.text, precedingTurnCount: turnCount)
+    } else if let inFlight = inFlightInput, !isFreshConnecting,
+      !isLive || !isRunning || turnCount > inFlight.precedingTurnCount
+    {
+      inFlightInput = nil
     }
     var items = composed.items
-    if sid == rootSessionId, let inFlight = inFlightFreshFirstInput {
+    if sid == rootSessionId, let inFlight = inFlightInput {
       items.append(
         HarnessStreamItem(
-          id: Self.freshPendingInputItemId, turnIndex: nil, isTurnAnchor: false,
-          kind: .userTurn(skill: nil, text: inFlight)))
+          id: Self.inFlightInputItemId, turnIndex: nil, isTurnAnchor: false,
+          kind: .userTurn(skill: nil, text: inFlight.text)))
     }
     let removal = HarnessStreamEntryMapper.removedFocusTargets(
       previous: displayedItems, next: items,
@@ -219,7 +229,7 @@ extension HarnessStreamModel {
       records: committedProjection.turnRecords,
       displayedItems: displayedItems,
       live: HarnessTurnSpineBuilder.LiveContext(
-        isLive: isLive,
+        isLive: isLive && rewindSubmission == nil,
         sessionId: sid,
         sessions: sessions,
         inquiries: inquiries,
@@ -242,7 +252,7 @@ extension HarnessStreamModel {
   private func clearStreamContent() {
     closeSearch()
     hostView?.clearHoveredLink()
-    inFlightFreshFirstInput = nil
+    inFlightInput = nil
     displayedItems = []
     displayedTurnAnchorIDs = []
     committedProjection = .empty
@@ -333,6 +343,15 @@ extension HarnessStreamModel {
   }
 
   private func committedEntries(for sessionId: String) -> [HarnessEntry] {
+    let entries = recordedEntries(for: sessionId)
+    guard sessionId == rootSessionId else { return entries }
+    if let rewindSubmission { return Array(entries.prefix(rewindSubmission.entryIndex)) }
+    guard let displayedRewindIndex else { return entries }
+    let kept = entries.prefix(displayedRewindIndex)
+    return Array(kept.prefix(HarnessRewindPlan.visibleCount(of: kept)))
+  }
+
+  private func recordedEntries(for sessionId: String) -> [HarnessEntry] {
     if let preview = previewSource {
       return preview.entriesBySession[sessionId] ?? []
     }

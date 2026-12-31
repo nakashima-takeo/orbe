@@ -91,7 +91,7 @@ extension DesignGallerySnapshotTests {
         (
           "bar_preview",
           {
-            self.listKey(pane, "\u{1b}"); activate("tokens.json")
+            self.listKey(pane, "\u{1b}"); activate("theme.json")
           }
         ),
         ("bar_preview_search_field", { pane.showProjectSearch(seed: nil) }),

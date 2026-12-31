@@ -103,8 +103,8 @@ extension HarnessUsageTarget {
             location: stream.workingLocation)
         }
         let summary =
-          stream.sessions.first { $0.id == stream.activeDisplayedSessionId }
-          ?? stream.sessions.first { $0.id == stream.rootSessionId }
+          stream.inspectedSessionId.flatMap { id in stream.sessions.first { $0.id == id } }
+          ?? stream.rootSummary
         return HarnessUsageTargetState(
           activeKind: summary?.kind,
           activeModel: summary?.model,

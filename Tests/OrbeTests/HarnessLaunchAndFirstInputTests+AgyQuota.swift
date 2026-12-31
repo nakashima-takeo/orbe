@@ -19,7 +19,7 @@ extension HarnessLaunchAndFirstInputTests {
       ], global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let model = "gemini-x"
     wc.harnessHubRegistry.recordSessionModelChoice(

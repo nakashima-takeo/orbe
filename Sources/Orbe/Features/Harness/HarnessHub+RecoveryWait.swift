@@ -158,7 +158,7 @@ extension HarnessHub {
       let wait = releaseRecoveryWait(session)
     else { return }
     if wait.inProgressTurn != nil {
-      session.appendCommitted(.cancelled(cause: .interrupt, waits: []))
+      abandonSuspendedTurn(of: session)
       return
     }
     let recovered = session.takeHumanInputsDemotingOthers()
@@ -170,10 +170,17 @@ extension HarnessHub {
     rootExhaustedStopBanner = nil
     pruneVerifiedModelChoicesIfInactive()
     guard let wait = releaseRecoveryWait(root) else { return }
-    if wait.isProbing { root.cancelInFlightHandoff() }
-    if wait.inProgressTurn != nil {
-      root.appendCommitted(.cancelled(cause: .interrupt, waits: []))
-    }
+    if wait.isProbing { root.cancelConnectionReplacement() }
+    if wait.inProgressTurn != nil { abandonSuspendedTurn(of: root) }
+  }
+
+  private func abandonSuspendedTurn(of session: HarnessSession) {
+    let steered = session.transcript.committed.inputsSteeredIntoInterruptedTurn
+    session.appendCommitted(.cancelled(cause: .interrupt, waits: []))
+    guard !steered.isEmpty else { return }
+    session.enqueue(
+      delivery: HarnessMessages.notice(cause: .interrupt, steeredInputs: steered), answers: nil,
+      startsTurn: false)
   }
 
   func showRootExhaustedStopBanner(_ detail: HarnessFallbackExhaustedDetail) {

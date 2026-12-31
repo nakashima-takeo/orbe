@@ -25,6 +25,13 @@ extension OrbeCliProcessTests {
       "JSON オブジェクトとして読めない: \(text)", file: file, line: line)
   }
 
+  func usageError(_ args: [String], env: [String: String] = [:]) -> String {
+    let outcome = ControlProcess.orbWithoutServer(args, env: env)
+    XCTAssertEqual(outcome.status, 2, "\(args) \(outcome.stderr)")
+    XCTAssertEqual(outcome.stdout, "", "\(args)")
+    return outcome.stderr
+  }
+
   func testUsageErrorsAreRejectedBeforeTouchingTheSocket() {
     failure(
       ControlProcess.orbWithoutServer(["config", "get"]), code: 2,
@@ -33,7 +40,8 @@ extension OrbeCliProcessTests {
       ControlProcess.orbWithoutServer(["tab", "close", "abc"]), code: 2,
       message: "invalid tab id: abc", "非数値 id")
     failure(
-      ControlProcess.orbWithoutServer(["tab", "close"]), code: 2,
+      ControlProcess.orbWithoutServer(["tab", "close"], env: ControlProcess.enclosingEnv()),
+      code: 2,
       message: "no tab in context", "ORBE_TAB 無しの tab 対象欠如")
     failure(
       ControlProcess.orbWithoutServer(["tab", "key", "5"]), code: 2,
@@ -56,24 +64,26 @@ extension OrbeCliProcessTests {
       code: 2, message: "not both", "id と --at の併用")
   }
 
-  func testHelpInAValueSlotIsNotTreatedAsHelp() {
-    for value in ["-h", "--help"] {
-      let outcome = ControlProcess.orbWithoutServer(["tab", "send", "5", "--text", value])
-      XCTAssertEqual(
-        outcome.status, 2,
-        "`--text \(value)` が help に化けて exit \(outcome.status): \(outcome.stdout)")
-      XCTAssertFalse(
-        outcome.stdout.contains("orb tab — inspect"), "usage を出して成功扱いにしない")
+  func testRequiredArgumentsAreCheckedBeforeResolvingTheCurrentWorkspace() {
+    for (args, message) in [
+      (["config", "get"], "config get requires <key>"),
+      (["config", "set", "font-size"], "config set requires <key> <value>"),
+      (["config", "unset"], "config unset requires <key>"),
+      (["agent", "spawn", "--text", "x", "--stdin"], "pass only one of --text / --stdin"),
+      (["agent", "resume", "codex"], "agent resume requires <agent> and <session-id>"),
+    ] {
+      let command = args + ["--workspace", "current"]
+      XCTAssertEqual(usageError(command), "error: \(message)\n", "\(command)")
     }
-    let help = ControlProcess.orbWithoutServer(["tab", "send", "--help"])
-    XCTAssertEqual(help.status, 0, "tab send --help は exit 0: \(help.stderr)")
   }
 
   func testUnreachableSocketExitsOneWithStructuredMessage() throws {
     let missing = TestScratch.caseDir.appendingPathComponent("no-orbe-here").path
-    let plain = ControlProcess.orbWithoutServer(
-      ["ws", "list"], env: [OrbePaths.stateDirEnvVar: missing])
-    failure(plain, code: 1, message: "Orbe not running (cannot connect", "socket 不達")
+    for args in [["ws", "list"], ["wait"]] {
+      let plain = ControlProcess.orbWithoutServer(args, env: [OrbePaths.stateDirEnvVar: missing])
+      failure(plain, code: 1, message: "Orbe not running (cannot connect", "\(args)")
+      XCTAssertEqual(plain.stdout, "", "\(args)")
+    }
 
     let structured = ControlProcess.orbWithoutServer(
       ["ws", "list", "--json"], env: [OrbePaths.stateDirEnvVar: missing])
@@ -81,6 +91,7 @@ extension OrbeCliProcessTests {
     let error = try XCTUnwrap(
       try json(structured.stdout)["error"] as? [String: Any], "--json は error を stdout へ載せる")
     XCTAssertEqual(error["code"] as? Int, -1, "接続エラーの code は -1（RPC の code と衝突しない）")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: missing))
   }
 
   func testJsonFlagRoutesOutputToStdoutAndIsPositionIndependent() throws {
@@ -286,8 +297,9 @@ extension OrbeCliProcessTests {
   func testTabAndWorkspaceTargetsResolveFromContext() throws {
     let control = try startControlProcess(workspaces: ["main"])
     let tab = try XCTUnwrap(control.target.current.tabs.first)
-    let sent = control.orb(["tab", "send", "--text", "x"], env: ["ORBE_TAB": "\(tab.id)"])
-    XCTAssertEqual(sent.status, 0, "ORBE_TAB があれば位置引数なしで送れる: \(sent.stderr)")
+    let sent = control.orb(
+      ["tab", "send", "--text", "x"], env: ControlProcess.enclosingEnv(tab: "\(tab.id)"))
+    XCTAssertEqual(sent.status, 0, sent.stderr)
     XCTAssertEqual(sent.stdout, "sent to tab \(tab.id)\n", "送信の宛先は ORBE_TAB のタブ")
 
     write(control, ["ws", "rename", "current", "l4-current"], "current 宛ての ws rename")
@@ -298,13 +310,46 @@ extension OrbeCliProcessTests {
 
   func testTabFocusDoesNotFallBackToOrbeTab() {
     failure(
-      ControlProcess.orbWithoutServer(["tab", "focus"], env: ["ORBE_TAB": "1"]), code: 2,
+      ControlProcess.orbWithoutServer(
+        ["tab", "focus"], env: ControlProcess.enclosingEnv(tab: "1")),
+      code: 2,
       message: "tab focus requires a <tab> id", "ORBE_TAB 付きの `tab focus`")
   }
 
+  func testCurrentTabWorksWithTheParentSocketAndAnAliasForIt() throws {
+    let control = try startControlProcess(workspaces: ["main"])
+    let tab = try XCTUnwrap(control.target.current.tabs.first)
+    let env = ControlProcess.enclosingEnv(tab: "\(tab.id)")
+    let args = ["tab", "text"]
+    let direct = ControlProcess.run(ControlProcess.executable("orbe-cli"), args, env: env)
+    XCTAssertEqual(direct.status, 0, direct.stderr)
+
+    let alias = TestScratch.caseDir.appendingPathComponent("parent")
+    try FileManager.default.createSymbolicLink(
+      at: alias, withDestinationURL: TestIsolation.stateDir)
+    let isolated = control.orb(
+      args,
+      env: [
+        "ORBE_TAB": "\(tab.id)", "ORBE_SOCK": alias.appendingPathComponent("control.sock").path,
+      ])
+    XCTAssertEqual(isolated.status, 0, isolated.stderr)
+  }
+
+  func testTabCommandsRejectAnInheritedTabOutsideItsInstanceBeforeConnecting() {
+    for sock in [ControlProcess.otherSocketPath, nil, ""] as [String?] {
+      var env = ["ORBE_TAB": "1"]
+      env[OrbePaths.sockEnvVar] = sock
+      for args in [["close"], ["text"], ["send", "--text", "x"], ["key", "--key", "enter"]] {
+        failure(
+          ControlProcess.orbWithoutServer(["tab"] + args, env: env), code: 2,
+          message: "no tab in context", "tab \(args) \(env)")
+      }
+    }
+  }
+
   func testUnknownCommandExitsTwo() {
-    failure(
-      ControlProcess.orbWithoutServer(["pane", "list"]), code: 2,
-      message: "unknown command: pane", "`orb pane`")
+    for args in [["pane", "list"], ["bogus"], ["help"]] {
+      XCTAssertEqual(usageError(args), "error: unknown command: \(args[0])\n", "\(args)")
+    }
   }
 }

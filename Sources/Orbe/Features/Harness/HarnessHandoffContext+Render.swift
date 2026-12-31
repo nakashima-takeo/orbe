@@ -189,7 +189,7 @@ extension HarnessHandoffContext {
         return "- \(tool.displayVerb) \(tool.displaySummary)"
       case .agentStarted(let info):
         return "- Agent \(info.child) 起動"
-      case .agentResumed(let child, _, _):
+      case .agentResumed(let child, _, _, _):
         return "- Agent \(child) 続行"
       default:
         return nil

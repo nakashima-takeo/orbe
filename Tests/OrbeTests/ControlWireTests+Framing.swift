@@ -41,4 +41,17 @@ extension ControlWireTests {
 
     wire.waitForDisconnect()
   }
+
+  func testDeeplyNestedRequestGetsAParseErrorAndTheConnectionStaysUsable() {
+    let wire = startWire(target: FakeControlTarget())
+    let nested = String(repeating: "[", count: 100_000) + String(repeating: "]", count: 100_000)
+
+    wire.sendRaw(
+      Data(#"{"jsonrpc":"2.0","id":44,"method":"list_tabs","params":{"a":\#(nested)}}"#.utf8)
+        + Data([0x0A]))
+
+    let error = wire.nextResponse()?["error"] as? [String: Any]
+    XCTAssertEqual(error?["code"] as? Int, -32700)
+    wire.barrier()
+  }
 }

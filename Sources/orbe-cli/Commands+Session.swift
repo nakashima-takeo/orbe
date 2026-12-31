@@ -38,21 +38,9 @@ let sessionUsage = """
   """
 
 func runSession(_ args: [String]) -> Never {
-  let rest = Array(args.dropFirst())
-  switch args.first {
-  case "log": sessionLog(rest)
-  case "closed": sessionClosed(rest)
-  case "restore": sessionRestore(rest)
-  case nil:
-    print(sessionUsage)
-    exit(2)
-  case .some(let other):
-    if hasHelp([other]) {
-      print(sessionUsage)
-      exit(0)
-    }
-    usageDie("unknown session command: \(other)")
-  }
+  commandGroup(
+    args, "session", ["log": sessionLog, "closed": sessionClosed, "restore": sessionRestore],
+    sessionUsage)
 }
 
 private func sessionLog(_ rest: [String]) -> Never {
@@ -61,11 +49,7 @@ private func sessionLog(_ rest: [String]) -> Never {
   let until = takeOption(&args, "--until", requires: "an ISO 8601 time")
   let limit = takeIntOption(&args, "--limit", requires: "a positive <n>")
   let session = takeOption(&args, "--session", requires: "a <session-id>")
-  if hasHelp(args) {
-    print(sessionUsage)
-    exit(0)
-  }
-  rejectLeftovers(args, positionals: 0)
+  finishArgs(args, positionals: 0, help: sessionUsage)
 
   var params: [String: Any] = [:]
   if let since { params["since"] = SessionEvent.iso8601(parseSinceOrDie(since)) }
@@ -88,11 +72,7 @@ private func sessionLog(_ rest: [String]) -> Never {
 private func sessionClosed(_ rest: [String]) -> Never {
   var args = rest
   let since = takeOption(&args, "--since", requires: "an ISO 8601 time or <n>m|h|d")
-  if hasHelp(args) {
-    print(sessionUsage)
-    exit(0)
-  }
-  rejectLeftovers(args, positionals: 0)
+  finishArgs(args, positionals: 0, help: sessionUsage)
 
   let cutoff = since.map { parseSinceOrDie($0) }
   let groups = closedGroups().filter { group in cutoff.map { group.at >= $0 } ?? true }
@@ -118,11 +98,7 @@ private func sessionClosed(_ rest: [String]) -> Never {
 private func sessionRestore(_ rest: [String]) -> Never {
   var args = rest
   let at = takeOption(&args, "--at", requires: "an ISO 8601 time (the `at` of `session closed`)")
-  if hasHelp(args) {
-    print(sessionUsage)
-    exit(0)
-  }
-  rejectLeftovers(args, positionals: args.count)
+  finishArgs(args, positionals: args.count, help: sessionUsage)
 
   let ids: [String]
   if let at {

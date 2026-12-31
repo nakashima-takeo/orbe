@@ -11,8 +11,8 @@ struct HarnessHandoffContext {
   static let maxInProgressSteps = 6
 
   struct Source {
-    let target: HarnessSession
-    let subtreeSessions: [HarnessSession]
+    let target: HarnessSessionHistory
+    let subtreeSessions: [HarnessSessionHistory]
     let cwd: String
     let contextProvider: HarnessContextProvider
     let fromKind: HarnessAgentKind
@@ -33,7 +33,7 @@ struct HarnessHandoffContext {
     boundaryGenerator: () -> String = HarnessMessages.defaultBoundary
   ) -> HarnessHandoffContext {
     let target = source.target
-    let committed = target.transcript.committed
+    let committed = target.entries
     let limited = source.targetEntryLimit.map { Array(committed.prefix(max(0, $0))) } ?? committed
     let targetEntries = HarnessTranscript.applyToolContents(limited)
     let anchors = childAnchors(in: targetEntries)
@@ -56,7 +56,7 @@ struct HarnessHandoffContext {
         files: files.selected, totalFiles: files.total, children: childBlocks,
         totalChildren: children.total, turns: turns),
       header: HeaderFacts(
-        targetId: target.isRoot ? nil : target.id, fromKind: source.fromKind,
+        targetId: target.parentId == nil ? nil : target.id, fromKind: source.fromKind,
         fromModel: source.fromModel),
       boundaryGenerator: boundaryGenerator
     )
@@ -83,9 +83,9 @@ struct HarnessHandoffContext {
       switch entry {
       case .agentStarted(let info):
         anchors[info.child] = index
-      case .agentResumed(let child, _, _):
+      case .agentResumed(let child, _, _, _):
         anchors[child] = index
-      case .delivered(let items):
+      case .delivered(let items, _):
         for item in items where isChildReport(item.kind) || item.kind == .childQuestion {
           if let id = HarnessMessages.extractLeadingSessionId(from: item.summary) {
             anchors[id] = index
@@ -99,20 +99,21 @@ struct HarnessHandoffContext {
   }
 
   private static func collectChangedFiles(
-    target: HarnessSession,
-    sessions: [HarnessSession],
+    target: HarnessSessionHistory,
+    sessions: [HarnessSessionHistory],
     targetEntries: [HarnessEntry],
     anchors: [String: Int],
     cwd: String
   ) -> (selected: [HarnessHandoffChangedFile], total: Int) {
     var records: [DiffRecord] = []
+    let parentIds = sessions.reduce(into: [String: String]()) { $0[$1.id] = $1.parentId }
     for session in sessions {
-      let isTarget = session === target
+      let isTarget = session.id == target.id
       let entries =
-        isTarget
-        ? targetEntries : HarnessTranscript.applyToolContents(session.transcript.committed)
+        isTarget ? targetEntries : HarnessTranscript.applyToolContents(session.entries)
       let anchor =
-        isTarget ? nil : (anchors[directChildId(of: session, under: target)] ?? -1)
+        isTarget
+        ? nil : (anchors[directChildId(of: session.id, under: target.id, parentIds)] ?? -1)
       for (entryIndex, entry) in entries.enumerated() {
         guard case .tool(let tool) = entry, tool.status == .completed else { continue }
         for (contentIndex, content) in tool.content.enumerated() {
@@ -166,13 +167,13 @@ struct HarnessHandoffContext {
   }
 
   private static func directChildId(
-    of session: HarnessSession, under target: HarnessSession
+    of sessionId: String, under targetId: String, _ parentIds: [String: String]
   ) -> String {
-    var cursor = session
-    while let parent = cursor.parent, parent !== target {
-      cursor = parent
+    var cursor = sessionId
+    while let parentId = parentIds[cursor], parentId != targetId {
+      cursor = parentId
     }
-    return cursor.id
+    return cursor
   }
 
   private static func normalizePath(_ path: String, cwd: String) -> String? {
@@ -189,15 +190,15 @@ struct HarnessHandoffContext {
   }
 
   private struct ResumableChild {
-    let session: HarnessSession
+    let session: HarnessSessionHistory
     let entry: HarnessHandoffResumableChild
   }
 
   private static func latestReport(
-    of child: HarnessSession, targetEntries: [HarnessEntry]
+    of child: HarnessSessionHistory, targetEntries: [HarnessEntry]
   ) -> String {
     for entry in targetEntries.reversed() {
-      guard case .delivered(let items) = entry else { continue }
+      guard case .delivered(let items, _) = entry else { continue }
       if let item = items.last(where: {
         isChildReport($0.kind)
           && HarnessMessages.extractLeadingSessionId(from: $0.summary) == child.id
@@ -205,7 +206,7 @@ struct HarnessHandoffContext {
         return item.shown
       }
     }
-    let committed = child.transcript.committed
+    let committed = child.entries
     guard let lastDelivered = committed.lastIndex(where: Self.isDelivered) else { return "" }
     return finalResponse(of: Array(committed[(lastDelivered + 1)...]))
   }
@@ -237,9 +238,13 @@ struct HarnessHandoffContext {
     }
     for entry in targetEntries {
       switch entry {
-      case .delivered(let items):
-        close(status: nil)
-        current = Turn(items: items)
+      case .delivered(let items, _):
+        if current == nil {
+          current = Turn(items: items)
+        } else {
+          current?.items += items
+          current?.body.append(entry)
+        }
       case .cancelled, .outcome(.cancelled):
         close(status: "[中断]")
       case .outcome(.failed(let reason, _, _)):
@@ -271,14 +276,14 @@ struct HarnessHandoffContext {
     return (latest.isEmpty ? all : latest).joined()
   }
 
-  static func inputText(_ items: [HarnessDeliveredItem]) -> String {
+  nonisolated static func inputText(_ items: [HarnessDeliveredItem]) -> String {
     let visible = items.count == 1 ? items : items.filter { $0.kind != .notice }
     return visible.compactMap { item in
       inputLabel(item.kind).map { "[\($0)] \(item.shown)" }
     }.joined(separator: "\n")
   }
 
-  private static func inputLabel(_ kind: HarnessDeliveryKind) -> String? {
+  private nonisolated static func inputLabel(_ kind: HarnessDeliveryKind) -> String? {
     switch kind {
     case .human: "利用者"
     case .skill: "利用者（スキル）"
@@ -294,15 +299,13 @@ struct HarnessHandoffContext {
 
 extension HarnessHandoffContext {
   private static func collectResumableChildren(
-    target: HarnessSession,
-    sessions: [HarnessSession],
+    target: HarnessSessionHistory,
+    sessions: [HarnessSessionHistory],
     provider: HarnessContextProvider
   ) -> (selected: [ResumableChild], total: Int) {
-    guard target.canSpawnChildByDepth else { return ([], 0) }
+    guard target.canSpawnChild else { return ([], 0) }
     let resumable = sessions.compactMap { child -> ResumableChild? in
-      guard child.parentId == target.id, !child.isInitialConnectFailure,
-        child.agentSessionId?.isEmpty == false
-      else { return nil }
+      guard child.parentId == target.id, child.isResumable else { return nil }
       var agent: String?
       if let identity = child.agentIdentity {
         guard
@@ -316,7 +319,7 @@ extension HarnessHandoffContext {
       return ResumableChild(
         session: child,
         entry: HarnessHandoffResumableChild(
-          id: child.id, agent: agent, kind: child.kind, model: child.currentModel))
+          id: child.id, agent: agent, kind: child.kind, model: child.model))
     }
     let selected = resumable.sorted { $0.session.seq > $1.session.seq }
       .prefix(maxResumableChildren)

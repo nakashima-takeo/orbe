@@ -144,12 +144,13 @@ extension HarnessPalettesTests {
     let (wc, tab, hub) = (env.wc, env.tab, env.hub)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     try verifyCommandMToggle(wc: wc, tab: tab)
     try verifyDetachedResultRoute(wc: wc, tab: tab)
     try verifyModelPaletteLiveSyncAndSubmit(wc: wc, tab: tab, hub: hub)
+    try verifyBannerCannotOpenModelPaletteWhileRewinding(wc: wc, tab: tab)
     try verifySessionsPaletteLiveSyncAndOverlayReplacementRelease(wc: wc, tab: tab, hub: hub)
   }
 
@@ -263,6 +264,23 @@ extension HarnessPalettesTests {
     pumpMain(until: { hub.inquiries.isEmpty && !hub.hasRunningTurn }, timeout: Support.timeout)
     XCTAssertNotNil(
       liveApprovalTarget.readState(), "対照: 確認待ち解消後は承認ポリシー live target の readState が復帰する")
+  }
+
+  private func verifyBannerCannotOpenModelPaletteWhileRewinding(
+    wc: WindowController, tab: WorkspaceTab
+  ) throws {
+    let stream = try XCTUnwrap(wc.harnessHost(of: tab)?.streamModel)
+    let selectModelInBanner = stream.actions.onOpenModelPalette
+    stream.beginRewind()
+    XCTAssertTrue(stream.isRewinding, "前提: 戻す発話を選んでいる")
+
+    selectModelInBanner()
+    XCTAssertEqual(wc.model.overlay, .none)
+
+    stream.cancelRewind()
+    selectModelInBanner()
+    XCTAssertEqual(wc.model.overlay, .harnessModelPalette)
+    wc.dismissPalette()
   }
 
   private func verifySessionsPaletteLiveSyncAndOverlayReplacementRelease(

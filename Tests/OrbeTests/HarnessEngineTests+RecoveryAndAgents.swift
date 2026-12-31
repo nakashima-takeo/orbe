@@ -43,7 +43,8 @@ extension HarnessEngineTests {
     resumed.submitHuman("!echo\n\(ask)\n\(spawnS4)")
     pumpMain(
       until: {
-        resumed.inquiries.contains { $0.id == "q2" } && resumed.sessionSnapshot(id: "s4") != nil
+        resumed.inquiries.contains { $0.questionNumber == "q2" }
+          && resumed.sessionSnapshot(id: "s4") != nil
       },
       timeout: Support.timeout,
       "復元後の採番が s4 / q2 として引き継がれる"
@@ -95,7 +96,7 @@ extension HarnessEngineTests {
     )
     XCTAssertFalse(
       afterResumeEntries.contains {
-        if case .agentResumed(child: "s2", _, _) = $0 { true } else { false }
+        if case .agentResumed(child: "s2", _, _, _) = $0 { true } else { false }
       },
       "すり替え resume が受理されない（対: testDelegationGrandchildAutoSleepResumeAndAssignmentInheritance）"
     )
@@ -224,7 +225,7 @@ extension HarnessEngineTests {
     pumpMain(
       until: {
         reopened.entries(forSession: "s1").dropFirst(beforeAnswerCount).contains { entry in
-          if case .delivered(let items) = entry {
+          if case .delivered(let items, _) = entry {
             return items.contains { $0.kind == .childFailed }
           }
           return false

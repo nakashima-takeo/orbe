@@ -48,21 +48,29 @@ struct PaletteCard: View {
           captionLine.background(chromeProbe)
         }
 
-        if let customBody = model.customBody, !model.rows.isEmpty, customBodyMaxHeight > 0 {
+        if let sidePane = model.sidePane {
+          sidePaneBodyView(sidePane, maxHeight: customBodyMaxHeight)
+        } else if let customBody = model.customBody, !model.rows.isEmpty, customBodyMaxHeight > 0 {
           combinedBodyView(customBody, maxHeight: customBodyMaxHeight)
         } else if let customBody = model.customBody, customBodyMaxHeight > 0 {
           customBodyOnlyView(customBody, maxHeight: customBodyMaxHeight)
-        } else if !model.rows.isEmpty, listMaxHeight > 0 {
+        } else if !scrolledRows.isEmpty, listMaxHeight > 0 {
           ScrollViewReader { proxy in
             ScrollView { rowStackView }
               .frame(maxHeight: listMaxHeight)
               .fixedSize(horizontal: false, vertical: true)
               .scrollIndicators(.automatic)
-              .onChange(of: model.selected) { proxy.scrollTo(model.selected) }
-              .onChange(of: listMaxHeight) { proxy.scrollTo(model.selected) }
-              .onAppear { proxy.scrollTo(model.selected) }
+              .modifier(rowScroll(proxy, maxHeight: listMaxHeight))
               .padding(Self.listPadding)
           }
+        }
+
+        if let pinned = model.pinnedRowIndex {
+          VStack(alignment: .leading, spacing: 0) {
+            divider
+            rowView(pinned, model.rows[pinned]).padding(Self.listPadding)
+          }
+          .background(chromeProbe)
         }
 
         if !model.hint.isEmpty || !model.hintKeys.isEmpty {
@@ -251,22 +259,28 @@ struct PaletteCard: View {
       }
   }
 
+  private var scrolledRows: ArraySlice<PaletteModel.RowItem> {
+    model.rows.prefix(model.pinnedRowIndex ?? model.rows.count)
+  }
+
   var rowStackView: some View {
     VStack(spacing: 0) {
-      ForEach(Array(model.rows.enumerated()), id: \.offset) { i, row in
+      ForEach(Array(scrolledRows.enumerated()), id: \.offset) { i, row in
         rowView(i, row)
           .id(i)
       }
     }
   }
 
-  @ViewBuilder private func rowView(_ i: Int, _ row: PaletteModel.RowItem) -> some View {
+  @ViewBuilder func rowView(
+    _ i: Int, _ row: PaletteModel.RowItem, cornerRadius: CGFloat = Theme.Radius.row
+  ) -> some View {
     let selected = i == model.selected && row.enabled
     let tap: () -> Void = { if row.enabled { model.onTapRow(i) } }
     let hoverEnter: () -> Void = { if row.enabled { model.hoverSelect(i) } }
     if let customContent = row.customContent {
       SelectableRow(
-        selected: selected, action: tap, onHoverEnter: hoverEnter,
+        selected: selected, cornerRadius: cornerRadius, action: tap, onHoverEnter: hoverEnter,
         trailingHoverActions: row.trailingHoverActions
       ) { customContent }
       .opacity(row.dimmed && !selected ? Theme.Opacity.dormant : 1)
@@ -276,6 +290,7 @@ struct PaletteCard: View {
         title: row.label, selected: selected, showsChevron: row.chevron,
         kind: rowKind(row, isFirst: i == 0),
         inherited: row.inherited, leading: row.leading, detail: row.detail,
+        detailIsFailure: row.failure,
         trailing: model.rowAccessory.flatMap { $0.row == i ? $0.view : nil },
         action: tap, onHoverEnter: hoverEnter)
     }
@@ -283,8 +298,8 @@ struct PaletteCard: View {
 
   private func rowKind(_ row: PaletteModel.RowItem, isFirst: Bool) -> PaletteRow.Kind {
     if row.sectionHeader { return .sectionHeader(isFirst: isFirst) }
-    if row.createStyle { return .createAction }
     if !row.enabled { return row.failure ? .failure : .info }
+    if row.createStyle { return .createAction }
     return row.dimmed ? .dormant : .normal
   }
 }

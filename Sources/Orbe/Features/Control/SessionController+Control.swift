@@ -1,0 +1,293 @@
+import Foundation
+
+extension SessionController: ControlTarget {
+  func controlListWorkspaces() -> [[String: Any]] {
+    workspaces.enumerated().map { i, ws in
+      [
+        "id": ws.id.uuidString, "name": ws.name, "rootPath": ws.rootPath,
+        "active": i == activeWorkspace, "tabCount": ws.tabs.count, "activated": ws.activated,
+        "dormantAgentCount": ws.dormantAgentCount(),
+      ]
+    }
+  }
+
+  func controlListTabs(workspaceId: UUID?) -> Result<[[String: Any]], ControlError> {
+    if let workspaceId, !workspaces.contains(where: { $0.id == workspaceId }) {
+      return .failure(ControlError(code: -32004, message: "workspace not found"))
+    }
+    let refs = store.listedTabs().filter { ref in
+      workspaceId.map { workspaces[ref.workspaceIndex].id == $0 } ?? true
+    }
+    return .success(
+      refs.map { ref in
+        let ws = workspaces[ref.workspaceIndex]
+        let tab = ref.tab
+        return [
+          "tabId": tab.id, "workspaceId": ws.id.uuidString, "workspaceName": ws.name,
+          "kind": tab.kind.rawValue,
+          "title": tab.displayTitle(workspaceRoot: ws.rootPath),
+          "cwd": tab.cwd,
+          "agentState": tab.agentState.map { $0 as Any } ?? NSNull(),
+          "agentSessionId": tab.terminalBody?.agentSlot.session?.sessionId.map { $0 as Any }
+            ?? NSNull(),
+          "active": ref.tab === store.screen.selectedTab(in: ws),
+        ]
+      })
+  }
+
+  func controlListAgents(workspaceId: UUID?) -> Result<[[String: Any]], ControlError> {
+    let target: Workspace
+    if let workspaceId {
+      guard let ws = workspaces.first(where: { $0.id == workspaceId }) else {
+        return .failure(ControlError(code: -32004, message: "workspace not found"))
+      }
+      target = ws
+    } else {
+      target = current
+    }
+    return .success(Self.agentRows(availableAgents(in: target)))
+  }
+
+  static func agentRows(_ agents: [ResolvedAgent]) -> [[String: Any]] {
+    agents.map(\.controlDict)
+  }
+
+  func controlResolveTab(_ id: Int) -> WorkspaceTab? { store.listedTab(id: id) }
+
+  func controlPromptAgent(tab: WorkspaceTab, terminal body: TerminalTabBody, text: String)
+    -> ControlError?
+  {
+    if let refusal = body.promptRefusal { return ControlError(refusal) }
+    body.submit(text)
+    return nil
+  }
+
+  func controlSpawn(
+    workspaceId: UUID?, cwd: String?, command: String?, selects: Bool = true, openedByJob: Bool
+  ) -> Result<Int, ControlError> {
+    if let rejection = ControlDirectory.rejection("cwd", cwd) { return .failure(rejection) }
+    var index = activeWorkspace
+    if let workspaceId {
+      guard let found = workspaces.firstIndex(where: { $0.id == workspaceId }) else {
+        return .failure(ControlError(code: -32004, message: "workspace not found"))
+      }
+      index = found
+    }
+    if let refusal = startRefusal { return .failure(refusal) }
+    guard
+      let opened = openTab(
+        workspaceIndex: index, cwd: cwd, command: command,
+        selection: selects ? .tab : .unselected, openedByJob: openedByJob)
+    else { return .failure(ControlError(code: -32000, message: "spawn failed")) }
+    return .success(opened.tabId)
+  }
+
+  // 起動できない間に開くと、動かないタブだけが残る。
+  var startRefusal: ControlError? {
+    guard !terminals.canStartTerminals else { return nil }
+    return ControlError(
+      code: -32000,
+      message: "terminal host not available (no tab opened; restarting, or reopen it in Orbe)")
+  }
+
+  func controlActivateWorkspace(workspaceId: UUID) -> (activeWorkspaceId: UUID, tabIds: [Int])? {
+    guard let index = workspaces.firstIndex(where: { $0.id == workspaceId }) else { return nil }
+    switchWorkspace(to: index)
+    let ws = workspaces[index]
+    return (ws.id, ws.tabs.map(\.id))
+  }
+
+  func controlFocusTab(tabId: Int) -> Result<Any, ControlError> {
+    guard let tab = controlResolveTab(tabId) else {
+      return .failure(ControlError(code: -32004, message: "tab not found"))
+    }
+    select(tab)
+    return .success(["ok": true])
+  }
+
+  func controlCloseTab(tabId: Int) -> Result<Any, ControlError> {
+    guard let tab = controlResolveTab(tabId) else {
+      return .failure(ControlError(code: -32004, message: "tab not found"))
+    }
+    guard !isTerminatingHarness else {
+      return .failure(ControlServer.applicationTerminating)
+    }
+    closeTab(tab, origin: .controlAPI)
+    return .success(["ok": true])
+  }
+
+  func controlConfigList(workspaceId: UUID?) -> Result<Any, ControlError> {
+    let targetWorkspace: Workspace
+    if let workspaceId {
+      guard let ws = workspaces.first(where: { $0.id == workspaceId }) else {
+        return .failure(ControlError(code: -32004, message: "workspace not found"))
+      }
+      targetWorkspace = ws
+    } else {
+      targetWorkspace = current
+    }
+    let global = settingsStore.global
+    let available = availableGUIAgents(in: targetWorkspace).map(\.command)
+    let rows = SettingsRegistry.all.map {
+      Self.configRow(
+        descriptor: $0, global: global, override: targetWorkspace.settingsOverride,
+        availableAgents: available)
+    }
+    return .success(["settings": rows])
+  }
+
+  static func configRow(
+    descriptor d: SettingDescriptor, global: SettingsLayer, override: SettingsLayer?,
+    availableAgents: [String]
+  ) -> [String: Any] {
+    let overrideVal = d.allowsWorkspaceOverride ? override?.value(d.id) : nil
+    let globalVal = global.value(d.id)
+    let effective = overrideVal ?? globalVal ?? d.defaultValue()
+    let scope = overrideVal != nil ? "workspace" : (globalVal != nil ? "global" : "default")
+    return [
+      "key": d.key,
+      "value": jsonValue(effective),
+      "scope": scope,
+      "type": d.domain.typeName,
+      "domain": domainJSON(d, availableAgents: availableAgents),
+    ]
+  }
+
+  private static func jsonValue(_ v: SettingValue?) -> Any {
+    switch v {
+    case .int(let n): return n
+    case .bool(let b): return b
+    case .string(let s): return s
+    case .stringMap(let m): return m
+    case nil: return NSNull()
+    }
+  }
+
+  private static func domainJSON(_ d: SettingDescriptor, availableAgents: [String])
+    -> [String: Any]
+  {
+    switch d.domain {
+    case .intRange(let range, let step, let unit):
+      return [
+        "min": range.lowerBound, "max": range.upperBound, "step": step, "unit": unit,
+      ]
+    case .intChoices(let values, let unit): return ["values": values, "unit": unit]
+    case .toggle:
+      return ["values": [true, false]]
+    case .enumeration(let values):
+      return ["values": d.id == .defaultAgent ? availableAgents : values]
+    case .fontFamily:
+      return ["values": FontCatalog.names()]
+    case .openEnumeration:
+      return ["values": [String]()]
+    case .customSoundSource:
+      return ["keys": CustomSoundSource.jsonKeys]
+    case .stringMap(let allowedKeys):
+      var json: [String: Any] = ["keys": allowedKeys]
+      if d.id == .agentStateIcons {
+        json["symbols"] = Dictionary(
+          uniqueKeysWithValues: AgentStateIcon.curatedSymbols.map { ($0.key.state, $0.value) })
+      }
+      return json
+    case .pathTemplate:
+      return ["placeholders": WorktreePathTemplate.placeholders]
+    case .launchCommand(let defaultCommand):
+      return ["default": defaultCommand]
+    }
+  }
+
+  func controlConfigSet(key: String, value: Any, scope: String, workspaceId: UUID?) -> Result<
+    Any, ControlError
+  > {
+    guard scope == "global" || scope == "workspace" else {
+      return .failure(ControlError(code: -32602, message: "invalid scope: \(scope)"))
+    }
+    if scope == "global", workspaceId != nil {
+      return .failure(
+        ControlError(
+          code: -32602, message: "invalid workspaceId: scope global takes no workspaceId"))
+    }
+    guard let descriptor = SettingsRegistry.all.first(where: { $0.key == key }) else {
+      return .failure(ControlError(code: -32602, message: "invalid key or value for \(key)"))
+    }
+    guard scope == "global" || descriptor.allowsWorkspaceOverride else {
+      return .failure(
+        ControlError(
+          code: -32602,
+          message: "invalid scope: \(key) is global-only and cannot be overridden per workspace"))
+    }
+    guard let change = SettingChange(key: key, jsonValue: value) else {
+      return .failure(ControlError(code: -32602, message: "invalid key or value for \(key)"))
+    }
+    var target: Workspace?
+    if let workspaceId {
+      guard let ws = workspaces.first(where: { $0.id == workspaceId }) else {
+        return .failure(ControlError(code: -32004, message: "workspace not found"))
+      }
+      target = ws
+    }
+    applySetting(change, scope: scope == "workspace" ? .workspace : .global, target: target)
+    return .success(["ok": true, "key": key, "value": Self.jsonValue(change.value), "scope": scope])
+  }
+
+  func controlCreateWorkspace(name: String, rootPath: String?, openedByJob: Bool)
+    -> Result<Any, ControlError>
+  {
+    if let rejection = ControlDirectory.rejection("rootPath", rootPath) {
+      return .failure(rejection)
+    }
+    let root = rootPath ?? SessionStore.defaultNewWorkspaceRoot
+    guard let id = createWorkspace(name: name, rootPath: root, openedByJob: openedByJob)
+    else {
+      return .failure(ControlError(code: -32602, message: "workspace name is empty"))
+    }
+    let ws = current
+    return .success(["workspaceId": id.uuidString, "name": ws.name, "rootPath": ws.rootPath])
+  }
+
+  func controlRenameWorkspace(workspaceId: UUID, name: String) -> Result<Any, ControlError> {
+    guard let index = workspaces.firstIndex(where: { $0.id == workspaceId }) else {
+      return .failure(ControlError(code: -32004, message: "workspace not found"))
+    }
+    guard !name.trimmingCharacters(in: .whitespaces).isEmpty else {
+      return .failure(ControlError(code: -32602, message: "workspace name is empty"))
+    }
+    renameWorkspace(index, to: name)
+    return .success(["ok": true])
+  }
+
+  func controlSetWorkspaceRoot(workspaceId: UUID, rootPath: String) -> Result<Any, ControlError> {
+    if let rejection = ControlDirectory.rejection("rootPath", rootPath) {
+      return .failure(rejection)
+    }
+    guard let index = workspaces.firstIndex(where: { $0.id == workspaceId }) else {
+      return .failure(ControlError(code: -32004, message: "workspace not found"))
+    }
+    guard store.canChangeDir(index) else {
+      return .failure(
+        ControlError(code: -32000, message: "cannot change Home's directory"))
+    }
+    setWorkspaceDir(index, to: rootPath)
+    return .success(["ok": true])
+  }
+
+  func controlRemoveWorkspace(workspaceId: UUID) -> Result<Any, ControlError> {
+    guard let index = workspaces.firstIndex(where: { $0.id == workspaceId }) else {
+      return .failure(ControlError(code: -32004, message: "workspace not found"))
+    }
+    guard !isTerminatingHarness else {
+      return .failure(ControlServer.applicationTerminating)
+    }
+    switch store.removalBlocker(index) {
+    case .home:
+      return .failure(ControlError(code: -32000, message: "cannot remove Home"))
+    case .lastRegularWorkspace:
+      return .failure(
+        ControlError(code: -32000, message: "cannot remove the last regular workspace"))
+    case nil:
+      break
+    }
+    closeWorkspace(index, origin: .controlAPI)
+    return .success(["ok": true])
+  }
+}

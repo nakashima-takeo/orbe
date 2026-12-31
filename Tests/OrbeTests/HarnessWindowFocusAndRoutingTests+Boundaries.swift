@@ -13,7 +13,7 @@ extension HarnessWindowFocusAndRoutingTests {
     )
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     var clock: TimeInterval = 3_000
     stream.inquiryDock.confirmGuard.monotonicNow = { clock }
@@ -127,7 +127,7 @@ extension HarnessWindowFocusAndRoutingTests {
     )
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let askLine = try Support.toolLine(

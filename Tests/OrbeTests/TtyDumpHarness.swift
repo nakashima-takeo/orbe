@@ -239,11 +239,11 @@ final class TtyDumpTab {
       controller.presentedOverlay, .none, "端末起動の前提条件はオーバーレイの非表示", file: file, line: line)
     self.controller = controller
     let scriptURL = try TtyDumpStream.writeScript()
-    let tabId = try controller.controlSpawn(
+    let tabId = try controller.session.controlSpawn(
       workspaceId: nil, cwd: nil,
       command: "/usr/bin/python3 \(scriptURL.path) \(mode.rawValue)", openedByJob: false
     ).get()
-    let tab = try XCTUnwrap(controller.controlResolveTab(tabId), file: file, line: line)
+    let tab = try XCTUnwrap(controller.session.controlResolveTab(tabId), file: file, line: line)
     self.tab = tab
     let surface = try XCTUnwrap(controller.surfaceView(of: tab), file: file, line: line)
     stream = try TtyDumpStream(surface: surface, mode: mode, file: file, line: line)

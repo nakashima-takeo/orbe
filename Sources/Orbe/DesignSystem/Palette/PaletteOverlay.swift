@@ -6,6 +6,7 @@ struct PaletteOverlay: View {
 
   private static let topAnchor: CGFloat = 66
   static let cardWidth: CGFloat = 560
+  static let sidePaneCardWidth: CGFloat = 768
 
   struct CardLayout {
     let top: CGFloat
@@ -21,6 +22,10 @@ struct PaletteOverlay: View {
     return CardLayout(top: top, bottom: bottom, maxHeight: max(0, windowHeight - top - bottom))
   }
 
+  private var cardWidth: CGFloat {
+    model.sidePane == nil ? Self.cardWidth : Self.sidePaneCardWidth
+  }
+
   var body: some View {
     GeometryReader { geo in
       let layout = Self.layout(windowHeight: geo.size.height, chromeHeight: chromeHeight)
@@ -29,7 +34,7 @@ struct PaletteOverlay: View {
           .contentShape(Rectangle())
           .onTapGesture { model.onScrimTap() }
         PaletteCard(model: model, maxHeight: layout.maxHeight)
-          .frame(width: min(Self.cardWidth, geo.size.width - Theme.Space.bar * 2))
+          .frame(width: min(cardWidth, geo.size.width - Theme.Space.bar * 2))
           .padding(.top, layout.top)
           .frame(maxWidth: .infinity, alignment: .top)
       }

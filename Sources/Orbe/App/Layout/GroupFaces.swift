@@ -101,8 +101,8 @@ final class GroupFaces {
     onWindowCommand?(command)
   }
 
-  func rekey(_ key: String) {
-    group.rekey(key)
+  func groupDidRekey() {
+    let key = group.key
     view.editor.setRoot(key)
     MainActor.assumeIsolated {
       editor.rootDidChange(to: key, defaultScreen: Self.defaultScreen(of: key))
@@ -114,7 +114,9 @@ final class GroupFaces {
       other.view.editor.releaseBody()
       editor.adopt(from: other.editor)
     }
-    guard let pending = other.pendingDocuments.take() else { return }
+    let pending = other.pendingDocuments.take()
+    other.group.editorState.documents = nil
+    guard let pending else { return }
     if materialized {
       MainActor.assumeIsolated {
         editor.restore(paths: pending.open, active: pending.active, preview: pending.preview)

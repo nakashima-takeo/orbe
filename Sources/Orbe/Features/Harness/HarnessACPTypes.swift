@@ -44,6 +44,16 @@ struct HarnessACPApprovalPolicyDowngrade: Equatable, Sendable {
   let detail: String?
 }
 
+enum HarnessACPSteeringMethod: Equatable, Sendable {
+  case steeringRequest
+  case overlappingPrompt
+}
+
+enum HarnessACPSteerOutcome: Equatable, Sendable {
+  case accepted
+  case declined
+}
+
 struct HarnessACPConnectionInfo: Equatable, Sendable {
   let name: String
   let version: String
@@ -53,6 +63,7 @@ struct HarnessACPConnectionInfo: Equatable, Sendable {
   let approvalPolicyDowngrade: HarnessACPApprovalPolicyDowngrade?
   let desiredEffort: String?
   let supportsQuota: Bool
+  let steeringMethod: HarnessACPSteeringMethod?
   let excludedHTTPMCPServers: [String]
 
   func effectiveModel(choice: HarnessModelChoice?, fallback: String? = nil) -> String? {
@@ -72,6 +83,7 @@ struct HarnessACPConnectionInfo: Equatable, Sendable {
     approvalPolicyDowngrade: HarnessACPApprovalPolicyDowngrade?,
     desiredEffort: String? = nil,
     supportsQuota: Bool = false,
+    steeringMethod: HarnessACPSteeringMethod? = nil,
     excludedHTTPMCPServers: [String] = []
   ) {
     self.name = name
@@ -82,6 +94,7 @@ struct HarnessACPConnectionInfo: Equatable, Sendable {
     self.approvalPolicyDowngrade = approvalPolicyDowngrade
     self.desiredEffort = desiredEffort
     self.supportsQuota = supportsQuota
+    self.steeringMethod = steeringMethod
     self.excludedHTTPMCPServers = excludedHTTPMCPServers
   }
 }
@@ -104,7 +117,7 @@ struct HarnessACPStartOptions {
   let effortRule: HarnessEffortRule
   let preferredApprovalModes: [String]
   let fallbackApprovalModes: [HarnessACPApprovalModeFallback]
-  let resumeSessionId: String?
+  let opening: HarnessSessionOpening
   let deliveryQueue: DispatchQueue?
   let timing: HarnessProcess.Timing
   let processRecorder: HarnessProcessRecorder?
@@ -121,7 +134,7 @@ struct HarnessACPStartOptions {
     effortRule: HarnessEffortRule = .init(scene: .newSession(nil), policy: .init()),
     preferredApprovalModes: [String] = [],
     fallbackApprovalModes: [HarnessACPApprovalModeFallback] = [],
-    resumeSessionId: String? = nil,
+    opening: HarnessSessionOpening = .new,
     deliveryQueue: DispatchQueue? = nil,
     timing: HarnessProcess.Timing = .default,
     processRecorder: HarnessProcessRecorder? = nil
@@ -137,7 +150,7 @@ struct HarnessACPStartOptions {
     self.effortRule = effortRule
     self.preferredApprovalModes = preferredApprovalModes
     self.fallbackApprovalModes = fallbackApprovalModes
-    self.resumeSessionId = resumeSessionId
+    self.opening = opening
     self.deliveryQueue = deliveryQueue
     self.timing = timing
     self.processRecorder = processRecorder

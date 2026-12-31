@@ -1,6 +1,5 @@
 import Foundation
 import OrbeSessionLog
-import OrbeTerminalCore
 import OrbeTerminalWire
 
 final class TerminalTabBody {
@@ -17,19 +16,32 @@ final class TerminalTabBody {
   private var reportedCwd: String?
   var cwd: String { reportedCwd ?? launch.cwd }
 
+  private(set) var sessionTitle: String?
+
   private(set) var agentSlot: AgentSlot = .none {
     didSet {
+      if let identity = oldValue.identity { heldConversations.insert(identity) }
       if agentState != oldValue.report?.state { emitAgentState() }
       if agentSlot != oldValue { onEvent?(.agentChanged) }
     }
+  }
+
+  private(set) var agentRun: AgentRun?
+
+  // 会話は、CLI が終わるか別の会話に替わると agentSlot から離れるが、記録はタブを閉じるまで残る。
+  private var heldConversations: Set<SessionEvent.Agent> = []
+  var conversations: Set<SessionEvent.Agent> {
+    agentSlot.identity.map { heldConversations.union([$0]) } ?? heldConversations
   }
 
   var agentReport: AgentReport? { agentSlot.report }
   var agentStatus: TabAgentStatus? { agentReport.map(TabAgentStatus.init) }
   var agentState: String? { agentReport?.state }
   var isDormant: Bool { agentSlot.isDormant }
+  private(set) var hasEndedShell = false
 
   private let resumeSpawn: WorkspaceTab.ResumeSpawn?
+  var preparedResume: WorkspaceTab.ResumeCommand?
 
   init(
     tabId: Int, terminal: any TabTerminal, launch: TerminalLaunch, agent: AgentSession? = nil,
@@ -55,15 +67,15 @@ final class TerminalTabBody {
 
   // シェルが無いのに、タブが残る。
   private func endAgent() {
+    hasEndedShell = true
     let hadState = agentState != nil
     recordDetached(origin: .process)
+    clearSessionTitle()
+    agentRun = nil
     agentSlot = .none
     // 起動の呼び出しの中で失敗したときも、呼び出した側が待ち始めた後に届ける。
     if !hadState { DispatchQueue.main.async { [weak self] in self?.emitAgentState() } }
   }
-
-  func paste(_ text: String) { terminal.paste(text) }
-  func press(_ key: TerminalKeyPress) { terminal.press(key) }
 
   func renumber(_ id: Int, with replacement: any TabTerminal) -> any TabTerminal {
     tabId = id
@@ -83,16 +95,19 @@ final class TerminalTabBody {
 
   func returnToDormant(with replacement: any TabTerminal) -> any TabTerminal {
     let ended = replaceTerminal(with: replacement)
+    hasEndedShell = false
     launch = TerminalLaunch(cwd: cwd)
     reportedCwd = nil
     title = ""
     let hadState = agentState != nil
+    agentRun = nil
     if let session = agentSlot.session, session.sessionId != nil {
       agentSlot = .dormant(session)
     } else {
       agentSlot = .none
     }
     if !hadState { emitAgentState() }
+    onEvent?(.titleChanged)
     return ended
   }
 
@@ -105,10 +120,12 @@ final class TerminalTabBody {
     case .title(let reported):
       guard reported != title else { return }
       title = reported
-      onEvent?(.title(title))
+      onEvent?(.titleChanged)
     case .pwd(let reported):
       // 空は「分からない」を表す。
       guard !reported.isEmpty, reported != reportedCwd else { return }
+      // 端末ホストは、プログラムがタイトルを付けるまで、作業フォルダーのパスをタイトルとして知らせる。
+      if title == cwd { title = "" }
       reportedCwd = reported
       onEvent?(.pwd(reported))
     case .agentReports(let reports):
@@ -122,9 +139,12 @@ final class TerminalTabBody {
 
   func materialize() {
     mayHaveShell = true
+    hasEndedShell = false
     if case .dormant(let session) = agentSlot {
       let identity = agentSlot.identity
-      if let spawn = resumeSpawn?(session) {
+      let prepared = preparedResume
+      preparedResume = nil
+      if let spawn = prepared ?? resumeSpawn?(session) {
         launch.command = spawn.command
         launch.env = spawn.env
         agentSlot = .live(session: session, report: nil)
@@ -135,43 +155,92 @@ final class TerminalTabBody {
           onEvent?(
             .identity(.closed(identity, origin: .unresolved, reason: nil), at: Date()))
         }
+        clearSessionTitle()
       }
     }
     OrbeRuntimeEnv.inject(into: &launch.env, tabId: tabId)
     terminal.start(launch)
   }
 
-  func reconnect(to running: RunningTerminal, agent: AgentSlot) {
+  func reconnect(to running: RunningTerminal, agent: AgentSlot, run: AgentRun?) {
     mayHaveShell = true
+    if agentSlot.identity != agent.identity { sessionTitle = nil }
+    title = running.title ?? ""
+    agentRun = run
     agentSlot = agent
-    receive(.title(running.title ?? ""))
     receive(.pwd(running.workingDirectory))
+    onEvent?(.titleChanged)
     terminal.reconnect(to: running)
   }
 
   // 途中の状態を 1 つずつ入れると、開き直した直後に、過ぎた状態の通知とイベントが続けて出る。
   func applyReports(_ reports: [TerminalReport], receivedAt: Date = Date()) {
     var slot = agentSlot
+    var run = agentRun
     var hasChangedState = false
-    var transitions: [(WorkspaceTab.IdentityTransition, at: Date)] = []
+    var hasHook = false
+    var changes: [AgentSlotChange] = []
+    var exchanges: [ExchangeReport] = []
     for report in reports {
-      let before = slot.identity
-      guard let applied = slot.apply(report, receivedAt: receivedAt) else { continue }
+      let before = slot
+      guard let applied = slot.apply(report, run: &run, receivedAt: receivedAt) else { continue }
       if applied.hasChangedState { hasChangedState = true }
-      let after = slot.identity
-      guard before != after else { continue }
-      if let before {
-        transitions.append(
-          (.closed(before, origin: .agent, reason: applied.reason), applied.date))
+      if case .hook = report { hasHook = true }
+      if let exchange = applied.exchange { exchanges.append(exchange) }
+      if before.identity != slot.identity {
+        changes.append(AgentSlotChange(before: before, after: slot, applied: applied))
       }
-      if let after { transitions.append((.opened(after), applied.date)) }
     }
     // agentSlot を変えると、端末ホストに預ける。その後に落ちると、もう一度届いた報告では同一性が変わらず、記録が欠ける。
-    for (transition, date) in transitions { onEvent?(.identity(transition, at: date)) }
-    agentSlot = slot
+    for change in changes { record(change) }
+    if !exchanges.isEmpty {
+      heldConversations.formUnion(exchanges.map(\.conversation))
+      onEvent?(.exchangesReported(exchanges))
+    }
+    follow(run, slot)
+    if hasHook { onEvent?(.hookReported) }
     if hasChangedState, agentState == "waiting" || agentState == "done" {
       onEvent?(.needsAttention)
     }
+  }
+
+  private func follow(_ run: AgentRun?, _ slot: AgentSlot) {
+    let hasChangedOnlyRun = run != agentRun && slot == agentSlot
+    agentRun = run
+    agentSlot = slot
+    if hasChangedOnlyRun { onEvent?(.agentChanged) }
+  }
+
+  private func record(_ change: AgentSlotChange) {
+    let (before, after, applied) = (change.before, change.after, change.applied)
+    if let closed = before.identity {
+      onEvent?(
+        .identity(
+          .closed(closed, origin: .agent, reason: applied.reason), at: applied.date))
+    }
+    clearSessionTitle()
+    if let opened = after.identity {
+      onEvent?(.identity(.opened(opened), at: applied.date))
+    }
+  }
+
+  func applySessionTitle(_ lookup: AgentRecordLookup<String>, for identity: SessionEvent.Agent) {
+    guard agentSlot.identity == identity else { return }
+    let next: String?
+    switch lookup {
+    case .found(let title): next = TextSanitizer.sanitizeOptionalTitle(title)
+    case .absent: next = nil
+    case .unavailable: return
+    }
+    guard sessionTitle != next else { return }
+    sessionTitle = next
+    onEvent?(.titleChanged)
+  }
+
+  private func clearSessionTitle() {
+    guard sessionTitle != nil else { return }
+    sessionTitle = nil
+    onEvent?(.titleChanged)
   }
 
   func recordDetached(origin: TabCloseOrigin) {
@@ -188,6 +257,7 @@ final class TerminalTabBody {
 
   func resetAgentState() {
     guard let agentState, AgentRollup.priorityOrder.contains(agentState) else { return }
+    agentRun = nil
     updateReport { $0.reset() }
   }
 
@@ -205,4 +275,10 @@ final class TerminalTabBody {
       explicitTitle: explicitTitle,
       id: tabId)
   }
+}
+
+private struct AgentSlotChange {
+  let before: AgentSlot
+  let after: AgentSlot
+  let applied: AgentSlot.Applied
 }

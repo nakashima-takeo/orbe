@@ -11,6 +11,7 @@ extension HarnessStreamLiveActivity {
     let displayedThoughtExcerpt: String?
     var isFreshConnecting = false
     var connectingStartedAt: Date?
+    var isRewindSubmitted = false
   }
 
   static func derive(_ input: Input) -> Self {
@@ -22,6 +23,12 @@ extension HarnessStreamLiveActivity {
         displayedPhase: .connecting)
     }
     guard input.isLive else { return .hidden }
+    if input.isRewindSubmitted {
+      return Self(
+        mode: .active(
+          phase: .waitingResponse, tool: nil, thoughtExcerpt: nil, startedAt: nil),
+        displayedPhase: .waitingResponse)
+    }
 
     let orderedSessions = input.sessions.sorted { $0.seq < $1.seq }
     let sessionsById = Dictionary(uniqueKeysWithValues: orderedSessions.map { ($0.id, $0) })
@@ -163,7 +170,8 @@ extension HarnessStreamModel {
         liveProgressById: liveProgressById,
         displayedThoughtExcerpt: displayedThoughtExcerpt(for: sid),
         isFreshConnecting: isFreshConnecting,
-        connectingStartedAt: connectingStartedAt
+        connectingStartedAt: connectingStartedAt,
+        isRewindSubmitted: rewindSubmission != nil
       )
     )
     applyLiveActivity(next, allowsAutoScrollOnAppear: allowsAutoScrollOnAppear)
@@ -228,7 +236,7 @@ extension HarnessStreamModel {
     case .done:
       phase = .completed
     case .idle:
-      if case .outcome(.completed) = lastBoundary(in: entries) {
+      if case .outcome(.completed) = entries.lastBoundary {
         phase = .completed
       } else {
         phase = .idle
@@ -242,16 +250,5 @@ extension HarnessStreamModel {
       tool: tool,
       turnStartedAt: phase.tracksElapsedTime ? turnStartedAt : nil
     )
-  }
-
-  private static func lastBoundary(in entries: [HarnessEntry]) -> HarnessBoundary? {
-    for entry in entries.reversed() {
-      switch entry {
-      case .outcome(let outcome): return .outcome(outcome)
-      case .cancelled(let cause, let waits): return .cancelled(cause: cause, waits: waits)
-      default: continue
-      }
-    }
-    return nil
   }
 }

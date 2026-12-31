@@ -237,7 +237,9 @@ extension HarnessHub {
       throw Self.reject(HarnessMessages.childStillWaitingGroupError(childId: child.id))
     }
     parent.appendCommitted(
-      .agentResumed(child: child.id, childKind: child.kind, group: input.group)
+      .agentResumed(
+        child: child.id, childKind: child.kind, group: input.group,
+        childEntryCount: child.transcript.committed.count)
     )
     parent.openWait(.child(child.id))
     if let group = input.group {

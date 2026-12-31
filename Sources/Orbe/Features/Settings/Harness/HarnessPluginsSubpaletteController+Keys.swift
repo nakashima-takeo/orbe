@@ -1,11 +1,21 @@
 import Foundation
 
 extension HarnessPluginsSubpaletteController {
+  var currentSelection: PendingSelection? {
+    switch page {
+    case .list: selectedListRow.map(PendingSelection.list)
+    case .detail: selectedDetailRow.map(PendingSelection.detail)
+    case .registration: selectedRegistrationRow.map(PendingSelection.registration)
+    case .selection: selectedSelectionRow.map(PendingSelection.selection)
+    case .repositoryTrust: nil
+    }
+  }
+
   private var selectedListRow: HarnessPluginRows.ListRowKind? {
     listRows.indices.contains(host.selectedIndex) ? listRows[host.selectedIndex] : nil
   }
 
-  private var selectedDetailRow: HarnessPluginRows.DetailRowKind? {
+  var selectedDetailRow: HarnessPluginRows.DetailRowKind? {
     detailRows.indices.contains(host.selectedIndex) ? detailRows[host.selectedIndex] : nil
   }
 
@@ -15,6 +25,10 @@ extension HarnessPluginsSubpaletteController {
       activateListRow()
     case .detail(let name):
       activateDetailRow(name: name)
+    case .registration:
+      activateRegistrationRow()
+    case .selection:
+      activateSelectionRow()
     case .repositoryTrust:
       trustRepository()
     }
@@ -24,19 +38,19 @@ extension HarnessPluginsSubpaletteController {
     switch page {
     case .list:
       switch selectedListRow {
-      case .untrustedGuide, .plugin: break
+      case .untrustedGuide, .plugin, .register: break
       default: return false
       }
       activateListRow()
       return true
     case .detail(let name):
       switch selectedDetailRow {
-      case .untrustedGuide, .globalEnablement, .workspaceEnablement: break
+      case .untrustedGuide, .globalEnablement, .workspaceEnablement, .autoUpdate: break
       default: return false
       }
       activateDetailRow(name: name)
       return true
-    case .repositoryTrust:
+    case .registration, .selection, .repositoryTrust:
       return false
     }
   }
@@ -60,6 +74,8 @@ extension HarnessPluginsSubpaletteController {
       return false
     case .detail(let name):
       show(.list, selecting: .list(.plugin(name)))
+    case .registration, .selection:
+      returnFromRegistration()
     case .repositoryTrust(let target):
       returnFromTrust(target)
     }
@@ -80,14 +96,20 @@ extension HarnessPluginsSubpaletteController {
       }
     case .repositoryTrust:
       revokeRepository()
-    case .list:
+    case .list, .registration, .selection:
       break
     }
   }
 
   func handleQueryChange() {
-    guard page == .list else { return }
-    pendingSelection = .firstEnabled
+    switch page {
+    case .list: pendingSelection = .firstEnabled
+    case .registration:
+      errorMessage = nil
+      pendingSelection = .registration(.remote)
+    case .selection: pendingSelection = .firstSelectableItem
+    case .detail, .repositoryTrust: return
+    }
     host.requestRebuild(refocus: false)
   }
 
@@ -97,7 +119,9 @@ extension HarnessPluginsSubpaletteController {
       show(.repositoryTrust(.list))
     case .plugin(let name):
       show(.detail(name))
-    case .errorBanner, .collisions, .layerDiagnostics, .empty, nil:
+    case .register:
+      openRegistration()
+    case .errorBanner, .layerDiagnostics, .empty, nil:
       break
     }
   }
@@ -120,7 +144,18 @@ extension HarnessPluginsSubpaletteController {
         try context.configStore.setPluginEnabled(
           !current.isEnabled, for: name, scope: .workspace(workspaceId))
       }
-    case .errorBanner, .enablementHeader:
+    case .autoUpdate:
+      guard let gitHub = registeredPlugin(name)?.gitHub else { return }
+      write(selecting: .detail(.autoUpdate)) {
+        try context.pluginCoordinator.setAutoUpdate(name, !gitHub.autoUpdate)
+      }
+    case .update:
+      activateUpdateRow(name)
+    case .unregister:
+      write(selecting: .detail(.unregister)) {
+        try context.pluginCoordinator.unregister(name)
+      }
+    case .errorBanner, .enablementHeader, .sourceHeader, .updateFailure:
       break
     }
   }

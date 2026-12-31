@@ -17,10 +17,15 @@ struct ScreenState {
   private(set) var activeWorkspaceId: UUID?
   private var selections: [UUID: Selection]
   private(set) var showsEditor = false
+  var windowSize: WindowSize?
 
-  init(activeWorkspaceId: UUID? = nil, selections: [UUID: Selection] = [:]) {
+  init(
+    activeWorkspaceId: UUID? = nil, selections: [UUID: Selection] = [:],
+    windowSize: WindowSize? = nil
+  ) {
     self.activeWorkspaceId = activeWorkspaceId
     self.selections = selections
+    self.windowSize = windowSize
   }
 
   func selection(of ws: Workspace) -> Selection { selections[ws.id] ?? .empty }

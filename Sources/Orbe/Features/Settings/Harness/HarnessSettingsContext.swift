@@ -9,6 +9,8 @@ struct HarnessSettingsContext {
   let folder: String
   let adapterResolver: HarnessAdapterResolver
   let adapterCoordinator: HarnessAdapterCoordinator
+  let pluginCoordinator: HarnessPluginCoordinator
+  let choosePluginFolder: () -> URL?
   let userRoot: URL
   let scheduleDebounce: (TimeInterval, @escaping @MainActor () -> Void) -> () -> Void
   let copyToClipboard: (String) -> Void
@@ -26,6 +28,8 @@ struct HarnessSettingsContext {
     folder: String = "",
     adapterResolver: HarnessAdapterResolver = HarnessAdapterResolver(),
     adapterCoordinator: HarnessAdapterCoordinator? = nil,
+    pluginCoordinator: HarnessPluginCoordinator? = nil,
+    choosePluginFolder: @escaping () -> URL? = { nil },
     userRoot: URL = HomeFolder.url,
     scheduleDebounce: @escaping (TimeInterval, @escaping @MainActor () -> Void) -> () -> Void =
       HarnessSettingsContext.defaultScheduleDebounce,
@@ -48,6 +52,12 @@ struct HarnessSettingsContext {
       ?? HarnessAdapterCoordinator(
         manager: HarnessAdapterManager(isKindInUse: { _ in false })
       )
+    self.pluginCoordinator =
+      pluginCoordinator
+      ?? HarnessPluginCoordinator(
+        configStore: configStore, packageUsage: HarnessPluginPackageUsage(),
+        hasUsableDatabases: { configStore.isAvailable })
+    self.choosePluginFolder = choosePluginFolder
     self.userRoot = userRoot
     self.scheduleDebounce = scheduleDebounce
     self.copyToClipboard = copyToClipboard
@@ -132,6 +142,7 @@ struct HarnessSettingsContext {
     if case HarnessConfigStoreError.invalidFallbackNote(let noteError) = error {
       return noteError.message(l10n)
     }
+    if let error = error as? HarnessPluginError { return error.message(l10n.language) }
     return HarnessTextSanitizer.sanitizeErrorMessage(
       error.localizedDescription, fallback: l10n.string(.settingsHarnessErrSaveFailed))
   }

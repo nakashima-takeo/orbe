@@ -10,18 +10,28 @@ extension HarnessMessages {
     _ budget: ActiveTurnBudget,
     continuation: AutoFallbackContinuation?,
     handoffToken: UInt64?,
-    cliCommands: [HarnessCLICommand]
+    cliCommands: [HarnessCLICommand],
+    mcpNames: HarnessMCPConnectionNames
   ) -> String {
-    let original = formatTurnPrompt(budget.originalDeliveries, cliCommands: cliCommands)
-    guard let continuation, budget.hasProgress else { return original }
+    func format(_ deliveries: [HarnessDelivery]) -> String {
+      formatTurnPrompt(deliveries, cliCommands: cliCommands, mcpNames: mcpNames)
+    }
+    let steered = budget.steeredDeliveries
+    guard let continuation, budget.hasProgress else {
+      return format(budget.originalDeliveries + steered)
+    }
     guard budget.handoffTokenAtLastPrompt == handoffToken else {
+      let subject = steered.isEmpty ? "中断した作業の元の依頼は" : "中断した作業の元の依頼と、作業の途中で届いた発言は"
       return "利用枠の上限により別の CLI へ引き継ぎました。引き継ぎ情報を確認し、中断した作業を続けてください。"
-        + "中断した作業の元の依頼は次のとおりです。\n\n" + original
+        + "\(subject)次のとおりです。\n\n" + format(budget.originalDeliveries + steered)
     }
-    return switch continuation {
-    case .switched: "利用枠の上限によりモデルを切り替えました。中断した作業を続けてください。"
-    case .recovered: "利用枠が回復しました。中断した作業を続けてください。"
-    }
+    let instruction =
+      switch continuation {
+      case .switched: "利用枠の上限によりモデルを切り替えました。中断した作業を続けてください。"
+      case .recovered: "利用枠が回復しました。中断した作業を続けてください。"
+      }
+    guard !steered.isEmpty else { return instruction }
+    return instruction + "作業の途中で届いた発言は次のとおりです。\n\n" + format(steered)
   }
 
   static let fallbackExhaustedStopReason =

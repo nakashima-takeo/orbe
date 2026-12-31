@@ -18,7 +18,7 @@ extension HarnessEngineTests {
     }
   }
 
-  private func shownDeliveries(_ hub: HarnessHub) -> [[String]] {
+  func shownDeliveries(_ hub: HarnessHub) -> [[String]] {
     Support.deliveredItems(in: hub, sessionId: "s1").map { $0.map(\.shown) }
   }
 
@@ -52,9 +52,11 @@ extension HarnessEngineTests {
     let hub = try startHubHoldingFirstTurn(log: HarnessPromptLog())
     defer { Support.shutdown(hub) }
     for text in ["A", "/x", "B"] { hub.submitHuman(text) }
-    var listed = [hub.queuedHumanInputs]
+    var listed = [hub.queuedHumanInputs.map(\.shown)]
     let observer = hub.addObserver { [weak hub] _ in
-      if let inputs = hub?.queuedHumanInputs, listed.last != inputs { listed.append(inputs) }
+      if let inputs = hub?.queuedHumanInputs.map(\.shown), listed.last != inputs {
+        listed.append(inputs)
+      }
     }
     defer { hub.removeObserver(observer) }
 
@@ -117,7 +119,7 @@ extension HarnessEngineTests {
           conversationId: id, options: Support.makeResumeOptions(launcher: launcher))
       }
     }
-    let notice = HarnessMessages.notice(cause: .interrupt).text
+    let notice = HarnessMessages.notice(cause: .interrupt, steeredInputs: []).text
 
     interruptThenDeliverSlashInput()
     XCTAssertEqual(deliver("続き")?.contains(notice), true)

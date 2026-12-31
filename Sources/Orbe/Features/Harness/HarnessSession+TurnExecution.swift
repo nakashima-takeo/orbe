@@ -18,7 +18,8 @@ extension HarnessSession {
     syncActivityStartedAt(now: startedAt)
     emitEffect(transcript.startTurn(), emitsLiveProgress: false)
     let turnStartCommittedCount = transcript.committed.count
-    appendCommitted(.delivered(items: deliveries.map(HarnessDeliveredItem.init(from:))))
+    appendCommitted(
+      .delivered(items: deliveries.map(HarnessDeliveredItem.init(from:)), effort: effortRecord))
     if isRoot { emitUserPromptSubmitHooks(deliveries, host: host) }
     host.onSessionStateChanged(self)
 
@@ -29,7 +30,7 @@ extension HarnessSession {
     cancelPendingTurnWork()
   }
 
-  private func emitUserPromptSubmitHooks(
+  func emitUserPromptSubmitHooks(
     _ deliveries: [HarnessDelivery], host: HarnessSessionHost
   ) {
     for delivery in deliveries {
@@ -92,6 +93,7 @@ extension HarnessSession {
         return
       }
       budget.handoffTokenAtLastPrompt = lastHandoffToken
+      budget.steeredDeliveries += turnState.steeredDeliveries
       let closeTools: Bool
       if case .completed = result { closeTools = false } else { closeTools = true }
       emitEffect(transcript.endTurn(closeRunningTools: closeTools), emitsLiveProgress: false)
@@ -167,10 +169,18 @@ extension HarnessSession {
     }
     let token = connectionToken
     let prompt = HarnessMessages.turnPrompt(
-      budget, continuation: continuation, handoffToken: lastHandoffToken, cliCommands: cliCommands)
+      budget, continuation: continuation, handoffToken: lastHandoffToken,
+      cliCommands: cliCommands, mcpNames: mcpConnectionNames)
     do {
-      let stopReason = try await conn.prompt(prompt)
+      let stopReason: HarnessACPStopReason
+      do {
+        stopReason = try await conn.prompt(prompt)
+      } catch {
+        await closeSteering(of: turnState)
+        throw error
+      }
       let reported = conn.reportedConfig()
+      await closeSteering(of: turnState)
       let agyExhaustion = await verifyAgyQuotaWarningIfNeeded(
         stopReason: stopReason, turnState: turnState, token: token)
       if case .exhausted = agyExhaustion {

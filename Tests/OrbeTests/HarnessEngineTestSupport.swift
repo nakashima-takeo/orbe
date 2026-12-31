@@ -337,7 +337,7 @@ enum HarnessEngineTestSupport {
 
   static func deliveredItems(in hub: HarnessHub, sessionId: String) -> [[HarnessDeliveredItem]] {
     hub.entries(forSession: sessionId).compactMap { entry -> [HarnessDeliveredItem]? in
-      if case .delivered(let items) = entry { return items }
+      if case .delivered(let items, _) = entry { return items }
       return nil
     }
   }

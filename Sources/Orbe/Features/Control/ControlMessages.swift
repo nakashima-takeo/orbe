@@ -58,10 +58,9 @@ extension ControlEvent {
         tabId: tabId, state: status?.state,
         message: status?.message?.resolve(with: localization), sessionId: sessionId,
         failed: status?.hasFailed == true)
-    case .title(let title): self = .title(tabId: tabId, title: title)
     case .pwd(let path): self = .pwd(tabId: tabId, path: path)
-    case .agentChanged, .needsAttention, .identity, .closeRequested, .terminalStatusChanged,
-      .cwdSynced:
+    case .agentChanged, .needsAttention, .hookReported, .exchangesReported, .titleChanged,
+      .identity, .closeRequested, .terminalStatusChanged, .cwdSynced, .connectionChanged:
       return nil
     }
   }

@@ -31,8 +31,7 @@ func runCalendar(_ args: [String]) -> Never {
 }
 
 private func calendarList(_ args: [String]) -> Never {
-  if hasHelp(args) { usageExit(calendarUsage, 0) }
-  rejectLeftovers(args, positionals: 0)
+  finishArgs(args, positionals: 0, help: calendarUsage)
   respond(callJobOrExit("calendar_list", [:])) { result in
     for calendar in result["calendars"]?.elements ?? [] {
       printRow([
@@ -54,8 +53,7 @@ private func calendarSet(_ args: [String]) -> Never {
   var rest = args
   let version = takeIntOption(&rest, "--version", requires: "a version number")
   let source = takeDocumentSource(&rest)
-  if hasHelp(rest) { usageExit(calendarUsage, 0) }
-  rejectLeftovers(rest, positionals: 0)
+  finishArgs(rest, positionals: 0, help: calendarUsage)
   var params = ["definition": readDocument(source, verb: "calendar set")]
   params["version"] = version.map(JSONValue.init(integer:))
   respond(callJobOrExit("calendar_set", params)) {
@@ -71,8 +69,7 @@ private func calendarDelete(_ args: [String]) -> Never {
 }
 
 private func takeCalendar(_ args: [String], verb: String) -> String {
-  if hasHelp(args) { usageExit(calendarUsage, 0) }
-  rejectLeftovers(args, positionals: 1)
+  finishArgs(args, positionals: 1, help: calendarUsage)
   guard let calendar = args.first else { usageDie("\(verb) requires <calendar>") }
   return calendar
 }

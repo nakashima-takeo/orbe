@@ -44,12 +44,12 @@ extension WindowControllerClosedAgentsTests {
     let wc = try makeHarnessController(dirA: dirA.path, dirB: dirB.path, adapterCommand: fakeCmd)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: dirA.path, firstInput: "!say closed-msg"))
-    let originalTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+      wc.session.launchHarnessTab(workspaceIndex: 0, cwd: dirA.path, firstInput: "!say closed-msg"))
+    let originalTab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let original = try XCTUnwrap(originalTab.harnessBody)
     let convId = original.conversationId
     pumpMain(
@@ -63,20 +63,21 @@ extension WindowControllerClosedAgentsTests {
     composer.setComposing(true)
     composer.updateDraftFromUser("変換中")
 
-    wc.closeTab(originalTab, origin: .gesture)
+    wc.closeTab(originalTab)
     let database = try wc.harnessConversationStore.requireDatabase()
     XCTAssertEqual(try database.loadComposerDraft(scope: .conversation(convId)), "変換中")
     pumpMain(until: { !wc.hasAnyLiveHarnessEntries }, "閉鎖完了")
 
     let restoreRes = try XCTUnwrap(
-      try wc.controlRestoreSessions(sessionIds: [convId.uuidString], openedByJob: false).get()
+      try wc.session.controlRestoreSessions(sessionIds: [convId.uuidString], openedByJob: false)
+        .get()
         as? [String: Any])
     let restoreResults = try XCTUnwrap(restoreRes["results"] as? [[String: Any]])
     XCTAssertEqual(restoreResults.first?["status"] as? String, "unknown", "restore_sessions に非混在")
 
     let palette = try openClosedAgentsFromTabAddMenu(wc)
-    XCTAssertEqual(palette.items.map(\.anchorKey), ["harness:\(convId.uuidString)"])
-    let closedItem = try XCTUnwrap(palette.items.first)
+    XCTAssertEqual(palette.rows.map(\.item.anchorKey), ["harness:\(convId.uuidString)"])
+    let closedItem = try XCTUnwrap(palette.rows.first?.item)
     let restoreAction = try XCTUnwrap(palette.onRestore)
     palette.activate()
 
@@ -94,7 +95,7 @@ extension WindowControllerClosedAgentsTests {
       },
       "復元タブが .live へ再接続")
 
-    wc.select(0)
+    wc.session.select(0)
     let countBeforeDup = wc.current.tabs.count
     restoreAction(closedItem)
     XCTAssertEqual(wc.current.tabs.count, countBeforeDup, "開中会話は二重起動しない")
@@ -116,13 +117,13 @@ extension WindowControllerClosedAgentsTests {
       dirA: dirA.path, dirB: dirB.path, adapterCommand: "'\(gatedScript)'")
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     defer { FileManager.default.createFile(atPath: allowExit, contents: Data()) }
 
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: dirA.path, firstInput: "persist-turn"))
-    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+      wc.session.launchHarnessTab(workspaceIndex: 0, cwd: dirA.path, firstInput: "persist-turn"))
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let convId = try XCTUnwrap(tab.harnessBody?.conversationId)
     pumpMain(
       until: {
@@ -131,18 +132,18 @@ extension WindowControllerClosedAgentsTests {
       },
       "初回ターン完了・DB 保存")
 
-    wc.closeTab(tab, origin: .gesture)
+    wc.closeTab(tab)
     pumpMain(until: { FileManager.default.fileExists(atPath: termFlag) }, ".stopping 窓へ移行")
     XCTAssertTrue(wc.hasAnyLiveHarnessEntries, "前提: .stopping 窓の途中")
 
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(
         SettingKeys.harnessAdapterCommandClaude,
         "'\(HarnessTestSupport.fakeACPPath)' --cli-style claude"),
       scope: .global)
     wc.showClosedAgentsPalette()
     let palette = try XCTUnwrap(wc.model.closedAgentsPalette)
-    XCTAssertEqual(palette.items.map(\.anchorKey), ["harness:\(convId.uuidString)"])
+    XCTAssertEqual(palette.rows.map(\.item.anchorKey), ["harness:\(convId.uuidString)"])
     palette.activate()
 
     let restoredTab = try XCTUnwrap(
@@ -171,19 +172,19 @@ extension WindowControllerClosedAgentsTests {
     let wc = try makeHarnessController(dirA: dirA.path, dirB: dirB.path, adapterCommand: fakeCmd)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
-    let termOpened = try XCTUnwrap(wc.openTab(workspaceIndex: 0, cwd: dirA.path))
-    let termTab = try XCTUnwrap(wc.controlResolveTab(termOpened.tabId))
+    let termOpened = try XCTUnwrap(wc.session.openTab(workspaceIndex: 0, cwd: dirA.path))
+    let termTab = try XCTUnwrap(wc.session.controlResolveTab(termOpened.tabId))
     termTab.terminalBody?.applyReport(
       AgentHookReport(agent: "claude", state: "idle", sessionId: "term-survives"))
-    wc.closeTab(termTab, origin: .gesture)
+    wc.closeTab(termTab)
 
     wc.harnessConversationStore.close()
     wc.showClosedAgentsPalette()
     XCTAssertEqual(
-      wc.model.closedAgentsPalette?.items.map(\.anchorKey), ["terminal:term-survives"],
+      wc.model.closedAgentsPalette?.rows.map(\.item.anchorKey), ["terminal:term-survives"],
       "DB 不達時も端末セッション復元一覧は継続する")
   }
 
@@ -196,12 +197,13 @@ extension WindowControllerClosedAgentsTests {
       dir: dirA.path, oldWsId: oldWsId, currentWsId: currentWsId)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: dirA.path, firstInput: "!say created-in-old"))
-    let originalTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+      wc.session.launchHarnessTab(
+        workspaceIndex: 0, cwd: dirA.path, firstInput: "!say created-in-old"))
+    let originalTab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let convId = try XCTUnwrap(originalTab.harnessBody?.conversationId)
     pumpMain(
       until: {
@@ -209,13 +211,13 @@ extension WindowControllerClosedAgentsTests {
         return Support.outcomeCount(in: hub) >= 1
       },
       "old WS で初回ターン保存")
-    wc.closeTab(originalTab, origin: .gesture)
+    wc.closeTab(originalTab)
     pumpMain(until: { !wc.hasAnyLiveHarnessEntries }, "old WS タブ閉鎖完了")
 
-    wc.switchWorkspace(to: 1)
+    wc.session.switchWorkspace(to: 1)
     wc.showClosedAgentsPalette()
     let palette = try XCTUnwrap(wc.model.closedAgentsPalette)
-    XCTAssertEqual(palette.items.map(\.anchorKey), ["harness:\(convId.uuidString)"])
+    XCTAssertEqual(palette.rows.map(\.item.anchorKey), ["harness:\(convId.uuidString)"])
     palette.activate()
 
     let restoredTab = try XCTUnwrap(

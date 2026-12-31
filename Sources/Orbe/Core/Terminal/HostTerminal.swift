@@ -9,8 +9,8 @@ final class HostTerminal: TabTerminal {
 
   private var id: TerminalID
   private let terminals: HostTerminals
-  private let connection = HostTerminalConnection()
-  private let inputs: TerminalInputQueue
+  let connection = HostTerminalConnection()
+  let inputs: TerminalInputQueue
   private var stage = Stage.idle
   private var screen: HostScreen?
   private var surface: GhosttySurface?

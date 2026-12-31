@@ -10,11 +10,11 @@ extension WindowController {
     }
     menu.onShell = { [weak self] in
       self?.dismissPalette()
-      self?.newTab()
+      self?.session.newTab()
     }
     menu.onResumeSession = { [weak self] in self?.showClosedAgentsPalette() }
     menu.onSetDefault = { [weak self] agent in
-      self?.setDefaultAgent(agent.command)
+      self?.session.setDefaultAgent(agent.command)
       self?.reloadTabAddMenu()
     }
     menu.onDismiss = { [weak self] in self?.dismissPalette() }
@@ -27,13 +27,13 @@ extension WindowController {
   }
 
   func reloadTabAddMenu() {
-    let state = resolveGUIAgentState(in: current)
+    let state = session.resolveGUIAgentState(in: current)
     model.tabAddMenu?.setAgents(state.options, defaultCommand: state.defaultCommand)
   }
 
   func refreshTabAddMenuClosedAgents() {
     guard model.overlay == .tabAddMenu else { return }
-    model.tabAddMenu?.setCanResumeSession(!currentClosedAgentItems().isEmpty)
+    model.tabAddMenu?.setCanResumeSession(session.closedAgentItems()?.isEmpty == false)
   }
 
   func dismissTabAddMenuIfDetached() {

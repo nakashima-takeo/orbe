@@ -11,7 +11,7 @@
       "Sources/Orbe/Features/Editor/EditorSession.swift",
       "Sources/Orbe/Features/Editor/FileIcons.swift",
       "Sources/Orbe/Features/Editor/FileTree.swift",
-      "docs/spec/editor/faces.md", "docs/spec/editor/code.md", "docs/design/tokens.json",
+      "docs/spec/editor/diff.md", "docs/spec/editor/code.md", "app/file-icons/theme.json",
     ]
 
     @MainActor final class Scene {
@@ -55,7 +55,7 @@
           Selector(("insertText:")), with: "- ")
         try "# outside\n".write(
           to: directory.appendingPathComponent("README.md"), atomically: true, encoding: .utf8)
-        for name in ["tokens.json", "FileTree.swift"] {
+        for name in ["theme.json", "FileTree.swift"] {
           if let document = session.documents.first(where: { $0.url.lastPathComponent == name }) {
             session.activate(document.url)
           }
@@ -116,7 +116,8 @@
       let readmeDocument = try faces.editor.open(readme, as: .pinned)
       faces.editor.documentStack(of: readmeDocument).responder.perform(
         Selector(("insertText:")), with: "# ")
-      _ = try faces.editor.open(dir.appendingPathComponent("docs/design/tokens.json"), as: .preview)
+      _ = try faces.editor.open(
+        dir.appendingPathComponent("app/file-icons/theme.json"), as: .preview)
       _ = try faces.editor.open(
         dir.appendingPathComponent("Sources/Orbe/Features/Editor/FileTree.swift"), as: .pinned)
       return Scene(tab: tab, faces: faces, directory: dir)
@@ -358,6 +359,8 @@
     let acceptsInput = false
     let hasRunningShell = false
     let isCatchingUp = false
+    let isAtPrompt = false
+    let passesInput = false
 
     func start(_ launch: TerminalLaunch) {}
     func reconnect(to terminal: RunningTerminal) {}

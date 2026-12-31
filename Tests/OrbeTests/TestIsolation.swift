@@ -119,12 +119,12 @@ enum TestIsolation {
       "隔離根が長すぎる（\(dir.path.utf8.count) > \(maxRootPathBytes)）: \(dir.path)")
     stateDir = dir
 
+    TestEnvironment.setBaseline(
+      Dictionary(uniqueKeysWithValues: OrbeRuntimeEnv.namesRemovedAtLaunch.map { ($0, nil) }))
     TestEnvironment.setBaseline([OrbePaths.stateDirEnvVar: dir.path])
     TestEnvironment.setBaseline([
       "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null",
     ])
-    TestEnvironment.setBaseline(
-      Dictionary(uniqueKeysWithValues: OrbeRuntimeEnv.inheritedSessionMarkers.map { ($0, nil) }))
     TestEnvironment.setBaseline(["SSH_ASKPASS": nil])
     TestEnvironment.setBaseline(["GIT_EDITOR": nil, "VISUAL": nil, "EDITOR": nil])
     TestEnvironment.setBaseline([
@@ -143,8 +143,10 @@ enum TestIsolation {
     CompletionLearning.fileURLOverride = dir.appendingPathComponent("completion-learning.json")
     _ = CompletionLearning.shared
 
-    let expected = dir.appendingPathComponent("control.sock").path
-    let actual = ControlServer.shared.socketPath
+    guard let expected = OrbePaths.listeningSocket(in: dir)?.path else {
+      fatalError("隔離先のソケットパスが上限を超えています")
+    }
+    let actual = ControlServer.shared.configuredSocketPath
     guard actual == expected else {
       fatalError(
         "ControlServer が隔離前に構築された（socketPath=\(actual) 期待=\(expected)）。"
@@ -203,6 +205,11 @@ enum TestIsolation {
 
     AgentPluginInstaller.stablePluginDirOverride =
       dir.appendingPathComponent("agent-plugin", isDirectory: true)
+    let agentRecords = dir.appendingPathComponent("agent-records", isDirectory: true)
+    AgentRecordRoots.override = AgentRecordRoots(
+      claude: agentRecords.appendingPathComponent("claude", isDirectory: true),
+      codex: agentRecords.appendingPathComponent("codex", isDirectory: true),
+      agy: agentRecords.appendingPathComponent("agy", isDirectory: true))
 
     Config.userFileURLOverride = dir.appendingPathComponent("ghostty-user.conf")
 
@@ -233,10 +240,16 @@ enum TestIsolation {
       .appendingPathComponent("harness", isDirectory: true)
       .appendingPathComponent("config", isDirectory: true)
     JobStore.folderOverride = dir.appendingPathComponent("jobs", isDirectory: true)
+    LastExchangeStore.folderOverride =
+      dir.appendingPathComponent("last-exchanges", isDirectory: true)
     HarnessAdapterPersistence.folderOverride =
       dir
       .appendingPathComponent("harness", isDirectory: true)
       .appendingPathComponent("adapters", isDirectory: true)
+    HarnessPluginPackage.rootOverride =
+      dir
+      .appendingPathComponent("harness", isDirectory: true)
+      .appendingPathComponent("plugins", isDirectory: true)
     HarnessAdapterHTTPTransportFactory.makeOverride = { BlockedHarnessAdapterHTTPTransport() }
     HarnessAdapterNPXRunnerFactory.makeOverride = { BlockedHarnessAdapterNPXRunner() }
     HarnessUsageProviderFactory.makeOverride = { BlockedHarnessUsageProvider() }

@@ -43,13 +43,6 @@ final class RunningConversation {
   fileprivate var countingSince: TimerClock.Instant?
   fileprivate var cancelDeadline: (() -> Void)?
 
-  var isWorking: Bool {
-    guard request == nil, wait == nil else { return false }
-    guard let sessions = hub?.sessionList, sessions.contains(where: { $0.recoveryWait != nil })
-    else { return true }
-    return sessions.contains { [.connecting, .working].contains($0.state(hasPermission: false)) }
-  }
-
   fileprivate(set) var end: StepAttemptEnd?
 
   init(
@@ -126,6 +119,7 @@ extension JobRunner {
       running.isAssigned = true
       try await harness.takeFromTab(running.id)
       guard running.end == nil else { return }
+      conversationsToRelease.insert(running.id)
       let hub = try await harness.open(
         opening, as: running.id,
         recorder: try recorder(
@@ -168,6 +162,9 @@ extension JobRunner {
   private func conversationChanged(_ running: RunningConversation, _ event: HarnessHubEvent) {
     switch event {
     case .fatal(let message): running.fatalError = message
+    case .historyTruncated(let sessionId, let count):
+      guard sessionId == running.hub?.rootSession.id else { return }
+      running.entriesBeforePrompt = min(running.entriesBeforePrompt, count)
     case .sessionsChanged, .inquiriesChanged, .entriesAppended: break
     case .pendingChanged, .liveProgressChanged, .contextUsageChanged, .unreadCompletionChanged,
       .titleChanged, .recoveredInput:
@@ -178,7 +175,6 @@ extension JobRunner {
     Self.onMain { [weak self] in
       running.isReviewScheduled = false
       self?.review(running)
-      self?.syncActivity()
     }
   }
 
@@ -193,7 +189,8 @@ extension JobRunner {
       settle(
         running, succeeded: false,
         "the agent needs an answer, and interactionPolicy is fail")
-    case .waitingAnswer, .interrupted: setWaitingInput(true, running)
+    case .waitingAnswer, .interrupted:
+      if running.wait == nil { setWaitingInput(true, running) } else { onWaitUpdated?() }
     case .succeeded: settle(running, succeeded: true)
     case .failed(let reason): settle(running, succeeded: false, reason)
     }
@@ -202,8 +199,10 @@ extension JobRunner {
   private func setWaitingInput(_ isWaitingInput: Bool, _ running: RunningConversation) {
     guard (running.wait != nil) != isWaitingInput else { return }
     if isWaitingInput {
+      guard let run = runs[running.address.run] else { return }
       if let since = running.countingSince { running.timeLeft? -= clock.now() - since }
-      running.wait = ConversationWait(conversation: running.id, since: clock.now())
+      running.wait = ConversationWait(
+        running.id, in: runs.callers(of: run).last ?? run, since: now())
     } else if let wait = running.wait {
       running.wait = nil
       onWaitEnded?(wait)
@@ -240,7 +239,21 @@ extension JobRunner {
   }
 }
 
+struct ConversationHeldByJob {
+  let hub: HarnessHub
+  let outermostRun: JobRun
+}
+
 extension JobRunner {
+  var conversationsAwaitingAnswers: [ConversationHeldByJob] {
+    conversations.compactMap { running in
+      guard running.end == nil, running.policies.interaction != .fail, let hub = running.hub,
+        let run = runs[running.address.run]
+      else { return nil }
+      return ConversationHeldByJob(hub: hub, outermostRun: runs.callers(of: run).last ?? run)
+    }
+  }
+
   func stopConversation(_ address: StepAddress) {
     guard let running = conversations.first(where: { $0.address == address }) else { return }
     settle(running, succeeded: false, "stopped")

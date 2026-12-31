@@ -17,9 +17,9 @@ final class WindowControllerContentBackstopTests: OrbeTestCase {
 
     let wc = WindowController()
     XCTAssertFalse(wc.model.contentIsEmpty, "復元アクティブ（タブあり）は backstop なし")
-    wc.switchWorkspace(to: 1)
+    wc.session.switchWorkspace(to: 1)
     XCTAssertTrue(wc.model.contentIsEmpty, "0タブへ切替で backstop が立つ")
-    wc.switchWorkspace(to: 0)
+    wc.session.switchWorkspace(to: 0)
     XCTAssertFalse(wc.model.contentIsEmpty, "タブありへ戻ると backstop が下がる")
   }
 
@@ -35,7 +35,7 @@ final class WindowControllerContentBackstopTests: OrbeTestCase {
     let wc = WindowController()
     let tab = try XCTUnwrap(wc.current.tabs.first)
 
-    guard case .success = wc.controlCloseTab(tabId: tab.id) else {
+    guard case .success = wc.session.controlCloseTab(tabId: tab.id) else {
       return XCTFail("close_tab は success")
     }
 

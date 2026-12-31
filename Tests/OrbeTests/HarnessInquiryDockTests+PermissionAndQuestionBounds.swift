@@ -115,13 +115,15 @@ extension HarnessInquiryDockTests {
         HarnessPermissionInquiry(
           toolCallId: "t3", title: "Edit big file",
           options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)],
-          content: [.diff(path: "big.swift", oldText: nil, newText: diff405)])))
+          materials: HarnessPermissionMaterials(content: [
+            .diff(path: "big.swift", oldText: nil, newText: diff405)
+          ]))))
     let diffStrings = try renderedDockStrings(inquiries: [withDiff], language: .en)
     XCTAssertTrue(diffStrings.contains(L10n.format(.harnessDiffTruncatedPreviewOther, .en, 5)))
     XCTAssertFalse(
       diffStrings.contains { $0.contains("⌘E") },
       "未適用 diff を扱う許可ドックでは ⌘E 案内を出さない")
-    try assertPermissionDockTruncatedSameDiffShowsTooLargePreview()
+    try assertPermissionDockMarksTruncatedLineAndShowsNoChanges()
   }
 
   private func assertPermissionDockShowsSpoofedTitle() throws {
@@ -172,7 +174,8 @@ extension HarnessInquiryDockTests {
         HarnessPermissionInquiry(
           toolCallId: "t-spoof-mat", title: spoofedTitle,
           options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)],
-          content: [.text("echo safe")], rawInput: "{\"cmd\":\"ok\"}")))
+          materials: HarnessPermissionMaterials(
+            content: [.text("echo safe")], rawInput: .object(["cmd": .string("ok")])))))
     let spoofedWithMatStrings = try renderedDockStrings(inquiries: [spoofedWithMat], language: .en)
     XCTAssertTrue(
       spoofedWithMatStrings.contains(expectedVisible),
@@ -213,26 +216,24 @@ extension HarnessInquiryDockTests {
     XCTAssertFalse(attachmentStrings.contains { $0.contains("\u{FFFC}") })
   }
 
-  private func assertPermissionDockTruncatedSameDiffShowsTooLargePreview() throws {
+  private func assertPermissionDockMarksTruncatedLineAndShowsNoChanges() throws {
     let prefix40k = String(repeating: "x", count: 40 * 1024)
-    let sanitized = HarnessTextSanitizer.sanitizePermissionContent([
-      .diff(path: "minified.js", oldText: prefix40k + "OLD", newText: prefix40k + "NEW")
-    ])
-    XCTAssertTrue(sanitized.truncated)
-    let truncatedSame = HarnessInquiry(
+    let truncatedLine = HarnessInquiry(
       id: "p-trunc-same", sessionId: "s1",
       kind: .permission(
         HarnessPermissionInquiry(
           toolCallId: "t4", title: "Edit minified",
           options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)],
-          content: sanitized.items, contentTruncated: sanitized.truncated)))
-    let truncStrings = try renderedDockStrings(inquiries: [truncatedSame], language: .ja)
+          materials: HarnessPermissionMaterials(content: [
+            .diff(path: "minified.js", oldText: prefix40k + "OLD", newText: prefix40k + "NEW")
+          ]))))
+    let truncStrings = try renderedDockStrings(inquiries: [truncatedLine], language: .ja)
     XCTAssertTrue(
-      truncStrings.contains(L10n.string(.harnessDiffInputTooLargePreview, .ja)),
-      "切り詰め後一致の許可 diff は .harnessDiffInputTooLargePreview を表示する")
+      truncStrings.contains(L10n.string(.harnessInquiryTruncatedContent, .ja)),
+      "長い行を切った許可 diff は省略を示す")
     XCTAssertFalse(
       truncStrings.contains(L10n.string(.harnessDiffEmpty, .ja)),
-      "切り詰め後一致の許可 diff で「差分はありません。」を出さない")
+      "長い行を切った許可 diff で「差分はありません。」を出さない")
     XCTAssertFalse(truncStrings.contains { $0.contains("⌘E") })
 
     let cleanUnchanged = HarnessInquiry(
@@ -241,12 +242,42 @@ extension HarnessInquiryDockTests {
         HarnessPermissionInquiry(
           toolCallId: "t5", title: "No-op edit",
           options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)],
-          content: [.diff(path: "same.swift", oldText: "same\n", newText: "same\n")],
-          contentTruncated: false)))
+          materials: HarnessPermissionMaterials(content: [
+            .diff(path: "same.swift", oldText: "same\n", newText: "same\n")
+          ]))))
     let cleanStrings = try renderedDockStrings(inquiries: [cleanUnchanged], language: .ja)
     XCTAssertTrue(
       cleanStrings.contains(L10n.string(.harnessDiffEmpty, .ja)),
       "対照: 未切り詰めの無変更 diff では「差分はありません。」を出す")
+  }
+
+  func testPermissionDockMarksEveryKindOfTruncatedMaterial() throws {
+    let notice = L10n.string(.harnessInquiryTruncatedContent, .ja)
+    func noticeCount(_ materials: HarnessPermissionMaterials) throws -> Int {
+      let inquiry = permissionInquiry(
+        id: "p-notice", title: "Tool", kind: "execute", materials: materials)
+      return try renderedDockStrings(inquiries: [inquiry], language: .ja)
+        .filter { $0 == notice }.count
+    }
+    let tooLong = String(repeating: "x", count: HarnessPermissionMaterials.maxBytes + 1)
+    let longPath = String(repeating: "p", count: HarnessTextSanitizer.maxToolTitleLimit + 1)
+    let truncated: [(label: String, materials: HarnessPermissionMaterials)] = [
+      (
+        "件数",
+        .init(content: (0...HarnessPermissionMaterials.maxItems).map { .text("文 \($0)") })
+      ),
+      ("コマンド", .init(command: tooLong)),
+      ("コマンドの説明", .init(command: "ls", content: [.text(tooLong)])),
+      ("差分のパス", .init(content: [.diff(path: longPath, oldText: "a", newText: "b")])),
+      ("引数", .init(rawInput: .string(tooLong))),
+    ]
+    for (label, materials) in truncated {
+      XCTAssertEqual(try noticeCount(materials), 1, label)
+    }
+    let whole = HarnessPermissionMaterials(
+      command: "ls",
+      content: [.text("一覧を見る"), .diff(path: "a.swift", oldText: "a", newText: "b")])
+    XCTAssertEqual(try noticeCount(whole), 0, "対照: 省略が無ければ、注記を出さない")
   }
 
   func testQuestionDockCapsQuestionBodyAt100LinesAnd8KiBWithTruncationNotice() throws {

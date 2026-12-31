@@ -76,6 +76,8 @@ final class TabTerminalFake: TabTerminal {
   let acceptsInput = true
   var hasRunningShell: Bool { !launches.isEmpty || !reconnections.isEmpty }
   var isCatchingUp = false
+  var isAtPrompt = false
+  var passesInput = true
   var isReadable = true
   private(set) var inputs: [Input] = []
   private(set) var launches: [TerminalLaunch] = []

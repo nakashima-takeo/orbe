@@ -71,6 +71,11 @@ struct FakeACPConfig {
   var modelAfterModeSwitch: String?
   var effortAfterModeSwitch: String?
   var newSessionId: String?
+  var sendsContextPositions = false
+  var rejectsFork = false
+  var newSessionGatePath: String?
+  var sessionMemory: SessionMemory?
+  var supportsSteering = false
 
   static func parse(_ arguments: [String]) -> FakeACPConfig {
     var config = FakeACPConfig()
@@ -133,6 +138,7 @@ struct FakeACPConfig {
   private mutating func parseEffortArgument(_ arg: String, nextValue: () -> String?) {
     switch arg {
     case "--dump-requests": dumpRequestsPath = nextValue()
+    case "--steering": supportsSteering = true
     case "--efforts-json":
       efforts =
         nextValue().flatMap {
@@ -148,9 +154,17 @@ struct FakeACPConfig {
     case "--model-after-mode-switch": modelAfterModeSwitch = nextValue()
     case "--effort-after-mode-switch": effortAfterModeSwitch = nextValue()
     case "--new-session-id": newSessionId = nextValue()
+    case "--context-positions": sendsContextPositions = true
+    case "--reject-fork": rejectsFork = true
+    case "--new-session-gate": newSessionGatePath = nextValue()
+    case "--session-memory": sessionMemory = nextValue().map(SessionMemory.init)
     default: break
     }
   }
+}
+
+func waitForFile(_ path: String) {
+  while access(path, F_OK) != 0 { usleep(2_000) }
 }
 
 func writeJSONFile(path: String, object: Any) {
@@ -188,9 +202,13 @@ final class FakeSession {
   var mode: String
   var effort: String?
   var isEffortExplicit = false
+  var hasOutput = false
+  var hasTurnOutput = false
 
   private let cancelCondition = NSCondition()
   private var cancelled = false
+  private var runningPromptId: Any?
+  private var steeredTexts: [String] = []
 
   init(
     id: String,
@@ -219,10 +237,47 @@ final class FakeSession {
     }
   }
 
-  func resetCancel() {
+  func beginTurn(promptId: Any) {
+    hasTurnOutput = false
     cancelCondition.lock()
+    defer { cancelCondition.unlock() }
     cancelled = false
-    cancelCondition.unlock()
+    runningPromptId = promptId
+    steeredTexts = []
+  }
+
+  func endTurn() -> Any? {
+    cancelCondition.lock()
+    defer { cancelCondition.unlock() }
+    defer { runningPromptId = nil }
+    return runningPromptId
+  }
+
+  var isRunningTurn: Bool {
+    cancelCondition.lock()
+    defer { cancelCondition.unlock() }
+    return runningPromptId != nil
+  }
+
+  func steer(
+    _ text: String, promptId: Any? = nil, isRead: Bool,
+    respond: (_ previousPromptId: Any) -> Void
+  ) -> Bool {
+    cancelCondition.lock()
+    defer { cancelCondition.unlock() }
+    guard let current = runningPromptId else { return false }
+    if let promptId { runningPromptId = promptId }
+    respond(current)
+    if isRead { steeredTexts.append(text) }
+    cancelCondition.broadcast()
+    return true
+  }
+
+  func waitForSteer() -> String? {
+    cancelCondition.lock()
+    defer { cancelCondition.unlock() }
+    while steeredTexts.isEmpty, !cancelled { cancelCondition.wait() }
+    return cancelled ? nil : steeredTexts.removeFirst()
   }
 
   func markCancelled() {

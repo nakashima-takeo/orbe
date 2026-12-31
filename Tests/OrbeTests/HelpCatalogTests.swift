@@ -86,8 +86,11 @@ final class HelpCatalogTests: OrbeTestCase {
       "→": "right", "⇥": "tab", "↵": "return", "+": "=",
     ]
     for row in HelpCatalog.all.flatMap(\.rows) {
+      let shown = row.key.split(separator: " ").flatMap { key in
+        key == "esc" ? ["esc"] : key.map { ids[$0] ?? $0.lowercased() }
+      }
       XCTAssertEqual(
-        Set(row.key.map { ids[$0] ?? $0.lowercased() }), Set(row.combo),
+        Set(shown), Set(row.combo),
         "\(row.key) の表示と combo が食い違う")
     }
   }

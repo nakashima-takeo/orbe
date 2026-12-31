@@ -9,6 +9,26 @@ public struct AgentHookReport: Equatable, Sendable {
     public var state: String?
   }
 
+  public struct Completion: Equatable, Sendable {
+    public var message: String?
+
+    public init(message: String?) {
+      self.message = message
+    }
+  }
+
+  public struct Question: Codable, Equatable, Sendable {
+    public var question: String
+    public var options: [String]
+    public var multiSelect: Bool
+
+    public init(question: String, options: [String], multiSelect: Bool) {
+      self.question = question
+      self.options = options
+      self.multiSelect = multiSelect
+    }
+  }
+
   public static let sizeLimit = 1024 * 1024
   public static let shellIdVariable = "ORBE_SHELL_ID"
   public static let clearedState = "clear"
@@ -23,10 +43,18 @@ public struct AgentHookReport: Equatable, Sendable {
   public var messageSource: String?
   public var reason: String?
   public var reportedAt: Date?
+  // 応答文が無くても、あること自体が、バックグラウンドの作業を残して応答が終わったことを表す。
+  public var completion: Completion?
+  public var turnId: String?
+  public var prompt: Passage?
+  public var response: Passage?
+  public var questions: [Question]?
 
   public init(
     terminal: TerminalID, shellId: String?, agent: String, state: String, sessionId: String?,
-    message: String?, messageSource: String?, reason: String?, reportedAt: Date?
+    message: String?, messageSource: String?, reason: String?, reportedAt: Date?,
+    completion: Completion?, turnId: String?, prompt: Passage?, response: Passage?,
+    questions: [Question]?
   ) {
     self.terminal = terminal
     self.shellId = shellId
@@ -37,6 +65,11 @@ public struct AgentHookReport: Equatable, Sendable {
     self.messageSource = messageSource
     self.reason = reason
     self.reportedAt = reportedAt
+    self.completion = completion
+    self.turnId = turnId
+    self.prompt = prompt
+    self.response = response
+    self.questions = questions
   }
 
   public init?(_ bytes: Data) {
@@ -51,6 +84,21 @@ public struct AgentHookReport: Equatable, Sendable {
   // 端末ホストは、受け取るかどうかを決める項目だけを読む。ほかの項目が読めない報告も、中身を変えずに画面側へ渡す。
   public static func header(in bytes: Data) -> Header? {
     WireJSON.decode(WireReportHeader.self, from: Array(bytes))?.value
+  }
+}
+
+extension AgentHookReport.Question {
+  private static let totalLimit = 128 * 1024
+
+  public static func sanitized(_ questions: [Self]) -> [Self]? {
+    let sanitized = questions.map {
+      Self(
+        question: AgentReportText.sanitized($0.question) ?? "",
+        options: $0.options.map { AgentReportText.sanitized($0) ?? "" }, multiSelect: $0.multiSelect
+      )
+    }
+    guard !sanitized.isEmpty, WireJSON.encode(sanitized).count <= totalLimit else { return nil }
+    return sanitized
   }
 }
 
@@ -74,6 +122,7 @@ private struct WireAgentHookReport: Codable {
 
   private enum CodingKeys: CodingKey {
     case terminal, shellId, agent, state, sessionId, message, messageSource, reason, reportedAt
+    case completion, turnId, prompt, response, questions
   }
 
   init(value: AgentHookReport) {
@@ -83,6 +132,7 @@ private struct WireAgentHookReport: Codable {
   init(from decoder: any Decoder) throws {
     let content = try decoder.container(keyedBy: CodingKeys.self)
     let reportedAt: Double? = content.value(.reportedAt, or: nil)
+    let completion: WireCompletion? = content.value(.completion, or: nil)
     value = AgentHookReport(
       terminal: TerminalID(try content.decode(Int.self, forKey: .terminal)),
       shellId: content.value(.shellId, or: nil),
@@ -91,7 +141,9 @@ private struct WireAgentHookReport: Codable {
       sessionId: content.value(.sessionId, or: nil), message: content.value(.message, or: nil),
       messageSource: content.value(.messageSource, or: nil),
       reason: content.value(.reason, or: nil),
-      reportedAt: reportedAt.map(Date.init(timeIntervalSince1970:)))
+      reportedAt: reportedAt.map(Date.init(timeIntervalSince1970:)), completion: completion?.value,
+      turnId: content.value(.turnId, or: nil), prompt: content.value(.prompt, or: nil),
+      response: content.value(.response, or: nil), questions: content.value(.questions, or: nil))
   }
 
   func encode(to encoder: any Encoder) throws {
@@ -105,5 +157,33 @@ private struct WireAgentHookReport: Codable {
     try content.encodeIfPresent(value.messageSource, forKey: .messageSource)
     try content.encodeIfPresent(value.reason, forKey: .reason)
     try content.encodeIfPresent(value.reportedAt?.timeIntervalSince1970, forKey: .reportedAt)
+    try content.encodeIfPresent(
+      value.completion.map(WireCompletion.init(value:)), forKey: .completion)
+    try content.encodeIfPresent(value.turnId, forKey: .turnId)
+    try content.encodeIfPresent(value.prompt, forKey: .prompt)
+    try content.encodeIfPresent(value.response, forKey: .response)
+    try content.encodeIfPresent(value.questions, forKey: .questions)
+  }
+}
+
+private struct WireCompletion: Codable {
+  let value: AgentHookReport.Completion
+
+  private enum CodingKeys: CodingKey {
+    case message
+  }
+
+  init(value: AgentHookReport.Completion) {
+    self.value = value
+  }
+
+  init(from decoder: any Decoder) throws {
+    let content = try decoder.container(keyedBy: CodingKeys.self)
+    value = AgentHookReport.Completion(message: content.value(.message, or: nil))
+  }
+
+  func encode(to encoder: any Encoder) throws {
+    var content = encoder.container(keyedBy: CodingKeys.self)
+    try content.encodeIfPresent(value.message, forKey: .message)
   }
 }

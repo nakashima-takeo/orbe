@@ -9,10 +9,15 @@ extension AgentHookReport {
       AgentSession.isValidCommand(agent), sessionId.map(AgentSessionId.isSafe) ?? true
     else { return nil }
     var report = self
-    let message = message.flatMap { AgentMessage(text: $0, source: messageSource).validated }
+    let message = message.flatMap {
+      AgentMessage(text: $0, source: messageSource, questions: questions ?? []).validated
+    }
     report.message = message?.text
     report.messageSource = message?.source
+    report.questions = message?.questions
+    report.turnId = turnId.flatMap { AgentSessionId.isSafe($0) ? $0 : nil }
     report.reason = reason.flatMap(AgentReportText.sanitized)
+    report.completion?.message = completion?.message.flatMap(AgentReportText.sanitized)
     return report
   }
 }
@@ -39,22 +44,20 @@ extension AgentReport {
 
   func validated(of command: String, receivedAt: Date) -> AgentReport? {
     guard Self.states.contains(state) else { return nil }
+    let decides = AgentCatalog.profile(command)?.programStatus.decides
+    // hook では分からないことだけを通知が決める CLI に turn を残すと、hook の報告が状態を動かせなくなる。
     return AgentReport(
       state: state, message: message?.validated,
       stateChangedAt: Self.time(stateChangedAt, receivedAt: receivedAt),
-      notified: validatedNotified(of: command, receivedAt: receivedAt))
+      turn: decides == .state ? turn?.validated(receivedAt: receivedAt) : nil,
+      heldEnd: decides == .hookGaps ? validatedHeldEnd : nil,
+      hasLeftInput: hasLeftInput)
   }
 
-  private func validatedNotified(of command: String, receivedAt: Date) -> Notified {
-    switch notified {
-    case .nothing: return .nothing
-    case .wait: return state == "waiting" ? .wait : .nothing
-    case .waitEnded(let end): return .waitEnded(at: Self.time(end, receivedAt: receivedAt))
-    case .state(let turn):
-      // 待ちだけを通知が決める CLI に残すと、hook の報告が状態を動かせなくなる。
-      guard AgentCatalog.profile(command)?.programStatus.decides == .state else { return .nothing }
-      return .state(turn.validated(receivedAt: receivedAt))
-    }
+  private var validatedHeldEnd: HeldEnd? {
+    guard isRunning, var end = heldEnd else { return nil }
+    end.message = end.message?.validated
+    return end
   }
 
   // 範囲を外れた時刻は、経過時間の計算を溢れさせ、読み返せない行を寿命ログに残す。
@@ -90,7 +93,9 @@ extension AgentMessage {
 
   fileprivate var validated: AgentMessage? {
     AgentReportText.sanitized(text).map {
-      AgentMessage(text: $0, source: source.flatMap { Self.sources.contains($0) ? $0 : nil })
+      AgentMessage(
+        text: $0, source: source.flatMap { Self.sources.contains($0) ? $0 : nil },
+        questions: AgentHookReport.Question.sanitized(questions) ?? [])
     }
   }
 }

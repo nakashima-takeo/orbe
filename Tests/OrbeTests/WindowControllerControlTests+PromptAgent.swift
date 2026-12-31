@@ -10,14 +10,15 @@ extension WindowControllerControlTests {
     let tab = try XCTUnwrap(wc.current.tabs.first)
     let terminal = try XCTUnwrap(tab.terminalBody?.terminal)
     XCTAssertFalse(terminal.hasRunningShell, "前提: 起動の応答が届いていない")
-    let early = wc.controlPromptAgent(tab: tab, terminal: tab.terminalBody!, text: "hello")
+    let early = wc.session.controlPromptAgent(tab: tab, terminal: tab.terminalBody!, text: "hello")
     XCTAssertEqual(early?.code, -32000)
     XCTAssertEqual(early?.message, "tab starting (shell not running yet; retry in a moment)")
     pumpMain(until: { terminal.hasRunningShell }, "前提: 起動の応答が届く")
 
     for busy in ["working", "waiting"] {
       setReportedState(tab, busy)
-      let refusal = wc.controlPromptAgent(tab: tab, terminal: tab.terminalBody!, text: "hello")
+      let refusal = wc.session.controlPromptAgent(
+        tab: tab, terminal: tab.terminalBody!, text: "hello")
       XCTAssertEqual(refusal?.code, -32000, "\(busy) のエージェントへは送らない")
       XCTAssertEqual(
         refusal?.message, "agent busy (state: \(busy); answer a waiting agent with send_key)",
@@ -27,12 +28,14 @@ extension WindowControllerControlTests {
     for open in ["idle", "done"] {
       setReportedState(tab, open)
       XCTAssertNil(
-        wc.controlPromptAgent(tab: tab, terminal: tab.terminalBody!, text: "hello"), "\(open) には送れる"
+        wc.session.controlPromptAgent(tab: tab, terminal: tab.terminalBody!, text: "hello"),
+        "\(open) には送れる"
       )
     }
     clearAgentState(tab)
     XCTAssertNil(
-      wc.controlPromptAgent(tab: tab, terminal: tab.terminalBody!, text: "hello"), "報告の無いタブにも送れる")
+      wc.session.controlPromptAgent(tab: tab, terminal: tab.terminalBody!, text: "hello"),
+      "報告の無いタブにも送れる")
   }
 
   func testPromptToAnUnmountedTabIsRefused() throws {
@@ -40,7 +43,8 @@ extension WindowControllerControlTests {
     let tab = try XCTUnwrap(wc.regularWorkspaces.last?.tabs.first)
     XCTAssertNil(wc.tabFace(of: tab), "前提: 休眠 WS のタブは画面の部品を持たない")
 
-    let refusal = wc.controlPromptAgent(tab: tab, terminal: tab.terminalBody!, text: "hello")
+    let refusal = wc.session.controlPromptAgent(
+      tab: tab, terminal: tab.terminalBody!, text: "hello")
 
     XCTAssertEqual(refusal?.code, -32000)
     XCTAssertEqual(refusal?.message, "tab not mounted")

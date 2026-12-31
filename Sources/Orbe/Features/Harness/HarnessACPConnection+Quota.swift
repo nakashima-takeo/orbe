@@ -1,6 +1,8 @@
 import Foundation
 
 extension HarnessACPConnection {
+  var agyUsage: HarnessAgyUsageCommand? { HarnessAgyUsageCommand(adapterCommand: adapterCommand) }
+
   var latestQuotaStatus: HarnessACPQuotaStatus? {
     ioQueue.sync { lastQuotaStatus }
   }

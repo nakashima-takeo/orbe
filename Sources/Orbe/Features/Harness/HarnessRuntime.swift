@@ -8,6 +8,7 @@ final class HarnessRuntime {
   nonisolated let adapterResolver: HarnessAdapterResolver
   nonisolated let adapterManager: HarnessAdapterManager
   nonisolated let adapterCoordinator: HarnessAdapterCoordinator
+  nonisolated let pluginCoordinator: HarnessPluginCoordinator
   nonisolated let usageStore: HarnessUsageStore
   nonisolated let modelProbeStore: HarnessModelProbeStore
   nonisolated let effortCatalog: HarnessEffortCatalog
@@ -19,6 +20,7 @@ final class HarnessRuntime {
   var conversationsInTabs: @MainActor () -> Set<UUID>? = { nil }
   var allWorkspaceSettings: @MainActor () -> [EffectiveSettings] = { [] }
   var installsAdaptersAutomatically = !StateDir.isIsolated
+  var updatesPluginsAutomatically = !StateDir.isIsolated
   let policySignals = HarnessFallbackPolicySignals()
   var batchedPolicyChanges: [PolicyChange]?
   var onFallbackPolicyChanged: (@MainActor (HarnessFallbackPolicyChangeReason) -> Void)?
@@ -46,6 +48,11 @@ final class HarnessRuntime {
     self.adapterManager = adapterManager
     self.adapterCoordinator =
       adapterCoordinator ?? HarnessAdapterCoordinator(manager: adapterManager)
+    pluginCoordinator = HarnessPluginCoordinator(
+      configStore: configStore, packageUsage: hubRegistry.pluginPackageUsage,
+      hasUsableDatabases: { [weak conversationStore, weak configStore] in
+        conversationStore?.isAvailable == true && configStore?.isAvailable == true
+      })
     self.usageStore =
       usageStore
       ?? HarnessUsageStore(
@@ -94,7 +101,7 @@ final class HarnessRuntime {
         self?.notifyFallbackPolicyChanged(.config(kind))
       case .fallbackPriorityNotes:
         self?.policySignals.bump()
-      case .manualSelection, .defaultEfforts, .trust, .pluginEnablement:
+      case .manualSelection, .defaultEfforts, .trust, .pluginEnablement, .pluginRegistration:
         break
       }
     }
@@ -250,12 +257,6 @@ final class HarnessRuntime {
     hubRegistry.isTerminating || adapterCoordinator.isTerminating
   }
 
-  var needsDeferredShutdown: Bool {
-    hubRegistry.hasAnyLiveEntries || adapterManager.hasActiveTasks
-      || adapterCoordinator.hasPendingWork || usageStore.hasActiveProbes
-      || modelProbeStore.hasActiveProbes || hookRunner.hasActiveRuns
-  }
-
   @discardableResult
   func pruneUnusedAdaptersOnLaunch() -> Task<Void, Never>? {
     guard !isTerminating, !didStartLaunchPrune,
@@ -274,44 +275,6 @@ final class HarnessRuntime {
   func cancelLaunchPrune() {
     adapterPruneTask?.cancel()
     adapterPruneTask = nil
-  }
-
-  func markTerminating() {
-    cancelLaunchPrune()
-    hubRegistry.markTerminating()
-    adapterCoordinator.cancelAll()
-    usageStore.markTerminating()
-    modelProbeStore.markTerminating()
-    hookRunner.markTerminating()
-  }
-
-  @discardableResult
-  func beginShutdownAll() -> Task<Void, Never> {
-    markTerminating()
-    let hubTask = hubRegistry.beginShutdownAll()
-    let coordinator = adapterCoordinator
-    let usageStore = self.usageStore
-    let modelProbeStore = self.modelProbeStore
-    let hookRunner = self.hookRunner
-    return Task { @MainActor in
-      await withTaskGroup(of: Void.self) { group in
-        group.addTask { await hubTask.value }
-        group.addTask { @MainActor in await coordinator.cancelAllAndWait() }
-        group.addTask { @MainActor in await usageStore.cancelAllAndWait() }
-        group.addTask { @MainActor in await modelProbeStore.cancelAllAndWait() }
-        group.addTask { @MainActor in await hookRunner.cancelAllAndWait() }
-      }
-    }
-  }
-
-  func finalizeForTermination() {
-    markTerminating()
-    fallbackRecoveryScheduler.cancel()
-    hubRegistry.forceImmediateShutdownForExit()
-    usageStore.forceImmediateShutdownForExit()
-    modelProbeStore.forceImmediateShutdownForExit()
-    conversationStore.close()
-    configStore.close()
   }
 }
 

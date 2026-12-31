@@ -226,9 +226,10 @@ extension HarnessEngineTests {
     XCTAssertEqual(perm.title, expectedApprovalTitle, "手動承認タイトルは ESC/OSC・Bidi を可視化")
     XCTAssertEqual(perm.options.map(\.optionId), ["always"])
     XCTAssertEqual(perm.options.map(\.name), ["Always\\u{000D}\\u{000A}\\u{202E}ok"])
-    XCTAssertEqual(perm.content, [.text("line1\n\\u{202E}line2")])
-    XCTAssertFalse(perm.contentTruncated)
-    XCTAssertEqual(perm.rawInput?.contains("\\u202E"), true, "rawInput の Bidi は可視エスケープ")
+    XCTAssertEqual(
+      perm.materials.items, [.text(.init(text: "line1\n\\u{202E}line2", isTruncated: false))])
+    XCTAssertEqual(
+      perm.materials.arguments?.text.contains("\\u202E"), true, "引数の Bidi は可視エスケープ")
     XCTAssertTrue(
       hub.pendingEntries(forSession: "s1").isEmpty, "allowAlways のみでも自前ツールは履歴除外")
 

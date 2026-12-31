@@ -15,9 +15,12 @@ import SwiftUI
     var customContent: AnyView?
     var stableId: String?
     var trailingHoverActions: AnyView?
+    var pinned = false
   }
 
   var rows: [RowItem] = []
+
+  var pinnedRowIndex: Int? { rows.last?.pinned == true ? rows.count - 1 : nil }
 
   struct RowAccessory {
     var row: Int
@@ -101,6 +104,7 @@ import SwiftUI
   var isCustomBodyOnly: Bool { customBody != nil && rows.isEmpty }
   private var isCombinedCustomBody: Bool { customBody != nil && !rows.isEmpty }
   var customBodyFocusesCard = false
+  var sidePane: ((_ selected: Int) -> AnyView)?
   var hint = ""
 
   struct HintKey: Identifiable {

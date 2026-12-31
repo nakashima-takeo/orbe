@@ -73,17 +73,15 @@ extension ControlServer {
       return conn.respond(id: id, result: .failure(error))
     }
     DispatchQueue.main.async {
-      let sent = self.onWindow { target -> Result<Void, ControlError> in
+      let sent = Result { () throws(ControlError) in
+        let target = try self.requireTarget()
         guard let tab = target.controlResolveTab(tabId) else {
-          return .failure(ControlError(code: -32004, message: "tab not found"))
+          throw ControlError(code: -32004, message: "tab not found")
         }
-        guard let terminal = tab.terminalBody else {
-          return .failure(Self.notATerminalTab)
-        }
+        guard let terminal = tab.terminalBody else { throw Self.notATerminalTab }
         if let refusal = target.controlPromptAgent(tab: tab, terminal: terminal, text: text) {
-          return .failure(refusal)
+          throw refusal
         }
-        return .success(())
       }
       self.queue.async {
         switch sent {
@@ -101,7 +99,9 @@ extension ControlServer {
     launch: @escaping (ControlTarget) -> Result<AgentLaunch, ControlError>
   ) {
     DispatchQueue.main.async {
-      let outcome = self.onWindow(launch)
+      let outcome = Result { () throws(ControlError) in
+        launch(try self.requireTarget())
+      }.flatMap { $0 }
       self.queue.async {
         switch outcome {
         case .failure(let error):

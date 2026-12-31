@@ -42,7 +42,7 @@ fi
 #    （bundle id `dev.orbe.app` / 表示名「Orbe」）・`-DORBE_RELEASE`・アイコンを導出する。
 #    これを立てないビルドは別 identity の「Orbe Dev」になり、公開物にはならない。
 export ORBE_CHANNEL=release
-"$ROOT/scripts/build-app.sh"
+"$ROOT/scripts/build-app.sh" -c release
 rm -rf "$RELEASE_DIR"
 mkdir -p "$RELEASE_DIR"
 /usr/bin/ditto "$BUILD_APP" "$APP"   # cp -R と違い拡張属性まで正確に複製する

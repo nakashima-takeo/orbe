@@ -148,6 +148,16 @@ enum HarnessAgentKind: String, CaseIterable, Sendable {
     return candidates.lazy.compactMap { $0 }.first { !$0.isEmpty } ?? "tool"
   }
 
+  func executedCommand(of call: HarnessACPToolCallInfo) -> String? {
+    guard call.kind?.lowercased() == "execute" else { return nil }
+    let key =
+      switch self {
+      case .claude, .codex: "command"
+      case .agy: "CommandLine"
+      }
+    return call.rawInput?[key]?.stringValue
+  }
+
   func extraOutput(from update: HarnessACPToolCallUpdate) -> String? {
     switch self {
     case .codex:
@@ -206,6 +216,20 @@ enum HarnessAgentKind: String, CaseIterable, Sendable {
         character.isASCII
           && (character.isLetter || character.isNumber || "_-:".contains(character))
       }
+  }
+
+  var undeclaredSteeringMethod: HarnessACPSteeringMethod? {
+    switch self {
+    case .agy: .overlappingPrompt
+    case .claude, .codex: nil
+    }
+  }
+
+  var runsOwnCommandsDuringTurn: Bool {
+    switch self {
+    case .claude, .agy: true
+    case .codex: false
+    }
   }
 
   var approvalModeAppliesOnNextTurn: Bool {

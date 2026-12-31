@@ -25,16 +25,16 @@ extension WindowControllerHarnessAdapterTests {
       manualAgent: .codex)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: "修復完了後送信"))
+      wc.session.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: "修復完了後送信"))
     let freshTab = try XCTUnwrap(wc.current.tabs.first { $0.id == opened.tabId })
     let freshBody = try XCTUnwrap(freshTab.harnessBody)
     waitForAdapterSetupRequired(body: freshBody, kind: .codex, ".fresh タブが管理導入破損停止")
 
-    wc.select(1)
+    wc.session.select(1)
     let savedBody = try XCTUnwrap(wc.current.tabs[1].harnessBody)
     waitForAdapterSetupRequired(body: savedBody, kind: .codex, ".saved タブが管理導入破損停止")
 
@@ -80,13 +80,13 @@ extension WindowControllerHarnessAdapterTests {
       manualAgent: .claude)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let claudeOpened = try XCTUnwrap(
-      wc.launchHarnessTab(
-        workspaceIndex: 0, cwd: repo.root, firstInput: "!say uninstall-recovered", selects: true))
-    let claudeTab = try XCTUnwrap(wc.controlResolveTab(claudeOpened.tabId))
+      wc.session.launchHarnessTab(
+        workspaceIndex: 0, cwd: repo.root, firstInput: "!say uninstall-recovered", selection: .tab))
+    let claudeTab = try XCTUnwrap(wc.session.controlResolveTab(claudeOpened.tabId))
     let claudeBodyState = try XCTUnwrap(claudeTab.harnessBody)
     waitForAdapterSetupRequired(body: claudeBodyState, kind: .claude, "claude 破損停止")
 
@@ -101,9 +101,9 @@ extension WindowControllerHarnessAdapterTests {
     wc.dismissPalette()
     try wc.harnessConfigStore.recordManualSelection(kind: .codex, model: nil)
     let codexOpened = try XCTUnwrap(
-      wc.launchHarnessTab(
-        workspaceIndex: 0, cwd: repo.root, firstInput: "!say still-broken", selects: true))
-    let codexTab = try XCTUnwrap(wc.controlResolveTab(codexOpened.tabId))
+      wc.session.launchHarnessTab(
+        workspaceIndex: 0, cwd: repo.root, firstInput: "!say still-broken", selection: .tab))
+    let codexTab = try XCTUnwrap(wc.session.controlResolveTab(codexOpened.tabId))
     let codexBodyState = try XCTUnwrap(codexTab.harnessBody)
     waitForAdapterSetupRequired(body: codexBodyState, kind: .codex, "codex 破損停止")
 
@@ -147,7 +147,7 @@ extension WindowControllerHarnessAdapterTests {
       until: {
         guard case .live(let hub) = body.binding else { return false }
         return hub.entries(forSession: "s1").contains {
-          if case .delivered(let items) = $0 {
+          if case .delivered(let items, _) = $0 {
             return items.contains { $0.shown.contains(expected) }
           }
           return false

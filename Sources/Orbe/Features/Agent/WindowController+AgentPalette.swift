@@ -2,11 +2,15 @@ import Foundation
 
 extension WindowController {
   func launchDefaultAgent() {
-    guard let option = resolveGUIAgentState(in: current).defaultOption else {
+    guard let option = session.resolveGUIAgentState(in: current).defaultOption else {
       showAgentPalette()
       return
     }
     launchGUIAgent(option)
+  }
+
+  func launchGUIAgent(_ option: AgentLaunchOption) {
+    session.launchConversation(option, workspaceIndex: activeWorkspace)
   }
 
   func showAgentPalette() {
@@ -21,7 +25,7 @@ extension WindowController {
       self?.launchGUIAgent(option)
     }
     p.onSetDefault = { [weak self] option in
-      self?.setDefaultAgent(option.command)
+      self?.session.setDefaultAgent(option.command)
       self?.reloadAgentPalette()
     }
     p.onDismiss = { [weak self] in self?.dismissAgentPalette() }
@@ -47,7 +51,7 @@ extension WindowController {
 
   private func reloadAgentPalette() {
     guard let palette = model.agentPalette else { return }
-    let state = resolveGUIAgentState(in: current)
+    let state = session.resolveGUIAgentState(in: current)
     palette.setAgents(
       state.options, defaultCommand: state.defaultCommand, isDetecting: state.isDetecting)
   }

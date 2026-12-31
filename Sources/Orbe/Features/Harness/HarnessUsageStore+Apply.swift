@@ -1,9 +1,10 @@
 import Foundation
 
 extension HarnessUsageStore {
-  func run(route: Route, key: RefreshKey, policy: RefreshPolicy, serial: UInt64)
-    async -> HarnessCLIQuota?
-  {
+  func run(
+    key: RefreshKey, policy: RefreshPolicy, serial: UInt64,
+    connection: HarnessACPConnection?, customAdapterCommand: String?
+  ) async -> HarnessCLIQuota? {
     let kind = key.kind
     defer {
       inFlight[serial] = nil
@@ -12,10 +13,8 @@ extension HarnessUsageStore {
         finishRefreshingIfIdle(kind)
       }
     }
-    let command: String?
-    switch route {
-    case .live(let conn):
-      let result = await Self.fetchLiveQuota(conn, timeout: configuration.liveQuotaTimeout)
+    if let connection {
+      let result = await Self.fetchLiveQuota(connection, timeout: configuration.liveQuotaTimeout)
       guard isCurrent(serial, key: key) else { return nil }
       let manual = currentRefresh[key]?.isManual == true
       switch result {
@@ -28,12 +27,10 @@ extension HarnessUsageStore {
           return nil
         }
         beginProbe(kind)
-        command = customAdapterCommandProvider(kind)
       }
-    case .standalone(let customAdapterCommand):
-      command = customAdapterCommand
     }
-    let response = await provider.fetchStandaloneQuota(for: kind, customAdapterCommand: command)
+    let response = await provider.fetchStandaloneQuota(
+      for: kind, customAdapterCommand: customAdapterCommand)
     endProbe(kind)
     guard isCurrent(serial, key: key) else { return nil }
     return applyStandaloneOutcome(

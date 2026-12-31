@@ -8,6 +8,10 @@ final class HarnessTurnState {
   var forcedFailureReason: String?
   var agyQuotaWarningDetected = false
   var agyTrailingChars = "\n"
+  var isAwaitingResponse = true
+  var steeringItemId: UUID?
+  var steeringSettled: CheckedContinuation<Void, Never>?
+  var steeredDeliveries: [HarnessDelivery] = []
 
   init(startedApprovalMode: String?, startedAt: Date, startedUptime: TimeInterval) {
     self.startedApprovalMode = startedApprovalMode

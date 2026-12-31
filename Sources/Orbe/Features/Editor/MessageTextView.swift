@@ -23,6 +23,7 @@ final class MessageTextView: NSTextView {
   enum KeyCommand: Equatable {
     case moveUp
     case moveDown
+    case moveRight
   }
 
   struct Metrics: Equatable {
@@ -54,6 +55,7 @@ final class MessageTextView: NSTextView {
   var onEscape: (() -> Void)?
   var onKeyCommand: ((KeyCommand) -> Bool)?
   private var interpreting: NSEvent?
+  var isRepeatingKey: Bool { interpreting?.isARepeat == true }
   private let storage: NSTextStorage
   private let measuring: NSTextContainer
   private var typesetting: Typesetting
@@ -268,6 +270,11 @@ final class MessageTextView: NSTextView {
   override func moveDown(_ sender: Any?) {
     if !hasMarkedText(), onKeyCommand?(.moveDown) == true { return }
     super.moveDown(sender)
+  }
+
+  override func moveRight(_ sender: Any?) {
+    if !hasMarkedText(), onKeyCommand?(.moveRight) == true { return }
+    super.moveRight(sender)
   }
 
   override func insertLineBreak(_ sender: Any?) {

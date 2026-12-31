@@ -14,10 +14,10 @@ enum HarnessPluginRows {
   enum ListRowKind: Equatable {
     case errorBanner
     case untrustedGuide
-    case collisions
     case layerDiagnostics
     case plugin(String)
     case empty
+    case register
   }
 
   struct ListInput {
@@ -27,12 +27,12 @@ enum HarnessPluginRows {
     let config: HarnessConfigSnapshot
     let workspaceId: UUID
     let errorMessage: String?
+    let canRegister: Bool
     let l10n: LocalizationStore
   }
 
   static func buildList(_ input: ListInput) -> Built<ListRowKind> {
     let l10n = input.l10n
-    let view = input.view
     var built = Built<ListRowKind>()
     if let message = input.errorMessage
       ?? (input.config.isAvailable ? nil : l10n.string(.settingsHarnessDbUnavailable))
@@ -45,19 +45,23 @@ enum HarnessPluginRows {
       appendListNotices(input, into: &built)
     }
     let matched = input.groups.filter { $0.matches(query) }
-    guard !matched.isEmpty else {
+    if matched.isEmpty {
       let key: L10nKey =
         input.groups.isEmpty ? .settingsHarnessPluginsEmpty : .settingsHarnessPluginsNoMatch
       built.append(.empty, PaletteModel.RowItem(label: l10n.string(key), enabled: false))
-      return built
     }
     for group in matched {
       let enablement = input.config.resolvePluginEnablement(
         for: group.name, workspaceId: input.workspaceId)
       built.append(
         .plugin(group.name),
-        pluginRow(group, severity: group.severity(in: view), enablement: enablement, l10n: l10n))
+        pluginRow(group, enablement: enablement, l10n: l10n))
     }
+    built.append(
+      .register,
+      PaletteModel.RowItem(
+        label: l10n.string(.settingsHarnessPluginsRegister), enabled: input.canRegister,
+        createStyle: true))
     return built
   }
 
@@ -77,14 +81,6 @@ enum HarnessPluginRows {
             HarnessPluginRowContent(
               glyph: .warning, glyphColor: Color.theme.stateWaiting, title: label))))
     }
-    let collisions = view.mcpCollisions.filter { $0.sources.contains { $0.plugin != nil } }
-    if !collisions.isEmpty {
-      built.append(
-        .collisions,
-        PaletteModel.RowItem(
-          label: l10n.format(.settingsHarnessPluginsCollisionNote, collisions.count),
-          enabled: false))
-    }
     let diagnostics = view.layerDiagnostics.filter { $0.section == .root || $0.section == .plugins }
     if !diagnostics.isEmpty {
       built.append(
@@ -96,9 +92,10 @@ enum HarnessPluginRows {
   }
 
   private static func pluginRow(
-    _ group: HarnessPluginGroup, severity: HarnessPluginGroup.Severity,
-    enablement: HarnessResolvedPluginEnablement, l10n: LocalizationStore
+    _ group: HarnessPluginGroup, enablement: HarnessResolvedPluginEnablement,
+    l10n: LocalizationStore
   ) -> PaletteModel.RowItem {
+    let severity = group.severity
     let glyph: (MarkGlyphKind, Color) =
       if group.isInvalid || severity == .error {
         (.errorCircle, Color.theme.danger)
@@ -110,7 +107,7 @@ enum HarnessPluginRows {
         (.success, Color.theme.success)
       }
     let title = safeName(group.name)
-    let displayName = group.manifest?.displayName.map {
+    let displayName = (group.manifest?.displayName ?? group.manifest?.name).map {
       HarnessTextSanitizer.sanitizeTitle($0, limit: 80)
     }
     let layer = layerText(group, l10n: l10n)
@@ -152,7 +149,7 @@ enum HarnessPluginRows {
     var parts = [l10n.string(.settingsHarnessPluginsStatusEnabled)]
     if let package = group.package {
       let counts: [(L10nKey, Int)] = [
-        (.settingsHarnessExtCountSkills, package.skills.count),
+        (.settingsHarnessExtCountSkills, package.skillGroups.count),
         (.settingsHarnessExtCountAgents, package.agentGroups.count),
         (.settingsHarnessExtCountMcp, package.mcpServers.count),
         (.settingsHarnessExtCountHooks, package.hooks.count),
@@ -184,23 +181,18 @@ struct HarnessPluginRowContent: View {
       MarkGlyph(kind: glyph, width: 11, color: glyphColor)
         .frame(width: 14)
       if let trailingMeta, !trailingMeta.isEmpty {
-        let status = fontResolver.text(trailingMeta, base: Theme.Typography.meta)
-          .font(Font.theme.meta)
-          .foregroundStyle(Color.theme.textMuted)
         ViewThatFits(in: .horizontal) {
           HStack(spacing: Theme.Space.step) {
-            nameAndLayer
+            nameLine(meta: meta)
             Spacer(minLength: Theme.Space.tick)
-            status.lineLimit(1)
+            metaText(trailingMeta).lineLimit(1)
           }
-          VStack(alignment: .leading, spacing: Theme.Space.hair) {
-            nameAndLayer
-            status.fixedSize(horizontal: false, vertical: true)
-          }
-          .frame(maxWidth: .infinity, alignment: .leading)
+          twoLines(meta: meta, trailingMeta)
+          twoLines(
+            meta: nil, HarnessExtensionSummary.joined([meta, trailingMeta].compactMap(\.self)))
         }
       } else {
-        nameAndLayer
+        nameLine(meta: meta)
         Spacer(minLength: Theme.Space.tick)
       }
       Text("›")
@@ -209,23 +201,32 @@ struct HarnessPluginRowContent: View {
     }
   }
 
-  private var nameAndLayer: some View {
+  private func twoLines(meta: String?, _ second: String) -> some View {
+    VStack(alignment: .leading, spacing: Theme.Space.hair) {
+      nameLine(meta: meta)
+      metaText(second).fixedSize(horizontal: false, vertical: true)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  private func nameLine(meta: String?) -> some View {
     HStack(spacing: Theme.Space.step) {
       fontResolver.text(title, base: Theme.Typography.workspaceName)
         .font(Font.theme.workspaceName)
         .foregroundStyle(muted ? Color.theme.textMuted : Color.theme.textPrimary)
         .lineLimit(1)
-        .layoutPriority(1)
       if replacesUser {
         MarkGlyph(kind: .arrowUp, width: 8, color: Color.theme.accentBright)
       }
       if let meta, !meta.isEmpty {
-        fontResolver.text(meta, base: Theme.Typography.meta)
-          .font(Font.theme.meta)
-          .foregroundStyle(Color.theme.textMuted)
-          .lineLimit(1)
-          .truncationMode(.tail)
+        metaText(meta).lineLimit(1)
       }
     }
+  }
+
+  private func metaText(_ text: String) -> some View {
+    fontResolver.text(text, base: Theme.Typography.meta)
+      .font(Font.theme.meta)
+      .foregroundStyle(Color.theme.textMuted)
   }
 }

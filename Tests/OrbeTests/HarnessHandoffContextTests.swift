@@ -96,7 +96,8 @@ final class HarnessHandoffContextTests: OrbeTestCase {
       .cancelled(cause: .interrupt, waits: []),
       Fixture.delivered(.human, String(repeating: "長", count: 1_500)), .thought(text: "思考は渡さない"),
       .outcome(.failed(reason: "接続断", waits: [])),
-      Fixture.delivered(.userAnswer, "はい"), .message(text: "最新の応答"),
+      Fixture.delivered(.userAnswer, "はい"), .message(text: "割り込み前の応答"),
+      Fixture.delivered(.human, "割り込み"), .message(text: "最新の応答"),
     ]
     let context = try Fixture.extract(root: root)
     let block = try XCTUnwrap(context.promptBlock)
@@ -106,7 +107,8 @@ final class HarnessHandoffContextTests: OrbeTestCase {
     XCTAssertTrue(block.contains("入力 2"))
     XCTAssertTrue(block.contains("### ターン [中断]\n入力:\n[子報告（完了）] 子の報告"))
     XCTAssertTrue(block.contains("### ターン [失敗: 接続断]"))
-    XCTAssertTrue(block.contains("[利用者回答] はい\n応答:\n最新の応答"))
+    XCTAssertTrue(
+      block.contains("[利用者回答] はい\n[利用者] 割り込み\n応答:\n最新の応答"), "割り込んだ発言は同じターンの入力に含める")
     XCTAssertFalse(block.contains("思考は渡さない"))
     XCTAssertTrue(block.contains(HarnessHandoffContext.omissionMarker))
     let longLine = try XCTUnwrap(block.split(separator: "\n").first { $0.hasPrefix("[利用者] 長") })
@@ -246,7 +248,7 @@ enum HarnessHandoffContextFixture {
       options: HarnessEngineTestSupport.makeResumeOptions(contextProvider: provider))
     let target = try XCTUnwrap(hub.sessionList.first { $0.id == targetId })
     var source = HarnessHandoffContext.Source(
-      target: target, subtreeSessions: [target] + hub.collectDescendants(of: targetId), cwd: cwd,
+      target: target.history, subtreeSessions: hub.subtreeHistories(of: target), cwd: cwd,
       contextProvider: provider, fromKind: .claude, fromModel: "fake-small")
     source.targetEntryLimit = targetEntryLimit
     source.inProgressTurnHint = inProgressTurnHint

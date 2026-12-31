@@ -9,6 +9,7 @@ enum HarnessConfigChangeKind: Equatable, Sendable {
   case defaultEfforts
   case trust
   case pluginEnablement
+  case pluginRegistration
   case databaseFault
 }
 

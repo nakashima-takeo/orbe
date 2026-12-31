@@ -37,7 +37,7 @@ final class WindowControllerActivationLifecycleTests: OrbeTestCase {
     let wc = WindowController()
     XCTAssertEqual(wc.current.tabs.map(\.activated), [true, false, false])
     XCTAssertEqual(wc.current.dormantAgentCount(), 2)
-    let control = try XCTUnwrap(wc.controlListWorkspaces().first)
+    let control = try XCTUnwrap(wc.session.controlListWorkspaces().first)
     XCTAssertEqual(control["active"] as? Bool, true)
     XCTAssertEqual(control["activated"] as? Bool, true)
     XCTAssertEqual(control["dormantAgentCount"] as? Int, 2)
@@ -76,13 +76,13 @@ final class WindowControllerActivationLifecycleTests: OrbeTestCase {
     let old = wc.workspaces[0]
     XCTAssertEqual(old.tabs.map(\.activated), [true, false, false])
 
-    wc.switchWorkspace(to: 1)
+    wc.session.switchWorkspace(to: 1)
     observeAfterAlreadyQueuedJobs {}
     XCTAssertEqual(
       old.tabs.map(\.activated), [true, false, false], "背景になった workspace の隠れたタブは起こさない")
     XCTAssertEqual(old.dormantAgentCount(), 2)
 
-    wc.switchWorkspace(to: 0)
+    wc.session.switchWorkspace(to: 0)
     observeAfterAlreadyQueuedJobs {}
     observeAfterAlreadyQueuedJobs {}
     XCTAssertTrue(old.tabs.allSatisfy(\.activated), "再前面化で残る dormant だけを起こす")
@@ -95,7 +95,7 @@ final class WindowControllerActivationLifecycleTests: OrbeTestCase {
     wc.current.lastUsedAt = old
     let count = wc.current.tabs.count
 
-    wc.newTab()
+    wc.session.newTab()
 
     XCTAssertEqual(wc.current.tabs.count, count + 1)
     XCTAssertTrue(try XCTUnwrap(wc.current.tabs.last).activated)

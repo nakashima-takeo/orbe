@@ -7,13 +7,19 @@ import XCTest
 extension HarnessExtensionCatalogLoaderTests {
   func testInspectionOnlyPluginsUseSeparateBudgetFromRuntimeTargets() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
-    try Fixture.budgetExhaustingSkills(in: home.appendingPathComponent("plugins/a-disabled"))
-    try Fixture.skill(in: home.appendingPathComponent("plugins/b-disabled"), "b")
-    try Fixture.skill(in: home.appendingPathComponent("plugins/kit"), "a")
+    try Fixture.budgetExhaustingSkills(in: Fixture.registeredFolder("a-disabled", for: home))
+    try Fixture.skill(in: Fixture.registeredFolder("b-disabled", for: home), "b")
+    try Fixture.skill(in: Fixture.registeredFolder("kit", for: home), "a")
 
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: nil,
-      policy: Fixture.policy(trusted: false, disabled: ["a-disabled", "b-disabled"]))
+      policy: .available(
+        isRepositoryTrusted: false,
+        registeredPlugins: ["kit", "b-disabled", "a-disabled"].map {
+          HarnessRegisteredPluginLocation(
+            id: $0, folder: Fixture.registeredFolder($0, for: home).path)
+        },
+        disabledPlugins: ["a-disabled", "b-disabled"]))
 
     XCTAssertNotNil(catalog.runtime.resolveSkill(name: "kit:a").value)
     XCTAssertFalse(catalog.full.userRuntimeIncomplete)
@@ -21,7 +27,7 @@ extension HarnessExtensionCatalogLoaderTests {
     XCTAssertEqual(catalog.plugin("a-disabled", .user)?.plugin.package?.skillsIncomplete, true)
     XCTAssertEqual(
       catalog.plugin("b-disabled", .user)?.plugin.diagnostics.map(\.code),
-      [.layerReadLimitExceeded], "読込バイト数の予算が尽きた後のプラグインは打切りとして計上する")
+      [.layerReadLimitExceeded], "登録した順ではなく名前の昇順で読み、予算が尽きた後のプラグインは打切りとして扱う")
   }
 
   func testResolutionStepBudgetCutsRepositoryLayerWithoutFallingBackToUserPlugin() throws {
@@ -37,7 +43,7 @@ extension HarnessExtensionCatalogLoaderTests {
         withDestinationPath: dotPrefixedPath("../real.md", dots: 500))
     }
     try Fixture.skill(in: orbe.appendingPathComponent("plugins/kit"), "a")
-    try Fixture.skill(in: home.appendingPathComponent("plugins/kit"), "a")
+    try Fixture.skill(in: Fixture.registeredFolder("kit", for: home), "a")
 
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: repo, policy: Fixture.policy(trusted: true))

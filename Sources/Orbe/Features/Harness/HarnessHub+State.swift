@@ -62,7 +62,7 @@ extension HarnessHub {
     if closing { return .closing }
     let root = rootSession
     if root.configChange == .effort { return .effortChanging }
-    if root.configChange == .model || root.isHandoffInProgress
+    if root.configChange == .model || root.isReplacingConnection
       || root.recoveryWait?.isProbing == true
     {
       return .switching
@@ -82,7 +82,7 @@ extension HarnessHub {
     if isApprovalPolicySwitching { return .switching }
     let root = rootSession
     if sessionList.contains(where: {
-      $0.configChange == .model || $0.isHandoffInProgress
+      $0.configChange == .model || $0.isReplacingConnection
         || $0.recoveryWait?.activeVerifyKind != nil
     }) {
       return .modelSwitching
@@ -92,7 +92,9 @@ extension HarnessHub {
     return nil
   }
 
-  var isParentHandoffInProgress: Bool { !closing && rootSession.isHandoffInProgress }
+  var isParentHandoffInProgress: Bool {
+    !closing && rootSession.connectionReplacement?.purpose == .handoff
+  }
 
   var parentHandoffBlocker: HarnessParentHandoffBlocker? {
     if let blocker = modelSwitchBlocker { return HarnessParentHandoffBlocker(blocker) }
@@ -147,10 +149,12 @@ extension HarnessHub {
     guard !closing else { return false }
     let root = rootSession
     return root.turn != nil || root.hasPendingTurnContinuation || root.configChange != nil
-      || root.isHandoffInProgress || isApprovalPolicySwitching || root.process != .ready
+      || root.isReplacingConnection || isApprovalPolicySwitching || root.process != .ready
   }
 
-  var queuedHumanInputs: [String] {
+  var acceptsSteering: Bool { !closing && rootSession.acceptsSteering }
+
+  var queuedHumanInputs: [HarnessQueuedInput] {
     guard !closing else { return [] }
     let root = rootSession
     let queued: [HarnessInboxItem]
@@ -159,7 +163,9 @@ extension HarnessHub {
     } else {
       queued = root.hasStartingInbox ? root.inboxSplitForNextTurn().rest : []
     }
-    return queued.map(\.delivery).filter(\.isUserInput).map(\.shown)
+    return queued.filter(\.delivery.kind.isUserInput).map {
+      HarnessQueuedInput(id: $0.id, shown: $0.delivery.shown, isSendNowTarget: $0.isSendNowTarget)
+    }
   }
 
   var hasActiveOrWaitingWork: Bool {

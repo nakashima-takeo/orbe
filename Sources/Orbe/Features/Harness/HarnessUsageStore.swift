@@ -9,11 +9,6 @@ enum HarnessAdapterInvalidationScope: Equatable, Sendable {
 @MainActor
 @Observable
 final class HarnessUsageStore {
-  enum Route {
-    case live(HarnessACPConnection)
-    case standalone(customAdapterCommand: String?)
-  }
-
   typealias RefreshTask = Task<HarnessCLIQuota?, Never>
 
   struct RefreshKey: Hashable {
@@ -171,23 +166,21 @@ final class HarnessUsageStore {
       if isManual { onPolicyChange?(key, true) }
       return nil
     }
-    let route: Route
-    if let connection {
-      route = .live(connection)
-    } else {
+    if connection == nil {
       if case .liveOnly = policy { return nil }
       if kind == .claude {
         settleDisconnectedClaude(isManual: isManual)
         return nil
       }
-      route = .standalone(customAdapterCommand: command)
       beginProbe(kind)
     }
     let superseded = currentRefresh[key]
     superseded?.task.cancel()
     let serial = beginRefreshing(kind, isManual: isManual)
     let task = RefreshTask { @MainActor [weak self] in
-      await self?.run(route: route, key: key, policy: policy, serial: serial)
+      await self?.run(
+        key: key, policy: policy, serial: serial, connection: connection,
+        customAdapterCommand: command)
     }
     currentRefresh[key] = RunningRefresh(
       serial: serial, agyAdapterCommand: agyAdapterCommand, task: task,

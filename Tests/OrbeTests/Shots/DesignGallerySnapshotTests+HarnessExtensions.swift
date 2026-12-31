@@ -16,6 +16,9 @@ extension DesignGallerySnapshotTests {
       folder: fixtureRoot.appendingPathComponent("config-db", isDirectory: true))
     defer { store.close() }
     let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repoDir.path))
+    for plugin in ExtensionCatalogFixture.registeredPlugins(for: userRoot) {
+      try store.saveRegisteredPlugin(plugin)
+    }
     try store.setPluginEnabled(false, for: "formatter", scope: .global)
     let context = HarnessSettingsContext(
       configStore: store, workspaceId: UUID(), workspaceName: "orbe-dev",
@@ -43,7 +46,7 @@ extension DesignGallerySnapshotTests {
       context: context, open: .harnessPlugins, size: NSSize(width: 560, height: 420),
       name: "palette_settings_harness_plugins_list_trusted.png", dir: dir)
     try renderExtensionPalette(
-      context: context, open: .harnessPlugins, size: NSSize(width: 560, height: 1_080),
+      context: context, open: .harnessPlugins, size: NSSize(width: 560, height: 1_100),
       name: "palette_settings_harness_plugin_detail.png", dir: dir
     ) { palette, ctrl in
       try Self.openPlugin("review-kit", palette: palette, ctrl: ctrl)
@@ -135,18 +138,19 @@ extension DesignGallerySnapshotTests {
       #"{"hooks": {"SessionStart": [{"command": "/bin/sh", "args": ["scripts/check.sh"]}]}}"#)
     try Fixture.agent(in: orbe, "review/triage", description: "不具合の\u{200B}切り分け担当")
 
-    let user = userRoot.appendingPathComponent("plugins", isDirectory: true)
     try Fixture.write(
       #"{"name": "notes", "description": "個人用の議事メモ整理"}"#,
-      to: user.appendingPathComponent("notes/plugin.json"))
-    let formatter = user.appendingPathComponent("formatter", isDirectory: true)
+      to: Fixture.registeredFolder("notes", for: userRoot).appendingPathComponent("plugin.json"))
+    let formatter = Fixture.registeredFolder("formatter", for: userRoot)
     try Fixture.agent(in: formatter, "fixer", description: "整形の修正担当")
     try Fixture.mcp(
-      in: user.appendingPathComponent("search-tools"),
+      in: Fixture.registeredFolder("search-tools", for: userRoot),
       #"{"mcpServers": {"search": {"command": "uvx", "args": ["search-mcp"]}}}"#)
     try Fixture.mcp(
-      in: user.appendingPathComponent("web-search"),
+      in: Fixture.registeredFolder("web-search", for: userRoot),
       #"{"mcpServers": {"search": {"type": "http", "url": "https://mcp.example.com/search"}}}"#)
-    try Fixture.write("{", to: user.appendingPathComponent("broken/plugin.json"))
+    try Fixture.write(
+      "{",
+      to: Fixture.registeredFolder("broken", for: userRoot).appendingPathComponent("plugin.json"))
   }
 }

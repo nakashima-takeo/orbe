@@ -5,10 +5,10 @@ import Foundation
 enum L10nKey: String, CaseIterable, Sendable {
   // swiftlint:disable:previous type_body_length
   case menuServices
-  case menuHide
+  case menuCloseWindow
   case menuHideOthers
   case menuShowAll
-  case menuQuit
+  case menuQuitAll
   case menuEdit
   case menuUndo
   case menuRedo
@@ -38,6 +38,8 @@ enum L10nKey: String, CaseIterable, Sendable {
 
   case gitTimedOut
   case gitHookFailed
+  case gitWorktreePathOccupied
+  case gitWorktreePathOccupiedDetached
 
   case relativeJustNow
   case relativeAgo
@@ -528,7 +530,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessExtShowInstructions
   case settingsHarnessExtHideInstructions
   case settingsHarnessExtInvalidBadge
-  case settingsHarnessExtCollisionBadge
+  case settingsHarnessExtSkippedBadge
+  case settingsHarnessExtMcpConnectedName
   case settingsHarnessExtReplacesUser
   case settingsHarnessExtPackageUnreadable
   case settingsHarnessExtPackageEmpty
@@ -547,6 +550,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessExtMetaTerms
   case settingsHarnessExtMetaKeywords
   case settingsHarnessExtSecDiagnostics
+  case settingsHarnessExtSecUnsupported
   case settingsHarnessRepoTrustBreadcrumb
   case settingsHarnessRepoTrustScopeGit
   case settingsHarnessRepoTrustScopeFolder
@@ -569,11 +573,49 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessRepoTrustHintTrust
   case settingsHarnessRepoTrustHintRevoke
   case settingsHarnessRepoTrustHintBack
+  case harnessPluginErrUnavailable
+  case harnessPluginErrCancelled
+  case harnessPluginErrUnsupportedURL
+  case harnessPluginErrRepository
+  case harnessPluginErrRef
+  case harnessPluginErrNoPlugin
+  case harnessPluginErrMarketplaceFolder
+  case harnessPluginErrInvalidMarketplace
+  case harnessPluginErrSinglePlugin
+  case harnessPluginErrItemNotFound
+  case harnessPluginErrAlreadyRegistered
+  case harnessPluginErrInvalidPlugin
+  case harnessPluginErrRegistrationChanged
+  case harnessPluginErrNotRegistered
+  case harnessPluginErrNotUpdatable
+  case harnessPluginErrStorage
+  case harnessPluginItemOtherSource
+  case harnessPluginItemFolderMissing
+  case harnessPluginItemRegistered
+  case settingsHarnessPluginsRegister
+  case settingsHarnessPluginRegisterBreadcrumb
+  case settingsHarnessPluginRegisterPlaceholder
+  case settingsHarnessPluginRegisterHint
+  case settingsHarnessPluginRegisterHintBusy
+  case settingsHarnessPluginRegisterRemote
+  case settingsHarnessPluginRegisterLocal
+  case settingsHarnessPluginRegisterSelected
+  case settingsHarnessPluginSelectionHint
+  case settingsHarnessPluginSelectionHintBusy
+  case settingsHarnessPluginFetching
+  case settingsHarnessPluginVerifying
+  case settingsHarnessPluginAutoUpdate
+  case settingsHarnessPluginAutoUpdateNote
+  case settingsHarnessPluginUpdateFailed
+  case settingsHarnessPluginDetailSecSource
+  case settingsHarnessPluginUpdate
+  case settingsHarnessPluginUpToDate
+  case settingsHarnessPluginUpdatedTo
+  case settingsHarnessPluginUnregister
+  case settingsHarnessPluginUnregisterLocalNote
   case settingsHarnessPluginsBreadcrumb
   case settingsHarnessPluginsPlaceholder
-  case settingsHarnessPluginsListHint
   case settingsHarnessPluginsUntrustedGuide
-  case settingsHarnessPluginsCollisionNote
   case settingsHarnessPluginsLayerDiagNote
   case settingsHarnessPluginsEmpty
   case settingsHarnessPluginsNoMatch
@@ -591,6 +633,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessPluginDetailWorkspace
   case settingsHarnessPluginDetailWsEffective
   case settingsHarnessPluginDetailHint
+  case settingsHarnessPluginDetailHintSource
   case settingsHarnessPluginDetailHintBack
   case settingsHarnessPluginInfoTitle
   case settingsHarnessPluginInfoLocation
@@ -1280,6 +1323,50 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsUpdateLabel
   case settingsUpdateBreadcrumb
   case settingsUpdateHint
+  case settingsLoginItemLabel
+  case settingsLoginItemNote
+  case settingsLoginItemDisabled
+  case settingsLoginItemDisabledNote
+  case settingsLoginItemChangeFailed
+  case settingsRemoteAccessLabel
+  case settingsRemoteAccessNote
+  case settingsRemoteAccessBreadcrumb
+  case settingsRemoteAccessRegisterBreadcrumb
+  case settingsRemoteAccessDeviceBreadcrumb
+  case settingsRemoteAccessListHint
+  case settingsRemoteAccessActionHint
+  case settingsRemoteAccessAccept
+  case settingsRemoteAccessOff
+  case settingsRemoteAccessNoDevice
+  case settingsRemoteAccessListening
+  case settingsRemoteAccessNoTailnet
+  case settingsRemoteAccessPortInUse
+  case settingsRemoteAccessFailed
+  case settingsRemoteAccessRegister
+  case settingsRemoteAccessRegisterPaused
+  case settingsRemoteAccessDevices
+  case settingsRemoteAccessDeviceNote
+  case settingsRemoteAccessNeverConnected
+  case settingsRemoteAccessScanNote
+  case settingsRemoteAccessKeepOpenNote
+  case settingsRemoteAccessPowerNote
+  case settingsRemoteAccessRemaining
+  case settingsRemoteAccessCopy
+  case settingsRemoteAccessExpired
+  case settingsRemoteAccessRenew
+  case settingsRemoteAccessRegistered
+  case settingsRemoteAccessRegisterNoTailnet
+  case settingsRemoteAccessUnregisterNote
+  case settingsRemoteAccessUnregisterFailed
+  case settingsRemoteAccessSaveFailed
+  case conversationStartQuitting
+  case conversationStartDetecting
+  case conversationStartAgentUnavailable
+  case conversationStartTerminalsUnavailable
+  case conversationStartTabClosed
+  case conversationStartAgentExited
+  case conversationStartCancelled
+  case conversationStartNotSaved
   case updateToastTitle
   case updateToastAutoApply
   case updateToastManualApply
@@ -1315,8 +1402,23 @@ enum L10nKey: String, CaseIterable, Sendable {
   case attentionHintJump
   case attentionHintSelect
   case attentionHintClose
+  case attentionHintJobs
+  case attentionHintAnswer
+  case attentionHintAskAI
+  case attentionHintBack
   case attentionEmpty
   case attentionTurnFailed
+  case jobsTitle
+  case jobStateHeld
+  case jobStateRunning
+  case jobStateIdle
+  case jobStateDisabled
+  case jobTimeRunning
+  case jobTimeNextStart
+  case jobTimeLastEnd
+  case jobTimeNeverRun
+  case jobDraftProblem
+  case jobDraftStatus
   case menubarWorkingSummary
   case menubarClickToTab
   case menubarOpenOrbe
@@ -1333,15 +1435,12 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsGlobalCmdTapDenied
   case settingsGlobalCmdTapRestartNote
 
+  case closedAgentsPlaceholder
   case closedAgentsEmpty
+  case closedAgentsNoMatch
   case closedAgentsHintRestore
   case closedAgentsHintSelect
   case closedAgentsHintClose
-  case closedAgentsOriginGesture
-  case closedAgentsOriginProcess
-  case closedAgentsOriginAgent
-  case closedAgentsOriginControlAPI
-  case closedAgentsOriginUnresolved
 
   case homeTipLabel
   case homeTipRareLabel
@@ -1394,7 +1493,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpShortcutFindInProject
   case helpShortcutScmCommit
   case helpShortcutScmCommitAndPush
-  case helpShortcutQuit
+  case helpShortcutCloseWindow
   case helpShortcutSwitchWorkspace
   case helpShortcutWorktreePalette
   case helpShortcutNewTab
@@ -1411,6 +1510,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpShortcutHarnessNextSession
   case helpShortcutHarnessToggleLogs
   case helpShortcutHarnessInterrupt
+  case helpShortcutHarnessRewind
   case helpShortcutAttentionPalette
   case helpShortcutFind
   case helpShortcutScrollTop
@@ -1625,10 +1725,20 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessDraftNoAdapterLabel
   case harnessComposerQueuedHeader
   case harnessComposerQueuedMore
+  case harnessComposerSendNow
   case harnessComposerStop
   case harnessComposerStopHelp
   case harnessComposerSendHelp
   case harnessComposerInterruptArmHint
+  case harnessComposerRewindArmHint
+  case harnessRewindSelecting
+  case harnessRewindSelectingNote
+  case harnessRewindUnavailable
+  case harnessRewindUnavailableNote
+  case harnessRewindFailed
+  case harnessRewindFailedNote
+  case harnessRewindEarlier
+  case harnessRewindRestore
   case harnessLivePhaseConnecting
   case harnessLivePhaseWaitingResponse
   case harnessLivePhaseThinking

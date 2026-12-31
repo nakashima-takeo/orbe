@@ -49,6 +49,33 @@ extension WorktreeCreateBaseTests {
     XCTAssertNil(palette.items.first { $0.label == "stale" }?.sync, "引き直しでピルが消える")
   }
 
+  func testOccupiedDestinationStopsTheRefreshPromptAndFastForward() throws {
+    let provider = try start()
+    let sync = try staleSync(provider)
+    let before = oid(["rev-parse", "refs/heads/stale"], cwd: local)
+    XCTAssertNotEqual(before, originTip("stale"))
+    let parent = (provider.facts.worktreeBase as NSString).deletingLastPathComponent
+    let path = parent + "/wt-stale"
+    XCTAssertTrue(run(["worktree", "add", "-q", path, "mine"], cwd: local).isSuccess)
+    let expected = GitFailure.worktreePathOccupied(path: path, branch: "mine")
+      .text(provider.localization)
+
+    let outcome = try prepare(provider, .localBranch(name: "stale"))
+    guard case .resolved(.failed(let message)) = outcome else {
+      return XCTFail("作成先の衝突時に最新化の確認画面へ遷移しました")
+    }
+    XCTAssertEqual(message, expected)
+    var result: Result<WorktreeRepoFacts.DirectoryResolution, GitRefreshFailure>?
+    provider.facts.refreshAndCreate(
+      sync, creating: { XCTFail("作成先の衝突時に作成を開始しました") }, completion: { result = $0 })
+    XCTAssertTrue(waitUntil(20) { result != nil })
+    guard case .success(.failed(let failure)) = try XCTUnwrap(result) else {
+      return XCTFail("最新化時に作成先の衝突を検出できませんでした")
+    }
+    XCTAssertEqual(failure, expected)
+    XCTAssertEqual(oid(["rev-parse", "refs/heads/stale"], cwd: local), before)
+  }
+
   func testRefreshRefusesWhenTheUpstreamDiverged() throws {
     let provider = try start()
     let sync = try staleSync(provider)
@@ -117,7 +144,7 @@ extension WorktreeCreateBaseTests {
     XCTAssertTrue(reason.contains("fatal:"), reason)
   }
 
-  private func staleSync(_ provider: WorktreePaletteDataProvider) throws
+  func staleSync(_ provider: WorktreePaletteDataProvider) throws
     -> WorktreeBranchSync
   {
     XCTAssertTrue(waitUntil(20) { provider.facts.remoteFetchLanded }, "前提: 着地している")

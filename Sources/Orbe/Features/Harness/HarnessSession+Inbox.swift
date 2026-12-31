@@ -11,7 +11,7 @@ extension HarnessSession {
       return (inbox, [])
     }
     let preceding = inbox[..<index]
-    if preceding.contains(where: { $0.startsTurn || $0.delivery.isUserInput }) {
+    if preceding.contains(where: { $0.startsTurn || $0.delivery.kind.isUserInput }) {
       return (Array(preceding), Array(inbox[index...]))
     }
     return ([inbox[index]], Array(preceding) + inbox[(index + 1)...])

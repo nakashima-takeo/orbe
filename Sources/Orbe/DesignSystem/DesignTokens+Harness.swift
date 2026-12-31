@@ -36,6 +36,8 @@ extension Theme.Color {
     light: (0x6d43d8, 0.58), dark: (0x9a76f5, 0.62))
   static let harnessComposerInnerShimmer = harnessDynAB(
     light: (0xffffff, 0.96), dark: (0xffffff, 0.07))
+  static let harnessRewindStripBg = harnessDynAB(
+    light: (0x3a3151, 0.035), dark: (0xffffff, 0.035))
   static let harnessComposerFocusHalo = harnessDynAB(
     light: (0x6d43d8, 0.12), dark: (0x9068f0, 0.14))
   static let harnessComposerShadow = harnessDynAB(
@@ -94,6 +96,7 @@ extension Theme.Typography {
   static let harnessToolbarMono = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
   static let harnessToolbarBadge = NSFont.systemFont(ofSize: 10.5, weight: .medium)
   static let harnessToolbarPill = NSFont.monospacedSystemFont(ofSize: 11, weight: .medium)
+  static let harnessRewindTitle = NSFont.systemFont(ofSize: 11.5, weight: .medium)
   static let harnessLivePhase = NSFont.systemFont(ofSize: 11.5, weight: .medium)
   static let harnessLiveDetailProse = NSFont.systemFont(ofSize: 11, weight: .regular)
   static let harnessLiveDetailCode = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
@@ -179,8 +182,13 @@ extension Theme.Layout {
   static let harnessComposerStopPadX: CGFloat = 9
   static let harnessComposerStopSquareSize: CGFloat = 6.5
   static let harnessComposerStopSquareRadius: CGFloat = 1.5
-  static let harnessComposerQueuedPadX: CGFloat = 14
-  static let harnessComposerQueuedPadY: CGFloat = 6
+  static let harnessRewindStripHeight: CGFloat = 30
+  static let harnessRewindStripPadLeading: CGFloat = 14
+  static let harnessRewindStripPadTrailing: CGFloat = 12
+  static let harnessRewindStripGap: CGFloat = 14
+  static let harnessComposerQueuedHeight: CGFloat = 30
+  static let harnessComposerQueuedPadLeading: CGFloat = 14
+  static let harnessComposerQueuedPadTrailing: CGFloat = 8
   static let harnessLiveInlinePadBottom: CGFloat = 4
   static let harnessLiveInlineGap: CGFloat = 7
   static let harnessLiveInlineGlyphSize: CGFloat = 11
@@ -265,6 +273,7 @@ extension ThemeColors {
   var harnessComposerInnerShimmer: Color {
     Color(nsColor: Theme.Color.harnessComposerInnerShimmer)
   }
+  var harnessRewindStripBg: Color { Color(nsColor: Theme.Color.harnessRewindStripBg) }
   var harnessComposerFocusHalo: Color { Color(nsColor: Theme.Color.harnessComposerFocusHalo) }
   var harnessComposerShadow: Color { Color(nsColor: Theme.Color.harnessComposerShadow) }
   var harnessSendIdleBg: Color { Color(nsColor: Theme.Color.harnessSendIdleBg) }
@@ -293,6 +302,7 @@ extension ThemeFonts {
   var harnessInquiryMeta: Font { Font(Theme.Typography.harnessInquiryMeta as CTFont) }
   var harnessInquiryCommand: Font { Font(Theme.Typography.harnessInquiryCommand as CTFont) }
   var harnessSlashCommand: Font { Font(Theme.Typography.harnessSlashCommand as CTFont) }
+  var harnessRewindTitle: Font { Font(Theme.Typography.harnessRewindTitle as CTFont) }
   var harnessToolbar: Font { Font(Theme.Typography.harnessToolbar as CTFont) }
   var harnessToolbarMono: Font { Font(Theme.Typography.harnessToolbarMono as CTFont) }
   var harnessToolbarBadge: Font { Font(Theme.Typography.harnessToolbarBadge as CTFont) }

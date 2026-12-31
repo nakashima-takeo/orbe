@@ -143,6 +143,10 @@ final class JobConversations {
 
   func isJobConversation(_ id: UUID) -> Bool { runtime.conversationStore.isJobConversation(id) }
 
+  func status(of id: UUID) -> HarnessStatusProjection? {
+    runtime.hubRegistry.jobHub(for: id.uuidString).flatMap(HarnessStatusProjection.derive)
+  }
+
   func delete(_ conversations: [UUID]) throws {
     guard let inTabs = runtime.conversationsInTabs() else {
       throw Unavailable(reason: "the conversations in tabs are unknown")

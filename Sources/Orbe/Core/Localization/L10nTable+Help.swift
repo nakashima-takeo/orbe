@@ -46,7 +46,7 @@ extension L10n {
     .helpShortcutScmCommitAndPush: (
       "ソース管理のメッセージでコミットしてプッシュ", "Commit and push from the Source Control message"
     ),
-    .helpShortcutQuit: ("Orbe を終了", "Quit Orbe"),
+    .helpShortcutCloseWindow: ("画面を閉じる", "Close Window"),
     .helpShortcutSwitchWorkspace: (
       "ワークスペースを切り替え・作成", "Switch / create workspace"
     ),
@@ -54,7 +54,7 @@ extension L10n {
       "ブランチ・Issue・PR から新しいタブ", "Tab from branch/issue/PR"
     ),
     .helpShortcutNewTab: ("shell のタブ", "New shell tab"),
-    .helpShortcutClosedAgents: ("閉じたエージェント", "Closed agents"),
+    .helpShortcutClosedAgents: ("閉じた会話", "Closed conversations"),
     .helpShortcutRenameTab: ("タブをリネーム", "Rename tab"),
     .helpShortcutNextTab: ("次のタブへ", "Next tab"),
     .helpShortcutPrevTab: ("前のタブへ", "Previous tab"),
@@ -70,6 +70,10 @@ extension L10n {
       "作業とログをすべて開く・閉じる（ハーネス）", "Show or hide all steps and logs (Harness)"
     ),
     .helpShortcutHarnessInterrupt: ("会話を中断（ハーネス）", "Interrupt the conversation (Harness)"),
+    .helpShortcutHarnessRewind: (
+      "会話を巻き戻し・応答中は中断（ハーネス）",
+      "Rewind the conversation, or interrupt a response (Harness)"
+    ),
     .helpShortcutHarnessStash: (
       "入力中の文を Stash へ保存・一覧を開閉（ハーネス）",
       "Save message to Stash or toggle the list (Harness)"

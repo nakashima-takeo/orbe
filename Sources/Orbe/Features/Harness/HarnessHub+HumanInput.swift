@@ -1,24 +1,29 @@
 import Foundation
 
 extension HarnessHub {
-  func submitHuman(_ text: String) {
-    guard !closing else { return }
+  @discardableResult
+  func submitHuman(_ text: String) -> Bool {
+    guard !closing else { return false }
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty else { return }
+    guard !trimmed.isEmpty else { return false }
     store?.appendInputHistory(cwd: cwd, text: text)
 
-    if let slash = HarnessSlashInput(trimmed) {
-      if slash.name == "model" {
-        handleSlashModel(argument: slash.argument)
-        return
-      }
-      if HarnessIdentifier.isValidSkillName(slash.name),
-        case .available(let skill) = contextProvider.resolveSkill(name: slash.name)
-      {
-        return send(HarnessMessages.humanSkill(shown: text, skill: skill, args: slash.argument))
-      }
+    if let slash = HarnessSlashInput(trimmed), slash.name == "model" {
+      handleSlashModel(argument: slash.argument)
+    } else {
+      send(utterance(text))
     }
-    send(HarnessMessages.humanMessage(text))
+    return true
+  }
+
+  func utterance(_ text: String) -> HarnessDelivery {
+    if let slash = HarnessSlashInput(text.trimmingCharacters(in: .whitespacesAndNewlines)),
+      HarnessIdentifier.isValidSkillName(slash.name),
+      case .available(let skill) = contextProvider.resolveSkill(name: slash.name)
+    {
+      return HarnessMessages.humanSkill(shown: text, skill: skill, args: slash.argument)
+    }
+    return HarnessMessages.humanMessage(text)
   }
 
   func send(_ delivery: HarnessDelivery) {
@@ -26,6 +31,11 @@ extension HarnessHub {
     releaseRootRecoveryWaitForNewInput()
     rootSession.enqueue(delivery: delivery, answers: nil, startsTurn: true)
     notify(.sessionsChanged)
+  }
+
+  func sendNow(_ queuedInputId: UUID) {
+    guard !closing else { return }
+    rootSession.sendNow(queuedInputId)
   }
 
   private func handleSlashModel(argument: String?) {

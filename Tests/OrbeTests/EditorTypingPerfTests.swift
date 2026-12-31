@@ -53,21 +53,40 @@ final class EditorTypingPerfTests: OrbeTestCase {
 
   func testKeystrokeMainTimeInJapanese() throws {
     try warmUpEditor()
-    let root = URL(fileURLWithPath: #filePath)
-      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    for (label, path, needle) in [
-      ("japanese-markdown", "docs/spec/editor/faces.md", "。"),
-      ("symbols-after-japanese", "docs/spec/palette/worktree.md", "▪ タブ中"),
-      ("long-japanese-paragraph", "docs/spec/editor/code.md", "を丸ごと置き換える"),
-    ] {
-      let text = try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
-      let opened = try openEditor(text, extension: "md")
+    struct Scene {
+      let label: String
+      let text: String
+      let needle: String
+    }
+    let paragraph = String(
+      repeating: "日本語の文章と識別子（EditorDocument）を混ぜた長い段落で、折り返しと入力の負荷を測ります。",
+      count: 60)
+    let scenes = [
+      Scene(
+        label: "japanese-markdown",
+        text: String(repeating: "# 見出し\n\n日本語の段落が続きます。次の文も続きます。\n\n", count: 40),
+        needle: "。"
+      ),
+      Scene(
+        label: "symbols-after-japanese",
+        text: String(repeating: "- 項目の一覧 ◌ 作業中 ▪ 入力待ち → 遷移\n", count: 80),
+        needle: "▪ 入力待ち"
+      ),
+      Scene(
+        label: "long-japanese-paragraph",
+        text: paragraph + "\n",
+        needle: "折り返しと入力"
+      ),
+    ]
+    for scene in scenes {
+      let opened = try openEditor(scene.text, extension: "md")
       let units = opened.document.text
-      let from = needle == "。" ? units.lineStart(units.lineCount / 3) : 0
-      let found = (text as NSString).range(
-        of: needle, range: NSRange(location: from, length: (text as NSString).length - from))
-      XCTAssertNotEqual(found.location, NSNotFound, "\(label): 前提: 打つ所がある")
-      try gateKeystrokes(opened, baseline: text, label: label, caret: found.location)
+      let from = scene.needle == "。" ? units.lineStart(units.lineCount / 3) : 0
+      let found = (scene.text as NSString).range(
+        of: scene.needle,
+        range: NSRange(location: from, length: (scene.text as NSString).length - from))
+      XCTAssertNotEqual(found.location, NSNotFound, "\(scene.label): 前提: 打つ所がある")
+      try gateKeystrokes(opened, baseline: scene.text, label: scene.label, caret: found.location)
     }
   }
 

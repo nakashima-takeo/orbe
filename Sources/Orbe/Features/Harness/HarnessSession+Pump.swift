@@ -11,7 +11,7 @@ extension HarnessSession {
   private func canRunRecoveryProbe(switchingApproval: Bool) -> Bool {
     guard let wait = recoveryWait else { return false }
     return wait.pendingProbe != nil && !wait.isProbing && !wait.isPausedForManualSwitch
-      && !switchingApproval && configChange == nil && !isHandoffInProgress
+      && !switchingApproval && configChange == nil && !isReplacingConnection
   }
 
   private var isDormantChildResumable: Bool {
@@ -37,12 +37,12 @@ extension HarnessSession {
       return canRunRecoveryProbe(switchingApproval: switchingApproval) ? .probeRecovery : nil
     }
     if pendingTurnContinuation != nil {
-      guard process == .ready, !switchingApproval, configChange == nil, !isHandoffInProgress
+      guard process == .ready, !switchingApproval, configChange == nil, !isReplacingConnection
       else { return nil }
       return .resumeContinuation
     }
     if process == .none, opening || (!isRoot && hasStartingInbox) { return .connect }
-    if process == .ready, configChange == nil, !isHandoffInProgress, !switchingApproval,
+    if process == .ready, configChange == nil, !isReplacingConnection, !switchingApproval,
       hasStartingInbox
     {
       return .startTurn

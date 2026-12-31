@@ -3,6 +3,7 @@ import Foundation
 extension HarnessHubRegistry {
   func wireRuntimeServices(hub: HarnessHub, workspaceId: UUID) {
     hub.hookRunner = hookRunner
+    hub.inquiryQueue.onChange = { [weak self] in self?.onInquiryChange?($0) }
     hub.nextModelChoiceObservationSeq = { [weak self] in
       self?.nextModelChoiceObservationSeq() ?? 0
     }
