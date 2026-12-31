@@ -30,23 +30,36 @@ final class HarnessPermissionMaterialsTests: OrbeTestCase {
       ])
   }
 
-  func testOnlyCommandStringOfExecuteBecomesCommand() {
-    let rawInput = HarnessJSONValue.object(["command": .string("swift test\n--filter A")])
-    let bash = HarnessPermissionMaterials(
-      kind: "Execute", content: [.text("テストを実行する")], rawInput: rawInput)
+  func testCommandComesBeforeOtherMaterials() {
     XCTAssertEqual(
-      bash.items,
+      HarnessPermissionMaterials(
+        command: "swift test\n--filter A", content: [.text("テストを実行する")]
+      ).items,
       [
         .command(.init(text: "swift test\n--filter A", isTruncated: false)),
         .text(.init(text: "テストを実行する", isTruncated: false)),
       ])
-    XCTAssertEqual(
-      HarnessPermissionMaterials(kind: "edit", rawInput: rawInput).items, [],
-      "種類が execute でなければ、引数の command をコマンドとみなさない")
-    let arrayCommand = HarnessPermissionMaterials(
-      kind: "execute", rawInput: .object(["command": .array([.string("ls")])]))
-    XCTAssertEqual(arrayCommand.items, [])
-    XCTAssertNotNil(arrayCommand.arguments)
+  }
+
+  func testExecutedCommandIsReadFromTheArgumentOfEachCLI() {
+    func command(
+      _ cli: HarnessAgentKind, kind: String = "execute", _ rawInput: [String: HarnessJSONValue]
+    ) -> String? {
+      cli.executedCommand(
+        of: HarnessACPToolCallInfo(
+          toolCallId: "t", title: nil, name: nil, kind: kind, status: nil, content: nil,
+          rawInput: .object(rawInput), meta: nil))
+    }
+    let bash: [String: HarnessJSONValue] = ["command": .string("ls")]
+    let runCommand: [String: HarnessJSONValue] = [
+      "CommandLine": .string("ls"), "Cwd": .string("/"),
+    ]
+    XCTAssertEqual(command(.claude, bash), "ls")
+    XCTAssertEqual(command(.codex, kind: "Execute", bash), "ls")
+    XCTAssertEqual(command(.agy, runCommand), "ls")
+    XCTAssertNil(
+      command(.claude, kind: "edit", bash), "種類が execute でなければ、引数の command をコマンドとみなさない")
+    XCTAssertNil(command(.claude, ["command": .array([.string("ls")])]))
   }
 
   func testDiffRowsAreActualChangesWithinRowCap() {

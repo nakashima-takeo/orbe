@@ -98,7 +98,7 @@ extension HarnessInquiryDockTests {
     for item in cases {
       let perm = HarnessPermissionInquiry(
         toolCallId: "t", title: "T", kind: item.kind, options: [],
-        materials: HarnessPermissionMaterials(kind: item.kind, content: item.content))
+        materials: HarnessPermissionMaterials(content: item.content))
       XCTAssertEqual(
         HarnessPermissionPresentation.headingKey(for: perm), item.expected,
         "kind=\(item.kind ?? "nil"), hasDiff=\(!item.content.isEmpty)")
@@ -141,7 +141,7 @@ extension HarnessInquiryDockTests {
     for item in dedupCases {
       let perm = HarnessPermissionInquiry(
         toolCallId: "t", title: item.title, kind: item.kind, options: [],
-        materials: HarnessPermissionMaterials(kind: item.kind, content: item.blocks))
+        materials: HarnessPermissionMaterials(content: item.blocks))
       XCTAssertNil(
         HarnessPermissionPresentation.supplementaryTitle(for: perm),
         "重複タイトル '\(item.title)' はプレビュー先頭へ重複表示しない")
@@ -155,7 +155,7 @@ extension HarnessInquiryDockTests {
     ] {
       let perm = HarnessPermissionInquiry(
         toolCallId: "t", title: title, kind: kind, options: [],
-        materials: HarnessPermissionMaterials(kind: kind, content: blocks))
+        materials: HarnessPermissionMaterials(content: blocks))
       XCTAssertEqual(
         HarnessPermissionPresentation.supplementaryTitle(for: perm), title,
         "非重複タイトル '\(title)' (kind=\(kind)) は fail-open で保持する")
@@ -170,8 +170,7 @@ extension HarnessInquiryDockTests {
           toolCallId: "t",
           title: HarnessTextSanitizer.sanitizeApprovalSingleLine(title, limit: limit),
           kind: "execute", options: [],
-          materials: HarnessPermissionMaterials(
-            kind: "execute", rawInput: .object(["command": .string(command)]))))
+          materials: HarnessPermissionMaterials(command: command)))
     }
     let multiline = "swift build &&\n\tswift test"
     XCTAssertNil(supplementaryTitle(title: multiline, command: multiline))
