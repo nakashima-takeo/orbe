@@ -15,6 +15,9 @@
 					A00000000000000000000031 = {
 						TestTargetID = A00000000000000000000021;
 					};
+					A00000000000000000000041 = {
+						TestTargetID = A00000000000000000000021;
+					};
 				};
 			};
 			buildConfigurationList = A00000000000000000000002;
@@ -33,6 +36,7 @@
 			targets = (
 				A00000000000000000000021,
 				A00000000000000000000031,
+				A00000000000000000000041,
 			);
 		};
 		A00000000000000000000002 = {
@@ -82,6 +86,7 @@
 			children = (
 				A00000000000000000000022,
 				A00000000000000000000032,
+				A00000000000000000000042,
 				A00000000000000000000006,
 			);
 			sourceTree = "<group>";
@@ -91,6 +96,7 @@
 			children = (
 				A00000000000000000000023,
 				A00000000000000000000033,
+				A00000000000000000000043,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -258,6 +264,83 @@
 			targetProxy = A00000000000000000000039;
 		};
 		A00000000000000000000039 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A00000000000000000000001;
+			proxyType = 1;
+			remoteGlobalIDString = A00000000000000000000021;
+			remoteInfo = OrbeMobile;
+		};
+		A00000000000000000000041 /* OrbeMobileUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A00000000000000000000044;
+			buildPhases = (
+				A00000000000000000000047,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A00000000000000000000048,
+			);
+			fileSystemSynchronizedGroups = (
+				A00000000000000000000042,
+			);
+			name = OrbeMobileUITests;
+			productName = OrbeMobileUITests;
+			productReference = A00000000000000000000043;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		A00000000000000000000042 /* OrbeMobileUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = OrbeMobileUITests;
+			sourceTree = "<group>";
+		};
+		A00000000000000000000043 /* OrbeMobileUITests.xctest */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = OrbeMobileUITests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		A00000000000000000000044 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A00000000000000000000045,
+				A00000000000000000000046,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A00000000000000000000045 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.orbe.ios.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = OrbeMobile;
+			};
+			name = Debug;
+		};
+		A00000000000000000000046 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.orbe.ios.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = OrbeMobile;
+			};
+			name = Release;
+		};
+		A00000000000000000000047 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			files = (
+			);
+		};
+		A00000000000000000000048 = {
+			isa = PBXTargetDependency;
+			target = A00000000000000000000021;
+			targetProxy = A00000000000000000000049;
+		};
+		A00000000000000000000049 = {
 			isa = PBXContainerItemProxy;
 			containerPortal = A00000000000000000000001;
 			proxyType = 1;

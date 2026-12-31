@@ -59,7 +59,7 @@ jobs:
           name: ios-screenshots
           path: build/ios/shots
       - name: upload test result
-        if: ${{ !cancelled() && steps.test.outcome == 'failure' }}
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
         uses: actions/upload-artifact@v7
         with:
           name: ios-test-result
