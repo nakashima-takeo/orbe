@@ -21,7 +21,7 @@ case "$CONFIG" in
 esac
 BUILD_DIR="$ROOT/.build/$CONFIG"
 
-# release-app.sh が release を明示した場合だけ本番の識別子を使う。
+# `ORBE_CHANNEL=release`（`release-app.sh` だけが指定する）のときだけ本番の識別子を使う。
 # アプリ本体とプラグインのチャネルが一致するよう、ここで一度だけ解決する。
 if [ "${ORBE_CHANNEL:-}" = "release" ]; then
   CHANNEL="release"
@@ -74,8 +74,9 @@ cp -R "$SPARKLE_FW" "$APP/Contents/Frameworks/Sparkle.framework"
 if ! otool -l "$APP/Contents/MacOS/Orbe" | grep -q "@executable_path/../Frameworks"; then
   install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP/Contents/MacOS/Orbe"
 fi
-# git 短縮 SHA を build-id として刻む（検証インスタンスが鮮度を名乗るため。dirty なら +）。
+# git 短縮 SHA を build-id として刻む（検証インスタンスでビルドの鮮度と構成を見分けるため。debug なら -debug、dirty なら + を続ける）。
 BUILD_ID="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+[ "$CONFIG" = "release" ] || BUILD_ID="$BUILD_ID-$CONFIG"
 git -C "$ROOT" diff --quiet 2>/dev/null || BUILD_ID="$BUILD_ID+"
 /usr/libexec/PlistBuddy -c "Add :OrbeBuildID string $BUILD_ID" "$APP/Contents/Info.plist"
 # macOS が許可の理由の文を OS の言語で読むため、日英の InfoPlist.strings を同梱して構文を検証する。
