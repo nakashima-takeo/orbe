@@ -19,6 +19,10 @@ import Testing
     Task { await state.instruct(SampleData.docsTab, text) }
   }
 
+  func start(_ agent: String = "claude") -> Task<Void, Never> {
+    Task { await state.start(in: workspace, agent: agent) }
+  }
+
   @Test("送信中は、同じ対象への 2 回目を送らず、終わると送れる") func sendsOnce() async {
     let first = Task { await state.choose(allow, for: SampleData.emitRequest) }
     await macs.waitUntilHeld()
@@ -66,21 +70,22 @@ import Testing
     arguments: [
       (.noResponse, true), (.unreachable(.noAnswer), true), (.unconfirmed, false),
       (.unavailable, false),
-    ] as [(Failure, Bool)])
-  func reusesAttempt(failure: Failure, isSame: Bool) async {
-    await macs.finish(instruct(), with: failure)
-    #expect(state[instruction: SampleData.docsTab].text == "英語版も")
-    await macs.finish(instruct(), with: failure)
-    #expect((macs.attempts[0] == macs.attempts[1]) == isSame)
+    ] as [(Failure, Bool)], [false, true])
+  func reusesAttempt(result: (failure: Failure, isSame: Bool), isNew: Bool) async {
+    for _ in 1...2 { await macs.finish(isNew ? start() : instruct(), with: result.failure) }
+    #expect(Set(macs.attempts).count == (result.isSame ? 1 : 2))
   }
 
-  @Test("文を直すか、タブの状態が変わった後に送ると、新しい ID になる") func changedInstructionIsNewAttempt() async {
+  @Test("文かエージェントを変えるか、タブの状態が変わった後に送ると、新しい ID になる") func changedInstructionIsNewAttempt() async {
     await macs.finish(instruct(), with: .noResponse)
     await macs.finish(instruct("英語版を"), with: .noResponse)
-    #expect(macs.attempts[0] != macs.attempts[1])
+    #expect(Set(macs.attempts).count == 2)
     _ = try? await macs.sample.instruct(SampleData.docsTab, "Mac からの指示", attempt: UUID())
     await macs.finish(instruct("英語版を"), with: .noResponse)
-    #expect(macs.attempts[1] != macs.attempts[2])
+    #expect(Set(macs.attempts).count == 3)
+    await macs.finish(start("claude"), with: .noResponse)
+    await macs.finish(start("codex"), with: .noResponse)
+    #expect(Set(macs.attempts).count == 5)
   }
 
   @Test("指示の送信中にタブが受け付けない状態になっても、結果が出るまで入力欄のままにし、失敗したら知らせに出す")
@@ -187,7 +192,7 @@ import Testing
     #expect(try state.detail(.tab(tab)).body == stalled)
     #expect(state.failure(of: .instruct(tab)) == nil)
     await macs.finish(Task { await state.instruct(tab) })
-    #expect(macs.attempts[0] != macs.attempts[1])
+    #expect(Set(macs.attempts).count == 2)
     _ = try await macs.sample.instruct(tab, "もう一度", attempt: UUID())
     #expect(
       try state.detail(.tab(tab)).body
@@ -262,8 +267,7 @@ import Testing
   func notStartedAfterLeaving(isNew: Bool) async {
     macs.start = .notStarted(message: nil)
     state.open(isNew ? .newConversation(workspace) : .detail(docs))
-    let operation =
-      isNew ? Task { await state.start(in: workspace, agent: "claude") } : instruct()
+    let operation = isNew ? start() : instruct()
     await macs.waitUntilHeld()
     state.path = []
     await macs.finish(operation)
@@ -277,15 +281,13 @@ import Testing
   @Test("登録し直した Mac には、届いたか分からない送信を同じ ID で送り直さず、会話の確認を求める") func registrationEndsAttempts() async {
     let mac = SampleData.macBookPro
     state[opening: workspace].text = "直して"
-    await macs.finish(
-      Task { await state.start(in: workspace, agent: "claude") }, with: .noResponse)
+    await macs.finish(start(), with: .noResponse)
     let registration = Registration(macID: mac, macName: "MacBook Pro", code: "")
     #expect(await state.register(registration, deviceName: "iPhone") == nil)
     #expect(state.failure(of: .start(workspace)) == .unconfirmed)
     #expect(state[opening: workspace].text == "直して")
-    await macs.finish(
-      Task { await state.start(in: workspace, agent: "claude") }, with: .noResponse)
-    #expect(macs.attempts[0] != macs.attempts[1])
+    await macs.finish(start(), with: .noResponse)
+    #expect(Set(macs.attempts).count == 2)
   }
 
   @Test("完了のタブは、アプリを使った後に背面へ回したときだけ既読にする") func marksReadOnlyAfterUse() async throws {
@@ -308,10 +310,10 @@ import Testing
   }
 
   @Test("会話の開始以外の操作を送信中の Mac は、登録を解除できない") func busyMacIsNotUnregistered() async {
-    let start = Task { await state.start(in: workspace, agent: "claude") }
+    let opening = start()
     await macs.waitUntilHeld()
     #expect(state.canUnregister(SampleData.macBookPro))
-    await macs.finish(start)
+    await macs.finish(opening)
     let instruction = instruct()
     await macs.waitUntilHeld()
     #expect(!state.canUnregister(SampleData.macBookPro))

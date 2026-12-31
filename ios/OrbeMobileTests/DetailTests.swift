@@ -45,7 +45,12 @@ import Testing
 
   @Test("Mac でだけ答えられる待ちが先に出ていても、タブからは、アプリから答えられる問い合わせを開く")
   func tabPrefersAnswerableRequest() throws {
-    let state = AppState.sample(including: .macOnlyWithoutScreen)
+    var data = SampleData(now: Date())
+    data.macs[0].contents?.requests.append(
+      Mac.Request(
+        id: "subagent", owner: .tab(SampleData.emitTab.id), agent: "claude",
+        heading: "rm -rf tmp/cache", raisedAt: Date(timeIntervalSince1970: 0), isAnswerable: false))
+    let state = AppState(macs: SampleMacs(data))
     #expect(
       try state.detail(.tab(SampleData.emitTab)).body
         == .request(SampleData.emitRequest, .permission(SampleTexts.migration)))

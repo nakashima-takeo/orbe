@@ -24,6 +24,7 @@ import OrbeRemoteWire
   @ObservationIgnored var registrationFailure: RegistrationFailure?
   private(set) var unanswered = 0
   private(set) var reads = 0
+  private(set) var answers: [RemoteRequestAnswer] = []
   private(set) var instructions: [SendInstructionRequest] = []
   private(set) var marks: [MarkReadRequest] = []
   private(set) var registeredKeys: [Data] = []
@@ -67,6 +68,7 @@ import OrbeRemoteWire
   }
 
   func answer(_ answer: RemoteRequestAnswer) async throws(RequestFailure) -> RemoteAnswerOutcome {
+    answers.append(answer)
     try await respond()
     return outcome
   }

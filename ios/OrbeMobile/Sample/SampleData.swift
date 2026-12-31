@@ -145,12 +145,6 @@ extension SampleData {
         id: Self.emitRequest.id, owner: .tab(Self.emitTab.id), agent: "claude",
         heading: "bin/rails db:migrate", raisedAt: minutesAgo(3), isAnswerable: true),
       on: Self.macBookPro, to: &contents, showing: .permission(SampleTexts.migration))
-    if extra == .macOnlyWithoutScreen {
-      contents.requests.append(
-        Mac.Request(
-          id: "subagent", owner: .tab(Self.emitTab.id), agent: "claude",
-          heading: "rm -rf tmp/cache", raisedAt: minutesAgo(4), isAnswerable: false))
-    }
     if extra == .secondRequest {
       add(
         Mac.Request(
@@ -204,7 +198,7 @@ extension SampleData {
     add(
       Self.rendererTab, to: &contents, in: Self.ghostty, "renderer のテスト追加",
       Agent("codex", .working, minutesAgo(1)),
-      screen: SampleTexts.rendererScreen)
+      Conversation("renderer のテストを増やして。まず文字の折り返しから"))
     add(
       Self.zigTab, to: &contents, in: Self.ghostty, "~/dev/ghostty",
       screen: SampleTexts.zigScreen)
@@ -231,7 +225,7 @@ extension SampleData {
     add(
       Self.wordsTab, to: &contents, in: Self.docs, "用語の統一",
       Agent("agy", .working, minutesAgo(4)),
-      screen: SampleTexts.wordsScreen)
+      Conversation("ドキュメントの用語を揃えて"))
     add(
       Self.tocTab, to: &contents, in: Self.docs, "目次の自動生成",
       Agent("claude", .idle, daysAgo(2)),
@@ -282,7 +276,7 @@ extension SampleData {
     add(
       Self.ciTab, to: &contents, in: Self.remote, "CI のエラー修正",
       Agent("agy", .done(message: nil), minutesAgo(8)),
-      screen: SampleTexts.ciScreen)
+      Conversation("CI が落ちてるので直して"), screen: SampleTexts.ciScreen)
   }
 }
 

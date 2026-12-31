@@ -97,14 +97,6 @@ import Testing
     #expect(state.agents.working.map(\.subject).contains(subject))
   }
 
-  @Test("計画の修正を依頼すると、送った文が、その会話の直前の指示になる") func revisionBecomesPrompt() async throws {
-    let state = makeState(including: .plan)
-    let subject = Subject.tab(SampleData.reconnectTab)
-    try await state.choose("修正を依頼", for: subject, text: "間隔は 5 秒から")
-    let body = try state.detail(subject).body
-    #expect(body == .content(.conversation(Conversation("間隔は 5 秒から")), .working))
-  }
-
   @Test(
     "2 件のうち 1 件に答えると、答えたほうだけが消え、残った問い合わせが、その場で出る",
     arguments: [

@@ -302,28 +302,6 @@ extension SampleTexts {
     まだコミットしていません。コミットしますか？
     """
 
-  static let rendererScreen = """
-    › renderer のテストを増やして。まず文字の折り返しから
-
-    • 折り返しのテストを 4 件追加しました。
-      全角文字の境界を確認しています。
-
-    • Ran zig build test -Dtest-filter=wrap
-      └ All 132 tests passed.
-
-    • Working (1m 04s • esc to interrupt)
-    """
-
-  static let wordsScreen = """
-    > ドキュメントの用語を揃えて
-
-    「ログイン」と「サインイン」が混在しているので、
-    「ログイン」に統一しています。
-
-    Edit(docs/auth.md)
-    Edit(docs/session.md)
-    """
-
   static let serverScreen = """
     ❯ bin/rails server
     => Booting Puma
