@@ -1,82 +1,21 @@
 ---
-title: 状態の全体と変化
-description: watch_state で、すべてのタブと workspace と問い合わせの今の状態を受け取り、その後の変化を受け取り続ける
+title: 状態の全体と変化（watch_state）
+description: 制御 API の watch_state で全 workspace・全タブの初回スナップショットと差分通知を受け取り続ける外部契約
 updated: 2026-12-31
 ---
 
-# 状態の全体と変化
+# 状態の全体と変化（`watch_state`）
 
-タブの一覧と、エージェントの状態と、答えを待っている問い合わせを、Orbe の外の画面に表示し続けるための口。[制御 API](api.md) の接続で `watch_state` を送ると、応答で今の状態の全体を返し、その後は、変わった分だけを同じ接続へ送る。定期的に `list_tabs` を呼ばなくても、手元の一覧を今の状態に保てるようにするため。
+Orbe の外の画面が定期ポーリングなしで全 workspace・全タブの最新状態を表示し続けるための socket 専用口（[api](api.md)）。型定義は Mac / iOS 共有の `OrbeRemoteWire`（Foundation のみ）が正本。
 
-## 使い方
+## プロトコルと配信境界
 
-1. `watch_state` を送る。引数は無い。応答の `result` が全体になる。
-2. 以後、`"method": "state_changed"` の行が届くたびに、`params` を手元の一覧に適用する。`removed` の ID の行を消し、`changed` の行で、同じ ID の行を置き換える。同じ ID の行が無ければ足す。同じ ID が両方に入ることは無い。
+- **購読と差分**: 引数なしの `watch_state` 応答で現在全体（`workspaces`・`tabs`・`seq`）を返し、以後は変化ごとに `id` なしの通知 `"method": "state_changed"`（`changed` に変更後行全体、`removed` に削除 ID。同一 ID は両方に載らず、値なし項目はキー省略）を同じ接続へ送る。同一接続で他要求も併用でき、`watch_state` 再送で全体を取り直せる。終了は接続切断。
+- **最新状態追随（非蓄積）**: 最終状態は必ず届くが連続変化は統合され途中状態は飛びうる。受け取りが遅い接続は送信完了後にその時点との差分を送るため、変化を溜めず Orbe のメモリや他接続を圧迫しない。`state_changed` はイベント履歴にも乗らず `seq` も持たない（欠落不可の待機には `wait_for_event` を使う）。購読接続が無い間はスナップショットを作らない。
 
-`state_changed` は要求への応答ではないので、`id` を持たない。同じ接続でほかの要求も送れるので、応答は `id` で見分ける。やめるには、接続を閉じる。同じ接続で `watch_state` をもう一度送ると、全体を取り直せる。その応答の後に届くのは、取り直した全体からの変化だけになる。
+## 行の契約と件数
 
-```json
-{"jsonrpc":"2.0","method":"state_changed","params":{
-  "workspaces":{"changed":[],"removed":[]},
-  "tabs":{"changed":[{"tabId":12,"…":"…"}],"removed":[9]},
-  "requests":{"changed":[],"removed":[]}}}
-```
-
-`changed` の行は、変わった項目だけではなく、行の全体を持つ。値の無い項目は、鍵を省く。
-
-## workspace の行
-
-| 鍵 | 中身 |
-|---|---|
-| `id` | [workspace の ID](api.md#宛先-id) |
-| `name`・`rootPath` | 名前とディレクトリ |
-| `order` | 並びの位置（0 から） |
-
-[Home](../chrome/home.md) の workspace も含む。
-
-## タブの行
-
-| 鍵 | 中身 |
-|---|---|
-| `tabId`・`workspaceId` | [タブと workspace の ID](api.md#宛先-id) |
-| `order` | workspace の中の位置（0 から） |
-| `title` | 画面のタブと同じ[表示名](../chrome/chrome.md#タブタイトルの解決) |
-| `kind` | `terminal`・`harness` |
-| `agent` | 端末のタブでは、エージェントのコマンド名。ハーネスのタブでは、主会話の CLI（`claude`・`codex`・`agy`）。エージェントがいないか、まだ決まっていなければ省く |
-| `agentState` | `waiting`・`done`・`working`・`idle`。状態の報告が無ければ省く |
-| `stateChangedAt` | 状態が変わった時刻（UTC・ミリ秒）。人がタブを見るか状態をリセットするかして [`idle` に変わった](../chrome/chrome.md#idle-への遷移done-のフォーカス消費とタブのリセット)ときは、更新しない。`agentState` と一緒に省く |
-| `message` | 質問か承認の内容（`waiting`）、または最後の応答（`done`）。ターンが失敗したときと、ハーネスの会話が膠着したときの `done` では、それを知らせる文言。長い文は途中で切る（最後の応答の全文は、[`read_conversation`](../agent/last-exchange.md) で読む）。ほかの状態では省く |
-| `dormant` | [休眠中](../platform/workspace.md)か。休眠中のタブも一覧に出し、一覧に出しても起こさない。[ジョブの実行が使っている会話](../agent/harness.md#ジョブの会話のタブ)のタブは、まだ起こしていなくても `false` |
-| `heldByJob` | タブが、[ジョブが動かしている会話](../agent/harness.md#ジョブの会話のタブ)につながっているか。実行の途中でも、ステップとステップの間と、タブをまだ起こしていない間は `false` |
-
-- 含むタブは `list_tabs` と同じ。Home の[固定のタブ](../chrome/home.md#固定のタブ)は、会話を始めるまでは入力欄でしかないので含まない。
-- `message` を省く条件は、[Attention](../palette/attention.md) の一覧と同じ。文言は、Orbe の表示言語で渡す。
-- 休眠中の会話の `agent` は、保存した会話から読む。
-- 端末のタブの `agent` は、codex・agy の場合、終了か一時停止でシェルに戻った後も残る（→ [codex・agy の状態](../agent/notify.md#codexagy-の状態)）。このとき `agentState` は省く。`agent` があることは、エージェントが動いていることを表さない。
-
-### 件数と未読
-
-確認待ち・未読・実行中は、`heldByJob` が `false` のタブだけを数える。ジョブが動かしている会話では、完了はジョブが受け取り、確認待ちはジョブの確認待ちとして別に数えるため。
-
-- 確認待ち: `agentState` が `waiting`
-- 未読: `agentState` が `done`。人がタブを見ると[`idle` に変わる](../chrome/chrome.md#idle-への遷移done-のフォーカス消費とタブのリセット)ので、未読を表す別の項目は無い
-- 実行中: `agentState` が `working`
-
-Orbe の[件数](../chrome/chrome.md#全-workspace-横断エージェント件数ストリップ)では、この確認待ちに、[ジョブの確認待ち](../platform/jobs.md#確認待ち)の数も足す。ジョブの確認待ちの数は、`requests` のうち `job` が付いた行の数と合わないことがある。1 つの会話が複数の問い合わせを出すことがあり、また、利用者が中断して次の入力を待つジョブには、問い合わせが無いことがあるため。
-
-## 問い合わせの行
-
-`requests` は、答えを待っている[問い合わせ](requests.md#一覧の行)の一覧。ID は `requestId`。並びは出た順ではないので、並べるには `raisedAt` を使う。
-
-## 変化の届き方
-
-**最後の状態は必ず届くが、途中の状態は飛ぶことがある。** 続けて起きた変化は、1 回にまとめて送る。`working` から `done` を経て `idle` になったとき、`idle` だけが届くこともある。
-
-受け取りが遅い接続には、送り終えるまで次の変化を送らず、送り終えたときに、その時点の状態との差を送る。途中の変化を溜めないので、受け取りが遅くても、Orbe のメモリもほかの接続の応答も影響を受けない。つなぎ直した後に、逃した変化を取り戻す手順も無い。`watch_state` をもう一度送れば、今の全体から始まる。
-
-起きたことを 1 つも逃さずに待つには、[`wait_for_event`](api.md#ツール) を使う。`state_changed` は[イベントの履歴](api.md#イベントと履歴seq)に入らず、`seq` も持たない。
-
-| 目的 | 使うもの |
-|---|---|
-| 今の状態を表示し続ける | `watch_state` |
-| エージェントのターンの終わりなど、特定の出来事を待つ | `wait_for_event` |
+- **workspace 行**: `id`・`name`・`rootPath`・`order`（[Home](../chrome/layout.md) を含む）。
+- **タブ行の基本項目**: `tabId`・`workspaceId`・`order`・`title`（画面同一の表示名 → [chrome](../chrome/chrome.md)）・`kind`（`terminal`/`harness`）・`dormant`（一覧で起こさない。ジョブ稼働中は `false`）・`heldByJob`（ジョブ実行の稼働中会話に接続中のみ `true`）。Home の固定タブは `list_tabs` と同じく除外する。
+- **タブ行のエージェント項目**: `agent`（端末は CLI 名、ハーネスは主会話 CLI。休眠会話は DB から読取。`codex`/`agy` のシェル復帰後も残り稼働を示すものではない）・`agentState`・`stateChangedAt`（UTC ミリ秒、人の既読/リセットによる `idle` では非更新）・`message`（`waiting`/`done` のみ、Attention 同一規則で表示言語。全文は `read_conversation` → [last-exchange](../agent/last-exchange.md)）。
+- **件数・未読の境界**: 確認待ち（`waiting`）・未読（`done`）・実行中（`working`）は `heldByJob == false` のタブのみ数える。`watch_state` はジョブの確認待ち（[jobs](../platform/jobs.md)）を渡さない。

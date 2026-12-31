@@ -10,6 +10,59 @@ final class VisibleTimelineViewTests: OrbeTestCase {
   private var dates: [Date] = []
   private var frames = 0
 
+  func testDisabledMonitoringOmitsTheReaderAndKeepsTheScheduleWhileOccluded() {
+    let window = OrbeWindowFake(
+      contentRect: NSRect(x: 0, y: 0, width: 80, height: 40), styleMask: .borderless,
+      backing: .buffered, defer: false)
+    func timeline(monitorsVisibility: Bool) -> some View {
+      VisibleTimelineView(.animation, monitorsVisibility: monitorsVisibility) { self.mark($0) }
+    }
+    func hasReader(_ view: NSView) -> Bool {
+      view is VisibilityReaderView || view.subviews.contains(where: hasReader)
+    }
+    window.isUnoccluded = false
+    let host = NSHostingView(rootView: timeline(monitorsVisibility: false))
+    window.contentView = host
+    defer { window.contentView = nil }
+    pumpMain(until: { Set(dates).count >= 3 }, "監視が無効な間は遮蔽中も時刻が進む")
+    XCTAssertFalse(hasReader(host))
+
+    host.rootView = timeline(monitorsVisibility: true)
+    flush(window)
+    XCTAssertTrue(hasReader(host))
+    host.rootView = timeline(monitorsVisibility: false)
+    flush(window)
+    XCTAssertFalse(hasReader(host))
+  }
+
+  func testUpdatesStopWhenMonitoringResumesWhileOccluded() {
+    let window = OrbeWindowFake(
+      contentRect: NSRect(x: 0, y: 0, width: 80, height: 40), styleMask: .borderless,
+      backing: .buffered, defer: false)
+    func timeline(monitorsVisibility: Bool) -> some View {
+      VisibleTimelineView(.animation, monitorsVisibility: monitorsVisibility) { self.mark($0) }
+        .background { frameCounter }
+    }
+    window.isUnoccluded = true
+    let host = NSHostingView(rootView: timeline(monitorsVisibility: true))
+    window.contentView = host
+    defer { window.contentView = nil }
+    pumpMain(until: { Set(dates).count >= 3 }, "表示監視中の時刻の更新")
+
+    host.rootView = timeline(monitorsVisibility: false)
+    flush(window)
+    window.isUnoccluded = false
+    let occluded = dates.count
+    pumpMain(until: { dates.count > occluded + 3 }, "監視無効時の遮蔽中の更新")
+
+    host.rootView = timeline(monitorsVisibility: true)
+    assertStopped("監視再開時にウィンドウが遮蔽されている")
+
+    let stopped = dates.count
+    window.isUnoccluded = true
+    pumpMain(until: { dates.count > stopped + 3 }, "再表示後の時刻の更新")
+  }
+
   func testUpdatesStopWhileUnseenAndResumeAtTheCurrentTime() {
     let window = OrbeWindowFake(
       contentRect: NSRect(x: 0, y: 0, width: 80, height: 40), styleMask: .borderless,
