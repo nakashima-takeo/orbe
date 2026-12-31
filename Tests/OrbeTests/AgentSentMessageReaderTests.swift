@@ -35,10 +35,11 @@ final class AgentSentMessageReaderTests: OrbeTestCase {
     try write(
       [
         row("/model opus", "a"), row("最初の文\\n    2 行目", "a"), "{壊れた行", row("/review 12", "a"),
-        row("/clear", "commands"), row("/exit", "commands"),
+        row("/bg 続けて", "a"), row("/clear", "commands"), row("/plugins", "commands"),
+        row("/extra-usage", "commands"),
       ], to: roots.claudeHistoryURL)
 
-    XCTAssertEqual(texts("claude", "a"), ["最初の文 2 行目", "/review 12"])
+    XCTAssertEqual(texts("claude", "a"), ["最初の文 2 行目", "/review 12", "/bg 続けて"])
     XCTAssertEqual(
       reader.lookup(command: "claude", sessionId: "a").value?.first.sentAt,
       Date(timeIntervalSince1970: 1_790_000_000))
