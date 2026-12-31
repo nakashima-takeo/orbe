@@ -25,10 +25,7 @@ extension SessionController {
       keep(tab)
       reviewWait(of: tab)
       scheduleSessionTitleSync()
-    case .requestsChanged(let ended):
-      keep(tab)
-      reviewWait(of: tab)
-      requestsDidEnd(ended)
+    case .requestsEnded(let ended): requestsDidEnd(ended)
     case .hookReported:
       if let body = tab.terminalBody { sessionTitleTracker.refreshIfTracked(body) }
     case .exchangesReported(let reports): lastExchanges.record(reports)

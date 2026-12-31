@@ -48,7 +48,7 @@ final class RaisedRequestsTests: OrbeTestCase {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     let body = tab.terminalBody!
     var ended: [RaisedRequests.Ended] = []
-    tab.onEvent = { if case .requestsChanged(let new) = $0 { ended += new } }
+    tab.onEvent = { if case .requestsEnded(let new) = $0 { ended += new } }
     for (index, step) in steps.enumerated() {
       ended = []
       apply(step.input, to: body, at: Self.date(index))

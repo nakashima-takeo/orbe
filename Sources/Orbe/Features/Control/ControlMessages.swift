@@ -59,7 +59,7 @@ extension ControlEvent {
         message: status?.message?.resolve(with: localization), sessionId: sessionId,
         failed: status?.hasFailed == true)
     case .pwd(let path): self = .pwd(tabId: tabId, path: path)
-    case .agentChanged, .needsAttention, .hookReported, .exchangesReported, .requestsChanged,
+    case .agentChanged, .needsAttention, .hookReported, .exchangesReported, .requestsEnded,
       .titleChanged, .identity, .closeRequested, .terminalStatusChanged, .cwdSynced,
       .connectionChanged:
       return nil

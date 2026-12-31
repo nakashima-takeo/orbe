@@ -209,25 +209,29 @@ final class TerminalTabBody {
   }
 
   func endRequest(_ id: String, _ ending: RequestEnding) {
-    let ended = raisedRequests.end(id, ending, at: Date())
-    if !ended.isEmpty { onEvent?(.requestsChanged(ended: ended)) }
+    requestsDidEnd(raisedRequests.end(id, ending, at: Date()))
   }
 
   private func endRequests(_ ending: RequestEnding) {
-    let ended = raisedRequests.endAll(ending, at: Date())
-    if !ended.isEmpty { onEvent?(.requestsChanged(ended: ended)) }
+    requestsDidEnd(raisedRequests.endAll(ending, at: Date()))
+  }
+
+  private func requestsDidEnd(_ ended: [RaisedRequests.Ended]) {
+    guard !ended.isEmpty else { return }
+    onEvent?(.agentChanged)
+    onEvent?(.requestsEnded(ended))
   }
 
   private func follow(
     _ run: AgentRun?, _ slot: AgentSlot, _ requests: RaisedRequests, ended: [RaisedRequests.Ended]
   ) {
-    let hasChangedOnlyRun = run != agentRun && slot == agentSlot
-    let hasChangedRequests = requests != raisedRequests
+    let hasChangedBesidesSlot = run != agentRun || requests != raisedRequests
+    let hasChangedSlot = slot != agentSlot
     raisedRequests = requests
     agentRun = run
     agentSlot = slot
-    if hasChangedOnlyRun { onEvent?(.agentChanged) }
-    if hasChangedRequests { onEvent?(.requestsChanged(ended: ended)) }
+    if hasChangedBesidesSlot, !hasChangedSlot { onEvent?(.agentChanged) }
+    if !ended.isEmpty { onEvent?(.requestsEnded(ended)) }
   }
 
   private func record(_ change: AgentSlotChange) {
