@@ -107,6 +107,7 @@ enum Route: Hashable {
   private func didMove(from old: [Route]) {
     guard path != old else { return }
     query = ""
+    notice = nil
     for case .detail(.tab(let tab), _) in old.dropFirst(path.count) { macs.markRead(tab) }
   }
 

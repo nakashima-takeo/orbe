@@ -23,7 +23,6 @@ struct NoticeBar: View {
       RoundedRectangle(cornerRadius: 14, style: .circular)
         .strokeBorder(Palette.line, lineWidth: 1)
     }
-    .allowsHitTesting(false)
     .onAppear { AccessibilityNotification.Announcement(text).post() }
   }
 }

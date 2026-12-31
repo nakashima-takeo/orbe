@@ -158,6 +158,16 @@ import Testing
     #expect(state.agents.working == working)
   }
 
+  @Test("答えた後に次の画面を開くと、知らせが消える") func openingNextScreenHidesNotice() throws {
+    let state = makeState()
+    let subject = Subject.tab(SampleData.emitTab)
+    state.open(.detail(subject))
+    #expect(try choose("今回のみ許可", for: subject, in: state))
+    #expect(state.notice == "許可しました")
+    state.open(.detail(.request(SampleData.jobRequest)))
+    #expect(state.notice == nil)
+  }
+
   @Test("ジョブの問い合わせに答えると、一覧から消える") func answeringJobRemovesIt() throws {
     let state = makeState()
     let working = state.agents.working
