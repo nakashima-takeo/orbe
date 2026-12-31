@@ -31,7 +31,10 @@ let report = AgentHookReport(
   terminal: TerminalID(tabId), shellId: env[AgentHookReport.shellIdVariable], agent: agent,
   state: reportedState, sessionId: sessionId(from: hookObj, env: env), message: message?.text,
   messageSource: message?.source, reason: endReason(from: hookObj), reportedAt: Date(),
-  completion: completionLeavingBackgroundWork(state: state, stdin: hookObj))
+  completion: completionLeavingBackgroundWork(state: state, stdin: hookObj),
+  turnId: turnId(from: hookObj), prompt: promptPassage(state: state, stdin: hookObj),
+  response: responsePassage(state: state, stdin: hookObj),
+  questions: agentQuestions(state: state, stdin: hookObj))
 
 // 送り終えた報告は、このプロセスが先に終わっても、端末ホストに届く。
 // メインスレッドが動いている間に exit を呼ぶと、終了処理と競合して異常終了することがある。
