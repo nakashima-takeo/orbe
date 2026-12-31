@@ -11,7 +11,9 @@ extension DesignSceneFixtures {
     inquiries: [HarnessInquiry] = [],
     inspectedSessionId: String? = nil,
     hasRunningTurn: Bool,
-    queuedHumanInputs: [HarnessQueuedInput] = []
+    queuedHumanInputs: [HarnessQueuedInput] = [],
+    refusesSteering: Bool = false,
+    actions: HarnessStreamActions = .none
   ) -> HarnessStreamModel {
     let model = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil),
@@ -23,10 +25,12 @@ extension DesignSceneFixtures {
       waitsBySession: waitsBySession,
       inspectedSessionId: inspectedSessionId,
       previewNow: designOpenedAt,
-      previewTurnStartedAt: harnessPreviewTurnStartedAt
+      previewTurnStartedAt: harnessPreviewTurnStartedAt,
+      actions: actions
     )
     model.configurePreviewInteraction(
-      isLive: true, hasRunningTurn: hasRunningTurn, queuedHumanInputs: queuedHumanInputs)
+      isLive: true, hasRunningTurn: hasRunningTurn, queuedHumanInputs: queuedHumanInputs,
+      refusesSteering: refusesSteering)
     return model
   }
 
