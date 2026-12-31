@@ -74,8 +74,8 @@ extension TerminalTabTests {
         Step(input: Self.hook("working"), state: "waiting", shows: Self.approval),
         Step(input: Self.notification, state: "waiting", shows: Self.approval),
         Step(input: Self.terminal(.working), state: "working"),
-        Step(
-          input: Self.hook("done", message: AgentMessage(text: "完了")), state: "done", shows: "完了"),
+        Step(input: Self.hook("done", message: AgentMessage(text: "完了")), state: "working"),
+        Step(input: Self.terminal(.done), state: "done", shows: "完了"),
         Step(input: Self.terminal(.idle), state: "done", shows: "完了"),
       ])
     play(
@@ -131,7 +131,8 @@ extension TerminalTabTests {
         Step(input: Self.approvalOpens, state: "waiting", shows: Self.approval),
         Step(input: Self.terminal(.working), state: "working"),
         Step(input: Self.hook("working"), state: "working"),
-        Step(input: Self.hook("done"), state: "done"),
+        Step(input: Self.hook("done"), state: "working"),
+        Step(input: Self.terminal(.done), state: "done"),
         Step(input: .seesDone, state: "idle"),
         Step(input: Self.notification, at: latestCrossing, state: "idle"),
         Step(
@@ -152,7 +153,6 @@ extension TerminalTabTests {
 
   func testAWaitEndsWhenTheConversationOrTheUserStartsOver() {
     for (scene, restart, state) in [
-      ("会話が始め直される", Self.hook("idle"), "idle"),
       ("会話が終わる", Self.hook("clear"), nil),
       ("別の CLI に替わる", Self.hook("working", agent: "codex"), "working"),
     ] {

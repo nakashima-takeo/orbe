@@ -26,6 +26,8 @@ final class TerminalTabBody {
     }
   }
 
+  private(set) var agentRun: AgentRun?
+
   // 会話は、CLI が終わるか別の会話に替わると agentSlot から離れるが、記録はタブを閉じるまで残る。
   private var heldConversations: Set<SessionEvent.Agent> = []
   var conversations: Set<SessionEvent.Agent> {
@@ -68,6 +70,7 @@ final class TerminalTabBody {
     let hadState = agentState != nil
     recordDetached(origin: .process)
     clearSessionTitle()
+    agentRun = nil
     agentSlot = .none
     // 起動の呼び出しの中で失敗したときも、呼び出した側が待ち始めた後に届ける。
     if !hadState { DispatchQueue.main.async { [weak self] in self?.emitAgentState() } }
@@ -96,6 +99,7 @@ final class TerminalTabBody {
     reportedCwd = nil
     title = ""
     let hadState = agentState != nil
+    agentRun = nil
     if let session = agentSlot.session, session.sessionId != nil {
       agentSlot = .dormant(session)
     } else {
@@ -155,10 +159,11 @@ final class TerminalTabBody {
     terminal.start(launch)
   }
 
-  func reconnect(to running: RunningTerminal, agent: AgentSlot) {
+  func reconnect(to running: RunningTerminal, agent: AgentSlot, run: AgentRun?) {
     mayHaveShell = true
     if agentSlot.identity != agent.identity { sessionTitle = nil }
     title = running.title ?? ""
+    agentRun = run
     agentSlot = agent
     receive(.pwd(running.workingDirectory))
     onEvent?(.titleChanged)
@@ -168,13 +173,14 @@ final class TerminalTabBody {
   // 途中の状態を 1 つずつ入れると、開き直した直後に、過ぎた状態の通知とイベントが続けて出る。
   func applyReports(_ reports: [TerminalReport], receivedAt: Date = Date()) {
     var slot = agentSlot
+    var run = agentRun
     var hasChangedState = false
     var hasHook = false
     var changes: [AgentSlotChange] = []
     var exchanges: [ExchangeReport] = []
     for report in reports {
       let before = slot
-      guard let applied = slot.apply(report, receivedAt: receivedAt) else { continue }
+      guard let applied = slot.apply(report, run: &run, receivedAt: receivedAt) else { continue }
       if applied.hasChangedState { hasChangedState = true }
       if case .hook = report { hasHook = true }
       if let exchange = applied.exchange { exchanges.append(exchange) }
@@ -188,11 +194,18 @@ final class TerminalTabBody {
       heldConversations.formUnion(exchanges.map(\.conversation))
       onEvent?(.exchangesReported(exchanges))
     }
-    agentSlot = slot
+    follow(run, slot)
     if hasHook { onEvent?(.hookReported) }
     if hasChangedState, agentState == "waiting" || agentState == "done" {
       onEvent?(.needsAttention)
     }
+  }
+
+  private func follow(_ run: AgentRun?, _ slot: AgentSlot) {
+    let hasChangedOnlyRun = run != agentRun && slot == agentSlot
+    agentRun = run
+    agentSlot = slot
+    if hasChangedOnlyRun { onEvent?(.agentChanged) }
   }
 
   private func record(_ change: AgentSlotChange) {
@@ -241,6 +254,7 @@ final class TerminalTabBody {
 
   func resetAgentState() {
     guard let agentState, AgentRollup.priorityOrder.contains(agentState) else { return }
+    agentRun = nil
     updateReport { $0.reset() }
   }
 
