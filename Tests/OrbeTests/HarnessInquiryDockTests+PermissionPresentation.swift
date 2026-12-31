@@ -10,7 +10,7 @@ extension HarnessInquiryDockTests {
   func testPermissionPresentationHeadingsSupplementaryTitleAndContentBounds() {
     assertPermissionHeadingMappings()
     assertPermissionSupplementaryTitleDedupAndFailOpen()
-    assertPermissionSupplementaryTitleOmitsSameCommand()
+    assertPermissionSupplementaryTitleOmitsOnlyFullyShownCommand()
 
     XCTAssertEqual(HarnessPermissionPresentation.diffSectionPath(for: ""), "Diff")
     XCTAssertEqual(
@@ -162,7 +162,7 @@ extension HarnessInquiryDockTests {
     }
   }
 
-  private func assertPermissionSupplementaryTitleOmitsSameCommand() {
+  private func assertPermissionSupplementaryTitleOmitsOnlyFullyShownCommand() {
     func supplementaryTitle(title: String, command: String) -> String? {
       let limit = HarnessTextSanitizer.maxToolTitleLimit
       return HarnessPermissionPresentation.supplementaryTitle(
@@ -172,10 +172,14 @@ extension HarnessInquiryDockTests {
           kind: "execute", options: [],
           materials: HarnessPermissionMaterials(command: command)))
     }
+    XCTAssertNil(supplementaryTitle(title: "swift test", command: "swift test"))
     let multiline = "swift build &&\n\tswift test"
-    XCTAssertNil(supplementaryTitle(title: multiline, command: multiline))
+    XCTAssertEqual(
+      supplementaryTitle(title: multiline, command: multiline),
+      "swift build &&\\u{000A}\\u{0009}swift test", "続きの行があることを、題名で示す")
     let long = String(repeating: "x", count: 600)
-    XCTAssertNil(supplementaryTitle(title: long, command: long))
+    XCTAssertEqual(
+      supplementaryTitle(title: long, command: long), String(repeating: "x", count: 499) + "…")
     XCTAssertEqual(supplementaryTitle(title: "ls", command: "/bin/zsh -lc 'ls'"), "ls")
   }
 

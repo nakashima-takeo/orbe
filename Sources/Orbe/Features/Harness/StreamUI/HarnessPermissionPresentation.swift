@@ -54,11 +54,7 @@ enum HarnessPermissionPresentation {
 
     for material in materials {
       switch material {
-      case .command(let command):
-        let singleLine = HarnessTextSanitizer.sanitizeApprovalSingleLine(
-          command.text, limit: HarnessTextSanitizer.maxToolTitleLimit)
-        if singleLine == sanitized { return nil }
-      case .text(let body):
+      case .command(let body), .text(let body):
         if body.text.trimmingCharacters(in: .whitespacesAndNewlines) == sanitized {
           return nil
         }
