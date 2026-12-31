@@ -13,20 +13,14 @@ struct HarnessInquiryPermissionView: View {
 
   var body: some View {
     let draft = model.permissionDraft(for: inquiryId)
-    let blocks = HarnessPermissionPresentation.visibleContent(for: permission)
-    let supplementaryTitle = HarnessPermissionPresentation.supplementaryTitle(
-      for: permission, visibleContent: blocks)
+    let supplementaryTitle = HarnessPermissionPresentation.supplementaryTitle(for: permission)
     let hasPreview =
-      supplementaryTitle != nil || !blocks.isEmpty || permission.contentTruncated
-      || (permission.rawInput?.isEmpty == false)
+      supplementaryTitle != nil || !permission.materials.items.isEmpty
+      || permission.materials.arguments != nil
 
     VStack(alignment: .leading, spacing: Theme.Layout.harnessInquiryCardGap) {
       if hasPreview {
-        previewWell(
-          blocks: blocks,
-          supplementaryTitle: supplementaryTitle,
-          draft: draft
-        )
+        previewWell(supplementaryTitle: supplementaryTitle, draft: draft)
       }
       HarnessInquiryPermissionActionsView(
         inquiryId: inquiryId,
@@ -39,11 +33,11 @@ struct HarnessInquiryPermissionView: View {
   }
 
   private func previewWell(
-    blocks: [HarnessACPToolContent],
     supplementaryTitle: String?,
     draft: HarnessInquiryDraft.Permission
   ) -> some View {
-    let rawInput = permission.rawInput.flatMap { $0.isEmpty ? nil : $0 }
+    let materials = permission.materials.items
+    let arguments = permission.materials.arguments
     return ScrollView(.vertical) {
       VStack(alignment: .leading, spacing: Self.previewSectionGap) {
         if let supplementaryTitle {
@@ -53,27 +47,19 @@ struct HarnessInquiryPermissionView: View {
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
         }
-        if !blocks.isEmpty {
-          ForEach(blocks.indices, id: \.self) { idx in
-            contentSection(
-              blocks[idx],
-              showsRawToggle: idx == blocks.count - 1 && rawInput != nil,
-              isRawExpanded: draft.isRawInputExpanded
-            )
-          }
-          if permission.contentTruncated {
-            truncationNotice
-          }
-          if let rawInput, draft.isRawInputExpanded {
-            rawInputBody(rawInput, showsTopDivider: true)
-          }
-        } else {
-          if permission.contentTruncated {
-            truncationNotice
-          }
-          if let rawInput {
-            rawInputBody(rawInput, showsTopDivider: supplementaryTitle != nil)
-          }
+        ForEach(materials.indices, id: \.self) { index in
+          materialSection(
+            materials[index],
+            showsRawToggle: index == materials.count - 1 && arguments != nil,
+            isRawExpanded: draft.isRawInputExpanded
+          )
+        }
+        if permission.materials.omittedCount > 0 {
+          truncationNotice
+        }
+        if let arguments, materials.isEmpty || draft.isRawInputExpanded {
+          argumentsBody(
+            arguments, showsTopDivider: !materials.isEmpty || supplementaryTitle != nil)
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -84,46 +70,50 @@ struct HarnessInquiryPermissionView: View {
   }
 
   @ViewBuilder
-  private func contentSection(
-    _ block: HarnessACPToolContent,
+  private func materialSection(
+    _ material: HarnessPermissionMaterial,
     showsRawToggle: Bool,
     isRawExpanded: Bool
   ) -> some View {
-    switch block {
-    case .diff(let path, let oldText, let newText):
-      diffSection(
-        path: path,
-        result: model.cachedDiff(oldText: oldText, newText: newText),
-        showsRawToggle: showsRawToggle,
-        isRawExpanded: isRawExpanded
-      )
+    switch material {
+    case .command(let command):
+      labeledSection(command, showsRawToggle: showsRawToggle, isRawExpanded: isRawExpanded) {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.note) {
+          Text(verbatim: "$")
+            .font(Font.theme.harnessInquiryCommand)
+            .foregroundStyle(Color.theme.harnessTextSubtle)
+          HarnessDockCommandText(text: command.text)
+        }
+      }
+    case .diff(let diff):
+      diffSection(diff, showsRawToggle: showsRawToggle, isRawExpanded: isRawExpanded)
     case .text(let text):
-      textSection(
-        text: text,
-        showsRawToggle: showsRawToggle,
-        isRawExpanded: isRawExpanded
-      )
+      if permission.materials.hasCommand {
+        commandNoteSection(text, showsRawToggle: showsRawToggle, isRawExpanded: isRawExpanded)
+      } else {
+        labeledSection(text, showsRawToggle: showsRawToggle, isRawExpanded: isRawExpanded) {
+          HarnessDockCommandText(text: text.text)
+        }
+      }
     }
   }
 
   private func diffSection(
-    path: String,
-    result: HarnessDiffResult,
+    _ diff: HarnessPermissionDiff,
     showsRawToggle: Bool,
     isRawExpanded: Bool
   ) -> some View {
-    let displayPath = HarnessPermissionPresentation.diffSectionPath(for: path)
-    let showsStats = !result.isInputTooLarge && !permission.contentTruncated
+    let result = diff.result
     return VStack(alignment: .leading, spacing: Theme.Space.tick) {
       HStack(spacing: Theme.Space.step) {
-        Text(verbatim: displayPath)
+        Text(verbatim: HarnessPermissionPresentation.diffSectionPath(for: diff.path))
           .font(Font.theme.harnessMeta)
           .foregroundStyle(Color.theme.textMuted)
           .lineLimit(1)
           .truncationMode(.middle)
           .textSelection(.enabled)
         Spacer(minLength: Theme.Space.step)
-        if showsStats, result.addedCount > 0 || result.removedCount > 0 {
+        if result.addedCount > 0 || result.removedCount > 0 {
           HStack(spacing: Theme.Space.tick) {
             if result.addedCount > 0 {
               Text(verbatim: "+\(result.addedCount)")
@@ -142,25 +132,22 @@ struct HarnessInquiryPermissionView: View {
           rawInputToggleButton(expanded: isRawExpanded)
         }
       }
-      HarnessDiffBlockView(
-        path: path,
-        result: result,
-        isTruncatedSource: permission.contentTruncated,
-        showsPathHeader: false
-      )
+      HarnessDiffBlockView(path: diff.path, result: result, showsPathHeader: false)
+      if result.hasTruncatedLine {
+        truncationNotice
+      }
     }
   }
 
-  private func textSection(
-    text: String,
+  private func labeledSection(
+    _ text: HarnessPermissionText,
     showsRawToggle: Bool,
-    isRawExpanded: Bool
+    isRawExpanded: Bool,
+    @ViewBuilder content: () -> some View
   ) -> some View {
-    let label = HarnessPermissionPresentation.textSectionLabel(for: permission)
-    let isCommand = HarnessPermissionPresentation.isCommandExecution(for: permission)
-    return VStack(alignment: .leading, spacing: 3) {
+    VStack(alignment: .leading, spacing: 3) {
       HStack(spacing: Theme.Space.step) {
-        Text(verbatim: label)
+        Text(verbatim: HarnessPermissionPresentation.sectionLabel(for: permission))
           .font(Font.theme.harnessMeta)
           .foregroundStyle(Color.theme.harnessTextSubtle)
           .lineLimit(1)
@@ -169,15 +156,28 @@ struct HarnessInquiryPermissionView: View {
           rawInputToggleButton(expanded: isRawExpanded)
         }
       }
-      if isCommand {
-        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.note) {
-          Text(verbatim: "$")
-            .font(Font.theme.harnessInquiryCommand)
-            .foregroundStyle(Color.theme.harnessTextSubtle)
-          HarnessDockCommandText(text: text)
+      content()
+      if text.isTruncated {
+        truncationNotice
+      }
+    }
+  }
+
+  private func commandNoteSection(
+    _ text: HarnessPermissionText,
+    showsRawToggle: Bool,
+    isRawExpanded: Bool
+  ) -> some View {
+    VStack(alignment: .leading, spacing: 3) {
+      HStack(alignment: .firstTextBaseline, spacing: Theme.Space.step) {
+        HarnessDockCommandText(text: text.text)
+          .frame(maxWidth: .infinity, alignment: .leading)
+        if showsRawToggle {
+          rawInputToggleButton(expanded: isRawExpanded)
         }
-      } else {
-        HarnessDockCommandText(text: text)
+      }
+      if text.isTruncated {
+        truncationNotice
       }
     }
   }
@@ -199,20 +199,21 @@ struct HarnessInquiryPermissionView: View {
     .onHover { isRawToggleHovered = $0 }
   }
 
-  @ViewBuilder
-  private func rawInputBody(_ rawInput: String, showsTopDivider: Bool) -> some View {
+  private func argumentsBody(
+    _ arguments: HarnessPermissionText, showsTopDivider: Bool
+  ) -> some View {
     VStack(alignment: .leading, spacing: Theme.Space.note) {
       if showsTopDivider {
         Rectangle()
           .fill(Color.theme.surface1)
           .frame(height: Theme.Stroke.hairline)
       }
-      Text(verbatim: rawInput)
+      Text(verbatim: arguments.text)
         .font(Font.theme.harnessMeta)
         .foregroundStyle(Color.theme.textSecondary)
         .textSelection(.enabled)
         .fixedSize(horizontal: false, vertical: true)
-      if permission.rawInputTruncated {
+      if arguments.isTruncated {
         truncationNotice
       }
     }

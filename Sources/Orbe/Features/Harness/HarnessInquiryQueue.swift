@@ -3,31 +3,25 @@ import Foundation
 struct HarnessPermissionInquiry: Equatable, Sendable {
   let toolCallId: String
   let title: String
+  let titleFirstLine: String
   let kind: String?
   let options: [HarnessACPPermissionOption]
-  let content: [HarnessACPToolContent]
-  let contentTruncated: Bool
-  let rawInput: String?
-  let rawInputTruncated: Bool
+  let materials: HarnessPermissionMaterials
 
   init(
     toolCallId: String,
     title: String,
+    titleFirstLine: String? = nil,
     kind: String? = nil,
     options: [HarnessACPPermissionOption],
-    content: [HarnessACPToolContent] = [],
-    contentTruncated: Bool = false,
-    rawInput: String? = nil,
-    rawInputTruncated: Bool = false
+    materials: HarnessPermissionMaterials = HarnessPermissionMaterials()
   ) {
     self.toolCallId = toolCallId
     self.title = title
+    self.titleFirstLine = titleFirstLine ?? title
     self.kind = kind
     self.options = options
-    self.content = content
-    self.contentTruncated = contentTruncated
-    self.rawInput = rawInput
-    self.rawInputTruncated = rawInputTruncated
+    self.materials = materials
   }
 }
 

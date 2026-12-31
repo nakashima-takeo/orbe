@@ -1,15 +1,6 @@
 import Foundation
 
 enum HarnessPermissionPresentation {
-  static func visibleContent(for permission: HarnessPermissionInquiry) -> [HarnessACPToolContent] {
-    permission.content.filter { block in
-      switch block {
-      case .diff: true
-      case .text(let text): !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-      }
-    }
-  }
-
   static func headingKey(kind: String?, hasDiff: Bool) -> L10nKey {
     let normalized = kind?.lowercased()
     if hasDiff && normalized == "execute" { return .harnessPermissionHeadingEditAndExecute }
@@ -39,24 +30,17 @@ enum HarnessPermissionPresentation {
   }
 
   static func headingKey(for permission: HarnessPermissionInquiry) -> L10nKey {
-    let hasDiff = visibleContent(for: permission).contains {
-      if case .diff = $0 { true } else { false }
-    }
-    return headingKey(kind: permission.kind, hasDiff: hasDiff)
+    headingKey(kind: permission.kind, hasDiff: permission.materials.firstDiff != nil)
   }
 
-  static func supplementaryTitle(
-    for permission: HarnessPermissionInquiry,
-    visibleContent: [HarnessACPToolContent]
-  ) -> String? {
+  static func supplementaryTitle(for permission: HarnessPermissionInquiry) -> String? {
+    let materials = permission.materials.items
     let sanitized = HarnessTextSanitizer.sanitizeApprovalSingleLine(
       permission.title, limit: HarnessTextSanitizer.maxToolTitleLimit)
     guard !sanitized.isEmpty else { return nil }
-    guard !visibleContent.isEmpty else { return sanitized }
+    guard !materials.isEmpty else { return sanitized }
 
-    let hasDiff = visibleContent.contains {
-      if case .diff = $0 { true } else { false }
-    }
+    let hasDiff = permission.materials.firstDiff != nil
     let reflectedKind = reflectedHeadingKind(kind: permission.kind, hasDiff: hasDiff)
     let lowered = sanitized.lowercased()
     if lowered == "tool"
@@ -68,17 +52,20 @@ enum HarnessPermissionPresentation {
       return nil
     }
 
-    for block in visibleContent {
-      switch block {
+    for material in materials {
+      switch material {
+      case .command(let command):
+        let singleLine = HarnessTextSanitizer.sanitizeApprovalSingleLine(
+          command.text, limit: HarnessTextSanitizer.maxToolTitleLimit)
+        if singleLine == sanitized { return nil }
       case .text(let body):
-        if body.trimmingCharacters(in: .whitespacesAndNewlines) == sanitized {
+        if body.text.trimmingCharacters(in: .whitespacesAndNewlines) == sanitized {
           return nil
         }
-      case .diff(let path, _, _):
-        let safePath = HarnessTextSanitizer.sanitizeApprovalIdentifier(
-          path, limit: HarnessTextSanitizer.maxToolTitleLimit)
-        if !safePath.isEmpty,
-          sanitized == safePath || (!sanitized.contains("/") && safePath.hasSuffix("/\(sanitized)"))
+      case .diff(let diff):
+        if !diff.path.isEmpty,
+          sanitized == diff.path
+            || (!sanitized.contains("/") && diff.path.hasSuffix("/\(sanitized)"))
         {
           return nil
         }
@@ -87,17 +74,11 @@ enum HarnessPermissionPresentation {
     return sanitized
   }
 
-  static func textSectionLabel(for permission: HarnessPermissionInquiry) -> String {
+  static func sectionLabel(for permission: HarnessPermissionInquiry) -> String {
     HarnessToolEntry.displayVerb(kind: permission.kind, hasDiff: false)
   }
 
-  static func isCommandExecution(for permission: HarnessPermissionInquiry) -> Bool {
-    permission.kind?.lowercased() == "execute"
-  }
-
-  static func diffSectionPath(for rawPath: String) -> String {
-    let sanitized = HarnessTextSanitizer.sanitizeApprovalIdentifier(
-      rawPath, limit: HarnessTextSanitizer.maxToolTitleLimit)
-    return sanitized.isEmpty ? "Diff" : sanitized
+  static func diffSectionPath(for path: String) -> String {
+    path.isEmpty ? "Diff" : path
   }
 }

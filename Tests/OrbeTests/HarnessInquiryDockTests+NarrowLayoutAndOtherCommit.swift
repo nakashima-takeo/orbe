@@ -6,6 +6,32 @@ import XCTest
 @testable import Orbe
 
 extension HarnessInquiryDockTests {
+  func testPermissionDockPrefixesOnlyCommandWithDollar() throws {
+    enableSwiftUIAccessibility()
+    let command = "swift test --filter A"
+    let withCommand = HarnessPermissionMaterials(
+      kind: "execute", content: [.text("テストを実行する")],
+      rawInput: .object(["command": .string(command)]))
+    let window = mountPreviewDockWindow(inquiries: [
+      permissionInquiry(id: "p-command", title: command, kind: "execute", materials: withCommand)
+    ])
+    defer { window.contentView = nil }
+    let texts = try accessibilityStaticTexts(in: window)
+    XCTAssertEqual(texts.filter { $0 == "$" }.count, 1)
+    XCTAssertEqual(texts.filter { $0 == command }.count, 1, "題名がコマンドと同じなら題名を省く")
+    XCTAssertTrue(texts.contains("テストを実行する"))
+    XCTAssertFalse(
+      texts.contains(try XCTUnwrap(withCommand.arguments?.text)), "引数は初めは畳んでいる")
+
+    let noteOnly = mountPreviewDockWindow(inquiries: [
+      permissionInquiry(
+        id: "p-note", title: "Bash", kind: "execute",
+        materials: HarnessPermissionMaterials(kind: "execute", content: [.text("テストを実行する")]))
+    ])
+    defer { noteOnly.contentView = nil }
+    XCTAssertFalse(try accessibilityStaticTexts(in: noteOnly).contains("$"), "説明には $ を付けない")
+  }
+
   func testPermissionActionsLayoutSingleRowWideAndTwoRowsNarrowWithoutOverlap() throws {
     enableSwiftUIAccessibility()
     let allowOnce = "今回のみ許可"
@@ -22,7 +48,7 @@ extension HarnessInquiryDockTests {
             HarnessACPPermissionOption(optionId: "o2", name: allowLong, kind: .allowAlways),
             HarnessACPPermissionOption(optionId: "o3", name: reject, kind: .rejectOnce),
           ],
-          content: [.text("echo hi")])))
+          materials: HarnessPermissionMaterials(kind: "execute", content: [.text("echo hi")]))))
     let titles = [allowOnce, allowLong, reject]
 
     try verifyWidePermissionActionsSingleRow(

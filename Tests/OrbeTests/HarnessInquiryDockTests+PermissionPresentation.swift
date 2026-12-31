@@ -10,25 +10,9 @@ extension HarnessInquiryDockTests {
   func testPermissionPresentationHeadingsSupplementaryTitleAndContentBounds() {
     assertPermissionHeadingMappings()
     assertPermissionSupplementaryTitleDedupAndFailOpen()
+    assertPermissionSupplementaryTitleOmitsSameCommand()
 
-    let mixed = HarnessPermissionInquiry(
-      toolCallId: "t-vis", title: "Run", kind: "EXECUTE",
-      options: [],
-      content: [
-        .text("   \n\t  "),
-        .diff(path: "Sources/A.swift", oldText: "a", newText: "b"),
-        .text("echo hi"),
-      ])
-    let visible = HarnessPermissionPresentation.visibleContent(for: mixed)
-    XCTAssertEqual(visible.count, 2, "空白のみの .text は確認材料から除外し .diff と非空 .text を残す")
-    XCTAssertTrue(HarnessPermissionPresentation.isCommandExecution(for: mixed))
-    XCTAssertFalse(
-      HarnessPermissionPresentation.isCommandExecution(
-        for: HarnessPermissionInquiry(toolCallId: "t-e", title: "Edit", kind: "edit", options: [])))
     XCTAssertEqual(HarnessPermissionPresentation.diffSectionPath(for: ""), "Diff")
-    XCTAssertEqual(
-      HarnessPermissionPresentation.diffSectionPath(for: "   "), "\\u{0020}\\u{0020}\\u{0020}",
-      "空白のみのパスは偽装防止のため \\u{0020} として可視化する")
     XCTAssertEqual(
       HarnessPermissionPresentation.diffSectionPath(for: "Sources/Foo.swift"), "Sources/Foo.swift")
   }
@@ -113,7 +97,8 @@ extension HarnessInquiryDockTests {
     ]
     for item in cases {
       let perm = HarnessPermissionInquiry(
-        toolCallId: "t", title: "T", kind: item.kind, options: [], content: item.content)
+        toolCallId: "t", title: "T", kind: item.kind, options: [],
+        materials: HarnessPermissionMaterials(kind: item.kind, content: item.content))
       XCTAssertEqual(
         HarnessPermissionPresentation.headingKey(for: perm), item.expected,
         "kind=\(item.kind ?? "nil"), hasDiff=\(!item.content.isEmpty)")
@@ -130,12 +115,11 @@ extension HarnessInquiryDockTests {
     let text = HarnessACPToolContent.text("  ls -la  ")
 
     let emptyPerm = HarnessPermissionInquiry(toolCallId: "t", title: "   ", options: [])
-    XCTAssertNil(
-      HarnessPermissionPresentation.supplementaryTitle(for: emptyPerm, visibleContent: []))
+    XCTAssertNil(HarnessPermissionPresentation.supplementaryTitle(for: emptyPerm))
     let noMat = HarnessPermissionInquiry(
       toolCallId: "t", title: "echo\u{001B}]0;x\u{0007}ok", kind: "execute", options: [])
     XCTAssertEqual(
-      HarnessPermissionPresentation.supplementaryTitle(for: noMat, visibleContent: []),
+      HarnessPermissionPresentation.supplementaryTitle(for: noMat),
       "echo\\u{001B}]0;x\\u{0007}ok")
 
     let dedupCases: [DedupCase] = [
@@ -156,9 +140,10 @@ extension HarnessInquiryDockTests {
     ]
     for item in dedupCases {
       let perm = HarnessPermissionInquiry(
-        toolCallId: "t", title: item.title, kind: item.kind, options: [], content: item.blocks)
+        toolCallId: "t", title: item.title, kind: item.kind, options: [],
+        materials: HarnessPermissionMaterials(kind: item.kind, content: item.blocks))
       XCTAssertNil(
-        HarnessPermissionPresentation.supplementaryTitle(for: perm, visibleContent: item.blocks),
+        HarnessPermissionPresentation.supplementaryTitle(for: perm),
         "重複タイトル '\(item.title)' はプレビュー先頭へ重複表示しない")
     }
 
@@ -169,11 +154,30 @@ extension HarnessInquiryDockTests {
       ("git status", "edit", [text]),
     ] {
       let perm = HarnessPermissionInquiry(
-        toolCallId: "t", title: title, kind: kind, options: [], content: blocks)
+        toolCallId: "t", title: title, kind: kind, options: [],
+        materials: HarnessPermissionMaterials(kind: kind, content: blocks))
       XCTAssertEqual(
-        HarnessPermissionPresentation.supplementaryTitle(for: perm, visibleContent: blocks), title,
+        HarnessPermissionPresentation.supplementaryTitle(for: perm), title,
         "非重複タイトル '\(title)' (kind=\(kind)) は fail-open で保持する")
     }
+  }
+
+  private func assertPermissionSupplementaryTitleOmitsSameCommand() {
+    func supplementaryTitle(title: String, command: String) -> String? {
+      let limit = HarnessTextSanitizer.maxToolTitleLimit
+      return HarnessPermissionPresentation.supplementaryTitle(
+        for: HarnessPermissionInquiry(
+          toolCallId: "t",
+          title: HarnessTextSanitizer.sanitizeApprovalSingleLine(title, limit: limit),
+          kind: "execute", options: [],
+          materials: HarnessPermissionMaterials(
+            kind: "execute", rawInput: .object(["command": .string(command)]))))
+    }
+    let multiline = "swift build &&\n\tswift test"
+    XCTAssertNil(supplementaryTitle(title: multiline, command: multiline))
+    let long = String(repeating: "x", count: 600)
+    XCTAssertNil(supplementaryTitle(title: long, command: long))
+    XCTAssertEqual(supplementaryTitle(title: "ls", command: "/bin/zsh -lc 'ls'"), "ls")
   }
 
   func mountPreviewDockWindow(
@@ -193,67 +197,78 @@ extension HarnessInquiryDockTests {
     return window
   }
 
+  func permissionInquiry(
+    id: String, title: String, kind: String, materials: HarnessPermissionMaterials
+  ) -> HarnessInquiry {
+    HarnessInquiry(
+      id: id, sessionId: "s1",
+      kind: .permission(
+        HarnessPermissionInquiry(
+          toolCallId: "t-ui", title: title, kind: kind,
+          options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)],
+          materials: materials)))
+  }
+
   private func verifyPermissionPreviewDiffStatsAndJsonToggle() throws {
-    let rawJSON = #"{"path":"Sources/App.swift","mode":"write"}"#
-    let diffBlock = HarnessACPToolContent.diff(
-      path: "Sources/App.swift", oldText: "old1\nsame\n", newText: "new1\nnew2\nsame\n")
-    let makeInquiry: (String, Bool) -> HarnessInquiry = { id, truncated in
-      HarnessInquiry(
-        id: id, sessionId: "s1",
-        kind: .permission(
-          HarnessPermissionInquiry(
-            toolCallId: "t-ui", title: "App.swift", kind: "edit",
-            options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)],
-            content: [diffBlock], contentTruncated: truncated, rawInput: rawJSON)))
-    }
-    let window = mountPreviewDockWindow(inquiries: [makeInquiry("p-ui-diff", false)])
+    let materials = HarnessPermissionMaterials(
+      content: [
+        .diff(
+          path: "Sources/App.swift", oldText: "old1\nsame\n", newText: "new1\nnew2\nsame\n")
+      ],
+      rawInput: .object(["path": .string("Sources/App.swift"), "mode": .string("write")]))
+    let rawJSON = try XCTUnwrap(materials.arguments?.text)
+    let window = mountPreviewDockWindow(inquiries: [
+      permissionInquiry(id: "p-ui-diff", title: "App.swift", kind: "edit", materials: materials)
+    ])
     defer { window.contentView = nil }
 
     let initialTexts = try accessibilityStaticTexts(in: window)
-    XCTAssertTrue(initialTexts.contains("+2"), "未切り詰め diff は追加行数 +2 を表示する")
-    XCTAssertTrue(initialTexts.contains("−1"), "未切り詰め diff は削除行数 −1 を表示する")
-    XCTAssertFalse(initialTexts.contains(rawJSON), "確認材料あり時は既定で rawInput を折りたたむ")
+    XCTAssertTrue(initialTexts.contains("+2"), "差分は追加行数 +2 を表示する")
+    XCTAssertTrue(initialTexts.contains("−1"), "差分は削除行数 −1 を表示する")
+    XCTAssertFalse(initialTexts.contains(rawJSON), "確認材料あり時は既定で引数を折りたたむ")
 
     let showLabel = L10n.string(.harnessInquiryShowRawInput, .ja)
     let hideLabel = L10n.string(.harnessInquiryHideRawInput, .ja)
     let showButton = try XCTUnwrap(
       findButton(titled: showLabel, in: try accessibilityNodes(in: window)),
-      "確認材料あり＋rawInput あり時は JSON トグルを表示する")
+      "確認材料と引数がある時は JSON トグルを表示する")
     XCTAssertTrue(showButton.performPress())
     XCTAssertTrue(
-      try accessibilityStaticTexts(in: window).contains(rawJSON), "JSON トグル押下で rawInput を展開する")
+      try accessibilityStaticTexts(in: window).contains(rawJSON), "JSON トグル押下で引数を展開する")
 
     let hideButton = try XCTUnwrap(
       findButton(titled: hideLabel, in: try accessibilityNodes(in: window)),
       "展開後はトグル文言が「JSON を隠す」へ切り替わる")
     XCTAssertTrue(hideButton.performPress())
     XCTAssertFalse(
-      try accessibilityStaticTexts(in: window).contains(rawJSON), "再押下で rawInput を折りたたむ")
+      try accessibilityStaticTexts(in: window).contains(rawJSON), "再押下で引数を折りたたむ")
 
-    let truncWindow = mountPreviewDockWindow(inquiries: [makeInquiry("p-ui-diff-trunc", true)])
-    defer { truncWindow.contentView = nil }
-    let truncTexts = try accessibilityStaticTexts(in: truncWindow)
-    XCTAssertFalse(truncTexts.contains("+2"), "切り詰め済み非空 diff では +N 統計を出さない")
-    XCTAssertFalse(truncTexts.contains("−1"), "切り詰め済み非空 diff では −M 統計を出さない")
+    let truncated = HarnessPermissionMaterials(content: [
+      .diff(
+        path: "Sources/Big.swift", oldText: nil,
+        newText: (1...450).map { "line-\($0)\n" }.joined())
+    ])
+    let truncatedWindow = mountPreviewDockWindow(inquiries: [
+      permissionInquiry(id: "p-ui-big", title: "Big.swift", kind: "edit", materials: truncated)
+    ])
+    defer { truncatedWindow.contentView = nil }
+    let truncatedTexts = try accessibilityStaticTexts(in: truncatedWindow)
+    XCTAssertTrue(truncatedTexts.contains("+450"), "省略した差分も、省略する前の行数を表示する")
     XCTAssertTrue(
-      truncTexts.contains(L10n.string(.harnessInquiryTruncatedContent, .ja)),
-      "切り詰め済み diff では省略注記を表示する")
+      truncatedTexts.contains(L10n.format(.harnessDiffTruncatedPreviewOther, .ja, 50)),
+      "省略した行の数を表示する")
   }
 
   private func verifyPermissionPreviewNoMaterialAlwaysShowsRawInput() throws {
-    let rawJSON = #"{"command":"pwd"}"#
-    let inquiry = HarnessInquiry(
-      id: "p-ui-raw-only", sessionId: "s1",
-      kind: .permission(
-        HarnessPermissionInquiry(
-          toolCallId: "t-raw", title: "Run command", kind: "execute",
-          options: [HarnessACPPermissionOption(optionId: "a", name: "Allow", kind: .allowOnce)],
-          content: [], rawInput: rawJSON)))
-    let window = mountPreviewDockWindow(inquiries: [inquiry])
+    let materials = HarnessPermissionMaterials(rawInput: .object(["url": .string("example")]))
+    let rawJSON = try XCTUnwrap(materials.arguments?.text)
+    let window = mountPreviewDockWindow(inquiries: [
+      permissionInquiry(id: "p-ui-raw", title: "Fetch page", kind: "fetch", materials: materials)
+    ])
     defer { window.contentView = nil }
 
     let texts = try accessibilityStaticTexts(in: window)
-    XCTAssertTrue(texts.contains(rawJSON), "確認材料なし時は rawInput を常時展開する")
+    XCTAssertTrue(texts.contains(rawJSON), "確認材料なし時は引数を常時展開する")
     XCTAssertNil(
       findButton(
         titled: L10n.string(.harnessInquiryShowRawInput, .ja),

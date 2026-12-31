@@ -138,7 +138,7 @@ final class HarnessInquiryDockTests: OrbeTestCase {
         HarnessPermissionInquiry(
           toolCallId: "tc1", title: "Run",
           options: [HarnessACPPermissionOption(optionId: "allow", name: "Allow", kind: .allowOnce)],
-          rawInput: "{\"cmd\":\"ls\"}")))
+          materials: HarnessPermissionMaterials(rawInput: .object(["cmd": .string("ls")])))))
     let q0 = HarnessInquiry(
       id: "q0", sessionId: "s1",
       kind: .question(questions: [
