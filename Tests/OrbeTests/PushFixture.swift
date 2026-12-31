@@ -69,7 +69,7 @@ final class APNsFake: @unchecked Sendable {
 
 @MainActor
 final class PushFixture {
-  static let teamId = "TEAM000000"
+  nonisolated static let teamId = "TEAM000000"
 
   let apple: APNsFake
   let keys: PushKeyStore
