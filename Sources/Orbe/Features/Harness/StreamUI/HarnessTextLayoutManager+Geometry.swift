@@ -39,6 +39,14 @@ extension HarnessTextLayoutManager {
       .first { $0.rect.contains(localPoint) }?.payload
   }
 
+  func containsNonControlGlyph(in characterRange: NSRange) -> Bool {
+    let glyphs = glyphRange(forCharacterRange: characterRange, actualCharacterRange: nil)
+    return (glyphs.location..<NSMaxRange(glyphs)).contains { index in
+      !isControlGlyph(at: index)
+        && NSLocationInRange(characterIndexForGlyph(at: index), characterRange)
+    }
+  }
+
   func characterIndex(
     onGlyphAt localPoint: NSPoint, in container: NSTextContainer, origin: NSPoint
   ) -> Int? {
@@ -64,6 +72,27 @@ extension HarnessTextLayoutManager {
       unionRect = unionRect.map { $0.union(hit.rect) } ?? hit.rect
     }
     return unionRect
+  }
+
+  func boundingRectForLink(
+    id: Int, inCharacterRange characterRange: NSRange, in container: NSTextContainer,
+    origin: NSPoint
+  ) -> NSRect? {
+    ensureLayout(for: container)
+    guard let storage = textStorage, characterRange.location >= 0, characterRange.length > 0,
+      characterRange.location <= storage.length - characterRange.length, numberOfGlyphs > 0
+    else { return nil }
+    let glyphs = glyphRange(forCharacterRange: characterRange, actualCharacterRange: nil)
+    guard glyphs.length > 0 else { return nil }
+    var rect = NSRect.null
+    enumerateLineFragments(forGlyphRange: glyphs) { lineRect, _, _, lineRange, _ in
+      let segments = self.linkSegments(
+        inLineRange: lineRange, lineRect: lineRect, container: container, origin: origin)
+      for segment in segments where segment.payload.id == id {
+        rect = rect.union(segment.hitRect)
+      }
+    }
+    return rect.isNull ? nil : rect
   }
 
   func caretRect(in container: NSTextContainer, origin: NSPoint) -> NSRect? {

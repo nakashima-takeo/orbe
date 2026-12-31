@@ -77,6 +77,78 @@ extension HarnessLinkHoverTests {
       recorder.requests.last, HarnessFileOpenRequest(path: cwd + "/Sources", position: nil))
   }
 
+  func testAccessibleLinksInAssistantBlocksOpenResolvedFilesWithPositions() throws {
+    enableSwiftUIAccessibility()
+    let cwd = try makeWorkingFolder(files: ["Sources/a.swift", "docs/設計 書.md"])
+    let (window, recorder) = mountConversation(
+      reply: """
+        ## [見出し](https://example.com/title)
+
+        本文 Sources/a.swift:42 と Sources/gone.swift
+
+        > [引用](https://example.com/quote)
+
+        - `Sources/a.swift:10-20`
+
+        | [列名](https://example.com/header) |
+        | --- |
+        | [設計](docs/%E8%A8%AD%E8%A8%88%20%E6%9B%B8.md#%E8%A1%A8%E7%A4%BA) |
+
+        ```
+        Sources/a.swift:5
+        ```
+        """, cwd: cwd)
+    defer { window.contentView = nil }
+    let base = URL(filePath: cwd, directoryHint: .notDirectory).absoluteString
+    let heading = "%E8%A1%A8%E7%A4%BA"
+    let expected: [(title: String, url: String)] = [
+      ("見出し", "https://example.com/title"),
+      ("Sources/a.swift:42", "\(base)/Sources/a.swift#L42"),
+      ("引用", "https://example.com/quote"),
+      ("Sources/a.swift:10-20", "\(base)/Sources/a.swift#L10-L20"),
+      ("列名", "https://example.com/header"),
+      ("設計", "\(base)/docs/%E8%A8%AD%E8%A8%88%20%E6%9B%B8.md#\(heading)"),
+    ]
+    XCTAssertTrue(
+      waitUntil { accessibleLinksInNavigationOrder(in: window).count >= expected.count })
+    let elements = accessibleLinksInNavigationOrder(in: window)
+    XCTAssertEqual(elements.count, expected.count)
+    for (element, link) in zip(elements, expected) {
+      XCTAssertEqual(element.accessibilityTitle(), link.title)
+      XCTAssertEqual(element.accessibilityURL()?.absoluteString, link.url)
+      let owner = try XCTUnwrap(element.accessibilityParent() as? HarnessInlineLinkTextView)
+      XCTAssertEqual(owner.streamFocusScope, HarnessStreamFocusScope(itemId: "c-0"))
+    }
+    for title in ["Sources/a.swift:42", "Sources/a.swift:10-20", "設計"] {
+      let link = try XCTUnwrap(elements.first { $0.accessibilityTitle() == title })
+      XCTAssertTrue(link.isAccessibilityEnabled())
+      XCTAssertTrue(link.accessibilityPerformPress())
+    }
+    XCTAssertEqual(
+      recorder.requests,
+      [
+        .init(path: cwd + "/Sources/a.swift", position: .pointed(.file(.line(42)))),
+        .init(path: cwd + "/Sources/a.swift", position: .pointed(.file(.range(10...20)))),
+        .init(path: cwd + "/docs/設計 書.md", position: .heading(heading)),
+      ])
+    XCTAssertEqual(recorder.cwds, [cwd, cwd, cwd])
+    XCTAssertTrue(TestIsolation.openedExternally.isEmpty)
+  }
+
+  func testAccessibilityFileURLFragmentsReflectOnlyExplicitFilePositions() {
+    let path = "/work/設計 書.md"
+    let base = "file:///work/%E8%A8%AD%E8%A8%88%20%E6%9B%B8.md"
+    let cases: [(HarnessFileOpenRequest.Position?, String)] = [
+      (nil, ""), (.suggested(.file(.line(7))), ""),
+      (.pointed(.diff(number: 8, newText: "本文")), ""),
+      (.heading("章 1"), "#%E7%AB%A0%201"), (.heading("%E7%AB%A0%201"), "#%E7%AB%A0%201"),
+    ]
+    for (position, fragment) in cases {
+      let target = HarnessInlineLinkTarget.file(path: path, position: position)
+      XCTAssertEqual(target.accessibilityURL.absoluteString, base + fragment)
+    }
+  }
+
   func testStreamingTailPathStaysPlainUntilSettled() {
     let model = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil), cwd: "/w",
