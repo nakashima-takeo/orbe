@@ -37,11 +37,13 @@ enum MarkGlyphKind: Equatable {
   case job
   case pencil
   case bubble
+  case returnKey
 
   fileprivate var box: CGSize {
     switch self {
     case .success, .failure, .paused, .pencil: CGSize(width: 10, height: 10)
     case .openOut: CGSize(width: 9, height: 9)
+    case .returnKey: CGSize(width: 12, height: 11)
     case .arrowLeft, .arrowRight: CGSize(width: 10, height: 8)
     case .arrowUp, .arrowDown: CGSize(width: 8, height: 10)
     case .warning, .errorCircle, .info, .plus, .chevronLeft, .chevronRight, .chevronDown,
@@ -58,7 +60,7 @@ enum MarkGlyphKind: Equatable {
   var lineWidth: CGFloat {
     switch self {
     case .success, .failure, .paused: 1.6
-    case .search, .pencil: 1.3
+    case .search, .pencil, .returnKey: 1.3
     case .warning, .errorCircle, .info, .gear, .job: 1.25
     case .stash: 1.35
     case .openOut, .arrowLeft, .arrowRight, .arrowUp, .arrowDown: 1.2
@@ -121,7 +123,7 @@ enum MarkGlyphKind: Equatable {
         [p(5.5, 2.7), p(7.3, 4.5)],
       ]
     case .warning, .errorCircle, .info, .branch, .issue, .pullRequest, .folder, .folderWithFlap,
-      .gear, .history, .search, .refresh, .copy, .stash, .stashSave, .job, .bubble:
+      .gear, .history, .search, .refresh, .copy, .stash, .stashSave, .job, .bubble, .returnKey:
       return []
     }
   }
@@ -173,6 +175,8 @@ enum MarkGlyphKind: Equatable {
       Self.addJob(to: &path, scale: k)
     case .bubble:
       path = Self.bubblePath(scale: k)
+    case .returnKey:
+      Self.addReturnKey(to: &path, scale: k)
     default:
       for line in strokes {
         guard let first = line.first else { continue }
@@ -314,6 +318,7 @@ enum MarkGlyphKind: Equatable {
 struct MarkGlyph: View {
   let kind: MarkGlyphKind
   var width: CGFloat?
+  var lineWidth: CGFloat?
   let color: Color
 
   var body: some View {
@@ -325,7 +330,8 @@ struct MarkGlyph: View {
     case .stashSave: StashSaveGlyph(size: box.width * k, color: color)
     default:
       Canvas { context, _ in
-        let (path, style) = kind.stroke(scale: k)
+        var (path, style) = kind.stroke(scale: k)
+        if let lineWidth { style.lineWidth = lineWidth * k }
         context.stroke(path, with: .color(color), style: style)
       }
       .frame(width: box.width * k, height: box.height * k)

@@ -8,9 +8,19 @@ enum HarnessProcessState: Equatable, Sendable {
 }
 
 struct HarnessInboxItem: Equatable, Sendable {
+  enum SendNow: Equatable, Sendable {
+    case none
+    case steering
+    case afterTurn
+  }
+
+  let id = UUID()
   let delivery: HarnessDelivery
   var startsTurn: Bool
   var recoveredConnectionToken: UInt64?
+  var sendNow = SendNow.none
+
+  var isSendNowTarget: Bool { delivery.kind.isUserInput && sendNow == .none }
 }
 
 @MainActor

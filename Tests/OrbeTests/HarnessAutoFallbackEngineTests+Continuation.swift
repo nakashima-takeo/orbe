@@ -173,7 +173,7 @@ extension HarnessAutoFallbackEngineTests {
     }
 
     hub.submitHuman("保留指示")
-    XCTAssertEqual(hub.queuedHumanInputs, ["保留指示"], "継続ターン待ち中の利用者入力は予約入力へ入る")
+    XCTAssertEqual(hub.queuedHumanInputs.map(\.shown), ["保留指示"], "継続ターン待ち中の利用者入力は予約入力へ入る")
 
     let recovered = hub.interrupt()
     XCTAssertEqual(recovered.map(\.shown), ["保留指示"])
