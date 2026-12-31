@@ -155,7 +155,7 @@ cd orbe
 open build/Orbe.app
 ```
 
-ビルドスクリプトは、SwiftPM が取得したビルド済みの libghostty をリンクし、そのリソースと合わせてアプリのバンドルを生成します。既定の成果物は **Orbe Dev** です。配布版 Orbe と共存し、設定・タブの保存先も分かれます。このスクリプトは、動作確認用に最適化なしでビルドします。常用する場合は `./scripts/install.sh` を実行すると、最適化したビルドが `/Applications/Orbe Dev.app` に入ります。開発には SwiftPM を使い、Xcode プロジェクトファイルはありません。
+ビルドスクリプトは、SwiftPM が取得したビルド済みの libghostty をリンクし、そのリソースと合わせてアプリのバンドルを生成します。既定の成果物は **Orbe Dev** です。配布版 Orbe と共存し、設定・タブの保存先も分かれます。このスクリプトは、動作確認用に最適化なしでビルドします。常用する場合は `./scripts/install.sh` を実行すると、最適化したビルドが `/Applications/Orbe Dev.app` に入ります。Mac 版の開発には SwiftPM を使い、Xcode プロジェクトファイルはありません。
 
 テストは次のコマンドで実行できます。lint・format の手順も[ビルドガイド](docs/guides/build.md)にあります。
 

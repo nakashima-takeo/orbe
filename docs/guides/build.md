@@ -78,7 +78,8 @@ scripts/ios-app.sh shots <フォルダー> [<画面>…]  # 見本の画面を�
 - **専用の端末**: シミュレーターの端末は、作業場ごとに `Orbe <作業場のフォルダー名>` を使い、無ければ作る。共有すると、別の作業場のビルドが、確認中のアプリを上書きするため。作業場を消すときは `xcrun simctl delete "Orbe <作業場のフォルダー名>"` で消す。
 - **端末の終了**: `test` と `shots` は、終わると端末を終了する（起動したままだと CPU とメモリを使うため）。`run` は起動したままにし、終了のコマンドを表示する。`run` で確認している間は、同じ端末を使う `test` と `shots` を実行しない。
 - **署名のチーム**: Xcode でプロジェクトを開くと、`project.pbxproj` にチーム ID が書き込まれることがある。コミットに入れない。
-- **CI**（[`ios.yml`](../../.github/workflows/ios.yml)）: `main` への push と、アプリに関わるファイルを変えた PR で、`build`・`test`・`shots` を実行する。手元でシミュレーターを起動しなくても確かめられるように、撮った画面を artifact `ios-screenshots` に、テストの結果（キーボードを出した画面の画像を含む）を `ios-test-result` に残す。
+- **検証の分担**: 自動テストと画面の撮影は、CI の `ios-app` が実行する。シミュレーターは負荷が高く、同じ Mac で並行する作業を遅くするため、手元では `test` と `shots` を実行せず、`build` が通ることだけを確かめ、結果は CI のログと artifact で読む。
+- **CI**（[`ios.yml`](../../.github/workflows/ios.yml)）: アプリに関わるファイルを変えた PR と `main` への push で、`build`・`test`・`shots` を実行する。撮った画面を artifact `ios-screenshots` に、テストの結果（キーボードを出した画面の画像を含む）を `ios-test-result` に残す。
 - **CI の Xcode**: `ios.yml` の `DEVELOPER_DIR` で指定し、SDK と同じ版の iOS シミュレーターがランナーに入っているもののうち、最も新しい版を選ぶ。手元の Xcode のほうが新しいときも、CI の版に無い API は使わない。
 
 ```bash
