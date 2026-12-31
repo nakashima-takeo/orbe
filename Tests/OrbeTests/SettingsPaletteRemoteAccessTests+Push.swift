@@ -13,7 +13,7 @@ extension SettingsPaletteRemoteAccessTests {
 
   func testTheKeyIsImportedReplacedAndDeletedOnItsPage() throws {
     let palette = openList(makeMac())
-    XCTAssertEqual(keyRow(palette)?.detail, "取り込むと、待ちと完了を iPhone に通知します")
+    XCTAssertEqual(keyRow(palette)?.detail, "取り込むと、待ちと完了をデバイスに通知します")
     try activate("通知の鍵", in: palette)
     XCTAssertEqual(palette.render.breadcrumb, "‹ ほかのデバイスからの接続 › 通知の鍵")
     XCTAssertEqual(labels(palette), ["鍵のファイルを選択"])
@@ -64,7 +64,7 @@ extension SettingsPaletteRemoteAccessTests {
       "TopicDisallowed": "この鍵では Orbe のアプリに送れません",
       "Forbidden": "この鍵では Orbe のアプリに送れません",
       "ExpiredProviderToken":
-        "Mac の時刻がずれています。時刻を直してから iPhone で Orbe のアプリを開くと、送信を再開します。",
+        "Mac の時刻がずれています。時刻を直してからデバイスで Orbe のアプリを開くと、送信を再開します。",
       "MissingProviderToken": "MissingProviderToken",
     ]
     let mac = makeMac()
@@ -93,7 +93,7 @@ extension SettingsPaletteRemoteAccessTests {
     try activate(device.name, in: palette)
     let status = { palette.render.rows.first { $0.label == "通知" } }
     XCTAssertEqual(status()?.enabled, false)
-    XCTAssertEqual(status()?.detail, "宛先が未登録です。iPhone で Orbe のアプリを開き、通知を許可してください。")
+    XCTAssertEqual(status()?.detail, "宛先が未登録です。デバイスで Orbe のアプリを開き、通知を許可してください。")
     XCTAssertEqual(status()?.failure, false)
 
     try mac.signIn(device).accepts("register_push", device.pushDestination())
@@ -112,7 +112,7 @@ extension SettingsPaletteRemoteAccessTests {
       $0.failure = .init(reason: "Unregistered", at: now)
     }
     XCTAssertEqual(
-      status()?.detail, "宛先が無効になりました。iPhone で Orbe のアプリを開くと、登録し直されます。")
+      status()?.detail, "宛先が無効になりました。デバイスで Orbe のアプリを開くと、登録し直されます。")
     XCTAssertEqual(status()?.failure, true)
     palette.render.onLeft()
     XCTAssertNotNil(selected(palette)?.leading, "一覧に、警告の印が無い")

@@ -85,7 +85,7 @@ extension L10n {
       "‹ ほかのデバイスからの接続 › 通知の鍵", "‹ Connections from Other Devices › Notification Key"
     ),
     .settingsPushKeyNone: (
-      "取り込むと、待ちと完了を iPhone に通知します", "Import a key to get notified on your iPhone"
+      "取り込むと、待ちと完了をデバイスに通知します", "Import a key to get notified on your devices"
     ),
     .settingsPushKeyId: ("鍵の ID: %@", "Key ID: %@"),
     .settingsPushKeyRejected: ("Apple に拒否されました: %@", "Rejected by Apple: %@"),
@@ -109,12 +109,12 @@ extension L10n {
     .settingsPushKeyUnreadable: ("通知の鍵として読み取れません", "Can’t read this file as a notification key"),
     .settingsPushStatus: ("通知", "Notifications"),
     .settingsPushNoDestination: (
-      "宛先が未登録です。iPhone で Orbe のアプリを開き、通知を許可してください。",
-      "No destination yet. Open the Orbe app on the iPhone and allow notifications."
+      "宛先が未登録です。デバイスで Orbe のアプリを開き、通知を許可してください。",
+      "No destination yet. Open the Orbe app on the device and allow notifications."
     ),
     .settingsPushDestinationInvalid: (
-      "宛先が無効になりました。iPhone で Orbe のアプリを開くと、登録し直されます。",
-      "The destination is no longer valid. Open the Orbe app on the iPhone to renew it."
+      "宛先が無効になりました。デバイスで Orbe のアプリを開くと、登録し直されます。",
+      "The destination is no longer valid. Open the Orbe app on the device to renew it."
     ),
     .settingsPushLastSent: ("最後の通知 %@", "Last notification %@"),
     .settingsPushNothingSent: ("まだ通知はありません", "No notifications yet"),
@@ -128,8 +128,8 @@ extension L10n {
     ),
     .settingsPushReasonOtherApp: ("この鍵では Orbe のアプリに送れません", "This key can’t send to the Orbe app"),
     .settingsPushReasonClock: (
-      "Mac の時刻がずれています。時刻を直してから iPhone で Orbe のアプリを開くと、送信を再開します。",
-      "This Mac’s clock is off. Fix it, then open the Orbe app on the iPhone to resume."
+      "Mac の時刻がずれています。時刻を直してからデバイスで Orbe のアプリを開くと、送信を再開します。",
+      "This Mac’s clock is off. Fix it, then open the Orbe app on the device to resume."
     ),
     .conversationStartQuitting: ("Orbe は終了処理中です。", "Orbe is quitting."),
     .conversationStartDetecting: (
