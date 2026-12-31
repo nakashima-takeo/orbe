@@ -23,6 +23,7 @@ extension SampleScreen {
         try? await Task.sleep(for: .seconds(1))
         macs.endOnMac(SampleData.emitRequest)
       }
+    case .notice: Task { await state.unregister(SampleData.macMini) }
     default: break
     }
     return state
@@ -30,7 +31,8 @@ extension SampleScreen {
 
   private var root: RootTab {
     switch self {
-    case .spaces, .rate, .server, .new, .add, .confirm, .refused, .settings, .dormant: .workspaces
+    case .spaces, .rate, .server, .new, .add, .confirm, .refused, .settings, .dormant, .notice:
+      .workspaces
     default: .agents
     }
   }
@@ -48,7 +50,7 @@ extension SampleScreen {
     case .mac, .tail: [.detail(.tab(SampleData.cellTab))]
     case .rate: [.detail(.tab(SampleData.rateTab))]
     case .server: [.detail(.tab(SampleData.serverTab))]
-    case .new: [.newConversation(core)]
+    case .new, .notice: [.newConversation(core)]
     case .add: [.settings(), .addMac]
     case .confirm: [.settings(), .addMac, .confirmMac(registration)]
     case .refused: [.settings(), .addMac, .confirmMac(registration, failure: .unreachable)]
@@ -69,7 +71,8 @@ extension SampleScreen {
   private var data: SampleData {
     let now = Date()
     var data = SampleData(
-      now: now, including: extra, isMacMiniOffline: self == .offline || self == .settings)
+      now: now, including: extra,
+      isMacMiniOffline: [.offline, .settings, .notice].contains(self))
     switch self {
     case .connecting: data.macs[0].link = .connecting
     case .none: data.macs = []

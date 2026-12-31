@@ -26,6 +26,7 @@ struct NewConversationScreen: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
+        .showingNotice()
       VStack(spacing: 10) {
         AgentPicker(
           options: options, selection: option, placeholder: placeholder, isOpen: $isPicking

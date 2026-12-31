@@ -113,6 +113,13 @@ import XCTest
     XCTAssertTrue(app.buttons["中断"].waitForExistence(timeout: 10), "開き直すと、ほかの答えを選べる")
   }
 
+  func testNewConversationShowsNotice() {
+    open("notice")
+    let notice = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '登録を解除しました'"))
+      .firstMatch
+    XCTAssertTrue(notice.waitForExistence(timeout: 10), "ほかの画面で行った操作の結果を知らせる")
+  }
+
   func testFailedAnswerKeepsButtonName() {
     open("fail")
     let failure = app.staticTexts.matching(

@@ -19,7 +19,9 @@ struct ConfirmMacScreen: View {
           Text(registration.macName).textStyle(21, line: 28, weight: .semibold)
         }
         nameField
-        if let failure { RegistrationFailure(failure: failure, macName: registration.macName) }
+        if let failure {
+          RegistrationFailure(failure: failure, macName: registration.macName).id(failure)
+        }
       }
     }
     ScreenFooter {
@@ -41,6 +43,7 @@ struct ConfirmMacScreen: View {
   private func register() async {
     guard !isRegistering else { return }
     isRegistering = true
+    failure = nil
     failure = await state.register(
       registration, deviceName: Registration.deviceName(deviceName))
     isRegistering = false
