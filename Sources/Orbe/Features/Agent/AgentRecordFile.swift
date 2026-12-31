@@ -77,6 +77,17 @@ enum AgentRecordFile {
     return .loaded(stamp, head)
   }
 
+  static func readFirstLine(at path: String) -> Data? {
+    guard let file = fopen(path, "re") else { return nil }
+    defer { fclose(file) }
+    var line: UnsafeMutablePointer<CChar>?
+    defer { free(line) }
+    var capacity = 0
+    let length = getline(&line, &capacity, file)
+    guard length > 0, let line else { return nil }
+    return Data(bytes: line, count: length)
+  }
+
   static func scanLines(
     at path: String, containing marker: [UInt8], _ body: (Data) -> Void
   ) -> Contents<Void> {

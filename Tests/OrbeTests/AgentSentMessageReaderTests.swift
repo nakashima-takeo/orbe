@@ -67,13 +67,13 @@ final class AgentSentMessageReaderTests: OrbeTestCase {
     }
     let sent = #"{"type":"user","entrypoint":"cli","message":{"role":"user","content":"頼みごと"}}"#
     try transcript("typed", [#"{"type":"summary"}"#, sent])
-    try transcript("sdk", [sent.replacingOccurrences(of: #""cli""#, with: #""sdk-cli""#)])
     try transcript(
       "blocks",
       [
         #"{"type":"user","entrypoint":"cli","origin":{"kind":"human"},"#
           + #""message":{"role":"user","content":[{"type":"text","text":"頼みごと"}]}}"#
       ])
+    try transcript("sdk", [sent.replacingOccurrences(of: #""cli""#, with: #""sdk-cli""#)])
     try transcript(
       "hidden",
       [
@@ -146,17 +146,18 @@ final class AgentSentMessageReaderTests: OrbeTestCase {
     func input(_ content: String, at time: String) -> String {
       #"{"type":"USER_INPUT","created_at":"\#(time)","content":"\#(content)"}"#
     }
-    let answer = String(repeating: "x", count: 1_500_000)
-    let filler = #"{"type":"PLANNER_RESPONSE","content":"\#(answer)"}"#
+    let overOneMiB = String(repeating: "x", count: 1_500_000)
+    let filler = #"{"type":"PLANNER_RESPONSE","content":"\#(overOneMiB)"}"#
     try write(
       [
         input(#"<USER_REQUEST>\n最初\n</USER_REQUEST>\n<META>x</META>"#, at: "2026-12-27T01:02:03Z"),
-        filler, input("<USER_REQUEST>途中で切れた文", at: "2026-12-28T01:02:03Z"),
+        input("<USER_REQUEST>区切りをまたぐ文</USER_REQUEST>\(overOneMiB)", at: "2026-12-27T02:03:04Z"),
+        input("<USER_REQUEST>閉じタグの無い文", at: "2026-12-28T01:02:03Z"),
         input("タグの無い文", at: "2026-12-29T01:02:03Z"), #"{"type":"USER_INPUT","created_"#,
       ], to: agyTranscriptURL("a", in: roots))
     try write([filler], to: agyTranscriptURL("child", in: roots))
 
-    XCTAssertEqual(texts("agy", "a"), ["最初", "途中で切れた文", "タグの無い文"])
+    XCTAssertEqual(texts("agy", "a"), ["最初", "区切りをまたぐ文", "閉じタグの無い文", "タグの無い文"])
     XCTAssertEqual(reader.lookup(command: "agy", sessionId: "child"), .absent)
     XCTAssertEqual(reader.lookup(command: "agy", sessionId: "missing"), .unavailable)
     XCTAssertEqual(reader.lookup(command: "other", sessionId: "a"), .unavailable)
@@ -173,12 +174,14 @@ final class AgentSentMessageReaderTests: OrbeTestCase {
       #"{"type":"USER_INPUT","created_at":"12/31/2026","content":"頼みごと"}"#,
       #"{"type":"USER_INPUT","created_at":"2026-12-31T00:00:00Z","parts":["頼みごと"]}"#,
       #"{"kind":"USER_INPUT","created_at":"2026-12-31T00:00:00Z","content":"頼みごと"}"#,
+      "{壊れた行",
     ] {
       XCTAssertEqual(try lookup(row), .unavailable, row)
     }
     for row in [
       #"{"type":"TOOL_RESULT","content":{"type":"USER_INPUT"}}"#,
       #"{"type":"USER_INPUT","created_at":"2026-12-31T00:00:00Z","content":"<USER_REQUEST> </USER_REQUEST>"}"#,
+      #"{"type":"SYSTEM_MESSAGE"}"# + "\n{書き込み途中の行", "",
     ] {
       XCTAssertEqual(try lookup(row), .absent, row)
     }

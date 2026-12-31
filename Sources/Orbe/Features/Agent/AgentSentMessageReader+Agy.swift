@@ -10,7 +10,7 @@ extension AgentSentMessageReader {
 
   func readAgy(sessionId: String) -> AgentRecordLookup<SentMessages> {
     let transcript = roots.agyBrainDir.appendingPathComponent(
-      "\(sessionId)/.system_generated/logs/transcript.jsonl")
+      "\(sessionId)/.system_generated/logs/transcript_full.jsonl")
     let inputs = agyInputs[sessionId, default: AgentRecordFileCache()]
       .value(at: transcript.path, load: Self.scanAgyTranscript)
     guard case .found(let inputs) = inputs else { return .unavailable }
@@ -21,7 +21,7 @@ extension AgentSentMessageReader {
   private static func scanAgyTranscript(at path: String) -> AgentRecordFile.Contents<AgyInputs> {
     let decoder = JSONDecoder()
     var inputs = AgyInputs()
-    return AgentRecordFile.scanLines(at: path, containing: agyInputMarker) { line in
+    let scanned = AgentRecordFile.scanLines(at: path, containing: agyInputMarker) { line in
       switch try? decoder.decode(AgyRow.self, from: line) {
       case .input(let content, let sentAt):
         if let message = SentMessages.Message(request(in: content), sentAt: sentAt) {
@@ -30,7 +30,17 @@ extension AgentSentMessageReader {
       case .other: break
       case nil: inputs.hasUnreadableLine = true
       }
-    }.map { inputs }
+    }
+    if case .loaded(let stamp, _) = scanned, stamp.size > 0, inputs.messages.isEmpty,
+      !isReadable(AgentRecordFile.readFirstLine(at: path), by: decoder)
+    {
+      inputs.hasUnreadableLine = true
+    }
+    return scanned.map { inputs }
+  }
+
+  private static func isReadable(_ line: Data?, by decoder: JSONDecoder) -> Bool {
+    line.map { (try? decoder.decode(AgyRow.self, from: $0)) != nil } ?? false
   }
 
   private static func request(in content: String) -> String {

@@ -18,5 +18,5 @@ func makeAgentRecordRoots(in base: URL) throws -> AgentRecordRoots {
 
 func agyTranscriptURL(_ sessionId: String, in roots: AgentRecordRoots) -> URL {
   roots.agyBrainDir.appendingPathComponent(
-    "\(sessionId)/.system_generated/logs/transcript.jsonl")
+    "\(sessionId)/.system_generated/logs/transcript_full.jsonl")
 }
