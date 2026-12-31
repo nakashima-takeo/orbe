@@ -35,6 +35,7 @@ extension AgentSlot {
     var hasChangedState: Bool
     var date: Date
     var reason: String?
+    var exchange: ExchangeReport?
   }
 
   // 反映しない報告では nil を返す。
@@ -44,10 +45,14 @@ extension AgentSlot {
       guard let report = AgentHookReport(bytes)?.validated else { return nil }
       let date = AgentReport.time(report.reportedAt, receivedAt: receivedAt)
       return Applied(
-        hasChangedState: apply(report, at: date), date: date, reason: report.reason)
+        hasChangedState: apply(report, at: date), date: date, reason: report.reason,
+        exchange: ExchangeReport(report))
     case .programStatus(let status, let reportedAt):
       let date = AgentReport.time(reportedAt, receivedAt: receivedAt)
-      return Applied(hasChangedState: apply(status.validated, at: date), date: date)
+      let hasChangedState = apply(status.validated, at: date)
+      return Applied(
+        hasChangedState: hasChangedState, date: date,
+        exchange: ExchangeReport(status, appliedTo: self))
     case .commandEnd(let reportedAt):
       let date = AgentReport.time(reportedAt, receivedAt: receivedAt)
       return Applied(hasChangedState: endCommand(at: date), date: date)
@@ -219,7 +224,7 @@ extension ProgramStatus {
 
 extension AgentHookReport {
   fileprivate var agentMessage: AgentMessage? {
-    message.map { AgentMessage(text: $0, source: messageSource) }
+    message.map { AgentMessage(text: $0, source: messageSource, questions: questions ?? []) }
   }
 
   fileprivate func settled(by ending: AgentReport.Ending?, at date: Date) -> AgentHookReport {
@@ -270,6 +275,10 @@ struct AgentReport: Equatable {
 
 extension AgentReport {
   var isRunning: Bool { state == "working" || state == "waiting" }
+
+  var pendingQuestions: [AgentHookReport.Question] {
+    if state == "waiting", case .text(let message)? = message { message.questions } else { [] }
+  }
 
   mutating func reset() {
     state = "idle"

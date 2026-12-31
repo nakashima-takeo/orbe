@@ -53,19 +53,24 @@ final class TerminalReportWireTests: OrbeTestCase {
         """
         {"terminal":7,"shellId":"shell-1","agent":"claude","state":"waiting","sessionId":"s-1",\
         "message":"続けますか","messageSource":"tool","reason":"logout","reportedAt":1000.5,\
-        "completion":{"message":"応答"}}
+        "completion":{"message":"応答"},"turnId":"t-1",\
+        "prompt":{"text":"直して","truncated":false},\
+        "response":{"text":"# 結果\\n済み","truncated":true},\
+        "questions":[{"question":"色は？","options":["赤","青"],"multiSelect":true}]}
         """.utf8))
     let report = AgentHookReport(
       terminal: TerminalID(7), shellId: "shell-1", agent: "claude", state: "waiting",
       sessionId: "s-1", message: "続けますか", messageSource: "tool", reason: "logout",
       reportedAt: Date(timeIntervalSince1970: 1000.5),
-      completion: AgentHookReport.Completion(message: "応答"))
+      completion: AgentHookReport.Completion(message: "応答"), turnId: "t-1",
+      prompt: Passage("直して"), response: Passage("# 結果\n済み", truncated: true),
+      questions: [.init(question: "色は？", options: ["赤", "青"], multiSelect: true)])
     XCTAssertEqual(agentReport(published.merging(["added": ["later": 1]]) { $1 }), report)
     XCTAssertEqual(try content(of: report.bytes) as NSDictionary, published as NSDictionary)
 
     for name in published.keys {
       let missing = published.filter { $0.key != name }
-      for changed in [missing, published.merging([name: [Any]()]) { $1 }] {
+      for changed in [missing, published.merging([name: [1]]) { $1 }] {
         let read = agentReport(changed)
         if ["terminal", "agent", "state"].contains(name) {
           XCTAssertNil(read, name)
