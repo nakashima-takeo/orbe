@@ -16,8 +16,9 @@ func runPromptScript(server: FakeACPServer, session: FakeSession, text: String) 
         text: decodeJSONString(rest))
     case "!thought":
       emitChunk(server: server, sessionId: session.id, kind: "agent_thought_chunk", text: rest)
-    case "!echo":
-      emitChunk(server: server, sessionId: session.id, kind: "agent_message_chunk", text: text)
+    case "!echo", "!recall":
+      let reply = command == "!echo" ? text : server.recall(session.id)
+      emitChunk(server: server, sessionId: session.id, kind: "agent_message_chunk", text: reply)
     case "!tool-list":
       handleToolList(server: server, session: session)
     case "!tool":
@@ -76,9 +77,7 @@ func emitChunk(server: FakeACPServer, sessionId: String, kind: String, text: Str
   var update: [String: Any] = [
     "sessionUpdate": kind, "content": ["type": "text", "text": text],
   ]
-  if server.config.sendsContextPositions, server.config.cliStyle == .agy {
-    update["messageId"] = UUID().uuidString
-  }
+  if let messageId = server.nextMessageId(in: sessionId) { update["messageId"] = messageId }
   server.sendUpdate(sessionId: sessionId, update: update)
 }
 

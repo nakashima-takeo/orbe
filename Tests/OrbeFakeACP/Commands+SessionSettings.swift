@@ -16,17 +16,6 @@ func settingsUpdateCommand(
 }
 
 extension FakeACPServer {
-  func sendTurnEndPosition(sessionId: String) {
-    guard config.sendsContextPositions, config.cliStyle != .agy else { return }
-    sendUpdate(
-      sessionId: sessionId,
-      update: [
-        "sessionUpdate": "cursor_update", "cursorId": "after:\(UUID().uuidString)",
-        "capabilities": ["fork": [String: Any]()],
-      ]
-    )
-  }
-
   func sendConfigUpdate(for session: FakeSession) {
     sendUpdate(
       sessionId: session.id,

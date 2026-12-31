@@ -10,6 +10,7 @@ final class FakeACPServer {
   private var pendingResponses: [Int: (NSCondition, [String: Any]?)] = [:]
   let quotaState = FakeQuotaState()
   private(set) var clientDeclaresModelEfforts = false
+  private(set) var clientDeclaresCursors = false
 
   init(config: FakeACPConfig) {
     self.config = config
@@ -82,6 +83,7 @@ final class FakeACPServer {
     switch method {
     case "initialize":
       clientDeclaresModelEfforts = Self.declaresModelEfforts(params)
+      clientDeclaresCursors = Self.declaresCursors(params)
       guard let id, !config.noConnect else { return }
       sendResult(id: id, result: buildInitializeResult())
     case "session/new", "session/resume", "session/fork":
@@ -137,6 +139,11 @@ final class FakeACPServer {
     return (meta?["jetbrains"] as? [String: Any])?["air"] != nil
   }
 
+  private static func declaresCursors(_ params: [String: Any]) -> Bool {
+    let capabilities = params["clientCapabilities"] as? [String: Any]
+    return (capabilities?["session"] as? [String: Any])?["cursors"] != nil
+  }
+
   private func buildInitializeResult() -> [String: Any] {
     var sessionCaps: [String: Any] = [:]
     if supportsSessionOptions { sessionCaps["options"] = [String: Any]() }
@@ -189,6 +196,10 @@ final class FakeACPServer {
     } else {
       sessionId = UUID().uuidString
     }
+    guard openMemory(of: sessionId, method: method, params: params) else {
+      sendError(id: id, code: -32602, message: "unknown session or position")
+      return
+    }
     let session = FakeSession(
       id: sessionId,
       resumed: resumed,
@@ -219,6 +230,8 @@ final class FakeACPServer {
       .joined()
     if let path = config.dumpPromptsPath { appendJSONLine(path: path, object: ["text": text]) }
     session.resetCancel()
+    sendTurnStartPosition(sessionId: sessionId)
+    config.sessionMemory?.hear(text, in: sessionId)
     Thread.detachNewThread {
       switch answerPrompt(server: self, session: session, text: text) {
       case .stop(let stopReason):

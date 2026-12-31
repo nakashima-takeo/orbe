@@ -72,6 +72,7 @@ struct FakeACPConfig {
   var sendsContextPositions = false
   var rejectsFork = false
   var newSessionGatePath: String?
+  var sessionMemory: SessionMemory?
 
   static func parse(_ arguments: [String]) -> FakeACPConfig {
     var config = FakeACPConfig()
@@ -149,6 +150,7 @@ struct FakeACPConfig {
     case "--context-positions": sendsContextPositions = true
     case "--reject-fork": rejectsFork = true
     case "--new-session-gate": newSessionGatePath = nextValue()
+    case "--session-memory": sessionMemory = nextValue().map(SessionMemory.init)
     default: break
     }
   }
