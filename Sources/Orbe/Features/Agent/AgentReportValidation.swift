@@ -9,9 +9,13 @@ extension AgentHookReport {
       AgentSession.isValidCommand(agent), sessionId.map(AgentSessionId.isSafe) ?? true
     else { return nil }
     var report = self
-    let message = message.flatMap { AgentMessage(text: $0, source: messageSource).validated }
+    let message = message.flatMap {
+      AgentMessage(text: $0, source: messageSource, questions: questions ?? []).validated
+    }
     report.message = message?.text
     report.messageSource = message?.source
+    report.questions = message?.questions
+    report.turnId = turnId.flatMap { AgentSessionId.isSafe($0) ? $0 : nil }
     report.reason = reason.flatMap(AgentReportText.sanitized)
     report.completion?.message = completion?.message.flatMap(AgentReportText.sanitized)
     return report
@@ -99,7 +103,9 @@ extension AgentMessage {
 
   fileprivate var validated: AgentMessage? {
     AgentReportText.sanitized(text).map {
-      AgentMessage(text: $0, source: source.flatMap { Self.sources.contains($0) ? $0 : nil })
+      AgentMessage(
+        text: $0, source: source.flatMap { Self.sources.contains($0) ? $0 : nil },
+        questions: AgentHookReport.Question.sanitized(questions) ?? [])
     }
   }
 }
