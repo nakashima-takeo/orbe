@@ -26,7 +26,7 @@ extension HarnessAdapterResolver {
     guard let command = words.first, words.dropFirst().first?.staticValue == "acp",
       command.probeRole == .executable,
       words.startIndex == 0 || command.parts.first != .literal("-"),
-      !words.dropFirst(2).contains(where: \.selectsAgyDataFolder)
+      !words.dropFirst(2).contains(where: \.maySelectAgyDataFolder)
     else { return nil }
     let prefix = Array(simple.words[...words.startIndex])
     return (simple.assignments + prefix).map(\.raw).joined(separator: " ")
@@ -56,7 +56,7 @@ private extension AgentLaunchCommand.WordToken {
       "nice", "nohup", "sudo", "su", "doas", "xargs", "arch", "caffeinate", "timeout",
       "gtimeout", "stdbuf", "script", "sandbox-exec", "setsid", "xcrun", "taskpolicy", "osascript",
       "sh", "bash", "zsh", "dash", "ksh", "csh", "tcsh", "fish",
-      "node", "npx", "python", "python3", "ruby", "perl":
+      "node", "npx", "uvx", "python", "python3", "ruby", "perl":
       return nil
     default:
       let isSystemCommand = Self.systemFolders.contains { path?.starts(with: $0) == true }
@@ -71,7 +71,7 @@ private extension AgentLaunchCommand.WordToken {
     switch parts.first {
     case .literal("/"): components = []
     case .home: components = ["~"]
-    case .variable("HOME") where parts.dropFirst().first == .literal("/"): components = ["~"]
+    case .variable("HOME", _) where parts.dropFirst().first == .literal("/"): components = ["~"]
     default: return nil
     }
     let base = components
@@ -90,11 +90,16 @@ private extension AgentLaunchCommand.WordToken {
     "gemini-dir", "gemini_dir", "app-data-dir", "app_data_dir",
   ]
 
-  var selectsAgyDataFolder: Bool {
-    let end = parts.firstIndex(of: .literal("=")) ?? parts.endIndex
-    guard parts.first == .literal("-"), let option = Self.literalValue(parts[..<end]) else {
-      return false
+  var maySelectAgyDataFolder: Bool {
+    for part in parts {
+      switch part {
+      case .dynamic, .variable(_, quoted: false): return true
+      case .literal, .home, .variable: break
+      }
     }
+    if case .literal(let first) = parts.first, first != "-" { return false }
+    let end = parts.firstIndex(of: .literal("=")) ?? parts.endIndex
+    guard let option = Self.literalValue(parts[..<end]) else { return true }
     return Self.agyDataFolderOptions.contains(String(option.drop { $0 == "-" }))
   }
 
@@ -108,7 +113,7 @@ private extension AgentLaunchCommand.WordToken {
     let entries = parts[(equals + 1)...].split(
       separator: .literal(":"), omittingEmptySubsequences: false)
     return entries.allSatisfy { entry in
-      if entry.count == 1, case .variable("PATH")? = entry.first { return true }
+      if entry.count == 1, case .variable("PATH", _)? = entry.first { return true }
       return entry.first == .literal("/")
         && entry.allSatisfy {
           if case .literal = $0 { return true }
@@ -127,9 +132,9 @@ private extension AgentLaunchCommand.WordToken {
     parts.allSatisfy { part in
       switch part {
       case .literal, .home: true
-      case .variable(let name):
+      case .variable(let name, _):
         !name.hasPrefix("BASH_") && !Self.runtimeVariables.contains(name)
-          && !JobEnvironmentName.allCases.contains { $0.rawValue == name }
+          && JobEnvironmentName(rawValue: name) == nil
       case .dynamic: false
       }
     }

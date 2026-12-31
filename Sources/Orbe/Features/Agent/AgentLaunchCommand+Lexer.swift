@@ -252,7 +252,7 @@ private extension AgentLaunchCommand.Lexer {
       while !isAtEnd, isIdentifierStart(current) || isASCIIDigit(current) { index += 1 }
       name = scalars[start..<index]
     }
-    return .variable(String(String.UnicodeScalarView(name)))
+    return .variable(String(String.UnicodeScalarView(name)), quoted: inDoubleQuote)
   }
 
   mutating func scanCommandSubstitution() throws(AgentLaunchCommand.SyntaxError) {

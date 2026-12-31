@@ -36,7 +36,7 @@ enum AgentLaunchCommand {
 
   enum WordPart: Equatable {
     case literal(Unicode.Scalar)
-    case variable(String)
+    case variable(String, quoted: Bool)
     case home
     case dynamic
   }

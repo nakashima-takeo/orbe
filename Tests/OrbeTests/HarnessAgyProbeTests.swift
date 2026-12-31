@@ -89,13 +89,14 @@ final class HarnessAgyProbeTests: OrbeTestCase {
       "env KEY=value my-wrapper", "'/usr/bin/env' /opt/agy",
       #""$HOME/bin/agy""#, "$HOME/bin/agy", "${HOME}/bin/agy", "my-wrapper",
       "PROFILE='$DIRSTACK' agy", "PROFILE=$MY_PROFILE agy",
+      "PROFILE=$ORBE_JOB_OUTPUT_SUFFIX agy",
       #"env PROFILE="{a,b}" agy"#, #"env PROFILE=\{a,b\} agy"#, "PROFILE='{1..3}' agy",
       #"env PROFILE={a\,b} agy"#, "PATH=/bin:${PATH} agy", "/opt/homebrew/bin/agy",
       "/usr/local/bin/agy", "/usr/bin/../local/bin/agy", "exec /usr/bin/env /usr/local/bin/agy",
       "/USR/BIN/ENV PROFILE=A agy", "/Opt/Bin/Agy", #""$HOME/lib/../bin/agy""#,
       "env PATH=/opt/bin:$PATH agy", "env PROFILE=$HOME/x agy", "PROFILE=~ agy",
     ] {
-      let custom = "  \(prefix)  \"acp\" --process-per-session --flag  "
+      let custom = "  \(prefix)  \"acp\" --process-per-session --flag=\"$VALUE\"  "
       let resolution = resolver.resolveAgyModels(customCommand: custom, path: "/bin")
       guard case .command(let models) = resolution else { return XCTFail(custom) }
       let launched = try resolver.resolveCommand(for: .agy, customCommand: custom, path: "/bin")
@@ -113,6 +114,7 @@ final class HarnessAgyProbeTests: OrbeTestCase {
     let resolver = HarnessAdapterResolver(adaptersFolder: { nil })
     for custom in [
       "wrapper", "node adapter.js acp", "agy --mode acp", "agy $MODE", "agy acp | filter",
+      "uvx acp", "/opt/homebrew/bin/uvx acp",
       "setup && agy acp", "agy acp >file", "if acp", "'' acp", "exec", "exec acp",
       "exec -a acp", "exec '-l' acp", "exec exec acp", "exec KEY=x acp", "exec if acp",
       "env acp", "env -i acp", "env KEY=x -$FLAG acp", "/usr/bin/env env acp",
@@ -150,6 +152,9 @@ final class HarnessAgyProbeTests: OrbeTestCase {
       #""$HOME/${UNSET_DIR}/agy" acp"#, #""$HOME/../../usr/bin/open" acp"#,
       "agy acp --gemini-dir /x", #"agy acp --gemini-dir="$HOME/x""#,
       "agy acp --process-per-session --app-data-dir x", "agy acp --gemini_dir=/x",
+      #"agy acp "--${AGY_DIR_OPTION:-gemini-dir}=/tmp/work""#,
+      #"agy acp "--$OPTION=/tmp/work""#, #"agy acp "$OPTION""#,
+      "agy acp --flag=$VALUE", "agy acp prefix$ARGS", "agy acp --flag=$(options)",
     ] {
       XCTAssertEqual(
         resolver.resolveAgyModels(customCommand: custom, path: "/bin"), .unsupportedCustomCommand,
@@ -276,6 +281,8 @@ final class HarnessAgyProbeTests: OrbeTestCase {
     guard case .command(let command) = resolve() else { return XCTFail("node の解決失敗") }
     XCTAssertEqual(command.executable, node.path)
     XCTAssertEqual(command.arguments, [entry, "models"])
+    XCTAssertEqual(
+      HarnessAgyUsageCommand(adapterCommand: launch)?.command.arguments, [entry, "usage", "--json"])
     XCTAssertEqual(command.environment?["KEY"], "node")
 
     try Support.seedManagedNPX(
