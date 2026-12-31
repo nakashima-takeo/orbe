@@ -31,4 +31,36 @@ import Testing
       #expect(Detail(subject, in: macs)?.body == .content(wait.content, .answerOnMac(guide)))
     }
   }
+
+  @Test(
+    "完了とアイドルの会話には、応答と、続けて指示を送る欄を出し、シェルには欄を出さない",
+    arguments: [
+      (
+        SampleData.docsTab,
+        .content(
+          .conversation(
+            Conversation(
+              prompt: "emit API の説明を README と docs に追記して", response: SampleTexts.docsResponse)),
+          .reply(SampleData.docsTab))
+      ),
+      (
+        SampleData.rateTab,
+        .content(
+          .conversation(
+            Conversation(prompt: "429 が急に増えた原因を調べて", response: SampleTexts.rateResponse)),
+          .reply(SampleData.rateTab))
+      ),
+      (SampleData.serverTab, .content(.screen(SampleTexts.serverScreen), nil)),
+    ] as [(TabRef, Detail.Body)])
+  func tabWithoutRequest(tab: TabRef, body: Detail.Body) {
+    #expect(Detail(.tab(tab), in: SampleMacs(SampleData(now: Date())))?.body == body)
+  }
+
+  @Test("実行中の会話には、直前の指示だけを出し、前の応答を出さない") func workingConversationHidesResponse() throws {
+    let macs = SampleMacs(SampleData(now: Date(), including: .macOnlyRequest))
+    try macs.answer(RequestRef(mac: SampleData.macBookPro, id: "build"), with: .choice("once"))
+    #expect(
+      Detail(.tab(SampleData.buildTab), in: macs)?.body
+        == .content(.conversation(Conversation(prompt: "ビルドの警告をなくして")), .working))
+  }
 }
