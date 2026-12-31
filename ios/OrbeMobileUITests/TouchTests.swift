@@ -13,7 +13,7 @@ import XCTest
     continueAfterFailure = false
   }
 
-  func testLeftEdgeSwipeGoesBack() {
+  func testLeftEdgeSwipeGoesBackFromScreenShownAtLaunch() {
     openDiff()
     drag(from: 0, to: 0.25, holding: 0.5)
     XCTAssertTrue(allow.isHittable, "途中で指を止めて離すと、画面にとどまる")
@@ -21,14 +21,29 @@ import XCTest
     XCTAssertTrue(allow.waitForNonExistence(timeout: 10), "左端からのスワイプで戻る")
   }
 
+  func testLeftEdgeSwipeGoesBackToList() {
+    open("list")
+    let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'bin/rails db:migrate'"))
+      .firstMatch
+    XCTAssertTrue(row.waitForExistence(timeout: 10))
+    row.tap()
+    XCTAssertTrue(allow.waitForExistence(timeout: 10))
+    drag(from: 0, to: 0.95)
+    XCTAssertTrue(allow.waitForNonExistence(timeout: 10), "左端からのスワイプで戻る")
+    drag(from: 0, to: 0.95)
+    row.tap()
+    XCTAssertTrue(allow.waitForExistence(timeout: 10), "一覧で左端からスワイプしても、続けて操作できる")
+  }
+
   func testDiffScrollsWithoutGoingBack() {
     openDiff()
     let start = longLine.frame.minX
-    drag(from: 0.8, to: 0.2)
-    XCTAssertLessThan(longLine.frame.minX, start - 10, "左へのスワイプで、差分の続きが出る")
-    drag(from: 0.2, to: 0.95)
+    let height = longLine.frame.midY / app.frame.height
+    drag(from: 0.6, to: 0.2, at: height, holding: 0.5)
+    XCTAssertLessThan(longLine.frame.minX, start - 100, "左へのスワイプで、差分の続きが出る")
+    drag(from: 0.2, to: 0.95, at: height)
     XCTAssertEqual(longLine.frame.minX, start, accuracy: 1, "右へのスワイプで、差分の先頭に戻る")
-    drag(from: 0.2, to: 0.95)
+    drag(from: 0.2, to: 0.95, at: height)
     XCTAssertTrue(allow.isHittable, "差分の先頭で右へスワイプしても、画面にとどまる")
   }
 
@@ -69,8 +84,9 @@ import XCTest
     XCTAssertTrue(allow.waitForExistence(timeout: 10))
   }
 
-  private func drag(from start: CGFloat, to end: CGFloat, holding hold: TimeInterval = 0) {
-    let height = longLine.frame.midY / app.frame.height
+  private func drag(
+    from start: CGFloat, to end: CGFloat, at height: CGFloat = 0.5, holding hold: TimeInterval = 0
+  ) {
     app.coordinate(withNormalizedOffset: CGVector(dx: start, dy: height)).press(
       forDuration: 0.05,
       thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: end, dy: height)),
