@@ -48,7 +48,7 @@ import Testing
       body == .content(.conversation(Conversation("deploy スクリプトを整理して")), .working))
   }
 
-  @Test("回答の送信に失敗すると、回答を残したまま画面にとどまり、再試行でき、別の質問へ移ると失敗の表示が消える")
+  @Test("回答の送信に失敗すると、回答を残したまま画面にとどまり、もう一度送信でき、別の質問へ移ると失敗の表示が消える")
   func failedAnswerCanBeRetried() async throws {
     let state = makeState(failingOnce: [.answer: .noResponse])
     let route = Route.detail(.tab(SampleData.gatewayTab))
@@ -67,7 +67,7 @@ import Testing
     #expect(state.path == [route])
     #expect(state.notice == nil)
     #expect(state.agents.waiting.count == 3)
-    state.move(&state[draft: ref, questions], to: 0, for: ref)
+    state.move(to: 0, in: questions, for: ref)
     #expect(state.failure(of: .answer(ref)) == nil)
     await state.submit(questions, to: ref)
     #expect(state.path == [route])

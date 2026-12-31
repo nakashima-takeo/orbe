@@ -11,10 +11,7 @@ struct QuestionsView: View {
 
   @Environment(AppState.self) private var state
 
-  private var draft: QuestionDraft {
-    get { state[draft: request, questions] }
-    nonmutating set { state[draft: request, questions] = newValue }
-  }
+  private var draft: QuestionDraft { state[draft: request, questions] }
 
   var body: some View {
     tabs
@@ -64,7 +61,7 @@ struct QuestionsView: View {
         HStack(spacing: 20) {
           ForEach(tabs, id: \.index) { tab in
             Button {
-              state.move(&draft, to: tab.index, for: request)
+              state.move(to: tab.index, in: questions, for: request)
             } label: {
               UnderlinedTab(title: tab.title, isSelected: tab.isCurrent) {
                 if tab.isAnswered {
@@ -101,23 +98,18 @@ struct QuestionsView: View {
         Spacer()
         Button {
           if let next = draft.next {
-            state.move(&draft, to: next, for: request)
+            state.move(to: next, in: questions, for: request)
           } else {
             Task { await state.submit(questions, to: request) }
           }
         } label: {
-          Text(advanceLabel).sending(state.isSending(nil, for: request))
+          Text(draft.isLast ? "回答を送信" : "次へ").sending(state.isSending(nil, for: request))
         }
         .buttonStyle(ActionButtonStyle(style: .primary, minWidth: 150))
         .disabled(!draft.canAdvance)
       }
       .disabled(state.isSending(.answer(request)))
     }
-  }
-
-  private var advanceLabel: String {
-    if draft.next == nil, state.failure(of: .answer(request)) != nil { return "再試行" }
-    return draft.isLast ? "回答を送信" : "次へ"
   }
 }
 

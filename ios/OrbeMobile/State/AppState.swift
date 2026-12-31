@@ -149,8 +149,8 @@ struct Notice: Equatable {
     path.append(.confirmMac(try macs.registration(from: code)))
   }
 
-  func move(_ draft: inout QuestionDraft, to index: Int, for request: RequestRef) {
-    draft.move(to: index)
+  func move(to index: Int, in questions: [Question], for request: RequestRef) {
+    self[draft: request, questions].move(to: index)
     if failure(of: .answer(request)) != nil { progress[.answer(request)] = nil }
   }
 

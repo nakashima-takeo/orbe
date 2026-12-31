@@ -104,6 +104,15 @@ import XCTest
     write(in: "修正内容を入力…", andPress: "送信")
   }
 
+  func testFailedAnswerKeepsButtonName() {
+    open("fail")
+    let failure = app.staticTexts.matching(
+      NSPredicate(format: "label CONTAINS '届いたかを確認できません'")
+    ).firstMatch
+    XCTAssertTrue(failure.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["回答を送信"].exists, "失敗した後も、押すと何を送るかを名前で示す")
+  }
+
   func testFreeAnswerStaysAboveKeyboard() {
     open("gw")
     let options = ["legacy は残す", "legacy も削除する", "何も削除しない", "その他（自由入力）"].map(row)
