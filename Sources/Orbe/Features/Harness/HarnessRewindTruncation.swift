@@ -34,7 +34,7 @@ struct HarnessRewindTruncation {
     var entries = Array(kept)
     if !undelivered.isEmpty { entries.append(.undelivered(items: undelivered)) }
     let unansweredWaits = Array(kept).waitsAtLastBoundary.filter { wait in
-      !undelivered.contains { HarnessMessages.isAnswer($0, to: wait) }
+      !undelivered.contains { HarnessMessages.isAnswer($0.kind, summary: $0.summary, to: wait) }
     }
     if !unansweredWaits.isEmpty {
       entries.append(.cancelled(cause: .interrupt, waits: unansweredWaits))
@@ -99,14 +99,14 @@ struct HarnessRewindTruncation {
       + history.inbox.map(HarnessDeliveredItem.init(from:))
     let moved: [HarnessDelivery?] =
       unseen.restoredDeliveries + kept.lastUndelivered + selected.restoredDeliveries
-      + later.filter(isOriginKept).restoredDeliveries
+      + later.filter { isOriginKept(of: $0, by: kept) }.restoredDeliveries
     guard moved.allSatisfy({ $0 != nil }) else { return nil }
     return moved.compactMap { $0 }.reduce(into: []) { deliveries, delivery in
       if !deliveries.contains(delivery) { deliveries.append(delivery) }
     }
   }
 
-  private func isOriginKept(_ item: HarnessDeliveredItem) -> Bool {
+  private func isOriginKept(of item: HarnessDeliveredItem, by kept: [HarnessEntry]) -> Bool {
     switch item.kind {
     case .childDone, .childFailed, .childQuestion:
       guard let childId = HarnessMessages.extractLeadingSessionId(from: item.summary),
@@ -114,7 +114,12 @@ struct HarnessRewindTruncation {
       else { return false }
       guard let child = sessions[childId], let count = item.childEntryCount else { return true }
       return count <= child.keptCount
-    case .human, .skill, .fromParent, .userAnswer, .notice:
+    case .userAnswer:
+      return kept.contains { entry in
+        guard case .userAnswered(let question, _) = entry else { return false }
+        return HarnessMessages.isAnswer(item.kind, summary: item.summary, to: .user(question))
+      }
+    case .human, .skill, .fromParent, .notice:
       return false
     }
   }

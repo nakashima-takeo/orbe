@@ -339,12 +339,14 @@ extension HarnessMessages {
     "質問 \(questionId) の回答"
   }
 
-  static func isAnswer(_ delivery: HarnessDelivery, to wait: HarnessWait) -> Bool {
-    switch (wait, delivery.kind) {
+  static func isAnswer(
+    _ kind: HarnessDeliveryKind, summary: String, to wait: HarnessWait
+  ) -> Bool {
+    switch (wait, kind) {
     case (.child(let id), .childDone), (.child(let id), .childFailed):
-      extractLeadingSessionId(from: delivery.summary) == id
+      extractLeadingSessionId(from: summary) == id
     case (.user(let questionId), .userAnswer):
-      delivery.summary == userAnswerSummary(questionId: questionId)
+      summary == userAnswerSummary(questionId: questionId)
     default:
       false
     }
