@@ -24,7 +24,7 @@ find_or_create_device() {
   local id
   id="$(xcrun simctl list devices available \
     | awk -v prefix="    $DEVICE_NAME (" 'index($0, prefix) == 1 { print substr($0, length(prefix) + 1, 36); exit }')"
-  [ -n "$id" ] || id="$(xcrun simctl create "$DEVICE_NAME" "$DEVICE_TYPE")"
+  [ -n "$id" ] || id="$(xcrun simctl create "$DEVICE_NAME" "$DEVICE_TYPE")" || return
   echo "$id"
 }
 

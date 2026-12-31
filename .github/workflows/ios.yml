@@ -3,6 +3,10 @@ name: iOS
 on:
   push:
     branches: [main]
+    paths:
+      - ios/**
+      - scripts/ios-app.sh
+      - .github/workflows/ios.yml
   pull_request:
 
 concurrency:
