@@ -44,6 +44,7 @@ struct AgentsScreen: View {
         AgentCount(kind: .done, count: agents.done.count)
         AgentCount(kind: .working, count: agents.working.count)
       }
+      .fixedSize()
     }
     .padding(EdgeInsets(top: 8, leading: 20, bottom: 14, trailing: 20))
   }
@@ -155,6 +156,7 @@ struct ConnectingMark: View {
     let names = state.macs.all.filter { $0.link == .connecting }.map(\.name)
     if !names.isEmpty {
       ProgressLine(text: "接続中")
+        .fixedSize()
         .accessibilityLabel("\(names.joined(separator: "、")) に接続中")
     }
   }
