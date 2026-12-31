@@ -153,8 +153,29 @@ final class SessionControllerLastExchangeTests: OrbeTestCase {
     XCTAssertEqual(session.controlResolveTab(2)?.activated, false)
   }
 
-  func testAConversationIsForgottenWhenTheLastTabWithItCloses() throws {
-    save([1, 2, 3, 4].map { .terminal(cwd: "/tmp", id: $0) })
+  func testADormantHarnessTabIsReadWithoutStartingIt() throws {
+    let id = UUID()
+    let now = Date(timeIntervalSince1970: 1_760_000_000)
+    let store = HarnessConversationStore.open(pruneOnOpen: false)
+    XCTAssertTrue(
+      store.syncConversation(
+        .init(
+          conversationId: id.uuidString, cwd: "/tmp", workspaceId: UUID(),
+          workspaceRootPath: "/tmp", title: "会話", createdAt: now, updatedAt: now,
+          clearClosure: false,
+          sessions: [
+            .init(
+              id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
+              model: "fake-small", agentSessionId: "a1", startSeq: 0,
+              newEntries: [
+                .delivered(items: [HarnessDeliveredItem(kind: .human, summary: "", shown: "直して")]),
+                .message(text: "済み"), .outcome(.completed(waits: [], reportedTo: nil, held: false)),
+              ])
+          ])))
+    store.close()
+    save(
+      [.terminal(cwd: "/tmp", id: 1)],
+      hidden: [.harness(cwd: "/tmp", conversationId: id, id: 2)])
     let session = start()
 
     XCTAssertEqual(try read(2), ["prompt": passage("直して"), "response": response("済み")])

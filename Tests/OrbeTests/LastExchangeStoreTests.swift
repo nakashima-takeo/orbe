@@ -104,17 +104,19 @@ final class LastExchangeStoreTests: OrbeTestCase {
 
   func testAnUnusableDatabaseIsNotTakenForNoExchange() throws {
     let folder = try XCTUnwrap(LastExchangeStore.folder)
-    let newer = StateDatabase.open(
-      folder: folder, version: 2, schema: "CREATE TABLE later (name TEXT)"
-    ) { _ in }
-    XCTAssertNotNil(newer.opened, "前提: 新しい版の DB がある")
+    do {
+      let newer = StateDatabase.open(
+        folder: folder, version: 2, schema: "CREATE TABLE later (name TEXT)"
+      ) { _ in }
+      XCTAssertNotNil(newer.opened, "前提: 新しい版の DB がある")
+    }
     let store = LastExchangeStore()
 
     store.record([try hook("working", "s-1", prompt: "a")])
     store.removeAll(except: [])
 
     XCTAssertThrowsError(try store.exchange(of: conversation("s-1"))) {
-      XCTAssertTrue("\($0)".hasPrefix("the database "), "\($0)")
+      XCTAssertTrue("\($0)".hasPrefix("the database is version 2, newer than"), "\($0)")
     }
   }
 }
