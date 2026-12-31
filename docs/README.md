@@ -72,7 +72,7 @@ Orbe は作業場所の準備・エージェントの起動・状態確認をま
 
 - [api](spec/control/api.md) — 制御 API（`control.sock` 上の JSON-RPC 2.0）と MCP ブリッジ
 - [state](spec/control/state.md) — 全 workspace・タブの状態購読（`watch_state`）
-- [requests](spec/control/requests.md) — 答えを待つ質問と許可の一覧・中身・デバイスからの答え（`get_request`・`answer_request`）
+- [requests](spec/control/requests.md) — 答えを待つ質問・許可・計画の承認の、一覧・中身・デバイスからの答え（`get_request`・`answer_request`）
 - [remote](spec/control/remote.md) — ほかのデバイスからの Tailscale 経由接続と相互認証
 - [cli](spec/control/cli.md) — `orb` CLI
 

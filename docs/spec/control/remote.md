@@ -1,12 +1,12 @@
 ---
 title: ほかのデバイスからの接続
 description: Tailscale IPv6 経由のデバイス登録・公開鍵相互認証・許可動詞・会話の開始・異版互換契約
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # ほかのデバイスからの接続
 
-Mac の設定で登録した iPhone 等のデバイスから、Tailscale 経由で workspace・タブ状態、端末文字、エージェントへの直前の指示と最後の応答を読み、新しい会話を始め、エージェントの[質問と許可](requests.md)に答える TCP 制御口（[api](api.md) 同一処理、許可動詞のみ分離）。通信型と認証計算は独立パッケージ `Packages/OrbeRemoteWire`（Foundation・CryptoKit）が正本で、アプリ側が Orbe 本体の依存を取得せずに共有できる。
+Mac の設定で登録した iPhone 等のデバイスから、Tailscale 経由で workspace・タブ状態、端末文字、エージェントへの直前の指示と最後の応答を読み、新しい会話を始め、エージェントの[質問・許可・計画の承認](requests.md)に答える TCP 制御口（[api](api.md) 同一処理、許可動詞のみ分離）。通信型と認証計算は独立パッケージ `Packages/OrbeRemoteWire`（Foundation・CryptoKit）が正本で、アプリ側が Orbe 本体の依存を取得せずに共有できる。
 
 ## 待ち受けと安全境界
 
