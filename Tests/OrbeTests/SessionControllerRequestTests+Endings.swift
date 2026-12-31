@@ -93,6 +93,29 @@ extension SessionControllerRequestTests {
     XCTAssertEqual(try choose("cli:allow", for: waiting[0]), .notDelivered(.notFound))
   }
 
+  func testAnInputSentNowLeavesTheRequestWaiting() throws {
+    let (tab, hub) = try converse("!permission first", "!await-steer")
+    let answered = hub.inquiries[0].id
+    try Support.queueAndSendNow("!say 読んだ", in: hub)
+    XCTAssertEqual(try rows().map(\.requestId), [answered])
+    XCTAssertEqual(try choose("cli:allow", for: answered), .accepted)
+    pumpMain(until: { said("読んだ", in: hub) }, timeout: Support.timeout, "答えた後に発言が届かない")
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+
+    hub.submitHuman("!permission second")
+    pumpMain(until: { !hub.inquiries.isEmpty }, timeout: Support.timeout, "答えを待たない")
+    let interrupted = hub.inquiries[0].id
+    try Support.queueAndSendNow("届いていない指示", in: hub)
+    XCTAssertEqual(try rows().map(\.requestId), [interrupted])
+    try receiver.assertFollows("中断") {
+      XCTAssertEqual(try choose("interrupt", for: interrupted), .accepted)
+    }
+    XCTAssertEqual(receiver.requests, [])
+    XCTAssertEqual(try choose("cli:allow", for: interrupted), .alreadyAnswered)
+    XCTAssertEqual(tab.harnessBody?.stash.items.map(\.text), ["届いていない指示"])
+    pumpMain(until: { !hub.hasRunningTurn }, timeout: Support.timeout, "ターンが終わらない")
+  }
+
   func testInterruptingEndsTheTurnAndEveryRequestOfTheConversation() throws {
     let child = try Support.toolLine(
       "Agent", ["cli": "codex", "prompt": "!permission child\n!say child"])

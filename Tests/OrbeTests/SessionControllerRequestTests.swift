@@ -23,7 +23,7 @@ final class SessionControllerRequestTests: OrbeTestCase {
     var global = SettingsLayer()
     for kind in [HarnessAgentKind.claude, .codex] {
       global[SettingKeys.harnessAdapterCommand(for: kind)] =
-        "'\(HarnessTestSupport.fakeACPPath)' --cli-style \(kind.rawValue)"
+        "'\(HarnessTestSupport.fakeACPPath)' --cli-style \(kind.rawValue) --steering"
     }
     SettingsPersistence.saveGlobal(global)
     let folder = TestScratch.caseDir.path
