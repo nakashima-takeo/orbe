@@ -94,11 +94,11 @@ final class LastExchangeStoreTests: OrbeTestCase {
     try handle.write(contentsOf: Data(repeating: 0x5A, count: Int(size) - 8192))
     try handle.close()
 
-    XCTAssertThrowsError(try store.exchange(of: conversation("s-1")))
-    store.record([try hook("working", "s-3", prompt: "b")])
-
-    XCTAssertThrowsError(try store.exchange(of: conversation("s-3"))) {
-      XCTAssertTrue("\($0)".hasPrefix("the database broke while running: "), "\($0)")
+    for id in ["s-1", "s-3"] {
+      XCTAssertThrowsError(try store.exchange(of: conversation(id))) {
+        XCTAssertTrue("\($0)".hasPrefix("the database broke while running: "), "\($0)")
+      }
+      store.record([try hook("working", "s-3", prompt: "b")])
     }
   }
 

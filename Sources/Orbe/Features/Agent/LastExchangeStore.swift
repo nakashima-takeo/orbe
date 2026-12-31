@@ -87,8 +87,10 @@ final class LastExchangeStore {
     case .refused(let reason): throw Unavailable(description: "the database \(reason)")
     case .opened(let opened):
       do { return try body(opened.database) } catch let error as SQLiteError where error.isBroken {
-        opening = .refused("broke while running: \(error)")
-        throw error
+        let reason = "broke while running: \(error)"
+        NSLog("%@", "[agent] the last exchange database \(reason)")
+        opening = .refused(reason)
+        throw Unavailable(description: "the database \(reason)")
       }
     }
   }
