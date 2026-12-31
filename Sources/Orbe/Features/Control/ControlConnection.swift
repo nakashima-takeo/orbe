@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import OrbePaths
 import OrbeRemoteWire
+import os
 
 final class Connection {
   private static let maxOutBytes = 8 << 20
@@ -18,6 +19,8 @@ final class Connection {
   private var outStart = 0
   private var receivedBytes = 0
   private var closed = false
+  private let peerLeft = OSAllocatedUnfairLock(initialState: false)
+  var hasPeerLeft: Bool { peerLeft.withLock { $0 } }
 
   private struct PendingWait {
     let id: Any?
@@ -70,6 +73,7 @@ final class Connection {
   }
 
   func disconnect() {
+    peerLeft.withLock { $0 = true }
     server?.remove(self)
     close()
   }

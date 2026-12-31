@@ -154,9 +154,8 @@ final class ControlServer {
   }
 
   private func acceptOne() {
-    let cfd = accept(listenFD, nil, nil)
-    guard cfd >= 0 else { return }
-    attach(fd: cfd, peer: .controlSocket)
+    guard let descriptor = try? UnixSocket.accept(from: listenFD) else { return }
+    attach(fd: descriptor, peer: .controlSocket)
   }
 
   func adopt(fd: Int32) {

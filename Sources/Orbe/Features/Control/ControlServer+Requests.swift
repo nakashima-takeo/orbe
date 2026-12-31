@@ -37,8 +37,7 @@ extension ControlServer {
         case .output(let output): return .success(["output": output])
         case .released: return unanswered
         case .disconnected:
-          // Orbe の終了で切った接続では、届け先が先に外れている。
-          self.target?.controlEndRequest(id: requestId)
+          if conn.hasPeerLeft { target.controlEndRequest(id: requestId) }
           return unanswered
         }
       } catch {

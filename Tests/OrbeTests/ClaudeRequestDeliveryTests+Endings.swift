@@ -91,9 +91,12 @@ extension ClaudeRequestDeliveryTests {
     let id = try ask("ls")
     let hook = hold(id)
     ControlServer.shared.stop()
+    ControlServer.shared.target = session
     hook.waitForDisconnect()
     pumpMain(until: { session.requestHooks.isEmpty }, "つながっているフックが残る")
-    nextTurn()
-    XCTAssertEqual(try terminal().agent.raised.requests.map(\.id), [id])
+    let again = hold(id)
+    XCTAssertEqual(session.openRequests.map(\.id), [id])
+    try notice(.working)
+    try assertReleased(again)
   }
 }
