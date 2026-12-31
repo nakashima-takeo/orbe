@@ -6,7 +6,7 @@ updated: 2026-12-31
 
 # 全体構成
 
-Orbe は GUI 本体 1 つ・端末ホスト 1 つ・端末ホストを起動するプロセス 1 つ・CLI 3 つの計 6 実行体からなる（ほかに配布しない dev CLI が 1 つ）。すべて 1 つの SwiftPM パッケージ（`Package.swift`）でビルドされ、Xcode プロジェクトは持たない。個々の仕様は [spec/](spec/README.md)、ビルド手順は [guides/build.md](guides/build.md) が持つ。
+Orbe は GUI 本体 1 つ・端末ホスト 1 つ・端末ホストを起動するプロセス 1 つ・CLI 3 つの計 6 実行体からなる（ほかに配布しない dev CLI が 1 つ）。すべて 1 つの SwiftPM パッケージ（`Package.swift`）でビルドされる。これとは別に、iPhone アプリが `ios/` にあり、専用の Xcode プロジェクトでビルドする（[ios/ の構成](#ios-の構成)）。個々の仕様は [spec/](spec/README.md)、ビルド手順は [guides/build.md](guides/build.md) が持つ。
 
 ## 実行体と接続
 
@@ -105,6 +105,24 @@ Sources/
 ```
 
 spec の領域フォルダ（[spec/README.md](spec/README.md)）は概ね `Features/` 配下の単位に対応する。`app/` にはバンドル素材（Info.plist・既定 conf・テーマ・エージェントプラグイン・zsh shim・補完エンジン・整形表示の殻のページ）が置かれ、`scripts/build-app.sh` が `.app` へ焼き込む。
+
+## ios/ の構成
+
+iPhone アプリ（[ios/app](spec/ios/app.md)）は、Mac 版の実行体とつながらず、コードも共有しない。
+
+```
+ios/
+  OrbeMobile.xcodeproj/  Xcode プロジェクト。フォルダーと同期する形式なので、ファイルの追加・削除では変わらない
+  OrbeMobile/
+    Model/               Mac・workspace・タブ・問い合わせの値、Markdown を見出しや段落に分ける処理、相対時刻
+    State/               画面の状態（AppState）、一覧の並び、検索、質問への答え
+    Sample/              見本の Mac（データの唯一の持ち主）と、見本の画面の一覧
+    Components/          色・印・共有の部品
+    Screens/             画面
+  OrbeMobileTests/       自動テスト
+```
+
+画面は、`Sample/` の `SampleMacs` が持つ値を表示し、答え・指示・開始・既読・登録・解除をそこへ渡す。画面の側は、Mac のデータのコピーを持たない。一覧の行と、開いたときの中身は別の型で、中身は、タブか問い合わせを指定して取得する。
 
 ## 環境変数
 

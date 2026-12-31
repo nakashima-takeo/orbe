@@ -1,6 +1,6 @@
 ---
 title: ビルド手順
-description: Orbe.app の生成・起動まで。前提ツール・ghostty の pin と改造・チャネル・lint / format
+description: Orbe.app と iPhone アプリの生成・起動まで。前提ツール・ghostty の pin と改造・チャネル・lint / format
 updated: 2026-12-31
 ---
 
@@ -125,10 +125,35 @@ ghostty は shell-integration / themes / terminfo を**実行体からの相対*
 
 改造を pin にするときは、ブランチを fork に push し、その SHA で「pin を進める」の 2 から従う。
 
+## iPhone アプリ
+
+`ios/OrbeMobile.xcodeproj` を、iOS 27 の SDK を含む Xcode 27 でビルドする。署名の設定が無くても、シミュレーターで動く。操作は `scripts/ios-app.sh` にまとめてある。
+
+```bash
+scripts/ios-app.sh run                            # ビルドして、ホームから開く
+scripts/ios-app.sh run plan                       # 画面の名前を指定すると、その画面から始まる
+scripts/ios-app.sh test                           # 自動テスト
+scripts/ios-app.sh shots build/ios/shots          # 見本の画面をすべて撮る
+scripts/ios-app.sh shots build/ios/shots gw plan  # 指定した画面だけを撮る
+```
+
+- 知らない画面の名前を渡すと、使える名前を示して止まる。
+- ビルドの出力は `build/ios/`。
+- シミュレーターの端末は、作業場ごとに専用のもの（`Orbe <作業場のフォルダー名>`、iPhone 17）を使い、無ければ作る。端末を共有すると、別の作業場のビルドが、確認中のアプリを上書きするため。端末は作業場を消しても残るので、作業場と一緒に、`xcrun simctl delete "Orbe <作業場のフォルダー名>"` で消す。
+- `test` と `shots` は、終わると（失敗したときも）端末を終了する。端末の起動は負荷が高く、起動したままでも CPU とメモリを使うため。`run` は、人が操作するので起動したままにし、終了のコマンドを表示する。テストでも、端末の複製は作らない。
+- 同じ作業場の中では、テストと確認が同じ端末を使う。アプリを確認している間は、`test` と `shots` を実行しない。
+- Xcode でプロジェクトを開くと、署名のチームが `project.pbxproj` に書き込まれることがある。コミットの前に差分を確かめ、チーム ID を入れない。
+
+### アプリの CI
+
+[`ios.yml`](../../.github/workflows/ios.yml) が、`main` への push と、アプリに関わるファイル（`ios/`・`scripts/ios-app.sh`・`ios.yml`）を変えた PR で、`scripts/ios-app.sh test` を実行する。ほかの PR では、`ios-app` のジョブをスキップする。
+
+ランナーは `xcode-27`。Xcode の版は、`ios.yml` の `DEVELOPER_DIR` で指定する。SDK と同じ版の iOS シミュレーターと iPhone 17 がランナーに入っている Xcode のうち、最も新しい版を選ぶ。その版がランナーから外れると、ジョブが失敗する。手元の Xcode のほうが新しいときも、CI の版に無い API は使わない。
+
 ## lint・format
 
 - lint: `mise exec -- swiftlint lint --strict --quiet`（SwiftLint。バージョンは mise.toml で pin。導入は `mise install`）
-- format チェック: `swift format lint --strict --recursive Sources Tests Plugins Tools Package.swift`／整形: `swift format --in-place --recursive Sources Tests Plugins Tools Package.swift`（toolchain 内蔵）
+- format チェック: `swift format lint --strict --recursive Sources Tests Plugins Tools ios Package.swift`／整形: `swift format --in-place --recursive Sources Tests Plugins Tools ios Package.swift`（toolchain 内蔵）
 - コミット時の自動チェック: `brew install lefthook && lefthook install`（clone 後 1 回）
-- CI（GitHub Actions）が push / PR で lint・format・build・test を実行する。lint・format は Linux（`ubuntu-24.04`）、build・test は macOS（`macos-26`）で動く
+- CI（GitHub Actions）が push / PR で lint・format・build・test を実行する。lint・format は Linux（`ubuntu-24.04`）、build・test は macOS（`macos-26`）で動く。iPhone アプリの build・test は[別のワークフロー](#アプリの-ci)で動く
 - CI の `swift format` の版は、`mise.toml` の `swift` で決まる。build・test が使う Xcode に付属する Swift の版に揃え、その Xcode を上げるときに合わせて上げる。手元の Xcode に付属する版と CI の版で結果が違うときは、CI の結果に合わせる

@@ -1,6 +1,6 @@
 # Orbe
 
-- 現状仕様は `docs/spec/` が持つ（規約は `docs/spec/README.md`）。**`Sources/` を変更したセッションは、終了前に該当 spec を現状に合わせて更新する**（書くのは現状のみ。理由は PR 本文に）。
+- 現状仕様は `docs/spec/` が持つ（規約は `docs/spec/README.md`）。**`Sources/`・`ios/` を変更したセッションは、終了前に該当 spec を現状に合わせて更新する**（書くのは現状のみ。理由は PR 本文に）。
 - アイデア・要望・不具合・積んである作業は GitHub Issue が持つ。
 
 ## 原則
