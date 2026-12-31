@@ -1,0 +1,70 @@
+import Testing
+
+@testable import OrbeMobile
+
+struct RequestContentTests {
+  func permission(_ materials: [Material], omitting omitted: Int = 0) -> Permission {
+    Permission(
+      title: "Bash", materials: materials, omittedMaterials: omitted,
+      choices: SampleTexts.permissionChoices)
+  }
+
+  @Test(
+    "許可の材料が引数だけか、材料が無いときは、題名を出す",
+    arguments: [
+      ([], true),
+      ([.arguments(Excerpt(text: "{}"))], true),
+      ([.arguments(Excerpt(text: "{}")), .command(Excerpt(text: "ls"))], false),
+      ([.text(Excerpt(text: "README を読む"))], false),
+      ([.diff(Diff(path: "README.md"))], false),
+    ] as [([Material], Bool)])
+  func describesPermissionByTitle(materials: [Material], isDescribedOnlyByTitle: Bool) {
+    #expect(permission(materials).isDescribedOnlyByTitle == isDescribedOnlyByTitle)
+  }
+
+  @Test(
+    "許可の材料が 1 つでも途中で切れているか、載せなかった材料があれば、省略を示す",
+    arguments: [
+      .command(Excerpt(text: "rm -rf", isTruncated: true)),
+      .text(Excerpt(text: "README を", isTruncated: true)),
+      .arguments(Excerpt(text: "{", isTruncated: true)),
+      .diff(Diff(path: "README.md", isTruncated: true)),
+    ] as [Material])
+  func showsOmission(truncated: Material) {
+    let whole = Material.command(Excerpt(text: "ls"))
+    #expect(!permission([whole]).isIncomplete)
+    #expect(permission([whole, truncated]).isIncomplete)
+    #expect(permission([whole], omitting: 1).isIncomplete)
+  }
+
+  @Test("主のボタンは、許可では今回だけ許可する答え、計画では最初の答え") func emphasizesOneChoice() {
+    let choices = [
+      Choice(id: "always", label: "常に許可", kind: .allowAlways),
+      Choice(id: "once", label: "今回のみ許可", kind: .allowOnce),
+      Choice(id: "reject", label: "拒否", kind: .reject),
+      Choice(id: "interrupt", label: "中断", kind: .interrupt),
+    ]
+    let permission = RequestContent.permission(
+      Permission(title: "", materials: [], choices: choices))
+    #expect(choices.map(permission.style) == [.secondary, .primary, .destructive, .plain])
+    let plan = RequestContent.plan(markdown: "", choices: SampleTexts.planChoices)
+    #expect(SampleTexts.planChoices.map(plan.style) == [.primary, .secondary, .secondary])
+  }
+
+  @Test("自由入力は、空のままでは進めず、ほかの問いへ移っても残る") func freeTextIsRequiredAndKept() {
+    var draft = QuestionDraft(SampleTexts.cleanupQuestions)
+    draft.pick = .freeText
+    draft.freeText = "  "
+    #expect(!draft.canAdvance)
+    draft.move(to: 1)
+    #expect(!draft.canAdvance)
+    draft.move(to: 0)
+    draft.freeText = "来週消す"
+    #expect(draft.canAdvance)
+    draft.move(to: 1)
+    #expect(draft.isAnswered(at: 0))
+    #expect(draft.canAdvance)
+    draft.move(to: 0)
+    #expect(draft.freeText == "来週消す")
+  }
+}
