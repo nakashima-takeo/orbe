@@ -54,6 +54,7 @@ extension HarnessComposerAndInterruptTests {
     XCTAssertEqual(stream.composer.draft, "書きかけ")
     XCTAssertEqual(shownUtterances(in: stream), spoken)
     XCTAssertEqual(hub.entries(forSession: "s1"), entries)
+    XCTAssertEqual(body.stash.items, [], "送っていない書き換えは残さない")
     openControls()
     XCTAssertEqual(opened, ["モデル", "承認", "セッション"])
   }
@@ -73,18 +74,24 @@ extension HarnessComposerAndInterruptTests {
       let rewrite = {
         self.pressEscape(in: stream, times: 2)
         stream.composer.updateDraftFromUser("書き換え")
+        stream.submitComposer()
+        XCTAssertEqual(stream.composer.draft, "書き換え", "\(name): 開始の直後は送らない")
         self.passConfirmGuard(in: stream)
         stream.submitComposer()
         XCTAssertFalse(stream.canCompose, "\(name): 確定中は入力できない")
       }
 
+      stream.presentTransientHandoffError("CLI の切替の失敗")
       rewrite()
+      XCTAssertNil(stream.transientHandoffError, name)
       if name == "取消" { pressEscape(in: stream, times: 2) }
       pumpMain(until: { stream.canCompose }, timeout: Support.timeout, name)
 
       XCTAssertEqual(stream.composer.draft, "書き換え", name)
       XCTAssertEqual(hub.entries(forSession: "s1"), entries, name)
       XCTAssertEqual(body.stash.items, [], name)
+      XCTAssertEqual(stream.rewindSelection?.hasFailed, name == "接続の失敗", name)
+      if name == "接続の失敗" { stream.stepRewind(.previous) }
       pressEscape(in: stream)
       XCTAssertEqual(stream.composer.draft, "書きかけ", name)
       XCTAssertEqual(body.stash.items.map(\.text), ["書き換え"], name)
@@ -114,7 +121,9 @@ extension HarnessComposerAndInterruptTests {
     pressEscape(in: stream)
     XCTAssertNil(try XCTUnwrap(hub.rootSession.turn).cancelled, "始まったばかりの応答を止めない")
     XCTAssertEqual(stream.composer.draft, "書きかけ")
-    hub.interrupt()
+    pressEscape(in: stream)
+    XCTAssertNotNil(
+      try XCTUnwrap(hub.rootSession.turn).cancelled, "前提: 応答を止める Escape なら、中断は待たずに記録される")
     pumpMain(until: { stream.escapeOperation == .rewind }, timeout: Support.timeout, "応答の中断")
 
     pressEscape(in: stream, times: 2)
@@ -123,6 +132,24 @@ extension HarnessComposerAndInterruptTests {
 
     XCTAssertEqual(stream.composer.draft, "書きかけ")
     XCTAssertEqual(body.stash.items.map(\.text), ["書き換え"])
+  }
+
+  func testRewindingWhileBrowsingTheInputHistoryKeepsTheDraft() throws {
+    let env = try makeRewindableStream(
+      actions: HarnessStreamActions(loadInputHistory: { _ in ["過去の入力"] }))
+    let stream = env.stream
+    defer { close(env) }
+    speak("りんご\n!say はい", in: env.hub)
+    pumpMain(until: { stream.escapeOperation == .rewind }, "巻き戻せる")
+    stream.composer.updateDraftFromUser("書きかけ")
+    XCTAssertTrue(stream.handleComposerMoveCommand(.moveUp))
+    XCTAssertEqual(stream.composer.draft, "過去の入力", "前提: ↑ で入力履歴を見ている")
+
+    pressEscape(in: stream, times: 2)
+    XCTAssertEqual(stream.composer.draft, "りんご\n!say はい")
+    pressEscape(in: stream)
+
+    XCTAssertEqual(stream.composer.draft, "書きかけ")
   }
 
   private func makeRewindableStream(
@@ -138,6 +165,7 @@ extension HarnessComposerAndInterruptTests {
       }
     }
     env.stream.focusCoordinator.setSimulatedFocus(.composer)
+    env.stream.rewindConfirmGuard.monotonicNow = { 0 }
     return env
   }
 
@@ -164,7 +192,7 @@ extension HarnessComposerAndInterruptTests {
   }
 
   private func passConfirmGuard(in stream: HarnessStreamModel) {
-    let passed = stream.rewindConfirmGuard.monotonicNow() + HarnessConfirmGuard.interval
+    let passed = stream.rewindConfirmGuard.monotonicNow() + HarnessConfirmGuard.interval * 2
     stream.rewindConfirmGuard.monotonicNow = { passed }
   }
 
