@@ -47,6 +47,7 @@ final class SessionControllerJobTests: OrbeTestCase {
     runner.closeAndStop()
     pumpMain(until: { runner.isIdle }, timeout: 20, "会話が残っている")
     session.finalizeHarnessForTermination()
+    (wire, runner, session) = (nil, nil, nil)
     super.tearDown()
   }
 
