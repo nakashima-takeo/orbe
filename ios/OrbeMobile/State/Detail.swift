@@ -140,9 +140,10 @@ extension Detail {
       let guide = Detail.Content.message("休眠中です。\(mac.name) で開くと、画面の文字が表示されます。")
       return .content(tab.isDormant ? guide : screen(of: ref), nil)
     }
-    if state.isStillStarting(ref) {
+    if let stall = state.stall(of: ref) {
+      let message = stall.message.map(Detail.Content.message)
       return .content(
-        tab.hasScreen ? screen(of: ref) : conversation(of: tab, ref),
+        tab.hasScreen ? screen(of: ref) : message ?? conversation(of: tab, ref),
         .status("まだ動き出していません。\(mac.name) で確認してください。"))
     }
     switch tab.activity?.state {

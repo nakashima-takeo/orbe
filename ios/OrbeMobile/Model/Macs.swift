@@ -44,5 +44,6 @@ enum Receipt: Equatable, Sendable {
 }
 
 enum Start: Equatable, Sendable {
-  case started, notStarted
+  case started
+  case notStarted(message: String?)
 }

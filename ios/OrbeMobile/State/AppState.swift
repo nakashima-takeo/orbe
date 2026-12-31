@@ -34,9 +34,14 @@ struct Notice: Equatable {
     case sending(Choice.ID? = nil)
     case failed(Failure)
     case accepted
-    case notStarted(since: Date?)
+    case notStarted(Stall)
 
     var isSending: Bool { if case .sending = self { true } else { false } }
+  }
+
+  struct Stall: Equatable {
+    let since: Date?
+    let message: String?
   }
 
   let macs: any Macs
@@ -102,8 +107,11 @@ struct Notice: Equatable {
     if case .failed(let failure) = progress[operation] { failure } else { nil }
   }
 
-  func isStillStarting(_ tab: TabRef) -> Bool {
-    progress[.instruct(tab)] == .notStarted(since: macs.all.tab(tab)?.activity?.changedAt)
+  func stall(of tab: TabRef) -> Stall? {
+    guard case .notStarted(let stall) = progress[.instruct(tab)],
+      stall.since == macs.all.tab(tab)?.activity?.changedAt
+    else { return nil }
+    return stall
   }
 
   func hasEndedOnMac(_ request: RequestRef) -> Bool {
@@ -204,9 +212,10 @@ extension AppState {
         let start = try await macs.instruct(
           tab, self[instruction: tab].instruction, attempt: attempt)
         instructions[tab] = nil
-        guard start == .notStarted else { return Outcome(notice: "送信しました", next: tab) }
-        return Outcome(
-          progress: .notStarted(since: macs.all.tab(tab)?.activity?.changedAt), next: tab)
+        return switch start {
+        case .started: Outcome(notice: "送信しました", next: tab)
+        case .notStarted(let message): Outcome(progress: stalled(tab, message), next: tab)
+        }
       } catch {
         if error.hasResult { self[instruction: tab].endAttempt() }
         throw error
@@ -224,9 +233,12 @@ extension AppState {
           in: workspace, agent: agent, prompt: self[opening: workspace].instruction,
           attempt: attempt)
         openings[workspace] = nil
-        guard start == .notStarted else { return Outcome(notice: "送信しました", next: tab) }
-        progress[.instruct(tab)] = .notStarted(since: macs.all.tab(tab)?.activity?.changedAt)
-        return Outcome(next: tab)
+        switch start {
+        case .started: return Outcome(notice: "送信しました", next: tab)
+        case .notStarted(let message):
+          progress[.instruct(tab)] = stalled(tab, message)
+          return Outcome(next: tab)
+        }
       } catch {
         if error.hasResult { self[opening: workspace].endAttempt() }
         throw error
@@ -268,6 +280,10 @@ extension AppState {
     var progress: Progress?
     var notice: String?
     var next: TabRef?
+  }
+
+  private func stalled(_ tab: TabRef, _ message: String?) -> Progress {
+    .notStarted(Stall(since: macs.all.tab(tab)?.activity?.changedAt, message: message))
   }
 
   private func answer(_ request: RequestRef, with answer: Answer) async {

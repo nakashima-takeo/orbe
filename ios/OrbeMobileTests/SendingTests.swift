@@ -97,7 +97,7 @@ import Testing
   }
 
   @Test("動き出していない指示は、端末の文字と、Mac で確認する案内を出し、状態が変わると消える") func notStarted() async throws {
-    macs.start = .notStarted
+    macs.start = .notStarted(message: nil)
     let tab = SampleData.ciTab
     state.open(.detail(.tab(tab)))
     await macs.finish(Task { await state.instruct(tab, "もう一度") })
@@ -111,6 +111,18 @@ import Testing
     #expect(
       try state.detail(.tab(tab)).body
         == .content(.conversation(Conversation("もう一度")), .working))
+  }
+
+  @Test("端末の文字が無いタブで動き出していない指示は、Mac から届いた理由を出す") func notStartedWithoutScreen() async throws {
+    let macs = HeldMacs(SampleData(now: Date(), including: .dormantTab))
+    let state = AppState(macs: macs)
+    macs.start = .notStarted(message: "フォルダーが信頼されていません。")
+    let tab = SampleData.dormantTab
+    await macs.finish(Task { await state.instruct(tab, "もう一度") })
+    #expect(
+      try state.detail(.tab(tab)).body
+        == .content(
+          .message("フォルダーが信頼されていません。"), .status("まだ動き出していません。MacBook Pro で確認してください。")))
   }
 
   @Test("完了のタブは、アプリを使った後に背面へ回したときだけ既読にする") func marksReadOnlyAfterUse() async throws {
