@@ -41,8 +41,8 @@ extension RemoteAccess {
       let device = contents.devices.first(where: { $0.deviceKey == request.deviceKey })
     else { throw ControlError(.notRegistered) }
     let challenge = SessionChallenge(
-      macId: contents.macId, deviceKey: device.deviceKey, deviceNonce: request.deviceNonce,
-      macNonce: .remoteNonce())
+      macId: contents.macId, macKey: device.macKey.publicKey, deviceKey: device.deviceKey,
+      deviceNonce: request.deviceNonce, macNonce: .remoteNonce())
     do {
       let signature = try device.macKey.privateKey.signature(
         for: challenge.message(signedBy: .mac))
@@ -59,7 +59,7 @@ extension RemoteAccess {
     _ request: AuthenticateRequest, answering challenge: SessionChallenge
   ) throws(ControlError) -> AuthenticateReply {
     guard devices.contains(where: { $0.deviceKey == challenge.deviceKey }),
-      challenge.isValid(request.signature, by: .device, key: challenge.deviceKey)
+      challenge.isValid(request.signature, by: .device)
     else { throw ControlError(.notRegistered) }
     recordConnection(of: challenge.deviceKey)
     return AuthenticateReply(

@@ -54,34 +54,39 @@ final class RemoteWireTests: OrbeTestCase {
     }
   }
 
-  func testASessionSignatureHoldsOnlyForItsSideKeyAndNonces() throws {
+  func testASessionSignatureHoldsOnlyForItsSideKeysAndNonces() throws {
     let challenge = SessionChallenge(
-      macId: macId, deviceKey: deviceKey, deviceNonce: .remoteNonce(), macNonce: .remoteNonce())
-    let macKey = mac.publicKey.compressedRepresentation
+      macId: macId, macKey: mac.publicKey.compressedRepresentation, deviceKey: deviceKey,
+      deviceNonce: .remoteNonce(), macNonce: .remoteNonce())
     let macSignature = try mac.signature(for: challenge.message(signedBy: .mac)).rawRepresentation
     let deviceSignature =
       try device.signature(for: challenge.message(signedBy: .device)).rawRepresentation
-    XCTAssertTrue(challenge.isValid(macSignature, by: .mac, key: macKey))
-    XCTAssertTrue(challenge.isValid(deviceSignature, by: .device, key: deviceKey))
+    XCTAssertTrue(challenge.isValid(macSignature, by: .mac))
+    XCTAssertTrue(challenge.isValid(deviceSignature, by: .device))
+    XCTAssertFalse(challenge.isValid(deviceSignature, by: .mac), "違う鍵")
 
-    XCTAssertFalse(challenge.isValid(macSignature, by: .device, key: macKey), "署名の送り返し")
-    XCTAssertFalse(challenge.isValid(deviceSignature, by: .device, key: macKey), "違う鍵")
-    XCTAssertFalse(
-      challenge.isValid(deviceSignature, by: .device, key: Data(count: 33)), "読めない鍵")
+    var sameKey = challenge
+    sameKey.deviceKey = challenge.macKey
+    let signature = try mac.signature(for: sameKey.message(signedBy: .mac)).rawRepresentation
+    XCTAssertTrue(sameKey.isValid(signature, by: .mac))
+    XCTAssertFalse(sameKey.isValid(signature, by: .device), "署名の送り返し")
 
+    var unreadable = challenge
+    unreadable.deviceKey = Data(count: 33)
+    XCTAssertFalse(unreadable.isValid(deviceSignature, by: .device), "読めない鍵")
+
+    let stranger = P256.Signing.PrivateKey().publicKey.compressedRepresentation
     let changes: [(String, (inout SessionChallenge) -> Void)] = [
+      ("Mac の ID", { $0.macId = UUID() }), ("Mac の公開鍵", { $0.macKey = stranger }),
+      ("デバイスの公開鍵", { $0.deviceKey = stranger }),
+      ("デバイスの乱数", { $0.deviceNonce = .remoteNonce() }),
       ("Mac の乱数", { $0.macNonce = .remoteNonce() }),
-      ("デバイスの乱数", { $0.deviceNonce = .remoteNonce() }), ("Mac の ID", { $0.macId = UUID() }),
-      (
-        "デバイスの公開鍵",
-        { $0.deviceKey = P256.Signing.PrivateKey().publicKey.compressedRepresentation }
-      ),
     ]
     for (label, change) in changes {
       var other = challenge
       change(&other)
-      XCTAssertFalse(other.isValid(deviceSignature, by: .device, key: deviceKey), "違う\(label)")
-      XCTAssertFalse(other.isValid(macSignature, by: .mac, key: macKey), "違う\(label)")
+      XCTAssertFalse(other.isValid(deviceSignature, by: .device), "違う\(label)")
+      XCTAssertFalse(other.isValid(macSignature, by: .mac), "違う\(label)")
     }
   }
 }

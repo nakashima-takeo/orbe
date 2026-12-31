@@ -73,6 +73,17 @@ final class RemoteConnectionTests: OrbeTestCase {
       with: -32011, "違う鍵の署名")
   }
 
+  func testASignatureMadeForAnotherMachineIsRefused() throws {
+    let mac = makeMac()
+    let device = try mac.register()
+    let wire = try mac.dial()
+    var relayed = try device.greet(on: wire).challenge
+    relayed.macKey = RemoteDevice().publicKey
+    try wire.refuses(
+      "authenticate", AuthenticateRequest(signature: device.sign(relayed)), with: -32011,
+      "偽の登録の情報を読んだデバイスの署名を、別の機械が中継する")
+  }
+
   func testADeviceCallsOnlyTheVerbsOpenToIt() throws {
     let mac = makeMac()
     let wire = try mac.signIn(mac.register())

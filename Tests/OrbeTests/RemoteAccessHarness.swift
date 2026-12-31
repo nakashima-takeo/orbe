@@ -136,11 +136,10 @@ struct RemoteDevice {
     let hello = HelloRequest(deviceKey: publicKey, deviceNonce: .remoteNonce())
     let reply: HelloReply = try wire.reply(to: "hello", hello, file: file, line: line)
     let challenge = SessionChallenge(
-      macId: info.macId, deviceKey: publicKey, deviceNonce: hello.deviceNonce,
-      macNonce: reply.macNonce)
+      macId: info.macId, macKey: info.macKey, deviceKey: publicKey,
+      deviceNonce: hello.deviceNonce, macNonce: reply.macNonce)
     XCTAssertTrue(
-      challenge.isValid(reply.signature, by: .mac, key: info.macKey), "Mac の署名", file: file,
-      line: line)
+      challenge.isValid(reply.signature, by: .mac), "Mac の署名", file: file, line: line)
     return (challenge, reply.signature)
   }
 
