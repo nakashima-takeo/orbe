@@ -131,6 +131,20 @@ final class WorkspaceTab {
 
   var agentState: String? { agentStatus?.state }
 
+  var agentName: String? {
+    switch body {
+    case .terminal(let b): b.agentSlot.session?.command
+    case .harness(let b): b.rootKind?.rawValue
+    }
+  }
+
+  var isDormant: Bool {
+    switch body {
+    case .terminal: !activated
+    case .harness: isDormantAgent
+    }
+  }
+
   var isDormantAgent: Bool {
     switch body {
     case .terminal(let b): b.isDormant

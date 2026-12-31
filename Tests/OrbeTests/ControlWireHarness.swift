@@ -23,6 +23,7 @@ final class ControlWire {
   let target: FakeControlTarget?
   let jobs: JobRunner
   private let ownedHarness: HarnessRuntime?
+  private let ownsServer: Bool
 
   private var clientFD: Int32 = -1
   private var pending = Data()
@@ -31,6 +32,7 @@ final class ControlWire {
 
   init(target: FakeControlTarget?, jobs: JobRunner? = nil) {
     self.target = target
+    ownsServer = true
     (ownedHarness, self.jobs) = MainActor.assumeIsolated { () -> (HarnessRuntime?, JobRunner) in
       if let jobs { return (nil, jobs) }
       let harness = HarnessRuntime.open(for: .absentOrEmpty)
@@ -45,7 +47,16 @@ final class ControlWire {
     }
     ControlServer.shared.connect(target)
     ControlServer.shared.jobs = self.jobs
+    openConnection()
+  }
 
+  init(sharingServerWith first: ControlWire) {
+    (target, jobs) = (first.target, first.jobs)
+    (ownedHarness, ownsServer) = (nil, false)
+    openConnection()
+  }
+
+  private func openConnection() {
     var fds: [Int32] = [-1, -1]
     let made = socketpair(AF_UNIX, SOCK_STREAM, 0, &fds)
     precondition(made == 0, "socketpair に失敗した（errno=\(errno)）")
@@ -76,6 +87,7 @@ final class ControlWire {
       Darwin.close(clientFD)
       clientFD = -1
     }
+    guard ownsServer else { return }
     ControlServer.shared.connect(nil)
     ControlServer.shared.jobs = nil
     ControlServer.shared.onQuitForUpdate = { $0(false) }
