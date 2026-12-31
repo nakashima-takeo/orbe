@@ -41,10 +41,6 @@ import Testing
     } catch { return error }
   }
 
-  func wait(_ isReady: () -> Bool) async {
-    while !isReady() { await Task.yield() }
-  }
-
   func said(_ text: String) -> Result<RemoteConversation, RequestFailure> {
     .success(
       RemoteConversation(
@@ -179,11 +175,9 @@ import Testing
     await Task.yield()
     #expect(link.isActive)
     suspension.cancel()
-    await suspension.value
-    #expect(!link.isActive)
+    guard await wait(until: { !link.isActive && link.unanswered == 1 }) else { return }
     #expect(await instruction.value == .noResponse)
     #expect(await start.value == .noResponse)
-    #expect(link.unanswered == 1)
     macs.resume()
     link.isSilent = false
     #expect(try await answer.value == .accepted)
@@ -223,6 +217,7 @@ import Testing
     }
     await wait { old.unanswered == 1 }
     try await macs.register(try registration(of: mac), deviceName: "iPhone")
+    try #require(old.isClosed)
     #expect(await instruction.value == .unconfirmed)
     #expect(new.instructions.isEmpty)
   }

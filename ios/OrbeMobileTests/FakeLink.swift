@@ -13,6 +13,7 @@ import OrbeRemoteWire
   var isActive = false
   var isClosed = false
   var unregisters = true
+  var isSilent = false
 
   @ObservationIgnored var conversations: [Result<RemoteConversation, RequestFailure>] = []
   @ObservationIgnored var contents: [String: RemoteRequestContent] = [:]
@@ -20,7 +21,6 @@ import OrbeRemoteWire
   @ObservationIgnored var replies: [Result<SendInstructionReply, RequestFailure>] = []
   @ObservationIgnored var started = StartConversationReply(outcome: .started, tabId: 1)
   @ObservationIgnored var didInstruct: (() -> Void)?
-  @ObservationIgnored var isSilent = false
   private(set) var unanswered = 0
   private(set) var reads = 0
   private(set) var instructions: [SendInstructionRequest] = []
@@ -39,10 +39,10 @@ import OrbeRemoteWire
   private func respond() async throws(RequestFailure) {
     unanswered += 1
     defer { unanswered -= 1 }
-    while isSilent {
-      guard !Task.isCancelled, !isClosed else { throw .cancelled }
-      await Task.yield()
+    for await isReleased in Observations({ !self.isSilent || self.isClosed }) where isReleased {
+      break
     }
+    if isSilent { throw .cancelled }
   }
 
   func resume() { isActive = true }
