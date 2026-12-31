@@ -46,6 +46,26 @@ final class RemoteWireTests: OrbeTestCase {
     XCTAssertEqual(change.requests, .init(changed: [], removed: []))
   }
 
+  func testARequestFromAnOrbeWithoutTheAddedPartsIsRead() throws {
+    let row = try JSONDecoder().decode(
+      RemoteRequest.self,
+      from: Data(
+        """
+        {"requestId":"r-1","tabId":3,"agent":"claude","kind":"permission",\
+        "raisedAt":"2026-12-31T05:12:30.123Z","answerable":true}
+        """.utf8))
+    XCTAssertNil(row.background)
+    let choice = RemoteRequestContent.Choice(optionId: "a", label: "Allow", kind: "allow_once")
+    XCTAssertEqual(
+      try JSONDecoder().decode(
+        RemoteRequestContent.Choice.self,
+        from: Data(#"{"optionId":"a","label":"Allow","kind":"allow_once"}"#.utf8)), choice)
+    let answer = try JSONSerialization.jsonObject(
+      with: JSONEncoder().encode(RemoteRequestAnswer(requestId: "r-1", optionId: "a")))
+    XCTAssertEqual(
+      answer as? NSDictionary, ["requestId": "r-1", "optionId": "a"], "前の版の Orbe は、知らない引数を断る")
+  }
+
   func testTheRegistrationProofCoversEveryValueInIt() {
     let request = RegistrationRequest(name: "iPhone", deviceKey: deviceKey, for: info())
     XCTAssertTrue(request.isValid(macId: macId, secret: secret))

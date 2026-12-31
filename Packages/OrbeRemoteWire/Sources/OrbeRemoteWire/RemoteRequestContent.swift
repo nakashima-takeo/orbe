@@ -23,10 +23,28 @@ public struct RemoteRequestContent: Codable, Equatable, Sendable {
     requestId: String, permissionTitle: String, materials: [Material], omittedMaterials: Int,
     choices: [Choice]
   ) {
+    self.init(
+      requestId: requestId, kind: "permission", title: permissionTitle, materials: materials,
+      omittedMaterials: omittedMaterials, choices: choices)
+  }
+
+  public init(
+    requestId: String, planTitle: String, materials: [Material], omittedMaterials: Int,
+    choices: [Choice]
+  ) {
+    self.init(
+      requestId: requestId, kind: "plan", title: planTitle, materials: materials,
+      omittedMaterials: omittedMaterials, choices: choices)
+  }
+
+  private init(
+    requestId: String, kind: String, title: String, materials: [Material], omittedMaterials: Int,
+    choices: [Choice]
+  ) {
     self.requestId = requestId
-    kind = "permission"
+    self.kind = kind
     questions = nil
-    title = permissionTitle
+    self.title = title
     self.materials = materials
     self.omittedMaterials = omittedMaterials
     self.choices = choices
@@ -69,11 +87,27 @@ public struct RemoteRequestContent: Codable, Equatable, Sendable {
     public let optionId: String
     public let label: String
     public let kind: String
+    public let description: String?
+    public let requiresText: Bool
 
-    public init(optionId: String, label: String, kind: String) {
+    public init(
+      optionId: String, label: String, kind: String, description: String? = nil,
+      requiresText: Bool = false
+    ) {
       self.optionId = optionId
       self.label = label
       self.kind = kind
+      self.description = description
+      self.requiresText = requiresText
+    }
+
+    public init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      optionId = try container.decode(String.self, forKey: .optionId)
+      label = try container.decode(String.self, forKey: .label)
+      kind = try container.decode(String.self, forKey: .kind)
+      description = try container.decodeIfPresent(String.self, forKey: .description)
+      requiresText = try container.decodeIfPresent(Bool.self, forKey: .requiresText) ?? false
     }
   }
 
