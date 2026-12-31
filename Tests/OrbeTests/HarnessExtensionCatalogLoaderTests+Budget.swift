@@ -13,7 +13,13 @@ extension HarnessExtensionCatalogLoaderTests {
 
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: nil,
-      policy: Fixture.policy(trusted: false, disabled: ["a-disabled", "b-disabled"]))
+      policy: .available(
+        isRepositoryTrusted: false,
+        registeredPlugins: ["kit", "b-disabled", "a-disabled"].map {
+          HarnessRegisteredPluginLocation(
+            id: $0, folder: Fixture.registeredFolder($0, for: home).path)
+        },
+        disabledPlugins: ["a-disabled", "b-disabled"]))
 
     XCTAssertNotNil(catalog.runtime.resolveSkill(name: "kit:a").value)
     XCTAssertFalse(catalog.full.userRuntimeIncomplete)
@@ -21,7 +27,7 @@ extension HarnessExtensionCatalogLoaderTests {
     XCTAssertEqual(catalog.plugin("a-disabled", .user)?.plugin.package?.skillsIncomplete, true)
     XCTAssertEqual(
       catalog.plugin("b-disabled", .user)?.plugin.diagnostics.map(\.code),
-      [.layerReadLimitExceeded], "読込バイト数の予算が尽きた後のプラグインは打切りとして計上する")
+      [.layerReadLimitExceeded], "登録した順ではなく名前の昇順で読み、予算が尽きた後のプラグインは打切りとして扱う")
   }
 
   func testResolutionStepBudgetCutsRepositoryLayerWithoutFallingBackToUserPlugin() throws {

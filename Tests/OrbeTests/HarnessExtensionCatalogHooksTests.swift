@@ -18,13 +18,13 @@ final class HarnessExtensionCatalogHooksTests: OrbeTestCase {
       #"{"hooks": {"SessionStart": [{"command": "bin/start", "args": ["${PLUGIN_ROOT}/a", "x"]}]}}"#
     )
     try Fixture.hooks(in: orbe, #"{"hooks": {"SessionStart": [{"command": "/usr/bin/true"}]}}"#)
-    let zeta = Fixture.registeredFolder("zeta", for: home)
-    try Fixture.write("{}", to: zeta.appendingPathComponent(".claude-plugin/plugin.json"))
-    try Fixture.hooks(in: zeta, #"{"hooks": {"SessionStart": [{"command": "zeta-hook"}]}}"#)
-    let alpha = orbe.appendingPathComponent("plugins/alpha")
-    try Fixture.executable(at: alpha.appendingPathComponent("run"))
+    let alpha = Fixture.registeredFolder("alpha", for: home)
+    try Fixture.write("{}", to: alpha.appendingPathComponent(".claude-plugin/plugin.json"))
+    try Fixture.hooks(in: alpha, #"{"hooks": {"SessionStart": [{"command": "alpha-hook"}]}}"#)
+    let zeta = orbe.appendingPathComponent("plugins/zeta")
+    try Fixture.executable(at: zeta.appendingPathComponent("run"))
     try Fixture.hooks(
-      in: alpha,
+      in: zeta,
       #"{"hooks": {"SessionStart": [{"command": "${PLUGIN_ROOT}/run"}], "Stop": [{"command": "s"}]}}"#
     )
 
@@ -32,19 +32,19 @@ final class HarnessExtensionCatalogHooksTests: OrbeTestCase {
       userRoot: home, repository: repo, policy: Fixture.policy(trusted: true))
 
     let homePath = Fixture.canonicalPath(home)
-    let alphaPath = Fixture.canonicalPath(alpha)
+    let zetaPath = Fixture.canonicalPath(zeta)
     XCTAssertEqual(
       trusted.runtime.hooks(for: .sessionStart).map(\.command),
       [
         .packageRelative(resolvedPath: homePath + "/bin/start", raw: "bin/start"),
         .absolutePath("/usr/bin/true"),
-        .packageRelative(resolvedPath: alphaPath + "/run", raw: "${PLUGIN_ROOT}/run"),
-        .bareCommand("zeta-hook"),
+        .bareCommand("alpha-hook"),
+        .packageRelative(resolvedPath: zetaPath + "/run", raw: "${PLUGIN_ROOT}/run"),
       ], "ユーザー層の単発 → リポジトリ層の単発 → プラグイン名の昇順")
     let first = try XCTUnwrap(trusted.runtime.hooks(for: .sessionStart).first)
     XCTAssertEqual(first.args, [homePath + "/a", "x"])
     XCTAssertEqual(first.pluginRootPath, homePath)
-    XCTAssertEqual(trusted.runtime.hooks(for: .stop).map(\.plugin), ["alpha"])
+    XCTAssertEqual(trusted.runtime.hooks(for: .stop).map(\.plugin), ["zeta"])
 
     let untrusted = loadExtensionCatalog(
       userRoot: home, repository: repo, policy: Fixture.policy(trusted: false))
@@ -52,14 +52,14 @@ final class HarnessExtensionCatalogHooksTests: OrbeTestCase {
       untrusted.runtime.hooks(for: .sessionStart).map(\.command),
       [
         .packageRelative(resolvedPath: homePath + "/bin/start", raw: "bin/start"),
-        .bareCommand("zeta-hook"),
+        .bareCommand("alpha-hook"),
       ], "未信頼リポジトリの単発・プラグインは実行しない")
     XCTAssertEqual(untrusted.full.repositoryStandalone?.hooks.map(\.isActive), [false])
 
     let disabled = loadExtensionCatalog(
-      userRoot: home, repository: repo, policy: Fixture.policy(trusted: true, disabled: ["zeta"]))
-    XCTAssertFalse(disabled.runtime.hooks.contains { $0.plugin == "zeta" })
-    XCTAssertEqual(disabled.plugin("zeta", .user)?.hookEntries.map(\.isActive), [false])
+      userRoot: home, repository: repo, policy: Fixture.policy(trusted: true, disabled: ["alpha"]))
+    XCTAssertFalse(disabled.runtime.hooks.contains { $0.plugin == "alpha" })
+    XCTAssertEqual(disabled.plugin("alpha", .user)?.hookEntries.map(\.isActive), [false])
   }
 
   func testInvalidHandlersAreIsolatedFromValidOnes() throws {
@@ -232,9 +232,15 @@ final class HarnessExtensionCatalogHooksTests: OrbeTestCase {
     XCTAssertTrue(check(Fixture.policy(trusted: true)))
 
     try FileManager.default.removeItem(at: orbe.appendingPathComponent("hooks.json"))
-    try Fixture.hooks(in: Fixture.registeredFolder("kit", for: home), "{}")
-    XCTAssertFalse(
-      check(Fixture.policy(trusted: true, disabled: ["kit"], registeredFor: home)), "無効なプラグインは見ない")
-    XCTAssertTrue(check(Fixture.policy(trusted: true, registeredFor: home)))
+    for kit in [
+      Fixture.registeredFolder("kit", for: home), orbe.appendingPathComponent("plugins/kit"),
+    ] {
+      try Fixture.hooks(in: kit, "{}")
+      XCTAssertFalse(
+        check(Fixture.policy(trusted: true, disabled: ["kit"], registeredFor: home)),
+        "無効なプラグインは見ない: \(kit.path)")
+      XCTAssertTrue(check(Fixture.policy(trusted: true, registeredFor: home)), kit.path)
+      try FileManager.default.removeItem(at: kit)
+    }
   }
 }

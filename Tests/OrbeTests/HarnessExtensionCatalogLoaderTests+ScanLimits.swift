@@ -17,10 +17,10 @@ extension HarnessExtensionCatalogLoaderTests {
         at: repo.appendingPathComponent(".orbe/plugins/\(name)"),
         withIntermediateDirectories: true)
     }
-    for name in names.dropFirst() { try addPlugin(name) }
+    for name in names.dropFirst() + [".git"] { try addPlugin(name) }
     let atLimit = loadExtensionCatalog(
       userRoot: home, repository: repo, policy: Fixture.policy(trusted: true))
-    XCTAssertFalse(atLimit.runtime.repositoryRuntimeIncomplete, "512 件ちょうどは打ち切らない")
+    XCTAssertFalse(atLimit.runtime.repositoryRuntimeIncomplete, "512 件ちょうどは打ち切らず、ドットで始まるフォルダは数えない")
 
     try addPlugin(names[0])
     let catalog = loadExtensionCatalog(
