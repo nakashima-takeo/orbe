@@ -14,6 +14,7 @@ struct HarnessMarkdownInlineTextView: View {
   @Environment(\.harnessLinkHover) private var linkHoverController
   @Environment(\.harnessTextMetrics) private var textMetrics
   @Environment(\.harnessFileLinks) private var fileLinks
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     let runs = caret == nil ? runs : Self.withoutGrowingPath(runs)
@@ -64,7 +65,6 @@ struct HarnessMarkdownInlineTextView: View {
       }
     } else {
       let endsWithCodeChip = segments.last?.chipId != nil
-      let hasLinks = segments.contains { $0.link != nil && $0.linkId != nil }
       let bleed = Self.computeBleed(
         baseFont: font,
         targetLineHeight: targetLineHeight,
@@ -84,24 +84,38 @@ struct HarnessMarkdownInlineTextView: View {
         showsCaret: caret != nil,
         endsWithCodeChip: endsWithCodeChip
       )
-      if let caret {
-        HarnessStreamingCaretTimeline(caret: caret) { visible in
-          textView(config: config, hasLinks: hasLinks, isCaretVisible: visible)
-        }
-      } else {
-        textView(config: config, hasLinks: hasLinks, isCaretVisible: false)
+      let schedule = CaretSchedule(caret: caret, reduceMotion: reduceMotion)
+      TimelineView(schedule) { timeline in
+        textView(config: config, isCaretVisible: schedule.isVisible(at: timeline.date))
       }
     }
   }
 
+  struct CaretSchedule: TimelineSchedule {
+    let caret: HarnessStreamingCaret?
+    let reduceMotion: Bool
+
+    private var blinks: Bool { caret?.isStatic == false && !reduceMotion }
+
+    func isVisible(at date: Date) -> Bool {
+      caret != nil && (!blinks || HarnessStreamingCaretClock.isVisible(at: date))
+    }
+
+    func entries(from startDate: Date, mode: Mode) -> AnySequence<Date> {
+      guard blinks else { return AnySequence(CollectionOfOne(startDate)) }
+      let schedule = PeriodicTimelineSchedule(
+        from: HarnessStreamingCaretClock.epoch, by: HarnessStreamingCaretClock.halfPeriod)
+      return AnySequence(schedule.entries(from: startDate, mode: mode))
+    }
+  }
+
   private func textView(
-    config: HarnessSelectableTextView.ContentConfiguration, hasLinks: Bool, isCaretVisible: Bool
+    config: HarnessSelectableTextView.ContentConfiguration, isCaretVisible: Bool
   ) -> some View {
     HarnessBleedLayout(bleed: config.bleed) {
       HarnessSearchHighlightReader { highlight in
         HarnessInlineTextRepresentable(
           config: config,
-          hasLinks: hasLinks,
           isCaretVisible: isCaretVisible,
           searchHighlight: highlight,
           linkHoverController: linkHoverController,
@@ -247,7 +261,6 @@ struct HarnessMarkdownInlineTextView: View {
 
 private struct HarnessInlineTextRepresentable: NSViewRepresentable {
   let config: HarnessSelectableTextView.ContentConfiguration
-  let hasLinks: Bool
   let isCaretVisible: Bool
   let searchHighlight: HarnessSearchHighlight?
   let linkHoverController: HarnessLinkHoverController?
@@ -260,25 +273,20 @@ private struct HarnessInlineTextRepresentable: NSViewRepresentable {
     view.fileLinks = fileLinks
     view.applyContentIfNeeded(config)
     view.applyStreamContext(from: context.environment, searchHighlight: searchHighlight)
-    view.setHasLinks(hasLinks)
     view.setCaretVisible(isCaretVisible)
     return view
   }
 
   func updateNSView(_ nsView: HarnessInlineLinkTextView, context: Context) {
     if nsView.linkHoverController !== linkHoverController {
+      nsView.cancelPendingLinkInteraction()
       nsView.linkHoverController?.clearHover(owner: nsView)
       nsView.linkHoverController = linkHoverController
     }
     nsView.applyMenuContext(from: context.environment)
     nsView.fileLinks = fileLinks
-    let changed = nsView.applyContentIfNeeded(config)
+    nsView.applyContentIfNeeded(config)
     nsView.applyStreamContext(from: context.environment, searchHighlight: searchHighlight)
-    nsView.setHasLinks(hasLinks)
-    if changed {
-      nsView.cancelPendingLinkInteraction()
-      nsView.linkHoverController?.clearHover(owner: nsView)
-    }
     nsView.setCaretVisible(isCaretVisible)
   }
 

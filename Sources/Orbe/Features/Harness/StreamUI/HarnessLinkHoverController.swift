@@ -15,6 +15,7 @@ extension EnvironmentValues {
 @MainActor
 final class HarnessLinkHoverController {
   private(set) weak var activeOwner: HarnessInlineLinkTextView?
+  private weak var pressedOwner: HarnessInlineLinkTextView?
   private(set) var activeLink: HarnessInlineLinkPayload?
   private(set) var isSlashPopupVisible = false
 
@@ -43,6 +44,19 @@ final class HarnessLinkHoverController {
     if visible {
       clearAll()
     }
+  }
+
+  func beginPress(owner: HarnessInlineLinkTextView) {
+    cancelPendingPress()
+    pressedOwner = owner
+  }
+
+  func endPress(owner: HarnessInlineLinkTextView) {
+    if pressedOwner === owner { pressedOwner = nil }
+  }
+
+  func cancelPendingPress() {
+    pressedOwner?.cancelPendingLinkInteraction()
   }
 
   @discardableResult
