@@ -11,6 +11,7 @@ let package = Package(
     .executable(name: "Orbe", targets: ["orbe-app"])
   ],
   dependencies: [
+    .package(path: "Packages/OrbeRemoteWire"),
     .package(url: "https://github.com/swiftlang/swift-cmark.git", from: "0.8.0"),
     .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.11.1"),
     .package(url: "https://github.com/tree-sitter/tree-sitter", exact: "0.26.11"),
@@ -79,10 +80,6 @@ let package = Package(
       swiftSettings: [.swiftLanguageMode(.v6)]
     ),
     .target(
-      name: "OrbeRemoteWire",
-      swiftSettings: [.swiftLanguageMode(.v6)]
-    ),
-    .target(
       name: "OrbeHostPosix"
     ),
     .target(
@@ -132,7 +129,7 @@ let package = Package(
         "OrbeProcess",
         "OrbeTerminalCore",
         "OrbeTerminalWire",
-        "OrbeRemoteWire",
+        .product(name: "OrbeRemoteWire", package: "OrbeRemoteWire"),
         .product(name: "cmark-gfm", package: "swift-cmark"),
         .product(name: "cmark-gfm-extensions", package: "swift-cmark"),
         .product(name: "Sparkle", package: "Sparkle"),
@@ -200,22 +197,6 @@ let package = Package(
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
     .target(
-      name: "DesignTokensCatalogCore",
-      path: "Tools/DesignTokensCatalogCore",
-      swiftSettings: [.swiftLanguageMode(.v6)]
-    ),
-    .executableTarget(
-      name: "DesignTokensCatalogGenerator",
-      dependencies: ["DesignTokensCatalogCore"],
-      path: "Tools/DesignTokensCatalogGenerator",
-      swiftSettings: [.swiftLanguageMode(.v6)]
-    ),
-    .plugin(
-      name: "DesignTokensCatalogPlugin",
-      capability: .buildTool(),
-      dependencies: ["DesignTokensCatalogGenerator"]
-    ),
-    .target(
       name: "OrbeTestSupport",
       path: "Tests/OrbeTestSupport",
       swiftSettings: [.swiftLanguageMode(.v5)]
@@ -266,11 +247,11 @@ let package = Package(
       dependencies: [
         "Orbe", "OrbeEditorCore", "OrbeEditorEngine", "OrbeTerminalCore", "OrbeTerminalHost",
         "OrbeTerminalWire", "OrbeTestSupport", "orbe-fake-acp", "GhosttyVt",
-        "DesignTokensCatalogCore", "OrbeControlClient", "OrbeRemoteWire",
+        "OrbeControlClient",
+        .product(name: "OrbeRemoteWire", package: "OrbeRemoteWire"),
       ],
       resources: [.copy("Fixtures")],
-      swiftSettings: [.swiftLanguageMode(.v5)],
-      plugins: [.plugin(name: "DesignTokensCatalogPlugin")]
+      swiftSettings: [.swiftLanguageMode(.v5)]
     ),
     .testTarget(
       name: "OrbeReportTests",

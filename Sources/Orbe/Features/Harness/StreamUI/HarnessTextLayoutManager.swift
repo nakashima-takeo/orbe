@@ -4,17 +4,34 @@ enum HarnessInlineLinkTarget: Sendable, Equatable {
   case web(URL)
   case file(path: String, position: HarnessFileOpenRequest.Position?)
 
-  var previewURL: String {
+  private var baseURL: URL {
     switch self {
-    case .web(let url): return url.absoluteString
-    case .file(let path, let position):
-      let url = URL(filePath: path, directoryHint: .notDirectory).absoluteString
-      switch position {
-      case .pointed(.file(let lines)): return "\(url)#\(lines.fragment)"
-      case .heading(let heading): return "\(url)#\(heading.removingPercentEncoding ?? heading)"
-      case .pointed(.diff), .suggested, nil: return url
-      }
+    case .web(let url): url
+    case .file(let path, _): URL(filePath: path, directoryHint: .notDirectory)
     }
+  }
+
+  private var fileFragment: String? {
+    guard case .file(_, let position) = self else { return nil }
+    return switch position {
+    case .pointed(.file(let lines)): lines.fragment
+    case .heading(let heading): heading.removingPercentEncoding ?? heading
+    case .pointed(.diff), .suggested, nil: nil
+    }
+  }
+
+  var previewURL: String {
+    let url = baseURL.absoluteString
+    guard let fileFragment else { return url }
+    return "\(url)#\(fileFragment)"
+  }
+
+  var accessibilityURL: URL {
+    let url = baseURL
+    guard let fileFragment, var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+    else { return url }
+    components.fragment = fileFragment
+    return components.url ?? url
   }
 }
 

@@ -74,6 +74,22 @@ extension HarnessConversationStoreTests {
       prompt: nil, response: "済み", in: store)
   }
 
+  func testAPromptSentIntoARunningTurnIsTheLastPrompt() throws {
+    let store = openStore()
+    defer { store.close() }
+    let steered = [
+      delivered((.human, "前")), .message(text: "前の答え"), completed,
+      delivered((.human, "始め")), .message(text: "途中"), delivered((.human, "割り込み")),
+    ]
+
+    try check(
+      "割り込みの後に答えて完了した", steered + [.message(text: "答え"), completed],
+      prompt: "割り込み", response: "答え", answers: true, in: store)
+    try check(
+      "割り込んだターンが動いている", steered + [.message(text: "続き")],
+      prompt: "割り込み", response: "前の答え", in: store)
+  }
+
   func testAConversationThatHasNotSpokenHasNoExchange() throws {
     let store = openStore()
 

@@ -67,6 +67,7 @@ extension WindowController {
     actions.onOpenSessionsPalette = opening { $0.showHarnessSessionsPalette(for: $1) }
     actions.onOpenUsagePopover = opening { $0.showHarnessUsagePopover(for: $1) }
     actions.onOpenStashPopover = opening { $0.showHarnessStashPopover(for: $1) }
+    actions.onOpenQueuePopover = opening { $0.showHarnessQueuePopover(for: $1) }
   }
 
   private func bindFreshDraftActions(to actions: inout HarnessStreamActions, for tab: WorkspaceTab)

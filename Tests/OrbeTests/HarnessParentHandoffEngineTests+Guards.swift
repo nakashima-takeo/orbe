@@ -44,7 +44,7 @@ extension HarnessParentHandoffEngineTests {
     XCTAssertTrue(rejections.allSatisfy { $0 != nil }, "切替中の別操作はすべて拒否する")
     XCTAssertEqual(rejections.last, HarnessParentHandoffBlocker.switching.message)
     hub.submitHuman("!say 待機した入力")
-    XCTAssertEqual(hub.queuedHumanInputs, ["!say 待機した入力"], "切替中は親ターンを開始しない")
+    XCTAssertEqual(hub.queuedHumanInputs.map(\.shown), ["!say 待機した入力"], "切替中は親ターンを開始しない")
 
     let recovered = hub.interrupt()
     XCTAssertEqual(recovered.map(\.shown), ["!say 待機した入力"])

@@ -44,30 +44,19 @@ extension AgentReport {
 
   func validated(of command: String, receivedAt: Date) -> AgentReport? {
     guard Self.states.contains(state) else { return nil }
+    let decides = AgentCatalog.profile(command)?.programStatus.decides
+    // hook では分からないことだけを通知が決める CLI に turn を残すと、hook の報告が状態を動かせなくなる。
     return AgentReport(
       state: state, message: message?.validated,
       stateChangedAt: Self.time(stateChangedAt, receivedAt: receivedAt),
-      notified: validatedNotified(of: command, receivedAt: receivedAt),
-      ending: validatedEnding(of: command))
+      turn: decides == .state ? turn?.validated(receivedAt: receivedAt) : nil,
+      heldEnd: decides == .hookGaps ? validatedHeldEnd : nil)
   }
 
-  private func validatedEnding(of command: String) -> Ending? {
-    guard isRunning, AgentCatalog.profile(command)?.programStatus.decides == .hookGaps,
-      case .reported(let message)? = ending
-    else { return nil }
-    return .reported(message?.validated)
-  }
-
-  private func validatedNotified(of command: String, receivedAt: Date) -> Notified {
-    switch notified {
-    case .nothing: return .nothing
-    case .wait: return state == "waiting" ? .wait : .nothing
-    case .waitEnded(let end): return .waitEnded(at: Self.time(end, receivedAt: receivedAt))
-    case .state(let turn):
-      // hook では分からないことだけを通知が決める CLI に残すと、hook の報告が状態を動かせなくなる。
-      guard AgentCatalog.profile(command)?.programStatus.decides == .state else { return .nothing }
-      return .state(turn.validated(receivedAt: receivedAt))
-    }
+  private var validatedHeldEnd: HeldEnd? {
+    guard isRunning, var end = heldEnd else { return nil }
+    end.message = end.message?.validated
+    return end
   }
 
   // 範囲を外れた時刻は、経過時間の計算を溢れさせ、読み返せない行を寿命ログに残す。

@@ -121,7 +121,7 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertTrue(Probe.handoffs(hub).isEmpty)
     XCTAssertEqual(hub.rootSession.kind, .codex)
     XCTAssertTrue(Probe.isWaitingRecovery(hub))
-    XCTAssertEqual(hub.queuedHumanInputs, ["!say 待機"], "受信箱を変えない")
+    XCTAssertEqual(hub.queuedHumanInputs.map(\.shown), ["!say 待機"], "受信箱を変えない")
     XCTAssertEqual(try store.loadConversation(id: hub.conversationId), savedBefore)
 
     let pools = try XCTUnwrap(world.quotas[.claude]?.pools)
@@ -221,7 +221,7 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertEqual(claudeLaunchCount, 2)
     XCTAssertTrue(Probe.handoffs(hub).isEmpty)
     XCTAssertEqual(hub.rootSession.kind, .codex)
-    XCTAssertEqual(hub.queuedHumanInputs, ["!say 待機"])
+    XCTAssertEqual(hub.queuedHumanInputs.map(\.shown), ["!say 待機"])
     XCTAssertEqual(hub.modelChoice(forSession: "s2"), claudeDefaultChoice("Sonnet 4.6"))
 
     claudeDescription = "Haiku 4.5"

@@ -22,7 +22,8 @@ extension ControlServer {
   static let deviceOnlyVerbs = ["unregister": DeviceVerb(handler: unregister)]
 
   static let verbsOpenToDevices = verbs.filter {
-    ["list_workspaces", "list_tabs", "get_tab_text", "watch_state"].contains($0.key)
+    ["list_workspaces", "list_tabs", "get_tab_text", "read_conversation", "watch_state"]
+      .contains($0.key)
   }
 
   static var deviceVerbNames: [String] {
