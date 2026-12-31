@@ -45,6 +45,9 @@ final class AttentionPaletteTests: OrbeTestCase {
     XCTAssertEqual(model.render.inputModality, .pointer, "裏の差し替えで .keyboard へ戻さない")
     model.render.hoverSelect(0)
     XCTAssertEqual(model.render.selected, 0, "ホバー追従が生きたまま")
+
+    model.setRows([row(1, at: -10), row(2, at: -20)])
+    XCTAssertEqual(model.render.inputModality, .pointer, "選んだ行が消えても .keyboard へ戻さない")
   }
 
   private static let workspace = UUID()
@@ -126,8 +129,10 @@ final class AttentionPaletteTests: OrbeTestCase {
     model.setRows([row(1, at: -10)])
     XCTAssertEqual(model.render.selected, 0, "ジョブの行へは移らない")
 
+    model.render.inputModality = .pointer
     model.setRows([])
     XCTAssertEqual(model.render.selected, model.render.pinnedRowIndex)
+    XCTAssertEqual(model.render.inputModality, .pointer)
   }
 
   func testTheJobsOpenAndCloseInPlace() {

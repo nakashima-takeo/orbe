@@ -59,7 +59,7 @@ import SwiftUI
         let jobs = readJobs()
         jobSummary = JobSummary(jobs.map(\.state))
         screen = jobs.isEmpty ? .attention : .jobs(jobs)
-        if jobs.isEmpty { render.place(0) }
+        if jobs.isEmpty { render.restoreSelection(0) }
       } else {
         jobSummary = readJobSummary()
       }
@@ -118,13 +118,13 @@ import SwiftUI
     let previous = anchor
     change()
     rebuild()
-    if let index = previous.flatMap(index(of:)) {
-      render.restoreSelection(index)
-    } else {
-      render.place(min(render.selected, (render.pinnedRowIndex ?? render.rows.count) - 1))
-      render.clampSelection()
-    }
+    render.restoreSelection(previous.flatMap(index(of:)) ?? nearestIndex)
     updateHint()
+  }
+
+  private var nearestIndex: Int {
+    let index = min(render.selected, (render.pinnedRowIndex ?? render.rows.count) - 1)
+    return render.rows[index].enabled ? index : render.firstEnabledRowIndex ?? index
   }
 
   private func rebuild() {
