@@ -3,11 +3,16 @@ import SwiftUI
 struct QuestionsView: View {
   let request: RequestRef
   let content: RequestContent
+  let questions: [Question]
   let choices: [Choice]
-  @State var draft: QuestionDraft
 
   @Environment(AppState.self) private var state
   @State private var choiceHasFailed = false
+
+  private var draft: QuestionDraft {
+    get { state[draft: request, questions] }
+    nonmutating set { state[draft: request, questions] = newValue }
+  }
 
   var body: some View {
     tabs
@@ -15,7 +20,8 @@ struct QuestionsView: View {
       ScreenBody(top: 16, side: 20, bottom: 20) {
         VStack(alignment: .leading, spacing: 16) {
           QuestionText(text: draft.current.body)
-          QuestionOptions(draft: $draft).padding(.horizontal, -8)
+          QuestionOptions(draft: Bindable(state)[draft: request, questions])
+            .padding(.horizontal, -8)
         }
       }
       .onGeometryChange(for: CGFloat.self) {

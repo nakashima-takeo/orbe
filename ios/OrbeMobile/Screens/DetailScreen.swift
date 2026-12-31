@@ -2,14 +2,13 @@ import SwiftUI
 
 struct DetailScreen: View {
   let subject: Subject
-  let draft: QuestionDraft?
 
   @Environment(AppState.self) private var state
   @State private var shown: Detail?
 
   private var isOpen: Bool {
     state.path.contains { route in
-      if case .detail(let opened, _) = route { opened == subject } else { false }
+      if case .detail(let opened) = route { opened == subject } else { false }
     }
   }
 
@@ -21,7 +20,7 @@ struct DetailScreen: View {
         ScreenHeader(detail.header)
         switch detail.body {
         case .request(let request, let content):
-          RequestView(request: request, content: content, draft: draft).id(request)
+          RequestView(request: request, content: content).id(request)
         case .content(let content, let footer):
           DetailContentView(content: content, footer: footer)
         }
@@ -36,14 +35,11 @@ struct DetailScreen: View {
 private struct RequestView: View {
   let request: RequestRef
   let content: RequestContent
-  let draft: QuestionDraft?
 
   var body: some View {
     switch content {
     case .questions(let questions, let choices):
-      QuestionsView(
-        request: request, content: content, choices: choices,
-        draft: draft ?? QuestionDraft(questions))
+      QuestionsView(request: request, content: content, questions: questions, choices: choices)
     case .permission(let permission):
       ScreenBody(top: 14, side: 20, bottom: 20) { PermissionView(permission: permission) }
       ChoicesFooter(request: request, content: content, choices: permission.choices)

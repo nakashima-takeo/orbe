@@ -6,7 +6,7 @@ enum RootTab: Equatable {
 }
 
 enum Route: Hashable {
-  case detail(Subject, draft: QuestionDraft? = nil)
+  case detail(Subject)
   case newConversation(WorkspaceRef)
   case settings(opening: Mac.ID? = nil)
   case addMac
@@ -22,10 +22,16 @@ enum Route: Hashable {
     didSet { didMove(from: oldValue) }
   }
 
+  private var drafts: [RequestRef: QuestionDraft] = [:]
   private var selectedMacID: Mac.ID?
   private var noticeTimer: Task<Void, Never>?
 
   init(macs: SampleMacs) { self.macs = macs }
+
+  subscript(draft request: RequestRef, questions: [Question]) -> QuestionDraft {
+    get { drafts[request] ?? QuestionDraft(questions) }
+    set { drafts[request] = newValue }
+  }
 
   var selectedMac: Mac? {
     selectedMacID.flatMap { macs.all[$0] } ?? macs.all.first
@@ -101,7 +107,16 @@ enum Route: Hashable {
     guard path != old else { return }
     query = ""
     notice = nil
-    for case .detail(.tab(let tab), _) in old.dropFirst(path.count) { macs.markRead(tab) }
+    for case .detail(.tab(let tab)) in old.dropFirst(path.count) { macs.markRead(tab) }
+    if path.count > old.count { tidyDrafts() }
+  }
+
+  // 一覧へ戻るアニメーションの間も、閉じる画面が答えを表示しているので、次に画面を開く時に行う。
+  private func tidyDrafts() {
+    for (request, var draft) in drafts {
+      draft.move(to: 0)
+      drafts[request] = macs.all.hasEnded(request) ? nil : draft
+    }
   }
 
   private func flash(_ text: String) {

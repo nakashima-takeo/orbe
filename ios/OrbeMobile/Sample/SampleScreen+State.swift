@@ -13,10 +13,11 @@ extension SampleScreen {
     case .job: state.path = [.detail(.request(SampleData.jobRequest))]
     case .mac: state.path = [.detail(.tab(SampleData.cellTab))]
     case .fail:
+      state.path = [.detail(.tab(SampleData.gatewayTab))]
       var draft = QuestionDraft(SampleTexts.cleanupQuestions)
       draft.move(to: 1)
       state.submit(&draft, to: SampleData.gatewayRequest)
-      state.path = [.detail(.tab(SampleData.gatewayTab), draft: draft)]
+      state[draft: SampleData.gatewayRequest, SampleTexts.cleanupQuestions] = draft
     case .spaces: state.show(.workspaces)
     case .rate:
       state.show(.workspaces)

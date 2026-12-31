@@ -314,7 +314,7 @@ import Testing
     screen: SampleScreen
   ) {
     let state = screen.makeState()
-    for case .detail(let subject, _) in state.path {
+    for case .detail(let subject) in state.path {
       #expect(Detail(subject, in: state.macs) != nil)
     }
     let isRoot = [.list, .offline, .spaces].contains(screen)

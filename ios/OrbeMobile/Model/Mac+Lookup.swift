@@ -20,6 +20,12 @@ extension [Mac] {
   subscript(id: Mac.ID) -> Mac? { first { $0.id == id } }
 
   func label(for mac: Mac) -> String? { count > 1 ? mac.name : nil }
+
+  func hasEnded(_ request: RequestRef) -> Bool {
+    guard let mac = self[request.mac] else { return true }
+    guard let contents = mac.contents else { return false }
+    return !contents.requests.contains { $0.id == request.id }
+  }
 }
 
 extension Mac.Contents {

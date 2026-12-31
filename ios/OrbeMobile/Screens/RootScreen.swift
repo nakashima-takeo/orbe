@@ -19,7 +19,7 @@ struct RootScreen: View {
 
   @ViewBuilder private func destination(_ route: Route) -> some View {
     switch route {
-    case .detail(let subject, let draft): DetailScreen(subject: subject, draft: draft)
+    case .detail(let subject): DetailScreen(subject: subject)
     case .newConversation(let workspace): NewConversationScreen(workspace: workspace)
     case .settings(let mac): SettingsScreen(opening: mac)
     case .addMac: AddMacScreen()
