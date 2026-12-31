@@ -353,9 +353,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 extension AppDelegate {
   @MainActor
   private func openToDevices() {
-    windowController.remoteAccess = RemoteAccess.forThisMac()
-    guard let access = windowController.remoteAccess, let keys = PushKeyStore.forThisMac()
-    else { return }
+    guard let access = RemoteAccess.forThisMac(), let keys = PushKeyStore.forThisMac() else {
+      return
+    }
+    windowController.remoteAccess = access
+    windowController.pushKeys = keys
     pushSender = PushSender(session: windowController.session, access: access, keys: keys)
   }
 

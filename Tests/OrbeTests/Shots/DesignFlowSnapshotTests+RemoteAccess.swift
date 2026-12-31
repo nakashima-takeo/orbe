@@ -8,10 +8,15 @@ extension DesignFlowSnapshotTests {
   func testSettingsPaletteRemoteAccess() throws {
     let mac = RemoteMac()
     defer { mac.stop() }
+    let keys = PushKeyStore(directory: TestScratch.caseDir)
+    var chosen = TestScratch.caseDir.appendingPathComponent("key.p8")
     let settings = SettingsPaletteModel(
       values: ScopedSettingsValues(global: SettingsLayer()), fontNames: [], agents: ["claude"],
       localization: LocalizationStore(language: .ja),
-      update: UpdateState(currentVersion: "0.9.0"), remoteAccess: mac.access)
+      update: UpdateState(currentVersion: "0.9.0"),
+      remoteAccess: RemoteAccessSettings(
+        access: mac.access, pushKeys: keys, chooseKeyFile: { chosen }))
+    let keyFile = try PushKeyTests.keyFile()
     let stage = NSSize(width: 640, height: 640)
     let select: (Int) -> Void = { index in
       settings.render.selected = index
@@ -43,6 +48,16 @@ extension DesignFlowSnapshotTests {
         ("device", { settings.render.onActivate() }),
         ("back", { settings.render.onEscape() }),
         ("disabled", { select(0) }),
+        ("key", { select(2) }),
+        ("key_unknown_id", { settings.render.onActivate() }),
+        (
+          "key_imported",
+          {
+            chosen = keyFile
+            settings.render.onActivate()
+          }
+        ),
+        ("key_in_list", { settings.render.onEscape() }),
       ])
   }
 

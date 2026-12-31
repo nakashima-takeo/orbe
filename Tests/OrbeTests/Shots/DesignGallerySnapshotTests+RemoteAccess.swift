@@ -9,9 +9,13 @@ extension DesignGallerySnapshotTests {
     for language in [Language.ja, .en] {
       let mac = RemoteMac()
       defer { mac.stop() }
+      let keys = PushKeyStore(directory: TestScratch.caseDir)
+      defer { try? keys.delete() }
       let palette = SettingsPaletteModel(
         values: ScopedSettingsValues(global: SettingsLayer()), fontNames: [], agents: [],
-        localization: LocalizationStore(language: language), remoteAccess: mac.access)
+        localization: LocalizationStore(language: language),
+        remoteAccess: RemoteAccessSettings(
+          access: mac.access, pushKeys: keys, chooseKeyFile: { nil }))
       palette.openSubpalette(.remoteAccess)
       palette.render.selected = 1
       palette.render.onActivate()
@@ -19,9 +23,39 @@ extension DesignGallerySnapshotTests {
       for name in ["iPhone", "iPad"] { try add(RemoteDevice(name: name), to: mac) }
       try write(palette, language, height: 360, name: "devices", dir: dir)
       palette.render.onActivate()
-      try write(palette, language, height: 240, name: "device", dir: dir)
+      try write(palette, language, height: 260, name: "device", dir: dir)
+      try writePushStates(of: mac, keys, palette, language, dir: dir)
       palette.settleSubpalette()
     }
+  }
+
+  private func writePushStates(
+    of mac: RemoteMac, _ keys: PushKeyStore, _ palette: SettingsPaletteModel, _ language: Language,
+    dir: URL
+  ) throws {
+    let devices = mac.access.devices.map(\.deviceKey)
+    let sent = RemoteTimestamp(mac.access.date() - 180)
+    for (index, key) in devices.enumerated() {
+      let device = RemoteDevice()
+      try mac.access.registerPush(device.pushDestination("a\(index)"), of: key)
+    }
+    mac.access.updatePush(of: devices[0]) { $0.failure = .init(reason: "Unregistered", at: sent) }
+    mac.access.updatePush(of: devices[0]) { $0.destination = nil }
+    try write(palette, language, height: 260, name: "device_destination_invalid", dir: dir)
+    palette.render.onLeft()
+    palette.render.selected = 2
+    palette.render.onActivate()
+    try write(palette, language, height: 280, name: "key_none", dir: dir)
+    try keys.importKey(from: PushKeyTests.keyFile())
+    mac.access.updatePush(of: devices[1]) {
+      $0.failure = .init(reason: "BadEnvironmentKeyIdInToken", isKeyRejected: true, at: sent)
+    }
+    try write(palette, language, height: 340, name: "key_rejected", dir: dir)
+    palette.render.onLeft()
+    try write(palette, language, height: 360, name: "list_push_failures", dir: dir)
+    palette.render.selected = 5
+    palette.render.onActivate()
+    try write(palette, language, height: 260, name: "device_push_failed", dir: dir)
   }
 
   private func add(_ device: RemoteDevice, to mac: RemoteMac) throws {

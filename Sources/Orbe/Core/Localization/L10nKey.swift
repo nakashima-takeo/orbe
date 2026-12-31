@@ -1362,6 +1362,27 @@ enum L10nKey: String, CaseIterable, Sendable {
   case pushWaiting
   case pushJobWaiting
   case pushDone
+  case settingsPushKey
+  case settingsPushKeyBreadcrumb
+  case settingsPushKeyNone
+  case settingsPushKeyId
+  case settingsPushKeyRejected
+  case settingsPushKeyNote
+  case settingsPushKeyChoose
+  case settingsPushKeyDelete
+  case settingsPushKeyDeleteNote
+  case settingsPushKeyUnknownId
+  case settingsPushKeyUnreadable
+  case settingsPushStatus
+  case settingsPushNoDestination
+  case settingsPushDestinationInvalid
+  case settingsPushLastSent
+  case settingsPushNothingSent
+  case settingsPushFailed
+  case settingsPushReasonInvalidKey
+  case settingsPushReasonOtherEnvironment
+  case settingsPushReasonOtherApp
+  case settingsPushReasonClock
   case conversationStartQuitting
   case conversationStartDetecting
   case conversationStartAgentUnavailable
