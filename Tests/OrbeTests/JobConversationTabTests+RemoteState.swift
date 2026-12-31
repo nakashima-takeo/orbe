@@ -29,6 +29,7 @@ extension JobConversationTabTests {
     XCTAssertTrue(try row().heldByJob)
     XCTAssertFalse(try row().dormant)
     XCTAssertEqual(try row().agentState, "waiting")
+    XCTAssertEqual(try row().acceptsInstruction, false)
     wc.session.select(tab)
 
     try receiver.assertFollows("ジョブが会話を離れる") {
@@ -38,6 +39,7 @@ extension JobConversationTabTests {
     XCTAssertFalse(try row().heldByJob)
     XCTAssertFalse(try row().dormant)
     XCTAssertEqual(try row().agent, "claude")
+    XCTAssertEqual(try row().acceptsInstruction, false)
 
     try receiver.assertFollows("ジョブが会話に戻る") {
       try gate.open()
@@ -51,6 +53,7 @@ extension JobConversationTabTests {
       _ = try tabHub(of: body)
     }
     XCTAssertFalse(try row().heldByJob)
+    XCTAssertEqual(try row().acceptsInstruction, true)
   }
 
   func testATabNotYetWokenIsNotDormantWhileARunUsesItsConversation() throws {
@@ -79,15 +82,18 @@ extension JobConversationTabTests {
     let tab = try XCTUnwrap(opened)
     XCTAssertEqual(receiver.tab(tab.id)?.dormant, false)
     XCTAssertEqual(receiver.tab(tab.id)?.heldByJob, false)
+    XCTAssertEqual(receiver.tab(tab.id)?.acceptsInstruction, false)
 
     try receiver.assertFollows("実行が終わる") {
       try runner.cancel(id)
       try awaitRun(id)
     }
     XCTAssertEqual(receiver.tab(tab.id)?.dormant, true)
+    XCTAssertEqual(receiver.tab(tab.id)?.acceptsInstruction, true)
 
     try receiver.assertFollows("実行をやり直す") { _ = try runner.rerun(id, from: ["wait"]) }
     XCTAssertEqual(receiver.tab(tab.id)?.dormant, false)
+    XCTAssertEqual(receiver.tab(tab.id)?.acceptsInstruction, false)
 
     try gate.open()
     try awaitRun(id)

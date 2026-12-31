@@ -13,7 +13,7 @@ updated: 2026-12-31
 - **`config`（`list`/`get`/`set`/`unset`）**: [設定パレット](../palette/settings.md)同一経路で安定 kebab key を扱う。`--workspace` 省略は書込 global・読取アクティブ実効（全体専用キーへの指定は制御 API が拒否）。map 型は `unset` のみ対応。
 - **`ws`（`list`/`new`/`rename`/`dir`/`switch`/`rm`）**: 位置引数 `<id|current>` で workspace を参照・操作する。
 - **`tab`（`list`/`new`/`close`/`focus`/`text`/`send`/`key`）**: `close`/`text`/`send`/`key` は呼び出し元タブが接続先で特定できる場合のみ `<tab>` 省略可（別インスタンスや外部は明示必須）。`list` の人間向けセルは制御文字を空白化する。`text` は末尾改行なしの生画面出力、`send` は `--text`/`--stdin` 択一かつ非実行（実行は `key` へ分離）。
-- **`agent`（`list`/`spawn`/`resume`/`prompt`）**: 外部 CLI 専用（GUI 同経路 → [launch](../agent/launch.md)、`harness` 対象外）で非前面起動。`prompt` は `<tab>` 必須（`ORBE_TAB` 非フォールバック）で空入力欄へ送り、応答文言のみ stdout へ出す。
+- **`agent`（`list`/`spawn`/`resume`/`prompt`）**: 外部 CLI 専用（GUI 同経路 → [launch](../agent/launch.md)、`harness` 対象外）で非前面起動。`prompt` は `<tab>` 必須（`ORBE_TAB` 非フォールバック）で空入力欄へ送り（シェルのプロンプトに戻ったタブには送らない）、応答文言のみ stdout へ出す。
 - **`session`（`log`/`closed`/`restore`）**: 全 WS 横断の[寿命ログ](../platform/persistence.md)参照と事故群単位の一括復元（`--at`）。
 - **`harness`（`status`/`plugin`/`agent`/`priority`/`trust`）**: `harness_*` と 1:1 対応。`plugin` は有効化・登録（先頭 `/` はローカル・他は GitHub、中断取消）・更新（中断しても継続）・自動更新・解除（ローカル本体と有効設定維持）を持つ。
   - `status`/`plugin list` は `skipped`・`as:<接続名>`・3 段階診断・取得元・直近失敗を示す。`--workspace` と `--dir`（絶対パス必須）は独立 2 軸、信頼は取消のみで人間向け出力の制御・双方向制御文字は空白化する。

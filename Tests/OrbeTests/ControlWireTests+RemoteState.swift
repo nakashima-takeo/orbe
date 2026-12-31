@@ -16,14 +16,14 @@ extension ControlWireTests {
         RemoteState.Tab(
           tabId: entry.key, workspaceId: Self.workspaceRow.id, order: order, title: entry.value,
           kind: "terminal", agent: nil, agentState: nil, stateChangedAt: nil, message: nil,
-          dormant: false, heldByJob: false)
+          dormant: false, heldByJob: false, acceptsInstruction: false)
       }, requests: [])
   }
 
   private func row(_ id: Int, _ title: String, order: Int = 0) -> [String: Any] {
     [
       "tabId": id, "workspaceId": Self.workspace, "order": order, "title": title,
-      "kind": "terminal", "dormant": false, "heldByJob": false,
+      "kind": "terminal", "dormant": false, "heldByJob": false, "acceptsInstruction": false,
     ]
   }
 

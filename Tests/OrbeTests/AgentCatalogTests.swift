@@ -105,6 +105,19 @@ final class AgentCatalogTests: OrbeTestCase {
       "/bin/agy --dangerously-skip-permissions --conversation s-1")
   }
 
+  func testResumeCommandAddsAnInputAtEachCLIsSeat() {
+    for (command, resumed) in [
+      ("claude", "/bin/claude --resume s-1 -- '- 続けて'"),
+      ("codex", "/bin/codex --no-daemon resume s-1 -- '- 続けて'"),
+      ("agy", "/bin/agy --dangerously-skip-permissions --conversation s-1 -i '- 続けて'"),
+    ] {
+      XCTAssertEqual(
+        AgentCatalog.resumeCommand(
+          detected(command, path: "/bin/\(command)"), sessionId: "s-1", firstInput: "- 続けて"),
+        resumed)
+    }
+  }
+
   func testStartCommandAddsTheFirstInputAtEachCLIsSeat() {
     XCTAssertEqual(
       AgentCatalog.startCommand(detected("codex", path: "/bin/codex"), firstInput: "頼み"),

@@ -82,8 +82,8 @@ extension L10n {
       "Orbe is still detecting agents. Try again in a moment."
     ),
     .conversationStartAgentUnavailable: (
-      "選んだエージェントは、この workspace では使えません。",
-      "The selected agent isn’t available in this workspace."
+      "このエージェントは、この workspace では使えません。",
+      "This agent isn’t available in this workspace."
     ),
     .conversationStartTerminalsUnavailable: (
       "端末を開けません。Mac で Orbe の端末の状態を確認してください。",
@@ -98,5 +98,6 @@ extension L10n {
       "The agent quit right after starting."
     ),
     .conversationStartCancelled: ("接続が取り消されました。", "The connection was cancelled."),
+    .conversationStartNotSaved: ("この会話は保存されていません。", "This conversation isn’t saved."),
   ]
 }

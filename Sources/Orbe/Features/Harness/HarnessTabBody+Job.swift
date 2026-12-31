@@ -15,6 +15,7 @@ extension HarnessTabBody {
     batchProjection {
       batchBodyChange {
         resetConnectionLocked()
+        _ = takePendingFirstInput()
         applySavedConversation(saved)
         binding = .awaitingJob(saved)
       }

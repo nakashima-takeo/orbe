@@ -1366,6 +1366,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case conversationStartTabClosed
   case conversationStartAgentExited
   case conversationStartCancelled
+  case conversationStartNotSaved
   case updateToastTitle
   case updateToastAutoApply
   case updateToastManualApply

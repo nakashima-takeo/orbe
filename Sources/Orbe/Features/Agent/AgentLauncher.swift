@@ -166,7 +166,7 @@ final class AgentLauncher {
   }
 
   func resumeSpawn(
-    for session: AgentSession, customCommand: String? = nil
+    for session: AgentSession, customCommand: String? = nil, firstInput: String? = nil
   ) -> (command: String, env: [String: String])? {
     let env = launchEnvironment
     guard let sessionId = session.sessionId else { return nil }
@@ -182,7 +182,9 @@ final class AgentLauncher {
     } else {
       return nil
     }
-    guard let command = AgentCatalog.resumeCommand(agent, sessionId: sessionId) else { return nil }
+    guard
+      let command = AgentCatalog.resumeCommand(agent, sessionId: sessionId, firstInput: firstInput)
+    else { return nil }
     return (command, env)
   }
 
