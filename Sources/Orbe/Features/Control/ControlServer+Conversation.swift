@@ -1,4 +1,5 @@
 import Foundation
+import OrbeRemoteWire
 
 extension ControlServer {
   static func readConversation(_ target: ControlTarget, _ p: ControlParams) throws(ControlError)

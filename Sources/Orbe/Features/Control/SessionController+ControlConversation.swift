@@ -1,4 +1,5 @@
 import Foundation
+import OrbeRemoteWire
 import OrbeTerminalWire
 
 extension SessionController {
@@ -27,16 +28,16 @@ extension SessionController {
 
 extension RemoteConversation {
   fileprivate init(_ exchange: LastExchange, questions: [AgentHookReport.Question]) {
-    prompt = exchange.prompt.map { Prompt(text: $0.text, truncated: $0.truncated) }
-    response = exchange.response.map {
-      Response(
-        text: $0.text, truncated: $0.truncated, answersPrompt: exchange.relation == .answer)
-    }
-    self.questions =
-      questions.isEmpty
-      ? nil
-      : questions.map {
-        Question(question: $0.question, options: $0.options, multiSelect: $0.multiSelect)
-      }
+    self.init(
+      prompt: exchange.prompt.map { Prompt(text: $0.text, truncated: $0.truncated) },
+      response: exchange.response.map {
+        Response(
+          text: $0.text, truncated: $0.truncated, answersPrompt: exchange.relation == .answer)
+      },
+      questions: questions.isEmpty
+        ? nil
+        : questions.map {
+          Question(question: $0.question, options: $0.options, multiSelect: $0.multiSelect)
+        })
   }
 }
