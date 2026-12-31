@@ -55,7 +55,7 @@ find_iphone() {
     | select(.connection.pairingState == "paired" and ($name == "" or .state.name == $name))
     | .hardware.udid')"
   case "$found" in
-    "") echo "ペアリング済みの iPhone ${1:+「$1」 }が見つかりません。iPhone をケーブルで接続し、「このコンピュータを信頼」を選んでください。" >&2 ;;
+    "") echo "ペアリング済みの iPhone ${1:+「$1」 }が見つかりません。iPhone をケーブルで接続して「このコンピュータを信頼」を選び、Xcode の Device Hub でペアリングしてください。" >&2 ;;
     *$'\n'*) echo "iPhone が複数あります。インストールする iPhone の名前を指定してください。" >&2 ;;
     *) echo "$found" && return ;;
   esac
@@ -150,12 +150,20 @@ shots() {
   xcrun simctl status_bar "$device" clear
 }
 
+# 期限は、アプリに入れたプロビジョニングプロファイルが持つ。
+read_expiry() {
+  local time
+  time="$(security cms -D -i "$1/embedded.mobileprovision" | plutil -extract ExpirationDate raw -)"
+  date -r "$(date -j -u -f %Y-%m-%dT%H:%M:%SZ "$time" +%s)" '+%Y年%-m月%-d日'
+}
+
 install_on_iphone() {
+  local app="$BUILD/Build/Products/Release-iphoneos/OrbeMobile.app" expiry
   xcode build -quiet -configuration Release DEVELOPMENT_TEAM="$team" \
     -allowProvisioningUpdates -allowProvisioningDeviceRegistration
-  xcrun devicectl device install app --quiet --device "$device" \
-    "$BUILD/Build/Products/Release-iphoneos/OrbeMobile.app"
-  echo "インストールしました。"
+  xcrun devicectl device install app --quiet --device "$device" "$app"
+  expiry="$(read_expiry "$app")"
+  echo "インストールしました。アプリの期限は${expiry}です。期限が切れたら、もう一度インストールしてください。"
   xcrun devicectl device process launch --quiet --terminate-existing --device "$device" "$BUNDLE_ID"
 }
 
