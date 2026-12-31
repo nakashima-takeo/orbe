@@ -47,7 +47,7 @@ extension OrbeTestCase {
     }
   }
 
-  func accessibilityNodes(in window: NSWindow) throws -> [AXNode] {
+  func accessibilityNodes(in window: NSWindow, includingSubviews: Bool = true) throws -> [AXNode] {
     flush(window)
     let root = try XCTUnwrap(window.contentView)
     var result: [AXNode] = []
@@ -63,7 +63,7 @@ extension OrbeTestCase {
           queue.append(object)
         }
       }
-      if let view = current as? NSView {
+      if includingSubviews, let view = current as? NSView {
         for subview in view.subviews {
           queue.append(subview)
         }

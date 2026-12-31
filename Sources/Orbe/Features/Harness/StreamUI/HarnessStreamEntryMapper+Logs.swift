@@ -326,14 +326,10 @@ extension HarnessStreamEntryMapper {
       summary.hasPrefix("/") ? summary : (summary.isEmpty ? nil : "/\(summary)")
     guard let tag else { return (nil, shown) }
     let trimmed = shown.trimmingCharacters(in: .whitespacesAndNewlines)
-    if trimmed == tag { return (tag, "") }
-    if trimmed.hasPrefix(tag) {
-      let rest = trimmed.dropFirst(tag.count)
-      if let first = rest.first, first.isWhitespace {
-        return (tag, rest.trimmingCharacters(in: .whitespacesAndNewlines))
-      }
+    guard let parts = HarnessStreamItem.splitSkillTurn(trimmed), String(parts.tag) == tag else {
+      return (tag, shown)
     }
-    return (tag, shown)
+    return (tag, String(parts.body))
   }
 
   private static func groupNote(

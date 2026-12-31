@@ -50,6 +50,62 @@ final class HarnessSelectionAndCopyTests: OrbeTestCase {
     XCTAssertEqual(AppPasteboard.current.string(forType: .string), Self.bodyText)
   }
 
+  func testUserTurnCopiesPlainTextAndClearsSelectionOnFocusOrZoomChange() throws {
+    let zoom = HarnessTextZoom()
+    let request = "/review alpha beta ✳ 🚀 https://example.com\nend"
+    let model = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil),
+      sessions: [DesignSceneFixtures.harnessLiveSession("s1", seq: 1, state: .idle)],
+      entriesBySession: [
+        "s1": [
+          .delivered(items: [HarnessDeliveredItem(kind: .skill, summary: "/review", shown: request)]
+          ),
+          .message(text: "回答"),
+        ]
+      ])
+    let window = mount(
+      HarnessSessionStreamView(data: model.makeSessionStreamData(), liveStream: model)
+        .environment(\.harnessTextZoom, zoom),
+      size: NSSize(width: 600, height: 320))
+    let turn = try XCTUnwrap(views(HarnessUserTurnTextView.self, in: window).first)
+    let reply = try XCTUnwrap(views(HarnessInlineLinkTextView.self, in: window).first)
+    XCTAssertTrue(turn.isSelectable)
+    XCTAssertFalse(turn.isEditable)
+    XCTAssertTrue(window.makeFirstResponder(reply))
+    reply.selectAll(nil)
+    XCTAssertEqual(reply.selectedPlainText(), "回答")
+
+    let blank = NSPoint(x: turn.bounds.midX, y: turn.bounds.maxY - 6)
+    XCTAssertNil(turn.menu(for: try rightClick(turn, at: blank)))
+    XCTAssertTrue(window.firstResponder === reply)
+    let word = (request as NSString).range(of: "beta")
+    let menu = try XCTUnwrap(try contextMenu(of: turn, atCharacter: word.location + 1))
+    XCTAssertEqual(menu.items.map(\.title), ["コピー"])
+    XCTAssertFalse(menu.automaticallyInsertsWritingToolsItems)
+    XCTAssertTrue(window.firstResponder === turn)
+    XCTAssertEqual(reply.selectedRange().length, 0)
+    XCTAssertEqual(turn.selectedRange(), word)
+    try perform("コピー", in: menu)
+    XCTAssertEqual(AppPasteboard.current.string(forType: .string), "beta")
+
+    turn.selectAll(nil)
+    XCTAssertEqual(turn.writablePasteboardTypes, [.string])
+    turn.copy(nil)
+    XCTAssertEqual(AppPasteboard.current.string(forType: .string), request)
+    XCTAssertNil(AppPasteboard.current.data(forType: .rtf))
+    XCTAssertTrue(window.makeFirstResponder(reply))
+    XCTAssertEqual(turn.selectedRange().length, 0)
+
+    XCTAssertTrue(window.makeFirstResponder(turn))
+    turn.selectAll(nil)
+    XCTAssertEqual(turn.selectedPlainText(), request)
+    let standard = turn.configuredBaseFont.pointSize
+    zoom.adjust(.increase)
+    flush(window)
+    XCTAssertGreaterThan(turn.configuredBaseFont.pointSize, standard)
+    XCTAssertEqual(turn.selectedRange().length, 0)
+  }
+
   func testDiffTabsKeepSeparatingTextFarFromLineStart() throws {
     let comment = "\t// c"
     let window = mount(

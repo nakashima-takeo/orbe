@@ -259,6 +259,17 @@ struct HarnessStreamItem: Identifiable, Equatable {
   static func userTurnText(skill: String?, text: String) -> String {
     [skill, text.isEmpty ? nil : text].compactMap(\.self).joined(separator: " ")
   }
+
+  static func splitSkillTurn(_ input: String) -> (
+    tag: Substring.UnicodeScalarView, body: Substring.UnicodeScalarView
+  )? {
+    let whitespace = CharacterSet.whitespacesAndNewlines
+    let command = input.unicodeScalars.drop(while: whitespace.contains)
+    guard command.first == "/" else { return nil }
+    let tag = command.prefix { !whitespace.contains($0) }
+    let body = command[tag.endIndex...].drop(while: whitespace.contains)
+    return (tag, body)
+  }
 }
 
 struct HarnessScrollRequest: Equatable {
