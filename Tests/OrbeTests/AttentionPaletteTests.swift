@@ -51,7 +51,7 @@ final class AttentionPaletteTests: PaletteCardWindowTestCase {
     XCTAssertEqual(model.render.inputModality, .pointer, "選んだ行が消えても .keyboard へ戻さない")
   }
 
-  private static let workspace = UUID()
+  private nonisolated static let workspace = UUID()
 
   private func job(
     _ id: String, _ state: JobState = .idle, in workspace: UUID = workspace
