@@ -4,9 +4,9 @@ struct QuestionsView: View {
   let request: RequestRef
   let content: RequestContent
   let questions: [Question]
+  let ending: String?
 
   @Environment(AppState.self) private var state
-  @State private var choiceHasFailed = false
 
   private var draft: QuestionDraft {
     get { state[draft: request, questions] }
@@ -19,9 +19,15 @@ struct QuestionsView: View {
       ScreenBody(top: 16, side: 20, bottom: 20) {
         VStack(alignment: .leading, spacing: 16) {
           QuestionText(text: draft.current.body)
+          if draft.current.allowsMultiple {
+            Text("複数選択できます。")
+              .textStyle(14, line: 21)
+              .foregroundStyle(Palette.textSecondary)
+          }
           QuestionOptions(draft: Bindable(state)[draft: request, questions])
             .id(draft.index)
             .padding(.horizontal, -8)
+            .disabled(ending != nil || state.isSending(.answer(request)))
         }
       }
       .onGeometryChange(for: CGFloat.self) {
@@ -30,17 +36,16 @@ struct QuestionsView: View {
         if new < old { showFreeText(proxy) }
       }
       .onChange(of: draft.freeText) { showFreeText(proxy) }
-      .onChange(of: draft.pick) { showFreeText(proxy) }
+      .onChange(of: draft.isPicked(.freeText)) { showFreeText(proxy) }
       .onChange(of: draft.index) {
-        choiceHasFailed = false
         proxy.scrollTo(QuestionText.id, anchor: .top)
       }
     }
-    footer
+    if let ending { StateFooter(text: ending) } else { footer }
   }
 
   private func showFreeText(_ proxy: ScrollViewProxy) {
-    if draft.pick == .freeText { proxy.scrollTo(QuestionOptions.freeTextID, anchor: .bottom) }
+    if draft.isPicked(.freeText) { proxy.scrollTo(QuestionOptions.freeTextID, anchor: .bottom) }
   }
 
   private var tabs: some View {
@@ -50,7 +55,7 @@ struct QuestionsView: View {
           ForEach(draft.questions.indices, id: \.self) { index in
             let isCurrent = index == draft.index
             Button {
-              draft.move(to: index)
+              state.move(&draft, to: index, for: request)
             } label: {
               UnderlinedTab(title: draft.questions[index].header, isSelected: isCurrent) {
                 if draft.isAnswered(at: index) {
@@ -74,32 +79,29 @@ struct QuestionsView: View {
 
   private var footer: some View {
     ScreenFooter {
-      VStack(spacing: 0) {
-        if draft.hasFailed || choiceHasFailed { FailureLine(text: ChoicesFooter.failure) }
-        HStack(spacing: 8) {
-          ForEach(content.choices) { choice in
-            Button(choice.label) {
-              choiceHasFailed = !state.choose(choice, for: request, content)
-            }
+      OperationFailureLine(operation: .answer(request))
+      HStack(spacing: 8) {
+        ForEach(content.choices) { choice in
+          Button(choice.label) { Task { await state.choose(choice, for: request) } }
             .buttonStyle(ActionButtonStyle(style: .plain))
-          }
-          Spacer()
-          Button(advanceLabel) {
-            if let next = draft.next {
-              draft.move(to: next)
-            } else {
-              state.submit(&draft, to: request)
-            }
-          }
-          .buttonStyle(ActionButtonStyle(style: .primary, minWidth: 150))
-          .disabled(!draft.canAdvance)
         }
+        Spacer()
+        Button(advanceLabel) {
+          if let next = draft.next {
+            state.move(&draft, to: next, for: request)
+          } else {
+            Task { await state.submit(questions, to: request) }
+          }
+        }
+        .buttonStyle(ActionButtonStyle(style: .primary, minWidth: 150))
+        .disabled(!draft.canAdvance)
       }
+      .sending(state.isSending(.answer(request)))
     }
   }
 
   private var advanceLabel: String {
-    if draft.hasFailed { return "再試行" }
+    if draft.next == nil, state.failure(of: .answer(request)) != nil { return "再試行" }
     return draft.isLast ? "回答を送信" : "次へ"
   }
 }
@@ -142,17 +144,17 @@ private struct QuestionOptions: View {
         let option = question.options[index]
         QuestionOptionRow(
           mark: "\(index + 1)", label: option.label, description: option.description,
-          isSelected: draft.pick == .option(option.id)
+          isSelected: draft.isPicked(.option(option.id))
         ) {
-          draft.pick = .option(option.id)
+          draft.pick(.option(option.id))
         }
       }
       if question.allowsFreeText {
-        let isWriting = draft.pick == .freeText
+        let isWriting = draft.isPicked(.freeText)
         QuestionOptionRow(
           mark: "+", label: "その他（自由入力）", description: "", isSelected: isWriting
         ) {
-          draft.pick = .freeText
+          draft.pick(.freeText)
         }
         .onChange(of: isWriting) { hasWritten = true }
         // 入力欄の場所を詰めると、末尾まで動かしていた画面が、選び直した時に動く。

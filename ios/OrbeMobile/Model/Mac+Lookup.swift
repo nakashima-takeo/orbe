@@ -12,14 +12,37 @@ enum Subject: Hashable, Sendable {
   }
 }
 
+struct Outage: Equatable, Sendable {
+  let mac: String
+  let obstacle: Mac.Obstacle
+  let lastConnected: Date?
+}
+
 extension Mac {
   var answerOnMacText: String { "\(name) で回答してください" }
+
+  var outage: Outage? {
+    guard case .unreachable(let obstacle, let date) = link else { return nil }
+    return Outage(mac: name, obstacle: obstacle, lastConnected: date)
+  }
+
+  var listedContents: Contents? { outage == nil ? contents : nil }
+
+  func localTime(_ date: Date) -> Date { date.addingTimeInterval(-clockOffset) }
+}
+
+extension Mac.Tab {
+  var isShell: Bool { kind == .terminal && agent == nil }
+
+  var hasScreen: Bool { kind == .terminal && !isDormant }
 }
 
 extension [Mac] {
   subscript(id: Mac.ID) -> Mac? { first { $0.id == id } }
 
   func label(for mac: Mac) -> String? { count > 1 ? mac.name : nil }
+
+  func tab(_ ref: TabRef) -> Mac.Tab? { self[ref.mac]?.contents?.tab(ref.id) }
 
   func tab(waitingOn request: RequestRef) -> TabRef? {
     let owner = self[request.mac]?.contents?.requests.first { $0.id == request.id }?.owner
@@ -28,9 +51,18 @@ extension [Mac] {
   }
 
   func hasEnded(_ request: RequestRef) -> Bool {
-    guard let mac = self[request.mac] else { return true }
-    guard let contents = mac.contents else { return false }
-    return !contents.requests.contains { $0.id == request.id }
+    isGone(request.mac) { contents in contents.requests.contains { $0.id == request.id } }
+  }
+
+  func hasClosed(_ tab: TabRef) -> Bool { isGone(tab.mac) { $0.tab(tab.id) != nil } }
+
+  func hasRemoved(_ workspace: WorkspaceRef) -> Bool {
+    isGone(workspace.mac) { contents in contents.workspaces.contains { $0.id == workspace.id } }
+  }
+
+  private func isGone(_ mac: Mac.ID, isPresent: (Mac.Contents) -> Bool) -> Bool {
+    guard let mac = self[mac] else { return true }
+    return mac.contents.map { !isPresent($0) } ?? false
   }
 }
 
@@ -38,7 +70,6 @@ extension Mac.Contents {
   struct Origin {
     let workspace: String
     let title: String
-    let tab: Mac.Tab.ID?
   }
 
   func tab(_ id: Mac.Tab.ID) -> Mac.Tab? { tabs.first { $0.id == id } }
@@ -49,10 +80,10 @@ extension Mac.Contents {
 
   func origin(of request: Mac.Request) -> Origin? {
     switch request.owner {
-    case .tab(let id):
-      tab(id).map { Origin(workspace: workspaceName($0.workspaceID), title: $0.title, tab: id) }
+    case .tab(let id), .background(let id, _):
+      tab(id).map { Origin(workspace: workspaceName($0.workspaceID), title: $0.title) }
     case .job(let workspaceID, let name):
-      Origin(workspace: workspaceName(workspaceID), title: name, tab: nil)
+      Origin(workspace: workspaceName(workspaceID), title: name)
     }
   }
 }

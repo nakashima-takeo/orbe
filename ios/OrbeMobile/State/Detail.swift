@@ -6,34 +6,41 @@ struct Detail: Equatable {
     let title: String
     let agent: String?
     let mac: String?
-    let state: Mac.AgentState?
+    var state: Mac.AgentState?
   }
 
   enum Body: Equatable {
     case request(RequestRef, RequestContent)
+    case ended(RequestRef, RequestContent, String)
     case content(Content, Footer?)
   }
 
   enum Content: Equatable {
+    case loading
     case conversation(Conversation, heading: String? = nil)
     case screen(String)
     case permission(Permission)
+    case message(String)
   }
 
   enum Footer: Equatable {
-    case reply(TabRef)
+    case reply(TabRef, isDormant: Bool = false)
     case working
     case answerOnMac(String)
+    case status(String)
   }
 
-  let header: Header
-  let body: Body
+  var header: Header
+  var body: Body
+  var sources: Set<Source> = []
+  var outage: Outage?
 }
 
 extension Detail {
-  @MainActor init?(_ subject: Subject, in macs: SampleMacs) {
-    guard let mac = macs.all[subject.mac], let contents = mac.contents else { return nil }
-    let label = macs.all.label(for: mac)
+  @MainActor init?(_ subject: Subject, in state: AppState) {
+    guard let mac = state.macs.all[subject.mac], let contents = mac.contents else { return nil }
+    let label = state.macs.all.label(for: mac)
+    var reader = DetailReader(state: state, mac: mac, contents: contents)
     switch subject {
     case .tab(let ref):
       guard let tab = contents.tab(ref.id) else { return nil }
@@ -41,15 +48,14 @@ extension Detail {
         .sorted { $0.raisedAt < $1.raisedAt }
       header = Header(
         workspace: contents.workspaceName(tab.workspaceID), title: tab.title,
-        agent: tab.activity?.agent, mac: label,
+        agent: tab.agent, mac: label,
         state: requests.isEmpty ? tab.activity?.state : .waiting)
-      if let request = requests.first(where: \.isAnswerable) ?? requests.first {
-        guard let body = Body(request, on: mac, in: macs) else { return nil }
-        self.body = body
-      } else {
-        guard let content = macs.content(of: ref) else { return nil }
-        body = .content(Content(content, of: tab), Footer(tab, ref))
-      }
+      body =
+        if let request = requests.first(where: \.isAnswerable) ?? requests.first {
+          reader.body(of: request)
+        } else {
+          reader.body(of: tab, ref)
+        }
     case .request(let ref):
       guard let request = contents.requests.first(where: { $0.id == ref.id }),
         let origin = contents.origin(of: request)
@@ -57,56 +63,152 @@ extension Detail {
       header = Header(
         workspace: origin.workspace, title: origin.title, agent: request.agent, mac: label,
         state: .waiting)
-      guard let body = Body(request, on: mac, in: macs) else { return nil }
-      self.body = body
+      body = reader.body(of: request)
     }
+    sources = reader.sources
+    outage = mac.outage
+  }
+
+  @MainActor func followed(by current: Detail?, for subject: Subject, in state: AppState) -> Detail
+  {
+    switch body {
+    case .ended: return self
+    case .request(let request, let content) where state.hasEndedOnMac(request):
+      let mac = state.macs.all[request.mac]?.name ?? "Mac"
+      let text = state.failure(of: .answer(request))?.text(on: mac) ?? "Mac で回答済みです"
+      return ending(with: .ended(request, content, text), header: current?.header)
+    case .request, .content:
+      if let current { return current }
+      guard case .content(let content, _) = body else { return self }
+      let text =
+        switch subject {
+        case .tab: "このタブは閉じられています"
+        case .request: "Mac で回答済みです"
+        }
+      return ending(with: .content(content, .status(text)), header: nil)
+    }
+  }
+
+  private func ending(with body: Body, header: Header?) -> Detail {
+    var detail = self
+    detail.body = body
+    if let header { detail.header = header } else { detail.header.state = nil }
+    detail.sources = []
+    return detail
   }
 }
 
-extension Detail.Body {
-  @MainActor fileprivate init?(_ request: Mac.Request, on mac: Mac, in macs: SampleMacs) {
+@MainActor private struct DetailReader {
+  let state: AppState
+  let mac: Mac
+  let contents: Mac.Contents
+  var sources: Set<Source> = []
+
+  mutating func body(of request: Mac.Request) -> Detail.Body {
     let ref = RequestRef(mac: mac.id, id: request.id)
-    if request.isAnswerable {
-      guard let content = macs.content(of: ref) else { return nil }
-      self = .request(ref, content)
-    } else {
-      self = .content(
-        Detail.Content(request, ref, in: macs), .answerOnMac(mac.answerOnMacText))
+    guard request.isAnswerable else {
+      return .content(content(of: request, ref), .answerOnMac(mac.answerOnMacText))
     }
-  }
-}
-
-extension Detail.Content {
-  fileprivate init(_ content: TabContent, of tab: Mac.Tab) {
-    switch content {
-    case .screen(let text): self = .screen(text)
-    case .conversation(let conversation, _):
-      let isWorking = tab.activity?.state == .working
-      self = .conversation(isWorking ? Conversation(prompt: conversation.prompt) : conversation)
+    switch self.request(ref) {
+    case .loaded(let content): return .request(ref, content.folderFilled(from: request.owner))
+    case .loading: return .content(waiting, nil)
+    case .failed: return .content(Self.unreadable, nil)
     }
   }
 
-  @MainActor fileprivate init(_ request: Mac.Request, _ ref: RequestRef, in macs: SampleMacs) {
-    let tab: TabContent? =
-      if case .tab(let id) = request.owner {
-        macs.content(of: TabRef(mac: ref.mac, id: id))
-      } else { nil }
-    switch (tab, macs.content(of: ref)) {
-    case (.screen(let text), _), (.conversation(_, screen: let text?), _): self = .screen(text)
-    case (.conversation(let conversation, screen: nil), _):
-      self = .conversation(conversation, heading: request.heading)
-    case (nil, .permission(let permission)): self = .permission(permission)
-    case (nil, _): self = .conversation(Conversation(), heading: request.heading)
+  mutating func body(of tab: Mac.Tab, _ ref: TabRef) -> Detail.Body {
+    if tab.isShell {
+      let guide = Detail.Content.message("休眠中です。\(mac.name) で開くと、画面の文字が表示されます。")
+      return .content(tab.isDormant ? guide : screen(of: ref), nil)
     }
-  }
-}
-
-extension Detail.Footer {
-  fileprivate init?(_ tab: Mac.Tab, _ ref: TabRef) {
+    if state.isStillStarting(ref) {
+      return .content(
+        tab.hasScreen ? screen(of: ref) : conversation(of: tab, ref),
+        .status("まだ動き出していません。\(mac.name) で確認してください。"))
+    }
     switch tab.activity?.state {
-    case .done, .idle: self = .reply(ref)
-    case .working: self = .working
-    case .waiting, nil: return nil
+    case .working: return .content(conversation(of: tab, ref), .working)
+    case .waiting: return .content(conversation(of: tab, ref), nil)
+    case .done, .idle, nil: break
+    }
+    if tab.acceptsInstruction {
+      return .content(conversation(of: tab, ref), .reply(ref, isDormant: tab.isDormant))
+    }
+    if tab.kind == .harness {
+      return .content(conversation(of: tab, ref), .status("ジョブが使用中です"))
+    }
+    return .content(
+      tab.hasScreen ? screen(of: ref) : conversation(of: tab, ref),
+      .status("\(mac.name) で確認してください"))
+  }
+
+  private mutating func content(of request: Mac.Request, _ ref: RequestRef) -> Detail.Content {
+    let headingOnly = Detail.Content.conversation(Conversation(), heading: request.heading)
+    if case .tab(let id) = request.owner {
+      let tab = TabRef(mac: mac.id, id: id)
+      guard contents.tab(id)?.hasScreen != true else { return screen(of: tab) }
+      return switch conversation(tab) {
+      case .loaded(let conversation): .conversation(conversation, heading: request.heading)
+      case .loading: waiting
+      case .failed: headingOnly
+      }
+    }
+    return switch self.request(ref) {
+    case .loaded(.permission(let permission)): .permission(permission)
+    case .loading: waiting
+    case .loaded, .failed: headingOnly
+    }
+  }
+
+  private mutating func conversation(of tab: Mac.Tab, _ ref: TabRef) -> Detail.Content {
+    switch conversation(ref) {
+    case .loaded(let conversation) where conversation.isEmpty && tab.hasScreen: screen(of: ref)
+    case .loaded(let conversation) where conversation.isEmpty: .message("会話の記録がありません。")
+    case .loaded(let conversation):
+      .conversation(
+        tab.activity?.state == .working ? Conversation(prompt: conversation.prompt) : conversation)
+    case .loading: waiting
+    case .failed: Self.unreadable
+    }
+  }
+
+  private mutating func screen(of tab: TabRef) -> Detail.Content {
+    sources.insert(.screen(tab))
+    return switch state.macs.screen(of: tab) {
+    case .loaded(let text): .screen(text)
+    case .loading: waiting
+    case .failed: Self.unreadable
+    }
+  }
+
+  private mutating func conversation(_ tab: TabRef) -> Loading<Conversation> {
+    sources.insert(.conversation(tab))
+    return state.macs.conversation(of: tab)
+  }
+
+  private mutating func request(_ ref: RequestRef) -> Loading<RequestContent> {
+    sources.insert(.request(ref))
+    return state.macs.content(of: ref)
+  }
+
+  private var waiting: Detail.Content {
+    mac.outage == nil ? .loading : .message("\(mac.name) に接続できないため、表示できません。")
+  }
+
+  private static let unreadable = Detail.Content.message("内容を読み取れませんでした。")
+}
+
+extension RequestContent {
+  fileprivate func folderFilled(from owner: Mac.Request.Owner) -> RequestContent {
+    guard case .background(_, let folder) = owner else { return self }
+    switch self {
+    case .questions: return self
+    case .permission(var permission):
+      permission.folder = permission.folder ?? folder
+      return .permission(permission)
+    case .plan(var plan):
+      plan.folder = plan.folder ?? folder
+      return .plan(plan)
     }
   }
 }

@@ -10,27 +10,69 @@ enum Route: Hashable {
   case newConversation(WorkspaceRef)
   case settings(opening: Mac.ID? = nil)
   case addMac
-  case confirmMac(Registration, hasFailed: Bool = false)
+  case confirmMac(Registration, failure: Registration.Failure? = nil)
+}
+
+struct Notice: Equatable {
+  enum Kind {
+    case done, warning
+  }
+
+  let text: String
+  var kind = Kind.done
 }
 
 @MainActor @Observable final class AppState {
-  let macs: SampleMacs
+  enum Operation: Hashable {
+    case answer(RequestRef)
+    case instruct(TabRef)
+    case start(WorkspaceRef)
+    case unregister(Mac.ID)
+  }
+
+  enum Progress: Equatable {
+    case sending
+    case failed(Failure)
+    case accepted
+    case notStarted(since: Date?)
+  }
+
+  let macs: any Macs
   private(set) var root = RootTab.agents
-  private(set) var notice: String?
+  private(set) var notice: Notice?
   var query = ""
   var path: [Route] = [] {
     didSet { didMove(from: oldValue) }
   }
 
-  private var drafts: [RequestRef: QuestionDraft] = [:]
+  private var progress: [Operation: Progress] = [:]
+  private var questionDrafts: [RequestRef: QuestionDraft] = [:]
+  private var revisions: [RequestRef: Revision] = [:]
+  private var instructions: [TabRef: InstructionDraft] = [:]
+  private var openings: [WorkspaceRef: InstructionDraft] = [:]
   private var selectedMacID: Mac.ID?
   private var noticeTimer: Task<Void, Never>?
 
-  init(macs: SampleMacs) { self.macs = macs }
+  init(macs: any Macs) { self.macs = macs }
 
   subscript(draft request: RequestRef, questions: [Question]) -> QuestionDraft {
-    get { drafts[request] ?? QuestionDraft(questions) }
-    set { drafts[request] = newValue }
+    get { questionDrafts[request] ?? QuestionDraft(questions) }
+    set { questionDrafts[request] = newValue }
+  }
+
+  subscript(revision request: RequestRef) -> Revision? {
+    get { revisions[request] }
+    set { revisions[request] = newValue }
+  }
+
+  subscript(instruction tab: TabRef) -> InstructionDraft {
+    get { instructions[tab] ?? InstructionDraft() }
+    set { instructions[tab] = newValue }
+  }
+
+  subscript(opening workspace: WorkspaceRef) -> InstructionDraft {
+    get { openings[workspace] ?? InstructionDraft() }
+    set { openings[workspace] = newValue }
   }
 
   var selectedMac: Mac? {
@@ -45,7 +87,34 @@ enum Route: Hashable {
     WorkspaceSection.sections(of: macs.all, selected: selectedMac?.id, word: searchWord)
   }
 
-  func notice(on route: Route?) -> String? { path.last == route ? notice : nil }
+  func notice(on route: Route?) -> Notice? { path.last == route ? notice : nil }
+
+  func isSending(_ operation: Operation) -> Bool { progress[operation] == .sending }
+
+  func failure(of operation: Operation) -> Failure? {
+    if case .failed(let failure) = progress[operation] { failure } else { nil }
+  }
+
+  func isStillStarting(_ tab: TabRef) -> Bool {
+    progress[.instruct(tab)] == .notStarted(since: macs.all.tab(tab)?.activity?.changedAt)
+  }
+
+  func hasEndedOnMac(_ request: RequestRef) -> Bool {
+    let operation = Operation.answer(request)
+    return macs.all.hasEnded(request) && !isSending(operation) && progress[operation] != .accepted
+  }
+
+  func canUnregister(_ mac: Mac.ID) -> Bool {
+    !progress.contains { operation, progress in
+      guard progress == .sending else { return false }
+      return switch operation {
+      case .answer(let request): request.mac == mac
+      case .instruct(let tab): tab.mac == mac
+      case .unregister(let unregistered): unregistered == mac
+      case .start: false
+      }
+    }
+  }
 
   func show(_ root: RootTab) {
     self.root = root
@@ -61,58 +130,16 @@ enum Route: Hashable {
     path.append(.newConversation(workspace))
   }
 
-  func choose(
-    _ choice: Choice, for request: RequestRef, _ content: RequestContent, text: String? = nil
-  ) -> Bool {
-    answer(
-      request, with: .choice(choice.id, text: text),
-      notice: text == nil ? content.notice(for: choice) : "送信しました")
+  func openRegistration(from code: String) throws(Registration.CodeFailure) {
+    path.append(.confirmMac(try macs.registration(from: code)))
   }
 
-  func submit(_ draft: inout QuestionDraft, to request: RequestRef) {
-    guard let answers = draft.answers else { return }
-    draft.hasFailed = !answer(request, with: .questions(answers), notice: "回答を送信しました")
+  func move(_ draft: inout QuestionDraft, to index: Int, for request: RequestRef) {
+    draft.move(to: index)
+    if failure(of: .answer(request)) != nil { progress[.answer(request)] = nil }
   }
 
-  func instruct(_ tab: TabRef, _ text: String) -> Bool {
-    finish(notice: "送信しました") {
-      try macs.instruct(tab, text)
-      return tab
-    }
-  }
-
-  func start(in workspace: WorkspaceRef, agent: StartOption.ID, prompt: String) -> Bool {
-    finish(notice: "送信しました") {
-      try macs.start(in: workspace, agent: agent, prompt: prompt)
-    }
-  }
-
-  func register(_ registration: Registration, deviceName: String) -> Bool {
-    finish(notice: "\(registration.macName) を登録しました") {
-      try macs.register(registration, deviceName: deviceName)
-      select(registration.macID)
-      return nil
-    }
-  }
-
-  func unregister(_ mac: Mac.ID) {
-    macs.unregister(mac)
-    flash("登録を解除しました")
-  }
-
-  private func answer(_ request: RequestRef, with answer: Answer, notice: String) -> Bool {
-    let tab = macs.all.tab(waitingOn: request)
-    return finish(notice: notice) {
-      try macs.answer(request, with: answer)
-      return tab
-    }
-  }
-
-  private func finish(notice: String, _ operation: () throws -> TabRef?) -> Bool {
-    do { path = try operation().map { [.detail(.tab($0))] } ?? [] } catch { return false }
-    flash(notice)
-    return true
-  }
+  func dismissNotice() { notice = nil }
 
   private func didMove(from old: [Route]) {
     guard path != old else { return }
@@ -124,18 +151,161 @@ enum Route: Hashable {
 
   // 一覧へ戻るアニメーションの間も、閉じる画面が答えを表示しているので、次に画面を開く時に行う。
   private func tidyDrafts() {
-    for (request, var draft) in drafts {
-      draft.move(to: 0)
-      drafts[request] = macs.all.hasEnded(request) ? nil : draft
+    let macs = macs.all
+    questionDrafts = questionDrafts.filter { !macs.hasEnded($0.key) }
+      .mapValues { draft in
+        var draft = draft
+        draft.move(to: 0)
+        return draft
+      }
+    revisions = revisions.filter { !macs.hasEnded($0.key) }
+    instructions = instructions.filter { !macs.hasClosed($0.key) }
+    openings = openings.filter { !macs.hasRemoved($0.key) }
+    progress = progress.filter { operation, progress in
+      progress == .sending || !operation.hasLostTarget(in: macs)
+    }
+  }
+}
+
+extension AppState {
+  func choose(_ choice: Choice, for request: RequestRef, text: String? = nil) async {
+    await answer(request, with: .choice(choice.id, text: text))
+  }
+
+  func submit(_ questions: [Question], to request: RequestRef) async {
+    guard let answers = self[draft: request, questions].answers else { return }
+    await answer(request, with: .questions(answers))
+  }
+
+  func instruct(_ tab: TabRef) async {
+    await perform(.instruct(tab), named: macs.all.tab(tab)?.title ?? "") { () throws(Failure) in
+      let since = macs.all.tab(tab)?.activity?.changedAt
+      let attempt = self[instruction: tab].attempt(since: since)
+      do throws(Failure) {
+        let start = try await macs.instruct(
+          tab, self[instruction: tab].instruction, attempt: attempt)
+        instructions[tab] = nil
+        guard start == .notStarted else { return Outcome(notice: "送信しました", next: tab) }
+        return Outcome(
+          progress: .notStarted(since: macs.all.tab(tab)?.activity?.changedAt), next: tab)
+      } catch {
+        if error.hasResult { self[instruction: tab].endAttempt() }
+        throw error
+      }
     }
   }
 
-  private func flash(_ text: String) {
+  func start(in workspace: WorkspaceRef, agent: StartOption.ID) async {
+    let name = macs.all[workspace.mac]?.contents?.workspaceName(workspace.id) ?? ""
+    await perform(.start(workspace), named: name) { () throws(Failure) in
+      self[opening: workspace].agent = agent
+      let attempt = self[opening: workspace].attempt()
+      do throws(Failure) {
+        let (tab, start) = try await macs.start(
+          in: workspace, agent: agent, prompt: self[opening: workspace].instruction,
+          attempt: attempt)
+        openings[workspace] = nil
+        guard start == .notStarted else { return Outcome(notice: "送信しました", next: tab) }
+        progress[.instruct(tab)] = .notStarted(since: macs.all.tab(tab)?.activity?.changedAt)
+        return Outcome(next: tab)
+      } catch {
+        if error.hasResult { self[opening: workspace].endAttempt() }
+        throw error
+      }
+    }
+  }
+
+  func register(
+    _ registration: Registration, deviceName: String
+  ) async -> Registration.Failure? {
+    let origin = path.last
+    do { try await macs.register(registration, deviceName: deviceName) } catch { return error }
+    select(registration.macID)
+    if path.last == origin { path = [] }
+    flash(Notice(text: "\(registration.macName) を登録しました"))
+    return nil
+  }
+
+  func unregister(_ mac: Mac.ID) async {
+    guard canUnregister(mac), let name = macs.all[mac]?.name else { return }
+    progress[.unregister(mac)] = .sending
+    let isConfirmed = await macs.unregister(mac)
+    progress[.unregister(mac)] = nil
+    flash(
+      isConfirmed
+        ? Notice(text: "登録を解除しました")
+        : Notice(
+          text: "登録を解除しました。\(name) の Orbe の「登録済みのデバイス」でも解除してください。", kind: .warning))
+  }
+
+  private struct Outcome {
+    var progress: Progress?
+    var notice: String?
+    var next: TabRef?
+  }
+
+  private func answer(_ request: RequestRef, with answer: Answer) async {
+    let name =
+      macs.all[request.mac]?.contents.flatMap { contents in
+        contents.requests.first { $0.id == request.id }.flatMap(contents.origin)?.title
+      } ?? ""
+    let tab = macs.all.tab(waitingOn: request)
+    await perform(.answer(request), named: name) { () throws(Failure) in
+      let receipt = try await macs.answer(request, with: answer)
+      return Outcome(
+        progress: .accepted, notice: receipt == .accepted ? "回答を送信しました" : "すでに回答済みです", next: tab)
+    }
+  }
+
+  private func perform(
+    _ operation: Operation, named name: String,
+    _ work: () async throws(Failure) -> Outcome
+  ) async {
+    guard !isSending(operation) else { return }
+    progress[operation] = .sending
+    let origin = path.last
+    do throws(Failure) {
+      let outcome = try await work()
+      progress[operation] = outcome.progress
+      if path.last == origin { path = outcome.next.map { [.detail(.tab($0))] } ?? [] }
+      if let notice = outcome.notice { flash(Notice(text: notice)) }
+    } catch {
+      progress[operation] = .failed(error)
+      guard path.last != origin else { return }
+      flash(
+        Notice(text: "「\(name)」: \(error.text(on: operation.mac(in: macs.all)))", kind: .warning))
+    }
+  }
+
+  private func flash(_ notice: Notice) {
     noticeTimer?.cancel()
-    notice = text
+    self.notice = notice
+    guard notice.kind == .done else { return }
     noticeTimer = Task { [weak self] in
       guard (try? await Task.sleep(for: .milliseconds(3200))) != nil else { return }
       self?.notice = nil
+    }
+  }
+}
+
+extension AppState.Operation {
+  var macID: Mac.ID {
+    switch self {
+    case .answer(let request): request.mac
+    case .instruct(let tab): tab.mac
+    case .start(let workspace): workspace.mac
+    case .unregister(let mac): mac
+    }
+  }
+
+  fileprivate func mac(in macs: [Mac]) -> String { macs[macID]?.name ?? "Mac" }
+
+  fileprivate func hasLostTarget(in macs: [Mac]) -> Bool {
+    switch self {
+    case .answer(let request): macs.hasEnded(request)
+    case .instruct(let tab): macs.hasClosed(tab)
+    case .start(let workspace): macs.hasRemoved(workspace)
+    case .unregister(let mac): macs[mac] == nil
     }
   }
 }

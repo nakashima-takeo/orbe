@@ -9,7 +9,7 @@ struct ActionButtonStyle: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
     configuration.label
       .textStyle(style == .plain ? 15 : 16, line: 22, weight: weight)
-      .foregroundStyle(ink)
+      .foregroundStyle(ink.opacity(isEnabled || style == .primary ? 1 : 0.45))
       .multilineTextAlignment(.center)
       .padding(.vertical, 8)
       .padding(.horizontal, style == .plain ? 4 : 20)

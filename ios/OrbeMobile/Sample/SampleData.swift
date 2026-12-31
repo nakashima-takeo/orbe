@@ -3,10 +3,12 @@ import Foundation
 struct SampleData {
   enum Extra: Equatable {
     case plan, macOnlyRequest(screen: String), macOnlyWithoutScreen, secondRequest, otherPermissions
+    case multipleChoice, scopedPermission, blockedTab, dormantTab, olderResponse
   }
 
-  private(set) var macs: [Mac] = []
-  private(set) var tabContents: [TabRef: TabContent] = [:]
+  var macs: [Mac] = []
+  private(set) var conversations: [TabRef: Conversation] = [:]
+  private(set) var screens: [TabRef: String] = [:]
   private(set) var requestContents: [RequestRef: RequestContent] = [:]
   private let now: Date
 
@@ -19,13 +21,16 @@ struct SampleData {
     addGateway(to: &pro)
     addGhostty(to: &pro, including: extra)
     addDocs(to: &pro, including: extra)
+    addUnavailable(to: &pro, including: extra)
     var mini = Mac.Contents(workspaces: [Self.core, Self.remote, Self.docs, Self.home])
     addMini(to: &mini, including: extra)
+    addAnswerable(to: &pro, &mini, including: extra)
     macs = [
-      Mac(id: Self.macBookPro, name: "MacBook Pro", link: .connected(pro)),
+      Mac(id: Self.macBookPro, name: "MacBook Pro", link: .connected, contents: pro),
       Mac(
         id: Self.macMini, name: "Mac mini",
-        link: isMacMiniOffline ? .disconnected(lastConnected: today(14, 38)) : .connected(mini)),
+        link: isMacMiniOffline ? .unreachable(.noAnswer, lastConnected: today(14, 38)) : .connected,
+        contents: mini),
     ]
   }
 }
@@ -33,7 +38,9 @@ struct SampleData {
 extension SampleData {
   static let macBookPro = UUID()
   static let macMini = UUID()
-  static let macStudio = UUID()
+
+  static let registration = Registration(
+    macID: UUID(), macName: "Mac Studio", code: "orbe-register:1:sample")
 
   static let core = workspace("orbe-core", "~/dev/orbe")
   static let gateway = workspace("api-gateway", "~/work/api-gw")
@@ -54,6 +61,9 @@ extension SampleData {
   static let wordsTab = TabRef(mac: macBookPro, id: 9)
   static let tocTab = TabRef(mac: macBookPro, id: 10)
   static let buildTab = TabRef(mac: macBookPro, id: 11)
+  static let blockedTab = TabRef(mac: macBookPro, id: 12)
+  static let dormantTab = TabRef(mac: macBookPro, id: 13)
+  static let olderTab = TabRef(mac: macBookPro, id: 14)
   static let releaseTab = TabRef(mac: macMini, id: 1)
   static let nightTab = TabRef(mac: macMini, id: 2)
   static let reconnectTab = TabRef(mac: macMini, id: 3)
@@ -65,6 +75,8 @@ extension SampleData {
   static let jobRequest = RequestRef(mac: macMini, id: "job")
   static let issueRequest = RequestRef(mac: macMini, id: "issue")
   static let formatRequest = RequestRef(mac: macMini, id: "format")
+  static let checksRequest = RequestRef(mac: macMini, id: "checks")
+  static let scopedRequest = RequestRef(mac: macBookPro, id: "scoped")
 
   private static func workspace(_ name: String, _ path: String) -> Mac.Workspace {
     Mac.Workspace(id: UUID(), name: name, path: path)
@@ -82,13 +94,36 @@ extension SampleData {
     Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: now) ?? now
   }
 
+  private struct Agent {
+    let name: String
+    let state: Mac.AgentState
+    let since: Date
+
+    init(_ name: String, _ state: Mac.AgentState, _ since: Date) {
+      self.name = name
+      self.state = state
+      self.since = since
+    }
+  }
+
   private mutating func add(
     _ ref: TabRef, to contents: inout Mac.Contents, in workspace: Mac.Workspace, _ title: String,
-    _ activity: Mac.Activity? = nil, showing content: TabContent
+    kind: Mac.TabKind = .terminal,
+    _ agent: Agent? = nil,
+    _ conversation: Conversation? = nil, screen: String? = nil
   ) {
+    let acceptsInstruction =
+      switch agent?.state {
+      case .done, .idle: true
+      case .waiting, .working, nil: false
+      }
     contents.tabs.append(
-      Mac.Tab(id: ref.id, workspaceID: workspace.id, title: title, activity: activity))
-    tabContents[ref] = content
+      Mac.Tab(
+        id: ref.id, workspaceID: workspace.id, title: title, kind: kind, agent: agent?.name,
+        activity: agent.map { Mac.Activity(state: $0.state, changedAt: $0.since) },
+        acceptsInstruction: acceptsInstruction))
+    conversations[ref] = conversation
+    screens[ref] = screen
   }
 
   private mutating func add(
@@ -102,8 +137,8 @@ extension SampleData {
   private mutating func addCore(to contents: inout Mac.Contents, including extra: Extra?) {
     add(
       Self.emitTab, to: &contents, in: Self.core, "emit API の移行",
-      Mac.Activity(agent: "claude", state: .waiting, changedAt: minutesAgo(3)),
-      showing: .conversation(Conversation(prompt: "emit API を新しいテーブルに移行して")))
+      Agent("claude", .waiting, minutesAgo(3)),
+      Conversation("emit API を新しいテーブルに移行して"))
     add(
       Mac.Request(
         id: Self.emitRequest.id, owner: .tab(Self.emitTab.id), agent: "claude",
@@ -124,23 +159,21 @@ extension SampleData {
     }
     add(
       Self.docsTab, to: &contents, in: Self.core, "ドキュメント更新",
-      Mac.Activity(
-        agent: "claude",
-        state: .done(message: "README と docs/emit.md に emit API の説明を追記し、PR #142 を作成しました。"),
-        changedAt: minutesAgo(2)),
-      showing: .conversation(
-        Conversation(
-          prompt: "emit API の説明を README と docs に追記して", response: SampleTexts.docsResponse)))
+      Agent(
+        "claude", .done(message: "README と docs/emit.md に emit API の説明を追記し、PR #142 を作成しました。"),
+        minutesAgo(2)
+      ),
+      Conversation("emit API の説明を README と docs に追記して", response: SampleTexts.docsResponse))
     add(
       Self.serverTab, to: &contents, in: Self.core, "~/dev/orbe",
-      showing: .screen(SampleTexts.serverScreen))
+      screen: SampleTexts.serverScreen)
   }
 
   private mutating func addGateway(to contents: inout Mac.Contents) {
     add(
       Self.gatewayTab, to: &contents, in: Self.gateway, "deploy スクリプトの整理",
-      Mac.Activity(agent: "claude", state: .waiting, changedAt: minutesAgo(12)),
-      showing: .conversation(Conversation(prompt: "deploy スクリプトを整理して")))
+      Agent("claude", .waiting, minutesAgo(12)),
+      Conversation("deploy スクリプトを整理して"))
     add(
       Mac.Request(
         id: Self.gatewayRequest.id, owner: .tab(Self.gatewayTab.id), agent: "claude",
@@ -150,18 +183,16 @@ extension SampleData {
       showing: .questions(SampleTexts.cleanupQuestions, choices: [SampleTexts.interrupt]))
     add(
       Self.rateTab, to: &contents, in: Self.gateway, "レート制限の調査",
-      Mac.Activity(agent: "claude", state: .idle, changedAt: minutesAgo(180)),
-      showing: .conversation(
-        Conversation(prompt: "429 が急に増えた原因を調べて", response: SampleTexts.rateResponse)))
+      Agent("claude", .idle, minutesAgo(180)),
+      Conversation("429 が急に増えた原因を調べて", response: SampleTexts.rateResponse))
   }
 
   private mutating func addGhostty(to contents: inout Mac.Contents, including extra: Extra?) {
     if case .macOnlyRequest(let screen) = extra {
       add(
         Self.cellTab, to: &contents, in: Self.ghostty, "セル描画の修正",
-        Mac.Activity(agent: "codex", state: .waiting, changedAt: minutesAgo(6)),
-        showing: .conversation(
-          Conversation(prompt: "全角文字の右半分が欠けるのを直して"), screen: screen))
+        Agent("codex", .waiting, minutesAgo(6)),
+        Conversation("全角文字の右半分が欠けるのを直して"), screen: screen)
       contents.requests.append(
         Mac.Request(
           id: "cell", owner: .tab(Self.cellTab.id), agent: "codex",
@@ -170,19 +201,19 @@ extension SampleData {
     }
     add(
       Self.rendererTab, to: &contents, in: Self.ghostty, "renderer のテスト追加",
-      Mac.Activity(agent: "codex", state: .working, changedAt: minutesAgo(1)),
-      showing: .screen(SampleTexts.rendererScreen))
+      Agent("codex", .working, minutesAgo(1)),
+      screen: SampleTexts.rendererScreen)
     add(
       Self.zigTab, to: &contents, in: Self.ghostty, "~/dev/ghostty",
-      showing: .screen(SampleTexts.zigScreen))
+      screen: SampleTexts.zigScreen)
   }
 
   private mutating func addDocs(to contents: inout Mac.Contents, including extra: Extra?) {
     if extra == .macOnlyWithoutScreen {
       add(
-        Self.buildTab, to: &contents, in: Self.docs, "ビルドの警告の解消",
-        Mac.Activity(agent: "codex", state: .waiting, changedAt: minutesAgo(7)),
-        showing: .conversation(Conversation(prompt: "ビルドの警告をなくして")))
+        Self.buildTab, to: &contents, in: Self.docs, "ビルドの警告の解消", kind: .harness,
+        Agent("codex", .waiting, minutesAgo(7)),
+        Conversation("ビルドの警告をなくして"))
       contents.requests.append(
         Mac.Request(
           id: "build", owner: .tab(Self.buildTab.id), agent: "codex",
@@ -197,15 +228,12 @@ extension SampleData {
     }
     add(
       Self.wordsTab, to: &contents, in: Self.docs, "用語の統一",
-      Mac.Activity(agent: "agy", state: .working, changedAt: minutesAgo(4)),
-      showing: .screen(SampleTexts.wordsScreen))
+      Agent("agy", .working, minutesAgo(4)),
+      screen: SampleTexts.wordsScreen)
     add(
       Self.tocTab, to: &contents, in: Self.docs, "目次の自動生成",
-      Mac.Activity(agent: "claude", state: .idle, changedAt: daysAgo(2)),
-      showing: .conversation(
-        Conversation(
-          prompt: "目次を自動で作れるようにして",
-          response: "ビルド時に見出しから目次を作るようにしました。PR #57 はマージ済みです。")))
+      Agent("claude", .idle, daysAgo(2)),
+      Conversation("目次を自動で作れるようにして", response: "ビルド時に見出しから目次を作るようにしました。PR #57 はマージ済みです。"))
   }
 
   private mutating func addMini(to contents: inout Mac.Contents, including extra: Extra?) {
@@ -231,32 +259,86 @@ extension SampleData {
     }
     add(
       Self.releaseTab, to: &contents, in: Self.core, "リリース手順の見直し",
-      Mac.Activity(agent: "codex", state: .idle, changedAt: daysAgo(1)),
-      showing: .conversation(
-        Conversation(
-          prompt: "リリース手順を見直して、無駄があれば教えて", response: SampleTexts.releaseResponse)))
+      Agent("codex", .idle, daysAgo(1)),
+      Conversation("リリース手順を見直して、無駄があれば教えて", response: SampleTexts.releaseResponse))
     add(
       Self.nightTab, to: &contents, in: Self.core, "夜間テストの失敗",
-      Mac.Activity(agent: "claude", state: .working, changedAt: minutesAgo(6)),
-      showing: .conversation(
-        Conversation(
-          prompt: "昨夜のテストが失敗した原因を調べて",
-          response: "夜間テストの一覧を docs/nightly.md にまとめました。")))
+      Agent("claude", .working, minutesAgo(6)),
+      Conversation("昨夜のテストが失敗した原因を調べて", response: "夜間テストの一覧を docs/nightly.md にまとめました。"))
     if extra == .plan {
       add(
         Self.reconnectTab, to: &contents, in: Self.remote, "自動再接続",
-        Mac.Activity(agent: "claude", state: .waiting, changedAt: minutesAgo(5)),
-        showing: .conversation(Conversation(prompt: "接続が切れても自動で戻るようにして")))
+        Agent("claude", .waiting, minutesAgo(5)),
+        Conversation("接続が切れても自動で戻るようにして"))
       add(
         Mac.Request(
           id: "reconnect", owner: .tab(Self.reconnectTab.id), agent: "claude",
           heading: "接続が切れたときの自動再接続", raisedAt: minutesAgo(5), isAnswerable: true),
         on: Self.macMini, to: &contents,
-        showing: .plan(markdown: SampleTexts.reconnectPlan, choices: SampleTexts.planChoices))
+        showing: .plan(SampleTexts.reconnectPlan))
     }
     add(
       Self.ciTab, to: &contents, in: Self.remote, "CI のエラー修正",
-      Mac.Activity(agent: "agy", state: .done(message: nil), changedAt: minutesAgo(8)),
-      showing: .screen(SampleTexts.ciScreen))
+      Agent("agy", .done(message: nil), minutesAgo(8)),
+      screen: SampleTexts.ciScreen)
+  }
+}
+
+extension SampleData {
+  private mutating func addAnswerable(
+    to pro: inout Mac.Contents, _ mini: inout Mac.Contents, including extra: Extra?
+  ) {
+    if extra == .multipleChoice {
+      add(
+        Mac.Request(
+          id: Self.checksRequest.id, owner: .job(workspaceID: Self.docs.id, name: "公開前の点検"),
+          agent: "codex", heading: "公開前に、どの点検を実行しますか？", raisedAt: minutesAgo(1),
+          isAnswerable: true),
+        on: Self.macMini, to: &mini,
+        showing: .questions(SampleTexts.checkQuestions, choices: [SampleTexts.interrupt]))
+    }
+    if extra == .scopedPermission {
+      add(
+        Mac.Request(
+          id: Self.scopedRequest.id,
+          owner: .background(tab: Self.emitTab.id, folder: "/Users/me/dev/orbe"), agent: "claude",
+          heading: "swift test --filter EmitTests", raisedAt: minutesAgo(1), isAnswerable: true),
+        on: Self.macBookPro, to: &pro, showing: .permission(SampleTexts.scoped))
+    }
+  }
+
+  private mutating func addUnavailable(to contents: inout Mac.Contents, including extra: Extra?) {
+    switch extra {
+    case .blockedTab:
+      add(
+        Self.blockedTab, to: &contents, in: Self.core, "リンターの更新",
+        Agent("codex", .idle, minutesAgo(40)), Conversation("リンターを最新の版にして"),
+        screen: SampleTexts.blockedScreen)
+      contents.tabs[contents.tabs.count - 1].acceptsInstruction = false
+    case .dormantTab:
+      add(
+        Self.dormantTab, to: &contents, in: Self.core, "起動時間の短縮", nil,
+        Conversation("起動に時間がかかる原因を調べて", response: SampleTexts.dormantResponse))
+      contents.tabs[contents.tabs.count - 1].agent = "claude"
+      contents.tabs[contents.tabs.count - 1].isDormant = true
+      contents.tabs[contents.tabs.count - 1].acceptsInstruction = true
+    case .olderResponse:
+      var conversation = Conversation(
+        "今度は、設定画面の文言を見直して。長い説明は 2 行までに収めて", response: SampleTexts.docsResponse)
+      conversation.prompt?.isTruncated = true
+      conversation.response?.text.isTruncated = true
+      conversation.response?.answersPrompt = false
+      add(
+        Self.olderTab, to: &contents, in: Self.core, "文言の見直し",
+        Agent("claude", .done(message: "API のエラーで停止しました。"), minutesAgo(1)), conversation)
+    default: break
+    }
+  }
+}
+
+extension Conversation {
+  init(_ prompt: String, response: String? = nil) {
+    self.init(
+      prompt: Excerpt(text: prompt), response: response.map { Response(text: Excerpt(text: $0)) })
   }
 }

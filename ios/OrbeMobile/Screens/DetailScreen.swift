@@ -12,29 +12,47 @@ struct DetailScreen: View {
     }
   }
 
+  // 一覧へ戻るアニメーションの間は、開いていたときの中身を出し続ける。
+  private var detail: Detail? {
+    guard isOpen else { return shown }
+    let current = Detail(subject, in: state)
+    return shown?.followed(by: current, for: subject, in: state) ?? current
+  }
+
   var body: some View {
-    let current = Detail(subject, in: state.macs)
+    let detail = detail
     VStack(spacing: 0) {
-      // 一覧へ戻るアニメーションの間は、開いていたときの中身を出し続ける。
-      if let detail = isOpen ? current : shown {
+      if let detail {
         ScreenHeader(detail.header)
         switch detail.body {
         case .request(let request, let content):
           RequestView(request: request, content: content).id(request)
+        case .ended(let request, let content, let text):
+          RequestView(request: request, content: content, ending: text).id(request)
         case .content(let content, let footer):
           DetailContentView(content: content, footer: footer)
         }
+      } else {
+        ScreenHeader("")
+        DetailContentView(content: .message("この会話は閉じられています。"), footer: nil)
       }
     }
-    .onChange(of: current, initial: true) {
-      if isOpen { shown = current }
+    .environment(\.outage, detail?.outage)
+    .task(id: detail?.sources) {
+      await withTaskGroup { group in
+        for source in detail?.sources ?? [] {
+          group.addTask { await state.macs.keepReading(source) }
+        }
+      }
     }
+    .onChange(of: detail, initial: true) { shown = detail }
   }
 }
 
 private struct RequestView: View {
   let request: RequestRef
   let content: RequestContent
+  var ending: String?
 
   @State private var isAcceptingAnswers = false
 
@@ -50,13 +68,33 @@ private struct RequestView: View {
   @ViewBuilder private var answers: some View {
     switch content {
     case .questions(let questions, _):
-      QuestionsView(request: request, content: content, questions: questions)
+      QuestionsView(request: request, content: content, questions: questions, ending: ending)
     case .permission(let permission):
       ScreenBody(top: 14, side: 20, bottom: 20) { PermissionView(permission: permission) }
+      choices
+    case .plan(let plan):
+      ScreenBody(top: 12, side: 20, bottom: 24) { PlanView(plan: plan) }
+      choices
+    }
+  }
+
+  @ViewBuilder private var choices: some View {
+    if let ending {
+      StateFooter(text: ending)
+    } else {
       ChoicesFooter(request: request, content: content)
-    case .plan(let markdown, _):
-      ScreenBody(top: 12, side: 20, bottom: 24) { MarkdownView(source: markdown, style: .plan) }
-      ChoicesFooter(request: request, content: content)
+    }
+  }
+}
+
+private struct PlanView: View {
+  let plan: Plan
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      if let folder = plan.folder { FolderLine(folder: folder) }
+      MarkdownView(source: plan.body.text, style: .plan)
+      if plan.body.isTruncated { OmissionLine() }
     }
   }
 }

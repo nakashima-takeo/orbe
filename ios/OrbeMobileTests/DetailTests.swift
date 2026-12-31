@@ -11,6 +11,12 @@ import Testing
     let content: Detail.Content
   }
 
+  struct StoppedTab {
+    let extra: SampleData.Extra
+    let tab: TabRef
+    let body: Detail.Body
+  }
+
   @Test(
     "Mac でだけ答えられる待ちには、待っている内容と、その Mac で回答する案内を出す",
     arguments: [
@@ -21,27 +27,27 @@ import Testing
       MacOnlyWait(
         extra: .macOnlyWithoutScreen, title: "ビルドの警告の解消", tab: SampleData.buildTab,
         content: .conversation(
-          Conversation(prompt: "ビルドの警告をなくして"),
+          Conversation("ビルドの警告をなくして"),
           heading: "npm install --save-dev remark-lint")),
       MacOnlyWait(
         extra: .macOnlyWithoutScreen, title: "リンク切れの確認",
         content: .permission(SampleTexts.linkCheck)),
     ])
   func requestAnswerableOnlyOnMac(wait: MacOnlyWait) throws {
-    let macs = SampleMacs(SampleData(now: Date(), including: wait.extra))
-    let row = try #require(AgentList(macs.all).waiting.first { $0.title == wait.title })
+    let state = AppState.sample(including: wait.extra)
+    let row = try #require(state.agents.waiting.first { $0.title == wait.title })
     let guide = "MacBook Pro で回答してください"
     #expect(row.message == guide)
     for subject in [row.subject] + (wait.tab.map { [.tab($0)] } ?? []) {
-      #expect(Detail(subject, in: macs)?.body == .content(wait.content, .answerOnMac(guide)))
+      #expect(try state.detail(subject).body == .content(wait.content, .answerOnMac(guide)))
     }
   }
 
   @Test("Mac でだけ答えられる待ちが先に出ていても、タブからは、アプリから答えられる問い合わせを開く")
-  func tabPrefersAnswerableRequest() {
-    let macs = SampleMacs(SampleData(now: Date(), including: .macOnlyWithoutScreen))
+  func tabPrefersAnswerableRequest() throws {
+    let state = AppState.sample(including: .macOnlyWithoutScreen)
     #expect(
-      Detail(.tab(SampleData.emitTab), in: macs)?.body
+      try state.detail(.tab(SampleData.emitTab)).body
         == .request(SampleData.emitRequest, .permission(SampleTexts.migration)))
   }
 
@@ -53,21 +59,21 @@ import Testing
         .content(
           .conversation(
             Conversation(
-              prompt: "emit API の説明を README と docs に追記して", response: SampleTexts.docsResponse)),
+              "emit API の説明を README と docs に追記して", response: SampleTexts.docsResponse)),
           .reply(SampleData.docsTab))
       ),
       (
         SampleData.rateTab,
         .content(
           .conversation(
-            Conversation(prompt: "429 が急に増えた原因を調べて", response: SampleTexts.rateResponse)),
+            Conversation("429 が急に増えた原因を調べて", response: SampleTexts.rateResponse)),
           .reply(SampleData.rateTab))
       ),
       (SampleData.ciTab, .content(.screen(SampleTexts.ciScreen), .reply(SampleData.ciTab))),
       (SampleData.serverTab, .content(.screen(SampleTexts.serverScreen), nil)),
     ] as [(TabRef, Detail.Body)])
-  func tabWithoutRequest(tab: TabRef, body: Detail.Body) {
-    #expect(Detail(.tab(tab), in: SampleMacs(SampleData(now: Date())))?.body == body)
+  func tabWithoutRequest(tab: TabRef, body: Detail.Body) throws {
+    #expect(try AppState.sample().detail(.tab(tab)).body == body)
   }
 
   @Test(
@@ -77,13 +83,45 @@ import Testing
       (SampleData.nightTab, .working), (SampleData.rateTab, .idle), (SampleData.serverTab, nil),
     ] as [(TabRef, Mac.AgentState?)])
   func headerShowsState(tab: TabRef, state: Mac.AgentState?) throws {
-    let detail = try #require(Detail(.tab(tab), in: SampleMacs(SampleData(now: Date()))))
-    #expect(detail.header.state == state)
+    #expect(try AppState.sample().detail(.tab(tab)).header.state == state)
   }
 
-  @Test("実行中の会話には、直前の指示だけを出し、前の応答を出さない") func workingConversationHidesResponse() {
+  @Test("実行中の会話には、直前の指示だけを出し、前の応答を出さない") func workingConversationHidesResponse() throws {
     #expect(
-      Detail(.tab(SampleData.nightTab), in: SampleMacs(SampleData(now: Date())))?.body
-        == .content(.conversation(Conversation(prompt: "昨夜のテストが失敗した原因を調べて")), .working))
+      try AppState.sample().detail(.tab(SampleData.nightTab)).body
+        == .content(.conversation(Conversation("昨夜のテストが失敗した原因を調べて")), .working))
+  }
+
+  @Test(
+    "休眠中のエージェントには会話と入力欄を、指示を受け付けないタブには理由を出す",
+    arguments: [
+      StoppedTab(
+        extra: .dormantTab, tab: SampleData.dormantTab,
+        body: .content(
+          .conversation(
+            Conversation("起動に時間がかかる原因を調べて", response: SampleTexts.dormantResponse)),
+          .reply(SampleData.dormantTab, isDormant: true))
+      ),
+      StoppedTab(
+        extra: .blockedTab, tab: SampleData.blockedTab,
+        body: .content(.screen(SampleTexts.blockedScreen), .status("MacBook Pro で確認してください"))
+      ),
+    ])
+  func tabNotRunning(stopped: StoppedTab) throws {
+    let state = AppState.sample(including: stopped.extra)
+    #expect(try state.detail(.tab(stopped.tab)).body == stopped.body)
+  }
+
+  @Test("バックグラウンドの作業の問い合わせは、作業フォルダーとともに行から開き、回答すると一覧に戻る")
+  func backgroundRequest() async throws {
+    let state = AppState.sample(including: .scopedPermission)
+    let subject = Subject.request(SampleData.scopedRequest)
+    let row = try #require(state.agents.waiting.first { $0.subject == subject })
+    #expect(!row.isJob)
+    #expect(try state.request(of: row.subject).1 == .permission(SampleTexts.scoped))
+    #expect(try state.request(of: .tab(SampleData.emitTab)).0 == SampleData.emitRequest)
+    state.open(.detail(row.subject))
+    try await state.choose("今後も許可", for: row.subject)
+    #expect(state.path.isEmpty)
   }
 }

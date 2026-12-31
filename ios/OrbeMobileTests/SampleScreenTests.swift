@@ -18,9 +18,9 @@ import Testing
   ) {
     let state = screen.makeState()
     for case .detail(let subject) in state.path {
-      #expect(Detail(subject, in: state.macs) != nil)
+      #expect(Detail(subject, in: state) != nil)
     }
-    let isRoot = [.list, .offline, .spaces].contains(screen)
+    let isRoot = [.list, .offline, .spaces, .connecting, .none].contains(screen)
     #expect(state.path.isEmpty == isRoot)
   }
 }

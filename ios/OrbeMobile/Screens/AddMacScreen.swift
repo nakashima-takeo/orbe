@@ -25,7 +25,7 @@ struct AddMacScreen: View {
   }
 
   private func confirm() {
-    state.open(.confirmMac(state.macs.scannedRegistration))
+    try? state.openRegistration(from: SampleData.registration.code)
   }
 }
 

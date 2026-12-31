@@ -2,29 +2,31 @@ import SwiftUI
 
 struct Composer: View {
   let placeholder: String
-  let send: (String) -> Void
+  @Binding var text: String
+  let isSending: Bool
+  var canSend = true
+  let send: () async -> Void
 
-  @State private var text = ""
-
-  private var instruction: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+  private var isEnabled: Bool { canSend && !text.allSatisfy(\.isWhitespace) }
 
   var body: some View {
     VStack(alignment: .trailing, spacing: 6) {
       MultilineField(placeholder: placeholder, label: placeholder, text: $text)
       Button {
-        send(instruction)
+        Task { await send() }
       } label: {
         Icon(.send, size: 18, color: Palette.onAccent)
           .frame(width: 44, height: 44)
           .background(
-            Palette.accent.opacity(instruction.isEmpty ? 0.45 : 1),
+            Palette.accent.opacity(isEnabled && !isSending ? 1 : 0.45),
             in: .rect(cornerRadius: 13, style: .circular))
       }
       .buttonStyle(RowButtonStyle())
       .accessibilityLabel("送信")
-      .disabled(instruction.isEmpty)
+      .disabled(!isEnabled)
     }
     .padding(EdgeInsets(top: 13, leading: 17, bottom: 11, trailing: 11))
+    .sending(isSending)
     .background {
       RoundedRectangle(cornerRadius: 20, style: .circular)
         .fill(Palette.composer)

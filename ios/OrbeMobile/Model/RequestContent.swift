@@ -1,12 +1,13 @@
 enum RequestContent: Equatable, Sendable {
   case questions([Question], choices: [Choice])
   case permission(Permission)
-  case plan(markdown: String, choices: [Choice])
+  case plan(Plan)
 
   var choices: [Choice] {
     switch self {
-    case .questions(_, let choices), .plan(_, let choices): choices
+    case .questions(_, let choices): choices
     case .permission(let permission): permission.choices
+    case .plan(let plan): plan.choices
     }
   }
 }
@@ -23,6 +24,7 @@ struct Question: Identifiable, Hashable, Sendable {
   var body: String
   var options: [Option]
   var allowsFreeText: Bool
+  var allowsMultiple = false
 }
 
 struct Choice: Identifiable, Hashable, Sendable {
@@ -33,11 +35,19 @@ struct Choice: Identifiable, Hashable, Sendable {
   let id: String
   var label: String
   var kind: Kind
+  var description: String?
   var requiresText = false
+}
+
+struct Plan: Equatable, Sendable {
+  var folder: String?
+  var body: Excerpt
+  var choices: [Choice]
 }
 
 struct Permission: Equatable, Sendable {
   var title: String
+  var folder: String?
   var materials: [Material]
   var omittedMaterials = 0
   var choices: [Choice]
@@ -80,11 +90,7 @@ enum Answer: Equatable, Sendable {
 }
 
 struct QuestionAnswer: Equatable, Sendable {
-  enum Value: Equatable, Sendable {
-    case option(Question.Option.ID)
-    case text(String)
-  }
-
   let question: Question.ID
-  let value: Value
+  var options: [Question.Option.ID] = []
+  var text: String?
 }

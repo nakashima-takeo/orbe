@@ -20,10 +20,10 @@ struct AgentList: Equatable {
 
   init(_ macs: [Mac]) {
     for mac in macs {
-      guard let contents = mac.contents else { continue }
+      guard let contents = mac.listedContents else { continue }
       let label = macs.label(for: mac)
       waiting += contents.requests.compactMap { Row($0, on: mac, contents, label: label) }
-      for tab in contents.tabs {
+      for tab in contents.tabs where !tab.isHeldByJob {
         guard let activity = tab.activity else { continue }
         switch activity.state {
         case .done(let message):
@@ -48,9 +48,9 @@ extension AgentList.Row {
     self.init(
       subject: .request(RequestRef(mac: mac.id, id: request.id)),
       workspace: origin.workspace, title: origin.title,
-      agent: request.agent, mac: label, since: request.raisedAt,
+      agent: request.agent, mac: label, since: mac.localTime(request.raisedAt),
       message: request.isAnswerable ? request.heading : mac.answerOnMacText,
-      isJob: origin.tab == nil)
+      isJob: request.owner.isJob)
   }
 
   fileprivate init(
@@ -60,6 +60,13 @@ extension AgentList.Row {
     self.init(
       subject: .tab(TabRef(mac: mac.id, id: tab.id)),
       workspace: contents.workspaceName(tab.workspaceID), title: tab.title,
-      agent: activity.agent, mac: label, since: activity.changedAt, message: message)
+      agent: tab.agent ?? "", mac: label, since: mac.localTime(activity.changedAt), message: message
+    )
+  }
+}
+
+extension Mac.Request.Owner {
+  fileprivate var isJob: Bool {
+    if case .job = self { true } else { false }
   }
 }

@@ -9,20 +9,25 @@ struct AgentsScreen: View {
   var body: some View {
     VStack(spacing: 0) {
       header
-      ScrollView {
-        LazyVStack(spacing: 8) {
-          ForEach(state.macs.all) { mac in
-            if case .disconnected(let date) = mac.link {
-              UnreachableMacLine(name: mac.name, lastConnected: date, now: now)
-            }
+      if state.macs.all.isEmpty { FirstMacGuide() } else { list }
+    }
+  }
+
+  private var list: some View {
+    ScrollView {
+      LazyVStack(spacing: 8) {
+        ForEach(state.macs.all) { mac in
+          if let outage = mac.outage {
+            OutageLine(outage: outage, now: now)
+              .padding(EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
           }
-          ForEach(agents.waiting) { AgentRow(row: $0, kind: .waiting, now: now) }
-          ForEach(agents.done) { AgentRow(row: $0, kind: .done, now: now) }
-          ForEach(agents.working) { AgentRow(row: $0, kind: .working, now: now) }
         }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 20)
+        ForEach(agents.waiting) { AgentRow(row: $0, kind: .waiting, now: now) }
+        ForEach(agents.done) { AgentRow(row: $0, kind: .done, now: now) }
+        ForEach(agents.working) { AgentRow(row: $0, kind: .working, now: now) }
       }
+      .padding(.horizontal, 12)
+      .padding(.bottom, 20)
     }
   }
 
@@ -32,6 +37,7 @@ struct AgentsScreen: View {
       Text("Orbe")
         .textStyle(21, line: 28, weight: .semibold)
         .accessibilityAddTraits(.isHeader)
+      ConnectingMark()
       Spacer()
       HStack(spacing: 12) {
         AgentCount(kind: .waiting, count: agents.waiting.count)
@@ -142,23 +148,37 @@ struct Elapsed: View {
   }
 }
 
-struct UnreachableMacLine: View {
-  let name: String
-  let lastConnected: Date
-  let now: Date
+struct ConnectingMark: View {
+  @Environment(AppState.self) private var state
 
   var body: some View {
-    HStack(spacing: 9) {
-      Icon(.unreachable, size: 16, color: Palette.textMuted)
-      Text("\(name) に接続できません")
-        .textStyle(14, line: 21)
-        .foregroundStyle(Palette.textSecondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
-      Text("最終接続: \(RelativeTime.clockOrDay(of: lastConnected, now: now))")
-        .textStyle(13, line: 21)
-        .foregroundStyle(Palette.textMuted)
+    let names = state.macs.all.filter { $0.link == .connecting }.map(\.name)
+    if !names.isEmpty {
+      ProgressLine(text: "接続中")
+        .accessibilityLabel("\(names.joined(separator: "、")) に接続中")
     }
-    .padding(EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
-    .accessibilityElement(children: .combine)
+  }
+}
+
+struct FirstMacGuide: View {
+  @Environment(AppState.self) private var state
+
+  var body: some View {
+    VStack(spacing: 20) {
+      OrbeMark(size: 56)
+      VStack(spacing: 8) {
+        Text("Mac が登録されていません")
+          .textStyle(17, line: 25, weight: .semibold)
+          .accessibilityAddTraits(.isHeader)
+        Text("Mac の Orbe を登録すると、エージェントの状態の確認、問い合わせへの回答、指示の送信ができます。")
+          .textStyle(15, line: 23)
+          .foregroundStyle(Palette.textSecondary)
+          .multilineTextAlignment(.center)
+      }
+      Button("Mac を追加") { state.open(.addMac) }
+        .buttonStyle(ActionButtonStyle(style: .primary, minWidth: 200))
+    }
+    .padding(.horizontal, 36)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 }
