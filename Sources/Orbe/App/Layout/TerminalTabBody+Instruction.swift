@@ -31,8 +31,9 @@ extension TerminalTabBody {
   private var busyRefusal: InstructionRefusal? {
     if let agentReport, agentReport.isRunning { return .busy(state: agentReport.state) }
     // 状態をリセットしても、画面の確認は出たまま残る。
-    let hasRequest = agent.raised.requests.contains(where: \.endsWithNotice)
-    return hasRequest ? .busy(state: "waiting") : nil
+    if agent.raised.notice != nil { return .busy(state: "waiting") }
+    // claude の hook の報告は、実行中の通知より遅れて届く。
+    return agent.run?.phase == .working ? .busy(state: "working") : nil
   }
 
   func submit(_ text: String) {

@@ -46,8 +46,8 @@ extension AgentHookReport {
 }
 
 extension AgentRequestReport {
-  init(_ request: Request, agent: String = "claude") {
-    self.init(terminal: TerminalID(1), shellId: nil, agent: agent, request: request)
+  init(_ request: Request) {
+    self.init(terminal: TerminalID(1), shellId: nil, agent: "claude", request: request)
   }
 }
 
@@ -69,10 +69,10 @@ extension TerminalTabBody {
     applyReports([.hook(report.bytes)], receivedAt: now)
   }
 
-  func endTools(of subagentId: String, at endedAt: Date = Date(), now: Date = Date()) {
+  func endTools(of subagentId: String, at endedAt: Date = Date()) {
     let report = SubagentToolEndReport(
       terminal: TerminalID(1), shellId: nil, subagentId: subagentId, endedAt: endedAt)
-    applyReports([.hook(report.bytes)], receivedAt: now)
+    applyReports([.hook(report.bytes)])
   }
 
   func raise(_ request: AgentRequestReport.Request, now: Date = Date()) {

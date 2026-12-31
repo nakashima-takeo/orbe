@@ -261,7 +261,7 @@ final class TerminalTabBody {
 
   func resetAgentState() {
     guard let agentState, AgentRollup.priorityOrder.contains(agentState) else { return }
-    agent.reset()
+    requestsDidEnd(agent.reset())
   }
 
   func tabState(explicitTitle: String?) -> TabState {

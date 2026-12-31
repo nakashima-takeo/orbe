@@ -26,11 +26,6 @@ extension SessionController {
     release(tab.terminalBody?.showHeldRequests() ?? [])
   }
 
-  func resetAgentState(of tab: WorkspaceTab) {
-    showHeldRequests(in: tab)
-    tab.resetAgentState()
-  }
-
   func controlShowRequest(id: String) {
     release(terminal(raising: id)?.showHeldRequests { $0.id == id } ?? [])
   }

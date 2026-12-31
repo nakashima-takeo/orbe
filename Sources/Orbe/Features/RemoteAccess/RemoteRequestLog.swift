@@ -71,45 +71,46 @@ final class RemoteRequestLog {
       saveOrLog()
       throw error
     }
-    record(started.ifInterrupted, for: key)
     running[key] = Task {
       let reply = await started.finish()
       running[key] = nil
       return record(reply, for: key)
     }
+    record(started.ifInterrupted, for: key)
     return entry
   }
 
   private func add(
     _ key: RemoteRequestKey, verb: String, reply: some Encodable
   ) throws(ControlError) -> Entry {
-    let before = entries
     do {
       let entry = Entry(key: key, verb: verb, reply: try JSONEncoder().encode(reply))
-      makeRoom()
       entries.append(entry)
       try save()
       return entry
     } catch {
-      entries = before
+      entries.removeAll { $0.key == key }
       throw ControlError(code: -32000, message: "cannot save: \(error.localizedDescription)")
     }
-  }
-
-  private func makeRoom() {
-    let excess = max(0, entries.count + 1 - Self.limit)
-    let oldest = Set(entries.map(\.key).filter { running[$0] == nil }.prefix(excess))
-    entries.removeAll { oldest.contains($0.key) }
   }
 
   @discardableResult
   private func record(_ reply: some Encodable, for key: RemoteRequestKey) -> Data? {
     guard let data = try? JSONEncoder().encode(reply) else { return nil }
     if let index = entries.firstIndex(where: { $0.key == key }) {
-      entries[index].reply = data
+      var entry = entries.remove(at: index)
+      entry.reply = data
+      entries.append(entry)
+      removeOldest()
       saveOrLog()
     }
     return data
+  }
+
+  private func removeOldest() {
+    let finished = entries.map(\.key).filter { running[$0] == nil }
+    let oldest = Set(finished.dropLast(Self.limit))
+    entries.removeAll { oldest.contains($0.key) }
   }
 
   private func save() throws {

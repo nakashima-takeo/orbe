@@ -29,6 +29,7 @@ final class SessionControllerStartConversationTests: OrbeTestCase {
   }
 
   private var folder: String { TestScratch.caseDir.path }
+  private var adapterCommand: String { "'\(HarnessTestSupport.fakeACPPath)' --cli-style claude" }
 
   private func start(
     agents: [String] = [], defaultAgent: String? = nil, hasHarnessCLI: Bool = false,
@@ -41,8 +42,7 @@ final class SessionControllerStartConversationTests: OrbeTestCase {
     global[SettingKeys.defaultAgent] = defaultAgent
     if hasHarnessCLI {
       try Support.stageBundledOrbeMcp()
-      global[SettingKeys.harnessAdapterCommandClaude] =
-        "'\(HarnessTestSupport.fakeACPPath)' --cli-style claude"
+      global[SettingKeys.harnessAdapterCommandClaude] = adapterCommand
     }
     SettingsPersistence.saveGlobal(global)
     try FileManager.default.createDirectory(
@@ -174,6 +174,37 @@ final class SessionControllerStartConversationTests: OrbeTestCase {
       XCTAssertEqual(session.activeWorkspace, 0)
       XCTAssertEqual(session.activeTab?.id, selected)
     }
+  }
+
+  func testAFirstInputReportedAsFailedIsNotResentUntilItIsSentAgainOnTheMac() throws {
+    try start(hasHarnessCLI: true)
+    func setAdapter(_ command: String) {
+      session.settingsStore.applyGlobal(
+        SettingChange(SettingKeys.harnessAdapterCommandClaude, command))
+    }
+    func recoverAdapter() -> Set<HarnessAgentKind> {
+      setAdapter(adapterCommand)
+      return session.reconcileHarnessTabsAfterChange(
+        .adapterCommandChanged(kind: .claude, scope: .global, workspaceId: ids.main))
+    }
+
+    let started = try session.controlStartConversation(request("harness"))
+    setAdapter("")
+    XCTAssertEqual(try finish(started).outcome, .failed)
+    let tab = try XCTUnwrap(
+      session.current.tabs.first { $0.id == started.ifInterrupted.tabId })
+    let body = try XCTUnwrap(tab.harnessBody)
+    session.select(tab)
+    let kept = try XCTUnwrap(body.stash.items.first)
+    XCTAssertEqual(kept.text, "直して")
+    XCTAssertEqual(body.failedFirstInput, .stash(kept), "Mac で再試行できる")
+
+    XCTAssertEqual(recoverAdapter(), [], "デバイスに失敗と返した指示は送らない")
+    XCTAssertEqual(body.stash.items, [kept])
+
+    setAdapter("")
+    XCTAssertFalse(session.submitFreshFirstInput(.stash(kept), for: tab), "前提: 接続を開始できない")
+    XCTAssertEqual(recoverAdapter(), [.claude], "Mac で送った指示は送り直す")
   }
 
   func testAnAgentThatHasNotStartedOrHasEndedIsReportedWithItsTab() throws {

@@ -49,7 +49,7 @@ struct RaisedRequests: Equatable {
   }
 
   private(set) var requests: [RaisedRequest]
-  // 今画面に出ている待ちの文言。
+  // 今画面に出ている待ちの文言。文言の無い待ちでは空。
   private(set) var notice: String?
   private(set) var reportedWait: ReportedWait?
   private var lastEndedAt: [String: Date] = [:]
@@ -90,8 +90,14 @@ struct RaisedRequests: Equatable {
     remove(ending, at: date) { $0.id == id }
   }
 
-  mutating func endAll(_ ending: RequestEnding, at date: Date) -> [Ended] {
-    remove(ending, at: date) { _ in true }
+  mutating func endAll(_ ending: RequestEnding) -> [Ended] {
+    let ended = requests.map { Ended(id: $0.id, ending: ending) }
+    self = RaisedRequests()
+    return ended
+  }
+
+  mutating func endUnshown(_ ending: RequestEnding, at date: Date) -> [Ended] {
+    remove(ending, at: date) { $0.display != .shown }
   }
 
   // まだ画面に出ていない確認のうち、先に始まったもの。
@@ -110,10 +116,6 @@ struct RaisedRequests: Equatable {
     return ids
   }
 
-  mutating func treatAllAsShown() {
-    for index in requests.indices { requests[index].display = .shown }
-  }
-
   // タブの待ちに対応する、画面に出ている確認。
   func awaited(during run: AgentRun?) -> RaisedRequest? {
     let shown = requests.filter { $0.display == .shown }
@@ -121,8 +123,10 @@ struct RaisedRequests: Equatable {
       guard let reportedWait, reportedWait.hasRequest else { return nil }
       return shown.last { $0.report.sessionId == reportedWait.sessionId }
     }
+    let ofTab = shown.filter { !$0.report.isDetached }
     // 背景の会話をタブで開き直すと、その待ちの通知もタブに届く。
-    return shown.first { !$0.report.isDetached } ?? shown.last { noticeMatch($0.report) == .same }
+    return ofTab.first { noticeMatch($0.report) == .same } ?? ofTab.first
+      ?? shown.last { noticeMatch($0.report) == .same }
   }
 
   // 対応する確認の無い待ちが始まった時刻。
@@ -227,15 +231,15 @@ struct RaisedRequests: Equatable {
   ) -> [Ended] {
     // clear は送り主を名乗らない。
     if status.state == .clear { return endNoticed(.agentEnded, at: date) }
-    guard let sender = AgentCatalog.profiles.first(where: { $0.programStatus.app == status.app }),
-      sender.programStatus.decides == .hookGaps
+    guard let sender = AgentCatalog.profiles.first(where: { $0.programStatus.app == status.app })
     else { return [] }
+    let previous = notice
+    notice = status.state == .blocked ? status.message ?? "" : nil
+    guard sender.programStatus.decides == .hookGaps else { return [] }
     guard status.state == .blocked else {
       // バックグラウンドのサブエージェントが残る間、完了は通知されない。
       return endNoticed(.answered, includingHeld: status.state == .done, at: date)
     }
-    let previous = notice
-    notice = status.message
     let ended = endReplaced(previous, at: date)
     showNoticed(replacing: run?.phase == .waiting && previous != notice)
     return ended
