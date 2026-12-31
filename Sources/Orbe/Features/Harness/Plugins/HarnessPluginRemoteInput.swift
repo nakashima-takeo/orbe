@@ -152,7 +152,7 @@ enum HarnessPluginRef: Equatable, Sendable {
   }
 
   static func isCommit(_ text: String) -> Bool {
-    text.utf8.count == 40
+    [40, 64].contains(text.utf8.count)
       && text.utf8.allSatisfy {
         (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0)
           || (UInt8(ascii: "a")...UInt8(ascii: "f")).contains($0)

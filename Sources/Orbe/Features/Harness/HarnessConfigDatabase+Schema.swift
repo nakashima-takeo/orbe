@@ -122,7 +122,7 @@ extension HarnessConfigDatabase {
       ref TEXT CHECK (length(ref) > 0),
       subpath TEXT CHECK (length(subpath) > 0),
       marketplace_plugin TEXT CHECK (length(marketplace_plugin) > 0),
-      commit_sha TEXT CHECK (length(commit_sha) = 40),
+      commit_sha TEXT CHECK (length(commit_sha) IN (40, 64)),
       auto_update INTEGER NOT NULL DEFAULT 0 CHECK (auto_update IN (0, 1)),
       registered_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL,

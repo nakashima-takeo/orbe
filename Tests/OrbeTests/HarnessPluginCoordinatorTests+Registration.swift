@@ -66,6 +66,10 @@ extension HarnessPluginCoordinatorTests {
     let refs: [HarnessPluginRef] = [
       .name("refs/heads/release/1.0"), .name("refs/tags/v1"), .commit(first),
     ]
+    let qualified = try fetch("\(web)/refs/heads/release/1.0/plugins/fiori", env)
+    XCTAssertEqual(qualified.location.ref, refs[0])
+    XCTAssertEqual(qualified.location.subpath, "plugins/fiori")
+    env.coordinator.discard(qualified)
 
     let registered = try ["release/1.0", "v1", first].flatMap {
       try registerAll(remote, env, url: "\(web)/\($0)/plugins/fiori")
@@ -89,6 +93,11 @@ extension HarnessPluginCoordinatorTests {
     XCTAssertThrowsError(try registerAll(remote, env, url: "\(web)/gone/plugins/fiori")) {
       XCTAssertEqual($0 as? HarnessPluginError, .refNotFound("gone/plugins/fiori"))
     }
+    let connections = remote.connections
+    XCTAssertThrowsError(try registerAll(remote, env, url: "\(web)/a%20b")) {
+      XCTAssertEqual($0 as? HarnessPluginError, .refNotFound("a b"))
+    }
+    XCTAssertEqual(remote.connections, connections, "git の名前にできない ref は問い合わせない")
   }
 
   func testRepositoryThatCannotBeRegisteredLeavesOnlyItsReason() throws {

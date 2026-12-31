@@ -23,7 +23,7 @@ struct HarnessPluginRepository: Sendable {
     }
     let output = try await git.run(
       ["cat-file", "--batch", "--follow-symlinks"], in: folder,
-      stdin: Data(requests.map { "\($0.1)\n" }.joined().utf8))
+      stdin: Data(requests.map { "\($0.1)\n" }.joined().utf8), usesNetwork: true)
     var definitions: [HarnessMarketplaceFormat: Data] = [:]
     var rest = output[...]
     for (format, request) in requests {

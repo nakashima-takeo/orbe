@@ -13,7 +13,7 @@ final class HarnessPluginRemoteFixture {
   private let refusal: URL
   private let log: URL
 
-  init(_ path: String = "acme/kit") throws {
+  init(_ path: String = "acme/kit", objectFormat: String = "sha1") throws {
     repository = try TempGitRepo(name: "plugin-source")
     url = "ssh://git@github.com/\(path).git"
     remotes = TestScratch.caseDir.appendingPathComponent("remotes", isDirectory: true)
@@ -22,8 +22,11 @@ final class HarnessPluginRemoteFixture {
     refusal = remotes.appendingPathComponent("refusal")
     log = remotes.appendingPathComponent("ssh.log")
     try FileManager.default.createDirectory(at: remotes, withIntermediateDirectories: true)
+    try FileManager.default.removeItem(at: repository.dir.appendingPathComponent(".git"))
+    let initialize = ["init", "-q", "-b", "main", "--object-format=\(objectFormat)"]
     for args in [
-      ["init", "-q", "--bare", "-b", "main", bare],
+      initialize, ["config", "user.email", "t@example.com"], ["config", "user.name", "t"],
+      initialize + ["--bare", bare],
       ["-C", bare, "config", "uploadpack.allowFilter", "true"],
       ["-C", bare, "config", "uploadpack.allowAnySHA1InWant", "true"],
     ] {

@@ -217,11 +217,4 @@ final class HarnessPluginCoordinatorTests: OrbeTestCase {
   func stagings() -> [String] {
     (try? HarnessPluginPackageStore.inventory())?.staging ?? []
   }
-
-  private func object(_ text: String, in remote: HarnessPluginRemoteFixture) throws -> String {
-    let output = GitRunner.shared.runSync(
-      ["hash-object", "-w", "--stdin"], cwd: remote.repository.dir.path, stdin: Data(text.utf8))
-    XCTAssertTrue(output.isSuccess)
-    return output.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
-  }
 }

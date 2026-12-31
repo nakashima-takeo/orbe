@@ -138,7 +138,7 @@ enum HarnessPluginPackageStore {
   }
 
   private static func restoreLink(_ path: String, in checkoutFD: Int32) throws {
-    let components = path.split(separator: "/").map(String.init)
+    let components = HarnessAdapterPathValidator.splitSlashUTF8(path)
     guard let name = components.last,
       let parentFD = try? openFolder(components.dropLast(), in: checkoutFD)
     else { return }
