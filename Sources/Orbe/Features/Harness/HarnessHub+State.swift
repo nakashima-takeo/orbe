@@ -62,7 +62,7 @@ extension HarnessHub {
     if closing { return .closing }
     let root = rootSession
     if root.configChange == .effort { return .effortChanging }
-    if root.configChange == .model || root.isHandoffInProgress
+    if root.configChange == .model || root.isReplacingConnection
       || root.recoveryWait?.isProbing == true
     {
       return .switching
@@ -82,7 +82,7 @@ extension HarnessHub {
     if isApprovalPolicySwitching { return .switching }
     let root = rootSession
     if sessionList.contains(where: {
-      $0.configChange == .model || $0.isHandoffInProgress
+      $0.configChange == .model || $0.isReplacingConnection
         || $0.recoveryWait?.activeVerifyKind != nil
     }) {
       return .modelSwitching
@@ -92,7 +92,9 @@ extension HarnessHub {
     return nil
   }
 
-  var isParentHandoffInProgress: Bool { !closing && rootSession.isHandoffInProgress }
+  var isParentHandoffInProgress: Bool {
+    !closing && rootSession.connectionReplacement?.purpose == .handoff
+  }
 
   var parentHandoffBlocker: HarnessParentHandoffBlocker? {
     if let blocker = modelSwitchBlocker { return HarnessParentHandoffBlocker(blocker) }
@@ -147,7 +149,7 @@ extension HarnessHub {
     guard !closing else { return false }
     let root = rootSession
     return root.turn != nil || root.hasPendingTurnContinuation || root.configChange != nil
-      || root.isHandoffInProgress || isApprovalPolicySwitching || root.process != .ready
+      || root.isReplacingConnection || isApprovalPolicySwitching || root.process != .ready
   }
 
   var queuedHumanInputs: [String] {

@@ -250,7 +250,7 @@ extension HarnessSession {
       }
     }
     guard let host, !stopped, !host.isClosing, !host.isApprovalPolicySwitching, configChange == nil,
-      !isHandoffInProgress, hasStartingInbox, process == .ready, connection != nil
+      !isReplacingConnection, hasStartingInbox, process == .ready, connection != nil
     else { return false }
     return true
   }

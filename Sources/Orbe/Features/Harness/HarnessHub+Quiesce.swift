@@ -11,7 +11,7 @@ extension HarnessHub {
     var removedInquiries = false
 
     for session in sessionList {
-      session.cancelInFlightHandoff()
+      session.cancelConnectionReplacement()
       session.cancelEffortQuery()
     }
     withDatabaseBatch {
@@ -123,7 +123,7 @@ extension HarnessHub {
     let removedInquiries = inquiryQueue.close(forSessions: subtreeIds)
     var interruptedIds = cancelActiveTurns(in: descendants, cause: .interrupt)
     for session in [root] + descendants {
-      session.cancelInFlightHandoff()
+      session.cancelConnectionReplacement()
       session.cancelEffortQuery()
     }
     releaseRecoveryWait(root)

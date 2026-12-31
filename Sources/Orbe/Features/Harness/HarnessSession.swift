@@ -110,8 +110,8 @@ final class HarnessSession {
   var closeConnectionWaiters: [CheckedContinuation<Void, Never>] = []
   var connectionToken: UInt64 = 0
   var lastAllocatedConnectionToken: UInt64 = 0
-  var inFlightHandoff: InFlightHandoff?
-  var handoffSettleWaiters: [CheckedContinuation<Void, Never>] = []
+  var connectionReplacement: ConnectionReplacement?
+  var replacementSettleWaiters: [CheckedContinuation<Void, Never>] = []
   var activeConnectCount = 0
   var connectTask: Task<EstablishedConnection, Error>?
   var pumpTask: Task<Void, Never>?
@@ -189,7 +189,7 @@ final class HarnessSession {
   }
 
   var isAdapterInUse: Bool {
-    isPrimaryConnectionInUse || !closingConnections.isEmpty || inFlightHandoff != nil
+    isPrimaryConnectionInUse || !closingConnections.isEmpty || connectionReplacement != nil
   }
 
   var isPendingUnconnectedChild: Bool {
@@ -201,7 +201,7 @@ final class HarnessSession {
       || (!isRoot && agentSessionId == nil && process == .none && !opening && !hasStartingInbox)
   }
 
-  var isConnecting: Bool { process == .connecting || isHandoffInProgress }
+  var isConnecting: Bool { process == .connecting || isReplacingConnection }
 
   func state(hasPermission: Bool) -> HarnessSessionState {
     if isConnecting { return .connecting }
@@ -329,7 +329,7 @@ final class HarnessSession {
 
   func cancelConnectTask() {
     connectTask?.cancel()
-    inFlightHandoff?.task.cancel()
+    connectionReplacement?.task.cancel()
   }
 
   func cancelReconnecting() {

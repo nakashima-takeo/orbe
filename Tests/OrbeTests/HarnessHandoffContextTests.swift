@@ -246,7 +246,7 @@ enum HarnessHandoffContextFixture {
       options: HarnessEngineTestSupport.makeResumeOptions(contextProvider: provider))
     let target = try XCTUnwrap(hub.sessionList.first { $0.id == targetId })
     var source = HarnessHandoffContext.Source(
-      target: target, subtreeSessions: [target] + hub.collectDescendants(of: targetId), cwd: cwd,
+      target: target.history, subtreeSessions: hub.subtreeHistories(of: target), cwd: cwd,
       contextProvider: provider, fromKind: .claude, fromModel: "fake-small")
     source.targetEntryLimit = targetEntryLimit
     source.inProgressTurnHint = inProgressTurnHint

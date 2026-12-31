@@ -143,7 +143,7 @@ extension HarnessHub {
     rootExhaustedStopBanner = nil
     pruneVerifiedModelChoicesIfInactive()
     guard let wait = releaseRecoveryWait(root) else { return }
-    if wait.isProbing { root.cancelInFlightHandoff() }
+    if wait.isProbing { root.cancelConnectionReplacement() }
     if wait.inProgressTurn != nil {
       root.appendCommitted(.cancelled(cause: .interrupt, waits: []))
     }
