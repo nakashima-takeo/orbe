@@ -47,13 +47,10 @@ struct HomeInputScroll: Equatable {
     let bodyStart: Int
 
     init?(_ input: String) {
-      let command = input.drop(while: \.isWhitespace)
-      guard command.first == "/" else { return nil }
-      let token = command.prefix { !$0.isWhitespace }
-      let body = input[token.endIndex...].drop(while: \.isWhitespace)
-      tag = String(token)
-      tagStart = token.startIndex.utf16Offset(in: input)
-      bodyStart = body.startIndex.utf16Offset(in: input)
+      guard let parts = HarnessStreamItem.splitSkillTurn(input) else { return nil }
+      tag = String(parts.tag)
+      tagStart = parts.tag.startIndex.utf16Offset(in: input)
+      bodyStart = parts.body.startIndex.utf16Offset(in: input)
     }
   }
 }

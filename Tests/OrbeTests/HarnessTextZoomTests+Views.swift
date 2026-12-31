@@ -56,9 +56,15 @@ extension HarnessTextZoomTests {
 
     func fontSizes(in region: HarnessFocusCoordinator.ContentRegion) throws -> [CGFloat] {
       let anchor = try XCTUnwrap(model.focusCoordinator.anchorView(for: region))
-      return views(HarnessSelectableTextView.self, in: hosting)
-        .filter { $0.convert($0.visibleRect, to: anchor).intersects(anchor.bounds) }
-        .map(\.configuredBaseFont.pointSize)
+      return try views(HarnessSelectableTextView.self, in: hosting)
+        .filter {
+          !$0.string.isEmpty && $0.convert($0.visibleRect, to: anchor).intersects(anchor.bounds)
+        }
+        .map { view in
+          let font = try XCTUnwrap(
+            view.textStorage?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
+          return font.pointSize
+        }
     }
     let conversation = try XCTUnwrap(fontSizes(in: .stream).first)
     let card = try fontSizes(in: .dock)

@@ -185,6 +185,58 @@ extension HarnessUserTurnCardTests {
     }
   }
 
+  func testHomeSendAllowsWordSelectionAndCopyOnlyAfterTheTextSettles() throws {
+    let text = "alpha\nB\nC\nbravo\nE\nF\nG\nH\nI"
+    let composer = try makeComposer(text: text, maxLines: 6)
+    let input = try inputScroll(composer, first: 3)
+    let motion = HomeExitMotion(elapsed: 0, inputScroll: input)
+    let host = NSHostingView(rootView: card(text: text, motion: motion))
+    let window = mount(host)
+    let turn = try textView(in: window)
+    let rect = try XCTUnwrap(turn.searchMatchRect(for: NSRange(location: 1, length: 1)))
+    let event = turn.mouseEvent(.rightMouseDown, at: NSPoint(x: rect.midX, y: rect.midY))
+    let moving = host.hitTest(event.locationInWindow) as? HarnessUserTurnTextView
+    XCTAssertNil(moving)
+    XCTAssertNil(moving?.menu(for: event))
+    XCTAssertEqual(turn.selectedRange().length, 0)
+
+    let settled = HomeExitMotion(elapsed: Theme.Motion.homeExit, inputScroll: input)
+    host.rootView = card(text: text, motion: settled)
+    flush(window)
+    let hit = try XCTUnwrap(host.hitTest(event.locationInWindow) as? HarnessUserTurnTextView)
+    XCTAssertTrue(hit === turn)
+    let menu = try XCTUnwrap(hit.menu(for: event))
+    XCTAssertEqual(hit.selectedPlainText(), "alpha")
+    let copy = try XCTUnwrap(
+      menu.items.firstIndex { $0.title == hit.localization.string(.menuCopy) })
+    menu.performActionForItem(at: copy)
+    XCTAssertEqual(AppPasteboard.current.string(forType: .string), "alpha")
+  }
+
+  func testHomeSendKeepsTheSecondLineAtTheTopAfterSkillSeparatorCombiningMarks() throws {
+    let body = "\u{0301}\u{0301}A\nB\nCC\nDD\nEE\nFF\nGG"
+    let text = "/review \(body)"
+    let composer = try makeComposer(text: text, maxLines: 6)
+    let input = try inputScroll(composer, first: 1)
+    XCTAssertEqual(input.firstCharacter, (text as NSString).range(of: "B").location)
+    let item = HarnessDeliveredItem(kind: .skill, summary: "/review", shown: text)
+    let model = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil),
+      sessions: [DesignSceneFixtures.harnessLiveSession("s1", seq: 1, state: .idle)],
+      entriesBySession: ["s1": [.delivered(items: [item])]])
+    XCTAssertEqual(model.displayedItems.first?.kind, .userTurn(skill: "/review", text: body))
+    let stream = HarnessSessionStreamView(data: model.makeSessionStreamData(), liveStream: model)
+      .environment(\.homeExitMotion, HomeExitMotion(elapsed: 0, inputScroll: input))
+    let window = mount(NSHostingView(rootView: stream))
+    let turn = try textView(in: window)
+    XCTAssertEqual(
+      input.characterIndex(for: "/review"), (turn.string as NSString).range(of: "B").location)
+    let band = NSRect(
+      x: 0, y: 0, width: turn.bounds.width, height: Theme.Layout.harnessComposerInputLineHeight)
+    let expected = ("B" as NSString).size(withAttributes: [.font: turn.configuredBaseFont])
+    XCTAssertEqual(try inkWidth(of: turn, in: band), expected.width, accuracy: 2)
+  }
+
   func testHomeSendKeepsTheFirstVisibleLineWhenOnlyTheLastTwoLinesWrap() throws {
     let height = Theme.Layout.harnessComposerInputLineHeight
     let tail = String(repeating: "終", count: 50)

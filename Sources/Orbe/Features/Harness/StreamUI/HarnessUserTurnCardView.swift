@@ -40,7 +40,6 @@ struct HarnessUserTurnCardView: View {
         skill: skill, text: text, textMetrics: textMetrics, motion: homeExitMotion
       )
       .harnessSearchPart(.text)
-      .harnessStreamFocusAnchor()
     }
     .padding(.horizontal, Theme.Layout.harnessUserCardPadX)
     .padding(.vertical, Theme.Layout.harnessUserCardPadY)
@@ -164,6 +163,10 @@ final class HarnessUserTurnTextView: HarnessSelectableTextView {
     guard next != homeExitText else { return }
     homeExitText = next
     needsDisplay = true
+  }
+
+  override func isPointInInteractiveArea(_ localPoint: NSPoint) -> Bool {
+    homeExitText == nil && super.isPointInInteractiveArea(localPoint)
   }
 
   private var anchorOffset: CGFloat {
