@@ -3,14 +3,38 @@ import Testing
 @testable import OrbeMobile
 
 struct RequestContentTests {
-  func permission(_ materials: [Material], omitting omitted: Int = 0) -> Permission {
+  func permission(
+    _ materials: [Material], title: String = "Bash", omitting omitted: Int = 0
+  ) -> Permission {
     Permission(
-      title: "Bash", materials: materials, omittedMaterials: omitted,
+      title: title, materials: materials, omittedMaterials: omitted,
       choices: SampleTexts.permissionChoices)
   }
 
   @Test(
-    "許可の材料が引数だけか、材料が無いときは、題名を出す",
+    "許可の題名は、材料から読み取れなければ出す",
+    arguments: [
+      ("Fetch https://example.com", .text(Excerpt(text: "変更点を要約する"))),
+      ("Bash", .arguments(Excerpt(text: "{}"))),
+      ("Edit", .diff(Diff(path: "README.md"))),
+    ] as [(String, Material)])
+  func showsTitle(title: String, material: Material) {
+    #expect(permission([material], title: title).visibleTitle == title)
+  }
+
+  @Test(
+    "許可の題名は、コマンドか文の先頭、または差分のパスと同じなら省く",
+    arguments: [
+      ("git add . …", .command(Excerpt(text: "git add .\ngit commit"))),
+      ("計画の 確認", .text(Excerpt(text: "計画の\n確認\n1. 調査"))),
+      ("README.md", .diff(Diff(path: "README.md"))),
+    ] as [(String, Material)])
+  func omitsRepeatedTitle(title: String, material: Material) {
+    #expect(permission([material], title: title).visibleTitle == nil)
+  }
+
+  @Test(
+    "許可の材料が引数だけのときは、引数を最初から開く",
     arguments: [
       ([], true),
       ([.arguments(Excerpt(text: "{}"))], true),
@@ -18,7 +42,7 @@ struct RequestContentTests {
       ([.text(Excerpt(text: "README を読む"))], false),
       ([.diff(Diff(path: "README.md"))], false),
     ] as [([Material], Bool)])
-  func describesPermissionByTitle(materials: [Material], isDescribedOnlyByTitle: Bool) {
+  func opensArgumentsWithoutOtherMaterials(materials: [Material], isDescribedOnlyByTitle: Bool) {
     #expect(permission(materials).isDescribedOnlyByTitle == isDescribedOnlyByTitle)
   }
 

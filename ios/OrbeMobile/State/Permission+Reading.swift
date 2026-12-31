@@ -8,12 +8,26 @@ extension Permission {
     }
   }
 
+  var visibleTitle: String? {
+    let words = title.singleLine
+    guard !words.isEmpty, !materials.contains(where: { $0.repeats(words) }) else { return nil }
+    return title
+  }
+
   var isDescribedOnlyByTitle: Bool { materials.allSatisfy(\.isArguments) }
 
   var isIncomplete: Bool { omittedMaterials > 0 || materials.contains(where: \.isTruncated) }
 }
 
 extension Material {
+  fileprivate func repeats(_ title: String) -> Bool {
+    switch self {
+    case .command(let excerpt), .text(let excerpt): excerpt.text.singleLine.hasPrefix(title)
+    case .diff(let diff): diff.path.singleLine == title
+    case .arguments: false
+    }
+  }
+
   fileprivate var isDiff: Bool {
     if case .diff = self { true } else { false }
   }
@@ -31,5 +45,12 @@ extension Material {
     case .command(let excerpt), .text(let excerpt), .arguments(let excerpt): excerpt.isTruncated
     case .diff(let diff): diff.isTruncated
     }
+  }
+}
+
+extension String {
+  fileprivate var singleLine: String {
+    let words = split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    return words.hasSuffix("…") ? String(words.dropLast()) : words
   }
 }

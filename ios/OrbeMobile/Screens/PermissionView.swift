@@ -8,7 +8,7 @@ struct PermissionView: View {
       Text(permission.question)
         .textStyle(16, line: 25, weight: .semibold)
         .accessibilityAddTraits(.isHeader)
-      if permission.isDescribedOnlyByTitle { MaterialText(text: permission.title) }
+      if let title = permission.visibleTitle { MaterialText(text: title) }
       ForEach(permission.materials.indices, id: \.self) { index in
         switch permission.materials[index] {
         case .command(let excerpt): CommandBox(command: excerpt.text)
