@@ -106,7 +106,7 @@ extension OpenRequest {
 
   private var background: RemoteRequest.Background? {
     guard case .raised(let raised, _) = source else { return nil }
-    return raised.report.background.map { RemoteRequest.Background(cwd: $0.cwd) }
+    return raised.report.background.map { RemoteRequest.Background(cwd: Self.folder($0.cwd)) }
   }
 
   private var kind: String? {
@@ -149,6 +149,11 @@ extension OpenRequest {
     }
     return HarnessTextSanitizer.sanitizeOptionalApprovalSingleLine(
       request.headingText, limit: HarnessTextSanitizer.maxToolTitleLimit)
+  }
+
+  static func folder(_ path: String) -> String {
+    HarnessTextSanitizer.sanitizeApprovalIdentifier(
+      path, limit: HarnessTextSanitizer.maxToolTitleLimit)
   }
 
   private static func line(_ raw: String?) -> String? {

@@ -242,12 +242,12 @@ final class ClaudeRequestTests: OrbeTestCase {
 
   func testARequestOfABackgroundConversationIsMarkedAndCannotBeInterrupted() throws {
     let raised = RaisedRequest(
-      .raised(subject: "ls", background: "/usr/作業"), of: "claude", endsWithNotice: false,
+      .raised(subject: "ls", background: Self.cwd), of: "claude", endsWithNotice: false,
       receivedAt: Date())
     let request = OpenRequest(
       raised, hook: try Self.request("Bash", ["command": "ls"]), tabId: 1)
     XCTAssertEqual(request.row.tabId, 1)
-    XCTAssertEqual(request.row.background, RemoteRequest.Background(cwd: "/usr/作業"))
+    XCTAssertEqual(request.row.background, RemoteRequest.Background(cwd: Self.shownCwd))
     XCTAssertEqual(try content(request).choices.map(\.optionId), ["allow_once", "reject"])
   }
 }

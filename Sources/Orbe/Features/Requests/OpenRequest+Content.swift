@@ -40,10 +40,7 @@ extension OpenRequest {
 
   private var cwd: String? {
     guard case .raised(_, let request?) = source else { return nil }
-    return request.cwd.map {
-      HarnessTextSanitizer.sanitizeApprovalIdentifier(
-        $0, limit: HarnessTextSanitizer.maxToolTitleLimit)
-    }
+    return request.cwd.map(Self.folder)
   }
 }
 
