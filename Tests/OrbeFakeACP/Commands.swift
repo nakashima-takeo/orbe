@@ -35,9 +35,8 @@ func runPromptScript(server: FakeACPServer, session: FakeSession, text: String) 
       handlePermission(server: server, sessionId: session.id, title: title)
     case "!mcp-permission":
       handleMCPPermission(server: server, sessionId: session.id, rest: rest)
-    case "!hang":
-      session.waitForCancel()
-      return .stop("cancelled")
+    case "!hang", "!await-steer":
+      if let ending = waitCommand(command, server, session) { return ending }
     case "!config-update", "!effort-update", "!commands-update":
       settingsUpdateCommand(command, rest, server, session)
     case "!stop":
@@ -61,6 +60,19 @@ func runPromptScript(server: FakeACPServer, session: FakeSession, text: String) 
     }
   }
   return .stop(stopReason)
+}
+
+private func waitCommand(
+  _ command: String, _ server: FakeACPServer, _ session: FakeSession
+) -> PromptEnding? {
+  guard command == "!await-steer" else {
+    session.waitForCancel()
+    return .stop("cancelled")
+  }
+  guard let steered = session.waitForSteer() else { return .stop("cancelled") }
+  let ending = runPromptScript(server: server, session: session, text: steered)
+  if case .stop("end_turn") = ending { return nil }
+  return ending
 }
 
 private func promptErrorCommand(

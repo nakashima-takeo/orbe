@@ -94,9 +94,9 @@ final class FakeACPServer {
     case "session/set_config_option":
       guard let id else { return }
       handleSetConfigOption(id: id, params: params)
-    case "session/prompt":
+    case "session/prompt", "_session/steering":
       guard let id else { return }
-      handlePrompt(id: id, params: params)
+      handlePrompt(id: id, method: method, params: params)
     case "session/cancel":
       if let sessionId = params["sessionId"] as? String {
         session(for: sessionId)?.markCancelled()
@@ -157,11 +157,13 @@ final class FakeACPServer {
     {
       agentCaps["mcpCapabilities"] = capabilities
     }
-    return [
+    var result: [String: Any] = [
       "protocolVersion": 1,
       "agentCapabilities": agentCaps,
       "agentInfo": ["name": "fake-agent", "version": "0.1.0"],
     ]
+    if config.supportsSteering { result["_meta"] = ["steering": ["supported": true]] }
+    return result
   }
 
   private func handleSessionOpen(
@@ -201,7 +203,7 @@ final class FakeACPServer {
     if let json = config.commandsJSON { sendAvailableCommands(sessionId: sessionId, json: json) }
   }
 
-  private func handlePrompt(id: Any, params: [String: Any]) {
+  private func handlePrompt(id: Any, method: String, params: [String: Any]) {
     guard let sessionId = params["sessionId"] as? String,
       let session = session(for: sessionId)
     else {
@@ -211,10 +213,20 @@ final class FakeACPServer {
     let blocks = params["prompt"] as? [[String: Any]] ?? []
     let text = blocks.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }
       .joined()
+    if method == "_session/steering" {
+      handleSteering(id: id, session: session, text: text)
+      return
+    }
     if let path = config.dumpPromptsPath { appendJSONLine(path: path, object: ["text": text]) }
-    session.resetCancel()
+    if config.cliStyle == .agy, session.isRunningTurn {
+      handleOverlappingPrompt(id: id, session: session, text: text)
+      return
+    }
+    session.beginTurn(promptId: id)
     Thread.detachNewThread {
-      switch answerPrompt(server: self, session: session, text: text) {
+      let ending = answerPrompt(server: self, session: session, text: text)
+      let id = session.endTurn() ?? id
+      switch ending {
       case .stop(let stopReason):
         self.sendResult(id: id, result: ["stopReason": stopReason])
       case .error(let code, let message, let data):
