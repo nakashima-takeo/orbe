@@ -81,22 +81,33 @@ final class HarnessStreamFocusTests: OrbeTestCase {
     XCTAssertEqual(answer.selectedRange().length, 0)
   }
 
-  func testUserTurnKeepsDoubleClickedWordWhenAnotherMessageCommits() throws {
+  func testUserTurnKeepsDoubleClickedWordAcrossMessageCommitAndEvacuatesOnRemoval() throws {
     let turn = HarnessEntry.delivered(
-      items: [.init(kind: .human, summary: "Swift", shown: "Swift")])
+      items: [.init(kind: .human, summary: "TextKit Swift", shown: "TextKit Swift")])
     let stage = try makeStage(source([turn], pending: [.message(text: "生成中の回答")]))
-    let scope = HarnessStreamFocusScope(itemId: "c-0-0")
-    let (responder, range) = try selectWord(in: scope, on: stage)
-    let stream = stage.stream
-    XCTAssertEqual(stream.streamingMessageItemId, "p-message-0")
+    placeOffscreen(stage.window)
+    stage.settle()
+    let view = try XCTUnwrap(stage.views(HarnessUserTurnTextView.self).first)
+    let range = (view.string as NSString).range(of: "Swift")
+    let point = try clickPoint(for: range, in: view)
+    deliverClick(at: point, in: stage.window, clickCount: 2)
+    XCTAssertTrue(stage.window.firstResponder === view)
+    XCTAssertEqual(view.selectedPlainText(), "Swift")
+    XCTAssertEqual(stage.stream.streamingMessageItemId, "p-message-0")
 
-    stage.show(source([turn, .message(text: "確定した回答")]))
-    XCTAssertNil(stream.streamingMessageItemId)
-    XCTAssertEqual(stream.displayedItems.last?.id, "c-1")
-    XCTAssertTrue(stage.window.firstResponder === responder)
-    XCTAssertEqual(selectedRange(of: responder), range)
-    XCTAssertEqual(stream.focusCoordinator.streamFocusScope(of: responder, in: stage.host), scope)
+    let answer = HarnessEntry.message(text: "確定した回答")
+    stage.show(source([turn, answer]))
+    XCTAssertNil(stage.stream.streamingMessageItemId)
+    XCTAssertEqual(stage.stream.displayedItems.last?.id, "c-1")
+    XCTAssertTrue(stage.window.firstResponder === view)
+    XCTAssertEqual(view.selectedRange(), range)
+    XCTAssertEqual(view.streamFocusScope, .init(itemId: "c-0-0"))
     XCTAssertTrue(stage.host.ownsKeyRouting)
+
+    stage.stream.previewSource = source([answer])
+    stage.stream.rebuildCommittedForDisplayedSession()
+    assertComposerFocus(in: stage)
+    XCTAssertEqual(view.selectedRange().length, 0)
   }
 
   func selectWord(in scope: HarnessStreamFocusScope, on stage: HarnessSearchStage) throws
@@ -188,7 +199,6 @@ extension HarnessStreamFocusTests {
     let meta = HarnessTurnMeta(kind: .claude, model: nil, durationMs: 100)
     let stage = try makeStage(
       source([
-        .delivered(items: [.init(kind: .human, summary: "依頼", shown: "依頼")]),
         .outcome(.completed(waits: [], reportedTo: nil, held: false, meta: meta)),
         .toolRejected(tool: "Skill", error: "詳細", reason: nil),
         .parentHandoff(
@@ -201,13 +211,11 @@ extension HarnessStreamFocusTests {
     let stream = stage.stream
     stream.toggleExpandAllLogs()
     stage.settle()
-    let scopes = [
-      HarnessStreamFocusScope(itemId: "c-0-0"),
-      HarnessStreamFocusScope(itemId: "c-1"),
-      HarnessStreamFocusScope(itemId: "c-2", expandedIds: ["c-2"], logPart: .body(0)),
-      HarnessStreamFocusScope(itemId: "c-3", expandedIds: ["c-3"]),
-      HarnessStreamFocusScope(
-        itemId: "wg-4", expandedIds: ["wg-4", "wg-4-thought-0"], logPart: .body(0)),
+    let scopes: [HarnessStreamFocusScope] = [
+      .init(itemId: "c-0"),
+      .init(itemId: "c-1", expandedIds: ["c-1"], logPart: .body(0)),
+      .init(itemId: "c-2", expandedIds: ["c-2"]),
+      .init(itemId: "wg-3", expandedIds: ["wg-3", "wg-3-thought-0"], logPart: .body(0)),
     ]
     for scope in scopes {
       let anchor = try XCTUnwrap(
