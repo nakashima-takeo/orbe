@@ -15,7 +15,7 @@ extension WindowController {
     if !preservePendingAdapterRetry {
       MainActor.assumeIsolated {
         if !harnessRuntime.adapterCoordinator.hasActiveOperations {
-          pendingAdapterRetryTab = nil
+          session.pendingAdapterRetryTab = nil
         }
       }
     }
@@ -31,6 +31,7 @@ extension WindowController {
       agents: agentLauncher.detectedCommands,
       localization: localization,
       update: updateState,
+      loginItem: loginItem,
       cmdTapPermissionGranted: { CmdDoubleTapMonitor.globalMonitoringPermitted },
       hasResolvedCatalog: agentLauncher.hasResolvedCatalog,
       harnessContext: harnessContext,
@@ -39,6 +40,7 @@ extension WindowController {
     model.settingsPalette = p
     model.overlay = .settingsPalette
     p.startHarnessExtensionScan()
+    loginItem?.refresh()
     p.focus()
     reconfirmFocusNextTick()
   }
@@ -50,12 +52,12 @@ extension WindowController {
       guard let self else { return }
       switch scope {
       case .global:
-        self.applySetting(change, scope: .global)
+        self.session.applySetting(change, scope: .global)
       case .workspace:
         guard let openingWorkspace,
           self.workspaces.contains(where: { $0 === openingWorkspace })
         else { return }
-        self.applySetting(change, scope: .workspace, target: openingWorkspace)
+        self.session.applySetting(change, scope: .workspace, target: openingWorkspace)
       }
     }
     p.onOpenAccessibilitySettings = {
@@ -67,10 +69,8 @@ extension WindowController {
     }
     p.onSelectLanguage = { [weak self] language in
       guard let self else { return }
-      self.localization.language = language
+      self.session.setLanguage(language)
       self.onLanguageChanged?()
-      self.refreshChrome()
-      AppStatePersistence.update { $0.preferredLanguage = language.rawValue }
     }
     p.onPreviewSound = { [weak self] source, event, volume in
       guard let self else { return }
@@ -99,7 +99,7 @@ extension WindowController {
     sourceTab: WorkspaceTab? = nil
   ) {
     guard !model.overlayMustStayOpen else { return }
-    pendingAdapterRetryTab = sourceTab
+    session.pendingAdapterRetryTab = sourceTab
     presentSettingsPalette(preservePendingAdapterRetry: true)
     model.settingsPalette?.openHarnessAdapters(focusing: kind)
   }
@@ -116,7 +116,7 @@ extension WindowController {
 
   private func makeHarnessSettingsContext(for openingWorkspace: Workspace) -> HarnessSettingsContext
   {
-    let activeCwd = activeTab.map { resolveControlLocation(for: $0).cwd }
+    let activeCwd = activeTab.map { session.effectiveLocation(of: $0).cwd }
     let folder = HarnessRepositoryTarget.effectivePath(
       tabCwd: activeCwd, workspaceRootPath: openingWorkspace.rootPath)
     return MainActor.assumeIsolated {
@@ -142,48 +142,19 @@ extension WindowController {
     }
   }
 
-  func applySetting(
-    _ change: SettingChange, scope: SettingsScope, target: Workspace? = nil
-  ) {
-    let target = target ?? current
-    switch scope {
-    case .global:
-      settingsStore.applyGlobal(change)
-    case .workspace:
-      guard SettingsRegistry.descriptor(change.id).allowsWorkspaceOverride else { return }
-      var override = target.settingsOverride ?? SettingsLayer()
-      override.apply(change)
-      target.settingsOverride = override.isEmpty ? nil : override
-      scheduleSave()
-    }
+  func settingDidApply(_ change: SettingChange, scope: SettingsScope, target: Workspace) {
     if scope == .global || target === current { applyActiveWorkspaceConfig() }
-    if SettingsRegistry.customSoundSourceIDs.contains(change.id) { collectCustomSoundGarbage() }
-    if let trigger = HarnessSettingsOrAdapterChangeTrigger.from(
-      settingID: change.id, scope: scope, workspaceId: target.id)
-    {
-      MainActor.assumeIsolated {
-        guard case .adapterCommandChanged(let kind, _, _) = trigger else {
-          reconcileHarnessTabsAfterChange(trigger)
-          return
-        }
-        let referenceWorkspace = adapterErrorReferenceWorkspace
-        let affectsReference =
-          scope == .workspace
-          ? target === referenceWorkspace
-          : referenceWorkspace.settingsOverride?[SettingKeys.harnessAdapterCommand(for: kind)]
-            == nil
-        if affectsReference {
-          harnessRuntime.adapterCoordinator.clearError(for: kind)
-        }
-        reconcileHarnessTabsAfterChange(trigger)
-        harnessRuntime.notifyFallbackPolicyChanged(.adapterConfiguration([kind]))
-        if scope == .global || target === current {
-          harnessRuntime.invalidateAdapterConfiguration(for: kind)
-        } else {
-          harnessRuntime.modelProbeStore.invalidateAdapterConfiguration(for: kind)
-        }
-      }
-    }
+    guard
+      case .adapterCommandChanged(let kind, _, _)? = HarnessSettingsOrAdapterChangeTrigger.from(
+        settingID: change.id, scope: scope, workspaceId: target.id)
+    else { return }
+    let referenceWorkspace = adapterErrorReferenceWorkspace
+    let affectsReference =
+      scope == .workspace
+      ? target === referenceWorkspace
+      : referenceWorkspace.settingsOverride?[SettingKeys.harnessAdapterCommand(for: kind)] == nil
+    guard affectsReference else { return }
+    MainActor.assumeIsolated { harnessRuntime.adapterCoordinator.clearError(for: kind) }
   }
 
   private var adapterErrorReferenceWorkspace: Workspace {

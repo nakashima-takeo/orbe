@@ -30,8 +30,8 @@ final class TabEventEmitTests: OrbeTestCase {
   }
 
   func testTitleChangeEmitsTitleOnlyOnRealChange() throws {
-    let wc = try makeBackgroundController()
-    let tab = try XCTUnwrap(wc.workspaces[1].tabs.first)
+    let session = try startWithBackgroundWorkspace()
+    let tab = try XCTUnwrap(session.workspaces[1].tabs.first)
     let w = armWait(id: 1, kind: "title", tabId: tab.id)
 
     tab.report(.title("vim"))
@@ -75,7 +75,7 @@ final class TabEventEmitTests: OrbeTestCase {
     let recorder = TabEventRecorder(wc)
     defer { recorder.teardown() }
 
-    wc.closeTab(tab, origin: .controlAPI)
+    wc.session.closeTab(tab, origin: .controlAPI)
     tab.report(.title("vim"))
 
     XCTAssertEqual(recorder.take(), [.closed(tab.id)])

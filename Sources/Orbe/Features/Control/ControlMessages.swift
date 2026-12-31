@@ -60,7 +60,7 @@ extension ControlEvent {
         failed: status?.hasFailed == true)
     case .pwd(let path): self = .pwd(tabId: tabId, path: path)
     case .agentChanged, .needsAttention, .hookReported, .titleChanged, .identity, .closeRequested,
-      .terminalStatusChanged, .cwdSynced:
+      .terminalStatusChanged, .cwdSynced, .connectionChanged:
       return nil
     }
   }

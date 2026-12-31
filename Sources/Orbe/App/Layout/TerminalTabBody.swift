@@ -1,6 +1,5 @@
 import Foundation
 import OrbeSessionLog
-import OrbeTerminalCore
 import OrbeTerminalWire
 
 final class TerminalTabBody {
@@ -64,9 +63,6 @@ final class TerminalTabBody {
     // 起動の呼び出しの中で失敗したときも、呼び出した側が待ち始めた後に届ける。
     if !hadState { DispatchQueue.main.async { [weak self] in self?.emitAgentState() } }
   }
-
-  func paste(_ text: String) { terminal.paste(text) }
-  func press(_ key: TerminalKeyPress) { terminal.press(key) }
 
   func renumber(_ id: Int, with replacement: any TabTerminal) -> any TabTerminal {
     tabId = id
@@ -163,14 +159,14 @@ final class TerminalTabBody {
     var slot = agentSlot
     var hasChangedState = false
     var hasHook = false
-    var changes: [SessionChange] = []
+    var changes: [AgentSlotChange] = []
     for report in reports {
       let before = slot
       guard let applied = slot.apply(report, receivedAt: receivedAt) else { continue }
       if applied.hasChangedState { hasChangedState = true }
       if case .hook = report { hasHook = true }
       if before.identity != slot.identity {
-        changes.append(SessionChange(before: before, after: slot, applied: applied))
+        changes.append(AgentSlotChange(before: before, after: slot, applied: applied))
       }
     }
     // agentSlot を変えると、端末ホストに預ける。その後に落ちると、もう一度届いた報告では同一性が変わらず、記録が欠ける。
@@ -182,7 +178,7 @@ final class TerminalTabBody {
     }
   }
 
-  private func record(_ change: SessionChange) {
+  private func record(_ change: AgentSlotChange) {
     let (before, after, applied) = (change.before, change.after, change.applied)
     if let closed = before.identity {
       onEvent?(
@@ -247,7 +243,7 @@ final class TerminalTabBody {
   }
 }
 
-private struct SessionChange {
+private struct AgentSlotChange {
   let before: AgentSlot
   let after: AgentSlot
   let applied: AgentSlot.Applied

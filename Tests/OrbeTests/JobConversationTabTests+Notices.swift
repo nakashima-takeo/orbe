@@ -106,6 +106,66 @@ extension JobConversationTabTests {
     XCTAssertEqual(shown?.event, .failed(run: id))
   }
 
+  func testAFailureIsNotShownWhileSwitchingToFullScreen() throws {
+    let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
+    let id = try fail("job")
+
+    window.isSwitchingToFullScreen = true
+    operate()
+    wc.attentionStore.transient = nil
+    operate()
+    XCTAssertNil(shown, "全画面へ切り替えている間に出し直した")
+
+    window.isSwitchingToFullScreen = false
+    operate()
+    XCTAssertEqual(shown?.event, .failed(run: id))
+  }
+
+  func testFullScreenIsReportedWhenASwitchEndsOrFails() throws {
+    let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
+    let attention = wc.session.attention
+    window.isFullScreen = true
+    XCTAssertTrue(attention.visibility.isFullScreen, "全画面に入った")
+    window.isFullScreen = false
+    XCTAssertFalse(attention.visibility.isFullScreen, "全画面を抜けた")
+
+    window.isSwitchingToFullScreen = true
+    wc.windowDidFailToExitFullScreen(window)
+    XCTAssertTrue(attention.visibility.isFullScreen, "全画面を抜けられなかった")
+    window.isSwitchingToFullScreen = false
+    wc.windowDidFailToEnterFullScreen(window)
+    XCTAssertFalse(attention.visibility.isFullScreen, "全画面に入れなかった")
+  }
+
+  func testTheAppConnectsTheJobsAndRemindsWhenItBecomesActive() throws {
+    let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
+    runner.close()
+    let delegate = AppDelegate(launchMode: .interactive)
+    delegate.isGlobalMonitoringPermitted = { false }
+    delegate.windowController = wc
+    delegate.startJobRunner()
+    defer { ControlServer.shared.jobs = nil }
+    runner = try XCTUnwrap(ControlServer.shared.jobs)
+    runner.isAwaitingTabs = false
+    pumpMain(until: { runner.phase == .ready }, "ジョブを操作できるようにならない")
+    try misfire("job")
+    XCTAssertEqual(wc.session.jobsToConfirm?(wc.current.id).registered, 1)
+    let becomeActive = {
+      delegate.applicationDidBecomeActive(
+        Notification(name: NSApplication.didBecomeActiveNotification))
+      nextTurn()
+    }
+
+    wc.attentionStore.transient = nil
+    window.isSwitchingToFullScreen = true
+    becomeActive()
+    XCTAssertNil(shown, "全画面へ切り替えている間に出し直した")
+
+    window.isSwitchingToFullScreen = false
+    becomeActive()
+    XCTAssertEqual(shown?.name, "job")
+  }
+
   func testARerunFailureIsNotShownAgain() throws {
     let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
     window.isKey = false
@@ -166,7 +226,7 @@ extension JobConversationTabTests {
     try misfire("job")
     let notice = try XCTUnwrap(shown)
     let workspace = wc.current.id
-    wc.createWorkspace(name: "other", rootPath: TestScratch.caseDir.path)
+    wc.session.createWorkspace(name: "other", rootPath: TestScratch.caseDir.path)
     XCTAssertNotEqual(wc.current.id, workspace, "前提: 別の workspace にいる")
 
     wc.openConversation(of: notice)
@@ -174,18 +234,27 @@ extension JobConversationTabTests {
     XCTAssertEqual(wc.current.id, workspace)
   }
 
-  func testClickingAWaitOpensItsConversationWhileAnotherOfTheRunIsVisible() throws {
+  func testEveryWaitIsListedOnceUntilAnsweredAndOpensItsOwnConversation() throws {
     let id = try start(
       steps: ["a", "b"].map { JobRunnerTests.agent($0, "!permission \($0)") })
     pumpMain(until: { runner.waitNotices.count == 2 }, timeout: 20, "確認待ちが 2 つにならない")
     let waits = runner.waitNotices
     let conversations = waits.compactMap { $0.wait?.conversation }
     XCTAssertEqual(try runner.conversationsToOpen(of: id).map(\.id), conversations, "前提")
+    pumpMain(until: { wc.attentionStore.count == 2 }, "確認待ちを件数に加えない")
+    let listed = wc.attentionStore.jobWaits.map(\.notice)
+    XCTAssertEqual(listed, waits, "待っている時間の長い順に並ばない")
 
-    for (notice, conversation) in zip(waits, conversations) {
+    for (notice, conversation) in zip(listed, conversations) {
       wc.openConversation(of: notice)
       XCTAssertEqual(wc.visibleTab?.harnessBody?.conversationId, conversation)
     }
+    wc.session.attention.refresh()
+    XCTAssertEqual(wc.attentionStore.count, 2, "会話をタブで開くと、件数が変わる")
+
+    try allow(in: XCTUnwrap(wc.visibleTab?.harnessBody))
+    pumpMain(until: { wc.attentionStore.count == 1 }, timeout: 20, "答えた確認待ちが件数に残る")
+    XCTAssertEqual(wc.attentionStore.jobWaits.map(\.notice), [waits[0]])
   }
 
   func testAnOpenTabDoesNotRepeatTheNotices() throws {
@@ -193,7 +262,7 @@ extension JobConversationTabTests {
     let first = try XCTUnwrap(awaitJobPill().jobNotice)
     wc.openConversation(of: first)
     let body = try XCTUnwrap(wc.visibleTab?.harnessBody)
-    _ = wc.openTab(workspaceIndex: wc.activeWorkspace, cwd: TestScratch.caseDir.path)
+    _ = wc.session.openTab(workspaceIndex: wc.activeWorkspace, cwd: TestScratch.caseDir.path)
     wc.attentionStore.transient = nil
 
     try allow(in: body)

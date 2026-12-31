@@ -11,7 +11,7 @@ private func objects(_ value: Any?) -> [[String: Any]] { value as? [[String: Any
 private func flag(_ value: Any?) -> Bool { value as? Bool == true }
 
 private func state(_ element: [String: Any]) -> String {
-  if element["validity"] as? String == "invalid" { return "invalid" }
+  if let validity = element["validity"] as? String, validity != "valid" { return text(validity) }
   return flag(element["active"]) ? "active" : "inactive"
 }
 
@@ -107,14 +107,18 @@ private func repositoryText(_ repository: [String: Any]) -> String {
 
 private func counts(_ plugin: [String: Any]) -> [String] {
   let diagnostics =
-    objects(plugin["diagnostics"]).count + objects(plugin["sectionDiagnostics"]).count
+    objects(plugin["diagnostics"])
+    + objects(plugin["sectionDiagnostics"]).compactMap { $0["diagnostic"] as? [String: Any] }
     + ["skills", "agents", "mcpServers", "hooks"].flatMap { objects(plugin[$0]) }
-    .reduce(0) { $0 + objects($1["diagnostics"]).count }
+    .flatMap { objects($0["diagnostics"]) }
+  let notes = diagnostics.filter { $0["severity"] as? String == "note" }.count
+  let names = { (key: String) in
+    Set(objects(plugin[key]).compactMap { $0["name"] as? String }).count
+  }
   return [
-    "skills:\(objects(plugin["skills"]).count)",
-    "agents:\(Set(objects(plugin["agents"]).compactMap { $0["name"] as? String }).count)",
+    "skills:\(names("skills"))", "agents:\(names("agents"))",
     "mcp:\(objects(plugin["mcpServers"]).count)", "hooks:\(objects(plugin["hooks"]).count)",
-    "diag:\(diagnostics)",
+    "diag:\(diagnostics.count - notes)", "notes:\(notes)",
   ]
 }
 
@@ -128,7 +132,10 @@ private func pluginBlock(_ plugin: [String: Any]) -> [String] {
 
 private func elementRows(_ package: [String: Any], indent: String) -> [String] {
   let skills = objects(package["skills"]).map {
-    row(["skill", text($0["name"]), state($0), overrideText($0), text($0["description"])])
+    row([
+      "skill", text($0["name"]), state($0), overrideText($0), text($0["relativePath"]),
+      text($0["description"]),
+    ])
   }
   let agents = objects(package["agents"]).map {
     row([
@@ -175,7 +182,7 @@ private func diagnosticRows(_ result: [String: Any]) -> [String] {
     for (key, section) in sections {
       for element in objects(package[key]) {
         let name: Any? =
-          key == "agents"
+          key == "skills" || key == "agents"
           ? "\(text(element["name"])) (\(text(element["relativePath"])))"
           : element["name"] ?? element["event"]
         for diagnostic in objects(element["diagnostics"]) {
@@ -217,7 +224,7 @@ func printHarnessPluginList(_ result: [String: Any]) {
     print(
       row(
         [text(stored["name"]), text(stored["catalogStatus"]), "-", enablement(stored)]
-          + Array(repeating: "-", count: 6)))
+          + Array(repeating: "-", count: 7)))
   }
 }
 

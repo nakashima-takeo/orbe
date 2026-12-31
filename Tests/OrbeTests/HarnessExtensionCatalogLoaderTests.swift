@@ -43,6 +43,11 @@ final class HarnessExtensionCatalogLoaderTests: OrbeTestCase {
       try Fixture.write(
         #"{"extra":{"description":"追加定義"}}"#, to: root.appendingPathComponent("roles.json"))
     }
+    for root in [home, orbe] {
+      try Fixture.write(
+        #"{"mcpServers": {"claude": {"command": "node"}}}"#,
+        to: root.appendingPathComponent(".mcp.json"))
+    }
 
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: repo, policy: Fixture.policy(trusted: true))
@@ -51,6 +56,9 @@ final class HarnessExtensionCatalogLoaderTests: OrbeTestCase {
       catalog.runtime.skills.map { "\($0.name.rawValue)@\($0.source)" },
       ["kit:k-skill@user", "r-skill@repository", "tools:t-skill@repository", "u-skill@user"])
     XCTAssertEqual(catalog.runtime.agents.map(\.name.rawValue), ["kit:k-agent", "u-agent"])
+    XCTAssertEqual(
+      catalog.runtime.mcpServers, [],
+      "プラグインに属さない .mcp.json は Claude Code 自身の設定なので読まない")
     XCTAssertNil(catalog.plugin("kit", .user)?.plugin.manifest, "plugin.json 省略時はディレクトリ名で認識する")
     XCTAssertEqual(catalog.plugin("kit", .user)?.isActive, true)
     XCTAssertEqual(catalog.plugin("tools", .repository)?.plugin.manifest?.version, "1.0.0")
@@ -64,7 +72,8 @@ final class HarnessExtensionCatalogLoaderTests: OrbeTestCase {
   func testBrokenPluginManifestExcludesWholePluginWithoutReadingContents() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
     let kit = home.appendingPathComponent("plugins/kit")
-    try Fixture.write(#"{"name": "other"}"#, to: kit.appendingPathComponent("plugin.json"))
+    try Fixture.write("{", to: kit.appendingPathComponent(".claude-plugin/plugin.json"))
+    try Fixture.write(#"{"name": "kit"}"#, to: kit.appendingPathComponent("plugin.json"))
     try Fixture.skill(in: kit, "k-skill")
     try Fixture.agent(in: kit, "k-agent", description: "d")
 
@@ -75,9 +84,7 @@ final class HarnessExtensionCatalogLoaderTests: OrbeTestCase {
     XCTAssertEqual(entry?.plugin.validity, .invalid)
     XCTAssertEqual(entry?.isActive, false)
     XCTAssertNil(entry?.plugin.package, "配下の agents/・skills/ を読まない")
-    XCTAssertEqual(
-      entry?.plugin.diagnostics.map(\.code), [.pluginNameMismatch(expected: "kit", actual: "other")]
-    )
+    XCTAssertEqual(entry?.plugin.diagnostics.map(\.code), [.invalidJSON])
     XCTAssertEqual(
       catalog.runtime.resolveSkill(name: "kit:k-skill").reason,
       "プラグイン「kit」が不正または読み込み上限で打ち切られたため、スキル「kit:k-skill」は利用できません。")
@@ -88,7 +95,8 @@ final class HarnessExtensionCatalogLoaderTests: OrbeTestCase {
     let home = TestScratch.caseDir.appendingPathComponent("home")
     let file = home.appendingPathComponent("agents/review/check.md")
     try Fixture.write(
-      "---\nname: reviewer\nmodel: sonnet\ntools: [\n  \"Read\"\n]\ndescription: 確認\n---\n  指示\r\n",
+      "---\nname: reviewer\nmodel: sonnet\ntools: [\n  \"Read\"\n]\ndisallowedTools: [a] [b]\n"
+        + "readonly: true\ndescription: 確認\n---\n  指示\r\n",
       to: file)
     try Fixture.agent(in: home, "blank", body: " \n ")
     try Fixture.agent(in: home, "Upper")
@@ -108,7 +116,9 @@ final class HarnessExtensionCatalogLoaderTests: OrbeTestCase {
       grouping: catalog.full.userStandalone.agents.map(\.agent), by: \.name.rawValue)
     XCTAssertEqual(agents["reviewer"]?.first?.filePath, Fixture.canonicalPath(file))
     XCTAssertEqual(agents["reviewer"]?.first?.relativePath, "agents/review/check.md")
-    XCTAssertEqual(agents["reviewer"]?.first?.diagnostics, [])
+    XCTAssertEqual(
+      agents["reviewer"]?.first?.diagnostics.map(\.code),
+      [.unenforcedRestriction(["tools", "disallowedTools", "readonly"])])
     XCTAssertEqual(agents["Upper"]?.first?.diagnostics.map(\.code), [.invalidAgentName("Upper")])
     XCTAssertEqual(
       agents["missing"]?.first?.diagnostics.map(\.code), [.missingRequiredKey("description")])
@@ -145,8 +155,9 @@ final class HarnessExtensionCatalogLoaderTests: OrbeTestCase {
       }
       initialPrompt: |
         初回の指示
-      tools:
-      - Read
+      readonly: false
+      skills:
+      - review
       description: 確認
       ---
       変更を確認します。

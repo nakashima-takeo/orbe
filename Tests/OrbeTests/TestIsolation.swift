@@ -119,12 +119,12 @@ enum TestIsolation {
       "隔離根が長すぎる（\(dir.path.utf8.count) > \(maxRootPathBytes)）: \(dir.path)")
     stateDir = dir
 
+    TestEnvironment.setBaseline(
+      Dictionary(uniqueKeysWithValues: OrbeRuntimeEnv.namesRemovedAtLaunch.map { ($0, nil) }))
     TestEnvironment.setBaseline([OrbePaths.stateDirEnvVar: dir.path])
     TestEnvironment.setBaseline([
       "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null",
     ])
-    TestEnvironment.setBaseline(
-      Dictionary(uniqueKeysWithValues: OrbeRuntimeEnv.inheritedSessionMarkers.map { ($0, nil) }))
     TestEnvironment.setBaseline(["SSH_ASKPASS": nil])
     TestEnvironment.setBaseline(["GIT_EDITOR": nil, "VISUAL": nil, "EDITOR": nil])
     TestEnvironment.setBaseline([
@@ -143,8 +143,10 @@ enum TestIsolation {
     CompletionLearning.fileURLOverride = dir.appendingPathComponent("completion-learning.json")
     _ = CompletionLearning.shared
 
-    let expected = dir.appendingPathComponent("control.sock").path
-    let actual = ControlServer.shared.socketPath
+    guard let expected = OrbePaths.listeningSocket(in: dir)?.path else {
+      fatalError("隔離先のソケットパスが上限を超えています")
+    }
+    let actual = ControlServer.shared.configuredSocketPath
     guard actual == expected else {
       fatalError(
         "ControlServer が隔離前に構築された（socketPath=\(actual) 期待=\(expected)）。"

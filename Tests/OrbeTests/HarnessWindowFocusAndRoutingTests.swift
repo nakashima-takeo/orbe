@@ -23,7 +23,7 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
     )
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let askLine = try Support.toolLine(
@@ -59,7 +59,7 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
     let (wc, window) = try makeWindowController(dir: dir)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     try verifyLiveLandingBlockedDuringOverlayAndUnfocusedHost(wc: wc, window: window, dir: dir)
@@ -101,7 +101,7 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
 
     _ = stream2.composer.handleInterruptEscape()
     XCTAssertTrue(stream2.composer.isInterruptArmed)
-    _ = try wc.controlCloseTab(tabId: tab2.id).get()
+    _ = try wc.session.controlCloseTab(tabId: tab2.id).get()
     XCTAssertNil(host2.focusTarget, "閉鎖時に focusTarget を解放する")
     XCTAssertFalse(stream2.composer.isInterruptArmed, "閉鎖時に中断タイマーを解除する")
   }
@@ -202,8 +202,9 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
   }
 
   func openUnconnectedHarnessTab(in wc: WindowController, dir: String) throws -> WorkspaceTab {
-    let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
-    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let opened = try XCTUnwrap(
+      wc.session.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     tab.harnessBody?.cancelResumeTask()
     return tab
   }
@@ -257,9 +258,9 @@ extension HarnessWindowFocusAndRoutingTests {
 
     window.makeFirstResponder(views.composer)
     XCTAssertEqual(stream.focusCoordinator.activeFocus, .composer)
-    wc.select(.tab(wc.current.tabs[0]))
+    wc.session.select(.tab(wc.current.tabs[0]))
     XCTAssertEqual(stream.focusCoordinator.activeFocus, .none, "背面化で activeFocus が張り付かない")
-    wc.select(.tab(wc.current.tabs[1]))
+    wc.session.select(.tab(wc.current.tabs[1]))
     flush(window)
   }
 

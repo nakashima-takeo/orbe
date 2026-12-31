@@ -6,6 +6,7 @@ struct HarnessPluginDetailInfoModel: Equatable {
   let meta: [HarnessExtensionMetaField]
   let relation: String?
   let items: HarnessExtensionPackageItems?
+  let notes: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
   let diagnostics: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
   let collisions: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
   let containsHiddenCharacters: Bool
@@ -24,7 +25,8 @@ struct HarnessPluginDetailInfoModel: Equatable {
     }
     let conflicted = Set(primary.mcpServers.filter(\.isConflicted).map(\.server.name))
     items = primary.plugin.package.map { builder.package($0, conflictedServers: conflicted) }
-    diagnostics = builder.diagnostics(primary.plugin.diagnostics)
+    notes = builder.diagnostics(primary.plugin.diagnostics.filter { !$0.needsReview })
+    diagnostics = builder.diagnostics(primary.plugin.diagnostics.filter(\.needsReview))
     collisions = builder.diagnostics(group.collisions(in: view).map(\.diagnostic))
     containsHiddenCharacters = builder.containsHiddenCharacters
   }
@@ -56,6 +58,11 @@ struct HarnessPluginDetailInfoView: View {
             style: .warning, message: l10n.string(.settingsHarnessExtHiddenWarn))
         }
         bundledItems
+      }
+      if !model.notes.isEmpty {
+        HarnessExtensionCard(title: l10n.string(.settingsHarnessExtSecUnsupported)) {
+          HarnessExtensionDiagnosticList(section: model.notes)
+        }
       }
       if !model.diagnostics.isEmpty || !model.collisions.isEmpty {
         HarnessExtensionCard(title: l10n.string(.settingsHarnessExtSecDiagnostics)) {

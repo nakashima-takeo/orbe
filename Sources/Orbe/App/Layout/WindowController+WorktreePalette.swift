@@ -15,7 +15,7 @@ extension WindowController {
         SettingKeys.worktreeDir],
       usage: { [weak self] in self?.worktreeUsage() ?? WorktreeUsage() },
       awaitsTabs: terminals.isListing, previousBase: workspace.lastWorktreeBase, openLists: .shared)
-    let guiAgents = resolveGUIAgentState(in: workspace)
+    let guiAgents = session.resolveGUIAgentState(in: workspace)
     p.setTargets(agents: guiAgents.options, defaultCommand: guiAgents.defaultCommand)
     p.onDismiss = { [weak self, weak p] in
       guard let self, let p, self.isActiveWorktreePalette(p) else { return }
@@ -58,7 +58,7 @@ extension WindowController {
       provider.facts.prepareDirectory(for: destination) { [weak self, weak p] outcome in
         guard let self, !self.isTerminatingHarness else { return }
         if case .created(_, let base) = outcome, let workspace = launch.workspace {
-          self.rememberWorktreeBase(base, in: workspace)
+          self.session.rememberWorktreeBase(base, in: workspace)
         }
         guard let p, self.isActiveWorktreePalette(p) else { return }
         switch outcome {
@@ -84,7 +84,7 @@ extension WindowController {
     guard let index = workspaces.firstIndex(where: { $0 === workspace }) else { return }
     switch target {
     case .agent(.cli(let agent)):
-      openTab(
+      session.openTab(
         workspaceIndex: index, cwd: dir,
         command: AgentCatalog.startCommand(
           agent,
@@ -92,11 +92,11 @@ extension WindowController {
         ),
         env: agentLauncher.launchEnvironment)
     case .agent(.harness):
-      launchHarnessTab(
+      session.launchHarnessTab(
         workspaceIndex: index, cwd: dir,
         firstInput: firstInput.map { WorktreePaletteFirstInput.text(for: $0, l10n: localization) })
     case .shell:
-      openTab(workspaceIndex: index, cwd: dir)
+      session.openTab(workspaceIndex: index, cwd: dir)
     }
     DispatchQueue.main.async { [weak self] in self?.focusSelection() }
   }
@@ -182,32 +182,14 @@ extension WindowController {
 
   private func worktreeUsage() -> WorktreeUsage {
     var usage = windowUsage()
-    usage.jobs = foldersUsedByJobs?() ?? []
+    usage.jobs = session.foldersUsedByJobs?() ?? []
     return usage
   }
 
   func windowUsage() -> WorktreeUsage {
-    let active = activeTab
-    return WorktreeUsage(
-      tabs: store.allTabs().map { ref in
-        WorktreeTabSnapshot(
-          cwd: worktreeSnapshotCwd(for: ref.tab),
-          title: ref.tab.displayTitle(workspaceRoot: workspaces[ref.workspaceIndex].rootPath),
-          agentState: ref.tab.agentState, isActive: ref.tab === active)
-      },
-      unsavedDocuments: MainActor.assumeIsolated { unsavedDocuments().map(\.url.path) })
-  }
-
-  private func worktreeSnapshotCwd(for tab: WorkspaceTab) -> String {
-    guard !isTerminatingHarness, !tab.activated, let body = tab.harnessBody,
-      case .dormant = body.binding
-    else {
-      return tab.cwd
-    }
-    let canonical: String? = MainActor.assumeIsolated {
-      harnessConversationStore.readOnlyCanonicalCwd(for: body.conversationId.uuidString)
-    }
-    return canonical ?? tab.cwd
+    var usage = session.tabUsage()
+    usage.unsavedDocuments = MainActor.assumeIsolated { unsavedDocuments().map(\.url.path) }
+    return usage
   }
 }
 

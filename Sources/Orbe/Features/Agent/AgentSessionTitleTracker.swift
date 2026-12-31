@@ -86,7 +86,7 @@ final class AgentSessionTitleTracker {
   }
 }
 
-extension WindowController {
+extension SessionController {
   func makeSessionTitleTracker() -> AgentSessionTitleTracker {
     AgentSessionTitleTracker { [weak self] results in
       guard let self else { return }
@@ -98,7 +98,7 @@ extension WindowController {
   }
 
   func scheduleSessionTitleSync() {
-    sessionTitleTracker?.scheduleReconcile { [weak self] in
+    sessionTitleTracker.scheduleReconcile { [weak self] in
       self?.store.allTabs().compactMap(\.tab.terminalBody) ?? []
     }
   }

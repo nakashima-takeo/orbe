@@ -142,8 +142,8 @@ private struct GearGimmickStage: View {
 
   var body: some View {
     let base = anchorGeometry ?? geometry
-    TimelineView(.animation) { context in
-      let elapsed = min(max(0, context.date.timeIntervalSince(run.startedAt)), run.duration)
+    VisibleTimelineView(.animation) { date in
+      let elapsed = min(max(0, date.timeIntervalSince(run.startedAt)), run.duration)
       let pose = GearGimmickTrack.pose(kind: run.kind, elapsed: elapsed, geometry: base)
       ZStack(alignment: .topLeading) {
         Color.clear

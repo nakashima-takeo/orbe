@@ -107,7 +107,7 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
     let wc = try restoreWorkspaces([
       WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
     ])
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     let fetchTask = Task { @MainActor in
       _ = try? await wc.harnessAdapterManager.fetchRegistry()
@@ -116,7 +116,7 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
     pumpMain(
       until: { gate.hasEntered && wc.harnessAdapterManager.hasActiveTasks }, "adapterManager 開始")
     XCTAssertFalse(wc.hasAnyLiveHarnessEntries, "前提: 生存ハブは 0 件")
-    XCTAssertTrue(wc.needsDeferredHarnessShutdown, "hasActiveTasks により遅延終了対象になる")
+    XCTAssertTrue(wc.session.needsDeferredHarnessShutdown, "hasActiveTasks により遅延終了対象になる")
 
     let delegate = AppDelegate.failingOnConfirmation()
     var busyPrompts = 0
@@ -136,9 +136,9 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
     gate.release()
     pumpMain(until: { delegate.terminationState == .readyToTerminate }, "タスク回収完了")
     XCTAssertEqual(replies, [true], "回収完了後に reply(true) を 1 回だけ呼ぶ")
-    XCTAssertFalse(wc.needsDeferredHarnessShutdown)
+    XCTAssertFalse(wc.session.needsDeferredHarnessShutdown)
 
-    wc.finalizeHarnessForTermination()
+    wc.session.finalizeHarnessForTermination()
     let reopenedConv = HarnessConversationStore.open(pruneOnOpen: false)
     defer { reopenedConv.close() }
     let reopenedConfig = HarnessConfigStore.open()
@@ -158,7 +158,7 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
       WorkspaceState(name: "drop", rootPath: dirA.path, activeTab: 0, tabs: []),
       WorkspaceState(name: "keep", rootPath: dirB.path, activeTab: 0, tabs: []),
     ])
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     let dropId = wc.workspaces[1].id
     let keepId = wc.workspaces[2].id
@@ -170,7 +170,7 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
     try wc.harnessConfigStore.setInstruction("drop-rule", scope: .workspace(dropId))
     try wc.harnessConfigStore.setInstruction("keep-rule", scope: .workspace(keepId))
 
-    wc.closeWorkspace(1, origin: .controlAPI)
+    wc.session.closeWorkspace(1, origin: .controlAPI)
     XCTAssertEqual(wc.harnessConfigStore.disabledPlugins(workspaceId: dropId), [])
     XCTAssertNil(wc.harnessConfigStore.instruction(scope: .workspace(dropId)))
     XCTAssertEqual(wc.harnessConfigStore.disabledPlugins(workspaceId: keepId), ["tools"])
@@ -180,11 +180,11 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
 
     try assertRemovalBlockerPreservesWorkspaceConfig(in: wc)
 
-    _ = wc.createWorkspace(name: "extra", rootPath: dirB.path)
+    _ = wc.session.createWorkspace(name: "extra", rootPath: dirB.path)
     wc.harnessConfigStore.close()
     XCTAssertFalse(wc.harnessConfigStore.isAvailable)
     let countBefore = wc.workspaces.count
-    wc.closeWorkspace(wc.workspaces.count - 1, origin: .controlAPI)
+    wc.session.closeWorkspace(wc.workspaces.count - 1, origin: .controlAPI)
     XCTAssertEqual(wc.workspaces.count, countBefore - 1, "config DB 不達でも workspace 削除は完走する")
   }
 }

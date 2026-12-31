@@ -7,6 +7,7 @@ final class MenuBarController: NSObject {
   private unowned let windowController: WindowController
   private let localization: LocalizationStore
   private let preferences: any PreferenceStoring
+  private let quitAll: () -> Void
   private let statusItem: NSStatusItem
   private let iconResolver: AgentIconResolver
   private let fontResolver: ChromeFontResolver
@@ -20,12 +21,13 @@ final class MenuBarController: NSObject {
 
   init(
     store: AttentionStore, windowController: WindowController, localization: LocalizationStore,
-    preferences: any PreferenceStoring = AppPreferences.current
+    preferences: any PreferenceStoring = AppPreferences.current, quitAll: @escaping () -> Void
   ) {
     self.store = store
     self.windowController = windowController
     self.localization = localization
     self.preferences = preferences
+    self.quitAll = quitAll
     iconResolver = windowController.agentIconResolver
     fontResolver = windowController.fontResolver
     statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -117,6 +119,12 @@ final class MenuBarController: NSObject {
       self.windowController.window.bringToFront()
       self.windowController.focusAttentionRow(row)
     }
+    d.onSelectJobWait = { [weak self] row in
+      guard let self else { return }
+      self.closeDropdown()
+      self.windowController.window.bringToFront()
+      self.windowController.openConversation(of: row.notice)
+    }
     d.onOpenOrbe = { [weak self] in
       guard let self else { return }
       self.closeDropdown()
@@ -127,6 +135,11 @@ final class MenuBarController: NSObject {
       self.closeDropdown()
       self.windowController.window.bringToFront()
       self.windowController.showSettingsPalette()
+    }
+    d.onQuitAll = { [weak self] in
+      guard let self else { return }
+      self.closeDropdown()
+      self.quitAll()
     }
     d.onClose = { [weak self] in
       self?.dropdown = nil
@@ -147,7 +160,7 @@ final class MenuBarController: NSObject {
       _ = store.transient?.arrivedAt
       _ = store.transient?.expiresAt
       _ = store.transient?.retracted
-      _ = store.rows.count
+      _ = store.count
     } onChange: { [weak self] in
       DispatchQueue.main.async {
         guard let self else { return }

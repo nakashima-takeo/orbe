@@ -144,10 +144,13 @@ final class HarnessLiveContextProvider: HarnessContextProvider {
 
   private static func definition(_ skill: HarnessExtensionRuntimeSkill) -> HarnessSkillDefinition {
     HarnessSkillDefinition(
-      name: skill.name.rawValue, directory: skill.directoryPath, body: skill.body)
+      name: skill.name.rawValue, directory: skill.directoryPath,
+      pluginRootPath: skill.pluginRootPath, body: skill.body)
   }
 
   private static func definition(_ agent: HarnessExtensionRuntimeAgent) -> HarnessAgentDefinition {
-    HarnessAgentDefinition(identity: agent.identity, instructions: agent.instructions)
+    HarnessAgentDefinition(
+      identity: agent.identity, pluginRootPath: agent.pluginRootPath,
+      instructions: agent.instructions)
   }
 }

@@ -14,12 +14,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     case readyToTerminate
   }
 
+  private enum LaunchStage {
+    case undecided
+    case waitingToHide
+  }
+
   private let launchMode: AppLaunchMode
   var windowController: WindowController!
   private var menuBarController: MenuBarController?
   private var jobRunner: JobRunner?
   private var localCmdTap: CmdDoubleTapMonitor?
   private var globalCmdTap: CmdDoubleTapMonitor?
+  private var launchOrigin: LaunchOrigin?
+  private var launchStage: LaunchStage?
+  private var appObservations: [NSObjectProtocol] = []
   private(set) var terminationState: TerminationState = .idle
   private var isUpdateQuitScheduled = false
   private var onUpdateQuitDecision: ((Bool) -> Void)?
@@ -42,6 +50,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   var shutdownLimit: TimeInterval = 10
 
+  var hideApp: () -> Void = { NSApp.hide(nil) }
+
+  var canHandOverFront: () -> Bool = {
+    FrontHandover.isPossible(
+      from: NSWorkspace.shared.frontmostApplication, among: NSWorkspace.shared.runningApplications)
+  }
+
+  var observeApps: (@escaping () -> Void) -> [NSObjectProtocol] = FrontHandover.observe
+
+  var isGlobalMonitoringPermitted: () -> Bool = { CmdDoubleTapMonitor.globalMonitoringPermitted }
+
   var terminateApp: () -> Void = { NSApp.terminate(nil) }
 
   var replyToShouldTerminate: (Bool) -> Void = { shouldTerminate in
@@ -54,60 +73,98 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    ControlServer.shared.prepareSocket()
     windowController = WindowController(
-      soundPlayer: launchMode.makeSoundPlayer(), presentsUI: launchMode.presentsUI)
+      session: SessionController(soundPlayer: launchMode.makeSoundPlayer()),
+      presentsUI: launchMode.presentsUI)
     ControlServer.shared.onQuitForUpdate = { [weak self] in self?.quitForUpdate(onDecision: $0) }
     MainActor.assumeIsolated { startJobRunner() }
     windowController.onLanguageChanged = { [weak self] in self?.installMainMenu() }
     installMainMenu()
+    windowController.loginItem = SystemLoginItemBackend().map { LoginItem(backend: $0) }
+    startScreen()
     if launchMode.presentsUI {
-      windowController.window.bringToFront()
       menuBarController = MenuBarController(
         store: windowController.attentionStore, windowController: windowController,
-        localization: windowController.localization)
+        localization: windowController.localization,
+        quitAll: { [weak self] in self?.terminateApp() })
       syncGlobalCmdTapMonitor()
       NSWorkspace.shared.notificationCenter.addObserver(
         self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
     }
-    windowController.whenListed { [weak self] in self?.startOutsideWork() }
+    windowController.session.whenListed { [weak self] in self?.startOutsideWork() }
     localCmdTap = CmdDoubleTapMonitor(scope: .local) { [weak self] in
       guard let self else { return }
       if let menuBar = self.menuBarController, menuBar.isDropdownOpen {
         menuBar.closeDropdown()
         return
       }
-      self.windowController.toggleAttentionPalette()
+      self.toggleAttentionPalette()
     }
     windowController.pruneUnusedHarnessAdaptersOnLaunch()
   }
 
-  private func startOutsideWork() {
-    ControlServer.shared.start(target: windowController)
-    MainActor.assumeIsolated { jobRunner?.isAwaitingTabs = false }
+  func launched(by origin: LaunchOrigin) {
+    launchOrigin = origin
+    decideScreen()
+  }
+
+  func startScreen() {
+    switch launchMode {
+    case .interactive: launchStage = .undecided
+    case .screenClosed: startClosed()
+    case .backgroundOnly: break
+    }
+    decideScreen()
+    windowController.loginItem?.prepareAtLaunch { [weak self] in self?.decideScreen() }
+  }
+
+  private func decideScreen() {
+    guard launchStage == .undecided,
+      let opens = launchOrigin?.opensScreen(with: windowController.loginItem)
+    else { return }
+    launchStage = nil
+    guard !windowController.window.hasBeenOpened else { return }
+    if opens { windowController.window.bringToFront() } else { startClosed() }
+  }
+
+  private func startClosed() {
+    launchStage = .waitingToHide
+    appObservations = observeApps { [weak self] in self?.hideIfPossible() }
+    hideIfPossible()
+  }
+
+  // 前面を渡せるアプリが無いときに隠すと、macOS は元へ戻して前面にすることがある。
+  private func hideIfPossible() {
+    guard launchStage == .waitingToHide, !windowController.window.hasBeenOpened, canHandOverFront()
+    else { return }
+    launchStage = nil
+    hideApp()
   }
 
   @MainActor
-  private func startJobRunner() {
+  func startJobRunner() {
+    let session = windowController.session
     let runner = JobRunner(
-      extensionCatalog: { [weak windowController] in
-        windowController?.harnessRuntimeCatalog(workspaceId: $0)
+      extensionCatalog: { [weak session] in session?.harnessRuntimeCatalog(workspaceId: $0) },
+      workspaceFolder: { [weak session] id in
+        session?.workspaces.first { $0.id == id }?.rootPath
       },
-      workspaceFolder: { [weak windowController] id in
-        windowController?.workspaces.first { $0.id == id }?.rootPath
-      },
-      windowUsage: { [weak windowController] in
-        windowController?.windowUsage() ?? WorktreeUsage()
-      }, harness: JobConversations(windowController.harnessRuntime))
+      windowUsage: { [weak windowController, weak session] in
+        windowController?.windowUsage() ?? session?.tabUsage() ?? WorktreeUsage()
+      }, harness: JobConversations(session.harnessRuntime))
     runner.isAwaitingTabs = true
     jobRunner = runner
     ControlServer.shared.jobs = runner
-    windowController.connectJobs(runner)
+    session.connectJobs(runner)
+    session.attention.connect(runner)
   }
 
   func applicationDidBecomeActive(_ notification: Notification) {
     guard launchMode.presentsUI else { return }
     syncGlobalCmdTapMonitor()
     remindOfJobs(isFrontmost: true)
+    windowController?.model.settingsPalette?.loginItem?.refresh()
   }
 
   @objc private func didWake() { remindOfJobs(isFrontmost: false) }
@@ -118,12 +175,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
+  func applicationShouldHandleReopen(
+    _ sender: NSApplication, hasVisibleWindows: Bool
+  ) -> Bool {
+    guard launchMode.presentsUI else { return false }
+    windowController?.window.bringToFront()
+    return true
+  }
+
+  func applicationDidUnhide(_ notification: Notification) {
+    guard launchMode.presentsUI, let windowController else { return }
+    let window = windowController.window
+    if launchStage == nil || window.hasBeenOpened, !window.isVisible { window.bringToFront() }
+    windowController.showPendingReopenedNotice()
+  }
+
   func applicationDidResignActive(_ notification: Notification) {
     windowController?.keepAppModalAbovePinnedWindow()
   }
 
   private func syncGlobalCmdTapMonitor() {
-    let granted = CmdDoubleTapMonitor.globalMonitoringPermitted
+    let granted = isGlobalMonitoringPermitted()
     if granted, globalCmdTap == nil {
       globalCmdTap = CmdDoubleTapMonitor(scope: .global) { [weak self] in
         self?.menuBarController?.showDropdown()
@@ -141,11 +213,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     NSApp.servicesMenu = MainMenu.servicesMenu(of: main)
   }
 
-  @objc func checkForUpdates(_ sender: Any?) {
-    windowController?.showUpdateCheck()
+  func toggleAttentionPalette() {
+    guard windowController.window.isOpen else {
+      windowController.window.bringToFront()
+      windowController.showAttentionPalette()
+      return
+    }
+    windowController.toggleAttentionPalette()
   }
 
-  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+  @objc func checkForUpdates(_ sender: Any?) {
+    guard let windowController else { return }
+    if !windowController.window.isOpen { windowController.window.bringToFront() }
+    windowController.showUpdateCheck()
+  }
+
+  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
   func quitForUpdate(onDecision: @escaping (Bool) -> Void) {
     guard terminationState == .idle, !isUpdateQuitScheduled else { return onDecision(false) }
@@ -190,7 +273,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       }
       reportUpdateQuitDecision(true)
       ControlServer.shared.stop()
-      target?.beginTerminationGuard()
+      target?.session.beginTerminationGuard()
       let stops = beginShutdown(for: reason, windowController: target, jobRunner: jobRunner)
       guard !stops.isEmpty else {
         terminationState = .readyToTerminate
@@ -216,7 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     for reason: QuitReason, windowController target: WindowController?, jobRunner: JobRunner?
   ) -> [Task<Void, Never>] {
     let jobs = MainActor.assumeIsolated { jobRunner?.beginShutdown() }
-    let harnesses = target.flatMap {
+    let harnesses = (target?.session).flatMap {
       $0.needsDeferredHarnessShutdown ? $0.beginShutdownAllHarnesses() : nil
     }
     let terminals = (target?.terminals).map { terminals in
@@ -243,20 +326,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     guard launchMode.presentsUI else { return true }
     let language = target?.localization.language ?? .systemDefault
     if let unsaved = target?.unsavedDocuments(), !unsaved.isEmpty {
+      target?.window.bringToFront()
       guard confirmUnsaved(unsaved, language) else { return false }
     }
     let busyKinds = HarnessCloseGate.busyKinds(
       hasTerminal: reason == .quit && target?.terminals.needsConfirmQuit == true,
       harnessCount: target?.activeOrWaitingHarnessConversationCount() ?? 0,
       jobCount: MainActor.assumeIsolated { jobRunner?.runsToConfirm(in: nil) } ?? 0)
-    return busyKinds.isEmpty || confirmBusy(busyKinds, language)
+    guard !busyKinds.isEmpty else { return true }
+    target?.window.bringToFront()
+    return confirmBusy(busyKinds, language)
   }
 
   func applicationWillTerminate(_ notification: Notification) {
     ControlServer.shared.stop()
     windowController?.settleSettingsPaletteEditing()
-    MainActor.assumeIsolated { windowController?.finalizeHarnessForTermination() }
-    windowController?.flushSave()
+    MainActor.assumeIsolated { windowController?.session.finalizeHarnessForTermination() }
+    windowController?.session.flushSave()
     MainActor.assumeIsolated { jobRunner?.close() }
+  }
+}
+
+extension AppDelegate {
+  private func startOutsideWork() {
+    ControlServer.shared.start(
+      target: windowController.session, screen: windowController)
+    MainActor.assumeIsolated { jobRunner?.isAwaitingTabs = false }
   }
 }

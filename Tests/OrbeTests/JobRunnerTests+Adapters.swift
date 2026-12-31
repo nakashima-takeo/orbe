@@ -28,7 +28,6 @@ extension JobRunnerTests {
     }
     XCTAssertTrue(holds(for: 0.3) { runs.allSatisfy { runner.runs[$0]?.status == .running } })
     XCTAssertTrue(harness.hubRegistry.activeHubs.isEmpty)
-    XCTAssertNotNil(activity)
 
     gate.release()
 

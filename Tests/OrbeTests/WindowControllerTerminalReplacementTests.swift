@@ -39,13 +39,14 @@ final class WindowControllerTerminalReplacementTests: OrbeTestCase {
 
   func connect(to wc: WindowController) -> ControlWire {
     let wire = ControlWire(target: nil)
-    ControlServer.shared.target = wc
+    ControlServer.shared.connect(wc)
     return wire
   }
 
   func testEachTerminalIsMadeForTheIdOfItsTab() throws {
     let wc = try restore(tabCounts: [2])
-    _ = try wc.controlSpawn(workspaceId: nil, cwd: nil, command: nil, openedByJob: false).get()
+    _ = try wc.session.controlSpawn(workspaceId: nil, cwd: nil, command: nil, openedByJob: false)
+      .get()
 
     let tabs = wc.current.tabs
     XCTAssertEqual(tabs.count, 3, "前提: 復元したタブが 2 枚と、新しく開いたタブが 1 枚ある")
@@ -55,8 +56,10 @@ final class WindowControllerTerminalReplacementTests: OrbeTestCase {
 
   func testControlInputReachesTheTabsTerminalInOrder() throws {
     let wc = try restore(tabCounts: [0])
-    let tab = try wc.controlSpawn(workspaceId: nil, cwd: nil, command: nil, openedByJob: false)
-      .get()
+    let tab = try wc.session.controlSpawn(
+      workspaceId: nil, cwd: nil, command: nil, openedByJob: false
+    )
+    .get()
     let wire = connect(to: wc)
     defer { wire.teardown() }
 
@@ -78,8 +81,10 @@ final class WindowControllerTerminalReplacementTests: OrbeTestCase {
 
   func testTabTextIsReturnedWhenTheTerminalAnswersLater() throws {
     let wc = try restore(tabCounts: [0])
-    let tab = try wc.controlSpawn(workspaceId: nil, cwd: nil, command: nil, openedByJob: false)
-      .get()
+    let tab = try wc.session.controlSpawn(
+      workspaceId: nil, cwd: nil, command: nil, openedByJob: false
+    )
+    .get()
     let wire = connect(to: wc)
     defer { wire.teardown() }
 
@@ -100,7 +105,7 @@ final class WindowControllerTerminalReplacementTests: OrbeTestCase {
   func testATerminalAskingToCloseClosesItsTabAsAProcessEndAndEndsAfterLeavingTheWindow() throws {
     let wc = try restore(tabCounts: [2])
     waitUntilEveryTabStarts()
-    wc.select(1)
+    wc.session.select(1)
     XCTAssertTrue(terminals.allSatisfy(\.isInWindow), "前提: どのタブの画面もウィンドウに載っている")
     let asking = wc.current.tabs[0]
     let remaining = wc.current.tabs[1]
@@ -116,10 +121,10 @@ final class WindowControllerTerminalReplacementTests: OrbeTestCase {
 
   func testRemovingAWorkspaceEndsAllItsTerminalsAfterTheyLeaveTheWindow() throws {
     let wc = try restore(tabCounts: [2, 1])
-    wc.select(1)
+    wc.session.select(1)
     XCTAssertTrue(terminals[..<2].allSatisfy(\.isInWindow), "前提: 前面の workspace の画面がウィンドウに載っている")
 
-    _ = try wc.controlRemoveWorkspace(workspaceId: wc.current.id).get()
+    _ = try wc.session.controlRemoveWorkspace(workspaceId: wc.current.id).get()
 
     XCTAssertEqual(terminals.map(\.ending), [.outOfWindow, .outOfWindow, nil])
   }
@@ -135,12 +140,12 @@ final class WindowControllerTerminalReplacementTests: OrbeTestCase {
     weak var lostScreen: SurfaceView?
 
     try autoreleasepool {
-      wc.select(1)
+      wc.session.select(1)
       let tabs = wc.current.tabs
       closedTab = tabs[0]
       closedScreen = try XCTUnwrap(wc.surfaceView(of: tabs[0]), "前提: 表示したタブは画面を持つ")
       lostScreen = try XCTUnwrap(wc.surfaceView(of: tabs[1]), "前提: 表示したタブは画面を持つ")
-      wc.closeTab(tabs[0], origin: .controlAPI)
+      wc.session.closeTab(tabs[0], origin: .controlAPI)
       terminals[1].status = .lost
       tabTerminals.onLost?(false)
     }

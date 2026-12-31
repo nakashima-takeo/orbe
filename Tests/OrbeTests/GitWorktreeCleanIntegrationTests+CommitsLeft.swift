@@ -64,11 +64,34 @@ extension GitWorktreeCleanIntegrationTests {
     XCTAssertEqual(row.unreferencedCommits, 1)
   }
 
+  func testLostRebaseRequiresConfirmationEvenWhenTheBranchIsOnOrigin() throws {
+    let path = dir.appendingPathComponent("wt").path
+    XCTAssertTrue(git(["worktree", "add", "-q", "-b", "topic", path]).isSuccess)
+    try "topic".write(toFile: path + "/a.txt", atomically: true, encoding: .utf8)
+    XCTAssertTrue(git(["-C", path, "commit", "-qam", "topic"]).isSuccess)
+    try addOrigin(pushing: ["topic"])
+    try write("a.txt", "base")
+    XCTAssertTrue(git(["commit", "-qam", "base"]).isSuccess)
+    XCTAssertFalse(git(["-C", path, "rebase", "main"]).isSuccess)
+    try FileManager.default.removeItem(atPath: path)
+
+    let row = try linkedRow(in: repo, branchPRStates: ["topic": .loaded([])])
+    XCTAssertEqual(row.branch, "topic")
+    XCTAssertTrue(row.canDeleteBranch)
+    XCTAssertEqual(row.unreferencedCommits, 0)
+    XCTAssertEqual(row.group, .caution)
+    XCTAssertTrue(row.vocabulary.contains(.inProgress(.rebase)))
+    XCTAssertTrue(row.vocabulary.contains(.prunable))
+    XCTAssertTrue(row.vocabulary.contains(.onRemote))
+    XCTAssertFalse(row.vocabulary.contains(.unverified))
+  }
+
   private func linkedRow(
     in repo: GitRepo, branchPRStates: [String: BranchPRState] = [:]
   ) throws -> CleanRow {
     let worktrees = try gitResult { repo.worktrees(completion: $0) }
     let worktree = try XCTUnwrap(worktrees.first { !$0.isMain })
+    let branches = try gitResult { repo.localBranches(completion: $0) }
     let probes = try gitResult {
       WorktreeCleanProber(repo: repo, defaultBranch: "main")
         .probe(worktrees: worktrees, occupancies: [], completion: $0)
@@ -76,7 +99,7 @@ extension GitWorktreeCleanIntegrationTests {
     let status = try gitResult { repo.worktreeStatusCounts(at: worktree.path, completion: $0) }
     let rows = WorktreeCleanClassifier.rows(
       .init(
-        worktrees: worktrees, branchPRStates: branchPRStates,
+        worktrees: worktrees, localBranches: branches, branchPRStates: branchPRStates,
         probes: [
           worktree.path: WorktreeCleanProbe(
             status: status, try XCTUnwrap(probes[worktree.path]))

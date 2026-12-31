@@ -13,17 +13,17 @@ extension HarnessWindowFocusAndRoutingTests {
     )
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
-    wc.select(.tab(wc.current.tabs[0]))
+    wc.session.select(.tab(wc.current.tabs[0]))
     let call = try Support.toolLine(
       "Agent", ["agent": "worker", "prompt": "!permission child-attention"])
     hub.submitHuman(call)
     let inq = try Support.waitForPermission(in: hub, title: "child-attention")
     pumpMain(
       until: {
-        wc.flushChrome()
+        wc.session.attention.refresh()
         return wc.attentionStore.rows.contains {
           $0.tabId == harnessTab.id && $0.state == "waiting" && $0.inquirySessionId == inq.sessionId
         }

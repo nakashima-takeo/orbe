@@ -45,12 +45,12 @@ extension WindowController {
       if let existing = store.allTabs().first(where: {
         $0.tab.terminalBody?.agentSlot.session?.sessionId == sessionId
       })?.tab {
-        _ = controlFocusTab(tabId: existing.id)
+        session.select(existing)
         dismissPalette()
         return
       }
       guard !isTerminatingHarness,
-        let restored = restoreDormantTab(
+        let restored = session.restoreDormantTab(
           TabState(
             cwd: item.cwd,
             agent: AgentSession(command: command, sessionId: sessionId),
@@ -60,16 +60,16 @@ extension WindowController {
         dismissPalette()
         return
       }
-      select(.tab(restored.tab))
+      session.select(.tab(restored.tab))
       dismissPalette()
     case .harness(let conversationId, _):
       if let existing = store.tab(forHarnessConversationId: conversationId) {
-        _ = controlFocusTab(tabId: existing.id)
+        session.select(existing)
         dismissPalette()
         return
       }
       guard !isTerminatingHarness,
-        let restored = restoreDormantHarnessTab(
+        let restored = session.restoreDormantHarnessTab(
           cwd: item.cwd,
           conversationId: conversationId,
           explicitTitle: nil,
@@ -78,7 +78,7 @@ extension WindowController {
         dismissPalette()
         return
       }
-      select(.tab(restored.tab))
+      session.select(.tab(restored.tab))
       dismissPalette()
     }
   }

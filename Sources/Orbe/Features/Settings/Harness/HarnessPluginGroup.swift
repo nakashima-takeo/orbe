@@ -82,7 +82,9 @@ struct HarnessPluginGroup: Equatable {
     {
       return .error
     }
-    if hasUntrustedRepository || package?.incomplete == true || !diagnostics.isEmpty {
+    if hasUntrustedRepository || package?.incomplete == true
+      || diagnostics.contains(where: \.needsReview)
+    {
       return .warning
     }
     return .ok
@@ -91,7 +93,7 @@ struct HarnessPluginGroup: Equatable {
   func matches(_ query: String) -> Bool {
     guard !query.isEmpty else { return true }
     let fields =
-      [name, manifest?.displayName, manifest?.description].compactMap { $0 }
+      [name, manifest?.displayName, manifest?.name, manifest?.description].compactMap { $0 }
       + (manifest?.keywords ?? [])
     return fields.contains { $0.localizedCaseInsensitiveContains(query) }
   }

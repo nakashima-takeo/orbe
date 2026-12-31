@@ -11,11 +11,14 @@ enum TabEvent {
   case closeRequested
   case terminalStatusChanged
   case cwdSynced
+  case connectionChanged
 
   var isAboutAgent: Bool {
     switch self {
     case .agentState, .agentChanged, .needsAttention, .hookReported: true
-    case .titleChanged, .pwd, .identity, .closeRequested, .terminalStatusChanged, .cwdSynced: false
+    case .titleChanged, .pwd, .identity, .closeRequested, .terminalStatusChanged, .cwdSynced,
+      .connectionChanged:
+      false
     }
   }
 }

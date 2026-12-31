@@ -21,7 +21,7 @@ extension WindowControllerHarnessAdapterTests {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     wc.harnessAdapterCoordinator.fetchRegistry()
@@ -72,13 +72,13 @@ extension WindowControllerHarnessAdapterTests {
       manualAgent: .codex)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(
+      wc.session.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say update", selects: true))
-    let sourceTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let sourceTab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let sourceBody = try XCTUnwrap(sourceTab.harnessBody)
     waitForAdapterSetupRequired(body: sourceBody, kind: .codex, "導入物の破損で停止")
 
@@ -101,13 +101,13 @@ extension WindowControllerHarnessAdapterTests {
 
     dlGate.release()
     pumpMain(until: { !wc.harnessAdapterCoordinator.hasActiveOperations }, "背面失敗終了")
-    XCTAssertTrue(wc.pendingAdapterRetryTab === sourceTab, ".updateChanges 中の操作終了で遷移元タブを保持")
+    XCTAssertTrue(wc.session.pendingAdapterRetryTab === sourceTab, ".updateChanges 中の操作終了で遷移元タブを保持")
 
     wc.dismissUpdateChanges()
     XCTAssertEqual(wc.presentedOverlay, .settingsPalette)
     XCTAssertTrue(wc.model.settingsPalette === palette)
     XCTAssertTrue(ctrl.detailRows.contains(.errorBanner), "ライブ更新が維持されエラーバナーが反映済み")
-    XCTAssertTrue(wc.pendingAdapterRetryTab === sourceTab)
+    XCTAssertTrue(wc.session.pendingAdapterRetryTab === sourceTab)
   }
 
   func testSettingsPalettePinsOpeningWorkspaceOnWorkspaceApplyAndIgnoresDeleted() throws {
@@ -121,31 +121,31 @@ extension WindowControllerHarnessAdapterTests {
       manualAgent: .codex)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let wsA = wc.workspaces[0]
     let wsB = wc.workspaces[1]
-    wc.switchWorkspace(to: 1)
+    wc.session.switchWorkspace(to: 1)
     let openedB = try XCTUnwrap(
-      wc.launchHarnessTab(
+      wc.session.launchHarnessTab(
         workspaceIndex: 1, cwd: dirB.path, firstInput: "!say ws-b", selects: true))
-    let bodyB = try XCTUnwrap(wc.controlResolveTab(openedB.tabId)?.harnessBody)
+    let bodyB = try XCTUnwrap(wc.session.controlResolveTab(openedB.tabId)?.harnessBody)
     pumpMain(
       until: { !bodyB.isConnecting && bodyB.connectFailure == .adapterNotInstalled(.codex) },
       "WS-B のハーネスタブが codex 未導入で停止")
 
-    wc.switchWorkspace(to: 0)
+    wc.session.switchWorkspace(to: 0)
     wc.showSettingsPalette()
     let palette = try XCTUnwrap(wc.model.settingsPalette)
     XCTAssertEqual(palette.workspaceId, wsA.id)
-    wc.switchWorkspace(to: 1)
+    wc.session.switchWorkspace(to: 1)
     XCTAssertTrue(wc.current === wsB)
 
     let coord = wc.harnessAdapterCoordinator
     let cmd = fakeACPCommand(cliStyle: "codex")
     coord.applyPreviewState(errorByKind: [.codex: .httpError(statusCode: 500)])
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandCodex, nil), scope: .workspace, target: wsB)
     XCTAssertEqual(coord.errorByKind[.codex], .httpError(statusCode: 500))
 
@@ -157,10 +157,11 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertEqual(bodyB.connectFailure, .adapterNotInstalled(.codex), "WS-B へ誤自動再接続しない")
 
     coord.applyPreviewState(errorByKind: [.codex: .httpError(statusCode: 502)])
-    wc.applySetting(SettingChange(SettingKeys.harnessAdapterCommandCodex, cmd), scope: .global)
+    wc.session.applySetting(
+      SettingChange(SettingKeys.harnessAdapterCommandCodex, cmd), scope: .global)
     XCTAssertEqual(coord.errorByKind[.codex], .httpError(statusCode: 502))
 
-    wc.closeWorkspace(0, origin: .controlAPI)
+    wc.session.closeWorkspace(0, origin: .controlAPI)
     palette.onApply(SettingChange(SettingKeys.harnessAdapterCommandClaude, cmd), .workspace)
     XCTAssertNil(
       wsA.settingsOverride?[SettingKeys.harnessAdapterCommandClaude], "削除済み WS-A へ書き込まない")
@@ -182,7 +183,7 @@ extension WindowControllerHarnessAdapterTests {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let wsAId = wc.workspaces[0].id
@@ -193,17 +194,17 @@ extension WindowControllerHarnessAdapterTests {
     ctrlA.editor.selectLayer(.workspace)
     ctrlA.editor.currentDraft = "orphan-front"
 
-    wc.closeWorkspace(wc.workspaces.count - 1, origin: .controlAPI)
+    wc.session.closeWorkspace(wc.workspaces.count - 1, origin: .controlAPI)
     XCTAssertEqual(wc.presentedOverlay, .settingsPalette, "無関係な別 WS 削除では設定パレットを閉じない")
     XCTAssertTrue(wc.model.settingsPalette === pA)
 
-    wc.closeWorkspace(0, origin: .controlAPI)
+    wc.session.closeWorkspace(0, origin: .controlAPI)
     XCTAssertEqual(wc.presentedOverlay, .none, "削除対象 WS に紐づく前面設定パレットを閉じる")
     XCTAssertNil(wc.model.settingsPalette)
 
     let wsBIndex = try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "ws-b" })
     let wsBId = wc.workspaces[wsBIndex].id
-    wc.switchWorkspace(to: wsBIndex)
+    wc.session.switchWorkspace(to: wsBIndex)
     wc.showSettingsPalette()
     let pB = try XCTUnwrap(wc.model.settingsPalette)
     pB.openSubpalette(.harnessInstructions)
@@ -213,7 +214,7 @@ extension WindowControllerHarnessAdapterTests {
     wc.updateState.markReady(.init(version: "9.9.9", notes: "notes", date: nil, size: 1))
     wc.showUpdateChanges()
 
-    wc.closeWorkspace(wsBIndex, origin: .controlAPI)
+    wc.session.closeWorkspace(wsBIndex, origin: .controlAPI)
     XCTAssertEqual(wc.presentedOverlay, .updateChanges, "前面の .updateChanges シートは閉じない")
     XCTAssertNil(wc.model.settingsPalette, "背面保持していた設定パレットは即時解放する")
     wc.dismissUpdateChanges()

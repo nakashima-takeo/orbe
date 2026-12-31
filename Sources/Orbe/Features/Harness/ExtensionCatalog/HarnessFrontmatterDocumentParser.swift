@@ -6,12 +6,13 @@ enum HarnessFrontmatterDocumentParser {
   enum ScalarValue: Equatable {
     case string(String)
     case null
-    case bool
+    case bool(Bool)
     case number
     case collection
   }
 
   struct Document {
+    let keys: Set<String>
     let fields: [String: Field]
     let body: String
   }
@@ -23,12 +24,14 @@ enum HarnessFrontmatterDocumentParser {
 
   static let firstFrontmatterLine = 2
 
-  static func parse(data: Data, capturedKeys: Set<String>) throws(HarnessExtensionDiagnostic)
-    -> Document
-  {
+  static func parse(
+    data: Data, capturedKeys: Set<String>, optionalKeys: Set<String> = []
+  ) throws(HarnessExtensionDiagnostic) -> Document {
     do {
       let (lines, body) = try extractDocument(data)
-      return Document(fields: try scanTopLevel(lines, capturedKeys: capturedKeys), body: body)
+      let (keys, fields) = try scanTopLevel(
+        lines, capturedKeys: capturedKeys, optionalKeys: optionalKeys)
+      return Document(keys: keys, fields: fields, body: body)
     } catch let diagnostic as HarnessExtensionDiagnostic {
       throw diagnostic
     } catch {
@@ -116,9 +119,9 @@ enum HarnessFrontmatterDocumentParser {
     throw failure(.forbiddenCharacter, "本文に NUL バイトは使用できません。", line: line)
   }
 
-  private static func scanTopLevel(_ lines: [ScalarSlice], capturedKeys: Set<String>) throws
-    -> [String: Field]
-  {
+  private static func scanTopLevel(
+    _ lines: [ScalarSlice], capturedKeys: Set<String>, optionalKeys: Set<String>
+  ) throws -> (keys: Set<String>, fields: [String: Field]) {
     try validateRawLines(lines)
     var fields: [String: Field] = [:]
     var keys: Set<String> = []
@@ -142,6 +145,11 @@ enum HarnessFrontmatterDocumentParser {
       }
       let rest = skipHorizontalSpaces(afterColon)
       guard capturedKeys.contains(key) else {
+        if optionalKeys.contains(key),
+          let (value, _) = try? parseFieldValue(rest: rest, lines: lines, index: index)
+        {
+          fields[key] = Field(value: value, line: lineNumber)
+        }
         index = skipIgnoredValue(rest: rest, lines: lines, from: index + 1)
         continue
       }
@@ -149,7 +157,7 @@ enum HarnessFrontmatterDocumentParser {
       fields[key] = Field(value: value, line: lineNumber)
       index = next
     }
-    return fields
+    return (keys, fields)
   }
 
   private static func validateRawLines(_ lines: [ScalarSlice]) throws {
@@ -235,19 +243,21 @@ enum HarnessFrontmatterDocumentParser {
   private static func startsBlockCollection(_ line: ScalarSlice, lineNumber: Int) -> Bool {
     let content = skipHorizontalSpaces(line)
     if isDashLine(content) { return true }
+    if content.first == "\"" || content.first == "'" { return false }
     return line.first == " " && (try? parseKey(content, lineNumber: lineNumber)) != nil
   }
 
   private static func parseFieldValue(
     rest: ScalarSlice, lines: [ScalarSlice], index: Int
   ) throws -> (ScalarValue, Int) {
-    let lineNumber = firstFrontmatterLine + index
     if rest.isEmpty || rest.first == "#" {
       let next = lines[(index + 1)...].firstIndex { !isBlankOrCommentLine($0) } ?? lines.endIndex
-      guard next < lines.endIndex,
-        startsBlockCollection(lines[next], lineNumber: firstFrontmatterLine + next)
-      else { return (.null, next) }
-      return (.collection, skipIgnoredValue(rest: rest, lines: lines, from: next))
+      guard next < lines.endIndex else { return (.null, next) }
+      if startsBlockCollection(lines[next], lineNumber: firstFrontmatterLine + next) {
+        return (.collection, skipIgnoredValue(rest: rest, lines: lines, from: next))
+      }
+      guard lines[next].first == " " else { return (.null, next) }
+      return try parseFlowScalar(skipHorizontalSpaces(lines[next]), lines: lines, index: next)
     }
     if rest.first == "|" || rest.first == ">" {
       let (text, next) = try parseBlockScalar(header: rest, lines: lines, from: index + 1)
@@ -258,35 +268,7 @@ enum HarnessFrontmatterDocumentParser {
       try verifyTrailingComment(trailing, lineNumber: firstFrontmatterLine + next - 1)
       return (.collection, next)
     }
-    return (try parseSingleLineScalar(rest, lineNumber: lineNumber), index + 1)
-  }
-
-  static func validateDescription(
-    _ field: Field?, diagnostics: inout [HarnessExtensionDiagnostic]
-  ) -> String? {
-    guard let field else {
-      diagnostics.append(.error(.missingRequiredKey("description"), "必須キー「description」がありません。"))
-      return nil
-    }
-    guard case .string(let raw) = field.value else {
-      diagnostics.append(
-        .error(
-          .typeMismatch(key: "description"), "キー「description」は文字列である必要があります。",
-          line: field.line))
-      return nil
-    }
-    guard !HarnessIdentifier.containsForbiddenScalarCharacter(raw) else {
-      diagnostics.append(
-        .error(.forbiddenCharacter, "キー「description」に禁止された制御文字が含まれています。", line: field.line))
-      return nil
-    }
-    let trimmed = HarnessInstructionText.trimUnicodeWhitespace(raw)
-    guard !trimmed.isEmpty else {
-      diagnostics.append(
-        .error(.emptyValue(key: "description"), "キー「description」は空にできません。", line: field.line))
-      return nil
-    }
-    return trimmed
+    return try parseFlowScalar(rest, lines: lines, index: index)
   }
 }
 

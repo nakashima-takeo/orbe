@@ -16,7 +16,7 @@ extension WindowControllerReconnectTests {
     tabTerminals.finishListing(
       try [1, 2].map { try running($0, title: "raw", agent: sessions[$0 - 1]) })
 
-    let tabs = try [1, 2].map { try XCTUnwrap(wc.controlResolveTab($0)) }
+    let tabs = try [1, 2].map { try XCTUnwrap(wc.session.controlResolveTab($0)) }
     pumpMain(until: { titles(of: tabs) == ["最初の会話名", "最初の会話名"] }, "\(titles(of: tabs))")
     for session in sessions { try write("次の会話名", as: session) }
     pumpMain(until: { titles(of: tabs) == ["次の会話名", "次の会話名"] }, "\(titles(of: tabs))")
@@ -27,7 +27,7 @@ extension WindowControllerReconnectTests {
     try write("前の会話名", as: previous)
     for agent in [nil, AgentSession(command: "agy", sessionId: "ag-2")] {
       let wc = try open([.terminal(cwd: "/tmp", agent: previous, id: 1)])
-      let tab = try XCTUnwrap(wc.controlResolveTab(1))
+      let tab = try XCTUnwrap(wc.session.controlResolveTab(1))
       pumpMain(until: { titles(of: [tab]) == ["前の会話名"] }, "前提: 起動前のタブに会話名が出る")
 
       tabTerminals.finishListing([try running(1, title: "raw", agent: agent)])
@@ -40,7 +40,7 @@ extension WindowControllerReconnectTests {
     let ended = AgentSession(command: "claude", sessionId: "s-1")
     let wc = try open([.terminal(cwd: "/tmp", agent: ended, id: 1)])
     tabTerminals.finishListing([try running(1, title: "next", agent: ended)])
-    let tab = try XCTUnwrap(wc.controlResolveTab(1))
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(1))
 
     clearAgentState(tab)
 
@@ -66,7 +66,7 @@ extension WindowControllerReconnectTests {
       descriptor: try UnixSocket.accept(from: listener), receiveQueue: .main, sendQueue: .main)
     defer { host.close() }
     host.begin(onFrame: { _ in }, onClose: {})
-    let tab = try XCTUnwrap(wc.controlResolveTab(7))
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(7))
 
     let state = TerminalState(
       title: "/tmp/next", workingDirectory: "/tmp/next", isReadingPassword: false, isAtPrompt: false
@@ -110,11 +110,11 @@ extension WindowControllerReconnectTests {
     tabTerminals.finishListing([
       try running(1, title: "raw", agent: session), try running(2),
     ])
-    let tab = try XCTUnwrap(wc.controlResolveTab(1))
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(1))
     pumpMain(until: { titles(of: [tab]) == ["会話名"] }, "前提: 会話名が出る")
     pumpMain(until: { !openDescriptors(of: record).isEmpty }, "前提: 会話の記録を監視している")
 
-    wc.closeTab(tab, origin: .controlAPI)
+    wc.session.closeTab(tab, origin: .controlAPI)
 
     pumpMain(until: { openDescriptors(of: record).isEmpty }, "閉じたタブの会話の記録を監視し続けている")
   }
@@ -127,7 +127,7 @@ extension WindowControllerReconnectTests {
     ])
     XCTAssertNotEqual(renumbered.id, 6, "前提: 番号が変わる")
     let wire = ControlWire(target: nil)
-    ControlServer.shared.target = wc
+    ControlServer.shared.target = wc.session
     defer { wire.teardown() }
     let listed = wire.request(id: 1, method: "list_workspaces")
     let before = try XCTUnwrap((listed?["result"] as? [String: Any])?["seq"])

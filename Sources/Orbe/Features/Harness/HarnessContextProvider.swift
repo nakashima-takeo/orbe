@@ -32,18 +32,23 @@ struct HarnessAgentIdentity: Hashable, Codable, Equatable, Sendable {
 struct HarnessSkillDefinition: Equatable, Sendable {
   let name: String
   let directory: String
+  var pluginRootPath: String?
   let body: String
 }
 
 struct HarnessAgentDefinition: Equatable, Sendable {
   let identity: HarnessAgentIdentity
+  let pluginRootPath: String?
   let instructions: String?
 
   var name: String { identity.name }
   var source: HarnessExtensionSource { identity.source }
 
-  init(identity: HarnessAgentIdentity, instructions: String? = nil) {
+  init(
+    identity: HarnessAgentIdentity, pluginRootPath: String? = nil, instructions: String? = nil
+  ) {
     self.identity = identity
+    self.pluginRootPath = pluginRootPath
     self.instructions = instructions
   }
 }

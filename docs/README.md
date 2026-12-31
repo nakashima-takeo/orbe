@@ -80,6 +80,7 @@ Orbe は、作業場所の準備・エージェントの起動・状態確認を
 - [git](spec/platform/git.md) — Git 操作・worktree の作成と削除
 - [shell-path](spec/platform/shell-path.md) — GUI 起動時の子プロセス PATH の解決
 - [channel](spec/platform/channel.md) — dev / release ビルドチャネル
+- [login-item](spec/platform/login-item.md) — ログイン時の起動（macOS のログイン項目への登録・起動の見分け方）
 - [update](spec/platform/update.md) — アプリ内アップデート（Sparkle）
 - [localization](spec/platform/localization.md) — UI 言語（日英）
 - [licensing](spec/platform/licensing.md) — ライセンスと第三者帰属
@@ -95,7 +96,7 @@ Orbe は、作業場所の準備・エージェントの起動・状態確認を
 | workspace | プロジェクトごとにタブ・作業ディレクトリ・設定を束ねる名前付きコンテナ |
 | mount / 休眠 | mount はタブの画面の部品をウィンドウ階層へ載せること。休眠タブは構成を保持し、中身（シェル・会話）をまだ起動していない状態にある（画面の部品を載せたかどうかとは別の事実）。表示から外れた起動済みタブとは異なる |
 | worktree パレット | worktree・ブランチを選ぶか新しいブランチ名を打ち、エージェントを起動したタブを開くパレット（⌘⇧X） |
-| Attention | 起動済みエージェントの working / waiting / done を横断集約する単一情報源とその表示面。メニューバーの要対応件数は waiting / done のみ |
+| Attention | 起動済みエージェントの working / waiting / done を横断集約する単一情報源とその表示面。メニューバーの要対応件数は、waiting / done のタブとジョブの確認待ちの合計 |
 | エージェント状態 | タブ単位の `working / waiting / done / idle`。エージェント報告で遷移する |
 | チャネル | dev / release のビルド identity。bundle ID から state まで全分離 |
 | state dir | インスタンスの永続一式（workspaces.json 等）と control.sock の置き場 |

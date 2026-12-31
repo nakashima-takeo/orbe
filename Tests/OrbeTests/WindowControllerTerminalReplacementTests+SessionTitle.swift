@@ -6,10 +6,10 @@ import XCTest
 extension WindowControllerTerminalReplacementTests {
   func testAReopenedTabKeepsItsConversationNameAndLosesItsProgramsTitle() throws {
     let wc = try restore(tabCounts: [2])
-    _ = try wc.controlConfigSet(
+    _ = try wc.session.controlConfigSet(
       key: "agent-command-claude", value: "custom-claude", scope: "global", workspaceId: nil
     ).get()
-    wc.sessionTitleTracker?.stop()
+    wc.session.sessionTitleTracker.stop()
     waitUntilEveryTabStarts()
     let (agent, shell) = (wc.current.tabs[0], wc.current.tabs[1])
     setReportedState(agent, "working", sessionId: "s-1")

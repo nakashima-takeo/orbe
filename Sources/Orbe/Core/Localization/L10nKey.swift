@@ -5,10 +5,10 @@ import Foundation
 enum L10nKey: String, CaseIterable, Sendable {
   // swiftlint:disable:previous type_body_length
   case menuServices
-  case menuHide
+  case menuCloseWindow
   case menuHideOthers
   case menuShowAll
-  case menuQuit
+  case menuQuitAll
   case menuEdit
   case menuUndo
   case menuRedo
@@ -38,6 +38,8 @@ enum L10nKey: String, CaseIterable, Sendable {
 
   case gitTimedOut
   case gitHookFailed
+  case gitWorktreePathOccupied
+  case gitWorktreePathOccupiedDetached
 
   case relativeJustNow
   case relativeAgo
@@ -528,6 +530,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessExtShowInstructions
   case settingsHarnessExtHideInstructions
   case settingsHarnessExtInvalidBadge
+  case settingsHarnessExtSkippedBadge
   case settingsHarnessExtCollisionBadge
   case settingsHarnessExtReplacesUser
   case settingsHarnessExtPackageUnreadable
@@ -547,6 +550,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessExtMetaTerms
   case settingsHarnessExtMetaKeywords
   case settingsHarnessExtSecDiagnostics
+  case settingsHarnessExtSecUnsupported
   case settingsHarnessRepoTrustBreadcrumb
   case settingsHarnessRepoTrustScopeGit
   case settingsHarnessRepoTrustScopeFolder
@@ -1280,6 +1284,11 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsUpdateLabel
   case settingsUpdateBreadcrumb
   case settingsUpdateHint
+  case settingsLoginItemLabel
+  case settingsLoginItemNote
+  case settingsLoginItemDisabled
+  case settingsLoginItemDisabledNote
+  case settingsLoginItemChangeFailed
   case updateToastTitle
   case updateToastAutoApply
   case updateToastManualApply
@@ -1394,7 +1403,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpShortcutFindInProject
   case helpShortcutScmCommit
   case helpShortcutScmCommitAndPush
-  case helpShortcutQuit
+  case helpShortcutCloseWindow
   case helpShortcutSwitchWorkspace
   case helpShortcutWorktreePalette
   case helpShortcutNewTab

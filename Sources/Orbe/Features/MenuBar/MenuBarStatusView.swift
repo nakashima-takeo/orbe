@@ -176,7 +176,7 @@ struct MenuBarStatusView: View {
 }
 
 extension JobNotice.Event {
-  fileprivate var color: Color {
+  var color: Color {
     switch self {
     case .waitingInput: Color.theme.stateWaiting
     case .failed, .triggerProblem: Color.theme.danger

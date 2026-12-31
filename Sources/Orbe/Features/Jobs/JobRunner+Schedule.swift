@@ -142,9 +142,9 @@ extension JobRunner {
 
   private func planNextEvaluation(of schedules: [ScheduledTrigger], after time: Date) {
     let limit = time + Self.day
-    nextPlannedStart =
+    nextEvaluation =
       schedules.compactMap { $0.plan.upcoming(at: time, through: limit).first?.startsAt }.min()
-    nextEvaluation = nextPlannedStart ?? limit
+      ?? limit
   }
 
   func schedules(of jobs: [StoredJob]) throws -> [ScheduledTrigger] {

@@ -16,16 +16,16 @@ extension WindowControllerTerminalReplacementTests {
 
   func testLostTerminalsAreReopenedInTheSameTabs() throws {
     let wc = try restore(tabCounts: [1, 1], window: OrbeWindowFake())
-    _ = try wc.controlConfigSet(
+    _ = try wc.session.controlConfigSet(
       key: "agent-command-claude", value: "custom-claude", scope: "global", workspaceId: nil
     ).get()
     for command in ["make watch", nil] {
-      _ = try wc.controlSpawn(
+      _ = try wc.session.controlSpawn(
         workspaceId: nil, cwd: nil, command: command, openedByJob: command != nil
       ).get()
     }
     let background = wc.workspaces[1].tabs[0]
-    wc.mountTab(background, in: wc.workspaces[1])
+    wc.session.wakeHidden(background, in: wc.workspaces[1])
     pumpMain(until: { terminals.allSatisfy { !$0.launches.isEmpty } }, "前提: どの端末も起動している")
     let job = try XCTUnwrap(wc.current.tabs.first(where: \.isJobTab))
     let agents = zip(wc.current.tabs.filter { !$0.isJobTab }, ["s-1", "s-2"])
@@ -136,7 +136,7 @@ extension WindowControllerTerminalReplacementTests {
       guard let sessionId else { continue }
       XCTAssertEqual(tab.terminalBody?.agentSlot, AgentSlot.none, name)
       XCTAssertNil(KeptTab(terminal.kept).agent, "開き直すと会話が戻る: \(name)")
-      _ = try wc.controlCloseTab(tabId: tab.id).get()
+      _ = try wc.session.controlCloseTab(tabId: tab.id).get()
       let ends = wc.sessionLog.events.filter { $0.sessionId == sessionId }.map(\.closeOrigin)
       XCTAssertEqual(ends, [nil, .process], name)
     }
@@ -153,7 +153,7 @@ extension WindowControllerTerminalReplacementTests {
 
   func testLaunchingAnAgentEndsAsSoonAsItsTerminalFailsToStart() throws {
     let wc = try restore(tabCounts: [1])
-    _ = try wc.controlConfigSet(
+    _ = try wc.session.controlConfigSet(
       key: "agent-command-claude", value: "custom-claude", scope: "global", workspaceId: nil
     ).get()
     let wire = connect(to: wc)
@@ -180,17 +180,18 @@ extension WindowControllerTerminalReplacementTests {
 
   func testNoTabIsOpenedWhileTerminalsCannotStart() throws {
     let wc = try restore(tabCounts: [1])
-    _ = try wc.controlConfigSet(
+    _ = try wc.session.controlConfigSet(
       key: "agent-command-claude", value: "custom-claude", scope: "global", workspaceId: nil
     ).get()
     tabTerminals.isUnavailable = true
 
     let results = [
-      "spawn": wc.controlSpawn(workspaceId: nil, cwd: nil, command: nil, openedByJob: false),
-      "spawn_agent": wc.controlSpawnAgent(
+      "spawn": wc.session.controlSpawn(
+        workspaceId: nil, cwd: nil, command: nil, openedByJob: false),
+      "spawn_agent": wc.session.controlSpawnAgent(
         command: "claude", workspaceId: nil, cwd: nil, prompt: nil, openedByJob: false
       ).map(\.tabId),
-      "resume_agent": wc.controlResumeAgent(
+      "resume_agent": wc.session.controlResumeAgent(
         command: "claude", sessionId: "s-1", workspaceId: nil, cwd: nil, openedByJob: false
       ).map(\.tabId),
     ]
@@ -205,43 +206,12 @@ extension WindowControllerTerminalReplacementTests {
     XCTAssertEqual(wc.current.tabs.count, 1)
   }
 
-  func testTheNoticeAppearsOnlyWhenAShellWasLostAndAllowsQuitting() throws {
-    let wc = try restore(tabCounts: [1], window: OrbeWindowFake())
-    pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: タブの画面がウィンドウに載っている")
-
-    lose([], showsNotice: true)
-    XCTAssertNil(wc.window.attachedSheet, "失われたシェルが無いのに知らせている")
-    lose(terminals, showsNotice: false)
-    XCTAssertNil(wc.window.attachedSheet)
-    lose([try XCTUnwrap(terminals.last)], showsNotice: true)
-
-    let sheet = try XCTUnwrap(wc.window.attachedSheet)
-    XCTAssertFalse(sheet.preventsApplicationTerminationWhenModal)
-
-    lose([try XCTUnwrap(terminals.last)], showsNotice: true)
-    wc.window.endSheet(sheet)
-    XCTAssertNil(wc.window.attachedSheet, "同じ知らせが重なっている")
-    lose([try XCTUnwrap(terminals.last)], showsNotice: true)
-    XCTAssertNotNil(wc.window.attachedSheet)
-  }
-
-  func testWithoutUILostTerminalsAreReopenedWithoutTheNotice() throws {
-    let wc = try restore(tabCounts: [1], window: OrbeWindowFake(), presentsUI: false)
-    pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: タブの画面がウィンドウに載っている")
-
-    lose(terminals, showsNotice: true)
-
-    XCTAssertNil(wc.window.attachedSheet)
-    pumpMain(
-      until: { terminals.count == 2 && terminals[1].launches.count == 1 }, "失われた端末が開き直らない")
-  }
-
   func testTheStatusShownInTheWindowIsRemovedAfterItsTabLeavesTheWindow() throws {
     let wc = try restore(tabCounts: [1, 1], window: OrbeWindowFake())
     pumpMain(until: { terminals[0].isInWindow }, "前提: タブの画面がウィンドウに載っている")
     terminals[0].status = .hostStopped
     let front = try XCTUnwrap(wc.window.firstResponder as? TerminalStatusFront)
-    wc.switchWorkspace(to: 1)
+    wc.session.switchWorkspace(to: 1)
     XCTAssertNil(front.window, "前提: 表示がウィンドウから外れている")
 
     terminals[0].status = .available

@@ -1,20 +1,20 @@
 import Foundation
 
 extension HarnessStreamModel {
-  func reloadAll(recoveredUnsentFirstInput: HarnessHumanInput? = nil) {
+  func reloadAll() {
     let before = captureRuntimeSyncBefore()
     let wasFreshConnecting = isFreshConnecting
     if let preview = previewSource {
       screenMode = preview.screenMode
       applyFreshState(
         presentation: preview.draftPresentation, isConnecting: preview.isFreshConnecting,
-        isFailure: preview.isFreshFailure, pendingFirstInput: preview.pendingFirstInput)
+        isFailure: preview.isFreshFailure, pendingFirstInput: preview.pendingFirstInput,
+        failedFirstInput: failedFreshInput)
       sessions = preview.sessions.sorted { $0.seq < $1.seq }
       rootExhaustedStop = preview.rootExhaustedStop
       inquiries = preview.inquiries
       trustPrompt.sync(request: preview.trustRequest)
       applyRuntimeFlagsAndChildModels()
-      applyRecoveredUnsentFirstInput(recoveredUnsentFirstInput)
       _ = resetInspectedSessionIfMissing()
       pendingMarkdownSlot = nil
       syncAllLiveProgress()
@@ -32,7 +32,8 @@ extension HarnessStreamModel {
     }
     guard let body = boundBody, !body.isClosed else {
       applyFreshState(
-        presentation: nil, isConnecting: false, isFailure: false, pendingFirstInput: nil)
+        presentation: nil, isConnecting: false, isFailure: false, pendingFirstInput: nil,
+        failedFirstInput: nil)
       trustPrompt.sync(request: nil)
       applyRuntimeFlagsAndChildModels()
       clearStreamContent()
@@ -46,7 +47,6 @@ extension HarnessStreamModel {
     inquiries = liveHub?.inquiries ?? []
     trustPrompt.sync(request: deriveTrustRequest(from: body))
     applyRuntimeFlagsAndChildModels()
-    applyRecoveredUnsentFirstInput(recoveredUnsentFirstInput)
     _ = resetInspectedSessionIfMissing()
     pendingMarkdownSlot = nil
     syncAllLiveProgress()
@@ -64,11 +64,16 @@ extension HarnessStreamModel {
 
   func handleBodyChange(_ change: HarnessTabBody.Change) {
     switch change {
-    case .bodyChanged(let recoveredUnsentFirstInput):
-      reloadAll(recoveredUnsentFirstInput: recoveredUnsentFirstInput)
+    case .bodyChanged:
+      reloadAll()
       if isDraft { finishLeavingHome() }
     case .hubEvent(let event):
       handleHubEvent(event)
+    case .draftLoaded(let draft):
+      if let draft { composer.loadPersistedDraft(draft) }
+      boundBody?.pendingDraftRestoration.remove(.composer)
+    case .firstInputResent(let input):
+      clearComposerAfterFreshStart(of: input)
     }
   }
 
@@ -106,9 +111,7 @@ extension HarnessStreamModel {
     case .inquiriesChanged:
       inquiries = liveHub?.inquiries ?? []
       syncRuntimeSnapshot()
-    case .recoveredInput(let recovered):
-      restoreUndelivered(recovered)
-    case .unreadCompletionChanged, .titleChanged, .fatal:
+    case .unreadCompletionChanged, .titleChanged, .fatal, .recoveredInput:
       break
     }
   }

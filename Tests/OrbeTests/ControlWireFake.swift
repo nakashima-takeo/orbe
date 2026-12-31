@@ -1,9 +1,8 @@
-import AppKit
 import Foundation
 
 @testable import Orbe
 
-final class FakeControlTarget: ControlTarget {
+final class FakeControlTarget: ControlTarget, ControlScreen {
 
   var workspaces: [[String: Any]] = []
   var tabs: [[String: Any]] = []
@@ -67,6 +66,7 @@ final class FakeControlTarget: ControlTarget {
   private(set) var prompts: [Prompt] = []
   private(set) var configSets: [ConfigSet] = []
   private(set) var configLists: [UUID?] = []
+  private(set) var workspaceListCount = 0
   private(set) var tabLists: [UUID?] = []
   private(set) var agentLists: [UUID?] = []
   var customAgentLaunch: ((Int, String) -> AgentLaunch)?
@@ -76,6 +76,7 @@ final class FakeControlTarget: ControlTarget {
   private(set) var removedWorkspaceIds: [UUID] = []
   private(set) var activatedWorkspaceIds: [UUID] = []
   private(set) var focusedTabIds: [Int] = []
+  private(set) var resolvedTabIds: [Int] = []
   private(set) var openedFiles: [(tabId: Int, path: String)] = []
   struct OpenedDiff {
     let tabId: Int
@@ -98,16 +99,17 @@ final class FakeControlTarget: ControlTarget {
   var tabId: Int { tab.id }
   var harnessTabId: Int { harnessTab.id }
 
-  private lazy var screen = SurfaceView(frame: .zero, terminal: tab.terminalBody!.terminal)
-  func surfaceView(ofTab id: Int) -> SurfaceView? { id == tabId ? screen : nil }
-
   func controlResolveTab(_ id: Int) -> WorkspaceTab? {
+    resolvedTabIds.append(id)
     if id == tab.id { return tab }
     if let createdHarnessTab, id == createdHarnessTab.id { return createdHarnessTab }
     return nil
   }
 
-  func controlListWorkspaces() -> [[String: Any]] { workspaces }
+  func controlListWorkspaces() -> [[String: Any]] {
+    workspaceListCount += 1
+    return workspaces
+  }
   func controlListTabs(workspaceId: UUID?) -> Result<[[String: Any]], ControlError> {
     tabLists.append(workspaceId)
     if let failure = domainFailure { return .failure(failure) }
@@ -197,6 +199,14 @@ final class FakeControlTarget: ControlTarget {
     openedDiffs.append(OpenedDiff(tabId: tabId, path: path, kind: kind))
     return outcome(["ok": true])
   }
+
+  func controlCompletionUpdate(tabId: Int, buffer: String, cursor: Int) {}
+
+  func controlCompletionAccept(tabId: Int?, advance: Bool) -> Result<Any, ControlError> {
+    outcome(["buffer": NSNull()])
+  }
+
+  func controlCompletionEnd(tabId: Int) {}
 
   func controlConfigList(workspaceId: UUID?) -> Result<Any, ControlError> {
     configLists.append(workspaceId)

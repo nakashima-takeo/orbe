@@ -73,17 +73,18 @@ final class ControlProcess {
 
   let target: WindowController
 
-  init(target: WindowController, file: StaticString = #filePath, line: UInt = #line) {
-    self.target = target
-    let expected = TestIsolation.stateDir.appendingPathComponent("control.sock").path
+  init(file: StaticString = #filePath, line: UInt = #line) {
+    let expected = OrbePaths.listeningSocket(in: TestIsolation.stateDir)?.path
     XCTAssertEqual(
-      ControlServer.shared.socketPath, expected,
-      "制御 socket が隔離根を指していない（隔離前に ControlServer が構築された）", file: file, line: line)
-    ControlServer.shared.start(target: target)
+      ControlServer.shared.configuredSocketPath, expected,
+      "制御ソケットの待受先が隔離先と一致しません", file: file, line: line)
+    ControlServer.shared.prepareSocket()
+    target = WindowController()
+    ControlServer.shared.start(target)
     ControlServer.shared.queue.sync {}
     XCTAssertTrue(
-      FileManager.default.fileExists(atPath: expected),
-      "control.sock が bind されない（bind 失敗は無言なので、開き終えてから測る）", file: file, line: line)
+      FileManager.default.fileExists(atPath: ControlServer.shared.socketPath),
+      "制御ソケットの待受を確認できません", file: file, line: line)
   }
 
   func teardown() {
@@ -100,6 +101,19 @@ final class ControlProcess {
     var env = ["PATH": "/usr/bin:/bin", OrbePaths.stateDirEnvVar: TestIsolation.stateDir.path]
     for (key, value) in extra { env[key] = value }
     return env
+  }
+
+  static func enclosingEnv(tab: String? = nil, jobWorkspace: String? = nil) -> [String: String] {
+    let path = ControlServer.shared.configuredSocketPath
+    XCTAssertFalse(path.isEmpty)
+    var env = [OrbePaths.sockEnvVar: path]
+    env["ORBE_TAB"] = tab
+    env["ORBE_JOB_WORKSPACE"] = jobWorkspace
+    return env
+  }
+
+  static var otherSocketPath: String {
+    TestScratch.caseDir.appendingPathComponent("control.sock").path
   }
 
   static func run(
@@ -280,6 +294,12 @@ final class ControlProcess {
 }
 
 extension OrbeTestCase {
+  func prepareControlSocket(file: StaticString = #filePath, line: UInt = #line) {
+    ControlServer.shared.prepareSocket()
+    addTeardownBlock { ControlServer.shared.stop() }
+    XCTAssertFalse(ControlServer.shared.socketPath.isEmpty, file: file, line: line)
+  }
+
   func startControlProcess(
     workspaces names: [String] = ["main", "background"],
     file: StaticString = #filePath, line: UInt = #line
@@ -293,7 +313,7 @@ extension OrbeTestCase {
           tabs: [TabState(cwd: "/tmp", agent: nil, explicitTitle: nil)])
       })
     try JSONEncoder().encode(fixture).write(to: workspacesFile())
-    let control = ControlProcess(target: WindowController())
+    let control = ControlProcess()
     addTeardownBlock { control.teardown() }
     return control
   }

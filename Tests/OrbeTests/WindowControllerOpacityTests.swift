@@ -79,18 +79,18 @@ final class WindowControllerOpacityTests: OrbeTestCase {
       "font-codepoint-map = \(EmojiPresentationRanges.confValue)=Noto Color Emoji\n"
       + "theme = light:OrbeLight,dark:OrbeDark\n"
     XCTAssertEqual(guiConfContent(), "font-size = 30\n" + constLines, "上書き WS では生成 conf が 30")
-    wc.createWorkspace(name: "other", rootPath: "/tmp/ws-other")
+    wc.session.createWorkspace(name: "other", rootPath: "/tmp/ws-other")
     let otherTab = try XCTUnwrap(wc.activeTab)
     XCTAssertEqual(
       guiConfContent(), "font-size = 12\n" + constLines,
       "新 WS は global 継承——生成 conf が 12 へ再生成される（前 WS の 30 を持ち越さない）")
 
-    wc.switchWorkspace(to: 0)
+    wc.session.switchWorkspace(to: 0)
     XCTAssertEqual(
       guiConfContent(), "font-size = 30\n" + constLines,
       "切替でも再適用——上書きを持つ元 WS の 30 へ生成 conf が戻る")
 
-    _ = wc.controlFocusTab(tabId: otherTab.id)
+    _ = wc.session.controlFocusTab(tabId: otherTab.id)
     XCTAssertEqual(
       guiConfContent(), "font-size = 12\n" + constLines,
       "別の WS のタブへ移っても再適用——移り先の 12 へ生成 conf が戻る")

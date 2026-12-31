@@ -57,7 +57,7 @@ struct HarnessExtensionSummary: Equatable {
       view.layerDiagnostics.contains { $0.source == .repository }
       || view.repositoryRuntimeIncomplete || view.repositoryInspectionIncomplete
       || repositoryPlugins.contains {
-        $0.plugin.validity == .invalid || !$0.plugin.diagnostics.isEmpty
+        Self.needsReview($0.plugin.validity, $0.plugin.diagnostics)
           || $0.plugin.package.map(Self.packageNeedsReview) == true
       }
       || view.repositoryStandalone.map(Self.standaloneNeedsReview) == true
@@ -116,24 +116,29 @@ struct HarnessExtensionSummary: Equatable {
   }
 
   private static func elementCount(_ view: HarnessExtensionStandaloneView) -> Int {
-    view.skills.count + view.agentGroups.count + view.mcpServers.count + view.hooks.count
+    view.skillGroups.count + view.agentGroups.count + view.mcpServers.count + view.hooks.count
   }
 
   private static func packageNeedsReview(_ package: HarnessExtensionPackage) -> Bool {
-    package.incomplete || !package.diagnostics.isEmpty
-      || package.skills.contains { $0.validity == .invalid || !$0.diagnostics.isEmpty }
-      || package.agents.contains { $0.validity == .invalid || !$0.diagnostics.isEmpty }
-      || package.mcpServers.contains { $0.validity == .invalid || !$0.diagnostics.isEmpty }
-      || package.hooks.contains { $0.validity == .invalid || !$0.diagnostics.isEmpty }
+    package.incomplete || package.diagnostics.contains { $0.diagnostic.needsReview }
+      || package.skills.contains { needsReview($0.validity, $0.diagnostics) }
+      || package.agents.contains { needsReview($0.validity, $0.diagnostics) }
+      || package.mcpServers.contains { needsReview($0.validity, $0.diagnostics) }
+      || package.hooks.contains { needsReview($0.validity, $0.diagnostics) }
   }
 
   private static func standaloneNeedsReview(_ view: HarnessExtensionStandaloneView) -> Bool {
-    HarnessStandaloneModel.isIncomplete(view) || !view.diagnostics.isEmpty
-      || view.skills.contains { $0.skill.validity == .invalid || !$0.skill.diagnostics.isEmpty }
-      || view.agents.contains { $0.agent.validity == .invalid || !$0.agent.diagnostics.isEmpty }
-      || view.mcpServers.contains {
-        $0.server.validity == .invalid || !$0.server.diagnostics.isEmpty
-      }
-      || view.hooks.contains { $0.handler.validity == .invalid || !$0.handler.diagnostics.isEmpty }
+    HarnessStandaloneModel.isIncomplete(view)
+      || view.diagnostics.contains { $0.diagnostic.needsReview }
+      || view.skills.contains { needsReview($0.skill.validity, $0.skill.diagnostics) }
+      || view.agents.contains { needsReview($0.agent.validity, $0.agent.diagnostics) }
+      || view.mcpServers.contains { needsReview($0.server.validity, $0.server.diagnostics) }
+      || view.hooks.contains { needsReview($0.handler.validity, $0.handler.diagnostics) }
+  }
+
+  private static func needsReview(
+    _ validity: HarnessExtensionValidity, _ diagnostics: [HarnessExtensionDiagnostic]
+  ) -> Bool {
+    validity == .invalid || diagnostics.contains(where: \.needsReview)
   }
 }

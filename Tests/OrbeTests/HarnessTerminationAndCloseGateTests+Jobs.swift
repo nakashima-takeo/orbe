@@ -14,19 +14,19 @@ extension HarnessTerminationAndCloseGateTests {
         ["kept", "target"].map {
           WorkspaceState(name: $0, rootPath: repo.root, activeTab: 0, tabs: [])
         })
-      defer { wc.finalizeHarnessForTermination() }
+      defer { wc.session.finalizeHarnessForTermination() }
       let index = try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "target" })
       let target = wc.workspaces[index].id
       var removed: [UUID] = []
-      wc.onWorkspaceRemoved = { removed.append($0) }
-      wc.jobsToConfirm = { $0 == target ? jobs : HarnessCloseGate.WorkspaceJobs() }
+      wc.session.onWorkspaceRemoved = { removed.append($0) }
+      wc.session.jobsToConfirm = { $0 == target ? jobs : HarnessCloseGate.WorkspaceJobs() }
 
-      wc.closeWorkspace(index, origin: .gesture)
+      wc.closeWorkspace(index)
       wc.window.endSheet(
         try XCTUnwrap(wc.window.attachedSheet, "\(jobs)"), returnCode: .alertSecondButtonReturn)
       XCTAssertEqual(removed, [], "取り消すと、ジョブを消さない: \(jobs)")
 
-      wc.closeWorkspace(index, origin: .gesture)
+      wc.closeWorkspace(index)
       wc.window.endSheet(
         try XCTUnwrap(wc.window.attachedSheet, "\(jobs)"), returnCode: .alertFirstButtonReturn)
       XCTAssertEqual(removed, [target], "\(jobs)")
@@ -38,7 +38,7 @@ extension HarnessTerminationAndCloseGateTests {
       ["target", "kept"].map {
         WorkspaceState(name: $0, rootPath: repo.root, activeTab: 0, tabs: [])
       }, active: 1)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let index = try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "target" })
     let target = wc.workspaces[index].id
     let before = launchJobRunner(wc)
@@ -53,7 +53,7 @@ extension HarnessTerminationAndCloseGateTests {
     nextTurn()
     let runner = launchJobRunner(wc)
     defer { runner.close() }
-    wc.connectJobs(runner)
+    wc.session.connectJobs(runner)
 
     XCTAssertEqual(runner.phase, .preparing, "前提: ジョブの数がまだ分からない")
     try wc.requestWorkspaceCloseFromPalette("target")
@@ -74,14 +74,14 @@ extension HarnessTerminationAndCloseGateTests {
       ["main", "target", "other"].map {
         WorkspaceState(name: $0, rootPath: repo.root, activeTab: 0, tabs: [])
       })
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let target = wc.workspaces[1].id
-    wc.jobsToConfirm = { _ in .init(registered: 1) }
+    wc.session.jobsToConfirm = { _ in .init(registered: 1) }
     wc.showWorkspacePalette()
     try wc.requestWorkspaceCloseFromPalette("target")
     let sheet = try XCTUnwrap(wc.window.attachedSheet)
 
-    _ = try wc.controlRemoveWorkspace(workspaceId: target).get()
+    _ = try wc.session.controlRemoveWorkspace(workspaceId: target).get()
     nextTurn()
     let render = try XCTUnwrap(wc.model.workspacePalette?.render)
     XCTAssertNil(render.breadcrumb)
@@ -99,13 +99,13 @@ extension HarnessTerminationAndCloseGateTests {
       ["kept", "target"].map {
         WorkspaceState(name: $0, rootPath: repo.root, activeTab: 0, tabs: [])
       })
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     JobRunnerTests.useFakeCLIs(in: wc.harnessRuntime)
     let index = try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "target" })
     let target = wc.workspaces[index].id
     let runner = launchJobRunner(wc)
     defer { runner.close() }
-    wc.connectJobs(runner)
+    wc.session.connectJobs(runner)
     pumpMain(until: { runner.phase == .ready }, "前提: ジョブを操作できる")
     _ = try runner.setJob(
       JobStoreTests.define("job", steps: [JobRunnerTests.agent("a", "!permission deploy")]),
@@ -134,7 +134,7 @@ extension HarnessTerminationAndCloseGateTests {
     }
     XCTAssertEqual(asked, [[.job], [.job]])
 
-    wc.closeWorkspace(index, origin: .gesture)
+    wc.closeWorkspace(index)
     wc.window.endSheet(
       try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertFirstButtonReturn)
 
