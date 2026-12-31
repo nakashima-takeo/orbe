@@ -137,15 +137,16 @@ extension HarnessHub {
   ) async -> HarnessACPPermissionOutcome {
     let merged = subject.merged
     let previewOptions = HarnessTextSanitizer.sanitizePermissionOptions(subject.request.options)
-    let previewContent = HarnessTextSanitizer.sanitizePermissionContent(merged.content)
-    let previewInput = HarnessTextSanitizer.formatPermissionRawInput(merged.rawInput)
     let inquiry = HarnessPermissionInquiry(
       toolCallId: subject.request.toolCall.toolCallId,
       title: HarnessTranscript.resolvedApprovalTitle(
         merged: merged, fallbackTitle: subject.fallbackTitle),
-      kind: merged.kind, options: previewOptions, content: previewContent.items,
-      contentTruncated: previewContent.truncated, rawInput: previewInput.text,
-      rawInputTruncated: previewInput.truncated
+      titleFirstLine: HarnessTextSanitizer.firstApprovalLine(
+        merged.title, limit: HarnessTextSanitizer.maxToolTitleLimit),
+      kind: merged.kind, options: previewOptions,
+      materials: HarnessPermissionMaterials(
+        command: session.kind.executedCommand(of: merged), content: merged.content ?? [],
+        rawInput: merged.rawInput)
     )
     return await inquiryQueue.enqueuePermission(
       sessionId: session.id, inquiry: inquiry, historyTitle: subject.historyTitle

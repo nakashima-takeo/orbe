@@ -117,7 +117,7 @@ extension HarnessWindowFocusAndRoutingTests {
       ])
     hub.submitHuman(askLine)
     pumpMain(until: { stream.inquiries.count == 1 }, timeout: Support.timeout)
-    let askId = try XCTUnwrap(stream.inquiryDock.activeInquiryId)
+    let number = try XCTUnwrap(stream.inquiryDock.activeInquiry?.questionNumber)
     let dock = try awaitMountedDockFocus(stream: stream, window: window)
     pumpMain(
       until: { window.firstResponder === dock },
@@ -132,7 +132,7 @@ extension HarnessWindowFocusAndRoutingTests {
       timeout: Support.timeout,
       ".dock 滞在中の選択肢クリック直後は 350ms ガードを再起動せず Enter で即確定できる")
     XCTAssertTrue(
-      hub.entries(forSession: "s1").contains(.userAnswered(question: askId, answers: ["案2"])),
+      hub.entries(forSession: "s1").contains(.userAnswered(question: number, answers: ["案2"])),
       "クリック選択した 2 番目の選択肢がそのまま送信される")
   }
 

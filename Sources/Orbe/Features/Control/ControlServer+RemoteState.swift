@@ -43,13 +43,3 @@ struct StateChangedNotification: Encodable {
   let method = "state_changed"
   let params: RemoteStateChange
 }
-
-extension RemoteState {
-  var controlResult: Result<Any, ControlError> {
-    do {
-      return .success(try JSONSerialization.jsonObject(with: JSONEncoder().encode(self)))
-    } catch {
-      return .failure(ControlError(code: -32000, message: "state unavailable"))
-    }
-  }
-}

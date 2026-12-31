@@ -18,7 +18,7 @@ updated: 2026-12-31
 
 - `-32700` JSON 解析不可（128 段超入れ子・NUL 含む → [harness](../agent/harness.md)）/ `-32600` 不正構造 / `-32601` 未知 method（窓有無非依存）。
 - `-32602` 引数欠落・型不一致・値域外・未知キー（封筒・入れ子含む）・不正パス・定義誤り。
-- `-32004` 宛先不在（tab・WS・ジョブ・優先順候補・登録プラグイン等）/ `-32006` `after` 履歴外 / `-32009` 楽観ロック競合・対象不在 / `-32010`〜`-32013` デバイス接続認証・登録エラー（[remote](remote.md)）。
+- `-32004` 宛先不在（tab・WS・ジョブ・問い合わせ・優先順候補・登録プラグイン等）/ `-32006` `after` 履歴外 / `-32009` 楽観ロック競合・対象不在 / `-32010`〜`-32013` デバイス接続認証・登録エラー（[remote](remote.md)）。
 - `-32000` 実行不可（画面系動詞の窓不在・終了確定後の書込／`harness_plugin_*`・端末専用動詞のハーネス宛・DB 利用不可・プラグイン登録/更新/解除失敗・`prompt_agent` の busy / 追いつき前 / 入力不可・端末ホスト未接続・削除不可等）。
 
 ## 引数検証・ID・`fromJob`・後方互換
@@ -38,7 +38,7 @@ updated: 2026-12-31
 - **WS / タブ**: `list_workspaces`・`list_tabs`（`title` は画面同一の表示名、[Home](../chrome/layout.md) 固定タブ除外）・`activate_workspace`・`spawn`・`focus_tab`・`close_tab`・`open_file`・`open_diff`・WS CRUD。
 - **端末入出力**: `get_tab_text`・`send_text`（bracketed paste で非実行）・`send_key`（キー割り当て非経由で libghostty-vt 符号化 → [host](../terminal/host.md)）。起動・再接続済み端末のみ作用する。
 - **エージェント / セッション**: `list_agents`/`spawn_agent`/`resume_agent`/`prompt_agent`/`wait_for_event`/`session_log`/`restore_sessions`。`spawn_agent`/`resume_agent` は外部 CLI 専用（[launch](../agent/launch.md)）で既存会話を再利用する。`prompt_agent` は空入力欄のみ送り、`working`/`waiting` や追いつき前は誤承認防止のため `-32000` 拒否する。
-- **会話の直前やり取り（socket 専用・デバイス可）**: `read_conversation` は休眠タブを起こさず直前の指示と最後の応答を返す（[last-exchange](../agent/last-exchange.md)）。`watch_state`（[state](state.md)）とともに登録デバイスからも TCP 接続で呼ぶ（[remote](remote.md)）。
+- **会話の直前やり取りと問い合わせ（socket 専用・デバイス可）**: `read_conversation` は休眠タブを起こさず直前の指示と最後の応答を返し（[last-exchange](../agent/last-exchange.md)）、`get_request` は答えを待つ質問と許可の中身を返す（[requests](requests.md)。答える動詞は `control.sock` に無い）。`watch_state`（[state](state.md)）とともに登録デバイスからも TCP 接続で呼ぶ（[remote](remote.md)）。
 - **設定・補完・状態購読・更新（socket 専用）**: `config_list`/`config_set`（[settings](../palette/settings.md) 同経路）、`completion_*`（[completion](../palette/completion.md)）、`watch_state`（[state](state.md)）、`quit_for_update`。
 - **ハーネス拡張（`harness_*` 13 動詞、socket 専用）**: 拡張点検（`skipped` MCP・`connectedName`・3 段階診断・登録情報）・プラグイン有効化／登録／更新／自動更新／解除・優先順・メモ・信頼参照／取消。登録・更新は非同期待機し切断時は登録取消・更新継続。MCP 非公開、信頼付与不可、環境変数・ヘッダー値・指示本文は非返却（[harness](../agent/harness.md)）。
 - **カレンダー / ジョブ（`calendar_*`/`job_*`）**: ジョブ基盤が応答し定義・ドライラン・予定・起動・イベント・履歴・ログ・会話表示を扱う（[jobs](../platform/jobs.md)）。更新は `version` 楽観ロック（`-32009`）。
@@ -46,6 +46,6 @@ updated: 2026-12-31
 
 ## MCP ブリッジ（`orbe-mcp`）
 
-- `.app` 同梱の Foundation stdio 層。socket 専用動詞（`config_*`・WS CRUD・`focus_tab`/`close_tab`/`open_file`/`open_diff`・`read_conversation`・`completion_*`・`harness_*`・`job_export`/`job_import`/`job_open_conversation`・`quit_for_update`・`watch_state`）以外のツールを 1:1 転送する。待機中も並行応答し、エラーは `isError` へ畳む。
+- `.app` 同梱の Foundation stdio 層。socket 専用動詞（`config_*`・WS CRUD・`focus_tab`/`close_tab`/`open_file`/`open_diff`・`read_conversation`・`get_request`・`completion_*`・`harness_*`・`job_export`/`job_import`/`job_open_conversation`・`quit_for_update`・`watch_state`）以外のツールを 1:1 転送する。待機中も並行応答し、エラーは `isError` へ畳む。
 - **承認安全境界（`readOnlyHint`）**: 状態非変更かつ画面・出力・発言・起動引数を返さない一覧・ドライラン・ガイド系のみ `readOnlyHint: true` を付与する。
 - **注入と透過中継**: 端末タブは `ORBE_MCP_BIN`（[plugin-package](../agent/plugin-package.md) シム経由）、ハーネス会話は `orbecontrol` として渡し、`orb` と同じ規則で接続先解決・照合する（[cli](cli.md)）。`orbe-mcp --relay <socketPath>` は stdio と指定 socket 間の双方向バイト中継としてハーネス内部 MCP 接続に用いる。

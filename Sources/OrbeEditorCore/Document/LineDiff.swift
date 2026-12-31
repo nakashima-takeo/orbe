@@ -44,6 +44,13 @@ public enum LineDiff {
     compared(base: base, current: current, limit: limit).hunks
   }
 
+  public static func exactHunks(
+    base: String, current: TextRope, limit: Limit
+  ) -> [LineHunk]? {
+    let result = compared(base: base, current: current, limit: limit)
+    return result.exceedsLimit ? nil : result.hunks
+  }
+
   public static func hunks(old: TextRope, new: TextRope, limit: Limit) -> [LineHunk] {
     compared(old: old, new: new, limit: limit).hunks
   }
@@ -57,6 +64,7 @@ public enum LineDiff {
   struct Compared {
     let hunks: [LineHunk]
     var lines: (old: [Line], new: [Line])?
+    var exceedsLimit = false
   }
 
   static func compared(base: String, current: TextRope, limit: Limit) -> Compared {
@@ -115,20 +123,25 @@ public enum LineDiff {
     let new = lines(of: currentUnits)
     let tail = baseUnits.last == newline && currentUnits.last == newline ? 1 : 0
     let (prefix, suffix) = commonEnds(old, new, tail: tail)
-    let rest = restHunks(
-      old[prefix..<(old.count - suffix)], new[prefix..<(new.count - suffix)], prefix: prefix,
-      limit: limit)
-    return Compared(hunks: alignedToBlocks(rest, old, new, tail: tail), lines: (old, new))
+    let oldRest = old[prefix..<(old.count - suffix)]
+    let newRest = new[prefix..<(new.count - suffix)]
+    let whole = hunk(
+      oldStart: prefix, oldCount: oldRest.count, newStart: prefix, newCount: newRest.count)
+    let isOneSided = oldRest.isEmpty != newRest.isEmpty
+    let rest =
+      isOneSided ? [whole] : restHunks(oldRest, newRest, prefix: prefix, limit: limit)
+    return Compared(
+      hunks: alignedToBlocks(rest ?? [whole], old, new, tail: tail), lines: (old, new),
+      exceedsLimit: rest == nil)
   }
 
   private static func restHunks(
     _ old: ArraySlice<Line>, _ new: ArraySlice<Line>, prefix: Int, limit: Limit
-  ) -> [LineHunk] {
+  ) -> [LineHunk]? {
     guard !old.isEmpty || !new.isEmpty else { return [] }
-    let whole = [hunk(oldStart: prefix, oldCount: old.count, newStart: prefix, newCount: new.count)]
-    if case .lines(let maximum) = limit, old.count + new.count > maximum { return whole }
+    if case .lines(let maximum) = limit, old.count + new.count > maximum { return nil }
     let (oldIDs, newIDs) = identities(old, new)
-    if case .edits(let maximum) = limit, !withinEdits(oldIDs, newIDs, maximum) { return whole }
+    if case .edits(let maximum) = limit, !withinEdits(oldIDs, newIDs, maximum) { return nil }
     let difference = newIDs.difference(from: oldIDs)
     var removed = [Bool](repeating: false, count: old.count)
     for case .remove(let offset, _, _) in difference.removals { removed[offset] = true }
