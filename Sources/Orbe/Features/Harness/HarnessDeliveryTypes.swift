@@ -16,6 +16,13 @@ enum HarnessDeliveryKind: String, Codable, Equatable, Sendable {
     case .childDone, .childFailed, .childQuestion, .fromParent, .userAnswer, .notice: false
     }
   }
+
+  var isRedeliverable: Bool {
+    switch self {
+    case .childDone, .childFailed, .childQuestion, .userAnswer: true
+    case .human, .skill, .fromParent, .notice: false
+    }
+  }
 }
 
 struct HarnessDelivery: Codable, Equatable, Sendable {
@@ -46,6 +53,6 @@ struct HarnessDeliveredItem: Codable, Equatable, Sendable {
     self.kind = delivery.kind
     self.summary = delivery.summary
     self.shown = delivery.shown
-    self.text = delivery.kind.isUserInput ? nil : delivery.text
+    self.text = delivery.kind.isRedeliverable ? delivery.text : nil
   }
 }

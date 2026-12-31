@@ -92,9 +92,8 @@ struct HarnessRewindTruncation {
     of history: HarnessSessionHistory, from index: Int, resumptions: [String: Resumption]
   ) -> [HarnessDelivery]? {
     guard case .delivered(let selected) = history.entries[index] else { return nil }
-    var moved: [HarnessDelivery?] = selected.filter { item in
-      !item.kind.isUserInput && item.kind != .fromParent && item.kind != .notice
-    }.map(HarnessDelivery.init(restoring:))
+    var moved: [HarnessDelivery?] = selected.filter(\.kind.isRedeliverable)
+      .map(HarnessDelivery.init(restoring:))
 
     for report in reports(to: history) where report.deliveryIndex > index {
       guard let childId = report.childId, !removedSessionIds.contains(childId) else { continue }
