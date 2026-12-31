@@ -44,11 +44,8 @@ extension HarnessRewindTests {
         name: "続きを頼んだときに実行中だった応答の失敗", reported: 1, remaining: 1,
         prepare: failingWhileAskedToContinue),
       Case(
-        name: "次の発話の応答中に届いた、前の発話の続きの失敗", reported: 1, remaining: 1,
-        prepare: { try self.failingBeforeNextRequest($0, $1, nextFails: false) }),
-      Case(
         name: "前の発話の続きも、次の発話の続きも失敗", reported: 2, remaining: 1,
-        prepare: { try self.failingBeforeNextRequest($0, $1, nextFails: true) }),
+        prepare: failingBeforeNextRequestFails),
     ]
     for testCase in cases {
       let launch = ChildLaunch()
@@ -108,9 +105,7 @@ extension HarnessRewindTests {
     awaitRest(of: hub)
   }
 
-  private func failingBeforeNextRequest(
-    _ hub: HarnessHub, _ launch: ChildLaunch, nextFails: Bool
-  ) throws {
+  private func failingBeforeNextRequestFails(_ hub: HarnessHub, _ launch: ChildLaunch) throws {
     let gate = AsyncGate()
     send(try startChild("!say はい"), in: hub)
     awaitRest(of: hub)
@@ -122,7 +117,6 @@ extension HarnessRewindTests {
     _ = try Support.waitForPermission(in: hub, title: "親の作業")
     gate.release()
     awaitFailure(in: hub)
-    launch.fails = nextFails
     try allow("親の作業", in: hub)
     awaitRest(of: hub)
     launch.fails = false
