@@ -195,4 +195,37 @@ extension HarnessListModelsRuntimeTests {
     XCTAssertEqual(model["exhausted"], .bool(false))
     XCTAssertEqual(usage.callCount, changesExecutable ? 2 : 1)
   }
+
+  func testBackgroundListKeepsItsUsageRefreshWhenTheFrontCommandChanges() throws {
+    let usage = StubHarnessUsageProvider()
+    let runtime = makeRuntime(usage: usage)
+    let gate = AsyncGate()
+    defer {
+      gate.release()
+      runtime.finalizeForTermination()
+    }
+    let front = UUID()
+    let background = UUID()
+    runtime.effectiveSettingsForWorkspace = { id in
+      var settings = SettingsLayer()
+      settings[SettingKeys.harnessAdapterCommandAgy] = id == front ? "c acp" : "b acp"
+      return EffectiveSettings(settings)
+    }
+    runtime.setCustomAdapterCommandProvider { _ in "c acp" }
+    usage.gates.set([gate])
+    let request = Task { @MainActor in
+      try await runtime.listModels(
+        .init(cli: .agy, refresh: true), workspaceId: background, currentHub: nil)
+    }
+    pumpMain(until: { gate.hasEntered && runtime.modelProbeStore.cacheRevision == 1 })
+    runtime.invalidateAdapterConfiguration(
+      for: .agy, scope: .workspace(front, affectsFront: true, previousCommand: "a acp"))
+    Support.awaitMainVoid { await runtime.usageStore.refresh(kinds: [.agy]).value }
+    load(75, into: usage)
+    gate.release()
+    let json = try Support.awaitMain { try await request.value }
+    let quota = try XCTUnwrap(agyReport(json)["quota"])
+    XCTAssertEqual(usage.calls.get().map(\.command), ["b acp", "c acp"])
+    XCTAssertEqual(quota["pools"]?.arrayValue?.first?["fiveHour"]?["usedPercent"], .int(75))
+  }
 }

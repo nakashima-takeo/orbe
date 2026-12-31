@@ -34,11 +34,12 @@ extension HarnessUsageStore {
     endProbe(kind)
     guard isCurrent(serial, key: key) else { return nil }
     return applyStandaloneOutcome(
-      response, for: key, isManual: currentRefresh[key]?.isManual == true)
+      response, for: key, isManual: currentRefresh[key]?.isManual == true, refreshSerial: serial)
   }
 
   func applyStandaloneOutcome(
-    _ response: HarnessStandaloneQuotaResponse, for key: RefreshKey, isManual: Bool
+    _ response: HarnessStandaloneQuotaResponse, for key: RefreshKey, isManual: Bool,
+    refreshSerial: UInt64? = nil
   ) -> HarnessCLIQuota? {
     let kind = key.kind
     if kind == .agy,
@@ -57,6 +58,7 @@ extension HarnessUsageStore {
     let previous = agyUsageByCommand[key.agyCommand]
     if kind == .agy {
       updateAgyUsage(for: key, adapterCommand: response.adapterCommand) {
+        if let refreshSerial { $0.lastRefreshSerial = refreshSerial }
         $0.confirmed = result
         $0.schedule.recordConfirmed(updated: updated, at: uptime)
       }

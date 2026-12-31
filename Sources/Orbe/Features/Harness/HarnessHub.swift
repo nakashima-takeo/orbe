@@ -7,6 +7,7 @@ final class HarnessHub: HarnessSessionHost {
   let conversationId: String
   let cwd: String
   let workspaceId: UUID
+  let contextWorkspaceId: UUID
   let workspaceRootPath: String
   let origin: HarnessConversationOrigin
   let owner: HarnessConversationOwner
@@ -91,10 +92,11 @@ final class HarnessHub: HarnessSessionHost {
 
   private var observers: [(id: UUID, handler: (HarnessHubEvent) -> Void)] = []
 
-  init(metadata: Metadata, runtime: RuntimeDependencies) {
+  init(metadata: Metadata, runtime: RuntimeDependencies, contextWorkspaceId: UUID? = nil) {
     self.conversationId = metadata.conversationId
     self.cwd = metadata.cwd
     self.workspaceId = metadata.workspaceId
+    self.contextWorkspaceId = contextWorkspaceId ?? metadata.workspaceId
     self.workspaceRootPath = metadata.workspaceRootPath
     self.origin = metadata.origin
     self.title = metadata.title

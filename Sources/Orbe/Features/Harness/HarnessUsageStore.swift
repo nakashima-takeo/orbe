@@ -3,7 +3,7 @@ import Observation
 
 enum HarnessAdapterInvalidationScope: Equatable, Sendable {
   case all
-  case workspace(UUID, affectsFront: Bool)
+  case workspace(UUID, affectsFront: Bool, previousCommand: String? = nil)
 }
 
 @MainActor
@@ -284,19 +284,22 @@ extension HarnessUsageStore {
     case .all:
       globalConfigGeneration[kind, default: 0] &+= 1
       if kind == .agy { cancelAgyVerifications(matchingWorkspace: nil) }
-    case .workspace(let id, let affectsFront):
+      cancelRefreshes(for: kind)
+    case .workspace(let id, let affectsFront, let previousCommand):
       workspaceConfigGeneration[kind, default: [:]][id, default: 0] &+= 1
       if kind == .agy { cancelAgyVerifications(matchingWorkspace: id) }
       guard affectsFront else { return }
+      let commands: Set<String?> = [previousCommand, customAdapterCommandProvider(kind)]
+      cancelRefreshes(for: kind, commands: kind == .agy ? commands : nil)
     }
     schedules[kind] = nil
-    cancelRefreshes(for: kind)
     guard !isTerminating, !isAdapterMutating(kind) else { return }
     refresh(kinds: [kind], force: true)
   }
 
-  private func cancelRefreshes(for kind: HarnessAgentKind) {
-    for (key, running) in currentRefresh where key.kind == kind {
+  private func cancelRefreshes(for kind: HarnessAgentKind, commands: Set<String?>? = nil) {
+    for (key, running) in currentRefresh
+    where key.kind == kind && commands?.contains(key.agyCommand) != false {
       currentRefresh[key] = nil
       running.task.cancel()
     }

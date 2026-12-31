@@ -115,33 +115,33 @@ extension HarnessHub {
       owner: options.owner,
       processRecorder: options.processRecorder
     )
-    let hub = HarnessHub(metadata: metadata, runtime: runtime)
+    let hub = HarnessHub(
+      metadata: metadata, runtime: runtime, contextWorkspaceId: options.contextWorkspaceId)
     hub.inquiryQueue.restoreQuestionSequence(maxQuestionSeq)
 
-    for savedSession in saved.sessions {
-      let restoredModel =
-        savedSession.parentId == nil ? (options.model ?? savedSession.model) : savedSession.model
-      let modelMode = options.modelMode(of: savedSession)
+    for record in saved.sessions {
+      let model = record.parentId == nil ? options.model ?? record.model : record.model
+      let modelMode = options.modelMode(of: record)
       let session = HarnessSession(
         config: .init(
-          id: savedSession.id,
-          seq: savedSession.seq,
-          kind: savedSession.kind,
-          parent: savedSession.parentId.flatMap { hub.sessionById[$0] },
-          agentIdentity: agentIdentity(of: savedSession),
-          requestedInitialModel: restoredModel,
+          id: record.id,
+          seq: record.seq,
+          kind: record.kind,
+          parent: record.parentId.flatMap { hub.sessionById[$0] },
+          agentIdentity: agentIdentity(of: record),
+          requestedInitialModel: model,
           requestedInitialModelMode: modelMode,
-          restoredModel: restoredModel,
+          restoredModel: model,
           resumedModelMode: modelMode,
-          restoredAgentSessionId: isUnprompted(savedSession) ? nil : savedSession.agentSessionId,
-          restoredEntries: savedSession.entries,
-          effort: savedSession.effortChoice,
+          restoredAgentSessionId: isUnprompted(record) ? nil : record.agentSessionId,
+          restoredEntries: record.entries,
+          effort: record.effortChoice,
           initialAgentDefinition: nil,
-          autoFallbackDisabled: savedSession.autoFallbackDisabled
+          autoFallbackDisabled: record.autoFallbackDisabled
         ),
         host: hub
       )
-      hub.writtenCounts[savedSession.id] = savedSession.entries.count
+      hub.writtenCounts[record.id] = record.entries.count
       hub.registerSession(session)
       applyResumeRecovery(to: session)
     }

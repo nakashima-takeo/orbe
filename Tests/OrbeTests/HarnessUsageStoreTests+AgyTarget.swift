@@ -75,4 +75,54 @@ extension HarnessUsageStoreTests {
       XCTAssertEqual(provider.callCount, 3)
     }
   }
+
+  func testDelayedWarningReturnsItsAnswerWithoutOverwritingALaterConfirmedRefresh() throws {
+    let provider = StubHarnessUsageProvider()
+    let store = makeStore(provider)
+    let gate = AsyncGate()
+    defer { gate.release() }
+    provider.gates.set([gate])
+    var notifications: [Bool] = []
+    store.onPolicyChange = { _, manual in notifications.append(manual) }
+    let warning = verify(store)
+    pumpMain(until: { gate.hasEntered })
+    let limit = pool("gemini", used: 1)
+    provider.outcomes.set([.agy: .loaded(pools: [limit], overage: nil)])
+    finish(store.refresh(kinds: [.agy], isManual: true))
+    let confirmed = try XCTUnwrap(store.launchQuotas(agyCommand: nil)[.agy])
+    XCTAssertEqual(confirmed.pools, [limit])
+    uptime += 280
+    wallClock += 280
+    provider.outcomes.set([.agy: .loaded(pools: [pool("gemini", used: 0.1)], overage: nil)])
+    gate.release()
+    XCTAssertEqual(try value(warning), .notExhausted)
+    XCTAssertEqual(store.launchQuotas(agyCommand: nil)[.agy], confirmed)
+    XCTAssertEqual(store.quota(for: .agy), confirmed)
+    XCTAssertEqual(notifications, [true])
+    XCTAssertNil(store.refreshIfStale(kinds: [.agy]))
+    uptime += 21
+    finish(try XCTUnwrap(store.refreshIfStale(kinds: [.agy])))
+    XCTAssertEqual(provider.callCount, 3)
+  }
+
+  func testFrontConfigurationCancelsOnlyThePreviousAndNewCommands() throws {
+    let provider = StubHarnessUsageProvider()
+    let store = makeStore(provider)
+    let gates = [AsyncGate(), AsyncGate(), AsyncGate()]
+    defer { for gate in gates { gate.release() } }
+    provider.gates.set(gates)
+    var requests: [Task<Void, Never>] = []
+    for (index, command) in ["a acp", "b acp", "c acp"].enumerated() {
+      requests.append(store.refresh(kinds: [.agy], customAdapterCommands: [.agy: command]))
+      pumpMain(until: { gates[index].hasEntered })
+    }
+    store.customAdapterCommandProvider = { _ in "c acp" }
+    store.invalidateAdapterConfiguration(
+      for: .agy, scope: .workspace(UUID(), affectsFront: true, previousCommand: "a acp"))
+    XCTAssertEqual(gates.map(\.wasCancelled), [true, false, true])
+    store.invalidateAdapterConfiguration(for: .agy)
+    XCTAssertTrue(gates[1].wasCancelled)
+    for request in requests { finish(request) }
+    finish(store.refresh(kinds: [.agy]))
+  }
 }

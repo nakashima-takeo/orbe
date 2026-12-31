@@ -18,6 +18,43 @@ final class HarnessUsageEngineTests: OrbeTestCase {
     return (store, HarnessHubRegistry(store: store))
   }
 
+  func testAgyUsageNotificationsFollowTheWorkspaceWhereAConversationResumes() throws {
+    let (store, registry) = openRegistry()
+    defer { store.close() }
+    defer { Support.shutdownAll(registry) }
+    let saved = UUID()
+    let current = UUID()
+    let original = try Support.awaitMain {
+      try await registry.openNew(Support.makeOptions(workspaceId: saved))
+    }
+    original.submitHuman("!say a")
+    Support.waitForOutcomes(in: original, atLeast: 1)
+    Support.shutdownAll(registry)
+    let resumed = try Support.awaitMain {
+      try await registry.openResumed(
+        conversationId: original.conversationId,
+        options: HarnessHubResumeOptions(
+          adapterLauncher: Support.fakeLauncher(), contextProvider: TrustingContextProvider(),
+          contextWorkspaceId: current, relayBinaryPath: HarnessTestSupport.orbeMcpPath))
+    }
+    let other = try Support.awaitMain {
+      try await registry.openNew(Support.makeOptions(workspaceId: saved))
+    }
+    registry.probeSourceProvider = { _, _ in
+      XCTFail("通知先の選択時に実行ファイルを解決しました。")
+      return nil
+    }
+    func settings(_ id: UUID) -> EffectiveSettings {
+      var layer = SettingsLayer()
+      layer[SettingKeys.harnessAdapterCommandAgy] = id == saved ? "a acp" : "b acp"
+      return EffectiveSettings(layer)
+    }
+    XCTAssertEqual(
+      registry.hubIds(forAgyCommand: "a acp", settings: settings), [ObjectIdentifier(other)])
+    XCTAssertEqual(
+      registry.hubIds(forAgyCommand: "b acp", settings: settings), [ObjectIdentifier(resumed)])
+  }
+
   func testContextUsageFollowsUpdatesAndKeepsOmittedCost() throws {
     let hub = try Support.awaitMain { try await HarnessHub.start(Support.makeOptions()) }
     defer { Support.shutdown(hub) }

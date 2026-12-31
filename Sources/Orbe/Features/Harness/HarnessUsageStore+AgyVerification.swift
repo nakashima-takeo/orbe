@@ -23,7 +23,7 @@ extension HarnessUsageStore {
     guard !isTerminating, !isAdapterMutating(.agy) else { return .inconclusive }
     let key = AgyVerificationKey(
       workspaceId: workspaceId, customAdapterCommand: usage.customAdapterCommand,
-      target: usage.command.target)
+      target: usage.adapterCommand.target)
     let generation = source(for: key)
     var running = beginAgyVerification(usage, key: key, generation: generation)
     while true {
@@ -74,6 +74,11 @@ extension HarnessUsageStore {
         self.latestAgyVerification[key]?.serial == serial,
         generation == self.source(for: key)
       else { return nil }
+      if let usage = self.agyUsageByCommand[key.customAdapterCommand],
+        usage.lastRefreshSerial > serial, usage.adapterCommand.hasSameTarget(as: key.target)
+      {
+        return self.confirmedQuota(from: outcome, for: .agy)
+      }
       return self.applyStandaloneOutcome(
         .init(outcome: outcome, adapterCommand: usage.adapterCommand),
         for: refreshKey, isManual: false)

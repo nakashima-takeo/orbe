@@ -71,6 +71,7 @@ extension HarnessUsageStore {
   struct AgyUsage {
     let adapterCommand: HarnessAdapterCommand?
     var confirmed: HarnessCLIQuota?
+    var lastRefreshSerial: UInt64 = 0
     var schedule = Schedule()
   }
 

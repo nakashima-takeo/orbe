@@ -42,7 +42,7 @@ extension HarnessHubRegistry {
     switch (modelCaches[kind]?.source, scope) {
     case (.stored, _):
       modelCaches[kind]?.source = .outdated
-    case (.probe(let source, let expiredWorkspaces), .workspace(let id, _)):
+    case (.probe(let source, let expiredWorkspaces), .workspace(let id, _, _)):
       modelCaches[kind]?.source = .probe(
         source, expiredWorkspaces: expiredWorkspaces.union([id]))
     default: break

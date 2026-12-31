@@ -107,7 +107,10 @@ final class HarnessRuntime {
     }
     usageStore.onPolicyChange = { [weak self] key, isManual in
       guard let self else { return }
-      let targets = key.kind == .agy ? self.hubRegistry.hubIds(forAgyCommand: key.agyCommand) : nil
+      let targets =
+        key.kind == .agy
+        ? self.hubRegistry.hubIds(
+          forAgyCommand: key.agyCommand, settings: self.effectiveSettingsForWorkspace) : nil
       self.notifyFallbackPolicyChanged(.usage(key.kind, isManual: isManual), targetHubIds: targets)
     }
     hubRegistry.fallbackLaunchContextProvider = { [weak self] workspaceId, hub in

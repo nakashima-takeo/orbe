@@ -1,7 +1,10 @@
 import Foundation
 
 extension SessionController {
-  func reflectInHarness(_ change: SettingChange, scope: SettingsScope, target: Workspace) {
+  func reflectInHarness(
+    _ change: SettingChange, scope: SettingsScope, target: Workspace,
+    previousOverride: SettingsLayer?
+  ) {
     guard
       let trigger = HarnessSettingsOrAdapterChangeTrigger.from(
         settingID: change.id, scope: scope, workspaceId: target.id)
@@ -10,9 +13,13 @@ extension SessionController {
       reconcileHarnessTabsAfterChange(trigger)
       guard case .adapterCommandChanged(let kind, _, _) = trigger else { return }
       harnessRuntime.notifyFallbackPolicyChanged(.adapterConfiguration([kind]))
+      let previous = settingsStore.effective(override: previousOverride)[
+        SettingKeys.harnessAdapterCommand(for: kind)]
       harnessRuntime.invalidateAdapterConfiguration(
         for: kind,
-        scope: scope == .global ? .all : .workspace(target.id, affectsFront: target === current))
+        scope: scope == .global
+          ? .all
+          : .workspace(target.id, affectsFront: target === current, previousCommand: previous))
     }
   }
 

@@ -115,7 +115,7 @@ final class HarnessHubRegistry {
       onUsageSignal: makeUsageSignalCallback(forward: options.onUsageSignal)
     )
     let hub = try HarnessHub.makeNew(wiredOptions)
-    wireRuntimeServices(hub: hub, workspaceId: options.workspaceId)
+    wireRuntimeServices(hub: hub)
     return try await registerAndOpen(hub: hub, id: canonicalId, resumed: false) {
       try await hub.startRootSession()
     }
@@ -172,7 +172,7 @@ final class HarnessHubRegistry {
       onUsageSignal: makeUsageSignalCallback(forward: options.onUsageSignal)
     )
     let hub = try HarnessHub.makeResumed(saved: saved, options: wiredOptions)
-    wireRuntimeServices(hub: hub, workspaceId: options.contextWorkspaceId ?? saved.workspaceId)
+    wireRuntimeServices(hub: hub)
     return try await registerAndOpen(hub: hub, id: canonicalId, resumed: true) {
       try await hub.openResumedRootSession()
     }
@@ -293,10 +293,12 @@ extension HarnessHubRegistry {
     lastObservedQuotaModelHints = captureQuotaModelHintsObservation()
   }
 
-  func hubIds(forAgyCommand command: String?) -> Set<ObjectIdentifier> {
+  func hubIds(forAgyCommand command: String?, settings: (UUID) -> EffectiveSettings) -> Set<
+    ObjectIdentifier
+  > {
     Set(
       activeHubs.compactMap { hub in
-        guard let source = hub.probeSourceProvider?(.agy), source.customAdapterCommand == command
+        guard settings(hub.contextWorkspaceId)[SettingKeys.harnessAdapterCommandAgy] == command
         else { return nil }
         return ObjectIdentifier(hub)
       })
