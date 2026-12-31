@@ -44,6 +44,27 @@ extension SessionControllerRequestTests {
     XCTAssertEqual(content.omittedMaterials, 0)
   }
 
+  func testTheTextsOfAnOptionAreCutAt1000Characters() throws {
+    let long = String(repeating: "あ", count: 1_001)
+    let question: [String: Any] = [
+      "question": "どれにしますか", "header": "案", "multiSelect": false,
+      "options": [
+        ["label": long, "description": "1 行目\n" + long],
+        ["label": "案\nA", "description": "1 行目\n2 行目\n"],
+      ],
+    ]
+    _ = try converse(Self.ask([question]))
+    let row = try XCTUnwrap(rows().first)
+    XCTAssertEqual(
+      try content(row.requestId).questions?.first?.options,
+      [
+        Content.Option(
+          optionId: "0", label: String(long.prefix(999)) + "…",
+          description: "1 行目\n" + String(long.prefix(994)) + "…"),
+        Content.Option(optionId: "1", label: "案 A", description: "1 行目\n2 行目"),
+      ])
+  }
+
   func testTheHeadingIsAPathOrATitleCutToOneLine() throws {
     let long = String(repeating: "あ", count: 300)
     let cases: [([String: Any], String)] = [
@@ -98,7 +119,8 @@ extension SessionControllerRequestTests {
   func testTheQuestionsOfAgyAreReadButNotAnswered() throws {
     let tab = try XCTUnwrap(session.controlResolveTab(1))
     let questions = [
-      AgentHookReport.Question(question: "色は？", options: ["赤", "青"], multiSelect: false),
+      AgentHookReport.Question(
+        question: "色は\u{202E}？", options: ["赤\u{200B}", "青"], multiSelect: false),
       AgentHookReport.Question(question: "果物は？", options: ["りんご"], multiSelect: true),
     ]
     let report = AgentHookReport(

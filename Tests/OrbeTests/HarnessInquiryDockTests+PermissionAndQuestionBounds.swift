@@ -251,6 +251,35 @@ extension HarnessInquiryDockTests {
       "対照: 未切り詰めの無変更 diff では「差分はありません。」を出す")
   }
 
+  func testPermissionDockMarksEveryKindOfTruncatedMaterial() throws {
+    let notice = L10n.string(.harnessInquiryTruncatedContent, .ja)
+    func noticeCount(_ materials: HarnessPermissionMaterials) throws -> Int {
+      let inquiry = permissionInquiry(
+        id: "p-notice", title: "Tool", kind: "execute", materials: materials)
+      return try renderedDockStrings(inquiries: [inquiry], language: .ja)
+        .filter { $0 == notice }.count
+    }
+    let tooLong = String(repeating: "x", count: HarnessPermissionMaterials.maxBytes + 1)
+    let longPath = String(repeating: "p", count: HarnessTextSanitizer.maxToolTitleLimit + 1)
+    let truncated: [(label: String, materials: HarnessPermissionMaterials)] = [
+      (
+        "件数",
+        .init(content: (0...HarnessPermissionMaterials.maxItems).map { .text("文 \($0)") })
+      ),
+      ("コマンド", .init(command: tooLong)),
+      ("コマンドの説明", .init(command: "ls", content: [.text(tooLong)])),
+      ("差分のパス", .init(content: [.diff(path: longPath, oldText: "a", newText: "b")])),
+      ("引数", .init(rawInput: .string(tooLong))),
+    ]
+    for (label, materials) in truncated {
+      XCTAssertEqual(try noticeCount(materials), 1, label)
+    }
+    let whole = HarnessPermissionMaterials(
+      command: "ls",
+      content: [.text("一覧を見る"), .diff(path: "a.swift", oldText: "a", newText: "b")])
+    XCTAssertEqual(try noticeCount(whole), 0, "対照: 省略が無ければ、注記を出さない")
+  }
+
   func testQuestionDockCapsQuestionBodyAt100LinesAnd8KiBWithTruncationNotice() throws {
     let notice = L10n.string(.harnessInquiryTruncatedContent, .ja)
 

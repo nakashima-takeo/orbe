@@ -133,7 +133,7 @@ struct HarnessInquiryPermissionView: View {
         }
       }
       HarnessDiffBlockView(path: diff.path, result: result, showsPathHeader: false)
-      if result.hasTruncatedLine {
+      if diff.isPathTruncated || result.hasTruncatedLine {
         truncationNotice
       }
     }

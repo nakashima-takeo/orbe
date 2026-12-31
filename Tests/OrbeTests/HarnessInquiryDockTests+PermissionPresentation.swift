@@ -10,7 +10,7 @@ extension HarnessInquiryDockTests {
   func testPermissionPresentationHeadingsSupplementaryTitleAndContentBounds() {
     assertPermissionHeadingMappings()
     assertPermissionSupplementaryTitleDedupAndFailOpen()
-    assertPermissionSupplementaryTitleOmitsSameCommand()
+    assertPermissionSupplementaryTitleOmitsOnlyFullyShownCommand()
 
     XCTAssertEqual(HarnessPermissionPresentation.diffSectionPath(for: ""), "Diff")
     XCTAssertEqual(
@@ -98,7 +98,7 @@ extension HarnessInquiryDockTests {
     for item in cases {
       let perm = HarnessPermissionInquiry(
         toolCallId: "t", title: "T", kind: item.kind, options: [],
-        materials: HarnessPermissionMaterials(kind: item.kind, content: item.content))
+        materials: HarnessPermissionMaterials(content: item.content))
       XCTAssertEqual(
         HarnessPermissionPresentation.headingKey(for: perm), item.expected,
         "kind=\(item.kind ?? "nil"), hasDiff=\(!item.content.isEmpty)")
@@ -141,7 +141,7 @@ extension HarnessInquiryDockTests {
     for item in dedupCases {
       let perm = HarnessPermissionInquiry(
         toolCallId: "t", title: item.title, kind: item.kind, options: [],
-        materials: HarnessPermissionMaterials(kind: item.kind, content: item.blocks))
+        materials: HarnessPermissionMaterials(content: item.blocks))
       XCTAssertNil(
         HarnessPermissionPresentation.supplementaryTitle(for: perm),
         "重複タイトル '\(item.title)' はプレビュー先頭へ重複表示しない")
@@ -155,14 +155,14 @@ extension HarnessInquiryDockTests {
     ] {
       let perm = HarnessPermissionInquiry(
         toolCallId: "t", title: title, kind: kind, options: [],
-        materials: HarnessPermissionMaterials(kind: kind, content: blocks))
+        materials: HarnessPermissionMaterials(content: blocks))
       XCTAssertEqual(
         HarnessPermissionPresentation.supplementaryTitle(for: perm), title,
         "非重複タイトル '\(title)' (kind=\(kind)) は fail-open で保持する")
     }
   }
 
-  private func assertPermissionSupplementaryTitleOmitsSameCommand() {
+  private func assertPermissionSupplementaryTitleOmitsOnlyFullyShownCommand() {
     func supplementaryTitle(title: String, command: String) -> String? {
       let limit = HarnessTextSanitizer.maxToolTitleLimit
       return HarnessPermissionPresentation.supplementaryTitle(
@@ -170,13 +170,16 @@ extension HarnessInquiryDockTests {
           toolCallId: "t",
           title: HarnessTextSanitizer.sanitizeApprovalSingleLine(title, limit: limit),
           kind: "execute", options: [],
-          materials: HarnessPermissionMaterials(
-            kind: "execute", rawInput: .object(["command": .string(command)]))))
+          materials: HarnessPermissionMaterials(command: command)))
     }
+    XCTAssertNil(supplementaryTitle(title: "swift test", command: "swift test"))
     let multiline = "swift build &&\n\tswift test"
-    XCTAssertNil(supplementaryTitle(title: multiline, command: multiline))
+    XCTAssertEqual(
+      supplementaryTitle(title: multiline, command: multiline),
+      "swift build &&\\u{000A}\\u{0009}swift test", "続きの行があることを、題名で示す")
     let long = String(repeating: "x", count: 600)
-    XCTAssertNil(supplementaryTitle(title: long, command: long))
+    XCTAssertEqual(
+      supplementaryTitle(title: long, command: long), String(repeating: "x", count: 499) + "…")
     XCTAssertEqual(supplementaryTitle(title: "ls", command: "/bin/zsh -lc 'ls'"), "ls")
   }
 

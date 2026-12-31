@@ -35,9 +35,8 @@ func runPromptScript(server: FakeACPServer, session: FakeSession, text: String) 
       handlePermission(server: server, sessionId: session.id, title: title)
     case "!mcp-permission":
       handleMCPPermission(server: server, sessionId: session.id, rest: rest)
-    case "!hang":
-      session.waitForCancel()
-      return .stop("cancelled")
+    case "!hang", "!await-steer", "!await-file":
+      if let ending = waitCommand(command, rest, server, session) { return ending }
     case "!config-update", "!effort-update", "!commands-update":
       settingsUpdateCommand(command, rest, server, session)
     case "!stop":
@@ -61,6 +60,23 @@ func runPromptScript(server: FakeACPServer, session: FakeSession, text: String) 
     }
   }
   return .stop(stopReason)
+}
+
+private func waitCommand(
+  _ command: String, _ rest: String, _ server: FakeACPServer, _ session: FakeSession
+) -> PromptEnding? {
+  if command == "!await-file" {
+    waitForFile(rest)
+    return nil
+  }
+  guard command == "!await-steer" else {
+    session.waitForCancel()
+    return .stop("cancelled")
+  }
+  guard let steered = session.waitForSteer() else { return .stop("cancelled") }
+  let ending = runPromptScript(server: server, session: session, text: steered)
+  if case .stop("end_turn") = ending { return nil }
+  return ending
 }
 
 private func promptErrorCommand(
@@ -168,89 +184,6 @@ private func handleDelayedDiff(server: FakeACPServer, sessionId: String, rest: S
       "content": [["type": "diff", "path": path, "oldText": oldText, "newText": newText]],
     ]
   )
-}
-
-func handlePermission(
-  server: FakeACPServer, sessionId: String, id: String = UUID().uuidString, title: String
-) {
-  let response = server.sendClientRequest(
-    method: "session/request_permission",
-    params: [
-      "sessionId": sessionId,
-      "toolCall": ["toolCallId": id, "title": title, "kind": "execute"],
-      "options": defaultPermissionOptions(),
-    ]
-  )
-  emitChunk(
-    server: server,
-    sessionId: sessionId,
-    kind: "agent_message_chunk",
-    text: "permission: \(extractPermissionOutcome(response))"
-  )
-}
-
-private func handleMCPPermission(server: FakeACPServer, sessionId: String, rest: String) {
-  let (serverName, toolName) = splitHeadAndTail(rest)
-  guard !serverName.isEmpty, !toolName.isEmpty else { return }
-  let id = UUID().uuidString
-  var notifyUpdate: [String: Any] = [
-    "sessionUpdate": "tool_call",
-    "toolCallId": id,
-    "title": toolName,
-    "kind": "other",
-    "status": "pending",
-  ]
-  var requestToolCall: [String: Any] = [
-    "toolCallId": id,
-    "title": toolName,
-    "kind": "other",
-    "status": "pending",
-  ]
-  switch server.config.cliStyle {
-  case .claude:
-    notifyUpdate["_meta"] = ["claudeCode": ["toolName": "mcp__\(serverName)__\(toolName)"]]
-  case .codex:
-    let rawInput = ["server": serverName, "tool": toolName]
-    notifyUpdate["rawInput"] = rawInput
-    requestToolCall["rawInput"] = rawInput
-  case .agy:
-    let prefixed = "mcp_\(serverName)_\(toolName)"
-    notifyUpdate["name"] = prefixed
-    requestToolCall["name"] = prefixed
-  }
-  server.sendUpdate(sessionId: sessionId, update: notifyUpdate)
-  let response = server.sendClientRequest(
-    method: "session/request_permission",
-    params: [
-      "sessionId": sessionId,
-      "toolCall": requestToolCall,
-      "options": defaultPermissionOptions(),
-    ]
-  )
-  emitChunk(
-    server: server,
-    sessionId: sessionId,
-    kind: "agent_message_chunk",
-    text: "permission: \(extractPermissionOutcome(response))"
-  )
-}
-
-func defaultPermissionOptions() -> [[String: Any]] {
-  [
-    ["optionId": "allow", "name": "Allow", "kind": "allow_once"],
-    ["optionId": "reject", "name": "Reject", "kind": "reject_once"],
-  ]
-}
-
-func extractPermissionOutcome(_ response: [String: Any]?) -> String {
-  guard let result = response?["result"] as? [String: Any],
-    let outcome = result["outcome"] as? [String: Any],
-    outcome["outcome"] as? String == "selected",
-    let optionId = outcome["optionId"] as? String
-  else {
-    return "cancelled"
-  }
-  return optionId
 }
 
 private func handleCrash(rest: String) -> Never {

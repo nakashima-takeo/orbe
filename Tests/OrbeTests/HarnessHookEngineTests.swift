@@ -53,12 +53,13 @@ final class HarnessHookEngineTests: OrbeTestCase {
   func startHub(
     provider: StubHarnessContextProvider, runner: HarnessHookRunner,
     kind: HarnessAgentKind = .claude, agent: HarnessAgentDefinition? = nil,
-    approvalPolicy: HarnessApprovalPolicy = .auto
+    approvalPolicy: HarnessApprovalPolicy = .auto, adapterArguments: [String] = []
   ) throws -> HarnessHub {
     let hub = try Support.awaitMain {
       try await HarnessHub.start(
         Support.makeOptions(
-          kind: kind, agent: agent, approvalPolicy: approvalPolicy, contextProvider: provider))
+          kind: kind, agent: agent, approvalPolicy: approvalPolicy,
+          launcher: Support.fakeLauncher(defaultArgs: adapterArguments), contextProvider: provider))
     }
     hub.hookRunner = runner
     return hub
@@ -97,6 +98,25 @@ final class HarnessHookEngineTests: OrbeTestCase {
     Support.waitForOutcomes(in: hub, atLeast: 2)
     awaitRecorded(count: 5, "失敗したターンは入力だけ")
     XCTAssertEqual(recorded(.stop).count, 1)
+  }
+
+  func testSentNowInputFiresUserPromptSubmitOnceWhetherOrNotCLITakesIt() throws {
+    let provider = StubHarnessContextProvider()
+    provider.hookSource = .fixed(try recordingHooks([.userPromptSubmit]))
+    let hub = try startHub(
+      provider: provider, runner: HarnessHookRunner(), adapterArguments: ["--steering"])
+    defer { Support.shutdown(hub) }
+    let (request, accepted, declined) = ("!await-steer", "受理される文", "!steer error")
+
+    Support.startSteerableTurn(request, in: hub)
+    try Support.queueAndSendNow(declined, in: hub)
+    try Support.queueAndSendNow(accepted, in: hub)
+    Support.waitForOutcomes(in: hub, atLeast: 2)
+    awaitRecorded(count: 3, "届けた入力ごとに 1 回")
+
+    XCTAssertEqual(
+      Set(recorded(.userPromptSubmit).map { $0["prompt"]?.stringValue }),
+      [request, accepted, declined])
   }
 
   func testPostToolUseSkipsSelfToolsRecordedInHistory() throws {

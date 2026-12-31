@@ -145,7 +145,8 @@ extension HarnessHub {
         merged.title, limit: HarnessTextSanitizer.maxToolTitleLimit),
       kind: merged.kind, options: previewOptions,
       materials: HarnessPermissionMaterials(
-        kind: merged.kind, content: merged.content ?? [], rawInput: merged.rawInput)
+        command: session.kind.executedCommand(of: merged), content: merged.content ?? [],
+        rawInput: merged.rawInput)
     )
     return await inquiryQueue.enqueuePermission(
       sessionId: session.id, inquiry: inquiry, historyTitle: subject.historyTitle

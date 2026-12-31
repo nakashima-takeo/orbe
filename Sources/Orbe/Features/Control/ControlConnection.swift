@@ -175,7 +175,7 @@ final class Connection {
 
   func startWatching(id: Any?, from state: RemoteState) {
     watchedState = WatchedState(sent: state, latest: state)
-    respond(id: id, result: state.controlResult)
+    respond(id: id, result: ControlServer.object(state))
   }
 
   func publish(_ state: RemoteState) {

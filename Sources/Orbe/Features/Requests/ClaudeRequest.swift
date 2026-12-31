@@ -72,7 +72,7 @@ extension ClaudeRequest {
     case .permission:
       content = .permission(ClaudePermissionUpdates(input["permission_suggestions"]))
       materials = HarnessPermissionMaterials(
-        kind: toolName == "Bash" ? "execute" : nil,
+        command: toolName == "Bash" ? toolInput["command"]?.stringValue : nil,
         content: [Self.material(of: toolName, toolInput, currentText: currentText)]
           .compactMap(\.self),
         rawInput: .object(toolInput))

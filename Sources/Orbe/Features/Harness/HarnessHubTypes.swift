@@ -75,6 +75,12 @@ struct HarnessSessionSnapshot: Equatable, Sendable {
   var recoveryWait: HarnessRecoveryWaitSnapshot?
 }
 
+struct HarnessQueuedInput: Equatable, Identifiable, Sendable {
+  let id: UUID
+  let shown: String
+  let isSendNowTarget: Bool
+}
+
 enum HarnessLivePhase: String, Equatable, Sendable {
   case idle
   case connecting

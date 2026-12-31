@@ -65,7 +65,7 @@ extension DesignSceneFixtures {
               optionId: "reject_once", name: "拒否", kind: .rejectOnce),
           ],
           materials: HarnessPermissionMaterials(
-            kind: "execute",
+            command: "swift test --filter HarnessStreamTests",
             content: [
               .diff(
                 path:
@@ -87,7 +87,7 @@ extension DesignSceneFixtures {
     return harnessPermissionModel(
       title: HarnessTextSanitizer.sanitizeApprovalSingleLine(
         command, limit: HarnessTextSanitizer.maxToolTitleLimit),
-      kind: "execute",
+      kind: "execute", command: command,
       content: note.map { [.text($0)] } ?? [],
       rawInput: .object([
         "command": .string(command), "description": note.map { .string($0) } ?? .null,
@@ -106,7 +106,8 @@ extension DesignSceneFixtures {
   }
 
   private static func harnessPermissionModel(
-    title: String, kind: String, content: [HarnessACPToolContent], rawInput: HarnessJSONValue
+    title: String, kind: String, command: String? = nil, content: [HarnessACPToolContent],
+    rawInput: HarnessJSONValue
   ) -> HarnessStreamModel {
     makeLiveStreamModel(
       inquiries: [
@@ -120,7 +121,7 @@ extension DesignSceneFixtures {
                 HarnessACPPermissionOption(optionId: "reject_once", name: "No", kind: .rejectOnce),
               ],
               materials: HarnessPermissionMaterials(
-                kind: kind, content: content, rawInput: rawInput))))
+                command: command, content: content, rawInput: rawInput))))
       ],
       hasRunningTurn: true)
   }
@@ -166,10 +167,7 @@ extension DesignSceneFixtures {
     makeLiveStreamModel(
       inquiries: [],
       hasRunningTurn: true,
-      queuedHumanInputs: [
-        "完了後に docs/spec/agent/harness-stream.md の確認もお願いします。",
-        "Dark / Light 両方の PNG を撮影して差分を確認してください。",
-      ],
+      queuedHumanInputs: harnessSampleQueuedInputs,
       actions: harnessSlashActions()
     )
   }
@@ -272,7 +270,7 @@ extension DesignSceneFixtures {
     isModelSwitching: Bool = false,
     approvalPolicy: HarnessApprovalPolicy = .auto,
     isApprovalPolicySwitching: Bool = false,
-    queuedHumanInputs: [String] = [],
+    queuedHumanInputs: [HarnessQueuedInput] = [],
     actions: HarnessStreamActions = .none
   ) -> HarnessStreamModel {
     let base = harnessRichStreamModel()

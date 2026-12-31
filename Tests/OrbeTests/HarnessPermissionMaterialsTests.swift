@@ -30,23 +30,36 @@ final class HarnessPermissionMaterialsTests: OrbeTestCase {
       ])
   }
 
-  func testOnlyCommandStringOfExecuteBecomesCommand() {
-    let rawInput = HarnessJSONValue.object(["command": .string("swift test\n--filter A")])
-    let bash = HarnessPermissionMaterials(
-      kind: "Execute", content: [.text("テストを実行する")], rawInput: rawInput)
+  func testCommandComesBeforeOtherMaterials() {
     XCTAssertEqual(
-      bash.items,
+      HarnessPermissionMaterials(
+        command: "swift test\n--filter A", content: [.text("テストを実行する")]
+      ).items,
       [
         .command(.init(text: "swift test\n--filter A", isTruncated: false)),
         .text(.init(text: "テストを実行する", isTruncated: false)),
       ])
-    XCTAssertEqual(
-      HarnessPermissionMaterials(kind: "edit", rawInput: rawInput).items, [],
-      "種類が execute でなければ、引数の command をコマンドとみなさない")
-    let arrayCommand = HarnessPermissionMaterials(
-      kind: "execute", rawInput: .object(["command": .array([.string("ls")])]))
-    XCTAssertEqual(arrayCommand.items, [])
-    XCTAssertNotNil(arrayCommand.arguments)
+  }
+
+  func testExecutedCommandIsReadFromTheArgumentOfEachCLI() {
+    func command(
+      _ cli: HarnessAgentKind, kind: String = "execute", _ rawInput: [String: HarnessJSONValue]
+    ) -> String? {
+      cli.executedCommand(
+        of: HarnessACPToolCallInfo(
+          toolCallId: "t", title: nil, name: nil, kind: kind, status: nil, content: nil,
+          rawInput: .object(rawInput), meta: nil))
+    }
+    let bash: [String: HarnessJSONValue] = ["command": .string("ls")]
+    let runCommand: [String: HarnessJSONValue] = [
+      "CommandLine": .string("ls"), "Cwd": .string("/"),
+    ]
+    XCTAssertEqual(command(.claude, bash), "ls")
+    XCTAssertEqual(command(.codex, kind: "Execute", bash), "ls")
+    XCTAssertEqual(command(.agy, runCommand), "ls")
+    XCTAssertNil(
+      command(.claude, kind: "edit", bash), "種類が execute でなければ、引数の command をコマンドとみなさない")
+    XCTAssertNil(command(.claude, ["command": .array([.string("ls")])]))
   }
 
   func testDiffRowsAreActualChangesWithinRowCap() {
@@ -98,6 +111,37 @@ final class HarnessPermissionMaterialsTests: OrbeTestCase {
     ])
     XCTAssertEqual(tooLarge.firstDiff?.result, .inputTooLarge)
     XCTAssertEqual(tooLarge.firstDiff?.isTruncated, true)
+
+    func changing(_ count: Int) -> HarnessDiffResult? {
+      func text(_ name: String) -> String {
+        (0..<count).map { "\(name)-\($0)\nsame-\($0)\n" }.joined()
+      }
+      return HarnessPermissionMaterials(content: [
+        .diff(path: "a.txt", oldText: text("old"), newText: text("new"))
+      ]).firstDiff?.result
+    }
+    let atLimit = HarnessDiffMetrics.editLimit / 2
+    XCTAssertEqual(changing(atLimit)?.addedCount, atLimit)
+    XCTAssertEqual(changing(atLimit)?.removedCount, atLimit)
+    XCTAssertEqual(
+      changing(atLimit + 1), .inputTooLarge, "変わっていない行を、変更として見せない")
+  }
+
+  func testDiffOnlyAddingOrOnlyRemovingIsCalculatedBeyondEditLimit() {
+    let count = HarnessDiffMetrics.editLimit + 1
+    let short = "first\nlast\n"
+    let long = "first\n" + (0..<count).map { "line-\($0)\n" }.joined() + "last\n"
+    let materials = HarnessPermissionMaterials(content: [
+      .diff(path: "added.txt", oldText: short, newText: long),
+      .diff(path: "removed.txt", oldText: long, newText: short),
+    ])
+    let results = materials.items.map { item -> HarnessDiffResult? in
+      if case .diff(let diff) = item { diff.result } else { nil }
+    }
+    XCTAssertEqual(results.map { $0?.addedCount }, [count, 0])
+    XCTAssertEqual(results.map { $0?.removedCount }, [0, count])
+    XCTAssertEqual(results[0]?.rows.first, .context(lineNumber: 1, text: "first"))
+    XCTAssertEqual(results[1]?.rows.dropFirst().first, .removed(lineNumber: 2, text: "line-0"))
   }
 
   private func assertRowsAreActualChanges(

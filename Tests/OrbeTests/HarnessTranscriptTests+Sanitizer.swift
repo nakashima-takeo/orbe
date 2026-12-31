@@ -10,7 +10,7 @@ extension HarnessTranscriptTests {
     try assertPermissionDiffPreservesAndVisualizesDangerousScalars()
   }
 
-  func testPermissionPreviewTextStrictVisualizationAndCommonEdgeTrimDiff() throws {
+  func testPermissionPreviewTextStrictVisualizationAndDiffContext() throws {
     assertPermissionPreviewTextStrictVisualizationAndCaps()
     assertTerminalOutputUnterminatedStringEscapeDoesNotSwallowPayload()
     try assertPermissionPreviewDiffShowsTwoContextLinesAndBidi()

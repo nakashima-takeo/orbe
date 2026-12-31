@@ -10,7 +10,7 @@ extension HarnessInquiryDockTests {
     enableSwiftUIAccessibility()
     let command = "swift test --filter A"
     let withCommand = HarnessPermissionMaterials(
-      kind: "execute", content: [.text("テストを実行する")],
+      command: command, content: [.text("テストを実行する")],
       rawInput: .object(["command": .string(command)]))
     let window = mountPreviewDockWindow(inquiries: [
       permissionInquiry(id: "p-command", title: command, kind: "execute", materials: withCommand)
@@ -26,7 +26,7 @@ extension HarnessInquiryDockTests {
     let noteOnly = mountPreviewDockWindow(inquiries: [
       permissionInquiry(
         id: "p-note", title: "Bash", kind: "execute",
-        materials: HarnessPermissionMaterials(kind: "execute", content: [.text("テストを実行する")]))
+        materials: HarnessPermissionMaterials(content: [.text("テストを実行する")]))
     ])
     defer { noteOnly.contentView = nil }
     XCTAssertFalse(try accessibilityStaticTexts(in: noteOnly).contains("$"), "説明には $ を付けない")
@@ -48,7 +48,7 @@ extension HarnessInquiryDockTests {
             HarnessACPPermissionOption(optionId: "o2", name: allowLong, kind: .allowAlways),
             HarnessACPPermissionOption(optionId: "o3", name: reject, kind: .rejectOnce),
           ],
-          materials: HarnessPermissionMaterials(kind: "execute", content: [.text("echo hi")]))))
+          materials: HarnessPermissionMaterials(content: [.text("echo hi")]))))
     let titles = [allowOnce, allowLong, reject]
 
     try verifyWidePermissionActionsSingleRow(

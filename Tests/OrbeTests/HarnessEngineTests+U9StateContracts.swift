@@ -41,7 +41,7 @@ extension HarnessEngineTests {
     hub.submitHuman("!say queued-before-close")
     XCTAssertEqual(hub.modelSwitchBlocker, .turnActive)
     XCTAssertTrue(hub.hasRunningTurn)
-    XCTAssertEqual(hub.queuedHumanInputs, ["!say queued-before-close"])
+    XCTAssertEqual(hub.queuedHumanInputs.map(\.shown), ["!say queued-before-close"])
 
     hub.prepareShutdown(inquiryEnding: .closed)
     XCTAssertEqual(hub.modelSwitchBlocker, .closing)
@@ -71,7 +71,7 @@ extension HarnessEngineTests {
     hub.submitHuman("!say queued-plain")
     hub.submitHuman("/greet param1")
     XCTAssertEqual(
-      hub.queuedHumanInputs, ["!say queued-plain", "/greet param1"],
+      hub.queuedHumanInputs.map(\.shown), ["!say queued-plain", "/greet param1"],
       ".childDone 混在時でも .human / .skill の表示原文 shown のみを順序どおり返す")
 
     try hub.answer(inquiryId: gate.id, with: .permission(optionId: "allow"))

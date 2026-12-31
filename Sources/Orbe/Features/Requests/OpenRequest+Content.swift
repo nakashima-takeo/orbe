@@ -47,19 +47,18 @@ extension RemoteRequestContent.Question {
       header: HarnessTextSanitizer.sanitizeOptionalTitle(question.header),
       question: displayed.truncated ? displayed.text + "…" : displayed.text,
       multiSelect: question.multiSelect, freeText: true,
-      options: question.options.enumerated().map { index, option in
-        RemoteRequestContent.Option(
-          optionId: String(index), label: HarnessTextSanitizer.sanitizeTitle(option.label),
-          description: HarnessTextSanitizer.sanitizeOptionalTitle(option.description))
-      })
+      options: question.options.enumerated().map { RemoteRequestContent.Option($1, at: $0) })
   }
 
   fileprivate init(_ question: AgentHookReport.Question, at index: Int) {
     self.init(
-      questionId: String(index), header: nil, question: question.question,
+      questionId: String(index), header: nil,
+      question: HarnessTextSanitizer.sanitizeOutput(question.question),
       multiSelect: question.multiSelect, freeText: false,
       options: question.options.enumerated().map { index, label in
-        RemoteRequestContent.Option(optionId: String(index), label: label, description: nil)
+        RemoteRequestContent.Option(
+          optionId: String(index),
+          label: HarnessTextSanitizer.sanitizeTitle(label, limit: .max), description: nil)
       })
   }
 }
@@ -69,6 +68,25 @@ extension RaisedRequest {
     let toolName = HarnessTextSanitizer.sanitizeTitle(report.toolName)
     guard let heading else { return toolName }
     return report.headingNeedsToolName ? "\(toolName) \(heading)" : heading
+  }
+}
+
+extension RemoteRequestContent.Option {
+  private static let textLimit = 1_000
+
+  fileprivate init(_ option: HarnessUserQuestionOption, at index: Int) {
+    let description = HarnessTextSanitizer.sanitizeOutput(option.description)
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    self.init(
+      optionId: String(index),
+      label: Self.clipped(HarnessTextSanitizer.sanitizeTitle(option.label, limit: .max)),
+      description: description.isEmpty ? nil : Self.clipped(description))
+  }
+
+  private static func clipped(_ text: String) -> String {
+    let scalars = text.unicodeScalars
+    guard scalars.count > textLimit else { return text }
+    return String(scalars.prefix(textLimit - 1)) + "…"
   }
 }
 

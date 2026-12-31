@@ -32,7 +32,7 @@ struct HarnessPermissionMaterials: Equatable, Sendable {
   let arguments: HarnessPermissionText?
 
   init(
-    kind: String? = nil,
+    command: String? = nil,
     content: [HarnessACPToolContent] = [],
     rawInput: HarnessJSONValue? = nil
   ) {
@@ -40,7 +40,7 @@ struct HarnessPermissionMaterials: Equatable, Sendable {
       HarnessTextSanitizer.formatJSONPreview($0, maxBytes: Self.maxArgumentsBytes)
     }
     var remainingBytes = Self.maxBytes
-    if kind?.lowercased() == "execute", let command = rawInput?["command"]?.stringValue {
+    if let command {
       append(text: command, remainingBytes: &remainingBytes) { .command($0) }
     }
     for piece in content {
@@ -89,7 +89,7 @@ struct HarnessPermissionMaterials: Equatable, Sendable {
     let safePath = HarnessTextSanitizer.sanitizeApprovalIdentifierResult(
       path, limit: HarnessTextSanitizer.maxToolTitleLimit)
     let result = HarnessDiffBuilder.build(
-      oldText: oldText, newText: newText, maxBytes: remainingBytes)
+      oldText: oldText, newText: newText, maxBytes: remainingBytes, requiresExactChanges: true)
     remainingBytes -= result.rows.reduce(0) { $0 + ($1.lineText?.utf8.count ?? 0) }
     items.append(
       .diff(

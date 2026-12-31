@@ -108,7 +108,7 @@ Sources/
   orbe-terminal-host-launcher/  端末ホストを起動するプロセスの実行ターゲット
   orbe-sound/            通知音の制作ループ CLI（dev 専用・非同梱）
 Packages/                ほかのパッケージに依存しない、独立した SwiftPM パッケージ。Orbe の依存を取得せずに、単体で使える
-  OrbeRemoteWire/        登録したデバイスとの通信の値の型（watch_state が渡すタブと workspace の状態と、read_conversation が渡す会話の値を含む）と、登録・認証の計算（macOS だけの API を使わない。Foundation・CryptoKit のみ）
+  OrbeRemoteWire/        登録したデバイスとの通信の値の型（watch_state が渡すタブ・workspace・問い合わせの状態と、read_conversation・get_request・answer_request の値を含む）と、登録・認証の計算（macOS だけの API を使わない。Foundation・CryptoKit のみ）
 ```
 
 spec の領域フォルダ（[spec/README.md](spec/README.md)）は概ね `Features/` 配下の単位に対応する。`app/` にはバンドル素材（Info.plist・既定 conf・テーマ・エージェントプラグイン・zsh shim・補完エンジン・整形表示の殻のページ）が置かれ、`scripts/build-app.sh` が `.app` へ焼き込む。
