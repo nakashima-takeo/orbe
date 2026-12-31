@@ -93,7 +93,7 @@ extension ListedJob: Comparable {
     switch state {
     case .waiting(let wait): wait.since
     case .problem(_, since: let at), .failed(at: let at), .running(since: let at): at
-    case .idle: lastEnd ?? .distantPast
+    case .idle: nextStart == nil ? lastEnd ?? .distantPast : .distantPast
     case .disabled: .distantPast
     }
   }
