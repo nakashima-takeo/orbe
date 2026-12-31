@@ -48,6 +48,9 @@ extension WindowController {
     case .tabsListed: model.worktreePaletteProvider?.tabsListed()
     case .terminalsReopened: terminalsDidReopen()
     case .attentionUpdated: attentionDidUpdate()
+    case .closedAgentRecordsChanged:
+      refreshClosedAgentsPalette()
+      refreshTabAddMenuClosedAgents()
     }
   }
 

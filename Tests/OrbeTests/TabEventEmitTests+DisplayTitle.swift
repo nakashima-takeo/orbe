@@ -181,11 +181,13 @@ extension TabEventEmitTests {
   }
 
   func testRestoredDormantTabResolvesAutomaticallyAndReportAgentRefreshesLiveTab() throws {
-    let roots = try XCTUnwrap(AgentSessionTitleReader.rootsOverride)
-    try FileManager.default.createDirectory(
-      at: roots.agyAnnotationsDir, withIntermediateDirectories: true)
-    try FileManager.default.createDirectory(
-      at: roots.claudeProjectsDir, withIntermediateDirectories: true)
+    let roots = try XCTUnwrap(AgentRecordRoots.override)
+    for dir in [
+      roots.agyAnnotationsDir, roots.claudeProjectsDir,
+      roots.codexSessionIndexURL.deletingLastPathComponent(),
+    ] {
+      try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    }
     try Data("title: \"Restored Agy\"\n".utf8).write(
       to: roots.agyAnnotationsDir.appendingPathComponent("ag-r.pbtxt"))
     try Data("{\"id\":\"cx-1\",\"thread_name\":\"Codex Initial\"}\n".utf8).write(

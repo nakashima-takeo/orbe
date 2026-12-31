@@ -55,9 +55,7 @@ enum HarnessPermissionPresentation {
     for material in materials {
       switch material {
       case .command(let body), .text(let body):
-        if body.text.trimmingCharacters(in: .whitespacesAndNewlines) == sanitized {
-          return nil
-        }
+        if isTitle(sanitized, fullyVisibleIn: body.text) { return nil }
       case .diff(let diff):
         if !diff.path.isEmpty,
           sanitized == diff.path
@@ -68,6 +66,17 @@ enum HarnessPermissionPresentation {
       }
     }
     return sanitized
+  }
+
+  /// 題名と同じ文でも、途中に空行があれば題名を残す。本文はスクロール領域に入り、空行の先に続きがあることが見えないため。
+  private static func isTitle(_ title: String, fullyVisibleIn text: String) -> Bool {
+    let singleLine = HarnessTextSanitizer.sanitizeApprovalSingleLineResult(
+      text.trimmingCharacters(in: .whitespacesAndNewlines),
+      limit: HarnessTextSanitizer.maxToolTitleLimit)
+    guard singleLine.text == title, !singleLine.truncated else { return false }
+    let isBlank = { (line: Substring) in line.allSatisfy(\.isWhitespace) }
+    return !text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+      .reversed().drop(while: isBlank).contains(where: isBlank)
   }
 
   static func sectionLabel(for permission: HarnessPermissionInquiry) -> String {
