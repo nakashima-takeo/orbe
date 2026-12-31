@@ -195,13 +195,13 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 - `harness_status {workspaceId?, dir?}` → `{workspace, targetPath, userRoot, config, repository, incomplete, plugins, unmatchedPluginOverrides, standalone, layerDiagnostics}` … 拡張カタログの全体。プラグインは無効・未信頼のものも含め、要素ごとに有効性・実効（`active`）・上書きの関係・診断を持つ。有効性（`validity`）は `valid` / `invalid` で、MCP サーバーはこれに、定義に誤りは無いが Orbe が起動しない `skipped` を加える。実行に使う MCP サーバーは、`connectedName` に[接続に使う名前](../agent/harness.md#同じ名前の-mcp-サーバー)を持つ。診断の `severity` は `error`（定義の誤り）・`warning`（使えるはずのものが使えない）・`note`（扱わない要素の読み飛ばしなど、確認を求めない事実）。`config` は `{available, unavailableReason?}`。
 - `harness_plugin_list {workspaceId?, dir?}` → `{workspace, targetPath, repository, incomplete, plugins, unmatchedOverrides}` … プラグインの一覧と、カタログに無いプラグインへの DB の設定。
 
-  `harness_status` と `harness_plugin_list` のプラグインは、[登録したもの](../agent/harness.md#プラグインの登録取得更新)なら `registration` を持つ。ローカルフォルダは `{kind:"local", path, registeredAt}`、GitHub は `{kind:"github", repository, url, ref?, subpath?, marketplacePlugin?, commit, autoUpdate, registeredAt, updatedAt, lastCheck?}`。`repository` は `owner/repo`、`ref` は追従する完全な ref 名か固定したコミットで、省略はデフォルトブランチ。`lastCheck` はアプリの起動後に最後に確かめた結果 `{at, error?}`。
+  `harness_status` と `harness_plugin_list` のプラグインは、[登録したもの](../agent/harness.md#プラグインの登録取得更新)なら `registration` を持つ。ローカルフォルダは `{kind:"local", path, registeredAt}`、GitHub は `{kind:"github", repository, url, ref?, subpath?, marketplacePlugin?, commit, autoUpdate, registeredAt, updatedAt, lastCheck?}`。`repository` は `owner/repo` で、ホストが github.com でなければ `<ホスト>/owner/repo`。`ref` は追従する完全な ref 名か固定したコミットで、省略はデフォルトブランチ。`lastCheck` は、アプリの起動後に最後に終わった自動更新の確認か手動の更新の結果 `{at, error?}`。取り消した更新は含めない。
 - `harness_agent_list {workspaceId?, dir?}` → `{workspace, targetPath, repository, incomplete, agents}` … エージェントの一覧。名前、所属層（リポジトリ優先）、正準絶対パス `filePath`、パッケージ内相対パス `relativePath` の順に並べる。文字列は生 UTF-8 昇順とする。
 
   `harness_status` の単発・プラグインと `harness_plugin_list` のプラグインも、ファイルごとに `agents` へ収録する。各要素は `name`・`source`・両パス・`hasInstructions`・`validity`・`active`・`overrideStatus`・`diagnostics` と、省略可能な `plugin`・`description` を持つ。スキルも `SKILL.md` ごとに `skills` へ収録し、パッケージ内相対パス `relativePath` を添える。名前が衝突した全ファイルに `agentNameCollision`（スキルは `skillNameCollision`）を付け、個別の定義エラーとセクションの読込不完全（`incomplete.agents`）を区別する。
 - `harness_priority_list` → `{chain}` … アプリ全体で 1 つの[フォールバック優先順](../agent/harness.md#フォールバック優先順と温存)。`chain` は `{cli, model, note?}` の配列で、未設定は `[]`。`note` は[用途メモ](../agent/harness.md#フォールバック優先順と温存)で、無ければ省く。引数は無い。
 - `harness_plugin_set {plugin, enabled, scope, workspaceId?}` → `{ok, plugin, scope, workspaceId?, enabled, globalEnabled, workspaceOverride?}` … `enabled` は真偽か `null`。`null` は workspace では上書きの解除、global では既定（有効）へ戻す。
-- `harness_plugin_register {path | repository, plugins?, autoUpdate?}` → `{ok, registered:[{plugin, registration}], failed:[{plugin, reason}]}` か `{ok:false, selectionRequired:{plugins:[{name, description?, selectable, reason?}]}}` … プラグインの登録。`path` はローカルフォルダの絶対パス、`repository` は `owner/repo` か https・SSH の URL で、どちらか 1 つを渡す。マーケットプレイスでは、登録する項目の名前を `plugins` に渡す。省いて、選ぶ必要があれば、何も登録せずに `selectionRequired` で項目を返す。`ok` は、失敗した項目が 1 つも無いときだけ `true`。`plugins` と `autoUpdate: true` は `path` と一緒に渡せない。
+- `harness_plugin_register {path | repository, plugins?, autoUpdate?}` → `{ok, registered:[{plugin, registration}], failed:[{plugin, reason}]}` か `{ok:false, selectionRequired:{plugins:[{name, description?, selectable, reason?}]}}` … プラグインの登録。`path` はローカルフォルダの絶対パス、`repository` は `owner/repo` か https・SSH の URL で、どちらか 1 つを渡す。マーケットプレイスでは、登録する項目の名前を `plugins` に渡す。省いて、選ぶ必要があれば、何も登録せずに `selectionRequired` で項目を返す。登録できる項目が 1 つも無いときは、選択を求めず、項目ごとの理由を `failed` で返す。`ok` は、失敗した項目が 1 つも無いときだけ `true`。`plugins` と `autoUpdate: true` は `path` と一緒に渡せない。
 - `harness_plugin_update {plugin}` → `{ok, plugin, updated, commit, previousCommit}` … GitHub のプラグインの更新。最新なら `updated` は `false`。登録が無ければ `-32004`、ローカルフォルダの登録なら `-32602`。
 - `harness_plugin_auto_update_set {plugin, enabled}` → `{ok, plugin, autoUpdate}` … 自動更新の切替。エラーは更新と同じ。
 - `harness_plugin_unregister {plugin}` → `{ok, plugin}` … 登録の解除。登録が無ければ `-32004`。
@@ -214,7 +214,7 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 
 `repository` は、信頼していれば `trustedBy` で[根拠](../agent/harness.md#信頼の根拠と起動の条件)を示す。`workspace` は workspace の場所であること、`record` は信頼の記録があること。両方あれば `workspace`。`trustedAt` は `record` のときだけ返し、未信頼ではどちらも省く。
 
-登録と更新は、取得と検証が終わってから応答する。待つ間も、ほかの要求は処理する。呼び出し側が接続を切っても、始めた処理は続ける。
+登録と更新は、取得と検証が終わってから応答する。待つ間も、ほかの要求は処理する。終わる前に呼び出し側が接続を切ると、登録は取り消し、更新は続ける。登録すると、新しいフックと MCP サーバーが動くようになるので、止めたはずの登録が後から現れないようにする。更新は登録済みのプラグインを新しくするだけで、手動の更新どうしが 1 つの結果を共有するので、1 つの接続が切れても止めない。
 
 `harness_plugin_set` の `scope` は `global` / `workspace`。`workspace` は `workspaceId` 省略でアクティブ WS、`global` に `workspaceId` を添えると `-32602`。
 
