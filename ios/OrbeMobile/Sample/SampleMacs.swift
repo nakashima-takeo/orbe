@@ -58,19 +58,7 @@ import Observation
 
   func answer(_ request: RequestRef, with answer: Answer) async throws(Failure) -> Receipt {
     try await reach(for: .answer)
-    let isInterrupt = interrupts(request, answer)
-    update(request.mac) { contents in
-      guard let owner = contents.requests.first(where: { $0.id == request.id })?.owner
-      else { return }
-      contents.requests.removeAll { $0.id == request.id || (isInterrupt && $0.owner == owner) }
-      guard case .tab(let id) = owner else { return }
-      if case .choice(_, let text?) = answer {
-        conversations[TabRef(mac: request.mac, id: id)] = Conversation(prompt: Excerpt(text: text))
-      }
-      guard !contents.requests.contains(where: { $0.owner == owner }) else { return }
-      if isInterrupt { screens[TabRef(mac: request.mac, id: id)] = SampleTexts.interruptedScreen }
-      setState(isInterrupt ? .idle : .working, of: id, in: &contents)
-    }
+    end(request, isInterrupt: interrupts(request, answer))
     return .accepted
   }
 
@@ -92,6 +80,7 @@ import Observation
       contents.tabs.append(
         Mac.Tab(
           id: tab.id, workspaceID: workspace.id, title: prompt,
+          kind: agent == "harness" ? .harness : .terminal,
           agent: agent == "harness" ? "claude" : agent,
           activity: Mac.Activity(state: .working, changedAt: now)))
     }
@@ -132,9 +121,7 @@ import Observation
     return isConnected ? .confirmed : .unconfirmed
   }
 
-  func endOnMac(_ request: RequestRef) {
-    update(request.mac) { contents in contents.requests.removeAll { $0.id == request.id } }
-  }
+  func endOnMac(_ request: RequestRef) { end(request) }
 
   func setAnswerable(_ isAnswerable: Bool, _ request: RequestRef) {
     update(request.mac) { contents in
@@ -169,6 +156,18 @@ import Observation
 
   private func read<Value>(_ value: Value?) -> Loading<Value> {
     value.map { isReadable ? .loaded($0) : .failed } ?? .failed
+  }
+
+  private func end(_ request: RequestRef, isInterrupt: Bool = false) {
+    update(request.mac) { contents in
+      guard let owner = contents.requests.first(where: { $0.id == request.id })?.owner
+      else { return }
+      contents.requests.removeAll { $0.id == request.id || (isInterrupt && $0.owner == owner) }
+      guard case .tab(let id) = owner, !contents.requests.contains(where: { $0.owner == owner })
+      else { return }
+      if isInterrupt { screens[TabRef(mac: request.mac, id: id)] = SampleTexts.interruptedScreen }
+      setState(isInterrupt ? .idle : .working, of: id, in: &contents)
+    }
   }
 
   private func interrupts(_ request: RequestRef, _ answer: Answer) -> Bool {
