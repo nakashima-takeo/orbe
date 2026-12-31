@@ -99,7 +99,7 @@ final class PushSender {
   ) {
     let deviceKey = device.deviceKey
     guard !sending.contains(deviceKey), let push = device.push, let destination = push.destination,
-      push.failure?.isKeyRejected != true, let macId = access.contents?.macId
+      push.failure?.stopsSending != true, let macId = access.contents?.macId
     else { return }
     let now = access.clock.now()
     let next = notices.first { notice in
@@ -154,7 +154,7 @@ final class PushSender {
     case .tokenExpired(let reason), .keyRejected(let reason):
       guard client === self.client else { return }
       access.updatePush(of: delivery.deviceKey) {
-        $0.failure = .init(reason: reason, isKeyRejected: true, at: now)
+        $0.failure = .init(reason: reason, isKeyRejected: true, stopsSending: true, at: now)
       }
     case .destinationInvalid(let reason, let since):
       guard let push = access.devices.first(where: { $0.deviceKey == delivery.deviceKey })?.push,

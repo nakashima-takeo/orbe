@@ -56,7 +56,8 @@ extension SettingsPaletteRemoteAccessTests {
       "BadEnvironmentKeyIdInToken": "鍵の環境（開発用・本番用）が、アプリと合っていません",
       "TopicDisallowed": "この鍵では Orbe のアプリに送れません",
       "Forbidden": "この鍵では Orbe のアプリに送れません",
-      "ExpiredProviderToken": "Mac の時刻がずれています",
+      "ExpiredProviderToken":
+        "Mac の時刻がずれています。時刻を直してから iPhone で Orbe のアプリを開くと、送信を再開します。",
       "MissingProviderToken": "MissingProviderToken",
     ]
     let mac = makeMac()

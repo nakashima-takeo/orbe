@@ -6,6 +6,7 @@ struct PushRegistration: Codable {
   struct Failure: Codable, Equatable {
     var reason: String
     var isKeyRejected = false
+    var stopsSending = false
     var at: RemoteTimestamp
   }
 
@@ -28,9 +29,12 @@ extension RemoteAccess {
     guard let index = devices.firstIndex(where: { $0.deviceKey == deviceKey }) else {
       throw ControlError(.notRegistered)
     }
+    let previous = devices[index].push
     var push = PushRegistration(
-      destination: destination, receivedAt: RemoteTimestamp(date()),
-      sent: devices[index].push?.sent ?? [], lastSentAt: devices[index].push?.lastSentAt)
+      destination: destination, receivedAt: RemoteTimestamp(date()), sent: previous?.sent ?? [],
+      lastSentAt: previous?.lastSentAt,
+      failure: previous?.destination == destination ? previous?.failure : nil)
+    push.failure?.stopsSending = false
     do {
       try commit { contents in
         for other in contents.devices.indices where other != index {

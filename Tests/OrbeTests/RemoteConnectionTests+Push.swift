@@ -54,7 +54,7 @@ extension RemoteConnectionTests {
     XCTAssertEqual(push.receivedAt, RemoteTimestamp(RemoteMac.date))
   }
 
-  func testRegisteringADestinationAgainKeepsWhatWasSentAndForgetsTheFailure() throws {
+  func testRegisteringAnotherDestinationKeepsWhatWasSentAndForgetsTheFailure() throws {
     let mac = makeMac()
     let device = try mac.register()
     let wire = try mac.signIn(device)
@@ -80,6 +80,24 @@ extension RemoteConnectionTests {
     push = try XCTUnwrap(mac.access.devices.first?.push, "登録し直すと、宛先が消える")
     XCTAssertEqual(push.destination?.token, "d4e5")
     XCTAssertEqual(push.sent, ["tab-1-1"])
+  }
+
+  func testComingBackWithTheSameDestinationResumesSendingAndKeepsTheFailure() throws {
+    let mac = makeMac()
+    let device = try mac.register()
+    try mac.signIn(device).accepts("register_push", device.pushDestination())
+    mac.access.updatePush(of: device.publicKey) {
+      $0.failure = .init(
+        reason: "Forbidden", isKeyRejected: true, stopsSending: true,
+        at: RemoteTimestamp(RemoteMac.date))
+    }
+
+    try mac.signIn(device).accepts("register_push", device.pushDestination())
+    let failure = try XCTUnwrap(
+      mac.access.devices.first?.push?.failure, "つなぎ直しただけで、送れなかったことが分からなくなった")
+    XCTAssertEqual(failure.reason, "Forbidden")
+    XCTAssertTrue(failure.isKeyRejected)
+    XCTAssertFalse(failure.stopsSending)
   }
 
   func testADestinationMovesToTheRegistrationThatSentItLast() throws {

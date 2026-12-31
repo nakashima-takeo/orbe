@@ -125,7 +125,10 @@ extension L10n {
       "The key is for a different environment (development or production)"
     ),
     .settingsPushReasonOtherApp: ("この鍵では Orbe のアプリに送れません", "This key can’t send to the Orbe app"),
-    .settingsPushReasonClock: ("Mac の時刻がずれています", "This Mac’s clock is off"),
+    .settingsPushReasonClock: (
+      "Mac の時刻がずれています。時刻を直してから iPhone で Orbe のアプリを開くと、送信を再開します。",
+      "This Mac’s clock is off. Fix it, then open the Orbe app on the iPhone to resume."
+    ),
     .conversationStartQuitting: ("Orbe は終了処理中です。", "Orbe is quitting."),
     .conversationStartDetecting: (
       "使えるエージェントを検出しています。少し待ってから、もう一度始めてください。",
