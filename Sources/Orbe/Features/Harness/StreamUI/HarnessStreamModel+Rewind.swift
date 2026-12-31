@@ -29,6 +29,7 @@ extension HarnessStreamModel {
       let last = HarnessRewindSelection.last(in: hub.rewindSource)
     else { return }
     focusCoordinator.composerTextView?.confirmComposition()
+    composer.restoreDraftFromInputHistory()
     composer.flushPendingDraftForPersistence()
     body.beginRewind(holding: composer.draft)
     selectRewind(last)

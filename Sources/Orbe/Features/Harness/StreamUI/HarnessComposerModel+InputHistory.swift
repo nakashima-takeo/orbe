@@ -7,6 +7,11 @@ extension HarnessComposerModel {
     stashedDraft = nil
   }
 
+  func restoreDraftFromInputHistory() {
+    guard historyIndex != nil else { return }
+    replaceDraftWithoutCompletion(stashedDraft ?? "")
+  }
+
   func stepHistoryOlder(isAtFirstVisualLine: Bool) -> Bool {
     if let current = historyIndex {
       let next = min(current + 1, historyEntries.count - 1)
