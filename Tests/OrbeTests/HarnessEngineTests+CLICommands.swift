@@ -18,7 +18,7 @@ extension HarnessEngineTests {
     }
   }
 
-  private func shownDeliveries(_ hub: HarnessHub) -> [[String]] {
+  func shownDeliveries(_ hub: HarnessHub) -> [[String]] {
     Support.deliveredItems(in: hub, sessionId: "s1").map { $0.map(\.shown) }
   }
 
