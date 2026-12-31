@@ -143,6 +143,54 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertFalse(wc.harnessHubRegistry.hasAnyLiveEntries)
   }
 
+  func testQuittingKeepsTheTabOfAConversationAwaitingItsRun() throws {
+    try Support.stageBundledOrbeMcp()
+    let wc = try restoreWorkspaces([
+      WorkspaceState(
+        name: "main", rootPath: repo.root, activeTab: 0, tabs: [.terminal(cwd: repo.root)])
+    ])
+    defer { wc.session.finalizeHarnessForTermination() }
+    JobRunnerTests.useFakeCLIs(in: wc.harnessRuntime)
+    let runner = launchJobRunner(wc)
+    defer { runner.close() }
+    wc.session.connectJobs(runner)
+    pumpMain(until: { runner.phase == .ready }, "前提: ジョブを操作できる")
+    let gate = try CommandGate()
+    _ = try runner.setJob(
+      JobStoreTests.define(
+        "job",
+        steps: [
+          JobRunnerTests.agent("a", "!say 1"),
+          JobRunnerTests.shell("wait", gate.wait, ["dependsOn": ["a"]]),
+        ]),
+      in: wc.current.id, basedOn: nil)
+    let run = try runner.start(JobKey(workspace: wc.current.id, id: "job"), params: [:])
+    pumpMain(
+      until: { runner.runs[run]?.steps["wait"]?.status == .running }, timeout: Support.timeout,
+      "前提: 後のステップが動いている")
+    let opened = try XCTUnwrap(wc.session.openFirst(of: runner.conversationsToOpen(of: run)))
+    XCTAssertEqual(opened.tab.harnessBody?.isAwaitingJob, true, "前提: 実行の終わりを待っている")
+    wc.session.select(0)
+    XCTAssertFalse(wc.activeTab === opened.tab, "前提: 選んでいない")
+    let delegate = AppDelegate.failingOnConfirmation()
+    delegate.confirmBusy = { _, _ in true }
+    delegate.replyToShouldTerminate = { _ in }
+
+    XCTAssertEqual(
+      delegate.handleShouldTerminate(for: .quit, windowController: wc, jobRunner: runner),
+      .terminateLater)
+    pumpMain(
+      until: { delegate.terminationState == .readyToTerminate }, timeout: Support.timeout,
+      "終了が確定しない")
+
+    XCTAssertEqual(try runner.store.run(run)?.status, .cancelled, "前提: 終了で実行が終わった")
+    XCTAssertTrue(wc.session.flushSave())
+    XCTAssertEqual(
+      try XCTUnwrap(WorkspacePersistence.load()).workspaces[0].tabs.compactMap(\.conversationId),
+      [opened.conversation.id],
+      "次の起動で、会話のタブが戻らない")
+  }
+
   private func launchJobRunner(_ window: WindowController) -> JobRunner {
     JobRunner(
       extensionCatalog: { _ in nil }, workspaceFolder: { [repo] _ in repo?.root },
