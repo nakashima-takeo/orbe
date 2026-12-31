@@ -55,6 +55,7 @@ final class MessageTextView: NSTextView {
   var onEscape: (() -> Void)?
   var onKeyCommand: ((KeyCommand) -> Bool)?
   private var interpreting: NSEvent?
+  var isRepeatingKey: Bool { interpreting?.isARepeat == true }
   private let storage: NSTextStorage
   private let measuring: NSTextContainer
   private var typesetting: Typesetting

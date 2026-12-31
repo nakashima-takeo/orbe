@@ -119,7 +119,7 @@ struct HarnessACPStartOptions {
   let effortRule: HarnessEffortRule
   let preferredApprovalModes: [String]
   let fallbackApprovalModes: [HarnessACPApprovalModeFallback]
-  let resumeSessionId: String?
+  let opening: HarnessSessionOpening
   let deliveryQueue: DispatchQueue?
   let timing: HarnessProcess.Timing
   let processRecorder: HarnessProcessRecorder?
@@ -138,7 +138,7 @@ struct HarnessACPStartOptions {
     effortRule: HarnessEffortRule = .init(scene: .newSession(nil), policy: .init()),
     preferredApprovalModes: [String] = [],
     fallbackApprovalModes: [HarnessACPApprovalModeFallback] = [],
-    resumeSessionId: String? = nil,
+    opening: HarnessSessionOpening = .new,
     deliveryQueue: DispatchQueue? = nil,
     timing: HarnessProcess.Timing = .default,
     processRecorder: HarnessProcessRecorder? = nil
@@ -156,7 +156,7 @@ struct HarnessACPStartOptions {
     self.effortRule = effortRule
     self.preferredApprovalModes = preferredApprovalModes
     self.fallbackApprovalModes = fallbackApprovalModes
-    self.resumeSessionId = resumeSessionId
+    self.opening = opening
     self.deliveryQueue = deliveryQueue
     self.timing = timing
     self.processRecorder = processRecorder

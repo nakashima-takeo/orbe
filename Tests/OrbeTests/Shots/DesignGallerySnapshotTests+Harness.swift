@@ -109,6 +109,7 @@ extension DesignGallerySnapshotTests {
       dir: dir)
 
     try renderHarnessLiveSnapshots(size: size, dir: dir)
+    try renderHarnessRewindSnapshots(size: size, dir: dir)
     try renderHarnessPopoverSnapshots(dir: dir)
   }
 
@@ -119,7 +120,7 @@ extension DesignGallerySnapshotTests {
         size: size,
         focus: .composer,
         makeModel: { DesignSceneFixtures.harnessLiveRunningModel() },
-        prepare: { _ = $0.composer.handleInterruptEscape() }
+        prepare: { _ = $0.composer.handleEscape(for: .interrupt) }
       ),
       dir: dir)
     try writeInteractiveHarnessPair(

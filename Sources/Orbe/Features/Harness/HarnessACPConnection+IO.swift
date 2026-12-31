@@ -186,6 +186,7 @@ extension HarnessACPConnection {
     switch method {
     case "session/update":
       guard !closing, !exited else { return }
+      trackContextPosition(params)
       guard let update = HarnessACPDecode.sessionUpdate(params) else { return }
       switch update {
       case .configOptionUpdate(let options):
@@ -221,6 +222,13 @@ extension HarnessACPConnection {
     }
   }
 
+  private func trackContextPosition(_ params: HarnessJSONValue?) {
+    guard established, params?["sessionId"]?.stringValue == sessionId,
+      let update = params?["update"]?.objectValue
+    else { return }
+    turnContextPosition.follow(update, from: kind)
+  }
+
   private func handleIncomingResponse(id: HarnessJSONValue, object: [String: HarnessJSONValue]) {
     guard case .int(let reqId) = id,
       let pending = pendingRPC.removeValue(forKey: reqId)
@@ -250,7 +258,7 @@ extension HarnessACPConnection {
 
   private func applyResponseConfigOptions(method: String, result: HarnessJSONValue) {
     switch method {
-    case "session/new", "session/resume":
+    case "session/new", "session/resume", "session/fork":
       if let rawOptions = result["configOptions"]?.arrayValue {
         let decoded = HarnessACPDecode.configOptions(rawOptions)
         configOptions = decoded

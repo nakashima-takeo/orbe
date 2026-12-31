@@ -51,10 +51,13 @@ extension HarnessEntry {
       }
     case .released(let exited):
       try c.encode(exited, forKey: .exited)
-    case .delivered(let items):
+    case .delivered(let items, let effort):
       try c.encode(items, forKey: .items)
+      try effort?.encode(to: &c)
     case .undelivered(let items):
       try c.encode(items, forKey: .items)
+    case .contextPosition(let position), .rewound(let position):
+      try position.encode(to: &c)
     default:
       return false
     }
@@ -83,10 +86,11 @@ extension HarnessEntry {
       if entry.autoFallbackDisabled {
         try c.encode(true, forKey: .autoFallbackDisabled)
       }
-    case .agentResumed(let child, let childKind, let group):
+    case .agentResumed(let child, let childKind, let group, let childEntryCount):
       try c.encode(child, forKey: .child)
       try c.encode(childKind, forKey: .childKind)
       try c.encodeIfPresent(group, forKey: .group)
+      try c.encodeIfPresent(childEntryCount, forKey: .childEntryCount)
     case .askParentAccepted(let question):
       try c.encode(question, forKey: .question)
     case .askUserAccepted(let question, let questions):

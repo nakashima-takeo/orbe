@@ -21,7 +21,7 @@ extension HarnessEngineTests {
   private func conversationLog(_ hub: HarnessHub) -> [String] {
     hub.entries(forSession: "s1").compactMap { entry in
       switch entry {
-      case .delivered(let items): "利用者: " + items.map(\.shown).joined(separator: "＋")
+      case .delivered(let items, _): "利用者: " + items.map(\.shown).joined(separator: "＋")
       case .message(let text): text
       case .tool(let tool): tool.title
       case .outcome(.completed): "完了"

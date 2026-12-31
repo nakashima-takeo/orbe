@@ -136,6 +136,20 @@ final class HarnessConversationDatabase {
     ) { $0.int(at: 0) }.first ?? 0
   }
 
+  func deleteEntries(conversationId: String, sessionId: String, from seq: Int) throws {
+    try db.run(
+      "DELETE FROM entries WHERE conversation_id = ? AND session_id = ? AND seq >= ?",
+      [.text(conversationId), .text(sessionId), .integer(Int64(seq))]
+    )
+  }
+
+  func deleteSession(conversationId: String, sessionId: String) throws {
+    try db.run(
+      "DELETE FROM sessions WHERE conversation_id = ? AND id = ?",
+      [.text(conversationId), .text(sessionId)]
+    )
+  }
+
   func insertEntry(
     conversationId: String,
     sessionId: String,

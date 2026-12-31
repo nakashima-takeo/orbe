@@ -11,7 +11,7 @@ extension HarnessHub {
     var removedInquiries = false
 
     for session in sessionList {
-      session.cancelInFlightHandoff()
+      session.cancelConnectionReplacement()
       session.cancelEffortQuery()
     }
     withDatabaseBatch {
@@ -123,7 +123,7 @@ extension HarnessHub {
     let removedInquiries = inquiryQueue.close(forSessions: subtreeIds, ending: .agentEnded)
     var interruptedIds = cancelActiveTurns(in: descendants, cause: .interrupt)
     for session in [root] + descendants {
-      session.cancelInFlightHandoff()
+      session.cancelConnectionReplacement()
       session.cancelEffortQuery()
     }
     releaseRecoveryWait(root)
@@ -242,7 +242,7 @@ extension HarnessHub {
         session.enqueue(
           delivery: HarnessMessages.notice(
             cause: .interrupt,
-            steeredInputs: session.transcript.inputsSteeredIntoInterruptedTurn()),
+            steeredInputs: session.transcript.committed.inputsSteeredIntoInterruptedTurn),
           answers: nil,
           startsTurn: false
         )
@@ -273,13 +273,16 @@ extension HarnessHub {
 
   private func transferHeldReports(for children: [HarnessSession]) {
     for child in children {
-      guard let parent = child.parent, let body = child.takeHeldReportsOnly() else { continue }
-      let delivery = HarnessMessages.childDone(
+      guard let parent = child.parent, let entryCount = child.heldReports.last?.entryCount,
+        let body = child.takeHeldReportsOnly()
+      else { continue }
+      var delivery = HarnessMessages.childDone(
         childId: child.id,
         agent: child.agent,
         body: body,
         group: nil
       )
+      delivery.childEntryCount = entryCount
       parent.enqueue(delivery: delivery, answers: nil, startsTurn: false)
     }
   }

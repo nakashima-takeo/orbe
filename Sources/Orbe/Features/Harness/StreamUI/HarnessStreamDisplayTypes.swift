@@ -100,6 +100,13 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
     self.recoveryWait = recoveryWait
   }
 
+  func rewound(to settings: HarnessRewindSettings) -> Self {
+    Self(
+      id: id, seq: seq, kind: settings.kind, parentId: parentId, agent: agent,
+      agentSource: agentSource, model: settings.model, effort: settings.effort?.value, state: state,
+      recoveryWait: recoveryWait)
+  }
+
   init(live snapshot: HarnessSessionSnapshot) {
     self.init(
       id: snapshot.id,
@@ -293,7 +300,18 @@ struct HarnessSessionViewState {
   var layoutSettleRequest: HarnessLayoutSettleRequest?
 }
 
+struct HarnessInFlightInput: Equatable, Sendable {
+  let text: String
+  let precedingTurnCount: Int
+}
+
+struct HarnessDisplayedStreamID: Hashable {
+  let sessionId: String
+  let revision: Int
+}
+
 struct HarnessSessionStreamData {
+  let id: HarnessDisplayedStreamID
   let sessionId: String
   let items: [HarnessStreamItem]
   let showsEmptyPlaceholder: Bool

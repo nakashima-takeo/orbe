@@ -12,9 +12,12 @@ extension HarnessTerminationAndCloseGateTests {
     return try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
   }
 
-  private func openSpoken(in wc: WindowController) throws -> WorkspaceTab {
+  func openSpoken(
+    in wc: WindowController, launcher: HarnessAdapterLauncher? = nil
+  ) throws -> WorkspaceTab {
     let tab = try openDraft(in: wc)
-    let (hub, inquiry) = try attachBusyHub(to: tab, in: wc, workspace: wc.current)
+    let (hub, inquiry) = try attachBusyHub(
+      to: tab, in: wc, workspace: wc.current, launcher: launcher)
     try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
     Support.waitForOutcomes(in: hub, atLeast: 1)
     return tab

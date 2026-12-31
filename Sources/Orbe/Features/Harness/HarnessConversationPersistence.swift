@@ -2,7 +2,7 @@ import Foundation
 @preconcurrency import OrbeSessionLog
 
 enum HarnessConversationPersistence {
-  static let version: Int32 = 10
+  static let version: Int32 = 11
   static let migrations: [StateDatabase.Migration] = [
     StateDatabase.Migration(from: 1) { db in
       try db.exec(
@@ -170,6 +170,7 @@ enum HarnessConversationPersistence {
         """)
     },
     migrationV10,
+    StateDatabase.Migration(from: 10) { _ in },
   ]
 
   struct Retention: Equatable, Sendable {

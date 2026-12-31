@@ -11,7 +11,7 @@ extension HarnessConversationDatabase {
       [.text(conversationId)]
     ) { statement -> [SentMessages.Message] in
       guard let payload = statement.text(at: 0),
-        case .delivered(let items)? = try? decoder.decode(
+        case .delivered(let items, _)? = try? decoder.decode(
           HarnessEntry.self, from: Data(payload.utf8))
       else { throw HarnessStoreError.corruptConversation(conversationId) }
       let sentAt = statement.date(at: 1)

@@ -99,6 +99,7 @@ enum HelpCatalog {
           combo: ["cmd", "opt", "ud"]),
         Row(key: "⌃O", label: .helpShortcutHarnessToggleLogs, action: nil, combo: ["ctrl", "o"]),
         Row(key: "⌃C", label: .helpShortcutHarnessInterrupt, action: nil, combo: ["ctrl", "c"]),
+        Row(key: "esc esc", label: .helpShortcutHarnessRewind, action: nil, combo: ["esc"]),
         Row(key: "⌃S", label: .helpShortcutHarnessStash, action: nil, combo: ["ctrl", "s"]),
       ]),
     Group(
