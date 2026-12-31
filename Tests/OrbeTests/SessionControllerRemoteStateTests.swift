@@ -121,8 +121,8 @@ final class SessionControllerRemoteStateTests: OrbeTestCase {
     XCTAssertEqual(order(), [2, 1, 3])
     try receiver.assertFollows("まとまりの並べ替え") { session.moveSegment(containing: 2, to: 0) }
     XCTAssertEqual(order(), [3, 2, 1])
-    try receiver.assertFollows("まとまりの変更") { try tab(2).report(.pwd("/work/two")) }
-    XCTAssertEqual(order(), [3, 2, 1])
+    try receiver.assertFollows("まとまりの変更") { try tab(1).report(.pwd("/work/two")) }
+    XCTAssertEqual(order(), [3, 1, 2])
 
     var opened: Int?
     try receiver.assertFollows("タブを開く") {
@@ -191,13 +191,13 @@ final class SessionControllerRemoteStateTests: OrbeTestCase {
     tabTerminals.isListing = true
     try serve(main: [.terminal(cwd: "/tmp", id: 1), .terminal(cwd: "/tmp", id: 2)])
     let running = try [
-      (1, "s-1", AgentReport.Message.turnFailed(detail: "上限")),
-      (7, "s-7", .text(.init(text: "完了"))),
-    ].map { id, session, message in
+      (1, ids.main, "s-1", AgentReport.Message.turnFailed(detail: "上限")),
+      (7, ids.other, "s-7", .text(.init(text: "完了"))),
+    ].map { id, workspace, session, message in
       RunningTerminal(
         id: TerminalID(id), title: nil, workingDirectory: "/tmp",
         kept: try KeptTab(
-          tabId: id, workspaceId: ids.main,
+          tabId: id, workspaceId: workspace,
           agent: AgentSession(command: "claude", sessionId: session),
           report: AgentReport(state: "done", message: message, stateChangedAt: Date())
         ).encoded())
@@ -215,6 +215,7 @@ final class SessionControllerRemoteStateTests: OrbeTestCase {
       tabTerminals.made.forEach { $0.status = .lost }
       tabTerminals.onLost?(true)
     }
+    XCTAssertEqual(receiver.tab(7)?.dormant, true, "前面に無い workspace のタブは、休眠に戻る")
   }
 
   func testDormantTabsAreListedWithoutWakingThem() throws {

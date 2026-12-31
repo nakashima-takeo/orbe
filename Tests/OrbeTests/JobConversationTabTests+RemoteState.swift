@@ -52,4 +52,44 @@ extension JobConversationTabTests {
     }
     XCTAssertFalse(try row().heldByJob)
   }
+
+  func testATabNotYetWokenIsNotDormantWhileARunUsesItsConversation() throws {
+    let wire = ControlWire(target: nil, jobs: runner)
+    ControlServer.shared.target = wc.session
+    defer { wire.teardown() }
+    let receiver = try RemoteStateReceiver(sharingServerWith: wire)
+    defer { receiver.close() }
+    let gate = try CommandGate()
+    let id = try start(steps: [
+      JobRunnerTests.agent("a", "!say 1"),
+      JobRunnerTests.shell("wait", gate.wait, ["dependsOn": ["a"]]),
+    ])
+    pumpMain(
+      until: { runner.runs[id]?.steps["wait"]?.status == .running }, timeout: 20, "次のステップが始まらない")
+    let conversation = try XCTUnwrap(runner.conversationsToOpen(of: id).first).id
+    wc.harnessConversationStore.scheduleComposerDraftSave(
+      "実行の後もタブを残す", scope: .conversation(conversation))
+
+    var opened: WorkspaceTab?
+    try receiver.assertFollows("実行が使っている会話のタブを足す") {
+      opened =
+        wc.session.restoreDormantHarnessTab(
+          cwd: folder, conversationId: conversation, intoWorkspaceAt: wc.activeWorkspace)?.tab
+    }
+    let tab = try XCTUnwrap(opened)
+    XCTAssertEqual(receiver.tab(tab.id)?.dormant, false)
+    XCTAssertEqual(receiver.tab(tab.id)?.heldByJob, false)
+
+    try receiver.assertFollows("実行が終わる") {
+      try runner.cancel(id)
+      try awaitRun(id)
+    }
+    XCTAssertEqual(receiver.tab(tab.id)?.dormant, true)
+
+    try receiver.assertFollows("実行をやり直す") { _ = try runner.rerun(id, from: ["wait"]) }
+    XCTAssertEqual(receiver.tab(tab.id)?.dormant, false)
+
+    try gate.open()
+    try awaitRun(id)
+  }
 }

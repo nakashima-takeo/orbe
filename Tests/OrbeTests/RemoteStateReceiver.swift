@@ -27,11 +27,11 @@ final class RemoteStateReceiver {
   }
 
   var state: RemoteState {
-    let workspaces = workspaces.values.sorted { $0.order < $1.order }
-    return RemoteState(
-      workspaces: workspaces,
-      tabs: workspaces.flatMap { workspace in
-        tabs.values.filter { $0.workspaceId == workspace.id }.sorted { $0.order < $1.order }
+    RemoteState(
+      workspaces: workspaces.values.sorted { $0.order < $1.order },
+      tabs: tabs.values.sorted { a, b in
+        (workspaces[a.workspaceId]?.order ?? .max, a.order)
+          < (workspaces[b.workspaceId]?.order ?? .max, b.order)
       })
   }
 
