@@ -89,9 +89,9 @@ final class HarnessStreamFocusTests: OrbeTestCase {
     stage.settle()
     let view = try XCTUnwrap(stage.views(HarnessUserTurnTextView.self).first)
     let range = (view.string as NSString).range(of: "Swift")
-    let rect = try XCTUnwrap(view.searchMatchRect(for: range))
-    let point = view.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+    let point = try clickPoint(for: range, in: view)
     deliverClick(at: point, in: stage.window, clickCount: 2)
+    XCTAssertTrue(stage.window.firstResponder === view)
     XCTAssertEqual(view.selectedPlainText(), "Swift")
     XCTAssertEqual(stage.stream.streamingMessageItemId, "p-message-0")
 

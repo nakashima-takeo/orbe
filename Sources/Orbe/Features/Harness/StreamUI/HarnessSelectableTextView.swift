@@ -290,6 +290,13 @@ class HarnessSelectableTextView: NSTextView {
     logicalBounds.contains(localPoint)
   }
 
+  override func mouseDown(with event: NSEvent) {
+    if let window, window.firstResponder !== self {
+      guard acceptsFirstResponder, window.makeFirstResponder(self) else { return }
+    }
+    super.mouseDown(with: event)
+  }
+
   func linkMenuItems(at localPoint: NSPoint) -> [ActionMenu.Item] { [] }
 
   override var writablePasteboardTypes: [NSPasteboard.PasteboardType] {
