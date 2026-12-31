@@ -59,6 +59,8 @@ final class AgentSentMessageReaderTests: OrbeTestCase {
   }
 
   func testClaudeWithoutHistoryRowIsAbsentOnlyWhenTheTranscriptHasNoSentText() throws {
+    XCTAssertEqual(
+      reader.lookup(command: "claude", sessionId: "typed"), .unavailable, "履歴のファイルが無い")
     try write([], to: roots.claudeHistoryURL)
     func transcript(_ id: String, _ rows: [String]) throws {
       try write(rows, to: roots.claudeProjectsDir.appendingPathComponent("-repo/\(id).jsonl"))

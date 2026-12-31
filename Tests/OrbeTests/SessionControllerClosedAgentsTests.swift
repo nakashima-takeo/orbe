@@ -48,25 +48,31 @@ final class SessionControllerClosedAgentsTests: OrbeTestCase {
     try Data(lines.joined(separator: "\n").utf8).write(to: roots.claudeHistoryURL)
   }
 
+  private func writeTitle(_ title: String, _ id: String) throws {
+    let transcript = roots.claudeProjectsDir.appendingPathComponent("-tmp/\(id).jsonl")
+    try FileManager.default.createDirectory(
+      at: transcript.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data(#"{"type":"ai-title","aiTitle":"\#(title)","sessionId":"\#(id)"}"#.utf8)
+      .write(to: transcript)
+  }
+
   private func headings(_ session: SessionController) -> [String]? {
     session.closedAgentItems()?.map(\.heading)
   }
 
   func testRecordsAreReadAtStartAndOnlyConversationsKnownToBeEmptyAreLeftOut() throws {
     try writeHistory([("talked", "頼みごと"), ("talked", "続き"), ("commands", "/clear")])
-    let title = #"{"type":"ai-title","aiTitle":"会話名","sessionId":"talked"}"#
-    let transcript = roots.claudeProjectsDir.appendingPathComponent("-tmp/talked.jsonl")
-    try FileManager.default.createDirectory(
-      at: transcript.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try Data(title.utf8).write(to: transcript)
+    try writeTitle("会話名", "talked")
+    try writeTitle("名前だけの会話", "titled")
 
     let session = try start(closed: [
-      ("claude", "talked"), ("claude", "commands"), ("claude", "never-sent"), ("agy", "unreadable"),
+      ("claude", "talked"), ("claude", "titled"), ("claude", "commands"), ("claude", "never-sent"),
+      ("agy", "unreadable"),
     ])
     XCTAssertNil(session.closedAgentItems(), "読み終わるまでは何も並べない")
     pumpMain(until: { session.closedAgentItems() != nil }, "起動時の読み取り")
 
-    XCTAssertEqual(headings(session), ["会話名", "閉じた時点の名前"])
+    XCTAssertEqual(headings(session), ["会話名", "名前だけの会話", "閉じた時点の名前"])
     let talked = try XCTUnwrap(session.closedAgentItems()?.first)
     XCTAssertEqual(talked.sentMessages?.all.map(\.text), ["頼みごと", "続き"])
   }
@@ -83,5 +89,47 @@ final class SessionControllerClosedAgentsTests: OrbeTestCase {
     XCTAssertEqual(session.closedAgentItems()?.count, 1, "読み終わる前から並ぶ")
     XCTAssertNil(session.closedAgentItems()?.first?.sentMessages)
     pumpMain(until: { headings(session) == ["頼みごと"] }, "閉じた会話の読み取り")
+  }
+
+  @MainActor
+  func testAHarnessConversationShowsWhatTheUserSentEachTimeItCloses() throws {
+    let session = try start()
+    let store = session.harnessRuntime.conversationStore
+    let id = UUID().uuidString
+    func item(_ kind: HarnessDeliveryKind, _ text: String) -> HarnessDeliveredItem {
+      HarnessDeliveredItem(kind: kind, summary: text, shown: text)
+    }
+    func close(
+      after root: [HarnessDeliveredItem], child: [HarnessDeliveredItem], turn: Int
+    ) {
+      let at = Date(timeIntervalSince1970: 1_800_000_000 + TimeInterval(turn))
+      XCTAssertTrue(
+        store.syncConversation(
+          .init(
+            conversationId: id, cwd: "/tmp", workspaceId: UUID(), workspaceRootPath: "/tmp",
+            title: "題", createdAt: at, updatedAt: at, clearClosure: true,
+            sessions: [
+              .init(
+                id: "s1", seq: 1, kind: .codex, parentId: nil, agent: nil, agentSource: nil,
+                model: nil, agentSessionId: "agent-s1", startSeq: turn,
+                newEntries: [.delivered(items: root)]),
+              .init(
+                id: "s2", seq: 2, kind: .codex, parentId: "s1", agent: nil, agentSource: nil,
+                model: nil, agentSessionId: "agent-s2", startSeq: turn,
+                newEntries: [.delivered(items: child)]),
+            ])))
+      XCTAssertTrue(store.markClosed(id: id, closure: .init(closedAt: at, origin: .gesture)))
+    }
+    func sent() -> [String]? {
+      session.closedAgentItems()?.first?.sentMessages?.all.map(\.text)
+    }
+
+    close(
+      after: [item(.human, "頼みごと"), item(.childDone, "子の結果"), item(.skill, "/check 差分")],
+      child: [item(.fromParent, "親の指示"), item(.human, "子への返事")], turn: 0)
+    XCTAssertEqual(sent(), ["頼みごと", "/check 差分"])
+
+    close(after: [item(.human, "続き")], child: [item(.human, "子への続き")], turn: 1)
+    XCTAssertEqual(sent(), ["頼みごと", "/check 差分", "続き"], "続けてから閉じた会話は読み直す")
   }
 }
