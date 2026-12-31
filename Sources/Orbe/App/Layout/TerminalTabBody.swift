@@ -160,17 +160,20 @@ final class TerminalTabBody {
     var hasChangedState = false
     var hasHook = false
     var changes: [AgentSlotChange] = []
+    var exchanges: [ExchangeReport] = []
     for report in reports {
       let before = slot
       guard let applied = slot.apply(report, receivedAt: receivedAt) else { continue }
       if applied.hasChangedState { hasChangedState = true }
       if case .hook = report { hasHook = true }
+      if let exchange = applied.exchange { exchanges.append(exchange) }
       if before.identity != slot.identity {
         changes.append(AgentSlotChange(before: before, after: slot, applied: applied))
       }
     }
     // agentSlot を変えると、端末ホストに預ける。その後に落ちると、もう一度届いた報告では同一性が変わらず、記録が欠ける。
     for change in changes { record(change) }
+    if !exchanges.isEmpty { onEvent?(.exchangesReported(exchanges)) }
     agentSlot = slot
     if hasHook { onEvent?(.hookReported) }
     if hasChangedState, agentState == "waiting" || agentState == "done" {
