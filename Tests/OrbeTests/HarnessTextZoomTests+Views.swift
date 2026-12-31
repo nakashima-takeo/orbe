@@ -40,8 +40,9 @@ extension HarnessTextZoomTests {
 
   func testInquiryCardKeepsItsTextSize() throws {
     let zoom = HarnessTextZoom()
+    let model = DesignSceneFixtures.harnessInquiryPermissionModel()
     let hosting = NSHostingView(
-      rootView: HarnessTabScreenView(model: DesignSceneFixtures.harnessInquiryPermissionModel())
+      rootView: HarnessTabScreenView(model: model)
         .environment(\.chromeTranslucency, ChromeTranslucency())
         .environment(\.localization, LocalizationStore(language: .ja))
         .environment(\.chromeFontResolver, ChromeFontResolver())
@@ -53,20 +54,21 @@ extension HarnessTextZoomTests {
     window.contentView = hosting
     flush(window)
 
-    func fontSizes(isConversation: Bool) -> [CGFloat] {
-      views(HarnessSelectableTextView.self, in: hosting)
-        .filter { ($0 is HarnessInlineLinkTextView) == isConversation }
-        .compactMap(\.font?.pointSize)
+    func fontSizes(in region: HarnessFocusCoordinator.ContentRegion) throws -> [CGFloat] {
+      let anchor = try XCTUnwrap(model.focusCoordinator.anchorView(for: region))
+      return views(HarnessSelectableTextView.self, in: hosting)
+        .filter { $0.convert($0.visibleRect, to: anchor).intersects(anchor.bounds) }
+        .map(\.configuredBaseFont.pointSize)
     }
-    let conversation = try XCTUnwrap(fontSizes(isConversation: true).first)
-    let card = fontSizes(isConversation: false)
+    let conversation = try XCTUnwrap(fontSizes(in: .stream).first)
+    let card = try fontSizes(in: .dock)
     XCTAssertFalse(card.isEmpty, "前提: 確認カードに差分が出ている")
 
     for _ in 0..<5 { zoom.adjust(.increase) }
     flush(window)
 
-    XCTAssertGreaterThan(try XCTUnwrap(fontSizes(isConversation: true).first), conversation)
-    XCTAssertEqual(fontSizes(isConversation: false), card)
+    XCTAssertGreaterThan(try XCTUnwrap(fontSizes(in: .stream).first), conversation)
+    XCTAssertEqual(try fontSizes(in: .dock), card)
   }
 
   func testCodeChipsFitTheirTextAtEveryTextSize() throws {
@@ -90,6 +92,14 @@ extension HarnessTextZoomTests {
       flush(window)
 
       let view = try XCTUnwrap(views(HarnessInlineLinkTextView.self, in: hosting).first)
+      let bleed = view.bleed
+      let horizontal = bleed.leading + bleed.trailing
+      let minimum = CGSize(
+        width: horizontal, height: ceil(view.targetLineHeight) + bleed.top + bleed.bottom)
+      XCTAssertGreaterThan(horizontal, 0)
+      for width in [horizontal - 1, horizontal] {
+        XCTAssertEqual(view.fittingSize(for: ProposedViewSize(width: width, height: nil)), minimum)
+      }
       let container = try XCTUnwrap(view.textContainer)
       let chips = view.harnessLayoutManager.codeChipRects(
         in: container, origin: view.textContainerOrigin)
@@ -159,7 +169,6 @@ extension HarnessTextZoomTests {
           itemId: "u1", skill: skill, text: "1 行目\n2 行目\n3 行目\n4 行目",
           spine: HarnessTurnSpineModel(), isStaticPreview: true
         )
-        .environment(\.chromeFontResolver, ChromeFontResolver())
         .environment(\.harnessTextMetrics, HarnessTextMetrics(percent: percent))
         .frame(width: 600))
       return hosting.fittingSize.height

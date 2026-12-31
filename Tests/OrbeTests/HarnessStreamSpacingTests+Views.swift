@@ -309,12 +309,11 @@ extension HarnessStreamSpacingTests {
   }
 
   func userCardTopYIfPresent(of text: String, in window: NSWindow) -> CGFloat? {
-    guard let nodes = try? accessibilityNodes(in: window),
-      let label = nodes.first(where: {
-        $0.role == .staticText && ($0.stringValue == text || $0.title == text)
-      })
+    guard
+      let view = allSubviews(HarnessUserTurnTextView.self, in: window.contentView)
+        .first(where: { $0.string == text })
     else { return nil }
-    return window.convertFromScreen(label.frame).maxY + Theme.Layout.harnessUserCardPadY
+    return view.convert(view.logicalBounds, to: nil).maxY + Theme.Layout.harnessUserCardPadY
   }
 
   func userCardTopY(of text: String, in window: NSWindow) throws -> CGFloat {

@@ -1,4 +1,12 @@
+import AppKit
 import SwiftUI
+
+extension HarnessTextMetrics {
+  var userTurnTypography: (font: NSFont, lineHeight: CGFloat) {
+    let font = nsFont(Theme.Typography.harnessUserBody)
+    return (font, font.pointSize * Theme.Typography.harnessUserBodyLineHeight)
+  }
+}
 
 struct HarnessUserTurnCardView: View {
   let itemId: String
@@ -7,11 +15,8 @@ struct HarnessUserTurnCardView: View {
   let spine: HarnessTurnSpineModel
   let isStaticPreview: Bool
 
-  @Environment(\.chromeFontResolver) private var fontResolver
   @Environment(\.harnessTextMetrics) private var textMetrics
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.homeExitMotion) private var homeExitMotion
-  @State private var highlightOpacity: Double = 0
 
   nonisolated static func textInset(_ textMetrics: HarnessTextMetrics) -> CGFloat {
     let font = textMetrics.nsFont(Theme.Typography.harnessUserPrompt)
@@ -22,13 +27,8 @@ struct HarnessUserTurnCardView: View {
 
   private nonisolated static let promptMark = "❯"
 
-  private var activeHighlight: HarnessTurnLandingHighlight? {
-    spine.landingHighlight?.anchorId == itemId ? spine.landingHighlight : nil
-  }
-
   var body: some View {
     let shape = RoundedRectangle(cornerRadius: Theme.Layout.harnessUserCardRadius)
-    let active = activeHighlight
     let surfaceOpacity = homeExitMotion.userTurnSurfaceOpacity
     return HStack(alignment: .firstTextBaseline, spacing: Theme.Layout.harnessUserCardGap) {
       Text(verbatim: Self.promptMark)
@@ -36,12 +36,11 @@ struct HarnessUserTurnCardView: View {
         .foregroundStyle(Color.theme.accentBright)
         .fixedSize()
         .opacity(surfaceOpacity)
-      userTurnText
-        .homeExitText(homeExitMotion, textMetrics: textMetrics)
-        .harnessSearchPart(.text)
-        .textSelection(.enabled)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .harnessStreamFocusAnchor()
+      HarnessUserTurnText(
+        skill: skill, text: text, textMetrics: textMetrics, motion: homeExitMotion
+      )
+      .harnessSearchPart(.text)
+      .harnessStreamFocusAnchor()
     }
     .padding(.horizontal, Theme.Layout.harnessUserCardPadX)
     .padding(.vertical, Theme.Layout.harnessUserCardPadY)
@@ -60,56 +59,145 @@ struct HarnessUserTurnCardView: View {
       shape.strokeBorder(Color.theme.harnessUserSurfaceBorder, lineWidth: Theme.Stroke.hairline)
         .opacity(surfaceOpacity)
     }
-    .overlay { landingHighlightView(shape, active: active) }
-    .onAppear { syncHighlight(active) }
-    .onChange(of: active) { _, next in syncHighlight(next) }
-  }
-
-  @ViewBuilder
-  private var userTurnText: some View {
-    let string = HarnessStreamItem.userTurnText(skill: skill, text: text)
-    let bodyFont = textMetrics.nsFont(Theme.Typography.harnessUserBody)
-    if skill != nil, text.isEmpty {
-      HarnessSearchableText(string: string)
-        .font(textMetrics.font(Theme.Typography.harnessUserSkill))
-        .foregroundStyle(Color.theme.accentBright)
-    } else {
-      HarnessSearchableText(
-        string: string, plain: plainText(skill: skill, bodyFont: bodyFont),
-        styled: { attributedText(skill: skill, bodyFont: bodyFont) }
-      )
-      .font(Font(bodyFont as CTFont))
-      .lineSpacing(
-        bodyFont.extraLeading(lineHeight: Theme.Typography.harnessUserBodyLineHeight)
-      )
-      .foregroundStyle(Color.theme.harnessUserTextStrong)
-      .fixedSize(horizontal: false, vertical: true)
+    .overlay {
+      HarnessUserTurnLandingOverlay(
+        itemId: itemId, spine: spine, isStaticPreview: isStaticPreview, shape: shape)
     }
   }
+}
 
-  private func plainText(skill: String?, bodyFont: NSFont) -> Text {
-    let body = fontResolver.text(text, base: bodyFont)
-    guard let skill else { return body }
-    return Text(verbatim: "\(skill) ")
-      .font(textMetrics.font(Theme.Typography.harnessUserSkill))
-      .foregroundStyle(Color.theme.accentBright) + body
+private struct HarnessUserTurnText: View {
+  let skill: String?
+  let text: String
+  let textMetrics: HarnessTextMetrics
+  let motion: HomeExitMotion
+
+  var body: some View {
+    let (font, lineHeight) = textMetrics.userTurnTypography
+    let baseline = HarnessLineLayoutDelegate.computeBaseline(lineHeight: lineHeight, font: font)
+    HarnessSearchHighlightReader { highlight in
+      HarnessUserTurnTextRepresentable(
+        key: .init(skill: skill, text: text, textMetrics: textMetrics),
+        searchHighlight: highlight,
+        homeExitText: HomeExitTextState(motion: motion, textMetrics: textMetrics, skill: skill))
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .alignmentGuide(.firstTextBaseline) { $0.height > 0 ? baseline : 0 }
+  }
+}
+
+private struct HarnessUserTurnTextRepresentable: NSViewRepresentable {
+  struct ContentKey: Equatable {
+    let skill: String?
+    let text: String
+    let textMetrics: HarnessTextMetrics
   }
 
-  private func attributedText(skill: String?, bodyFont: NSFont) -> AttributedString {
-    let body = fontResolver.attributed(text, base: bodyFont)
-    guard let skill else { return body }
-    var lead = AttributedString("\(skill) ")
-    lead.font = textMetrics.font(Theme.Typography.harnessUserSkill)
-    lead.foregroundColor = Color.theme.accentBright
-    return lead + body
+  final class Coordinator {
+    var appliedKey: ContentKey?
   }
 
-  private func landingHighlightView(
-    _ shape: RoundedRectangle, active: HarnessTurnLandingHighlight?
-  ) -> some View {
+  let key: ContentKey
+  let searchHighlight: HarnessSearchHighlight?
+  let homeExitText: HomeExitTextState?
+
+  func makeCoordinator() -> Coordinator { Coordinator() }
+
+  func makeNSView(context: Context) -> HarnessUserTurnTextView {
+    let view = HarnessUserTurnTextView()
+    updateNSView(view, context: context)
+    return view
+  }
+
+  func updateNSView(_ view: HarnessUserTurnTextView, context: Context) {
+    view.applyMenuContext(from: context.environment)
+    if context.coordinator.appliedKey != key {
+      if view.selectedRange().length > 0 {
+        view.setSelectedRange(NSRange(location: 0, length: 0))
+      }
+      view.applyContentIfNeeded(configuration())
+      context.coordinator.appliedKey = key
+    }
+    view.applyStreamContext(from: context.environment, searchHighlight: searchHighlight)
+    view.setHomeExitText(homeExitText)
+  }
+
+  func sizeThatFits(
+    _ proposal: ProposedViewSize, nsView: HarnessUserTurnTextView, context: Context
+  ) -> CGSize? {
+    guard nsView.textStorage?.length != 0 else { return .zero }
+    return nsView.fittingSize(for: proposal)
+  }
+
+  private func configuration() -> HarnessSelectableTextView.ContentConfiguration {
+    let (font, lineHeight) = key.textMetrics.userTurnTypography
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.minimumLineHeight = lineHeight
+    paragraph.maximumLineHeight = lineHeight
+    paragraph.lineBreakMode = .byWordWrapping
+    let string = HarnessStreamItem.userTurnText(skill: key.skill, text: key.text)
+    let attributed = NSMutableAttributedString(
+      string: string,
+      attributes: [
+        .font: font, .foregroundColor: Theme.Color.harnessUserTextStrong,
+        .paragraphStyle: paragraph,
+      ])
+    if let skill = key.skill {
+      let length = skill.utf16.count + (key.text.isEmpty ? 0 : 1)
+      attributed.addAttributes(
+        [
+          .font: key.textMetrics.nsFont(Theme.Typography.harnessUserSkill),
+          .foregroundColor: Theme.Color.accentBright,
+        ], range: NSRange(location: 0, length: length))
+    }
+    return .init(
+      attributedString: attributed, baseFont: font, lineHeight: lineHeight,
+      textMetrics: key.textMetrics, wrapMode: .wrapped, bleed: .zero, showsCaret: false,
+      endsWithCodeChip: false)
+  }
+}
+
+final class HarnessUserTurnTextView: HarnessSelectableTextView {
+  private var homeExitText: HomeExitTextState?
+
+  func setHomeExitText(_ next: HomeExitTextState?) {
+    guard next != homeExitText else { return }
+    homeExitText = next
+    needsDisplay = true
+  }
+
+  private var anchorOffset: CGFloat {
+    guard let clip = enclosingScrollView?.contentView else { return 0 }
+    let top = clip.isFlipped ? clip.bounds.minY : clip.bounds.maxY
+    let viewportTop = convert(NSPoint(x: 0, y: top), from: clip).y
+    return HomeExitPart.userTextTop + viewportTop
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    guard let homeExitText, let container = textContainer else {
+      super.draw(dirtyRect)
+      return
+    }
+    homeExitText.draw(
+      layoutManager: harnessLayoutManager, in: container, origin: textContainerOrigin,
+      dirtyRect: dirtyRect.intersection(bounds).intersection(visibleRect),
+      anchorOffset: anchorOffset)
+  }
+}
+
+private struct HarnessUserTurnLandingOverlay: View {
+  let itemId: String
+  let spine: HarnessTurnSpineModel
+  let isStaticPreview: Bool
+  let shape: RoundedRectangle
+
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var highlightOpacity: Double = 0
+
+  var body: some View {
+    let active = spine.landingHighlight.flatMap { $0.anchorId == itemId ? $0 : nil }
     let opacity = reduceMotion || isStaticPreview ? (active == nil ? 0 : 1) : highlightOpacity
-    return
-      shape
+    shape
       .fill(Color.theme.harnessTurnLandingFill)
       .overlay {
         shape.strokeBorder(
@@ -118,6 +206,8 @@ struct HarnessUserTurnCardView: View {
       }
       .opacity(opacity)
       .allowsHitTesting(false)
+      .onAppear { syncHighlight(active) }
+      .onChange(of: active) { _, next in syncHighlight(next) }
   }
 
   private func syncHighlight(_ active: HarnessTurnLandingHighlight?) {

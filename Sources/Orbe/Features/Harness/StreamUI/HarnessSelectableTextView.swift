@@ -178,7 +178,13 @@ class HarnessSelectableTextView: NSTextView {
     guard let proposedWidth = proposal.width, proposedWidth.isFinite else {
       return measureUnspecifiedWrapped()
     }
-    let logicalW = max(1, proposedWidth - bleed.leading - bleed.trailing)
+    let rawLogicalW = proposedWidth - bleed.leading - bleed.trailing
+    guard rawLogicalW > 0 else {
+      return CGSize(
+        width: bleed.leading + bleed.trailing,
+        height: ceil(targetLineHeight) + bleed.top + bleed.bottom)
+    }
+    let logicalW = max(1, rawLogicalW)
     let widthKey = Int((logicalW * 100).rounded())
     if let cached = constrainedCache,
       cached.revision == contentRevision,
@@ -322,13 +328,15 @@ class HarnessSelectableTextView: NSTextView {
     }
     return resigned
   }
+}
 
-  private func currentCaretDisplayRect() -> NSRect? {
+private extension HarnessSelectableTextView {
+  func currentCaretDisplayRect() -> NSRect? {
     guard let container = textContainer else { return nil }
     return harnessLayoutManager.caretRect(in: container, origin: textContainerOrigin)
   }
 
-  private func unionRect(_ lhs: NSRect?, _ rhs: NSRect?) -> NSRect? {
+  func unionRect(_ lhs: NSRect?, _ rhs: NSRect?) -> NSRect? {
     switch (lhs, rhs) {
     case (let a?, let b?): a.union(b)
     case (let a?, nil): a
