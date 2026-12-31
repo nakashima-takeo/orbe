@@ -64,6 +64,7 @@ extension ControlServer {
     "wait_for_event": ControlVerb(
       ["tabId": .int, "kinds": .strings, "value": .string, "after": .int, "timeoutMs": .int],
       .connection(waitForEvent)),
+    "watch_state": ControlVerb(.connection(watchState)),
     "session_log": ControlVerb(
       ["since": .string, "until": .string, "limit": .int, "sessionId": .string],
       .connection(sessionLog)),

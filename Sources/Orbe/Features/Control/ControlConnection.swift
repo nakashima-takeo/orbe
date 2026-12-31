@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import OrbeRemoteWire
 
 final class Connection: Hashable {
   private static let maxLineBytes = 8 << 20
@@ -24,6 +25,13 @@ final class Connection: Hashable {
   private var pending: [PendingWait] = []
   private var waitGen = 0
   private var tasks: [UUID: Task<Void, Never>] = [:]
+
+  private struct WatchedState {
+    var sent: RemoteState
+    var latest: RemoteState
+  }
+  var isWatchingState = false
+  private var watchedState: WatchedState?
 
   init(fd: Int32, server: ControlServer, queue: DispatchQueue) {
     self.fd = fd
@@ -55,6 +63,7 @@ final class Connection: Hashable {
     pending.removeAll()
     tasks.values.forEach { $0.cancel() }
     tasks.removeAll()
+    watchedState = nil
   }
 
   private func disconnect() {
@@ -156,10 +165,34 @@ final class Connection: Hashable {
     }
   }
 
+  func startWatching(id: Any?, from state: RemoteState) {
+    watchedState = WatchedState(sent: state, latest: state)
+    respond(id: id, result: state.controlResult)
+  }
+
+  func publish(_ state: RemoteState) {
+    guard watchedState != nil else { return }
+    watchedState?.latest = state
+    sendStateChange()
+  }
+
+  private func sendStateChange() {
+    guard outBuffer.isEmpty, let watched = watchedState,
+      let change = watched.latest.change(from: watched.sent),
+      let line = try? JSONEncoder().encode(StateChangedNotification(params: change))
+    else { return }
+    watchedState?.sent = watched.latest
+    write(line: line)
+  }
+
   private func write(_ obj: [String: Any]) {
+    guard let line = try? JSONSerialization.data(withJSONObject: obj) else { return }
+    write(line: line)
+  }
+
+  private func write(line: Data) {
     guard !closed else { return }
-    guard var data = try? JSONSerialization.data(withJSONObject: obj) else { return }
-    data.append(0x0A)
+    let data = line + [0x0A]
     if outBuffer.count - outStart + data.count > Connection.maxOutBytes {
       disconnect()
       return
@@ -193,6 +226,7 @@ final class Connection: Hashable {
     outBuffer.removeAll(keepingCapacity: false)
     outStart = 0
     suspendWriteSource()
+    sendStateChange()
   }
 
   private func resumeWriteSource() {
