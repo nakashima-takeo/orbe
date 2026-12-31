@@ -93,6 +93,7 @@ JSON のオブジェクト。正本は `KeptTab.swift` の `WireKeptTab`。**公
 | `report.message.questions` | agy の[質問のすべての問いと選択肢](../agent/last-exchange.md#cli-ごとに運ぶもの) | 問いと選択肢だけを無いものとする |
 | `report.message.failed` | 文言が[ターンの失敗](../agent/notify.md#codexagy-の状態)なら `true` | 失敗ではない文言として読む |
 | `report.stateChangedAt` | 状態変化時刻 | 一覧を受け取った時刻にする |
+| `report.returnedToShellAt` | [シェルに戻った時刻](../agent/notify.md#シェルに戻った時刻) | シェルに戻っていないものとする |
 | `report.notifiedWait.state` | claude の[通知による待ち](../agent/notify.md#待ち)。続いていれば `waiting`、終わっていれば `ended` | 待ちは無いものとする。この項目が `waiting` なのに、`report.state` が `waiting` でないときも同じ |
 | `report.notifiedWait.at` | 待ちが終わった時刻 | 一覧を受け取った時刻にする |
 | `report.completion` | claude の[終わった応答を預かっている](../agent/notify.md#応答の終わり)ときに付く | 預かっていないとする。`report.state` が `working` か `waiting` でないとき、codex・agy に付いていたときも同じ |
