@@ -92,14 +92,13 @@ extension HarnessACPConnectionTests {
     )
   }
 
-  func testAgySessionMetaMergesEagerMcpServersAndSystemPromptAcrossNewAndResume() throws {
+  func testAgySessionMetaMergesEagerMcpServersAndSystemPromptInEveryOpening() throws {
     let eager: HarnessJSONValue = .array([.string(HarnessMCPServer.serverName)])
-    let expectedWithPrompt: HarnessJSONValue = .object([
-      "antigravity": .object([
-        "eagerMcpServers": eager,
-        "systemPrompt": .object(["append": .string("追加指示")]),
-      ])
+    let antigravityWithPrompt: HarnessJSONValue = .object([
+      "eagerMcpServers": eager,
+      "systemPrompt": .object(["append": .string("追加指示")]),
     ])
+    let expectedWithPrompt: HarnessJSONValue = .object(["antigravity": antigravityWithPrompt])
     let expectedEmptyPrompt: HarnessJSONValue = .object([
       "antigravity": .object(["eagerMcpServers": eager])
     ])
@@ -116,6 +115,19 @@ extension HarnessACPConnectionTests {
     XCTAssertEqual(resumeDump["method"], .string("session/resume"))
     XCTAssertEqual(resumeDump["params"]?["_meta"], expectedWithPrompt)
     XCTAssertNil(resumeDump["params"]?["systemPrompt"])
+
+    let (_, forkDump) = try startAgyAntigravitySession(
+      dumpName: "agy-meta-fork.json", systemPrompt: "追加指示",
+      opening: .fork(.init(kind: .agy, sessionId: sessionId, id: "m1")))
+    let fork: HarnessJSONValue = .object(["version": .int(1), "messageId": .string("m1")])
+    XCTAssertEqual(forkDump["method"], .string("session/fork"))
+    XCTAssertEqual(
+      forkDump["params"]?["_meta"],
+      .object([
+        "antigravity": antigravityWithPrompt,
+        "jetbrains": .object(["air": .object(["fork": fork])]),
+      ]))
+    XCTAssertNil(forkDump["params"]?["systemPrompt"])
 
     let (_, emptyDump) = try startAgyAntigravitySession(
       dumpName: "agy-meta-empty.json", systemPrompt: "", opening: .resume(sessionId: sessionId))

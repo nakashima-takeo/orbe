@@ -235,6 +235,25 @@ extension HarnessAutoFallbackEngineTests {
     }
   }
 
+  func testAConversationRewoundButNotYetPromptedReopensFromItsPosition() throws {
+    let store = HarnessConversationStore.open()
+    defer { store.close() }
+    let (hub, world) = try startHub(
+      kind: .codex, chain: [Support.fake(.codex)],
+      launcher: Support.fakeLauncher(defaultArgs: ["--context-positions"]), store: store)
+    for count in 1...2 {
+      hub.submitHuman("!say \(count) 回目")
+      Support.waitForOutcomes(in: hub, atLeast: count)
+    }
+    world.exhaust(.codex)
+    let last = try XCTUnwrap(HarnessRewindPoint.all(in: Probe.entries(hub)).last)
+    try Support.awaitMain { try await hub.rewind(to: last.entryIndex, sending: "!say 直した") }
+    pumpMain(until: { Probe.isWaitingRecovery(hub) }, timeout: Support.timeout, "回復待ちへの移行")
+    Support.shutdown(hub)
+
+    XCTAssertEqual(try methodToReopen(hub, from: store), "session/fork")
+  }
+
   func testAConversationHandedOffMidTurnReopensInItsSession() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
