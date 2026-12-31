@@ -41,8 +41,7 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
   var registrationRows: [HarnessPluginRows.RegistrationRowKind] = []
   var selectionRows: [HarnessPluginRows.SelectionRowKind] = []
   var registration = HarnessPluginRegistrationState()
-  var updateResult: HarnessPluginUpdateResult?
-  var followedUpdate: HarnessPluginProgress?
+  private(set) var shownUpdate: HarnessPluginProgress?
   var lastRenderedDetail: String?
   private var lastDetailBannerSignature: [String] = []
   private var lastRenderedListError: String?
@@ -140,7 +139,7 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
     let coordinator = context.pluginCoordinator
     let registered = registeredPlugin(name)
     let changeable = group.replacesUser ? nil : registered
-    followUpdate(of: name)
+    shownUpdate = coordinator.manualUpdates[name]?.progress
     palette.fieldVisible = false
     palette.fieldIsFilter = false
     palette.placeholder = ""
@@ -154,8 +153,7 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
         group: group, config: config, workspaceId: context.workspaceId,
         workspaceName: context.workspaceName, hasTarget: context.repositoryTarget != nil,
         registered: changeable, canChangeRegistration: coordinator.canChangeRegistrations,
-        lastCheck: coordinator.lastChecks[name],
-        updateProgress: coordinator.manualUpdates[name]?.progress, updateResult: updateResult,
+        lastCheck: coordinator.lastChecks[name], updateProgress: shownUpdate,
         errorMessage: errorMessage, l10n: l10n))
     detailRows = built.kinds
     palette.rows = built.items
@@ -213,7 +211,6 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
   ) {
     page = next
     errorMessage = error
-    updateResult = nil
     lastRenderedListError = nil
     pendingClearQuery = true
     pendingSelection = selection
@@ -316,7 +313,6 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
 
   func willLeave() {
     leaveRegistration()
-    followedUpdate = nil
     guard let listener else { return }
     summary.removeListener(listener)
     self.listener = nil

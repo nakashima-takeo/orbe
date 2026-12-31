@@ -32,6 +32,12 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     env.palette.render.selected = try XCTUnwrap(ctrl.detailRows.firstIndex(of: row))
   }
 
+  func updateDetail(
+    _ ctrl: HarnessPluginsSubpaletteController, _ env: HarnessPluginsTestEnv
+  ) -> String? {
+    ctrl.detailRows.firstIndex(of: .update).flatMap { env.palette.render.rows[$0].detail }
+  }
+
   func testListFilterDetailNavigationAndQueryIsolation() throws {
     let env = try makeEnv()
     defer { env.store.close() }

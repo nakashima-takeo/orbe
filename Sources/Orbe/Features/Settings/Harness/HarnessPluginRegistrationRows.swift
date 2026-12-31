@@ -101,12 +101,16 @@ extension HarnessPluginRows {
       autoUpdate.enabled = input.canChangeRegistration
       autoUpdate.dimmed = !autoUpdate.enabled
       built.append(.autoUpdate, autoUpdate)
-      if let error = input.lastCheck?.error {
+      var success: String?
+      switch input.lastCheck?.result {
+      case .success(let result): success = resultText(result, l10n: l10n)
+      case .failure(let error):
         built.append(
           .updateFailure,
           PaletteModel.RowItem(
             label: l10n.format(.settingsHarnessPluginUpdateFailed, error.message(l10n.language)),
             enabled: false, failure: true))
+      case nil: break
       }
       if let progress = input.updateProgress {
         built.append(.update, progressRow(progress))
@@ -115,7 +119,7 @@ extension HarnessPluginRows {
           .update,
           PaletteModel.RowItem(
             label: l10n.string(.settingsHarnessPluginUpdate), enabled: input.canChangeRegistration,
-            detail: input.updateResult.map { resultText($0, l10n: l10n) }))
+            detail: success))
       }
     }
     built.append(

@@ -24,7 +24,6 @@ extension HarnessPluginRows {
     let canChangeRegistration: Bool
     let lastCheck: HarnessPluginCoordinator.Check?
     let updateProgress: HarnessPluginProgress?
-    let updateResult: HarnessPluginUpdateResult?
     let errorMessage: String?
     let l10n: LocalizationStore
   }

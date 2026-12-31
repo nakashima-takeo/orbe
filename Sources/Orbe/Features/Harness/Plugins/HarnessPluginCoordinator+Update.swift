@@ -16,10 +16,10 @@ extension HarnessPluginCoordinator {
       defer { manualUpdates[id] = nil }
       do {
         let result = try await update(plugin, from: gitHub, progress: progress)
-        recordCheck(of: id, error: nil)
+        recordCheck(of: id, .success(result))
         return result
       } catch {
-        recordCheck(of: id, error: .normalized(error))
+        recordCheck(of: id, .failure(.normalized(error)))
         throw error
       }
     }

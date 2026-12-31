@@ -27,7 +27,12 @@ final class HarnessPluginCoordinator {
 
   struct Check: Equatable {
     let at: Date
-    let error: HarnessPluginError?
+    let result: Result<HarnessPluginUpdateResult, HarnessPluginError>
+
+    var error: HarnessPluginError? {
+      if case .failure(let error) = result { return error }
+      return nil
+    }
   }
 
   private struct Work {
@@ -117,9 +122,11 @@ final class HarnessPluginCoordinator {
     }
   }
 
-  func recordCheck(of id: String, error: HarnessPluginError?) {
-    guard error != .cancelled, configStore.registeredPlugin(id) != nil else { return }
-    lastChecks[id] = Check(at: Date(), error: error)
+  func recordCheck(
+    of id: String, _ result: Result<HarnessPluginUpdateResult, HarnessPluginError>
+  ) {
+    guard result != .failure(.cancelled), configStore.registeredPlugin(id) != nil else { return }
+    lastChecks[id] = Check(at: Date(), result: result)
   }
 
   @discardableResult

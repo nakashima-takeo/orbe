@@ -124,7 +124,8 @@ extension HarnessPluginsSubpaletteTests {
       until: { env.palette.render.rows[env.palette.render.selected].label != label }, "進捗の表示")
     try remote.releaseConnections()
     let result = try HarnessEngineTestSupport.awaitMain { try await update.value }
-    pumpMain(until: { ctrl.updateResult == result }, "ほかの入口からの更新の結果")
+    pumpMain(
+      until: { updateDetail(ctrl, env) == "最新（\(result.commit.prefix(7))）" }, "ほかの入口からの更新の結果")
 
     try remote.refuseConnections("Host key verification failed.")
     env.palette.render.onActivate()
@@ -138,6 +139,33 @@ extension HarnessPluginsSubpaletteTests {
     env.palette.render.onEscape()
     env.palette.render.onActivate()
     XCTAssertTrue(ctrl.detailRows.contains(.updateFailure), "詳細を開き直しても示す")
+  }
+
+  func testDetailShowsOnlyTheResultOfTheLastCheck() throws {
+    let env = try HarnessPluginsTestEnv.make()
+    defer { env.store.close() }
+    let coordinator = env.context.pluginCoordinator
+    let remote = try registerRemote("kit", env)
+    try coordinator.setAutoUpdate("kit", true)
+    let ctrl = try open(env)
+    env.palette.render.onActivate()
+    XCTAssertEqual(ctrl.page, .detail("kit"))
+    XCTAssertNil(updateDetail(ctrl, env))
+    try select(.update, in: ctrl, env)
+    env.palette.render.onActivate()
+    pumpMain(until: { updateDetail(ctrl, env)?.hasPrefix("最新") == true }, "手動の更新の結果")
+
+    try remote.refuseConnections("Host key verification failed.")
+    HarnessEngineTestSupport.awaitMainVoid { await coordinator.updateAutomatically() }
+    pumpMain(until: { ctrl.detailRows.contains(.updateFailure) }, "自動更新の失敗")
+    XCTAssertNil(updateDetail(ctrl, env), "失敗と、前の更新の結果を並べない")
+
+    try remote.acceptConnections()
+    try remote.skill("review", body: "次の本文")
+    let next = remote.publish()
+    HarnessEngineTestSupport.awaitMainVoid { await coordinator.updateAutomatically() }
+    pumpMain(until: { !ctrl.detailRows.contains(.updateFailure) }, "自動更新の成功")
+    XCTAssertEqual(updateDetail(ctrl, env), "\(next.prefix(7)) に更新")
   }
 
   func testDetailOfARepositoryPluginLeavesOutTheRegistrationItReplaces() throws {

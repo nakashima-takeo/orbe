@@ -7,13 +7,12 @@ extension HarnessPluginsSubpaletteController {
 
   func activateUpdateRow(_ id: String) {
     let coordinator = context.pluginCoordinator
-    if let update = coordinator.manualUpdates[id], followedUpdate === update.progress {
+    if let update = coordinator.manualUpdates[id], shownUpdate === update.progress {
       update.progress.isCancelling = true
       update.task.cancel()
       return
     }
     errorMessage = nil
-    updateResult = nil
     do {
       _ = try coordinator.update(id)
     } catch {
@@ -21,27 +20,5 @@ extension HarnessPluginsSubpaletteController {
     }
     pendingSelection = .detail(.update)
     host.requestRebuild(refocus: false)
-  }
-
-  func followUpdate(of id: String) {
-    guard let update = context.pluginCoordinator.manualUpdates[id],
-      followedUpdate !== update.progress
-    else { return }
-    followedUpdate = update.progress
-    Task { @MainActor [weak self] in
-      let result = await update.task.result
-      self?.finishUpdate(of: id, update.progress, result)
-    }
-  }
-
-  private func finishUpdate(
-    of id: String, _ progress: HarnessPluginProgress,
-    _ result: Result<HarnessPluginUpdateResult, Error>
-  ) {
-    guard followedUpdate === progress else { return }
-    followedUpdate = nil
-    guard page == .detail(id) else { return }
-    updateResult = try? result.get()
-    rebuildKeepingSelection()
   }
 }

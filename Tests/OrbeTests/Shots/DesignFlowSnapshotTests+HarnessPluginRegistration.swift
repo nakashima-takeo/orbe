@@ -26,7 +26,7 @@ extension DesignFlowSnapshotTests {
       render: { jaPaletteSnapshot(settings.render, canvas: stage) },
       appearances: [true, false],
       steps: registrationSteps(plugins, in: settings, from: remote)
-        + registeredDetailSteps(plugins, in: settings, context: context))
+        + registeredDetailSteps(plugins, in: settings, from: remote))
     settings.settleSubpalette()
   }
 
@@ -73,7 +73,7 @@ extension DesignFlowSnapshotTests {
 
   private func registeredDetailSteps(
     _ plugins: HarnessPluginsSubpaletteController, in settings: SettingsPaletteModel,
-    context: HarnessSettingsContext
+    from remote: HarnessPluginRemoteFixture
   ) -> [Step] {
     let activate = { (row: HarnessPluginRows.DetailRowKind) in
       self.selectRow(plugins.detailRows.firstIndex(of: row), in: settings)
@@ -85,14 +85,16 @@ extension DesignFlowSnapshotTests {
         "detail_up_to_date",
         {
           activate(.update)
-          pumpMain(until: { plugins.updateResult != nil }, "更新の完了")
+          pumpMain(
+            until: { settings.render.rows.contains { $0.detail?.hasPrefix("最新") == true } }, "更新の完了"
+          )
         }
       ),
       (
         "detail_update_failed",
         {
-          context.pluginCoordinator.lastChecks["sales"] = .init(
-            at: Date(), error: .repositoryNotAccessible)
+          self.refuse(remote)
+          activate(.update)
           pumpMain(until: { plugins.detailRows.contains(.updateFailure) }, "失敗の表示")
         }
       ),
@@ -113,6 +115,10 @@ extension DesignFlowSnapshotTests {
 
   private func release(_ remote: HarnessPluginRemoteFixture) {
     XCTAssertNoThrow(try remote.releaseConnections())
+  }
+
+  private func refuse(_ remote: HarnessPluginRemoteFixture) {
+    XCTAssertNoThrow(try remote.refuseConnections("ERROR: Repository not found."))
   }
 
   private func pluginMarketplace() throws -> HarnessPluginRemoteFixture {

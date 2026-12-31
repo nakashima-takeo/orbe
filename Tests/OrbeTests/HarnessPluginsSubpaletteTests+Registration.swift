@@ -54,7 +54,8 @@ extension HarnessPluginsSubpaletteTests {
     let next = remote.publish()
     try select(.update, in: ctrl, env)
     env.palette.render.onActivate()
-    pumpMain(until: { ctrl.updateResult != nil }, "更新の完了")
+    pumpMain(
+      until: { updateDetail(ctrl, env) == "\(next.prefix(7)) に更新" }, "更新の完了")
     XCTAssertEqual(env.store.registeredPlugin("kit")?.gitHub?.commit, next)
 
     try select(.unregister, in: ctrl, env)

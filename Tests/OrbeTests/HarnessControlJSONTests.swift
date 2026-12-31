@@ -91,7 +91,7 @@ final class HarnessControlJSONTests: OrbeTestCase {
         HarnessRegisteredPlugin(
           id: "local", source: .local(path: "/kits/local"), registeredAt: registeredAt,
           updatedAt: registeredAt),
-      ], checks: ["kit": .init(at: updatedAt, error: .noPlugin)])
+      ], checks: ["kit": .init(at: updatedAt, result: .failure(.noPlugin))])
 
     let expected: [NSDictionary] = [
       [
