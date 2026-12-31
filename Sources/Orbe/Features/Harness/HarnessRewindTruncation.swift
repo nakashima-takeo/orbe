@@ -32,7 +32,7 @@ struct HarnessRewindTruncation {
     guard let undelivered = undeliveredItems(of: history, from: index) else { return false }
 
     var entries = Array(kept)
-    if !undelivered.isEmpty { entries.append(.undelivered(items: undelivered)) }
+    if undelivered != entries.lastUndelivered { entries.append(.undelivered(items: undelivered)) }
     let unansweredWaits = Array(kept).waitsAtLastBoundary.filter { wait in
       !undelivered.contains { HarnessMessages.isAnswer($0.kind, summary: $0.summary, to: wait) }
     }
