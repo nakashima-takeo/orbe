@@ -3,18 +3,29 @@ import SwiftUI
 
 struct VisibleTimelineView<Schedule: TimelineSchedule, Content: View>: View {
   let schedule: Schedule
+  let monitorsVisibility: Bool
   let content: (Date) -> Content
 
   @State private var isVisible = false
 
-  init(_ schedule: Schedule, @ViewBuilder content: @escaping (Date) -> Content) {
+  init(
+    _ schedule: Schedule, monitorsVisibility: Bool = true,
+    @ViewBuilder content: @escaping (Date) -> Content
+  ) {
     self.schedule = schedule
+    self.monitorsVisibility = monitorsVisibility
     self.content = content
   }
 
   var body: some View {
-    TimelineView(PausableSchedule(base: schedule, isPaused: !isVisible)) { content($0.date) }
-      .background { VisibilityReader { isVisible = $0 } }
+    let isPaused = monitorsVisibility && !isVisible
+    TimelineView(PausableSchedule(base: schedule, isPaused: isPaused)) { content($0.date) }
+      .background {
+        if monitorsVisibility {
+          VisibilityReader { isVisible = $0 }
+            .onDisappear { isVisible = false }
+        }
+      }
   }
 }
 
@@ -35,8 +46,8 @@ private struct VisibilityReader: NSViewRepresentable {
   func updateNSView(_ view: VisibilityReaderView, context: Context) { view.onChange = onChange }
 }
 
-private final class VisibilityReaderView: NSView {
-  var onChange: ((Bool) -> Void)?
+final class VisibilityReaderView: NSView {
+  fileprivate var onChange: ((Bool) -> Void)?
   private var isShown = false
 
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
