@@ -4,6 +4,12 @@ import XCTest
 
 @testable import Orbe
 
+private enum QueueListOpening: CaseIterable {
+  case closed
+  case arrowKey
+  case click
+}
+
 extension HarnessPalettesTests {
   func testReturnAndListSendQueuedInputsIntoRunningTurn() throws {
     let env = try makeLivePaletteWindow(
@@ -60,8 +66,15 @@ extension HarnessPalettesTests {
   }
 
   func testReturnKeepsSendingQueuedInputsWhenPermissionArrives() throws {
+    for opening in QueueListOpening.allCases {
+      try verifyReturnKeepsSendingQueuedInputs(listOpening: opening)
+    }
+  }
+
+  private func verifyReturnKeepsSendingQueuedInputs(listOpening: QueueListOpening) throws {
     let env = try makeLivePaletteWindow(
-      "ws-queue-permission", launcher: Support.fakeLauncher(defaultArgs: ["--steering"]))
+      "ws-queue-permission-\(listOpening)",
+      launcher: Support.fakeLauncher(defaultArgs: ["--steering"]))
     let (wc, window, stream, hub) = (env.wc, env.window, env.stream, env.hub)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
@@ -79,20 +92,39 @@ extension HarnessPalettesTests {
       clock += 0.5
       self.send(0, String(UnicodeScalar(key.rawValue)!), to: window)
     }
+    let sendable = { hub.queuedHumanInputs.filter(\.isSendNowTarget).map(\.shown) }
 
-    press(.carriageReturn)
+    if listOpening == .closed {
+      press(.carriageReturn)
+    } else {
+      openQueueList(by: listOpening, in: env)
+      try Support.sendNow("一", in: hub)
+    }
     let inquiry = try Support.waitForPermission(in: hub, title: "gate")
     pumpMain(until: { stream.hasActiveInquiry }, "確認カードが出る")
     flush(window)
-    XCTAssertTrue(window.firstResponder === composer, "送れる予約がある間は、確認が届いても入力欄に留まる")
-    XCTAssertTrue(stream.sendsQueuedInputByReturn)
+    XCTAssertEqual(sendable(), ["二", "三"])
 
+    switch listOpening {
+    case .closed: break
+    case .arrowKey:
+      press(.carriageReturn)
+      XCTAssertEqual(sendable(), ["三"], "一覧の Enter は選んだ予約を送る")
+    case .click: send(53, "\u{1b}", to: window)
+    }
+    XCTAssertEqual(wc.model.overlay, .none, "\(listOpening)")
+    flush(window)
+    XCTAssertTrue(
+      window.firstResponder === composer, "\(listOpening): 送れる予約がある間に確認が届いたら、入力欄に留まる")
+    XCTAssertTrue(stream.sendsQueuedInputByReturn, "\(listOpening)")
+
+    let remaining = sendable()
+    for sent in 1...remaining.count {
+      press(.carriageReturn)
+      XCTAssertEqual(sendable(), Array(remaining.dropFirst(sent)), "\(listOpening)")
+    }
     press(.carriageReturn)
-    XCTAssertEqual(hub.queuedHumanInputs.map(\.isSendNowTarget), [false, true])
-    press(.carriageReturn)
-    press(.carriageReturn)
-    XCTAssertEqual(hub.queuedHumanInputs.map(\.isSendNowTarget), [false, false])
-    XCTAssertEqual(hub.inquiries.map(\.id), [inquiry.id], "入力欄の Enter は確認に答えない")
+    XCTAssertEqual(hub.inquiries.map(\.id), [inquiry.id], "\(listOpening): 入力欄の Enter は確認に答えない")
 
     press(.tab)
     pumpMain(until: { stream.focusCoordinator.isDockFocused }, "Tab で確認カードへ移る")
@@ -101,7 +133,46 @@ extension HarnessPalettesTests {
     Support.waitForOutcomes(in: hub, atLeast: 1)
     XCTAssertEqual(
       Support.deliveredItems(in: hub, sessionId: "s1").joined().map(\.shown),
-      [request, "一", "二", "三"])
+      [request, "一", "二", "三"], "\(listOpening)")
+  }
+
+  private func openQueueList(by opening: QueueListOpening, in env: LivePaletteWindow) {
+    if opening == .click {
+      env.window.makeFirstResponder(env.wc.harnessHost(of: env.body))
+    }
+    let origin = env.window.firstResponder
+    if opening == .click {
+      env.stream.openQueuePopover()
+    } else {
+      send(0, String(UnicodeScalar(NSEvent.SpecialKey.rightArrow.rawValue)!), to: env.window)
+    }
+    pumpMain(until: { env.window.firstResponder !== origin }, "一覧へフォーカスが移る")
+  }
+
+  func testClosingListWithNothingToSendLandsOnPermissionThatArrived() throws {
+    let env = try makeLivePaletteWindow(
+      "ws-queue-all-sent", launcher: Support.fakeLauncher(defaultArgs: ["--steering"]))
+    let (wc, window, stream, hub) = (env.wc, env.window, env.stream, env.hub)
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.session.finalizeHarnessForTermination()
+    }
+    pumpMain(until: { stream.focusCoordinator.composerTextView != nil }, "入力欄がマウントされる")
+    window.makeFirstResponder(stream.focusCoordinator.composerTextView)
+    let gate = TestScratch.caseDir.appendingPathComponent("gate").path
+    Support.startSteerableTurn("!await-file \(gate)\n!permission gate", in: hub)
+    for text in ["!steer hang", "二"] { try Support.queueAndSendNow(text, in: hub) }
+    stream.openQueuePopover()
+    XCTAssertEqual(wc.model.overlay, .harnessQueuePopover)
+
+    XCTAssertTrue(FileManager.default.createFile(atPath: gate, contents: nil))
+    _ = try Support.waitForPermission(in: hub, title: "gate")
+    pumpMain(until: { stream.hasActiveInquiry }, "確認カードが出る")
+    flush(window)
+    send(53, "\u{1b}", to: window)
+
+    pumpMain(until: { stream.focusCoordinator.isDockFocused }, "送れる予約が無ければ、閉じると確認カードへ移る")
+    XCTAssertFalse(stream.showsComposerInput)
   }
 
   func testComposingTextNeitherSendsQueuedInputNorOpensList() throws {
