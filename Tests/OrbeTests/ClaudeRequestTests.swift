@@ -10,11 +10,12 @@ final class ClaudeRequestTests: OrbeTestCase {
   typealias JSON = [String: Any]
 
   static let localization = LocalizationStore(language: .ja)
+  private static let cwd = "/usr/作業"
 
   static func request(
     _ toolName: String, _ toolInput: JSON, suggestions: Any? = nil, currentText: String? = nil
   ) throws -> ClaudeRequest {
-    var input: JSON = ["tool_name": toolName, "tool_input": toolInput]
+    var input: JSON = ["tool_name": toolName, "tool_input": toolInput, "cwd": cwd]
     input["permission_suggestions"] = suggestions
     return try XCTUnwrap(
       ClaudeRequest(input: .fromFoundation(input), currentText: currentText), toolName)
@@ -100,6 +101,7 @@ final class ClaudeRequestTests: OrbeTestCase {
       XCTAssertNil(request.row.background, item.toolName)
       let content = try content(request)
       XCTAssertEqual([content.kind, content.title], ["permission", item.title], item.toolName)
+      XCTAssertEqual(content.cwd, Self.cwd, item.toolName)
       let materials = try XCTUnwrap(content.materials)
       XCTAssertEqual(Array(materials.dropLast()), item.materials, item.toolName)
       XCTAssertEqual(materials.last?.kind, "arguments", item.toolName)
@@ -125,7 +127,8 @@ final class ClaudeRequestTests: OrbeTestCase {
     XCTAssertEqual(request.row.kind, "plan")
     XCTAssertEqual(request.row.heading, "ログイン画面の作り直し")
     let content = try content(request)
-    XCTAssertEqual([content.kind, content.title], ["plan", "ログイン画面の作り直し"])
+    XCTAssertEqual(
+      [content.kind, content.title, content.cwd], ["plan", "ログイン画面の作り直し", Self.cwd])
     XCTAssertEqual(
       content.materials?.first, Content.Material(kind: "text", text: plan, truncated: false))
     XCTAssertEqual(
@@ -150,6 +153,7 @@ final class ClaudeRequestTests: OrbeTestCase {
     let request = Self.open("AskUserQuestion", subject: "色は？", hook)
     XCTAssertEqual([request.row.kind, request.row.heading], ["question", "色は？"])
     let content = try content(request)
+    XCTAssertEqual(content.cwd, Self.cwd)
     XCTAssertEqual(
       content.questions,
       [

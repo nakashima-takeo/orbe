@@ -50,6 +50,8 @@ struct ClaudeRequest: Sendable {
   }
 
   let content: Content
+  // cd は後のコマンドにも引き継がれるので、タブの作業フォルダーと違うことがある。
+  let cwd: String?
   let toolInput: [String: HarnessJSONValue]
   let materials: HarnessPermissionMaterials
 }
@@ -60,6 +62,7 @@ extension ClaudeRequest {
       let toolInput = input["tool_input"]?.objectValue
     else { return nil }
     self.toolInput = toolInput
+    cwd = input["cwd"]?.stringValue
     switch ClaudeRequestKind(toolName: toolName) {
     case .question:
       guard let questions = Self.questions(in: toolInput) else { return nil }

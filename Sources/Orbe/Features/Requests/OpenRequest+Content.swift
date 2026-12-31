@@ -7,7 +7,7 @@ extension OpenRequest {
     let choices = self.choices.map { RemoteRequestContent.Choice($0, localization) }
     if let questions {
       return RemoteRequestContent(
-        requestId: id,
+        requestId: id, cwd: cwd,
         questions: questions.enumerated().map { RemoteRequestContent.Question($1, at: $0) },
         choices: choices)
     }
@@ -22,11 +22,11 @@ extension OpenRequest {
       let (title, materials) = (raised.title(heading: heading), request.materials)
       if raised.report.kind == .plan {
         return RemoteRequestContent(
-          requestId: id, planTitle: title, materials: materials.remoteMaterials,
+          requestId: id, cwd: cwd, planTitle: title, materials: materials.remoteMaterials,
           omittedMaterials: materials.omittedCount, choices: choices)
       }
       return RemoteRequestContent(
-        requestId: id, permissionTitle: title, materials: materials.remoteMaterials,
+        requestId: id, cwd: cwd, permissionTitle: title, materials: materials.remoteMaterials,
         omittedMaterials: materials.omittedCount, choices: choices)
     case .raised(_, nil): return nil
     case .terminal(_, let questions):
@@ -35,6 +35,14 @@ extension OpenRequest {
         requestId: id,
         questions: questions.enumerated().map { RemoteRequestContent.Question($1, at: $0) },
         choices: [])
+    }
+  }
+
+  private var cwd: String? {
+    guard case .raised(_, let request?) = source else { return nil }
+    return request.cwd.map {
+      HarnessTextSanitizer.sanitizeApprovalIdentifier(
+        $0, limit: HarnessTextSanitizer.maxToolTitleLimit)
     }
   }
 }
