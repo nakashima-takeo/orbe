@@ -95,7 +95,7 @@ struct MenuBarStatusView: View {
     }
     textSlot(row.workspaceName, color: Color.theme.textPrimary)
       .pillSlotCap(Self.transientWorkspaceCap)
-    textSlot(row.message ?? row.tabTitle, color: Color.theme.textSecondary)
+    textSlot(row.message ?? row.title, color: Color.theme.textSecondary)
   }
 
   @ViewBuilder private func jobSlots(

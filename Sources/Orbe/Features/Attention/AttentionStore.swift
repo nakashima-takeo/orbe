@@ -3,10 +3,9 @@ import Observation
 
 @Observable final class AttentionStore {
   private(set) var rows: [AttentionRow] = []
-  private(set) var jobWaits: [JobWaitRow] = []
 
   var listRows: [AttentionRow] { AttentionSnapshot.listRows(rows) }
-  var count: Int { listRows.count + jobWaits.count }
+  var count: Int { listRows.count }
   var workingSummary: (count: Int, names: [String])? { AttentionSnapshot.workingSummary(rows) }
 
   enum TransientContent {
@@ -42,15 +41,13 @@ import Observation
   func apply(rows newRows: [AttentionRow]) {
     rows = newRows
     guard let transient, !transient.retracted, let row = transient.row else { return }
-    guard let matched = listRows.first(where: { $0.tabId == row.tabId && $0.state == row.state })
+    guard let matched = listRows.first(where: { $0.source == row.source && $0.state == row.state })
     else {
       self.transient?.retracted = true
       return
     }
     if matched != row { self.transient?.content = .tab(matched) }
   }
-
-  func apply(jobWaits newJobWaits: [JobWaitRow]) { jobWaits = newJobWaits }
 
   func transientClicked() { transient?.expiresAt = Date() }
 

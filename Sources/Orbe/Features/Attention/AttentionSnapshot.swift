@@ -1,9 +1,14 @@
 import Foundation
 
 struct AttentionRow: Equatable {
-  let tabId: Int
+  enum Source: Hashable {
+    case tab(Int)
+    case job(ConversationWait)
+  }
+
+  let source: Source
   let workspaceName: String
-  let tabTitle: String
+  let title: String
   let state: String
   let message: String?
   let stateChangedAt: Date
@@ -11,18 +16,18 @@ struct AttentionRow: Equatable {
   let inquiryCount: Int
 
   init(
-    tabId: Int,
+    source: Source,
     workspaceName: String,
-    tabTitle: String,
+    title: String,
     state: String,
     message: String?,
     stateChangedAt: Date,
     inquirySessionId: String? = nil,
     inquiryCount: Int = 0
   ) {
-    self.tabId = tabId
+    self.source = source
     self.workspaceName = workspaceName
-    self.tabTitle = tabTitle
+    self.title = title
     self.state = state
     self.message = message
     self.stateChangedAt = stateChangedAt
@@ -31,19 +36,14 @@ struct AttentionRow: Equatable {
   }
 }
 
-struct JobWaitRow: Equatable {
-  let workspaceName: String
-  let notice: JobNotice
-}
-
 enum AttentionSnapshot {
   static let attentionStates: Set<String> = ["waiting", "done", "working"]
 
   static func rows(
-    of workspaces: [Workspace],
+    of workspaces: [Workspace], adding jobWaitRows: [AttentionRow],
     localization: LocalizationStore = LocalizationStore(language: .systemDefault)
   ) -> [AttentionRow] {
-    var out: [AttentionRow] = []
+    var out = jobWaitRows
     for ws in workspaces {
       for tab in ws.tabs where tab.activated {
         guard let row = row(of: tab, in: ws, localization: localization),
@@ -54,7 +54,11 @@ enum AttentionSnapshot {
     }
     return out.sorted {
       if $0.stateChangedAt != $1.stateChangedAt { return $0.stateChangedAt > $1.stateChangedAt }
-      return $0.tabId > $1.tabId
+      switch ($0.source, $1.source) {
+      case (.tab(let a), .tab(let b)): return a > b
+      case (.tab, .job): return true
+      case (.job, _): return false
+      }
     }
   }
 
@@ -63,9 +67,9 @@ enum AttentionSnapshot {
   ) -> AttentionRow? {
     guard let status = tab.attentionStatus else { return nil }
     return AttentionRow(
-      tabId: tab.id,
+      source: .tab(tab.id),
       workspaceName: ws.name,
-      tabTitle: tab.displayTitle(workspaceRoot: ws.rootPath),
+      title: tab.displayTitle(workspaceRoot: ws.rootPath),
       state: status.state,
       message: status.shownMessage?.resolve(with: localization),
       stateChangedAt: status.stateChangedAt,

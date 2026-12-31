@@ -232,12 +232,12 @@ extension JobRunnerTests {
       runner.onWaitEnded = { endedWaits.append($0) }
       let id = try start("job")
       awaitStatus(.waitingInput, id)
-      let wait = try XCTUnwrap(runner.waitNotices.first?.wait)
+      let wait = try XCTUnwrap(runner.conversationWaits.first)
 
       try end(id)
       awaitStatus(.running, id)
       XCTAssertEqual(endedWaits, [wait])
-      XCTAssertNil(runner.waitNotices.first)
+      XCTAssertNil(runner.conversationWaits.first)
       var returned: JobRunStatus?
       try runner.wait(for: id, seconds: 3600) { _ in returned = try? self.stored(id).status }
 

@@ -94,7 +94,7 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "q")))
     let transient = try XCTUnwrap(wc.attentionStore.transient)
-    XCTAssertEqual(transient.row?.tabId, tab.id)
+    XCTAssertEqual(transient.row?.source, .tab(tab.id))
     XCTAssertEqual(transient.row?.state, "waiting")
     XCTAssertEqual(transient.row?.message, "q")
 
@@ -160,7 +160,7 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     XCTAssertNil(wc.attentionStore.transient, "見ているタブの waiting ではピルを立てない")
     wc.flushChrome()
     wc.session.attention.refresh()
-    XCTAssertEqual(wc.attentionStore.rows.map(\.tabId), [tab.id], "抑制するのはピルだけ（一覧は従来どおり）")
+    XCTAssertEqual(wc.attentionStore.rows.map(\.source), [.tab(tab.id)], "抑制するのはピルだけ（一覧は従来どおり）")
     XCTAssertEqual(wc.statusModel.rollup.map(\.state), ["waiting"])
 
     wc.deliverReport(tab: tab, report: AgentHookReport(agent: "claude", state: "clear"))
@@ -187,14 +187,14 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "bg")))
-    XCTAssertEqual(wc.attentionStore.transient?.row?.tabId, tabs[1].id)
+    XCTAssertEqual(wc.attentionStore.transient?.row?.source, .tab(tabs[1].id))
 
     wc.deliverReport(
       tab: tabs[0],
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "fg")))
-    XCTAssertEqual(wc.attentionStore.transient?.row?.tabId, tabs[1].id, "抑制は既存のピルを消さない")
+    XCTAssertEqual(wc.attentionStore.transient?.row?.source, .tab(tabs[1].id), "抑制は既存のピルを消さない")
 
     wc.deliverReport(
       tab: tabs[1],
@@ -207,7 +207,8 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     let (wc, tabs) = try makeControllerAndTwoActivatedWorkspaces()
     let shown = wc.current.id
     let row = AttentionRow(
-      tabId: tabs[0].id, workspaceName: "origin", tabTitle: "tab", state: "waiting", message: nil,
+      source: .tab(tabs[0].id), workspaceName: "origin", title: "tab", state: "waiting",
+      message: nil,
       stateChangedAt: Date())
 
     let clickKeeps = { (screen: AppShellModel.Overlay) in
