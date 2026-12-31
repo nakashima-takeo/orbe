@@ -70,6 +70,19 @@ final class ChromeStatusRowTests: OrbeTestCase {
       "タブタイトルは行の実 cwd フルパスとは別表現")
   }
 
+  func testTheRowFollowsTheConversationNameOfATab() throws {
+    let wc = WindowController(terminals: TabTerminalsFake())
+    let tab = try XCTUnwrap(wc.activeTab)
+    setReportedState(tab, "working", sessionId: "s-1")
+    wc.flushChrome()
+
+    tab.terminalBody!.applySessionTitle(
+      .found("会話名"), for: try XCTUnwrap(tab.terminalBody?.agentSlot.identity))
+    wc.flushChrome()
+
+    XCTAssertEqual(wc.statusModel.strip.titles, ["会話名"])
+  }
+
   func testRowWorkspaceNameFollowsActiveWorkspace() throws {
     let wc = WindowController(terminals: TabTerminalsFake())
     wc.session.createWorkspace(name: "infra", rootPath: "/tmp/ws-infra")
