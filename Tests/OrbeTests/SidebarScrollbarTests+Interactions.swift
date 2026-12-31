@@ -17,25 +17,49 @@ extension SidebarScrollbarTests {
       tree.scroll.hitTest(parent.convert(start, from: nil)) as? SidebarScrollbar)
     XCTAssertEqual(thumb.frame.minY, tree.scroll.bounds.minY, "つまみの描画位置は上端に丸められる")
     let scroll = try XCTUnwrap(thumb.onScroll)
+    let verticalDrag = try XCTUnwrap(thumb.onVerticalDrag)
     var requests = 0
+    var verticalDrags = 0
     thumb.onScroll = { position in
       requests += 1
       scroll(position)
     }
-    defer { thumb.onScroll = scroll }
+    thumb.onVerticalDrag = {
+      verticalDrags += 1
+      verticalDrag()
+    }
+    defer {
+      thumb.onScroll = scroll
+      thumb.onVerticalDrag = verticalDrag
+    }
 
     tree.send(.leftMouseDown, at: start)
     let horizontal = NSPoint(x: start.x - 40, y: start.y)
     tree.send(.leftMouseDragged, at: horizontal)
     XCTAssertEqual(requests, 0, "横方向の移動ではスクロール要求なし")
+    XCTAssertEqual(verticalDrags, 0)
     XCTAssertEqual(tree.scroll.documentVisibleRect.minY, initial)
-    tree.send(.leftMouseDragged, at: NSPoint(x: horizontal.x, y: start.y - 8))
+    let down = NSPoint(x: horizontal.x, y: start.y - 8)
+    tree.send(.leftMouseDragged, at: down)
     XCTAssertGreaterThan(tree.scroll.documentVisibleRect.minY, initial)
-    tree.send(.leftMouseDragged, at: horizontal)
+    XCTAssertEqual(verticalDrags, 1)
+    tree.send(.leftMouseDragged, at: NSPoint(x: start.x, y: down.y))
+    XCTAssertEqual(verticalDrags, 1, "縦移動後の水平移動では縦ドラッグの通知なし")
+    XCTAssertEqual(requests, 1)
+    tree.send(.leftMouseDragged, at: start)
     XCTAssertEqual(tree.scroll.documentVisibleRect.minY, initial, "押下時の高さで元の縦位置に復帰")
-    XCTAssertEqual(tree.pane.tree.scrollOffset, initial, "保存位置も押下時の縦位置に復帰")
+    XCTAssertEqual(verticalDrags, 2)
     XCTAssertEqual(requests, 2)
-    tree.send(.leftMouseUp, at: horizontal)
+    tree.send(.leftMouseUp, at: start)
+
+    tree.pane.filesPanel = .search
+    pumpMain(until: { tree.pane.searchResults.window === tree.window }, "検索結果の一覧の表示")
+    tree.pane.showExplorer()
+    tree.pane.sideHost.layoutSubtreeIfNeeded()
+    let rebuilt = try XCTUnwrap(scrollView(in: tree.pane.sideHost))
+    XCTAssertNotIdentical(rebuilt, tree.scroll)
+    nextTurn()
+    XCTAssertEqual(rebuilt.documentVisibleRect.minY, initial, "再表示後も押下時の縦位置を維持")
   }
 
   func testDraggingDuringTheRubberBandRequestsScrollingOnlyForInwardMovement() {

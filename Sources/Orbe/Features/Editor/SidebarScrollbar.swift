@@ -14,6 +14,12 @@ final class SidebarScrollbar: NSView {
     }
   }
 
+  private struct Grab {
+    let startY: CGFloat
+    var lastY: CGFloat
+    let geometry: ScrollbarGeometry
+  }
+
   static var now: Double { ProcessInfo.processInfo.systemUptime }
 
   static func thumbColor(pointerOver: Bool, dragging: Bool) -> NSColor {
@@ -34,7 +40,7 @@ final class SidebarScrollbar: NSView {
   private var metrics: Metrics?
   private var shown = false
   private var pointerOver = false
-  private var grab: (y: CGFloat, geometry: ScrollbarGeometry)?
+  private var grab: Grab?
   private var pendingHide: DispatchWorkItem?
 
   override init(frame: NSRect) {
@@ -120,16 +126,19 @@ final class SidebarScrollbar: NSView {
 
   override func mouseDown(with event: NSEvent) {
     guard !event.modifierFlags.contains(.control), let metrics else { return }
-    grab = (event.locationInWindow.y, metrics.geometry)
+    let y = event.locationInWindow.y
+    grab = Grab(startY: y, lastY: y, geometry: metrics.geometry)
     visibility.drag(true, at: Self.now)
     needsDisplay = true
     refresh()
   }
 
   override func mouseDragged(with event: NSEvent) {
-    guard let grab, let metrics else { return }
-    let delta = grab.y - event.locationInWindow.y
-    if delta != 0 { onVerticalDrag?() }
+    let y = event.locationInWindow.y
+    guard let grab, let metrics, y != grab.lastY else { return }
+    self.grab?.lastY = y
+    onVerticalDrag?()
+    let delta = grab.startY - y
     let position =
       delta == 0 ? grab.geometry.position : grab.geometry.position(afterDragging: delta)
     if position != metrics.geometry.position { onScroll?(position) }
