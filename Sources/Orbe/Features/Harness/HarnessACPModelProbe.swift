@@ -181,8 +181,7 @@ extension HarnessAdapterStatus {
     guard kind == .agy else { return isAvailable }
     return switch resolution {
     case .launchable(.shellPATH), .launchable(.managed), .installing: true
-    case .launchable(.custom(let command)):
-      HarnessAdapterResolver.agySubcommandPrefix(from: command) != nil
+    case .launchable(.custom(_, let answers)): answers
     case .failed: false
     }
   }

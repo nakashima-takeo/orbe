@@ -65,13 +65,16 @@ extension HarnessAgentLaunchResolverTests {
           policy: Fixture.policy(sources: [candidate.kind: source])),
         fetchedEfforts: [candidate.model: ["low"]])
     }
-    let custom = HarnessAdapterSource.custom(command: "adapter-next")
+    let custom = HarnessAdapterSource.custom(command: "adapter-next", answersModelProbe: false)
     let launched = specified(.agy, "gemini-3-pro", effort: choice("max", for: gemini))
     let probe = HarnessAgentLaunchResolution.needsModelProbe(kind: .agy, condition: .always)
 
     XCTAssertEqual(resolve(gemini, custom), launched)
-    XCTAssertEqual(resolve(gemini, .custom(command: "env ACCOUNT=a agy acp")), probe)
-    XCTAssertEqual(resolve(gemini, .custom(command: "adapter-next --mode acp")), launched)
+    XCTAssertEqual(
+      resolve(gemini, .custom(command: "env ACCOUNT=a agy acp", answersModelProbe: true)), probe)
+    XCTAssertEqual(
+      resolve(gemini, .custom(command: "adapter-next --mode acp", answersModelProbe: false)),
+      launched)
     XCTAssertEqual(resolve(gemini, .managed(manifest)), probe)
     XCTAssertEqual(resolve(gemini, .shellPATH(executable: "/usr/bin/agy", arguments: [])), probe)
     XCTAssertEqual(

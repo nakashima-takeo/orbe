@@ -32,11 +32,11 @@ extension HarnessUsageStoreTests {
       let exhausted = HarnessFallbackFixtures.verifiedAgyExhaustion(limit)
       provider.outcomes.set([.agy: .loaded(pools: [limit], overage: nil)])
       XCTAssertEqual(try value(verification("b")), exhausted)
-      XCTAssertEqual(gate.wasCancelled, custom == nil)
+      XCTAssertTrue(gate.wasCancelled)
 
       provider.outcomes.set([.agy: .loaded(pools: [pool("gemini", used: 0.1)], overage: nil)])
       gate.release()
-      XCTAssertEqual(try value(first), custom == nil ? exhausted : .notExhausted)
+      XCTAssertEqual(try value(first), exhausted)
       XCTAssertEqual(store.launchQuotas(agyCommand: custom)[.agy]?.pools, [limit])
       XCTAssertEqual(provider.callCount, 2)
     }

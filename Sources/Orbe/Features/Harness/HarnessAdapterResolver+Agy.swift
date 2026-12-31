@@ -2,34 +2,59 @@ import Foundation
 import OrbeJobCore
 
 extension HarnessAdapterResolver {
-  static func agySubcommandPrefix(from rawCustom: String) -> String? {
-    guard case .success(let simple?) = AgentLaunchCommand.parseSimpleCommand(rawCustom) else {
-      return nil
-    }
-    return agySubcommandPrefix(from: simple)
+  struct AgyInvocation {
+    let prefix: String
+    let launch: String
   }
 
-  private static func agySubcommandPrefix(from simple: AgentLaunchCommand.SimpleCommand) -> String?
-  {
-    guard simple.assignments.allSatisfy({ $0.isProbeAssignment(shell: true) }) else { return nil }
+  static func agyInvocation(_ raw: String, path: String) -> AgyInvocation? {
+    guard case .success(let simple?) = AgentLaunchCommand.parseSimpleCommand(raw) else {
+      return nil
+    }
+    var searchPath = path
+    for word in simple.assignments {
+      guard word.applyAssignment(shell: true, path: path, searchPath: &searchPath) else {
+        return nil
+      }
+    }
+    var prefix = simple.assignments.map(\.raw)
     var words = simple.words[...]
     if words.first?.probeRole == .launcher {
-      words.removeFirst()
+      prefix.append(words.removeFirst().raw)
     }
     if words.first?.probeRole == .environment {
-      words.removeFirst()
+      guard let env = words.removeFirst().resolvedExecutable(in: searchPath) else { return nil }
+      prefix.append(env)
       while let word = words.first, word.parts.contains(.literal("=")) {
-        guard word.isProbeAssignment(shell: false) else { return nil }
-        words.removeFirst()
+        guard word.applyAssignment(shell: false, path: path, searchPath: &searchPath) else {
+          return nil
+        }
+        prefix.append(words.removeFirst().raw)
       }
     }
     guard let command = words.first, words.dropFirst().first?.staticValue == "acp",
       command.probeRole == .executable,
       words.startIndex == 0 || command.parts.first != .literal("-"),
-      !words.dropFirst(2).contains(where: \.maySelectAgyDataFolder)
+      let executable = command.resolvedExecutable(in: searchPath),
+      acceptsACPArguments(words.dropFirst(2))
     else { return nil }
-    let prefix = Array(simple.words[...words.startIndex])
-    return (simple.assignments + prefix).map(\.raw).joined(separator: " ")
+    prefix.append(executable)
+    return AgyInvocation(
+      prefix: prefix.joined(separator: " "),
+      launch: (prefix + words.dropFirst().map(\.raw)).joined(separator: " "))
+  }
+
+  private static func acceptsACPArguments(_ arguments: ArraySlice<AgentLaunchCommand.WordToken>)
+    -> Bool
+  {
+    var acceptsPath = false
+    for argument in arguments {
+      if !(acceptsPath && argument.isQuotedHomePath), argument.maySelectAgyDataFolder {
+        return false
+      }
+      acceptsPath = argument.staticValue == "--log-file" || argument.staticValue == "--add-dir"
+    }
+    return true
   }
 }
 
@@ -56,12 +81,32 @@ private extension AgentLaunchCommand.WordToken {
       "nice", "nohup", "sudo", "su", "doas", "xargs", "arch", "caffeinate", "timeout",
       "gtimeout", "stdbuf", "script", "sandbox-exec", "setsid", "xcrun", "taskpolicy", "osascript",
       "sh", "bash", "zsh", "dash", "ksh", "csh", "tcsh", "fish",
-      "node", "npx", "uvx", "python", "python3", "ruby", "perl":
+      "node", "npx", "uvx", "bunx", "pnx", "pnpx", "python", "python3", "ruby", "perl":
       return nil
     default:
       let isSystemCommand = Self.systemFolders.contains { path?.starts(with: $0) == true }
       return isSystemCommand ? nil : .executable
     }
+  }
+
+  func resolvedExecutable(in path: String) -> String? {
+    if parts.contains(.literal("/")) {
+      guard !parts.contains(.variable("HOME", quoted: false)) else { return nil }
+      return raw
+    }
+    guard let name = staticValue,
+      path.split(separator: ":", omittingEmptySubsequences: false).allSatisfy({ $0.hasPrefix("/") }
+      ),
+      let found = ShellPATH.executable(named: name, in: path),
+      let resolved = HarnessAdapterPathValidator.canonicalRealPathWithErrno(found).path
+    else { return nil }
+    if probeRole == .environment { return resolved == "/usr/bin/env" ? resolved : nil }
+    return ShellWord.quoted(resolved)
+  }
+
+  var isQuotedHomePath: Bool {
+    parts.first == .variable("HOME", quoted: true) && parts.dropFirst().first == .literal("/")
+      && Self.literalValue(parts.dropFirst()) != nil
   }
 
   private static let systemFolders = [["bin"], ["sbin"], ["usr", "bin"], ["usr", "sbin"]]
@@ -103,23 +148,28 @@ private extension AgentLaunchCommand.WordToken {
     return Self.agyDataFolderOptions.contains(String(option.drop { $0 == "-" }))
   }
 
-  func isProbeAssignment(shell: Bool) -> Bool {
+  func applyAssignment(shell: Bool, path: String, searchPath: inout String) -> Bool {
     guard let equals = parts.firstIndex(of: .literal("=")), equals > 0,
-      parts.first != .literal("-"), hasStableExpansions,
+      parts.first != .literal("-"), hasStableExpansions(shell: shell),
       let key = Self.literalValue(parts[..<equals])
     else { return false }
     if shell, key.hasSuffix("+") { return false }
     guard key == "PATH" else { return true }
     let entries = parts[(equals + 1)...].split(
       separator: .literal(":"), omittingEmptySubsequences: false)
-    return entries.allSatisfy { entry in
-      if entry.count == 1, case .variable("PATH", _)? = entry.first { return true }
-      return entry.first == .literal("/")
-        && entry.allSatisfy {
-          if case .literal = $0 { return true }
+    var directories: [String] = []
+    for entry in entries {
+      if entry.count == 1, case .variable("PATH", _)? = entry.first {
+        directories.append(path)
+      } else {
+        guard entry.first == .literal("/"), let directory = Self.literalValue(entry) else {
           return false
         }
+        directories.append(directory)
+      }
     }
+    searchPath = directories.joined(separator: ":")
+    return true
   }
 
   private static let runtimeVariables: Set<String> = [
@@ -128,12 +178,12 @@ private extension AgentLaunchCommand.WordToken {
     "EPOCHSECONDS", "EPOCHREALTIME", "SRANDOM",
   ]
 
-  private var hasStableExpansions: Bool {
+  private func hasStableExpansions(shell: Bool) -> Bool {
     parts.allSatisfy { part in
       switch part {
       case .literal, .home: true
-      case .variable(let name, _):
-        !name.hasPrefix("BASH_") && !Self.runtimeVariables.contains(name)
+      case .variable(let name, let quoted):
+        (shell || quoted) && !name.hasPrefix("BASH_") && !Self.runtimeVariables.contains(name)
           && JobEnvironmentName(rawValue: name) == nil
       case .dynamic: false
       }

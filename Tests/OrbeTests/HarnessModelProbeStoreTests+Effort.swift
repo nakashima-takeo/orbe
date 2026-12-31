@@ -181,7 +181,9 @@ extension HarnessModelProbeStoreTests {
         HarnessEngineTestSupport.awaitMain { await probe(.agy, .always, id) })
       return response.validated(for: runtime.probeSource(for: .agy, workspaceId: id))
     }
-    let policy = HarnessFallbackFixtures.policy(sources: [.agy: .custom(command: "a acp")])
+    let policy = HarnessFallbackFixtures.policy(sources: [
+      .agy: .custom(command: "a acp", answersModelProbe: true)
+    ])
     let request = HarnessJobLaunchRequest(
       explicitKind: .agy, explicitModel: model, explicitEffort: "max", globalChain: [],
       fallbackKind: .agy, fallbackModel: nil, lastManualModel: nil, policy: policy)

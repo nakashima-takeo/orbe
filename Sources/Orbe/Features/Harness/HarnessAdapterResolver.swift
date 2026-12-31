@@ -68,13 +68,11 @@ struct HarnessAdapterResolver: Sendable {
       updateState = nil
     }
 
-    var resolution = evaluateResolution(
-      kind: kind,
-      customRaw: customRaw,
-      managedLookup: lookup,
-      detectedPath: detectedPath,
-      nodeAvailable: toolchain.node != nil
-    )
+    var resolution =
+      customRaw.map { customResolution(kind: kind, command: $0, path: shellPATH) }
+      ?? evaluateResolution(
+        kind: kind, managedLookup: lookup, detectedPath: detectedPath,
+        nodeAvailable: toolchain.node != nil)
     if resolution == .failed(.adapterNotInstalled(kind)), installingKinds.contains(kind) {
       resolution = .installing
     }
@@ -119,12 +117,13 @@ struct HarnessAdapterResolver: Sendable {
         func shellArguments(_ prefix: String) -> [String] {
           ["-c", "--", prefix + " \"$@\"", "_"]
         }
-        let prefix = kind == .agy ? Self.agySubcommandPrefix(from: normalized) : nil
+        let invocation = kind == .agy ? Self.agyInvocation(normalized, path: path) : nil
         return HarnessAdapterCommand(
-          executable: "/bin/sh", arguments: shellArguments(normalized),
+          executable: "/bin/sh", arguments: shellArguments(invocation?.launch ?? normalized),
           environment: composeEnvironment(for: kind, manifestEnv: [:], shellPATH: path),
-          agyProbe: prefix.map {
-            .init(customAdapterCommand: customCommand, prefix: shellArguments($0))
+          resolvesExecutableByPATH: invocation == nil,
+          agyProbe: invocation.map {
+            .init(customAdapterCommand: customCommand, prefix: shellArguments($0.prefix))
           })
       }
     }
@@ -211,21 +210,24 @@ struct HarnessAdapterResolver: Sendable {
     return env
   }
 
+  private func customResolution(kind: HarnessAgentKind, command: String, path: String)
+    -> HarnessAdapterResolution
+  {
+    switch AgentLaunchCommand.normalizeAndCheckSyntax(command) {
+    case .success(let normalized):
+      let answers = kind != .agy || Self.agyInvocation(normalized, path: path) != nil
+      return .launchable(.custom(command: normalized, answersModelProbe: answers))
+    case .failure(let error):
+      return .failed(.invalidCustomCommand(kind, String(describing: error)))
+    }
+  }
+
   private func evaluateResolution(
     kind: HarnessAgentKind,
-    customRaw: String?,
     managedLookup: HarnessAdapterPersistence.ManagedLookup,
     detectedPath: String?,
     nodeAvailable: Bool
   ) -> HarnessAdapterResolution {
-    if let customRaw {
-      switch AgentLaunchCommand.normalizeAndCheckSyntax(customRaw) {
-      case .success(let normalized):
-        return .launchable(.custom(command: normalized))
-      case .failure(let error):
-        return .failed(.invalidCustomCommand(kind, String(describing: error)))
-      }
-    }
     switch managedLookup {
     case .installed(let verified):
       if case .npx(let npx) = verified.manifest.distribution, npx.runtime == .node, !nodeAvailable {

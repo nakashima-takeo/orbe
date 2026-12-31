@@ -129,9 +129,11 @@ final class HarnessJobLaunchResolverTests: OrbeTestCase {
       in: TestScratch.caseDir, seed: .init(kind: .agy))
     let probe = HarnessJobLaunchResolution.needsModelProbe(kind: .agy, condition: .always)
     XCTAssertEqual(agy(.managed(manifest)), probe)
-    XCTAssertEqual(agy(.custom(command: "~/bin/agy acp --process-per-session")), probe)
     XCTAssertEqual(
-      agy(.custom(command: "agy-next")), launched(.agy, "gemini-3-pro", effort: "max"))
+      agy(.custom(command: "~/bin/agy acp --process-per-session", answersModelProbe: true)), probe)
+    XCTAssertEqual(
+      agy(.custom(command: "agy-next", answersModelProbe: false)),
+      launched(.agy, "gemini-3-pro", effort: "max"))
   }
 
   func testSpecifiedTargetWithUnavailableAdapterFailsBeforeProbe() {

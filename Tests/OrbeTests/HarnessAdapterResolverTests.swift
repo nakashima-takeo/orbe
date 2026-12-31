@@ -192,7 +192,8 @@ final class HarnessAdapterResolverTests: OrbeTestCase {
       for: .claude, settings: EffectiveSettings(layer), installingKinds: [],
       registry: snapshotNewer)
     XCTAssertTrue(status.isAvailable)
-    XCTAssertEqual(status.resolution, .launchable(.custom(command: "my-claude")))
+    XCTAssertEqual(
+      status.resolution, .launchable(.custom(command: "my-claude", answersModelProbe: true)))
     XCTAssertEqual(status.managedState, .installed(manifest))
     XCTAssertEqual(status.detectedPath, claudeBin.path)
     XCTAssertEqual(status.nodeToolchain.node, nodeBin.path)

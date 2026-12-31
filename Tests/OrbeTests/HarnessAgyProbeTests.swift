@@ -7,8 +7,12 @@ import XCTest
 final class HarnessAgyProbeTests: OrbeTestCase {
   private typealias Support = HarnessAdapterTestSupport
 
-  private static let script = #"""
+  static let script = #"""
     #!/bin/sh
+    if [ -z "$PROFILE" ]; then
+      dir=${0%/*}
+      PROFILE=${dir##*/}
+    fi
     if [ -n "$PROBE_LOG" ]; then
       printf '%s %s\n' "$PROFILE" "$*" >> "$PROBE_LOG"
     fi
@@ -77,8 +81,19 @@ final class HarnessAgyProbeTests: OrbeTestCase {
     try check("tilde", path: home.path, custom: "PROFILE=tilde ~/bin/agy 'acp'")
   }
 
+  private func supportsProbe(_ custom: String, path: String) -> Bool {
+    var settings = SettingsLayer()
+    settings[SettingKeys.harnessAdapterCommandAgy] = custom
+    return HarnessAdapterResolver(adaptersFolder: { nil }).inspect(
+      for: .agy, settings: EffectiveSettings(settings), installingKinds: [], path: path
+    ).answersModelProbe
+  }
+
   func testCustomPrefixPreservesShellSyntaxAndReplacesAllACPArguments() throws {
     let resolver = HarnessAdapterResolver(adaptersFolder: { nil })
+    let bin = TestScratch.caseDir
+    for name in ["agy", "my-wrapper"] { try Support.makeExecutable(in: bin, name: name) }
+    let path = "\(bin.path):/usr/bin"
     for prefix in [
       "agy", "/opt/bin/agy", "'/opt/custom bin/agy'", "exec ~/bin/agy",
       #"KEY="a b" exec env PROFILE=work COLOR=1 "$HOME/bin/agy""#,
@@ -87,85 +102,130 @@ final class HarnessAgyProbeTests: OrbeTestCase {
       "exec /usr/bin/./env PROFILE=A agy", "PROFILE='$ORBE_JOB_WORKSPACE' agy",
       #"PROFILE='$1' "${HOME}/bin/agy""#, #"PROFILE="\$(setup)" agy"#,
       "env KEY=value my-wrapper", "'/usr/bin/env' /opt/agy",
-      #""$HOME/bin/agy""#, "$HOME/bin/agy", "${HOME}/bin/agy", "my-wrapper",
+      #""$HOME/bin/agy""#, "my-wrapper",
       "PROFILE='$DIRSTACK' agy", "PROFILE=$MY_PROFILE agy",
       "PROFILE=$ORBE_JOB_OUTPUT_SUFFIX agy",
       #"env PROFILE="{a,b}" agy"#, #"env PROFILE=\{a,b\} agy"#, "PROFILE='{1..3}' agy",
       #"env PROFILE={a\,b} agy"#, "PATH=/bin:${PATH} agy", "/opt/homebrew/bin/agy",
       "/usr/local/bin/agy", "/usr/bin/../local/bin/agy", "exec /usr/bin/env /usr/local/bin/agy",
       "/USR/BIN/ENV PROFILE=A agy", "/Opt/Bin/Agy", #""$HOME/lib/../bin/agy""#,
-      "env PATH=/opt/bin:$PATH agy", "env PROFILE=$HOME/x agy", "PROFILE=~ agy",
+      "PROFILE=~ agy",
     ] {
       let custom = "  \(prefix)  \"acp\" --process-per-session --flag=\"$VALUE\"  "
-      let resolution = resolver.resolveAgyModels(customCommand: custom, path: "/bin")
+      let resolution = resolver.resolveAgyModels(customCommand: custom, path: path)
       guard case .command(let models) = resolution else { return XCTFail(custom) }
-      let launched = try resolver.resolveCommand(for: .agy, customCommand: custom, path: "/bin")
+      let launched = try resolver.resolveCommand(for: .agy, customCommand: custom, path: path)
       let usage = try XCTUnwrap(HarnessAgyUsageCommand(adapterCommand: launched), custom)
       for (probe, arguments) in [(models, ["models"]), (usage.command, ["usage", "--json"])] {
         XCTAssertEqual(probe.executable, "/bin/sh", custom)
-        XCTAssertEqual(probe.arguments, ["-c", "--", prefix + " \"$@\"", "_"] + arguments, custom)
+        XCTAssertEqual(probe.arguments.suffix(arguments.count), arguments[...], custom)
+        XCTAssertEqual(probe.arguments.dropLast(arguments.count).last, "_", custom)
+        XCTAssertTrue(probe.arguments[2].hasSuffix(" \"$@\""), custom)
+        XCTAssertFalse(probe.arguments[2].contains("--process-per-session"), custom)
       }
-      XCTAssertTrue(
-        HarnessFallbackFixtures.status(.agy, source: .custom(command: custom)).answersModelProbe)
+      XCTAssertTrue(supportsProbe(custom, path: path), custom)
+    }
+  }
+
+}
+
+extension HarnessAgyProbeTests {
+  func testAssignmentExpansionAndQuotedACPPaths() throws {
+    let bin = TestScratch.caseDir
+    let path = "\(bin.path):/usr/bin"
+    let home = "/Users/Test User"
+    let resolver = HarnessAdapterResolver(adaptersFolder: { nil }, baseEnvironment: ["HOME": home])
+    try Support.makeExecutable(in: bin, name: "agy", body: Self.script)
+    for prefix in ["PROFILE=$HOME/x", #"env PROFILE="$HOME/x""#, "env PROFILE=$HOME/x"] {
+      let accepted = prefix != "env PROFILE=$HOME/x"
+      for option in [
+        #"--log-file "$HOME/Library/Logs/agy.log""#, #"--log-file="$HOME/Library/Logs/agy.log""#,
+        #"--add-dir "${HOME}/work""#, #"--add-dir="${HOME}/work""#,
+      ] {
+        let custom = "\(prefix) agy acp \(option)"
+        let launched = try resolver.resolveCommand(for: .agy, customCommand: custom, path: path)
+        XCTAssertEqual(HarnessAgyUsageCommand(adapterCommand: launched) != nil, accepted, custom)
+        XCTAssertEqual(supportsProbe(custom, path: path), accepted, custom)
+        XCTAssertEqual(launched.agyModels != .unsupportedCustomCommand, accepted, custom)
+        if accepted {
+          let usage = try XCTUnwrap(HarnessAgyUsageCommand(adapterCommand: launched))
+          let result = try HarnessTestSupport.awaitResult {
+            await HarnessAgyCommand.run(command: usage.command, timeout: 10, stoppers: .init())
+          }
+          guard case .finished(let output) = result else { return XCTFail(custom) }
+          let json = try XCTUnwrap(HarnessJSONValue.parse(line: output.stdout.data))
+          XCTAssertEqual(
+            json["command"]?["data"]?["groups"]?.arrayValue?.first?["name"], .string("\(home)/x"))
+        }
+      }
     }
   }
 
   func testOnlyStableCommandsWithACPAsFirstArgumentCanBeProbed() throws {
     let resolver = HarnessAdapterResolver(adaptersFolder: { nil })
-    for custom in [
-      "wrapper", "node adapter.js acp", "agy --mode acp", "agy $MODE", "agy acp | filter",
-      "uvx acp", "/opt/homebrew/bin/uvx acp",
-      "setup && agy acp", "agy acp >file", "if acp", "'' acp", "exec", "exec acp",
-      "exec -a acp", "exec '-l' acp", "exec exec acp", "exec KEY=x acp", "exec if acp",
-      "env acp", "env -i acp", "env KEY=x -$FLAG acp", "/usr/bin/env env acp",
-      "exec /usr/bin/env KEY=value /usr/bin/env acp",
-      "'exec' acp", "env 'PROFILE=A' acp", "command acp", "'command' acp",
-      #""$1" acp"#, "$@ acp", #""${1:-agy}" acp"#, "PROFILE=$* agy acp",
-      #"env "PROFILE=${@}" agy acp"#, "PROFILE=$# agy acp", #"env PROFILE="$1" agy acp"#,
-      #"PROFILE="$(setup && select-profile)" agy acp"#, "env KEY=`setup` agy acp",
-      "$(select-command) acp", #""${PROFILE:-$(setup)}" acp"#, "PROFILE=$((1+2)) agy acp",
-      "ag* acp", "$COMMAND acp",
-      "PROFILE=$RANDOM agy acp", #"env "PROFILE=$PPID" agy acp"#,
-      "./bin/agy acp", "bin/agy acp", "exec '../bin/agy' acp", #""$PWD/bin/agy" acp"#,
-      #"env "PROFILE=${PWD}" agy acp"#, "PATH=.:$PATH agy acp", "PATH=./bin:$PATH agy acp",
-      "PATH=:/bin agy acp", "PATH=/bin: agy acp", "PATH=/bin::/opt agy acp", "PATH= agy acp",
-      "/usr/bin/./env acp", "/usr//bin/env acp", "exec '/usr/bin/../bin/env' acp",
-      "'eval' acp", #"e"val" acp"#, "'source' acp", "command . acp", "builtin acp", "trap acp",
-      "/usr/bin/time acp", "/usr/bin/nice acp", #""/usr/bin/env${SUFFIX}" acp"#,
-      "/bin/sh acp", "'sudo' acp", "exec /bin/exec acp", "/usr/bin/command acp",
-      #""$HOME/bin/$PROGRAM" acp"#, "env {KEY,PATH}=./bin:/usr/bin agy acp",
-      "env KEY={a..z} agy acp", "env KEY={a,{b,c}} agy acp", "/opt/{a,b}/agy acp",
-      "PROFILE=$DIRSTACK agy acp", "PROFILE=$BASH_EXECUTION_STRING agy acp",
-      "PROFILE=$BASH agy acp", "PROFILE=$LINENO agy acp", "PROFILE=$ORBE_JOB_OUTPUT agy acp",
-      "PROFILE+=A acp", "PATH+=:./bin agy acp",
-      "PATH=/opt/$EXTRA_PATH:$PATH agy acp", #"env "PATH=/opt/${EXTRA_PATH}" agy acp"#,
-      "PATH=/opt/$PATH agy acp", "PATH=$HOME/bin agy acp",
-      #""$HOME/bin/$ORBE_JOB_WORKSPACE/agy" acp"#, #""/opt/${ORBE_JOB_ARTIFACTS}/agy" acp"#,
-      "PROFILE=$ORBE_JOB_ARTIFACTS agy acp", #"env "PROFILE=${ORBE_JOB_WORKSPACE}" agy acp"#,
-      "env 'PATH=/bin:bin' agy acp", "PATH=$PWD/bin agy acp", "'~/bin/agy' acp",
-      "taskpolicy acp", "'osascript' acp", "/usr/sbin/taskpolicy acp", "/usr/bin/osascript acp",
-      "/bin/ls acp", "/sbin/mount acp", "exec '/usr/bin/open' acp", "/opt/homebrew/bin/env acp",
-      "/usr/bin/env KEY=value /usr/sbin/taskpolicy acp", "//usr/sbin/screencapture acp",
-      "/usr/local/../bin/open acp", "/opt/./../usr/sbin/screencapture acp",
-      "/USR/BIN/OSASCRIPT acp", "OsaScript acp", "/Usr/Local/../Bin/Open acp", "EXEC agy acp",
-      #""/usr/bin/${UNSET_DIR}/open" acp"#, #""/opt/${UNSET_DIR}/agy" acp"#,
-      #""$HOME/${UNSET_DIR}/agy" acp"#, #""$HOME/../../usr/bin/open" acp"#,
-      "agy acp --gemini-dir /x", #"agy acp --gemini-dir="$HOME/x""#,
-      "agy acp --process-per-session --app-data-dir x", "agy acp --gemini_dir=/x",
-      #"agy acp "--${AGY_DIR_OPTION:-gemini-dir}=/tmp/work""#,
-      #"agy acp "--$OPTION=/tmp/work""#, #"agy acp "$OPTION""#,
-      "agy acp --flag=$VALUE", "agy acp prefix$ARGS", "agy acp --flag=$(options)",
-    ] {
-      XCTAssertEqual(
-        resolver.resolveAgyModels(customCommand: custom, path: "/bin"), .unsupportedCustomCommand,
-        custom)
-      let launched = try resolver.resolveCommand(for: .agy, customCommand: custom, path: "/bin")
+    let bin = TestScratch.caseDir
+    for name in ["agy", "uvx", "bunx", "pnx", "pnpx"] {
+      try Support.makeExecutable(in: bin, name: name)
+    }
+    let path = "\(bin.path):/usr/bin"
+    for custom in Self.unsupportedCommands {
+      let resolution = resolver.resolveAgyModels(customCommand: custom, path: path)
+      XCTAssertEqual(resolution, .unsupportedCustomCommand, custom)
+      let launched = try resolver.resolveCommand(for: .agy, customCommand: custom, path: path)
       XCTAssertNil(HarnessAgyUsageCommand(adapterCommand: launched), custom)
-      XCTAssertFalse(
-        HarnessFallbackFixtures.status(.agy, source: .custom(command: custom)).answersModelProbe,
-        custom)
+      XCTAssertFalse(supportsProbe(custom, path: path), custom)
     }
   }
+
+  private static let unsupportedCommands = [
+    "wrapper", "node adapter.js acp", "agy --mode acp", "agy $MODE", "agy acp | filter",
+    "bunx acp", "pnx acp", "pnpx acp",
+    "/opt/bin/bunx acp", "/opt/bin/pnx acp", "/opt/bin/pnpx acp",
+    "uvx acp", "/opt/homebrew/bin/uvx acp",
+    "setup && agy acp", "agy acp >file", "if acp", "'' acp", "exec", "exec acp",
+    "exec -a acp", "exec '-l' acp", "exec exec acp", "exec KEY=x acp", "exec if acp",
+    "env PATH=/opt/bin:$PATH agy acp", "env PROFILE=$MY_PROFILE agy acp",
+    "env acp", "env -i acp", "env KEY=x -$FLAG acp", "/usr/bin/env env acp",
+    "exec /usr/bin/env KEY=value /usr/bin/env acp",
+    "'exec' acp", "env 'PROFILE=A' acp", "command acp", "'command' acp",
+    #""$1" acp"#, "$@ acp", #""${1:-agy}" acp"#, "PROFILE=$* agy acp",
+    #"env "PROFILE=${@}" agy acp"#, "PROFILE=$# agy acp", #"env PROFILE="$1" agy acp"#,
+    #"PROFILE="$(setup && select-profile)" agy acp"#, "env KEY=`setup` agy acp",
+    "$(select-command) acp", #""${PROFILE:-$(setup)}" acp"#, "PROFILE=$((1+2)) agy acp",
+    "ag* acp", "$COMMAND acp",
+    "PROFILE=$RANDOM agy acp", #"env "PROFILE=$PPID" agy acp"#,
+    "./bin/agy acp", "bin/agy acp", "exec '../bin/agy' acp", #""$PWD/bin/agy" acp"#,
+    #"env "PROFILE=${PWD}" agy acp"#, "PATH=.:$PATH agy acp", "PATH=./bin:$PATH agy acp",
+    "PATH=:/bin agy acp", "PATH=/bin: agy acp", "PATH=/bin::/opt agy acp", "PATH= agy acp",
+    "/usr/bin/./env acp", "/usr//bin/env acp", "exec '/usr/bin/../bin/env' acp",
+    "'eval' acp", #"e"val" acp"#, "'source' acp", "command . acp", "builtin acp", "trap acp",
+    "/usr/bin/time acp", "/usr/bin/nice acp", #""/usr/bin/env${SUFFIX}" acp"#,
+    "/bin/sh acp", "'sudo' acp", "exec /bin/exec acp", "/usr/bin/command acp",
+    #""$HOME/bin/$PROGRAM" acp"#, "env {KEY,PATH}=./bin:/usr/bin agy acp",
+    "env KEY={a..z} agy acp", "env KEY={a,{b,c}} agy acp", "/opt/{a,b}/agy acp",
+    "PROFILE=$DIRSTACK agy acp", "PROFILE=$BASH_EXECUTION_STRING agy acp",
+    "PROFILE=$BASH agy acp", "PROFILE=$LINENO agy acp", "PROFILE=$ORBE_JOB_OUTPUT agy acp",
+    "PROFILE+=A acp", "PATH+=:./bin agy acp",
+    "PATH=/opt/$EXTRA_PATH:$PATH agy acp", #"env "PATH=/opt/${EXTRA_PATH}" agy acp"#,
+    "PATH=/opt/$PATH agy acp", "PATH=$HOME/bin agy acp",
+    #""$HOME/bin/$ORBE_JOB_WORKSPACE/agy" acp"#, #""/opt/${ORBE_JOB_ARTIFACTS}/agy" acp"#,
+    "PROFILE=$ORBE_JOB_ARTIFACTS agy acp", #"env "PROFILE=${ORBE_JOB_WORKSPACE}" agy acp"#,
+    "env 'PATH=/bin:bin' agy acp", "PATH=$PWD/bin agy acp", "'~/bin/agy' acp",
+    "taskpolicy acp", "'osascript' acp", "/usr/sbin/taskpolicy acp", "/usr/bin/osascript acp",
+    "/bin/ls acp", "/sbin/mount acp", "exec '/usr/bin/open' acp", "/opt/homebrew/bin/env acp",
+    "/usr/bin/env KEY=value /usr/sbin/taskpolicy acp", "//usr/sbin/screencapture acp",
+    "/usr/local/../bin/open acp", "/opt/./../usr/sbin/screencapture acp",
+    "/USR/BIN/OSASCRIPT acp", "OsaScript acp", "/Usr/Local/../Bin/Open acp", "EXEC agy acp",
+    #""/usr/bin/${UNSET_DIR}/open" acp"#, #""/opt/${UNSET_DIR}/agy" acp"#,
+    #""$HOME/${UNSET_DIR}/agy" acp"#, #""$HOME/../../usr/bin/open" acp"#,
+    "agy acp --gemini-dir /x", #"agy acp --gemini-dir="$HOME/x""#,
+    "agy acp --process-per-session --app-data-dir x", "agy acp --gemini_dir=/x",
+    #"agy acp "--${AGY_DIR_OPTION:-gemini-dir}=/tmp/work""#,
+    #"agy acp "--$OPTION=/tmp/work""#, #"agy acp "$OPTION""#,
+    #"agy acp --log-file "$OPTION""#, "agy acp --add-dir $HOME/work",
+    #"agy acp --add-dir "$HOME/work" --gemini-dir "$HOME/profile""#,
+    "agy acp --flag=$VALUE", "agy acp prefix$ARGS", "agy acp --flag=$(options)",
+  ]
 
   func testUnsupportedCommandsAndSyntaxErrorsDoNotSelectAnInstalledAdapter() throws {
     let root = TestScratch.caseDir

@@ -223,7 +223,9 @@ extension HarnessListModelsRuntimeTests {
   private func resolveLaunches(
     options: HarnessModelCatalogResolvedOptions, result: HarnessModelProbeResult, effort: String?
   ) -> (HarnessAgentLaunchResolution, HarnessJobLaunchResolution) {
-    let policy = HarnessFallbackFixtures.policy(sources: [.agy: .custom(command: "a acp")])
+    let policy = HarnessFallbackFixtures.policy(sources: [
+      .agy: .custom(command: "a acp", answersModelProbe: true)
+    ])
     let agent = HarnessFallbackResolver.resolveAgentLaunch(
       .init(
         explicitKind: .agy, explicitModel: "gemini-x", explicitEffort: effort, globalChain: [],

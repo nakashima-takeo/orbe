@@ -29,7 +29,7 @@ extension HarnessAgyProbeTests {
       }
       for (earlier, later) in zip(commands[0], commands[1]) {
         XCTAssertNotEqual(earlier, later, line: line)
-        XCTAssertEqual(earlier.hasSameTarget(as: later), custom == nil, line: line)
+        XCTAssertTrue(earlier.hasSameTarget(as: later), line: line)
         XCTAssertEqual(
           earlier.environment?["AGY_CLI_DISABLE_AUTO_UPDATE"], isManaged ? "true" : nil, line: line)
       }
@@ -51,7 +51,7 @@ extension HarnessAgyProbeTests {
   }
 
   @MainActor
-  func testConfirmedQuotaIsUsedAfterAPATHChangeOnlyForResolvedExecutables() throws {
+  func testConfirmedQuotaIsUsedWhenPATHResolvesToTheSameExecutable() throws {
     let bin = TestScratch.caseDir.appendingPathComponent("bin")
     try HarnessAdapterTestSupport.makeExecutable(in: bin, name: "agy")
     let resolver = HarnessAdapterResolver(adaptersFolder: { nil })
@@ -74,7 +74,86 @@ extension HarnessAgyProbeTests {
 
       path.set("\(bin.path):/b")
       XCTAssertEqual(
-        store.launchQuotas(agyCommand: custom)[.agy]?.pools, custom == nil ? [limit] : nil)
+        store.launchQuotas(agyCommand: custom)[.agy]?.pools, [limit])
+    }
+  }
+
+  @MainActor
+  func testCustomSearchPinsTheConversationModelsAndWarningToTheOriginalExecutable() throws {
+    let root = TestScratch.caseDir.appendingPathComponent("work 'dir")
+    let first = root.appendingPathComponent("first")
+    let second = root.appendingPathComponent("second")
+    let log = root.appendingPathComponent("calls")
+    let path = "\(first.path):\(second.path)"
+    let resolver = HarnessAdapterResolver(
+      adaptersFolder: { nil }, baseEnvironment: ["PROBE_LOG": log.path])
+    let custom = "agy acp"
+    let connected = try HarnessAdapterTestSupport.makeExecutable(
+      in: second, name: "agy", body: Self.script)
+    let adapter = try resolver.resolveCommand(for: .agy, customCommand: custom, path: path)
+    let usage = try XCTUnwrap(HarnessAgyUsageCommand(adapterCommand: adapter))
+    let provider = HarnessStandaloneUsageProvider(
+      adapterResolver: resolver, pathProvider: { path }, timeout: 10)
+    let store = HarnessUsageStore(provider: provider)
+    store.agyAdapterCommandProvider = {
+      try? resolver.resolveCommand(for: .agy, customCommand: $0, path: path)
+    }
+    let workspace = UUID()
+    func verify() throws -> HarnessAgyExhaustionVerification {
+      try HarnessEngineTestSupport.awaitMain {
+        await store.verifyAgyQuotaExhaustion(forModel: nil, workspaceId: workspace, usage: usage)
+      }
+    }
+    let preferred = try HarnessAdapterTestSupport.makeExecutable(
+      in: first, name: "agy", body: Self.script)
+    let current = try resolver.resolveCommand(for: .agy, customCommand: custom, path: path)
+    XCTAssertFalse(current.hasSameTarget(as: adapter))
+    try run(adapter)
+    try run(try XCTUnwrap(adapter.agySubcommand(["models"])))
+    try run(try XCTUnwrap(current.agySubcommand(["models"])))
+    let refresh = store.refresh(kinds: [.agy], customAdapterCommands: [.agy: custom])
+    HarnessEngineTestSupport.awaitMainVoid { await refresh.value }
+    XCTAssertEqual(try verify(), .notExhausted)
+    XCTAssertEqual(store.launchQuotas(agyCommand: custom)[.agy]?.pools.map(\.id), ["first"])
+    try FileManager.default.removeItem(at: connected)
+    XCTAssertEqual(try verify(), .inconclusive)
+    XCTAssertEqual(store.launchQuotas(agyCommand: custom)[.agy]?.pools.map(\.id), ["first"])
+    XCTAssertEqual(
+      try String(contentsOf: log, encoding: .utf8),
+      "second acp\nsecond models\nfirst models\nfirst usage --json\nsecond usage --json\n")
+    try FileManager.default.removeItem(at: preferred)
+    XCTAssertEqual(
+      resolver.resolveAgyModels(customCommand: custom, path: path), .unsupportedCustomCommand)
+    XCTAssertNil(store.launchQuotas(agyCommand: custom)[.agy])
+  }
+
+  private func run(_ command: HarnessAdapterCommand) throws {
+    _ = try HarnessTestSupport.awaitResult {
+      await HarnessAgyCommand.run(command: command, timeout: 10, stoppers: .init())
+    }
+  }
+
+  func testPathAssignmentsSelectTheExecutableBeforeLaunch() throws {
+    let root = TestScratch.caseDir
+    let first = root.appendingPathComponent("first")
+    let second = root.appendingPathComponent("second")
+    let log = root.appendingPathComponent("calls")
+    let resolver = HarnessAdapterResolver(
+      adaptersFolder: { nil }, baseEnvironment: ["PROBE_LOG": log.path])
+    for directory in [first, second] {
+      try HarnessAdapterTestSupport.makeExecutable(in: directory, name: "agy", body: Self.script)
+    }
+    for prefix in [
+      "PATH='\(second.path)':$PATH", "env PATH=\"\(second.path):$PATH\"",
+      "PATH='\(first.path)' /usr/bin/env PATH='\(second.path)'",
+    ] {
+      try Data().write(to: log)
+      let commands = try resolveConversationAndProbes(
+        resolver, custom: "\(prefix) agy acp", path: "\(first.path):/usr/bin")
+      for command in commands { try run(command) }
+      XCTAssertEqual(
+        try String(contentsOf: log, encoding: .utf8),
+        "second acp\nsecond usage --json\nsecond models\n")
     }
   }
 }

@@ -279,7 +279,7 @@ enum HarnessManagedAdapterState: Equatable, Sendable {
 }
 
 enum HarnessAdapterSource: Equatable, Sendable {
-  case custom(command: String)
+  case custom(command: String, answersModelProbe: Bool)
   case managed(HarnessManagedAdapterManifest)
   case shellPATH(executable: String, arguments: [String])
 }
