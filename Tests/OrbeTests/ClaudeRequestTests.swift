@@ -48,6 +48,10 @@ final class ClaudeRequestTests: OrbeTestCase {
     var materials: [Content.Material] = []
   }
 
+  private static func command(_ text: String) -> Content.Material {
+    Content.Material(kind: "command", text: text, truncated: false)
+  }
+
   private static func text(_ text: String) -> Content.Material {
     Content.Material(kind: "text", text: text, truncated: false)
   }
@@ -61,27 +65,49 @@ final class ClaudeRequestTests: OrbeTestCase {
       ], truncated: false)
   }
 
-  private static let command = "swift test \\\n  --filter A"
+  private static let script = "swift test \\\n  --filter A"
+  private static let edit: JSON = [
+    "file_path": "/a.swift", "old_string": "a\nb\n", "new_string": "a\nc\n",
+  ]
   private static let cases = [
     Case(
-      toolName: "Bash", toolInput: ["command": command, "description": "テストを実行する"],
-      subject: command, heading: #"swift test \"#, title: #"swift test \"#,
-      materials: [
-        Content.Material(kind: "command", text: command, truncated: false), text("テストを実行する"),
-      ]),
+      toolName: "Bash", toolInput: ["command": script, "description": "テストを実行する"],
+      subject: script, heading: #"swift test \"#, title: #"swift test \"#,
+      materials: [command(script), text("テストを実行する")]),
     Case(
-      toolName: "Edit",
-      toolInput: ["file_path": "/a.swift", "old_string": "a\nb\n", "new_string": "a\nc\n"],
+      toolName: "Bash",
+      toolInput: ["command": "ls", "description": "一覧", "dangerouslyDisableSandbox": true],
+      subject: "ls", heading: "ls", title: "ls",
+      materials: [command("ls"), text("dangerouslyDisableSandbox: true"), text("一覧")]),
+    Case(
+      toolName: "Monitor", toolInput: ["command": "tail -f a.log", "description": "記録を見る"],
+      subject: "tail -f a.log", heading: "tail -f a.log", title: "Monitor tail -f a.log",
+      materials: [command("tail -f a.log"), text("記録を見る")]),
+    Case(
+      toolName: "Read", toolInput: ["file_path": "/a.swift"], subject: "/a.swift",
+      heading: "/a.swift", title: "Read /a.swift"),
+    Case(
+      toolName: "Edit", toolInput: edit.merging(["replace_all": false]) { $1 },
       subject: "/a.swift", heading: "/a.swift", title: "Edit /a.swift",
       materials: [diff("/a.swift", "b", "c")]),
+    Case(
+      toolName: "Edit", toolInput: edit.merging(["replace_all": true]) { $1 },
+      subject: "/a.swift", heading: "/a.swift", title: "Edit /a.swift",
+      materials: [text("replace_all: true"), diff("/a.swift", "b", "c")]),
     Case(
       toolName: "Write", toolInput: ["file_path": "/a.txt", "content": "a\nnew\n"],
       subject: "/a.txt", heading: "/a.txt", title: "Write /a.txt",
       materials: [diff("/a.txt", "old", "new")]),
     Case(
-      toolName: "NotebookEdit", toolInput: ["notebook_path": "/a.ipynb", "new_source": "x = 1"],
+      toolName: "NotebookEdit",
+      toolInput: ["notebook_path": "/a.ipynb", "new_source": "x = 1", "edit_mode": "replace"],
       subject: "/a.ipynb", heading: "/a.ipynb", title: "NotebookEdit /a.ipynb",
       materials: [text("x = 1")]),
+    Case(
+      toolName: "NotebookEdit",
+      toolInput: ["notebook_path": "/a.ipynb", "new_source": "", "edit_mode": "delete"],
+      subject: "/a.ipynb", heading: "/a.ipynb", title: "NotebookEdit /a.ipynb",
+      materials: [text("edit_mode: delete")]),
     Case(
       toolName: "WebFetch", toolInput: ["url": "https://example.com", "prompt": "要約"],
       subject: "https://example.com", heading: "https://example.com",
@@ -110,6 +136,17 @@ final class ClaudeRequestTests: OrbeTestCase {
     }
     let unread = try Self.request("Write", ["file_path": "/a.txt", "content": "new"])
     XCTAssertEqual(unread.materials.items, [], "今の中身を読めなければ、パスだけ")
+  }
+
+  func testANewFileIsShownWithoutARemovedLine() throws {
+    let hook = try Self.request(
+      "Write", ["file_path": "/a.txt", "content": "a\nb"], currentText: "")
+    XCTAssertEqual(
+      try content(Self.open("Write", subject: "/a.txt", hook)).materials?.first,
+      Content.Material(
+        diffOf: "/a.txt", added: 2, removed: 0,
+        rows: [Content.Row(kind: "added", text: "a"), Content.Row(kind: "added", text: "b")],
+        truncated: false))
   }
 
   func testHiddenCharactersInAPermissionTitleAreShownNotRemoved() throws {

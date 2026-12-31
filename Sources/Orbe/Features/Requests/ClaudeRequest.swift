@@ -20,8 +20,8 @@ extension AgentRequestReport.Request {
   var headingText: String {
     let text: String? =
       switch toolName {
-      case "AskUserQuestion", "Edit", "Write", "NotebookEdit", "WebFetch": subject
-      case "Bash": subject?.firstFilledLine
+      case "AskUserQuestion", "Read", "Edit", "Write", "NotebookEdit", "WebFetch": subject
+      case "Bash", "Monitor": subject?.firstFilledLine
       case "ExitPlanMode":
         subject?.firstFilledLine.map { String($0.drop { $0 == "#" }) }
       default: nil
@@ -75,9 +75,11 @@ extension ClaudeRequest {
     case .permission:
       content = .permission(ClaudePermissionUpdates(input["permission_suggestions"]))
       materials = HarnessPermissionMaterials(
-        command: toolName == "Bash" ? toolInput["command"]?.stringValue : nil,
-        content: [Self.material(of: toolName, toolInput, currentText: currentText)]
-          .compactMap(\.self),
+        command: ["Bash", "Monitor"].contains(toolName) ? toolInput["command"]?.stringValue : nil,
+        content: [
+          Self.option(of: toolName, toolInput),
+          Self.material(of: toolName, toolInput, currentText: currentText),
+        ].compactMap(\.self),
         rawInput: .object(toolInput))
     }
   }
@@ -90,12 +92,28 @@ extension ClaudeRequest {
     return questions.count == items.count ? questions : nil
   }
 
+  // 題名・コマンド・差分に表れない指定。
+  private static func option(
+    of toolName: String, _ toolInput: [String: HarnessJSONValue]
+  ) -> HarnessACPToolContent? {
+    switch toolName {
+    case "Bash" where toolInput["dangerouslyDisableSandbox"]?.boolValue == true:
+      return .text("dangerouslyDisableSandbox: true")
+    case "Edit" where toolInput["replace_all"]?.boolValue == true:
+      return .text("replace_all: true")
+    case "NotebookEdit":
+      guard let mode = toolInput["edit_mode"]?.stringValue, mode != "replace" else { return nil }
+      return .text("edit_mode: \(mode)")
+    default: return nil
+    }
+  }
+
   private static func material(
     of toolName: String, _ toolInput: [String: HarnessJSONValue], currentText: String?
   ) -> HarnessACPToolContent? {
     func text(_ key: String) -> String? { toolInput[key]?.stringValue }
     switch toolName {
-    case "Bash": return text("description").map(HarnessACPToolContent.text)
+    case "Bash", "Monitor": return text("description").map(HarnessACPToolContent.text)
     case "NotebookEdit": return text("new_source").map(HarnessACPToolContent.text)
     case "Edit":
       guard let path = text("file_path"), let old = text("old_string"),
@@ -106,7 +124,7 @@ extension ClaudeRequest {
       guard let path = text("file_path"), let currentText, let new = text("content") else {
         return nil
       }
-      return .diff(path: path, oldText: currentText, newText: new)
+      return .diff(path: path, oldText: currentText.isEmpty ? nil : currentText, newText: new)
     default: return nil
     }
   }
