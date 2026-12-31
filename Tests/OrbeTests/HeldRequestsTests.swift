@@ -177,7 +177,7 @@ final class HeldRequestsTests: OrbeTestCase {
       "文言が一致するもの", held + [.show, Self.asks("pwd")],
       leaves: [Self.one: .appearing, Self.two: .shown])
     play(
-      "見分けられなければ、先に出たもの", held + [.show, .notice(.blocked, "permission prompt")],
+      "見分けられなければ、先に始まったもの", held + [.show, .notice(.blocked, "permission prompt")],
       leaves: [Self.one: .shown, Self.two: .appearing])
     play(
       "別の確認の文言", held + [.show, Self.asks("date")], leaves: appearing)
@@ -188,6 +188,10 @@ final class HeldRequestsTests: OrbeTestCase {
     play(
       "画面に出た後は、どの通知でも終わる",
       [Self.subagent(Self.one, "ls"), .show, Self.asks("ls"), .notice(.idle)], leaves: [:])
+    play(
+      "画面に出た後も、主会話の hook の報告では終わらない",
+      [Self.subagent(Self.one, "ls"), .show, Self.asks("ls"), .hook("done")],
+      leaves: [Self.one: .shown])
   }
 
   func testARequestBehindTheOneOnTheScreenAppearsNext() {
@@ -211,6 +215,12 @@ final class HeldRequestsTests: OrbeTestCase {
     play(
       "前の確認に答えて、文言が替わった", foreground + [.notice(.blocked, "approve mcp__db__query")],
       leaves: [Self.two: .shown])
+    play(
+      "同じコマンドを求める主会話の確認に答えた",
+      [
+        Self.asks("ls"), .raise(.raised(Self.main, subject: "ls")),
+        Self.subagent(Self.one, "ls"), Self.asks("pwd"),
+      ], leaves: [Self.one: .held])
   }
 
   func testTheTabWaitsOnceFromTheStartUntilTheAnswer() throws {
