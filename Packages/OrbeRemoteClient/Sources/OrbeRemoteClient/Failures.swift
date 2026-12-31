@@ -1,8 +1,17 @@
+import OrbeRemoteWire
+
 public enum UnreachableReason: Error, Equatable, Sendable {
   case noTailnet
   case noResponse
   case notRegistered
   case orbeOutdated
+
+  var persists: Bool {
+    switch self {
+    case .noTailnet, .noResponse: false
+    case .notRegistered, .orbeOutdated: true
+    }
+  }
 }
 
 public enum RequestFailure: Error, Equatable, Sendable {
@@ -12,6 +21,16 @@ public enum RequestFailure: Error, Equatable, Sendable {
   case refused(code: Int, message: String)
   case unreadableReply
   case cancelled
+
+  init(_ failure: MacConnection.CallFailure) {
+    switch failure {
+    case .refused(-32004, _): self = .notFound
+    case .refused(-32000, let message): self = .unavailable(message: message)
+    case .refused(let code, let message): self = .refused(code: code, message: message)
+    case .unreadable: self = .unreadableReply
+    case .lost: self = .unreachable(.noResponse, wasSent: true)
+    }
+  }
 }
 
 public enum RegistrationFailure: Error, Equatable, Sendable {
@@ -21,4 +40,14 @@ public enum RegistrationFailure: Error, Equatable, Sendable {
   case used
   case notSaved
   case refused(code: Int, message: String)
+
+  init(_ failure: MacConnection.CallFailure, hasExpired: Bool) {
+    switch failure {
+    case .refused(RemoteErrorCode.registrationExpired.rawValue, _): self = .expired
+    case .refused(RemoteErrorCode.registrationUsed.rawValue, _): self = .used
+    case .refused(-32000, _): self = .notSaved
+    case .refused(let code, let message): self = .refused(code: code, message: message)
+    case .unreadable, .lost: self = hasExpired ? .expired : .noResponse
+    }
+  }
 }
