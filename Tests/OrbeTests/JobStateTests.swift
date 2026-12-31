@@ -16,12 +16,12 @@ final class JobStateTests: OrbeTestCase {
 
   private func state(
     isEnabled: Bool = true, wait: ConversationWait? = nil,
-    problems: [EventTriggerState.DatedProblem] = [], runningSince: Date? = nil,
-    failedAt: Date? = nil
+    problems: [EventTriggerState.DatedProblem] = [], heldSince: Date? = nil,
+    runningSince: Date? = nil, failedAt: Date? = nil
   ) -> JobState {
     JobState(
-      isEnabled: isEnabled, wait: wait, problems: problems, runningSince: runningSince,
-      failedAt: failedAt)
+      isEnabled: isEnabled, wait: wait, problems: problems, heldSince: heldSince,
+      runningSince: runningSince, failedAt: failedAt)
   }
 
   func testTheFirstApplicableStateIsShown() {
@@ -38,19 +38,23 @@ final class JobStateTests: OrbeTestCase {
       EventTriggerState(stop: .init(at: base - 10, reason: "stopped")),
     ]
     let problems = triggers.flatMap(\.datedProblems)
-    let (running, failed) = (base - 5, base - 3)
+    let (held, running, failed) = (base - 4, base - 5, base - 3)
     XCTAssertEqual(
-      state(wait: Self.wait, problems: problems, runningSince: running, failedAt: failed),
+      state(
+        wait: Self.wait, problems: problems, heldSince: held, runningSince: running,
+        failedAt: failed),
       .waiting(Self.wait))
     XCTAssertEqual(
-      state(problems: problems, runningSince: running, failedAt: failed),
+      state(problems: problems, heldSince: held, runningSince: running, failedAt: failed),
       .problem(.stopped, since: base - 10))
     XCTAssertEqual(
       state(problems: problems.filter { $0.problem != .stopped }, runningSince: running),
       .problem(.check, since: base - 25))
     XCTAssertEqual(
-      state(problems: problems.filter { $0.problem == condition }, runningSince: running),
+      state(problems: problems.filter { $0.problem == condition }, heldSince: held),
       .problem(condition, since: base - 30))
+    XCTAssertEqual(
+      state(heldSince: held, runningSince: running, failedAt: failed), .held(since: held))
     XCTAssertEqual(state(runningSince: running, failedAt: failed), .running(since: running))
     XCTAssertEqual(state(failedAt: failed), .failed(at: failed))
     XCTAssertEqual(state(), .idle)
@@ -59,6 +63,7 @@ final class JobStateTests: OrbeTestCase {
   func testADisabledJobShowsOnlyWhatIsStillGoingOn() {
     let (running, failed) = (Self.base - 5, Self.base - 3)
     XCTAssertEqual(state(isEnabled: false, wait: Self.wait), .waiting(Self.wait))
+    XCTAssertEqual(state(isEnabled: false, heldSince: running), .held(since: running))
     XCTAssertEqual(
       state(isEnabled: false, runningSince: running, failedAt: failed), .running(since: running))
     XCTAssertEqual(state(isEnabled: false, failedAt: failed), .disabled)
@@ -70,6 +75,7 @@ final class JobStateTests: OrbeTestCase {
     let cases: [([JobState], JobSummary?)] = [
       ([], nil), ([.disabled], .disabled), ([.disabled, .idle], .idle),
       ([.idle, running], .running), ([.idle, .waiting(Self.wait)], .running),
+      ([.idle, .held(since: Self.base)], .running),
       ([.waiting(Self.wait), running, failed], .failed), ([.idle, problem], .failed),
     ]
     for (states, expected) in cases { XCTAssertEqual(JobSummary(states), expected, "\(states)") }
@@ -89,6 +95,7 @@ final class JobStateTests: OrbeTestCase {
       job("z", .waiting(Self.wait)), job("a", .waiting(older)),
       job("z", .failed(at: base)), job("m", .problem(.stopped, since: base - 10)),
       job("a", .failed(at: base - 20)),
+      job("z", .held(since: base - 80)), job("a", .held(since: base - 90)),
       job("z", .running(since: base)), job("a", .running(since: base - 60)),
       job("z", .idle, next: base + 60, last: base - 90),
       job("a", .idle, next: base + 120, last: base - 90),

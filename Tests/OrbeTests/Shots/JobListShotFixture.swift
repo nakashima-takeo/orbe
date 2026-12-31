@@ -62,6 +62,7 @@ struct JobListShotFixture {
         "PR の自動ラベル付け", "api-gateway",
         .problem(.condition(reason: ""), since: ago(minutes: 40))),
       job("ステージングへの反映", "api-gateway", .failed(at: ago(hours: 2))),
+      job("本番への反映", "api-gateway", .held(since: ago(minutes: 25))),
       running, planned, ran, job("月初の利用料まとめ", "Home", .idle), disabled,
     ]
   }

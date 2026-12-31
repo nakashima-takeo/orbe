@@ -36,17 +36,21 @@ extension JobRunner {
     let waits = Dictionary(conversationWaits.map { ($0.job, $0) }) { longest, _ in longest }
     let problems = Dictionary(grouping: eventTriggers.values, by: \.address.job)
       .mapValues { $0.flatMap(\.state.datedProblems) }
-    let running = Dictionary(
-      runningSince.compactMap { id, since in
-        savedRuns[id].flatMap { $0.caller == nil ? ($0.job, since) : nil }
-      }, uniquingKeysWith: min)
+    let (held, running) = (earliest(heldSince), earliest(runningSince))
     return try store.jobStates().filter { hasWorkspace($0.key.workspace) }.map { stored in
       let state = JobState(
         isEnabled: stored.isEnabled, wait: waits[stored.key],
-        problems: problems[stored.key] ?? [], runningSince: running[stored.key],
-        failedAt: stored.failedAt)
+        problems: problems[stored.key] ?? [], heldSince: held[stored.key],
+        runningSince: running[stored.key], failedAt: stored.failedAt)
       return (stored, state)
     }
+  }
+
+  private func earliest(_ times: [UUID: Date]) -> [JobKey: Date] {
+    let ownTimes = times.compactMap { id, time in
+      savedRuns[id].flatMap { $0.caller == nil ? ($0.job, time) : nil }
+    }
+    return Dictionary(ownTimes, uniquingKeysWith: min)
   }
 
   private func nextStarts(of jobs: [JobKey]) throws -> [JobKey: Date] {

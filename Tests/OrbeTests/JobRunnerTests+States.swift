@@ -76,6 +76,103 @@ extension JobRunnerTests {
     try gate.open()
   }
 
+  func testAHeldRunIsOnHoldUntilItIsReleased() throws {
+    var now = Self.at("08:00")
+    openRunner { now }
+    let (first, second) = (try CommandGate("first"), try CommandGate("second"))
+    try register(
+      "job",
+      steps: [Self.shell("a", first.wait), Self.shell("b", second.wait, ["dependsOn": ["a"]])])
+    let startedAt = now
+    let run = try start("job")
+    let held = StepAddress(run: run, step: "b")
+    try runner.hold(held)
+    XCTAssertEqual(
+      try listedJob("job").state, .running(since: startedAt), "前のステップが動いている間に、保留中にした")
+
+    now += 60
+    let heldAt = now
+    try first.open()
+    awaitStatus(.held, run)
+    now += 60
+    XCTAssertEqual(try listedJob("job").state, .held(since: heldAt))
+    XCTAssertEqual(runner.jobSummary(), .running)
+
+    var isSignalled = false
+    runner.onJobsChanged = { isSignalled = true }
+    try runner.release(held)
+    XCTAssertTrue(isSignalled, "保留の解除で合図しない")
+    XCTAssertEqual(
+      try listedJob("job").state, .running(since: startedAt), "保留の前後で、開始時刻は変わらない")
+    try second.open()
+    XCTAssertEqual(try ended(run).status, .succeeded)
+    XCTAssertEqual(try listedJob("job").state, .idle)
+  }
+
+  func testTheLongestHeldRunIsShownBeforeARunningOne() throws {
+    var now = Self.at("08:00")
+    openRunner { now }
+    let gate = try CommandGate()
+    try register(
+      "job", ["concurrency": ["kind": "parallel", "limit": 3]],
+      steps: [Self.shell("a", "true"), Self.shell("b", gate.wait, ["dependsOn": ["a"]])])
+    let startedAt = now
+    var runs = [try start("job")]
+    var held: [(step: StepAddress, at: Date)] = []
+    for _ in 1...2 {
+      now += 60
+      let step = StepAddress(run: try start("job"), step: "b")
+      try runner.hold(step)
+      awaitStatus(.held, step.run)
+      runs.append(step.run)
+      held.append((step, now))
+    }
+
+    for (step, at) in held {
+      XCTAssertEqual(try listedJob("job").state, .held(since: at))
+      try runner.release(step)
+    }
+    XCTAssertEqual(try listedJob("job").state, .running(since: startedAt))
+    try gate.open()
+    for run in runs { XCTAssertEqual(try ended(run).status, .succeeded) }
+  }
+
+  func testOnlyStartedRunsOfItsOwnPutAJobOnHold() throws {
+    var now = Self.at("08:30")
+    openRunner { now }
+    let (child, database) = (try CommandGate("child"), try CommandGate("database"))
+    let steps = [Self.shell("a", child.wait), Self.shell("b", "true", ["dependsOn": ["a"]])]
+    let usesDatabase: JobFields = ["resources": ["db"]]
+    try register("child", steps: steps)
+    try register("caller", steps: [Self.subjob("s", "child")])
+    try register("holder", usesDatabase, steps: [Self.shell("a", database.wait)])
+    try register("queued", usesDatabase, steps: [Self.shell("a", "true")])
+    try register("planned", ["triggers": [Self.hourly()]], steps: [Self.shell("a", "true")])
+    let startedAt = now
+    let caller = try start("caller")
+    pumpMain(until: { runner.runs[caller]?.steps["s"]?.calledRun != nil }, "前提: ジョブを呼ぶ")
+    let called = try XCTUnwrap(runner.runs[caller]?.steps["s"]?.calledRun)
+    let holder = try start("holder")
+    let queued = try start("queued")
+    try runner.hold(StepAddress(run: called, step: "b"))
+    try runner.hold(StepAddress(run: queued, step: "a"))
+    try runner.hold(planned("planned", "09:00"))
+
+    now = Self.at("09:30")
+    runner.tick()
+    try child.open()
+    awaitStatus(.held, called)
+
+    XCTAssertEqual(try listedJob("child").state, .idle, "呼ばれた実行は、呼んだ側で示す")
+    XCTAssertEqual(try listedJob("caller").state, .running(since: startedAt))
+    XCTAssertEqual(try stored(queued).status, .queued, "前提: 始まっていない")
+    XCTAssertEqual(try listedJob("queued").state, .idle)
+    XCTAssertEqual(try listedJob("planned").state, .idle)
+    try runner.release(StepAddress(run: called, step: "b"))
+    try database.open()
+    for run in [caller, holder] { XCTAssertEqual(try ended(run).status, .succeeded) }
+  }
+
   func testAFailureAndAProblemAreShownUntilTheyAreSolved() throws {
     let now = Self.at("08:00")
     openRunner { now }
@@ -171,6 +268,30 @@ extension JobRunnerTests {
     }
     try gate.open()
     for run in runs.dropFirst() + [queued] { XCTAssertEqual(try ended(run).status, .succeeded) }
+  }
+
+  func testAHeldRunTakenOverIsOnHoldFromTheRestart() throws {
+    var now = Self.at("08:00")
+    openRunner { now }
+    let gate = try CommandGate()
+    try register(
+      "job", steps: [Self.shell("a", "true"), Self.shell("b", gate.wait, ["dependsOn": ["a"]])])
+    let run = try start("job")
+    let held = StepAddress(run: run, step: "b")
+    try runner.hold(held)
+    awaitStatus(.held, run)
+
+    now += 3600
+    try crash()
+    openRunner { now }
+    let restartedAt = now
+    XCTAssertEqual(try listedJob("job").state, .held(since: restartedAt))
+
+    now += 60
+    try runner.release(held)
+    XCTAssertEqual(try listedJob("job").state, .running(since: restartedAt))
+    try gate.open()
+    XCTAssertEqual(try ended(run).status, .succeeded)
   }
 
   func testEveryChangeOfTheStatesIsSignalled() throws {

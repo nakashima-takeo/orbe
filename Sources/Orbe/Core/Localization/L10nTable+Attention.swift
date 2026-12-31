@@ -12,6 +12,7 @@ extension L10n {
     .attentionEmpty: ("対応するものはありません", "Nothing needs your attention"),
     .attentionTurnFailed: ("ターンが失敗しました", "Turn failed"),
     .jobsTitle: ("ジョブ", "Jobs"),
+    .jobStateHeld: ("保留中", "On hold"),
     .jobStateRunning: ("動作中", "Running"),
     .jobStateIdle: ("待機中", "Idle"),
     .jobStateDisabled: ("無効", "Disabled"),

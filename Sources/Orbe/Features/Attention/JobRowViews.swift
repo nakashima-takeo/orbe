@@ -14,7 +14,7 @@ extension EventTriggerState.Problem {
 extension JobState {
   fileprivate static let labels: [L10nKey] = [
     .menubarJobWaiting, .menubarJobStopped, .menubarJobCheckFailed, .menubarJobConditionError,
-    .menubarJobFailed, .jobStateRunning, .jobStateIdle, .jobStateDisabled,
+    .menubarJobFailed, .jobStateHeld, .jobStateRunning, .jobStateIdle, .jobStateDisabled,
   ]
 
   fileprivate var label: L10nKey {
@@ -22,6 +22,7 @@ extension JobState {
     case .waiting: .menubarJobWaiting
     case .problem(let problem, _): problem.label
     case .failed: .menubarJobFailed
+    case .held: .jobStateHeld
     case .running: .jobStateRunning
     case .idle: .jobStateIdle
     case .disabled: .jobStateDisabled
@@ -32,7 +33,7 @@ extension JobState {
     switch self {
     case .problem, .failed: .theme.danger
     case .waiting, .running: .theme.statusText
-    case .idle, .disabled: .theme.textSecondary
+    case .held, .idle, .disabled: .theme.textSecondary
     }
   }
 }
@@ -46,7 +47,7 @@ extension ListedJob {
     func elapsed(_ since: Date) -> String { AttentionSnapshot.elapsedLabel(from: since, to: now) }
     switch state {
     case .waiting(let wait): return elapsed(wait.since)
-    case .problem(_, since: let at), .failed(at: let at): return elapsed(at)
+    case .problem(_, since: let at), .failed(at: let at), .held(since: let at): return elapsed(at)
     case .running(let since): return l10n.format(.jobTimeRunning, elapsed(since))
     case .disabled: return nil
     case .idle:
@@ -68,7 +69,8 @@ extension ListedJob {
     switch state {
     case .problem, .failed:
       l10n.format(.jobDraftProblem, name, key.id, l10n.string(state.label))
-    case .waiting, .running, .idle, .disabled: l10n.format(.jobDraftStatus, name, key.id)
+    case .waiting, .held, .running, .idle, .disabled:
+      l10n.format(.jobDraftStatus, name, key.id)
     }
   }
 }
@@ -176,6 +178,7 @@ struct JobRowView: View {
     case .running: agentGlyph(.working)
     case .problem, .failed:
       MarkGlyph(kind: .warning, width: 12, color: Color.theme.danger)
+    case .held: MarkGlyph(kind: .jobHeld, width: 12, color: Color.theme.textMuted)
     case .idle, .disabled: MarkGlyph(kind: .job, width: 12, color: Color.theme.textMuted)
     }
   }

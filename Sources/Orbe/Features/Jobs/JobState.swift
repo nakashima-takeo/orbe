@@ -4,6 +4,7 @@ import OrbeJobCore
 enum JobState: Equatable {
   case waiting(ConversationWait)
   case problem(EventTriggerState.Problem, since: Date)
+  case held(since: Date)
   case running(since: Date)
   case disabled
   case failed(at: Date)
@@ -11,13 +12,15 @@ enum JobState: Equatable {
 
   init(
     isEnabled: Bool, wait: ConversationWait?, problems: [EventTriggerState.DatedProblem],
-    runningSince: Date?, failedAt: Date?
+    heldSince: Date?, runningSince: Date?, failedAt: Date?
   ) {
     let problem = problems.min { ($0.problem.order, $0.since) < ($1.problem.order, $1.since) }
     if let wait {
       self = .waiting(wait)
     } else if let problem {
       self = .problem(problem.problem, since: problem.since)
+    } else if let heldSince {
+      self = .held(since: heldSince)
     } else if let runningSince {
       self = .running(since: runningSince)
     } else if !isEnabled {
@@ -51,7 +54,7 @@ enum JobSummary: Int, Comparable {
   private init(_ state: JobState) {
     switch state {
     case .problem, .failed: self = .failed
-    case .waiting, .running: self = .running
+    case .waiting, .held, .running: self = .running
     case .idle: self = .idle
     case .disabled: self = .disabled
     }
@@ -83,16 +86,19 @@ extension ListedJob: Comparable {
     switch state {
     case .waiting: 0
     case .problem, .failed: 1
-    case .running: 2
-    case .idle: 3
-    case .disabled: 4
+    case .held: 2
+    case .running: 3
+    case .idle: 4
+    case .disabled: 5
     }
   }
 
   private var latestTime: Date {
     switch state {
     case .waiting(let wait): wait.since
-    case .problem(_, since: let at), .failed(at: let at), .running(since: let at): at
+    case .problem(_, since: let at), .failed(at: let at), .held(since: let at),
+      .running(since: let at):
+      at
     case .idle: nextStart == nil ? lastEnd ?? .distantPast : .distantPast
     case .disabled: .distantPast
     }

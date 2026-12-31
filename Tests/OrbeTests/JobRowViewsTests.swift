@@ -21,8 +21,8 @@ final class JobRowViewsTests: OrbeTestCase {
       notify: .onFailure, since: since)
     return [
       .waiting(wait), .problem(.stopped, since: since), .problem(.check, since: since),
-      .problem(.condition(reason: ""), since: since), .failed(at: since), .running(since: since),
-      .idle, .disabled,
+      .problem(.condition(reason: ""), since: since), .failed(at: since), .held(since: since),
+      .running(since: since), .idle, .disabled,
     ]
   }
 
@@ -45,7 +45,7 @@ final class JobRowViewsTests: OrbeTestCase {
         from: DateComponents(year: 2027, month: 1, day: 4, hour: 9)))
     XCTAssertEqual(
       states.map { job($0).time(at: Self.now, ja) },
-      ["12m", "12m", "12m", "12m", "12m", "12m 経過", "未実行", nil])
+      ["12m", "12m", "12m", "12m", "12m", "12m", "12m 経過", "未実行", nil])
     let idle = job(.idle, next: next, last: Self.now - 3 * 3600)
     let ran = job(.idle, last: Self.now - 3 * 3600)
     XCTAssertEqual([idle, ran].map { $0.time(at: Self.now, ja) }, ["次回 1/4 09:00", "前回 3h 前"])
@@ -66,8 +66,8 @@ final class JobRowViewsTests: OrbeTestCase {
         from: DateComponents(year: 2027, month: 12, day: 31, hour: 23, minute: 59)))
     let jobs =
       states.map { job($0) } + [
-        job(.running(since: long)), job(.failed(at: long)), job(.idle, last: long),
-        job(.idle, next: yearEnd),
+        job(.running(since: long)), job(.failed(at: long)), job(.held(since: long)),
+        job(.idle, last: long), job(.idle, next: yearEnd),
       ]
     let line = height(job(.disabled), .ja)
     for language in Language.allCases {
@@ -86,7 +86,9 @@ final class JobRowViewsTests: OrbeTestCase {
         job(state).draft(ja),
         "ジョブ「夜間テスト」（ID: nightly）が「\(word)」になっています。原因を調べて、直し方を教えてください。")
     }
-    for state in [JobState.idle, .disabled, .running(since: Self.now)] {
+    for state in [
+      JobState.idle, .disabled, .held(since: Self.now), .running(since: Self.now),
+    ] {
       XCTAssertEqual(
         job(state).draft(ja), "ジョブ「夜間テスト」（ID: nightly）の状態と、最近の実行の結果を教えてください。")
     }
