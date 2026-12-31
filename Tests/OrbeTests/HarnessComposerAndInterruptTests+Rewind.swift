@@ -87,6 +87,7 @@ extension HarnessComposerAndInterruptTests {
       XCTAssertEqual(body.stash.items, [], name)
       pressEscape(in: stream)
       XCTAssertEqual(stream.composer.draft, "書きかけ", name)
+      XCTAssertEqual(body.stash.items.map(\.text), ["書き換え"], name)
       guard name == "取消" else { continue }
 
       FileManager.default.createFile(atPath: gate.path, contents: nil)
@@ -96,7 +97,7 @@ extension HarnessComposerAndInterruptTests {
         timeout: Support.timeout, "送り直した発話への応答")
       XCTAssertEqual(shownUtterances(in: stream), ["りんご\n!say はい", "書き換え"])
       XCTAssertEqual(stream.composer.draft, "")
-      XCTAssertEqual(body.stash.items.map(\.text), ["書きかけ"])
+      XCTAssertEqual(body.stash.items.map(\.text), ["書きかけ", "書き換え"])
     }
   }
 
@@ -131,9 +132,9 @@ extension HarnessComposerAndInterruptTests {
     let env = try makeLiveStream(
       actions: actions, kind: kind,
       launcher: Support.fakeLauncher(defaultArgs: ["--context-positions"] + arguments))
-    env.body.acceptUnsentRewind = { [weak stream = env.stream] submission, hasFailed in
+    env.body.acceptUnsentRewind = { [weak stream = env.stream] submission, failure in
       MainActor.assumeIsolated {
-        stream?.resumeRewind(from: submission, hasFailed: hasFailed) ?? false
+        stream?.resumeRewind(from: submission, failure: failure) ?? false
       }
     }
     env.stream.focusCoordinator.setSimulatedFocus(.composer)

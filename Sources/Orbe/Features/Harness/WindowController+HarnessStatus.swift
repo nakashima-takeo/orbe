@@ -91,9 +91,9 @@ extension WindowController {
         return true
       }
     }
-    body.acceptUnsentRewind = { [weak streamModel] submission, hasFailed in
+    body.acceptUnsentRewind = { [weak streamModel] submission, failure in
       MainActor.assumeIsolated {
-        streamModel?.resumeRewind(from: submission, hasFailed: hasFailed) ?? false
+        streamModel?.resumeRewind(from: submission, failure: failure) ?? false
       }
     }
     body.onFocusInquiry = { [weak streamModel] sessionId in

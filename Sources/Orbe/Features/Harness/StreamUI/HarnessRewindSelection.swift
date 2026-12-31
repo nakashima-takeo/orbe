@@ -6,7 +6,9 @@ struct HarnessRewindSelection: Equatable, Sendable {
   let stepsBack: Int
   let settings: HarnessRewindSettings
   let isRestorable: Bool
-  var hasFailed = false
+  var failure: HarnessRewindFailure?
+
+  var hasFailed: Bool { failure == .notConnected }
 
   static func last(in source: HarnessRewindSource) -> Self? {
     let points = points(in: source)

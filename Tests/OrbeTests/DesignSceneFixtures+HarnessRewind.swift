@@ -175,7 +175,7 @@ extension DesignSceneFixtures {
       guard var selection = HarnessRewindSelection.at(position: position, in: source) else {
         return nil
       }
-      selection.hasFailed = hasFailed
+      selection.failure = hasFailed ? .notConnected : nil
       return .selecting(selection)
     case .submitting(let position):
       return HarnessRewindSelection.at(position: position, in: source).map {

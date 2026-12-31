@@ -59,7 +59,9 @@ final class HarnessTabBody {
   var isBeingEdited: (HarnessHumanInput) -> Bool = { _ in false }
   var acceptUndelivered: ([HarnessDelivery]) -> Bool = { _ in false }
   var acceptUnsentFirstInput: (String) -> Bool = { _ in false }
-  var acceptUnsentRewind: (HarnessRewindSubmission, _ hasFailed: Bool) -> Bool = { _, _ in false }
+  var acceptUnsentRewind: (HarnessRewindSubmission, HarnessRewindFailure) -> Bool = { _, _ in
+    false
+  }
   var rewind: HarnessTabRewind?
 
   var isDormant: Bool {

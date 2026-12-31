@@ -50,21 +50,32 @@ extension HarnessStreamModel {
       let next = HarnessRewindSelection.at(
         position: current.position + (direction == .previous ? -1 : 1), in: hub.rewindSource)
     else { return }
+    stashReturnedRewindText()
     selectRewind(next, defersRedraw: isRepeat)
   }
 
   func cancelRewind() {
+    stashReturnedRewindText()
+    endRewind()
+  }
+
+  func abandonRewind() {
+    if hasEditedRewindText { stash.add(composer.draft) }
+    endRewind()
+  }
+
+  private func stashReturnedRewindText() {
+    guard rewindSelection?.failure != nil, hasEditedRewindText else { return }
+    stash.add(composer.draft)
+  }
+
+  private func endRewind() {
     guard rewindSelection != nil else { return }
     syncRuntimeSnapshot {
       rewindSelection = nil
       showRewoundStream()
     }
     if let draft = boundBody?.endRewind() { composer.loadPersistedDraft(draft) }
-  }
-
-  func abandonRewind() {
-    if hasEditedRewindText { stash.add(composer.draft) }
-    cancelRewind()
   }
 
   func abandonRewindIfUnavailable() {
@@ -87,12 +98,14 @@ extension HarnessStreamModel {
     return true
   }
 
-  func resumeRewind(from submission: HarnessRewindSubmission, hasFailed: Bool) -> Bool {
+  func resumeRewind(
+    from submission: HarnessRewindSubmission, failure: HarnessRewindFailure
+  ) -> Bool {
     guard let hub = liveHub, hub.canRewind,
       var selection = HarnessRewindSelection.at(
         entryIndex: submission.entryIndex, in: hub.rewindSource)
     else { return false }
-    selection.hasFailed = hasFailed
+    selection.failure = failure
     syncRuntimeSnapshot {
       rewindSubmission = nil
       rewindSelection = selection

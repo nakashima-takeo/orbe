@@ -33,7 +33,7 @@ extension HarnessTabBody {
         try await hub.rewind(to: submission.entryIndex, sending: submission.text)
         self?.completeRewind(submission)
       } catch {
-        self?.failRewind(submission, hasFailed: error == .notConnected)
+        self?.failRewind(submission, failure: error)
       }
     }
     onChange?(.rewindChanged)
@@ -65,10 +65,10 @@ extension HarnessTabBody {
   }
 
   @MainActor
-  private func failRewind(_ submission: HarnessRewindSubmission, hasFailed: Bool) {
+  private func failRewind(_ submission: HarnessRewindSubmission, failure: HarnessRewindFailure) {
     guard let failed = rewind, failed.submission == submission else { return }
     rewind = HarnessTabRewind(draft: failed.draft)
-    if case .live = binding, acceptUnsentRewind(submission, hasFailed) { return }
+    if case .live = binding, acceptUnsentRewind(submission, failure) { return }
     rewind = nil
     stash.add(submission.text)
     onChange?(.rewindChanged)
