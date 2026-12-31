@@ -100,12 +100,11 @@ extension HarnessPluginRows {
       autoUpdate.enabled = input.canChangeRegistration
       autoUpdate.dimmed = !autoUpdate.enabled
       built.append(.autoUpdate, autoUpdate)
-      if gitHub.autoUpdate, let error = input.lastCheck?.error {
+      if let error = input.lastCheck?.error {
         built.append(
-          .autoUpdateFailure,
+          .updateFailure,
           PaletteModel.RowItem(
-            label: l10n.format(
-              .settingsHarnessPluginAutoUpdateFailed, error.message(l10n.language)),
+            label: l10n.format(.settingsHarnessPluginUpdateFailed, error.message(l10n.language)),
             enabled: false, failure: true))
       }
       if let progress = input.updateProgress {

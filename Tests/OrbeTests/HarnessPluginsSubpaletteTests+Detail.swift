@@ -81,6 +81,60 @@ extension HarnessPluginsSubpaletteTests {
     }
   }
 
+  func testUpdateStartedElsewhereIsFollowedAndItsFailureRemainsInTheDetail() throws {
+    let env = try HarnessPluginsTestEnv.make()
+    defer { env.store.close() }
+    let coordinator = env.context.pluginCoordinator
+    let remote = try registerRemote("kit", env)
+    let ctrl = try open(env)
+    env.palette.render.onActivate()
+    XCTAssertEqual(ctrl.page, .detail("kit"))
+    try select(.update, in: ctrl, env)
+    let label = env.palette.render.rows[env.palette.render.selected].label
+
+    try remote.holdConnections()
+    let connections = remote.connections
+    let update = try coordinator.update("kit")
+    pumpMain(until: { remote.connections > connections }, "ほかの入口からの更新の開始")
+    pumpMain(
+      until: { env.palette.render.rows[env.palette.render.selected].label != label }, "進捗の表示")
+    try remote.releaseConnections()
+    let result = try HarnessEngineTestSupport.awaitMain { try await update.value }
+    pumpMain(until: { ctrl.updateResult == result }, "ほかの入口からの更新の結果")
+
+    try remote.refuseConnections("Host key verification failed.")
+    env.palette.render.onActivate()
+    pumpMain(until: { ctrl.detailRows.contains(.updateFailure) }, "失敗の表示")
+
+    XCTAssertFalse(ctrl.detailRows.contains(.errorBanner))
+    let index = try XCTUnwrap(ctrl.detailRows.firstIndex(of: .updateFailure))
+    XCTAssertEqual(
+      env.palette.render.rows[index].label,
+      "更新の失敗: \(HarnessPluginError.unknownHostKey.message(.ja))")
+    env.palette.render.onEscape()
+    env.palette.render.onActivate()
+    XCTAssertTrue(ctrl.detailRows.contains(.updateFailure), "詳細を開き直しても示す")
+  }
+
+  private func registerRemote(
+    _ name: String, _ env: HarnessPluginsTestEnv
+  ) throws -> HarnessPluginRemoteFixture {
+    let remote = try HarnessPluginRemoteFixture("acme/\(name)")
+    try remote.manifest(name)
+    try remote.skill("review")
+    remote.publish()
+    let coordinator = env.context.pluginCoordinator
+    let input = try XCTUnwrap(HarnessPluginRemoteInput(remote.url))
+    let progress = HarnessPluginProgress()
+    _ = try HarnessEngineTestSupport.awaitMain {
+      let fetched = try await coordinator.fetch(input, mode: .detached, progress: progress).value
+      return try await coordinator.register(
+        fetched, plugins: [], autoUpdate: false, mode: .detached, progress: progress
+      ).value
+    }
+    return remote
+  }
+
   func testBrokenTrustedRepositoryPluginDoesNotFallBackToUserPlugin() throws {
     let env = try HarnessPluginsTestEnv.make { userRoot, orbe in
       try Fixture.write(

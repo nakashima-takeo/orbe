@@ -285,6 +285,7 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
     withObservationTracking {
       _ = context.pluginCoordinator.unseenRegistrationFailures
       _ = context.pluginCoordinator.lastChecks
+      _ = context.pluginCoordinator.manualUpdates
     } onChange: { [weak self] in
       DispatchQueue.main.async {
         MainActor.assumeIsolated {

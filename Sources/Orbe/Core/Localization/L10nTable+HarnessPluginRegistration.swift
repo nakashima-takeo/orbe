@@ -78,7 +78,7 @@ extension L10n {
       "更新されたフックと MCP サーバーも、確認なしで動きます。",
       "Updated hooks and MCP servers also run without confirmation."
     ),
-    .settingsHarnessPluginAutoUpdateFailed: ("自動更新の失敗: %@", "Auto-update failed: %@"),
+    .settingsHarnessPluginUpdateFailed: ("更新の失敗: %@", "Update failed: %@"),
     .settingsHarnessPluginDetailSecSource: ("取得元", "Source"),
     .settingsHarnessPluginUpdate: ("更新", "Update"),
     .settingsHarnessPluginUpToDate: ("最新（%@）", "Up to date (%@)"),

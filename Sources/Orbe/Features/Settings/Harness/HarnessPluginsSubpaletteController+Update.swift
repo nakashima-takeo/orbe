@@ -7,7 +7,7 @@ extension HarnessPluginsSubpaletteController {
 
   func activateUpdateRow(_ id: String) {
     let coordinator = context.pluginCoordinator
-    if let update = coordinator.manualUpdates[id] {
+    if let update = coordinator.manualUpdates[id], followedUpdate === update.progress {
       update.progress.isCancelling = true
       update.task.cancel()
       return
@@ -41,14 +41,7 @@ extension HarnessPluginsSubpaletteController {
     guard followedUpdate === progress else { return }
     followedUpdate = nil
     guard page == .detail(id) else { return }
-    switch result {
-    case .success(let result):
-      errorMessage = nil
-      updateResult = result
-    case .failure(let error):
-      let error = HarnessPluginError.normalized(error)
-      errorMessage = error == .cancelled ? nil : error.message(host.localization.language)
-    }
+    updateResult = try? result.get()
     rebuildKeepingSelection()
   }
 }

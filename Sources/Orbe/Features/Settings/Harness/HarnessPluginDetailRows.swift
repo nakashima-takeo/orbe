@@ -9,7 +9,7 @@ extension HarnessPluginRows {
     case workspaceEnablement
     case sourceHeader
     case autoUpdate
-    case autoUpdateFailure
+    case updateFailure
     case update
     case unregister
   }

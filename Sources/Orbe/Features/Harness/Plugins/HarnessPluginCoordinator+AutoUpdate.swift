@@ -49,10 +49,7 @@ extension HarnessPluginCoordinator {
       guard !outdated.isEmpty else { return [:] }
       return try await install(
         commit, for: outdated, using: git, progress: progress,
-        isAccepted: { [self] in
-          update.ids.contains($0.id)
-            && configStore.registeredPlugin($0.id)?.gitHub?.autoUpdate == true
-        })
+        isAccepted: { update.ids.contains($0.id) })
     }
     update.task = task
     for plugin in plugins { automaticUpdates[plugin.id] = update }
@@ -60,10 +57,8 @@ extension HarnessPluginCoordinator {
     for id in update.ids {
       automaticUpdates[id] = nil
       switch result {
-      case .success(let failures): lastChecks[id] = Check(at: Date(), error: failures[id])
-      case .failure(let error):
-        let error = HarnessPluginError.normalized(error)
-        if error != .cancelled { lastChecks[id] = Check(at: Date(), error: error) }
+      case .success(let failures): recordCheck(of: id, error: failures[id])
+      case .failure(let error): recordCheck(of: id, error: .normalized(error))
       }
     }
   }

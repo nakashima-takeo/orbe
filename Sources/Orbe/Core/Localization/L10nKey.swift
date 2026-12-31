@@ -606,7 +606,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessPluginVerifying
   case settingsHarnessPluginAutoUpdate
   case settingsHarnessPluginAutoUpdateNote
-  case settingsHarnessPluginAutoUpdateFailed
+  case settingsHarnessPluginUpdateFailed
   case settingsHarnessPluginDetailSecSource
   case settingsHarnessPluginUpdate
   case settingsHarnessPluginUpToDate

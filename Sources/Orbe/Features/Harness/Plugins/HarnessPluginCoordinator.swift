@@ -79,6 +79,7 @@ final class HarnessPluginCoordinator {
     gitHub.autoUpdate = enabled
     plugin.source = .gitHub(gitHub)
     try save(plugin)
+    if !enabled { abandonAutomaticUpdate(of: id) }
   }
 
   func unregister(_ id: String) throws {
@@ -114,6 +115,11 @@ final class HarnessPluginCoordinator {
     HarnessPluginGit(remote: remote, mode: mode, runner: gitRunner) {
       progress.enter(.fetching(percent: $0))
     }
+  }
+
+  func recordCheck(of id: String, error: HarnessPluginError?) {
+    guard error != .cancelled, configStore.registeredPlugin(id) != nil else { return }
+    lastChecks[id] = Check(at: Date(), error: error)
   }
 
   func save(_ plugin: HarnessRegisteredPlugin) throws {

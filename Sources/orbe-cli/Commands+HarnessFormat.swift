@@ -229,8 +229,11 @@ private func shortCommit(_ value: Any?) -> String { String(text(value).prefix(7)
 private func pluginSource(_ plugin: [String: Any]) -> String {
   guard let registration = plugin["registration"] as? [String: Any] else { return "-" }
   if registration["kind"] as? String == "local" { return "local:\(text(registration["path"]))" }
-  return "github:\(text(registration["repository"]))@\(shortCommit(registration["commit"]))"
+  let source =
+    "github:\(text(registration["repository"]))@\(shortCommit(registration["commit"]))"
     + " auto:\(flag(registration["autoUpdate"]) ? "on" : "off")"
+  guard let error = (registration["lastCheck"] as? [String: Any])?["error"] else { return source }
+  return "\(source) failed:\(text(error))"
 }
 
 func printHarnessPluginRegistration(_ result: [String: Any]) {

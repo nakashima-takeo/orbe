@@ -155,7 +155,7 @@ extension HarnessPluginsSubpaletteController {
       write(selecting: .detail(.unregister)) {
         try context.pluginCoordinator.unregister(name)
       }
-    case .errorBanner, .enablementHeader, .sourceHeader, .autoUpdateFailure:
+    case .errorBanner, .enablementHeader, .sourceHeader, .updateFailure:
       break
     }
   }

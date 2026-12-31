@@ -22,6 +22,7 @@ extension HarnessPluginCoordinatorTests {
     _ = try finish(server.register(finish(server.fetch(.detached)), .detached))
 
     try assertTimesOut(server, "手動の更新") { try coordinator.update("kit") }
+    XCTAssertEqual(coordinator.lastChecks["kit"]?.error, .noResponse)
     _ = try finish(coordinator.update("kit"))
     XCTAssertNil(coordinator.lastChecks["kit"]?.error)
 

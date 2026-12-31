@@ -89,11 +89,11 @@ extension DesignFlowSnapshotTests {
         }
       ),
       (
-        "detail_auto_update_failed",
+        "detail_update_failed",
         {
           context.pluginCoordinator.lastChecks["sales"] = .init(
             at: Date(), error: .repositoryNotAccessible)
-          activate(.autoUpdate)
+          pumpMain(until: { plugins.detailRows.contains(.updateFailure) }, "失敗の表示")
         }
       ),
       (

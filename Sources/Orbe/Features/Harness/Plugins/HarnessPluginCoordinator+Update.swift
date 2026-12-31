@@ -14,21 +14,31 @@ extension HarnessPluginCoordinator {
     let progress = HarnessPluginProgress()
     let task = start { [self] in
       defer { manualUpdates[id] = nil }
-      let git = git(for: gitHub.remote, .detached, progress: progress)
-      let commit = try await git.commit(of: gitHub.ref)
-      if try await needsPackage(plugin, commit: commit) {
-        let failures = try await install(
-          commit, for: [plugin], using: git, progress: progress,
-          isAccepted: { _ in true })
-        if let error = failures[id] { throw error }
+      do {
+        let result = try await update(plugin, from: gitHub, progress: progress)
+        recordCheck(of: id, error: nil)
+        return result
+      } catch {
+        recordCheck(of: id, error: .normalized(error))
+        throw error
       }
-      if configStore.registeredPlugin(id) != nil {
-        lastChecks[id] = Check(at: Date(), error: nil)
-      }
-      return HarnessPluginUpdateResult(previousCommit: gitHub.commit, commit: commit)
     }
     manualUpdates[id] = ManualUpdate(progress: progress, task: task)
     return task
+  }
+
+  private func update(
+    _ plugin: HarnessRegisteredPlugin, from source: HarnessRegisteredPlugin.GitHub,
+    progress: HarnessPluginProgress
+  ) async throws -> HarnessPluginUpdateResult {
+    let git = git(for: source.remote, .detached, progress: progress)
+    let commit = try await git.commit(of: source.ref)
+    if try await needsPackage(plugin, commit: commit) {
+      let failures = try await install(
+        commit, for: [plugin], using: git, progress: progress, isAccepted: { _ in true })
+      if let error = failures[plugin.id] { throw error }
+    }
+    return HarnessPluginUpdateResult(previousCommit: source.commit, commit: commit)
   }
 
   func install(

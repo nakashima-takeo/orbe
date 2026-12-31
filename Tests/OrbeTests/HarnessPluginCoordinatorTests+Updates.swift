@@ -111,6 +111,44 @@ extension HarnessPluginCoordinatorTests {
     XCTAssertEqual(Set(askpasses.dropFirst()), ["/opt/gui-askpass"])
   }
 
+  func testFailedCheckRemainsUntilTheNextOneSucceeds() throws {
+    let env = makeEnv()
+    let remote = try HarnessPluginRemoteFixture()
+    try remote.manifest("kit")
+    try remote.skill("review")
+    remote.publish()
+    _ = try registerAll(remote, env)
+    try env.coordinator.setAutoUpdate("kit", true)
+    try remote.refuseConnections("ERROR: Repository not found.")
+    HarnessEngineTestSupport.awaitMainVoid { await env.coordinator.updateAutomatically() }
+    func failure() -> HarnessPluginError? { env.coordinator.lastChecks["kit"]?.error }
+    XCTAssertEqual(failure(), .repositoryNotAccessible)
+    try remote.acceptConnections()
+
+    try remote.holdConnections()
+    var connections = remote.connections
+    let automatic = Task { await env.coordinator.updateAutomatically() }
+    pumpMain(until: { remote.connections > connections }, "自動更新の開始")
+    try env.coordinator.setAutoUpdate("kit", false)
+    HarnessEngineTestSupport.awaitMainVoid { await automatic.value }
+    XCTAssertEqual(failure(), .repositoryNotAccessible, "オフにして捨てた更新は、確認に数えない")
+
+    connections = remote.connections
+    let manual = try env.coordinator.update("kit")
+    pumpMain(until: { remote.connections > connections }, "手動の更新の開始")
+    manual.cancel()
+    XCTAssertThrowsError(try finish(manual))
+    XCTAssertEqual(failure(), .repositoryNotAccessible, "取り消した更新は、確認に数えない")
+    try remote.releaseConnections()
+
+    try remote.refuseConnections("Host key verification failed.")
+    XCTAssertThrowsError(try finish(env.coordinator.update("kit")))
+    XCTAssertEqual(failure(), .unknownHostKey)
+    try remote.acceptConnections()
+    _ = try finish(env.coordinator.update("kit"))
+    XCTAssertNil(failure())
+  }
+
   func testAutomaticChecksRunAtLaunchAndEveryHour() throws {
     let env = makeEnv()
     let remote = try HarnessPluginRemoteFixture()

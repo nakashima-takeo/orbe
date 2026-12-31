@@ -51,8 +51,9 @@ let harnessUsage = """
   plugin list ends each row with element counts, diag:N (errors and warnings)
   and notes:N (items that Orbe does not load, with no action needed), then the
   source: local:<path>, github:<owner/repo>@<commit> auto:<on|off>, or - for a
-  plugin of the repository. An MCP
-  server in the state skipped is defined correctly but not launched by Orbe.
+  plugin of the repository. failed:<reason> follows while the last check or
+  update has failed. An MCP server in the state skipped is defined correctly
+  but not launched by Orbe.
   plugin list also shows settings stored for plugins that the catalog does not
   contain: orphaned (not found in the user layer or in the repository of the
   selected directory) or unknown (loading was incomplete). Settings apply by
