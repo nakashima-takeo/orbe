@@ -22,6 +22,10 @@ extension DesignGallerySnapshotTests {
       "harness_queue_inquiry", height: 560, dir: dir,
       inquiries: [DesignSceneFixtures.harnessSamplePermissionInquiry()]
     ) { four }
+    try writeQueueRow(
+      "harness_queue_inquiry_focused", height: 560, dir: dir,
+      arriving: DesignSceneFixtures.harnessSamplePermissionInquiry()
+    ) { four }
     try writeQueueRow("harness_queue_narrow", width: 420, dir: dir) { [long] + four }
 
     try writeQueuePopover("harness_popover_queue", four, dir: dir) { $0.jump(1) }
@@ -36,6 +40,7 @@ extension DesignGallerySnapshotTests {
   private func writeQueueRow(
     _ name: String, width: CGFloat = 920, height: CGFloat = 400, dir: URL, draft: String = "",
     refusesSteering: Bool = false, inquiries: [HarnessInquiry] = [],
+    arriving: HarnessInquiry? = nil,
     inputs: @escaping () -> [HarnessQueuedInput]
   ) throws {
     try writeInteractiveHarnessPair(
@@ -47,7 +52,12 @@ extension DesignGallerySnapshotTests {
           DesignSceneFixtures.harnessQueueModel(
             inputs(), inquiries: inquiries, refusesSteering: refusesSteering)
         },
-        prepare: { $0.composer.updateDraftFromUser(draft) }),
+        prepare: {
+          $0.composer.updateDraftFromUser(draft)
+          guard let arriving else { return }
+          $0.inquiries = [arriving]
+          $0.syncRuntimeSnapshot()
+        }),
       dir: dir)
   }
 

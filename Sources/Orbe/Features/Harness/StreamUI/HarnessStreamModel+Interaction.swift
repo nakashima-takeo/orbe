@@ -189,7 +189,9 @@ extension HarnessStreamModel {
   }
 
   private func handleInquiryArrival(in hostView: HarnessTabHostView?) {
-    if !composer.draft.isEmpty || composer.isComposing {
+    let returnSendsQueuedInput =
+      focusCoordinator.activeFocus == .composer && nextSendableQueuedInput != nil
+    if !composer.draft.isEmpty || composer.isComposing || returnSendsQueuedInput {
       updateComposerExpandedDuringInquiry(true)
       return
     }

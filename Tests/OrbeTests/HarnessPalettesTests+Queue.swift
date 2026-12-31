@@ -58,6 +58,51 @@ extension HarnessPalettesTests {
     XCTAssertEqual(wc.model.overlay, .none, "送ると閉じる")
   }
 
+  func testReturnKeepsSendingQueuedInputsWhenPermissionArrives() throws {
+    let env = try makeLivePaletteWindow(
+      "ws-queue-permission", launcher: Support.fakeLauncher(defaultArgs: ["--steering"]))
+    let (wc, window, stream, hub) = (env.wc, env.window, env.stream, env.hub)
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.session.finalizeHarnessForTermination()
+    }
+    var clock: TimeInterval = 5_000
+    stream.inquiryDock.confirmGuard.monotonicNow = { clock }
+    pumpMain(until: { stream.focusCoordinator.composerTextView != nil }, "入力欄がマウントされる")
+    let composer = try XCTUnwrap(stream.focusCoordinator.composerTextView)
+    window.makeFirstResponder(composer)
+    let request = "!await-steer\n!permission gate\n!await-steer\n!await-steer"
+    Support.startSteerableTurn(request, in: hub)
+    for text in ["一", "二", "三"] { hub.submitHuman(text) }
+    let press = { (key: NSEvent.SpecialKey) in
+      clock += 0.5
+      self.send(0, String(UnicodeScalar(key.rawValue)!), to: window)
+    }
+
+    press(.carriageReturn)
+    let inquiry = try Support.waitForPermission(in: hub, title: "gate")
+    pumpMain(until: { stream.hasActiveInquiry }, "確認カードが出る")
+    flush(window)
+    XCTAssertTrue(window.firstResponder === composer, "送れる予約がある間は、確認が届いても入力欄に留まる")
+    XCTAssertTrue(stream.sendsQueuedInputByReturn)
+
+    press(.carriageReturn)
+    XCTAssertEqual(hub.queuedHumanInputs.map(\.isSendNowTarget), [false, true])
+    press(.carriageReturn)
+    press(.carriageReturn)
+    XCTAssertEqual(hub.queuedHumanInputs.map(\.isSendNowTarget), [false, false])
+    XCTAssertEqual(hub.inquiries.map(\.id), [inquiry.id], "入力欄の Enter は確認に答えない")
+
+    press(.tab)
+    pumpMain(until: { stream.focusCoordinator.isDockFocused }, "Tab で確認カードへ移る")
+    XCTAssertFalse(stream.showsComposerInput)
+    press(.carriageReturn)
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+    XCTAssertEqual(
+      Support.deliveredItems(in: hub, sessionId: "s1").joined().map(\.shown),
+      [request, "一", "二", "三"])
+  }
+
   func testComposingTextNeitherSendsQueuedInputNorOpensList() throws {
     let env = try makeLivePaletteWindow(
       "ws-queue-ime", launcher: Support.fakeLauncher(defaultArgs: ["--steering"]))
