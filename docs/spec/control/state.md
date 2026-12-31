@@ -43,18 +43,19 @@ updated: 2026-12-31
 | `kind` | `terminal`・`harness` |
 | `agent` | 端末のタブでは、エージェントのコマンド名。ハーネスのタブでは、主会話の CLI（`claude`・`codex`・`agy`）。エージェントがいないか、まだ決まっていなければ省く |
 | `agentState` | `waiting`・`done`・`working`・`idle`。状態の報告が無ければ省く |
-| `stateChangedAt` | その状態になった時刻（UTC・ミリ秒）。`agentState` と一緒に省く |
-| `message` | 質問か承認の内容（`waiting`）、または最後の応答（`done`）。ほかの状態では省く |
-| `dormant` | [休眠中](../platform/workspace.md)か。休眠中のタブも一覧に出し、一覧に出しても起こさない |
-| `heldByJob` | [ジョブが動かしている会話](../agent/harness.md#ジョブの会話のタブ)か |
+| `stateChangedAt` | 状態が変わった時刻（UTC・ミリ秒）。人がタブを見るか状態をリセットするかして [`idle` に変わった](../chrome/chrome.md#idle-への遷移done-のフォーカス消費とタブのリセット)ときは、更新しない。`agentState` と一緒に省く |
+| `message` | 質問か承認の内容（`waiting`）、または最後の応答（`done`）。ターンが失敗したときと、ハーネスの会話が膠着したときの `done` では、それを知らせる文言。長い文は途中で切る。ほかの状態では省く |
+| `dormant` | [休眠中](../platform/workspace.md)か。休眠中のタブも一覧に出し、一覧に出しても起こさない。[ジョブの実行が使っている会話](../agent/harness.md#ジョブの会話のタブ)のタブは、まだ起こしていなくても `false` |
+| `heldByJob` | タブが、[ジョブが動かしている会話](../agent/harness.md#ジョブの会話のタブ)につながっているか。実行の途中でも、ステップとステップの間と、タブをまだ起こしていない間は `false` |
 
 - 含むタブは `list_tabs` と同じ。Home の[固定のタブ](../chrome/home.md#固定のタブ)は、会話を始めるまでは入力欄でしかないので含まない。
 - `message` を省く条件は、[Attention](../palette/attention.md) の一覧と同じ。文言は、Orbe の表示言語で渡す。
 - 休眠中の会話の `agent` は、保存した会話から読む。
+- 端末のタブの `agent` は、codex・agy の場合、終了か一時停止でシェルに戻った後も残る（→ [codex・agy の状態](../agent/notify.md#codexagy-の状態)）。このとき `agentState` は省く。`agent` があることは、エージェントが動いていることを表さない。
 
 ### 件数と未読
 
-確認待ち・未読・実行中は、`heldByJob` が `false` のタブだけを数える。ジョブが動かしている会話の結果は、ジョブが受け取るため。
+確認待ち・未読・実行中は、`heldByJob` が `false` のタブだけを数える。ジョブが動かしている会話では、完了はジョブが受け取り、確認待ちはジョブの確認待ちとして別に数えるため。
 
 - 確認待ち: `agentState` が `waiting`
 - 未読: `agentState` が `done`。人がタブを見ると[`idle` に変わる](../chrome/chrome.md#idle-への遷移done-のフォーカス消費とタブのリセット)ので、未読を表す別の項目は無い
