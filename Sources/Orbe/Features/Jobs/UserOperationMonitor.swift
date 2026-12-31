@@ -1,6 +1,10 @@
 import AppKit
 
 final class UserOperationMonitor {
+  static let eventTypes: [NSEvent.EventType] = [
+    .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel,
+  ]
+
   var isActive = false {
     didSet { if isActive != oldValue { updateMonitor() } }
   }
@@ -17,7 +21,7 @@ final class UserOperationMonitor {
     monitor = nil
     guard isActive else { return }
     monitor = NSEvent.addLocalMonitorForEvents(
-      matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
+      matching: Self.eventTypes.reduce(into: []) { $0.insert(NSEvent.EventTypeMask(type: $1)) }
     ) { [weak self] event in
       if let self, let window, event.window === window { onOperation() }
       return event

@@ -117,6 +117,24 @@ final class RemoteAccessTests: OrbeTestCase {
     try second.dial().accepts("register", device.registration())
   }
 
+  func testARegistrationSavedWithoutADestinationIsKept() throws {
+    let first = makeMac()
+    let device = try first.register()
+    try first.signIn(device).accepts("register_push", device.pushDestination())
+    first.stop()
+    var saved = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(contentsOf: savedFile)) as? [String: Any])
+    var devices = try XCTUnwrap(saved["devices"] as? [[String: Any]])
+    XCTAssertNotNil(devices[0].removeValue(forKey: "push"), "前提")
+    saved["devices"] = devices
+    try JSONSerialization.data(withJSONObject: saved).write(to: savedFile)
+
+    let second = makeMac()
+    XCTAssertEqual(second.access.devices.map(\.deviceKey), [device.publicKey])
+    XCTAssertNil(second.access.devices.first?.push)
+    try second.signIn(device).accepts("list_tabs")
+  }
+
   func testRegistrationsCopiedToAnotherMacAreDiscarded() throws {
     let first = makeMac()
     _ = try first.register()

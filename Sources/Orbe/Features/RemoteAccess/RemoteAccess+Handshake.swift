@@ -74,11 +74,11 @@ extension RemoteAccess {
     do { try remove(deviceKey, beforeDisconnecting: reply) } catch { throw Self.notSaved(error) }
   }
 
-  private static func invalid(_ key: String) -> ControlError {
+  static func invalid(_ key: String) -> ControlError {
     ControlError(code: -32602, message: "invalid \(key)")
   }
 
-  private static func notSaved(_ error: any Error) -> ControlError {
+  static func notSaved(_ error: any Error) -> ControlError {
     ControlError(code: -32000, message: "cannot save: \(error.localizedDescription)")
   }
 }

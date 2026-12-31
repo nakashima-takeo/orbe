@@ -21,7 +21,7 @@ Mac の設定で登録した iPhone 等のデバイスから、Tailscale 経由�
 
 ## 許可動詞・エラー・アプリ側責務
 
-- **許可動詞と `unregister`**: デバイス許可は接続相手別の明示表で限定する（`list_workspaces`・`list_tabs`・`get_tab_text`・[`read_conversation`](../agent/last-exchange.md)・[`watch_state`](state.md)・[`list_start_options`・`start_conversation`](#会話の開始)・[`send_instruction`・`mark_read`](#次の指示と完了の既読)・[`get_request`・`answer_request`](requests.md)・`unregister`。起動コマンドに秘密情報を含みうる `list_agents` は除外）。デバイス専用動詞は公開鍵必須型で `control.sock` へ混入させず、`unregister` は自登録解除・応答後に全切断する。
+- **許可動詞と `unregister`**: デバイス許可は接続相手別の明示表で限定する（`list_workspaces`・`list_tabs`・`get_tab_text`・[`read_conversation`](../agent/last-exchange.md)・[`watch_state`](state.md)・[`list_start_options`・`start_conversation`](#会話の開始)・[`send_instruction`・`mark_read`](#次の指示と完了の既読)・[`get_request`・`answer_request`](requests.md)・[`register_push`](push.md)・`unregister`。起動コマンドに秘密情報を含みうる `list_agents` は除外）。デバイス専用動詞は公開鍵必須型で `control.sock` へ混入させず、`unregister` は自登録解除・応答後に全切断する。
 - **追加エラー**: `-32010` 未認証 / `-32011` 未登録または署名不一致 / `-32012` 登録情報期限切れ・取消 / `-32013` 別デバイス登録済み。
 - **アプリ側契約**: 自端末も `fd7a:115c:a1e0::/48` 保有を検証してから接続する。`-32011` 受信で鍵を自動削除しない（偽応答対策）。生存確認はアプリ側で行い、未知フィールドは無視する。
 
@@ -44,7 +44,7 @@ Mac の設定で登録した iPhone 等のデバイスから、Tailscale 経由�
 - **指示を持ち越さない**: 会話を再開できなければ、指示を捨てて `failed` と理由を返す（後で接続できたときに、覚えの無い指示が動かないようにする）。少し待てば直る理由だけは `-32000` で返す。ただし、agy は、再開する会話が見つからなくても終わらず、送った指示で新しい会話を始める。
 - **会話の巻き戻しと重ねない**: [巻き戻し](../agent/harness.md#会話の巻き戻し)を確定している間は断る。Mac で戻り先を選んでいる間に届いた指示は、いまの会話へ送り、選択を取りやめる（書き換えた文は Stash に残す）。
 - **2 回は実行しない**: [会話の開始](#会話の開始)と同じ記録を使う。途中で Orbe が終了したときは `unknown`、再開して動き出したことを確かめられていないときは `not_started` を返す。
-- **見分けられない場面**: シェルに戻ったことはシェル統合が知らせるので、シェル統合の無いシェル・ssh 先・tmux の中では分からず、指示がシェルに入ることがある。外部のエディターや選択の画面を開いたエージェント、入力欄に残った書きかけの文、長い会話を再開したときに出る確認の画面も見分けない。
+- **見分けられない場面**: シェルに戻ったことはシェル統合が知らせるので、シェル統合の無いシェル・ssh 先・tmux の中では分からず、指示がシェルに入ることがある。外部のエディターや選択の画面を開いたエージェント、入力欄に残った書きかけの文、長い会話を再開したときに出る確認の画面も見分けない。逆に、スクリーンリーダーモードの claude は、[最初のターンの後はシェルに戻ったと判定され](api.md)、入力を待っていても断る。
 - **見た完了だけを既読にする**: `mark_read` は、見た状態の `stateChangedAt` を受け取り、その後に状態が変わっていれば、何も変えずに `superseded` を返す。`done` のまま次の完了が届いても時刻は進まないので、すれ違ったときは、その完了も既読になる。
 - **アプリ側契約**: `acceptsInstruction` が `true` のタブで `-32000` が返ったら、少し待って同じ `requestId` で送り直す（自動では 3 回まで）。`not_started` と `unknown` の後は、会話か画面を見せて、もう一度送るかを人に選ばせる。`mark_read` には、届いた時刻の文字列をそのまま渡す。
 

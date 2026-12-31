@@ -46,7 +46,7 @@ flowchart LR
 
 | パス | 用途 | spec |
 |---|---|---|
-| `workspaces.json` / `tab-ids.json` / `settings.json` / `app-state.json` / `remote-access.json` | 構成・タブ番号・設定・内部簿記・リモートデバイス登録 | [platform/persistence](spec/platform/persistence.md) |
+| `workspaces.json` / `tab-ids.json` / `settings.json` / `app-state.json` / `remote-access.json` / `push-key.json` | 構成・タブ番号・設定・内部簿記・リモートデバイス登録・通知の鍵 | [platform/persistence](spec/platform/persistence.md) |
 | `gui.conf` | 設定パレットが再生成する ghostty conf 最終層 | [platform/config](spec/platform/config.md) |
 | `jobs/` | ジョブ DB と実行成果物 | [platform/jobs](spec/platform/jobs.md) |
 | `control.sock` / `control.lock` / `instance.lock` | 制御 API ソケット・ソケット公開/削除ロック・GUI 専有ロック | [control/api](spec/control/api.md) |
@@ -60,7 +60,7 @@ flowchart LR
 - `Sources/OrbeJobCore`: ジョブ定義検証・条件式・予定計算・状態遷移の純計算層（時刻・I/O 非依存）
 - `Sources/OrbePaths` / `OrbeControlClient` / `OrbeProcess` / `OrbeSessionLog` / `OrbeSound`: 共有 Foundation 層（`OrbePaths` は `control.sock` 所有 PID 記録・読取、`OrbeControlClient` は送信前の接続先照合を含む）
 - `Sources/orbe-app` / `orbe-cli` / `orbe-mcp` / `orbe-report` / `orbe-terminal-host` / `orbe-terminal-host-launcher` / `orbe-sound`: 実行ターゲット
-- `Packages/OrbeRemoteWire`: 他パッケージ非依存の独立 SwiftPM パッケージ（デバイス側アプリが本体依存を取得せず参照可）。`watch_state` の状態型、`read_conversation` の会話型、[問い合わせ](spec/control/requests.md)の型、登録・認証計算（macOS 固有 API 非依存・Foundation / CryptoKit）
+- `Packages/OrbeRemoteWire`: 他パッケージ非依存の独立 SwiftPM パッケージ（デバイス側アプリが本体依存を取得せず参照可）。`watch_state` の状態型、`read_conversation` の会話型、[問い合わせ](spec/control/requests.md)の型、登録・認証計算、通知の値と暗号化（macOS 固有 API 非依存・Foundation / CryptoKit）
 - `app/`: バンドル素材（`Info.plist`・既定 conf・テーマ・エージェントプラグイン・zsh shim・補完・整形表示シェル）
 
 ## 環境変数（外部契約）

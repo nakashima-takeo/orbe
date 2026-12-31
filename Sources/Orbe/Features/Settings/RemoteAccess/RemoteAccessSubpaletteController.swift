@@ -1,16 +1,23 @@
 import SwiftUI
 
+struct RemoteAccessSettings {
+  let access: RemoteAccess
+  let pushKeys: PushKeyStore
+  let chooseKeyFile: @MainActor () -> URL?
+}
+
 @MainActor
 final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
   enum Page: Equatable {
     case list
     case registration
+    case pushKey
     case device(Data)
   }
 
   let id: SettingsSubpaletteID = .remoteAccess
 
-  private let access: RemoteAccess
+  private let settings: RemoteAccessSettings
   private let host: SettingsSubpaletteHost
   private var page: Page = .list
   private var rows: [RemoteAccessRows.Kind] = []
@@ -20,21 +27,23 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
   private var isCopied = false
   private var listener: UUID?
 
-  init(access: RemoteAccess, host: SettingsSubpaletteHost) {
-    self.access = access
+  init(settings: RemoteAccessSettings, host: SettingsSubpaletteHost) {
+    self.settings = settings
     self.host = host
+    let access = settings.access
     pendingSelection = access.devices.isEmpty ? .register : .acceptance
     listener = access.addListener { [weak self] in self?.handle($0) }
   }
 
-  nonisolated static func entry(for access: RemoteAccess) -> SettingsSubpaletteEntry {
+  nonisolated static func entry(for settings: RemoteAccessSettings) -> SettingsSubpaletteEntry {
     SettingsSubpaletteEntry(
       id: .remoteAccess, labelKey: .settingsRemoteAccessLabel,
-      searchKeywordKeys: [.settingsRemoteAccessNote],
+      searchKeywordKeys: [.settingsRemoteAccessNote, .settingsPushKey],
       detail: { $0.string(.settingsRemoteAccessNote) },
-      makeController: { RemoteAccessSubpaletteController(access: access, host: $0) })
+      makeController: { RemoteAccessSubpaletteController(settings: settings, host: $0) })
   }
 
+  private var access: RemoteAccess { settings.access }
   private var l10n: LocalizationStore { host.localization }
 
   private var shownDevice: RegisteredDevice? {
@@ -85,7 +94,7 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
       palette.breadcrumb = l10n.string(.settingsRemoteAccessBreadcrumb)
       palette.caption = notice
       palette.hint = l10n.string(.settingsRemoteAccessListHint)
-      return RemoteAccessRows.list(access, l10n: l10n)
+      return RemoteAccessRows.list(settings, l10n: l10n)
     case .registration:
       palette.breadcrumb = l10n.string(.settingsRemoteAccessRegisterBreadcrumb)
       palette.caption = ""
@@ -93,12 +102,18 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
       let state = RemoteRegistrationState(access, l10n: l10n)
       palette.customBody = AnyView(RemoteRegistrationView(state: state, clock: access.clock))
       return RemoteAccessRows.registration(state, isCopied: isCopied, l10n: l10n)
+    case .pushKey:
+      palette.breadcrumb = l10n.string(.settingsPushKeyBreadcrumb)
+      palette.caption = l10n.string(.settingsPushKeyNote)
+      palette.hint = l10n.string(.settingsRemoteAccessActionHint)
+      return RemoteAccessRows.pushKeyPage(settings, errorMessage: errorMessage, l10n: l10n)
     case .device:
       guard let device = shownDevice else { return [] }
       palette.breadcrumb = l10n.format(.settingsRemoteAccessDeviceBreadcrumb, device.name)
       palette.caption = RemoteAccessRows.deviceNote(device, now: access.date(), l10n: l10n)
       palette.hint = l10n.string(.settingsRemoteAccessActionHint)
-      return RemoteAccessRows.device(errorMessage: errorMessage, l10n: l10n)
+      return RemoteAccessRows.device(
+        device, errorMessage: errorMessage, now: access.date(), l10n: l10n)
     }
   }
 
@@ -109,19 +124,27 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
     case .register:
       access.offerRegistration()
       show(.registration, selecting: .copy)
+    case .pushKey: show(.pushKey, selecting: .chooseKey)
     case .device(let key): show(.device(key), selecting: .unregister)
     case .copy: copyRegistrationInfo()
     case .renew:
       isCopied = false
       access.offerRegistration()
+    case .chooseKey:
+      guard let file = settings.chooseKeyFile() else { return }
+      changeKey(orShow: .settingsRemoteAccessSaveFailed) {
+        try settings.pushKeys.importKey(from: file)
+      }
+    case .deleteKey:
+      changeKey(orShow: .settingsPushKeyDeleteFailed) { try settings.pushKeys.delete() }
     case .unregister: unregister()
-    case .devicesHeader, .failure: break
+    case .devicesHeader, .failure, .pushStatus: break
     }
   }
 
   func handleRight() -> Bool {
     switch selectedRow {
-    case .acceptance, .register, .device:
+    case .acceptance, .register, .pushKey, .device:
       handleActivate()
       return true
     default: return false
@@ -144,6 +167,7 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
     switch page {
     case .list: return false
     case .registration: show(.list, selecting: .register)
+    case .pushKey: show(.list, selecting: .pushKey)
     case .device(let key): show(.list, selecting: .device(key))
     }
     return true
@@ -181,6 +205,16 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
     guard let text = try? access.registrationInfo?.text() else { return }
     AppPasteboard.copy(text)
     isCopied = true
+    rebuildKeepingSelection()
+  }
+
+  private func changeKey(orShow failure: L10nKey, _ change: () throws -> Void) {
+    do {
+      try change()
+      errorMessage = nil
+    } catch {
+      errorMessage = RemoteAccessRows.keyFailure(error, otherwise: failure, l10n: l10n)
+    }
     rebuildKeepingSelection()
   }
 
