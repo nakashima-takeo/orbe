@@ -36,6 +36,16 @@ final class RemoteWireTests: OrbeTestCase {
     }
   }
 
+  func testAStateFromAnOrbeWithoutRequestsIsRead() throws {
+    let state = try JSONDecoder().decode(
+      RemoteState.self, from: Data(#"{"workspaces":[],"tabs":[],"seq":1}"#.utf8))
+    XCTAssertEqual(state, RemoteState(workspaces: [], tabs: [], requests: []))
+    let rows = #"{"changed":[],"removed":[]}"#
+    let change = try JSONDecoder().decode(
+      RemoteStateChange.self, from: Data(#"{"workspaces":\#(rows),"tabs":\#(rows)}"#.utf8))
+    XCTAssertEqual(change.requests, .init(changed: [], removed: []))
+  }
+
   func testTheRegistrationProofCoversEveryValueInIt() {
     let request = RegistrationRequest(name: "iPhone", deviceKey: deviceKey, for: info())
     XCTAssertTrue(request.isValid(macId: macId, secret: secret))

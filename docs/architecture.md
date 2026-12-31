@@ -60,7 +60,7 @@ flowchart LR
 - `Sources/OrbeJobCore`: ジョブ定義検証・条件式・予定計算・状態遷移の純計算層（時刻・I/O 非依存）
 - `Sources/OrbePaths` / `OrbeControlClient` / `OrbeProcess` / `OrbeSessionLog` / `OrbeSound`: 共有 Foundation 層（`OrbePaths` は `control.sock` 所有 PID 記録・読取、`OrbeControlClient` は送信前の接続先照合を含む）
 - `Sources/orbe-app` / `orbe-cli` / `orbe-mcp` / `orbe-report` / `orbe-terminal-host` / `orbe-terminal-host-launcher` / `orbe-sound`: 実行ターゲット
-- `Packages/OrbeRemoteWire`: 他パッケージ非依存の独立 SwiftPM パッケージ（デバイス側アプリが本体依存を取得せず参照可）。`watch_state` の状態型、`read_conversation` の会話型、登録・認証計算（macOS 固有 API 非依存・Foundation / CryptoKit）
+- `Packages/OrbeRemoteWire`: 他パッケージ非依存の独立 SwiftPM パッケージ（デバイス側アプリが本体依存を取得せず参照可）。`watch_state` の状態型、`read_conversation` の会話型、[問い合わせ](spec/control/requests.md)の型、登録・認証計算（macOS 固有 API 非依存・Foundation / CryptoKit）
 - `app/`: バンドル素材（`Info.plist`・既定 conf・テーマ・エージェントプラグイン・zsh shim・補完・整形表示シェル）
 
 ## 環境変数（外部契約）
