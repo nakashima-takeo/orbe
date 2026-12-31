@@ -47,7 +47,8 @@ extension TimerClock {
       schedule: { deadline, queue, fire in
         nonisolated(unsafe) let work = DispatchWorkItem(block: fire)
         let sleep = Task {
-          try await Task.sleep(until: origin + .seconds(deadline.seconds), clock: .continuous)
+          try await Task.sleep(
+            until: origin + .seconds(deadline.seconds), tolerance: .zero, clock: .continuous)
           queue.async(execute: work)
         }
         return {

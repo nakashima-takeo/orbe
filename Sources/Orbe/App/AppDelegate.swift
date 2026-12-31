@@ -359,7 +359,7 @@ extension AppDelegate {
     }
   }
 
-  // 先に外からの受け口を止めないと、終了の間にアドレスが変わったときに開き直す。
+  // ControlServer.stop() は、外からの受け口を閉じない。残すと、終了の処理の間もデバイスがつなぎ直せる。
   private func stopOutsideWork() {
     MainActor.assumeIsolated { windowController?.remoteAccess?.stop() }
     ControlServer.shared.stop()
