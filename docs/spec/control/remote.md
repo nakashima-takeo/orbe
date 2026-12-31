@@ -6,7 +6,7 @@ updated: 2026-12-31
 
 # ほかのデバイスからの接続
 
-Mac で登録した iPhone などから、その Mac の Orbe に接続し、workspace とタブの一覧、その変化、ターミナルの画面の文字、エージェントへの直前の指示と最後の応答を読む。Mac の前にいなくても、動かしているエージェントの様子を確かめられるようにするため。
+Mac で登録した iPhone などから、その Mac の Orbe に接続し、workspace とタブの一覧、その変化、ターミナルの画面の文字、エージェントへの直前の指示と最後の応答を読み、エージェントの[質問と許可](requests.md)に答える。Mac の前にいなくても、動かしているエージェントの様子を確かめ、答えを待って止まった作業を先へ進められるようにするため。
 
 この文書では、外から接続する iPhone などを「デバイス」と書く。Orbe で「端末」はターミナルを指すため。
 
@@ -140,11 +140,11 @@ Mac の ID は、ハードウェアの UUID と state ディレクトリの場�
 | 相手 | 使える動詞 | それ以外を呼んだとき |
 |---|---|---|
 | 認証前 | `register`・`hello`・`authenticate` | `-32010` |
-| 登録したデバイス | `list_workspaces`・`list_tabs`・`get_tab_text`・[`read_conversation`](../agent/last-exchange.md)・[`watch_state`](state.md)・`unregister` | `-32601` |
+| 登録したデバイス | `list_workspaces`・`list_tabs`・`get_tab_text`・[`read_conversation`](../agent/last-exchange.md)・[`watch_state`](state.md)・[`get_request`・`answer_request`](requests.md)・`unregister` | `-32601` |
 | `control.sock` | [制御 API の動詞](api.md#ツール)のすべて | `-32601` |
 
 - **デバイスに許す動詞は、名前を 1 つずつ挙げて決める。** 制御 API に動詞を足しても、デバイスからは使えない。`list_agents` を許していないのは、応答に入る起動コマンドが、環境変数に書いた鍵などを含みうるため。
-- **デバイスだけの動詞は、デバイスの公開鍵を受け取らないと動かない別の型で持ち、`control.sock` の動詞の表には入れられない。** Mac の中のエージェントが、デバイスになりすまして要求を送れないことを、型で保証するため。
+- **デバイスだけの動詞（`answer_request`・`unregister`）は、デバイスの公開鍵を受け取らないと動かない別の型で持ち、`control.sock` の動詞の表には入れられない。** Mac の中のエージェントが、デバイスになりすまして要求を送れないことを、型で保証するため。
 - `authenticate` が返す `verbs` は、この一覧から作る。デバイスのアプリは、そこにある動詞だけを使う。Orbe の版は、Mac ごとに違うことがあるため。
 
 `unregister` は引数を持たず、その接続のデバイスの登録だけを解除する。応答を返してから、そのデバイスの接続をすべて切る。Mac の設定から解除したときも、接続はすぐに切れる。

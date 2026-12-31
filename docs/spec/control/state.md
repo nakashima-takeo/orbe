@@ -1,12 +1,12 @@
 ---
 title: 状態の全体と変化
-description: watch_state で、すべてのタブと workspace の今の状態を受け取り、その後の変化を受け取り続ける
+description: watch_state で、すべてのタブと workspace と問い合わせの今の状態を受け取り、その後の変化を受け取り続ける
 updated: 2026-12-31
 ---
 
 # 状態の全体と変化
 
-タブの一覧とエージェントの状態を、Orbe の外の画面に表示し続けるための口。[制御 API](api.md) の接続で `watch_state` を送ると、応答で今の状態の全体を返し、その後は、変わった分だけを同じ接続へ送る。定期的に `list_tabs` を呼ばなくても、手元の一覧を今の状態に保てるようにするため。
+タブの一覧と、エージェントの状態と、答えを待っている問い合わせを、Orbe の外の画面に表示し続けるための口。[制御 API](api.md) の接続で `watch_state` を送ると、応答で今の状態の全体を返し、その後は、変わった分だけを同じ接続へ送る。定期的に `list_tabs` を呼ばなくても、手元の一覧を今の状態に保てるようにするため。
 
 ## 使い方
 
@@ -18,7 +18,8 @@ updated: 2026-12-31
 ```json
 {"jsonrpc":"2.0","method":"state_changed","params":{
   "workspaces":{"changed":[],"removed":[]},
-  "tabs":{"changed":[{"tabId":12,"…":"…"}],"removed":[9]}}}
+  "tabs":{"changed":[{"tabId":12,"…":"…"}],"removed":[9]},
+  "requests":{"changed":[],"removed":[]}}}
 ```
 
 `changed` の行は、変わった項目だけではなく、行の全体を持つ。値の無い項目は、鍵を省く。
@@ -61,7 +62,11 @@ updated: 2026-12-31
 - 未読: `agentState` が `done`。人がタブを見ると[`idle` に変わる](../chrome/chrome.md#idle-への遷移done-のフォーカス消費とタブのリセット)ので、未読を表す別の項目は無い
 - 実行中: `agentState` が `working`
 
-Orbe の[件数](../chrome/chrome.md#全-workspace-横断エージェント件数ストリップ)では、この確認待ちに、[ジョブの確認待ち](../platform/jobs.md#確認待ち)の数も足す。`watch_state` は、ジョブの確認待ちを渡さない。
+Orbe の[件数](../chrome/chrome.md#全-workspace-横断エージェント件数ストリップ)では、この確認待ちに、[ジョブの確認待ち](../platform/jobs.md#確認待ち)の数も足す。ジョブの確認待ちの数は、`requests` のうち `job` が付いた行の数と合わないことがある。1 つの会話が複数の問い合わせを出すことがあり、また、利用者が中断して次の入力を待つジョブには、問い合わせが無いことがあるため。
+
+## 問い合わせの行
+
+`requests` は、答えを待っている[問い合わせ](requests.md#一覧の行)の一覧。ID は `requestId`。並びは出た順ではないので、並べるには `raisedAt` を使う。
 
 ## 変化の届き方
 

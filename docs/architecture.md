@@ -83,8 +83,8 @@ Sources/
     Features/            機能単位（Agent / Attention / Chrome / ClosedAgents /
                          Completion / Control / Editor / Harness / Help /
                          Home / Jobs / LoginItem / MenuBar / RemoteAccess /
-                         Search / Settings / Sound / Update / Workspace /
-                         Worktree / WorktreePalette）
+                         Requests / Search / Settings / Sound / Update /
+                         Workspace / Worktree / WorktreePalette）
     DesignSystem/        トークン・パレット・共有コンポーネント（正は design/）
   OrbePaths/             state dir と各ソケット（control.sock・host.sock・report.sock）の解決、control.sock の所有プロセス ID の記録・読取、state dir・端末ホストの専有の共有土台（Foundation のみ）
   OrbeControlClient/     control.sock への接続・送信前の接続先の照合・1 往復（JSON を扱わない。Foundation・os のみ）
