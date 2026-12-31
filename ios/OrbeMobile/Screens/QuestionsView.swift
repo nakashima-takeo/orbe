@@ -20,26 +20,27 @@ struct QuestionsView: View {
         VStack(alignment: .leading, spacing: 16) {
           QuestionText(text: draft.current.body)
           QuestionOptions(draft: Bindable(state)[draft: request, questions])
+            .id(draft.index)
             .padding(.horizontal, -8)
         }
       }
       .onGeometryChange(for: CGFloat.self) {
         $0.size.height
       } action: { old, new in
-        if new < old { proxy.scrollTo(QuestionOptions.freeTextID, anchor: .bottom) }
+        if new < old { showFreeText(proxy) }
       }
-      .onChange(of: draft.freeText) {
-        proxy.scrollTo(QuestionOptions.freeTextID, anchor: .bottom)
-      }
-      .onChange(of: draft.pick) {
-        proxy.scrollTo(QuestionOptions.freeTextID, anchor: .bottom)
-      }
+      .onChange(of: draft.freeText) { showFreeText(proxy) }
+      .onChange(of: draft.pick) { showFreeText(proxy) }
       .onChange(of: draft.index) {
         choiceHasFailed = false
         proxy.scrollTo(QuestionText.id, anchor: .top)
       }
     }
     footer
+  }
+
+  private func showFreeText(_ proxy: ScrollViewProxy) {
+    if draft.pick == .freeText { proxy.scrollTo(QuestionOptions.freeTextID, anchor: .bottom) }
   }
 
   private var tabs: some View {
@@ -132,6 +133,8 @@ private struct QuestionOptions: View {
 
   @Binding var draft: QuestionDraft
 
+  @State private var hasWritten = false
+
   var body: some View {
     let question = draft.current
     VStack(spacing: 6) {
@@ -151,7 +154,9 @@ private struct QuestionOptions: View {
         ) {
           draft.pick = .freeText
         }
-        if isWriting {
+        .onChange(of: isWriting) { hasWritten = true }
+        // 入力欄の場所を詰めると、末尾まで動かしていた画面が、選び直した時に動く。
+        if isWriting || hasWritten {
           MultilineField(placeholder: "回答を入力…", label: "回答", text: $draft.freeText)
             .padding(.vertical, 11)
             .padding(.horizontal, 14)
@@ -162,6 +167,8 @@ private struct QuestionOptions: View {
             }
             .padding(.top, 2)
             .id(Self.freeTextID)
+            .opacity(isWriting ? 1 : 0)
+            .disabled(!isWriting)
         }
       }
     }
@@ -190,9 +197,9 @@ private struct QuestionOptionRow: View {
           }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        if isSelected {
-          Icon(.check, size: 16, color: Palette.accentBright).padding(.top, 3)
-        }
+        Icon(.check, size: 16, color: Palette.accentBright)
+          .padding(.top, 3)
+          .opacity(isSelected ? 1 : 0)
       }
       .multilineTextAlignment(.leading)
       .padding(.vertical, 13)

@@ -84,9 +84,18 @@ import XCTest
 
   func testFreeAnswerStaysAboveKeyboard() {
     open("gw")
-    app.buttons.matching(NSPredicate(format: "label CONTAINS 'その他（自由入力）'")).firstMatch.tap()
+    let options = ["legacy は残す", "legacy も削除する", "何も削除しない", "その他（自由入力）"].map(row)
+    XCTAssertTrue(options[3].waitForExistence(timeout: 10))
+    let places = options.map(\.frame)
+    options[1].tap()
+    XCTAssertEqual(options.map(\.frame), places, "選んでも、選択肢の文字は動かない")
+    options[3].tap()
     XCTAssertLessThanOrEqual(
       app.textFields["回答"].frame.maxY, app.buttons["次へ"].frame.minY, "選ぶと、入力欄の全体が見える")
+    let scrolled = options.map(\.frame)
+    options[2].tap()
+    XCTAssertEqual(options.map(\.frame), scrolled, "「その他」から選び直しても、画面は動かない")
+    options[3].tap()
     write(in: "回答", andPress: "次へ")
   }
 
@@ -98,6 +107,10 @@ import XCTest
   private func open(_ screen: String) {
     app.launchArguments = ["--screen", screen]
     app.launch()
+  }
+
+  private func row(_ text: String) -> XCUIElement {
+    app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
   }
 
   private func openDiff() {
