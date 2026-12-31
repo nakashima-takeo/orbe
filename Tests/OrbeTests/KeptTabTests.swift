@@ -11,7 +11,8 @@ final class KeptTabTests: OrbeTestCase {
     {"tab":7,"workspace":"\(workspace)","cwd":"/usr/作業","openedByJob":true,\
     "agent":{"command":"claude","sessionId":"s-1"},\
     "report":{"state":"working","message":{"text":"文言","source":"tool"},"stateChangedAt":60.5,\
-    "notifiedWait":{"state":"ended","at":59.5}}}
+    "notifiedWait":{"state":"ended","at":59.5},\
+    "completion":{"message":{"text":"応答","source":"tool"}}}}
     """
   private static let publishedTurn = """
     {"agent":{"command":"codex","sessionId":"c-1"},\
@@ -28,7 +29,8 @@ final class KeptTabTests: OrbeTestCase {
       report: AgentReport(
         state: "working", message: .text(AgentMessage(text: "文言", source: "tool")),
         stateChangedAt: Date(timeIntervalSince1970: 60.5),
-        notified: .waitEnded(at: Date(timeIntervalSince1970: 59.5))))
+        notified: .waitEnded(at: Date(timeIntervalSince1970: 59.5)),
+        ending: .reported(AgentMessage(text: "応答", source: "tool"))))
     let failed = KeptTab(
       agent: AgentSession(command: "codex", sessionId: "c-1"),
       report: AgentReport(
@@ -60,6 +62,8 @@ final class KeptTabTests: OrbeTestCase {
       (
         ["report", "notifiedWait", "at"], { $0.report?.notified = .waitEnded(at: Self.receivedAt) }
       ),
+      (["report", "completion"], { $0.report?.ending = nil }),
+      (["report", "completion", "message"], { $0.report?.ending = .reported(nil) }),
     ]
     let turnItems: [Item] = [
       (["report", "message", "text"], { $0.report?.message = .turnFailed(detail: nil) }),
@@ -115,6 +119,9 @@ final class KeptTabTests: OrbeTestCase {
     XCTAssertEqual(
       try kept("report", "message", "text", as: "a\u{1b}[2J").report?.message,
       .text(AgentMessage(text: "a[2J", source: "tool")))
+    XCTAssertEqual(
+      try kept("report", "completion", "message", "text", as: "a\u{1b}[2J").report?.ending,
+      .reported(AgentMessage(text: "a[2J", source: "tool")))
     for outOfRange in [-1e20, 1e20, 1001] {
       XCTAssertEqual(
         try kept("report", "stateChangedAt", as: outOfRange).report?.stateChangedAt,

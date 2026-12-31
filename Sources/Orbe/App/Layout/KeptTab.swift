@@ -107,7 +107,7 @@ private struct WireAgent: Codable {
 
 private struct WireReport: Codable {
   private enum CodingKeys: String, CodingKey {
-    case state, message, stateChangedAt, notifiedWait, turn
+    case state, message, stateChangedAt, notifiedWait, turn, completion
   }
 
   let state: String
@@ -116,6 +116,7 @@ private struct WireReport: Codable {
   let stateChangedAt: Double?
   let notifiedWait: WireKeptWait?
   let turn: WireTurn?
+  let completion: WireCompletion?
 
   init(_ value: AgentReport) {
     state = value.state
@@ -123,6 +124,12 @@ private struct WireReport: Codable {
     stateChangedAt = value.stateChangedAt.timeIntervalSince1970
     notifiedWait = WireKeptWait(value.notified)
     turn = WireTurn(value.notified)
+    completion =
+      if case .reported(let message)? = value.ending {
+        WireCompletion(AgentReport.Completion(message: message))
+      } else {
+        nil
+      }
   }
 
   init(from decoder: any Decoder) throws {
@@ -132,6 +139,7 @@ private struct WireReport: Codable {
     stateChangedAt = content.value(.stateChangedAt, or: nil)
     notifiedWait = content.value(.notifiedWait, or: nil)
     turn = content.value(.turn, or: nil)
+    completion = content.value(.completion, or: nil)
   }
 
   func value(receivedAt: Date) -> AgentReport {
@@ -139,7 +147,8 @@ private struct WireReport: Codable {
       state: state, message: message?.value,
       stateChangedAt: stateChangedAt.map(Date.init(timeIntervalSince1970:)) ?? receivedAt,
       notified: turn.map { .state($0.value) }
-        ?? notifiedWait?.value(receivedAt: receivedAt) ?? .nothing)
+        ?? notifiedWait?.value(receivedAt: receivedAt) ?? .nothing,
+      ending: completion.map { .reported($0.value.message) })
   }
 }
 
