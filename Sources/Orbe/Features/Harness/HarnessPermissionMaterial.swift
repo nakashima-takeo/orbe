@@ -89,7 +89,7 @@ struct HarnessPermissionMaterials: Equatable, Sendable {
     let safePath = HarnessTextSanitizer.sanitizeApprovalIdentifierResult(
       path, limit: HarnessTextSanitizer.maxToolTitleLimit)
     let result = HarnessDiffBuilder.build(
-      oldText: oldText, newText: newText, maxBytes: remainingBytes)
+      oldText: oldText, newText: newText, maxBytes: remainingBytes, requiresExactChanges: true)
     remainingBytes -= result.rows.reduce(0) { $0 + ($1.lineText?.utf8.count ?? 0) }
     items.append(
       .diff(

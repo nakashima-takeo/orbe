@@ -148,7 +148,8 @@ enum HarnessDiffBuilder {
     newText: String,
     contextLines: Int = defaultContextLines,
     maxDisplayRows: Int = defaultMaxDisplayRows,
-    maxBytes: Int = .max
+    maxBytes: Int = .max,
+    requiresExactChanges: Bool = false
   ) -> HarnessDiffResult {
     if HarnessDiffMetrics.isInputTooLarge(oldText: oldText, newText: newText) {
       return .inputTooLarge
@@ -160,8 +161,13 @@ enum HarnessDiffBuilder {
     }
     if old.utf8.elementsEqual(newText.utf8) { return .empty }
 
-    let hunks = LineDiff.hunks(
-      base: old, current: TextRope(newText), limit: .edits(HarnessDiffMetrics.editLimit))
+    let current = TextRope(newText)
+    let limit = LineDiff.Limit.edits(HarnessDiffMetrics.editLimit)
+    guard
+      let hunks = requiresExactChanges
+        ? LineDiff.exactHunks(base: old, current: current, limit: limit)
+        : LineDiff.hunks(base: old, current: current, limit: limit)
+    else { return .inputTooLarge }
     guard !hunks.isEmpty else { return .empty }
 
     let totalAdded = hunks.reduce(0) { $0 + $1.newCount }

@@ -98,6 +98,20 @@ final class HarnessPermissionMaterialsTests: OrbeTestCase {
     ])
     XCTAssertEqual(tooLarge.firstDiff?.result, .inputTooLarge)
     XCTAssertEqual(tooLarge.firstDiff?.isTruncated, true)
+
+    func changing(_ count: Int) -> HarnessDiffResult? {
+      func text(_ name: String) -> String {
+        (0..<count).map { "\(name)-\($0)\nsame-\($0)\n" }.joined()
+      }
+      return HarnessPermissionMaterials(content: [
+        .diff(path: "a.txt", oldText: text("old"), newText: text("new"))
+      ]).firstDiff?.result
+    }
+    let atLimit = HarnessDiffMetrics.editLimit / 2
+    XCTAssertEqual(changing(atLimit)?.addedCount, atLimit)
+    XCTAssertEqual(changing(atLimit)?.removedCount, atLimit)
+    XCTAssertEqual(
+      changing(atLimit + 1), .inputTooLarge, "変わっていない行を、変更として見せない")
   }
 
   private func assertRowsAreActualChanges(
