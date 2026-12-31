@@ -93,7 +93,7 @@ extension HarnessEffortTests {
       XCTAssertEqual(Probe.deliveredCount(hub), changesCommand ? 0 : 1)
       XCTAssertEqual(Probe.isWaitingRecovery(hub), changesCommand)
       XCTAssertEqual(world.pendingTimers.count, changesCommand ? 1 : 0)
-      XCTAssertEqual(hub.queuedHumanInputs, changesCommand ? [input] : [])
+      XCTAssertEqual(hub.queuedHumanInputs.map(\.shown), changesCommand ? [input] : [])
     }
   }
 }

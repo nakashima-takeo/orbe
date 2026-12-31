@@ -137,16 +137,19 @@ extension HarnessAutoFallbackEngineTests {
       let agy = HarnessAgyConnectionWorld(
         connected: try XCTUnwrap(hub.rootSession.connection?.adapterCommand), world: world)
       agy.install(on: hub)
+      hub.submitHuman("!say 準備")
+      Support.waitForOutcomes(in: hub, atLeast: 1)
       agy.changeCommand()
       agy.load(percent)
 
       hub.submitHuman("!say 回答")
-      Support.waitForOutcomes(in: hub, atLeast: 1)
+      Support.waitForOutcomes(in: hub, atLeast: 2)
 
       let handsOff = percent == 100
       XCTAssertEqual(Probe.handoffs(hub).map(\.toKind), handsOff ? [.codex] : [])
       XCTAssertEqual(hub.rootSession.kind, handsOff ? .codex : .agy)
-      XCTAssertEqual(Probe.deliveredCount(hub), 1)
+      XCTAssertEqual(Probe.deliveredCount(hub), 2)
+      if handsOff { try assertHandoffBeforeLastDelivery(in: hub) }
       guard case .completed = Probe.outcomes(hub).last else {
         return XCTFail("\(percent) \(Probe.outcomes(hub))")
       }
@@ -171,7 +174,7 @@ extension HarnessAutoFallbackEngineTests {
 
       let reasons: [HarnessFallbackExhaustedCandidateReason] =
         [.adapterUnavailable]
-        + (otherCanRecover ? [.quotaExhausted(poolLabel: nil, resetAtMs: nil)] : [])
+        + (otherCanRecover ? [.quotaExhausted(poolLabel: "5h", resetAtMs: nil)] : [])
       let logs = Probe.exhaustedLogs(hub)
       XCTAssertEqual(logs.map(\.mode), [otherCanRecover ? .waitingRecovery : .stopped])
       XCTAssertEqual(logs.first?.detail.candidates.map(\.reason), reasons)

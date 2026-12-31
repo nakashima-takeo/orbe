@@ -119,7 +119,7 @@ extension HarnessAutoFallbackEngineTests {
       XCTAssertEqual(Probe.isWaitingRecovery(hub), caller == 100)
       XCTAssertEqual(Probe.deliveredCount(hub), caller == 100 ? 0 : 1)
       if caller == 100 {
-        XCTAssertEqual(hub.queuedHumanInputs, ["!say 回復後の回答"])
+        XCTAssertEqual(hub.queuedHumanInputs.map(\.shown), ["!say 回復後の回答"])
       } else {
         XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("回復後の回答"))
       }
