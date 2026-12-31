@@ -277,6 +277,7 @@ extension HarnessTerminationAndCloseGateTests {
         stream.beginRewind()
         XCTAssertEqual(stream.composer.draft, "!permission gate", "前提: 戻す発話を選んでいる")
         stream.composer.updateDraftFromUser("書き換え")
+        stream.rewindConfirmGuard.disarm()
         if isSubmitted { stream.submitComposer() }
         XCTAssertEqual(stream.canCompose, !isSubmitted, "前提: 送った発話は接続を待つ")
 

@@ -34,6 +34,7 @@ extension HarnessStreamModel {
     selectRewind(last)
     syncRuntimeSnapshot()
     focusComposer()
+    rewindConfirmGuard.arm()
   }
 
   func handleRewindMoveCommand(
@@ -72,9 +73,9 @@ extension HarnessStreamModel {
   }
 
   func submitRewind(_ text: String) -> Bool {
-    guard let selection = rewindSelection, liveHub != nil, let body = boundBody else {
-      return false
-    }
+    guard !rewindConfirmGuard.isActive, let selection = rewindSelection, liveHub != nil,
+      let body = boundBody
+    else { return false }
     showRewoundStream()
     composer.clearAfterSubmit()
     rewindSelection = nil

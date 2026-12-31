@@ -25,6 +25,7 @@ extension HarnessComposerAndInterruptTests {
     pressEscape(in: stream, times: 2)
     XCTAssertEqual(stream.composer.draft, spoken[2])
     XCTAssertEqual(shownUtterances(in: stream), Array(spoken[..<2]))
+    passConfirmGuard(in: stream)
     stream.submitComposer()
     XCTAssertEqual(stream.composer.draft, spoken[2], "戻せない発話は送れない")
     for expected in [spoken[1], spoken[0], spoken[0]] {
@@ -72,6 +73,7 @@ extension HarnessComposerAndInterruptTests {
       let rewrite = {
         self.pressEscape(in: stream, times: 2)
         stream.composer.updateDraftFromUser("書き換え")
+        self.passConfirmGuard(in: stream)
         stream.submitComposer()
         XCTAssertFalse(stream.canCompose, "\(name): 確定中は入力できない")
       }
@@ -158,6 +160,11 @@ extension HarnessComposerAndInterruptTests {
 
   private func pressEscape(in stream: HarnessStreamModel, times: Int = 1) {
     for _ in 0..<times { XCTAssertTrue(stream.handleLocalKeyDown(.key("\u{1b}", []))) }
+  }
+
+  private func passConfirmGuard(in stream: HarnessStreamModel) {
+    let passed = stream.rewindConfirmGuard.monotonicNow() + HarnessConfirmGuard.interval
+    stream.rewindConfirmGuard.monotonicNow = { passed }
   }
 
   private func shownUtterances(in stream: HarnessStreamModel) -> [String] {

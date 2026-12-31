@@ -91,7 +91,11 @@ extension DesignFlowSnapshotTests {
         },
         ready: { stream.composer.draft.hasSuffix("範囲外の値も含めて") }),
       InteractiveFlowStep(
-        label: "submitting", action: { press(.key("\r", [])) },
+        label: "submitting",
+        action: {
+          stream.rewindConfirmGuard.disarm()
+          press(.key("\r", []))
+        },
         ready: { stream.rewindSubmission != nil }),
       InteractiveFlowStep(
         label: "answered",

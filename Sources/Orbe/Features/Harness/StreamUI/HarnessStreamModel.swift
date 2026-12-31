@@ -89,6 +89,7 @@ final class HarnessStreamModel {
   @ObservationIgnored var inFlightInput: HarnessInFlightInput?
   @ObservationIgnored var displayedRewindIndex: Int?
   @ObservationIgnored var rewindRedrawTask: Task<Void, Never>?
+  @ObservationIgnored let rewindConfirmGuard = HarnessConfirmGuard()
 
   var activeDisplayedSessionId: String { inspectedSessionId ?? rootSessionId }
 
