@@ -110,6 +110,14 @@ final class ClaudeRequestTests: OrbeTestCase {
     XCTAssertEqual(unread.materials.items, [], "今の中身を読めなければ、パスだけ")
   }
 
+  func testHiddenCharactersInAPermissionTitleAreShownNotRemoved() throws {
+    let path = "/a\u{202E}txt.sh"
+    let hook = try Self.request("Edit", ["file_path": path, "old_string": "a", "new_string": "b"])
+    let request = Self.open("Edit", subject: path, hook)
+    XCTAssertEqual(request.row.heading, #"/a\u{202E}txt.sh"#)
+    XCTAssertEqual(try content(request).title, #"Edit /a\u{202E}txt.sh"#)
+  }
+
   func testAPlanIsShownLikeAPermission() throws {
     let plan = "# ログイン画面の作り直し\n\n1. 見た目を直す"
     let hook = try Self.request("ExitPlanMode", ["plan": plan, "planFilePath": "/plan.md"])

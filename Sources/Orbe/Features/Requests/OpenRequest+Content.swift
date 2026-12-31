@@ -65,7 +65,7 @@ extension RemoteRequestContent.Question {
 
 extension RaisedRequest {
   fileprivate func title(heading: String?) -> String {
-    let toolName = HarnessTextSanitizer.sanitizeTitle(report.toolName)
+    let toolName = HarnessTextSanitizer.sanitizeApprovalSingleLine(report.toolName)
     guard let heading else { return toolName }
     return report.headingNeedsToolName ? "\(toolName) \(heading)" : heading
   }

@@ -130,8 +130,7 @@ extension OpenRequest {
         case .question(let questions):
           Self.line(questions.first?.question) ?? Self.line(questions.first?.header)
         }
-      case .raised(let raised, _):
-        Self.line(raised.report.headingText) ?? Self.line(raised.report.toolName)
+      case .raised(let raised, _): Self.line(for: raised.report)
       case .terminal(let message, let questions):
         Self.line(questions.first?.question) ?? Self.line(message)
       }
@@ -142,6 +141,14 @@ extension OpenRequest {
   private static func line(for permission: HarnessPermissionInquiry) -> String {
     if permission.kind?.lowercased() == "execute" { return permission.titleFirstLine }
     return permission.materials.firstDiff?.path ?? permission.title
+  }
+
+  private static func line(for request: AgentRequestReport.Request) -> String? {
+    guard request.kind == .permission else {
+      return line(request.headingText) ?? line(request.toolName)
+    }
+    return HarnessTextSanitizer.sanitizeOptionalApprovalSingleLine(
+      request.headingText, limit: HarnessTextSanitizer.maxToolTitleLimit)
   }
 
   private static func line(_ raw: String?) -> String? {
