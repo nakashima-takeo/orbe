@@ -187,6 +187,51 @@ extension SampleTexts {
       3. No, and tell Codex what to do
     """
 
+  static let longCellScreen = """
+    › 全角文字の右半分が欠けるのを直して
+
+    • 描画の流れを確認します。
+
+    • Explored
+      └ Read cell.zig, Metal.zig, shaped.zig
+        Search wide_char in src/renderer
+
+    • 全角文字の幅が、背景では 2 セル、文字では
+      1 セルとして扱われています。
+
+    • Edited src/renderer/cell.zig (+6 -2)
+        41    const cell = row.cells[x];
+        42 -  const width = grid.cell_width;
+        42 +  const width = switch (cell.wide) {
+        43 +      .wide => grid.cell_width * 2,
+        44 +      else => grid.cell_width,
+        45 +  };
+        46    const rect = bounds(x, y, width);
+
+    • Ran zig build test -Dtest-filter=cell
+      └ 45 passed, 1 failed.
+        expected 16, found 8
+        src/renderer/shaped.zig:118
+
+    • 文字の形をまとめる処理でも、同じ幅を使う
+      必要がありました。
+
+    • Edited src/renderer/shaped.zig (+1 -1)
+        118 -  .advance = grid.cell_width,
+        118 +  .advance = cell.advance(grid),
+
+    • Ran zig build test -Dtest-filter=cell
+      └ All 46 tests passed.
+
+    Would you like to run the following command?
+
+    $ git push origin fix/wide-cell
+
+    › 1. Yes, proceed
+      2. Yes, and don't ask again
+      3. No, and tell Codex what to do
+    """
+
   static let ciScreen = """
     > CI が落ちてるので直して
 

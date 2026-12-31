@@ -12,6 +12,9 @@ struct DetailContentView: View {
       }
     case .screen(let text):
       ScreenBody(top: 12, side: 18, bottom: 24) { TerminalText(text: text) }
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
+        // 開始位置は、見出しと下端の大きさが決まる前に計算される。
+        .defaultScrollAnchor(.bottom, for: .sizeChanges)
     case .permission(let permission):
       ScreenBody(top: 14, side: 20, bottom: 20) { PermissionView(permission: permission) }
     }

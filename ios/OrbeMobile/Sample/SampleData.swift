@@ -1,8 +1,8 @@
 import Foundation
 
 struct SampleData {
-  enum Extra {
-    case plan, macOnlyRequest, macOnlyWithoutScreen, secondRequest, otherPermissions
+  enum Extra: Equatable {
+    case plan, macOnlyRequest(screen: String), macOnlyWithoutScreen, secondRequest, otherPermissions
   }
 
   private(set) var macs: [Mac] = []
@@ -156,12 +156,12 @@ extension SampleData {
   }
 
   private mutating func addGhostty(to contents: inout Mac.Contents, including extra: Extra?) {
-    if extra == .macOnlyRequest {
+    if case .macOnlyRequest(let screen) = extra {
       add(
         Self.cellTab, to: &contents, in: Self.ghostty, "セル描画の修正",
         Mac.Activity(agent: "codex", state: .waiting, changedAt: minutesAgo(6)),
         showing: .conversation(
-          Conversation(prompt: "全角文字の右半分が欠けるのを直して"), screen: SampleTexts.cellScreen))
+          Conversation(prompt: "全角文字の右半分が欠けるのを直して"), screen: screen))
       contents.requests.append(
         Mac.Request(
           id: "cell", owner: .tab(Self.cellTab.id), agent: "codex",

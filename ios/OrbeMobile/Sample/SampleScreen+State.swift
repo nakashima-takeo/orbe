@@ -11,7 +11,7 @@ extension SampleScreen {
     case .plan: state.path = [.detail(.tab(SampleData.reconnectTab))]
     case .docs: state.path = [.detail(.tab(SampleData.docsTab))]
     case .job: state.path = [.detail(.request(SampleData.jobRequest))]
-    case .mac: state.path = [.detail(.tab(SampleData.cellTab))]
+    case .mac, .tail: state.path = [.detail(.tab(SampleData.cellTab))]
     case .fail:
       state.path = [.detail(.tab(SampleData.gatewayTab))]
       var draft = QuestionDraft(SampleTexts.cleanupQuestions)
@@ -53,7 +53,10 @@ extension SampleScreen {
   private var data: SampleData {
     switch self {
     case .plan: SampleData(now: Date(), including: .plan)
-    case .mac: SampleData(now: Date(), including: .macOnlyRequest)
+    case .mac:
+      SampleData(now: Date(), including: .macOnlyRequest(screen: SampleTexts.cellScreen))
+    case .tail:
+      SampleData(now: Date(), including: .macOnlyRequest(screen: SampleTexts.longCellScreen))
     case .heading: SampleData(now: Date(), including: .macOnlyWithoutScreen)
     case .diff: SampleData(now: Date(), including: .secondRequest)
     case .arguments, .omitted: SampleData(now: Date(), including: .otherPermissions)

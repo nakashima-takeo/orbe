@@ -15,7 +15,8 @@ import Testing
     "Mac でだけ答えられる待ちには、待っている内容と、その Mac で回答する案内を出す",
     arguments: [
       MacOnlyWait(
-        extra: .macOnlyRequest, title: "セル描画の修正", tab: SampleData.cellTab,
+        extra: .macOnlyRequest(screen: SampleTexts.cellScreen), title: "セル描画の修正",
+        tab: SampleData.cellTab,
         content: .screen(SampleTexts.cellScreen)),
       MacOnlyWait(
         extra: .macOnlyWithoutScreen, title: "ビルドの警告の解消", tab: SampleData.buildTab,
