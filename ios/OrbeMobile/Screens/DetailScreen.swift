@@ -27,7 +27,7 @@ struct DetailScreen: View {
         switch detail.body {
         case .request(let request, let content):
           RequestView(request: request, content: content).id(request)
-        case .ended(let request, let content, let text):
+        case .unanswerable(let request, let content, let text):
           RequestView(request: request, content: content, ending: text).id(request)
         case .content(let content, let footer):
           DetailContentView(content: content, footer: footer)

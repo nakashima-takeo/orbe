@@ -135,6 +135,13 @@ import Observation
     update(request.mac) { contents in contents.requests.removeAll { $0.id == request.id } }
   }
 
+  func setAnswerable(_ isAnswerable: Bool, _ request: RequestRef) {
+    update(request.mac) { contents in
+      guard let index = contents.requests.firstIndex(where: { $0.id == request.id }) else { return }
+      contents.requests[index].isAnswerable = isAnswerable
+    }
+  }
+
   func stopAccepting(_ tab: TabRef) {
     update(tab.mac) { contents in
       guard let index = contents.tabs.firstIndex(where: { $0.id == tab.id }) else { return }

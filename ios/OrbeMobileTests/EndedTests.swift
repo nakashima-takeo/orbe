@@ -21,8 +21,27 @@ import Testing
     #expect(followed(shown, subject) == shown.body)
     macs.endOnMac(SampleData.emitRequest)
     #expect(
-      followed(shown, subject) == .ended(SampleData.emitRequest, migration, "Mac で回答済みです"))
+      followed(shown, subject)
+        == .unanswerable(SampleData.emitRequest, migration, "Mac で回答済みです"))
     #expect(try state.request(of: subject).0 == SampleData.adapterRequest)
+  }
+
+  @Test("開いている問い合わせに Mac でだけ答えられるようになっても、その中身のまま案内を出し、次の問い合わせには替わらない")
+  func movedToMac() throws {
+    let subject = Subject.tab(SampleData.emitTab)
+    let request = SampleData.emitRequest
+    let shown = try state.detail(subject)
+    func follow(_ detail: Detail) -> Detail {
+      detail.followed(by: Detail(subject, in: state), for: subject, in: state)
+    }
+    macs.setAnswerable(false, request)
+    #expect(try state.request(of: subject).0 == SampleData.adapterRequest)
+    let moved = follow(shown)
+    #expect(moved.body == .unanswerable(request, migration, "MacBook Pro で回答してください"))
+    macs.setAnswerable(true, request)
+    #expect(follow(moved).body == shown.body)
+    macs.endOnMac(request)
+    #expect(follow(moved).body == .unanswerable(request, migration, "Mac で回答済みです"))
   }
 
   @Test("行から開いた問い合わせが Mac で回答されると、見出しから待ちの印を消す") func endedRequestIsNotWaiting() throws {

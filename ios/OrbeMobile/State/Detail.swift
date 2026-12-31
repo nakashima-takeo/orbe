@@ -11,7 +11,7 @@ struct Detail: Equatable {
 
   enum Body: Equatable {
     case request(RequestRef, RequestContent)
-    case ended(RequestRef, RequestContent, String)
+    case unanswerable(RequestRef, RequestContent, String)
     case content(Content, Footer?)
   }
 
@@ -72,14 +72,10 @@ extension Detail {
   @MainActor func followed(by current: Detail?, for subject: Subject, in state: AppState) -> Detail
   {
     switch body {
-    case .ended: return self
-    case .request(let request, let content) where state.hasEndedOnMac(request):
-      let mac = state.macs.all[request.mac]?.name ?? "Mac"
-      let text = state.failure(of: .answer(request))?.text(on: mac) ?? "Mac で回答済みです"
-      return ending(with: .ended(request, content, text), header: current?.header)
-    case .request, .content:
+    case .request(let request, let content), .unanswerable(let request, let content, _):
+      return staying(on: request, content, with: current, in: state)
+    case .content(let content, _):
       if let current { return current }
-      guard case .content(let content, _) = body else { return self }
       let text =
         switch subject {
         case .tab: "このタブは閉じられています"
@@ -87,6 +83,29 @@ extension Detail {
         }
       return ending(with: .content(content, .status(text)), header: nil)
     }
+  }
+
+  @MainActor private func staying(
+    on request: RequestRef, _ content: RequestContent, with current: Detail?, in state: AppState
+  ) -> Detail {
+    let mac = state.macs.all[request.mac]
+    if state.hasEndedOnMac(request) {
+      let text = state.failure(of: .answer(request))?.text(on: mac?.name ?? "Mac")
+      return ending(
+        with: .unanswerable(request, content, text ?? "Mac で回答済みです"), header: current?.header)
+    }
+    guard let mac, let pending = mac.contents?.requests.first(where: { $0.id == request.id }) else {
+      return current ?? self
+    }
+    var detail = Detail(.request(request), in: state) ?? self
+    detail.header = current?.header ?? header
+    if !pending.isAnswerable {
+      detail.body = .unanswerable(request, content, mac.answerOnMacText)
+      detail.sources = []
+    } else if case .content = detail.body {
+      detail.body = .request(request, content)
+    }
+    return detail
   }
 
   private func ending(with body: Body, header: Header?) -> Detail {
