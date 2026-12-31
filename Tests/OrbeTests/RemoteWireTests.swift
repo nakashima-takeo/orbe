@@ -54,10 +54,38 @@ final class RemoteWireTests: OrbeTestCase {
     }
   }
 
+  func testTheRegistrationProofKeepsItsPublishedForm() {
+    let request = RegistrationRequest(name: "書斎の iPhone", deviceKey: deviceKey, for: info())
+    var proven = Data("orbe-remote-1 register\0".utf8)
+    proven += withUnsafeBytes(of: macId.uuid) { Data($0) }
+    proven += mac.publicKey.compressedRepresentation
+    proven += deviceKey
+    proven += Data("書斎の iPhone".utf8)
+    XCTAssertTrue(
+      HMAC<SHA256>.isValidAuthenticationCode(
+        request.proof, authenticating: proven, using: SymmetricKey(data: secret)))
+  }
+
+  func testTheSignedBytesKeepTheirPublishedForm() throws {
+    let lengths = [16, 33, 16, 33, 32, 32]
+    let parts = lengths.enumerated().map {
+      Data(repeating: UInt8($0.offset + 1), count: $0.element)
+    }
+    let challenge = SessionChallenge(
+      macId: try XCTUnwrap(UUID(uuidString: "01010101-0101-0101-0101-010101010101")),
+      macKey: parts[1], hostAddress: parts[2], deviceKey: parts[3], deviceNonce: parts[4],
+      macNonce: parts[5])
+    let values = parts.reduce(Data(), +)
+    for (side, name) in [(SessionChallenge.Side.mac, "mac"), (.device, "device")] {
+      XCTAssertEqual(
+        challenge.message(signedBy: side), Data("orbe-remote-1 session \(name)\0".utf8) + values)
+    }
+  }
+
   func testASessionSignatureHoldsOnlyForItsSideKeysAndNonces() throws {
     let challenge = SessionChallenge(
-      macId: macId, macKey: mac.publicKey.compressedRepresentation, deviceKey: deviceKey,
-      deviceNonce: .remoteNonce(), macNonce: .remoteNonce())
+      macId: macId, macKey: mac.publicKey.compressedRepresentation, hostAddress: Data(count: 16),
+      deviceKey: deviceKey, deviceNonce: .remoteNonce(), macNonce: .remoteNonce())
     let macSignature = try mac.signature(for: challenge.message(signedBy: .mac)).rawRepresentation
     let deviceSignature =
       try device.signature(for: challenge.message(signedBy: .device)).rawRepresentation
@@ -78,7 +106,7 @@ final class RemoteWireTests: OrbeTestCase {
     let stranger = P256.Signing.PrivateKey().publicKey.compressedRepresentation
     let changes: [(String, (inout SessionChallenge) -> Void)] = [
       ("Mac の ID", { $0.macId = UUID() }), ("Mac の公開鍵", { $0.macKey = stranger }),
-      ("デバイスの公開鍵", { $0.deviceKey = stranger }),
+      ("宛先", { $0.hostAddress[15] = 1 }), ("デバイスの公開鍵", { $0.deviceKey = stranger }),
       ("デバイスの乱数", { $0.deviceNonce = .remoteNonce() }),
       ("Mac の乱数", { $0.macNonce = .remoteNonce() }),
     ]

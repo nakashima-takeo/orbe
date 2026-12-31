@@ -172,6 +172,7 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
     let device = try mac.register()
     let wire = try mac.signIn(device)
     let palette = openList(mac)
+    XCTAssertEqual(selected(palette)?.label, "接続を受け付ける  オン")
     try activate(device.name, in: palette)
     XCTAssertEqual(palette.render.breadcrumb, "‹ ほかのデバイスからの接続 › iPhone")
     XCTAssertEqual(selected(palette)?.label, "登録を解除")
@@ -201,6 +202,17 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
     XCTAssertEqual(
       labels(palette), ["接続を受け付ける  オン", "デバイスを登録", "登録済みのデバイス", "iPad"])
     XCTAssertEqual(selected(palette)?.label, "iPad", "受け付けの切り替えを選ばない")
+  }
+
+  func testTheListDoesNotSelectTheSwitchWhenTheSelectedDeviceUnregistersItself() throws {
+    let mac = makeMac()
+    let device = try mac.register()
+    let wire = try mac.signIn(device)
+    _ = try mac.register(RemoteDevice(name: "iPad"))
+    let palette = openList(mac)
+    palette.render.selected = try XCTUnwrap(labels(palette).firstIndex(of: device.name))
+    try wire.accepts("unregister")
+    XCTAssertEqual(selected(palette)?.label, "iPad")
   }
 
   func testTheCodeIsReadBackAsTheInfo() throws {

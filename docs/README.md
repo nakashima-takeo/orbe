@@ -68,6 +68,7 @@ Orbe は、作業場所の準備・エージェントの起動・状態確認を
 **control/ — 外部からの操作**
 
 - [api](spec/control/api.md) — 制御 API（control.sock 上の JSON-RPC）と MCP ブリッジ
+- [state](spec/control/state.md) — すべてのタブと workspace の状態の全体と、その変化（`watch_state`）
 - [cli](spec/control/cli.md) — `orb` CLI
 - [remote](spec/control/remote.md) — ほかのデバイスからの接続（待ち受け・登録・認証・デバイスに許す動詞）
 

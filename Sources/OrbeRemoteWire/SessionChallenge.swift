@@ -9,20 +9,25 @@ public struct SessionChallenge: Equatable, Sendable {
 
   public var macId: UUID
   public var macKey: Data
+  public var hostAddress: Data
   public var deviceKey: Data
   public var deviceNonce: Data
   public var macNonce: Data
 
-  public init(macId: UUID, macKey: Data, deviceKey: Data, deviceNonce: Data, macNonce: Data) {
+  public init(
+    macId: UUID, macKey: Data, hostAddress: Data, deviceKey: Data, deviceNonce: Data,
+    macNonce: Data
+  ) {
     self.macId = macId
     self.macKey = macKey
+    self.hostAddress = hostAddress
     self.deviceKey = deviceKey
     self.deviceNonce = deviceNonce
     self.macNonce = macNonce
   }
 
   public func message(signedBy side: Side) -> Data {
-    let parties = macId.bytes + macKey + deviceKey
+    let parties = macId.bytes + macKey + hostAddress + deviceKey
     return Data("orbe-remote-1 session \(side.rawValue)\0".utf8) + parties + deviceNonce + macNonce
   }
 

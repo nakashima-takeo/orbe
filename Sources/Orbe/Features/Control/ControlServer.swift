@@ -191,7 +191,7 @@ final class ControlServer {
     }
     let object = value as? [String: Any]
     let id = object?["id"]
-    // JSONSerialization は、大きすぎる数を無限大として読む。書くときは、捕まえられない例外で異常終了する。
+    // JSONSerialization は、-1e400 のような数を負の無限大として読む。書くときは、捕まえられない例外で異常終了する。
     let canReturnId = JSONSerialization.isValidJSONObject([id ?? NSNull()])
     guard canReturnId, let request = object, let method = request["method"] as? String else {
       conn.respond(

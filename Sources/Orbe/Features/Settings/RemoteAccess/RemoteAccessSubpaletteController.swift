@@ -51,8 +51,13 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
   }
 
   func render(into palette: PaletteModel) -> Int? {
-    if case .device = page, shownDevice == nil {
+    if case .device(let key) = page, shownDevice == nil {
       page = .list
+      pendingSelection = .device(key)
+    }
+    if case .device(let key)? = pendingSelection,
+      !access.devices.contains(where: { $0.deviceKey == key })
+    {
       pendingSelection = rowAfterUnregistering
     }
     palette.query = ""
@@ -103,8 +108,8 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
     case .acceptance: access.setEnabled(!access.isEnabled)
     case .register:
       access.offerRegistration()
-      show(.registration)
-    case .device(let key): show(.device(key))
+      show(.registration, selecting: .copy)
+    case .device(let key): show(.device(key), selecting: .unregister)
     case .copy: copyRegistrationInfo()
     case .renew:
       isCopied = false
@@ -145,7 +150,7 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
   }
 
   private func show(
-    _ next: Page, selecting selection: RemoteAccessRows.Kind = .acceptance, notice: String = ""
+    _ next: Page, selecting selection: RemoteAccessRows.Kind, notice: String = ""
   ) {
     let previous = page
     page = next
@@ -183,7 +188,7 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
     guard case .device(let key) = page else { return }
     do {
       try access.remove(key)
-      show(.list, selecting: rowAfterUnregistering)
+      show(.list, selecting: .device(key))
     } catch {
       errorMessage = l10n.format(
         .settingsRemoteAccessUnregisterFailed, error.localizedDescription)

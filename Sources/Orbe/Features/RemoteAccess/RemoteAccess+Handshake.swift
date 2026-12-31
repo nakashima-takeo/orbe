@@ -40,9 +40,10 @@ extension RemoteAccess {
     guard let contents,
       let device = contents.devices.first(where: { $0.deviceKey == request.deviceKey })
     else { throw ControlError(.notRegistered) }
+    guard let listener else { throw ControlError(code: -32000, message: "not listening") }
     let challenge = SessionChallenge(
-      macId: contents.macId, macKey: device.macKey.publicKey, deviceKey: device.deviceKey,
-      deviceNonce: request.deviceNonce, macNonce: .remoteNonce())
+      macId: contents.macId, macKey: device.macKey.publicKey, hostAddress: listener.address.data,
+      deviceKey: device.deviceKey, deviceNonce: request.deviceNonce, macNonce: .remoteNonce())
     do {
       let signature = try device.macKey.privateKey.signature(
         for: challenge.message(signedBy: .mac))
