@@ -88,7 +88,11 @@ final class FakeControlTarget: ControlTarget, ControlScreen {
   private(set) var restoredSessions: [RestoredSessions] = []
   var harnessCalls: [FakeHarnessCall] = []
 
-  let tab = WorkspaceTab.alone(cwd: "/tmp")
+  let tab = {
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
+    tab.recordMaterializationStarted()
+    return tab
+  }()
   private var createdHarnessTab: WorkspaceTab?
   var harnessTab: WorkspaceTab {
     if let existing = createdHarnessTab { return existing }
