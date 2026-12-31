@@ -1,7 +1,7 @@
 ---
 title: ビルドチャネル
 description: dev / release の 2 チャネル。ORBE_CHANNEL を唯一の入力に identity を全導出し、dev は「Orbe Dev」として本番と併存する
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # ビルドチャネル
@@ -24,6 +24,7 @@ updated: 2026-12-30
 
 - **`app/Info.plist` は 1 枚が SSOT。** dev の identity 差分はビルド時に導出して上書きする（release は無加工）。アイコンも `app/Orbe.icon` 1 つが SSOT で、dev は背景 fill だけ差し替えて actool にかける。エージェントプラグインも同じ形で、`app/agent-plugin/` が release の名前を持つ SSOT・dev だけビルド時に名前を焼き直す（焼き漏れはビルドを落とす。名前が 1 つでも残ると dev が release の枠を奪う——[agent/plugin-package](../agent/plugin-package.md)）。`CFBundleExecutable` は両チャネル `Orbe`。端末ホストの bundle ID・表示名・版は、上書きが済んだ Orbe の Info.plist から導く。元の `app/terminal-host/Info.plist` は、どれも持たない。
 - **Swift 定義は `-DORBE_RELEASE` の 1 本**（release がオプトイン）。素の `swift build` は dev になる——フラグを付け忘れた経路が本番 identity へ落ちないための極性。コードがこの定義を読むのは 1 か所（`OrbePaths.channel`）だけで、チャネル identity・更新確認の起動ゲート・Home のフォルダ名はその値から導く。
+- **ビルド構成（debug / release）は、チャネルから独立した入力**で、`scripts/build-app.sh` の引数 `-c` で決める。チャネルは「どのアプリとして作るか」、構成は「最適化するか」を決める。動作確認用の `.app` は、確かめるまでの待ち時間を短くするため debug（既定）にする。常用の開発版（dev チャネル）と公開版（release チャネル）、速さを計測する `.app` は release にする。
 - **チャネル identity（`OrbePaths.channelBundleId`）はビルド時のチャネルから導く。** 値は表の bundle ID と一致する。[隔離起動](#隔離起動)でプロセスの bundle ID が異なる場合も、タブの環境変数と[プラグイン](../agent/plugin-package.md)にはチャネル identity を使う。隔離インスタンスのエージェントは、同じチャネルの常用の Orbe が登録したプラグインを使用する。
 - **バンドルを持たない実行体（`orb`・`orbe-mcp`）は `Bundle.main.bundleIdentifier` が取れない**ため、state の置き場もチャネル identity から解決する。同一チャネルでビルドされた GUI と CLI は必ず同じ state / control.sock を解決する。
 - **state は bundle ID 由来で全分離**（[persistence](persistence.md)）。dev と release は workspaces・settings・control.sock・UserDefaults を共有せず、端末ホストも別々に動くので、同時起動できる。Home のフォルダもチャネルごとに別の名前で、共有しない。
