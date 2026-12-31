@@ -58,9 +58,7 @@ final class KeptRequestsTests: OrbeTestCase {
 
     XCTAssertEqual(try requests(["added": 1]), Self.requests)
     for (key, value) in [("id", "r-1"), ("sessionId", "--unsafe"), ("toolName", 1)]
-      as [(
-        String, Any
-      )]
+      as [(String, Any)]
     {
       XCTAssertEqual(try ids(changingTheFirst: key, to: value), [Self.two], key)
     }

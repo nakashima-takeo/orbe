@@ -57,11 +57,6 @@ struct HarnessInquiry: Equatable, Sendable {
     if case .permission = kind { return true }
     return false
   }
-
-  var isQuestion: Bool {
-    if case .question = kind { return true }
-    return false
-  }
 }
 
 enum HarnessInquiryAnswer: Equatable, Sendable {

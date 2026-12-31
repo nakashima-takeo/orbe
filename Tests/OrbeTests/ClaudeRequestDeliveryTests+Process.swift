@@ -2,7 +2,6 @@ import Darwin
 import Foundation
 import OrbePaths
 import OrbeRemoteWire
-import OrbeTerminalCore
 import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
@@ -153,7 +152,6 @@ extension ClaudeRequestDeliveryTests {
     nextTurn()
     XCTAssertEqual(session.openRequests.map(\.isAnswerable), [false])
     serve()
-    phone = try mac.signIn(device)
     XCTAssertEqual(try waitForTheRequest().id, id)
 
     try notice(.working)

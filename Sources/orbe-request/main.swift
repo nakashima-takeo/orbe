@@ -1,8 +1,6 @@
 import Darwin
 import Foundation
 import OrbeAgentHook
-import OrbeControlClient
-import OrbePaths
 import OrbeTerminalCore
 import OrbeTerminalWire
 

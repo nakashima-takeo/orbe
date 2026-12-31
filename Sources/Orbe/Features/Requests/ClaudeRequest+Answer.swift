@@ -65,7 +65,7 @@ extension ClaudeRequest {
 
   private func hookDecision(
     for choice: ClaudeChoice, text: String?
-  ) -> [String: HarnessJSONValue] {
+  ) -> [String: HarnessJSONValue]? {
     switch choice {
     case .allow: Self.allowance
     case .allowAlways(let updates):
@@ -73,7 +73,7 @@ extension ClaudeRequest {
     case .reject: Self.denial(Self.rejection)
     case .approveAcceptingEdits: approval(mode: "acceptEdits")
     case .approve: approval(mode: "default")
-    case .revise: Self.denial(text ?? Self.rejection)
+    case .revise: text.map(Self.denial)
     }
   }
 

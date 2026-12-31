@@ -81,7 +81,7 @@ struct RaisedRequests: Equatable {
     remove(ending, at: date) { _ in true }
   }
 
-  // タブの待ちに対応する確認があれば nil。無ければ、無くなった時刻。
+  // 対応する確認の無い待ちが始まった時刻。
   func uncoveredSince(_ report: AgentReport, during run: AgentRun?) -> Date? {
     if run?.phase == .waiting {
       let shown = notice.flatMap(RequestNotice.init)

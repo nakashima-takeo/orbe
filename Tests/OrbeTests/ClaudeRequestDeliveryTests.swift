@@ -14,8 +14,7 @@ final class ClaudeRequestDeliveryTests: OrbeTestCase {
   private(set) var session: SessionController!
   private(set) var clock: ManualClock!
   private(set) var mac: RemoteMac!
-  private(set) var device: RemoteDevice!
-  var phone: WireClient!
+  private(set) var phone: WireClient!
   private(set) var receiver: RemoteStateReceiver!
   private var wire: ControlWire!
   private var tabTerminals = TabTerminalsFake()
@@ -34,8 +33,7 @@ final class ClaudeRequestDeliveryTests: OrbeTestCase {
               name: "main", rootPath: "/tmp", activeTab: 0, tabs: [.terminal(cwd: "/tmp", id: 1)])
           ])))
     mac = RemoteMac(server: .shared)
-    device = try mac.register()
-    phone = try mac.signIn(device)
+    phone = try mac.signIn(mac.register())
     try openOrbe()
   }
 
