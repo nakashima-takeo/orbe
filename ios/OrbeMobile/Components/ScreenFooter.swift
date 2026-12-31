@@ -4,17 +4,33 @@ struct ScreenFooter<Content: View>: View {
   @ViewBuilder let content: Content
 
   var body: some View {
-    content
-      .frame(maxWidth: .infinity)
-      .padding(.top, 15)
-      .padding(.horizontal, 18)
-      .overlay(alignment: .top) { SeparatorLine() }
+    VStack(spacing: 0) {
+      OutageNote()
+      content
+    }
+    .frame(maxWidth: .infinity)
+    .padding(.top, 15)
+    .padding(.horizontal, 18)
+    .overlay(alignment: .top) { SeparatorLine() }
   }
 }
 
 struct SeparatorLine: View {
   var body: some View {
     Palette.line.frame(height: 1)
+  }
+}
+
+struct OperationFailureLine: View {
+  let operation: AppState.Operation
+
+  @Environment(AppState.self) private var state
+
+  var body: some View {
+    if let failure = state.failure(of: operation) {
+      FailureLine(text: failure.text(on: state.macs.all[operation.macID]?.name ?? "Mac"))
+        .id(failure)
+    }
   }
 }
 

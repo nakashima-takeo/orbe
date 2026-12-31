@@ -2,74 +2,103 @@ import Foundation
 
 extension SampleScreen {
   @MainActor func makeState() -> AppState {
-    let state = AppState(macs: SampleMacs(data, failingOnce: failingOnce))
-    let registration = state.macs.scannedRegistration
+    let macs = SampleMacs(
+      data, isReadable: self != .unreadable,
+      failingOnce: self == .fail ? [.answer: .noResponse] : [:],
+      stalling: self == .sending ? .answer : nil)
+    let state = AppState(macs: macs)
+    state.show(root)
+    state.path = path
     switch self {
-    case .list, .offline: break
-    case .gw: state.path = [.detail(.tab(SampleData.gatewayTab))]
-    case .emit: state.path = [.detail(.tab(SampleData.emitTab))]
-    case .plan: state.path = [.detail(.tab(SampleData.reconnectTab))]
-    case .docs: state.path = [.detail(.tab(SampleData.docsTab))]
-    case .job: state.path = [.detail(.request(SampleData.jobRequest))]
-    case .mac, .tail: state.path = [.detail(.tab(SampleData.cellTab))]
     case .fail:
-      state.path = [.detail(.tab(SampleData.gatewayTab))]
       var draft = QuestionDraft(SampleTexts.cleanupQuestions)
       draft.move(to: 1)
-      state.submit(&draft, to: SampleData.gatewayRequest)
       state[draft: SampleData.gatewayRequest, SampleTexts.cleanupQuestions] = draft
-    case .spaces: state.show(.workspaces)
-    case .rate:
-      state.show(.workspaces)
-      state.path = [.detail(.tab(SampleData.rateTab))]
-    case .server:
-      state.show(.workspaces)
-      state.path = [.detail(.tab(SampleData.serverTab))]
-    case .new:
-      state.show(.workspaces)
-      state.openNewConversation(
-        in: WorkspaceRef(mac: SampleData.macBookPro, id: SampleData.core.id))
-    case .add:
-      state.show(.workspaces)
-      state.path = [.settings(), .addMac]
-    case .confirm:
-      state.show(.workspaces)
-      state.path = [.settings(), .addMac, .confirmMac(registration)]
-    case .refused:
-      state.show(.workspaces)
-      let hasFailed = !state.register(registration, deviceName: "iPhone")
-      state.path = [.settings(), .addMac, .confirmMac(registration, hasFailed: hasFailed)]
-    case .settings:
-      state.show(.workspaces)
-      state.path = [.settings(opening: SampleData.macMini)]
-    case .diff: state.path = [.detail(.request(SampleData.adapterRequest))]
-    case .heading: state.path = [.detail(.tab(SampleData.buildTab))]
-    case .arguments: state.path = [.detail(.request(SampleData.issueRequest))]
-    case .omitted: state.path = [.detail(.request(SampleData.formatRequest))]
+      Task { await state.submit(SampleTexts.cleanupQuestions, to: SampleData.gatewayRequest) }
+    case .sending:
+      let allow = SampleTexts.permissionChoices[0]
+      Task { await state.choose(allow, for: SampleData.emitRequest) }
+    case .answered:
+      Task {
+        try? await Task.sleep(for: .seconds(1))
+        macs.endOnMac(SampleData.emitRequest)
+      }
+    case .notice: Task { await state.unregister(SampleData.macMini) }
+    default: break
     }
     return state
   }
 
-  private var data: SampleData {
+  private var root: RootTab {
     switch self {
-    case .plan: SampleData(now: Date(), including: .plan)
-    case .mac:
-      SampleData(now: Date(), including: .macOnlyRequest(screen: SampleTexts.cellScreen))
-    case .tail:
-      SampleData(now: Date(), including: .macOnlyRequest(screen: SampleTexts.longCellScreen))
-    case .heading: SampleData(now: Date(), including: .macOnlyWithoutScreen)
-    case .diff: SampleData(now: Date(), including: .secondRequest)
-    case .arguments, .omitted: SampleData(now: Date(), including: .otherPermissions)
-    case .offline, .settings: SampleData(now: Date(), isMacMiniOffline: true)
-    default: SampleData(now: Date())
+    case .spaces, .rate, .server, .new, .add, .confirm, .refused, .settings, .dormant, .notice:
+      .workspaces
+    default: .agents
     }
   }
 
-  private var failingOnce: Set<SampleMacs.Operation> {
+  private var path: [Route] {
+    let core = WorkspaceRef(mac: SampleData.macBookPro, id: SampleData.core.id)
+    let registration = SampleData.registration
+    return switch self {
+    case .list, .offline, .spaces, .connecting, .none: []
+    case .gw, .fail: [.detail(.tab(SampleData.gatewayTab))]
+    case .emit, .sending, .answered: [.detail(.tab(SampleData.emitTab))]
+    case .plan: [.detail(.tab(SampleData.reconnectTab))]
+    case .docs, .cut, .unreadable: [.detail(.tab(SampleData.docsTab))]
+    case .job: [.detail(.request(SampleData.jobRequest))]
+    case .mac, .tail: [.detail(.tab(SampleData.cellTab))]
+    case .rate: [.detail(.tab(SampleData.rateTab))]
+    case .server: [.detail(.tab(SampleData.serverTab))]
+    case .new, .notice: [.newConversation(core)]
+    case .add: [.settings(), .addMac]
+    case .confirm: [.settings(), .addMac, .confirmMac(registration)]
+    case .refused: [.settings(), .addMac, .confirmMac(registration, failure: .unreachable)]
+    case .settings: [.settings(opening: SampleData.macMini)]
+    case .diff: [.detail(.request(SampleData.adapterRequest))]
+    case .heading: [.detail(.tab(SampleData.buildTab))]
+    case .arguments: [.detail(.request(SampleData.issueRequest))]
+    case .omitted: [.detail(.request(SampleData.formatRequest))]
+    case .multi: [.detail(.request(SampleData.checksRequest))]
+    case .scope: [.detail(.request(SampleData.scopedRequest))]
+    case .blocked: [.detail(.tab(SampleData.blockedTab))]
+    case .dormant: [.detail(.tab(SampleData.dormantTab))]
+    case .older: [.detail(.tab(SampleData.olderTab))]
+    case .background: [.detail(.request(SampleData.backgroundRequest))]
+    }
+  }
+
+  private var data: SampleData {
+    let now = Date()
+    var data = SampleData(
+      now: now, including: extra,
+      isMacMiniOffline: [.offline, .settings, .notice].contains(self))
     switch self {
-    case .fail: [.answer]
-    case .refused: [.register]
-    default: []
+    case .connecting: data.macs[0].link = .connecting
+    case .none: data.macs = []
+    case .cut:
+      data.macs[0].link = .unreachable(
+        .tailscaleOff, lastConnected: now.addingTimeInterval(-60 * 60 * 24))
+    default: break
+    }
+    return data
+  }
+
+  private var extra: SampleData.Extra? {
+    switch self {
+    case .plan: .plan
+    case .mac: .macOnlyRequest(screen: SampleTexts.cellScreen)
+    case .tail: .macOnlyRequest(screen: SampleTexts.longCellScreen)
+    case .heading: .macOnlyWithoutScreen
+    case .diff: .secondRequest
+    case .arguments, .omitted: .otherPermissions
+    case .multi: .multipleChoice
+    case .scope: .scopedPermission
+    case .blocked: .blockedTab
+    case .dormant: .dormantTab
+    case .older: .olderResponse
+    case .background: .backgroundOnMac
+    default: nil
     }
   }
 }

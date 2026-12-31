@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - ios/**
+      - Packages/**
+      - app/Orbe.icon/**
       - scripts/ios-app.sh
       - .github/workflows/ios.yml
   pull_request:
@@ -30,7 +32,7 @@ jobs:
           FILES: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files
         run: |
           files="$(gh api --paginate "$FILES" --jq '.[] | .filename, (.previous_filename // empty)')"
-          if grep -qE '^(ios/|scripts/ios-app\.sh$|\.github/workflows/ios\.yml$)' <<<"$files"; then
+          if grep -qE '^(ios/|Packages/|app/Orbe\.icon/|scripts/ios-app\.sh$|\.github/workflows/ios\.yml$)' <<<"$files"; then
             echo "found=true" >>"$GITHUB_OUTPUT"
           else
             echo "found=false" >>"$GITHUB_OUTPUT"

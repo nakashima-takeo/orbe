@@ -114,13 +114,45 @@ enum SampleTexts {
     title: "npx linkinator docs",
     materials: [.command(Excerpt(text: "npx linkinator docs"))], choices: [])
 
+  static let scoped = Permission(
+    title: "swift test --filter EmitTests", folder: "/Users/me/dev/orbe",
+    materials: [.command(Excerpt(text: "swift test --filter EmitTests"))],
+    choices: [
+      Choice(id: "allow", label: "許可", kind: .allowOnce),
+      Choice(
+        id: "always", label: "今後も許可", kind: .allowAlways,
+        description: """
+          次の操作を、確認なしで実行するようになります。
+          ・「swift test」で始まるすべてのコマンド
+          保存先: /Users/me/dev/orbe/.claude/settings.local.json
+          有効な範囲: このフォルダーで動く、すべての会話
+          """),
+      Choice(id: "reject", label: "拒否", kind: .reject),
+      interrupt,
+    ])
+
+  static let checkQuestions = [
+    Question(
+      id: "0", header: "点検", body: "公開前に、どの点検を実行しますか？",
+      options: [
+        Question.Option(id: "0", label: "リンク切れ", description: "すべてのページを開いて確認します。約 3 分かかります。"),
+        Question.Option(id: "1", label: "用語の表記", description: "用語集と違う表記を一覧にします。"),
+        Question.Option(id: "2", label: "画像の代替文", description: "代替文の無い画像を一覧にします。"),
+      ], allowsFreeText: true, allowsMultiple: true)
+  ]
+
   static let planChoices = [
-    Choice(id: "auto", label: "承認（編集は自動で許可）", kind: .allowAlways),
+    Choice(
+      id: "auto", label: "承認（編集は自動で許可）", kind: .allowAlways,
+      description: "ファイルの編集と、作業フォルダーの中の作成・コピー・削除を、確認なしで実行するようになります。"),
     Choice(id: "ask", label: "承認（編集ごとに確認）", kind: .allowOnce),
     Choice(id: "revise", label: "修正を依頼", kind: .reject, requiresText: true),
   ]
 
-  static let reconnectPlan = """
+  static let reconnectPlan = Plan(
+    folder: "/Users/me/dev/orbe-ios", body: Excerpt(text: reconnectPlanText), choices: planChoices)
+
+  private static let reconnectPlanText = """
     # 接続が切れたときの自動再接続
 
     電波が切れると、アプリを開き直すまで一覧が更新されない。切れたことを検知し、自動でつなぎ直す。
@@ -147,6 +179,15 @@ enum SampleTexts {
     - docs/emit.md: 引数の表を最新の実装に合わせて修正
 
     英語版の README はまだ更新していません。こちらも更新しますか？
+    """
+
+  static let dormantResponse = """
+    起動時に、使っていない言語の文法もすべて読み込んでいるのが原因です。
+
+    - 読み込み: 16 個で約 0.9 秒
+    - 対応: 最初に開くファイルの文法だけを読み込む
+
+    この対応で進めてよいですか？
     """
 
   static let rateResponse = """
@@ -232,6 +273,23 @@ extension SampleTexts {
       3. No, and tell Codex what to do
     """
 
+  static let blockedScreen = """
+    › リンターを最新の版にして
+
+    • 最新の版に更新し、警告を 12 件直しました。
+
+    ❯ mise ls
+    swiftlint  0.65.0  mise.toml
+
+    ❯\u{20}
+    """
+
+  static let interruptedScreen = """
+    ⎿  Interrupted · What should Claude do instead?
+
+    ❯
+    """
+
   static let ciScreen = """
     > CI が落ちてるので直して
 
@@ -242,28 +300,6 @@ extension SampleTexts {
     - 同じ設定を使っている 2 つのワークフローも修正
 
     まだコミットしていません。コミットしますか？
-    """
-
-  static let rendererScreen = """
-    › renderer のテストを増やして。まず文字の折り返しから
-
-    • 折り返しのテストを 4 件追加しました。
-      全角文字の境界を確認しています。
-
-    • Ran zig build test -Dtest-filter=wrap
-      └ All 132 tests passed.
-
-    • Working (1m 04s • esc to interrupt)
-    """
-
-  static let wordsScreen = """
-    > ドキュメントの用語を揃えて
-
-    「ログイン」と「サインイン」が混在しているので、
-    「ログイン」に統一しています。
-
-    Edit(docs/auth.md)
-    Edit(docs/session.md)
     """
 
   static let serverScreen = """

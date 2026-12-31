@@ -6,9 +6,15 @@ struct DetailContentView: View {
 
   var body: some View {
     switch content {
-    case .conversation(let conversation, let heading):
+    case .loading:
+      ScreenBody(top: 12, side: 22, bottom: 20) { ProgressLine(text: "読み込み中") }
+    case .message(let text):
+      ScreenBody(top: 12, side: 22, bottom: 20) {
+        Text(text).textStyle(15, line: 23).foregroundStyle(Palette.textSecondary)
+      }
+    case .conversation(let conversation, let heading, let folder):
       ScreenBody(top: 12, side: 18, bottom: 20) {
-        ConversationView(conversation: conversation, heading: heading)
+        ConversationView(conversation: conversation, heading: heading, folder: folder)
       }
     case .screen(let text):
       ScreenBody(top: 12, side: 18, bottom: 24) { TerminalText(text: text) }
@@ -19,10 +25,11 @@ struct DetailContentView: View {
       ScreenBody(top: 14, side: 20, bottom: 20) { PermissionView(permission: permission) }
     }
     switch footer {
-    case .reply(let tab): ReplyFooter(tab: tab)
+    case .reply(let tab, let note): ReplyFooter(tab: tab, note: note)
     case .working: StateFooter(kind: .working, text: "実行中")
     case .answerOnMac(let text): StateFooter(kind: .waiting, text: text)
-    case nil: EmptyView()
+    case .status(let text): StateFooter(text: text)
+    case nil: OutageFooter()
     }
   }
 }
@@ -30,6 +37,7 @@ struct DetailContentView: View {
 private struct ConversationView: View {
   let conversation: Conversation
   let heading: String?
+  let folder: String?
 
   var body: some View {
     VStack(alignment: .leading, spacing: 18) {
@@ -39,13 +47,17 @@ private struct ConversationView: View {
           .accessibilityAddTraits(.isHeader)
           .padding(.horizontal, 4)
       }
+      if let folder { FolderLine(folder: folder).padding(.horizontal, 4) }
       if let prompt = conversation.prompt {
         HStack(alignment: .top, spacing: 9) {
           Icon(.prompt, size: 13, color: Palette.accent).padding(.top, 5)
-          Text(prompt)
-            .textStyle(15, line: 23, weight: .medium)
-            .foregroundStyle(Palette.textPrompt)
-            .frame(maxWidth: .infinity, alignment: .leading)
+          VStack(alignment: .leading, spacing: 8) {
+            Text(prompt.text)
+              .textStyle(15, line: 23, weight: .medium)
+              .foregroundStyle(Palette.textPrompt)
+            if prompt.isTruncated { OmissionLine() }
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, 13)
         .padding(.horizontal, 15)
@@ -55,8 +67,20 @@ private struct ConversationView: View {
             .strokeBorder(Palette.accentBright.opacity(0.2), lineWidth: 1)
         }
       }
+      if let message = conversation.message {
+        Text(message).textStyle(15, line: 23).padding(.horizontal, 4)
+      }
       if let response = conversation.response {
-        MarkdownView(source: response, style: .response).padding(.horizontal, 4)
+        VStack(alignment: .leading, spacing: 10) {
+          if !response.answersPrompt {
+            Text("前の指示への応答")
+              .textStyle(14, line: 21, weight: .medium)
+              .foregroundStyle(Palette.textMuted)
+          }
+          MarkdownView(source: response.text.text, style: .response)
+          if response.text.isTruncated { OmissionLine() }
+        }
+        .padding(.horizontal, 4)
       }
     }
   }
@@ -83,27 +107,49 @@ private struct TerminalText: View {
 
 private struct ReplyFooter: View {
   let tab: TabRef
+  let note: String?
 
   @Environment(AppState.self) private var state
-  @State private var hasFailed = false
 
   var body: some View {
     VStack(spacing: 0) {
-      if hasFailed { FailureLine(text: "指示を送信できませんでした。通信状況を確認してください。") }
-      Composer(placeholder: "続けて指示を入力…") { hasFailed = !state.instruct(tab, $0) }
+      OutageNote()
+      if let note {
+        Text(note)
+          .textStyle(14, line: 21)
+          .foregroundStyle(Palette.textSecondary)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.horizontal, 4)
+          .padding(.bottom, 10)
+      }
+      OperationFailureLine(operation: .instruct(tab))
+      Composer(
+        placeholder: "続けて指示を入力…", text: Bindable(state)[instruction: tab].text,
+        isSending: state.isSending(.instruct(tab))
+      ) {
+        await state.instruct(tab)
+      }
     }
     .padding(.horizontal, 14)
   }
 }
 
-private struct StateFooter: View {
-  let kind: StatusGlyph.Kind
+private struct OutageFooter: View {
+  @Environment(\.outage) private var outage
+
+  var body: some View {
+    if outage != nil { ScreenFooter {} }
+  }
+}
+
+struct StateFooter: View {
+  var kind: StatusGlyph.Kind?
   let text: String
 
   var body: some View {
     ScreenFooter {
       HStack(spacing: 10) {
-        StatusGlyph(kind: kind, size: 16)
+        if let kind { StatusGlyph(kind: kind, size: 16) }
         Text(text)
           .textStyle(15, line: 23)
           .frame(maxWidth: .infinity, alignment: .leading)

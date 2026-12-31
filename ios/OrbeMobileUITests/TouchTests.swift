@@ -104,6 +104,32 @@ import XCTest
     write(in: "修正内容を入力…", andPress: "送信")
   }
 
+  func testReopenedPlanOffersChoices() {
+    open("plan")
+    app.buttons["修正を依頼"].tap()
+    XCTAssertTrue(app.textFields["修正内容を入力…"].waitForExistence(timeout: 10))
+    app.buttons["戻る"].tap()
+    row("自動再接続").tap()
+    XCTAssertTrue(
+      app.buttons["承認（編集ごとに確認）"].waitForExistence(timeout: 10), "開き直すと、ほかの答えを選べる")
+  }
+
+  func testNewConversationShowsNotice() {
+    open("notice")
+    let notice = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '登録を解除しました'"))
+      .firstMatch
+    XCTAssertTrue(notice.waitForExistence(timeout: 10), "ほかの画面で行った操作の結果を知らせる")
+  }
+
+  func testFailedAnswerKeepsButtonName() {
+    open("fail")
+    let failure = app.staticTexts.matching(
+      NSPredicate(format: "label CONTAINS '届いたかを確認できません'")
+    ).firstMatch
+    XCTAssertTrue(failure.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["回答を送信"].exists, "失敗した後も、押すと何を送るかを名前で示す")
+  }
+
   func testFreeAnswerStaysAboveKeyboard() {
     open("gw")
     let options = ["legacy は残す", "legacy も削除する", "何も削除しない", "その他（自由入力）"].map(row)

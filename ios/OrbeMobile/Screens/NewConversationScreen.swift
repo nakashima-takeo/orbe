@@ -4,13 +4,18 @@ struct NewConversationScreen: View {
   let workspace: WorkspaceRef
 
   @Environment(AppState.self) private var state
-  @State private var picked: StartOption.ID?
   @State private var isPicking = false
-  @State private var hasFailed = false
+
+  private var options: [StartOption] {
+    if case .loaded(let options) = state.macs.startOptions(in: workspace) { options } else { [] }
+  }
 
   var body: some View {
-    let options = state.macs.startOptions(in: workspace)
-    let option = options.first { $0.id == picked } ?? options.first { $0.isDefault }
+    @Bindable var state = state
+    let operation = AppState.Operation.start(workspace)
+    let option =
+      options.first { $0.id == state[opening: workspace].agent } ?? options.first { $0.isDefault }
+      ?? options.first
     VStack(spacing: 0) {
       if let header { ScreenHeader(header) }
       OrbeMark(size: 56)
@@ -21,19 +26,36 @@ struct NewConversationScreen: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
+        .showingNotice()
       VStack(spacing: 10) {
-        AgentPicker(options: options, selection: option, isOpen: $isPicking) { picked = $0 }
+        AgentPicker(
+          options: options, selection: option, placeholder: placeholder, isOpen: $isPicking
+        ) {
+          state[opening: workspace].agent = $0
+        }
+        .disabled(options.isEmpty || state.isSending(operation))
         VStack(spacing: 0) {
-          if hasFailed {
-            FailureLine(text: "指示を送信できませんでした。通信状況を確認してください。")
-          }
-          Composer(placeholder: "指示を入力…") { prompt in
-            guard let option else { return }
-            hasFailed = !state.start(in: workspace, agent: option.id, prompt: prompt)
+          OutageNote()
+          OperationFailureLine(operation: operation)
+          Composer(
+            placeholder: "指示を入力…", text: $state[opening: workspace].text,
+            isSending: state.isSending(operation), canSend: option != nil
+          ) {
+            if let option { await state.start(in: workspace, agent: option.id) }
           }
         }
       }
       .padding(.horizontal, 14)
+    }
+    .environment(\.outage, state.macs.all[workspace.mac]?.outage)
+    .task { await state.macs.keepReading(.startOptions(workspace)) }
+  }
+
+  private var placeholder: String {
+    switch state.macs.startOptions(in: workspace) {
+    case .loading: "読み込み中"
+    case .loaded: "始められるエージェントがありません"
+    case .failed: "読み取れませんでした"
     }
   }
 
@@ -48,6 +70,7 @@ struct NewConversationScreen: View {
 private struct AgentPicker: View {
   let options: [StartOption]
   let selection: StartOption?
+  let placeholder: String
   @Binding var isOpen: Bool
   let pick: (StartOption.ID) -> Void
 
@@ -61,8 +84,9 @@ private struct AgentPicker: View {
             .textStyle(15, line: 23)
             .foregroundStyle(Palette.textSecondary)
             .frame(width: 96, alignment: .leading)
-          Text(selection?.label ?? "")
-            .textStyle(14, line: 21, isMono: true)
+          Text(selection?.label ?? placeholder)
+            .textStyle(14, line: 21, isMono: selection != nil)
+            .foregroundStyle(selection == nil ? Palette.textMuted : Palette.text)
             .frame(maxWidth: .infinity, alignment: .leading)
           Icon(.expand, size: 14, color: Palette.textMuted)
         }

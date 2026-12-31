@@ -11,34 +11,38 @@ struct WorkspacesScreen: View {
     let sections = state.sections
     VStack(spacing: 0) {
       header
-      SearchField(text: $state.query)
-      if !isSearching, state.macs.all.count > 1 { MacPicker() }
-      ScrollView {
-        LazyVStack(spacing: 0) {
-          if !isSearching, let mac = state.selectedMac, case .disconnected(let date) = mac.link {
-            UnreachableMacLine(name: mac.name, lastConnected: date, now: now)
-              .padding(.vertical, 12)
-              .padding(.horizontal, 4)
-          }
-          ForEach(sections) { WorkspaceSectionView(section: $0, now: now) }
-          if isSearching, sections.isEmpty {
-            Text("見つかりませんでした")
-              .textStyle(15, line: 23)
-              .foregroundStyle(Palette.textSecondary)
-              .frame(maxWidth: .infinity, alignment: .leading)
-              .padding(20)
+      if state.macs.all.isEmpty {
+        FirstMacGuide()
+      } else {
+        SearchField(text: $state.query)
+        if !isSearching, state.macs.all.count > 1 { MacPicker() }
+        ScrollView {
+          LazyVStack(spacing: 0) {
+            if !isSearching, let outage = state.selectedMac?.outage {
+              OutageLine(outage: outage, now: now)
+                .padding(EdgeInsets(top: 16, leading: 20, bottom: 20, trailing: 20))
+            }
+            ForEach(sections) { WorkspaceSectionView(section: $0, now: now) }
+            if isSearching, sections.isEmpty {
+              Text("見つかりませんでした")
+                .textStyle(15, line: 23)
+                .foregroundStyle(Palette.textSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(20)
+            }
           }
         }
+        .scrollDismissesKeyboard(.immediately)
       }
-      .scrollDismissesKeyboard(.immediately)
     }
   }
 
   private var header: some View {
-    HStack(spacing: 0) {
+    HStack(spacing: 10) {
       Text("ワークスペース")
         .textStyle(21, line: 44, weight: .semibold)
         .accessibilityAddTraits(.isHeader)
+      ConnectingMark()
       Spacer()
       Button {
         state.open(.settings())
@@ -89,7 +93,7 @@ private struct MacPicker: View {
             state.select(mac.id)
           } label: {
             UnderlinedTab(title: mac.name, isSelected: isSelected) {
-              if mac.contents == nil {
+              if mac.outage != nil {
                 Icon(
                   .unreachable, size: 16, color: Palette.textMuted, label: "接続できない Mac")
               }
@@ -171,8 +175,15 @@ private struct WorkspaceTabRow: View {
           .textStyle(15, line: 23)
           .foregroundStyle(isQuiet ? Palette.textSecondary : Palette.text)
           .frame(maxWidth: .infinity, alignment: .leading)
-        AgentName(name: row.activity?.agent)
-        Elapsed(since: row.activity?.changedAt, now: now)
+        AgentName(name: row.agent)
+        if row.isDormant {
+          Text("休眠中")
+            .textStyle(13, line: 20)
+            .foregroundStyle(Palette.textMuted)
+            .frame(width: 54, alignment: .trailing)
+        } else {
+          Elapsed(since: row.since, now: now)
+        }
       }
       .lineLimit(1)
       .padding(.horizontal, 20)
@@ -181,13 +192,14 @@ private struct WorkspaceTabRow: View {
     .buttonStyle(RowButtonStyle())
   }
 
-  private var isQuiet: Bool { row.activity == nil || row.activity?.state == .idle }
+  private var isQuiet: Bool { row.state == nil || row.state == .idle }
 
   @ViewBuilder private var glyph: some View {
-    if let state = row.activity?.state {
+    if let state = row.state {
       StatusGlyph(kind: state.glyph, size: state == .idle ? 16 : 15)
     } else {
-      Icon(.terminal, size: 18, color: Palette.textSecondary, label: "シェル")
+      Icon(
+        .terminal, size: 18, color: Palette.textSecondary, label: row.isShell ? "シェル" : nil)
     }
   }
 }

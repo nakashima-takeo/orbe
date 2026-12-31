@@ -2,8 +2,13 @@ import Foundation
 
 struct Mac: Identifiable, Equatable, Sendable {
   enum Link: Equatable, Sendable {
-    case connected(Contents)
-    case disconnected(lastConnected: Date)
+    case connecting
+    case connected
+    case unreachable(Obstacle, lastConnected: Date?)
+  }
+
+  enum Obstacle: Equatable, Sendable {
+    case tailscaleOff, noAnswer, notRegistered, outdatedOrbe
   }
 
   struct Contents: Equatable, Sendable {
@@ -18,15 +23,23 @@ struct Mac: Identifiable, Equatable, Sendable {
     var path: String
   }
 
+  enum TabKind: Equatable, Sendable {
+    case terminal, harness
+  }
+
   struct Tab: Identifiable, Equatable, Sendable {
     let id: Int
     let workspaceID: Workspace.ID
     var title: String
+    var kind = TabKind.terminal
+    var agent: String?
     var activity: Activity?
+    var isDormant = false
+    var isHeldByJob = false
+    var acceptsInstruction = false
   }
 
   struct Activity: Equatable, Sendable {
-    var agent: String
     var state: AgentState
     var changedAt: Date
   }
@@ -50,16 +63,14 @@ struct Mac: Identifiable, Equatable, Sendable {
   let id: UUID
   var name: String
   var link: Link
-
-  var contents: Contents? {
-    guard case .connected(let contents) = link else { return nil }
-    return contents
-  }
+  var contents: Contents?
+  var clockOffset: TimeInterval = 0
 }
 
 extension Mac.Request {
   enum Owner: Equatable, Sendable {
     case tab(Mac.Tab.ID)
+    case background(tab: Mac.Tab.ID, folder: String)
     case job(workspaceID: Mac.Workspace.ID, name: String)
   }
 }

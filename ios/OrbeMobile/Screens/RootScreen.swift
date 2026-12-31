@@ -25,8 +25,8 @@ struct RootScreen: View {
     case .newConversation(let workspace): NewConversationScreen(workspace: workspace)
     case .settings(let mac): SettingsScreen(opening: mac)
     case .addMac: AddMacScreen()
-    case .confirmMac(let registration, let hasFailed):
-      ConfirmMacScreen(registration: registration, hasFailed: hasFailed)
+    case .confirmMac(let registration, let failure):
+      ConfirmMacScreen(registration: registration, failure: failure)
     }
   }
 }

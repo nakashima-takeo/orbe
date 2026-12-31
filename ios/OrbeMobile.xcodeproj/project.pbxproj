@@ -29,6 +29,10 @@
 			);
 			mainGroup = A00000000000000000000005;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				A00000000000000000000060 /* OrbeRemoteWire */,
+				A00000000000000000000061 /* OrbeRemoteClient */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A00000000000000000000006;
 			projectDirPath = "";
@@ -88,6 +92,7 @@
 				A00000000000000000000032,
 				A00000000000000000000042,
 				A00000000000000000000006,
+				A00000000000000000000067 /* Orbe.icon */,
 			);
 			sourceTree = "<group>";
 		};
@@ -117,6 +122,10 @@
 				A00000000000000000000022,
 			);
 			name = OrbeMobile;
+			packageProductDependencies = (
+				A00000000000000000000062 /* OrbeRemoteWire */,
+				A00000000000000000000063 /* OrbeRemoteClient */,
+			);
 			productName = OrbeMobile;
 			productReference = A00000000000000000000023;
 			productType = "com.apple.product-type.application";
@@ -145,10 +154,12 @@
 		A00000000000000000000025 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = Orbe;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Orbe;
+				INFOPLIST_KEY_NSCameraUsageDescription = "Mac の登録の QR コードの読み取りにカメラを使用します。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
@@ -162,10 +173,12 @@
 		A00000000000000000000026 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = Orbe;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Orbe;
+				INFOPLIST_KEY_NSCameraUsageDescription = "Mac の登録の QR コードの読み取りにカメラを使用します。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
@@ -181,14 +194,25 @@
 			files = (
 			);
 		};
+		A00000000000000000000064 /* OrbeRemoteWire */ = {isa = PBXBuildFile; productRef = A00000000000000000000062 /* OrbeRemoteWire */; };
+		A00000000000000000000065 /* OrbeRemoteClient */ = {isa = PBXBuildFile; productRef = A00000000000000000000063 /* OrbeRemoteClient */; };
+		A00000000000000000000066 /* Orbe.icon */ = {isa = PBXBuildFile; fileRef = A00000000000000000000067 /* Orbe.icon */; };
+		A00000000000000000000067 /* Orbe.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; name = Orbe.icon; path = ../app/Orbe.icon; sourceTree = SOURCE_ROOT; };
+		A00000000000000000000060 /* OrbeRemoteWire */ = {isa = XCLocalSwiftPackageReference; relativePath = ../Packages/OrbeRemoteWire; };
+		A00000000000000000000061 /* OrbeRemoteClient */ = {isa = XCLocalSwiftPackageReference; relativePath = ../Packages/OrbeRemoteClient; };
+		A00000000000000000000062 /* OrbeRemoteWire */ = {isa = XCSwiftPackageProductDependency; productName = OrbeRemoteWire; };
+		A00000000000000000000063 /* OrbeRemoteClient */ = {isa = XCSwiftPackageProductDependency; productName = OrbeRemoteClient; };
 		A00000000000000000000028 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			files = (
+				A00000000000000000000064 /* OrbeRemoteWire */,
+				A00000000000000000000065 /* OrbeRemoteClient */,
 			);
 		};
 		A00000000000000000000029 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			files = (
+				A00000000000000000000066 /* Orbe.icon */,
 			);
 		};
 		A00000000000000000000031 /* OrbeMobileTests */ = {

@@ -9,19 +9,30 @@ struct MarkdownView: View {
   let style: Style
 
   var body: some View {
-    let blocks = MarkdownBlock.parse(source)
     VStack(alignment: .leading, spacing: 0) {
-      ForEach(blocks.indices, id: \.self) { index in
-        MarkdownBlockView(block: blocks[index], style: style, isLead: isLead(index, in: blocks))
-          .padding(.top, index == 0 ? 0 : style.spacing(blocks[index - 1].kind, blocks[index].kind))
+      ForEach(rows.enumerated(), id: \.offset) { _, row in
+        MarkdownBlockView(block: row.block, style: style, isLead: row.isLead)
+          .padding(.top, row.spacing)
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
   }
 
-  private func isLead(_ index: Int, in blocks: [MarkdownBlock]) -> Bool {
-    style == .plan && index == 1 && blocks[0].kind == .heading(level: 1)
-      && blocks[1].kind == .paragraph
+  private var rows: [Row] {
+    let blocks = MarkdownBlock.parse(source)
+    return zip([nil] + blocks, blocks).enumerated().map { index, pair in
+      let (previous, block) = pair
+      return Row(
+        block: block, spacing: previous.map { style.spacing($0.kind, block.kind) } ?? 0,
+        isLead: style == .plan && index == 1 && previous?.kind == .heading(level: 1)
+          && block.kind == .paragraph)
+    }
+  }
+
+  private struct Row {
+    let block: MarkdownBlock
+    let spacing: CGFloat
+    let isLead: Bool
   }
 }
 
