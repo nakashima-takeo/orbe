@@ -32,8 +32,12 @@ final class AttentionController {
   var conversationWaits: () -> [ConversationWait] = { [] }
   var conversationStatus: (_ conversation: UUID) -> HarnessStatusProjection? = { _ in nil }
   var triggerProblemNotices: () -> [JobNotice] = { [] }
+  var jobSummary: () -> JobSummary? = { nil }
+  var listedJobs: () -> [ListedJob] = { [] }
   var onUpdate: (() -> Void)?
+  var onJobsChanged: (() -> Void)?
   private var needsRefresh = false
+  private var needsJobsRefresh = false
 
   init(
     store: SessionStore, settings: SettingsStore, localization: LocalizationStore,
@@ -80,6 +84,15 @@ final class AttentionController {
       rows: AttentionSnapshot.rows(
         of: store.workspaces, adding: jobWaitRows, localization: localization))
     onUpdate?()
+  }
+
+  func setNeedsJobsRefresh() {
+    guard !needsJobsRefresh else { return }
+    needsJobsRefresh = true
+    DispatchQueue.main.async { [weak self] in
+      self?.needsJobsRefresh = false
+      self?.onJobsChanged?()
+    }
   }
 
   func deliver(_ notification: ChromeNotification) {

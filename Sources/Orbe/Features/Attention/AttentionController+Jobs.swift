@@ -9,6 +9,9 @@ extension AttentionController {
       MainActor.assumeIsolated { runner.harness.status(of: conversation) }
     }
     triggerProblemNotices = { MainActor.assumeIsolated { runner.triggerProblemNotices } }
+    jobSummary = { MainActor.assumeIsolated { runner.jobSummary() } }
+    listedJobs = { MainActor.assumeIsolated { runner.listedJobs() } }
+    runner.onJobsChanged = { [weak self] in self?.setNeedsJobsRefresh() }
     runner.onNotice = { [weak self] in self?.receive($0) }
     runner.onRunResumed = { [weak self] run in
       self?.missedNotices.removeAll { $0.run == run }
@@ -83,9 +86,7 @@ extension AttentionController {
       case .waitingInput: .menubarJobWaiting
       case .failed: .menubarJobFailed
       case .succeeded: .menubarJobDone
-      case .triggerProblem(.stopped, _): .menubarJobStopped
-      case .triggerProblem(.check, _): .menubarJobCheckFailed
-      case .triggerProblem(.condition, _): .menubarJobConditionError
+      case .triggerProblem(let problem, _): problem.label
       }
     return ChromeNotification(
       content: .job(

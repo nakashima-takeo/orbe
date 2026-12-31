@@ -8,6 +8,10 @@ extension WindowController {
     userOperationMonitor.isActive = !session.attention.missedNotices.isEmpty
   }
 
+  func jobsDidChange() {
+    if model.overlay == .attentionPalette { model.attentionPalette?.reloadJobs() }
+  }
+
   func toggleAttentionPalette() {
     guard !model.overlayMustStayOpen, model.overlay != .help else { return }
     if model.overlay == .attentionPalette {
@@ -26,7 +30,14 @@ extension WindowController {
     let p = AttentionPaletteModel(localization: localization)
     p.onDismiss = { [weak self] in self?.dismissPalette() }
     p.onFocusRow = { [weak self] row in self?.focusAttentionRow(row) }
+    p.onOpenJob = { [weak self] job in self?.openJob(job) }
+    p.readJobSummary = { [weak session] in session?.attention.jobSummary() }
+    p.readJobs = { [weak session] in session?.attention.listedJobs() ?? [] }
+    p.workspaceName = { [weak session] id in
+      session?.workspaces.first { $0.id == id }?.name ?? ""
+    }
     p.setRows(attentionStore.rows)
+    p.reloadJobs()
     model.attentionPalette = p
     model.overlay = .attentionPalette
     p.focus()

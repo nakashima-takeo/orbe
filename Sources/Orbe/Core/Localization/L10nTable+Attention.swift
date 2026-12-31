@@ -5,8 +5,28 @@ extension L10n {
     .attentionHintJump: ("そのタブへ移動", "Jump to tab"),
     .attentionHintSelect: ("選択", "Select"),
     .attentionHintClose: ("閉じる", "Close"),
+    .attentionHintJobs: ("ジョブの一覧へ", "Show jobs"),
+    .attentionHintAnswer: ("会話を開いて答える", "Open and answer"),
+    .attentionHintAskAI: ("AI に聞く", "Ask AI"),
+    .attentionHintBack: ("戻る", "Back"),
     .attentionEmpty: ("対応するものはありません", "Nothing needs your attention"),
     .attentionTurnFailed: ("ターンが失敗しました", "Turn failed"),
+    .jobsTitle: ("ジョブ", "Jobs"),
+    .jobStateRunning: ("動作中", "Running"),
+    .jobStateIdle: ("待機中", "Idle"),
+    .jobStateDisabled: ("無効", "Disabled"),
+    .jobTimeRunning: ("%@ 経過", "%@ elapsed"),
+    .jobTimeNextStart: ("次回 %@", "Next %@"),
+    .jobTimeLastEnd: ("前回 %@ 前", "Last %@ ago"),
+    .jobTimeNeverRun: ("未実行", "Never run"),
+    .jobDraftProblem: (
+      "ジョブ「%@」（ID: %@）が「%@」になっています。原因を調べて、直し方を教えてください。",
+      "The job \"%@\" (ID: %@) is in the state \"%@\". Find the cause and tell me how to fix it."
+    ),
+    .jobDraftStatus: (
+      "ジョブ「%@」（ID: %@）の状態と、最近の実行の結果を教えてください。",
+      "Tell me the status of the job \"%@\" (ID: %@) and the results of its recent runs."
+    ),
     .menubarWorkingSummary: ("%lld 実行中 — %@", "%lld working — %@"),
     .menubarClickToTab: ("クリックでそのタブへ", "Click to jump to the tab"),
     .menubarOpenOrbe: ("orbe を開く", "Open orbe"),

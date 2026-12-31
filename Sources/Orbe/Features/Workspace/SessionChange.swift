@@ -33,4 +33,6 @@ enum SessionChange {
   case terminalsReopened
   // 未読の一覧を更新したか、見逃したジョブの知らせが変わった。
   case attentionUpdated
+  // ジョブの状態・きっかけ・登録のどれかが変わった可能性がある。
+  case jobsChanged
 }
