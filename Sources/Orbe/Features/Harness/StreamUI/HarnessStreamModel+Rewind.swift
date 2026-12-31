@@ -26,7 +26,7 @@ extension HarnessStreamModel {
 
   func beginRewind() {
     guard canBeginRewind, let hub = liveHub, let body = boundBody,
-      let last = HarnessRewindSelection.last(in: hub.rewindSource)
+      let last = HarnessRewindSelection.last(in: hub.sessionHistories)
     else { return }
     focusCoordinator.composerTextView?.confirmComposition()
     composer.restoreDraftFromInputHistory()
@@ -49,7 +49,7 @@ extension HarnessStreamModel {
   func stepRewind(_ direction: HarnessTurnDirection, isRepeat: Bool = false) {
     guard let current = rewindSelection, let hub = liveHub,
       let next = HarnessRewindSelection.at(
-        position: current.position + (direction == .previous ? -1 : 1), in: hub.rewindSource)
+        position: current.position + (direction == .previous ? -1 : 1), in: hub.sessionHistories)
     else { return }
     stashReturnedRewindText()
     selectRewind(next, defersRedraw: isRepeat)
@@ -105,7 +105,7 @@ extension HarnessStreamModel {
   ) -> Bool {
     guard let hub = liveHub, hub.canRewind,
       var selection = HarnessRewindSelection.at(
-        entryIndex: submission.entryIndex, in: hub.rewindSource)
+        entryIndex: submission.entryIndex, in: hub.sessionHistories)
     else { return false }
     selection.failure = failure
     syncRuntimeSnapshot {

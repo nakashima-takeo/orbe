@@ -25,33 +25,22 @@ extension HarnessEntry {
   }
 }
 
-struct HarnessRewindSource: Equatable, Sendable {
-  let histories: [HarnessSessionHistory]
-  var effortPolicy = HarnessEffortPolicy()
-}
-
 struct HarnessRewindSettings: Equatable, Sendable {
   let kind: HarnessAgentKind
   let model: String?
   let effort: HarnessEffortRecord?
 
-  init(
-    rewinding history: HarnessSessionHistory, to index: Int, effortPolicy: HarnessEffortPolicy
-  ) {
+  init(rewinding history: HarnessSessionHistory, to index: Int) {
     let entries = history.entries
     let firstRemovedHandoff = entries[index...].lazy.compactMap { entry -> HarnessAgentKind? in
       if case .parentHandoff(let handoff) = entry { handoff.fromKind } else { nil }
     }.first
     self.init(
       rewinding: history, to: index,
-      kind: entries[..<index].lastUsedKind ?? firstRemovedHandoff ?? history.kind,
-      effortPolicy: effortPolicy)
+      kind: entries[..<index].lastUsedKind ?? firstRemovedHandoff ?? history.kind)
   }
 
-  init(
-    rewinding history: HarnessSessionHistory, to index: Int, kind: HarnessAgentKind,
-    effortPolicy: HarnessEffortPolicy
-  ) {
+  init(rewinding history: HarnessSessionHistory, to index: Int, kind: HarnessAgentKind) {
     let model = history.entries[..<index].lastUsedModel
     self.kind = kind
     self.model = model
@@ -62,7 +51,7 @@ struct HarnessRewindSettings: Equatable, Sendable {
     } else if history.kind == kind, history.model == model {
       effort = history.desiredEffort.map(HarnessEffortRecord.desired)
     } else {
-      effort = model.flatMap { effortPolicy.defaults[kind]?[$0] }.map(HarnessEffortRecord.desired)
+      effort = nil
     }
   }
 }
@@ -99,12 +88,10 @@ struct HarnessRewindPlan: Equatable, Sendable {
     if case .position(let position) = root.context { .fork(position) } else { .new }
   }
 
-  init?(to index: Int, in source: HarnessRewindSource) {
-    let histories = source.histories
+  init?(to index: Int, in histories: [HarnessSessionHistory]) {
     guard let root = histories.first else { return nil }
-    var truncation = HarnessRewindTruncation(source: source)
-    let settings = HarnessRewindSettings(
-      rewinding: root, to: index, effortPolicy: source.effortPolicy)
+    var truncation = HarnessRewindTruncation(histories: histories)
+    let settings = HarnessRewindSettings(rewinding: root, to: index)
     guard truncation.truncate(root, at: index, settings: settings),
       let truncatedRoot = truncation.sessions[root.id]
     else { return nil }

@@ -161,7 +161,7 @@ extension HarnessRewindTests {
       for (word, isRestorable) in expected {
         let index = try XCTUnwrap(rewindPoint(word, in: hub)).entryIndex
         XCTAssertEqual(
-          HarnessRewindSelection.at(entryIndex: index, in: hub.rewindSource)?.isRestorable,
+          HarnessRewindSelection.at(entryIndex: index, in: hub.sessionHistories)?.isRestorable,
           isRestorable, "\(kind) \(word)")
       }
       try rewind(hub, to: "ぶどう", sending: "!recall")

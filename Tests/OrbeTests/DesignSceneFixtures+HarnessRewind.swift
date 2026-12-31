@@ -167,18 +167,17 @@ extension DesignSceneFixtures {
     let history = HarnessSessionHistory(
       id: "s1", seq: 1, parentId: nil, kind: .codex, model: "gpt-6.3-astra", agentIdentity: nil,
       canSpawnChild: true, isResumable: true, entries: entries)
-    let source = HarnessRewindSource(histories: [history])
     switch stage {
     case .idle:
       return nil
     case .selecting(let position, let hasFailed):
-      guard var selection = HarnessRewindSelection.at(position: position, in: source) else {
+      guard var selection = HarnessRewindSelection.at(position: position, in: [history]) else {
         return nil
       }
       selection.failure = hasFailed ? .notConnected : nil
       return .selecting(selection)
     case .submitting(let position):
-      return HarnessRewindSelection.at(position: position, in: source).map {
+      return HarnessRewindSelection.at(position: position, in: [history]).map {
         .submitting(
           HarnessRewindSubmission(
             entryIndex: $0.point.entryIndex, text: $0.point.text, settings: $0.settings))

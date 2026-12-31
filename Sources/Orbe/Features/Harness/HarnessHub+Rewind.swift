@@ -6,9 +6,7 @@ enum HarnessRewindFailure: Error, Equatable {
 }
 
 extension HarnessHub {
-  var rewindSource: HarnessRewindSource {
-    HarnessRewindSource(histories: sessionList.map(\.history), effortPolicy: effortPolicy)
-  }
+  var sessionHistories: [HarnessSessionHistory] { sessionList.map(\.history) }
 
   var canRewind: Bool {
     parentHandoffBlocker == nil && rootSession.recoveryWait == nil
@@ -16,7 +14,7 @@ extension HarnessHub {
 
   func rewind(to entryIndex: Int, sending text: String) async throws(HarnessRewindFailure) {
     let root = rootSession
-    guard canRewind, let plan = HarnessRewindPlan(to: entryIndex, in: rewindSource)
+    guard canRewind, let plan = HarnessRewindPlan(to: entryIndex, in: sessionHistories)
     else {
       throw .notConnected
     }

@@ -1,14 +1,12 @@
 import Foundation
 
 struct HarnessRewindTruncation {
-  let source: HarnessRewindSource
+  let histories: [HarnessSessionHistory]
   private(set) var sessions: [String: HarnessRewindPlan.Session] = [:]
   private(set) var removedSessionIds: Set<String> = []
 
-  private var histories: [HarnessSessionHistory] { source.histories }
-
-  init(source: HarnessRewindSource) {
-    self.source = source
+  init(histories: [HarnessSessionHistory]) {
+    self.histories = histories
   }
 
   mutating func truncate(
@@ -83,8 +81,7 @@ struct HarnessRewindTruncation {
     }
     guard let requested else { return true }
     let settings = HarnessRewindSettings(
-      rewinding: child, to: requested, kind: resumption.childKind,
-      effortPolicy: source.effortPolicy)
+      rewinding: child, to: requested, kind: resumption.childKind)
     return truncate(child, at: requested, settings: settings)
   }
 
