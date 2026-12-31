@@ -60,34 +60,17 @@ let configSetUsage = """
   """
 
 func runConfig(_ args: [String]) -> Never {
-  let rest = Array(args.dropFirst())
-  switch args.first {
-  case "list": configList(rest)
-  case "get": configGet(rest)
-  case "set": configSet(rest)
-  case "unset": configUnset(rest)
-  case nil:
-    print(configUsage)
-    exit(2)
-  case .some(let other):
-    if hasHelp([other]) {
-      print(configUsage)
-      exit(0)
-    }
-    usageDie("unknown config command: \(other)")
-  }
+  commandGroup(
+    args, "config",
+    ["list": configList, "get": configGet, "set": configSet, "unset": configUnset],
+    configUsage)
 }
 
 private func configList(_ rest: [String]) -> Never {
-  if hasHelp(rest) {
-    print(configUsage)
-    exit(0)
-  }
   var args = rest
-  let target = takeWorkspaceTarget(&args, positionals: 0)
-  rejectLeftovers(args, positionals: 0)
+  let target = finishConfigArgs(&args, positionals: 0, help: configUsage)
   var params: [String: Any] = [:]
-  if case .id(let n) = target { params["workspaceId"] = n }
+  if let id = target.resolveWorkspaceIdIfExplicit() { params["workspaceId"] = id }
   let result = callOrExit("config_list", params)
   if wantJSON {
     printJSON(result)
@@ -104,29 +87,19 @@ private func configList(_ rest: [String]) -> Never {
 }
 
 private func configGet(_ rest: [String]) -> Never {
-  if hasHelp(rest) {
-    print(configUsage)
-    exit(0)
-  }
   var args = rest
-  let target = takeWorkspaceTarget(&args, positionals: 1)
-  rejectLeftovers(args, positionals: 1, dashOK: 1)
+  let target = finishConfigArgs(&args, positionals: 1, help: configUsage, dashOK: 1)
   guard let key = args.first, !key.hasPrefix("-") else { usageDie("config get requires <key>") }
   var params: [String: Any] = [:]
-  if case .id(let n) = target { params["workspaceId"] = n }
+  if let id = target.resolveWorkspaceIdIfExplicit() { params["workspaceId"] = id }
   let row = configRowOrDie(key, params)
   if wantJSON { printJSON(row) } else { print(display(row["value"] ?? NSNull())) }
   exit(0)
 }
 
 private func configSet(_ args: [String]) -> Never {
-  if hasHelp(args) {
-    print(configSetUsage)
-    exit(0)
-  }
   var rest = args
-  let target = takeWorkspaceTarget(&rest, positionals: 2)
-  rejectLeftovers(rest, positionals: 2, dashOK: 2)
+  let target = finishConfigArgs(&rest, positionals: 2, help: configSetUsage, dashOK: 2)
   guard rest.count >= 2, !rest[0].hasPrefix("-") else {
     usageDie("config set requires <key> <value>")
   }
@@ -138,9 +111,9 @@ private func configSet(_ args: [String]) -> Never {
   switch target {
   case .none: scope = "global"
   case .active: scope = "workspace"
-  case .id(let n):
+  case .token(let token):
     scope = "workspace"
-    params["workspaceId"] = n
+    params["workspaceId"] = resolveWorkspaceId(token)
   }
   params["scope"] = scope
   let result = callOrExit("config_set", params)
@@ -154,13 +127,8 @@ private func configSet(_ args: [String]) -> Never {
 }
 
 private func configUnset(_ args: [String]) -> Never {
-  if hasHelp(args) {
-    print(configUsage)
-    exit(0)
-  }
   var rest = args
-  let target = takeWorkspaceTarget(&rest, positionals: 1)
-  rejectLeftovers(rest, positionals: 1, dashOK: 1)
+  let target = finishConfigArgs(&rest, positionals: 1, help: configUsage, dashOK: 1)
   guard let key = rest.first, !key.hasPrefix("-") else { usageDie("config unset requires <key>") }
   _ = configRowOrDie(key)
   var params: [String: Any] = ["key": key, "value": NSNull()]
@@ -168,9 +136,9 @@ private func configUnset(_ args: [String]) -> Never {
   switch target {
   case .none: scope = "global"
   case .active: scope = "workspace"
-  case .id(let n):
+  case .token(let token):
     scope = "workspace"
-    params["workspaceId"] = n
+    params["workspaceId"] = resolveWorkspaceId(token)
   }
   params["scope"] = scope
   let result = callOrExit("config_set", params)

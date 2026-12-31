@@ -1,7 +1,7 @@
 ---
 title: Orbe CLI
 description: control.sock を直叩きする orb CLI のコマンド群、文脈解決、厳格な引数・終了コード契約、配布と PATH 境界
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # Orbe CLI（`orb`）
@@ -22,7 +22,10 @@ updated: 2026-12-31
 
 ## 共通契約・文脈解決
 
-- **出力と厳格検査**: 全階層で `--json`（`seq` 透過、`config get`/`session closed` は派生出力）と `--help` を持つ。フラグ残余や値必須フラグの空・`-` 始まりは exit 2 で弾く（`--stdin` は 0 バイトのみ exit 2）。WS ID は UUID（大小不問、省略不可）。相対パス・`~` は `orb` が絶対展開し、実在検証は制御 API が担う（`harness` の `<absPath>` は絶対パス必須）。
+- **コマンドの解決**　`orb` と各コマンドグループは、引数なし（exit 2）または先頭が `--help`・`-h`（exit 0）の場合、その階層の usage を標準出力に表示する。未知のコマンドは後続のヘルプ指定にかかわらず、名前を含むエラーを標準エラーに出力する（exit 2）。引数なしの `orb wait` は全タブのイベントを待つ。
+- **値を取るオプション**　複数指定できるのは `harness plugin register` の `--plugin`、`wait` の `--kind`、`job run` の `--param`、`job rerun` の `--step`。それ以外は `config` の `--workspace`（ID 省略可）を含め、後続の値やヘルプ指定にかかわらず重複を拒否する（exit 2）。
+- **ヘルプ**　既知のサブコマンドと `wait` では、値必須フラグの値に指定した `--help`・`-h` を値の欠落として扱う（exit 2）。オプションの値を読み取った後に `--help`・`-h` が残る場合、ソケットに接続せずにドメインの usage（`config set` は専用の usage）を標準出力に表示する（exit 0）。
+- **出力と厳格検査**　全階層で `--json` を受け付ける（`seq` 透過、`config get`/`session closed` は派生出力）。未解釈のフラグや値必須フラグの空・`-` 始まりの値は exit 2（`--stdin` は 0 バイトのみ exit 2）。WS ID は UUID（大小不問、省略不可）。相対パス・`~` は `orb` が絶対展開し、実在検証は制御 API が担う（`harness` の `<absPath>` は絶対パス必須）。
 - **接続先解決と所有照合**: 順は `ORBE_STATE_DIR`（`~/`・相対展開、最優先で `ORBE_SOCK` 無視）→ `ORBE_SOCK` → チャネル既定（[build](../../guides/build.md)）。起動時に実体パスを確定し `sun_path` 超過時は所有 PID 記録必須の短い別名を使う。要求ごとにソケットと所有 PID を照合し、初回 state 実体が別物へ替われば送信を中止する（exit 1 → [api](api.md)）。
 - **別インスタンス隔離と `fromJob`**: `ORBE_TAB` と `ORBE_JOB_WORKSPACE` は、非空の起動時 `ORBE_SOCK` が接続先と同一ソケットを指す場合に限り有効とする（不一致や未設定時の省略エラーは接続前に exit 2）。既存ジョブ WS 順は `--workspace` → `ORBE_TAB` → `ORBE_JOB_WORKSPACE`。有効な `ORBE_JOB_WORKSPACE`（UUID）時のみ全要求へ `fromJob: true` を自動付与し[ジョブのタブ](../chrome/chrome.md)にする。
 

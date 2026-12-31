@@ -30,11 +30,7 @@ func runWait(_ rest: [String]) -> Never {
   let value = takeOption(&args, "--value", requires: "a <value>")
   let after = takeIntOption(&args, "--after", requires: "a non-negative <seq>", atLeast: 0)
   let timeoutMs = takeIntOption(&args, "--timeout-ms", requires: "a positive <milliseconds>")
-  if hasHelp(args) {
-    print(waitUsage)
-    exit(0)
-  }
-  rejectLeftovers(args, positionals: 1)
+  finishArgs(args, positionals: 1, help: waitUsage)
 
   var params: [String: Any] = [:]
   if let first = args.first {

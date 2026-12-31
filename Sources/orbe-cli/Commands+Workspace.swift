@@ -17,24 +17,16 @@ let wsUsage = """
   """
 
 func runWorkspace(_ args: [String]) -> Never {
-  if args.isEmpty || hasHelp(args) {
-    print(wsUsage)
-    exit(args.isEmpty ? 2 : 0)
-  }
-  let rest = Array(args.dropFirst())
-  switch args[0] {
-  case "list": wsList(rest)
-  case "new": wsNew(rest)
-  case "rename": wsRename(rest)
-  case "dir": wsDir(rest)
-  case "switch": wsSwitch(rest)
-  case "rm": wsRemove(rest)
-  default: usageDie("unknown ws command: \(args[0])")
-  }
+  commandGroup(
+    args, "ws",
+    [
+      "list": wsList, "new": wsNew, "rename": wsRename, "dir": wsDir, "switch": wsSwitch,
+      "rm": wsRemove,
+    ], wsUsage)
 }
 
 private func wsList(_ rest: [String]) -> Never {
-  rejectLeftovers(rest, positionals: 0)
+  finishArgs(rest, positionals: 0, help: wsUsage)
   let result = callOrExit("list_workspaces", [:])
   if wantJSON {
     printJSON(result)
@@ -54,7 +46,7 @@ private func wsList(_ rest: [String]) -> Never {
 private func wsNew(_ args: [String]) -> Never {
   var rest = args
   let dir = takeDirectory(&rest)
-  rejectLeftovers(rest, positionals: 1)
+  finishArgs(rest, positionals: 1, help: wsUsage)
   guard let name = rest.first else { usageDie("ws new requires <name>") }
   var params: [String: Any] = ["name": name]
   if let dir { params["rootPath"] = dir }
@@ -70,7 +62,7 @@ private func wsNew(_ args: [String]) -> Never {
 }
 
 private func wsRename(_ rest: [String]) -> Never {
-  rejectLeftovers(rest, positionals: 2)
+  finishArgs(rest, positionals: 2, help: wsUsage)
   guard rest.count >= 2 else { usageDie("ws rename requires <id|current> <name>") }
   let id = resolveWorkspaceId(rest[0])
   let name = rest[1]
@@ -80,7 +72,7 @@ private func wsRename(_ rest: [String]) -> Never {
 }
 
 private func wsDir(_ rest: [String]) -> Never {
-  rejectLeftovers(rest, positionals: 2)
+  finishArgs(rest, positionals: 2, help: wsUsage)
   guard rest.count >= 2, !rest[1].trimmingCharacters(in: .whitespaces).isEmpty else {
     usageDie("ws dir requires <id|current> <path>")
   }
@@ -92,7 +84,7 @@ private func wsDir(_ rest: [String]) -> Never {
 }
 
 private func wsSwitch(_ rest: [String]) -> Never {
-  rejectLeftovers(rest, positionals: 1)
+  finishArgs(rest, positionals: 1, help: wsUsage)
   guard let arg = rest.first, let id = UUID(uuidString: arg)?.uuidString else {
     usageDie("ws switch requires a workspace <id>")
   }
@@ -102,7 +94,7 @@ private func wsSwitch(_ rest: [String]) -> Never {
 }
 
 private func wsRemove(_ rest: [String]) -> Never {
-  rejectLeftovers(rest, positionals: 1)
+  finishArgs(rest, positionals: 1, help: wsUsage)
   guard let arg = rest.first else { usageDie("ws rm requires <id|current>") }
   let id = resolveWorkspaceId(arg)
   let result = callOrExit("remove_workspace", ["workspaceId": id])
