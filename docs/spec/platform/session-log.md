@@ -19,7 +19,7 @@ updated: 2026-12-31
   - `agent` — エージェント自身が終えた。hook の `clear` 報告、または同一タブ内での session_id の切替（旧 id に `closed(agent)`、新 id に `opened`）。hook が終了理由を渡す CLI では `reason`（claude の SessionEnd が渡す `clear` / `logout` / `prompt_input_exit` / `other` 等）を添える。
   - `gesture` / `process` / `controlAPI` — 同一性を持ったままタブが外れた。人のジェスチャ（⌘W・タブ行の中クリック・workspace パレットからの workspace 削除）／プロセス終了（シェル exit・kill・クラッシュ）／制御 API（`close_tab`・`remove_workspace`）。休眠チケットのまま外れた場合も同じ。`process` は、シェルが終わってタブが[残ったとき](../terminal/core.md#タブと端末を閉じる)と、端末の[起動に失敗した](../terminal/core.md#端末の状態)ときにも付く。タブは会話を持たなくなるので、後で閉じても行は増えない。
   - `unresolved` — 休眠チケットの起床で resume を組み立てられず（未対応の CLI 名、または CLI 未検出かつカスタム起動コマンド未設定）、Orbe が素のシェルとして起こした。
-- `closed` だけが `title`（閉じた時点のタブ表示名。[chrome](../chrome/chrome.md) のタブバーと同じ導出）を持つ。人がセッションを見分ける手掛かりは閉じた時点の名前であり、`opened` の時点は既定名しか無いため。タイトルは同一性の属性ではなく閉じた時点の写しで、途中の変更履歴は持たない。
+- `closed` だけが `title`（閉じた時点のタブ表示名。[chrome](../chrome/chrome.md) のタブバーと同じ導出）を持つ。`orb session` と制御 API の利用者がセッションを見分ける手掛かりは閉じた時点の名前であり、`opened` の時点は既定名しか無いため。[閉じた会話 パレット](../palette/closed-agents.md)は CLI の記録から会話名を読むので、このタイトルは記録を読めないときのフォールバックとしてだけ使う。タイトルは同一性の属性ではなく閉じた時点のコピーで、途中の変更履歴は持たない。
 
 `opened` があって `closed` が無い同一性が「今生きている」。1 つの `opened` に `closed` は高々 1 つで、例外は 2 つある。
 

@@ -55,7 +55,7 @@ Orbe は、作業場所の準備・エージェントの起動・状態確認を
 - [workspace](spec/palette/workspace.md) — workspace 切替・作成（⌘⇧S）・共有 PaletteCard 規律
 - [settings](spec/palette/settings.md) — 設定パレット（⌘,）
 - [attention](spec/palette/attention.md) — 対応すべきエージェントの一覧（⌘⌘）
-- [closed-agents](spec/palette/closed-agents.md) — 閉じたエージェントの一覧と復元（⌘⇧T）
+- [closed-agents](spec/palette/closed-agents.md) — 閉じた会話の一覧・絞り込みと再開（⌘⇧T）
 - [completion](spec/palette/completion.md) — コマンド補完ドロップダウン
 
 **agent/ — エージェント**
@@ -63,6 +63,7 @@ Orbe は、作業場所の準備・エージェントの起動・状態確認を
 - [launch](spec/agent/launch.md) — CLI 検出と起動（⌘⇧A / ⌘⇧C）
 - [notify](spec/agent/notify.md) — エージェントの状態報告の配管
 - [plugin-package](spec/agent/plugin-package.md) — 配布プラグインパッケージ
+- [sent-messages](spec/agent/sent-messages.md) — 会話ごとに自分が送った文の読み取り
 - [sound](spec/agent/sound.md) — 入力待ち・完了の通知音とカスタム音源
 
 **control/ — 外部からの操作**
