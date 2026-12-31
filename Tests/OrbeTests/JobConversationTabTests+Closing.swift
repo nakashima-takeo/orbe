@@ -49,6 +49,38 @@ extension JobConversationTabTests {
     try awaitRun(id)
   }
 
+  func testResumingAnEndedRunClosesOnlyTheTabsOfConversationsItUses() throws {
+    let id = try start(steps: [
+      JobRunnerTests.agent("used", "!say 1"),
+      JobRunnerTests.agent("next", "!say 2", ["continueFrom": "used", "dependsOn": ["used"]]),
+      JobRunnerTests.agent("unused", "!say 3"),
+      JobRunnerTests.shell("failed", "false"),
+    ])
+    try awaitRun(id)
+    let conversations = try ["used", "unused"].map {
+      try XCTUnwrap(runner.conversationsToOpen(of: id, step: $0).first).id
+    }
+    for conversation in conversations {
+      XCTAssertNotNil(
+        wc.session.restoreDormantHarnessTab(
+          cwd: folder, conversationId: conversation, intoWorkspaceAt: wc.activeWorkspace))
+    }
+
+    _ = try runner.forceSucceed(StepAddress(run: id, step: "failed"))
+
+    XCTAssertEqual(try runner.store.run(id)?.status, .succeeded, "前提: どのステップも動かずに終わる")
+    XCTAssertEqual(
+      conversations.map(wc.store.containsHarnessConversation), [true, true],
+      "強制正常で、使わなかった会話のタブが閉じた")
+
+    _ = try runner.rerun(id, from: ["next"])
+    try awaitRun(id)
+
+    XCTAssertEqual(
+      conversations.map(wc.store.containsHarnessConversation), [false, true],
+      "やり直しで、使った会話のタブが残ったか、使わなかった会話のタブが閉じた")
+  }
+
   func testTheLastTabOfAnUnsavedDocumentStaysAfterTheRun() throws {
     let repo = try TempGitRepo()
     folder = repo.root
