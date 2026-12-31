@@ -167,5 +167,17 @@ extension ClaudeRequestTests {
         ("approve", "a"), ("interrupt", "a"), ("revise", nil), ("revise", " \n"),
         ("revise", longest + "a"),
       ])
+    let question = Self.open(
+      "AskUserQuestion",
+      try Self.request("AskUserQuestion", ["questions": [["question": "理由は？"]]]))
+    let explained = { (text: String) in
+      try question.decision(
+        for: RemoteRequestAnswer(
+          requestId: question.id, answers: [.init(questionId: "0", optionIds: [], text: text)]))
+    }
+    XCTAssertNoThrow(try explained(longest))
+    XCTAssertThrowsError(try explained(longest + "a")) {
+      XCTAssertEqual(($0 as? ControlError)?.code, -32602)
+    }
   }
 }
