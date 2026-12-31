@@ -68,6 +68,7 @@ import Observation
         conversations[TabRef(mac: request.mac, id: id)] = Conversation(prompt: Excerpt(text: text))
       }
       guard !contents.requests.contains(where: { $0.owner == owner }) else { return }
+      if isInterrupt { screens[TabRef(mac: request.mac, id: id)] = SampleTexts.interruptedScreen }
       setState(isInterrupt ? .idle : .working, of: id, in: &contents)
     }
     return .accepted

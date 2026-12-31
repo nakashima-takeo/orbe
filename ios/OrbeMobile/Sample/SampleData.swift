@@ -340,9 +340,10 @@ extension SampleData {
       conversation.prompt?.isTruncated = true
       conversation.response?.text.isTruncated = true
       conversation.response?.answersPrompt = false
+      conversation.message = "API のエラーで停止しました。"
       add(
         Self.olderTab, to: &contents, in: Self.core, "文言の見直し",
-        Agent("claude", .done(message: "API のエラーで停止しました。"), minutesAgo(1)), conversation)
+        Agent("claude", .done(message: conversation.message), minutesAgo(1)), conversation)
     default: break
     }
   }

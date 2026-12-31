@@ -191,13 +191,17 @@ extension Detail {
 
   private mutating func conversation(of tab: Mac.Tab, _ ref: TabRef) -> Detail.Content {
     switch conversation(ref) {
-    case .loaded(let conversation) where conversation.isEmpty && tab.hasScreen: screen(of: ref)
-    case .loaded(let conversation) where conversation.isEmpty: .message("会話の記録がありません。")
-    case .loaded(let conversation):
-      .conversation(
-        tab.activity?.state == .working ? Conversation(prompt: conversation.prompt) : conversation)
-    case .loading: waiting
-    case .failed: Self.unreadable
+    case .loaded(let conversation) where tab.showsScreen(insteadOf: conversation):
+      return screen(of: ref)
+    case .loaded(let conversation) where conversation.isEmpty:
+      return .message("会話の記録がありません。")
+    case .loaded(let conversation) where tab.activity?.state == .working:
+      return .conversation(Conversation(prompt: conversation.prompt))
+    case .loaded(var conversation):
+      if state.isSending(.instruct(ref)) { conversation.message = nil }
+      return .conversation(conversation)
+    case .loading: return waiting
+    case .failed: return Self.unreadable
     }
   }
 

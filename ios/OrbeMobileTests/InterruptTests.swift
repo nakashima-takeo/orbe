@@ -13,8 +13,7 @@ import Testing
     #expect(
       try state.detail(.tab(SampleData.emitTab)).body
         == .content(
-          .conversation(Conversation("emit API を新しいテーブルに移行して")),
-          .reply(SampleData.emitTab)))
+          .screen(SampleTexts.interruptedScreen), .reply(SampleData.emitTab)))
   }
 
   @Test(

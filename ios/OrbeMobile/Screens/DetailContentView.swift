@@ -67,6 +67,9 @@ private struct ConversationView: View {
             .strokeBorder(Palette.accentBright.opacity(0.2), lineWidth: 1)
         }
       }
+      if let message = conversation.message {
+        Text(message).textStyle(15, line: 23).padding(.horizontal, 4)
+      }
       if let response = conversation.response {
         VStack(alignment: .leading, spacing: 10) {
           if !response.answersPrompt {

@@ -284,6 +284,12 @@ extension SampleTexts {
     ❯\u{20}
     """
 
+  static let interruptedScreen = """
+    ⎿  Interrupted · What should Claude do instead?
+
+    ❯
+    """
+
   static let ciScreen = """
     > CI が落ちてるので直して
 

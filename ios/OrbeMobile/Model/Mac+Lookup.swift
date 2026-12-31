@@ -41,6 +41,15 @@ extension Mac.Tab {
   var isShell: Bool { kind == .terminal && agent == nil }
 
   var hasScreen: Bool { kind == .terminal && !isDormant }
+
+  func showsScreen(insteadOf conversation: Conversation) -> Bool {
+    guard hasScreen, conversation.response == nil else { return false }
+    guard conversation.prompt != nil else { return true }
+    switch activity?.state {
+    case .done, .idle: return conversation.message == nil && !conversation.isAwaitingResponse
+    case .waiting, .working, nil: return false
+    }
+  }
 }
 
 extension [Mac] {

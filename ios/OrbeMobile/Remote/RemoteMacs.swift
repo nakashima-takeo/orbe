@@ -102,8 +102,8 @@ import OrbeRemoteWire
   }
 
   func markRead(_ tab: TabRef) {
-    guard let link = link(tab.mac), let done = readings.done(in: tab), let row = row(of: tab),
-      row.agentState == "done", row.stateChangedAt == done
+    guard let link = link(tab.mac), let row = row(of: tab), row.agentState == "done",
+      let done = row.stateChangedAt, readings.hasRead(tab, as: Mac.Tab(row), at: done)
     else { return }
     sending += 1
     Task {

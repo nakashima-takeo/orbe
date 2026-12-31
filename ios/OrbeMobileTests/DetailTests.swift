@@ -93,7 +93,7 @@ import Testing
   }
 
   @Test(
-    "休眠中のエージェントには会話と入力欄を、指示を受け付けないタブには理由を出す",
+    "休眠中のエージェントには会話と入力欄を、応答の無い完了には届いた文を、指示を受け付けないタブには理由を出す",
     arguments: [
       StoppedTab(
         extra: .dormantTab, tab: SampleData.dormantTab,
@@ -101,6 +101,19 @@ import Testing
           .conversation(
             Conversation("起動に時間がかかる原因を調べて", response: SampleTexts.dormantResponse)),
           .reply(SampleData.dormantTab, note: "休眠中です。指示を送信すると、会話を再開します。"))
+      ),
+      StoppedTab(
+        extra: .olderResponse, tab: SampleData.olderTab,
+        body: .content(
+          .conversation(
+            Conversation(
+              prompt: Excerpt(
+                text: "今度は、設定画面の文言を見直して。長い説明は 2 行までに収めて", isTruncated: true),
+              response: Conversation.Response(
+                text: Excerpt(text: SampleTexts.docsResponse, isTruncated: true),
+                answersPrompt: false),
+              message: "API のエラーで停止しました。")),
+          .reply(SampleData.olderTab))
       ),
       StoppedTab(
         extra: .blockedTab, tab: SampleData.blockedTab,
@@ -128,6 +141,22 @@ import Testing
           .conversation(
             Conversation("429 が急に増えた原因を調べて", response: SampleTexts.rateResponse)),
           .status("ジョブが使用中です")))
+  }
+
+  @Test("新しい指示の送信中は、前の完了の文を出さない") func sendingHidesMessage() async throws {
+    let macs = HeldMacs(SampleData(now: Date(), including: .olderResponse))
+    let state = AppState(macs: macs)
+    let tab = SampleData.olderTab
+    let operation = Task { await state.instruct(tab, "続けて") }
+    await macs.waitUntilHeld()
+    guard case .content(.conversation(let conversation, _, _), _) = try state.detail(.tab(tab)).body
+    else {
+      Issue.record("会話が出ません")
+      return
+    }
+    #expect(conversation.message == nil)
+    #expect(conversation.prompt != nil)
+    await macs.finish(operation)
   }
 
   @Test("バックグラウンドの作業の、Mac でだけ答えられる問い合わせには、見出しと作業フォルダーを出す") func backgroundRequestOnMac() throws {

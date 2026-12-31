@@ -127,7 +127,9 @@ import Testing
     await macs.read(.conversation(tab))
     let attempt = UUID()
     #expect(try await macs.instruct(tab, "続けて", attempt: attempt) == .started)
-    #expect(macs.conversation(of: tab) == .loaded(Conversation(prompt: Excerpt(text: "続けて"))))
+    #expect(
+      macs.conversation(of: tab)
+        == .loaded(Conversation(prompt: Excerpt(text: "続けて"), isAwaitingResponse: true)))
     #expect(link.instructions.map(\.requestId) == Array(repeating: attempt, count: 4))
     link.replies = [.failure(.unavailable(message: ""))]
     await #expect(throws: Failure.unavailable) {

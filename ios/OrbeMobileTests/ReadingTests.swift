@@ -1,0 +1,126 @@
+import Foundation
+import OrbeRemoteClient
+import OrbeRemoteWire
+import Testing
+
+@testable import OrbeMobile
+
+@MainActor struct ReadingTests {
+  let link: FakeLink
+  let macs: RemoteMacs
+  let state: AppState
+  let tab: TabRef
+
+  init() throws {
+    let mac = RegisteredMac(
+      id: UUID(), name: "MacBook Pro", host: "fd7a:115c:a1e0::1", port: 47_100, macKey: Data([1]))
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    var store = RegistrationStore(folder: folder)
+    try store.save(key: Data([7]), for: mac.id)
+    try store.save(mac)
+    let link = FakeLink(mac)
+    let key = DeviceKey(publicKey: Data()) { $0 }
+    macs = RemoteMacs(
+      folder: folder,
+      links: RemoteLinks(
+        makeKey: { Data([7]) }, key: { _ in key }, open: { _, _ in link },
+        register: { _, _, _ async throws(RegistrationFailure) in link }),
+      retryInterval: .zero)
+    self.link = link
+    state = AppState(macs: macs)
+    tab = TabRef(mac: mac.id, id: 1)
+  }
+
+  func reply(
+    _ response: String?, answersPrompt: Bool = true
+  ) -> Result<RemoteConversation, RequestFailure> {
+    .success(
+      RemoteConversation(
+        prompt: .init(text: "直して", truncated: false),
+        response: response.map { .init(text: $0, truncated: false, answersPrompt: answersPrompt) }))
+  }
+
+  func read(
+    _ row: RemoteState.Tab, _ conversation: Result<RemoteConversation, RequestFailure>
+  ) async throws -> Detail.Content? {
+    link.replace([row])
+    link.conversations = [conversation]
+    await macs.read(.conversation(tab))
+    guard case .content(let content, _) = try state.detail(.tab(tab)).body else { return nil }
+    return content
+  }
+
+  @Test("応答を渡さないエージェントの完了とアイドルには端末の文字を、実行中には直前の指示を出す")
+  func screenInsteadOfMissingResponse() async throws {
+    let prompt = Detail.Content.conversation(Conversation("直して"))
+    #expect(try await read(.row("working", agent: "agy"), reply(nil)) == prompt)
+    link.replace([.row("done", at: 1, agent: "agy")])
+    #expect(
+      try state.detail(.tab(tab)).body
+        == .content(
+          .conversation(Conversation(prompt: Excerpt(text: "直して"), isAwaitingResponse: true)),
+          .reply(tab)))
+    for row in [
+      RemoteState.Tab.row("done", at: 1, agent: "agy"), .row("idle", at: 1, agent: "agy"),
+    ] {
+      _ = try await read(row, reply(nil))
+      await macs.read(.screen(tab))
+      #expect(try state.detail(.tab(tab)).body == .content(.screen("$ ls"), .reply(tab)))
+    }
+  }
+
+  @Test("送信した指示は、実行中に変わるまで、端末の文字に替えずに出す") func sentInstructionStays() async throws {
+    _ = try await read(.row("idle", agent: "agy"), reply(nil))
+    link.replies = [.success(SendInstructionReply(outcome: .sent))]
+    var sent: Detail.Content?
+    let operation = Task { await state.instruct(tab, "続けて") }
+    while macs.conversation(of: tab) == .loaded(Conversation("直して")) { await Task.yield() }
+    if case .content(let content, _) = try state.detail(.tab(tab)).body { sent = content }
+    #expect(
+      sent
+        == .conversation(Conversation(prompt: Excerpt(text: "続けて"), isAwaitingResponse: true)))
+    link.replace([.row("working", at: 2, agent: "agy")])
+    await operation.value
+  }
+
+  @Test(
+    "直前の指示への応答が無い完了には、一覧に届いた文を出し、既読になっても、読み直しても残す",
+    arguments: [(nil, true), ("前の応答", false), ("応答", true)] as [(String?, Bool)])
+  func keepsMessage(response: String?, answersPrompt: Bool) async throws {
+    let reply = reply(response, answersPrompt: answersPrompt)
+    func message(_ row: RemoteState.Tab) async throws -> String? {
+      guard case .conversation(let conversation, _, _) = try await read(row, reply) else {
+        return nil
+      }
+      return conversation.message
+    }
+    let text = response == nil || !answersPrompt ? "API のエラーで停止しました。" : nil
+    #expect(try await message(.row("done", at: 1, message: "API のエラーで停止しました。")) == text)
+    #expect(try await message(.row("idle", at: 1)) == text)
+    #expect(try await message(.row("idle", at: 1)) == text)
+    #expect(try await message(.row("idle", at: 2)) == nil)
+  }
+
+  @Test("端末の文字を出す完了は、端末の文字を読めた後にだけ既読にする") func marksShownScreen() async throws {
+    _ = try await read(.row("done", at: 5, agent: "agy"), reply(nil))
+    macs.markRead(tab)
+    for _ in 0..<20 { await Task.yield() }
+    #expect(link.marks.isEmpty)
+    await macs.read(.screen(tab))
+    macs.markRead(tab)
+    for _ in 0..<20 { await Task.yield() }
+    #expect(link.marks.count == 1)
+  }
+
+  @Test("会話を読んだ後に届いた次の完了は、端末の文字だけを読んだときも既読にする") func marksNextDone() async throws {
+    _ = try await read(.row("done", at: 5), reply("応答"))
+    link.replace([.row("done", at: 9)])
+    macs.markRead(tab)
+    for _ in 0..<20 { await Task.yield() }
+    #expect(link.marks.isEmpty)
+    await macs.read(.screen(tab))
+    macs.markRead(tab)
+    for _ in 0..<20 { await Task.yield() }
+    #expect(link.marks.count == 1)
+  }
+}

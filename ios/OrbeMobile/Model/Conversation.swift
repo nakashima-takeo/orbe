@@ -6,6 +6,8 @@ struct Conversation: Equatable, Sendable {
 
   var prompt: Excerpt?
   var response: Response?
+  var message: String?
+  var isAwaitingResponse = false
 
-  var isEmpty: Bool { prompt == nil && response == nil }
+  var isEmpty: Bool { prompt == nil && response == nil && message == nil }
 }

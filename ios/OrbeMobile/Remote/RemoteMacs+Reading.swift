@@ -19,6 +19,11 @@ enum ReadRow: Equatable, Sendable {
     let message: String?
     let isDormant: Bool
   }
+
+  fileprivate func isDone(at date: RemoteTimestamp) -> Bool {
+    guard case .tab(let tab) = self else { return false }
+    return tab.agentState == "done" && tab.stateChangedAt == date
+  }
 }
 
 struct Readings {
@@ -27,18 +32,19 @@ struct Readings {
   var contents: [RequestRef: Reading<RequestContent>] = [:]
   var options: [WorkspaceRef: Reading<[StartOption]>] = [:]
 
-  func done(in tab: TabRef) -> RemoteTimestamp? {
-    let rows = [
-      conversations[tab].flatMap { $0.value == .failed ? nil : $0.row },
-      screens[tab].flatMap { $0.value == .failed ? nil : $0.row },
-    ]
-    for case .tab(let row)? in rows where row.agentState == "done" { return row.stateChangedAt }
-    return nil
+  func hasRead(_ ref: TabRef, as tab: Mac.Tab, at done: RemoteTimestamp) -> Bool {
+    if let screen = screens[ref], screen.value != .failed, screen.row.isDone(at: done) {
+      return true
+    }
+    guard let reading = conversations[ref], reading.row.isDone(at: done),
+      case .loaded(let conversation) = reading.value
+    else { return false }
+    return !tab.showsScreen(insteadOf: conversation)
   }
 
   mutating func expect(_ prompt: String, in tab: TabRef) {
     guard let row = conversations[tab]?.row else { return }
-    let conversation = Conversation(prompt: Excerpt(text: prompt))
+    let conversation = Conversation(prompt: Excerpt(text: prompt), isAwaitingResponse: true)
     conversations[tab] = Reading(value: .loaded(conversation), row: row)
   }
 
@@ -88,7 +94,8 @@ extension RemoteMacs {
     return switch source {
     case .conversation(let tab):
       await read(\.conversations, tab, row) { () throws(RequestFailure) in
-        Conversation(try await link.conversation(of: tab.id))
+        Conversation(
+          try await link.conversation(of: tab.id), at: row, after: readings.conversations[tab])
       }
     case .screen(let tab):
       await read(\.screens, tab, row) { () throws(RequestFailure) in
@@ -147,6 +154,25 @@ extension Source {
     case .conversation(let tab), .screen(let tab): tab.mac
     case .request(let request): request.mac
     case .startOptions(let workspace): workspace.mac
+    }
+  }
+}
+
+extension Conversation {
+  fileprivate init(
+    _ conversation: RemoteConversation, at row: ReadRow, after last: Reading<Conversation>?
+  ) {
+    self.init(conversation)
+    guard case .tab(let tab) = row else { return }
+    let before: Conversation? = if case .loaded(let value) = last?.value { value } else { nil }
+    let isFinished = tab.agentState == "done" || tab.agentState == "idle"
+    isAwaitingResponse = !isFinished || (last?.row == row && before?.isAwaitingResponse == true)
+    guard !isAwaitingResponse, response?.answersPrompt != true else { return }
+    if tab.agentState == "done" {
+      message = tab.message
+    } else if case .tab(let read) = last?.row, read.stateChangedAt == tab.stateChangedAt {
+      // 既読にすると、完了の文は Mac の一覧から消える。
+      message = before?.message
     }
   }
 }
