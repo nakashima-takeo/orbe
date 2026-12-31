@@ -159,6 +159,7 @@ extension PushSenderTests {
       400: [
         "BadDeviceToken": destinationInvalid, "DeviceTokenNotForTopic": destinationInvalid,
         "TopicDisallowed": APNsResult.keyRejected, "PayloadEmpty": APNsResult.undeliverable,
+        "IdleTimeout": APNsResult.retry,
       ],
       403: [
         "ExpiredProviderToken": APNsResult.tokenExpired, "Forbidden": APNsResult.keyRejected,

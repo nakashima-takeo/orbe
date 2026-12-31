@@ -34,7 +34,7 @@ extension APNsResult {
     case (410, _), (400, "BadDeviceToken"), (400, "DeviceTokenNotForTopic"):
       let since = refusal?.timestamp.map { Date(timeIntervalSince1970: $0 / 1000) }
       self = .destinationInvalid(reason: reason, since: since)
-    case (429, _): self = .retry(reason: reason)
+    case (429, _), (400, "IdleTimeout"): self = .retry(reason: reason)
     case (500..., _): self = .serverFailed(reason: reason)
     default: self = .undeliverable(reason: reason)
     }
@@ -76,9 +76,7 @@ final class APNsClient {
     let result = await attempt(request)
     guard case .tokenExpired = result else { return result }
     token = nil
-    let second = await attempt(request)
-    if case .tokenExpired(let reason) = second { return .keyRejected(reason: reason) }
-    return second
+    return await attempt(request)
   }
 
   private func attempt(_ request: APNsRequest) async -> APNsResult {
