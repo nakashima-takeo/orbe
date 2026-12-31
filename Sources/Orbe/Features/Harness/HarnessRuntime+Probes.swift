@@ -40,9 +40,7 @@ extension HarnessRuntime {
     else {
       return HarnessModelProbeResponse(source: source, result: .invalidated)
     }
-    return await modelProbeStore.fetchModels(
-      from: source,
-      condition: hubRegistry.hasOutdatedModelCache(for: source) ? .always : condition)
+    return await modelProbeStore.fetchModels(from: source, condition: condition)
   }
 
   func probeSource(

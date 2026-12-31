@@ -167,11 +167,11 @@ final class HarnessRuntime {
     modelProbeStore.liveModelChoice = { [weak hubRegistry] kind in
       hubRegistry?.liveModelChoice(for: kind)
     }
-    modelProbeStore.cachedModelChoice = { [weak hubRegistry] kind in
-      hubRegistry?.cachedModelChoice(for: kind)
+    modelProbeStore.cachedModelChoice = { [weak hubRegistry] source in
+      hubRegistry?.cachedModelChoice(for: source.kind, validFor: source)
     }
-    modelProbeStore.probeSourceProvider = { [weak self] kind, command in
-      self?.probeSource(for: kind, workspaceId: nil, customAdapterCommand: command)
+    modelProbeStore.probeSourceProvider = { [weak self] kind, command, workspaceId in
+      self?.probeSource(for: kind, workspaceId: workspaceId, customAdapterCommand: command)
     }
     modelProbeStore.settleShellPATH = { _ = ShellPATH.shared.value(wait: .settled) }
     modelProbeStore.commitModelCache = { [weak hubRegistry] choice, origin, source in
@@ -305,15 +305,12 @@ extension HarnessRuntime {
   }
 
   func modelCatalog(
-    settings: EffectiveSettings,
-    currentHub: HarnessHub? = nil
+    settings: EffectiveSettings, workspaceId: UUID, currentHub: HarnessHub? = nil,
+    adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus]? = nil
   ) -> HarnessModelCatalogSnapshot {
     HarnessModelCatalog.snapshot(
-      settings: settings,
-      adapterResolver: adapterResolver,
-      installingKinds: adapterCoordinator.installingKinds,
-      hubRegistry: hubRegistry,
-      currentHub: currentHub
-    )
+      adapterStatuses: adapterStatuses ?? inspectAdapters(settings: settings),
+      hubRegistry: hubRegistry, currentHub: currentHub,
+      source: { probeSource(for: $0, workspaceId: workspaceId, settings: settings) })
   }
 }

@@ -176,7 +176,7 @@ extension HarnessLaunchAndFirstInputTests {
       choice: HarnessModelChoice(
         configId: "model", currentValue: "gpt-5.4",
         options: [HarnessACPSelectOption(value: "gpt-5.4", name: "gpt-5.4")]),
-      origin: .acp)
+      origin: .acp, source: wc.harnessRuntime.probeSource(for: .codex, workspaceId: wc.current.id))
     return wc
   }
 

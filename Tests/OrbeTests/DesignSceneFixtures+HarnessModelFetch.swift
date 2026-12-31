@@ -59,8 +59,9 @@ final class HarnessModelFetchScene {
     probeStore = HarnessModelProbeStore(provider: provider)
     stream = DesignSceneFixtures.harnessUsageStreamModel(usageStore: usageStore)
     _ = usageStore.addChangeObserver { [policySignals] _ in policySignals.bump() }
-    probeStore.cachedModelChoice = { [weak self] kind in
-      guard let entry = self?.options[kind], entry.source == .cached, !entry.options.isEmpty else {
+    probeStore.cachedModelChoice = { [weak self] source in
+      guard let entry = self?.options[source.kind], entry.source == .cached, !entry.options.isEmpty
+      else {
         return nil
       }
       return HarnessModelChoice(

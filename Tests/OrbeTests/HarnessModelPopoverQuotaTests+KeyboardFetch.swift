@@ -19,7 +19,7 @@ extension HarnessModelPopoverQuotaTests {
     let agyChoice = HarnessModelChoice(
       configId: "model", currentValue: "",
       options: [HarnessACPSelectOption(value: "gemini-3-pro", name: "Gemini")])
-    store.cachedModelChoice = { $0 == .agy ? agyChoice : nil }
+    store.cachedModelChoice = { $0.kind == .agy ? agyChoice : nil }
 
     let catalog = HarnessModelCatalog.build(
       adapterStatuses: HarnessFallbackFixtures.statuses(available: [.claude, .codex, .agy]),
@@ -60,7 +60,7 @@ extension HarnessModelPopoverQuotaTests {
     let agyChoice = HarnessModelChoice(
       configId: "model", currentValue: "",
       options: [HarnessACPSelectOption(value: "gemini-3-pro", name: "Gemini")])
-    store.cachedModelChoice = { $0 == .agy ? agyChoice : nil }
+    store.cachedModelChoice = { $0.kind == .agy ? agyChoice : nil }
 
     let catalog = HarnessModelCatalog.build(
       adapterStatuses: HarnessFallbackFixtures.statuses(available: [.claude, .codex, .agy]),
@@ -99,8 +99,8 @@ extension HarnessModelPopoverQuotaTests {
     let agyChoice = HarnessModelChoice(
       configId: "model", currentValue: "",
       options: [HarnessACPSelectOption(value: "gemini-3-pro", name: "Gemini")])
-    store.cachedModelChoice = { kind in
-      switch kind {
+    store.cachedModelChoice = { source in
+      switch source.kind {
       case .codex: codexChoice
       case .agy: agyChoice
       case .claude: nil

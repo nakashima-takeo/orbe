@@ -138,28 +138,29 @@ extension HarnessListModelsRuntimeTests {
     XCTAssertEqual(usableModels(in: runtime, workspace), ["z"])
   }
 
-  func testRestoredModelsAreUsableUntilTheConfigurationChanges() throws {
+  func testRestoredModelsAndEffortsAreConfirmedOnTheFirstListOfAnotherWorkspace() throws {
+    let models = StubHarnessModelProbeProvider()
     let caller = Caller()
-    let workspaces = [caller.workspace, UUID()]
-    let scopes: [HarnessAdapterInvalidationScope] = [
-      .all, .workspace(caller.workspace, affectsFront: false),
-    ]
-    for scope in scopes {
-      let models = StubHarnessModelProbeProvider()
-      models.outcomes.set([.codex: fetched("x")])
-      do {
-        let earlier = makeRuntime(.codex, caller: caller, models: models)
-        defer { earlier.finalizeForTermination() }
-        XCTAssertEqual(
-          try list(.codex, in: earlier, caller.workspace)["currentModel"], .string("x"))
-      }
-
-      let runtime = makeRuntime(.codex, caller: caller, models: models)
-      defer { runtime.finalizeForTermination() }
-      XCTAssertEqual(workspaces.map { usableModels(in: runtime, $0) }, [["x"], ["x"]])
-      runtime.invalidateAdapterConfiguration(for: .codex, scope: scope)
-      XCTAssertEqual(workspaces.map { usableModels(in: runtime, $0) }, [[], []])
+    caller.command = "a acp"
+    models.outcomes.set([.agy: fetched("x")])
+    do {
+      let first = makeRuntime(.agy, caller: caller, models: models)
+      defer { first.finalizeForTermination() }
+      XCTAssertEqual(try list(.agy, in: first, caller.workspace)["currentModel"], .string("x"))
     }
+    let other = Caller()
+    other.command = "b acp"
+    let runtime = makeRuntime(.agy, caller: other, models: models)
+    defer { runtime.finalizeForTermination() }
+    XCTAssertEqual(runtime.hubRegistry.cachedModelChoice(for: .agy), choice("x"))
+    let source = runtime.probeSource(for: .agy, workspaceId: other.workspace)
+    XCTAssertTrue(runtime.effortCatalog.fetchedCandidates(for: source).isEmpty)
+    models.outcomes.set([.agy: fetched("y")])
+    for _ in 0..<2 {
+      let response = try list(.agy, in: runtime, other.workspace)
+      XCTAssertEqual(response["models"]?.arrayValue?.map { $0["id"] }, [.string("y")])
+    }
+    XCTAssertEqual(models.calls.get().map(\.command), ["a acp", "b acp"])
   }
 
   func testAgentDoesNotUseModelsFetchedBeforeTheCommandChanged() throws {

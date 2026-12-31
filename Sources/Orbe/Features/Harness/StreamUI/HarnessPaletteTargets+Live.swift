@@ -6,24 +6,6 @@ private func boundLiveHub(_ stream: HarnessStreamModel?, _ hub: HarnessHub?) -> 
   return hub
 }
 
-extension HarnessModelCatalog {
-  @MainActor
-  static func rebuild(
-    runtime: HarnessRuntime,
-    adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus],
-    currentHub: HarnessHub?
-  ) -> HarnessModelCatalogSnapshot {
-    var resolved: [HarnessAgentKind: HarnessModelCatalogResolvedOptions] = [:]
-    for kind in HarnessAgentKind.allCases {
-      resolved[kind] = resolveOptions(
-        for: kind, hubRegistry: runtime.hubRegistry, currentHub: currentHub)
-    }
-    return build(
-      adapterStatuses: adapterStatuses, resolvedOptions: resolved,
-      currentRootKind: currentHub?.rootSession.kind)
-  }
-}
-
 extension HarnessModelCatalogSnapshot {
   var adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus] {
     Dictionary(uniqueKeysWithValues: entries.map { ($0.kind, $0.adapterStatus) })
@@ -38,7 +20,9 @@ extension HarnessModelPaletteTarget {
     settings: @escaping () -> EffectiveSettings,
     openAdapterSettings: @escaping (HarnessAgentKind) -> Void
   ) -> HarnessModelPaletteTarget {
-    let initialCatalog = runtime.modelCatalog(settings: settings(), currentHub: hub)
+    let workspaceId = hub.contextWorkspaceId
+    let initialCatalog = runtime.modelCatalog(
+      settings: settings(), workspaceId: workspaceId, currentHub: hub)
     let initialStatuses = initialCatalog.adapterStatuses
     return HarnessModelPaletteTarget(
       readState: { [weak stream, weak hub] in
@@ -56,9 +40,9 @@ extension HarnessModelPaletteTarget {
       initialCatalog: initialCatalog,
       refreshCatalog: { [weak stream, weak hub, weak runtime] in
         guard let runtime else { return initialCatalog }
-        return HarnessModelCatalog.rebuild(
-          runtime: runtime, adapterStatuses: initialStatuses,
-          currentHub: boundLiveHub(stream, hub))
+        return runtime.modelCatalog(
+          settings: settings(), workspaceId: workspaceId, currentHub: boundLiveHub(stream, hub),
+          adapterStatuses: initialStatuses)
       },
       applySelection: .async { [weak stream, weak hub] selection in
         guard let hub = boundLiveHub(stream, hub) else {

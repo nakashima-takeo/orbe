@@ -95,4 +95,58 @@ extension WindowControllerHarnessAdapterTests {
     _ = try Support.awaitMain { await task.value }
     XCTAssertNil(wc.harnessHubRegistry.cachedModelChoice(for: .codex))
   }
+
+  func testWorkspacePickerOffersTheCurrentCommandAfterAnotherWorkspaceFetchedModels() throws {
+    let models = StubHarnessModelProbeProvider()
+    HarnessModelProbeProviderFactory.makeOverride = { models }
+    HarnessUsageProviderFactory.makeOverride = { StubHarnessUsageProvider() }
+    let workspaces = try ["a", "b"].map { name in
+      try AdapterSupport.makeExecutable(in: TestScratch.caseDir, name: name)
+      var settings = SettingsLayer()
+      settings[SettingKeys.harnessAdapterCommandAgy] = "\(name) acp"
+      return WorkspaceState(
+        name: name, rootPath: repo.root, activeTab: 0, tabs: [], settingsOverride: settings)
+    }
+    let wc = try restoreWorkspaces(workspaces)
+    defer { wc.session.finalizeHarnessForTermination() }
+    ShellPATH.shared = FixedShellPATH(TestScratch.caseDir.path)
+    let runtime = wc.harnessRuntime
+    func offer(_ model: String) {
+      models.outcomes.set([
+        .agy: .fetched(
+          choice: .init(
+            configId: "model", currentValue: "", options: [.init(value: model, name: model)]),
+          origin: .cliModels)
+      ])
+    }
+    offer("x")
+    let first = runtime.probeSource(for: .agy, workspaceId: wc.current.id)
+    let response = try Support.awaitMain {
+      await runtime.probeModels(from: first, condition: .always)
+    }
+    XCTAssertNil(response.result.failureReason)
+    wc.session.switchWorkspace(to: 1)
+    let id = wc.current.id
+    let settings = runtime.effectiveSettingsForWorkspace(id)
+    let catalog = runtime.modelCatalog(settings: settings, workspaceId: id)
+    XCTAssertEqual(catalog.entry(for: .agy).options, [])
+    wc.openHarnessFallbackSettings()
+    let render = try XCTUnwrap(wc.model.settingsPalette?.render)
+    render.selected = try XCTUnwrap(render.rows.firstIndex { $0.label.hasPrefix("候補を追加") })
+    render.onActivate()
+    render.query = "agy"
+    render.onQueryChange()
+    let fetch = L10n.string(.harnessModelPopoverFetchModels, .ja)
+    render.selected = try XCTUnwrap(render.rows.firstIndex { $0.label == fetch })
+    offer("y")
+    render.onActivate()
+    pumpMain(until: { render.rows.contains { $0.label == "y" } })
+    let updated = runtime.modelCatalog(
+      settings: settings, workspaceId: id, adapterStatuses: catalog.adapterStatuses)
+    XCTAssertEqual(updated.entry(for: .agy).options.map(\.value), ["y"])
+    render.selected = try XCTUnwrap(render.rows.firstIndex { $0.label == "y" })
+    render.onActivate()
+    XCTAssertEqual(runtime.configStore.snapshot().fallback.globalChain.map(\.model), ["y"])
+    XCTAssertEqual(models.calls.get().map(\.command), ["a acp", "b acp"])
+  }
 }

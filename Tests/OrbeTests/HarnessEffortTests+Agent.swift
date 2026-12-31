@@ -5,6 +5,47 @@ import XCTest
 
 @MainActor
 extension HarnessEffortTests {
+  func testAgentRechecksEffortWhenAnEarlierFetchFinishesBeforeItsProbeStarts() throws {
+    for known in [true, false] {
+      let provider = StubHarnessModelProbeProvider()
+      HarnessModelProbeProviderFactory.makeOverride = { provider }
+      restartApp()
+      let hub = try openConversation(.codex)
+      Support.prioritize(hub)
+      let source = runtime.probeSource(for: .claude, workspaceId: hub.workspaceId)
+      let choice = HarnessModelChoice(
+        configId: "model", currentValue: Self.large,
+        options: [.init(value: Self.large, name: Self.large)])
+      let low = HarnessModelProbeOutcome.fetched(
+        choice: choice, origin: .acp, efforts: candidates(["low"]))
+      provider.outcomes.set([.claude: low])
+      let gate = AsyncGate()
+      defer { gate.release() }
+      provider.gates.set([gate])
+      let pending = Task { @MainActor [runtime] in
+        await runtime!.probeModels(from: source, condition: .always)
+      }
+      pumpMain(until: { gate.hasEntered })
+      let probe = try XCTUnwrap(hub.agentModelOptionsProbe)
+      hub.agentModelOptionsProbe = { kind, condition in
+        gate.release()
+        let first = await pending.value
+        XCTAssertNil(first.result.failureReason)
+        provider.outcomes.set([.claude: known ? low : .fetched(choice: choice, origin: .acp)])
+        return await probe(kind, condition)
+      }
+      try callAgent(agentLine(effort: "medium"), in: hub)
+      XCTAssertEqual(provider.calls.get().map(\.kind), [.claude, .claude])
+      if known {
+        XCTAssertEqual(rejections(in: hub).count, 1)
+        XCTAssertNil(hub.sessionSnapshot(id: "s2"))
+      } else {
+        waitForChildOutcomes(1, in: hub)
+        XCTAssertEqual(usedEfforts(in: hub, sessionId: "s2"), ["medium"])
+      }
+    }
+  }
+
   func testAgentReadsTheEffortsAgainBeforeRejectingAValue() throws {
     let provider = StubHarnessModelProbeProvider()
     let hub = try openCaller(provider)

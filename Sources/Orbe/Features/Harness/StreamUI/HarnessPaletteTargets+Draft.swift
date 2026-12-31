@@ -10,10 +10,21 @@ extension HarnessModelPaletteTarget {
   static func draft(
     stream: HarnessStreamModel,
     runtime: HarnessRuntime,
-    initialCatalog: HarnessModelCatalogSnapshot,
+    workspaceId: UUID,
     settings: @escaping () -> EffectiveSettings,
     openAdapterSettings: @escaping (HarnessAgentKind) -> Void
-  ) -> HarnessModelPaletteTarget {
+  ) -> HarnessModelPaletteTarget? {
+    guard let body = stream.boundBody else { return nil }
+    let latestSettings = settings()
+    let initialCatalog = runtime.modelCatalog(
+      settings: latestSettings, workspaceId: workspaceId)
+    let inspection = HarnessWorkspaceInspection.make(
+      settings: latestSettings, runtime: runtime,
+      adapterStatuses: initialCatalog.adapterStatuses)
+    body.updateDraftEnvironment(inspection.environment) { draft, failure in
+      if failure == nil { draft.fillUnresolvedKind(from: inspection.makeInitialDraft()) }
+      return failure
+    }
     let initialStatuses = initialCatalog.adapterStatuses
     return HarnessModelPaletteTarget(
       readState: { [weak stream] in
@@ -28,10 +39,9 @@ extension HarnessModelPaletteTarget {
       initialCatalog: initialCatalog,
       refreshCatalog: { [weak stream, weak runtime] in
         guard let runtime else { return initialCatalog }
-        return HarnessModelCatalog.rebuild(
-          runtime: runtime,
-          adapterStatuses: stream?.draftPresentation?.adapterStatuses ?? initialStatuses,
-          currentHub: nil)
+        return runtime.modelCatalog(
+          settings: settings(), workspaceId: workspaceId,
+          adapterStatuses: stream?.draftPresentation?.adapterStatuses ?? initialStatuses)
       },
       applySelection: .sync { [weak stream] selection in
         guard let stream, composableDraft(stream) != nil else {

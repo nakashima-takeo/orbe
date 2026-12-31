@@ -150,10 +150,11 @@ extension WindowController {
             $0.canChooseDirectories = true
           }
         },
-        resolveModelOptions: { [weak self] kind in
+        resolveModelOptions: { [weak self, workspaceId = openingWorkspace.id] kind in
           guard let self else { return .empty }
           return HarnessModelCatalog.resolveOptions(
-            for: kind, hubRegistry: self.harnessRuntime.hubRegistry)
+            for: kind, hubRegistry: self.harnessRuntime.hubRegistry,
+            source: self.harnessRuntime.probeSource(for: kind, workspaceId: workspaceId))
         },
         resolveQuotaModelHints: { [weak self] in
           self?.harnessRuntime.hubRegistry.quotaModelHints(preferredHub: nil) ?? .empty

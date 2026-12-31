@@ -4,12 +4,11 @@ enum HarnessModelCacheSource: Equatable, Sendable {
   case conversation
   case probe(HarnessProbeSource, expiredWorkspaces: Set<UUID> = [])
   case stored
-  case outdated
 
   func isValid(for current: HarnessProbeSource) -> Bool {
     switch self {
-    case .conversation, .stored: true
-    case .outdated: false
+    case .conversation: true
+    case .stored: false
     case .probe(let source, let expiredWorkspaces):
       source.hasSameTarget(as: current) && source.globalGeneration == current.globalGeneration
         && current.workspaceId.map(expiredWorkspaces.contains) != true
@@ -31,22 +30,11 @@ extension HarnessHubRegistry {
     return cached.choice
   }
 
-  func hasOutdatedModelCache(for source: HarnessProbeSource) -> Bool {
-    guard let cached = modelCaches[source.kind], !cached.source.isValid(for: source) else {
-      return false
-    }
-    return liveModelChoice(for: source.kind)?.options.isEmpty != false
-  }
-
   func expireModelCache(for kind: HarnessAgentKind, scope: HarnessAdapterInvalidationScope) {
-    switch (modelCaches[kind]?.source, scope) {
-    case (.stored, _):
-      modelCaches[kind]?.source = .outdated
-    case (.probe(let source, let expiredWorkspaces), .workspace(let id, _, _)):
-      modelCaches[kind]?.source = .probe(
-        source, expiredWorkspaces: expiredWorkspaces.union([id]))
-    default: break
-    }
+    guard case .workspace(let id, _, _) = scope,
+      case .probe(let source, let expired) = modelCaches[kind]?.source
+    else { return }
+    modelCaches[kind]?.source = .probe(source, expiredWorkspaces: expired.union([id]))
   }
 
   @discardableResult

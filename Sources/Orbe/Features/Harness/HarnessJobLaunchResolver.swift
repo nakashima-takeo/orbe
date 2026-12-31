@@ -51,7 +51,8 @@ extension HarnessFallbackResolver {
       }
       if options.isEmpty {
         return probe == nil
-          ? .needsModelProbe(kind: kind, condition: .modelsMissing)
+          ? .needsModelProbe(
+            kind: kind, condition: request.explicitEffort == nil ? .modelsMissing : .always)
           : .explicitModelOptionsUnavailable(kind: kind, requested: requested)
       }
       guard options.contains(requested) else {

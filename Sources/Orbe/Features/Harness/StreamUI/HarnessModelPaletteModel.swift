@@ -110,9 +110,11 @@ final class HarnessModelPaletteModel {
 
   func fetchModels(for kind: HarnessAgentKind, force: Bool) {
     guard let store = target.modelProbeStore else { return }
-    Task { @MainActor in
+    let command: String?? = kind == .agy ? .some(target.agyCommand()) : nil
+    Task { @MainActor [workspaceId] in
       _ = await store.fetchModelsAfterInstall(
-        for: kind, condition: force ? .always : .modelsMissing)
+        for: kind, customAdapterCommand: command, workspaceId: workspaceId,
+        condition: force ? .always : .modelsMissing)
     }
   }
 

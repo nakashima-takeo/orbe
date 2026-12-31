@@ -108,9 +108,10 @@ extension HarnessFallbackChainEditor {
   private func fetchModels(for kind: HarnessAgentKind) {
     guard let probeStore = context.modelProbeStore, fetchTasks[kind] == nil else { return }
     let command = host.effectiveWorkspaceSettings[SettingKeys.harnessAdapterCommand(for: kind)]
-    fetchTasks[kind] = Task { [weak self] in
+    fetchTasks[kind] = Task { [weak self, workspaceId = context.workspaceId] in
       _ = await probeStore.fetchModelsAfterInstall(
-        for: kind, customAdapterCommand: .some(command), condition: .modelsMissing)
+        for: kind, customAdapterCommand: .some(command), workspaceId: workspaceId,
+        condition: .modelsMissing)
       guard let self else { return }
       self.fetchTasks[kind] = nil
       if self.isObserving { self.host.requestRebuild(refocus: false) }

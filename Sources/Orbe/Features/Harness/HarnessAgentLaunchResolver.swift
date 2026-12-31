@@ -99,7 +99,8 @@ extension HarnessFallbackResolver {
     }
     if let requested = unregisteredModel, options.isEmpty {
       guard probe != nil else {
-        return .needsModelProbe(kind: preferred.kind, condition: .modelsMissing)
+        return .needsModelProbe(
+          kind: preferred.kind, condition: preferred.effort == nil ? .modelsMissing : .always)
       }
       return resolveAfterProbeFailure(
         preferred: preferred, requested: requested, remaining: remainingResolution)

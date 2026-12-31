@@ -37,7 +37,7 @@ extension JobRunnerTests {
       choice: HarnessModelChoice(
         configId: "model", currentValue: "fake-small",
         options: [HarnessACPSelectOption(value: "fake-small", name: "Small")]),
-      origin: .acp)
+      origin: .acp, source: harness.probeSource(for: .codex, workspaceId: Self.workspace))
 
     let named: [JobFields] = [["cli": "codex"], ["cli": "codex", "model": "fake-small"]]
     for (index, fields) in named.enumerated() {

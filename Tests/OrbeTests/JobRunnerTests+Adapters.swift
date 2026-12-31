@@ -9,6 +9,41 @@ extension JobRunnerTests {
 
   private static let place = "Install or fix it in Settings > Harness > ACP Adapters."
 
+  func testJobChecksItsExplicitModelAgainstTheCurrentAdapterAfterRestart() throws {
+    try Support.stageBundledOrbeMcp()
+    let provider = StubHarnessModelProbeProvider()
+    HarnessModelProbeProviderFactory.makeOverride = { provider }
+    func offered(_ id: String) -> HarnessModelProbeOutcome {
+      .fetched(
+        choice: .init(configId: "model", currentValue: "", options: [.init(value: id, name: id)]),
+        origin: .cliModels,
+        efforts: [id: .init(options: [.init(value: "low", detail: nil)], recommended: nil)])
+    }
+    provider.outcomes.set([.agy: offered("x")])
+    do {
+      let earlier = HarnessRuntime.open(for: .absentOrEmpty)
+      defer { earlier.finalizeForTermination() }
+      let result = try Support.awaitMain {
+        await earlier.modelProbeStore.fetchModels(
+          for: .agy, customAdapterCommand: "a acp", condition: .always)
+      }
+      XCTAssertNil(result.failureReason)
+    }
+    let current = "'\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy"
+    var settings = SettingsLayer()
+    settings[SettingKeys.harnessAdapterCommandAgy] = current
+    harness.effectiveSettingsForWorkspace = { _ in EffectiveSettings(settings) }
+    XCTAssertEqual(harness.hubRegistry.cachedModelChoice(for: .agy)?.options.map(\.value), ["x"])
+    provider.outcomes.set([.agy: offered("fake-large")])
+    openRunner()
+    try register(
+      "named", steps: [Self.agent("a", "!say y", ["cli": "agy", "model": "fake-large"])])
+    let run = try ended(start("named"))
+    XCTAssertEqual(run.status, .succeeded, run.steps["a"]?.reason ?? "")
+    XCTAssertEqual(run.result("a")?.output, "y")
+    XCTAssertEqual(provider.calls.get().map(\.command), ["a acp", current])
+  }
+
   func testAnAgentStartsOnceItsAdapterIsInstalled() throws {
     let gate = AsyncGate()
     let models = StubHarnessModelProbeProvider()

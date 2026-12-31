@@ -193,22 +193,20 @@ enum HarnessModelCatalog {
 
   @MainActor
   static func snapshot(
-    settings: EffectiveSettings,
-    adapterResolver: HarnessAdapterResolver,
-    installingKinds: Set<HarnessAgentKind>,
+    adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus],
     hubRegistry: HarnessHubRegistry,
-    currentHub: HarnessHub? = nil
+    currentHub: HarnessHub?,
+    source: (HarnessAgentKind) -> HarnessProbeSource
   ) -> HarnessModelCatalogSnapshot {
     let activeCurrentHub = currentHub.flatMap { $0.closing ? nil : $0 }
-    return snapshot(
-      settings: settings,
-      adapterResolver: adapterResolver,
-      installingKinds: installingKinds,
-      resolveOptions: { kind in
-        resolveOptions(for: kind, hubRegistry: hubRegistry, currentHub: activeCurrentHub)
-      },
-      currentRootKind: activeCurrentHub?.rootSession.kind
-    )
+    var resolved: [HarnessAgentKind: HarnessModelCatalogResolvedOptions] = [:]
+    for kind in HarnessAgentKind.allCases {
+      resolved[kind] = resolveOptions(
+        for: kind, hubRegistry: hubRegistry, currentHub: activeCurrentHub, source: source(kind))
+    }
+    return build(
+      adapterStatuses: adapterStatuses, resolvedOptions: resolved,
+      currentRootKind: activeCurrentHub?.rootSession.kind)
   }
 
   static func build(
