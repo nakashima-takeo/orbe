@@ -53,13 +53,21 @@ launch() {
   xcrun simctl launch --terminate-running-process "$device" "$BUNDLE_ID" "$@"
 }
 
-screen_names() {
-  xcrun simctl launch --console --terminate-running-process "$device" "$BUNDLE_ID" --screens \
-    | sed "/^$BUNDLE_ID: [0-9]*$/d"
+# アプリに出力させると、出力が届かないまま正常に終わることがあるので、定義のソースをこの Mac で実行して得る。
+read_screen_names() {
+  names="$({
+    cat "$ROOT/ios/OrbeMobile/Sample/SampleScreen.swift"
+    echo 'for screen in SampleScreen.allCases { print(screen.rawValue) }'
+  } | xcrun --sdk macosx swift -)"
+  [ -n "$names" ] || {
+    echo "見本の画面の名前を取得できませんでした。" >&2
+    exit 1
+  }
 }
 
 require_screens() {
   local name
+  read_screen_names
   for name in "$@"; do
     grep -qxF -- "$name" <<<"$names" || {
       echo "画面 $name はありません。次の名前を指定してください: $(tr '\n' ' ' <<<"$names")" >&2
@@ -69,14 +77,13 @@ require_screens() {
 }
 
 run() {
-  xcode build -quiet
-  boot
-  install_app
   if [ $# -gt 0 ]; then
-    names="$(screen_names)"
     require_screens "$1"
     set -- --screen "$1"
   fi
+  xcode build -quiet
+  boot
+  install_app
   open "devices://device/open?id=$device"
   launch "$@"
   echo "シミュレーターは起動したままです。終了するときは、次を実行してください: xcrun simctl shutdown $device"
@@ -93,12 +100,11 @@ run_tests() {
 shots() {
   local folder="$1" name pid
   shift
+  require_screens "$@"
   xcode build -quiet
   shut_down_on_exit
   boot
   install_app
-  names="$(screen_names)"
-  require_screens "$@"
   mkdir -p "$folder"
   [ $# -eq 0 ] || names="$(printf '%s\n' "$@")"
   xcrun simctl status_bar "$device" override --time 9:41 --batteryState discharging --batteryLevel 100 \
