@@ -90,6 +90,7 @@ extension HarnessStreamModel {
     else { return false }
     showRewoundStream()
     composer.clearAfterSubmit()
+    clearTransientHandoffError()
     rewindSelection = nil
     displayedRewindIndex = nil
     body.submitRewind(
