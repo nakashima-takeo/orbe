@@ -166,7 +166,7 @@ enum HarnessStreamEntryMapper {
       return .transparent
     case .released, .contextPosition, .rewound:
       return .transparent
-    case .delivered(let items):
+    case .delivered(let items, _):
       guard !items.isEmpty else { return .transparent }
       return .elements(
         items.enumerated().map { subIndex, item in

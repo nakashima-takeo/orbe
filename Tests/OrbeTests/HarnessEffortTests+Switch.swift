@@ -65,7 +65,7 @@ extension HarnessEffortTests {
     try Support.awaitMain { try await hub.rewind(to: last.entryIndex, sending: "!say 直した") }
     Support.waitForOutcomes(in: hub, atLeast: 2)
 
-    XCTAssertEqual(usedEfforts(in: hub), ["low", "low"])
+    XCTAssertEqual(usedEfforts(in: hub), ["low", "medium"])
   }
 
   func testSwitchingToAModelWithoutDefaultReturnsToTheCLISetting() throws {

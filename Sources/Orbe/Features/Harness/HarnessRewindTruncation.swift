@@ -1,12 +1,14 @@
 import Foundation
 
 struct HarnessRewindTruncation {
-  let histories: [HarnessSessionHistory]
+  let source: HarnessRewindSource
   private(set) var sessions: [String: HarnessRewindPlan.Session] = [:]
   private(set) var removedSessionIds: Set<String> = []
 
-  init(histories: [HarnessSessionHistory]) {
-    self.histories = histories
+  private var histories: [HarnessSessionHistory] { source.histories }
+
+  init(source: HarnessRewindSource) {
+    self.source = source
   }
 
   mutating func truncate(
@@ -79,22 +81,23 @@ struct HarnessRewindTruncation {
       return false
     }
     let requested = child.entries[count...].firstIndex { entry in
-      guard case .delivered(let items) = entry else { return false }
+      guard case .delivered(let items, _) = entry else { return false }
       return items.contains { $0.kind == .fromParent }
     }
     guard let requested else { return true }
     let settings = HarnessRewindSettings(
-      rewinding: child.entries, to: requested, kind: resumption.childKind)
+      rewinding: child, to: requested, kind: resumption.childKind,
+      effortPolicy: source.effortPolicy)
     return truncate(child, at: requested, settings: settings)
   }
 
   private func undeliveredItems(
     of history: HarnessSessionHistory, from index: Int, resumptions: [String: Resumption]
   ) -> [HarnessDelivery]? {
-    guard case .delivered(let selected) = history.entries[index] else { return nil }
+    guard case .delivered(let selected, _) = history.entries[index] else { return nil }
     let kept = Array(history.entries[..<index])
     let unseen = kept.entriesSinceContextEnd.flatMap { entry -> [HarnessDeliveredItem] in
-      if case .delivered(let items) = entry { items } else { [] }
+      if case .delivered(let items, _) = entry { items } else { [] }
     }
     var moved: [HarnessDelivery?] =
       unseen.restoredDeliveries + kept.lastUndelivered + selected.restoredDeliveries
@@ -127,7 +130,7 @@ extension HarnessRewindTruncation {
   private func reports(to parent: HarnessSessionHistory) -> [Report] {
     var reports: [Report] = []
     for (index, entry) in parent.entries.enumerated() {
-      guard case .delivered(let items) = entry else { continue }
+      guard case .delivered(let items, _) = entry else { continue }
       for item in items where item.kind.isFromChild {
         reports.append(
           Report(

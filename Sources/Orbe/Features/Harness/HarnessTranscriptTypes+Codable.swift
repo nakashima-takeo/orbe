@@ -219,7 +219,9 @@ extension HarnessEntry: Codable {
     case "released":
       return .released(exited: try c.decode(Bool.self, forKey: .exited))
     case "delivered":
-      return .delivered(items: try c.decode([HarnessDeliveredItem].self, forKey: .items))
+      return .delivered(
+        items: try c.decode([HarnessDeliveredItem].self, forKey: .items),
+        effort: try c.decodeIfPresent(String.self, forKey: .effort))
     case "undelivered":
       return .undelivered(items: try c.decode([HarnessDelivery].self, forKey: .items))
     case "context-position":

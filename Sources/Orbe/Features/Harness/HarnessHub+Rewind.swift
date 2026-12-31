@@ -6,7 +6,9 @@ enum HarnessRewindFailure: Error, Equatable {
 }
 
 extension HarnessHub {
-  var sessionHistories: [HarnessSessionHistory] { sessionList.map(\.history) }
+  var rewindSource: HarnessRewindSource {
+    HarnessRewindSource(histories: sessionList.map(\.history), effortPolicy: effortPolicy)
+  }
 
   var canRewind: Bool {
     parentHandoffBlocker == nil && rootSession.recoveryWait == nil
@@ -14,7 +16,7 @@ extension HarnessHub {
 
   func rewind(to entryIndex: Int, sending text: String) async throws(HarnessRewindFailure) {
     let root = rootSession
-    guard canRewind, let plan = HarnessRewindPlan(to: entryIndex, in: sessionHistories)
+    guard canRewind, let plan = HarnessRewindPlan(to: entryIndex, in: rewindSource)
     else {
       throw .notConnected
     }
@@ -55,7 +57,7 @@ extension HarnessHub {
   private func truncateHistory(with plan: HarnessRewindPlan) {
     let entries = rootSession.transcript.committed
     if HarnessRewindPoint.all(in: Array(entries[..<plan.root.keptCount])).isEmpty,
-      case .delivered(let items) = entries[plan.root.keptCount],
+      case .delivered(let items, _) = entries[plan.root.keptCount],
       let first = items.first(where: \.kind.isUserInput)
     {
       clearTitle(derivedFrom: first.shown)

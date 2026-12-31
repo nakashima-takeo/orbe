@@ -6,6 +6,7 @@ struct HarnessSessionHistory: Equatable, Sendable {
   let parentId: String?
   var kind: HarnessAgentKind
   var model: String?
+  var desiredEffort: String?
   let agentIdentity: HarnessAgentIdentity?
   let canSpawnChild: Bool
   let isResumable: Bool
@@ -17,7 +18,7 @@ extension HarnessSession {
   var history: HarnessSessionHistory {
     HarnessSessionHistory(
       id: id, seq: seq, parentId: parentId, kind: kind, model: currentModel,
-      agentIdentity: agentIdentity,
+      desiredEffort: desiredEffort, agentIdentity: agentIdentity,
       canSpawnChild: canSpawnChildByDepth,
       isResumable: !isInitialConnectFailure && agentSessionId?.isEmpty == false,
       entries: transcript.committed, inbox: inbox.map(\.delivery))

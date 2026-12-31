@@ -6,7 +6,7 @@ struct HarnessRewindPoint: Equatable, Sendable {
 
   static func all(in entries: [HarnessEntry]) -> [HarnessRewindPoint] {
     entries.enumerated().compactMap { index, entry in
-      guard case .delivered(let items) = entry else { return nil }
+      guard case .delivered(let items, _) = entry else { return nil }
       let utterances = items.filter(\.kind.isUserInput)
       guard !utterances.isEmpty else { return nil }
       return HarnessRewindPoint(
@@ -17,7 +17,7 @@ struct HarnessRewindPoint: Equatable, Sendable {
 
 extension HarnessEntry {
   var isRewindPoint: Bool {
-    if case .delivered(let items) = self {
+    if case .delivered(let items, _) = self {
       items.contains(where: \.kind.isUserInput)
     } else {
       false
@@ -25,33 +25,59 @@ extension HarnessEntry {
   }
 }
 
+struct HarnessRewindSource: Equatable, Sendable {
+  let histories: [HarnessSessionHistory]
+  var effortPolicy = HarnessEffortPolicy()
+}
+
 struct HarnessRewindSettings: Equatable, Sendable {
   let kind: HarnessAgentKind
   let model: String?
   let effort: String?
 
-  init(rewinding entries: [HarnessEntry], to index: Int, currentKind: HarnessAgentKind) {
+  init(
+    rewinding history: HarnessSessionHistory, to index: Int, effortPolicy: HarnessEffortPolicy
+  ) {
+    let entries = history.entries
     let firstRemovedHandoff = entries[index...].lazy.compactMap { entry -> HarnessAgentKind? in
       if case .parentHandoff(let handoff) = entry { handoff.fromKind } else { nil }
     }.first
     self.init(
-      rewinding: entries, to: index,
-      kind: entries[..<index].lastUsedKind ?? firstRemovedHandoff ?? currentKind)
+      rewinding: history, to: index,
+      kind: entries[..<index].lastUsedKind ?? firstRemovedHandoff ?? history.kind,
+      effortPolicy: effortPolicy)
   }
 
-  init(rewinding entries: [HarnessEntry], to index: Int, kind: HarnessAgentKind) {
-    let kept = entries[..<index]
-    let model = kept.lastUsedModel
+  init(
+    rewinding history: HarnessSessionHistory, to index: Int, kind: HarnessAgentKind,
+    effortPolicy: HarnessEffortPolicy
+  ) {
+    let model = history.entries[..<index].lastUsedModel
     self.kind = kind
     self.model = model
-    let nearestFirst = Array(kept.reversed()) + entries[index...]
-    effort =
-      nearestFirst.lazy.compactMap { entry -> HarnessTurnMeta? in
-        guard case .outcome(.completed(_, _, _, let meta?)) = entry, meta.kind == kind,
-          meta.model == model
-        else { return nil }
-        return meta
-      }.first?.effort
+    if case .delivered(_, let delivered?) = history.entries[index] {
+      effort = delivered
+    } else if let turn = history.completedTurn(nearestTo: index, kind: kind, model: model) {
+      effort = turn.effort
+    } else if history.kind == kind, history.model == model {
+      effort = history.desiredEffort
+    } else {
+      effort = model.flatMap { effortPolicy.defaults[kind]?[$0] }
+    }
+  }
+}
+
+extension HarnessSessionHistory {
+  fileprivate func completedTurn(
+    nearestTo index: Int, kind: HarnessAgentKind, model: String?
+  ) -> HarnessTurnMeta? {
+    let nearestFirst = Array(entries[..<index].reversed()) + entries[index...]
+    return nearestFirst.lazy.compactMap { entry -> HarnessTurnMeta? in
+      guard case .outcome(.completed(_, _, _, let meta?)) = entry, meta.kind == kind,
+        meta.model == model
+      else { return nil }
+      return meta
+    }.first
   }
 }
 
@@ -73,11 +99,12 @@ struct HarnessRewindPlan: Equatable, Sendable {
     if case .position(let position) = root.context { .fork(position) } else { .new }
   }
 
-  init?(to index: Int, in histories: [HarnessSessionHistory]) {
+  init?(to index: Int, in source: HarnessRewindSource) {
+    let histories = source.histories
     guard let root = histories.first else { return nil }
-    var truncation = HarnessRewindTruncation(histories: histories)
+    var truncation = HarnessRewindTruncation(source: source)
     let settings = HarnessRewindSettings(
-      rewinding: root.entries, to: index, currentKind: root.kind)
+      rewinding: root, to: index, effortPolicy: source.effortPolicy)
     guard truncation.truncate(root, at: index, settings: settings),
       let truncatedRoot = truncation.sessions[root.id]
     else { return nil }

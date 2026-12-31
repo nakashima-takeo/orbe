@@ -85,7 +85,7 @@ struct HarnessHandoffContext {
         anchors[info.child] = index
       case .agentResumed(let child, _, _, _):
         anchors[child] = index
-      case .delivered(let items):
+      case .delivered(let items, _):
         for item in items where isChildReport(item.kind) || item.kind == .childQuestion {
           if let id = HarnessMessages.extractLeadingSessionId(from: item.summary) {
             anchors[id] = index
@@ -198,7 +198,7 @@ struct HarnessHandoffContext {
     of child: HarnessSessionHistory, targetEntries: [HarnessEntry]
   ) -> String {
     for entry in targetEntries.reversed() {
-      guard case .delivered(let items) = entry else { continue }
+      guard case .delivered(let items, _) = entry else { continue }
       if let item = items.last(where: {
         isChildReport($0.kind)
           && HarnessMessages.extractLeadingSessionId(from: $0.summary) == child.id
@@ -238,7 +238,7 @@ struct HarnessHandoffContext {
     }
     for entry in targetEntries {
       switch entry {
-      case .delivered(let items):
+      case .delivered(let items, _):
         close(status: nil)
         current = Turn(items: items)
       case .cancelled, .outcome(.cancelled):

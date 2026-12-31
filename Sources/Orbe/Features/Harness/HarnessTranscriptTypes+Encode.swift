@@ -51,8 +51,9 @@ extension HarnessEntry {
       }
     case .released(let exited):
       try c.encode(exited, forKey: .exited)
-    case .delivered(let items):
+    case .delivered(let items, let effort):
       try c.encode(items, forKey: .items)
+      try c.encodeIfPresent(effort, forKey: .effort)
     case .undelivered(let items):
       try c.encode(items, forKey: .items)
     case .contextPosition(let position), .rewound(let position):

@@ -224,7 +224,7 @@ extension HarnessEngineTests {
     pumpMain(
       until: {
         reopened.entries(forSession: "s1").dropFirst(beforeAnswerCount).contains { entry in
-          if case .delivered(let items) = entry {
+          if case .delivered(let items, _) = entry {
             return items.contains { $0.kind == .childFailed }
           }
           return false

@@ -373,7 +373,7 @@ extension HarnessHub {
   ) -> Bool {
     guard session.isRoot, !isMaterialized || title.isEmpty else { return false }
     for entry in entries {
-      guard case .delivered(let items) = entry else { continue }
+      guard case .delivered(let items, _) = entry else { continue }
       if let first = items.first(where: { $0.kind == .human || $0.kind == .skill }) {
         isMaterialized = true
         if title.isEmpty {

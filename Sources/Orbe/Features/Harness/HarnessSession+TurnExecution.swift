@@ -18,7 +18,8 @@ extension HarnessSession {
     syncActivityStartedAt(now: startedAt)
     emitEffect(transcript.startTurn(), emitsLiveProgress: false)
     let turnStartCommittedCount = transcript.committed.count
-    appendCommitted(.delivered(items: deliveries.map(HarnessDeliveredItem.init(from:))))
+    appendCommitted(
+      .delivered(items: deliveries.map(HarnessDeliveredItem.init(from:)), effort: usedEffort))
     if isRoot { emitUserPromptSubmitHooks(deliveries, host: host) }
     host.onSessionStateChanged(self)
 

@@ -348,7 +348,7 @@ extension [HarnessEntry] {
 
   private var entriesSinceLastTurnInput: some Sequence<HarnessEntry> {
     reversed().prefix { entry in
-      guard case .delivered(let items) = entry else { return true }
+      guard case .delivered(let items, _) = entry else { return true }
       return items.count == 1 && items[0].isCLICommandInput
     }
   }
