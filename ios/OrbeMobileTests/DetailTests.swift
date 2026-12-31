@@ -5,6 +5,7 @@ import Testing
 
 @MainActor struct DetailTests {
   struct MacOnlyWait {
+    let extra: SampleData.Extra
     let title: String
     var tab: TabRef?
     let content: Detail.Content
@@ -14,16 +15,19 @@ import Testing
     "Mac でだけ答えられる待ちには、待っている内容と、その Mac で回答する案内を出す",
     arguments: [
       MacOnlyWait(
-        title: "セル描画の修正", tab: SampleData.cellTab, content: .screen(SampleTexts.cellScreen)),
+        extra: .macOnlyRequest, title: "セル描画の修正", tab: SampleData.cellTab,
+        content: .screen(SampleTexts.cellScreen)),
       MacOnlyWait(
-        title: "ビルドの警告の解消", tab: SampleData.buildTab,
+        extra: .macOnlyWithoutScreen, title: "ビルドの警告の解消", tab: SampleData.buildTab,
         content: .conversation(
           Conversation(prompt: "ビルドの警告をなくして", response: SampleTexts.buildResponse),
           heading: "npm install --save-dev remark-lint")),
-      MacOnlyWait(title: "リンク切れの確認", content: .permission(SampleTexts.linkCheck)),
+      MacOnlyWait(
+        extra: .macOnlyWithoutScreen, title: "リンク切れの確認",
+        content: .permission(SampleTexts.linkCheck)),
     ])
   func requestAnswerableOnlyOnMac(wait: MacOnlyWait) throws {
-    let macs = SampleMacs(SampleData(now: Date(), including: .macOnlyRequest))
+    let macs = SampleMacs(SampleData(now: Date(), including: wait.extra))
     let row = try #require(AgentList(macs.all).waiting.first { $0.title == wait.title })
     let guide = "MacBook Pro で回答してください"
     #expect(row.message == guide)
@@ -57,7 +61,7 @@ import Testing
   }
 
   @Test("実行中の会話には、直前の指示だけを出し、前の応答を出さない") func workingConversationHidesResponse() throws {
-    let macs = SampleMacs(SampleData(now: Date(), including: .macOnlyRequest))
+    let macs = SampleMacs(SampleData(now: Date(), including: .macOnlyWithoutScreen))
     try macs.answer(RequestRef(mac: SampleData.macBookPro, id: "build"), with: .choice("once"))
     #expect(
       Detail(.tab(SampleData.buildTab), in: macs)?.body

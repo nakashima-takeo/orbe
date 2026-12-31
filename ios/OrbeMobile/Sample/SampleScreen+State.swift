@@ -53,7 +53,8 @@ extension SampleScreen {
   private var data: SampleData {
     switch self {
     case .plan: SampleData(now: Date(), including: .plan)
-    case .mac, .heading: SampleData(now: Date(), including: .macOnlyRequest)
+    case .mac: SampleData(now: Date(), including: .macOnlyRequest)
+    case .heading: SampleData(now: Date(), including: .macOnlyWithoutScreen)
     case .diff: SampleData(now: Date(), including: .secondRequest)
     case .arguments, .omitted: SampleData(now: Date(), including: .otherPermissions)
     case .offline, .settings: SampleData(now: Date(), isMacMiniOffline: true)

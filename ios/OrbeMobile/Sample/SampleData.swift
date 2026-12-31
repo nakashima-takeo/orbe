@@ -2,7 +2,7 @@ import Foundation
 
 struct SampleData {
   enum Extra {
-    case plan, macOnlyRequest, secondRequest, otherPermissions
+    case plan, macOnlyRequest, macOnlyWithoutScreen, secondRequest, otherPermissions
   }
 
   private(set) var macs: [Mac] = []
@@ -172,7 +172,7 @@ extension SampleData {
   }
 
   private mutating func addDocs(to contents: inout Mac.Contents, including extra: Extra?) {
-    if extra == .macOnlyRequest {
+    if extra == .macOnlyWithoutScreen {
       add(
         Self.buildTab, to: &contents, in: Self.docs, "ビルドの警告の解消",
         Mac.Activity(agent: "codex", state: .waiting, changedAt: minutesAgo(7)),

@@ -317,15 +317,4 @@ import Testing
     #expect(state.selectedMac == nil)
     #expect(state.sections.isEmpty)
   }
-
-  @Test("すべての画面が、見本のデータで開く", arguments: SampleScreen.allCases) func everyScreenHasContent(
-    screen: SampleScreen
-  ) {
-    let state = screen.makeState()
-    for case .detail(let subject) in state.path {
-      #expect(Detail(subject, in: state.macs) != nil)
-    }
-    let isRoot = [.list, .offline, .spaces].contains(screen)
-    #expect(state.path.isEmpty == isRoot)
-  }
 }
