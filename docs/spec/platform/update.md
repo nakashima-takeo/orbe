@@ -21,5 +21,5 @@ Sparkle 2（`Sparkle.framework` 同梱）でサイレント確認・自動 DL・
 - **公開後の不変契約**: 前版タブに残る以下は不変とする（新版追加の環境変数は不在でも動作）。
   - `Contents/Resources/` 配下 `bin/`・`zsh`・`terminfo`・`ghostty`
   - `control.sock` / `report.sock` と `ORBE_SOCK` / `ORBE_TAB` / `ORBE_SHELL_ID` / `ORBE_BUNDLE_ID` / `ORBE_USER_ZDOTDIR`
-  - [プラグイン](../agent/plugin-package.md)名・シム（`hooks/orbe-agent-status.sh`・`mcp/orbe-mcp.sh`）・state 配置・CLI 引数
+  - [プラグイン](../agent/plugin-package.md)名・シム（`hooks/orbe-agent-status.sh`・`hooks/orbe-agent-request.sh`・`mcp/orbe-mcp.sh`）・state 配置・CLI 引数
   - [制御 API](../control/api.md) 形式・ソケット配置（同一 state 内実体でリンク不可）・所有 PID 記録（拡張属性 `dev.orbe.control.pid` 32-bit LE 整数）、端末ホストの[報告・預け値形式](../terminal/host.md)（[persistence](persistence.md)）
