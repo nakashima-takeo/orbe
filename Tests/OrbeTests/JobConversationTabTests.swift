@@ -7,7 +7,6 @@ import XCTest
 @MainActor
 final class JobConversationTabTests: OrbeTestCase {
   private typealias Support = HarnessEngineTestSupport
-
   var wc: WindowController!
   var runner: JobRunner!
   lazy var folder = TestScratch.caseDir.path
@@ -34,6 +33,8 @@ final class JobConversationTabTests: OrbeTestCase {
     runner.closeAndStop()
     pumpMain(until: { runner.isIdle }, timeout: 20, "会話が残っている")
     wc.session.finalizeHarnessForTermination()
+    wc.session.flushSave()
+    (runner, wc) = (nil, nil)
     super.tearDown()
   }
 
