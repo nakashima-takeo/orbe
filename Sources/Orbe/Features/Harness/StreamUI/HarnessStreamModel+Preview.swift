@@ -5,7 +5,7 @@ extension HarnessStreamModel {
     let screenMode: HarnessStreamScreenMode
     let cwd: String
     let sessions: [HarnessStreamSessionSummary]
-    let entriesBySession: [String: [HarnessEntry]]
+    var entriesBySession: [String: [HarnessEntry]]
     let pendingBySession: [String: [HarnessPendingEntry]]
     let activeGroupsByParent: [String: [HarnessGroupTracker.GroupSnapshot]]
     let inquiries: [HarnessInquiry]
@@ -18,6 +18,7 @@ extension HarnessStreamModel {
     var isApprovalPolicySwitching = false
     var hasUnappliedStrictApprovalDowngrade = false
     var queuedHumanInputs: [HarnessQueuedInput] = []
+    var refusesSteering = false
     var previewNow: Date?
     var previewTurnStartedAt: Date?
     var contextUsageBySession: [String: HarnessContextUsage] = [:]
@@ -35,6 +36,8 @@ extension HarnessStreamModel {
     var queuesHumanInput: Bool {
       hasRunningTurn || isModelSwitching || isApprovalPolicySwitching
     }
+
+    var acceptsSteering: Bool { hasRunningTurn && !refusesSteering }
   }
 
   static func preview(

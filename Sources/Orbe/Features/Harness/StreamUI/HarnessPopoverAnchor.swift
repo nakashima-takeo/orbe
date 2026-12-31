@@ -18,6 +18,7 @@ enum HarnessPopoverAnchorKind: Equatable, Sendable {
   case sessions
   case usage
   case stash
+  case queue
 
   var triggerSlot: HarnessPopoverAnchorSlot {
     switch self {
@@ -27,6 +28,7 @@ enum HarnessPopoverAnchorKind: Equatable, Sendable {
     case .sessions: .sessions
     case .usage: .usageFooter
     case .stash: .stash
+    case .queue: .card
     }
   }
 
@@ -38,11 +40,19 @@ enum HarnessPopoverAnchorKind: Equatable, Sendable {
     case .sessions: Theme.Layout.harnessPopoverSessionsWidth
     case .usage: Theme.Layout.harnessPopoverUsageWidth
     case .stash: Theme.Layout.harnessPopoverStashWidth
+    case .queue: Theme.Layout.harnessPopoverQueueWidth
     }
   }
 
   var minHeight: CGFloat {
     self == .stash ? Theme.Layout.harnessPopoverStashMinHeight : 0
+  }
+
+  var isTrailingAligned: Bool {
+    switch self {
+    case .usage, .queue: true
+    case .model, .effort, .approvalPolicy, .sessions, .stash: false
+    }
   }
 }
 
@@ -178,7 +188,7 @@ enum HarnessPopoverLayout {
       max(minWidth, windowSize.width - windowInset * 2))
 
     var x: CGFloat
-    if kind == .usage {
+    if kind.isTrailingAligned {
       x = card.maxX - cardInset - width
     } else {
       let desired = anchor.trigger?.minX ?? card.minX + cardInset
