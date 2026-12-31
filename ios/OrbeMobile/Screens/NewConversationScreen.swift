@@ -41,7 +41,7 @@ struct NewConversationScreen: View {
     guard let mac = state.macs.all[workspace.mac] else { return nil }
     return Detail.Header(
       workspace: mac.contents?.workspaceName(workspace.id) ?? "", title: "新しい会話", agent: nil,
-      mac: state.macs.all.label(for: mac))
+      mac: state.macs.all.label(for: mac), state: nil)
   }
 }
 

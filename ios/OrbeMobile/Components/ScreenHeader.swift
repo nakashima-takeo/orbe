@@ -49,10 +49,13 @@ struct WorkspaceTitle: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       HStack(alignment: .firstTextBaseline, spacing: 10) {
-        Text(header.workspace)
-          .textStyle(16, line: 22, weight: .semibold, isMono: true)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .accessibilityAddTraits(.isHeader)
+        HStack(spacing: 9) {
+          if let state = header.state { StatusGlyph(kind: state.glyph, size: 16) }
+          Text(header.workspace)
+            .textStyle(16, line: 22, weight: .semibold, isMono: true)
+            .accessibilityAddTraits(.isHeader)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
         if let agent = header.agent {
           Text(agent)
             .textStyle(14, line: 21, weight: .semibold, isMono: true)

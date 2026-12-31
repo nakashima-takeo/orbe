@@ -6,6 +6,7 @@ struct Detail: Equatable {
     let title: String
     let agent: String?
     let mac: String?
+    let state: Mac.AgentState?
   }
 
   enum Body: Equatable {
@@ -36,11 +37,12 @@ extension Detail {
     switch subject {
     case .tab(let ref):
       guard let tab = contents.tab(ref.id) else { return nil }
-      header = Header(
-        workspace: contents.workspaceName(tab.workspaceID), title: tab.title,
-        agent: tab.activity?.agent, mac: label)
       let requests = contents.requests.filter { $0.owner == .tab(ref.id) }
         .sorted { $0.raisedAt < $1.raisedAt }
+      header = Header(
+        workspace: contents.workspaceName(tab.workspaceID), title: tab.title,
+        agent: tab.activity?.agent, mac: label,
+        state: requests.isEmpty ? tab.activity?.state : .waiting)
       if let request = requests.first(where: \.isAnswerable) ?? requests.first {
         guard let body = Body(request, on: mac, in: macs) else { return nil }
         self.body = body
@@ -53,7 +55,8 @@ extension Detail {
         let origin = contents.origin(of: request)
       else { return nil }
       header = Header(
-        workspace: origin.workspace, title: origin.title, agent: request.agent, mac: label)
+        workspace: origin.workspace, title: origin.title, agent: request.agent, mac: label,
+        state: .waiting)
       guard let body = Body(request, on: mac, in: macs) else { return nil }
       self.body = body
     }

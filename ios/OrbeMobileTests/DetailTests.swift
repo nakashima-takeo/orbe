@@ -70,6 +70,17 @@ import Testing
     #expect(Detail(.tab(tab), in: SampleMacs(SampleData(now: Date())))?.body == body)
   }
 
+  @Test(
+    "開いた画面の見出しには、タブの状態を出し、シェルには出さない",
+    arguments: [
+      (SampleData.emitTab, .waiting), (SampleData.ciTab, .done(message: nil)),
+      (SampleData.nightTab, .working), (SampleData.rateTab, .idle), (SampleData.serverTab, nil),
+    ] as [(TabRef, Mac.AgentState?)])
+  func headerShowsState(tab: TabRef, state: Mac.AgentState?) throws {
+    let detail = try #require(Detail(.tab(tab), in: SampleMacs(SampleData(now: Date()))))
+    #expect(detail.header.state == state)
+  }
+
   @Test("実行中の会話には、直前の指示だけを出し、前の応答を出さない") func workingConversationHidesResponse() {
     #expect(
       Detail(.tab(SampleData.nightTab), in: SampleMacs(SampleData(now: Date())))?.body

@@ -54,15 +54,20 @@ import Testing
     #expect(AgentList(state.macs.all.reversed()) == agents)
   }
 
-  @Test("ホームの行を開くと、その行の項目が出る") func opensTheSameItemAsRow() throws {
+  @Test("ホームの行を開くと、その行の項目が、同じ状態の印とともに出る") func opensTheSameItemAsRow() throws {
     let state = makeState(including: .plan)
     let agents = state.agents
-    for row in agents.waiting + agents.done + agents.working {
+    let rows: [(AgentList.Row, Mac.AgentState)] =
+      agents.waiting.map { ($0, .waiting) }
+      + agents.done.map { ($0, .done(message: $0.message)) }
+      + agents.working.map { ($0, .working) }
+    for (row, status) in rows {
       let header = try detail(row.subject, in: state).header
       #expect(
         header
           == Detail.Header(
-            workspace: row.workspace, title: row.title, agent: row.agent, mac: row.mac))
+            workspace: row.workspace, title: row.title, agent: row.agent, mac: row.mac,
+            state: status))
     }
   }
 
@@ -135,6 +140,7 @@ import Testing
     #expect(try choose(reply.label, for: subject, in: state, text: reply.text))
     #expect(state.path == [.detail(subject)])
     #expect(state.notice == reply.notice)
+    #expect(try detail(subject, in: state).header.state == .working)
     #expect(state.agents.waiting.count == waitingCount - 1)
     #expect(state.agents.working.map(\.subject).contains(subject))
   }
@@ -171,6 +177,7 @@ import Testing
     #expect(try choose("今回のみ許可", for: subject, in: state))
     #expect(state.path == [.detail(conversation)])
     #expect(try request(of: conversation, in: state).0 == other)
+    #expect(try detail(conversation, in: state).header.state == .waiting)
     let remaining = state.agents.waiting.filter { $0.title == "emit API の移行" }
     #expect(remaining.map(\.subject) == [.request(other)])
     #expect(state.agents.working == working)
@@ -198,8 +205,9 @@ import Testing
     #expect(state.notice == "送信しました")
     state.path = []
     #expect(state.root == .workspaces)
-    let body = try detail(subject, in: state).body
-    #expect(body == .content(.conversation(Conversation(prompt: "英語版も")), .working))
+    let detail = try detail(subject, in: state)
+    #expect(detail.header.state == .working)
+    #expect(detail.body == .content(.conversation(Conversation(prompt: "英語版も")), .working))
   }
 
   @Test("中断・指示・会話の開始・登録に失敗すると、Mac のデータは変わらず、開いていた画面にとどまる") func failedOperationStaysOpen() {
