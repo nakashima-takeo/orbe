@@ -34,19 +34,42 @@ extension AgentHookReport {
   init(
     agent: String, state: String, sessionId: String? = nil, message: AgentMessage? = nil,
     reason: String? = nil, completion: Completion? = nil, turnId: String? = nil,
-    prompt: String? = nil, response: String? = nil, questions: [Question]? = nil
+    prompt: String? = nil, response: String? = nil, questions: [Question]? = nil,
+    toolName: String? = nil
   ) {
     self.init(
       terminal: TerminalID(1), shellId: nil, agent: agent, state: state, sessionId: sessionId,
       message: message?.text, messageSource: message?.source, reason: reason, reportedAt: nil,
       completion: completion, turnId: turnId, prompt: prompt.flatMap { Passage($0) },
-      response: response.flatMap { Passage($0) }, questions: questions)
+      response: response.flatMap { Passage($0) }, questions: questions, toolName: toolName)
+  }
+}
+
+extension AgentRequestReport {
+  init(_ request: Request, agent: String = "claude") {
+    self.init(terminal: TerminalID(1), shellId: nil, agent: agent, request: request)
+  }
+}
+
+extension AgentRequestReport.Request {
+  static func raised(
+    _ id: String = UUID().uuidString, sessionId: String = "s-1", toolName: String = "Bash",
+    subject: String? = nil, background: String? = nil, isInTmux: Bool = false, at date: Date? = nil
+  ) -> Self {
+    Self(
+      id: id, sessionId: sessionId, toolName: toolName, subject: subject,
+      background: background.map { AgentRequestReport.Background(cwd: $0) }, isInTmux: isInTmux,
+      raisedAt: date)
   }
 }
 
 extension TerminalTabBody {
   func applyReport(_ report: AgentHookReport, now: Date = Date()) {
     applyReports([.hook(report.bytes)], receivedAt: now)
+  }
+
+  func raise(_ request: AgentRequestReport.Request, now: Date = Date()) {
+    applyReports([.hook(AgentRequestReport(request).bytes)], receivedAt: now)
   }
 
   func applyProgramStatus(_ status: ProgramStatus, now: Date = Date()) {

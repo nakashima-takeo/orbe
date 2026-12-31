@@ -4,21 +4,31 @@ import OrbeTerminalWire
 
 extension OpenRequest {
   func content(localization: LocalizationStore) -> RemoteRequestContent? {
+    let choices = self.choices.map { RemoteRequestContent.Choice($0, localization) }
+    if let questions {
+      return RemoteRequestContent(
+        requestId: id, cwd: cwd,
+        questions: questions.enumerated().map { RemoteRequestContent.Question($1, at: $0) },
+        choices: choices)
+    }
     switch source {
     case .harness(let inquiry, _):
-      let choices = self.choices.map { RemoteRequestContent.Choice($0, localization) }
-      return switch inquiry.kind {
-      case .question(let questions):
-        RemoteRequestContent(
-          requestId: id,
-          questions: questions.enumerated().map { RemoteRequestContent.Question($1, at: $0) },
-          choices: choices)
-      case .permission(let permission):
-        RemoteRequestContent(
-          requestId: id, permissionTitle: permission.title,
-          materials: permission.materials.remoteMaterials,
-          omittedMaterials: permission.materials.omittedCount, choices: choices)
+      guard case .permission(let permission) = inquiry.kind else { return nil }
+      return RemoteRequestContent(
+        requestId: id, permissionTitle: permission.title,
+        materials: permission.materials.remoteMaterials,
+        omittedMaterials: permission.materials.omittedCount, choices: choices)
+    case .raised(let raised, let request?):
+      let (title, materials) = (raised.title(heading: heading), request.materials)
+      if raised.report.kind == .plan {
+        return RemoteRequestContent(
+          requestId: id, cwd: cwd, planTitle: title, materials: materials.remoteMaterials,
+          omittedMaterials: materials.omittedCount, choices: choices)
       }
+      return RemoteRequestContent(
+        requestId: id, cwd: cwd, permissionTitle: title, materials: materials.remoteMaterials,
+        omittedMaterials: materials.omittedCount, choices: choices)
+    case .raised(_, nil): return nil
     case .terminal(_, let questions):
       guard !questions.isEmpty else { return nil }
       return RemoteRequestContent(
@@ -26,6 +36,11 @@ extension OpenRequest {
         questions: questions.enumerated().map { RemoteRequestContent.Question($1, at: $0) },
         choices: [])
     }
+  }
+
+  private var cwd: String? {
+    guard case .raised(_, let request?) = source else { return nil }
+    return request.cwd.map(Self.folder)
   }
 }
 
@@ -53,6 +68,14 @@ extension RemoteRequestContent.Question {
   }
 }
 
+extension RaisedRequest {
+  fileprivate func title(heading: String?) -> String {
+    let toolName = HarnessTextSanitizer.sanitizeApprovalSingleLine(report.toolName)
+    guard let heading else { return toolName }
+    return report.headingNeedsToolName ? "\(toolName) \(heading)" : heading
+  }
+}
+
 extension RemoteRequestContent.Option {
   private static let textLimit = 1_000
 
@@ -77,10 +100,36 @@ extension RemoteRequestContent.Choice {
     switch choice {
     case .cli(let option):
       self.init(optionId: choice.id, label: option.name, kind: option.kind.remoteName)
+    case .claude(let answer):
+      let (label, kind) = answer.shown
+      self.init(
+        optionId: choice.id, label: localization.string(label), kind: kind,
+        description: answer.scope(localization), requiresText: choice.requiresText)
     case .interrupt:
       self.init(
         optionId: choice.id, label: localization.string(.harnessInquiryInterrupt),
         kind: "interrupt")
+    }
+  }
+}
+
+extension ClaudeChoice {
+  fileprivate var shown: (label: L10nKey, kind: String) {
+    switch self {
+    case .allow: (.requestAllow, "allow_once")
+    case .allowAlways: (.requestAllowAlways, "allow_always")
+    case .reject: (.requestReject, "reject")
+    case .approveAcceptingEdits: (.requestPlanAcceptEdits, "allow_always")
+    case .approve: (.requestPlanConfirmEdits, "allow_once")
+    case .revise: (.requestPlanRevise, "reject")
+    }
+  }
+
+  fileprivate func scope(_ localization: LocalizationStore) -> String? {
+    switch self {
+    case .allowAlways(let updates): updates.text(localization)
+    case .approveAcceptingEdits: ClaudePermissionUpdates.acceptingEditsInSession(localization)
+    case .allow, .reject, .approve, .revise: nil
     }
   }
 }

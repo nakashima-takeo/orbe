@@ -6,7 +6,7 @@ updated: 2026-12-31
 
 # 全体構成
 
-Orbe は GUI 本体・端末ホスト・同起動ヘルパー・CLI 3 種の計 6 実行体（＋ dev 専用 `orbe-sound`）をルートの SwiftPM パッケージ（`Package.swift`）でビルドする（Xcode プロジェクトなし）。iPhone アプリ（`ios/`）だけは、専用の Xcode プロジェクトでビルドする。
+Orbe は GUI 本体・端末ホスト・同起動ヘルパー・CLI 4 種の計 7 実行体（＋ dev 専用 `orbe-sound`）をルートの SwiftPM パッケージ（`Package.swift`）でビルドする（Xcode プロジェクトなし）。iPhone アプリ（`ios/`）だけは、専用の Xcode プロジェクトでビルドする。
 
 ## 実行体と接続
 
@@ -23,6 +23,8 @@ flowchart LR
     HOST["端末ホスト（host.sock / report.sock）"]
     app <-->|入出力・状態報告・端末一覧| HOST
     REP["orbe-report（agent hook）"] -->|状態報告| HOST
+    REQ["orbe-request（claude の hook）"] -->|確認の始まり| HOST
+    REQ -->|中身と答え| CS
     app --- STATE[("state dir")]
 ```
 
@@ -33,10 +35,11 @@ flowchart LR
 | `orbe-terminal-host-launcher` | 端末ホストを起動して PID を返すヘルパー | 同上 |
 | `orb` | Orbe 操作 CLI | [control/cli](spec/control/cli.md) |
 | `orbe-report` | エージェント hook から端末ホストへ状態を報告 | [agent/notify](spec/agent/notify.md) |
+| `orbe-request` | claude の確認に、登録したデバイスが答えるのを待つ hook | [agent/claude-requests](spec/agent/claude-requests.md) |
 | `orbe-mcp` | MCP（stdio）を制御チャネル／ハーネス中継へ転送 | [control/api](spec/control/api.md) |
 | `orbe-sound` | 通知音制作 CLI（dev 専用・非同梱） | [agent/notify](spec/agent/notify.md) |
 
-- **外部操作の集約**: `orb`・MCP・補完は `control.sock` の JSON-RPC 2.0 へ集約。エージェント状態報告のみ端末ホスト（`report.sock`）が受け Orbe 不在中も保持する。
+- **外部操作の集約**: `orb`・MCP・補完は `control.sock` の JSON-RPC 2.0 へ集約。エージェント状態報告と claude の確認の始まりは端末ホスト（`report.sock`）が受け Orbe 不在中も保持する。
 - **非可視常駐と応答性**: 画面閉鎖中（`⌘Q`/`✕`・ログイン起動・`--background` → [chrome/layout](spec/chrome/layout.md)）も本体・端末ホスト・制御 API・ジョブは稼働継続し、起動から終了まで `.latencyCritical` 付きで App Nap を抑止する（スリープは妨げず、非可視時は描画・時刻表示のみ停止 → [terminal/core](spec/terminal/core.md)・[chrome](spec/chrome/chrome.md)）。
 - **起動順序**: ① 制御ソケット公開・保存構成からタブ復元（未起動）→ ② 端末ホスト接続（不在起動・版違い無停止入替）→ ③ 稼働中端末を照合再接続 → ④ 残りタブ起動・追いつき後に制御 API 待受とジョブ開始（待受前接続は拒否）。更新終了・クラッシュ時は端末ホストがシェルを保持。
 
@@ -58,8 +61,8 @@ flowchart LR
 - `Sources/OrbeEditorCore` / `OrbeEditorEngine`: エディター文書・構文解析・差分・Metal 描画
 - `Sources/OrbeTerminalCore` / `OrbeTerminalWire` / `OrbeHostPosix` / `OrbeTerminalHost`: 端末ホストと通信層（AppKit 非依存）
 - `Sources/OrbeJobCore`: ジョブ定義検証・条件式・予定計算・状態遷移の純計算層（時刻・I/O 非依存）
-- `Sources/OrbePaths` / `OrbeControlClient` / `OrbeProcess` / `OrbeSessionLog` / `OrbeSound`: 共有 Foundation 層（`OrbePaths` は `control.sock` 所有 PID 記録・読取、`OrbeControlClient` は送信前の接続先照合を含む）
-- `Sources/orbe-app` / `orbe-cli` / `orbe-mcp` / `orbe-report` / `orbe-terminal-host` / `orbe-terminal-host-launcher` / `orbe-sound`: 実行ターゲット
+- `Sources/OrbePaths` / `OrbeControlClient` / `OrbeProcess` / `OrbeSessionLog` / `OrbeSound` / `OrbeAgentHook`: 共有 Foundation 層（`OrbeAgentHook` は hook の入力の読み取りと `report.sock` への書き込み、`OrbePaths` は `control.sock` 所有 PID 記録・読取、`OrbeControlClient` は送信前の接続先照合を含む）
+- `Sources/orbe-app` / `orbe-cli` / `orbe-mcp` / `orbe-report` / `orbe-request` / `orbe-terminal-host` / `orbe-terminal-host-launcher` / `orbe-sound`: 実行ターゲット
 - `Packages/OrbeRemoteWire`: 他パッケージ非依存の独立 SwiftPM パッケージ（デバイス側アプリが本体依存を取得せず参照可）。`watch_state` の状態型、`read_conversation` の会話型、[問い合わせ](spec/control/requests.md)の型、登録・認証計算、通知の値と暗号化（macOS 固有 API 非依存・Foundation / CryptoKit）
 - `app/`: バンドル素材（`Info.plist`・既定 conf・テーマ・エージェントプラグイン・zsh shim・補完・整形表示シェル）
 - `ios/`: iPhone アプリ（[ios/app](spec/ios/app.md)）。Mac 版の実行体とつながらず、コードも共有しない。`OrbeMobile/` は値（`Model/`）・画面の状態（`State/`）・見本の Mac（`Sample/`）・部品（`Components/`）・画面（`Screens/`）に分け、テストは `OrbeMobileTests/` と `OrbeMobileUITests/` に置く。`.xcodeproj` はフォルダーと同期する形式で、ファイルの追加・削除では変わらない

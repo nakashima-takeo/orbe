@@ -67,6 +67,9 @@ extension ControlServer {
       .connection(waitForEvent)),
     "watch_state": ControlVerb(.connection(watchState)),
     "get_request": ControlVerb(["requestId": .string], .session(getRequest)),
+    "await_request_answer": ControlVerb(
+      ["requestId": .string, "input": .any, "currentText": .string],
+      .connection(awaitRequestAnswer)),
     "session_log": ControlVerb(
       ["since": .string, "until": .string, "limit": .int, "sessionId": .string],
       .connection(sessionLog)),

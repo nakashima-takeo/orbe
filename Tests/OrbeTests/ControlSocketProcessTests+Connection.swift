@@ -163,6 +163,31 @@ extension ControlSocketProcessTests {
     XCTAssertFalse(FileManager.default.fileExists(atPath: path))
   }
 
+  func testAConnectionClosesEvenWhileAProgramStartedDuringItIsRunning() throws {
+    let server = start(in: TestScratch.caseDir).server
+    let descriptor = try UnixSocket.connect(to: server.socketPath)
+    let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+    defer { try? handle.close() }
+    XCTAssertTrue(waitUntil { server.queue.sync { !server.connections.isEmpty } })
+    var program: pid_t = 0
+    let arguments: [UnsafeMutablePointer<CChar>?] = [strdup("/bin/sleep"), strdup("60"), nil]
+    defer { arguments.forEach { free($0) } }
+    XCTAssertEqual(posix_spawn(&program, "/bin/sleep", nil, nil, arguments, environ), 0)
+    defer {
+      kill(program, SIGKILL)
+      waitpid(program, nil, 0)
+    }
+
+    server.stop()
+
+    var closing = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
+    guard poll(&closing, 1, Int32(ControlProcess.processTimeout * 1000)) == 1 else {
+      return XCTFail("起動したプログラムが接続を引き継ぎ、切れたことが相手に伝わらない")
+    }
+    var byte: UInt8 = 0
+    XCTAssertEqual(read(descriptor, &byte, 1), 0)
+  }
+
   func testReplacedSocketIsNeitherInheritedNorRemovedByTheOriginalOwner() throws {
     prepareControlSocket()
     let path = ControlServer.shared.socketPath

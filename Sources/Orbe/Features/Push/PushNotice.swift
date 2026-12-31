@@ -21,7 +21,7 @@ extension SessionController {
     let notices = attention.list.listRows.reversed().compactMap { row -> PushNotice? in
       switch row.source {
       case .tab(let id):
-        store.listedTab(id: id).map {
+        store.listedTab(id: id).flatMap {
           PushNotice(row, in: $0, among: requests, isWatched: $0 === watchedTab)
         }
       case .job(let wait):
@@ -38,11 +38,13 @@ extension SessionController {
 }
 
 extension PushNotice {
-  fileprivate init(
+  fileprivate init?(
     _ row: AttentionRow, in tab: WorkspaceTab, among requests: [OpenRequest], isWatched: Bool
   ) {
     let isDone = row.state == "done"
-    let request = isDone ? nil : requests.first { $0.isRaised(inTab: tab.id) }
+    let request = isDone ? nil : requests.first { $0.isAwaited(by: tab) }
+    // 確認の始まりは、待ちの通知より遅れて届く。
+    if !isDone, request == nil, tab.terminalBody != nil { return nil }
     let since = RemoteTimestamp(row.stateChangedAt).milliseconds
     self.init(
       id: request?.id ?? "\(isDone ? "done" : "tab")-\(tab.id)-\(since)",
@@ -67,8 +69,10 @@ extension PushNotice {
 }
 
 extension OpenRequest {
-  fileprivate func isRaised(inTab id: Int) -> Bool {
-    if case .tab(id) = owner { true } else { false }
+  fileprivate func isAwaited(by tab: WorkspaceTab) -> Bool {
+    guard case .tab(tab.id) = owner else { return false }
+    guard case .raised(let raised, _) = source, let body = tab.terminalBody else { return true }
+    return body.awaitedRequest?.id == raised.id
   }
 
   @MainActor

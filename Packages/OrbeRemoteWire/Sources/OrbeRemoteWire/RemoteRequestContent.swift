@@ -2,6 +2,7 @@ import Foundation
 
 public struct RemoteRequestContent: Codable, Equatable, Sendable {
   public let requestId: String
+  public let cwd: String?
   public let kind: String
   public let questions: [Question]?
   public let title: String?
@@ -9,8 +10,11 @@ public struct RemoteRequestContent: Codable, Equatable, Sendable {
   public let omittedMaterials: Int?
   public let choices: [Choice]
 
-  public init(requestId: String, questions: [Question], choices: [Choice]) {
+  public init(
+    requestId: String, cwd: String? = nil, questions: [Question], choices: [Choice]
+  ) {
     self.requestId = requestId
+    self.cwd = cwd
     kind = "question"
     self.questions = questions
     title = nil
@@ -20,13 +24,32 @@ public struct RemoteRequestContent: Codable, Equatable, Sendable {
   }
 
   public init(
-    requestId: String, permissionTitle: String, materials: [Material], omittedMaterials: Int,
-    choices: [Choice]
+    requestId: String, cwd: String? = nil, permissionTitle: String, materials: [Material],
+    omittedMaterials: Int, choices: [Choice]
+  ) {
+    self.init(
+      requestId: requestId, cwd: cwd, kind: "permission", title: permissionTitle,
+      materials: materials, omittedMaterials: omittedMaterials, choices: choices)
+  }
+
+  public init(
+    requestId: String, cwd: String? = nil, planTitle: String, materials: [Material],
+    omittedMaterials: Int, choices: [Choice]
+  ) {
+    self.init(
+      requestId: requestId, cwd: cwd, kind: "plan", title: planTitle, materials: materials,
+      omittedMaterials: omittedMaterials, choices: choices)
+  }
+
+  private init(
+    requestId: String, cwd: String?, kind: String, title: String, materials: [Material],
+    omittedMaterials: Int, choices: [Choice]
   ) {
     self.requestId = requestId
-    kind = "permission"
+    self.cwd = cwd
+    self.kind = kind
     questions = nil
-    title = permissionTitle
+    self.title = title
     self.materials = materials
     self.omittedMaterials = omittedMaterials
     self.choices = choices
@@ -69,11 +92,27 @@ public struct RemoteRequestContent: Codable, Equatable, Sendable {
     public let optionId: String
     public let label: String
     public let kind: String
+    public let description: String?
+    public let requiresText: Bool
 
-    public init(optionId: String, label: String, kind: String) {
+    public init(
+      optionId: String, label: String, kind: String, description: String? = nil,
+      requiresText: Bool = false
+    ) {
       self.optionId = optionId
       self.label = label
       self.kind = kind
+      self.description = description
+      self.requiresText = requiresText
+    }
+
+    public init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      optionId = try container.decode(String.self, forKey: .optionId)
+      label = try container.decode(String.self, forKey: .label)
+      kind = try container.decode(String.self, forKey: .kind)
+      description = try container.decodeIfPresent(String.self, forKey: .description)
+      requiresText = try container.decodeIfPresent(Bool.self, forKey: .requiresText) ?? false
     }
   }
 

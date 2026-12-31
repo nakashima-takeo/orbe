@@ -3,25 +3,22 @@ import OrbeRemoteWire
 
 extension OpenRequest {
   enum Decision {
-    case answer(HarnessInquiryAnswer)
-    case interrupt
+    case choice(Choice, text: String?)
+    case answers([String])
   }
 
-  static func decision(
-    for answer: RemoteRequestAnswer, to inquiry: HarnessInquiry, among choices: [Choice]
-  ) throws(ControlError) -> Decision {
+  func decision(for answer: RemoteRequestAnswer) throws(ControlError) -> Decision {
     switch (answer.optionId, answer.answers) {
     case (let optionId?, nil):
       guard let choice = choices.first(where: { $0.id == optionId }) else {
-        throw invalid("optionId")
+        throw Self.invalid("optionId")
       }
-      return switch choice {
-      case .cli(let option): .answer(.permission(optionId: option.optionId))
-      case .interrupt: .interrupt
-      }
+      guard choice.accepts(text: answer.text) else { throw Self.invalid("text") }
+      return .choice(choice, text: answer.text)
     case (nil, let answers?):
-      guard case .question(let questions) = inquiry.kind else { throw invalid("answers") }
-      return .answer(.question(answers: try texts(of: answers, to: questions)))
+      guard let questions else { throw Self.invalid("answers") }
+      guard answer.text == nil else { throw Self.invalid("text") }
+      return .answers(try Self.texts(of: answers, to: questions))
     default:
       throw ControlError(code: -32602, message: "pass either optionId or answers")
     }
@@ -43,6 +40,18 @@ extension OpenRequest {
 
   private static func invalid(_ key: String) -> ControlError {
     ControlError(code: -32602, message: "invalid \(key)")
+  }
+}
+
+extension OpenRequest.Choice {
+  var requiresText: Bool {
+    if case .claude(.revise) = self { true } else { false }
+  }
+
+  fileprivate func accepts(text: String?) -> Bool {
+    guard requiresText else { return text == nil }
+    guard let text, text.utf8.count <= ControlParams.maxPromptBytes else { return false }
+    return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
 }
 

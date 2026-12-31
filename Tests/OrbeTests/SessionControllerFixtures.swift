@@ -23,11 +23,12 @@ extension SessionController {
 
   static func started(
     tabs count: Int, soundPlayer: SoundPlayerFake = SoundPlayerFake(), user: UserPresenceFake,
-    file: StaticString = #filePath, line: UInt = #line
+    clock: TimerClock = .uptime, file: StaticString = #filePath, line: UInt = #line
   ) -> SessionController {
     saveWorkspaces(tabs: count, file: file, line: line)
     let session = SessionController(
-      terminals: TabTerminalsFake(), soundPlayer: soundPlayer, presence: user.presence)
+      terminals: TabTerminalsFake(), soundPlayer: soundPlayer, presence: user.presence,
+      clock: clock)
     session.start()
     pumpMain(
       until: { session.current.tabs.allSatisfy(\.activated) }, "前提: タブが起動している",
