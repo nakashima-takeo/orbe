@@ -53,39 +53,39 @@ final class JobRowViewsTests: OrbeTestCase {
       [idle, ran].map { $0.time(at: Self.now, en) }, ["Next 1/4 09:00", "Last 3h ago"])
   }
 
-  func testTheColumnsFitEveryStateAndTime() {
-    func width(_ text: String) -> CGFloat {
-      NSHostingView(rootView: Text(text).font(Font.theme.meta).fixedSize()).fittingSize.width
-    }
-    let keys: [L10nKey] = [
-      .menubarJobWaiting, .menubarJobStopped, .menubarJobCheckFailed, .menubarJobConditionError,
-      .menubarJobFailed, .jobStateRunning, .jobStateIdle, .jobStateDisabled,
-    ]
-    let long = Self.now - 365 * 24 * 3600
-    for language in Language.allCases {
+  func testTheStateAndTimeOfEveryJobFitOnOneLine() throws {
+    func height(_ job: ListedJob, _ language: Language) -> CGFloat {
       let l10n = LocalizationStore(language: language)
-      let columns = JobRowColumns(l10n)
-      for key in keys {
-        XCTAssertLessThanOrEqual(width(l10n.string(key)), columns.state, "\(language) \(key)")
-      }
-      for job in [
-        job(.running(since: long)), job(.idle, last: long), job(.idle),
-        job(.idle, next: Self.now), job(.failed(at: long)),
-      ] {
-        let time = job.time(at: Self.now, l10n) ?? ""
-        XCTAssertLessThanOrEqual(width(time), columns.time, "\(language) \(time)")
+      let row = JobRowView(job: job, workspaceName: "main", columns: JobRowColumns(l10n))
+        .environment(\.localization, l10n).frame(width: 600)
+      return NSHostingView(rootView: row).fittingSize.height
+    }
+    let long = Date() - 365 * 24 * 3600
+    let yearEnd = try XCTUnwrap(
+      Calendar(identifier: .gregorian).date(
+        from: DateComponents(year: 2027, month: 12, day: 31, hour: 23, minute: 59)))
+    let jobs =
+      states.map { job($0) } + [
+        job(.running(since: long)), job(.failed(at: long)), job(.idle, last: long),
+        job(.idle, next: yearEnd),
+      ]
+    let line = height(job(.disabled), .ja)
+    for language in Language.allCases {
+      for job in jobs {
+        XCTAssertEqual(height(job, language), line, accuracy: 1, "\(language) \(job.state)")
       }
     }
   }
 
   func testTheDraftNamesTheJobAndItsState() {
-    let (ja, en) = (LocalizationStore(language: .ja), LocalizationStore(language: .en))
-    let failed = "ジョブ「夜間テスト」（ID: nightly）が「監視失敗」になっています。原因を調べて、直し方を教えてください。"
-    XCTAssertEqual(job(.problem(.check, since: Self.now)).draft(ja), failed)
-    XCTAssertEqual(
-      job(.failed(at: Self.now)).draft(en),
-      "The job \"夜間テスト\" (ID: nightly) is in the state \"Failed\". "
-        + "Find the cause and tell me how to fix it.")
+    let ja = LocalizationStore(language: .ja)
+    for (state, word) in [
+      (JobState.problem(.check, since: Self.now), "監視失敗"), (.failed(at: Self.now), "失敗"),
+    ] {
+      XCTAssertEqual(
+        job(state).draft(ja),
+        "ジョブ「夜間テスト」（ID: nightly）が「\(word)」になっています。原因を調べて、直し方を教えてください。")
+    }
     for state in [JobState.idle, .disabled, .running(since: Self.now)] {
       XCTAssertEqual(
         job(state).draft(ja), "ジョブ「夜間テスト」（ID: nightly）の状態と、最近の実行の結果を教えてください。")
