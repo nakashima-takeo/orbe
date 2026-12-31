@@ -54,7 +54,7 @@ import Testing
     for source in try state.detail(subject).sources { await macs.read(source) }
   }
 
-  @Test("問い合わせは、読み終えるまで読み込み中か接続できない理由を示し、読むと中身を出し、答えを書いた文とともに送る")
+  @Test("問い合わせは、読み終えるまで読み込み中か接続できない理由を示し、読むと中身を出し、答えを、書いた文とともに送る")
   func loadsAndAnswersRequest() async throws {
     let subject = Subject.tab(tab)
     link.state = RemoteState(
@@ -77,7 +77,7 @@ import Testing
       ])
   }
 
-  @Test("応答を渡さないエージェントの完了とアイドルには端末の文字を、実行中には直前の指示を出す")
+  @Test("記録の無い会話には端末の文字を出し、応答を渡さないエージェントには、完了とアイドルなら端末の文字を、実行中なら直前の指示を出す")
   func screenInsteadOfMissingResponse() async throws {
     let prompt = Detail.Content.conversation(Conversation("直して"))
     #expect(try await read(.row("working", agent: "agy"), reply(nil)) == prompt)
@@ -94,6 +94,10 @@ import Testing
       for _ in 1...2 { try await load(.tab(tab)) }
       #expect(try state.detail(.tab(tab)).body == .content(.screen("$ ls"), .reply(tab)))
     }
+    link.conversations = [.success(RemoteConversation(prompt: nil, response: nil))]
+    link.replace([.row("working", at: 2)])
+    for _ in 1...2 { try await load(.tab(tab)) }
+    #expect(try state.detail(.tab(tab)).body == .content(.screen("$ ls"), .working))
   }
 
   @Test("送信した指示は、実行中に変わるまで、端末の文字に替えずに出す") func sentInstructionStays() async throws {
