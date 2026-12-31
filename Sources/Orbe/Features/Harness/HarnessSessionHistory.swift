@@ -33,11 +33,12 @@ enum HarnessContextEnd: Equatable, Sendable {
 
 extension BidirectionalCollection where Element == HarnessEntry {
   var contextEnd: HarnessContextEnd {
-    for entry in reversed() {
-      switch entry {
+    for index in indices.reversed() {
+      switch self[index] {
       case .contextPosition(let position), .rewound(let position): return .position(position)
       case .parentHandoff: return .empty
-      default: if entry.isAgentOutput { return .unknown }
+      case .tool, .toolContent: if !self[..<index].followsTurnEnd { return .unknown }
+      default: if self[index].isAgentOutput { return .unknown }
       }
     }
     return .empty
@@ -58,6 +59,17 @@ extension BidirectionalCollection where Element == HarnessEntry {
       switch entry {
       case .delivered: return true
       case .outcome, .cancelled: return false
+      default: continue
+      }
+    }
+    return false
+  }
+
+  private var followsTurnEnd: Bool {
+    for entry in reversed() {
+      switch entry {
+      case .outcome: return true
+      case .delivered, .parentHandoff: return false
       default: continue
       }
     }
