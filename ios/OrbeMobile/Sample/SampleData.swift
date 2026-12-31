@@ -176,8 +176,7 @@ extension SampleData {
       add(
         Self.buildTab, to: &contents, in: Self.docs, "ビルドの警告の解消",
         Mac.Activity(agent: "codex", state: .waiting, changedAt: minutesAgo(7)),
-        showing: .conversation(
-          Conversation(prompt: "ビルドの警告をなくして", response: SampleTexts.buildResponse)))
+        showing: .conversation(Conversation(prompt: "ビルドの警告をなくして")))
       contents.requests.append(
         Mac.Request(
           id: "build", owner: .tab(Self.buildTab.id), agent: "codex",
@@ -233,7 +232,10 @@ extension SampleData {
     add(
       Self.nightTab, to: &contents, in: Self.core, "夜間テストの失敗",
       Mac.Activity(agent: "claude", state: .working, changedAt: minutesAgo(6)),
-      showing: .conversation(Conversation(prompt: "昨夜のテストが失敗した原因を調べて")))
+      showing: .conversation(
+        Conversation(
+          prompt: "昨夜のテストが失敗した原因を調べて",
+          response: "夜間テストの一覧を docs/nightly.md にまとめました。")))
     if extra == .plan {
       add(
         Self.reconnectTab, to: &contents, in: Self.remote, "自動再接続",

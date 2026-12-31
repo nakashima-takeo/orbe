@@ -20,7 +20,7 @@ import Testing
       MacOnlyWait(
         extra: .macOnlyWithoutScreen, title: "ビルドの警告の解消", tab: SampleData.buildTab,
         content: .conversation(
-          Conversation(prompt: "ビルドの警告をなくして", response: SampleTexts.buildResponse),
+          Conversation(prompt: "ビルドの警告をなくして"),
           heading: "npm install --save-dev remark-lint")),
       MacOnlyWait(
         extra: .macOnlyWithoutScreen, title: "リンク切れの確認",
@@ -60,11 +60,9 @@ import Testing
     #expect(Detail(.tab(tab), in: SampleMacs(SampleData(now: Date())))?.body == body)
   }
 
-  @Test("実行中の会話には、直前の指示だけを出し、前の応答を出さない") func workingConversationHidesResponse() throws {
-    let macs = SampleMacs(SampleData(now: Date(), including: .macOnlyWithoutScreen))
-    try macs.answer(RequestRef(mac: SampleData.macBookPro, id: "build"), with: .choice("once"))
+  @Test("実行中の会話には、直前の指示だけを出し、前の応答を出さない") func workingConversationHidesResponse() {
     #expect(
-      Detail(.tab(SampleData.buildTab), in: macs)?.body
-        == .content(.conversation(Conversation(prompt: "ビルドの警告をなくして")), .working))
+      Detail(.tab(SampleData.nightTab), in: SampleMacs(SampleData(now: Date())))?.body
+        == .content(.conversation(Conversation(prompt: "昨夜のテストが失敗した原因を調べて")), .working))
   }
 }

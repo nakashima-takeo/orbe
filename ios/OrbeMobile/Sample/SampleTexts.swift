@@ -149,12 +149,6 @@ enum SampleTexts {
     英語版の README はまだ更新していません。こちらも更新しますか？
     """
 
-  static let buildResponse = """
-    警告は 12 件あり、すべて Markdown の書式に関するものです。
-
-    書式を検査するために、remark-lint を追加します。
-    """
-
   static let rateResponse = """
     昨日のリリースで、リトライの間隔が 0 秒になっていました。失敗したリクエストがすぐに再送され、上限に達しています。
 
