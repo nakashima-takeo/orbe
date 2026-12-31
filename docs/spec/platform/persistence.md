@@ -57,7 +57,7 @@ updated: 2026-12-31
 
 起動時に、[端末ホストで動いている端末の一覧](../terminal/host-connection.md#動いている端末の一覧)とタブを突き合わせ、動いているシェルをタブに戻す。前の Orbe を終了していれば、一覧は空になる。一覧が届くまで、シェルは 1 つも起動しない——シェルが続いているタブで、同じ会話をもう 1 つ起こさないため。選んでいるタブの画面の部品だけを先に作り、打鍵を[待たせる](../terminal/core.md#画面が戻るまでの入力と読み取り)。端末ホストを使えないと決まったときも、つながるまでシェルを起動しない。このときの打鍵は[受けない](../terminal/core.md#端末の状態)。
 
-タブの番号・workspace の ID・cwd・ジョブのタブか・エージェントセッションとその報告は、端末ごとに[端末ホストへ預けてある](../terminal/host.md#画面側から預かる値)。預けるのは、起動を頼むとき・つなぎ直したとき・エージェントの状態が変わるたび。起動の応答を待たずに預けるので、タブを開いた直後に落ちても、元の workspace に戻る。デバウンスを待たないので、`workspaces.json` より新しい。
+タブの番号・workspace の ID・cwd・ジョブのタブか・エージェントセッションとその報告・[claude の実行の段階](../agent/notify.md#claude-の実行と応答の終わり)は、端末ごとに[端末ホストへ預けてある](../terminal/host.md#画面側から預かる値)。預けるのは、起動を頼むとき・つなぎ直したとき・エージェントの状態が変わるたび。起動の応答を待たずに預けるので、タブを開いた直後に落ちても、元の workspace に戻る。デバウンスを待たないので、`workspaces.json` より新しい。
 
 | 一覧の端末 | 扱い |
 |---|---|
@@ -93,15 +93,16 @@ JSON のオブジェクト。正本は `KeptTab.swift` の `WireKeptTab`。**公
 | `report.message.questions` | agy の[質問のすべての問いと選択肢](../agent/last-exchange.md#cli-ごとに運ぶもの) | 問いと選択肢だけを無いものとする |
 | `report.message.failed` | 文言が[ターンの失敗](../agent/notify.md#codexagy-の状態)なら `true` | 失敗ではない文言として読む |
 | `report.stateChangedAt` | 状態変化時刻 | 一覧を受け取った時刻にする |
-| `report.notifiedWait.state` | [通知による待ち](../agent/notify.md#端末への状態の通知)。続いていれば `waiting`、終わっていれば `ended` | 待ちは無いものとする。`report.state` が `waiting` でないのに `waiting` のときも同じ |
+| `report.notifiedWait.state` | claude の[通知による待ち](../agent/notify.md#待ち)。続いていれば `waiting`、終わっていれば `ended` | 待ちは無いものとする。この項目が `waiting` なのに、`report.state` が `waiting` でないときも同じ |
 | `report.notifiedWait.at` | 待ちが終わった時刻 | 一覧を受け取った時刻にする |
-| `report.completion` | claude の[バックグラウンドの作業を残して終わった応答](../agent/notify.md#バックグラウンドの作業を残した応答の終わり)を預かっているときに付く | 預かっていないとする。`report.state` が `working` か `waiting` でないとき、codex・agy に付いていたときも同じ |
+| `report.completion` | claude の[終わった応答を預かっている](../agent/notify.md#応答の終わり)ときに付く | 預かっていないとする。`report.state` が `working` か `waiting` でないとき、codex・agy に付いていたときも同じ |
 | `report.completion.message` | 応答文（`text`・`source`） | 応答文は無いものとする |
 | `report.turn` | codex・agy の[状態を通知が決めている](../agent/notify.md#codexagy-の状態)ときだけ付く、今のターン | 状態を hook の報告が決めているとする。次の通知から、通知が決める。claude に付いていたときも、無いものとする |
 | `report.turn.hasConversation` | 今のターンで会話の ID を採ったか | 採っていない |
 | `report.turn.completion.sessionId`・`report.turn.completion.message` | 直前の完了の報告の、会話の ID と文言（`text`・`source`） | その項目だけを無いものとする |
 | `report.turn.question` | 答えを待っている質問文（`text`・`source`・`questions`） | 質問文は無いものとする |
 | `report.turn.endedAt` | ターンが終わった時刻 | ターンは終わっていないものとする |
+| `notifiedWorking` | claude が[作業中と通知している](../agent/notify.md#claude-の実行と応答の終わり)なら `true`。`report` が無くても付く | 作業中とは通知されていないものとする。次に claude が通知するまで、状態を hook の報告だけで決める |
 
 - 時刻は、[エージェントの報告](../terminal/host-connection.md#報告の形)と同じく、1970 年からの秒。
 - **項目ごとに読み、使えない項目だけを、表のとおりに扱う。** 知らない項目は無視する。どの場合も、タブは戻す。
