@@ -24,7 +24,7 @@ updated: 2026-12-31
 ## タイトル・状態・更新駆動
 
 - **タイトル優先順**: ① 明示（`⌘R` インライン改名・sticky）→ ② 会話名（端末タブはローカル記録の非永続解決 → [notify](../agent/notify.md)、ハーネスは会話タイトル → [harness](../agent/harness.md)）→ ③ アプリ報告（端末 OSC 0/2、cwd 同値除外 → [terminal/host](../terminal/host.md)）→ ④ `rootPath` 基準の短縮 cwd。
-- **状態グリフと idle 遷移**: activated タブのみ状態グリフを出す。前面キー窓でタブ面を直接見ているタブ（エディター除外、⌥ 透かし含む）は `done` を `idle` へ消費し、画面閉鎖中は見ているタブが無いためすべて残して通知する（[layout](layout.md)）。端末タブは手動リセット可（ハーネス不可、セッション ID 保持 → [notify](../agent/notify.md)）。
+- **状態グリフと idle 遷移**: activated タブのみ状態グリフを出す。`done` は、前面キー窓のタブ面に出ているタブ（エディター除外、⌥ 透かし含む）で、終わった後にキー・クリック・スクロールの操作があったときに `idle` へ消費する。届いた瞬間に消費しないのは、席を立った直後の完了を既読にせず、[iPhone へ通知](../control/push.md)するため。画面閉鎖中はすべて残して通知する（[layout](layout.md)）。端末タブは手動リセット可（ハーネス不可、セッション ID 保持 → [notify](../agent/notify.md)）。
 - **非可視時の表示停止**: 本体が App Nap を常時抑止するため（[architecture](../../architecture.md)）、状態アニメーション・進行表示・経過時間など時刻依存表示は所属ウィンドウ非可視・画面閉鎖・非表示面の間は更新を止め（`VisibleTimelineView`）、再表示時は現在時刻から再開する（低頻度・短時間の tips・相対時刻・メニューバーピル演出のみ継続）。
 - **更新とトースト**: イベント駆動とし `StatusRow` snapshot は tick 末尾へ coalesce する。アップデート再起動待ちトーストは非モーダルで右下へ一度だけ重ねる（[update](../platform/update.md)）。
 
