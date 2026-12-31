@@ -143,7 +143,7 @@ private func handlePermissionCancel(server: FakeACPServer, sessionId: String, re
     text: "permission: \(extractPermissionOutcome(response))")
 }
 
-private func decodeJSONValue(_ text: String) -> Any? {
+func decodeJSONValue(_ text: String) -> Any? {
   guard !text.isEmpty else { return nil }
   return try? JSONSerialization.jsonObject(with: Data(text.utf8), options: [.fragmentsAllowed])
 }
