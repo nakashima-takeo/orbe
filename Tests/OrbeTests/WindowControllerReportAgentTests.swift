@@ -116,6 +116,14 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     wc.deliverReport(tab: tab, report: AgentHookReport(agent: "claude", state: "clear"))
     XCTAssertNil(wc.attentionStore.transient, "clear では立てない")
 
+    wc.deliverReport(
+      tab: tab,
+      report: AgentHookReport(
+        agent: "claude", state: "working", completion: AgentHookReport.Completion(message: "b")))
+    XCTAssertNil(wc.attentionStore.transient, "バックグラウンドの作業を残した応答の終わりだけでは立てない")
+    tab.terminalBody!.applyProgramStatus(ProgramStatus(state: .done, app: "claude-code"))
+    XCTAssertEqual(wc.attentionStore.transient?.row?.message, "b", "完了の通知がそろうと立てる")
+
     wc.deliverReport(tab: tab, report: AgentHookReport(agent: "claude", state: "working"))
     tab.terminalBody!.applyProgramStatus(
       ProgramStatus(state: .blocked, app: "claude-code", message: "approve"))
@@ -135,7 +143,7 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     wc.deliverReport(tab: tab, report: AgentHookReport(agent: "codex", state: "done"))
     XCTAssertNil(wc.attentionStore.transient, "通知だけで状態が決まる CLI の hook の報告では立てない")
     XCTAssertEqual(
-      sound.played.map(\.event), [.waiting, .done, .waiting, .done], "音もピルと同じ変化でだけ鳴る")
+      sound.played.map(\.event), [.waiting, .done, .done, .waiting, .done], "音もピルと同じ変化でだけ鳴る")
   }
 
   func testTransientSuppressedOnVisibleTab() throws {
