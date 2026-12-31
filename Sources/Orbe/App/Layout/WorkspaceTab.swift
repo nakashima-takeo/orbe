@@ -217,6 +217,7 @@ final class WorkspaceTab {
     storageScope: HarnessConversationScope? = nil,
     explicitTitle: String? = nil,
     conversationTitle: String? = nil,
+    rootKind: HarnessAgentKind? = nil,
     rebind: HarnessTabBody.Rebind? = nil
   ) {
     self.id = id
@@ -227,6 +228,7 @@ final class WorkspaceTab {
       binding: binding,
       storageScope: storageScope,
       conversationTitle: conversationTitle,
+      rootKind: rootKind,
       rebind: rebind
     )
     self.body = .harness(harnessBody)

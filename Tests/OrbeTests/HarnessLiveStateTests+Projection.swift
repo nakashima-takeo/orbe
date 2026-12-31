@@ -16,7 +16,7 @@ extension HarnessLiveStateTests {
     var clock = Date(timeIntervalSince1970: 1_000)
     let body = HarnessTabBody(
       conversationId: convId, cwd: TestScratch.caseDir.path,
-      binding: .fresh())
+      binding: .fresh(draft: HarnessDraftConfig(kind: .claude)))
     defer { body.detachForClose() }
     body.now = { clock }
 
@@ -171,7 +171,7 @@ extension HarnessLiveStateTests {
       sessions: [])
     let body2 = HarnessTabBody(
       conversationId: convId2, cwd: dir,
-      binding: .saved(saved, failure: nil))
+      binding: .saved(saved, failure: nil), rootKind: .claude)
     defer { body2.detachForClose() }
     var transitions2: [String?] = []
     body2.onEvent = { [unowned body2] event in
