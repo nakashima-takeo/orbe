@@ -47,18 +47,9 @@ struct HarnessTabStateView: View {
       localization.string(.harnessStateDormantDetail)
     case .fatal(let reason):
       reason
-    case .unavailable(.databaseUnavailable(let reason)):
-      combineDetail(localization.string(.harnessStateDbUnavailableDetail), reason: reason)
-    case .unavailable(.corruptConversation):
-      localization.string(.harnessStateCorruptDetail)
-    case .unavailable(.loadFailed(let reason)):
-      combineDetail(localization.string(.harnessStateLoadFailedDetail), reason: reason)
+    case .unavailable(let reason):
+      reason.detail(localization)
     }
-  }
-
-  private func combineDetail(_ guidance: String, reason: String) -> String {
-    let trimmed = reason.trimmingCharacters(in: .whitespacesAndNewlines)
-    return trimmed.isEmpty ? guidance : "\(guidance)\n\(trimmed)"
   }
 }
 

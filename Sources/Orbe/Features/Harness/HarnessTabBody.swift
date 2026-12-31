@@ -348,6 +348,7 @@ extension HarnessTabBody {
       batchBodyChange {
         activeConnectTask = nil
         if case .fresh = binding { recoverPendingFirstInputLocked() }
+        _ = takePendingFirstInput()
       }
       recomputeProjection()
     }
@@ -389,6 +390,7 @@ extension HarnessTabBody {
     recoverUnsentFirstInput: Bool
   ) {
     let recovered = recoverUnsentFirstInput ? recoverPendingFirstInputLocked() : nil
+    _ = takePendingFirstInput()
     binding = failureBinding
     if let recovered, draftConfig != nil, connectFailure != nil { failedFirstInput = recovered }
   }

@@ -1,24 +1,27 @@
 import Foundation
 
 extension HarnessHub {
-  func submitHuman(_ text: String) {
-    guard !closing else { return }
+  @discardableResult
+  func submitHuman(_ text: String) -> Bool {
+    guard !closing else { return false }
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty else { return }
+    guard !trimmed.isEmpty else { return false }
     store?.appendInputHistory(cwd: cwd, text: text)
 
     if let slash = HarnessSlashInput(trimmed) {
       if slash.name == "model" {
         handleSlashModel(argument: slash.argument)
-        return
+        return true
       }
       if HarnessIdentifier.isValidSkillName(slash.name),
         case .available(let skill) = contextProvider.resolveSkill(name: slash.name)
       {
-        return send(HarnessMessages.humanSkill(shown: text, skill: skill, args: slash.argument))
+        send(HarnessMessages.humanSkill(shown: text, skill: skill, args: slash.argument))
+        return true
       }
     }
     send(HarnessMessages.humanMessage(text))
+    return true
   }
 
   func send(_ delivery: HarnessDelivery) {
