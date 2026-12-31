@@ -64,7 +64,9 @@ updated: 2026-12-31
  "choices":[{"optionId":"interrupt","label":"中断","kind":"interrupt"}]}
 ```
 
-`freeText` は、文章で答えられるか。端末の agy の質問では `false` で、`choices` も空になる。
+- `freeText` は、文章で答えられるか。端末の agy の質問では `false` で、`choices` も空になる。
+- 問いの本文は、改行を残し、8 KiB か 100 行を超える分を切る。選択肢の名前は 1 行にし、説明は改行を残して、どちらも 1,000 文字を超える分を切る。切ったときは、末尾を「…」にする。名前が切れていても、エージェントには名前の全文を渡す。
+- 端末の agy の質問は、問いの本文も選択肢の名前も、受け取るときに 1,000 文字で切る。切ったことは示さない。
 
 許可では、題名 `title` と、判断の材料 `materials` が入る。
 
@@ -73,9 +75,11 @@ updated: 2026-12-31
  "materials":[
    {"kind":"command","text":"swift test","truncated":false},
    {"kind":"text","text":"テストを実行する","truncated":false},
-   {"kind":"diff","path":"/…/A.swift","added":1,"removed":1,"truncated":false,
-    "rows":[{"kind":"context","text":"…"},{"kind":"removed","text":"…"},
-            {"kind":"added","text":"…"},{"kind":"skipped","lines":40}]},
+   {"kind":"diff","path":"/…/A.swift","added":2,"removed":1,"truncated":false,
+    "rows":[{"kind":"context","text":"…"},{"kind":"removed","text":"…"},{"kind":"added","text":"…"},
+            {"kind":"context","text":"…"},{"kind":"context","text":"…"},
+            {"kind":"skipped","lines":40},
+            {"kind":"context","text":"…"},{"kind":"context","text":"…"},{"kind":"added","text":"…"}]},
    {"kind":"arguments","text":"{…}","truncated":false}],
  "omittedMaterials":0,
  "choices":[{"optionId":"cli:allow","label":"Allow","kind":"allow_once"},
@@ -83,6 +87,7 @@ updated: 2026-12-31
 ```
 
 - **材料は、Mac の[許可の確認カード](../agent/harness-stream.md#確認カード質問許可)と同じもの。** 分け方と上限は、[harness](../agent/harness.md#許可の材料) にある。
+- `rows` の `skipped` は、変更と変更の間で省いた、変わっていない行の数。上限を超えて省いた行は、必ず後ろにまとまり、`truncated` だけで示す。長い行と長いパスを途中で切ったときも、`truncated` は `true` になる。
 - `added`・`removed` は、行を省く前の数。大きすぎて計算しない差分では、`rows` と一緒に省き、パスだけを渡す。
 - 差分に行番号は付けない。変える部分の文だけを渡す CLI があり、付けた番号をファイルの中の行番号と区別できないため。
 - `omittedMaterials` は、多すぎて載せなかった材料の数。
@@ -90,7 +95,7 @@ updated: 2026-12-31
 
 ### 選べる答え
 
-`choices` の `kind` は `allow_once`・`allow_always`・`reject`・`interrupt`・`other`（CLI が種類を示さないもの）。`label` は、CLI の選択肢では CLI が付けた名前で、Mac のボタンと同じ。`kind` が同じでも、選んだ後の動きは CLI と場面で違うことがあるので、名前を見せて選んでもらう。
+`choices` の `kind` は `allow_once`・`allow_always`・`reject`・`interrupt`・`other`（CLI が、ACP で決まっていない種類を付けたもの）。`label` は、CLI の選択肢では CLI が付けた名前で、Mac のボタンと同じ。`kind` が同じでも、選んだ後の動きは CLI と場面で違うことがあるので、名前を見せて選んでもらう。
 
 「中断」は、Orbe が付ける答え。[会話の一括中断](../agent/harness.md#中断終了再起動復元)と同じで、実行中のターンを子の会話も含めて終わらせ、同じ会話でほかに待っていた問い合わせも終わらせる。まだエージェントに届いていない指示は、入力欄か [Stash](../agent/harness-stream.md#stash) に戻る。ジョブの会話には付けない。止めるには、ジョブを中断する。
 
