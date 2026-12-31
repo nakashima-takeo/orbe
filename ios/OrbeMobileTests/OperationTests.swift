@@ -11,6 +11,10 @@ import Testing
     let notice: String
   }
 
+  struct NotRequest: Error {
+    let body: Detail.Body
+  }
+
   let now = Date()
 
   func makeState(
@@ -28,9 +32,8 @@ import Testing
   }
 
   func request(of subject: Subject, in state: AppState) throws -> (RequestRef, RequestContent) {
-    guard case .request(let ref, let content) = try detail(subject, in: state).body else {
-      throw CocoaError(.featureUnsupported)
-    }
+    let body = try detail(subject, in: state).body
+    guard case .request(let ref, let content) = body else { throw NotRequest(body: body) }
     return (ref, content)
   }
 
@@ -57,9 +60,11 @@ import Testing
     let state = makeState(including: .plan)
     let agents = state.agents
     for row in agents.waiting + agents.done + agents.working {
-      let header = Detail.Header(
-        workspace: row.workspace, title: row.title, agent: row.agent, mac: row.mac)
-      #expect(try detail(row.subject, in: state).header == header)
+      let header = try detail(row.subject, in: state).header
+      #expect(
+        header
+          == Detail.Header(
+            workspace: row.workspace, title: row.title, agent: row.agent, mac: row.mac))
     }
   }
 
@@ -68,7 +73,8 @@ import Testing
     let subject = Subject.tab(SampleData.gatewayTab)
     state.open(.detail(subject))
     let (ref, content) = try request(of: subject, in: state)
-    guard case .questions(let questions, _) = content else { return #expect(Bool(false)) }
+    let questions = SampleTexts.cleanupQuestions
+    #expect(content == .questions(questions, choices: [SampleTexts.interrupt]))
     var draft = QuestionDraft(questions)
     #expect(draft.pick == .option("0"))
     draft.pick = .option("1")
@@ -86,11 +92,9 @@ import Testing
     #expect(state.agents.waiting.count == 2)
     #expect(state.agents.working.first?.title == "deploy スクリプトの整理")
     #expect(state.agents.working.first?.since == now)
-    guard
-      case .content(.conversation(let conversation, _), .working) = try detail(subject, in: state)
-        .body
-    else { return #expect(Bool(false)) }
-    #expect(conversation == Conversation(prompt: "deploy スクリプトを整理して"))
+    let body = try detail(subject, in: state).body
+    #expect(
+      body == .content(.conversation(Conversation(prompt: "deploy スクリプトを整理して")), .working))
   }
 
   @Test("送信に失敗しても、答えを残したまま再試行できる") func failedAnswerCanBeRetried() {
@@ -134,8 +138,8 @@ import Testing
     let rows = state.agents.waiting.filter { $0.title == "emit API の移行" }
     let opened = try rows.map { try request(of: $0.subject, in: state).0 }
     #expect(opened == [SampleData.emitRequest, SampleData.adapterRequest])
-    let tab = Subject.tab(SampleData.emitTab)
-    #expect(try request(of: tab, in: state).0 == SampleData.emitRequest)
+    let (oldest, _) = try request(of: .tab(SampleData.emitTab), in: state)
+    #expect(oldest == SampleData.emitRequest)
   }
 
   @Test("2 件のうち 1 件に答えると、答えたほうだけが消え、タブは待ちのまま残る") func answeringOneKeepsTheOther() throws {
@@ -161,9 +165,12 @@ import Testing
     #expect(state.notice == "中断しました")
     #expect(state.agents.waiting.map(\.title) == ["deploy スクリプトの整理", "依存パッケージの更新"])
     #expect(state.agents.working == working)
-    guard case .content(_, let footer) = try detail(.tab(SampleData.emitTab), in: state).body
-    else { return #expect(Bool(false)) }
-    #expect(footer == .reply(SampleData.emitTab))
+    let body = try detail(.tab(SampleData.emitTab), in: state).body
+    #expect(
+      body
+        == .content(
+          .conversation(Conversation(prompt: "emit API を新しいテーブルに移行して")),
+          .reply(SampleData.emitTab)))
   }
 
   @Test("答えた後に次の画面を開くと、知らせが消える") func openingNextScreenHidesNotice() throws {
@@ -191,9 +198,8 @@ import Testing
     #expect(state.instruct(SampleData.tocTab, "英語版も"))
     #expect(state.root == .workspaces)
     #expect(state.notice == "送信しました")
-    #expect(
-      try detail(.tab(SampleData.tocTab), in: state).body
-        == .content(.conversation(Conversation(prompt: "英語版も")), .working))
+    let body = try detail(.tab(SampleData.tocTab), in: state).body
+    #expect(body == .content(.conversation(Conversation(prompt: "英語版も")), .working))
   }
 
   @Test("指示の送信に失敗すると、画面にとどまる") func failedInstructionStaysOpen() {
