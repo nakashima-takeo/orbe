@@ -60,6 +60,8 @@ updated: 2026-12-31
 - 未読: `agentState` が `done`。人がタブを見ると[`idle` に変わる](../chrome/chrome.md#idle-への遷移done-のフォーカス消費とタブのリセット)ので、未読を表す別の項目は無い
 - 実行中: `agentState` が `working`
 
+Orbe の[件数](../chrome/chrome.md#全-workspace-横断エージェント件数ストリップ)では、この確認待ちに、[ジョブの確認待ち](../platform/jobs.md#確認待ち)の数も足す。`watch_state` は、ジョブの確認待ちを渡さない。
+
 ## 変化の届き方
 
 **最後の状態は必ず届くが、途中の状態は飛ぶことがある。** 続けて起きた変化は、1 回にまとめて送る。`working` から `done` を経て `idle` になったとき、`idle` だけが届くこともある。
