@@ -271,7 +271,7 @@ final class TestIsolationTests: OrbeTestCase {
 
   func testSessionTitleRootsPointIntoCaseDirWithoutCreatingIt() throws {
     let dir = TestScratch.caseDir
-    let sessionTitleRoots = try XCTUnwrap(AgentSessionTitleReader.rootsOverride)
+    let sessionTitleRoots = try XCTUnwrap(AgentRecordRoots.override)
     let sessionTitlesDir = dir.appendingPathComponent("agent-session-titles")
     for url in [
       sessionTitleRoots.claudeProjectsDir, sessionTitleRoots.codexSessionIndexURL,

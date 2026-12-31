@@ -14,19 +14,19 @@ final class AgentSessionTitleTrackerTests: OrbeTestCase {
     super.tearDown()
   }
 
-  private func makeRoots() throws -> AgentSessionTitleReader.Roots {
+  private func makeRoots() throws -> AgentRecordRoots {
     let base = TestScratch.caseDir.appendingPathComponent("tracker-roots", isDirectory: true)
     let claude = base.appendingPathComponent("claude", isDirectory: true)
     let codex = base.appendingPathComponent("codex.jsonl")
     let agy = base.appendingPathComponent("agy", isDirectory: true)
     try FileManager.default.createDirectory(at: claude, withIntermediateDirectories: true)
     try FileManager.default.createDirectory(at: agy, withIntermediateDirectories: true)
-    return AgentSessionTitleReader.Roots(
+    return AgentRecordRoots(
       claudeProjectsDir: claude, codexSessionIndexURL: codex, agyAnnotationsDir: agy)
   }
 
   private func makeTracker(
-    roots: AgentSessionTitleReader.Roots,
+    roots: AgentRecordRoots,
     onResolve: @escaping ([AgentSessionTitleTracker.Resolution]) -> Void
   ) -> AgentSessionTitleTracker {
     let tracker = AgentSessionTitleTracker(roots: roots, onResolve: onResolve)
@@ -82,7 +82,7 @@ final class AgentSessionTitleTrackerTests: OrbeTestCase {
     try writeUTF8("title: \"D1\"\n", to: dormantFile)
     try writeUTF8("title: \"L1\"\n", to: liveFile)
 
-    var received: [Int: [SessionTitleLookup]] = [:]
+    var received: [Int: [AgentRecordLookup<String>]] = [:]
     let tracker = makeTracker(roots: roots) { batch in
       for item in batch { received[item.tabId, default: []].append(item.lookup) }
     }
@@ -114,7 +114,7 @@ final class AgentSessionTitleTrackerTests: OrbeTestCase {
       "{\"id\":\"c-1\",\"thread_name\":\"One\"}\n{\"id\":\"c-2\",\"thread_name\":\"Two\"}\n",
       to: roots.codexSessionIndexURL)
 
-    var latest: [Int: SessionTitleLookup] = [:]
+    var latest: [Int: AgentRecordLookup<String>] = [:]
     let tracker = makeTracker(roots: roots) { batch in
       for item in batch { latest[item.tabId] = item.lookup }
     }
@@ -140,7 +140,7 @@ final class AgentSessionTitleTrackerTests: OrbeTestCase {
       .appendingPathComponent("cl-init.jsonl")
     try writeUTF8("{\"type\":\"ai-title\",\"aiTitle\":\"Init\"}\n", to: actual)
 
-    var latest: [Int: SessionTitleLookup] = [:]
+    var latest: [Int: AgentRecordLookup<String>] = [:]
     let tracker = makeTracker(roots: roots) { batch in
       for item in batch { latest[item.tabId] = item.lookup }
     }
@@ -163,7 +163,7 @@ final class AgentSessionTitleTrackerTests: OrbeTestCase {
     try writeUTF8("title: \"Untr\"\n", to: untrackedFile)
     try writeUTF8("title: \"Sw2\"\n", to: switchedFile)
 
-    var log: [Int: [SessionTitleLookup]] = [:]
+    var log: [Int: [AgentRecordLookup<String>]] = [:]
     let tracker = makeTracker(roots: roots) { batch in
       for item in batch { log[item.tabId, default: []].append(item.lookup) }
     }
@@ -234,7 +234,7 @@ final class AgentSessionTitleTrackerTests: OrbeTestCase {
       }
     }
 
-    var latest: [Int: SessionTitleLookup] = [:]
+    var latest: [Int: AgentRecordLookup<String>] = [:]
     var counts: [Int: Int] = [:]
     let tracker = makeTracker(roots: roots) { batch in
       for item in batch {

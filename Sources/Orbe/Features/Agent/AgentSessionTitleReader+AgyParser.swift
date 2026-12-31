@@ -1,7 +1,7 @@
 import Foundation
 
 extension AgentSessionTitleReader {
-  static func parseAgyAnnotation(_ data: Data) -> SessionTitleLookup {
+  static func parseAgyAnnotation(_ data: Data) -> AgentRecordLookup<String> {
     var parser = AgyAnnotationParser(Array(data))
     return parser.parse()
   }
@@ -15,7 +15,7 @@ private struct AgyAnnotationParser {
     self.bytes = bytes
   }
 
-  mutating func parse() -> SessionTitleLookup {
+  mutating func parse() -> AgentRecordLookup<String> {
     var lastTitle: String?
     while true {
       skipTrivia(includingSeparators: true)

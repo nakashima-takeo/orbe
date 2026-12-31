@@ -181,7 +181,7 @@ extension TabEventEmitTests {
   }
 
   func testRestoredDormantTabResolvesAutomaticallyAndReportAgentRefreshesLiveTab() throws {
-    let roots = try XCTUnwrap(AgentSessionTitleReader.rootsOverride)
+    let roots = try XCTUnwrap(AgentRecordRoots.override)
     try FileManager.default.createDirectory(
       at: roots.agyAnnotationsDir, withIntermediateDirectories: true)
     try FileManager.default.createDirectory(

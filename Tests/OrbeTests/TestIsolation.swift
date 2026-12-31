@@ -206,7 +206,7 @@ enum TestIsolation {
     AgentPluginInstaller.stablePluginDirOverride =
       dir.appendingPathComponent("agent-plugin", isDirectory: true)
     let sessionTitles = dir.appendingPathComponent("agent-session-titles", isDirectory: true)
-    AgentSessionTitleReader.rootsOverride = AgentSessionTitleReader.Roots(
+    AgentRecordRoots.override = AgentRecordRoots(
       claudeProjectsDir: sessionTitles.appendingPathComponent("claude-projects", isDirectory: true),
       codexSessionIndexURL: sessionTitles.appendingPathComponent("codex-session-index.jsonl"),
       agyAnnotationsDir: sessionTitles.appendingPathComponent("agy-annotations", isDirectory: true))

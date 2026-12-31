@@ -5,7 +5,7 @@ final class AgentSessionTitleTracker {
   struct Resolution: Equatable {
     let tabId: Int
     let identity: SessionEvent.Agent
-    let lookup: SessionTitleLookup
+    let lookup: AgentRecordLookup<String>
   }
 
   static let debounceInterval: TimeInterval = 0.25
@@ -18,7 +18,7 @@ final class AgentSessionTitleTracker {
   private var isReconcileScheduled = false
 
   init(
-    roots: AgentSessionTitleReader.Roots = AgentSessionTitleReader.currentRoots(),
+    roots: AgentRecordRoots = .current(),
     onResolve: @escaping ([Resolution]) -> Void
   ) {
     let queue = DispatchQueue(label: "dev.orbe.session-title", qos: .utility)
@@ -284,7 +284,7 @@ private final class SessionTitleWorker {
     switch key.command {
     case "claude":
       let hints = liveTabsByKey[key]?.flatMap(\.rawCwdHints) ?? []
-      return reader.claudeWatchTarget(sessionId: key.sessionId, cwdHints: hints)
+      return reader.claudeLocator.watchTarget(sessionId: key.sessionId, cwdHints: hints)
     case "agy":
       return reader.agyWatchTarget(sessionId: key.sessionId)
     default:

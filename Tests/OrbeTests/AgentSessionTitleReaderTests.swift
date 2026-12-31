@@ -6,14 +6,14 @@ import XCTest
 @testable import Orbe
 
 final class AgentSessionTitleReaderTests: OrbeTestCase {
-  func makeRoots(_ name: String = "roots") throws -> AgentSessionTitleReader.Roots {
+  func makeRoots(_ name: String = "roots") throws -> AgentRecordRoots {
     let base = TestScratch.caseDir.appendingPathComponent(name, isDirectory: true)
     let claude = base.appendingPathComponent("claude-projects", isDirectory: true)
     let codex = base.appendingPathComponent("codex-session-index.jsonl")
     let agy = base.appendingPathComponent("agy-annotations", isDirectory: true)
     try FileManager.default.createDirectory(at: claude, withIntermediateDirectories: true)
     try FileManager.default.createDirectory(at: agy, withIntermediateDirectories: true)
-    return AgentSessionTitleReader.Roots(
+    return AgentRecordRoots(
       claudeProjectsDir: claude, codexSessionIndexURL: codex, agyAnnotationsDir: agy)
   }
 
@@ -24,7 +24,7 @@ final class AgentSessionTitleReaderTests: OrbeTestCase {
   }
 
   func claudeJSONLURL(
-    roots: AgentSessionTitleReader.Roots, dirName: String, sessionId: String
+    roots: AgentRecordRoots, dirName: String, sessionId: String
   ) -> URL {
     roots.claudeProjectsDir
       .appendingPathComponent(dirName, isDirectory: true)
@@ -114,7 +114,7 @@ final class AgentSessionTitleReaderTests: OrbeTestCase {
         #"{"id":"c-\#($0)","thread_name":"Codex","content":\#($1)}"#
       }.joined(separator: "\n"), to: roots.codexSessionIndexURL)
 
-    var results: [SessionTitleLookup] = []
+    var results: [AgentRecordLookup<String>] = []
     // main スレッドはスタックが大きく、読み取りに使うキューでは足りなくなる深さでも落ちない。
     DispatchQueue(label: "dev.orbe.tests.session-title").async {
       let read = [("claude", "s-1"), ("codex", "c-0"), ("codex", "c-1")].map {
@@ -195,7 +195,7 @@ final class AgentSessionTitleReaderTests: OrbeTestCase {
     close(fd)
     XCTAssertEqual(
       reader.lookup(command: "agy", sessionId: "a-err"), .found("fixed"),
-      ".unavailable はキャッシュされず同一 FileStamp の修復後すぐ .found を返す")
+      ".unavailable はキャッシュされず同一 Stamp の修復後すぐ .found を返す")
 
     let oversized =
       "title: \"" + String(repeating: "a", count: AgentSessionTitleReader.maxAgyAnnotationBytes)

@@ -20,39 +20,11 @@ extension AgentSessionTitleReader {
     let aiTitle: String?
   }
 
-  private enum ClaudePathResolution {
-    case found(String)
-    case missing
-    case error
-  }
-
   private static let customTitleNeedle = Data("\"custom-title\"".utf8)
   private static let aiTitleNeedle = Data("\"ai-title\"".utf8)
 
-  static func encodeClaudeProjectDir(_ path: String) -> String {
-    String(
-      path.unicodeScalars.map { scalar in
-        let v = scalar.value
-        let allowed =
-          (v >= 0x30 && v <= 0x39)
-          || (v >= 0x41 && v <= 0x5A)
-          || (v >= 0x61 && v <= 0x7A)
-          || v == 0x2D
-        return allowed ? Character(scalar) : "-"
-      })
-  }
-
-  func claudeWatchTarget(sessionId: String, cwdHints: [String]) -> String? {
-    guard AgentSessionId.isSafe(sessionId) else { return nil }
-    if let cached = claudePathCache[sessionId] { return cached }
-    guard let primaryCwd = Self.expandCwdHints(cwdHints).first else { return nil }
-    return roots.claudeProjectsDir
-      .appendingPathComponent(Self.encodeClaudeProjectDir(primaryCwd), isDirectory: true)
-      .appendingPathComponent("\(sessionId).jsonl").path
-  }
-
-  func readClaude(sessionId: String, cwdHints: [String]) -> SessionTitleLookup {
-    switch resolveClaudePath(sessionId: sessionId, cwdHints: cwdHints) {
+  func readClaude(sessionId: String, cwdHints: [String]) -> AgentRecordLookup<String> {
+    switch claudeLocator.locate(sessionId: sessionId, cwdHints: cwdHints) {
     case .missing:
       claudeFileMeta.removeValue(forKey: sessionId)
       claudeHasCustomTitle.remove(sessionId)
@@ -65,27 +37,23 @@ extension AgentSessionTitleReader {
     }
   }
 
-  private func readClaudeFile(at path: String, sessionId: String) -> SessionTitleLookup {
-    var st = stat()
-    guard stat(path, &st) == 0 else {
-      if isMissingError(errno) {
-        clearClaudeSessionCache(sessionId)
-        return .absent
-      }
+  private func readClaudeFile(at path: String, sessionId: String) -> AgentRecordLookup<String> {
+    let stamp: AgentRecordFile.Stamp
+    switch AgentRecordFile.status(at: path) {
+    case .file(let current): stamp = current
+    case .missing:
+      clearClaudeSessionCache(sessionId)
+      return .absent
+    case .unavailable:
       claudeFileMeta.removeValue(forKey: sessionId)
       return .unavailable
     }
-    guard isRegularFile(st), st.st_size >= 0 else {
-      claudeFileMeta.removeValue(forKey: sessionId)
-      return .unavailable
-    }
-    let stamp = FileStamp(st)
     if let cached = claudeFileMeta[sessionId], cached.stamp == stamp {
       return cached.lookup
     }
     let fd = open(path, O_RDONLY | O_CLOEXEC)
     guard fd >= 0 else {
-      if isMissingError(errno) {
+      if AgentRecordFile.isMissing(errno) {
         clearClaudeSessionCache(sessionId)
         return .absent
       }
@@ -94,22 +62,21 @@ extension AgentSessionTitleReader {
     }
     defer { close(fd) }
 
-    var openedSt = stat()
-    guard fstat(fd, &openedSt) == 0, isRegularFile(openedSt), openedSt.st_size >= 0 else {
+    guard let openedStamp = AgentRecordFile.stamp(of: fd) else {
       claudeFileMeta.removeValue(forKey: sessionId)
       return .unavailable
     }
-    let result = scanClaudeTailChunks(fd: fd, fileSize: openedSt.st_size, sessionId: sessionId)
+    let result = scanClaudeTailChunks(fd: fd, fileSize: openedStamp.size, sessionId: sessionId)
     if result == .unavailable {
       claudeFileMeta.removeValue(forKey: sessionId)
     } else {
-      claudeFileMeta[sessionId] = CachedLookup(stamp: FileStamp(openedSt), lookup: result)
+      claudeFileMeta[sessionId] = CachedLookup(stamp: openedStamp, lookup: result)
     }
     return result
   }
 
   private func scanClaudeTailChunks(fd: Int32, fileSize: off_t, sessionId: String)
-    -> SessionTitleLookup
+    -> AgentRecordLookup<String>
   {
     if fileSize == 0 {
       claudeHasCustomTitle.remove(sessionId)
@@ -118,9 +85,10 @@ extension AgentSessionTitleReader {
     for (index, chunkSize) in Self.claudeChunkSizes.enumerated() {
       let readLength = Int(min(Int64(fileSize), Int64(chunkSize)))
       let offset = Int64(fileSize) - Int64(readLength)
-      guard let data = preadExact(fd: fd, offset: off_t(offset), length: readLength) else {
-        return .unavailable
-      }
+      guard
+        let data = AgentRecordFile.preadExact(
+          fd: fd, offset: off_t(offset), length: readLength)
+      else { return .unavailable }
       let scan = Self.parseClaudeChunk(data, sessionId: sessionId, isPartialHead: offset > 0)
       let isFinalChunk = index == Self.claudeChunkSizes.count - 1
       if let decided = decideClaudeLookup(
@@ -134,14 +102,14 @@ extension AgentSessionTitleReader {
 
   private func decideClaudeLookup(
     scan: ClaudeChunkScan, isWholeFile: Bool, isFinalChunk: Bool, sessionId: String
-  ) -> SessionTitleLookup? {
+  ) -> AgentRecordLookup<String>? {
     if isWholeFile {
       if let custom = scan.lastCustom {
         claudeHasCustomTitle.insert(sessionId)
         return .found(custom)
       }
       claudeHasCustomTitle.remove(sessionId)
-      return scan.lastAI.map(SessionTitleLookup.found) ?? .absent
+      return scan.lastAI.map(AgentRecordLookup.found) ?? .absent
     }
     if scan.sawCustom {
       if let custom = scan.lastCustom {
@@ -150,7 +118,7 @@ extension AgentSessionTitleReader {
       }
       if scan.sawAI {
         claudeHasCustomTitle.remove(sessionId)
-        return scan.lastAI.map(SessionTitleLookup.found) ?? .absent
+        return scan.lastAI.map(AgentRecordLookup.found) ?? .absent
       }
       guard isFinalChunk else { return nil }
       claudeHasCustomTitle.remove(sessionId)
@@ -172,65 +140,9 @@ extension AgentSessionTitleReader {
   }
 
   private func clearClaudeSessionCache(_ sessionId: String) {
-    claudePathCache.removeValue(forKey: sessionId)
+    claudeLocator.forget(sessionId)
     claudeFileMeta.removeValue(forKey: sessionId)
     claudeHasCustomTitle.remove(sessionId)
-  }
-
-  private func resolveClaudePath(sessionId: String, cwdHints: [String]) -> ClaudePathResolution {
-    if let cached = claudePathCache[sessionId] {
-      if access(cached, F_OK) == 0 { return .found(cached) }
-      if !isMissingError(errno) { return .error }
-      claudePathCache.removeValue(forKey: sessionId)
-    }
-    var sawError = false
-    let fileName = "\(sessionId).jsonl"
-    for cwd in Self.expandCwdHints(cwdHints) {
-      let dirName = Self.encodeClaudeProjectDir(cwd)
-      let candidate = roots.claudeProjectsDir
-        .appendingPathComponent(dirName, isDirectory: true)
-        .appendingPathComponent(fileName).path
-      if access(candidate, F_OK) == 0 {
-        claudePathCache[sessionId] = candidate
-        return .found(candidate)
-      }
-      if !isMissingError(errno) { sawError = true }
-    }
-    switch scanClaudeProjectsDir(fileName: fileName) {
-    case .found(let path):
-      claudePathCache[sessionId] = path
-      return .found(path)
-    case .error:
-      return .error
-    case .missing:
-      return sawError ? .error : .missing
-    }
-  }
-
-  private func scanClaudeProjectsDir(fileName: String) -> ClaudePathResolution {
-    guard let dir = opendir(roots.claudeProjectsDir.path) else {
-      return isMissingError(errno) ? .missing : .error
-    }
-    defer { closedir(dir) }
-
-    var names: [String] = []
-    while let entry = readdir(dir) {
-      guard let name = String(validating: DirectoryEntry.nameBytes(entry), as: UTF8.self),
-        name != ".", name != ".."
-      else { continue }
-      names.append(name)
-    }
-    names.sort()
-
-    var sawError = false
-    for name in names {
-      let candidate = roots.claudeProjectsDir
-        .appendingPathComponent(name, isDirectory: true)
-        .appendingPathComponent(fileName).path
-      if access(candidate, F_OK) == 0 { return .found(candidate) }
-      if !isMissingError(errno) { sawError = true }
-    }
-    return sawError ? .error : .missing
   }
 
   private static func parseClaudeChunk(_ data: Data, sessionId: String, isPartialHead: Bool)

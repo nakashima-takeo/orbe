@@ -270,7 +270,7 @@ final class SessionControllerSessionTitleTests: OrbeTestCase {
 
   @discardableResult
   private func write(_ title: String, as conversation: AgentSession) throws -> URL {
-    let folder = try XCTUnwrap(AgentSessionTitleReader.rootsOverride).agyAnnotationsDir
+    let folder = try XCTUnwrap(AgentRecordRoots.override).agyAnnotationsDir
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let record = folder.appendingPathComponent("\(try XCTUnwrap(conversation.sessionId)).pbtxt")
     try Data("title: \"\(title)\"\n".utf8).write(to: record, options: .atomic)
