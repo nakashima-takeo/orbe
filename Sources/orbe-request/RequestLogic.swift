@@ -16,6 +16,8 @@ func isInteractiveLaunch(env: [String: String]) -> Bool {
 
 func exitWithParent() -> any DispatchSourceProcess {
   let parent = getppid()
+  // 起動した claude がすでに終わっていると、親は launchd に替わっている。
+  guard parent != 1 else { _exit(0) }
   let watch = DispatchSource.makeProcessSource(
     identifier: parent, eventMask: .exit, queue: .global(qos: .utility))
   watch.setEventHandler { _exit(0) }

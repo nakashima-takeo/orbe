@@ -186,6 +186,25 @@ extension ClaudeRequestDeliveryTests {
     pumpMain(until: { session.openRequests.isEmpty }, "終わった claude の確認が残る")
   }
 
+  func testTheHookOfAClaudeThatHasAlreadyEndedRaisesNothing() throws {
+    serve()
+    var reported = 0
+    try receiveReports { _ in reported += 1 }
+    let input = TestScratch.caseDir.appendingPathComponent("input.json")
+    try hookInput("Bash", ["command": "ls"]).write(to: input)
+    let claude = try RequestProcess(
+      URL(fileURLWithPath: "/bin/sh"),
+      [
+        "-c",
+        #"(while kill -0 $$; do sleep 0.1; done; exec "$1" claude < "$2") 2> /dev/null &"#,
+        "sh", Self.program.path, input.path,
+      ], env: environment(), stdin: Data())
+    addTeardownBlock { claude.kill() }
+    XCTAssertEqual(claude.finish(), "")
+    nextTurn()
+    XCTAssertEqual(reported, 0)
+  }
+
   func testTheHookLeavesTheRequestToTheMacUnlessItIsSureToWait() throws {
     let input = try hookInput("Bash", ["command": "ls"])
     func output(
