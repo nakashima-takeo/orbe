@@ -12,15 +12,18 @@ final class HarnessControlJSONTests: OrbeTestCase {
   private let workspace = UUID()
 
   private func inspection(
-    _ catalog: HarnessExtensionCatalog, plugins: HarnessPluginConfigState = .empty
+    _ catalog: HarnessExtensionCatalog, plugins: HarnessPluginConfigState = .empty,
+    registered: [HarnessRegisteredPlugin] = [],
+    checks: [String: HarnessPluginCoordinator.Check] = [:]
   ) -> HarnessControlInspection {
     HarnessControlInspection(
       workspaceId: workspace, workspaceName: "main", targetPath: repo.path,
       userRoot: home.path,
       config: HarnessConfigSnapshot(
         isAvailable: true, unavailableReason: nil,
-        extensions: HarnessExtensionConfigState(plugins: plugins)),
-      catalog: catalog, pluginChecks: [:])
+        extensions: HarnessExtensionConfigState(
+          plugins: plugins, registeredPlugins: registered)),
+      catalog: catalog, pluginChecks: checks)
   }
 
   func testUnmatchedPluginOverridesAreOrphanedOnlyWhenEveryListIsComplete() throws {
@@ -64,6 +67,48 @@ final class HarnessControlJSONTests: OrbeTestCase {
       as? [[String: Any]] ?? []
     XCTAssertEqual(
       unknown.map { $0["catalogStatus"] as? String }, ["unknown", "unknown", "unknown"])
+  }
+
+  func testRegisteredPluginsReportTheirSourceAndTheLastCheck() throws {
+    try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+    for id in ["kit", "local"] {
+      try Fixture.skill(in: Fixture.registeredFolder(id, for: home), "a")
+    }
+    let (registeredAt, updatedAt) = (
+      Date(timeIntervalSince1970: 0), Date(timeIntervalSince1970: 60)
+    )
+    let commit = String(repeating: "a", count: 40)
+    let gitHub = HarnessRegisteredPlugin.GitHub(
+      remote: try XCTUnwrap(HarnessPluginRemote(url: "https://github.com/acme/market.git")),
+      ref: .name("refs/heads/main"), subpath: "plugins", marketplacePlugin: "Kit",
+      commit: commit, autoUpdate: true)
+    let inspected = inspection(
+      loadExtensionCatalog(
+        userRoot: home, repository: repo, policy: Fixture.policy(trusted: false)),
+      registered: [
+        HarnessRegisteredPlugin(
+          id: "kit", source: .gitHub(gitHub), registeredAt: registeredAt, updatedAt: updatedAt),
+        HarnessRegisteredPlugin(
+          id: "local", source: .local(path: "/kits/local"), registeredAt: registeredAt,
+          updatedAt: registeredAt),
+      ], checks: ["kit": .init(at: updatedAt, error: .noPlugin)])
+
+    let expected: [NSDictionary] = [
+      [
+        "kind": "github", "repository": "acme/market", "url": "https://github.com/acme/market.git",
+        "ref": "refs/heads/main", "subpath": "plugins", "marketplacePlugin": "Kit",
+        "commit": commit, "autoUpdate": true, "registeredAt": "1970-01-01T00:00:00.000Z",
+        "updatedAt": "1970-01-01T00:01:00.000Z",
+        "lastCheck": [
+          "at": "1970-01-01T00:01:00.000Z", "error": HarnessPluginError.noPlugin.message(.en),
+        ],
+      ],
+      ["kind": "local", "path": "/kits/local", "registeredAt": "1970-01-01T00:00:00.000Z"],
+    ]
+    for json in [HarnessControlJSON.status(inspected), HarnessControlJSON.pluginList(inspected)] {
+      let plugins = try XCTUnwrap(json["plugins"] as? [[String: Any]])
+      XCTAssertEqual(plugins.map { $0["registration"] as? NSDictionary }, expected)
+    }
   }
 
   func testAgentListKeepsCollidingPathsAndTheEffectiveUserDefinition() throws {

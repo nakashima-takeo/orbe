@@ -156,9 +156,10 @@ final class HarnessAdapterAutoInstallTests: OrbeTestCase {
     pumpMain(until: { !runner.invocations.get().isEmpty }, "Node.js と npm がそろえば導入を始める")
   }
 
-  func testIsolatedLaunchDoesNotInstallByDefault() {
+  func testIsolatedLaunchNeitherInstallsNorUpdatesPluginsByDefault() {
     let runtime = HarnessRuntime.open(for: .absentOrEmpty)
     defer { runtime.finalizeForTermination() }
+    XCTAssertFalse(runtime.updatesPluginsAutomatically)
     runtime.allWorkspaceSettings = { [defaults] in [defaults] }
 
     runtime.installMissingAdapters(forDetected: Self.allCLIs)
