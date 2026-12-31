@@ -12,7 +12,7 @@ struct ClosedAgentItem: Equatable {
   let title: String?
   let sentMessages: SentMessages?
   let titleAtClose: String?
-  let isInWorkspaceFolder: Bool
+  let isAtWorkspaceRoot: Bool
   let closedAt: Date
 
   var anchorKey: String {
@@ -34,11 +34,11 @@ struct ClosedAgentItem: Equatable {
   }
 
   var folderName: String? {
-    isInWorkspaceFolder ? nil : (cwd as NSString).lastPathComponent
+    isAtWorkspaceRoot ? nil : (cwd as NSString).lastPathComponent
   }
 
   var folderPath: String? {
-    isInWorkspaceFolder ? nil : (cwd as NSString).abbreviatingWithTildeInPath
+    isAtWorkspaceRoot ? nil : (cwd as NSString).abbreviatingWithTildeInPath
   }
 }
 
@@ -89,7 +89,7 @@ struct ClosedAgentsSnapshot {
     if record.title == .absent, record.sentMessages == .absent { return nil }
     return ClosedAgentItem(
       kind: kind, cwd: cwd, title: record.title.value, sentMessages: record.sentMessages.value,
-      titleAtClose: titleAtClose, isInWorkspaceFolder: trimSlash(cwd) == trimSlash(rootPath),
+      titleAtClose: titleAtClose, isAtWorkspaceRoot: trimSlash(cwd) == trimSlash(rootPath),
       closedAt: closedAt)
   }
 

@@ -12,7 +12,7 @@ final class ClosedAgentsPaletteTests: OrbeTestCase {
   ) -> ClosedAgentItem {
     ClosedAgentItem(
       kind: .terminal(sessionId: id, command: "claude"), cwd: "/repo", title: title,
-      sentMessages: nil, titleAtClose: nil, isInWorkspaceFolder: true,
+      sentMessages: nil, titleAtClose: nil, isAtWorkspaceRoot: true,
       closedAt: base.addingTimeInterval(seconds))
   }
 
@@ -75,11 +75,11 @@ final class ClosedAgentsPaletteTests: OrbeTestCase {
     let shared = UUID()
     let termItem = ClosedAgentItem(
       kind: .terminal(sessionId: shared.uuidString, command: "claude"), cwd: "/repo",
-      title: "端末", sentMessages: nil, titleAtClose: nil, isInWorkspaceFolder: true,
+      title: "端末", sentMessages: nil, titleAtClose: nil, isAtWorkspaceRoot: true,
       closedAt: base.addingTimeInterval(20))
     let harnessItem = ClosedAgentItem(
       kind: .harness(conversationId: shared, rootKind: .claude), cwd: "/repo",
-      title: "ハーネス会話", sentMessages: nil, titleAtClose: nil, isInWorkspaceFolder: true,
+      title: "ハーネス会話", sentMessages: nil, titleAtClose: nil, isAtWorkspaceRoot: true,
       closedAt: base.addingTimeInterval(10))
 
     let (m, restored) = model([termItem, harnessItem])

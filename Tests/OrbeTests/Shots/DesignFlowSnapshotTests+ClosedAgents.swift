@@ -19,7 +19,7 @@ private enum ClosedAgentsFixture {
     return ClosedAgentItem(
       kind: kind, cwd: folder ?? root, title: title,
       sentMessages: messages(sent, count: count ?? sent.count), titleAtClose: titleAtClose,
-      isInWorkspaceFolder: folder == nil, closedAt: Date().addingTimeInterval(-ago - 1))
+      isAtWorkspaceRoot: folder == nil, closedAt: Date().addingTimeInterval(-ago - 1))
   }
 
   private static func messages(_ sent: [(String, String)], count: Int) -> SentMessages? {

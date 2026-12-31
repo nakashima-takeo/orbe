@@ -8,7 +8,7 @@ final class ClosedAgentMatchTests: OrbeTestCase {
     ClosedAgentItem(
       kind: .terminal(sessionId: "a", command: "claude"), cwd: folder ?? "/repo", title: title,
       sentMessages: SentMessages(sent.compactMap { SentMessages.Message($0, sentAt: .now) }),
-      titleAtClose: nil, isInWorkspaceFolder: folder == nil, closedAt: .now)
+      titleAtClose: nil, isAtWorkspaceRoot: folder == nil, closedAt: .now)
   }
 
   private func message(_ query: String, in item: ClosedAgentItem) -> String?? {
