@@ -11,16 +11,20 @@ struct OpenRequest {
 
   enum Source {
     case harness(HarnessInquiry, HarnessHub)
+    // 中身は、答えを待つフックがつながっている間だけ持つ。
+    case raised(RaisedRequest, ClaudeRequest?)
     case terminal(message: String?, questions: [AgentHookReport.Question])
   }
 
   enum Choice {
     case cli(HarnessACPPermissionOption)
+    case claude(ClaudeChoice)
     case interrupt
 
     var id: String {
       switch self {
       case .cli(let option): "cli:\(option.optionId)"
+      case .claude(let choice): choice.id
       case .interrupt: "interrupt"
       }
     }
@@ -42,6 +46,12 @@ extension OpenRequest {
       source: .harness(inquiry, hub))
   }
 
+  init(_ raised: RaisedRequest, hook: ClaudeRequest?, tabId: Int) {
+    self.init(
+      id: raised.id, owner: .tab(tabId), agent: raised.agent, raisedAt: raised.raisedAt,
+      source: .raised(raised, hook))
+  }
+
   init?(terminal tab: WorkspaceTab, localization: LocalizationStore) {
     guard let body = tab.terminalBody, let agent = tab.agentName,
       let status = body.agentStatus, status.state == "waiting"
@@ -56,19 +66,31 @@ extension OpenRequest {
   }
 
   var choices: [Choice] {
-    guard case .harness(let inquiry, let hub) = source else { return [] }
-    let options: [Choice] =
-      switch inquiry.kind {
-      case .permission(let permission): permission.options.map(Choice.cli)
-      case .question: []
-      }
-    return hub.owner == .tab ? options + [.interrupt] : options
+    switch source {
+    case .harness(let inquiry, let hub):
+      let options: [Choice] =
+        switch inquiry.kind {
+        case .permission(let permission): permission.options.map(Choice.cli)
+        case .question: []
+        }
+      return hub.owner == .tab ? options + [.interrupt] : options
+    case .raised(let raised, let request?):
+      // 答え終わった確認に遅れて届いた中断は、続いているターンを止める。
+      return request.choices.map(Choice.claude) + (raised.endsWithNotice ? [.interrupt] : [])
+    case .raised(_, nil), .terminal: return []
+    }
   }
 
-  var isAnswerable: Bool {
-    guard case .harness(let inquiry, _) = source else { return false }
-    return inquiry.isQuestion || !choices.isEmpty
+  var questions: [HarnessUserQuestion]? {
+    switch source {
+    case .harness(let inquiry, _):
+      if case .question(let questions) = inquiry.kind { questions } else { nil }
+    case .raised(_, let request): request?.questions
+    case .terminal: nil
+    }
   }
+
+  var isAnswerable: Bool { questions != nil || !choices.isEmpty }
 
   var row: RemoteRequest {
     let (tabId, job): (Int?, RemoteRequest.Job?) =
@@ -77,14 +99,20 @@ extension OpenRequest {
       case .job(let run): (nil, RemoteRequest.Job(run))
       }
     return RemoteRequest(
-      requestId: id, tabId: tabId, job: job, agent: agent, kind: kind, heading: heading,
-      raisedAt: RemoteTimestamp(raisedAt), answerable: isAnswerable,
+      requestId: id, tabId: tabId, job: job, background: background, agent: agent, kind: kind,
+      heading: heading, raisedAt: RemoteTimestamp(raisedAt), answerable: isAnswerable,
       reason: isAnswerable ? nil : RemoteAnswerOutcome.UndeliveredReason.macOnly.rawValue)
+  }
+
+  private var background: RemoteRequest.Background? {
+    guard case .raised(let raised, _) = source else { return nil }
+    return raised.report.background.map { RemoteRequest.Background(cwd: Self.folder($0.cwd)) }
   }
 
   private var kind: String? {
     switch source {
     case .harness(let inquiry, _): inquiry.isPermission ? "permission" : "question"
+    case .raised(let raised, _): raised.report.kind.rawValue
     case .terminal(_, let questions): questions.isEmpty ? nil : "question"
     }
   }
@@ -102,6 +130,7 @@ extension OpenRequest {
         case .question(let questions):
           Self.line(questions.first?.question) ?? Self.line(questions.first?.header)
         }
+      case .raised(let raised, _): Self.line(for: raised.report)
       case .terminal(let message, let questions):
         Self.line(questions.first?.question) ?? Self.line(message)
       }
@@ -112,6 +141,19 @@ extension OpenRequest {
   private static func line(for permission: HarnessPermissionInquiry) -> String {
     if permission.kind?.lowercased() == "execute" { return permission.titleFirstLine }
     return permission.materials.firstDiff?.path ?? permission.title
+  }
+
+  private static func line(for request: AgentRequestReport.Request) -> String? {
+    guard request.kind == .permission else {
+      return line(request.headingText) ?? line(request.toolName)
+    }
+    return HarnessTextSanitizer.sanitizeOptionalApprovalSingleLine(
+      request.headingText, limit: HarnessTextSanitizer.maxToolTitleLimit)
+  }
+
+  static func folder(_ path: String) -> String {
+    HarnessTextSanitizer.sanitizeApprovalIdentifier(
+      path, limit: HarnessTextSanitizer.maxToolTitleLimit)
   }
 
   private static func line(_ raw: String?) -> String? {

@@ -12,10 +12,13 @@ final class AgentHookWiringTests: OrbeTestCase {
   private struct Entry {
     let matcher: String?
     let command: String
+    let timeout: Int?
 
-    private var tokens: [Substring] { command.split(separator: " ") }
-    var state: String { String(tokens.last ?? "") }
-    var agent: String { tokens.count >= 2 ? String(tokens[tokens.count - 2]) : "" }
+    private var tokens: [String] { command.split(separator: " ").map(String.init) }
+    var isStatusReport: Bool { tokens.first?.hasSuffix("/hooks/orbe-agent-status.sh") == true }
+    var arguments: [String] { Array(tokens.dropFirst()) }
+    var agent: String? { arguments.first }
+    var state: String { arguments.last ?? "" }
   }
 
   func testPermissionNotificationIsNarrowedByMatcher() throws {
@@ -76,11 +79,24 @@ final class AgentHookWiringTests: OrbeTestCase {
     let understood = Set(AgentStateIcon.Kind.allCases.map(\.state)).union(["clear"])
     for (cli, events) in try definitions() {
       for (event, entries) in events {
-        for entry in entries {
+        for entry in entries where entry.isStatusReport {
           XCTAssertTrue(understood.contains(entry.state), "\(cli) の \(event): \(entry.state)")
         }
       }
     }
+  }
+
+  func testOnlyClaudeWaitsForTheAnswerToEveryPermissionRequest() throws {
+    let waiting = try definitions().mapValues { events in
+      events.mapValues { $0.filter { !$0.isStatusReport } }.filter { !$0.value.isEmpty }
+    }
+    XCTAssertEqual(waiting.filter { !$0.value.isEmpty }.map(\.key), ["claude"])
+    XCTAssertEqual(waiting["claude"]?.map(\.key), ["PermissionRequest"])
+    let entries = try XCTUnwrap(waiting["claude"]?["PermissionRequest"])
+    XCTAssertEqual(
+      entries.map(\.command), [#""${CLAUDE_PLUGIN_ROOT}"/hooks/orbe-agent-request.sh claude"#])
+    XCTAssertEqual(entries.map(\.matcher), [nil])
+    XCTAssertEqual(entries.map(\.timeout), [86_400], "省くと、claude が 10 分で打ち切る")
   }
 
   func testIdleOnStartMatchesTheCatalog() throws {
@@ -121,11 +137,14 @@ final class AgentHookWiringTests: OrbeTestCase {
 
   private static func entry(_ element: [String: Any]) -> Entry {
     guard let hooks = element["hooks"] as? [[String: Any]] else {
-      return Entry(matcher: nil, command: element["command"] as? String ?? "")
+      return Entry(
+        matcher: nil, command: element["command"] as? String ?? "",
+        timeout: element["timeout"] as? Int)
     }
     return Entry(
       matcher: element["matcher"] as? String,
-      command: hooks.first?["command"] as? String ?? "")
+      command: hooks.first?["command"] as? String ?? "",
+      timeout: hooks.first?["timeout"] as? Int)
   }
 
   private func json(_ relativePath: String) throws -> [String: Any] {

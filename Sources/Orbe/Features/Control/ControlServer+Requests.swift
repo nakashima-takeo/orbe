@@ -19,6 +19,38 @@ extension ControlServer {
       }
     }
   }
+
+  func awaitRequestAnswer(id: Any?, params: ControlParams, conn: Connection) {
+    conn.answer(id: id) {
+      do throws(ControlError) {
+        let requestId = try params.string("requestId")
+        let input = HarnessJSONValue.fromFoundation(try params.value("input"))
+        let currentText = try params.optionalString("currentText")
+        let target = try self.requireTarget()
+        let unanswered: Result<Any, ControlError> = .success([String: Any]())
+        guard let remoteAccess = self.remoteAccess, remoteAccess.isEnabled,
+          !remoteAccess.devices.isEmpty,
+          let request = await Self.claudeRequest(input, currentText: currentText)
+        else { return unanswered }
+        switch await target.controlAwaitRequestAnswer(request, id: requestId) {
+        case .output(let output): return .success(["output": output])
+        case .released: return unanswered
+        case .disconnected:
+          if conn.hasPeerLeft { target.controlEndRequest(id: requestId) }
+          return unanswered
+        }
+      } catch {
+        return .failure(error)
+      }
+    }
+  }
+
+  // 差分の計算で、main を止めない。
+  private static func claudeRequest(
+    _ input: HarnessJSONValue, currentText: String?
+  ) async -> ClaudeRequest? {
+    ClaudeRequest(input: input, currentText: currentText)
+  }
 }
 
 extension ControlParams {

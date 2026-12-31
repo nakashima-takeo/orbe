@@ -43,5 +43,5 @@ Orbe は強制終了後も macOS の状態復元確認ダイアログを抑止�
 - **隔離インスタンスの制御**には `scripts/sandbox-run.sh rpc` のみを使用する。手元の Orbe MCP ツールと `orb` CLI は常用インスタンスに接続する。
 - **state の保存先**はコピーの `Info.plist` の `ORBE_STATE_DIR` で指定する。GUI・CLI・MCP はこのディレクトリ直下の workspace と `control.sock` を参照し、`orb` と `orbe-mcp` は継承した `ORBE_SOCK` を無視する。コピーを手動で開き直しても、`swap` で入れ替えても、隔離先・起動モード・期限は維持され、そこから起動したプロセスも含めて `stop` の対象になる。
 - **OS の設定**は「Orbe Sandbox」（`dev.orbe.app.sandbox`）と、端末ホストの「Orbe Sandbox Terminal Host」（`dev.orbe.app.sandbox.terminal-host`）に属する。隔離インスタンス間で UserDefaults を共有する。アクセス許可は OS がコピーの署名とも照合する。`Orbe.app` 側の署名は state ディレクトリごとに変わるため、同じビルドでも許可を求められる場合がある。端末ホストの署名は同じビルドなら変わらない。UserDefaults とアクセス許可の記録は削除後も残るため、初回の許可画面の検証には使用できない。
-- **エージェントプラグイン**の実体化、各 CLI への登録、登録用のオンボーディングは隔離インスタンスでは行わない。常用の Orbe が登録したプラグインの hook・MCP が検証ビルドの `orbe-report` と `orbe-mcp` を呼び出す。`app/agent-plugin/` の変更は隔離インスタンスのエージェントに反映されない。
+- **エージェントプラグイン**の実体化、各 CLI への登録、登録用のオンボーディングは隔離インスタンスでは行わない。常用の Orbe が登録したプラグインの hook・MCP が検証ビルドの `orbe-report`・`orbe-request`・`orbe-mcp` を呼び出す。`app/agent-plugin/` の変更は隔離インスタンスのエージェントに反映されない。
 - **ビルドの識別**には `Info.plist` の `OrbeBuildID` を使用する。`build-app.sh` が Git の短縮 SHA を記録し、debug ビルドでは `-debug` を、未コミットの変更がある場合はさらに `+` を続ける（例: `26d69cc61-debug+`）。バージョンと bundle ID は複数のビルドで一致する場合がある。

@@ -62,7 +62,9 @@ extension HostConnectionTests {
         try HostReporter.send(report, to: host.reportSocket)
       } catch let error as CocoaError where user != geteuid() {
         // 許可していない利用者の接続は、報告を書き込む前に閉じられることがある。
-        XCTAssertEqual((error.underlying as? POSIXError)?.code, .EPIPE)
+        let code = (error.underlying as? POSIXError)?.code
+        XCTAssertTrue(
+          code == .EPIPE || code == .ENOTCONN, "接続が閉じられたことを表さない: \(code?.rawValue ?? 0) \(error)")
       }
 
       let suspended = try XCTUnwrap(terminal.suspend(until: .now() + 20))

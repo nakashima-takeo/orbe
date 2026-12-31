@@ -28,6 +28,7 @@ extension L10n {
     .settingsTabTitleFontBreadcrumb: ("‹ タブタイトルのフォント", "‹ Tab Title Font"),
     .settingsAgentIconsBreadcrumb: ("‹ エージェントアイコン", "‹ Agent icons"),
     .settingsSubHintOpen: ("↵/→ 開く   ←/esc 戻る", "↵/→ Open   ←/esc Back"),
+    .settingsSubHintApply: ("↵ 設定   ←/esc 戻る", "↵ Set   ←/esc Back"),
     .settingsGlassDefault: ("Glass（既定）", "Glass (default)"),
     .settingsWorktreeDirBreadcrumb: ("‹ worktree の作成場所", "‹ Worktree Location"),
     .settingsWorktreeDirPlaceholder: (

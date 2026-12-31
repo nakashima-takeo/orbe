@@ -58,7 +58,7 @@ extension SessionControllerRequestTests {
         isChild ? Support.toolLine("Agent", ["cli": "codex", "prompt": script]) : script,
         waitingFor: 2)
       let gate = try XCTUnwrap(hub.inquiries.first(where: \.isPermission)).id
-      let question = try XCTUnwrap(hub.inquiries.first(where: \.isQuestion)).id
+      let question = try XCTUnwrap(hub.inquiries.first { !$0.isPermission }).id
       let row = try XCTUnwrap(rows().first { $0.requestId == question })
       XCTAssertEqual(row.agent, isChild ? "codex" : "claude")
       XCTAssertEqual(row.heading, "どちらの案で進めますか 理由も教えてください")

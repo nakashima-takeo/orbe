@@ -17,6 +17,10 @@ extension ControlWireTests {
       ("get_tab_text", ["tabId": tab]),
       ("read_conversation", ["tabId": 8]),
       ("get_request", ["requestId": "r-1"]),
+      (
+        "await_request_answer",
+        ["requestId": "r-1", "input": ["tool_name": "Bash"], "currentText": ""]
+      ),
       ("send_text", ["tabId": tab, "text": "hello"]),
       ("send_key", ["tabId": tab, "key": "ctrl+c"]),
       ("spawn", ["workspaceId": ws, "cwd": "/tmp/cwd", "command": "zsh -l", "select": false]),
@@ -60,6 +64,8 @@ extension ControlWireTests {
       RequiredParam(method: "get_tab_text", key: "tabId", code: -32004),
       RequiredParam(method: "read_conversation", key: "tabId", code: -32602),
       RequiredParam(method: "get_request", key: "requestId", code: -32602),
+      RequiredParam(method: "await_request_answer", key: "requestId", code: -32602),
+      RequiredParam(method: "await_request_answer", key: "input", code: -32602),
       RequiredParam(method: "send_text", key: "tabId", code: -32004),
       RequiredParam(method: "send_text", key: "text", code: -32602),
       RequiredParam(method: "send_key", key: "tabId", code: -32004),

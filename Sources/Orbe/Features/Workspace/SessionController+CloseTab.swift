@@ -81,6 +81,7 @@ extension SessionController {
   }
 
   private func finishClosing(_ tabs: [WorkspaceTab], selected: WorkspaceTab?) {
+    closeRequests(of: tabs)
     closeTerminals(of: tabs)
     notify(.tabsClosed(tabs))
     for tab in tabs.filter({ $0 !== selected }) + tabs.filter({ $0 === selected }) {
