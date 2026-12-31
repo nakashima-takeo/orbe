@@ -1,8 +1,8 @@
 # Orbe 開発ドキュメント
 
-Orbe は作業場所の準備・エージェントの起動・状態確認をまとめて扱う macOS ネイティブターミナル。この文書は全体構成・設計仕様・開発手順への入口。インストールと基本操作は[リポジトリの README](../README.md)を参照する。
+Orbe は作業場所の準備・エージェントの起動・状態確認をまとめて扱う macOS ネイティブターミナルと、その状態を離れた場所から見て答える iPhone アプリ。この文書は全体構成・設計仕様・開発手順への入口。インストールと基本操作は[リポジトリの README](../README.md)を参照する。
 
-**技術スタック**: Swift 6 ツールチェーン（言語モード 5/6）/ macOS 15.7+ / SwiftPM（Xcode プロジェクトなし）/ AppKit + SwiftUI / ターミナルエンジンは [libghostty](spec/terminal/libghostty.md)（固定 SHA・静的リンク・Metal 描画）。依存とターゲットは [Package.swift](../Package.swift)、CI は [ci.yml](../.github/workflows/ci.yml)を参照する。
+**技術スタック**: Swift 6 ツールチェーン（言語モード 5/6）/ macOS 15.7+ / SwiftPM / AppKit + SwiftUI / ターミナルエンジンは [libghostty](spec/terminal/libghostty.md)（固定 SHA・静的リンク・Metal 描画）。iPhone アプリは iOS 27.0+ / SwiftUI / 専用の Xcode プロジェクト（[ios/](../ios/)）。依存とターゲットは [Package.swift](../Package.swift)、CI は [ci.yml](../.github/workflows/ci.yml) と [ios.yml](../.github/workflows/ios.yml) を参照する。
 
 ## 地図
 
@@ -86,6 +86,10 @@ Orbe は作業場所の準備・エージェントの起動・状態確認をま
 - [git](spec/platform/git.md) — Git 実行層・worktree 作成と削除
 - [github](spec/platform/github.md) — GitHub 読み書き・remote 台帳・PR 解決
 - [update](spec/platform/update.md) — アプリ内アップデート（Sparkle）と更新終了
+
+**ios/ — iPhone アプリ**
+
+- [app](spec/ios/app.md) — 登録した Mac の状態の確認・問い合わせへの答え・指示と会話の開始
 
 ## 用語集
 

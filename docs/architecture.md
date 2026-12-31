@@ -6,7 +6,7 @@ updated: 2026-12-31
 
 # 全体構成
 
-Orbe は GUI 本体・端末ホスト・同起動ヘルパー・CLI 4 種の計 7 実行体（＋ dev 専用 `orbe-sound`）をルートの SwiftPM パッケージ（`Package.swift`）でビルドする（Xcode プロジェクトなし）。
+Orbe は GUI 本体・端末ホスト・同起動ヘルパー・CLI 4 種の計 7 実行体（＋ dev 専用 `orbe-sound`）をルートの SwiftPM パッケージ（`Package.swift`）でビルドする（Xcode プロジェクトなし）。iPhone アプリ（`ios/`）だけは、専用の Xcode プロジェクトでビルドする。
 
 ## 実行体と接続
 
@@ -65,6 +65,7 @@ flowchart LR
 - `Sources/orbe-app` / `orbe-cli` / `orbe-mcp` / `orbe-report` / `orbe-request` / `orbe-terminal-host` / `orbe-terminal-host-launcher` / `orbe-sound`: 実行ターゲット
 - `Packages/OrbeRemoteWire`: 他パッケージ非依存の独立 SwiftPM パッケージ（デバイス側アプリが本体依存を取得せず参照可）。`watch_state` の状態型、`read_conversation` の会話型、[問い合わせ](spec/control/requests.md)の型、登録・認証計算、通知の値と暗号化（macOS 固有 API 非依存・Foundation / CryptoKit）
 - `app/`: バンドル素材（`Info.plist`・既定 conf・テーマ・エージェントプラグイン・zsh shim・補完・整形表示シェル）
+- `ios/`: iPhone アプリ（[ios/app](spec/ios/app.md)）。Mac 版の実行体とつながらず、コードも共有しない。`OrbeMobile/` は値（`Model/`）・画面の状態（`State/`）・見本の Mac（`Sample/`）・部品（`Components/`）・画面（`Screens/`）に分け、テストは `OrbeMobileTests/` と `OrbeMobileUITests/` に置く。`.xcodeproj` はフォルダーと同期する形式で、ファイルの追加・削除では変わらない
 
 ## 環境変数（外部契約）
 

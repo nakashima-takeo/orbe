@@ -1,6 +1,6 @@
 ---
 title: ビルド手順
-description: Orbe.app の生成・開発版入れ替え・チャネル・バージョン pin・lint / format
+description: Orbe.app の生成・開発版入れ替え・チャネル・バージョン pin・iPhone アプリ・lint / format
 updated: 2026-12-31
 ---
 
@@ -64,7 +64,30 @@ API 非安定のため `Package.swift` の `ghosttyRelease`（タグ `ghosttykit
 - **`tree-sitter`（`exact: "0.26.11"`）**: 0.26.12〜0.27.0 は大ファイル（UTF-16 含む）で全体 ERROR 化する退行があり 0.27 以降は上流 `Package.swift` も無い。更新時は 1MB 級 UTF-16 解析・全 query・16 文法一致を確認する。
 - **`exact` 固定文法**: `javascript` / `css` / `python` / `yaml` は後続版の cwd 相対 `fileExists` 分岐でリンク失敗するため、`tree-sitter-swift`（`exact: "0.7.3-with-generated-files"`）は SemVer プレリリース扱いで `from:` が素タグへ落ちるため固定。
 
+## iPhone アプリ
+
+`ios/OrbeMobile.xcodeproj` を、iOS 27 の SDK を含む Xcode 27 でビルドする。シミュレーターで動かすだけなら、署名の設定は要らない。
+
+```bash
+scripts/ios-app.sh run [<画面>]                  # ビルドして開く。画面の名前を省くと、ホームから始まる
+scripts/ios-app.sh build                         # アプリと自動テストのビルドだけ。シミュレーターは起動しない
+scripts/ios-app.sh test                          # 自動テスト（画面を操作するテストを含む）
+scripts/ios-app.sh shots <フォルダー> [<画面>…]  # 見本の画面を撮る。画面の名前を省くと、すべて撮る
+```
+
+- **専用の端末**: シミュレーターの端末は、作業場ごとに `Orbe <作業場のフォルダー名>` を使い、無ければ作る。共有すると、別の作業場のビルドが、確認中のアプリを上書きするため。作業場を消すときは `xcrun simctl delete "Orbe <作業場のフォルダー名>"` で消す。
+- **端末の終了**: `test` と `shots` は、終わると端末を終了する（起動したままだと CPU とメモリを使うため）。`run` は起動したままにし、終了のコマンドを表示する。`run` で確認している間は、同じ端末を使う `test` と `shots` を実行しない。
+- **署名のチーム**: Xcode でプロジェクトを開くと、`project.pbxproj` にチーム ID が書き込まれることがある。コミットに入れない。
+- **検証の分担**: 自動テストと画面の撮影は、CI の `ios-app` が実行する。シミュレーターは負荷が高く、同じ Mac で並行する作業を遅くするため、手元では `test` と `shots` を実行せず、`build` が通ることだけを確かめ、結果は CI のログと artifact で読む。
+- **CI**（[`ios.yml`](../../.github/workflows/ios.yml)）: アプリに関わるファイルを変えた PR と `main` への push で、`build`・`test`・`shots` を実行する。撮った画面を artifact `ios-screenshots` に、テストの結果（キーボードを出した画面の画像を含む）を `ios-test-result` に残す。
+- **CI の Xcode**: `ios.yml` の `DEVELOPER_DIR` で指定し、SDK と同じ版の iOS シミュレーターがランナーに入っているもののうち、最も新しい版を選ぶ。手元の Xcode のほうが新しいときも、CI の版に無い API は使わない。
+
+```bash
+gh run download <実行の ID> --name ios-test-result --dir build/ios/test.xcresult
+xcrun xcresulttool export attachments --path build/ios/test.xcresult --output-path build/ios/attachments
+```
+
 ## lint・format
 
-- lint / format: `mise exec -- swiftlint lint --strict --quiet` / `swift format lint --strict --recursive Sources Packages Tests Package.swift`（整形 `--in-place`）。フックは `lefthook install`。
-- CI（`.github/workflows/ci.yml`）は Linux で lint・format・Python テスト、macOS で build・test を実行。`swift format` 差分時は `mise.toml` の版に合わせる。
+- lint / format: `mise exec -- swiftlint lint --strict --quiet` / `swift format lint --strict --recursive Sources Packages Tests ios Package.swift`（整形 `--in-place`）。フックは `lefthook install`。
+- CI（`.github/workflows/ci.yml`）は Linux で lint・format・Python テスト、macOS で build・test を実行（iPhone アプリの build・test は `ios.yml`）。`swift format` 差分時は `mise.toml` の版に合わせる。
