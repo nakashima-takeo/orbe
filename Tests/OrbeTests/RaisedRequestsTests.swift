@@ -277,6 +277,28 @@ final class RaisedRequestsTests: OrbeTestCase {
     }
   }
 
+  func testANotificationIsAboutTheRequestThatStartedOrEndedLast() {
+    let waits = Self.hook(
+      "waiting", sessionId: "s-2",
+      message: AgentMessage(text: "Claude needs your permission", source: "notification"))
+    let first = Input.raise(.raised(Self.one, sessionId: "s-2", isInTmux: true))
+    let second = Input.raise(.raised(Self.two, sessionId: "s-2", isInTmux: true))
+    let started = play(
+      "確認が終わった直後に、次の確認が始まる",
+      [
+        Step(first, leaves: [Self.one]),
+        Step(Self.hook("working", sessionId: "s-2"), leaves: [], ends: [Self.one: .answered]),
+        Step(second, leaves: [Self.two]), Step(waits, leaves: [Self.two]),
+      ])
+    XCTAssertEqual(started.raisedRequests.awaited(during: started.agentRun)?.id, Self.two)
+    let ended = play(
+      "Mac で許可した確認が残っている",
+      [Step(first, leaves: [Self.one]), Step(second, leaves: [Self.one, Self.two])])
+    ended.endRequest(Self.two, .answered)
+    apply(waits, to: ended, at: Date())
+    XCTAssertNil(ended.raisedRequests.awaited(during: ended.agentRun))
+  }
+
   func testAReportedWaitStaysCoveredAfterItsRequestEnds() throws {
     func waits(_ message: String) -> Input {
       Self.hook(

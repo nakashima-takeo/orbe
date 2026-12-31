@@ -158,9 +158,11 @@ struct RaisedRequests: Equatable {
   }
 
   private func latestRequest(in sessionId: String?, at date: Date) -> String? {
+    let raised = requests.last { $0.report.sessionId == sessionId }
     guard let ended = sessionId.flatMap({ lastEnded[$0] }),
-      date.timeIntervalSince(ended.at) <= AgentRun.crossingWindow
-    else { return requests.last { $0.report.sessionId == sessionId }?.id }
+      date.timeIntervalSince(ended.at) <= AgentRun.crossingWindow,
+      raised.map({ $0.raisedAt <= ended.at }) ?? true
+    else { return raised?.id }
     return ended.id
   }
 
