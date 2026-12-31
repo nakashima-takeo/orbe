@@ -54,7 +54,7 @@ extension L10n {
       "ブランチ・Issue・PR から新しいタブ", "Tab from branch/issue/PR"
     ),
     .helpShortcutNewTab: ("shell のタブ", "New shell tab"),
-    .helpShortcutClosedAgents: ("閉じたエージェント", "Closed agents"),
+    .helpShortcutClosedAgents: ("閉じた会話", "Closed conversations"),
     .helpShortcutRenameTab: ("タブをリネーム", "Rename tab"),
     .helpShortcutNextTab: ("次のタブへ", "Next tab"),
     .helpShortcutPrevTab: ("前のタブへ", "Previous tab"),

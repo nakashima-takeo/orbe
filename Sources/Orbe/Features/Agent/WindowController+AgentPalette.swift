@@ -10,12 +10,7 @@ extension WindowController {
   }
 
   func launchGUIAgent(_ option: AgentLaunchOption) {
-    switch option {
-    case .cli(let agent):
-      session.launchAgent(agent)
-    case .harness:
-      session.launchHarnessTab(workspaceIndex: activeWorkspace, cwd: nil, firstInput: nil)
-    }
+    session.launchConversation(option, workspaceIndex: activeWorkspace)
   }
 
   func showAgentPalette() {

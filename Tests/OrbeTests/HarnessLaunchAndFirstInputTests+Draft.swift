@@ -35,9 +35,8 @@ extension HarnessLaunchAndFirstInputTests {
     let stored = try wc.harnessConversationStore.listConversations()
     XCTAssertFalse(stored.contains { $0.id == conversationId }, "未送信の会話を DB へ保存しない")
     XCTAssertThrowsError(try wc.harnessConversationStore.loadConversation(id: conversationId))
-    XCTAssertFalse(
-      wc.currentClosedAgentItems().contains { $0.anchorKey == "harness:\(conversationId)" },
-      "未送信のタブは閉じた会話一覧（⌘⇧T）に出さない")
+    XCTAssertEqual(
+      wc.session.closedAgentItems(), [], "未送信のタブは閉じた会話一覧（⌘⇧T）に出さない")
   }
 
   func testFirstSubmitShowsConnectingStreamThenGoesLive() throws {

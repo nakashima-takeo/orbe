@@ -6,19 +6,24 @@ import SwiftUI
 
   let render = PaletteModel()
 
-  private(set) var items: [ClosedAgentItem] = []
+  private(set) var rows: [ClosedAgentRow] = []
+  private var items: [ClosedAgentItem]?
   private let localization: LocalizationStore
 
   init(localization: LocalizationStore = LocalizationStore(language: .systemDefault)) {
     self.localization = localization
     render.surface = .popup
     render.scrimStrength = .normal
-    render.breadcrumb = "closed agents"
+    render.fieldVisible = true
+    render.placeholder = localization.string(.closedAgentsPlaceholder)
     render.hintKeys = [
       PaletteModel.HintKey(key: "↵", label: localization.string(.closedAgentsHintRestore)),
       PaletteModel.HintKey(key: "↑↓", label: localization.string(.closedAgentsHintSelect)),
       PaletteModel.HintKey(key: "esc", label: localization.string(.closedAgentsHintClose)),
     ]
+    render.sidePane = { [weak self] selected in
+      AnyView(ClosedAgentDetailView(item: self?.row(at: selected)?.item, match: self?.match))
+    }
     render.onScrimTap = { [weak self] in self?.onDismiss?() }
     render.onTapRow = { [weak self] i in
       self?.render.selected = i
@@ -30,37 +35,58 @@ import SwiftUI
     render.onJumpBottom = { [weak self] in self?.render.jump(1) }
     render.onActivate = { [weak self] in self?.activate() }
     render.onEscape = { [weak self] in self?.onDismiss?() }
-    rebuild()
+    render.onQueryChange = { [weak self] in self?.queryChanged() }
   }
 
   func focus() { render.focus() }
 
-  func setItems(_ items: [ClosedAgentItem]) {
-    let anchor =
-      self.items.indices.contains(render.selected)
-      ? self.items[render.selected].anchorKey : nil
+  func setItems(_ items: [ClosedAgentItem]?) {
+    guard items != self.items else { return }
+    let anchor = row(at: render.selected)?.item.anchorKey
     self.items = items
     rebuild()
-    if let anchor, let i = items.firstIndex(where: { $0.anchorKey == anchor }) {
+    if let i = rows.firstIndex(where: { $0.item.anchorKey == anchor }) {
       render.restoreSelection(i)
-      return
+    } else {
+      render.clampSelection()
     }
-    render.clampSelection()
   }
 
   func activate() {
-    guard items.indices.contains(render.selected) else { return }
-    onRestore?(items[render.selected])
+    guard let row = row(at: render.selected) else { return }
+    onRestore?(row.item)
+  }
+
+  private var match: ClosedAgentMatch? { ClosedAgentMatch(render.query) }
+
+  private func row(at index: Int) -> ClosedAgentRow? {
+    rows.indices.contains(index) ? rows[index] : nil
+  }
+
+  private func queryChanged() {
+    rebuild()
+    render.selected = 0
+    render.requestScrollEdge(.top)
   }
 
   private func rebuild() {
-    render.rows =
-      items.isEmpty
-      ? [PaletteModel.RowItem(label: localization.string(.closedAgentsEmpty), enabled: false)]
-      : items.map { item in
+    guard let items else {
+      rows = []
+      render.rows = []
+      return
+    }
+    let match = match
+    rows = ClosedAgentRow.rows(items, matching: match)
+    if rows.isEmpty {
+      let note = localization.string(items.isEmpty ? .closedAgentsEmpty : .closedAgentsNoMatch)
+      render.rows = [PaletteModel.RowItem(label: note, enabled: false)]
+    } else {
+      render.rows = rows.map { row in
         PaletteModel.RowItem(
-          label: item.title ?? TabTitle.fallback,
-          customContent: AnyView(ClosedAgentRowView(item: item)))
+          label: row.item.heading,
+          customContent: AnyView(ClosedAgentRowView(row: row, match: match)),
+          stableId: row.item.anchorKey)
       }
+    }
   }
 }

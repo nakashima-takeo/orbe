@@ -171,7 +171,7 @@ extension HarnessRuntimeAndTerminationTests {
   private func assertSessionRestorationsBlocked(in wc: WindowController) throws {
     wc.showClosedAgentsPalette()
     let closedPalette = try XCTUnwrap(wc.model.closedAgentsPalette)
-    XCTAssertEqual(closedPalette.items.map(\.anchorKey), ["terminal:term-guard-1"])
+    XCTAssertEqual(closedPalette.rows.map(\.item.anchorKey), ["terminal:term-guard-1"])
     closedPalette.activate()
     XCTAssertEqual(wc.presentedOverlay, .none)
     XCTAssertTrue(wc.workspaces[0].tabs.isEmpty, "ClosedAgents の .terminal 復元を遮断")

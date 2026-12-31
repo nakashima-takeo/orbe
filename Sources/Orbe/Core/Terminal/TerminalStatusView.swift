@@ -33,6 +33,10 @@ struct TerminalStatusNotice: Equatable {
   var details: [Detail] = []
   var recovery: Recovery?
   let takesKeys: Bool
+
+  func text(_ localization: LocalizationStore) -> String {
+    ([.key(title)] + details).map { $0.text(localization) }.joined(separator: "\n")
+  }
 }
 
 extension TerminalStatusNotice {

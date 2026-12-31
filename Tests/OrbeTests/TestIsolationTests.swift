@@ -269,18 +269,16 @@ final class TestIsolationTests: OrbeTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: ghosttyUser.path), "user 層は不在＝読まれない")
   }
 
-  func testSessionTitleRootsPointIntoCaseDirWithoutCreatingIt() throws {
-    let dir = TestScratch.caseDir
-    let sessionTitleRoots = try XCTUnwrap(AgentSessionTitleReader.rootsOverride)
-    let sessionTitlesDir = dir.appendingPathComponent("agent-session-titles")
+  func testAgentRecordRootsPointIntoCaseDirWithoutCreatingIt() throws {
+    let roots = try XCTUnwrap(AgentRecordRoots.override)
+    let recordsDir = TestScratch.caseDir.appendingPathComponent("agent-records")
     for url in [
-      sessionTitleRoots.claudeProjectsDir, sessionTitleRoots.codexSessionIndexURL,
-      sessionTitleRoots.agyAnnotationsDir,
+      roots.claudeProjectsDir, roots.claudeHistoryURL, roots.codexSessionIndexURL,
+      roots.codexHistoryURL, roots.codexConfigURL, roots.agyAnnotationsDir, roots.agyBrainDir,
     ] {
-      XCTAssertEqual(url.deletingLastPathComponent().path, sessionTitlesDir.path)
-      XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "未作成 URL で隔離する")
+      XCTAssertTrue(url.path.hasPrefix(recordsDir.path + "/"))
     }
-    XCTAssertFalse(FileManager.default.fileExists(atPath: sessionTitlesDir.path))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: recordsDir.path), "未作成 URL で隔離する")
   }
 
   func testBeginCaseResetsPreferencesAndUpdateBackendToFreshIsolatedDefaults() throws {

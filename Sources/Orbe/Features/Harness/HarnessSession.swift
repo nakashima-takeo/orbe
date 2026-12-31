@@ -20,7 +20,7 @@ struct HarnessInboxItem: Equatable, Sendable {
   var recoveredConnectionToken: UInt64?
   var sendNow = SendNow.none
 
-  var isSendNowTarget: Bool { delivery.isUserInput && sendNow == .none }
+  var isSendNowTarget: Bool { delivery.kind.isUserInput && sendNow == .none }
 }
 
 @MainActor
