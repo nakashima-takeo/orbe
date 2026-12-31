@@ -152,6 +152,7 @@ final class RemoteConnectionTests: OrbeTestCase {
     addTeardownBlock { wire.teardown() }
     for method in [
       "register", "hello", "authenticate", "unregister", "list_start_options", "start_conversation",
+      "mark_read", "send_instruction",
     ] {
       let error = wire.request(id: 1, method: method)?["error"] as? [String: Any]
       XCTAssertEqual(error?["code"] as? Int, -32601, method)

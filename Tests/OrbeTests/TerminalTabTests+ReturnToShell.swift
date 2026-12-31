@@ -17,18 +17,15 @@ extension TerminalTabTests {
   }
 
   func testAnAgentThatReturnedToTheShellTakesNoInstructionUntilItReportsAgain() {
-    let returning: [(String, Input)] = [
-      ("hook の報告", Self.hook("idle")), ("端末への通知", Self.terminal(.idle)),
-      ("別の CLI の報告", Self.hook("idle", agent: "codex")),
-      ("別の CLI の通知", Self.terminal(.idle, app: "codex")),
-    ]
-    for (name, report) in returning {
+    for (name, report, since) in [
+      ("hook の報告", Self.hook("idle"), 1.0), ("端末への通知", Self.terminal(.idle), 1.0),
+      ("別の CLI の報告", Self.hook("idle", agent: "codex"), 1.0),
+      ("別の CLI の通知", Self.terminal(.idle, app: "codex"), 4.0),
+    ] {
       let tab = tabReturnedToShell(at: 3)
       XCTAssertFalse(tab.acceptsInstruction, name)
       XCTAssertEqual(tab.terminalBody?.instructionRefusal, .returnedToShell, name)
-      play(
-        name, on: tab,
-        [Step(input: report, at: 4, state: "idle", since: name == "別の CLI の通知" ? 4 : 1)])
+      play(name, on: tab, [Step(input: report, at: 4, state: "idle", since: since)])
       XCTAssertTrue(tab.acceptsInstruction, name)
     }
   }
