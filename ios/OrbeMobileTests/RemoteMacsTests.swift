@@ -135,7 +135,7 @@ import Testing
   }
 
   @Test(
-    "背面に回ると、送信中のものの結果を待ってから切り、待つ間に前面へ戻っていれば切らない", arguments: [false, true])
+    "バックグラウンドに回ると、送信中のものの結果を待ってから接続を切り、待つ間にフォアグラウンドへ戻っていれば切らない", arguments: [false, true])
   func suspendsAfterSending(returns: Bool) async throws {
     let link = FakeLink(mac, tabs: [.row("idle")])
     link.replies = [.success(SendInstructionReply(outcome: .sent))]
@@ -157,7 +157,7 @@ import Testing
     #expect(link.isActive)
   }
 
-  @Test("背面で待てる時間のうちに結果が出ない指示と会話の開始は取り消し、答えだけを持ち越す")
+  @Test("バックグラウンドで待てる時間のうちに結果が出ない指示と会話の開始は取り消し、答えだけを持ち越す")
   func cancelsInstructionsInBackground() async throws {
     let link = FakeLink(mac, tabs: [.row("idle")], requests: [.permission("a")])
     link.isSilent = true
@@ -242,7 +242,7 @@ import Testing
     await #expect(throws: Failure.unconfirmed) { try await start(.unknown) }
   }
 
-  @Test("登録し直すと、同じ鍵のまま前の接続を閉じて置き換え、待っていた指示は送り直さずに会話の確認を求める")
+  @Test("登録し直すと、同じ鍵のまま前の接続を閉じて置き換え、応答を待っていた指示は送り直さずに会話の確認を求める")
   func replacesRegistration() async throws {
     let old = FakeLink(mac, tabs: [.row("idle")])
     old.isSilent = true
