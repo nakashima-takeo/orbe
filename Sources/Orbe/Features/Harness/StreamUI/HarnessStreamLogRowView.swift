@@ -222,10 +222,10 @@ struct HarnessStreamLogBodyView: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Theme.Space.note) {
-      ForEach(Array(content.ids.enumerated()), id: \.element) { index, id in
-        blockView(content.blocks[index])
+      ForEach(Array(zip(content.ids, content.blocks.enumerated())), id: \.0) { id, block in
+        blockView(block.element)
           .harnessLogFocusPart(.body(id))
-          .harnessSearchPart(.body(index))
+          .harnessSearchPart(.body(block.offset))
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)

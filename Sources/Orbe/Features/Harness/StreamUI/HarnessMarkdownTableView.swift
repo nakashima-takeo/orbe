@@ -227,6 +227,8 @@ struct HarnessMarkdownTableView: View {
   var body: some View {
     let shape = RoundedRectangle(cornerRadius: Theme.Layout.harnessMdTableRadius)
     let targetCaretCell = caretCell
+    let rows = Array(table.rows.enumerated())
+    let headers = zip(table.headers, table.alignments)
     ScrollView(.horizontal) {
       HarnessMarkdownTableLayout(
         columnCount: table.columnCount,
@@ -235,26 +237,27 @@ struct HarnessMarkdownTableView: View {
         textMetrics: textMetrics
       ) {
         headerRowBackground
-        ForEach(table.rows.indices, id: \.self) { rowIndex in
+        ForEach(rows, id: \.offset) { rowIndex, _ in
           HarnessTableRowBackgroundView(
             rowIndex: rowIndex,
             isLastRow: rowIndex == table.rows.count - 1,
             hoverState: hoverState
           )
         }
-        ForEach(0..<table.columnCount, id: \.self) { col in
+        ForEach(Array(headers.enumerated()), id: \.offset) { col, header in
           headerCellView(
-            runs: table.headers[col],
-            alignment: table.alignments[col],
+            runs: header.0,
+            alignment: header.1,
             caret: targetCaretCell?.row == 0 && targetCaretCell?.col == col ? caret : nil
           )
           .harnessSearchPart(.cell(row: 0, column: col))
         }
-        ForEach(table.rows.indices, id: \.self) { rowIndex in
-          ForEach(0..<table.columnCount, id: \.self) { col in
+        ForEach(rows, id: \.offset) { rowIndex, row in
+          let cells = zip(row, table.alignments)
+          ForEach(Array(cells.enumerated()), id: \.offset) { col, cell in
             bodyCellView(
-              runs: table.rows[rowIndex][col],
-              alignment: table.alignments[col],
+              runs: cell.0,
+              alignment: cell.1,
               rowIndex: rowIndex,
               columnIndex: col,
               caret: targetCaretCell?.row == rowIndex + 1 && targetCaretCell?.col == col

@@ -13,6 +13,9 @@ protocol ControlTarget: ControlHarnessTarget, ControlHarnessPluginTarget {
   func controlAwaitRequestAnswer(_ request: ClaudeRequest, id: String) async
     -> WaitingRequestHook.Outcome
   func controlEndRequest(id: String)
+  func controlShowRequest(id: String)
+  // 画面に出ていない確認があり、読み取りも入力もまだできないとき、エラーを返す。
+  func controlShowRequests(in tab: WorkspaceTab) -> ControlError?
   func controlResolveTab(_ id: Int) -> WorkspaceTab?
   func controlReadConversation(tabId: Int) -> Result<RemoteConversation, ControlError>
   func controlSpawn(

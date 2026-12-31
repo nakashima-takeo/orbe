@@ -21,7 +21,7 @@ extension SessionController {
     else { return }
     var kept = KeptTab(
       tabId: tab.id, workspaceId: workspaces[index].id, cwd: tab.cwd,
-      openedByJob: tab.isJobTab ? true : nil, run: body.agentRun, requests: body.raisedRequests)
+      openedByJob: tab.isJobTab ? true : nil, run: body.agent.run, requests: body.agent.raised)
     if case .live(let session, let report) = body.agentSlot {
       (kept.agent, kept.report) = (session, report)
     }

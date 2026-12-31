@@ -17,8 +17,8 @@ final class ClaudeRequestDeliveryTests: OrbeTestCase {
   private(set) var phone: WireClient!
   private(set) var receiver: RemoteStateReceiver!
   private var wire: ControlWire!
-  private var tabTerminals = TabTerminalsFake()
-  private var hooks: [WireClient] = []
+  private(set) var tabTerminals = TabTerminalsFake()
+  private var clients: [WireClient] = []
 
   override func setUpWithError() throws {
     try super.setUpWithError()
@@ -49,6 +49,7 @@ final class ClaudeRequestDeliveryTests: OrbeTestCase {
     tabTerminals = TabTerminalsFake()
     tabTerminals.isListing = running != nil
     session = SessionController(terminals: tabTerminals, clock: clock.makeTimers().clock)
+    session.connect(mac.access)
     session.start()
     wire = ControlWire(target: nil)
     ControlServer.shared.target = session
@@ -59,8 +60,8 @@ final class ClaudeRequestDeliveryTests: OrbeTestCase {
   private func closeOrbe() {
     receiver?.close()
     wire?.teardown()
-    hooks.forEach { $0.teardown() }
-    hooks = []
+    clients.forEach { $0.teardown() }
+    clients = []
     if let session {
       pumpMain(until: { session.requestHooks.isEmpty }, "つながっているフックが残る")
       nextTurn()
@@ -99,13 +100,18 @@ final class ClaudeRequestDeliveryTests: OrbeTestCase {
   func connect(
     _ id: String, _ toolName: String = "Bash", _ toolInput: [String: Any] = ["command": "ls"]
   ) -> WireClient {
-    let hook = ControlWire(sharingServerWith: wire)
-    hooks.append(hook)
+    let hook = connectToTheControlSocket()
     let input: [String: Any] = ["tool_name": toolName, "tool_input": toolInput]
     let params: [String: Any] = ["requestId": id, "input": input]
     hook.send(
       ["jsonrpc": "2.0", "id": 1, "method": "await_request_answer", "params": params])
     return hook
+  }
+
+  func connectToTheControlSocket() -> WireClient {
+    let client = ControlWire(sharingServerWith: wire)
+    clients.append(client)
+    return client
   }
 
   func waitUntilAnswerable(_ id: String, file: StaticString = #filePath, line: UInt = #line) {

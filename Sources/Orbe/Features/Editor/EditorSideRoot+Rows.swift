@@ -266,6 +266,7 @@ struct TreeGuides: View {
   let ink: EditorInk
 
   var body: some View {
+    // swiftlint:disable:next foreach_index_iteration
     ForEach(0..<depth, id: \.self) { _ in
       Rectangle()
         .fill(accent ? Color.theme.accentPrimary : ink.hairline(Theme.Opacity.editorTreeGuide))

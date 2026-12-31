@@ -121,12 +121,13 @@ struct ClosedAgentDetailView: View {
   }
 
   private var omission: some View {
-    VStack(spacing: Theme.Space.tick) {
-      ForEach(0..<3, id: \.self) { _ in
-        Circle()
-          .fill(Color(nsColor: Theme.Color.closedAgentsDots))
-          .frame(width: Theme.Layout.closedAgentsDot, height: Theme.Layout.closedAgentsDot)
-      }
+    let dot = Circle()
+      .fill(Color(nsColor: Theme.Color.closedAgentsDots))
+      .frame(width: Theme.Layout.closedAgentsDot, height: Theme.Layout.closedAgentsDot)
+    return VStack(spacing: Theme.Space.tick) {
+      dot
+      dot
+      dot
     }
     .frame(maxWidth: .infinity)
     .padding(.vertical, Theme.Space.tick)

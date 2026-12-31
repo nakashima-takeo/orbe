@@ -14,7 +14,7 @@ else { exit(0) }
 let parentWatch = exitWithParent()
 
 guard let input = parseHookJSON(FileHandle.standardInput.readDataToEndOfFile()),
-  !isSubagentReport(input), let request = raisedRequest(from: input, env: env),
+  let request = raisedRequest(from: input, env: env),
   let message = awaitMessage(for: request.id, input: input)
 else { exit(0) }
 
@@ -28,7 +28,7 @@ DispatchQueue.global(qos: .userInteractive).async(group: submission) {
 }
 _ = submission.wait(timeout: .now() + ReportSubmission.acceptanceLimit)
 
-if let output = awaitAnswer(to: message) {
+if let output = awaitAnswer(to: message, reconnects: !request.isSubagent) {
   try? FileHandle.standardOutput.write(contentsOf: Data(output.utf8))
 }
 _exit(0)
