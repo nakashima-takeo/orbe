@@ -48,8 +48,11 @@ import Observation
       guard let owner = contents.requests.first(where: { $0.id == request.id })?.owner
       else { return }
       contents.requests.removeAll { $0.id == request.id || (isInterrupt && $0.owner == owner) }
-      guard case .tab(let id) = owner, !contents.requests.contains(where: { $0.owner == owner })
-      else { return }
+      guard case .tab(let id) = owner else { return }
+      if case .choice(_, let text?) = answer {
+        tabContents[TabRef(mac: request.mac, id: id)] = .conversation(Conversation(prompt: text))
+      }
+      guard !contents.requests.contains(where: { $0.owner == owner }) else { return }
       setState(isInterrupt ? .idle : .working, of: id, in: &contents)
     }
   }

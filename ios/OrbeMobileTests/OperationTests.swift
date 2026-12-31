@@ -139,6 +139,14 @@ import Testing
     #expect(state.agents.working.map(\.subject).contains(subject))
   }
 
+  @Test("計画の修正を依頼すると、送った文が、その会話の直前の指示になる") func revisionBecomesPrompt() throws {
+    let state = makeState(including: .plan)
+    let subject = Subject.tab(SampleData.reconnectTab)
+    #expect(try choose("修正を依頼", for: subject, in: state, text: "間隔は 5 秒から"))
+    let body = try detail(subject, in: state).body
+    #expect(body == .content(.conversation(Conversation(prompt: "間隔は 5 秒から")), .working))
+  }
+
   @Test("1 つのタブで 2 件待っているとき、行からはその問い合わせが、タブからは古いほうが開く")
   func rowOpensItsOwnRequest() throws {
     let state = makeState(including: .secondRequest)
