@@ -83,7 +83,7 @@ struct HarnessHandoffContext {
       switch entry {
       case .agentStarted(let info):
         anchors[info.child] = index
-      case .agentResumed(let child, _, _):
+      case .agentResumed(let child, _, _, _):
         anchors[child] = index
       case .delivered(let items):
         for item in items where isChildReport(item.kind) || item.kind == .childQuestion {

@@ -215,7 +215,7 @@ final class HarnessSession {
     if waits.contains(.parent) { return .waitingParent }
     if !waits.isEmpty { return .waitingChild }
 
-    switch transcript.lastBoundary() {
+    switch transcript.committed.lastBoundary {
     case .outcome(.failed):
       return .failed
     case .cancelled, .outcome(.cancelled):

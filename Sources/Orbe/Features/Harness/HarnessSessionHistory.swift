@@ -1,0 +1,74 @@
+import Foundation
+
+struct HarnessSessionHistory: Equatable, Sendable {
+  let id: String
+  let seq: Int
+  let parentId: String?
+  var kind: HarnessAgentKind
+  var model: String?
+  let agentIdentity: HarnessAgentIdentity?
+  let canSpawnChild: Bool
+  let isResumable: Bool
+  var entries: [HarnessEntry]
+  var inbox: [HarnessDelivery] = []
+}
+
+extension HarnessSession {
+  var history: HarnessSessionHistory {
+    HarnessSessionHistory(
+      id: id, seq: seq, parentId: parentId, kind: kind, model: currentModel,
+      agentIdentity: agentIdentity, canSpawnChild: canSpawnChildByDepth,
+      isResumable: !isInitialConnectFailure && agentSessionId?.isEmpty == false,
+      entries: transcript.committed, inbox: inbox.map(\.delivery))
+  }
+}
+
+enum HarnessContextEnd: Equatable, Sendable {
+  case position(HarnessContextPosition)
+  case empty
+  case unknown
+}
+
+extension BidirectionalCollection where Element == HarnessEntry {
+  var contextEnd: HarnessContextEnd {
+    for entry in reversed() {
+      switch entry {
+      case .contextPosition(let position), .rewound(let position): return .position(position)
+      case .parentHandoff: return .empty
+      default: if entry.isAgentOutput { return .unknown }
+      }
+    }
+    return .empty
+  }
+
+  func opening(ofSaved sessionId: String, kind: HarnessAgentKind) -> HarnessSessionOpening {
+    for entry in reversed() {
+      switch entry {
+      case .delivered, .parentHandoff:
+        return .resume(sessionId: sessionId)
+      case .rewound(let position):
+        return .fork(position)
+      case .contextPosition(let position):
+        return position.kind == kind && position.sessionId == sessionId
+          ? .resume(sessionId: sessionId) : .fork(position)
+      default:
+        continue
+      }
+    }
+    return .resume(sessionId: sessionId)
+  }
+}
+
+extension HarnessEntry {
+  fileprivate var isAgentOutput: Bool {
+    switch self {
+    case .message, .thought, .tool, .toolContent, .skillAccepted, .agentStarted, .agentResumed,
+      .askParentAccepted, .askUserAccepted, .toolRejected, .autoApproved:
+      true
+    case .connected, .released, .delivered, .undelivered, .userAnswered, .groupHeld,
+      .groupDelivered, .model, .approvalPolicy, .parentHandoff, .fallbackExhausted, .deadlock,
+      .outcome, .cancelled, .contextPosition, .rewound:
+      false
+    }
+  }
+}

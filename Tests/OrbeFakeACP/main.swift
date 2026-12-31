@@ -84,10 +84,12 @@ final class FakeACPServer {
       clientDeclaresModelEfforts = Self.declaresModelEfforts(params)
       guard let id, !config.noConnect else { return }
       sendResult(id: id, result: buildInitializeResult())
-    case "session/new", "session/resume":
+    case "session/new", "session/resume", "session/fork":
       guard let id else { return }
-      handleSessionOpen(
-        id: id, method: method, params: params, resumed: method == "session/resume")
+      afterGate(method == "session/resume" ? nil : config.newSessionGatePath) {
+        self.handleSessionOpen(
+          id: id, method: method, params: params, resumed: method == "session/resume")
+      }
     case "session/options":
       guard let id else { return }
       handleSessionOptions(id: id, params: params)
@@ -173,6 +175,10 @@ final class FakeACPServer {
     if let path = config.dumpSessionPath {
       writeJSONFile(path: path, object: ["method": method, "params": params])
     }
+    if method == "session/fork", config.rejectsFork {
+      sendError(id: id, code: -32602, message: "fork rejected")
+      return
+    }
     let sessionId: String
     if resumed {
       guard let requested = params["sessionId"] as? String, !requested.isEmpty else {
@@ -216,6 +222,7 @@ final class FakeACPServer {
     Thread.detachNewThread {
       switch answerPrompt(server: self, session: session, text: text) {
       case .stop(let stopReason):
+        self.sendTurnEndPosition(sessionId: session.id)
         self.sendResult(id: id, result: ["stopReason": stopReason])
       case .error(let code, let message, let data):
         var error: [String: Any] = ["code": code, "message": message]

@@ -137,7 +137,7 @@ enum HarnessStreamEntryMapper {
     case .agentStarted(let info):
       let cursor = EntryCursor(id: baseId, index: index, scan: scan)
       return .workStep(agentStartedStep(info: info, cursor: cursor, context: context))
-    case .agentResumed(let child, let kind, let group):
+    case .agentResumed(let child, let kind, let group, _):
       let cursor = EntryCursor(id: baseId, index: index, scan: scan)
       return .workStep(
         agentResumedStep(
@@ -160,7 +160,7 @@ enum HarnessStreamEntryMapper {
       return .transparent
     case .undelivered(let items) where items.isEmpty:
       return .transparent
-    case .released:
+    case .released, .contextPosition, .rewound:
       return .transparent
     case .delivered(let items):
       guard !items.isEmpty else { return .transparent }
@@ -223,7 +223,7 @@ enum HarnessStreamEntryMapper {
       return [.log(mapUndelivered(id: id, items: items))]
     case .delivered, .thought, .message, .tool, .toolContent, .skillAccepted, .autoApproved,
       .agentStarted, .agentResumed, .askParentAccepted, .askUserAccepted, .userAnswered,
-      .groupHeld, .groupDelivered, .outcome, .released:
+      .groupHeld, .groupDelivered, .outcome, .released, .contextPosition, .rewound:
       return []
     }
   }

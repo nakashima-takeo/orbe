@@ -73,10 +73,13 @@ private func promptErrorCommand(
 }
 
 func emitChunk(server: FakeACPServer, sessionId: String, kind: String, text: String) {
-  server.sendUpdate(
-    sessionId: sessionId,
-    update: ["sessionUpdate": kind, "content": ["type": "text", "text": text]]
-  )
+  var update: [String: Any] = [
+    "sessionUpdate": kind, "content": ["type": "text", "text": text],
+  ]
+  if server.config.sendsContextPositions, server.config.cliStyle == .agy {
+    update["messageId"] = UUID().uuidString
+  }
+  server.sendUpdate(sessionId: sessionId, update: update)
 }
 
 private func handleRan(server: FakeACPServer, sessionId: String, title: String) {

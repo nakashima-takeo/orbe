@@ -251,17 +251,6 @@ final class HarnessTranscript {
     toolEpoch -= 1
   }
 
-  func lastBoundary() -> HarnessBoundary? {
-    for entry in committed.reversed() {
-      switch entry {
-      case .outcome(let outcome): return .outcome(outcome)
-      case .cancelled(let cause, let waits): return .cancelled(cause: cause, waits: waits)
-      default: continue
-      }
-    }
-    return nil
-  }
-
   func endsInsideTurn() -> Bool {
     for entry in committed.reversed() {
       switch entry {
@@ -282,23 +271,6 @@ final class HarnessTranscript {
       }
     }
     return false
-  }
-
-  func undeliveredForNextTurn() -> [HarnessDelivery] {
-    let entries = committed.reversed().prefix { entry in
-      guard case .delivered(let items) = entry else { return true }
-      return items.count == 1 && items[0].isCLICommandInput
-    }
-    let undelivered = entries.lazy.compactMap { entry -> [HarnessDelivery]? in
-      if case .undelivered(let items) = entry { items } else { nil }
-    }.first
-    let cancelCause = entries.lazy.compactMap { entry -> HarnessCancelCause? in
-      switch entry {
-      case .cancelled(let cause, _), .outcome(.cancelled(let cause)): cause
-      default: nil
-      }
-    }.first
-    return (undelivered ?? []) + (cancelCause.map { [HarnessMessages.notice(cause: $0)] } ?? [])
   }
 
   func appendEntry(_ entry: HarnessEntry, into effect: inout Effect) {
@@ -343,5 +315,41 @@ extension HarnessTranscript {
     var appended: [HarnessEntry] = []
     var pendingChanged = false
     var completedTools: [CompletedTool] = []
+  }
+}
+
+extension [HarnessEntry] {
+  var lastBoundary: HarnessBoundary? {
+    for entry in reversed() {
+      switch entry {
+      case .outcome(let outcome): return .outcome(outcome)
+      case .cancelled(let cause, let waits): return .cancelled(cause: cause, waits: waits)
+      default: continue
+      }
+    }
+    return nil
+  }
+
+  var lastUndelivered: [HarnessDelivery] {
+    entriesSinceLastTurnInput.lazy.compactMap { entry -> [HarnessDelivery]? in
+      if case .undelivered(let items) = entry { items } else { nil }
+    }.first ?? []
+  }
+
+  var undeliveredForNextTurn: [HarnessDelivery] {
+    let cancelCause = entriesSinceLastTurnInput.lazy.compactMap { entry -> HarnessCancelCause? in
+      switch entry {
+      case .cancelled(let cause, _), .outcome(.cancelled(let cause)): cause
+      default: nil
+      }
+    }.first
+    return lastUndelivered + (cancelCause.map { [HarnessMessages.notice(cause: $0)] } ?? [])
+  }
+
+  private var entriesSinceLastTurnInput: some Sequence<HarnessEntry> {
+    reversed().prefix { entry in
+      guard case .delivered(let items) = entry else { return true }
+      return items.count == 1 && items[0].isCLICommandInput
+    }
   }
 }

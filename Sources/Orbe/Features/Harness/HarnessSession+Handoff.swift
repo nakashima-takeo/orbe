@@ -122,7 +122,7 @@ extension HarnessSession {
       effortRule: effortRule(.newSession(nil)),
       preferredApprovalModes: targetKind.preferredACPModes(for: approvalPolicy),
       fallbackApprovalModes: [],
-      resumeSessionId: nil,
+      opening: .new,
       deliveryQueue: .main,
       timing: host.processTiming,
       processRecorder: host.processRecorder

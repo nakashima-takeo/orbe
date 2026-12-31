@@ -160,7 +160,7 @@ extension HarnessSession {
     case .done:
       return .completed
     case .idle:
-      if case .outcome(.completed) = transcript.lastBoundary() {
+      if case .outcome(.completed) = transcript.committed.lastBoundary {
         return .completed
       }
       return .idle

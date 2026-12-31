@@ -9,6 +9,8 @@ enum HarnessDeliveryKind: String, Codable, Equatable, Sendable {
   case fromParent
   case userAnswer
   case notice
+
+  var isUserUtterance: Bool { self == .human || self == .skill }
 }
 
 struct HarnessDelivery: Codable, Equatable, Sendable {
@@ -25,17 +27,20 @@ struct HarnessDeliveredItem: Codable, Equatable, Sendable {
   let kind: HarnessDeliveryKind
   let summary: String
   let shown: String
+  let text: String?
 
-  init(kind: HarnessDeliveryKind, summary: String, shown: String) {
+  init(kind: HarnessDeliveryKind, summary: String, shown: String, text: String? = nil) {
     self.kind = kind
     self.summary = summary
     self.shown = shown
+    self.text = text
   }
 
   init(from delivery: HarnessDelivery) {
     self.kind = delivery.kind
     self.summary = delivery.summary
     self.shown = delivery.shown
+    self.text = delivery.kind.isUserUtterance ? nil : delivery.text
   }
 }
 
@@ -279,7 +284,8 @@ enum HarnessEntry: Equatable, Sendable {
   case undelivered(items: [HarnessDelivery])
   case skillAccepted(skill: String, args: String?)
   case agentStarted(HarnessAgentStartedEntry)
-  case agentResumed(child: String, childKind: HarnessAgentKind, group: String?)
+  case agentResumed(
+    child: String, childKind: HarnessAgentKind, group: String?, childEntryCount: Int? = nil)
   case askParentAccepted(question: String)
   case askUserAccepted(question: String, questions: [HarnessUserQuestion])
   case userAnswered(question: String, answers: [String])
@@ -294,6 +300,8 @@ enum HarnessEntry: Equatable, Sendable {
   case deadlock(waitingChildren: [String])
   case outcome(HarnessTurnOutcome)
   case cancelled(cause: HarnessCancelCause, waits: [HarnessWait])
+  case contextPosition(HarnessContextPosition)
+  case rewound(HarnessContextPosition)
 
   var entryType: String {
     switch self {
@@ -322,12 +330,15 @@ enum HarnessEntry: Equatable, Sendable {
     case .deadlock: "deadlock"
     case .outcome: "outcome"
     case .cancelled: "cancelled"
+    case .contextPosition: "context-position"
+    case .rewound: "rewound"
     }
   }
 
   var flushesActiveSpeech: Bool {
     switch self {
-    case .toolContent, .autoApproved, .approvalPolicy, .userAnswered, .groupHeld, .groupDelivered:
+    case .toolContent, .autoApproved, .approvalPolicy, .userAnswered, .groupHeld, .groupDelivered,
+      .contextPosition, .rewound:
       false
     case .model(let entry):
       switch entry.result {

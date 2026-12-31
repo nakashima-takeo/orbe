@@ -95,7 +95,7 @@ extension HarnessEngineTests {
     )
     XCTAssertFalse(
       afterResumeEntries.contains {
-        if case .agentResumed(child: "s2", _, _) = $0 { true } else { false }
+        if case .agentResumed(child: "s2", _, _, _) = $0 { true } else { false }
       },
       "すり替え resume が受理されない（対: testDelegationGrandchildAutoSleepResumeAndAssignmentInheritance）"
     )
