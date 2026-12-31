@@ -58,14 +58,13 @@ final class SessionControllerLastExchangeTests: OrbeTestCase {
   }
 
   func hook(
-    _ agent: String, _ state: String, _ sessionId: String?, message: AgentMessage? = nil,
-    turn: String? = nil, prompt: String? = nil, response: String? = nil,
-    questions: [AgentHookReport.Question]? = nil
+    _ agent: String, _ state: String, _ sessionId: String?, turn: String? = nil,
+    prompt: String? = nil, response: String? = nil
   ) -> TerminalReport {
     .hook(
       AgentHookReport(
-        agent: agent, state: state, sessionId: sessionId, message: message, turnId: turn,
-        prompt: prompt, response: response, questions: questions
+        agent: agent, state: state, sessionId: sessionId, turnId: turn, prompt: prompt,
+        response: response
       ).bytes)
   }
 
@@ -216,42 +215,6 @@ final class SessionControllerLastExchangeTests: OrbeTestCase {
     try deliver([notice("claude-code", .done)], to: 1)
 
     XCTAssertEqual(try read(1), ["prompt": passage("b"), "response": response("r")])
-  }
-
-  func testTheQuestionsOfAgyAreReadOnlyWhileTheyAreAwaited() throws {
-    save([.terminal(cwd: "/tmp", id: 1)])
-    start()
-    let color = AgentHookReport.Question(
-      question: "色は？", options: ["赤", "青"], multiSelect: false)
-    let fruit = AgentHookReport.Question(
-      question: "果物は？", options: ["りんご", "みかん"], multiSelect: true)
-    let app = try XCTUnwrap(AgentCatalog.profile("agy")).programStatus.app
-    let asked: NSDictionary = [
-      "prompt": passage("聞いて"),
-      "questions": [
-        ["question": "色は？", "options": ["赤", "青"], "multiSelect": false],
-        ["question": "果物は？", "options": ["りんご", "みかん"], "multiSelect": true],
-      ],
-    ]
-
-    try deliver(
-      [
-        hook("agy", "working", "a-1", prompt: "聞いて"), notice(app, .working),
-        hook(
-          "agy", "waiting", "a-1", message: AgentMessage(text: "色は？", source: "tool"),
-          questions: [color, fruit]), notice(app, .blocked),
-      ], to: 1)
-    XCTAssertEqual(try read(1), asked)
-
-    let kept = try XCTUnwrap(tabTerminals.made.last { $0.tabId == 1 }?.kept)
-    start(isListing: true)
-    tabTerminals.finishListing([
-      RunningTerminal(id: TerminalID(1), title: nil, workingDirectory: "/tmp", kept: kept)
-    ])
-    XCTAssertEqual(try read(1), asked, "開き直しても、待っている間は返す")
-
-    try deliver([hook("agy", "working", "a-1", prompt: "聞いて"), notice(app, .working)], to: 1)
-    XCTAssertEqual(try read(1), ["prompt": passage("聞いて")])
   }
 
   func testAnExchangeIsRecordedBeforeTheStateIsHandedToTheTerminalHost() throws {

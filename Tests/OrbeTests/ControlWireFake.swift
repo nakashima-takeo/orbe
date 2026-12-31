@@ -116,7 +116,7 @@ final class FakeControlTarget: ControlTarget, ControlScreen {
 
   func controlReadConversation(tabId: Int) -> Result<RemoteConversation, ControlError> {
     if let failure = domainFailure { return .failure(failure) }
-    return .success(RemoteConversation(prompt: nil, response: nil, questions: nil))
+    return .success(RemoteConversation(prompt: nil, response: nil))
   }
 
   func controlRequest(id: String) -> Result<RemoteRequestContent, ControlError> {
