@@ -26,7 +26,7 @@ Orbe 自身が公開し、現在も所有するソケットのパスだけを `O
 
 接続先を確認できなければ、会話の `orbecontrol` を含め、ジョブの所属にかかわらず送信を中止する。接続直後に相手が切断した場合は切断エラーを返す。
 
-プロトコルは改行区切りの JSON-RPC 2.0。待受ソケットはプロセスごとに 1 つとし、終了時に自分が作成したソケットを削除する。接続の受付・受信・行分割・応答・イベント配信・タイムアウトは専用キューで直列に処理し、libghostty の surface API と AppKit を使う操作はメインスレッドで実行する。
+プロトコルは改行区切りの JSON-RPC 2.0。[登録したデバイス](remote.md)からの TCP の接続にも、同じプロトコルと同じ処理で答える。待受ソケットはプロセスごとに 1 つとし、終了時に自分が作成したソケットを削除する。接続の受付・受信・行分割・応答・イベント配信・タイムアウトは専用キューで直列に処理し、libghostty の surface API と AppKit を使う操作はメインスレッドで実行する。
 
 接続 fd は accept 後に非ブロッキング化し、I/O がキューをブロックしない——詰まった 1 接続が accept・他接続・event 配信・timeout を巻き添えにしないため。送信は per-connection 出力バッファ経由で、書込不可は書込可能まで待機・EINTR はリトライ・EPIPE 等は切断。出力滞留が 8 MiB を超えた接続と、改行が来ないまま受信の 1 行が 8 MiB を超えた接続は切断する（メモリ枯渇防止）。受信の上限を送信に揃えるのは、大きな応答で受け取った内容を、そのまま要求に入れて送り返せるようにするため。
 
@@ -54,20 +54,22 @@ macOS は、ウィンドウもメニューバーの項目も見えていない�
 
 失敗は `error.code` で伝える。この語彙は `swift test` が実 `Connection` 上で 1 対 1 に固定する。
 
-- `-32700` 行が JSON テキストとして読めない（壊れた JSON・不正 UTF-8・最上位スカラ・[上限](../agent/harness.md#acp-v1-接続契約)の 128 段を超える入れ子）。`id` は null。
-- `-32600` JSON だがリクエストオブジェクトでない（配列・`method` 欠落）。`id` は取れれば返す。
+- `-32700` 行が JSON テキストとして読めない（壊れた JSON・不正 UTF-8・最上位スカラ・[上限](../agent/harness.md#acp-v1-接続契約)の 128 段を超える入れ子・`1e400` のように大きすぎる数）。`id` は null。
+- `-32600` JSON だがリクエストオブジェクトでない（配列・`method` 欠落）。`id` は取れれば返す。`id` が、負の無限大として読まれる数（`-1e400` など）のときも `-32600` で、`id` は null。
 - `-32601` 未知の method。method 名だけで決まり、ウィンドウの有無を見ない——「その動詞が無い」と「今は実行できない」をクライアントが状態に依らず区別できるように。
 - `-32602` params の欠落・型不一致・値域外と、動詞が受けない引数の鍵（入れ子のオブジェクトの欄を含む）・オブジェクトでない params・封筒の知らない鍵・真偽値でない `fromJob`。
 - `-32004` 宛先（tab / workspace / ジョブ / 優先順の候補など）が見つからない。宛先 ID を解決へ直に渡すメソッド（`get_tab_text` / `send_text` / `send_key` / `completion_accept`）は `tabId` の欠落もここに落ちる（型の違う `tabId` は、ほかの引数と同じく `-32602`）。
 - `-32009` 書き換えの元にした版が、今の版と違うか、書き換えるものが無い。何も変えず、文言に今の版か、無いことを添える（対処は、読み直して、直して、送り直す。引数の誤りの `-32602` とも、今の状態ではできない `-32000` とも分ける）。
 - `-32006` `wait_for_event` の `after` が履歴の保持範囲より古い（対処は seq を取り直す。呼び出し側のバグである `-32602` と分ける）。
-- `-32000` 実行できない（ウィンドウが無い間の、[ウィンドウが要る動詞](#要求に答えるもの)の呼び出し・spawn 失敗・端末専用動詞のハーネスタブ宛呼び出し `tab is not a terminal`・アプリ終了確定後の `close_tab` / `remove_workspace` / `restore_sessions` / `harness_plugin_*`（`harness_plugin_list` を除く） / `harness_priority_set` / `harness_priority_note_set` / `harness_trust_revoke` `application is terminating`〔終了確定直後に `ControlServer` を即時停止して新規受付停止・既存接続切断・受け手の解除を行うため、受け手の側の防御契約〕・ハーネス設定 DB 利用不可〔`harness_status` を除く `harness_*` 動詞〕・ハーネスのプラグインの登録・更新・自動更新の切替・解除の失敗・消せない workspace の削除・Home の root 変更・`prompt_agent` の busy / つなぎ直しの途中 / 入力を受けない端末 / シェルの起動前・端末を起動できない間の `spawn` / `spawn_agent` / `resume_agent`・`get_tab_text` の文字が届かない・ready 待ち中のエージェント消滅・[ジョブの動詞](#ジョブの登録と確認の動詞)でのジョブ DB 利用不可と、今の状態ではできない操作）。
+- `-32000` 実行できない（ウィンドウが無い間の、[ウィンドウが要る動詞](#要求に答えるもの)の呼び出し・spawn 失敗・端末専用動詞のハーネスタブ宛呼び出し `tab is not a terminal`・アプリ終了確定後の `close_tab` / `remove_workspace` / `restore_sessions` / `harness_plugin_*`（`harness_plugin_list` を除く） / `harness_priority_set` / `harness_priority_note_set` / `harness_trust_revoke` `application is terminating`〔終了確定直後に `ControlServer` を即時停止して新規受付停止・既存接続切断・受け手の解除を行うため、受け手の側の防御契約〕・ハーネス設定 DB 利用不可〔`harness_status` を除く `harness_*` 動詞〕・ハーネスのプラグインの登録・更新・自動更新の切替・解除の失敗・消せない workspace の削除・Home の root 変更・`prompt_agent` の busy / つなぎ直しの途中 / 入力を受けない端末 / シェルの起動前・端末を起動できない間の `spawn` / `spawn_agent` / `resume_agent`・`get_tab_text` の文字が届かない・まだ起動していないタブへの `get_tab_text`・エージェントのいないタブと DB を使えないときの `read_conversation`・ready 待ち中のエージェント消滅・[ジョブの動詞](#ジョブの登録と確認の動詞)でのジョブ DB 利用不可と、今の状態ではできない操作）。
+
+デバイスからの接続にだけ返す番号（`-32010`〜`-32013`）は、[remote](remote.md#エラー) が持つ。
 
 無応答契約を持つのは `completion_update` / `completion_end` の 2 つだけで、他は必ず 1 行応答を返す——読めない行にも返すことで、クライアントが応答待ちでハングしない。無応答の 2 つは、拒否すべき要求（知らない鍵・型違い・オブジェクトでない params・知らない鍵を持つ封筒）を何もせずに捨てる。
 
 ### 引数の照らし
 
-どの動詞も、受ける引数の鍵と型を 1 つの表（動詞の表）に持つ。受け口は method を表で引き（無い method は封筒と params の形によらず `-32601`）、封筒が `jsonrpc`・`id`・`method`・`params`・[`fromJob`](#ジョブからの要求) のほかに鍵を持たないこと（`unknown <鍵>`。書き損じた `params` を省略と読むと引数が黙って消える）、`params` がオブジェクトであること（省けば引数なし。配列・数・文字列・真偽値・`null` は `invalid params`）、表に無い鍵が無いこと（`unknown <鍵>`）を照らしてから動詞に渡す。動詞は引数を全部読んで型を確かめてから宛先を解き値を確かめるので、知らない鍵と型の違う値の拒否（`invalid <鍵>`）は、宛先が見つからない・値の不正より先に返る。型の違う値を省略と同じに読む動詞は無い——書き損じた鍵や型違いの値が黙って既定に倒れると、AI は指定が効いたと思ったまま別のことが起きる（ホームでタブが開くなど）。入れ子のオブジェクトは読む動詞が自分の欄で照らし、拒否のエラーは場所を示す（`unknown chain[0].effort`）。
+どの動詞も、受ける引数の鍵と型を動詞の表に持つ。使う表は接続の相手で決まり、`control.sock` の接続は、この文書の動詞をすべて使える（デバイスの接続は [remote](remote.md#使える動詞)）。受け口は method を表で引き（無い method は封筒と params の形によらず `-32601`）、封筒が `jsonrpc`・`id`・`method`・`params`・[`fromJob`](#ジョブからの要求) のほかに鍵を持たないこと（`unknown <鍵>`。書き損じた `params` を省略と読むと引数が黙って消える）、`params` がオブジェクトであること（省けば引数なし。配列・数・文字列・真偽値・`null` は `invalid params`）、表に無い鍵が無いこと（`unknown <鍵>`）を照らしてから動詞に渡す。動詞は引数を全部読んで型を確かめてから宛先を解き値を確かめるので、知らない鍵と型の違う値の拒否（`invalid <鍵>`）は、宛先が見つからない・値の不正より先に返る。型の違う値を省略と同じに読む動詞は無い——書き損じた鍵や型違いの値が黙って既定に倒れると、AI は指定が効いたと思ったまま別のことが起きる（ホームでタブが開くなど）。入れ子のオブジェクトは読む動詞が自分の欄で照らし、拒否のエラーは場所を示す（`unknown chain[0].effort`）。
 
 ジョブの定義のような JSON の値は、数を書き換えずに読む。制御 API のほかの引数の読み方では、`9136.7` のような小数が、近い別の値になることがあるため。入れ子が深すぎる値と、読めない大きさの数を含む要求は、`-32602 invalid params: <理由>` で拒否する。
 
@@ -85,7 +87,7 @@ macOS は、ウィンドウもメニューバーの項目も見えていない�
 
 ### 版の違う相手
 
-[更新のための終了](../platform/update.md#更新のための終了)の後も、タブの中では、前の版の `orbe-mcp` と、zsh が読み込んだ前の版の補完の関数が動き続け、同じ `control.sock` で新しい Orbe につなぐ。`orb` は、実行するたびに `.app` の中のものが起動するので、版は違わない。公開した後は、次のものを守る。
+[更新のための終了](../platform/update.md#更新のための終了)の後も、タブの中では、前の版の `orbe-mcp` と、zsh が読み込んだ前の版の補完の関数が動き続け、同じ `control.sock` で新しい Orbe につなぐ。`orb` は、実行するたびに `.app` の中のものが起動するので、版は違わない。登録したデバイスのアプリとの間で変えないものは、[remote](remote.md#版の違うアプリ) が持つ。公開した後は、次のものを守る。
 
 - **この 2 つが呼ぶ動詞には、足すことしかできない。** MCP のツールと同じ名前の動詞と、`completion_update`・`completion_end`・`completion_accept` がこれに当たる。動詞・引数・応答の項目は、名前・型・意味を変えず、消さない。知らない動詞と引数は拒否するので、消すと、前の版からの呼び出しが失敗する。足す引数は、省けるようにする。
 - **封筒の鍵も同じ。** 前の版の `orbe-mcp` は、ジョブの中では [`fromJob`](#ジョブからの要求) を付ける。
@@ -140,12 +142,16 @@ agy の会話を再開したタブと、codex か agy が終了した後に同�
 
 ## ツール
 
-JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツールの `inputSchema` の欄はその動詞が受ける引数の鍵とちょうど同じ。ただし `config_*`・workspace CRUD・`focus_tab`/`close_tab`/`open_file`/`open_diff`・`completion_*`・`harness_*`・`job_export`・`job_import`・`job_open_conversation`・`quit_for_update`・`watch_state` は socket 専用で、MCP のツールには出さない。`config_*`・workspace CRUD・`focus_tab`/`close_tab`・`harness_*`・`job_export`・`job_import`・`job_open_conversation` を呼ぶのは `orb`（→ [cli](cli.md)）、`completion_*` を呼ぶのは zsh の補完の widget（→ [completion](../palette/completion.md)）、`quit_for_update` を呼ぶのは開発版の入れ替え（`scripts/swap-app.py`）。`open_file`/`open_diff` と `watch_state` を呼ぶ同梱のクライアントは無く、呼び手が control.sock へ直に要求を書いて呼ぶ。
+JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツールの `inputSchema` の欄はその動詞が受ける引数の鍵とちょうど同じ。ただし `config_*`・workspace CRUD・`focus_tab`/`close_tab`/`open_file`/`open_diff`・`completion_*`・`harness_*`・`job_export`・`job_import`・`job_open_conversation`・`quit_for_update`・`watch_state` は socket 専用で、MCP のツールには出さない。`config_*`・workspace CRUD・`focus_tab`/`close_tab`・`harness_*`・`job_export`・`job_import`・`job_open_conversation` を呼ぶのは `orb`（→ [cli](cli.md)）、`completion_*` を呼ぶのは zsh の補完の widget（→ [completion](../palette/completion.md)）、`quit_for_update` を呼ぶのは開発版の入れ替え（`scripts/swap-app.py`）。`open_file`/`open_diff` と `watch_state` を呼ぶ同梱のクライアントは無く、呼び手が control.sock へ直に要求を書いて呼ぶ。`watch_state` は、[登録したデバイス](remote.md#使える動詞)のアプリも、TCP の接続で呼ぶ。
 
 - `list_workspaces` → `{workspaces:[…]}` … id・name・rootPath・active・tabCount・activated・dormantAgentCount。`activated` は配下に[activatedタブ](../platform/workspace.md)が1枚以上あるかを表す現在値で、0タブまたは全タブ未activatedならfalse。`tabCount` と `activated` はタブ行に並ぶタブだけを見て、[Home](../chrome/home.md#固定のタブ) の固定のタブを含まない。`dormantAgentCount` は現在残る未消費の復元チケット（休眠端末エージェントと永続復元・閉じた会話の復元による休眠ハーネスタブの合算。新規起動ハーネスタブは背景でも即時起床するため含まない）を持つタブの数で、[ジョブの実行が使っている会話](../agent/harness.md#ジョブの会話のタブ)のタブは、実行が終わるまで数えない。混在workspaceでは `activated: true` と正の値が同時に成立する。0タブworkspaceを前面化した場合は `active: true, activated: false, dormantAgentCount: 0` となる。
 - `list_tabs {workspaceId?}` → `{tabs:[…], seq}` … tabId・workspaceId・workspaceName・kind（`"terminal"` | `"harness"`）・title（両形態とも画面と同一の表示名。解決規則は [chrome](../chrome/chrome.md#タブタイトルの解決)）・cwd（休眠ハーネスタブは選択再結合前の保存キャッシュ値。DB 正本 `cwd` を事前参照するのは `open_file` / `open_diff` のみで、再結合による収束時もハーネスタブは `pwd` イベントを発火しないため最新値は `list_tabs` で再取得する）・agentState（端末の状態語または接続中・接続済みハーネスタブの投影状態語 `"waiting"` / `"working"` / `"done"` / `"idle"`。接続試行中のハーネスタブは `"working"` を返し、失敗・取消で消去、初回入力なし接続完了で `"idle"` へ遷移する。未報告・未接続・休眠は `null`）・agentSessionId（端末 resume 用・未設定またはハーネスタブは `null`）・active（その workspace で選択中のタブ。背景 workspace でも 1 枚 true で、前面かは `list_workspaces` の `active` と合わせて分かる。[Home](../chrome/home.md#固定のタブ) の固定のタブは一覧に出ないので、それを選んでいる間の Home には true のタブが無い）。`workspaceId` 省略は全 workspace 横断、指定でその workspace のタブだけ（未知 id は `-32004`）。タブ順。`seq` は snapshot 時点の履歴位置で、tab の状態と同じ瞬間の値。
 - `list_agents {workspaceId?}` → `{agents:[…]}` … 指定 workspace（省略はアクティブ WS、未知 id は `-32004`）で利用可能なエージェント CLI（PATH 検出 ∪ その workspace の実効カスタム起動コマンド）を列挙する（読み取り専用）。各要素は `{command, path, launchCommand?}` で、`path` は PATH 解決済みの絶対パス（PATH 未検出かつカスタム設定のみの要素は `null`）、`launchCommand` は実効カスタム起動コマンドが設定されているときだけ載る。アプリ保持の検出結果と実効設定をそのまま返し、新規検出（login shell 起動）は起こさない。検出未完了かつカスタム設定無しでもエラーにせず**空配列を返す**。`spawn_agent` / `resume_agent` に渡す command の候補源。
-- `get_tab_text {tabId, scrollback?}` → `{text}` … 画面テキスト平文。scrollback 真で履歴全体、偽で最新の画面（人がスクロールして見ている位置によらない）。文字を端末ホストから読むタブで、文字が 10 秒以内に届かないか、待つ間に端末ホストを失うか、つなぎ直しを断られるか、タブを閉じれば `-32000 "terminal not responding (screen text not read; retry later)"`——空の画面と区別するため。
+- `get_tab_text {tabId, scrollback?}` → `{text}` … 画面テキスト平文。scrollback 真で履歴全体、偽で最新の画面（人がスクロールして見ている位置によらない）。文字を端末ホストから読むタブで、文字が 10 秒以内に届かないか、待つ間に端末ホストを失うか、つなぎ直しを断られるか、タブを閉じれば `-32000 "terminal not responding (screen text not read; retry later)"`——空の画面と区別するため。この Orbe がまだ起動していない休眠中のタブは、同じ理由で `-32000 "tab is dormant (no screen)"`。
+- `read_conversation {tabId}` → `{prompt?, response?, questions?}` … エージェントのタブの[直前の指示と最後の応答](../agent/last-exchange.md)の全文。端末とハーネスのどちらのタブでも、休眠中でも読め、タブを起こさず、選択と状態も変えない。socket 専用。
+  - `prompt` は `{text, truncated}`、`response` は `{text, truncated, answersPrompt}`。`truncated` は、[上限](../agent/last-exchange.md#1-件の大きさ)を超えて末尾を切ったか。`answersPrompt` は、[直前の指示への答えか](../agent/last-exchange.md#応答が指示への答えか)。記録の無い項目は省き、どちらも無い会話も成功として返す。
+  - `questions` は `[{question, options, multiSelect}]` で、agy が質問の答えを待っている間だけ付く。
+  - 未知の `tabId` は `-32004`。エージェントのいないタブは `-32000 "tab has no agent"`、保存先の DB を使えなければ `-32000 "conversation unavailable: …"` で、どちらも「記録が無い」と区別する。
 - `send_text {tabId, text}` … ペースト相当で PTY へ書く。bracketed paste 下では改行を含めても**自己実行せず**プロンプトに留まる。コマンド実行は別途 `send_key` の enter。`send_key`・`prompt_agent` と同じく、表示中のタブに送っても、人が選択している範囲とスクロールの位置を動かさない。タブを ghostty の読み取り専用（`toggle_readonly`）にしていても届く。読み取り専用は、画面からの入力だけを止める。
 - `send_key {tabId, key}` … キー名（case-insensitive。修飾は `+` 連結）のキーを 1 回押して離す。端末モード（legacy / kitty keyboard protocol / application cursor 等）に応じた符号化は、[端末ホスト](../terminal/host.md#画面側との分担)が libghostty-vt で行う——ペースト経路は制御文字を strip するため、キーはキー経路でしか届かない。**端末のキー割り当てを通らない**——割り当ては人が画面で押したキーのためのもので、通すと、ユーザーの設定によってキーがプログラムに届かなくなるため。名前付きキー（enter/tab/escape/space/backspace/delete/上下左右/home/end/pageup/pagedown）には、修飾を付けられる（`ctrl+enter`・`shift+tab` 等）。単一文字（Unicode scalar 1 つ・制御文字以外）は、`ctrl+<char>` をレンジ制限なく符号化し（`ctrl+1` は端末の標準どおり素の `1`）、`shift+<char>` は大文字化して送る（大文字化しない文字は shift を修飾のまま渡す）。キー名は小文字化して解決するので `A` は `a`、大文字は `shift+a` で指定する。`alt`/`meta`/`option+<char>` は、`macos-option-as-alt` の値によらず Alt として符号化する（legacy 端末では ESC 前置）。`cmd`/`super` 付き単一文字・未知修飾・`+`・複数 scalar の grapheme・制御文字の単一指定は `-32602`——修飾を黙殺して素の文字を注入しないため（grapheme と制御文字は `send_text` で送る）。
   - 行の編集に使うキーは、単語の移動が `alt+b` / `alt+f`、行頭・行末が `ctrl+a` / `ctrl+e`、行の削除が `ctrl+u`。`alt+left` や `cmd+left` は、zsh・bash のプロンプトでは行の編集にならず、`;3D` のような文字が入る。
@@ -278,7 +284,7 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 
 | 区分 | 対象動詞 | 振る舞い |
 |---|---|---|
-| 共通・許可 | `list_tabs`, `focus_tab`, `close_tab`, `open_file`, `open_diff` | 両形態を許可。`list_tabs` は `kind: "harness"`・`title`（画面と同一の表示名）・`cwd`（休眠中は選択再結合前の保存キャッシュ値）・`agentState`（接続済みは投影状態語、未接続／休眠は `null`）・`agentSessionId: null` を返す。`open_file` / `open_diff` のみ休眠ハーネスに対して検証前に読み取り専用で DB 正本 `cwd` を参照し（未発見・利用不可／破損時はキャッシュ `cwd`）、失敗時は無副作用、通過後に再結合・正本連収束を行ってから正本連のエディターを開く（`cwd` 省略の `spawn` / `spawn_agent` / `resume_agent` も休眠中は保存キャッシュ値を用いる） |
+| 共通・許可 | `list_tabs`, `read_conversation`, `focus_tab`, `close_tab`, `open_file`, `open_diff` | 両形態を許可。`list_tabs` は `kind: "harness"`・`title`（画面と同一の表示名）・`cwd`（休眠中は選択再結合前の保存キャッシュ値）・`agentState`（接続済みは投影状態語、未接続／休眠は `null`）・`agentSessionId: null` を返す。`open_file` / `open_diff` のみ休眠ハーネスに対して検証前に読み取り専用で DB 正本 `cwd` を参照し（未発見・利用不可／破損時はキャッシュ `cwd`）、失敗時は無副作用、通過後に再結合・正本連収束を行ってから正本連のエディターを開く（`cwd` 省略の `spawn` / `spawn_agent` / `resume_agent` も休眠中は保存キャッシュ値を用いる） |
 | イベント待機 | `wait_for_event` | 種別を問わず `event.tabId` と値一致（ハーネスタブは `agent_state`〔`sessionId` なし、膠着・親ターン失敗の固定文言 `message` は現在 UI 言語〕・`title`・`tab_closed` を発火し、`pwd` は発火しない） |
 | 端末専用・明示拒否 | `get_tab_text`, `send_text`, `send_key`, `prompt_agent`, `completion_accept` | `-32000 "tab is not a terminal"`（状態変更・通知・待機登録なし） |
 | 端末専用・無応答無視 | `completion_update`, `completion_end` | 無応答で破棄 |
@@ -286,14 +292,14 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 端末専用（応答あり）5 動詞の検証順（前段の封筒・未知キー検証の後）は経路別に次のとおり。
 
 - `prompt_agent`: ① 制御キュー上で `tabId`・`text` の必須／型および `timeoutMs` 値域検証（`-32602`）→ ② 終了中でないことの確認（`-32000 "application is terminating"`）→ ③ タブ存在解決（`-32004`）→ ④ 端末本体要求（`-32000 "tab is not a terminal"`）
-- `get_tab_text` / `send_text` / `send_key`: ① 終了中でないことの確認（`-32000 "application is terminating"`）→ ② 全引数の型検証（`-32602`）→ ③ タブ存在解決（`-32004`、`tabId` 欠落を含む）→ ④ 残余必須引数／値検証（`-32602`、`send_key` は `key` の値検証を含む）→ ⑤ 端末本体要求（`-32000 "tab is not a terminal"`）
+- `get_tab_text` / `send_text` / `send_key`: ① 終了中でないことの確認（`-32000 "application is terminating"`）→ ② 全引数の型検証（`-32602`）→ ③ タブ存在解決（`-32004`、`tabId` 欠落を含む）→ ④ 残余必須引数／値検証（`-32602`、`send_key` は `key` の値検証を含む）→ ⑤ 端末本体要求（`-32000 "tab is not a terminal"`）→ ⑥ `get_tab_text` だけ、起動済みのタブかの確認（`-32000 "tab is dormant (no screen)"`）
 - `completion_accept`: ① ウィンドウの確認（`-32000 "no window"`）→ ② 全引数の型検証（`-32602`）→ ③ タブ存在解決（`-32004`、`tabId` 欠落を含む）→ ④ 端末本体要求（`-32000 "tab is not a terminal"`）
 
 `list_workspaces` の `tabCount` / `activated` / `dormantAgentCount` は両形態を含める。`activate_workspace` は全タブ ID を返しつつ隠れハーネスタブは休眠を維持する。`spawn_agent` の起動対象と既定解決は外部 CLI に限定し、`default-agent` が `"harness"` の場合は外部 CLI 先頭へフォールバックする。
 
 ## 境界
 
-- get_tab_text / send_text / send_key は**起動済みのタブと、動いている端末に[つなぎ直した](../platform/persistence.md#動いている端末との照合)タブにのみ作用**する。そのタブを 1 度でも表示したかは条件ではない。休眠のタブは get_tab_text が空・send 系は no-op。シェルが起動する前か、表示したタブの画面が戻る前に送った入力は、待たせて、起動した後か画面が戻った後に届ける（[捨てる場合](../terminal/core.md#端末の状態)がある）。端末が[入力を受けない状態](../terminal/core.md#端末の状態)のときと、シェルが終わった後は、send 系は no-op。[シェルを失ったタブ](../terminal/core.md#端末ホストが終わったとき)のうち、前面の workspace で選んでいるタブはすぐに開き直すので、送った入力を待たせて新しいシェルに届ける。ほかのタブは、開き直すまで no-op。
+- get_tab_text / send_text / send_key は**起動済みのタブと、動いている端末に[つなぎ直した](../platform/persistence.md#動いている端末との照合)タブにのみ作用**する。そのタブを 1 度でも表示したかは条件ではない。休眠のタブでは、get_tab_text はエラー（`tab is dormant (no screen)`）、send 系は no-op。シェルが起動する前か、表示したタブの画面が戻る前に送った入力は、待たせて、起動した後か画面が戻った後に届ける（[捨てる場合](../terminal/core.md#端末の状態)がある）。端末が[入力を受けない状態](../terminal/core.md#端末の状態)のときと、シェルが終わった後は、send 系は no-op。[シェルを失ったタブ](../terminal/core.md#端末ホストが終わったとき)のうち、前面の workspace で選んでいるタブはすぐに開き直すので、送った入力を待たせて新しいシェルに届ける。ほかのタブは、開き直すまで no-op。
 - **制御 API がタブを作るとき（`spawn` / `spawn_agent` / `resume_agent`）は、対象が背景 workspace でもその場でシェルを起動する**——前面化はせず、[画面の部品](../terminal/core.md#端末と画面の部品)も作らない。作れと言われた 1 枚をすぐ駆動できないと、返した tabId が「読めず届かない ID」になるため。前面化したいときは `focus_tab` / `activate_workspace` が明示的に担う。
 - `select: false` の `spawn` が開くタブも同じくその場でシェルを起動するが、**前面の workspace でも選ばない**（隠れタブとして起こす）——人が見ているタブを、裏の検証などで奪わないため（[workspace](../platform/workspace.md)）。
 - 背景workspaceで明示的に作成したタブは、その1枚だけをactivatedにするため、owner workspaceのcomputedな `activated` もtrueになる。ただし `activeWorkspace`・表示タブ・focus・MRUは変えず、同じworkspaceの休眠タブは休眠のまま残る。作成したタブの状態報告はAttention一覧・メニューバーのピル・通知音へ即時に出る。`wait_for_event` は表示集合に関係なくイベント自体を扱う。

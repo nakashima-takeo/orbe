@@ -42,6 +42,7 @@ import SwiftUI
 
   @ObservationIgnored let harnessSession: HarnessSettingsSession?
   let harnessEntries: [SettingsSubpaletteEntry]
+  let remoteAccessEntry: SettingsSubpaletteEntry?
   @ObservationIgnored var activeSubpalette: (any SettingsSubpaletteController)?
   @ObservationIgnored lazy var subpaletteHost: SettingsSubpaletteHost = MainActor.assumeIsolated {
     SettingsSubpaletteHost(owner: self, localization: localization)
@@ -106,7 +107,7 @@ import SwiftUI
   init(
     values: ScopedSettingsValues, fontNames: [String], allFontNames: [String] = [],
     agents: [String], localization: LocalizationStore, update: UpdateState? = nil,
-    loginItem: LoginItem? = nil,
+    loginItem: LoginItem? = nil, remoteAccess: RemoteAccess? = nil,
     cmdTapPermissionGranted: (() -> Bool)? = nil, hasResolvedCatalog: Bool = true,
     harnessContext: HarnessSettingsContext? = nil,
     harnessEntries: [SettingsSubpaletteEntry]? = nil,
@@ -126,6 +127,7 @@ import SwiftUI
     self.harnessSession = session
     self.harnessEntries =
       harnessEntries ?? session.map { s in MainActor.assumeIsolated { s.entries } } ?? []
+    remoteAccessEntry = remoteAccess.map(RemoteAccessSubpaletteController.entry)
     render.onScrimTap = { [weak self] in self?.dismissFromSubpalette() }
     render.onTapRow = { [weak self] i in
       guard let self, self.render.rows.indices.contains(i), self.render.rows[i].enabled else {

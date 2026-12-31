@@ -26,6 +26,7 @@ extension SessionController {
       scheduleSessionTitleSync()
     case .hookReported:
       if let body = tab.terminalBody { sessionTitleTracker.refreshIfTracked(body) }
+    case .exchangesReported(let reports): lastExchanges.record(reports)
     case .titleChanged: emitTitleIfChanged(of: tab)
     case .pwd:
       emitTitleIfChanged(of: tab)
