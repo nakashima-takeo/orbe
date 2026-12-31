@@ -10,7 +10,8 @@ final class ClaudeRequestTests: OrbeTestCase {
   typealias JSON = [String: Any]
 
   static let localization = LocalizationStore(language: .ja)
-  private static let cwd = "/usr/作業"
+  private static let cwd = "/usr/作業\u{202E}"
+  private static let shownCwd = #"/usr/作業\u{202E}"#
 
   static func request(
     _ toolName: String, _ toolInput: JSON, suggestions: Any? = nil, currentText: String? = nil
@@ -127,7 +128,7 @@ final class ClaudeRequestTests: OrbeTestCase {
       XCTAssertNil(request.row.background, item.toolName)
       let content = try content(request)
       XCTAssertEqual([content.kind, content.title], ["permission", item.title], item.toolName)
-      XCTAssertEqual(content.cwd, Self.cwd, item.toolName)
+      XCTAssertEqual(content.cwd, Self.shownCwd, item.toolName)
       let materials = try XCTUnwrap(content.materials)
       XCTAssertEqual(Array(materials.dropLast()), item.materials, item.toolName)
       XCTAssertEqual(materials.last?.kind, "arguments", item.toolName)
@@ -170,7 +171,8 @@ final class ClaudeRequestTests: OrbeTestCase {
     XCTAssertEqual(request.row.heading, "ログイン画面の作り直し")
     let content = try content(request)
     XCTAssertEqual(
-      [content.kind, content.title, content.cwd], ["plan", "ログイン画面の作り直し", Self.cwd])
+      [content.kind, content.title, content.cwd],
+      ["plan", "ログイン画面の作り直し", Self.shownCwd])
     XCTAssertEqual(
       content.materials?.first, Content.Material(kind: "text", text: plan, truncated: false))
     XCTAssertEqual(
@@ -200,7 +202,7 @@ final class ClaudeRequestTests: OrbeTestCase {
     let request = Self.open("AskUserQuestion", subject: "色は？", hook)
     XCTAssertEqual([request.row.kind, request.row.heading], ["question", "色は？"])
     let content = try content(request)
-    XCTAssertEqual(content.cwd, Self.cwd)
+    XCTAssertEqual(content.cwd, Self.shownCwd)
     XCTAssertEqual(
       content.questions,
       [

@@ -77,7 +77,7 @@ final class RaisedRequestsTests: OrbeTestCase {
       Step(Self.hook("working"), leaves: []),
       Step(Self.asks("touch one.txt"), leaves: []),
       Step(.raise(.raised(Self.two, subject: "touch\n  two.txt")), leaves: [Self.two]),
-      Step(.raise(.raised(Self.one, subject: "touch one.txt")), leaves: [Self.two, Self.one]),
+      Step(.raise(.raised(Self.one, subject: "touch one\u{7}.txt")), leaves: [Self.two, Self.one]),
     ]
     play(
       "先頭に答えると、次の確認の文言に替わる",
@@ -218,7 +218,7 @@ final class RaisedRequestsTests: OrbeTestCase {
     body.raise(.raised(Self.one, toolName: "Ba\u{1b}sh", subject: "ls\u{7}", at: Self.date(9)))
     let raised = body.raisedRequests.requests.first
     XCTAssertEqual(raised?.report.toolName, "Bash")
-    XCTAssertEqual(raised?.report.subject, "ls")
+    XCTAssertEqual(raised?.report.subject, "ls\u{7}")
     XCTAssertEqual(raised?.raisedAt, Self.date(9))
   }
 
