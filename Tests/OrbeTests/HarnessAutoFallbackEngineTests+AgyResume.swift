@@ -1,0 +1,141 @@
+import Foundation
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+extension HarnessAutoFallbackEngineTests {
+  private enum CommandChange: CaseIterable {
+    case unchanged
+    case whileDisconnected
+    case duringLaunch
+  }
+
+  func testDisconnectedChildResumesOnlyAtTheOriginalAgyTarget() throws {
+    let requests = HarnessRequestLog()
+    let other = TestScratch.caseDir.appendingPathComponent("other.jsonl")
+    let original = try Support.awaitMain {
+      try await Support.fakeLauncher(defaultArgs: requests.launchArguments)(.agy)
+    }
+    let replacement = try Support.awaitMain {
+      try await Support.fakeLauncher(defaultArgs: ["--dump-requests", other.path])(.agy)
+    }
+    for change in CommandChange.allCases {
+      requests.clear()
+      var current = original
+      var launches = 0
+      let (hub, world) = try startHub(
+        kind: .codex, chain: [Support.fake(.agy)],
+        launcher: { kind in
+          guard kind == .agy else { return try await Support.fakeLauncher()(kind) }
+          launches += 1
+          if launches == 2, change == .duringLaunch { current = replacement }
+          return current
+        })
+      defer { Support.shutdown(hub) }
+      hub.recoveryServices.agyAdapterCommand = { current }
+      let interrupted = "!say 途中の回答\n!prompt-error -32003 {}"
+      hub.submitHuman(try Support.toolLine("Agent", ["cli": "agy", "prompt": interrupted]))
+      pumpMain(until: { Probe.isWaitingRecovery(hub, "s2") }, "子の回復待ち")
+      let child = try XCTUnwrap(hub.sessionById["s2"])
+      let saved = try XCTUnwrap(child.agentSessionId)
+      XCTAssertNotNil(child.recoveryWait?.inProgressTurn)
+      try XCTUnwrap(child.connection).terminateSignalSync()
+      pumpMain(until: { child.process == .none && child.pumpTask == nil }, "子の接続終了")
+      XCTAssertNil(child.connection)
+      if change == .whileDisconnected { current = replacement }
+      world.recover(.agy)
+      world.fireLatestTimer()
+      pumpMain(until: { child.pumpTask == nil }, "子の回復判定")
+
+      let resumed = change == .unchanged
+      XCTAssertEqual(launches, change == .whileDisconnected ? 1 : 2)
+      XCTAssertFalse(Probe.isWaitingRecovery(hub, "s2"))
+      XCTAssertTrue(world.pendingTimers.isEmpty)
+      let resumes = requests.all.filter { $0["method"] == .string("session/resume") }
+      XCTAssertEqual(
+        resumes.compactMap { $0["params"]?["sessionId"]?.stringValue }, resumed ? [saved] : [])
+      XCTAssertEqual(requests.sent.filter { $0 == "session/prompt" }.count, resumed ? 2 : 1)
+      XCTAssertFalse(FileManager.default.fileExists(atPath: other.path))
+      let outcome = try XCTUnwrap(Probe.outcomes(hub, "s2").last)
+      switch outcome {
+      case .completed: XCTAssertTrue(resumed)
+      case .failed: XCTAssertFalse(resumed)
+      default: XCTFail("\(outcome)")
+      }
+    }
+  }
+
+  func testAdditionalInputKeepsTheUndeliveredAgyTargetCheck() throws {
+    for (matches, addsInput) in [(true, false), (true, true), (false, false), (false, true)] {
+      let agyLog = HarnessRequestLog()
+      agyLog.clear()
+      let codexLog = HarnessPromptLog()
+      let earlier = codexLog.texts.count
+      let (hub, world) = try startHub(
+        kind: .agy, chain: [Support.fake(.agy), Support.fake(.codex)],
+        launcher: Support.fakeLauncher(argsByKind: [
+          .agy: agyLog.launchArguments, .codex: codexLog.launchArguments,
+        ]))
+      defer { Support.shutdown(hub) }
+      let agy = HarnessAgyConnectionWorld(
+        connected: try XCTUnwrap(hub.rootSession.connection?.adapterCommand), world: world)
+      agy.install(on: hub)
+      agy.load(100)
+      world.exhaust(.codex)
+      let input = "!say 最初の依頼"
+      let next = "!say 追加入力"
+      hub.submitHuman(input)
+      pumpMain(until: { Probe.isWaitingRecovery(hub) && hub.rootSession.pumpTask == nil })
+      if !matches { agy.changeCommand() }
+      agy.load(10)
+      if addsInput {
+        hub.submitHuman(next)
+      } else {
+        world.fireLatestTimer()
+      }
+      pumpMain(until: { hub.rootSession.pumpTask == nil })
+      XCTAssertEqual(Probe.isWaitingRecovery(hub), !matches)
+      XCTAssertEqual(agyLog.sent.filter { $0 == "session/prompt" }.count, matches ? 1 : 0)
+      XCTAssertEqual(codexLog.texts.count, earlier)
+      if !matches {
+        XCTAssertEqual(hub.queuedHumanInputs.map(\.shown), addsInput ? [input, next] : [input])
+        world.recover(.codex)
+        world.fireLatestTimer()
+        pumpMain(until: { hub.rootSession.pumpTask == nil })
+      }
+      XCTAssertEqual(hub.rootSession.kind, matches ? .agy : .codex)
+      XCTAssertEqual(agyLog.sent.filter { $0 == "session/prompt" }.count, matches ? 1 : 0)
+      XCTAssertEqual(codexLog.texts.count - earlier, matches ? 0 : 1)
+      XCTAssertEqual(Probe.outcomes(hub).count, 1)
+      XCTAssertTrue(hub.queuedHumanInputs.isEmpty)
+      XCTAssertTrue(world.pendingTimers.isEmpty)
+    }
+  }
+
+  func testAdditionalInputPrefersTheRecoveredPlanToTheCurrentOverage() throws {
+    let (hub, world) = try startHub(
+      kind: .codex, chain: [Support.fake(.codex), Support.fake(.agy)])
+    defer { Support.shutdown(hub) }
+    let command = try Support.awaitMain { try await Support.fakeLauncher()(.agy) }
+    let agy = HarnessAgyConnectionWorld(connected: command, world: world)
+    agy.install(on: hub)
+    hub.submitHuman("!say 準備")
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+    world.overagePolicy = .afterPlan
+    world.exhaust(.codex)
+    agy.load(100)
+    hub.submitHuman("!say 最初の依頼")
+    pumpMain(until: { Probe.isWaitingRecovery(hub) && hub.rootSession.pumpTask == nil })
+    XCTAssertTrue(Probe.isWaitingRecovery(hub))
+    world.quotas[.codex] = HarnessFallbackFixtures.quota(
+      .codex, pools: try XCTUnwrap(world.quotas[.codex]?.pools),
+      overage: HarnessFallbackFixtures.overage(.codex, availability: .available))
+    agy.load(10)
+    hub.submitHuman("!say 追加入力")
+    Support.waitForOutcomes(in: hub, atLeast: 2)
+    XCTAssertEqual(hub.rootSession.kind, .agy)
+    XCTAssertEqual(Probe.handoffs(hub).map(\.toKind), [.agy])
+    XCTAssertTrue(hub.queuedHumanInputs.isEmpty)
+  }
+}

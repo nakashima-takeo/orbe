@@ -120,8 +120,14 @@ extension HarnessSession {
     advanceConnectionToken()
     let token = connectionToken
     process = .connecting
+    let target = recoveryWait?.agyResumeTarget
     let task = Task {
       let command = try await Self.launchCommand(of: kind, host: host)
+      if let target,
+        target.sessionId != agentSessionId || !command.hasSameTarget(as: target.command)
+      {
+        throw HarnessHubError.agentUnavailable(HarnessMessages.autoFallbackSwitchFailedReason)
+      }
       let prepared = try host.contextProvider.withConnectionContext {
         try prepareConnection(
           host: host, command: command, resumed: resumed, token: token,

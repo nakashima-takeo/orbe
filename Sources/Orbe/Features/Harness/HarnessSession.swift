@@ -14,10 +14,16 @@ struct HarnessInboxItem: Equatable, Sendable {
     case afterTurn
   }
 
+  struct Recovery: Equatable, Sendable {
+    let connectionToken: UInt64
+    let modelRevision: UInt64
+    let continuation: HarnessMessages.AutoFallbackContinuation?
+  }
+
   let id = UUID()
   let delivery: HarnessDelivery
   var startsTurn: Bool
-  var recoveryConnectionToken: UInt64?
+  var recovery: Recovery?
   var sendNow = SendNow.none
 
   var isSendNowTarget: Bool { delivery.kind.isUserInput && sendNow == .none }

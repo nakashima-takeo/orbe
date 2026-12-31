@@ -19,6 +19,17 @@ enum HarnessAutoSwitchResult: Equatable {
 }
 
 extension HarnessSession {
+  var agyResumeTarget: HarnessSessionRecoveryWait.ResumeTarget? {
+    guard !isRoot, kind == .agy, let agentSessionId else { return nil }
+    if let command = connection?.adapterCommand {
+      return .init(sessionId: agentSessionId, command: command)
+    }
+    guard let target = recoveryWait?.agyResumeTarget, target.sessionId == agentSessionId else {
+      return nil
+    }
+    return target
+  }
+
   func attemptResumeConnection(
     modelOverride: String?,
     quotaVerifier: HarnessQuotaVerifier?

@@ -44,7 +44,9 @@ extension HarnessEffortTests {
         let prompts = requests.sent.filter { $0 == "session/prompt" }.count
         XCTAssertEqual(prompts, (delivered ? 1 : 0) + (resumes ? 1 : 0), "\(delivered) \(change)")
         let waits = change == .exhausted
-        if delivered { XCTAssertEqual(Probe.exhaustedLogs(hub).map(\.mode), [.waitingRecovery]) }
+        XCTAssertEqual(
+          Probe.exhaustedLogs(hub).map(\.mode),
+          delivered || change != .command ? [.waitingRecovery] : [.waitingRecovery, .stopped])
         XCTAssertEqual(Probe.isWaitingRecovery(hub), waits, "\(delivered) \(change)")
         let settles = resumes || (delivered && change == .command)
         XCTAssertEqual(Probe.outcomes(hub).count, settles ? 1 : 0, "\(delivered) \(change)")
@@ -71,6 +73,9 @@ extension HarnessEffortTests {
       world.install(on: hub)
       let agy = HarnessAgyConnectionWorld(connected: command, world: world)
       agy.install(on: hub)
+      hub.submitHuman("!say 準備")
+      Support.waitForOutcomes(in: hub, atLeast: 1)
+      let delivered = Probe.deliveredCount(hub)
       agy.load(100)
       world.exhaust(.codex)
       let input = "!say 回復後の回答"
@@ -91,7 +96,10 @@ extension HarnessEffortTests {
 
       XCTAssertEqual(hub.rootSession.kind, .agy)
       XCTAssertEqual(hub.rootSession.connection?.adapterCommand, command)
-      XCTAssertEqual(Probe.deliveredCount(hub), changesCommand ? 0 : 1)
+      XCTAssertEqual(Probe.deliveredCount(hub) - delivered, changesCommand ? 0 : 1)
+      XCTAssertEqual(
+        Probe.exhaustedLogs(hub).map(\.mode),
+        changesCommand ? [.waitingRecovery, .waitingRecovery] : [.waitingRecovery])
       XCTAssertEqual(Probe.isWaitingRecovery(hub), changesCommand)
       XCTAssertEqual(world.pendingTimers.count, changesCommand ? 1 : 0)
       XCTAssertEqual(hub.queuedHumanInputs.map(\.shown), changesCommand ? [input] : [])

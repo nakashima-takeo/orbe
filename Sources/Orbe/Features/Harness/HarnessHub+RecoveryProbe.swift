@@ -104,8 +104,8 @@ extension HarnessHub {
     guard let wait = releaseRecoveryWait(session) else { return }
     if let budget = wait.inProgressTurn {
       session.pendingTurnContinuation = (budget, continuation)
-    } else if session.process == .ready, let index = session.inbox.firstIndex(where: \.startsTurn) {
-      session.inbox[index].recoveryConnectionToken = session.connectionToken
+    } else {
+      session.markInputForRecovery(continuation)
     }
     notify(.sessionsChanged)
   }

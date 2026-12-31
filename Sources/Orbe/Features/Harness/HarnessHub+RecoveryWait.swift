@@ -53,8 +53,10 @@ extension HarnessHub {
     let nextProbeAt = recoveryServices.timing.nextProbeDate(
       recoveryDates: Self.recoveryDates(detail), backoffStep: 0, isInitial: true, now: now())
     session.recoveryWait = HarnessSessionRecoveryWait(
-      generation: lastRecoveryWaitGeneration, inProgressTurn: budget, reason: reason,
+      generation: lastRecoveryWaitGeneration, agyResumeTarget: session.agyResumeTarget,
+      inProgressTurn: budget, reason: reason,
       detail: detail, nextProbeAt: nextProbeAt,
+      needsWaitingEntry: session.needsWaitingEntry,
       baselineUsable: baseline.usable, excludedUntilTimer: baseline.launchable)
     scheduleRecoveryTimer(session)
     setUnreadCompletion(false)
@@ -69,7 +71,8 @@ extension HarnessHub {
     let unavailability = plan.unavailability(of: current)
     lastRecoveryWaitGeneration &+= 1
     var wait = HarnessSessionRecoveryWait(
-      generation: lastRecoveryWaitGeneration, inProgressTurn: pending.budget,
+      generation: lastRecoveryWaitGeneration, agyResumeTarget: session.agyResumeTarget,
+      inProgressTurn: pending.budget,
       reason: HarnessAutoFallbackReason(unavailability),
       detail: Self.exhaustedDetail(of: session, reason: unavailability),
       nextProbeAt: now(), baselineUsable: [:], excludedUntilTimer: [])
@@ -177,7 +180,11 @@ extension HarnessHub {
     pruneVerifiedModelChoicesIfInactive()
     guard let wait = releaseRecoveryWait(root) else { return }
     if wait.isProbing { root.cancelConnectionReplacement() }
-    if wait.inProgressTurn != nil { abandonSuspendedTurn(of: root) }
+    if wait.inProgressTurn != nil {
+      abandonSuspendedTurn(of: root)
+    } else {
+      root.markInputForRecovery(nil)
+    }
   }
 
   private func abandonSuspendedTurn(of session: HarnessSession) {

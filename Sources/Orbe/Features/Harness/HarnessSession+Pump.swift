@@ -107,16 +107,33 @@ extension HarnessSession {
     return true
   }
 
-  private var recoveredInputConnectionToken: UInt64? {
-    inbox.first(where: \.startsTurn)?.recoveryConnectionToken
+  func markInputForRecovery(_ continuation: HarnessMessages.AutoFallbackContinuation?) {
+    guard let index = inbox.firstIndex(where: \.startsTurn) else { return }
+    inbox[index].recovery = .init(
+      connectionToken: connectionToken, modelRevision: currentModelRevision,
+      continuation: continuation)
+  }
+
+  private var inputRecovery: HarnessInboxItem.Recovery? {
+    inbox.first(where: \.startsTurn)?.recovery
+  }
+
+  private var matchesRecoveredInput: Bool {
+    guard let recovery = inputRecovery else { return false }
+    return recovery.connectionToken == connectionToken
+      && recovery.modelRevision == currentModelRevision
   }
 
   var hasRecoveredInputForConnection: Bool {
-    recoveredInputConnectionToken == connectionToken
+    matchesRecoveredInput && inputRecovery?.continuation != nil
+  }
+
+  var needsWaitingEntry: Bool {
+    !matchesRecoveredInput || inputRecovery?.continuation == .switched
   }
 
   var isResumingFromRecovery: Bool {
-    recoveryWait != nil || pendingTurnContinuation != nil || recoveredInputConnectionToken != nil
+    recoveryWait != nil || pendingTurnContinuation != nil || inputRecovery != nil
   }
 
   private var canStartTurn: Bool { process == .ready && hasStartingInbox && !stopped }

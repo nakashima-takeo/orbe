@@ -80,7 +80,7 @@ extension HarnessHub {
 
   private func hasOutdatedAgyConnection(_ session: HarnessSession) -> Bool {
     guard session.kind == .agy,
-      let launched = session.connection?.adapterCommand,
+      let launched = session.connection?.adapterCommand ?? session.agyResumeTarget?.command,
       let resolveCurrent = recoveryServices.agyAdapterCommand
     else { return false }
     return !resolveCurrent().hasSameTarget(as: launched)

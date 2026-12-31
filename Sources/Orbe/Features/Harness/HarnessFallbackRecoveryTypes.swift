@@ -192,7 +192,13 @@ struct HarnessAutoFallbackReason: Equatable, Sendable {
 }
 
 struct HarnessSessionRecoveryWait {
+  struct ResumeTarget {
+    let sessionId: String
+    let command: HarnessAdapterCommand
+  }
+
   let generation: UInt64
+  let agyResumeTarget: ResumeTarget?
   let inProgressTurn: ActiveTurnBudget?
   let reason: HarnessAutoFallbackReason
   var detail: HarnessFallbackExhaustedDetail
