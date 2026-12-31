@@ -48,7 +48,9 @@ struct PaletteCard: View {
           captionLine.background(chromeProbe)
         }
 
-        if let customBody = model.customBody, !model.rows.isEmpty, customBodyMaxHeight > 0 {
+        if let sidePane = model.sidePane {
+          sidePaneBodyView(sidePane, maxHeight: customBodyMaxHeight)
+        } else if let customBody = model.customBody, !model.rows.isEmpty, customBodyMaxHeight > 0 {
           combinedBodyView(customBody, maxHeight: customBodyMaxHeight)
         } else if let customBody = model.customBody, customBodyMaxHeight > 0 {
           customBodyOnlyView(customBody, maxHeight: customBodyMaxHeight)
@@ -258,13 +260,15 @@ struct PaletteCard: View {
     }
   }
 
-  @ViewBuilder private func rowView(_ i: Int, _ row: PaletteModel.RowItem) -> some View {
+  @ViewBuilder func rowView(
+    _ i: Int, _ row: PaletteModel.RowItem, cornerRadius: CGFloat = Theme.Radius.row
+  ) -> some View {
     let selected = i == model.selected && row.enabled
     let tap: () -> Void = { if row.enabled { model.onTapRow(i) } }
     let hoverEnter: () -> Void = { if row.enabled { model.hoverSelect(i) } }
     if let customContent = row.customContent {
       SelectableRow(
-        selected: selected, action: tap, onHoverEnter: hoverEnter,
+        selected: selected, cornerRadius: cornerRadius, action: tap, onHoverEnter: hoverEnter,
         trailingHoverActions: row.trailingHoverActions
       ) { customContent }
       .opacity(row.dimmed && !selected ? Theme.Opacity.dormant : 1)
