@@ -4,8 +4,7 @@ func harnessPluginRegister(_ args: [String]) -> Never {
   var rest = args
   let plugins = takeOptions(&rest, "--plugin", requires: "a <name>")
   let autoUpdate = takeFlag(&rest, "--auto-update")
-  if hasHelp(rest) { usageExit(harnessUsage, 0) }
-  rejectLeftovers(rest, positionals: 1)
+  finishArgs(rest, positionals: 1, help: harnessUsage)
   guard let source = rest.first else {
     usageDie("harness plugin register requires <absPath|owner/repo|url>")
   }
@@ -40,8 +39,7 @@ func harnessPluginUpdate(_ args: [String]) -> Never {
 }
 
 func harnessPluginAutoUpdate(_ args: [String]) -> Never {
-  if hasHelp(args) { usageExit(harnessUsage, 0) }
-  rejectLeftovers(args, positionals: 2)
+  finishArgs(args, positionals: 2, help: harnessUsage)
   guard args.count == 2, let enabled = ["on": true, "off": false][args[1]] else {
     usageDie("harness plugin auto-update requires <plugin> <on|off>")
   }
@@ -59,8 +57,7 @@ func harnessPluginUnregister(_ args: [String]) -> Never {
 }
 
 private func harnessPluginName(_ args: [String], verb: String) -> String {
-  if hasHelp(args) { usageExit(harnessUsage, 0) }
-  rejectLeftovers(args, positionals: 1)
+  finishArgs(args, positionals: 1, help: harnessUsage)
   guard let plugin = args.first else { usageDie("harness plugin \(verb) requires <plugin>") }
   return plugin
 }

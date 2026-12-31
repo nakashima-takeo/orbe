@@ -6,8 +6,7 @@ func jobRuns(_ args: [String]) -> Never {
   let workspace = takeWorkspaceToken(&rest)
   let before = takeIntOption(&rest, "--before", requires: "a <cursor>")
   let limit = takeIntOption(&rest, "--limit", requires: "a positive <n>")
-  if hasHelp(rest) { usageExit(jobUsage, 0) }
-  rejectLeftovers(rest, positionals: 1)
+  finishArgs(rest, positionals: 1, help: jobUsage)
   var params = scopeParams(rest.first, workspace)
   params["before"] = before.map(JSONValue.init(integer:))
   params["limit"] = limit.map(JSONValue.init(integer:))
@@ -41,8 +40,7 @@ private func waitText(_ wait: JSONValue) -> String {
 func jobShow(_ args: [String]) -> Never {
   var rest = args
   let isFull = takeFlag(&rest, "--full")
-  if hasHelp(rest) { usageExit(jobUsage, 0) }
-  rejectLeftovers(rest, positionals: 1)
+  finishArgs(rest, positionals: 1, help: jobUsage)
   var params = ["runId": runArgument(rest, "show")]
   if isFull { params["full"] = .bool(true) }
   respond(callJobOrExit("job_run_get", params)) { result in
@@ -96,8 +94,7 @@ private func printRunFields(_ run: JSONValue, waitingRunCount: Int?) {
 func jobWait(_ args: [String]) -> Never {
   var rest = args
   let timeoutMs = takeIntOption(&rest, "--timeout-ms", requires: "a positive <milliseconds>")
-  if hasHelp(rest) { usageExit(jobUsage, 0) }
-  rejectLeftovers(rest, positionals: 1)
+  finishArgs(rest, positionals: 1, help: jobUsage)
   var params = ["runId": runArgument(rest, "wait")]
   params["timeoutMs"] = timeoutMs.map(JSONValue.init(integer:))
   let result = callJobOrExit("job_run_wait", params)
@@ -138,8 +135,7 @@ func jobLog(_ args: [String]) -> Never {
   let step = takeOption(&rest, "--step", requires: "an <id>")
   let attempt = takeIntOption(&rest, "--attempt", requires: "a positive <n>")
   let tailBytes = takeIntOption(&rest, "--tail-bytes", requires: "a positive <n>")
-  if hasHelp(rest) { usageExit(jobUsage, 0) }
-  rejectLeftovers(rest, positionals: 1)
+  finishArgs(rest, positionals: 1, help: jobUsage)
   var params = ["runId": runArgument(rest, "log")]
   if attempt != nil, step == nil { usageDie("--attempt requires --step <id>") }
   params["stepId"] = step.map(JSONValue.string)
@@ -155,8 +151,7 @@ func jobLog(_ args: [String]) -> Never {
 func jobOpenConversation(_ args: [String]) -> Never {
   var rest = args
   let step = takeOption(&rest, "--step", requires: "an <id>")
-  if hasHelp(rest) { usageExit(jobUsage, 0) }
-  rejectLeftovers(rest, positionals: 1)
+  finishArgs(rest, positionals: 1, help: jobUsage)
   var params = ["runId": runArgument(rest, "open-conversation")]
   params["stepId"] = step.map(JSONValue.string)
   respond(callJobOrExit("job_open_conversation", params)) {

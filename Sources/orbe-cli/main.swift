@@ -58,33 +58,9 @@ while let i = args.firstIndex(of: "--json") {
   args.remove(at: i)
 }
 
-if args.isEmpty {
-  print(topUsage)
-  exit(2)
-}
-
-switch args[0] {
-case "--help", "-h":
-  print(topUsage)
-  exit(0)
-case "config":
-  runConfig(Array(args.dropFirst()))
-case "ws":
-  runWorkspace(Array(args.dropFirst()))
-case "tab":
-  runTab(Array(args.dropFirst()))
-case "agent":
-  runAgent(Array(args.dropFirst()))
-case "session":
-  runSession(Array(args.dropFirst()))
-case "wait":
-  runWait(Array(args.dropFirst()))
-case "harness":
-  runHarness(Array(args.dropFirst()))
-case "job":
-  runJob(Array(args.dropFirst()))
-case "calendar":
-  runCalendar(Array(args.dropFirst()))
-default:
-  usageDie("unknown command: \(args[0])")
-}
+private let topActions: [String: ([String]) -> Never] = [
+  "config": runConfig, "ws": runWorkspace, "tab": runTab, "agent": runAgent,
+  "session": runSession, "wait": runWait, "harness": runHarness, "job": runJob,
+  "calendar": runCalendar,
+]
+commandGroup(args, nil, topActions, topUsage)

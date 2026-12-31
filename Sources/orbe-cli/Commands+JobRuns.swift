@@ -137,8 +137,7 @@ private func jobEmit(_ args: [String]) -> Never {
   let workspace = takeWorkspaceToken(&rest)
   let text = takeOption(&rest, "--payload", requires: "a <json> value")
   let source = takeDocumentSource(&rest)
-  if hasHelp(rest) { usageExit(jobUsage, 0) }
-  rejectLeftovers(rest, positionals: 1)
+  finishArgs(rest, positionals: 1, help: jobUsage)
   guard let event = rest.first else { usageDie("job emit requires <event>") }
   if let issue = EventSource.eventNameIssue(event) { usageDie("<event> \(issue)") }
   let payload = emittedPayload(text, source)
@@ -182,8 +181,7 @@ private func jobPlans(_ args: [String]) -> Never {
   var rest = args
   let workspace = takeWorkspaceToken(&rest)
   let days = takeIntOption(&rest, "--days", requires: "a positive <n>")
-  if hasHelp(rest) { usageExit(jobUsage, 0) }
-  rejectLeftovers(rest, positionals: 1)
+  finishArgs(rest, positionals: 1, help: jobUsage)
   var params = scopeParams(rest.first, workspace)
   params["days"] = days.map(JSONValue.init(integer:))
   let result = callJobOrExit("job_plan_list", params)
@@ -203,8 +201,7 @@ private func jobMark(_ action: String, _ args: [String]) -> Never {
   var rest = args
   let step = takeOption(&rest, "--step", requires: "an <id>")
   let planned = PlannedRunOptions(taking: &rest)
-  if hasHelp(rest) { usageExit(jobUsage, 0) }
-  rejectLeftovers(rest, positionals: 1)
+  finishArgs(rest, positionals: 1, help: jobUsage)
   if let step {
     guard planned.trigger == nil, planned.at == nil else {
       usageDie("pass either --step or --trigger and --at, not both")
@@ -230,8 +227,7 @@ private func plannedRunText(_ params: [String: JSONValue]) -> String {
 private func jobRunNow(_ args: [String]) -> Never {
   var rest = args
   let planned = PlannedRunOptions(taking: &rest)
-  if hasHelp(rest) { usageExit(jobUsage, 0) }
-  rejectLeftovers(rest, positionals: 1)
+  finishArgs(rest, positionals: 1, help: jobUsage)
   let params = planned.params(rest, "run-now").merging(["action": .string("runNow")]) { $1 }
   respond(callJobOrExit("job_plan_operate", params)) { print($0["runId"]?.text ?? "") }
 }
@@ -240,8 +236,7 @@ private func jobReschedule(_ args: [String]) -> Never {
   var rest = args
   let planned = PlannedRunOptions(taking: &rest)
   let to = takeTime(&rest, "--to")
-  if hasHelp(rest) { usageExit(jobUsage, 0) }
-  rejectLeftovers(rest, positionals: 1)
+  finishArgs(rest, positionals: 1, help: jobUsage)
   guard let to else { usageDie("job reschedule requires --to <time>") }
   let params = planned.params(rest, "reschedule").merging(["startsAt": .string(to)]) { $1 }
   respond(callJobOrExit("job_plan_reschedule", params)) { _ in
@@ -266,8 +261,7 @@ private func resetText(_ result: [String: JSONValue]) -> String {
 private func jobForceSucceed(_ args: [String]) -> Never {
   var rest = args
   let step = takeOption(&rest, "--step", requires: "an <id>")
-  if hasHelp(rest) { usageExit(jobUsage, 0) }
-  rejectLeftovers(rest, positionals: 1)
+  finishArgs(rest, positionals: 1, help: jobUsage)
   let run = runArgument(rest, "force-succeed")
   guard let step else { usageDie("job force-succeed requires --step <id>") }
   operateStep(run, step, "forceSucceed", verb: "force-succeed")
@@ -276,8 +270,7 @@ private func jobForceSucceed(_ args: [String]) -> Never {
 private func jobRerun(_ args: [String]) -> Never {
   var rest = args
   let steps = takeOptions(&rest, "--step", requires: "an <id>")
-  if hasHelp(rest) { usageExit(jobUsage, 0) }
-  rejectLeftovers(rest, positionals: 1)
+  finishArgs(rest, positionals: 1, help: jobUsage)
   let run = runArgument(rest, "rerun")
   var params = ["runId": run]
   if !steps.isEmpty { params["stepIds"] = .array(steps.map(JSONValue.string)) }
@@ -287,8 +280,7 @@ private func jobRerun(_ args: [String]) -> Never {
 }
 
 private func jobCancel(_ args: [String]) -> Never {
-  if hasHelp(args) { usageExit(jobUsage, 0) }
-  rejectLeftovers(args, positionals: 1)
+  finishArgs(args, positionals: 1, help: jobUsage)
   let run = runArgument(args, "cancel")
   respond(callJobOrExit("job_cancel", ["runId": run])) { _ in
     print("ok: cancel \(run.text ?? "")")
