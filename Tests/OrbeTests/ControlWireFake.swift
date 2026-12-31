@@ -110,6 +110,11 @@ final class FakeControlTarget: ControlTarget, ControlScreen {
     return nil
   }
 
+  func controlReadConversation(tabId: Int) -> Result<RemoteConversation, ControlError> {
+    if let failure = domainFailure { return .failure(failure) }
+    return .success(RemoteConversation(prompt: nil, response: nil, questions: nil))
+  }
+
   func controlListWorkspaces() -> [[String: Any]] {
     workspaceListCount += 1
     return workspaces
