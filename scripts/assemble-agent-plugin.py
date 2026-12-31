@@ -14,7 +14,8 @@ from typing import Iterator, Optional, Sequence
 
 RELEASE_PLUGIN_NAME = "orbe-agent"
 DEV_PLUGIN_NAME = "orbe-agent-dev"
-ALLOWED_DEV_TOKENS = frozenset({DEV_PLUGIN_NAME, "orbe-agent-status.sh"})
+ALLOWED_DEV_TOKENS = frozenset(
+    {DEV_PLUGIN_NAME, "orbe-agent-status.sh", "orbe-agent-request.sh"})
 TOKEN_RE = re.compile(r"[A-Za-z0-9_.-]+")
 CODEX_SHARED_FILES = ("hooks/orbe-agent-status.sh", "mcp/orbe-mcp.sh", "mcp/empty-server.pl")
 

@@ -181,6 +181,13 @@ let package = Package(
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
     .executableTarget(
+      name: "orbe-request",
+      dependencies: [
+        "OrbeAgentHook", "OrbeControlClient", "OrbePaths", "OrbeTerminalCore", "OrbeTerminalWire",
+      ],
+      swiftSettings: [.swiftLanguageMode(.v5)]
+    ),
+    .executableTarget(
       name: "orbe-terminal-host",
       dependencies: ["OrbePaths", "OrbeTerminalHost", "OrbeTerminalWire"],
       swiftSettings: [.swiftLanguageMode(.v6)]

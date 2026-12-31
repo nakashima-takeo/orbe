@@ -26,6 +26,7 @@ final class ControlProcess {
     try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
     try stage(executable("orbe-cli"), as: bin.appendingPathComponent("orb"))
     try stage(executable("orbe-report"), as: bin.appendingPathComponent("orbe-report"))
+    try stage(executable("orbe-request"), as: bin.appendingPathComponent("orbe-request"))
     try stage(executable("orbe-mcp"), as: bin.appendingPathComponent("orbe-mcp"))
     return resources
   }

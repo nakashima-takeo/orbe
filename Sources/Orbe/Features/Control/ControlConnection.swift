@@ -1,9 +1,9 @@
 import Darwin
 import Foundation
+import OrbePaths
 import OrbeRemoteWire
 
 final class Connection {
-  private static let maxLineBytes = 8 << 20
   private static let maxOutBytes = 8 << 20
 
   var peer: ControlPeer
@@ -13,7 +13,7 @@ final class Connection {
   private var readSource: DispatchSourceRead?
   private var writeSource: DispatchSourceWrite?
   private var writeSourceActive = false
-  private var framer = LineFramer(maxLineBytes: Connection.maxLineBytes)
+  private var framer = LineFramer(maxLineBytes: OrbePaths.ControlSocket.lineLimit)
   private var outBuffer = Data()
   private var outStart = 0
   private var receivedBytes = 0
