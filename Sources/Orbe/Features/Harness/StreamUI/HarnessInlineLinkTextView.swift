@@ -48,6 +48,8 @@ final class HarnessInlineLinkTextView: HarnessSelectableTextView {
   var fileLinks: HarnessFileLinkContext?
 
   private(set) var hasLinks = false
+  var linkAccessibilityElements: [HarnessLinkAccessibilityElement]?
+  var hasServedAccessibility = false
   private var linkTrackingArea: NSTrackingArea?
   private var pendingLinkPress: PendingLinkPress?
   private var linkDragAnchor: Int?
@@ -62,15 +64,21 @@ final class HarnessInlineLinkTextView: HarnessSelectableTextView {
     return super.acceptsFirstResponder
   }
 
-  func setHasLinks(_ next: Bool) {
-    guard hasLinks != next else { return }
-    hasLinks = next
-    if !next {
+  @discardableResult
+  override func applyContentIfNeeded(_ config: ContentConfiguration) -> Bool {
+    guard super.applyContentIfNeeded(config) else { return false }
+    let hadLinks = hasLinks
+    hasLinks = storageContainsLinks()
+    if hadLinks {
       cancelPendingLinkInteraction()
       linkHoverController?.clearHover(owner: self)
     }
-    updateTrackingAreas()
-    window?.invalidateCursorRects(for: self)
+    if hadLinks != hasLinks {
+      updateTrackingAreas()
+      window?.invalidateCursorRects(for: self)
+    }
+    syncLinkAccessibilityAfterContentChange(hadLinks: hadLinks)
+    return true
   }
 
   func setHoveredLinkId(_ next: Int?) {
@@ -82,6 +90,7 @@ final class HarnessInlineLinkTextView: HarnessSelectableTextView {
 
   func cancelPendingLinkInteraction() {
     pendingLinkPress = nil
+    linkHoverController?.endPress(owner: self)
     linkDragAnchor = nil
   }
 
@@ -158,6 +167,7 @@ final class HarnessInlineLinkTextView: HarnessSelectableTextView {
     cancelPendingLinkInteraction()
     let localPoint = convert(event.locationInWindow, from: nil)
     if let hit = singlePlainLinkHit(for: event) {
+      linkHoverController?.beginPress(owner: self)
       pendingLinkPress = PendingLinkPress(
         link: hit,
         downPointInWindow: event.locationInWindow,
@@ -177,7 +187,7 @@ final class HarnessInlineLinkTextView: HarnessSelectableTextView {
       if hypot(dx, dy) < Self.dragSlop {
         return
       }
-      pendingLinkPress = nil
+      cancelPendingLinkInteraction()
       linkHoverController?.clearAll()
       NSCursor.iBeam.set()
       window?.makeFirstResponder(self)
@@ -195,7 +205,7 @@ final class HarnessInlineLinkTextView: HarnessSelectableTextView {
 
   override func mouseUp(with event: NSEvent) {
     if let press = pendingLinkPress {
-      pendingLinkPress = nil
+      cancelPendingLinkInteraction()
       linkHoverController?.clearAll()
       let upLocal = convert(event.locationInWindow, from: nil)
       if linkHit(at: upLocal)?.id == press.link.id {
@@ -264,13 +274,16 @@ final class HarnessInlineLinkTextView: HarnessSelectableTextView {
 
   override func viewWillMove(toWindow newWindow: NSWindow?) {
     if newWindow == nil {
+      invalidateLinkAccessibilityElements()
+      hasServedAccessibility = false
       cancelPendingLinkInteraction()
       linkHoverController?.clearHover(owner: self, detaching: true)
     }
     super.viewWillMove(toWindow: newWindow)
   }
 
-  private func openLink(_ target: HarnessInlineLinkTarget) {
+  @discardableResult
+  func openLink(_ target: HarnessInlineLinkTarget) -> Bool {
     switch target {
     case .web(let url):
       if let controller = linkHoverController {
@@ -279,11 +292,30 @@ final class HarnessInlineLinkTextView: HarnessSelectableTextView {
         ExternalOpener.open(url)
       }
     case .file(let path, let position):
-      fileLinks?.open(HarnessFileOpenRequest(path: path, position: position))
+      guard let fileLinks else { return false }
+      fileLinks.open(HarnessFileOpenRequest(path: path, position: position))
     }
+    return true
+  }
+}
+
+private extension HarnessInlineLinkTextView {
+  func storageContainsLinks() -> Bool {
+    guard let storage = textStorage else { return false }
+    var found = false
+    storage.enumerateAttribute(
+      .harnessLinkInstance, in: NSRange(location: 0, length: storage.length),
+      options: .longestEffectiveRangeNotRequired
+    ) { value, _, stop in
+      if value is HarnessInlineLinkPayload {
+        found = true
+        stop.pointee = true
+      }
+    }
+    return found
   }
 
-  private func singlePlainLinkHit(for event: NSEvent) -> HarnessInlineLinkPayload? {
+  func singlePlainLinkHit(for event: NSEvent) -> HarnessInlineLinkPayload? {
     guard hasLinks,
       event.type == .leftMouseDown,
       event.clickCount == 1,
@@ -293,7 +325,7 @@ final class HarnessInlineLinkTextView: HarnessSelectableTextView {
     return linkHit(at: localPoint)
   }
 
-  private func evaluatePointerHover(at windowPoint: NSPoint) {
+  func evaluatePointerHover(at windowPoint: NSPoint) {
     if NSEvent.pressedMouseButtons == 0 {
       if pendingLinkPress != nil || linkDragAnchor != nil {
         cancelPendingLinkInteraction()
@@ -329,7 +361,7 @@ final class HarnessInlineLinkTextView: HarnessSelectableTextView {
     }
   }
 
-  private func updateLinkDragSelection(anchor: Int, to localPoint: NSPoint, event: NSEvent) {
+  func updateLinkDragSelection(anchor: Int, to localPoint: NSPoint, event: NSEvent) {
     let current = characterIndexForInsertion(at: localPoint)
     let start = min(anchor, current)
     let length = abs(current - anchor)
@@ -337,7 +369,7 @@ final class HarnessInlineLinkTextView: HarnessSelectableTextView {
     autoscroll(with: event)
   }
 
-  private func invalidateLinkRegions(ids: [Int]) {
+  func invalidateLinkRegions(ids: [Int]) {
     guard let container = textContainer else {
       needsDisplay = true
       return
