@@ -41,7 +41,7 @@ final class HarnessACPConnectionTests: OrbeTestCase {
       try await HarnessACPConnection.start(
         HarnessTestSupport.makeOptions(
           arguments: ["--dump-session", dumpPath],
-          resumeSessionId: createdId
+          opening: .resume(sessionId: createdId)
         ),
         events: HarnessTestSupport.makeEvents()
       )

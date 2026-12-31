@@ -69,6 +69,10 @@ struct FakeACPConfig {
   var modelRejectedAfterSwitch: String?
   var modelAfterModeSwitch: String?
   var effortAfterModeSwitch: String?
+  var sendsContextPositions = false
+  var rejectsFork = false
+  var newSessionGatePath: String?
+  var sessionMemory: SessionMemory?
   var supportsSteering = false
 
   static func parse(_ arguments: [String]) -> FakeACPConfig {
@@ -145,6 +149,10 @@ struct FakeACPConfig {
     case "--reject-model-after-switch": modelRejectedAfterSwitch = nextValue()
     case "--model-after-mode-switch": modelAfterModeSwitch = nextValue()
     case "--effort-after-mode-switch": effortAfterModeSwitch = nextValue()
+    case "--context-positions": sendsContextPositions = true
+    case "--reject-fork": rejectsFork = true
+    case "--new-session-gate": newSessionGatePath = nextValue()
+    case "--session-memory": sessionMemory = nextValue().map(SessionMemory.init)
     default: break
     }
   }
@@ -189,6 +197,8 @@ final class FakeSession {
   var mode: String
   var effort: String?
   var isEffortExplicit = false
+  var hasOutput = false
+  var hasTurnOutput = false
 
   private let cancelCondition = NSCondition()
   private var cancelled = false
@@ -223,6 +233,7 @@ final class FakeSession {
   }
 
   func beginTurn(promptId: Any) {
+    hasTurnOutput = false
     cancelCondition.lock()
     defer { cancelCondition.unlock() }
     cancelled = false

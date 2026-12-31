@@ -14,6 +14,9 @@ extension HarnessHub {
       case .failed(let failure):
         shouldMarkUnread = handleTurnFailed(session, failure: failure)
       }
+      if let position = session.connection?.contextPosition {
+        session.appendCommitted(.contextPosition(position))
+      }
       if detectParentWaitDeadlockIfNeeded() {
         shouldMarkUnread = true
       }

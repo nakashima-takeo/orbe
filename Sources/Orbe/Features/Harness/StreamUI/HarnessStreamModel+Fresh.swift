@@ -1,7 +1,7 @@
 import Foundation
 
 extension HarnessStreamModel {
-  static let freshPendingInputItemId = "fresh-pending-input"
+  static let inFlightInputItemId = "in-flight-input"
 
   var connectingStartedAt: Date? {
     if let preview = previewSource { return preview.connectingStartedAt }
@@ -37,7 +37,7 @@ extension HarnessStreamModel {
     let failedInput = isFailure ? failedFirstInput : nil
     if failedFreshInput != failedInput { failedFreshInput = failedInput }
     if isConnecting, let pendingFirstInput {
-      inFlightFreshFirstInput = pendingFirstInput.text
+      inFlightInput = HarnessInFlightInput(text: pendingFirstInput.text, precedingTurnCount: 0)
     }
     let connectingSeq = isConnecting ? pendingFirstInput?.stashSeq : nil
     if connectingStashSeq != connectingSeq { connectingStashSeq = connectingSeq }

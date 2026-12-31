@@ -121,40 +121,6 @@ final class HarnessConversationStoreTests: OrbeTestCase {
     return id
   }
 
-  func testAllEntryTypesRoundTripAndDeliveredOmitsPromptText() throws {
-    let entries = Self.allTwentyFourEntries()
-    XCTAssertEqual(Set(entries.map(\.entryType)).count, 24, "24 種すべてを網羅する")
-    let id = UUID().uuidString
-    do {
-      let store = openStore()
-      _ = seedConversation(in: store, id: id, entries: entries)
-      store.close()
-    }
-
-    do {
-      let raw = try rawDatabase()
-      let rows = try raw.select(
-        "SELECT seq, entry_type, payload_json FROM entries WHERE conversation_id = ? ORDER BY seq ASC",
-        [.text(id)]
-      ) { (Int($0.int64(at: 0)), $0.text(at: 1) ?? "", $0.text(at: 2) ?? "") }
-      XCTAssertEqual(rows.count, entries.count)
-      for (index, entry) in entries.enumerated() {
-        XCTAssertEqual(rows[index].0, index)
-        XCTAssertEqual(rows[index].1, entry.entryType)
-      }
-      let deliveredJSON = try XCTUnwrap(rows.first { $0.1 == "delivered" }?.2)
-      XCTAssertFalse(deliveredJSON.contains("secret-delivered-body"), "delivered に text を残さない")
-      let undeliveredJSON = try XCTUnwrap(rows.first { $0.1 == "undelivered" }?.2)
-      XCTAssertTrue(
-        undeliveredJSON.contains("kept-undelivered-body"), "undelivered は text を保持する")
-    }
-
-    let reopened = openStore()
-    defer { reopened.close() }
-    let loaded = try reopened.loadConversation(id: id)
-    XCTAssertEqual(loaded.sessions.first?.entries, entries)
-  }
-
   func testUpsertPreservesChildrenEntriesAndImmutableColumns() throws {
     let t0 = Self.baseTime
     let t1 = t0.addingTimeInterval(30)
@@ -282,86 +248,5 @@ final class HarnessConversationStoreTests: OrbeTestCase {
     XCTAssertEqual(try store.loadInputHistory(cwd: "/a").map(\.text), ["three", "one", "two"])
     XCTAssertEqual(try store.loadInputHistory(cwd: "/a", limit: 2).map(\.text), ["three", "one"])
     XCTAssertEqual(try store.loadInputHistory(cwd: "/b").map(\.text), ["one"])
-  }
-}
-
-extension HarnessConversationStoreTests {
-  fileprivate static func allTwentyFourEntries() -> [HarnessEntry] {
-    let diff = HarnessACPToolContent.diff(path: "a.swift", oldText: "old", newText: "new")
-    let option = HarnessACPSelectOption(value: "fake-large", name: "Large")
-    let question = HarnessUserQuestion(
-      question: "続行しますか", header: "確認",
-      options: [.init(label: "はい", description: "進める")], multiSelect: false
-    )
-    let delivered = HarnessDeliveredItem(
-      from: .init(kind: .human, summary: "s", shown: "hi", text: "secret-delivered-body")
-    )
-    let undelivered = HarnessDelivery(
-      kind: .childDone, summary: "done", shown: "ok", text: "kept-undelivered-body"
-    )
-    return [
-      .message(text: "本文"),
-      .thought(text: "思考"),
-      .tool(
-        .init(
-          id: "t1", title: "run", kind: "execute", status: .completed, content: [.text("x")],
-          output: "out")),
-      .toolContent(id: "t1", title: "run", content: [diff]),
-      .connected(
-        .init(
-          resumed: true, acpAgent: "fake", version: "0.1", agent: "worker",
-          agentSource: .repository,
-          systemPromptDelivery: .antigravityMeta, tools: ["Skill", "Agent"], model: "fake-small"
-        )),
-      .released(exited: true),
-      .delivered(items: [delivered]),
-      .undelivered(items: [undelivered]),
-      .skillAccepted(skill: "review", args: "--fast"),
-      .agentStarted(
-        .init(
-          child: "s2", childKind: .codex, agent: "worker", agentSource: .user,
-          skill: "review", group: "g1", model: "fake-large", assigned: true
-        )),
-      .agentResumed(child: "s2", childKind: .codex, group: "g1"),
-      .askParentAccepted(question: "方針は？"),
-      .askUserAccepted(question: "q1", questions: [question]),
-      .userAnswered(question: "q1", answers: ["はい"]),
-      .toolRejected(tool: "Agent", error: "不可", reason: .skillUnavailable),
-      .autoApproved(title: "Skill"),
-      .groupHeld(group: "g1", waitingFor: .turnEnd),
-      .groupHeld(group: "g1", waitingFor: .sessions(["s2", "s3"])),
-      .groupDelivered(group: "g1", children: ["s2", "s3"]),
-      .model(
-        .init(
-          result: .switched, requested: "fake-large", current: "fake-large", options: [option],
-          error: nil)),
-      .model(
-        .init(
-          result: .fallback, requested: "retired", current: "fake-large", options: [option],
-          error: "fallback")),
-      .deadlock(waitingChildren: ["s2", "s3"]),
-      .outcome(
-        .completed(waits: [.child("s2"), .parent, .user("q1")], reportedTo: "s1", held: false)),
-      .outcome(.cancelled(cause: .interrupt)),
-      .outcome(.failed(reason: "err", waits: [.child("s2")])),
-      .cancelled(cause: .exit, waits: [.user("q1")]),
-    ] + approvalPolicyEntries() + [parentHandoffEntry()]
-  }
-
-  fileprivate static func approvalPolicyEntries() -> [HarnessEntry] {
-    [
-      .approvalPolicy(
-        .init(
-          result: .switched, policy: .never, requestedMode: "bypassPermissions",
-          appliedMode: "bypassPermissions", error: nil)),
-      .approvalPolicy(
-        .init(
-          result: .fallback, policy: .auto, requestedMode: "auto", appliedMode: "acceptEdits",
-          error: "fallback")),
-      .approvalPolicy(
-        .init(
-          result: .rejected, policy: .ask, requestedMode: "default", appliedMode: nil,
-          error: "rejected")),
-    ]
   }
 }

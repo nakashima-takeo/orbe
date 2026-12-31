@@ -48,23 +48,6 @@ extension HarnessStreamModel {
     }
   }
 
-  struct CLICommandSource {
-    let kind: HarnessAgentKind
-    let commands: [HarnessCLICommand]
-  }
-
-  var cliCommandSource: CLICommandSource? {
-    if let root = liveHub?.rootSession {
-      return CLICommandSource(kind: root.kind, commands: root.cliCommands)
-    }
-    guard
-      let kind = draftPresentation?.activeKind
-        ?? sessions.first(where: { $0.id == rootSessionId })?.kind
-    else { return nil }
-    let available = actions.loadCLICommands(kind, resolvedCwdPath())
-    return CLICommandSource(kind: kind, commands: kind.cliCommands(from: available))
-  }
-
   struct RuntimeSyncBefore {
     let wasCanCompose: Bool
     let previousScreenMode: HarnessStreamScreenMode
@@ -118,8 +101,8 @@ extension HarnessStreamModel {
     syncEffort()
     inquiryDock.sync(inquiries: isLive ? inquiries : [])
     composer.sync(
-      cwd: resolvedCwdPath(), canCompose: canCompose,
-      canInterrupt: canInterrupt, hasInquiries: hasActiveInquiry)
+      cwd: resolvedCwdPath(), canCompose: canCompose, escapeOperation: escapeOperation,
+      acceptsModelCommand: acceptsModelCommand)
   }
 
   func finishRuntimeSync(from before: RuntimeSyncBefore) {
@@ -129,8 +112,11 @@ extension HarnessStreamModel {
     actions.onStreamStateChanged()
   }
 
-  func syncRuntimeSnapshot(allowsLiveAppearAutoScroll: Bool = true) {
+  func syncRuntimeSnapshot(
+    allowsLiveAppearAutoScroll: Bool = true, applying change: () -> Void = {}
+  ) {
     let before = captureRuntimeSyncBefore()
+    change()
     applyRuntimeFlagsAndChildModels()
     syncAllLiveProgress()
     rebuildLiveActivity(allowsAutoScrollOnAppear: allowsLiveAppearAutoScroll)
@@ -290,19 +276,22 @@ extension HarnessStreamModel {
   }
 
   func openModelPalette() {
-    guard canCompose, !hasActiveInquiry else { return }
+    guard acceptsConversationControls else { return }
     clearTransientHandoffError()
     actions.onOpenModelPalette()
   }
 
   func openSessionsPalette() {
-    guard !sessions.isEmpty, !hasDockPrompt else { return }
+    guard !sessions.isEmpty, !hasDockPrompt, !isRewinding else { return }
     actions.onOpenSessionsPalette()
   }
 
   func handleComposerMoveCommand(_ command: MessageTextView.KeyCommand) -> Bool {
     if command == .moveRight { return openQueuePopoverFromEmptyComposer() }
     let textView = focusCoordinator.composerTextView
+    if rewindSelection != nil, !composer.isSlashPopupOpen {
+      return handleRewindMoveCommand(command, isRepeat: textView?.isRepeatingKey == true)
+    }
     let hasSelection = (textView?.selectedRange().length ?? 0) > 0
     let atFirstLine = textView?.isCaretAtFirstVisualLine ?? true
     return composer.handleMoveCommand(
@@ -331,18 +320,20 @@ extension HarnessStreamModel {
 
   func flushComposerDraftForPersistence() {
     focusCoordinator.composerTextView?.confirmComposition()
+    abandonRewind()
     composer.flushPendingDraftForPersistence()
   }
 
   func canSubmit(hasText: Bool, text: @autoclosure () -> String) -> Bool {
-    canCompose && hasText
-      && !(hasActiveInquiry && HarnessSlashCommandParser.parseModelCommand(text()) != nil)
+    canCompose && hasText && rewindSelection?.isRestorable != false
+      && (acceptsModelCommand || HarnessSlashCommandParser.parseModelCommand(text()) == nil)
   }
 
   @discardableResult
   func submit(_ input: HarnessHumanInput) -> Bool {
     let hasText = !input.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     guard canSubmit(hasText: hasText, text: input.text) else { return false }
+    if rewindSelection != nil { return submitRewind(input.text) }
     if HarnessSlashCommandParser.parseModelCommand(input.text) == .openPalette {
       consume(input)
       openModelPalette()
@@ -371,20 +362,25 @@ extension HarnessStreamModel {
   }
 
   func interruptConversation() {
+    if rewindSubmission != nil {
+      composer.disarmEscape()
+      boundBody?.cancelRewindSubmission()
+      return
+    }
     if isFreshConnecting {
-      composer.disarmInterrupt()
+      composer.disarmEscape()
       actions.onCancelFreshConnect()
       return
     }
     if let hub = liveHub {
       guard hub.hasRunningTurn || !hub.inquiries.isEmpty else { return }
       interruptGeneration &+= 1
-      composer.disarmInterrupt()
+      composer.disarmEscape()
       restoreUndelivered(hub.interrupt())
       return
     }
     guard previewSource != nil, canStop else { return }
-    composer.disarmInterrupt()
+    composer.disarmEscape()
   }
 
   func submitInquiryAnswer(inquiryId: String, answer: HarnessInquiryAnswer) -> String? {

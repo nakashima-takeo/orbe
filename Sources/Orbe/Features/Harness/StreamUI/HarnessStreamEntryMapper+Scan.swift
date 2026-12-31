@@ -52,7 +52,7 @@ extension HarnessStreamEntryMapper {
           GroupDeliveryRecord(index: index, children: Set(children)))
       case .agentStarted(let info) where info.group != nil:
         latestMembership[info.child] = index
-      case .agentResumed(let child, _, let group) where group != nil:
+      case .agentResumed(let child, _, let group, _) where group != nil:
         latestMembership[child] = index
       case .fallbackExhausted(let exhausted) where exhausted.mode == .waitingRecovery:
         openRecoveryWait = index

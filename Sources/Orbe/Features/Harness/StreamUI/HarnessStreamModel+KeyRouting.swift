@@ -8,7 +8,7 @@ extension HarnessStreamModel {
       return true
     }
     if HarnessStreamKeyAction.isPasteKeyEquivalent(event), let target = returnFocusToComposer() {
-      composer.disarmInterrupt()
+      composer.disarmEscape()
       target.paste(nil)
       return true
     }
@@ -28,7 +28,7 @@ extension HarnessStreamModel {
       presentSearch()
     case .adjustTextZoom(let adjustment):
       guard !screenMode.isStatePanel else { return false }
-      composer.disarmInterrupt()
+      composer.disarmEscape()
       actions.onAdjustTextZoom(adjustment)
     }
     return true
@@ -43,8 +43,8 @@ extension HarnessStreamModel {
     case .cyclePreviousSession: cycleSession(.previous)
     case .cycleNextSession: cycleSession(.next)
     case .toggleModelPalette:
-      guard canCompose, !hasActiveInquiry else { return }
-      composer.disarmInterrupt()
+      guard acceptsConversationControls else { return }
+      composer.disarmEscape()
       openModelPalette()
     }
   }
@@ -61,7 +61,7 @@ extension HarnessStreamModel {
 
   func handleLocalKeyDown(_ event: NSEvent) -> Bool {
     if let streamAction = HarnessStreamKeyAction.localKeyDown(for: event) {
-      composer.disarmInterrupt()
+      composer.disarmEscape()
       if streamAction == .stash, event.isARepeat { return true }
       performKeyAction(streamAction)
       return true
@@ -105,9 +105,7 @@ extension HarnessStreamModel {
       return true
     }
 
-    if composer.isInterruptArmed {
-      composer.disarmInterrupt()
-    }
+    composer.disarmEscape()
     if HarnessStreamKeyAction.isTypingTrigger(event) {
       returnFocusToComposer()
     }
@@ -169,11 +167,15 @@ extension HarnessStreamModel {
     if hasActiveInquiry {
       return true
     }
-    if canInterrupt {
-      if composer.handleInterruptEscape() {
-        interruptConversation()
-      }
+    if rewindSelection != nil {
+      cancelRewind()
       return true
+    }
+    if let operation = escapeOperation, composer.handleEscape(for: operation) {
+      switch operation {
+      case .interrupt: interruptConversation()
+      case .rewind: beginRewind()
+      }
     }
     return true
   }

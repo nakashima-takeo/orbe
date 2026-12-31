@@ -70,6 +70,10 @@ extension L10n {
       "作業とログをすべて開く・閉じる（ハーネス）", "Show or hide all steps and logs (Harness)"
     ),
     .helpShortcutHarnessInterrupt: ("会話を中断（ハーネス）", "Interrupt the conversation (Harness)"),
+    .helpShortcutHarnessRewind: (
+      "会話を巻き戻し・応答中は中断（ハーネス）",
+      "Rewind the conversation, or interrupt a response (Harness)"
+    ),
     .helpShortcutHarnessStash: (
       "入力中の文を Stash へ保存・一覧を開閉（ハーネス）",
       "Save message to Stash or toggle the list (Harness)"

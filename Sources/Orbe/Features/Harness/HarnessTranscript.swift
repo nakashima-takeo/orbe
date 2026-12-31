@@ -251,17 +251,6 @@ final class HarnessTranscript {
     toolEpoch -= 1
   }
 
-  func lastBoundary() -> HarnessBoundary? {
-    for entry in committed.reversed() {
-      switch entry {
-      case .outcome(let outcome): return .outcome(outcome)
-      case .cancelled(let cause, let waits): return .cancelled(cause: cause, waits: waits)
-      default: continue
-      }
-    }
-    return nil
-  }
-
   func hasUndeliveredAfterLastBoundary() -> Bool {
     for entry in committed.reversed() {
       switch entry {
@@ -315,5 +304,18 @@ extension HarnessTranscript {
     var appended: [HarnessEntry] = []
     var pendingChanged = false
     var completedTools: [CompletedTool] = []
+  }
+}
+
+extension [HarnessEntry] {
+  var lastBoundary: HarnessBoundary? {
+    for entry in reversed() {
+      switch entry {
+      case .outcome(let outcome): return .outcome(outcome)
+      case .cancelled(let cause, let waits): return .cancelled(cause: cause, waits: waits)
+      default: continue
+      }
+    }
+    return nil
   }
 }

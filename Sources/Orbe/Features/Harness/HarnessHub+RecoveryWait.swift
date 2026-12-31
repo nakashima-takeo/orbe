@@ -143,12 +143,12 @@ extension HarnessHub {
     rootExhaustedStopBanner = nil
     pruneVerifiedModelChoicesIfInactive()
     guard let wait = releaseRecoveryWait(root) else { return }
-    if wait.isProbing { root.cancelInFlightHandoff() }
+    if wait.isProbing { root.cancelConnectionReplacement() }
     if wait.inProgressTurn != nil { abandonSuspendedTurn(of: root) }
   }
 
   private func abandonSuspendedTurn(of session: HarnessSession) {
-    let steered = session.transcript.inputsSteeredIntoInterruptedTurn()
+    let steered = session.transcript.committed.inputsSteeredIntoInterruptedTurn
     session.appendCommitted(.cancelled(cause: .interrupt, waits: []))
     guard !steered.isEmpty else { return }
     session.enqueue(

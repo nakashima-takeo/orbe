@@ -6,22 +6,31 @@ extension HarnessSession {
     let kind: HarnessAgentKind
   }
 
-  struct InFlightHandoff {
-    let kind: HarnessAgentKind
-    let token: UInt64
-    let task: Task<EstablishedHandoff, Error>
-    var server: HarnessMCPServer?
-    var cancelledByInterrupt = false
+  enum ConnectionReplacementPurpose: Equatable, Sendable {
+    case handoff
+    case rewind
   }
 
-  struct HandoffRequest {
+  struct ConnectionReplacement {
+    let purpose: ConnectionReplacementPurpose
+    let kind: HarnessAgentKind
+    let token: UInt64
+    let task: Task<EstablishedReplacement, Error>
+    var server: HarnessMCPServer?
+    var isCancelledByInterrupt = false
+  }
+
+  struct ConnectionReplacementRequest {
+    let purpose: ConnectionReplacementPurpose
     let targetKind: HarnessAgentKind
+    let opening: HarnessSessionOpening
     let initialModel: String?
     let initialModelMode: HarnessACPInitialModelMode
+    let effortScene: HarnessEffortRule.Scene
     let extractContext: @MainActor () -> HarnessHandoffContext?
   }
 
-  struct PreparedHandoff {
+  struct PreparedReplacement {
     let kind: HarnessAgentKind
     let token: UInt64
     let server: HarnessMCPServer
@@ -33,12 +42,12 @@ extension HarnessSession {
     let mcpConnectionNames: HarnessMCPConnectionNames
   }
 
-  struct EstablishedHandoff {
+  struct EstablishedReplacement {
     let connection: HarnessACPConnection
-    let prepared: PreparedHandoff
+    let prepared: PreparedReplacement
   }
 
-  struct CommittedHandoff {
+  struct CommittedReplacement {
     let connected: HarnessConnectedEntry
     let approvalFallback: HarnessApprovalPolicyEntry?
     let modelFallback: HarnessModelEntry?
@@ -50,11 +59,11 @@ extension HarnessSession {
       || activeConnectCount > 0
   }
 
-  var isHandoffInProgress: Bool { inFlightHandoff != nil }
+  var isReplacingConnection: Bool { connectionReplacement != nil }
 
   func isKindInUse(_ kind: HarnessAgentKind) -> Bool {
     (self.kind == kind && isPrimaryConnectionInUse)
-      || inFlightHandoff?.kind == kind
+      || connectionReplacement?.kind == kind
       || closingConnections.contains { $0.kind == kind }
   }
 
@@ -68,36 +77,37 @@ extension HarnessSession {
     cancelPendingTurnWork()
   }
 
-  func beginHandoffConnection(
+  func beginConnectionReplacement(
     host: HarnessSessionHost,
-    request: HandoffRequest
-  ) -> Task<EstablishedHandoff, Error> {
+    request: ConnectionReplacementRequest
+  ) -> Task<EstablishedReplacement, Error> {
     let token = allocateConnectionToken()
     let task = Task {
       let command = try await Self.launchCommand(of: request.targetKind, host: host)
       let prepared = try host.contextProvider.withConnectionContext {
-        try prepareHandoff(host: host, command: command, request: request, token: token)
+        try prepareReplacement(host: host, command: command, request: request, token: token)
       }
-      inFlightHandoff?.server = prepared.server
+      connectionReplacement?.server = prepared.server
       do {
         let connection = try await HarnessACPConnection.start(
           prepared.options, events: makeACPEvents(token: token))
-        return EstablishedHandoff(connection: connection, prepared: prepared)
+        return EstablishedReplacement(connection: connection, prepared: prepared)
       } catch {
         prepared.server.close()
         throw error
       }
     }
-    inFlightHandoff = InFlightHandoff(kind: request.targetKind, token: token, task: task)
+    connectionReplacement = ConnectionReplacement(
+      purpose: request.purpose, kind: request.targetKind, token: token, task: task)
     return task
   }
 
-  private func prepareHandoff(
+  private func prepareReplacement(
     host: HarnessSessionHost,
     command: HarnessAdapterCommand,
-    request: HandoffRequest,
+    request: ConnectionReplacementRequest,
     token: UInt64
-  ) throws -> PreparedHandoff {
+  ) throws -> PreparedReplacement {
     let targetKind = request.targetKind
     let agentDef = try resolveAgentForConnect(host: host, resumed: true)
     let context = request.extractContext()
@@ -120,15 +130,15 @@ extension HarnessSession {
       mcpServers: mcp.servers,
       initialModel: request.initialModel,
       initialModelMode: request.initialModelMode,
-      effortRule: effortRule(.newSession(nil)),
+      effortRule: effortRule(request.effortScene),
       preferredApprovalModes: targetKind.preferredACPModes(for: approvalPolicy),
       fallbackApprovalModes: [],
-      resumeSessionId: nil,
+      opening: request.opening,
       deliveryQueue: .main,
       timing: host.processTiming,
       processRecorder: host.processRecorder
     )
-    return PreparedHandoff(
+    return PreparedReplacement(
       kind: targetKind, token: token, server: server, options: options, context: context,
       approvalPolicy: approvalPolicy, approvalPolicyRevision: host.approvalPolicyRevision,
       excludedMCPServers: mcp.excluded, mcpConnectionNames: mcp.connectionNames)
@@ -139,11 +149,11 @@ extension HarnessSession {
     return base.isEmpty ? handoffBlock : base + "\n\n" + handoffBlock
   }
 
-  func commitHandoff(
+  func commitReplacement(
     _ newConn: HarnessACPConnection,
     replacing oldConn: HarnessACPConnection?,
-    prepared: PreparedHandoff
-  ) -> CommittedHandoff {
+    prepared: PreparedReplacement
+  ) -> CommittedReplacement {
     let oldServer = mcpServer
     let oldKind = kind
     connectionToken = prepared.token
@@ -170,7 +180,7 @@ extension HarnessSession {
       process = .ready
       initialAgentDefinition = nil
     }
-    clearInFlightHandoff()
+    clearConnectionReplacement()
     let connected = HarnessConnectedEntry(
       resumed: false,
       acpAgent: newConn.info.name,
@@ -183,7 +193,7 @@ extension HarnessSession {
       excludedMCPServers: HarnessExcludedMCPServer.merged(
         prepared.excludedMCPServers, httpUnsupported: newConn.info.excludedHTTPMCPServers)
     )
-    return CommittedHandoff(
+    return CommittedReplacement(
       connected: connected,
       approvalFallback: Self.makeApprovalFallbackEntry(
         newConn.info.initialApprovalMode, policy: prepared.approvalPolicy),
@@ -192,15 +202,19 @@ extension HarnessSession {
     )
   }
 
-  func abandonHandoff(_ established: EstablishedHandoff) async {
+  func abandonReplacement(_ established: EstablishedReplacement) async {
     let prepared = established.prepared
     await closeConnection(established.connection, kind: prepared.kind, server: prepared.server)
-    clearInFlightHandoff()
+    clearConnectionReplacement()
   }
 
-  func replaceUnmaterializedHistory(with committed: CommittedHandoff) {
+  func replaceUnmaterializedHistory(with committed: CommittedReplacement) {
     transcript.resetForUnmaterializedHandoff()
     appendCommitted(.connected(committed.connected))
+    appendFallbacks(of: committed)
+  }
+
+  func appendFallbacks(of committed: CommittedReplacement) {
     if let approvalFallback = committed.approvalFallback {
       appendCommitted(.approvalPolicy(approvalFallback))
     }
@@ -209,28 +223,27 @@ extension HarnessSession {
     }
   }
 
-  func cancelInFlightHandoff() {
-    guard inFlightHandoff != nil else { return }
-    inFlightHandoff?.cancelledByInterrupt = true
-    inFlightHandoff?.task.cancel()
+  func cancelConnectionReplacement() {
+    guard connectionReplacement != nil else { return }
+    connectionReplacement?.isCancelledByInterrupt = true
+    connectionReplacement?.task.cancel()
   }
 
-  func clearInFlightHandoff() {
-    inFlightHandoff = nil
-    guard !handoffSettleWaiters.isEmpty else { return }
-    let waiters = handoffSettleWaiters
-    handoffSettleWaiters.removeAll()
+  func clearConnectionReplacement() {
+    connectionReplacement = nil
+    guard !replacementSettleWaiters.isEmpty else { return }
+    let waiters = replacementSettleWaiters
+    replacementSettleWaiters.removeAll()
     for waiter in waiters {
       waiter.resume()
     }
   }
 
-  func waitForInFlightHandoffToSettle() async {
-    while inFlightHandoff != nil {
+  func waitForConnectionReplacementToSettle() async {
+    while connectionReplacement != nil {
       await withCheckedContinuation { continuation in
-        handoffSettleWaiters.append(continuation)
+        replacementSettleWaiters.append(continuation)
       }
     }
   }
-
 }

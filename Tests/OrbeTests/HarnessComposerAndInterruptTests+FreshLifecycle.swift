@@ -15,7 +15,7 @@ extension HarnessComposerAndInterruptTests {
         presentation: presentation, isConnecting: true,
         pendingFirstInput: .composer("最初の依頼")))
     XCTAssertEqual(
-      model.displayedItems.last?.id, HarnessStreamModel.freshPendingInputItemId, "接続中はカードを示す")
+      model.displayedItems.last?.id, HarnessStreamModel.inFlightInputItemId, "接続中はカードを示す")
 
     var promoted = try XCTUnwrap(model.previewSource)
     promoted.isFreshConnecting = false
@@ -26,7 +26,7 @@ extension HarnessComposerAndInterruptTests {
     model.reloadAll()
     XCTAssertTrue(model.isLive)
     XCTAssertEqual(
-      model.displayedItems.last?.id, HarnessStreamModel.freshPendingInputItemId,
+      model.displayedItems.last?.id, HarnessStreamModel.inFlightInputItemId,
       "`.live` へ移っても確定発話が届くまではカードを保つ")
     let beforeCommit = model.displayedItems
 
@@ -43,12 +43,12 @@ extension HarnessComposerAndInterruptTests {
     model.previewSource = committed
     model.reloadAll()
     XCTAssertFalse(
-      model.displayedItems.contains { $0.id == HarnessStreamModel.freshPendingInputItemId },
+      model.displayedItems.contains { $0.id == HarnessStreamModel.inFlightInputItemId },
       "確定発話が届いたらカードを外す")
     XCTAssertEqual(
       HarnessStreamEntryMapper.removedFocusTargets(
         previous: beforeCommit, next: model.displayedItems, isExpanded: { _ in false }),
-      .targets(itemIds: [HarnessStreamModel.freshPendingInputItemId], expandedIds: []))
+      .targets(itemIds: [HarnessStreamModel.inFlightInputItemId], expandedIds: []))
   }
 
   func testAutoRetryFreshInputRejectsComposingEmptyAndModelCommand() {

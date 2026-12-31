@@ -65,7 +65,7 @@ Orbe は作業場所の準備・エージェントの起動・状態確認をま
 - [claude-requests](spec/agent/claude-requests.md) — 端末のタブの claude の確認に、登録したデバイスから答える待つフック
 - [last-exchange](spec/agent/last-exchange.md) — 会話ごとの直前の指示と最後の応答の全文保持（`read_conversation`）
 - [plugin-package](spec/agent/plugin-package.md) — 配布プラグインパッケージ
-- [harness](spec/agent/harness.md) — ACP v1 ハーネス実行層・マルチエージェント・拡張カタログと信頼制御
+- [harness](spec/agent/harness.md) — ACP v1 ハーネス実行層・マルチエージェント・会話の巻き戻し・拡張カタログと信頼制御
 - [harness-stream](spec/agent/harness-stream.md) — ハーネス単一ストリーム UI
 
 **control/ — 外部からの操作**
