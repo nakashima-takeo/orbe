@@ -26,12 +26,10 @@ struct HarnessRewindTruncation {
     for entry in removed {
       if case .agentStarted(let started) = entry { removeSubtree(of: started.child) }
     }
-    let resumptions = Self.firstResumptions(in: removed)
-    for (childId, resumption) in resumptions {
+    for (childId, resumption) in Self.firstResumptions(in: removed) {
       guard truncateChild(childId, resumedBy: resumption) else { return false }
     }
-    guard let undelivered = undeliveredItems(of: history, from: index, resumptions: resumptions)
-    else { return false }
+    guard let undelivered = undeliveredItems(of: history, from: index) else { return false }
 
     var entries = Array(kept)
     if !undelivered.isEmpty { entries.append(.undelivered(items: undelivered)) }
@@ -48,7 +46,6 @@ struct HarnessRewindTruncation {
   }
 
   private struct Resumption {
-    let index: Int
     let childKind: HarnessAgentKind
     let childEntryCount: Int?
   }
@@ -57,11 +54,11 @@ struct HarnessRewindTruncation {
     in entries: ArraySlice<HarnessEntry>
   ) -> [String: Resumption] {
     var resumptions: [String: Resumption] = [:]
-    for index in entries.indices {
-      guard case .agentResumed(let child, let childKind, _, let count) = entries[index],
+    for entry in entries {
+      guard case .agentResumed(let child, let childKind, _, let count) = entry,
         resumptions[child] == nil
       else { continue }
-      resumptions[child] = Resumption(index: index, childKind: childKind, childEntryCount: count)
+      resumptions[child] = Resumption(childKind: childKind, childEntryCount: count)
     }
     return resumptions
   }
@@ -92,107 +89,43 @@ struct HarnessRewindTruncation {
   }
 
   private func undeliveredItems(
-    of history: HarnessSessionHistory, from index: Int, resumptions: [String: Resumption]
+    of history: HarnessSessionHistory, from index: Int
   ) -> [HarnessDelivery]? {
     guard case .delivered(let selected, _) = history.entries[index] else { return nil }
     let kept = Array(history.entries[..<index])
-    let unseen = kept.entriesSinceContextEnd.flatMap { entry -> [HarnessDeliveredItem] in
-      if case .delivered(let items, _) = entry { items } else { [] }
-    }
-    var moved: [HarnessDelivery?] =
+    let unseen = kept.entriesSinceContextEnd.deliveredItems
+    let later =
+      history.entries[(index + 1)...].deliveredItems
+      + history.inbox.map(HarnessDeliveredItem.init(from:))
+    let moved: [HarnessDelivery?] =
       unseen.restoredDeliveries + kept.lastUndelivered + selected.restoredDeliveries
-
-    for report in reports(to: history) where report.deliveryIndex > index {
-      guard let childId = report.childId, !removedSessionIds.contains(childId) else { continue }
-      if let resumption = resumptions[childId], report.deliveryIndex > resumption.index {
-        guard let position = report.positionInChild,
-          position < resumption.childEntryCount ?? 0
-        else { continue }
-      }
-      moved.append(report.delivery)
-    }
+      + later.filter(isOriginKept).restoredDeliveries
     guard moved.allSatisfy({ $0 != nil }) else { return nil }
     return moved.compactMap { $0 }.reduce(into: []) { deliveries, delivery in
       if !deliveries.contains(delivery) { deliveries.append(delivery) }
     }
   }
-}
 
-extension HarnessRewindTruncation {
-  private struct Report {
-    let childId: String?
-    let kind: HarnessDeliveryKind
-    let delivery: HarnessDelivery?
-    let deliveryIndex: Int
-    var positionInChild: Int?
-  }
-
-  private func reports(to parent: HarnessSessionHistory) -> [Report] {
-    var reports: [Report] = []
-    for (index, entry) in parent.entries.enumerated() {
-      guard case .delivered(let items, _) = entry else { continue }
-      for item in items where item.kind.isFromChild {
-        reports.append(
-          Report(
-            childId: HarnessMessages.extractLeadingSessionId(from: item.summary), kind: item.kind,
-            delivery: HarnessDelivery(restoring: item), deliveryIndex: index))
-      }
+  private func isOriginKept(_ item: HarnessDeliveredItem) -> Bool {
+    switch item.kind {
+    case .childDone, .childFailed, .childQuestion:
+      guard let childId = HarnessMessages.extractLeadingSessionId(from: item.summary),
+        !removedSessionIds.contains(childId)
+      else { return false }
+      guard let child = sessions[childId], let count = item.childEntryCount else { return true }
+      return count <= child.keptCount
+    case .human, .skill, .fromParent, .userAnswer, .notice:
+      return false
     }
-    for delivery in parent.inbox where delivery.kind.isFromChild {
-      reports.append(
-        Report(
-          childId: HarnessMessages.extractLeadingSessionId(from: delivery.summary),
-          kind: delivery.kind, delivery: delivery, deliveryIndex: .max))
-    }
-    var remaining = histories.filter { $0.parentId == parent.id }.reduce(
-      into: [String: [(kind: HarnessDeliveryKind, index: Int)]]()
-    ) { $0[$1.id] = Self.reportEvents(in: $1.entries) }
-    for index in reports.indices.reversed() {
-      guard let childId = reports[index].childId else { continue }
-      while let event = remaining[childId]?.popLast() {
-        guard event.kind == reports[index].kind else { continue }
-        reports[index].positionInChild = event.index
-        break
-      }
-    }
-    return reports
-  }
-
-  private static func reportEvents(
-    in entries: [HarnessEntry]
-  ) -> [(kind: HarnessDeliveryKind, index: Int)] {
-    var events: [(kind: HarnessDeliveryKind, index: Int)] = []
-    var heldIndex: Int?
-    for (index, entry) in entries.enumerated() {
-      switch entry {
-      case .askParentAccepted:
-        events.append((.childQuestion, index))
-      case .outcome(.completed(_, let reportedTo, let held, _)):
-        if held {
-          heldIndex = index
-        } else if reportedTo != nil {
-          events.append((.childDone, index))
-          heldIndex = nil
-        }
-      case .outcome(.failed):
-        events.append((.childFailed, index))
-        heldIndex = nil
-      case .outcome(.cancelled), .cancelled:
-        if heldIndex != nil { events.append((.childDone, index)) }
-        heldIndex = nil
-      default:
-        continue
-      }
-    }
-    if let heldIndex { events.append((.childDone, heldIndex)) }
-    return events
   }
 }
 
 extension HarnessDelivery {
   fileprivate init?(restoring item: HarnessDeliveredItem) {
     guard let text = item.text else { return nil }
-    self.init(kind: item.kind, summary: item.summary, shown: item.shown, text: text)
+    self.init(
+      kind: item.kind, summary: item.summary, shown: item.shown, text: text,
+      childEntryCount: item.childEntryCount)
   }
 }
 
@@ -202,9 +135,11 @@ extension [HarnessDeliveredItem] {
   }
 }
 
-extension HarnessDeliveryKind {
-  fileprivate var isFromChild: Bool {
-    self == .childDone || self == .childFailed || self == .childQuestion
+extension Sequence<HarnessEntry> {
+  fileprivate var deliveredItems: [HarnessDeliveredItem] {
+    flatMap { entry -> [HarnessDeliveredItem] in
+      if case .delivered(let items, _) = entry { items } else { [] }
+    }
   }
 }
 

@@ -62,6 +62,11 @@ protocol HarnessSessionHost: AnyObject {
   func emitHook(_ notification: HarnessHookNotification, for session: HarnessSession)
 }
 
+struct HarnessHeldReport: Equatable, Sendable {
+  let text: String
+  let entryCount: Int
+}
+
 @MainActor
 final class HarnessSession {
   let id: String
@@ -91,7 +96,7 @@ final class HarnessSession {
   var process: HarnessProcessState = .none
   var inbox: [HarnessInboxItem] = []
   var waits: [HarnessWait] = []
-  var heldReports: [String] = []
+  var heldReports: [HarnessHeldReport] = []
   var turn: HarnessTurnState?
   var activityStartedAt: Date?
   var opening = false
@@ -289,18 +294,19 @@ final class HarnessSession {
 
   func appendHeldReport(_ text: String) {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    if !trimmed.isEmpty { heldReports.append(trimmed) }
+    guard !trimmed.isEmpty else { return }
+    heldReports.append(HarnessHeldReport(text: trimmed, entryCount: transcript.committed.count))
   }
 
   func takeHeldReportsOnly() -> String? {
     guard !heldReports.isEmpty else { return nil }
-    let joined = heldReports.joined(separator: "\n\n")
+    let joined = heldReports.map(\.text).joined(separator: "\n\n")
     heldReports.removeAll()
     return joined
   }
 
   func takeJoinedReportBody() -> String {
-    var parts = heldReports
+    var parts = heldReports.map(\.text)
     heldReports.removeAll()
     let last = transcript.finalMessage()
     if !last.isEmpty { parts.append(last) }

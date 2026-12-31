@@ -271,13 +271,16 @@ extension HarnessHub {
 
   private func transferHeldReports(for children: [HarnessSession]) {
     for child in children {
-      guard let parent = child.parent, let body = child.takeHeldReportsOnly() else { continue }
-      let delivery = HarnessMessages.childDone(
+      guard let parent = child.parent, let entryCount = child.heldReports.last?.entryCount,
+        let body = child.takeHeldReportsOnly()
+      else { continue }
+      var delivery = HarnessMessages.childDone(
         childId: child.id,
         agent: child.agent,
         body: body,
         group: nil
       )
+      delivery.childEntryCount = entryCount
       parent.enqueue(delivery: delivery, answers: nil, startsTurn: false)
     }
   }

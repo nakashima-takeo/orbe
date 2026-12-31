@@ -39,6 +39,8 @@ extension HarnessHub {
     parent: HarnessSession,
     delivery: HarnessDelivery
   ) {
+    var delivery = delivery
+    delivery.childEntryCount = child.transcript.committed.count
     switch groupTracker.recordReport(childId: child.id, delivery: delivery) {
     case .notGrouped:
       parent.enqueue(delivery: delivery, answers: .child(child.id), startsTurn: true)
@@ -144,11 +146,12 @@ extension HarnessHub {
     }
     session.appendCommitted(.askParentAccepted(question: input.question))
     session.openWait(.parent)
-    let delivery = HarnessMessages.childQuestion(
+    var delivery = HarnessMessages.childQuestion(
       childId: session.id,
       agent: session.agent,
       question: input.question
     )
+    delivery.childEntryCount = session.transcript.committed.count
     parent.enqueue(delivery: delivery, answers: nil, startsTurn: true)
     notify(.sessionsChanged)
     return HarnessMessages.askParentAcceptedResult()
