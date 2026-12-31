@@ -1,0 +1,203 @@
+import AppKit
+import CoreImage
+import OrbeRemoteWire
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+@MainActor
+final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
+  private func makeMac() -> RemoteMac {
+    let mac = RemoteMac()
+    addTeardownBlock { @MainActor in mac.stop() }
+    return mac
+  }
+
+  private func makePalette(_ access: RemoteAccess?) -> SettingsPaletteModel {
+    SettingsPaletteModel(
+      values: ScopedSettingsValues(global: SettingsLayer()), fontNames: [], agents: [],
+      localization: LocalizationStore(language: .ja), remoteAccess: access)
+  }
+
+  private func openList(_ mac: RemoteMac) -> SettingsPaletteModel {
+    let palette = makePalette(mac.access)
+    palette.openSubpalette(.remoteAccess)
+    return palette
+  }
+
+  private func openRegistration(_ mac: RemoteMac) throws -> SettingsPaletteModel {
+    let palette = openList(mac)
+    try activate("デバイスを登録", in: palette)
+    return palette
+  }
+
+  private func labels(_ palette: SettingsPaletteModel) -> [String] {
+    palette.render.rows.map(\.label)
+  }
+
+  private func selected(_ palette: SettingsPaletteModel) -> PaletteModel.RowItem? {
+    let render = palette.render
+    return render.rows.indices.contains(render.selected) ? render.rows[render.selected] : nil
+  }
+
+  private func activate(
+    _ label: String, in palette: SettingsPaletteModel, file: StaticString = #filePath,
+    line: UInt = #line
+  ) throws {
+    palette.render.selected = try XCTUnwrap(
+      labels(palette).firstIndex(of: label), "\(labels(palette))", file: file, line: line)
+    palette.render.onActivate()
+  }
+
+  func testTheRowIsInTheAppSectionAndFoundByItsNote() throws {
+    XCTAssertNil(makePalette(nil).rootRowIndex(for: .subpalette(.remoteAccess)))
+    let palette = makePalette(makeMac().access)
+    for query in ["iPhone", "Tailscale", "ほかのデバイス"] {
+      palette.render.query = query
+      palette.render.onQueryChange()
+      XCTAssertEqual(labels(palette), ["アプリ", "ほかのデバイスからの接続"], query)
+    }
+    palette.render.onActivate()
+    XCTAssertEqual(palette.render.breadcrumb, "‹ ほかのデバイスからの接続")
+    palette.render.onLeft()
+    XCTAssertEqual(selected(palette)?.label, "ほかのデバイスからの接続")
+  }
+
+  func testTheAcceptanceRowTellsWhyDevicesCanOrCannotConnect() throws {
+    let mac = makeMac()
+    let palette = openList(mac)
+    XCTAssertEqual(selected(palette)?.label, "接続を受け付ける  オフ")
+    XCTAssertEqual(selected(palette)?.detail, "登録済みのデバイスも接続できません")
+    palette.render.onActivate()
+    XCTAssertEqual(selected(palette)?.label, "接続を受け付ける  オン")
+    XCTAssertEqual(selected(palette)?.detail, "デバイスを登録すると接続できます")
+    let device = try mac.register()
+    let port = try XCTUnwrap(mac.port)
+    XCTAssertEqual(selected(palette)?.detail, "Tailscale で待ち受け中（ポート \(port)）")
+    mac.monitor.change(to: nil)
+    XCTAssertEqual(selected(palette)?.detail, "Tailscale につながっていません")
+
+    let other = try RemoteListener(address: RemoteMac.loopback, port: port, reusesAddress: true)
+    other.start(on: .global()) { descriptor, _ in close(descriptor) }
+    mac.monitor.change(to: RemoteMac.loopback)
+    XCTAssertEqual(selected(palette)?.detail, "ポート \(port) は、ほかのアプリが使用中です")
+    XCTAssertEqual(selected(palette)?.failure, true)
+    other.stop()
+    other.waitUntilClosed()
+
+    palette.render.onActivate()
+    let register = try XCTUnwrap(palette.render.rows.first { $0.label == "デバイスを登録" })
+    XCTAssertFalse(register.enabled, "登録があるのにオフの間は選べない")
+    XCTAssertEqual(register.detail, "「接続を受け付ける」をオンにすると登録できます")
+    XCTAssertEqual(labels(palette).suffix(2), ["登録済みのデバイス", device.name])
+  }
+
+  func testLeavingTheRegistrationPageWithdrawsTheInfo() throws {
+    let mac = makeMac()
+    let palette = try openRegistration(mac)
+    XCTAssertTrue(mac.access.isEnabled, "登録が無いときは、開くだけで受け付けもオンになる")
+    XCTAssertEqual(labels(palette), ["登録の情報をコピー"])
+    XCTAssertNotNil(palette.render.customBody)
+    palette.render.onEscape()
+    XCTAssertNil(mac.access.offer)
+    XCTAssertEqual(selected(palette)?.label, "デバイスを登録")
+    XCTAssertNil(palette.render.customBody)
+
+    palette.render.onActivate()
+    XCTAssertNotNil(mac.access.offer)
+    palette.render.onScrimTap()
+    XCTAssertNil(mac.access.offer, "パレットを閉じても取り消す")
+    XCTAssertEqual(mac.access.status, .noDevice)
+  }
+
+  func testAnExpiredInfoIsReplacedOnRequest() throws {
+    let mac = makeMac()
+    let palette = try openRegistration(mac)
+    let first = try XCTUnwrap(mac.access.registrationInfo)
+    mac.clock.advance(by: RegistrationOffer.lifetime)
+    XCTAssertEqual(labels(palette), ["新しい QR コードを表示"])
+    palette.render.onActivate()
+    XCTAssertEqual(labels(palette), ["登録の情報をコピー"])
+    XCTAssertNotEqual(mac.access.registrationInfo?.secret, first.secret)
+  }
+
+  func testTheCopiedTextIsTheShownInfo() throws {
+    let mac = makeMac()
+    let palette = try openRegistration(mac)
+    palette.render.onActivate()
+    XCTAssertEqual(labels(palette), ["登録の情報をコピー  コピー済み"])
+    let text = try XCTUnwrap(AppPasteboard.current.string(forType: .string))
+    XCTAssertEqual(try RegistrationInfo(text: text), mac.access.registrationInfo)
+  }
+
+  func testARegisteredDeviceIsShownInTheList() throws {
+    let mac = makeMac()
+    let palette = try openRegistration(mac)
+    var device = RemoteDevice()
+    device.info = mac.access.registrationInfo
+    let wire = try mac.dial()
+    try wire.accepts("register", device.registration())
+    XCTAssertEqual(palette.render.caption, "iPhone を登録しました")
+    XCTAssertEqual(selected(palette)?.label, "iPhone")
+    XCTAssertEqual(selected(palette)?.detail, "登録 たった今・最後の接続 なし")
+    try device.signIn(on: wire)
+    XCTAssertEqual(selected(palette)?.detail, "登録 たった今・最後の接続 たった今")
+  }
+
+  func testWithoutTailscaleTheInfoAppearsOnceItConnects() throws {
+    let mac = makeMac()
+    mac.monitor.change(to: nil)
+    let palette = try openRegistration(mac)
+    XCTAssertEqual(labels(palette), [])
+    XCTAssertTrue(palette.render.customBodyFocusesCard)
+    mac.monitor.change(to: RemoteMac.loopback)
+    XCTAssertEqual(selected(palette)?.label, "登録の情報をコピー")
+  }
+
+  func testUnregisteringReturnsToTheListOrTellsWhyItFailed() throws {
+    let mac = makeMac()
+    let device = try mac.register()
+    let wire = try mac.signIn(device)
+    let palette = openList(mac)
+    try activate(device.name, in: palette)
+    XCTAssertEqual(palette.render.breadcrumb, "‹ ほかのデバイスからの接続 › iPhone")
+    XCTAssertEqual(selected(palette)?.label, "登録を解除")
+
+    XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o500), 0)
+    palette.render.onActivate()
+    XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o700), 0)
+    XCTAssertEqual(palette.render.rows.first?.failure, true)
+    XCTAssertEqual(mac.access.devices.count, 1)
+    try wire.accepts("list_tabs")
+
+    palette.render.onActivate()
+    wire.waitForDisconnect()
+    XCTAssertEqual(labels(palette), ["接続を受け付ける  オン", "デバイスを登録"])
+  }
+
+  func testTheDevicePageClosesWhenTheDeviceUnregistersItself() throws {
+    let mac = makeMac()
+    let device = try mac.register()
+    let wire = try mac.signIn(device)
+    let palette = openList(mac)
+    try activate(device.name, in: palette)
+    try wire.accepts("unregister")
+    XCTAssertEqual(palette.render.breadcrumb, "‹ ほかのデバイスからの接続")
+    XCTAssertEqual(labels(palette), ["接続を受け付ける  オン", "デバイスを登録"])
+  }
+
+  func testTheCodeIsReadBackAsTheInfo() throws {
+    let mac = makeMac()
+    let text = try mac.offer().text()
+    let code = try XCTUnwrap(RemoteRegistrationState.code(text))
+    let detector = try XCTUnwrap(
+      CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: nil))
+    let found = detector.features(in: CIImage(cgImage: code)).compactMap {
+      ($0 as? CIQRCodeFeature)?.messageString
+    }
+    XCTAssertEqual(found, [text])
+    let edge = try XCTUnwrap(NSBitmapImageRep(cgImage: code).colorAt(x: 0, y: code.height / 2))
+    XCTAssertEqual(edge.usingColorSpace(.deviceRGB)?.redComponent, 1, "周りの 1 マスは余白")
+  }
+}

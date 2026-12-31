@@ -45,7 +45,8 @@ extension SettingsPaletteModel {
   }
 
   func openSubpalette(_ id: SettingsSubpaletteID) {
-    guard let entry = harnessEntries.first(where: { $0.id == id }) else { return }
+    let entries = harnessEntries + [remoteAccessEntry].compactMap(\.self)
+    guard let entry = entries.first(where: { $0.id == id }) else { return }
     leaveActiveSubpalette()
     rootRowBeforeDrill = .subpalette(id)
     let controller: any SettingsSubpaletteController = MainActor.assumeIsolated {

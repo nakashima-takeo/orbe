@@ -9,6 +9,7 @@ enum SettingsSubpaletteID: Hashable, Sendable {
   case harnessAdapters
   case harnessPromptPreview
   case harnessFallback
+  case remoteAccess
 }
 
 struct SettingsSubpaletteEntry {

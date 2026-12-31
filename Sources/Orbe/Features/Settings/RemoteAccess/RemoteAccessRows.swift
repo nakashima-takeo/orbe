@@ -1,0 +1,148 @@
+import SwiftUI
+
+@MainActor
+enum RemoteAccessRows {
+  enum Kind: Equatable {
+    case acceptance
+    case register
+    case devicesHeader
+    case device(Data)
+    case copy
+    case renew
+    case failure
+    case unregister
+  }
+
+  typealias Row = (kind: Kind, item: PaletteModel.RowItem)
+
+  static func list(_ access: RemoteAccess, l10n: LocalizationStore) -> [Row] {
+    var rows = [acceptance(access, l10n: l10n), register(access, l10n: l10n)]
+    guard !access.devices.isEmpty else { return rows }
+    rows.append(
+      (
+        .devicesHeader,
+        PaletteModel.RowItem(
+          label: l10n.string(.settingsRemoteAccessDevices).uppercased(), enabled: false,
+          sectionHeader: true)
+      ))
+    let now = access.date()
+    rows += access.devices.map { device in
+      (
+        .device(device.deviceKey),
+        PaletteModel.RowItem(
+          label: device.name, chevron: true, detail: deviceNote(device, now: now, l10n: l10n))
+      )
+    }
+    return rows
+  }
+
+  private static func acceptance(_ access: RemoteAccess, l10n: LocalizationStore) -> Row {
+    let value = l10n.string(access.isEnabled ? .settingsToggleOn : .settingsToggleOff)
+    let isFailure =
+      switch access.status {
+      case .portInUse, .failed: true
+      case .off, .noDevice, .listening, .noTailnet: false
+      }
+    return (
+      .acceptance,
+      row(
+        l10n.string(.settingsRemoteAccessAccept) + "  " + value,
+        enabled: access.contents != nil, failure: isFailure,
+        detail: statusText(access.status, l10n: l10n))
+    )
+  }
+
+  private static func register(_ access: RemoteAccess, l10n: LocalizationStore) -> Row {
+    let isPaused = !access.isEnabled && !access.devices.isEmpty
+    return (
+      .register,
+      row(
+        l10n.string(.settingsRemoteAccessRegister), chevron: true, enabled: access.canRegister,
+        detail: isPaused ? l10n.string(.settingsRemoteAccessRegisterPaused) : nil)
+    )
+  }
+
+  private static func row(
+    _ label: String, chevron: Bool = false, enabled: Bool, failure: Bool = false, detail: String?
+  ) -> PaletteModel.RowItem {
+    var item = PaletteModel.RowItem(
+      label: label, chevron: chevron, enabled: enabled, failure: failure, detail: detail)
+    if !enabled {
+      item.customContent = AnyView(
+        RemoteAccessUnavailableRow(title: label, reason: detail, isFailure: failure))
+    }
+    return item
+  }
+
+  static func registration(
+    _ state: RemoteRegistrationState, isCopied: Bool, l10n: LocalizationStore
+  ) -> [Row] {
+    switch state {
+    case .ready:
+      let label = l10n.string(.settingsRemoteAccessCopy)
+      let copied = "  " + l10n.string(.harnessMarkdownCopied)
+      return [(.copy, PaletteModel.RowItem(label: isCopied ? label + copied : label))]
+    case .expired:
+      return [(.renew, PaletteModel.RowItem(label: l10n.string(.settingsRemoteAccessRenew)))]
+    case .unavailable: return []
+    }
+  }
+
+  static func device(errorMessage: String?, l10n: LocalizationStore) -> [Row] {
+    let failure = errorMessage.map { message -> Row in
+      (.failure, PaletteModel.RowItem(label: message, enabled: false, failure: true))
+    }
+    let unregister: Row = (
+      .unregister,
+      PaletteModel.RowItem(
+        label: l10n.string(.settingsHarnessPluginUnregister),
+        detail: l10n.string(.settingsRemoteAccessUnregisterNote))
+    )
+    return [failure, unregister].compactMap(\.self)
+  }
+
+  static func deviceNote(
+    _ device: RegisteredDevice, now: Date, l10n: LocalizationStore
+  ) -> String {
+    let registered = ElapsedText.ago(device.registeredAt.date, now: now, language: l10n.language)
+    let connected =
+      device.lastConnectedAt.map { ElapsedText.ago($0.date, now: now, language: l10n.language) }
+      ?? l10n.string(.settingsRemoteAccessNeverConnected)
+    return l10n.format(.settingsRemoteAccessDeviceNote, registered, connected)
+  }
+
+  static func statusText(_ status: RemoteAccess.Status, l10n: LocalizationStore) -> String {
+    switch status {
+    case .off: l10n.string(.settingsRemoteAccessOff)
+    case .noDevice: l10n.string(.settingsRemoteAccessNoDevice)
+    case .listening(let port): l10n.format(.settingsRemoteAccessListening, Int(port))
+    case .noTailnet: l10n.string(.settingsRemoteAccessNoTailnet)
+    case .portInUse(let port): l10n.format(.settingsRemoteAccessPortInUse, Int(port))
+    case .failed(let reason): l10n.format(.settingsRemoteAccessFailed, reason)
+    }
+  }
+}
+
+private struct RemoteAccessUnavailableRow: View {
+  let title: String
+  let reason: String?
+  let isFailure: Bool
+
+  @Environment(\.chromeFontResolver) private var fontResolver
+
+  var body: some View {
+    HStack(spacing: Theme.Space.step) {
+      fontResolver.text(title, base: Theme.Typography.workspaceName)
+        .font(Font.theme.workspaceName)
+        .foregroundStyle(Color.theme.textMuted)
+        .lineLimit(1)
+        .layoutPriority(1)
+      if let reason {
+        fontResolver.text(reason, base: Theme.Typography.meta)
+          .font(Font.theme.meta)
+          .foregroundStyle(isFailure ? Color.theme.danger : Color.theme.textMuted)
+          .lineLimit(1)
+      }
+    }
+  }
+}

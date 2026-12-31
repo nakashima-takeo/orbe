@@ -1328,6 +1328,34 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsLoginItemDisabled
   case settingsLoginItemDisabledNote
   case settingsLoginItemChangeFailed
+  case settingsRemoteAccessLabel
+  case settingsRemoteAccessNote
+  case settingsRemoteAccessBreadcrumb
+  case settingsRemoteAccessRegisterBreadcrumb
+  case settingsRemoteAccessDeviceBreadcrumb
+  case settingsRemoteAccessListHint
+  case settingsRemoteAccessActionHint
+  case settingsRemoteAccessAccept
+  case settingsRemoteAccessOff
+  case settingsRemoteAccessNoDevice
+  case settingsRemoteAccessListening
+  case settingsRemoteAccessNoTailnet
+  case settingsRemoteAccessPortInUse
+  case settingsRemoteAccessFailed
+  case settingsRemoteAccessRegister
+  case settingsRemoteAccessRegisterPaused
+  case settingsRemoteAccessDevices
+  case settingsRemoteAccessDeviceNote
+  case settingsRemoteAccessNeverConnected
+  case settingsRemoteAccessRegisterNote
+  case settingsRemoteAccessRemaining
+  case settingsRemoteAccessCopy
+  case settingsRemoteAccessExpired
+  case settingsRemoteAccessRenew
+  case settingsRemoteAccessRegistered
+  case settingsRemoteAccessRegisterNoTailnet
+  case settingsRemoteAccessUnregisterNote
+  case settingsRemoteAccessUnregisterFailed
   case updateToastTitle
   case updateToastAutoApply
   case updateToastManualApply
