@@ -49,7 +49,7 @@ struct HarnessComposerCardView: View {
       topSection
       if stream.showsQueuedInputs {
         HarnessComposerQueuedRow(
-          inputs: stream.queuedHumanInputs,
+          stream: stream,
           isTopEdge: !stream.hasActiveInquiry && !stream.showsComposerLiveStatus,
           isBottomEdge: !stream.showsComposerInput
         )
@@ -180,53 +180,6 @@ struct HarnessComposerCardView: View {
           lineWidth: Theme.Stroke.hairline
         )
     }
-  }
-}
-
-private struct HarnessComposerQueuedRow: View {
-  let inputs: [String]
-  let isTopEdge: Bool
-  let isBottomEdge: Bool
-
-  @Environment(\.localization) private var localization
-  @Environment(\.chromeFontResolver) private var fontResolver
-
-  var body: some View {
-    HStack(spacing: Theme.Space.step) {
-      Text(localization.format(.harnessComposerQueuedHeader, inputs.count))
-        .font(Font.theme.harnessLogAction)
-        .foregroundStyle(Color.theme.textMuted)
-        .fixedSize()
-      if let first = inputs.first {
-        fontResolver.text(
-          HarnessTextSanitizer.sanitizeTitle(first, limit: HarnessTextSanitizer.defaultTitleLimit),
-          base: Theme.Typography.harnessToolbar
-        )
-        .font(Font.theme.harnessToolbar)
-        .foregroundStyle(Color.theme.textSecondary)
-        .lineLimit(1)
-        .truncationMode(.tail)
-      }
-      Spacer(minLength: 0)
-      if inputs.count > 1 {
-        Text(localization.format(.harnessComposerQueuedMore, inputs.count - 1))
-          .font(Font.theme.harnessLogAction)
-          .foregroundStyle(Color.theme.harnessTextSubtle)
-          .fixedSize()
-      }
-    }
-    .padding(.horizontal, Theme.Layout.harnessComposerQueuedPadX)
-    .padding(.vertical, Theme.Layout.harnessComposerQueuedPadY)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(Color.theme.bgSunken)
-    .overlay(alignment: .bottom) {
-      if !isBottomEdge {
-        Rectangle()
-          .fill(Color.theme.surface1)
-          .frame(height: Theme.Stroke.hairline)
-      }
-    }
-    .clipShape(HarnessComposerCardTopShape(isRounded: isTopEdge, isBottomRounded: isBottomEdge))
   }
 }
 
