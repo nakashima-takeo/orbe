@@ -26,6 +26,9 @@ struct QuestionsView: View {
       .onChange(of: draft.freeText) {
         proxy.scrollTo(QuestionOptions.freeTextID, anchor: .bottom)
       }
+      .onChange(of: draft.pick) {
+        proxy.scrollTo(QuestionOptions.freeTextID, anchor: .bottom)
+      }
       .onChange(of: draft.index) {
         choiceHasFailed = false
         proxy.scrollTo(QuestionText.id, anchor: .top)
@@ -35,23 +38,26 @@ struct QuestionsView: View {
   }
 
   private var tabs: some View {
-    ScrollView(.horizontal) {
-      HStack(spacing: 20) {
-        ForEach(draft.questions.indices, id: \.self) { index in
-          let isCurrent = index == draft.index
-          Button {
-            draft.move(to: index)
-          } label: {
-            UnderlinedTab(title: draft.questions[index].header, isSelected: isCurrent) {
-              if draft.isAnswered(at: index) {
-                Icon(.check, size: 16, color: Palette.accentBright, label: "回答済み")
+    ScrollViewReader { proxy in
+      ScrollView(.horizontal) {
+        HStack(spacing: 20) {
+          ForEach(draft.questions.indices, id: \.self) { index in
+            let isCurrent = index == draft.index
+            Button {
+              draft.move(to: index)
+            } label: {
+              UnderlinedTab(title: draft.questions[index].header, isSelected: isCurrent) {
+                if draft.isAnswered(at: index) {
+                  Icon(.check, size: 16, color: Palette.accentBright, label: "回答済み")
+                }
               }
             }
+            .buttonStyle(RowButtonStyle())
+            .accessibilityAddTraits(isCurrent ? .isSelected : [])
           }
-          .buttonStyle(RowButtonStyle())
-          .accessibilityAddTraits(isCurrent ? .isSelected : [])
         }
       }
+      .onChange(of: draft.index, initial: true) { proxy.scrollTo(draft.index) }
     }
     .scrollIndicators(.hidden)
     .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
@@ -73,10 +79,10 @@ struct QuestionsView: View {
           }
           Spacer()
           Button(advanceLabel) {
-            if draft.isLast {
-              state.submit(&draft, to: request)
+            if let next = draft.next {
+              draft.move(to: next)
             } else {
-              draft.move(to: draft.index + 1)
+              state.submit(&draft, to: request)
             }
           }
           .buttonStyle(ActionButtonStyle(style: .primary, minWidth: 150))

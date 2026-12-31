@@ -81,14 +81,33 @@ struct RequestContentTests {
     draft.freeText = "  "
     #expect(!draft.canAdvance)
     draft.move(to: 1)
-    #expect(!draft.canAdvance)
+    #expect(draft.next == 0)
     draft.move(to: 0)
     draft.freeText = "来週消す"
     #expect(draft.canAdvance)
     draft.move(to: 1)
     #expect(draft.isAnswered(at: 0))
     #expect(draft.canAdvance)
+    #expect(draft.next == nil)
     draft.move(to: 0)
     #expect(draft.freeText == "来週消す")
+  }
+
+  @Test("1 番目の選択肢は、表示した問いでだけ選ばれ、見ていない問いが残る間は送れない") func unseenQuestionIsNotAnswered() {
+    let retry = Question(
+      id: "2", header: "再試行", body: "失敗したら、もう一度実行しますか？",
+      options: [Question.Option(id: "0", label: "実行する", description: "")], allowsFreeText: false)
+    var draft = QuestionDraft(SampleTexts.cleanupQuestions + [retry])
+    draft.move(to: 2)
+    #expect(draft.pick == .option("0"))
+    #expect(draft.isAnswered(at: 0))
+    #expect(!draft.isAnswered(at: 1))
+    #expect(draft.answers == nil)
+    #expect(draft.next == 1)
+    draft.move(to: 1)
+    #expect(draft.next == 2)
+    draft.move(to: 2)
+    #expect(draft.next == nil)
+    #expect(draft.answers?.map(\.question) == ["0", "1", "2"])
   }
 }

@@ -12,13 +12,16 @@ struct QuestionDraft: Hashable {
   private var picks: [Question.ID: Pick] = [:]
   private var texts: [Question.ID: String] = [:]
 
-  init(_ questions: [Question]) { self.questions = questions }
+  init(_ questions: [Question]) {
+    self.questions = questions
+    pickFirstIfUnseen()
+  }
 
   var current: Question { questions[index] }
   var isLast: Bool { index == questions.count - 1 }
 
   var pick: Pick? {
-    get { pick(for: current) }
+    get { picks[current.id] }
     set { picks[current.id] = newValue }
   }
 
@@ -32,24 +35,28 @@ struct QuestionDraft: Hashable {
     return answers.count == questions.count ? answers : nil
   }
 
-  var canAdvance: Bool { isLast ? answers != nil : answer(to: current) != nil }
+  var canAdvance: Bool { answer(to: current) != nil }
+
+  var next: Int? { isLast ? questions.firstIndex { answer(to: $0) == nil } : index + 1 }
 
   func isAnswered(at index: Int) -> Bool {
-    index < self.index && answer(to: questions[index]) != nil
+    index != self.index && answer(to: questions[index]) != nil
   }
 
   mutating func move(to index: Int) {
     self.index = index
     hasFailed = false
+    pickFirstIfUnseen()
   }
 
-  private func pick(for question: Question) -> Pick? {
-    picks[question.id] ?? question.options.first.map { .option($0.id) }
-      ?? (question.allowsFreeText ? .freeText : nil)
+  private mutating func pickFirstIfUnseen() {
+    guard picks[current.id] == nil else { return }
+    picks[current.id] =
+      current.options.first.map { .option($0.id) } ?? (current.allowsFreeText ? .freeText : nil)
   }
 
   private func answer(to question: Question) -> QuestionAnswer? {
-    switch pick(for: question) {
+    switch picks[question.id] {
     case .option(let id): return QuestionAnswer(question: question.id, value: .option(id))
     case .freeText:
       let text = (texts[question.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
