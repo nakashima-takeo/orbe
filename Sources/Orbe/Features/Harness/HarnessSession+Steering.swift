@@ -27,9 +27,9 @@ extension HarnessSession {
   }
 
   private func runsOnlyBetweenTurns(_ delivery: HarnessDelivery) -> Bool {
-    guard !kind.runsOwnCommandsDuringTurn, let command = delivery.cliCommandInput else {
-      return false
-    }
+    guard !kind.runsOwnCommandsDuringTurn, let command = delivery.cliCommandInput,
+      !command.name.contains("/")
+    else { return false }
     return command.prompt(using: cliCommands).hasPrefix("/")
   }
 

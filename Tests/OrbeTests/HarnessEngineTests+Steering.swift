@@ -212,16 +212,19 @@ extension HarnessEngineTests {
     let hub = try startHub(
       kind: .codex, adapterArguments: ["--steering"] + log.launchArguments, store: store)
     defer { Support.shutdown(hub) }
+    let request = "!await-steer\n!await-steer"
     let skill = "/deploy\n!echo"
-    Support.startSteerableTurn("!await-steer", in: hub)
-    for text in ["先の予約", "/compact", skill] { hub.submitHuman(text) }
+    let path = "/Users/me/Downloads/error.log を先に見て"
+    Support.startSteerableTurn(request, in: hub)
+    for text in ["先の予約", "/compact", path, skill] { hub.submitHuman(text) }
 
-    try Support.sendNow("/compact", in: hub)
-    try Support.sendNow(skill, in: hub)
+    for text in ["/compact", path, skill] { try Support.sendNow(text, in: hub) }
     Support.waitForOutcomes(in: hub, atLeast: 3)
 
-    XCTAssertEqual(shownDeliveries(hub), [["!await-steer"], [skill], ["/compact"], ["先の予約"]])
-    XCTAssertEqual(log.texts, ["!await-steer", "/compact", "先の予約"])
+    XCTAssertEqual(
+      shownDeliveries(hub), [[request], [path], [skill], ["/compact"], ["先の予約"]],
+      "割り込めないのは CLI 自身のコマンドだけで、絶対パスで始まる発言は割り込む")
+    XCTAssertEqual(log.texts, [request, "/compact", "先の予約"])
     XCTAssertEqual(Support.messages(in: hub, sessionId: "s1"), "$deploy\n!echo")
   }
 
