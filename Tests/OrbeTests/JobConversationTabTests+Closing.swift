@@ -5,18 +5,20 @@ import XCTest
 @testable import Orbe
 
 extension JobConversationTabTests {
-  func testTabsOfAnEndedRunCloseUnlessSelectedOrHoldingADraft() throws {
+  func testTabsOfAnEndedRunCloseUnlessSelectedOrHoldingUnsentText() throws {
     let gate = try CommandGate()
     _ = try runner.setJob(
       JobStoreTests.define(
         "child",
-        steps: ["selected", "draft", "answered"].map { JobRunnerTests.agent($0, "!permission x") }),
+        steps: ["selected", "draft", "stash", "answered"].map {
+          JobRunnerTests.agent($0, "!permission x")
+        }),
       in: wc.current.id, basedOn: nil)
     let id = try start(steps: [
       JobRunnerTests.subjob("s", "child"),
       JobRunnerTests.shell("wait", gate.wait, ["dependsOn": ["s"]]),
     ])
-    pumpMain(until: { runner.conversationWaits.count == 3 }, timeout: 20, "確認待ちが 3 つにならない")
+    pumpMain(until: { runner.conversationWaits.count == 4 }, timeout: 20, "確認待ちが 4 つにならない")
     let conversations = Dictionary(
       uniqueKeysWithValues: try runner.conversationsToOpen(of: id).map { ($0.step.step, $0.id) })
     let tabs = try conversations.mapValues {
@@ -26,6 +28,8 @@ extension JobConversationTabTests {
     let composer = try XCTUnwrap(wc.harnessHost(of: draft)?.streamModel?.composer)
     composer.setComposing(true)
     composer.updateDraftFromUser("書きかけ")
+    let stash = try XCTUnwrap(tabs["stash"])
+    stash.harnessBody?.stash.add("次の依頼")
     wc.session.select(selected)
     let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
     window.isKey = false
@@ -36,9 +40,9 @@ extension JobConversationTabTests {
       until: { runner.runs[id]?.steps["wait"]?.status == .running }, timeout: 20, "呼ばれた実行が終わらない")
 
     let kept = conversations.filter { wc.store.containsHarnessConversation($0.value) }.keys
-    XCTAssertEqual(Set(kept), ["selected", "draft"])
+    XCTAssertEqual(Set(kept), ["selected", "draft", "stash"])
     XCTAssertTrue(wc.activeTab === selected)
-    for tab in [selected, draft] {
+    for tab in [selected, draft, stash] {
       XCTAssertEqual(try tabHub(of: XCTUnwrap(tab.harnessBody)).owner, .tab)
     }
     try gate.open()
