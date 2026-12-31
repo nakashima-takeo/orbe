@@ -22,8 +22,8 @@ extension RemoteTimestamp: Codable {
   }
 
   public func encode(to encoder: any Encoder) throws {
-    // ISO8601FormatStyle はミリ秒より下を切り捨てる。Date の誤差で 1 ミリ秒前の文字にならないよう、0.5 ミリ秒を足す。
-    let date = Date(timeIntervalSince1970: (Double(milliseconds) + 0.5) / 1000)
+    // ISO8601FormatStyle のミリ秒は、Foundation の版により切り捨てか四捨五入になる。どちらでも同じ文字になるよう、0.25 ミリ秒を足す。
+    let date = Date(timeIntervalSince1970: (Double(milliseconds) + 0.25) / 1000)
     var container = encoder.singleValueContainer()
     try container.encode(Self.format.format(date))
   }
