@@ -71,6 +71,7 @@ final class SessionController {
     if let size = saved.file?.windowSize { store.setWindowSize(size) }
     // 一覧の更新が次の更新を呼ばないよう、attention には返さない。
     attention.onUpdate = { [weak self] in self?.onChange?(.attentionUpdated) }
+    attention.onJobsChanged = { [weak self] in self?.onChange?(.jobsChanged) }
     terminalWaits.onSettle = { ControlServer.shared.remoteStateDidChange() }
     wireTerminals()
     wireHarnessRuntime()

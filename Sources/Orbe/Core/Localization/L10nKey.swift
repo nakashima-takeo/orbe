@@ -1401,8 +1401,23 @@ enum L10nKey: String, CaseIterable, Sendable {
   case attentionHintJump
   case attentionHintSelect
   case attentionHintClose
+  case attentionHintJobs
+  case attentionHintAnswer
+  case attentionHintAskAI
+  case attentionHintBack
   case attentionEmpty
   case attentionTurnFailed
+  case jobsTitle
+  case jobStateHeld
+  case jobStateRunning
+  case jobStateIdle
+  case jobStateDisabled
+  case jobTimeRunning
+  case jobTimeNextStart
+  case jobTimeLastEnd
+  case jobTimeNeverRun
+  case jobDraftProblem
+  case jobDraftStatus
   case menubarWorkingSummary
   case menubarClickToTab
   case menubarOpenOrbe
