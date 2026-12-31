@@ -4,6 +4,33 @@ import XCTest
 @testable import Orbe
 
 extension AttentionControllerTests {
+  @MainActor private func openWindowWithTwoTabs() -> WindowController {
+    SessionController.saveWorkspaces(tabs: 2)
+    UserPresence.makeOverride = { [user] in user.presence }
+    let window = OrbeWindowFake()
+    let wc = WindowController(window: window, terminals: TabTerminalsFake())
+    wc.dismissPalette()
+    window.isKey = true
+    pumpMain(until: { wc.current.tabs.allSatisfy(\.activated) }, "前提: タブが起動している")
+    return wc
+  }
+
+  @MainActor func testOpeningTheListReadsTheVisibleTabSoThatEnterReachesTheWaitingTab() throws {
+    let wc = openWindowWithTwoTabs()
+    let (shown, waiting) = (wc.current.tabs[0], wc.current.tabs[1])
+    setReportedState(waiting, "waiting")
+    user.pass(5)
+    setReportedState(shown, "done")
+    wc.session.attention.refresh()
+    XCTAssertEqual(
+      wc.attentionStore.rows.map(\.source), [.tab(shown.id), .tab(waiting.id)], "前提")
+
+    user.reading.secondsSinceOperation = 0
+    wc.showAttentionPalette()
+    wc.model.attentionPalette?.activate()
+    XCTAssertTrue(wc.activeTab === waiting, "いま見ているタブへ移ろうとした")
+  }
+
   @MainActor func testACompletionStaysUnreadUntilTheUserOperatesAfterIt() throws {
     let session = startWithTwoTabs()
     let attention = session.attention

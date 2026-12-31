@@ -4,10 +4,9 @@ import XCTest
 @testable import Orbe
 
 extension SessionController {
-  static func started(
-    tabs count: Int, soundPlayer: SoundPlayerFake = SoundPlayerFake(), user: UserPresenceFake,
-    file: StaticString = #filePath, line: UInt = #line
-  ) -> SessionController {
+  static func saveWorkspaces(
+    tabs count: Int, file: StaticString = #filePath, line: UInt = #line
+  ) {
     AppStatePersistence.save(
       AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
     XCTAssertTrue(
@@ -20,6 +19,13 @@ extension SessionController {
               tabs: (0..<count).map { _ in .terminal(cwd: "/tmp") }),
             WorkspaceState(name: "back", rootPath: "/tmp", activeTab: 0, tabs: []),
           ])), file: file, line: line)
+  }
+
+  static func started(
+    tabs count: Int, soundPlayer: SoundPlayerFake = SoundPlayerFake(), user: UserPresenceFake,
+    file: StaticString = #filePath, line: UInt = #line
+  ) -> SessionController {
+    saveWorkspaces(tabs: count, file: file, line: line)
     let session = SessionController(
       terminals: TabTerminalsFake(), soundPlayer: soundPlayer, presence: user.presence)
     session.start()

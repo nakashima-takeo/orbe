@@ -36,7 +36,7 @@ private final class ThisMac {
     let isProtectedDataAvailable = MainActor.assumeIsolated {
       NSApplication.shared.isProtectedDataAvailable
     }
-    let operations = UserOperationMonitor.eventTypes.compactMap {
+    let operations = (UserOperationMonitor.eventTypes + [.flagsChanged]).compactMap {
       CGEventType(rawValue: UInt32($0.rawValue))
     }
     return UserPresence.Reading(

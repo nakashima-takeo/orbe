@@ -27,6 +27,8 @@ extension WindowController {
     let p = AttentionPaletteModel(localization: localization)
     p.onDismiss = { [weak self] in self?.dismissPalette() }
     p.onFocusRow = { [weak self] row in self?.focusAttentionRow(row) }
+    reportVisibility()
+    session.attention.refresh()
     p.setRows(attentionStore.rows)
     model.attentionPalette = p
     model.overlay = .attentionPalette
