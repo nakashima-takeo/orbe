@@ -131,10 +131,10 @@ extension SidebarScrollbarTests {
 
   func testClickingUnderTheDraggedThumbSelectsTheRowImmediatelyAfterReleaseOutside() throws {
     let tree = try hostTree()
-    move(tree, to: 100)
     let thumb = thumbFrame(tree, at: 100)
     let start = pointOnThumb(thumb)
     hover(tree, start)
+    move(tree, to: 100)
     tree.send(.leftMouseDown, at: start)
     let drag = NSPoint(x: start.x, y: start.y - thumb.height)
     tree.send(.leftMouseDragged, at: drag)
