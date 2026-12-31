@@ -136,7 +136,7 @@ extension HarnessLinkHoverTests {
     defer { window.contentView = nil }
     let text = "本文 詳細 を参照"
     XCTAssertEqual(view.accessibilityRole(), .textArea)
-    XCTAssertEqual(view.accessibilityValue() as? String, text)
+    XCTAssertEqual(view.accessibilityValue(), text)
     XCTAssertTrue(try accessibilityReadableTexts(in: window).contains(text))
     XCTAssertTrue(window.makeFirstResponder(view))
     let range = (text as NSString).range(of: "本文 詳細")
@@ -301,7 +301,7 @@ extension HarnessLinkHoverTests {
     assertInvalidated(current)
     XCTAssertFalse(view.hasLinks)
     XCTAssertTrue(accessibleLinks(in: view).isEmpty)
-    XCTAssertEqual(view.accessibilityValue() as? String, "本文")
+    XCTAssertEqual(view.accessibilityValue(), "本文")
     XCTAssertEqual(TestIsolation.openedExternally, [.url(url)])
   }
 
