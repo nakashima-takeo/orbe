@@ -8,6 +8,8 @@ final class SessionController {
   let settingsStore = SettingsStore()
   let agentLauncher = AgentLauncher()
   let sessionLog = AgentSessionLog()
+  private(set) lazy var sessionTitleTracker = makeSessionTitleTracker()
+  var lastEmittedTitles: [Int: String] = [:]
   let localization = LocalizationStore(
     language: Language(rawValue: AppStatePersistence.load()?.preferredLanguage ?? "")
       ?? .systemDefault)

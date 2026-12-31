@@ -89,7 +89,11 @@ final class WorkspaceTab {
 
   var onEvent: ((TabEvent) -> Void)?
 
-  var explicitTitle: String?
+  var explicitTitle: String? {
+    didSet {
+      if explicitTitle != oldValue { onEvent?(.titleChanged) }
+    }
+  }
 
   var kind: TabState.Kind {
     switch body {
@@ -137,13 +141,6 @@ final class WorkspaceTab {
     }
   }
 
-  var reportedTitle: String {
-    switch body {
-    case .terminal(let b): b.title
-    case .harness(let b): b.conversationTitle ?? ""
-    }
-  }
-
   var groupKey: String { group.key }
 
   var isJobTab: Bool {
@@ -163,6 +160,7 @@ final class WorkspaceTab {
   func derivedTitle(workspaceRoot: String?) -> String {
     switch body {
     case .terminal(let b):
+      if let title = b.sessionTitle { return title }
       if !b.title.isEmpty, b.title != b.cwd { return b.title }
       return TabTitle.derive(pwd: b.cwd, root: workspaceRoot)
     case .harness(let b):

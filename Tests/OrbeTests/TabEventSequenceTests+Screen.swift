@@ -4,7 +4,7 @@ import XCTest
 @testable import Orbe
 
 extension TabEventSequenceTests {
-  func testAFolderChangeThatMergesTwoGroupsReportsOnlyTheFolder() throws {
+  func testAFolderChangeThatMergesTwoGroupsReportsOnlyTheFolderAndTheTitle() throws {
     let wc = try open([
       WorkspaceState(
         name: "main", rootPath: "/tmp", activeTab: 0,
@@ -19,7 +19,7 @@ extension TabEventSequenceTests {
     nextTurn()
 
     XCTAssertTrue(moving.group === staying.group, "前提: 連が合わさる")
-    XCTAssertEqual(recorder.take(), [.pwd("/tmp/g2", moving.id)])
+    XCTAssertEqual(recorder.take(), [.pwd("/tmp/g2", moving.id), .title("t/g2", moving.id)])
   }
 
   func testATabChosenWhileTheWindowIsClosedTurnsIdleOnceTheWindowOpens() throws {

@@ -85,8 +85,10 @@ extension SessionController {
     notify(.tabsClosed(tabs))
     for tab in tabs.filter({ $0 !== selected }) + tabs.filter({ $0 === selected }) {
       tab.onEvent = nil
+      lastEmittedTitles[tab.id] = nil
       ControlServer.shared.emit(.tabClosed(tabId: tab.id))
     }
+    scheduleSessionTitleSync()
   }
 
   private func closeTerminals(of tabs: [WorkspaceTab]) {

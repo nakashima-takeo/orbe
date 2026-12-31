@@ -50,8 +50,8 @@ extension WindowController {
 
   private func show(_ event: TabEvent, of tab: WorkspaceTab) {
     switch event {
-    case .agentState, .needsAttention, .closeRequested, .connectionChanged: break
-    case .agentChanged, .title, .pwd, .identity: refreshChrome()
+    case .agentState, .needsAttention, .hookReported, .closeRequested, .connectionChanged: break
+    case .agentChanged, .titleChanged, .pwd, .identity: refreshChrome()
     case .terminalStatusChanged: showTerminalStatus(of: tab)
     case .cwdSynced: releaseFacesOfRemovedGroups()
     }

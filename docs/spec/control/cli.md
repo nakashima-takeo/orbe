@@ -27,7 +27,7 @@ updated: 2026-12-31
 
 `close`・`text`・`send`・`key` は、[呼び出し元のタブを特定できるとき](#文脈解決)に限り `<tab>` を省略できる。別インスタンスの操作には、宛先の `orb tab list` に表示されるタブ ID を指定する。
 
-- `orb tab list [--workspace <id|current>] [--json]` … タブ一覧（`--json` は `list_tabs` の結果を透過出力し `tabId`/`workspaceId`/`workspaceName`/`kind`/`title`/`cwd`/`agentState`/`agentSessionId`/`active` を含む。`kind` は `--json` にだけ出力し、人間向けの TSV 列は `tabId`・`ws:<workspaceId>`・`title`・`cwd`・`agentState` で構成し、接続済みハーネスタブの `agentState` も同じ列へ出力する）。`--workspace` は `list_tabs` の `workspaceId` として渡り、今ある workspace のどれでもない ID は control が拒否する（exit 1）。人間向けの `*` は「前面 workspace で選択中」のタブ 1 枚に付く——`active` は背景 workspace でも true になりうるので、前面かは workspace 一覧と合わせて判定する。
+- `orb tab list [--workspace <id|current>] [--json]` … タブ一覧（`--json` は `list_tabs` の結果を透過出力し `tabId`/`workspaceId`/`workspaceName`/`kind`/`title`/`cwd`/`agentState`/`agentSessionId`/`active` を含む。`kind` は `--json` にだけ出力し、人間向けの TSV 列は `tabId`・`ws:<workspaceId>`・`title`・`cwd`・`agentState` で構成し、接続済みハーネスタブの `agentState` も同じ列へ出力する。列の中の制御文字は空白に置き換える）。`--workspace` は `list_tabs` の `workspaceId` として渡り、今ある workspace のどれでもない ID は control が拒否する（exit 1）。人間向けの `*` は「前面 workspace で選択中」のタブ 1 枚に付く——`active` は背景 workspace でも true になりうるので、前面かは workspace 一覧と合わせて判定する。
 - `orb tab new [--workspace <id|current>] [--dir <path>] [--cmd "…"]` … 新タブを開く。新 tabId を返す。
 - `orb tab close [<tab>]` … GUI の Cmd+W と同一（アクティブ WS の最後のタブを閉じても、0 タブの空状態で残す）。
 - `orb tab focus <tab>` … 別 WS なら activate 込み。位置引数必須。
@@ -143,7 +143,7 @@ updated: 2026-12-31
 
 `--after` に渡す seq は `orb tab list --json` や書き込み系の `--json` 応答から取る（[api](api.md)）。`tab send --json` の `seq` を `wait --after` に渡せば、送信と待機の隙間に済んだ変化を取りこぼさず、前ターンの古いイベントも掴まない。エージェントに問うて答えを待つだけなら `agent prompt` が seq を隠して同じことをする。
 
-kind の語彙と値域の検証は control が持つ（未知 kind は CLI を素通りして control が弾く）。人間向け出力行は `kind\ttab\tvalue`。`agent_state` のイベントは状態語に加えて遷移時点の文言と session id を運び、`--json` でそのまま読める。
+kind の語彙と値域の検証は control が持つ（未知 kind は CLI を素通りして control が弾く）。人間向け出力行は `kind\ttab\tvalue` で、`value` の中の制御文字は空白に置き換える。`agent_state` のイベントは状態語に加えて遷移時点の文言と session id を運び、`--json` でそのまま読める。
 
 ### 共通
 

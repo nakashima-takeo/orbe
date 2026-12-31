@@ -2,13 +2,15 @@ import Foundation
 import OrbeSessionLog
 
 extension SessionController {
-  func wire(_ tab: WorkspaceTab) -> WorkspaceTab {
+  func wire(_ tab: WorkspaceTab, in workspace: Workspace) -> WorkspaceTab {
+    lastEmittedTitles[tab.id] = tab.displayTitle(workspaceRoot: workspace.rootPath)
     tab.onEvent = { [weak self, weak tab] event in
       guard let self, let tab else { return }
       receive(event, from: tab)
     }
     tab.harnessBody.map(wireStashPersistence(of:))
     notify(.tabCreated(tab))
+    scheduleSessionTitleSync()
     return tab
   }
 
@@ -18,17 +20,39 @@ extension SessionController {
       ControlServer.shared.emit(event)
     }
     switch event {
-    case .agentState, .needsAttention, .title, .terminalStatusChanged: break
-    case .agentChanged: keep(tab)
-    case .pwd: tabDidReportPwd(tab)
+    case .agentState, .needsAttention, .terminalStatusChanged: break
+    case .agentChanged:
+      keep(tab)
+      scheduleSessionTitleSync()
+    case .hookReported:
+      if let body = tab.terminalBody { sessionTitleTracker.refreshIfTracked(body) }
+    case .titleChanged: emitTitleIfChanged(of: tab)
+    case .pwd:
+      emitTitleIfChanged(of: tab)
+      tabDidReportPwd(tab)
     case .identity(let transition, let date):
       recordSessionEvent(transition, at: date, of: tab)
       scheduleSave()
     case .closeRequested: closeTab(tab, origin: .process)
-    case .cwdSynced: syncHarnessCwd(tab)
+    case .cwdSynced:
+      emitTitleIfChanged(of: tab)
+      syncHarnessCwd(tab)
     case .connectionChanged: MainActor.assumeIsolated { rescheduleFallbackRecoveryCheck() }
     }
     notify(.tab(event, tab))
+  }
+
+  func emitTitleIfChanged(of tab: WorkspaceTab) {
+    guard let index = store.workspaceIndex(of: tab) else { return }
+    let title = tab.displayTitle(workspaceRoot: workspaces[index].rootPath)
+    guard title != lastEmittedTitles.updateValue(title, forKey: tab.id) else { return }
+    ControlServer.shared.emit(.title(tabId: tab.id, title: title))
+  }
+
+  func syncLastEmittedTitles(in workspace: Workspace) {
+    for tab in store.allTabs(in: workspace) {
+      lastEmittedTitles[tab.id] = tab.displayTitle(workspaceRoot: workspace.rootPath)
+    }
   }
 
   private func tabDidReportPwd(_ tab: WorkspaceTab) {

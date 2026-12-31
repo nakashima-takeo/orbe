@@ -167,7 +167,7 @@ final class TabEventSequenceTests: OrbeTestCase {
       recorder.take(), [.state("clear", ids[0], session: "s-1"), .state("clear", ids[1])])
   }
 
-  func testReconnectingReportsStateThenTitleThenFolderForEachTab() throws {
+  func testReconnectingReportsStateThenFolderThenTitleForEachTab() throws {
     let workspaceId = UUID()
     tabTerminals.isListing = true
     let wc = try open([
@@ -200,9 +200,9 @@ final class TabEventSequenceTests: OrbeTestCase {
       recorder.take(),
       [
         .state("done", 1, session: "s-1"), .state("idle", 1, session: "s-1"),
-        .title("title 1", 1), .pwd("/private/tmp", 1),
+        .pwd("/private/tmp", 1), .title("title 1", 1),
         .state("waiting", 2, message: "続けますか", session: "s-2"),
-        .title("title 2", 2), .pwd("/private/tmp", 2),
+        .pwd("/private/tmp", 2), .title("title 2", 2),
       ])
   }
 }

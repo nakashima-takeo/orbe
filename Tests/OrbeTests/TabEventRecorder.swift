@@ -42,6 +42,12 @@ final class TabEventRecorder {
     seq = latestSeq()
   }
 
+  init(_ session: SessionController) {
+    wire = ControlWire(target: nil)
+    ControlServer.shared.target = session
+    seq = latestSeq()
+  }
+
   func teardown() { wire.teardown() }
 
   func take(file: StaticString = #filePath, line: UInt = #line) -> [RecordedTabEvent] {

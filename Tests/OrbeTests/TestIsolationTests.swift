@@ -269,6 +269,20 @@ final class TestIsolationTests: OrbeTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: ghosttyUser.path), "user 層は不在＝読まれない")
   }
 
+  func testSessionTitleRootsPointIntoCaseDirWithoutCreatingIt() throws {
+    let dir = TestScratch.caseDir
+    let sessionTitleRoots = try XCTUnwrap(AgentSessionTitleReader.rootsOverride)
+    let sessionTitlesDir = dir.appendingPathComponent("agent-session-titles")
+    for url in [
+      sessionTitleRoots.claudeProjectsDir, sessionTitleRoots.codexSessionIndexURL,
+      sessionTitleRoots.agyAnnotationsDir,
+    ] {
+      XCTAssertEqual(url.deletingLastPathComponent().path, sessionTitlesDir.path)
+      XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "未作成 URL で隔離する")
+    }
+    XCTAssertFalse(FileManager.default.fileExists(atPath: sessionTitlesDir.path))
+  }
+
   func testBeginCaseResetsPreferencesAndUpdateBackendToFreshIsolatedDefaults() throws {
     let initial = try XCTUnwrap(AppPreferences.current as? InMemoryPreferences)
     XCTAssertNil(initial.bool(forKey: "OrbeUpdateAutoDownload"))
