@@ -6,6 +6,8 @@ public struct RemoteTimestamp: Hashable, Sendable {
   public init(_ date: Date) {
     milliseconds = Int64((date.timeIntervalSince1970 * 1000).rounded())
   }
+
+  public var date: Date { Date(timeIntervalSince1970: Double(milliseconds) / 1000) }
 }
 
 extension RemoteTimestamp: Codable {

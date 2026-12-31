@@ -26,6 +26,7 @@ enum L10n {
     .merging(homeTable) { a, _ in a }
     .merging(terminalTable) { a, _ in a }
     .merging(loginItemTable) { a, _ in a }
+    .merging(remoteAccessTable) { a, _ in a }
 
   private static let baseTable: [L10nKey: (ja: String, en: String)] = [
     .menuServices: ("サービス", "Services"),

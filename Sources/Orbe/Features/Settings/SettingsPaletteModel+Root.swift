@@ -76,6 +76,7 @@ extension SettingsPaletteModel {
     rows.append(.language)
     if update != nil { rows.append(.update) }
     if loginItem != nil { rows.append(.loginItem) }
+    if let remoteAccessEntry { rows.append(.subpalette(remoteAccessEntry)) }
     if cmdTapPermissionGranted != nil { rows.append(.cmdTapPermission) }
     return rows
   }
