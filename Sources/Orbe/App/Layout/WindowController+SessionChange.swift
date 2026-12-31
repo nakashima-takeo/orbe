@@ -49,6 +49,9 @@ extension WindowController {
     case .terminalsReopened: terminalsDidReopen()
     case .attentionUpdated: attentionDidUpdate()
     case .jobsChanged: jobsDidChange()
+    case .closedAgentRecordsChanged:
+      refreshClosedAgentsPalette()
+      refreshTabAddMenuClosedAgents()
     }
   }
 

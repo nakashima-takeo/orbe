@@ -8,9 +8,18 @@ extension SessionController {
     if let rejection = ControlDirectory.rejection("cwd", cwd) { return .failure(rejection) }
     let firstInput = prompt.flatMap { $0.isEmpty ? nil : $0 }
     return resolveAgentLaunch(command: command, workspaceId: workspaceId).flatMap { target in
-      launchAgentTab(
-        target, command: AgentCatalog.startCommand(target.agent, firstInput: firstInput),
-        cwd: cwd, startedWithInput: firstInput != nil, openedByJob: openedByJob)
+      if let refusal = startRefusal { return .failure(refusal) }
+      guard
+        let opened = launchAgent(
+          target.agent, workspaceIndex: target.workspaceIndex, cwd: cwd, firstInput: firstInput,
+          openedByJob: openedByJob)
+      else {
+        return .failure(ControlError(code: -32000, message: "spawn failed"))
+      }
+      return .success(
+        AgentLaunch(
+          tabId: opened.tabId, workspaceId: opened.workspaceId, agent: target.agent,
+          startedWithInput: firstInput != nil))
     }
   }
 
@@ -88,23 +97,5 @@ extension SessionController {
       return .failure(ControlError(code: -32000, message: "no agent detected"))
     }
     return .success(AgentLaunchTarget(workspaceIndex: index, agent: agent))
-  }
-
-  private func launchAgentTab(
-    _ target: AgentLaunchTarget, command: String, cwd: String?, startedWithInput: Bool,
-    openedByJob: Bool
-  ) -> Result<AgentLaunch, ControlError> {
-    if let refusal = startRefusal { return .failure(refusal) }
-    guard
-      let opened = openTab(
-        workspaceIndex: target.workspaceIndex, cwd: cwd, command: command,
-        env: agentLauncher.launchEnvironment, openedByJob: openedByJob)
-    else {
-      return .failure(ControlError(code: -32000, message: "spawn failed"))
-    }
-    return .success(
-      AgentLaunch(
-        tabId: opened.tabId, workspaceId: opened.workspaceId, agent: target.agent,
-        startedWithInput: startedWithInput))
   }
 }

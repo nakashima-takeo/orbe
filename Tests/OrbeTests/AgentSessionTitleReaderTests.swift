@@ -6,15 +6,9 @@ import XCTest
 @testable import Orbe
 
 final class AgentSessionTitleReaderTests: OrbeTestCase {
-  func makeRoots(_ name: String = "roots") throws -> AgentSessionTitleReader.Roots {
+  func makeRoots(_ name: String = "roots") throws -> AgentRecordRoots {
     let base = TestScratch.caseDir.appendingPathComponent(name, isDirectory: true)
-    let claude = base.appendingPathComponent("claude-projects", isDirectory: true)
-    let codex = base.appendingPathComponent("codex-session-index.jsonl")
-    let agy = base.appendingPathComponent("agy-annotations", isDirectory: true)
-    try FileManager.default.createDirectory(at: claude, withIntermediateDirectories: true)
-    try FileManager.default.createDirectory(at: agy, withIntermediateDirectories: true)
-    return AgentSessionTitleReader.Roots(
-      claudeProjectsDir: claude, codexSessionIndexURL: codex, agyAnnotationsDir: agy)
+    return try makeAgentRecordRoots(in: base)
   }
 
   func writeUTF8(_ text: String, to url: URL) throws {
@@ -24,7 +18,7 @@ final class AgentSessionTitleReaderTests: OrbeTestCase {
   }
 
   func claudeJSONLURL(
-    roots: AgentSessionTitleReader.Roots, dirName: String, sessionId: String
+    roots: AgentRecordRoots, dirName: String, sessionId: String
   ) -> URL {
     roots.claudeProjectsDir
       .appendingPathComponent(dirName, isDirectory: true)
@@ -99,6 +93,23 @@ final class AgentSessionTitleReaderTests: OrbeTestCase {
       reader.lookup(command: "codex", sessionId: "c-1"), .unavailable, "ディレクトリは .unavailable")
   }
 
+  func testTitlesWrittenInAnUnknownFormAreUnavailable() throws {
+    let roots = try makeRoots()
+    let reader = AgentSessionTitleReader(roots: roots)
+    try writeUTF8(
+      #"{"type":"ai-title","title":"会話名","sessionId":"a"}"#,
+      to: claudeJSONLURL(roots: roots, dirName: "-proj", sessionId: "a"))
+    try writeUTF8(#"{"id":"a","name":"会話名"}"#, to: roots.codexSessionIndexURL)
+    try writeUTF8(
+      "title: { text: \"会話名\" }", to: roots.agyAnnotationsDir.appendingPathComponent("a.pbtxt"))
+
+    for command in ["claude", "codex", "agy"] {
+      XCTAssertEqual(
+        reader.lookup(command: command, sessionId: "a", cwdHints: ["/proj"]), .unavailable, command)
+    }
+    XCTAssertEqual(reader.lookup(command: "codex", sessionId: "b"), .absent)
+  }
+
   func testDeeplyNestedRowsAreReadOnABackgroundQueue() throws {
     let roots = try makeRoots()
     let reader = AgentSessionTitleReader(roots: roots)
@@ -114,7 +125,7 @@ final class AgentSessionTitleReaderTests: OrbeTestCase {
         #"{"id":"c-\#($0)","thread_name":"Codex","content":\#($1)}"#
       }.joined(separator: "\n"), to: roots.codexSessionIndexURL)
 
-    var results: [SessionTitleLookup] = []
+    var results: [AgentRecordLookup<String>] = []
     // main スレッドはスタックが大きく、読み取りに使うキューでは足りなくなる深さでも落ちない。
     DispatchQueue(label: "dev.orbe.tests.session-title").async {
       let read = [("claude", "s-1"), ("codex", "c-0"), ("codex", "c-1")].map {
@@ -195,13 +206,34 @@ final class AgentSessionTitleReaderTests: OrbeTestCase {
     close(fd)
     XCTAssertEqual(
       reader.lookup(command: "agy", sessionId: "a-err"), .found("fixed"),
-      ".unavailable はキャッシュされず同一 FileStamp の修復後すぐ .found を返す")
+      ".unavailable はキャッシュされず同一 Stamp の修復後すぐ .found を返す")
 
     let oversized =
       "title: \"" + String(repeating: "a", count: AgentSessionTitleReader.maxAgyAnnotationBytes)
       + "\""
     try writeUTF8(oversized, to: url)
     XCTAssertEqual(reader.lookup(command: "agy", sessionId: "a-err"), .unavailable)
+  }
+
+  func testWholeClaudeRecordIsSearchedOnlyWhenRequested() throws {
+    let roots = try makeRoots()
+    let padding = paddingBlock(bytes: 1_200_000)
+    let title = #"{"type":"ai-title","aiTitle":"先頭の題","sessionId":"titled"}"# + "\n"
+    try writeUTF8(
+      title + padding, to: claudeJSONLURL(roots: roots, dirName: "-proj", sessionId: "titled"))
+    try writeUTF8(
+      padding, to: claudeJSONLURL(roots: roots, dirName: "-proj", sessionId: "untitled"))
+
+    let tail = AgentSessionTitleReader(roots: roots)
+    let whole = AgentSessionTitleReader(roots: roots, searchesWholeClaudeRecord: true)
+    for id in ["titled", "untitled"] {
+      XCTAssertEqual(
+        tail.lookup(command: "claude", sessionId: id, cwdHints: ["/proj"]), .unavailable, id)
+    }
+    XCTAssertEqual(
+      whole.lookup(command: "claude", sessionId: "titled", cwdHints: ["/proj"]), .found("先頭の題"))
+    XCTAssertEqual(
+      whole.lookup(command: "claude", sessionId: "untitled", cwdHints: ["/proj"]), .absent)
   }
 
   func testPermissionDeniedReturnsUnavailableAcrossAllCLIsAndRecovers() throws {

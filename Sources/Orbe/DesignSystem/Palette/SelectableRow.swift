@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SelectableRow<Content: View>: View {
   let selected: Bool
+  var cornerRadius = Theme.Radius.row
   let action: () -> Void
   var onHoverEnter: () -> Void = {}
   var trailingHoverActions: AnyView?
@@ -31,7 +32,7 @@ struct SelectableRow<Content: View>: View {
       .environment(\.paletteRowSelected, selected)
       .environment(\.paletteRowHovered, isHovered)
       .background(
-        RoundedRectangle(cornerRadius: Theme.Radius.row)
+        RoundedRectangle(cornerRadius: cornerRadius)
           .fill(rowFill)
       )
       .onHover { hovering in

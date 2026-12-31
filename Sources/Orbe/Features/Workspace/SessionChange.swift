@@ -35,4 +35,5 @@ enum SessionChange {
   case attentionUpdated
   // ジョブの状態・きっかけ・登録のどれかが変わった可能性がある。
   case jobsChanged
+  case closedAgentRecordsChanged
 }

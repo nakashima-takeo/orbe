@@ -30,10 +30,30 @@ extension SessionController {
     return available.first { $0.command == command }
   }
 
-  func launchAgent(_ agent: ResolvedAgent) {
+  @discardableResult
+  func launchConversation(
+    _ option: AgentLaunchOption, workspaceIndex: Int, cwd: String? = nil,
+    firstInput: String? = nil, selection: NewTabSelection = .tab
+  ) -> OpenedTab? {
+    switch option {
+    case .cli(let agent):
+      launchAgent(
+        agent, workspaceIndex: workspaceIndex, cwd: cwd, firstInput: firstInput,
+        selection: selection)
+    case .harness:
+      launchHarnessTab(
+        workspaceIndex: workspaceIndex, cwd: cwd, firstInput: firstInput, selection: selection)
+    }
+  }
+
+  func launchAgent(
+    _ agent: ResolvedAgent, workspaceIndex: Int, cwd: String?, firstInput: String?,
+    selection: NewTabSelection = .tab, openedByJob: Bool = false
+  ) -> OpenedTab? {
     openTab(
-      workspaceIndex: activeWorkspace, cwd: nil, command: AgentCatalog.startCommand(agent),
-      env: agentLauncher.launchEnvironment)
+      workspaceIndex: workspaceIndex, cwd: cwd,
+      command: AgentCatalog.startCommand(agent, firstInput: firstInput),
+      env: agentLauncher.launchEnvironment, selection: selection, openedByJob: openedByJob)
   }
 
   func resumeSpawn(in workspace: Workspace) -> WorkspaceTab.ResumeSpawn {

@@ -10,6 +10,7 @@ final class SessionController {
   let sessionLog = AgentSessionLog()
   let lastExchanges = LastExchangeStore()
   private(set) lazy var sessionTitleTracker = makeSessionTitleTracker()
+  private(set) lazy var closedAgentRecords = makeClosedAgentRecords()
   var lastEmittedTitles: [Int: String] = [:]
   let localization = LocalizationStore(
     language: Language(rawValue: AppStatePersistence.load()?.preferredLanguage ?? "")
@@ -22,6 +23,7 @@ final class SessionController {
   var closedBeforeConnecting: Set<Int> = []
   var onChange: ((SessionChange) -> Void)?
   var onFirstListed: (() -> Void)?
+  var conversationStartWaits: [UUID: ConversationStartWait] = [:]
   var onWorkspaceRemoved: ((UUID) -> Void)?
   var onWorkspaceDirChanged: (() -> Void)?
   var whenJobsReady: (@escaping () -> Void) -> Void = { $0() }
@@ -82,11 +84,13 @@ final class SessionController {
     }
     ensureHome()
     agentLauncher.syncAgentPluginOnLaunch()
+    loadClosedAgentRecords()
   }
 
   func notify(_ change: SessionChange) {
     onChange?(change)
     attention.receive(change)
+    settleConversationStarts(after: change)
     ControlServer.shared.remoteStateDidChange()
   }
 }

@@ -6,7 +6,7 @@ extension SessionController {
     workspaceIndex: Int,
     cwd: String?,
     firstInput: String?,
-    selects: Bool = true
+    selection: NewTabSelection = .tab
   ) -> OpenedTab? {
     let conversationId = UUID()
     guard !isTerminatingHarness, workspaces.indices.contains(workspaceIndex),
@@ -23,8 +23,7 @@ extension SessionController {
       binding: .fresh(draft: draft, environment: inspection.environment)
     )
     _ = wire(tab, in: ws)
-    let opened = place(
-      tab, workspaceIndex: workspaceIndex, selection: selects ? .tab : .unselected)
+    let opened = place(tab, workspaceIndex: workspaceIndex, selection: selection)
     let normalizedInput = firstInput.flatMap {
       $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0
     }

@@ -23,19 +23,20 @@ extension HarnessLaunchAndFirstInputTests {
     let existingTab = try XCTUnwrap(wc.current.tabs.first)
     let opened = try XCTUnwrap(
       wc.session.launchHarnessTab(
-        workspaceIndex: 0, cwd: repo.root, firstInput: "!say bg-unselected", selects: false))
+        workspaceIndex: 0, cwd: repo.root, firstInput: "!say bg-unselected", selection: .unselected)
+    )
     let bgTab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let bgBody = try XCTUnwrap(bgTab.harnessBody)
 
-    XCTAssertTrue(wc.activeTab === existingTab, "selects: false は選択タブを変更しない")
-    XCTAssertTrue(bgTab.activated, "selects: false の新規起動も即座に activated になる")
+    XCTAssertTrue(wc.activeTab === existingTab, "選択しない起動は、選択タブを変更しない")
+    XCTAssertTrue(bgTab.activated, "選択しない新規起動も即座に activated になる")
     XCTAssertEqual(wc.current.dormantAgentCount(), 0, "新規起動タブは休眠計上に含めない")
     pumpMain(
       until: {
         guard case .live(let hub) = bgBody.binding else { return false }
         return Support.outcomeCount(in: hub) >= 1
       },
-      "selects: false の新規起動が即接続され firstInput が送信される")
+      "選択しない新規起動が即接続され firstInput が送信される")
     guard case .live(let hub) = bgBody.binding else { return XCTFail(".live でない") }
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("bg-unselected"))
 
