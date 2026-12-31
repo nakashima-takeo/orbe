@@ -73,12 +73,17 @@ struct RowListKey: Equatable {
 }
 
 final class RowList<Source: RowListSource>: NSScrollView {
+  private enum SelectionPhase {
+    case awaitingUpdate, restoring, active
+  }
+
   let list: RowListView<Source>
-  let scrollbar = RowListScrollbar()
+  let scrollbar = SidebarScrollbar()
   private var hoverArea: NSTrackingArea?
   private var rowsVersion: Int?
   private var selection: Source.Selection?
   private var revealVersion: Int?
+  private var selectionPhase = SelectionPhase.awaitingUpdate
   private var pendingReveal: (selection: Source.Selection, centered: Bool)?
 
   init(source: Source, rowHeight: CGFloat, trailingSpace: Bool = true) {
@@ -111,6 +116,7 @@ final class RowList<Source: RowListSource>: NSScrollView {
     rowsVersion: Int, selection: Source.Selection?, revealVersion: Int? = nil, emoji: NSFont?,
     wantsFocus: Bool
   ) {
+    if selectionPhase == .awaitingUpdate { selectionPhase = .restoring }
     if rowsVersion != self.rowsVersion || emoji !== list.emoji {
       self.rowsVersion = rowsVersion
       list.emoji = emoji
@@ -122,26 +128,29 @@ final class RowList<Source: RowListSource>: NSScrollView {
     self.revealVersion = revealVersion
     if selection != self.selection || reveals {
       self.selection = selection
-      pendingReveal = nil
-      if reveals, let selection { reveal(selection, centered: false) }
+      pendingReveal = reveals ? selection.map { ($0, false) } : nil
     }
+    if selectionPhase == .restoring || pendingReveal != nil { applyPendingReveal() }
     if wantsFocus {
       DispatchQueue.main.async { [weak self] in self?.list.applyFocusRequest() }
     }
   }
 
   func center(_ selection: Source.Selection) {
-    reveal(selection, centered: true)
+    pendingReveal = (selection, true)
+    applyPendingReveal()
   }
 
-  private func reveal(_ selection: Source.Selection, centered: Bool) {
-    pendingReveal = nil
-    guard contentSize.height > 0 else {
-      pendingReveal = (selection, centered)
-      return
+  private func applyPendingReveal() {
+    if let pending = pendingReveal {
+      guard contentSize.height > 0 else { return }
+      pendingReveal = nil
+      if let row = list.row(of: pending.selection) {
+        if pending.centered { list.scrollRowToCenter(row) } else { list.scrollRowToVisible(row) }
+      }
     }
-    guard let row = list.row(of: selection) else { return }
-    if centered { list.scrollRowToCenter(row) } else { list.scrollRowToVisible(row) }
+    reflectScrollbar()
+    selectionPhase = .active
   }
 
   override func tile() {
@@ -149,21 +158,21 @@ final class RowList<Source: RowListSource>: NSScrollView {
     list.fitWidth(to: contentSize.width)
     list.holdAnchor()
     list.layoutRows()
-    scrollbar.reflect(metrics)
-    guard contentSize.height > 0, let pending = pendingReveal else { return }
-    reveal(pending.selection, centered: pending.centered)
+    if pendingReveal != nil { applyPendingReveal() } else { reflectScrollbar() }
   }
 
   override func reflectScrolledClipView(_ clipView: NSClipView) {
     super.reflectScrolledClipView(clipView)
     list.layoutRows()
     list.updatePointer()
-    scrollbar.reflect(metrics)
+    reflectScrollbar()
   }
 
-  private var metrics: SidebarScrollbar.Metrics {
-    SidebarScrollbar.Metrics(
+  private func reflectScrollbar() {
+    guard contentSize.height > 0, pendingReveal == nil else { return }
+    let metrics = SidebarScrollbar.Metrics(
       position: contentView.bounds.minY, total: list.frame.height, visible: contentSize.height)
+    scrollbar.reflect(metrics, notesChange: selectionPhase != .restoring)
   }
 
   override func scrollWheel(with event: NSEvent) {
@@ -173,6 +182,7 @@ final class RowList<Source: RowListSource>: NSScrollView {
 
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
+    if window == nil { selectionPhase = .awaitingUpdate }
     list.releaseAnchor()
     scrollbar.hover(false)
     list.pointerMoved(inside: false)
