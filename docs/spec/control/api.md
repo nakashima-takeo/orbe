@@ -1,7 +1,7 @@
 ---
 title: 制御 API
 description: Unix socket 上の JSON-RPC 2.0 制御チャネルと MCP ブリッジ（orbe-mcp）の外部契約、エラー体系、seq 保証、境界
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # 制御 API
@@ -37,7 +37,7 @@ updated: 2026-12-31
 
 - **WS / タブ**: `list_workspaces`・`list_tabs`（`title` は画面同一の表示名、[Home](../chrome/layout.md) 固定タブ除外）・`activate_workspace`・`spawn`・`focus_tab`・`close_tab`・`open_file`・`open_diff`・WS CRUD。
 - **端末入出力**: `get_tab_text`・`send_text`（bracketed paste で非実行）・`send_key`（キー割り当て非経由で libghostty-vt 符号化 → [host](../terminal/host.md)）。起動・再接続済み端末のみ作用する。
-- **エージェント / セッション**: `list_agents`/`spawn_agent`/`resume_agent`/`prompt_agent`/`wait_for_event`/`session_log`/`restore_sessions`。`spawn_agent`/`resume_agent` は外部 CLI 専用（[launch](../agent/launch.md)）で既存会話を再利用する。`prompt_agent` は空入力欄のみ送り、`working`/`waiting`・追いつき前（誤承認防止）と、シェルのプロンプトに戻ったタブ（コマンドとしての実行防止。シェル統合で知るため ssh 先や tmux の中では見分けられない）は `-32000` 拒否する。
+- **エージェント / セッション**: `list_agents`/`spawn_agent`/`resume_agent`/`prompt_agent`/`wait_for_event`/`session_log`/`restore_sessions`。`spawn_agent`/`resume_agent` は外部 CLI 専用（[launch](../agent/launch.md)）で既存会話を再利用する。`prompt_agent` は空入力欄のみ送り、`working`/`waiting`・追いつき前（誤承認防止）と、シェルのプロンプトに戻ったタブ（コマンドとしての実行防止。シェル統合で知るため ssh 先や tmux の中では見分けられない）は `-32000` 拒否する。エージェントを一時停止したシェルで vim などほかのプログラムを開いている間も見分けられず、依頼文はそのプログラムに入る。スクリーンリーダーモードの claude は、プロンプトの印を自分で出すので、最初のターンの後は拒否する（`send_text`・`send_key` では送れる）。
 - **会話の直前やり取りと問い合わせ（socket 専用・デバイス可）**: `read_conversation` は休眠タブを起こさず直前の指示と最後の応答を返し（[last-exchange](../agent/last-exchange.md)）、`get_request` は答えを待つ質問と許可の中身を返す（[requests](requests.md)。答える動詞は `control.sock` に無い）。`watch_state`（[state](state.md)）とともに登録デバイスからも TCP 接続で呼ぶ（[remote](remote.md)）。
 - **設定・補完・状態購読・更新（socket 専用）**: `config_list`/`config_set`（[settings](../palette/settings.md) 同経路）、`completion_*`（[completion](../palette/completion.md)）、`watch_state`（[state](state.md)）、`quit_for_update`。
 - **ハーネス拡張（`harness_*` 13 動詞、socket 専用）**: 拡張点検（`skipped` MCP・`connectedName`・3 段階診断・登録情報）・プラグイン有効化／登録／更新／自動更新／解除・優先順・メモ・信頼参照／取消。登録・更新は非同期待機し切断時は登録取消・更新継続。MCP 非公開、信頼付与不可、環境変数・ヘッダー値・指示本文は非返却（[harness](../agent/harness.md)）。
