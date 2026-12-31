@@ -94,7 +94,7 @@ struct RaisedRequests: Equatable {
     remove(ending, at: date) { _ in true }
   }
 
-  // まだ画面に出ていない確認のうち、先に出たもの。
+  // まだ画面に出ていない確認のうち、先に始まったもの。
   var firstUnshown: RaisedRequest? { requests.first { $0.display != .shown } }
 
   var hasHeld: Bool { requests.contains { $0.display == .held } }
@@ -231,7 +231,7 @@ struct RaisedRequests: Equatable {
       sender.programStatus.decides == .hookGaps
     else { return [] }
     guard status.state == .blocked else {
-      // 背景のサブエージェントが残る間、完了は通知されない。
+      // バックグラウンドのサブエージェントが残る間、完了は通知されない。
       return endNoticed(.answered, includingHeld: status.state == .done, at: date)
     }
     let previous = notice

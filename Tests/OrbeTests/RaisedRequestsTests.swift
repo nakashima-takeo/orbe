@@ -53,7 +53,7 @@ final class RaisedRequestsTests: OrbeTestCase {
       ended = []
       apply(step.input, to: body, at: Self.date(index))
       XCTAssertEqual(
-        body.agent.requests.requests.map(\.id), step.leaves, "\(scene) \(index)", file: file,
+        body.agent.raised.requests.map(\.id), step.leaves, "\(scene) \(index)", file: file,
         line: line)
       XCTAssertEqual(
         Dictionary(uniqueKeysWithValues: ended.map { ($0.id, $0.ending) }), step.ends,
@@ -216,7 +216,7 @@ final class RaisedRequestsTests: OrbeTestCase {
     }
     let body = play("文字の無害化", [])
     body.raise(.raised(Self.one, toolName: "Ba\u{1b}sh", subject: "ls\u{7}", at: Self.date(9)))
-    let raised = body.agent.requests.requests.first
+    let raised = body.agent.raised.requests.first
     XCTAssertEqual(raised?.report.toolName, "Bash")
     XCTAssertEqual(raised?.report.subject, "ls\u{7}")
     XCTAssertEqual(raised?.raisedAt, Self.date(9))
@@ -311,7 +311,7 @@ final class RaisedRequestsTests: OrbeTestCase {
       ])
     XCTAssertNil(body.agent.uncoveredSince)
     apply(Self.hook("working", sessionId: "s-2"), to: body, at: Self.date(10))
-    XCTAssertEqual(body.agent.requests.requests, [])
+    XCTAssertEqual(body.agent.raised.requests, [])
     apply(waits("2"), to: body, at: Self.date(12))
     XCTAssertNil(body.agent.uncoveredSince, "答えとすれ違った Notification")
     apply(waits("3"), to: body, at: Self.date(17))

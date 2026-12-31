@@ -33,7 +33,7 @@ func raisedRequest(from input: [String: Any], env: [String: String]) -> AgentReq
   let isAttended = env["CLAUDE_CODE_SESSION_ATTENDED"] != "0"
   let isInTmux = env["TMUX"] != nil
   let subagentId = subagentId(from: input)
-  // claude は、フックが待つ間、背景のサブエージェントの確認を画面に出さない。タブが決まらないと、見られても出せない。
+  // claude は、フックが待つ間、バックグラウンドのサブエージェントの確認を画面に出さない。タブが決まらないと、見られても出せない。
   guard !isSubagentReport(input) || subagentId != nil && isAttended && !isInTmux else {
     return nil
   }

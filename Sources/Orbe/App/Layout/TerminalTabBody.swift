@@ -162,7 +162,7 @@ final class TerminalTabBody {
     mayHaveShell = true
     if agentSlot.identity != kept.agentSlot.identity { sessionTitle = nil }
     title = running.title ?? ""
-    agent = TerminalAgent(slot: kept.agentSlot, run: kept.run, requests: kept.requests)
+    agent = TerminalAgent(slot: kept.agentSlot, run: kept.run, raised: kept.requests)
     receive(.pwd(running.workingDirectory))
     onEvent?(.titleChanged)
     terminal.reconnect(to: running)
@@ -203,12 +203,12 @@ final class TerminalTabBody {
   }
 
   func endRequest(_ id: String, _ ending: RequestEnding) {
-    requestsDidEnd(agent.requests.end(id, ending, at: Date()))
+    requestsDidEnd(agent.raised.end(id, ending, at: Date()))
   }
 
   // 画面に出させた確認の ID を返す。
   func showHeldRequests(where isShowing: (RaisedRequest) -> Bool = { _ in true }) -> [String] {
-    agent.requests.showHeld(where: isShowing)
+    agent.raised.showHeld(where: isShowing)
   }
 
   private func requestsDidEnd(_ ended: [RaisedRequests.Ended]) {

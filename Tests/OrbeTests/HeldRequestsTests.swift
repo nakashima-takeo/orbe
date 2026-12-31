@@ -44,7 +44,7 @@ final class HeldRequestsTests: OrbeTestCase {
   }
 
   private func shown(in body: TerminalTabBody) -> Shown {
-    Dictionary(uniqueKeysWithValues: body.agent.requests.requests.map { ($0.id, $0.display) })
+    Dictionary(uniqueKeysWithValues: body.agent.raised.requests.map { ($0.id, $0.display) })
   }
 
   @discardableResult

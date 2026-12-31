@@ -5,7 +5,7 @@ extension SessionController {
 
   func terminalRequests(in tab: WorkspaceTab) -> [OpenRequest] {
     guard let body = tab.terminalBody else { return [] }
-    let raised = body.agent.requests.requests.map {
+    let raised = body.agent.raised.requests.map {
       OpenRequest($0, hook: requestHooks[$0.id]?.request, tabId: tab.id)
     }
     guard !body.agent.waitsForRequest || terminalWaits.isSettled(tab.id) else { return raised }
@@ -25,7 +25,7 @@ extension SessionController {
 
   func closeRequests(of tabs: [WorkspaceTab]) {
     for tab in tabs {
-      let requests = tab.terminalBody?.agent.requests.requests ?? []
+      let requests = tab.terminalBody?.agent.raised.requests ?? []
       requestsDidEnd(requests.map { RaisedRequests.Ended(id: $0.id, ending: .closed) })
       terminalWaits.update(tab.id, since: nil)
     }
@@ -35,7 +35,7 @@ extension SessionController {
   func controlAwaitRequestAnswer(
     _ request: ClaudeRequest, id: String
   ) async -> WaitingRequestHook.Outcome {
-    let raised = terminal(raising: id)?.agent.requests.requests.first { $0.id == id }
+    let raised = terminal(raising: id)?.agent.raised.requests.first { $0.id == id }
     guard raised?.display != .appearing, !requestEndings.isRecorded(id) else { return .released }
     let connection = UUID()
     let cancelLimit = clock.schedule(clock.now() + Self.raisingLimit, .main) { [weak self] in
@@ -62,7 +62,7 @@ extension SessionController {
 
   func terminal(raising id: String) -> TerminalTabBody? {
     store.allTabs().lazy.compactMap(\.tab.terminalBody).first {
-      $0.agent.requests.requests.contains { $0.id == id }
+      $0.agent.raised.requests.contains { $0.id == id }
     }
   }
 

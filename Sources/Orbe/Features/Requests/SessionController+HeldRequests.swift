@@ -50,5 +50,5 @@ extension SessionController {
 }
 
 extension WorkspaceTab {
-  var hasHeldRequest: Bool { terminalBody?.agent.requests.hasHeld == true }
+  var hasHeldRequest: Bool { terminalBody?.agent.raised.hasHeld == true }
 }
