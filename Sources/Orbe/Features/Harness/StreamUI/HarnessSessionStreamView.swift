@@ -11,7 +11,7 @@ struct HarnessSessionStreamView: View {
 
   var body: some View {
     HarnessSessionScrollContentView(data: data, liveStream: liveStream)
-      .id(data.sessionId)
+      .id(data.id)
       .environment(\.harnessTextMetrics, textZoom?.metrics ?? .standard)
   }
 }

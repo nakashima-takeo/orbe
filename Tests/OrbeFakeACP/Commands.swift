@@ -16,8 +16,9 @@ func runPromptScript(server: FakeACPServer, session: FakeSession, text: String) 
         text: decodeJSONString(rest))
     case "!thought":
       emitChunk(server: server, sessionId: session.id, kind: "agent_thought_chunk", text: rest)
-    case "!echo":
-      emitChunk(server: server, sessionId: session.id, kind: "agent_message_chunk", text: text)
+    case "!echo", "!recall":
+      let reply = command == "!echo" ? text : server.recall(session.id)
+      emitChunk(server: server, sessionId: session.id, kind: "agent_message_chunk", text: reply)
     case "!tool-list":
       handleToolList(server: server, session: session)
     case "!tool":
@@ -89,10 +90,11 @@ private func promptErrorCommand(
 }
 
 func emitChunk(server: FakeACPServer, sessionId: String, kind: String, text: String) {
-  server.sendUpdate(
-    sessionId: sessionId,
-    update: ["sessionUpdate": kind, "content": ["type": "text", "text": text]]
-  )
+  var update: [String: Any] = [
+    "sessionUpdate": kind, "content": ["type": "text", "text": text],
+  ]
+  if let messageId = server.nextMessageId(in: sessionId) { update["messageId"] = messageId }
+  server.sendUpdate(sessionId: sessionId, update: update)
 }
 
 private func handleRan(server: FakeACPServer, sessionId: String, title: String) {

@@ -45,12 +45,12 @@ extension DesignFlowSnapshotTests {
         label: "running_tool",
         action: {
           apply(Fixtures.harnessLiveRunningModel())
-          _ = model.composer.handleInterruptEscape()
+          _ = model.composer.handleEscape(for: .interrupt)
         }),
       InteractiveFlowStep(
         label: "scrolled_away",
         action: {
-          model.composer.disarmInterrupt()
+          model.composer.disarmEscape()
           model.updateNearBottom(false, in: "s1")
         },
         ready: { model.showsComposerLiveStatus }),

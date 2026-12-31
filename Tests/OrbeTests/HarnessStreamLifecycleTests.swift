@@ -131,8 +131,8 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
         events.append(.entriesAppended)
       case .hubEvent:
         events.append(.otherHubEvent)
-      case .draftLoaded, .firstInputResent:
-        XCTFail("下書きの読み込みも最初の入力の送り直しも無い場面での通知: \(change)")
+      case .draftLoaded, .firstInputResent, .rewindChanged:
+        XCTFail("下書きの読み込みも最初の入力の送り直しも巻き戻しも無い場面での通知: \(change)")
       }
     }
   }

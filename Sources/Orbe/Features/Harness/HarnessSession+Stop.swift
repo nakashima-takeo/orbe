@@ -8,7 +8,7 @@ extension HarnessSession {
     }
     stopped = true
     connectTask?.cancel()
-    inFlightHandoff?.task.cancel()
+    connectionReplacement?.task.cancel()
     connection?.cancel()
     cancelPendingTurnWork()
     pendingTurnContinuation = nil
@@ -44,7 +44,7 @@ extension HarnessSession {
     if let host, !host.isClosing {
       emitEffect(transcript.closeRunning())
     }
-    await waitForInFlightHandoffToSettle()
+    await waitForConnectionReplacementToSettle()
     if let remainingPump = pumpTask {
       await remainingPump.value
     }
@@ -146,8 +146,8 @@ extension HarnessSession {
     stopped = true
     cancelPendingTurnWork()
     connectTask?.cancel()
-    inFlightHandoff?.task.cancel()
-    inFlightHandoff?.server?.close()
+    connectionReplacement?.task.cancel()
+    connectionReplacement?.server?.close()
     connection?.terminateSignalSync()
     for closing in closingConnections {
       closing.connection.terminateSignalSync()

@@ -136,7 +136,7 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
     XCTAssertEqual(
       model.screenMode, .stream(banner: nil), "接続中は残存 failure より接続中（バナーなし）を優先する")
     XCTAssertEqual(
-      model.displayedItems.last?.id, HarnessStreamModel.freshPendingInputItemId,
+      model.displayedItems.last?.id, HarnessStreamModel.inFlightInputItemId,
       "接続中は送った初回入力を仮の発話カードで示す")
     body.cancelResumeTask()
     XCTAssertNil(body.pendingFirstInput, "終了・閉鎖用の取消は未送信入力を残さない")

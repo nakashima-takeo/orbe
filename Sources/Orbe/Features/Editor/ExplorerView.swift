@@ -55,7 +55,6 @@ private struct ExplorerContentView: View {
           ExplorerScrollBridge(controller: scroll)
             .frame(width: 0, height: 0)
         }
-        .sidebarScrollContent()
       }
       .scrollIndicators(.never)
       .onScrollPhaseChange { _, newPhase in
@@ -66,7 +65,6 @@ private struct ExplorerContentView: View {
       } action: { frame in
         shell.updateExplorerLayout { $0.rows.viewport = frame }
       }
-      .sidebarScrollbar { scroll.scrollTo(offset: $0) }
       .onChange(of: rows.count) { _, _ in
         scroll.scheduleMoveIfNeeded()
       }

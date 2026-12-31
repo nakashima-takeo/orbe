@@ -92,32 +92,45 @@ extension HarnessACPConnectionTests {
     )
   }
 
-  func testAgySessionMetaMergesEagerMcpServersAndSystemPromptAcrossNewAndResume() throws {
+  func testAgySessionMetaMergesEagerMcpServersAndSystemPromptInEveryOpening() throws {
     let eager: HarnessJSONValue = .array([.string(HarnessMCPServer.serverName)])
-    let expectedWithPrompt: HarnessJSONValue = .object([
-      "antigravity": .object([
-        "eagerMcpServers": eager,
-        "systemPrompt": .object(["append": .string("追加指示")]),
-      ])
+    let antigravityWithPrompt: HarnessJSONValue = .object([
+      "eagerMcpServers": eager,
+      "systemPrompt": .object(["append": .string("追加指示")]),
     ])
+    let expectedWithPrompt: HarnessJSONValue = .object(["antigravity": antigravityWithPrompt])
     let expectedEmptyPrompt: HarnessJSONValue = .object([
       "antigravity": .object(["eagerMcpServers": eager])
     ])
 
     let (sessionId, newDump) = try startAgyAntigravitySession(
-      dumpName: "agy-meta-new.json", systemPrompt: "追加指示", resumeSessionId: nil)
+      dumpName: "agy-meta-new.json", systemPrompt: "追加指示", opening: .new)
     XCTAssertEqual(newDump["method"], .string("session/new"))
     XCTAssertEqual(newDump["params"]?["_meta"], expectedWithPrompt)
     XCTAssertNil(newDump["params"]?["systemPrompt"])
 
     let (_, resumeDump) = try startAgyAntigravitySession(
-      dumpName: "agy-meta-resume.json", systemPrompt: "追加指示", resumeSessionId: sessionId)
+      dumpName: "agy-meta-resume.json", systemPrompt: "追加指示", opening: .resume(sessionId: sessionId)
+    )
     XCTAssertEqual(resumeDump["method"], .string("session/resume"))
     XCTAssertEqual(resumeDump["params"]?["_meta"], expectedWithPrompt)
     XCTAssertNil(resumeDump["params"]?["systemPrompt"])
 
+    let (_, forkDump) = try startAgyAntigravitySession(
+      dumpName: "agy-meta-fork.json", systemPrompt: "追加指示",
+      opening: .fork(.init(kind: .agy, sessionId: sessionId, id: "m1")))
+    let fork: HarnessJSONValue = .object(["version": .int(1), "messageId": .string("m1")])
+    XCTAssertEqual(forkDump["method"], .string("session/fork"))
+    XCTAssertEqual(
+      forkDump["params"]?["_meta"],
+      .object([
+        "antigravity": antigravityWithPrompt,
+        "jetbrains": .object(["air": .object(["fork": fork])]),
+      ]))
+    XCTAssertNil(forkDump["params"]?["systemPrompt"])
+
     let (_, emptyDump) = try startAgyAntigravitySession(
-      dumpName: "agy-meta-empty.json", systemPrompt: "", resumeSessionId: sessionId)
+      dumpName: "agy-meta-empty.json", systemPrompt: "", opening: .resume(sessionId: sessionId))
     XCTAssertEqual(emptyDump["method"], .string("session/resume"))
     XCTAssertEqual(emptyDump["params"]?["_meta"], expectedEmptyPrompt)
     XCTAssertNil(emptyDump["params"]?["systemPrompt"])
@@ -126,7 +139,7 @@ extension HarnessACPConnectionTests {
   private func startAgyAntigravitySession(
     dumpName: String,
     systemPrompt: String,
-    resumeSessionId: String?
+    opening: HarnessSessionOpening
   ) throws -> (String, HarnessJSONValue) {
     let dumpPath = TestScratch.caseDir.appendingPathComponent(dumpName).path
     let conn = try HarnessTestSupport.awaitResult {
@@ -135,7 +148,7 @@ extension HarnessACPConnectionTests {
           kind: .agy,
           arguments: ["--system-prompt-mode", "antigravity", "--dump-session", dumpPath],
           systemPrompt: systemPrompt,
-          resumeSessionId: resumeSessionId
+          opening: opening
         ),
         events: HarnessTestSupport.makeEvents()
       )

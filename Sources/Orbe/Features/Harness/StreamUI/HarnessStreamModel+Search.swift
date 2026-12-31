@@ -2,7 +2,7 @@ import AppKit
 
 extension HarnessStreamModel {
   func presentSearch() {
-    composer.disarmInterrupt()
+    composer.disarmEscape()
     search.present()
     hostView?.layoutSubtreeIfNeeded()
     hostView?.updateLinkHoverTopTrailingReserved()
@@ -11,7 +11,7 @@ extension HarnessStreamModel {
 
   func closeSearch() {
     guard search.isPresented else { return }
-    composer.disarmInterrupt()
+    composer.disarmEscape()
     cancelSearchMove()
     let heldFocus = focusCoordinator.releaseSearchFocus(in: hostView)
     search.dismiss()
@@ -31,7 +31,7 @@ extension HarnessStreamModel {
   }
 
   func advanceSearch(_ direction: HarnessTurnDirection) {
-    composer.disarmInterrupt()
+    composer.disarmEscape()
     guard search.hasAnswer, !search.awaitsFirstMove else {
       search.deferStep(direction)
       if search.hasAnswer { resolvePendingSearchStep() }

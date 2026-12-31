@@ -280,8 +280,8 @@ final class HarnessStreamSearchTests: OrbeTestCase {
     _ stage: HarnessSearchStage, file: StaticString = #filePath, line: UInt = #line
   ) {
     XCTAssertFalse(stage.search.isPresented, file: file, line: line)
-    XCTAssertFalse(
-      stage.stream.composer.isInterruptArmed, "閉じる操作を応答の中断に数えない", file: file, line: line)
+    XCTAssertNil(
+      stage.stream.composer.armedEscape, "閉じる操作を応答の中断に数えない", file: file, line: line)
     XCTAssertEqual(stage.search.bar.needle, "", file: file, line: line)
     XCTAssertNil(stage.search.bar.matchTotal, file: file, line: line)
     stage.settle()

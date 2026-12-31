@@ -27,10 +27,10 @@ final class HarnessTabBody {
   private(set) var conversationTitle: String?
   private(set) var rootKind: HarnessAgentKind?
   private(set) var isClosed = false
-  private(set) var pendingFirstInput: HarnessHumanInput? {
+  var pendingFirstInput: HarnessHumanInput? {
     didSet { if pendingFirstInput != oldValue { markBodyChanged() } }
   }
-  private(set) var failedFirstInput: HarnessHumanInput?
+  var failedFirstInput: HarnessHumanInput?
   var projectedStatus: TabAgentStatus?
   var pendingFocusInquirySessionId: String?
 
@@ -60,6 +60,10 @@ final class HarnessTabBody {
   var isBeingEdited: (HarnessHumanInput) -> Bool = { _ in false }
   var acceptUndelivered: ([HarnessDelivery]) -> Bool = { _ in false }
   var acceptUnsentFirstInput: (String) -> Bool = { _ in false }
+  var acceptUnsentRewind: (HarnessRewindSubmission, HarnessRewindFailure) -> Bool = { _, _ in
+    false
+  }
+  var rewind: HarnessTabRewind?
 
   var isDormant: Bool {
     if case .dormant = binding { return true }
@@ -100,16 +104,6 @@ final class HarnessTabBody {
   func closureTitle(explicitTitle: String?) -> String? {
     HarnessTextSanitizer.sanitizeOptionalTitle(explicitTitle)
       ?? HarnessTextSanitizer.sanitizeOptionalTitle(conversationTitle)
-  }
-
-  func setPendingFirstInput(_ input: HarnessHumanInput) {
-    let isBlank = input.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    pendingFirstInput = isBlank ? nil : input
-  }
-
-  func takePendingFirstInput() -> HarnessHumanInput? {
-    defer { pendingFirstInput = nil }
-    return pendingFirstInput
   }
 
   func materialize() {
@@ -187,6 +181,7 @@ final class HarnessTabBody {
 
   @MainActor
   func detachForClose() {
+    settleRewind()
     onEvent = nil
     onChange = nil
     onFocusInquiry = nil
@@ -227,7 +222,8 @@ final class HarnessTabBody {
       }
     case .recoveredInput(let deliveries):
       if !acceptUndelivered(deliveries) { stash.add(undelivered: deliveries) }
-    case .entriesAppended, .pendingChanged, .liveProgressChanged, .contextUsageChanged:
+    case .entriesAppended, .historyTruncated, .pendingChanged, .liveProgressChanged,
+      .contextUsageChanged:
       onChange?(.hubEvent(event))
     }
   }
@@ -373,23 +369,5 @@ extension HarnessTabBody {
     connectTaskToken &+= 1
     activeConnectTask?.task.cancel()
     activeConnectTask = nil
-  }
-
-  @MainActor
-  @discardableResult
-  func recoverPendingFirstInputLocked() -> HarnessHumanInput? {
-    guard let unsent = takePendingFirstInput() else { return nil }
-    guard unsent.origin == .composer, !acceptUnsentFirstInput(unsent.text) else { return unsent }
-    return stash.add(unsent.text).map(HarnessHumanInput.stash)
-  }
-
-  @MainActor
-  func applyConnectFailureLocked(
-    binding failureBinding: HarnessTabBinding,
-    recoverUnsentFirstInput: Bool
-  ) {
-    let recovered = recoverUnsentFirstInput ? recoverPendingFirstInputLocked() : nil
-    binding = failureBinding
-    if let recovered, draftConfig != nil, connectFailure != nil { failedFirstInput = recovered }
   }
 }

@@ -67,7 +67,7 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertTrue(stream.isFreshConnecting)
     XCTAssertFalse(stream.canCompose)
     XCTAssertTrue(stream.canStop, "接続中は停止ボタンを出す")
-    XCTAssertEqual(stream.displayedItems.last?.id, HarnessStreamModel.freshPendingInputItemId)
+    XCTAssertEqual(stream.displayedItems.last?.id, HarnessStreamModel.inFlightInputItemId)
     XCTAssertNil(palette.target.readState(), "接続開始でドラフト用の接続口は対象を失う")
     XCTAssertNil(wc.model.harnessModelPalette, "接続開始で開いていたポップオーバーを閉じる")
 
@@ -82,7 +82,7 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertNil(try database.loadComposerDraft(scope: scope))
     XCTAssertNil(body.pendingFirstInput)
     XCTAssertFalse(
-      stream.displayedItems.contains { $0.id == HarnessStreamModel.freshPendingInputItemId },
+      stream.displayedItems.contains { $0.id == HarnessStreamModel.inFlightInputItemId },
       "本物の発話が届いたら仮の発話カードを外す")
   }
 

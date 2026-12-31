@@ -324,7 +324,7 @@ extension HarnessStreamModel {
   private func prepareExplicitScrollNavigation(
     _ intent: BottomReachLatch.ScrollIntent, in sessionId: String
   ) {
-    composer.disarmInterrupt()
+    composer.disarmEscape()
     search.discardPendingStep()
     hostView?.clearHoveredLink()
     let tracker = scrollTracker(for: sessionId)

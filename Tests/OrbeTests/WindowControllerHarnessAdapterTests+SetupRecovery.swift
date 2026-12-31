@@ -147,7 +147,7 @@ extension WindowControllerHarnessAdapterTests {
       until: {
         guard case .live(let hub) = body.binding else { return false }
         return hub.entries(forSession: "s1").contains {
-          if case .delivered(let items) = $0 {
+          if case .delivered(let items, _) = $0 {
             return items.contains { $0.shown.contains(expected) }
           }
           return false

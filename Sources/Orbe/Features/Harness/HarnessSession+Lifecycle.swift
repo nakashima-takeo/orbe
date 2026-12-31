@@ -189,7 +189,9 @@ extension HarnessSession {
           ? .reconnect(model: currentModel, effort: desiredEffort) : .newSession(initialEffort)),
       preferredApprovalModes: kind.preferredACPModes(for: approvalPolicy),
       fallbackApprovalModes: fallbackApprovalModes,
-      resumeSessionId: agentSessionId,
+      opening: agentSessionId.map {
+        transcript.committed.opening(ofSaved: $0, kind: kind)
+      } ?? .new,
       deliveryQueue: .main,
       timing: host.processTiming,
       processRecorder: host.processRecorder

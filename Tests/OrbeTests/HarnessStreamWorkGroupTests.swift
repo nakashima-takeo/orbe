@@ -125,10 +125,12 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
       .released(exited: false),
       .released(exited: true),
       .outcome(.completed(waits: [.child("s2")], reportedTo: nil, held: false, meta: nil)),
+      .contextPosition(.init(kind: .claude, sessionId: "agent-s1", id: "p1")),
+      .rewound(.init(kind: .claude, sessionId: "agent-s1", id: "p1")),
       .tool(tool("b", kind: "read", output: "y")),
     ])
     XCTAssertEqual(
-      transparent.map(\.id), ["wg-1"], "初回接続・空配信・空未配信・接続解放・途中待ち完了は表示せず分断もしない")
+      transparent.map(\.id), ["wg-1"], "初回接続・空配信・空未配信・接続解放・途中待ち完了・文脈位置は表示せず分断もしない")
     XCTAssertEqual(transparent.workGroups.first?.workStepCount, 2)
 
     let mergedWork = mapCommitted([
