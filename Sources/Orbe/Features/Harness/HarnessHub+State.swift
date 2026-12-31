@@ -159,7 +159,7 @@ extension HarnessHub {
     } else {
       queued = root.hasStartingInbox ? root.inboxSplitForNextTurn().rest : []
     }
-    return queued.map(\.delivery).filter(\.isUserInput).map(\.shown)
+    return queued.map(\.delivery).filter(\.kind.isUserInput).map(\.shown)
   }
 
   var hasActiveOrWaitingWork: Bool {

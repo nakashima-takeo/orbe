@@ -15,11 +15,8 @@ extension HarnessConversationDatabase {
           HarnessEntry.self, from: Data(payload.utf8))
       else { throw HarnessStoreError.corruptConversation(conversationId) }
       let sentAt = statement.date(at: 1)
-      return items.compactMap { item in
-        switch item.kind {
-        case .human, .skill: SentMessages.Message(item.shown, sentAt: sentAt)
-        default: nil
-        }
+      return items.filter(\.kind.isUserInput).compactMap {
+        SentMessages.Message($0.shown, sentAt: sentAt)
       }
     }
     return SentMessages(messages.flatMap(\.self))
