@@ -4,7 +4,7 @@ import Observation
 import OrbeRemoteWire
 
 @MainActor @Observable
-public final class MacLink: Identifiable {
+public final class MacLink {
   public enum Status: Equatable, Sendable {
     case connecting
     case connected
@@ -20,8 +20,6 @@ public final class MacLink: Identifiable {
   public private(set) var status = Status.connecting
   public private(set) var state: RemoteState?
   public private(set) var clockOffset: TimeInterval = 0
-
-  public nonisolated let id: UUID
 
   @ObservationIgnored private let key: DeviceKey
   @ObservationIgnored private let tailnet: TailnetInterface
@@ -46,7 +44,6 @@ public final class MacLink: Identifiable {
     self.tailnet = tailnet
     self.clock = clock
     self.date = date
-    id = mac.id
   }
 
   public static func register(
