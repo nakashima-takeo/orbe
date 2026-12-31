@@ -196,7 +196,14 @@ final class SessionControllerRequestTests: OrbeTestCase {
       "無い選択肢": [second, ["questionId": "0", "optionIds": ["2"]]],
       "単一選択に 2 つ": [second, ["questionId": "0", "optionIds": ["0", "1"]]],
       "選択肢と文": [second, ["questionId": "0", "optionIds": ["0"], "text": "x"]],
-      "空白だけの文": [["questionId": "1", "optionIds": ["0"], "text": " \n"], second],
+      "空白だけの文": [
+        ["questionId": "0", "optionIds": ["0"]],
+        ["questionId": "1", "optionIds": ["0"], "text": " \n"],
+      ],
+      "知らない項目": [
+        ["questionId": "0", "optionIds": ["0"]],
+        ["questionId": "1", "optionIds": ["0"], "txt": "x"],
+      ],
       "答えが無い": [second, ["questionId": "0", "optionIds": [String]()]],
     ]
     var cases = answers.mapValues { ["requestId": id, "answers": $0] as [String: Any] }
