@@ -322,7 +322,7 @@ enum HarnessMessages {
 
 extension HarnessMessages {
   static func notice(
-    cause: HarnessCancelCause, steeredInputs: [HarnessDeliveredItem] = []
+    cause: HarnessCancelCause, steeredInputs: [HarnessDeliveredItem]
   ) -> HarnessDelivery {
     let body: String
     let summary: String

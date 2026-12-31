@@ -138,8 +138,8 @@ final class HarnessACPConnection: @unchecked Sendable {
 
   nonisolated(nonsending) func prompt(_ text: String) async throws -> HarnessACPStopReason {
     let result = try await sendRequest(
-      method: "session/prompt", params: promptParams(text)
-    ) { [self] id in turnLedger.beginTurn(requestId: id) }
+      method: "session/prompt", params: promptParams(text),
+      onWrite: { [self] id in turnLedger.beginTurn(requestId: id) })
     return try HarnessACPDecode.stopReason(result)
   }
 
