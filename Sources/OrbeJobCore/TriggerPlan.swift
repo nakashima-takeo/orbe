@@ -24,6 +24,19 @@ public struct TriggerPlan: Sendable {
     runs(after: baseline(at: now), through: end)
   }
 
+  public func nextStart(at now: Date, within period: TimeInterval) -> Date? {
+    let end = now + period
+    var (start, span) = (baseline(at: now), TimeInterval(24 * 60 * 60))
+    while start < end {
+      let limit = min(start + span, end)
+      if let next = runs(after: start, through: limit).first(where: { $0.status == .planned }) {
+        return next.startsAt
+      }
+      (start, span) = (limit, span * 2)
+    }
+    return nil
+  }
+
   public func overdue(at now: Date) -> [PlannedRun] {
     changes.filter { $0.status == .held && $0.startsAt <= baseline(at: now) }
   }

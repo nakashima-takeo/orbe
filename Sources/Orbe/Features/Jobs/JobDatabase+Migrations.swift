@@ -8,6 +8,12 @@ extension JobDatabase {
       try migrateDefinitions(db, table: "jobs", key: "number") { .integer($0.int64(at: 0)) }
       try migrateDefinitions(db, table: "runs", key: "id") { $0.text(at: 0).map(SQLiteValue.text) }
     },
+    StateDatabase.Migration(from: 3) { db in
+      try db.exec("ALTER TABLE triggers ADD COLUMN condition_error_at INTEGER")
+      try db.run(
+        "UPDATE triggers SET condition_error_at = ?1 WHERE condition_error IS NOT NULL",
+        [.date(Date())])
+    },
   ]
 
   private static func migrateDefinitions(

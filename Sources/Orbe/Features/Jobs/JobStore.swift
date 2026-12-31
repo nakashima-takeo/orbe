@@ -192,6 +192,10 @@ extension JobStore {
 
   func jobs() throws -> [StoredJob] { try perform { try $0.jobs() } }
 
+  func jobStates() throws -> [StoredJobState] { try perform { try $0.jobStates() } }
+
+  func lastRunEnds() throws -> [JobKey: Date] { try perform { try $0.lastRunEnds() } }
+
   func jobCount(in workspace: UUID) throws -> Int {
     try perform { try $0.jobCount(in: workspace) }
   }
