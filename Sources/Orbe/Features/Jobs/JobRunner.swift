@@ -32,6 +32,7 @@ final class JobRunner {
 
   private(set) var runs = ActiveJobRuns()
   private(set) var savedRuns: [UUID: JobRun] = [:]
+  private(set) var runningSince: [UUID: Date] = [:]
   var unsaved = JobStateChanges()
   var eventTriggers: [TriggerAddress: EventTrigger] = [:]
   var areEventTriggersOutdated = false
@@ -55,6 +56,7 @@ final class JobRunner {
   var onWaitEnded: ((ConversationWait) -> Void)?
   var onConversationsReleased: ((_ usedByEndedRuns: Set<UUID>) -> Void)?
   var onRunResumed: ((_ run: UUID) -> Void)?
+  var onJobsChanged: (() -> Void)?
   let launchQueue = DispatchQueue(label: "dev.orbe.jobs.launch", qos: .userInitiated)
 
   private var hasRunsToStart = false
@@ -189,7 +191,10 @@ extension JobRunner {
     changes.runs = Self.callersFirst(changes.runs + changed)
     changes = changes.adding(earlier: unsaved)
     if changes != JobStateChanges() { try store.save(changes, now: now()) }
-    for run in changes.runs { savedRuns[run.id] = run.isEnded ? nil : run }
+    for run in changes.runs {
+      savedRuns[run.id] = run.isEnded ? nil : run
+      runningSince[run.id] = run.isRunning ? runningSince[run.id] ?? currentTime() : nil
+    }
     let problems = apply(changes.triggers)
     apply(changes.worktrees)
     runs = next
@@ -246,6 +251,7 @@ extension JobRunner {
     reclaimWorktrees()
     notifyIfIdle()
     wakeRunWaiters()
+    onJobsChanged?()
   }
 
   func armTimer() {
@@ -281,12 +287,14 @@ extension JobRunner {
     for check in checks.values { stop(check) }
     for run in creations.keys { stopCreatingWorktree(of: run) }
     onConversationsReleased?([])
+    onJobsChanged?()
   }
 
   func discardRuns(_ reason: String) {
     phase = .unavailable(reason)
     runs = ActiveJobRuns()
     savedRuns = [:]
+    runningSince = [:]
     conversationsToRelease = []
     unsaved = JobStateChanges()
     worktrees = [:]
@@ -302,6 +310,10 @@ extension JobRunner {
     subjobTimeouts = [:]
     wakeRunWaiters()
   }
+}
+
+extension JobRun {
+  fileprivate var isRunning: Bool { status == .running || status == .waitingInput }
 }
 
 extension JobRunner {
@@ -334,6 +346,7 @@ extension JobRunner {
     phase = settled
     worktrees = unsettled
     savedRuns = Dictionary(uniqueKeysWithValues: restored.map { ($0.id, $0) })
+    runningSince = savedRuns.filter(\.value.isRunning).mapValues { _ in currentTime() }
     runs = ActiveJobRuns(restored)
     conversationsToRelease = Set(restored.flatMap(\.conversations))
   }
