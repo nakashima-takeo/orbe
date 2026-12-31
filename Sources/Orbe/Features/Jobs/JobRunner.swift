@@ -39,6 +39,7 @@ final class JobRunner {
 
   var commands: [StepAddress: RunningCommand] = [:]
   var conversations: [RunningConversation] = []
+  var conversationsToRelease: Set<UUID> = []
   var isConversationCleanupScheduled = false
   var checks: [TriggerAddress: RunningCheck] = [:]
   var subjobTimeouts: [StepAddress: () -> Void] = [:]
@@ -49,8 +50,10 @@ final class JobRunner {
   var leftoverProcesses: [LeftoverProcesses] = []
   var runWaiters: [UUID: RunWaiter] = [:]
   var onNotice: ((JobNotice) -> Void)?
+  var onWaitBegan: ((ConversationWait) -> Void)?
+  var onWaitUpdated: (() -> Void)?
   var onWaitEnded: ((ConversationWait) -> Void)?
-  var onRunsEnded: (() -> Void)?
+  var onConversationsReleased: ((_ usedByEndedRuns: Set<UUID>) -> Void)?
   var onRunResumed: ((_ run: UUID) -> Void)?
   let launchQueue = DispatchQueue(label: "dev.orbe.jobs.launch", qos: .userInitiated)
 
@@ -195,9 +198,16 @@ extension JobRunner {
     hasRunsToStart = hasRunsToStart || hasAccepted
     cancelSaveRetry?()
     cancelSaveRetry = nil
-    let notices = takeWaitNotices() + ended.compactMap(JobNotice.init(ended:)) + problems
+    followUps += takeBegunWaits().map { wait in { [weak self] in self?.onWaitBegan?(wait) } }
+    let notices = ended.compactMap(JobNotice.init(ended:)) + problems
     followUps += notices.map { notice in { [weak self] in self?.onNotice?(notice) } }
-    if !ended.isEmpty { followUps.append { [weak self] in self?.onRunsEnded?() } }
+    if !ended.isEmpty { releaseConversations(usedBy: ended) }
+  }
+
+  func releaseConversations(usedBy endedRuns: [JobRun]) {
+    let released = conversationsToRelease.intersection(endedRuns.flatMap(\.conversations))
+    conversationsToRelease.subtract(released)
+    followUps.append { [weak self] in self?.onConversationsReleased?(released) }
   }
 
   private func apply(_ changed: [UUID: JobWorktree?]) {
@@ -270,13 +280,14 @@ extension JobRunner {
     for step in [StepAddress](commands.keys) + conversations.map(\.address) { stop(step) }
     for check in checks.values { stop(check) }
     for run in creations.keys { stopCreatingWorktree(of: run) }
-    onRunsEnded?()
+    onConversationsReleased?([])
   }
 
   func discardRuns(_ reason: String) {
     phase = .unavailable(reason)
     runs = ActiveJobRuns()
     savedRuns = [:]
+    conversationsToRelease = []
     unsaved = JobStateChanges()
     worktrees = [:]
     armTimer()
@@ -324,5 +335,6 @@ extension JobRunner {
     worktrees = unsettled
     savedRuns = Dictionary(uniqueKeysWithValues: restored.map { ($0.id, $0) })
     runs = ActiveJobRuns(restored)
+    conversationsToRelease = Set(restored.flatMap(\.conversations))
   }
 }

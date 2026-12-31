@@ -21,9 +21,8 @@ extension WindowController {
         scope: .tab,
         evaluate: { [weak self, weak tab] in
           guard let self, let tab, self.store.workspaceIndex(of: tab) != nil else { return nil }
-          let unsaved = self.isLastOfGroup(tab) ? self.faces(of: tab.group).unsavedDocuments() : []
           return GestureCloseState(
-            unsaved: unsaved,
+            unsaved: self.documentsLost(byClosing: tab),
             busyHarnessCount: self.hasActiveOrWaitingHarnessWork(tab) ? 1 : 0,
             jobs: HarnessCloseGate.WorkspaceJobs())
         },
@@ -97,6 +96,10 @@ extension WindowController {
       isConfirmingClose = false
       target.perform()
     }
+  }
+
+  func documentsLost(byClosing tab: WorkspaceTab) -> [EditorDocument] {
+    isLastOfGroup(tab) ? faces(of: tab.group).unsavedDocuments() : []
   }
 
   private func isLastOfGroup(_ tab: WorkspaceTab) -> Bool {

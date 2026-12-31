@@ -61,6 +61,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   var attentionStore: AttentionStore { session.attention.list }
   var soundPlayer: AgentSoundPlaying { session.attention.soundPlayer }
   var visibleTab: WorkspaceTab? { session.attention.visibleTab }
+  var conversationWaits: [ConversationWait] { session.attention.conversationWaits() }
   var presentedOverlay: AppShellModel.Overlay { model.overlay }
 
   init(
@@ -179,7 +180,8 @@ final class WindowController: NSObject, NSWindowDelegate {
         strip: tabStrip(of: current),
         selection: chromeSelection(of: current),
         location: chromeLocation,
-        rollup: AgentRollup.ordered(AgentRollup.grandTotal(of: workspaces))))
+        rollup: AgentRollup.ordered(
+          AgentRollup.grandTotal(of: workspaces, adding: conversationWaits))))
     refreshClosedAgentsPalette()
     refreshTabAddMenuClosedAgents()
     refreshWorkspacePaletteLiveStates()
