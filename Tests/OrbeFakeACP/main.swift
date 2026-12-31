@@ -8,6 +8,7 @@ final class FakeACPServer {
   private var sessions: [String: FakeSession] = [:]
   private var nextClientRequestId = 1
   private var pendingResponses: [Int: (NSCondition, [String: Any]?)] = [:]
+  private var handlingPermissions = 0
   let quotaState = FakeQuotaState()
   private(set) var clientDeclaresModelEfforts = false
 
@@ -37,6 +38,18 @@ final class FakeACPServer {
       "method": "session/update",
       "params": ["sessionId": sessionId, "update": update],
     ])
+  }
+
+  var isHandlingPermission: Bool { stateLock.withLock { handlingPermissions > 0 } }
+
+  func countHandlingPermissions(_ change: Int) {
+    stateLock.withLock { handlingPermissions += change }
+  }
+
+  var hasUnansweredRequest: Bool {
+    stateLock.lock()
+    defer { stateLock.unlock() }
+    return pendingResponses.values.contains { $0.1 == nil }
   }
 
   func sendClientRequest(

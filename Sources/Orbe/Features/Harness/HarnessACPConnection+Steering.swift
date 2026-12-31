@@ -14,6 +14,7 @@ struct HarnessACPTurnLedger: Equatable, Sendable {
   private(set) var turnRequestIds: Set<Int64> = []
   private(set) var steer: Steer?
   private(set) var isCancelled = false
+  private(set) var answeredToolCallIds: Set<String> = []
 
   var acceptsSteer: Bool { !turnRequestIds.isEmpty && steer == nil && !isCancelled }
 
@@ -23,6 +24,14 @@ struct HarnessACPTurnLedger: Equatable, Sendable {
 
   mutating func beginSteer(requestId: Int64, method: HarnessACPSteeringMethod) {
     steer = Steer(requestId: requestId, method: method)
+  }
+
+  mutating func answerPermission(toolCallId: String) {
+    answeredToolCallIds.insert(toolCallId)
+  }
+
+  mutating func resumeToolCall(id: String) {
+    answeredToolCallIds.remove(id)
   }
 
   mutating func cancel() -> Steer? {
@@ -63,25 +72,45 @@ extension HarnessACPConnection {
 
   func steer(_ text: String, onOutcome: @escaping (HarnessACPSteerOutcome) -> Void) {
     ioQueue.async { [self] in
-      guard let method = info.steeringMethod, turnLedger.acceptsSteer else {
+      guard waitingSteer == nil else {
         deliveryQueue.async { onOutcome(.declined) }
         return
       }
-      let onWrite = { [self] id in turnLedger.beginSteer(requestId: id, method: method) }
-      switch method {
-      case .steeringRequest:
-        var params = promptParams(text)
-        params["_meta"] = .object([
-          "steering": .object(["idleBehavior": .string("promptRequired")])
-        ])
-        writeRequest(method: "_session/steering", params: params, onWrite: onWrite) { result in
-          onOutcome((try? result.get()).map(HarnessACPDecode.steerOutcome) ?? .declined)
-        }
-      case .overlappingPrompt:
-        let params = promptParams(text)
-        writeRequest(method: "session/prompt", params: params, onWrite: onWrite) { result in
-          onOutcome((try? result.get()) == nil ? .declined : .accepted)
-        }
+      waitingSteer = WaitingSteer(text: text, onOutcome: onOutcome)
+      advanceWaitingSteer()
+    }
+  }
+
+  func advanceWaitingSteer() {
+    dispatchPrecondition(condition: .onQueue(ioQueue))
+    guard let steer = waitingSteer else { return }
+    guard let method = info.steeringMethod, turnLedger.acceptsSteer, !closing, !exited else {
+      waitingSteer = nil
+      deliveryQueue.async { steer.onOutcome(.declined) }
+      return
+    }
+    // claude は、許可要求の回答を待つ間に届いた割り込みを受理しても、残りの作業がすべて終わるまで読まない。
+    guard pendingPermissions.isEmpty else { return }
+    // agy は、許可要求の回答を処理し終えるまで 2 つ目の session/prompt を拒否し、処理し終えるとその道具の更新を送る。
+    guard method == .steeringRequest || turnLedger.answeredToolCallIds.isEmpty else { return }
+    waitingSteer = nil
+    write(steer, by: method)
+  }
+
+  private func write(_ steer: WaitingSteer, by method: HarnessACPSteeringMethod) {
+    let onWrite = { [self] id in turnLedger.beginSteer(requestId: id, method: method) }
+    var params = promptParams(steer.text)
+    switch method {
+    case .steeringRequest:
+      params["_meta"] = .object([
+        "steering": .object(["idleBehavior": .string("promptRequired")])
+      ])
+      writeRequest(method: "_session/steering", params: params, onWrite: onWrite) { result in
+        steer.onOutcome((try? result.get()).map(HarnessACPDecode.steerOutcome) ?? .declined)
+      }
+    case .overlappingPrompt:
+      writeRequest(method: "session/prompt", params: params, onWrite: onWrite) { result in
+        steer.onOutcome((try? result.get()) == nil ? .declined : .accepted)
       }
     }
   }
@@ -113,5 +142,6 @@ extension HarnessACPConnection {
         completeRPC(steer, with: .success(.null))
       }
     }
+    advanceWaitingSteer()
   }
 }

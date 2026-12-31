@@ -197,7 +197,10 @@ extension HarnessACPConnection {
         if let limit = usage.claudeRateLimit, let type = limit.rateLimitType {
           initialRateLimits?[type] = limit
         }
-      case .agentMessageChunk, .agentThoughtChunk, .toolCall, .toolCallUpdate:
+      case .toolCallUpdate(let update):
+        turnLedger.resumeToolCall(id: update.toolCallId)
+        advanceWaitingSteer()
+      case .agentMessageChunk, .agentThoughtChunk, .toolCall:
         break
       }
       guard established else { return }
@@ -276,7 +279,8 @@ extension HarnessACPConnection {
     }
     let token = nextPermissionToken
     nextPermissionToken &+= 1
-    pendingPermissions[id] = PendingPermission(token: token, task: nil)
+    pendingPermissions[id] = PendingPermission(
+      token: token, toolCallId: request.toolCall.toolCallId, task: nil)
     deliveryQueue.async { [weak self] in
       guard let self else { return }
       self.ioQueue.sync {
@@ -307,6 +311,8 @@ extension HarnessACPConnection {
     pendingPermissions.removeValue(forKey: id)
     guard !closing, !exited else { return }
     sendResult(id: id.jsonValue, result: outcome.jsonValue)
+    turnLedger.answerPermission(toolCallId: entry.toolCallId)
+    advanceWaitingSteer()
   }
 
   func cancelPermission(id: HarnessJSONRPCID, replyCancelled: Bool) {
@@ -316,6 +322,7 @@ extension HarnessACPConnection {
     if replyCancelled, !closing, !exited {
       sendResult(id: id.jsonValue, result: HarnessACPPermissionOutcome.cancelled.jsonValue)
     }
+    advanceWaitingSteer()
   }
 
   func handleProcessExit(_ reason: HarnessACPExitReason) {
@@ -335,6 +342,7 @@ extension HarnessACPConnection {
     for entry in permissions.values {
       entry.task?.cancel()
     }
+    advanceWaitingSteer()
     if established {
       let exitHandler = events.onExit
       deliveryQueue.async { exitHandler(reason) }

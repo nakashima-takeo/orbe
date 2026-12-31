@@ -150,6 +150,10 @@ struct FakeACPConfig {
   }
 }
 
+func waitForFile(_ path: String) {
+  while access(path, F_OK) != 0 { usleep(2_000) }
+}
+
 func writeJSONFile(path: String, object: Any) {
   guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
   else {
@@ -240,14 +244,15 @@ final class FakeSession {
   }
 
   func steer(
-    _ text: String, promptId: Any? = nil, respond: (_ previousPromptId: Any) -> Void
+    _ text: String, promptId: Any? = nil, isRead: Bool,
+    respond: (_ previousPromptId: Any) -> Void
   ) -> Bool {
     cancelCondition.lock()
     defer { cancelCondition.unlock() }
     guard let current = runningPromptId else { return false }
     if let promptId { runningPromptId = promptId }
     respond(current)
-    steeredTexts.append(text)
+    if isRead { steeredTexts.append(text) }
     cancelCondition.broadcast()
     return true
   }

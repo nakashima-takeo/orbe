@@ -8,7 +8,13 @@ final class HarnessACPConnection: @unchecked Sendable {
 
   struct PendingPermission {
     let token: UInt64
+    let toolCallId: String
     var task: Task<Void, Never>?
+  }
+
+  struct WaitingSteer {
+    let text: String
+    let onOutcome: (HarnessACPSteerOutcome) -> Void
   }
 
   let ioQueue: DispatchQueue
@@ -32,6 +38,7 @@ final class HarnessACPConnection: @unchecked Sendable {
   var nextRequestId: Int64 = 1
   var pendingRPC: [Int64: PendingRPC] = [:]
   var turnLedger = HarnessACPTurnLedger()
+  var waitingSteer: WaitingSteer?
   var cancelledRequestIds: Set<Int64> = []
   var lastQuotaStatus: HarnessACPQuotaStatus?
   var initialRateLimits: [String: HarnessACPClaudeRateLimit]? = [:]

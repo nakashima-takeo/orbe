@@ -95,16 +95,21 @@ extension HarnessEngineTests {
       let label = "\(item.kind) \(item.input)"
       let hub = try startHub(kind: item.kind, adapterArguments: item.arguments)
       defer { Support.shutdown(hub) }
-      Support.startSteerableTurn("!permission gate", in: hub)
-      let inquiry = try Support.waitForPermission(in: hub, title: "gate")
+      let gate = TestScratch.caseDir.appendingPathComponent(UUID().uuidString).path
+      let request = "!await-file \(gate)"
+      Support.startSteerableTurn(request, in: hub)
       hub.submitHuman("先の予約")
       try Support.queueAndSendNow(item.input, in: hub)
+      let left = item.isTaken ? ["先の予約"] : [item.input, "先の予約"]
+      pumpMain(
+        until: { hub.queuedHumanInputs.map(\.shown) == left }, timeout: Support.timeout,
+        "\(label): 割り込みの結果が決まる")
 
-      try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
+      XCTAssertTrue(FileManager.default.createFile(atPath: gate, contents: nil))
       Support.waitForOutcomes(in: hub, atLeast: 2)
 
-      let rest = item.isTaken ? [[item.input], ["先の予約"]] : [[item.input, "先の予約"]]
-      XCTAssertEqual(shownDeliveries(hub), [["!permission gate"]] + rest, label)
+      let rest = item.isTaken ? [[item.input], left] : [left]
+      XCTAssertEqual(shownDeliveries(hub), [[request]] + rest, label)
       XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.state, .idle, label)
     }
   }
@@ -134,6 +139,53 @@ extension HarnessEngineTests {
         XCTAssertTrue(FileManager.default.createFile(atPath: gate, contents: nil))
         Support.waitForOutcomes(in: hub, atLeast: 2)
         XCTAssertEqual(shownDeliveries(hub), [["!permission gate"], [late, "先の予約"]])
+      }
+    }
+  }
+
+  func testSentNowInputReachesCLIOnlyAfterEveryPermissionIsAnswered() throws {
+    let request = "!permission-open 先\n!permission 後\n!await-steer"
+    for (kind, arguments) in [(HarnessAgentKind.claude, ["--steering"]), (.agy, [])] {
+      let hub = try startHub(kind: kind, adapterArguments: arguments)
+      defer { Support.shutdown(hub) }
+      Support.startSteerableTurn(request, in: hub)
+      let inquiries = try ["先", "後"].map { try Support.waitForPermission(in: hub, title: $0) }
+      try Support.queueAndSendNow("!say 読んだ", in: hub)
+
+      for inquiry in inquiries {
+        nextTurn()
+        XCTAssertEqual(shownDeliveries(hub), [[request]], "\(kind): 未回答の確認がある間は送らない")
+        XCTAssertEqual(hub.queuedHumanInputs.map(\.isSendNowTarget), [false], "\(kind)")
+        try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
+      }
+      Support.waitForOutcomes(in: hub, atLeast: 1)
+
+      XCTAssertEqual(shownDeliveries(hub), [[request], ["!say 読んだ"]], "\(kind)")
+      XCTAssertEqual(Support.outcomeCount(in: hub), 1, "\(kind): 同じターンに届く")
+      XCTAssertTrue(
+        Support.messages(in: hub, sessionId: "s1").hasSuffix("読んだ"), "\(kind): 残りの作業の前に読まれる")
+    }
+  }
+
+  func testInputWaitingForPermissionSurvivesTurnEndAndInterrupt() throws {
+    let request = "!permission-open 未回答\n!permission 回答"
+    for interrupts in [false, true] {
+      let hub = try startHub()
+      defer { Support.shutdown(hub) }
+      Support.startSteerableTurn(request, in: hub)
+      let inquiry = try Support.waitForPermission(in: hub, title: "回答")
+      _ = try Support.waitForPermission(in: hub, title: "未回答")
+      try Support.queueAndSendNow("待っている発言", in: hub)
+
+      if interrupts {
+        XCTAssertEqual(hub.interrupt().map(\.shown), ["待っている発言"])
+        pumpMain(until: { !hub.hasRunningTurn }, timeout: Support.timeout, "停止でターンが終わる")
+        XCTAssertEqual(shownDeliveries(hub), [[request]])
+        XCTAssertEqual(interruptedOutcomes(hub), 1)
+      } else {
+        try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
+        Support.waitForOutcomes(in: hub, atLeast: 2)
+        XCTAssertEqual(shownDeliveries(hub), [[request], ["待っている発言"]])
       }
     }
   }

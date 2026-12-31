@@ -27,7 +27,7 @@ extension FakeACPServer {
       return
     }
     reply(to: text, id: id) {
-      let accepted = session.steer(text) { _ in
+      let accepted = session.steer(text, isRead: !self.hasUnansweredRequest) { _ in
         self.sendResult(id: id, result: ["outcome": "injected"])
       }
       if !accepted { self.sendResult(id: id, result: ["outcome": "promptRequired"]) }
@@ -35,8 +35,12 @@ extension FakeACPServer {
   }
 
   func handleOverlappingPrompt(id: Any, session: FakeSession, text: String) {
+    guard !isHandlingPermission else {
+      sendError(id: id, code: -32603, message: "the running prompt is waiting for a permission")
+      return
+    }
     reply(to: text, id: id) {
-      let accepted = session.steer(text, promptId: id) {
+      let accepted = session.steer(text, promptId: id, isRead: true) {
         self.sendResult(id: $0, result: ["stopReason": "end_turn"])
       }
       if !accepted { self.sendError(id: id, code: -32603, message: "no running turn") }
@@ -48,7 +52,7 @@ extension FakeACPServer {
     case .accept: accept()
     case .acceptAfter(let path):
       DispatchQueue.global().async {
-        while access(path, F_OK) != 0 { usleep(2_000) }
+        waitForFile(path)
         accept()
       }
     case .outcome(let outcome): sendResult(id: id, result: ["outcome": outcome])
