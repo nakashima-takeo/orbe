@@ -70,10 +70,12 @@ final class ExchangeExtractTests: XCTestCase {
     XCTAssertEqual(passage?.truncated, true)
   }
 
-  func testWhatClaudeReportsFromItsOwnWorkIsNotAPrompt() {
+  func testWhatClaudeSendsByItselfIsNotAPrompt() {
     for text in [
       "<task-notification>\n<task-id>b1</task-id>\n</task-notification>",
       "<agent-message from=\"kid\">\n報告\n</agent-message>",
+      "Your claude.ai usage limit has reset. Continue the task you were working on",
+      "Your claude.ai usage is available again before the usage-limit reset. Continue the task",
     ] {
       let notice = ["prompt": text, "prompt_id": "p-2"]
       XCTAssertNil(promptPassage(agent: "claude", state: "working", stdin: notice), text)
