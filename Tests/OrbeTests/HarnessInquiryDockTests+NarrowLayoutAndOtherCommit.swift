@@ -122,7 +122,7 @@ extension HarnessInquiryDockTests {
     XCTAssertTrue(hub.inquiries.isEmpty, "350ms 経過＋ID 一致で実ハブへ回答が受理される")
     XCTAssertTrue(
       hub.entries(forSession: "s1").contains(
-        .userAnswered(question: inquiryId, answers: ["first-other", "second-other"])))
+        .userAnswered(question: "q1", answers: ["first-other", "second-other"])))
     Support.waitForOutcomes(in: hub, atLeast: 1)
   }
 

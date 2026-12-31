@@ -243,7 +243,7 @@ extension HarnessEngineTests {
       timeout: Support.timeout,
       "set_config_option がアダプタへ届く"
     )
-    hub2.prepareShutdown()
+    hub2.prepareShutdown(inquiryEnding: .closed)
     try Data("go".utf8).write(to: URL(fileURLWithPath: replyFlag))
     pumpMain(until: { modelResult != nil }, timeout: Support.timeout)
     modelTask.cancel()

@@ -43,7 +43,7 @@ extension HarnessEngineTests {
     XCTAssertTrue(hub.hasRunningTurn)
     XCTAssertEqual(hub.queuedHumanInputs, ["!say queued-before-close"])
 
-    hub.prepareShutdown()
+    hub.prepareShutdown(inquiryEnding: .closed)
     XCTAssertEqual(hub.modelSwitchBlocker, .closing)
     XCTAssertFalse(hub.hasRunningTurn)
     XCTAssertEqual(hub.queuedHumanInputs, [])

@@ -18,7 +18,7 @@ extension HarnessModelCatalogTests {
       registry: registry, kind: .claude, script: customScript, modelId: "other-claude")
     try openCatalogHub(
       registry: registry, kind: .claude, script: customScript, modelId: "cached-claude"
-    ).prepareShutdown()
+    ).prepareShutdown(inquiryEnding: .closed)
     let emptyRootHub = try Support.awaitMain {
       try await registry.openNew(
         Support.makeOptions(
@@ -35,7 +35,7 @@ extension HarnessModelCatalogTests {
       .empty,
       "現在タブ親が候補空なら他ハブや model_caches へすり抜けない")
 
-    emptyRootHub.prepareShutdown()
+    emptyRootHub.prepareShutdown(inquiryEnding: .closed)
     let afterClosing = HarnessModelCatalog.resolveOptions(
       for: .claude, hubRegistry: registry, currentHub: emptyRootHub)
     XCTAssertEqual(afterClosing.source, .live)
@@ -52,7 +52,7 @@ extension HarnessModelCatalogTests {
       currentHub: emptyRootHub)
     XCTAssertFalse(snap.entry(for: .claude).isCurrentRoot, "closing な currentHub は親扱いしない")
 
-    otherHub.prepareShutdown()
+    otherHub.prepareShutdown(inquiryEnding: .closed)
     let fallbackCache = HarnessModelCatalog.resolveOptions(
       for: .claude, hubRegistry: registry, currentHub: emptyRootHub)
     XCTAssertEqual(fallbackCache.source, .cached)

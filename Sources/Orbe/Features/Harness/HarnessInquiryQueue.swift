@@ -34,12 +34,22 @@ struct HarnessInquiry: Equatable, Sendable {
   let id: String
   let sessionId: String
   let kind: HarnessInquiryKind
+  let questionNumber: String?
+  let raisedAt: Date
   let draft: HarnessInquiryDraft
 
-  @MainActor init(id: String, sessionId: String, kind: HarnessInquiryKind) {
+  @MainActor init(
+    id: String = UUID().uuidString,
+    sessionId: String,
+    kind: HarnessInquiryKind,
+    questionNumber: String? = nil,
+    raisedAt: Date = Date()
+  ) {
     self.id = id
     self.sessionId = sessionId
     self.kind = kind
+    self.questionNumber = questionNumber
+    self.raisedAt = raisedAt
     draft = HarnessInquiryDraft(kind)
   }
 
@@ -61,6 +71,11 @@ enum HarnessInquiryAnswer: Equatable, Sendable {
 
 @MainActor
 final class HarnessInquiryQueue {
+  enum Change: Equatable {
+    case raised
+    case ended(ids: [String], RequestEnding)
+  }
+
   private enum Resolver {
     case permission(CheckedContinuation<HarnessACPPermissionOutcome, Never>)
     case question(([String]) -> Void)
@@ -80,8 +95,8 @@ final class HarnessInquiryQueue {
   }
 
   private var entries: [Entry] = []
-  private var permissionSeq = 0
   private var questionSeq = 0
+  var onChange: ((Change) -> Void)?
 
   var items: [HarnessInquiry] { entries.map(\.inquiry) }
   var head: HarnessInquiry? { entries.first?.inquiry }
@@ -101,13 +116,7 @@ final class HarnessInquiryQueue {
     historyTitle: String? = nil,
     onChanged: @escaping @MainActor () -> Void
   ) async -> HarnessACPPermissionOutcome {
-    permissionSeq += 1
-    let id = "p\(permissionSeq)"
-    let inquiry = HarnessInquiry(
-      id: id,
-      sessionId: sessionId,
-      kind: .permission(permission)
-    )
+    let inquiry = HarnessInquiry(sessionId: sessionId, kind: .permission(permission))
     let resolvedHistoryTitle = historyTitle ?? permission.title
     return await withTaskCancellationHandler {
       await withCheckedContinuation { continuation in
@@ -122,11 +131,12 @@ final class HarnessInquiryQueue {
             resolver: .permission(continuation)
           )
         )
+        onChange?(.raised)
         onChanged()
       }
     } onCancel: {
       Task { @MainActor [weak self] in
-        if self?.withdrawPermission(id: id) == true {
+        if self?.withdrawPermission(id: inquiry.id, ending: .agentEnded) == true {
           onChanged()
         }
       }
@@ -139,61 +149,63 @@ final class HarnessInquiryQueue {
     onAnswer: @escaping ([String]) -> Void
   ) -> String {
     questionSeq += 1
-    let id = "q\(questionSeq)"
+    let number = "q\(questionSeq)"
     let inquiry = HarnessInquiry(
-      id: id,
-      sessionId: sessionId,
-      kind: .question(questions: questions)
-    )
+      sessionId: sessionId, kind: .question(questions: questions), questionNumber: number)
     entries.append(Entry(inquiry: inquiry, historyTitle: nil, resolver: .question(onAnswer)))
-    return id
+    onChange?(.raised)
+    return number
   }
 
   func answer(id: String, with answer: HarnessInquiryAnswer) throws {
     guard let index = entries.firstIndex(where: { $0.inquiry.id == id }) else {
-      throw HarnessHubError.inquiryNotFound(id)
+      throw HarnessHubError.inquiryNotFound
     }
     let entry = entries[index]
     switch (entry.inquiry.kind, answer) {
     case (.permission(let permission), .permission(let optionId)):
       guard permission.options.contains(where: { $0.optionId == optionId }) else {
-        throw HarnessHubError.invalidPermissionOption(inquiryId: id, optionId: optionId)
+        throw HarnessHubError.invalidPermissionOption(optionId: optionId)
       }
       entries.remove(at: index)
+      didEnd([entry], .answered)
       if case .permission(let continuation) = entry.resolver {
         continuation.resume(returning: .selected(optionId: optionId))
       }
     case (.question(let questions), .question(let answers)):
       guard answers.count == questions.count else {
         throw HarnessHubError.invalidQuestionAnswerCount(
-          inquiryId: id,
           expected: questions.count,
           actual: answers.count
         )
       }
       entries.remove(at: index)
+      didEnd([entry], .answered)
       if case .question(let callback) = entry.resolver {
         callback(answers)
       }
     default:
-      throw HarnessHubError.inquiryAnswerTypeMismatch(inquiryId: id)
+      throw HarnessHubError.inquiryAnswerTypeMismatch
     }
   }
 
   @discardableResult
-  func closeAll() -> Bool {
+  func closeAll(ending: RequestEnding) -> Bool {
     guard !entries.isEmpty else { return false }
     let removed = entries
     entries.removeAll()
+    didEnd(removed, ending)
     cancelResolvers(removed)
     return true
   }
 
   func drainResolvablePermissions(
     excludingSessionIds: Set<String> = [],
+    ending: RequestEnding,
     selectOption: ([HarnessACPPermissionOption]) -> String?
   ) -> [DrainedPermission] {
     var kept: [Entry] = []
+    var removed: [Entry] = []
     var drained: [DrainedPermission] = []
     for entry in entries {
       if !excludingSessionIds.contains(entry.inquiry.sessionId),
@@ -209,16 +221,18 @@ final class HarnessInquiryQueue {
             continuation: continuation
           )
         )
+        removed.append(entry)
       } else {
         kept.append(entry)
       }
     }
     entries = kept
+    didEnd(removed, ending)
     return drained
   }
 
   @discardableResult
-  func close(forSessions sessionIds: Set<String>) -> Bool {
+  func close(forSessions sessionIds: Set<String>, ending: RequestEnding) -> Bool {
     guard !sessionIds.isEmpty else { return false }
     var kept: [Entry] = []
     var removed: [Entry] = []
@@ -231,17 +245,24 @@ final class HarnessInquiryQueue {
     }
     guard !removed.isEmpty else { return false }
     entries = kept
+    didEnd(removed, ending)
     cancelResolvers(removed)
     return true
   }
 
-  private func withdrawPermission(id: String) -> Bool {
+  private func withdrawPermission(id: String, ending: RequestEnding) -> Bool {
     guard let index = entries.firstIndex(where: { $0.inquiry.id == id }) else { return false }
     let entry = entries.remove(at: index)
+    didEnd([entry], ending)
     if case .permission(let continuation) = entry.resolver {
       continuation.resume(returning: .cancelled)
     }
     return true
+  }
+
+  private func didEnd(_ removed: [Entry], _ ending: RequestEnding) {
+    guard !removed.isEmpty else { return }
+    onChange?(.ended(ids: removed.map(\.inquiry.id), ending))
   }
 
   private func cancelResolvers(_ removed: [Entry]) {

@@ -97,7 +97,7 @@ extension HarnessHubRegistry {
       if closure != nil, !isShuttingDown {
         hub.emitSessionEndIfNeeded(reason: .closed)
       }
-      hub.prepareShutdown()
+      hub.prepareShutdown(inquiryEnding: .closed)
       task = hub.startShutdownTask()
       entries[canonicalId] = .stopping(hub: hub, task: task)
       transitionedToStopping = true
@@ -139,7 +139,7 @@ extension HarnessHubRegistry {
     if let existing = hub.shutdownTask {
       task = existing
     } else {
-      hub.prepareShutdown()
+      hub.prepareShutdown(inquiryEnding: .closed)
       task = hub.startShutdownTask()
     }
     return trackOrphanedStopping(hub, task: task)
@@ -175,7 +175,7 @@ extension HarnessHubRegistry {
     for (id, entry) in entries {
       switch entry {
       case .starting(let hub), .active(let hub):
-        hub.prepareShutdown()
+        hub.prepareShutdown(inquiryEnding: .closed)
         let task = hub.startShutdownTask()
         entries[id] = .stopping(hub: hub, task: task)
         pending.append(PendingShutdown(id: id, hub: hub, task: task))
@@ -216,7 +216,7 @@ extension HarnessHubRegistry {
     for (id, entry) in entries {
       switch entry {
       case .starting(let hub), .active(let hub):
-        hub.prepareShutdown()
+        hub.prepareShutdown(inquiryEnding: .closed)
         hub.signalImmediateStop()
         let task = hub.startShutdownTask()
         entries[id] = .stopping(hub: hub, task: task)
