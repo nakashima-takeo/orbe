@@ -220,7 +220,7 @@ extension HarnessACPConnection {
     guard established, params?["sessionId"]?.stringValue == sessionId,
       let update = params?["update"]?.objectValue
     else { return }
-    contextPositionId = kind.contextPositionId(after: update, last: contextPositionId)
+    turnContextPosition.follow(update, from: kind)
   }
 
   private func handleIncomingResponse(id: HarnessJSONValue, object: [String: HarnessJSONValue]) {

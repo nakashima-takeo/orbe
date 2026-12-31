@@ -29,32 +29,34 @@ enum HarnessSessionOpening: Equatable, Sendable {
   case fork(HarnessContextPosition)
 }
 
-extension HarnessAgentKind {
-  func contextPositionId(
-    after update: [String: HarnessJSONValue], last: String?
-  ) -> String? {
+struct HarnessTurnContextPosition: Equatable, Sendable {
+  private(set) var id: String?
+  private var isAtTurnStart = true
+
+  mutating func follow(_ update: [String: HarnessJSONValue], from kind: HarnessAgentKind) {
     let type = update["sessionUpdate"]?.stringValue
-    switch self {
+    switch kind {
     case .claude, .codex:
       switch type {
       case "cursor_update":
-        guard update["capabilities"]?["fork"]?.objectValue != nil else { return last }
-        return update["cursorId"]?.stringValue ?? last
+        guard update["capabilities"]?["fork"]?.objectValue != nil,
+          let cursorId = update["cursorId"]?.stringValue
+        else { return }
+        id = isAtTurnStart ? nil : cursorId
       case "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update":
-        return nil
+        id = nil
       default:
-        return last
+        return
       }
+      isAtTurnStart = false
     case .agy:
-      switch type {
-      case "agent_message_chunk", "agent_thought_chunk":
-        return update["messageId"]?.stringValue ?? last
-      default:
-        return last
-      }
+      guard type == "agent_message_chunk" || type == "agent_thought_chunk" else { return }
+      id = update["messageId"]?.stringValue ?? id
     }
   }
+}
 
+extension HarnessAgentKind {
   func forkParams(
     _ params: [String: HarnessJSONValue], at position: HarnessContextPosition
   ) -> [String: HarnessJSONValue] {

@@ -191,6 +191,7 @@ final class FakeSession {
   var mode: String
   var effort: String?
   var isEffortExplicit = false
+  var hasTurnOutput = false
 
   private let cancelCondition = NSCondition()
   private var cancelled = false
@@ -222,7 +223,8 @@ final class FakeSession {
     }
   }
 
-  func resetCancel() {
+  func beginTurn() {
+    hasTurnOutput = false
     cancelCondition.lock()
     cancelled = false
     cancelCondition.unlock()

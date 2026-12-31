@@ -17,7 +17,8 @@ extension HarnessSession {
   var history: HarnessSessionHistory {
     HarnessSessionHistory(
       id: id, seq: seq, parentId: parentId, kind: kind, model: currentModel,
-      agentIdentity: agentIdentity, canSpawnChild: canSpawnChildByDepth,
+      agentIdentity: agentIdentity,
+      canSpawnChild: canSpawnChildByDepth,
       isResumable: !isInitialConnectFailure && agentSessionId?.isEmpty == false,
       entries: transcript.committed, inbox: inbox.map(\.delivery))
   }
@@ -39,6 +40,16 @@ extension BidirectionalCollection where Element == HarnessEntry {
       }
     }
     return .empty
+  }
+
+  var entriesSinceContextEnd: SubSequence {
+    let end = lastIndex { entry in
+      switch entry {
+      case .contextPosition, .rewound, .parentHandoff: true
+      default: false
+      }
+    }
+    return self[(end.map(index(after:)) ?? startIndex)...]
   }
 
   func opening(ofSaved sessionId: String, kind: HarnessAgentKind) -> HarnessSessionOpening {

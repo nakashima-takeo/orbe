@@ -92,8 +92,12 @@ struct HarnessRewindTruncation {
     of history: HarnessSessionHistory, from index: Int, resumptions: [String: Resumption]
   ) -> [HarnessDelivery]? {
     guard case .delivered(let selected) = history.entries[index] else { return nil }
-    var moved: [HarnessDelivery?] = selected.filter(\.kind.isRedeliverable)
-      .map(HarnessDelivery.init(restoring:))
+    let kept = Array(history.entries[..<index])
+    let unseen = kept.entriesSinceContextEnd.flatMap { entry -> [HarnessDeliveredItem] in
+      if case .delivered(let items) = entry { items } else { [] }
+    }
+    var moved: [HarnessDelivery?] =
+      unseen.restoredDeliveries + kept.lastUndelivered + selected.restoredDeliveries
 
     for report in reports(to: history) where report.deliveryIndex > index {
       guard let childId = report.childId, !removedSessionIds.contains(childId) else { continue }
@@ -105,11 +109,9 @@ struct HarnessRewindTruncation {
       moved.append(report.delivery)
     }
     guard moved.allSatisfy({ $0 != nil }) else { return nil }
-    let restored = moved.compactMap { $0 }
-    let pending = Array(history.entries[..<index]).lastUndelivered.filter {
-      !restored.contains($0)
+    return moved.compactMap { $0 }.reduce(into: []) { deliveries, delivery in
+      if !deliveries.contains(delivery) { deliveries.append(delivery) }
     }
-    return pending + restored
   }
 }
 
@@ -188,6 +190,12 @@ extension HarnessDelivery {
   fileprivate init?(restoring item: HarnessDeliveredItem) {
     guard let text = item.text else { return nil }
     self.init(kind: item.kind, summary: item.summary, shown: item.shown, text: text)
+  }
+}
+
+extension [HarnessDeliveredItem] {
+  fileprivate var restoredDeliveries: [HarnessDelivery?] {
+    filter(\.kind.isRedeliverable).map(HarnessDelivery.init(restoring:))
   }
 }
 

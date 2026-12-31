@@ -33,6 +33,11 @@ final class FakeACPServer {
   }
 
   func sendUpdate(sessionId: String, update: [String: Any]) {
+    switch update["sessionUpdate"] as? String {
+    case "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update":
+      session(for: sessionId)?.hasTurnOutput = true
+    default: break
+    }
     send([
       "jsonrpc": "2.0",
       "method": "session/update",
@@ -229,13 +234,13 @@ final class FakeACPServer {
     let text = blocks.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }
       .joined()
     if let path = config.dumpPromptsPath { appendJSONLine(path: path, object: ["text": text]) }
-    session.resetCancel()
+    session.beginTurn()
     sendTurnStartPosition(sessionId: sessionId)
     config.sessionMemory?.hear(text, in: sessionId)
     Thread.detachNewThread {
       switch answerPrompt(server: self, session: session, text: text) {
       case .stop(let stopReason):
-        self.sendTurnEndPosition(sessionId: session.id)
+        self.sendTurnEndPosition(of: session)
         self.sendResult(id: id, result: ["stopReason": stopReason])
       case .error(let code, let message, let data):
         var error: [String: Any] = ["code": code, "message": message]

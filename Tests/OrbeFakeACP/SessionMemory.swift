@@ -76,11 +76,16 @@ extension FakeACPServer {
   }
 
   func sendTurnStartPosition(sessionId: String) {
-    if config.cliStyle == .codex { sendCursor("before", sessionId: sessionId) }
+    if config.cliStyle != .agy { sendCursor("before", sessionId: sessionId) }
   }
 
-  func sendTurnEndPosition(sessionId: String) {
-    if config.cliStyle != .agy { sendCursor("after", sessionId: sessionId) }
+  func sendTurnEndPosition(of session: FakeSession) {
+    switch config.cliStyle {
+    case .claude: break
+    case .codex: guard session.hasTurnOutput else { return }
+    case .agy: return
+    }
+    sendCursor("after", sessionId: session.id)
   }
 
   func nextMessageId(in sessionId: String) -> String? {

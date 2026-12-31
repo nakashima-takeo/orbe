@@ -38,7 +38,7 @@ final class HarnessACPConnection: @unchecked Sendable {
   var nextPermissionToken: UInt64 = 1
   var configOptions: [HarnessACPConfigOption] = []
   var availableCommands: [HarnessACPAvailableCommand]?
-  var contextPositionId: String?
+  var turnContextPosition = HarnessTurnContextPosition()
   var lastKnownModeOption: HarnessACPConfigOption?
   var confirmedApprovalModeState: String?
   var exited = false
@@ -131,12 +131,14 @@ final class HarnessACPConnection: @unchecked Sendable {
 
   var contextPosition: HarnessContextPosition? {
     ioQueue.sync {
-      contextPositionId.map { HarnessContextPosition(kind: kind, sessionId: sessionId, id: $0) }
+      turnContextPosition.id.map {
+        HarnessContextPosition(kind: kind, sessionId: sessionId, id: $0)
+      }
     }
   }
 
   nonisolated(nonsending) func prompt(_ text: String) async throws -> HarnessACPStopReason {
-    ioQueue.sync { contextPositionId = nil }
+    ioQueue.sync { turnContextPosition = HarnessTurnContextPosition() }
     let result = try await sendRequest(
       method: "session/prompt",
       params: [
