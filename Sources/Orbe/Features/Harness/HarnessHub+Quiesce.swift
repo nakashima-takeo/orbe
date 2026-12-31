@@ -240,7 +240,9 @@ extension HarnessHub {
     for session in targets {
       if interruptedIds.contains(session.id) {
         session.enqueue(
-          delivery: HarnessMessages.notice(cause: .interrupt),
+          delivery: HarnessMessages.notice(
+            cause: .interrupt,
+            steeredInputs: session.transcript.inputsSteeredIntoInterruptedTurn()),
           answers: nil,
           startsTurn: false
         )

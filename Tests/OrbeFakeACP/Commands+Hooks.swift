@@ -12,6 +12,8 @@ func runHookScriptCommand(
     handleToolOutput(server: server, sessionId: sessionId, rest: rest)
   case "!permission-for":
     handlePermissionFor(server: server, sessionId: sessionId, rest: rest)
+  case "!permission-open":
+    handlePermissionOpen(server: server, sessionId: sessionId, title: rest)
   case "!permission-custom":
     handlePermissionCustom(server: server, sessionId: sessionId, rest: rest)
   case "!permission-cancel":

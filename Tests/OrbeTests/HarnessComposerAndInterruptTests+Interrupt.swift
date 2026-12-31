@@ -52,6 +52,35 @@ extension HarnessComposerAndInterruptTests {
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("from-child-view"))
   }
 
+  func testSendNowIsOfferedOnlyWhileRunningTurnAcceptsIt() throws {
+    let env = try makeLiveStream(actions: .none, kind: .agy)
+    let (hub, body, stream) = (env.hub, env.body, env.stream)
+    var finishVerification: CheckedContinuation<Void, Never>?
+    hub.agyQuotaVerifier = { _ in
+      await withCheckedContinuation { finishVerification = $0 }
+      return .inconclusive
+    }
+    defer {
+      finishVerification?.resume()
+      body.detachForClose()
+      Support.shutdown(hub)
+    }
+    Support.startSteerableTurn(
+      "!permission gate\n" + #"!say-json "\n⚠ Quota exceeded.""#, in: hub)
+    let inquiry = try Support.waitForPermission(in: hub, title: "gate")
+    hub.submitHuman("予約")
+    let queued = try XCTUnwrap(stream.queuedHumanInputs.first)
+    XCTAssertTrue(stream.canSendNow(queued))
+
+    try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
+    pumpMain(
+      until: { finishVerification != nil }, timeout: Support.timeout, "応答の後に利用枠の確認が始まる")
+    nextTurn()
+
+    XCTAssertFalse(hub.acceptsSteering)
+    XCTAssertFalse(stream.canSendNow(queued), "応答の後は、利用枠の確認が続いていても「今すぐ送る」を出さない")
+  }
+
   func testConversationInterruptGuardsEscTimeoutCtrlCSelectionAndRecoveredShownRestore() throws {
     let provider = StubHarnessContextProvider()
     provider.skills["greet"] = .init(
@@ -126,7 +155,7 @@ extension HarnessComposerAndInterruptTests {
     XCTAssertEqual(hub.inquiries.count, 1)
 
     hub.submitHuman("/greet raw-args")
-    XCTAssertEqual(stream.queuedHumanInputs, ["/greet raw-args"])
+    XCTAssertEqual(stream.queuedHumanInputs.map(\.shown), ["/greet raw-args"])
     composerField.string = ""
     composerField.setSelectedRange(NSRange(location: 0, length: 0))
     stream.composer.updateDraftFromUser("")

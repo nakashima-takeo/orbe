@@ -3,12 +3,18 @@ import Foundation
 final class HarnessACPConnection: @unchecked Sendable {
   struct PendingRPC {
     let method: String
-    let continuation: CheckedContinuation<HarnessJSONValue, Error>
+    let complete: (Result<HarnessJSONValue, Error>) -> Void
   }
 
   struct PendingPermission {
     let token: UInt64
+    let toolCallId: String
     var task: Task<Void, Never>?
+  }
+
+  struct WaitingSteer {
+    let text: String
+    let onOutcome: (HarnessACPSteerOutcome) -> Void
   }
 
   let ioQueue: DispatchQueue
@@ -31,6 +37,8 @@ final class HarnessACPConnection: @unchecked Sendable {
 
   var nextRequestId: Int64 = 1
   var pendingRPC: [Int64: PendingRPC] = [:]
+  var turnLedger = HarnessACPTurnLedger()
+  var waitingSteer: WaitingSteer?
   var cancelledRequestIds: Set<Int64> = []
   var lastQuotaStatus: HarnessACPQuotaStatus?
   var initialRateLimits: [String: HarnessACPClaudeRateLimit]? = [:]
@@ -130,12 +138,8 @@ final class HarnessACPConnection: @unchecked Sendable {
 
   nonisolated(nonsending) func prompt(_ text: String) async throws -> HarnessACPStopReason {
     let result = try await sendRequest(
-      method: "session/prompt",
-      params: [
-        "sessionId": .string(sessionId),
-        "prompt": .array([.object(["type": .string("text"), "text": .string(text)])]),
-      ]
-    )
+      method: "session/prompt", params: promptParams(text),
+      onWrite: { [self] id in turnLedger.beginTurn(requestId: id) })
     return try HarnessACPDecode.stopReason(result)
   }
 
@@ -169,6 +173,7 @@ final class HarnessACPConnection: @unchecked Sendable {
     ioQueue.async { [self] in
       guard !closing, !exited else { return }
       sendNotification(method: "session/cancel", params: ["sessionId": .string(sessionId)])
+      cancelSteering()
       for id in Array(pendingPermissions.keys) {
         cancelPermission(id: id, replyCancelled: true)
       }
@@ -248,6 +253,8 @@ final class HarnessACPConnection: @unchecked Sendable {
       approvalPolicyDowngrade: approvalPolicyDowngrade,
       desiredEffort: desiredEffort,
       supportsQuota: initResult.supportsQuota,
+      steeringMethod: initResult.supportsSteeringRequest
+        ? .steeringRequest : options.kind.undeclaredSteeringMethod,
       excludedHTTPMCPServers: excludedHTTP
     )
     try markEstablished(options.effortRule)

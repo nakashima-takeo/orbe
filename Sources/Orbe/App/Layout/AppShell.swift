@@ -6,7 +6,8 @@ import SwiftUI
     case none, languageSelect, workspacePalette, workspaceCreate, agentPalette, worktreePalette,
       settingsPalette, onboarding, updateChanges, attentionPalette,
       closedAgentsPalette, help, tabAddMenu, harnessModelPalette, harnessEffortPalette,
-      harnessApprovalPolicyPalette, harnessSessionsPalette, harnessUsagePopover, harnessStashPopover
+      harnessApprovalPolicyPalette, harnessSessionsPalette, harnessUsagePopover,
+      harnessStashPopover, harnessQueuePopover
 
     var harnessPopoverKind: HarnessPopoverAnchorKind? {
       switch self {
@@ -16,6 +17,7 @@ import SwiftUI
       case .harnessSessionsPalette: .sessions
       case .harnessUsagePopover: .usage
       case .harnessStashPopover: .stash
+      case .harnessQueuePopover: .queue
       default: nil
       }
     }
@@ -54,6 +56,7 @@ import SwiftUI
   var harnessSessionsPalette: HarnessSessionsPaletteModel?
   var harnessUsagePopover: HarnessUsagePopoverModel?
   var harnessStashPopover: HarnessStashPopoverModel?
+  var harnessQueuePopover: HarnessQueuePopoverModel?
   var harnessPopoverAnchor: HarnessPopoverAnchorGeometry?
   var harnessPopoverFallbackPlacement: HarnessPopoverPlacement = .above
   var update: UpdateState?
@@ -71,7 +74,7 @@ import SwiftUI
     case .none, .workspacePalette, .agentPalette, .settingsPalette, .attentionPalette,
       .closedAgentsPalette, .help, .tabAddMenu, .harnessModelPalette, .harnessEffortPalette,
       .harnessApprovalPolicyPalette, .harnessSessionsPalette, .harnessUsagePopover,
-      .harnessStashPopover:
+      .harnessStashPopover, .harnessQueuePopover:
       false
     }
   }
@@ -107,6 +110,7 @@ import SwiftUI
         MainActor.assumeIsolated { popover.commitEditing() }
         harnessStashPopover = nil
       }
+    case .harnessQueuePopover: harnessQueuePopover = nil
     }
     if previous.harnessPopoverKind != nil, next.harnessPopoverKind == nil {
       harnessPopoverAnchor = nil
@@ -136,6 +140,7 @@ import SwiftUI
     case .harnessSessionsPalette: MainActor.assumeIsolated { harnessSessionsPalette?.focus() }
     case .harnessUsagePopover: MainActor.assumeIsolated { harnessUsagePopover?.focus() }
     case .harnessStashPopover: MainActor.assumeIsolated { harnessStashPopover?.focus() }
+    case .harnessQueuePopover: MainActor.assumeIsolated { harnessQueuePopover?.focus() }
     }
   }
 }
@@ -257,6 +262,12 @@ struct AppShell: View {
         harnessPopover(
           .stash, onDismiss: { popover.onDismiss?() },
           content: { HarnessStashPopoverCard(model: popover, maxHeight: $0) })
+      }
+    case .harnessQueuePopover:
+      if let popover = model.harnessQueuePopover {
+        harnessPopover(
+          .queue, onDismiss: { popover.onDismiss?() },
+          content: { HarnessQueuePopoverCard(model: popover, maxHeight: $0) })
       }
     }
   }
