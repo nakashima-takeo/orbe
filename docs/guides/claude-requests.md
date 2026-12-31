@@ -16,6 +16,7 @@ updated: 2027-01-01
 4. 質問の答えと、計画の承認 2 種が効く。「承認（編集は自動で許可）」の後は編集の確認が出ず、「承認（編集ごとに確認）」の後は編集のたびに出る。
 5. フックに渡る `CLAUDE_CODE_ENTRYPOINT` が `cli`、背景セッションでは `CLAUDE_CODE_SESSION_ATTENDED` が `0`。背景セッションでも、フックが待つ間に確認が出る。対話の claude の中から起動した `claude -p` では `cli` にならず、フックは待たずに終わる。
 6. 確認が 2 つ同時に出ているとき、Mac で 1 つ目に答えると、1 つ目の行だけが消える。どの確認が終わったかは、端末への通知の文言で見分けている。
+7. 編集を自動で許可する答えの `description` が、claude の `acceptEdits` モードで確認なしになる範囲と合っている（`mv` を含む）。公式文書の permission-modes と、前に確かめた版からの changelog の両方を見る（permission-modes の更新が遅れることがある）。
 
 1 が崩れると、フックが待つ間、Mac の利用者も claude を進められない。ほかの項目より先に確かめ、崩れていたら、フックの定義を外すまで配布しない。
 
@@ -24,13 +25,14 @@ updated: 2027-01-01
 確かめるビルドを、[sandbox-run](../../.claude/skills/sandbox-run/SKILL.md) の承認モードで起動する。隔離した Orbe はプラグインを登録しないので、フックの定義は claude の起動引数で渡す。
 
 1. 設定の「デバイスを登録」で、デバイスを 1 つ登録する。登録が無いと、フックは待たずに終わる。
-2. タブで、確かめるビルドのプラグインを指定して claude を起動する。
+2. タブで、確かめるビルドのプラグインを指定して claude を起動する。auto モードでは確認が出ないことがあり、`web-fetch` サブエージェントの確認ではフックが待たないので、どちらも使わない設定で起動する。
 
    ```bash
-   claude --plugin-dir "$(dirname "$ORBE_REPORT_BIN")"/../agent-plugin/plugins/*
+   claude --permission-mode default --disallowedTools "Agent(web-fetch)" \
+     --plugin-dir "$(dirname "$ORBE_REPORT_BIN")"/../agent-plugin/plugins/*
    ```
 
-3. コマンドの許可・質問・計画を 1 回ずつ出させる。別の端末で一覧と中身を見て、Mac の画面で答える。行が消え、フックのプロセス（`pgrep -fl orbe-request`）が残らないことを確かめる。2 つの URL を同時に取得させて、確認を 2 つ並べた場合も見る（コマンドの許可は 1 つずつ出るので、並ばない）。
+3. コマンドの許可・質問・計画を 1 回ずつ出させる。別の端末で一覧と中身を見て、Mac の画面で答える。行が消え、フックのプロセス（`pgrep -fl orbe-request`）が残らないことを確かめる。2 つの URL（例: `https://example.com` と `https://example.org`。公式文書などの、事前に許可されたドメインでは確認が出ない）を同時に取得させて、確認を 2 つ並べた場合も見る（コマンドの許可は 1 つずつ出るので、並ばない）。
 
    ```bash
    ./scripts/sandbox-run.sh rpc <state_dir> watch_state '{}'
