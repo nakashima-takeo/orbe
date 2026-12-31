@@ -88,7 +88,11 @@ struct NotRequest: Error {
   func instruct(_ tab: TabRef, _ text: String, attempt: UUID) async throws(Failure) -> Start {
     attempts.append(attempt)
     try await hold()
-    if start == .started { _ = try await sample.instruct(tab, text, attempt: attempt) }
+    if start == .started {
+      _ = try await sample.instruct(tab, text, attempt: attempt)
+    } else if sample.all.tab(tab)?.isDormant == true {
+      sample.openWithoutReport(tab)
+    }
     return start
   }
 
@@ -97,7 +101,10 @@ struct NotRequest: Error {
   ) async throws(Failure) -> (TabRef, Start) {
     attempts.append(attempt)
     try await hold()
-    return try await sample.start(in: workspace, agent: agent, prompt: prompt, attempt: attempt)
+    let (tab, _) = try await sample.start(
+      in: workspace, agent: agent, prompt: prompt, attempt: attempt)
+    if start != .started { sample.openWithoutReport(tab) }
+    return (tab, start)
   }
 
   func registration(from code: String) throws(Registration.CodeFailure) -> Registration {

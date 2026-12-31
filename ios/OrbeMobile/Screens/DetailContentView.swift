@@ -25,7 +25,7 @@ struct DetailContentView: View {
       ScreenBody(top: 14, side: 20, bottom: 20) { PermissionView(permission: permission) }
     }
     switch footer {
-    case .reply(let tab, let isDormant): ReplyFooter(tab: tab, isDormant: isDormant)
+    case .reply(let tab, let note): ReplyFooter(tab: tab, note: note)
     case .working: StateFooter(kind: .working, text: "実行中")
     case .answerOnMac(let text): StateFooter(kind: .waiting, text: text)
     case .status(let text): StateFooter(text: text)
@@ -102,15 +102,15 @@ private struct TerminalText: View {
 
 private struct ReplyFooter: View {
   let tab: TabRef
-  let isDormant: Bool
+  let note: String?
 
   @Environment(AppState.self) private var state
 
   var body: some View {
     VStack(spacing: 0) {
       OutageNote()
-      if isDormant {
-        Text("休眠中です。指示を送信すると、会話を再開します。")
+      if let note {
+        Text(note)
           .textStyle(14, line: 21)
           .foregroundStyle(Palette.textSecondary)
           .frame(maxWidth: .infinity, alignment: .leading)

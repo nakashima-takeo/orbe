@@ -23,7 +23,7 @@ struct Detail: Equatable {
   }
 
   enum Footer: Equatable {
-    case reply(TabRef, isDormant: Bool = false)
+    case reply(TabRef, note: String? = nil)
     case working
     case answerOnMac(String)
     case status(String)
@@ -90,6 +90,7 @@ extension Detail {
   @MainActor private func staying(
     on request: RequestRef, _ content: RequestContent, with current: Detail?, in state: AppState
   ) -> Detail {
+    guard !state.isSending(.answer(request)) else { return self }
     let mac = state.macs.all[request.mac]
     if state.hasEndedOnMac(request) {
       let failure = state.failure(of: .answer(request))?.textAfterEnding(on: mac?.name ?? "Mac")
@@ -138,15 +139,18 @@ extension Detail {
   }
 
   mutating func body(of tab: Mac.Tab, _ ref: TabRef) -> Detail.Body {
-    if tab.isShell {
-      let guide = Detail.Content.message("休眠中です。\(mac.name) で開くと、画面の文字が表示されます。")
-      return .content(tab.isDormant ? guide : screen(of: ref), nil)
-    }
+    let isSending = state.isSending(.instruct(ref))
     if let stall = state.stall(of: ref) {
       let message = stall.message.map(Detail.Content.message)
       return .content(
         tab.hasScreen ? screen(of: ref) : message ?? conversation(of: tab, ref),
-        .status("まだ動き出していません。\(mac.name) で確認してください。"))
+        tab.acceptsInstruction
+          ? .reply(ref, note: mac.notStartedNote) : .status(mac.notStartedText))
+    }
+    // エージェントのタブも、最初の報告が届くまでは、シェルと同じ形で届く。
+    if tab.isShell, !isSending {
+      let guide = Detail.Content.message("休眠中です。\(mac.name) で開くと、画面の文字が表示されます。")
+      return .content(tab.isDormant ? guide : screen(of: ref), nil)
     }
     switch tab.activity?.state {
     case .working: return .content(conversation(of: tab, ref), .working)
@@ -154,8 +158,9 @@ extension Detail {
     case .done, .idle, nil: break
     }
     // Mac が指示を受け取ると、実行中に変わるより先に、受け付けない状態になることがある。
-    if tab.acceptsInstruction || state.isSending(.instruct(ref)) {
-      return .content(conversation(of: tab, ref), .reply(ref, isDormant: tab.isDormant))
+    if tab.acceptsInstruction || isSending {
+      let note = tab.isDormant ? "休眠中です。指示を送信すると、会話を再開します。" : nil
+      return .content(conversation(of: tab, ref), .reply(ref, note: note))
     }
     let isUsedByJob = tab.isHeldByJob || (tab.kind == .harness && tab.activity != nil)
     return .content(

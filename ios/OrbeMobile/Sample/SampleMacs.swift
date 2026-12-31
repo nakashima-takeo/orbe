@@ -143,9 +143,22 @@ import Observation
   }
 
   func stopAccepting(_ tab: TabRef) {
-    update(tab.mac) { contents in
-      guard let index = contents.tabs.firstIndex(where: { $0.id == tab.id }) else { return }
-      contents.tabs[index].acceptsInstruction = false
+    change(tab) { $0.acceptsInstruction = false }
+  }
+
+  func sleep(_ tab: TabRef) {
+    change(tab) { row in
+      row.isDormant = true
+      row.acceptsInstruction = true
+    }
+  }
+
+  func openWithoutReport(_ tab: TabRef) {
+    change(tab) { row in
+      if row.kind == .terminal { row.agent = nil }
+      row.activity = nil
+      row.isDormant = false
+      row.acceptsInstruction = false
     }
   }
 
@@ -165,6 +178,13 @@ import Observation
   private func reach(for operation: Operation) async throws(Failure) {
     if operation == stalled { try? await Task.sleep(for: .seconds(24 * 60 * 60)) }
     if let failure = failuresOnce.removeValue(forKey: operation) { throw failure }
+  }
+
+  private func change(_ tab: TabRef, _ change: (inout Mac.Tab) -> Void) {
+    update(tab.mac) { contents in
+      guard let index = contents.tabs.firstIndex(where: { $0.id == tab.id }) else { return }
+      change(&contents.tabs[index])
+    }
   }
 
   private func update(_ mac: Mac.ID, _ change: (inout Mac.Contents) -> Void) {

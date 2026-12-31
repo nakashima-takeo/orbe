@@ -83,10 +83,11 @@ import Testing
     #expect(macs.attempts[1] != macs.attempts[2])
   }
 
-  @Test("指示の送信中にタブが受け付けない状態になっても、結果が出るまで入力欄のままにする")
+  @Test("指示の送信中にタブが受け付けない状態になっても、結果が出るまで入力欄のままにし、失敗したら知らせに出す")
   func keepsComposerWhileSending() async throws {
     let tab = SampleData.ciTab
     let screen = Detail.Content.screen(SampleTexts.ciScreen)
+    state.open(.detail(.tab(tab)))
     let operation = Task { await state.instruct(tab, "もう一度") }
     await macs.waitUntilHeld()
     macs.sample.stopAccepting(tab)
@@ -94,35 +95,179 @@ import Testing
     await macs.finish(operation, with: .noResponse)
     #expect(
       try state.detail(.tab(tab)).body == .content(screen, .status("現在、指示を受け付けていません")))
+    #expect(
+      state.notice
+        == Notice(
+          text: "「CI のエラー修正」: Mac mini に届いたかを確認できません。通信状況を確認してください。", kind: .warning))
   }
 
-  @Test("動き出していない指示は、端末の文字と、Mac で確認する案内を出し、状態が変わると消える") func notStarted() async throws {
+  @Test("送信中に Mac で実行中に変わったタブでは、断られた指示の失敗を知らせに出し、書いた文を残す") func failureWithoutComposer()
+    async throws
+  {
+    state.open(.detail(docs))
+    let operation = instruct()
+    await macs.waitUntilHeld()
+    _ = try await macs.sample.instruct(SampleData.docsTab, "Mac からの指示", attempt: UUID())
+    await macs.finish(operation, with: .unavailable)
+    let text = "MacBook Pro が受け付けませんでした。時間をおいて、もう一度送信してください。"
+    #expect(state.notice == Notice(text: "「ドキュメント更新」: \(text)", kind: .warning))
+    #expect(state[instruction: SampleData.docsTab].text == "英語版も")
+    #expect(state.failure(of: .instruct(SampleData.docsTab)) == .unavailable)
+  }
+
+  @Test("入力欄のある画面では、指示の失敗を入力欄の上にだけ出す") func failureAboveComposer() async {
+    state.open(.detail(docs))
+    await macs.finish(instruct(), with: .unavailable)
+    #expect(state.failure(of: .instruct(SampleData.docsTab)) == .unavailable)
+    #expect(state.notice == nil)
+  }
+
+  @Test(
+    "届いたか分からない指示は、その後にタブの状態が変わると、会話の確認を求める",
+    arguments: [(.noResponse, .unconfirmed), (.unavailable, .unavailable)] as [(Failure, Failure)])
+  func uncertainFailureAsksForConversation(failure: Failure, shown: Failure) async throws {
+    let operation = AppState.Operation.instruct(SampleData.docsTab)
+    await macs.finish(instruct(), with: failure)
+    #expect(state.failure(of: operation) == failure)
+    _ = try await macs.sample.instruct(SampleData.docsTab, "英語版も", attempt: UUID())
+    #expect(state.failure(of: operation) == shown)
+    #expect(state[instruction: SampleData.docsTab].text == "英語版も")
+  }
+
+  @Test("休眠中の会話に送った指示の応答が届かないまま実行が終わると、会話の確認を求める") func dormantInstructionFinishedWithoutResponse()
+    async throws
+  {
+    let macs = HeldMacs(SampleData(now: Date(), including: .dormantTab))
+    let state = AppState(macs: macs)
+    let tab = SampleData.dormantTab
+    let operation = Task { await state.instruct(tab, "続けて") }
+    await macs.waitUntilHeld()
+    macs.sample.openWithoutReport(tab)
+    await macs.finish(operation, with: .noResponse)
+    #expect(state.failure(of: .instruct(tab)) == .noResponse)
+    _ = try await macs.sample.instruct(tab, "続けて", attempt: UUID())
+    #expect(state.failure(of: .instruct(tab)) == .unconfirmed)
+  }
+
+  @Test(
+    "送信中に問い合わせが Mac から消えても、結果が出るまで替えず、届かなければその理由を出す",
+    arguments: [
+      (.undelivered(.agentEnded), "エージェントが終了したため、回答を送信できませんでした。"),
+      (.noResponse, "MacBook Pro に届いたかを確認できません。会話を確認してください。"),
+      (.unreachable(.noAnswer), "Mac で回答済みです"), (nil, nil),
+    ] as [(Failure?, String?)])
+  func requestGoneWhileSending(failure: Failure?, text: String?) async throws {
+    let subject = Subject.tab(SampleData.emitTab)
+    let request = SampleData.emitRequest
+    state.open(.detail(subject))
+    let shown = try state.detail(subject)
+    func followed() throws -> Detail.Body {
+      shown.followed(by: try state.detail(subject), for: subject, in: state).body
+    }
+    let operation = Task { await state.choose(allow, for: request) }
+    await macs.waitUntilHeld()
+    macs.sample.endOnMac(request)
+    #expect(try followed() == shown.body)
+    await macs.finish(operation, with: failure)
+    let ended = text.map {
+      Detail.Body.request(request, .permission(SampleTexts.migration), ending: $0)
+    }
+    #expect(try followed() == ended ?? state.detail(subject).body)
+  }
+
+  @Test("動き出していない指示は、指示を受け付けるタブでは、書いた文と入力欄を残し、新しい ID で送り直せる") func notStarted() async throws {
     macs.start = .notStarted(message: nil)
     let tab = SampleData.ciTab
+    let note = "前の指示は、まだ動き出していません。後から動き出すことがあるため、Mac mini で確認してから送信してください。"
+    let stalled = Detail.Body.content(.screen(SampleTexts.ciScreen), .reply(tab, note: note))
     state.open(.detail(.tab(tab)))
     await macs.finish(Task { await state.instruct(tab, "もう一度") })
     #expect(state.notice == nil)
-    #expect(state[instruction: tab].text.isEmpty)
-    #expect(
-      try state.detail(.tab(tab)).body
-        == .content(
-          .screen(SampleTexts.ciScreen), .status("まだ動き出していません。Mac mini で確認してください。")))
+    #expect(state[instruction: tab].text == "もう一度")
+    #expect(try state.detail(.tab(tab)).body == stalled)
+    #expect(state.failure(of: .instruct(tab)) == nil)
+    await macs.finish(Task { await state.instruct(tab) })
+    #expect(macs.attempts[0] != macs.attempts[1])
     _ = try await macs.sample.instruct(tab, "もう一度", attempt: UUID())
     #expect(
       try state.detail(.tab(tab)).body
         == .content(.conversation(Conversation("もう一度")), .working))
+    #expect(state.failure(of: .instruct(tab)) == .unconfirmed)
   }
 
-  @Test("端末の文字が無いタブで動き出していない指示は、Mac から届いた理由を出す") func notStartedWithoutScreen() async throws {
+  @Test("最初の報告が届く前のタブでも、送信中は入力欄を、動き出していなければ Mac で確認する案内を、断られたら理由を出す")
+  func tabWithoutReport() async throws {
     let macs = HeldMacs(SampleData(now: Date(), including: .dormantTab))
     let state = AppState(macs: macs)
-    macs.start = .notStarted(message: "フォルダーが信頼されていません。")
     let tab = SampleData.dormantTab
+    let conversation = try state.detail(.tab(tab)).body
+    state.open(.detail(.tab(tab)))
+    let refused = Task { await state.instruct(tab, "続けて") }
+    await macs.waitUntilHeld()
+    macs.sample.openWithoutReport(tab)
+    guard case .content(let content, _) = conversation else { throw NotRequest(body: conversation) }
+    #expect(try state.detail(.tab(tab)).body == .content(content, .reply(tab)))
+    await macs.finish(refused, with: .refused(reason: "claude が見つかりません。"))
+    #expect(state.notice == Notice(text: "「起動時間の短縮」: claude が見つかりません。", kind: .warning))
+    macs.start = .notStarted(message: nil)
+    await macs.finish(Task { await state.start(in: workspace, agent: "claude") })
+    guard case .detail(let started) = state.path.last else {
+      Issue.record("始めた会話が開きません")
+      return
+    }
+    guard case .content(_, let footer) = try state.detail(started).body else { return }
+    #expect(footer == .status("まだ動き出していません。MacBook Pro で確認してください。"))
+  }
+
+  @Test("動き出していないハーネスのタブには、Mac から届いた理由を出し、休眠に戻ると、案内を消す") func notStartedWithoutScreen() async throws
+  {
+    let tab = SampleData.dormantTab
+    var data = SampleData(now: Date(), including: .dormantTab)
+    let index = try #require(data.macs[0].contents?.tabs.firstIndex { $0.id == tab.id })
+    data.macs[0].contents?.tabs[index].kind = .harness
+    let macs = HeldMacs(data)
+    let state = AppState(macs: macs)
+    let dormant = try state.detail(.tab(tab)).body
+    macs.start = .notStarted(message: "フォルダーが信頼されていません。")
     await macs.finish(Task { await state.instruct(tab, "もう一度") })
     #expect(
       try state.detail(.tab(tab)).body
         == .content(
           .message("フォルダーが信頼されていません。"), .status("まだ動き出していません。MacBook Pro で確認してください。")))
+    macs.sample.sleep(tab)
+    #expect(try state.detail(.tab(tab)).body == dormant)
+    state.open(.settings())
+    macs.sample.openWithoutReport(tab)
+    #expect(state.stall(of: tab) == nil)
+  }
+
+  @Test("動き出していないという結果が、動き出した後に届いたときは、送信できたものとして扱う") func notStartedAfterStarting() async throws {
+    macs.start = .notStarted(message: nil)
+    state.open(.detail(docs))
+    let operation = instruct()
+    await macs.waitUntilHeld()
+    _ = try await macs.sample.instruct(SampleData.docsTab, "英語版も", attempt: UUID())
+    await macs.finish(operation)
+    #expect(
+      try state.detail(docs).body == .content(.conversation(Conversation("英語版も")), .working))
+    #expect(state[instruction: SampleData.docsTab].text.isEmpty)
+    #expect(state.notice == Notice(text: "送信しました"))
+  }
+
+  @Test("画面を離れた後に、動き出していないという結果が届くと、Mac での確認を知らせで求める", arguments: [false, true])
+  func notStartedAfterLeaving(isNew: Bool) async {
+    macs.start = .notStarted(message: nil)
+    state.open(isNew ? .newConversation(workspace) : .detail(docs))
+    let operation =
+      isNew ? Task { await state.start(in: workspace, agent: "claude") } : instruct()
+    await macs.waitUntilHeld()
+    state.path = []
+    await macs.finish(operation)
+    let name = isNew ? "orbe-core" : "ドキュメント更新"
+    #expect(
+      state.notice
+        == Notice(text: "「\(name)」: まだ動き出していません。MacBook Pro で確認してください。", kind: .warning))
+    #expect(state.path.isEmpty)
   }
 
   @Test("登録し直した Mac には、届いたか分からない送信を同じ ID で送り直さず、会話の確認を求める") func registrationEndsAttempts() async {

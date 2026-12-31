@@ -32,7 +32,7 @@ struct Notice: Equatable {
 
   enum Progress: Equatable {
     case sending(Choice.ID? = nil)
-    case failed(Failure)
+    case failed(Failure, since: Date? = nil)
     case accepted
     case notStarted(Stall)
 
@@ -104,12 +104,28 @@ struct Notice: Equatable {
   }
 
   func failure(of operation: Operation) -> Failure? {
-    if case .failed(let failure) = progress[operation] { failure } else { nil }
+    switch progress[operation] {
+    case .failed(.noResponse, let since) where since != changedAt(operation): .unconfirmed
+    case .failed(let failure, _): failure
+    // 動き出していないと返った指示も、後から動き出すことがある。
+    case .notStarted(let stall) where stall.since != changedAt(operation) && hasDraft(operation):
+      .unconfirmed
+    case .sending, .accepted, .notStarted, nil: nil
+    }
+  }
+
+  private func hasDraft(_ operation: Operation) -> Bool {
+    if case .instruct(let tab) = operation { !self[instruction: tab].text.isEmpty } else { false }
+  }
+
+  private func changedAt(_ operation: Operation) -> Date? {
+    guard case .instruct(let tab) = operation else { return nil }
+    return macs.all.tab(tab)?.activity?.changedAt
   }
 
   func stall(of tab: TabRef) -> Stall? {
     guard case .notStarted(let stall) = progress[.instruct(tab)],
-      stall.since == macs.all.tab(tab)?.activity?.changedAt
+      macs.all.tab(tab)?.isDormant != true, stall.since == changedAt(.instruct(tab))
     else { return nil }
     return stall
   }
@@ -191,6 +207,9 @@ struct Notice: Equatable {
     progress = progress.filter { operation, progress in
       progress.isSending || !operation.hasLostTarget(in: macs)
     }
+    for case (.instruct(let tab), .notStarted) in progress where stall(of: tab) == nil {
+      progress[.instruct(tab)] = failure(of: .instruct(tab)).map { .failed($0) }
+    }
   }
 }
 
@@ -205,17 +224,19 @@ extension AppState {
   }
 
   func instruct(_ tab: TabRef) async {
+    let since = changedAt(.instruct(tab))
     await perform(.instruct(tab), named: macs.all.tab(tab)?.title ?? "") { () throws(Failure) in
-      let since = macs.all.tab(tab)?.activity?.changedAt
       let attempt = self[instruction: tab].attempt(since: since)
       do throws(Failure) {
         let start = try await macs.instruct(
           tab, self[instruction: tab].instruction, attempt: attempt)
-        instructions[tab] = nil
-        return switch start {
-        case .started: Outcome(notice: "送信しました", next: tab)
-        case .notStarted(let message): Outcome(progress: stalled(tab, message), next: tab)
+        let outcome = outcome(of: start, in: tab, since: since)
+        if outcome.progress == nil {
+          instructions[tab] = nil
+        } else {
+          self[instruction: tab].endAttempt()
         }
+        return outcome
       } catch {
         if error.hasResult { self[instruction: tab].endAttempt() }
         throw error
@@ -233,12 +254,10 @@ extension AppState {
           in: workspace, agent: agent, prompt: self[opening: workspace].instruction,
           attempt: attempt)
         openings[workspace] = nil
-        switch start {
-        case .started: return Outcome(notice: "送信しました", next: tab)
-        case .notStarted(let message):
-          progress[.instruct(tab)] = stalled(tab, message)
-          return Outcome(next: tab)
-        }
+        var outcome = outcome(of: start, in: tab, since: nil)
+        progress[.instruct(tab)] = outcome.progress
+        outcome.progress = nil
+        return outcome
       } catch {
         if error.hasResult { self[opening: workspace].endAttempt() }
         throw error
@@ -280,11 +299,23 @@ extension AppState {
   private struct Outcome {
     var progress: Progress?
     var notice: String?
+    var warning: String?
     var next: TabRef?
   }
 
-  private func stalled(_ tab: TabRef, _ message: String?) -> Progress {
-    .notStarted(Stall(since: macs.all.tab(tab)?.activity?.changedAt, message: message))
+  private func outcome(of start: Start, in tab: TabRef, since: Date?) -> Outcome {
+    let activity = macs.all.tab(tab)?.activity
+    let hasChanged = activity?.changedAt != since
+    switch (start, activity?.state) {
+    case (.started, _),
+      (.notStarted, .working) where hasChanged,
+      (.notStarted, .done) where hasChanged:
+      return Outcome(notice: "送信しました", next: tab)
+    case (.notStarted(let message), _):
+      return Outcome(
+        progress: .notStarted(Stall(since: activity?.changedAt, message: message)),
+        warning: macs.all[tab.mac]?.notStartedText, next: tab)
+    }
   }
 
   // 登録を解除した Mac には、実行した操作の記録が残らない。同じ ID で送り直すと、もう一度実行される。
@@ -293,8 +324,9 @@ extension AppState {
     for workspace in openings.keys where workspace.mac == mac { openings[workspace]?.endAttempt() }
     for (operation, state) in progress where operation.macID == mac {
       switch state {
-      case .failed(.noResponse): progress[operation] = .failed(.unconfirmed)
-      case .failed(.unreachable): progress[operation] = nil
+      case .failed(.noResponse, let since):
+        progress[operation] = .failed(.unconfirmed, since: since)
+      case .failed(.unreachable, _): progress[operation] = nil
       default: break
       }
     }
@@ -319,19 +351,33 @@ extension AppState {
     _ work: () async throws(Failure) -> Outcome
   ) async {
     guard !isSending(operation) else { return }
+    let since = changedAt(operation)
     progress[operation] = .sending(choice)
     let origin = path.last
     do throws(Failure) {
       let outcome = try await work()
       progress[operation] = outcome.progress
-      if path.last == origin { path = outcome.next.map { [.detail(.tab($0))] } ?? [] }
+      if path.last == origin {
+        path = outcome.next.map { [.detail(.tab($0))] } ?? []
+      } else if let warning = outcome.warning {
+        warn(warning, about: name)
+      }
       if let notice = outcome.notice { flash(Notice(text: notice)) }
     } catch {
-      progress[operation] = .failed(error)
-      guard path.last != origin else { return }
-      flash(
-        Notice(text: "「\(name)」: \(error.text(on: operation.mac(in: macs.all)))", kind: .warning))
+      progress[operation] = .failed(error, since: since)
+      guard path.last != origin || !showsFailure(of: operation) else { return }
+      let failure = failure(of: operation) ?? error
+      warn(failure.text(on: operation.mac(in: macs.all)), about: name)
     }
+  }
+
+  private func showsFailure(of operation: Operation) -> Bool {
+    guard case .instruct(let tab) = operation else { return true }
+    return macs.all.tab(tab)?.acceptsInstruction == true
+  }
+
+  private func warn(_ text: String, about name: String) {
+    flash(Notice(text: "「\(name)」: \(text)", kind: .warning))
   }
 
   private func flash(_ notice: Notice) {
@@ -341,28 +387,6 @@ extension AppState {
     noticeTimer = Task { [weak self] in
       guard (try? await Task.sleep(for: .milliseconds(3200))) != nil else { return }
       self?.notice = nil
-    }
-  }
-}
-
-extension AppState.Operation {
-  var macID: Mac.ID {
-    switch self {
-    case .answer(let request): request.mac
-    case .instruct(let tab): tab.mac
-    case .start(let workspace): workspace.mac
-    case .unregister(let mac): mac
-    }
-  }
-
-  fileprivate func mac(in macs: [Mac]) -> String { macs[macID]?.name ?? "Mac" }
-
-  fileprivate func hasLostTarget(in macs: [Mac]) -> Bool {
-    switch self {
-    case .answer(let request): macs.hasEnded(request)
-    case .instruct(let tab): macs.hasClosed(tab)
-    case .start(let workspace): macs.hasRemoved(workspace)
-    case .unregister(let mac): macs[mac] == nil
     }
   }
 }

@@ -21,6 +21,12 @@ struct Outage: Equatable, Sendable {
 extension Mac {
   var answerOnMacText: String { "\(name) で回答してください" }
 
+  var notStartedText: String { "まだ動き出していません。\(name) で確認してください。" }
+
+  var notStartedNote: String {
+    "前の指示は、まだ動き出していません。後から動き出すことがあるため、\(name) で確認してから送信してください。"
+  }
+
   var outage: Outage? {
     guard case .unreachable(let obstacle, let date) = link else { return nil }
     return Outage(mac: name, obstacle: obstacle, lastConnected: date)

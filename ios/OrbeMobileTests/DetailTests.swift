@@ -100,7 +100,7 @@ import Testing
         body: .content(
           .conversation(
             Conversation("起動に時間がかかる原因を調べて", response: SampleTexts.dormantResponse)),
-          .reply(SampleData.dormantTab, isDormant: true))
+          .reply(SampleData.dormantTab, note: "休眠中です。指示を送信すると、会話を再開します。"))
       ),
       StoppedTab(
         extra: .blockedTab, tab: SampleData.blockedTab,
