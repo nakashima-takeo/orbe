@@ -22,7 +22,8 @@ extension L10n {
     .settingsRemoteAccessActionHint: ("↵ 実行   ←/esc 戻る", "↵ Run   ←/esc Back"),
     .settingsRemoteAccessAccept: ("接続を受け付ける", "Accept Connections"),
     .settingsRemoteAccessOff: (
-      "登録済みのデバイスも接続できません", "Registered devices can’t connect either"
+      "登録済みのデバイスは接続できず、通知も届きません",
+      "Registered devices can’t connect or get notifications"
     ),
     .settingsRemoteAccessNoDevice: (
       "デバイスを登録すると接続できます", "Register a device to connect"
@@ -78,7 +79,7 @@ extension L10n {
     ),
     .pushWaiting: ("エージェントが入力を待っています", "An agent is waiting for your input"),
     .pushJobWaiting: ("ジョブが確認を待っています", "A job is waiting for confirmation"),
-    .pushDone: ("エージェントの応答が完了しました", "An agent finished responding"),
+    .pushDone: ("エージェントのターンが終わりました", "An agent’s turn has ended"),
     .settingsPushKey: ("通知の鍵", "Notification Key"),
     .settingsPushKeyBreadcrumb: (
       "‹ ほかのデバイスからの接続 › 通知の鍵", "‹ Connections from Other Devices › Notification Key"
@@ -98,7 +99,7 @@ extension L10n {
     .settingsPushKeyDelete: ("鍵を削除", "Delete Key"),
     .settingsPushKeyDeleteNote: (
       "この Mac からの通知が止まります。戻すには、元のファイルが必要です。",
-      "Stops notifications from this Mac. You need the original file to restore it."
+      "Stops notifications from this Mac. Restoring needs the original file."
     ),
     .settingsPushKeyDeleteFailed: ("鍵を削除できませんでした（%@）", "Couldn’t delete the key (%@)"),
     .settingsPushKeyUnknownId: (

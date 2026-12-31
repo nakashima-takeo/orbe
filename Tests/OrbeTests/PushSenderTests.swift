@@ -61,7 +61,7 @@ final class PushSenderTests: OrbeTestCase {
       message = try done.message()
       XCTAssertEqual(
         message.aps,
-        PushPresentation(body: "エージェントの応答が完了しました", sound: nil, interruptionLevel: .active))
+        PushPresentation(body: "エージェントのターンが終わりました", sound: nil, interruptionLevel: .active))
       XCTAssertEqual(
         message.orbe,
         PushSubject(macId: macId, kind: .done, tabId: tab.id, details: message.orbe.details))

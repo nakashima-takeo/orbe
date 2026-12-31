@@ -60,7 +60,7 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
   func testTheRowIsInTheAppSectionAndFoundByItsNote() throws {
     XCTAssertNil(makePalette(nil).rootRowIndex(for: .subpalette(.remoteAccess)))
     let palette = makePalette(makeMac().access)
-    for query in ["iPhone", "Tailscale", "ほかのデバイス"] {
+    for query in ["iPhone", "Tailscale", "ほかのデバイス", "通知の鍵"] {
       palette.render.query = query
       palette.render.onQueryChange()
       XCTAssertEqual(labels(palette), ["アプリ", "ほかのデバイスからの接続"], query)
@@ -94,7 +94,7 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
     other.waitUntilClosed()
 
     XCTAssertTrue(palette.render.onRight())
-    XCTAssertEqual(selected(palette)?.detail, "登録済みのデバイスも接続できません")
+    XCTAssertEqual(selected(palette)?.detail, "登録済みのデバイスは接続できず、通知も届きません")
     let register = try XCTUnwrap(palette.render.rows.first { $0.label == "デバイスを登録" })
     XCTAssertFalse(register.enabled, "登録があるのにオフの間は選べない")
     XCTAssertEqual(register.detail, "「接続を受け付ける」をオンにすると登録できます")
