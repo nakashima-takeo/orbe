@@ -78,7 +78,10 @@ final class SessionController {
       self?.onAttentionUpdated?()
     }
     attention.onJobsChanged = { [weak self] in self?.onChange?(.jobsChanged) }
-    terminalWaits.onSettle = { ControlServer.shared.remoteStateDidChange() }
+    terminalWaits.onSettle = { [weak self] in
+      ControlServer.shared.remoteStateDidChange()
+      self?.attention.setNeedsRefresh()
+    }
     wireTerminals()
     wireHarnessRuntime()
   }

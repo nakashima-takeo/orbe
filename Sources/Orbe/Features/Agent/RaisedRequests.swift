@@ -81,15 +81,23 @@ struct RaisedRequests: Equatable {
     remove(ending, at: date) { _ in true }
   }
 
+  // タブの待ちに対応する確認。
+  func awaited(during run: AgentRun?) -> RaisedRequest? {
+    guard run?.phase == .waiting else {
+      return reportedWait.flatMap { wait in
+        requests.first { $0.report.sessionId == wait.sessionId }
+      }
+    }
+    // 背景の会話をタブで開き直すと、その待ちの通知もタブに届く。
+    let shown = notice.flatMap(RequestNotice.init)
+    return requests.first { !$0.report.isDetached }
+      ?? requests.first { shown?.isAbout($0.report) == true }
+  }
+
   // 対応する確認の無い待ちが始まった時刻。
   func uncoveredSince(_ report: AgentReport, during run: AgentRun?) -> Date? {
     if run?.phase == .waiting {
-      let shown = notice.flatMap(RequestNotice.init)
-      // 背景の会話をタブで開き直すと、その待ちの通知もタブに届く。
-      let isCovered = requests.contains {
-        !$0.report.isDetached || shown?.isAbout($0.report) == true
-      }
-      if isCovered { return nil }
+      guard awaited(during: run) == nil else { return nil }
       return lastEndedAt.values.reduce(report.stateChangedAt, max)
     }
     guard let reportedWait else { return report.stateChangedAt }

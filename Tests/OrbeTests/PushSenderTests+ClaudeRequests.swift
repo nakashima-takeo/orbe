@@ -1,0 +1,105 @@
+import Foundation
+import OrbeRemoteWire
+import OrbeTerminalWire
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+extension PushSenderTests {
+  private func terminal(_ index: Int) throws -> TerminalTabBody {
+    try XCTUnwrap(tabs[index].terminalBody)
+  }
+
+  private func asks(_ command: String, in body: TerminalTabBody) {
+    body.applyProgramStatus(
+      ProgramStatus(state: .blocked, app: "claude-code", message: "approve Bash: \(command)"))
+  }
+
+  private func assertHeldBack(
+    _ message: String, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    pumpMain(
+      until: { session.attention.list.count == 1 }, "一覧に載らない", file: file, line: line)
+    nextTurn()
+    XCTAssertEqual(session.pushNotices.map(\.id), [], message, file: file, line: line)
+  }
+
+  private func assertNothingElseIsPushed(
+    after count: Int, file: StaticString = #filePath, line: UInt = #line
+  ) throws {
+    setReportedState(tabs[4], "waiting", command: "codex")
+    XCTAssertEqual(
+      try tabId(of: push.sent(count + 1, file: file, line: line).last), tabs[4].id,
+      "余分に送った", file: file, line: line)
+  }
+
+  func testARequestIsPushedOnceThoughItStartsAfterTheWait() throws {
+    let (body, id) = (try terminal(1), UUID().uuidString)
+    asks("ls", in: body)
+    assertHeldBack("確認の始まりが届く前に送ろうとする")
+    body.raise(.raised(id, subject: "ls"))
+    let sent = try XCTUnwrap(push.sent(1).last)
+    XCTAssertEqual(try sent.message().orbe.requestId, id)
+    XCTAssertEqual(try sent.details(for: phone).heading, "ls")
+    push.awaitRecord { $0.sent == [id] }
+
+    push.reopen()
+    push.start()
+    try push.connect(phone)
+    clock.advance(by: 2)
+    try assertNothingElseIsPushed(after: 1)
+  }
+
+  func testAWaitWithoutARequestIsPushedOnceItHasLastedTwoSeconds() throws {
+    let body = try terminal(1)
+    asks("ls", in: body)
+    assertHeldBack("待ちが確定する前に送ろうとする")
+    clock.advance(by: 2)
+    let since = RemoteTimestamp(try XCTUnwrap(body.agentStatus).stateChangedAt).milliseconds
+    XCTAssertEqual(
+      try push.sent(1).last?.message().orbe.requestId, "tab-\(body.tabId)-\(since)")
+  }
+
+  func testTheNextRequestIsPushedWithItsOwnIdWhenTheFirstIsAnswered() throws {
+    let body = try terminal(1)
+    let (first, second) = (UUID().uuidString, UUID().uuidString)
+    asks("ls", in: body)
+    body.raise(.raised(first, subject: "ls"))
+    body.raise(.raised(second, subject: "pwd"))
+    XCTAssertEqual(try push.sent(1).last?.message().orbe.requestId, first)
+    body.endRequest(first, .answered)
+    XCTAssertEqual(try push.sent(2).last?.message().orbe.requestId, second)
+    body.endRequest(second, .answered)
+    assertHeldBack("答えた直後の待ちを送ろうとする")
+    try assertNothingElseIsPushed(after: 2)
+  }
+
+  func testARequestOfABackgroundSessionIsNotTakenForTheWaitOfTheTab() throws {
+    let body = try terminal(1)
+    let (first, second) = (UUID().uuidString, UUID().uuidString)
+    body.raise(.raised(first, sessionId: "s-2", subject: "pwd", background: "/tmp"))
+    asks("ls", in: body)
+    assertHeldBack("背景セッションの確認を、タブの待ちとして送ろうとする")
+    body.raise(.raised(second, subject: "ls"))
+    XCTAssertEqual(try push.sent(1).last?.message().orbe.requestId, second)
+    body.endRequest(second, .answered)
+    asks("pwd", in: body)
+    XCTAssertEqual(
+      try push.sent(2).last?.message().orbe.requestId, first, "開き直した会話の待ちを送らない")
+  }
+
+  func testAWaitInsideTmuxIsPushedWithItsRequest() throws {
+    let body = try terminal(1)
+    let (first, second) = (UUID().uuidString, UUID().uuidString)
+    setReportedState(tabs[1], "waiting", sessionId: "s-1")
+    assertHeldBack("確認の始まりが届く前に送ろうとする")
+    body.raise(.raised(second, sessionId: "s-2", subject: "pwd", isInTmux: true))
+    assertHeldBack("別の会話の確認を送ろうとする")
+    body.raise(.raised(first, subject: "ls", isInTmux: true))
+    XCTAssertEqual(try push.sent(1).last?.message().orbe.requestId, first)
+    body.endRequest(first, .answered)
+    assertHeldBack("答えた直後の待ちを送ろうとする")
+    try assertNothingElseIsPushed(after: 1)
+  }
+}
