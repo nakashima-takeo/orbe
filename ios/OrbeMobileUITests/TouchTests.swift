@@ -40,8 +40,10 @@ import XCTest
     openDiff()
     let start = longLine.frame.minX
     let height = longLine.frame.midY / app.frame.height
-    drag(from: 0.6, to: 0.2, at: height, holding: 0.5)
+    drag(from: 0.6, to: 0.2, at: height)
     XCTAssertLessThan(longLine.frame.minX, start - 100, "左へのスワイプで、差分の続きが出る")
+    // 左へは勢いで右端まで流れることがあり、右への 1 回では先頭に届かない。
+    drag(from: 0.2, to: 0.95, at: height)
     drag(from: 0.2, to: 0.95, at: height)
     XCTAssertEqual(longLine.frame.minX, start, accuracy: 1, "右へのスワイプで、差分の先頭に戻る")
     drag(from: 0.2, to: 0.95, at: height)
@@ -87,13 +89,10 @@ import XCTest
     XCTAssertTrue(allow.waitForExistence(timeout: 10))
   }
 
-  private func drag(
-    from start: CGFloat, to end: CGFloat, at height: CGFloat = 0.5, holding hold: TimeInterval = 0
-  ) {
+  private func drag(from start: CGFloat, to end: CGFloat, at height: CGFloat = 0.5) {
     app.coordinate(withNormalizedOffset: CGVector(dx: start, dy: height)).press(
       forDuration: 0.05,
-      thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: end, dy: height)),
-      withVelocity: .default, thenHoldForDuration: hold)
+      thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: end, dy: height)))
   }
 
   private func write(in label: String, andPress title: String) {
