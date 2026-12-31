@@ -20,7 +20,14 @@ final class HarnessPluginCoordinatorTests: OrbeTestCase {
     let unchanged = try finish(env.coordinator.update("review-kit", origin: .controlAPI))
     XCTAssertEqual(unchanged, HarnessPluginUpdateResult(previousCommit: first, commit: first))
 
+    let folder = try XCTUnwrap(plugin.first?.location?.folder)
+    try FileManager.default.removeItem(atPath: folder)
+    XCTAssertNil(env.skillBody("review-kit:review"))
+    _ = try finish(env.coordinator.update("review-kit", origin: .controlAPI))
+    XCTAssertEqual(env.skillBody("review-kit:review"), "最初の本文", "消えた版は、更新で取り直す")
+
     try remote.skill("review", body: "次の本文")
+    try remote.marketplace(#"{"name":"acme","plugins":[{"name":"other","source":"./other"}]}"#)
     let second = remote.publish()
     let updated = try finish(env.coordinator.update("review-kit", origin: .controlAPI))
     XCTAssertEqual(updated, HarnessPluginUpdateResult(previousCommit: first, commit: second))
@@ -36,34 +43,35 @@ final class HarnessPluginCoordinatorTests: OrbeTestCase {
     let env = makeEnv()
     let remote = try HarnessPluginRemoteFixture()
     for name in ["sales", "legal"] { try remote.skill("draft", body: name, in: "plugins/\(name)") }
-    try remote.marketplace(
+    try remote.repository.write(
+      ".cursor-plugin/marketplace.json",
+      #"{"name":"acme","plugins":[{"name":"legal","source":"plugins/legal"}]}"#)
+    remote.publish()
+    let single = try fetch(remote.url, env)
+    XCTAssertNil(
+      env.coordinator.selectionRequired(for: single), "登録できる項目が 1 つだけなら、選択を求めない")
+    env.coordinator.discard(single)
+    try remote.repository.write(
+      "catalog.json",
       """
       {"name":"acme","metadata":{"pluginRoot":"./plugins"},"plugins":[
         {"name":"sales","source":"./plugins/sales"},
-        {"name":"legal","source":"legal"},
         {"name":"outside","source":"../outside"},
         {"name":"missing","source":"./plugins/missing"},
         {"name":"elsewhere","source":{"source":"github","repo":"acme/other"}}
       ]}
       """)
-    remote.publish("release/next")
-    let input = try XCTUnwrap(
-      HarnessPluginRemoteInput("https://github.com/acme/kit/tree/release/next"))
-    let overSSH = try XCTUnwrap(HarnessPluginRemote(url: remote.url))
-    XCTAssertTrue(input.remote.isSameRepository(as: overSSH))
-    TestEnvironment.set([
-      "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "url.ssh://git@github.com/.insteadOf",
-      "GIT_CONFIG_VALUE_0": "https://github.com/",
-    ])
+    try ExtensionCatalogFixture.symlink(
+      remote.repository.dir.appendingPathComponent(".claude-plugin/marketplace.json"),
+      toPath: "../catalog.json")
+    remote.publish()
 
-    let fetched = try finish(
-      env.coordinator.fetch(input, origin: .controlAPI, progress: HarnessPluginProgress()))
-    XCTAssertEqual(fetched.location.ref, .name("refs/heads/release/next"))
+    let fetched = try fetch(remote.url, env)
     let choices = try XCTUnwrap(env.coordinator.selectionRequired(for: fetched))
-    XCTAssertEqual(choices.map(\.name), ["sales", "legal", "outside", "missing", "elsewhere"])
+    XCTAssertEqual(choices.map(\.name), ["sales", "outside", "missing", "elsewhere", "legal"])
     XCTAssertEqual(
       choices.map(\.obstacle),
-      [nil, nil, .folderMissing, .folderMissing, .otherSource("acme/other")])
+      [nil, .folderMissing, .folderMissing, .otherSource("acme/other"), nil])
     let report = try finish(
       env.coordinator.register(
         fetched, plugins: ["sales", "legal", "missing"], autoUpdate: false,
@@ -76,6 +84,11 @@ final class HarnessPluginCoordinatorTests: OrbeTestCase {
     XCTAssertEqual(env.skillBody("sales:draft"), "sales")
     XCTAssertEqual(env.skillBody("legal:draft"), "legal")
     pumpMain(until: { self.stagings().isEmpty }, "作業場所の回収")
+
+    let again = try fetch("ssh://git@github.com/Acme/Kit", env)
+    XCTAssertEqual(
+      env.coordinator.choices(in: again)?.filter { $0.obstacle == .registered }.map(\.name),
+      ["sales", "legal"])
   }
 
   func testRepositoryContentsNeitherReachOutsideThePackageNorRun() throws {
@@ -102,8 +115,15 @@ final class HarnessPluginCoordinatorTests: OrbeTestCase {
       XCTAssertTrue(remote.repository.git(args).isSuccess, args.joined(separator: " "))
     }
 
+    let hooks = TestScratch.caseDir.appendingPathComponent("user-hooks", isDirectory: true)
+    let ran = TestScratch.caseDir.appendingPathComponent("hook-ran").path
+    try ExtensionCatalogFixture.executable(
+      at: hooks.appendingPathComponent("post-checkout"), ": > '\(ran)'")
+    remote.configureGit(["core.hooksPath": hooks.path])
+
     let registered = try registerAll(remote, env)
 
+    XCTAssertFalse(FileManager.default.fileExists(atPath: ran), "利用者の git のフックを実行しない")
     let id = try XCTUnwrap(registered.first?.id)
     XCTAssertEqual(env.skillBody("\(id):inside"), "本文")
     XCTAssertNil(env.skillBody("\(id):secret"))
@@ -115,79 +135,6 @@ final class HarnessPluginCoordinatorTests: OrbeTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: "\(folder)/.git"))
   }
 
-  func testUnregisteringDuringAnUpdateDiscardsTheUpdate() throws {
-    let env = makeEnv()
-    let remote = try HarnessPluginRemoteFixture()
-    try remote.skill("review")
-    remote.publish()
-    let registered = try registerAll(remote, env)
-    let id = try XCTUnwrap(registered.first?.id)
-    try remote.skill("review", body: "次の本文")
-    remote.publish()
-
-    try remote.holdConnections()
-    let connections = remote.connections
-    let update = try env.coordinator.update(id, origin: .controlAPI)
-    pumpMain(until: { remote.connections > connections }, "更新の開始")
-    try env.coordinator.unregister(id)
-    try remote.releaseConnections()
-
-    XCTAssertThrowsError(try finish(update)) {
-      XCTAssertEqual($0 as? HarnessPluginError, .cancelled)
-    }
-    XCTAssertEqual(env.configStore.registeredPlugins, [])
-    pumpMain(until: { self.packages().isEmpty && self.stagings().isEmpty }, "版の回収")
-  }
-
-  func testPackageInUseIsKeptUntilItsLastUserGoesAway() throws {
-    let env = makeEnv()
-    let remote = try HarnessPluginRemoteFixture()
-    try remote.manifest("kit")
-    try remote.skill("review")
-    let first = remote.publish()
-    _ = try registerAll(remote, env)
-    var provider: HarnessLiveContextProvider? = env.makeProvider()
-    guard case .available(let skill) = provider?.resolveSkill(name: "kit:review") else {
-      return XCTFail("前提: スキルの場所を渡す")
-    }
-    try remote.skill("review", body: "次の本文")
-    let second = remote.publish()
-
-    _ = try finish(env.coordinator.update("kit", origin: .controlAPI))
-    pumpMain(until: { !env.coordinator.hasPendingWork }, "回収の終わり")
-    XCTAssertEqual(packages(), ["kit/\(first)", "kit/\(second)"].sorted())
-    XCTAssertTrue(FileManager.default.fileExists(atPath: skill.directory))
-
-    provider = nil
-    pumpMain(until: { self.packages() == ["kit/\(second)"] }, "使い終わった版の回収")
-  }
-
-  func testFoldersWithoutARegistrationAreCollected() throws {
-    let env = makeEnv()
-    let remote = try HarnessPluginRemoteFixture()
-    try remote.manifest("kit")
-    try remote.skill("review")
-    let commit = remote.publish()
-    _ = try registerAll(remote, env)
-    let root = try XCTUnwrap(HarnessPluginPackage.root)
-    let unused = String(repeating: "a", count: 40)
-    for path in [
-      "kit/\(unused)/plugin", "gone/\(commit)/plugin", ".staging/interrupted/repo",
-      ".staging/trash-old/plugin",
-    ] {
-      try FileManager.default.createDirectory(
-        at: root.appendingPathComponent(path), withIntermediateDirectories: true)
-    }
-
-    env.coordinator.collectUnused()
-
-    pumpMain(until: { !env.coordinator.hasPendingWork }, "回収の終わり")
-    XCTAssertEqual(packages(), ["kit/\(commit)"])
-    XCTAssertEqual(stagings(), [])
-    XCTAssertFalse(
-      FileManager.default.fileExists(atPath: root.appendingPathComponent("gone").path))
-  }
-
   func testLocalFolderIsReadInPlaceAndKeptWhenUnregistered() throws {
     let env = makeEnv()
     let folder = TestScratch.caseDir.appendingPathComponent("My Plugin", isDirectory: true)
@@ -196,7 +143,11 @@ final class HarnessPluginCoordinatorTests: OrbeTestCase {
     let plugin = try finish(env.coordinator.registerLocal(folder.path))
     XCTAssertEqual(plugin.id, "my-plugin")
     try ExtensionCatalogFixture.skill(in: folder, "review", body: "編集後の本文")
+    try ExtensionCatalogFixture.write(
+      #"{"name":"renamed"}"#, to: folder.appendingPathComponent(".claude-plugin/plugin.json"))
     XCTAssertEqual(env.skillBody("my-plugin:review"), "編集後の本文")
+    try env.configStore.setPluginEnabled(false, for: "my-plugin", scope: .global)
+    XCTAssertNil(env.skillBody("my-plugin:review"))
 
     let alias = TestScratch.caseDir.appendingPathComponent("alias")
     try ExtensionCatalogFixture.symlink(alias, to: folder)
@@ -205,96 +156,21 @@ final class HarnessPluginCoordinatorTests: OrbeTestCase {
     }
     try env.coordinator.unregister("my-plugin")
     XCTAssertTrue(FileManager.default.fileExists(atPath: folder.path))
-  }
-
-  func testAutomaticCheckUpdatesOnlyPluginsThatOptedIn() throws {
-    let env = makeEnv()
-    let remote = try HarnessPluginRemoteFixture()
-    for name in ["sales", "legal"] { try remote.skill("draft", body: "最初", in: name) }
-    try remote.marketplace(
-      """
-      {"name":"acme","plugins":[
-        {"name":"sales","source":"./sales"},{"name":"legal","source":"./legal"}
-      ]}
-      """)
-    remote.publish()
-    XCTAssertEqual(try registerAll(remote, env).map(\.id), ["sales", "legal"])
-    try env.coordinator.setAutoUpdate("sales", true)
-    for name in ["sales", "legal"] { try remote.skill("draft", body: "次", in: name) }
-    let next = remote.publish()
-
-    HarnessEngineTestSupport.awaitMainVoid { await env.coordinator.updateAutomatically() }
-
-    XCTAssertEqual(env.skillBody("sales:draft"), "次")
-    XCTAssertEqual(env.skillBody("legal:draft"), "最初")
-    XCTAssertEqual(env.coordinator.lastChecks.keys.sorted(), ["sales"])
-    XCTAssertNil(env.coordinator.lastChecks["sales"]?.error)
-
-    try remote.marketplace(#"{"name":"acme","plugins":[]}"#)
-    remote.publish()
-    HarnessEngineTestSupport.awaitMainVoid { await env.coordinator.updateAutomatically() }
-
-    XCTAssertEqual(env.coordinator.lastChecks["sales"]?.error, .itemNotFound("sales"))
-    XCTAssertEqual(env.configStore.registeredPlugin("sales")?.gitHub?.commit, next)
-    XCTAssertEqual(env.skillBody("sales:draft"), "次")
-  }
-
-  func testManualUpdateReplacesTheAutomaticUpdateInProgress() throws {
-    let env = makeEnv()
-    let remote = try HarnessPluginRemoteFixture()
-    try remote.manifest("kit")
-    try remote.skill("review")
-    let first = remote.publish()
-    _ = try registerAll(remote, env)
-    try env.coordinator.setAutoUpdate("kit", true)
-    try remote.skill("review", body: "次の本文")
-    let second = remote.publish()
-
-    try remote.holdConnections()
-    let connections = remote.connections
-    let automatic = Task { await env.coordinator.updateAutomatically() }
-    pumpMain(until: { remote.connections > connections }, "自動更新の開始")
-    let manual = try env.coordinator.update("kit", origin: .controlAPI)
-    HarnessEngineTestSupport.awaitMainVoid { await automatic.value }
-    try remote.releaseConnections()
-
-    XCTAssertEqual(
-      try finish(manual), HarnessPluginUpdateResult(previousCommit: first, commit: second))
-    XCTAssertEqual(env.skillBody("kit:review"), "次の本文")
-  }
-
-  func testMaintenanceRepeatsUntilTermination() throws {
-    let env = makeEnv()
-    let intervals = LockedBox<[TimeInterval]>([])
-    let gate = AsyncGate()
-    env.coordinator.sleepBeforeNextCheck = { interval in
-      let isFirst = intervals.mutate {
-        $0.append(interval)
-        return $0.count == 1
-      }
-      if !isFirst { _ = await gate.wait() }
-      try Task.checkCancellation()
-    }
-
-    env.coordinator.startMaintenance(updatesAutomatically: true)
-    pumpMain(until: { intervals.get().count == 2 }, "2 回目の確認の終わり")
-
-    HarnessEngineTestSupport.awaitMainVoid { await env.coordinator.cancelAllAndWait() }
-    XCTAssertEqual(intervals.get(), [3600, 3600])
-    XCTAssertFalse(env.coordinator.hasPendingWork)
+    XCTAssertFalse(
+      env.configStore.snapshot().resolvePluginEnablement(for: "my-plugin", workspaceId: nil)
+        .isEnabled, "無効の設定は、登録を解除しても残る")
   }
 
   @MainActor
   struct Env {
-    let configStore: HarnessConfigStore
-    let coordinator: HarnessPluginCoordinator
-    let userRoot: URL
+    let runtime: HarnessRuntime
 
-    func makeProvider() -> HarnessLiveContextProvider {
-      HarnessLiveContextProvider(
-        tabCwd: nil, workspaceRootPath: userRoot.path, workspaceId: UUID(),
-        configStore: configStore, pluginPackageUsage: coordinator.packageUsage,
-        userRoot: { userRoot })
+    var configStore: HarnessConfigStore { runtime.configStore }
+    var coordinator: HarnessPluginCoordinator { runtime.pluginCoordinator }
+
+    func makeProvider() -> HarnessContextProvider {
+      runtime.hubRegistry.makeContextProvider(
+        tabCwd: nil, workspaceRootPath: HomeFolder.url.path, workspaceId: UUID())
     }
 
     func skillBody(_ name: String) -> String? {
@@ -303,39 +179,41 @@ final class HarnessPluginCoordinatorTests: OrbeTestCase {
     }
   }
 
-  private func makeEnv() -> Env {
-    let configStore = HarnessConfigStore.open()
-    addTeardownBlock { @MainActor in configStore.close() }
-    let coordinator = HarnessPluginCoordinator(
-      configStore: configStore, packageUsage: HarnessPluginPackageUsage(),
-      hasUsableDatabases: { configStore.isAvailable })
-    return Env(
-      configStore: configStore, coordinator: coordinator,
-      userRoot: TestScratch.caseDir.appendingPathComponent("home", isDirectory: true))
+  func makeEnv() -> Env {
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    addTeardownBlock { @MainActor in runtime.finalizeForTermination() }
+    return Env(runtime: runtime)
   }
 
-  private func registerAll(
-    _ remote: HarnessPluginRemoteFixture, _ env: Env
+  func fetch(
+    _ url: String, _ env: Env, progress: HarnessPluginProgress? = nil
+  ) throws -> HarnessPluginFetch {
+    let input = try XCTUnwrap(HarnessPluginRemoteInput(url))
+    return try finish(
+      env.coordinator.fetch(
+        input, origin: .controlAPI, progress: progress ?? HarnessPluginProgress()))
+  }
+
+  func registerAll(
+    _ remote: HarnessPluginRemoteFixture, _ env: Env, url: String? = nil
   ) throws -> [HarnessRegisteredPlugin] {
-    let input = try XCTUnwrap(HarnessPluginRemoteInput(remote.url))
     let progress = HarnessPluginProgress()
-    let fetched = try finish(
-      env.coordinator.fetch(input, origin: .controlAPI, progress: progress))
+    let fetched = try fetch(url ?? remote.url, env, progress: progress)
     return try finish(
       env.coordinator.register(fetched, plugins: [], autoUpdate: false, progress: progress)
     ).registered
   }
 
-  private func finish<Value>(_ task: Task<Value, Error>) throws -> Value {
+  func finish<Value>(_ task: Task<Value, Error>) throws -> Value {
     try HarnessEngineTestSupport.awaitMain { try await task.value }
   }
 
-  private func packages() -> [String] {
+  func packages() -> [String] {
     let inventory = try? HarnessPluginPackageStore.inventory()
     return (inventory?.packages ?? []).map { "\($0.id)/\($0.commit)" }.sorted()
   }
 
-  private func stagings() -> [String] {
+  func stagings() -> [String] {
     (try? HarnessPluginPackageStore.inventory())?.staging ?? []
   }
 

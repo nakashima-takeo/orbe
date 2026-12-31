@@ -10,6 +10,7 @@ final class HarnessPluginRemoteFixture {
   private let remotes: URL
   let bare: String
   private let gate: URL
+  private let refusal: URL
   private let log: URL
 
   init(_ path: String = "acme/kit") throws {
@@ -18,6 +19,7 @@ final class HarnessPluginRemoteFixture {
     remotes = TestScratch.caseDir.appendingPathComponent("remotes", isDirectory: true)
     bare = remotes.appendingPathComponent("\(path).git").path
     gate = remotes.appendingPathComponent("closed")
+    refusal = remotes.appendingPathComponent("refusal")
     log = remotes.appendingPathComponent("ssh.log")
     try FileManager.default.createDirectory(at: remotes, withIntermediateDirectories: true)
     for args in [
@@ -31,7 +33,8 @@ final class HarnessPluginRemoteFixture {
     try ExtensionCatalogFixture.executable(
       at: ssh,
       """
-      echo "$@" >> "\(log.path)"
+      echo "$SSH_ASKPASS $@" >> "\(log.path)"
+      if [ -e "\(refusal.path)" ]; then cat "\(refusal.path)" >&2; exit 255; fi
       waited=0
       while [ -e "\(gate.path)" ] && [ "$waited" -lt 600 ]; do sleep 0.05; waited=$((waited+1)); done
       for last; do :; done
@@ -42,9 +45,32 @@ final class HarnessPluginRemoteFixture {
     try FileManager.default.removeItem(at: repository.dir.appendingPathComponent("a.txt"))
   }
 
-  var connections: Int {
+  var connections: Int { askpasses.count }
+
+  var askpasses: [String] {
     let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
-    return text.split(separator: "\n").count
+    return text.split(separator: "\n").map { String($0.prefix { $0 != " " }) }
+  }
+
+  func refuseConnections(_ message: String) throws {
+    try Data("\(message)\n".utf8).write(to: refusal)
+  }
+
+  func acceptConnections() throws {
+    try FileManager.default.removeItem(at: refusal)
+  }
+
+  func acceptWebURLs() {
+    configureGit(["url.ssh://git@github.com/.insteadOf": "https://github.com/"])
+  }
+
+  func configureGit(_ settings: KeyValuePairs<String, String>) {
+    var environment = ["GIT_CONFIG_COUNT": "\(settings.count)"]
+    for (index, setting) in settings.enumerated() {
+      environment["GIT_CONFIG_KEY_\(index)"] = setting.key
+      environment["GIT_CONFIG_VALUE_\(index)"] = setting.value
+    }
+    TestEnvironment.set(environment)
   }
 
   func holdConnections() throws {
@@ -67,6 +93,12 @@ final class HarnessPluginRemoteFixture {
 
   func marketplace(_ json: String) throws {
     try repository.write(".claude-plugin/marketplace.json", json)
+  }
+
+  func tag(_ name: String) {
+    for args in [["tag", "-am", name, name], ["push", "-q", bare, "refs/tags/\(name)"]] {
+      XCTAssertTrue(repository.git(args).isSuccess, args.joined(separator: " "))
+    }
   }
 
   @discardableResult
