@@ -18,6 +18,9 @@ struct HarnessPluginDefinition: Equatable, Sendable {
     }
     guard item.format == .claude else { return .success(manifest) }
     guard item.isStrict else {
+      guard manifest.format == .claude else {
+        return .success(Self(format: item.format.pluginFormat, outcome: item.outcome))
+      }
       guard item.declaresComponents else { return .success(manifest) }
       return .failure(
         .error(

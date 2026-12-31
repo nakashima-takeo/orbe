@@ -22,6 +22,7 @@ enum HarnessPluginManifestParser {
   private static let ignoredKeys: Set<String> = [
     "extensions", "logo", "icon", "category", "tags", "publisher", "metadata",
     "minClientVersions", "engines", "network", "types", "documentationUrl", "supportUrl",
+    "relevance",
   ]
 
   static func parse(data: Data, path: String) -> Outcome {

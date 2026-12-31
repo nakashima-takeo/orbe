@@ -18,8 +18,15 @@ final class HarnessMarketplaceTests: OrbeTestCase {
       ItemCase(.claude, #""./.git""#, .unresolvable),
       ItemCase(.claude, "null", .unresolvable),
       ItemCase(
+        .cursor, #""https://example.com/sales.git""#,
+        .otherSource("https://example.com/sales.git")),
+      ItemCase(
         .claude, #"{"source": "url", "url": "https://example.com/sales.git"}"#,
         .otherSource("https://example.com/sales.git")),
+      ItemCase(
+        .claude,
+        #"{"source": "git-subdir", "url": "acme/kits", "path": "plugins/sales", "ref": "v2"}"#,
+        .otherSource("acme/kits · plugins/sales · v2")),
     ]
     for item in cases {
       let metadata = item.root.map { #"{"pluginRoot": "\#($0)"}"# } ?? "{}"
@@ -44,6 +51,18 @@ final class HarnessMarketplaceTests: OrbeTestCase {
     XCTAssertEqual(marketplace?.entries.map(\.name), ["sales", "design"])
     XCTAssertEqual(
       marketplace?.entries.map(\.placement), [.folder(["claude"]), .folder(["design"])])
+  }
+
+  func testItemInTheRepositoryWinsOverTheSameItemElsewhere() throws {
+    let elsewhere =
+      #"{"plugins": [{"name": "sales", "source": {"source": "npm", "package": "x"}}]}"#
+    let inside = #"{"plugins": [{"name": "sales", "source": "./sales"}]}"#
+
+    for (claude, cursor) in [(elsewhere, inside), (inside, elsewhere)] {
+      let marketplace = try HarnessMarketplace.parse(
+        [.claude: Data(claude.utf8), .cursor: Data(cursor.utf8)], at: nil)
+      XCTAssertEqual(marketplace?.entries.map(\.placement), [.folder(["sales"])])
+    }
   }
 
   private struct ItemCase {

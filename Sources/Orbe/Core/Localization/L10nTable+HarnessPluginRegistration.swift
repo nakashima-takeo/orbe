@@ -27,9 +27,9 @@ extension L10n {
     .harnessPluginErrInvalidMarketplace: (
       "マーケットプレイスの定義を読み込めません: %@", "The marketplace definition cannot be read: %@"
     ),
-    .harnessPluginErrNotMarketplace: (
-      "マーケットプレイスではないリポジトリでは、プラグイン名を指定できません。",
-      "Plugin names can be given only for a marketplace repository."
+    .harnessPluginErrSinglePlugin: (
+      "1 つのプラグインとして登録するリポジトリでは、プラグイン名を指定できません。",
+      "Plugin names cannot be given for a repository registered as a single plugin."
     ),
     .harnessPluginErrItemNotFound: (
       "マーケットプレイスに「%@」がありません。", "The marketplace has no \"%@\"."

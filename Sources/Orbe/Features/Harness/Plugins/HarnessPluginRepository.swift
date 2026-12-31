@@ -42,6 +42,17 @@ struct HarnessPluginRepository: Sendable {
     return try HarnessMarketplace.parse(definitions, at: subpath)
   }
 
+  func contains(_ entry: HarnessMarketplace.Entry) -> Bool {
+    guard case .folder(let folder) = entry.placement else { return false }
+    return tree.contains(folder: folder)
+  }
+
+  func hasPluginManifest(at subpath: String?) -> Bool {
+    HarnessPluginFormat.allCases.contains { format in
+      tree.contains(file: "\(subpath.map { "\($0)/" } ?? "")\(format.manifestPath)")
+    }
+  }
+
   func fetchContents(of targets: [Target]) async throws {
     try await git.fetchObjects(tree.objectsToCheckOut(targets.map(\.folder)), in: folder)
   }

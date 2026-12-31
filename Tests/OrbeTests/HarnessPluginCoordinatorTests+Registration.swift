@@ -100,6 +100,35 @@ extension HarnessPluginCoordinatorTests {
     XCTAssertEqual(remote.connections, connections, "git の名前にできない ref は問い合わせない")
   }
 
+  func testRepositoryWhoseItemsAreAllElsewhereIsRegisteredAsOnePlugin() throws {
+    let env = makeEnv()
+    let remote = try HarnessPluginRemoteFixture()
+    try remote.manifest("kit")
+    try remote.skill("review")
+    try remote.marketplace(
+      #"{"name":"acme","plugins":[{"name":"kit","source":{"source":"github","repo":"acme/kit"}}]}"#)
+    remote.publish()
+
+    let fetched = try fetch(remote.url, env)
+    XCTAssertNil(env.coordinator.selectionRequired(for: fetched))
+    XCTAssertThrowsError(try register(fetched, ["kit"], env)) {
+      XCTAssertEqual($0 as? HarnessPluginError, .singlePlugin)
+    }
+    let plugin = try XCTUnwrap(registerAll(remote, env).first)
+    XCTAssertEqual(plugin.id, "kit")
+    XCTAssertNil(plugin.gitHub?.marketplacePlugin)
+    XCTAssertEqual(env.skillBody("kit:review"), "本文")
+  }
+
+  private func register(
+    _ fetched: HarnessPluginFetch, _ plugins: [String], _ env: Env
+  ) throws -> HarnessPluginRegistrationReport {
+    try finish(
+      env.coordinator.register(
+        fetched, plugins: plugins, autoUpdate: false, mode: .detached,
+        progress: HarnessPluginProgress()))
+  }
+
   func testRepositoryThatCannotBeRegisteredLeavesOnlyItsReason() throws {
     let env = makeEnv()
     let remote = try HarnessPluginRemoteFixture()

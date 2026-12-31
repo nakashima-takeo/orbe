@@ -23,6 +23,9 @@ struct HarnessMarketplaceItem: Equatable, Sendable {
   private static let formatKey = "format"
   private static let itemKey = "item"
   private static let placementKeys: Set<String> = ["source", "strict"]
+  private static let exclusiveComponents: Set<HarnessUnsupportedComponent> = [
+    .commands, .hooks, .outputStyles, .themes,
+  ]
 
   let format: HarnessMarketplaceFormat
   let fields: [String: HarnessJSONValue]
@@ -61,8 +64,7 @@ struct HarnessMarketplaceItem: Equatable, Sendable {
 
   var declaresComponents: Bool {
     let declarations = outcome.declarations
-    return declarations.skills != nil || declarations.agents != nil
-      || declarations.mcpServers != nil || !outcome.unsupportedComponents.isEmpty
-      || !outcome.hookPaths.isEmpty
+    return declarations.skills != nil || declarations.agents != nil || !outcome.hookPaths.isEmpty
+      || !outcome.unsupportedComponents.isDisjoint(with: Self.exclusiveComponents)
   }
 }

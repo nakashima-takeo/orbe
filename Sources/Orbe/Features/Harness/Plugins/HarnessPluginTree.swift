@@ -36,6 +36,10 @@ struct HarnessPluginTree: Sendable {
     folders.contains(folder.joined(separator: "/"))
   }
 
+  func contains(file path: String) -> Bool {
+    files.contains { $0.path == path }
+  }
+
   func links(in folder: [String]) -> [String] {
     files.lazy.filter { $0.isLink && Self.isInside($0.path, folder) }.map(\.path)
   }

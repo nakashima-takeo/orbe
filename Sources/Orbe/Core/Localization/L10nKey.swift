@@ -581,7 +581,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessPluginErrNoPlugin
   case harnessPluginErrMarketplaceFolder
   case harnessPluginErrInvalidMarketplace
-  case harnessPluginErrNotMarketplace
+  case harnessPluginErrSinglePlugin
   case harnessPluginErrItemNotFound
   case harnessPluginErrAlreadyRegistered
   case harnessPluginErrInvalidPlugin

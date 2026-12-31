@@ -7,6 +7,11 @@ struct HarnessMarketplace: Equatable, Sendable {
     let placement: Placement
 
     var description: String? { item.outcome.manifest?.description }
+
+    var isInRepository: Bool {
+      if case .folder = placement { return true }
+      return false
+    }
   }
 
   enum Placement: Equatable, Sendable {
@@ -28,12 +33,20 @@ struct HarnessMarketplace: Equatable, Sendable {
   ) throws -> Self? {
     guard !definitions.isEmpty else { return nil }
     var entries: [Entry] = []
-    var names: Set<[UInt8]> = []
+    var indices: [[UInt8]: Int] = [:]
     for format in HarnessMarketplaceFormat.allCases {
       guard let data = definitions[format] else { continue }
-      for entry in try parse(data, format: format, at: subpath)
-      where names.insert(Array(entry.name.utf8)).inserted {
-        entries.append(entry)
+      for entry in try parse(data, format: format, at: subpath) {
+        let name = Array(entry.name.utf8)
+        guard let index = indices[name] else {
+          indices[name] = entries.count
+          entries.append(entry)
+          continue
+        }
+        let existing = entries[index]
+        if existing.item.format != format, !existing.isInRepository, entry.isInRepository {
+          entries[index] = entry
+        }
       }
     }
     return Self(entries: entries)
@@ -66,6 +79,7 @@ struct HarnessMarketplace: Equatable, Sendable {
     guard let path = source?.stringValue else {
       return source?.objectValue.map { .otherSource(label(ofSource: $0)) } ?? .unresolvable
     }
+    if path.contains("://") { return .otherSource(path) }
     let startsAtMarketplace = path == "." || path.hasPrefix("./")
     let root: String?
     switch format {
@@ -85,8 +99,10 @@ struct HarnessMarketplace: Equatable, Sendable {
   }
 
   private static func label(ofSource source: [String: HarnessJSONValue]) -> String {
-    let keys = ["repo", "url", "package", "source"]
-    return keys.lazy.compactMap { source[$0]?.stringValue }.first ?? ""
+    let origin = ["repo", "url", "package", "source"].lazy
+      .compactMap { source[$0]?.stringValue }.first
+    return [origin, source["path"]?.stringValue, source["ref"]?.stringValue]
+      .compactMap(\.self).joined(separator: " · ")
   }
 }
 

@@ -27,10 +27,21 @@ extension HarnessExtensionCatalogLoaderTests {
       item: #"{"source": "./", "strict": false, "skills": ["./skills/a"]}"#, manifest: manifest)
     XCTAssertEqual(conflicting.skills, [])
     XCTAssertEqual(conflicting.plugin?.diagnostics.map(\.code), [.conflictingDefinitions])
+
+    let withServers = try loadPlugin(
+      item: #"{"source": "./", "strict": false, "mcpServers": {"x": {"command": "x"}}}"#,
+      manifest: manifest)
+    XCTAssertEqual(withServers.skills, ["kit:a", "kit:b", "kit:d"], "MCP サーバーの宣言は衝突しない")
+    XCTAssertEqual(withServers.plugin?.diagnostics, [])
+
+    let otherFormat = try loadPlugin(
+      item: #"{"source": "./", "strict": false, "skills": ["./skills/a"]}"#, manifest: manifest,
+      at: ".cursor-plugin/plugin.json")
+    XCTAssertEqual(otherFormat.skills, ["kit:a"], "Claude の形式のマニフェストが無ければ、項目だけで定義する")
   }
 
   private func loadPlugin(
-    item: String, manifest: String? = nil
+    item: String, manifest: String? = nil, at manifestPath: String = ".claude-plugin/plugin.json"
   ) throws -> (skills: [String], plugin: HarnessExtensionPlugin?) {
     let base = TestScratch.caseDir.appendingPathComponent(UUID().uuidString)
     let folder = base.appendingPathComponent("plugin")
@@ -39,7 +50,7 @@ extension HarnessExtensionCatalogLoaderTests {
         "---\ndescription: 説明\n---\n", to: folder.appendingPathComponent("\(path)/SKILL.md"))
     }
     if let manifest {
-      try Fixture.write(manifest, to: folder.appendingPathComponent(".claude-plugin/plugin.json"))
+      try Fixture.write(manifest, to: folder.appendingPathComponent(manifestPath))
     }
     let itemFile = base.appendingPathComponent("marketplace-item.json")
     try Fixture.write(#"{"format": "claude", "item": \#(item)}"#, to: itemFile)

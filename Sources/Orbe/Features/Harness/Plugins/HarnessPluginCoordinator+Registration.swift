@@ -56,8 +56,13 @@ extension HarnessPluginCoordinator {
       let staging = try openStaging()
       do {
         let repository = try await git.fetch(location.commit, into: staging)
-        let marketplace = try await repository.marketplace(at: location.subpath)
+        var marketplace = try await repository.marketplace(at: location.subpath)
         try Task.checkCancellation()
+        if marketplace?.entries.contains(where: repository.contains) == false,
+          repository.hasPluginManifest(at: location.subpath)
+        {
+          marketplace = nil
+        }
         if marketplace?.entries.isEmpty == true { throw HarnessPluginError.noPlugin }
         return HarnessPluginFetch(
           location: location, repository: repository, marketplace: marketplace)
@@ -151,7 +156,7 @@ extension HarnessPluginCoordinator {
     failures: inout [HarnessPluginRegistrationReport.Failure]
   ) throws -> [Candidate] {
     guard let marketplace = fetch.marketplace else {
-      guard names.isEmpty else { throw HarnessPluginError.notMarketplace }
+      guard names.isEmpty else { throw HarnessPluginError.singlePlugin }
       let source = source(of: fetch.location, item: nil, autoUpdate: autoUpdate)
       if let id = registeredId(of: source) { throw HarnessPluginError.alreadyRegistered(id) }
       let folder = fetch.location.subpath?.split(separator: "/").map(String.init) ?? []
