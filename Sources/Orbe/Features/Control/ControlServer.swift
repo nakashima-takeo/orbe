@@ -151,22 +151,22 @@ final class ControlServer {
   private func acceptOne() {
     let cfd = accept(listenFD, nil, nil)
     guard cfd >= 0 else { return }
-    attach(fd: cfd)
+    attach(fd: cfd, peer: .controlSocket)
   }
 
   func adopt(fd: Int32) {
     dispatchPrecondition(condition: .notOnQueue(queue))
-    queue.sync { attach(fd: fd) }
+    queue.sync { attach(fd: fd, peer: .controlSocket) }
   }
 
-  private func attach(fd: Int32) {
+  private func attach(fd: Int32, peer: ControlPeer) {
     dispatchPrecondition(condition: .onQueue(queue))
     let flags = fcntl(fd, F_GETFL)
     guard flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) >= 0 else {
       Darwin.close(fd)
       return
     }
-    let conn = Connection(fd: fd, server: self, queue: queue)
+    let conn = Connection(fd: fd, peer: peer, server: self, queue: queue)
     connections.insert(conn)
     conn.resume()
   }
@@ -189,7 +189,7 @@ final class ControlServer {
       return
     }
     let id = obj["id"]
-    guard let verb = Self.verbs[method] else {
+    guard let verb = conn.peer.verbs[method] else {
       conn.respond(
         id: id,
         result: .failure(ControlError(code: -32601, message: "method not found: \(method)")))

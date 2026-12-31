@@ -5,6 +5,7 @@ final class Connection: Hashable {
   private static let maxLineBytes = 8 << 20
   private static let maxOutBytes = 8 << 20
 
+  let peer: ControlPeer
   private let fd: Int32
   private weak var server: ControlServer?
   private let queue: DispatchQueue
@@ -25,8 +26,9 @@ final class Connection: Hashable {
   private var waitGen = 0
   private var tasks: [UUID: Task<Void, Never>] = [:]
 
-  init(fd: Int32, server: ControlServer, queue: DispatchQueue) {
+  init(fd: Int32, peer: ControlPeer, server: ControlServer, queue: DispatchQueue) {
     self.fd = fd
+    self.peer = peer
     self.server = server
     self.queue = queue
   }
