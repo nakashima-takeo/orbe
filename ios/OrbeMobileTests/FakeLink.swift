@@ -21,10 +21,12 @@ import OrbeRemoteWire
   @ObservationIgnored var replies: [Result<SendInstructionReply, RequestFailure>] = []
   @ObservationIgnored var started = StartConversationReply(outcome: .started, tabId: 1)
   @ObservationIgnored var didInstruct: (() -> Void)?
+  @ObservationIgnored var registrationFailure: RegistrationFailure?
   private(set) var unanswered = 0
   private(set) var reads = 0
   private(set) var instructions: [SendInstructionRequest] = []
   private(set) var marks: [MarkReadRequest] = []
+  private(set) var registeredKeys: [Data] = []
 
   init(_ mac: RegisteredMac, tabs: [RemoteState.Tab] = [], requests: [RemoteRequest] = []) {
     self.mac = mac
@@ -43,6 +45,12 @@ import OrbeRemoteWire
       break
     }
     if isSilent { throw .cancelled }
+  }
+
+  func register(_ key: DeviceKey) throws(RegistrationFailure) -> FakeLink {
+    registeredKeys.append(key.publicKey)
+    if let registrationFailure { throw registrationFailure }
+    return self
   }
 
   func resume() { isActive = true }

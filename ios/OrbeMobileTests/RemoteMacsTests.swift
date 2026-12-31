@@ -13,10 +13,12 @@ import Testing
   var tab: TabRef { TabRef(mac: mac.id, id: 1) }
 
   func makeLinks(_ link: FakeLink, registering new: FakeLink? = nil) -> RemoteLinks {
-    let key = DeviceKey(publicKey: Data()) { $0 }
-    return RemoteLinks(
-      makeKey: { Data([7]) }, key: { _ in key }, open: { _, _ in link },
-      register: { _, _, _ async throws(RegistrationFailure) in new ?? link })
+    RemoteLinks(
+      makeKey: { Data(UUID().uuidString.utf8) }, key: { DeviceKey(publicKey: $0) { $0 } },
+      open: { _, _ in link },
+      register: { _, _, key async throws(RegistrationFailure) in
+        try (new ?? link).register(key)
+      })
   }
 
   func makeMacs(_ link: FakeLink, registering new: FakeLink? = nil) throws -> RemoteMacs {
@@ -209,10 +211,13 @@ import Testing
       ])
   }
 
-  @Test("登録し直すと、待っていた指示を新しい接続で送り直さず、会話の確認を求める") func dropsInstructionOnRegistration() async throws {
+  @Test("登録し直すと、同じ鍵のまま前の接続を閉じて置き換え、待っていた指示は送り直さずに会話の確認を求める")
+  func replacesRegistration() async throws {
     let old = FakeLink(mac, tabs: [.row("idle")])
     old.isSilent = true
-    let new = FakeLink(mac, tabs: [.row("idle")])
+    var moved = mac
+    moved.name = "書斎の Mac"
+    let new = FakeLink(moved, tabs: [.row("idle")])
     let macs = try makeMacs(old, registering: new)
     let instruction = Task {
       await failure { () throws(Failure) in
@@ -220,30 +225,35 @@ import Testing
       }
     }
     await wait { old.unanswered == 1 }
-    try await macs.register(try registration(of: mac), deviceName: "iPhone")
+    let registration = try macs.registration(from: try registration(of: moved).code)
+    try await macs.register(registration, deviceName: "iPhone")
+    #expect(new.registeredKeys == [Data([7])])
+    #expect(macs.all.map(\.name) == ["書斎の Mac"])
+    #expect(
+      RegistrationStore(folder: folder).entries == [
+        .init(id: mac.id, key: Data([7]), mac: moved)
+      ])
     try #require(old.isClosed)
     #expect(await instruction.value == .unconfirmed)
     #expect(new.instructions.isEmpty)
   }
 
-  @Test("登録し直すと、同じ鍵のまま前の接続を閉じて置き換え、次の起動でも残る") func replacesRegistration() async throws {
-    let old = FakeLink(mac)
-    let macs = try makeMacs(old)
-    var moved = mac
-    moved.name = "書斎の Mac"
-    let new = FakeLink(moved)
-    let registration = try macs.registration(from: try registration(of: moved).code)
-    let registering = RemoteMacs(folder: folder, links: makeLinks(new), retryInterval: .zero)
-    try await registering.register(registration, deviceName: "iPhone")
-    #expect(registering.all.map(\.name) == ["書斎の Mac"])
-    #expect(
-      RegistrationStore(folder: folder).entries == [
-        .init(id: mac.id, key: Data([7]), mac: moved)
-      ])
-    #expect(await registering.unregister(mac.id) == .confirmed)
-    #expect(new.isClosed)
-    #expect(registering.all.isEmpty)
-    #expect(RegistrationStore(folder: folder).entries.isEmpty)
+  @Test("応答が届かなかった登録は一覧に出さず、アプリを開き直した後の登録でも同じ鍵を送る") func reusesUnansweredKey() async throws {
+    let link = FakeLink(mac)
+    let registration = try registration(of: mac)
+    let first = RemoteMacs(folder: folder, links: makeLinks(link))
+    link.registrationFailure = .noResponse
+    await #expect(throws: Registration.Failure.unreachable) {
+      try await first.register(registration, deviceName: "iPhone")
+    }
+    #expect(first.all.isEmpty)
+    let second = RemoteMacs(folder: folder, links: makeLinks(link))
+    #expect(second.all.isEmpty)
+    link.registrationFailure = nil
+    try await second.register(registration, deviceName: "iPhone")
+    #expect(second.all.map(\.id) == [mac.id])
+    #expect(link.registeredKeys.count == 2)
+    #expect(Set(link.registeredKeys).count == 1)
   }
 
   @Test("解除を保存できなければ、Mac に解除を送らず、接続と登録を残して、もう一度解除できる") func keepsUnsavedRemoval() async throws {
@@ -258,6 +268,7 @@ import Testing
     try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
     #expect(await macs.unregister(mac.id) == .confirmed)
     #expect(link.isClosed)
+    #expect(macs.all.isEmpty)
     #expect(RegistrationStore(folder: folder).entries.isEmpty)
   }
 }
