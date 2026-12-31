@@ -103,7 +103,7 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
   func rewound(to settings: HarnessRewindSettings) -> Self {
     Self(
       id: id, seq: seq, kind: settings.kind, parentId: parentId, agent: agent,
-      agentSource: agentSource, model: settings.model, effort: settings.effort, state: state,
+      agentSource: agentSource, model: settings.model, effort: settings.effort?.value, state: state,
       recoveryWait: recoveryWait)
   }
 

@@ -63,3 +63,36 @@ struct HarnessDeliveredItem: Codable, Equatable, Sendable {
     self.childEntryCount = delivery.childEntryCount
   }
 }
+
+enum HarnessEffortRecord: Equatable, Sendable {
+  case desired(String)
+  case reported(String)
+
+  var value: String {
+    switch self {
+    case .desired(let value), .reported(let value): value
+    }
+  }
+
+  var desired: String? {
+    if case .desired(let value) = self { value } else { nil }
+  }
+}
+
+extension HarnessEffortRecord {
+  static func decode(
+    from c: KeyedDecodingContainer<HarnessEntry.EntryCodingKeys>
+  ) throws -> HarnessEffortRecord? {
+    if let desired = try c.decodeIfPresent(String.self, forKey: .desiredEffort) {
+      return .desired(desired)
+    }
+    return try c.decodeIfPresent(String.self, forKey: .effort).map(HarnessEffortRecord.reported)
+  }
+
+  func encode(to c: inout KeyedEncodingContainer<HarnessEntry.EntryCodingKeys>) throws {
+    switch self {
+    case .desired(let value): try c.encode(value, forKey: .desiredEffort)
+    case .reported(let value): try c.encode(value, forKey: .effort)
+    }
+  }
+}

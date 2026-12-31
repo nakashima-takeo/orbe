@@ -26,7 +26,7 @@ extension HarnessHub {
       request: .init(
         purpose: .rewind, targetKind: settings.kind, opening: plan.opening,
         initialModel: settings.model, initialModelMode: root.resumedModelMode,
-        effortScene: .reconnect(model: settings.model, effort: settings.effort),
+        effortScene: .reconnect(model: settings.model, effort: settings.effort?.desired),
         extractContext: {
           plan.opening == .new ? self.lastHandoffContext(of: plan.histories) : nil
         }))
@@ -96,7 +96,7 @@ extension HarnessSession {
     kind = plan.settings.kind
     agentSessionId = position.sessionId
     currentModel = plan.settings.model
-    setDesiredEffort(plan.settings.effort)
+    setDesiredEffort(plan.settings.effort?.desired)
     contextUsage = nil
   }
 }

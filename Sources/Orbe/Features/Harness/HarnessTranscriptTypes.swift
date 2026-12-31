@@ -236,7 +236,7 @@ enum HarnessEntry: Equatable, Sendable {
   case toolContent(id: String, title: String, content: [HarnessACPToolContent])
   case connected(HarnessConnectedEntry)
   case released(exited: Bool)
-  case delivered(items: [HarnessDeliveredItem], effort: String? = nil)
+  case delivered(items: [HarnessDeliveredItem], effort: HarnessEffortRecord? = nil)
   case undelivered(items: [HarnessDelivery])
   case skillAccepted(skill: String, args: String?)
   case agentStarted(HarnessAgentStartedEntry)

@@ -33,7 +33,7 @@ struct HarnessRewindSource: Equatable, Sendable {
 struct HarnessRewindSettings: Equatable, Sendable {
   let kind: HarnessAgentKind
   let model: String?
-  let effort: String?
+  let effort: HarnessEffortRecord?
 
   init(
     rewinding history: HarnessSessionHistory, to index: Int, effortPolicy: HarnessEffortPolicy
@@ -55,14 +55,14 @@ struct HarnessRewindSettings: Equatable, Sendable {
     let model = history.entries[..<index].lastUsedModel
     self.kind = kind
     self.model = model
-    if case .delivered(_, let delivered?) = history.entries[index] {
-      effort = delivered
+    if case .delivered(_, let record?) = history.entries[index] {
+      effort = record
     } else if let turn = history.completedTurn(nearestTo: index, kind: kind, model: model) {
-      effort = turn.effort
+      effort = turn.effort.map(HarnessEffortRecord.desired)
     } else if history.kind == kind, history.model == model {
-      effort = history.desiredEffort
+      effort = history.desiredEffort.map(HarnessEffortRecord.desired)
     } else {
-      effort = model.flatMap { effortPolicy.defaults[kind]?[$0] }
+      effort = model.flatMap { effortPolicy.defaults[kind]?[$0] }.map(HarnessEffortRecord.desired)
     }
   }
 }

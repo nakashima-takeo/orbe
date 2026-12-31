@@ -66,7 +66,7 @@ extension HarnessConversationStoreTests {
           systemPromptDelivery: .antigravityMeta, tools: ["Skill", "Agent"], model: "fake-small"
         )),
       .released(exited: true),
-      .delivered(items: [delivered], effort: "medium"),
+      .delivered(items: [delivered], effort: .desired("medium")),
       .undelivered(items: [undelivered]),
       .skillAccepted(skill: "review", args: "--fast"),
       .agentStarted(

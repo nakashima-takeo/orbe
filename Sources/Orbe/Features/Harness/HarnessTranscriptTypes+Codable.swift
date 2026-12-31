@@ -131,7 +131,7 @@ extension HarnessEntry: Codable {
     case question, questions, answers, tool, error, reason
     case waitingFor, waitingChildren, children, result, requested, current, options
     case policy, requestedMode, appliedMode, appliesOnNextTurn
-    case outcome, waits, reportedTo, held, cause, durationMs, effort
+    case outcome, waits, reportedTo, held, cause, durationMs, effort, desiredEffort
     case trigger, reasonPoolLabel, reasonThresholdPercent, reasonResetAtMs, recoveredFromWait
     case candidateRank, mode, fallbackExhausted, explicitlySpecified, autoFallbackDisabled
     case excludedMCPServers, sessionId, position, childEntryCount
@@ -221,7 +221,7 @@ extension HarnessEntry: Codable {
     case "delivered":
       return .delivered(
         items: try c.decode([HarnessDeliveredItem].self, forKey: .items),
-        effort: try c.decodeIfPresent(String.self, forKey: .effort))
+        effort: try HarnessEffortRecord.decode(from: c))
     case "undelivered":
       return .undelivered(items: try c.decode([HarnessDelivery].self, forKey: .items))
     case "context-position":

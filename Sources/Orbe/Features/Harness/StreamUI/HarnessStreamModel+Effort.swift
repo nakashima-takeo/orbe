@@ -8,7 +8,7 @@ extension HarnessStreamModel {
   }
 
   var displayedEffort: HarnessEffortDisplay? {
-    if let rewindSettings { return rewindSettings.effort.map { .value($0) } }
+    if let rewindSettings { return rewindSettings.effort.map { .value($0.value) } }
     guard let draftPresentation else { return conversationEffort }
     return efforts.flatMap { draftPresentation.effort(from: $0) }
   }
