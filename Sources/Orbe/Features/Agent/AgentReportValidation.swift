@@ -50,7 +50,8 @@ extension AgentReport {
       state: state, message: message?.validated,
       stateChangedAt: Self.time(stateChangedAt, receivedAt: receivedAt),
       turn: decides == .state ? turn?.validated(receivedAt: receivedAt) : nil,
-      heldEnd: decides == .hookGaps ? validatedHeldEnd : nil)
+      heldEnd: decides == .hookGaps ? validatedHeldEnd : nil,
+      returnedToShellAt: returnedToShellAt.map { Self.time($0, receivedAt: receivedAt) })
   }
 
   private var validatedHeldEnd: HeldEnd? {

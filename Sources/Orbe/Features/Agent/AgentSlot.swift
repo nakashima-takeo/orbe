@@ -46,8 +46,12 @@ extension AgentSlot {
     case .hook(let bytes):
       guard let report = AgentHookReport(bytes)?.validated else { return nil }
       let date = AgentReport.time(report.reportedAt, receivedAt: receivedAt)
+      let returnedToShellAt = self.report?.returnedToShellAt
+      let hasChangedState = apply(report, during: run, at: date)
+      // シェルに戻る直前に送られた報告が、後から届くことがある。
+      setReturnedToShell(at: returnedToShellAt.flatMap { date <= $0 ? $0 : nil })
       return Applied(
-        hasChangedState: apply(report, during: run, at: date), date: date, reason: report.reason,
+        hasChangedState: hasChangedState, date: date, reason: report.reason,
         exchange: ExchangeReport(report))
     case .programStatus(let status, let reportedAt):
       let date = AgentReport.time(reportedAt, receivedAt: receivedAt)
@@ -110,7 +114,9 @@ extension AgentSlot {
       self = .live(session: session, report: nil)
       return true
     }
-    return loseRun(&run, at: date)
+    let hasChangedState = loseRun(&run, at: date)
+    setReturnedToShell(at: date)
+    return hasChangedState
   }
 
   private mutating func apply(
@@ -126,6 +132,7 @@ extension AgentSlot {
       let wasWaiting = run?.phase == .waiting
       run = AgentRun(status.state, after: run, at: date)
       guard session?.command == sender.command else { return false }
+      setReturnedToShell(at: nil)
       return follow(status, wasWaiting: wasWaiting, at: date)
     case .state:
       if status.state == .working, self == .none { return false }
@@ -304,6 +311,7 @@ struct AgentReport: Equatable {
   var stateChangedAt: Date
   var turn: Turn?
   var heldEnd: HeldEnd?
+  var returnedToShellAt: Date?
 }
 
 extension AgentReport {

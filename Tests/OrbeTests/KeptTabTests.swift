@@ -12,7 +12,7 @@ final class KeptTabTests: OrbeTestCase {
     {"tab":7,"workspace":"\(workspace)","cwd":"/usr/作業","openedByJob":true,\
     "agent":{"command":"claude","sessionId":"s-1"},\
     "report":{"state":"working","message":{"text":"文言","source":"tool"},"stateChangedAt":60.5,\
-    "notifiedWait":{"state":"ended","at":59.5},\
+    "notifiedWait":{"state":"ended","at":59.5},"returnedToShellAt":61.5,\
     "completion":{"message":{"text":"応答","source":"tool"}}},"notifiedWorking":true}
     """
   private static let publishedTurn = """
@@ -35,7 +35,8 @@ final class KeptTabTests: OrbeTestCase {
       report: AgentReport(
         state: "working", message: .text(AgentMessage(text: "文言", source: "tool")),
         stateChangedAt: Date(timeIntervalSince1970: 60.5),
-        heldEnd: AgentReport.HeldEnd(message: AgentMessage(text: "応答", source: "tool"))),
+        heldEnd: AgentReport.HeldEnd(message: AgentMessage(text: "応答", source: "tool")),
+        returnedToShellAt: Date(timeIntervalSince1970: 61.5)),
       run: AgentRun(phase: .working, waitEndedAt: Date(timeIntervalSince1970: 59.5)))
     let failed = KeptTab(
       agent: AgentSession(command: "codex", sessionId: "c-1"),
@@ -74,6 +75,7 @@ final class KeptTabTests: OrbeTestCase {
       (["report", "notifiedWait", "at"], { $0.run?.waitEndedAt = Self.receivedAt }),
       (["report", "completion"], { $0.report?.heldEnd = nil }),
       (["report", "completion", "message"], { $0.report?.heldEnd?.message = nil }),
+      (["report", "returnedToShellAt"], { $0.report?.returnedToShellAt = nil }),
       (["notifiedWorking"], { $0.run?.phase = .ended }),
     ]
     let turnItems: [Item] = [
@@ -135,6 +137,9 @@ final class KeptTabTests: OrbeTestCase {
     for outOfRange in [-1e20, 1e20, 1001] {
       XCTAssertEqual(
         try kept("report", "stateChangedAt", as: outOfRange).report?.stateChangedAt,
+        Self.receivedAt, "\(outOfRange)")
+      XCTAssertEqual(
+        try kept("report", "returnedToShellAt", as: outOfRange).report?.returnedToShellAt,
         Self.receivedAt, "\(outOfRange)")
     }
     let longest = "/" + String(repeating: "a", count: 4095)
