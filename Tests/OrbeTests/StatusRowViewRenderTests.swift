@@ -52,6 +52,31 @@ final class StatusRowViewRenderTests: OrbeTestCase {
     XCTAssertEqual(drawnTabs(window).count, 4, "閉じた後の 4 枚を描く")
   }
 
+  func testClosingGroupedTabsRestoresTheRemainingWidthsAndClearsTheEmptyStrip() throws {
+    let model = StatusRowModel()
+    model.strip = TabStrip(
+      titles: Array(repeating: "workspace", count: 24), segments: [0..<12, 12..<24], jobStart: 1)
+    model.selection = .tab(23)
+    let window = host(model)
+    XCTAssertEqual(drawnTabs(window).count, 24)
+
+    model.strip = TabStrip(titles: ["a", "long-running-job"], jobStart: 1)
+    model.selection = .tab(1)
+    flush(window)
+    let tabs = drawnTabs(window)
+    XCTAssertEqual(tabs.count, 2)
+    let first = try XCTUnwrap(tabs.first)
+    let last = try XCTUnwrap(tabs.last)
+    XCTAssertGreaterThan(last.width, first.width)
+    XCTAssertEqual(
+      last.maxX, try XCTUnwrap(window.contentView).bounds.maxX - first.minX, accuracy: 0.5)
+
+    model.strip = TabStrip()
+    model.selection = .empty
+    flush(window)
+    XCTAssertTrue(drawnTabs(window).isEmpty)
+  }
+
   func testJobTabsStayAtTheRightEndWhicheverTabIsSelected() throws {
     let model = StatusRowModel()
     model.strip = TabStrip(

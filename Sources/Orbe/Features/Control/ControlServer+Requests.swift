@@ -28,10 +28,11 @@ extension ControlServer {
         let currentText = try params.optionalString("currentText")
         let target = try self.requireTarget()
         let unanswered: Result<Any, ControlError> = .success([String: Any]())
-        guard let remoteAccess = self.remoteAccess, remoteAccess.isEnabled,
-          !remoteAccess.devices.isEmpty,
-          let request = await Self.claudeRequest(input, currentText: currentText)
-        else { return unanswered }
+        guard self.remoteAccess?.acceptsAnswers == true else { return unanswered }
+        guard let request = await Self.claudeRequest(input, currentText: currentText) else {
+          target.controlShowRequest(id: requestId)
+          return unanswered
+        }
         switch await target.controlAwaitRequestAnswer(request, id: requestId) {
         case .output(let output): return .success(["output": output])
         case .released: return unanswered

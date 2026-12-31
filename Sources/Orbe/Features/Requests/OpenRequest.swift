@@ -75,8 +75,9 @@ extension OpenRequest {
         }
       return hub.owner == .tab ? options + [.interrupt] : options
     case .raised(let raised, let request?):
-      // 答え終わった確認に遅れて届いた中断は、続いているターンを止める。
-      return request.choices.map(Choice.claude) + (raised.endsWithNotice ? [.interrupt] : [])
+      // 答え終わった確認に遅れて届いた中断は、続いているターンを止める。サブエージェントの確認では、主会話のターンが止まらない。
+      let interrupts = raised.endsWithNotice && !raised.report.isSubagent
+      return request.choices.map(Choice.claude) + (interrupts ? [.interrupt] : [])
     case .raised(_, nil), .terminal: return []
     }
   }
@@ -130,7 +131,7 @@ extension OpenRequest {
         case .question(let questions):
           Self.line(questions.first?.question) ?? Self.line(questions.first?.header)
         }
-      case .raised(let raised, _): Self.line(for: raised.report)
+      case .raised(let raised, _): raised.report.heading
       case .terminal(let message, let questions):
         Self.line(questions.first?.question) ?? Self.line(message)
       }
@@ -143,21 +144,23 @@ extension OpenRequest {
     return permission.materials.firstDiff?.path ?? permission.title
   }
 
-  private static func line(for request: AgentRequestReport.Request) -> String? {
-    guard request.kind == .permission else {
-      return line(request.headingText) ?? line(request.toolName)
-    }
-    return HarnessTextSanitizer.sanitizeOptionalApprovalSingleLine(
-      request.headingText, limit: HarnessTextSanitizer.maxToolTitleLimit)
-  }
-
   static func folder(_ path: String) -> String {
     HarnessTextSanitizer.sanitizeApprovalIdentifier(
       path, limit: HarnessTextSanitizer.maxToolTitleLimit)
   }
 
-  private static func line(_ raw: String?) -> String? {
+  fileprivate static func line(_ raw: String?) -> String? {
     HarnessTextSanitizer.sanitizeOptionalTitle(raw, limit: HarnessTextSanitizer.maxToolTitleLimit)
+  }
+}
+
+extension AgentRequestReport.Request {
+  var heading: String? {
+    guard kind == .permission else {
+      return OpenRequest.line(headingText) ?? OpenRequest.line(toolName)
+    }
+    return HarnessTextSanitizer.sanitizeOptionalApprovalSingleLine(
+      headingText, limit: HarnessTextSanitizer.maxToolTitleLimit)
   }
 }
 

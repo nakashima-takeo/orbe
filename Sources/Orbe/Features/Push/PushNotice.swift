@@ -72,7 +72,7 @@ extension OpenRequest {
   fileprivate func isAwaited(by tab: WorkspaceTab) -> Bool {
     guard case .tab(tab.id) = owner else { return false }
     guard case .raised(let raised, _) = source, let body = tab.terminalBody else { return true }
-    return body.awaitedRequest?.id == raised.id
+    return body.agent.awaitedRequest?.id == raised.id
   }
 
   @MainActor

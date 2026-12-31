@@ -35,6 +35,7 @@ extension AgentRequestReport {
 extension AgentRequestReport.Request {
   var validated: AgentRequestReport.Request? {
     guard UUID(uuidString: id) != nil, AgentSessionId.isSafe(sessionId),
+      subagentId.map(AgentSessionId.isSafe) ?? true,
       let toolName = AgentReportText.sanitized(toolName),
       background.map({ ReportedFolder.isUsable($0.cwd) }) ?? true
     else { return nil }

@@ -1,3 +1,4 @@
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
@@ -68,6 +69,36 @@ extension AttentionControllerTests {
     XCTAssertEqual(shown.agentState, "done", "ウィンドウの外の操作で、読んだことにした")
     NSApp.sendEvent(.mouse(.otherMouseDown, at: .zero, in: wc.window))
     XCTAssertEqual(shown.agentState, "idle", "ウィンドウを操作しても、完了が残る")
+  }
+
+  @MainActor private func holdRequest(in tab: WorkspaceTab, of wc: WindowController) {
+    wc.session.acceptsDeviceAnswers = { true }
+    setReportedState(tab, "working")
+    tab.terminalBody?.applyProgramStatus(ProgramStatus(state: .working, app: "claude-code"))
+    tab.terminalBody?.raise(.raised(subject: "ls", subagentId: "a-1"))
+    wc.session.attention.refresh()
+    XCTAssertTrue(tab.hasHeldRequest, "前提: 見ている人がいない")
+  }
+
+  @MainActor func testARequestHeldWhileTheUserIsAwayAppearsWhenTheyOperateTheWindow() throws {
+    let wc = openWindowWithTwoTabs()
+    let shown = wc.current.tabs[0]
+    user.pass(UserPresence.awayDelay)
+    holdRequest(in: shown, of: wc)
+
+    user.reading = UserPresence.Reading()
+    NSApp.sendEvent(.mouse(.otherMouseDown, at: .zero, in: wc.window))
+    pumpMain(until: { !shown.hasHeldRequest }, "確認が画面に出ない")
+  }
+
+  @MainActor func testARequestHeldWhileTheMacIsLockedAppearsWhenItIsUnlocked() throws {
+    let wc = openWindowWithTwoTabs()
+    let shown = wc.current.tabs[0]
+    user.change { $0.isLocked = true }
+    holdRequest(in: shown, of: wc)
+
+    user.change { $0.isLocked = false }
+    pumpMain(until: { !shown.hasHeldRequest }, "確認が画面に出ない")
   }
 
   @MainActor func testLeavingAVisibleTabReadsItOnlyWhenTheUserOperatedAfterTheCompletion() throws {

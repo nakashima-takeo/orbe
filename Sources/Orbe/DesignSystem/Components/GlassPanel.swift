@@ -66,10 +66,11 @@ struct GlassPanel<Content: View>: View {
 
 #if DEBUG
   #Preview("GlassPanel") {
+    let lines = (0..<24).map { "\($0)  let value = compute(\($0)) // backdrop sample" }
     ZStack {
       VStack(alignment: .leading, spacing: 2) {
-        ForEach(0..<24, id: \.self) { i in
-          Text("\(i)  let value = compute(\(i)) // backdrop sample")
+        ForEach(lines, id: \.self) { line in
+          Text(line)
             .font(Font.theme.code)
             .foregroundStyle(Color.theme.textSecondary)
         }
