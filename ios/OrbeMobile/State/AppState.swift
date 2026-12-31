@@ -167,7 +167,9 @@ struct Notice: Equatable {
 
   func move(to index: Int, in questions: [Question], for request: RequestRef) {
     self[draft: request, questions].move(to: index)
-    if failure(of: .answer(request)) != nil { progress[.answer(request)] = nil }
+    if failure(of: .answer(request)) != nil, !hasEndedOnMac(request) {
+      progress[.answer(request)] = nil
+    }
   }
 
   func dismissNotice() { notice = nil }

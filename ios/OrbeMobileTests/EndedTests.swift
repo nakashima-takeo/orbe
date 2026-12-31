@@ -99,6 +99,28 @@ import Testing
         == .request(SampleData.emitRequest, migration, ending: text))
   }
 
+  @Test("回答が届かないまま終わった質問では、見出しを押しても、届かなかった理由を残す") func movingAfterEnding() async throws {
+    let macs = SampleMacs(
+      SampleData(now: Date()), failingOnce: [.answer: .undelivered(.agentEnded)])
+    let state = AppState(macs: macs)
+    let subject = Subject.tab(SampleData.gatewayTab)
+    state.open(.detail(subject))
+    let shown = try state.detail(subject)
+    guard case .request(let request, .questions(let questions), _) = shown.body else {
+      throw NotRequest(body: shown.body)
+    }
+    func followed() -> Detail.Body {
+      shown.followed(by: Detail(subject, in: state), for: subject, in: state).body
+    }
+    await state.choose(try #require(questions.choices.first), for: request)
+    macs.endOnMac(request)
+    let ended = Detail.Body.request(
+      request, .questions(questions), ending: "エージェントが終了したため、回答を送信できませんでした。")
+    #expect(followed() == ended)
+    state.move(to: 1, in: questions.items, for: request)
+    #expect(followed() == ended)
+  }
+
   @Test("アプリから回答すると、次の問い合わせに替わる") func answeredHere() async throws {
     let subject = Subject.tab(SampleData.emitTab)
     state.open(.detail(subject))
