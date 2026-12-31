@@ -51,7 +51,8 @@ final class ConversationStartTests: OrbeTestCase {
 
   private func openHarness(in folder: String? = nil) throws -> WorkspaceTab {
     try XCTUnwrap(
-      session.launchHarnessTab(workspaceIndex: 0, cwd: folder, firstInput: "!say hello")
+      session.launchHarnessTab(
+        workspaceIndex: 0, cwd: folder ?? session.current.rootPath, firstInput: "!say hello")
     ).tab
   }
 
