@@ -13,5 +13,6 @@ struct ScreenBody<Content: View>: View {
         .padding(EdgeInsets(top: top, leading: side, bottom: bottom, trailing: side))
     }
     .scrollDismissesKeyboard(.interactively)
+    .showingNotice()
   }
 }

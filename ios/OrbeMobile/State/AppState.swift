@@ -45,6 +45,8 @@ enum Route: Hashable {
     WorkspaceSection.sections(of: macs.all, selected: selectedMac?.id, word: searchWord)
   }
 
+  func notice(on route: Route?) -> String? { path.last == route ? notice : nil }
+
   func show(_ root: RootTab) {
     self.root = root
     query = ""

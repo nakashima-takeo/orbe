@@ -8,13 +8,15 @@ struct RootScreen: View {
     NavigationStack(path: $state.path) {
       HomeScreen()
         .asScreen()
+        .environment(\.notice, state.notice(on: nil))
         .navigationDestination(for: Route.self) { route in
-          AboveKeyboard { destination(route) }.asScreen()
+          AboveKeyboard { destination(route) }
+            .asScreen()
+            .environment(\.notice, state.notice(on: route))
         }
     }
     .foregroundStyle(Palette.text)
     .tint(Palette.accentBright)
-    .overlay(alignment: .bottom) { notice }
   }
 
   @ViewBuilder private func destination(_ route: Route) -> some View {
@@ -27,18 +29,6 @@ struct RootScreen: View {
       ConfirmMacScreen(registration: registration, hasFailed: hasFailed)
     }
   }
-
-  private var notice: some View {
-    ZStack {
-      if let text = state.notice {
-        NoticeBar(text: text).id(text).transition(.opacity)
-      }
-    }
-    .animation(.easeOut(duration: 0.2), value: state.notice)
-    .padding(.horizontal, 14)
-    .padding(.bottom, 66)
-    .ignoresSafeArea(.keyboard)
-  }
 }
 
 private struct HomeScreen: View {
@@ -48,10 +38,13 @@ private struct HomeScreen: View {
     TimelineView(.everyMinute) { _ in
       let agents = state.agents
       VStack(spacing: 0) {
-        switch state.root {
-        case .agents: AgentsScreen(agents: agents, now: state.macs.now)
-        case .workspaces: WorkspacesScreen(now: state.macs.now)
+        Group {
+          switch state.root {
+          case .agents: AgentsScreen(agents: agents, now: state.macs.now)
+          case .workspaces: WorkspacesScreen(now: state.macs.now)
+          }
         }
+        .showingNotice()
         TabBar(waitingCount: agents.waiting.count)
       }
     }

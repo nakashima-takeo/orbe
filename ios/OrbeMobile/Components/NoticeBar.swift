@@ -1,6 +1,31 @@
 import SwiftUI
 
-struct NoticeBar: View {
+extension EnvironmentValues {
+  @Entry var notice: String?
+}
+
+extension View {
+  func showingNotice() -> some View {
+    overlay(alignment: .bottom) { NoticeArea() }
+  }
+}
+
+private struct NoticeArea: View {
+  @Environment(\.notice) private var text
+
+  var body: some View {
+    ZStack {
+      if let text {
+        NoticeBar(text: text).id(text).transition(.opacity)
+      }
+    }
+    .animation(.easeOut(duration: 0.2), value: text)
+    .padding(.horizontal, 14)
+    .padding(.bottom, 15)
+  }
+}
+
+private struct NoticeBar: View {
   let text: String
 
   var body: some View {
