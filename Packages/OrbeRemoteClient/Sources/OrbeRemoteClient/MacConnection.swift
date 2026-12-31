@@ -40,7 +40,7 @@ actor MacConnection {
     (events, output) = AsyncStream.makeStream()
     let tcp = NWProtocolTCP.Options()
     tcp.noDelay = true
-    // 相手からの確認応答を待っている間は、キープアライブが動かず、再送の打ち切りだけが切断を知らせる。
+    // キープアライブは受信の途絶だけを検知する。受信は続くのに送ったデータだけが届かないときは、再送の打ち切りで検知する。
     tcp.connectionDropTime = Self.longestSilence
     tcp.enableKeepalive = true
     tcp.keepaliveInterval = 2
@@ -149,6 +149,7 @@ actor MacConnection {
   }
 
   private func resumeIfQuiet() {
+    // Mac は登録解除の応答を送ると接続を切るので、登録解除を送る前にほかの応答を受け取っておく。会話は接続が切れても続くので、開始の応答は待たない。
     guard calls.values.allSatisfy({ $0.verb == .startConversation }) else { return }
     onQuiet?.resume()
     onQuiet = nil
