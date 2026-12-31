@@ -51,6 +51,14 @@ final class AgentHookWiringTests: OrbeTestCase {
     XCTAssertEqual(entries.map(\.matcher), ["startup|resume|clear|fork"])
   }
 
+  func testAnInterruptedTurnIsIdle() throws {
+    for cli in ["claude", "codex"] {
+      let entries = try XCTUnwrap(try definitions()[cli]?["Interrupt"])
+      XCTAssertEqual(entries.map(\.state), ["idle"], cli)
+      XCTAssertEqual(entries.map(\.matcher), [nil], cli)
+    }
+  }
+
   func testATurnThatEndsInAnAPIErrorIsDoneExceptAUsageLimit() throws {
     let claude = try XCTUnwrap(try definitions()["claude"])
     let failure = try XCTUnwrap(claude["StopFailure"])
