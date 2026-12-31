@@ -9,7 +9,7 @@ extension Data {
       .withUnsafeBytes { Data($0) }
   }
 
-  var base64URL: String {
+  public var base64URL: String {
     String(
       base64EncodedString().compactMap { (character: Character) -> Character? in
         switch character {
@@ -35,5 +35,5 @@ extension Data {
 }
 
 extension UUID {
-  var bytes: Data { withUnsafeBytes(of: uuid) { Data($0) } }
+  public var bytes: Data { withUnsafeBytes(of: uuid) { Data($0) } }
 }

@@ -5,7 +5,7 @@ import XCTest
 extension OrbeTestCase {
   func deliverClick(
     at location: NSPoint, in window: NSWindow, clickCount: Int = 1,
-    modifierFlags: NSEvent.ModifierFlags = [],
+    modifierFlags: NSEvent.ModifierFlags = [], whilePressed: () -> Void = {},
     file: StaticString = #filePath, line: UInt = #line
   ) {
     guard window.isVisible else {
@@ -26,6 +26,7 @@ extension OrbeTestCase {
     }
     if !consumed {
       pumpMainOnce()
+      whilePressed()
       NSApp.sendEvent(up)
     }
   }

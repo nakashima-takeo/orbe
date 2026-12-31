@@ -98,7 +98,7 @@ final class RemoteAccess {
 
   func removeListener(_ id: UUID) { listeners[id] = nil }
 
-  private func notify(_ change: Change) {
+  func notify(_ change: Change) {
     for listener in listeners.values { listener(change) }
   }
 
@@ -148,7 +148,9 @@ final class RemoteAccess {
   func add(_ device: RegisteredDevice) throws {
     try commit { contents in
       if let index = contents.devices.firstIndex(where: { $0.deviceKey == device.deviceKey }) {
+        let push = contents.devices[index].push
         contents.devices[index] = device
+        contents.devices[index].push = push
       } else {
         contents.devices.append(device)
       }
@@ -159,8 +161,15 @@ final class RemoteAccess {
   }
 
   func recordConnection(of deviceKey: Data) {
-    guard let index = devices.firstIndex(where: { $0.deviceKey == deviceKey }) else { return }
-    contents?.devices[index].lastConnectedAt = RemoteTimestamp(date())
+    update(deviceKey) { $0.lastConnectedAt = RemoteTimestamp(date()) }
+  }
+
+  func update(_ deviceKey: Data, _ change: (inout RegisteredDevice) -> Void) {
+    guard var changed = contents,
+      let index = changed.devices.firstIndex(where: { $0.deviceKey == deviceKey })
+    else { return }
+    change(&changed.devices[index])
+    contents = changed
     saveOrLog()
     notify(.status)
   }
@@ -180,7 +189,7 @@ final class RemoteAccess {
     return requestLog
   }
 
-  private func commit(_ change: (inout RemoteAccessFile.Contents) -> Void) throws {
+  func commit(_ change: (inout RemoteAccessFile.Contents) -> Void) throws {
     guard var changed = contents else { return }
     change(&changed)
     try file.write(changed)

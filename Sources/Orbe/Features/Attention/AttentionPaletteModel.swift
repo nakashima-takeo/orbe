@@ -11,6 +11,15 @@ import SwiftUI
     case row(AttentionRow.Source)
     case jobsEntry
     case job(JobKey)
+
+    var stableId: String {
+      switch self {
+      case .row(.tab(let id)): "tab:\(id)"
+      case .row(.job(let wait)): "wait:\(wait.id)"
+      case .jobsEntry: "jobs"
+      case .job(let key): "job:\(key.workspace):\(key.id)"
+      }
+    }
   }
 
   var onFocusRow: ((AttentionRow) -> Void)?
@@ -149,21 +158,24 @@ import SwiftUI
     return rows.map { row in
       PaletteModel.RowItem(
         label: "\(row.workspaceName) › \(row.title)",
-        customContent: AnyView(AttentionRowView(row: row)))
+        customContent: AnyView(AttentionRowView(row: row)),
+        stableId: Anchor.row(row.source).stableId)
     }
   }
 
   private func jobsEntry(_ summary: JobSummary) -> PaletteModel.RowItem {
     PaletteModel.RowItem(
       label: localization.string(.jobsTitle),
-      customContent: AnyView(JobsEntryRowView(summary: summary)), pinned: true)
+      customContent: AnyView(JobsEntryRowView(summary: summary)),
+      stableId: Anchor.jobsEntry.stableId, pinned: true)
   }
 
   private func jobRow(_ job: ListedJob, _ columns: JobRowColumns) -> PaletteModel.RowItem {
     PaletteModel.RowItem(
       label: job.name, dimmed: job.state == .disabled,
       customContent: AnyView(
-        JobRowView(job: job, workspaceName: workspaceName(job.key.workspace), columns: columns)))
+        JobRowView(job: job, workspaceName: workspaceName(job.key.workspace), columns: columns)),
+      stableId: Anchor.job(job.key).stableId)
   }
 
   private func updateHint() {

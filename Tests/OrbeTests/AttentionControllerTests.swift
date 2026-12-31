@@ -4,29 +4,15 @@ import XCTest
 @testable import Orbe
 
 final class AttentionControllerTests: OrbeTestCase {
-  private let sound = SoundPlayerFake()
+  let sound = SoundPlayerFake()
+  let user = UserPresenceFake()
 
-  private func startWithTwoTabs() throws -> SessionController {
-    AppStatePersistence.save(
-      AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
-    XCTAssertTrue(
-      WorkspacePersistence.save(
-        WorkspacesFile(
-          version: WorkspacePersistence.version, activeWorkspace: 0,
-          workspaces: [
-            WorkspaceState(
-              name: "main", rootPath: "/tmp", activeTab: 0,
-              tabs: [.terminal(cwd: "/tmp"), .terminal(cwd: "/tmp")]),
-            WorkspaceState(name: "back", rootPath: "/tmp", activeTab: 0, tabs: []),
-          ])))
-    let session = SessionController(terminals: TabTerminalsFake(), soundPlayer: sound)
-    session.start()
-    pumpMain(until: { session.current.tabs.allSatisfy(\.activated) }, "前提: 2 つのタブが起動している")
-    return session
+  func startWithTwoTabs() -> SessionController {
+    .started(tabs: 2, soundPlayer: sound, user: user)
   }
 
   @MainActor func testWithoutAScreenEveryChangeIsNotifiedAndDoneIsKeptUntilSeen() throws {
-    let session = try startWithTwoTabs()
+    let session = startWithTwoTabs()
     let (selected, other) = (session.current.tabs[0], session.current.tabs[1])
     let attention = session.attention
 
@@ -54,7 +40,7 @@ final class AttentionControllerTests: OrbeTestCase {
   }
 
   @MainActor func testRenamesReachTheListWithoutAnyOtherChange() throws {
-    let session = try startWithTwoTabs()
+    let session = startWithTwoTabs()
     let front = session.current.tabs[0]
     let backIndex = try XCTUnwrap(session.workspaces.firstIndex { $0.name == "back" })
     let opened = session.openTab(workspaceIndex: backIndex, cwd: nil, selection: .unselected)
@@ -82,7 +68,7 @@ final class AttentionControllerTests: OrbeTestCase {
   }
 
   @MainActor func testPeekingAtATabDoesNotCarryOverToTheNextTab() throws {
-    let session = try startWithTwoTabs()
+    let session = startWithTwoTabs()
     let (peeked, next) = (session.current.tabs[0], session.current.tabs[1])
     session.setShowsEditor(true)
     session.attention.screenDidChange(ScreenVisibility(isKey: true, peekedTab: peeked))
