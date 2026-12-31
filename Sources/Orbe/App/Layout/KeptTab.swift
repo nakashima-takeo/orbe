@@ -123,7 +123,7 @@ private struct WireAgent: Codable {
 
 private struct WireReport: Codable {
   private enum CodingKeys: String, CodingKey {
-    case state, message, stateChangedAt, notifiedWait, turn, completion
+    case state, message, stateChangedAt, notifiedWait, turn, completion, hasLeftInput
   }
 
   let state: String
@@ -133,6 +133,7 @@ private struct WireReport: Codable {
   let notifiedWait: WireKeptWait?
   let turn: WireTurn?
   let completion: WireCompletion?
+  let hasLeftInput: Bool?
 
   init(_ value: AgentReport, run: AgentRun?) {
     state = value.state
@@ -143,6 +144,7 @@ private struct WireReport: Codable {
     completion = value.heldEnd.map {
       WireCompletion(AgentReport.Completion(message: $0.message))
     }
+    hasLeftInput = value.hasLeftInput ? true : nil
   }
 
   init(from decoder: any Decoder) throws {
@@ -153,6 +155,7 @@ private struct WireReport: Codable {
     notifiedWait = content.value(.notifiedWait, or: nil)
     turn = content.value(.turn, or: nil)
     completion = content.value(.completion, or: nil)
+    hasLeftInput = content.value(.hasLeftInput, or: nil)
   }
 
   func value(receivedAt: Date) -> AgentReport {
@@ -160,7 +163,8 @@ private struct WireReport: Codable {
       state: state, message: message?.value,
       stateChangedAt: stateChangedAt.map(Date.init(timeIntervalSince1970:)) ?? receivedAt,
       turn: turn?.value,
-      heldEnd: completion.map { AgentReport.HeldEnd(message: $0.value.message, hasResponse: true) })
+      heldEnd: completion.map { AgentReport.HeldEnd(message: $0.value.message, hasResponse: true) },
+      hasLeftInput: hasLeftInput == true)
   }
 }
 

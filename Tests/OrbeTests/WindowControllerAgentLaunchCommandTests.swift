@@ -12,7 +12,8 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
   func launch(
     wsAOverride: SettingsLayer? = nil,
     wsBOverride: SettingsLayer? = nil,
-    wsBTabs: [TabState] = []
+    wsBTabs: [TabState] = [],
+    terminals: any TabTerminals = TabTerminalsFactory.make()
   ) throws -> WindowController {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
@@ -27,7 +28,7 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
       ])
     try JSONEncoder().encode(file).write(to: workspacesFile())
     AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
-    return WindowController()
+    return WindowController(terminals: terminals)
   }
 
   func testControlListConfigAndSetResolveCustomAgentPerWorkspace() throws {
@@ -122,7 +123,7 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
   func testControlResumeAgentReusesLiveTabAcrossWorkspacesWithOwningWorkspaceAgent() throws {
     var wsBOverride = SettingsLayer()
     wsBOverride[SettingKeys.agentCommandClaude] = "WSB=1 claude"
-    let wc = try launch(wsBOverride: wsBOverride)
+    let wc = try launch(wsBOverride: wsBOverride, terminals: TabTerminalsFake())
 
     let spawned = try wc.session.controlSpawnAgent(
       command: "claude", workspaceId: wsBId, cwd: nil, prompt: nil, openedByJob: false
@@ -138,6 +139,11 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
     XCTAssertEqual(reused.workspaceId, wsBId)
     XCTAssertEqual(reused.agent?.customCommand, "WSB=1 claude", "所属 WS B の launchCommand を返す")
     XCTAssertEqual(reused.readyAsOpened, true)
+    liveTab.terminalBody?.applyCommandEnd()
+    XCTAssertEqual(
+      try wc.session.controlResumeAgent(
+        command: "claude", sessionId: "s-live", workspaceId: nil, cwd: nil, openedByJob: false
+      ).get().readyAsOpened, false, "シェルに戻ったエージェントには、続けて送れない")
 
     _ = try wc.session.controlConfigSet(
       key: "agent-command-claude", value: NSNull(), scope: "workspace", workspaceId: wsBId

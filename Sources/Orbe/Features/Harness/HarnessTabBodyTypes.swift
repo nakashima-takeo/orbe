@@ -30,6 +30,22 @@ enum HarnessTabUnavailableReason: Equatable {
   case databaseUnavailable(String)
   case corruptConversation
   case loadFailed(String)
+
+  func detail(_ localization: LocalizationStore) -> String {
+    switch self {
+    case .databaseUnavailable(let reason):
+      Self.combined(localization.string(.harnessStateDbUnavailableDetail), reason: reason)
+    case .corruptConversation:
+      localization.string(.harnessStateCorruptDetail)
+    case .loadFailed(let reason):
+      Self.combined(localization.string(.harnessStateLoadFailedDetail), reason: reason)
+    }
+  }
+
+  private static func combined(_ guidance: String, reason: String) -> String {
+    let trimmed = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.isEmpty ? guidance : "\(guidance)\n\(trimmed)"
+  }
 }
 
 struct HarnessDraftConfig: Equatable, Sendable {

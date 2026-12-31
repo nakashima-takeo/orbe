@@ -2,6 +2,8 @@ import Foundation
 import OrbeRemoteWire
 
 extension SessionController {
+  static let agentsNotDetected = ControlError(
+    code: -32000, message: "agents not detected yet; retry shortly")
   private static let conversationStartLimit: Duration = .seconds(15)
 
   private enum ConversationOpening {
@@ -12,7 +14,7 @@ extension SessionController {
   func controlStartOptions(workspaceId: UUID) throws(ControlError) -> StartOptions {
     let workspace = try workspaces[startWorkspaceIndex(workspaceId)]
     guard agentLauncher.hasResolvedCatalog else {
-      throw ControlError(code: -32000, message: "agents not detected yet; retry shortly")
+      throw Self.agentsNotDetected
     }
     let defaultOption = resolveGUIAgentState(in: workspace).defaultOption
     return StartOptions(

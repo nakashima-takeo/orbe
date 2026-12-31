@@ -17,6 +17,11 @@ final class FakeControlTarget: ControlTarget, ControlScreen {
   var startOutcome: @MainActor () async -> StartConversationReply = {
     StartConversationReply(outcome: .started, tabId: 4242)
   }
+  var instructions: [SendInstructionRequest] = []
+  var instructionOutcome: @MainActor () async -> SendInstructionReply = {
+    SendInstructionReply(outcome: .sent)
+  }
+  var readMarks: [MarkReadRequest] = []
   var activateResult: (activeWorkspaceId: UUID, tabIds: [Int])? = (
     activeWorkspaceId: FakeControlTarget.workspaceId, tabIds: []
   )

@@ -344,6 +344,7 @@ extension HarnessTabBody {
       batchBodyChange {
         activeConnectTask = nil
         if case .fresh = binding { recoverPendingFirstInputLocked() }
+        _ = takePendingFirstInput()
       }
       recomputeProjection()
     }

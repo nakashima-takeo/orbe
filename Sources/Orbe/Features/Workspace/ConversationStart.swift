@@ -74,6 +74,7 @@ extension SessionController {
   private func settledStart(of body: HarnessTabBody) -> ConversationStart? {
     if case .live = body.binding { return .started }
     guard !body.isConnecting else { return nil }
+    if case .unavailable(let reason) = body.binding { return .failed(reason.detail(localization)) }
     guard let failure = body.connectFailure else {
       return .failed(localization.string(.conversationStartCancelled))
     }

@@ -82,7 +82,8 @@ final class WorkspaceTab {
     case closed(SessionEvent.Agent, origin: SessionEvent.CloseOrigin, reason: String?)
   }
 
-  typealias ResumeSpawn = (AgentSession) -> (command: String, env: [String: String])?
+  typealias ResumeCommand = (command: String, env: [String: String])
+  typealias ResumeSpawn = (AgentSession) -> ResumeCommand?
 
   private(set) var id: Int
   let body: Body
