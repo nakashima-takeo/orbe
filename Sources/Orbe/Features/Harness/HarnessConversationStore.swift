@@ -206,6 +206,15 @@ final class HarnessConversationStore {
     }
   }
 
+  func sentMessages(in conversationId: String) throws -> SentMessages? {
+    do {
+      return try read(conversationId) { try $0.sentMessages(in: conversationId) }
+    } catch {
+      faultIfBroken(error)
+      throw mapError(error)
+    }
+  }
+
   func readOnlyCanonicalCwd(for conversationId: String) -> String? {
     guard let canonical = HarnessConversationPersistence.canonicalUUIDString(conversationId) else {
       return nil

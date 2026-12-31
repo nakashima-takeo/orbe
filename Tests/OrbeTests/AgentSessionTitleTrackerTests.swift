@@ -15,14 +15,8 @@ final class AgentSessionTitleTrackerTests: OrbeTestCase {
   }
 
   private func makeRoots() throws -> AgentRecordRoots {
-    let base = TestScratch.caseDir.appendingPathComponent("tracker-roots", isDirectory: true)
-    let claude = base.appendingPathComponent("claude", isDirectory: true)
-    let codex = base.appendingPathComponent("codex.jsonl")
-    let agy = base.appendingPathComponent("agy", isDirectory: true)
-    try FileManager.default.createDirectory(at: claude, withIntermediateDirectories: true)
-    try FileManager.default.createDirectory(at: agy, withIntermediateDirectories: true)
-    return AgentRecordRoots(
-      claudeProjectsDir: claude, codexSessionIndexURL: codex, agyAnnotationsDir: agy)
+    try makeAgentRecordRoots(
+      in: TestScratch.caseDir.appendingPathComponent("tracker-roots", isDirectory: true))
   }
 
   private func makeTracker(

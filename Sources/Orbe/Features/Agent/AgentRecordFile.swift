@@ -66,6 +66,64 @@ enum AgentRecordFile {
     }
   }
 
+  static func readHead(at path: String, maxBytes: Int) -> Contents<Data> {
+    let fd = open(path, O_RDONLY | O_CLOEXEC)
+    guard fd >= 0 else { return isMissing(errno) ? .missing : .unavailable }
+    defer { close(fd) }
+
+    guard let stamp = stamp(of: fd),
+      let head = preadExact(fd: fd, offset: 0, length: min(Int(stamp.size), maxBytes))
+    else { return .unavailable }
+    return .loaded(stamp, head)
+  }
+
+  static func scanLines(
+    at path: String, containing marker: [UInt8], _ body: (Data) -> Void
+  ) -> Contents<Void> {
+    let fd = open(path, O_RDONLY | O_CLOEXEC)
+    guard fd >= 0 else { return isMissing(errno) ? .missing : .unavailable }
+    defer { close(fd) }
+
+    guard let stamp = stamp(of: fd) else { return .unavailable }
+    var pending: [UInt8] = []
+    var chunk = [UInt8](repeating: 0, count: 1024 * 1024)
+    while true {
+      let n = chunk.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress, $0.count) }
+      if n < 0, errno == EINTR { continue }
+      guard n >= 0 else { return .unavailable }
+      if n == 0 {
+        forEachLine(in: pending[...], containing: marker, body)
+        return .loaded(stamp, ())
+      }
+      let unscanned = pending.count
+      pending.append(contentsOf: chunk[..<n])
+      guard let lastBreak = pending[unscanned...].lastIndex(of: 0x0A) else { continue }
+      forEachLine(in: pending[...lastBreak], containing: marker, body)
+      pending.removeSubrange(...lastBreak)
+    }
+  }
+
+  private static func forEachLine(
+    in bytes: ArraySlice<UInt8>, containing marker: [UInt8], _ body: (Data) -> Void
+  ) {
+    var rest = bytes
+    while let hit = firstIndex(of: marker, in: rest) {
+      let start = rest[..<hit].lastIndex(of: 0x0A).map { $0 + 1 } ?? rest.startIndex
+      let end = rest[hit...].firstIndex(of: 0x0A) ?? rest.endIndex
+      body(Data(rest[start..<end]))
+      rest = rest[end...]
+    }
+  }
+
+  private static func firstIndex(of marker: [UInt8], in bytes: ArraySlice<UInt8>) -> Int? {
+    bytes.withUnsafeBytes { buffer in
+      guard let base = buffer.baseAddress,
+        let hit = memmem(base, buffer.count, marker, marker.count)
+      else { return nil }
+      return bytes.startIndex + base.distance(to: UnsafeRawPointer(hit))
+    }
+  }
+
   static func stamp(of fd: Int32) -> Stamp? {
     var st = stat()
     guard fstat(fd, &st) == 0, isRegular(st) else { return nil }

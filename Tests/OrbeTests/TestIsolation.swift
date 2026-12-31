@@ -205,11 +205,11 @@ enum TestIsolation {
 
     AgentPluginInstaller.stablePluginDirOverride =
       dir.appendingPathComponent("agent-plugin", isDirectory: true)
-    let sessionTitles = dir.appendingPathComponent("agent-session-titles", isDirectory: true)
+    let agentRecords = dir.appendingPathComponent("agent-records", isDirectory: true)
     AgentRecordRoots.override = AgentRecordRoots(
-      claudeProjectsDir: sessionTitles.appendingPathComponent("claude-projects", isDirectory: true),
-      codexSessionIndexURL: sessionTitles.appendingPathComponent("codex-session-index.jsonl"),
-      agyAnnotationsDir: sessionTitles.appendingPathComponent("agy-annotations", isDirectory: true))
+      claude: agentRecords.appendingPathComponent("claude", isDirectory: true),
+      codex: agentRecords.appendingPathComponent("codex", isDirectory: true),
+      agy: agentRecords.appendingPathComponent("agy", isDirectory: true))
 
     Config.userFileURLOverride = dir.appendingPathComponent("ghostty-user.conf")
 

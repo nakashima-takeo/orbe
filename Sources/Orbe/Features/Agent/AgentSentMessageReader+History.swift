@@ -1,0 +1,197 @@
+import Foundation
+
+extension AgentSentMessageReader {
+  // https://code.claude.com/docs/en/commands のうち、Claude に作業をさせず CLI 自身が処理するもの。
+  private static let claudeCLICommands: Set<String> = [
+    "/access", "/add-dir", "/advisor", "/agents", "/allowed-tools", "/android", "/app",
+    "/artifacts", "/autocompact", "/background", "/bashes", "/bg", "/branch", "/buddy", "/bug",
+    "/cd", "/changelog", "/checkpoint", "/chrome", "/clear", "/color", "/compact", "/config",
+    "/context", "/continue", "/copy", "/cost", "/design-login", "/desktop", "/diff", "/effort",
+    "/exit", "/export", "/fast", "/feedback", "/focus", "/fork", "/heapdump", "/help", "/hooks",
+    "/ide", "/import", "/install-github-app", "/install-slack-app", "/ios", "/keybindings",
+    "/list-agents", "/login", "/logout", "/mcp", "/memory", "/mobile", "/model", "/new",
+    "/notifications", "/output-style", "/passes", "/peers", "/permissions", "/plugin", "/powerup",
+    "/privacy-settings", "/project", "/quit", "/radio", "/rate-limit-options", "/rc", "/recap",
+    "/release-notes", "/reload-plugins", "/reload-skills", "/remote-control", "/remote-env",
+    "/rename", "/reset", "/restart", "/resume", "/rewind", "/sandbox", "/scroll-speed",
+    "/settings", "/setup-bedrock", "/setup-vertex", "/share", "/skill-doctor", "/skills", "/stats",
+    "/status", "/stickers", "/stop", "/tags", "/tasks", "/teleport", "/terminal-setup", "/theme",
+    "/tp", "/tui", "/undo", "/update", "/upgrade", "/usage", "/usage-credits", "/vim", "/voice",
+    "/web-setup", "/workflows",
+  ]
+
+  func readClaude(sessionId: String, cwdHints: [String]) -> AgentRecordLookup<SentMessages> {
+    let history = claudeHistory.value(at: roots.claudeHistoryURL.path) {
+      AgentRecordFile.read(at: $0, maxBytes: Self.maxHistoryBytes).map(Self.parseClaudeHistory)
+    }
+    guard case .found(let sessions) = history else { return .unavailable }
+    guard let messages = sessions[sessionId] else {
+      return hasUnrecordedClaudeMessage(sessionId: sessionId, cwdHints: cwdHints)
+    }
+    return SentMessages(messages).map(AgentRecordLookup.found) ?? .absent
+  }
+
+  func readCodex(sessionId: String) -> AgentRecordLookup<SentMessages> {
+    let history = codexHistory.value(at: roots.codexHistoryURL.path) {
+      AgentRecordFile.read(at: $0, maxBytes: Self.maxHistoryBytes).map(Self.parseCodexHistory)
+    }
+    guard case .found(let sessions) = history else { return .unavailable }
+    if let messages = SentMessages(sessions[sessionId] ?? []) { return .found(messages) }
+    let limitsHistory = codexLimitsHistory.value(at: roots.codexConfigURL.path) {
+      AgentRecordFile.read(at: $0, maxBytes: Self.maxCodexConfigBytes).map(Self.setsCodexHistory)
+    }
+    switch limitsHistory {
+    case .found(false), .absent: return .absent
+    case .found(true), .unavailable: return .unavailable
+    }
+  }
+
+  private func hasUnrecordedClaudeMessage(sessionId: String, cwdHints: [String])
+    -> AgentRecordLookup<SentMessages>
+  {
+    switch claudeLocator.locate(sessionId: sessionId, cwdHints: cwdHints) {
+    case .missing: return .absent
+    case .error: return .unavailable
+    case .found(let path):
+      let hasSentMessage = claudeHasSentMessage[sessionId, default: AgentRecordFileCache()]
+        .value(at: path) {
+          AgentRecordFile.readHead(at: $0, maxBytes: Self.claudeHeadBytes)
+            .map(Self.hasClaudeSentMessage)
+        }
+      switch hasSentMessage {
+      case .found(false), .absent: return .absent
+      case .found(true), .unavailable: return .unavailable
+      }
+    }
+  }
+
+  private static func parseClaudeHistory(_ data: Data) -> [String: [SentMessages.Message]] {
+    var sessions: [String: [SentMessages.Message]] = [:]
+    AgentRecordFile.decodeLines(of: data, as: ClaudeHistoryRow.self) { row in
+      var messages = sessions[row.sessionId] ?? []
+      let sentAt = Date(timeIntervalSince1970: row.timestamp / 1000)
+      if !isClaudeCLICommand(row.display),
+        let message = SentMessages.Message(typedText(in: row.display), sentAt: sentAt)
+      {
+        messages.append(message)
+      }
+      sessions[row.sessionId] = messages
+    }
+    return sessions
+  }
+
+  private static func typedText(in display: String) -> String {
+    guard display.hasPrefix("["),
+      let marks = display.prefixMatch(of: #/(?:\[(?:Pasted text|Image) #\d+[^\]]*\]\s*)+/#),
+      marks.range.upperBound < display.endIndex
+    else { return display }
+    return String(display[marks.range.upperBound...])
+  }
+
+  private static func parseCodexHistory(_ data: Data) -> [String: [SentMessages.Message]] {
+    var sessions: [String: [SentMessages.Message]] = [:]
+    AgentRecordFile.decodeLines(of: data, as: CodexHistoryRow.self) { row in
+      let sentAt = Date(timeIntervalSince1970: row.ts)
+      if let message = SentMessages.Message(row.text, sentAt: sentAt) {
+        sessions[row.sessionId, default: []].append(message)
+      }
+    }
+    return sessions
+  }
+
+  private static func setsCodexHistory(_ data: Data) -> Bool {
+    guard let config = String(bytes: data, encoding: .utf8) else { return true }
+    return config.split(whereSeparator: \.isNewline).contains { line in
+      line.drop { $0.isWhitespace || "[\"'".contains($0) }.hasPrefix("history")
+    }
+  }
+
+  private static func hasClaudeSentMessage(_ head: Data) -> Bool {
+    var found = false
+    AgentRecordFile.decodeLines(of: head, as: ClaudeTranscriptRow.self) { row in
+      if row.isSentByHuman, row.entrypoint != "sdk-cli", let text = row.text {
+        found = found || !isClaudeCLIOutput(text)
+      }
+    }
+    return found
+  }
+
+  private static func isClaudeCLICommand(_ text: String) -> Bool {
+    text.split(maxSplits: 1, whereSeparator: \.isWhitespace).first
+      .map { claudeCLICommands.contains(String($0)) } ?? false
+  }
+
+  private static func isClaudeCLIOutput(_ text: String) -> Bool {
+    if text.hasPrefix("<local-command-") { return true }
+    return text.firstMatch(of: #/<command-name>(.*?)</command-name>/#)
+      .map { isClaudeCLICommand(String($0.1)) } ?? false
+  }
+}
+
+private struct ClaudeHistoryRow: Decodable {
+  let display: String
+  let timestamp: Double
+  let sessionId: String
+}
+
+private struct CodexHistoryRow: Decodable {
+  private enum CodingKeys: String, CodingKey {
+    case sessionId = "session_id"
+    case ts
+    case text
+  }
+
+  let sessionId: String
+  let ts: Double
+  let text: String
+}
+
+private struct ClaudeTranscriptRow: Decodable {
+  private enum CodingKeys: String, CodingKey {
+    case type, isMeta, isSidechain, toolUseResult, origin, entrypoint, message
+  }
+
+  private struct Origin: Decodable { let kind: String }
+
+  private struct Message: Decodable { let content: Content }
+
+  private struct Block: Decodable {
+    let type: String
+    let text: String?
+  }
+
+  private enum Content: Decodable {
+    case text(String)
+    case blocks([Block])
+
+    init(from decoder: Decoder) throws {
+      let container = try decoder.singleValueContainer()
+      if let text = try? container.decode(String.self) {
+        self = .text(text)
+      } else {
+        self = .blocks(try container.decode([Block].self))
+      }
+    }
+  }
+
+  let isSentByHuman: Bool
+  let entrypoint: String?
+  let text: String?
+
+  init(from decoder: Decoder) throws {
+    let row = try decoder.container(keyedBy: CodingKeys.self)
+    let origin = try row.decodeIfPresent(Origin.self, forKey: .origin)
+    isSentByHuman =
+      try row.decode(String.self, forKey: .type) == "user"
+      && row.decodeIfPresent(Bool.self, forKey: .isMeta) != true
+      && row.decodeIfPresent(Bool.self, forKey: .isSidechain) != true
+      && !row.contains(.toolUseResult)
+      && (origin == nil || origin?.kind == "human")
+    entrypoint = try row.decodeIfPresent(String.self, forKey: .entrypoint)
+    switch try row.decodeIfPresent(Message.self, forKey: .message)?.content {
+    case .text(let text): self.text = text
+    case .blocks(let blocks): text = blocks.first { $0.type == "text" }?.text
+    case nil: text = nil
+    }
+  }
+}

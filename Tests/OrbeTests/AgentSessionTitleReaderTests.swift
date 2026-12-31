@@ -8,13 +8,7 @@ import XCTest
 final class AgentSessionTitleReaderTests: OrbeTestCase {
   func makeRoots(_ name: String = "roots") throws -> AgentRecordRoots {
     let base = TestScratch.caseDir.appendingPathComponent(name, isDirectory: true)
-    let claude = base.appendingPathComponent("claude-projects", isDirectory: true)
-    let codex = base.appendingPathComponent("codex-session-index.jsonl")
-    let agy = base.appendingPathComponent("agy-annotations", isDirectory: true)
-    try FileManager.default.createDirectory(at: claude, withIntermediateDirectories: true)
-    try FileManager.default.createDirectory(at: agy, withIntermediateDirectories: true)
-    return AgentRecordRoots(
-      claudeProjectsDir: claude, codexSessionIndexURL: codex, agyAnnotationsDir: agy)
+    return try makeAgentRecordRoots(in: base)
   }
 
   func writeUTF8(_ text: String, to url: URL) throws {
