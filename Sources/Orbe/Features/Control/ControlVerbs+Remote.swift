@@ -35,6 +35,8 @@ extension ControlServer {
     "answer_request": DeviceVerb(
       ["requestId": .string, "optionId": .string, "answers": .objects], answerRequest),
     "list_start_options": DeviceVerb(["workspaceId": .workspaceId], listStartOptions),
+    "register_push": DeviceVerb(
+      ["token": .string, "environment": .string, "encryptionKey": .string], registerPush),
     "start_conversation": DeviceVerb(
       ["workspaceId": .workspaceId, "agent": .string, "prompt": .string, "requestId": .string],
       startConversation),
