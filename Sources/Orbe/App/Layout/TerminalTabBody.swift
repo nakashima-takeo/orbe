@@ -221,7 +221,7 @@ final class TerminalTabBody {
     }
   }
 
-  func applySessionTitle(_ lookup: SessionTitleLookup, for identity: SessionEvent.Agent) {
+  func applySessionTitle(_ lookup: AgentRecordLookup<String>, for identity: SessionEvent.Agent) {
     guard agentSlot.identity == identity else { return }
     let next: String?
     switch lookup {

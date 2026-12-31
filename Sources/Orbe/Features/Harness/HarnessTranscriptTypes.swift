@@ -9,6 +9,13 @@ enum HarnessDeliveryKind: String, Codable, Equatable, Sendable {
   case fromParent
   case userAnswer
   case notice
+
+  var isUserInput: Bool {
+    switch self {
+    case .human, .skill: true
+    case .childDone, .childFailed, .childQuestion, .fromParent, .userAnswer, .notice: false
+    }
+  }
 }
 
 struct HarnessDelivery: Codable, Equatable, Sendable {

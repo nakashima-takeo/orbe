@@ -11,8 +11,8 @@ extension L10n {
       "Press %@ twice to see which agents are waiting for your reply."
     ),
     .homeTipReopenAgent: (
-      "閉じたエージェントは、%@で会話の続きから再開できます。",
-      "%@ reopens a closed agent right where the conversation left off."
+      "閉じた会話は、%@で続きから再開できます。",
+      "%@ reopens a closed conversation right where you left off."
     ),
     .homeTipStartIssue: (
       "リポジトリのタブで%@を押すと、Issue を選んで作業を始められます。",
