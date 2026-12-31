@@ -6,6 +6,6 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/build/Orbe.app"
 
-"$ROOT/scripts/build-app.sh"
+"$ROOT/scripts/build-app.sh" -c release
 echo "==> build-id: $(/usr/libexec/PlistBuddy -c 'Print :OrbeBuildID' "$APP/Contents/Info.plist")"
 python3 "$ROOT/scripts/swap-app.py" "$APP" "/Applications/Orbe Dev.app"
