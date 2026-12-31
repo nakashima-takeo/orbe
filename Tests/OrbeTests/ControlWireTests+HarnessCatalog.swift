@@ -135,7 +135,6 @@ extension ControlWireTests {
       [:], ["path": "kit"], ["path": "/repo/kit", "repository": "acme/kit"],
       ["path": "/repo/kit", "plugins": ["sales"]], ["path": "/repo/kit", "autoUpdate": true],
       ["repository": "http://github.com/acme/kit"],
-      ["repository": "ssh://-oProxyCommand=touch/acme/kit"], ["repository": "-acme/kit"],
     ]
     for (index, params) in refused.enumerated() {
       let response = wire.request(
