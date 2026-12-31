@@ -3,6 +3,9 @@ import AppKit
 extension WindowController {
   func wireSession() {
     session.onChange = { [weak self] in self?.receive($0) }
+    session.losesUnsavedDocuments = { [weak self] tab in
+      self.map { !$0.documentsLost(byClosing: tab).isEmpty } ?? false
+    }
     agentLauncher.onDetect = { [weak self] in self?.agentDetectionDidFinish($0) }
   }
 

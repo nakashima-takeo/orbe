@@ -16,7 +16,7 @@ extension HarnessLiveStateTests {
     var clock = Date(timeIntervalSince1970: 1_000)
     let body = HarnessTabBody(
       conversationId: convId, cwd: TestScratch.caseDir.path,
-      binding: .fresh())
+      binding: .fresh(draft: HarnessDraftConfig(kind: .claude)))
     defer { body.detachForClose() }
     body.now = { clock }
 
@@ -91,7 +91,8 @@ extension HarnessLiveStateTests {
     wc.flushChrome()
 
     XCTAssertEqual(harnessTab.agentState, "working", "接続中ハーネスタブは working を投影する")
-    XCTAssertEqual(AgentRollup.grandTotal(of: wc.workspaces)["working"], 1, "TopBar ロールアップへ計上される")
+    XCTAssertEqual(
+      AgentRollup.grandTotal(of: wc.workspaces, adding: [])["working"], 1, "TopBar ロールアップへ計上される")
     let listed = try wc.session.controlListTabs(workspaceId: wc.current.id).get()
     let row = try XCTUnwrap(listed.first { $0["tabId"] as? Int == harnessTab.id })
     XCTAssertEqual(row["agentState"] as? String, "working", "list_tabs も接続中 working を返す")
@@ -171,7 +172,7 @@ extension HarnessLiveStateTests {
       sessions: [])
     let body2 = HarnessTabBody(
       conversationId: convId2, cwd: dir,
-      binding: .saved(saved, failure: nil))
+      binding: .saved(saved, failure: nil), rootKind: .claude)
     defer { body2.detachForClose() }
     var transitions2: [String?] = []
     body2.onEvent = { [unowned body2] event in

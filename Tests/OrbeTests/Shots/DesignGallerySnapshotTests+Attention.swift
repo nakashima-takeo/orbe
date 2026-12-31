@@ -6,31 +6,48 @@ import XCTest
 
 extension DesignGallerySnapshotTests {
 
+  private func jobWait(_ name: String, since: Date) -> ConversationWait {
+    ConversationWait(
+      conversation: UUID(), run: UUID(), job: JobKey(workspace: UUID(), id: "job"), name: name,
+      notify: .onFailure, since: since)
+  }
+
   private func attentionFixtureRows() -> [AttentionRow] {
     let now = Date()
+    let asked = jobWait("リリースノートの下書き", since: now.addingTimeInterval(-90))
+    let interrupted = jobWait(
+      "依存パッケージの更新確認と公開前の点検をまとめて行い、結果を報告するジョブ",
+      since: now.addingTimeInterval(-50))
     return [
       AttentionRow(
-        tabId: 9006, workspaceName: "api-gateway", tabTitle: "deploy スクリプト整理",
+        source: .tab(9006), workspaceName: "api-gateway", title: "deploy スクリプト整理",
         state: "waiting",
         message: "ビルド成果物の掃除方法を選んでください。1) rm -rf dist で全削除して作り直す 2) dist/legacy だけ残して選択削除 "
           + "3) 何もしない。CI キャッシュは 1) の場合のみ無効化が必要です。どれで進めますか？",
         stateChangedAt: now.addingTimeInterval(-45)),
       AttentionRow(
-        tabId: 9005, workspaceName: "ghostty-fork", tabTitle: "renderer テスト追加",
+        source: .job(interrupted), workspaceName: "orbe-core", title: interrupted.name,
+        state: "waiting", message: nil, stateChangedAt: interrupted.since),
+      AttentionRow(
+        source: .tab(9005), workspaceName: "ghostty-fork", title: "renderer テスト追加",
         state: "working", message: nil, stateChangedAt: now.addingTimeInterval(-60)),
       AttentionRow(
-        tabId: 9004, workspaceName: "orbe-core", tabTitle: "docs 同期", state: "done",
+        source: .job(asked), workspaceName: "orbe-core", title: asked.name, state: "waiting",
+        message: "v0.11.0 の変更点に、内部のリファクタリングも含めますか？",
+        stateChangedAt: asked.since, inquiryCount: 2),
+      AttentionRow(
+        source: .tab(9004), workspaceName: "orbe-core", title: "docs 同期", state: "done",
         message: "PR #142 を作成しました +18 −4。emit API の説明を README と docs/emit.md の両方に反映済み。",
         stateChangedAt: now.addingTimeInterval(-2 * 60)),
       AttentionRow(
-        tabId: 9003, workspaceName: "orbe-core", tabTitle: "emit API 移行", state: "waiting",
+        source: .tab(9003), workspaceName: "orbe-core", title: "emit API 移行", state: "waiting",
         message: "Bash の許可が必要です — bin/rails db:migrate（スキーマに 2 テーブル追加）",
         stateChangedAt: now.addingTimeInterval(-3 * 60)),
       AttentionRow(
-        tabId: 9002, workspaceName: "orbe-core", tabTitle: "emit API 移行", state: "working",
+        source: .tab(9002), workspaceName: "orbe-core", title: "emit API 移行", state: "working",
         message: nil, stateChangedAt: now.addingTimeInterval(-4 * 60)),
       AttentionRow(
-        tabId: 9001, workspaceName: "orbe-remote-ios", tabTitle: "CI 修復", state: "done",
+        source: .tab(9001), workspaceName: "orbe-remote-ios", title: "CI 修復", state: "done",
         message: "build OK — 変更なし", stateChangedAt: now.addingTimeInterval(-8 * 60)),
     ]
   }
@@ -49,7 +66,7 @@ extension DesignGallerySnapshotTests {
       .map { index, pair -> AttentionStore in
         let store = AttentionStore()
         let row = AttentionRow(
-          tabId: 9101 + index, workspaceName: pair.0, tabTitle: "emit API 移行",
+          source: .tab(9101 + index), workspaceName: pair.0, title: "emit API 移行",
           state: "waiting", message: pair.1, stateChangedAt: Date())
         store.apply(rows: [row])
         store.noteTransient(.tab(row), dwell: 7)
@@ -74,7 +91,7 @@ extension DesignGallerySnapshotTests {
   private func menuBarJobStrip(_ language: Language) -> some View {
     let localization = LocalizationStore(language: language)
     let run = UUID()
-    let wait = ConversationWait(conversation: UUID(), since: TimerClock.uptime.now())
+    let wait = jobWait("nightly-review", since: Date())
     func job(
       _ name: String, _ event: JobNotice.Event, _ status: L10nKey, others: Int? = nil
     ) -> AttentionStore.TransientContent {
@@ -84,15 +101,15 @@ extension DesignGallerySnapshotTests {
         others: others.map { localization.format(.menubarJobOthers, $0) })
     }
     let agent = AttentionRow(
-      tabId: 9301, workspaceName: "orbe-core", tabTitle: "emit API 移行", state: "waiting",
+      source: .tab(9301), workspaceName: "orbe-core", title: "emit API 移行", state: "waiting",
       message: "Bash の許可が必要です", stateChangedAt: Date())
     let contents = [
-      job("nightly-review", .waitingInput(run: run, wait), .menubarJobWaiting),
+      job("nightly-review", .waitingInput(wait), .menubarJobWaiting),
       job("nightly-review", .failed(run: run), .menubarJobFailed),
       job("nightly-review", .succeeded(run: run), .menubarJobDone),
       job(
         "リリースノートの下書きと依存パッケージの更新確認と公開前の点検をまとめて行うジョブ",
-        .waitingInput(run: run, wait), .menubarJobWaiting),
+        .waitingInput(wait), .menubarJobWaiting),
       job("nightly-review", .failed(run: run), .menubarJobFailed, others: 2),
       job(
         "リリースノートの下書きと依存パッケージの更新確認と公開前の点検をまとめて行うジョブ", .failed(run: run),
@@ -146,21 +163,12 @@ extension DesignGallerySnapshotTests {
 
     let store = AttentionStore()
     store.apply(rows: rows)
-    let wait = ConversationWait(conversation: UUID(), since: TimerClock.uptime.now())
-    store.apply(jobWaits: [
-      JobWaitRow(
-        workspaceName: "orbe-core",
-        notice: JobNotice(
-          job: JobKey(workspace: UUID(), id: "nightly-review"), name: "nightly-review",
-          event: .waitingInput(run: UUID(), wait)))
-    ])
     for (name, granted) in [("menubar_dropdown.png", true), ("menubar_dropdown_hint.png", false)] {
       try writePNG(
         MenuBarDropdownView(
           store: store, localization: LocalizationStore(language: .ja),
           permissionGranted: granted,
-          onSelectRow: { _ in }, onSelectJobWait: { _ in }, onOpenOrbe: {},
-          onPermissionHint: {}, onQuitAll: {}
+          onSelectRow: { _ in }, onOpenOrbe: {}, onPermissionHint: {}, onQuitAll: {}
         )
         .padding(Theme.Space.phrase)
         .background(Color.theme.bgSunken),

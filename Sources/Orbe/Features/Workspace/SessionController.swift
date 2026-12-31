@@ -28,6 +28,7 @@ final class SessionController {
   var jobsToConfirm: ((UUID) -> HarnessCloseGate.WorkspaceJobs)?
   var jobConversations: ((_ run: UUID) throws -> [StepConversation])?
   var foldersUsedByJobs: (() -> [String])?
+  var losesUnsavedDocuments: (_ closing: WorkspaceTab) -> Bool = { _ in false }
   lazy var isUsedByJobRun: (_ conversation: UUID) -> Bool = { [harnessRuntime] conversation in
     MainActor.assumeIsolated { harnessRuntime.conversationStore.isJobConversation(conversation) }
   }
@@ -85,5 +86,6 @@ final class SessionController {
   func notify(_ change: SessionChange) {
     onChange?(change)
     attention.receive(change)
+    ControlServer.shared.remoteStateDidChange()
   }
 }
