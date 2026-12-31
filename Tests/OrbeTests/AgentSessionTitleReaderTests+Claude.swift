@@ -20,10 +20,10 @@ extension AgentSessionTitleReaderTests {
         defer { free(ptr) }
         return String(cString: ptr)
       })
-    let encodedReal = AgentSessionTitleReader.encodeClaudeProjectDir(resolvedReal)
+    let encodedReal = ClaudeSessionLocator.encodeProjectDir(resolvedReal)
     let decoy = claudeJSONLURL(roots: roots, dirName: "--decoy", sessionId: "s-1")
     let symlinkNamed = claudeJSONLURL(
-      roots: roots, dirName: AgentSessionTitleReader.encodeClaudeProjectDir(linkProject.path),
+      roots: roots, dirName: ClaudeSessionLocator.encodeProjectDir(linkProject.path),
       sessionId: "s-1")
     let fileByReal = claudeJSONLURL(roots: roots, dirName: encodedReal, sessionId: "s-1")
     try writeUTF8("{\"type\":\"ai-title\",\"aiTitle\":\"Decoy\"}\n", to: decoy)

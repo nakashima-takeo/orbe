@@ -9,7 +9,7 @@ updated: 2026-12-31
 プロジェクトごとにタブ・root path・設定を束ねる名前付きコンテナ。表示は常にアクティブ 1 つのみ（UI は [palette/workspace](../palette/workspace.md)）。ドメイン状態・非画面制御・画面反映を 3 型で分担する（[layout](../chrome/layout.md)）。
 
 - **`SessionStore`（純粋型）**: workspace 配列・画面状態・Home と固定タブの組を所有し、配列 CRUD・選択・MRU 退避を純メソッドで判断して outcome を返す。
-- **`SessionController`**: `SessionStore` を所有し、タブ／WS 操作・起床・連付け替え・採番・永続復元と端末照合（[persistence](persistence.md)）・設定適用・端末タブの会話名追跡・ハーネス／ジョブ会話タブ操作（確認待ち裏オープン・終了時自動閉鎖・Home 交代・書きかけ保存）・制御 API 応答・worktree 前回ベース保持を担う（通知・未読は内包 `AttentionController` へ委譲）。画面部品に触れず**ウィンドウ無しでも動作**し、`SessionChange` で変化を通知する。
+- **`SessionController`**: `SessionStore` を所有し、タブ／WS 操作・起床・連付け替え・採番・永続復元と端末照合（[persistence](persistence.md)）・設定適用・端末タブの会話名追跡・閉じた会話の記録の読み取り・ハーネス／ジョブ会話タブ操作（確認待ち裏オープン・終了時自動閉鎖・Home 交代・書きかけ保存）・制御 API 応答・worktree 前回ベース保持を担う（通知・未読は内包 `AttentionController` へ委譲）。画面部品に触れず**ウィンドウ無しでも動作**し、`SessionChange` で変化を通知する。
 - **`WindowController`**: `SessionChange` を受けてビュー mount/reparent・focus・chrome 投影・確認シート・ウィンドウ必須の制御 API 動詞を担う。
 
 ## ID・タブ番号・保持切替

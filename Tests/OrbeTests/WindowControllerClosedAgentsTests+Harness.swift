@@ -76,8 +76,8 @@ extension WindowControllerClosedAgentsTests {
     XCTAssertEqual(restoreResults.first?["status"] as? String, "unknown", "restore_sessions に非混在")
 
     let palette = try openClosedAgentsFromTabAddMenu(wc)
-    XCTAssertEqual(palette.items.map(\.anchorKey), ["harness:\(convId.uuidString)"])
-    let closedItem = try XCTUnwrap(palette.items.first)
+    XCTAssertEqual(palette.rows.map(\.item.anchorKey), ["harness:\(convId.uuidString)"])
+    let closedItem = try XCTUnwrap(palette.rows.first?.item)
     let restoreAction = try XCTUnwrap(palette.onRestore)
     palette.activate()
 
@@ -143,7 +143,7 @@ extension WindowControllerClosedAgentsTests {
       scope: .global)
     wc.showClosedAgentsPalette()
     let palette = try XCTUnwrap(wc.model.closedAgentsPalette)
-    XCTAssertEqual(palette.items.map(\.anchorKey), ["harness:\(convId.uuidString)"])
+    XCTAssertEqual(palette.rows.map(\.item.anchorKey), ["harness:\(convId.uuidString)"])
     palette.activate()
 
     let restoredTab = try XCTUnwrap(
@@ -184,7 +184,7 @@ extension WindowControllerClosedAgentsTests {
     wc.harnessConversationStore.close()
     wc.showClosedAgentsPalette()
     XCTAssertEqual(
-      wc.model.closedAgentsPalette?.items.map(\.anchorKey), ["terminal:term-survives"],
+      wc.model.closedAgentsPalette?.rows.map(\.item.anchorKey), ["terminal:term-survives"],
       "DB 不達時も端末セッション復元一覧は継続する")
   }
 
@@ -217,7 +217,7 @@ extension WindowControllerClosedAgentsTests {
     wc.session.switchWorkspace(to: 1)
     wc.showClosedAgentsPalette()
     let palette = try XCTUnwrap(wc.model.closedAgentsPalette)
-    XCTAssertEqual(palette.items.map(\.anchorKey), ["harness:\(convId.uuidString)"])
+    XCTAssertEqual(palette.rows.map(\.item.anchorKey), ["harness:\(convId.uuidString)"])
     palette.activate()
 
     let restoredTab = try XCTUnwrap(

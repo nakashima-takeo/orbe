@@ -45,6 +45,9 @@ extension JobConversationTabTests {
     for tab in [selected, draft, stash] {
       XCTAssertEqual(try tabHub(of: XCTUnwrap(tab.harnessBody)).owner, .tab)
     }
+    wc.closeTab(stash)
+    XCTAssertEqual(
+      wc.session.closedAgentItems(), [], "ジョブの会話は、実行の終わりに閉じても、続けてから閉じても、一覧に並べない")
     try gate.open()
     try awaitRun(id)
   }
