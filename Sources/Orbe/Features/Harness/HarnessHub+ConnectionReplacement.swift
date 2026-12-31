@@ -10,7 +10,7 @@ enum HarnessConnectionReplacementFailure: Error {
 }
 
 extension HarnessHub {
-  struct ConnectionReplacement {
+  struct ConnectionReplacementSpec {
     let session: HarnessSession
     let request: HarnessSession.ConnectionReplacementRequest
     var recoveryGeneration: UInt64?
@@ -21,21 +21,21 @@ extension HarnessHub {
     @MainActor (HarnessSession.CommittedReplacement, HarnessHandoffContext?) -> Void
 
   private struct ReplacementAttempt {
-    let replacement: ConnectionReplacement
+    let spec: ConnectionReplacementSpec
     let oldConn: HarnessACPConnection?
     let oldToken: UInt64
     let oldKind: HarnessAgentKind
   }
 
   func replaceConnection(
-    _ replacement: ConnectionReplacement, apply: ApplyReplacement
+    _ spec: ConnectionReplacementSpec, apply: ApplyReplacement
   ) async throws(HarnessConnectionReplacementFailure) {
-    let session = replacement.session
+    let session = spec.session
     guard !closing, !session.stopped else { throw .closing }
     let attempt = ReplacementAttempt(
-      replacement: replacement, oldConn: session.connection, oldToken: session.connectionToken,
+      spec: spec, oldConn: session.connection, oldToken: session.connectionToken,
       oldKind: session.kind)
-    let task = session.beginConnectionReplacement(host: self, request: replacement.request)
+    let task = session.beginConnectionReplacement(host: self, request: spec.request)
     setUnreadCompletion(false)
     notify(.sessionsChanged)
 
@@ -59,10 +59,10 @@ extension HarnessHub {
     _ attempt: ReplacementAttempt, established: HarnessSession.EstablishedReplacement
   ) async throws(HarnessConnectionReplacementFailure) {
     try await requireNoConflict(attempt, established: established)
-    guard let quotaVerifier = attempt.replacement.quotaVerifier else { return }
+    guard let quotaVerifier = attempt.spec.quotaVerifier else { return }
     let result = await quotaVerifier.verify(established.connection)
     guard result == .verified else {
-      await attempt.replacement.session.abandonReplacement(established)
+      await attempt.spec.session.abandonReplacement(established)
       notify(.sessionsChanged)
       throw result == .aborted ? .aborted : .notSelected
     }
@@ -72,7 +72,7 @@ extension HarnessHub {
   private func requireNoConflict(
     _ attempt: ReplacementAttempt, established: HarnessSession.EstablishedReplacement
   ) async throws(HarnessConnectionReplacementFailure) {
-    let session = attempt.replacement.session
+    let session = attempt.spec.session
     let isCancelled =
       Task.isCancelled || session.connectionReplacement?.isCancelledByInterrupt == true
     guard !isCancelled, canCommitReplacement(attempt, established: established) else {
@@ -84,14 +84,14 @@ extension HarnessHub {
   private func canCommitReplacement(
     _ attempt: ReplacementAttempt, established: HarnessSession.EstablishedReplacement
   ) -> Bool {
-    let session = attempt.replacement.session
+    let session = attempt.spec.session
     return session.connectionReplacement?.token == established.prepared.token
       && !closing && !session.stopped
       && session.connection === attempt.oldConn && session.connectionToken == attempt.oldToken
       && attempt.oldConn?.hasExited != true && !established.connection.hasExited
       && approvalPolicyRevision == established.prepared.approvalPolicyRevision
-      && attempt.replacement.quotaVerifier?.isCurrent() != false
-      && attempt.replacement.recoveryGeneration.map {
+      && attempt.spec.quotaVerifier?.isCurrent() != false
+      && attempt.spec.recoveryGeneration.map {
         session.recoveryWait?.generation == $0
       } ?? true
   }
@@ -100,7 +100,7 @@ extension HarnessHub {
     _ attempt: ReplacementAttempt, established: HarnessSession.EstablishedReplacement,
     apply: ApplyReplacement
   ) {
-    let session = attempt.replacement.session
+    let session = attempt.spec.session
     let newConn = established.connection
     let committed = withDatabaseBatch {
       let committed = session.commitReplacement(
@@ -123,7 +123,7 @@ extension HarnessHub {
   private func settleFailedReplacement(
     _ attempt: ReplacementAttempt, _ failure: HarnessConnectionReplacementFailure
   ) -> HarnessConnectionReplacementFailure {
-    let session = attempt.replacement.session
+    let session = attempt.spec.session
     if closing || session.stopped { return .closing }
     if session.isRoot, let oldConn = attempt.oldConn, session.connection === oldConn,
       oldConn.hasExited
@@ -138,7 +138,7 @@ extension HarnessHub {
     }
     notify(.sessionsChanged)
     session.reconcile()
-    if attempt.replacement.quotaVerifier?.isCurrent() == false { return .aborted }
+    if attempt.spec.quotaVerifier?.isCurrent() == false { return .aborted }
     return failure
   }
 }

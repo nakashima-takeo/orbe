@@ -89,7 +89,7 @@ extension HarnessHub {
     let session = spec.session
     let fromKind = session.kind
     let fromModel = session.currentModel
-    let replacement = ConnectionReplacement(
+    let replacement = ConnectionReplacementSpec(
       session: session,
       request: .init(
         purpose: .handoff, targetKind: spec.targetKind, opening: .new,

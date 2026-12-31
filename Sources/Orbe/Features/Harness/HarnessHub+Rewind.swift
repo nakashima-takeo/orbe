@@ -19,7 +19,7 @@ extension HarnessHub {
       throw .notConnected
     }
     let settings = plan.root.settings
-    let replacement = ConnectionReplacement(
+    let replacement = ConnectionReplacementSpec(
       session: root,
       request: .init(
         purpose: .rewind, targetKind: settings.kind, opening: plan.opening,
