@@ -15,7 +15,7 @@ extension WindowControllerHarnessControlTests {
 
   private func recordingResumeConnector(
     _ called: LockedBox<Bool>
-  ) -> WindowController.HarnessResumeConnector {
+  ) -> SessionController.HarnessResumeConnector {
     { saved, _, _, registry in
       called.set(true)
       return try await registry.openResumed(
@@ -73,7 +73,7 @@ extension WindowControllerHarnessControlTests {
           name: "adopt", rootPath: repoB.root, activeTab: 0,
           tabs: [.terminal(cwd: repoB.root), .harness(cwd: repoA.root, conversationId: convAdopt)]),
       ])
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     let relTerm = wc.workspaces[0].tabs[0]
     let relHarness = wc.workspaces[0].tabs[1]
@@ -132,11 +132,11 @@ extension WindowControllerHarnessControlTests {
     try Support.trust(repoB.root, in: wc.harnessConfigStore)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     var scheduledSave = false
-    wc.saveDelay.schedule = { _, _ in scheduledSave = true }
+    wc.session.saveDelay.schedule = { _, _ in scheduledSave = true }
     let termTab = wc.current.tabs[0]
     let harnessTab = wc.current.tabs[1]
 
@@ -185,11 +185,11 @@ extension WindowControllerHarnessControlTests {
     try Support.trust(repoB.root, in: wc.harnessConfigStore)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     var scheduledSave = false
-    wc.saveDelay.schedule = { _, _ in scheduledSave = true }
+    wc.session.saveDelay.schedule = { _, _ in scheduledSave = true }
     let termTab = wc.current.tabs[0]
     let harnessTab = wc.current.tabs[1]
     let unchanged = DormantExpectation(
@@ -246,11 +246,11 @@ extension WindowControllerHarnessControlTests {
     try Support.trust(repoB.root, in: wc.harnessConfigStore)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     var scheduledSave = false
-    wc.saveDelay.schedule = { _, _ in scheduledSave = true }
+    wc.session.saveDelay.schedule = { _, _ in scheduledSave = true }
     let termTab = wc.current.tabs[0]
     let divergedTab = wc.current.tabs[1]
     let missingTab = wc.current.tabs[2]
@@ -300,9 +300,9 @@ extension WindowControllerHarnessControlTests {
               editor: EditorState(documents: .init(open: [saved.path], active: saved.path)))
           ]),
       ])
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     var scheduledSave = false
-    wc.saveDelay.schedule = { _, _ in scheduledSave = true }
+    wc.session.saveDelay.schedule = { _, _ in scheduledSave = true }
     let tab = wc.workspaces[1].tabs[0]
 
     assertControlError(wc.controlOpenFile(tabId: tab.id, path: "bad.bin"), code: -32000)
@@ -346,7 +346,7 @@ extension WindowControllerHarnessControlTests {
     try Support.trust(repoB.root, in: wc.harnessConfigStore)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let (keepTab, siblingTerm, diffHarness) = (
@@ -357,13 +357,13 @@ extension WindowControllerHarnessControlTests {
     _ = try sibling.openDiff(.init(root: repoA.root, path: "a.txt", kind: .workingTree))
     pumpMain(
       until: { sibling.heldDocuments.contains { $0.url == aURL } }, "前提: 作業ツリー diff の文書が保持される")
-    wc.closeTab(siblingTerm, origin: .controlAPI)
+    wc.session.closeTab(siblingTerm, origin: .controlAPI)
     let editor = wc.faces(of: diffHarness.group).editor
     XCTAssertNil(editor.document(at: aURL), "前提: documents 未登録")
     XCTAssertTrue(editor.heldDocuments.contains { $0.url == aURL })
 
     var scheduledSave = false
-    wc.saveDelay.schedule = { _, _ in scheduledSave = true }
+    wc.session.saveDelay.schedule = { _, _ in scheduledSave = true }
     try FileManager.default.removeItem(at: repoA.url("a.txt"))
     assertControlError(
       wc.controlOpenFile(tabId: diffHarness.id, path: repoA.url("a.txt").path),

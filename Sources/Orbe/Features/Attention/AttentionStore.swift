@@ -41,7 +41,7 @@ import Observation
   func apply(rows newRows: [AttentionRow]) {
     rows = newRows
     guard let transient, !transient.retracted, let row = transient.row else { return }
-    guard let matched = listRows.first(where: { $0.tabId == row.tabId && $0.state == row.state })
+    guard let matched = listRows.first(where: { $0.source == row.source && $0.state == row.state })
     else {
       self.transient?.retracted = true
       return

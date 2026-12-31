@@ -32,7 +32,7 @@ extension WindowControllerHarnessSettingsTests {
     let wc = WindowController(window: OrbeWindowFake())
     defer {
       HarnessEngineTestSupport.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     try verifyApprovalPolicyControlApi(wc: wc, wsId: wsId)
@@ -41,7 +41,7 @@ extension WindowControllerHarnessSettingsTests {
     XCTAssertEqual(try querySessionMode(in: firstHub), "bypassPermissions")
 
     XCTAssertNoThrow(
-      try wc.controlConfigSet(
+      try wc.session.controlConfigSet(
         key: "harness-approval-policy", value: NSNull(), scope: "workspace", workspaceId: wsId
       ).get())
     XCTAssertEqual(firstHub.approvalPolicy, .never, "設定変更は既存稼働会話へ遡及適用しない")
@@ -53,7 +53,7 @@ extension WindowControllerHarnessSettingsTests {
 
   private func verifyApprovalPolicyControlApi(wc: WindowController, wsId: UUID) throws {
     let list = try XCTUnwrap(
-      try wc.controlConfigList(workspaceId: wsId).get() as? [String: Any])
+      try wc.session.controlConfigList(workspaceId: wsId).get() as? [String: Any])
     let entries = try XCTUnwrap(list["settings"] as? [[String: Any]])
     let entry = try XCTUnwrap(
       entries.first { $0["key"] as? String == "harness-approval-policy" })
@@ -64,7 +64,7 @@ extension WindowControllerHarnessSettingsTests {
       (entry["domain"] as? [String: Any])?["values"] as? [String],
       ["ask", "auto", "never"])
 
-    if case .failure(let err) = wc.controlConfigSet(
+    if case .failure(let err) = wc.session.controlConfigSet(
       key: "harness-approval-policy", value: "none", scope: "global", workspaceId: nil)
     {
       XCTAssertEqual(err.code, -32602, "許容外値は -32602 で拒否する")
@@ -75,8 +75,9 @@ extension WindowControllerHarnessSettingsTests {
 
   private func launchAndAwaitLiveHub(wc: WindowController, cwd: String) throws -> HarnessHub {
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: cwd, firstInput: "!say ready", selects: true))
-    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+      wc.session.launchHarnessTab(
+        workspaceIndex: 0, cwd: cwd, firstInput: "!say ready", selects: true))
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(tab.harnessBody)
     pumpMain(
       until: {

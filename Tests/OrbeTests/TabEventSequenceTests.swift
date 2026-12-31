@@ -43,7 +43,7 @@ final class TabEventSequenceTests: OrbeTestCase {
     sessionId: String? = nil
   ) throws {
     setReportedState(
-      try XCTUnwrap(wc.controlResolveTab(tabId)), state,
+      try XCTUnwrap(wc.session.controlResolveTab(tabId)), state,
       message: message.map { AgentMessage(text: $0, source: "tool") }, sessionId: sessionId)
   }
 
@@ -79,7 +79,7 @@ final class TabEventSequenceTests: OrbeTestCase {
     let recorder = TabEventRecorder(wc)
     defer { recorder.teardown() }
 
-    try autoreleasepool { _ = try wc.controlCloseTab(tabId: ids[0]).get() }
+    try autoreleasepool { _ = try wc.session.controlCloseTab(tabId: ids[0]).get() }
     nextTurn()
 
     XCTAssertEqual(
@@ -98,15 +98,15 @@ final class TabEventSequenceTests: OrbeTestCase {
       let next = wc.workspaces[1 - index].tabs[0].id
       if isFront {
         autoreleasepool {
-          wc.switchWorkspace(to: 1)
-          wc.switchWorkspace(to: 0)
+          wc.session.switchWorkspace(to: 1)
+          wc.session.switchWorkspace(to: 0)
         }
         try report("done", on: next, of: wc, sessionId: "s-1")
       }
       let recorder = TabEventRecorder(wc)
       defer { recorder.teardown() }
 
-      autoreleasepool { wc.closeWorkspace(index, origin: .controlAPI) }
+      autoreleasepool { wc.session.closeWorkspace(index, origin: .controlAPI) }
       nextTurn()
 
       XCTAssertEqual(
@@ -143,7 +143,7 @@ final class TabEventSequenceTests: OrbeTestCase {
     waitUntilActiveTabsStart(wc)
     let id = wc.current.tabs[0].id
 
-    wc.beginTerminationGuard()
+    wc.session.beginTerminationGuard()
     try report("working", on: id, of: wc, sessionId: "s-1")
 
     let terminal = try XCTUnwrap(tabTerminals.made.last { $0.tabId == id })
@@ -167,7 +167,7 @@ final class TabEventSequenceTests: OrbeTestCase {
       recorder.take(), [.state("clear", ids[0], session: "s-1"), .state("clear", ids[1])])
   }
 
-  func testReconnectingReportsStateThenTitleThenFolderForEachTab() throws {
+  func testReconnectingReportsStateThenFolderThenTitleForEachTab() throws {
     let workspaceId = UUID()
     tabTerminals.isListing = true
     let wc = try open([
@@ -200,9 +200,9 @@ final class TabEventSequenceTests: OrbeTestCase {
       recorder.take(),
       [
         .state("done", 1, session: "s-1"), .state("idle", 1, session: "s-1"),
-        .title("title 1", 1), .pwd("/private/tmp", 1),
+        .pwd("/private/tmp", 1), .title("title 1", 1),
         .state("waiting", 2, message: "続けますか", session: "s-2"),
-        .title("title 2", 2), .pwd("/private/tmp", 2),
+        .pwd("/private/tmp", 2), .title("title 2", 2),
       ])
   }
 }

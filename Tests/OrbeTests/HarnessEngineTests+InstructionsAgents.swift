@@ -66,6 +66,96 @@ extension HarnessEngineTests {
     else { return XCTFail("有効なエージェントではスキル名の不正を返す") }
   }
 
+  func testDefinitionsTellWhereThePathVariablesInTheirBodiesPoint() throws {
+    let userRoot = TestScratch.caseDir.appendingPathComponent("variables/home", isDirectory: true)
+    let kit = ExtensionCatalogFixture.registeredFolder("kit", for: userRoot)
+    let body = "${CLAUDE_PLUGIN_ROOT}/bin/run と ${CLAUDE_SKILL_DIR}/notes.md を使う。"
+    try ExtensionCatalogFixture.skill(in: kit, "run", body: body)
+    try ExtensionCatalogFixture.agent(in: kit, "lead", body: body)
+    try ExtensionCatalogFixture.skill(in: userRoot, "solo", body: body)
+    let config = HarnessConfigSnapshot(
+      isAvailable: true, unavailableReason: nil,
+      extensions: HarnessExtensionConfigState(
+        registeredPlugins: ExtensionCatalogFixture.registeredPlugins(for: userRoot)))
+    let provider = HarnessLiveContextProvider(
+      tabCwd: nil, workspaceRootPath: userRoot.path, workspaceId: AgentSupport.defaultWorkspaceId,
+      userRoot: { userRoot }, configSnapshot: { config })
+    guard
+      case .available(let agent, let skill?) = provider.resolveAgentForStart(
+        name: "kit:lead", skillName: "kit:run"),
+      case .available(let standalone) = provider.resolveSkill(name: "solo")
+    else { return XCTFail("前提: スキルとエージェントを読み込める") }
+    let kitRoot = ExtensionCatalogFixture.canonicalPath(kit)
+    func explains(_ variable: String, as path: String, in prompt: String) -> Bool {
+      prompt.components(separatedBy: "\n").contains {
+        $0 != body && $0.contains("${\(variable)}") && $0.contains(path)
+          && !$0.contains("\(path)/")
+      }
+    }
+
+    let skillPrompt = HarnessMessages.skillToolResult(skill: skill, args: nil, mcpNames: [:])
+    XCTAssertTrue(explains("CLAUDE_PLUGIN_ROOT", as: kitRoot, in: skillPrompt))
+    XCTAssertTrue(explains("CLAUDE_SKILL_DIR", as: "\(kitRoot)/skills/run", in: skillPrompt))
+    XCTAssertFalse(skillPrompt.contains("${CURSOR_PLUGIN_ROOT}"), "本文に無い変数は説明しない")
+    XCTAssertTrue(skillPrompt.hasSuffix(body), "本文は書き換えない")
+
+    let agentPrompt = provider.composeSystemPrompt(
+      kind: .claude, session: .child(agent: agent, canSpawnAgent: true))
+    XCTAssertTrue(explains("CLAUDE_PLUGIN_ROOT", as: kitRoot, in: agentPrompt))
+
+    let standalonePrompt = HarnessMessages.skillToolResult(
+      skill: standalone, args: nil, mcpNames: [:])
+    XCTAssertTrue(
+      explains(
+        "CLAUDE_SKILL_DIR", as: ExtensionCatalogFixture.canonicalPath(userRoot) + "/skills/solo",
+        in: standalonePrompt))
+    XCTAssertEqual(
+      standalonePrompt.components(separatedBy: "${CLAUDE_PLUGIN_ROOT}").count, 2,
+      "プラグインに属さないスキルでは、プラグインのルート変数は本文にだけ現れる")
+  }
+
+  func testDefinitionsTellTheConnectedNamesOfTheirPluginServers() throws {
+    let userRoot = TestScratch.caseDir.appendingPathComponent("renamed/home", isDirectory: true)
+    let kit = ExtensionCatalogFixture.registeredFolder("kit", for: userRoot)
+    try ExtensionCatalogFixture.mcp(
+      in: userRoot, #"{"mcpServers": {"tickets": {"command": "/bin/echo"}}}"#)
+    try ExtensionCatalogFixture.mcp(
+      in: kit,
+      #"{"mcpServers": {"tickets": {"command": "/bin/cat"}, "own": {"command": "/bin/cat"}}}"#)
+    try ExtensionCatalogFixture.skill(in: kit, "run", body: "tickets を使う。")
+    try ExtensionCatalogFixture.agent(in: kit, "lead", body: "tickets を使う。")
+    try ExtensionCatalogFixture.skill(in: userRoot, "solo", body: "tickets を使う。")
+    let config = HarnessConfigSnapshot(
+      isAvailable: true, unavailableReason: nil,
+      extensions: HarnessExtensionConfigState(
+        registeredPlugins: ExtensionCatalogFixture.registeredPlugins(for: userRoot)))
+    let provider = HarnessLiveContextProvider(
+      tabCwd: nil, workspaceRootPath: userRoot.path, workspaceId: AgentSupport.defaultWorkspaceId,
+      userRoot: { userRoot }, configSnapshot: { config })
+    guard
+      case .available(let agent, let skill?) = provider.resolveAgentForStart(
+        name: "kit:lead", skillName: "kit:run"),
+      case .available(let standalone) = provider.resolveSkill(name: "solo")
+    else { return XCTFail("前提: スキルとエージェントを読み込める") }
+
+    let resolved = provider.resolveMCPServers(searchPATH: nil)
+    XCTAssertEqual(resolved.servers.map(\.name), ["kit_tickets", "own", "tickets"])
+    let names = resolved.connectionNames
+    let prompts = [
+      HarnessMessages.skillToolResult(skill: skill, args: nil, mcpNames: names),
+      provider.composeSystemPrompt(
+        kind: .claude, session: .child(agent: agent, canSpawnAgent: true)),
+    ]
+    for prompt in prompts {
+      XCTAssertTrue(
+        prompt.contains("プラグイン「kit」の MCP サーバー「tickets」は、この会話では「kit_tickets」という名前です。"))
+      XCTAssertFalse(prompt.contains("「own」は"), "名前が変わらないサーバーは伝えない")
+    }
+    XCTAssertFalse(
+      HarnessMessages.skillToolResult(skill: standalone, args: nil, mcpNames: names)
+        .contains("kit_tickets"))
+  }
+
   private struct LiveRepoAgentFixture {
     let userRoot: URL
     let repo: URL

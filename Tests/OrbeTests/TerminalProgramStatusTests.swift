@@ -40,10 +40,10 @@ final class TerminalProgramStatusTests: OrbeTestCase {
     let controller = WindowController(window: OrbeWindow())
     let scriptURL = TestScratch.caseDir.appendingPathComponent("program-status.py")
     try Self.script.write(to: scriptURL, atomically: true, encoding: .utf8)
-    let tabId = try controller.controlSpawn(
+    let tabId = try controller.session.controlSpawn(
       workspaceId: nil, cwd: nil, command: "/usr/bin/python3 \(scriptURL.path)", openedByJob: false
     ).get()
-    let tab = try XCTUnwrap(controller.controlResolveTab(tabId))
+    let tab = try XCTUnwrap(controller.session.controlResolveTab(tabId))
     let surface = try XCTUnwrap(controller.surfaceView(of: tab))
     pumpMain(
       until: {

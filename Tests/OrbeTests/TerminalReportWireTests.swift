@@ -1,8 +1,11 @@
 import Foundation
+import OrbeTerminalCore
 import OrbeTerminalWire
 import XCTest
 
 final class TerminalReportWireTests: OrbeTestCase {
+  private typealias Content = [String: Any]
+
   func testProgramStatusesAndCommandEndsKeepThePublishedForm() throws {
     let published = """
       {"reports":[{"programStatus":{"state":"blocked","kind":"permission","app":"claude-code",\
@@ -19,7 +22,9 @@ final class TerminalReportWireTests: OrbeTestCase {
 
     XCTAssertEqual(read(published), .reports(reports))
     let written = try XCTUnwrap(HostMessage.reports(reports).frames.first?.payload)
-    XCTAssertEqual(try object(Data(written)), try object(Data(published.utf8)))
+    XCTAssertEqual(
+      try content(of: Data(written)) as NSDictionary,
+      try content(of: Data(published.utf8)) as NSDictionary)
   }
 
   func testAReportThatCannotBeReadIsSkippedWithoutAffectingTheRest() {
@@ -42,11 +47,50 @@ final class TerminalReportWireTests: OrbeTestCase {
       ]))
   }
 
+  func testAnAgentReportKeepsThePublishedFormAndLosesOnlyTheItemsItCannotRead() throws {
+    let published = try content(
+      of: Data(
+        """
+        {"terminal":7,"shellId":"shell-1","agent":"claude","state":"waiting","sessionId":"s-1",\
+        "message":"続けますか","messageSource":"tool","reason":"logout","reportedAt":1000.5,\
+        "completion":{"message":"応答"}}
+        """.utf8))
+    let report = AgentHookReport(
+      terminal: TerminalID(7), shellId: "shell-1", agent: "claude", state: "waiting",
+      sessionId: "s-1", message: "続けますか", messageSource: "tool", reason: "logout",
+      reportedAt: Date(timeIntervalSince1970: 1000.5),
+      completion: AgentHookReport.Completion(message: "応答"))
+    XCTAssertEqual(agentReport(published.merging(["added": ["later": 1]]) { $1 }), report)
+    XCTAssertEqual(try content(of: report.bytes) as NSDictionary, published as NSDictionary)
+
+    for name in published.keys {
+      let missing = published.filter { $0.key != name }
+      for changed in [missing, published.merging([name: [Any]()]) { $1 }] {
+        let read = agentReport(changed)
+        if ["terminal", "agent", "state"].contains(name) {
+          XCTAssertNil(read, name)
+        } else {
+          let kept = try content(of: XCTUnwrap(read, name).bytes)
+          XCTAssertEqual(kept as NSDictionary, missing as NSDictionary, name)
+        }
+      }
+    }
+
+    var withoutReply = report
+    withoutReply.completion = AgentHookReport.Completion(message: nil)
+    XCTAssertEqual(
+      AgentHookReport(withoutReply.bytes), withoutReply, "応答文が無くても、応答が終わったことは伝わる")
+  }
+
+  private func agentReport(_ content: Content) -> AgentHookReport? {
+    (try? JSONSerialization.data(withJSONObject: content)).flatMap(AgentHookReport.init)
+  }
+
   private func read(_ json: String) -> HostMessage? {
     HostMessage(Frame(kind: 146, payload: Array(json.utf8)))
   }
 
-  private func object(_ json: Data) throws -> NSDictionary {
-    try XCTUnwrap(JSONSerialization.jsonObject(with: json) as? NSDictionary)
+  private func content(of json: Data) throws -> Content {
+    try XCTUnwrap(JSONSerialization.jsonObject(with: json) as? Content)
   }
 }

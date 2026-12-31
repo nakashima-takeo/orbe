@@ -39,7 +39,7 @@ extension WindowControllerAgentLaunchCommandTests {
       wc.workspaces[0].tabs.last?.terminalBody?.launch.env["PATH"], ShellPATH.shared.value(),
       "エージェントのタブは子プロセス用の PATH を受け取る")
 
-    wc.switchWorkspace(to: 1)
+    wc.session.switchWorkspace(to: 1)
     let wsBCountBefore = wc.workspaces[1].tabs.count
     XCTAssertTrue(wc.handleWindowKeyCommand(.launchDefaultAgent))
     XCTAssertEqual(wc.workspaces[1].tabs.count, wsBCountBefore + 1)
@@ -58,7 +58,7 @@ extension WindowControllerAgentLaunchCommandTests {
     wsBOverride[SettingKeys.agentCommandCodex] = "WSB=1 my-codex --no-daemon"
     let wc = try launch(wsBOverride: wsBOverride)
 
-    if case .failure(let err) = wc.controlSpawnAgent(
+    if case .failure(let err) = wc.session.controlSpawnAgent(
       command: nil, workspaceId: wsAId, cwd: nil, prompt: nil, openedByJob: false)
     {
       XCTAssertEqual(err.code, -32000, "利用可能エージェントがゼロの WS は -32000")
@@ -66,13 +66,13 @@ extension WindowControllerAgentLaunchCommandTests {
       XCTFail("利用可能ゼロの WS で command 省略 spawn_agent が成功した")
     }
 
-    let spawned = try wc.controlSpawnAgent(
+    let spawned = try wc.session.controlSpawnAgent(
       command: nil, workspaceId: wsBId, cwd: nil, prompt: "最初の入力", openedByJob: false
     ).get()
     XCTAssertEqual(spawned.workspaceId, wsBId)
     XCTAssertEqual(spawned.agent?.command, "codex")
     XCTAssertEqual(spawned.agent?.customCommand, "WSB=1 my-codex --no-daemon")
-    let spawnedTab = try XCTUnwrap(wc.controlResolveTab(spawned.tabId))
+    let spawnedTab = try XCTUnwrap(wc.session.controlResolveTab(spawned.tabId))
     let spawnCmd = try XCTUnwrap(spawnedTab.terminalBody!.launch.command)
     XCTAssertTrue(
       spawnCmd.contains("WSB=1 my-codex --no-daemon \"$@\"") && spawnCmd.contains("最初の入力"),
@@ -80,7 +80,7 @@ extension WindowControllerAgentLaunchCommandTests {
 
     wc.deliverReport(
       tab: spawnedTab, report: AgentHookReport(agent: "codex", state: "idle", sessionId: "s-guard"))
-    if case .failure(let err) = wc.controlResumeAgent(
+    if case .failure(let err) = wc.session.controlResumeAgent(
       command: "codex", sessionId: "s-guard", workspaceId: UUID(), cwd: nil, openedByJob: false)
     {
       XCTAssertEqual(err.code, -32004, "既存ライブタブがあっても未知 workspaceId は -32004")
@@ -88,7 +88,7 @@ extension WindowControllerAgentLaunchCommandTests {
       XCTFail("未知 workspaceId が既存ライブタブ検出で素通りした")
     }
 
-    if case .failure(let err) = wc.controlResumeAgent(
+    if case .failure(let err) = wc.session.controlResumeAgent(
       command: "codex", sessionId: "s-fresh", workspaceId: wsAId, cwd: nil, openedByJob: false)
     {
       XCTAssertEqual(err.code, -32602, "未設定 WS への新規 resume_agent は -32602")
@@ -96,12 +96,12 @@ extension WindowControllerAgentLaunchCommandTests {
       XCTFail("未設定 WS A で新規 resume_agent が成功した")
     }
 
-    let resumed = try wc.controlResumeAgent(
+    let resumed = try wc.session.controlResumeAgent(
       command: "codex", sessionId: "s-fresh", workspaceId: wsBId, cwd: nil, openedByJob: false
     ).get()
     XCTAssertEqual(resumed.workspaceId, wsBId)
     XCTAssertEqual(resumed.agent?.customCommand, "WSB=1 my-codex --no-daemon")
-    let resumedTab = try XCTUnwrap(wc.controlResolveTab(resumed.tabId))
+    let resumedTab = try XCTUnwrap(wc.session.controlResolveTab(resumed.tabId))
     let resumeCmd = try XCTUnwrap(resumedTab.terminalBody!.launch.command)
     XCTAssertTrue(
       resumeCmd.contains("WSB=1 my-codex --no-daemon \"$@\"")
@@ -119,7 +119,7 @@ extension WindowControllerAgentLaunchCommandTests {
     wc.workspaces[1].settingsOverride = wsBOverride
 
     let list = try XCTUnwrap(
-      try wc.controlConfigList(workspaceId: wsBId).get() as? [String: Any])
+      try wc.session.controlConfigList(workspaceId: wsBId).get() as? [String: Any])
     let entries = try XCTUnwrap(list["settings"] as? [[String: Any]])
     let threshold = try XCTUnwrap(
       entries.first { $0["key"] as? String == "harness-fallback-threshold" })
@@ -142,7 +142,7 @@ extension WindowControllerAgentLaunchCommandTests {
 
     for key in ["harness-fallback-threshold", "harness-fallback-overage"] {
       guard
-        case .failure(let refused) = wc.controlConfigSet(
+        case .failure(let refused) = wc.session.controlConfigSet(
           key: key, value: NSNull(), scope: "workspace", workspaceId: wsBId)
       else { return XCTFail("アプリ全体の設定 \(key) を workspace へ書けた") }
       XCTAssertEqual(refused.code, -32602)
@@ -151,10 +151,10 @@ extension WindowControllerAgentLaunchCommandTests {
         "invalid scope: \(key) is global-only and cannot be overridden per workspace")
     }
     XCTAssertNoThrow(
-      try wc.controlConfigSet(
+      try wc.session.controlConfigSet(
         key: "harness-fallback-threshold", value: 90, scope: "global", workspaceId: nil
       ).get())
-    if case .failure(let err) = wc.controlConfigSet(
+    if case .failure(let err) = wc.session.controlConfigSet(
       key: "harness-fallback-threshold", value: 87, scope: "global", workspaceId: nil)
     {
       XCTAssertEqual(err.code, -32602, "選択肢外のしきい値は拒否する")
@@ -162,12 +162,12 @@ extension WindowControllerAgentLaunchCommandTests {
       XCTFail("harness-fallback-threshold への 87 設定が通った")
     }
 
-    let spawned = try wc.controlSpawnAgent(
+    let spawned = try wc.session.controlSpawnAgent(
       command: nil, workspaceId: wsBId, cwd: nil, prompt: nil, openedByJob: false
     ).get()
     XCTAssertEqual(spawned.agent?.command, "codex")
 
-    if case .failure(let err) = wc.controlSpawnAgent(
+    if case .failure(let err) = wc.session.controlSpawnAgent(
       command: "harness", workspaceId: wsBId, cwd: nil, prompt: nil, openedByJob: false)
     {
       XCTAssertEqual(err.code, -32602, "spawn_agent の明示 harness 指定は拒否する")

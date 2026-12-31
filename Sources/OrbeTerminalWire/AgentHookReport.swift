@@ -9,6 +9,14 @@ public struct AgentHookReport: Equatable, Sendable {
     public var state: String?
   }
 
+  public struct Completion: Equatable, Sendable {
+    public var message: String?
+
+    public init(message: String?) {
+      self.message = message
+    }
+  }
+
   public static let sizeLimit = 1024 * 1024
   public static let shellIdVariable = "ORBE_SHELL_ID"
   public static let clearedState = "clear"
@@ -23,10 +31,13 @@ public struct AgentHookReport: Equatable, Sendable {
   public var messageSource: String?
   public var reason: String?
   public var reportedAt: Date?
+  // 応答文が無くても、あること自体が、バックグラウンドの作業を残して応答が終わったことを表す。
+  public var completion: Completion?
 
   public init(
     terminal: TerminalID, shellId: String?, agent: String, state: String, sessionId: String?,
-    message: String?, messageSource: String?, reason: String?, reportedAt: Date?
+    message: String?, messageSource: String?, reason: String?, reportedAt: Date?,
+    completion: Completion?
   ) {
     self.terminal = terminal
     self.shellId = shellId
@@ -37,6 +48,7 @@ public struct AgentHookReport: Equatable, Sendable {
     self.messageSource = messageSource
     self.reason = reason
     self.reportedAt = reportedAt
+    self.completion = completion
   }
 
   public init?(_ bytes: Data) {
@@ -74,6 +86,7 @@ private struct WireAgentHookReport: Codable {
 
   private enum CodingKeys: CodingKey {
     case terminal, shellId, agent, state, sessionId, message, messageSource, reason, reportedAt
+    case completion
   }
 
   init(value: AgentHookReport) {
@@ -83,6 +96,7 @@ private struct WireAgentHookReport: Codable {
   init(from decoder: any Decoder) throws {
     let content = try decoder.container(keyedBy: CodingKeys.self)
     let reportedAt: Double? = content.value(.reportedAt, or: nil)
+    let completion: WireCompletion? = content.value(.completion, or: nil)
     value = AgentHookReport(
       terminal: TerminalID(try content.decode(Int.self, forKey: .terminal)),
       shellId: content.value(.shellId, or: nil),
@@ -91,7 +105,7 @@ private struct WireAgentHookReport: Codable {
       sessionId: content.value(.sessionId, or: nil), message: content.value(.message, or: nil),
       messageSource: content.value(.messageSource, or: nil),
       reason: content.value(.reason, or: nil),
-      reportedAt: reportedAt.map(Date.init(timeIntervalSince1970:)))
+      reportedAt: reportedAt.map(Date.init(timeIntervalSince1970:)), completion: completion?.value)
   }
 
   func encode(to encoder: any Encoder) throws {
@@ -105,5 +119,29 @@ private struct WireAgentHookReport: Codable {
     try content.encodeIfPresent(value.messageSource, forKey: .messageSource)
     try content.encodeIfPresent(value.reason, forKey: .reason)
     try content.encodeIfPresent(value.reportedAt?.timeIntervalSince1970, forKey: .reportedAt)
+    try content.encodeIfPresent(
+      value.completion.map(WireCompletion.init(value:)), forKey: .completion)
+  }
+}
+
+private struct WireCompletion: Codable {
+  let value: AgentHookReport.Completion
+
+  private enum CodingKeys: CodingKey {
+    case message
+  }
+
+  init(value: AgentHookReport.Completion) {
+    self.value = value
+  }
+
+  init(from decoder: any Decoder) throws {
+    let content = try decoder.container(keyedBy: CodingKeys.self)
+    value = AgentHookReport.Completion(message: content.value(.message, or: nil))
+  }
+
+  func encode(to encoder: any Encoder) throws {
+    var content = encoder.container(keyedBy: CodingKeys.self)
+    try content.encodeIfPresent(value.message, forKey: .message)
   }
 }

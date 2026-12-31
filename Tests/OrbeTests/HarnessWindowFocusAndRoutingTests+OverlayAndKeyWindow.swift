@@ -11,7 +11,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let (wc, _, _, _, _, _) = (env.wc, env.window, env.tab, env.body, env.stream, env.hub)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     try verifyTabRenameSelectionDoesNotAbortPendingAutoDockLanding(env: env)
@@ -25,7 +25,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let (wc, _, _, _, _, _) = (env.wc, env.window, env.tab, env.body, env.stream, env.hub)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let dock = try verifyApprovalPolicyDismissPreservesPendingAutoDockLanding(env: env)
@@ -40,7 +40,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let (wc, _, _, _, stream, _) = (env.wc, env.window, env.tab, env.body, env.stream, env.hub)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     var clock: TimeInterval = 8_000
     stream.inquiryDock.confirmGuard.monotonicNow = { clock }
@@ -243,14 +243,14 @@ extension HarnessWindowFocusAndRoutingTests {
     )
     pumpMain(
       until: {
-        wc.flushChrome()
+        wc.session.attention.refresh()
         return wc.attentionStore.rows.contains {
-          $0.tabId == harnessTab.id && $0.state == "waiting"
+          $0.source == .tab(harnessTab.id) && $0.state == "waiting"
         }
       },
       timeout: Support.timeout, "同一ハーネスタブの waiting Attention 行が立つ")
     let row = try XCTUnwrap(
-      wc.attentionStore.rows.first { $0.tabId == harnessTab.id && $0.state == "waiting" })
+      wc.attentionStore.rows.first { $0.source == .tab(harnessTab.id) && $0.state == "waiting" })
 
     XCTAssertTrue(window.firstResponder === minimalComposer)
     wc.showAttentionPalette()

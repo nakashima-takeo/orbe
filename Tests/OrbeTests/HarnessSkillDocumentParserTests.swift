@@ -25,18 +25,35 @@ final class HarnessSkillDocumentParserTests: OrbeTestCase {
       手順
       """
 
-    let outcome = parse(document, expected: "review")
+    let outcome = parse(document, folder: "review")
 
     XCTAssertEqual(outcome.diagnostics, [])
     XCTAssertEqual(outcome.description, "コードを確認する")
     XCTAssertEqual(outcome.body, "手順")
   }
 
+  func testSettingsOrbeDoesNotApplyAreNotedAndTheSkillStaysUsable() {
+    let body = "${CLAUDE_PLUGIN_DATA} と ${CLAUDE_PROJECT_DIR} を使う。"
+    let outcome = parse(
+      "---\ndescription: d\ndisable-model-invocation: true\n---\n\(body)", inPlugin: true)
+
+    XCTAssertEqual(outcome.body, body)
+    XCTAssertEqual(
+      outcome.diagnostics.map(\.code),
+      [
+        .unenforcedRestriction(["disable-model-invocation"]),
+        .unsupportedPlaceholder("${CLAUDE_PLUGIN_DATA}"),
+        .unsupportedPlaceholder("${CLAUDE_PROJECT_DIR}"),
+      ])
+    XCTAssertTrue(outcome.diagnostics.allSatisfy { $0.severity == .note })
+    XCTAssertEqual(
+      parse("---\ndescription: d\ndisable-model-invocation: false\n---\n").diagnostics, [])
+  }
+
   func testMalformedStructureIsRejectedEvenInsideIgnoredKeys() {
     assertRejected([
       "列 0 のタブ": ("name: s\ndescription: d\n\tlicense: x", .tabIndentation),
       "重複キー": ("name: s\ndescription: d\nlicense: a\nlicense: b", .duplicateKey("license")),
-      "name 直後のインデント行": ("name: s\n  extra\ndescription: d", .invalidIndentation),
       "無視するキーの値の Bidi 制御": (
         "name: s\ndescription: d\nmetadata:\n  x: a\u{202E}b", .forbiddenCharacter
       ),
@@ -45,15 +62,12 @@ final class HarnessSkillDocumentParserTests: OrbeTestCase {
     ])
   }
 
-  func testNameMustMatchDirectoryAndModelIsReservedOnlyOutsidePlugins() {
+  func testModelIsReservedOnlyOutsidePlugins() {
     XCTAssertEqual(
-      parse("---\nname: model\ndescription: d\n---\n", expected: "model").diagnostics.map(\.code),
+      parse("---\nname: model\ndescription: d\n---\n", folder: "model").diagnostics.map(\.code),
       [.reservedSkillName("model")])
     XCTAssertNotNil(
-      parse("---\nname: model\ndescription: d\n---\n", expected: "model", inPlugin: true).body)
-    XCTAssertEqual(
-      parse("---\nname: other\ndescription: d\n---\n", expected: "s").diagnostics.map(\.code),
-      [.skillNameMismatch(expected: "s", actual: "other")])
+      parse("---\nname: model\ndescription: d\n---\n", folder: "model", inPlugin: true).body)
   }
 
   func testDescriptionIsRequiredNonEmptyString() {
@@ -71,15 +85,21 @@ final class HarnessSkillDocumentParserTests: OrbeTestCase {
       "折り畳みブロック": ("description: >\n  一行目\n  続き\n\n  段落", "一行目 続き\n段落"),
       "リテラルブロック": ("description: |\n  一行目\n  二行目", "一行目\n二行目"),
       "行末コメント": ("description: 説明 # 注記", "説明"),
+      "引用符の無い値の中のコロン": ("description: 用途: 確認:", "用途: 確認:"),
+      "引用符の無い値の続きの行": (
+        "description: 一行目\n  license: 続き\n\n  段落 # 注記", "一行目 license: 続き\n段落"
+      ),
+      "二重引用符の続きの行": (#"description: "一行目\#n  \"続き\": x""#, #"一行目 "続き": x"#),
+      "単一引用符の続きの行": ("description:\n  'it''s\n  続き'", "it's 続き"),
     ]
     for (label, scalar) in cases {
-      let outcome = parse("---\nname: s\n\(scalar.line)\n---\n", expected: "s")
+      let outcome = parse("---\nname: s\n\(scalar.line)\n---\n")
       XCTAssertEqual(outcome.description, scalar.decoded, label)
     }
   }
 
   func testDocumentNeedsDashLinesAndAcceptsOnlyLFOrCRLF() {
-    let crlf = parse("---\r\nname: s\r\ndescription: d\r\n---\r\n本文\r\n", expected: "s")
+    let crlf = parse("---\r\nname: s\r\ndescription: d\r\n---\r\n本文\r\n")
     XCTAssertEqual(crlf.diagnostics, [])
     XCTAssertEqual(crlf.body, "本文")
     assertDocumentRejected([
@@ -95,7 +115,7 @@ final class HarnessSkillDocumentParserTests: OrbeTestCase {
     let padding = { (bytes: Int) in "pad: " + String(repeating: "a", count: bytes) }
     for (frontmatter, label) in [(keys(maxKeys - 2), "キー 64 件"), (padding(60_000), "60 KB")] {
       XCTAssertNotNil(
-        parse("---\nname: s\ndescription: d\n\(frontmatter)\n---\n", expected: "s").body, label)
+        parse("---\nname: s\ndescription: d\n\(frontmatter)\n---\n").body, label)
     }
     assertRejected([
       "キー 65 件": ("name: s\ndescription: d\n\(keys(maxKeys - 1))", .tooManyFrontmatterKeys),
@@ -115,7 +135,7 @@ final class HarnessSkillDocumentParserTests: OrbeTestCase {
     file: StaticString = #filePath, line: UInt = #line
   ) {
     for (label, rejected) in cases {
-      let outcome = parse(rejected.document, expected: "s")
+      let outcome = parse(rejected.document)
       XCTAssertNil(outcome.body, label, file: file, line: line)
       XCTAssertEqual(
         outcome.diagnostics.map(\.code), [rejected.code], label, file: file, line: line)
@@ -127,7 +147,7 @@ final class HarnessSkillDocumentParserTests: OrbeTestCase {
     file: StaticString = #filePath, line: UInt = #line
   ) {
     for (label, rejected) in cases {
-      let outcome = parse("---\n\(rejected.frontmatter)\n---\n", expected: "s")
+      let outcome = parse("---\n\(rejected.frontmatter)\n---\n")
       XCTAssertNil(outcome.body, label, file: file, line: line)
       XCTAssertEqual(
         outcome.diagnostics.map(\.code), [rejected.code], label, file: file, line: line)
@@ -135,9 +155,9 @@ final class HarnessSkillDocumentParserTests: OrbeTestCase {
   }
 
   private func parse(
-    _ document: String, expected: String, inPlugin: Bool = false
-  ) -> HarnessSkillDocumentParser.Outcome {
+    _ document: String, folder: String = "s", inPlugin: Bool = false
+  ) -> HarnessDefinitionDocument {
     HarnessSkillDocumentParser.parse(
-      data: Data(document.utf8), expectedLocalName: expected, isPluginScoped: inPlugin)
+      data: Data(document.utf8), fallbackLocalName: folder, isPluginScoped: inPlugin)
   }
 }

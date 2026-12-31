@@ -38,7 +38,13 @@ final class TabEventRecorder {
 
   init(_ wc: WindowController) {
     wire = ControlWire(target: nil)
-    ControlServer.shared.target = wc
+    ControlServer.shared.connect(wc)
+    seq = latestSeq()
+  }
+
+  init(_ session: SessionController) {
+    wire = ControlWire(target: nil)
+    ControlServer.shared.target = session
     seq = latestSeq()
   }
 

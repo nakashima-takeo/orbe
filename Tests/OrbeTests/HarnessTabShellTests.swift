@@ -8,29 +8,10 @@ import XCTest
 final class HarnessTabShellTests: OrbeTestCase {
   typealias Support = HarnessEngineTestSupport
 
-  var wire: ControlWire?
-
   override func setUpWithError() throws {
     try super.setUpWithError()
     AppStatePersistence.save(
       AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
-  }
-
-  override func tearDown() {
-    wire?.teardown()
-    wire = nil
-    super.tearDown()
-  }
-
-  private func armEvent(id: Int, kind: String, tabId: Int) -> ControlWire {
-    let w = wire ?? ControlWire(target: nil)
-    wire = w
-    w.send([
-      "jsonrpc": "2.0", "id": id, "method": "wait_for_event",
-      "params": ["kinds": [kind], "tabId": tabId],
-    ])
-    w.barrier()
-    return w
   }
 
   func testHarnessTabTitlePrecedenceAndClosureTitleExcludeCwdFallback() {
@@ -39,19 +20,18 @@ final class HarnessTabShellTests: OrbeTestCase {
     let body = tab.harnessBody!
 
     XCTAssertNil(tab.agentState)
-    XCTAssertEqual(tab.reportedTitle, "")
     XCTAssertEqual(tab.displayTitle(workspaceRoot: "/repo"), "r/feature")
     XCTAssertNil(body.closureTitle(explicitTitle: tab.explicitTitle), "未取得時は cwd 派生名を返さない")
 
     body.syncConversationTitle(cwd)
-    XCTAssertEqual(tab.reportedTitle, cwd)
     XCTAssertEqual(
       tab.displayTitle(workspaceRoot: "/repo"), cwd, "ハーネスは cwd 同値でも conversationTitle を採用")
     XCTAssertEqual(body.closureTitle(explicitTitle: tab.explicitTitle), cwd)
 
     tab.explicitTitle = "固定名"
     XCTAssertEqual(tab.displayTitle(workspaceRoot: "/repo"), "固定名")
-    XCTAssertEqual(tab.reportedTitle, cwd, "reportedTitle に explicitTitle は混ぜない")
+    XCTAssertEqual(
+      tab.derivedTitle(workspaceRoot: "/repo"), cwd, "derivedTitle に explicitTitle は混ぜない")
     XCTAssertEqual(body.closureTitle(explicitTitle: tab.explicitTitle), "固定名")
 
     tab.explicitTitle = ""
@@ -70,7 +50,7 @@ final class HarnessTabShellTests: OrbeTestCase {
     XCTAssertNil(tab.agentState)
   }
 
-  func testHarnessTabBodyTitleEventsHubGuardsAndFatalTransition() throws {
+  func testHarnessTabBodyTitleChangesHubGuardsAndFatalTransition() throws {
     let convId = UUID()
     let otherId = UUID()
     let registry = HarnessHubRegistry()
@@ -84,26 +64,24 @@ final class HarnessTabShellTests: OrbeTestCase {
     }
 
     let tab = WorkspaceTab.aloneHarness(cwd: "/repo", conversationId: convId, binding: .fresh())
-      .emitsToControlAPI()
-    let tabId = tab.id
     let body = tab.harnessBody!
 
-    let w = armEvent(id: 1, kind: "title", tabId: tabId)
+    var titleChanges = 0
+    tab.onEvent = { event in
+      if case .titleChanged = event { titleChanges += 1 }
+    }
     body.syncConversationTitle("")
-    w.barrier()
+    XCTAssertEqual(titleChanges, 0, "空のタイトルは未取得と同じ")
 
     body.attachHub(otherHub)
     if case .live = body.binding { XCTFail("別 conversationId の hub は結合しない") }
 
     body.attachHub(hub)
     hub.updateTitle("設計会議")
-    let ev = try XCTUnwrap(
-      (w.nextResponse()?["result"] as? [String: Any])?["event"] as? [String: Any])
-    XCTAssertEqual(ev["value"] as? String, "設計会議")
-
-    _ = armEvent(id: 2, kind: "title", tabId: tabId)
+    XCTAssertEqual(tab.displayTitle(workspaceRoot: "/repo"), "設計会議")
+    XCTAssertEqual(titleChanges, 1)
     body.syncConversationTitle("設計会議")
-    w.barrier()
+    XCTAssertEqual(titleChanges, 1, "同値では通知しない")
 
     hub.submitHuman("!crash 2")
     pumpMain(

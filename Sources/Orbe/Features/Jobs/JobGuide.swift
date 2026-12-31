@@ -19,9 +19,9 @@ enum JobGuide {
   private static let procedure = Section(
     "進め方",
     #"""
-    workspaceId は list_workspaces の id。自分のいる workspace は、Orbe のタブの中なら環境変数 ORBE_TAB \#
-    の番号を list_tabs の tabId と照らして調べ、ジョブのステップの中なら環境変数 ORBE_JOB_WORKSPACE \#
-    の値を使う。Orbe のハーネスの会話では、システムプロンプトに書いてある。
+    workspaceId は接続先の list_workspaces の id。非空の ORBE_SOCK が接続先を指す場合は、\#
+    タブの ORBE_TAB を list_tabs の tabId と照合し、ジョブのステップでは ORBE_JOB_WORKSPACE の値を使う。\#
+    Orbe のハーネスの会話では、システムプロンプトに記載されている。
     環境変数 CLAUDE_JOB_DIR がある会話（claude の背景のセッション）では、ORBE_TAB が別のタブを指すことがある。\#
     ORBE_TAB は使わず、list_workspaces の rootPath と作業フォルダから選び、決まらなければ利用者に聞く。
     作る: job_dry_run で issues が空になるまで直し、warnings（注意）・plans の日時・steps の打ち切り時間を \#
@@ -141,11 +141,12 @@ enum JobGuide {
     要る値は env に書くか、shell の中で読み込む。
     トークンなどの秘密の値は、定義に書かない（job_get と orb job export でそのまま読める）。
     標準入力は空。
-    コマンドの中の orb は、このジョブを動かしている Orbe につながる。
-    orb で --workspace を省いて、このジョブの workspace が対象になるのは、ジョブの ID を渡す orb job \#
-    のコマンドと、orb job emit・export だけ。
-    orb tab new と orb agent spawn は、利用者が表示している workspace に開くので、shell の中で \#
-    --workspace "$ORBE_JOB_WORKSPACE" を付ける。
+    orb の既定の接続先は、このジョブを実行する Orbe。
+    ジョブの ID を指定する orb job の操作と orb job emit・export では、非空の ORBE_SOCK が接続先を指す場合に限り、\#
+    --workspace を省略してこのジョブの workspace を対象にできる。
+    orb tab new と orb agent spawn でこのジョブの workspace にタブを開くには、shell で \#
+    --workspace "$ORBE_JOB_WORKSPACE" を指定する。
+    別の Orbe に接続する場合は、接続先の orb ws list で ID を確認し、--workspace <id> を指定する。
     コマンドが終わると、& で背景に残した子プロセスも終わる。サーバーを使う処理は、同じ shell の中に書く。
     標準出力（末尾 \#(StepOutput.limit / 1024) KB）が output になる。
     環境変数 ORBE_JOB_OUTPUT のパスのファイルへ JSON を書くと json になる。書かなければ、標準出力の全体が \#

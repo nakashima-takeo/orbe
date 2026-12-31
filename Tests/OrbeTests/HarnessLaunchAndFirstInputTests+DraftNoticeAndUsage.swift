@@ -57,7 +57,7 @@ extension HarnessLaunchAndFirstInputTests {
     let wc = try makeAllInstalledDraftWindowController()
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     var uptime: TimeInterval = 1_000
     wc.harnessRuntime.usageStore.monotonicNow = { uptime }

@@ -130,7 +130,8 @@ extension HarnessHub {
       throw HarnessHubError.toolRejected(message: reason, reason: .skillUnavailable)
     case .available(let skill):
       session.appendCommitted(.skillAccepted(skill: skill.name, args: input.args))
-      return HarnessMessages.skillToolResult(skill: skill, args: input.args)
+      return HarnessMessages.skillToolResult(
+        skill: skill, args: input.args, mcpNames: session.mcpConnectionNames)
     }
   }
 

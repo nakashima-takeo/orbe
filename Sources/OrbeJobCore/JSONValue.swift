@@ -71,42 +71,16 @@ extension JSONValue {
 
   public init(json: Data, outerNest: Int = 0) throws(JSONReadError) {
     guard !json.contains(0) else { throw .malformed }
-    let structure = Self.outsideStrings(json)
-    var nest = 0
-    for byte in structure {
-      switch byte {
-      case UInt8(ascii: "["), UInt8(ascii: "{"): nest += 1
-      case UInt8(ascii: "]"), UInt8(ascii: "}"): nest -= 1
-      default: break
-      }
-      guard nest <= Self.longestNest + outerNest else { throw .nestedTooDeep }
-    }
+    guard JSONNesting.isWithin(Self.longestNest + outerNest, json) else { throw .nestedTooDeep }
     do { self = try JSONDecoder().decode(DecodedValue.self, from: json).value } catch {
-      throw error is UnreadableNumber && Self.hasOnlyWellFormedNumbers(structure)
+      throw error is UnreadableNumber && Self.hasOnlyWellFormedNumbers(json)
         ? .numberOutOfRange : .malformed
     }
   }
 
-  private static func outsideStrings(_ json: Data) -> [UInt8] {
-    var rest: [UInt8] = []
-    var isInString = false
-    var isEscaped = false
-    for byte in json {
-      if isEscaped {
-        isEscaped = false
-      } else if byte == UInt8(ascii: "\"") {
-        isInString.toggle()
-      } else if isInString {
-        isEscaped = byte == UInt8(ascii: "\\")
-      } else {
-        rest.append(byte)
-      }
-    }
-    return rest
-  }
-
-  private static func hasOnlyWellFormedNumbers(_ structure: [UInt8]) -> Bool {
+  private static func hasOnlyWellFormedNumbers(_ json: Data) -> Bool {
     let form = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?/
+    let structure = JSONNesting.BytesOutsideStrings(json: json)
     guard let text = String(bytes: structure, encoding: .utf8) else { return false }
     return text.matches(of: /[-0-9][-+.0-9eE]*/).allSatisfy {
       $0.output.wholeMatch(of: form) != nil

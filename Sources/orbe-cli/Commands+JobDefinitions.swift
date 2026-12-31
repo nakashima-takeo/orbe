@@ -16,11 +16,12 @@ let jobDefinitionUsageLines = [
 
 let jobDefinitionUsageNotes = """
   Without --workspace, export, emit and the commands that take <job> use the
-  workspace of the current tab (ORBE_TAB), then the workspace of the job that
-  runs the command (ORBE_JOB_WORKSPACE). list, and plans and runs without <job>,
-  cover every workspace instead. set, dry-run and import always require
-  --workspace <id>, and refuse current: it is the active workspace, not the
-  calling one.
+  workspace of the current tab (ORBE_TAB), then the workspace of the calling
+  job (ORBE_JOB_WORKSPACE). Both defaults require ORBE_SOCK to point to the
+  target instance.
+  Without a job or workspace, list, plans and runs cover every workspace.
+  set, dry-run and import require --workspace <id>. They reject current
+  because the active workspace can differ from the calling workspace.
   list marks a job whose workspace no longer exists as missing-workspace, a job
   whose stored definition cannot be read as unreadable, and a job with a trigger
   that was stopped after starting it too often as stopped-trigger. enable starts

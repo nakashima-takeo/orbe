@@ -1,6 +1,5 @@
 import Foundation
 import OrbeSessionLog
-import OrbeTerminalCore
 import OrbeTerminalWire
 
 final class TerminalTabBody {
@@ -16,6 +15,8 @@ final class TerminalTabBody {
   private(set) var title = ""
   private var reportedCwd: String?
   var cwd: String { reportedCwd ?? launch.cwd }
+
+  private(set) var sessionTitle: String?
 
   private(set) var agentSlot: AgentSlot = .none {
     didSet {
@@ -57,13 +58,11 @@ final class TerminalTabBody {
   private func endAgent() {
     let hadState = agentState != nil
     recordDetached(origin: .process)
+    clearSessionTitle()
     agentSlot = .none
     // 起動の呼び出しの中で失敗したときも、呼び出した側が待ち始めた後に届ける。
     if !hadState { DispatchQueue.main.async { [weak self] in self?.emitAgentState() } }
   }
-
-  func paste(_ text: String) { terminal.paste(text) }
-  func press(_ key: TerminalKeyPress) { terminal.press(key) }
 
   func renumber(_ id: Int, with replacement: any TabTerminal) -> any TabTerminal {
     tabId = id
@@ -93,6 +92,7 @@ final class TerminalTabBody {
       agentSlot = .none
     }
     if !hadState { emitAgentState() }
+    onEvent?(.titleChanged)
     return ended
   }
 
@@ -105,10 +105,12 @@ final class TerminalTabBody {
     case .title(let reported):
       guard reported != title else { return }
       title = reported
-      onEvent?(.title(title))
+      onEvent?(.titleChanged)
     case .pwd(let reported):
       // 空は「分からない」を表す。
       guard !reported.isEmpty, reported != reportedCwd else { return }
+      // 端末ホストは、プログラムがタイトルを付けるまで、作業フォルダーのパスをタイトルとして知らせる。
+      if title == cwd { title = "" }
       reportedCwd = reported
       onEvent?(.pwd(reported))
     case .agentReports(let reports):
@@ -135,6 +137,7 @@ final class TerminalTabBody {
           onEvent?(
             .identity(.closed(identity, origin: .unresolved, reason: nil), at: Date()))
         }
+        clearSessionTitle()
       }
     }
     OrbeRuntimeEnv.inject(into: &launch.env, tabId: tabId)
@@ -143,9 +146,11 @@ final class TerminalTabBody {
 
   func reconnect(to running: RunningTerminal, agent: AgentSlot) {
     mayHaveShell = true
+    if agentSlot.identity != agent.identity { sessionTitle = nil }
+    title = running.title ?? ""
     agentSlot = agent
-    receive(.title(running.title ?? ""))
     receive(.pwd(running.workingDirectory))
+    onEvent?(.titleChanged)
     terminal.reconnect(to: running)
   }
 
@@ -153,25 +158,56 @@ final class TerminalTabBody {
   func applyReports(_ reports: [TerminalReport], receivedAt: Date = Date()) {
     var slot = agentSlot
     var hasChangedState = false
-    var transitions: [(WorkspaceTab.IdentityTransition, at: Date)] = []
+    var hasHook = false
+    var changes: [AgentSlotChange] = []
     for report in reports {
-      let before = slot.identity
+      let before = slot
       guard let applied = slot.apply(report, receivedAt: receivedAt) else { continue }
       if applied.hasChangedState { hasChangedState = true }
-      let after = slot.identity
-      guard before != after else { continue }
-      if let before {
-        transitions.append(
-          (.closed(before, origin: .agent, reason: applied.reason), applied.date))
+      if case .hook = report { hasHook = true }
+      if before.identity != slot.identity {
+        changes.append(AgentSlotChange(before: before, after: slot, applied: applied))
       }
-      if let after { transitions.append((.opened(after), applied.date)) }
     }
     // agentSlot を変えると、端末ホストに預ける。その後に落ちると、もう一度届いた報告では同一性が変わらず、記録が欠ける。
-    for (transition, date) in transitions { onEvent?(.identity(transition, at: date)) }
+    for change in changes { record(change) }
     agentSlot = slot
+    if hasHook { onEvent?(.hookReported) }
     if hasChangedState, agentState == "waiting" || agentState == "done" {
       onEvent?(.needsAttention)
     }
+  }
+
+  private func record(_ change: AgentSlotChange) {
+    let (before, after, applied) = (change.before, change.after, change.applied)
+    if let closed = before.identity {
+      onEvent?(
+        .identity(
+          .closed(closed, origin: .agent, reason: applied.reason), at: applied.date))
+    }
+    clearSessionTitle()
+    if let opened = after.identity {
+      onEvent?(.identity(.opened(opened), at: applied.date))
+    }
+  }
+
+  func applySessionTitle(_ lookup: SessionTitleLookup, for identity: SessionEvent.Agent) {
+    guard agentSlot.identity == identity else { return }
+    let next: String?
+    switch lookup {
+    case .found(let title): next = TextSanitizer.sanitizeOptionalTitle(title)
+    case .absent: next = nil
+    case .unavailable: return
+    }
+    guard sessionTitle != next else { return }
+    sessionTitle = next
+    onEvent?(.titleChanged)
+  }
+
+  private func clearSessionTitle() {
+    guard sessionTitle != nil else { return }
+    sessionTitle = nil
+    onEvent?(.titleChanged)
   }
 
   func recordDetached(origin: TabCloseOrigin) {
@@ -205,4 +241,10 @@ final class TerminalTabBody {
       explicitTitle: explicitTitle,
       id: tabId)
   }
+}
+
+private struct AgentSlotChange {
+  let before: AgentSlot
+  let after: AgentSlot
+  let applied: AgentSlot.Applied
 }

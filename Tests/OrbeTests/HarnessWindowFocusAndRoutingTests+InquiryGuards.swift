@@ -14,7 +14,7 @@ extension HarnessWindowFocusAndRoutingTests {
     )
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     _ = try awaitMountedComposer(stream: stream, window: window)
     let axView = AccessibleSelectionViewFake(frame: NSRect(x: 0, y: 0, width: 120, height: 40))
@@ -77,7 +77,7 @@ extension HarnessWindowFocusAndRoutingTests {
     )
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     var clock: TimeInterval = 7_000
     stream.inquiryDock.confirmGuard.monotonicNow = { clock }
@@ -95,7 +95,7 @@ extension HarnessWindowFocusAndRoutingTests {
     )
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let askLine = try Support.toolLine(
       "AskUserQuestion",
@@ -145,7 +145,7 @@ extension HarnessWindowFocusAndRoutingTests {
     )
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let composer = try awaitMountedComposer(stream: stream, window: window)
     let axView = AccessibleSelectionViewFake(frame: NSRect(x: 0, y: 0, width: 120, height: 40))
@@ -180,7 +180,7 @@ extension HarnessWindowFocusAndRoutingTests {
     )
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     _ = try awaitMountedComposer(stream: stream, window: window)
 

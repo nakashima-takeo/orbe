@@ -4,11 +4,6 @@ import Observation
 @MainActor
 @Observable
 final class HarnessUsageStore {
-  enum Route {
-    case live(HarnessACPConnection)
-    case standalone(customAdapterCommand: String?)
-  }
-
   struct RunningRefresh {
     let serial: UInt64
     let task: Task<Void, Never>
@@ -183,26 +178,24 @@ final class HarnessUsageStore {
       if isManual { onPolicyChange?(kind, true) }
       return nil
     }
-    let route: Route
-    if let connection {
-      route = .live(connection)
-    } else {
+    if connection == nil {
       if case .liveOnly = policy { return nil }
       if kind == .claude {
         settleDisconnectedClaude(isManual: isManual)
         return nil
       }
-      route = .standalone(
-        customAdapterCommand: customAdapterCommand ?? customAdapterCommandProvider(kind))
       beginProbe(kind)
     }
+    let command = customAdapterCommand ?? customAdapterCommandProvider(kind)
     beginRefreshing(kind, isManual: isManual)
     schedule.recordAttempt(kind, at: monotonicNow())
     nextSerial &+= 1
     let serial = nextSerial
     let task = Task { @MainActor [weak self] in
       guard let self else { return }
-      await self.run(route: route, kind: kind, policy: policy, serial: serial)
+      await self.run(
+        kind: kind, policy: policy, serial: serial, connection: connection,
+        customAdapterCommand: command)
     }
     currentRefresh[kind] = RunningRefresh(serial: serial, task: task, isManual: isManual)
     inFlight[serial] = task

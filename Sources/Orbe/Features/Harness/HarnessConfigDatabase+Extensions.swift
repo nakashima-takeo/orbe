@@ -100,6 +100,7 @@ extension HarnessConfigDatabase {
       }
       state.plugins.workspaceOverrides[workspaceId, default: [:]][pluginName] = enabled == 1
     }
+    state.registeredPlugins = try loadAndVerifyRegisteredPlugins()
     return state
   }
 }

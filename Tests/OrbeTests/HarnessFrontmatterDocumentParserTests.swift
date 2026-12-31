@@ -28,6 +28,7 @@ final class HarnessFrontmatterDocumentParserTests: OrbeTestCase {
         "コメントと空行の後の配列": " # 注記\n\n  - a",
       ])
     try assertValue(.null, ["値なし": ""])
+    try assertValue(.string("一行目 二行目"), ["字下げした複数行の平文スカラー": "\n  一行目\n  二行目"])
   }
 
   func testMalformedCollectionsReportTheOffendingLine() {
@@ -40,7 +41,6 @@ final class HarnessFrontmatterDocumentParserTests: OrbeTestCase {
           "括弧の不一致": (" [a,\n  b}", (.invalidSyntax, 4)),
           "余分な閉じ括弧": (" [a]]", (.invalidSyntax, 3)),
           "閉じ括弧の後ろの文字": (" [\n  a\n] b", (.invalidSyntax, 5)),
-          "字下げした複数行の平文スカラー": ("\n  一行目\n  二行目", (.invalidIndentation, 4)),
         ]
     for (label, rejected) in cases {
       XCTAssertThrowsError(try parse("previous: s\nvalue:\(rejected.value)"), label) { error in

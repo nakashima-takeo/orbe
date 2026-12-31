@@ -110,7 +110,9 @@ import SwiftUI
     source = new
     let rules = new.repository?.rules
     if rules != old.repository?.rules {
-      provisionalName = rules.map { WorktreeProvisionalBranchName.make(at: openedAt, rules: $0) }
+      provisionalName = rules.flatMap {
+        WorktreeProvisionalBranchName.make(at: openedAt, rules: $0)
+      }
     }
     if new.repository?.baseFacts != old.repository?.baseFacts { reconcileBase() }
     refreshVisible()
@@ -141,6 +143,16 @@ import SwiftUI
   var isItemRowAwaitingCreateRow: Bool {
     selectionFollowsInput && isCreateRowUndecided && selectedItem?.gitHubItem != nil
       && (category == .all || category == .branches)
+  }
+
+  func footerError(_ l10n: LocalizationStore) -> String? {
+    guard mode == .list else { return nil }
+    if activePane == .list, case .unavailable(let reason)? = selectedItemPlan,
+      case .worktreePathOccupied = reason
+    {
+      return reason.text(l10n, short: false)
+    }
+    return errorMessage
   }
 
   private func updateSelectedItemPlan() {

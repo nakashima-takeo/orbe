@@ -58,9 +58,7 @@ struct PaletteCard: View {
               .frame(maxHeight: listMaxHeight)
               .fixedSize(horizontal: false, vertical: true)
               .scrollIndicators(.automatic)
-              .onChange(of: model.selected) { proxy.scrollTo(model.selected) }
-              .onChange(of: listMaxHeight) { proxy.scrollTo(model.selected) }
-              .onAppear { proxy.scrollTo(model.selected) }
+              .modifier(rowScroll(proxy, maxHeight: listMaxHeight))
               .padding(Self.listPadding)
           }
         }
@@ -276,6 +274,7 @@ struct PaletteCard: View {
         title: row.label, selected: selected, showsChevron: row.chevron,
         kind: rowKind(row, isFirst: i == 0),
         inherited: row.inherited, leading: row.leading, detail: row.detail,
+        detailIsFailure: row.failure,
         trailing: model.rowAccessory.flatMap { $0.row == i ? $0.view : nil },
         action: tap, onHoverEnter: hoverEnter)
     }
@@ -283,8 +282,8 @@ struct PaletteCard: View {
 
   private func rowKind(_ row: PaletteModel.RowItem, isFirst: Bool) -> PaletteRow.Kind {
     if row.sectionHeader { return .sectionHeader(isFirst: isFirst) }
-    if row.createStyle { return .createAction }
     if !row.enabled { return row.failure ? .failure : .info }
+    if row.createStyle { return .createAction }
     return row.dimmed ? .dormant : .normal
   }
 }

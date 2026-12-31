@@ -35,7 +35,7 @@ extension HarnessHookRunner {
         return Launch(
           conversationId: conversationId, event: event, executable: executable,
           arguments: hook.args, environment: environment, directory: hook.pluginRootPath,
-          stdin: input)
+          stdin: input, pluginPackages: source.pluginPackages)
       }
     }
   }

@@ -52,7 +52,9 @@ final class HarnessExtensionPresentationTests: OrbeTestCase {
         env: []),
       validity: .valid,
       diagnostics: [])
-    let item = builder.mcpServer(server, isConflicted: false)
+    let item = builder.mcpServer(
+      HarnessExtensionMCPServerEntry(
+        server: server, isActive: true, overrideStatus: .none, connectedName: "srv"))
     XCTAssertEqual(
       item.target?.text,
       "\"/opt/my tool/bin\" \"\" \"a\\\"\u{0301}b\" \"end \\\\\"",

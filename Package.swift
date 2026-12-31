@@ -47,6 +47,7 @@ let package = Package(
     ),
     .target(
       name: "OrbeControlClient",
+      dependencies: ["OrbePaths"],
       swiftSettings: [.swiftLanguageMode(.v6)]
     ),
     .target(
@@ -143,6 +144,7 @@ let package = Package(
         .linkedFramework("CoreVideo"),
         .linkedFramework("Carbon"),
         .linkedFramework("JavaScriptCore"),
+        .linkedFramework("ServiceManagement"),
         .linkedLibrary("iconv"),
         .linkedLibrary("stdc++"),
         .linkedLibrary("z"),
@@ -259,7 +261,7 @@ let package = Package(
       dependencies: [
         "Orbe", "OrbeEditorCore", "OrbeEditorEngine", "OrbeTerminalCore", "OrbeTerminalHost",
         "OrbeTerminalWire", "OrbeTestSupport", "orbe-fake-acp", "GhosttyVt",
-        "DesignTokensCatalogCore",
+        "DesignTokensCatalogCore", "OrbeControlClient",
       ],
       resources: [.copy("Fixtures")],
       swiftSettings: [.swiftLanguageMode(.v5)],

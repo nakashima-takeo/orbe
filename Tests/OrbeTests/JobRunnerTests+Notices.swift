@@ -27,7 +27,7 @@ extension JobRunnerTests {
       let id = try start("parent")
       let hub = try conversation()
       awaitStatus(.waitingInput, id)
-      XCTAssertEqual(runner.waitNotices.first?.name, failed.isEmpty ? nil : "parent", notify)
+      XCTAssertEqual(runner.conversationWaits.map(\.name), ["parent"], notify)
       try allow(hub)
       XCTAssertEqual(try ended(id).status, .failed)
       XCTAssertEqual(noticed.take(), failed, notify)
@@ -62,20 +62,20 @@ extension JobRunnerTests {
     try unblockSaving()
     try pass(10, "保存のやり直し")
     pumpMain(until: { noticed.notices.count == 1 }, "1 回目を知らせない")
-    let first = try XCTUnwrap(runner.waitNotices.first?.wait)
+    let first = try XCTUnwrap(runner.conversationWaits.first)
 
     try allow(hub)
 
     pumpMain(until: { noticed.notices.count == 2 }, "2 回目を知らせない")
     XCTAssertEqual(endedWaits, [first])
-    let second = try XCTUnwrap(runner.waitNotices.first?.wait)
+    let second = try XCTUnwrap(runner.conversationWaits.first)
     XCTAssertNotEqual(second, first)
 
     try blockSaving()
     try allow(hub)
     pumpMain(until: { runner.conversations.isEmpty }, timeout: 20, "会話が終わらない")
     XCTAssertEqual(endedWaits, [first, second])
-    XCTAssertNil(runner.waitNotices.first)
+    XCTAssertNil(runner.conversationWaits.first)
     XCTAssertEqual(noticed.take(), ["確認待ち job", "確認待ち job"], "保存できていない結果を知らせた")
     try unblockSaving()
     try pass(10, "保存のやり直し")
@@ -123,7 +123,9 @@ extension JobRunnerTests {
     }
     let id = try start("job")
     pumpMain(
-      until: { runner.waitNotices.first != nil && runner.runs[id]?.statuses["failed"] == .failed },
+      until: {
+        runner.conversationWaits.first != nil && runner.runs[id]?.statuses["failed"] == .failed
+      },
       timeout: 20, "前提: 確認待ちと失敗がそろう")
 
     XCTAssertEqual(try steps(), ["waiting", "failed", "done"])
@@ -146,21 +148,21 @@ extension JobRunnerTests {
         Self.agent("longest", "!permission deploy"),
       ])
     let id = try start("job")
-    pumpMain(until: { runner.waitNotices.count == 2 }, timeout: 20, "前提: 確認待ちがそろう")
+    pumpMain(until: { runner.conversationWaits.count == 2 }, timeout: 20, "前提: 確認待ちがそろう")
     let again = try XCTUnwrap(runner.conversations.first)
     XCTAssertEqual(again.address.step, "again", "前提: 先に受け付けている")
     let first = again.wait
 
     try allow(XCTUnwrap(again.hub))
     pumpMain(
-      until: { again.wait != nil && again.wait != first && runner.waitNotices.count == 2 },
+      until: { again.wait != nil && again.wait != first && runner.conversationWaits.count == 2 },
       timeout: 20, "前提: もう一度確認待ちになる")
 
     XCTAssertEqual(
       try runner.conversationsToOpen(of: id).map(\.step.step), ["longest", "again"])
     XCTAssertEqual(
-      runner.waitNotices.map(\.wait),
-      ["longest", "again"].map { step in
+      runner.conversationWaits,
+      ["longest", "again"].compactMap { step in
         runner.conversations.first { $0.address.step == step }?.wait
       })
   }
@@ -199,7 +201,7 @@ extension JobRunnerTests {
 
   func recordNotices() -> NoticeRecord {
     let record = NoticeRecord()
-    runner.onNotice = { notice in
+    let add = { (notice: JobNotice) in
       let event =
         switch notice.event {
         case .waitingInput: "確認待ち"
@@ -211,6 +213,8 @@ extension JobRunnerTests {
         }
       record.notices.append("\(event) \(notice.name)")
     }
+    runner.onNotice = add
+    runner.onWaitBegan = { JobNotice($0).map(add) }
     return record
   }
 }

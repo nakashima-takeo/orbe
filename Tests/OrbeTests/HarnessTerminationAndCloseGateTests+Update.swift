@@ -20,7 +20,9 @@ extension HarnessTerminationAndCloseGateTests {
     let wc = try restoreWorkspaces(
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],
       terminals: terminals)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
+    let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
+    window.isScreenOpen = false
     let delegate = AppDelegate.failingOnConfirmation()
     delegate.windowController = wc
     delegate.terminateApp = { [unowned delegate] in
@@ -35,6 +37,7 @@ extension HarnessTerminationAndCloseGateTests {
     pumpMain(until: { !replies.isEmpty }, "終了が確定する")
     XCTAssertEqual(ends, ["leave"])
     XCTAssertEqual(decisions, [true])
+    XCTAssertFalse(window.isOpen, "確認が無いのに、閉じた画面を開いている")
   }
 
   func testABackgroundQuitSkipsEveryConfirmationAndEndsTheTerminalsAndHubs() throws {
@@ -52,7 +55,7 @@ extension HarnessTerminationAndCloseGateTests {
         ], terminals: terminals)
       defer {
         Support.shutdownAll(wc.harnessHubRegistry)
-        wc.finalizeHarnessForTermination()
+        wc.session.finalizeHarnessForTermination()
       }
       let tab = wc.current.tabs[0]
       edit(try wc.faces(of: tab.group).editor.open(repo.url("a.txt"), as: .pinned))
@@ -83,7 +86,7 @@ extension HarnessTerminationAndCloseGateTests {
     let wc = try restoreWorkspaces(
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],
       terminals: terminals)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let delegate = AppDelegate.failingOnConfirmation()
     delegate.windowController = wc
     delegate.terminateApp = {}
@@ -93,8 +96,11 @@ extension HarnessTerminationAndCloseGateTests {
     delegate.quitForUpdate { decisions.append($0) }
     pumpMain(until: { !decisions.isEmpty }, "終了が始まらなければ、断る")
     XCTAssertEqual(decisions, [false])
+    let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
+    window.isScreenOpen = false
     var asked: [[HarnessCloseGate.BusyKind]] = []
     delegate.confirmBusy = { kinds, _ in
+      XCTAssertTrue(window.isOpen, "画面を閉じたまま確認を出している")
       asked.append(kinds)
       return true
     }
@@ -127,7 +133,7 @@ extension HarnessTerminationAndCloseGateTests {
     let wc = try restoreWorkspaces(
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],
       terminals: TabTerminalsFake())
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let delegate = AppDelegate.failingOnConfirmation()
     delegate.windowController = wc
     delegate.terminateApp = { [unowned delegate] in
@@ -158,9 +164,9 @@ extension HarnessTerminationAndCloseGateTests {
     let wc = try restoreWorkspaces(
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],
       terminals: terminals)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     var hasBegun = false
-    wc.whenListed { hasBegun = true }
+    wc.session.whenListed { hasBegun = true }
     terminals.start()
     pumpMain(until: { host.requests.contains(.listTerminals) }, "一覧を求める")
     let running = RunningTerminal(
@@ -194,7 +200,7 @@ extension HarnessTerminationAndCloseGateTests {
       ], terminals: terminals)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let tab = wc.current.tabs[0]
     edit(try wc.faces(of: tab.group).editor.open(repo.url("a.txt"), as: .pinned))
@@ -209,8 +215,11 @@ extension HarnessTerminationAndCloseGateTests {
       delegate.quitForUpdate { decisions.append("\(name): \($0)") }
     }
     var unsavedAnswers = [false, true]
+    let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
+    window.isScreenOpen = false
     var asked: [String] = []
     delegate.confirmUnsaved = { _, _ in
+      XCTAssertTrue(window.isOpen, "画面を閉じたまま確認を出している")
       asked.append("unsaved")
       request("確認中")
       return unsavedAnswers.removeFirst()

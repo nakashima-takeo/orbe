@@ -48,7 +48,7 @@ enum HelpCatalog {
         Row(
           key: "⌘⇧E", label: .helpShortcutOpenEditor, action: .openEditor,
           combo: ["cmd", "shift", "e"]),
-        Row(key: "⌘Q", label: .helpShortcutQuit, action: nil, combo: ["cmd", "q"]),
+        Row(key: "⌘Q", label: .helpShortcutCloseWindow, action: nil, combo: ["cmd", "q"]),
       ]),
     Group(
       title: .helpCatWorkspaceTabs,

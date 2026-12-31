@@ -48,7 +48,11 @@ extension HarnessDelivery {
     }
   }
 
-  func promptText(using commands: [HarnessCLICommand]) -> String {
-    cliCommandInput?.prompt(using: commands) ?? text
+  func promptText(
+    using commands: [HarnessCLICommand], mcpNames: HarnessMCPConnectionNames
+  ) -> String {
+    HarnessMessages.explainingMCPServers(
+      of: plugin, connectedAs: mcpNames,
+      before: cliCommandInput?.prompt(using: commands) ?? text)
   }
 }

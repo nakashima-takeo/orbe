@@ -13,7 +13,7 @@ extension HarnessWindowFocusAndRoutingTests {
     )
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let otherView = makeUnregisteredOtherView(in: env.host)
     defer { otherView.removeFromSuperview() }

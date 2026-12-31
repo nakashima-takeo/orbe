@@ -74,7 +74,7 @@ final class HarnessRepoTrustSubpaletteController: SettingsSubpaletteController {
 
   private func handleExternalChange(_ kind: HarnessConfigChangeKind) {
     switch kind {
-    case .databaseFault, .trust, .pluginEnablement:
+    case .databaseFault, .trust, .pluginEnablement, .pluginRegistration:
       errorMessage = nil
       (config, catalog) = summary.loadNow()
       host.requestRebuild(refocus: false)
