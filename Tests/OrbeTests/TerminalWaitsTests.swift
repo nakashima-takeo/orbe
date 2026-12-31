@@ -28,6 +28,16 @@ final class TerminalWaitsTests: OrbeTestCase {
     XCTAssertFalse(waits.isSettled(2))
   }
 
+  func testASettledWaitStaysSettledUntilItEnds() {
+    waits.update(1, since: Date() - 3)
+    waits.update(1, since: Date())
+    XCTAssertTrue(waits.isSettled(1), "同じ待ちの報告がもう一度届いても、数え直さない")
+    XCTAssertEqual(clock.scheduled, [])
+    waits.update(1, since: nil)
+    waits.update(1, since: Date())
+    XCTAssertFalse(waits.isSettled(1), "次の待ちは、数え直す")
+  }
+
   func testAWaitThatEndsOrStartsAgainIsCountedFromItsNewStart() {
     waits.update(1, since: Date())
     waits.update(1, since: nil)

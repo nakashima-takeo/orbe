@@ -21,6 +21,8 @@ final class TerminalWaits {
   // since は、対応する確認の無い待ちが始まった時刻。
   func update(_ tabId: Int, since: Date?) {
     guard waits[tabId]?.since != since else { return }
+    // 出ている待ちの間に、待ちの報告がもう一度届くことがある。
+    if since != nil, isSettled(tabId) { return }
     waits.removeValue(forKey: tabId)?.cancel()
     guard let since else { return }
     let remaining = Self.grace - max(0, Date().timeIntervalSince(since))
