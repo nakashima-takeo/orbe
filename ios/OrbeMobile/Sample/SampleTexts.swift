@@ -88,6 +88,28 @@ enum SampleTexts {
     materials: [.command(Excerpt(text: "git push origin deps/2026-12"))],
     choices: permissionChoices)
 
+  static let createIssue = Permission(
+    title: "mcp__github__create_issue",
+    materials: [
+      .arguments(
+        Excerpt(
+          text: """
+            {
+              "owner": "example",
+              "repo": "orbe-core",
+              "title": "夜間テストが時間切れで失敗する",
+              "labels": ["bug"]
+            }
+            """))
+    ], choices: permissionChoices)
+
+  static let format = Permission(
+    title: "42 ファイルの変更",
+    materials: [
+      .text(Excerpt(text: "API の定義と生成した文書を、新しい書式にそろえる")),
+      .diff(Diff(path: "docs/openapi.json", isTruncated: true)),
+    ], omittedMaterials: 41, choices: permissionChoices)
+
   static let linkCheck = Permission(
     title: "npx linkinator docs",
     materials: [.command(Excerpt(text: "npx linkinator docs"))], choices: [])

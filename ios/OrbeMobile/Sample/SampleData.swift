@@ -2,7 +2,7 @@ import Foundation
 
 struct SampleData {
   enum Extra {
-    case plan, macOnlyRequest, secondRequest
+    case plan, macOnlyRequest, secondRequest, otherPermissions
   }
 
   private(set) var macs: [Mac] = []
@@ -63,6 +63,8 @@ extension SampleData {
   static let adapterRequest = RequestRef(mac: macBookPro, id: "adapter")
   static let gatewayRequest = RequestRef(mac: macBookPro, id: "gateway")
   static let jobRequest = RequestRef(mac: macMini, id: "job")
+  static let issueRequest = RequestRef(mac: macMini, id: "issue")
+  static let formatRequest = RequestRef(mac: macMini, id: "format")
 
   private static func workspace(_ name: String, _ path: String) -> Mac.Workspace {
     Mac.Workspace(id: UUID(), name: name, path: path)
@@ -208,6 +210,20 @@ extension SampleData {
         owner: .job(workspaceID: Self.docs.id, name: "依存パッケージの更新"), agent: "claude",
         heading: "git push origin deps/2026-12", raisedAt: minutesAgo(1), isAnswerable: true),
       on: Self.macMini, to: &contents, showing: .permission(SampleTexts.push))
+    if extra == .otherPermissions {
+      add(
+        Mac.Request(
+          id: Self.issueRequest.id, owner: .job(workspaceID: Self.core.id, name: "不具合の報告"),
+          agent: "claude", heading: "mcp__github__create_issue", raisedAt: minutesAgo(1),
+          isAnswerable: true),
+        on: Self.macMini, to: &contents, showing: .permission(SampleTexts.createIssue))
+      add(
+        Mac.Request(
+          id: Self.formatRequest.id, owner: .job(workspaceID: Self.docs.id, name: "書式の統一"),
+          agent: "codex", heading: "docs/openapi.json", raisedAt: minutesAgo(1),
+          isAnswerable: true),
+        on: Self.macMini, to: &contents, showing: .permission(SampleTexts.format))
+    }
     add(
       Self.releaseTab, to: &contents, in: Self.core, "リリース手順の見直し",
       Mac.Activity(agent: "codex", state: .idle, changedAt: daysAgo(1)),
