@@ -47,6 +47,21 @@ extension TerminalTabTests {
     XCTAssertEqual(tab.terminalBody?.instructionRefusal, .returnedToShell)
   }
 
+  func testANotificationCrossingTheSuspensionOfAWaitingAgentKeepsInstructionsOut() {
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
+    let notification = Self.hook(
+      "waiting", message: AgentMessage(text: "needs permission", source: "notification"))
+    play(
+      "確認待ちの claude を一時停止した直後に、待ちの報告が届く", on: tab,
+      [
+        Step(input: Self.hook("working"), at: 1, state: "working", since: 1),
+        Step(input: Self.approvalOpens, at: 2, state: "waiting", since: 2, shows: Self.approval),
+        Step(input: .commandEnd, at: 3, state: "idle", since: 3),
+        Step(input: notification, at: 4, state: "idle", since: 3),
+      ])
+    XCTAssertEqual(tab.terminalBody?.instructionRefusal, .returnedToShell)
+  }
+
   func testAnAgentWhoseStateEndsWithItsCommandLeavesNoAgentToInstruct() {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     play(

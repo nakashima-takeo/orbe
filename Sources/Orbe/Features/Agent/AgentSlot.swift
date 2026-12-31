@@ -46,12 +46,8 @@ extension AgentSlot {
     case .hook(let bytes):
       guard let report = AgentHookReport(bytes)?.validated else { return nil }
       let date = AgentReport.time(report.reportedAt, receivedAt: receivedAt)
-      let returnedToShellAt = self.report?.returnedToShellAt
-      let hasChangedState = apply(report, during: run, at: date)
-      // シェルに戻る直前に送られた報告が、後から届くことがある。
-      setReturnedToShell(at: returnedToShellAt.flatMap { date <= $0 ? $0 : nil })
       return Applied(
-        hasChangedState: hasChangedState, date: date, reason: report.reason,
+        hasChangedState: apply(report, during: run, at: date), date: date, reason: report.reason,
         exchange: ExchangeReport(report))
     case .programStatus(let status, let reportedAt):
       let date = AgentReport.time(reportedAt, receivedAt: receivedAt)
@@ -93,11 +89,14 @@ extension AgentSlot {
       return false
     }
     let message = hookReport.agentMessage.map(AgentReport.Message.text)
+    // シェルに戻る直前に送られた報告が、後から届くことがある。
+    let returnedToShellAt = report?.returnedToShellAt.flatMap { date <= $0 ? $0 : nil }
     guard let prior = report, prior.state == hookReport.state else {
       self = .live(
         session: session,
         report: AgentReport(
-          state: hookReport.state, message: message, stateChangedAt: date, heldEnd: heldEnd))
+          state: hookReport.state, message: message, stateChangedAt: date, heldEnd: heldEnd,
+          returnedToShellAt: returnedToShellAt))
       return true
     }
     let keepsMessage = hookReport.messageSource != "tool" && prior.message?.isFromTool == true
@@ -105,7 +104,8 @@ extension AgentSlot {
       session: session,
       report: AgentReport(
         state: prior.state, message: keepsMessage ? prior.message : message,
-        stateChangedAt: prior.stateChangedAt, heldEnd: heldEnd))
+        stateChangedAt: prior.stateChangedAt, heldEnd: heldEnd,
+        returnedToShellAt: returnedToShellAt))
     return false
   }
 
