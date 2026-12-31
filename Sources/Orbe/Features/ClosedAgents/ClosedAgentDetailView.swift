@@ -187,7 +187,7 @@ private struct SentMessageBubble: View {
   private func shownText(beside time: String) -> String {
     guard let match, let hit = match.firstRange(in: message.text) else { return message.text }
     let textWidth =
-      width - Theme.Layout.closedAgentsBubblePadX * 2 - Theme.Layout.closedAgentsBubbleTimeGap
+      width - Theme.Layout.closedAgentsBubblePadX * 2 - Theme.Layout.closedAgentsBubbleTimeGap * 2
       - fontResolver.width(time, base: Theme.Typography.sectionLabel)
     return ClosedAgentBubbleFit.shows(
       hit, of: message.text, lineLimit: lineLimit, width: textWidth, font: Self.font)

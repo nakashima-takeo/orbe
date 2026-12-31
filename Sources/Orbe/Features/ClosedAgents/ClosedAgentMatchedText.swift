@@ -49,21 +49,27 @@ struct ClosedAgentMatchedLine: View {
   @Environment(\.chromeFontResolver) private var fontResolver
 
   var body: some View {
-    if let match, let hit = match.firstRange(in: text) {
+    if let match, match.matches(text) {
       ViewThatFits(in: .horizontal) {
-        line(text).frame(idealWidth: widthToShow(hit))
-        line(match.excerpt(of: text))
+        line(text, showing: match)
+        ForEach(ClosedAgentMatch.leadingContexts, id: \.self) { leadingContext in
+          line(match.excerpt(of: text, leadingContext: leadingContext), showing: match)
+        }
       }
     } else {
       line(text)
     }
   }
 
+  private func line(_ text: String, showing match: ClosedAgentMatch) -> some View {
+    line(text).frame(idealWidth: match.firstRange(in: text).map { widthToShow($0, in: text) })
+  }
+
   private func line(_ text: String) -> some View {
     ClosedAgentMatchedText(text: text, match: match, font: font).lineLimit(1)
   }
 
-  private func widthToShow(_ hit: Range<String.Index>) -> CGFloat {
+  private func widthToShow(_ hit: Range<String.Index>, in text: String) -> CGFloat {
     let shown = text[..<hit.upperBound] + (hit.upperBound < text.endIndex ? "…" : "")
     return fontResolver.width(String(shown), base: ClosedAgentMatch.bold(font))
   }

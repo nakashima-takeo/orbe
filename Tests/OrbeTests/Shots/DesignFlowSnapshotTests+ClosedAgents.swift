@@ -109,6 +109,18 @@ private enum ClosedAgentsFixture {
       nil, cli: "claude", ago: 3 * hour, sent: [("11/22 11:20", "ハーネスの会話も CLI 名だけを出す")],
       harness: true),
   ]
+
+  static let matchesBesideFolders: [ClosedAgentItem] = [
+    "docs", "sidebar-resize-handle-v2", "closed-agents-list-with-a-very-long-worktree-name",
+  ].map { name in
+    item(
+      "途中の文だけに一致", cli: "claude", folder: home + "/sample/" + name, ago: hour,
+      sent: [
+        ("11/20 09:00", "一覧の並びを確かめてください"),
+        ("11/20 09:30", "先に配置を決めてから、余白と字の大きさ、最後に吹き出しの色合いを薄紫でそろえてください"),
+        ("11/20 10:00", "ありがとう"),
+      ])
+  }
 }
 
 extension DesignFlowSnapshotTests {
@@ -139,12 +151,22 @@ extension DesignFlowSnapshotTests {
           .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
           .background(Color.theme.bgBase)
       },
+      appearances: [true, false],
       steps: [
         ("long", { palette.setItems(ClosedAgentsFixture.variants) }),
         ("two_messages", { palette.setItems(ClosedAgentsFixture.list) }),
         ("shrink", { window = NSSize(width: 560, height: 360) }),
         ("heading_only", { window = NSSize(width: 560, height: 300) }),
         ("smallest", { window = NSSize(width: 144, height: 88) }),
+        (
+          "match_beside_folder",
+          {
+            window = NSSize(width: 560, height: 360)
+            palette.setItems(ClosedAgentsFixture.matchesBesideFolders)
+            palette.render.query = "薄紫"
+            palette.render.onQueryChange()
+          }
+        ),
       ])
   }
 
@@ -175,6 +197,8 @@ extension DesignFlowSnapshotTests {
       ("harness", { palette.render.onJumpBottom() }),
       ("match_in_middle", { search("薄紫") }),
       ("match_at_end", { search("配色") }),
+      ("beside_folder", { show(ClosedAgentsFixture.matchesBesideFolders, selected: 0) }),
+      ("match_beside_folder", { search("薄紫") }),
       ("no_match", { search("該当なし") }),
       ("empty", { show([], selected: 0) }),
       ("loading", { palette.setItems(nil) }),

@@ -20,6 +20,11 @@ struct ClosedAgentRowView: View {
 
   private var item: ClosedAgentItem { row.item }
 
+  private var showsMatchedMessage: Bool {
+    guard let match, let message = row.message else { return false }
+    return match.matches(message)
+  }
+
   var body: some View {
     HStack(alignment: .top, spacing: Theme.Layout.closedAgentsRowGap) {
       badge
@@ -30,7 +35,7 @@ struct ClosedAgentRowView: View {
         .foregroundStyle(Color.theme.textPrimary)
         HStack(spacing: Theme.Space.step) {
           if let folder = item.folderName {
-            folderLabel(folder).layoutPriority(1)
+            folderLabel(folder).layoutPriority(showsMatchedMessage ? 0 : 1)
           }
           if let message = row.message {
             ClosedAgentMatchedLine(

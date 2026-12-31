@@ -1,7 +1,7 @@
 import Foundation
 
 struct ClosedAgentMatch: Equatable {
-  private static let leadingContext = 10
+  static let leadingContexts = [10, 5, 0]
 
   let query: String
 
@@ -24,10 +24,10 @@ struct ClosedAgentMatch: Equatable {
     return found
   }
 
-  func excerpt(of text: String) -> String {
+  func excerpt(of text: String, leadingContext: Int = leadingContexts[0]) -> String {
     guard let match = firstRange(in: text),
       let start = text.index(
-        match.lowerBound, offsetBy: -Self.leadingContext, limitedBy: text.startIndex),
+        match.lowerBound, offsetBy: -leadingContext, limitedBy: text.startIndex),
       start > text.startIndex
     else { return text }
     return "…" + text[start...]
