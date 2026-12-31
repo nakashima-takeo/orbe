@@ -81,6 +81,43 @@ final class AgentSentMessageReaderTests: OrbeTestCase {
     XCTAssertEqual(reader.lookup(command: "claude", sessionId: "hidden"), .absent)
   }
 
+  func testClaudeTranscriptIsAbsentOnlyWhenWhatWasReadSettlesIt() throws {
+    try write([], to: roots.claudeHistoryURL)
+    let filler =
+      #"{"type":"assistant","message":{"role":"assistant","content":"\#(String(repeating: "x", count: 300_000))"}}"#
+    func lookup(_ id: String, _ rows: [String]) throws -> AgentRecordLookup<SentMessages> {
+      try write(rows, to: roots.claudeProjectsDir.appendingPathComponent("-repo/\(id).jsonl"))
+      return reader.lookup(command: "claude", sessionId: id)
+    }
+
+    XCTAssertEqual(try lookup("long", [#"{"type":"summary"}"#, filler]), .unavailable)
+    XCTAssertEqual(
+      try lookup("long-sdk", [#"{"type":"attachment","entrypoint":"sdk-cli"}"#, filler]), .absent)
+    XCTAssertEqual(
+      try lookup("unreadable", [#"{"type":"user","message":{"role":"user","parts":["頼みごと"]}}"#]),
+      .unavailable)
+  }
+
+  func testHistoryRowsThatCannotBeReadAreUnavailableForTheirConversation() throws {
+    try write(
+      [
+        #"{"display":"頼みごと","timestamp":"2026-12-31T00:00:00Z","sessionId":"a"}"#,
+        claudeRow("/clear", "b"), #"{"display":"頼みごと","timestamp":1790000000000,"id":"b"}"#,
+        claudeRow("/clear", "c"),
+      ], to: roots.claudeHistoryURL)
+    try write(
+      [
+        #"{"session_id":"a","ts":1790000000,"message":"頼みごと"}"#,
+        #"{"thread_id":"b","ts":1790000000,"text":"頼みごと"}"#,
+      ], to: roots.codexHistoryURL)
+
+    for command in ["claude", "codex"] {
+      XCTAssertEqual(reader.lookup(command: command, sessionId: "a"), .unavailable, command)
+      XCTAssertEqual(reader.lookup(command: command, sessionId: "b"), .unavailable, command)
+      XCTAssertEqual(reader.lookup(command: command, sessionId: "c"), .absent, command)
+    }
+  }
+
   func testCodexWithoutHistoryRowIsAbsentUnlessHistoryIsConfigured() throws {
     XCTAssertEqual(reader.lookup(command: "codex", sessionId: "a"), .unavailable, "履歴のファイルが無い")
     try write(
@@ -110,5 +147,27 @@ final class AgentSentMessageReaderTests: OrbeTestCase {
     XCTAssertEqual(reader.lookup(command: "agy", sessionId: "child"), .absent)
     XCTAssertEqual(reader.lookup(command: "agy", sessionId: "missing"), .unavailable)
     XCTAssertEqual(reader.lookup(command: "other", sessionId: "a"), .unavailable)
+  }
+
+  func testAgyIsAbsentOnlyWhenEveryUserInputWasRead() throws {
+    func lookup(_ row: String) throws -> AgentRecordLookup<SentMessages> {
+      try write([row], to: agyTranscriptURL("a", in: roots))
+      return reader.lookup(command: "agy", sessionId: "a")
+    }
+
+    for row in [
+      #"{"type":"USER_INPUT","created_at":1790000000,"content":"頼みごと"}"#,
+      #"{"type":"USER_INPUT","created_at":"12/31/2026","content":"頼みごと"}"#,
+      #"{"type":"USER_INPUT","created_at":"2026-12-31T00:00:00Z","parts":["頼みごと"]}"#,
+      #"{"kind":"USER_INPUT","created_at":"2026-12-31T00:00:00Z","content":"頼みごと"}"#,
+    ] {
+      XCTAssertEqual(try lookup(row), .unavailable, row)
+    }
+    for row in [
+      #"{"type":"TOOL_RESULT","content":{"type":"USER_INPUT"}}"#,
+      #"{"type":"USER_INPUT","created_at":"2026-12-31T00:00:00Z","content":"<USER_REQUEST> </USER_REQUEST>"}"#,
+    ] {
+      XCTAssertEqual(try lookup(row), .absent, row)
+    }
   }
 }

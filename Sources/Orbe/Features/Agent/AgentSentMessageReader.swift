@@ -9,11 +9,11 @@ final class AgentSentMessageReader {
   let roots: AgentRecordRoots
   let claudeLocator: ClaudeSessionLocator
 
-  var claudeHistory = AgentRecordFileCache<[String: [SentMessages.Message]]>()
-  var claudeHasSentMessage: [String: AgentRecordFileCache<Bool>] = [:]
-  var codexHistory = AgentRecordFileCache<[String: [SentMessages.Message]]>()
+  var claudeHistory = AgentRecordFileCache<AgentRecordRows<[SentMessages.Message]>>()
+  var claudeProvesNoSentMessage: [String: AgentRecordFileCache<Bool>] = [:]
+  var codexHistory = AgentRecordFileCache<AgentRecordRows<[SentMessages.Message]>>()
   var codexLimitsHistory = AgentRecordFileCache<Bool>()
-  var agyMessages: [String: AgentRecordFileCache<[SentMessages.Message]>] = [:]
+  var agyInputs: [String: AgentRecordFileCache<AgyInputs>] = [:]
 
   init(roots: AgentRecordRoots, claudeLocator: ClaudeSessionLocator) {
     self.roots = roots

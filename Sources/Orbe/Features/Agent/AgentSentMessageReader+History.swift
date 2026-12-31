@@ -24,19 +24,21 @@ extension AgentSentMessageReader {
     let history = claudeHistory.value(at: roots.claudeHistoryURL.path) {
       AgentRecordFile.read(at: $0, maxBytes: Self.maxHistoryBytes).map(Self.parseClaudeHistory)
     }
-    guard case .found(let sessions) = history else { return .unavailable }
-    guard let messages = sessions[sessionId] else {
-      return hasUnrecordedClaudeMessage(sessionId: sessionId, cwdHints: cwdHints)
-    }
-    return SentMessages(messages).map(AgentRecordLookup.found) ?? .absent
+    guard case .found(let rows) = history else { return .unavailable }
+    let messages = rows.bySession[sessionId]
+    if let sent = SentMessages(messages ?? []) { return .found(sent) }
+    if rows.hasUnreadableLine(of: sessionId) { return .unavailable }
+    if messages != nil { return .absent }
+    return lookUpUnrecordedClaudeMessage(sessionId: sessionId, cwdHints: cwdHints)
   }
 
   func readCodex(sessionId: String) -> AgentRecordLookup<SentMessages> {
     let history = codexHistory.value(at: roots.codexHistoryURL.path) {
       AgentRecordFile.read(at: $0, maxBytes: Self.maxHistoryBytes).map(Self.parseCodexHistory)
     }
-    guard case .found(let sessions) = history else { return .unavailable }
-    if let messages = SentMessages(sessions[sessionId] ?? []) { return .found(messages) }
+    guard case .found(let rows) = history else { return .unavailable }
+    if let sent = SentMessages(rows.bySession[sessionId] ?? []) { return .found(sent) }
+    if rows.hasUnreadableLine(of: sessionId) { return .unavailable }
     let limitsHistory = codexLimitsHistory.value(at: roots.codexConfigURL.path) {
       AgentRecordFile.read(at: $0, maxBytes: Self.maxCodexConfigBytes).map(Self.setsCodexHistory)
     }
@@ -46,28 +48,28 @@ extension AgentSentMessageReader {
     }
   }
 
-  private func hasUnrecordedClaudeMessage(sessionId: String, cwdHints: [String])
+  private func lookUpUnrecordedClaudeMessage(sessionId: String, cwdHints: [String])
     -> AgentRecordLookup<SentMessages>
   {
     switch claudeLocator.locate(sessionId: sessionId, cwdHints: cwdHints) {
     case .missing: return .absent
     case .error: return .unavailable
     case .found(let path):
-      let hasSentMessage = claudeHasSentMessage[sessionId, default: AgentRecordFileCache()]
-        .value(at: path) {
-          AgentRecordFile.readHead(at: $0, maxBytes: Self.claudeHeadBytes)
-            .map(Self.hasClaudeSentMessage)
-        }
-      switch hasSentMessage {
-      case .found(false), .absent: return .absent
-      case .found(true), .unavailable: return .unavailable
+      let provesNoSentMessage = claudeProvesNoSentMessage[
+        sessionId, default: AgentRecordFileCache()
+      ].value(at: path) {
+        AgentRecordFile.readHead(at: $0, maxBytes: Self.claudeHeadBytes)
+          .map(Self.provesNoClaudeSentMessage)
+      }
+      switch provesNoSentMessage {
+      case .found(true), .absent: return .absent
+      case .found(false), .unavailable: return .unavailable
       }
     }
   }
 
-  private static func parseClaudeHistory(_ data: Data) -> [String: [SentMessages.Message]] {
-    var sessions: [String: [SentMessages.Message]] = [:]
-    AgentRecordFile.decodeLines(of: data, as: ClaudeHistoryRow.self) { row in
+  private static func parseClaudeHistory(_ data: Data) -> AgentRecordRows<[SentMessages.Message]> {
+    AgentRecordRows(data, as: ClaudeHistoryRow.self) { row, sessions in
       var messages = sessions[row.sessionId] ?? []
       let sentAt = Date(timeIntervalSince1970: row.timestamp / 1000)
       if !isClaudeCLICommand(row.display),
@@ -77,7 +79,6 @@ extension AgentSentMessageReader {
       }
       sessions[row.sessionId] = messages
     }
-    return sessions
   }
 
   private static func typedText(in display: String) -> String {
@@ -88,15 +89,13 @@ extension AgentSentMessageReader {
     return String(display[marks.range.upperBound...])
   }
 
-  private static func parseCodexHistory(_ data: Data) -> [String: [SentMessages.Message]] {
-    var sessions: [String: [SentMessages.Message]] = [:]
-    AgentRecordFile.decodeLines(of: data, as: CodexHistoryRow.self) { row in
+  private static func parseCodexHistory(_ data: Data) -> AgentRecordRows<[SentMessages.Message]> {
+    AgentRecordRows(data, as: CodexHistoryRow.self) { row, sessions in
       let sentAt = Date(timeIntervalSince1970: row.ts)
       if let message = SentMessages.Message(row.text, sentAt: sentAt) {
         sessions[row.sessionId, default: []].append(message)
       }
     }
-    return sessions
   }
 
   private static func setsCodexHistory(_ data: Data) -> Bool {
@@ -106,14 +105,18 @@ extension AgentSentMessageReader {
     }
   }
 
-  private static func hasClaudeSentMessage(_ head: Data) -> Bool {
-    var found = false
-    AgentRecordFile.decodeLines(of: head, as: ClaudeTranscriptRow.self) { row in
-      if row.isSentByHuman, row.entrypoint != "sdk-cli", let text = row.text {
-        found = found || !isClaudeCLIOutput(text)
+  private static func provesNoClaudeSentMessage(_ head: Data) -> Bool {
+    var hasSentMessage = false
+    var isNonInteractive = false
+    let unreadableLines = AgentRecordFile.decodeLines(of: head, as: ClaudeTranscriptRow.self) {
+      if $0.entrypoint == "sdk-cli" {
+        isNonInteractive = true
+      } else if $0.isSentByHuman, let text = $0.text, !isClaudeCLIOutput(text) {
+        hasSentMessage = true
       }
     }
-    return found
+    if hasSentMessage { return false }
+    return isNonInteractive || (head.count < claudeHeadBytes && unreadableLines.isEmpty)
   }
 
   private static func isClaudeCLICommand(_ text: String) -> Bool {
@@ -180,18 +183,21 @@ private struct ClaudeTranscriptRow: Decodable {
 
   init(from decoder: Decoder) throws {
     let row = try decoder.container(keyedBy: CodingKeys.self)
+    entrypoint = try row.decodeIfPresent(String.self, forKey: .entrypoint)
+    guard try row.decode(String.self, forKey: .type) == "user" else {
+      isSentByHuman = false
+      text = nil
+      return
+    }
     let origin = try row.decodeIfPresent(Origin.self, forKey: .origin)
     isSentByHuman =
-      try row.decode(String.self, forKey: .type) == "user"
-      && row.decodeIfPresent(Bool.self, forKey: .isMeta) != true
+      try row.decodeIfPresent(Bool.self, forKey: .isMeta) != true
       && row.decodeIfPresent(Bool.self, forKey: .isSidechain) != true
       && !row.contains(.toolUseResult)
       && (origin == nil || origin?.kind == "human")
-    entrypoint = try row.decodeIfPresent(String.self, forKey: .entrypoint)
-    switch try row.decodeIfPresent(Message.self, forKey: .message)?.content {
+    switch try row.decode(Message.self, forKey: .message).content {
     case .text(let text): self.text = text
     case .blocks(let blocks): text = blocks.first { $0.type == "text" }?.text
-    case nil: text = nil
     }
   }
 }

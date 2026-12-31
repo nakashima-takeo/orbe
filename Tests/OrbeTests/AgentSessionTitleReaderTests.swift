@@ -93,6 +93,23 @@ final class AgentSessionTitleReaderTests: OrbeTestCase {
       reader.lookup(command: "codex", sessionId: "c-1"), .unavailable, "ディレクトリは .unavailable")
   }
 
+  func testTitlesWrittenInAnUnknownFormAreUnavailable() throws {
+    let roots = try makeRoots()
+    let reader = AgentSessionTitleReader(roots: roots)
+    try writeUTF8(
+      #"{"type":"ai-title","title":"会話名","sessionId":"a"}"#,
+      to: claudeJSONLURL(roots: roots, dirName: "-proj", sessionId: "a"))
+    try writeUTF8(#"{"id":"a","name":"会話名"}"#, to: roots.codexSessionIndexURL)
+    try writeUTF8(
+      "title: { text: \"会話名\" }", to: roots.agyAnnotationsDir.appendingPathComponent("a.pbtxt"))
+
+    for command in ["claude", "codex", "agy"] {
+      XCTAssertEqual(
+        reader.lookup(command: command, sessionId: "a", cwdHints: ["/proj"]), .unavailable, command)
+    }
+    XCTAssertEqual(reader.lookup(command: "codex", sessionId: "b"), .absent)
+  }
+
   func testDeeplyNestedRowsAreReadOnABackgroundQueue() throws {
     let roots = try makeRoots()
     let reader = AgentSessionTitleReader(roots: roots)

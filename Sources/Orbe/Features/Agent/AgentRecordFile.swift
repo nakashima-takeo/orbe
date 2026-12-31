@@ -115,7 +115,7 @@ enum AgentRecordFile {
     }
   }
 
-  private static func firstIndex(of marker: [UInt8], in bytes: ArraySlice<UInt8>) -> Int? {
+  static func firstIndex(of marker: [UInt8], in bytes: ArraySlice<UInt8>) -> Int? {
     bytes.withUnsafeBytes { buffer in
       guard let base = buffer.baseAddress,
         let hit = memmem(base, buffer.count, marker, marker.count)
@@ -150,17 +150,25 @@ enum AgentRecordFile {
 
   static func decodeLines<Row: Decodable>(
     of data: Data, as type: Row.Type, _ body: (Row) -> Void
-  ) {
+  ) -> [UInt8] {
     // JSONSerialization は、入れ子の深い行で DispatchQueue のスレッドのスタックを使い切る。
     let decoder = JSONDecoder()
+    var unreadableLines: [UInt8] = []
     var cursor = data.startIndex
     let end = data.endIndex
     while cursor < end {
       let lineEnd = data[cursor..<end].firstIndex(of: 0x0A) ?? end
       let line = data[cursor..<lineEnd]
       cursor = lineEnd < end ? lineEnd + 1 : end
-      if let row = try? decoder.decode(type, from: line) { body(row) }
+      if line.isEmpty { continue }
+      if let row = try? decoder.decode(type, from: line) {
+        body(row)
+      } else {
+        unreadableLines += line
+        unreadableLines.append(0x0A)
+      }
     }
+    return unreadableLines
   }
 
   static func isMissing(_ code: Int32) -> Bool { code == ENOENT || code == ENOTDIR }

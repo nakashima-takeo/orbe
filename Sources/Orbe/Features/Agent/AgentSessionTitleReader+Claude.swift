@@ -9,7 +9,10 @@ extension AgentSessionTitleReader {
     var sawAI = false
     var lastAI: String?
     var lastAIOffset: Int?
+    var hasUnreadableLine = false
     let firstCompleteLineOffset: Int
+
+    var absence: AgentRecordLookup<String> { hasUnreadableLine ? .unavailable : .absent }
   }
 
   // JSONSerialization は、入れ子の深い行で DispatchQueue のスレッドのスタックを使い切る。
@@ -125,7 +128,7 @@ extension AgentSessionTitleReader {
         return .found(custom)
       }
       claudeHasCustomTitle.remove(sessionId)
-      return scan.lastAI.map(AgentRecordLookup.found) ?? .absent
+      return scan.lastAI.map(AgentRecordLookup.found) ?? scan.absence
     }
     if scan.sawCustom {
       if let custom = scan.lastCustom {
@@ -134,18 +137,18 @@ extension AgentSessionTitleReader {
       }
       if scan.sawAI {
         claudeHasCustomTitle.remove(sessionId)
-        return scan.lastAI.map(AgentRecordLookup.found) ?? .absent
+        return scan.lastAI.map(AgentRecordLookup.found) ?? scan.absence
       }
       guard isFinalChunk else { return nil }
       claudeHasCustomTitle.remove(sessionId)
-      return .absent
+      return scan.absence
     }
     if let ai = scan.lastAI {
       if claudeHasCustomTitle.contains(sessionId) || isNearChunkHead(scan) { return nil }
       return .found(ai)
     }
     if scan.sawAI, isFinalChunk, !claudeHasCustomTitle.contains(sessionId) {
-      return .absent
+      return scan.absence
     }
     return nil
   }
@@ -191,18 +194,26 @@ extension AgentSessionTitleReader {
   private static func consumeClaudeLine(
     _ line: Data, relativeStart: Int, sessionId: String, into state: inout ClaudeChunkScan
   ) {
-    guard
-      line.range(of: customTitleNeedle) != nil || line.range(of: aiTitleNeedle) != nil,
-      let row = try? JSONDecoder().decode(ClaudeTitleRow.self, from: line)
+    guard line.range(of: customTitleNeedle) != nil || line.range(of: aiTitleNeedle) != nil
     else { return }
+    guard let row = try? JSONDecoder().decode(ClaudeTitleRow.self, from: line) else {
+      state.hasUnreadableLine = true
+      return
+    }
     if let rowSessionId = row.sessionId, !rowSessionId.isEmpty, rowSessionId != sessionId { return }
     switch row.type {
     case "custom-title":
-      guard let raw = row.customTitle else { return }
+      guard let raw = row.customTitle else {
+        state.hasUnreadableLine = true
+        return
+      }
       state.sawCustom = true
       state.lastCustom = TextSanitizer.sanitizeOptionalTitle(raw)
     case "ai-title":
-      guard let raw = row.aiTitle else { return }
+      guard let raw = row.aiTitle else {
+        state.hasUnreadableLine = true
+        return
+      }
       state.sawAI = true
       state.lastAI = TextSanitizer.sanitizeOptionalTitle(raw)
       state.lastAIOffset = state.lastAI == nil ? nil : relativeStart

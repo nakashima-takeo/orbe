@@ -36,14 +36,14 @@ private struct AgyAnnotationParser {
       index += 1
       skipTrivia(includingSeparators: false)
       guard index < bytes.count else { return false }
-      if fieldName == "title", isQuote(bytes[index]) {
-        guard let decoded = readAdjacentStrings() else { return false }
+      if fieldName == "title" {
+        guard isQuote(bytes[index]), let decoded = readAdjacentStrings() else { return false }
         lastTitle = decoded
         return true
       }
       return skipValue()
     }
-    if next == 0x7B || next == 0x3C {
+    if fieldName != "title", next == 0x7B || next == 0x3C {
       return skipBalancedGroup(open: next)
     }
     return false

@@ -1,29 +1,36 @@
 import Foundation
 
+struct AgyInputs {
+  fileprivate(set) var messages: [SentMessages.Message] = []
+  fileprivate(set) var hasUnreadableLine = false
+}
+
 extension AgentSentMessageReader {
   private static let agyInputMarker = Array("\"USER_INPUT\"".utf8)
 
   func readAgy(sessionId: String) -> AgentRecordLookup<SentMessages> {
     let transcript = roots.agyBrainDir.appendingPathComponent(
       "\(sessionId)/.system_generated/logs/transcript.jsonl")
-    let messages = agyMessages[sessionId, default: AgentRecordFileCache()]
+    let inputs = agyInputs[sessionId, default: AgentRecordFileCache()]
       .value(at: transcript.path, load: Self.scanAgyTranscript)
-    guard case .found(let messages) = messages else { return .unavailable }
-    return SentMessages(messages).map(AgentRecordLookup.found) ?? .absent
+    guard case .found(let inputs) = inputs else { return .unavailable }
+    if let sent = SentMessages(inputs.messages) { return .found(sent) }
+    return inputs.hasUnreadableLine ? .unavailable : .absent
   }
 
-  private static func scanAgyTranscript(at path: String)
-    -> AgentRecordFile.Contents<[SentMessages.Message]>
-  {
+  private static func scanAgyTranscript(at path: String) -> AgentRecordFile.Contents<AgyInputs> {
     let decoder = JSONDecoder()
-    var messages: [SentMessages.Message] = []
+    var inputs = AgyInputs()
     return AgentRecordFile.scanLines(at: path, containing: agyInputMarker) { line in
-      guard let row = try? decoder.decode(AgyInputRow.self, from: line), row.type == "USER_INPUT",
-        let sentAt = try? Date(row.createdAt, strategy: .iso8601),
-        let message = SentMessages.Message(request(in: row.content), sentAt: sentAt)
-      else { return }
-      messages.append(message)
-    }.map { messages }
+      switch try? decoder.decode(AgyRow.self, from: line) {
+      case .input(let content, let sentAt):
+        if let message = SentMessages.Message(request(in: content), sentAt: sentAt) {
+          inputs.messages.append(message)
+        }
+      case .other: break
+      case nil: inputs.hasUnreadableLine = true
+      }
+    }.map { inputs }
   }
 
   private static func request(in content: String) -> String {
@@ -34,14 +41,24 @@ extension AgentSentMessageReader {
   }
 }
 
-private struct AgyInputRow: Decodable {
+private enum AgyRow: Decodable {
   private enum CodingKeys: String, CodingKey {
     case type
     case createdAt = "created_at"
     case content
   }
 
-  let type: String
-  let createdAt: String
-  let content: String
+  case input(content: String, sentAt: Date)
+  case other
+
+  init(from decoder: Decoder) throws {
+    let row = try decoder.container(keyedBy: CodingKeys.self)
+    guard try row.decode(String.self, forKey: .type) == "USER_INPUT" else {
+      self = .other
+      return
+    }
+    self = .input(
+      content: try row.decode(String.self, forKey: .content),
+      sentAt: try Date(row.decode(String.self, forKey: .createdAt), strategy: .iso8601))
+  }
 }

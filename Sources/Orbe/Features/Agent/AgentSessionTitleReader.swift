@@ -20,7 +20,7 @@ final class AgentSessionTitleReader {
 
   var claudeFileMeta: [String: CachedLookup] = [:]
   var claudeHasCustomTitle: Set<String> = []
-  private var codexIndex = AgentRecordFileCache<[String: String]>()
+  private var codexIndex = AgentRecordFileCache<AgentRecordRows<String>>()
   private var agyAnnotations: [String: AgentRecordFileCache<AgentRecordLookup<String>>] = [:]
 
   init(roots: AgentRecordRoots, searchesWholeClaudeRecord: Bool = false) {
@@ -62,7 +62,9 @@ final class AgentSessionTitleReader {
       AgentRecordFile.read(at: $0, maxBytes: Self.maxCodexIndexBytes).map(Self.parseCodexIndex)
     }
     switch index {
-    case .found(let titles): return titles[sessionId].map(AgentRecordLookup.found) ?? .absent
+    case .found(let rows):
+      if let title = rows.bySession[sessionId] { return .found(title) }
+      return rows.hasUnreadableLine(of: sessionId) ? .unavailable : .absent
     case .absent: return .absent
     case .unavailable: return .unavailable
     }
@@ -83,13 +85,10 @@ final class AgentSessionTitleReader {
     }
   }
 
-  private static func parseCodexIndex(_ data: Data) -> [String: String] {
-    var titles: [String: String] = [:]
-    AgentRecordFile.decodeLines(of: data, as: CodexTitleRow.self) { row in
-      guard !row.id.isEmpty else { return }
+  private static func parseCodexIndex(_ data: Data) -> AgentRecordRows<String> {
+    AgentRecordRows(data, as: CodexTitleRow.self) { row, titles in
       titles[row.id] = TextSanitizer.sanitizeOptionalTitle(row.threadName)
     }
-    return titles
   }
 }
 
