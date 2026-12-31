@@ -347,7 +347,7 @@ enum HarnessEntry: Equatable, Sendable {
   var advancesToolEpoch: Bool {
     switch self {
     case .skillAccepted, .agentStarted, .agentResumed, .askParentAccepted, .askUserAccepted,
-      .toolRejected, .parentHandoff:
+      .toolRejected, .parentHandoff, .delivered:
       true
     case .model(let entry):
       entry.result == .switched

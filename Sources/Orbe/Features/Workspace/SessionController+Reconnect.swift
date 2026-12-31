@@ -21,7 +21,7 @@ extension SessionController {
     else { return }
     var kept = KeptTab(
       tabId: tab.id, workspaceId: workspaces[index].id, cwd: tab.cwd,
-      openedByJob: tab.isJobTab ? true : nil)
+      openedByJob: tab.isJobTab ? true : nil, run: body.agentRun)
     if case .live(let session, let report) = body.agentSlot {
       (kept.agent, kept.report) = (session, report)
     }
@@ -77,7 +77,7 @@ extension SessionController {
       let isFree = !mayHaveShell && TabIdSequence.validIds.contains(id)
       tab = addTab(for: running, keptAs: kept, id: isFree ? id : tabIds.next())
     }
-    tab.reconnect(to: running, agent: kept.agentSlot)
+    tab.reconnect(to: running, agent: kept.agentSlot, run: kept.run)
     keep(tab)
     scheduleSave()
   }

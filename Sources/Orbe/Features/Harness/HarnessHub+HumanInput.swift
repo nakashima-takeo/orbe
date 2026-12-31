@@ -28,6 +28,11 @@ extension HarnessHub {
     notify(.sessionsChanged)
   }
 
+  func sendNow(_ queuedInputId: UUID) {
+    guard !closing else { return }
+    rootSession.sendNow(queuedInputId)
+  }
+
   private func handleSlashModel(argument: String?) {
     if let argument, !argument.isEmpty {
       Task { @MainActor [weak self] in _ = await self?.setModel(argument, origin: .manual) }

@@ -92,6 +92,37 @@ extension WindowControllerReportAgentTests {
     }
   }
 
+  func testATurnContinuedByAnAddedPromptNotifiesOnceAtItsEnd() throws {
+    let (wc, tab) = try makeControllerAndTab()
+    let sound = try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake)
+    let wire = ControlWire(target: nil)
+    defer { wire.teardown() }
+    func status(_ state: ProgramStatus.State) -> TerminalReport {
+      .programStatus(ProgramStatus(state: state, app: "claude-code"), receivedAt: nil)
+    }
+    func hook(_ state: String, _ reply: String? = nil) -> TerminalReport {
+      .hook(
+        AgentHookReport(
+          agent: "claude", state: state,
+          message: reply.map { AgentMessage(text: $0, source: "tool") }, response: reply
+        ).bytes)
+    }
+    for report in [status(.working), hook("working"), hook("working")] {
+      wc.deliverReports([report], to: tab)
+    }
+    armAgentStateWait(wire, id: 1, tabId: tab.id)
+
+    for report in [hook("done", "1 つ目の応答"), hook("done", "最後の応答"), status(.done)] {
+      XCTAssertEqual(sound.played, [])
+      wc.deliverReports([report], to: tab)
+    }
+
+    XCTAssertEqual(sound.played.map(\.event), [.done])
+    let event = stateEvent(wire.nextResponse())
+    XCTAssertEqual(event?["value"] as? String, "done")
+    XCTAssertEqual(event?["message"] as? String, "最後の応答")
+  }
+
   func testReportsArrivingTogetherNotifyOnceWhenTheyEndNeedingAttention() throws {
     let (wc, tab) = try makeControllerAndTab()
     let sound = try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake)

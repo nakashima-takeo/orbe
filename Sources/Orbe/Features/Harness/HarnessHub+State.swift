@@ -150,7 +150,9 @@ extension HarnessHub {
       || root.isHandoffInProgress || isApprovalPolicySwitching || root.process != .ready
   }
 
-  var queuedHumanInputs: [String] {
+  var acceptsSteering: Bool { !closing && rootSession.acceptsSteering }
+
+  var queuedHumanInputs: [HarnessQueuedInput] {
     guard !closing else { return [] }
     let root = rootSession
     let queued: [HarnessInboxItem]
@@ -159,7 +161,9 @@ extension HarnessHub {
     } else {
       queued = root.hasStartingInbox ? root.inboxSplitForNextTurn().rest : []
     }
-    return queued.map(\.delivery).filter(\.isUserInput).map(\.shown)
+    return queued.filter(\.delivery.isUserInput).map {
+      HarnessQueuedInput(id: $0.id, shown: $0.delivery.shown, isSendNowTarget: $0.isSendNowTarget)
+    }
   }
 
   var hasActiveOrWaitingWork: Bool {

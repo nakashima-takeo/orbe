@@ -35,11 +35,13 @@ enum MarkGlyphKind: Equatable {
   case home
   case job
   case pencil
+  case returnKey
 
   fileprivate var box: CGSize {
     switch self {
     case .success, .failure, .paused, .pencil: CGSize(width: 10, height: 10)
     case .openOut: CGSize(width: 9, height: 9)
+    case .returnKey: CGSize(width: 12, height: 11)
     case .arrowLeft, .arrowRight: CGSize(width: 10, height: 8)
     case .arrowUp, .arrowDown: CGSize(width: 8, height: 10)
     case .warning, .errorCircle, .info, .plus, .chevronLeft, .chevronRight, .chevronDown,
@@ -54,7 +56,7 @@ enum MarkGlyphKind: Equatable {
   var lineWidth: CGFloat {
     switch self {
     case .success, .failure, .paused: 1.6
-    case .search, .pencil: 1.3
+    case .search, .pencil, .returnKey: 1.3
     case .warning, .errorCircle, .info, .gear, .job: 1.25
     case .stash: 1.35
     case .openOut, .arrowLeft, .arrowRight, .arrowUp, .arrowDown: 1.2
@@ -115,7 +117,7 @@ enum MarkGlyphKind: Equatable {
         [p(5.5, 2.7), p(7.3, 4.5)],
       ]
     case .warning, .errorCircle, .info, .branch, .issue, .pullRequest, .folder, .gear, .history,
-      .search, .refresh, .copy, .stash, .stashSave, .job:
+      .search, .refresh, .copy, .stash, .stashSave, .job, .returnKey:
       return []
     }
   }
@@ -170,6 +172,8 @@ enum MarkGlyphKind: Equatable {
       path = Self.stashSavePath(scale: k)
     case .job:
       Self.addJob(to: &path, scale: k)
+    case .returnKey:
+      Self.addReturnKey(to: &path, scale: k)
     default:
       for line in strokes {
         guard let first = line.first else { continue }
@@ -269,6 +273,19 @@ enum MarkGlyphKind: Equatable {
     path.closeSubpath()
   }
 
+  private static func addReturnKey(to path: inout Path, scale k: CGFloat) {
+    func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * k, y: y * k) }
+    path.move(to: p(10.5, 1.5))
+    path.addLine(to: p(10.5, 5.1))
+    path.addArc(
+      center: p(9.1, 5.1), radius: 1.4 * k,
+      startAngle: .degrees(0), endAngle: .degrees(90), clockwise: false)
+    path.addLine(to: p(1.8, 6.5))
+    path.move(to: p(4.3, 4))
+    path.addLine(to: p(1.8, 6.5))
+    path.addLine(to: p(4.3, 9))
+  }
+
   private static func addHistory(to path: inout Path, scale k: CGFloat) {
     path.addArc(
       center: CGPoint(x: 8.068 * k, y: 7.737 * k), radius: 5.4 * k,
@@ -300,6 +317,7 @@ enum MarkGlyphKind: Equatable {
 struct MarkGlyph: View {
   let kind: MarkGlyphKind
   var width: CGFloat?
+  var lineWidth: CGFloat?
   let color: Color
 
   var body: some View {
@@ -311,7 +329,8 @@ struct MarkGlyph: View {
     case .stashSave: StashSaveGlyph(size: box.width * k, color: color)
     default:
       Canvas { context, _ in
-        let (path, style) = kind.stroke(scale: k)
+        var (path, style) = kind.stroke(scale: k)
+        if let lineWidth { style.lineWidth = lineWidth * k }
         context.stroke(path, with: .color(color), style: style)
       }
       .frame(width: box.width * k, height: box.height * k)

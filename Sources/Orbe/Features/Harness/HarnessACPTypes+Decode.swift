@@ -6,6 +6,7 @@ enum HarnessACPDecode {
     let agentVersion: String
     let systemPromptDelivery: HarnessSystemPromptDelivery
     let supportsQuota: Bool
+    let supportsSteeringRequest: Bool
     let mcpCapabilities: HarnessACPMCPCapabilities
   }
 
@@ -42,6 +43,7 @@ enum HarnessACPDecode {
       agentVersion: version,
       systemPromptDelivery: delivery,
       supportsQuota: capabilities?["quota"]?.objectValue != nil,
+      supportsSteeringRequest: obj["_meta"]?["steering"]?["supported"] == .bool(true),
       mcpCapabilities: mcpCapabilities(capabilities?["mcpCapabilities"])
     )
   }
@@ -60,6 +62,13 @@ enum HarnessACPDecode {
       )
     }
     return reason
+  }
+
+  static func steerOutcome(_ value: HarnessJSONValue) -> HarnessACPSteerOutcome {
+    switch value["outcome"]?.stringValue {
+    case "injected", "startedNewTurn": .accepted
+    default: .declined
+    }
   }
 
   static func configOptions(_ array: [HarnessJSONValue]) -> [HarnessACPConfigOption] {
