@@ -12,6 +12,11 @@ final class FakeControlTarget: ControlTarget, ControlScreen {
   var onRemoteStateBuilt: (() -> Void)?
   private(set) var remoteStateCount = 0
   let spawnedTabId = 4242
+  var startOptions = StartOptions(agents: [])
+  private(set) var startRequests: [StartConversationRequest] = []
+  var startOutcome: @MainActor () async -> StartConversationReply = {
+    StartConversationReply(outcome: .started, tabId: 4242)
+  }
   var activateResult: (activeWorkspaceId: UUID, tabIds: [Int])? = (
     activeWorkspaceId: FakeControlTarget.workspaceId, tabIds: []
   )
@@ -169,6 +174,21 @@ final class FakeControlTarget: ControlTarget, ControlScreen {
         command: command, sessionId: sessionId, workspaceId: workspaceId, cwd: cwd, prompt: nil,
         openedByJob: openedByJob))
     return launch(tabId: 4347, command: command)
+  }
+
+  func controlStartOptions(workspaceId: UUID) throws(ControlError) -> StartOptions {
+    if let domainFailure { throw domainFailure }
+    return startOptions
+  }
+
+  func controlStartConversation(_ request: StartConversationRequest) throws(ControlError)
+    -> RemoteRequestLog.Started<StartConversationReply>
+  {
+    startRequests.append(request)
+    if let domainFailure { throw domainFailure }
+    return RemoteRequestLog.Started(
+      ifInterrupted: StartConversationReply(outcome: .unknown, tabId: spawnedTabId),
+      finish: startOutcome)
   }
 
   private func launch(tabId: Int, command: String) -> Result<
