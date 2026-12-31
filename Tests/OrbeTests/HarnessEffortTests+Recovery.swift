@@ -44,6 +44,7 @@ extension HarnessEffortTests {
         let prompts = requests.sent.filter { $0 == "session/prompt" }.count
         XCTAssertEqual(prompts, (delivered ? 1 : 0) + (resumes ? 1 : 0), "\(delivered) \(change)")
         let waits = change == .exhausted
+        if delivered { XCTAssertEqual(Probe.exhaustedLogs(hub).map(\.mode), [.waitingRecovery]) }
         XCTAssertEqual(Probe.isWaitingRecovery(hub), waits, "\(delivered) \(change)")
         let settles = resumes || (delivered && change == .command)
         XCTAssertEqual(Probe.outcomes(hub).count, settles ? 1 : 0, "\(delivered) \(change)")

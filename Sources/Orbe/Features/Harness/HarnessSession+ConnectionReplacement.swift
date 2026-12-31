@@ -158,6 +158,7 @@ extension HarnessSession {
     if connectionReplacement?.purpose == .handoff { lastHandoffToken = prepared.token }
     kind = prepared.kind
     connection = newConn
+    fallbackCycle.verifiedAgyQuota = nil
     mcpServer = prepared.server
     mcpConnectionNames = prepared.mcpConnectionNames
     agentSessionId = newConn.sessionId

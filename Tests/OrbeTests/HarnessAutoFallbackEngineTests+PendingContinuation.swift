@@ -9,7 +9,7 @@ extension HarnessAutoFallbackEngineTests {
 
   func testHandedOffTurnCarriesTheOriginalRequestUntilItIsSentToTheNewCLI() throws {
     let request = "$deploy\n!say 前半"
-    for recoversSameModel in [true, false] {
+    for (recoversSameModel, waitsAgain) in [(true, true), (false, true), (false, false)] {
       let store = HarnessConversationStore.open()
       defer { store.close() }
       store.updateCLICommands(
@@ -39,24 +39,23 @@ extension HarnessAutoFallbackEngineTests {
       world.recover(.codex)
       world.fireLatestTimer()
       pumpMain(until: { switching.hasEntered }, "codex の起動")
-      world.exhaust(.codex)
+      world.quotas[.codex] =
+        waitsAgain ? HarnessFallbackWorld.quota(.codex, percent: 100, resetsIn: 3_600) : largeOnly
       switching.release()
-      pumpMain(until: { hub.rootSession.kind == .codex && hub.rootSession.pumpTask == nil })
-      XCTAssertTrue(Probe.isWaitingRecovery(hub))
-      XCTAssertEqual(log.texts.count - sent, 1)
-
-      if recoversSameModel {
-        world.recover(.codex)
-      } else {
-        world.quotas[.codex] = HarnessFallbackFixtures.quota(
-          .codex,
-          pools: [
-            HarnessFallbackFixtures.pool("fake-small", fiveHour: 100),
-            HarnessFallbackFixtures.pool(HarnessQuotaPool.codexBasePoolId, fiveHour: 10),
-          ])
+      if waitsAgain {
+        pumpMain(until: { hub.rootSession.kind == .codex && hub.rootSession.pumpTask == nil })
+        XCTAssertTrue(Probe.isWaitingRecovery(hub))
+        XCTAssertEqual(log.texts.count - sent, 1)
+        try assertRepeatedWait(hub, world: world)
+        if recoversSameModel {
+          world.recover(.codex)
+        } else {
+          world.quotas[.codex] = largeOnly
+        }
+        world.fireLatestTimer()
       }
-      world.fireLatestTimer()
       Support.waitForOutcomes(in: hub, atLeast: 1)
+      XCTAssertEqual(Probe.exhaustedLogs(hub).count, waitsAgain ? 2 : 1)
 
       let texts = Array(log.texts.dropFirst(sent))
       XCTAssertEqual(
@@ -68,6 +67,27 @@ extension HarnessAutoFallbackEngineTests {
         return XCTFail("\(Probe.outcomes(hub))")
       }
     }
+  }
+
+  private var largeOnly: HarnessCLIQuota {
+    HarnessFallbackFixtures.quota(
+      .codex,
+      pools: [
+        HarnessFallbackFixtures.pool("fake-small", fiveHour: 100),
+        HarnessFallbackFixtures.pool(HarnessQuotaPool.codexBasePoolId, fiveHour: 10),
+      ])
+  }
+
+  private func assertRepeatedWait(_ hub: HarnessHub, world: HarnessFallbackWorld) throws {
+    let logs = Probe.exhaustedLogs(hub)
+    XCTAssertEqual(logs.map(\.mode), [.waitingRecovery, .waitingRecovery])
+    let candidates = try XCTUnwrap(logs.last?.detail.candidates)
+    XCTAssertEqual(candidates.map(\.kind), [.claude, .codex, .codex])
+    XCTAssertEqual(candidates.map(\.model), ["fake-small", "fake-small", "fake-large"])
+    XCTAssertTrue(candidates.allSatisfy(\.reason.isRecoverableQuota))
+    world.fireLatestTimer()
+    pumpMain(until: { hub.rootSession.pumpTask == nil && world.pendingTimers.count == 1 })
+    XCTAssertEqual(Probe.exhaustedLogs(hub), logs)
   }
 
   func testTurnHandedOffAtOnceCarriesTheOriginalRequestToACLIWithTheSameSessionId() throws {

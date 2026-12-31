@@ -1,23 +1,24 @@
 import Foundation
 
 extension HarnessHub {
-  func settleUndeliveredExhaustion(
+  func settleExhaustion(
     _ session: HarnessSession,
     detail: HarnessFallbackExhaustedDetail,
-    reason: HarnessAutoFallbackReason
-  ) {
+    reason: HarnessAutoFallbackReason,
+    budget: ActiveTurnBudget?
+  ) -> HarnessFallbackExhaustedDetail? {
     let plan = fallbackPlan(for: session, entersRecovery: true)
     let settled =
       plan.map {
         exhaustedDetail(
           of: session, plan: $0, ledger: session.fallbackCycle, reason: reason, previous: detail)
       } ?? detail
+    let usedVerifiedAgyQuota = session.fallbackCycle.verifiedAgyQuota != nil
     session.fallbackCycle = FallbackCycleLedger()
-    guard settled.hasRecoverableQuotaCandidate, let plan else {
-      stopUndeliveredExhausted(session, detail: settled)
-      return
-    }
-    enterRecoveryWait(session, detail: settled, reason: reason, budget: nil, plan: plan)
+    guard settled.hasRecoverableQuotaCandidate, let plan else { return settled }
+    enterRecoveryWait(session, detail: settled, reason: reason, budget: budget, plan: plan)
+    if usedVerifiedAgyQuota { gateRecoveryWait(session, reason: .usage(.agy)) }
+    return nil
   }
 
   func stopUndeliveredExhausted(
@@ -40,7 +41,7 @@ extension HarnessHub {
     failChildWithoutTurn(session, reason: childFailureReason, fallbackExhausted: detail)
   }
 
-  func enterRecoveryWait(
+  private func enterRecoveryWait(
     _ session: HarnessSession,
     detail: HarnessFallbackExhaustedDetail,
     reason: HarnessAutoFallbackReason,
@@ -51,12 +52,10 @@ extension HarnessHub {
     let baseline = Self.recoveryBaseline(plan)
     let nextProbeAt = recoveryServices.timing.nextProbeDate(
       recoveryDates: Self.recoveryDates(detail), backoffStep: 0, isInitial: true, now: now())
-    session.fallbackCycle = FallbackCycleLedger()
     session.recoveryWait = HarnessSessionRecoveryWait(
       generation: lastRecoveryWaitGeneration, inProgressTurn: budget, reason: reason,
       detail: detail, nextProbeAt: nextProbeAt,
       baselineUsable: baseline.usable, excludedUntilTimer: baseline.launchable)
-    session.appendCommitted(.fallbackExhausted(.init(mode: .waitingRecovery, detail: detail)))
     scheduleRecoveryTimer(session)
     setUnreadCompletion(false)
     notify(.sessionsChanged)
@@ -74,6 +73,7 @@ extension HarnessHub {
       reason: HarnessAutoFallbackReason(unavailability),
       detail: Self.exhaustedDetail(of: session, reason: unavailability),
       nextProbeAt: now(), baselineUsable: [:], excludedUntilTimer: [])
+    wait.needsWaitingEntry = pending.continuation == .switched
     wait.pendingProbe = .policyChange(RecoveryPolicyChangeSet(.usage(session.kind)))
     session.pendingTurnContinuation = nil
     session.recoveryWait = wait
@@ -116,7 +116,13 @@ extension HarnessHub {
       session.recoveryWait = current
       session.reconcile()
     }
+    let needsWaitingEntry = wait.needsWaitingEntry
+    wait.needsWaitingEntry = false
     session.recoveryWait = wait
+    if needsWaitingEntry {
+      session.appendCommitted(
+        .fallbackExhausted(.init(mode: .waitingRecovery, detail: wait.detail)))
+    }
   }
 
   @discardableResult

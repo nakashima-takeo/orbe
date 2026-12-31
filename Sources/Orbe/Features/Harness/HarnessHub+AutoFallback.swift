@@ -104,7 +104,9 @@ extension HarnessHub {
       session.fallbackCycle = FallbackCycleLedger()
       return .handled
     case .exhausted(let detail):
-      settleUndeliveredExhaustion(session, detail: detail, reason: reason)
+      if let stopped = settleExhaustion(session, detail: detail, reason: reason, budget: nil) {
+        stopUndeliveredExhausted(session, detail: stopped)
+      }
       return .handled
     }
   }
@@ -136,18 +138,15 @@ extension HarnessHub {
     case .stayCurrent, .unavailable, .aborted:
       return .notApplicable
     case .exhausted(let detail):
-      let usedVerifiedAgyQuota = session.fallbackCycle.verifiedAgyQuota != nil
-      session.fallbackCycle = FallbackCycleLedger()
-      guard detail.hasRecoverableQuotaCandidate else {
-        return .finish(
-          .failed(
-            HarnessTurnFailure(
-              message: HarnessMessages.fallbackExhaustedStopReason,
-              kind: .fallbackExhausted(detail))))
+      guard let stopped = settleExhaustion(session, detail: detail, reason: reason, budget: budget)
+      else {
+        return .suspended
       }
-      enterRecoveryWait(session, detail: detail, reason: reason, budget: budget, plan: plan)
-      if usedVerifiedAgyQuota { gateRecoveryWait(session, reason: .usage(.agy)) }
-      return .suspended
+      return .finish(
+        .failed(
+          HarnessTurnFailure(
+            message: HarnessMessages.fallbackExhaustedStopReason,
+            kind: .fallbackExhausted(stopped))))
     }
   }
 

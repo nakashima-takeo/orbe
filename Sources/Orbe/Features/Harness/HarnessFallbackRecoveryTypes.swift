@@ -197,6 +197,7 @@ struct HarnessSessionRecoveryWait {
   let reason: HarnessAutoFallbackReason
   var detail: HarnessFallbackExhaustedDetail
   var nextProbeAt: Date
+  var needsWaitingEntry = true
   var backoffStep = 0
   var baselineUsable: [HarnessFallbackCandidateKey: Bool]
   var excludedUntilTimer: Set<HarnessFallbackCandidateKey>
