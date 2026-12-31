@@ -49,6 +49,12 @@ extension Material {
 }
 
 extension String {
+  var markingBlankLines: String {
+    replacing(/\R(?:\h*\R){3,}/) { match in
+      "\n⋯ 空行 \(match.output.count(where: \.isNewline) - 1) 行\n"
+    }
+  }
+
   fileprivate var singleLine: String {
     let words = split(whereSeparator: \.isWhitespace).joined(separator: " ")
     return words.hasSuffix("…") ? String(words.dropLast()) : words

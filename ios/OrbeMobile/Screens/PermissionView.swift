@@ -11,7 +11,7 @@ struct PermissionView: View {
       if let title = permission.visibleTitle { MaterialText(text: title) }
       ForEach(permission.materials.indices, id: \.self) { index in
         switch permission.materials[index] {
-        case .command(let excerpt): CommandBox(command: excerpt.text)
+        case .command(let excerpt): CommandBox(command: excerpt.text.markingBlankLines)
         case .text(let excerpt): MaterialText(text: excerpt.text)
         case .arguments(let excerpt):
           ArgumentsView(text: excerpt.text, isOpen: permission.isDescribedOnlyByTitle)

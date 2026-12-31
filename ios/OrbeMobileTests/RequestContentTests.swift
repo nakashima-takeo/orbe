@@ -35,6 +35,18 @@ struct RequestContentTests {
   }
 
   @Test(
+    "コマンドの空行は、3 行以上続くときだけ、行数で示す",
+    arguments: [
+      ("ls\n\n\nrm -rf ~", "ls\n\n\nrm -rf ~"),
+      ("ls\n\n\n\nrm -rf ~", "ls\n⋯ 空行 3 行\nrm -rf ~"),
+      ("ls\n \n\t\n　\n\nrm -rf ~", "ls\n⋯ 空行 4 行\nrm -rf ~"),
+      ("ls\r\n\r\n\r\n\r\nrm -rf ~", "ls\n⋯ 空行 3 行\nrm -rf ~"),
+    ])
+  func marksBlankLines(command: String, shown: String) {
+    #expect(command.markingBlankLines == shown)
+  }
+
+  @Test(
     "許可の引数は、ほかの材料が無いときだけ、最初から開く",
     arguments: [
       ([], true),
