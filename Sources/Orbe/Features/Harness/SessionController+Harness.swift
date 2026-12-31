@@ -26,6 +26,7 @@ extension SessionController {
       harnessRuntime.onFallbackPolicyChanged = { [weak self] _ in
         self?.refreshFallbackUnavailableHarnessTabs()
       }
+      harnessHubRegistry.onInquiryChange = { [weak self] in self?.inquiriesDidChange($0) }
       harnessRuntime.setCustomAdapterCommandProvider { [weak self] kind in
         guard let self else { return nil }
         let override =

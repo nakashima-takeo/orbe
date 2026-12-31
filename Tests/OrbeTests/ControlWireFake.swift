@@ -8,7 +8,7 @@ final class FakeControlTarget: ControlTarget, ControlScreen {
   var workspaces: [[String: Any]] = []
   var tabs: [[String: Any]] = []
   var agents: [[String: Any]] = []
-  var remoteState = RemoteState(workspaces: [], tabs: [])
+  var remoteState = RemoteState(workspaces: [], tabs: [], requests: [])
   var onRemoteStateBuilt: (() -> Void)?
   private(set) var remoteStateCount = 0
   let spawnedTabId = 4242
@@ -117,6 +117,17 @@ final class FakeControlTarget: ControlTarget, ControlScreen {
   func controlReadConversation(tabId: Int) -> Result<RemoteConversation, ControlError> {
     if let failure = domainFailure { return .failure(failure) }
     return .success(RemoteConversation(prompt: nil, response: nil, questions: nil))
+  }
+
+  func controlRequest(id: String) -> Result<RemoteRequestContent, ControlError> {
+    if let failure = domainFailure { return .failure(failure) }
+    return .success(RemoteRequestContent(requestId: id, questions: [], choices: []))
+  }
+
+  func controlAnswerRequest(
+    _ answer: RemoteRequestAnswer, from deviceKey: Data
+  ) -> Result<RemoteAnswerOutcome, ControlError> {
+    .success(.accepted)
   }
 
   func controlListWorkspaces() -> [[String: Any]] {

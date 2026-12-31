@@ -80,7 +80,7 @@ extension ControlServer {
     }
   }
 
-  func unregister(deviceKey: Data, id: Any?, conn: Connection) {
+  func unregister(deviceKey: Data, id: Any?, params _: ControlParams, conn: Connection) {
     DispatchQueue.main.async {
       MainActor.assumeIsolated {
         do throws(ControlError) {
@@ -121,7 +121,7 @@ extension ControlServer {
     return remoteAccess
   }
 
-  private static func object(_ value: some Encodable) -> Result<Any, ControlError> {
+  static func object(_ value: some Encodable) -> Result<Any, ControlError> {
     Result { try JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) }
       .mapError { ControlError(code: -32000, message: "cannot encode the reply: \($0)") }
   }

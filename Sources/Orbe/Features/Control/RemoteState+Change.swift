@@ -5,7 +5,8 @@ extension RemoteState {
     guard self != old else { return nil }
     return RemoteStateChange(
       workspaces: .init(from: old.workspaces, to: workspaces),
-      tabs: .init(from: old.tabs, to: tabs))
+      tabs: .init(from: old.tabs, to: tabs),
+      requests: .init(from: old.requests, to: requests))
   }
 }
 

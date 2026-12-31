@@ -113,7 +113,7 @@ extension JobRunner {
 }
 
 extension JobDefinition {
-  fileprivate var displayName: String { name ?? id }
+  var displayName: String { name ?? id }
 }
 
 extension ActiveJobRuns {

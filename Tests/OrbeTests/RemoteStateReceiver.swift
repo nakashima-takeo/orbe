@@ -10,6 +10,7 @@ final class RemoteStateReceiver {
   private let first: ControlWire
   private var workspaces: [UUID: RemoteState.Workspace] = [:]
   private var tabs: [Int: RemoteState.Tab] = [:]
+  private var requestRows: [String: RemoteRequest] = [:]
   private(set) var changes: [RemoteStateChange] = []
 
   init(sharingServerWith first: ControlWire) throws {
@@ -24,6 +25,7 @@ final class RemoteStateReceiver {
     let state = try Self.state(from: wire)
     workspaces = Dictionary(uniqueKeysWithValues: state.workspaces.map { ($0.id, $0) })
     tabs = Dictionary(uniqueKeysWithValues: state.tabs.map { ($0.id, $0) })
+    requestRows = Dictionary(uniqueKeysWithValues: state.requests.map { ($0.id, $0) })
   }
 
   var state: RemoteState {
@@ -32,7 +34,13 @@ final class RemoteStateReceiver {
       tabs: tabs.values.sorted { a, b in
         (workspaces[a.workspaceId]?.order ?? .max, a.order)
           < (workspaces[b.workspaceId]?.order ?? .max, b.order)
-      })
+      }, requests: requests)
+  }
+
+  var requests: [RemoteRequest] { Self.sorted(Array(requestRows.values)) }
+
+  private static func sorted(_ requests: [RemoteRequest]) -> [RemoteRequest] {
+    requests.sorted { ($0.raisedAt.milliseconds, $0.id) < ($1.raisedAt.milliseconds, $1.id) }
   }
 
   func tab(_ id: Int) -> RemoteState.Tab? { tabs[id] }
@@ -55,11 +63,17 @@ final class RemoteStateReceiver {
     for id in change.tabs.removed {
       XCTAssertNotNil(tabs.removeValue(forKey: id), "無いタブを消した")
     }
+    for id in change.requests.removed {
+      XCTAssertNotNil(requestRows.removeValue(forKey: id), "無い問い合わせを消した")
+    }
     for row in change.workspaces.changed {
       XCTAssertNotEqual(workspaces.updateValue(row, forKey: row.id), row, "変わっていない行が届いた")
     }
     for row in change.tabs.changed {
       XCTAssertNotEqual(tabs.updateValue(row, forKey: row.id), row, "変わっていない行が届いた")
+    }
+    for row in change.requests.changed {
+      XCTAssertNotEqual(requestRows.updateValue(row, forKey: row.id), row, "変わっていない行が届いた")
     }
   }
 
@@ -92,7 +106,9 @@ final class RemoteStateReceiver {
     wire.send(["jsonrpc": "2.0", "id": "state", "method": "watch_state"])
     while let message = wire.nextResponse() {
       guard message["id"] as? String == "state" else { continue }
-      return try decodeRemote(RemoteState.self, from: message["result"])
+      let state = try decodeRemote(RemoteState.self, from: message["result"])
+      return RemoteState(
+        workspaces: state.workspaces, tabs: state.tabs, requests: sorted(state.requests))
     }
     throw CocoaError(.fileReadUnknown)
   }

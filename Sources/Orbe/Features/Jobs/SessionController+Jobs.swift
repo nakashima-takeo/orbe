@@ -19,6 +19,7 @@ extension SessionController {
     jobConversations = { run in
       try MainActor.assumeIsolated { try runner.conversationsToOpen(of: run) }
     }
+    conversationsHeldByJobs = { MainActor.assumeIsolated { runner.conversationsAwaitingAnswers } }
     isUsedByJobRun = { conversation in
       MainActor.assumeIsolated { runner.isUsing(conversation) }
     }

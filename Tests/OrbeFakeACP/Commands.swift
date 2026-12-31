@@ -235,7 +235,7 @@ private func handleMCPPermission(server: FakeACPServer, sessionId: String, rest:
   )
 }
 
-private func defaultPermissionOptions() -> [[String: Any]] {
+func defaultPermissionOptions() -> [[String: Any]] {
   [
     ["optionId": "allow", "name": "Allow", "kind": "allow_once"],
     ["optionId": "reject", "name": "Reject", "kind": "reject_once"],

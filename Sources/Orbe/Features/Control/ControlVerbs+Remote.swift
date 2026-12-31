@@ -1,12 +1,22 @@
 import Foundation
 
 struct DeviceVerb {
-  typealias Handler = (ControlServer) -> (Data, Any?, Connection) -> Void
+  typealias Handler = (ControlServer) -> (Data, Any?, ControlParams, Connection) -> Void
 
+  let params: [String: ControlParamType]
   let handler: Handler
 
+  init(_ params: [String: ControlParamType], _ handler: @escaping Handler) {
+    self.params = params
+    self.handler = handler
+  }
+
   func bound(to deviceKey: Data) -> ControlVerb {
-    ControlVerb(.connection { server in { id, _, conn in handler(server)(deviceKey, id, conn) } })
+    ControlVerb(
+      params,
+      .connection { server in
+        { id, params, conn in handler(server)(deviceKey, id, params, conn) }
+      })
   }
 }
 
@@ -19,11 +29,17 @@ extension ControlServer {
     "authenticate": ControlVerb(["signature": .string], .connection(authenticate)),
   ]
 
-  static let deviceOnlyVerbs = ["unregister": DeviceVerb(handler: unregister)]
+  static let deviceOnlyVerbs = [
+    "unregister": DeviceVerb([:], unregister),
+    "answer_request": DeviceVerb(
+      ["requestId": .string, "optionId": .string, "answers": .objects], answerRequest),
+  ]
 
   static let verbsOpenToDevices = verbs.filter {
-    ["list_workspaces", "list_tabs", "get_tab_text", "read_conversation", "watch_state"]
-      .contains($0.key)
+    [
+      "list_workspaces", "list_tabs", "get_tab_text", "read_conversation", "watch_state",
+      "get_request",
+    ].contains($0.key)
   }
 
   static var deviceVerbNames: [String] {
