@@ -19,8 +19,12 @@ extension RemoteConnectionTests {
     ])
     let wire = try mac.signIn(mac.register())
     let request = StartOptionsRequest(workspaceId: FakeControlTarget.workspaceId)
-    let options: StartOptions = try wire.reply(to: "list_start_options", request)
-    XCTAssertEqual(options, mac.target.startOptions)
+    var result = try XCTUnwrap(
+      wire.call("list_start_options", request)["result"] as? [String: Any])
+    XCTAssertNotNil(result.removeValue(forKey: "seq"))
+    XCTAssertEqual(
+      result as NSDictionary,
+      ["agents": [["id": "claude", "isDefault": false], ["id": "harness", "isDefault": true]]])
 
     mac.target.domainFailure = ControlError(code: -32004, message: "workspace not found")
     try wire.refuses("list_start_options", request, with: -32004)

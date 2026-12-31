@@ -45,6 +45,8 @@ final class SessionControllerStartConversationTests: OrbeTestCase {
         "'\(HarnessTestSupport.fakeACPPath)' --cli-style claude"
     }
     SettingsPersistence.saveGlobal(global)
+    try FileManager.default.createDirectory(
+      atPath: folder + "/other", withIntermediateDirectories: true)
     XCTAssertTrue(
       WorkspacePersistence.save(
         WorkspacesFile(
@@ -54,7 +56,7 @@ final class SessionControllerStartConversationTests: OrbeTestCase {
               name: "main", rootPath: folder, activeTab: 1,
               tabs: [.terminal(cwd: folder, id: 1), .terminal(cwd: "/usr", id: 2)], id: ids.main),
             WorkspaceState(
-              name: "other", rootPath: folder, activeTab: 0,
+              name: "other", rootPath: folder + "/other", activeTab: 0,
               tabs: [.terminal(cwd: "/usr", id: 3)], id: ids.other),
             WorkspaceState(
               name: "moved", rootPath: folder + "/moved", activeTab: 0, tabs: [], id: ids.moved),
@@ -155,14 +157,15 @@ final class SessionControllerStartConversationTests: OrbeTestCase {
 
   func testAHarnessStartsWithTheFirstInputWithoutChangingTheSelection() throws {
     try start(hasHarnessCLI: true)
+    tabTerminals.isUnavailable = true
     let selected = session.activeTab?.id
-    for workspace in [ids.main, ids.other] {
+    for (index, workspace) in [ids.main, ids.other].enumerated() {
       let started = try session.controlStartConversation(
         request("harness", in: workspace, prompt: "!say hello"))
       let tabId = try XCTUnwrap(started.ifInterrupted.tabId)
       XCTAssertEqual(try finish(started), StartConversationReply(outcome: .started, tabId: tabId))
-      let tab = try XCTUnwrap(session.store.allTabs().map(\.tab).first { $0.id == tabId })
-      XCTAssertEqual(tab.cwd, session.current.rootPath)
+      let tab = try XCTUnwrap(session.workspaces[index].tabs.first { $0.id == tabId })
+      XCTAssertEqual(tab.cwd, session.workspaces[index].rootPath)
       guard case .live(let hub) = tab.harnessBody?.binding else {
         return XCTFail("つながっていない")
       }
