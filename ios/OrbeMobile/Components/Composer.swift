@@ -16,17 +16,19 @@ struct Composer: View {
         Task { await send() }
       } label: {
         Icon(.send, size: 18, color: Palette.onAccent)
-          .frame(width: 44, height: 44)
+          .sending(isSending)
+          .padding(.horizontal, 13)
+          .frame(height: 44)
           .background(
             Palette.accent.opacity(isEnabled && !isSending ? 1 : 0.45),
             in: .rect(cornerRadius: 13, style: .circular))
       }
       .buttonStyle(RowButtonStyle())
-      .accessibilityLabel("送信")
+      .accessibilityLabel(isSending ? "送信中" : "送信")
       .disabled(!isEnabled)
     }
     .padding(EdgeInsets(top: 13, leading: 17, bottom: 11, trailing: 11))
-    .sending(isSending)
+    .disabled(isSending)
     .background {
       RoundedRectangle(cornerRadius: 20, style: .circular)
         .fill(Palette.composer)

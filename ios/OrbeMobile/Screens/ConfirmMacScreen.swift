@@ -27,10 +27,13 @@ struct ConfirmMacScreen: View {
         Button("QR コードを読み取り直す") { state.path.removeLast() }
           .buttonStyle(ActionButtonStyle(style: .primary))
       } else {
-        Button(failure == nil ? "登録" : "再試行") { Task { await register() } }
-          .buttonStyle(ActionButtonStyle(style: .primary))
-          .disabled(Registration.deviceName(deviceName).isEmpty)
-          .sending(isRegistering)
+        Button {
+          Task { await register() }
+        } label: {
+          Text(failure == nil ? "登録" : "再試行").sending(isRegistering)
+        }
+        .buttonStyle(ActionButtonStyle(style: .primary))
+        .disabled(isRegistering || Registration.deviceName(deviceName).isEmpty)
       }
     }
   }

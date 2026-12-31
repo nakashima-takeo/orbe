@@ -22,7 +22,7 @@ struct ChoicesFooter: View {
           buttons
           ScrollView { buttons }
         }
-        .sending(isSending)
+        .disabled(isSending)
       }
     }
   }
@@ -37,7 +37,7 @@ struct ChoicesFooter: View {
             Task { await state.choose(choice, for: request) }
           }
         } label: {
-          ChoiceLabel(choice: choice)
+          ChoiceLabel(choice: choice).sending(state.isSending(choice, for: request))
         }
         .buttonStyle(ActionButtonStyle(style: content.style(of: choice)))
       }

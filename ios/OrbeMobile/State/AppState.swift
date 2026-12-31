@@ -31,10 +31,12 @@ struct Notice: Equatable {
   }
 
   enum Progress: Equatable {
-    case sending
+    case sending(Choice.ID? = nil)
     case failed(Failure)
     case accepted
     case notStarted(since: Date?)
+
+    var isSending: Bool { if case .sending = self { true } else { false } }
   }
 
   let macs: any Macs
@@ -89,7 +91,11 @@ struct Notice: Equatable {
 
   func notice(on route: Route?) -> Notice? { path.last == route ? notice : nil }
 
-  func isSending(_ operation: Operation) -> Bool { progress[operation] == .sending }
+  func isSending(_ operation: Operation) -> Bool { progress[operation]?.isSending == true }
+
+  func isSending(_ choice: Choice?, for request: RequestRef) -> Bool {
+    progress[.answer(request)] == .sending(choice?.id)
+  }
 
   func failure(of operation: Operation) -> Failure? {
     if case .failed(let failure) = progress[operation] { failure } else { nil }
@@ -106,7 +112,7 @@ struct Notice: Equatable {
 
   func canUnregister(_ mac: Mac.ID) -> Bool {
     !progress.contains { operation, progress in
-      guard progress == .sending else { return false }
+      guard progress.isSending else { return false }
       return switch operation {
       case .answer(let request): request.mac == mac
       case .instruct(let tab): tab.mac == mac
@@ -169,7 +175,7 @@ struct Notice: Equatable {
     instructions = instructions.filter { !macs.hasClosed($0.key) }
     openings = openings.filter { !macs.hasRemoved($0.key) }
     progress = progress.filter { operation, progress in
-      progress == .sending || !operation.hasLostTarget(in: macs)
+      progress.isSending || !operation.hasLostTarget(in: macs)
     }
   }
 }
@@ -235,7 +241,7 @@ extension AppState {
 
   func unregister(_ mac: Mac.ID) async {
     guard canUnregister(mac), let name = macs.all[mac]?.name else { return }
-    progress[.unregister(mac)] = .sending
+    progress[.unregister(mac)] = .sending()
     let removal = await macs.unregister(mac)
     progress[.unregister(mac)] = nil
     switch removal {
@@ -264,7 +270,8 @@ extension AppState {
         contents.requests.first { $0.id == request.id }.flatMap(contents.origin)?.title
       } ?? ""
     let tab = macs.all.tab(waitingOn: request)
-    await perform(.answer(request), named: name) { () throws(Failure) in
+    let choice: Choice.ID? = if case .choice(let id, _) = answer { id } else { nil }
+    await perform(.answer(request), choice, named: name) { () throws(Failure) in
       let receipt = try await macs.answer(request, with: answer)
       return Outcome(
         progress: .accepted, notice: receipt == .accepted ? "回答を送信しました" : "すでに回答済みです", next: tab)
@@ -272,11 +279,11 @@ extension AppState {
   }
 
   private func perform(
-    _ operation: Operation, named name: String,
+    _ operation: Operation, _ choice: Choice.ID? = nil, named name: String,
     _ work: () async throws(Failure) -> Outcome
   ) async {
     guard !isSending(operation) else { return }
-    progress[operation] = .sending
+    progress[operation] = .sending(choice)
     let origin = path.last
     do throws(Failure) {
       let outcome = try await work()

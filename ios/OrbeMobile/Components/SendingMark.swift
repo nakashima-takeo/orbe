@@ -1,19 +1,25 @@
 import SwiftUI
 
 extension View {
-  func sending(_ isSending: Bool) -> some View {
-    disabled(isSending)
-      .overlay {
-        if isSending {
-          ProgressLine(text: "送信中")
-            .fixedSize()
-            .padding(.vertical, 9)
-            .padding(.horizontal, 16)
-            .background(Palette.notice, in: .capsule)
-            .transition(.opacity.animation(.easeIn(duration: 0.15).delay(0.3)))
-        }
+  func sending(_ isSending: Bool) -> some View { modifier(SendingMark(isSending: isSending)) }
+}
+
+private struct SendingMark: ViewModifier {
+  let isSending: Bool
+
+  @State private var isShown = false
+
+  func body(content: Content) -> some View {
+    ZStack {
+      content.opacity(isShown ? 0 : 1)
+      if isShown { ProgressLine(text: "送信中").fixedSize() }
+    }
+    .task(id: isSending) {
+      if isSending {
+        guard (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
       }
-      .animation(.default, value: isSending)
+      withAnimation(.easeIn(duration: 0.15)) { isShown = isSending }
+    }
   }
 }
 

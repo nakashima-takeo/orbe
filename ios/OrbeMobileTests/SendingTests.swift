@@ -23,6 +23,9 @@ import Testing
     let first = Task { await state.choose(allow, for: SampleData.emitRequest) }
     await macs.waitUntilHeld()
     #expect(state.isSending(.answer(SampleData.emitRequest)))
+    #expect(
+      SampleTexts.permissionChoices.filter { state.isSending($0, for: SampleData.emitRequest) }
+        == [allow])
     await state.choose(allow, for: SampleData.emitRequest)
     #expect(macs.calls == 1)
     await macs.finish(first, with: .noResponse)

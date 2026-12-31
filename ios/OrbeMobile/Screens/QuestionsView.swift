@@ -91,21 +91,27 @@ struct QuestionsView: View {
       OperationFailureLine(operation: .answer(request))
       HStack(spacing: 8) {
         ForEach(choices) { choice in
-          Button(choice.label) { Task { await state.choose(choice, for: request) } }
-            .buttonStyle(ActionButtonStyle(style: .plain))
+          Button {
+            Task { await state.choose(choice, for: request) }
+          } label: {
+            Text(choice.label).sending(state.isSending(choice, for: request))
+          }
+          .buttonStyle(ActionButtonStyle(style: .plain))
         }
         Spacer()
-        Button(advanceLabel) {
+        Button {
           if let next = draft.next {
             state.move(&draft, to: next, for: request)
           } else {
             Task { await state.submit(questions, to: request) }
           }
+        } label: {
+          Text(advanceLabel).sending(state.isSending(nil, for: request))
         }
         .buttonStyle(ActionButtonStyle(style: .primary, minWidth: 150))
         .disabled(!draft.canAdvance)
       }
-      .sending(state.isSending(.answer(request)))
+      .disabled(state.isSending(.answer(request)))
     }
   }
 
