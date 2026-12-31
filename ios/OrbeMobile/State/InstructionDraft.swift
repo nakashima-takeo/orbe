@@ -25,10 +25,3 @@ struct InstructionDraft: Equatable {
 
   mutating func endAttempt() { attempt = nil }
 }
-
-struct Revision: Equatable {
-  let choice: Choice
-  var text = ""
-
-  var instruction: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
-}

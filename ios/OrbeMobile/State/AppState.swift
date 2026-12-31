@@ -54,7 +54,7 @@ struct Notice: Equatable {
 
   private var progress: [Operation: Progress] = [:]
   private var questionDrafts: [RequestRef: QuestionDraft] = [:]
-  private var revisions: [RequestRef: Revision] = [:]
+  private var revisions: [RequestRef: String] = [:]
   private var instructions: [TabRef: InstructionDraft] = [:]
   private var openings: [WorkspaceRef: InstructionDraft] = [:]
   private var selectedMacID: Mac.ID?
@@ -68,8 +68,8 @@ struct Notice: Equatable {
     set { questionDrafts[request] = newValue }
   }
 
-  subscript(revision request: RequestRef) -> Revision? {
-    get { revisions[request] }
+  subscript(revision request: RequestRef) -> String {
+    get { revisions[request] ?? "" }
     set { revisions[request] = newValue }
   }
 

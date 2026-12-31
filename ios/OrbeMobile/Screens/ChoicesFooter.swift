@@ -5,16 +5,20 @@ struct ChoicesFooter: View {
   let content: RequestContent
 
   @Environment(AppState.self) private var state
+  @State private var revising: Choice?
 
   private var isSending: Bool { state.isSending(.answer(request)) }
 
   var body: some View {
     ScreenFooter {
       OperationFailureLine(operation: .answer(request))
-      if let revision = Binding(Bindable(state)[revision: request]) {
-        Composer(placeholder: "修正内容を入力…", text: revision.text, isSending: isSending) {
+      if let revising {
+        Composer(
+          placeholder: "修正内容を入力…", text: Bindable(state)[revision: request], isSending: isSending
+        ) {
           await state.choose(
-            revision.wrappedValue.choice, for: request, text: revision.wrappedValue.instruction)
+            revising, for: request,
+            text: state[revision: request].trimmingCharacters(in: .whitespacesAndNewlines))
         }
       } else {
         // 説明の長い選択肢があり、画面の半分に収まらないときは、並び全体をスクロールする。
@@ -32,7 +36,7 @@ struct ChoicesFooter: View {
       ForEach(content.choices) { choice in
         Button {
           if choice.requiresText {
-            state[revision: request] = Revision(choice: choice)
+            revising = choice
           } else {
             Task { await state.choose(choice, for: request) }
           }

@@ -104,6 +104,15 @@ import XCTest
     write(in: "修正内容を入力…", andPress: "送信")
   }
 
+  func testReopenedPlanOffersChoices() {
+    open("plan")
+    app.buttons["修正を依頼"].tap()
+    XCTAssertTrue(app.textFields["修正内容を入力…"].waitForExistence(timeout: 10))
+    app.buttons["戻る"].tap()
+    row("自動再接続").tap()
+    XCTAssertTrue(app.buttons["中断"].waitForExistence(timeout: 10), "開き直すと、ほかの答えを選べる")
+  }
+
   func testFailedAnswerKeepsButtonName() {
     open("fail")
     let failure = app.staticTexts.matching(
