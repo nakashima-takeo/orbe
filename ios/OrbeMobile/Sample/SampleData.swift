@@ -18,7 +18,7 @@ struct SampleData {
     addCore(to: &pro, including: extra)
     addGateway(to: &pro)
     addGhostty(to: &pro, including: extra)
-    addDocs(to: &pro)
+    addDocs(to: &pro, including: extra)
     var mini = Mac.Contents(workspaces: [Self.core, Self.remote, Self.docs, Self.home])
     addMini(to: &mini, including: extra)
     macs = [
@@ -53,6 +53,7 @@ extension SampleData {
   static let zigTab = TabRef(mac: macBookPro, id: 8)
   static let wordsTab = TabRef(mac: macBookPro, id: 9)
   static let tocTab = TabRef(mac: macBookPro, id: 10)
+  static let buildTab = TabRef(mac: macBookPro, id: 11)
   static let releaseTab = TabRef(mac: macMini, id: 1)
   static let nightTab = TabRef(mac: macMini, id: 2)
   static let reconnectTab = TabRef(mac: macMini, id: 3)
@@ -151,7 +152,8 @@ extension SampleData {
       add(
         Self.cellTab, to: &contents, in: Self.ghostty, "セル描画の修正",
         Mac.Activity(agent: "codex", state: .waiting, changedAt: minutesAgo(6)),
-        showing: .screen(SampleTexts.cellScreen))
+        showing: .conversation(
+          Conversation(prompt: "全角文字の右半分が欠けるのを直して"), screen: SampleTexts.cellScreen))
       contents.requests.append(
         Mac.Request(
           id: "cell", owner: .tab(Self.cellTab.id), agent: "codex",
@@ -167,7 +169,25 @@ extension SampleData {
       showing: .screen(SampleTexts.zigScreen))
   }
 
-  private mutating func addDocs(to contents: inout Mac.Contents) {
+  private mutating func addDocs(to contents: inout Mac.Contents, including extra: Extra?) {
+    if extra == .macOnlyRequest {
+      add(
+        Self.buildTab, to: &contents, in: Self.docs, "ビルドの警告の解消",
+        Mac.Activity(agent: "codex", state: .waiting, changedAt: minutesAgo(7)),
+        showing: .conversation(
+          Conversation(prompt: "ビルドの警告をなくして", response: SampleTexts.buildResponse)))
+      contents.requests.append(
+        Mac.Request(
+          id: "build", owner: .tab(Self.buildTab.id), agent: "codex",
+          heading: "npm install --save-dev remark-lint", raisedAt: minutesAgo(7),
+          isAnswerable: false))
+      add(
+        Mac.Request(
+          id: "link", owner: .job(workspaceID: Self.docs.id, name: "リンク切れの確認"),
+          agent: "codex", heading: "npx linkinator docs", raisedAt: minutesAgo(8),
+          isAnswerable: false),
+        on: Self.macBookPro, to: &contents, showing: .permission(SampleTexts.linkCheck))
+    }
     add(
       Self.wordsTab, to: &contents, in: Self.docs, "用語の統一",
       Mac.Activity(agent: "agy", state: .working, changedAt: minutesAgo(4)),

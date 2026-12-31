@@ -93,7 +93,7 @@ import Testing
     #expect(state.agents.working.first?.title == "deploy スクリプトの整理")
     #expect(state.agents.working.first?.since == now)
     guard
-      case .content(.conversation(let conversation), .working) = try detail(subject, in: state)
+      case .content(.conversation(let conversation, _), .working) = try detail(subject, in: state)
         .body
     else { return #expect(Bool(false)) }
     #expect(conversation == Conversation(prompt: "deploy スクリプトを整理して"))
@@ -174,17 +174,6 @@ import Testing
     #expect(try choose("今回のみ許可", for: .request(SampleData.jobRequest), in: state))
     #expect(state.agents.waiting.map(\.title) == ["deploy スクリプトの整理", "emit API の移行"])
     #expect(state.agents.working == working)
-  }
-
-  @Test("Mac でだけ答えられる待ちには、その Mac で回答するよう示す") func requestAnswerableOnlyOnMac() throws {
-    let state = makeState(including: .macOnlyRequest)
-    let row = try #require(state.agents.waiting.first { $0.title == "セル描画の修正" })
-    #expect(row.message == "MacBook Pro で回答してください")
-    for subject in [row.subject, .tab(SampleData.cellTab)] {
-      guard case .content(.screen, .answerOnMac(let text)) = try detail(subject, in: state).body
-      else { return #expect(Bool(false)) }
-      #expect(text == "MacBook Pro で回答してください")
-    }
   }
 
   @Test("指示を送ると、実行中になる") func instructingStartsWorking() throws {

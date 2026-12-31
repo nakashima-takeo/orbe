@@ -4,6 +4,6 @@ struct Conversation: Equatable, Sendable {
 }
 
 enum TabContent: Equatable, Sendable {
-  case conversation(Conversation)
+  case conversation(Conversation, screen: String? = nil)
   case screen(String)
 }

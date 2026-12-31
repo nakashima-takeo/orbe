@@ -1,15 +1,19 @@
 import SwiftUI
 
-struct TabContentView: View {
-  let content: TabContent
+struct DetailContentView: View {
+  let content: Detail.Content
   let footer: Detail.Footer?
 
   var body: some View {
     switch content {
-    case .conversation(let conversation):
-      ScreenBody(top: 12, side: 18, bottom: 20) { ConversationView(conversation: conversation) }
+    case .conversation(let conversation, let heading):
+      ScreenBody(top: 12, side: 18, bottom: 20) {
+        ConversationView(conversation: conversation, heading: heading)
+      }
     case .screen(let text):
       ScreenBody(top: 12, side: 18, bottom: 24) { TerminalText(text: text) }
+    case .permission(let permission):
+      ScreenBody(top: 14, side: 20, bottom: 20) { PermissionView(permission: permission) }
     }
     switch footer {
     case .reply(let tab): ReplyFooter(tab: tab)
@@ -22,9 +26,16 @@ struct TabContentView: View {
 
 private struct ConversationView: View {
   let conversation: Conversation
+  let heading: String?
 
   var body: some View {
     VStack(alignment: .leading, spacing: 18) {
+      if let heading {
+        Text(heading)
+          .textStyle(16, line: 25, weight: .semibold)
+          .accessibilityAddTraits(.isHeader)
+          .padding(.horizontal, 4)
+      }
       if let prompt = conversation.prompt {
         HStack(alignment: .top, spacing: 9) {
           Icon(.prompt, size: 13, color: Palette.accent).padding(.top, 5)

@@ -3,7 +3,7 @@ import Foundation
 enum SampleScreen: String, CaseIterable {
   case list, gw, emit, plan, docs, job, mac, fail, offline
   case spaces, rate, server, new, add, confirm, refused, settings
-  case diff
+  case diff, heading
 
   @MainActor func makeState() -> AppState {
     let state = AppState(macs: SampleMacs(data, failingOnce: failingOnce))
@@ -46,6 +46,7 @@ enum SampleScreen: String, CaseIterable {
       state.show(.workspaces)
       state.path = [.settings(opening: SampleData.macMini)]
     case .diff: state.path = [.detail(.request(SampleData.adapterRequest))]
+    case .heading: state.path = [.detail(.tab(SampleData.buildTab))]
     }
     return state
   }
@@ -53,7 +54,7 @@ enum SampleScreen: String, CaseIterable {
   private var data: SampleData {
     switch self {
     case .plan: SampleData(now: Date(), including: .plan)
-    case .mac: SampleData(now: Date(), including: .macOnlyRequest)
+    case .mac, .heading: SampleData(now: Date(), including: .macOnlyRequest)
     case .diff: SampleData(now: Date(), including: .secondRequest)
     case .offline, .settings: SampleData(now: Date(), isMacMiniOffline: true)
     default: SampleData(now: Date())

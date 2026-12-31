@@ -88,6 +88,10 @@ enum SampleTexts {
     materials: [.command(Excerpt(text: "git push origin deps/2026-12"))],
     choices: permissionChoices)
 
+  static let linkCheck = Permission(
+    title: "npx linkinator docs",
+    materials: [.command(Excerpt(text: "npx linkinator docs"))], choices: [])
+
   static let planChoices = [
     Choice(id: "auto", label: "承認（編集は自動で許可）", kind: .allowAlways),
     Choice(id: "ask", label: "承認（編集ごとに確認）", kind: .allowOnce),
@@ -121,6 +125,12 @@ enum SampleTexts {
     - docs/emit.md: 引数の表を最新の実装に合わせて修正
 
     英語版の README はまだ更新していません。こちらも更新しますか？
+    """
+
+  static let buildResponse = """
+    警告は 12 件あり、すべて Markdown の書式に関するものです。
+
+    書式を検査するために、remark-lint を追加します。
     """
 
   static let rateResponse = """

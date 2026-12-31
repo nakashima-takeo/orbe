@@ -10,7 +10,13 @@ struct Detail: Equatable {
 
   enum Body: Equatable {
     case request(RequestRef, RequestContent)
-    case content(TabContent, Footer?)
+    case content(Content, Footer?)
+  }
+
+  enum Content: Equatable {
+    case conversation(Conversation, heading: String? = nil)
+    case screen(String)
+    case permission(Permission)
   }
 
   enum Footer: Equatable {
@@ -34,16 +40,13 @@ extension Detail {
         workspace: contents.workspaceName(tab.workspaceID), title: tab.title,
         agent: tab.activity?.agent, mac: label)
       let requests = contents.requests.filter { $0.owner == .tab(ref.id) }
-      let answerable = requests.filter(\.isAnswerable).min { $0.raisedAt < $1.raisedAt }
-      if let answerable {
-        let request = RequestRef(mac: mac.id, id: answerable.id)
-        guard let content = macs.content(of: request) else { return nil }
-        body = .request(request, content)
+        .sorted { $0.raisedAt < $1.raisedAt }
+      if let request = requests.first(where: \.isAnswerable) ?? requests.first {
+        guard let body = Body(request, on: mac, in: macs) else { return nil }
+        self.body = body
       } else {
         guard let content = macs.content(of: ref) else { return nil }
-        body = .content(
-          content.hidingResponse(tab.activity?.state == .working),
-          requests.isEmpty ? Footer(tab, ref) : .answerOnMac(mac.answerOnMacText))
+        body = .content(Content(content, of: tab), Footer(tab, ref))
       }
     case .request(let ref):
       guard let request = contents.requests.first(where: { $0.id == ref.id }),
@@ -51,13 +54,46 @@ extension Detail {
       else { return nil }
       header = Header(
         workspace: origin.workspace, title: origin.title, agent: request.agent, mac: label)
-      if !request.isAnswerable, let tab = origin.tab {
-        guard let content = macs.content(of: TabRef(mac: mac.id, id: tab)) else { return nil }
-        body = .content(content, .answerOnMac(mac.answerOnMacText))
-      } else {
-        guard let content = macs.content(of: ref) else { return nil }
-        body = .request(ref, content)
-      }
+      guard let body = Body(request, on: mac, in: macs) else { return nil }
+      self.body = body
+    }
+  }
+}
+
+extension Detail.Body {
+  @MainActor fileprivate init?(_ request: Mac.Request, on mac: Mac, in macs: SampleMacs) {
+    let ref = RequestRef(mac: mac.id, id: request.id)
+    if request.isAnswerable {
+      guard let content = macs.content(of: ref) else { return nil }
+      self = .request(ref, content)
+    } else {
+      self = .content(
+        Detail.Content(request, ref, in: macs), .answerOnMac(mac.answerOnMacText))
+    }
+  }
+}
+
+extension Detail.Content {
+  fileprivate init(_ content: TabContent, of tab: Mac.Tab) {
+    switch content {
+    case .screen(let text): self = .screen(text)
+    case .conversation(let conversation, _):
+      let isWorking = tab.activity?.state == .working
+      self = .conversation(isWorking ? Conversation(prompt: conversation.prompt) : conversation)
+    }
+  }
+
+  @MainActor fileprivate init(_ request: Mac.Request, _ ref: RequestRef, in macs: SampleMacs) {
+    let tab: TabContent? =
+      if case .tab(let id) = request.owner {
+        macs.content(of: TabRef(mac: ref.mac, id: id))
+      } else { nil }
+    switch (tab, macs.content(of: ref)) {
+    case (.screen(let text), _), (.conversation(_, screen: let text?), _): self = .screen(text)
+    case (.conversation(let conversation, screen: nil), _):
+      self = .conversation(conversation, heading: request.heading)
+    case (nil, .permission(let permission)): self = .permission(permission)
+    case (nil, _): self = .conversation(Conversation(), heading: request.heading)
     }
   }
 }
@@ -69,12 +105,5 @@ extension Detail.Footer {
     case .working: self = .working
     case .waiting, nil: return nil
     }
-  }
-}
-
-extension TabContent {
-  fileprivate func hidingResponse(_ isHidden: Bool) -> TabContent {
-    guard isHidden, case .conversation(let conversation) = self else { return self }
-    return .conversation(Conversation(prompt: conversation.prompt, response: nil))
   }
 }

@@ -23,7 +23,7 @@ struct DetailScreen: View {
         case .request(let request, let content):
           RequestView(request: request, content: content, draft: draft).id(request)
         case .content(let content, let footer):
-          TabContentView(content: content, footer: footer)
+          DetailContentView(content: content, footer: footer)
         }
       }
     }
