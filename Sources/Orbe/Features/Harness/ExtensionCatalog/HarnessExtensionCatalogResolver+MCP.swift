@@ -102,8 +102,6 @@ extension HarnessExtensionCatalogResolver {
 }
 
 extension HarnessExtensionRuntimeView {
-  private static let pluginRootEnvironmentName = "PLUGIN_ROOT"
-
   func resolveMCPServers(searchPATH: String?) -> HarnessResolvedMCPServers {
     var servers: [HarnessACPMCPServer] = []
     var excluded: [HarnessExcludedMCPServer] = []
@@ -121,12 +119,14 @@ extension HarnessExtensionRuntimeView {
           excluded.append(HarnessExcludedMCPServer(name: server.name, reason: .commandNotFound))
           continue
         }
-        let pluginRoot = HarnessACPMCPServer.EnvEntry(
-          name: Self.pluginRootEnvironmentName, value: server.pluginRootPath)
+        let rootVariables = HarnessPluginRootVariable.allCases.map {
+          HarnessACPMCPServer.EnvEntry(name: $0.rawValue, value: server.pluginRootPath)
+        }
+        let ownNames = Set(rootVariables.map(\.name))
         servers.append(
           HarnessACPMCPServer(
             name: server.name, command: executable, args: args,
-            env: env.filter { $0.name != pluginRoot.name } + [pluginRoot]))
+            env: env.filter { !ownNames.contains($0.name) } + rootVariables))
       case .http(let url, let headers):
         servers.append(.http(name: server.name, url: url, headers: headers))
       }

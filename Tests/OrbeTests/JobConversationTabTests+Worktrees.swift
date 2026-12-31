@@ -17,6 +17,7 @@ extension JobConversationTabTests {
     let body = try XCTUnwrap(tab.harnessBody)
     let path = try worktree(of: id).path
     XCTAssertEqual(tab.cwd, path)
+    XCTAssertEqual(Set(wc.session.foldersUsedByJobs?() ?? []), [path], "ジョブの作業場が、使用中にならない")
 
     try allow(in: body)
     let hub = try tabHub(of: body)

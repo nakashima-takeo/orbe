@@ -69,7 +69,7 @@ extension SessionController {
   }
 
   @MainActor
-  func bindEmptyConversation(
+  private func bindEmptyConversation(
     body: HarnessTabBody,
     tab: WorkspaceTab?,
     workspace: Workspace?

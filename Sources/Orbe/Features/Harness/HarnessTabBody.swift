@@ -1,7 +1,7 @@
 import Foundation
 
 final class HarnessTabBody {
-  typealias Rebind = @MainActor (HarnessTabBody) -> Void
+  typealias Rebind = @MainActor () -> Void
 
   private struct ActiveConnectTask {
     let token: UInt64
@@ -111,7 +111,7 @@ final class HarnessTabBody {
   func materialize() {
     guard !isClosed, case .dormant = binding, let action = rebind else { return }
     rebind = nil
-    MainActor.assumeIsolated { action(self) }
+    MainActor.assumeIsolated { action() }
   }
 
   @MainActor

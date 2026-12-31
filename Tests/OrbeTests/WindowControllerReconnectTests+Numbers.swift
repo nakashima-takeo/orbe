@@ -82,7 +82,7 @@ extension WindowControllerReconnectTests {
     for isRemainingHost in [true, false] {
       let wc = try open([.terminal(cwd: "/tmp", id: 1), .terminal(cwd: "/tmp", id: 2)])
       let new = try XCTUnwrap(wc.session.openTab(workspaceIndex: 0, cwd: "/tmp")).tabId
-      for tab in wc.current.tabs { tab.terminalBody?.paste("ls") }
+      for tab in wc.current.tabs { tab.terminalBody?.terminal.paste("ls") }
 
       tabTerminals.finishListing([try running(2)], isRemainingHost: isRemainingHost)
 

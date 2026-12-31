@@ -46,10 +46,14 @@ enum ExtensionCatalogFixture {
   }
 
   static func symlink(_ link: URL, to destination: URL) throws {
+    try symlink(link, toPath: destination.path)
+  }
+
+  static func symlink(_ link: URL, toPath destination: String) throws {
     try FileManager.default.createDirectory(
       at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
     try FileManager.default.createSymbolicLink(
-      atPath: link.path, withDestinationPath: destination.path)
+      atPath: link.path, withDestinationPath: destination)
   }
 
   static func sparseMaxSizeFile(at url: URL) throws {

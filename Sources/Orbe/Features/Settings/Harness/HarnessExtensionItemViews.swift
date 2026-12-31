@@ -88,15 +88,12 @@ struct HarnessExtensionDiagnosticRow: View {
 
   var body: some View {
     HStack(alignment: .top, spacing: Theme.Space.step) {
-      MarkGlyph(
-        kind: item.isError ? .errorCircle : .warning, width: 11,
-        color: item.isError ? Color.theme.danger : Color.theme.stateWaiting
-      )
-      .padding(.top, 2)
+      MarkGlyph(kind: glyph.kind, width: 11, color: glyph.color)
+        .padding(.top, 2)
       VStack(alignment: .leading, spacing: Theme.Space.hair) {
         Text(item.message.text)
           .font(Font.theme.bodySmall)
-          .foregroundStyle(item.isError ? Color.theme.danger : Color.theme.textPrimary)
+          .foregroundStyle(messageColor)
           .fixedSize(horizontal: false, vertical: true)
         if let location = locationText {
           Text(location)
@@ -107,6 +104,22 @@ struct HarnessExtensionDiagnosticRow: View {
             .textSelection(.enabled)
         }
       }
+    }
+  }
+
+  private var glyph: (kind: MarkGlyphKind, color: Color) {
+    switch item.severity {
+    case .error: (.errorCircle, Color.theme.danger)
+    case .warning: (.warning, Color.theme.stateWaiting)
+    case .note: (.info, Color.theme.textMuted)
+    }
+  }
+
+  private var messageColor: Color {
+    switch item.severity {
+    case .error: Color.theme.danger
+    case .warning: Color.theme.textPrimary
+    case .note: Color.theme.textSecondary
     }
   }
 
@@ -161,8 +174,8 @@ struct HarnessExtensionMCPRow: View {
   var body: some View {
     VStack(alignment: .leading, spacing: Theme.Space.tick) {
       HarnessExtensionItemHeader(
-        name: item.name.text, detail: item.transport, isInvalid: item.isInvalid,
-        isConflicted: item.isConflicted, badges: item.badges, isInactive: item.isInactive)
+        name: item.name.text, detail: item.transport, isInvalid: item.validity == .invalid,
+        isConflicted: item.isConflicted, badges: badges, isInactive: item.isInactive)
       if let target = item.target {
         HarnessExtensionCodeText(text: target)
       }
@@ -182,6 +195,16 @@ struct HarnessExtensionMCPRow: View {
       }
       HarnessExtensionDiagnosticList(section: item.diagnostics)
     }
+  }
+
+  private var badges: [HarnessExtensionBadge] {
+    guard item.validity == .skipped else { return item.badges }
+    let isStoppedByAuthor = item.diagnostics.items.allSatisfy { $0.severity == .note }
+    return item.badges + [
+      HarnessExtensionBadge(
+        text: l10n.string(.settingsHarnessExtSkippedBadge),
+        tone: isStoppedByAuthor ? .plain : .waiting)
+    ]
   }
 }
 

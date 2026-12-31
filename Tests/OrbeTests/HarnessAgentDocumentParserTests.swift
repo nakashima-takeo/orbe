@@ -42,7 +42,7 @@ final class HarnessAgentDocumentParserTests: OrbeTestCase {
       XCTAssertEqual(outcome.localName, rejected.localName, label)
       XCTAssertEqual(outcome.collisionKey, rejected.collisionKey, label)
       XCTAssertNil(outcome.description, label)
-      XCTAssertNil(outcome.instructions, label)
+      XCTAssertNil(outcome.body, label)
     }
   }
 

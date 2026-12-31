@@ -9,6 +9,7 @@ extension DesignGallerySnapshotTests {
     try renderTopBarSettingsGearSnapshots(dir: dir)
     try renderHarnessSettingsRootAndSubpalettes(dir: dir)
     try renderHarnessExtensionsSnapshots(dir: dir)
+    try renderHarnessPluginFormatsGallery(dir: dir)
   }
 
   private func renderTopBarSettingsGearSnapshots(dir: URL) throws {
@@ -196,7 +197,9 @@ extension DesignGallerySnapshotTests {
     }
   }
 
-  func makeHarnessPalette(context: HarnessSettingsContext) -> SettingsPaletteModel {
+  func makeHarnessPalette(
+    context: HarnessSettingsContext, language: Language = .ja
+  ) -> SettingsPaletteModel {
     var global = SettingsLayer()
     global[SettingKeys.fontSize] = 14
     global[SettingKeys.defaultAgent] = "claude"
@@ -204,7 +207,7 @@ extension DesignGallerySnapshotTests {
       values: ScopedSettingsValues(global: global),
       fontNames: ["Menlo", "Monaco"],
       agents: ["claude", "codex", "agy"],
-      localization: LocalizationStore(language: .ja),
+      localization: LocalizationStore(language: language),
       harnessContext: context)
   }
 }

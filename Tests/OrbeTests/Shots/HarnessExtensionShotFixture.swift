@@ -8,6 +8,12 @@ import XCTest
 struct HarnessExtensionShotFixture {
   typealias Fixture = ExtensionCatalogFixture
 
+  enum Contents {
+    case all
+    case unsupportedComponentsOnly
+    case empty
+  }
+
   let base: URL
   let userRoot: URL
   let repoDir: URL
@@ -51,7 +57,9 @@ struct HarnessExtensionShotFixture {
     }
   }
 
-  static func make(name: String, standalone: Bool = true) throws -> HarnessExtensionShotFixture {
+  static func make(
+    name: String, contents: Contents = .all
+  ) throws -> HarnessExtensionShotFixture {
     let base = TestScratch.caseDir.appendingPathComponent(
       "\(name)-\(UUID().uuidString)", isDirectory: true)
     let repoDir = base.appendingPathComponent("orbe-demo", isDirectory: true)
@@ -61,8 +69,14 @@ struct HarnessExtensionShotFixture {
       withIntermediateDirectories: true)
     try FileManager.default.createDirectory(at: userRoot, withIntermediateDirectories: true)
     try installAgents(base: base)
-    if standalone {
-      try writePlugins(userRoot: userRoot, orbe: repoDir.appendingPathComponent(".orbe"))
+    let userPlugins = userRoot.appendingPathComponent("plugins", isDirectory: true)
+    let repositoryPlugins = repoDir.appendingPathComponent(".orbe/plugins", isDirectory: true)
+    if contents != .empty {
+      try writeClaudePlugin(userPlugins.appendingPathComponent("release-kit"))
+      try writeCursorPlugin(repositoryPlugins.appendingPathComponent("style-guide"))
+    }
+    if contents == .all {
+      try writePlugins(user: userPlugins, repository: repositoryPlugins)
       try writeUserStandalone(userRoot)
       try writeRepositoryStandalone(repoDir)
     }
@@ -78,8 +92,7 @@ struct HarnessExtensionShotFixture {
     try store.setRepositoryTrust(scope: target.scope)
   }
 
-  private static func writePlugins(userRoot: URL, orbe: URL) throws {
-    let plugins = userRoot.appendingPathComponent("plugins", isDirectory: true)
+  private static func writePlugins(user plugins: URL, repository: URL) throws {
     let auto = plugins.appendingPathComponent("auto", isDirectory: true)
     try Fixture.write(
       #"{"name": "auto", "displayName": "Auto Kit", "version": "0.3.0", "description": "計画とレビューのエージェント"}"#,
@@ -96,12 +109,71 @@ struct HarnessExtensionShotFixture {
     try Fixture.mcp(
       in: plugins.appendingPathComponent("web-search"),
       #"{"mcpServers": {"docs": {"type": "http", "url": "https://mcp.example.com/docs"}}}"#)
+    try Fixture.mcp(
+      in: plugins.appendingPathComponent("ticket-sync"),
+      #"{"mcpServers": {"ticket-sync": {"command": "uvx", "args": ["ticket-sync"], "cwd": "/srv"}}}"#
+    )
     try Fixture.write(
       #"{"name": "notes", "description": "個人用の議事メモ整理"}"#,
       to: plugins.appendingPathComponent("notes/plugin.json"))
     try Fixture.write(
       #"{"name": "notes", "description": "チーム版の議事メモ整理"}"#,
-      to: orbe.appendingPathComponent("plugins/notes/plugin.json"))
+      to: repository.appendingPathComponent("notes/plugin.json"))
+    try writePluginWithSkippedServers(repository.appendingPathComponent("ops-tools"))
+  }
+
+  private static func writeClaudePlugin(_ root: URL) throws {
+    try Fixture.write(
+      #"""
+      {"name": "release-kit", "displayName": "Release Kit", "version": "1.4.0",
+       "description": "リリース作業の手順と確認", "author": {"name": "Example Team"}, "license": "MIT"}
+      """#, to: root.appendingPathComponent(".claude-plugin/plugin.json"))
+    try Fixture.write(
+      "---\ndescription: リリースを実行する\n---\n", to: root.appendingPathComponent("commands/release.md"))
+    try Fixture.write(
+      #"{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "true"}]}]}}"#,
+      to: root.appendingPathComponent("hooks/hooks.json"))
+    try Fixture.agent(
+      in: root, "release-manager", description: "リリースの進行を管理する",
+      body: "${CLAUDE_PLUGIN_ROOT}/docs/checklist.md の順に確認してください。")
+    try Fixture.skill(
+      in: root, "release-check",
+      description: ">\n  リリース前の確認を行う。\n  Use when: 版を上げる前、または配布物を作る前",
+      body: "変更履歴と版番号を照合します。")
+  }
+
+  private static func writeCursorPlugin(_ root: URL) throws {
+    try Fixture.write(
+      #"{"name": "style-guide", "version": "0.2.0", "description": "コードの書き方の規約"}"#,
+      to: root.appendingPathComponent(".cursor-plugin/plugin.json"))
+    try Fixture.write(
+      "---\ndescription: Swift の規約\nglobs: [\"**/*.swift\"]\n---\n",
+      to: root.appendingPathComponent("rules/swift.mdc"))
+    try Fixture.skill(
+      in: root, "review-style", description: "規約に沿っているかを確かめる", body: "規約と差分を照合します。")
+  }
+
+  private static func writePluginWithSkippedServers(_ root: URL) throws {
+    try Fixture.write(
+      #"{"name": "ops-tools", "displayName": "Operations Tools", "description": "障害対応と運用の道具"}"#,
+      to: root.appendingPathComponent(".claude-plugin/plugin.json"))
+    try Fixture.write(
+      #"""
+      {"mcpServers": {
+        "archive": {"command": "npx", "args": ["archive-mcp"], "disabled": true},
+        "metrics": {"type": "http", "url": "https://metrics.example.com/mcp", "timeout": 30},
+        "tickets": {"type": "http", "url": "https://tickets.example.com/mcp",
+          "oauth": {"clientId": "ops-tools"}},
+        "warehouse-production-read-replica": {"command": "warehouse-mcp", "cwd": "/srv/warehouse",
+          "env": {"WAREHOUSE_ENDPOINT": "${user_config.WAREHOUSE_PRODUCTION_READ_REPLICA_ENDPOINT_URL}"}}
+      }}
+      """#, to: root.appendingPathComponent(".mcp.json"))
+    try Fixture.skill(
+      in: root, "incident-report", description: "障害の報告書を作成する", body: "時系列と影響範囲をまとめます。")
+    try Fixture.write(
+      "---\nname: incident-report\ndescription: 当番向けに障害の一次報告を作成する\n---\n影響範囲を 3 行で伝えます。\n",
+      to: root.appendingPathComponent(
+        "skills/platform/observability/on-call/escalation-and-postmortem/incident-report/SKILL.md"))
   }
 
   private static func writeUserStandalone(_ userRoot: URL) throws {
@@ -112,7 +184,11 @@ struct HarnessExtensionShotFixture {
     try Fixture.mcp(
       in: userRoot,
       #"""
-      {"mcpServers": {"docs": {"command": "/bin/echo", "args": ["docs"]},
+      {"mcpServers": {
+       "archive": {"command": "uvx", "args": ["archive-mcp"], "disabled": true},
+       "docs": {"command": "/bin/echo", "args": ["docs"], "timeout": 30},
+       "tickets": {"type": "http", "url": "https://tickets.example.com/mcp",
+         "oauth": {"clientId": "orbe"}},
        "search": {"command": "uvx", "args": ["search-mcp"], "env": {"SEARCH_REGION": "jp"}}}}
       """#)
     try Fixture.hooks(

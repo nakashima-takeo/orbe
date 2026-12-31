@@ -1,7 +1,7 @@
 ---
 title: 全体構成
 description: 実行体と制御チャネル・state dir・Sources/ モジュール構成の一望図
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # 全体構成
@@ -80,10 +80,11 @@ Sources/
       Markdown/          Markdown の AST 解析・HTML 化・脚注の前処理（AppKit 非依存）
       Shell/             ログインシェル由来の PATH 解決・GUI エディタ起動・
                          画面を持たないコマンドの実行と、残ったプロセスの停止
-    Features/            機能単位（Agent / Attention / Chrome / Completion /
-                         Control / Editor / Harness / Help / Jobs / MenuBar /
-                         Search / Settings / Sound / Update / Workspace /
-                         Worktree / WorktreePalette）
+    Features/            機能単位（Agent / Attention / Chrome / ClosedAgents /
+                         Completion / Control / Editor / Harness / Help /
+                         Home / Jobs / LoginItem / MenuBar / Search /
+                         Settings / Sound / Update / Workspace / Worktree /
+                         WorktreePalette）
     DesignSystem/        トークン・パレット・共有コンポーネント（正は design/）
   OrbePaths/             state dir と各ソケット（control.sock・host.sock・report.sock）の解決、control.sock の所有プロセス ID の記録・読取、state dir・端末ホストの専有の共有土台（Foundation のみ）
   OrbeControlClient/     control.sock への接続・送信前の接続先の照合・1 往復（JSON を扱わない。Foundation・os のみ）

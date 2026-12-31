@@ -210,13 +210,12 @@ final class HostTerminalReadingTests: OrbeTestCase {
   func testANumberThatStaysInUseFailsOnlyItsTerminalAtTheLimit() throws {
     let (host, terminals) = try connectedTerminals(responseLimit: .milliseconds(300))
     let terminal = launch(in: terminals)
-    let view = SurfaceView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), terminal: terminal)
-    view.attachSurface()
-    XCTAssertNotNil(view.surface)
+    weak var surface = try terminal.openScreen()
+    XCTAssertNotNil(surface)
 
     refuseUntilTheLimit(terminal, on: host)
 
-    pumpMain(until: { view.surface == nil }, "surface を破棄する")
+    pumpMain(until: { surface == nil }, "surface を破棄する")
     XCTAssertEqual(terminals.hostState, .connected)
   }
 

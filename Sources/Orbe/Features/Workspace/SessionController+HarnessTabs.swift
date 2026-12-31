@@ -6,7 +6,7 @@ extension SessionController {
     let tab = WorkspaceTab(
       id: tabIds.next(), harnessConversationId: UUID(), cwd: HomeFolder.url.path, group: group,
       binding: .dormant, storageScope: .home,
-      rebind: { [weak self, weak workspace] _ in self?.connect(weakTab, workspace) })
+      rebind: { [weak self, weak workspace] in self?.connect(weakTab, workspace) })
     weakTab = tab
     return wire(tab)
   }
@@ -29,7 +29,7 @@ extension SessionController {
       group: group,
       binding: .dormant,
       explicitTitle: explicitTitle,
-      rebind: { [weak self, weak workspace] _ in self?.connect(weakTab, workspace) }
+      rebind: { [weak self, weak workspace] in self?.connect(weakTab, workspace) }
     )
     weakTab = tab
     tab.harnessBody?.isUsedByJobRun = { [weak self] in
