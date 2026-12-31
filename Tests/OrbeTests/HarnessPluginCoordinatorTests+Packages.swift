@@ -51,7 +51,7 @@ extension HarnessPluginCoordinatorTests {
   }
 
   func testLaunchCollectsFoldersWithoutARegistrationAndConnectsOnlyIfAllowed() throws {
-    let env = makeEnv()
+    let (controller, env) = try makeWindow()
     let remote = try HarnessPluginRemoteFixture()
     try remote.manifest("kit")
     try remote.skill("review")
@@ -69,7 +69,7 @@ extension HarnessPluginCoordinatorTests {
         at: root.appendingPathComponent(path), withIntermediateDirectories: true)
     }
 
-    env.coordinator.startMaintenance(updatesAutomatically: false)
+    controller.startHarnessPluginMaintenance()
 
     pumpMain(until: { self.packages() == ["kit/\(commit)"] && self.stagings().isEmpty }, "回収")
     pumpMain(until: { !env.coordinator.hasPendingWork }, "回収の終わり")

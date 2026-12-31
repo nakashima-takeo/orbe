@@ -185,6 +185,18 @@ final class HarnessPluginCoordinatorTests: OrbeTestCase {
     return Env(runtime: runtime)
   }
 
+  func makeWindow() throws -> (controller: WindowController, env: Env) {
+    let workspace = WorkspaceState(
+      name: "main", rootPath: TestScratch.caseDir.path, activeTab: 0, tabs: [])
+    try JSONEncoder().encode(
+      WorkspacesFile(
+        version: WorkspacePersistence.version, activeWorkspace: 0, workspaces: [workspace])
+    ).write(to: workspacesFile())
+    let controller = WindowController(window: OrbeWindowFake(), terminals: TabTerminalsFake())
+    addTeardownBlock { @MainActor in controller.session.finalizeHarnessForTermination() }
+    return (controller, Env(runtime: controller.harnessRuntime))
+  }
+
   func fetch(
     _ url: String, _ env: Env, progress: HarnessPluginProgress? = nil
   ) throws -> HarnessPluginFetch {

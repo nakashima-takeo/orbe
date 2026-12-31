@@ -25,7 +25,7 @@ extension HarnessPluginCoordinatorTests {
     }
   }
 
-  func testHooksDefinedInTheUserConfigDoNotRunInTheCheckout() throws {
+  func testUserConfigNeitherBlocksTheFetchNorRunsHooksInTheCheckout() throws {
     let env = makeEnv()
     let remote = try HarnessPluginRemoteFixture()
     try remote.skill("review")
@@ -38,6 +38,8 @@ extension HarnessPluginCoordinatorTests {
         event = post-checkout
         event = post-index-change
         command = ": > '\(ran)'"
+      [safe]
+        bareRepository = explicit
       """, to: config)
     TestEnvironment.set(["GIT_CONFIG_GLOBAL": config.path])
     XCTAssertTrue(remote.repository.git(["checkout", "-q", "-b", "other"]).isSuccess)

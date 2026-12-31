@@ -70,6 +70,9 @@ extension HarnessPluginCoordinatorTests {
     HarnessEngineTestSupport.awaitMainVoid { await env.coordinator.updateAutomatically() }
 
     XCTAssertEqual(env.coordinator.lastChecks["sales"]?.error, .itemNotFound("sales"))
+    XCTAssertThrowsError(try finish(env.coordinator.update("sales")), "手動の更新も失敗として返す") {
+      XCTAssertEqual($0 as? HarnessPluginError, .itemNotFound("sales"))
+    }
     XCTAssertEqual(env.configStore.registeredPlugin("sales")?.gitHub?.commit, next)
     XCTAssertEqual(env.skillBody("sales:draft"), "次")
 
@@ -150,7 +153,7 @@ extension HarnessPluginCoordinatorTests {
   }
 
   func testAutomaticChecksRunAtLaunchAndEveryHour() throws {
-    let env = makeEnv()
+    let (controller, env) = try makeWindow()
     let remote = try HarnessPluginRemoteFixture()
     try remote.manifest("kit")
     try remote.skill("review")
@@ -171,7 +174,8 @@ extension HarnessPluginCoordinatorTests {
 
     try remote.skill("review", body: "起動の前の更新")
     let second = remote.publish()
-    env.coordinator.startMaintenance(updatesAutomatically: true)
+    env.runtime.updatesPluginsAutomatically = true
+    controller.startHarnessPluginMaintenance()
     pumpMain(until: { intervals.get().count == 1 }, "起動時の確認の終わり")
     XCTAssertEqual(commit(), second)
 

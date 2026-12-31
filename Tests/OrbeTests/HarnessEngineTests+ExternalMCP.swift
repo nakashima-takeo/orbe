@@ -173,6 +173,18 @@ extension HarnessEngineTests {
     Support.waitForOutcomes(in: hub, sessionId: "s2", atLeast: 1)
     let child = lastMessage(in: hub, sessionId: "s2")
     XCTAssertTrue(child.hasPrefix("スキル: beta:run\n"), "新しい接続の名前では、注記が要らない: \(child)")
+    pumpMain(
+      until: { hub.parentHandoffBlocker == nil }, timeout: Support.timeout,
+      "子の CLI の回収が終わり、親を切り替えられる")
+
+    let outcomes = Support.outcomeCount(in: hub, sessionId: "s1")
+    _ = try Support.awaitMain {
+      await hub.handoffRoot(to: .codex, model: .cliDefault, origin: .manual)
+    }
+    hub.submitHuman("/beta:run !echo")
+    Support.waitForOutcomes(in: hub, atLeast: outcomes + 1)
+    let switched = lastMessage(in: hub, sessionId: "s1")
+    XCTAssertTrue(switched.hasPrefix("スキル: beta:run\n"), "切り替えた後も、新しい接続の名前を使う: \(switched)")
   }
 
   private func sessionInfoServerNames(_ hub: HarnessHub, _ sessionId: String) throws -> [String]? {
