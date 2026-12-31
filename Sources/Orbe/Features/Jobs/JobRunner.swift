@@ -39,6 +39,7 @@ final class JobRunner {
 
   var commands: [StepAddress: RunningCommand] = [:]
   var conversations: [RunningConversation] = []
+  var conversationsToRelease: Set<UUID> = []
   var isConversationCleanupScheduled = false
   var checks: [TriggerAddress: RunningCheck] = [:]
   var subjobTimeouts: [StepAddress: () -> Void] = [:]
@@ -200,13 +201,13 @@ extension JobRunner {
     followUps += takeBegunWaits().map { wait in { [weak self] in self?.onWaitBegan?(wait) } }
     let notices = ended.compactMap(JobNotice.init(ended:)) + problems
     followUps += notices.map { notice in { [weak self] in self?.onNotice?(notice) } }
-    let endedRuns = changes.runs.filter(\.isEnded)
-    if !endedRuns.isEmpty { releaseConversations(usedBy: endedRuns) }
+    if !ended.isEmpty { releaseConversations(usedBy: ended) }
   }
 
   func releaseConversations(usedBy endedRuns: [JobRun]) {
-    let conversations = Set(endedRuns.flatMap(\.conversations))
-    followUps.append { [weak self] in self?.onConversationsReleased?(conversations) }
+    let released = conversationsToRelease.intersection(endedRuns.flatMap(\.conversations))
+    conversationsToRelease.subtract(released)
+    followUps.append { [weak self] in self?.onConversationsReleased?(released) }
   }
 
   private func apply(_ changed: [UUID: JobWorktree?]) {
@@ -286,6 +287,7 @@ extension JobRunner {
     phase = .unavailable(reason)
     runs = ActiveJobRuns()
     savedRuns = [:]
+    conversationsToRelease = []
     unsaved = JobStateChanges()
     worktrees = [:]
     armTimer()
@@ -333,5 +335,6 @@ extension JobRunner {
     worktrees = unsettled
     savedRuns = Dictionary(uniqueKeysWithValues: restored.map { ($0.id, $0) })
     runs = ActiveJobRuns(restored)
+    conversationsToRelease = Set(restored.flatMap(\.conversations))
   }
 }

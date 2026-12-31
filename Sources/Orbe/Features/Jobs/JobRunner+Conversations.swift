@@ -119,6 +119,7 @@ extension JobRunner {
       running.isAssigned = true
       try await harness.takeFromTab(running.id)
       guard running.end == nil else { return }
+      conversationsToRelease.insert(running.id)
       let hub = try await harness.open(
         opening, as: running.id,
         recorder: try recorder(
