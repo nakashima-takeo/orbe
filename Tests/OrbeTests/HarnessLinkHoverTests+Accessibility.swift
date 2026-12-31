@@ -159,6 +159,12 @@ extension HarnessLinkHoverTests {
 
     XCTAssertEqual(fixture.faces.mode, .tab)
     fixture.window.isKey = false
+    XCTAssertTrue(link.isAccessibilityEnabled())
+    let sheet = NSWindow()
+    fixture.window.beginSheet(sheet)
+    assertDisabled("シート表示中")
+    fixture.window.endSheet(sheet, returnCode: .cancel)
+
     XCTAssertTrue(accessibleLinks(in: fixture.textView).first === link)
     XCTAssertTrue(link.isAccessibilityEnabled())
     XCTAssertTrue(link.accessibilityPerformPress())

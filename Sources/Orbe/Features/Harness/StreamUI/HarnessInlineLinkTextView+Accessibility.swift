@@ -107,7 +107,7 @@ extension HarnessInlineLinkTextView {
   fileprivate func canPerformAccessibilityPress(
     for element: HarnessLinkAccessibilityElement
   ) -> Bool {
-    guard hasLinks, window != nil, !isHiddenOrHasHiddenAncestor,
+    guard hasLinks, let window, window.attachedSheet == nil, !isHiddenOrHasHiddenAncestor,
       linkHoverController?.allowsAccessibilityPress() != false,
       isCurrentAccessibilityElement(element)
     else { return false }
