@@ -78,9 +78,7 @@ extension HarnessComposerAndInterruptTests {
     nextTurn()
 
     XCTAssertFalse(hub.acceptsSteering)
-    XCTExpectFailure("現状: 応答の後、agy の利用枠を確認し終えるまで、送れない「今すぐ送る」が画面に残る") {
-      XCTAssertFalse(stream.canSendNow(queued))
-    }
+    XCTAssertFalse(stream.canSendNow(queued), "応答の後は、利用枠の確認が続いていても「今すぐ送る」を出さない")
   }
 
   func testConversationInterruptGuardsEscTimeoutCtrlCSelectionAndRecoveredShownRestore() throws {

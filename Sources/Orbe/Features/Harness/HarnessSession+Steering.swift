@@ -21,8 +21,8 @@ extension HarnessSession {
 
   func closeSteering(of turn: HarnessTurnState) async {
     turn.isAwaitingResponse = false
-    guard turn.steeringItemId != nil else { return }
     host?.onSessionStateChanged(self)
+    guard turn.steeringItemId != nil else { return }
     await withCheckedContinuation { turn.steeringSettled = $0 }
   }
 
