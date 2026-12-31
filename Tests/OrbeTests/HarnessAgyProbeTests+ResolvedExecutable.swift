@@ -133,6 +133,25 @@ extension HarnessAgyProbeTests {
     }
   }
 
+  func testCustomSearchUsesThePathOfTheConversationEnvironment() throws {
+    let bundled = try XCTUnwrap(BundledResources.root).appendingPathComponent("bin")
+    let log = TestScratch.caseDir.appendingPathComponent("calls")
+    try HarnessAdapterTestSupport.makeExecutable(in: bundled, name: "custom-agy", body: Self.script)
+    let resolver = HarnessAdapterResolver(
+      adaptersFolder: { nil }, baseEnvironment: ["PROBE_LOG": log.path])
+    let custom = "custom-agy acp"
+    let commands = try resolveConversationAndProbes(resolver, custom: custom, path: "/usr/bin")
+    for command in commands { try run(command) }
+    XCTAssertEqual(
+      try String(contentsOf: log, encoding: .utf8), "bin acp\nbin usage --json\nbin models\n")
+    var settings = SettingsLayer()
+    settings[SettingKeys.harnessAdapterCommandAgy] = custom
+    XCTAssertTrue(
+      resolver.inspect(
+        for: .agy, settings: EffectiveSettings(settings), installingKinds: [], path: "/usr/bin"
+      ).answersModelProbe)
+  }
+
   func testPathAssignmentsSelectTheExecutableBeforeLaunch() throws {
     let root = TestScratch.caseDir
     let first = root.appendingPathComponent("first")

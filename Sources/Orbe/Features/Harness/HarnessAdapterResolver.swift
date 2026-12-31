@@ -117,11 +117,12 @@ struct HarnessAdapterResolver: Sendable {
         func shellArguments(_ prefix: String) -> [String] {
           ["-c", "--", prefix + " \"$@\"", "_"]
         }
-        let invocation = kind == .agy ? Self.agyInvocation(normalized, path: path) : nil
+        let environment = composeEnvironment(for: kind, manifestEnv: [:], shellPATH: path)
+        let invocation =
+          kind == .agy ? Self.agyInvocation(normalized, path: environment["PATH"] ?? path) : nil
         return HarnessAdapterCommand(
           executable: "/bin/sh", arguments: shellArguments(invocation?.launch ?? normalized),
-          environment: composeEnvironment(for: kind, manifestEnv: [:], shellPATH: path),
-          resolvesExecutableByPATH: invocation == nil,
+          environment: environment, resolvesExecutableByPATH: invocation == nil,
           agyProbe: invocation.map {
             .init(customAdapterCommand: customCommand, prefix: shellArguments($0.prefix))
           })
@@ -215,7 +216,12 @@ struct HarnessAdapterResolver: Sendable {
   {
     switch AgentLaunchCommand.normalizeAndCheckSyntax(command) {
     case .success(let normalized):
-      let answers = kind != .agy || Self.agyInvocation(normalized, path: path) != nil
+      let answers =
+        kind != .agy
+        || Self.agyInvocation(
+          normalized,
+          path: composeEnvironment(for: kind, manifestEnv: [:], shellPATH: path)["PATH"] ?? path)
+          != nil
       return .launchable(.custom(command: normalized, answersModelProbe: answers))
     case .failure(let error):
       return .failed(.invalidCustomCommand(kind, String(describing: error)))
