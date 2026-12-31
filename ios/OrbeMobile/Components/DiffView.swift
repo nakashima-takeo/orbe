@@ -16,7 +16,7 @@ struct DiffView: View {
           if changes.removed > 0 { Text("−\(changes.removed)").foregroundStyle(Palette.removed) }
         }
       }
-      .textStyle(13, line: 20, isMono: true)
+      .textStyle(13, line: 19.5, isMono: true)
       if let changes = diff.changes {
         rows(changes.rows)
       } else {

@@ -48,6 +48,8 @@ struct MultilineField: View {
     )
     .lineLimit(2...6)
     .textStyle(16, line: 24)
+    // TextField は、同じ lineHeight の Text より文字を 1pt 上に置く。
+    .offset(y: 1)
     .foregroundStyle(Palette.text)
     .frame(minHeight: 48, alignment: .top)
     .accessibilityLabel(label)
