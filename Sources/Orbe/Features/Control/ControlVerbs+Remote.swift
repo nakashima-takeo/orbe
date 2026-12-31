@@ -6,10 +6,12 @@ struct DeviceVerb {
   let params: [String: ControlParamType]
   let handler: Handler
 
-  init(_ params: [String: ControlParamType] = [:], _ handler: @escaping Handler) {
+  init(_ params: [String: ControlParamType], _ handler: @escaping Handler) {
     self.params = params
     self.handler = handler
   }
+
+  init(_ handler: @escaping Handler) { self.init([:], handler) }
 
   func bound(to deviceKey: Data) -> ControlVerb {
     ControlVerb(
