@@ -127,6 +127,26 @@ extension HarnessTabRestoreTests {
     XCTAssertFalse(Support.messages(in: hub, sessionId: "s1").contains("最初"))
   }
 
+  func testAnInstructionIsNotSentToAConversationThatAJobTookWhileConnecting() throws {
+    let folder = try makeDir("taken")
+    let conversation = UUID()
+    seed(conversation, in: folder)
+    let (wc, tab) = try open(conversation, in: folder)
+    let started = try wc.session.controlSendInstruction(
+      SendInstructionRequest(tabId: tab.id, text: "!say 続き", requestId: UUID()))
+    XCTAssertNotNil(tab.harnessBody?.pendingFirstInput, "前提: 接続を待っている")
+
+    wc.session.isUsedByJobRun = { $0 == conversation }
+    wc.session.rebindConversation(conversation)
+
+    XCTAssertEqual(
+      try Support.awaitMain { await started.finish() },
+      SendInstructionReply(outcome: .failed, message: "接続が取り消されました。"))
+    XCTAssertEqual(tab.harnessBody?.isAwaitingJob, true)
+    XCTAssertNil(tab.harnessBody?.pendingFirstInput)
+    XCTAssertEqual(tab.harnessBody?.stash.items, [])
+  }
+
   func testAConversationThatCannotBeReadGivesTheReason() throws {
     let folder = try makeDir("unreadable")
     let (missing, corrupt) = (UUID(), UUID())
