@@ -36,4 +36,25 @@ import Testing
     state.open(.settings())
     #expect(state[draft: request, questions] == QuestionDraft(questions))
   }
+
+  @Test("書いた指示・修正の文は、画面を離れても残り、宛先の Mac の登録を解除すると残らない", arguments: [false, true])
+  func textSurvivesLeaving(isUnregistered: Bool) async {
+    let state = AppState.sample(including: .plan)
+    let mac = SampleData.macMini
+    let revised = RequestRef(mac: mac, id: "reconnect")
+    let workspace = WorkspaceRef(mac: mac, id: SampleData.core.id)
+    let written = ["間隔は 5 秒から", "もう一度", "直して"]
+    state.open(.newConversation(workspace))
+    state[revision: revised] = written[0]
+    state[instruction: SampleData.ciTab].text = written[1]
+    state[opening: workspace].text = written[2]
+    state.path = []
+    if isUnregistered { await state.unregister(mac) }
+    state.open(.settings())
+    let texts = [
+      state[revision: revised], state[instruction: SampleData.ciTab].text,
+      state[opening: workspace].text,
+    ]
+    #expect(texts == (isUnregistered ? ["", "", ""] : written))
+  }
 }
