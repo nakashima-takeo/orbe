@@ -26,6 +26,7 @@ final class SidebarScrollbar: NSView {
     return shown ? Theme.Motion.editorSliderFadeIn : Theme.Motion.editorScrollbarFadeOut
   }
 
+  var onVerticalDrag: (() -> Void)?
   var onScroll: ((CGFloat) -> Void)?
   var hasMetrics: Bool { metrics != nil }
 
@@ -128,6 +129,7 @@ final class SidebarScrollbar: NSView {
   override func mouseDragged(with event: NSEvent) {
     guard let grab, let metrics else { return }
     let delta = grab.y - event.locationInWindow.y
+    if delta != 0 { onVerticalDrag?() }
     let position =
       delta == 0 ? grab.geometry.position : grab.geometry.position(afterDragging: delta)
     if position != metrics.geometry.position { onScroll?(position) }

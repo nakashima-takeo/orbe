@@ -99,14 +99,18 @@ final class SidebarScrollbarTests: OrbeTestCase {
   private func thumbIsDrawn(_ tree: Tree, in probe: PaneProbe) throws -> Bool {
     let frame = try XCTUnwrap(treeThumbFrame(tree.pane))
     let track = tree.scroll.convert(tree.scroll.bounds, to: nil)
-    func differs(_ y: CGFloat) throws -> Bool {
-      guard y > track.minY, y < track.maxY else { return false }
-      let on = tree.pane.convert(NSPoint(x: frame.midX, y: y), from: nil)
-      let beside = tree.pane.convert(NSPoint(x: frame.minX - 6, y: y), from: nil)
-      return try !PaneProbe.same(probe.rgb(on.x, y: on.y), probe.rgb(beside.x, y: beside.y))
+    let x = track.maxX - Theme.Layout.editorTreeInset / 2
+    func color(_ y: CGFloat) throws -> [Int] {
+      let point = tree.pane.convert(NSPoint(x: x, y: y), from: nil)
+      return try probe.rgb(point.x, y: point.y)
     }
-    return try differs(frame.minY + 2) && differs(frame.maxY - 2)
-      && !differs(frame.minY - 3) && !differs(frame.maxY + 3)
+    let center = try color(frame.midY)
+    func matchesCenter(_ y: CGFloat) throws -> Bool {
+      guard y > track.minY, y < track.maxY else { return false }
+      return try PaneProbe.same(center, color(y))
+    }
+    return try matchesCenter(frame.minY + 2) && matchesCenter(frame.maxY - 2)
+      && !matchesCenter(frame.minY - 3) && !matchesCenter(frame.maxY + 3)
   }
 
   func hover(_ tree: Tree, _ point: NSPoint) {
@@ -280,7 +284,7 @@ extension SidebarScrollbarTests {
     tree.move(to: 300)
     let pane = tree.pane
     pane.filesPanel = .search
-    pumpMain(until: { self.scrollView(in: pane.sideHost) !== tree.scroll }, "ツリーの取り外し")
+    pumpMain(until: { pane.searchResults.window === tree.window }, "検索結果の一覧の表示")
     pane.showExplorer()
     pane.sideHost.layoutSubtreeIfNeeded()
     let scroll = try XCTUnwrap(scrollView(in: pane.sideHost))

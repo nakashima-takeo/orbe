@@ -42,9 +42,7 @@ extension RowListSource where Selection == Never {
   var wantsFocus: Bool { false }
   func focusRequestDidApply() {}
   func focusDidChange(_ focused: Bool) {}
-  func row(of selection: Never, in rows: Rows) -> Int? {
-    switch selection {}
-  }
+  func row(of selection: Never, in rows: Rows) -> Int? {}
   func perform(_ key: RowListKey, in rows: Rows) {}
   func keyDidRelease() {}
   func doubleClick(_ row: Int, in rows: Rows) {}
@@ -96,10 +94,8 @@ final class RowList<Source: RowListSource>: NSScrollView {
     hasHorizontalScroller = false
     automaticallyAdjustsContentInsets = false
     addSubview(scrollbar)
-    scrollbar.onScroll = { [weak self] position in
-      self?.list.releaseAnchor()
-      self?.list.scroll(NSPoint(x: 0, y: position))
-    }
+    scrollbar.onVerticalDrag = { [weak list] in list?.releaseAnchor() }
+    scrollbar.onScroll = { [weak list] position in list?.scroll(NSPoint(x: 0, y: position)) }
     let hoverArea = NSTrackingArea(
       rect: .zero,
       options: [

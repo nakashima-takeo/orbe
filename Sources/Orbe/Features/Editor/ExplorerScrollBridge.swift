@@ -40,19 +40,8 @@ final class ExplorerScrollController {
     scrollbar.onScroll = { [weak self] offset in self?.scrollTo(offset: offset) }
   }
 
-  deinit {
-    let center = NotificationCenter.default
-    for token in scrollObservers { center.removeObserver(token) }
-    if let documentObserver { center.removeObserver(documentObserver) }
-    if Thread.isMainThread {
-      MainActor.assumeIsolated { teardownScrollbar() }
-    } else {
-      DispatchQueue.main.async { [scrollView, hoverArea, hoverTracker, scrollbar] in
-        withExtendedLifetime(hoverTracker) {
-          Self.removeScrollbar(scrollbar, from: scrollView, area: hoverArea)
-        }
-      }
-    }
+  isolated deinit {
+    detach()
   }
 
   func request(_ move: PendingMove) {

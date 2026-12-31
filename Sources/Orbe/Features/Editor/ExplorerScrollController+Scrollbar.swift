@@ -19,19 +19,13 @@ extension ExplorerScrollController {
   }
 
   func teardownScrollbar() {
-    Self.removeScrollbar(scrollbar, from: scrollView, area: hoverArea)
+    if let hoverArea { scrollView?.removeTrackingArea(hoverArea) }
     hoverArea = nil
     hoverTracker = nil
-    lastRawPosition = nil
-    hasDeferredUserScrollChange = false
-  }
-
-  static func removeScrollbar(
-    _ scrollbar: SidebarScrollbar, from scrollView: NSScrollView?, area: NSTrackingArea?
-  ) {
-    if let area { scrollView?.removeTrackingArea(area) }
     scrollbar.removeFromSuperview()
     scrollbar.reset()
+    lastRawPosition = nil
+    hasDeferredUserScrollChange = false
   }
 
   func reflectScrollbar(notesChange: Bool) {
