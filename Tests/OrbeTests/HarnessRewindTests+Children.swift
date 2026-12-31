@@ -69,7 +69,7 @@ extension HarnessRewindTests {
     }
   }
 
-  private func countInMemory(of hub: HarnessHub, _ word: String) -> Int? {
+  func countInMemory(of hub: HarnessHub, _ word: String) -> Int? {
     lastMemory(of: hub).map { $0.components(separatedBy: word).count - 1 }
   }
 
@@ -314,7 +314,7 @@ extension HarnessRewindTests {
     try hub.answer(inquiryId: asked.id, with: .question(answers: ["選んだ答え"]))
   }
 
-  private func allow(_ title: String, in hub: HarnessHub) throws {
+  func allow(_ title: String, in hub: HarnessHub) throws {
     let inquiry = try Support.waitForPermission(in: hub, title: title)
     try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
   }

@@ -143,7 +143,7 @@ extension HarnessRewindTests {
     }
   }
 
-  private func launcher(_ arguments: [String] = []) throws -> HarnessAdapterLauncher {
+  func launcher(_ arguments: [String] = []) throws -> HarnessAdapterLauncher {
     let memory = TestScratch.caseDir.appendingPathComponent("agent-memory")
     try FileManager.default.createDirectory(at: memory, withIntermediateDirectories: true)
     return Support.fakeLauncher(
