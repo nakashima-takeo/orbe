@@ -27,17 +27,18 @@ extension ControlServer {
         let input = HarnessJSONValue.fromFoundation(try params.value("input"))
         let currentText = try params.optionalString("currentText")
         let target = try self.requireTarget()
+        let unanswered: Result<Any, ControlError> = .success([String: Any]())
         guard let remoteAccess = self.remoteAccess, remoteAccess.isEnabled,
           !remoteAccess.devices.isEmpty,
           let request = await Self.claudeRequest(input, currentText: currentText)
-        else { return .success([:]) }
+        else { return unanswered }
         switch await target.controlAwaitRequestAnswer(request, id: requestId) {
         case .output(let output): return .success(["output": output])
-        case .released: return .success([:])
+        case .released: return unanswered
         case .disconnected:
           // Orbe の終了で切った接続では、届け先が先に外れている。
           self.target?.controlEndRequest(id: requestId)
-          return .success([:])
+          return unanswered
         }
       } catch {
         return .failure(error)
