@@ -6,7 +6,7 @@ updated: 2026-12-31
 
 # ほかのデバイスからの接続
 
-Mac で登録した iPhone などから、その Mac の Orbe に接続し、workspace とタブの一覧、その変化、ターミナルの画面の文字を読む。Mac の前にいなくても、動かしているエージェントの様子を確かめられるようにするため。
+Mac で登録した iPhone などから、その Mac の Orbe に接続し、workspace とタブの一覧、その変化、ターミナルの画面の文字、エージェントへの直前の指示と最後の応答を読む。Mac の前にいなくても、動かしているエージェントの様子を確かめられるようにするため。
 
 この文書では、外から接続する iPhone などを「デバイス」と書く。Orbe で「端末」はターミナルを指すため。
 
@@ -140,7 +140,7 @@ Mac の ID は、ハードウェアの UUID と state ディレクトリの場�
 | 相手 | 使える動詞 | それ以外を呼んだとき |
 |---|---|---|
 | 認証前 | `register`・`hello`・`authenticate` | `-32010` |
-| 登録したデバイス | `list_workspaces`・`list_tabs`・`get_tab_text`・[`watch_state`](state.md)・`unregister` | `-32601` |
+| 登録したデバイス | `list_workspaces`・`list_tabs`・`get_tab_text`・[`read_conversation`](../agent/last-exchange.md)・[`watch_state`](state.md)・`unregister` | `-32601` |
 | `control.sock` | [制御 API の動詞](api.md#ツール)のすべて | `-32601` |
 
 - **デバイスに許す動詞は、名前を 1 つずつ挙げて決める。** 制御 API に動詞を足しても、デバイスからは使えない。`list_agents` を許していないのは、応答に入る起動コマンドが、環境変数に書いた鍵などを含みうるため。
