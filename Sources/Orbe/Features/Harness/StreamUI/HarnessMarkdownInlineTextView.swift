@@ -85,7 +85,7 @@ struct HarnessMarkdownInlineTextView: View {
         endsWithCodeChip: endsWithCodeChip
       )
       let schedule = CaretSchedule(caret: caret, reduceMotion: reduceMotion)
-      VisibleTimelineView(schedule) { date in
+      VisibleTimelineView(schedule, monitorsVisibility: schedule.blinks) { date in
         textView(config: config, isCaretVisible: schedule.isVisible(at: date))
       }
     }
@@ -95,7 +95,7 @@ struct HarnessMarkdownInlineTextView: View {
     let caret: HarnessStreamingCaret?
     let reduceMotion: Bool
 
-    private var blinks: Bool { caret?.isStatic == false && !reduceMotion }
+    var blinks: Bool { caret?.isStatic == false && !reduceMotion }
 
     func isVisible(at date: Date) -> Bool {
       caret != nil && (!blinks || HarnessStreamingCaretClock.isVisible(at: date))

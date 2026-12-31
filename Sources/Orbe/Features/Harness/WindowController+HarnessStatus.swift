@@ -37,6 +37,10 @@ extension WindowController {
         guard let self, let tab else { return false }
         return self.exposedHarnessTab === tab
       }
+      host.linkHoverController.allowsAccessibilityPress = { [weak self, weak tab] in
+        guard let self, let tab else { return false }
+        return self.uncoveredTab === tab
+      }
       return model
     }
     connect(body, to: streamModel)
@@ -110,11 +114,13 @@ extension WindowController {
     }
   }
 
+  private var uncoveredTab: WorkspaceTab? {
+    guard model.overlay == .none, case .tab(let tab) = presentation else { return nil }
+    return tab
+  }
+
   private var exposedHarnessTab: WorkspaceTab? {
-    guard window.isKeyWindow, model.overlay == .none,
-      case .tab(let tab) = presentation,
-      tab.harnessBody != nil
-    else { return nil }
+    guard window.isKeyWindow, let tab = uncoveredTab, tab.harnessBody != nil else { return nil }
     return tab
   }
 
@@ -145,9 +151,7 @@ extension WindowController {
       return self.activeTab.flatMap(self.harnessHost(of:))?.handleLocalKeyDown(event) ?? false
     }
     window.onWillLeftMouseDown = { [weak self] event in
-      guard let self,
-        self.model.overlay == .none,
-        case .tab(let tab) = self.presentation,
+      guard let self, let tab = self.uncoveredTab,
         let host = self.harnessHost(of: tab),
         !host.isHiddenOrHasHiddenAncestor,
         let hit = self.window.contentView?.hitTest(event.locationInWindow),
@@ -155,9 +159,7 @@ extension WindowController {
       else { return nil }
       return { [weak self, weak tab, weak host] in
         guard let self, let tab, let host,
-          self.model.overlay == .none,
-          case .tab(let active) = self.presentation,
-          active === tab,
+          self.uncoveredTab === tab,
           !host.isHiddenOrHasHiddenAncestor,
           !host.focusIsInside
         else { return }

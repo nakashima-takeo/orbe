@@ -127,6 +127,44 @@ extension HarnessLinkHoverTests {
     XCTAssertTrue(links.allSatisfy { !$0.accessibilityFrame().isEmpty })
   }
 
+  func testAccessibilityPressRequiresTheUncoveredTabFace() throws {
+    let fixture = try makeWindowControllerHarnessFixture()
+    let wc = fixture.controller
+    let option = OptionHoldDriver(wc)
+    let link = try XCTUnwrap(accessibleLinks(in: fixture.textView).first)
+    var opened: [URL] = []
+    fixture.host.linkHoverController.openURLHandler = { opened.append($0) }
+
+    func assertDisabled(_ state: String) {
+      XCTAssertFalse(link.isAccessibilityEnabled(), state)
+      XCTAssertFalse(link.accessibilityPerformPress(), state)
+      XCTAssertTrue(opened.isEmpty, state)
+    }
+
+    XCTAssertTrue(link.isAccessibilityEnabled())
+    wc.showTabAddMenu()
+    XCTAssertEqual(wc.presentedOverlay, .tabAddMenu)
+    assertDisabled("タブ追加メニュー")
+    wc.dismissPalette()
+    XCTAssertTrue(link.isAccessibilityEnabled())
+
+    wc.toggleEditorFace()
+    XCTAssertEqual(fixture.faces.mode, .editor)
+    assertDisabled("エディター面")
+    option.hold()
+    XCTAssertEqual(fixture.faces.mode, .peek)
+    assertDisabled("⌥ 透かし")
+    option.send([])
+    wc.toggleEditorFace()
+
+    XCTAssertEqual(fixture.faces.mode, .tab)
+    fixture.window.isKey = false
+    XCTAssertTrue(accessibleLinks(in: fixture.textView).first === link)
+    XCTAssertTrue(link.isAccessibilityEnabled())
+    XCTAssertTrue(link.accessibilityPerformPress())
+    XCTAssertEqual(opened.map(\.absoluteString), ["https://example.com/composite"])
+  }
+
   func testAccessibilityPressCancelsPointerPressAndKeepsTextSelection() throws {
     let controller = HarnessLinkHoverController()
     var opened: [URL] = []
@@ -236,11 +274,14 @@ extension HarnessLinkHoverTests {
     let view = try XCTUnwrap(findFirst(HarnessInlineLinkTextView.self, in: host))
     let link = try XCTUnwrap(accessibleLinks(in: view).first)
     XCTAssertTrue(view.harnessLayoutManager.isCaretVisible)
-    for (showsCaret, reduceMotion) in [(true, false), (true, true), (false, true)] {
+    XCTAssertNil(findFirst(VisibilityReaderView.self, in: host))
+    for (showsCaret, reduceMotion) in [(true, false), (true, true), (false, true), (false, false)] {
       host.rootView = content(showsCaret: showsCaret, reduceMotion: reduceMotion)
       flush(window)
       XCTAssertTrue(view.window === window)
       XCTAssertTrue(accessibleLinks(in: view).first === link)
+      XCTAssertEqual(
+        findFirst(VisibilityReaderView.self, in: host) != nil, showsCaret && !reduceMotion)
       XCTAssertEqual(view.harnessLayoutManager.showsCaret, showsCaret)
       if reduceMotion {
         XCTAssertEqual(view.harnessLayoutManager.isCaretVisible, showsCaret)
@@ -262,9 +303,16 @@ extension HarnessLinkHoverTests {
     let reduced = HarnessMarkdownInlineTextView.CaretSchedule(caret: caret, reduceMotion: true)
     XCTAssertEqual(Array(reduced.entries(from: start, mode: .normal).prefix(2)), [start])
     XCTAssertEqual(dates.map { reduced.isVisible(at: $0) }, [true, true, true])
-    let ended = HarnessMarkdownInlineTextView.CaretSchedule(caret: nil, reduceMotion: true)
-    XCTAssertEqual(Array(ended.entries(from: start, mode: .normal).prefix(2)), [start])
-    XCTAssertEqual(dates.map { ended.isVisible(at: $0) }, [false, false, false])
+    let stationary = HarnessMarkdownInlineTextView.CaretSchedule(
+      caret: HarnessStreamingCaret(isStatic: true), reduceMotion: false)
+    XCTAssertEqual(Array(stationary.entries(from: start, mode: .normal).prefix(2)), [start])
+    XCTAssertEqual(dates.map { stationary.isVisible(at: $0) }, [true, true, true])
+    for reduceMotion in [false, true] {
+      let ended = HarnessMarkdownInlineTextView.CaretSchedule(
+        caret: nil, reduceMotion: reduceMotion)
+      XCTAssertEqual(Array(ended.entries(from: start, mode: .normal).prefix(2)), [start])
+      XCTAssertEqual(dates.map { ended.isVisible(at: $0) }, [false, false, false])
+    }
   }
 
   func testAccessibilityRetainsTheSameLinkAcrossStreamingCaretAndTextUpdates() throws {

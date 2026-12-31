@@ -20,6 +20,7 @@ final class HarnessLinkHoverController {
   private(set) var isSlashPopupVisible = false
 
   var canShowLinkHover: () -> Bool = { true }
+  var allowsAccessibilityPress: () -> Bool = { true }
   var hostWindow: () -> NSWindow? = { nil }
   var streamAnchorView: () -> NSView? = { nil }
   var onApplyOverlay: ((_ url: String, _ windowPoint: NSPoint) -> Bool)?

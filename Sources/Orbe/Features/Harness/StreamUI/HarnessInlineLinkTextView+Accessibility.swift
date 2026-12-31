@@ -108,6 +108,7 @@ extension HarnessInlineLinkTextView {
     for element: HarnessLinkAccessibilityElement
   ) -> Bool {
     guard hasLinks, window != nil, !isHiddenOrHasHiddenAncestor,
+      linkHoverController?.allowsAccessibilityPress() != false,
       isCurrentAccessibilityElement(element)
     else { return false }
     switch element.payload.target {
