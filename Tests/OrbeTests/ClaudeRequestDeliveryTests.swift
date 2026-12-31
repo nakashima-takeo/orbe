@@ -132,7 +132,7 @@ final class ClaudeRequestDeliveryTests: OrbeTestCase {
     let result = try XCTUnwrap(
       response["result"] as? [String: Any], "\(response)", file: file, line: line)
     guard let output = result["output"] as? String else {
-      XCTAssertTrue(result.isEmpty, "\(result)", file: file, line: line)
+      XCTAssertEqual(Array(result.keys), ["seq"], file: file, line: line)
       return nil
     }
     let object = try ClaudeRequestTests.object(output)

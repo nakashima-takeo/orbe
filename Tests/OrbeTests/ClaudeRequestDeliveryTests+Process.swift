@@ -73,8 +73,10 @@ extension ClaudeRequestDeliveryTests {
 
   private func environment(_ extra: [String: String] = [:]) -> [String: String] {
     ControlProcess.childEnv(
-      ControlProcess.enclosingEnv(tab: "1").merging(["CLAUDE_CODE_ENTRYPOINT": "cli"]) { $1 }
-        .merging(extra) { $1 })
+      [
+        OrbePaths.sockEnvVar: ControlProcess.otherSocketPath, "ORBE_TAB": "1",
+        "CLAUDE_CODE_ENTRYPOINT": "cli",
+      ].merging(extra) { $1 })
   }
 
   private func serve() {
@@ -83,7 +85,7 @@ extension ClaudeRequestDeliveryTests {
   }
 
   private func receiveReports(_ onReport: @escaping (Data) -> Void) throws {
-    let paths = TerminalHostPaths(controlSocket: ControlServer.shared.configuredSocketPath)
+    let paths = TerminalHostPaths(controlSocket: ControlProcess.otherSocketPath)
     let socket = try ReportSocket(at: paths.reportSocket, onReport: onReport)
     addTeardownBlock { socket.close() }
   }
