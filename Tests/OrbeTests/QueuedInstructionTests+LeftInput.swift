@@ -19,6 +19,15 @@ extension QueuedInstructionTests {
         }
       ),
       ("完了した後に離れた", { try self.deliver(Self.completes + [leavesInput]) }),
+      (
+        "完了した直後にシェルに戻った",
+        {
+          try self.terminal().isAtPrompt = true
+          try self.deliver(Self.completes)
+          try self.deliver([.commandEnd(receivedAt: nil)])
+          try self.terminal().isAtPrompt = false
+        }
+      ),
     ]
     let nexts: [(reports: [TerminalReport], inputs: [TabTerminalFake.Input])] = [
       (Self.begins + Self.completes, [.text("次"), enter]), ([Self.hook("idle", "s-2")], []),

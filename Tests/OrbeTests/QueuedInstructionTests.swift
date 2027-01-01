@@ -11,13 +11,6 @@ import XCTest
 final class QueuedInstructionTests: OrbeTestCase {
   private typealias Ending = (name: String, reports: [TerminalReport])
 
-  @MainActor
-  private struct Obstacle {
-    let name: String
-    var release = TerminalEvent.inputReady
-    var set: (TabTerminalFake, Bool) -> Void = { _, _ in }
-  }
-
   static let begins = [
     hook("working"), TerminalReport.programStatus(status(.working), receivedAt: nil),
   ]
@@ -203,24 +196,17 @@ final class QueuedInstructionTests: OrbeTestCase {
 
   func testAnInstructionRefusedOnCompletionIsSentOnceTheAgentTakesInput() throws {
     let folder = try workspacesFile().deletingLastPathComponent().path
-    let returns = TerminalEvent.agentReports([
-      .programStatus(Self.status(.idle), receivedAt: nil)
-    ])
-    let obstacles = [
-      Obstacle(name: "つなぎ直し中") { $0.isCatchingUp = $1 },
-      Obstacle(name: "画面を復元する途中") { $0.passesInput = !$1 },
-      Obstacle(name: "シェルに戻っている", release: returns) { $0.isAtPrompt = $1 },
-      Obstacle(name: "保存した予約を削除できない") {
-        XCTAssertEqual(chmod(folder, $1 ? 0o500 : 0o700), 0)
-      },
+    let obstacles: [(name: String, set: (TabTerminalFake, Bool) -> Void)] = [
+      ("つなぎ直し中", { $0.isCatchingUp = $1 }),
+      ("画面を復元する途中", { $0.passesInput = !$1 }),
+      ("保存した予約を削除できない", { XCTAssertEqual(chmod(folder, $1 ? 0o500 : 0o700), 0) }),
     ]
-    for obstacle in obstacles {
-      let name = obstacle.name
+    for (name, set) in obstacles {
       start()
       let (conversation, terminal) = (try conversation(), try terminal())
       try deliver(Self.begins)
       try queue("1 つ目", "2 つ目", for: conversation)
-      obstacle.set(terminal, true)
+      set(terminal, true)
 
       try deliver(Self.completes)
       terminal.onEvent?(.inputReady)
@@ -228,8 +214,8 @@ final class QueuedInstructionTests: OrbeTestCase {
       XCTAssertEqual(queued(conversation), ["1 つ目", "2 つ目"], name)
 
       session.controlResolveTab(1)?.consumeDoneState()
-      obstacle.set(terminal, false)
-      for _ in 1...2 { terminal.onEvent?(obstacle.release) }
+      set(terminal, false)
+      for _ in 1...2 { terminal.onEvent?(.inputReady) }
       XCTAssertEqual(terminal.inputs, [.text("1 つ目"), enter], name)
       XCTAssertEqual(queued(conversation), ["2 つ目"], name)
 
