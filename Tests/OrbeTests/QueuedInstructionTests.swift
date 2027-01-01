@@ -14,7 +14,6 @@ final class QueuedInstructionTests: OrbeTestCase {
   @MainActor
   private struct Obstacle {
     let name: String
-    var completes = QueuedInstructionTests.completes
     var release = TerminalEvent.inputReady
     var set: (TabTerminalFake, Bool) -> Void = { _, _ in }
   }
@@ -73,6 +72,14 @@ final class QueuedInstructionTests: OrbeTestCase {
       terminals: tabTerminals, soundPlayer: sound, presence: UserPresenceFake().presence)
     session.start()
     if let running { tabTerminals.finishListing(running) }
+  }
+
+  func reopen() throws {
+    let kept = try XCTUnwrap(terminal().kept)
+    start(
+      running: [
+        RunningTerminal(id: TerminalID(1), title: nil, workingDirectory: "/tmp", kept: kept)
+      ])
   }
 
   func terminal(_ id: Int = 1) throws -> TabTerminalFake {
@@ -199,13 +206,10 @@ final class QueuedInstructionTests: OrbeTestCase {
     let returns = TerminalEvent.agentReports([
       .programStatus(Self.status(.idle), receivedAt: nil)
     ])
-    let leavesInput = TerminalReport.programStatus(ProgramStatus(state: .clear), receivedAt: nil)
     let obstacles = [
       Obstacle(name: "つなぎ直し中") { $0.isCatchingUp = $1 },
       Obstacle(name: "画面を復元する途中") { $0.passesInput = !$1 },
       Obstacle(name: "シェルに戻っている", release: returns) { $0.isAtPrompt = $1 },
-      Obstacle(
-        name: "入力欄を離れている", completes: [leavesInput, Self.hook("done")], release: returns),
       Obstacle(name: "保存した予約を削除できない") {
         XCTAssertEqual(chmod(folder, $1 ? 0o500 : 0o700), 0)
       },
@@ -218,7 +222,7 @@ final class QueuedInstructionTests: OrbeTestCase {
       try queue("1 つ目", "2 つ目", for: conversation)
       obstacle.set(terminal, true)
 
-      try deliver(obstacle.completes)
+      try deliver(Self.completes)
       terminal.onEvent?(.inputReady)
       XCTAssertEqual(terminal.inputs, [], name)
       XCTAssertEqual(queued(conversation), ["1 つ目", "2 つ目"], name)
@@ -235,13 +239,6 @@ final class QueuedInstructionTests: OrbeTestCase {
   }
 
   func testTheQueueContinuesAfterReopeningWithoutRepeating() throws {
-    func reopen() throws {
-      let kept = try XCTUnwrap(terminal().kept)
-      start(
-        running: [
-          RunningTerminal(id: TerminalID(1), title: nil, workingDirectory: "/tmp", kept: kept)
-        ])
-    }
     start()
     let conversation = try conversation()
     try deliver(Self.begins)

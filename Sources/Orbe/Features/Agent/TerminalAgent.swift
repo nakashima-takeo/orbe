@@ -6,14 +6,14 @@ struct TerminalAgent: Equatable {
   var slot = AgentSlot.none
   var run: AgentRun?
   var raised = RaisedRequests()
-  // ターンが失敗でなく完了し、次がまだ始まっていない。既読にしても変わらない。
+  // 入力欄でターンが失敗でなく完了し、次がまだ始まっていない。既読にしても変わらない。
   private(set) var hasCompletedTurn = false
 
   init() {}
 
   init(_ kept: KeptTab) {
     (slot, run, raised) = (kept.agentSlot, kept.run, kept.requests)
-    hasCompletedTurn = slot.report?.hasSucceeded == true && !isInTurn
+    hasCompletedTurn = slot.report?.hasSucceeded == true && isBetweenTurns
   }
 
   mutating func apply(
@@ -27,7 +27,7 @@ struct TerminalAgent: Equatable {
   }
 
   private mutating func followTurn(after prior: TerminalAgent) {
-    guard let report = slot.report, slot.identity == prior.slot.identity, !isInTurn else {
+    guard let report = slot.report, slot.identity == prior.slot.identity, isBetweenTurns else {
       hasCompletedTurn = false
       return
     }
@@ -35,6 +35,9 @@ struct TerminalAgent: Equatable {
   }
 
   private var isInTurn: Bool { slot.report?.isRunning == true || run?.isOngoing == true }
+
+  // 入力欄を離れた後は、同じタブで、ID がまだ届いていない別の会話を開いていることがある。
+  private var isBetweenTurns: Bool { !isInTurn && slot.report?.hasLeftInput != true }
 
   mutating func beginNextTurn() {
     hasCompletedTurn = false
