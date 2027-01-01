@@ -71,11 +71,12 @@ extension L10n {
       "接続がすぐに切れます。もう一度使うには、登録し直してください。",
       "Disconnects right away. Register the device again to use it."
     ),
-    .settingsRemoteAccessUnregisterFailed: (
-      "登録を解除できませんでした（%@）", "Couldn’t unregister (%@)"
-    ),
-    .settingsRemoteAccessSaveFailed: (
-      "設定を保存できませんでした（%@）", "Couldn’t save the settings (%@)"
+    .settingsRemoteAccessNotSaved: (
+      "設定を保存できませんでした（%@）。次に「接続を受け付ける」かデバイスの登録を変えたときと、Orbe を終了したときに、"
+        + "もう一度保存します。保存できないまま開き直すと、変更が元に戻ることがあります。",
+      "Couldn’t save the settings (%@). Orbe tries again when you next change “Accept Connections” "
+        + "or a device registration, and when you quit. "
+        + "If the changes still aren’t saved, they may be undone when you reopen Orbe."
     ),
     .pushWaiting: ("エージェントが入力を待っています", "An agent is waiting for your input"),
     .pushJobWaiting: ("ジョブが確認を待っています", "A job is waiting for confirmation"),
@@ -102,6 +103,9 @@ extension L10n {
       "Stops notifications from this Mac. Restoring needs the original file."
     ),
     .settingsPushKeyDeleteFailed: ("鍵を削除できませんでした（%@）", "Couldn’t delete the key (%@)"),
+    .settingsPushKeySaveFailed: (
+      "設定を保存できませんでした（%@）", "Couldn’t save the settings (%@)"
+    ),
     .settingsPushKeyUnknownId: (
       "ファイル名から鍵の ID を読み取れません。ダウンロードしたときの名前（AuthKey_ で始まる名前）に戻してください。",
       "Can’t read the key ID from the file name. Restore the name it was downloaded with (starting with AuthKey_)."
@@ -154,5 +158,30 @@ extension L10n {
     ),
     .conversationStartCancelled: ("接続が取り消されました。", "The connection was cancelled."),
     .conversationStartNotSaved: ("この会話は保存されていません。", "This conversation isn’t saved."),
+    .conversationStartSourceNotFound: (
+      "選んだ候補が見つかりません。一覧を読み込み直してください。",
+      "The selected item wasn’t found. Reload the list."
+    ),
+    .conversationStartWorktreeBusy: (
+      "worktree（%@）を作成または削除しています。終わってから、もう一度始めてください。",
+      "The worktree (%@) is being created or deleted. Start again after that finishes."
+    ),
+    .conversationStartWorktreeIncomplete: (
+      "worktree（%@）の作成が完了していないため、始められません。Mac で確認してください。",
+      "Can’t start because the worktree (%@) hasn’t finished being created. Check it on your Mac."
+    ),
+    .conversationStartWorkspaceClosed: (
+      "workspace が閉じられました。", "The workspace was closed."
+    ),
+    .conversationStartWorktreeLeft: (
+      "作成した worktree を削除できませんでした: %@", "Couldn’t delete the worktree that was created: %@"
+    ),
+    .conversationStartBranchLeft: (
+      "作成したブランチを削除できませんでした: %@", "Couldn’t delete the branch that was created: %@"
+    ),
+    .startSourcesOverdue: (
+      "取得に時間がかかっています。読み込み直すと、続きが表示されます。",
+      "This is taking a while. Reload to see the rest."
+    ),
   ]
 }

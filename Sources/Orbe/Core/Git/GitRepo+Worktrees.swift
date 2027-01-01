@@ -37,12 +37,12 @@ extension GitRepo {
 
   func fastForwardBranch(
     name: String, upstream: GitUpstream, worktreePath: String,
-    completion: @escaping (GitWorktreeRefresh) -> Void
+    environment: [String: String] = [:], completion: @escaping (GitWorktreeRefresh) -> Void
   ) {
     let local = "refs/heads/\(name)"
     runner.run(
       ["fetch", "--progress", "--no-write-fetch-head", upstream.remote, upstream.remoteRef],
-      cwd: root
+      cwd: root, environment: environment
     ) { fetched in
       guard fetched.isSuccess else {
         return completion(.failed(.fetch(GitRepo.failure(from: fetched))))
@@ -96,9 +96,11 @@ extension GitRepo {
     }
   }
 
-  func fetchPrune(completion: @escaping (Bool) -> Void) {
+  func fetchPrune(
+    environment: [String: String] = [:], completion: @escaping (Bool) -> Void
+  ) {
     let args = ["fetch", "--progress", "--prune", "--no-write-fetch-head", "origin"]
-    runner.run(args, cwd: root) { output in
+    runner.run(args, cwd: root, environment: environment) { output in
       completion(output.isSuccess)
     }
   }
@@ -205,7 +207,7 @@ extension GitRepo {
     completion: @escaping (Value) -> Void
   ) {
     let handle = GitRunner.Handle()
-    GitWorktreeQueue.enter(worktreeQueueKey, handle: handle) { lease, leave in
+    GitWorktreeQueue.enter(worktreeQueueKey, at: path, handle: handle) { lease, leave in
       func done(_ result: Value) {
         leave()
         completion(result)
@@ -244,8 +246,8 @@ extension GitRepo {
   }
 
   func runWorktreeAdd(
-    path: String, base: String, newBranch: GitNewBranch?, handle: GitRunner.Handle,
-    completion: @escaping (GitFailure?) -> Void
+    path: String, base: String, newBranch: GitNewBranch?, environment: [String: String] = [:],
+    handle: GitRunner.Handle, completion: @escaping (GitFailure?) -> Void
   ) {
     if let newBranch, newBranch.name.utf8.first == UInt8(ascii: "-") {
       return completion(.reason("invalid branch name: \(newBranch.name)"))
@@ -256,7 +258,7 @@ extension GitRepo {
     }
     args += ["--", path, base]
     let wasIntact = GitWorktreeCondition(ofWorktreeAt: path) == .intact
-    runner.run(args, cwd: root, handle: handle) { output in
+    runner.run(args, cwd: root, environment: environment, handle: handle) { output in
       guard !output.isSuccess else {
         completion(nil)
         return

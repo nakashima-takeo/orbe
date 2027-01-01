@@ -1357,8 +1357,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsRemoteAccessRegistered
   case settingsRemoteAccessRegisterNoTailnet
   case settingsRemoteAccessUnregisterNote
-  case settingsRemoteAccessUnregisterFailed
-  case settingsRemoteAccessSaveFailed
+  case settingsRemoteAccessNotSaved
   case pushWaiting
   case pushJobWaiting
   case pushDone
@@ -1372,6 +1371,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsPushKeyDelete
   case settingsPushKeyDeleteNote
   case settingsPushKeyDeleteFailed
+  case settingsPushKeySaveFailed
   case settingsPushKeyUnknownId
   case settingsPushKeyUnreadable
   case settingsPushStatus
@@ -1392,6 +1392,13 @@ enum L10nKey: String, CaseIterable, Sendable {
   case conversationStartAgentExited
   case conversationStartCancelled
   case conversationStartNotSaved
+  case conversationStartSourceNotFound
+  case conversationStartWorktreeBusy
+  case conversationStartWorktreeIncomplete
+  case conversationStartWorkspaceClosed
+  case conversationStartWorktreeLeft
+  case conversationStartBranchLeft
+  case startSourcesOverdue
   case updateToastTitle
   case updateToastAutoApply
   case updateToastManualApply

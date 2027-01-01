@@ -12,8 +12,8 @@ extension ControlServer {
     conn.answer(id: id) {
       do throws(ControlError) {
         let answer = try params.requestAnswer()
-        return try self.requireTarget().controlAnswerRequest(answer, from: deviceKey)
-          .flatMap(Self.object)
+        return try self.requireTarget(for: .device(key: deviceKey))
+          .controlAnswerRequest(answer, from: deviceKey).flatMap(Self.object)
       } catch {
         return .failure(error)
       }
@@ -21,12 +21,13 @@ extension ControlServer {
   }
 
   func awaitRequestAnswer(id: Any?, params: ControlParams, conn: Connection) {
+    let peer = conn.peer
     conn.answer(id: id) {
       do throws(ControlError) {
         let requestId = try params.string("requestId")
         let input = HarnessJSONValue.fromFoundation(try params.value("input"))
         let currentText = try params.optionalString("currentText")
-        let target = try self.requireTarget()
+        let target = try self.requireTarget(for: peer)
         let unanswered: Result<Any, ControlError> = .success([String: Any]())
         guard self.remoteAccess?.acceptsAnswers == true else { return unanswered }
         guard let request = await Self.claudeRequest(input, currentText: currentText) else {

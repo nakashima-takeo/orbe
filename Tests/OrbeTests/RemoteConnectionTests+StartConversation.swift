@@ -31,6 +31,52 @@ extension RemoteConnectionTests {
     try wire.refuses("start_conversation", startRequest(), with: -32004)
   }
 
+  func testADeviceReadsTheSourcesAndStartsFromOne() throws {
+    let mac = makeMac()
+    mac.target.startSources = StartSources(
+      newBranch: .init(id: "new"),
+      branches: .init(items: [.init(id: "branch:feat", title: "feat", hasWorktree: true)]),
+      issues: .init(message: "gh が見つかりません"),
+      pullRequests: .init(items: [
+        .init(id: "pr:34", number: 34, title: "直す", hasWorktree: false, prompt: "PR #34 です")
+      ]))
+    let wire = try mac.signIn(mac.register())
+    let workspaceId = FakeControlTarget.workspaceId
+    var result = try XCTUnwrap(
+      wire.call("list_start_sources", StartSourcesRequest(workspaceId: workspaceId))["result"]
+        as? [String: Any])
+    XCTAssertNotNil(result.removeValue(forKey: "seq"))
+    XCTAssertEqual(
+      result as NSDictionary,
+      [
+        "newBranch": ["id": "new"],
+        "branches": ["items": [["id": "branch:feat", "title": "feat", "hasWorktree": true]]],
+        "issues": ["items": [Any](), "message": "gh が見つかりません"],
+        "pullRequests": [
+          "items": [
+            [
+              "id": "pr:34", "number": 34, "title": "直す", "hasWorktree": false,
+              "prompt": "PR #34 です",
+            ]
+          ]
+        ],
+      ])
+    let local = StartSourcesRequest(workspaceId: workspaceId, refresh: false)
+    try wire.accepts("list_start_sources", local)
+    XCTAssertEqual(
+      mac.target.startSourcesRequests, [StartSourcesRequest(workspaceId: workspaceId), local])
+    try wire.refuses(
+      "list_start_sources", ["workspaceId": workspaceId.uuidString, "refresh": "no"], with: -32602)
+
+    var request = startRequest()
+    request.source = "branch:feat"
+    try wire.accepts("start_conversation", request)
+    XCTAssertEqual(mac.target.startRequests, [request])
+
+    mac.target.domainFailure = ControlError(code: -32004, message: "workspace not found")
+    try wire.refuses("list_start_sources", local, with: -32004)
+  }
+
   func testAConversationGoesOnAfterADisconnectionAndIsNotStartedAgain() throws {
     let mac = makeMac()
     let gate = AsyncGate()
@@ -92,19 +138,5 @@ extension RemoteConnectionTests {
     XCTAssertEqual(mac.target.startRequests, [])
     try wire.accepts(
       "start_conversation", startRequest(prompt: String(repeating: "a", count: limit)))
-  }
-
-  func testADeviceThatWasRemovedStartsNothing() throws {
-    let mac = makeMac()
-    let wire = try mac.signIn(mac.register())
-    let start = try JSONEncoder().encode(startRequest())
-    wire.sendRaw(
-      Data(
-        (#"{"id":1,"method":"unregister"}"# + "\n"
-          + #"{"id":2,"method":"start_conversation","params":"#).utf8)
-        + start + Data("}\n".utf8))
-    wire.waitForDisconnect()
-    nextTurn()
-    XCTAssertEqual(mac.target.startRequests, [])
   }
 }

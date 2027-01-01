@@ -236,7 +236,7 @@ extension GitRepo {
       -> Void,
     completion: @escaping (GitWorktreeRemoval<Refusal>) -> Void
   ) {
-    GitWorktreeQueue.enter(worktreeQueueKey, handle: waiting) { lease, leave in
+    GitWorktreeQueue.enter(worktreeQueueKey, at: path, handle: waiting) { lease, leave in
       guard let lease, !waiting.isCancelled else {
         leave()
         return completion(.cancelled)

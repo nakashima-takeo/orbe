@@ -10,7 +10,7 @@ struct RemoteRequestKey: Hashable, Codable {
 final class RemoteRequestLog {
   struct Started<Reply: Codable & Sendable> {
     let ifInterrupted: Reply
-    let finish: @MainActor () async -> Reply
+    let finish: @MainActor (_ save: @escaping @MainActor (Reply) -> Void) async -> Reply
   }
 
   private struct Entry: Codable {
@@ -73,7 +73,7 @@ final class RemoteRequestLog {
       throw error
     }
     running[key] = Task {
-      let reply = await started.finish()
+      let reply = await started.finish { self.record($0, for: key) }
       running[key] = nil
       return record(reply, for: key)
     }

@@ -2,14 +2,14 @@ import XCTest
 
 @testable import Orbe
 
-final class WorktreePaletteFirstInputTests: OrbeTestCase {
+final class WorktreeFirstInputTests: OrbeTestCase {
   private let item = GitHubItemID(repo: "o/n", number: 221)!
 
   func testAnIssueAndAPullRequestPointToTheirOwnPages() {
     let l10n = LocalizationStore(language: .ja)
-    let issue = WorktreePaletteFirstInput.text(
+    let issue = WorktreeFirstInput.text(
       for: .init(item: item, kind: .issue), l10n: l10n)
-    let pullRequest = WorktreePaletteFirstInput.text(
+    let pullRequest = WorktreeFirstInput.text(
       for: .init(item: item, kind: .pr), l10n: l10n)
 
     XCTAssertTrue(issue.contains("https://github.com/o/n/issues/221"), issue)
