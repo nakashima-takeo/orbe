@@ -214,12 +214,33 @@ final class RemoteConnectionTests: OrbeTestCase {
     let phone = try mac.register()
     let tablet = try mac.register(RemoteDevice(name: "iPad"))
     let (phoneWire, tabletWire) = (try mac.signIn(phone), try mac.signIn(tablet))
-    try mac.access.remove(phone.publicKey)
+    mac.access.remove(phone.publicKey)
     phoneWire.waitForDisconnect()
     try tabletWire.accepts("list_tabs")
     try mac.dial().refuses(
       "hello", HelloRequest(deviceKey: phone.publicKey, deviceNonce: .remoteNonce()),
       with: -32011)
+  }
+
+  func testRemovingADeviceCutsItsConnectionsEvenWhenItCannotBeSaved() throws {
+    let mac = makeMac()
+    _ = try mac.register(RemoteDevice(name: "iPad"))
+    let removals: [(String, (RemoteDevice, WireClient) throws -> Void)] = [
+      ("Mac で解除", { device, _ in mac.access.remove(device.publicKey) }),
+      ("デバイスが解除", { _, wire in try wire.accepts("unregister") }),
+    ]
+    for (label, remove) in removals {
+      let phone = try mac.register()
+      let wire = try mac.signIn(phone)
+      XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o500), 0)
+      try remove(phone, wire)
+      XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o700), 0)
+      wire.waitForDisconnect()
+      XCTAssertEqual(mac.access.devices.map(\.name), ["iPad"], label)
+      try mac.dial().refuses(
+        "hello", HelloRequest(deviceKey: phone.publicKey, deviceNonce: .remoteNonce()),
+        with: -32011, label)
+    }
   }
 
   func testRequestsThatArriveWithTheRemovalAreNotRun() throws {

@@ -22,7 +22,11 @@ enum RemoteAccessRows {
   static func list(_ settings: RemoteAccessSettings, l10n: LocalizationStore) -> [Row] {
     let access = settings.access
     let saveFailure = access.saveError.map { error in
-      failure(l10n.format(.settingsRemoteAccessSaveFailed, error.localizedDescription))
+      failure(
+        l10n.format(
+          access.hasUnsavedRemoval
+            ? .settingsRemoteAccessUnregisterNotSaved : .settingsRemoteAccessSaveFailed,
+          error.localizedDescription))
     }
     var rows = [
       saveFailure, acceptance(access, l10n: l10n), register(access, l10n: l10n),
@@ -101,7 +105,7 @@ enum RemoteAccessRows {
   }
 
   static func device(
-    _ device: RegisteredDevice, errorMessage: String?, now: Date, l10n: LocalizationStore
+    _ device: RegisteredDevice, now: Date, l10n: LocalizationStore
   ) -> [Row] {
     let unregister: Row = (
       .unregister,
@@ -109,8 +113,7 @@ enum RemoteAccessRows {
         label: l10n.string(.settingsHarnessPluginUnregister),
         detail: l10n.string(.settingsRemoteAccessUnregisterNote))
     )
-    let status = pushStatus(device.push, now: now, l10n: l10n)
-    return [errorMessage.map { failure($0) }, status, unregister].compactMap(\.self)
+    return [pushStatus(device.push, now: now, l10n: l10n), unregister]
   }
 
   static func failure(_ message: String) -> Row {

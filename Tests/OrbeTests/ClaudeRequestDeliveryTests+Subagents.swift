@@ -63,7 +63,7 @@ extension ClaudeRequestDeliveryTests {
     let scenes: [(String, () throws -> Void)] = [
       ("タブを見る", { self.session.attention.screenDidChange(ScreenVisibility(isKey: true)) }),
       ("受け付けをオフにする", { self.mac.access.setEnabled(false) }),
-      ("最後の登録を消す", { try self.mac.access.remove(device.deviceKey) }),
+      ("最後の登録を消す", { self.mac.access.remove(device.deviceKey) }),
       ("読む", { _ = self.call("get_tab_text") }),
       ("文を送る", { _ = self.call("send_text", ["text": "1"]) }),
       ("キーを送る", { _ = self.call("send_key", ["key": "enter"]) }),

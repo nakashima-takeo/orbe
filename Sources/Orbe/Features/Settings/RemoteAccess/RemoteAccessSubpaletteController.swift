@@ -65,7 +65,7 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
       pendingSelection = .device(key)
     }
     if case .device(let key)? = pendingSelection,
-      !access.devices.contains(where: { $0.deviceKey == key })
+      !access.isRegistered(key)
     {
       pendingSelection = rowAfterUnregistering
     }
@@ -112,8 +112,7 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
       palette.breadcrumb = l10n.format(.settingsRemoteAccessDeviceBreadcrumb, device.name)
       palette.caption = RemoteAccessRows.deviceNote(device, now: access.date(), l10n: l10n)
       palette.hint = l10n.string(.settingsRemoteAccessActionHint)
-      return RemoteAccessRows.device(
-        device, errorMessage: errorMessage, now: access.date(), l10n: l10n)
+      return RemoteAccessRows.device(device, now: access.date(), l10n: l10n)
     }
   }
 
@@ -220,13 +219,7 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
 
   private func unregister() {
     guard case .device(let key) = page else { return }
-    do {
-      try access.remove(key)
-      show(.list, selecting: .device(key))
-    } catch {
-      errorMessage = l10n.format(
-        .settingsRemoteAccessUnregisterFailed, error.localizedDescription)
-      rebuildKeepingSelection()
-    }
+    access.remove(key)
+    show(.list, selecting: .device(key))
   }
 }

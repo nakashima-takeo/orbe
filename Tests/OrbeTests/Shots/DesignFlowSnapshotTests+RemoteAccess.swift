@@ -59,6 +59,7 @@ extension DesignFlowSnapshotTests {
           }
         ),
         ("key_in_list", { settings.render.onEscape() }),
+        ("unregister_not_saved", { self.unregisterWithoutSaving(on: mac) }),
       ])
   }
 
@@ -67,5 +68,11 @@ extension DesignFlowSnapshotTests {
     device.info = mac.access.registrationInfo
     XCTAssertNoThrow(try mac.access.register(device.registration()))
     mac.access.recordConnection(of: device.publicKey)
+  }
+
+  private func unregisterWithoutSaving(on mac: RemoteMac) {
+    XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o500), 0)
+    for device in mac.access.devices { mac.access.remove(device.deviceKey) }
+    XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o700), 0)
   }
 }

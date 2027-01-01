@@ -70,10 +70,6 @@ extension RemoteAccess {
       verbs: ControlServer.deviceVerbNames, now: RemoteTimestamp(date()))
   }
 
-  func unregister(_ deviceKey: Data, reply: () -> Void) throws(ControlError) {
-    do { try remove(deviceKey, beforeDisconnecting: reply) } catch { throw Self.notSaved(error) }
-  }
-
   static func invalid(_ key: String) -> ControlError {
     ControlError(code: -32602, message: "invalid \(key)")
   }

@@ -117,6 +117,23 @@ final class RemoteAccessTests: OrbeTestCase {
     try second.dial().accepts("register", device.registration())
   }
 
+  func testARemovalThatCouldNotBeSavedIsSavedAtTheNextChance() throws {
+    let chances: [(String, (RemoteMac) -> Void)] = [
+      ("次の保存", { $0.access.setEnabled(true) }), ("終了", { $0.stop() }),
+    ]
+    for (label, take) in chances {
+      let mac = makeMac()
+      let device = try mac.register()
+      XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o500), 0)
+      mac.access.remove(device.publicKey)
+      XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o700), 0)
+      XCTAssertEqual(mac.file.read(macId: macId).devices.count, 1, "前提: 保存できていない")
+      take(mac)
+      XCTAssertEqual(mac.file.read(macId: macId).devices.count, 0, label)
+      mac.stop()
+    }
+  }
+
   func testARegistrationSavedWithoutADestinationIsKept() throws {
     let first = makeMac()
     let device = try first.register()

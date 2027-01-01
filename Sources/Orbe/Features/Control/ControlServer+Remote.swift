@@ -92,7 +92,7 @@ extension ControlServer {
     DispatchQueue.main.async {
       MainActor.assumeIsolated {
         do throws(ControlError) {
-          try self.requireRemoteAccess(for: .device(key: deviceKey)).unregister(deviceKey) {
+          try self.requireRemoteAccess(for: .device(key: deviceKey)).remove(deviceKey) {
             self.queue.sync { conn.respond(id: id, result: .success([:])) }
           }
         } catch {
