@@ -251,7 +251,8 @@ extension WorktreeRepoFacts {
         GitMarkedWorktree(
           path: path, branch: branch, source: source, mainWorktree: self.worktreeBase,
           mark: creation.mark, environment: self.gitEnvironment,
-          keepsWorktreeWhenHookTimesOut: true, isInUse: { creation.hasTab(path) }),
+          keepsWorktreeWhenHookTimesOut: true,
+          isInUse: { [hasTab = creation.hasTab] in hasTab(path) }),
         to: repo, localization: self.localization
       ) { completion($0.map(DirectoryResolution.failed) ?? .ready(path)) }
     }
