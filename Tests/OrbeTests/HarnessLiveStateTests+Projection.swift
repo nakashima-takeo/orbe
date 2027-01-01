@@ -85,6 +85,50 @@ extension HarnessLiveStateTests {
     XCTAssertEqual(needsAttentionCount, 0)
   }
 
+  func testBatchProjectionEmitsDeferredAgentChangedWhenRootKindChangesWithoutProjectionChange() {
+    let body = HarnessTabBody(
+      conversationId: UUID(), cwd: TestScratch.caseDir.path,
+      binding: .fresh(draft: HarnessDraftConfig(kind: .claude)))
+    defer { body.detachForClose() }
+
+    var events: [String] = []
+    var snapshots: [(kind: HarnessAgentKind?, state: String?)] = []
+    body.onEvent = { [unowned body] event in
+      switch event {
+      case .agentState(let status, _):
+        events.append("state:\(status?.state ?? "clear")")
+      case .agentChanged:
+        events.append("agentChanged")
+        snapshots.append((body.rootKind, body.projectedStatus?.state))
+      case .connectionChanged:
+        events.append("connectionChanged")
+      default:
+        break
+      }
+    }
+
+    body.updateFreshDraft { $0.select(kind: .codex, model: nil) }
+    XCTAssertEqual(events, ["agentChanged", "connectionChanged"])
+    XCTAssertEqual(snapshots.map(\.kind), [.codex])
+    XCTAssertEqual(snapshots.map(\.state), [nil])
+
+    let gate = AsyncGate()
+    defer { gate.release() }
+    body.beginConnectTask(
+      connectingTarget: HarnessConnectTarget(kind: .codex, model: nil)
+    ) { _ in Task { _ = await gate.wait(resumeOnCancel: true) } }
+    XCTAssertEqual(body.projectedStatus?.state, "working")
+
+    events.removeAll()
+    snapshots.removeAll()
+    body.beginConnectTask(
+      connectingTarget: HarnessConnectTarget(kind: .claude, model: nil)
+    ) { _ in Task { _ = await gate.wait(resumeOnCancel: true) } }
+    XCTAssertEqual(events, ["agentChanged", "connectionChanged"])
+    XCTAssertEqual(snapshots.map(\.kind), [.claude])
+    XCTAssertEqual(snapshots.map(\.state), ["working"])
+  }
+
   func testAnImmediateFailureWithoutInputDoesNotRecoverOrAnnounceAnEarlierInput() {
     let body = HarnessTabBody(
       conversationId: UUID(), cwd: TestScratch.caseDir.path, binding: .fresh())

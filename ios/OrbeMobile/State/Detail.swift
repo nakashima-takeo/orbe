@@ -47,7 +47,6 @@ struct Detail: Equatable {
 
   fileprivate struct StallHold: Equatable {
     var snapshot: UUID?
-    let showsFailureReason: Bool
   }
 
   var header: Header
@@ -121,7 +120,7 @@ extension Detail {
     case .conversation(let conversation, _, _):
       conversation.response != nil || conversation.message != nil
     case .screen: true
-    case .message(_, heading: nil): isDone && stallHold?.showsFailureReason == true
+    case .message(_, heading: nil): isDone && stallHold != nil
     case .loading, .permission, .message: false
     }
   }
@@ -186,14 +185,11 @@ extension Detail {
     guard footer?.dismissing == nil || dismissed == footer?.dismissing else { return current }
     var next = current
     next.stallHold = stallHold
-    if mac.link == .connected, mac.snapshotID != stallHold.snapshot {
+    if mac.link == .connected, mac.snapshotID != stallHold.snapshot,
+      case .message(let reason, _) = content
+    {
       next.stallHold?.snapshot = mac.snapshotID
-      next.body =
-        if stallHold.showsFailureReason, case .message(let reason, _) = content {
-          .startResult(reason, on: mac, dismissing: footer?.dismissing)
-        } else {
-          .content(content, .status(mac.checkOnMacText, dismissing: footer?.dismissing))
-        }
+      next.body = .startResult(reason, on: mac, dismissing: footer?.dismissing)
     } else {
       next.body = body
     }
@@ -298,8 +294,8 @@ extension AppState {
     let failedAt = stall?.failedAt ?? start?.stateChangedAt
     let isNewHarness = stall?.isNewHarness ?? (tab.kind == .harness && start?.stateChangedAt != nil)
     let isUnverified = stall?.isUnverified ?? (isNewHarness && tab.activity == nil)
-    if isNewHarness, !isUnverified {
-      stallHold = Detail.StallHold(snapshot: mac.snapshotID, showsFailureReason: message != nil)
+    if isNewHarness, !isUnverified, message != nil {
+      stallHold = Detail.StallHold(snapshot: mac.snapshotID)
     }
     if message != nil, !tab.hasScreen, !tab.acceptsInstruction, !tab.isHeldByJob,
       case .done = tab.activity?.state, failedAt == nil || tab.activity?.changedAt == failedAt

@@ -20,9 +20,9 @@ extension SendingTests {
 
 extension SendingTests.Harness {
   private var reason: String { "信頼していないリポジトリです: ~/dev/orbe。設定の「リポジトリの信頼」で信頼できます。" }
-
+  private var unavailableFooter: Detail.Footer { .status("現在、指示を受け付けていません") }
   private var failedBody: Detail.Body {
-    .content(.conversation(Conversation(message: "接続に失敗しました")), .status("現在、指示を受け付けていません"))
+    .content(.conversation(Conversation(message: "接続に失敗しました")), unavailableFooter)
   }
 
   private func confirmation(_ start: StartRef? = nil) -> Detail.Body {
@@ -36,7 +36,7 @@ extension SendingTests.Harness {
       .status("MacBook Pro で確認してください。", dismissing: start))
   }
   private func retryFooter(for retry: RemoteState.Tab) -> Detail.Footer {
-    retry.agentState == "working" ? .working : .status("現在、指示を受け付けていません")
+    retry.agentState == "working" ? .working : unavailableFooter
   }
 
   private func startHarness(with row: RemoteState.Tab, failedAt: RemoteTimestamp?) async -> TabRef {
@@ -115,9 +115,7 @@ extension SendingTests.Harness {
     await wait { macs.conversation(of: tab) == .loaded(Conversation(isAwaitingResponse: true)) }
     reading.cancel()
     await reading.value
-    #expect(
-      state.show()?.body
-        == .content(.message("会話の記録がありません。"), .status("現在、指示を受け付けていません")))
+    #expect(state.show()?.body == .content(.message("会話の記録がありません。"), unavailableFooter))
   }
 
   @Test("再接続時に同じ試行を確認できた場合は、既読後も信頼確認の理由と案内を保つ", arguments: [false, true])
@@ -146,7 +144,7 @@ extension SendingTests.Harness {
     link.replace([.row("working", at: 6, kind: "harness")])
     #expect(state.show()?.body == .content(.loading, .working))
     link.replace([cleared])
-    #expect(state.show()?.body == .content(.loading, .status("現在、指示を受け付けていません")))
+    #expect(state.show()?.body == .content(.loading, unavailableFooter))
   }
 
   @Test(
@@ -166,7 +164,7 @@ extension SendingTests.Harness {
       state.path = []
       state.open(.detail(.tab(tab)))
     }
-    #expect(state.show()?.body == .content(.loading, .status("現在、指示を受け付けていません")))
+    #expect(state.show()?.body == .content(.loading, unavailableFooter))
   }
 
   @Test(
@@ -389,7 +387,9 @@ extension SendingTests.Harness {
     if entry != .retry { await replaceAndRead([retryRow], starts: [listed.row]) }
     #expect(state.show()?.body == .content(content, retryFooter(for: retry)))
     await replaceAndRead([listed.cleared], starts: [listed.row])
-    #expect(state.show()?.body == .content(content, .status("現在、指示を受け付けていません")))
+    #expect(state.show()?.body == .content(content, unavailableFooter))
+    link.replace([listed.cleared, .row("working", at: 7, id: 2)], starts: [listed.row])
+    #expect(state.show()?.body == .content(content, unavailableFooter))
     reading.cancel()
     await reading.value
     state.path = []

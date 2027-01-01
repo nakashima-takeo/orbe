@@ -145,21 +145,28 @@ import UserNotifications
 
   @Test("完了のバナーを省くのは、その完了の応答を表示しているときだけ") func hidesBannerOnlyWithResponse() async throws {
     let banner: UNNotificationPresentationOptions = [.banner, .list, .sound]
-    finishOnMac()
+    link.state = RemoteState(
+      workspaces: [.sample], tabs: [.row("done", at: 1), .row("done", at: 1, id: 2)], requests: [])
     state.open(.detail(.tab(tab)))
     state.show()
     #expect(state.presentationOptions(for: done) == banner, "読み込み終えていない")
     try await read()
     #expect(state.presentationOptions(for: done) == [.list, .sound])
-    #expect(state.presentationOptions(for: PushTarget(mac: tab.mac, event: .waiting(1))) == banner)
     #expect(state.presentationOptions(for: PushTarget(mac: tab.mac, event: .done(2))) == banner)
     link.status = .connecting
     state.show()
     #expect(state.presentationOptions(for: done) == banner, "接続が切れ、新しい完了かどうかが分からない")
     link.status = .connected
+    link.replace([.row("waiting", at: 2)])
+    #expect(state.presentationOptions(for: PushTarget(mac: tab.mac, event: .waiting(1))) == banner)
     link.replace([.row("working", at: 2)])
     state.show()
+    link.replace([.row("done", at: 3)])
     #expect(state.presentationOptions(for: done) == banner, "次の指示を実行している")
+    link.replace([.row("idle", at: 3)])
+    state.show()
+    link.replace([.row("done", at: 4)])
+    #expect(state.presentationOptions(for: done) == banner, "既読の表示中で新しい完了ではない")
   }
 
   @Test("表示中の完了より新しい通知はバナーを表示し、一覧より古い完了通知は非表示にする")
