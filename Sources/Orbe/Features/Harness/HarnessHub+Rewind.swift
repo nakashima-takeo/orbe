@@ -92,7 +92,7 @@ extension HarnessSession {
     guard case .position(let position) = plan.context else { return }
     if kind != plan.settings.kind { latestModelChoice = nil }
     kind = plan.settings.kind
-    agentSessionId = position.sessionId
+    agentSession.rewind(to: position.sessionId)
     currentModel = plan.settings.model
     setDesiredEffort(plan.settings.effort?.desired)
     contextUsage = nil

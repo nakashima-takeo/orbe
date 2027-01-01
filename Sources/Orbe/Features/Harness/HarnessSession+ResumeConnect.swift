@@ -19,15 +19,35 @@ enum HarnessAutoSwitchResult: Equatable {
 }
 
 extension HarnessSession {
+  struct AgentSession {
+    private(set) var id: String?
+    private var agyCommands: [String: HarnessAdapterCommand] = [:]
+
+    init(restored: String?) {
+      id = restored
+    }
+
+    mutating func connect(_ connection: HarnessACPConnection, isChild: Bool) {
+      id = connection.sessionId
+      if isChild, connection.kind == .agy {
+        agyCommands[connection.sessionId] = connection.adapterCommand
+      }
+    }
+
+    mutating func rewind(to sessionId: String) {
+      id = sessionId
+    }
+
+    var agyResumeTarget: HarnessSessionRecoveryWait.ResumeTarget? {
+      guard let id, let command = agyCommands[id] else { return nil }
+      return .init(sessionId: id, command: command)
+    }
+  }
+
+  var agentSessionId: String? { agentSession.id }
+
   var agyResumeTarget: HarnessSessionRecoveryWait.ResumeTarget? {
-    guard !isRoot, kind == .agy, let agentSessionId else { return nil }
-    if let command = connection?.adapterCommand {
-      return .init(sessionId: agentSessionId, command: command)
-    }
-    guard let target = recoveryWait?.agyResumeTarget, target.sessionId == agentSessionId else {
-      return nil
-    }
-    return target
+    kind == .agy ? agentSession.agyResumeTarget : nil
   }
 
   func attemptResumeConnection(

@@ -120,7 +120,7 @@ extension HarnessSession {
     advanceConnectionToken()
     let token = connectionToken
     process = .connecting
-    let target = recoveryWait?.agyResumeTarget
+    let target = recoveryWait?.agyResumeTarget ?? (isResumingFromRecovery ? agyResumeTarget : nil)
     let task = Task {
       let command = try await Self.launchCommand(of: kind, host: host)
       if let target,
@@ -269,7 +269,7 @@ extension HarnessSession {
     initialAgentDefinition = nil
     connection = conn
     mcpConnectionNames = prepared.mcpConnectionNames
-    agentSessionId = conn.sessionId
+    agentSession.connect(conn, isChild: !isRoot)
     let choice = conn.modelChoice()
     latestModelChoice = choice
     setDesiredEffort(conn.info.desiredEffort)

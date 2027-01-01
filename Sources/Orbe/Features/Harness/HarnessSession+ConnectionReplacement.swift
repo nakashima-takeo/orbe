@@ -161,7 +161,7 @@ extension HarnessSession {
     fallbackCycle.verifiedAgyQuota = nil
     mcpServer = prepared.server
     mcpConnectionNames = prepared.mcpConnectionNames
-    agentSessionId = newConn.sessionId
+    agentSession.connect(newConn, isChild: !isRoot)
     requestedInitialModel = nil
     contextUsage = nil
     for signal in newConn.initialQuotaSignals(for: kind, committing: true) {

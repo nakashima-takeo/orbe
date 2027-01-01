@@ -111,7 +111,7 @@ final class HarnessSession {
   let initialEffort: HarnessEffortChoice?
   private(set) var desiredEffort: String?
   private(set) var effortAwaitsNextTurn = false
-  var agentSessionId: String?
+  var agentSession: AgentSession
   var process: HarnessProcessState = .none
   var inbox: [HarnessInboxItem] = []
   var waits: [HarnessWait] = []
@@ -162,7 +162,7 @@ final class HarnessSession {
     self.currentModel = config.restoredModel
     self.initialEffort = config.effort
     self.desiredEffort = config.restoredAgentSessionId == nil ? nil : config.effort?.effort
-    self.agentSessionId = config.restoredAgentSessionId
+    self.agentSession = AgentSession(restored: config.restoredAgentSessionId)
     self.transcript = HarnessTranscript(restored: config.restoredEntries)
     self.autoFallbackDisabled = config.autoFallbackDisabled
     self.host = host

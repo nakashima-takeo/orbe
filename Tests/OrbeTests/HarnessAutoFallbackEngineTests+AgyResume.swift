@@ -37,16 +37,16 @@ extension HarnessAutoFallbackEngineTests {
       let interrupted = "!say 途中の回答\n!prompt-error -32003 {}"
       hub.submitHuman(try Support.toolLine("Agent", ["cli": "agy", "prompt": interrupted]))
       pumpMain(until: { Probe.isWaitingRecovery(hub, "s2") }, "子の回復待ち")
-      let child = try XCTUnwrap(hub.sessionById["s2"])
-      let saved = try XCTUnwrap(child.agentSessionId)
-      XCTAssertNotNil(child.recoveryWait?.inProgressTurn)
-      try XCTUnwrap(child.connection).terminateSignalSync()
-      pumpMain(until: { child.process == .none && child.pumpTask == nil }, "子の接続終了")
-      XCTAssertNil(child.connection)
+      let saved = try XCTUnwrap(hub.sessionSnapshot(id: "s2")?.agentSessionId)
+      XCTAssertEqual(Probe.deliveredCount(hub, "s2"), 1)
+      XCTAssertTrue(Probe.outcomes(hub, "s2").isEmpty)
+      try XCTUnwrap(hub.sessionById["s2"]?.connection).terminateSignalSync()
+      pumpMain(until: { Probe.entries(hub, "s2").contains(.released(exited: true)) }, "子の接続終了")
+      XCTAssertFalse(try XCTUnwrap(hub.sessionSnapshot(id: "s2")).isConnected)
       if change == .whileDisconnected { current = replacement }
       world.recover(.agy)
       world.fireLatestTimer()
-      pumpMain(until: { child.pumpTask == nil }, "子の回復判定")
+      Support.waitForOutcomes(in: hub, sessionId: "s2", atLeast: 1)
 
       let resumed = change == .unchanged
       XCTAssertEqual(launches, change == .whileDisconnected ? 1 : 2)
@@ -63,6 +63,54 @@ extension HarnessAutoFallbackEngineTests {
       case .failed: XCTAssertFalse(resumed)
       default: XCTFail("\(outcome)")
       }
+    }
+  }
+
+  func testDormantChildResumesOnlyAtItsConnectedAgyTargetAfterRecovery() throws {
+    let requests = HarnessRequestLog()
+    let original = try Support.awaitMain {
+      try await Support.fakeLauncher(defaultArgs: requests.launchArguments)(.agy)
+    }
+    for change in CommandChange.allCases {
+      let other = TestScratch.caseDir.appendingPathComponent("other-\(change).jsonl")
+      let replacement = try Support.awaitMain {
+        try await Support.fakeLauncher(defaultArgs: ["--dump-requests", other.path])(.agy)
+      }
+      requests.clear()
+      var current = original
+      var launches = 0
+      let (hub, world) = try startHub(
+        kind: .codex, chain: [Support.fake(.agy)],
+        launcher: { kind in
+          guard kind == .agy else { return try await Support.fakeLauncher()(kind) }
+          launches += 1
+          if launches == 2, change == .duringLaunch { current = replacement }
+          return current
+        })
+      defer { Support.shutdown(hub) }
+      hub.recoveryServices.agyAdapterCommand = { current }
+      hub.submitHuman(try Support.toolLine("Agent", ["cli": "agy", "prompt": "!say 初回"]))
+      Support.waitForOutcomes(in: hub, atLeast: 2)
+      pumpMain(until: { Probe.entries(hub, "s2").contains(.released(exited: false)) }, "子の休止")
+      let saved = try XCTUnwrap(hub.sessionSnapshot(id: "s2")?.agentSessionId)
+      world.exhaust(.agy)
+      hub.submitHuman(try Support.toolLine("Agent", ["resume": "s2", "prompt": "!say 再開"]))
+      pumpMain(until: { Probe.isWaitingRecovery(hub, "s2") }, "休止した子の回復待ち")
+      XCTAssertEqual(Probe.deliveredCount(hub, "s2"), 1)
+      if change == .whileDisconnected { current = replacement }
+      world.recover(.agy)
+      world.fireLatestTimer()
+      Support.waitForOutcomes(in: hub, atLeast: 4)
+
+      let resumed = change == .unchanged
+      XCTAssertFalse(Probe.isWaitingRecovery(hub, "s2"))
+      let resumes = requests.all.filter { $0["method"] == .string("session/resume") }
+      XCTAssertEqual(
+        resumes.compactMap { $0["params"]?["sessionId"]?.stringValue }, resumed ? [saved] : [])
+      XCTAssertEqual(requests.sent.filter { $0 == "session/prompt" }.count, resumed ? 2 : 1)
+      XCTAssertEqual(Probe.deliveredCount(hub, "s2"), resumed ? 2 : 1)
+      XCTAssertEqual(launches, change == .whileDisconnected ? 1 : 2)
+      XCTAssertFalse(FileManager.default.fileExists(atPath: other.path))
     }
   }
 
