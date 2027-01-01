@@ -55,11 +55,26 @@ final class HarnessEffortCatalog {
     return known
   }
 
-  func fetchedCandidates(
+  func fetchedCandidates(for source: HarnessProbeSource) -> [String: HarnessEffortCandidates] {
+    currentFetch(for: source) ?? [:]
+  }
+
+  func listedEfforts(
     for source: HarnessProbeSource, fallback: [String: HarnessEffortCandidates] = [:]
-  ) -> [String: HarnessEffortCandidates] {
+  ) -> [String: [String]] {
+    guard let fetched = currentFetch(for: source) else {
+      return fallback.compactMapValues { $0.fetchedOptions?.map(\.value) }
+    }
+    var result: [String: [String]] = [:]
+    for model in fetched.keys {
+      result[model] = candidates(for: source, model: model)?.options.map(\.value)
+    }
+    return result
+  }
+
+  private func currentFetch(for source: HarnessProbeSource) -> [String: HarnessEffortCandidates]? {
     guard lastFetches[source.kind] != nil, hasSameTargetAsLastFetch(source, of: source.kind) else {
-      return fallback
+      return nil
     }
     return candidates[source.kind]?.filter(\.value.isFetched) ?? [:]
   }

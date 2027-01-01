@@ -130,11 +130,11 @@ extension HarnessRuntime {
     let efforts = currentSources.mapValues { source in
       switch results[source.kind] {
       case .fetched(_, _, let known), .alreadyAvailable(_, let known):
-        return effortCatalog.fetchedCandidates(for: source, fallback: known)
+        return effortCatalog.listedEfforts(for: source, fallback: known)
       case .invalidated:
         policy.quotasByKind[source.kind] = nil
         return [:]
-      case .failed, nil: return effortCatalog.fetchedCandidates(for: source)
+      case .failed, nil: return effortCatalog.listedEfforts(for: source)
       }
     }
     let report = HarnessListModelsReport(

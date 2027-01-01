@@ -80,7 +80,7 @@ struct HarnessListModelsReport: Encodable, Equatable {
   init(
     targets: [HarnessAgentKind],
     catalog: HarnessModelCatalogSnapshot,
-    efforts: [HarnessAgentKind: [String: HarnessEffortCandidates]],
+    efforts: [HarnessAgentKind: [String: [String]]],
     fetchErrors: [HarnessAgentKind: String],
     policy context: HarnessFallbackPolicyContext
   ) {
@@ -104,7 +104,7 @@ struct HarnessListModelsReport: Encodable, Equatable {
           return Model(
             id: option.value,
             name: option.displayName,
-            efforts: efforts[kind]?[option.value]?.fetchedOptions?.map(\.value),
+            efforts: efforts[kind]?[option.value],
             poolIds: evaluation.applicablePools.map(\.id),
             available: evaluation.isLaunchable,
             overageFallback: evaluation.canFallbackToOverage,
