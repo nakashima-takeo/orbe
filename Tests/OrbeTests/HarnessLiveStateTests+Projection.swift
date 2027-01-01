@@ -5,6 +5,48 @@ import XCTest
 @testable import Orbe
 
 extension HarnessLiveStateTests {
+  func testClearingAnUnreadFailureAfterRecoveryLeavesTheDraftUntouched() {
+    let body = HarnessTabBody(
+      conversationId: UUID(), cwd: TestScratch.caseDir.path, binding: .fresh())
+    defer { body.detachForClose() }
+    var changes: [String] = []
+    body.onChange = { change in
+      if case .bodyChanged = change { changes.append("body") }
+    }
+    body.onEvent = { event in
+      if case .agentState(let status, _) = event { changes.append(status?.state ?? "clear") }
+    }
+    body.failFreshConnectImmediately(
+      draft: .init(), environment: .empty, failure: .adapterNotInstalled(nil),
+      pendingFirstInput: .composer("最初の依頼"))
+    XCTAssertEqual(changes, ["body", "done"])
+
+    changes.removeAll()
+    body.updateDraftEnvironment(.empty) { _, _ in nil }
+    body.updateFreshDraft { $0.selectApprovalPolicy(.never) }
+    XCTAssertEqual(changes, ["body", "body"])
+
+    changes.removeAll()
+    body.clearConnectFailure()
+    XCTAssertEqual(changes, ["clear"])
+    XCTAssertEqual(body.stash.items.map(\.text), ["最初の依頼"])
+  }
+
+  func testAnImmediateFailureWithoutInputDoesNotRecoverOrAnnounceAnEarlierInput() {
+    let body = HarnessTabBody(
+      conversationId: UUID(), cwd: TestScratch.caseDir.path, binding: .fresh())
+    defer { body.detachForClose() }
+    var states: [String] = []
+    body.onEvent = { event in
+      if case .agentState(let status, _) = event { states.append(status?.state ?? "clear") }
+    }
+    body.beginConnectTask(pendingFirstInput: .composer("前の依頼")) { _ in Task {} }
+    body.failFreshConnectImmediately(
+      draft: .init(), environment: .empty, failure: .adapterNotInstalled(nil))
+    XCTAssertEqual(states, ["working", "clear"])
+    XCTAssertTrue(body.stash.items.isEmpty)
+  }
+
   func testTabBodyConnectingProjectionBatchingAttachHubAndDetachGuard() throws {
     let convId = UUID()
     let registry = HarnessHubRegistry()

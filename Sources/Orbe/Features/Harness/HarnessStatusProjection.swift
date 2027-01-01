@@ -2,6 +2,7 @@ import Foundation
 
 enum HarnessProjectedMessage: Equatable, Sendable {
   case text(String)
+  case connectFailed
   case deadlock
   case turnFailed
 
@@ -9,6 +10,8 @@ enum HarnessProjectedMessage: Equatable, Sendable {
     switch self {
     case .text(let value):
       value
+    case .connectFailed:
+      localization.string(.harnessAttentionConnectFailed)
     case .deadlock:
       localization.string(.harnessAttentionDeadlock)
     case .turnFailed:
@@ -29,6 +32,9 @@ struct HarnessStatusProjection: Equatable, Sendable {
     inquirySessionId: nil,
     inquiryCount: 0
   )
+
+  static let connectFailed = Self(
+    state: "done", message: .connectFailed, inquirySessionId: nil, inquiryCount: 0)
 
   @MainActor
   static func derive(from hub: HarnessHub) -> Self? {
@@ -130,6 +136,8 @@ extension HarnessTabBody {
         pendingFocusInquirySessionId = nil
       }
       next = HarnessStatusProjection.derive(from: hub)
+    case .fresh where !isConnecting && hasUnreadConnectFailure:
+      next = .connectFailed
     case .fresh, .saved:
       next = isConnecting ? .connecting : nil
     case .dormant, .awaitingJob, .failed, .unavailable:

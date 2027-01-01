@@ -20,7 +20,9 @@ final class HarnessTabBody {
   let stash = HarnessStash()
   var binding: HarnessTabBinding {
     didSet {
-      if draftConfig == nil || connectFailure == nil { failedFirstInput = nil }
+      let isFresh = draftConfig != nil
+      if !isFresh { hasUnreadConnectFailure = false }
+      if !isFresh || connectFailure == nil { failedFirstInput = nil }
       markBodyChanged()
     }
   }
@@ -30,7 +32,8 @@ final class HarnessTabBody {
   var pendingFirstInput: HarnessHumanInput? {
     didSet { if pendingFirstInput != oldValue { markBodyChanged() } }
   }
-  var failedFirstInput: HarnessHumanInput?
+  private(set) var failedFirstInput: HarnessHumanInput?
+  private(set) var hasUnreadConnectFailure = false
   var autoResendsFirstInput = true
   var projectedStatus: TabAgentStatus?
   var pendingFocusInquirySessionId: String?
@@ -166,10 +169,24 @@ final class HarnessTabBody {
 
   @MainActor
   func consumeDoneState() {
-    guard case .live(let hub) = binding, projectedStatus?.state == "done" else { return }
-    isConsumingDone = true
-    defer { isConsumingDone = false }
-    hub.consumeUnreadCompletion()
+    guard !isClosed, projectedStatus?.state == "done" else { return }
+    switch binding {
+    case .live(let hub):
+      isConsumingDone = true
+      defer { isConsumingDone = false }
+      hub.consumeUnreadCompletion()
+    case .fresh:
+      clearUnreadConnectFailure()
+    case .dormant, .saved, .awaitingJob, .failed, .unavailable:
+      break
+    }
+  }
+
+  @MainActor
+  func clearUnreadConnectFailure() {
+    guard hasUnreadConnectFailure else { return }
+    hasUnreadConnectFailure = false
+    recomputeProjection()
   }
 
   @MainActor
@@ -339,23 +356,27 @@ extension HarnessTabBody {
   }
 
   @MainActor
+  func applyConnectFailureLocked(
+    binding failureBinding: HarnessTabBinding,
+    recoverUnsentFirstInput: Bool
+  ) {
+    let hadPendingFirstInput = pendingFirstInput != nil
+    let recovered = recoverUnsentFirstInput ? recoverPendingFirstInputLocked() : nil
+    _ = takePendingFirstInput()
+    binding = failureBinding
+    guard case .fresh(_, _, let failure) = failureBinding else { return }
+    hasUnreadConnectFailure = recoverUnsentFirstInput && hadPendingFirstInput
+    failedFirstInput = failure == nil ? nil : recovered
+  }
+
+  @MainActor
   func finishConnectTask(token: UInt64) {
     guard isCurrentConnectTask(token: token) else { return }
     batchProjection {
       batchBodyChange {
         activeConnectTask = nil
+        hasUnreadConnectFailure = false
         if case .fresh = binding { recoverPendingFirstInputLocked() }
-        _ = takePendingFirstInput()
-      }
-      recomputeProjection()
-    }
-  }
-
-  @MainActor
-  func cancelResumeTask() {
-    batchProjection {
-      batchBodyChange {
-        cancelActiveConnectTaskLocked()
         _ = takePendingFirstInput()
       }
       recomputeProjection()
@@ -364,10 +385,11 @@ extension HarnessTabBody {
 
   func resetConnectionLocked() {
     rebind = nil
+    hasUnreadConnectFailure = false
     cancelActiveConnectTaskLocked()
   }
 
-  func cancelActiveConnectTaskLocked() {
+  private func cancelActiveConnectTaskLocked() {
     connectTaskToken &+= 1
     activeConnectTask?.task.cancel()
     activeConnectTask = nil

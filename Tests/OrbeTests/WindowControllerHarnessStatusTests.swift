@@ -227,6 +227,58 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     XCTAssertEqual(wc.attentionStore.transient?.retracted, true, "消費で②ピルを取り下げる")
   }
 
+  func testUnselectedFirstInputFailureNotifiesUntilOpenedAndKeepsTheDraft() throws {
+    let wc = try restoreWorkspaces([
+      WorkspaceState(
+        name: "main", rootPath: repo.root, activeTab: 0, tabs: [.terminal(cwd: repo.root)])
+    ])
+    defer { wc.session.finalizeHarnessForTermination() }
+    let sound = try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake)
+    let events = TabEventRecorder(wc)
+    defer { events.teardown() }
+    let tab = try XCTUnwrap(
+      wc.session.launchHarnessTab(
+        workspaceIndex: 0, cwd: repo.root, firstInput: "最初の依頼", selection: .unselected)
+    ).tab
+    let glyph = { wc.tabStrip(of: wc.current).cells.first { $0.tabId == tab.id }?.glyph }
+    func listedState() throws -> Any {
+      let tabs = try wc.session.controlListTabs(workspaceId: wc.current.id).get()
+      return try XCTUnwrap(tabs.first { $0["tabId"] as? Int == tab.id }?["agentState"])
+    }
+    wc.session.attention.refresh()
+    let row = try XCTUnwrap(wc.attentionStore.listRows.first)
+    XCTAssertEqual(row.source, .tab(tab.id))
+    XCTAssertEqual(row.state, "done")
+    XCTAssertEqual(row.message, "接続に失敗しました")
+    XCTAssertEqual(wc.attentionStore.transient?.row, row)
+    XCTAssertEqual(wc.attentionStore.count, 1)
+    XCTAssertEqual(AgentRollup.grandTotal(of: wc.workspaces, adding: []), ["done": 1])
+    XCTAssertEqual(glyph(), .done)
+    XCTAssertEqual(try listedState() as? String, "done")
+    XCTAssertEqual(sound.played.map(\.event), [.done])
+
+    wc.session.setLanguage(.en)
+    wc.session.attention.refresh()
+    XCTAssertEqual(wc.attentionStore.listRows.first?.message, "Connection failed")
+    XCTAssertEqual(wc.attentionStore.transient?.row, wc.attentionStore.listRows.first)
+    XCTAssertEqual(sound.played.map(\.event), [.done])
+    XCTAssertEqual(events.take(), [.state("done", tab.id, message: row.message)])
+
+    wc.focusAttentionRow(row)
+    wc.session.attention.refresh()
+    XCTAssertTrue(wc.activeTab === tab)
+    XCTAssertNil(glyph())
+    XCTAssertTrue(try listedState() is NSNull)
+    XCTAssertEqual(AgentRollup.grandTotal(of: wc.workspaces, adding: []), [:])
+    XCTAssertEqual(wc.attentionStore.count, 0)
+    XCTAssertEqual(wc.attentionStore.transient?.retracted, true)
+    XCTAssertEqual(events.take(), [.state("clear", tab.id)])
+    let body = try XCTUnwrap(wc.activeTab?.harnessBody)
+    let stream = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
+    XCTAssertTrue(stream.isFreshFailure)
+    XCTAssertEqual(stream.composer.draft, "最初の依頼")
+  }
+
   func testLanguageSwitchImmediatelyReprojectsHarnessMessage() throws {
     let wc = try restoreWorkspaces([
       WorkspaceState(

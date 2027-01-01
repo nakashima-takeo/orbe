@@ -1547,6 +1547,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpShortcutFontReset
 
   case harnessAgentName
+  case harnessAttentionConnectFailed
   case harnessAttentionDeadlock
   case harnessAttentionInquiryCount
   case harnessCloseConfirmTabTitle

@@ -48,17 +48,6 @@ extension HarnessTabBody {
   }
 
   @MainActor
-  func applyConnectFailureLocked(
-    binding failureBinding: HarnessTabBinding,
-    recoverUnsentFirstInput: Bool
-  ) {
-    let recovered = recoverUnsentFirstInput ? recoverPendingFirstInputLocked() : nil
-    _ = takePendingFirstInput()
-    binding = failureBinding
-    if let recovered, draftConfig != nil, connectFailure != nil { failedFirstInput = recovered }
-  }
-
-  @MainActor
   func failFreshConnectImmediately(
     draft: HarnessDraftConfig,
     environment: HarnessDraftEnvironment,
@@ -68,8 +57,12 @@ extension HarnessTabBody {
     guard !isClosed else { return }
     batchProjection {
       batchBodyChange {
-        if let pendingFirstInput { setPendingFirstInput(pendingFirstInput) }
         resetConnectionLocked()
+        if let pendingFirstInput {
+          setPendingFirstInput(pendingFirstInput)
+        } else {
+          _ = takePendingFirstInput()
+        }
         applyConnectFailureLocked(
           binding: .fresh(draft: draft, environment: environment, failure: failure),
           recoverUnsentFirstInput: true)
@@ -105,6 +98,17 @@ extension HarnessTabBody {
   }
 
   @MainActor
+  func cancelResumeTask() {
+    batchProjection {
+      batchBodyChange {
+        resetConnectionLocked()
+        _ = takePendingFirstInput()
+      }
+      recomputeProjection()
+    }
+  }
+
+  @MainActor
   func cancelFreshConnect(refreshedBy inspection: HarnessWorkspaceInspection? = nil) {
     guard !isClosed, isConnecting, case .fresh(var draft, let currentEnvironment, _) = binding
     else { return }
@@ -116,7 +120,7 @@ extension HarnessTabBody {
       draft: draft, environment: inspection?.environment ?? currentEnvironment, failure: nil)
     batchProjection {
       batchBodyChange {
-        cancelActiveConnectTaskLocked()
+        resetConnectionLocked()
         recoverPendingFirstInputLocked()
         binding = nextBinding
       }
@@ -131,8 +135,15 @@ extension HarnessTabBody {
     let before = draft
     mutate(&draft)
     let nextFailure = clearFailure ? nil : failure
-    guard draft != before || nextFailure != failure else { return }
-    binding = .fresh(draft: draft, environment: environment, failure: nextFailure)
+    let bindingChanged = draft != before || nextFailure != failure
+    let clearsUnread = clearFailure && hasUnreadConnectFailure
+    guard bindingChanged || clearsUnread else { return }
+    batchProjection {
+      if clearsUnread { clearUnreadConnectFailure() }
+      if bindingChanged {
+        binding = .fresh(draft: draft, environment: environment, failure: nextFailure)
+      }
+    }
   }
 
   @MainActor
@@ -155,11 +166,11 @@ extension HarnessTabBody {
   func clearConnectFailure() {
     guard !isClosed, !isConnecting else { return }
     switch binding {
-    case .fresh(let draft, let environment, .some):
-      binding = .fresh(draft: draft, environment: environment, failure: nil)
+    case .fresh:
+      updateFreshDraft({ _ in }, clearFailure: true)
     case .saved(let saved, .some):
       binding = .saved(saved, failure: nil)
-    case .dormant, .fresh, .saved, .awaitingJob, .live, .failed, .unavailable:
+    case .dormant, .saved, .awaitingJob, .live, .failed, .unavailable:
       break
     }
   }

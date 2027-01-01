@@ -34,13 +34,26 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(policy.approvalPolicy, .auto, "明示選択した承認ポリシーは上書きしない")
   }
 
+  private var agyOnlyInspection: HarnessWorkspaceInspection {
+    let statuses = HarnessFallbackFixtures.statuses(available: [.agy])
+    return HarnessWorkspaceInspection(
+      settings: EffectiveSettings(SettingsLayer()),
+      environment: HarnessDraftEnvironment(adapterStatuses: statuses),
+      config: .emptyAvailable,
+      policy: HarnessFallbackFixtures.policy(available: [.agy]))
+  }
+
   func testFreshConnectOperationsRecoverUnsentFirstInputInSingleChange() {
     let body = HarnessTabBody(
       conversationId: UUID(), cwd: TestScratch.caseDir.path,
       binding: .fresh(draft: HarnessDraftConfig(kind: nil)))
     defer { body.detachForClose() }
     var changeCount = 0
+    var states: [String] = []
     var recovered: [String] = []
+    body.onEvent = { event in
+      if case .agentState(let status, _) = event { states.append(status?.state ?? "clear") }
+    }
     body.onChange = { change in
       if case .bodyChanged = change { changeCount += 1 }
     }
@@ -63,13 +76,7 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(recovered, [], "接続開始で戻すものは無い")
     body.updateFreshDraft { $0.select(kind: .codex, model: nil) }
     XCTAssertNil(body.draftConfig?.kind, "接続中はドラフトの変更を受け付けない")
-    let agyOnly = HarnessFallbackFixtures.statuses(available: [.agy])
-    body.cancelFreshConnect(
-      refreshedBy: HarnessWorkspaceInspection(
-        settings: EffectiveSettings(SettingsLayer()),
-        environment: HarnessDraftEnvironment(adapterStatuses: agyOnly),
-        config: .emptyAvailable,
-        policy: HarnessFallbackFixtures.policy(available: [.agy])))
+    body.cancelFreshConnect(refreshedBy: agyOnlyInspection)
     XCTAssertEqual(changeCount, 2, "中断は 1 回だけ通知する")
     XCTAssertEqual(recovered, ["中断する依頼"], "中断は初回入力を戻す")
     XCTAssertFalse(body.isConnecting)
@@ -98,5 +105,7 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(changeCount, 2)
     XCTAssertEqual(recovered, [], "終了・閉鎖用の取消は戻さない")
     XCTAssertNil(body.pendingFirstInput)
+    XCTAssertEqual(
+      states, ["working", "clear", "working", "done", "working", "clear", "working", "clear"])
   }
 }

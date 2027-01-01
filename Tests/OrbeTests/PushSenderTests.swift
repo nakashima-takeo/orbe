@@ -90,6 +90,52 @@ final class PushSenderTests: OrbeTestCase {
     }
   }
 
+  func testAFirstInputFailureWhileAwayIsPushedAndCanBeReadWithoutAConversation() throws {
+    let sound = try XCTUnwrap(session.attention.soundPlayer as? SoundPlayerFake)
+    let events = TabEventRecorder(session)
+    defer { events.teardown() }
+    func send() throws -> WorkspaceTab {
+      try XCTUnwrap(session.launchHarnessTab(workspaceIndex: 0, cwd: nil, firstInput: "依頼")).tab
+    }
+
+    let seen = try send()
+    XCTAssertEqual(
+      events.take(), [.state("done", seen.id, message: "接続に失敗しました"), .state("clear", seen.id)])
+    XCTAssertNil(seen.agentState)
+    XCTAssertNil(session.attention.list.transient)
+    XCTAssertTrue(sound.played.isEmpty)
+    XCTAssertTrue(session.pushNotices.isEmpty)
+
+    user.pass(UserPresence.awayDelay)
+    let unread = try send()
+    let row = try XCTUnwrap(session.controlRemoteState().tabs.first { $0.tabId == unread.id })
+    XCTAssertEqual(row.agentState, "done")
+    XCTAssertEqual(row.message, "接続に失敗しました")
+    XCTAssertEqual(row.acceptsInstruction, false)
+    let request = SendInstructionRequest(tabId: unread.id, text: "次の依頼", requestId: UUID())
+    XCTAssertThrowsError(try session.controlSendInstruction(request)) {
+      XCTAssertEqual(($0 as? ControlError)?.code, -32000)
+    }
+    XCTAssertEqual(sound.played.map(\.event), [.done])
+    XCTAssertEqual(session.attention.list.transient?.row?.source, .tab(unread.id))
+    let sent = try XCTUnwrap(push.sent(1).first)
+    let message = try sent.message()
+    XCTAssertEqual(message.orbe.kind, "done")
+    XCTAssertEqual(message.orbe.tabId, unread.id)
+    XCTAssertNil(message.aps.sound)
+    XCTAssertNil(try sent.details(for: phone).heading)
+
+    let read = try session.controlMarkRead(
+      MarkReadRequest(tabId: unread.id, stateChangedAt: XCTUnwrap(row.stateChangedAt)))
+    XCTAssertEqual(read.outcome, .read)
+    XCTAssertNil(unread.agentState)
+    let cleared = try XCTUnwrap(session.controlRemoteState().tabs.first { $0.tabId == unread.id })
+    XCTAssertNil(cleared.agentState)
+    XCTAssertNil(cleared.stateChangedAt)
+    XCTAssertNil(cleared.message)
+    XCTAssertTrue(session.pushNotices.isEmpty)
+  }
+
   func testTheWatchedTabIsPushedOnlyOnceTheUserLeavesIt() throws {
     let (shown, other) = (tabs[0], tabs[1])
     setReportedState(shown, "waiting", command: "codex")
