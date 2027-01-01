@@ -4,12 +4,20 @@ import SwiftUI
   @State private var state: AppState
   @State private var suspension: Task<Void, Never>?
   @Environment(\.scenePhase) private var phase
+  @UIApplicationDelegateAdaptor private var receiver: PushReceiver
   private let codeSource: CodeSource
 
   init() {
-    let screen = Self.sampleScreen(ProcessInfo.processInfo.arguments)
-    _state = State(initialValue: screen?.makeState() ?? AppState(macs: RemoteMacs()))
-    codeSource = screen == nil ? .camera : .sample(SampleData.registration.code)
+    if let screen = Self.sampleScreen(ProcessInfo.processInfo.arguments) {
+      _state = State(initialValue: screen.makeState())
+      codeSource = .sample(SampleData.registration.code)
+    } else {
+      let macs = RemoteMacs()
+      let state = AppState(macs: macs)
+      _state = State(initialValue: state)
+      codeSource = .camera
+      receiver.start(macs, opening: state)
+    }
   }
 
   var body: some Scene {

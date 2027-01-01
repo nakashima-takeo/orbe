@@ -21,6 +21,8 @@ struct Outage: Equatable, Sendable {
 extension Mac {
   var answerOnMacText: String { "\(name) で回答してください" }
 
+  var checkOnMacText: String { "\(name) で確認してください。" }
+
   var notStartedText: String { "まだ動き出していません。\(name) で確認してください。" }
 
   var notStartedNote: String {
