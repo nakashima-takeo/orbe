@@ -14,13 +14,13 @@ enum WorktreePaletteRefreshPhase: Equatable {
 @Observable final class WorktreePaletteRefreshModel {
   let sync: WorktreeBranchSync
   let relativeDate: String
-  let firstInput: WorktreePaletteFirstInput.Subject?
+  let firstInput: WorktreeFirstInput.Subject?
   private(set) var choice: WorktreePaletteStaleChoice = .refreshed
   private(set) var phase: WorktreePaletteRefreshPhase = .choosing
 
   init(
     sync: WorktreeBranchSync, relativeDate: String,
-    firstInput: WorktreePaletteFirstInput.Subject? = nil
+    firstInput: WorktreeFirstInput.Subject? = nil
   ) {
     self.sync = sync
     self.relativeDate = relativeDate

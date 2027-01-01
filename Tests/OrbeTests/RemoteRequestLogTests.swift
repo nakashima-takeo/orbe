@@ -25,7 +25,7 @@ final class RemoteRequestLogTests: OrbeTestCase {
     await log.run(key, verb: verb, ifInterrupted: "unknown") { () throws(ControlError) in
       self.starts += 1
       if let refusal { throw refusal }
-      return RemoteRequestLog.Started(ifInterrupted: "opened", finish: finish)
+      return RemoteRequestLog.Started(ifInterrupted: "opened") { _ in await finish() }
     }
   }
 
@@ -94,7 +94,7 @@ final class RemoteRequestLogTests: OrbeTestCase {
     Task {
       await log.run(sent, verb: "start", ifInterrupted: "unknown") { () throws(ControlError) in
         savedBeforeStart = try? Data(contentsOf: file)
-        return RemoteRequestLog.Started(ifInterrupted: "opened") {
+        return RemoteRequestLog.Started(ifInterrupted: "opened") { _ in
           _ = await gate.wait()
           return "finished"
         }
@@ -106,6 +106,30 @@ final class RemoteRequestLogTests: OrbeTestCase {
     XCTAssertEqual(try reply(to: sent, in: reopen()), "unknown", "始める途中で落ちた")
     XCTAssertEqual(starts, 0)
     gate.release()
+  }
+
+  func testTheProgressSavedDuringTheRunIsReturnedAfterAQuit() throws {
+    let log = reopen()
+    let gate = AsyncGate()
+    let sent = key()
+    var finished: String?
+    Task {
+      let reply = await log.run(sent, verb: "start", ifInterrupted: "unknown") {
+        () throws(ControlError) in
+        RemoteRequestLog.Started(ifInterrupted: "preparing") { save in
+          save("opened")
+          _ = await gate.wait()
+          return "finished"
+        }
+      }
+      finished = try? reply.get()
+    }
+    pumpMain(until: { gate.hasEntered }, "始まらない")
+    XCTAssertEqual(try reply(to: sent, in: reopen()), "opened")
+    gate.release()
+    pumpMain(until: { finished != nil }, "終わらない")
+    XCTAssertEqual(finished, "finished")
+    XCTAssertEqual(try reply(to: sent, in: reopen()), "finished")
   }
 
   func testARequestThatDidNothingCanBeSentAgain() throws {

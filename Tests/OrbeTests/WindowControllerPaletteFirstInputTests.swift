@@ -7,7 +7,7 @@ import XCTest
 @MainActor
 final class WindowControllerPaletteFirstInputTests: OrbeTestCase {
   private var local: String!
-  private let issue = WorktreePaletteFirstInput.Subject(
+  private let issue = WorktreeFirstInput.Subject(
     item: GitHubItemID(repo: "o/n", number: 221)!, kind: .issue)
   private let issueURL = "https://github.com/o/n/issues/221"
 
@@ -88,7 +88,7 @@ final class WindowControllerPaletteFirstInputTests: OrbeTestCase {
       URL(fileURLWithPath: harnessTab.cwd).standardizedFileURL,
       URL(fileURLWithPath: local).standardizedFileURL)
     let harnessBody = try XCTUnwrap(harnessTab.harnessBody)
-    let expectedFirstInput = WorktreePaletteFirstInput.text(for: issue, l10n: wc.localization)
+    let expectedFirstInput = WorktreeFirstInput.text(for: issue, l10n: wc.localization)
     let heldInput =
       harnessBody.pendingFirstInput?.text
       ?? wc.harnessHost(of: harnessBody)?.streamModel?.composer.draft

@@ -17,6 +17,20 @@ extension ControlServer {
     }
   }
 
+  func listStartSources(
+    deviceKey: Data, id: Any?, params: ControlParams, conn: Connection
+  ) {
+    conn.answer(id: id) {
+      do throws(ControlError) {
+        let request = try params.decoded(StartSourcesRequest.self)
+        return try await Self.object(
+          self.requireTarget(for: .device(key: deviceKey)).controlStartSources(request))
+      } catch {
+        return .failure(error)
+      }
+    }
+  }
+
   func startConversation(deviceKey: Data, id: Any?, params: ControlParams, conn: Connection) {
     conn.answer(id: id) {
       do throws(ControlError) {

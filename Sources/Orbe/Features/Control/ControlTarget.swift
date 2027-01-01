@@ -28,6 +28,8 @@ protocol ControlTarget: ControlHarnessTarget, ControlHarnessPluginTarget {
     command: String, sessionId: String, workspaceId: UUID?, cwd: String?, openedByJob: Bool
   ) -> Result<AgentLaunch, ControlError>
   func controlStartOptions(workspaceId: UUID) throws(ControlError) -> StartOptions
+  @MainActor func controlStartSources(_ request: StartSourcesRequest) async throws(ControlError)
+    -> StartSources
   func controlStartConversation(_ request: StartConversationRequest) throws(ControlError)
     -> RemoteRequestLog.Started<StartConversationReply>
   @MainActor func controlSendInstruction(_ request: SendInstructionRequest) throws(ControlError)

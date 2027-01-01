@@ -25,19 +25,20 @@ extension GitRepo {
   func worktrees(
     holding lease: GitWorktreeQueue.Lease? = nil,
     handle: GitRunner.Handle = .init(),
+    waitsForTurn: Bool = true,
     completion: @escaping ([GitWorktree]) -> Void
   ) {
-    listWorktrees(holding: lease, handle: handle) { result in
+    listWorktrees(holding: lease, handle: handle, waitsForTurn: waitsForTurn) { result in
       completion((try? result.get()) ?? [])
     }
   }
 
   private func listWorktrees(
-    holding lease: GitWorktreeQueue.Lease?, handle: GitRunner.Handle,
+    holding lease: GitWorktreeQueue.Lease?, handle: GitRunner.Handle, waitsForTurn: Bool = true,
     completion: @escaping (Result<[GitWorktree], GitFailure>) -> Void
   ) {
     let args = ["worktree", "list"] + WorktreeParser.listOptions
-    GitWorktreeQueue.read(worktreeQueueKey, handle: handle, holding: lease) { acquired, leave in
+    let list = { (acquired: Bool, leave: @escaping () -> Void) in
       let cancelled = GitFailure.reason("worktree listing cancelled")
       func finish(_ result: Result<[GitWorktree], GitFailure>) {
         leave()
@@ -59,6 +60,8 @@ extension GitRepo {
           }
         })
     }
+    guard waitsForTurn else { return list(true, {}) }
+    GitWorktreeQueue.read(worktreeQueueKey, handle: handle, holding: lease, body: list)
   }
 
   private func resolveBisectBranches(

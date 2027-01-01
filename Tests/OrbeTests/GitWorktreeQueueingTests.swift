@@ -74,6 +74,9 @@ final class GitWorktreeQueueingTests: OrbeTestCase {
         verdict(nil)
       },
       completion: { (_: GitWorktreeRemoval<Never>) in events.append("removed") })
+    for path in [fixture.worktreePath, removed] {
+      XCTAssertTrue(GitWorktreeQueue.isBusy(repo.worktreeQueueKey, at: path), path)
+    }
     XCTAssertTrue(holds(for: 0.2) { events.isEmpty })
     fixture.release()
     pumpMain(until: { events.count == 3 })
@@ -125,6 +128,8 @@ final class GitWorktreeQueueingTests: OrbeTestCase {
     GitWorktreeQueue.enter(repo.worktreeQueueKey, handle: .init()) { _, done in leave = done }
     var result: GitWorktreeDiscard?
     repo.discardWorktree(path: path, mark: mark, gitHasWritten: false) { result = $0 }
+    XCTAssertTrue(
+      GitWorktreeQueue.isBusy(repo.worktreeQueueKey, at: path), "番を待つ間も、消す worktree は使用中")
     XCTAssertTrue(
       holds(for: 0.5) { result == nil && GitWorktreeCondition(ofWorktreeAt: path) == .intact })
     try XCTUnwrap(leave)()

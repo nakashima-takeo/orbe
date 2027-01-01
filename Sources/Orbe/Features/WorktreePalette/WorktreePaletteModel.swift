@@ -64,8 +64,8 @@ import SwiftUI
     didSet { refreshVisible() }
   }
   private(set) var queryKind: WorktreeQueryKind?
-  var targets: [WorktreePaletteTarget] = []
-  var defaultTarget: WorktreePaletteTarget?
+  var targets: [WorktreeLaunchTarget] = []
+  var defaultTarget: WorktreeLaunchTarget?
   var selectedTargetIndex = 0
   private(set) var passesFirstInput = true
   var issueFilters: Set<GitHubItemFilter> = []
@@ -87,7 +87,7 @@ import SwiftUI
     facts: nil, picked: nil)
 
   var onDismiss: () -> Void = {}
-  var onExecute: (WorktreeDestination, WorktreePaletteFirstInput.Subject?) -> Void = { _, _ in }
+  var onExecute: (WorktreeDestination, WorktreeFirstInput.Subject?) -> Void = { _, _ in }
   var onOpenURL: (URL) -> Void = { _ in }
   var onCheckBranchName: (String) -> Void = { _ in }
   var onCleanExecute: ([CleanDeleteRequest], CleanRunToken) -> Void = { _, _ in }
