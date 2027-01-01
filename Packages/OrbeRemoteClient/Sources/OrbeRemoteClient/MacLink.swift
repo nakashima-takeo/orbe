@@ -165,6 +165,11 @@ public final class MacLink {
     on connection: MacConnection, greetedBy greeting: HelloReply?
   ) async throws(UnreachableReason) {
     let reply = if let greeting { greeting } else { try await connection.greet() }
+    guard reply.endpoint == connection.endpoint.text else {
+      // 相手は本物の Mac で、途中で中継されている。解除を送ると、正しい登録まで消える。
+      Self.log.error("つないだ宛先が、Mac の答えた宛先と異なる")
+      throw .noResponse
+    }
     let offset = reply.now.date.timeIntervalSince(date())
     guard Verb.needed.isSubset(of: reply.verbs.compactMap(Verb.init)) else { throw .orbeOutdated }
     let state = try await connection.watchState()

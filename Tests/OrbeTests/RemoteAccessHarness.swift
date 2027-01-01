@@ -155,7 +155,7 @@ final class RemoteMac {
   func reveal(
     _ opening: Opening, file: StaticString = #filePath, line: UInt = #line
   ) throws -> (nonce: Data, code: ConfirmationCode) {
-    let answer: RegistrationNonce = try opening.wire.nextReply(file: file, line: line)
+    let answer: RegistrationReply = try opening.wire.nextReply(file: file, line: line)
     return try XCTUnwrap(
       opening.confirmation.reveal(after: answer.nonce, recording: {}), file: file, line: line)
   }

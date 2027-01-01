@@ -75,6 +75,19 @@ extension RemoteMacsTests {
     #expect(RegistrationStore(folder: folder).entries.compactMap(\.mac).isEmpty)
   }
 
+  @Test("QR コードの接続先が Mac の接続先と違うと、何も保存せず、前の登録と接続を残す")
+  func keepsRegistrationAfterWrongEndpoint() async throws {
+    let link = FakeLink(mac)
+    let macs = try makeMacs(link, registering: FakeRegistration(.failure(.wrongEndpoint)))
+    var replaced = mac
+    replaced.name = "書斎の Mac"
+    #expect(try await register(replaced, in: macs) == .wrongEndpoint)
+    #expect(!link.isClosed)
+    #expect(macs.all.map(\.name) == [mac.name])
+    #expect(
+      RegistrationStore(folder: folder).entries == [.init(id: mac.id, key: Data([7]), mac: mac)])
+  }
+
   @Test("番号が出ている間にバックグラウンドへ回ると、待たずに切り、戻ると続ける") func suspendsRegistration() async throws {
     let asking = FakeRegistration(showing: "412903")
     let macs = try makeMacs(FakeLink(mac), registering: asking)

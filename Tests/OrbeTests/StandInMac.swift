@@ -64,9 +64,13 @@ final class StandInMac {
       macKey: macKey, linkSecret: secret)
   }
 
+  private var endpoint: String {
+    RemoteEndpoint.text(host: RemoteMac.loopback.text, port: listener.port)
+  }
+
   var greeting: HelloReply {
     HelloReply(
-      macId: id, macName: "偽の Mac", orbeVersion: "", verbs: verbs,
+      macId: id, macName: "偽の Mac", endpoint: endpoint, orbeVersion: "", verbs: verbs,
       now: RemoteTimestamp(RemoteMac.date))
   }
 
@@ -94,7 +98,7 @@ final class StandInMac {
     }
     if let answer = answers[method] { return answer }
     return switch method {
-    case "register": .result(RegistrationNonce(nonce: .remoteNonce()))
+    case "register": .result(RegistrationReply(nonce: .remoteNonce(), endpoint: endpoint))
     case "confirm", "hello": .result(greeting)
     case "watch_state": .result(RemoteState(workspaces: [], tabs: [], requests: []))
     default: .result([String: String]())

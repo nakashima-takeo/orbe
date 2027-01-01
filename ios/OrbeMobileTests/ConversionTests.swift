@@ -205,6 +205,11 @@ struct ConversionTests {
           ]))
   }
 
+  @Test("宛先が違う登録の失敗は、つながらない失敗と分けて示す") func registrationFailures() {
+    #expect(Registration.Failure(.wrongEndpoint) == .wrongEndpoint)
+    #expect(Registration.Failure(.noResponse) == .unreachable)
+  }
+
   @Test("一度も送れていないときだけ、届いていないと言える失敗にする") func requestFailures() {
     #expect(
       Failure(RequestFailure.unreachable(.noTailnet, wasSent: false)) == .unreachable(.tailscaleOff)

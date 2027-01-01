@@ -76,13 +76,13 @@ extension RemoteAccess {
   }
 
   func admit(_ visitor: RemoteVisitor, as deviceKey: Data) {
-    guard let macId = contents?.macId else { return visitor.end() }
+    guard let macId = contents?.macId, let endpoint else { return visitor.end() }
     visitor.channel.accept()
     server.attach(
       visitor.channel, of: RemoteCaller(deviceKey: deviceKey, validUntil: remoteClock.now))
     visitor.reply(
       HelloReply(
-        macId: macId, macName: identity.name(),
+        macId: macId, macName: identity.name(), endpoint: endpoint,
         orbeVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
           as? String ?? "dev",
         verbs: ControlServer.deviceVerbNames, now: RemoteTimestamp(date())))

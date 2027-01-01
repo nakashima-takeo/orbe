@@ -94,6 +94,10 @@ final class RemoteAccess {
     return .failed(Self.reason(failure))
   }
 
+  var endpoint: String? {
+    listener.map { RemoteEndpoint.text(host: $0.address.text, port: $0.port) }
+  }
+
   var registrationInfo: RegistrationInfo? {
     guard let contents, let macKey = contents.macKey, let offer, let listener else { return nil }
     return RegistrationInfo(

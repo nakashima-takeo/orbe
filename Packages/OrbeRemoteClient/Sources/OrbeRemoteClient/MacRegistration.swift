@@ -143,11 +143,12 @@ public final class MacRegistration {
     guard let session = try? await connection.secure(), let linkSecret = session.linkSecret,
       let confirmation = DeviceConfirmation(session)
     else { throw failure(.lost) }
-    let answer: RegistrationNonce
+    let answer: RegistrationReply
     do throws(MacConnection.CallFailure) {
       answer = try await connection.call(
         .register, RegistrationRequest(name: deviceName, commit: confirmation.commit))
     } catch { throw failure(error) }
+    guard answer.endpoint == connection.endpoint.text else { throw .wrongEndpoint }
     guard
       let (nonce, code) = try confirmation.reveal(
         after: answer.nonce, recording: recordReveal)

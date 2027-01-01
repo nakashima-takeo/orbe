@@ -85,7 +85,7 @@ final class RemoteRegistrationTests: OrbeTestCase {
     var nonces: Set<Data> = []
     for _ in 0..<3 {
       let wire = try mac.begin(RemoteDevice(), with: info).wire
-      let answer: RegistrationNonce = try wire.nextReply()
+      let answer: RegistrationReply = try wire.nextReply()
       XCTAssertEqual(answer.nonce.count, 32)
       nonces.insert(answer.nonce)
       let other = try mac.begin(RemoteDevice(), with: info).wire

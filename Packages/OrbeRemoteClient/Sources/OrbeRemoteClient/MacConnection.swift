@@ -8,6 +8,8 @@ actor MacConnection {
     let port: UInt16
     let macKey: PeerPublicKey
     let secret: RegistrationSecret
+
+    var text: String { RemoteEndpoint.text(host: host, port: port) }
   }
 
   enum SecuringFailure: Error {
@@ -42,10 +44,10 @@ actor MacConnection {
   private static let chunkLength = 1 << 16
   private static let longestUnsent = 8 << 20
 
+  nonisolated let endpoint: Endpoint
   nonisolated let events: AsyncStream<Event>
   private nonisolated let output: AsyncStream<Event>.Continuation
   private nonisolated let queue = DispatchSerialQueue(label: "dev.orbe.remote-client")
-  private let endpoint: Endpoint
   private let key: DeviceKey
   private let clock: SteadyClock
   private let transport: NWConnection

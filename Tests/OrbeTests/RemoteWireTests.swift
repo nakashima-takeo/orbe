@@ -91,6 +91,28 @@ final class RemoteWireTests: OrbeTestCase {
     XCTAssertEqual(try RegistrationInfo(text: "orbe-register:1:\(extended)"), info())
   }
 
+  func testTheEndpointOfTheMacKeepsItsPublishedForm() throws {
+    let endpoint = RemoteEndpoint.text(host: info().host, port: info().port)
+    XCTAssertEqual(endpoint, "[fd7a:115c:a1e0::1]:43121")
+    let nonce = Data([1, 2, 3])
+    let registration = try JSONSerialization.jsonObject(
+      with: JSONEncoder().encode(RegistrationReply(nonce: nonce, endpoint: endpoint)))
+    XCTAssertEqual(
+      registration as? NSDictionary,
+      ["nonce": nonce.base64EncodedString(), "endpoint": "[fd7a:115c:a1e0::1]:43121"])
+    let hello = try JSONSerialization.jsonObject(
+      with: JSONEncoder().encode(
+        HelloReply(
+          macId: macId, macName: "Mac", endpoint: endpoint, orbeVersion: "1.0", verbs: ["hello"],
+          now: info().expiresAt)))
+    XCTAssertEqual(
+      hello as? NSDictionary,
+      [
+        "macId": macId.uuidString, "macName": "Mac", "endpoint": "[fd7a:115c:a1e0::1]:43121",
+        "orbeVersion": "1.0", "verbs": ["hello"], "now": "2026-12-31T05:12:30.123Z",
+      ])
+  }
+
   func testOnlyTheSecretOfALinkIsSaved() throws {
     XCTAssertThrowsError(try JSONEncoder().encode([secret]))
     let link = try XCTUnwrap(RegistrationSecret(secret.bytes, for: .link))

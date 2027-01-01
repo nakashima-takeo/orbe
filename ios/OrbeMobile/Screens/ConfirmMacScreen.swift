@@ -88,7 +88,7 @@ struct ConfirmMacScreen: View {
 extension Registration.Failure {
   fileprivate var needsNewCode: Bool {
     switch self {
-    case .expired, .used, .declined, .rejected, .refused, .notSavedOnPhone: true
+    case .wrongEndpoint, .expired, .used, .declined, .rejected, .refused, .notSavedOnPhone: true
     case .unreachable, .tailscaleOff, .notSavedOnMac, .cancelled: false
     }
   }
@@ -98,6 +98,9 @@ extension Registration.Failure {
     switch self {
     case .unreachable: "Mac に接続できません。次の点を確認してください。"
     case .tailscaleOff: "iPhone の Tailscale が接続されていません。接続してから、もう一度登録してください。"
+    case .wrongEndpoint:
+      "この QR コードの接続先は、Mac の接続先と異なります。書き換えられた可能性があるため、登録を中止しました。"
+        + "Mac の Orbe に表示されている QR コードを、直接読み取ってください。"
     case .expired:
       "この QR コードは、期限が切れたか、登録の途中で接続が何度も切れたため、使用できません。"
         + "Mac で新しい QR コードを表示し、読み取ってください。"
