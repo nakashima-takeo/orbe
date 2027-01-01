@@ -47,18 +47,30 @@ final class GitRepo {
           root: lines[0], gitDir: lines[1], commonDir: (common as NSString).standardizingPath,
           runner: runner))
     }
-    if saysOutside(output) || GitWorktreeRoot.locate(cwd: cwd) == nil { return .outside }
+    if isOutside(cwd: cwd, output: output) { return .outside }
     return .failed(
       output.isSuccess ? .reason("git returned an unreadable answer") : failure(from: output))
   }
 
-  private static func saysOutside(_ output: GitRunner.Output) -> Bool {
-    let answers = [
-      "fatal: not a git repository", "fatal: this operation must be run in a work tree",
-    ]
-    return output.ending == .completed
-      && output.stderrText.split(whereSeparator: \.isNewline).contains { line in
-        answers.contains(where: line.hasPrefix)
+  private static func isOutside(cwd: String, output: GitRunner.Output) -> Bool {
+    guard let root = GitWorktreeRoot.locate(cwd: cwd), isSameVolume(cwd, root) else { return true }
+    guard output.ending == .completed else { return false }
+    return linksToMissingFolder(root)
+      || output.stderrText.split(whereSeparator: \.isNewline).contains {
+        $0.hasPrefix("fatal: this operation must be run in a work tree")
       }
+  }
+
+  private static func isSameVolume(_ cwd: String, _ root: String) -> Bool {
+    var here = stat()
+    var found = stat()
+    guard stat(cwd, &here) == 0, stat(root, &found) == 0 else { return true }
+    return here.st_dev == found.st_dev
+  }
+
+  private static func linksToMissingFolder(_ root: String) -> Bool {
+    guard let gitDir = GitWorktreeOperationProbe.gitDir(worktreeAt: root) else { return false }
+    var target = stat()
+    return stat(gitDir, &target) != 0 && (errno == ENOENT || errno == ENOTDIR)
   }
 }

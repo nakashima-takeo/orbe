@@ -3,6 +3,12 @@ import XCTest
 
 @testable import Orbe
 
+extension GitRepo.Opening {
+  var isOutside: Bool {
+    if case .outside = self { true } else { false }
+  }
+}
+
 @MainActor
 final class GitRepoOpeningTests: OrbeTestCase {
   private var repo: TempGitRepo!
@@ -27,9 +33,7 @@ final class GitRepoOpeningTests: OrbeTestCase {
     _ path: String, _ message: String, file: StaticString = #filePath, line: UInt = #line
   ) throws {
     let opening = try open(path)
-    guard case .outside = opening else {
-      return XCTFail("\(message): \(opening)", file: file, line: line)
-    }
+    XCTAssertTrue(opening.isOutside, "\(message): \(opening)", file: file, line: line)
   }
 
   private func failure(
@@ -44,10 +48,11 @@ final class GitRepoOpeningTests: OrbeTestCase {
     return failure
   }
 
-  func testAFolderGitRulesOutIsOutside() throws {
+  func testAFolderGitRulesOutIsOutsideInAnyLanguage() throws {
+    TestEnvironment.set(["LANG": "ja_JP.UTF-8", "LC_ALL": "ja_JP.UTF-8", "LANGUAGE": "ja"])
     try assertOutside(folder("plain"), "`.git` の無いフォルダ")
     try assertOutside(
-      folder("dangling", gitEntry: "gitdir: /nonexistent/orbe/.git\n"), "リンク先の無い `.git`")
+      folder("dangling", gitEntry: "gitdir: /nonexistent/orbe/.git\n"), "指すフォルダの無い `.git` ファイル")
     try assertOutside(repo.root + "/.git", "`.git` の中")
     try assertOutside(repo.addOrigin(), "作業ツリーの無いリポジトリ")
   }
@@ -65,8 +70,30 @@ final class GitRepoOpeningTests: OrbeTestCase {
     XCTAssertTrue(dubious.hasPrefix("fatal: detected dubious ownership in repository"), dubious)
   }
 
+  func testABrokenGitFolderIsAFailureInTheRepositoryAndItsWorktree() throws {
+    let empty = try folder("empty")
+    try FileManager.default.createDirectory(
+      atPath: empty + "/.git", withIntermediateDirectories: false)
+    XCTAssertNotNil(try failure(opening: empty), "空の `.git`")
+
+    let worktree = TestScratch.caseDir.path + "/worktree"
+    XCTAssertTrue(repo.git(["worktree", "add", "-q", "-b", "side", worktree]).isSuccess)
+    let gitDir = repo.root + "/.git"
+    defer { chmod(gitDir, 0o700) }
+    XCTAssertEqual(chmod(gitDir, 0), 0)
+    for path in [repo.root, worktree] {
+      XCTAssertNotNil(try failure(opening: path), "読む権限の無い `.git`: \(path)")
+    }
+    XCTAssertEqual(chmod(gitDir, 0o700), 0)
+
+    for (path, head) in [(repo.root, "HEAD"), (worktree, "worktrees/worktree/HEAD")] {
+      try Data().write(to: URL(fileURLWithPath: gitDir + "/" + head))
+      XCTAssertNotNil(try failure(opening: path), "HEAD が空の `.git`: \(path)")
+    }
+  }
+
   func testWithoutAnAnswerFromGitOnlyAMissingGitEntryMeansOutside() throws {
-    try assertOutside(TestScratch.caseDir.path + "/gone", "消えたフォルダの親に `.git` が無い")
+    try assertOutside(TestScratch.caseDir.path + "/gone", "親に `.git` の無い、消えたフォルダ")
     XCTAssertNotNil(try failure(opening: repo.root + "/gone"))
 
     let fifo = TestScratch.caseDir.appendingPathComponent("config.fifo").path
@@ -79,6 +106,13 @@ final class GitRepoOpeningTests: OrbeTestCase {
     guard case .failed(.timedOut) = opening else {
       return XCTFail("時間切れにならない: \(String(describing: opening))")
     }
+
+    TestEnvironment.set(["DEVELOPER_DIR": "/nonexistent"])
+    try assertOutside(folder("plain"), "開発者ツールを使えないときの、`.git` の無いフォルダ")
+    guard case .reason(let missing) = try failure(opening: repo.root) else {
+      return XCTFail("理由が無い")
+    }
+    XCTAssertTrue(missing.hasPrefix("xcrun: error: "), missing)
   }
 
   func testGitThatStoppedWithoutAMessageStillHasAReason() {
