@@ -66,10 +66,12 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
     XCTAssertEqual(runtime.modelProbeStore.status(for: .codex), .failed("未ログインです。"))
 
     runtime.hubRegistry.recordSessionModelChoice(
-      HarnessModelChoice(configId: "model", currentValue: "", options: []), for: .codex)
+      HarnessModelChoice(configId: "model", currentValue: "", options: []),
+      from: .init(kind: .codex, customAdapterCommand: nil))
     XCTAssertEqual(
       runtime.modelProbeStore.status(for: .codex), .failed("未ログインです。"), "候補が空なら解かない")
-    runtime.hubRegistry.recordSessionModelChoice(choice("gpt-5.4", ["gpt-5.4"]), for: .codex)
+    runtime.hubRegistry.recordSessionModelChoice(
+      choice("gpt-5.4", ["gpt-5.4"]), from: .init(kind: .codex, customAdapterCommand: nil))
     XCTAssertEqual(runtime.modelProbeStore.status(for: .codex), .idle)
 
     let gemini = choice("gemini-3-pro", ["gemini-3-pro"])

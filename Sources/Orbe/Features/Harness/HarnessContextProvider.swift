@@ -18,7 +18,6 @@ struct HarnessAdapterCommand: Hashable, Sendable {
 
   struct AgyProbe: Hashable, Sendable {
     let executable: AgyExecutable
-    let customAdapterCommand: String?
     let prefix: [String]
   }
 
@@ -26,6 +25,7 @@ struct HarnessAdapterCommand: Hashable, Sendable {
   let arguments: [String]
   private(set) var environment: [String: String]?
   let resolvesExecutableByPATH: Bool
+  let customAdapterCommand: String?
   let agyProbe: AgyProbe?
 
   init(
@@ -33,12 +33,14 @@ struct HarnessAdapterCommand: Hashable, Sendable {
     arguments: [String] = [],
     environment: [String: String]? = nil,
     resolvesExecutableByPATH: Bool = true,
+    customAdapterCommand: String? = nil,
     agyProbe: AgyProbe? = nil
   ) {
     self.executable = executable
     self.arguments = arguments
     self.environment = environment
     self.resolvesExecutableByPATH = resolvesExecutableByPATH
+    self.customAdapterCommand = customAdapterCommand
     self.agyProbe = agyProbe
   }
 
@@ -46,7 +48,8 @@ struct HarnessAdapterCommand: Hashable, Sendable {
     guard let agyProbe else { return nil }
     return HarnessAdapterCommand(
       executable: executable, arguments: agyProbe.prefix + arguments, environment: environment,
-      resolvesExecutableByPATH: resolvesExecutableByPATH, agyProbe: agyProbe)
+      resolvesExecutableByPATH: resolvesExecutableByPATH,
+      customAdapterCommand: customAdapterCommand, agyProbe: agyProbe)
   }
 
   var agyModels: AgySubcommandResolution {

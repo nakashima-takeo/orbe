@@ -132,7 +132,7 @@ extension HarnessListModelsRuntimeTests {
         registry.recordSessionModelChoice(
           .init(
             configId: "model", currentValue: "gemini-z",
-            options: [.init(value: "gemini-z", name: "Z")]), for: .agy)
+            options: [.init(value: "gemini-z", name: "Z")]), from: own)
       }
       gate.release()
       let cli = try report(request)
@@ -276,7 +276,7 @@ extension HarnessListModelsRuntimeTests {
       let model = "gemini-x"
       runtime.hubRegistry.recordSessionModelChoice(
         .init(configId: "model", currentValue: model, options: [.init(value: model, name: model)]),
-        for: .agy)
+        from: runtime.probeSource(for: .agy, workspaceId: workspace))
       runtime.effortCatalog.recordFetched(
         [model: .init(options: [.init(value: "medium", detail: nil)], recommended: nil)],
         for: .agy, startedAt: .now)

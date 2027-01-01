@@ -156,7 +156,7 @@ extension HarnessHub {
     defer { suppressingModelOptionsSessionId = previous }
     recoveryServices.performBatchedPolicyUpdates {
       if let choice, !choice.options.isEmpty {
-        recordModelChoice(choice, for: kind, isRecoveryVerification: true)
+        recordModelChoice(choice, from: conn.probeSource, isRecoveryVerification: true)
       }
       if case .fetched(let status) = outcome {
         onUsageSignal?(.quotaStatusUpdated(kind: kind, status: status))

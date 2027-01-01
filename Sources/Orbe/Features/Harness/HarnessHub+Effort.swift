@@ -105,19 +105,10 @@ extension HarnessHub {
     guard !closing, let conn = session.connection else { return }
     let reported = conn.reportedConfig()
     guard let model = reported.model else { return }
-    let source: HarnessProbeSource?
-    if session.kind == .agy {
-      let command = conn.adapterCommand
-      source = HarnessProbeSource(
-        kind: .agy, customAdapterCommand: command.agyProbe?.customAdapterCommand,
-        agyModels: command.agyModels)
-    } else {
-      source = probeSourceProvider?(session.kind)
-    }
     onEffortObserved?(
       .reported(
         kind: session.kind, model: model, effort: reported.effort, connectedAt: conn.startedAt,
-        source: source))
+        source: conn.probeSource))
   }
 
   func recordOpeningEffort(of session: HarnessSession) {

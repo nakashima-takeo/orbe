@@ -152,7 +152,7 @@ enum HarnessEngineTestSupport {
         environment: ["PATH": "/usr/bin:/bin"],
         agyProbe: kind == .agy
           ? .init(
-            executable: .init(HarnessTestSupport.fakeACPPath), customAdapterCommand: nil,
+            executable: .init(HarnessTestSupport.fakeACPPath),
             prefix: []) : nil
       )
     }
@@ -176,7 +176,7 @@ enum HarnessEngineTestSupport {
     store: HarnessConversationStore? = nil,
     processTiming: HarnessProcess.Timing = HarnessTestSupport.shortTiming,
     cancelGrace: TimeInterval = 0.2,
-    onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)? = nil,
+    onModelChoiceUpdated: HarnessModelChoiceObserver? = nil,
     onFatal: ((String) -> Void)? = nil,
     owner: HarnessConversationOwner = .tab,
     processRecorder: HarnessProcessRecorder? = nil
@@ -214,7 +214,7 @@ enum HarnessEngineTestSupport {
     store: HarnessConversationStore? = nil,
     processTiming: HarnessProcess.Timing = HarnessTestSupport.shortTiming,
     cancelGrace: TimeInterval = 0.2,
-    onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)? = nil,
+    onModelChoiceUpdated: HarnessModelChoiceObserver? = nil,
     onFatal: ((String) -> Void)? = nil,
     owner: HarnessConversationOwner = .tab,
     processRecorder: HarnessProcessRecorder? = nil

@@ -96,6 +96,43 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertNil(wc.harnessHubRegistry.cachedModelChoice(for: .codex))
   }
 
+  func testWorkspacePickerOffersFetchDuringAndAfterAnotherWorkspaceConversation() throws {
+    HarnessModelProbeProviderFactory.makeOverride = { StubHarnessModelProbeProvider() }
+    HarnessUsageProviderFactory.makeOverride = { StubHarnessUsageProvider() }
+    let commands = HarnessAgyConversationCommands()
+    let workspaces = [commands.first, commands.second].map { command in
+      var settings = SettingsLayer()
+      settings[SettingKeys.harnessAdapterCommandAgy] = command
+      return WorkspaceState(
+        name: command, rootPath: repo.root, activeTab: 0, tabs: [], settingsOverride: settings)
+    }
+    let wc = try restoreWorkspaces(workspaces)
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.session.finalizeHarnessForTermination()
+    }
+    _ = try commands.open(in: wc.harnessRuntime, workspace: wc.current.id)
+    wc.session.switchWorkspace(to: 1)
+    for closed in [false, true] {
+      if closed { Support.shutdownAll(wc.harnessHubRegistry) }
+      let render = try openAgyPicker(wc)
+      let fetch = L10n.string(.harnessModelPopoverFetchModels, .ja)
+      XCTAssertTrue(render.rows.contains { $0.label == fetch && $0.enabled })
+      wc.dismissPalette()
+    }
+  }
+
+  private func openAgyPicker(_ wc: WindowController) throws -> PaletteModel {
+    wc.openHarnessFallbackSettings()
+    let render = try XCTUnwrap(wc.model.settingsPalette?.render)
+    let add = L10n.string(.settingsHarnessFallbackAdd, .ja)
+    render.selected = try XCTUnwrap(render.rows.firstIndex { $0.label == add })
+    render.onActivate()
+    render.query = "agy"
+    render.onQueryChange()
+    return render
+  }
+
   func testWorkspacePickerOffersTheCurrentCommandAfterAnotherWorkspaceFetchedModels() throws {
     let models = StubHarnessModelProbeProvider()
     HarnessModelProbeProviderFactory.makeOverride = { models }
@@ -130,12 +167,7 @@ extension WindowControllerHarnessAdapterTests {
     let settings = runtime.effectiveSettingsForWorkspace(id)
     let catalog = runtime.modelCatalog(settings: settings, workspaceId: id)
     XCTAssertEqual(catalog.entry(for: .agy).options, [])
-    wc.openHarnessFallbackSettings()
-    let render = try XCTUnwrap(wc.model.settingsPalette?.render)
-    render.selected = try XCTUnwrap(render.rows.firstIndex { $0.label.hasPrefix("候補を追加") })
-    render.onActivate()
-    render.query = "agy"
-    render.onQueryChange()
+    let render = try openAgyPicker(wc)
     let fetch = L10n.string(.harnessModelPopoverFetchModels, .ja)
     render.selected = try XCTUnwrap(render.rows.firstIndex { $0.label == fetch })
     offer("y")

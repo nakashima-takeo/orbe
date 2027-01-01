@@ -54,11 +54,11 @@ extension HarnessHubRegistry {
   }
 
   func makeModelCacheCallback(
-    forward: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
-  ) -> (HarnessAgentKind, HarnessModelChoice) -> Void {
-    { [weak self] kind, choice in
-      self?.recordSessionModelChoice(choice, for: kind)
-      forward?(kind, choice)
+    forward: HarnessModelChoiceObserver?
+  ) -> HarnessModelChoiceObserver {
+    { [weak self] source, choice in
+      self?.recordSessionModelChoice(choice, from: source)
+      forward?(source, choice)
     }
   }
 

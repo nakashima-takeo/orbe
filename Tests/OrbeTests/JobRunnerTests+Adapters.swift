@@ -44,6 +44,32 @@ extension JobRunnerTests {
     XCTAssertEqual(provider.calls.get().map(\.command), ["a acp", current])
   }
 
+  func testExplicitJobModelUsesItsWorkspaceDuringAndAfterAnotherConversation() throws {
+    try Support.stageBundledOrbeMcp()
+    let models = StubHarnessModelProbeProvider()
+    HarnessModelProbeProviderFactory.makeOverride = { models }
+    let first = UUID()
+    let commands = HarnessAgyConversationCommands()
+    harness.effectiveSettingsForWorkspace = { commands.settings(first: $0 == first) }
+    models.outcomes.set([
+      .agy: .fetched(
+        choice: .init(
+          configId: "model", currentValue: "", options: [.init(value: "gemini-y", name: "Y")]),
+        origin: .cliModels)
+    ])
+    openRunner()
+    try register("named", steps: [Self.agent("a", "!say y", ["cli": "agy", "model": "gemini-y"])])
+    for closed in [false, true] {
+      _ = try commands.open(in: harness, workspace: first)
+      if closed { Support.shutdownAll(harness.hubRegistry) }
+      defer { Support.shutdownAll(harness.hubRegistry) }
+      let run = try ended(start("named"))
+      XCTAssertEqual(run.status, .succeeded, run.steps["a"]?.reason ?? "")
+      XCTAssertEqual(run.result("a")?.output, "y")
+    }
+    XCTAssertEqual(models.calls.get().map(\.command), [commands.second, commands.second])
+  }
+
   func testAnAgentStartsOnceItsAdapterIsInstalled() throws {
     let gate = AsyncGate()
     let models = StubHarnessModelProbeProvider()

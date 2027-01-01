@@ -94,6 +94,13 @@ struct HarnessModelCatalogSnapshot: Equatable, Sendable {
   }
 }
 
+extension HarnessSession {
+  func matchesModelSource(_ source: HarnessProbeSource?) -> Bool {
+    guard let source else { return true }
+    return connection?.probeSource.hasSameTarget(as: source) == true
+  }
+}
+
 enum HarnessModelCatalog {
   static let maxOptions = 200
 
@@ -130,20 +137,22 @@ enum HarnessModelCatalog {
     probe: HarnessModelProbeResult? = nil
   ) -> HarnessModelCatalogResolvedOptions {
     let activeCurrentHub = currentHub.flatMap { $0.closing ? nil : $0 }
-    if let current = activeCurrentHub, current.rootSession.kind == kind {
+    if let current = activeCurrentHub, current.rootSession.kind == kind,
+      current.rootSession.connection == nil || current.rootSession.matchesModelSource(source)
+    {
       guard current.rootSession.process == .ready else { return .empty }
       return HarnessModelCatalogResolvedOptions(
         source: .live, choice: current.rootSession.currentModelChoice)
     }
 
     if let current = activeCurrentHub,
-      let live = firstLiveOptions(in: current, kind: kind, rootFirst: false)
+      let live = firstLiveOptions(in: current, kind: kind, source: source, rootFirst: false)
     {
       return live
     }
 
     for hub in hubRegistry.orderedActiveHubs(for: kind, excluding: activeCurrentHub) {
-      if let live = firstLiveOptions(in: hub, kind: kind, rootFirst: true) {
+      if let live = firstLiveOptions(in: hub, kind: kind, source: source, rootFirst: true) {
         return live
       }
     }
@@ -161,15 +170,19 @@ enum HarnessModelCatalog {
     hubRegistry: HarnessHubRegistry?,
     source: HarnessProbeSource? = nil
   ) -> HarnessModelCatalogResolvedOptions {
-    if caller.kind == kind, caller.process == .ready {
+    if caller.kind == kind, caller.process == .ready, caller.matchesModelSource(source) {
       let live = HarnessModelCatalogResolvedOptions(
         source: .live, choice: caller.currentModelChoice)
       if !live.options.isEmpty { return live }
     }
-    if let live = firstLiveOptions(in: hub, kind: kind, rootFirst: true) { return live }
+    if let live = firstLiveOptions(in: hub, kind: kind, source: source, rootFirst: true) {
+      return live
+    }
     guard let hubRegistry else { return .empty }
     for other in hubRegistry.orderedActiveHubs(for: kind, excluding: hub) {
-      if let live = firstLiveOptions(in: other, kind: kind, rootFirst: true) { return live }
+      if let live = firstLiveOptions(in: other, kind: kind, source: source, rootFirst: true) {
+        return live
+      }
     }
     return HarnessModelCatalogResolvedOptions(
       source: .cached, choice: hubRegistry.cachedModelChoice(for: kind, validFor: source))
@@ -202,7 +215,8 @@ enum HarnessModelCatalog {
     var resolved: [HarnessAgentKind: HarnessModelCatalogResolvedOptions] = [:]
     for kind in HarnessAgentKind.allCases {
       resolved[kind] = resolveOptions(
-        for: kind, hubRegistry: hubRegistry, currentHub: activeCurrentHub, source: source(kind))
+        for: kind, hubRegistry: hubRegistry, currentHub: activeCurrentHub,
+        source: activeCurrentHub?.rootSession.kind == kind ? nil : source(kind))
     }
     return build(
       adapterStatuses: adapterStatuses, resolvedOptions: resolved,
@@ -229,11 +243,11 @@ enum HarnessModelCatalog {
   private static func firstLiveOptions(
     in hub: HarnessHub,
     kind: HarnessAgentKind,
-    rootFirst: Bool
+    source: HarnessProbeSource?, rootFirst: Bool
   ) -> HarnessModelCatalogResolvedOptions? {
     if rootFirst {
       let root = hub.rootSession
-      if root.kind == kind, root.process == .ready {
+      if root.kind == kind, root.process == .ready, root.matchesModelSource(source) {
         let resolved = HarnessModelCatalogResolvedOptions(
           source: .live, choice: root.currentModelChoice)
         if resolved.source != .none { return resolved }
@@ -243,6 +257,7 @@ enum HarnessModelCatalog {
       .filter { session in
         if rootFirst, session.isRoot { return false }
         return session.kind == kind && session.process == .ready
+          && session.matchesModelSource(source)
       }
       .sorted { $0.seq > $1.seq }
     for session in matchingSessions {

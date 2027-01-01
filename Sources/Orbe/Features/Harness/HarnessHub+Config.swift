@@ -23,7 +23,7 @@ extension HarnessHub {
     let relayBinaryPath: String?
     let processTiming: HarnessProcess.Timing
     let cancelGrace: TimeInterval
-    let onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
+    let onModelChoiceUpdated: HarnessModelChoiceObserver?
     let onFatal: ((String) -> Void)?
     let onUsageSignal: ((HarnessUsageSignal) -> Void)?
     let owner: HarnessConversationOwner

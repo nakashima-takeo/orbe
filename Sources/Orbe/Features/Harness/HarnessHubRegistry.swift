@@ -15,7 +15,7 @@ final class HarnessHubRegistry {
   var entries: [String: Entry] = [:]
   var orphanedStoppingHubs: [ObjectIdentifier: (hub: HarnessHub, task: Task<Void, Never>)] = [:]
   private var modelChoiceObservationSeq: UInt64 = 0
-  var modelCaches: [HarnessAgentKind: HarnessCachedModelChoice] = [:]
+  var modelCaches: [HarnessAgentKind: [HarnessCachedModelChoice]] = [:]
   var lastObservedQuotaModelHints = QuotaModelHintsObservation(global: .empty, byHub: [:])
   var shutdownAllCount = 0
   private(set) var isTerminating = false
@@ -59,7 +59,7 @@ final class HarnessHubRegistry {
     self.userRoot = userRoot
     if let store {
       for (kind, record) in store.modelCaches {
-        modelCaches[kind] = HarnessCachedModelChoice(choice: record.choice, source: .stored)
+        modelCaches[kind] = [HarnessCachedModelChoice(choice: record.choice, source: .stored)]
       }
     }
     lastObservedQuotaModelHints = captureQuotaModelHintsObservation()

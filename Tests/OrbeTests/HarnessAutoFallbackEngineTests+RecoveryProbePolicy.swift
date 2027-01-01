@@ -219,7 +219,8 @@ extension HarnessAutoFallbackEngineTests {
     world.quotas[.claude] = HarnessFallbackFixtures.quota(
       .claude, pools: [HarnessFallbackFixtures.pool("seven_day_opus", weekly: 100)])
     hub.recordModelChoice(
-      claudeDefaultChoice("Opus 4.6"), for: .claude, isRecoveryVerification: true)
+      claudeDefaultChoice("Opus 4.6"), from: .init(kind: .claude, customAdapterCommand: nil),
+      isRecoveryVerification: true)
 
     hub.submitHuman(
       try Support.toolLine("Agent", ["cli": "claude", "model": "default", "prompt": "!say ok"]))

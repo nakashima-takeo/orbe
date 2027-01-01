@@ -91,9 +91,11 @@ extension HarnessListModelsRuntimeTests {
         XCTAssertEqual(models.calls.get().map(\.command), changes ? ["a", "b"] : ["a"])
         XCTAssertEqual(runtime.hubRegistry.cachedModelChoice(for: kind), choice("x"))
 
-        runtime.hubRegistry.recordSessionModelChoice(choice("y"), for: kind)
-        setCommand("c")
+        runtime.hubRegistry.recordSessionModelChoice(
+          choice("y"), from: runtime.probeSource(for: kind, workspaceId: workspace))
         XCTAssertEqual(try list(kind, in: runtime, workspace)["currentModel"], .string("y"))
+        setCommand("c")
+        XCTAssertNil(try list(kind, in: runtime, workspace)["currentModel"])
       }
     }
   }
@@ -133,7 +135,8 @@ extension HarnessListModelsRuntimeTests {
     XCTAssertEqual(try list(.codex, in: runtime, workspace)["currentModel"], .string("y"))
     XCTAssertEqual(usableModels(in: runtime, workspace), ["y"])
 
-    runtime.hubRegistry.recordSessionModelChoice(choice("z"), for: .codex)
+    runtime.hubRegistry.recordSessionModelChoice(
+      choice("z"), from: runtime.probeSource(for: .codex, workspaceId: workspace))
     changeAndRestoreCommand()
     XCTAssertEqual(usableModels(in: runtime, workspace), ["z"])
   }

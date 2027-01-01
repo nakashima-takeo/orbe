@@ -107,7 +107,7 @@ extension HarnessHub {
               options: updated.options, error: nil, trigger: command.trigger)))
         recording()
       }
-      recordModelChoice(updated, for: session.kind)
+      recordModelChoice(updated, from: conn.probeSource)
       recordReportedEffort(of: session)
       return .applied(applied.model)
     case .superseded: return .superseded

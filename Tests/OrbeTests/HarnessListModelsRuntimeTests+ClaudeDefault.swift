@@ -92,11 +92,16 @@ extension HarnessListModelsRuntimeTests {
       try await runtime.hubRegistry.openNew(
         HarnessEngineTestSupport.makeOptions(
           kind: .claude,
-          launcher: { _ in HarnessAdapterCommand(executable: script, arguments: [desc]) }))
+          launcher: runtime.makeAdapterLauncher {
+            var layer = SettingsLayer()
+            layer[SettingKeys.harnessAdapterCommandClaude] = "'\(script)' '\(desc)'"
+            return EffectiveSettings(layer)
+          }))
     }
   }
 
   func testListModelsPrefersVerifiedChoiceOverOtherLiveAndCachedOptions() throws {
+    HarnessModelProbeProviderFactory.makeOverride = { StubHarnessModelProbeProvider() }
     let runtime = HarnessRuntime.open(for: .absentOrEmpty)
     let registry = runtime.hubRegistry
     defer {
@@ -120,7 +125,9 @@ extension HarnessListModelsRuntimeTests {
     let opus = HarnessModelChoice(
       configId: "model", currentValue: "default",
       options: [HarnessACPSelectOption(value: "default", name: "Default", description: "Opus 4.6")])
-    current.recordModelChoice(opus, for: .claude, isRecoveryVerification: true)
+    current.recordModelChoice(
+      opus, from: runtime.probeSource(for: .claude, workspaceId: current.workspaceId),
+      isRecoveryVerification: true)
     let other = try openClaudeHub(in: runtime, script: script, desc: "Sonnet 4.6")
     let sonnet = try XCTUnwrap(other.modelChoice())
     try installClaudeWeeklyQuota(on: runtime)

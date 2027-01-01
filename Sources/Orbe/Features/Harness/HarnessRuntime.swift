@@ -164,8 +164,8 @@ final class HarnessRuntime {
   }
 
   private func wireModelProbeStore() {
-    modelProbeStore.liveModelChoice = { [weak hubRegistry] kind in
-      hubRegistry?.liveModelChoice(for: kind)
+    modelProbeStore.liveModelChoice = { [weak hubRegistry] source in
+      hubRegistry?.liveModelChoice(for: source.kind, validFor: source)
     }
     modelProbeStore.cachedModelChoice = { [weak hubRegistry] source in
       hubRegistry?.cachedModelChoice(for: source.kind, validFor: source)

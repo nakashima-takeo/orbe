@@ -8,10 +8,10 @@ extension HarnessHubRegistry {
 
   func liveModelChoice(
     for kind: HarnessAgentKind,
-    excluding excluded: HarnessHub? = nil
+    excluding excluded: HarnessHub? = nil, validFor source: HarnessProbeSource? = nil
   ) -> HarnessModelChoice? {
     for hub in orderedActiveHubs(for: kind, excluding: excluded) {
-      if let choice = readyModelChoice(in: hub, for: kind) { return choice }
+      if let choice = readyModelChoice(in: hub, for: kind, validFor: source) { return choice }
     }
     return nil
   }
@@ -70,11 +70,13 @@ extension HarnessHubRegistry {
       }
   }
 
-  private func readyModelChoice(in hub: HarnessHub, for kind: HarnessAgentKind)
+  private func readyModelChoice(
+    in hub: HarnessHub, for kind: HarnessAgentKind, validFor source: HarnessProbeSource? = nil
+  )
     -> HarnessModelChoice?
   {
     let root = hub.rootSession
-    if root.kind == kind, root.process == .ready,
+    if root.kind == kind, root.process == .ready, root.matchesModelSource(source),
       let choice = root.currentModelChoice, !choice.options.isEmpty
     {
       return choice
@@ -82,7 +84,7 @@ extension HarnessHubRegistry {
     let children = hub.sessionList
       .filter { !$0.isRoot && $0.kind == kind && $0.process == .ready }
       .sorted { $0.seq > $1.seq }
-    for session in children {
+    for session in children where session.matchesModelSource(source) {
       if let choice = session.currentModelChoice, !choice.options.isEmpty { return choice }
     }
     return nil

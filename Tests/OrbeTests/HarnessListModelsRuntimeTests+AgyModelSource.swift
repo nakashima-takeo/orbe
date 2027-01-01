@@ -215,6 +215,53 @@ extension HarnessListModelsRuntimeTests {
     }
   }
 
+  func testOtherConversationModelsDoNotReplaceTheListOrRejectTheCallersAgent() throws {
+    for closed in [false, true] {
+      for launchesAgent in [false, true] {
+        let provider = StubHarnessModelProbeProvider()
+        let runtime = makeRuntime(models: provider)
+        defer {
+          Support.shutdownAll(runtime.hubRegistry)
+          runtime.finalizeForTermination()
+        }
+        let first = UUID()
+        let second = UUID()
+        let commands = HarnessAgyConversationCommands()
+        runtime.effectiveSettingsForWorkspace = { commands.settings(first: $0 == first) }
+        let other = try commands.open(in: runtime, workspace: first)
+        if closed { Support.shutdownAll(runtime.hubRegistry) }
+        let settings = runtime.effectiveSettingsForWorkspace(first)
+        XCTAssertEqual(
+          runtime.modelCatalog(settings: settings, workspaceId: first).entry(for: .agy)
+            .currentModel,
+          "fake-small")
+        let callerSettings = runtime.effectiveSettingsForWorkspace(second)
+        let catalog = runtime.modelCatalog(settings: callerSettings, workspaceId: second)
+        XCTAssertEqual(catalog.entry(for: .agy).optionSource, .none)
+        provider.outcomes.set([.agy: offered("gemini-y", effort: "high")])
+        if launchesAgent {
+          let caller = try commands.open(in: runtime, workspace: second, kind: .claude)
+          caller.submitHuman(
+            try Support.toolLine(
+              "Agent", ["cli": "agy", "model": "gemini-y", "prompt": "!say y"]))
+          Support.waitForOutcomes(in: caller, atLeast: 1)
+          Support.waitForOutcomes(in: caller, sessionId: "s2", atLeast: 1)
+          XCTAssertEqual(caller.sessionSnapshot(id: "s2")?.model, "gemini-y")
+        } else {
+          let cli = try listAgy(in: runtime, second)
+          XCTAssertEqual(cli["models"]?.arrayValue?.map { $0["id"] }, [.string("gemini-y")])
+          assertLaunches(true, of: "gemini-y", in: runtime, second)
+          if !closed {
+            let live = runtime.modelCatalog(
+              settings: callerSettings, workspaceId: second, currentHub: other)
+            XCTAssertEqual(live.entry(for: .agy).currentModel, "fake-small")
+          }
+        }
+        XCTAssertEqual(provider.calls.get().map(\.command), [commands.second])
+      }
+    }
+  }
+
   func testConversationModelListsOnlyTheEffortsOfTheCallersCommand() throws {
     let model = Self.agyModel
     for succeeds in [true, false] {
@@ -229,7 +276,7 @@ extension HarnessListModelsRuntimeTests {
       }
       runtime.hubRegistry.recordSessionModelChoice(
         .init(configId: "model", currentValue: model, options: [.init(value: model, name: model)]),
-        for: .agy)
+        from: runtime.probeSource(for: .agy, workspaceId: caller))
       models.outcomes.set([.agy: offered(model, effort: "low")])
       let other = fetchModels(in: runtime, UUID())
       Support.awaitMainVoid { _ = await other.value }

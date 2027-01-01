@@ -123,9 +123,10 @@ struct HarnessAdapterResolver: Sendable {
         return HarnessAdapterCommand(
           executable: "/bin/sh", arguments: shellArguments(invocation?.launch ?? normalized),
           environment: environment, resolvesExecutableByPATH: invocation == nil,
+          customAdapterCommand: customCommand,
           agyProbe: invocation.map {
             .init(
-              executable: $0.executable, customAdapterCommand: customCommand,
+              executable: $0.executable,
               prefix: shellArguments($0.prefix))
           })
       }
@@ -154,7 +155,7 @@ struct HarnessAdapterResolver: Sendable {
       executable: executable, arguments: prefix + arguments, environment: environment,
       resolvesExecutableByPATH: false,
       agyProbe: kind == .agy
-        ? .init(executable: .init(executable), customAdapterCommand: nil, prefix: prefix) : nil)
+        ? .init(executable: .init(executable), prefix: prefix) : nil)
   }
 
   private func resolveManaged(

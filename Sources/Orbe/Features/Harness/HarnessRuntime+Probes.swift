@@ -9,7 +9,9 @@ struct HarnessProbeSource: Equatable, Sendable {
   var workspaceGeneration: UInt64 = 0
 
   func hasSameTarget(as other: HarnessProbeSource) -> Bool {
-    guard customAdapterCommand == other.customAdapterCommand else { return false }
+    guard kind == other.kind, customAdapterCommand == other.customAdapterCommand else {
+      return false
+    }
     guard case .command(let command) = agyModels, case .command(let otherCommand) = other.agyModels
     else { return agyModels == other.agyModels }
     return command.hasSameTarget(as: otherCommand)
@@ -19,6 +21,14 @@ struct HarnessProbeSource: Equatable, Sendable {
     kind == other.kind && workspaceId == other.workspaceId
       && globalGeneration == other.globalGeneration
       && workspaceGeneration == other.workspaceGeneration && hasSameTarget(as: other)
+  }
+}
+
+extension HarnessACPConnection {
+  var probeSource: HarnessProbeSource {
+    HarnessProbeSource(
+      kind: kind, customAdapterCommand: adapterCommand.customAdapterCommand,
+      agyModels: kind == .agy ? adapterCommand.agyModels : nil)
   }
 }
 

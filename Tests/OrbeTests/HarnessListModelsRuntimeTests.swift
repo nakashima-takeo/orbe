@@ -128,7 +128,11 @@ final class HarnessListModelsRuntimeTests: OrbeTestCase {
       return EffectiveSettings(layer)
     }
     let hub = try HarnessEngineTestSupport.awaitMain {
-      try await runtime.hubRegistry.openNew(HarnessEngineTestSupport.makeOptions(kind: .claude))
+      let settings = runtime.effectiveSettingsForWorkspace(self.workspace)
+      return try await runtime.hubRegistry.openNew(
+        HarnessEngineTestSupport.makeOptions(
+          workspaceId: self.workspace, kind: .claude,
+          launcher: runtime.makeAdapterLauncher { settings }))
     }
     let (small, large) = (HarnessEffortTestCase.small, HarnessEffortTestCase.large)
     func setCLIEfforts(_ efforts: [String: [String]]) {

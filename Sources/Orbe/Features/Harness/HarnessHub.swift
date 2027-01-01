@@ -20,7 +20,7 @@ final class HarnessHub: HarnessSessionHost {
   let cancelGrace: TimeInterval
   let createdAt: Date
 
-  var onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
+  var onModelChoiceUpdated: HarnessModelChoiceObserver?
   var onQuotaModelHintsSourceChanged: (@MainActor () -> Void)?
   var nextModelChoiceObservationSeq: (@MainActor () -> UInt64)?
   var onFatal: ((String) -> Void)?
@@ -242,9 +242,11 @@ extension HarnessHub {
   }
 
   func recordModelChoice(
-    _ choice: HarnessModelChoice?, for kind: HarnessAgentKind, isRecoveryVerification: Bool = false
+    _ choice: HarnessModelChoice?, from source: HarnessProbeSource,
+    isRecoveryVerification: Bool = false
   ) {
     guard !closing, let choice else { return }
+    let kind = source.kind
     guard !choice.options.isEmpty else {
       if kind == .claude { onQuotaModelHintsSourceChanged?() }
       return
@@ -259,7 +261,7 @@ extension HarnessHub {
       if kind == .claude { onQuotaModelHintsSourceChanged?() }
       return
     }
-    onModelChoiceUpdated?(kind, choice)
+    onModelChoiceUpdated?(source, choice)
   }
 }
 
@@ -291,16 +293,16 @@ extension HarnessHub {
   }
 
   func onSessionConnected(_ session: HarnessSession, modelChoice: HarnessModelChoice?) {
-    guard !closing else { return }
-    recordModelChoice(modelChoice, for: session.kind)
+    guard !closing, let connection = session.connection else { return }
+    recordModelChoice(modelChoice, from: connection.probeSource)
     recordOpeningEffort(of: session)
     recordAvailableCommands(of: session)
     flushDatabaseIfReady()
   }
 
   func onSessionConfigUpdated(_ session: HarnessSession, modelChoice: HarnessModelChoice?) {
-    guard !closing else { return }
-    recordModelChoice(modelChoice, for: session.kind)
+    guard !closing, let connection = session.connection else { return }
+    recordModelChoice(modelChoice, from: connection.probeSource)
     recordReportedEffort(of: session)
     if session.kind == .claude, modelChoice == nil { onQuotaModelHintsSourceChanged?() }
     flushDatabaseIfReady()

@@ -12,7 +12,7 @@ extension HarnessAgyUsageCommand {
   init?(adapterCommand: HarnessAdapterCommand) {
     guard let command = adapterCommand.agySubcommand(Self.arguments) else { return nil }
     self.init(
-      customAdapterCommand: adapterCommand.agyProbe?.customAdapterCommand,
+      customAdapterCommand: adapterCommand.customAdapterCommand,
       adapterCommand: adapterCommand, command: command)
   }
 }

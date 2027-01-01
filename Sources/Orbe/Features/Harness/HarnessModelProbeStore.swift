@@ -40,7 +40,7 @@ final class HarnessModelProbeStore {
   @ObservationIgnored
   var installTask: @MainActor (HarnessAgentKind) -> Task<Void, Never>? = { _ in nil }
   @ObservationIgnored
-  var liveModelChoice: @MainActor (HarnessAgentKind) -> HarnessModelChoice? = { _ in nil }
+  var liveModelChoice: @MainActor (HarnessProbeSource) -> HarnessModelChoice? = { _ in nil }
   @ObservationIgnored
   var cachedModelChoice: @MainActor (HarnessProbeSource) -> HarnessModelChoice? = { _ in nil }
   @ObservationIgnored
@@ -104,7 +104,7 @@ final class HarnessModelProbeStore {
       clearFailure(for: kind)
       return respond(
         .alreadyAvailable(
-          hasLiveModels(kind) ? liveModelChoice(kind) : cachedModelChoice(source),
+          liveModelChoice(source) ?? cachedModelChoice(source),
           efforts: effortCatalog.fetchedCandidates(for: source)))
     }
     guard !isAdapterMutating(kind) else {
@@ -347,21 +347,16 @@ extension HarnessModelProbeStore {
   private func needsProbe(
     for source: HarnessProbeSource, condition: HarnessModelProbeCondition
   ) -> Bool {
-    let kind = source.kind
     return switch condition {
     case .always:
       true
     case .modelsMissing:
-      !hasLiveModels(kind) && cachedModelChoice(source)?.options.isEmpty != false
+      liveModelChoice(source) == nil && cachedModelChoice(source)?.options.isEmpty != false
     case .effortsMissing(let model):
       effortCatalog.fetchedCandidates(for: source)[model] == nil
     case .modelsOrEffortsMissing:
       needsProbe(for: source, condition: .modelsMissing)
         || effortCatalog.fetchedCandidates(for: source).isEmpty
     }
-  }
-
-  private func hasLiveModels(_ kind: HarnessAgentKind) -> Bool {
-    liveModelChoice(kind)?.options.isEmpty == false
   }
 }

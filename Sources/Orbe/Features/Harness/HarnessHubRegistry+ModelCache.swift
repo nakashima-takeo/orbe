@@ -1,13 +1,24 @@
 import Foundation
 
+typealias HarnessModelChoiceObserver = (HarnessProbeSource, HarnessModelChoice) -> Void
+
 enum HarnessModelCacheSource: Equatable, Sendable {
-  case conversation
+  case conversation(HarnessProbeSource)
   case probe(HarnessProbeSource, expiredWorkspaces: Set<UUID> = [])
   case stored
 
+  func complements(_ other: Self) -> Bool {
+    switch (self, other) {
+    case (.conversation(let session), .probe(let probe, _)),
+      (.probe(let probe, _), .conversation(let session)):
+      !session.hasSameTarget(as: probe)
+    default: false
+    }
+  }
+
   func isValid(for current: HarnessProbeSource) -> Bool {
     switch self {
-    case .conversation: true
+    case .conversation(let source): source.hasSameTarget(as: current)
     case .stored: false
     case .probe(let source, let expiredWorkspaces):
       source.hasSameTarget(as: current) && source.globalGeneration == current.globalGeneration
@@ -25,16 +36,27 @@ extension HarnessHubRegistry {
   func cachedModelChoice(
     for kind: HarnessAgentKind, validFor source: HarnessProbeSource? = nil
   ) -> HarnessModelChoice? {
-    guard let cached = modelCaches[kind] else { return nil }
-    if let source, !cached.source.isValid(for: source) { return nil }
-    return cached.choice
+    for cached in modelCaches[kind] ?? [] {
+      if let source, !cached.source.isValid(for: source) { continue }
+      return cached.choice
+    }
+    return nil
+  }
+
+  private func cache(
+    _ choice: HarnessModelChoice, for kind: HarnessAgentKind, from source: HarnessModelCacheSource
+  ) {
+    let other = modelCaches[kind]?.filter { source.complements($0.source) } ?? []
+    modelCaches[kind] = [HarnessCachedModelChoice(choice: choice, source: source)] + other
   }
 
   func expireModelCache(for kind: HarnessAgentKind, scope: HarnessAdapterInvalidationScope) {
-    guard case .workspace(let id, _, _) = scope,
-      case .probe(let source, let expired) = modelCaches[kind]?.source
-    else { return }
-    modelCaches[kind]?.source = .probe(source, expiredWorkspaces: expired.union([id]))
+    guard case .workspace(let id, _, _) = scope, var cached = modelCaches[kind] else { return }
+    for index in cached.indices {
+      guard case .probe(let source, let expired) = cached[index].source else { continue }
+      cached[index].source = .probe(source, expiredWorkspaces: expired.union([id]))
+    }
+    modelCaches[kind] = cached
   }
 
   @discardableResult
@@ -49,8 +71,7 @@ extension HarnessHubRegistry {
     guard !existing.preservesModels(over: origin) else { return .preservedAuthoritative }
     guard !choice.configId.isEmpty else { return .failed }
     guard store?.updateModelCache(kind: kind, choice: choice) != false else { return .failed }
-    modelCaches[kind] = HarnessCachedModelChoice(
-      choice: choice, source: source.map { HarnessModelCacheSource.probe($0) } ?? .stored)
+    cache(choice, for: kind, from: source.map { .probe($0) } ?? .stored)
     if origin == .acp {
       for hub in activeHubs { hub.clearVerifiedModelChoice(for: kind) }
     }
@@ -58,8 +79,9 @@ extension HarnessHubRegistry {
     return .saved
   }
 
-  func recordSessionModelChoice(_ choice: HarnessModelChoice, for kind: HarnessAgentKind) {
-    modelCaches[kind] = HarnessCachedModelChoice(choice: choice, source: .conversation)
+  func recordSessionModelChoice(_ choice: HarnessModelChoice, from source: HarnessProbeSource) {
+    let kind = source.kind
+    cache(choice, for: kind, from: .conversation(source))
     onModelCacheUpdated?(kind, choice)
     if kind == .claude { emitQuotaModelHintsChangeIfNeeded() }
   }

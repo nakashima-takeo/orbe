@@ -108,7 +108,7 @@ extension HarnessHub {
       apply(committed, established.prepared.context)
       return committed
     }
-    recordModelChoice(committed.choice, for: session.kind)
+    recordModelChoice(committed.choice, from: newConn.probeSource)
     recordOpeningEffort(of: session)
     if attempt.oldKind == .claude { onQuotaModelHintsSourceChanged?() }
     recordAvailableCommands(of: session)

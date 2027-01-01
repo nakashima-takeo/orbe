@@ -155,8 +155,8 @@ extension HarnessAutoFallbackEngineTests {
     world.modelHints = HarnessQuotaModelHints(claudeDefaultDescription: "Opus 4.6")
     world.install(on: hub)
     var choices: [String] = []
-    hub.onModelChoiceUpdated = { kind, choice in
-      if kind == .claude { choices.append(choice.currentValue) }
+    hub.onModelChoiceUpdated = { source, choice in
+      if source.kind == .claude { choices.append(choice.currentValue) }
     }
     if delivered {
       hub.onUsageSignal = { signal in

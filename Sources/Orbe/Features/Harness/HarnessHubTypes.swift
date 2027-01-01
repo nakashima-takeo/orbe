@@ -188,7 +188,7 @@ struct HarnessHubOptions {
   let relayBinaryPath: String?
   let processTiming: HarnessProcess.Timing
   let cancelGrace: TimeInterval
-  private(set) var onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
+  private(set) var onModelChoiceUpdated: HarnessModelChoiceObserver?
   let onFatal: ((String) -> Void)?
   private(set) var onUsageSignal: ((HarnessUsageSignal) -> Void)?
   let owner: HarnessConversationOwner
@@ -213,7 +213,7 @@ struct HarnessHubOptions {
     relayBinaryPath: String? = nil,
     processTiming: HarnessProcess.Timing = .default,
     cancelGrace: TimeInterval = HarnessHub.defaultCancelGrace,
-    onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)? = nil,
+    onModelChoiceUpdated: HarnessModelChoiceObserver? = nil,
     onFatal: ((String) -> Void)? = nil,
     onUsageSignal: ((HarnessUsageSignal) -> Void)? = nil,
     owner: HarnessConversationOwner = .tab,
@@ -248,7 +248,7 @@ struct HarnessHubOptions {
     conversationId: String,
     contextProvider: HarnessContextProvider,
     store: HarnessConversationStore?,
-    onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?,
+    onModelChoiceUpdated: HarnessModelChoiceObserver?,
     onUsageSignal: ((HarnessUsageSignal) -> Void)?
   ) -> HarnessHubOptions {
     var options = self
@@ -273,7 +273,7 @@ struct HarnessHubResumeOptions {
   let relayBinaryPath: String?
   let processTiming: HarnessProcess.Timing
   let cancelGrace: TimeInterval
-  private(set) var onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
+  private(set) var onModelChoiceUpdated: HarnessModelChoiceObserver?
   let onFatal: ((String) -> Void)?
   private(set) var onUsageSignal: ((HarnessUsageSignal) -> Void)?
   let owner: HarnessConversationOwner
@@ -291,7 +291,7 @@ struct HarnessHubResumeOptions {
     relayBinaryPath: String? = nil,
     processTiming: HarnessProcess.Timing = .default,
     cancelGrace: TimeInterval = HarnessHub.defaultCancelGrace,
-    onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)? = nil,
+    onModelChoiceUpdated: HarnessModelChoiceObserver? = nil,
     onFatal: ((String) -> Void)? = nil,
     onUsageSignal: ((HarnessUsageSignal) -> Void)? = nil,
     owner: HarnessConversationOwner = .tab,
@@ -322,7 +322,7 @@ struct HarnessHubResumeOptions {
   func withResolvedRegistryWiring(
     contextProvider: HarnessContextProvider,
     store: HarnessConversationStore?,
-    onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?,
+    onModelChoiceUpdated: HarnessModelChoiceObserver?,
     onUsageSignal: ((HarnessUsageSignal) -> Void)?
   ) -> HarnessHubResumeOptions {
     var options = self

@@ -87,7 +87,7 @@ extension HarnessAutoFallbackEngineTests {
               ? HarnessAdapterCommand(executable: script, arguments: ["Opus 4.6", resetText])
               : try await Support.fakeLauncher()(kind)
           },
-          store: store, onModelChoiceUpdated: { recordedChoices.append(($0, $1)) }))
+          store: store, onModelChoiceUpdated: { recordedChoices.append(($0.kind, $1)) }))
     }
     defer { Support.shutdown(hub) }
 
@@ -358,7 +358,8 @@ extension HarnessAutoFallbackEngineTests {
       registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Sonnet 4.6")
     hub.showRootExhaustedStopBanner(banner)
     hub.recordModelChoice(
-      claudeDefaultChoice("Opus 4.6"), for: .claude, isRecoveryVerification: true)
+      claudeDefaultChoice("Opus 4.6"), from: .init(kind: .claude, customAdapterCommand: nil),
+      isRecoveryVerification: true)
     XCTAssertEqual(
       registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Opus 4.6")
     hub.submitHuman("!say 再開")

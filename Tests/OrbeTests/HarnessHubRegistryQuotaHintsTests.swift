@@ -155,7 +155,8 @@ final class HarnessHubRegistryQuotaHintsTests: OrbeTestCase {
     hub.showRootExhaustedStopBanner(
       .init(candidates: [.init(kind: .claude, model: "default", reason: .poolReserved)]))
     let verified = claudeDefaultChoice("Haiku 4.5")
-    hub.recordModelChoice(verified, for: .claude, isRecoveryVerification: true)
+    hub.recordModelChoice(
+      verified, from: .init(kind: .claude, customAdapterCommand: nil), isRecoveryVerification: true)
     let newer = try openHub(in: registry, script: script, args: ["Opus 4.6"])
     let latest = try XCTUnwrap(newer.modelChoice())
     var changes = 0
@@ -261,7 +262,8 @@ final class HarnessHubRegistryQuotaHintsTests: OrbeTestCase {
     nonReadyPreferred.showRootExhaustedStopBanner(
       .init(candidates: [.init(kind: .claude, model: "default", reason: .poolReserved)]))
     nonReadyPreferred.recordModelChoice(
-      claudeDefaultChoice("Opus 5.5"), for: .claude, isRecoveryVerification: true)
+      claudeDefaultChoice("Opus 5.5"), from: .init(kind: .claude, customAdapterCommand: nil),
+      isRecoveryVerification: true)
     XCTAssertEqual(preferredHint(), "Opus 5.5")
     nonReadyPreferred.clearVerifiedModelChoice(for: .claude)
     XCTAssertEqual(preferredHint(), "Opus 4.6")
@@ -269,7 +271,8 @@ final class HarnessHubRegistryQuotaHintsTests: OrbeTestCase {
     XCTAssertNil(registry.liveModelChoice(for: .claude))
     XCTAssertEqual(preferredHint(), "Haiku 4.5")
     nonReadyPreferred.recordModelChoice(
-      claudeDefaultChoice("Opus 5.5"), for: .claude, isRecoveryVerification: true)
+      claudeDefaultChoice("Opus 5.5"), from: .init(kind: .claude, customAdapterCommand: nil),
+      isRecoveryVerification: true)
     nonReadyPreferred.prepareShutdown(inquiryEnding: .closed)
     XCTAssertEqual(preferredHint(), "Haiku 4.5")
   }
