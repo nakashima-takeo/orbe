@@ -25,7 +25,8 @@ final class EditorPaneViewTests: OrbeTestCase {
 
     let point = pane.convert(
       NSPoint(x: pane.bodyRect.midX, y: pane.bodyRect.midY), to: pane.superview)
-    XCTAssertFalse(pane.hitTest(point) === pane, "文書を見せている間は中身がクリックを受ける")
+    XCTAssertTrue(
+      pane.hitTest(point)?.isDescendant(of: view) == true, "文書を見せている間は文書がクリックを受ける")
 
     tab.faces.editor.close(document)
     XCTAssertNil(pane.document)

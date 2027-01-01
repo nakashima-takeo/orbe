@@ -25,8 +25,9 @@ final class EditorRepositoryFailureTests: OrbeTestCase {
 
   private func pressRefresh(of pane: EditorPaneView, in window: NSWindow) throws {
     let title = pane.localization.string(.editorScmRefresh)
-    let button = try XCTUnwrap(
-      findButton(titled: title, in: try visibleNodes(in: window)), "「\(title)」が無い")
+    let body = window.convertToScreen(pane.convert(pane.bodyRect, to: nil))
+    let nodes = try visibleNodes(in: window).filter { body.contains($0.frame) }
+    let button = try XCTUnwrap(findButton(titled: title, in: nodes), "本体に「\(title)」が無い")
     let frame = pane.convert(window.convertFromScreen(button.frame), from: nil)
     try click(pane, at: NSPoint(x: frame.midX, y: frame.midY))
   }
@@ -69,5 +70,6 @@ final class EditorRepositoryFailureTests: OrbeTestCase {
     try git.makeReadable()
     try pressRefresh(of: scene.pane, in: window)
     pumpMain(until: { scene.panel.state?.content != nil }, "再読込しても PR 画面の中身が出ない")
+    XCTAssertNotNil(scene.pane.scm.opening?.repo, "変更画面にも、開き直した結果が届く")
   }
 }

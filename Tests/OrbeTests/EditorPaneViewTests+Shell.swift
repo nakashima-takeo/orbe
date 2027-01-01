@@ -98,7 +98,7 @@ final class EditorPaneViewShellTests: OrbeTestCase {
     XCTAssertFalse(pane.sidebar.isOpen, "上のバーの左端で左の列を閉じる")
   }
 
-  func testEmptyStateFixesOnlyTheBodyToThePane() throws {
+  func testEmptyStateLeavesTheBarAndTheSidebarToTheirHosts() throws {
     let tab = LoneTab(cwd: "/tmp", editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.faces.view.editor
     hostEditor(tab, width: 900)
@@ -106,7 +106,6 @@ final class EditorPaneViewShellTests: OrbeTestCase {
     func hit(_ x: CGFloat, _ y: CGFloat) -> NSView? {
       pane.hitTest(pane.convert(NSPoint(x: x, y: y), to: pane.superview))
     }
-    XCTAssertTrue(hit(pane.bodyRect.midX, pane.bodyRect.midY) === pane, "本体は面自身")
     let bar = try XCTUnwrap(hit(18, 18))
     XCTAssertTrue(bar.isDescendant(of: pane.barHost), "上のバーは host が受ける")
     let side = try XCTUnwrap(hit(60, 200))
