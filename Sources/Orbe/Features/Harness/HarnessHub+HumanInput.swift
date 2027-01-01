@@ -21,6 +21,11 @@ extension HarnessHub {
 
   func cancelQueued(_ id: UUID) -> Bool {
     guard !closing, rootSession.cancelInput(id) else { return false }
+    if let wait = rootSession.recoveryWait, wait.inProgressTurn == nil,
+      !rootSession.hasStartingInbox
+    {
+      releaseRootRecoveryWait()
+    }
     notify(.sessionsChanged)
     return true
   }
@@ -51,7 +56,7 @@ extension HarnessHub {
 
   func send(_ delivery: HarnessDelivery, id: UUID = UUID()) {
     guard !closing else { return }
-    releaseRootRecoveryWaitForNewInput()
+    releaseRootRecoveryWait()
     enqueue(delivery, id: id)
   }
 

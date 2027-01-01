@@ -61,6 +61,45 @@ extension HarnessAutoFallbackEngineTests {
       [[interrupted], ["!say 次"]])
   }
 
+  func testCancellingTheLastInputToSendReleasesRecoveryWait() throws {
+    let (hub, world) = try startHub(chain: [Support.fake(.claude)])
+    defer { Support.shutdown(hub) }
+    world.exhaust(.claude)
+    hub.submitHuman("!say 送る前")
+    pumpMain(until: { Probe.isWaitingRecovery(hub) }, timeout: Support.timeout, "回復待ちへの移行")
+    XCTAssertTrue(hub.queueHuman("!say 次", id: UUID()))
+    let ids = hub.queuedHumanInputs.map(\.id)
+    XCTAssertEqual(ids.count, 2)
+
+    XCTAssertTrue(hub.cancelQueued(ids[0]))
+    XCTAssertTrue(Probe.isWaitingRecovery(hub), "ほかに待つ発言がある")
+
+    XCTAssertTrue(hub.cancelQueued(ids[1]))
+    XCTAssertFalse(Probe.isWaitingRecovery(hub))
+    XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.state, .idle)
+    XCTAssertTrue(world.pendingTimers.isEmpty, "予約した再確認を取り消す")
+  }
+
+  func testCancellingAQueuedInputKeepsTheInterruptedTurnWaitingForRecovery() throws {
+    let (hub, world) = try startHub(chain: [Support.fake(.claude)])
+    defer { Support.shutdown(hub) }
+    hub.submitHuman("!say 途中\n!prompt-error -32003 {}")
+    pumpMain(until: { Probe.isWaitingRecovery(hub) }, timeout: Support.timeout, "回復待ちへの移行")
+    let id = UUID()
+    XCTAssertTrue(hub.queueHuman("!say 次", id: id))
+
+    XCTAssertTrue(hub.cancelQueued(id))
+
+    XCTAssertTrue(Probe.isWaitingRecovery(hub))
+    world.recover(.claude)
+    world.fireLatestTimer()
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+    guard case .completed = Probe.outcomes(hub).last else {
+      return XCTFail("途中のターンを続ける: \(Probe.outcomes(hub))")
+    }
+    XCTAssertEqual(Probe.deliveredCount(hub), 1)
+  }
+
   func testFailedManualModelSwitchRestoresRecoveryWait() throws {
     let (hub, world) = try startHub(
       chain: [Support.fake(.claude)],
