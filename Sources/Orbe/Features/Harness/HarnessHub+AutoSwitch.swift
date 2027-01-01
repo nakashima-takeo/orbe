@@ -96,7 +96,7 @@ extension HarnessHub {
     guard let choice = session.currentModelChoice,
       choice.options.contains(where: { $0.value == model })
     else {
-      return .failed(HarnessMessages.autoFallbackModelNotInOptions(model))
+      return .failed(HarnessMessages.modelNotInOptions(model))
     }
     let command = HarnessModelSwitchCommand(
       session: session, connection: conn, choice: choice, model: model, trigger: trigger)

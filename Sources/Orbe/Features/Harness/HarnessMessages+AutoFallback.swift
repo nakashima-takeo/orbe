@@ -54,7 +54,7 @@ extension HarnessMessages {
   static let requiredModelMismatch = "指定したモデルが適用されていません。"
   static let requiredEffortMismatch = "指定した effort が適用されていません。"
 
-  static func autoFallbackModelNotInOptions(_ model: String) -> String {
+  static func modelNotInOptions(_ model: String) -> String {
     "モデル \(model) は CLI のモデル一覧にありません。"
   }
 }

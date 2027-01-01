@@ -49,7 +49,7 @@ struct HarnessHandoffChangedFile: Codable, Equatable, Sendable {
   let removedLines: Int?
 }
 
-struct HarnessHandoffResumableChild: Codable, Equatable, Sendable {
+struct HarnessHandoffChild: Codable, Equatable, Sendable {
   let id: String
   let agent: String?
   let kind: HarnessAgentKind
@@ -80,7 +80,7 @@ struct HarnessParentHandoffEntry: Equatable, Sendable {
   let recentTurnCount: Int
   let changedFiles: [HarnessHandoffChangedFile]
   let totalChangedFileCount: Int
-  let resumableChildren: [HarnessHandoffResumableChild]
+  let resumableChildren: [HarnessHandoffChild]
   let totalResumableChildCount: Int
   var trigger: HarnessHandoffTrigger = .manual
   var reasonPoolLabel: String?
@@ -106,7 +106,7 @@ extension HarnessParentHandoffEntry {
       changedFiles: try c.decode([HarnessHandoffChangedFile].self, forKey: .changedFiles),
       totalChangedFileCount: try c.decode(Int.self, forKey: .totalChangedFileCount),
       resumableChildren: try c.decode(
-        [HarnessHandoffResumableChild].self, forKey: .resumableChildren),
+        [HarnessHandoffChild].self, forKey: .resumableChildren),
       totalResumableChildCount: try c.decode(Int.self, forKey: .totalResumableChildCount),
       trigger: try c.decodeIfPresent(HarnessHandoffTrigger.self, forKey: .trigger) ?? .manual,
       reasonPoolLabel: try c.decodeIfPresent(String.self, forKey: .reasonPoolLabel),

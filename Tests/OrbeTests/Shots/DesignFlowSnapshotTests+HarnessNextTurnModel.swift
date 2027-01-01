@@ -140,7 +140,7 @@ extension DesignFlowSnapshotTests {
             error: selection?.kind == .codex
               ? HarnessACPError.spawnFailed(executable: "codex-acp", errno: EACCES)
                 .errorDescription
-              : HarnessMessages.autoFallbackModelNotInOptions("sonnet"))))
+              : HarnessMessages.modelNotInOptions("sonnet"))))
     }
     return entries
   }

@@ -10,7 +10,7 @@ extension HarnessHandoffContext {
   static let omissionMarker = "…（以下省略）"
 
   struct ChildBlock {
-    let entry: HarnessHandoffResumableChild
+    let entry: HarnessHandoffChild
     let excerpt: String
   }
 
@@ -23,7 +23,7 @@ extension HarnessHandoffContext {
   struct HandoffParts {
     let files: [HarnessHandoffChangedFile]
     let totalFiles: Int
-    let runningChildren: [HarnessHandoffResumableChild]
+    let runningChildren: [HarnessHandoffChild]
     let children: [ChildBlock]
     let totalChildren: Int
     let turns: [Turn]
@@ -137,14 +137,14 @@ extension HarnessHandoffContext {
   }
 
   private static func renderRunningChildren(
-    _ children: [HarnessHandoffResumableChild], budget: Int
+    _ children: [HarnessHandoffChild], budget: Int
   ) -> String {
     renderList(
       heading: "## 稼働中の子セッション", lines: children.map(childLine), total: children.count,
       budget: budget)
   }
 
-  private static func childLine(_ child: HarnessHandoffResumableChild) -> String {
+  private static func childLine(_ child: HarnessHandoffChild) -> String {
     let model = HarnessTextSanitizer.sanitizeOptionalTitle(child.model) ?? "既定モデル"
     let agentPart = child.agent.map { "エージェント: \($0)、" } ?? ""
     return "- \(child.id)（\(agentPart)CLI: \(child.kind.rawValue)、モデル: \(model)）"

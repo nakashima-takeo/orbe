@@ -84,7 +84,7 @@ extension HarnessHub {
     guard let choice = root.currentModelChoice,
       choice.options.contains(where: { $0.value == model })
     else {
-      return .rejected(HarnessMessages.autoFallbackModelNotInOptions(model))
+      return .rejected(HarnessMessages.modelNotInOptions(model))
     }
     let command = HarnessModelSwitchCommand(
       session: root, connection: conn, choice: choice, model: model, effort: next.effortChoice,

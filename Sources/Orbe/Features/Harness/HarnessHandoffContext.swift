@@ -25,7 +25,7 @@ struct HarnessHandoffContext {
   let recentTurnCount: Int
   let changedFiles: [HarnessHandoffChangedFile]
   let totalChangedFileCount: Int
-  let resumableChildren: [HarnessHandoffResumableChild]
+  let resumableChildren: [HarnessHandoffChild]
   let totalResumableChildCount: Int
 
   static func extract(
@@ -195,7 +195,7 @@ struct HarnessHandoffContext {
 
   private struct ResumableChild {
     let session: HarnessSessionHistory
-    let entry: HarnessHandoffResumableChild
+    let entry: HarnessHandoffChild
   }
 
   private static func latestReport(
@@ -327,8 +327,8 @@ extension HarnessHandoffContext {
     return (selected, resumable.count)
   }
 
-  private static func childEntry(_ child: HarnessSessionHistory) -> HarnessHandoffResumableChild {
-    HarnessHandoffResumableChild(
+  private static func childEntry(_ child: HarnessSessionHistory) -> HarnessHandoffChild {
+    HarnessHandoffChild(
       id: child.id,
       agent: HarnessTextSanitizer.sanitizeOptionalTitle(child.agentIdentity?.name),
       kind: child.kind, model: child.model)

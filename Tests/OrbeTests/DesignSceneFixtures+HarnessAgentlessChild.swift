@@ -60,9 +60,9 @@ extension DesignSceneFixtures {
       ],
       totalChangedFileCount: 1,
       resumableChildren: [
-        HarnessHandoffResumableChild(
+        HarnessHandoffChild(
           id: "s2", agent: "implementer", kind: .codex, model: "gpt-5.4"),
-        HarnessHandoffResumableChild(id: "s3", agent: nil, kind: .codex, model: "gpt-5.4"),
+        HarnessHandoffChild(id: "s3", agent: nil, kind: .codex, model: "gpt-5.4"),
       ],
       totalResumableChildCount: 2
     )

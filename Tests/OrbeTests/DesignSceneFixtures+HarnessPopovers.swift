@@ -339,9 +339,9 @@ extension DesignSceneFixtures {
       ],
       totalChangedFileCount: 5,
       resumableChildren: [
-        HarnessHandoffResumableChild(
+        HarnessHandoffChild(
           id: "s2", agent: "reviewer", kind: .claude, model: "claude-sonnet-4-6"),
-        HarnessHandoffResumableChild(
+        HarnessHandoffChild(
           id: "s3", agent: "explorer", kind: .agy, model: nil),
       ],
       totalResumableChildCount: 2)
