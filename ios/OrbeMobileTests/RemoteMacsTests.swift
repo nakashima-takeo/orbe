@@ -7,8 +7,8 @@ import Testing
 
 @MainActor struct RemoteMacsTests {
   let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-  let mac = RegisteredMac(
-    id: UUID(), name: "MacBook Pro", host: "fd7a:115c:a1e0::1", port: 47_100, macKey: Data([1]))
+  let mac = RegisteredMac.sample()
+  let pushKeys = FakePushKeys()
 
   var tab: TabRef { TabRef(mac: mac.id, id: 1) }
 
@@ -26,7 +26,8 @@ import Testing
     try store.save(key: Data([7]), for: mac.id)
     try store.save(mac)
     return RemoteMacs(
-      folder: folder, links: makeLinks(link, registering: new), retryInterval: .zero)
+      folder: folder, links: makeLinks(link, registering: new), pushKeys: pushKeys.keys,
+      retryInterval: .zero)
   }
 
   func registration(of mac: RegisteredMac) throws -> Registration {
