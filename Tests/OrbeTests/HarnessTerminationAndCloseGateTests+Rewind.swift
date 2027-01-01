@@ -146,7 +146,7 @@ extension HarnessTerminationAndCloseGateTests {
   private func send(_ text: String, to env: RewritingWindow) throws -> SendInstructionReply {
     let started = try env.wc.session.controlSendInstruction(
       SendInstructionRequest(tabId: env.tab.id, text: text, requestId: UUID()))
-    return try Support.awaitMain { await started.finish() }
+    return try Support.awaitMain { await started.finish(.observing()) }
   }
 
   private func utterances(in hub: HarnessHub) -> [String] {

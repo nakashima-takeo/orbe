@@ -35,15 +35,22 @@ extension ControlServer {
     "answer_request": DeviceVerb(
       ["requestId": .string, "optionId": .string, "text": .string, "answers": .objects],
       answerRequest),
+    "cancel_start": DeviceVerb(["startId": .string, "requestId": .string], cancelStart),
+    "dismiss_start": DeviceVerb(["startId": .string], dismissStart),
+    "get_start": DeviceVerb(["startId": .string], getStart),
     "list_start_options": DeviceVerb(["workspaceId": .workspaceId], listStartOptions),
+    "list_start_sources": DeviceVerb(
+      ["workspaceId": .workspaceId, "refresh": .bool], listStartSources),
     "mark_read": DeviceVerb(["tabId": .int, "stateChangedAt": .string], markRead),
     "register_push": DeviceVerb(
       ["token": .string, "environment": .string, "encryptionKey": .string], registerPush),
     "send_instruction": DeviceVerb(
       ["tabId": .int, "text": .string, "requestId": .string], sendInstruction),
     "start_conversation": DeviceVerb(
-      ["workspaceId": .workspaceId, "agent": .string, "prompt": .string, "requestId": .string],
-      startConversation),
+      [
+        "workspaceId": .workspaceId, "agent": .string, "prompt": .string, "requestId": .string,
+        "source": .string,
+      ], startConversation),
     "unregister": DeviceVerb(unregister),
   ]
 

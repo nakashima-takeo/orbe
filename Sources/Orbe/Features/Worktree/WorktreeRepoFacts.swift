@@ -8,6 +8,17 @@ final class WorktreeRepoFacts {
     case repositoryNamesResolved
   }
 
+  enum Purpose {
+    case palette
+    case listingForDevice
+    case startForDevice(WorktreeDeviceCreation)
+
+    var isForDevice: Bool {
+      if case .palette = self { return false }
+      return true
+    }
+  }
+
   var onChange: (Change) -> Void = { _ in }
 
   let cwd: String
@@ -15,6 +26,7 @@ final class WorktreeRepoFacts {
   let worktreeTemplate: String
   let runner: GitRunner
   let gitHub: GitHubCLI
+  let purpose: Purpose
   let remoteFetchLanding = DispatchGroup()
   private(set) var remoteFetchLanded = false
 
@@ -34,16 +46,33 @@ final class WorktreeRepoFacts {
 
   init(
     cwd: String, localization: LocalizationStore, worktreeTemplate: String,
-    runner: GitRunner = .shared, gitHub: GitHubCLI = .shared
+    runner: GitRunner = .shared, gitHub: GitHubCLI = .shared, purpose: Purpose = .palette
   ) {
     self.cwd = cwd
     self.localization = localization
     self.worktreeTemplate = worktreeTemplate
     self.runner = runner
     self.gitHub = gitHub
+    self.purpose = purpose
+  }
+
+  var gitEnvironment: [String: String] {
+    purpose.isForDevice ? GitRunner.unattendedEnvironment : [:]
   }
 
   func load() {
+    open {
+      self.loadGit($0, classifying: false)
+      self.loadGitHub($0)
+      self.loadRemotePrune($0)
+    }
+  }
+
+  func loadLocalGit() {
+    open { self.loadGit($0, classifying: false) }
+  }
+
+  private func open(_ landed: @escaping (GitRepo) -> Void) {
     GitRepo.open(cwd: cwd, runner: runner) { [weak self] repo in
       guard let self else { return }
       guard let repo else {
@@ -53,16 +82,14 @@ final class WorktreeRepoFacts {
         return
       }
       self.repo = repo
-      self.loadGit(repo, classifying: false)
-      self.loadGitHub(repo)
-      self.loadRemotePrune(repo)
+      landed(repo)
     }
   }
 
   private func loadRemotePrune(_ repo: GitRepo) {
     let landing = remoteFetchLanding
     landing.enter()
-    repo.fetchPrune { [weak self] _ in
+    repo.fetchPrune(environment: gitEnvironment) { [weak self] _ in
       guard let self else { return landing.leave() }
       self.loadGit(repo, classifying: true) { [weak self] in
         self?.remoteFetchLanded = true
@@ -74,7 +101,7 @@ final class WorktreeRepoFacts {
   func loadGit(_ repo: GitRepo, classifying: Bool, landed: (() -> Void)? = nil) {
     let group = DispatchGroup()
     group.enter()
-    repo.worktrees {
+    repo.worktrees(waitsForTurn: !purpose.isForDevice) {
       self.worktrees = $0
       self.mainWorktree = $0.first(where: \.isMain)?.path
       group.leave()

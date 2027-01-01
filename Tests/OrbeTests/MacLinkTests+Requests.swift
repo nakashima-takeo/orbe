@@ -27,11 +27,14 @@ extension MacLinkTests {
   func testEveryRequestIsReadByTheMac() throws {
     let (mac, phone) = makePair()
     let link = try phone.connect(to: mac)
+    XCTAssertTrue(link.canStartFromSources)
     let tabId = mac.target.tabId
     mac.target.startOptions = StartOptions(agents: [.init(id: "claude", isDefault: true)])
+    mac.target.startSources = StartSources(newBranch: .init(id: "new"))
+    mac.target.startOutcome = { StartConversationReply(outcome: .failed, message: "理由") }
     let start = StartConversationRequest(
       workspaceId: FakeControlTarget.workspaceId, agent: "claude", prompt: "直して",
-      requestId: UUID())
+      requestId: UUID(), source: "issue:7")
     let mark = MarkReadRequest(tabId: tabId, stateChangedAt: RemoteTimestamp(RemoteMac.date))
 
     let work = Attempt<Void, RequestFailure> { () async throws(RequestFailure) in
@@ -45,13 +48,27 @@ extension MacLinkTests {
       XCTAssertEqual(text, TabTerminalFake.visibleText)
       let options = try await link.startOptions(in: FakeControlTarget.workspaceId)
       XCTAssertEqual(options, mac.target.startOptions)
+      let sources = try await link.startSources(
+        in: FakeControlTarget.workspaceId, refresh: false)
+      XCTAssertEqual(sources, mac.target.startSources)
       let started = try await link.start(start)
-      XCTAssertEqual(started, StartConversationReply(outcome: .started, tabId: 4242))
+      XCTAssertEqual(started, StartConversationReply(outcome: .failed, message: "理由"))
+      let sent = try await link.startContent(of: start.requestId)
+      XCTAssertEqual(sent, StartContent(prompt: "直して", source: "issue:7"))
+      let cancelled = try await link.cancelStart(
+        CancelStartRequest(startId: start.requestId, requestId: UUID()))
+      XCTAssertEqual(cancelled, CancelStartReply(outcome: .cancelled))
+      let dismissed = try await link.dismissStart(start.requestId)
+      XCTAssertEqual(dismissed, DismissStartReply(outcome: .dismissed))
       let marked = try await link.markRead(mark)
       XCTAssertEqual(marked, MarkReadReply(outcome: .superseded))
     }
     try work.value()
+    XCTAssertEqual(
+      mac.target.startSourcesRequests,
+      [StartSourcesRequest(workspaceId: FakeControlTarget.workspaceId, refresh: false)])
     XCTAssertEqual(mac.target.startRequests, [start])
+    XCTAssertEqual(mac.target.cancelledStarts, [start.requestId])
     XCTAssertEqual(mac.target.readMarks, [mark])
   }
 

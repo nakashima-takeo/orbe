@@ -38,8 +38,8 @@ struct FailureLine: View {
   let text: String
 
   var body: some View {
-    HStack(spacing: 10) {
-      Icon(.warning, size: 18, color: Palette.danger)
+    HStack(alignment: .top, spacing: 10) {
+      Icon(.warning, size: 18, color: Palette.danger).padding(.top, 2)
       Text(text)
         .textStyle(15, line: 22)
         .foregroundStyle(Palette.danger)

@@ -1,6 +1,6 @@
 ---
 title: iPhone アプリ
-description: 登録した Mac の状態の確認・問い合わせへの答え・指示と会話の開始を行うアプリの、データの持ち方・開く先・許可の安全境界
+description: 登録した Mac の状態の確認・問い合わせへの答え・指示を行うアプリの、データの持ち方・開く先・許可の安全境界
 updated: 2027-01-01
 ---
 
@@ -8,7 +8,7 @@ updated: 2027-01-01
 
 離れた場所から、Mac の Orbe で動くエージェントの状態を見て、待っている問い合わせに答え、次の指示を送るためのアプリ。Mac を開くまで作業が進まない待ち時間をなくす。
 
-Mac との接続・登録・鍵の扱いは [connection](connection.md) が持つ。
+接続・登録・鍵は [connection](connection.md)、会話の開始は [start](start.md) が持つ。
 
 正本は `ios/OrbeMobile/` の `AppState`（画面の状態と操作の結果）・`Macs`（Mac のデータと操作の口）・`AgentList`（一覧の並び）・`Detail`（開いたときの中身）・`RequestContent`（問い合わせの中身）。開き方と自動テストの実行は[ビルド手順](../../guides/build.md#iphone-アプリ)、利用者の手順は [iPhone アプリを使う](../../guides/iphone.md)が持つ。
 

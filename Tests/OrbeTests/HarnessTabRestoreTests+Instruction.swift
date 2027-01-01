@@ -45,7 +45,7 @@ extension HarnessTabRestoreTests {
   ) throws -> SendInstructionReply {
     let started = try wc.session.controlSendInstruction(
       SendInstructionRequest(tabId: tab.id, text: text, requestId: UUID()))
-    return try Support.awaitMain { await started.finish() }
+    return try Support.awaitMain { await started.finish(.observing()) }
   }
 
   private func hub(of tab: WorkspaceTab) throws -> HarnessHub {
@@ -77,7 +77,8 @@ extension HarnessTabRestoreTests {
     XCTAssertEqual(started.ifInterrupted, SendInstructionReply(outcome: .unknown))
     assertRefuses("!say 接続中", tab, in: wc)
     XCTAssertEqual(
-      try Support.awaitMain { await started.finish() }, SendInstructionReply(outcome: .sent))
+      try Support.awaitMain { await started.finish(.observing()) },
+      SendInstructionReply(outcome: .sent))
     let hub = try hub(of: tab)
     Support.waitForOutcomes(in: hub, atLeast: 1)
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("続き"))
@@ -142,7 +143,7 @@ extension HarnessTabRestoreTests {
     wc.session.rebindConversation(conversation)
 
     XCTAssertEqual(
-      try Support.awaitMain { await started.finish() },
+      try Support.awaitMain { await started.finish(.observing()) },
       SendInstructionReply(outcome: .failed, message: "接続が取り消されました。"))
     XCTAssertEqual(tab.harnessBody?.isAwaitingJob, true)
     XCTAssertNil(tab.harnessBody?.pendingFirstInput)

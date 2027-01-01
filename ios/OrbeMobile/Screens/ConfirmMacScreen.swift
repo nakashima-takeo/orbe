@@ -26,7 +26,7 @@ struct ConfirmMacScreen: View {
     }
     ScreenFooter {
       if let failure, failure.needsNewCode {
-        Button("QR コードを読み取り直す") { state.path.removeLast() }
+        Button("QR コードを読み取り直す") { _ = state.path.popLast() }
           .buttonStyle(ActionButtonStyle(style: .primary))
       } else {
         Button {

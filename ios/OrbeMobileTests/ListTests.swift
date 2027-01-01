@@ -69,7 +69,7 @@ import Testing
     #expect(state.sections.allSatisfy { $0.mac == nil })
     state.select(SampleData.macMini)
     #expect(state.sections.map(\.name) == ["orbe-core", "orbe-remote-ios", "api-docs", "Home"])
-    #expect(state.sections.first { $0.name == "api-docs" }?.tabs.isEmpty == true)
+    #expect(state.sections.first { $0.name == "api-docs" }?.rows.isEmpty == true)
   }
 
   @Test("検索では、workspace とタブを絞り込み、画面を移ると検索の文字を消す") func searching() {
@@ -79,11 +79,11 @@ import Testing
     #expect(state.sections.isEmpty)
     state.query = " レート "
     #expect(state.sections.map(\.name) == ["api-gateway"])
-    #expect(state.sections.first?.tabs.map(\.title) == ["レート制限の調査"])
+    #expect(state.sections.first?.rows.map(\.title) == ["レート制限の調査"])
     state.query = "ci の"
     #expect(state.sections.map(\.mac) == ["Mac mini"])
     state.query = "~/DEV/ghostty"
-    #expect(state.sections.first?.tabs.count == 2)
+    #expect(state.sections.first?.rows.count == 2)
     state.open(.detail(.tab(SampleData.rendererTab)))
     #expect(state.query.isEmpty)
     state.path.removeLast()

@@ -75,6 +75,8 @@ Orbe は作業場所の準備・エージェントの起動・状態確認をま
 - [state](spec/control/state.md) — 全 workspace・タブの状態購読（`watch_state`）
 - [requests](spec/control/requests.md) — 答えを待つ質問・許可・計画の承認の、一覧・中身・デバイスからの答え（`get_request`・`answer_request`）
 - [remote](spec/control/remote.md) — ほかのデバイスからの Tailscale 経由接続と相互認証
+- [start](spec/control/start.md) — デバイスからの会話の開始（始める場所の候補・worktree の用意と片付け・二重実行の防止）
+- [starts](spec/control/starts.md) — 始めている途中の会話と、始まらなかった会話の一覧（`starts`・`get_start`・`cancel_start`・`dismiss_start`）
 - [push](spec/control/push.md) — 登録済みデバイスへの APNs 通知（送る条件・暗号化・鍵の安全境界）
 - [cli](spec/control/cli.md) — `orb` CLI
 
@@ -92,6 +94,7 @@ Orbe は作業場所の準備・エージェントの起動・状態確認をま
 **ios/ — iPhone アプリ**
 
 - [app](spec/ios/app.md) — 登録した Mac の状態の確認・問い合わせへの答え・指示と会話の開始
+- [start](spec/ios/start.md) — 会話を始める場所の選び方・始めている途中の会話・中断と送信し直し
 - [connection](spec/ios/connection.md) — Mac との接続・送り直し・読み直し・登録と鍵の保存
 - [notifications](spec/ios/notifications.md) — 通知の復号・宛先・押したときに開く画面・済んだ通知の消去
 

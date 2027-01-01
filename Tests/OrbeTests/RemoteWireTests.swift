@@ -46,23 +46,30 @@ final class RemoteWireTests: OrbeTestCase {
     XCTAssertNil(tab.acceptsInstruction)
   }
 
-  func testTheCompletionTimeIsOptionalInStartRepliesAndPushDetails() throws {
+  func testTheCompletionTimeIsOptionalInStartRepliesStartsAndPushDetails() throws {
     let reply = try JSONDecoder().decode(
       StartConversationReply.self, from: Data(#"{"outcome":"not_started","tabId":1}"#.utf8))
     XCTAssertEqual(reply, StartConversationReply(outcome: .notStarted, tabId: 1))
+    let startRow = """
+      {"startId":"\(macId)","workspaceId":"\(macId)","agent":"harness","state":"not_started",\
+      "startedAt":"2026-12-31T05:12:30.123Z"}
+      """
+    let start = try JSONDecoder().decode(RemoteState.Start.self, from: Data(startRow.utf8))
+    XCTAssertNil(start.stateChangedAt)
     let details = try JSONDecoder().decode(
       PushDetails.self, from: Data(#"{"macName":"Mac","workspace":"main"}"#.utf8))
     XCTAssertEqual(details, PushDetails(macName: "Mac", workspace: "main"))
   }
 
-  func testAStateFromAnOrbeWithoutRequestsIsRead() throws {
+  func testAStateFromAnOrbeWithoutRequestsAndStartsIsRead() throws {
     let state = try JSONDecoder().decode(
       RemoteState.self, from: Data(#"{"workspaces":[],"tabs":[],"seq":1}"#.utf8))
-    XCTAssertEqual(state, RemoteState(workspaces: [], tabs: [], requests: []))
+    XCTAssertEqual(state, RemoteState(workspaces: [], tabs: [], requests: [], starts: []))
     let rows = #"{"changed":[],"removed":[]}"#
     let change = try JSONDecoder().decode(
       RemoteStateChange.self, from: Data(#"{"workspaces":\#(rows),"tabs":\#(rows)}"#.utf8))
     XCTAssertEqual(change.requests, .init(changed: [], removed: []))
+    XCTAssertEqual(change.starts, .init(changed: [], removed: []))
   }
 
   func testARequestFromAnOrbeWithoutTheAddedPartsIsRead() throws {

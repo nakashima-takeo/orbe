@@ -23,6 +23,7 @@ public final class MacLink {
   public private(set) var state: RemoteState?
   public private(set) var snapshotID: UUID?
   public private(set) var clockOffset: TimeInterval = 0
+  public private(set) var canStartFromSources = false
   @ObservationIgnored public var pushDestination: PushDestination? {
     didSet { if pushDestination != oldValue { registerPush() } }
   }
@@ -194,10 +195,12 @@ public final class MacLink {
   private func signIn(on connection: MacConnection) async throws(UnreachableReason) {
     let reply = try await connection.signIn(to: mac, key: key)
     let offset = reply.now.date.timeIntervalSince(date())
-    guard Verb.needed.isSubset(of: reply.verbs.compactMap(Verb.init)) else { throw .orbeOutdated }
+    let verbs = Set(reply.verbs.compactMap(Verb.init))
+    guard verbs.isSuperset(of: Verb.needed) else { throw .orbeOutdated }
     let state = try await connection.watchState()
     guard !Task.isCancelled else { throw .noResponse }
     clockOffset = offset
+    canStartFromSources = verbs.isSuperset(of: Verb.neededToStartFromSources)
     self.state = state.inOrder
     snapshotID = UUID()
     mac.name = reply.macName

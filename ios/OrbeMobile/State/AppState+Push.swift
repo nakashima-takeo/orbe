@@ -17,7 +17,7 @@ extension AppState {
 
   func isShowingCompletion(of target: PushTarget, includingRead: Bool = false) -> Bool {
     guard case .done = target.event, isOpen(target.subject), let shown,
-      shown.subject == target.subject
+      isSame(shown.subject, target.subject)
     else { return false }
     return macs.all[target.mac]?.link == .connected
       && shown.detail.showsCompletion(includingRead: includingRead)
@@ -39,8 +39,14 @@ extension AppState {
     }
   }
 
-  private func isOpen(_ subject: Subject?) -> Bool {
-    subject.map { path.last == .detail($0) } ?? false
+  func isOpen(_ subject: Subject?) -> Bool {
+    guard case .detail(let opened) = path.last else { return false }
+    return isSame(opened, subject)
+  }
+
+  private func isSame(_ opened: Subject, _ subject: Subject?) -> Bool {
+    guard let subject else { return false }
+    return opened == subject || macs.all.tab(shownBy: opened).map(Subject.tab) == subject
   }
 
   private func showScreen(of target: PushTarget) {

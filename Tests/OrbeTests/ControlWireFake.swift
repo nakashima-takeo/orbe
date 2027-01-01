@@ -13,7 +13,10 @@ final class FakeControlTarget: ControlTarget, ControlScreen {
   private(set) var remoteStateCount = 0
   let spawnedTabId = 4242
   var startOptions = StartOptions(agents: [])
+  var startSources = StartSources()
+  private(set) var startSourcesRequests: [StartSourcesRequest] = []
   private(set) var startRequests: [StartConversationRequest] = []
+  var cancelledStarts: [UUID] = []
   var startOutcome: @MainActor () async -> StartConversationReply = {
     StartConversationReply(outcome: .started, tabId: 4242)
   }
@@ -22,6 +25,7 @@ final class FakeControlTarget: ControlTarget, ControlScreen {
     SendInstructionReply(outcome: .sent)
   }
   var readMarks: [MarkReadRequest] = []
+  private(set) var answers: [RemoteRequestAnswer] = []
   var activateResult: (activeWorkspaceId: UUID, tabIds: [Int])? = (
     activeWorkspaceId: FakeControlTarget.workspaceId, tabIds: []
   )
@@ -137,7 +141,8 @@ final class FakeControlTarget: ControlTarget, ControlScreen {
   func controlAnswerRequest(
     _ answer: RemoteRequestAnswer, from deviceKey: Data
   ) -> Result<RemoteAnswerOutcome, ControlError> {
-    .success(.accepted)
+    answers.append(answer)
+    return .success(.accepted)
   }
 
   func controlAwaitRequestAnswer(
@@ -207,14 +212,22 @@ final class FakeControlTarget: ControlTarget, ControlScreen {
     return startOptions
   }
 
+  func controlStartSources(_ request: StartSourcesRequest) async throws(ControlError)
+    -> StartSources
+  {
+    startSourcesRequests.append(request)
+    if let domainFailure { throw domainFailure }
+    return startSources
+  }
+
   func controlStartConversation(_ request: StartConversationRequest) throws(ControlError)
     -> RemoteRequestLog.Started<StartConversationReply>
   {
     startRequests.append(request)
     if let domainFailure { throw domainFailure }
     return RemoteRequestLog.Started(
-      ifInterrupted: StartConversationReply(outcome: .unknown, tabId: spawnedTabId),
-      finish: startOutcome)
+      ifInterrupted: StartConversationReply(outcome: .unknown, tabId: spawnedTabId)
+    ) { [startOutcome] _ in await startOutcome() }
   }
 
   private func launch(tabId: Int, command: String) -> Result<

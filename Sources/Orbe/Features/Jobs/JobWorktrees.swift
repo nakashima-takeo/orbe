@@ -258,29 +258,24 @@ extension JobWorktrees {
     of worktree: JobWorktree, _ run: UUID, in repo: GitRepo,
     holding lease: GitWorktreeQueue.Lease? = nil
   ) async -> String? {
-    let branch = worktree.branch
-    let tip = await Self.value { repo.commit(of: "refs/heads/\(branch)", completion: $0) }
-    guard let tip else { return nil }
-    guard await Self.value({ repo.hasMark(.job(run: run), onBranch: branch, completion: $0) })
-    else { return "branch \(branch) is left: \(Self.unproven)" }
-    let added = await Self.value {
-      repo.commitCount(ofBranch: branch, since: worktree.commit, completion: $0)
+    let deletion = await Self.value {
+      repo.deleteUnusedBranch(
+        worktree.branch, mark: .job(run: run), since: worktree.commit, holding: lease,
+        completion: $0)
     }
-    guard let added else { return "branch \(branch) is left: could not count its commits" }
-    guard added == 0 else {
-      return "branch \(branch) is left with \(added == 1 ? "1 commit" : "\(added) commits")"
+    guard case .kept(let obstacle) = deletion else { return nil }
+    return "branch \(worktree.branch) is left" + Self.explanation(of: obstacle)
+  }
+
+  private static func explanation(of obstacle: GitUnusedBranchDeletion.Obstacle) -> String {
+    switch obstacle {
+    case .foreign: ": \(unproven)"
+    case .uncountableCommits: ": could not count its commits"
+    case .commits(let added): " with \(added == 1 ? "1 commit" : "\(added) commits")"
+    case .unreadableWorktrees: ": could not read the worktrees of the repository"
+    case .checkedOut(let path): ": it is checked out at \(path)"
+    case .failed(let failure): ": \(failure.text)"
     }
-    let worktrees = await Self.value { repo.worktrees(holding: lease, completion: $0) }
-    guard !worktrees.isEmpty else {
-      return "branch \(branch) is left: could not read the worktrees of the repository"
-    }
-    if let user = worktrees.first(where: { $0.branch == branch }) {
-      return "branch \(branch) is left: it is checked out at \(user.path)"
-    }
-    let failure = await Self.value {
-      repo.deleteBranch(name: branch, expectedOid: tip, completion: $0)
-    }
-    return failure.map { "branch \(branch) is left: \($0.text)" }
   }
 }
 

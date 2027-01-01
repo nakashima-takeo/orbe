@@ -25,7 +25,7 @@ enum GitWorktreeCondition: Equatable {
     let pointed = pointer.hasPrefix("/") ? pointer : "\(gitDir)/\(pointer)"
     return GitWorktreeRoot.normalizedPath(pointed)
       == GitWorktreeRoot.normalizedPath((path as NSString).appendingPathComponent(".git"))
-      && read(gitDir, "locked") != "initializing"
+      && read(gitDir, "locked") != GitWorktree.initializingLockReason
   }
 }
 

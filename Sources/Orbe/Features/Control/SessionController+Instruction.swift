@@ -73,7 +73,7 @@ extension SessionController {
   private func awaitingStart(
     of tab: WorkspaceTab
   ) -> RemoteRequestLog.Started<SendInstructionReply> {
-    RemoteRequestLog.Started(ifInterrupted: SendInstructionReply(outcome: .unknown)) {
+    RemoteRequestLog.Started(ifInterrupted: SendInstructionReply(outcome: .unknown)) { _ in
       SendInstructionReply(
         await self.conversationStart(of: tab, terminalLimit: Self.resumeLimit))
     }
@@ -86,7 +86,7 @@ extension SessionController {
   private static func settled(
     _ reply: SendInstructionReply
   ) -> RemoteRequestLog.Started<SendInstructionReply> {
-    RemoteRequestLog.Started(ifInterrupted: reply) { reply }
+    RemoteRequestLog.Started(ifInterrupted: reply) { _ in reply }
   }
 
   private static let conversationUnavailable = ControlError(

@@ -15,6 +15,7 @@ import OrbeRemoteWire
   var state: RemoteState?
   var snapshotID: UUID? = UUID()
   var clockOffset: TimeInterval = 0
+  var canStartFromSources = false
   var pushDestination: PushDestination?
   var isActive = false
   var isClosed = false
@@ -22,16 +23,24 @@ import OrbeRemoteWire
   var isSilent = false
 
   @ObservationIgnored var conversations: [Result<RemoteConversation, RequestFailure>] = []
+  @ObservationIgnored var screens = ["$ ls"]
   @ObservationIgnored var contents: [String: RemoteRequestContent] = [:]
   @ObservationIgnored var outcome = RemoteAnswerOutcome.accepted
   @ObservationIgnored var replies: [Result<SendInstructionReply, RequestFailure>] = []
-  @ObservationIgnored var started = StartConversationReply(outcome: .started, tabId: 1)
+  @ObservationIgnored var sources: [Bool: StartSources] = [:]
+  @ObservationIgnored var started: Result<StartConversationReply, RequestFailure> = .success(
+    StartConversationReply(outcome: .started, tabId: 1))
+  @ObservationIgnored var startContent: Result<StartContent, RequestFailure> = .success(
+    StartContent(prompt: "直して", source: "issue:7"))
+  @ObservationIgnored var cancelled = CancelStartReply.Outcome.cancelled
   @ObservationIgnored var didInstruct: (() -> Void)?
   @ObservationIgnored var registrationFailure: RegistrationFailure?
   private(set) var unanswered = 0
   private(set) var reads = 0
   private(set) var answers: [RemoteRequestAnswer] = []
   private(set) var instructions: [SendInstructionRequest] = []
+  private(set) var starts: [StartConversationRequest] = []
+  private(set) var cancels: [CancelStartRequest] = []
   private(set) var marks: [MarkReadRequest] = []
   private(set) var registeredKeys: [Data] = []
 
@@ -40,9 +49,10 @@ import OrbeRemoteWire
     state = RemoteState(workspaces: [.sample], tabs: tabs, requests: requests)
   }
 
-  func replace(_ tabs: [RemoteState.Tab]) {
+  func replace(_ tabs: [RemoteState.Tab], starts: [RemoteState.Start] = []) {
     guard let state else { return }
-    self.state = RemoteState(workspaces: state.workspaces, tabs: tabs, requests: state.requests)
+    self.state = RemoteState(
+      workspaces: state.workspaces, tabs: tabs, requests: state.requests, starts: starts)
   }
 
   private func respond() async throws(RequestFailure) {
@@ -61,7 +71,10 @@ import OrbeRemoteWire
   }
 
   func resume() { isActive = true }
-  func suspend() { isActive = false }
+  func suspend() {
+    isActive = false
+    status = .connecting
+  }
   func close() { isClosed = true }
   func unregister() async -> Bool {
     if isSilent { _ = try? await respond() }
@@ -85,7 +98,9 @@ import OrbeRemoteWire
     return try (conversations.count > 1 ? conversations.removeFirst() : conversations[0]).get()
   }
 
-  func screenText(of tabId: Int) async throws(RequestFailure) -> String { "$ ls" }
+  func screenText(of tabId: Int) async throws(RequestFailure) -> String {
+    screens.count > 1 ? screens.removeFirst() : screens[0]
+  }
 
   func instruct(_ request: SendInstructionRequest) async throws(RequestFailure)
     -> SendInstructionReply
@@ -108,11 +123,32 @@ import OrbeRemoteWire
     ])
   }
 
+  func startSources(in workspaceId: UUID, refresh: Bool) async throws(RequestFailure)
+    -> StartSources
+  {
+    guard let sources = sources[refresh] else { throw .unavailable(message: "") }
+    return sources
+  }
+
   func start(_ request: StartConversationRequest) async throws(RequestFailure)
     -> StartConversationReply
   {
+    starts.append(request)
     try await respond()
-    return started
+    return try started.get()
+  }
+
+  func startContent(of startId: UUID) async throws(RequestFailure) -> StartContent {
+    try startContent.get()
+  }
+
+  func cancelStart(_ request: CancelStartRequest) async throws(RequestFailure) -> CancelStartReply {
+    cancels.append(request)
+    return CancelStartReply(outcome: cancelled)
+  }
+
+  func dismissStart(_ startId: UUID) async throws(RequestFailure) -> DismissStartReply {
+    DismissStartReply(outcome: .dismissed)
   }
 }
 
@@ -171,6 +207,15 @@ extension RemoteState.Tab {
       stateChangedAt: state.map { _ in RemoteTimestamp(Date(timeIntervalSince1970: seconds)) },
       message: message, dormant: isDormant, heldByJob: heldByJob,
       acceptsInstruction: acceptsInstruction ?? (isDormant || ["done", "idle"].contains(state)))
+  }
+}
+
+extension RemoteState.Start {
+  static func row(_ id: UUID, _ state: String) -> Self {
+    Self(
+      startId: id, workspaceId: RemoteState.Workspace.sample.id, agent: "claude", state: state,
+      startedAt: RemoteTimestamp(Date(timeIntervalSince1970: 0)), promptExcerpt: "直して",
+      number: 7, title: "指示が失われる", message: "理由")
   }
 }
 

@@ -33,6 +33,17 @@ extension SessionController {
     }
   }
 
+  func whenConversationStarts(in tab: WorkspaceTab, _ onStart: @escaping () -> Void) {
+    unconfirmedStarts[tab.id] = onStart
+    confirmStart(of: tab)
+  }
+
+  private func confirmStart(of tab: WorkspaceTab) {
+    guard store.workspaceIndex(of: tab) != nil else { return unconfirmedStarts[tab.id] = nil }
+    guard unconfirmedStarts[tab.id] != nil, settledStart(of: tab) == .started else { return }
+    unconfirmedStarts.removeValue(forKey: tab.id)?()
+  }
+
   func settleConversationStarts(after change: SessionChange) {
     let changed: [WorkspaceTab]
     switch change {
@@ -43,6 +54,7 @@ extension SessionController {
     for (id, wait) in conversationStartWaits where changed.contains(where: { $0 === wait.tab }) {
       if let settled = settledStart(of: wait.tab) { settle(id, settled) }
     }
+    for tab in changed { confirmStart(of: tab) }
   }
 
   private func settle(_ id: UUID, _ start: ConversationStart) {

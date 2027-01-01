@@ -24,6 +24,7 @@ struct RootScreen: View {
     // id を付けないと、開いている詳細が別の詳細に替わっても SwiftUI は同じ画面とみなし、入力中のキーボードを引き継ぐ。
     case .detail(let subject): DetailScreen(subject: subject).id(subject)
     case .newConversation(let workspace): NewConversationScreen(workspace: workspace)
+    case .worktreeSources(let target): WorktreeSourcesScreen(target: target)
     case .settings(let mac): SettingsScreen(opening: mac)
     case .addMac: AddMacScreen()
     case .confirmMac(let registration, let failure):

@@ -305,6 +305,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let harnesses = (target?.session).flatMap {
       $0.needsDeferredHarnessShutdown ? $0.beginShutdownAllHarnesses() : nil
     }
+    let worktreeStarts = MainActor.assumeIsolated { target?.session.cancelWorktreeStarts() }
     let terminals = (target?.terminals).map { terminals in
       Task { @MainActor in
         switch reason {
@@ -313,7 +314,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
       }
     }
-    return [jobs, harnesses, terminals].compactMap { $0 }
+    return [jobs, harnesses, worktreeStarts, terminals].compactMap { $0 }
   }
 
   @MainActor

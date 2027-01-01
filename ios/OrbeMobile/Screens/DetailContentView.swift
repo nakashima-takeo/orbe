@@ -33,10 +33,10 @@ struct DetailContentView: View {
       ScreenBody(top: 14, side: 20, bottom: 20) { PermissionView(permission: permission) }
     }
     switch footer {
-    case .reply(let tab, let note): ReplyFooter(tab: tab, note: note)
+    case .reply(let tab, let note, let start): ReplyFooter(tab: tab, note: note, dismissing: start)
     case .working: StateFooter(kind: .working, text: "実行中")
     case .answerOnMac(let text): StateFooter(kind: .waiting, text: text)
-    case .status(let text): StateFooter(text: text)
+    case .status(let text, let start): StateFooter(text: text, dismissing: start)
     case nil: OutageFooter()
     }
   }
@@ -116,6 +116,7 @@ private struct TerminalText: View {
 private struct ReplyFooter: View {
   let tab: TabRef
   let note: String?
+  let dismissing: StartRef?
 
   @Environment(AppState.self) private var state
 
@@ -128,7 +129,13 @@ private struct ReplyFooter: View {
           .foregroundStyle(Palette.textSecondary)
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding(.horizontal, 4)
-          .padding(.bottom, 10)
+          .padding(.bottom, dismissing == nil ? 10 : 0)
+      }
+      if let dismissing {
+        DismissButton(title: "案内を閉じる", start: dismissing)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.horizontal, 4)
+        OperationFailureLine(operation: .dismiss(dismissing))
       }
       OperationFailureLine(operation: .instruct(tab))
       Composer(
@@ -153,9 +160,11 @@ private struct OutageFooter: View {
 struct StateFooter: View {
   var kind: StatusGlyph.Kind?
   let text: String
+  var dismissing: StartRef?
 
   var body: some View {
     ScreenFooter {
+      if let dismissing { OperationFailureLine(operation: .dismiss(dismissing)) }
       HStack(spacing: 10) {
         if let kind { StatusGlyph(kind: kind, size: 16) }
         Text(text)
@@ -164,6 +173,11 @@ struct StateFooter: View {
       }
       .frame(minHeight: 28)
       .accessibilityElement(children: .combine)
+      if let dismissing {
+        DismissButton(title: "案内を閉じる", start: dismissing)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.bottom, -10)
+      }
     }
   }
 }

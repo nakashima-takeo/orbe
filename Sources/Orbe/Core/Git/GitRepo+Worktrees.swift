@@ -37,18 +37,19 @@ extension GitRepo {
 
   func fastForwardBranch(
     name: String, upstream: GitUpstream, worktreePath: String,
+    environment: [String: String] = [:], handle: GitRunner.Handle = .init(),
     completion: @escaping (GitWorktreeRefresh) -> Void
   ) {
     let local = "refs/heads/\(name)"
     runner.run(
       ["fetch", "--progress", "--no-write-fetch-head", upstream.remote, upstream.remoteRef],
-      cwd: root
+      cwd: root, environment: environment, handle: handle
     ) { fetched in
       guard fetched.isSuccess else {
         return completion(.failed(.fetch(GitRepo.failure(from: fetched))))
       }
       let args = ["merge-base", "--is-ancestor", local, upstream.ref]
-      self.runner.run(args, cwd: self.root) { ancestry in
+      self.runner.run(args, cwd: self.root, handle: handle) { ancestry in
         if ancestry.exited, ancestry.status == 1 {
           return completion(.failed(.fastForward(nil)))
         }
@@ -56,7 +57,7 @@ extension GitRepo {
           return completion(.failed(.fastForward(GitRepo.failure(from: ancestry))))
         }
         self.writeAtWorktreeDestination(
-          worktreePath, blocked: GitWorktreeRefresh.blocked,
+          worktreePath, handle: handle, blocked: GitWorktreeRefresh.blocked,
           perform: { _, handle, done in
             self.runner.run(
               ["fetch", "--no-write-fetch-head", ".", "\(upstream.ref):\(local)"],
@@ -96,9 +97,11 @@ extension GitRepo {
     }
   }
 
-  func fetchPrune(completion: @escaping (Bool) -> Void) {
+  func fetchPrune(
+    environment: [String: String] = [:], completion: @escaping (Bool) -> Void
+  ) {
     let args = ["fetch", "--progress", "--prune", "--no-write-fetch-head", "origin"]
-    runner.run(args, cwd: root) { output in
+    runner.run(args, cwd: root, environment: environment) { output in
       completion(output.isSuccess)
     }
   }
@@ -200,12 +203,12 @@ extension GitRepo {
   }
 
   private func writeAtWorktreeDestination<Value>(
-    _ path: String, blocked: @escaping (GitFailure) -> Value,
+    _ path: String, handle: GitRunner.Handle = .init(),
+    blocked: @escaping (GitFailure) -> Value,
     perform: @escaping (String, GitRunner.Handle, @escaping (Value) -> Void) -> Void,
     completion: @escaping (Value) -> Void
   ) {
-    let handle = GitRunner.Handle()
-    GitWorktreeQueue.enter(worktreeQueueKey, handle: handle) { lease, leave in
+    GitWorktreeQueue.enter(worktreeQueueKey, at: path, handle: handle) { lease, leave in
       func done(_ result: Value) {
         leave()
         completion(result)
@@ -244,8 +247,8 @@ extension GitRepo {
   }
 
   func runWorktreeAdd(
-    path: String, base: String, newBranch: GitNewBranch?, handle: GitRunner.Handle,
-    completion: @escaping (GitFailure?) -> Void
+    path: String, base: String, newBranch: GitNewBranch?, environment: [String: String] = [:],
+    handle: GitRunner.Handle, completion: @escaping (GitFailure?) -> Void
   ) {
     if let newBranch, newBranch.name.utf8.first == UInt8(ascii: "-") {
       return completion(.reason("invalid branch name: \(newBranch.name)"))
@@ -256,7 +259,7 @@ extension GitRepo {
     }
     args += ["--", path, base]
     let wasIntact = GitWorktreeCondition(ofWorktreeAt: path) == .intact
-    runner.run(args, cwd: root, handle: handle) { output in
+    runner.run(args, cwd: root, environment: environment, handle: handle) { output in
       guard !output.isSuccess else {
         completion(nil)
         return

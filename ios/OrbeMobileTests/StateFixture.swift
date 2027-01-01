@@ -64,7 +64,11 @@ struct NotRequest: Error {
 
 @MainActor @Observable final class HeldMacs: Macs {
   let sample: SampleMacs
-  var start = Start.started
+  var start = InstructionResult.started
+  var listsStarts = false
+  var startContent: Loading<Mac.Start.Content>?
+  var sources: Loading<WorktreeSources>?
+  var cancelResult = CancelResult.cancelled
   var receipt = Receipt.accepted
   var canSave = true
   private(set) var attempts: [UUID] = []
@@ -105,10 +109,20 @@ struct NotRequest: Error {
   func conversation(of tab: TabRef) -> Loading<Conversation> { sample.conversation(of: tab) }
   func screen(of tab: TabRef) -> Loading<String> { sample.screen(of: tab) }
   func content(of request: RequestRef) -> Loading<RequestContent> { sample.content(of: request) }
+  func content(of start: StartRef) -> Loading<Mac.Start.Content> {
+    startContent ?? sample.content(of: start)
+  }
   func startOptions(in workspace: WorkspaceRef) -> Loading<[StartOption]> {
     sample.startOptions(in: workspace)
   }
+  func worktreeSources(in workspace: WorkspaceRef) -> Loading<WorktreeSources> {
+    sources ?? sample.worktreeSources(in: workspace)
+  }
+  func latestWorktreeSources(in workspace: WorkspaceRef) -> Loading<WorktreeSources> {
+    sample.latestWorktreeSources(in: workspace)
+  }
   func keepReading(_ source: Source) async {}
+  func read(_ source: Source) async -> Bool { true }
   func markRead(_ tab: TabRef) { sample.markRead(tab) }
 
   func answer(_ request: RequestRef, with answer: Answer) async throws(Failure) -> Receipt {
@@ -117,7 +131,9 @@ struct NotRequest: Error {
     return receipt
   }
 
-  func instruct(_ tab: TabRef, _ text: String, attempt: UUID) async throws(Failure) -> Start {
+  func instruct(_ tab: TabRef, _ text: String, attempt: UUID) async throws(Failure)
+    -> InstructionResult
+  {
     attempts.append(attempt)
     try await hold()
     if start == .started {
@@ -129,15 +145,33 @@ struct NotRequest: Error {
   }
 
   func start(
-    in workspace: WorkspaceRef, agent: StartOption.ID, prompt: String, attempt: UUID
-  ) async throws(Failure) -> (TabRef, Start) {
+    in workspace: WorkspaceRef, from source: WorktreeSource.ID?, agent: StartOption.ID,
+    prompt: String, attempt: UUID
+  ) async throws(Failure) -> StartResult {
     attempts.append(attempt)
     try await hold()
-    let (tab, _) = try await sample.start(
-      in: workspace, agent: agent, prompt: prompt, attempt: attempt)
-    if start != .started { sample.openWithoutReport(tab) }
-    return (tab, start)
+    if listsStarts {
+      sample.update(workspace.mac) {
+        $0.starts.append(
+          Mac.Start(
+            id: attempt, workspaceID: workspace.id, agent: agent, state: .starting, excerpt: prompt)
+        )
+      }
+      return .received
+    }
+    let result = try await sample.start(
+      in: workspace, from: source, agent: agent, prompt: prompt, attempt: attempt)
+    guard case .opened(let tab, _) = result, start != .started else { return result }
+    sample.openWithoutReport(tab)
+    return .opened(tab, start)
   }
+
+  func cancel(_ start: StartRef) async throws(Failure) -> CancelResult {
+    try await hold()
+    return cancelResult
+  }
+
+  func dismiss(_ start: StartRef) async throws(Failure) { try await sample.dismiss(start) }
 
   func registration(from code: String) throws(Registration.CodeFailure) -> Registration {
     try sample.registration(from: code)
