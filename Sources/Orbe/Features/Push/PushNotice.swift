@@ -4,6 +4,7 @@ import OrbeRemoteWire
 struct PushNotice {
   let id: String
   let kind: PushSubject.Kind
+  let isConnectFailure: Bool
   let source: AttentionRow.Source
   let requestId: String?
   let isWatched: Bool
@@ -48,7 +49,9 @@ extension PushNotice {
     let since = RemoteTimestamp(row.stateChangedAt).milliseconds
     self.init(
       id: request?.id ?? "\(isDone ? "done" : "tab")-\(tab.id)-\(since)",
-      kind: isDone ? .done : .waiting, source: row.source, requestId: request?.id,
+      kind: isDone ? .done : .waiting,
+      isConnectFailure: isDone && tab.agentStatus?.message == .harness(.connectFailed),
+      source: row.source, requestId: request?.id,
       isWatched: isWatched, workspaceName: row.workspaceName,
       agent: request?.agent ?? tab.agentName,
       heading: isDone ? nil : request?.heading ?? row.message)
@@ -61,7 +64,8 @@ extension PushNotice {
   ) {
     let request = requests.first { $0.isRaised(inConversation: wait.conversation) }
     self.init(
-      id: request?.id ?? wait.id.uuidString, kind: .jobWaiting, source: row.source,
+      id: request?.id ?? wait.id.uuidString, kind: .jobWaiting, isConnectFailure: false,
+      source: row.source,
       requestId: request?.id, isWatched: isWatched, workspaceName: row.workspaceName,
       agent: request?.agent ?? hub?.rootSession.kind.rawValue,
       heading: request?.heading ?? row.message)
@@ -150,7 +154,7 @@ extension PushNotice {
       switch kind {
       case .waiting: .pushWaiting
       case .jobWaiting: .pushJobWaiting
-      case .done: .pushDone
+      case .done: isConnectFailure ? .pushConnectFailed : .pushDone
       }
     return PushPresentation(
       body: localization.string(body), sound: kind == .done ? nil : "default",

@@ -8,6 +8,14 @@ struct Reading<Value: Equatable & Sendable> {
   let row: ReadRow
 }
 
+extension Reading where Value == Conversation {
+  fileprivate var hasMessageWithoutState: Bool {
+    guard case .tab(let tab) = row, tab.agentState == nil, case .loaded(let conversation) = value
+    else { return false }
+    return conversation.message != nil
+  }
+}
+
 enum ReadRow: Equatable, Sendable {
   case tab(Tab)
   case request(RemoteRequest)
@@ -57,7 +65,10 @@ struct Readings {
 
   mutating func forget(_ source: Source, unless row: ReadRow) {
     switch source {
-    case .conversation(let tab): if conversations[tab]?.row != row { conversations[tab] = nil }
+    case .conversation(let tab):
+      if let reading = conversations[tab], reading.row != row || reading.hasMessageWithoutState {
+        conversations[tab] = nil
+      }
     case .screen(let tab): if screens[tab]?.row != row { screens[tab] = nil }
     case .request(let request): if contents[request]?.row != row { contents[request] = nil }
     case .startOptions(let workspace):
@@ -165,6 +176,15 @@ extension Conversation {
     self.init(conversation)
     guard case .tab(let tab) = row else { return }
     let before: Conversation? = if case .loaded(let value) = last?.value { value } else { nil }
+    if tab.agentState == nil, !tab.isDormant, let message = before?.message,
+      case .tab(let previous) = last?.row,
+      previous.agentState == "done" || previous.agentState == nil,
+      response?.answersPrompt != true
+    {
+      isAwaitingResponse = false
+      self.message = message
+      return
+    }
     let isFinished = tab.agentState == "done" || tab.agentState == "idle"
     isAwaitingResponse = !isFinished || (last?.row == row && before?.isAwaitingResponse == true)
     guard !isAwaitingResponse, response?.answersPrompt != true else { return }

@@ -119,6 +119,51 @@ import Testing
     #expect(try await message(.row("idle", at: 2)) == nil)
   }
 
+  @Test(
+    "初回接続失敗の文は既読後の再読でも保持し、次の接続開始か休眠で消す",
+    arguments: [
+      RemoteState.Tab.row("working", at: 6, kind: "harness"),
+      .row(nil, kind: "harness", isDormant: true),
+    ])
+  func keepsConnectFailureUntilNextState(next: RemoteState.Tab) async throws {
+    let empty = RemoteConversation(prompt: nil, response: nil)
+    let cleared = RemoteState.Tab.row(nil, kind: "harness")
+    let failure = Detail.Content.conversation(Conversation(message: "接続に失敗しました"))
+    for row in [RemoteState.Tab.connectFailure(), cleared, cleared] {
+      #expect(try await read(row, .success(empty)) == failure)
+    }
+    _ = try await read(next, .success(empty))
+    #expect(macs.conversation(of: tab) == .loaded(Conversation(isAwaitingResponse: true)))
+  }
+
+  @Test("既読後に直前の指示への応答を受け取ると完了の文を消す")
+  func responseReplacesMessageAfterClearing() async throws {
+    _ = try await read(.connectFailure(), reply(nil))
+    let cleared = RemoteState.Tab.row(nil, kind: "harness")
+    for answersPrompt in [false, true] {
+      let content = try await read(cleared, reply("応答", answersPrompt: answersPrompt))
+      guard case .conversation(let conversation, _, _) = content else {
+        Issue.record("会話が表示されません")
+        return
+      }
+      #expect(conversation.message == (answersPrompt ? nil : "接続に失敗しました"))
+    }
+  }
+
+  @Test("既読後に画面を開き直すと、初回接続失敗の文を引き継がない")
+  func forgetsConnectFailureOnReopening() async throws {
+    let empty = RemoteConversation(prompt: nil, response: nil)
+    _ = try await read(.connectFailure(), .success(empty))
+    _ = try await read(.row(nil, kind: "harness"), .success(empty))
+    #expect(macs.conversation(of: tab) == .loaded(Conversation(message: "接続に失敗しました")))
+    let nextRead = link.reads + 1
+    let reading = Task { await macs.keepReading(.conversation(tab)) }
+    await wait { link.reads == nextRead }
+    reading.cancel()
+    await reading.value
+    #expect(macs.conversation(of: tab) == .loaded(Conversation(isAwaitingResponse: true)))
+  }
+
   @Test("端末の文字を出す完了は、端末の文字を読めた後にだけ既読にする") func marksShownScreen() async throws {
     _ = try await read(.row("done", at: 5, agent: "agy"), reply(nil))
     macs.markRead(tab)

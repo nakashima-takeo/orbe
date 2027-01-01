@@ -232,7 +232,7 @@ extension AppState {
       do throws(Failure) {
         let start = try await macs.instruct(
           tab, self[instruction: tab].instruction, attempt: attempt)
-        let outcome = outcome(of: start, in: tab, since: since, text: text)
+        let outcome = outcome(of: start, in: tab, since: since, text: text, promotesFromState: true)
         if outcome.progress == nil {
           instructions[tab] = nil
         } else {
@@ -256,7 +256,9 @@ extension AppState {
           in: workspace, agent: agent, prompt: self[opening: workspace].instruction,
           attempt: attempt)
         openings[workspace] = nil
-        var outcome = outcome(of: start, in: tab, since: nil, text: nil)
+        var outcome = outcome(
+          of: start, in: tab, since: nil, text: nil,
+          promotesFromState: macs.all.tab(tab)?.kind != .harness)
         progress[.instruct(tab)] = outcome.progress
         outcome.progress = nil
         return outcome
@@ -306,14 +308,14 @@ extension AppState {
   }
 
   private func outcome(
-    of start: Start, in tab: TabRef, since: Date?, text: String?
+    of start: Start, in tab: TabRef, since: Date?, text: String?, promotesFromState: Bool
   ) -> Outcome {
     let activity = macs.all.tab(tab)?.activity
-    let hasChanged = activity?.changedAt != since
+    let canPromote = promotesFromState && activity?.changedAt != since
     switch (start, activity?.state) {
     case (.started, _),
-      (.notStarted, .working) where hasChanged,
-      (.notStarted, .done) where hasChanged:
+      (.notStarted, .working) where canPromote,
+      (.notStarted, .done) where canPromote:
       return Outcome(notice: "送信しました", next: tab)
     case (.notStarted(let message), _):
       return Outcome(

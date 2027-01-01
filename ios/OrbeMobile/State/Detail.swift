@@ -160,6 +160,9 @@ extension AppState {
   mutating func body(of tab: Mac.Tab, _ ref: TabRef) -> Detail.Body {
     let isSending = state.isSending(.instruct(ref))
     if let stall = state.stall(of: ref) {
+      if stall.message != nil, !tab.hasScreen, case .done = tab.activity?.state {
+        sources.insert(.conversation(ref))
+      }
       let message = stall.message.map(Detail.Content.message)
       return .content(
         tab.hasScreen ? screen(of: ref) : message ?? conversation(of: tab, ref),
@@ -181,10 +184,9 @@ extension AppState {
       let note = tab.isDormant ? "休眠中です。指示を送信すると、会話を再開します。" : nil
       return .content(conversation(of: tab, ref), .reply(ref, note: note))
     }
-    let isUsedByJob = tab.isHeldByJob || (tab.kind == .harness && tab.activity != nil)
     return .content(
       tab.hasScreen ? screen(of: ref) : conversation(of: tab, ref),
-      .status(isUsedByJob ? "ジョブが使用中です" : "現在、指示を受け付けていません"))
+      .status(tab.isHeldByJob ? "ジョブが使用中です" : "現在、指示を受け付けていません"))
   }
 
   private mutating func content(of request: Mac.Request, _ ref: RequestRef) -> Detail.Content {

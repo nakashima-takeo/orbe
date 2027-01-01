@@ -1,4 +1,5 @@
 import Foundation
+import OrbeRemoteWire
 import Testing
 
 @testable import OrbeMobile
@@ -128,6 +129,21 @@ import Testing
   func tabNotRunning(stopped: StoppedTab) throws {
     let state = AppState.sample(including: stopped.extra)
     #expect(try state.detail(.tab(stopped.tab)).body == stopped.body)
+  }
+
+  @Test(
+    "ハーネスの初回接続失敗時は、ジョブが使用中のタブだけに使用中と表示する",
+    arguments: [(false, "現在、指示を受け付けていません"), (true, "ジョブが使用中です")])
+  func connectFailureStatus(heldByJob: Bool, status: String) async throws {
+    let row = RemoteState.Tab.connectFailure(heldByJob: heldByJob)
+    let link = FakeLink(.sample(), tabs: [row])
+    link.conversations = [.success(.init(prompt: nil, response: nil))]
+    let macs = try RemoteMacs.connected(to: link)
+    let tab = TabRef(mac: link.mac.id, id: row.tabId)
+    await macs.read(.conversation(tab))
+    let detail = try AppState(macs: macs).detail(.tab(tab))
+    #expect(
+      detail.body == .content(.conversation(Conversation(message: "接続に失敗しました")), .status(status)))
   }
 
   @Test("ジョブが使用中のタブは、確認待ちの間も、使用中であることを示す", arguments: [true, false])

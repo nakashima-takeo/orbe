@@ -122,8 +122,17 @@ final class PushSenderTests: OrbeTestCase {
     let message = try sent.message()
     XCTAssertEqual(message.orbe.kind, "done")
     XCTAssertEqual(message.orbe.tabId, unread.id)
-    XCTAssertNil(message.aps.sound)
+    XCTAssertEqual(
+      message.aps,
+      PushPresentation(body: "エージェントの接続に失敗しました", sound: nil, interruptionLevel: .active))
+    XCTAssertEqual(sent.header("apns-expiration"), "0")
+    XCTAssertEqual(
+      sent.header("apns-collapse-id"), "\(message.orbe.macId.bytes.base64URL)-t\(unread.id)")
     XCTAssertNil(try sent.details(for: phone).heading)
+    let body = try XCTUnwrap(String(bytes: sent.body, encoding: .utf8))
+    for text in ["依頼", "書斎の Mac"] {
+      XCTAssertFalse(body.contains(text), "通知の平文に「\(text)」が含まれています")
+    }
 
     let read = try session.controlMarkRead(
       MarkReadRequest(tabId: unread.id, stateChangedAt: XCTUnwrap(row.stateChangedAt)))
@@ -240,7 +249,8 @@ final class PushSenderTests: OrbeTestCase {
         conversation: UUID(), run: UUID(), job: JobKey(workspace: UUID(), id: text), name: text,
         notify: .always, since: Date())
       let notice = PushNotice(
-        id: text, kind: .jobWaiting, source: .job(wait), requestId: UUID().uuidString,
+        id: text, kind: .jobWaiting, isConnectFailure: false, source: .job(wait),
+        requestId: UUID().uuidString,
         isWatched: false, workspaceName: text, agent: "claude", heading: text)
       let request = try notice.request(
         to: phone.pushDestination(), from: UUID(), named: text, at: Date(),

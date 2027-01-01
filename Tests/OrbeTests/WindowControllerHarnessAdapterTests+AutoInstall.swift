@@ -200,14 +200,20 @@ extension WindowControllerHarnessAdapterTests {
     stream.composer.updateDraftFromUser("!say stopped")
     submitAndWaitForInstall(stream, in: wc)
 
+    let sound = try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake)
+    let install = try XCTUnwrap(wc.harnessAdapterCoordinator.installTask(for: .codex))
+    let task = try XCTUnwrap(body.resumeTask)
     stream.interruptConversation()
     XCTAssertNil(wc.activeTab?.agentState)
-    XCTAssertTrue(try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake).played.isEmpty)
+    XCTAssertTrue(sound.played.isEmpty)
     XCTAssertEqual(stream.screenMode, .draft(banner: nil))
     XCTAssertEqual(stream.composer.draft, "!say stopped")
 
     gate.release()
-    pumpMain(until: { !wc.harnessAdapterCoordinator.hasActiveOperations }, "導入は最後まで続く")
+    Support.awaitMainVoid { await install.value }
+    Support.awaitMainVoid { await task.value }
+    XCTAssertNil(wc.activeTab?.agentState)
+    XCTAssertTrue(sound.played.isEmpty)
     XCTAssertEqual(
       wc.harnessAdapterCoordinator.noticeByKind[.codex],
       .installed(HarnessSemVer(major: 0, minor: 10, patch: 0), autoRetried: false))
