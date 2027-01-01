@@ -1,0 +1,133 @@
+import Foundation
+import OrbeRemoteClient
+import OrbeRemoteWire
+import Testing
+
+@testable import OrbeMobile
+
+@MainActor struct PushShownTests {
+  let link: FakeLink
+  let macs: RemoteMacs
+  let state: AppState
+  let tab: TabRef
+  let done: PushTarget
+
+  init() throws {
+    link = FakeLink(.sample(), tabs: [.row("waiting")], requests: [.permission("r-1")])
+    macs = try .connected(to: link)
+    state = AppState(macs: macs)
+    tab = TabRef(mac: link.mac.id, id: 1)
+    done = PushTarget(mac: link.mac.id, event: .done(1))
+    for id in ["r-0", "r-1"] {
+      link.contents[id] = RemoteRequestContent(
+        requestId: id, permissionTitle: id,
+        materials: [.init(kind: "text", text: id, truncated: false)],
+        omittedMaterials: 0, choices: [.init(optionId: "allow", label: "許可", kind: "allow")])
+    }
+    link.conversations = [
+      .success(
+        RemoteConversation(
+          prompt: nil, response: .init(text: "応答", truncated: false, answersPrompt: true)))
+    ]
+  }
+
+  func read() async throws {
+    for source in try #require(state.show()).sources { await macs.read(source) }
+    state.show()
+  }
+
+  func finishOnMac(at seconds: TimeInterval = 1) {
+    link.state = RemoteState(
+      workspaces: [.sample], tabs: [.row("done", at: seconds)], requests: [])
+  }
+
+  func shownRequest() -> String? {
+    guard case .request(let request, _, nil) = state.show()?.body else { return nil }
+    return request.id
+  }
+
+  @Test(
+    "問い合わせを表示しているときに別の通知を押すと、見出しも中身も、押した通知のものに替わる",
+    arguments: [.tab(SampleData.emitTab), .request(SampleData.emitRequest)] as [Subject],
+    [
+      (.request("gateway", tab: 4), .request(SampleData.gatewayRequest)),
+      (.done(2), .tab(SampleData.docsTab)),
+    ] as [(PushTarget.Event, Subject)])
+  func replacesShownRequest(origin: Subject, pushed: (PushTarget.Event, Subject)) throws {
+    let state = AppState.sample()
+    state.open(.detail(origin))
+    #expect(state.show() == (try state.detail(origin)))
+    state.open(PushTarget(mac: SampleData.macBookPro, event: pushed.0))
+    #expect(state.path == [.detail(pushed.1)])
+    #expect(state.show() == (try state.detail(pushed.1)))
+  }
+
+  @Test("終了した問い合わせを表示しているタブで、その完了の通知を押すと、応答に替わる", arguments: [false, true])
+  func replacesEndedRequest(isReturning: Bool) async throws {
+    state.open(.detail(.tab(tab)))
+    try await read()
+    #expect(shownRequest() == "r-1")
+    if isReturning { link.status = .connecting } else { finishOnMac() }
+    state.show()
+    #expect(!state.isShowingCompletion(of: done))
+    state.open(done)
+    if isReturning {
+      #expect(shownRequest() == "r-1")
+      finishOnMac()
+      link.status = .connected
+      await state.opening?.value
+    }
+    try await read()
+    #expect(state.path == [.detail(.tab(tab))])
+    #expect(
+      state.show()?.body
+        == .content(
+          .conversation(Conversation(response: .init(text: Excerpt(text: "応答")))), .reply(tab)))
+    #expect(state.isShowingCompletion(of: done))
+  }
+
+  @Test("表示している問い合わせが続いていれば、同じ画面の通知を押しても、別の問い合わせに替えない")
+  func keepsPendingRequest() async throws {
+    state.open(.detail(.tab(tab)))
+    try await read()
+    link.state = RemoteState(
+      workspaces: [.sample], tabs: [.row("waiting")],
+      requests: [.permission("r-0"), .permission("r-1")])
+    await macs.read(.request(RequestRef(mac: tab.mac, id: "r-0")))
+    state.open(PushTarget(mac: tab.mac, event: .waiting(1)))
+    #expect(shownRequest() == "r-1")
+  }
+
+  @Test("完了のバナーを省くのは、その完了の応答を表示しているときだけ") func hidesBannerOnlyWithResponse() async throws {
+    finishOnMac()
+    state.open(.detail(.tab(tab)))
+    state.show()
+    #expect(!state.isShowingCompletion(of: done), "読み込み終えていない")
+    try await read()
+    #expect(state.isShowingCompletion(of: done))
+    #expect(!state.isShowingCompletion(of: PushTarget(mac: tab.mac, event: .waiting(1))))
+    #expect(!state.isShowingCompletion(of: PushTarget(mac: tab.mac, event: .done(2))))
+    link.status = .connecting
+    state.show()
+    #expect(!state.isShowingCompletion(of: done), "接続が切れ、新しい完了かどうかが分からない")
+    link.status = .connected
+    link.replace([.row("working", at: 2)])
+    state.show()
+    #expect(!state.isShowingCompletion(of: done), "次の指示を実行している")
+  }
+
+  @Test("通知を押して会話から離れると、読んだ完了を既読にする") func marksLeftConversation() {
+    let state = AppState.sample()
+    state.open(.detail(.tab(SampleData.docsTab)))
+    state.open(PushTarget(mac: SampleData.macBookPro, event: .request("gateway", tab: 4)))
+    #expect(state.macs.all.tab(SampleData.docsTab)?.activity?.state == .idle)
+  }
+}
+
+extension AppState {
+  @discardableResult fileprivate func show() -> Detail? {
+    guard case .detail(let subject) = path.last else { return nil }
+    shown = shownDetail(of: subject)
+    return shown
+  }
+}

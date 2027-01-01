@@ -66,7 +66,7 @@ extension PushReceiver: UNUserNotificationCenterDelegate {
     _ center: UNUserNotificationCenter, willPresent notification: UNNotification
   ) async -> UNNotificationPresentationOptions {
     let push = PushSubject(notification.request.content)
-    return await isResponseShown(push) ? [.list, .sound] : [.banner, .list, .sound]
+    return await isShowingCompletion(push) ? [.list, .sound] : [.banner, .list, .sound]
   }
 
   // async 版のメソッドで受け取ると、iOS の完了ハンドラーがメインスレッド外で呼ばれ、アプリが終了する。
@@ -80,11 +80,9 @@ extension PushReceiver: UNUserNotificationCenterDelegate {
     finish()
   }
 
-  private func isResponseShown(_ push: PushSubject?) -> Bool {
+  private func isShowingCompletion(_ push: PushSubject?) -> Bool {
     guard let state, let push else { return false }
-    let target = PushTarget(push, with: .keychain)
-    guard case .done = target.event else { return false }
-    return state.isShowing(target)
+    return state.isShowingCompletion(of: PushTarget(push, with: .keychain))
   }
 
   private func open(_ push: PushSubject) { state?.open(PushTarget(push, with: .keychain)) }

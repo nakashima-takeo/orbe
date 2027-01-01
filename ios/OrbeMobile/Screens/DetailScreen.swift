@@ -4,7 +4,7 @@ struct DetailScreen: View {
   let subject: Subject
 
   @Environment(AppState.self) private var state
-  @State private var shown: Detail?
+  @State private var last: Detail?
 
   private var isOpen: Bool {
     state.path.contains { route in
@@ -13,11 +13,7 @@ struct DetailScreen: View {
   }
 
   // 一覧へ戻るアニメーションの間は、開いていたときの中身を出し続ける。
-  private var detail: Detail? {
-    guard isOpen else { return shown }
-    let current = Detail(subject, in: state)
-    return shown?.followed(by: current, for: subject, in: state) ?? current
-  }
+  private var detail: Detail? { isOpen ? state.shownDetail(of: subject) : last }
 
   var body: some View {
     let detail = detail
@@ -43,7 +39,10 @@ struct DetailScreen: View {
         }
       }
     }
-    .onChange(of: detail, initial: true) { shown = detail }
+    .onChange(of: detail, initial: true) {
+      last = detail
+      if isOpen { state.shown = detail }
+    }
   }
 }
 

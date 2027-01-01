@@ -66,6 +66,16 @@ extension Detail {
     sources = reader.sources
   }
 
+  var showsCompletion: Bool {
+    guard case .done = header.state, case .content(let content, _) = body else { return false }
+    return switch content {
+    case .conversation(let conversation, _, _):
+      conversation.response != nil || conversation.message != nil
+    case .screen: true
+    case .loading, .permission, .message: false
+    }
+  }
+
   @MainActor func followed(by current: Detail?, for subject: Subject, in state: AppState) -> Detail
   {
     switch body {
@@ -118,6 +128,13 @@ extension Detail {
     if let header { detail.header = header } else { detail.header.state = nil }
     detail.sources = []
     return detail
+  }
+}
+
+extension AppState {
+  func shownDetail(of subject: Subject) -> Detail? {
+    let current = Detail(subject, in: self)
+    return shown?.followed(by: current, for: subject, in: self) ?? current
   }
 }
 

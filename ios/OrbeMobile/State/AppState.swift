@@ -40,6 +40,7 @@ struct Notice: Equatable {
   var path: [Route] = [] {
     didSet { didMove(from: oldValue) }
   }
+  var shown: Detail?
 
   private var progress: [Operation: Progress] = [:]
   private var questionDrafts: [RequestRef: QuestionDraft] = [:]
@@ -184,6 +185,7 @@ struct Notice: Equatable {
     opening?.cancel()
     query = ""
     notice = nil
+    shown = nil
     for case .detail(.tab(let tab)) in old.dropFirst(path.count) { macs.markRead(tab) }
     if path.count > old.count { tidyDrafts() }
   }
