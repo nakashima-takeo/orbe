@@ -6,7 +6,7 @@ import XCTest
 @testable import Orbe
 
 extension SessionControllerStartSourcesTests {
-  private func installHook(_ body: String) throws {
+  func installHook(_ body: String) throws {
     let hook = try script("hooks/post-checkout", body)
     repo.git(["config", "core.hooksPath", (hook as NSString).deletingLastPathComponent])
   }
@@ -100,6 +100,17 @@ extension SessionControllerStartSourcesTests {
     XCTAssertEqual(savedBeforeQuitting, [failure], file: file, line: line)
     pumpMain(until: { run.reply != nil }, "結果が返らない", file: file, line: line)
     XCTAssertEqual(run.reply, failure, file: file, line: line)
+  }
+
+  func testTheWorktreeIsKeptOnceItsTabIsOpenEvenWhenTheAgentEnds() throws {
+    let run = try beginConversation(from: "remote:origin/feat")
+    pumpMain(until: { !run.saved.isEmpty }, timeout: 20, "タブが開かない")
+    let tabId = try XCTUnwrap(run.saved.first?.tabId)
+    tabTerminals.made.last { $0.tabId == tabId }?.onEvent?(.closeRequested)
+    pumpMain(until: { run.reply != nil }, "結果が返らない")
+    XCTAssertEqual(run.reply?.outcome, .failed)
+    XCTAssertEqual(run.reply?.tabId, tabId)
+    XCTAssertEqual(GitWorktreeRoot.branch(at: destination("feat")), "feat")
   }
 
   func testAWorktreeThatIsStillBeingCreatedIsNotUsedOrRemoved() throws {

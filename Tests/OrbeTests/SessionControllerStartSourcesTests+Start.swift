@@ -86,7 +86,8 @@ extension SessionControllerStartSourcesTests {
     }
   }
 
-  func testANewBranchIsMadeEachTimeFromTheDefaultBranch() throws {
+  func testANewBranchIsMadeFromTheDefaultBranchWhateverTheMacUsedLast() throws {
+    gitHub.issues = [.issue(12)]
     try advanceOrigin("main")
     repo.git(["checkout", "-q", "-b", "elsewhere"])
     repo.git(["commit", "-q", "--allow-empty", "-m", "elsewhere"])
@@ -94,11 +95,11 @@ extension SessionControllerStartSourcesTests {
     repo.git(["remote", "set-head", "origin", "main"])
     let workspace = session.workspaces[0]
     session.rememberWorktreeBase("elsewhere", in: workspace)
-    let paths = try (0..<2).map { _ in try startedWorktree(from: "new") }
-    XCTAssertEqual(Set(paths).count, 2)
-    for path in paths {
-      XCTAssertEqual(GitWorktreeRoot.branch(at: path)?.hasPrefix("work/"), true)
-      XCTAssertEqual(revision("HEAD", in: path), revision("refs/remotes/origin/main"))
+    let paths = try ["new", "new", "issue:12"].map { try startedWorktree(from: $0) }
+    XCTAssertEqual(Set(paths).count, 3, "「新しいブランチ」は、選ぶたびに作る")
+    for (path, prefix) in zip(paths, ["work/", "work/", "issue/12"]) {
+      XCTAssertEqual(GitWorktreeRoot.branch(at: path)?.hasPrefix(prefix), true, prefix)
+      XCTAssertEqual(revision("HEAD", in: path), revision("refs/remotes/origin/main"), prefix)
     }
     XCTAssertEqual(workspace.lastWorktreeBase, "elsewhere")
   }
@@ -119,14 +120,29 @@ extension SessionControllerStartSourcesTests {
     XCTAssertNotEqual(revision("HEAD", in: updated), old)
     XCTAssertEqual(revision("HEAD", in: updated), revision("refs/remotes/origin/feat"))
 
-    let ssh = repo.git(["config", "core.sshCommand"]).stdoutText
-      .trimmingCharacters(in: .newlines)
-    let once = try script(
-      "once-ssh", "mkdir \"\(gate).used\" 2>/dev/null || exit 1\nexec \"\(ssh)\" \"$@\"")
-    repo.git(["config", "core.sshCommand", once])
+    try runBeforeSsh("mkdir \"\(gate).used\" 2>/dev/null || exit 1")
     let kept = try startedWorktree(from: "branch:pr-head")
     XCTAssertNotEqual(revision("refs/remotes/origin/pr-head"), old, "前提: 遅れていることは分かっている")
     XCTAssertEqual(revision("HEAD", in: kept), old)
+  }
+
+  func testNothingAsksForCredentialsOnTheMac() throws {
+    TestEnvironment.set(["SSH_ASKPASS": "/opt/gui-askpass", "GIT_ASKPASS": "/opt/gui-askpass"])
+    repo.git(["remote", "add", "fork", "ssh://git@github.com/acme/app.git"])
+    repo.git(["fetch", "-q", "--all"])
+    repo.git(["branch", "-q", "--track", "feat", "origin/feat"])
+    try advanceOrigin("feat")
+    let record = TestScratch.caseDir.appendingPathComponent("askpass").path
+    let recording = "echo \"$SSH_ASKPASS $GIT_ASKPASS $GCM_INTERACTIVE\" >> \"\(record)\""
+    try runBeforeSsh(recording)
+    try installHook(recording)
+
+    _ = try sources()
+    _ = try startedWorktree(from: "branch:feat")
+    _ = try startedWorktree(from: "remote:fork/pr-head")
+
+    let recorded = try String(contentsOfFile: record, encoding: .utf8).split(separator: "\n")
+    XCTAssertEqual(Set(recorded), ["/usr/bin/false /usr/bin/false never"])
   }
 
   func testAnUnknownSourceStartsNothing() throws {
@@ -146,6 +162,13 @@ extension SessionControllerStartSourcesTests {
       "gh が見つかりません — Issue・PR を出すには gh を入れてください")
     XCTAssertEqual(worktreeCount, before.0)
     XCTAssertEqual(session.store.allTabs().count, before.1)
+  }
+
+  private func runBeforeSsh(_ body: String) throws {
+    let ssh = repo.git(["config", "core.sshCommand"]).stdoutText
+      .trimmingCharacters(in: .newlines)
+    let wrapper = try script("wrapped-ssh", "\(body)\nexec \"\(ssh)\" \"$@\"")
+    repo.git(["config", "core.sshCommand", wrapper])
   }
 
   private func advanceOrigin(_ branch: String) throws {
