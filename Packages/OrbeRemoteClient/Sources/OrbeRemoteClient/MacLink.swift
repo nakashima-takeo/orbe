@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import OSLog
 import Observation
 import OrbeRemoteWire
 
@@ -15,11 +16,15 @@ public final class MacLink {
   private static let gracePeriod = Duration.seconds(15)
   private static let quickRetryInterval = Duration.seconds(1)
   private static let retryIntervals = (first: Duration.seconds(2), longest: Duration.seconds(30))
+  private static let log = Logger(subsystem: "dev.orbe.ios", category: "link")
 
   public private(set) var mac: RegisteredMac
   public private(set) var status = Status.connecting
   public private(set) var state: RemoteState?
   public private(set) var clockOffset: TimeInterval = 0
+  @ObservationIgnored public var pushDestination: PushDestination? {
+    didSet { if pushDestination != oldValue { registerPush() } }
+  }
 
   @ObservationIgnored private let key: DeviceKey
   @ObservationIgnored private let tailnet: TailnetInterface
@@ -198,6 +203,15 @@ public final class MacLink {
     grace?.cancel()
     status = .connected
     requests.connection = connection
+    registerPush()
+  }
+
+  private func registerPush() {
+    guard let pushDestination, let connection = requests.connection else { return }
+    connection.send(.registerPush, pushDestination) { (result: Result<Nothing, RequestFailure>) in
+      guard case .failure(let failure) = result else { return }
+      Self.log.error("通知の宛先を登録できない: \(String(describing: failure), privacy: .public)")
+    }
   }
 
   private func follow(_ connection: MacConnection) async {
