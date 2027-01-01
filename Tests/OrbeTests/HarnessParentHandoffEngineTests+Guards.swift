@@ -73,9 +73,13 @@ extension HarnessParentHandoffEngineTests {
     pumpMain(
       until: { hub.pendingEntries(forSession: "s1").contains(.message(text: "親の開始")) },
       timeout: Support.timeout, "親ターンの開始")
-    XCTAssertEqual(
-      try handoff(hub, to: .codex), .rejected(HarnessParentHandoffBlocker.turnActive.message))
+    XCTAssertEqual(try handoff(hub, to: .codex), .appliesNextTurn)
+    XCTAssertEqual(hub.rootSession.kind, .claude, "進行中のターンの CLI は替わらない")
     hub.interrupt()
+    XCTAssertEqual(
+      try Support.awaitMain { await hub.setModel("fake-small", origin: .manual) },
+      .appliesNextTurn)
+    XCTAssertNil(hub.nextTurnModel, "実行中のモデルを選び直すと取り消す")
 
     hub.submitHuman(try Self.askUserLine())
     pumpMain(
@@ -97,7 +101,8 @@ extension HarnessParentHandoffEngineTests {
       .rejected(HarnessParentHandoffBlocker.activeChildrenOrWaits.message))
     hub.interrupt()
     pumpMain(
-      until: { hub.parentHandoffBlocker == nil }, timeout: Support.timeout, "中断後に休止した子だけが残る")
+      until: { hub.parentHandoffBlocker == nil && !hub.isRootTurnActive },
+      timeout: Support.timeout, "中断後に休止した子だけが残る")
 
     XCTAssertEqual(try handoff(hub, to: .codex), .switched(kind: .codex, model: "fake-small"))
     let handoffEntry = try XCTUnwrap(

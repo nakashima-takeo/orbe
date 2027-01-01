@@ -139,6 +139,7 @@ enum HarnessModelSwitchOrigin: Equatable, Sendable {
 
 enum HarnessSetModelResult: Equatable, Sendable {
   case switched(String)
+  case appliesNextTurn
   case rejected(String)
 }
 
@@ -148,7 +149,6 @@ enum HarnessModelSwitchBlocker: Equatable, Sendable {
   case effortChanging
   case approvalPolicySwitching
   case notReady
-  case turnActive
 }
 
 enum HarnessSetApprovalPolicyResult: Equatable, Sendable {

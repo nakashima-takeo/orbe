@@ -13,6 +13,7 @@ extension HarnessConversationDatabase {
     let closure: HarnessConversationClosure?
     let approvalPolicy: HarnessApprovalPolicy
     let origin: HarnessConversationOrigin
+    let nextTurnModel: HarnessNextTurnModel?
   }
 
   private struct SessionMetadata {
@@ -163,36 +164,17 @@ extension HarnessConversationDatabase {
       closure: header.closure,
       approvalPolicy: header.approvalPolicy,
       origin: header.origin,
+      nextTurnModel: header.nextTurnModel,
       sessions: savedSessions
     )
-  }
-
-  func loadInputHistory(cwd: String, limit: Int? = nil) throws -> [HarnessInputHistoryItem] {
-    let sql: String
-    var values: [SQLiteValue] = [.text(cwd)]
-    if let limit {
-      sql =
-        "SELECT id, cwd, text, created_at FROM input_history "
-        + "WHERE cwd = ? ORDER BY id DESC LIMIT ?"
-      values.append(.integer(Int64(max(0, limit))))
-    } else {
-      sql = "SELECT id, cwd, text, created_at FROM input_history WHERE cwd = ? ORDER BY id DESC"
-    }
-    return try db.select(sql, values) { statement in
-      HarnessInputHistoryItem(
-        id: statement.int64(at: 0),
-        cwd: statement.text(at: 1) ?? cwd,
-        text: statement.text(at: 2) ?? "",
-        createdAt: statement.date(at: 3)
-      )
-    }
   }
 
   private func readConversationHeader(id: String) throws -> ConversationHeader? {
     let rows = try db.select(
       """
       SELECT id, cwd, workspace_id, workspace_root_path, title, created_at, updated_at,
-             closed_at, close_origin, closed_title, approval_policy, origin
+             closed_at, close_origin, closed_title, approval_policy, origin,
+             next_turn_kind, next_turn_model, next_turn_effort
       FROM conversations WHERE id = ?
       """,
       [.text(id)]
@@ -227,7 +209,10 @@ extension HarnessConversationDatabase {
         updatedAt: Date(millisSince1970: updatedAt),
         closure: closure,
         approvalPolicy: approvalPolicy,
-        origin: origin
+        origin: origin,
+        nextTurnModel: try Self.decodeNextTurnModel(
+          kindRaw: statement.text(at: 12), model: statement.text(at: 13),
+          effort: statement.text(at: 14))
       )
     }
     return rows.first
@@ -316,6 +301,24 @@ extension HarnessConversationDatabase {
       result[sessionId, default: []].append(entry)
     }
     return result
+  }
+
+  static func decodeNextTurnModel(
+    kindRaw: String?, model: String?, effort: String?
+  ) throws -> HarnessNextTurnModel? {
+    guard let kindRaw else {
+      guard model == nil, effort == nil else {
+        throw Self.corrupt("conversation has next_turn_model or next_turn_effort without a kind")
+      }
+      return nil
+    }
+    guard let kind = HarnessAgentKind(rawValue: kindRaw) else {
+      throw Self.corrupt("conversation has invalid next_turn_kind")
+    }
+    return HarnessNextTurnModel(
+      selection: .init(
+        kind: kind, model: model.map(HarnessHandoffModelSelection.explicit) ?? .cliDefault),
+      effort: effort)
   }
 
   static func decodeClosure(

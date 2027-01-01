@@ -15,6 +15,14 @@ extension HarnessHub {
   func switchSession(
     _ session: HarnessSession, to target: AutoSwitchTarget
   ) async -> HarnessAutoSwitchResult {
+    let result = await performVerifiedSwitch(session, to: target)
+    if result == .switched, session.isRoot { releaseNextTurnModelIfRunning() }
+    return result
+  }
+
+  private func performVerifiedSwitch(
+    _ session: HarnessSession, to target: AutoSwitchTarget
+  ) async -> HarnessAutoSwitchResult {
     guard let verifier = target.quotaVerifier else {
       return await performSessionSwitch(session, to: target)
     }
@@ -56,6 +64,7 @@ extension HarnessHub {
       case .switched: return .switched
       case .notSelected: return .notSelected
       case .aborted: return .aborted
+      case .cancelled: return .failed(Self.handoffCancelledMessage(session))
       case .rejected(let reason): return .failed(reason)
       }
     }

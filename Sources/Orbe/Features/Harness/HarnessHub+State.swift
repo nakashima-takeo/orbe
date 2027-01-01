@@ -69,12 +69,13 @@ extension HarnessHub {
     }
     if isApprovalPolicySwitching { return .approvalPolicySwitching }
     if root.process != .ready || root.connection == nil { return .notReady }
-    if root.turn != nil || root.hasPendingTurnContinuation
-      || (root.hasStartingInbox && root.recoveryWait == nil)
-    {
-      return .turnActive
-    }
     return nil
+  }
+
+  var isRootTurnActive: Bool {
+    let root = rootSession
+    return root.turn != nil || root.hasPendingTurnContinuation
+      || (root.hasStartingInbox && root.recoveryWait == nil)
   }
 
   var approvalPolicySwitchBlocker: HarnessApprovalPolicySwitchBlocker? {

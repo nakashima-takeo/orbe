@@ -49,8 +49,9 @@ extension HarnessModelPaletteTarget {
         return HarnessModelTargetState(
           currentKind: root?.kind ?? hub.rootSession.kind,
           currentModel: root?.model ?? hub.modelChoice(forSession: "s1")?.currentValue,
+          nextTurnSelection: hub.nextTurnModel?.selection,
           modelSwitchBlocker: hub.modelSwitchBlocker,
-          parentHandoffBlocker: hub.parentHandoffBlocker
+          cliSelectionBlocker: hub.cliSelectionBlocker
         )
       },
       initialCatalog: initialCatalog,
@@ -75,14 +76,20 @@ extension HarnessModelPaletteTarget {
         guard let hub = boundLiveHub(stream, hub) else {
           return .rejected(HarnessParentHandoffBlocker.closing.message)
         }
-        return switch await hub.restoreDefaultEffort() {
-        case .changed: .kept
-        case .rejected(let reason): .rejected(reason)
-        }
+        return await confirmLiveSelection(hub: hub)
       },
       efforts: stream.efforts,
       policy: stream.fallbackPolicy
     )
+  }
+
+  private static func confirmLiveSelection(hub: HarnessHub) async -> HarnessModelTargetResult {
+    if let next = hub.nextTurnModel { return await applyLiveSelection(next.selection, hub: hub) }
+    guard !hub.isRootTurnActive else { return .kept }
+    return switch await hub.restoreDefaultEffort() {
+    case .changed: .kept
+    case .rejected(let reason): .rejected(reason)
+    }
   }
 
   private static func applyLiveSelection(
@@ -93,6 +100,7 @@ extension HarnessModelPaletteTarget {
     guard selection.kind == rootKind else {
       switch await hub.handoffRoot(to: selection.kind, model: selection.model, origin: .manual) {
       case .switched(let kind, let model): return .switched(kind: kind, model: model)
+      case .appliesNextTurn: return .appliesNextTurn
       case .rejected(let reason): return .rejected(reason)
       }
     }
@@ -101,6 +109,7 @@ extension HarnessModelPaletteTarget {
     }
     switch await hub.setModel(requested, origin: .manual) {
     case .switched(let model): return .switched(kind: rootKind, model: model)
+    case .appliesNextTurn: return .appliesNextTurn
     case .rejected(let reason): return .rejected(reason)
     }
   }
@@ -140,6 +149,14 @@ extension HarnessEffortPaletteTarget {
       readState: { [weak stream, weak hub] in
         guard let hub = boundLiveHub(stream, hub), stream?.hasActiveInquiry != true else {
           return nil
+        }
+        if let next = hub.nextTurnModel {
+          guard let model = next.selection.modelId, let effort = next.effort(from: efforts) else {
+            return nil
+          }
+          return HarnessEffortTargetState(
+            kind: next.selection.kind, model: model, effort: effort, from: efforts,
+            blocker: hub.effortChangeBlocker)
         }
         let root = hub.rootSession
         guard let model = root.currentModel, let effort = root.connection?.reportedConfig().effort

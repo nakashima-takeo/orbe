@@ -77,6 +77,33 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertTrue(try XCTUnwrap(text(model.liveFallbackBanner)).contains("（\(longest)）"))
   }
 
+  func testNextTurnFailureBannerPrecedesRecoveryWaitsAndKeepsTheSelectionWhenDismissed() {
+    let model = bannerModel(sessions: [
+      makeSummary(id: "s1", seq: 1, parentId: nil),
+      waitingSummary("s2", seq: 2, parentId: "s1", inMinutes: 10),
+    ])
+    for (kind, name, failure, expected) in [
+      (
+        HarnessAgentKind.claude, "sonnet",
+        HarnessNextTurnModel.Failure(changesCLI: false, returnsInput: false),
+        "sonnet に切り替えられませんでした。続けるには発言を送信してください。"
+      ),
+      (
+        .codex, "gpt-5.4", .init(changesCLI: true, returnsInput: true),
+        "codex に接続できませんでした。発言は送信していません。"
+      ),
+    ] {
+      model.previewSource?.nextTurnModel = HarnessNextTurnModel(
+        selection: .init(kind: kind, model: .explicit(name)), phase: .failed(failure))
+      model.reloadAll()
+      XCTAssertEqual(text(model.displayedBanner), expected)
+    }
+
+    model.dismissNextTurnFailure()
+    XCTAssertEqual(model.nextTurnModel?.phase, .waiting)
+    XCTAssertEqual(model.displayedBanner?.tone, .warning, "閉じると子の回復待ちが見える")
+  }
+
   func testExhaustedStopBannerYieldsToRecoveryWaits() {
     let detail = HarnessFallbackExhaustedDetail(
       earliestRecoveryAtMs: Self.bannerNow.addingTimeInterval(42 * 60).millisSince1970,

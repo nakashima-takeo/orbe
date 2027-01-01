@@ -27,7 +27,7 @@ final class HarnessEffortScene {
   let modelCatalog: HarnessModelCatalogSnapshot
   var state = HarnessModelTargetState(
     currentKind: .claude, currentModel: "opus", modelSwitchBlocker: nil,
-    parentHandoffBlocker: nil)
+    cliSelectionBlocker: nil)
 
   init(
     isConfigAvailable: Bool = true,
@@ -82,14 +82,15 @@ final class HarnessEffortScene {
 
   func report(
     kind: HarnessAgentKind = .claude, model: String, effort: String?, pending: String? = nil,
-    hasRunningTurn: Bool = false, isModelSwitching: Bool = false
+    hasRunningTurn: Bool = false, isModelSwitching: Bool = false,
+    state: HarnessSessionState? = nil
   ) {
     var source = HarnessStreamModel.PreviewSource(
       screenMode: .stream(banner: nil), cwd: "/Users/demo/github/orbe",
       sessions: [
         HarnessStreamSessionSummary(
           id: "s1", seq: 1, kind: kind, parentId: nil, agent: nil, agentSource: nil, model: model,
-          effort: effort, state: hasRunningTurn ? .working : .idle)
+          effort: effort, state: state ?? (hasRunningTurn ? .working : .idle))
       ],
       entriesBySession: [
         "s1": [

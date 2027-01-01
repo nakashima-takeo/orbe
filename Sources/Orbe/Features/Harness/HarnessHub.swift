@@ -46,6 +46,7 @@ final class HarnessHub: HarnessSessionHost {
   private(set) var adapterConfigurationGenerations: [HarnessAgentKind: UInt64] = [:]
   private(set) var modelChoiceObservationSeqByKind: [HarnessAgentKind: UInt64] = [:]
   var rootExhaustedStopBanner: HarnessFallbackExhaustedDetail?
+  var nextTurnModel: HarnessNextTurnModel?
   var lastRecoveryWaitGeneration: UInt64 = 0
   var suppressingModelOptionsSessionId: String?
   var approvalPolicySwitchWaiters: [CheckedContinuation<Void, Never>] = []
@@ -353,6 +354,7 @@ extension HarnessHub {
       clearClosure: pendingClearClosure,
       approvalPolicy: approvalPolicy,
       origin: origin,
+      nextTurnModel: nextTurnModel,
       sessions: syncItems,
       removedSessionIds: removedSessionIds
     )

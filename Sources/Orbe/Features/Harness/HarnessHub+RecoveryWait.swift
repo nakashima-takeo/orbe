@@ -20,18 +20,25 @@ extension HarnessHub {
     childFailureReason: String = HarnessMessages.fallbackExhaustedStopReason
   ) {
     guard !session.isRoot else {
-      var recovered: [HarnessDelivery] = []
-      withDatabaseBatch {
-        session.appendCommitted(.fallbackExhausted(.init(mode: .stopped, detail: detail)))
-        recovered = session.takeHumanInputsDemotingOthers()
-        setUnreadCompletion(true)
-      }
-      showRootExhaustedStopBanner(detail)
-      if !recovered.isEmpty { notify(.recoveredInput(recovered)) }
-      notify(.sessionsChanged)
+      let entry = HarnessEntry.fallbackExhausted(.init(mode: .stopped, detail: detail))
+      stopRootBeforeTurn(recording: entry) { _ in rootExhaustedStopBanner = detail }
       return
     }
     failChildWithoutTurn(session, reason: childFailureReason, fallbackExhausted: detail)
+  }
+
+  func stopRootBeforeTurn(
+    recording entry: HarnessEntry, settling settle: (_ returnsInput: Bool) -> Void
+  ) {
+    var recovered: [HarnessDelivery] = []
+    withDatabaseBatch {
+      rootSession.appendCommitted(entry)
+      recovered = rootSession.takeHumanInputsDemotingOthers()
+      setUnreadCompletion(true)
+    }
+    settle(!recovered.isEmpty)
+    if !recovered.isEmpty { notify(.recoveredInput(recovered)) }
+    notify(.sessionsChanged)
   }
 
   func enterRecoveryWait(

@@ -127,7 +127,7 @@ extension HarnessHub {
     return .exhausted
   }
 
-  func autoFallbackBeforeTurn(_ session: HarnessSession) async -> HarnessPreTurnFallbackOutcome {
+  func autoFallbackBeforeTurn(_ session: HarnessSession) async -> HarnessPreTurnOutcome {
     guard !closing, !session.stopped, let launch = fallbackLaunchContext() else {
       return .proceed
     }

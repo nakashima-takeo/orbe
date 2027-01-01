@@ -63,7 +63,8 @@ protocol HarnessSessionHost: AnyObject {
   func onSessionContextUsageChanged(_ session: HarnessSession)
   func onSessionUsageSignal(_ signal: HarnessUsageSignal)
   func verifyAgyQuotaExhaustion(forModel modelId: String?) async -> HarnessAgyExhaustionVerification
-  func autoFallbackBeforeTurn(_ session: HarnessSession) async -> HarnessPreTurnFallbackOutcome
+  func applyNextTurnModel(_ session: HarnessSession) async -> HarnessPreTurnOutcome
+  func autoFallbackBeforeTurn(_ session: HarnessSession) async -> HarnessPreTurnOutcome
   func handleTurnQuotaExceeded(
     _ session: HarnessSession, failure: HarnessTurnFailure, budget: ActiveTurnBudget
   ) async -> HarnessTurnQuotaHandling

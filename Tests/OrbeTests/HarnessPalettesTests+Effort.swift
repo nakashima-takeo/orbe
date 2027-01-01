@@ -256,20 +256,20 @@ extension HarnessPalettesTests {
     let scene = try HarnessEffortScene()
     let haiku = "claude-haiku-4-5-20251001"
     scene.state = HarnessModelTargetState(
-      currentKind: .claude, currentModel: haiku, modelSwitchBlocker: .turnActive,
-      parentHandoffBlocker: .turnActive)
+      currentKind: .claude, currentModel: haiku, modelSwitchBlocker: .switching,
+      cliSelectionBlocker: .switching)
     let palette = scene.makePalette()
     XCTAssertNil(palette.selectedId, "今のモデルの effort を変えられなければ、切替不可の間は選択を置かない")
 
     scene.state = HarnessModelTargetState(
       currentKind: .claude, currentModel: haiku, modelSwitchBlocker: nil,
-      parentHandoffBlocker: nil)
+      cliSelectionBlocker: nil)
     palette.sync()
     XCTAssertEqual(palette.selectedId, "claude/option/\(haiku)", "解除で今のモデルへ戻る")
 
     scene.state = HarnessModelTargetState(
       currentKind: .codex, currentModel: "gpt-6.3-astra", modelSwitchBlocker: nil,
-      parentHandoffBlocker: .activeChildrenOrWaits)
+      cliSelectionBlocker: .activeChildrenOrWaits)
     palette.sync()
     palette.query = "u"
     XCTAssertEqual(
@@ -328,8 +328,8 @@ extension HarnessPalettesTests {
         origin: .acp, efforts: ["fable": fetched])
     ])
     scene.state = HarnessModelTargetState(
-      currentKind: .claude, currentModel: "opus", modelSwitchBlocker: .turnActive,
-      parentHandoffBlocker: .turnActive)
+      currentKind: .claude, currentModel: "opus", modelSwitchBlocker: .switching,
+      cliSelectionBlocker: .switching)
     let palette = scene.makePalette()
 
     XCTAssertEqual(selectedLabel(palette), "opus", "切替不可の間も、effort を変えられる現在モデルを選ぶ")

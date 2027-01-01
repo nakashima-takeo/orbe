@@ -24,7 +24,7 @@ extension HarnessModelPopoverQuotaTests {
       spec: .init(language: .ja, width: 220, expectCompact: true, context: "220pt 両窓上限使用率"),
       wide: jaWide)
 
-    scene.parentHandoffBlocker = .pendingInquiries
+    scene.cliSelectionBlocker = .pendingInquiries
     let blockedEnPalette = scene.makePalette(language: .en)
     try verifyHeaderGeometry(
       palette: blockedEnPalette,
@@ -169,7 +169,7 @@ extension HarnessModelPopoverQuotaTests {
       readState: {
         HarnessModelTargetState(
           currentKind: .codex, currentModel: nil, modelSwitchBlocker: nil,
-          parentHandoffBlocker: nil)
+          cliSelectionBlocker: nil)
       },
       initialCatalog: catalog, refreshCatalog: { catalog },
       applySelection: .sync { .switched(kind: $0.kind, model: nil) },

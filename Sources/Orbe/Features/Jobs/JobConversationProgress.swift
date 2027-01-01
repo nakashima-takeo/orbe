@@ -38,6 +38,7 @@ enum JobConversationProgress: Equatable {
           exhausted.map { JobConversations.reason($0, isPinned: isPinned) } ?? reason)
       case .fallbackExhausted(let entry) where entry.mode == .stopped:
         return .failed(JobConversations.reason(entry.detail, isPinned: isPinned))
+      case .model(let entry) where entry.result == .failed: return .interrupted
       case .outcome(.cancelled), .cancelled, .fallbackExhausted: return .interrupted
       default: continue
       }

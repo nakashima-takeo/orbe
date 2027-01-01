@@ -20,7 +20,31 @@ extension HarnessStreamModel {
 
   var displayedBanner: HarnessStreamBanner? {
     guard case .stream(let connectionBanner) = screenMode else { return screenMode.banner }
-    return connectionBanner ?? liveFallbackBanner ?? transientHandoffBanner
+    return connectionBanner ?? nextTurnFailureBanner ?? liveFallbackBanner ?? transientHandoffBanner
+  }
+
+  func dismissNextTurnFailure() {
+    guard nextTurnFailureBanner != nil else { return }
+    let before = captureRuntimeSyncBefore()
+    nextTurnModel?.phase = .waiting
+    liveHub?.dismissNextTurnFailure()
+    finishRuntimeSync(from: before)
+  }
+
+  private var nextTurnFailureBanner: HarnessStreamBanner? {
+    guard let nextTurnModel, case .failed(let failure) = nextTurnModel.phase else { return nil }
+    let selection = nextTurnModel.selection
+    let model = selection.modelId.map { HarnessTextSanitizer.sanitizeTitle($0) }
+    let message: HarnessDisplayText =
+      failure.changesCLI
+      ? .formatString(.harnessBannerNextTurnConnectFailed, selection.kind.rawValue)
+      : .formatString(.harnessBannerNextTurnSwitchFailed, model ?? selection.kind.rawValue)
+    let guidance: HarnessDisplayText = .key(
+      failure.returnsInput
+        ? .harnessBannerNextTurnInputReturned : .harnessBannerNextTurnContinue)
+    return HarnessStreamBanner(
+      tone: .danger, isConnecting: false, message: .joined(separator: "", [message, guidance]),
+      primaryAction: nil, secondaryActions: [], dismissAction: .dismissNextTurnFailure)
   }
 
   func dismissExhaustedStopBanner() {

@@ -7,8 +7,13 @@ extension HarnessStreamModel {
     return root?.rewound(to: rewindSettings)
   }
 
+  var displayedNextTurnModel: HarnessNextTurnModel? {
+    rewindSettings == nil ? nextTurnModel : nil
+  }
+
   var displayedEffort: HarnessEffortDisplay? {
     if let rewindSettings { return rewindSettings.effort.map { .value($0.value) } }
+    if let nextTurnModel { return efforts.flatMap { nextTurnModel.effort(from: $0) } }
     guard let draftPresentation else { return conversationEffort }
     return efforts.flatMap { draftPresentation.effort(from: $0) }
   }

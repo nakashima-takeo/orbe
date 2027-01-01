@@ -14,7 +14,7 @@ struct HarnessEffortRule: Equatable, Sendable {
   enum Scene: Equatable, Sendable {
     case newSession(HarnessEffortChoice?)
     case reconnect(model: String?, effort: String?)
-    case modelSwitch(effort: String?)
+    case modelSwitch(HarnessEffortChoice?, currentEffort: String?)
   }
 
   let scene: Scene
@@ -23,24 +23,30 @@ struct HarnessEffortRule: Equatable, Sendable {
   var currentEffort: String? {
     switch scene {
     case .newSession: nil
-    case .reconnect(_, let effort), .modelSwitch(let effort): effort
+    case .reconnect(_, let effort), .modelSwitch(_, let effort): effort
     }
   }
 
   var requiredChoice: HarnessEffortChoice? {
-    guard case .newSession(let choice?) = scene, choice.isRequired else { return nil }
+    guard let choice = specifiedChoice, choice.isRequired else { return nil }
     return choice
   }
 
-  func decision(kind: HarnessAgentKind, model: String?) -> HarnessEffortDecision {
+  private var specifiedChoice: HarnessEffortChoice? {
     switch scene {
-    case .newSession(let choice?) where choice.kind == kind && choice.model == model:
-      return choice.isRequired ? .sendRequired(choice) : .send(choice.effort)
-    case .reconnect(let savedModel, let effort) where savedModel == model:
-      return effort.map(HarnessEffortDecision.send) ?? .keep
-    case .newSession, .reconnect, .modelSwitch:
-      if let model, let effort = policy.defaults[kind]?[model] { return .send(effort) }
-      return currentEffort == nil ? .keep : .sendCLISetting
+    case .newSession(let choice), .modelSwitch(let choice, _): choice
+    case .reconnect: nil
     }
+  }
+
+  func decision(kind: HarnessAgentKind, model: String?) -> HarnessEffortDecision {
+    if let choice = specifiedChoice, choice.kind == kind, choice.model == model {
+      return choice.isRequired ? .sendRequired(choice) : .send(choice.effort)
+    }
+    if case .reconnect(let savedModel, let effort) = scene, savedModel == model {
+      return effort.map(HarnessEffortDecision.send) ?? .keep
+    }
+    if let model, let effort = policy.defaults[kind]?[model] { return .send(effort) }
+    return currentEffort == nil ? .keep : .sendCLISetting
   }
 }

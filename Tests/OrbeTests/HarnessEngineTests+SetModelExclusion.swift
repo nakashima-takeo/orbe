@@ -7,26 +7,37 @@ import XCTest
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
-  func testSetModelExcludesConcurrentAndActiveTurnAndHoldsInboxUntilDone() throws {
-    let fakeHub = try Support.awaitMain {
+  func testModelSelectedBeforeOrDuringATurnAppliesFromTheNextTurn() throws {
+    let hub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions(kind: .claude))
     }
-    defer { Support.shutdown(fakeHub) }
-    let (queuedReject, deliveredBeforeTurn) = try Support.awaitMain {
-      fakeHub.submitHuman("!permission gate-model")
-      let result = await fakeHub.setModel("fake-large", origin: .manual)
-      return (result, Support.deliveredItems(in: fakeHub, sessionId: "s1"))
+    defer { Support.shutdown(hub) }
+    let (queued, deliveredBeforeTurn) = try Support.awaitMain {
+      hub.submitHuman("!permission gate-model")
+      let result = await hub.setModel("fake-large", origin: .manual)
+      return (result, Support.deliveredItems(in: hub, sessionId: "s1"))
     }
-    XCTAssertTrue(deliveredBeforeTurn.isEmpty, "ターン開始前の開始待ち受信箱あり状態で拒否される")
-    guard case .rejected = queuedReject else { return XCTFail("開始待ち中は拒否: \(queuedReject)") }
-    let gate = try Support.waitForPermission(in: fakeHub, title: "gate-model", sessionId: "s1")
-    let activeReject = try Support.awaitMain {
-      await fakeHub.setModel("fake-large", origin: .manual)
-    }
-    guard case .rejected = activeReject else { return XCTFail("ターン進行中は拒否: \(activeReject)") }
-    try fakeHub.answer(inquiryId: gate.id, with: .permission(optionId: "allow"))
-    Support.waitForOutcomes(in: fakeHub, atLeast: 1)
+    XCTAssertEqual(queued, .appliesNextTurn)
+    XCTAssertTrue(deliveredBeforeTurn.isEmpty, "前提: 発言はまだ開始待ち")
 
+    let gate = try Support.waitForPermission(in: hub, title: "gate-model", sessionId: "s1")
+    XCTAssertEqual(hub.rootSession.currentModel, "fake-large", "開始待ちの発言は、選んだモデルで始まる")
+    XCTAssertNil(hub.nextTurnModel)
+
+    let active = try Support.awaitMain { await hub.setModel("fake-small", origin: .manual) }
+    XCTAssertEqual(active, .appliesNextTurn)
+    XCTAssertEqual(hub.rootSession.currentModel, "fake-large", "進行中のターンのモデルは変わらない")
+    try hub.answer(inquiryId: gate.id, with: .permission(optionId: "allow"))
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+    XCTAssertEqual(hub.rootSession.currentModel, "fake-large", "次の発言が来るまで切り替えない")
+
+    hub.submitHuman("!say 次のターン")
+    Support.waitForOutcomes(in: hub, atLeast: 2)
+    XCTAssertEqual(hub.rootSession.currentModel, "fake-small")
+    XCTAssertNil(hub.nextTurnModel)
+  }
+
+  func testSetModelRejectsConcurrentSwitchAndHoldsInboxUntilDone() throws {
     let reqFlag = TestScratch.caseDir.appendingPathComponent("sm-req.flag").path
     let replyFlag = TestScratch.caseDir.appendingPathComponent("sm-reply.flag").path
     let promptLog = TestScratch.caseDir.appendingPathComponent("sm-prompts.log").path

@@ -46,12 +46,12 @@ extension HarnessPalettesTests {
   func testModelPaletteBlockedOpenUnlockAndDetachedResultRoute() {
     let stub = HarnessModelTargetStub(
       state: DesignSceneFixtures.harnessModelTargetState(
-        modelSwitchBlocker: .turnActive, parentHandoffBlocker: .turnActive))
+        modelSwitchBlocker: .switching, cliSelectionBlocker: .switching))
     let palette = stub.makePalette()
     XCTAssertNil(palette.selectedId, "切替不可の間は、effort を変えられない現在モデルに選択を置かない")
     XCTAssertEqual(
       palette.statusBand,
-      .blocked(LocalizationStore(language: .ja).string(.harnessModelBlockerTurnActive)))
+      .blocked(LocalizationStore(language: .ja).string(.harnessModelBlockerSwitching)))
     stub.state = DesignSceneFixtures.harnessModelTargetState()
     palette.sync()
     XCTAssertEqual(palette.selectedId, "claude/option/claude-opus-4-7", "解除で現在モデルへ戻る")
@@ -78,10 +78,10 @@ extension HarnessPalettesTests {
     var captions: Set<String> = []
     for blocker in [
       HarnessModelSwitchBlocker.closing, .switching, .effortChanging, .approvalPolicySwitching,
-      .notReady, .turnActive,
+      .notReady,
     ] {
       stub.state = DesignSceneFixtures.harnessModelTargetState(
-        modelSwitchBlocker: blocker, parentHandoffBlocker: .init(blocker))
+        modelSwitchBlocker: blocker, cliSelectionBlocker: .init(blocker))
       palette.sync()
       guard case .blocked(let caption) = palette.statusBand else {
         return XCTFail("blocker \(blocker) の理由を状態帯へ出す")
@@ -95,13 +95,13 @@ extension HarnessPalettesTests {
         "切替を伴わないモデル候補の取得は見出しに残す")
       XCTAssertTrue(palette.content.sections.allSatisfy { $0.blockReason == nil })
     }
-    XCTAssertEqual(captions.count, 6, "排他ブロックの種別ごとに異なる理由文言を表示する")
+    XCTAssertEqual(captions.count, 5, "排他ブロックの種別ごとに異なる理由文言を表示する")
 
     for (blocker, key) in [
       (HarnessParentHandoffBlocker.pendingInquiries, L10nKey.harnessModelPopoverBlockedInquiries),
       (.activeChildrenOrWaits, .harnessModelPopoverBlockedChildren),
     ] {
-      stub.state = DesignSceneFixtures.harnessModelTargetState(parentHandoffBlocker: blocker)
+      stub.state = DesignSceneFixtures.harnessModelTargetState(cliSelectionBlocker: blocker)
       palette.sync()
       XCTAssertNil(palette.statusBand)
       let sections = Dictionary(
@@ -208,23 +208,14 @@ extension HarnessPalettesTests {
     hub: HarnessHub
   ) throws {
     wc.showHarnessModelPalette(for: tab)
-    let palette = try XCTUnwrap(wc.model.harnessModelPalette)
+    var palette = try XCTUnwrap(wc.model.harnessModelPalette)
     let claudeRows = { palette.content.rows.filter { $0.kind == .claude } }
     XCTAssertEqual(
       claudeRows().map(\.id), ["claude/option/fake-small", "claude/option/fake-large"])
     XCTAssertNil(palette.statusBand)
     XCTAssertTrue(claudeRows().allSatisfy(\.isEnabled))
 
-    hub.submitHuman("!hang")
-    pumpMain(
-      until: { palette.statusBand != nil && claudeRows().allSatisfy { !$0.isEnabled } },
-      timeout: Support.timeout, "開いているモデルポップオーバーが turnActive へライブ同期される")
-
-    _ = hub.interrupt()
-    pumpMain(
-      until: { palette.statusBand == nil && claudeRows().allSatisfy(\.isEnabled) },
-      timeout: Support.timeout, "ターン完了後にモデルポップオーバーが再び選べる")
-
+    palette = try verifyModelSelectionDuringATurn(wc: wc, tab: tab, hub: hub, opened: palette)
     palette.tap("claude/option/fake-large")
     pumpMain(
       until: { wc.model.overlay == .none && hub.sessionSnapshot(id: "s1")?.model == "fake-large" },
@@ -264,6 +255,32 @@ extension HarnessPalettesTests {
     pumpMain(until: { hub.inquiries.isEmpty && !hub.hasRunningTurn }, timeout: Support.timeout)
     XCTAssertNotNil(
       liveApprovalTarget.readState(), "対照: 確認待ち解消後は承認ポリシー live target の readState が復帰する")
+  }
+
+  private func verifyModelSelectionDuringATurn(
+    wc: WindowController, tab: WorkspaceTab, hub: HarnessHub, opened: HarnessModelPaletteModel
+  ) throws -> HarnessModelPaletteModel {
+    var palette = opened
+    hub.submitHuman("!hang")
+    pumpMain(until: { hub.isRootTurnActive }, timeout: Support.timeout, "ターンの開始")
+    palette.sync()
+    XCTAssertNil(palette.statusBand)
+    XCTAssertTrue(
+      palette.content.rows.filter { $0.kind == .claude }.allSatisfy(\.isEnabled),
+      "ターン進行中もモデルを選べる")
+    for (model, next) in [("fake-large", "fake-large"), ("fake-small", nil)] {
+      palette.tap("claude/option/\(model)")
+      pumpMain(
+        until: { wc.model.overlay == .none }, timeout: Support.timeout, "確定して閉じる")
+      XCTAssertEqual(hub.nextTurnModel?.selection.modelId, next)
+      XCTAssertEqual(hub.rootSession.currentModel, "fake-small")
+      wc.showHarnessModelPalette(for: tab)
+      palette = try XCTUnwrap(wc.model.harnessModelPalette)
+      XCTAssertEqual(palette.selectedId, "claude/option/\(model)", "選んだモデルにチェックを付けて開く")
+    }
+    _ = hub.interrupt()
+    pumpMain(until: { !hub.isRootTurnActive }, timeout: Support.timeout, "ターンの終了")
+    return palette
   }
 
   private func verifyBannerCannotOpenModelPaletteWhileRewinding(

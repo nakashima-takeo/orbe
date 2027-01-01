@@ -18,6 +18,13 @@ extension HarnessConversationDatabase {
       approval_policy TEXT NOT NULL DEFAULT 'auto'
         CHECK (approval_policy IN ('ask', 'auto', 'never')),
       origin TEXT NOT NULL DEFAULT 'manual' CHECK (origin IN ('manual', 'job')),
+      next_turn_kind TEXT CHECK (next_turn_kind IN ('claude', 'codex', 'agy')),
+      next_turn_model TEXT CHECK (
+        next_turn_model IS NULL OR (next_turn_kind IS NOT NULL AND length(next_turn_model) > 0)
+      ),
+      next_turn_effort TEXT CHECK (
+        next_turn_effort IS NULL OR (next_turn_kind IS NOT NULL AND length(next_turn_effort) > 0)
+      ),
       CHECK (
         (closed_at IS NULL AND close_origin IS NULL AND closed_title IS NULL)
         OR (

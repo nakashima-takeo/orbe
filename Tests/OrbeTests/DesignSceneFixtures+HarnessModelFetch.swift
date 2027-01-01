@@ -37,7 +37,7 @@ final class HarnessModelFetchScene {
   let provider = StubHarnessModelProbeProvider()
   let stream: HarnessStreamModel
   let policySignals = HarnessFallbackPolicySignals()
-  var parentHandoffBlocker: HarnessParentHandoffBlocker?
+  var cliSelectionBlocker: HarnessParentHandoffBlocker?
   private(set) var palette: HarnessModelPaletteModel!
   private var options: [HarnessAgentKind: HarnessModelCatalogResolvedOptions]
 
@@ -125,7 +125,7 @@ final class HarnessModelFetchScene {
     HarnessModelPaletteTarget(
       readState: { [weak self] in
         DesignSceneFixtures.harnessModelTargetState(
-          parentHandoffBlocker: self?.parentHandoffBlocker)
+          cliSelectionBlocker: self?.cliSelectionBlocker)
       },
       initialCatalog: catalog(),
       refreshCatalog: { [weak self] in

@@ -32,7 +32,7 @@ extension HarnessPalettesTests {
     let palette = HarnessModelTargetStub(
       state: HarnessModelTargetState(
         currentKind: .claude, currentModel: "claude-opus-4-7",
-        modelSwitchBlocker: nil, parentHandoffBlocker: nil),
+        modelSwitchBlocker: nil, cliSelectionBlocker: nil),
       catalog: catalog
     ).makePalette()
 
@@ -91,7 +91,7 @@ extension HarnessPalettesTests {
     let offList = HarnessModelTargetStub(
       state: HarnessModelTargetState(
         currentKind: .claude, currentModel: "claude-custom-1",
-        modelSwitchBlocker: nil, parentHandoffBlocker: nil),
+        modelSwitchBlocker: nil, cliSelectionBlocker: nil),
       catalog: draftCatalog)
     offList.isDraft = true
     let offListPalette = offList.makePalette()
@@ -104,7 +104,7 @@ extension HarnessPalettesTests {
     let uncached = HarnessModelTargetStub(
       state: HarnessModelTargetState(
         currentKind: .agy, currentModel: "agy-preview-1",
-        modelSwitchBlocker: nil, parentHandoffBlocker: nil),
+        modelSwitchBlocker: nil, cliSelectionBlocker: nil),
       catalog: draftCatalog)
     uncached.isDraft = true
     let uncachedPalette = uncached.makePalette()

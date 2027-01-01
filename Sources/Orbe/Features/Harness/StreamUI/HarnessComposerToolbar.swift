@@ -63,8 +63,15 @@ struct HarnessComposerToolbar: View {
       }
       return .pair(.modelPair(kind: kind, model: draft.activeModel, unsetLabel: unset))
     }
+    if let next = stream.displayedNextTurnModel?.selection {
+      return .pair(.modelPair(kind: next.kind, model: next.modelId, unsetLabel: unset))
+    }
     guard let root = stream.rootSummary else { return .text("—") }
     return .pair(.modelPair(kind: root.kind, model: root.model, unsetLabel: unset))
+  }
+
+  private var showsModelSwitching: Bool {
+    stream.displayedNextTurnModel.map { $0.phase == .applying } ?? stream.isModelSwitching
   }
 
   private var modelButton: some View {
@@ -85,7 +92,13 @@ struct HarnessComposerToolbar: View {
             .lineLimit(1)
             .truncationMode(.tail)
         }
-        if stream.isModelSwitching {
+        if stream.displayedNextTurnModel != nil, !showsModelSwitching {
+          Text(verbatim: "· " + localization.string(.harnessStatusNextTurnMark))
+            .font(Font.theme.harnessToolbarMono)
+            .lineLimit(1)
+            .fixedSize()
+        }
+        if showsModelSwitching {
           StatusGlyphView(kind: .working, size: Theme.Layout.harnessComposerToolbarGlyphSize)
             .fixedSize()
           Text(localization.string(.harnessStatusModelSwitching))

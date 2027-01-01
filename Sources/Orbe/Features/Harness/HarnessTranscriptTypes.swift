@@ -143,6 +143,7 @@ enum HarnessGroupWaitingFor: Equatable, Sendable {
 enum HarnessModelEventResult: String, Codable, Equatable, Sendable {
   case switched
   case rejected
+  case failed
   case listed
   case fallback
 }
@@ -300,7 +301,7 @@ enum HarnessEntry: Equatable, Sendable {
       switch entry.result {
       case .switched, .fallback:
         true
-      case .listed, .rejected:
+      case .listed, .rejected, .failed:
         false
       }
     case .skillAccepted, .agentStarted, .agentResumed, .askParentAccepted, .askUserAccepted,

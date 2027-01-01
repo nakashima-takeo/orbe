@@ -11,7 +11,6 @@ enum HarnessParentHandoffBlocker: Equatable, Sendable {
   case effortChanging
   case approvalPolicySwitching
   case notReady
-  case turnActive
   case pendingInquiries
   case activeChildrenOrWaits
 
@@ -22,7 +21,6 @@ enum HarnessParentHandoffBlocker: Equatable, Sendable {
     case .effortChanging: self = .effortChanging
     case .approvalPolicySwitching: self = .approvalPolicySwitching
     case .notReady: self = .notReady
-    case .turnActive: self = .turnActive
     }
   }
 
@@ -33,7 +31,6 @@ enum HarnessParentHandoffBlocker: Equatable, Sendable {
     case .effortChanging: "effort の変更を実行中のため親 CLI を切り替えられません。"
     case .approvalPolicySwitching: "承認ポリシーの切替を実行中のため親 CLI を切り替えられません。"
     case .notReady: "親セッションが接続完了状態ではないため親 CLI を切り替えられません。"
-    case .turnActive: "親セッションのターン進行中または開始待ち中は親 CLI を切り替えられません。"
     case .pendingInquiries: "未回答の問い合わせがあるため親 CLI を切り替えられません。"
     case .activeChildrenOrWaits: "稼働中・待ち中の子セッションまたは未配信の報告があるため親 CLI を切り替えられません。"
     }
@@ -42,6 +39,7 @@ enum HarnessParentHandoffBlocker: Equatable, Sendable {
 
 enum HarnessParentHandoffResult: Equatable, Sendable {
   case switched(kind: HarnessAgentKind, model: String?)
+  case appliesNextTurn
   case rejected(String)
 }
 

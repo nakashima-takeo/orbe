@@ -5,6 +5,7 @@ struct HarnessModelSwitchCommand {
   let connection: HarnessACPConnection
   let choice: HarnessModelChoice
   let model: String
+  var effort: HarnessEffortChoice?
   let trigger: HarnessHandoffTrigger?
 
   func accepts(_ actual: String) -> Bool { trigger == nil || actual == model }
@@ -36,12 +37,6 @@ extension HarnessHub {
       return rejectModel(
         requested: value, reason: "親セッションが接続完了状態ではないためモデルを切り替えられません。")
     }
-    guard root.turn == nil, !root.hasPendingTurnContinuation,
-      !root.hasStartingInbox || root.recoveryWait != nil
-    else {
-      return rejectModel(
-        requested: value, reason: "親セッションのターン進行中または開始待ち中はモデルを切り替えられません。")
-    }
     guard let choice = root.currentModelChoice,
       choice.options.contains(where: { $0.value == value })
     else {
@@ -50,11 +45,18 @@ extension HarnessHub {
           value, limit: HarnessTextSanitizer.defaultTitleLimit) ?? "（空）"
       return rejectModel(requested: value, reason: "モデル「\(safeValue)」は現在の選択肢に存在しません。")
     }
+    guard !defersModelSelection else {
+      selectNextTurnModel(.init(kind: root.kind, model: .explicit(value)))
+      return .appliesNextTurn
+    }
 
     pauseRecoveryWaitForManualSwitch(root)
     let command = HarnessModelSwitchCommand(
       session: root, connection: conn, choice: choice, model: value, trigger: nil)
-    let outcome = await switchModel(command) { settleRecoveryWaitAfterManualSwitch(root) }
+    let outcome = await switchModel(command) {
+      nextTurnModel = nil
+      settleRecoveryWaitAfterManualSwitch(root)
+    }
     switch outcome {
     case .applied(let actual):
       if origin == .manual { onManualModelSelection?(root.kind, actual) }
@@ -88,7 +90,10 @@ extension HarnessHub {
     let choiceBeforeSwitch = conn.modelChoice()
     let outcome = await changeConfig(.model, of: session, on: conn) {
       let actual = try await conn.setModel(command.model)
-      return (model: actual, desiredEffort: try await session.applyEffortAfterModel(on: conn))
+      return (
+        model: actual,
+        desiredEffort: try await session.applyEffortAfterModel(command.effort, on: conn)
+      )
     }
     switch outcome {
     case .applied(let applied):

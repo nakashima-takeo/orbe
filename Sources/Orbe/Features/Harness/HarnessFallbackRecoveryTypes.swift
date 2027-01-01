@@ -240,7 +240,7 @@ enum HarnessTurnQuotaHandling {
   case notApplicable
 }
 
-enum HarnessPreTurnFallbackOutcome {
+enum HarnessPreTurnOutcome {
   case proceed
   case handled
 }

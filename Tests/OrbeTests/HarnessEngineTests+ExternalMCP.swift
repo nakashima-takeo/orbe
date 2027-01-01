@@ -42,7 +42,7 @@ extension HarnessEngineTests {
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)
     XCTAssertEqual(Self.connectedEntries(hub, "s2").first?.excludedMCPServers, bothExcluded)
     pumpMain(
-      until: { hub.parentHandoffBlocker == nil }, timeout: Support.timeout,
+      until: { hub.parentHandoffBlocker == nil && !hub.isRootTurnActive }, timeout: Support.timeout,
       "子の CLI の回収が終わり、親を切り替えられる")
 
     let result = try Support.awaitMain {
@@ -174,7 +174,7 @@ extension HarnessEngineTests {
     let child = lastMessage(in: hub, sessionId: "s2")
     XCTAssertTrue(child.hasPrefix("スキル: beta:run\n"), "新しい接続の名前では、注記が要らない: \(child)")
     pumpMain(
-      until: { hub.parentHandoffBlocker == nil }, timeout: Support.timeout,
+      until: { hub.parentHandoffBlocker == nil && !hub.isRootTurnActive }, timeout: Support.timeout,
       "子の CLI の回収が終わり、親を切り替えられる")
 
     let outcomes = Support.outcomeCount(in: hub, sessionId: "s1")

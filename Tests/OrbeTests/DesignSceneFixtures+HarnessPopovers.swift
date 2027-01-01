@@ -76,11 +76,11 @@ extension DesignSceneFixtures {
 
   nonisolated static func harnessModelTargetState(
     modelSwitchBlocker: HarnessModelSwitchBlocker? = nil,
-    parentHandoffBlocker: HarnessParentHandoffBlocker? = nil
+    cliSelectionBlocker: HarnessParentHandoffBlocker? = nil
   ) -> HarnessModelTargetState {
     HarnessModelTargetState(
       currentKind: .claude, currentModel: "claude-opus-4-7",
-      modelSwitchBlocker: modelSwitchBlocker, parentHandoffBlocker: parentHandoffBlocker)
+      modelSwitchBlocker: modelSwitchBlocker, cliSelectionBlocker: cliSelectionBlocker)
   }
 
   static func harnessModelPopoverModel(
@@ -124,7 +124,7 @@ extension DesignSceneFixtures {
         let presentation = stream?.draftPresentation
         return HarnessModelTargetState(
           currentKind: presentation?.kind, currentModel: presentation?.model,
-          modelSwitchBlocker: nil, parentHandoffBlocker: nil)
+          modelSwitchBlocker: nil, cliSelectionBlocker: nil)
       },
       initialCatalog: catalog,
       refreshCatalog: { catalog },

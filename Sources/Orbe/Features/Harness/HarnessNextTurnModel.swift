@@ -1,0 +1,44 @@
+struct HarnessModelTargetSelection: Equatable, Sendable {
+  let kind: HarnessAgentKind
+  let model: HarnessHandoffModelSelection
+
+  var modelId: String? {
+    switch model {
+    case .explicit(let id): id
+    case .cliDefault: nil
+    }
+  }
+
+  var initialModelMode: HarnessACPInitialModelMode {
+    switch model {
+    case .explicit: .required
+    case .cliDefault: .fallbackToCurrent
+    }
+  }
+
+  func matches(kind: HarnessAgentKind, model: String?) -> Bool {
+    self.kind == kind && (modelId == nil || modelId == model)
+  }
+}
+
+struct HarnessNextTurnModel: Equatable, Sendable {
+  enum Phase: Equatable, Sendable {
+    case waiting
+    case applying
+    case failed(Failure)
+  }
+
+  struct Failure: Equatable, Sendable {
+    let changesCLI: Bool
+    let returnsInput: Bool
+  }
+
+  let selection: HarnessModelTargetSelection
+  var effort: String?
+  var phase = Phase.waiting
+
+  var effortChoice: HarnessEffortChoice? {
+    guard let model = selection.modelId, let effort else { return nil }
+    return HarnessEffortChoice(kind: selection.kind, model: model, effort: effort)
+  }
+}

@@ -177,6 +177,10 @@ extension HarnessStreamEntryMapper {
       dot = .failure
       main = safeRequested ?? ""
       note = .key(.harnessLogNoteModelRejected)
+    case .failed:
+      dot = .failure
+      main = safeRequested ?? ""
+      note = .key(.harnessLogNoteFailed)
     case .listed:
       dot = .chevron
       main = safeCurrent ?? ""

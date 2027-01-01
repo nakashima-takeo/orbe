@@ -41,6 +41,7 @@ final class HarnessStreamModel {
   var hasRunningTurn = false
   var queuesHumanInput = false
   var isModelSwitching = false
+  var nextTurnModel: HarnessNextTurnModel?
   var conversationEffort: HarnessEffortDisplay?
   var approvalPolicy: HarnessApprovalPolicy = .auto
   var isApprovalPolicySwitching = false

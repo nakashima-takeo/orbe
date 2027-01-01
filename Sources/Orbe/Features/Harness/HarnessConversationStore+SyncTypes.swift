@@ -58,6 +58,7 @@ extension HarnessConversationStore {
     let clearClosure: Bool
     var approvalPolicy: HarnessApprovalPolicy = .auto
     var origin: HarnessConversationOrigin = .manual
+    var nextTurnModel: HarnessNextTurnModel?
     let sessions: [SessionSyncItem]
     var removedSessionIds: Set<String> = []
   }

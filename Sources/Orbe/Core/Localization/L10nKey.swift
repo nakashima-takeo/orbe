@@ -1596,6 +1596,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessBannerSavedFolderMissing
   case harnessBannerResumeFailed
   case harnessBannerFatal
+  case harnessBannerNextTurnConnectFailed
+  case harnessBannerNextTurnSwitchFailed
+  case harnessBannerNextTurnInputReturned
+  case harnessBannerNextTurnContinue
   case harnessBannerFreshConnectFailed
   case harnessBannerFreshFolderMissing
   case harnessBannerFallbackExhausted
@@ -1786,6 +1790,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessStatusModelUnset
   case harnessStatusSessionCount
   case harnessStatusNextTurn
+  case harnessStatusNextTurnMark
   case harnessStatusEffortUnset
   case harnessStatusApprovalNextTurnHelp
   case harnessModelPaletteEmpty
@@ -1796,7 +1801,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessModelBlockerEffortChanging
   case harnessModelBlockerApprovalSwitching
   case harnessModelBlockerNotReady
-  case harnessModelBlockerTurnActive
   case harnessSessionsPaletteEmpty
   case harnessStashCount
   case harnessStashOpenHelp

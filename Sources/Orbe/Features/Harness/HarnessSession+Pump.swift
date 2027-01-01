@@ -109,6 +109,7 @@ extension HarnessSession {
 
   private func startTurnFromPump(host: HarnessSessionHost) async {
     guard await syncApprovalPolicyBeforeTurnIfNeeded() else { return }
+    if await host.applyNextTurnModel(self) == .handled { return }
     if await host.autoFallbackBeforeTurn(self) == .handled { return }
     await host.sendEffortBeforeTurn(self)
     guard process == .ready, hasStartingInbox, !stopped else { return }

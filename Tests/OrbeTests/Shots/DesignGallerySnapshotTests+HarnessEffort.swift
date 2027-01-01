@@ -9,8 +9,8 @@ extension DesignGallerySnapshotTests {
   func renderHarnessDefaultEffortSnapshots(size: NSSize, dir: URL) throws {
     let blocked = try HarnessEffortScene()
     blocked.state = HarnessModelTargetState(
-      currentKind: .claude, currentModel: "opus", modelSwitchBlocker: .turnActive,
-      parentHandoffBlocker: nil)
+      currentKind: .claude, currentModel: "opus", modelSwitchBlocker: .switching,
+      cliSelectionBlocker: nil)
     try writeModelPopover(
       blocked, blocked.makePalette(), name: "harness_popover_model_effort_blocked",
       size: size, dir: dir)

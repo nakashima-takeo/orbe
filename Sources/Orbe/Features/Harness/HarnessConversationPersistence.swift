@@ -2,7 +2,7 @@ import Foundation
 @preconcurrency import OrbeSessionLog
 
 enum HarnessConversationPersistence {
-  static let version: Int32 = 11
+  static let version: Int32 = 12
   static let migrations: [StateDatabase.Migration] = [
     StateDatabase.Migration(from: 1) { db in
       try db.exec(
@@ -171,6 +171,7 @@ enum HarnessConversationPersistence {
     },
     migrationV10,
     StateDatabase.Migration(from: 10) { _ in },
+    migrationV12,
   ]
 
   struct Retention: Equatable, Sendable {
@@ -340,6 +341,7 @@ struct HarnessSavedConversation: Equatable, Sendable {
   let closure: HarnessConversationClosure?
   let approvalPolicy: HarnessApprovalPolicy
   let origin: HarnessConversationOrigin
+  let nextTurnModel: HarnessNextTurnModel?
   let sessions: [HarnessSavedSession]
 
   init(
@@ -353,6 +355,7 @@ struct HarnessSavedConversation: Equatable, Sendable {
     closure: HarnessConversationClosure?,
     approvalPolicy: HarnessApprovalPolicy = .auto,
     origin: HarnessConversationOrigin = .manual,
+    nextTurnModel: HarnessNextTurnModel? = nil,
     sessions: [HarnessSavedSession]
   ) {
     self.id = id
@@ -365,6 +368,7 @@ struct HarnessSavedConversation: Equatable, Sendable {
     self.closure = closure
     self.approvalPolicy = approvalPolicy
     self.origin = origin
+    self.nextTurnModel = nextTurnModel
     self.sessions = sessions
   }
 }

@@ -23,6 +23,7 @@ struct HarnessStreamBanner: Equatable {
     case dismissTransientError
     case returnToDraft
     case dismissExhaustedStopBanner
+    case dismissNextTurnFailure
   }
 
   let tone: Tone
