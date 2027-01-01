@@ -58,16 +58,6 @@ extension WorktreePaletteFooterTests {
     }
   }
 
-  func testRetryOfAnUnreadableRepositoryKeepsItsKeyInANarrowWindow() throws {
-    for language in Language.allCases {
-      let window = mountFooter(
-        DesignSceneFixtures.worktreePaletteModel(from: .failed(.timedOut)), language: language)
-      defer { window.contentView = nil }
-      window.setContentSize(NSSize(width: 388, height: 40))
-      _ = try button(language == .ja ? "再試行" : "Retry", key: "↵", in: window)
-    }
-  }
-
   func testDeletingFooterFitsNarrowWindowAndShowsBothNotesAtStandardWidth() throws {
     for language in Language.allCases {
       let model = DesignSceneFixtures.worktreeCleanDeletingModel()

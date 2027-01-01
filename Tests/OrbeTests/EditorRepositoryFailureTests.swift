@@ -19,24 +19,38 @@ final class EditorRepositoryFailureTests: OrbeTestCase {
     return window
   }
 
+  private func visibleNodes(in window: NSWindow) throws -> [AXNode] {
+    try accessibilityNodes(in: window, includingSubviews: false)
+  }
+
   private func pressRefresh(of pane: EditorPaneView, in window: NSWindow) throws {
     let title = pane.localization.string(.editorScmRefresh)
     let button = try XCTUnwrap(
-      findButton(titled: title, in: try accessibilityNodes(in: window)), "「\(title)」が無い")
+      findButton(titled: title, in: try visibleNodes(in: window)), "「\(title)」が無い")
     let frame = pane.convert(window.convertFromScreen(button.frame), from: nil)
     try click(pane, at: NSPoint(x: frame.midX, y: frame.midY))
   }
 
-  func testTheChangesScreenShowsTheReasonAndReadsTheRepositoryAgain() throws {
+  private func waitForReason(_ prefix: String, in window: NSWindow) {
+    pumpMain(
+      until: {
+        (try? self.visibleNodes(in: window))?.contains {
+          $0.role == .staticText && $0.stringValue?.hasPrefix(prefix) == true
+        } == true
+      }, "「\(prefix)」で始まる理由が出ない")
+  }
+
+  func testTheChangesScreenShowsTheLatestReasonUntilTheRepositoryIsOpened() throws {
     enableSwiftUIAccessibility()
     let scene = try ScmFixtures.scene(queriesRoot: queriesRoot, in: TestScratch.caseDir)
     defer { scene.cleanup() }
     try scene.git.makeUnreadable()
     let window = host(scene.pane)
-    pumpMain(until: { scene.panel.isUnavailable }, "調べ終わらない")
-    let texts = try accessibilityStaticTexts(in: window)
-    XCTAssertTrue(
-      texts.contains { $0.hasPrefix("fatal: invalid gitfile format: ") }, "\(texts)")
+    waitForReason("fatal: invalid gitfile format: ", in: window)
+
+    try Data("gitdir: \n".utf8).write(to: scene.directory.appendingPathComponent(".git"))
+    try pressRefresh(of: scene.pane, in: window)
+    waitForReason("fatal: no path in gitfile: ", in: window)
 
     try scene.git.makeReadable()
     try pressRefresh(of: scene.pane, in: window)
@@ -50,13 +64,10 @@ final class EditorRepositoryFailureTests: OrbeTestCase {
     let git = FixtureGit(directory: scene.directory)
     try git.makeUnreadable()
     let window = host(scene.pane)
-    pumpMain(until: { scene.panel.pullRequest.answer != .reading }, "調べ終わらない")
-    let texts = try accessibilityStaticTexts(in: window)
-    XCTAssertTrue(
-      texts.contains { $0.hasPrefix("fatal: invalid gitfile format: ") }, "\(texts)")
+    waitForReason("fatal: invalid gitfile format: ", in: window)
 
     try git.makeReadable()
     try pressRefresh(of: scene.pane, in: window)
-    pumpMain(until: { scene.panel.state?.content != nil }, "再読込で PR にならない")
+    pumpMain(until: { scene.panel.state?.content != nil }, "再読込しても PR 画面の中身が出ない")
   }
 }

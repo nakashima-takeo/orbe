@@ -68,7 +68,8 @@ final class RootFilesTests: OrbeTestCase {
       atPath: inside + "/.git", withIntermediateDirectories: true)
     let files = RootFiles(root: inside)
     pumpMain(until: { files.isResolved }, "管理下かの判定")
-    XCTAssertNil(files.repo, "git の toplevel は repo 自身で、根と一致しない")
+    XCTAssertEqual(
+      files.opening?.isOutside, true, "git の toplevel は repo 自身で、根と一致しない")
     XCTAssertNil(files.status)
   }
 
@@ -84,7 +85,7 @@ final class RootFilesTests: OrbeTestCase {
     let recorder = Recorder()
     files.addObserver(recorder)
     pumpMain(until: { files.isResolved }, "管理下かの判定")
-    XCTAssertNil(files.repo)
+    XCTAssertEqual(files.opening?.isOutside, true)
     XCTAssertNil(files.status)
     XCTAssertEqual(recorder.resolutions, 1)
   }

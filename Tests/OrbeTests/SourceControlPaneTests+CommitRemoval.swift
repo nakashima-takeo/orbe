@@ -104,7 +104,7 @@ extension SourceControlPaneTests {
     let gitDir = repo.dir.appendingPathComponent(".git")
     try FileManager.default.moveItem(at: gitDir, to: repo.dir.appendingPathComponent(".git-moved"))
     pane.isHidden = false
-    pumpMain(until: { scm.isUnavailable }, "前提: 根が git 管理外と分かる")
+    pumpMain(until: { scm.opening?.isOutside == true }, "前提: 根が git 管理外と分かる")
     XCTAssertNotNil(scm.graph, "前提: 古いグラフが残っている")
 
     scm.onSelectTab(.graph)

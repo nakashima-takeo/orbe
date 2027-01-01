@@ -55,6 +55,33 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     }
   }
 
+  func testAnUnreadableRepositoryShowsTheReasonAndRetriesFromTheButtonInANarrowWindow() throws {
+    enableSwiftUIAccessibility()
+    for language in Language.allCases {
+      let l10n = LocalizationStore(language: language)
+      let model = DesignSceneFixtures.worktreePaletteModel(from: .failed(.timedOut))
+      var retries = 0
+      model.onRetryOpening = { retries += 1 }
+      let card = WorktreePaletteCard(model: model, maxHeight: 580)
+        .frame(width: 388)
+        .environment(\.localization, l10n)
+      let window = host(NSHostingView(rootView: card), size: NSSize(width: 420, height: 580))
+      let texts = try accessibilityStaticTexts(in: window)
+      for text in [l10n.string(.worktreePaletteErrNotGitRepo), GitFailure.timedOut.text(l10n)] {
+        XCTAssertTrue(texts.contains(text), "「\(text)」が無い: \(texts)")
+      }
+
+      let label = l10n.string(.worktreePaletteHintRetry)
+      let buttons = try accessibilityNodes(in: window).filter { $0.role == .button }
+      let names = buttons.map { [$0.label, $0.title].compactMap { $0 }.joined(separator: " ") }
+      let index = try XCTUnwrap(
+        names.firstIndex { $0.contains(label) && $0.contains("↵") }, "\(names)")
+      XCTAssertTrue(buttons[index].performPress())
+      XCTAssertEqual(retries, 1)
+      XCTAssertEqual(model.source, .loading)
+    }
+  }
+
   func testBasePickerFiltersInTheSameFieldAndReturnsWithThePickedBase() {
     let model = DesignSceneFixtures.worktreePaletteNewBranchModel()
     let window = mount(model)
