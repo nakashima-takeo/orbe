@@ -244,8 +244,8 @@ extension GitRepo {
   }
 
   func runWorktreeAdd(
-    path: String, base: String, newBranch: GitNewBranch?, handle: GitRunner.Handle,
-    completion: @escaping (GitFailure?) -> Void
+    path: String, base: String, newBranch: GitNewBranch?, environment: [String: String] = [:],
+    handle: GitRunner.Handle, completion: @escaping (GitFailure?) -> Void
   ) {
     if let newBranch, newBranch.name.utf8.first == UInt8(ascii: "-") {
       return completion(.reason("invalid branch name: \(newBranch.name)"))
@@ -256,7 +256,7 @@ extension GitRepo {
     }
     args += ["--", path, base]
     let wasIntact = GitWorktreeCondition(ofWorktreeAt: path) == .intact
-    runner.run(args, cwd: root, handle: handle) { output in
+    runner.run(args, cwd: root, environment: environment, handle: handle) { output in
       guard !output.isSuccess else {
         completion(nil)
         return

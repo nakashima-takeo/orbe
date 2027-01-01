@@ -200,19 +200,19 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
 
     XCTAssertEqual(
       try add("taken", at: lostPath, in: fixture),
-      .failed(.reason("a branch named 'taken' already exists")))
+      .failed(.worktreePathOccupied(path: lostPath, branch: "taken")))
     XCTAssertTrue(
       fixture.git(["worktree", "list", "--porcelain"]).stdoutText.contains(lostPath),
-      "createBranch 失敗で既存の欠損 worktree 管理フォルダを誤削除しない")
+      "作成先の照合の失敗で既存の欠損 worktree 管理フォルダを誤削除しない")
 
     let existingPath = fixture.root + "-same-mark"
     XCTAssertNil(try add("first", at: existingPath, in: fixture))
     XCTAssertEqual(
       try add("second", at: existingPath, in: fixture),
-      .failed(.reason("\(existingPath): File exists")))
+      .failed(.worktreePathOccupied(path: existingPath, branch: "first")))
     XCTAssertEqual(
       GitWorktreeCondition(ofWorktreeAt: existingPath), .intact,
-      "createFolder 失敗で同一マークの既存 worktree を誤削除しない")
+      "作成先の照合の失敗で同一マークの既存 worktree を誤削除しない")
   }
 
   @MainActor
