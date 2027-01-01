@@ -35,6 +35,11 @@ extension AppState {
     openings[target] == nil && sent(for: target) == .loading
   }
 
+  func reason(for target: Opening.Target) -> String? {
+    if let start = target.start { return reason(for: start) }
+    return macs.all.hasRemoved(target.workspace) ? Self.closedText : nil
+  }
+
   func reason(for ref: StartRef) -> String? {
     guard let mac = macs.all[ref.mac], let start = macs.all.start(ref) else { return nil }
     let content = macs.content(of: ref)
@@ -58,9 +63,11 @@ extension AppState {
     if content == .failed {
       lines.append("送信した文を読み取れませんでした。" + (isClosed ? "" : "もう一度入力してください。"))
     }
-    if isClosed { lines.append("ワークスペースが閉じられているため、送信できません。") }
+    if isClosed { lines.append(Self.closedText) }
     return lines.compactMap(\.self).joined(separator: "\n")
   }
+
+  private static let closedText = "ワークスペースが閉じられているため、送信できません。"
 
   func isInProgress(_ operation: Operation) -> Bool {
     isSending(operation) || progress[operation] == .accepted

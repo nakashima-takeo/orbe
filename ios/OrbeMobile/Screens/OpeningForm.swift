@@ -18,15 +18,13 @@ struct OpeningForm: View {
     let operation = AppState.Operation.start(target)
     let worktree = state.worktree(for: target)
     let isReading = state.isReading(target)
-    let isClosed = state.macs.all.workspace(target.workspace) == nil
+    let isClosed = state.macs.all.hasRemoved(target.workspace)
     let option =
       options.first { $0.id == state[opening: target].agent } ?? options.first { $0.isDefault }
       ?? options.first
     VStack(spacing: 0) {
-      if let start = target.start {
-        OutageNote()
-        if let reason = state.reason(for: start) { FailureLine(text: reason).id(reason) }
-      }
+      if target.start != nil { OutageNote() }
+      if let reason = state.reason(for: target) { FailureLine(text: reason).id(reason) }
       if !isClosed {
         VStack(spacing: 0) {
           if case .choice(let place) = worktree {

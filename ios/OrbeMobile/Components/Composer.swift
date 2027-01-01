@@ -9,12 +9,24 @@ struct Composer: View {
   var dismissing: StartRef?
   let send: () async -> Void
 
+  @Environment(\.outage) private var outage
+
   private var isEnabled: Bool { canEdit && canSend && !text.allSatisfy(\.isWhitespace) }
 
   var body: some View {
     VStack(alignment: .trailing, spacing: 6) {
-      MultilineField(placeholder: placeholder, label: placeholder, text: $text)
-        .disabled(!canEdit)
+      if isSending, outage != nil {
+        // 無効にした TextField では、文を選択できない。
+        Text(text)
+          .lineLimit(2...6)
+          .textStyle(16, line: 24)
+          .foregroundStyle(Palette.text)
+          .textSelection(.enabled)
+          .frame(maxWidth: .infinity, minHeight: 48, alignment: .topLeading)
+      } else {
+        MultilineField(placeholder: placeholder, label: placeholder, text: $text)
+          .disabled(!canEdit || isSending)
+      }
       HStack(spacing: 0) {
         if let dismissing {
           DismissButton(title: "削除", start: dismissing, color: Palette.textSecondary)
@@ -23,9 +35,9 @@ struct Composer: View {
         }
         sendButton
       }
+      .disabled(isSending)
     }
     .padding(EdgeInsets(top: 13, leading: 17, bottom: 11, trailing: 11))
-    .disabled(isSending)
     .background {
       RoundedRectangle(cornerRadius: 20, style: .circular)
         .fill(Palette.composer)
