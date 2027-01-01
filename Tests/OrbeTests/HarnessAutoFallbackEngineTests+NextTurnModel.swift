@@ -105,6 +105,31 @@ extension HarnessAutoFallbackEngineTests {
     }
   }
 
+  func testAutomaticHandoffTellsTheNewCLIWhichQuestionTheResentAnswerBelongsTo() throws {
+    let dump = TestScratch.caseDir.appendingPathComponent("codex-session.json").path
+    let (hub, _) = try startHub(
+      chain: [Support.fake(.claude), Support.fake(.codex)],
+      launcher: Support.fakeLauncher(argsByKind: [.codex: ["--dump-session", dump]]))
+    defer { Support.shutdown(hub) }
+    let question: [String: Any] = [
+      "question": "どちらで進めますか", "header": "方式", "multiSelect": false,
+      "options": [["label": "案 A", "description": "既存を拡張する"]],
+    ]
+    hub.submitHuman(try Support.toolLine("AskUserQuestion", ["questions": [question]]))
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+    let pending = try XCTUnwrap(hub.inquiries.first)
+    try hub.answer(
+      inquiryId: pending.id,
+      with: .question(answers: ["案 A\n!prompt-error-on claude/fake-small -32003 {}"]))
+    Support.waitForOutcomes(in: hub, atLeast: 2)
+
+    XCTAssertEqual(Probe.handoffs(hub).map(\.trigger), [.quotaExhausted])
+    let context = try XCTUnwrap(
+      HarnessParentHandoffTestSupport.systemPromptText(HarnessTestSupport.readJSON(atPath: dump)))
+    XCTAssertTrue(
+      context.contains("（回答済み）\n  方式: どちらで進めますか\n  - 案 A: 既存を拡張する"), context)
+  }
+
   func selectNextTurnCodex(in hub: HarnessHub) throws {
     let result = try Support.awaitMain {
       await hub.handoffRoot(to: .codex, model: .explicit("fake-small"), origin: .manual)

@@ -10,6 +10,7 @@ struct SessionHandoffSpec {
   var reasonMeta: HarnessHandoffReasonMeta?
   var contextEntryLimit: Int?
   var inProgressTurnHint = false
+  var redeliveries: [HarnessDelivery] = []
   var recoveryGeneration: UInt64?
   var quotaVerifier: HarnessQuotaVerifier?
 }
@@ -151,6 +152,7 @@ extension HarnessHub {
       of: subtreeHistories(of: session), fromKind: session.kind, fromModel: session.currentModel)
     source.targetEntryLimit = spec.contextEntryLimit
     source.inProgressTurnHint = spec.inProgressTurnHint
+    source.redeliveries = spec.redeliveries
     return HarnessHandoffContext.extract(source)
   }
 

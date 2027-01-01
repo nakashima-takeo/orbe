@@ -19,6 +19,7 @@ struct HarnessHandoffContext {
     let fromModel: String?
     var targetEntryLimit: Int?
     var inProgressTurnHint = false
+    var redeliveries: [HarnessDelivery] = []
   }
 
   let promptBlock: String?
@@ -58,7 +59,7 @@ struct HarnessHandoffContext {
       HandoffParts(
         files: files.selected, totalFiles: files.total,
         runningChildren: runningChildren.map(childEntry), children: childBlocks,
-        totalChildren: children.total, turns: turns),
+        totalChildren: children.total, questions: collectOpenQuestions(source), turns: turns),
       header: HeaderFacts(
         targetId: target.parentId == nil ? nil : target.id, fromKind: source.fromKind,
         fromModel: source.fromModel),

@@ -58,6 +58,7 @@ extension HarnessHub {
           $0.hasProgress ? nil : $0.turnStartCommittedCount
         },
         inProgressTurnHint: target.budget?.hasProgress == true,
+        redeliveries: target.budget?.originalDeliveries ?? [],
         recoveryGeneration: target.recoveryGeneration,
         quotaVerifier: target.quotaVerifier)
       switch await executeSessionHandoff(spec) {

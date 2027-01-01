@@ -13,6 +13,7 @@ struct HarnessSessionHistory: Equatable, Sendable {
   var isReportAwaited = false
   var entries: [HarnessEntry]
   var inbox: [HarnessDelivery] = []
+  var waits: [HarnessWait] = []
 }
 
 extension HarnessSession {
@@ -23,7 +24,7 @@ extension HarnessSession {
       canSpawnChild: canSpawnChildByDepth,
       isResumable: !isInitialConnectFailure && agentSessionId?.isEmpty == false,
       isReportAwaited: parent?.waitsFor(.child(id)) == true && !waitsFor(.parent),
-      entries: transcript.committed, inbox: inbox.map(\.delivery))
+      entries: transcript.committed, inbox: inbox.map(\.delivery), waits: waits)
   }
 }
 

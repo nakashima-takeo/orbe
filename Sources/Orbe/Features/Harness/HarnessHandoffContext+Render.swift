@@ -26,6 +26,7 @@ extension HarnessHandoffContext {
     let runningChildren: [HarnessHandoffChild]
     let children: [ChildBlock]
     let totalChildren: Int
+    let questions: [OpenQuestion]
     let turns: [Turn]
   }
 
@@ -36,7 +37,7 @@ extension HarnessHandoffContext {
   ) -> (block: String?, turnCount: Int) {
     guard
       !parts.files.isEmpty || !parts.runningChildren.isEmpty || !parts.children.isEmpty
-        || !parts.turns.isEmpty
+        || !parts.questions.isEmpty || !parts.turns.isEmpty
     else { return (nil, 0) }
     let model = HarnessTextSanitizer.sanitizeOptionalTitle(facts.fromModel) ?? "未取得"
     var boundary = boundaryGenerator()
@@ -44,6 +45,7 @@ extension HarnessHandoffContext {
       let header =
         trustedHeader(facts, model: model, boundary: boundary)
         + (parts.runningChildren.isEmpty ? "" : "\n" + runningChildrenGuidance)
+        + (parts.questions.isEmpty ? "" : "\n" + openQuestionsGuidance)
       let open = "<<<ORBE_HANDOFF_CONTEXT boundary=\"\(boundary)\">>>"
       let close = "<<<END_ORBE_HANDOFF_CONTEXT boundary=\"\(boundary)\">>>"
       let framing = "\(header)\n\n\(open)\n\n\(close)".utf8.count
@@ -97,12 +99,15 @@ extension HarnessHandoffContext {
     let children = renderChildren(
       parts.children, total: parts.totalChildren, budget: min(maxSectionBytes, remaining()))
     if !children.isEmpty { sections.append(children) }
+    let questions = renderOpenQuestions(
+      parts.questions, budget: min(maxSectionBytes, remaining()))
+    if !questions.isEmpty { sections.append(questions) }
     let turns = renderTurns(parts.turns, budget: remaining())
     if !turns.text.isEmpty { sections.append(turns.text) }
     return (sections.joined(separator: "\n\n"), turns.count)
   }
 
-  private static func renderList(
+  static func renderList(
     heading: String,
     lines: [String],
     total: Int,
