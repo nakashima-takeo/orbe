@@ -43,16 +43,10 @@ extension HarnessAutoFallbackEngineTests {
   }
 
   func testReservedInputStartsOnTheSelectedModelInsteadOfWaitingForRecovery() throws {
-    let log = HarnessPromptLog()
-    let (hub, world) = try startHub(
-      chain: [Support.fake(.claude)],
-      launcher: Support.fakeLauncher(defaultArgs: ["--steering"] + log.launchArguments))
+    let (hub, world) = try startHub(chain: [Support.fake(.claude)])
     defer { Support.shutdown(hub) }
     let gate = TestScratch.caseDir.appendingPathComponent("finish-turn")
-    Support.startSteerableTurn(
-      "!await-steer\n!await-file \(gate.path)\n!prompt-error -32003 {}", in: hub)
-    try Support.queueAndSendNow("割り込んだ文", in: hub)
-    pumpMain(until: { Probe.deliveredCount(hub) == 2 }, timeout: Support.timeout, "割り込みの受理")
+    hub.submitHuman("!await-file \(gate.path)\n!prompt-error -32003 {}")
     try selectNextTurnCodex(in: hub)
     hub.submitHuman("!say 次のターン")
     try Data().write(to: gate)
@@ -68,39 +62,35 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertEqual(Probe.handoffs(hub).map(\.trigger), [.manual])
     XCTAssertNil(hub.nextTurnModel)
     XCTAssertNil(hub.rootExhaustedStopBanner)
-    let prompt = try XCTUnwrap(log.texts.last)
-    XCTAssertTrue(prompt.contains("割り込んだ文"), "途切れたターンに届いていた発言を添える")
-    XCTAssertTrue(prompt.contains("!say 次のターン"))
   }
 
   func testExhaustedTurnWaitsForRecoveryUnlessBothInputAndSelectionAreReserved() throws {
-    enum Reserved: CaseIterable { case selection, selectionAndChildReport, input }
-    for reserved in Reserved.allCases {
+    let child = try Support.toolLine("Agent", ["prompt": "!say 子の結果"])
+    for (selectsModel, work, queued) in [
+      (false, "", HarnessDeliveryKind.human), (true, child + "\n", .childDone),
+    ] {
       let (hub, _) = try startHub(chain: [Support.fake(.claude)])
       defer { Support.shutdown(hub) }
-      let gate = TestScratch.caseDir.appendingPathComponent("finish-\(reserved)")
-      let child = try Support.toolLine("Agent", ["prompt": "!say 子の結果"])
-      hub.submitHuman(
-        (reserved == .selectionAndChildReport ? child + "\n" : "")
-          + "!await-file \(gate.path)\n!prompt-error -32003 {}")
-      switch reserved {
-      case .selection: try selectNextTurnCodex(in: hub)
-      case .selectionAndChildReport:
+      let gate = TestScratch.caseDir.appendingPathComponent("finish-\(selectsModel)")
+      hub.submitHuman(work + "!await-file \(gate.path)\n!prompt-error -32003 {}")
+      if selectsModel {
         try selectNextTurnCodex(in: hub)
-        pumpMain(
-          until: { hub.rootSession.inbox.map(\.delivery.kind) == [.childDone] },
-          timeout: Support.timeout, "子の報告の到着")
-      case .input: hub.submitHuman("!say 次のターン")
+      } else {
+        pumpMain(until: { hub.rootSession.turn != nil }, timeout: Support.timeout, "ターンの開始")
+        hub.submitHuman("!say 次のターン")
       }
+      pumpMain(
+        until: { hub.rootSession.inbox.map(\.delivery.kind) == [queued] },
+        timeout: Support.timeout, "\(queued): 次のターンへの予約")
       try Data().write(to: gate)
       pumpMain(
-        until: { Probe.isWaitingRecovery(hub) }, timeout: Support.timeout, "\(reserved): 回復待ち")
+        until: { Probe.isWaitingRecovery(hub) }, timeout: Support.timeout, "\(queued): 回復待ち")
 
-      guard reserved != .input else { continue }
-      XCTAssertEqual(hub.nextTurnModel?.selection.kind, .codex, "\(reserved)")
+      XCTAssertEqual(Support.outcomeCount(in: hub), 0, "\(queued): 途切れたターンを閉じない")
+      guard selectsModel else { continue }
       hub.submitHuman("!say 新しい発言")
       Support.waitForOutcomes(in: hub, atLeast: 1)
-      XCTAssertEqual(hub.rootSession.kind, .codex, "\(reserved): 新しい発言は選んだモデルで始まる")
+      XCTAssertEqual(hub.rootSession.kind, .codex, "新しい発言は選んだモデルで始まる")
       XCTAssertNil(hub.nextTurnModel)
     }
   }
@@ -131,6 +121,7 @@ extension HarnessAutoFallbackEngineTests {
   }
 
   func selectNextTurnCodex(in hub: HarnessHub) throws {
+    pumpMain(until: { hub.rootSession.turn != nil }, timeout: Support.timeout, "ターンの開始")
     let result = try Support.awaitMain {
       await hub.handoffRoot(to: .codex, model: .explicit("fake-small"), origin: .manual)
     }

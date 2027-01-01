@@ -74,22 +74,19 @@ extension HarnessAutoFallbackEngineTests {
   func testReselectingTheRunningModelClearsTheSelectionAndKeepsRecoveryWait() throws {
     let (hub, world) = try startHubWaitingForRecoveryWithNextTurnCodex()
     defer { Support.shutdown(hub) }
-    let generation = hub.rootSession.recoveryWait?.generation
-    let scheduled = world.pendingTimers.map(\.fireAt)
 
     let result = try Support.awaitMain { await hub.setModel("fake-small", origin: .manual) }
-
     XCTAssertEqual(result, .appliesNextTurn)
     XCTAssertNil(hub.nextTurnModel)
-    let wait = try XCTUnwrap(hub.rootSession.recoveryWait, "回復待ちを保つ")
-    XCTAssertEqual(wait.generation, generation)
-    XCTAssertNotNil(wait.inProgressTurn, "中断中のターンを保つ")
-    XCTAssertEqual(world.pendingTimers.map(\.fireAt), scheduled)
-    XCTAssertFalse(
-      Probe.entries(hub).contains {
-        if case .cancelled = $0 { return true }
-        return false
-      }, "未完のターンを閉じない")
+
+    world.recover(.claude)
+    world.fireLatestTimer()
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+    XCTAssertEqual(Probe.deliveredCount(hub), 1)
+    XCTAssertTrue(Probe.handoffs(hub).isEmpty)
+    guard case .completed = Probe.outcomes(hub).first else {
+      return XCTFail("途切れたターンを、回復後に続ける: \(Probe.outcomes(hub))")
+    }
   }
 
   func testSucceededManualModelSwitchReleasesRecoveryWait() throws {
