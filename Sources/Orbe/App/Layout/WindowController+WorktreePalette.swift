@@ -75,21 +75,18 @@ extension WindowController {
   }
 
   private func openResolvedDirectory(
-    _ dir: String, target: WorktreePaletteTarget,
-    firstInput: WorktreePaletteFirstInput.Subject? = nil, in workspace: Workspace?,
+    _ dir: String, target: WorktreeLaunchTarget,
+    firstInput: WorktreeFirstInput.Subject? = nil, in workspace: Workspace?,
     dismissing palette: WorktreePaletteModel
   ) {
     guard !isTerminatingHarness, isActiveWorktreePalette(palette) else { return }
     dismissPalette()
-    guard let index = workspaces.firstIndex(where: { $0 === workspace }) else { return }
-    switch target {
-    case .agent(let option):
-      session.launchConversation(
-        option, workspaceIndex: index, cwd: dir,
-        firstInput: firstInput.map { WorktreePaletteFirstInput.text(for: $0, l10n: localization) })
-    case .shell:
-      session.openTab(workspaceIndex: index, cwd: dir)
-    }
+    guard
+      session.openWorktree(
+        at: dir, target: target,
+        firstInput: firstInput.map { WorktreeFirstInput.text(for: $0, l10n: localization) },
+        in: workspace) != nil
+    else { return }
     DispatchQueue.main.async { [weak self] in self?.focusSelection() }
   }
 
@@ -186,7 +183,7 @@ extension WindowController {
 }
 
 private struct WorktreePaletteLaunch {
-  let target: WorktreePaletteTarget
-  let firstInput: WorktreePaletteFirstInput.Subject?
+  let target: WorktreeLaunchTarget
+  let firstInput: WorktreeFirstInput.Subject?
   weak var workspace: Workspace?
 }
