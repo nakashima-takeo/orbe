@@ -106,11 +106,10 @@ extension SessionController {
     let inspection = preinspected ?? inspectHarnessWorkspace(workspace, cwd: tab?.cwd)
     let environment = inspection.environment
     draft.fillUnresolvedKind(from: inspection.makeInitialDraft())
-    let manualSelection = draft.selectionIsFixed && overrideDraft == nil
     draft.fixSelection()
     draft.applyImplicitApprovalPolicy(inspection.approvalPolicy)
     let target: HarnessConnectTarget
-    switch inspection.resolveRootLaunch(for: draft, manualSelection: manualSelection) {
+    switch inspection.resolveRootLaunch(for: draft) {
     case .launch(let kind, let model, _, _):
       target = HarnessConnectTarget(kind: kind, model: model)
     case .adapterError(let error):
@@ -144,8 +143,13 @@ extension SessionController {
 
   @MainActor
   func selectDraftModel(kind: HarnessAgentKind, model: String?, for tab: WorkspaceTab?) {
-    guard let body = tab?.harnessBody, body.draftConfig != nil else { return }
-    body.updateFreshDraft({ $0.select(kind: kind, model: model) }, clearFailure: true)
+    guard let tab, let body = tab.harnessBody, body.draftConfig != nil else { return }
+    let workspace = store.workspaceIndex(of: tab).map { workspaces[$0] }
+    let policy = inspectHarnessWorkspace(workspace, cwd: tab.cwd).policy
+    let limit = HarnessFallbackEvaluator.evaluate(kind: kind, model: model, policy: policy)
+      .retryLimit
+    body.updateFreshDraft(
+      { $0.select(kind: kind, model: model, retryLimit: limit) }, clearFailure: true)
     try? harnessConfigStore.recordManualSelection(kind: kind, model: body.draftConfig?.model)
   }
 

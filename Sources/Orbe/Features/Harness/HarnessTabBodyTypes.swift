@@ -52,6 +52,7 @@ struct HarnessDraftConfig: Equatable, Sendable {
   private(set) var kind: HarnessAgentKind?
   private(set) var model: String?
   private(set) var selectionIsFixed: Bool
+  private(set) var retryLimit: HarnessAgyManualRetry.Limit?
   private(set) var effort: HarnessEffortChoice?
   private(set) var approvalPolicy: HarnessApprovalPolicy
   private(set) var approvalPolicyIsExplicit: Bool
@@ -70,7 +71,11 @@ struct HarnessDraftConfig: Equatable, Sendable {
     self.approvalPolicyIsExplicit = approvalPolicyIsExplicit
   }
 
-  mutating func select(kind nextKind: HarnessAgentKind, model nextModel: String?) {
+  mutating func select(
+    kind nextKind: HarnessAgentKind, model nextModel: String?,
+    retryLimit: HarnessAgyManualRetry.Limit? = nil
+  ) {
+    self.retryLimit = retryLimit
     kind = nextKind
     model = Self.normalized(nextModel)
     selectionIsFixed = true
@@ -106,6 +111,7 @@ struct HarnessDraftConfig: Equatable, Sendable {
     kind = initial.kind
     model = initial.model
     selectionIsFixed = initial.selectionIsFixed
+    retryLimit = initial.retryLimit
     return kindChanged
   }
 

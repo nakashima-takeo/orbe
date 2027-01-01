@@ -39,6 +39,10 @@ struct HarnessModelCatalogResolvedOptions: Equatable, Sendable {
     }
   }
 
+  func launchHints(verified: HarnessModelChoice?) -> HarnessQuotaModelHints {
+    quotaHints.overriding(with: verified)
+  }
+
   var modelNames: [String] { options.map(\.value) }
 
   func preservesModels(over origin: HarnessModelCacheOrigin) -> Bool {

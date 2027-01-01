@@ -1,5 +1,28 @@
 import Foundation
 
+struct HarnessInboxItem: Equatable, Sendable {
+  enum SendNow: Equatable, Sendable {
+    case none
+    case steering
+    case afterTurn
+  }
+
+  struct Recovery: Equatable, Sendable {
+    let connectionToken: UInt64
+    let modelRevision: UInt64
+    let continuation: HarnessMessages.AutoFallbackContinuation?
+  }
+
+  let id = UUID()
+  let delivery: HarnessDelivery
+  var startsTurn: Bool
+  var recovery: Recovery?
+  var retryLimit: HarnessAgyManualRetry.Limit?
+  var sendNow = SendNow.none
+
+  var isSendNowTarget: Bool { delivery.kind.isUserInput && sendNow == .none }
+}
+
 extension HarnessSession {
   struct PartitionedInbox {
     let recoveredHumans: [HarnessDelivery]

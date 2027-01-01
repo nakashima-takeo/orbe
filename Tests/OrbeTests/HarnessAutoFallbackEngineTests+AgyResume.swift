@@ -259,6 +259,7 @@ extension HarnessAutoFallbackEngineTests {
     let path = ShellWord.quoted(link.path)
     for custom in [
       #"\#(path) acp --log-file "$PWD/agy.log""#, "PATH=$HOME/bin:$PATH \(path) acp",
+      "PATH=./missing:.:/usr/bin agy acp", "env PATH=.:/usr/bin agy acp",
       #""$PWD/agy" acp"#, #"PROFILE="$PWD" ./agy acp"#,
       #"PROFILE="$PWD" agy acp"#, #"PROFILE="$PWD" PATH=\#(ShellWord.quoted(root.path)) agy acp"#,
       #"env PROFILE="$PWD" agy acp"#, "HOME=./profile \(ShellWord.quoted(link.path)) acp",
@@ -274,7 +275,8 @@ extension HarnessAutoFallbackEngineTests {
     custom: String, link: URL, original: URL, replacement: URL,
     log: HarnessRequestLog
   ) throws {
-    let resolver = HarnessAdapterResolver(adaptersFolder: { nil })
+    let resolver = HarnessAdapterResolver(
+      adaptersFolder: { nil }, baseEnvironment: ["HOME": TestScratch.caseDir.path])
     let path =
       custom.contains(" PATH=") ? "/usr/bin" : "\(link.deletingLastPathComponent().path):/usr/bin"
     for changed in [false, true] {

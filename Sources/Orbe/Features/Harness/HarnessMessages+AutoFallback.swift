@@ -4,6 +4,7 @@ extension HarnessMessages {
   enum AutoFallbackContinuation {
     case switched
     case recovered
+    case unconfirmed
   }
 
   static func turnPrompt(
@@ -28,6 +29,7 @@ extension HarnessMessages {
     let instruction =
       switch continuation {
       case .switched: "利用枠の上限によりモデルを切り替えました。中断した作業を続けてください。"
+      case .unconfirmed: "中断した作業を続けてください。"
       case .recovered: "利用枠が回復しました。中断した作業を続けてください。"
       }
     guard !steered.isEmpty else { return instruction }

@@ -66,6 +66,9 @@ struct FakeACPConfig {
   var rejectedEffort: String?
   var effortAppliedInstead: String?
   var optionsHang = false
+  var modelGatePath: String?
+  var configUpdatePath: String?
+  var sendsInitialQuota = false
   var effortGatePath: String?
   var announcesModelSwitch = false
   var modelRejectedAfterSwitch: String?
@@ -150,6 +153,9 @@ struct FakeACPConfig {
     case "--reject-effort": rejectedEffort = nextValue()
     case "--apply-effort-instead": effortAppliedInstead = nextValue()
     case "--options-hang": optionsHang = true
+    case "--model-gate": modelGatePath = nextValue()
+    case "--config-update-file": configUpdatePath = nextValue()
+    case "--initial-quota": sendsInitialQuota = true
     case "--effort-gate": effortGatePath = nextValue()
     case "--announce-model-switch": announcesModelSwitch = true
     case "--reject-model-after-switch": modelRejectedAfterSwitch = nextValue()

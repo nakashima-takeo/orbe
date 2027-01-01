@@ -75,6 +75,7 @@ extension HarnessAutoFallbackEngineTests {
     world.fireLatestTimer()
     Support.waitForOutcomes(in: hub, atLeast: 1)
     XCTAssertEqual(log.texts.count, 2)
+    XCTAssertEqual(log.texts.last, "中断した作業を続けてください。")
     XCTAssertEqual(Probe.outcomes(hub).count, 1)
     XCTAssertFalse(Probe.isWaitingRecovery(hub))
   }

@@ -219,3 +219,48 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertEqual(stream2.fallbackPolicy.modelHints().claudeDefaultDescription, "Opus 4.6")
   }
 }
+
+extension HarnessLaunchAndFirstInputTests {
+  func testDraftOnlyClaudeCommandClearsUnavailableWithoutResumingAnotherCommand() throws {
+    HarnessUsageProviderFactory.makeOverride = { StubHarnessUsageProvider() }
+    var layer = SettingsLayer()
+    layer[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
+    let wc = try restoreWorkspaces(
+      [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: layer)
+    let runtime = wc.harnessRuntime
+    defer {
+      Support.shutdownAll(runtime.hubRegistry)
+      wc.session.finalizeHarnessForTermination()
+    }
+    try runtime.configStore.recordManualSelection(kind: .claude, model: "default")
+    try runtime.configStore.setGlobalFallbackPriority([Support.fake(.claude, "default")])
+    try runtime.configStore.setPoolReserved(true, kind: .claude, poolId: "seven_day_opus")
+    let other = try Support.awaitMain {
+      try await runtime.hubRegistry.openNew(
+        Support.makeOptions(
+          kind: .claude, model: "default",
+          launcher: Support.fakeLauncher(defaultArgs: [
+            "--add-model", "default", "--default-model-description", "Opus",
+          ])))
+    }
+    let world = HarnessFallbackWorld(chain: [Support.fake(.claude, "default")])
+    world.install(on: other)
+    world.exhaust(.claude)
+    other.submitHuman("!say 別の会話")
+    pumpMain(until: { HarnessAutoFallbackProbe.isWaitingRecovery(other) }, "別コマンドの待機")
+    let source = runtime.probeSource(for: .claude, workspaceId: wc.current.id)
+    func report(_ name: String) {
+      _ = runtime.hubRegistry.commitModelCache(
+        kind: .claude, choice: claudeDefaultChoice(name), origin: .acp, source: source)
+    }
+    report("Opus")
+    let (_, stream) = try launchDraft(in: wc)
+    stream.composer.updateDraftFromUser("!say 下書き")
+    stream.submitComposer()
+    guard case .draft(.some) = stream.screenMode else { return XCTFail("起動不可の表示") }
+    world.recover(.claude)
+    report("Sonnet")
+    pumpMain(until: { stream.screenMode == .draft(banner: nil) }, "温存対象の変更による表示の解除")
+    XCTAssertTrue(HarnessAutoFallbackProbe.isWaitingRecovery(other))
+  }
+}

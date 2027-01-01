@@ -335,7 +335,7 @@ extension HarnessCLIQuota {
     return pools.first { $0.agyFamily == family }?.id ?? family
   }
 
-  private func runtimeExceededTarget(
+  func runtimeExceededTarget(
     _ detail: HarnessTurnQuotaExceeded,
     model: String?,
     hints: HarnessQuotaModelHints,

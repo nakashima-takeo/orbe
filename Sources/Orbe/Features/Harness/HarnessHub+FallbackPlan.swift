@@ -84,13 +84,14 @@ extension HarnessHub {
         ?? session.currentModelChoice
       policy.modelHints = HarnessQuotaModelHints(claudeChoice: choice)
     }
-    if let verified = session.fallbackCycle.verifiedAgyQuota {
-      policy.quotasByKind[.agy] = verified
-    } else if session.kind == .agy, session.process == .ready,
+    let verified = session.fallbackCycle.verifiedAgyQuota
+    if session.kind == .agy, session.process == .ready,
       let adapter = session.connection?.adapterCommand,
       let quota = recoveryServices.connectedAgyQuota
     {
-      policy.quotasByKind[.agy] = quota(adapter)
+      policy.quotasByKind[.agy] = quota(adapter, verified, session.fallbackCycle.verifiedAgyModel)
+    } else if let verified {
+      policy.quotasByKind[.agy] = verified
     }
     return HarnessSessionFallbackPlan(
       policy: policy, chain: launch.config.globalFallbackPriority,

@@ -20,7 +20,7 @@ extension HarnessModelPopoverQuotaTests {
   }
 
   private func makeClaudeDefaultCatalog(
-    source: HarnessModelCatalogOptionSource
+    source: HarnessModelCatalogOptionSource, hints: HarnessQuotaModelHints
   ) -> HarnessModelCatalogSnapshot {
     let claudeOptions = [
       HarnessModelCatalogOption(
@@ -33,12 +33,12 @@ extension HarnessModelPopoverQuotaTests {
       adapterStatuses: HarnessFallbackFixtures.statuses(),
       resolvedOptions: [
         .claude: HarnessModelCatalogResolvedOptions(
-          source: source, options: claudeOptions, currentModel: "default")
+          source: source, options: claudeOptions, currentModel: "default", quotaHints: hints)
       ],
       currentRootKind: .codex)
   }
 
-  func testClaudeDefaultUsesPolicyHintsWithOtherLiveAndCachedCatalogs() throws {
+  func testClaudeDefaultUsesDisplayedCatalogHintsWhenAnotherTabReportsSonnet() throws {
     let now = DesignSceneFixtures.designOpenedAt
     let usageStore = try makeClaudeDefaultUsageStore(now: now)
     var hints = HarnessQuotaModelHints(claudeDefaultDescription: "Opus 4.6")
@@ -51,13 +51,14 @@ extension HarnessModelPopoverQuotaTests {
           currentKind: .codex, currentModel: "fake-small", modelSwitchBlocker: nil,
           parentHandoffBlocker: nil)
       },
-      initialCatalog: makeClaudeDefaultCatalog(source: source),
-      refreshCatalog: { self.makeClaudeDefaultCatalog(source: source) },
+      initialCatalog: makeClaudeDefaultCatalog(source: source, hints: hints),
+      refreshCatalog: { self.makeClaudeDefaultCatalog(source: source, hints: hints) },
       applySelection: .async { .switched(kind: $0.kind, model: nil) },
       openAdapterSettings: { _ in },
       usageStore: usageStore, modelProbeStore: nil, previewNow: now, isDraft: false,
       policy: HarnessFallbackPolicyReader(
-        signals: signals, reservedPools: { reserved }, modelHints: { hints }))
+        signals: signals, reservedPools: { reserved },
+        modelHints: { .init(claudeDefaultDescription: "Sonnet 4.6") }))
     let palette = try XCTUnwrap(
       HarnessModelPaletteModel(
         workspaceId: UUID(), tabId: 1, target: target,

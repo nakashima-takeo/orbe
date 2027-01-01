@@ -34,3 +34,40 @@ extension HarnessAgyProbeTests {
     }
   }
 }
+
+extension HarnessAgyProbeTests {
+  func testQuotedHomeExpansionUsesTheConversationProfileOnlyWithAnAbsoluteOriginalHome() throws {
+    let root = TestScratch.caseDir
+    let wrapper = try HarnessAdapterTestSupport.makeExecutable(
+      in: root, name: "agy",
+      body: """
+        #!/bin/sh
+        [ "$HOME" = \(ShellWord.quoted(root.path + "/work")) ] || exit 1
+        PROFILE=work
+        if [ "$1" = acp ]; then echo "$PROFILE"; exit; fi
+        """ + "\n" + Self.script)
+    let path = "\(root.path):/usr/bin"
+    let resolver = HarnessAdapterResolver(
+      adaptersFolder: { nil }, baseEnvironment: ["HOME": root.path])
+    let relative = HarnessAdapterResolver(
+      adaptersFolder: { nil }, baseEnvironment: ["HOME": "./user"])
+    for assignment in [#"HOME="$HOME/work""#, #"env HOME="${HOME}/work""#] {
+      let custom = "\(assignment) \(ShellWord.quoted(wrapper.path)) acp"
+      let launch = try resolver.resolveCommand(for: .agy, customCommand: custom, path: path)
+      let run = try HarnessTestSupport.awaitResult {
+        await HarnessAgyCommand.run(command: launch, timeout: 10, stoppers: .init())
+      }
+      guard case .finished(let output) = run else { return XCTFail(custom) }
+      XCTAssertEqual(String(bytes: output.stdout.data, encoding: .utf8), "work\n")
+      let result = try fetch(resolver, path: path, custom: custom)
+      guard case .fetched(let models, _, _) = result.models,
+        case .loaded(let pools, _) = result.usage
+      else { return XCTFail(custom) }
+      XCTAssertEqual(models.options.map(\.value), ["work"])
+      XCTAssertEqual(pools.map(\.id), ["work"])
+      XCTAssertFalse(supportsProbe(custom, path: path, resolver: relative))
+      XCTAssertEqual(try fetch(relative, path: path, custom: custom).usage, .notQueried)
+      XCTAssertFalse(supportsProbe("HOME=/other " + custom, path: path, resolver: resolver))
+    }
+  }
+}

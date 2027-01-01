@@ -19,7 +19,9 @@ struct FallbackCycleLedger: Equatable {
   var triedCandidates: Set<HarnessFallbackCandidateKey> = []
   var yieldedPairs: Set<CandidateYieldPair> = []
   var verifiedAgyQuota: HarnessCLIQuota?
+  var verifiedAgyModel: String?
   var verifiedModels: [HarnessFallbackCandidateKey: String?] = [:]
+  var unqueryableLimits: [HarnessFallbackCandidateKey: HarnessAdapterCommand] = [:]
   var runtimeExceededCandidates: Set<HarnessFallbackCandidateKey> = []
   var runtimeExceededKinds: Set<HarnessAgentKind> = []
   var failureReasons: [HarnessFallbackCandidateKey: HarnessFallbackExhaustedCandidateReason] = [:]
@@ -203,6 +205,7 @@ struct HarnessSessionRecoveryWait {
   let reason: HarnessAutoFallbackReason
   var detail: HarnessFallbackExhaustedDetail
   var nextProbeAt: Date
+  var unqueryableLimits: [HarnessFallbackCandidateKey: HarnessAdapterCommand] = [:]
   var needsWaitingEntry = true
   var backoffStep = 0
   var baselineUsable: [HarnessFallbackCandidateKey: Bool]

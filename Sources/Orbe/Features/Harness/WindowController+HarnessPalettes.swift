@@ -24,7 +24,8 @@ extension WindowController {
           self.routeDetachedModelResult(result, tab: tab, stream: stream, generation: generation)
         }
       }
-      target.usageStore?.refreshIfStale()
+      HarnessUsageSelection(efforts: target.efforts, connected: target.connectedAgy()).refresh(
+        in: target.usageStore, manual: false)
       return p
     }
     guard let palette else { return }
@@ -128,7 +129,7 @@ extension WindowController {
         guard let self, let p, self.model.harnessUsagePopover === p else { return }
         self.dismissPalette()
       }
-      stream.usageStore?.refreshIfStale()
+      p.target.refresh(manual: false)
       return p
     }
     model.harnessUsagePopover = popover

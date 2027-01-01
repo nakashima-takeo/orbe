@@ -86,8 +86,8 @@ final class HarnessUsageStore {
     switch signal {
     case .agyRetrySucceeded(let retry):
       clearManualLimit(retry)
-    case .quotaStatusUpdated(let kind, let status):
-      applyACPQuotaStatus(status, for: kind)
+    case .quotaStatusUpdated(let kind, let status, let adapter):
+      applyACPQuotaStatus(status, for: kind, adapter: adapter)
     case .claudeRateLimitReceived(let rateLimit):
       applyClaudeRateLimitPatch(rateLimit)
     case .quotaCapableSessionConnected(let kind):
@@ -117,12 +117,15 @@ final class HarnessUsageStore {
     kinds: [HarnessAgentKind] = HarnessAgentKind.allCases,
     force: Bool = true,
     isManual: Bool = false,
-    customAdapterCommands: [HarnessAgentKind: String?] = [:], workspaceId: UUID? = nil
+    customAdapterCommands: [HarnessAgentKind: String?] = [:], workspaceId: UUID? = nil,
+    connectedAgy: HarnessAdapterCommand? = nil
   ) -> Task<Void, Never> {
     let tasks = kinds.compactMap {
       enqueueRefresh(
         kind: $0, policy: force ? .forced : .staleAuto, isManual: isManual,
-        customAdapterCommand: customAdapterCommands[$0], workspaceId: $0 == .agy ? workspaceId : nil
+        customAdapterCommand: customAdapterCommands[$0],
+        workspaceId: $0 == .agy ? workspaceId : nil,
+        connectedAgy: $0 == .agy ? connectedAgy : nil
       )
     }
     return waitForAll(tasks)
@@ -147,12 +150,17 @@ final class HarnessUsageStore {
     kind: HarnessAgentKind,
     policy: RefreshPolicy,
     isManual: Bool = false,
-    customAdapterCommand: String?? = nil, workspaceId: UUID? = nil
+    customAdapterCommand: String?? = nil, workspaceId: UUID? = nil,
+    connectedAgy: HarnessAdapterCommand? = nil
   ) -> RunningRefresh? {
     guard !isTerminating, !isManual || !Task.isCancelled else { return nil }
-    let command = customAdapterCommand ?? customAdapterCommandProvider(kind)
-    let key = RefreshKey(kind: kind, agyCommand: kind == .agy ? command : nil)
-    let agyAdapterCommand = kind == .agy ? agyAdapterCommandProvider(command) : nil
+    let command =
+      connectedAgy.map(\.customAdapterCommand) ?? customAdapterCommand
+      ?? customAdapterCommandProvider(kind)
+    let key = RefreshKey(
+      kind: kind, agyCommand: kind == .agy ? command : nil, cwd: connectedAgy?.agyLaunch?.cwd)
+    let agyAdapterCommand =
+      connectedAgy ?? (kind == .agy ? agyAdapterCommandProvider(command) : nil)
     if let running = currentRefresh[key],
       running.agyAdapterCommand.hasSameTarget(as: agyAdapterCommand)
     {
@@ -178,7 +186,7 @@ final class HarnessUsageStore {
     let task = RefreshTask { @MainActor [weak self] in
       await self?.run(
         key: key, policy: policy, serial: serial, connection: connection,
-        customAdapterCommand: command)
+        source: connectedAgy.map(StandaloneSource.connected) ?? .configured(command))
     }
     let operation = RefreshOperation(serial: serial, task: task)
     let running: RunningRefresh

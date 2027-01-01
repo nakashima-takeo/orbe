@@ -14,9 +14,11 @@ extension HarnessAdapterResolver {
       return nil
     }
     var searchPath: String? = path
+    var home = environment["HOME"]
     var supportsProbe = true
     for assignment in simple.assignments
-    where !assignment.applyAssignment(shell: true, path: path, searchPath: &searchPath) {
+    where !assignment.applyAssignment(shell: true, path: path, searchPath: &searchPath, home: &home)
+    {
       supportsProbe = false
     }
     var prefix = simple.assignments.map(\.raw)
@@ -30,7 +32,7 @@ extension HarnessAdapterResolver {
       else { return nil }
       prefix.append(env)
       while let word = words.first, word.parts.contains(.literal("=")) {
-        if !word.applyAssignment(shell: false, path: path, searchPath: &searchPath) {
+        if !word.applyAssignment(shell: false, path: path, searchPath: &searchPath, home: &home) {
           supportsProbe = false
         }
         prefix.append(words.removeFirst().raw)
@@ -42,7 +44,8 @@ extension HarnessAdapterResolver {
       let executable = command.resolvedExecutable(
         in: searchPath, home: environment["HOME"])
     else { return nil }
-    guard supportsProbe, command.probeRole == .executable, !executable.isSystemCommand,
+    guard supportsProbe, command.probeRole == .executable, executable.searchPath == nil,
+      !executable.isSystemCommand,
       !usesEnv || !executable.launchPath.contains("="),
       words.dropFirst().first?.staticValue == "acp", acceptsACPArguments(words.dropFirst(2))
     else { return AgyInvocation(executable: executable, prefix: nil, launch: raw) }
@@ -126,7 +129,13 @@ private extension AgentLaunchCommand.WordToken {
       else { return nil }
       return .init(home + suffix)
     }
-    guard let path, let found = searchedPath(in: path) else { return nil }
+    guard let path, let name = staticValue else { return nil }
+    if path.split(separator: ":", omittingEmptySubsequences: false).contains(where: {
+      !$0.hasPrefix("/")
+    }) {
+      return .init(name, searchPath: path)
+    }
+    guard let found = searchedPath(in: path) else { return nil }
     let executable = HarnessAdapterCommand.AgyExecutable(found)
     return executable.realPath == nil ? nil : executable
   }
@@ -181,7 +190,9 @@ private extension AgentLaunchCommand.WordToken {
     return Self.agyDataFolderOptions.contains(String(option.drop { $0 == "-" }))
   }
 
-  func applyAssignment(shell: Bool, path: String, searchPath: inout String?) -> Bool {
+  func applyAssignment(shell: Bool, path: String, searchPath: inout String?, home: inout String?)
+    -> Bool
+  {
     guard let equals = parts.firstIndex(of: .literal("=")), equals > 0,
       parts.first != .literal("-"), let key = Self.literalValue(parts[..<equals])
     else {
@@ -189,9 +200,15 @@ private extension AgentLaunchCommand.WordToken {
       return false
     }
     if key == "PATH" || (shell && key == "PATH+") { searchPath = nil }
+    let originalHome = home
+    if key == "HOME" || (shell && key == "HOME+") { home = nil }
     guard hasStableExpansions(shell: shell), !(shell && key.hasSuffix("+")) else { return false }
     let value = parts[(equals + 1)...]
-    if key == "HOME" { return value.first == .literal("/") }
+    if key == "HOME" {
+      return value.first == .literal("/")
+        || (originalHome?.hasPrefix("/") == true && value.first == .variable("HOME", quoted: true)
+          && Self.literalValue(value.dropFirst()) != nil)
+    }
     guard key == "PATH" else { return true }
     let entries = value.split(
       separator: .literal(":"), omittingEmptySubsequences: false)
@@ -200,14 +217,14 @@ private extension AgentLaunchCommand.WordToken {
       if entry.count == 1, case .variable("PATH", _)? = entry.first {
         directories.append(path)
       } else {
-        guard entry.first == .literal("/"), let directory = Self.literalValue(entry) else {
+        guard let directory = Self.literalValue(entry) else {
           return false
         }
         directories.append(directory)
       }
     }
     searchPath = directories.joined(separator: ":")
-    return true
+    return directories.allSatisfy { $0.hasPrefix("/") }
   }
 
   private static let runtimeVariables: Set<String> = [

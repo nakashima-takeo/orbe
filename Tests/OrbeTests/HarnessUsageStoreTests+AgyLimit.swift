@@ -155,3 +155,96 @@ extension HarnessUsageStoreTests {
     XCTAssertFalse(updated.exhaustionSummary(forModel: "gemini-pro", hints: .empty).isExhausted)
   }
 }
+
+extension HarnessUsageStoreTests {
+  func testAgyQueryProtectsOnlyThePeriodUpdatedAfterItStarted() throws {
+    for primary in [true, false] {
+      let provider = StubHarnessUsageProvider()
+      let store = makeStore(provider)
+      let gate = AsyncGate()
+      defer { gate.release() }
+      provider.gates.set([gate])
+      let early = baseDate + 30
+      let late = baseDate + 600
+      func window(_ notified: Bool) -> HarnessQuotaWindow? {
+        .init(usedFraction: notified ? 0.1 : 1, resetsAt: late, status: nil)
+      }
+      let answer = HarnessQuotaPool(
+        id: "gemini", label: nil, fiveHour: window(primary), weekly: window(!primary))
+      provider.outcomes.set([.agy: .loaded(pools: [answer], overage: nil)])
+      let query = store.refresh(kinds: [.agy])
+      pumpMain(until: { gate.hasEntered })
+      store.handleSignal(
+        .quotaExceeded(
+          kind: .agy, model: "gemini-pro", sessionModelHints: nil,
+          detail: exceeded(
+            poolId: "gemini", meterId: primary ? "primary" : "secondary", resetsAt: early),
+          agyAdapterCommand: Self.agyAdapter))
+      gate.release()
+      finish(query)
+      let quota = try XCTUnwrap(store.launchQuotas(agyCommand: nil)[.agy])
+      let summary = quota.exhaustionSummary(forModel: "gemini-pro", hints: .empty, at: early)
+      XCTAssertEqual(summary.recoveryAt, late)
+      XCTAssertEqual(quota.pools.first?.fiveHour?.resetsAt, primary ? early : late)
+      XCTAssertEqual(quota.pools.first?.weekly?.resetsAt, primary ? late : early)
+    }
+  }
+
+  func testAgyInferredPoolFollowsTheUniqueReportedFamilyInBothArrivalOrders() throws {
+    for (model, id) in [("gemini-pro", "gemini models"), ("claude-sonnet", "claude")] {
+      for notifyFirst in [true, false] {
+        let provider = StubHarnessUsageProvider()
+        let store = makeStore(provider)
+        let gate = AsyncGate()
+        defer { gate.release() }
+        provider.gates.set([gate])
+        provider.outcomes.set([.agy: .loaded(pools: [pool(id, used: 0.1)], overage: nil)])
+        let request = store.refresh(kinds: [.agy])
+        pumpMain(until: { gate.hasEntered })
+        func notify() {
+          store.handleSignal(
+            .quotaExceeded(
+              kind: .agy, model: model, sessionModelHints: nil,
+              detail: exceeded(meterId: "primary"),
+              agyAdapterCommand: Self.agyAdapter))
+        }
+        if notifyFirst { notify() }
+        gate.release()
+        finish(request)
+        if !notifyFirst { notify() }
+        let quota = try XCTUnwrap(store.launchQuotas(agyCommand: nil)[.agy])
+        XCTAssertEqual(quota.pools.map(\.id), [id])
+        XCTAssertTrue(quota.exhaustionSummary(forModel: model, hints: .empty).isExhausted)
+      }
+    }
+  }
+
+  func testEarlierWarningCannotOverwriteUnavailableOrChangeTheSuccessfulRefreshInterval() throws {
+    for unavailable in [true, false] {
+      let provider = StubHarnessUsageProvider()
+      let store = makeStore(provider)
+      let gate = AsyncGate()
+      defer { gate.release() }
+      provider.gates.set([gate])
+      let earlier = verify(store)
+      pumpMain(until: { gate.hasEntered })
+      let limit = pool("gemini", used: 1)
+      provider.outcomes.set([
+        .agy: unavailable ? .unavailable : .loaded(pools: [limit], overage: nil)
+      ])
+      finish(store.refresh(kinds: [.agy], isManual: true))
+      uptime += 100
+      provider.outcomes.set([.agy: unavailable ? .loaded(pools: [limit], overage: nil) : .failed])
+      gate.release()
+      XCTAssertEqual(
+        try value(earlier),
+        unavailable ? HarnessFallbackFixtures.verifiedAgyExhaustion(limit) : .inconclusive)
+      let quota = try XCTUnwrap(store.launchQuotas(agyCommand: nil)[.agy])
+      XCTAssertEqual(quota.state, unavailable ? .unavailable : .loaded)
+      XCTAssertEqual(quota.pools, unavailable ? [] : [limit])
+      uptime += 31
+      finish(store.refreshIfStale(kinds: [.agy]))
+      XCTAssertEqual(provider.callCount, 2)
+    }
+  }
+}

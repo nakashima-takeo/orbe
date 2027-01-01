@@ -264,7 +264,7 @@ final class HarnessModelPaletteModel {
         isSubmitting: isSubmitting, probeStatuses: probeStatuses,
         policy: target.policy.context(
           quotasByKind: quotasByKind,
-          modelHints: target.isDraft ? catalog.entry(for: .claude).resolvedOptions.quotaHints : nil,
+          modelHints: catalog.entry(for: .claude).resolvedOptions.quotaHints,
           now: target.previewNow ?? Date())),
       localization: localization)
     let selectable = selectableRows

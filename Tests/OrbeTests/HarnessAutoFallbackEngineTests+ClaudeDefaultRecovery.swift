@@ -61,7 +61,7 @@ extension HarnessAutoFallbackEngineTests {
       return HarnessFallbackLaunchContext(config: base.config, policy: policy)
     }
     hub.onUsageSignal = { signal in
-      guard case .quotaStatusUpdated(kind: .claude, let status) = signal else { return }
+      guard case .quotaStatusUpdated(kind: .claude, let status, _) = signal else { return }
       let normalized = HarnessQuotaNormalizationResult(acpStatus: status, kind: .claude)
       world.quotas[.claude] = HarnessCLIQuota(
         kind: .claude, state: .loaded, pools: normalized.pools, updatedAt: world.now,
@@ -96,7 +96,7 @@ extension HarnessAutoFallbackEngineTests {
     world.modelHints = HarnessQuotaModelHints(claudeDefaultDescription: "Sonnet 4.6")
     world.install(on: hub)
     hub.onUsageSignal = { signal in
-      guard case .quotaStatusUpdated(kind: .claude, let status) = signal else { return }
+      guard case .quotaStatusUpdated(kind: .claude, let status, _) = signal else { return }
       let normalized = HarnessQuotaNormalizationResult(acpStatus: status, kind: .claude)
       world.quotas[.claude] = HarnessCLIQuota(
         kind: .claude, state: .loaded, pools: normalized.pools, updatedAt: world.now,

@@ -65,6 +65,12 @@ struct HarnessModelProbeResponse: Sendable {
     return Self(source: answered, result: response.result)
   }
 
+  func launchResult(for current: HarnessProbeSource?) -> HarnessModelProbeResult {
+    let value = validated(for: current)
+    guard value == .invalidated, current?.hasSameTarget(as: source) == true else { return value }
+    return .failed(HarnessMessages.modelProbeCancelled)
+  }
+
   func validated(for current: HarnessProbeSource?) -> HarnessModelProbeResult {
     current?.hasSameTargetAndConfiguration(as: source) == true ? result : .invalidated
   }
@@ -157,8 +163,10 @@ extension HarnessRuntime {
       case .fetched(_, _, let known), .alreadyAvailable(_, let known):
         return effortCatalog.listedEfforts(for: source, fallback: known)
       case .invalidated:
-        policy.quotasByKind[source.kind] = nil
-        return [:]
+        if let prior = responses[source.kind]?.source, source.hasSameTarget(as: prior) {
+          policy.quotasByKind[source.kind] = nil
+        }
+        return effortCatalog.listedEfforts(for: source)
       case .failed, nil: return effortCatalog.listedEfforts(for: source)
       }
     }

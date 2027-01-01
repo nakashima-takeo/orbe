@@ -51,7 +51,7 @@ extension HarnessFallbackResolver {
         return .explicitModelInvalid(kind: kind, requested: requested, availableModels: options)
       }
       if options.isEmpty {
-        return probe == nil
+        return probe == nil || (probe == .invalidated && request.explicitEffort != nil)
           ? .needsModelProbe(
             kind: kind, condition: request.explicitEffort == nil ? .modelsMissing : .always)
           : .explicitModelOptionsUnavailable(kind: kind, requested: requested)

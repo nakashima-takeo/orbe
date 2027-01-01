@@ -13,10 +13,12 @@ extension HarnessHub {
         exhaustedDetail(
           of: session, plan: $0, ledger: session.fallbackCycle, reason: reason, previous: detail)
       } ?? detail
+    let unqueryableLimits = session.fallbackCycle.unqueryableLimits
     let usedVerifiedAgyQuota = session.fallbackCycle.verifiedAgyQuota != nil
     session.fallbackCycle = FallbackCycleLedger()
     guard settled.hasRecoverableQuotaCandidate, let plan else { return settled }
     enterRecoveryWait(session, detail: settled, reason: reason, budget: budget, plan: plan)
+    session.recoveryWait?.unqueryableLimits = unqueryableLimits
     if usedVerifiedAgyQuota { gateRecoveryWait(session, reason: .usage(.agy)) }
     return nil
   }
@@ -61,6 +63,13 @@ extension HarnessHub {
     scheduleRecoveryTimer(session)
     setUnreadCompletion(false)
     notify(.sessionsChanged)
+  }
+
+  func unavailableContinuationReason(_ session: HarnessSession) -> HarnessAutoFallbackReason? {
+    guard let plan = fallbackPlan(for: session) else { return nil }
+    let current = evaluateCurrent(session, policy: plan.policy)
+    guard plan.defersAgyConnection || !current.isLaunchable else { return nil }
+    return HarnessAutoFallbackReason(plan.unavailability(of: current))
   }
 
   func holdContinuationIfUnavailable(_ session: HarnessSession) -> Bool {

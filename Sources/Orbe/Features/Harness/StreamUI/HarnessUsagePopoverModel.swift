@@ -23,6 +23,6 @@ final class HarnessUsagePopoverModel {
   }
 
   func refresh() {
-    target.usageStore?.refresh(force: true, isManual: true)
+    target.refresh(manual: true)
   }
 }

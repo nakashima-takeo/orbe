@@ -83,36 +83,14 @@ extension HarnessSession {
     var continuation = initialContinuation
     var turnState = initialTurnState
     while true {
-      let agyAdapter = kind == .agy ? connection?.adapterCommand : nil
-      let retry = agyManualRetry
-      agyManualRetry = nil
       guard
-        let result = await promptOnce(
-          budget, continuation: continuation, turnState: turnState, host: host),
-        !host.isClosing
+        let (result, handling) = await deliver(
+          &budget, continuation: continuation, turnState: turnState, host: host)
       else {
         turn = nil
         activityStartedAt = nil
         return
       }
-      if case .completed = result, let retry, retry.adapter == agyAdapter {
-        host.onSessionUsageSignal(.agyRetrySucceeded(retry))
-      }
-      budget.handoffTokenAtLastPrompt = lastHandoffToken
-      budget.steeredDeliveries += turnState.steeredDeliveries
-      let closeTools: Bool
-      if case .completed = result { closeTools = false } else { closeTools = true }
-      emitEffect(transcript.endTurn(closeRunningTools: closeTools), emitsLiveProgress: false)
-      guard case .failed(let failure) = result, case .quotaExceeded = failure.kind else {
-        finishTurn(result, host: host)
-        return
-      }
-      if case .quotaExceeded(let detail) = failure.kind, detail.source == .acpError {
-        host.onSessionUsageSignal(quotaExceededSignal(detail, agyAdapter: agyAdapter))
-      }
-      budget.hasProgress =
-        budget.hasProgress || transcript.hasProgress(since: budget.turnStartCommittedCount)
-      let handling = await host.handleTurnQuotaExceeded(self, failure: failure, budget: budget)
       if closeTurnStoppedDuringAutoFallback(turnState, host: host) { return }
       switch handling {
       case .continueTurn:
@@ -136,6 +114,44 @@ extension HarnessSession {
         return
       }
     }
+  }
+
+  private func deliver(
+    _ budget: inout ActiveTurnBudget, continuation: HarnessMessages.AutoFallbackContinuation?,
+    turnState: HarnessTurnState, host: HarnessSessionHost
+  ) async -> (HarnessTurnResult, HarnessTurnQuotaHandling)? {
+    if continuation != nil, kind == .agy, let reason = host.unavailableContinuationReason(self) {
+      let handling = await host.continueDeliveredTurn(self, budget: budget, reason: reason)
+      return (.failed(.general(HarnessMessages.fallbackExhaustedStopReason)), handling)
+    }
+    let agyAdapter = kind == .agy ? connection?.adapterCommand : nil
+    let retry = agyManualRetry
+    agyManualRetry = nil
+    guard
+      let result = await promptOnce(
+        budget, continuation: continuation, turnState: turnState, host: host),
+      !host.isClosing
+    else {
+      return nil
+    }
+    if case .completed = result, let retry, retry.adapter == agyAdapter, retry.matches(currentModel)
+    {
+      host.onSessionUsageSignal(.agyRetrySucceeded(retry))
+    }
+    budget.handoffTokenAtLastPrompt = lastHandoffToken
+    budget.steeredDeliveries += turnState.steeredDeliveries
+    let closeTools: Bool
+    if case .completed = result { closeTools = false } else { closeTools = true }
+    emitEffect(transcript.endTurn(closeRunningTools: closeTools), emitsLiveProgress: false)
+    guard case .failed(let failure) = result, case .quotaExceeded = failure.kind else {
+      return (result, .notApplicable)
+    }
+    if case .quotaExceeded(let detail) = failure.kind, detail.source == .acpError {
+      host.onSessionUsageSignal(quotaExceededSignal(detail, agyAdapter: agyAdapter))
+    }
+    budget.hasProgress =
+      budget.hasProgress || transcript.hasProgress(since: budget.turnStartCommittedCount)
+    return (result, await host.handleTurnQuotaExceeded(self, failure: failure, budget: budget))
   }
 
   private func closeTurnStoppedDuringAutoFallback(

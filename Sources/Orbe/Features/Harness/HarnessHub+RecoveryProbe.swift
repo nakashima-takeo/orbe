@@ -11,7 +11,7 @@ extension HarnessHub {
     session.recoveryWait = wait
     var interrupted = false
     defer { finishRecoveryProbe(session, generation: generation, interrupted: interrupted) }
-    session.fallbackCycle = FallbackCycleLedger()
+    resetRecoveryCandidates(for: session, wait: wait)
     switch trigger {
     case .timer:
       session.recoveryWait?.baselineUsable.removeAll()
@@ -44,7 +44,10 @@ extension HarnessHub {
     case .switched:
       resumeFromRecoveryWait(session, continuation: .switched)
     case .stayCurrent, .unavailable:
-      resumeFromRecoveryWait(session, continuation: .recovered)
+      let unavailable =
+        session.kind == .agy
+        && fallbackPlan(for: session)?.policy.quotasByKind[.agy]?.state == .unavailable
+      resumeFromRecoveryWait(session, continuation: unavailable ? .unconfirmed : .recovered)
     case .exhausted(let detail):
       if detail.hasRecoverableQuotaCandidate {
         rescheduleRecoveryWait(session, detail: detail, trigger: trigger)
@@ -53,6 +56,21 @@ extension HarnessHub {
       } else {
         stopRecoveryWaitExhausted(session, detail: detail)
       }
+    }
+  }
+
+  private func resetRecoveryCandidates(
+    for session: HarnessSession, wait: HarnessSessionRecoveryWait
+  ) {
+    session.fallbackCycle = FallbackCycleLedger()
+    guard !wait.unqueryableLimits.isEmpty else { return }
+    let current =
+      session.connection?.kind == .agy
+      ? session.connection?.adapterCommand
+      : recoveryServices.agyAdapterCommand?()?.inDirectory(cwd)
+    for (key, target) in wait.unqueryableLimits where current.hasSameTarget(as: target) {
+      session.fallbackCycle.triedCandidates.insert(key)
+      session.fallbackCycle.failureReasons[key] = .manualRetryRequired
     }
   }
 

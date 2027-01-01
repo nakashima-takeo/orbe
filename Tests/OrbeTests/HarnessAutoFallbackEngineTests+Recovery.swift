@@ -157,7 +157,7 @@ extension HarnessAutoFallbackEngineTests {
       launcher: Support.fakeLauncher(argsByKind: [.claude: ["--quota-json", exhaustedJSON]]))
     defer { Support.shutdown(hub) }
     hub.onUsageSignal = { signal in
-      if case .quotaStatusUpdated(kind: .claude, _) = signal { world.exhaust(.claude) }
+      if case .quotaStatusUpdated(kind: .claude, _, _) = signal { world.exhaust(.claude) }
     }
     hub.submitHuman("!say 1 回目")
     Support.waitForOutcomes(in: hub, atLeast: 1)

@@ -61,6 +61,14 @@ extension HarnessAutoFallbackEngineTests {
   }
 
   func testUnprobeableAgyChildReportsFailureWithoutARecoveryTimer() throws {
+    try checkChildLimit(#"{"poolId":"gemini"}"#)
+  }
+
+  func testUnidentifiedUnprobeableAgyChildStopsWithoutResending() throws {
+    try checkChildLimit("{}")
+  }
+
+  private func checkChildLimit(_ detail: String) throws {
     let command = "'\(HarnessTestSupport.fakeACPPath)' --cli-style agy"
     let runtime = try runtimeForLimit(command)
     defer {
@@ -76,7 +84,7 @@ extension HarnessAutoFallbackEngineTests {
         "Agent",
         [
           "cli": "agy", "model": "fake-small",
-          "prompt": #"!prompt-error -32003 {"poolId":"gemini"}"#,
+          "prompt": "!prompt-error -32003 " + detail,
         ]))
     pumpMain(
       until: {
@@ -85,6 +93,11 @@ extension HarnessAutoFallbackEngineTests {
             .contains { $0.kind == .childFailed }
       }, "子の上限判定")
     XCTAssertTrue(world.pendingTimers.isEmpty)
+    XCTAssertEqual(Support.deliveredItems(in: hub, sessionId: "s2").count, 1)
+    let policy = runtime.fallbackLaunchContext(workspaceId: hub.workspaceId).policy
+    XCTAssertTrue(
+      HarnessFallbackEvaluator.evaluate(kind: .agy, model: "claude-sonnet", policy: policy)
+        .isLaunchable)
     XCTAssertEqual(
       Support.deliveredItems(in: hub, sessionId: "s1").flatMap { $0 }
         .filter { $0.kind == .childFailed }.count, 1)
@@ -108,5 +121,103 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertEqual(world.pendingTimers.count, 1)
     XCTAssertTrue(Probe.isWaitingRecovery(hub))
     XCTAssertEqual(Probe.deliveredCount(hub), 1)
+  }
+}
+
+extension HarnessAutoFallbackEngineTests {
+  func testStoppedAgyConversationAcceptsOnlyInputSubmittedAfterTheLimitByTheTabOwner() throws {
+    for origin in [HarnessConversationOrigin.manual, .job] {
+      let log = HarnessPromptLog(name: "queued-\(origin)")
+      let command =
+        "'\(HarnessTestSupport.fakeACPPath)' --cli-style agy "
+        + log.launchArguments.map(ShellWord.quoted).joined(separator: " ")
+      let runtime = try runtimeForLimit(command)
+      let gate = TestScratch.caseDir.appendingPathComponent("turn-\(origin)")
+      defer {
+        try? Data().write(to: gate)
+        Support.shutdownAll(runtime.hubRegistry)
+        runtime.finalizeForTermination()
+      }
+      let settings = runtime.effectiveSettingsForWorkspace(UUID())
+      let hub = try Support.awaitMain {
+        try await runtime.hubRegistry.openNew(
+          Support.makeOptions(
+            kind: .agy, model: "fake-small", origin: origin,
+            launcher: runtime.makeAdapterLauncher { settings }, owner: .tab))
+      }
+      let first = "!await-file \(gate.path)\n" + #"!prompt-error -32003 {"poolId":"gemini"}"#
+      var restored: [String] = []
+      let observer = hub.addObserver { event in
+        if case .recoveredInput(let items) = event { restored += items.map(\.text) }
+      }
+      defer { hub.removeObserver(observer) }
+      hub.submitHuman(first)
+      pumpMain(until: { log.texts.count == 1 }, "初回入力の受信")
+      hub.submitHuman("!say 予約")
+      try Data().write(to: gate)
+      pumpMain(until: { restored.count == 1 || Probe.outcomes(hub).count == 2 }, "予約入力の処理")
+      XCTAssertEqual(restored, ["!say 予約"])
+      XCTAssertEqual(log.texts, [first])
+      hub.submitHuman("!say 再送")
+      pumpMain(until: { Probe.outcomes(hub).count >= 2 || restored.count == 2 }, "手動再送の処理")
+      XCTAssertEqual(log.texts, [first, "!say 再送"])
+    }
+  }
+
+  func testAgyRetryClearsOnlyTheOriginalUndatedPeriodOnTheCompletedFamily() throws {
+    for (weeklyFirst, updated, end) in [
+      (false, false, "gemini-flash"), (true, false, "gemini-flash"),
+      (false, true, "gemini-flash"), (false, false, "claude-sonnet-4"),
+    ] {
+      let gate = TestScratch.caseDir.appendingPathComponent(UUID().uuidString)
+      let log = HarnessPromptLog(name: gate.lastPathComponent + "-log")
+      let command =
+        "'\(HarnessTestSupport.fakeACPPath)' --cli-style agy "
+        + "--add-model gemini-pro --add-model gemini-flash --add-model claude-sonnet-4 "
+        + log.launchArguments.map(ShellWord.quoted).joined(separator: " ")
+      let runtime = try runtimeForLimit(command)
+      defer {
+        try? Data().write(to: gate)
+        Support.shutdownAll(runtime.hubRegistry)
+        runtime.finalizeForTermination()
+      }
+      try runtime.configStore.setGlobalFallbackPriority([Support.fake(.agy, "gemini-pro")])
+      let workspace = UUID()
+      let settings = runtime.effectiveSettingsForWorkspace(workspace)
+      let hub = try Support.awaitMain {
+        try await runtime.hubRegistry.openNew(
+          Support.makeOptions(
+            workspaceId: workspace, kind: .agy, model: "gemini-pro",
+            launcher: runtime.makeAdapterLauncher { settings }))
+      }
+      let adapter = try runtime.adapterResolver.resolveCommand(for: .agy, settings: settings)
+        .inDirectory(hub.cwd)
+      let store = runtime.usageStore
+      var now = Date(timeIntervalSince1970: 1_800_000_000)
+      store.now = { now }
+      func notify(_ weekly: Bool) {
+        store.handleSignal(
+          .quotaExceeded(
+            kind: .agy, model: "gemini-pro", sessionModelHints: nil,
+            detail: .init(
+              poolId: "gemini", meterId: weekly ? "secondary" : "primary",
+              resetsAt: weekly ? now + 60 : nil, rateLimit: nil, source: .acpError),
+            agyAdapterCommand: adapter))
+      }
+      hub.submitHuman(#"!prompt-error -32003 {"poolId":"gemini","meterId":"primary"}"#)
+      Support.waitForOutcomes(in: hub, atLeast: 1)
+      notify(true)
+      if weeklyFirst { notify(false) }
+      now += 61
+      hub.submitHuman("!await-file \(gate.path)\n!config-update \(end)\n!say 再送")
+      pumpMain(until: { log.texts.count == 2 }, "手動再送の受信")
+      if updated { notify(false) }
+      try Data().write(to: gate)
+      Support.waitForOutcomes(in: hub, atLeast: 2)
+      XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.model, end)
+      let summary = store.agyQuota(for: adapter)?.exhaustionSummary(
+        forModel: "gemini-pro", hints: .empty, at: now)
+      XCTAssertEqual(summary?.isExhausted, updated || end == "claude-sonnet-4")
+    }
   }
 }

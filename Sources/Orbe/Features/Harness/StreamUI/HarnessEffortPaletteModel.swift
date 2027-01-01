@@ -38,7 +38,8 @@ final class HarnessEffortPaletteModel {
   var content: HarnessEffortListContent {
     let saved = target.efforts.configStore.defaultEffort(kind: state.kind, model: state.model)
     return .conversation(
-      state: state, defaultValue: saved ?? loader?.cliSetting,
+      state: state,
+      defaultValue: saved ?? (state.isConnectedAgy ? state.openingEffort : loader?.cliSetting),
       fetch: loader?.fetch ?? .finished, localization: localization)
   }
 
@@ -135,7 +136,8 @@ final class HarnessEffortPaletteModel {
     }
   }
 
-  private func makeLoader() -> HarnessEffortLoader {
+  private func makeLoader() -> HarnessEffortLoader? {
+    guard !state.isConnectedAgy else { return nil }
     let loader = HarnessEffortLoader(
       kind: state.kind, model: state.model, source: target.efforts,
       needsCLISetting: target.efforts.configStore.defaultEffort(

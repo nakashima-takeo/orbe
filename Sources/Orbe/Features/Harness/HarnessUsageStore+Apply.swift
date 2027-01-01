@@ -1,9 +1,14 @@
 import Foundation
 
 extension HarnessUsageStore {
+  enum StandaloneSource {
+    case configured(String?)
+    case connected(HarnessAdapterCommand)
+  }
+
   func run(
     key: RefreshKey, policy: RefreshPolicy, serial: UInt64,
-    connection: HarnessACPConnection?, customAdapterCommand: String?
+    connection: HarnessACPConnection?, source: StandaloneSource
   ) async -> HarnessCLIQuota? {
     let kind = key.kind
     defer {
@@ -29,22 +34,41 @@ extension HarnessUsageStore {
         beginProbe(kind)
       }
     }
-    let response = await provider.fetchStandaloneQuota(
-      for: kind, customAdapterCommand: customAdapterCommand)
+    let response: HarnessStandaloneQuotaResponse
+    let connected: Bool
+    switch source {
+    case .connected(let connectedAgy):
+      connected = true
+      let usage = HarnessAgyUsageCommand(adapterCommand: connectedAgy)
+      let outcome: HarnessUsageFetchOutcome =
+        if let usage { await provider.fetchAgyQuota(usage) } else { .notQueried }
+      response = .init(outcome: outcome, adapterCommand: connectedAgy)
+    case .configured(let customAdapterCommand):
+      connected = false
+      response = await provider.fetchStandaloneQuota(
+        for: kind, customAdapterCommand: customAdapterCommand)
+    }
     endProbe(kind)
     guard isCurrent(serial, key: key) else { return nil }
     return applyStandaloneOutcome(
-      response, for: key, isManual: currentRefresh[key]?.isManual == true, refreshSerial: serial)
+      response, for: key, isManual: currentRefresh[key]?.isManual == true, refreshSerial: serial,
+      connected: connected)
   }
 
   func applyStandaloneOutcome(
     _ response: HarnessStandaloneQuotaResponse, for key: RefreshKey, isManual: Bool,
-    refreshSerial: UInt64
+    refreshSerial: UInt64, connected: Bool = false
   ) -> HarnessCLIQuota? {
     let result = confirmedQuota(from: response.outcome, for: key.kind)
     if key.kind == .agy {
-      guard response.adapterCommand.hasSameTarget(as: agyAdapterCommandProvider(key.agyCommand))
+      guard
+        connected
+          || response.adapterCommand.hasSameTarget(as: agyAdapterCommandProvider(key.agyCommand))
       else { return result }
+      let target = AgyTarget(command: key.agyCommand, adapter: response.adapterCommand)
+      if let latest = agyUsageByTarget[target]?.latestQuerySerial, latest > refreshSerial {
+        return result
+      }
       if response.outcome == .notQueried {
         if isManual { onPolicyChange?(key, true) }
         return result
@@ -62,7 +86,7 @@ extension HarnessUsageStore {
 
   private func confirm(
     _ incoming: HarnessCLIQuota, for key: RefreshKey, adapter: HarnessAdapterCommand?,
-    serial: UInt64, isManual: Bool, updatedPool: String? = nil
+    serial: UInt64, isManual: Bool, update: AgyUpdate = .query
   ) {
     var result = incoming
     let uptime = monotonicNow()
@@ -72,32 +96,13 @@ extension HarnessUsageStore {
       let target = AgyTarget(command: key.agyCommand, adapter: adapter)
       var usage = agyUsageByTarget[target] ?? AgyUsage()
       let previous = usage.confirmed
-      if let updatedPool {
-        usage.poolSerials[updatedPool] = serial
-      } else {
-        if usage.querySerial > serial,
-          incoming.pools.allSatisfy({ (usage.poolSerials[$0.id] ?? 0) > serial })
-        {
-          if isManual { onPolicyChange?(key, true) }
-          return
-        }
-        result = usage.merging(incoming, since: serial)
-        usage.poolSerials = usage.poolSerials.filter { $0.value > serial }
-        for pool in incoming.pools where usage.poolSerials[pool.id] == nil {
-          usage.poolSerials[pool.id] = serial
-        }
-        if serial > usage.querySerial {
-          usage.querySerial = serial
-          usage.schedule.recordConfirmed(updated: updated, at: uptime)
-        }
-      }
-      usage.confirmed = result
+      result = usage.apply(incoming, update: update, serial: serial, uptime: uptime)
       agyUsageByTarget[target] = usage
       notify =
         isManual || previous?.state != result.state || previous?.pools != result.pools
         || previous?.overage != result.overage || previous?.isPartial != result.isPartial
     }
-    if updatedPool == nil {
+    if case .query = update {
       schedules[key.kind, default: Schedule()].recordConfirmed(updated: updated, at: uptime)
     }
     store(
@@ -140,10 +145,22 @@ extension HarnessUsageStore {
   }
 
   func applyACPQuotaStatus(
-    _ status: HarnessACPQuotaStatus, for kind: HarnessAgentKind, isManual: Bool = false
+    _ status: HarnessACPQuotaStatus, for kind: HarnessAgentKind,
+    adapter: HarnessAdapterCommand? = nil, isManual: Bool = false
   ) {
     let result = HarnessQuotaNormalizationResult(acpStatus: status, kind: kind)
     let current = quota(for: kind)
+    if kind == .agy, let adapter {
+      let key = RefreshKey(
+        kind: kind, agyCommand: adapter.customAdapterCommand, cwd: adapter.agyLaunch?.cwd)
+      let quota = HarnessCLIQuota(
+        kind: kind, state: result.hasQuota ? .loaded : .unavailable, pools: result.pools,
+        updatedAt: result.hasQuota ? now() : nil, isRefreshing: false, overage: result.overage)
+      confirm(
+        quota, for: key, adapter: adapter, serial: issueSerial(), isManual: isManual,
+        update: .status)
+      return
+    }
     if result.hasQuota {
       store(
         current, state: .loaded, pools: result.pools, updatedAt: now(), overage: result.overage,
@@ -182,7 +199,9 @@ extension HarnessUsageStore {
       let base = agyQuota(for: adapter) ?? .idle(.agy)
       let serial = issueSerial()
       let supportsProbe = HarnessAgyUsageCommand(adapterCommand: adapter) != nil
-      guard let poolId = base.agyExceededPoolId(detail, model: model),
+      guard
+        let period = base.runtimeExceededTarget(
+          detail, model: model, hints: hints, base: base.pools, at: now()),
         let patched = base.applyingRuntimeExceeded(
           detail, model: model, hints: hints, at: now(),
           manualRetrySerial: supportsProbe ? nil : serial)
@@ -190,7 +209,8 @@ extension HarnessUsageStore {
       let key = RefreshKey(
         kind: .agy, agyCommand: adapter.customAdapterCommand, cwd: adapter.agyLaunch?.cwd)
       confirm(
-        patched, for: key, adapter: adapter, serial: serial, isManual: false, updatedPool: poolId)
+        patched, for: key, adapter: adapter, serial: serial, isManual: false,
+        update: .limit(period, inferred: detail.poolId == nil))
       return true
     }
     let current = quota(for: kind)
@@ -214,20 +234,20 @@ extension HarnessUsageStore {
     let key = RefreshKey(
       kind: .agy, agyCommand: adapter.customAdapterCommand, cwd: adapter.agyLaunch?.cwd)
     let target = AgyTarget.resolved(adapter.target)
-    guard let usage = agyUsageByTarget[target], usage.poolSerials[retry.poolId] == retry.serial,
-      let quota = usage.confirmed
+    guard let quota = agyUsageByTarget[target]?.confirmed
     else { return }
     let pools = quota.pools.compactMap { pool -> HarnessQuotaPool? in
-      guard pool.id == retry.poolId else { return pool }
-      let cleared = pool.clearingManualLimit()
+      guard pool.id == retry.limit.poolId else { return pool }
+      let cleared = pool.clearingManualLimit(retry.limit.serials)
       return cleared.hasAnyWindow ? cleared : nil
     }
+    guard pools != quota.pools else { return }
     let result = HarnessCLIQuota(
       kind: .agy, state: pools.isEmpty ? .idle : .loaded, pools: pools,
       updatedAt: now(), isRefreshing: false, overage: quota.overage, isPartial: true)
     confirm(
       result, for: key, adapter: adapter, serial: issueSerial(), isManual: false,
-      updatedPool: retry.poolId)
+      update: .cleared)
   }
 
   private func recordFailedRefresh(

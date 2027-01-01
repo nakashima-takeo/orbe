@@ -311,3 +311,46 @@ extension HarnessListModelsRuntimeTests {
     }
   }
 }
+
+extension HarnessListModelsRuntimeTests {
+  func testInvalidatedListUsesTheCurrentCommandsConfirmedLimitAndEfforts() throws {
+    let workspace = UUID()
+    let provider = StubHarnessModelProbeProvider()
+    let usage = StubHarnessUsageProvider()
+    let runtime = makeRuntime(workspaceId: workspace, models: provider, usage: usage)
+    let gate = AsyncGate()
+    defer {
+      gate.release()
+      runtime.finalizeForTermination()
+    }
+    let other = UUID()
+    let target = runtime.probeSource(for: .agy, workspaceId: other)
+    provider.outcomes.set([.agy: models("gemini-x", effort: "low")])
+    usage.outcomes.set([
+      .agy: .loaded(
+        pools: [HarnessFallbackFixtures.pool("gemini", fiveHour: 100, resetsIn: nil)], overage: nil)
+    ])
+    Support.awaitMainVoid {
+      _ = await runtime.probeModels(from: target, condition: .always)
+      await runtime.usageStore.refresh(
+        kinds: [.agy], customAdapterCommands: [.agy: "b acp"], workspaceId: other
+      ).value
+    }
+    provider.gates.set([gate])
+    provider.outcomes.set([.agy: models("gemini-y", effort: "max")])
+    let request = list(runtime, workspace)
+    pumpMain(until: { gate.hasEntered })
+    let settings = runtime.effectiveSettingsForWorkspace(other)
+    runtime.effectiveSettingsForWorkspace = { _ in settings }
+    runtime.invalidateAdapterConfiguration(
+      for: .agy, scope: .workspace(workspace, affectsFront: false, previousCommand: "a acp"))
+    gate.release()
+    let cli = try report(request)
+    let item = try XCTUnwrap(cli["models"]?.arrayValue?.first)
+    XCTAssertEqual(item["id"], .string("gemini-x"))
+    XCTAssertEqual(item["efforts"], .array([.string("low")]))
+    XCTAssertEqual(item["available"], .bool(false))
+    XCTAssertEqual(item["exhausted"], .bool(true))
+    XCTAssertEqual(cli["quota"]?["pools"]?.arrayValue?.count, 1)
+  }
+}

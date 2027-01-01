@@ -106,7 +106,7 @@ extension HarnessAutoFallbackEngineTests {
       .init(kind: $0, customAdapterCommand: $0 == .claude ? current : nil)
     }
     hub.onUsageSignal = { signal in
-      guard case .quotaStatusUpdated(kind: .claude, let status) = signal else { return }
+      guard case .quotaStatusUpdated(kind: .claude, let status, _) = signal else { return }
       let quota = HarnessQuotaNormalizationResult(acpStatus: status, kind: .claude)
       world.quotas[.claude] = HarnessFallbackFixtures.quota(.claude, pools: quota.pools)
     }
@@ -127,5 +127,56 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertEqual(requests.sent.filter { $0 == "session/prompt" }.count, 1)
     XCTAssertFalse(Probe.isWaitingRecovery(hub))
     XCTAssertTrue(Probe.isWaitingRecovery(hub, "s2"))
+  }
+}
+
+extension HarnessAutoFallbackEngineTests {
+  func testWaitingClaudeConnectionReevaluatesItsOwnReportedDefaultAfterSettingsChange() throws {
+    HarnessUsageProviderFactory.makeOverride = { StubHarnessUsageProvider() }
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    defer {
+      Support.shutdownAll(runtime.hubRegistry)
+      runtime.finalizeForTermination()
+    }
+    let log = HarnessPromptLog()
+    let base =
+      "'\(HarnessTestSupport.fakeACPPath)' --cli-style claude --add-model default --default-model-description "
+    let update = TestScratch.caseDir.appendingPathComponent("claude-options.json")
+    let arguments = log.launchArguments + ["--config-update-file", update.path]
+    let command = base + "Opus " + arguments.map(ShellWord.quoted).joined(separator: " ")
+    var current = command
+    runtime.effectiveSettingsForWorkspace = { _ in
+      var layer = SettingsLayer()
+      layer[SettingKeys.harnessAdapterCommandClaude] = current
+      return EffectiveSettings(layer)
+    }
+    try runtime.configStore.setGlobalFallbackPriority([Support.fake(.claude, "default")])
+    let workspace = UUID()
+    let settings = runtime.effectiveSettingsForWorkspace(workspace)
+    let hub = try Support.awaitMain {
+      try await runtime.hubRegistry.openNew(
+        Support.makeOptions(
+          workspaceId: workspace, kind: .claude, model: "default",
+          launcher: runtime.makeAdapterLauncher { settings }))
+    }
+    let world = HarnessFallbackWorld(chain: [Support.fake(.claude, "default")])
+    world.installTimer(on: hub)
+    current = base + "Sonnet"
+    try openOtherClaude(in: runtime)
+    publishExhaustion("seven_day_opus", in: runtime)
+    hub.submitHuman("!say 再開")
+    pumpMain(until: { Probe.isWaitingRecovery(hub) }, "接続先の週間枠で待機")
+    let options: [[String: Any]] = [
+      [
+        "id": "model", "name": "Model", "type": "select", "category": "model",
+        "currentValue": "default",
+        "options": [
+          ["value": "default", "name": "Default", "description": "Sonnet"]
+        ],
+      ]
+    ]
+    try JSONSerialization.data(withJSONObject: options).write(to: update, options: .atomic)
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+    XCTAssertEqual(log.texts, ["!say 再開"])
   }
 }

@@ -57,9 +57,11 @@ extension HarnessHubRegistry {
   }
 
   func expireModelCache(for kind: HarnessAgentKind, scope: HarnessAdapterInvalidationScope) {
-    guard case .workspace(let id, _, _) = scope, var cached = modelCaches[kind] else { return }
+    guard case .workspace(let id, _, let previousCommand) = scope, var cached = modelCaches[kind]
+    else { return }
     for index in cached.indices {
       guard case .probe(let source, let expired) = cached[index].source else { continue }
+      if let previousCommand, source.customAdapterCommand != previousCommand { continue }
       cached[index].source = .probe(source, expiredWorkspaces: expired.union([id]))
     }
     modelCaches[kind] = cached

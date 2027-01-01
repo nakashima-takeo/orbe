@@ -18,7 +18,8 @@ extension SettingsPaletteHarnessFallbackTests {
       palette.values.apply(
         SettingChange(SettingKeys.harnessAdapterCommandAgy, command), scope: .global)
       palette.openSubpalette(.harnessFallback)
-      palette.render.selected = try row("候補を追加", in: palette)
+      palette.render.selected = try XCTUnwrap(
+        palette.render.rows.firstIndex { $0.label == "候補を追加" })
       palette.render.onActivate()
       palette.render.query = "agy"
       palette.render.onQueryChange()
@@ -76,7 +77,8 @@ extension SettingsPaletteHarnessFallbackTests {
       }
       palette.openSubpalette(.harnessFallback)
 
-      let texts = try renderRowTexts(palette.render.rows[row("gemini-x (agy)", in: palette)])
+      let candidate = try XCTUnwrap(palette.render.rows.first { $0.label == "gemini-x (agy)" })
+      let texts = try renderRowTexts(candidate)
       XCTAssertEqual(texts.contains(limit), isExhausted)
       XCTAssertEqual(texts.contains("5h 10%"), !isExhausted)
     }

@@ -85,6 +85,9 @@ extension HarnessLaunchAndFirstInputTests {
     let trials: [HarnessEffortCandidates?] = [nil, first, .init(options: [], recommended: nil)]
     for (index, known) in trials.enumerated() {
       if let known {
+        runtime.invalidateAdapterConfiguration(
+          for: .agy,
+          scope: .workspace(wc.current.id, affectsFront: false, previousCommand: commands.second))
         runtime.effortCatalog.recordFetched(
           [model: known], for: .agy, startedAt: .now, source: other)
       }

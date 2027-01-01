@@ -98,7 +98,9 @@ extension HarnessRuntime {
       guard let self else { return body() }
       self.performBatchedFallbackPolicyChanges(body)
     }
-    services.connectedAgyQuota = { [weak usageStore] in usageStore?.agyQuota(for: $0) }
+    services.connectedAgyQuota = { [weak usageStore] in
+      usageStore?.agyQuota(for: $0, verified: $1, model: $2)
+    }
     services.agyAdapterCommand = { [weak self] in
       guard let self else { return nil }
       return try? self.adapterResolver.resolveCommand(

@@ -15,11 +15,13 @@ struct HarnessFallbackPolicyContext: Equatable, Sendable {
     return policy
   }
 
-  func resolving(_ kind: HarnessAgentKind, with options: HarnessModelCatalogResolvedOptions) -> Self
-  {
-    guard kind == .claude, !options.options.isEmpty else { return self }
+  func resolving(
+    _ kind: HarnessAgentKind, with options: HarnessModelCatalogResolvedOptions,
+    verified: HarnessModelChoice? = nil
+  ) -> Self {
+    guard kind == .claude, !options.options.isEmpty || verified != nil else { return self }
     var policy = self
-    policy.modelHints = options.quotaHints
+    policy.modelHints = options.launchHints(verified: verified)
     return policy
   }
 }
@@ -85,7 +87,12 @@ struct HarnessCandidateEvaluation: Equatable, Sendable {
       }
   }
 
-  var allowsManualRetry: Bool {
+  var retryLimit: HarnessAgyManualRetry.Limit? {
+    guard allowsManualRetry, let pool = reachedPools.first else { return nil }
+    return .init(poolId: pool.id, serials: pool.agyWindows.compactMapValues(\.manualRetrySerial))
+  }
+
+  private var allowsManualRetry: Bool {
     guard requiresManualRetry, case .quotaReached = unavailability else { return false }
     return reachedPools.flatMap(\.exhaustedWindows).allSatisfy { $0.manualRetrySerial != nil }
   }
@@ -223,18 +230,25 @@ enum HarnessFallbackResolver {
     kind: HarnessAgentKind?,
     model: String?,
     chain: [HarnessFallbackCandidate],
-    policy: HarnessFallbackPolicyContext, manualSelection: Bool = false
+    policy: HarnessFallbackPolicyContext, retryLimit: HarnessAgyManualRetry.Limit? = nil
   ) -> HarnessRootLaunchResolution {
     let draftMode: HarnessACPInitialModelMode = model != nil ? .required : .fallbackToCurrent
     var draftEvaluation: HarnessCandidateEvaluation?
     if let kind {
       let evaluation = HarnessFallbackEvaluator.evaluate(kind: kind, model: model, policy: policy)
-      if evaluation.isUsable || (manualSelection && evaluation.allowsManualRetry) {
+      if evaluation.isUsable || (retryLimit != nil && retryLimit == evaluation.retryLimit) {
         return .launch(kind: kind, model: model, initialModelMode: draftMode, didFallback: false)
       }
       draftEvaluation = evaluation
     }
     guard !chain.isEmpty else {
+      if let evaluation = draftEvaluation, evaluation.requiresManualRetry {
+        let candidates =
+          evaluation.model.map { [HarnessFallbackCandidate(kind: evaluation.kind, model: $0)] }
+          ?? []
+        return .allCandidatesUnavailable(
+          .init(chain: candidates, evaluations: [evaluation], selectedIndex: nil))
+      }
       if let kind, draftEvaluation?.isAdapterAvailable == true {
         return .launch(kind: kind, model: model, initialModelMode: draftMode, didFallback: false)
       }

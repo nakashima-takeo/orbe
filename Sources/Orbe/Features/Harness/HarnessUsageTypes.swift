@@ -98,7 +98,9 @@ struct HarnessQuotaPool: Equatable, Sendable, Identifiable {
     self.weeklyOverageIncluded = weeklyOverageIncluded
   }
 
-  var agyFamily: String? {
+  var agyFamily: String? { Self.agyFamily(id: id, label: label) }
+
+  static func agyFamily(id: String, label: String? = nil) -> String? {
     let name = "\(id) \(label ?? "")".lowercased()
     if name.contains("3p") { return "3p" }
     return HarnessCLIQuota.agyFamily(for: name)
@@ -124,10 +126,14 @@ struct HarnessQuotaPool: Equatable, Sendable, Identifiable {
     return next.hasAnyWindow ? next : nil
   }
 
-  func clearingManualLimit() -> HarnessQuotaPool {
-    HarnessQuotaPool(
-      id: id, label: label, fiveHour: fiveHour?.manualRetrySerial == nil ? fiveHour : nil,
-      weekly: standardWeekly?.manualRetrySerial == nil ? standardWeekly : nil,
+  func clearingManualLimit(_ serials: [Meter: UInt64]) -> HarnessQuotaPool {
+    func keep(_ window: HarnessQuotaWindow?, _ meter: Meter) -> HarnessQuotaWindow? {
+      guard let serial = serials[meter], window?.manualRetrySerial == serial else { return window }
+      return nil
+    }
+    return HarnessQuotaPool(
+      id: id, label: label, fiveHour: keep(fiveHour, .fiveHour),
+      weekly: keep(standardWeekly, .weekly),
       weeklyOverageIncluded: weeklyOverageIncluded)
   }
 
@@ -345,14 +351,28 @@ struct HarnessCLIQuota: Equatable, Sendable, Identifiable {
 }
 
 struct HarnessAgyManualRetry: Equatable, Sendable {
+  struct Limit: Equatable, Sendable {
+    let poolId: String
+    let serials: [HarnessQuotaPool.Meter: UInt64]
+  }
+
   let adapter: HarnessAdapterCommand
-  let poolId: String
-  let serial: UInt64
+  let model: String?
+  let limit: Limit
+
+  func matches(_ completed: String?) -> Bool {
+    if model == completed { return true }
+    guard let family = HarnessCLIQuota.agyFamily(for: completed) else { return false }
+    return family
+      == (HarnessCLIQuota.agyFamily(for: model) ?? HarnessQuotaPool.agyFamily(id: limit.poolId))
+  }
 }
 
 enum HarnessUsageSignal: Equatable, Sendable {
   case agyRetrySucceeded(HarnessAgyManualRetry)
-  case quotaStatusUpdated(kind: HarnessAgentKind, status: HarnessACPQuotaStatus)
+  case quotaStatusUpdated(
+    kind: HarnessAgentKind, status: HarnessACPQuotaStatus,
+    agyAdapterCommand: HarnessAdapterCommand? = nil)
   case claudeRateLimitReceived(HarnessACPClaudeRateLimit)
   case quotaCapableSessionConnected(kind: HarnessAgentKind)
   case turnCompleted(kind: HarnessAgentKind, isRoot: Bool)

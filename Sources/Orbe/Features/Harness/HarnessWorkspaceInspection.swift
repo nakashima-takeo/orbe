@@ -39,12 +39,12 @@ struct HarnessWorkspaceInspection {
       approvalPolicy: approvalPolicy)
   }
 
-  func resolveRootLaunch(for draft: HarnessDraftConfig, manualSelection: Bool = false)
+  func resolveRootLaunch(for draft: HarnessDraftConfig)
     -> HarnessRootLaunchResolution
   {
     HarnessFallbackResolver.resolveRootLaunch(
       kind: draft.kind, model: draft.model, chain: rootChain, policy: policy,
-      manualSelection: manualSelection)
+      retryLimit: draft.retryLimit)
   }
 
   func refreshFreshDraft(

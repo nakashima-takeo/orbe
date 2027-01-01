@@ -82,7 +82,11 @@ struct HarnessEffortChoice: Equatable, Sendable {
   ) -> HarnessEffortLaunchCheck {
     let answersProbe = adapterStatuses.map { $0[kind]?.answersModelProbe == true } ?? true
     let options =
-      probe == nil ? candidates?.fetchedOptions : probe?.efforts?[model]?.fetchedOptions
+      probe == nil || probe == .invalidated
+      ? candidates?.fetchedOptions : probe?.efforts?[model]?.fetchedOptions
+    if probe == .invalidated, answersProbe, options == nil, kind.isSelectableEffort(effort) {
+      return .needsProbe
+    }
     guard let unavailable = unavailability(in: answersProbe ? options : nil) else { return .usable }
     if probe == nil, kind.isSelectableEffort(effort) { return .needsProbe }
     return .unavailable(unavailable)

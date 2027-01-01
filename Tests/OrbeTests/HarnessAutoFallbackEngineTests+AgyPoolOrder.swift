@@ -122,3 +122,99 @@ extension HarnessAutoFallbackEngineTests {
     }
   }
 }
+
+extension HarnessAutoFallbackEngineTests {
+  func testAgyLimitArrivingDuringModelSwitchPreventsResendAndReselection() throws {
+    for rejectsFirst in [false, true] {
+      let provider = StubHarnessUsageProvider()
+      HarnessUsageProviderFactory.makeOverride = { provider }
+      let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+      let gate = TestScratch.caseDir.appendingPathComponent("model-\(rejectsFirst)")
+      defer {
+        try? Data().write(to: gate)
+        Support.shutdownAll(runtime.hubRegistry)
+        runtime.finalizeForTermination()
+      }
+      try Data().write(to: gate)
+      let requests = HarnessRequestLog()
+      let command =
+        agyCommand(requests) + " --model-gate " + ShellWord.quoted(gate.path)
+        + " --add-model gpt-5" + (rejectsFirst ? " --reject-model claude-sonnet-4" : "")
+      let fallback = HarnessPromptLog(name: "late-\(rejectsFirst)")
+      try configureAgy(runtime, command: { command }, fallback: fallback)
+      try runtime.configStore.setGlobalFallbackPriority([
+        Support.fake(.agy, "claude-sonnet-4"), Support.fake(.agy, "gpt-5"), Support.fake(.codex),
+      ])
+      let workspace = UUID()
+      let hub = try HarnessAgyConversationCommands().open(in: runtime, workspace: workspace)
+      let settings = runtime.effectiveSettingsForWorkspace(workspace)
+      let other = try Support.awaitMain {
+        try await runtime.hubRegistry.openNew(
+          Support.makeOptions(
+            workspaceId: workspace, kind: .agy, model: "gpt-5",
+            autoFallbackDisabled: true, launcher: runtime.makeAdapterLauncher { settings }))
+      }
+      provider.outcomes.set([
+        .agy: .loaded(
+          pools: [
+            HarnessFallbackFixtures.pool("gemini", fiveHour: 100, resetsIn: nil),
+            HarnessFallbackFixtures.pool("3p", fiveHour: 10, resetsIn: nil),
+          ], overage: nil)
+      ])
+      requests.clear()
+      try FileManager.default.removeItem(at: gate)
+      let prompt = "!say ⚠ Quota exceeded."
+      hub.submitHuman(prompt)
+      pumpMain(until: { requests.sent.contains("model=claude-sonnet-4") }, "切替要求の到達")
+      other.submitHuman(#"!prompt-error -32003 {"poolId":"3p"}"#)
+      Support.waitForOutcomes(in: other, atLeast: 1)
+      try Data().write(to: gate)
+      Support.waitForOutcomes(in: hub, atLeast: 1)
+      XCTAssertEqual(requests.sent.filter { $0 == "session/prompt" }.count, 2)
+      XCTAssertFalse(requests.sent.contains("model=gpt-5"))
+      XCTAssertEqual(Probe.handoffs(hub).map(\.toKind), [.codex])
+      XCTAssertEqual(fallback.texts, [prompt])
+      XCTAssertEqual(Probe.deliveredCount(hub), 1)
+    }
+  }
+
+  func testAgyInitialAndUpdatedQuotaStatusBlockOnlyTheReportingCommand() throws {
+    for initial in [true, false] {
+      let provider = StubHarnessUsageProvider()
+      provider.outcomes.set([.agy: .failed])
+      HarnessUsageProviderFactory.makeOverride = { provider }
+      let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+      defer {
+        Support.shutdownAll(runtime.hubRegistry)
+        runtime.finalizeForTermination()
+      }
+      let status =
+        #"{"pools":[{"poolId":"gemini","state":"exhausted","meters":["#
+        + #"{"meterId":"primary","usedPercent":100,"window":"PT5H"}]}]}"#
+      let command =
+        HarnessAgyConversationCommands().first
+        + (initial ? " --initial-quota --quota-json " + ShellWord.quoted(status) : "")
+      let id = UUID()
+      runtime.effectiveSettingsForWorkspace = { workspace in
+        var layer = SettingsLayer()
+        layer[SettingKeys.harnessAdapterCommandAgy] =
+          workspace == id ? command : command + " --add-model other"
+        return EffectiveSettings(layer)
+      }
+      var changes = [HarnessFallbackPolicyChangeReason]()
+      runtime.onFallbackPolicyChanged = { changes.append($0) }
+      let hub = try HarnessAgyConversationCommands().open(in: runtime, workspace: id)
+      if !initial {
+        hub.submitHuman("!quota-push " + status)
+        Support.waitForOutcomes(in: hub, atLeast: 1)
+      }
+      for workspace in [id, UUID()] {
+        let policy = runtime.fallbackLaunchContext(workspaceId: workspace).policy
+        let target = HarnessFallbackEvaluator.evaluate(
+          kind: .agy, model: "gemini-pro", policy: policy)
+        XCTAssertEqual(target.isLaunchable, workspace != id)
+      }
+      XCTAssertEqual(changes.filter { $0 == .usage(.agy) }.count, 1)
+    }
+  }
+}

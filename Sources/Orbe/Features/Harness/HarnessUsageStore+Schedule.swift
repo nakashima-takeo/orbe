@@ -77,39 +77,14 @@ extension HarnessUsageStore {
     }
   }
 
-  struct AgyUsage {
-    var confirmed: HarnessCLIQuota?
-    var poolSerials: [String: UInt64] = [:]
-    var querySerial: UInt64 = 0
-    var schedule = Schedule()
-
-    func merging(
-      _ result: HarnessCLIQuota, since serial: UInt64,
-      preserving exhausted: [HarnessQuotaPool] = []
-    ) -> HarnessCLIQuota {
-      let newer =
-        confirmed?.pools.filter { pool in
-          (poolSerials[pool.id] ?? 0) > serial
-            && (pool.isExhausted || !exhausted.contains { $0.id == pool.id })
-        } ?? []
-      guard !newer.isEmpty else { return result }
-      var pools = result.pools
-      for pool in newer {
-        if let index = pools.firstIndex(where: { $0.id == pool.id }) {
-          pools[index] = pool
-        } else {
-          pools.append(pool)
-        }
-      }
-      return HarnessCLIQuota(
-        kind: .agy, state: .loaded, pools: pools,
-        updatedAt: result.updatedAt ?? confirmed?.updatedAt,
-        isRefreshing: false, overage: result.overage, isPartial: result.state != .loaded)
-    }
-  }
-
-  func agyQuota(for adapter: HarnessAdapterCommand) -> HarnessCLIQuota? {
-    agyUsageByTarget[.resolved(adapter.target)]?.confirmed
+  func agyQuota(
+    for adapter: HarnessAdapterCommand, verified: HarnessCLIQuota? = nil, model: String? = nil
+  ) -> HarnessCLIQuota? {
+    let usage = agyUsageByTarget[.resolved(adapter.target)]
+    guard let verified else { return usage?.confirmed }
+    let exhausted = verified.exhaustionSummary(forModel: model, hints: .empty, at: now())
+      .exhaustedPools
+    return usage?.merging(verified, since: 0, preserving: exhausted) ?? verified
   }
 
   func launchQuotas(

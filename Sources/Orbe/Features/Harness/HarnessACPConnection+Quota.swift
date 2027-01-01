@@ -12,7 +12,10 @@ extension HarnessACPConnection {
       defer { if committing { initialRateLimits = nil } }
       var signals: [HarnessUsageSignal] = []
       if let lastQuotaStatus {
-        signals.append(.quotaStatusUpdated(kind: kind, status: lastQuotaStatus))
+        signals.append(
+          .quotaStatusUpdated(
+            kind: kind, status: lastQuotaStatus,
+            agyAdapterCommand: kind == .agy ? adapterCommand : nil))
       }
       if kind == .claude, let initialRateLimits {
         signals += initialRateLimits.keys.sorted().compactMap { initialRateLimits[$0] }

@@ -4,6 +4,8 @@ extension HarnessHubRegistry {
   struct QuotaModelHintsObservation: Equatable {
     let global: HarnessQuotaModelHints
     let byHub: [ObjectIdentifier: HarnessQuotaModelHints]
+    var byConnection: [ObjectIdentifier: [String: HarnessQuotaModelHints]] = [:]
+    var byCommand: [String?: HarnessQuotaModelHints] = [:]
   }
 
   func liveModelChoice(
@@ -36,20 +38,36 @@ extension HarnessHubRegistry {
       resolved
       ?? HarnessModelCatalog.resolveOptions(
         for: .claude, hubRegistry: self, currentHub: hub, source: source)
-    return options.quotaHints.overriding(
-      with: hub?.verifiedModelChoice(for: .claude, validFor: source))
+    return options.launchHints(
+      verified: hub?.verifiedModelChoice(for: .claude, validFor: source))
   }
 
   func captureQuotaModelHintsObservation() -> QuotaModelHintsObservation {
     let global = quotaModelHints(preferredHub: nil)
     var byHub: [ObjectIdentifier: HarnessQuotaModelHints] = [:]
+    var byConnection: [ObjectIdentifier: [String: HarnessQuotaModelHints]] = [:]
+    var byCommand: [String?: HarnessQuotaModelHints] = [:]
+    for cached in modelCaches[.claude] ?? [] {
+      guard case .probe(let source, _) = cached.source else { continue }
+      byCommand[source.customAdapterCommand] = launchModelHints(for: source)
+    }
     for hub in activeHubs where !hub.closing {
+      for session in hub.sessionList where session.kind == .claude && session.process == .ready {
+        guard let connection = session.connection else { continue }
+        let choice =
+          hub.verifiedModelChoice(for: .claude, validFor: connection.probeSource)
+          ?? session.currentModelChoice
+        byConnection[ObjectIdentifier(hub), default: [:]][session.id] = HarnessQuotaModelHints(
+          claudeChoice: choice)
+      }
       byHub[ObjectIdentifier(hub)] =
         hub.probeSourceProvider?(.claude).map {
           launchModelHints(for: $0, hub: hub)
         } ?? quotaModelHints(preferredHub: hub)
     }
-    return QuotaModelHintsObservation(global: global, byHub: byHub)
+    return QuotaModelHintsObservation(
+      global: global, byHub: byHub,
+      byConnection: byConnection, byCommand: byCommand)
   }
 
   func emitQuotaModelHintsChangeIfNeeded() {
@@ -59,9 +77,16 @@ extension HarnessHubRegistry {
     let globalChanged = next.global != prev.global
     let changedHubIds = Set(
       next.byHub.compactMap { id, hints in
-        (prev.byHub[id] ?? prev.global) != hints ? id : nil
+        let changed =
+          (prev.byHub[id] ?? prev.global) != hints
+          || next.byConnection[id]?.contains { session, value in
+            (prev.byConnection[id]?[session] ?? prev.byHub[id] ?? prev.global) != value
+          } == true
+        return changed ? id : nil
       })
-    guard globalChanged || !changedHubIds.isEmpty else { return }
+    guard globalChanged || prev.byCommand != next.byCommand || !changedHubIds.isEmpty else {
+      return
+    }
     onQuotaModelHintsChanged?(.claude, changedHubIds)
   }
 

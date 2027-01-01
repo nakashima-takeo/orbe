@@ -7,28 +7,6 @@ enum HarnessProcessState: Equatable, Sendable {
   case closing
 }
 
-struct HarnessInboxItem: Equatable, Sendable {
-  enum SendNow: Equatable, Sendable {
-    case none
-    case steering
-    case afterTurn
-  }
-
-  struct Recovery: Equatable, Sendable {
-    let connectionToken: UInt64
-    let modelRevision: UInt64
-    let continuation: HarnessMessages.AutoFallbackContinuation?
-  }
-
-  let id = UUID()
-  let delivery: HarnessDelivery
-  var startsTurn: Bool
-  var recovery: Recovery?
-  var sendNow = SendNow.none
-
-  var isSendNowTarget: Bool { delivery.kind.isUserInput && sendNow == .none }
-}
-
 @MainActor
 protocol HarnessSessionHost: AnyObject {
   var isClosing: Bool { get }
@@ -76,6 +54,10 @@ protocol HarnessSessionHost: AnyObject {
     _ session: HarnessSession, failure: HarnessTurnFailure, budget: ActiveTurnBudget
   ) async -> HarnessTurnQuotaHandling
   func processRecoveryProbe(for session: HarnessSession) async
+  func unavailableContinuationReason(_ session: HarnessSession) -> HarnessAutoFallbackReason?
+  func continueDeliveredTurn(
+    _ session: HarnessSession, budget: ActiveTurnBudget, reason: HarnessAutoFallbackReason
+  ) async -> HarnessTurnQuotaHandling
   func holdContinuationIfUnavailable(_ session: HarnessSession) -> Bool
   func sendEffortBeforeTurn(_ session: HarnessSession) async -> Bool
   func emitHook(_ notification: HarnessHookNotification, for session: HarnessSession)
@@ -292,9 +274,13 @@ final class HarnessSession {
     return closed
   }
 
-  func enqueue(delivery: HarnessDelivery, answers: HarnessWait?, startsTurn: Bool) {
+  func enqueue(
+    delivery: HarnessDelivery, answers: HarnessWait?, startsTurn: Bool,
+    retryLimit: HarnessAgyManualRetry.Limit? = nil
+  ) {
     if let answers { removeWait(answers) }
-    inbox.append(HarnessInboxItem(delivery: delivery, startsTurn: startsTurn))
+    inbox.append(
+      HarnessInboxItem(delivery: delivery, startsTurn: startsTurn, retryLimit: retryLimit))
     if isRoot, startsTurn {
       host?.onRootStartingInboxEnqueued()
     }

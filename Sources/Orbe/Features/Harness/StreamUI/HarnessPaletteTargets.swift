@@ -41,14 +41,7 @@ struct HarnessModelPaletteTarget {
   var connectedAgy: () -> HarnessAdapterCommand? = { nil }
 
   var launchQuotas: [HarnessAgentKind: HarnessCLIQuota] {
-    guard let usageStore else { return [:] }
-    if let adapter = connectedAgy() {
-      var quotas = usageStore.quotasByKind
-      quotas[.agy] = usageStore.agyQuota(for: adapter)
-      return quotas
-    }
-    return usageStore.launchQuotas(
-      agyCommand: efforts?.probeSource(.agy)?.customAdapterCommand, cwd: efforts?.folder())
+    HarnessUsageSelection(efforts: efforts, connected: connectedAgy()).quotas(in: usageStore)
   }
 
   var probeStatuses: [HarnessAgentKind: HarnessModelProbeStatus] {
@@ -76,6 +69,8 @@ struct HarnessEffortTargetState: Equatable, Sendable {
   let options: [HarnessEffortOption]?
   let recommended: String?
   var blocker: HarnessEffortChangeBlocker?
+  var openingEffort: String?
+  var isConnectedAgy = false
 }
 
 @MainActor
@@ -85,11 +80,38 @@ struct HarnessEffortPaletteTarget {
   let efforts: HarnessDefaultEffortSource
 }
 
+@MainActor
+struct HarnessUsageSelection {
+  var efforts: HarnessDefaultEffortSource?
+  var connected: HarnessAdapterCommand?
+
+  func quotas(in store: HarnessUsageStore?) -> [HarnessAgentKind: HarnessCLIQuota] {
+    guard let store else { return [:] }
+    if let connected {
+      var quotas = store.quotasByKind
+      quotas[.agy] = store.agyQuota(for: connected)
+      return quotas
+    }
+    guard let efforts else { return store.quotasByKind }
+    return store.launchQuotas(
+      agyCommand: efforts.probeSource(.agy)?.customAdapterCommand, cwd: efforts.folder())
+  }
+
+  func refresh(in store: HarnessUsageStore?, manual: Bool) {
+    let source = efforts?.probeSource(.agy)
+    store?.refresh(
+      force: manual, isManual: manual,
+      customAdapterCommands: source.map { [.agy: $0.customAdapterCommand] } ?? [:],
+      workspaceId: source?.workspaceId, connectedAgy: connected)
+  }
+}
+
 struct HarnessUsageTargetState: Equatable, Sendable {
   let activeKind: HarnessAgentKind?
   let activeModel: String?
   let contextUsage: HarnessContextUsage?
   let location: HarnessWorkingLocation?
+  var modelHints: HarnessQuotaModelHints?
 }
 
 @MainActor
@@ -98,6 +120,17 @@ struct HarnessUsageTarget {
   let usageStore: HarnessUsageStore?
   let previewNow: Date?
   var policy = HarnessFallbackPolicyReader()
+  var selection: () -> HarnessUsageSelection = { HarnessUsageSelection() }
+
+  var quotas: [HarnessAgentKind: HarnessCLIQuota] { selection().quotas(in: usageStore) }
+
+  func refresh(manual: Bool) { selection().refresh(in: usageStore, manual: manual) }
+}
+
+extension HarnessStreamModel {
+  var displayedSession: HarnessSession? {
+    liveHub?.sessionById[activeDisplayedSessionId]
+  }
 }
 
 extension HarnessUsageTarget {
@@ -120,12 +153,22 @@ extension HarnessUsageTarget {
           activeKind: summary?.kind,
           activeModel: summary?.model,
           contextUsage: stream.isLive ? stream.displayedContextUsage : nil,
-          location: stream.workingLocation
+          location: stream.workingLocation,
+          modelHints: summary?.kind == .claude
+            ? stream.displayedSession.map {
+              HarnessQuotaModelHints(claudeChoice: $0.currentModelChoice)
+            } : nil
         )
       },
       usageStore: stream.usageStore,
       previewNow: stream.previewNow,
-      policy: stream.fallbackPolicy
+      policy: stream.fallbackPolicy,
+      selection: { [weak stream] in
+        let session = stream?.displayedSession
+        return HarnessUsageSelection(
+          efforts: stream?.efforts,
+          connected: session?.kind == .agy ? session?.connection?.adapterCommand : nil)
+      }
     )
   }
 }

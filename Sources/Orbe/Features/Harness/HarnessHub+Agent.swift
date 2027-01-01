@@ -17,31 +17,29 @@ extension HarnessHub {
       throw CancellationError()
     }
     let originTurn = session.turn
-    let first = try hub.runTool(name: "Agent", session: session) {
-      try hub.executeAgent(input, session: session, probe: nil)
-    }
-    let response: HarnessModelProbeResponse?
-    switch first {
-    case .accepted(let result):
-      return result
-    case .needsModelProbe(let kind, let condition):
-      response = await hub.probeAgentModelOptions(kind, condition: condition, session: session)
-    }
-    guard !hub.closing else { throw HarnessHubError.hubClosed }
-    guard !Task.isCancelled, session.isActiveConnection(token: token), let originTurn,
-      session.turn === originTurn
-    else { throw CancellationError() }
-    return try hub.runTool(name: "Agent", session: session) {
-      let outcome =
-        response.map { $0.validated(for: hub.probeSourceProvider?($0.source.kind)) }
-        ?? .failed(HarnessMessages.listModelsUnavailableError)
-      switch try hub.executeAgent(input, session: session, probe: outcome) {
+    var outcome: HarnessModelProbeResult?
+    while true {
+      let decision = try hub.runTool(name: "Agent", session: session) {
+        try hub.executeAgent(input, session: session, probe: outcome)
+      }
+      switch decision {
       case .accepted(let result):
         return result
-      case .needsModelProbe(let retryKind, _):
-        throw Self.reject(
-          HarnessMessages.agentExplicitModelOptionsUnavailableError(
-            kind: retryKind, requested: input.model ?? "", reason: outcome.failureReason))
+      case .needsModelProbe(let kind, let condition):
+        guard outcome == nil || outcome == .invalidated else {
+          throw Self.reject(
+            HarnessMessages.agentExplicitModelOptionsUnavailableError(
+              kind: kind, requested: input.model ?? "", reason: outcome?.failureReason))
+        }
+        let response = await hub.probeAgentModelOptions(
+          kind, condition: condition, session: session)
+        guard !hub.closing else { throw HarnessHubError.hubClosed }
+        guard !Task.isCancelled, session.isActiveConnection(token: token), let originTurn,
+          session.turn === originTurn
+        else { throw CancellationError() }
+        outcome =
+          response.map { $0.launchResult(for: hub.probeSourceProvider?($0.source.kind)) }
+          ?? .failed(HarnessMessages.listModelsUnavailableError)
       }
     }
   }
@@ -136,7 +134,9 @@ extension HarnessHub {
       globalChain: launch?.config.globalFallbackPriority ?? [],
       callerKind: parent.kind, callerModel: parent.currentModel,
       lastManualModel: input.cli.flatMap { launch?.config.lastManualModel(for: $0) },
-      policy: launch?.policy)
+      policy: launch?.policy,
+      verifiedClaudeChoice: verifiedModelChoice(
+        for: .claude, validFor: probeSourceProvider?(.claude)))
     let resolution = HarnessFallbackResolver.resolveAgentLaunch(
       request,
       modelOptions: { agentModelOptions(for: $0, caller: parent) },

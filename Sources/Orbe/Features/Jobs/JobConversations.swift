@@ -199,7 +199,7 @@ extension JobConversations {
         adapterStatuses: runtime.inspectAdapters(settings: settings), workspaceId: workspace,
         cwd: cwd)
       let probe = response.map {
-        $0.validated(
+        $0.launchResult(
           for: runtime.probeSource(for: $0.source.kind, workspaceId: workspace, settings: settings))
       }
       let resolution = HarnessFallbackResolver.resolveJobLaunch(

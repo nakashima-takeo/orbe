@@ -63,10 +63,10 @@ extension HarnessModelPaletteTarget {
       previewNow: nil,
       isDraft: true,
       confirmCurrent: .sync { [weak stream] in
-        guard let body = stream?.boundBody, composableDraft(stream) != nil else {
+        guard let stream, let draft = composableDraft(stream), let kind = draft.kind else {
           return .rejected(HarnessParentHandoffBlocker.closing.message)
         }
-        body.updateFreshDraft { $0.discardEffort() }
+        stream.actions.onSetDraftModel(draft.model, kind)
         return .kept
       },
       efforts: stream.efforts,

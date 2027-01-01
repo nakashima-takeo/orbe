@@ -72,6 +72,12 @@ extension HarnessLaunchAndFirstInputTests {
     limit(root, until: now + 120)
     let first = try open(root)
     let second = try open(sub)
+    for (tab, exhausted) in [(first, true), (second, !relative)] {
+      let stream = try XCTUnwrap(wc.harnessHost(of: tab)?.streamModel)
+      let displayed = stream.usageTarget.quotas[.agy]?.exhaustionSummary(
+        forModel: "gemini-pro", hints: .empty, at: now)
+      XCTAssertEqual(displayed?.isExhausted ?? false, exhausted)
+    }
     XCTAssertEqual(first.harnessBody?.draftConfig?.kind, .codex)
     XCTAssertEqual(second.harnessBody?.draftConfig?.kind, relative ? .agy : .codex)
     wc.session.reconcileHarnessTabsAfterChange(.adapterAvailabilityChanged([.claude]))
@@ -138,7 +144,7 @@ extension HarnessLaunchAndFirstInputTests {
     }
     let (body, stream) = try launchDraft(in: wc)
     XCTAssertEqual(body.draftConfig?.kind, .codex)
-    body.updateFreshDraft { $0.select(kind: .agy, model: "claude-sonnet-4") }
+    stream.actions.onSetDraftModel("claude-sonnet-4", .agy)
     stream.composer.updateDraftFromUser("!say 明示選択")
     stream.submitComposer()
     pumpMain(until: {
@@ -156,5 +162,54 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertTrue(
       HarnessFallbackEvaluator.evaluate(kind: .agy, model: "claude-sonnet-4", policy: policy)
         .isLaunchable)
+  }
+}
+
+extension HarnessLaunchAndFirstInputTests {
+  func testRestoredAgySelectionDoesNotRequestRetryButConfirmingTheCurrentDraftDoes() throws {
+    for confirm in [true, false] {
+      var global = SettingsLayer()
+      global[SettingKeys.harnessAdapterCommandAgy] =
+        "'\(HarnessTestSupport.fakeACPPath)' --cli-style agy"
+      global[SettingKeys.harnessAdapterCommandCodex] =
+        "'\(HarnessTestSupport.fakeACPPath)' --cli-style codex"
+      let wc = try restoreWorkspaces(
+        [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
+      defer {
+        Support.shutdownAll(wc.harnessHubRegistry)
+        wc.session.finalizeHarnessForTermination()
+      }
+      let runtime = wc.harnessRuntime
+      let settings = runtime.effectiveSettingsForWorkspace(wc.current.id)
+      let adapter = try runtime.adapterResolver.resolveCommand(for: .agy, settings: settings)
+        .inDirectory(repo.root)
+      try runtime.configStore.setGlobalFallbackPriority([Support.fake(.agy), Support.fake(.codex)])
+      if !confirm { try runtime.configStore.recordManualSelection(kind: .agy, model: "fake-small") }
+      func limit() {
+        runtime.usageStore.handleSignal(
+          .quotaExceeded(
+            kind: .agy, model: "fake-small", sessionModelHints: nil,
+            detail: .init(
+              poolId: "gemini", meterId: nil, resetsAt: nil, rateLimit: nil, source: .acpError),
+            agyAdapterCommand: adapter))
+      }
+      if !confirm { limit() }
+      let (body, stream) = try launchDraft(in: wc)
+      if confirm {
+        stream.openModelPalette()
+        let palette = try XCTUnwrap(wc.model.harnessModelPalette)
+        limit()
+        palette.tap("agy/current")
+      }
+      stream.composer.updateDraftFromUser("!say 送信先")
+      stream.submitComposer()
+      pumpMain(
+        until: {
+          guard case .live(let hub) = body.binding else { return false }
+          return Support.outcomeCount(in: hub) == 1
+        }, "下書きの送信完了")
+      guard case .live(let hub) = body.binding else { return XCTFail("初回送信に失敗") }
+      XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.kind, confirm ? .agy : .codex)
+    }
   }
 }

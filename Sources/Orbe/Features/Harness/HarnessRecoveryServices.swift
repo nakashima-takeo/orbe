@@ -5,7 +5,8 @@ struct HarnessRecoveryServices {
   var timing: HarnessRecoveryTiming
   var scheduleTimer: HarnessRecoveryTimerScheduler
   var refreshUsage: @MainActor ([HarnessAgentKind]) async -> Void
-  var connectedAgyQuota: (@MainActor (HarnessAdapterCommand) -> HarnessCLIQuota?)?
+  var connectedAgyQuota:
+    (@MainActor (HarnessAdapterCommand, HarnessCLIQuota?, String?) -> HarnessCLIQuota?)?
   var agyAdapterCommand: (@MainActor () -> HarnessAdapterCommand?)?
 
   static var standalone: Self {

@@ -38,7 +38,7 @@ extension HarnessListModelsRuntimeTests {
       choice: .init(
         configId: "model", currentValue: "gemini-x",
         options: [.init(value: "gemini-x", name: "X")]))
-    assertLaunches(options: current, result: changed, effort: "max")
+    assertCurrentEffortRequired(options: current, result: changed)
     runtime.effectiveSettingsForWorkspace = { _ in
       var settings = SettingsLayer()
       settings[SettingKeys.harnessAdapterCommandAgy] = "a acp"
@@ -49,7 +49,7 @@ extension HarnessListModelsRuntimeTests {
     let invalidated = response.validated(
       for: runtime.probeSource(for: .agy, workspaceId: workspace))
     XCTAssertEqual(invalidated, .invalidated)
-    assertLaunches(options: current, result: invalidated, effort: "max")
+    assertCurrentEffortRequired(options: current, result: invalidated)
   }
 
   func testInvalidatedInitialModelFetchWithoutEffortCannotAuthorizeLaunch() throws {
@@ -83,7 +83,8 @@ extension HarnessListModelsRuntimeTests {
   }
 
   private func resolveLaunches(
-    options: HarnessModelCatalogResolvedOptions, result: HarnessModelProbeResult, effort: String?
+    options: HarnessModelCatalogResolvedOptions, result: HarnessModelProbeResult, effort: String?,
+    candidates: HarnessEffortCandidates? = nil
   ) -> (HarnessAgentLaunchResolution, HarnessJobLaunchResolution) {
     let policy = HarnessFallbackFixtures.policy(sources: [
       .agy: .custom(command: "a acp", answersModelProbe: true)
@@ -92,13 +93,30 @@ extension HarnessListModelsRuntimeTests {
       .init(
         explicitKind: .agy, explicitModel: "gemini-x", explicitEffort: effort, globalChain: [],
         callerKind: .claude, callerModel: nil, lastManualModel: nil, policy: policy),
-      modelOptions: { _ in options }, effortCandidates: { _, _ in nil }, probe: result)
+      modelOptions: { _ in options }, effortCandidates: { _, _ in candidates }, probe: result)
     let job = HarnessFallbackResolver.resolveJobLaunch(
       .init(
         explicitKind: .agy, explicitModel: "gemini-x", explicitEffort: effort, globalChain: [],
         fallbackKind: .agy, fallbackModel: nil, lastManualModel: nil, policy: policy),
-      modelOptions: { _ in options }, effortCandidates: { _, _ in nil }, probe: result)
+      modelOptions: { _ in options }, effortCandidates: { _, _ in candidates }, probe: result)
     return (agent, job)
+  }
+
+  private func assertCurrentEffortRequired(
+    options: HarnessModelCatalogResolvedOptions, result: HarnessModelProbeResult
+  ) {
+    let (agent, job) = resolveLaunches(options: options, result: result, effort: "max")
+    XCTAssertEqual(agent, .needsModelProbe(kind: .agy, condition: .always))
+    XCTAssertEqual(job, .needsModelProbe(kind: .agy, condition: .always))
+    let known = HarnessEffortCandidates(
+      options: [.init(value: "low", detail: nil)],
+      recommended: nil, isFetched: true)
+    let (child, step) = resolveLaunches(
+      options: options, result: result, effort: "max", candidates: known)
+    let unavailable = HarnessUnavailableEffort(
+      kind: .agy, model: "gemini-x", effort: "max", selectable: ["low"])
+    XCTAssertEqual(child, .explicitEffortUnavailable(unavailable))
+    XCTAssertEqual(step, .explicitEffortUnavailable(unavailable))
   }
 
   private func assertLaunches(

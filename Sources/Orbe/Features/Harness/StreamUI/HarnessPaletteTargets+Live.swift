@@ -141,7 +141,9 @@ extension HarnessEffortPaletteTarget {
             efforts.probeStore.effortCatalog.candidates(for: $0.probeSource, model: model)?
               .recommended
           },
-          blocker: hub.effortChangeBlocker
+          blocker: hub.effortChangeBlocker,
+          openingEffort: root.connection?.openingEffort,
+          isConnectedAgy: root.kind == .agy
         )
       },
       applyEffort: .async { [weak stream, weak hub] value in

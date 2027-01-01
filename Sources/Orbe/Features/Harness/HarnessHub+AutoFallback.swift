@@ -71,14 +71,12 @@ extension HarnessHub {
     let plan = sessionPlan(for: session, launch: launch)
     let current = evaluateCurrent(session, policy: plan.policy)
     session.agyManualRetry = nil
-    if current.allowsManualRetry, origin == .manual, session.isRoot,
-      !session.isResumingFromRecovery,
+    if session.isRoot, !session.isResumingFromRecovery,
       session.fallbackCycle.triedCandidates.isEmpty,
-      session.inbox.first(where: \.startsTurn)?.delivery.kind.isUserInput == true,
-      let adapter = session.connection?.adapterCommand, let pool = current.reachedPools.first,
-      let serial = pool.exhaustedWindows.compactMap(\.manualRetrySerial).max()
+      let limit = current.retryLimit, session.inbox.first(where: \.startsTurn)?.retryLimit == limit,
+      let adapter = session.connection?.adapterCommand
     {
-      session.agyManualRetry = .init(adapter: adapter, poolId: pool.id, serial: serial)
+      session.agyManualRetry = .init(adapter: adapter, model: session.currentModel, limit: limit)
       return .proceed
     }
     if !plan.defersAgyConnection,
@@ -92,6 +90,11 @@ extension HarnessHub {
         session,
         detail: Self.exhaustedDetail(of: session, reason: plan.unavailability(of: current)),
         childFailureReason: HarnessMessages.fallbackDisabledUnavailableReason)
+      return .handled
+    }
+    if plan.chain.isEmpty, current.requiresManualRetry {
+      stopUndeliveredExhausted(
+        session, detail: Self.exhaustedDetail(of: session, reason: .manualRetryRequired))
       return .handled
     }
     guard !plan.chain.isEmpty || plan.defersAgyConnection else { return .proceed }
@@ -131,6 +134,7 @@ extension HarnessHub {
     switch exceeded.source {
     case .agyWarningVerified(let quota):
       session.fallbackCycle.verifiedAgyQuota = quota
+      session.fallbackCycle.verifiedAgyModel = session.currentModel
     case .acpError:
       if session.kind == .agy, let verified = session.fallbackCycle.verifiedAgyQuota,
         let patched = verified.applyingRuntimeExceeded(
@@ -144,6 +148,21 @@ extension HarnessHub {
       plan.unavailability(of: evaluateCurrent(session, policy: plan.policy)),
       exceededResetAt: exceeded.resetsAt)
     session.fallbackCycle.markRuntimeExceeded(kind: session.kind, model: session.currentModel)
+    if session.kind == .agy, session.connection?.agyUsage == nil,
+      exceeded.resetsAt.map({ $0 > now() }) != true,
+      evaluateCurrent(session, policy: plan.policy).exhaustedPools.isEmpty,
+      let model = session.currentModel, let adapter = session.connection?.adapterCommand
+    {
+      let key = HarnessFallbackCandidateKey(kind: .agy, model: model)
+      session.fallbackCycle.unqueryableLimits[key] = adapter
+      session.fallbackCycle.failureReasons[key] = .manualRetryRequired
+    }
+    return await continueDeliveredTurn(session, budget: budget, reason: reason)
+  }
+
+  func continueDeliveredTurn(
+    _ session: HarnessSession, budget: ActiveTurnBudget, reason: HarnessAutoFallbackReason
+  ) async -> HarnessTurnQuotaHandling {
     let turnState = session.turn
     let run = await runAutoFallbackCycle(
       session,

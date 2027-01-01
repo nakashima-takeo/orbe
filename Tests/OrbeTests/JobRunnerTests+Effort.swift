@@ -194,3 +194,106 @@ extension JobRunnerTests {
       efforts: [Effort.large: HarnessEffortCandidates(options: options, recommended: nil)])
   }
 }
+
+extension JobRunnerTests {
+  func testCancelledAgyProbeChecksTheNewCommandsFetchedEffortBeforeAgentAndJobLaunch() throws {
+    try checkCancelledAgyProbe(known: true)
+  }
+
+  func testCancelledAgyProbeQueriesTheNewCommandBeforeAgentAndJobLaunch() throws {
+    try checkCancelledAgyProbe(known: false)
+  }
+
+  private func checkCancelledAgyProbe(known: Bool) throws {
+    try Support.stageBundledOrbeMcp()
+    let models = StubHarnessModelProbeProvider()
+    HarnessModelProbeProviderFactory.makeOverride = { models }
+    HarnessUsageProviderFactory.makeOverride = { StubHarnessUsageProvider() }
+    let runtime = harness
+    let commands = HarnessAgyConversationCommands()
+    let model = "gemini-x"
+    let requests = HarnessRequestLog()
+    requests.clear()
+    let target =
+      commands.second + " --add-model \(model) "
+      + requests.launchArguments.map(ShellWord.quoted).joined(separator: " ")
+    var command = commands.first
+    var destination = target
+    runtime.effectiveSettingsForWorkspace = { id in
+      var layer = SettingsLayer()
+      layer[SettingKeys.harnessAdapterCommandClaude] =
+        "'\(HarnessTestSupport.fakeACPPath)' --cli-style claude"
+      layer[SettingKeys.harnessAdapterCommandAgy] = id == Self.workspace ? command : destination
+      return EffectiveSettings(layer)
+    }
+    openRunner()
+    defer { Support.shutdownAll(runtime.hubRegistry) }
+    let caller = try commands.open(in: runtime, workspace: Self.workspace, kind: .claude)
+    models.outcomes.set([
+      .agy: .fetched(
+        choice: .init(
+          configId: "model", currentValue: model, options: [.init(value: model, name: model)]),
+        origin: .cliModels,
+        efforts: [model: .init(options: [.init(value: "low", detail: nil)], recommended: nil)])
+    ])
+    for job in [false, true] {
+      let marker = " --add-model " + (job ? "second-job" : "first-child")
+      let prior = commands.first + marker
+      command = prior
+      destination = target + marker
+      if known {
+        let source = runtime.probeSource(for: .agy, workspaceId: UUID())
+        Support.awaitMainVoid { _ = await runtime.probeModels(from: source, condition: .always) }
+      }
+      let calls = try rejectAfterChange(caller, models: models, model: model, job: job) {
+        command = destination
+        runtime.invalidateAdapterConfiguration(
+          for: .agy, scope: .workspace(Self.workspace, affectsFront: false, previousCommand: prior))
+      }
+      XCTAssertEqual(calls, known ? [prior] : [prior, destination])
+      XCTAssertEqual(requests.sent, [])
+    }
+  }
+
+  private func rejectAfterChange(
+    _ caller: HarnessHub, models: StubHarnessModelProbeProvider, model: String, job: Bool,
+    change: () -> Void
+  ) throws -> [String?] {
+    let gate = AsyncGate()
+    defer { gate.release() }
+    models.gates.set([gate])
+    models.calls.set([])
+    let run: UUID?
+    if job {
+      try register(
+        "job",
+        steps: [
+          Self.agent("a", "!say ジョブ", ["cli": "agy", "model": model, "effort": "max"])
+        ])
+      run = try start("job")
+    } else {
+      run = nil
+      caller.submitHuman(
+        try Support.toolLine(
+          "Agent",
+          [
+            "cli": "agy", "model": model, "effort": "max", "prompt": "!say 委譲",
+          ]))
+    }
+    pumpMain(until: { gate.hasEntered }, "設定変更前の候補取得")
+    change()
+    gate.release()
+    if let run {
+      XCTAssertEqual(try ended(run).status, .failed)
+    } else {
+      Support.waitForOutcomes(in: caller, atLeast: 1)
+      let rejected = caller.entries(forSession: "s1").filter {
+        if case .toolRejected(tool: "Agent", _, _) = $0 { return true }
+        return false
+      }
+      XCTAssertEqual(rejected.count, 1)
+      XCTAssertNil(caller.sessionSnapshot(id: "s2"))
+    }
+    return models.calls.get().map(\.command)
+  }
+}
