@@ -23,9 +23,15 @@ extension WorktreePaletteLifecycleTests {
     XCTAssertTrue(wc.model.worktreePalette === palette)
     XCTAssertTrue(wc.current.tabs.isEmpty)
 
+    palette.query = "feat/new"
+    palette.onQueryChanged()
+    pumpMain(
+      until: { palette.branchNameAnswer?.isValid == false }, "前提: 調べられない間は、名前も確かめられない")
     try git.makeReadable()
     palette.submit()
     XCTAssertEqual(palette.source, .loading)
-    pumpMain(until: { palette.source.repository != nil }, "調べ直した結果が一覧にならない")
+    pumpMain(
+      until: { palette.items.contains { $0.action == .createBranch(name: "feat/new") } },
+      "調べ直した後に、入力してある名前のブランチを作る行が出ない")
   }
 }

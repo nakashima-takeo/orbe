@@ -21,6 +21,7 @@ final class WorktreePaletteDataProvider {
   var issuedProbeTargets: [String: [String]]?
   var probeGeneration = 0
   var probingPaths: [String: Int] = [:]
+  private var branchNameGeneration = 0
 
   var classificationPending: Bool { classificationPending(branchPRStates) }
 
@@ -80,8 +81,11 @@ final class WorktreePaletteDataProvider {
   }
 
   func checkBranchName(_ name: String) {
+    branchNameGeneration += 1
+    let generation = branchNameGeneration
     GitRepo.checkBranchName(name, cwd: facts.cwd, runner: facts.runner) { [weak self] isValid in
-      self?.model?.applyBranchNameCheck(name, isValid: isValid)
+      guard let self, generation == branchNameGeneration else { return }
+      model?.applyBranchNameCheck(name, isValid: isValid)
     }
   }
 

@@ -237,6 +237,10 @@ import SwiftUI
     pane = .list
     selectionFollowsInput = true
     selected = defaultSelection
+    checkBranchName()
+  }
+
+  func checkBranchName() {
     guard let name = WorktreeQueryClassifier.gitCheckName(query) else { return }
     onCheckBranchName(name)
   }

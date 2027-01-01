@@ -32,8 +32,10 @@ extension WorktreePaletteModel {
 
   func retryOpening() {
     guard source.failure != nil else { return }
+    branchNameAnswer = nil
     setSource(.loading)
     onRetryOpening()
+    checkBranchName()
   }
 
   func escape() {
