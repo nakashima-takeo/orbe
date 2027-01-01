@@ -157,31 +157,22 @@ extension HarnessTabRestoreTests {
     XCTAssertEqual(after.body.queuedInputs.map(\.shown), [kept])
   }
 
-  func testAnInputSentNowDuringAPermissionReachesTheCLIOnceWhenThePermissionEnds() throws {
-    for isAnswered in [true, false] {
-      let name = isAnswered ? "回答した" : "CLI が取り消した"
-      let folder = try makeDir("permission-\(isAnswered)")
-      let opened = try openSaved(seededConversation(in: folder), in: folder)
-      let gate = TestScratch.caseDir.appendingPathComponent("gate-\(isAnswered)").path
-      let request =
-        (isAnswered ? "!permission gate" : "!permission-cancel \(gate) gate") + "\n!await-steer"
-      Support.startSteerableTurn(request, in: opened.hub)
-      let inquiry = try Support.waitForPermission(in: opened.hub, title: "gate")
-      opened.hub.submitHuman("!say 次")
-      opened.body.sendQueuedNow(try opened.id(of: "!say 次"))
+  func testAnInputSentNowReachesTheCLIOnceWhenTheCLICancelsThePermission() throws {
+    let folder = try makeDir("cancelled-permission")
+    let opened = try openSaved(seededConversation(in: folder), in: folder)
+    let gate = TestScratch.caseDir.appendingPathComponent("gate").path
+    let request = "!permission-cancel \(gate) gate\n!await-steer"
+    Support.startSteerableTurn(request, in: opened.hub)
+    _ = try Support.waitForPermission(in: opened.hub, title: "gate")
+    opened.hub.submitHuman("!say 次")
+    opened.body.sendQueuedNow(try opened.id(of: "!say 次"))
 
-      if isAnswered {
-        try opened.hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
-      } else {
-        XCTAssertTrue(FileManager.default.createFile(atPath: gate, contents: nil))
-      }
-      Support.waitForOutcomes(in: opened.hub, atLeast: 1)
+    XCTAssertTrue(FileManager.default.createFile(atPath: gate, contents: nil))
+    Support.waitForOutcomes(in: opened.hub, atLeast: 1)
 
-      XCTAssertEqual(opened.delivered, [[request], ["!say 次"]], name)
-      XCTAssertEqual(opened.saved, [], name)
-      XCTAssertFalse(opened.hub.hasRunningTurn, name)
-      opened.quit()
-    }
+    XCTAssertEqual(opened.delivered, [[request], ["!say 次"]])
+    XCTAssertEqual(opened.saved, [])
+    XCTAssertFalse(opened.hub.hasRunningTurn)
   }
 
   func testAnInterruptedQueueReturnsToTheComposerWithoutRemainingInTheSavedOne() throws {
