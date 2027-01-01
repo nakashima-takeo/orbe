@@ -23,6 +23,8 @@
 #   ORBE_MCP_BIN / ORBE_BUNDLE_ID / GHOSTTY_* / TERMINFO（親バンドル）、ZDOTDIR（親の補完 shim）と、親のジョブの
 #   ORBE_JOB_*、親のエージェントのセッションの印（CLAUDECODE など）を外す。ORBE_STATE_DIR は state しか隔離せず
 #   プロセス環境は素通りするため、残すと隔離インスタンスが本物へ接続したり旧バンドルの資産を読んだりする。
+# - シェルの隔離（無人モード）: タブのシェルを zsh に固定し、ZDOTDIR を state ディレクトリの中のフォルダーに向ける。タブのシェルは
+#   利用者の設定と履歴に触れず、履歴は state ディレクトリと一緒に消える。承認モードでは、利用者が自分のシェルで確かめる。
 # - identity の隔離: 渡された .app そのものではなく、bundle ID を差し替えたコピー（Orbe Sandbox）を起動する。
 #   フォルダなどへのアクセスの許可・UserDefaults は OS が bundle ID で分けるので、同じ bundle ID では本物の設定に触れる。
 # - プロセスの隔離: LaunchServices（open -n）で起動する。呼び出し元の子として起動すると、呼び出し元のプロセスグループと
@@ -61,6 +63,11 @@ is_unattended() {
   [ "$(/usr/libexec/PlistBuddy -c 'Print :LSBackgroundOnly' "$1/Contents/Info.plist" 2>/dev/null)" = true ]
 }
 
+# 無人モードのシェルが、設定を読み、履歴を書くフォルダー。
+zdotdir() {
+  echo "$1/.sandbox/zdotdir"
+}
+
 # 渡された .app を、別 identity のアプリ（Orbe Sandbox）として <copy> にコピーする。
 make_copy() {
   local app="$1" state_dir="$2" copy="$3" unattended="$4" entitlements
@@ -80,6 +87,14 @@ make_copy() {
   /usr/libexec/PlistBuddy -c "Delete :LSBackgroundOnly" "$plist" 2>/dev/null || true
   if [ "$unattended" = 1 ]; then
     /usr/libexec/PlistBuddy -c "Add :LSBackgroundOnly bool true" "$plist"
+    # タブのシェルは既定の設定ファイルの command が、Orbe が PATH を調べるために起動するシェルは SHELL が決める。
+    # どちらも、無ければ利用者のログインシェルになり、zsh でなければ ZDOTDIR が効かない。
+    echo 'command = /bin/zsh' >>"$copy/Contents/Resources/orbe-defaults.conf"
+    plutil -insert LSEnvironment.SHELL -string /bin/zsh "$plist"
+    # 利用者の設定を読まないシェルは、利用者が足した PATH を組み立てられないので、呼び出し元の PATH も渡す。
+    # 入れ替えと手動の起動では、呼び出し元の環境変数が届かない。
+    plutil -insert LSEnvironment.PATH -string "$PATH" "$plist"
+    plutil -insert LSEnvironment.ZDOTDIR -string "$(zdotdir "$state_dir")" "$plist"
   fi
   # 端末ホストも別 identity にする。端末ホストを持たない版の .app も渡せるよう、あるときだけ行う。
   local host="$copy/Contents/Helpers/OrbeTerminalHost.app"
@@ -109,9 +124,12 @@ launch_copy() {
     -u GHOSTTY_RESOURCES_DIR -u GHOSTTY_BIN_DIR -u GHOSTTY_SURFACE_ID
     -u GHOSTTY_SHELL_FEATURES -u GHOSTTY_ZSH_ZDOTDIR -u TERMINFO
   )
-  # ORBE_USER_ZDOTDIR は親 GUI（CompletionShim）が据えたユーザー本来の ZDOTDIR。あれば復元し、
+  # 無人モードの ZDOTDIR と SHELL は、コピーの Info.plist が持つ。
+  # ORBE_USER_ZDOTDIR は親 GUI（CompletionShim）が据えたユーザー本来の ZDOTDIR。承認モードでは、あれば復元し、
   # 無くても親 Orbe 内（ORBE_BUNDLE_ID あり）なら親 shim を指す ZDOTDIR を消す。Orbe 外からの起動ではユーザーの値を保つ。
-  if [ -n "${ORBE_USER_ZDOTDIR:-}" ]; then
+  if is_unattended "$1/.sandbox/Orbe.app"; then
+    scrub+=(-u ZDOTDIR -u SHELL)
+  elif [ -n "${ORBE_USER_ZDOTDIR:-}" ]; then
     scrub+=(ZDOTDIR="$ORBE_USER_ZDOTDIR")
   elif [ -n "${ORBE_BUNDLE_ID:-}" ]; then
     scrub+=(-u ZDOTDIR)
@@ -179,6 +197,13 @@ do_start() {
   # 見本が以前の隔離インスタンスの state dir でも、その .app と記録は使わない。
   [ -z "$seed" ] || rsync -rl --exclude=/.sandbox "$seed/" "$state_dir/" >&2
   make_copy "$app" "$state_dir" "$state_dir/.sandbox/Orbe.app" "$unattended"
+  if [ "$unattended" = 1 ]; then
+    mkdir "$(zdotdir "$state_dir")"
+    # ログインシェルでは、/etc/zprofile の path_helper が、/etc/paths と /etc/paths.d のフォルダーを PATH の先頭に並べ直す。
+    # 渡された並びを、その前に読まれる .zshenv で控え、後に読まれる .zprofile で戻す。
+    echo '[[ ! -o login ]] || _orbe_path=$PATH' >"$(zdotdir "$state_dir")/.zshenv"
+    echo 'PATH=$_orbe_path; unset _orbe_path' >"$(zdotdir "$state_dir")/.zprofile"
+  fi
 
   local deadline pid
   deadline=$(($(date +%s) + TTL_SEC))
