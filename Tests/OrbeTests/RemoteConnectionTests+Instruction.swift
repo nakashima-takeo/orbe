@@ -51,11 +51,15 @@ extension RemoteConnectionTests {
     try wire.refuses("cancel_instruction", request, with: -32004)
     mac.target.domainFailure = nil
     mac.target.cancellations = []
-    for _ in 1...2 {
+    let again = CancelInstructionRequest(
+      tabId: 7, instructionId: request.instructionId, requestId: UUID())
+    for (request, outcome) in [
+      (request, "cancelled"), (request, "cancelled"), (again, "not_found"),
+    ] {
       let result = try wire.call("cancel_instruction", request)["result"] as? [String: Any]
-      XCTAssertEqual(result?["outcome"] as? String, "cancelled")
+      XCTAssertEqual(result?["outcome"] as? String, outcome)
     }
-    XCTAssertEqual(mac.target.cancellations, [request])
+    XCTAssertEqual(mac.target.cancellations, [request, again])
   }
 
   func testARefusedInstructionCanBeSentAgainWithTheSameID() throws {
