@@ -129,7 +129,9 @@ extension ControlServer {
   @MainActor
   func requireRemoteAccess(for peer: ControlPeer) throws(ControlError) -> RemoteAccess {
     guard let remoteAccess else { throw Self.applicationTerminating }
-    if case .device(let key) = peer, !remoteAccess.isRegistered(key) {
+    if case .device(let key) = peer,
+      !remoteAccess.isEnabled || !remoteAccess.isRegistered(key)
+    {
       throw ControlError(.notRegistered)
     }
     return remoteAccess

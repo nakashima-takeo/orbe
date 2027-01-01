@@ -243,9 +243,7 @@ final class RemoteConnectionTests: OrbeTestCase {
     }
   }
 
-  func testRequestsThatArriveWithTheRemovalAreNotRun() throws {
-    let mac = makeMac()
-    let wire = try mac.signIn(mac.register())
+  func testRequestsThatArriveWithTheRemovalOrTheSwitchOffAreNotRun() throws {
     let requests: () -> [(String, any Encodable)] = {
       [
         ("answer_request", RemoteRequestAnswer(requestId: "r-1", optionId: "a")),
@@ -260,26 +258,31 @@ final class RemoteConnectionTests: OrbeTestCase {
         ("list_tabs", [String: String]()),
       ]
     }
-    let runs = {
-      [
-        mac.target.answers.count, mac.target.readMarks.count, mac.target.instructions.count,
-        mac.target.startRequests.count, mac.target.tabLists.count,
-      ]
-    }
-    for (method, params) in requests() { try wire.accepts(method, params) }
-    XCTAssertEqual(runs(), [1, 1, 1, 1, 1])
+    for (label, first) in [("登録を解除", "unregister"), ("受け付けをオフ", "watch_state")] {
+      let mac = makeMac()
+      mac.target.onRemoteStateBuilt = { mac.access.setEnabled(false) }
+      let runs = {
+        [
+          mac.target.answers.count, mac.target.readMarks.count, mac.target.instructions.count,
+          mac.target.startRequests.count, mac.target.tabLists.count,
+        ]
+      }
+      let wire = try mac.signIn(mac.register())
+      for (method, params) in requests() { try wire.accepts(method, params) }
+      XCTAssertEqual(runs(), [1, 1, 1, 1, 1], label)
 
-    var lines = Data()
-    for (method, params) in [("unregister", [String: String]())] + requests() {
-      let params = try JSONSerialization.jsonObject(with: JSONEncoder().encode(params))
-      lines += try JSONSerialization.data(
-        withJSONObject: ["id": 1, "method": method, "params": params])
-      lines.append(0x0A)
+      var lines = Data()
+      for (method, params) in [(first, [String: String]())] + requests() {
+        let params = try JSONSerialization.jsonObject(with: JSONEncoder().encode(params))
+        lines += try JSONSerialization.data(
+          withJSONObject: ["id": 1, "method": method, "params": params])
+        lines.append(0x0A)
+      }
+      wire.sendRaw(lines)
+      wire.waitForDisconnect()
+      nextTurn()
+      XCTAssertEqual(runs(), [1, 1, 1, 1, 1], label)
     }
-    wire.sendRaw(lines)
-    wire.waitForDisconnect()
-    nextTurn()
-    XCTAssertEqual(runs(), [1, 1, 1, 1, 1])
   }
 
   func testUnregisteringRemovesOnlyTheDeviceThatAsked() throws {
