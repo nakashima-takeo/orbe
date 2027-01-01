@@ -74,9 +74,7 @@ extension RemoteConnectionTests {
     XCTAssertEqual(push.lastSentAt, sentAt)
     XCTAssertNil(push.failure)
 
-    var again = device
-    again.info = try mac.offer()
-    try mac.dial().accepts("register", again.registration())
+    _ = try mac.register(device)
     push = try XCTUnwrap(mac.access.devices.first?.push, "登録し直すと、宛先が消える")
     XCTAssertEqual(push.destination?.token, "d4e5")
     XCTAssertEqual(push.sent, ["tab-1-1"])

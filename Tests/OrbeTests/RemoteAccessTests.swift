@@ -60,23 +60,6 @@ final class RemoteAccessTests: OrbeTestCase {
     try mac.signIn(device).accepts("list_tabs")
   }
 
-  func testADeviceIsNotAuthenticatedWhileAcceptanceIsOff() throws {
-    let mac = makeMac()
-    let device = try mac.register()
-    let challenge = try mac.access.greet(
-      HelloRequest(deviceKey: device.publicKey, deviceNonce: .remoteNonce())
-    ).challenge
-    let request = try AuthenticateRequest(signature: device.sign(challenge))
-    mac.access.setEnabled(false)
-    XCTAssertThrowsError(try mac.access.authenticate(request, answering: challenge)) {
-      XCTAssertEqual(($0 as? ControlError)?.code, -32011)
-    }
-    XCTAssertNil(mac.access.devices.first?.lastConnectedAt)
-    mac.access.setEnabled(true)
-    XCTAssertNoThrow(try mac.access.authenticate(request, answering: challenge))
-    XCTAssertNotNil(mac.access.devices.first?.lastConnectedAt)
-  }
-
   func testTheListenerFollowsTheAddress() throws {
     let mac = makeMac()
     let device = try mac.register()
@@ -94,7 +77,7 @@ final class RemoteAccessTests: OrbeTestCase {
   func testAPeerOutsideTheRangeIsCutAtOnce() throws {
     let mac = makeMac(peers: .tailscale)
     _ = try mac.offer()
-    try mac.dial().waitForDisconnect()
+    try mac.connect().waitForDisconnect()
   }
 
   func testAnOccupiedPortIsRetriedWithoutChangingIt() throws {
@@ -104,11 +87,10 @@ final class RemoteAccessTests: OrbeTestCase {
     mac.stop()
 
     let other = try RemoteListener(address: RemoteMac.loopback, port: port, reusesAddress: true)
-    other.start(on: .global()) { descriptor, _ in close(descriptor) }
+    other.start(from: RemoteMac.loopbackRange) { close($0) }
     mac = makeMac()
     XCTAssertEqual(mac.access.status, .portInUse(port))
-    other.stop()
-    other.waitUntilClosed()
+    other.close()
     mac.clock.advance(by: 9)
     XCTAssertEqual(mac.access.status, .portInUse(port))
     mac.clock.advance(by: 1)
@@ -131,7 +113,32 @@ final class RemoteAccessTests: OrbeTestCase {
     let second = makeMac()
     XCTAssertEqual(second.port, port)
     try second.signIn(device).accepts("list_tabs")
-    try second.dial().accepts("register", device.registration())
+  }
+
+  func testAFileOfAnotherShapeCountsAsNoRegistration() throws {
+    let first = makeMac()
+    _ = try first.register()
+    first.stop()
+    var saved = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(contentsOf: savedFile)) as? [String: Any])
+    var devices = try XCTUnwrap(saved["devices"] as? [[String: Any]])
+    XCTAssertNotNil(devices[0].removeValue(forKey: "linkSecret"), "前提")
+    saved["devices"] = devices
+    try JSONSerialization.data(withJSONObject: saved).write(to: savedFile)
+    let second = makeMac()
+    XCTAssertFalse(second.access.isEnabled)
+    XCTAssertTrue(second.access.devices.isEmpty)
+  }
+
+  func testTheKeyOfTheMacIsRemadeOnlyWhileNoDeviceIsRegistered() throws {
+    let mac = makeMac()
+    let first = try mac.offer().macKey
+    let device = try mac.register()
+    let key = try XCTUnwrap(device.info?.macKey)
+    XCTAssertNotEqual(key, first)
+    XCTAssertEqual(try mac.offer().macKey, key)
+    mac.access.remove(device.publicKey)
+    XCTAssertNotEqual(try mac.offer().macKey, key)
   }
 
   func testARemovalThatCouldNotBeSavedIsSavedAtTheNextChance() throws {

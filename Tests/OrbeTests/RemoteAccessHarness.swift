@@ -59,7 +59,8 @@ final class RemoteMac {
     file = RemoteAccessFile(directory: directory)
     access = RemoteAccess(
       server: server, file: file, identity: MacIdentity(id: id, name: { "書斎の Mac" }),
-      monitor: monitor, peers: peers, clock: clock.makeTimers().clock, date: { Self.date })
+      monitor: monitor, peers: peers, clock: clock.makeTimers().clock, date: { Self.date },
+      makeMacKey: { .file(P256.KeyAgreement.PrivateKey()) })
     server.connect(target)
     access.start()
   }
@@ -75,11 +76,30 @@ final class RemoteMac {
     return port
   }
 
-  func dial(file: StaticString = #filePath, line: UInt = #line) throws -> WireClient {
-    let port = try XCTUnwrap(port, "待ち受けていない: \(access.status)", file: file, line: line)
-    let client = WireClient(fd: try TCP.connect(to: "::1", port: port))
-    clients.append(client)
-    return client
+  func connect(file: StaticString = #filePath, line: UInt = #line) throws -> WireClient {
+    let wire = WireClient(fd: try descriptor(file: file, line: line))
+    clients.append(wire)
+    return wire
+  }
+
+  func connect(
+    _ device: RemoteDevice, by secret: RegistrationSecret, macKey: PeerPublicKey? = nil,
+    file: StaticString = #filePath, line: UInt = #line
+  ) throws -> RemoteWire {
+    let macKey = try XCTUnwrap(macKey ?? device.info?.macKey, file: file, line: line)
+    let clock = access.remoteClock
+    let wire = RemoteWire(
+      fd: try descriptor(file: file, line: line),
+      handshake: try DeviceHandshake(
+        deviceKey: device.key, macKey: macKey, secret: secret, queue: .main, now: { clock.now }),
+      clock: clock)
+    clients.append(wire)
+    return wire
+  }
+
+  private func descriptor(file: StaticString, line: UInt) throws -> Int32 {
+    try TCP.connect(
+      to: "::1", port: XCTUnwrap(port, "待ち受けていない: \(access.status)", file: file, line: line))
   }
 
   func offer(file: StaticString = #filePath, line: UInt = #line) throws -> RegistrationInfo {
@@ -87,13 +107,66 @@ final class RemoteMac {
     return try XCTUnwrap(access.registrationInfo, file: file, line: line)
   }
 
-  func register(_ device: RemoteDevice = RemoteDevice()) throws -> RemoteDevice {
+  struct Opening {
+    let wire: RemoteWire
+    let confirmation: DeviceConfirmation
+    let linkSecret: RegistrationSecret
+  }
+
+  struct Proposal {
+    let wire: RemoteWire
+    let device: RemoteDevice
+    let code: ConfirmationCode
+  }
+
+  var pending: PendingRegistration? { access.offer?.pending }
+
+  func propose(
+    _ device: RemoteDevice = RemoteDevice(), with info: RegistrationInfo,
+    file: StaticString = #filePath, line: UInt = #line
+  ) throws -> Proposal {
+    let opening = try begin(device, with: info, file: file, line: line)
+    let (nonce, code) = try reveal(opening, file: file, line: line)
+    try opening.wire.send("confirm", RegistrationNonce(nonce: nonce))
+    pumpMain(until: { pending?.candidate?.code == code }, "番号が出ない", file: file, line: line)
     var device = device
-    device.info = try offer()
-    let wire = try dial()
-    try wire.accepts("register", device.registration())
-    hangUp(wire)
-    return device
+    (device.info, device.linkSecret) = (info, opening.linkSecret)
+    return Proposal(wire: opening.wire, device: device, code: code)
+  }
+
+  // 番号の計算に使う乱数を受け取るところまで進める。
+  func begin(
+    _ device: RemoteDevice, with info: RegistrationInfo, file: StaticString = #filePath,
+    line: UInt = #line
+  ) throws -> Opening {
+    let wire = try connect(device, by: info.secret, macKey: info.macKey, file: file, line: line)
+    let session = try wire.secure(file: file, line: line)
+    let confirmation = try XCTUnwrap(DeviceConfirmation(session), file: file, line: line)
+    try wire.send(
+      "register", RegistrationRequest(name: device.name, commit: confirmation.commit))
+    return Opening(
+      wire: wire, confirmation: confirmation,
+      linkSecret: try XCTUnwrap(session.linkSecret, file: file, line: line))
+  }
+
+  func reveal(
+    _ opening: Opening, file: StaticString = #filePath, line: UInt = #line
+  ) throws -> (nonce: Data, code: ConfirmationCode) {
+    let answer: RegistrationNonce = try opening.wire.nextReply(file: file, line: line)
+    return try XCTUnwrap(
+      opening.confirmation.reveal(after: answer.nonce, recording: {}), file: file, line: line)
+  }
+
+  func approve(file: StaticString = #filePath, line: UInt = #line) throws {
+    access.approve(try XCTUnwrap(pending?.candidate, "番号が出ていない", file: file, line: line))
+  }
+
+  func register(_ device: RemoteDevice = RemoteDevice()) throws -> RemoteDevice {
+    let proposal = try propose(device, with: offer())
+    try approve()
+    let _: HelloReply = try proposal.wire.nextReply()
+    hangUp(proposal.wire)
+    return proposal.device
   }
 
   private func hangUp(_ client: WireClient) {
@@ -104,106 +177,55 @@ final class RemoteMac {
 
   var connectionCount: Int { server.queue.sync { server.connections.count } }
 
-  func signIn(_ device: RemoteDevice) throws -> WireClient {
-    let wire = try dial()
-    try device.signIn(on: wire)
+  func dial(
+    _ device: RemoteDevice, file: StaticString = #filePath, line: UInt = #line
+  ) throws -> RemoteWire {
+    let secret = try XCTUnwrap(device.linkSecret, file: file, line: line)
+    return try connect(device, by: secret, file: file, line: line)
+  }
+
+  func signIn(
+    _ device: RemoteDevice, file: StaticString = #filePath, line: UInt = #line
+  ) throws -> RemoteWire {
+    let wire = try dial(device, file: file, line: line)
+    _ = try wire.secure(file: file, line: line)
+    let _: HelloReply = try wire.reply(to: "hello", file: file, line: line)
     return wire
   }
-}
 
-struct RemoteDevice {
-  var name = "iPhone"
-  let key = P256.Signing.PrivateKey()
-  let pushKey = P256.KeyAgreement.PrivateKey()
-  var info: RegistrationInfo?
-
-  var publicKey: Data { key.publicKey.compressedRepresentation }
-
-  func pushDestination(
-    _ token: String = "a1b2c3", _ environment: PushDestination.Environment = .development
-  ) -> PushDestination {
-    PushDestination(
-      token: token, environment: environment,
-      encryptionKey: pushKey.publicKey.compressedRepresentation)
+  // つながったまま時間を進める。両側が確認を受け取る前に進めると、確認が返らない接続として切れる。
+  func pass(_ seconds: TimeInterval, keeping wire: RemoteWire) throws {
+    let end = clock.timerNow + seconds
+    while clock.timerNow < end {
+      try wire.exchange(until: {
+        let waits = connectionWaits
+        return !waits.isEmpty && waits.allSatisfy { (1...5).contains($0) }
+      })
+      clock.advance(by: min(5, end - clock.timerNow))
+    }
   }
 
-  func registration() throws -> RegistrationRequest {
-    RegistrationRequest(name: name, deviceKey: publicKey, for: try XCTUnwrap(info))
-  }
-
-  @discardableResult
-  func signIn(
-    on wire: WireClient, file: StaticString = #filePath, line: UInt = #line
-  ) throws -> AuthenticateReply {
-    let challenge = try greet(on: wire, file: file, line: line).challenge
-    return try wire.reply(
-      to: "authenticate", AuthenticateRequest(signature: sign(challenge)), file: file, line: line)
-  }
-
-  func greet(
-    on wire: WireClient, file: StaticString = #filePath, line: UInt = #line
-  ) throws -> (challenge: SessionChallenge, macSignature: Data) {
-    let info = try XCTUnwrap(info, file: file, line: line)
-    let hello = HelloRequest(deviceKey: publicKey, deviceNonce: .remoteNonce())
-    let reply: HelloReply = try wire.reply(to: "hello", hello, file: file, line: line)
-    let host = try XCTUnwrap(TailnetAddress(info.host), file: file, line: line)
-    let challenge = SessionChallenge(
-      macId: info.macId, macKey: info.macKey, hostAddress: host.data, deviceKey: publicKey,
-      deviceNonce: hello.deviceNonce, macNonce: reply.macNonce)
-    XCTAssertTrue(
-      challenge.isValid(reply.signature, by: .mac), "Mac の署名", file: file, line: line)
-    return (challenge, reply.signature)
-  }
-
-  func sign(
-    _ challenge: SessionChallenge, as side: SessionChallenge.Side = .device
-  ) throws -> Data {
-    try key.signature(for: challenge.message(signedBy: side)).rawRepresentation
+  // 返っていない確認の期限は 5 秒より先で、次に求める時刻は 5 秒以内。
+  private var connectionWaits: [Int] {
+    var deadlines = clock.scheduled.map(\.deadline)
+    if let offer = access.offer, let index = deadlines.firstIndex(of: offer.deadline) {
+      deadlines.remove(at: index)
+    }
+    return deadlines.map { Int(($0 - clock.timerNow).rounded()) }
   }
 }
 
-extension WireClient {
-  func call(
-    _ method: String, _ request: some Encodable, file: StaticString = #filePath, line: UInt = #line
-  ) throws -> [String: Any] {
-    let params = try JSONSerialization.jsonObject(with: JSONEncoder().encode(request))
-    return try XCTUnwrap(
-      self.request(
-        id: 1, method: method, params: XCTUnwrap(params as? [String: Any]), file: file, line: line),
-      file: file, line: line)
-  }
-
-  func call(
-    _ method: String, file: StaticString = #filePath, line: UInt = #line
-  ) throws -> [String: Any] {
-    try call(method, [String: String](), file: file, line: line)
-  }
-
-  func reply<Reply: Decodable>(
-    to method: String, _ request: some Encodable, file: StaticString = #filePath,
-    line: UInt = #line
-  ) throws -> Reply {
-    let response = try call(method, request, file: file, line: line)
-    let result = try XCTUnwrap(response["result"], "\(response)", file: file, line: line)
-    return try JSONDecoder().decode(
-      Reply.self, from: JSONSerialization.data(withJSONObject: result))
-  }
-
-  func accepts(
-    _ method: String, _ request: some Encodable = [String: String](),
-    file: StaticString = #filePath, line: UInt = #line
-  ) throws {
-    let response = try call(method, request, file: file, line: line)
-    XCTAssertNotNil(response["result"], "\(response)", file: file, line: line)
-  }
-
-  func refuses(
-    _ method: String, _ request: some Encodable = [String: String](), with code: Int,
-    _ message: String = "", file: StaticString = #filePath, line: UInt = #line
-  ) throws {
-    let response = try call(method, request, file: file, line: line)
-    XCTAssertEqual(
-      (response["error"] as? [String: Any])?["code"] as? Int, code, message, file: file, line: line)
+extension RemoteListener {
+  // 前の接続が残る番号は使えないので、使える番号に当たるまで選び直す。
+  static func forTest() throws -> RemoteListener {
+    for _ in 0..<20 {
+      if let listener = try? RemoteListener(
+        address: RemoteMac.loopback, port: .random(in: 40_000...49_151), reusesAddress: false)
+      {
+        return listener
+      }
+    }
+    throw POSIXError(.EADDRINUSE)
   }
 }
 

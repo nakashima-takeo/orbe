@@ -71,8 +71,8 @@ extension ClaudeRequestDeliveryTests {
     ]
     for (scene, appear) in scenes {
       session.attention.screenDidChange(ScreenVisibility())
+      try mac.access.commit { $0.devices = [device] }
       mac.access.setEnabled(true)
-      try mac.access.add(device)
       let id = try askBySubagent("ls")
       let hook = hold(id)
       try appear()
