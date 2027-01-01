@@ -48,6 +48,26 @@ extension WorktreeRepoFacts {
     }
   }
 
+  func prepareLatestDirectory(
+    for destination: WorktreeDestination, completion: @escaping (DirectoryResolution) -> Void
+  ) {
+    prepareDirectory(for: destination) { outcome in
+      switch outcome {
+      case .resolved(let resolution): completion(resolution)
+      case .created(let path, _): completion(.ready(path))
+      case .staleBranch(let sync, _):
+        self.refreshAndCreate(
+          sync, creating: {},
+          completion: { result in
+            switch result {
+            case .success(let resolution): completion(resolution)
+            case .failure: self.createLocalBranchWorktree(name: sync.name, completion: completion)
+            }
+          })
+      }
+    }
+  }
+
   private func resolveLocalBranch(
     _ name: String, completion: @escaping (PrepareOutcome) -> Void
   ) {
@@ -105,7 +125,8 @@ extension WorktreeRepoFacts {
       case .failure(let failure): refreshed(.blocked(failure))
       case .success(let path):
         repo.fastForwardBranch(
-          name: sync.name, upstream: sync.upstream, worktreePath: path, completion: refreshed)
+          name: sync.name, upstream: sync.upstream, worktreePath: path,
+          environment: self.gitEnvironment, completion: refreshed)
       }
     }
   }
@@ -127,6 +148,7 @@ extension WorktreeRepoFacts {
   private struct ResolvedBase {
     let name: String
     let revision: String
+    var remote: GitRemoteBranchRef?
     let fetch: GitRemoteBranchRef?
   }
 
@@ -151,7 +173,8 @@ extension WorktreeRepoFacts {
 
   private func resolved(_ ref: GitRemoteBranchRef) -> ResolvedBase {
     ResolvedBase(
-      name: ref.name, revision: "refs/remotes/\(ref.name)", fetch: untrustedRemoteFetch(ref))
+      name: ref.name, revision: "refs/remotes/\(ref.name)", remote: ref,
+      fetch: untrustedRemoteFetch(ref))
   }
 
   private func createWorktree(
@@ -167,9 +190,17 @@ extension WorktreeRepoFacts {
     }
     let add = { (base: ResolvedBase, fetchFailure: GitFailure?) in
       let missing = fetchFailure != nil && !self.remoteBranches.contains { $0.name == base.name }
+      let baseFailure = missing ? fetchFailure : nil
+      if case .startForDevice(let creation) = self.purpose {
+        let addition = Addition(
+          path: path, base: base, newBranch: newBranch, baseFailure: baseFailure)
+        return self.addMarkedWorktree(addition, by: creation, in: repo) {
+          completion($0, base.name)
+        }
+      }
       repo.addWorktree(
         path: path, base: base.revision, newBranch: newBranch, mainWorktree: self.worktreeBase,
-        baseFailure: missing ? fetchFailure : nil
+        baseFailure: baseFailure
       ) { failure in
         if let failure { return failed(failure, base.name) }
         completion(.ready(path), base.name)
@@ -181,7 +212,9 @@ extension WorktreeRepoFacts {
       guard let fetch = base.fetch else { return add(base, nil) }
       repo.checkWorktreeDestination(at: path) { result in
         if case .failure(let failure) = result { return failed(failure, base.name) }
-        repo.fetchRemoteBranch(remote: fetch.remote, branch: fetch.branch) { fetched in
+        repo.fetchRemoteBranch(
+          remote: fetch.remote, branch: fetch.branch, environment: self.gitEnvironment
+        ) { fetched in
           switch fetched {
           case .tracked: add(base, nil)
           case .failed(let failure): add(base, failure)
@@ -192,6 +225,39 @@ extension WorktreeRepoFacts {
           }
         }
       }
+    }
+  }
+
+  private struct Addition {
+    let path: String
+    let base: ResolvedBase
+    let newBranch: GitNewBranch?
+    let baseFailure: GitFailure?
+  }
+
+  private func addMarkedWorktree(
+    _ addition: Addition, by creation: WorktreeDeviceCreation, in repo: GitRepo,
+    completion: @escaping (DirectoryResolution) -> Void
+  ) {
+    let (path, base) = (addition.path, addition.base)
+    let add = { (branch: String, source: GitMarkedWorktree.BranchSource) in
+      creation.add(
+        GitMarkedWorktree(
+          path: path, branch: branch, source: source, mainWorktree: self.worktreeBase,
+          mark: creation.mark, environment: self.gitEnvironment,
+          keepsWorktreeWhenHookTimesOut: true),
+        to: repo, localization: self.localization
+      ) { completion($0.map(DirectoryResolution.failed) ?? .ready(path)) }
+    }
+    guard let newBranch = addition.newBranch else { return add(base.revision, .existing) }
+    repo.commit(of: base.revision, handle: creation.handle) { commit in
+      guard let commit else {
+        let reason =
+          addition.baseFailure?.text(self.localization)
+          ?? WorktreeBranchUnavailable.notFound(base.name).text(self.localization, short: false)
+        return completion(.failed(reason))
+      }
+      add(newBranch.name, .new(commit: commit, upstream: newBranch.tracksBase ? base.remote : nil))
     }
   }
 

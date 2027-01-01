@@ -6,9 +6,20 @@ extension SessionController {
     code: -32000, message: "agents not detected yet; retry shortly")
   private static let conversationStartLimit: Duration = .seconds(15)
 
-  private enum ConversationOpening {
+  private struct StartRefusal: Error {
+    let reason: L10nKey
+  }
+
+  enum ConversationOpening {
     case opened(WorkspaceTab)
-    case refused(L10nKey)
+    case failed(String)
+
+    fileprivate var reply: StartConversationReply {
+      switch self {
+      case .opened(let tab): StartConversationReply(outcome: .unknown, tabId: tab.id)
+      case .failed(let reason): StartConversationReply(outcome: .failed, message: reason)
+      }
+    }
   }
 
   func controlStartOptions(workspaceId: UUID) throws(ControlError) -> StartOptions {
@@ -23,23 +34,101 @@ extension SessionController {
       })
   }
 
+  @MainActor
+  func controlStartSources(
+    _ request: StartSourcesRequest
+  ) async throws(ControlError) -> StartSources {
+    let workspace = try workspaces[startWorkspaceIndex(request.workspaceId)]
+    let sources = startSources(in: workspace, purpose: .listingForDevice)
+    return request.refresh ?? true
+      ? await sources.refreshedCandidates(clock: clock) : await sources.localCandidates()
+  }
+
   func controlStartConversation(
     _ request: StartConversationRequest
   ) throws(ControlError) -> RemoteRequestLog.Started<StartConversationReply> {
-    let index = try startWorkspaceIndex(request.workspaceId)
-    switch openConversation(request, workspaceIndex: index) {
-    case .opened(let tab):
-      return RemoteRequestLog.Started(
-        ifInterrupted: StartConversationReply(outcome: .unknown, tabId: tab.id)
-      ) {
-        let start = await self.conversationStart(
-          of: tab, terminalLimit: Self.conversationStartLimit)
-        return StartConversationReply(start, tabId: tab.id)
+    let workspace = try workspaces[startWorkspaceIndex(request.workspaceId)]
+    do throws(StartRefusal) {
+      let option = try startOption(for: request.agent, in: workspace)
+      if let source = request.source {
+        let open = { (folder: String) throws(StartRefusal) -> WorkspaceTab in
+          try self.openConversation(option, prompt: request.prompt, at: folder, in: workspace)
+        }
+        return start(from: source, requestId: request.requestId, in: workspace, open: open)
       }
-    case .refused(let reason):
-      let reply = StartConversationReply(outcome: .failed, message: localization.string(reason))
-      return RemoteRequestLog.Started(ifInterrupted: reply) { reply }
+      let tab = try openConversation(
+        option, prompt: request.prompt, at: workspace.rootPath, in: workspace)
+      return RemoteRequestLog.Started(ifInterrupted: ConversationOpening.opened(tab).reply) { _ in
+        await self.reply(for: tab)
+      }
+    } catch {
+      let reply = ConversationOpening.failed(localization.string(error.reason)).reply
+      return RemoteRequestLog.Started(ifInterrupted: reply) { _ in reply }
     }
+  }
+
+  private func start(
+    from source: String, requestId: UUID, in workspace: Workspace,
+    open: @escaping @MainActor (_ folder: String) throws(StartRefusal) -> WorkspaceTab
+  ) -> RemoteRequestLog.Started<StartConversationReply> {
+    RemoteRequestLog.Started(ifInterrupted: StartConversationReply(outcome: .unknown)) { save in
+      let creation = WorktreeDeviceCreation(requestId: requestId)
+      let sources = self.startSources(in: workspace, purpose: .startForDevice(creation))
+      let opening = Task { @MainActor in
+        let opening = await self.prepareAndOpen(source, sources, creation, open: open)
+        save(opening.reply)
+        return opening
+      }
+      let id = UUID()
+      self.worktreeStarts[id] = WorktreeStart(
+        creation: creation, sources: sources, opening: opening)
+      let opened = await opening.value
+      self.worktreeStarts[id] = nil
+      guard case .opened(let tab) = opened else { return opened.reply }
+      return await self.reply(for: tab)
+    }
+  }
+
+  @MainActor
+  private func prepareAndOpen(
+    _ source: String, _ sources: WorktreeStartSourceProvider, _ creation: WorktreeDeviceCreation,
+    open: @MainActor (_ folder: String) throws(StartRefusal) -> WorkspaceTab
+  ) async -> ConversationOpening {
+    switch await sources.prepare(source, by: creation) {
+    case .failed(let reason): return .failed(reason)
+    case .ready(let folder):
+      do throws(StartRefusal) {
+        guard !creation.handle.isCancelled else {
+          throw StartRefusal(reason: .conversationStartQuitting)
+        }
+        return .opened(try open(folder))
+      } catch {
+        let left = await sources.discard(creation)
+        return .failed(([localization.string(error.reason)] + left).joined(separator: "\n"))
+      }
+    }
+  }
+
+  private func openConversation(
+    _ option: AgentLaunchOption, prompt: String, at folder: String, in workspace: Workspace
+  ) throws(StartRefusal) -> WorkspaceTab {
+    guard workspaces.contains(where: { $0 === workspace }) else {
+      throw StartRefusal(reason: .conversationStartWorkspaceClosed)
+    }
+    guard ControlDirectory.exists(folder) else { throw StartRefusal(reason: .wsFolderMissing) }
+    guard
+      let opened = openWorktree(
+        at: folder, target: .agent(option), firstInput: prompt, in: workspace,
+        selection: .unselected)
+    else { throw StartRefusal(reason: .conversationStartQuitting) }
+    opened.tab.harnessBody?.autoResendsFirstInput = false
+    return opened.tab
+  }
+
+  @MainActor
+  private func reply(for tab: WorkspaceTab) async -> StartConversationReply {
+    StartConversationReply(
+      await conversationStart(of: tab, terminalLimit: Self.conversationStartLimit), tabId: tab.id)
   }
 
   private func startWorkspaceIndex(_ id: UUID) throws(ControlError) -> Int {
@@ -49,25 +138,23 @@ extension SessionController {
     return index
   }
 
-  private func openConversation(
-    _ request: StartConversationRequest, workspaceIndex index: Int
-  ) -> ConversationOpening {
-    let workspace = workspaces[index]
-    guard !isTerminatingHarness else { return .refused(.conversationStartQuitting) }
-    guard agentLauncher.hasResolvedCatalog else { return .refused(.conversationStartDetecting) }
-    guard let option = startOptions(in: workspace).first(where: { $0.command == request.agent })
-    else { return .refused(.conversationStartAgentUnavailable) }
-    guard ControlDirectory.exists(workspace.rootPath) else { return .refused(.wsFolderMissing) }
-    guard !option.isCLI || terminals.canStartTerminals else {
-      return .refused(.conversationStartTerminalsUnavailable)
+  private func startOption(
+    for agent: String, in workspace: Workspace
+  ) throws(StartRefusal) -> AgentLaunchOption {
+    guard !isTerminatingHarness else { throw StartRefusal(reason: .conversationStartQuitting) }
+    guard agentLauncher.hasResolvedCatalog else {
+      throw StartRefusal(reason: .conversationStartDetecting)
     }
-    guard
-      let opened = launchConversation(
-        option, workspaceIndex: index, cwd: workspace.rootPath, firstInput: request.prompt,
-        selection: .unselected)
-    else { return .refused(.conversationStartQuitting) }
-    opened.tab.harnessBody?.autoResendsFirstInput = false
-    return .opened(opened.tab)
+    guard let option = startOptions(in: workspace).first(where: { $0.command == agent }) else {
+      throw StartRefusal(reason: .conversationStartAgentUnavailable)
+    }
+    guard ControlDirectory.exists(workspace.rootPath) else {
+      throw StartRefusal(reason: .wsFolderMissing)
+    }
+    guard !option.isCLI || terminals.canStartTerminals else {
+      throw StartRefusal(reason: .conversationStartTerminalsUnavailable)
+    }
+    return option
   }
 
   private func startOptions(in workspace: Workspace) -> [AgentLaunchOption] {

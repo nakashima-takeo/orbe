@@ -11,7 +11,7 @@ updated: 2026-12-31
 ## 検出と利用可能集合
 
 - 子プロセス `PATH` で絶対パス解決し検出済みのみ記憶する（未検出は非キャッシュ）。検出完了をプラグイン無音登録と ACP アダプタ自動導入の契機とする。
-- 外部 CLI は「検出済み ∪ カスタムコマンド設定済み」。制御 API（[api](../control/api.md)）・[cli](../control/cli.md)・オンボーディングは外部 CLI のみ対象とし、GUI（⌘⇧A / ⌘⇧C / タブ追加 / [worktree](../palette/worktree.md) / `default-agent`）は末尾に `harness` を加える（初回検出前かつ `"harness"` 非明示時は既定未確定）。登録したデバイスからの[会話の開始](../control/remote.md#会話の開始)は、会話に使える CLI があるときだけ `harness` を加える。
+- 外部 CLI は「検出済み ∪ カスタムコマンド設定済み」。制御 API（[api](../control/api.md)）・[cli](../control/cli.md)・オンボーディングは外部 CLI のみ対象とし、GUI（⌘⇧A / ⌘⇧C / タブ追加 / [worktree](../palette/worktree.md) / `default-agent`）は末尾に `harness` を加える（初回検出前かつ `"harness"` 非明示時は既定未確定）。登録したデバイスからの[会話の開始](../control/start.md)は、会話に使える CLI があるときだけ `harness` を加える。
 
 ## 起動・初回入力・再開
 

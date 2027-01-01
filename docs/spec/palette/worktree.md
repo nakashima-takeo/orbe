@@ -1,7 +1,7 @@
 ---
 title: worktree パレット
 description: ⌘⇧X でブランチ・worktree・Issue・PR を選び、worktree 作成からエージェント起動・掃除までを完結させる
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # worktree パレット
@@ -14,6 +14,7 @@ updated: 2026-12-31
 
 - **workspace 固定**: 開封時 workspace（[layout](../chrome/layout.md)）へ結び付き、作成中に別 workspace へ切り替わっても起動先・前回ベース保存先を変えない（削除時は中止）。
 - **2 層分離**: リポジトリ事実層（git 列挙〔rebase / bisect 途中の worktree も開始時ブランチへ対応付け → [git](../platform/git.md)〕・提示時 `fetch --prune`・gh 可否・remote 台帳・行き先・worktree 操作）とパレット層（使用状況・前回ベース・掃除分類・一覧組立）を分離。内部 fetch は `FETCH_HEAD` を書き換えない。
+- **デバイスからの開始との共有**: 行き先の決定・worktree の用意・タブを開く処理は、登録したデバイスからの[会話の開始](../control/start.md)と同じものを通す。パレットに残すのは、Enter の預かり・2 択・作成中と失敗の表示・前回ベースの記憶など、画面に関わるものだけ。
 - **fetch 着地境界**: 提示時 `git fetch --prune origin` は裏で並走させ他 git 操作を止めない（[git](../platform/git.md)）。fetch 値依存の経路（新規作成・リモート・origin 追跡ローカルの Enter）のみ「fetch 完了＋再列挙」着地を待ち、失敗時は手元 ref で続行。origin fetch は撃ち直さず、origin 以外の remote ベースのみ着地後に単体 fetch（`remote.<name>.fetch` 外は書かず設定不変）。
 - **描画と固定**: 列挙着地前はスケルトン表示で誤確定防止。Issue / PR はアプリ単一ストア（[github](../platform/github.md)）を共有。表示中の「タブ中」「使用中」は開封時点で固定し行移動を防ぐ（端末ホスト照合待ち中は掃除分類を始めない → [persistence](../platform/persistence.md)）。
 

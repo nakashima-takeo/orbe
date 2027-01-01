@@ -25,6 +25,7 @@ final class SessionController {
   var onAttentionUpdated: (() -> Void)?
   var onFirstListed: (() -> Void)?
   var conversationStartWaits: [UUID: ConversationStartWait] = [:]
+  var worktreeStarts: [UUID: WorktreeStart] = [:]
   var onWorkspaceRemoved: ((UUID) -> Void)?
   var onWorkspaceDirChanged: (() -> Void)?
   var whenJobsReady: (@escaping () -> Void) -> Void = { $0() }
@@ -37,6 +38,8 @@ final class SessionController {
   var acceptsDeviceAnswers: () -> Bool = { false }
   let terminalWaits: TerminalWaits
   let clock: TimerClock
+  let gitHub: GitHubCLI
+  let openLists: GitHubOpenLists
   var losesUnsavedDocuments: (_ closing: WorkspaceTab) -> Bool = { _ in false }
   lazy var isUsedByJobRun: (_ conversation: UUID) -> Bool = { [harnessRuntime] conversation in
     MainActor.assumeIsolated { harnessRuntime.conversationStore.isJobConversation(conversation) }
@@ -56,11 +59,15 @@ final class SessionController {
     soundPlayer: AgentSoundPlaying = AgentSoundOutput.make(),
     presence: UserPresence = .make(),
     harnessResumeConnector: HarnessResumeConnector? = nil,
-    clock: TimerClock = .uptime
+    clock: TimerClock = .uptime,
+    gitHub: GitHubCLI = .shared,
+    openLists: GitHubOpenLists = .shared
   ) {
     self.terminals = terminals
     self.harnessResumeConnector = harnessResumeConnector
     self.clock = clock
+    self.gitHub = gitHub
+    self.openLists = openLists
     terminalWaits = TerminalWaits(clock: clock)
     attention = AttentionController(
       store: store, settings: settingsStore, localization: localization, soundPlayer: soundPlayer,

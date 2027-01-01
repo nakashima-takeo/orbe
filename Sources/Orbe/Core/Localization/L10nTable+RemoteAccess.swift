@@ -154,5 +154,30 @@ extension L10n {
     ),
     .conversationStartCancelled: ("接続が取り消されました。", "The connection was cancelled."),
     .conversationStartNotSaved: ("この会話は保存されていません。", "This conversation isn’t saved."),
+    .conversationStartSourceNotFound: (
+      "選んだ候補が見つかりません。一覧を読み込み直してください。",
+      "The selected item wasn’t found. Reload the list."
+    ),
+    .conversationStartWorktreeBusy: (
+      "worktree（%@）を作成または削除しています。終わってから、もう一度始めてください。",
+      "The worktree (%@) is being created or deleted. Start again after that finishes."
+    ),
+    .conversationStartWorktreeIncomplete: (
+      "worktree（%@）の作成が完了していないため、始められません。Mac で確認してください。",
+      "Can’t start because the worktree (%@) hasn’t finished being created. Check it on your Mac."
+    ),
+    .conversationStartWorkspaceClosed: (
+      "workspace が閉じられました。", "The workspace was closed."
+    ),
+    .conversationStartWorktreeLeft: (
+      "作成した worktree を削除できませんでした: %@", "Couldn’t delete the worktree that was created: %@"
+    ),
+    .conversationStartBranchLeft: (
+      "作成したブランチを削除できませんでした: %@", "Couldn’t delete the branch that was created: %@"
+    ),
+    .startSourcesOverdue: (
+      "取得に時間がかかっています。読み込み直すと、続きが表示されます。",
+      "This is taking a while. Reload to see the rest."
+    ),
   ]
 }

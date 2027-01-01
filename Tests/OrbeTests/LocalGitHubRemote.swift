@@ -33,7 +33,10 @@ struct LocalGitHubRemote {
     git(["config", "ssh.variant", "simple"], repo)
   }
 
-  var wasFetched: Bool {
-    (try? String(contentsOfFile: sshLog, encoding: .utf8))?.contains("github.com") == true
+  var wasFetched: Bool { fetchCount > 0 }
+
+  var fetchCount: Int {
+    let log = (try? String(contentsOfFile: sshLog, encoding: .utf8)) ?? ""
+    return log.split(separator: "\n").filter { $0.contains("github.com") }.count
   }
 }

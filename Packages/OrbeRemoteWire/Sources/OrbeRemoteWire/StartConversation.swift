@@ -31,12 +31,16 @@ public struct StartConversationRequest: Codable, Equatable, Sendable {
   public var agent: String
   public var prompt: String
   public var requestId: UUID
+  public var source: String?
 
-  public init(workspaceId: UUID, agent: String, prompt: String, requestId: UUID) {
+  public init(
+    workspaceId: UUID, agent: String, prompt: String, requestId: UUID, source: String? = nil
+  ) {
     self.workspaceId = workspaceId
     self.agent = agent
     self.prompt = prompt
     self.requestId = requestId
+    self.source = source
   }
 }
 

@@ -8,7 +8,7 @@ extension WorktreePaletteModel {
 
   func enterRefresh(
     sync: WorktreeBranchSync, relativeDate: String,
-    firstInput: WorktreePaletteFirstInput.Subject? = nil
+    firstInput: WorktreeFirstInput.Subject? = nil
   ) {
     enter(
       .refresh(
