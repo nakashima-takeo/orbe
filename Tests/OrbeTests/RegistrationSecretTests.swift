@@ -1,6 +1,7 @@
 import CryptoKit
 import XCTest
 
+@testable import OrbeRemoteClient
 @testable import OrbeRemoteWire
 
 private struct SecretVector: Decodable {
@@ -113,6 +114,7 @@ final class RegistrationSecretTests: OrbeTestCase {
       let values: [Any] = [
         secret, pair.device, pair.device.session, content, handshake, mac, peer,
         pair.device.session.linkSecret as Any, device, confirmation, revealed.code,
+        RevealCount(registrationId: secret.registrationId),
       ]
       return values.map(Self.text)
     }
