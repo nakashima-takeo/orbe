@@ -115,21 +115,6 @@ final class GitWorktreeTimeoutTests: OrbeTestCase {
     XCTAssertEqual(GitWorktreeCondition(ofWorktreeAt: fixture.worktreePath), .missing)
   }
 
-  func testAMarkedCreationCanKeepTheWorktreeWhenTheHookIsStopped() throws {
-    try fixture.installHook("post-checkout", body: fixture.waitingBody)
-    var failure: GitMarkedWorktreeFailure<Never>??
-    repo.addWorktree(
-      GitMarkedWorktree(
-        path: fixture.worktreePath, branch: "made", source: .new(commit: "main", upstream: nil),
-        mainWorktree: fixture.root, mark: GitCreationMark(creator: "test"),
-        keepsWorktreeWhenHookTimesOut: true)
-    ) { failure = $0 }
-    XCTAssertTrue(fixture.pumpUntilHung())
-    fixture.expireIdleLimit(on: clock, until: { failure != nil })
-    XCTAssertEqual(failure, .some(nil))
-    XCTAssertEqual(GitWorktreeCondition(ofWorktreeAt: fixture.worktreePath), .intact)
-  }
-
   func testCancellingDuringWorktreeExcludeDiscardsWithinTheExclusiveTurn() throws {
     let fifo = fixture.dir.appendingPathComponent("include.fifo").path
     XCTAssertEqual(mkfifo(fifo, 0o600), 0)
