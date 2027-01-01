@@ -48,6 +48,18 @@ final class GitRepoOpeningTests: OrbeTestCase {
     return failure
   }
 
+  private func assertFailure(
+    opening path: String, names gitDir: String, _ message: String, file: StaticString = #filePath,
+    line: UInt = #line
+  ) throws {
+    guard case .reason(let reason) = try failure(opening: path, file: file, line: line) else {
+      return XCTFail("\(message): 理由が無い", file: file, line: line)
+    }
+    XCTAssertTrue(
+      reason.contains("\(gitDir), but git did not recognize it"), "\(message): \(reason)",
+      file: file, line: line)
+  }
+
   func testAFolderGitRulesOutIsOutsideInAnyLanguage() throws {
     TestEnvironment.set(["LANG": "ja_JP.UTF-8", "LC_ALL": "ja_JP.UTF-8", "LANGUAGE": "ja"])
     try assertOutside(folder("plain"), "`.git` の無いフォルダ")
@@ -62,33 +74,39 @@ final class GitRepoOpeningTests: OrbeTestCase {
       return XCTFail("理由が無い")
     }
     XCTAssertTrue(invalid.hasPrefix("fatal: invalid gitfile format: "), invalid)
+    XCTAssertFalse(invalid.contains("but git did not recognize it"), "場所の入った git の文には足さない")
 
     TestEnvironment.set(["GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"])
     guard case .reason(let dubious) = try failure(opening: repo.root) else {
       return XCTFail("理由が無い")
     }
     XCTAssertTrue(dubious.hasPrefix("fatal: detected dubious ownership in repository"), dubious)
+    XCTAssertTrue(dubious.contains("\ngit config --global --add safe.directory "), dubious)
   }
 
   func testABrokenGitFolderIsAFailureInTheRepositoryAndItsWorktree() throws {
     let empty = try folder("empty")
     try FileManager.default.createDirectory(
       atPath: empty + "/.git", withIntermediateDirectories: false)
-    XCTAssertNotNil(try failure(opening: empty), "空の `.git`")
+    for path in [empty, try folder("empty/notes")] {
+      try assertFailure(
+        opening: path, names: GitWorktreeRoot.normalizedPath(empty) + "/.git", "空の `.git`: \(path)")
+    }
 
     let worktree = TestScratch.caseDir.path + "/worktree"
     XCTAssertTrue(repo.git(["worktree", "add", "-q", "-b", "side", worktree]).isSuccess)
-    let gitDir = repo.root + "/.git"
+    let gitDir = GitWorktreeRoot.normalizedPath(repo.root) + "/.git"
+    let gitDirs = [(repo.root, gitDir), (worktree, gitDir + "/worktrees/worktree")]
     defer { chmod(gitDir, 0o700) }
     XCTAssertEqual(chmod(gitDir, 0), 0)
-    for path in [repo.root, worktree] {
-      XCTAssertNotNil(try failure(opening: path), "読む権限の無い `.git`: \(path)")
+    for (path, gitDir) in gitDirs {
+      try assertFailure(opening: path, names: gitDir, "読む権限の無い `.git`: \(path)")
     }
     XCTAssertEqual(chmod(gitDir, 0o700), 0)
 
-    for (path, head) in [(repo.root, "HEAD"), (worktree, "worktrees/worktree/HEAD")] {
-      try Data().write(to: URL(fileURLWithPath: gitDir + "/" + head))
-      XCTAssertNotNil(try failure(opening: path), "HEAD が空の `.git`: \(path)")
+    for (path, gitDir) in gitDirs {
+      try Data().write(to: URL(fileURLWithPath: gitDir + "/HEAD"))
+      try assertFailure(opening: path, names: gitDir, "HEAD が空の `.git`: \(path)")
     }
   }
 

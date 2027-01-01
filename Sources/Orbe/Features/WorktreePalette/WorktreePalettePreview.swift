@@ -114,7 +114,7 @@ struct WorktreePalettePreview: View {
       fontResolver.text(reason, base: Theme.Typography.meta)
         .font(Font.theme.meta)
         .foregroundStyle(Color.theme.textSecondary)
-        .lineLimit(6)
+        .lineLimit(12)
         .lineSpacing(2)
         .fixedSize(horizontal: false, vertical: true)
         .help(reason)

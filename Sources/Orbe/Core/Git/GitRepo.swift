@@ -47,13 +47,35 @@ final class GitRepo {
           root: lines[0], gitDir: lines[1], commonDir: (common as NSString).standardizingPath,
           runner: runner))
     }
-    if isOutside(cwd: cwd, output: output) { return .outside }
-    return .failed(
-      output.isSuccess ? .reason("git returned an unreadable answer") : failure(from: output))
+    guard let root = GitWorktreeRoot.locate(cwd: cwd),
+      !isOutside(root, cwd: cwd, output: output)
+    else { return .outside }
+    return .failed(openingFailure(output, root: root))
   }
 
-  private static func isOutside(cwd: String, output: GitRunner.Output) -> Bool {
-    guard let root = GitWorktreeRoot.locate(cwd: cwd), isSameVolume(cwd, root) else { return true }
+  private static func openingFailure(_ output: GitRunner.Output, root: String) -> GitFailure {
+    guard !output.isSuccess else { return .reason("git returned an unreadable answer") }
+    var lines = output.stderrText.split(whereSeparator: \.isNewline)
+      .map { $0.trimmingCharacters(in: .whitespaces) }
+      .filter { !$0.isEmpty }
+    guard !output.timedOut, !lines.isEmpty else { return failure(from: output) }
+    if lines.contains(where: rejectsUnnamedRepository) {
+      let gitDir =
+        GitWorktreeOperationProbe.gitDir(worktreeAt: root)
+        ?? (root as NSString).appendingPathComponent(".git")
+      lines.append("found \(gitDir), but git did not recognize it as a repository")
+    }
+    return .reason(lines.joined(separator: "\n"))
+  }
+
+  private static func rejectsUnnamedRepository(_ line: String) -> Bool {
+    line.hasPrefix("fatal: not a git repository (or any")
+      // リンクされた worktree では、git は場所の代わりに (null) と書く。
+      || line == "fatal: not a git repository: (null)"
+  }
+
+  private static func isOutside(_ root: String, cwd: String, output: GitRunner.Output) -> Bool {
+    guard isSameVolume(cwd, root) else { return true }
     guard output.ending == .completed else { return false }
     return linksToMissingFolder(root)
       || output.stderrText.split(whereSeparator: \.isNewline).contains {
