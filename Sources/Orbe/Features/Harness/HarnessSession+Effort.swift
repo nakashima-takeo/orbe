@@ -27,12 +27,20 @@ extension HarnessSession {
     return desiredEffort.map(HarnessEffortRecord.desired) ?? .reported(usedEffort)
   }
 
-  func effortRule(_ scene: HarnessEffortRule.Scene) -> HarnessEffortRule {
-    HarnessEffortRule(scene: scene, policy: host?.effortPolicy ?? HarnessEffortPolicy())
+  func effortRule(
+    _ scene: HarnessEffortRule.Scene, targetKind: HarnessAgentKind? = nil,
+    connected: HarnessProbeSource? = nil
+  ) -> HarnessEffortRule {
+    HarnessEffortRule(
+      scene: scene,
+      policy: host?.effortPolicy(for: targetKind ?? kind, connected: connected)
+        ?? HarnessEffortPolicy())
   }
 
   func applyEffortAfterModel(on conn: HarnessACPConnection) async throws -> String? {
-    try await conn.applyEffort(effortRule(.modelSwitch(effort: desiredEffort))) { query in
+    try await conn.applyEffort(
+      effortRule(.modelSwitch(effort: desiredEffort), connected: conn.probeSource)
+    ) { query in
       await self.awaitEffortQuery(query)
     }
   }

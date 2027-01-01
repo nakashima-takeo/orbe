@@ -18,7 +18,10 @@ extension HarnessHub {
   func emitTurnEndedUsageSignal(_ session: HarnessSession, result: HarnessTurnResult) {
     switch result {
     case .completed:
-      onUsageSignal?(.turnCompleted(kind: session.kind, isRoot: session.isRoot))
+      onUsageSignal?(
+        .turnCompleted(
+          kind: session.kind, isRoot: session.isRoot,
+          agyAdapterCommand: session.kind == .agy ? session.connection?.adapterCommand : nil))
     case .failed, .cancelled:
       break
     }

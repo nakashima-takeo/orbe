@@ -15,13 +15,16 @@ extension SessionController {
     MainActor.assumeIsolated {
       harnessAdapterCoordinator.onAvailabilityChange = { [weak self] change in
         guard let self else { return [] }
-        let retriedKinds = self.reconcileHarnessTabsAfterChange(
-          .adapterAvailabilityChanged(change.kinds))
-        self.harnessRuntime.notifyFallbackPolicyChanged(.adapterConfiguration(change.kinds))
-        if change.replacedInstallation {
-          for kind in change.kinds {
-            self.harnessRuntime.invalidateAdapterConfiguration(for: kind, scope: .installation)
+        var retriedKinds: Set<HarnessAgentKind> = []
+        self.harnessRuntime.performBatchedFallbackPolicyChanges {
+          if change.replacedInstallation {
+            for kind in change.kinds {
+              self.harnessRuntime.invalidateAdapterConfiguration(for: kind, scope: .installation)
+            }
           }
+          retriedKinds = self.reconcileHarnessTabsAfterChange(
+            .adapterAvailabilityChanged(change.kinds))
+          self.harnessRuntime.notifyFallbackPolicyChanged(.adapterConfiguration(change.kinds))
         }
         return retriedKinds
       }

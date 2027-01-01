@@ -81,7 +81,8 @@ extension HarnessRuntime {
     from source: HarnessProbeSource, condition: HarnessModelProbeCondition
   ) async -> HarnessModelProbeResponse {
     guard let id = source.workspaceId,
-      probeSource(for: source.kind, workspaceId: id).hasSameTargetAndConfiguration(as: source)
+      probeSource(for: source.kind, workspaceId: id).inDirectory(source.cwd)
+        .hasSameTargetAndConfiguration(as: source)
     else {
       return HarnessModelProbeResponse(source: source, result: .invalidated)
     }
@@ -100,13 +101,14 @@ extension HarnessRuntime {
   func probeSource(
     for kind: HarnessAgentKind, workspaceId: UUID?, customAdapterCommand: String?
   ) -> HarnessProbeSource {
-    var source = usageStore.probeSource(
-      for: kind, workspaceId: workspaceId, customAdapterCommand: customAdapterCommand)
-    if kind == .agy {
-      source.agyModels = adapterResolver.resolveAgyModels(
-        customCommand: customAdapterCommand, path: adapterResolver.pathProvider())
-    }
-    return source
+    HarnessProbeSource(
+      kind: kind, workspaceId: workspaceId, customAdapterCommand: customAdapterCommand,
+      agyModels: kind == .agy
+        ? adapterResolver.resolveAgyModels(
+          customCommand: customAdapterCommand, path: adapterResolver.pathProvider()) : nil,
+      globalGeneration: adapterConfiguration.globalGeneration(for: kind),
+      workspaceGeneration: adapterConfiguration.workspaceGeneration(
+        for: kind, workspaceId: workspaceId))
   }
 
   func listModels(

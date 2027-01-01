@@ -289,6 +289,14 @@ extension HarnessListModelsRuntimeTests {
       let cli = try listAgy(in: runtime, workspace)
       let option = try XCTUnwrap(cli["models"]?.arrayValue?.first { $0["id"] == .string(model) })
       XCTAssertEqual(option["efforts"], .array([.string("low")]))
+      let settledSource = runtime.probeSource(for: .agy, workspaceId: workspace)
+      XCTAssertEqual(
+        runtime.effortCatalog.candidates(for: settledSource, model: model)?.options.map(\.value),
+        changes ? ["low"] : ["high"])
+      let connectedSource = try XCTUnwrap(hub.rootSession.connection?.probeSource)
+      XCTAssertEqual(
+        runtime.effortCatalog.candidates(for: connectedSource, model: model)?.options.map(\.value),
+        ["high"])
       XCTAssertEqual(models.calls.get().count, 1)
     }
   }

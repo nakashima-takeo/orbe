@@ -58,7 +58,7 @@ final class HarnessFallbackChainEditor {
       _ = context.policySignals.revision
       _ = context.modelProbeStore?.statuses { efforts?.target(for: $0) }
       _ = context.modelProbeStore?.cacheRevision
-      _ = context.modelProbeStore?.effortCatalog.candidates
+      _ = context.modelProbeStore?.effortCatalog.revision
       _ = context.configStore.defaultEfforts
     } onChange: { [weak self] in
       DispatchQueue.main.async {

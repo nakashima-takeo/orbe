@@ -53,7 +53,7 @@ enum HarnessAgyCommand {
           elapsedLimit: timeout,
           stdout: .init(limit: stdoutLimit, overflowStops: true),
           stderr: .init(limit: stderrLimit, overflowStops: false, retention: .tail))))
-    let id = stoppers.register { box.process.stop() }
+    let id = stoppers.register { box.process.stopSignalSync() }
     let outcome = await withTaskCancellationHandler {
       await withCheckedContinuation { continuation in
         DispatchQueue.global(qos: .utility).async {

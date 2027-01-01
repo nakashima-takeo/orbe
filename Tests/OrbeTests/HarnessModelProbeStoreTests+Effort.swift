@@ -320,7 +320,7 @@ extension HarnessModelProbeStoreTests {
     }
   }
 
-  private func reported(_ values: [(value: String, detail: String?)]) -> HarnessReportedEffort? {
+  func reported(_ values: [(value: String, detail: String?)]) -> HarnessReportedEffort? {
     HarnessReportedEffort([
       HarnessACPConfigOption(
         id: "effort", name: "effort", category: "thought_level", currentValue: values[0].value,
@@ -330,7 +330,7 @@ extension HarnessModelProbeStoreTests {
     ])
   }
 
-  private func candidates(
+  func candidates(
     _ values: [String], details: [String: String] = [:], recommended: String? = nil,
     isFetched: Bool = true
   ) -> HarnessEffortCandidates {

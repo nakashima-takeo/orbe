@@ -1,5 +1,7 @@
+import AppKit
 import Foundation
 import OrbeTestSupport
+import SwiftUI
 import XCTest
 
 @testable import Orbe
@@ -59,9 +61,9 @@ extension SettingsPaletteHarnessFallbackTests {
     ])
     let limit = L10n.string(.settingsHarnessFallbackStatusLimit, .ja)
     for isExhausted in [true, false] {
-      let usageStore = HarnessFallbackFixtures.agyUsageStore([
-        (commands.second, isExhausted ? 100 : 10), (commands.first, isExhausted ? 10 : 100),
-      ])
+      let usageStore = HarnessFallbackFixtures.agyUsageStore(
+        [(commands.second, isExhausted ? 100 : 10), (commands.first, isExhausted ? 10 : 100)],
+        frontCommand: commands.first)
       XCTAssertEqual(
         usageStore.quota(for: .agy).pools.first?.fiveHour?.usedPercent, isExhausted ? 10 : 100)
       let context = HarnessSettingsContext(
@@ -82,5 +84,68 @@ extension SettingsPaletteHarnessFallbackTests {
       XCTAssertEqual(texts.contains(limit), isExhausted)
       XCTAssertEqual(texts.contains("5h 10%"), !isExhausted)
     }
+  }
+
+  func testFallbackListObservesTargetSpecificEffortUpdatesAndInvalidation() throws {
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    defer { runtime.finalizeForTermination() }
+    let commands = HarnessAgyConversationCommands()
+    let model = "gemini-x"
+    try runtime.configStore.setGlobalFallbackPriority([
+      HarnessFallbackCandidate(kind: .agy, model: model)
+    ])
+    try runtime.configStore.setDefaultEffort("high", kind: .agy, model: model)
+    let first = runtime.probeSource(
+      for: .agy, workspaceId: workspaceId, customAdapterCommand: commands.first)
+    let second = runtime.probeSource(
+      for: .agy, workspaceId: workspaceId, customAdapterCommand: commands.second)
+    let effort = HarnessReportedEffort([
+      HarnessACPConfigOption(
+        id: "effort", name: "effort", category: "thought_level", currentValue: "high",
+        options: ["low", "high"].map { HarnessACPSelectOption(value: $0, name: $0) })
+    ])
+    runtime.effortCatalog.record(
+      .reported(kind: .agy, model: model, effort: effort, connectedAt: .now, source: first))
+    runtime.effortCatalog.recordFetched(
+      [model: .init(options: [], recommended: nil)], for: .agy, startedAt: .now, source: second)
+
+    let context = makeContext(store: runtime.configStore, modelProbeStore: runtime.modelProbeStore)
+    let palette = makePalette(context: context)
+    palette.values.apply(
+      SettingChange(SettingKeys.harnessAdapterCommandAgy, commands.second), scope: .global)
+    palette.openSubpalette(.harnessFallback)
+    func rowLabels() throws -> [String] {
+      let row = try XCTUnwrap(palette.render.rows.first { $0.label == "\(model) (agy)" })
+      return try renderRowLabels(row)
+    }
+
+    XCTAssertTrue(try rowLabels().contains("\(model) (agy)"))
+    XCTAssertFalse(try rowLabels().contains("\(model) (agy) · high"))
+    runtime.effortCatalog.record(
+      .reported(kind: .agy, model: model, effort: effort, connectedAt: .now, source: second))
+    nextTurn()
+    XCTAssertTrue(try rowLabels().contains("\(model) (agy) · high"))
+    runtime.effortCatalog.recordFetched(
+      [model: .init(options: [], recommended: nil)], for: .agy, startedAt: .now, source: second)
+    nextTurn()
+    XCTAssertFalse(try rowLabels().contains("\(model) (agy) · high"))
+    runtime.effortCatalog.markUnfetched(for: .agy, scope: .all)
+    nextTurn()
+    XCTAssertTrue(try rowLabels().contains("\(model) (agy) · high"))
+  }
+
+  private func renderRowLabels(_ item: PaletteModel.RowItem) throws -> [String] {
+    enableSwiftUIAccessibility()
+    let view = try XCTUnwrap(item.customContent)
+      .frame(width: 440, height: 32)
+      .environment(\.localization, LocalizationStore(language: .ja))
+    let window = OrbeWindowFake()
+    window.setFrame(NSRect(x: 0, y: 0, width: 460, height: 48), display: false)
+    let hosting = NSHostingView(rootView: view)
+    hosting.frame = NSRect(x: 0, y: 0, width: 460, height: 48)
+    window.contentView = hosting
+    defer { window.contentView = nil }
+    flush(window)
+    return try accessibilityNodes(in: window).compactMap(\.label)
   }
 }

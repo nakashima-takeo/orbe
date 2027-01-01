@@ -9,7 +9,6 @@ struct HarnessAgentLaunchRequest: Equatable, Sendable {
   let callerModel: String?
   let lastManualModel: String?
   let policy: HarnessFallbackPolicyContext?
-  var verifiedClaudeChoice: HarnessModelChoice?
 }
 
 struct HarnessAgentPreferredTarget: Equatable, Sendable {
@@ -55,8 +54,7 @@ extension HarnessFallbackResolver {
     }
     let kind = preferred.kind
     let resolved = modelOptions(kind).applying(probe)
-    let policy = request.policy?.resolving(
-      kind, with: resolved, verified: request.verifiedClaudeChoice)
+    let policy = request.policy?.resolving(kind, with: resolved)
     if let requested = request.explicitModel, !HarnessIdentifier.isValidModelName(requested) {
       return .explicitModelInvalid(
         kind: kind, requested: requested, availableModels: resolved.modelNames)
@@ -94,9 +92,11 @@ extension HarnessFallbackResolver {
       return fallback
     }
     if let requested = unregisteredModel, options.isEmpty {
-      guard probe != nil else {
-        return .needsModelProbe(
-          kind: preferred.kind, condition: preferred.effort == nil ? .modelsMissing : .always)
+      if let condition = modelProbeConditionForEmptyOptions(
+        kind: preferred.kind, explicitEffort: request.explicitEffort,
+        adapterStatuses: request.policy?.adapterStatuses, probe: probe)
+      {
+        return .needsModelProbe(kind: preferred.kind, condition: condition)
       }
       return resolveAfterProbeFailure(
         preferred: preferred, requested: requested, remaining: remainingResolution)

@@ -287,7 +287,8 @@ extension HarnessAutoFallbackEngineTests {
     let resolver = HarnessAdapterResolver(
       adaptersFolder: { nil }, baseEnvironment: ["HOME": TestScratch.caseDir.path])
     let path =
-      custom.contains(" PATH=") ? "/usr/bin" : "\(link.deletingLastPathComponent().path):/usr/bin"
+      custom.hasPrefix("PATH=") || custom.contains(" PATH=")
+      ? "/usr/bin" : "\(link.deletingLastPathComponent().path):/usr/bin"
     for changed in [false, true] {
       log.clear()
       try FileManager.default.createSymbolicLink(at: link, withDestinationURL: original)

@@ -246,6 +246,12 @@ private extension AgentLaunchCommand.Lexer {
     case "'" where !inDoubleQuote:
       try scanDollarSingleQuoted()
       return .dynamic
+    case "$", "?", "!", "-", "@", "*", "#":
+      index += 1
+      return .dynamic
+    case _ where isASCIIDigit(current):
+      index += 1
+      return .dynamic
     default:
       guard isIdentifierStart(current) else { return .dynamic }
       let start = index

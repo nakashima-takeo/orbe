@@ -86,25 +86,57 @@ struct HarnessUsageSelection {
   var efforts: HarnessDefaultEffortSource?
   var connected: HarnessAdapterCommand?
 
-  func quotas(in store: HarnessUsageStore?) -> [HarnessAgentKind: HarnessCLIQuota] {
-    guard let store else { return [:] }
-    guard connected != nil || efforts != nil else { return store.quotasByKind }
-    let command =
-      connected.map(\.customAdapterCommand) ?? efforts?.probeSource(.agy)?.customAdapterCommand
+  private func resolvedAgy(
+    in store: HarnessUsageStore
+  ) -> (command: String?, adapter: HarnessAdapterCommand?) {
+    let command: String? =
+      if let connected {
+        connected.customAdapterCommand
+      } else if let source = efforts?.probeSource(.agy) {
+        source.customAdapterCommand
+      } else {
+        store.customAdapterCommandProvider(.agy)
+      }
     let adapter =
       connected
       ?? store.agyAdapterCommandProvider(command).map { adapter in
         efforts.map { adapter.inDirectory($0.folder()) } ?? adapter
       }
+    return (command, adapter)
+  }
+
+  func agyTarget(in store: HarnessUsageStore) -> HarnessUsageStore.AgyTarget {
+    let resolved = resolvedAgy(in: store)
+    return HarnessUsageStore.AgyTarget(command: resolved.command, adapter: resolved.adapter)
+  }
+
+  func quotas(in store: HarnessUsageStore?) -> [HarnessAgentKind: HarnessCLIQuota] {
+    guard let store else { return [:] }
+    guard connected != nil || efforts != nil else { return store.quotasByKind }
+    let resolved = resolvedAgy(in: store)
     var quotas = store.quotasByKind
-    quotas[.agy] = store.displayedAgyQuota(command: command, adapter: adapter)
+    quotas[.agy] = store.displayedAgyQuota(command: resolved.command, adapter: resolved.adapter)
     return quotas
   }
 
-  func refresh(in store: HarnessUsageStore?, manual: Bool) {
+  func isRefreshing(in store: HarnessUsageStore?) -> Bool {
+    guard let store else { return false }
+    return store.isRefreshing(agyTarget: agyTarget(in: store))
+  }
+
+  func canRefreshManually(in store: HarnessUsageStore?) -> Bool {
+    guard let store else { return false }
+    return store.canRefreshManually(agyTarget: agyTarget(in: store))
+  }
+
+  func refresh(
+    in store: HarnessUsageStore?,
+    kinds: [HarnessAgentKind] = HarnessAgentKind.allCases,
+    manual: Bool
+  ) {
     let source = efforts?.probeSource(.agy)
     store?.refresh(
-      force: manual, isManual: manual,
+      kinds: kinds, force: manual, isManual: manual,
       customAdapterCommands: source.map { [.agy: $0.customAdapterCommand] } ?? [:],
       workspaceId: source?.workspaceId, connectedAgy: connected)
   }
@@ -127,6 +159,10 @@ struct HarnessUsageTarget {
   var selection: () -> HarnessUsageSelection = { HarnessUsageSelection() }
 
   var quotas: [HarnessAgentKind: HarnessCLIQuota] { selection().quotas(in: usageStore) }
+
+  var isRefreshing: Bool { selection().isRefreshing(in: usageStore) }
+
+  var canRefreshManually: Bool { selection().canRefreshManually(in: usageStore) }
 
   func refresh(manual: Bool) { selection().refresh(in: usageStore, manual: manual) }
 }
@@ -153,15 +189,20 @@ extension HarnessUsageTarget {
         let summary =
           stream.inspectedSessionId.flatMap { id in stream.sessions.first { $0.id == id } }
           ?? stream.rootSummary
+        let modelHints: HarnessQuotaModelHints? =
+          if summary?.kind == .claude, let hub = stream.liveHub,
+            let session = stream.displayedSession
+          {
+            HarnessQuotaModelHints.connectedClaude(for: session, in: hub)
+          } else {
+            nil
+          }
         return HarnessUsageTargetState(
           activeKind: summary?.kind,
           activeModel: summary?.model,
           contextUsage: stream.isLive ? stream.displayedContextUsage : nil,
           location: stream.workingLocation,
-          modelHints: summary?.kind == .claude
-            ? stream.displayedSession.map {
-              HarnessQuotaModelHints(claudeChoice: $0.currentModelChoice)
-            } : nil
+          modelHints: modelHints
         )
       },
       usageStore: stream.usageStore,

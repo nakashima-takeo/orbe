@@ -40,7 +40,8 @@ final class HarnessHub: HarnessSessionHost {
         HarnessModelProbeResponse?
     )?
   var onManualModelSelection: (@MainActor (HarnessAgentKind, String?) -> Void)?
-  var effortPolicyProvider: (@MainActor () -> HarnessEffortPolicy)?
+  var effortPolicyProvider:
+    (@MainActor (HarnessAgentKind, HarnessProbeSource?) -> HarnessEffortPolicy)?
   var onEffortObserved: (@MainActor (HarnessEffortObservation) -> Void)?
   var now: () -> Date = { Date() }
   var monotonicNow: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
@@ -48,7 +49,17 @@ final class HarnessHub: HarnessSessionHost {
   private var verifiedModelChoices: [HarnessAgentKind: HarnessCachedModelChoice] = [:]
   private(set) var adapterConfigurationGenerations: [HarnessAgentKind: UInt64] = [:]
   private(set) var modelChoiceObservationSeqByKind: [HarnessAgentKind: UInt64] = [:]
-  var stoppedAgyRetry: HarnessAgyManualRetry?
+  enum PendingAgyRetrySource: Equatable {
+    case stopped
+    case explicitSelection
+  }
+
+  struct PendingAgyRetry: Equatable {
+    let source: PendingAgyRetrySource
+    let retry: HarnessAgyManualRetry
+  }
+
+  var pendingAgyRetry: PendingAgyRetry?
   var rootExhaustedStopBanner: HarnessFallbackExhaustedDetail?
   var lastRecoveryWaitGeneration: UInt64 = 0
   var suppressingModelOptionsSessionId: String?

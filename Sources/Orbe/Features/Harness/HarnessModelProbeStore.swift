@@ -99,19 +99,6 @@ final class HarnessModelProbeStore {
   }
 
   func fetchModels(
-    for kind: HarnessAgentKind,
-    customAdapterCommand: String?? = nil,
-    workspaceId: UUID? = nil,
-    condition: HarnessModelProbeCondition
-  ) async -> HarnessModelProbeResult {
-    let command = customAdapterCommand ?? customAdapterCommandProvider(kind)
-    guard !isTerminating, let source = probeSourceProvider(kind, command, workspaceId) else {
-      return .failed(HarnessMessages.modelProbeTerminating)
-    }
-    return await fetchModels(from: source, condition: condition).result
-  }
-
-  func fetchModels(
     from source: HarnessProbeSource, condition: HarnessModelProbeCondition
   ) async -> HarnessModelProbeResponse {
     func respond(_ result: HarnessModelProbeResult) -> HarnessModelProbeResponse {
@@ -193,10 +180,11 @@ final class HarnessModelProbeStore {
     for kind: HarnessAgentKind,
     model: String,
     folder: String,
-    customAdapterCommand: String?? = nil, fallback: HarnessEffortCandidates? = nil
+    customAdapterCommand: String?? = nil, workspaceId: UUID? = nil,
+    fallback: HarnessEffortCandidates? = nil
   ) async -> String? {
     let command = customAdapterCommand ?? customAdapterCommandProvider(kind)
-    guard let source = probeSourceProvider(kind, command, nil) else { return nil }
+    guard let source = probeSourceProvider(kind, command, workspaceId) else { return nil }
     let target = source.inDirectory(folder)
     let candidates = effortCatalog.candidates(for: target, model: model) ?? fallback
     guard candidates?.options.isEmpty != true else { return nil }

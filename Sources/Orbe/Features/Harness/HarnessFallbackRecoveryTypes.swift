@@ -272,7 +272,7 @@ enum HarnessTurnQuotaHandling {
   case notApplicable
 }
 
-enum HarnessPreTurnFallbackOutcome {
-  case proceed
+enum HarnessPreTurnFallbackOutcome: Equatable {
+  case proceed(agyManualRetry: HarnessAgyManualRetry? = nil)
   case handled
 }

@@ -43,8 +43,11 @@ extension HarnessHubRegistry {
     hub.onManualModelSelection = { [weak self] kind, model in
       self?.onManualModelSelection?(kind, model)
     }
-    hub.effortPolicyProvider = { [weak self] in
-      self?.effortPolicyProvider?() ?? HarnessEffortPolicy()
+    hub.effortPolicyProvider = { [weak self, weak hub] kind, connected in
+      guard let self else { return HarnessEffortPolicy() }
+      let source =
+        connected ?? self.probeSourceProvider?(kind, workspaceId)?.inDirectory(hub?.cwd)
+      return self.effortPolicyProvider?(source, connected != nil) ?? HarnessEffortPolicy()
     }
     hub.onEffortObserved = { [weak self] observation in
       self?.onEffortObserved?(observation)

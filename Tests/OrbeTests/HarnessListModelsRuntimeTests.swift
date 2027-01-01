@@ -234,6 +234,7 @@ final class HarnessListModelsRuntimeTests: OrbeTestCase {
       modelGate.release()
       runtime.finalizeForTermination()
     }
+    runtime.setCustomAdapterCommandProvider { $0 == .agy ? "b acp" : nil }
     runtime.effectiveSettingsForWorkspace = { [workspace] id in
       var settings = SettingsLayer()
       settings[SettingKeys.harnessAdapterCommandAgy] = id == workspace ? "a acp" : "b acp"

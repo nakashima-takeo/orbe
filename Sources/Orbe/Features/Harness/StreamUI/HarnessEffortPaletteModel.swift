@@ -68,9 +68,15 @@ final class HarnessEffortPaletteModel {
       onDismiss?()
       return
     }
-    let isSameModel =
+    let isResolvedCurrentLoader =
       next.kind == state.kind && next.model == state.model
-      && next.draftSource == state.draftSource
+      && (next.draftSource.flatMap { draft in
+        source.map { draft.hasSameTargetAndConfiguration(as: $0) }
+      } ?? false)
+    let isSameModel =
+      (next.kind == state.kind && next.model == state.model
+        && next.draftSource == state.draftSource)
+      || isResolvedCurrentLoader
     if let draft = next.draftSource, next.options == nil {
       if isSameModel, let source, draft.hasSameTargetAndConfiguration(as: source), let fetched {
         next.options = fetched.options

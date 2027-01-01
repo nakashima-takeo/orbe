@@ -218,6 +218,7 @@ extension HarnessUsageStoreTests {
     provider.outcomes.set([.agy: .loaded(pools: [limit], overage: nil)])
     finish(store.refresh(kinds: [.agy], customAdapterCommands: [.agy: "a acp"]))
     let other = pool("gemini", used: 0.1)
+    store.customAdapterCommandProvider = { _ in "b acp" }
     provider.outcomes.set([.agy: .loaded(pools: [other], overage: nil)])
     finish(store.refresh(kinds: [.agy], customAdapterCommands: [.agy: "b acp"]))
     let normal = AsyncGate()

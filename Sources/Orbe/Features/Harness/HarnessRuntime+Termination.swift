@@ -10,10 +10,11 @@ extension HarnessRuntime {
 
   func markTerminating() {
     cancelLaunchPrune()
+    adapterConfiguration.invalidateAll()
     hubRegistry.markTerminating()
     adapterCoordinator.cancelAll()
     pluginCoordinator.cancelAll()
-    usageStore.markTerminating()
+    usageStore.markTerminating(advancesConfigurationGeneration: false)
     modelProbeStore.markTerminating()
     hookRunner.markTerminating()
   }

@@ -128,7 +128,7 @@ extension HarnessSession {
       mcpServers: mcp.servers,
       initialModel: request.initialModel,
       initialModelMode: request.initialModelMode,
-      effortRule: effortRule(request.effortScene),
+      effortRule: effortRule(request.effortScene, targetKind: targetKind),
       preferredApprovalModes: targetKind.preferredACPModes(for: approvalPolicy),
       fallbackApprovalModes: [],
       opening: request.opening,

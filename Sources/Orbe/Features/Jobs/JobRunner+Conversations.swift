@@ -30,6 +30,7 @@ final class RunningConversation {
   let timeLimitSeconds: Int?
 
   fileprivate var request: JobConversations.Request?
+  fileprivate var openTask: Task<Void, Never>?
   fileprivate var isAssigned = false
   fileprivate(set) var hub: HarnessHub?
   fileprivate var observer: UUID?
@@ -103,10 +104,11 @@ extension JobRunner {
       let request = first.request
     else { return }
     first.request = nil
-    Task { await open(first, request) }
+    first.openTask = Task { await open(first, request) }
   }
 
   private func open(_ running: RunningConversation, _ request: JobConversations.Request) async {
+    defer { running.openTask = nil }
     startDeadline(running)
     do {
       let opening = try await harness.prepare(request)
@@ -275,6 +277,8 @@ extension JobRunner {
       running.observer.map(hub.removeObserver)
     }
     running.end = end
+    running.openTask?.cancel()
+    running.openTask = nil
     running.cancelDeadline?()
     setWaitingInput(false, running)
     Task {

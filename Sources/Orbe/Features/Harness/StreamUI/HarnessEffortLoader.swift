@@ -64,7 +64,7 @@ final class HarnessEffortLoader {
       guard needsCLISetting, !Task.isCancelled else { return }
       let value = await source.probeStore.fetchCLIEffort(
         for: kind, model: model, folder: source.folder(), customAdapterCommand: .some(command),
-        fallback: candidates)
+        workspaceId: target.workspaceId, fallback: candidates)
       guard !Task.isCancelled,
         source.target(for: kind)?.hasSameTargetAndConfiguration(as: settled) == true
       else { return }

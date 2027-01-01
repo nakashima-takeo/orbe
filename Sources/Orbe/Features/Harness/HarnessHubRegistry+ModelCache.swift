@@ -9,20 +9,13 @@ enum HarnessModelCacheSource: Equatable, Sendable {
 
   func retains(_ other: Self) -> Bool {
     switch (self, other) {
-    case (.probe(let a, _), .probe(let b, _)):
+    case (.probe(let a, _), .probe(let b, _)),
+      (.probe(let a, _), .conversation(let b)),
+      (.conversation(let a), .probe(let b, _)),
+      (.conversation(let a), .conversation(let b)):
       !a.hasSameTarget(as: b)
-    case (.conversation(let session), .probe(let probe, _)),
-      (.probe(let probe, _), .conversation(let session)):
-      !session.hasSameTarget(as: probe)
-    case (.conversation(let session), .conversation(let other)):
-      if session.kind == .claude {
-        !session.hasSameTarget(as: other)
-      } else if case .unsupportedCustomCommand = other.agyModels {
-        !session.hasSameTarget(as: other)
-      } else {
-        false
-      }
-    default: false
+    case (.stored, _), (_, .stored):
+      false
     }
   }
 
@@ -61,14 +54,29 @@ extension HarnessHubRegistry {
   }
 
   func expireModelCache(for kind: HarnessAgentKind, scope: HarnessAdapterInvalidationScope) {
-    guard case .workspace(let id, _, let commands) = scope, var cached = modelCaches[kind]
-    else { return }
-    for index in cached.indices {
-      guard case .probe(let source, let expired) = cached[index].source else { continue }
-      guard commands.includes(source.customAdapterCommand) else { continue }
-      cached[index].source = .probe(source, expiredWorkspaces: expired.union([id]))
+    guard var cached = modelCaches[kind] else { return }
+    switch scope {
+    case .all:
+      cached.removeAll {
+        if case .conversation = $0.source { return true }
+        return false
+      }
+    case .installation:
+      cached.removeAll {
+        if case .conversation(let source) = $0.source {
+          return source.customAdapterCommand == nil
+        }
+        return false
+      }
+    case .workspace(let id, _, let commands):
+      for index in cached.indices {
+        guard case .probe(let source, let expired) = cached[index].source else { continue }
+        guard commands.includes(source.customAdapterCommand) else { continue }
+        cached[index].source = .probe(source, expiredWorkspaces: expired.union([id]))
+      }
     }
     modelCaches[kind] = cached
+    if kind == .claude { emitQuotaModelHintsChangeIfNeeded() }
   }
 
   @discardableResult

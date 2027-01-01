@@ -9,6 +9,7 @@ final class HarnessRuntime {
   nonisolated let adapterManager: HarnessAdapterManager
   nonisolated let adapterCoordinator: HarnessAdapterCoordinator
   nonisolated let pluginCoordinator: HarnessPluginCoordinator
+  nonisolated let adapterConfiguration: HarnessAdapterConfigurationState
   nonisolated let usageStore: HarnessUsageStore
   nonisolated let modelProbeStore: HarnessModelProbeStore
   nonisolated let effortCatalog: HarnessEffortCatalog
@@ -35,6 +36,7 @@ final class HarnessRuntime {
     adapterResolver: HarnessAdapterResolver,
     adapterManager: HarnessAdapterManager,
     adapterCoordinator: HarnessAdapterCoordinator? = nil,
+    adapterConfiguration: HarnessAdapterConfigurationState? = nil,
     usageStore: HarnessUsageStore? = nil,
     modelProbeStore: HarnessModelProbeStore? = nil,
     hookRunner: HarnessHookRunner? = nil,
@@ -53,10 +55,14 @@ final class HarnessRuntime {
       hasUsableDatabases: { [weak conversationStore, weak configStore] in
         conversationStore?.isAvailable == true && configStore?.isAvailable == true
       })
+    let configuration =
+      adapterConfiguration ?? usageStore?.adapterConfiguration ?? HarnessAdapterConfigurationState()
+    self.adapterConfiguration = configuration
     self.usageStore =
       usageStore
       ?? HarnessUsageStore(
-        provider: HarnessUsageProviderFactory.make(adapterResolver: adapterResolver))
+        provider: HarnessUsageProviderFactory.make(adapterResolver: adapterResolver),
+        adapterConfiguration: configuration)
     self.modelProbeStore =
       modelProbeStore
       ?? HarnessModelProbeStore(
@@ -64,6 +70,7 @@ final class HarnessRuntime {
     effortCatalog = HarnessEffortCatalog(store: conversationStore)
     self.hookRunner = hookRunner ?? HarnessHookRunner()
     hubRegistry.hookRunner = self.hookRunner
+    hubRegistry.adapterConfiguration = configuration
     wireUsageStore()
     wireModelProbeStore()
     wireFallbackPolicy()
@@ -109,8 +116,12 @@ final class HarnessRuntime {
       guard let self else { return }
       let targets =
         key.kind == .agy
-        ? self.hubRegistry.hubIds(
-          forAgyCommand: key.agyCommand, cwd: key.cwd, settings: self.effectiveSettingsForWorkspace)
+        ? self.hubRegistry.hubIds(forAgyTarget: key.target) { workspaceId, cwd in
+          let command = self.effectiveSettingsForWorkspace(workspaceId)[
+            SettingKeys.harnessAdapterCommandAgy]
+          let adapter = self.usageStore.agyAdapterCommandProvider(command)?.inDirectory(cwd)
+          return HarnessUsageStore.AgyTarget(command: command, adapter: adapter)
+        }
         : nil
       self.notifyFallbackPolicyChanged(.usage(key.kind, isManual: isManual), targetHubIds: targets)
     }
@@ -232,8 +243,10 @@ final class HarnessRuntime {
     )
     let hubRegistry = HarnessHubRegistry(store: conversationStore, configStore: configStore)
     let adapterResolver = HarnessAdapterResolver()
+    let adapterConfiguration = HarnessAdapterConfigurationState()
     let usageStore = HarnessUsageStore(
-      provider: HarnessUsageProviderFactory.make(adapterResolver: adapterResolver))
+      provider: HarnessUsageProviderFactory.make(adapterResolver: adapterResolver),
+      adapterConfiguration: adapterConfiguration)
     let modelProbeStore = HarnessModelProbeStore(
       provider: HarnessModelProbeProviderFactory.make(adapterResolver: adapterResolver))
     let adapterManager = HarnessAdapterManager(
@@ -251,6 +264,7 @@ final class HarnessRuntime {
       hubRegistry: hubRegistry,
       adapterResolver: adapterResolver,
       adapterManager: adapterManager,
+      adapterConfiguration: adapterConfiguration,
       usageStore: usageStore,
       modelProbeStore: modelProbeStore,
       areSavedTabsKnown: areSavedTabsKnown
@@ -286,16 +300,18 @@ extension HarnessRuntime {
   func invalidateAdapterConfiguration(
     for kind: HarnessAgentKind, scope: HarnessAdapterInvalidationScope = .all
   ) {
-    usageStore.invalidateAdapterConfiguration(for: kind, scope: scope)
+    adapterConfiguration.invalidate(for: kind, scope: scope)
+    usageStore.invalidateAdapterConfiguration(
+      for: kind, scope: scope, advancesConfigurationGeneration: false)
     modelProbeStore.invalidateAdapterConfiguration(for: kind, scope: scope)
     hubRegistry.expireModelCache(for: kind, scope: scope)
+    if kind == .claude { hubRegistry.emitQuotaModelHintsChangeIfNeeded() }
   }
 
   private func wireEffort() {
-    hubRegistry.effortPolicyProvider = { [weak configStore, weak effortCatalog] in
-      HarnessEffortPolicy(
-        defaults: configStore?.defaultEfforts ?? [:],
-        recommended: effortCatalog?.recommendedEfforts ?? [:])
+    hubRegistry.effortPolicyProvider = { [weak self] source, isConnected in
+      self?.effortPolicy(for: source, isConnected: isConnected)
+        ?? HarnessEffortPolicy(defaults: [:], recommended: [:])
     }
     hubRegistry.effortCandidatesProvider = { [weak effortCatalog] source, model in
       effortCatalog?.fetchedCandidates(for: source)[model]
@@ -303,6 +319,22 @@ extension HarnessRuntime {
     hubRegistry.onEffortObserved = { [weak effortCatalog] observation in
       effortCatalog?.record(observation)
     }
+  }
+
+  private func effortPolicy(
+    for source: HarnessProbeSource?, isConnected: Bool
+  ) -> HarnessEffortPolicy {
+    let recommended: [HarnessAgentKind: [String: String]] =
+      if let source {
+        [
+          source.kind: isConnected
+            ? effortCatalog.recommendedEfforts(forConnected: source)
+            : effortCatalog.recommendedEfforts(for: source)
+        ]
+      } else {
+        [:]
+      }
+    return HarnessEffortPolicy(defaults: configStore.defaultEfforts, recommended: recommended)
   }
 
   func modelCatalog(

@@ -26,7 +26,11 @@ enum HarnessEffortChangeBlocker: Equatable, Sendable {
 }
 
 extension HarnessHub {
-  var effortPolicy: HarnessEffortPolicy { effortPolicyProvider?() ?? HarnessEffortPolicy() }
+  func effortPolicy(
+    for kind: HarnessAgentKind, connected: HarnessProbeSource?
+  ) -> HarnessEffortPolicy {
+    effortPolicyProvider?(kind, connected) ?? HarnessEffortPolicy()
+  }
 
   var effortChangeBlocker: HarnessEffortChangeBlocker? {
     if closing { return .closing }
@@ -74,8 +78,9 @@ extension HarnessHub {
     }
     let reported = conn.reportedConfig()
     guard let effort = reported.effort else { return .changed }
-    switch root.effortRule(.modelSwitch(effort: root.desiredEffort))
-      .decision(kind: root.kind, model: reported.model)
+    switch root.effortRule(
+      .modelSwitch(effort: root.desiredEffort), connected: conn.probeSource
+    ).decision(kind: root.kind, model: reported.model)
     {
     case .keep:
       return .changed
@@ -85,6 +90,13 @@ extension HarnessHub {
     case .send, .sendRequired, .sendCLISetting:
       return await changeEffort(on: conn) { try await root.applyEffortAfterModel(on: conn) }
     }
+  }
+
+  func confirmCurrentModel() async -> HarnessSetEffortResult {
+    let result = await restoreDefaultEffort()
+    guard case .changed = result else { return result }
+    recordExplicitAgyRetry()
+    return .changed
   }
 
   func sendEffortBeforeTurn(_ session: HarnessSession) async -> Bool {

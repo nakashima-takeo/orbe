@@ -103,11 +103,13 @@ enum HarnessFallbackFixtures {
   }
 
   @MainActor
-  static func agyUsageStore(_ usedPercents: [(command: String, percent: Int)])
-    -> HarnessUsageStore
-  {
+  static func agyUsageStore(
+    _ usedPercents: [(command: String, percent: Int)],
+    frontCommand: String? = nil
+  ) -> HarnessUsageStore {
     let provider = StubHarnessUsageProvider()
     let store = HarnessUsageStore(provider: provider)
+    store.customAdapterCommandProvider = { _ in frontCommand }
     store.agyAdapterCommandProvider = { provider.agyAdapter(for: $0) }
     store.now = { now }
     for (command, percent) in usedPercents {

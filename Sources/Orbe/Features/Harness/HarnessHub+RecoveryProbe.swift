@@ -31,51 +31,117 @@ extension HarnessHub {
       session.fallbackCycle.triedCandidates.formUnion(suppressedCandidates)
     }
 
-    let cycle = HarnessAutoFallbackCycle(
+    var cycle = HarnessAutoFallbackCycle(
       reason: wait.reason, budget: wait.inProgressTurn, allowedCurrent: nil,
       initialModelRevision: session.currentModelRevision,
       recovery: .init(generation: generation, previous: wait.detail))
     let run = await runAutoFallbackCycle(
-      session, cycle, isValid: { isRecoveryWaitCurrent(session, generation: generation) })
+      session, &cycle, isValid: { isRecoveryWaitCurrent(session, generation: generation) })
     guard isRecoveryWaitCurrent(session, generation: generation) else { return }
+    interrupted = finishRecoveryProbeRun(run, for: session, trigger: trigger)
+  }
+
+  private func finishRecoveryProbeRun(
+    _ run: HarnessAutoFallbackRun, for session: HarnessSession, trigger: RecoveryProbeTrigger
+  ) -> Bool {
     switch run {
     case .aborted:
-      interrupted = true
+      return true
     case .switched:
       resumeFromRecoveryWait(session, continuation: .switched)
-    case .stayCurrent, .unavailable:
+      return false
+    case .unavailable:
+      if requiresManualRetryForCurrent(session) {
+        stopRecoveryWaitExhausted(
+          session, detail: Self.exhaustedDetail(of: session, reason: .manualRetryRequired))
+        return false
+      }
+      let unavailable =
+        session.kind == .agy
+        && fallbackLaunchContext().map {
+          sessionPlan(for: session, launch: $0).policy.quotasByKind[.agy]?.state == .unavailable
+        } == true
+      resumeFromRecoveryWait(session, continuation: unavailable ? .unconfirmed : .recovered)
+      return false
+    case .stayCurrent:
       let unavailable =
         session.kind == .agy
         && fallbackPlan(for: session)?.policy.quotasByKind[.agy]?.state == .unavailable
       resumeFromRecoveryWait(session, continuation: unavailable ? .unconfirmed : .recovered)
+      return false
     case .exhausted(let detail):
       if detail.hasRecoverableQuotaCandidate {
         rescheduleRecoveryWait(session, detail: detail, trigger: trigger)
       } else if session.recoveryWait?.deferredPolicyChange != nil {
-        interrupted = true
+        return true
       } else {
         stopRecoveryWaitExhausted(session, detail: detail)
       }
+      return false
     }
   }
 
-  func excludeUnconfirmedLimits(_ budget: ActiveTurnBudget, for session: HarnessSession) {
-    guard !budget.unidentifiedLimits.isEmpty else { return }
-    let current =
-      session.connection?.kind == .agy
+  private func currentAgyAdapterCommand(for session: HarnessSession) -> HarnessAdapterCommand? {
+    session.connection?.kind == .agy
       ? session.connection?.adapterCommand
       : recoveryServices.agyAdapterCommand?()?.inDirectory(cwd)
+  }
+
+  func activeUnidentifiedLimitReasons(
+    in budget: ActiveTurnBudget?, for session: HarnessSession
+  ) -> [HarnessFallbackCandidateKey: HarnessFallbackExhaustedCandidateReason] {
+    guard let budget, !budget.unidentifiedLimits.isEmpty else { return [:] }
+    let current = currentAgyAdapterCommand(for: session)
+    var reasons: [HarnessFallbackCandidateKey: HarnessFallbackExhaustedCandidateReason] = [:]
+    for (target, limit) in budget.unidentifiedLimits where current.hasSameTarget(as: target.adapter)
+    {
+      let confirmed = recoveryServices.agyQueryProgress(target.adapter, target.model).recovered
+      if let reason = limit.exclusion(at: now(), confirmed: confirmed) {
+        reasons[HarnessFallbackCandidateKey(kind: .agy, model: target.model)] = reason
+      }
+    }
+    return reasons
+  }
+
+  func excludeUnconfirmedLimits(
+    _ budget: inout ActiveTurnBudget, for session: HarnessSession,
+    policy: HarnessFallbackPolicyContext? = nil
+  ) {
+    guard !budget.unidentifiedLimits.isEmpty else { return }
+    let current = currentAgyAdapterCommand(for: session)
     for (target, limit) in budget.unidentifiedLimits where current.hasSameTarget(as: target.adapter)
     {
       let key = HarnessFallbackCandidateKey(kind: .agy, model: target.model)
       let confirmed = recoveryServices.agyQueryProgress(target.adapter, target.model).recovered
       if let reason = limit.exclusion(at: now(), confirmed: confirmed) {
         session.fallbackCycle.triedCandidates.insert(key)
-        session.fallbackCycle.failureReasons[key] = reason
+        let isLaunchable =
+          policy.map {
+            HarnessFallbackEvaluator.evaluate(kind: .agy, model: target.model, policy: $0)
+              .isLaunchable
+          } ?? true
+        if isLaunchable {
+          session.fallbackCycle.failureReasons[key] = reason
+        }
       } else {
-        session.recoveryWait?.inProgressTurn?.unidentifiedLimits[target] = nil
+        budget.unidentifiedLimits[target] = nil
       }
     }
+  }
+
+  private func requiresManualRetryForCurrent(_ session: HarnessSession) -> Bool {
+    guard session.kind == .agy else { return false }
+    if let launch = fallbackLaunchContext() {
+      let current = evaluateCurrent(
+        session, policy: sessionPlan(for: session, launch: launch).policy)
+      if case .quotaReached = current.unavailability, current.requiresManualRetry {
+        return true
+      }
+    }
+    guard let model = session.currentModel else { return false }
+    let key = HarnessFallbackCandidateKey(kind: .agy, model: model)
+    return activeUnidentifiedLimitReasons(in: session.recoveryWait?.inProgressTurn, for: session)[
+      key] == .manualRetryRequired
   }
 
   private func refreshUsageCancellably(
@@ -127,7 +193,8 @@ extension HarnessHub {
     if let budget = wait.inProgressTurn {
       session.pendingTurnContinuation = (budget, continuation)
     } else {
-      session.markInputForRecovery(continuation)
+      session.markInputForRecovery(
+        allowsRecoveredLaunch: true, needsWaitingEntry: continuation == .switched)
     }
     notify(.sessionsChanged)
   }
@@ -139,7 +206,8 @@ extension HarnessHub {
     guard var wait = session.recoveryWait, let plan = fallbackPlan(for: session) else {
       return
     }
-    var baseline = Self.recoveryBaseline(plan)
+    let unconfirmed = activeUnidentifiedLimitReasons(in: wait.inProgressTurn, for: session)
+    var baseline = Self.recoveryBaseline(plan, unconfirmedLimits: unconfirmed)
     let changed: Set<HarnessAgentKind>
     switch trigger {
     case .timer:
@@ -171,6 +239,7 @@ extension HarnessHub {
       isInitial: wait.backoffStep == 0, now: now())
     session.recoveryWait = wait
     session.fallbackCycle = FallbackCycleLedger()
+    commitWaitingRecoveryEntryIfNeeded(session)
     scheduleRecoveryTimer(session)
     notify(.sessionsChanged)
   }
@@ -181,7 +250,7 @@ extension HarnessHub {
     guard let wait = releaseRecoveryWait(session, preserveVerifiedChoices: true) else { return }
     defer { pruneVerifiedModelChoicesIfInactive() }
     guard wait.inProgressTurn != nil else {
-      stopUndeliveredExhausted(session, detail: detail)
+      stopUndeliveredExhausted(session, detail: detail, phase: .enteringRecovery)
       return
     }
     session.activityStartedAt = nil
@@ -192,147 +261,6 @@ extension HarnessHub {
           message: HarnessMessages.fallbackExhaustedStopReason,
           kind: .fallbackExhausted(detail))))
     notify(.sessionsChanged)
-  }
-
-  func handleFallbackPolicyChange(_ reason: HarnessFallbackPolicyChangeReason) {
-    guard !closing else { return }
-    if case .adapterConfiguration(let changedKinds) = reason {
-      for kind in changedKinds { invalidateAdapterConfiguration(for: kind) }
-    }
-    reevaluateRootExhaustedStopBanner()
-    for session in sessionList where session.recoveryWait != nil {
-      if case .modelOptions = reason, session.id == suppressingModelOptionsSessionId {
-        continue
-      }
-      gateRecoveryWait(session, reason: reason)
-    }
-  }
-
-  private func reevaluateRootExhaustedStopBanner() {
-    guard rootExhaustedStopBanner != nil, let launch = fallbackLaunchContext() else {
-      return
-    }
-    let root = rootSession
-    let plan = sessionPlan(for: root, launch: launch)
-    let chain = root.autoFallbackDisabled ? [] : plan.selectableChain
-    let currentUsable = evaluateCurrent(root, policy: plan.policy).isLaunchable
-    if currentUsable
-      || HarnessFallbackEvaluator.resolve(chain: chain, policy: plan.policy).selected != nil
-    {
-      dismissRootExhaustedStopBanner()
-    }
-  }
-
-  private static func detectOpenedCandidate(
-    in wait: inout HarnessSessionRecoveryWait,
-    plan: HarnessSessionFallbackPlan,
-    changes: RecoveryPolicyChangeSet
-  ) -> Bool {
-    let chain = plan.selectableChain
-    let evaluations = HarnessFallbackEvaluator.resolve(chain: chain, policy: plan.policy)
-      .evaluations
-    var opened = false
-    for (candidate, evaluation) in zip(chain, evaluations) {
-      guard changes.evaluates(candidate.key) else { continue }
-      guard evaluation.isLaunchable else {
-        wait.baselineUsable[candidate.key] = false
-        wait.excludedUntilTimer.remove(candidate.key)
-        continue
-      }
-      if changes.preservesSuppression(of: candidate.key),
-        wait.excludedFromUsageProbeUntilTimer.contains(candidate.key)
-      {
-        continue
-      }
-      if changes.adapterChangedKinds.contains(candidate.kind) {
-        wait.excludedUntilTimer.remove(candidate.key)
-        opened = true
-      } else if wait.baselineUsable[candidate.key] != true,
-        !wait.excludedUntilTimer.contains(candidate.key)
-      {
-        opened = true
-      }
-    }
-    return opened
-  }
-
-  func gateRecoveryWait(
-    _ session: HarnessSession, reason: HarnessFallbackPolicyChangeReason
-  ) {
-    guard var wait = session.recoveryWait, !wait.isPausedForManualSwitch else { return }
-    wait.releaseUsageSuppression(for: reason)
-    var changes = RecoveryPolicyChangeSet(reason)
-    if wait.isProbing || wait.pendingProbe != nil {
-      if case .usage(_, isManual: false) = reason { return }
-      if case .modelOptions(.claude) = reason,
-        fallbackPlan(for: session)?.chain.contains(where: \.key.isClaudeDefault) != true
-      {
-        return
-      }
-      if wait.isProbing {
-        if let deferred = wait.deferredPolicyChange { changes.formUnion(deferred) }
-        wait.deferredPolicyChange = changes
-      } else if case .policyChange(let pending) = wait.pendingProbe {
-        changes.formUnion(pending)
-        wait.pendingProbe = .policyChange(changes)
-      }
-      session.recoveryWait = wait
-      return
-    }
-    session.recoveryWait = wait
-    gateRecoveryWait(session, changes: changes)
-  }
-
-  private func gateRecoveryWait(_ session: HarnessSession, changes: RecoveryPolicyChangeSet) {
-    guard var wait = session.recoveryWait, !wait.isPausedForManualSwitch else { return }
-    guard let plan = fallbackPlan(for: session) else {
-      requestRecoveryProbe(session, changes: changes)
-      return
-    }
-    let currentKeys = Set(plan.chain.map(\.key))
-    wait.excludedUntilTimer.formIntersection(currentKeys)
-    wait.excludedFromUsageProbeUntilTimer.formIntersection(currentKeys)
-    let opened = Self.detectOpenedCandidate(in: &wait, plan: plan, changes: changes)
-    let detail = exhaustedDetail(
-      of: session, plan: plan, ledger: FallbackCycleLedger(), reason: wait.reason,
-      previous: wait.detail)
-    session.recoveryWait = wait
-    if opened || !detail.hasRecoverableQuotaCandidate {
-      requestRecoveryProbe(session, changes: changes)
-      return
-    }
-    wait.detail = detail
-    var nextBaselineUsable = Self.recoveryBaseline(plan).usable
-    for candidate in plan.chain where !changes.evaluates(candidate.key) {
-      nextBaselineUsable[candidate.key] = wait.baselineUsable[candidate.key]
-    }
-    for candidate in wait.excludedFromUsageProbeUntilTimer {
-      nextBaselineUsable[candidate] = false
-    }
-    wait.baselineUsable = nextBaselineUsable
-    let currentNow = now()
-    let computed = recoveryServices.timing.nextProbeDate(
-      recoveryDates: Self.recoveryDates(detail), backoffStep: max(0, wait.backoffStep - 1),
-      isInitial: wait.backoffStep == 0, now: currentNow)
-    let next =
-      wait.cancelTimer == nil && wait.nextProbeAt <= currentNow
-      ? computed : min(wait.nextProbeAt, computed)
-    let reschedule = wait.cancelTimer == nil || next != wait.nextProbeAt
-    wait.nextProbeAt = next
-    session.recoveryWait = wait
-    if reschedule { scheduleRecoveryTimer(session) }
-    notify(.sessionsChanged)
-  }
-
-  private func requestRecoveryProbe(
-    _ session: HarnessSession, changes: RecoveryPolicyChangeSet
-  ) {
-    guard var wait = session.recoveryWait else { return }
-    wait.cancelTimer?()
-    wait.cancelTimer = nil
-    wait.pendingProbe = .policyChange(changes)
-    session.recoveryWait = wait
-    session.reconcile()
   }
 }
 

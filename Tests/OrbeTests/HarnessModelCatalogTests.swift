@@ -266,6 +266,69 @@ final class HarnessModelCatalogTests: OrbeTestCase {
     let claude = HarnessModelCatalog.resolveAgentOptions(
       for: .claude, caller: caller, hub: hub, hubRegistry: registry)
     XCTAssertEqual(claude.options.map(\.value), ["fake-small", "fake-large"])
+
+    let otherCommand = HarnessProbeSource(kind: .claude, customAdapterCommand: "other")
+    let otherChoice = HarnessModelChoice(
+      configId: "model", currentValue: "other-c",
+      options: [HarnessACPSelectOption(value: "other-c", name: "Other Claude")])
+    registry.commitModelCache(
+      kind: .claude, choice: otherChoice, origin: .acp, source: otherCommand)
+    let mismatched = HarnessModelCatalog.resolveAgentOptions(
+      for: .claude, caller: caller, hub: hub, hubRegistry: registry, source: otherCommand)
+    XCTAssertEqual(mismatched.source, .cached)
+    XCTAssertEqual(mismatched.options.map(\.value), ["other-c"])
+  }
+
+  func testVerifiedClaudeChoiceRespectsRootIsolationLiveAbsenceAndAgentOptions() throws {
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    let registry = runtime.hubRegistry
+    defer {
+      HarnessEngineTestSupport.shutdownAll(registry)
+      runtime.finalizeForTermination()
+    }
+    let workspace = UUID()
+    let source = runtime.probeSource(for: .claude, workspaceId: workspace)
+    let verified = HarnessModelChoice(
+      configId: "model", currentValue: "default",
+      options: [
+        HarnessACPSelectOption(value: "default", name: "Default", description: "Opus 4.6"),
+        HarnessACPSelectOption(value: "verified-only", name: "Verified Only"),
+      ])
+
+    let notReadyClaude = try HarnessHub.makeNew(
+      HarnessEngineTestSupport.makeOptions(workspaceId: workspace, kind: .claude))
+    notReadyClaude.rootExhaustedStopBanner = HarnessFallbackExhaustedDetail(candidates: [])
+    notReadyClaude.recordModelChoice(verified, from: source, isRecoveryVerification: true)
+    let isolated = HarnessModelCatalog.resolveOptions(
+      for: .claude, hubRegistry: registry, currentHub: notReadyClaude, source: source)
+    XCTAssertEqual(isolated, .empty)
+
+    let codexHub = try HarnessEngineTestSupport.awaitMain {
+      try await registry.openNew(
+        HarnessEngineTestSupport.makeOptions(workspaceId: workspace, kind: .codex))
+    }
+    codexHub.rootExhaustedStopBanner = HarnessFallbackExhaustedDetail(candidates: [])
+    codexHub.recordModelChoice(verified, from: source, isRecoveryVerification: true)
+    let withoutLive = HarnessModelCatalog.resolveOptions(
+      for: .claude, hubRegistry: registry, currentHub: codexHub, source: source)
+    XCTAssertEqual(withoutLive.source, .cached)
+    XCTAssertEqual(withoutLive.options.map(\.value), ["default", "verified-only"])
+
+    let otherLiveClaude = try HarnessEngineTestSupport.awaitMain {
+      try await registry.openNew(
+        HarnessEngineTestSupport.makeOptions(workspaceId: workspace, kind: .claude))
+    }
+    XCTAssertNotNil(otherLiveClaude.modelChoice())
+    let withLive = HarnessModelCatalog.resolveOptions(
+      for: .claude, hubRegistry: registry, currentHub: codexHub, source: source)
+    XCTAssertEqual(withLive.source, .live)
+    XCTAssertEqual(withLive.options.map(\.value), ["default", "verified-only"])
+
+    let agentOptions = HarnessModelCatalog.resolveAgentOptions(
+      for: .claude, caller: codexHub.rootSession, hub: codexHub, hubRegistry: registry,
+      source: source)
+    XCTAssertEqual(agentOptions.source, .live)
+    XCTAssertEqual(agentOptions.options.map(\.value), ["default", "verified-only"])
   }
 }
 

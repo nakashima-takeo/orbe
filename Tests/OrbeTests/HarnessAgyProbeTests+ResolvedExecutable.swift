@@ -165,6 +165,8 @@ extension HarnessAgyProbeTests {
       adaptersFolder: { nil }, baseEnvironment: ["PROBE_LOG": log.path, "HOME": root.path])
     let provider = HarnessStandaloneUsageProvider(
       adapterResolver: resolver, pathProvider: { root.path }, timeout: 10)
+    let modelProvider = HarnessStandaloneModelProbeProvider(
+      adapterResolver: resolver, pathProvider: { root.path }, timeout: 10)
     let commands: [String?] = [
       nil, "agy acp", "'\(link.path)' acp", "~/agy acp", #""$HOME/agy" acp"#,
     ]
@@ -175,6 +177,8 @@ extension HarnessAgyProbeTests {
         try? resolver.resolveCommand(for: .agy, customCommand: $0, path: root.path)
       }
       let original = try resolveConversationAndProbes(resolver, custom: custom, path: root.path)
+      let originalSource = HarnessProbeSource(
+        kind: .agy, customAdapterCommand: custom, agyModels: .command(original[2]))
       let usage = try XCTUnwrap(HarnessAgyUsageCommand(adapterCommand: original[0]))
       func verify() throws -> HarnessAgyExhaustionVerification {
         try HarnessEngineTestSupport.awaitMain {
@@ -186,6 +190,11 @@ extension HarnessAgyProbeTests {
       try Data().write(to: log)
       try FileManager.default.removeItem(at: link)
       XCTAssertEqual(try verify(), .inconclusive)
+      XCTAssertEqual(
+        try HarnessTestSupport.awaitResult {
+          await modelProvider.fetchModels(from: originalSource)
+        },
+        .failed(HarnessMessages.modelProbeExited))
       try FileManager.default.createSymbolicLink(at: link, withDestinationURL: second)
       let changed = try resolveConversationAndProbes(resolver, custom: custom, path: root.path)
       for (before, after) in zip(original, changed) {
@@ -193,6 +202,11 @@ extension HarnessAgyProbeTests {
       }
       XCTAssertNil(store.launchQuotas(agyCommand: custom)[.agy])
       XCTAssertEqual(try verify(), .inconclusive)
+      XCTAssertEqual(
+        try HarnessTestSupport.awaitResult {
+          await modelProvider.fetchModels(from: originalSource)
+        },
+        .failed(HarnessMessages.modelProbeExited))
       XCTAssertEqual(try Data(contentsOf: log), Data())
       try FileManager.default.removeItem(at: link)
     }
@@ -289,5 +303,90 @@ extension HarnessAgyProbeTests {
     XCTAssertEqual(
       try String(contentsOf: log, encoding: .utf8),
       "A acp\nprofile=A acp\nprofile=A usage --json\nprofile=A models\n")
+  }
+
+  func testEnvironmentLauncherVerifiesRealPathAndRejectsFakeEnvOrEnvOptions() throws {
+    let root = TestScratch.caseDir
+    let bin = root.appendingPathComponent("bin")
+    let fakeDir = root.appendingPathComponent("fake")
+    let shimDir = root.appendingPathComponent("shim")
+    let agy = try HarnessAdapterTestSupport.makeExecutable(in: bin, name: "agy", body: Self.script)
+    _ = try HarnessAdapterTestSupport.makeExecutable(in: fakeDir, name: "env")
+    try FileManager.default.createDirectory(at: shimDir, withIntermediateDirectories: true)
+    let envLink = shimDir.appendingPathComponent("env")
+    try FileManager.default.createSymbolicLink(
+      atPath: envLink.path, withDestinationPath: "/usr/bin/env")
+    let resolver = HarnessAdapterResolver(adaptersFolder: { nil })
+
+    let fakeLaunch = try resolver.resolveCommand(
+      for: .agy, customCommand: "env PROFILE=A agy acp",
+      path: "\(fakeDir.path):\(bin.path):/usr/bin"
+    )
+    XCTAssertNil(fakeLaunch.agyLaunch?.executable)
+    XCTAssertNil(HarnessAgyUsageCommand(adapterCommand: fakeLaunch))
+    XCTAssertFalse(
+      supportsProbe(
+        "env PROFILE=A agy acp", path: "\(fakeDir.path):\(bin.path):/usr/bin", resolver: resolver))
+
+    let shimPath = "\(shimDir.path):\(bin.path)"
+    let shimLaunch = try resolver.resolveCommand(
+      for: .agy, customCommand: "env PROFILE=A agy acp", path: shimPath)
+    let shimUsage = try XCTUnwrap(HarnessAgyUsageCommand(adapterCommand: shimLaunch))
+    XCTAssertEqual(
+      shimUsage.command.arguments,
+      [
+        "-c", "--", "/usr/bin/env PROFILE=A \(ShellWord.quoted(agy.path)) \"$@\"", "_", "usage",
+        "--json",
+      ])
+
+    let missingEnv = "/var/../usr/bin/env agy acp"
+    XCTAssertFalse(supportsProbe(missingEnv, path: "\(bin.path):/usr/bin", resolver: resolver))
+    let missingLaunch = try resolver.resolveCommand(
+      for: .agy, customCommand: missingEnv, path: "\(bin.path):/usr/bin")
+    XCTAssertNil(missingLaunch.agyLaunch?.executable)
+
+    let splitLink = root.appendingPathComponent("deep/link")
+    try FileManager.default.createDirectory(
+      at: splitLink.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(
+      atPath: splitLink.path, withDestinationPath: fakeDir.path)
+    let traversal = "\(splitLink.path)/../fake/env PROFILE=A agy acp"
+    let traversalLaunch = try resolver.resolveCommand(
+      for: .agy, customCommand: traversal, path: "\(bin.path):/usr/bin")
+    XCTAssertNil(traversalLaunch.agyLaunch?.executable)
+    XCTAssertNil(HarnessAgyUsageCommand(adapterCommand: traversalLaunch))
+
+    let envOption = "env -S\"PROFILE=A /bin/sh\" \(ShellWord.quoted(agy.path)) acp"
+    let optionLaunch = try resolver.resolveCommand(
+      for: .agy, customCommand: envOption, path: "\(bin.path):/usr/bin")
+    XCTAssertNil(optionLaunch.agyLaunch?.executable)
+    XCTAssertNil(HarnessAgyUsageCommand(adapterCommand: optionLaunch))
+  }
+
+  func testRelativePathSearchHandlesColonInCwdAndRejectsRelativeSegmentInExpandedPATH() throws {
+    let root = TestScratch.caseDir
+    let cwdWithColon = root.appendingPathComponent("a:b")
+    let relBin = cwdWithColon.appendingPathComponent("bin")
+    let target = try HarnessAdapterTestSupport.makeExecutable(in: relBin, name: "agy")
+    let resolver = HarnessAdapterResolver(adaptersFolder: { nil })
+    let launch = try resolver.resolveCommand(
+      for: .agy, customCommand: "PATH=./bin agy acp", path: "/usr/bin")
+    let scoped = launch.inDirectory(cwdWithColon.path)
+    XCTAssertEqual(scoped.agyLaunch?.executable?.launchPath, "\(cwdWithColon.path)/./bin/agy")
+    XCTAssertEqual(
+      scoped.agyLaunch?.executable?.realPath,
+      HarnessAdapterPathValidator.canonicalRealPathWithErrno(target.path).path)
+
+    let absDir = root.appendingPathComponent("abs")
+    _ = try HarnessAdapterTestSupport.makeExecutable(in: absDir, name: "agy")
+    let relativeEnvPath = "\(absDir.path):relative"
+    let expanded = try resolver.resolveCommand(
+      for: .agy, customCommand: "PATH=\(ShellWord.quoted(absDir.path)):$PATH agy acp",
+      path: relativeEnvPath)
+    XCTAssertNil(HarnessAgyUsageCommand(adapterCommand: expanded))
+    XCTAssertFalse(
+      supportsProbe(
+        "PATH=\(ShellWord.quoted(absDir.path)):$PATH agy acp", path: relativeEnvPath,
+        resolver: resolver))
   }
 }

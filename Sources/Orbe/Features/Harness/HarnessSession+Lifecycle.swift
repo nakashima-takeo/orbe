@@ -120,7 +120,7 @@ extension HarnessSession {
     advanceConnectionToken()
     let token = connectionToken
     process = .connecting
-    let target = recoveryWait?.agyResumeTarget ?? (isResumingFromRecovery ? agyResumeTarget : nil)
+    let target = recoveryWait?.agyResumeTarget ?? (resumed ? agyResumeTarget : nil)
     let task = Task {
       let command = try await Self.launchCommand(of: kind, host: host)
       if let target,

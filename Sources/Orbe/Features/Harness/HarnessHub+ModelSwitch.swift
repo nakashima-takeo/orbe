@@ -55,9 +55,23 @@ extension HarnessHub {
     let command = HarnessModelSwitchCommand(
       session: root, connection: conn, choice: choice, model: value, trigger: nil)
     let outcome = await switchModel(command) { settleRecoveryWaitAfterManualSwitch(root) }
+    return finishManualModelSwitch(outcome, root: root, requested: value, origin: origin)
+  }
+
+  private func finishManualModelSwitch(
+    _ outcome: HarnessConfigChangeOutcome<String>,
+    root: HarnessSession,
+    requested: String,
+    origin: HarnessModelSwitchOrigin
+  ) -> HarnessSetModelResult {
     switch outcome {
     case .applied(let actual):
-      if origin == .manual { onManualModelSelection?(root.kind, actual) }
+      pendingAgyRetry = nil
+      reevaluateRootExhaustedStopState()
+      if origin == .manual {
+        onManualModelSelection?(root.kind, actual)
+        recordExplicitAgyRetry()
+      }
       notify(.sessionsChanged)
       root.reconcile()
       return .switched(actual)
@@ -73,7 +87,7 @@ extension HarnessHub {
         HarnessSession.describeError(error),
         fallback: "モデルの切り替えに失敗しました。"
       )
-      let result = rejectModel(requested: value, reason: reason)
+      let result = rejectModel(requested: requested, reason: reason)
       resumePausedRecoveryWait(root)
       root.reconcile()
       return result

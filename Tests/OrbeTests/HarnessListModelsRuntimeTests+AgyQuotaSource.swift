@@ -89,6 +89,7 @@ extension HarnessListModelsRuntimeTests {
     defer { runtime.finalizeForTermination() }
     let (available, exhausted, uninstalled) = (UUID(), UUID(), UUID())
     let commands = [available: "a acp", exhausted: "b acp"]
+    runtime.setCustomAdapterCommandProvider { $0 == .agy ? "b acp" : nil }
     runtime.effectiveSettingsForWorkspace = { id in
       var settings = SettingsLayer()
       settings[SettingKeys.harnessAdapterCommandAgy] = commands[id] ?? "'"

@@ -338,4 +338,46 @@ extension HarnessEngineTests {
           child: "s2", childKind: .claude, group: nil, childEntryCount: childEntryCount)))
     XCTAssertTrue(Support.messages(in: resumed, sessionId: "s2").contains("second"))
   }
+
+  func testAgentModelProbeConvergesWhenProbeSourceIsMissingOrRepeatedlyInvalidated() throws {
+    let hub = try Support.awaitMain {
+      try await HarnessHub.start(Support.makeOptions(kind: .claude, model: "fake-small"))
+    }
+    defer { Support.shutdown(hub) }
+
+    var calls = 0
+    hub.agentModelOptionsProvider = { _, _ in .empty }
+    hub.agentModelOptionsProbe = { kind, _ in
+      calls += 1
+      return HarnessModelProbeResponse(
+        source: HarnessProbeSource(kind: kind, customAdapterCommand: "cmd-\(calls)"),
+        result: .invalidated)
+    }
+
+    hub.probeSourceProvider = nil
+    hub.submitHuman(
+      try Support.toolLine(
+        "Agent", ["cli": "agy", "model": "gemini-x", "effort": "low", "prompt": "!say x"]))
+    Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 1)
+    XCTAssertEqual(calls, 1)
+    XCTAssertEqual(
+      agentRejections(hub).last?.error,
+      HarnessMessages.agentExplicitModelOptionsUnavailableError(
+        kind: .agy, requested: "gemini-x", reason: HarnessMessages.listModelsUnavailableError))
+
+    calls = 0
+    hub.probeSourceProvider = { kind in
+      HarnessProbeSource(kind: kind, customAdapterCommand: "current-\(calls)")
+    }
+    hub.submitHuman(
+      try Support.toolLine(
+        "Agent", ["cli": "agy", "model": "gemini-x", "effort": "low", "prompt": "!say y"]))
+    Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)
+    XCTAssertEqual(calls, HarnessFallbackResolver.maxInvalidatedModelProbeRetries + 1)
+    XCTAssertEqual(
+      agentRejections(hub).last?.error,
+      HarnessMessages.agentExplicitModelOptionsUnavailableError(
+        kind: .agy, requested: "gemini-x", reason: HarnessMessages.modelProbeCancelled))
+    XCTAssertNil(hub.sessionSnapshot(id: "s2"))
+  }
 }

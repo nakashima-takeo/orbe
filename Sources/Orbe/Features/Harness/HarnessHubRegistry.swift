@@ -38,10 +38,11 @@ final class HarnessHubRegistry {
         HarnessModelProbeResponse?
     )?
   var onManualModelSelection: (@MainActor (HarnessAgentKind, String?) -> Void)?
-  var effortPolicyProvider: (@MainActor () -> HarnessEffortPolicy)?
+  var effortPolicyProvider: (@MainActor (HarnessProbeSource?, Bool) -> HarnessEffortPolicy)?
   var onEffortObserved: (@MainActor (HarnessEffortObservation) -> Void)?
   var recoveryServicesProvider: (@MainActor (UUID) -> HarnessRecoveryServices)?
   var hookRunner: HarnessHookRunner?
+  var adapterConfiguration: HarnessAdapterConfigurationState?
 
   var isShuttingDown: Bool { isTerminating || shutdownAllCount > 0 }
   var hasAnyLiveEntries: Bool { !entries.isEmpty || !orphanedStoppingHubs.isEmpty }
@@ -295,16 +296,20 @@ extension HarnessHubRegistry {
   }
 
   func hubIds(
-    forAgyCommand command: String?, cwd: String? = nil, settings: (UUID) -> EffectiveSettings
-  ) -> Set<
-    ObjectIdentifier
-  > {
+    forAgyTarget target: HarnessUsageStore.AgyTarget,
+    resolveCommand: (UUID, String) -> HarnessUsageStore.AgyTarget
+  ) -> Set<ObjectIdentifier> {
     Set(
       activeHubs.compactMap { hub in
-        guard cwd == nil || cwd == hub.cwd,
-          settings(hub.contextWorkspaceId)[SettingKeys.harnessAdapterCommandAgy] == command
-        else { return nil }
-        return ObjectIdentifier(hub)
+        let scopedTarget = target.inDirectory(hub.cwd)
+        let matchesConfigured = resolveCommand(hub.contextWorkspaceId, hub.cwd) == scopedTarget
+        let matchesConnected = hub.sessionList.contains { session in
+          guard session.kind == .agy, let adapter = session.connection?.adapterCommand else {
+            return false
+          }
+          return HarnessUsageStore.AgyTarget.resolved(adapter.target) == scopedTarget
+        }
+        return matchesConfigured || matchesConnected ? ObjectIdentifier(hub) : nil
       })
   }
 

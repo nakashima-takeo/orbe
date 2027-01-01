@@ -146,6 +146,9 @@ final class HarnessStandaloneModelProbeProvider: HarnessModelProbeProvider, @unc
     case nil:
       return .unavailable(HarnessMessages.modelProbeUnavailable)
     }
+    guard command.agyLaunch?.executable?.isCurrent == true else {
+      return .failed(HarnessMessages.modelProbeExited)
+    }
     switch await HarnessAgyCommand.run(command: command, timeout: timeout, stoppers: stoppers) {
     case .cancelled:
       return .failed(HarnessMessages.modelProbeTimedOut)

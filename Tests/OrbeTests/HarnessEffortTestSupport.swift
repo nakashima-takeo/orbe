@@ -162,3 +162,24 @@ class HarnessEffortTestCase: OrbeTestCase {
     return [root.model, root.effort]
   }
 }
+
+extension HarnessEffortCatalog {
+  func candidates(for kind: HarnessAgentKind, model: String) -> HarnessEffortCandidates? {
+    candidates[kind]?[model]
+  }
+}
+
+extension HarnessModelProbeStore {
+  func fetchModels(
+    for kind: HarnessAgentKind,
+    customAdapterCommand: String?? = nil,
+    workspaceId: UUID? = nil,
+    condition: HarnessModelProbeCondition
+  ) async -> HarnessModelProbeResult {
+    let command = customAdapterCommand ?? customAdapterCommandProvider(kind)
+    guard !isTerminating, let source = probeSourceProvider(kind, command, workspaceId) else {
+      return .failed(HarnessMessages.modelProbeTerminating)
+    }
+    return await fetchModels(from: source, condition: condition).result
+  }
+}

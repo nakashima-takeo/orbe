@@ -34,8 +34,8 @@ enum HarnessModelProbeResult: Equatable, Sendable {
 
   var efforts: [String: HarnessEffortCandidates]? {
     switch self {
-    case .fetched(_, _, let efforts): efforts
-    case .alreadyAvailable, .failed, .invalidated: nil
+    case .fetched(_, _, let efforts), .alreadyAvailable(_, let efforts): efforts
+    case .failed, .invalidated: nil
     }
   }
 }

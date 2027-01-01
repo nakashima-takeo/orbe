@@ -10,7 +10,8 @@ struct HarnessInboxItem: Equatable, Sendable {
   struct Recovery: Equatable, Sendable {
     let connectionToken: UInt64
     let modelRevision: UInt64
-    let continuation: HarnessMessages.AutoFallbackContinuation?
+    let allowsRecoveredLaunch: Bool
+    let needsWaitingEntry: Bool
   }
 
   let id = UUID()

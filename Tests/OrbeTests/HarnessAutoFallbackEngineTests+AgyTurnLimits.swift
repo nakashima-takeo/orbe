@@ -5,7 +5,7 @@ import XCTest
 @testable import Orbe
 
 extension HarnessAutoFallbackEngineTests {
-  private func unprobeable(_ log: HarnessPromptLog, extra: [String] = []) -> String {
+  func unprobeable(_ log: HarnessPromptLog, extra: [String] = []) -> String {
     let args =
       ["--cli-style", "agy", "--add-model", "claude-sonnet-4"] + extra + log.launchArguments
     return ([HarnessTestSupport.fakeACPPath] + args).map(ShellWord.quoted).joined(separator: " ")
@@ -272,5 +272,114 @@ extension HarnessAutoFallbackEngineTests {
     let adapter = try runtime.adapterResolver.resolveCommand(for: .agy, settings: settings)
       .inDirectory(hub.cwd)
     XCTAssertEqual(runtime.usageStore.agyQuota(for: adapter)?.pools.first?.isExhausted, true)
+  }
+
+  func testUnidentifiedAgyQueryLimitAvoidsTimerLivelockAndResumesOnManualRefresh() throws {
+    let log = HarnessPromptLog()
+    let command =
+      HarnessAgyConversationCommands().first + " "
+      + log.launchArguments.map(ShellWord.quoted).joined(separator: " ")
+    let provider = StubHarnessUsageProvider()
+    let runtime = try runtimeForLimit(command, provider: provider)
+    defer {
+      Support.shutdownAll(runtime.hubRegistry)
+      runtime.finalizeForTermination()
+    }
+    let hub = try HarnessAgyConversationCommands().open(in: runtime, workspace: UUID())
+    let world = HarnessFallbackWorld(chain: [Support.fake(.agy)])
+    world.installTimer(on: hub)
+    let available = HarnessUsageFetchOutcome.loaded(
+      pools: [HarnessFallbackFixtures.pool("gemini", fiveHour: 10, resetsIn: nil)], overage: nil)
+    provider.outcomes.set([.agy: available])
+    Support.awaitMainVoid {
+      await runtime.usageStore.refresh(kinds: [.agy], customAdapterCommands: [.agy: command]).value
+    }
+
+    provider.outcomes.set([.agy: .failed])
+    hub.submitHuman("!say 途中の回答\n!prompt-error -32003 {}")
+    pumpMain(until: { world.pendingTimers.count == 1 }, "枠不明上限の回復待ち")
+    world.fireLatestTimer()
+    pumpMain(until: { world.timers.count == 2 && world.pendingTimers.count == 1 }, "失敗後の再予約")
+    let scheduledFireAt = try XCTUnwrap(world.pendingTimers.first?.fireAt)
+    world.now += 10
+    hub.handleFallbackPolicyChange(.usage(.codex))
+    XCTAssertEqual(world.timers.count, 2)
+    XCTAssertEqual(world.pendingTimers.count, 1)
+    XCTAssertEqual(world.pendingTimers.first?.fireAt, scheduledFireAt)
+
+    provider.outcomes.set([.agy: available])
+    Support.awaitMainVoid {
+      await runtime.usageStore.refresh(
+        kinds: [.agy], isManual: true, customAdapterCommands: [.agy: command]
+      ).value
+    }
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+    XCTAssertEqual(log.models, ["fake-small", "fake-small"])
+    XCTAssertEqual(world.timers.count, 2)
+    XCTAssertTrue(world.pendingTimers.isEmpty)
+  }
+
+  func testUnidentifiedAgyQueryLimitResumesImmediatelyOnManualRefreshBeforeFirstTimer() throws {
+    let log = HarnessPromptLog()
+    let command =
+      HarnessAgyConversationCommands().first + " "
+      + log.launchArguments.map(ShellWord.quoted).joined(separator: " ")
+    let provider = StubHarnessUsageProvider()
+    let runtime = try runtimeForLimit(command, provider: provider)
+    defer {
+      Support.shutdownAll(runtime.hubRegistry)
+      runtime.finalizeForTermination()
+    }
+    let hub = try HarnessAgyConversationCommands().open(in: runtime, workspace: UUID())
+    let world = HarnessFallbackWorld(chain: [Support.fake(.agy)])
+    world.installTimer(on: hub)
+    let available = HarnessUsageFetchOutcome.loaded(
+      pools: [HarnessFallbackFixtures.pool("gemini", fiveHour: 10, resetsIn: nil)], overage: nil)
+    provider.outcomes.set([.agy: available])
+    Support.awaitMainVoid {
+      await runtime.usageStore.refresh(kinds: [.agy], customAdapterCommands: [.agy: command]).value
+    }
+    hub.submitHuman("!say 途中の回答\n!prompt-error -32003 {}")
+    pumpMain(until: { world.pendingTimers.count == 1 }, "初回タイマー待機")
+    Support.awaitMainVoid {
+      await runtime.usageStore.refresh(
+        kinds: [.agy], isManual: true, customAdapterCommands: [.agy: command]
+      ).value
+    }
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+    XCTAssertEqual(log.models, ["fake-small", "fake-small"])
+    XCTAssertEqual(world.timers.count, 1)
+    XCTAssertTrue(world.pendingTimers.isEmpty)
+  }
+
+  func testUnidentifiedAgyLimitUntilDateClearsAfterReset() throws {
+    let log = HarnessPromptLog()
+    let runtime = try runtimeForLimit(unprobeable(log))
+    defer {
+      Support.shutdownAll(runtime.hubRegistry)
+      runtime.finalizeForTermination()
+    }
+    let chain = [Support.fake(.agy)]
+    try runtime.configStore.setGlobalFallbackPriority(chain)
+    let hub = try HarnessAgyConversationCommands().open(in: runtime, workspace: UUID())
+    let world = HarnessFallbackWorld(chain: chain)
+    world.installTimer(on: hub)
+    runtime.usageStore.now = { world.now }
+    let reset = world.now + 60
+    let timestamp = ISO8601DateFormatter().string(from: reset)
+    hub.submitHuman("!say 作業中\n!prompt-error -32003 {\"resetsAt\":\"\(timestamp)\"}")
+    pumpMain(until: { world.pendingTimers.count == 1 }, "期限付き枠不明上限の回復待ち")
+    XCTAssertEqual(world.pendingTimers.first?.fireAt, reset + 5)
+
+    world.now = reset - 1
+    hub.handleFallbackPolicyChange(.usage(.codex))
+    XCTAssertEqual(log.models, ["fake-small"])
+    XCTAssertTrue(Probe.isWaitingRecovery(hub))
+
+    world.now = reset + 5
+    world.fireLatestTimer()
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+    XCTAssertEqual(log.models, ["fake-small", "fake-small"])
+    XCTAssertFalse(Probe.isWaitingRecovery(hub))
   }
 }

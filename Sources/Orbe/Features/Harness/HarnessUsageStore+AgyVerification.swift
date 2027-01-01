@@ -7,6 +7,25 @@ extension HarnessUsageStore {
     let target: HarnessAdapterCommand
   }
 
+  @MainActor
+  final class RunningAgyVerification {
+    let operation: RefreshOperation
+    var isCancelled = false
+    var supersededBy: RunningAgyVerification?
+
+    var serial: UInt64 { operation.serial }
+    var task: RefreshTask { operation.task }
+
+    init(operation: RefreshOperation) {
+      self.operation = operation
+    }
+  }
+
+  private struct VerificationGeneration: Equatable {
+    let global: UInt64
+    let workspace: UInt64
+  }
+
   @discardableResult
   func detachRefresh(_ key: RefreshKey) -> RunningRefresh? {
     guard let running = currentRefresh.removeValue(forKey: key) else { return nil }
@@ -16,9 +35,10 @@ extension HarnessUsageStore {
     return running
   }
 
-  private func source(for key: AgyVerificationKey) -> HarnessProbeSource {
-    probeSource(
-      for: .agy, workspaceId: key.workspaceId, customAdapterCommand: key.customAdapterCommand)
+  private func verificationGeneration(for key: AgyVerificationKey) -> VerificationGeneration {
+    VerificationGeneration(
+      global: adapterConfiguration.globalGeneration(for: .agy),
+      workspace: adapterConfiguration.workspaceGeneration(for: .agy, workspaceId: key.workspaceId))
   }
 
   func verifyAgyQuotaExhaustion(
@@ -28,7 +48,7 @@ extension HarnessUsageStore {
     let key = AgyVerificationKey(
       workspaceId: workspaceId, customAdapterCommand: usage.customAdapterCommand,
       target: usage.adapterCommand.target)
-    let generation = source(for: key)
+    let generation = verificationGeneration(for: key)
     var running = beginAgyVerification(usage, key: key, generation: generation)
     while true {
       let result: HarnessCLIQuota?
@@ -37,11 +57,11 @@ extension HarnessUsageStore {
       } catch {
         return .inconclusive
       }
-      guard !isTerminating, !Task.isCancelled, generation == source(for: key),
-        let latest = latestAgyVerification[key]
+      guard !isTerminating, !Task.isCancelled, generation == verificationGeneration(for: key),
+        !running.isCancelled
       else { return .inconclusive }
-      if latest.serial != running.serial {
-        running = latest
+      if let next = running.supersededBy {
+        running = next
         continue
       }
       guard let quota = result, quota.state == .loaded else { return .inconclusive }
@@ -58,9 +78,9 @@ extension HarnessUsageStore {
   }
 
   private func beginAgyVerification(
-    _ usage: HarnessAgyUsageCommand, key: AgyVerificationKey, generation: HarnessProbeSource
-  ) -> RefreshOperation {
-    latestAgyVerification[key]?.task.cancel()
+    _ usage: HarnessAgyUsageCommand, key: AgyVerificationKey, generation: VerificationGeneration
+  ) -> RunningAgyVerification {
+    let previousVerification = latestAgyVerification[key]
     let refreshKey = RefreshKey(
       kind: .agy, agyCommand: key.customAdapterCommand, adapter: key.target)
     let previous = detachRefresh(refreshKey)
@@ -73,6 +93,9 @@ extension HarnessUsageStore {
         if self.currentRefresh[refreshKey]?.operation.serial == serial {
           self.currentRefresh[refreshKey] = nil
         }
+        if self.latestAgyVerification[key]?.serial == serial {
+          self.latestAgyVerification[key] = nil
+        }
         self.finishRefreshingIfIdle(.agy)
       }
       let outcome = await self.provider.fetchAgyQuota(usage)
@@ -80,26 +103,32 @@ extension HarnessUsageStore {
       let refresh = self.currentRefresh[refreshKey]
       let ownsRefresh = refresh?.operation.serial == serial
       let verifies =
-        self.latestAgyVerification[key]?.serial == serial && generation == self.source(for: key)
+        self.latestAgyVerification[key]?.serial == serial
+        && generation == self.verificationGeneration(for: key)
       guard !Task.isCancelled, !self.isTerminating, verifies || ownsRefresh else { return nil }
       return self.applyStandaloneOutcome(
         .init(outcome: outcome, adapterCommand: usage.adapterCommand),
         for: refreshKey, isManual: ownsRefresh && refresh?.isManual == true,
-        refreshSerial: serial)
+        refreshSerial: serial, connected: true)
     }
-    let running = RefreshOperation(serial: serial, task: task)
+    let operation = RefreshOperation(serial: serial, task: task)
+    let verification = RunningAgyVerification(operation: operation)
+    previousVerification?.supersededBy = verification
+    previousVerification?.task.cancel()
     if let previous, previous.hasRequesters {
-      previous.operation = running
+      previous.operation = operation
+      previous.isConnected = true
       currentRefresh[refreshKey] = previous
     }
-    latestAgyVerification[key] = running
+    latestAgyVerification[key] = verification
     inFlight[serial] = task
-    return running
+    return verification
   }
 
   func cancelAgyVerifications(matchingWorkspace workspaceId: UUID?) {
     for (key, running) in latestAgyVerification
     where workspaceId == nil || key.workspaceId == workspaceId {
+      running.isCancelled = true
       latestAgyVerification[key] = nil
       let refreshKey = RefreshKey(
         kind: .agy, agyCommand: key.customAdapterCommand, adapter: key.target)

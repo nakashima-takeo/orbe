@@ -32,6 +32,19 @@ struct HarnessQuotaModelHints: Equatable, Sendable {
     guard let claudeChoice, !claudeChoice.options.isEmpty else { return self }
     return Self(claudeChoice: claudeChoice)
   }
+
+  @MainActor
+  static func connectedClaude(
+    for session: HarnessSession, in hub: HarnessHub
+  ) -> Self? {
+    guard !hub.closing, session.kind == .claude, session.process == .ready,
+      let connection = session.connection,
+      let choice = hub.verifiedModelChoice(for: .claude, validFor: connection.probeSource)
+        ?? session.currentModelChoice,
+      !choice.options.isEmpty
+    else { return nil }
+    return Self(claudeChoice: choice)
+  }
 }
 
 extension HarnessQuotaPool {

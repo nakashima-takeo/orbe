@@ -80,9 +80,13 @@ extension HarnessUsageStoreTests {
     for sameCommand in [false, true] {
       let provider = StubHarnessUsageProvider()
       let store = makeStore(provider)
-      let first = HarnessAdapterCommand(executable: "/first/agy")
-      let second = HarnessAdapterCommand(executable: "/second/agy")
+      let first = HarnessAdapterCommand(
+        executable: "/first/agy", customAdapterCommand: "a acp",
+        agyLaunch: .init(executable: nil, probePrefix: []))
       let other = sameCommand ? "a acp" : "b acp"
+      let second = HarnessAdapterCommand(
+        executable: "/second/agy", customAdapterCommand: other,
+        agyLaunch: .init(executable: nil, probePrefix: []))
       store.customAdapterCommandProvider = { _ in "a acp" }
       provider.agyAdapters.set(["a acp": first])
       provider.outcomes.set([.agy: .loaded(pools: [pool("gemini", used: 0.1)], overage: nil)])
@@ -94,11 +98,11 @@ extension HarnessUsageStoreTests {
       provider.agyAdapters.mutate { $0["a acp"] = first }
       let limit = pool("gemini", used: 1)
       provider.outcomes.set([.agy: .loaded(pools: [limit], overage: nil)])
-      store.handleSignal(.turnCompleted(kind: .agy, isRoot: true))
+      store.handleSignal(.turnCompleted(kind: .agy, isRoot: true, agyAdapterCommand: first))
       pumpMain(until: { !store.isAnyRefreshing })
       XCTAssertEqual(store.launchQuotas(agyCommand: "a acp")[.agy]?.pools, [limit])
       uptime += 59
-      store.handleSignal(.turnCompleted(kind: .agy, isRoot: true))
+      store.handleSignal(.turnCompleted(kind: .agy, isRoot: true, agyAdapterCommand: first))
       XCTAssertFalse(store.isAnyRefreshing)
       XCTAssertEqual(provider.calls.get().map(\.command), ["a acp", other, "a acp"])
     }
@@ -108,16 +112,115 @@ extension HarnessUsageStoreTests {
     let provider = StubHarnessUsageProvider()
     let store = makeStore(provider)
     provider.outcomes.set([.agy: .failed])
-    for target in ["/first/agy", "/second/agy", "/first/agy"] {
-      provider.agyAdapters.set([nil: .init(executable: target)])
-      store.handleSignal(.turnCompleted(kind: .agy, isRoot: true))
+    let first = HarnessAdapterCommand(
+      executable: "/first/agy", agyLaunch: .init(executable: nil, probePrefix: []))
+    let second = HarnessAdapterCommand(
+      executable: "/second/agy", agyLaunch: .init(executable: nil, probePrefix: []))
+    for adapter in [first, second, first] {
+      provider.agyAdapters.set([nil: adapter])
+      store.handleSignal(.turnCompleted(kind: .agy, isRoot: true, agyAdapterCommand: adapter))
       pumpMain(until: { !store.isAnyRefreshing })
       uptime += 20
     }
     XCTAssertEqual(provider.callCount, 2)
-    store.handleSignal(.turnCompleted(kind: .agy, isRoot: true))
+    store.handleSignal(.turnCompleted(kind: .agy, isRoot: true, agyAdapterCommand: first))
     pumpMain(until: { !store.isAnyRefreshing })
     XCTAssertEqual(provider.callCount, 3)
+  }
+
+  func testTurnCompletedTargetsTheConnectedAgyAdapterAndSkipsWhenMissing() throws {
+    let provider = StubHarnessUsageProvider()
+    let store = makeStore(provider)
+    let front = HarnessAdapterCommand(
+      executable: "/front/agy", customAdapterCommand: "front acp",
+      agyLaunch: .init(executable: nil, probePrefix: []))
+    let connected = HarnessAdapterCommand(
+      executable: "/old/agy", customAdapterCommand: "old acp",
+      agyLaunch: .init(executable: nil, probePrefix: []))
+    store.customAdapterCommandProvider = { _ in "front acp" }
+    provider.agyAdapters.set(["front acp": front, "old acp": connected])
+    let connectedPool = pool("gemini", used: 0.75)
+    provider.outcomes.set([.agy: .loaded(pools: [connectedPool], overage: nil)])
+
+    store.handleSignal(.turnCompleted(kind: .agy, isRoot: true, agyAdapterCommand: nil))
+    XCTAssertEqual(provider.callCount, 0)
+
+    store.handleSignal(.turnCompleted(kind: .agy, isRoot: true, agyAdapterCommand: connected))
+    XCTAssertTrue(store.isAnyRefreshing)
+    pumpMain(until: { provider.callCount == 1 && !store.isAnyRefreshing })
+    XCTAssertEqual(provider.calls.get().map(\.command), ["old acp"])
+    XCTAssertEqual(store.agyQuota(for: connected)?.pools, [connectedPool])
+    XCTAssertEqual(store.quota(for: .agy).state, .idle)
+
+    store.handleSignal(.turnCompleted(kind: .agy, isRoot: true, agyAdapterCommand: front))
+    XCTAssertTrue(store.isAnyRefreshing)
+    pumpMain(until: { provider.callCount == 2 && !store.isAnyRefreshing })
+    XCTAssertEqual(provider.calls.get().map(\.command), ["old acp", "front acp"])
+    XCTAssertEqual(store.quota(for: .agy).pools, [connectedPool])
+  }
+
+  func testRefreshCoalescingPermitsConfiguredIntoConnectedButNotConnectedIntoConfigured() throws {
+    let first = HarnessAdapterCommand(
+      executable: "/a/agy", customAdapterCommand: "a acp",
+      agyLaunch: .init(executable: nil, probePrefix: []))
+    let second = HarnessAdapterCommand(
+      executable: "/b/agy", customAdapterCommand: "a acp",
+      agyLaunch: .init(executable: nil, probePrefix: []))
+
+    let providerA = StubHarnessUsageProvider()
+    let storeA = makeStore(providerA)
+    storeA.customAdapterCommandProvider = { _ in "a acp" }
+    providerA.agyAdapters.set(["a acp": first])
+    let gateA = AsyncGate()
+    defer { gateA.release() }
+    providerA.gates.set([gateA])
+    providerA.outcomes.set([.agy: .loaded(pools: [pool("gemini", used: 0.2)], overage: nil)])
+    let connectedTask = storeA.refresh(kinds: [.agy], isManual: true, connectedAgy: first)
+    pumpMain(until: { gateA.hasEntered })
+    let configuredTask = storeA.refresh(kinds: [.agy], customAdapterCommands: [.agy: "a acp"])
+    XCTAssertEqual(providerA.callCount, 1)
+    gateA.release()
+    finish(connectedTask)
+    finish(configuredTask)
+    XCTAssertEqual(providerA.callCount, 1)
+
+    let providerB = StubHarnessUsageProvider()
+    let storeB = makeStore(providerB)
+    storeB.customAdapterCommandProvider = { _ in "a acp" }
+    providerB.agyAdapters.set(["a acp": first])
+    let configuredGate = AsyncGate()
+    let connectedGate = AsyncGate()
+    defer {
+      configuredGate.release()
+      connectedGate.release()
+    }
+    providerB.gates.set([configuredGate, connectedGate])
+    let frontPool = pool("gemini", used: 0.1)
+    let oldPool = pool("gemini", used: 0.9)
+    providerB.outcomes.set([.agy: .loaded(pools: [oldPool], overage: nil)])
+    let runningConfigured = storeB.refresh(kinds: [.agy], customAdapterCommands: [.agy: "a acp"])
+    pumpMain(until: { configuredGate.hasEntered })
+    providerB.agyAdapters.set(["a acp": second])
+    var notifications: [(HarnessUsageStore.AgyTarget, Bool)] = []
+    storeB.onPolicyChange = { key, isManual in notifications.append((key.target, isManual)) }
+    let manualConnected = storeB.refresh(kinds: [.agy], isManual: true, connectedAgy: first)
+    pumpMain(until: { connectedGate.hasEntered })
+    XCTAssertTrue(configuredGate.wasCancelled)
+    configuredGate.release()
+    connectedGate.release()
+    finish(runningConfigured)
+    finish(manualConnected)
+    XCTAssertEqual(providerB.callCount, 2)
+    XCTAssertEqual(storeB.agyQuota(for: first)?.pools, [oldPool])
+    XCTAssertEqual(notifications.count, 1)
+    XCTAssertEqual(notifications.first?.0, .resolved(first.target))
+    XCTAssertEqual(notifications.first?.1, true)
+    XCTAssertEqual(storeB.quota(for: .agy).pools, [])
+
+    providerB.outcomes.set([.agy: .loaded(pools: [frontPool], overage: nil)])
+    finish(storeB.refresh(kinds: [.agy]))
+    XCTAssertEqual(storeB.quota(for: .agy).pools, [frontPool])
+    XCTAssertEqual(storeB.agyQuota(for: first)?.pools, [oldPool])
   }
 
   func testDelayedWarningReturnsItsAnswerWithoutOverwritingALaterConfirmedRefresh() throws {

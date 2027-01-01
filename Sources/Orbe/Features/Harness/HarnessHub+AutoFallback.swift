@@ -16,7 +16,7 @@ enum HarnessAutoFallbackRun: Equatable {
 
 struct HarnessAutoFallbackCycle {
   let reason: HarnessAutoFallbackReason
-  let budget: ActiveTurnBudget?
+  var budget: ActiveTurnBudget?
   let allowedCurrent: AllowedCurrent?
   let initialModelRevision: UInt64
   var recovery: Recovery?
@@ -66,60 +66,59 @@ extension HarnessHub {
 
   func autoFallbackBeforeTurn(_ session: HarnessSession) async -> HarnessPreTurnFallbackOutcome {
     guard !closing, !session.stopped, let launch = fallbackLaunchContext() else {
-      return .proceed
+      return .proceed()
     }
     let plan = sessionPlan(for: session, launch: launch)
     let current = evaluateCurrent(session, policy: plan.policy)
-    session.agyManualRetry = nil
-    if session.isRoot, !session.isResumingFromRecovery,
+    if session.isRoot, !session.isResumingFromRecovery, !plan.defersAgyConnection,
       session.fallbackCycle.triedCandidates.isEmpty,
       let limit = current.retryLimit, session.inbox.first(where: \.startsTurn)?.retryLimit == limit,
       let adapter = session.connection?.adapterCommand
     {
-      session.agyManualRetry = .init(adapter: adapter, model: session.currentModel, limit: limit)
-      return .proceed
+      return .proceed(
+        agyManualRetry: .init(adapter: adapter, model: session.currentModel, limit: limit))
     }
     if !plan.defersAgyConnection,
       current.isUsable || (current.isLaunchable && session.hasRecoveredInputForConnection)
     {
-      return .proceed
+      return .proceed()
     }
     if session.autoFallbackDisabled {
-      guard !current.isLaunchable else { return .proceed }
-      stopUndeliveredExhausted(
-        session,
-        detail: Self.exhaustedDetail(of: session, reason: plan.unavailability(of: current)),
-        childFailureReason: HarnessMessages.fallbackDisabledUnavailableReason)
-      return .handled
+      guard !plan.defersAgyConnection && current.isLaunchable else {
+        stopUndeliveredExhausted(
+          session,
+          detail: Self.exhaustedDetail(of: session, reason: plan.unavailability(of: current)),
+          childFailureReason: HarnessMessages.fallbackDisabledUnavailableReason)
+        return .handled
+      }
+      return .proceed()
     }
-    if plan.chain.isEmpty, current.requiresManualRetry {
+    if plan.chain.isEmpty, !plan.defersAgyConnection, current.requiresManualRetry {
       stopUndeliveredExhausted(
         session, detail: Self.exhaustedDetail(of: session, reason: .manualRetryRequired))
       return .handled
     }
-    guard !plan.chain.isEmpty || plan.defersAgyConnection else { return .proceed }
+    guard !plan.chain.isEmpty || plan.defersAgyConnection else { return .proceed() }
     let reason = HarnessAutoFallbackReason(plan.unavailability(of: current))
     let allowedCurrent =
       current.isLaunchable
       ? HarnessAutoFallbackCycle.AllowedCurrent(kind: session.kind, model: session.currentModel)
       : nil
-    let run = await runAutoFallbackCycle(
-      session,
-      HarnessAutoFallbackCycle(
-        reason: reason, budget: nil, allowedCurrent: allowedCurrent,
-        initialModelRevision: session.currentModelRevision),
-      isValid: { session.hasStartingInbox })
+    var cycle = HarnessAutoFallbackCycle(
+      reason: reason, budget: nil, allowedCurrent: allowedCurrent,
+      initialModelRevision: session.currentModelRevision)
+    let run = await runAutoFallbackCycle(session, &cycle, isValid: { session.hasStartingInbox })
     switch run {
     case .switched:
       return .handled
     case .stayCurrent, .unavailable:
-      return .proceed
+      return .proceed()
     case .aborted:
       session.fallbackCycle = FallbackCycleLedger()
       return .handled
     case .exhausted(let detail):
       if let stopped = settleExhaustion(session, detail: detail, reason: reason, budget: nil) {
-        stopUndeliveredExhausted(session, detail: stopped)
+        stopUndeliveredExhausted(session, detail: stopped, phase: .enteringRecovery)
       }
       return .handled
     }
@@ -144,13 +143,12 @@ extension HarnessHub {
       }
     }
     guard let plan = fallbackPlan(for: session) else { return .notApplicable }
+    let current = evaluateCurrent(session, policy: plan.policy)
     let reason = HarnessAutoFallbackReason(
-      plan.unavailability(of: evaluateCurrent(session, policy: plan.policy)),
-      exceededResetAt: exceeded.resetsAt)
+      plan.unavailability(of: current), exceededResetAt: exceeded.resetsAt)
     session.fallbackCycle.markRuntimeExceeded(kind: session.kind, model: session.currentModel)
-    if session.kind == .agy, exceeded.source == .acpError, exceeded.poolId == nil,
-      let model = session.currentModel, HarnessCLIQuota.agyFamily(for: model) == nil,
-      let adapter = session.connection?.adapterCommand
+    if session.kind == .agy, exceeded.source == .acpError, current.exhaustedPools.isEmpty,
+      let model = session.currentModel, let adapter = session.connection?.adapterCommand
     {
       let key = ActiveTurnBudget.AgyTarget(adapter: adapter.target, model: model)
       if let reset = exceeded.resetsAt, reset > now() {
@@ -162,19 +160,20 @@ extension HarnessHub {
           after: recoveryServices.agyQueryProgress(adapter, model).started)
       }
     }
-    return await continueDeliveredTurn(session, budget: budget, reason: reason)
+    return await continueDeliveredTurn(session, budget: &budget, reason: reason)
   }
 
   func continueDeliveredTurn(
-    _ session: HarnessSession, budget: ActiveTurnBudget, reason: HarnessAutoFallbackReason
+    _ session: HarnessSession, budget: inout ActiveTurnBudget, reason: HarnessAutoFallbackReason
   ) async -> HarnessTurnQuotaHandling {
     let turnState = session.turn
+    var cycle = HarnessAutoFallbackCycle(
+      reason: reason, budget: budget, allowedCurrent: nil,
+      initialModelRevision: session.currentModelRevision)
     let run = await runAutoFallbackCycle(
-      session,
-      HarnessAutoFallbackCycle(
-        reason: reason, budget: budget, allowedCurrent: nil,
-        initialModelRevision: session.currentModelRevision),
+      session, &cycle,
       isValid: { turnState?.cancelled == nil && turnState?.forcedFailureReason == nil })
+    if let updated = cycle.budget { budget = updated }
     switch run {
     case .switched:
       return .continueTurn
@@ -195,12 +194,11 @@ extension HarnessHub {
 
   func runAutoFallbackCycle(
     _ session: HarnessSession,
-    _ cycle: HarnessAutoFallbackCycle,
+    _ cycle: inout HarnessAutoFallbackCycle,
     isValid: () -> Bool
   ) async -> HarnessAutoFallbackRun {
     let reason = cycle.reason
-    let recovered = cycle.recovery != nil
-    if let budget = cycle.budget { excludeUnconfirmedLimits(budget, for: session) }
+    var didExcludeUnconfirmed = false
     while true {
       guard !closing, !session.stopped, isValid() else { return .aborted }
       if isApprovalPolicySwitching {
@@ -208,6 +206,10 @@ extension HarnessHub {
         continue
       }
       guard let plan = fallbackPlan(for: session) else { return .unavailable }
+      if !didExcludeUnconfirmed {
+        didExcludeUnconfirmed = true
+        excludeUnconfirmedLimitsForCycle(&cycle, session: session, policy: plan.policy)
+      }
       switch selectFallbackCandidate(session, plan: plan, cycle: cycle) {
       case .stayCurrent:
         return .stayCurrent
@@ -217,40 +219,64 @@ extension HarnessHub {
             of: session, plan: plan, ledger: session.fallbackCycle, reason: reason,
             previous: cycle.recovery?.previous))
       case .candidate(let candidate, let rank):
-        let needsVerify =
-          candidate.kind == .claude && recovered
-          && (candidate.kind != session.kind || session.process != .ready)
-        let adapterGenBeforeSwitch = adapterConfigurationGenerations[candidate.kind] ?? 0
-        let result = await switchSession(
-          session,
-          to: AutoSwitchTarget(
-            candidate: candidate, trigger: reason.trigger,
-            meta: reason.meta(recoveredFromWait: recovered, candidateRank: rank),
-            budget: cycle.budget, recoveryGeneration: cycle.recovery?.generation,
-            quotaVerifier: needsVerify
-              ? makeQuotaVerifier(
-                candidate, for: session, recoveryGeneration: cycle.recovery?.generation,
-                adapterGeneration: adapterGenBeforeSwitch) : nil)
-        )
-        if recovered, result != .switched,
-          (adapterConfigurationGenerations[candidate.kind] ?? 0) != adapterGenBeforeSwitch
+        if let outcome = await attemptFallbackCandidate(
+          candidate, rank: rank, session: session, cycle: cycle)
         {
-          return .aborted
-        }
-        switch result {
-        case .switched:
-          return .switched
-        case .notSelected:
-          continue
-        case .failed(let message):
-          session.fallbackCycle.failureReasons[candidate.key] = .switchFailed(
-            detail:
-              HarnessTextSanitizer.sanitizeErrorMessage(
-                message, fallback: HarnessMessages.autoFallbackSwitchFailedReason))
-        case .aborted:
-          return .aborted
+          return outcome
         }
       }
+    }
+  }
+
+  private func excludeUnconfirmedLimitsForCycle(
+    _ cycle: inout HarnessAutoFallbackCycle, session: HarnessSession,
+    policy: HarnessFallbackPolicyContext
+  ) {
+    guard cycle.budget != nil else { return }
+    excludeUnconfirmedLimits(&cycle.budget!, for: session, policy: policy)
+    if let generation = cycle.recovery?.generation, session.recoveryWait?.generation == generation {
+      session.recoveryWait?.inProgressTurn = cycle.budget
+    }
+  }
+
+  private func attemptFallbackCandidate(
+    _ candidate: HarnessFallbackCandidate, rank: Int,
+    session: HarnessSession, cycle: HarnessAutoFallbackCycle
+  ) async -> HarnessAutoFallbackRun? {
+    let recovered = cycle.recovery != nil
+    let needsVerify =
+      candidate.kind == .claude && recovered
+      && (candidate.kind != session.kind || session.process != .ready)
+    let adapterGenBeforeSwitch = adapterConfigurationGenerations[candidate.kind] ?? 0
+    let result = await switchSession(
+      session,
+      to: AutoSwitchTarget(
+        candidate: candidate, trigger: cycle.reason.trigger,
+        meta: cycle.reason.meta(recoveredFromWait: recovered, candidateRank: rank),
+        budget: cycle.budget, recoveryGeneration: cycle.recovery?.generation,
+        quotaVerifier: needsVerify
+          ? makeQuotaVerifier(
+            candidate, for: session, recoveryGeneration: cycle.recovery?.generation,
+            adapterGeneration: adapterGenBeforeSwitch) : nil)
+    )
+    if recovered, result != .switched,
+      (adapterConfigurationGenerations[candidate.kind] ?? 0) != adapterGenBeforeSwitch
+    {
+      return .aborted
+    }
+    switch result {
+    case .switched:
+      return .switched
+    case .notSelected:
+      return nil
+    case .failed(let message):
+      session.fallbackCycle.failureReasons[candidate.key] = .switchFailed(
+        detail:
+          HarnessTextSanitizer.sanitizeErrorMessage(
+            message, fallback: HarnessMessages.autoFallbackSwitchFailedReason))
+      return nil
+    case .aborted:
+      return .aborted
     }
   }
 

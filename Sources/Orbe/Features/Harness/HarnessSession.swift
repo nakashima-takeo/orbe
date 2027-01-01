@@ -15,7 +15,9 @@ protocol HarnessSessionHost: AnyObject {
   var approvalPolicy: HarnessApprovalPolicy { get }
   var approvalPolicyRevision: UInt64 { get }
   var isApprovalPolicySwitching: Bool { get }
-  var effortPolicy: HarnessEffortPolicy { get }
+  func effortPolicy(
+    for kind: HarnessAgentKind, connected: HarnessProbeSource?
+  ) -> HarnessEffortPolicy
   var adapterLauncher: HarnessAdapterLauncher { get }
   var contextProvider: HarnessContextProvider { get }
   var relayBinaryPath: String? { get }
@@ -56,7 +58,7 @@ protocol HarnessSessionHost: AnyObject {
   func processRecoveryProbe(for session: HarnessSession) async
   func unavailableContinuationReason(_ session: HarnessSession) -> HarnessAutoFallbackReason?
   func continueDeliveredTurn(
-    _ session: HarnessSession, budget: ActiveTurnBudget, reason: HarnessAutoFallbackReason
+    _ session: HarnessSession, budget: inout ActiveTurnBudget, reason: HarnessAutoFallbackReason
   ) async -> HarnessTurnQuotaHandling
   func holdContinuationIfUnavailable(_ session: HarnessSession) -> Bool
   func sendEffortBeforeTurn(_ session: HarnessSession) async -> Bool
@@ -79,7 +81,6 @@ final class HarnessSession {
   let autoFallbackDisabled: Bool
   var recoveryWait: HarnessSessionRecoveryWait?
   var fallbackCycle = FallbackCycleLedger()
-  var agyManualRetry: HarnessAgyManualRetry?
   var pendingTurnContinuation:
     (budget: ActiveTurnBudget, continuation: HarnessMessages.AutoFallbackContinuation)?
 

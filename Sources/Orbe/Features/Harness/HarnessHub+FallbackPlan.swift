@@ -93,10 +93,12 @@ extension HarnessHub {
     } else if let verified {
       policy.quotasByKind[.agy] = verified.quota
     }
+    let needsResumeTargetMatch =
+      phase == .enteringRecovery || session.isResumingFromRecovery
+      || (!session.isRoot && session.process == .none && session.agyResumeTarget != nil)
     return HarnessSessionFallbackPlan(
       policy: policy, chain: launch.config.globalFallbackPriority,
-      defersAgyConnection: (phase == .enteringRecovery || session.isResumingFromRecovery)
-        && hasOutdatedAgyConnection(session))
+      defersAgyConnection: needsResumeTargetMatch && hasOutdatedAgyConnection(session))
   }
 
   private func hasOutdatedAgyConnection(_ session: HarnessSession) -> Bool {

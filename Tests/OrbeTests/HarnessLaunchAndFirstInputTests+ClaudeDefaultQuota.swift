@@ -228,8 +228,10 @@ extension HarnessLaunchAndFirstInputTests {
     HarnessUsageProviderFactory.makeOverride = { StubHarnessUsageProvider() }
     var layer = SettingsLayer()
     layer[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
-    let wc = try restoreWorkspaces(
-      [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: layer)
+    let wc = try restoreWorkspaces([
+      WorkspaceState(
+        name: "main", rootPath: repo.root, activeTab: 0, tabs: [], settingsOverride: layer)
+    ])
     let runtime = wc.harnessRuntime
     defer {
       Support.shutdownAll(runtime.hubRegistry)
@@ -264,7 +266,12 @@ extension HarnessLaunchAndFirstInputTests {
     world.recover(.claude)
     report("Sonnet")
     pumpMain(until: { stream.screenMode == .draft(banner: nil) }, "温存対象の変更による表示の解除")
+    nextTurn()
+    XCTAssertEqual(world.pendingTimers.count, 1)
+    XCTAssertNil(other.rootSession.recoveryWait?.pendingProbe)
     XCTAssertTrue(HarnessAutoFallbackProbe.isWaitingRecovery(other))
+    world.fireLatestTimer()
+    pumpMain(until: { Support.outcomeCount(in: other) >= 1 }, "別コマンド会話自体はタイマーで回復できる")
   }
 }
 
@@ -322,6 +329,11 @@ extension HarnessLaunchAndFirstInputTests {
     world.recover(.claude)
     _ = try openA("claude-sonnet-4-6")
     pumpMain(until: { stream.screenMode == .draft(banner: nil) }, "下書きの週間枠の更新")
+    nextTurn()
+    XCTAssertEqual(world.pendingTimers.count, 1)
+    XCTAssertNil(other.rootSession.recoveryWait?.pendingProbe)
     XCTAssertTrue(HarnessAutoFallbackProbe.isWaitingRecovery(other))
+    world.fireLatestTimer()
+    pumpMain(until: { Support.outcomeCount(in: other) >= 1 }, "別コマンド会話自体はタイマーで回復できる")
   }
 }

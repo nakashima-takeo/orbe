@@ -128,4 +128,30 @@ extension HarnessAgentLaunchResolverTests {
       fallback(to: opus, from: (.codex, "gpt-5.4"), unusedEffort: choice("max", for: gpt)),
       "使えない CLI の effort は候補と照合しない")
   }
+
+  func testInvalidatedEmptyOptionsReprobesOnlyWhenEffortAndProbeSupportExist() {
+    let probeable = Fixture.policy(sources: [
+      .agy: .custom(command: "env A=1 agy acp", answersModelProbe: true)
+    ])
+    let unprobeable = Fixture.policy(sources: [
+      .agy: .custom(command: "agy-next", answersModelProbe: false)
+    ])
+    let model = "gemini-3-pro"
+
+    XCTAssertEqual(
+      resolve(
+        request(cli: .agy, model: model, effort: "low", policy: probeable),
+        fetchedEfforts: [model: ["low"]], probe: .invalidated),
+      .needsModelProbe(kind: .agy, condition: .always))
+    XCTAssertEqual(
+      resolve(
+        request(cli: .agy, model: model, effort: "low", policy: unprobeable),
+        fetchedEfforts: [model: ["low"]], probe: .invalidated),
+      .explicitModelOptionsUnavailable(kind: .agy, requested: model))
+    XCTAssertEqual(
+      resolve(
+        request(cli: .agy, model: model, effort: nil, policy: probeable),
+        probe: .invalidated),
+      .explicitModelOptionsUnavailable(kind: .agy, requested: model))
+  }
 }

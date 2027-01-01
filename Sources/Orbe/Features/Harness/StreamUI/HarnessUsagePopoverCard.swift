@@ -101,7 +101,6 @@ private struct HarnessUsagePopoverContent: View {
   }
 
   private func quotaSection(_ state: HarnessUsageTargetState) -> some View {
-    let store = target.usageStore
     let policy = target.policy
     let threshold = policy.conditions.threshold
     let reserved = policy.reservedPools()
@@ -115,7 +114,7 @@ private struct HarnessUsagePopoverContent: View {
           .foregroundStyle(Color.theme.textMuted)
         Spacer(minLength: 0)
         settingsButton(threshold: threshold)
-        refreshButton(isRefreshing: store?.isAnyRefreshing == true)
+        refreshButton(isRefreshing: target.isRefreshing)
       }
       ForEach(Array(HarnessAgentKind.allCases.enumerated()), id: \.element) { index, kind in
         if index > 0 {
@@ -174,7 +173,7 @@ private struct HarnessUsagePopoverContent: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
-    .disabled(target.usageStore?.canRefreshManually != true)
+    .disabled(!target.canRefreshManually)
   }
 }
 

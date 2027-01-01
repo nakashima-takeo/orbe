@@ -181,4 +181,144 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertEqual(runtime.configStore.snapshot().fallback.globalChain.map(\.model), ["y"])
     XCTAssertEqual(models.calls.get().map(\.command), ["a acp", "b acp"])
   }
+
+  func testDraftEffortPopoverReloadsAfterCommandChangeInvalidatesFirst() throws {
+    let models = StubHarnessModelProbeProvider()
+    HarnessModelProbeProviderFactory.makeOverride = { models }
+    HarnessUsageProviderFactory.makeOverride = { StubHarnessUsageProvider() }
+    let commands = HarnessAgyConversationCommands()
+    var global = SettingsLayer()
+    global[SettingKeys.harnessAdapterCommandAgy] = commands.first
+    let wc = try restoreWorkspaces(
+      [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
+    defer { wc.session.finalizeHarnessForTermination() }
+    let tab = try XCTUnwrap(
+      wc.session.openHarnessTab(workspaceIndex: 0, cwd: repo.root)?.tab)
+    let body = try XCTUnwrap(tab.harnessBody)
+    body.updateFreshDraft { $0.select(kind: .agy, model: "gemini-y") }
+    let firstGate = AsyncGate()
+    let secondGate = AsyncGate()
+    defer {
+      firstGate.release()
+      secondGate.release()
+    }
+    models.gates.set([firstGate, secondGate])
+    models.outcomes.set([
+      .agy: .fetched(
+        choice: .init(
+          configId: "model", currentValue: "", options: [.init(value: "gemini-y", name: "gemini-y")]
+        ),
+        origin: .cliModels,
+        efforts: [
+          "gemini-y": .init(options: [.init(value: "high", detail: nil)], recommended: nil)
+        ])
+    ])
+    wc.showHarnessEffortPalette(for: tab)
+    let palette = try XCTUnwrap(wc.model.harnessEffortPalette)
+    pumpMain(until: { firstGate.hasEntered })
+
+    wc.session.applySetting(
+      SettingChange(SettingKeys.harnessAdapterCommandAgy, commands.second), scope: .global)
+    pumpMain(until: { firstGate.wasCancelled && secondGate.hasEntered })
+    secondGate.release()
+    pumpMain(
+      until: { palette.content.rows.compactMap(\.value) == ["high"] },
+      "コマンド変更後の再取得が打ち切られずに完了する")
+    XCTAssertEqual(models.calls.get().map(\.command), [commands.first, commands.second])
+  }
+
+  func testInstallationReplacementInvalidatesClaudeCacheBeforeReconcileAndPolicyChange() throws {
+    HarnessUsageProviderFactory.makeOverride = { StubHarnessUsageProvider() }
+    var global = SettingsLayer()
+    global[SettingKeys.harnessAdapterCommandCodex] = fakeACPCommand(cliStyle: "codex")
+    let wc = try restoreWorkspaces(
+      [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.session.finalizeHarnessForTermination()
+    }
+    let runtime = wc.harnessRuntime
+    try runtime.configStore.recordManualSelection(kind: .claude, model: "default")
+    try runtime.configStore.setGlobalFallbackPriority([Support.fake(.claude, "default")])
+    try runtime.configStore.setPoolReserved(true, kind: .claude, poolId: "seven_day_opus")
+    let source = runtime.probeSource(for: .claude, workspaceId: wc.current.id)
+    let opusChoice = HarnessModelChoice(
+      configId: "model", currentValue: "default",
+      options: [.init(value: "default", name: "Default", description: "Opus 4.6")])
+    runtime.hubRegistry.recordSessionModelChoice(opusChoice, from: source)
+    let tab = try XCTUnwrap(
+      wc.session.openHarnessTab(workspaceIndex: 0, cwd: repo.root)?.tab)
+    let body = try XCTUnwrap(tab.harnessBody)
+    let stream = try XCTUnwrap(wc.harnessHost(of: tab)?.streamModel)
+    let beforeGen = runtime.adapterConfiguration.globalGeneration(for: .claude)
+
+    var observedGenOnPolicyChange: UInt64?
+    var observedHintsOnPolicyChange: HarnessQuotaModelHints?
+    let previousHandler = runtime.onFallbackPolicyChanged
+    runtime.onFallbackPolicyChanged = { reason in
+      if case .adapterConfiguration = reason {
+        observedGenOnPolicyChange = runtime.adapterConfiguration.globalGeneration(for: .claude)
+        observedHintsOnPolicyChange = wc.harnessQuotaModelHints(for: tab)
+      }
+      previousHandler?(reason)
+    }
+    _ = runtime.adapterCoordinator.onAvailabilityChange?(
+      .init(kinds: [.claude], replacedInstallation: true))
+    XCTAssertEqual(observedGenOnPolicyChange, beforeGen + 1)
+    XCTAssertEqual(observedHintsOnPolicyChange, .empty)
+    XCTAssertEqual(body.connectFailure, nil)
+    XCTAssertEqual(stream.fallbackPolicy.modelHints(), .empty)
+  }
+
+  func testWindowControllerQuotaModelHintsPrefersVerifiedChoiceForOtherAndClaudeParents() throws {
+    HarnessUsageProviderFactory.makeOverride = { StubHarnessUsageProvider() }
+    var global = SettingsLayer()
+    global[SettingKeys.harnessAdapterCommandClaude] =
+      fakeACPCommand(cliStyle: "claude")
+      + " --add-model default --default-model-description Sonnet"
+    global[SettingKeys.harnessAdapterCommandCodex] = fakeACPCommand(cliStyle: "codex")
+    let wc = try restoreWorkspaces(
+      [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.session.finalizeHarnessForTermination()
+    }
+    let opened = try XCTUnwrap(
+      wc.session.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: "!say 開始"))
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
+    pumpMain(until: {
+      guard case .live(let hub) = tab.harnessBody?.binding else { return false }
+      return Support.outcomeCount(in: hub) >= 1
+    })
+    guard case .live(let hub) = tab.harnessBody?.binding else { return XCTFail(".live でない") }
+    let world = HarnessFallbackWorld(chain: [Support.fake(.claude, "default")])
+    world.install(on: hub)
+    world.exhaust(.claude)
+    hub.submitHuman("!say 待機")
+    pumpMain(until: { HarnessAutoFallbackProbe.isWaitingRecovery(hub) })
+    let opus = HarnessModelChoice(
+      configId: "model", currentValue: "default",
+      options: [.init(value: "default", name: "Default", description: "Opus 4.6")])
+    hub.recordModelChoice(
+      opus, from: wc.harnessRuntime.probeSource(for: .claude, workspaceId: wc.current.id),
+      isRecoveryVerification: true)
+    XCTAssertEqual(
+      wc.harnessQuotaModelHints(for: tab), .init(claudeDefaultDescription: "Opus 4.6"))
+    world.recover(.claude)
+    world.fireLatestTimer()
+    Support.waitForOutcomes(in: hub, atLeast: 2)
+    let switched = try Support.awaitMain {
+      await hub.handoffRoot(to: .codex, model: .explicit("fake-small"), origin: .manual)
+    }
+    guard case .switched = switched else { return XCTFail("codex への切替") }
+    world.chain = [Support.fake(.codex, "fake-small")]
+    world.exhaust(.codex)
+    hub.submitHuman("!say codex 待機")
+    pumpMain(until: { HarnessAutoFallbackProbe.isWaitingRecovery(hub) })
+    hub.recordModelChoice(
+      opus, from: wc.harnessRuntime.probeSource(for: .claude, workspaceId: wc.current.id),
+      isRecoveryVerification: true)
+    XCTAssertEqual(
+      wc.harnessQuotaModelHints(for: tab), .init(claudeDefaultDescription: "Opus 4.6"))
+  }
 }

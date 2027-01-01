@@ -163,4 +163,111 @@ extension JobRunnerTests {
       continued.steps["b"]?.reason, "claude/fake-small cannot be used: the 5h quota is used up")
     XCTAssertEqual(try cli(of: continued, "b"), .claude)
   }
+
+  func testUnprobeableAgyManualRetryLimitFailsJobsImmediatelyWithEnglishReasons() throws {
+    try Support.stageBundledOrbeMcp()
+    let usage = StubHarnessUsageProvider()
+    usage.outcomes.set([.agy: .failed])
+    HarnessUsageProviderFactory.makeOverride = { usage }
+    var layer = Self.fakeHarnessSettings().layer
+    layer[SettingKeys.harnessAdapterCommandAgy] =
+      "'\(HarnessTestSupport.fakeACPPath)' --cli-style agy"
+    let settings = EffectiveSettings(layer)
+    harness.effectiveSettingsForWorkspace = { _ in settings }
+    openRunner()
+    try prioritize(.agy)
+
+    let manualReason = L10n.string(.harnessExhaustedReasonManualRetry, .en)
+    try register("mid-any", steps: [Self.agent("a", #"!prompt-error -32003 {"poolId":"gemini"}"#)])
+    let midAny = try ended(start("mid-any"))
+    XCTAssertEqual(midAny.status, .failed)
+    XCTAssertEqual(
+      midAny.steps["a"]?.reason,
+      "no candidate of the fallback priority can be used\nagy/fake-small cannot be used: \(manualReason)"
+    )
+
+    try register("pre-any", steps: [Self.agent("a", "!say pre")])
+    let preAny = try ended(start("pre-any"))
+    XCTAssertEqual(preAny.status, .failed)
+    XCTAssertEqual(
+      preAny.steps["a"]?.reason,
+      "no candidate of the fallback priority can be used agy/fake-small cannot be used: \(manualReason)"
+    )
+
+    try register("pre-named", steps: [Self.agent("a", "!say pre", ["cli": "agy"])])
+    let preNamed = try ended(start("pre-named"))
+    XCTAssertEqual(preNamed.status, .failed)
+    XCTAssertEqual(preNamed.steps["a"]?.reason, "agy/fake-small cannot be used: \(manualReason)")
+  }
+
+  func testCancellingAJobDuringModelProbeStopsPreparationWithoutReprobing() throws {
+    try Support.stageBundledOrbeMcp()
+    let models = StubHarnessModelProbeProvider()
+    HarnessModelProbeProviderFactory.makeOverride = { models }
+    let gate = AsyncGate()
+    defer { gate.release() }
+    models.gates.set([gate])
+    var agyCommand = "A=1 '\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy"
+    harness.effectiveSettingsForWorkspace = { _ in
+      var layer = Self.fakeHarnessSettings().layer
+      layer[SettingKeys.harnessAdapterCommandAgy] = agyCommand
+      return EffectiveSettings(layer)
+    }
+    openRunner()
+    try register(
+      "cancel-probe",
+      steps: [
+        Self.agent("a", "!say x", ["cli": "agy", "model": "gemini-x", "effort": "low"])
+      ])
+    let run = try start("cancel-probe")
+    pumpMain(until: { gate.hasEntered }, "モデル候補の取得開始")
+    try runner.cancel(run)
+    agyCommand = "A=2 '\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy"
+    harness.invalidateAdapterConfiguration(
+      for: .agy, scope: .workspace(Self.workspace, affectsFront: false))
+    gate.release()
+
+    XCTAssertEqual(try ended(run).status, .cancelled)
+    XCTAssertEqual(models.calls.get().count, 1)
+  }
+
+  func testJobModelProbeConvergesWhenRepeatedlyInvalidated() throws {
+    try Support.stageBundledOrbeMcp()
+    let models = StubHarnessModelProbeProvider()
+    HarnessModelProbeProviderFactory.makeOverride = { models }
+    let gates = (0..<(HarnessFallbackResolver.maxInvalidatedModelProbeRetries + 1)).map { _ in
+      AsyncGate()
+    }
+    defer { for gate in gates { gate.release() } }
+    models.gates.set(gates)
+    var version = 0
+    harness.effectiveSettingsForWorkspace = { _ in
+      var layer = Self.fakeHarnessSettings().layer
+      layer[SettingKeys.harnessAdapterCommandAgy] =
+        "V=\(version) '\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy"
+      return EffectiveSettings(layer)
+    }
+    openRunner()
+    try register(
+      "loop-probe",
+      steps: [
+        Self.agent("a", "!say x", ["cli": "agy", "model": "gemini-x", "effort": "low"])
+      ])
+    let run = try start("loop-probe")
+    for gate in gates {
+      pumpMain(until: { gate.hasEntered }, "再プローブの開始")
+      version += 1
+      harness.invalidateAdapterConfiguration(
+        for: .agy, scope: .workspace(Self.workspace, affectsFront: false))
+      gate.release()
+    }
+    let finished = try ended(run)
+    XCTAssertEqual(finished.status, .failed)
+    XCTAssertEqual(
+      models.calls.get().count, HarnessFallbackResolver.maxInvalidatedModelProbeRetries + 1)
+    XCTAssertEqual(
+      finished.steps["a"]?.reason,
+      "could not read the models of agy to check \"gemini-x\": \(HarnessMessages.modelProbeCancelled)"
+    )
+  }
 }

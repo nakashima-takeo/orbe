@@ -148,6 +148,28 @@ struct HarnessQuotaPool: Equatable, Sendable, Identifiable {
       weeklyOverageIncluded: meter == .weeklyOverageIncluded ? window : weeklyOverageIncluded,
       isInferredID: isInferredID)
   }
+
+  func identified(by pool: Self) -> Self {
+    Self(
+      id: pool.id, label: pool.label ?? label, fiveHour: fiveHour, weekly: standardWeekly,
+      weeklyOverageIncluded: weeklyOverageIncluded, isInferredID: pool.isInferredID)
+  }
+
+  var agyWindows: [Meter: HarnessQuotaWindow] {
+    [.fiveHour: fiveHour, .weekly: weekly].compactMapValues { $0 }
+  }
+}
+
+extension [HarnessQuotaPool] {
+  func matching(_ pool: HarnessQuotaPool) -> Int? {
+    if let exact = firstIndex(where: { $0.id == pool.id }) { return exact }
+    guard let family = pool.agyFamily else { return nil }
+    let matches = indices.filter { self[$0].agyFamily == family }
+    guard matches.count == 1, let index = matches.first,
+      pool.isInferredID || self[index].isInferredID
+    else { return nil }
+    return index
+  }
 }
 
 enum HarnessOverageAvailability: Equatable, Sendable {
@@ -352,44 +374,4 @@ struct HarnessCLIQuota: Equatable, Sendable, Identifiable {
     let leaf = model.split(separator: "/").last.map(String.init) ?? model
     return ["o1", "o3", "o4"].contains { leaf.hasPrefix($0) }
   }
-}
-
-struct HarnessAgyManualRetry: Equatable, Sendable {
-  struct Limit: Equatable, Sendable {
-    let poolId: String
-    let serials: [HarnessQuotaPool.Meter: UInt64]
-  }
-
-  let adapter: HarnessAdapterCommand
-  let model: String?
-  let limit: Limit
-
-  func matches(_ completed: String?) -> Bool {
-    if model == completed { return true }
-    guard let family = HarnessCLIQuota.agyFamily(for: completed) else { return false }
-    return family
-      == (HarnessCLIQuota.agyFamily(for: model) ?? HarnessQuotaPool.agyFamily(id: limit.poolId))
-  }
-}
-
-enum HarnessUsageSignal: Equatable, Sendable {
-  case agyRetrySucceeded(HarnessAgyManualRetry)
-  case quotaStatusUpdated(
-    kind: HarnessAgentKind, status: HarnessACPQuotaStatus,
-    agyAdapterCommand: HarnessAdapterCommand? = nil)
-  case claudeRateLimitReceived(HarnessACPClaudeRateLimit)
-  case quotaCapableSessionConnected(kind: HarnessAgentKind)
-  case turnCompleted(kind: HarnessAgentKind, isRoot: Bool)
-  case quotaExceeded(
-    kind: HarnessAgentKind,
-    model: String?,
-    sessionModelHints: HarnessQuotaModelHints?,
-    detail: HarnessTurnQuotaExceeded, agyAdapterCommand: HarnessAdapterCommand? = nil)
-}
-
-enum HarnessUsageFetchOutcome: Equatable, Sendable {
-  case loaded(pools: [HarnessQuotaPool], overage: HarnessOverageQuota?)
-  case unavailable
-  case notQueried
-  case failed
 }

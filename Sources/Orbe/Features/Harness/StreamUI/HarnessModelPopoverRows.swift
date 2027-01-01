@@ -249,9 +249,7 @@ private struct Builder {
         isCurrent: isCurrent,
         action: isCurrent
           ? .confirmCurrent : .select(.init(kind: kind, model: .explicit(option.value))),
-        isCandidate: true,
-        displayName: kind == .claude && option.value == "default" && !entry.isCurrentRoot
-          ? option.displayName : nil)
+        isCandidate: true)
       lines.append(layout.line(spec, enabled: enabled))
     }
     return lines

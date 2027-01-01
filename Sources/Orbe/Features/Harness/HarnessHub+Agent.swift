@@ -18,28 +18,42 @@ extension HarnessHub {
     }
     let originTurn = session.turn
     var outcome: HarnessModelProbeResult?
+    var invalidatedRetries = 0
     while true {
       let decision = try hub.runTool(name: "Agent", session: session) {
-        try hub.executeAgent(input, session: session, probe: outcome)
+        let decision = try hub.executeAgent(input, session: session, probe: outcome)
+        if case .needsModelProbe(let kind, _) = decision,
+          outcome != nil && outcome != .invalidated
+        {
+          throw Self.reject(
+            HarnessMessages.agentExplicitModelOptionsUnavailableError(
+              kind: kind, requested: input.model ?? "", reason: outcome?.failureReason))
+        }
+        return decision
       }
       switch decision {
       case .accepted(let result):
         return result
       case .needsModelProbe(let kind, let condition):
-        guard outcome == nil || outcome == .invalidated else {
-          throw Self.reject(
-            HarnessMessages.agentExplicitModelOptionsUnavailableError(
-              kind: kind, requested: input.model ?? "", reason: outcome?.failureReason))
-        }
         let response = await hub.probeAgentModelOptions(
           kind, condition: condition, session: session)
         guard !hub.closing else { throw HarnessHubError.hubClosed }
         guard !Task.isCancelled, session.isActiveConnection(token: token), let originTurn,
           session.turn === originTurn
         else { throw CancellationError() }
-        outcome =
-          response.map { $0.launchResult(for: hub.probeSourceProvider?($0.source.kind)) }
-          ?? .failed(HarnessMessages.listModelsUnavailableError)
+        if let response, let current = hub.probeSourceProvider?(response.source.kind) {
+          let next = response.launchResult(for: current)
+          if next == .invalidated {
+            invalidatedRetries += 1
+            outcome =
+              invalidatedRetries > HarnessFallbackResolver.maxInvalidatedModelProbeRetries
+              ? .failed(HarnessMessages.modelProbeCancelled) : .invalidated
+          } else {
+            outcome = next
+          }
+        } else {
+          outcome = .failed(HarnessMessages.listModelsUnavailableError)
+        }
       }
     }
   }
@@ -134,9 +148,7 @@ extension HarnessHub {
       globalChain: launch?.config.globalFallbackPriority ?? [],
       callerKind: parent.kind, callerModel: parent.currentModel,
       lastManualModel: input.cli.flatMap { launch?.config.lastManualModel(for: $0) },
-      policy: launch?.policy,
-      verifiedClaudeChoice: verifiedModelChoice(
-        for: .claude, validFor: probeSourceProvider?(.claude)))
+      policy: launch?.policy)
     let resolution = HarnessFallbackResolver.resolveAgentLaunch(
       request,
       modelOptions: { agentModelOptions(for: $0, caller: parent) },
@@ -172,7 +184,8 @@ extension HarnessHub {
   ) -> HarnessModelCatalogResolvedOptions {
     if let provider = agentModelOptionsProvider { return provider(kind, caller) }
     return HarnessModelCatalog.resolveAgentOptions(
-      for: kind, caller: caller, hub: self, hubRegistry: nil)
+      for: kind, caller: caller, hub: self, hubRegistry: nil,
+      source: probeSourceProvider?(kind)?.inDirectory(cwd))
   }
 
   private func startChildAgent(

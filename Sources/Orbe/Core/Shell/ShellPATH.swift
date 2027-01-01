@@ -133,7 +133,11 @@ final class ShellPATH: ShellPATHProviding {
   }
 
   static func executable(named name: String, in path: String) -> String? {
-    for segment in path.split(separator: ":") where segment.hasPrefix("/") {
+    executable(named: name, inDirectories: path.split(separator: ":").map(String.init))
+  }
+
+  static func executable(named name: String, inDirectories directories: [String]) -> String? {
+    for segment in directories where segment.hasPrefix("/") {
       let candidate = segment.hasSuffix("/") ? "\(segment)\(name)" : "\(segment)/\(name)"
       var isDirectory: ObjCBool = false
       if FileManager.default.fileExists(atPath: candidate, isDirectory: &isDirectory),

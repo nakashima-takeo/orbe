@@ -43,10 +43,15 @@ extension HarnessHubRegistry {
     var byHub: [ObjectIdentifier: HarnessQuotaModelHints] = [:]
     var byConnection: [ObjectIdentifier: [String: HarnessQuotaModelHints]] = [:]
     var byCommand: [String?: HarnessQuotaModelHints] = [:]
+    let claudeGeneration = adapterConfiguration?.globalGeneration(for: .claude) ?? 0
     for cached in modelCaches[.claude] ?? [] {
       switch cached.source {
       case .conversation(let source), .probe(let source, _):
-        byCommand[source.customAdapterCommand] = launchModelHints(for: source)
+        let normalized = HarnessProbeSource(
+          kind: .claude, workspaceId: nil, customAdapterCommand: source.customAdapterCommand,
+          globalGeneration: claudeGeneration, workspaceGeneration: 0)
+        let hints = launchModelHints(for: normalized)
+        if hints != .empty { byCommand[source.customAdapterCommand] = hints }
       case .stored: break
       }
     }

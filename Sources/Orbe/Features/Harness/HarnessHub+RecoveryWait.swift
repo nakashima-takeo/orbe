@@ -24,7 +24,8 @@ extension HarnessHub {
   func stopUndeliveredExhausted(
     _ session: HarnessSession,
     detail: HarnessFallbackExhaustedDetail,
-    childFailureReason: String = HarnessMessages.fallbackExhaustedStopReason
+    childFailureReason: String = HarnessMessages.fallbackExhaustedStopReason,
+    phase: FallbackPhase = .launch
   ) {
     guard !session.isRoot else {
       var recovered: [HarnessDelivery] = []
@@ -33,7 +34,7 @@ extension HarnessHub {
         recovered = session.takeHumanInputsDemotingOthers()
         setUnreadCompletion(true)
       }
-      recordStoppedRetry(detail)
+      recordStoppedRetry(phase: phase)
       showRootExhaustedStopBanner(detail)
       if !recovered.isEmpty { notify(.recoveredInput(recovered)) }
       notify(.sessionsChanged)
@@ -50,7 +51,8 @@ extension HarnessHub {
     plan: HarnessSessionFallbackPlan
   ) {
     lastRecoveryWaitGeneration &+= 1
-    let baseline = Self.recoveryBaseline(plan)
+    let unconfirmed = activeUnidentifiedLimitReasons(in: budget, for: session)
+    let baseline = Self.recoveryBaseline(plan, unconfirmedLimits: unconfirmed)
     let nextProbeAt = recoveryServices.timing.nextProbeDate(
       recoveryDates: Self.recoveryDates(detail), backoffStep: 0, isInitial: true, now: now())
     session.recoveryWait = HarnessSessionRecoveryWait(
@@ -59,6 +61,7 @@ extension HarnessHub {
       detail: detail, nextProbeAt: nextProbeAt,
       needsWaitingEntry: session.needsWaitingEntry,
       baselineUsable: baseline.usable, excludedUntilTimer: baseline.launchable)
+    commitWaitingRecoveryEntryIfNeeded(session)
     scheduleRecoveryTimer(session)
     setUnreadCompletion(false)
     notify(.sessionsChanged)
@@ -93,7 +96,8 @@ extension HarnessHub {
   }
 
   static func recoveryBaseline(
-    _ plan: HarnessSessionFallbackPlan
+    _ plan: HarnessSessionFallbackPlan,
+    unconfirmedLimits: [HarnessFallbackCandidateKey: HarnessFallbackExhaustedCandidateReason] = [:]
   ) -> (usable: [HarnessFallbackCandidateKey: Bool], launchable: Set<HarnessFallbackCandidateKey>) {
     let chain = plan.selectableChain
     let evaluations = HarnessFallbackEvaluator.resolve(chain: chain, policy: plan.policy)
@@ -101,8 +105,9 @@ extension HarnessHub {
     var usable: [HarnessFallbackCandidateKey: Bool] = [:]
     var launchable = Set<HarnessFallbackCandidateKey>()
     for (candidate, evaluation) in zip(chain, evaluations) {
-      usable[candidate.key] = evaluation.isLaunchable
-      if evaluation.isLaunchable { launchable.insert(candidate.key) }
+      let isLaunchable = evaluation.isLaunchable && unconfirmedLimits[candidate.key] == nil
+      usable[candidate.key] = isLaunchable
+      if isLaunchable { launchable.insert(candidate.key) }
     }
     return (usable, launchable)
   }
@@ -111,6 +116,14 @@ extension HarnessHub {
     detail.candidates.filter(\.reason.isRecoverableQuota).map {
       $0.reason.resetAtMs.map(Date.init(millisSince1970:))
     }
+  }
+
+  func commitWaitingRecoveryEntryIfNeeded(_ session: HarnessSession) {
+    guard var wait = session.recoveryWait, wait.needsWaitingEntry else { return }
+    wait.needsWaitingEntry = false
+    session.recoveryWait = wait
+    session.appendCommitted(
+      .fallbackExhausted(.init(mode: .waitingRecovery, detail: wait.detail)))
   }
 
   func scheduleRecoveryTimer(_ session: HarnessSession) {
@@ -127,13 +140,7 @@ extension HarnessHub {
       session.recoveryWait = current
       session.reconcile()
     }
-    let needsWaitingEntry = wait.needsWaitingEntry
-    wait.needsWaitingEntry = false
     session.recoveryWait = wait
-    if needsWaitingEntry {
-      session.appendCommitted(
-        .fallbackExhausted(.init(mode: .waitingRecovery, detail: wait.detail)))
-    }
   }
 
   @discardableResult
@@ -191,7 +198,7 @@ extension HarnessHub {
     if wait.inProgressTurn != nil {
       abandonSuspendedTurn(of: root)
     } else {
-      root.markInputForRecovery(nil)
+      root.markInputForRecovery(allowsRecoveredLaunch: false, needsWaitingEntry: false)
     }
   }
 

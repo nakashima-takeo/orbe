@@ -247,4 +247,154 @@ extension HarnessUsageStoreTests {
       XCTAssertEqual(provider.callCount, 2)
     }
   }
+
+  func testVerifiedRecoveryChecksAllActivePoolsInsteadOfDefaultingToGemini() throws {
+    let provider = StubHarnessUsageProvider()
+    let store = makeStore(provider)
+    wallClock = baseDate
+
+    provider.outcomes.set([
+      .agy: .loaded(
+        pools: [pool("gemini", used: 0.1), pool("3p", used: 1)], overage: nil)
+    ])
+    finish(store.refresh(kinds: [.agy]))
+    XCTAssertEqual(store.verifiedRecovery(for: Self.agyAdapter, model: "unknown-model"), 0)
+
+    provider.outcomes.set([.agy: .loaded(pools: [pool("3p", used: 0.2)], overage: nil)])
+    finish(store.refresh(kinds: [.agy]))
+    XCTAssertGreaterThan(store.verifiedRecovery(for: Self.agyAdapter, model: "unknown-model"), 0)
+
+    provider.outcomes.set([
+      .agy: .loaded(pools: [pool("gemini", used: 1, resetsAt: baseDate - 1)], overage: nil)
+    ])
+    finish(store.refresh(kinds: [.agy]))
+    XCTAssertGreaterThan(store.verifiedRecovery(for: Self.agyAdapter, model: "unknown-model"), 0)
+  }
+
+  func testManualRetryMatchesUnknownCompletedModelOnlyWhenLaunchedWithoutModel() {
+    let limit = HarnessAgyManualRetry.Limit(poolId: "gemini", serials: [.fiveHour: 1])
+    let unspecified = HarnessAgyManualRetry(adapter: Self.agyAdapter, model: nil, limit: limit)
+    XCTAssertTrue(unspecified.matches("fake-small"))
+    XCTAssertFalse(unspecified.matches("claude-sonnet-4"))
+
+    let thirdPartyLimit = HarnessAgyManualRetry.Limit(poolId: "3p", serials: [.fiveHour: 1])
+    let unspecified3p = HarnessAgyManualRetry(
+      adapter: Self.agyAdapter, model: nil, limit: thirdPartyLimit)
+    XCTAssertFalse(unspecified3p.matches("fake-small"))
+
+    let explicit = HarnessAgyManualRetry(
+      adapter: Self.agyAdapter, model: "gemini-pro", limit: limit)
+    XCTAssertFalse(explicit.matches("fake-small"))
+    XCTAssertTrue(explicit.matches("gemini-flash"))
+  }
+
+  func testUnsupportedAgyACPStatusAssignsUniqueManualRetrySerialsAndClearsPromotedPool() throws {
+    let unsupported = HarnessAdapterCommand(
+      executable: "/bin/sh", arguments: ["-c", "--", "agy --mode acp \"$@\"", "_"],
+      customAdapterCommand: "agy --mode acp",
+      agyLaunch: .init(executable: nil, probePrefix: nil))
+    let store = makeStore(StubHarnessUsageProvider())
+    let raw =
+      #"{"pools":["#
+      + #"{"poolId":"gemini","state":"exhausted","meters":["#
+      + #"{"meterId":"primary","usedPercent":100,"window":"PT5H"},"#
+      + #"{"meterId":"secondary","usedPercent":100,"window":"P7D"}]},"#
+      + #"{"poolId":"3p","state":"available","meters":["#
+      + #"{"meterId":"primary","usedPercent":30,"window":"PT5H"},"#
+      + #"{"meterId":"secondary","usedPercent":100,"window":"P7D"}]}]}"#
+    let status = try XCTUnwrap(
+      HarnessACPDecode.quotaStatus(try XCTUnwrap(HarnessJSONValue.parse(line: Data(raw.utf8)))))
+    store.handleSignal(
+      .quotaStatusUpdated(kind: .agy, status: status, agyAdapterCommand: unsupported))
+    let quota = try XCTUnwrap(store.agyQuota(for: unsupported))
+    let gemini = try XCTUnwrap(quota.pools.first { $0.id == "gemini" })
+    let thirdParty = try XCTUnwrap(quota.pools.first { $0.id == "3p" })
+    let s1 = try XCTUnwrap(gemini.fiveHour?.manualRetrySerial)
+    let s2 = try XCTUnwrap(gemini.weekly?.manualRetrySerial)
+    let s3 = try XCTUnwrap(thirdParty.weekly?.manualRetrySerial)
+    XCTAssertNil(thirdParty.fiveHour?.manualRetrySerial)
+    XCTAssertEqual(Set([s1, s2, s3]).count, 3)
+
+    let promotedStore = makeStore(StubHarnessUsageProvider())
+    promotedStore.handleSignal(
+      .quotaExceeded(
+        kind: .agy, model: "gemini-pro", sessionModelHints: nil,
+        detail: exceeded(meterId: "primary"), agyAdapterCommand: unsupported))
+    let inferred = try XCTUnwrap(promotedStore.agyQuota(for: unsupported)?.pools.first)
+    XCTAssertEqual(inferred.id, "gemini")
+    let serial = try XCTUnwrap(inferred.fiveHour?.manualRetrySerial)
+    let retry = HarnessAgyManualRetry(
+      adapter: unsupported, model: "gemini-pro",
+      limit: .init(poolId: inferred.id, serials: [.fiveHour: serial]))
+
+    let promotionRaw =
+      #"{"pools":[{"poolId":"gemini-pro","state":"available","meters":["#
+      + #"{"meterId":"secondary","usedPercent":20,"window":"P7D"}]}]}"#
+    let promotion = try XCTUnwrap(
+      HarnessACPDecode.quotaStatus(
+        try XCTUnwrap(HarnessJSONValue.parse(line: Data(promotionRaw.utf8)))))
+    promotedStore.handleSignal(
+      .quotaStatusUpdated(kind: .agy, status: promotion, agyAdapterCommand: unsupported))
+    XCTAssertEqual(promotedStore.agyQuota(for: unsupported)?.pools.map(\.id), ["gemini-pro"])
+
+    promotedStore.handleSignal(.agyRetrySucceeded(retry))
+    let after = try XCTUnwrap(promotedStore.agyQuota(for: unsupported))
+    XCTAssertEqual(after.pools.map(\.id), ["gemini-pro"])
+    XCTAssertNil(after.pools.first?.fiveHour)
+    XCTAssertEqual(after.pools.first?.weekly?.usedPercent, 20)
+  }
+
+  func testAgyRuntimeExceededDiscardsNonFutureResetAndApplicablePoolsHonorsPartialBoundary() throws
+  {
+    let store = makeStore(StubHarnessUsageProvider())
+    wallClock = baseDate
+    for reset in [baseDate - 1, baseDate] {
+      store.handleSignal(
+        .quotaExceeded(
+          kind: .agy, model: "gemini-pro", sessionModelHints: nil,
+          detail: exceeded(poolId: "gemini", resetsAt: reset), agyAdapterCommand: Self.agyAdapter))
+      XCTAssertNil(store.agyQuota(for: Self.agyAdapter)?.pools.first?.fiveHour?.resetsAt)
+    }
+
+    let unknown = pool("custom", used: 1)
+    let full = HarnessCLIQuota(
+      kind: .agy, state: .loaded, pools: [unknown], updatedAt: baseDate, isRefreshing: false,
+      isPartial: false)
+    let partial = HarnessCLIQuota(
+      kind: .agy, state: .loaded, pools: [unknown], updatedAt: baseDate, isRefreshing: false,
+      isPartial: true)
+    XCTAssertEqual(full.applicablePools(forModel: "gemini-pro", hints: .empty), [unknown])
+    XCTAssertTrue(partial.applicablePools(forModel: "gemini-pro", hints: .empty).isEmpty)
+  }
+
+  func testRepeatedUnsupportedAgyACPStatusPreservesExistingManualRetrySerial() throws {
+    let unsupported = HarnessAdapterCommand(
+      executable: "/bin/sh", arguments: ["-c", "--", "agy --mode acp \"$@\"", "_"],
+      customAdapterCommand: "agy --mode acp",
+      agyLaunch: .init(executable: nil, probePrefix: nil))
+    let store = makeStore(StubHarnessUsageProvider())
+    let raw =
+      #"{"pools":[{"poolId":"gemini","state":"exhausted","meters":["#
+      + #"{"meterId":"primary","usedPercent":100,"window":"PT5H"}]}]}"#
+    let status = try XCTUnwrap(
+      HarnessACPDecode.quotaStatus(try XCTUnwrap(HarnessJSONValue.parse(line: Data(raw.utf8)))))
+    store.handleSignal(
+      .quotaStatusUpdated(kind: .agy, status: status, agyAdapterCommand: unsupported))
+    let initialSerial = try XCTUnwrap(
+      store.agyQuota(for: unsupported)?.pools.first?.fiveHour?.manualRetrySerial)
+
+    store.handleSignal(
+      .quotaStatusUpdated(kind: .agy, status: status, agyAdapterCommand: unsupported))
+    let afterStatus = try XCTUnwrap(
+      store.agyQuota(for: unsupported)?.pools.first?.fiveHour?.manualRetrySerial)
+    XCTAssertEqual(afterStatus, initialSerial)
+
+    store.handleSignal(
+      .quotaExceeded(
+        kind: .agy, model: "gemini-pro", sessionModelHints: nil,
+        detail: exceeded(poolId: "gemini", meterId: "primary"), agyAdapterCommand: unsupported))
+    let afterRuntime = try XCTUnwrap(
+      store.agyQuota(for: unsupported)?.pools.first?.fiveHour?.manualRetrySerial)
+    XCTAssertGreaterThan(afterRuntime, initialSerial)
+  }
 }

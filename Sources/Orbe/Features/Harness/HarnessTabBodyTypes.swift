@@ -86,10 +86,6 @@ struct HarnessDraftConfig: Equatable, Sendable {
     effort = choice
   }
 
-  mutating func discardEffort() {
-    effort = nil
-  }
-
   mutating func fixSelection() {
     selectionIsFixed = kind != nil
   }

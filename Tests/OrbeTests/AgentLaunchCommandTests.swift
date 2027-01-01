@@ -197,4 +197,26 @@ final class AgentLaunchCommandTests: OrbeTestCase {
       XCTAssertEqual(inspection.warnings, [.compoundCommand], closed)
     }
   }
+
+  func testSpecialParametersConsumeSecondScalarWithoutInvertingQuoteBoundaries() {
+    for valid in ["FOO=$$'ok' claude", "claude $${foo", "claude $?'ok'", "claude $0'ok'"] {
+      let inspection = AgentLaunchCommand.inspect(valid, agent: "claude")
+      XCTAssertNil(inspection.error, valid)
+      XCTAssertEqual(inspection.warnings, [], valid)
+      XCTAssertEqual(AgentLaunchCommand.validateForSave(valid), .success(valid), valid)
+    }
+
+    let compound = AgentLaunchCommand.inspect("claude $$'a\\' && echo hi", agent: "claude")
+    XCTAssertNil(compound.error)
+    XCTAssertEqual(compound.warnings, [.compoundCommand])
+    XCTAssertEqual(
+      AgentLaunchCommand.parseSimpleCommand("claude $$'a\\' && echo hi"), .success(nil))
+
+    XCTAssertEqual(
+      AgentLaunchCommand.normalizeAndCheckSyntax("claude $$'a\\' # comment"),
+      .failure(.comment))
+    XCTAssertEqual(
+      AgentLaunchCommand.normalizeAndCheckSyntax("claude $$'a\\' && evil'"),
+      .failure(.unclosedSingleQuote))
+  }
 }

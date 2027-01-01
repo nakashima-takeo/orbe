@@ -226,4 +226,138 @@ extension HarnessAutoFallbackEngineTests {
       XCTAssertEqual(summary?.isExhausted, updated || end == "claude-sonnet-4")
     }
   }
+
+  func testJobOwnerCannotTriggerManualRetryAfterUnprobeableAgyStop() throws {
+    let log = HarnessPromptLog()
+    let command =
+      "'\(HarnessTestSupport.fakeACPPath)' --cli-style agy "
+      + log.launchArguments.map(ShellWord.quoted).joined(separator: " ")
+    let runtime = try runtimeForLimit(command)
+    defer {
+      Support.shutdownAll(runtime.hubRegistry)
+      runtime.finalizeForTermination()
+    }
+    let settings = runtime.effectiveSettingsForWorkspace(UUID())
+    let hub = try Support.awaitMain {
+      try await runtime.hubRegistry.openNew(
+        Support.makeOptions(
+          kind: .agy, model: "fake-small", origin: .job,
+          launcher: runtime.makeAdapterLauncher { settings }, owner: .job))
+    }
+    var recovered: [String] = []
+    let observer = hub.addObserver { event in
+      if case .recoveredInput(let items) = event { recovered += items.map(\.text) }
+    }
+    defer { hub.removeObserver(observer) }
+    let failure = #"!prompt-error -32003 {"poolId":"gemini"}"#
+    hub.submitHuman(failure)
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+
+    hub.submitHuman("!say 再送")
+    pumpMain(until: { recovered.count == 1 || log.texts.count == 2 }, "ジョブ所有者の入力処理")
+    XCTAssertEqual(recovered, ["!say 再送"])
+    XCTAssertEqual(log.texts, [failure])
+  }
+
+  func testStoppedAgyOutsidePriorityChainAndWithEmptyChainAllowsManualRetry() throws {
+    for chain in [[Support.fake(.codex)], []] {
+      let log = HarnessPromptLog(name: "outside-\(chain.count)")
+      let command =
+        "'\(HarnessTestSupport.fakeACPPath)' --cli-style agy --add-model gemini-pro "
+        + log.launchArguments.map(ShellWord.quoted).joined(separator: " ")
+      let runtime = try runtimeForLimit(command)
+      defer {
+        Support.shutdownAll(runtime.hubRegistry)
+        runtime.finalizeForTermination()
+      }
+      try runtime.configStore.setGlobalFallbackPriority(chain)
+      if !chain.isEmpty {
+        try runtime.configStore.setPoolReserved(true, kind: .codex, poolId: "codex")
+      }
+      let workspace = UUID()
+      let settings = runtime.effectiveSettingsForWorkspace(workspace)
+      let hub = try Support.awaitMain {
+        try await runtime.hubRegistry.openNew(
+          Support.makeOptions(
+            workspaceId: workspace, kind: .agy, model: "gemini-pro",
+            launcher: runtime.makeAdapterLauncher { settings }))
+      }
+      let failure = #"!prompt-error -32003 {"poolId":"gemini"}"#
+      hub.submitHuman(failure)
+      Support.waitForOutcomes(in: hub, atLeast: 1)
+      hub.submitHuman("!say 手動再試行")
+      Support.waitForOutcomes(in: hub, atLeast: 2)
+      XCTAssertEqual(log.texts, [failure, "!say 手動再試行"])
+      let adapter = try runtime.adapterResolver.resolveCommand(for: .agy, settings: settings)
+        .inDirectory(hub.cwd)
+      let summary = runtime.usageStore.agyQuota(for: adapter)?.exhaustionSummary(
+        forModel: "gemini-pro", hints: .empty)
+      XCTAssertEqual(summary?.isExhausted ?? false, false)
+    }
+  }
+
+  func testCoexistingDatedAndUndatedAgyLimitsWaitThenStopAndPreserveSeparatePeriod() throws {
+    let gate = TestScratch.caseDir.appendingPathComponent("coexist-\(UUID().uuidString)")
+    let log = HarnessPromptLog()
+    let command =
+      "'\(HarnessTestSupport.fakeACPPath)' --cli-style agy --add-model gemini-pro "
+      + log.launchArguments.map(ShellWord.quoted).joined(separator: " ")
+    let runtime = try runtimeForLimit(command)
+    defer {
+      try? Data().write(to: gate)
+      Support.shutdownAll(runtime.hubRegistry)
+      runtime.finalizeForTermination()
+    }
+    let chain = [Support.fake(.agy, "gemini-pro")]
+    try runtime.configStore.setGlobalFallbackPriority(chain)
+    let world = HarnessFallbackWorld(chain: chain)
+    runtime.usageStore.now = { world.now }
+    let workspace = UUID()
+    let settings = runtime.effectiveSettingsForWorkspace(workspace)
+    let hub = try Support.awaitMain {
+      try await runtime.hubRegistry.openNew(
+        Support.makeOptions(
+          workspaceId: workspace, kind: .agy, model: "gemini-pro",
+          launcher: runtime.makeAdapterLauncher { settings }))
+    }
+    world.installTimer(on: hub)
+    let adapter = try runtime.adapterResolver.resolveCommand(for: .agy, settings: settings)
+      .inDirectory(hub.cwd)
+    runtime.usageStore.handleSignal(
+      .quotaExceeded(
+        kind: .agy, model: "gemini-pro", sessionModelHints: nil,
+        detail: .init(
+          poolId: "gemini", meterId: "secondary", resetsAt: world.now + 60, rateLimit: nil,
+          source: .acpError),
+        agyAdapterCommand: adapter))
+    hub.submitHuman(#"!prompt-error -32003 {"poolId":"gemini","meterId":"primary"}"#)
+    pumpMain(until: { world.pendingTimers.count == 1 }, "期限あり上限の回復待ち")
+    XCTAssertTrue(Probe.isWaitingRecovery(hub))
+    XCTAssertEqual(world.pendingTimers.first?.fireAt, world.now + 65)
+
+    world.now += 65
+    world.fireLatestTimer()
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+    guard case .failed(_, _, let detail?) = Probe.outcomes(hub).last else {
+      return XCTFail("期限経過後は手動再試行必須で停止するべき")
+    }
+    XCTAssertEqual(detail.candidates.map(\.reason), [.manualRetryRequired])
+    XCTAssertTrue(world.pendingTimers.isEmpty)
+
+    hub.submitHuman("!await-file \(gate.path)\n!say 手動再試行")
+    pumpMain(until: { log.texts.count == 2 }, "手動再試行の配信")
+    runtime.usageStore.handleSignal(
+      .quotaExceeded(
+        kind: .agy, model: "gemini-pro", sessionModelHints: nil,
+        detail: .init(
+          poolId: "gemini", meterId: "secondary", resetsAt: world.now + 300, rateLimit: nil,
+          source: .acpError),
+        agyAdapterCommand: adapter))
+    try Data().write(to: gate)
+    Support.waitForOutcomes(in: hub, atLeast: 2)
+    let pool = try XCTUnwrap(runtime.usageStore.agyQuota(for: adapter)?.pools.first)
+    XCTAssertNil(pool.fiveHour)
+    XCTAssertEqual(pool.weekly?.isExhausted, true)
+    XCTAssertEqual(pool.weekly?.resetsAt, world.now + 300)
+  }
 }

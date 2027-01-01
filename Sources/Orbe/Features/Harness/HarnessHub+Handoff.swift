@@ -69,11 +69,14 @@ extension HarnessHub {
         quotaVerifier: nil))
     switch outcome {
     case .switched(let kind, let model):
+      pendingAgyRetry = nil
+      reevaluateRootExhaustedStopState()
       if origin == .manual {
         switch selection {
         case .explicit: onManualModelSelection?(kind, model)
         case .cliDefault: onManualModelSelection?(kind, nil)
         }
+        recordExplicitAgyRetry()
       }
       return .switched(kind: kind, model: model)
     case .notSelected, .aborted:

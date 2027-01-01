@@ -70,6 +70,7 @@ extension HarnessUsageStore {
         return result
       }
       if response.outcome == .notQueried {
+        agyUsageByTarget[target, default: AgyUsage()].schedule.recordNotQueried(at: monotonicNow())
         if isManual { onPolicyChange?(key, true) }
         return result
       }
@@ -84,6 +85,15 @@ extension HarnessUsageStore {
     return result
   }
 
+  private func matchesFrontAgyTarget(
+    command: String?, adapter: HarnessAdapterCommand?
+  ) -> Bool {
+    let frontCommand = customAdapterCommandProvider(.agy)
+    guard command == frontCommand else { return false }
+    return AgyTarget(command: command, adapter: adapter)
+      == AgyTarget(command: frontCommand, adapter: agyAdapterCommandProvider(frontCommand))
+  }
+
   private func confirm(
     _ incoming: HarnessCLIQuota, for key: RefreshKey, adapter: HarnessAdapterCommand?,
     serial: UInt64, isManual: Bool, update: AgyUpdate = .query
@@ -91,16 +101,29 @@ extension HarnessUsageStore {
     var result = incoming
     let uptime = monotonicNow()
     let updated = incoming.state == .loaded
-    var notify = false
     if key.kind == .agy {
       let target = AgyTarget(command: key.agyCommand, adapter: adapter)
       var usage = agyUsageByTarget[target] ?? AgyUsage()
       let previous = usage.confirmed
       result = usage.apply(incoming, update: update, serial: serial, uptime: uptime)
       agyUsageByTarget[target] = usage
-      notify =
-        isManual || previous?.state != result.state || previous?.pools != result.pools
+      let targetChanged =
+        previous?.state != result.state || previous?.pools != result.pools
         || previous?.overage != result.overage || previous?.isPartial != result.isPartial
+      if matchesFrontAgyTarget(command: key.agyCommand, adapter: adapter) {
+        let current = quota(for: .agy)
+        store(
+          current, state: result.state, pools: result.pools, updatedAt: result.updatedAt,
+          overage: result.overage, isManual: isManual, isPartial: result.isPartial)
+        let slotChanged =
+          result.state != current.state || result.pools != current.pools
+          || result.overage != current.overage
+        if targetChanged && !slotChanged { notifyChangeObservers(.agy) }
+      } else if targetChanged {
+        notifyChangeObservers(.agy)
+      }
+      if isManual || targetChanged { onPolicyChange?(key, isManual) }
+      return
     }
     if case .query = update {
       schedules[key.kind, default: Schedule()].recordConfirmed(updated: updated, at: uptime)
@@ -108,7 +131,6 @@ extension HarnessUsageStore {
     store(
       quota(for: key.kind), state: result.state, pools: result.pools, updatedAt: result.updatedAt,
       overage: result.overage, isManual: isManual, isPartial: result.isPartial)
-    if notify { onPolicyChange?(key, isManual) }
   }
 
   func confirmedQuota(
@@ -148,12 +170,12 @@ extension HarnessUsageStore {
     _ status: HarnessACPQuotaStatus, for kind: HarnessAgentKind,
     adapter: HarnessAdapterCommand? = nil, isManual: Bool = false
   ) {
-    let serial = issueSerial()
     let manual =
       kind == .agy && adapter.map { HarnessAgyUsageCommand(adapterCommand: $0) == nil } == true
     let result = HarnessQuotaNormalizationResult(
       acpStatus: status, kind: kind,
-      manualRetrySerial: manual ? serial : nil)
+      nextManualRetrySerial: manual ? { self.issueSerial() } : nil)
+    let serial = issueSerial()
     let current = quota(for: kind)
     if kind == .agy, let adapter {
       let key = RefreshKey(
@@ -175,8 +197,10 @@ extension HarnessUsageStore {
         current, state: .unavailable, pools: [], updatedAt: nil, overage: result.overage,
         isManual: isManual)
     }
-    schedules[kind, default: Schedule()].recordConfirmed(
-      updated: result.hasQuota, at: monotonicNow())
+    if kind != .agy {
+      schedules[kind, default: Schedule()].recordConfirmed(
+        updated: result.hasQuota, at: monotonicNow())
+    }
   }
 
   func applyClaudeRateLimitPatch(_ rateLimit: HarnessACPClaudeRateLimit) {
@@ -241,8 +265,10 @@ extension HarnessUsageStore {
     let target = AgyTarget.resolved(adapter.target)
     guard let quota = agyUsageByTarget[target]?.confirmed
     else { return }
+    let retryFamily = HarnessQuotaPool.agyFamily(id: retry.limit.poolId)
     let pools = quota.pools.compactMap { pool -> HarnessQuotaPool? in
-      guard pool.id == retry.limit.poolId else { return pool }
+      guard pool.id == retry.limit.poolId || (retryFamily != nil && pool.agyFamily == retryFamily)
+      else { return pool }
       let cleared = pool.clearingManualLimit(retry.limit.serials)
       return cleared.hasAnyWindow ? cleared : nil
     }
@@ -260,18 +286,28 @@ extension HarnessUsageStore {
   ) {
     let kind = key.kind
     let uptime = monotonicNow()
-    schedules[kind, default: Schedule()].failed = uptime
     if kind == .agy {
       let target = AgyTarget(command: key.agyCommand, adapter: agyAdapterCommand)
       agyUsageByTarget[target, default: AgyUsage()].schedule.failed = uptime
+      if matchesFrontAgyTarget(command: key.agyCommand, adapter: agyAdapterCommand) {
+        let current = quota(for: .agy)
+        if current.state != .loaded {
+          store(
+            current, state: .unavailable, pools: [], updatedAt: nil, overage: current.overage,
+            isManual: isManual)
+        }
+      }
+      if isManual { onPolicyChange?(key, true) }
+      return
     }
+    schedules[kind, default: Schedule()].failed = uptime
     let current = quota(for: kind)
     if current.state != .loaded {
       store(
         current, state: .unavailable, pools: [], updatedAt: nil, overage: current.overage,
         isManual: isManual)
     }
-    if isManual, kind == .agy || current.state == .loaded { onPolicyChange?(key, true) }
+    if isManual, current.state == .loaded { onPolicyChange?(key, true) }
   }
 }
 
@@ -284,11 +320,13 @@ extension HarnessUsageStore {
   @MainActor
   final class RunningRefresh {
     var operation: RefreshOperation
+    var isConnected: Bool
     var isManual = false
     var requestingWorkspaces: Set<UUID> = []
 
-    init(operation: RefreshOperation) {
+    init(operation: RefreshOperation, isConnected: Bool = false) {
       self.operation = operation
+      self.isConnected = isConnected
     }
 
     var hasRequesters: Bool { isManual || !requestingWorkspaces.isEmpty }

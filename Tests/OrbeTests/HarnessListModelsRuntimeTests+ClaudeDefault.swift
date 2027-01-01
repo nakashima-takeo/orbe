@@ -39,10 +39,44 @@ extension HarnessTestSupport {
         """)
   }
 
+  static func makeClaudeFileDescScript() throws -> String {
+    try HarnessTestSupport.makePythonScript(
+      named: "list_models_claude_file_desc_acp.py",
+      body: """
+        import json, pathlib, sys
+        desc = pathlib.Path(sys.argv[1]).read_text().strip()
+        opts = [
+          {"id": "mode", "name": "Mode", "category": "mode", "type": "select",
+           "currentValue": "auto", "options": [{"value": "auto", "name": "Auto"}]},
+          {"id": "model", "name": "Model", "category": "model", "type": "select",
+           "currentValue": "default",
+           "options": [
+             {"value": "default", "name": desc, "description": desc},
+             {"value": "claude-sonnet-4-6", "name": "Sonnet 4.6"}
+           ]}
+        ]
+        def send(obj): print(json.dumps(obj), flush=True)
+        for line in sys.stdin:
+          msg = json.loads(line)
+          m, mid = msg.get("method"), msg.get("id")
+          if m == "initialize":
+            caps = {"sessionCapabilities": {"resume": {}, "systemPrompt": {}}}
+            send({"jsonrpc": "2.0", "id": mid,
+                  "result": {"protocolVersion": 1, "agentCapabilities": caps}})
+          elif m == "session/new":
+            send({"jsonrpc": "2.0", "id": mid,
+                  "result": {"sessionId": "s-lm", "configOptions": opts}})
+          elif m == "session/set_config_option":
+            send({"jsonrpc": "2.0", "id": mid, "result": {"configOptions": opts}})
+          elif m == "session/prompt":
+            send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})
+        """)
+  }
+
 }
 
 extension HarnessListModelsRuntimeTests {
-  private func installClaudeWeeklyQuota(on runtime: HarnessRuntime, opusExhausted: Bool = true)
+  func installClaudeWeeklyQuota(on runtime: HarnessRuntime, opusExhausted: Bool = true)
     throws
   {
     let raw =
@@ -77,7 +111,7 @@ extension HarnessListModelsRuntimeTests {
     XCTAssertEqual(runtime.policySignals.revision, start + 1)
   }
 
-  private func listClaudeModels(
+  func listClaudeModels(
     in runtime: HarnessRuntime, workspaceId: UUID, currentHub: HarnessHub?
   ) throws -> [HarnessJSONValue] {
     let raw = try HarnessEngineTestSupport.awaitMain {
@@ -90,7 +124,7 @@ extension HarnessListModelsRuntimeTests {
         .arrayValue)
   }
 
-  private func openClaudeHub(
+  func openClaudeHub(
     in runtime: HarnessRuntime, script: String, desc: String
   ) throws -> HarnessHub {
     try HarnessEngineTestSupport.awaitMain {
@@ -137,19 +171,23 @@ extension HarnessListModelsRuntimeTests {
     let sonnet = try XCTUnwrap(other.modelChoice())
     try installClaudeWeeklyQuota(on: runtime)
 
+    let own = runtime.probeSource(for: .claude, workspaceId: current.workspaceId)
     for source in [HarnessModelCatalogOptionSource.live, .cached] {
       if source == .cached { other.prepareShutdown(inquiryEnding: .closed) }
       let options = HarnessModelCatalog.resolveOptions(
         for: .claude, hubRegistry: registry, currentHub: current)
       XCTAssertEqual(options.source, source)
       XCTAssertEqual(options.options, HarnessModelCatalog.sanitizeOptions(from: sonnet))
+      let verified = HarnessModelCatalog.resolveOptions(
+        for: .claude, hubRegistry: registry, currentHub: current, source: own)
+      XCTAssertEqual(verified.source, source)
+      XCTAssertEqual(verified.quotaHints, HarnessQuotaModelHints(claudeChoice: opus))
       let model = try XCTUnwrap(
         listClaudeModels(in: runtime, workspaceId: current.workspaceId, currentHub: current).first)
       XCTAssertEqual(model["poolIds"], .array([.string("plan"), .string("seven_day_opus")]))
       XCTAssertEqual(model["exhausted"], .bool(true))
       XCTAssertEqual(model["reserved"], .bool(false))
     }
-    let own = runtime.probeSource(for: .claude, workspaceId: current.workspaceId)
     let unrelated = HarnessProbeSource(kind: .claude, customAdapterCommand: "other")
     for target in [unrelated, own] {
       XCTAssertEqual(
@@ -262,81 +300,47 @@ extension HarnessListModelsRuntimeTests {
     XCTAssertEqual(own["reserved"], .bool(true))
     XCTAssertEqual(own["exhausted"], .bool(false))
   }
-}
 
-extension HarnessListModelsRuntimeTests {
-  func testWaitingChildsVerifiedWeeklyPoolAgreesWithNextDelegationAndList() throws {
-    typealias Support = HarnessEngineTestSupport
-    HarnessModelProbeProviderFactory.makeOverride = { StubHarnessModelProbeProvider() }
-    HarnessUsageProviderFactory.makeOverride = { StubHarnessUsageProvider() }
+  func testListModelsPrefersCurrentHubAmongSameCommandClaudeHubs() throws {
     let runtime = HarnessRuntime.open(for: .absentOrEmpty)
     defer {
-      Support.shutdownAll(runtime.hubRegistry)
+      HarnessEngineTestSupport.shutdownAll(runtime.hubRegistry)
       runtime.finalizeForTermination()
     }
-    let script = try HarnessTestSupport.makeClaudeDescScript()
-    let workspace = UUID()
+    let ws = UUID()
+    try installClaudeWeeklyQuota(on: runtime)
+    let fileScript = try HarnessTestSupport.makeClaudeFileDescScript()
+    let descFile = TestScratch.caseDir.appendingPathComponent("claude-desc.txt")
+    let sharedCommand = "'\(fileScript)' '\(descFile.path)'"
     runtime.effectiveSettingsForWorkspace = { _ in
       var layer = SettingsLayer()
-      layer[SettingKeys.harnessAdapterCommandClaude] = "'\(script)' 'Sonnet 4.6'"
-      layer[SettingKeys.harnessAdapterCommandCodex] =
-        "'\(HarnessTestSupport.fakeACPPath)' --cli-style codex"
-      layer[SettingKeys.harnessAdapterCommandAgy] = HarnessAgyConversationCommands().first
+      layer[SettingKeys.harnessAdapterCommandClaude] = sharedCommand
       return EffectiveSettings(layer)
     }
-    _ = try openClaudeHub(in: runtime, script: script, desc: "Sonnet 4.6")
-    let parent = try HarnessAgyConversationCommands().open(
-      in: runtime, workspace: workspace, kind: .codex)
-    let world = HarnessFallbackWorld(chain: [Support.fake(.agy)])
-    world.install(on: parent)
-    parent.submitHuman(
-      try Support.toolLine("Agent", ["cli": "agy", "prompt": "!prompt-error -32003 {}"]))
-    pumpMain(until: { HarnessAutoFallbackProbe.isWaitingRecovery(parent, "s2") }, "子の回復待ち")
-    try installClaudeWeeklyQuota(on: runtime)
-    try runtime.configStore.setPoolReserved(false, kind: .claude, poolId: "seven_day_sonnet")
-    world.quotas[.claude] = runtime.usageStore.quota(for: .claude)
-    world.chain = [Support.fake(.codex)]
-    let opus = HarnessModelChoice(
-      configId: "model", currentValue: "default",
-      options: [
-        .init(value: "default", name: "Opus 4.6", description: "Opus 4.6")
-      ])
-    parent.recordModelChoice(
-      opus, from: runtime.probeSource(for: .claude, workspaceId: workspace),
-      isRecoveryVerification: true)
-    let item = try XCTUnwrap(
-      listClaudeModels(in: runtime, workspaceId: workspace, currentHub: parent).first)
-    XCTAssertEqual(item["name"], .string("Opus 4.6"))
-    XCTAssertEqual(item["available"], .bool(false))
-    XCTAssertEqual(item["exhausted"], .bool(true))
-    XCTAssertEqual(item["poolIds"], .array([.string("plan"), .string("seven_day_opus")]))
-    try assertClaudeLaunchRow(in: runtime, parent: parent)
-    parent.submitHuman(
-      try Support.toolLine("Agent", ["cli": "claude", "model": "default", "prompt": "!say 作業"]))
-    Support.waitForOutcomes(in: parent, atLeast: 2)
-    XCTAssertEqual(parent.sessionSnapshot(id: "s3")?.kind, .codex)
-  }
-}
+    func openSharedHub(_ desc: String) throws -> HarnessHub {
+      try desc.write(to: descFile, atomically: true, encoding: .utf8)
+      return try HarnessEngineTestSupport.awaitMain {
+        try await runtime.hubRegistry.openNew(
+          HarnessEngineTestSupport.makeOptions(
+            kind: .claude,
+            launcher: runtime.makeAdapterLauncher {
+              var layer = SettingsLayer()
+              layer[SettingKeys.harnessAdapterCommandClaude] = sharedCommand
+              return EffectiveSettings(layer)
+            }))
+      }
+    }
+    let sharedSonnetHub = try openSharedHub("Sonnet 4.6")
+    _ = try openSharedHub("Opus 4.6")
 
-extension HarnessListModelsRuntimeTests {
-  private func assertClaudeLaunchRow(in runtime: HarnessRuntime, parent: HarnessHub) throws {
-    let body = HarnessTabBody(
-      conversationId: try XCTUnwrap(UUID(uuidString: parent.conversationId)),
-      cwd: parent.cwd, binding: .fresh())
-    defer { body.detachForClose() }
-    body.attachHub(parent)
-    let stream = HarnessStreamModel(body: body, usageStore: runtime.usageStore)
-    let target = HarnessModelPaletteTarget.live(
-      stream: stream, hub: parent, runtime: runtime,
-      settings: { runtime.effectiveSettingsForWorkspace(parent.workspaceId) },
-      openAdapterSettings: { _ in })
-    let palette = try XCTUnwrap(
-      HarnessModelPaletteModel(
-        workspaceId: parent.workspaceId, tabId: 1, target: target,
-        localization: LocalizationStore(language: .ja)))
-    let row = try XCTUnwrap(palette.content.rows.first { $0.id == "claude/option/default" })
-    XCTAssertEqual(row.label, "Opus 4.6")
-    XCTAssertTrue(row.isUnavailable)
-    XCTAssertEqual(row.trailing, "7d 100%")
+    let preferredOwn = try XCTUnwrap(
+      try listClaudeModels(in: runtime, workspaceId: ws, currentHub: sharedSonnetHub).first)
+    XCTAssertEqual(preferredOwn["name"], .string("Sonnet 4.6"))
+    XCTAssertEqual(preferredOwn["poolIds"], .array([.string("plan"), .string("seven_day_sonnet")]))
+    let preferredLatest = try XCTUnwrap(
+      try listClaudeModels(in: runtime, workspaceId: ws, currentHub: nil).first)
+    XCTAssertEqual(preferredLatest["name"], .string("Opus 4.6"))
+    XCTAssertEqual(
+      preferredLatest["poolIds"], .array([.string("plan"), .string("seven_day_opus")]))
   }
 }

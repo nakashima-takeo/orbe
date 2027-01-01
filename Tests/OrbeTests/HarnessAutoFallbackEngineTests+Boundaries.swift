@@ -58,6 +58,7 @@ extension HarnessAutoFallbackEngineTests {
       let separate = HarnessFallbackFixtures.pool("3p", fiveHour: thirdPartyUsage)
       let other = HarnessFallbackFixtures.pool("gemini", label: "B", fiveHour: 10)
       let otherAdapter = HarnessAdapterCommand(executable: "b", arguments: ["acp"])
+      store.customAdapterCommandProvider = { $0 == .agy ? "b acp" : nil }
       hub.agyQuotaVerifier = { model, usage in
         let launched = usage.adapterCommand
         store.agyAdapterCommandProvider = { $0 == "a acp" ? launched : otherAdapter }

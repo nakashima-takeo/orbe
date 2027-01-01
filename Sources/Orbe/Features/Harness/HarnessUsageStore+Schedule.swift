@@ -27,14 +27,21 @@ extension HarnessUsageStore {
 
   struct Schedule {
     private var confirmed: TimeInterval?
+    private var notQueried: TimeInterval?
     var failed: TimeInterval?
     var updated: TimeInterval?
     var attempted: TimeInterval?
 
     mutating func recordConfirmed(updated: Bool, at uptime: TimeInterval) {
       confirmed = uptime
+      notQueried = nil
       failed = nil
       if updated { self.updated = uptime }
+    }
+
+    mutating func recordNotQueried(at uptime: TimeInterval) {
+      notQueried = uptime
+      failed = nil
     }
 
     func shouldAttempt(
@@ -54,6 +61,9 @@ extension HarnessUsageStore {
       case .staleAuto:
         if let failedAt = failed {
           return !within(failedAt, configuration.failedRetryCooldown)
+        }
+        if within(notQueried, configuration.autoRefreshTTL) {
+          return false
         }
         guard within(confirmed, configuration.autoRefreshTTL) else { return true }
         return quota.state == .loaded && !isFreshLoaded
@@ -92,14 +102,20 @@ extension HarnessUsageStore {
     init(command: String?, adapter: HarnessAdapterCommand?) {
       self = adapter.map { .resolved($0.target) } ?? .unresolved(command)
     }
+
+    func inDirectory(_ cwd: String) -> Self {
+      switch self {
+      case .resolved(let adapter): .resolved(adapter.inDirectory(cwd).target)
+      case .unresolved: self
+      }
+    }
   }
 
   func verifiedRecovery(for adapter: HarnessAdapterCommand, model: String) -> UInt64 {
     guard let usage = agyUsageByTarget[.resolved(adapter.target)], let quota = usage.confirmed
     else { return 0 }
     if quota.state == .unavailable { return usage.latestQuerySerial }
-    let pools = quota.applicablePools(forModel: model, hints: .empty, at: now())
-    guard quota.state == .loaded, !pools.isEmpty, !pools.contains(where: \.isExhausted)
+    guard quota.state == .loaded, !quota.activePools(at: now()).contains(where: \.isExhausted)
     else { return 0 }
     return usage.latestQuerySerial
   }
@@ -116,17 +132,29 @@ extension HarnessUsageStore {
       ?? verified.quota
   }
 
+  func isRefreshingAgy(target: AgyTarget) -> Bool {
+    currentRefresh.keys.contains { $0.kind == .agy && $0.target == target }
+      || latestAgyVerification.keys.contains { target == .resolved($0.target) }
+  }
+
+  func isRefreshing(agyTarget: AgyTarget) -> Bool {
+    currentRefresh.keys.contains { $0.kind != .agy } || isRefreshingAgy(target: agyTarget)
+  }
+
+  func canRefreshManually(agyTarget: AgyTarget) -> Bool {
+    !isTerminating && !isRefreshing(agyTarget: agyTarget)
+  }
+
   func displayedAgyQuota(command: String?, adapter: HarnessAdapterCommand?) -> HarnessCLIQuota? {
     let key = RefreshKey(kind: .agy, agyCommand: command, adapter: adapter)
     let confirmed = agyUsageByTarget[key.target]?.confirmed
-    guard confirmed == nil,
-      currentRefresh[key] != nil
-        || latestAgyVerification.contains(where: {
-          key.target == .resolved($0.key.target) && inFlight[$0.value.serial] != nil
-        })
-    else { return confirmed }
+    guard isRefreshingAgy(target: key.target) else { return confirmed }
+    let base = confirmed ?? .idle(.agy)
+    let state: HarnessQuotaLoadState =
+      base.state == .idle || base.state == .unavailable ? .loading : base.state
     return HarnessCLIQuota(
-      kind: .agy, state: .loading, pools: [], updatedAt: nil, isRefreshing: true)
+      kind: .agy, state: state, pools: base.pools, updatedAt: base.updatedAt,
+      isRefreshing: true, overage: base.overage, isPartial: base.isPartial)
   }
 
   func launchQuotas(

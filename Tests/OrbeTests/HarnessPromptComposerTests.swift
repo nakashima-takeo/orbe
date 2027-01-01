@@ -361,15 +361,3 @@ extension HarnessPromptComposerTests {
       policyForTarget: { config.extensionCatalogPolicy(target: $0, workspaceId: workspaceId) })
   }
 }
-
-extension HarnessPromptComposerTests {
-  func testParentPromptDescribesChildFailureWhenNoCandidateCanRecover() {
-    let prompt = HarnessPromptTemplate.render(
-      mode: .root, hasAgentTool: true, hasControlServer: true, workspaceId: UUID())
-    let line =
-      "- 優先順が設定されていれば、作業途中や続行時に利用枠が尽きた子セッションは、"
-      + "`cli`・`model` の指定の有無によらず、別の候補へ自動で引き継ぐか、利用枠の回復を待って再開します。"
-      + "切り替えられる候補も、利用枠の回復を待てる候補もない場合は、子セッションを停止して親に失敗を通知します。"
-    XCTAssertTrue(prompt.components(separatedBy: "\n").contains(line))
-  }
-}

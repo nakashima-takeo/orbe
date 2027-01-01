@@ -206,4 +206,99 @@ final class HarnessFallbackEvaluatorTests: OrbeTestCase {
     XCTAssertEqual(reached.earliestRecoveryAt, Fixture.now.addingTimeInterval(1_800))
   }
 
+  func testAgyManualRetryRequirementExcludesUnavailableAndReserved() throws {
+    let undated = try XCTUnwrap(
+      HarnessQuotaWindow(
+        usedFraction: 1, resetsAt: nil, status: .exceeded, manualRetrySerial: 42))
+    let undatedOnly = Fixture.quota(
+      .agy, pools: [HarnessQuotaPool(id: "gemini", label: nil, fiveHour: undated, weekly: nil)])
+
+    let adapterUnavailable = HarnessFallbackEvaluator.evaluate(
+      kind: .agy, model: "gemini-pro",
+      policy: Fixture.policy(quotas: [undatedOnly], available: [.codex]))
+    XCTAssertFalse(adapterUnavailable.requiresManualRetry)
+    XCTAssertNil(adapterUnavailable.retryLimit)
+    XCTAssertEqual(
+      HarnessFallbackResolver.resolveRootLaunch(
+        kind: .agy, model: "gemini-pro", chain: [],
+        policy: Fixture.policy(quotas: [undatedOnly], available: [.codex])),
+      .adapterError(.adapterNotInstalled(.agy)))
+
+    let reserved = HarnessFallbackEvaluator.evaluate(
+      kind: .agy, model: "gemini-pro",
+      policy: Fixture.policy(
+        reserved: [HarnessQuotaPoolKey(kind: .agy, poolId: "gemini")], quotas: [undatedOnly]))
+    XCTAssertFalse(reserved.requiresManualRetry)
+    XCTAssertNil(reserved.retryLimit)
+
+    let blockedEmptyChain = HarnessFallbackResolver.resolveRootLaunch(
+      kind: .agy, model: nil, chain: [], policy: Fixture.policy(quotas: [undatedOnly]))
+    guard case .allCandidatesUnavailable(let resolution) = blockedEmptyChain else {
+      return XCTFail("優先順が空でも手動再試行必須なら停止する: \(blockedEmptyChain)")
+    }
+    XCTAssertEqual(resolution.chain.count, resolution.evaluations.count)
+    XCTAssertEqual(resolution.evaluations.count, 1)
+    let limit = HarnessAgyManualRetry.Limit(poolId: "gemini", serials: [.fiveHour: 42])
+    XCTAssertEqual(
+      HarnessFallbackResolver.resolveRootLaunch(
+        kind: .agy, model: nil, chain: [], policy: Fixture.policy(quotas: [undatedOnly]),
+        retryLimit: limit),
+      .launch(kind: .agy, model: nil, initialModelMode: .fallbackToCurrent, didFallback: false))
+  }
+
+  func testAgyManualRetryFollowsDatedCoexistenceContract() throws {
+    let undated = try XCTUnwrap(
+      HarnessQuotaWindow(
+        usedFraction: 1, resetsAt: nil, status: .exceeded, manualRetrySerial: 42))
+    let datedExhausted = try XCTUnwrap(
+      HarnessQuotaWindow(
+        usedFraction: 1, resetsAt: Fixture.now.addingTimeInterval(60), status: .exceeded))
+    let datedThreshold = try XCTUnwrap(
+      HarnessQuotaWindow(
+        usedFraction: 0.96, resetsAt: Fixture.now.addingTimeInterval(60), status: nil))
+    let expiredDated = try XCTUnwrap(
+      HarnessQuotaWindow(
+        usedFraction: 1, resetsAt: Fixture.now.addingTimeInterval(-1), status: .exceeded))
+
+    let coexisting = Fixture.quota(
+      .agy,
+      pools: [
+        HarnessQuotaPool(id: "gemini", label: nil, fiveHour: undated, weekly: datedExhausted)
+      ])
+    let duringDated = HarnessFallbackEvaluator.evaluate(
+      kind: .agy, model: "gemini-pro", policy: Fixture.policy(quotas: [coexisting]))
+    XCTAssertFalse(duringDated.requiresManualRetry)
+    XCTAssertNil(duringDated.retryLimit)
+    guard case .quotaReached(_, true, .weekly, let recoveryAt?, false) = duringDated.unavailability
+    else { return XCTFail("期限あり上限の回復時刻で待機する: \(duringDated)") }
+    XCTAssertEqual(recoveryAt, Fixture.now.addingTimeInterval(60))
+
+    let afterDatedQuota = Fixture.quota(
+      .agy,
+      pools: [
+        HarnessQuotaPool(id: "gemini", label: nil, fiveHour: undated, weekly: expiredDated)
+      ])
+    let afterDated = HarnessFallbackEvaluator.evaluate(
+      kind: .agy, model: "gemini-pro", policy: Fixture.policy(quotas: [afterDatedQuota]))
+    XCTAssertTrue(afterDated.requiresManualRetry)
+    XCTAssertEqual(
+      afterDated.retryLimit, HarnessAgyManualRetry.Limit(poolId: "gemini", serials: [.fiveHour: 42])
+    )
+
+    let thresholdCoexisting = Fixture.quota(
+      .agy,
+      pools: [
+        HarnessQuotaPool(id: "gemini", label: nil, fiveHour: undated, weekly: datedThreshold)
+      ])
+    let duringThreshold = HarnessFallbackEvaluator.evaluate(
+      kind: .agy, model: "gemini-pro",
+      policy: Fixture.policy(threshold: .percent95, quotas: [thresholdCoexisting]))
+    XCTAssertFalse(duringThreshold.requiresManualRetry)
+    XCTAssertNil(duringThreshold.retryLimit)
+    guard
+      case .quotaReached(_, true, .weekly, let thresholdReset?, false) =
+        duringThreshold.unavailability
+    else { return XCTFail("しきい値到達の期限あり上限が優先する: \(duringThreshold)") }
+    XCTAssertEqual(thresholdReset, Fixture.now.addingTimeInterval(60))
+  }
 }

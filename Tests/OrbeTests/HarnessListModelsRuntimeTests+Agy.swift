@@ -180,7 +180,9 @@ extension HarnessListModelsRuntimeTests {
       let request = list(runtime, workspace)
       pumpMain(until: {
         guard gate.hasEntered else { return false }
-        if holdModels { return runtime.usageStore.quota(for: .agy).state == .loaded }
+        if holdModels {
+          return runtime.usageStore.launchQuotas(agyCommand: "a acp")[.agy]?.state == .loaded
+        }
         return runtime.effortCatalog.candidates(for: .agy, model: model)?.options.first?.value
           == "low"
       })
@@ -208,6 +210,7 @@ extension HarnessListModelsRuntimeTests {
     let usage = StubHarnessUsageProvider()
     let runtime = makeRuntime(workspaceId: workspace, models: provider, usage: usage)
     defer { runtime.finalizeForTermination() }
+    runtime.setCustomAdapterCommandProvider { $0 == .agy ? "b acp" : nil }
     runtime.usageStore.now = { HarnessFallbackFixtures.now }
     provider.outcomes.set([.agy: models("gemini-x", effort: "max")])
     let limit = HarnessFallbackFixtures.pool("gemini", fiveHour: 100, resetsIn: nil)

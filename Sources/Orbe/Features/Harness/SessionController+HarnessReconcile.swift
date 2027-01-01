@@ -10,16 +10,22 @@ extension SessionController {
         settingID: change.id, scope: scope, workspaceId: target.id)
     else { return }
     MainActor.assumeIsolated {
-      reconcileHarnessTabsAfterChange(trigger)
-      guard case .adapterCommandChanged(let kind, _, _) = trigger else { return }
-      harnessRuntime.notifyFallbackPolicyChanged(.adapterConfiguration([kind]))
-      let previous = settingsStore.effective(override: previousOverride)[
-        SettingKeys.harnessAdapterCommand(for: kind)]
-      harnessRuntime.invalidateAdapterConfiguration(
-        for: kind,
-        scope: scope == .global
-          ? .all
-          : .workspace(target.id, affectsFront: target === current, commands: .matching(previous)))
+      harnessRuntime.performBatchedFallbackPolicyChanges {
+        if case .adapterCommandChanged(let kind, _, _) = trigger {
+          let previous = settingsStore.effective(override: previousOverride)[
+            SettingKeys.harnessAdapterCommand(for: kind)]
+          harnessRuntime.invalidateAdapterConfiguration(
+            for: kind,
+            scope: scope == .global
+              ? .all
+              : .workspace(
+                target.id, affectsFront: target === current, commands: .matching(previous)))
+        }
+        reconcileHarnessTabsAfterChange(trigger)
+        if case .adapterCommandChanged(let kind, _, _) = trigger {
+          harnessRuntime.notifyFallbackPolicyChanged(.adapterConfiguration([kind]))
+        }
+      }
     }
   }
 

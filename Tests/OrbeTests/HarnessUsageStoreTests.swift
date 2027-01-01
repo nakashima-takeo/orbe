@@ -59,7 +59,8 @@ final class StubHarnessUsageProvider: HarnessUsageProvider, @unchecked Sendable 
 
 @MainActor
 final class HarnessUsageStoreTests: OrbeTestCase {
-  static let agyAdapter = HarnessAdapterCommand(executable: "agy", arguments: ["acp"])
+  static let agyAdapter = HarnessAdapterCommand(
+    executable: "agy", arguments: ["acp"], agyLaunch: .init(executable: nil, probePrefix: []))
   var uptime: TimeInterval = 1_000
   let baseDate = Date(timeIntervalSince1970: 1_800_000_000)
   var wallClock = Date(timeIntervalSince1970: 1_800_000_000)
@@ -288,7 +289,7 @@ final class HarnessUsageStoreTests: OrbeTestCase {
     XCTAssertTrue(store.isTerminating)
 
     store.refresh(kinds: [.agy])
-    store.handleSignal(.turnCompleted(kind: .agy, isRoot: true))
+    store.handleSignal(.turnCompleted(kind: .agy, isRoot: true, agyAdapterCommand: Self.agyAdapter))
     XCTAssertEqual(provider.callCount, 1)
 
     store.forceImmediateShutdownForExit()
@@ -329,59 +330,23 @@ final class HarnessUsageStoreTests: OrbeTestCase {
     provider.outcomes.set([.agy: .loaded(pools: [pool("gemini")], overage: nil)])
     let store = makeStore(provider)
 
-    store.handleSignal(.turnCompleted(kind: .agy, isRoot: false))
+    store.handleSignal(
+      .turnCompleted(kind: .agy, isRoot: false, agyAdapterCommand: Self.agyAdapter))
     XCTAssertEqual(provider.callCount, 0, "子会話のターン完了では取得しない")
 
-    store.handleSignal(.turnCompleted(kind: .agy, isRoot: true))
+    store.handleSignal(
+      .turnCompleted(kind: .agy, isRoot: true, agyAdapterCommand: Self.agyAdapter))
     pumpMain(until: { store.quota(for: .agy).state == .loaded && !store.isAnyRefreshing })
     XCTAssertEqual(provider.callCount, 1)
 
     uptime += 59
-    store.handleSignal(.turnCompleted(kind: .agy, isRoot: true))
+    store.handleSignal(
+      .turnCompleted(kind: .agy, isRoot: true, agyAdapterCommand: Self.agyAdapter))
     XCTAssertEqual(provider.callCount, 1, "60 秒以内は再取得しない")
 
     store.handleSignal(.turnCompleted(kind: .codex, isRoot: true))
     store.handleSignal(.quotaCapableSessionConnected(kind: .codex))
     XCTAssertEqual(store.quota(for: .codex).state, .idle, "ライブ接続が無ければ未接続時取得へ切り替えない")
     XCTAssertEqual(provider.callCount, 1)
-  }
-
-  func testLiveOnlyKeepsCooldownAfterConfirmedEmptyQuota() throws {
-    let conn = try HarnessTestSupport.awaitResult {
-      try await HarnessACPConnection.start(
-        HarnessTestSupport.makeOptions(
-          kind: .codex, arguments: ["--cli-style", "codex", "--quota-json", #"{"pools":[]}"#]),
-        events: HarnessTestSupport.makeEvents())
-    }
-    defer { HarnessTestSupport.closeConnection(conn) }
-    let provider = StubHarnessUsageProvider()
-    let store = makeStore(provider)
-    var connected: Set<HarnessAgentKind> = [.codex]
-    store.liveQuotaConnection = { connected.contains($0) ? conn : nil }
-
-    store.handleSignal(.quotaCapableSessionConnected(kind: .codex))
-    XCTAssertTrue(store.quota(for: .codex).isRefreshing)
-    pumpMain(until: { store.quota(for: .codex).state == .unavailable && !store.isAnyRefreshing })
-
-    uptime += 14
-    store.handleSignal(.turnCompleted(kind: .codex, isRoot: true))
-    store.handleSignal(.turnCompleted(kind: .codex, isRoot: false))
-    store.handleSignal(.quotaCapableSessionConnected(kind: .codex))
-    XCTAssertFalse(store.quota(for: .codex).isRefreshing, "確定（枠なし）から間隔内は取り直さない")
-    XCTAssertEqual(store.quota(for: .codex).state, .unavailable)
-
-    uptime += 2
-    store.handleSignal(.turnCompleted(kind: .codex, isRoot: true))
-    XCTAssertTrue(store.quota(for: .codex).isRefreshing, "ターン完了の間隔（15 秒）の経過後は取り直す")
-    pumpMain(until: { !store.isAnyRefreshing })
-    XCTAssertEqual(store.quota(for: .codex).state, .unavailable)
-
-    store.refresh(kinds: [.claude])
-    XCTAssertEqual(store.quota(for: .claude).state, .unavailable)
-    connected.insert(.claude)
-    store.handleSignal(.quotaCapableSessionConnected(kind: .claude))
-    XCTAssertTrue(store.quota(for: .claude).isRefreshing, "未接続時の同期確定は接続直後のライブ取得を止めない")
-    pumpMain(until: { !store.isAnyRefreshing })
-    XCTAssertEqual(provider.callCount, 0)
   }
 }

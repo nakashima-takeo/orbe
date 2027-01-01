@@ -39,10 +39,6 @@ struct HarnessModelCatalogResolvedOptions: Equatable, Sendable {
     }
   }
 
-  func launchHints(verified: HarnessModelChoice?) -> HarnessQuotaModelHints {
-    quotaHints.overriding(with: verified)
-  }
-
   var modelNames: [String] { options.map(\.value) }
 
   func preservesModels(over origin: HarnessModelCacheOrigin) -> Bool {
@@ -142,12 +138,6 @@ enum HarnessModelCatalog {
     probe: HarnessModelProbeResult? = nil
   ) -> HarnessModelCatalogResolvedOptions {
     let activeCurrentHub = currentHub.flatMap { $0.closing ? nil : $0 }
-    if kind == .claude, let source,
-      let verified = activeCurrentHub?.verifiedModelChoice(for: kind, validFor: source),
-      !verified.options.isEmpty
-    {
-      return HarnessModelCatalogResolvedOptions(source: .live, choice: verified)
-    }
     if let current = activeCurrentHub, current.rootSession.kind == kind,
       current.rootSession.connection == nil || current.rootSession.matchesModelSource(source)
     {
@@ -156,17 +146,27 @@ enum HarnessModelCatalog {
         source: .live, choice: current.rootSession.currentModelChoice)
     }
 
-    if let current = activeCurrentHub,
-      let live = firstLiveOptions(in: current, kind: kind, source: source, rootFirst: false)
-    {
-      return live
+    var live: HarnessModelCatalogResolvedOptions?
+    if let current = activeCurrentHub {
+      live = firstLiveOptions(in: current, kind: kind, source: source, rootFirst: false)
     }
-
-    for hub in hubRegistry.orderedActiveHubs(for: kind, excluding: activeCurrentHub) {
-      if let live = firstLiveOptions(in: hub, kind: kind, source: source, rootFirst: true) {
-        return live
+    if live == nil {
+      for hub in hubRegistry.orderedActiveHubs(for: kind, excluding: activeCurrentHub) {
+        if let found = firstLiveOptions(in: hub, kind: kind, source: source, rootFirst: true) {
+          live = found
+          break
+        }
       }
     }
+
+    if kind == .claude, let source,
+      let verified = activeCurrentHub?.verifiedModelChoice(for: kind, validFor: source)
+    {
+      let resolved = HarnessModelCatalogResolvedOptions(
+        source: live != nil ? .live : .cached, choice: verified)
+      if !resolved.options.isEmpty { return resolved }
+    }
+    if let live { return live }
 
     let cached = HarnessModelCatalogResolvedOptions(
       source: .cached, choice: hubRegistry.cachedModelChoice(for: kind, validFor: source))
@@ -181,20 +181,35 @@ enum HarnessModelCatalog {
     hubRegistry: HarnessHubRegistry?,
     source: HarnessProbeSource? = nil
   ) -> HarnessModelCatalogResolvedOptions {
+    var live: HarnessModelCatalogResolvedOptions?
     if caller.kind == kind, caller.process == .ready, caller.matchesModelSource(source) {
-      let live = HarnessModelCatalogResolvedOptions(
+      let callerLive = HarnessModelCatalogResolvedOptions(
         source: .live, choice: caller.currentModelChoice)
-      if !live.options.isEmpty { return live }
+      if !callerLive.options.isEmpty { live = callerLive }
     }
-    if let live = firstLiveOptions(in: hub, kind: kind, source: source, rootFirst: true) {
-      return live
+    if live == nil {
+      live = firstLiveOptions(in: hub, kind: kind, source: source, rootFirst: true)
     }
-    guard let hubRegistry else { return .empty }
-    for other in hubRegistry.orderedActiveHubs(for: kind, excluding: hub) {
-      if let live = firstLiveOptions(in: other, kind: kind, source: source, rootFirst: true) {
-        return live
+    if live == nil, let hubRegistry {
+      for other in hubRegistry.orderedActiveHubs(for: kind, excluding: hub) {
+        if let found = firstLiveOptions(in: other, kind: kind, source: source, rootFirst: true) {
+          live = found
+          break
+        }
       }
     }
+    let usesCallerRoot =
+      caller.isRoot && caller.kind == kind && caller.process == .ready
+      && caller.matchesModelSource(source)
+    if !usesCallerRoot, kind == .claude, let source, !hub.closing,
+      let verified = hub.verifiedModelChoice(for: kind, validFor: source)
+    {
+      let resolved = HarnessModelCatalogResolvedOptions(
+        source: live != nil ? .live : .cached, choice: verified)
+      if !resolved.options.isEmpty { return resolved }
+    }
+    if let live { return live }
+    guard let hubRegistry else { return .empty }
     return HarnessModelCatalogResolvedOptions(
       source: .cached, choice: hubRegistry.cachedModelChoice(for: kind, validFor: source))
   }

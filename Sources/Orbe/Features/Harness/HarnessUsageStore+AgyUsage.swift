@@ -98,15 +98,25 @@ extension HarnessUsageStore {
           merged = merged.identified(by: pool)
         }
         for (meter, window) in pool.agyWindows {
-          guard let stamp = stamps[meter],
-            stamp > serial || (status && incoming != nil && periods[meter] == nil),
+          if let stamp = stamps[meter],
+            stamp > serial || (status && result.state == .loaded && periods[meter] == nil),
             window.isExhausted
               || !exhausted.contains(where: {
                 $0.id == incoming?.id && $0.agyWindows[meter]?.isExhausted == true
               })
-          else { continue }
-          merged = merged.replacing(meter, with: window)
-          periods[meter] = stamp
+          {
+            merged = merged.replacing(meter, with: window)
+            periods[meter] = stamp
+          } else if status, result.state == .loaded,
+            let existingSerial = window.manualRetrySerial,
+            let incomingWindow = incoming?.agyWindows[meter],
+            incomingWindow.manualRetrySerial != nil,
+            let preserved = HarnessQuotaWindow(
+              usedFraction: incomingWindow.usedFraction, resetsAt: incomingWindow.resetsAt,
+              status: incomingWindow.status, manualRetrySerial: existingSerial)
+          {
+            merged = merged.replacing(meter, with: preserved)
+          }
         }
         guard merged.hasAnyWindow else { continue }
         if let match { pools[match] = merged } else { pools.append(merged) }
@@ -124,29 +134,5 @@ private extension HarnessCLIQuota {
     Self(
       kind: .agy, state: .loaded, pools: pools, updatedAt: updatedAt ?? fallbackDate,
       isRefreshing: false, overage: overage, isPartial: isPartial || state != .loaded)
-  }
-}
-
-private extension [HarnessQuotaPool] {
-  func matching(_ pool: HarnessQuotaPool) -> Int? {
-    if let exact = firstIndex(where: { $0.id == pool.id }) { return exact }
-    guard let family = pool.agyFamily else { return nil }
-    let matches = indices.filter { self[$0].agyFamily == family }
-    guard matches.count == 1, let index = matches.first,
-      pool.isInferredID || self[index].isInferredID
-    else { return nil }
-    return index
-  }
-}
-
-extension HarnessQuotaPool {
-  fileprivate func identified(by pool: Self) -> Self {
-    Self(
-      id: pool.id, label: pool.label ?? label, fiveHour: fiveHour, weekly: weekly,
-      isInferredID: pool.isInferredID)
-  }
-
-  var agyWindows: [Meter: HarnessQuotaWindow] {
-    [.fiveHour: fiveHour, .weekly: weekly].compactMapValues { $0 }
   }
 }

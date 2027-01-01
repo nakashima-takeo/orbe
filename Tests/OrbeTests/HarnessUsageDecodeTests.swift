@@ -241,6 +241,16 @@ final class HarnessUsageDecodeTests: OrbeTestCase {
     XCTAssertEqual(
       HarnessAgyUsageParse.parse(Data(#"{"status":"UNAUTHENTICATED"}"#.utf8)), .unavailable)
     XCTAssertEqual(HarnessAgyUsageParse.parse(Data("not json".utf8)), .malformed)
+
+    let noDash = #"""
+      {"status":"SUCCESS","command":{"name":"usage","data":{"groups":[
+      {"name":"Custom Pool","buckets":[{"id":"custom","window":"5h","remaining_fraction":0.5}]}]}}}
+      """#
+    guard case .pools(let customPools) = HarnessAgyUsageParse.parse(Data(noDash.utf8)) else {
+      return XCTFail("ハイフンなし bucket id の解析失敗")
+    }
+    XCTAssertEqual(customPools.map(\.id), ["custom"])
+    XCTAssertEqual(customPools.first?.isInferredID, false)
   }
 
   func testAgyOutcomeClassification() {

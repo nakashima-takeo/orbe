@@ -75,4 +75,86 @@ extension HarnessUsageStoreTests {
     XCTAssertEqual(quota.pools.first?.fiveHour?.usedPercent, 100)
     XCTAssertEqual(quota.pools.first?.weekly?.usedPercent, 40)
   }
+
+  func testFormalRuntimeExceededPromotesInferredPoolAndInheritsFutureResetAndSlot() throws {
+    let future = baseDate + 600
+    let weeklyNamed = HarnessQuotaPool(
+      id: "gemini models", label: "Gemini Models", fiveHour: nil,
+      weekly: HarnessQuotaWindow(usedFraction: 0.4, resetsAt: future, status: nil),
+      isInferredID: true)
+    let verified = HarnessCLIQuota(
+      kind: .agy, state: .loaded, pools: [weeklyNamed], updatedAt: baseDate, isRefreshing: false)
+    let patched = try XCTUnwrap(
+      verified.applyingRuntimeExceeded(
+        exceeded(poolId: "gemini"), model: "gemini-pro", hints: .empty, at: baseDate,
+        manualRetrySerial: 99))
+    XCTAssertEqual(patched.pools.map(\.id), ["gemini"])
+    XCTAssertEqual(patched.pools.first?.isInferredID, false)
+    XCTAssertEqual(patched.pools.first?.label, "Gemini Models")
+    XCTAssertNil(patched.pools.first?.fiveHour)
+    XCTAssertEqual(patched.pools.first?.weekly?.usedPercent, 100)
+    XCTAssertEqual(patched.pools.first?.weekly?.resetsAt, future)
+    XCTAssertNil(patched.pools.first?.weekly?.manualRetrySerial)
+    XCTAssertTrue(
+      patched.exhaustionSummary(forModel: "gemini-pro", hints: .empty, at: baseDate).isExhausted)
+
+    let created = try XCTUnwrap(
+      HarnessCLIQuota.idle(.agy).applyingRuntimeExceeded(
+        exceeded(), model: "gemini-pro", hints: .empty, at: baseDate))
+    XCTAssertEqual(created.pools.first?.id, "gemini")
+    XCTAssertEqual(created.pools.first?.isInferredID, true)
+  }
+
+  func testMultipleSameFamilyPoolsAreNeitherMatchedNorInferred() {
+    let first = pool("gemini-pro", used: 0.2)
+    let second = pool("gemini-flash", used: 0.3)
+    let quota = HarnessCLIQuota(
+      kind: .agy, state: .loaded, pools: [first, second], updatedAt: baseDate, isRefreshing: false)
+    XCTAssertNil(quota.agyExceededPoolId(exceeded(), model: "gemini-pro"))
+    let inferred = HarnessQuotaPool(
+      id: "gemini", label: nil, fiveHour: first.fiveHour, weekly: nil, isInferredID: true)
+    XCTAssertNil([first, second].matching(inferred))
+  }
+
+  func testSinglePoolACPStatusAfterQueryPreservesUnreportedExhaustedPool() throws {
+    let provider = StubHarnessUsageProvider()
+    let store = makeStore(provider)
+    let geminiExhausted = pool("gemini", used: 1)
+    let thirdPartyOk = pool("3p", used: 0.1)
+    provider.outcomes.set([.agy: .loaded(pools: [geminiExhausted, thirdPartyOk], overage: nil)])
+    finish(store.refresh(kinds: [.agy]))
+
+    let raw =
+      #"{"pools":[{"poolId":"3p","state":"available","meters":["#
+      + #"{"meterId":"primary","usedPercent":20,"window":"PT5H"}]}]}"#
+    let status = try XCTUnwrap(
+      HarnessACPDecode.quotaStatus(
+        try XCTUnwrap(HarnessJSONValue.parse(line: Data(raw.utf8)))))
+    store.handleSignal(
+      .quotaStatusUpdated(kind: .agy, status: status, agyAdapterCommand: Self.agyAdapter))
+    let quota = try XCTUnwrap(store.agyQuota(for: Self.agyAdapter))
+    XCTAssertTrue(quota.exhaustionSummary(forModel: "gemini-pro", hints: .empty).isExhausted)
+    XCTAssertEqual(quota.pools.first { $0.id == "3p" }?.fiveHour?.usedPercent, 20)
+  }
+
+  func testOlderInferredQueryPreservesNewerInferredRuntimeLimit() throws {
+    let provider = StubHarnessUsageProvider()
+    let store = makeStore(provider)
+    let gate = AsyncGate()
+    defer { gate.release() }
+    provider.gates.set([gate])
+    provider.outcomes.set([.agy: .loaded(pools: [try namedGeminiPool()], overage: nil)])
+    let request = store.refresh(kinds: [.agy])
+    pumpMain(until: { gate.hasEntered })
+    store.handleSignal(
+      .quotaExceeded(
+        kind: .agy, model: "gemini-pro", sessionModelHints: nil,
+        detail: exceeded(meterId: "primary"), agyAdapterCommand: Self.agyAdapter))
+    gate.release()
+    finish(request)
+    let quota = try XCTUnwrap(store.agyQuota(for: Self.agyAdapter))
+    XCTAssertEqual(quota.pools.map(\.id), ["gemini"])
+    XCTAssertEqual(quota.pools.first?.fiveHour?.usedPercent, 100)
+    XCTAssertEqual(quota.pools.first?.weekly?.usedPercent, 40)
+  }
 }

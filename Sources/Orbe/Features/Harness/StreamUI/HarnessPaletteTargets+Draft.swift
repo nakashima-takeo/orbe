@@ -54,7 +54,8 @@ extension HarnessModelPaletteTarget {
           case .cliDefault: nil
           }
         stream.actions.onSetDraftModel(model, selection.kind)
-        stream.usageStore?.refreshIfStale(kinds: [selection.kind])
+        HarnessUsageSelection(efforts: stream.efforts).refresh(
+          in: stream.usageStore, kinds: [selection.kind], manual: false)
         return .switched(kind: selection.kind, model: stream.draftPresentation?.model)
       },
       openAdapterSettings: openAdapterSettings,

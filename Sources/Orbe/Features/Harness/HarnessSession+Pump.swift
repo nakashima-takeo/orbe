@@ -100,18 +100,18 @@ extension HarnessSession {
   private func connectFromPump(host: HarnessSessionHost, switchingApproval: Bool) async -> Bool {
     if isDormantChildResumable {
       guard !switchingApproval else { return false }
-      if await host.autoFallbackBeforeTurn(self) == .handled { return true }
+      if case .handled = await host.autoFallbackBeforeTurn(self) { return true }
       guard process == .none, isDormantChildResumable else { return true }
     }
     await connectConnection()
     return true
   }
 
-  func markInputForRecovery(_ continuation: HarnessMessages.AutoFallbackContinuation?) {
+  func markInputForRecovery(allowsRecoveredLaunch: Bool, needsWaitingEntry: Bool) {
     guard let index = inbox.firstIndex(where: \.startsTurn) else { return }
     inbox[index].recovery = .init(
       connectionToken: connectionToken, modelRevision: currentModelRevision,
-      continuation: continuation)
+      allowsRecoveredLaunch: allowsRecoveredLaunch, needsWaitingEntry: needsWaitingEntry)
   }
 
   private var inputRecovery: HarnessInboxItem.Recovery? {
@@ -125,11 +125,11 @@ extension HarnessSession {
   }
 
   var hasRecoveredInputForConnection: Bool {
-    matchesRecoveredInput && inputRecovery?.continuation != nil
+    matchesRecoveredInput && inputRecovery?.allowsRecoveredLaunch == true
   }
 
   var needsWaitingEntry: Bool {
-    !matchesRecoveredInput || inputRecovery?.continuation == .switched
+    !matchesRecoveredInput || inputRecovery?.needsWaitingEntry == true
   }
 
   var isResumingFromRecovery: Bool {
@@ -140,12 +140,17 @@ extension HarnessSession {
 
   private func startTurnFromPump(host: HarnessSessionHost) async {
     guard await syncApprovalPolicyBeforeTurnIfNeeded() else { return }
-    if await host.autoFallbackBeforeTurn(self) == .handled { return }
+    guard case .proceed(var agyManualRetry) = await host.autoFallbackBeforeTurn(self) else {
+      return
+    }
     if await host.sendEffortBeforeTurn(self) {
-      guard canStartTurn, await host.autoFallbackBeforeTurn(self) == .proceed else { return }
+      guard canStartTurn,
+        case .proceed(let refreshedRetry) = await host.autoFallbackBeforeTurn(self)
+      else { return }
+      agyManualRetry = refreshedRetry
     }
     guard canStartTurn else { return }
-    await runTurn()
+    await runTurn(agyManualRetry: agyManualRetry)
   }
 
   private func resumeContinuationFromPump(host: HarnessSessionHost) async {

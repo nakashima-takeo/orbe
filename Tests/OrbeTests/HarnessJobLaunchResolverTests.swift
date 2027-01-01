@@ -176,4 +176,28 @@ final class HarnessJobLaunchResolverTests: OrbeTestCase {
       launch(
         .claude, "claude-opus-4-6", mode: .fallbackToCurrent, autoFallbackDisabled: false))
   }
+
+  func testInvalidatedEmptyOptionsReprobesOnlyWhenEffortAndProbeSupportExist() {
+    let probeable = Fixture.policy(sources: [
+      .agy: .custom(command: "env A=1 agy acp", answersModelProbe: true)
+    ])
+    let unprobeable = Fixture.policy(sources: [
+      .agy: .custom(command: "agy-next", answersModelProbe: false)
+    ])
+    let model = "gemini-3-pro"
+
+    XCTAssertEqual(
+      resolve(
+        cli: .agy, model: model, effort: "low", policy: probeable,
+        fetchedEfforts: ["low"], probe: .invalidated),
+      .needsModelProbe(kind: .agy, condition: .always))
+    XCTAssertEqual(
+      resolve(
+        cli: .agy, model: model, effort: "low", policy: unprobeable,
+        fetchedEfforts: ["low"], probe: .invalidated),
+      .explicitModelOptionsUnavailable(kind: .agy, requested: model))
+    XCTAssertEqual(
+      resolve(cli: .agy, model: model, effort: nil, policy: probeable, probe: .invalidated),
+      .explicitModelOptionsUnavailable(kind: .agy, requested: model))
+  }
 }

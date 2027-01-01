@@ -112,10 +112,13 @@ extension HarnessAutoFallbackEngineTests {
       pumpMain(until: { codex.hasEntered })
       world.fireLatestTimer()
       pumpMain(until: {
-        let quota = store.quota(for: .agy)
-        return provider.callCount == 3 && !quota.isRefreshing
-          && quota.pools.first?.fiveHour?.usedPercent == caller
+        let quota = store.launchQuotas(agyCommand: "a acp")[.agy]
+        let displayed = store.displayedAgyQuota(
+          command: "a acp", adapter: store.agyAdapterCommandProvider("a acp"))
+        return provider.callCount == 3 && displayed?.isRefreshing != true
+          && quota?.pools.first?.fiveHour?.usedPercent == caller
       })
+      runtime.setCustomAdapterCommandProvider { $0 == .agy ? "b acp" : nil }
       setUsage(other)
       let second = runtime.recoveryServices(workspaceId: UUID())
       Support.awaitMainVoid { await second.refreshUsage([.agy]) }
@@ -198,6 +201,7 @@ extension HarnessAutoFallbackEngineTests {
     let workspace = UUID()
     let world = HarnessFallbackWorld(chain: [Support.fake(.agy)])
     var command = first
+    runtime.setCustomAdapterCommandProvider { $0 == .agy ? second : nil }
     runtime.effectiveSettingsForWorkspace = { id in
       var layer = SettingsLayer()
       layer[SettingKeys.harnessAdapterCommandAgy] = id == workspace ? command : second

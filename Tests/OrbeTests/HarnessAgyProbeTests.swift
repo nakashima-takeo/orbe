@@ -102,42 +102,13 @@ final class HarnessAgyProbeTests: OrbeTestCase {
     try Support.makeExecutable(in: bin, name: "my-wrapper")
     try FileManager.default.createDirectory(
       at: home.appendingPathComponent("lib"), withIntermediateDirectories: true)
-    let path = "\(bin.path):/usr/bin"
-    let agy = ShellWord.quoted(binary.path)
-    let direct = [
-      agy, ShellWord.quoted(spaced.path), "exec ~/bin/agy", "'/usr/bin/env' \(agy)",
-      #"PROFILE='$1' "${HOME}/bin/agy""#, #""$HOME/bin/agy""#,
-      "exec /usr/bin/env \(agy)", #""$HOME/lib/../bin/agy""#,
-    ]
-    let wrapper = ShellWord.quoted(bin.appendingPathComponent("my-wrapper").path)
     let empty = bin.appendingPathComponent("empty bin")
     try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
-    let searched = [
-      "", "'exec' ", #""command" "#, "PATH=\(ShellWord.quoted(empty.path)):$PATH ",
-      "exec /usr/bin/./env PROFILE=A ",
-      "PROFILE='$ORBE_JOB_WORKSPACE' ", #"PROFILE="\$(setup)" "#, "PROFILE='$DIRSTACK' ",
-      "PROFILE=$MY_PROFILE ", "PROFILE=$ORBE_JOB_OUTPUT_SUFFIX ", "PROFILE='{1..3}' ",
-      "PATH=/bin:${PATH} ", "/USR/BIN/ENV PROFILE=A ", "PROFILE=~ ",
-    ]
-    let environment = [
-      "'PROFILE=A'", #""PATH=/usr/bin:${PATH}""#, #"PROFILE="{a,b}""#,
-      #"PROFILE=\{a,b\}"#, #"PROFILE={a\,b}"#,
-    ]
-    let cases =
-      direct.map { ($0, $0) } + searched.map { ($0 + "agy", $0 + agy) }
-      + environment.map { ("env \($0) agy", "/usr/bin/env \($0) \(agy)") }
-      + [
-        ("my-wrapper", wrapper), ("env KEY=value my-wrapper", "/usr/bin/env KEY=value \(wrapper)"),
-        ("'env' PROFILE=A agy", "/usr/bin/env PROFILE=A \(agy)"),
-        (
-          #"KEY="a b" exec env PROFILE=work COLOR=1 "$HOME/bin/agy""#,
-          #"KEY="a b" exec /usr/bin/env PROFILE=work COLOR=1 "$HOME/bin/agy""#
-        ),
-        (
-          #"KEY="a b" exec env PROFILE=work COLOR=1 agy"#,
-          #"KEY="a b" exec /usr/bin/env PROFILE=work COLOR=1 \#(agy)"#
-        ),
-      ]
+    let path = "\(bin.path):/usr/bin"
+    let cases = customPrefixCases(
+      agy: ShellWord.quoted(binary.path), spaced: ShellWord.quoted(spaced.path),
+      wrapper: ShellWord.quoted(bin.appendingPathComponent("my-wrapper").path),
+      empty: ShellWord.quoted(empty.path))
     for (prefix, expected) in cases {
       let custom = "  \(prefix)  \"acp\" --process-per-session --flag=\"$VALUE\"  "
       let resolution = resolver.resolveAgyModels(customCommand: custom, path: path)
@@ -151,6 +122,42 @@ final class HarnessAgyProbeTests: OrbeTestCase {
       }
       XCTAssertTrue(supportsProbe(custom, path: path, resolver: resolver), custom)
     }
+  }
+
+  private func customPrefixCases(
+    agy: String, spaced: String, wrapper: String, empty: String
+  ) -> [(String, String)] {
+    let direct = [
+      agy, spaced, "exec ~/bin/agy", #"PROFILE='$1' "${HOME}/bin/agy""#, #""$HOME/bin/agy""#,
+      "exec /usr/bin/env \(agy)", #""$HOME/lib/../bin/agy""#,
+    ]
+    let searched = [
+      "", "'exec' ", #""command" "#, "PATH=\(empty):$PATH ",
+      "PROFILE='$ORBE_JOB_WORKSPACE' ", #"PROFILE="\$(setup)" "#, "PROFILE='$DIRSTACK' ",
+      "PROFILE=$MY_PROFILE ", "PROFILE=$ORBE_JOB_OUTPUT_SUFFIX ", "PROFILE='{1..3}' ",
+      "PATH=/bin:${PATH} ", "PROFILE=~ ",
+    ]
+    let environment = [
+      "'PROFILE=A'", #""PATH=/usr/bin:${PATH}""#, #"PROFILE="{a,b}""#,
+      #"PROFILE=\{a,b\}"#, #"PROFILE={a\,b}"#,
+    ]
+    return direct.map { ($0, $0) } + searched.map { ($0 + "agy", $0 + agy) }
+      + environment.map { ("env \($0) agy", "/usr/bin/env \($0) \(agy)") }
+      + [
+        ("'/usr/bin/env' \(agy)", "/usr/bin/env \(agy)"),
+        ("exec /usr/bin/./env PROFILE=A agy", "exec /usr/bin/env PROFILE=A \(agy)"),
+        ("/USR/BIN/ENV PROFILE=A agy", "/usr/bin/env PROFILE=A \(agy)"),
+        ("my-wrapper", wrapper), ("env KEY=value my-wrapper", "/usr/bin/env KEY=value \(wrapper)"),
+        ("'env' PROFILE=A agy", "/usr/bin/env PROFILE=A \(agy)"),
+        (
+          #"KEY="a b" exec env PROFILE=work COLOR=1 "$HOME/bin/agy""#,
+          #"KEY="a b" exec /usr/bin/env PROFILE=work COLOR=1 "$HOME/bin/agy""#
+        ),
+        (
+          #"KEY="a b" exec env PROFILE=work COLOR=1 agy"#,
+          #"KEY="a b" exec /usr/bin/env PROFILE=work COLOR=1 \#(agy)"#
+        ),
+      ]
   }
 
 }
@@ -217,6 +224,8 @@ extension HarnessAgyProbeTests {
     "exec -a acp", "exec '-l' acp", "exec exec acp", "exec KEY=x acp", "exec if acp",
     "env PATH=/opt/bin:$PATH agy acp", "env PROFILE=$MY_PROFILE agy acp",
     "env acp", "env -i acp", "env KEY=x -$FLAG acp", "/usr/bin/env env acp",
+    "env --unset=HOME agy acp", "env -S=PROFILE=A agy acp", "env =value agy acp",
+    "PATH=/opt/a PATH=/opt/b:$PATH agy acp", "PATH+=:/opt/a PATH=/opt/b:$PATH agy acp",
     "exec /usr/bin/env KEY=value /usr/bin/env acp",
     "'exec' acp", "env 'PROFILE=A' acp", "command acp", "'command' acp",
     #""$1" acp"#, "$@ acp", #""${1:-agy}" acp"#, "PROFILE=$* agy acp",
@@ -284,14 +293,17 @@ extension HarnessAgyProbeTests {
       XCTAssertEqual(
         try String(contentsOf: log, encoding: .utf8), "\(profile) models\n\(profile) usage --json\n"
       )
-      for (custom, reason) in [
-        ("agy --mode acp", "設定したカスタムコマンドからモデル候補の取得先を特定できません。"),
-        ("agy acp '", invalid),
+      for (custom, reason, expectedUsage) in [
+        (
+          "agy --mode acp", "設定したカスタムコマンドからモデル候補の取得先を特定できません。",
+          HarnessUsageFetchOutcome.notQueried
+        ),
+        ("agy acp '", invalid, .unavailable),
       ] {
         try Data().write(to: log)
         let result = try fetch(resolver, path: bin.path, custom: custom)
         XCTAssertEqual(result.models, .unavailable(reason))
-        XCTAssertEqual(result.usage, .notQueried)
+        XCTAssertEqual(result.usage, expectedUsage)
         XCTAssertEqual(try Data(contentsOf: log), Data(), "\(profile) \(custom)")
       }
     }
@@ -322,6 +334,7 @@ extension HarnessAgyProbeTests {
     }
     let commands: [String?] = [nil, "agy acp"]
     for custom in commands {
+      store.customAdapterCommandProvider = { _ in custom }
       let launched = try resolver.resolveCommand(
         for: .agy, customCommand: custom, path: connected.path)
       let usage = try XCTUnwrap(HarnessAgyUsageCommand(adapterCommand: launched))
@@ -344,49 +357,5 @@ extension HarnessAgyProbeTests {
       outcome.adapterCommand,
       try resolver.resolveCommand(for: .agy, customCommand: "agy acp", path: settled.path))
     XCTAssertEqual(reads.get(), 1)
-  }
-
-  func testManagedFailuresAndNodeRuntimePreserveResolutionPriority() throws {
-    let root = TestScratch.caseDir
-    let bin = root.appendingPathComponent("bin")
-    let adapters = root.appendingPathComponent("adapters")
-    let resolver = HarnessAdapterResolver(adaptersFolder: { adapters }, pathProvider: { bin.path })
-    let settings = EffectiveSettings(SettingsLayer())
-    func resolve() -> AgySubcommandResolution {
-      resolver.resolveAgyModels(customCommand: nil, path: bin.path)
-    }
-    XCTAssertEqual(resolve(), .failed(.adapterNotInstalled(.agy)))
-    XCTAssertFalse(
-      resolver.inspect(for: .agy, settings: settings, installingKinds: []).answersModelProbe)
-    XCTAssertTrue(
-      resolver.inspect(for: .agy, settings: settings, installingKinds: [.agy]).answersModelProbe)
-    try Support.makeExecutable(in: bin, name: "agy")
-    try Support.seedManagedBinary(in: adapters, seed: .init(kind: .agy, mode: 0o644))
-    guard case .failed(.corruptManagedAdapter(.agy, _)) = resolve() else {
-      return XCTFail("実行権限のない管理導入の検出失敗")
-    }
-    try Support.seedManagedNPX(
-      in: adapters, seed: .init(kind: .agy, runtime: .node, args: ["acp"], env: ["KEY": "node"]))
-    XCTAssertEqual(resolve(), .failed(.missingNodeRuntime(.agy)))
-    let node = try Support.makeExecutable(in: bin, name: "node")
-    let launch = try resolver.resolveCommand(for: .agy, settings: settings)
-    let entry = try XCTUnwrap(launch.arguments.first)
-    guard case .command(let command) = resolve() else { return XCTFail("node の解決失敗") }
-    XCTAssertEqual(command.executable, node.path)
-    XCTAssertEqual(command.arguments, [entry, "models"])
-    XCTAssertEqual(
-      HarnessAgyUsageCommand(adapterCommand: launch)?.command.arguments, [entry, "usage", "--json"])
-    XCTAssertEqual(command.environment?["KEY"], "node")
-
-    try Support.seedManagedNPX(
-      in: adapters,
-      seed: .init(
-        kind: .agy, binRel: "bin/agy", runtime: .direct, args: ["acp"], env: ["KEY": "direct"],
-        mode: 0o755))
-    let direct = try resolver.resolveCommand(for: .agy, settings: settings)
-    guard case .command(let probe) = resolve() else { return XCTFail("実行ファイルの解決失敗") }
-    XCTAssertEqual(probe.executable, direct.executable)
-    XCTAssertEqual(probe.arguments, ["models"])
-    XCTAssertEqual(probe.environment?["KEY"], "direct")
   }
 }

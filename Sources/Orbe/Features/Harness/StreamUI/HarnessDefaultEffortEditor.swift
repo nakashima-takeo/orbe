@@ -67,7 +67,9 @@ final class HarnessDefaultEffortEditor {
         let target = self.target,
         origin?.hasSameTarget(as: target) != false
       else { return }
-      self.choices = self.source.probeStore.effortCatalog.candidates(for: target, model: model)
+      let next = self.source.probeStore.effortCatalog.candidates(for: target, model: model)
+      if reportedModel != nil, next == nil { return }
+      self.choices = next
     }
   }
 

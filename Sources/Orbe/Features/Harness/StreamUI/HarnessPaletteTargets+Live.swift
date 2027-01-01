@@ -59,7 +59,7 @@ extension HarnessModelPaletteTarget {
         guard let hub = boundLiveHub(stream, hub) else {
           return .rejected(HarnessParentHandoffBlocker.closing.message)
         }
-        return switch await hub.restoreDefaultEffort() {
+        return switch await hub.confirmCurrentModel() {
         case .changed: .kept
         case .rejected(let reason): .rejected(reason)
         }
@@ -85,6 +85,7 @@ extension HarnessModelPaletteTarget {
       }
     }
     guard case .explicit(let requested) = selection.model else {
+      hub.recordExplicitAgyRetry()
       return .switched(kind: rootKind, model: hub.sessionSnapshot(id: "s1")?.model)
     }
     switch await hub.setModel(requested, origin: .manual) {
@@ -138,7 +139,7 @@ extension HarnessEffortPaletteTarget {
           current: root.pendingEffort ?? effort.value,
           options: effort.selectableOptions(for: root.kind),
           recommended: root.connection.flatMap {
-            efforts.probeStore.effortCatalog.candidates(for: $0.probeSource, model: model)?
+            efforts.probeStore.effortCatalog.connectedCandidates(for: $0.probeSource, model: model)?
               .recommended
           },
           blocker: hub.effortChangeBlocker,

@@ -23,7 +23,8 @@ extension HarnessListModelsRuntimeTests {
     Support.awaitMainVoid { _ = await runtime.probeModels(from: other, condition: .always) }
     let options = HarnessModelCatalog.resolveOptions(for: .agy, hubRegistry: runtime.hubRegistry)
     XCTAssertEqual(options.options.map(\.value), ["gemini-y"])
-    let confirmed = response.validated(for: runtime.probeSource(for: .agy, workspaceId: workspace))
+    let confirmed = response.launchResult(
+      for: runtime.probeSource(for: .agy, workspaceId: workspace))
     assertLaunches(options: options, result: confirmed, effort: "low")
     assertRefusedEffort(options: options, result: confirmed)
     runtime.effectiveSettingsForWorkspace = { _ in
@@ -31,7 +32,8 @@ extension HarnessListModelsRuntimeTests {
       settings[SettingKeys.harnessAdapterCommandAgy] = "b acp"
       return EffectiveSettings(settings)
     }
-    let changed = response.validated(for: runtime.probeSource(for: .agy, workspaceId: workspace))
+    let changed = response.launchResult(
+      for: runtime.probeSource(for: .agy, workspaceId: workspace))
     XCTAssertEqual(changed, .invalidated)
     let current = HarnessModelCatalogResolvedOptions(
       source: .live,
@@ -46,10 +48,13 @@ extension HarnessListModelsRuntimeTests {
     }
     runtime.invalidateAdapterConfiguration(
       for: .agy, scope: .workspace(workspace, affectsFront: false))
-    let invalidated = response.validated(
+    let invalidated = response.launchResult(
       for: runtime.probeSource(for: .agy, workspaceId: workspace))
-    XCTAssertEqual(invalidated, .invalidated)
-    assertCurrentEffortRequired(options: current, result: invalidated)
+    XCTAssertEqual(invalidated, .failed(HarnessMessages.modelProbeCancelled))
+    assertLaunches(options: current, result: invalidated, effort: "max")
+    let known = HarnessEffortCandidates(
+      options: [.init(value: "low", detail: nil)], recommended: nil, isFetched: true)
+    assertLaunches(options: current, result: invalidated, effort: "max", candidates: known)
   }
 
   func testInvalidatedInitialModelFetchWithoutEffortCannotAuthorizeLaunch() throws {
@@ -73,8 +78,9 @@ extension HarnessListModelsRuntimeTests {
       for: .agy, scope: .workspace(workspace, affectsFront: false))
     gate.release()
     let response = try Support.awaitMain { await task.value }
-    let result = response.validated(for: runtime.probeSource(for: .agy, workspaceId: workspace))
-    XCTAssertEqual(result, .invalidated)
+    let result = response.launchResult(
+      for: runtime.probeSource(for: .agy, workspaceId: workspace))
+    XCTAssertEqual(result, .failed(HarnessMessages.modelProbeCancelled))
     let options = HarnessModelCatalog.resolveOptions(for: .agy, hubRegistry: runtime.hubRegistry)
     XCTAssertEqual(options, .empty)
     let (agent, job) = resolveLaunches(options: options, result: result, effort: nil)
@@ -118,9 +124,11 @@ extension HarnessListModelsRuntimeTests {
   }
 
   private func assertLaunches(
-    options: HarnessModelCatalogResolvedOptions, result: HarnessModelProbeResult, effort: String
+    options: HarnessModelCatalogResolvedOptions, result: HarnessModelProbeResult, effort: String,
+    candidates: HarnessEffortCandidates? = nil
   ) {
-    let (agent, job) = resolveLaunches(options: options, result: result, effort: effort)
+    let (agent, job) = resolveLaunches(
+      options: options, result: result, effort: effort, candidates: candidates)
     guard case .launch(let child) = agent, case .launch(let step) = job else {
       return XCTFail("指定モデルの起動拒否 \(agent) \(job)")
     }
