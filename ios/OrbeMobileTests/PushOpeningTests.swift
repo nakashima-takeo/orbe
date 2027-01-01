@@ -36,6 +36,7 @@ import Testing
     state.show(.workspaces)
     state.path = [.settings(), .addMac]
     open(.request("r-1", tab: 1))
+    await Task.yield()
     #expect(state.root == .agents)
     #expect(state.path.isEmpty)
     replaceRequests([.permission("r-1")])
@@ -86,6 +87,7 @@ import Testing
   func staysOnListWithoutConnection() async {
     link.status = .connecting
     open(.request("r-1", tab: 1))
+    await Task.yield()
     link.status = .unreachable(.noTailnet)
     await state.opening?.value
     link.status = .connected
@@ -100,6 +102,7 @@ import Testing
     link.status = .connecting
     state.resume()
     open(.request("r-1", tab: 1))
+    await Task.yield()
     switch interruption {
     case .openingScreen: state.open(.settings())
     case .switchingList: state.show(.workspaces)
