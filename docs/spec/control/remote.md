@@ -52,4 +52,4 @@ Mac の設定で登録した iPhone 等のデバイスから、Tailscale 経由�
 
 - `register` / `hello` / `authenticate` の引数は変更・追加不可（応答のみ追加可）。認証後動詞と [`state_changed`](state.md) は追加専用（`OrbeRemoteWire` と `remote-access.json` の追加項目は欠落許容）。
 - 証明・署名の対象バイト列と Mac ID 計算は不変。登録情報の非互換変更は形式番号を上げる。保存先は [persistence](../platform/persistence.md) の `remote-access.json`。
-- ハーネスの初回接続失敗の通知には、Mac 版と [iPhone アプリ](../../guides/iphone.md#2-アプリをインストールする)の両方の更新が必要。信頼確認で停止したときは、一覧の `done` が未読の失敗を、開始結果の `not_started` が最初の指示の未送信を示す。
+- iPhone でハーネスの会話を開始する場合や、開始結果・初回接続失敗の詳細・通知を確認する場合は、プッシュ通知の設定にかかわらず、Mac 版と [iPhone アプリ](../../guides/iphone.md#2-アプリをインストールする)の両方の更新が必要。信頼確認で停止したときは、一覧の `done` が未読の失敗を、開始結果の `not_started` が最初の指示の未送信を示す。
