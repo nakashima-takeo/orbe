@@ -40,8 +40,12 @@ extension Registration.Failure {
       case .noResponse: .unreachable
       case .expired: .expired
       case .used: .used
+      case .declined: .declined
+      case .rejected: .rejected
       case .notSaved: .notSavedOnMac
+      case .notSavedOnDevice: .notSavedOnPhone
       case .refused: .refused
+      case .cancelled: .cancelled
       }
   }
 }

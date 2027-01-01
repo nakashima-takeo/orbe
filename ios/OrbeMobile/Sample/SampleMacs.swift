@@ -13,12 +13,15 @@ import Observation
   private var requestContents: [RequestRef: RequestContent]
   private var failuresOnce: [Operation: Failure]
   private var registrationFailureOnce: Registration.Failure?
+  private(set) var confirmation: Registration.Confirmation?
+  private let confirming: Registration.Confirmation?
   private let stalled: Operation?
   private let clock: () -> Date
 
   init(
     _ data: SampleData, isReadable: Bool = true, failingOnce failures: [Operation: Failure] = [:],
-    registrationFailure: Registration.Failure? = nil, stalling stalled: Operation? = nil,
+    registrationFailure: Registration.Failure? = nil,
+    confirming: Registration.Confirmation? = nil, stalling stalled: Operation? = nil,
     now: @escaping () -> Date = { Date() }
   ) {
     all = data.macs
@@ -28,6 +31,7 @@ import Observation
     self.isReadable = isReadable
     failuresOnce = failures
     registrationFailureOnce = registrationFailure
+    self.confirming = confirming
     self.stalled = stalled
     clock = now
   }
@@ -108,12 +112,22 @@ import Observation
       registrationFailureOnce = nil
       throw failure
     }
+    if let confirming {
+      confirmation = confirming
+      for await confirmation in Observations({ self.confirmation }) where confirmation == nil {
+        throw .rejected
+      }
+    }
     all.removeAll { $0.id == registration.macID }
     all.append(
       Mac(
         id: registration.macID, name: registration.macName, link: .connected,
         contents: Mac.Contents(workspaces: [SampleData.home])))
   }
+
+  func accept(_ confirmation: Registration.Confirmation) { self.confirmation?.isAccepted = true }
+  func reject(_ confirmation: Registration.Confirmation) async { self.confirmation = nil }
+  func cancelRegistration() { confirmation = nil }
 
   func unregister(_ mac: Mac.ID) async -> Registration.Removal {
     let isConnected = all[mac]?.outage == nil

@@ -11,12 +11,12 @@ import OrbeRemoteWire
   var readings = Readings()
   private var answered: Set<RequestRef> = []
   private var sending = 0
+  private var registering: (any RemoteRegistration)?
   private var isActive = false
   private let make: RemoteLinks
   private let pushKeys: PushKeys
   private let retryInterval: Duration
   @ObservationIgnored private var store: RegistrationStore
-  @ObservationIgnored private var deliveries: [UUID: () -> Void] = [:]
   @ObservationIgnored private var unanswered: Set<String> = []
   @ObservationIgnored private var pushToken: String?
 
@@ -53,15 +53,18 @@ import OrbeRemoteWire
     guard !isActive else { return }
     isActive = true
     for link in links { link.resume() }
+    registering?.resume()
   }
 
   func suspend() async {
     isActive = false
-    await wait(upTo: nil) { [weak self] in self.map { $0.isActive || $0.sending == 0 } ?? true }
+    await wait(upTo: nil) { [weak self] in self.map { $0.isActive || !$0.isSending } ?? true }
     guard !isActive else { return }
-    for cancel in deliveries.values { cancel() }
     for link in links { link.suspend() }
+    registering?.suspend()
   }
+
+  private var isSending: Bool { sending > 0 || registering.map { $0.code == nil } ?? false }
 
   func receive(pushToken: String) {
     self.pushToken = pushToken
@@ -69,9 +72,11 @@ import OrbeRemoteWire
   }
 
   func answer(_ request: RequestRef, with answer: Answer) async throws(Failure) -> Receipt {
-    let outcome = try await send(request.id, to: request.mac) { link throws(RequestFailure) in
-      try await link.answer(answer.remote(to: request.id))
-    }
+    let outcome = try await send(
+      request.id, to: request.mac,
+      { link, deadline throws(RequestFailure) in
+        try await link.answer(answer.remote(to: request.id), by: deadline)
+      })
     let receipt = try Receipt(outcome)
     answered.insert(request)
     return receipt
@@ -80,9 +85,12 @@ import OrbeRemoteWire
   func instruct(_ tab: TabRef, _ text: String, attempt: UUID) async throws(Failure) -> Start {
     let before = row(of: tab)?.stateChangedAt
     let request = SendInstructionRequest(tabId: tab.id, text: text, requestId: attempt)
-    let reply = try await deliver(
-      attempt, to: tab.mac, retryingWhile: { self.row(of: tab)?.acceptsInstruction == true },
-      { link throws(RequestFailure) in try await link.instruct(request) })
+    let reply = try await send(
+      attempt.uuidString, to: tab.mac,
+      retryingWhile: { self.row(of: tab)?.acceptsInstruction == true },
+      { link, deadline throws(RequestFailure) in
+        try await link.instruct(request, by: deadline)
+      })
     switch reply.outcome {
     case .sent:
       readings.expect(text, in: tab)
@@ -102,9 +110,11 @@ import OrbeRemoteWire
   ) async throws(Failure) -> (TabRef, Start) {
     let request = StartConversationRequest(
       workspaceId: workspace.id, agent: agent, prompt: prompt, requestId: attempt)
-    let reply = try await deliver(attempt, to: workspace.mac) { link throws(RequestFailure) in
-      try await link.start(request)
-    }
+    let reply = try await send(
+      attempt.uuidString, to: workspace.mac,
+      { link, deadline throws(RequestFailure) in
+        try await link.start(request, by: deadline)
+      })
     let tab = reply.tabId.map { TabRef(mac: workspace.mac, id: $0) }
     switch (reply.outcome, tab) {
     case (.started, let tab?), (.notStarted, let tab?):
@@ -129,7 +139,10 @@ import OrbeRemoteWire
   func registration(from code: String) throws(Registration.CodeFailure) -> Registration {
     do {
       let info = try RegistrationInfo(text: code)
-      return Registration(macID: info.macId, macName: info.macName, code: code)
+      let known = link(info.macId)?.mac
+      return Registration(
+        macID: info.macId, macName: info.macName, code: code,
+        macWithChangedKey: known.flatMap { $0.macKey == info.macKey ? nil : $0.name })
     } catch .newerFormat { throw .newerFormat } catch { throw .unrecognized }
   }
 
@@ -137,14 +150,16 @@ import OrbeRemoteWire
     async throws(Registration.Failure)
   {
     guard let info = try? RegistrationInfo(text: registration.code) else { throw .refused }
-    sending += 1
-    defer { sending -= 1 }
     let key: DeviceKey
     do { key = try savedKey(for: info.macId) } catch { throw .notSavedOnPhone }
-    let link: any RemoteLink
-    do { link = try await make.register(info, deviceName, key) } catch {
-      throw Registration.Failure(error)
+    cancelRegistration()
+    let attempt = make.register(info, deviceName, key, store[info.macId]?.reveals) {
+      try self.store.save($0, for: info.macId)
     }
+    registering = attempt
+    defer { if registering === attempt { registering = nil } }
+    let link: any RemoteLink
+    do { link = try await attempt.finish() } catch { throw Registration.Failure(error) }
     do { try store.save(link.mac) } catch {
       link.close()
       throw .notSavedOnPhone
@@ -158,6 +173,23 @@ import OrbeRemoteWire
     }
     if !isActive { link.suspend() }
   }
+
+  var confirmation: Registration.Confirmation? {
+    guard let registering, let code = registering.code else { return nil }
+    return Registration.Confirmation(number: code, isAccepted: registering.isAccepted)
+  }
+
+  func accept(_ confirmation: Registration.Confirmation) {
+    registering?.accept(confirmation.number)
+  }
+
+  func reject(_ confirmation: Registration.Confirmation) async {
+    sending += 1
+    defer { sending -= 1 }
+    await registering?.reject(confirmation.number)
+  }
+
+  func cancelRegistration() { registering?.cancel() }
 
   func unregister(_ mac: Mac.ID) async -> Registration.Removal {
     guard let link = link(mac) else { return .confirmed }
@@ -186,36 +218,23 @@ import OrbeRemoteWire
   }
 
   private func savedKey(for mac: Mac.ID) throws -> DeviceKey {
-    if let data = store.key(for: mac), let key = try? make.key(data) { return key }
+    if let data = store[mac]?.key, let key = try? make.key(data) { return key }
     let data = try make.makeKey()
     try store.save(key: data, for: mac)
     return try make.key(data)
   }
 
-  private func deliver<Reply: Sendable>(
-    _ attempt: UUID, to mac: Mac.ID, retryingWhile canRetry: @escaping () -> Bool = { false },
-    _ work: @escaping (any RemoteLink) async throws(RequestFailure) -> Reply
-  ) async throws(Failure) -> Reply {
-    let delivery = Task { () async -> Result<Reply, Failure> in
-      do throws(Failure) {
-        return .success(
-          try await send(attempt.uuidString, to: mac, retryingWhile: canRetry, work))
-      } catch { return .failure(error) }
-    }
-    deliveries[attempt] = delivery.cancel
-    defer { deliveries[attempt] = nil }
-    return try await delivery.value.get()
-  }
-
   private func send<Reply>(
     _ id: String, to mac: Mac.ID, retryingWhile canRetry: () -> Bool = { false },
-    _ work: (any RemoteLink) async throws(RequestFailure) -> Reply
+    _ work: (any RemoteLink, ContinuousClock.Instant) async throws(RequestFailure) -> Reply
   ) async throws(Failure) -> Reply {
     guard let link = link(mac) else { throw .unreachable(.notRegistered) }
     sending += 1
     defer { sending -= 1 }
+    let deadline = link.makeDeadline()
     do throws(RequestFailure) {
-      return try await retrying(while: canRetry) { () throws(RequestFailure) in try await work(link)
+      return try await retrying(while: canRetry) { () throws(RequestFailure) in
+        try await work(link, deadline)
       }
     } catch {
       let failure = Failure(error)

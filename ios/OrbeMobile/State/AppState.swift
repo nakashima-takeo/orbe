@@ -186,6 +186,7 @@ struct Notice: Equatable {
   private func didMove(from old: [Route]) {
     guard path != old else { return }
     opening?.cancel()
+    if case .confirmMac = old.last { macs.cancelRegistration() }
     query = ""
     notice = nil
     for case .detail(.tab(let tab)) in old.dropFirst(path.count) { macs.markRead(tab) }

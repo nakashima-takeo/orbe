@@ -242,6 +242,21 @@ import Testing
     #expect(state.macs.all.count == 2)
   }
 
+  @Test("番号を確かめる画面を離れると、登録をやめる") func leavingEndsRegistration() async {
+    let confirmation = Registration.Confirmation(number: "412903")
+    let state = AppState(macs: SampleMacs(SampleData(now: now), confirming: confirmation))
+    let route = Route.confirmMac(SampleData.registration)
+    state.path = [.settings(), .addMac, route]
+    let registering = Task {
+      await state.register(SampleData.registration, deviceName: "iPhone")
+    }
+    await wait { state.macs.confirmation == confirmation }
+    state.path.removeLast()
+    #expect(state.macs.confirmation == nil)
+    #expect(await registering.value != nil)
+    #expect(state.macs.all.count == 2)
+  }
+
   @Test("解除を iPhone に保存できなかったときは、登録を残して知らせ、もう一度解除できる") func unsavedUnregistration() async {
     let macs = HeldMacs(SampleData(now: now))
     let state = AppState(macs: macs)

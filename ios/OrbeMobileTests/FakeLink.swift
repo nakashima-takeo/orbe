@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Observation
 import OrbeRemoteClient
@@ -11,7 +12,7 @@ import OrbeRemoteWire
   var state: RemoteState?
   var clockOffset: TimeInterval = 0
   var pushDestination: PushDestination?
-  var isActive = false
+  var isActive = true
   var isClosed = false
   var unregisters = true
   var isSilent = false
@@ -22,13 +23,12 @@ import OrbeRemoteWire
   @ObservationIgnored var replies: [Result<SendInstructionReply, RequestFailure>] = []
   @ObservationIgnored var started = StartConversationReply(outcome: .started, tabId: 1)
   @ObservationIgnored var didInstruct: (() -> Void)?
-  @ObservationIgnored var registrationFailure: RegistrationFailure?
   private(set) var unanswered = 0
   private(set) var reads = 0
   private(set) var answers: [RemoteRequestAnswer] = []
   private(set) var instructions: [SendInstructionRequest] = []
   private(set) var marks: [MarkReadRequest] = []
-  private(set) var registeredKeys: [Data] = []
+  private(set) var deadlines: [ContinuousClock.Instant] = []
 
   init(_ mac: RegisteredMac, tabs: [RemoteState.Tab] = [], requests: [RemoteRequest] = []) {
     self.mac = mac
@@ -43,16 +43,13 @@ import OrbeRemoteWire
   private func respond() async throws(RequestFailure) {
     unanswered += 1
     defer { unanswered -= 1 }
-    for await isReleased in Observations({ !self.isSilent || self.isClosed }) where isReleased {
+    for await isOver in Observations({ !self.isSilent || self.isClosed || !self.isActive })
+    where isOver {
       break
     }
-    if isSilent { throw .cancelled }
-  }
-
-  func register(_ key: DeviceKey) throws(RegistrationFailure) -> FakeLink {
-    registeredKeys.append(key.publicKey)
-    if let registrationFailure { throw registrationFailure }
-    return self
+    guard isSilent else { return }
+    if isClosed { throw .cancelled }
+    throw .unreachable(.noResponse, wasSent: true)
   }
 
   func resume() { isActive = true }
@@ -63,12 +60,16 @@ import OrbeRemoteWire
     return unregisters
   }
 
+  func makeDeadline() -> ContinuousClock.Instant { .now + .seconds(15) }
+
   func content(of requestId: String) async throws(RequestFailure) -> RemoteRequestContent {
     guard let content = contents[requestId] else { throw .notFound }
     return content
   }
 
-  func answer(_ answer: RemoteRequestAnswer) async throws(RequestFailure) -> RemoteAnswerOutcome {
+  func answer(_ answer: RemoteRequestAnswer, by deadline: ContinuousClock.Instant)
+    async throws(RequestFailure) -> RemoteAnswerOutcome
+  {
     answers.append(answer)
     try await respond()
     return outcome
@@ -81,10 +82,11 @@ import OrbeRemoteWire
 
   func screenText(of tabId: Int) async throws(RequestFailure) -> String { "$ ls" }
 
-  func instruct(_ request: SendInstructionRequest) async throws(RequestFailure)
-    -> SendInstructionReply
+  func instruct(_ request: SendInstructionRequest, by deadline: ContinuousClock.Instant)
+    async throws(RequestFailure) -> SendInstructionReply
   {
     instructions.append(request)
+    deadlines.append(deadline)
     try await respond()
     let reply = try replies.removeFirst().get()
     didInstruct?()
@@ -102,11 +104,58 @@ import OrbeRemoteWire
     ])
   }
 
-  func start(_ request: StartConversationRequest) async throws(RequestFailure)
-    -> StartConversationReply
+  func start(_ request: StartConversationRequest, by deadline: ContinuousClock.Instant)
+    async throws(RequestFailure) -> StartConversationReply
   {
     try await respond()
     return started
+  }
+}
+
+@MainActor @Observable final class FakeRegistration: RemoteRegistration {
+  var code: String?
+  private(set) var isAccepted = false
+  private(set) var isActive = true
+  private var result: Result<FakeLink, RegistrationFailure>?
+
+  // 結果を渡すまで、番号を出したまま待つ。
+  init(_ result: Result<FakeLink, RegistrationFailure>? = nil, showing code: String? = nil) {
+    self.result = result
+    self.code = code
+  }
+
+  func end(_ result: Result<FakeLink, RegistrationFailure>) { self.result = self.result ?? result }
+
+  func finish() async throws(RegistrationFailure) -> any RemoteLink {
+    for await result in Observations({ self.result }) {
+      if let result { return try result.get() }
+    }
+    throw .cancelled
+  }
+
+  func accept(_ code: String) { if code == self.code { isAccepted = true } }
+  func reject(_ code: String) async { if code == self.code { end(.failure(.rejected)) } }
+  func cancel() { end(.failure(.cancelled)) }
+  func suspend() { isActive = false }
+  func resume() { isActive = true }
+}
+
+extension DeviceKey {
+  static let sample = DeviceKey(P256.KeyAgreement.PrivateKey())
+}
+
+extension PeerPublicKey {
+  static func sample() -> PeerPublicKey { PeerPublicKey(P256.KeyAgreement.PrivateKey().publicKey) }
+}
+
+extension RegistrationSecret {
+  static func link() -> RegistrationSecret { RegistrationSecret(.remoteNonce(), for: .link)! }
+}
+
+extension RevealCount {
+  static func sample(_ count: Int) throws -> RevealCount {
+    let text = #"{"registrationId":"AAAA","count":\#(count)}"#
+    return try JSONDecoder().decode(RevealCount.self, from: Data(text.utf8))
   }
 }
 
@@ -116,12 +165,11 @@ extension RemoteMacs {
     var store = RegistrationStore(folder: folder)
     try store.save(key: Data([7]), for: link.mac.id)
     try store.save(link.mac)
-    let key = DeviceKey(publicKey: Data()) { $0 }
     return RemoteMacs(
       folder: folder,
       links: RemoteLinks(
-        makeKey: { Data([7]) }, key: { _ in key }, open: { _, _ in link },
-        register: { _, _, _ async throws(RegistrationFailure) in link }),
+        makeKey: { Data([7]) }, key: { _ in .sample }, open: { _, _ in link },
+        register: { _, _, _, _, _ in FakeRegistration(.success(link)) }),
       pushKeys: FakePushKeys().keys, retryInterval: .zero)
   }
 }
@@ -129,7 +177,8 @@ extension RemoteMacs {
 extension RegisteredMac {
   static func sample(_ name: String = "MacBook Pro") -> RegisteredMac {
     RegisteredMac(
-      id: UUID(), name: name, host: "fd7a:115c:a1e0::1", port: 47_100, macKey: Data([1]))
+      id: UUID(), name: name, host: "fd7a:115c:a1e0::1", port: 47_100, macKey: .sample(),
+      linkSecret: .link())
   }
 }
 
