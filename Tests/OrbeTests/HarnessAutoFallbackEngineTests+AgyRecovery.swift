@@ -6,7 +6,8 @@ import XCTest
 
 extension HarnessAutoFallbackEngineTests {
   private func usageRuntime(
-    _ provider: StubHarnessUsageProvider, hub: HarnessHub, world: HarnessFallbackWorld
+    _ provider: StubHarnessUsageProvider, hub: HarnessHub, world: HarnessFallbackWorld,
+    arguments: [String] = []
   ) -> HarnessRuntime {
     HarnessUsageProviderFactory.makeOverride = { provider }
     let runtime = HarnessRuntime.open(for: .absentOrEmpty)
@@ -17,8 +18,8 @@ extension HarnessAutoFallbackEngineTests {
       return EffectiveSettings(settings)
     }
     runtime.usageStore.now = { world.now }
-    let connected = hub.rootSession.connection?.adapterCommand
-    if let connected { provider.agyAdapters.set(["a acp": connected]) }
+    let connected = Support.fakeCommand(.agy, arguments: arguments)
+    provider.agyAdapters.set(["a acp": connected])
     runtime.usageStore.agyAdapterCommandProvider = {
       $0 == "a acp" ? connected : StubHarnessUsageProvider.resolveAgyAdapter($0)
     }
@@ -39,7 +40,7 @@ extension HarnessAutoFallbackEngineTests {
       kind: .agy, chain: [Support.fake(.agy)],
       launcher: Support.fakeLauncher(defaultArgs: log.launchArguments))
     let provider = StubHarnessUsageProvider()
-    let runtime = usageRuntime(provider, hub: hub, world: world)
+    let runtime = usageRuntime(provider, hub: hub, world: world, arguments: log.launchArguments)
     defer {
       Support.shutdown(hub)
       runtime.finalizeForTermination()
@@ -109,14 +110,18 @@ extension HarnessAutoFallbackEngineTests {
       store.refresh(kinds: [.codex])
       pumpMain(until: { codex.hasEntered })
       world.fireLatestTimer()
-      pumpMain(until: { provider.callCount == 3 && !store.isKindInUse(.agy) })
+      pumpMain(until: {
+        let quota = store.quota(for: .agy)
+        return provider.callCount == 3 && !quota.isRefreshing
+          && quota.pools.first?.fiveHour?.usedPercent == caller
+      })
       setUsage(other)
       let second = runtime.recoveryServices(workspaceId: UUID())
       Support.awaitMainVoid { await second.refreshUsage([.agy]) }
       XCTAssertEqual(store.quota(for: .agy).pools.first?.fiveHour?.usedPercent, other)
       XCTAssertEqual(provider.calls.get().map(\.command), ["a acp", nil, "a acp", "b acp"])
       codex.release()
-      pumpMain(until: { hub.rootSession.pumpTask == nil })
+      pumpMain(until: { !Probe.outcomes(hub).isEmpty || !world.pendingTimers.isEmpty })
       XCTAssertEqual(Probe.isWaitingRecovery(hub), caller == 100)
       XCTAssertEqual(Probe.deliveredCount(hub), caller == 100 ? 0 : 1)
       if caller == 100 {
@@ -142,9 +147,8 @@ extension HarnessAutoFallbackEngineTests {
     world.installTimer(on: hub)
     let settings = runtime.effectiveSettingsForWorkspace(workspace)
     let otherSettings = runtime.effectiveSettingsForWorkspace(UUID())
-    let connected = try XCTUnwrap(hub.rootSession.connection?.adapterCommand)
+    let connected = try runtime.adapterResolver.resolveCommand(for: .agy, settings: settings)
     let other = try runtime.adapterResolver.resolveCommand(for: .agy, settings: otherSettings)
-    XCTAssertNotEqual(connected, other)
     provider.agyAdapters.set([
       settings[SettingKeys.harnessAdapterCommandAgy]: connected,
       otherSettings[SettingKeys.harnessAdapterCommandAgy]: other,
@@ -168,65 +172,74 @@ extension HarnessAutoFallbackEngineTests {
   }
 
   func testRegisteredHubDeliversOnlyWhileItsAgyCommandIsUnchanged() throws {
+    let log = HarnessRequestLog()
+    let first =
+      "PROFILE=A '\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy "
+      + log.launchArguments.map(ShellWord.quoted).joined(separator: " ")
+    let second = "PROFILE=B '\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy"
     for trigger in RecoveryTrigger.allCases {
-      let changesCommand = trigger == .commandChange
-      let provider = StubHarnessUsageProvider()
-      HarnessUsageProviderFactory.makeOverride = { provider }
-      let runtime = HarnessRuntime.open(for: .absentOrEmpty)
-      defer {
-        Support.shutdownAll(runtime.hubRegistry)
-        runtime.finalizeForTermination()
-      }
-      let workspace = UUID()
-      let world = HarnessFallbackWorld(chain: [Support.fake(.agy)])
-      let first = "PROFILE=A '\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy"
-      let second = "PROFILE=B '\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy"
-      var command = first
-      runtime.effectiveSettingsForWorkspace = { id in
-        var layer = SettingsLayer()
-        layer[SettingKeys.harnessAdapterCommandAgy] = id == workspace ? command : second
-        return EffectiveSettings(layer)
-      }
-      let hub = try openRegisteredAgy(
-        runtime, provider: provider, world: world, workspace: workspace)
-      let connected = try XCTUnwrap(hub.rootSession.connection?.adapterCommand)
-      let recovered = recoveredInputs(of: hub)
-      let input = "!say 回復後の回答"
-      hub.submitHuman(input)
-      pumpMain(until: { Probe.isWaitingRecovery(hub) && hub.rootSession.pumpTask == nil })
-      refreshAgy(10, provider: provider, services: runtime.recoveryServices(workspaceId: UUID()))
-      pumpMain(until: { hub.rootSession.pumpTask == nil })
-      XCTAssertEqual(
-        runtime.usageStore.quota(for: .agy).pools.first?.fiveHour?.usedPercent, 10)
-      XCTAssertTrue(Probe.isWaitingRecovery(hub))
-      XCTAssertEqual(Probe.deliveredCount(hub), 0)
-
-      switch trigger {
-      case .timer:
-        world.fireLatestTimer()
-      case .usage:
-        refreshAgy(10, provider: provider, services: hub.recoveryServices)
-      case .commandChange:
-        command = second
-        runtime.notifyFallbackPolicyChanged(.adapterConfiguration([.agy]))
-        runtime.invalidateAdapterConfiguration(
-          for: .agy, scope: .workspace(workspace, affectsFront: false))
-      }
-      pumpMain(until: { hub.rootSession.pumpTask == nil })
-      XCTAssertEqual(
-        provider.calls.get().map(\.command),
-        changesCommand ? [first, second] : [first, second, first])
-      XCTAssertEqual(hub.rootSession.connection?.adapterCommand, connected)
-      XCTAssertFalse(Probe.isWaitingRecovery(hub))
-      XCTAssertTrue(world.pendingTimers.isEmpty)
-      XCTAssertTrue(hub.queuedHumanInputs.isEmpty)
-      XCTAssertEqual(Probe.deliveredCount(hub), changesCommand ? 0 : 1)
-      XCTAssertEqual(Probe.outcomes(hub).count, changesCommand ? 0 : 1)
-      XCTAssertEqual(recovered.get(), changesCommand ? [input] : [])
-      XCTAssertEqual(
-        hub.rootExhaustedStopBanner?.candidates.map(\.reason),
-        changesCommand ? [.adapterUnavailable] : nil)
+      log.clear()
+      try checkRegisteredRecovery(trigger, first: first, second: second, log: log)
     }
+  }
+
+  private func checkRegisteredRecovery(
+    _ trigger: RecoveryTrigger, first: String, second: String, log: HarnessRequestLog
+  ) throws {
+    let changesCommand = trigger == .commandChange
+    let provider = StubHarnessUsageProvider()
+    HarnessUsageProviderFactory.makeOverride = { provider }
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    defer {
+      Support.shutdownAll(runtime.hubRegistry)
+      runtime.finalizeForTermination()
+    }
+    let workspace = UUID()
+    let world = HarnessFallbackWorld(chain: [Support.fake(.agy)])
+    var command = first
+    runtime.effectiveSettingsForWorkspace = { id in
+      var layer = SettingsLayer()
+      layer[SettingKeys.harnessAdapterCommandAgy] = id == workspace ? command : second
+      return EffectiveSettings(layer)
+    }
+    let hub = try openRegisteredAgy(
+      runtime, provider: provider, world: world, workspace: workspace)
+    let recovered = recoveredInputs(of: hub)
+    let input = "!say 回復後の回答"
+    hub.submitHuman(input)
+    pumpMain(until: { Probe.isWaitingRecovery(hub) && world.pendingTimers.count == 1 })
+    refreshAgy(10, provider: provider, services: runtime.recoveryServices(workspaceId: UUID()))
+    XCTAssertEqual(
+      runtime.usageStore.quota(for: .agy).pools.first?.fiveHour?.usedPercent, 10)
+    XCTAssertTrue(Probe.isWaitingRecovery(hub))
+    XCTAssertEqual(Probe.deliveredCount(hub), 0)
+
+    switch trigger {
+    case .timer:
+      world.fireLatestTimer()
+    case .usage:
+      refreshAgy(10, provider: provider, services: hub.recoveryServices)
+    case .commandChange:
+      command = second
+      runtime.notifyFallbackPolicyChanged(.adapterConfiguration([.agy]))
+      runtime.invalidateAdapterConfiguration(
+        for: .agy, scope: .workspace(workspace, affectsFront: false))
+    }
+    pumpMain(until: { !Probe.outcomes(hub).isEmpty || !recovered.get().isEmpty })
+    XCTAssertEqual(
+      provider.calls.get().map(\.command),
+      changesCommand ? [first, second] : [first, second, first])
+    let sent = log.sent.filter { $0 == "initialize" || $0 == "session/prompt" }
+    XCTAssertEqual(sent, changesCommand ? ["initialize"] : ["initialize", "session/prompt"])
+    XCTAssertFalse(Probe.isWaitingRecovery(hub))
+    XCTAssertTrue(world.pendingTimers.isEmpty)
+    XCTAssertTrue(hub.queuedHumanInputs.isEmpty)
+    XCTAssertEqual(Probe.deliveredCount(hub), changesCommand ? 0 : 1)
+    XCTAssertEqual(Probe.outcomes(hub).count, changesCommand ? 0 : 1)
+    XCTAssertEqual(recovered.get(), changesCommand ? [input] : [])
+    XCTAssertEqual(
+      hub.rootExhaustedStopBanner?.candidates.map(\.reason),
+      changesCommand ? [.adapterUnavailable] : nil)
   }
 }
 

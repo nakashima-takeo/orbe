@@ -24,10 +24,11 @@ extension HarnessLaunchAndFirstInputTests {
     let model = "gemini-x"
     wc.harnessHubRegistry.recordSessionModelChoice(
       .init(configId: "model", currentValue: model, options: [.init(value: model, name: model)]),
-      from: wc.harnessRuntime.probeSource(for: .agy, workspaceId: wc.current.id))
+      from: wc.harnessRuntime.probeSource(for: .agy, workspaceId: wc.current.id).inDirectory(
+        repo.root))
     let (_, stream) = try launchDraft(in: wc)
     let store = wc.harnessRuntime.usageStore
-    pumpMain(until: { store.inFlight.isEmpty })
+    pumpMain(until: { store.canRefreshManually }, "使用量を手動更新できる状態")
 
     for isExhausted in [true, false] {
       for (command, percent) in [

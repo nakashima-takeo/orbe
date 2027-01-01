@@ -176,7 +176,12 @@ extension HarnessListModelsRuntimeTests {
       try await runtime.listModels(
         .init(cli: .agy, refresh: false), workspaceId: workspace, currentHub: nil)
     }
-    pumpMain(until: { runtime.modelProbeStore.cacheRevision == 1 })
+    pumpMain(until: {
+      runtime.modelCatalog(
+        settings: runtime.effectiveSettingsForWorkspace(workspace), workspaceId: workspace
+      )
+      .entry(for: .agy).options.map(\.value) == [Self.agyModel]
+    })
     XCTAssertEqual(gate.wasCancelled, changesExecutable)
     func assertQuota() throws {
       let json = try Support.awaitMain { try await request.value }

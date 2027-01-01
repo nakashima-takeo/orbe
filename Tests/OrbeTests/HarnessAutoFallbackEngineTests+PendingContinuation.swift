@@ -34,7 +34,7 @@ extension HarnessAutoFallbackEngineTests {
       hub.submitHuman(
         "/deploy\n!say 前半\n!prompt-error-on claude/fake-small -32003 {}\n"
           + "!prompt-error-on codex/fake-small -32003 {}")
-      pumpMain(until: { Probe.isWaitingRecovery(hub) && hub.rootSession.pumpTask == nil })
+      pumpMain(until: { Probe.isWaitingRecovery(hub) && world.pendingTimers.count == 1 })
       world.exhaust(.claude)
       world.recover(.codex)
       world.fireLatestTimer()
@@ -43,7 +43,7 @@ extension HarnessAutoFallbackEngineTests {
         waitsAgain ? HarnessFallbackWorld.quota(.codex, percent: 100, resetsIn: 3_600) : largeOnly
       switching.release()
       if waitsAgain {
-        pumpMain(until: { hub.rootSession.kind == .codex && hub.rootSession.pumpTask == nil })
+        pumpMain(until: { Probe.exhaustedLogs(hub).count == 2 && world.pendingTimers.count == 1 })
         XCTAssertTrue(Probe.isWaitingRecovery(hub))
         XCTAssertEqual(log.texts.count - sent, 1)
         try assertRepeatedWait(hub, world: world)
@@ -61,7 +61,7 @@ extension HarnessAutoFallbackEngineTests {
       XCTAssertEqual(
         texts.map { $0.contains(request) },
         recoversSameModel ? [false, true, false] : [false, true])
-      XCTAssertEqual(hub.rootSession.currentModel, "fake-large")
+      XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.model, "fake-large")
       XCTAssertEqual(Probe.deliveredCount(hub), 1)
       guard case .completed = Probe.outcomes(hub).last else {
         return XCTFail("\(Probe.outcomes(hub))")
@@ -86,7 +86,7 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertEqual(candidates.map(\.model), ["fake-small", "fake-small", "fake-large"])
     XCTAssertTrue(candidates.allSatisfy(\.reason.isRecoverableQuota))
     world.fireLatestTimer()
-    pumpMain(until: { hub.rootSession.pumpTask == nil && world.pendingTimers.count == 1 })
+    pumpMain(until: { world.pendingTimers.count == 1 })
     XCTAssertEqual(Probe.exhaustedLogs(hub), logs)
   }
 
@@ -96,13 +96,13 @@ extension HarnessAutoFallbackEngineTests {
       chain: [Support.fake(.claude), Support.fake(.codex)],
       launcher: Support.fakeLauncher(defaultArgs: log.launchArguments + Self.sameSessionId))
     defer { Support.shutdown(hub) }
-    let previousId = try XCTUnwrap(hub.rootSession.agentSessionId)
+    let previousId = try XCTUnwrap(hub.sessionSnapshot(id: "s1")?.agentSessionId)
 
     hub.submitHuman("!say 前半\n!prompt-error-on claude/fake-small -32003 {}")
     Support.waitForOutcomes(in: hub, atLeast: 1)
 
-    XCTAssertEqual(hub.rootSession.kind, .codex)
-    XCTAssertEqual(hub.rootSession.agentSessionId, previousId)
+    XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.kind, .codex)
+    XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.agentSessionId, previousId)
     XCTAssertEqual(log.texts.map { $0.contains("!say 前半") }, [true, true])
     XCTAssertEqual(Probe.deliveredCount(hub), 1)
     guard case .completed = Probe.outcomes(hub).last else {

@@ -18,15 +18,17 @@ extension HarnessEffortTests {
       for change in Change.allCases {
         requests.clear()
         let gate = TestScratch.caseDir.appendingPathComponent("effort-\(delivered)-\(change).gate")
-        let hub = try openConversation(.agy, launcher: launcher(["--effort-gate", gate.path]))
+        let launch = launcher(["--effort-gate", gate.path])
+        let command = try Support.awaitMain { try await launch(.agy) }
+        let hub = try openConversation(.agy, launcher: launch)
         let world = HarnessFallbackWorld(chain: [Support.fake(.agy)])
         world.install(on: hub)
         let agy = HarnessAgyConnectionWorld(
-          connected: try XCTUnwrap(hub.rootSession.connection?.adapterCommand), world: world)
+          connected: command, world: world)
         agy.install(on: hub)
         agy.load(delivered ? 10 : 100)
         hub.submitHuman(delivered ? "!say 途中\n!prompt-error -32003 {}" : "!say 回復後の回答")
-        pumpMain(until: { Probe.isWaitingRecovery(hub) && hub.rootSession.pumpTask == nil })
+        pumpMain(until: { Probe.isWaitingRecovery(hub) && world.pendingTimers.count == 1 })
         try select("low", in: hub)
         agy.load(10)
         world.fireLatestTimer()
@@ -38,7 +40,11 @@ extension HarnessEffortTests {
         case .command: agy.changeCommand()
         }
         try Data().write(to: gate)
-        pumpMain(until: { hub.rootSession.pumpTask == nil }, "effort の応答後の判定")
+        pumpMain(
+          until: {
+            !Probe.outcomes(hub).isEmpty || !world.pendingTimers.isEmpty
+              || hub.rootExhaustedStopBanner != nil
+          }, "effort の応答後の判定")
 
         let resumes = change == .none
         let prompts = requests.sent.filter { $0 == "session/prompt" }.count
@@ -60,12 +66,18 @@ extension HarnessEffortTests {
       requests.clear()
       let gate = TestScratch.caseDir.appendingPathComponent("effort-\(changesCommand).gate")
       let switching = AsyncGate()
+      let log = HarnessPromptLog()
+      let sent = log.texts.count
       let launch = launcher(["--effort-gate", gate.path])
-      let command = try Support.awaitMain { try await launch(.agy) }
+      let agyLaunch = launcher(["--effort-gate", gate.path] + log.launchArguments)
+      let command = try Support.awaitMain { try await agyLaunch(.agy) }
       let hub = try openConversation(
         .codex,
         launcher: { kind in
-          if kind == .agy { _ = await switching.wait() }
+          if kind == .agy {
+            _ = await switching.wait()
+            return command
+          }
           return try await launch(kind)
         })
       defer { switching.release() }
@@ -80,7 +92,7 @@ extension HarnessEffortTests {
       world.exhaust(.codex)
       let input = "!say 回復後の回答"
       hub.submitHuman(input)
-      pumpMain(until: { Probe.isWaitingRecovery(hub) && hub.rootSession.pumpTask == nil })
+      pumpMain(until: { Probe.isWaitingRecovery(hub) && world.pendingTimers.count == 1 })
       try select("low", in: hub)
       world.recover(.codex)
       world.fireLatestTimer()
@@ -92,10 +104,11 @@ extension HarnessEffortTests {
       pumpMain(until: { switching.hasEntered }, "agy の起動")
       if changesCommand { agy.changeCommand() }
       switching.release()
-      pumpMain(until: { hub.rootSession.pumpTask == nil }, "agy への切替後の判定")
+      pumpMain(
+        until: { Probe.outcomes(hub).count == 2 || !world.pendingTimers.isEmpty }, "agy への切替後の判定")
 
-      XCTAssertEqual(hub.rootSession.kind, .agy)
-      XCTAssertEqual(hub.rootSession.connection?.adapterCommand, command)
+      XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.kind, .agy)
+      XCTAssertEqual(log.texts.count - sent, changesCommand ? 0 : 1)
       XCTAssertEqual(Probe.deliveredCount(hub) - delivered, changesCommand ? 0 : 1)
       XCTAssertEqual(
         Probe.exhaustedLogs(hub).map(\.mode),

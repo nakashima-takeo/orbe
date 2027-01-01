@@ -40,7 +40,11 @@ final class HarnessModelCatalogTests: OrbeTestCase {
       try await runtime.listModels(
         .init(cli: nil, refresh: true), workspaceId: workspace, currentHub: nil)
     }
-    pumpMain(until: { gate.hasEntered && runtime.modelProbeStore.cacheRevision == 2 })
+    pumpMain(until: {
+      let catalog = runtime.modelCatalog(
+        settings: runtime.effectiveSettingsForWorkspace(workspace), workspaceId: workspace)
+      return gate.hasEntered && kinds.allSatisfy { catalog.entry(for: $0).currentModel == "x" }
+    })
     setModels("y", effort: "high")
     for kind in kinds {
       let other = runtime.probeSource(for: kind, workspaceId: UUID())

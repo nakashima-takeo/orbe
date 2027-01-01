@@ -127,14 +127,14 @@ extension HarnessAutoFallbackEngineTests {
         ]))
       defer { Support.shutdown(hub) }
       let agy = HarnessAgyConnectionWorld(
-        connected: try XCTUnwrap(hub.rootSession.connection?.adapterCommand), world: world)
+        connected: Support.fakeCommand(.agy, arguments: agyLog.launchArguments), world: world)
       agy.install(on: hub)
       agy.load(100)
       world.exhaust(.codex)
       let input = "!say 最初の依頼"
       let next = "!say 追加入力"
       hub.submitHuman(input)
-      pumpMain(until: { Probe.isWaitingRecovery(hub) && hub.rootSession.pumpTask == nil })
+      pumpMain(until: { Probe.isWaitingRecovery(hub) && world.pendingTimers.count == 1 })
       if !matches { agy.changeCommand() }
       agy.load(10)
       if addsInput {
@@ -142,7 +142,8 @@ extension HarnessAutoFallbackEngineTests {
       } else {
         world.fireLatestTimer()
       }
-      pumpMain(until: { hub.rootSession.pumpTask == nil })
+      pumpMain(
+        until: { !Probe.outcomes(hub).isEmpty || !world.pendingTimers.isEmpty }, "配信結果または回復確認の再予約")
       XCTAssertEqual(Probe.isWaitingRecovery(hub), !matches)
       XCTAssertEqual(agyLog.sent.filter { $0 == "session/prompt" }.count, matches ? 1 : 0)
       XCTAssertEqual(codexLog.texts.count, earlier)
@@ -150,9 +151,9 @@ extension HarnessAutoFallbackEngineTests {
         XCTAssertEqual(hub.queuedHumanInputs.map(\.shown), addsInput ? [input, next] : [input])
         world.recover(.codex)
         world.fireLatestTimer()
-        pumpMain(until: { hub.rootSession.pumpTask == nil })
+        Support.waitForOutcomes(in: hub, atLeast: 1)
       }
-      XCTAssertEqual(hub.rootSession.kind, matches ? .agy : .codex)
+      XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.kind, matches ? .agy : .codex)
       XCTAssertEqual(agyLog.sent.filter { $0 == "session/prompt" }.count, matches ? 1 : 0)
       XCTAssertEqual(codexLog.texts.count - earlier, matches ? 0 : 1)
       XCTAssertEqual(Probe.outcomes(hub).count, 1)
@@ -174,7 +175,7 @@ extension HarnessAutoFallbackEngineTests {
     world.exhaust(.codex)
     agy.load(100)
     hub.submitHuman("!say 最初の依頼")
-    pumpMain(until: { Probe.isWaitingRecovery(hub) && hub.rootSession.pumpTask == nil })
+    pumpMain(until: { Probe.isWaitingRecovery(hub) && world.pendingTimers.count == 1 })
     XCTAssertTrue(Probe.isWaitingRecovery(hub))
     world.quotas[.codex] = HarnessFallbackFixtures.quota(
       .codex, pools: try XCTUnwrap(world.quotas[.codex]?.pools),
@@ -182,7 +183,7 @@ extension HarnessAutoFallbackEngineTests {
     agy.load(10)
     hub.submitHuman("!say 追加入力")
     Support.waitForOutcomes(in: hub, atLeast: 2)
-    XCTAssertEqual(hub.rootSession.kind, .agy)
+    XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.kind, .agy)
     XCTAssertEqual(Probe.handoffs(hub).map(\.toKind), [.agy])
     XCTAssertTrue(hub.queuedHumanInputs.isEmpty)
   }

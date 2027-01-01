@@ -26,7 +26,7 @@ extension HarnessAutoFallbackEngineTests {
         Support.shutdown(hub)
       }
       let agy = HarnessAgyConnectionWorld(
-        connected: try XCTUnwrap(hub.rootSession.connection?.adapterCommand), world: world)
+        connected: Support.fakeCommand(.agy, arguments: log.launchArguments), world: world)
       agy.install(on: hub)
       agy.load(10)
       var verifications = 0
@@ -43,7 +43,7 @@ extension HarnessAutoFallbackEngineTests {
       agy.load(percent)
       hub.handleFallbackPolicyChange(.usage(.agy))
       launch.release()
-      pumpMain(until: { hub.rootSession.pumpTask == nil }, "切替失敗後の判定")
+      pumpMain(until: { !Probe.outcomes(hub).isEmpty || !world.pendingTimers.isEmpty }, "切替失敗後の判定")
 
       let resumes = percent == 10
       XCTAssertEqual(log.texts.count - sent, resumes ? 2 : 1)
@@ -56,26 +56,31 @@ extension HarnessAutoFallbackEngineTests {
 
   func testEmptyPrioritiesReleaseTheWaitOnlyForTheMatchingAgyConnection() throws {
     for (matches, delivered) in [(true, false), (false, false), (true, true), (false, true)] {
-      let (hub, world) = try startHub(kind: .agy, chain: [Support.fake(.agy)])
+      let log = HarnessRequestLog()
+      log.clear()
+      let command = Support.fakeCommand(.agy, arguments: log.launchArguments)
+      let (hub, world) = try startHub(
+        kind: .agy, chain: [Support.fake(.agy)], launcher: { _ in command })
       defer { Support.shutdown(hub) }
-      let agy = HarnessAgyConnectionWorld(
-        connected: try XCTUnwrap(hub.rootSession.connection?.adapterCommand), world: world)
+      let agy = HarnessAgyConnectionWorld(connected: command, world: world)
       agy.install(on: hub)
       if !delivered { agy.load(100) }
       let recovered = recoveredInputs(of: hub)
       let input = delivered ? Self.interrupted : "!say 回復後の回答"
       hub.submitHuman(input)
-      pumpMain(until: { Probe.isWaitingRecovery(hub) && hub.rootSession.pumpTask == nil })
+      pumpMain(until: { Probe.isWaitingRecovery(hub) && world.pendingTimers.count == 1 })
       XCTAssertEqual(Probe.deliveredCount(hub), delivered ? 1 : 0)
 
       world.chain = []
       if !matches { agy.changeCommand() }
       hub.handleFallbackPolicyChange(.config(.fallbackPriorities))
-      pumpMain(until: { hub.rootSession.pumpTask == nil }, "優先順の変更後の判定")
+      pumpMain(until: { !Probe.outcomes(hub).isEmpty || !recovered.get().isEmpty }, "優先順の変更後の判定")
 
       XCTAssertFalse(Probe.isWaitingRecovery(hub))
       XCTAssertTrue(world.pendingTimers.isEmpty)
-      XCTAssertEqual(hub.rootSession.connection?.adapterCommand, agy.connected)
+      XCTAssertEqual(log.sent.filter { $0 == "initialize" }.count, 1)
+      XCTAssertEqual(
+        log.sent.filter { $0 == "session/prompt" }.count, (delivered ? 1 : 0) + (matches ? 1 : 0))
       XCTAssertEqual(Probe.deliveredCount(hub), matches || delivered ? 1 : 0)
       XCTAssertEqual(recovered.get(), matches || delivered ? [] : [input])
       XCTAssertEqual(
@@ -98,13 +103,17 @@ extension HarnessAutoFallbackEngineTests {
 
   func testAgyWithoutUsageSupportReceivesTheInputOnlyWhenItsCommandMatches() throws {
     for matches in [true, false] {
-      let (hub, world) = try startHub(kind: .codex, chain: [Support.fake(.codex)])
+      let log = HarnessRequestLog()
+      log.clear()
+      let (hub, world) = try startHub(
+        kind: .codex, chain: [Support.fake(.codex)],
+        launcher: Support.fakeLauncher(argsByKind: [.agy: log.launchArguments]))
       defer { Support.shutdown(hub) }
       world.exhaust(.codex)
       let input = "!say 切替後の回答"
       hub.submitHuman(input)
-      pumpMain(until: { Probe.isWaitingRecovery(hub) && hub.rootSession.pumpTask == nil })
-      let command = try Support.awaitMain { try await Support.fakeLauncher()(.agy) }
+      pumpMain(until: { Probe.isWaitingRecovery(hub) && world.pendingTimers.count == 1 })
+      let command = Support.fakeCommand(.agy, arguments: log.launchArguments)
       let agy = HarnessAgyConnectionWorld(connected: command, world: world)
       agy.install(on: hub)
       if !matches { agy.changeCommand() }
@@ -113,10 +122,11 @@ extension HarnessAutoFallbackEngineTests {
 
       world.chain = [Support.fake(.agy)]
       hub.handleFallbackPolicyChange(.config(.fallbackPriorities))
-      pumpMain(until: { hub.rootSession.pumpTask == nil }, "agy への切替後の判定")
+      pumpMain(until: { !Probe.outcomes(hub).isEmpty || !recovered.get().isEmpty }, "agy への切替後の判定")
 
-      XCTAssertEqual(hub.rootSession.connection?.adapterCommand, command)
-      XCTAssertEqual(hub.rootSession.kind, .agy)
+      XCTAssertEqual(log.sent.filter { $0 == "initialize" }.count, 1)
+      XCTAssertEqual(log.sent.filter { $0 == "session/prompt" }.count, matches ? 1 : 0)
+      XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.kind, .agy)
       XCTAssertEqual(Probe.deliveredCount(hub), matches ? 1 : 0)
       XCTAssertEqual(Probe.outcomes(hub).count, matches ? 1 : 0)
       XCTAssertFalse(Probe.isWaitingRecovery(hub))
@@ -135,7 +145,7 @@ extension HarnessAutoFallbackEngineTests {
         kind: .agy, chain: [Support.fake(.agy), Support.fake(.codex)])
       defer { Support.shutdown(hub) }
       let agy = HarnessAgyConnectionWorld(
-        connected: try XCTUnwrap(hub.rootSession.connection?.adapterCommand), world: world)
+        connected: Support.fakeCommand(.agy), world: world)
       agy.install(on: hub)
       hub.submitHuman("!say 準備")
       Support.waitForOutcomes(in: hub, atLeast: 1)
@@ -147,7 +157,7 @@ extension HarnessAutoFallbackEngineTests {
 
       let handsOff = percent == 100
       XCTAssertEqual(Probe.handoffs(hub).map(\.toKind), handsOff ? [.codex] : [])
-      XCTAssertEqual(hub.rootSession.kind, handsOff ? .codex : .agy)
+      XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.kind, handsOff ? .codex : .agy)
       XCTAssertEqual(Probe.deliveredCount(hub), 2)
       if handsOff { try assertHandoffBeforeLastDelivery(in: hub) }
       guard case .completed = Probe.outcomes(hub).last else {
@@ -162,7 +172,7 @@ extension HarnessAutoFallbackEngineTests {
       let (hub, world) = try startHub(kind: .agy, chain: [Support.fake(.agy)] + codex)
       defer { Support.shutdown(hub) }
       let agy = HarnessAgyConnectionWorld(
-        connected: try XCTUnwrap(hub.rootSession.connection?.adapterCommand), world: world)
+        connected: Support.fakeCommand(.agy), world: world)
       agy.install(on: hub)
       agy.changeCommand()
       agy.load(100)
@@ -170,7 +180,7 @@ extension HarnessAutoFallbackEngineTests {
       let recovered = recoveredInputs(of: hub)
       let input = "!say 回答"
       hub.submitHuman(input)
-      pumpMain(until: { !Probe.exhaustedLogs(hub).isEmpty && hub.rootSession.pumpTask == nil })
+      pumpMain(until: { !world.pendingTimers.isEmpty || !recovered.get().isEmpty })
 
       let reasons: [HarnessFallbackExhaustedCandidateReason] =
         [.adapterUnavailable]
@@ -189,27 +199,27 @@ extension HarnessAutoFallbackEngineTests {
 
   func testPATHChangeKeepsTheRecoveryOnlyWhenTheExecutableIsAlreadyResolved() throws {
     for resolvesByPATH in [false, true] {
+      let log = HarnessRequestLog()
+      log.clear()
+      let base = Support.fakeCommand(.agy, arguments: log.launchArguments)
+      let command = HarnessAdapterCommand(
+        executable: base.executable, arguments: base.arguments,
+        environment: base.environment, resolvesExecutableByPATH: resolvesByPATH,
+        agyLaunch: base.agyLaunch)
       let (hub, world) = try startHub(
-        kind: .agy, chain: [Support.fake(.agy)],
-        launcher: { kind in
-          let command = try await Support.fakeLauncher()(kind)
-          return HarnessAdapterCommand(
-            executable: command.executable, arguments: command.arguments,
-            environment: command.environment, resolvesExecutableByPATH: resolvesByPATH,
-            agyLaunch: command.agyLaunch)
-        })
+        kind: .agy, chain: [Support.fake(.agy)], launcher: { _ in command })
       defer { Support.shutdown(hub) }
-      let agy = HarnessAgyConnectionWorld(
-        connected: try XCTUnwrap(hub.rootSession.connection?.adapterCommand), world: world)
+      let agy = HarnessAgyConnectionWorld(connected: command, world: world)
       agy.install(on: hub)
       agy.changePATH()
       agy.load(100)
       let recovered = recoveredInputs(of: hub)
       let input = "!say 回復後の回答"
       hub.submitHuman(input)
-      pumpMain(until: { !Probe.exhaustedLogs(hub).isEmpty && hub.rootSession.pumpTask == nil })
+      pumpMain(until: { !world.pendingTimers.isEmpty || !recovered.get().isEmpty })
       XCTAssertEqual(Probe.isWaitingRecovery(hub), !resolvesByPATH)
       XCTAssertEqual(recovered.get(), resolvesByPATH ? [input] : [])
+      XCTAssertFalse(log.sent.contains("session/prompt"))
       guard !resolvesByPATH else { continue }
 
       agy.load(10)
@@ -217,7 +227,8 @@ extension HarnessAutoFallbackEngineTests {
       Support.waitForOutcomes(in: hub, atLeast: 1)
       XCTAssertFalse(Probe.isWaitingRecovery(hub))
       XCTAssertEqual(Probe.deliveredCount(hub), 1)
-      XCTAssertEqual(hub.rootSession.connection?.adapterCommand, agy.connected)
+      XCTAssertEqual(log.sent.filter { $0 == "initialize" }.count, 1)
+      XCTAssertEqual(log.sent.filter { $0 == "session/prompt" }.count, 1)
     }
   }
 

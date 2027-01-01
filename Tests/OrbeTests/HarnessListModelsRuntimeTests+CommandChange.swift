@@ -121,7 +121,7 @@ extension HarnessListModelsRuntimeTests {
     usage.gates.set([gate])
     models.outcomes.set([.codex: fetched("x")])
     let pending = request(.codex, in: runtime, workspace)
-    pumpMain(until: { gate.hasEntered && runtime.modelProbeStore.cacheRevision == 1 })
+    pumpMain(until: { gate.hasEntered && self.usableModels(in: runtime, workspace) == ["x"] })
     XCTAssertEqual(usableModels(in: runtime, workspace), ["x"])
     changeAndRestoreCommand()
     gate.release()

@@ -6,7 +6,17 @@ import XCTest
 
 extension WindowControllerHarnessAdapterTests {
   private func agyCommand(profile: String) -> String {
-    "PROFILE=\(profile) '\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy"
+    let base = "PROFILE=\(profile) '\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy"
+    guard profile == "A" else { return base }
+    return base + " "
+      + HarnessRequestLog().launchArguments.map(ShellWord.quoted).joined(separator: " ")
+  }
+
+  private func backgroundUsage(_ wc: WindowController) throws -> HarnessAgyUsageCommand {
+    let runtime = wc.harnessRuntime
+    let settings = runtime.effectiveSettingsForWorkspace(wc.workspaces[1].id)
+    let adapter = try runtime.adapterResolver.resolveCommand(for: .agy, settings: settings)
+    return try XCTUnwrap(HarnessAgyUsageCommand(adapterCommand: adapter))
   }
 
   private func openAgyConversation(
@@ -42,8 +52,7 @@ extension WindowControllerHarnessAdapterTests {
       wc.session.finalizeHarnessForTermination()
     }
     let command = agyCommand(profile: "A")
-    let connection = try XCTUnwrap(hub.rootSession.connection)
-    let usage = try XCTUnwrap(connection.agyUsage)
+    let usage = try backgroundUsage(wc)
     let stale = AsyncGate()
     provider.gates.set([stale])
     defer { stale.release() }
@@ -65,7 +74,10 @@ extension WindowControllerHarnessAdapterTests {
     provider.outcomes.set([.agy: .loaded(pools: [pool], overage: nil)])
     hub.submitHuman("!say ⚠ Quota exceeded.")
     Support.waitForOutcomes(in: hub, atLeast: 1)
-    XCTAssertTrue(hub.rootSession.connection === connection)
+    let sent = HarnessRequestLog().sent
+    XCTAssertEqual(sent.filter { $0 == "initialize" }.count, 1)
+    XCTAssertEqual(sent.filter { $0 == "session/prompt" }.count, 1)
+    XCTAssertFalse(sent.contains("session/resume"))
     XCTAssertEqual(provider.calls.get().map(\.command), [command, command])
     XCTAssertEqual(
       HarnessAutoFallbackProbe.outcomes(hub).last,
@@ -84,7 +96,7 @@ extension WindowControllerHarnessAdapterTests {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.session.finalizeHarnessForTermination()
     }
-    let usage = try XCTUnwrap(hub.rootSession.connection?.agyUsage)
+    let usage = try backgroundUsage(wc)
     let check = Task { @MainActor in
       await hub.verifyAgyQuotaExhaustion(forModel: nil, usage: usage)
     }

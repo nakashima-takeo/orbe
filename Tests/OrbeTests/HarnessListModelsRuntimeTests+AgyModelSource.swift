@@ -121,7 +121,11 @@ extension HarnessListModelsRuntimeTests {
       let saved = refetches ? ["gemini-y"] : nil
       XCTAssertEqual(
         runtime.hubRegistry.cachedModelChoice(for: .agy)?.options.map(\.value), saved)
-      XCTAssertEqual(runtime.effortCatalog.candidates[.agy].map { Array($0.keys) }, saved)
+      let source = runtime.probeSource(for: .agy, workspaceId: workspace)
+      XCTAssertNil(runtime.effortCatalog.candidates(for: source, model: "gemini-x"))
+      XCTAssertEqual(
+        runtime.effortCatalog.candidates(for: source, model: "gemini-y")?.options.map(\.value),
+        refetches ? ["high"] : nil)
       XCTAssertEqual(runtime.modelProbeStore.status(for: .agy), .idle)
       XCTAssertEqual(models.calls.get().count, refetches ? 2 : 1)
     }

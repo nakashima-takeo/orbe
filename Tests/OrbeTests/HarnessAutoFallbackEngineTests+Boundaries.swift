@@ -87,7 +87,7 @@ extension HarnessAutoFallbackEngineTests {
       XCTAssertEqual(store.quota(for: .agy).pools, [other])
       if thirdPartyUsage < 100 {
         XCTAssertEqual(Probe.modelSwitches(hub).map(\.current), [thirdParty])
-        XCTAssertEqual(hub.rootSession.currentModel, thirdParty)
+        XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.model, thirdParty)
       } else {
         let handoff = try XCTUnwrap(Probe.handoffs(hub).first)
         XCTAssertEqual(handoff.toKind, .codex)

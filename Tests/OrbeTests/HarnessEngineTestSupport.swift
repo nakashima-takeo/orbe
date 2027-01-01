@@ -143,19 +143,18 @@ enum HarnessEngineTestSupport {
     argsByKind: [HarnessAgentKind: [String]] = [:],
     defaultArgs: [String] = []
   ) -> HarnessAdapterLauncher {
-    { kind in
-      let styleArgs = ["--cli-style", kind.rawValue]
-      let extra = argsByKind[kind] ?? defaultArgs
-      return HarnessAdapterCommand(
-        executable: HarnessTestSupport.fakeACPPath,
-        arguments: styleArgs + extra,
-        environment: ["PATH": "/usr/bin:/bin"],
-        agyLaunch: kind == .agy
-          ? .init(
-            executable: .init(HarnessTestSupport.fakeACPPath),
-            probePrefix: []) : nil
-      )
-    }
+    { kind in fakeCommand(kind, arguments: argsByKind[kind] ?? defaultArgs) }
+  }
+
+  static func fakeCommand(_ kind: HarnessAgentKind, arguments: [String] = [])
+    -> HarnessAdapterCommand
+  {
+    HarnessAdapterCommand(
+      executable: HarnessTestSupport.fakeACPPath,
+      arguments: ["--cli-style", kind.rawValue] + arguments,
+      environment: ["PATH": "/usr/bin:/bin"],
+      agyLaunch: kind == .agy
+        ? .init(executable: .init(HarnessTestSupport.fakeACPPath), probePrefix: []) : nil)
   }
 
   static func makeOptions(
@@ -365,7 +364,11 @@ enum HarnessEngineTestSupport {
 }
 
 struct HarnessPromptLog {
-  private let path = TestScratch.caseDir.appendingPathComponent("prompts.jsonl").path
+  private let path: String
+
+  init(name: String = "prompts.jsonl") {
+    path = TestScratch.caseDir.appendingPathComponent(name).path
+  }
 
   var launchArguments: [String] { ["--dump-prompts", path] }
 
