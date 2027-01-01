@@ -1,4 +1,5 @@
 import Foundation
+import OrbeRemoteWire
 import os
 
 struct RemoteRequestKey: Hashable, Codable {
@@ -10,30 +11,42 @@ struct RemoteRequestKey: Hashable, Codable {
 final class RemoteRequestLog {
   struct Started<Reply: Codable & Sendable> {
     let ifInterrupted: Reply
-    let finish: @MainActor (_ save: @escaping @MainActor (Reply) -> Void) async -> Reply
+    let finish: @MainActor (_ progress: Progress<Reply>) async -> Reply
   }
 
-  private struct Entry: Codable {
+  struct Progress<Reply> {
+    let save: @MainActor (Reply) -> Void
+    let setTitle: @MainActor (String) -> Void
+    let confirmStart: @MainActor () -> Void
+  }
+
+  struct Entry: Codable {
     let key: RemoteRequestKey
     let verb: String
     var reply: Data
+    var start: Start?
   }
 
   static let fileName = "remote-requests.json"
-  private static let limit = 200
+  private static let replyLimit = 200
+  private static let endedStartLimit = 20
 
+  var onChange: () -> Void = {}
   private let url: URL
-  private var entries: [Entry]
+  private let date: () -> Date
+  private(set) var entries: [Entry] { didSet { onChange() } }
   private var running: [RemoteRequestKey: Task<Data?, Never>] = [:]
 
-  init(directory: URL) {
+  init(directory: URL, date: @escaping () -> Date = Date.init) {
     url = directory.appendingPathComponent(Self.fileName)
+    self.date = date
     entries =
       (try? JSONDecoder().decode([Entry].self, from: Data(contentsOf: url))) ?? []
   }
 
   func run<Reply: Codable & Sendable>(
     _ key: RemoteRequestKey, verb: String, ifInterrupted: Reply,
+    conversation: StartConversationRequest? = nil,
     start: @MainActor () throws(ControlError) -> Started<Reply>
   ) async -> Result<Reply, ControlError> {
     do throws(ControlError) {
@@ -41,7 +54,8 @@ final class RemoteRequestLog {
       if let known = entries.first(where: { $0.key == key }) {
         entry = known
       } else {
-        entry = try begin(key, verb: verb, ifInterrupted: ifInterrupted, start: start)
+        entry = try add(key, verb: verb, reply: ifInterrupted, conversation: conversation)
+        try begin(key, start: start)
       }
       guard entry.verb == verb else {
         throw ControlError(
@@ -54,16 +68,27 @@ final class RemoteRequestLog {
     }
   }
 
+  func isRunning(_ key: RemoteRequestKey) -> Bool { running[key] != nil }
+
+  func change(_ key: RemoteRequestKey, _ change: (inout Entry) -> Void) {
+    guard let index = entries.firstIndex(where: { $0.key == key }) else { return }
+    change(&entries[index])
+    saveOrLog()
+  }
+
   func forget(_ deviceKey: Data) {
-    entries.removeAll { $0.key.deviceKey == deviceKey }
+    entries.removeAll { $0.key.deviceKey == deviceKey && $0.start == nil }
+    saveOrLog()
+  }
+
+  func forgetAll() {
+    entries = []
     saveOrLog()
   }
 
   private func begin<Reply: Codable & Sendable>(
-    _ key: RemoteRequestKey, verb: String, ifInterrupted: Reply,
-    start: @MainActor () throws(ControlError) -> Started<Reply>
-  ) throws(ControlError) -> Entry {
-    let entry = try add(key, verb: verb, reply: ifInterrupted)
+    _ key: RemoteRequestKey, start: @MainActor () throws(ControlError) -> Started<Reply>
+  ) throws(ControlError) {
     let started: Started<Reply>
     do throws(ControlError) {
       started = try start()
@@ -72,20 +97,30 @@ final class RemoteRequestLog {
       saveOrLog()
       throw error
     }
+    let progress = Progress<Reply>(
+      save: { self.record($0, for: key) },
+      setTitle: { title in self.change(key) { $0.start?.title = title } },
+      confirmStart: { self.change(key) { $0.start = nil } })
     running[key] = Task {
-      let reply = await started.finish { self.record($0, for: key) }
+      let reply = await started.finish(progress)
       running[key] = nil
       return record(reply, for: key)
     }
     record(started.ifInterrupted, for: key)
-    return entry
   }
 
   private func add(
-    _ key: RemoteRequestKey, verb: String, reply: some Encodable
+    _ key: RemoteRequestKey, verb: String, reply: some Encodable,
+    conversation: StartConversationRequest?
   ) throws(ControlError) -> Entry {
+    guard conversation == nil || !startIds.contains(key.requestId) else {
+      throw ControlError(
+        code: -32602, message: "invalid requestId: already used by another device")
+    }
     do {
-      let entry = Entry(key: key, verb: verb, reply: try JSONEncoder().encode(reply))
+      let entry = Entry(
+        key: key, verb: verb, reply: try JSONEncoder().encode(reply),
+        start: conversation.map { Start($0, at: date()) })
       entries.append(entry)
       try save()
       return entry
@@ -101,6 +136,7 @@ final class RemoteRequestLog {
     if let index = entries.firstIndex(where: { $0.key == key }) {
       var entry = entries.remove(at: index)
       entry.reply = data
+      if entry.startReply?.outcome == .started { entry.start = nil }
       entries.append(entry)
       removeOldest()
       saveOrLog()
@@ -109,13 +145,17 @@ final class RemoteRequestLog {
   }
 
   private func removeOldest() {
-    let finished = entries.map(\.key).filter { running[$0] == nil }
-    let oldest = Set(finished.dropLast(Self.limit))
+    let endedStarts = entries.indices.filter {
+      entries[$0].start != nil && !isRunning(entries[$0].key)
+    }
+    for index in endedStarts.dropLast(Self.endedStartLimit) { entries[index].start = nil }
+    let replies = entries.filter { $0.start == nil && !isRunning($0.key) }.map(\.key)
+    let oldest = Set(replies.dropLast(Self.replyLimit))
     entries.removeAll { oldest.contains($0.key) }
   }
 
   private func save() throws {
-    try JSONEncoder().encode(entries).write(to: url, options: .atomic)
+    try PrivateFile.write(JSONEncoder().encode(entries), to: url)
   }
 
   private func saveOrLog() {

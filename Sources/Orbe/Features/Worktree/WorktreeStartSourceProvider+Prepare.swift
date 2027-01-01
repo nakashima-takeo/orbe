@@ -2,7 +2,7 @@ import Foundation
 
 extension WorktreeStartSourceProvider {
   func prepare(
-    _ id: String, by creation: WorktreeDeviceCreation
+    _ id: String, by creation: WorktreeDeviceCreation, setTitle: @MainActor (String) -> Void
   ) async -> WorktreeRepoFacts.DirectoryResolution {
     guard let source = WorktreeStartSource(id: id) else {
       return .failed(facts.localization.string(.conversationStartSourceNotFound))
@@ -16,6 +16,7 @@ extension WorktreeStartSourceProvider {
     let plan = await value {
       creation.handle.isCancelled ? .unavailable(quitting) : self.plan(for: source)
     }
+    if let title = title(of: source) { setTitle(title) }
     switch plan {
     case .unavailable(let reason): return .failed(reason)
     case .ready(let destination):
@@ -54,6 +55,14 @@ extension WorktreeStartSourceProvider {
       }
       if isFetching(kind) { return nil }
       return gitHubFailure(kind).map(WorktreeStartPlan.unavailable) ?? planner.notFound
+    }
+  }
+
+  private func title(of source: WorktreeStartSource) -> String? {
+    switch source {
+    case .newBranch: nil
+    case .localBranch(let name), .remoteBranch(let name): name
+    case .item(let kind, let number): item(kind, number)?.title
     }
   }
 

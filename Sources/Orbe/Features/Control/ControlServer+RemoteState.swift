@@ -8,7 +8,8 @@ extension ControlServer {
     let peer = conn.peer
     DispatchQueue.main.async {
       let state = Result { () throws(ControlError) in
-        try self.requireTarget(for: peer).controlRemoteState()
+        let state = try self.requireTarget(for: peer).controlRemoteState()
+        return peer.isDevice ? self.addStarts(to: state) : state
       }
       self.queue.async {
         switch state {
@@ -26,10 +27,15 @@ extension ControlServer {
     DispatchQueue.main.async {
       self.isRemoteStateScheduled = false
       guard let state = self.target?.controlRemoteState() else { return }
+      let deviceState = self.addStarts(to: state)
       self.queue.async {
-        for conn in self.connections { conn.publish(state) }
+        for conn in self.connections { conn.publish(conn.peer.isDevice ? deviceState : state) }
       }
     }
+  }
+
+  private func addStarts(to state: RemoteState) -> RemoteState {
+    MainActor.assumeIsolated { remoteAccess?.requestLog.addStarts(to: state) } ?? state
   }
 
   func updateRemoteStateWatched() {

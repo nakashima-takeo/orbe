@@ -17,7 +17,7 @@ extension SessionControllerStartSourcesTests {
         workspaceId: ids.main, agent: "claude", prompt: "直して", requestId: UUID(), source: source))
     XCTAssertEqual(started.ifInterrupted, StartConversationReply(outcome: .unknown))
     let run = StartRun()
-    Task { run.reply = await started.finish { run.saved.append($0) } }
+    Task { run.reply = await started.finish(.observing(save: { run.saved.append($0) })) }
     return run
   }
 

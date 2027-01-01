@@ -39,7 +39,9 @@ extension ControlServer {
         let access = try self.requireRemoteAccess(for: .device(key: deviceKey))
         let reply = await access.requestLog.run(
           RemoteRequestKey(deviceKey: deviceKey, requestId: request.requestId),
-          verb: "start_conversation", ifInterrupted: StartConversationReply(outcome: .unknown)
+          verb: RemoteRequestLog.startVerb,
+          ifInterrupted: StartConversationReply(outcome: .unknown),
+          conversation: request
         ) { () throws(ControlError) in
           try self.requireTarget(for: .device(key: deviceKey)).controlStartConversation(request)
         }

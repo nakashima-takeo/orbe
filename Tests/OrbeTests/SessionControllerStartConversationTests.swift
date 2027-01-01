@@ -76,7 +76,7 @@ final class SessionControllerStartConversationTests: OrbeTestCase {
   private func finish(
     _ started: RemoteRequestLog.Started<StartConversationReply>
   ) throws -> StartConversationReply {
-    try Support.awaitMain { await started.finish { _ in } }
+    try Support.awaitMain { await started.finish(.observing()) }
   }
 
   private func options(in workspace: UUID? = nil) throws -> [StartOptions.Agent] {
@@ -249,6 +249,6 @@ final class SessionControllerStartConversationTests: OrbeTestCase {
     try assertFails(
       request("claude"), "端末を開けません。Mac で Orbe の端末の状態を確認してください。")
     session.beginTerminationGuard()
-    try assertFails(request("harness"), "Orbe は終了処理中です。")
+    try assertFails(request("harness"), "Orbe を終了したため、始められませんでした。")
   }
 }

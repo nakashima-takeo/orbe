@@ -1,0 +1,120 @@
+import Foundation
+import OrbeRemoteWire
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+extension SessionControllerStartSourcesTests {
+  private final class Listing {
+    let wire: WireClient
+    private(set) var rows: [UUID: RemoteState.Start]
+    private(set) var tabs: [Int: RemoteState.Tab]
+    private(set) var moments: [Set<UUID>] = []
+
+    init(on wire: WireClient) throws {
+      self.wire = wire
+      let state = try decodeRemote(RemoteState.self, from: wire.call("watch_state")["result"])
+      rows = Dictionary(uniqueKeysWithValues: state.starts.map { ($0.id, $0) })
+      tabs = Dictionary(uniqueKeysWithValues: state.tabs.map { ($0.id, $0) })
+    }
+
+    func receive() throws {
+      nextTurn()
+      wire.send(["jsonrpc": "2.0", "id": "drained", "method": "list_workspaces"])
+      while let message = wire.nextResponse(), message["id"] == nil {
+        let change = try decodeRemote(RemoteStateChange.self, from: message["params"])
+        for id in change.starts.removed { rows[id] = nil }
+        for id in change.tabs.removed { tabs[id] = nil }
+        for row in change.starts.changed { rows[row.id] = row }
+        for tab in change.tabs.changed { tabs[tab.id] = tab }
+        moments.append(Set(rows.keys).union(tabs.values.compactMap(\.startId)))
+      }
+    }
+  }
+
+  private func makeMac() -> RemoteMac {
+    let mac = RemoteMac(server: .shared)
+    addTeardownBlock { @MainActor in
+      mac.stop()
+      ControlServer.shared.target = nil
+    }
+    ControlServer.shared.target = session
+    return mac
+  }
+
+  private func begin(
+    _ source: String, from wire: WireClient
+  ) throws -> StartConversationRequest {
+    let request = StartConversationRequest(
+      workspaceId: ids.main, agent: "claude", prompt: "直して", requestId: UUID(), source: source)
+    let params = try JSONSerialization.jsonObject(with: JSONEncoder().encode(request))
+    wire.send(["id": "start", "method": "start_conversation", "params": params])
+    return request
+  }
+
+  private func result<Reply: Decodable>(_ id: String, on wire: WireClient) throws -> Reply {
+    let response = try XCTUnwrap(wire.nextResponse())
+    XCTAssertEqual(response["id"] as? String, id)
+    return try decodeRemote(Reply.self, from: response["result"])
+  }
+
+  func testAStartIsListedAsARowOrATabFromTheRequestUntilItHasStarted() throws {
+    try installHook(waitingAtGate)
+    let mac = makeMac()
+    let phone = try mac.signIn(mac.register())
+    let listing = try Listing(on: mac.signIn(mac.register(RemoteDevice(name: "iPad"))))
+    let request = try begin("remote:origin/feat", from: phone)
+    pumpMain(until: { hasReachedGate }, timeout: 20, "作成が始まらない")
+    try listing.receive()
+    XCTAssertEqual(
+      listing.rows[request.requestId],
+      RemoteState.Start(
+        startId: request.requestId, workspaceId: ids.main, agent: "claude", state: "starting",
+        startedAt: RemoteTimestamp(RemoteMac.date), promptExcerpt: "直して", title: "origin/feat"))
+
+    FileManager.default.createFile(atPath: gate, contents: nil)
+    pumpMain(until: { session.workspaces[0].tabs.count == 3 }, timeout: 20, "タブが開かない")
+    let tab = try XCTUnwrap(session.workspaces[0].tabs.first { ![1, 2].contains($0.id) })
+    try listing.receive()
+    XCTAssertEqual(listing.tabs[tab.id]?.startId, request.requestId)
+    XCTAssertEqual(listing.rows[request.requestId]?.state, "starting")
+
+    setReportedState(tab, "working", command: "claude")
+    let reply: StartConversationReply = try result("start", on: phone)
+    XCTAssertEqual(reply, StartConversationReply(outcome: .started, tabId: tab.id))
+    try listing.receive()
+    XCTAssertEqual(listing.rows, [:])
+    XCTAssertEqual(listing.tabs[tab.id]?.startId, request.requestId)
+    let moments = listing.moments.drop { $0.isEmpty }
+    XCTAssertFalse(moments.isEmpty)
+    XCTAssertTrue(moments.allSatisfy { $0 == [request.requestId] }, "\(moments)")
+  }
+
+  func testTheControlSocketDoesNotGetTheStarts() throws {
+    let mac = makeMac()
+    let phone = try mac.signIn(mac.register())
+    let socket = ControlWire(target: nil)
+    addTeardownBlock { socket.teardown() }
+    ControlServer.shared.target = session
+    _ = try socket.call("watch_state")
+    _ = try begin("branch:missing", from: phone)
+    let failed: StartConversationReply = try result("start", on: phone)
+    XCTAssertEqual(failed.outcome, .failed)
+    nextTurn()
+    socket.barrier()
+
+    _ = try begin("branch:main", from: phone)
+    pumpMain(until: { session.workspaces[0].tabs.count == 3 }, timeout: 20, "タブが開かない")
+    nextTurn()
+    let params = try XCTUnwrap(socket.nextResponse()?["params"] as? [String: Any])
+    XCTAssertEqual(Set(params.keys), ["workspaces", "tabs", "requests"])
+    let changed = (params["tabs"] as? [String: Any])?["changed"] as? [[String: Any]]
+    XCTAssertEqual(changed?.contains { $0["startId"] != nil }, false)
+    XCTAssertEqual(mac.access.requestLog.startIds.count, 2, "前提: デバイスの一覧には載っている")
+    setReportedState(
+      try XCTUnwrap(session.workspaces[0].tabs.first { ![1, 2].contains($0.id) }), "working")
+    let started: StartConversationReply = try result("start", on: phone)
+    XCTAssertEqual(started.outcome, .started)
+  }
+}
