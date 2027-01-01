@@ -8,8 +8,9 @@ struct SampleData {
 
   var macs: [Mac] = []
   private(set) var conversations: [TabRef: Conversation] = [:]
-  private(set) var screens: [TabRef: String] = [:]
+  var screens: [TabRef: String] = [:]
   private(set) var requestContents: [RequestRef: RequestContent] = [:]
+  var startContents: [StartRef: Mac.Start.Content] = [:]
   private let now: Date
 
   init(now: Date, including extra: Extra? = nil, isMacMiniOffline: Bool = false) {
@@ -26,11 +27,13 @@ struct SampleData {
     addMini(to: &mini, including: extra)
     addAnswerable(to: &pro, &mini, including: extra)
     macs = [
-      Mac(id: Self.macBookPro, name: "MacBook Pro", link: .connected, contents: pro),
+      Mac(
+        id: Self.macBookPro, name: "MacBook Pro", link: .connected, contents: pro,
+        offersWorktrees: true),
       Mac(
         id: Self.macMini, name: "Mac mini",
         link: isMacMiniOffline ? .unreachable(.noAnswer, lastConnected: today(14, 38)) : .connected,
-        contents: mini),
+        contents: mini, offersWorktrees: true),
     ]
   }
 }

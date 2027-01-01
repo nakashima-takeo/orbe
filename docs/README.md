@@ -94,6 +94,7 @@ Orbe は作業場所の準備・エージェントの起動・状態確認をま
 **ios/ — iPhone アプリ**
 
 - [app](spec/ios/app.md) — 登録した Mac の状態の確認・問い合わせへの答え・指示と会話の開始
+- [start](spec/ios/start.md) — 会話を始める場所の選び方・始めている途中の会話・中断と送信し直し
 - [connection](spec/ios/connection.md) — Mac との接続・送り直し・読み直し・登録と鍵の保存
 - [notifications](spec/ios/notifications.md) — 通知の復号・宛先・押したときに開く画面・済んだ通知の消去
 

@@ -132,6 +132,7 @@ struct AgentName: View {
     Text(name ?? "")
       .textStyle(14, line: 21, weight: .semibold, isMono: true)
       .foregroundStyle(Palette.accentBright)
+      .minimumScaleFactor(0.8)
       .frame(width: 52, alignment: .leading)
   }
 }

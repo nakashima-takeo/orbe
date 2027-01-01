@@ -10,14 +10,22 @@ import Foundation
   func conversation(of tab: TabRef) -> Loading<Conversation>
   func screen(of tab: TabRef) -> Loading<String>
   func content(of request: RequestRef) -> Loading<RequestContent>
+  func content(of start: StartRef) -> Loading<Mac.Start.Content>
   func startOptions(in workspace: WorkspaceRef) -> Loading<[StartOption]>
+  func worktreeSources(in workspace: WorkspaceRef) -> Loading<WorktreeSources>
+  func latestWorktreeSources(in workspace: WorkspaceRef) -> Loading<WorktreeSources>
   func keepReading(_ source: Source) async
+  @discardableResult func read(_ source: Source) async -> Bool
 
   func answer(_ request: RequestRef, with answer: Answer) async throws(Failure) -> Receipt
-  func instruct(_ tab: TabRef, _ text: String, attempt: UUID) async throws(Failure) -> Start
+  func instruct(_ tab: TabRef, _ text: String, attempt: UUID) async throws(Failure)
+    -> InstructionResult
   func start(
-    in workspace: WorkspaceRef, agent: StartOption.ID, prompt: String, attempt: UUID
-  ) async throws(Failure) -> (TabRef, Start)
+    in workspace: WorkspaceRef, from source: WorktreeSource.ID?, agent: StartOption.ID,
+    prompt: String, attempt: UUID
+  ) async throws(Failure) -> StartResult
+  func cancel(_ start: StartRef) async throws(Failure) -> CancelResult
+  func dismiss(_ start: StartRef) async throws(Failure)
   func markRead(_ tab: TabRef)
 
   func registration(from code: String) throws(Registration.CodeFailure) -> Registration
@@ -36,14 +44,26 @@ enum Source: Hashable, Sendable {
   case conversation(TabRef)
   case screen(TabRef)
   case request(RequestRef)
+  case start(StartRef)
   case startOptions(WorkspaceRef)
+  case worktreeSources(WorkspaceRef)
+  case latestWorktreeSources(WorkspaceRef)
 }
 
 enum Receipt: Equatable, Sendable {
   case accepted, alreadyAnswered
 }
 
-enum Start: Equatable, Sendable {
+enum InstructionResult: Equatable, Sendable {
   case started
   case notStarted(message: String?)
+}
+
+enum CancelResult: Equatable, Sendable {
+  case cancelled, notCancelled
+}
+
+enum StartResult: Equatable, Sendable {
+  case received
+  case opened(TabRef, InstructionResult)
 }

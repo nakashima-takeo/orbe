@@ -25,6 +25,8 @@ struct DetailScreen: View {
           RequestView(request: request, content: content, ending: ending).id(request)
         case .content(let content, let footer):
           DetailContentView(content: content, footer: footer)
+        case .start(let start):
+          StartView(start: start, ref: StartRef(mac: subject.mac, id: start.id))
         }
       } else {
         ScreenHeader("")
@@ -43,6 +45,9 @@ struct DetailScreen: View {
       last = detail
       if isOpen { state.shown = detail.map { (subject, $0) } }
     }
+    .onChange(of: isOpen && state.hasGone(subject), initial: true) { _, hasGone in
+      if hasGone { state.path = [] }
+    }
   }
 }
 
@@ -51,15 +56,8 @@ private struct RequestView: View {
   let content: RequestContent
   let ending: String?
 
-  @State private var isAcceptingAnswers = false
-
   var body: some View {
-    VStack(spacing: 0) { answers }
-      .allowsHitTesting(isAcceptingAnswers)
-      .task {
-        try? await Task.sleep(for: .milliseconds(350))
-        isAcceptingAnswers = true
-      }
+    VStack(spacing: 0) { answers }.ignoringTapsOnAppear()
   }
 
   @ViewBuilder private var answers: some View {

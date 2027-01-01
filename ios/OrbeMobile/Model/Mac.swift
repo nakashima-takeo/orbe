@@ -15,6 +15,7 @@ struct Mac: Identifiable, Equatable, Sendable {
     var workspaces: [Workspace] = []
     var tabs: [Tab] = []
     var requests: [Request] = []
+    var starts: [Start] = []
   }
 
   struct Workspace: Identifiable, Equatable, Sendable {
@@ -37,6 +38,18 @@ struct Mac: Identifiable, Equatable, Sendable {
     var isDormant = false
     var isHeldByJob = false
     var acceptsInstruction = false
+    var startID: Start.ID?
+  }
+
+  struct Start: Identifiable, Equatable, Sendable {
+    let id: UUID
+    let workspaceID: Workspace.ID
+    let agent: String
+    var state: State
+    var number: Int?
+    var name: String?
+    var excerpt: String?
+    var message: String?
   }
 
   struct Activity: Equatable, Sendable {
@@ -65,6 +78,7 @@ struct Mac: Identifiable, Equatable, Sendable {
   var link: Link
   var contents: Contents?
   var clockOffset: TimeInterval = 0
+  var offersWorktrees = false
 }
 
 extension Mac.Request {
@@ -72,6 +86,17 @@ extension Mac.Request {
     case tab(Mac.Tab.ID)
     case background(tab: Mac.Tab.ID, folder: String)
     case job(workspaceID: Mac.Workspace.ID, name: String)
+  }
+}
+
+extension Mac.Start {
+  enum State: Equatable, Sendable {
+    case starting, notStarted, failed, unknown
+  }
+
+  struct Content: Equatable, Sendable {
+    let prompt: String
+    let source: WorktreeSource.ID?
   }
 }
 
@@ -83,3 +108,4 @@ struct MacScoped<ID: Hashable & Sendable>: Hashable, Sendable {
 typealias WorkspaceRef = MacScoped<Mac.Workspace.ID>
 typealias TabRef = MacScoped<Mac.Tab.ID>
 typealias RequestRef = MacScoped<Mac.Request.ID>
+typealias StartRef = MacScoped<Mac.Start.ID>

@@ -47,13 +47,13 @@ import Testing
     state.open(.newConversation(workspace))
     state[revision: revised] = written[0]
     state[instruction: SampleData.ciTab].text = written[1]
-    state[opening: workspace].text = written[2]
+    state[opening: .new(in: workspace)].text = written[2]
     state.path = []
     if isUnregistered { await state.unregister(mac) }
     state.open(.settings())
     let texts = [
       state[revision: revised], state[instruction: SampleData.ciTab].text,
-      state[opening: workspace].text,
+      state[opening: .new(in: workspace)].text,
     ]
     #expect(texts == (isUnregistered ? ["", "", ""] : written))
   }
