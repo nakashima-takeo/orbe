@@ -4,7 +4,7 @@ import Foundation
 public struct PeerPublicKey: Sendable {
   let key: P256.KeyAgreement.PublicKey
 
-  init(_ key: P256.KeyAgreement.PublicKey) {
+  public init(_ key: P256.KeyAgreement.PublicKey) {
     self.key = key
   }
 
@@ -30,5 +30,20 @@ public struct PeerPublicKey: Sendable {
 extension PeerPublicKey: Equatable {
   public static func == (one: PeerPublicKey, other: PeerPublicKey) -> Bool {
     one.x963Representation == other.x963Representation
+  }
+}
+
+extension PeerPublicKey: Codable {
+  public init(from decoder: any Decoder) throws {
+    let container = try decoder.singleValueContainer()
+    guard let key = Self(compressedRepresentation: try container.decode(Data.self)) else {
+      throw DecodingError.dataCorruptedError(in: container, debugDescription: "invalid public key")
+    }
+    self = key
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(compressedRepresentation)
   }
 }

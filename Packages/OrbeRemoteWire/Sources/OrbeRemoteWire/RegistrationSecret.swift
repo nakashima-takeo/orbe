@@ -38,3 +38,23 @@ public struct RegistrationSecret: Equatable, Sendable {
 }
 
 extension RegistrationSecret: SecretHolding {}
+
+// 保存してよいのは、登録の後の接続に使う値だけ。
+extension RegistrationSecret: Codable {
+  public init(from decoder: any Decoder) throws {
+    let container = try decoder.singleValueContainer()
+    guard let secret = Self(try container.decode(Data.self), for: .link) else {
+      throw DecodingError.dataCorruptedError(in: container, debugDescription: "invalid length")
+    }
+    self = secret
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    guard use == .link else {
+      throw EncodingError.invalidValue(
+        self, .init(codingPath: encoder.codingPath, debugDescription: "not a link secret"))
+    }
+    var container = encoder.singleValueContainer()
+    try container.encode(bytes)
+  }
+}

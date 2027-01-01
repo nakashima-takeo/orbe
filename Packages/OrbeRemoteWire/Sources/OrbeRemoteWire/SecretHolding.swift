@@ -1,4 +1,6 @@
-protocol SecretHolding: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {}
+public protocol SecretHolding: CustomStringConvertible, CustomDebugStringConvertible,
+  CustomReflectable
+{}
 
 extension SecretHolding {
   public var description: String { "\(Self.self)" }
