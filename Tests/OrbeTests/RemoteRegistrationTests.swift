@@ -70,10 +70,14 @@ final class RemoteRegistrationTests: OrbeTestCase {
     try proposal.wire.send("confirm", RegistrationNonce(nonce: .remoteNonce()))
     proposal.wire.waitForDisconnect()
     XCTAssertEqual(mac.pending?.candidate?.code, proposal.code)
-    for method in ["register", "confirm"] {
+    let steps: [(String, any Encodable)] = [
+      ("register", RegistrationRequest(name: "iPhone", commit: Data(count: 32))),
+      ("confirm", RegistrationNonce(nonce: .remoteNonce())),
+    ]
+    for (method, params) in steps {
       let wire = try mac.dial(proposal.device)
       _ = try wire.secure()
-      try wire.send(method, RegistrationNonce(nonce: .remoteNonce()))
+      try wire.send(method, params)
       wire.waitForDisconnect()
     }
     XCTAssertEqual(mac.pending?.candidate?.code, proposal.code)
@@ -115,7 +119,7 @@ final class RemoteRegistrationTests: OrbeTestCase {
     XCTAssertEqual(mac.pending?.candidate?.code, proposal.code)
     try mac.approve()
     XCTAssertEqual(mac.access.devices.map(\.deviceKey), [proposal.device.publicKey])
-    _ = try mac.signIn(proposal.device)
+    try mac.signIn(proposal.device).accepts("list_tabs")
   }
 
   func testTheSameDeviceMayStartOverAndOnlyTheNewNumberIsApproved() throws {
@@ -160,13 +164,45 @@ final class RemoteRegistrationTests: OrbeTestCase {
     try waiting.accepts("list_tabs")
   }
 
-  func testAnApprovalWhileTheDeviceIsAwayCompletesTheRegistration() throws {
+  func testADeviceThatFinishedTheHandshakeCannotUseAnInfoThatIsNoLongerShown() throws {
     let mac = makeMac()
-    let proposal = try mac.propose(with: mac.offer())
-    proposal.wire.teardown()
-    pumpMain(until: { mac.pending?.visitor == nil }, "切断に気づかない")
+    let info = try mac.offer()
+    let late = try (0..<2).map { _ in
+      let wire = try mac.connect(RemoteDevice(), by: info.secret, macKey: info.macKey)
+      _ = try wire.secure()
+      return wire
+    }
+    pumpMain(until: { mac.access.visitors.filter { $0.session != nil }.count == 2 }, "受け付けない")
+    let proposal = try mac.propose(with: info)
     try mac.approve()
-    try mac.signIn(proposal.device).accepts("list_tabs")
+    let request = RegistrationRequest(name: "iPad", commit: Data(count: 32))
+    try late[0].refuses("register", request, with: -32013, "登録は 1 台だけ")
+    _ = try mac.offer()
+    try late[1].refuses("register", request, with: -32012, "前に表示した登録の情報が使える")
+    XCTAssertNil(mac.pending)
+    XCTAssertEqual(mac.access.devices.map(\.deviceKey), [proposal.device.publicKey])
+  }
+
+  func testAnExpiredInfoIsUselessEvenBeforeTheTimerRuns() throws {
+    let mac = makeMac()
+    _ = try mac.register()
+    var onExpiry: () -> Void = {}
+    _ = mac.clock.makeTimers().clock.schedule(
+      mac.clock.timerNow + RegistrationOffer.lifetime, .main
+    ) { onExpiry() }
+    let info = try mac.offer()
+    let proposal = try mac.propose(with: info)
+    let shown = try XCTUnwrap(mac.pending?.candidate)
+    let linkSecret = try XCTUnwrap(proposal.device.linkSecret)
+    onExpiry = {
+      XCTAssertNotNil(mac.access.offer, "前提: 期限の処理は、まだ動いていない")
+      mac.access.approve(shown)
+      for secret in [info.secret, linkSecret] {
+        XCTAssertNil(mac.access.expectedPeers.peer(for: secret.registrationId))
+      }
+    }
+    mac.clock.advance(by: RegistrationOffer.lifetime)
+    XCTAssertEqual(mac.access.devices.count, 1)
   }
 
   func testTheDeviceIsToldWhyTheRegistrationEnded() throws {
@@ -208,10 +244,12 @@ final class RemoteRegistrationTests: OrbeTestCase {
     proposal.wire.waitForDisconnect()
     try wire.accepts("list_tabs")
 
-    let again = try mac.propose(old, with: info)
+    try mac.begin(RemoteDevice(name: "iPad"), with: info).wire
+      .isRefused(with: -32013, "番号を出した登録の情報を、ほかのデバイスが使える")
+    try mac.propose(old, with: info).wire.teardown()
+    pumpMain(until: { mac.pending?.visitor == nil }, "切断に気づかない")
     try mac.approve()
     wire.waitForDisconnect()
-    let _: HelloReply = try again.wire.nextReply()
     XCTAssertEqual(mac.access.devices.count, 1)
   }
 
@@ -226,18 +264,6 @@ final class RemoteRegistrationTests: OrbeTestCase {
     XCTAssertNotEqual(renewed.linkSecret, device.linkSecret)
     try mac.dial(device).waitForDisconnect()
     _ = try mac.signIn(renewed)
-  }
-
-  func testRemovingTheNewDeviceCutsTheConnectionThatRegisteredIt() throws {
-    let mac = makeMac()
-    let proposal = try mac.propose(with: mac.offer())
-    try mac.approve()
-    let _: HelloReply = try proposal.wire.nextReply()
-    mac.access.remove(proposal.device.publicKey)
-    proposal.wire.waitForDisconnect()
-    XCTAssertNil(mac.access.newDevice)
-    _ = try mac.offer()
-    try mac.dial(proposal.device).waitForDisconnect()
   }
 
   func testAnUnusableNameIsRefusedAndNeverShown() throws {

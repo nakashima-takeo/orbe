@@ -33,11 +33,12 @@ extension RemoteMacsTests {
     #expect(new.instructions.isEmpty)
   }
 
-  @Test("番号を認めるまでは一覧にも保存にも加えず、途中でやめても、次の登録で同じ鍵を使う") func savesOnlyAgreedRegistration()
+  @Test("番号を認めるまでは一覧に加えず保存もせず、途中でやめても、次の登録に、鍵と、乱数を明かした回数を引き継ぐ") func savesOnlyAgreedRegistration()
     async throws
   {
     let link = FakeLink(mac)
     let asking = FakeRegistration(showing: "412903")
+    asking.reveals = try .sample(1)
     let first = RemoteMacs(
       folder: folder, links: makeLinks(link, registering: asking), pushKeys: pushKeys.keys)
     first.receive(pushToken: "a1b2")
@@ -60,6 +61,7 @@ extension RemoteMacsTests {
     #expect(second.all.map(\.id) == [mac.id])
     #expect(keys.used.count == 2)
     #expect(Set(keys.used).count == 1)
+    #expect(keys.reveals == [nil, asking.reveals])
   }
 
   @Test("番号が違うと答えると、何も保存せずに終える") func savesNothingAfterRejection() async throws {

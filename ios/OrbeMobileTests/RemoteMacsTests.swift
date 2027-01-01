@@ -13,6 +13,7 @@ import Testing
 
   @MainActor final class UsedKeys {
     var used: [Data] = []
+    var reveals: [RevealCount?] = []
   }
 
   var tab: TabRef { TabRef(mac: mac.id, id: 1) }
@@ -27,7 +28,11 @@ import Testing
         return .sample
       },
       open: { _, _ in link },
-      register: { _, _, _, _, _ in registration ?? FakeRegistration(.success(link)) })
+      register: { _, _, _, reveals, save in
+        keys.reveals.append(reveals)
+        if let count = registration?.reveals { try? save(count) }
+        return registration ?? FakeRegistration(.success(link))
+      })
   }
 
   func makeMacs(

@@ -116,6 +116,7 @@ import OrbeRemoteWire
   var code: String?
   private(set) var isAccepted = false
   private(set) var isActive = true
+  @ObservationIgnored var reveals: RevealCount?
   private var result: Result<FakeLink, RegistrationFailure>?
 
   // 結果を渡すまで、番号を出したまま待つ。

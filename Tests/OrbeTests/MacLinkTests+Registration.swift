@@ -12,6 +12,8 @@ extension MacLinkTests {
     let info = try mac.offer()
     let registering = phone.register(info, as: "書斎の iPhone")
     try phone.approve(registering, on: mac)
+    let connections = { mac.server.queue.sync { mac.server.connections } }
+    let registered = try XCTUnwrap(connections().first)
     let link = try registering.attempt.value()
     awaitStatus(.connected, of: link)
     let device = try XCTUnwrap(mac.access.devices.first)
@@ -19,7 +21,6 @@ extension MacLinkTests {
     expected.lastConnectedAt = phone.date
     XCTAssertEqual(link.mac, expected)
     XCTAssertEqual(link.clockOffset, Phone.clockOffset, accuracy: 0.001)
-    XCTAssertEqual(mac.connectionCount, 1)
     XCTAssertEqual(device.name, "書斎の iPhone")
 
     link.resume()
@@ -27,7 +28,7 @@ extension MacLinkTests {
       try await link.screenText(of: mac.target.tabId)
     }
     XCTAssertEqual(try reading.value(), TabTerminalFake.visibleText)
-    XCTAssertEqual(mac.connectionCount, 1)
+    XCTAssertEqual(connections().map { $0 === registered }, [true], "つなぎ直した")
   }
 
   func testTheMacSaysWhyItDoesNotRegister() throws {
@@ -70,10 +71,15 @@ extension MacLinkTests {
     XCTAssertEqual(try phone.register(info).attempt.failure(), .noTailnet)
     phone.tailnet.turn(isUp: true)
 
+    let waiting = phone.register(info)
+    _ = try waiting.awaitCode()
     mac.goAway()
+    phone.awaitWaits([1])
     XCTAssertEqual(try phone.register(info).attempt.failure(), .noResponse)
     phone.date = info.expiresAt.date
     XCTAssertEqual(try phone.register(info).attempt.failure(), .expired)
+    phone.clock.advance(by: 1)
+    XCTAssertEqual(try waiting.attempt.failure(), .expired, "期限が切れても、番号を出したまま待つ")
 
     mac.comeBack()
     let registering = phone.register(info)

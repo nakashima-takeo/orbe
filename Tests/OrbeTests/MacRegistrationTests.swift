@@ -40,6 +40,7 @@ final class MacRegistrationTests: OrbeTestCase {
     let registering = phone.register(liar.info())
     let code = try registering.awaitCode()
     pumpMain(until: { registering.registration.isApproved }, "応答が届かない")
+    try phone.pass(5)
     XCTAssertNil(registering.attempt.result, "Mac の応答だけで登録した")
     XCTAssertFalse(registering.registration.isAccepted)
     registering.registration.accept("000 000")
