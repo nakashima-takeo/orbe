@@ -34,10 +34,18 @@ extension AgentLauncherTests {
     try JSONEncoder().encode(["trustedWorkspaces": [folder]]).write(to: settings)
   }
 
+  private func agySettings() throws -> [NSObject] {
+    let settings = try XCTUnwrap(AgentRecordRoots.override).agySettingsURL
+    return [
+      try Data(contentsOf: settings) as NSData,
+      try FileManager.default.attributesOfItem(atPath: settings.path) as NSDictionary,
+    ]
+  }
+
   func testEachLaunchRecordsWhetherTheDetectedAgyIsSupported() throws {
     let agy = try placeAgy("echo 1.5.32")
     let launcher = AgentLauncher()
-    pumpMain(until: { verifiedPath == agy }, "1.5.32 を記録する")
+    pumpMain(until: { verifiedPath == agy }, "1.5.32 の agy を記録する")
     XCTAssertEqual(versionArguments, ["--version"])
 
     for unreadable in ["echo unknown", "echo 1.5.31; exit 1"] {
@@ -47,13 +55,13 @@ extension AgentLauncherTests {
         until: {
           relaunched.refreshDetection()
           return versionArguments.count >= 2
-        }, "\(unreadable): 次の検出で確かめ直す")
-      XCTAssertEqual(verifiedPath, agy, "\(unreadable): 読めない間は、記録を変えない")
+        }, "\(unreadable): 次の検出で版を確かめ直す")
+      XCTAssertEqual(verifiedPath, agy, "\(unreadable): 版を読めない間は、記録を変えない")
     }
 
     _ = try placeAgy("echo 1.5.31")
     let downgraded = AgentLauncher()
-    pumpMain(until: { verifiedPath == nil }, "古い版と分かれば消す")
+    pumpMain(until: { verifiedPath == nil }, "古い版と分かれば記録を消す")
     withExtendedLifetime((launcher, downgraded)) {}
   }
 
@@ -62,41 +70,58 @@ extension AgentLauncherTests {
     let agy = try placeAgy("echo 1.6.7")
     let repo = try TempGitRepo()
     let worktree = repo.addWorktree("feature", branch: "feature")
-    let wc = try makeController()
-    pumpMain(until: { verifiedPath == agy }, "agy の検出と版の確かめ")
-    let command = { (tabId: Int) in
-      try XCTUnwrap(wc.session.store.listedTab(id: tabId)?.terminalBody?.launch.command)
+    try trustInAgy(repo.root)
+    let wc = try makeController(AppStateFile(preferredLanguage: "ja", verifiedAgyPath: agy))
+    let command = { (open: () throws -> Int) in
+      let settings = try self.agySettings()
+      let tabId = try open()
+      XCTAssertEqual(try self.agySettings(), settings, "利用者の agy の設定は、読むだけで書かない")
+      return try XCTUnwrap(wc.session.store.listedTab(id: tabId)?.terminalBody?.launch.command)
+    }
+    let restore = { (sessionId: String) in
+      try XCTUnwrap(
+        wc.session.restoreDormantTab(
+          .terminal(cwd: worktree, agent: AgentSession(command: "agy", sessionId: sessionId)),
+          intoWorkspaceAt: 0)
+      ).tab.id
     }
     let start = { (folder: String) in
-      try command(
-        wc.session.controlSpawnAgent(
+      try command {
+        try wc.session.controlSpawnAgent(
           command: "agy", workspaceId: nil, cwd: folder, prompt: "頼み", openedByJob: false
-        ).get().tabId)
+        ).get().tabId
+      }
     }
     let asking = "\(agy) --dangerously-skip-permissions"
     let real = try realPath(worktree)
     let trusting = #"\#(asking) --settings '{"trustedWorkspaces":["\#(real)"]}'"#
 
-    XCTAssertEqual(try start(worktree), "\(asking) -i '頼み'", "信頼していないリポジトリ")
-    try trustInAgy(repo.root)
+    let inFront = try command { try restore("s-1") }
+    let behind = try restore("s-2")
+    let instructed = try command {
+      _ = try wc.session.controlSendInstruction(
+        SendInstructionRequest(tabId: behind, text: "続けて", requestId: UUID()))
+      return behind
+    }
+    XCTAssertFalse(
+      wc.agentLauncher.hasResolvedCatalog, "前提: Orbe を開いた直後で、agy の版を確かめ直していない")
+    XCTAssertEqual(inFront, "\(trusting) --conversation s-1")
+    XCTAssertEqual(instructed, "\(trusting) --conversation s-2 -i '続けて'")
+
+    pumpMain(until: { wc.agentLauncher.hasResolvedCatalog }, "agy の検出")
     XCTAssertEqual(try start(worktree), "\(trusting) -i '頼み'")
-    XCTAssertEqual(try start(repo.root), "\(asking) -i '頼み'", "本体")
+    let here = try command {
+      wc.launchDefaultAgent()
+      return try XCTUnwrap(wc.activeTab).id
+    }
+    XCTAssertEqual(here, trusting, "フォルダを指定しないと、選択中のタブのフォルダで始まる")
+    XCTAssertEqual(try start(repo.root), "\(asking) -i '頼み'", "本体のリポジトリを信頼するかは、agy が自分で判断する")
 
-    let resumed = try wc.session.controlResumeAgent(
-      command: "agy", sessionId: "s-1", workspaceId: nil, cwd: worktree, openedByJob: false
-    ).get()
-    XCTAssertEqual(try command(resumed.tabId), "\(trusting) --conversation s-1")
+    try trustInAgy("/elsewhere")
+    XCTAssertEqual(try start(worktree), "\(asking) -i '頼み'", "本体のリポジトリの信頼を取り消した後")
 
-    let dormant = try XCTUnwrap(
-      wc.session.restoreDormantTab(
-        .terminal(cwd: worktree, agent: AgentSession(command: "agy", sessionId: "s-2")),
-        intoWorkspaceAt: 0)
-    ).tab
-    _ = try wc.session.controlSendInstruction(
-      SendInstructionRequest(tabId: dormant.id, text: "続けて", requestId: UUID()))
-    XCTAssertEqual(try command(dormant.id), "\(trusting) --conversation s-2 -i '続けて'")
-
-    AppStatePersistence.update { $0.verifiedAgyPath = nil }
-    XCTAssertEqual(try start(worktree), "\(asking) -i '頼み'", "版を確かめていない agy")
+    try trustInAgy(repo.root)
+    AppStatePersistence.update { $0.verifiedAgyPath = "/elsewhere/agy" }
+    XCTAssertEqual(try start(worktree), "\(asking) -i '頼み'", "版を確かめたのは、別の agy")
   }
 }

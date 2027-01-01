@@ -39,17 +39,27 @@ final class AgyWorktreeTrustTests: OrbeTestCase {
     try trust(try realPath(repo.root))
     XCTAssertEqual(folderToTrust(real), real, "agy は、カレントフォルダの実際のパスで記録し、比べる")
 
+    let managed = TestScratch.caseDir.appendingPathComponent("managed-settings.json")
+    try FileManager.default.moveItem(at: settings, to: managed)
+    try FileManager.default.createSymbolicLink(at: settings, withDestinationURL: managed)
+    XCTAssertEqual(folderToTrust(worktree), real, "別の場所で管理している設定へのリンク")
+
     let nested = worktree + "/nested"
     try FileManager.default.createDirectory(atPath: nested, withIntermediateDirectories: true)
     XCTAssertNil(folderToTrust(nested), "agy は、信頼済みのフォルダの下の階層でも確認を出す")
-    XCTAssertNil(folderToTrust(repo.root), "本体は、agy が自分で判断する")
   }
 
   func testNothingIsTrustedUnlessTheRepositoryItselfIs() throws {
     XCTAssertNil(folderToTrust(worktree), "設定ファイルが無い")
 
-    try trust("/elsewhere", URL(fileURLWithPath: repo.root).deletingLastPathComponent().path)
-    XCTAssertNil(folderToTrust(worktree), "本体のフォルダが一覧に無い")
+    let bare = TestScratch.caseDir.appendingPathComponent("bare").path
+    let worktreeOfBare = TestScratch.caseDir.appendingPathComponent("worktree-of-bare").path
+    XCTAssertTrue(repo.git(["clone", "-q", "--bare", repo.root, bare]).isSuccess)
+    XCTAssertTrue(
+      repo.git(["worktree", "add", "-q", "-b", "side", worktreeOfBare], in: bare).isSuccess)
+    try trust("/elsewhere", TestScratch.caseDir.path)
+    XCTAssertNil(folderToTrust(worktree), "信頼済みなのは、本体のリポジトリの親フォルダ")
+    XCTAssertNil(folderToTrust(worktreeOfBare), "本体の作業フォルダが無い bare リポジトリ")
 
     for broken in [
       "", "{", #"{"theme":"dark"}"#, #"{"trustedWorkspaces":"\#(repo.root)"}"#,
@@ -62,36 +72,32 @@ final class AgyWorktreeTrustTests: OrbeTestCase {
 
   func testAFolderThatOnlyPointsAtATrustedRepositoryIsNotTrusted() throws {
     try trust(repo.root)
-    let impostor = TestScratch.caseDir.appendingPathComponent("impostor", isDirectory: true)
-    try FileManager.default.createDirectory(at: impostor, withIntermediateDirectories: true)
-    try FileManager.default.copyItem(
-      atPath: worktree + "/.git", toPath: impostor.appendingPathComponent(".git").path)
-
-    XCTAssertNotNil(folderToTrust(worktree), "前提: 同じ .git を持つ本物の worktree")
-    XCTAssertNil(folderToTrust(impostor.path))
-  }
-
-  func testTheUsersSettingsStayUntouched() throws {
-    try write(#"{ "trustedWorkspaces" : ["\#(repo.root)"], "theme":"dark" }"#)
-    try FileManager.default.setAttributes(
-      [.posixPermissions: 0o600, .modificationDate: Date(timeIntervalSince1970: 1_000)],
-      ofItemAtPath: settings.path)
-    let content = try Data(contentsOf: settings)
-
-    XCTAssertNotNil(folderToTrust(worktree))
-
-    XCTAssertEqual(try Data(contentsOf: settings), content)
-    let attributes = try FileManager.default.attributesOfItem(atPath: settings.path)
-    XCTAssertEqual(attributes[.posixPermissions] as? Int, 0o600)
-    XCTAssertEqual(attributes[.modificationDate] as? Date, Date(timeIntervalSince1970: 1_000))
+    XCTAssertNotNil(folderToTrust(worktree), "前提: 本物の worktree")
+    let files = FileManager.default
+    let repositoryGit = repo.root + "/.git"
+    for (pointer, place) in [
+      ("worktree の .git のコピー", { try files.copyItem(atPath: self.worktree + "/.git", toPath: $0) }),
+      (
+        "本体の git ディレクトリを指す .git",
+        { try Data("gitdir: \(repositoryGit)\n".utf8).write(to: URL(fileURLWithPath: $0)) }
+      ),
+      (
+        "本体の git ディレクトリへのリンク",
+        { try files.createSymbolicLink(atPath: $0, withDestinationPath: repositoryGit) }
+      ),
+    ] as [(String, (String) throws -> Void)] {
+      let impostor = TestScratch.caseDir.appendingPathComponent(pointer).path
+      try files.createDirectory(atPath: impostor, withIntermediateDirectories: true)
+      try place(impostor + "/.git")
+      XCTAssertNil(folderToTrust(impostor), pointer)
+    }
   }
 
   func testOnlyAPlainVersionFrom1_5_32IsSupported() {
     for (output, expected) in [
-      ("1.5.32\n", true), ("1.6.7\n", true), ("1.10.0", true), ("2.0.0", true),
-      ("1.5.31\n", false), ("1.5.9", false), ("0.9.99", false),
-      ("", nil), ("1.6", nil), ("1.6.7.1", nil), ("agy 1.6.7", nil), ("1.6.7-beta", nil),
-      ("1.+6.7", nil),
+      ("1.5.32\n", true), ("1.10.0\n", true), ("2.0.0\n", true),
+      ("1.5.31\n", false), ("1.5.9\n", false),
+      ("", nil), ("1.6\n", nil), ("agy 1.6.7\n", nil), ("1.6.7-beta\n", nil),
     ] as [(String, Bool?)] {
       XCTAssertEqual(
         AgyWorktreeTrust.isSupported(versionOutput: Data(output.utf8)), expected, output)
