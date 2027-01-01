@@ -19,26 +19,27 @@ extension SendingTests {
 }
 
 extension SendingTests.Harness {
-  private var reason: String {
-    "信頼していないリポジトリです: ~/dev/orbe。設定の「リポジトリの信頼」で信頼できます。"
+  private var reason: String { "信頼していないリポジトリです: ~/dev/orbe。設定の「リポジトリの信頼」で信頼できます。" }
+
+  private var failedBody: Detail.Body {
+    .content(.conversation(Conversation(message: "接続に失敗しました")), .status("現在、指示を受け付けていません"))
   }
 
-  private var confirmation: Detail.Body { confirmation(nil) }
-  private var startResult: Detail.Body { startResult(nil) }
-  private func confirmation(_ start: StartRef?) -> Detail.Body {
+  private func confirmation(_ start: StartRef? = nil) -> Detail.Body {
     .content(
       .message(reason, heading: nil),
       .status("まだ動き出していません。MacBook Pro で確認してください。", dismissing: start))
   }
-  private func startResult(_ start: StartRef?) -> Detail.Body {
+  private func startResult(_ start: StartRef? = nil) -> Detail.Body {
     .content(
       .message(reason, heading: "会話の開始時の結果"),
       .status("MacBook Pro で確認してください。", dismissing: start))
   }
+  private func retryFooter(for retry: RemoteState.Tab) -> Detail.Footer {
+    retry.agentState == "working" ? .working : .status("現在、指示を受け付けていません")
+  }
 
-  private func startHarness(
-    with row: RemoteState.Tab, failedAt: RemoteTimestamp?
-  ) async -> TabRef {
+  private func startHarness(with row: RemoteState.Tab, failedAt: RemoteTimestamp?) async -> TabRef {
     link.replace([row])
     link.started = .success(
       .init(outcome: .notStarted, tabId: row.tabId, message: reason, stateChangedAt: failedAt))
@@ -65,16 +66,16 @@ extension SendingTests.Harness {
     let at = try #require(failure.stateChangedAt)
     let tab = await startHarness(with: row, failedAt: hasTime ? at : nil)
     let initial = try state.detail(.tab(tab))
-    #expect(initial.body == confirmation)
+    #expect(initial.body == confirmation())
     if row.agentState == "working" {
       #expect(initial.sources.isEmpty)
       link.replace([failure])
     }
     let detail = try state.detail(.tab(tab))
-    #expect(detail.body == confirmation)
+    #expect(detail.body == confirmation())
     #expect(detail.sources == [.conversation(tab)])
     for source in detail.sources { await macs.read(source) }
-    #expect(try state.detail(.tab(tab)).body == confirmation)
+    #expect(try state.detail(.tab(tab)).body == confirmation())
     state.path = []
     await state.suspend()
     #expect(link.marks == [MarkReadRequest(tabId: tab.id, stateChangedAt: at)])
@@ -87,21 +88,21 @@ extension SendingTests.Harness {
     let failure = RemoteState.Tab.connectFailure()
     let at = try #require(failure.stateChangedAt)
     let tab = await startHarness(with: .row("working", kind: "harness"), failedAt: at)
-    #expect(state.show()?.body == confirmation)
+    #expect(state.show()?.body == confirmation())
     link.replace([failure])
     let done = try #require(state.show())
-    #expect(done.body == confirmation)
+    #expect(done.body == confirmation())
     for source in done.sources { await macs.read(source) }
     if reconnects {
       await state.suspend()
       #expect(link.marks == [MarkReadRequest(tabId: tab.id, stateChangedAt: at)])
       link.status = .connecting
       state.resume()
-      if showsWhileDisconnected { #expect(state.show()?.body == confirmation) }
+      if showsWhileDisconnected { #expect(state.show()?.body == confirmation()) }
     }
     link.replace([.row(nil, kind: "harness")])
     link.status = .connected
-    let expected = reconnects ? startResult : confirmation
+    let expected = reconnects ? startResult() : confirmation()
     let resumed = try #require(state.show())
     #expect(resumed.body == expected)
     #expect(resumed.header.state == nil)
@@ -123,23 +124,23 @@ extension SendingTests.Harness {
   func confirmsSameAttemptOnReconnect(showsWhileDisconnected: Bool) async {
     let failure = RemoteState.Tab.connectFailure()
     _ = await startHarness(with: failure, failedAt: failure.stateChangedAt)
-    #expect(state.show()?.body == confirmation)
+    #expect(state.show()?.body == confirmation())
     link.status = .unreachable(.noResponse)
-    if showsWhileDisconnected { #expect(state.show()?.body == confirmation) }
+    if showsWhileDisconnected { #expect(state.show()?.body == confirmation()) }
     link.status = .connected
-    #expect(state.show()?.body == confirmation)
+    #expect(state.show()?.body == confirmation())
     link.replace([.row(nil, kind: "harness")])
-    #expect(state.show()?.body == confirmation)
+    #expect(state.show()?.body == confirmation())
   }
 
   @Test("時刻のない開始結果は実行中の状態が消えても保持し、再試行後は引き継がない")
   func keepsUntimedConfirmationUntilRetry() async throws {
     let tab = await startHarness(with: .row("working", kind: "harness"), failedAt: nil)
-    #expect(state.show()?.body == confirmation)
+    #expect(state.show()?.body == confirmation())
     let cleared = RemoteState.Tab.row(nil, kind: "harness")
     link.replace([cleared])
     let detail = try #require(state.show())
-    #expect(detail.body == confirmation)
+    #expect(detail.body == confirmation())
     #expect(detail.header.state == nil)
     #expect(detail.sources == [.conversation(tab)])
     link.replace([.row("working", at: 6, kind: "harness")])
@@ -156,12 +157,10 @@ extension SendingTests.Harness {
     let at = RemoteState.Tab.connectFailure().stateChangedAt
     let cleared = RemoteState.Tab.row(nil, kind: "harness")
     let tab = await startHarness(with: cleared, failedAt: hasTime ? at : nil)
-    #expect(state.show()?.body == startResult)
+    #expect(state.show()?.body == startResult())
     if let retry {
       link.replace([retry])
-      let footer: Detail.Footer =
-        retry.agentState == "working" ? .working : .status("現在、指示を受け付けていません")
-      #expect(state.show()?.body == .content(.loading, footer))
+      #expect(state.show()?.body == .content(.loading, retryFooter(for: retry)))
       link.replace([cleared])
     } else {
       state.path = []
@@ -199,9 +198,7 @@ extension SendingTests.Harness {
     } else {
       #expect(state.path == [.detail(.tab(tab))])
       #expect(state.notice == nil)
-      let footer: Detail.Footer =
-        retry.agentState == "working" ? .working : .status("現在、指示を受け付けていません")
-      #expect(state.show()?.body == .content(.loading, footer))
+      #expect(state.show()?.body == .content(.loading, retryFooter(for: retry)))
     }
   }
 
@@ -230,6 +227,11 @@ extension SendingTests.Harness {
     #expect(link.marks == (isShown ? [read] : []))
   }
 
+  private func expectLoading(_ detail: Detail) {
+    if case .content(.loading, _) = detail.body { return }
+    Issue.record("現在の会話の読み込みが始まりません")
+  }
+
   @Test(
     "別の接続試行や受付可、ジョブ使用中、休眠への遷移で信頼確認の理由を消す",
     arguments: [
@@ -244,19 +246,13 @@ extension SendingTests.Harness {
   func clearsHarnessConfirmation(next: RemoteState.Tab, hasTime: Bool) async throws {
     let failure = RemoteState.Tab.connectFailure()
     let tab = await startHarness(with: failure, failedAt: hasTime ? failure.stateChangedAt : nil)
-    #expect(state.show()?.body == confirmation)
+    #expect(state.show()?.body == confirmation())
     link.replace([next])
     let detail = try #require(state.show())
-    guard case .content(.loading, _) = detail.body else {
-      Issue.record("現在の会話の読み込みが始まりません")
-      return
-    }
+    expectLoading(detail)
     if next == .connectFailure(at: 6) {
       for source in detail.sources { await macs.read(source) }
-      #expect(
-        state.show()?.body
-          == .content(
-            .conversation(Conversation(message: "接続に失敗しました")), .status("現在、指示を受け付けていません")))
+      #expect(state.show()?.body == failedBody)
     }
     link.replace([.row(nil, kind: "harness")])
     #expect(state.show()?.body == (try state.detail(.tab(tab))).body)
@@ -268,6 +264,7 @@ extension SendingTests.Harness {
     let row: RemoteState.Start
     let at: RemoteTimestamp
     var subject: Subject { .start(ref) }
+    var cleared: RemoteState.Tab { with(.row(nil, kind: "harness")) }
     func with(_ base: RemoteState.Tab) -> RemoteState.Tab {
       var copy = base
       copy.startId = ref.id
@@ -302,40 +299,38 @@ extension SendingTests.Harness {
     arguments: [false, true])
   func listedHarnessStartTrustConfirmation(reconnects: Bool) async throws {
     let listed = try setupListedStart()
-    let tab = listed.tab
-    let failedBody = Detail.Body.content(
-      .conversation(Conversation(message: "接続に失敗しました")), .status("現在、指示を受け付けていません"))
     #expect(state.sections.flatMap(\.rows).first { $0.id == listed.subject }?.mark == .warning)
     state.open(.detail(listed.subject))
     let done = try #require(state.show())
     #expect(done.body == confirmation(listed.ref))
-    #expect(done.sources == [.conversation(tab)])
-    await macs.read(.conversation(tab))
+    #expect(done.sources == [.conversation(listed.tab)])
+    await macs.read(.conversation(listed.tab))
     if reconnects {
       await state.suspend()
-      #expect(link.marks == [MarkReadRequest(tabId: tab.id, stateChangedAt: listed.at)])
+      #expect(link.marks == [MarkReadRequest(tabId: listed.tab.id, stateChangedAt: listed.at)])
       state.resume()
     }
-    let cleared = listed.with(.row(nil, kind: "harness"))
-    link.replace([cleared], starts: [listed.row])
+    link.replace([listed.cleared], starts: [listed.row])
     link.status = .connected
     let afterClear = try #require(state.show())
     #expect(afterClear.body == (reconnects ? startResult(listed.ref) : confirmation(listed.ref)))
-    #expect(afterClear.sources == [.conversation(tab)])
+    #expect(afterClear.sources == [.conversation(listed.tab)])
     if !reconnects {
-      await macs.read(.conversation(tab))
-      link.replace([cleared], starts: [])
+      await macs.read(.conversation(listed.tab))
+      link.replace([listed.cleared], starts: [])
       #expect(state.show()?.body == failedBody)
-      link.replace([cleared], starts: [listed.row])
+      link.replace([listed.cleared], starts: [listed.row])
     }
     state.path = []
     state.open(.detail(listed.subject))
     #expect(state.show()?.body == startResult(listed.ref))
-    let reading = Task { await macs.keepReading(.conversation(tab)) }
-    await wait { macs.conversation(of: tab) == .loaded(Conversation(isAwaitingResponse: true)) }
+    let reading = Task { await macs.keepReading(.conversation(listed.tab)) }
+    await wait {
+      macs.conversation(of: listed.tab) == .loaded(Conversation(isAwaitingResponse: true))
+    }
     await replaceAndRead([listed.with(.connectFailure(at: 6))], starts: [listed.row])
     #expect(state.show()?.body == failedBody)
-    await replaceAndRead([cleared], starts: [])
+    await replaceAndRead([listed.cleared], starts: [])
     #expect(state.show()?.body == failedBody)
     reading.cancel()
     await reading.value
@@ -344,7 +339,7 @@ extension SendingTests.Harness {
   @Test(
     "一覧の開始行経由でも、別の状態や受付可、ジョブ使用中、休眠への遷移で一覧の警告印と詳細の信頼確認を解除する",
     arguments: [
-      RemoteState.Tab.row("working", at: 6, kind: "harness"),
+      RemoteState.Tab.row("working", at: 6, kind: "harness"), .connectFailure(at: 6),
       .row("waiting", at: 6, kind: "harness"),
       .row("idle", at: 6, kind: "harness", acceptsInstruction: false),
       .row("done", at: 5, kind: "harness", acceptsInstruction: true),
@@ -360,34 +355,40 @@ extension SendingTests.Harness {
     link.replace([listed.with(next)], starts: [listed.row])
     let row = try #require(state.sections.flatMap(\.rows).first { $0.id == listed.subject })
     #expect(row.mark != .warning)
-    guard case .content(.loading, _) = try #require(state.show()).body else {
-      Issue.record("現在の会話の読み込みが始まりません")
-      return
-    }
+    expectLoading(try #require(state.show()))
   }
 
+  enum ListedStartEntry: CaseIterable { case confirmation, startResult, retry }
+
   @Test(
-    "開始行が残ったまま同じ詳細画面で別試行へ進んだ後は、状態が消えても初回信頼確認へ巻き戻らない",
+    "開始行が残るハーネスタブで詳細画面が別試行を表示した後は、状態が消えても初回信頼確認へ巻き戻らない",
     arguments: [RemoteState.Tab.row("working", at: 6, kind: "harness"), .connectFailure(at: 6)],
-    [false, true])
-  func doesNotRevertToListedHarnessStartAfterRetry(retry: RemoteState.Tab, reopens: Bool)
-    async throws
-  {
+    ListedStartEntry.allCases)
+  func doesNotRevertToListedHarnessStartAfterRetry(
+    retry: RemoteState.Tab, entry: ListedStartEntry
+  ) async throws {
     let listed = try setupListedStart()
-    let cleared = listed.with(.row(nil, kind: "harness"))
-    if reopens { link.replace([cleared], starts: [listed.row]) }
+    let retryRow = listed.with(retry)
+    let initial: Detail.Body
+    switch entry {
+    case .confirmation: initial = confirmation(listed.ref)
+    case .startResult:
+      link.replace([listed.cleared], starts: [listed.row])
+      initial = startResult(listed.ref)
+    case .retry:
+      link.replace([retryRow], starts: [listed.row])
+      initial = .content(.loading, retryFooter(for: retry))
+    }
     state.open(.detail(listed.subject))
-    let expected = reopens ? startResult(listed.ref) : confirmation(listed.ref)
-    #expect(state.show()?.body == expected)
+    #expect(state.show()?.body == initial)
     let reading = Task { await macs.keepReading(.conversation(listed.tab)) }
     await wait { macs.conversation(of: listed.tab) != .loading }
-    let (content, footer): (Detail.Content, Detail.Footer) =
+    let content: Detail.Content =
       retry.agentState == "working"
-      ? (.message("会話の記録がありません。"), .working)
-      : (.conversation(Conversation(message: "接続に失敗しました")), .status("現在、指示を受け付けていません"))
-    await replaceAndRead([listed.with(retry)], starts: [listed.row])
-    #expect(state.show()?.body == .content(content, footer))
-    await replaceAndRead([cleared], starts: [listed.row])
+      ? .message("会話の記録がありません。") : .conversation(Conversation(message: "接続に失敗しました"))
+    if entry != .retry { await replaceAndRead([retryRow], starts: [listed.row]) }
+    #expect(state.show()?.body == .content(content, retryFooter(for: retry)))
+    await replaceAndRead([listed.cleared], starts: [listed.row])
     #expect(state.show()?.body == .content(content, .status("現在、指示を受け付けていません")))
     reading.cancel()
     await reading.value

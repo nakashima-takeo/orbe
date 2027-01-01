@@ -149,6 +149,42 @@ final class PushSenderTests: OrbeTestCase {
     XCTAssertTrue(session.pushNotices.isEmpty)
   }
 
+  func testARepeatedUnreadConnectFailureEmitsANewStateNoticeAndPushWithTheNewTimestamp() throws {
+    let sound = try XCTUnwrap(session.attention.soundPlayer as? SoundPlayerFake)
+    let events = TabEventRecorder(session)
+    defer { events.teardown() }
+    let untrusted = try TempGitRepo(name: "untrusted-retry")
+    user.pass(UserPresence.awayDelay)
+
+    let tab = try XCTUnwrap(
+      session.launchHarnessTab(workspaceIndex: 0, cwd: untrusted.root, firstInput: "依頼")
+    ).tab
+    let body = try XCTUnwrap(tab.harnessBody)
+    let firstAt = try XCTUnwrap(body.connectFailureStateChangedAt)
+    XCTAssertEqual(tab.agentStatus?.stateChangedAt, firstAt)
+    XCTAssertEqual(events.take(), [.state("done", tab.id, message: "接続に失敗しました")])
+    XCTAssertEqual(sound.played.map(\.event), [.done])
+    let firstSent = try XCTUnwrap(push.sent(1).last)
+    XCTAssertEqual(try firstSent.details(for: phone).stateChangedAt, RemoteTimestamp(firstAt))
+
+    let secondAt = firstAt.addingTimeInterval(60)
+    body.now = { secondAt }
+    try HarnessEngineTestSupport.stageBundledOrbeMcp()
+    session.settingsStore.applyGlobal(
+      SettingChange(
+        SettingKeys.harnessAdapterCommandClaude,
+        "'\(HarnessTestSupport.fakeACPPath)' --cli-style claude"))
+    _ = session.reconcileHarnessTabsAfterChange(
+      .adapterCommandChanged(kind: .claude, scope: .global, workspaceId: session.current.id))
+
+    XCTAssertEqual(body.connectFailureStateChangedAt, secondAt)
+    XCTAssertEqual(tab.agentStatus?.stateChangedAt, secondAt)
+    XCTAssertEqual(events.take(), [.state("done", tab.id, message: "接続に失敗しました")])
+    XCTAssertEqual(sound.played.map(\.event), [.done, .done])
+    let secondSent = try XCTUnwrap(push.sent(2).last)
+    XCTAssertEqual(try secondSent.details(for: phone).stateChangedAt, RemoteTimestamp(secondAt))
+  }
+
   func testTheWatchedTabIsPushedOnlyOnceTheUserLeavesIt() throws {
     let (shown, other) = (tabs[0], tabs[1])
     setReportedState(shown, "waiting", command: "codex")

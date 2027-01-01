@@ -32,6 +32,59 @@ extension HarnessLiveStateTests {
     XCTAssertEqual(body.stash.items.map(\.text), ["最初の依頼"])
   }
 
+  func testRepeatedImmediateConnectFailureWhileUnreadUpdatesTimestampAndRenotifiesWithoutClear() {
+    var clock = Date(timeIntervalSince1970: 1_000)
+    let body = HarnessTabBody(
+      conversationId: UUID(), cwd: TestScratch.caseDir.path, binding: .fresh())
+    defer { body.detachForClose() }
+    body.now = { clock }
+
+    var agentStates: [(state: String?, at: Date?)] = []
+    var agentChangedCount = 0
+    var needsAttentionCount = 0
+    body.onEvent = { event in
+      switch event {
+      case .agentState(let status, _):
+        agentStates.append((status?.state, status?.stateChangedAt))
+      case .agentChanged:
+        agentChangedCount += 1
+      case .needsAttention:
+        needsAttentionCount += 1
+      default:
+        break
+      }
+    }
+
+    func failAndAssert(at date: Date, failure: HarnessConnectFailure, line: UInt = #line) {
+      agentStates.removeAll()
+      agentChangedCount = 0
+      needsAttentionCount = 0
+      clock = date
+      body.failFreshConnectImmediately(
+        draft: .init(), environment: .empty, failure: failure,
+        pendingFirstInput: .composer("最初の依頼"))
+      XCTAssertEqual(agentStates.count, 1, line: line)
+      XCTAssertEqual(agentStates.first?.state, "done", line: line)
+      XCTAssertEqual(agentStates.first?.at, date, line: line)
+      XCTAssertEqual(agentChangedCount, 1, line: line)
+      XCTAssertEqual(needsAttentionCount, 1, line: line)
+      XCTAssertEqual(body.connectFailureStateChangedAt, date, line: line)
+      XCTAssertEqual(body.projectedStatus?.stateChangedAt, date, line: line)
+    }
+
+    failAndAssert(at: Date(timeIntervalSince1970: 1_000), failure: .adapterNotInstalled(.claude))
+    failAndAssert(at: Date(timeIntervalSince1970: 1_200), failure: .other("再同期失敗"))
+    failAndAssert(at: Date(timeIntervalSince1970: 1_200), failure: .other("固定時計での再失敗"))
+
+    agentStates.removeAll()
+    agentChangedCount = 0
+    needsAttentionCount = 0
+    body.recomputeProjection()
+    XCTAssertTrue(agentStates.isEmpty)
+    XCTAssertEqual(agentChangedCount, 0)
+    XCTAssertEqual(needsAttentionCount, 0)
+  }
+
   func testAnImmediateFailureWithoutInputDoesNotRecoverOrAnnounceAnEarlierInput() {
     let body = HarnessTabBody(
       conversationId: UUID(), cwd: TestScratch.caseDir.path, binding: .fresh())

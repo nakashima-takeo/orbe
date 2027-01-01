@@ -45,16 +45,24 @@ struct Detail: Equatable {
     }
   }
 
+  fileprivate struct StallHold: Equatable {
+    var snapshot: UUID?
+    let showsFailureReason: Bool
+  }
+
   var header: Header
   var body: Body
   var sources: Set<Source> = []
-  private var stallSnapshot: UUID?
-  private var shownStart: StartRef?
+  private var stallHold: StallHold?
   fileprivate var leftStart: StartRef?
 }
 
 extension Detail {
-  @MainActor init?(_ subject: Subject, in state: AppState, ignoringStart: StartRef? = nil) {
+  @MainActor init?(_ subject: Subject, in state: AppState) {
+    self.init(subject, in: state, ignoringStart: nil)
+  }
+
+  @MainActor fileprivate init?(_ subject: Subject, in state: AppState, ignoringStart: StartRef?) {
     guard let mac = state.macs.all[subject.mac], let contents = mac.contents else { return nil }
     let label = state.macs.all.label(for: mac)
     var reader = DetailReader(
@@ -97,9 +105,8 @@ extension Detail {
       }
     }
     sources = reader.sources
-    stallSnapshot = reader.stallSnapshot
-    shownStart = reader.shownStart
-    leftStart = ignoringStart
+    stallHold = reader.stallHold
+    leftStart = reader.leftStart ?? ignoringStart
   }
 
   func showsCompletion(includingRead: Bool) -> Bool {
@@ -114,7 +121,7 @@ extension Detail {
     case .conversation(let conversation, _, _):
       conversation.response != nil || conversation.message != nil
     case .screen: true
-    case .message(_, heading: nil): isDone && stallSnapshot != nil
+    case .message(_, heading: nil): isDone && stallHold?.showsFailureReason == true
     case .loading, .permission, .message: false
     }
   }
@@ -130,11 +137,7 @@ extension Detail {
       if let current {
         next = keepingStall(in: current, content: content, footer: footer, for: subject, in: state)
       } else {
-        let text =
-          switch subject {
-          case .tab, .start: "このタブは閉じられています"
-          case .request: Mac.Request.endedText
-          }
+        let text = if case .request = subject { Mac.Request.endedText } else { "このタブは閉じられています" }
         let ended: Body =
           switch content {
           case .loading, .message: .content(.message(text), nil)
@@ -143,9 +146,7 @@ extension Detail {
         next = ending(with: ended, header: nil)
       }
     }
-    if next.leftStart == nil {
-      next.leftStart = leftStart ?? (next.shownStart == shownStart ? nil : shownStart)
-    }
+    next.leftStart = next.leftStart ?? leftStart
     return next
   }
 
@@ -177,19 +178,22 @@ extension Detail {
   @MainActor private func keepingStall(
     in current: Detail, content: Content, footer: Footer?, for subject: Subject, in state: AppState
   ) -> Detail {
-    guard let stallSnapshot, let ref = state.macs.all.tab(shownBy: subject),
+    guard let stallHold, let ref = state.macs.all.tab(shownBy: subject),
       let mac = state.macs.all[ref.mac], let tab = mac.contents?.tab(ref.id),
       tab.activity == nil, !tab.isDormant, !tab.acceptsInstruction, !tab.isHeldByJob
     else { return current }
-    let dismissed = mac.contents?.stalledStart(of: tab)
-      .map { StartRef(mac: mac.id, id: $0.id) }
+    let dismissed = mac.contents?.stalledStart(of: tab).map { StartRef(mac: mac.id, id: $0.id) }
     guard footer?.dismissing == nil || dismissed == footer?.dismissing else { return current }
     var next = current
-    next.stallSnapshot = mac.snapshotID
-    if mac.link == .connected, mac.snapshotID != stallSnapshot,
-      case .message(let reason, _) = content
-    {
-      next.body = .startResult(reason, on: mac, dismissing: footer?.dismissing)
+    next.stallHold = stallHold
+    if mac.link == .connected, mac.snapshotID != stallHold.snapshot {
+      next.stallHold?.snapshot = mac.snapshotID
+      next.body =
+        if stallHold.showsFailureReason, case .message(let reason, _) = content {
+          .startResult(reason, on: mac, dismissing: footer?.dismissing)
+        } else {
+          .content(content, .status(mac.checkOnMacText, dismissing: footer?.dismissing))
+        }
     } else {
       next.body = body
     }
@@ -201,7 +205,7 @@ extension Detail {
     detail.body = body
     if let header { detail.header = header } else { detail.header.state = nil }
     detail.sources = []
-    detail.stallSnapshot = nil
+    detail.stallHold = nil
     return detail
   }
 }
@@ -236,8 +240,8 @@ extension AppState {
   let contents: Mac.Contents
   let ignoringStart: StartRef?
   var sources: Set<Source> = []
-  var stallSnapshot: UUID?
-  var shownStart: StartRef?
+  var stallHold: Detail.StallHold?
+  var leftStart: StartRef?
 
   mutating func body(of request: Mac.Request) -> Detail.Body {
     let ref = RequestRef(mac: mac.id, id: request.id)
@@ -254,10 +258,13 @@ extension AppState {
   mutating func body(of tab: Mac.Tab, _ ref: TabRef) -> Detail.Body {
     let isSending = state.isSending(.instruct(ref))
     let stall = state.stall(of: ref)
-    let start = contents.stalledStart(of: tab).flatMap {
-      StartRef(mac: mac.id, id: $0.id) == ignoringStart ? nil : $0
+    let listedStart = contents.stalledStart(of: tab)
+    let start = listedStart.flatMap { StartRef(mac: mac.id, id: $0.id) == ignoringStart ? nil : $0 }
+    if tab.kind == .harness, listedStart == nil,
+      let origin = contents.start(of: tab), [.notStarted, .unknown].contains(origin.state)
+    {
+      leftStart = StartRef(mac: mac.id, id: origin.id)
     }
-    if let start { shownStart = StartRef(mac: mac.id, id: start.id) }
     if !isSending, stall != nil || start != nil {
       return stalledBody(of: tab, ref, stall: stall, start: start)
     }
@@ -291,27 +298,23 @@ extension AppState {
     let failedAt = stall?.failedAt ?? start?.stateChangedAt
     let isNewHarness = stall?.isNewHarness ?? (tab.kind == .harness && start?.stateChangedAt != nil)
     let isUnverified = stall?.isUnverified ?? (isNewHarness && tab.activity == nil)
-    if isNewHarness, !isUnverified, message != nil { stallSnapshot = mac.snapshotID }
-    if readsDoneForStall(of: tab, message: message, failedAt: failedAt) {
+    if isNewHarness, !isUnverified {
+      stallHold = Detail.StallHold(snapshot: mac.snapshotID, showsFailureReason: message != nil)
+    }
+    if message != nil, !tab.hasScreen, !tab.acceptsInstruction, !tab.isHeldByJob,
+      case .done = tab.activity?.state, failedAt == nil || tab.activity?.changedAt == failedAt
+    {
       sources.insert(.conversation(ref))
     }
     if isUnverified, let reason = message {
       if !tab.hasScreen, start != nil { sources.insert(.conversation(ref)) }
       return .startResult(reason, on: mac, dismissing: dismissed)
     }
-    let status = stall?.status(on: mac) ?? (isUnverified ? mac.checkOnMacText : mac.notStartedText)
     return .content(
       stalledContent(of: tab, ref, message: message),
       tab.acceptsInstruction
         ? .reply(ref, note: mac.notStartedNote, dismissing: dismissed)
-        : .status(status, dismissing: dismissed))
-  }
-
-  private func readsDoneForStall(of tab: Mac.Tab, message: String?, failedAt: Date?) -> Bool {
-    guard message != nil, !tab.hasScreen, !tab.acceptsInstruction, !tab.isHeldByJob,
-      case .done = tab.activity?.state
-    else { return false }
-    return failedAt == nil || tab.activity?.changedAt == failedAt
+        : .status(isUnverified ? mac.checkOnMacText : mac.notStartedText, dismissing: dismissed))
   }
 
   private mutating func stalledContent(

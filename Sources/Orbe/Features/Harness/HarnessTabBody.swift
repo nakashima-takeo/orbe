@@ -25,6 +25,7 @@ final class HarnessTabBody {
       if !isFresh || connectFailure == nil {
         failedFirstInput = nil
         connectFailureStateChangedAt = nil
+        hasUnprojectedConnectFailure = false
       }
       markBodyChanged()
     }
@@ -38,6 +39,7 @@ final class HarnessTabBody {
   private(set) var failedFirstInput: HarnessHumanInput?
   private(set) var hasUnreadConnectFailure = false
   private(set) var connectFailureStateChangedAt: Date?
+  var hasUnprojectedConnectFailure = false
   var autoResendsFirstInput = true
   var projectedStatus: TabAgentStatus?
   var pendingFocusInquirySessionId: String?
@@ -52,6 +54,7 @@ final class HarnessTabBody {
   var suppressProjectionCount = 0
   var hasDeferredProjectionRecompute = false
   var hasDeferredConnectionChanged = false
+  var hasDeferredAgentChanged = false
   var deferredPreserveTimestampOnDoneToIdle = false
   private var activeConnectTask: ActiveConnectTask? {
     didSet {
@@ -176,6 +179,7 @@ final class HarnessTabBody {
   func clearUnreadConnectFailure() {
     guard hasUnreadConnectFailure else { return }
     hasUnreadConnectFailure = false
+    hasUnprojectedConnectFailure = false
     recomputeProjection()
   }
 
@@ -205,7 +209,9 @@ final class HarnessTabBody {
     pendingFocusInquirySessionId = nil
     projectedStatus = nil
     connectFailureStateChangedAt = nil
+    hasUnprojectedConnectFailure = false
     hasDeferredConnectionChanged = false
+    hasDeferredAgentChanged = false
   }
 
   @MainActor
@@ -258,8 +264,6 @@ final class HarnessTabBody {
     }
   }
 
-  func recordConnectFailureStateChangedAt(_ date: Date) { connectFailureStateChangedAt = date }
-
   private func notifyBodyChanged() {
     syncRootKind()
     onChange?(.bodyChanged)
@@ -274,7 +278,11 @@ final class HarnessTabBody {
     let latest = latestRootKind
     guard latest != rootKind else { return }
     rootKind = latest
-    onEvent?(.agentChanged)
+    if suppressProjectionCount > 0 {
+      hasDeferredAgentChanged = true
+    } else {
+      onEvent?(.agentChanged)
+    }
   }
 
   @MainActor
@@ -355,6 +363,8 @@ extension HarnessTabBody {
     guard case .fresh(_, _, let failure) = failureBinding else { return }
     hasUnreadConnectFailure =
       storageScope != .home && recoverUnsentFirstInput && hadPendingFirstInput
+    connectFailureStateChangedAt = hasUnreadConnectFailure ? now() : nil
+    hasUnprojectedConnectFailure = hasUnreadConnectFailure
     failedFirstInput = failure == nil ? nil : recovered
   }
 
@@ -366,6 +376,7 @@ extension HarnessTabBody {
         activeConnectTask = nil
         hasUnreadConnectFailure = false
         connectFailureStateChangedAt = nil
+        hasUnprojectedConnectFailure = false
         if case .fresh = binding { recoverPendingFirstInputLocked() }
         _ = takePendingFirstInput()
       }
@@ -377,6 +388,7 @@ extension HarnessTabBody {
     rebind = nil
     hasUnreadConnectFailure = false
     connectFailureStateChangedAt = nil
+    hasUnprojectedConnectFailure = false
     cancelActiveConnectTaskLocked()
   }
 

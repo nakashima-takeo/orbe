@@ -109,12 +109,18 @@ extension HarnessTabBody {
       suppressProjectionCount -= 1
       if suppressProjectionCount == 0 {
         let shouldEmitConnectionChanged = hasDeferredConnectionChanged
+        let shouldEmitAgentChanged = hasDeferredAgentChanged
         hasDeferredConnectionChanged = false
+        hasDeferredAgentChanged = false
+        var emittedAgentChanged = false
         if hasDeferredProjectionRecompute {
           let preserve = deferredPreserveTimestampOnDoneToIdle
           hasDeferredProjectionRecompute = false
           deferredPreserveTimestampOnDoneToIdle = false
-          recomputeProjection(preserveTimestampOnDoneToIdle: preserve)
+          emittedAgentChanged = recomputeProjection(preserveTimestampOnDoneToIdle: preserve)
+        }
+        if shouldEmitAgentChanged, !emittedAgentChanged, !isClosed {
+          onEvent?(.agentChanged)
         }
         if shouldEmitConnectionChanged, !isClosed {
           onEvent?(.connectionChanged)
@@ -125,14 +131,15 @@ extension HarnessTabBody {
   }
 
   @MainActor
-  func recomputeProjection(preserveTimestampOnDoneToIdle: Bool = false) {
-    guard !isClosed else { return }
+  @discardableResult
+  func recomputeProjection(preserveTimestampOnDoneToIdle: Bool = false) -> Bool {
+    guard !isClosed else { return false }
     if suppressProjectionCount > 0 {
       hasDeferredProjectionRecompute = true
       if preserveTimestampOnDoneToIdle {
         deferredPreserveTimestampOnDoneToIdle = true
       }
-      return
+      return false
     }
     let next: HarnessStatusProjection?
     switch binding {
@@ -150,25 +157,30 @@ extension HarnessTabBody {
     case .dormant, .awaitingJob, .failed, .unavailable:
       next = nil
     }
-    applyProjection(next, preserveTimestampOnDoneToIdle: preserveTimestampOnDoneToIdle)
+    return applyProjection(next, preserveTimestampOnDoneToIdle: preserveTimestampOnDoneToIdle)
   }
 
   @MainActor
   private func applyProjection(
     _ next: HarnessStatusProjection?,
     preserveTimestampOnDoneToIdle: Bool
-  ) {
+  ) -> Bool {
     let previous = projectedStatus
     guard let next else {
-      guard previous != nil else { return }
+      hasUnprojectedConnectFailure = false
+      guard previous != nil else { return false }
       projectedStatus = nil
       pendingFocusInquirySessionId = nil
       onEvent?(.agentState(nil, sessionId: nil))
       onEvent?(.agentChanged)
-      return
+      return true
     }
+    let isNewConnectFailure = next == .connectFailed && hasUnprojectedConnectFailure
+    hasUnprojectedConnectFailure = false
     let timestamp: Date
-    if let previous, previous.state == next.state {
+    if next == .connectFailed, let connectFailureStateChangedAt {
+      timestamp = connectFailureStateChangedAt
+    } else if !isNewConnectFailure, let previous, previous.state == next.state {
       timestamp = previous.stateChangedAt
     } else if let previous, preserveTimestampOnDoneToIdle,
       previous.state == "done", next.state == "idle"
@@ -184,14 +196,14 @@ extension HarnessTabBody {
       inquirySessionId: next.inquirySessionId,
       inquiryCount: next.inquiryCount
     )
-    guard updated != previous else { return }
+    guard updated != previous || isNewConnectFailure else { return false }
     projectedStatus = updated
-    if next == .connectFailed { recordConnectFailureStateChangedAt(updated.stateChangedAt) }
-    let hasChangedState = updated.state != previous?.state
+    let hasChangedState = updated.state != previous?.state || isNewConnectFailure
     if hasChangedState { onEvent?(.agentState(updated, sessionId: nil)) }
     onEvent?(.agentChanged)
     if hasChangedState, updated.state == "waiting" || updated.state == "done" {
       onEvent?(.needsAttention)
     }
+    return true
   }
 }

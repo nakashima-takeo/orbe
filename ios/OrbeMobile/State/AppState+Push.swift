@@ -9,13 +9,13 @@ extension AppState {
     case .superseded: return []
     case .read:
       return isShowingCompletion(of: target, includingRead: true) ? [] : [.banner, .sound]
-    case .ahead: return [.banner, .list, .sound]
-    case .ongoing, .ended:
+    case .ahead, .ended: return [.banner, .list, .sound]
+    case .ongoing:
       return isShowingCompletion(of: target) ? [.list, .sound] : [.banner, .list, .sound]
     }
   }
 
-  func isShowingCompletion(of target: PushTarget, includingRead: Bool = false) -> Bool {
+  private func isShowingCompletion(of target: PushTarget, includingRead: Bool = false) -> Bool {
     guard case .done = target.event, isOpen(target.subject), let shown,
       isSame(shown.subject, target.subject)
     else { return false }

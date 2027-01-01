@@ -76,7 +76,7 @@ import UserNotifications
     #expect(shownRequest() == "r-1")
     if isReturning { link.status = .connecting } else { finishOnMac() }
     state.show()
-    #expect(!state.isShowingCompletion(of: done))
+    #expect(state.presentationOptions(for: done) == [.banner, .list, .sound])
     state.open(done)
     if isReturning {
       #expect(shownRequest() == "r-1")
@@ -90,7 +90,7 @@ import UserNotifications
       state.show()?.body
         == .content(
           .conversation(Conversation(response: .init(text: Excerpt(text: "応答")))), .reply(tab)))
-    #expect(state.isShowingCompletion(of: done))
+    #expect(state.presentationOptions(for: done) == [.list, .sound])
   }
 
   @Test("表示している問い合わせが続いていれば、同じ画面の通知を押しても、別の問い合わせに替えない")
@@ -144,21 +144,22 @@ import UserNotifications
   }
 
   @Test("完了のバナーを省くのは、その完了の応答を表示しているときだけ") func hidesBannerOnlyWithResponse() async throws {
+    let banner: UNNotificationPresentationOptions = [.banner, .list, .sound]
     finishOnMac()
     state.open(.detail(.tab(tab)))
     state.show()
-    #expect(!state.isShowingCompletion(of: done), "読み込み終えていない")
+    #expect(state.presentationOptions(for: done) == banner, "読み込み終えていない")
     try await read()
-    #expect(state.isShowingCompletion(of: done))
-    #expect(!state.isShowingCompletion(of: PushTarget(mac: tab.mac, event: .waiting(1))))
-    #expect(!state.isShowingCompletion(of: PushTarget(mac: tab.mac, event: .done(2))))
+    #expect(state.presentationOptions(for: done) == [.list, .sound])
+    #expect(state.presentationOptions(for: PushTarget(mac: tab.mac, event: .waiting(1))) == banner)
+    #expect(state.presentationOptions(for: PushTarget(mac: tab.mac, event: .done(2))) == banner)
     link.status = .connecting
     state.show()
-    #expect(!state.isShowingCompletion(of: done), "接続が切れ、新しい完了かどうかが分からない")
+    #expect(state.presentationOptions(for: done) == banner, "接続が切れ、新しい完了かどうかが分からない")
     link.status = .connected
     link.replace([.row("working", at: 2)])
     state.show()
-    #expect(!state.isShowingCompletion(of: done), "次の指示を実行している")
+    #expect(state.presentationOptions(for: done) == banner, "次の指示を実行している")
   }
 
   @Test("表示中の完了より新しい通知はバナーを表示し、一覧より古い完了通知は非表示にする")
@@ -345,6 +346,41 @@ extension PushShownTests {
     state.open(.detail(.tab(tab)))
     try await read()
     #expect(state.presentationOptions(for: laterFailure) == banner)
+  }
+
+  @Test("一覧が終了状態へ更新された直後は、画面の再描画前に届いた完了通知でもバナーを表示する")
+  func showsBannerWhenEndedBeforeScreenRefresh() async throws {
+    let banner: UNNotificationPresentationOptions = [.banner, .list, .sound]
+    let startID = UUID()
+    let startRef = StartRef(mac: tab.mac, id: startID)
+    var failure = RemoteState.Tab.connectFailure(at: 5)
+    failure.startId = startID
+    let at = try #require(failure.stateChangedAt)
+    let startRow = RemoteState.Start(
+      startId: startID, workspaceId: failure.workspaceId, agent: "harness", state: "not_started",
+      startedAt: RemoteTimestamp(Date(timeIntervalSince1970: 0)), promptExcerpt: "直して",
+      message: "信頼していないリポジトリです。", stateChangedAt: at)
+    let laterFailure = PushTarget(
+      mac: tab.mac, event: .done(tab.id, at: Date(timeIntervalSince1970: 6)))
+
+    link.state = RemoteState(
+      workspaces: [.sample], tabs: [failure], requests: [], starts: [startRow])
+    state.open(.detail(.start(startRef)))
+    state.show()
+    var cleared = RemoteState.Tab.row(nil, kind: "harness")
+    cleared.startId = startID
+    link.replace([cleared], starts: [startRow])
+    #expect(state.presentationOptions(for: laterFailure) == banner)
+
+    link.state = RemoteState(
+      workspaces: [.sample], tabs: [.row("done", at: 5)], requests: [])
+    state.path = []
+    state.open(.detail(.tab(tab)))
+    try await read()
+    link.replace([.row("idle", at: 5)])
+    #expect(state.presentationOptions(for: done) == banner)
+    link.replace([.row("working", at: 6)])
+    #expect(state.presentationOptions(for: done) == banner)
   }
 }
 

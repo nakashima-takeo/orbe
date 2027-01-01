@@ -1,4 +1,5 @@
 import Foundation
+import OrbeRemoteWire
 import OrbeTestSupport
 import XCTest
 
@@ -182,6 +183,108 @@ final class ConversationStartTests: OrbeTestCase {
     }
     XCTAssertEqual(asyncOutcome, .blocked(expectedReason, stateChangedAt: failedAt))
     XCTAssertEqual(asyncTab.agentStatus?.stateChangedAt, failedAt)
+  }
+
+  private struct AgentSnapshot: Equatable {
+    let state: String?
+    let changedAt: Date?
+    let rootKind: HarnessAgentKind?
+  }
+
+  private func startReply(for start: ConversationStart, tabId: Int) -> StartConversationReply {
+    switch start {
+    case .blocked(let reason, let at):
+      StartConversationReply(
+        outcome: .notStarted, tabId: tabId, message: reason,
+        stateChangedAt: at.map(RemoteTimestamp.init))
+    case .started: StartConversationReply(outcome: .started, tabId: tabId)
+    case .timedOut: StartConversationReply(outcome: .notStarted, tabId: tabId)
+    case .failed(let reason):
+      StartConversationReply(outcome: .failed, tabId: tabId, message: reason)
+    }
+  }
+
+  private func startLoggedConversation(
+    for tab: WorkspaceTab, request: StartConversationRequest, in log: RemoteRequestLog
+  ) async -> StartConversationReply? {
+    let key = RemoteRequestKey(deviceKey: Data([1]), requestId: request.requestId)
+    let fallback = StartConversationReply(outcome: .unknown, tabId: tab.id)
+    return try? await log.run(
+      key, verb: RemoteRequestLog.startVerb, ifInterrupted: fallback, conversation: request
+    ) { () throws(ControlError) in
+      RemoteRequestLog.Started(ifInterrupted: fallback) { _ in
+        self.startReply(
+          for: await self.session.conversationStart(of: tab, terminalLimit: .seconds(600)),
+          tabId: tab.id)
+      }
+    }.get()
+  }
+
+  func testAFallbackHarnessBlockedByTrustSettlesAfterProjectionWithTimestamp() throws {
+    try start(hasHarnessCLI: true)
+    let library = try TempGitRepo(name: "library")
+    let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: library.root))
+    let tab = try XCTUnwrap(
+      session.openHarnessTab(workspaceIndex: 0, cwd: library.root, selects: false)
+    ).tab
+    let body = try XCTUnwrap(tab.harnessBody)
+    var clock = Date(timeIntervalSince1970: 1_000)
+    body.now = { clock }
+    let gate = AsyncGate()
+    defer { gate.release() }
+    var token: UInt64 = 0
+    body.beginConnectTask(
+      initialBinding: .fresh(draft: HarnessDraftConfig(kind: .claude)),
+      connectingTarget: HarnessConnectTarget(kind: .codex, model: nil),
+      pendingFirstInput: .composer("!say hello")
+    ) {
+      token = $0
+      return Task { _ = await gate.wait(resumeOnCancel: true) }
+    }
+    XCTAssertEqual(body.rootKind, .codex)
+
+    var observed: [AgentSnapshot] = []
+    let previousOnChange = session.onChange
+    session.onChange = { change in
+      previousOnChange?(change)
+      if case .tab(.agentChanged, let changedTab) = change, changedTab === tab {
+        observed.append(
+          AgentSnapshot(
+            state: changedTab.agentStatus?.state, changedAt: changedTab.agentStatus?.stateChangedAt,
+            rootKind: body.rootKind))
+      }
+    }
+
+    let req = StartConversationRequest(
+      workspaceId: session.current.id, agent: "harness", prompt: "!say hello", requestId: UUID())
+    let log = RemoteRequestLog(directory: TestScratch.caseDir)
+    var reply: StartConversationReply?
+    let running = Task { @MainActor in
+      reply = await self.startLoggedConversation(for: tab, request: req, in: log)
+    }
+    pumpMain(until: { !session.conversationStartWaits.isEmpty }, "待機登録されない")
+
+    let failedAt = Date(timeIntervalSince1970: 1_500)
+    clock = failedAt
+    body.failConnectTask(
+      token: token,
+      binding: .fresh(
+        draft: HarnessDraftConfig(kind: .claude), failure: .repositoryUntrusted(target)),
+      recoverUnsentFirstInput: true)
+    pumpMain(until: { reply != nil }, "開始結果が確定しない")
+    Support.awaitMainVoid { await running.value }
+
+    let expectedTimestamp = RemoteTimestamp(failedAt)
+    XCTAssertEqual(observed, [AgentSnapshot(state: "done", changedAt: failedAt, rootKind: .claude)])
+    XCTAssertEqual(
+      reply,
+      StartConversationReply(
+        outcome: .notStarted, tabId: tab.id,
+        message: HarnessHubError.repositoryUntrusted(target).localizedDescription,
+        stateChangedAt: expectedTimestamp))
+    let startRow = try XCTUnwrap(
+      log.addStarts(to: session.controlRemoteState()).starts.first { $0.startId == req.requestId })
+    XCTAssertEqual(startRow.stateChangedAt, expectedTimestamp)
   }
 
   func testASavedHarnessBlockedByTrustDoesNotCarryWorkingTimestamp() throws {

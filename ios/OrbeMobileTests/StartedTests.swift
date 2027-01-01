@@ -173,8 +173,6 @@ import Testing
     "時刻のないハーネス開始行は、休眠復元では警告を保ち、アイドルまたはジョブ使用中で解除する",
     arguments: [.notStarted, .unknown] as [Mac.Start.State])
   func clearsUntimedHarnessStartWhenIdleOrHeldByJob(startState: Mac.Start.State) throws {
-    let footer = Detail.Footer.status(
-      "まだ動き出していません。MacBook Pro で確認してください。", dismissing: start)
     list(startState, message: "フォルダーが信頼されていません。")
     openTab { row in
       row.kind = .harness
@@ -188,7 +186,9 @@ import Testing
       row.activity = Mac.Activity(state: .idle, changedAt: Date())
     }
     #expect(rows.map(\.mark) == [.state(.idle)])
-    #expect(try state.detail(.start(start)).body != .content(.message("フォルダーが信頼されていません。"), footer))
+    #expect(
+      try state.detail(.start(start)).body
+        == .content(.message("会話の記録がありません。"), .status("現在、指示を受け付けていません")))
 
     openTab { row in
       row.kind = .harness
