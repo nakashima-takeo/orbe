@@ -3,6 +3,7 @@ import { DurableObject } from "cloudflare:workers";
 const maxMessageBytes = 65_537;
 const maxUnsentBytes = 1_048_576;
 const maxConnectionsPerToken = 4;
+const maxSocketsPerToken = 128;
 const tokenForm = /^[\w-]{43}$/;
 const allowForm = /^([\w-]{22}:[\w-]{43}(,[\w-]{22}:[\w-]{43}){0,199})?$/;
 
@@ -46,6 +47,8 @@ export class Room extends DurableObject {
       .allow.split(",")
       .find((entry) => isEqual(entry.slice(23), tokenHash));
     if (!registration) return reject(403, "refused");
+    // 閉じる手順が終わらない接続は部屋に残る。部屋の上限（32,768 本）に達すると、ほかの登録もつなげなくなる。
+    if (this.ctx.getWebSockets(tokenHash).length >= maxSocketsPerToken) return reject(503);
 
     const connections = this.openSockets(tokenHash);
     connections.sort((a, b) => stateOf(a).order - stateOf(b).order);

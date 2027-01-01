@@ -49,6 +49,33 @@ test("デバイスは、待機の接続が無ければ absent、一覧に無け�
   assertRefused(await relay.request("/1/device", { headers }), 403, "refused");
 });
 
+test("閉じ終えていない接続が 128 本ある relayToken だけを、503 で断る", async (t) => {
+  const relay = await startRelay(t);
+  const [registration, other] = [newRegistration(), newRegistration()];
+  await relay.mac(registration, other);
+  // 届いた Close を読まないので、閉じる手順が終わらない。
+  for (let count = 0; count < 128; count += 1) await relay.device(registration);
+  const headers = { ...upgrade, "Orbe-Token": registration.token };
+  assertRefused(await relay.request("/1/device", { headers }), 503, undefined);
+  await relay.pair(other);
+});
+
+test("閉じ終えた接続と切れた接続は、128 本に数えない", async (t) => {
+  const relay = await startRelay(t);
+  const registration = newRegistration();
+  await relay.mac(registration);
+  for (let count = 0; count < 130; count += 1) {
+    const device = await relay.device(registration);
+    if (count % 2 === 0) {
+      device.send(Buffer.alloc(0));
+      await device.assertClosed(1008);
+    } else {
+      device.disconnect();
+    }
+  }
+  await relay.pair(registration);
+});
+
 test("一覧は、無くても、空でも、200 件でも受け入れ、新しい待機の接続の一覧だけが効く", async (t) => {
   const relay = await startRelay(t);
   const registrations = Array.from({ length: 200 }, newRegistration);
