@@ -42,6 +42,15 @@ extension RemoteMacsTests {
     await wait { link.unanswered == 0 }
   }
 
+  @Test("応答が一覧より先に届くと、開いたタブが一覧に届くまで、結果を決めない") func waitsForTab() async throws {
+    let link = FakeLink(mac)
+    let attempt = UUID()
+    let started = start(attempt, on: try makeMacs(link))
+    await waitForReply(of: link)
+    link.replace([opened(attempt)])
+    #expect(await started.value == .success(.received))
+  }
+
   @Test(
     "行が一覧にある開始は、始められなかったと応答が返っても、受け取られたものとして扱い、失敗は行に示させる",
     arguments: [StartConversationReply.Outcome.failed, .unknown, .notStarted])
@@ -81,6 +90,18 @@ extension RemoteMacsTests {
     let registration = try macs.registration(from: try registration(of: mac).code)
     try await macs.register(registration, deviceName: "iPhone")
     #expect(await started.value == .failure(.unconfirmed))
+  }
+
+  @Test(
+    "中断したと応答が返ったときだけ、中断できたものとして扱う",
+    arguments: [(.cancelled, .cancelled), (.unknown, .notCancelled)]
+      as [(CancelStartReply.Outcome, CancelResult)])
+  func cancels(outcome: CancelStartReply.Outcome, result: CancelResult) async throws {
+    let link = FakeLink(mac)
+    link.cancelled = outcome
+    let start = StartRef(mac: mac.id, id: UUID())
+    #expect(try await makeMacs(link).cancel(start) == result)
+    #expect(link.cancels.map(\.startId) == [start.id])
   }
 
   @Test("始まったことを確かめられない状態になると、タブの状態が変わらなくても、端末の文字を読み直す") func rereadsScreenOfStalledStart()

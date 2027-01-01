@@ -27,6 +27,7 @@ import OrbeRemoteWire
     StartConversationReply(outcome: .started, tabId: 1))
   @ObservationIgnored var startContent: Result<StartContent, RequestFailure> = .success(
     StartContent(prompt: "直して", source: "issue:7"))
+  @ObservationIgnored var cancelled = CancelStartReply.Outcome.cancelled
   @ObservationIgnored var didInstruct: (() -> Void)?
   @ObservationIgnored var registrationFailure: RegistrationFailure?
   private(set) var unanswered = 0
@@ -35,7 +36,6 @@ import OrbeRemoteWire
   private(set) var instructions: [SendInstructionRequest] = []
   private(set) var starts: [StartConversationRequest] = []
   private(set) var cancels: [CancelStartRequest] = []
-  private(set) var dismissals: [UUID] = []
   private(set) var marks: [MarkReadRequest] = []
   private(set) var registeredKeys: [Data] = []
 
@@ -138,12 +138,11 @@ import OrbeRemoteWire
 
   func cancelStart(_ request: CancelStartRequest) async throws(RequestFailure) -> CancelStartReply {
     cancels.append(request)
-    return CancelStartReply(outcome: .cancelled)
+    return CancelStartReply(outcome: cancelled)
   }
 
   func dismissStart(_ startId: UUID) async throws(RequestFailure) -> DismissStartReply {
-    dismissals.append(startId)
-    return DismissStartReply(outcome: .dismissed)
+    DismissStartReply(outcome: .dismissed)
   }
 }
 

@@ -70,6 +70,31 @@ import Testing
     #expect(!state.isReading(target))
   }
 
+  @Test("手元の候補を読み取るまでは、始める場所を決めず、閉じられた workspace では、待たずに、送信した文を出す") func waitsForSources() {
+    let closed = UUID()
+    macs.sources = .loading
+    send(issue.id)
+    #expect(state.isReading(target))
+    #expect(state.worktree(for: target).place == nil)
+    list(.failed, in: closed)
+    let closedTarget = Opening.Target.retry(start, in: WorkspaceRef(mac: start.mac, id: closed))
+    #expect(!state.isReading(closedTarget))
+    #expect(state[opening: closedTarget].text == issue.prompt)
+  }
+
+  @Test("直した文は、送信に失敗して画面を離れても残り、そのまま送ると、同じ ID で送る") func keepsRevisedText() async {
+    send("new")
+    state[opening: target].text = "直し方を変えて"
+    for _ in 1...2 {
+      await macs.finish(
+        Task { await state.start(target, at: .newBranch("new"), agent: "claude") }, with: .unlisted)
+      state.path = []
+      state.open(.detail(.start(start)))
+      #expect(state[opening: target].text == "直し方を変えて")
+    }
+    #expect(Set(macs.attempts).count == 1)
+  }
+
   @Test("送信し直すと、新しい ID で送り、Mac が受け取ったときだけ、元の行を消す", arguments: [nil, .unlisted] as [Failure?])
   func retries(failure: Failure?) async throws {
     macs.listsStarts = true

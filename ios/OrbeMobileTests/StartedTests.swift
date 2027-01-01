@@ -93,6 +93,13 @@ import Testing
     #expect(show(subject) == creating, "一覧へ戻るまで、表示を替えない")
   }
 
+  @Test("始めた会話の画面を離れると、完了を既読にする") func marksLeftConversation() {
+    openTab { $0.activity = Mac.Activity(state: .done(message: nil), changedAt: Date()) }
+    state.open(.detail(.start(start)))
+    state.path = []
+    #expect(state.macs.all.tab(tab)?.activity?.state == .idle)
+  }
+
   @Test(
     "同じ開始の行とタブは 1 つにまとめ、失敗だけは、タブがあっても失敗として見せる",
     arguments: [

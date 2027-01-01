@@ -60,6 +60,7 @@ struct NotRequest: Error {
   var start = InstructionResult.started
   var listsStarts = false
   var startContent: Loading<Mac.Start.Content>?
+  var sources: Loading<WorktreeSources>?
   var cancelResult = CancelResult.cancelled
   var receipt = Receipt.accepted
   var canSave = true
@@ -108,7 +109,7 @@ struct NotRequest: Error {
     sample.startOptions(in: workspace)
   }
   func worktreeSources(in workspace: WorkspaceRef) -> Loading<WorktreeSources> {
-    sample.worktreeSources(in: workspace)
+    sources ?? sample.worktreeSources(in: workspace)
   }
   func latestWorktreeSources(in workspace: WorkspaceRef) -> Loading<WorktreeSources> {
     sample.latestWorktreeSources(in: workspace)
