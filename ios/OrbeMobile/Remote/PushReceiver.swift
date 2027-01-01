@@ -143,20 +143,30 @@ struct PushReconciliation {
 
   mutating func setForeground(_ foreground: (isActive: Bool, generation: Int)) {
     let generation = foreground.isActive ? foreground.generation : nil
-    if self.generation != generation { self = Self(generation: generation, previous: previous) }
+    guard self.generation != generation else { return }
+    self.generation = generation
+    pendingMacs = nil
+    presented = nil
+    collided = []
   }
 
   mutating func update(_ macs: [Mac]) {
     for id in Set(previous.map(\.id)).union(macs.map(\.id)) {
       let before = previous[id]
       let after = macs[id]
-      guard before?.contents != after?.contents || before?.link != after?.link else { continue }
+      guard
+        before?.contents != after?.contents || before?.link != after?.link
+          || before?.snapshotGeneration != after?.snapshotGeneration
+          || before?.answeredRequests != after?.answeredRequests
+      else { continue }
       pendingMacs?.insert(id)
       awaitingUpdate = awaitingUpdate.filter { _, target in
         guard target.mac == id else { return true }
         guard let after else { return false }
         guard after.link == .connected else { return true }
-        return before?.link == .connected && target.isOver(in: macs)
+        let keptConnection =
+          before?.link == .connected && before?.snapshotGeneration == after.snapshotGeneration
+        return keptConnection && target.awaitsUpdate(in: macs)
       }
     }
     previous = macs
@@ -189,12 +199,12 @@ struct PushReconciliation {
     self.presented = nil
     update(macs)
     var ended: [String] = []
-    for (id, target) in delivered
-    where check.includes(id, from: target.mac) && target.isOver(in: macs) {
+    for (id, target) in delivered where check.includes(id, from: target.mac) {
       if presented.contains(id) {
         collided.insert(id)
-      } else if awaitingUpdate[id] == nil {
-        ended.append(id)
+      } else if awaitingUpdate[id] != target {
+        awaitingUpdate[id] = nil
+        if target.isOver(in: macs) { ended.append(id) }
       }
     }
     return ended

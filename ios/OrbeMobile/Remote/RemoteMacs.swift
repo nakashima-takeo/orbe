@@ -12,7 +12,7 @@ import OrbeRemoteWire
   private var answered: Set<RequestRef> = []
   private var sending = 0
   private(set) var isActive = false
-  private(set) var foregroundGeneration = 0
+  private var foregroundGeneration = 0
   private let make: RemoteLinks
   private let pushKeys: PushKeys
   private let retryInterval: Duration
@@ -169,13 +169,14 @@ import OrbeRemoteWire
   func unregister(_ mac: Mac.ID) async -> Registration.Removal {
     guard let link = link(mac) else { return .confirmed }
     do { try store.remove(mac) } catch { return .notSaved }
+    links.removeAll { $0 === link }
+    readings.remove(mac)
+    answered = answered.filter { $0.mac != mac }
     sending += 1
     defer { sending -= 1 }
     let isConfirmed = await link.unregister()
     link.close()
-    links.removeAll { $0 === link }
-    pushKeys.remove(mac)
-    readings.remove(mac)
+    if self.link(mac) == nil { pushKeys.remove(mac) }
     return isConfirmed ? .confirmed : .unconfirmed
   }
 

@@ -7,8 +7,9 @@ extension Mac {
     let mac = link.mac
     self.init(
       id: mac.id, name: mac.name, link: Link(link), contents: link.state.map(Contents.init),
-      clockOffset: link.clockOffset)
-    contents?.requests.removeAll { answered.contains(RequestRef(mac: mac.id, id: $0.id)) }
+      clockOffset: link.clockOffset, snapshotGeneration: link.snapshotGeneration,
+      answeredRequests: Set(answered.lazy.filter { $0.mac == mac.id }.map(\.id)))
+    contents?.requests.removeAll { answeredRequests.contains($0.id) }
   }
 }
 

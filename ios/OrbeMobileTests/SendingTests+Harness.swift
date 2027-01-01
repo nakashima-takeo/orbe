@@ -75,8 +75,10 @@ extension SendingTests.Harness {
     #expect(link.marks == [MarkReadRequest(tabId: tab.id, stateChangedAt: at)])
   }
 
-  @Test("信頼確認の状態が消えたとき、接続中の既読では理由と案内を保ち、再接続後は開始時の結果として示す", arguments: [false, true])
-  func keepsConfirmationAfterClearing(reconnects: Bool) async throws {
+  @Test(
+    "信頼確認の状態が消えたとき、接続中の既読では理由と案内を保ち、再接続後は切断中の画面更新にかかわらず開始時の結果として示す",
+    arguments: [(false, false), (true, false), (true, true)])
+  func keepsConfirmationAfterClearing(reconnects: Bool, showsWhileDisconnected: Bool) async throws {
     let failure = RemoteState.Tab.connectFailure()
     let at = try #require(failure.stateChangedAt)
     let tab = await startHarness(with: .row("working", kind: "harness"), failedAt: at)
@@ -90,7 +92,7 @@ extension SendingTests.Harness {
       #expect(link.marks == [MarkReadRequest(tabId: tab.id, stateChangedAt: at)])
       link.status = .connecting
       state.resume()
-      #expect(state.show()?.body == confirmation)
+      if showsWhileDisconnected { #expect(state.show()?.body == confirmation) }
     }
     link.replace([.row(nil, kind: "harness")])
     link.status = .connected
@@ -112,13 +114,13 @@ extension SendingTests.Harness {
         == .content(.message("会話の記録がありません。"), .status("現在、指示を受け付けていません")))
   }
 
-  @Test("再接続時に同じ試行を確認できた場合は、既読後も信頼確認の理由と案内を保つ")
-  func confirmsSameAttemptOnReconnect() async {
+  @Test("再接続時に同じ試行を確認できた場合は、既読後も信頼確認の理由と案内を保つ", arguments: [false, true])
+  func confirmsSameAttemptOnReconnect(showsWhileDisconnected: Bool) async {
     let failure = RemoteState.Tab.connectFailure()
     _ = await startHarness(with: failure, failedAt: failure.stateChangedAt)
     #expect(state.show()?.body == confirmation)
     link.status = .unreachable(.noResponse)
-    #expect(state.show()?.body == confirmation)
+    if showsWhileDisconnected { #expect(state.show()?.body == confirmation) }
     link.status = .connected
     #expect(state.show()?.body == confirmation)
     link.replace([.row(nil, kind: "harness")])

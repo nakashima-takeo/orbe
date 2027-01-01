@@ -36,7 +36,7 @@ struct Detail: Equatable {
   var header: Header
   var body: Body
   var sources: Set<Source> = []
-  private var stallLink: Mac.Link?
+  private var stallSnapshot: Int?
 }
 
 extension Detail {
@@ -69,7 +69,7 @@ extension Detail {
       body = reader.body(of: request)
     }
     sources = reader.sources
-    stallLink = reader.stallLink
+    stallSnapshot = reader.stallSnapshot
   }
 
   func showsCompletion(includingRead: Bool) -> Bool {
@@ -94,12 +94,13 @@ extension Detail {
       return staying(on: request, content, with: current, in: state)
     case .content(let content, _):
       if var current {
-        if let stallLink, case .tab(let ref) = subject, let mac = state.macs.all[ref.mac],
+        if let stallSnapshot, case .tab(let ref) = subject, let mac = state.macs.all[ref.mac],
           let tab = mac.contents?.tab(ref.id), tab.activity == nil,
           !tab.isDormant, !tab.acceptsInstruction, !tab.isHeldByJob
         {
-          current.stallLink = mac.link
-          if stallLink != .connected, mac.link == .connected, case .message(let reason, _) = content
+          current.stallSnapshot = mac.snapshotGeneration
+          if mac.link == .connected, mac.snapshotGeneration != stallSnapshot,
+            case .message(let reason, _) = content
           {
             current.body = .startResult(reason, on: mac)
           } else {
@@ -152,7 +153,7 @@ extension Detail {
     detail.body = body
     if let header { detail.header = header } else { detail.header.state = nil }
     detail.sources = []
-    detail.stallLink = nil
+    detail.stallSnapshot = nil
     return detail
   }
 }
@@ -170,7 +171,7 @@ extension AppState {
   let mac: Mac
   let contents: Mac.Contents
   var sources: Set<Source> = []
-  var stallLink: Mac.Link?
+  var stallSnapshot: Int?
 
   mutating func body(of request: Mac.Request) -> Detail.Body {
     let ref = RequestRef(mac: mac.id, id: request.id)
@@ -187,7 +188,7 @@ extension AppState {
   mutating func body(of tab: Mac.Tab, _ ref: TabRef) -> Detail.Body {
     let isSending = state.isSending(.instruct(ref))
     if let stall = state.stall(of: ref) {
-      if stall.isNewHarness, !stall.isUnverified { stallLink = mac.link }
+      if stall.isNewHarness, !stall.isUnverified { stallSnapshot = mac.snapshotGeneration }
       if stall.message != nil, !tab.hasScreen, !tab.acceptsInstruction, !tab.isHeldByJob,
         case .done = tab.activity?.state,
         stall.failedAt == nil || tab.activity?.changedAt == stall.failedAt

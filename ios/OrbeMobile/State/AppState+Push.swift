@@ -9,6 +9,7 @@ extension AppState {
     case .superseded: return []
     case .read:
       return isShowingCompletion(of: target, includingRead: true) ? [] : [.banner, .sound]
+    case .ahead: return [.banner, .list, .sound]
     case .ongoing, .ended:
       return isShowingCompletion(of: target) ? [.list, .sound] : [.banner, .list, .sound]
     }

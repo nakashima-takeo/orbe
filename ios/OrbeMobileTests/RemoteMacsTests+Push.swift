@@ -56,4 +56,20 @@ extension RemoteMacsTests {
     #expect(await macs.unregister(mac.id) == .unconfirmed)
     #expect(pushKeys[mac.id] == nil)
   }
+
+  @Test("登録解除の応答を待つ間に同じ Mac を再登録した場合は、新しい接続と通知の復号の鍵を保つ")
+  func keepsPushKeyAfterRegistrationDuringRemoval() async throws {
+    let link = FakeLink(mac)
+    let replacement = FakeLink(mac)
+    let macs = try makeMacs(link, registering: replacement)
+    macs.receive(pushToken: "a1b2")
+    link.isSilent = true
+    defer { link.isSilent = false }
+    let removal = Task.immediate { await macs.unregister(mac.id) }
+    try await macs.register(registration(of: mac), deviceName: "iPhone")
+    link.isSilent = false
+    #expect(await removal.value == .confirmed)
+    #expect(macs.all.map(\.id) == [mac.id])
+    #expect(replacement.pushDestination == (try destination("a1b2", for: mac.id)))
+  }
 }

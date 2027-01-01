@@ -11,6 +11,8 @@ import UserNotifications
     case endedRequest, cancelledSwipe
   }
 
+  let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  let pushKeys = FakePushKeys()
   let link: FakeLink
   let macs: RemoteMacs
   let state: AppState
@@ -19,7 +21,7 @@ import UserNotifications
 
   init() throws {
     link = FakeLink(.sample(), tabs: [.row("waiting")], requests: [.permission("r-1")])
-    macs = try .connected(to: link)
+    macs = try .connected(to: link, folder: folder, pushKeys: pushKeys.keys)
     state = AppState(macs: macs)
     tab = TabRef(mac: link.mac.id, id: 1)
     done = PushTarget(mac: link.mac.id, event: .done(1))
@@ -159,7 +161,7 @@ import UserNotifications
     #expect(!state.isShowingCompletion(of: done), "次の指示を実行している")
   }
 
-  @Test("前面受信では、接続済みの Mac の同じタブで新しい状態を確認した完了通知を非表示にする")
+  @Test("表示中の完了より新しい通知はバナーを表示し、一覧より古い完了通知は非表示にする")
   func presentsCompletionInForeground() async throws {
     let banner: UNNotificationPresentationOptions = [.banner, .list, .sound]
     let at = Date(timeIntervalSince1970: 5)
@@ -177,6 +179,8 @@ import UserNotifications
     try await read()
     #expect(state.presentationOptions(for: answer) == [.list, .sound])
     #expect(state.presentationOptions(for: failure) == [])
+    let next = PushTarget(mac: tab.mac, event: .done(1, at: Date(timeIntervalSince1970: 7)))
+    #expect(state.presentationOptions(for: next) == banner)
   }
 
   @Test("既読の回答と同時刻の完了は、応答を表示中なら見出しの更新前後とも通知しない", arguments: [true, false])
@@ -203,6 +207,40 @@ import UserNotifications
     #expect(state.presentationOptions(for: answer) == [.banner, .sound])
     link.replace([.row("idle", at: 6, kind: "harness")])
     #expect(state.presentationOptions(for: answer) == [])
+  }
+
+  @Test(
+    "回答が確定した問い合わせの前面通知は接続状態にかかわらず非表示にする",
+    arguments: [RemoteAnswerOutcome.accepted, .alreadyAnswered])
+  func suppressesAnsweredRequest(outcome: RemoteAnswerOutcome) async throws {
+    link.outcome = outcome
+    let answered = PushTarget(mac: tab.mac, event: .request("r-1", tab: tab.id))
+    let pending = PushTarget(mac: tab.mac, event: .request("r-2", tab: tab.id))
+    #expect(state.presentationOptions(for: answered) == [.banner, .list, .sound])
+    _ = try await macs.answer(RequestRef(mac: tab.mac, id: "r-1"), with: .choice("allow"))
+    #expect(state.presentationOptions(for: answered) == [])
+    #expect(state.presentationOptions(for: pending) == [.banner, .list, .sound])
+    link.status = .connecting
+    #expect(state.presentationOptions(for: answered) == [])
+    #expect(state.presentationOptions(for: pending) == [.banner, .list, .sound])
+  }
+
+  @Test("登録解除の保存に失敗した場合は通知を表示し、保存後は Mac の応答を待たずに非表示にする")
+  func suppressesNotificationsAfterSavingRemoval() async throws {
+    macs.receive(pushToken: "a1b2")
+    let key = try #require(pushKeys[tab.mac]).rawRepresentation
+    let files = FileManager.default
+    try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+    #expect(await macs.unregister(tab.mac) == .notSaved)
+    #expect(state.presentationOptions(for: done) == [.banner, .list, .sound])
+    try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+    link.isSilent = true
+    let removal = Task.immediate { await macs.unregister(tab.mac) }
+    #expect(state.presentationOptions(for: done) == [])
+    #expect(pushKeys[tab.mac]?.rawRepresentation == key)
+    link.isSilent = false
+    #expect(await removal.value == .confirmed)
+    #expect(pushKeys[tab.mac] == nil)
   }
 
   @Test("未接続の Mac からの前面通知は登録中なら表示し、登録解除後は表示しない")

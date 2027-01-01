@@ -107,7 +107,9 @@ struct PushTargetTests {
     ] as [(Mac.AgentState, PushTarget.Status)])
   func matchesCompletionTime(state: Mac.AgentState, atSameTime: PushTarget.Status) {
     let notice = target(.done(1, at: Date(timeIntervalSince1970: 5)))
-    #expect(notice.status(in: [mac(state, at: 4)]) == .ongoing)
+    let earlier = mac(state, at: 4)
+    #expect(notice.status(in: [earlier]) == .ahead)
+    #expect(!notice.isOver(in: [earlier]))
     #expect(notice.status(in: [mac(state, at: 5)]) == atSameTime)
     let later = mac(state, at: 6)
     #expect(notice.status(in: [later]) == .superseded)
@@ -159,6 +161,15 @@ private extension PushReconciliation {
     let check = begin()
     return try #require(check, sourceLocation: sourceLocation)
   }
+
+  mutating func reconcile(
+    _ delivered: [String: PushTarget], in macs: [Mac],
+    sourceLocation: SourceLocation = #_sourceLocation
+  ) throws -> [String] {
+    update(macs)
+    let check = try nextCheck(sourceLocation: sourceLocation)
+    return finish(check, delivered: delivered, in: macs)
+  }
 }
 
 extension PushTargetTests {
@@ -180,8 +191,7 @@ extension PushTargetTests {
     var other = Mac(id: UUID(), name: "Mac mini", link: .connecting, contents: .init())
     let current = mac()
     var checks = foreground([other, current])
-    let initial = try checks.nextCheck()
-    _ = checks.finish(initial, delivered: [:], in: [other, current])
+    _ = try checks.reconcile([:], in: [other, current])
 
     other.link = .connected
     checks.update([other, current])
@@ -209,48 +219,69 @@ extension PushTargetTests {
     } else {
       ongoing = mac(.waiting, requests: ["r-1"])
     }
-    checks.update([other, ongoing])
-    let reflected = try checks.nextCheck()
-    #expect(checks.finish(reflected, delivered: ["new": notice], in: [other, ongoing]).isEmpty)
-    checks.update([other, current])
-    let last = try checks.nextCheck()
-    #expect(checks.finish(last, delivered: ["new": notice], in: [other, current]) == ["new"])
+    #expect(try checks.reconcile(["new": notice], in: [other, ongoing]).isEmpty)
+    #expect(try checks.reconcile(["new": notice], in: [other, current]) == ["new"])
   }
 
-  @Test("回答した問い合わせを端末で隠すと、その通知だけを消去し、同じ Mac の一覧に未反映の通知は残す")
-  @MainActor func hidesOnlyAnsweredRequest() async throws {
-    let link = FakeLink(.sample(), tabs: [.row("waiting")], requests: [.permission("a")])
+  @Test(
+    "回答確定の前後に届いた問い合わせの通知を消去し、同じ Mac の一覧に未反映の別の問い合わせは残す",
+    arguments: [RemoteAnswerOutcome.accepted, .alreadyAnswered], [true, false])
+  @MainActor func hidesOnlyAnsweredRequest(reply: RemoteAnswerOutcome, listed: Bool) async throws {
+    let requests: [RemoteRequest] = listed ? [.permission("a")] : []
+    let link = FakeLink(.sample(), tabs: [.row("waiting")], requests: requests)
+    link.outcome = reply
     let macs = try RemoteMacs.connected(to: link)
-    let received = link.state
     let answered = PushTarget(mac: link.mac.id, event: .request("a", tab: 1))
     let pending = PushTarget(mac: link.mac.id, event: .request("b", tab: 2))
     var checks = foreground(macs.all)
-    let first = try checks.nextCheck()
-    #expect(checks.finish(first, delivered: ["a": answered], in: macs.all).isEmpty)
+    checks.willPresent("a", target: answered, in: macs.all)
+    #expect(try checks.reconcile(["a": answered], in: macs.all).isEmpty)
     checks.willPresent("b", target: pending, in: macs.all)
     _ = try await macs.answer(RequestRef(mac: link.mac.id, id: "a"), with: .choice("allow"))
-    #expect(link.state == received)
-    checks.update(macs.all)
-    let check = try checks.nextCheck()
-    let delivered = ["a": answered, "b": pending]
-    #expect(checks.finish(check, delivered: delivered, in: macs.all) == ["a"])
+    checks.willPresent("late", target: answered, in: macs.all)
+    let delivered = ["a": answered, "late": answered, "b": pending]
+    #expect(try checks.reconcile(delivered, in: macs.all).sorted() == ["a", "late"])
+  }
+
+  @Test("前の完了が既読になって状態が消えても、先着した完了通知はその完了を既読にするまで残す")
+  func keepsNextCompletion() throws {
+    let previous = [mac(.done(message: nil), at: 4)]
+    let next = target(.done(1, at: Date(timeIntervalSince1970: 5)))
+    var checks = foreground(previous)
+    checks.willPresent("next", target: next, in: previous)
+    let delivered = ["next": next]
+    let unrelated = [mac(.done(message: nil), at: 4, requests: ["r-2"])]
+    #expect(try checks.reconcile(delivered, in: unrelated).isEmpty)
+    #expect(try checks.reconcile(delivered, in: [mac()]).isEmpty)
+    #expect(try checks.reconcile(delivered, in: [mac(.done(message: nil), at: 5)]).isEmpty)
+    #expect(try checks.reconcile(delivered, in: [mac()]) == ["next"])
+  }
+
+  @Test(
+    "完了の差分を経ずに同時刻の既読・実行中または新しい完了を確認した時点で、保留した通知を消去する",
+    arguments: [(Mac.AgentState.idle, 5.0), (.working, 5.0), (.done(message: nil), 6.0)])
+  func resolvesCompletionWithoutDone(state: Mac.AgentState, at: TimeInterval) throws {
+    let current = [mac()]
+    let notice = target(.done(1, at: Date(timeIntervalSince1970: 5)))
+    var checks = foreground(current)
+    checks.willPresent("done", target: notice, in: current)
+    let delivered = ["done": notice]
+    #expect(try checks.reconcile(delivered, in: current).isEmpty)
+    #expect(try checks.reconcile(delivered, in: [mac(state, at: at)]) == ["done"])
   }
 
   @Test("照合の開始前に届いた完了通知は、時刻がある場合だけ消去を保留する")
   func defersEarlyCompletion() throws {
     let before = [mac(.working)]
     var checks = foreground(before)
-    let initial = try checks.nextCheck()
-    _ = checks.finish(initial, delivered: [:], in: before)
+    _ = try checks.reconcile([:], in: before)
     let current = [mac()]
     let timed = target(.done(1, at: Date(timeIntervalSince1970: 5)))
     let untimed = target(.done(2))
     checks.willPresent("timed", target: timed, in: current)
     checks.willPresent("untimed", target: untimed, in: current)
-    checks.update(current)
-    let check = try checks.nextCheck()
     let delivered = ["timed": timed, "untimed": untimed]
-    #expect(checks.finish(check, delivered: delivered, in: current) == ["untimed"])
+    #expect(try checks.reconcile(delivered, in: current) == ["untimed"])
   }
 
   @Test("前面受信と消去候補が重なった識別子だけを再照合し、置換後の回答は既読になるまで残す")
@@ -269,19 +300,16 @@ extension PushTargetTests {
     let updated = ["tab-1": next, "tab-3": target(.done(3))]
     #expect(checks.finish(recheck, delivered: updated, in: current).isEmpty)
     #expect(checks.begin() == nil)
-    let read = [mac(.idle, at: 6)]
-    checks.update(read)
-    let last = try checks.nextCheck()
-    #expect(checks.finish(last, delivered: ["tab-1": next], in: read) == ["tab-1"])
+    #expect(try checks.reconcile(["tab-1": next], in: [mac(.idle, at: 6)]) == ["tab-1"])
   }
 
   @Test(
-    "同じ識別子の新着が一覧に未反映なら、別の変更後も再接続か前面復帰まで消去を保留する",
+    "前面復帰後も未反映の通知は再接続まで残し、同じ識別子で置換された終了済みの通知は消去する",
     arguments: [
       PushTarget.Event.request("r-1", tab: 1), .waiting(1),
       .done(1, at: Date(timeIntervalSince1970: 5)), .done(2, at: Date(timeIntervalSince1970: 5)),
     ], [false, true])
-  func defersReplacement(event: PushTarget.Event, reconnects: Bool) throws {
+  func defersReplacement(event: PushTarget.Event, replaced: Bool) throws {
     let notice = target(event)
     let current = [mac()]
     var checks = foreground(current)
@@ -289,25 +317,17 @@ extension PushTargetTests {
     checks.willPresent("new", target: notice, in: current)
     let delivered = ["new": notice]
     #expect(checks.finish(first, delivered: delivered, in: current).isEmpty)
-    let recheck = try checks.nextCheck()
-    #expect(checks.finish(recheck, delivered: delivered, in: current).isEmpty)
+    #expect(try checks.reconcile(delivered, in: current).isEmpty)
     #expect(checks.begin() == nil)
     let updated = [mac(requests: ["r-2"])]
-    checks.update(updated)
-    let unrelated = try checks.nextCheck()
-    #expect(checks.finish(unrelated, delivered: delivered, in: updated).isEmpty)
-    if reconnects {
-      let offline = [mac(requests: ["r-2"], link: .connecting)]
-      checks.update(offline)
-      let disconnected = try checks.nextCheck()
-      #expect(checks.finish(disconnected, delivered: delivered, in: offline).isEmpty)
-    } else {
-      checks.setForeground((isActive: true, generation: 1))
-    }
-    checks.update(updated)
-    let last = try checks.nextCheck()
-    #expect(last.scope == (reconnects ? .macs([macID]) : .all))
-    #expect(checks.finish(last, delivered: delivered, in: updated) == ["new"])
+    #expect(try checks.reconcile(delivered, in: updated).isEmpty)
+    checks.setForeground((isActive: true, generation: 1))
+    let resumed = replaced ? ["new": target(.request("r-3", tab: 1))] : delivered
+    #expect(try checks.reconcile(resumed, in: updated) == (replaced ? ["new"] : []))
+    if replaced { return }
+    let offline = [mac(requests: ["r-2"], link: .connecting)]
+    #expect(try checks.reconcile(delivered, in: offline).isEmpty)
+    #expect(try checks.reconcile(delivered, in: updated) == ["new"])
   }
 
   @Test("背面移行を観測する前に復帰しても、移行前の照合を破棄し、復帰後に全件を照合する", arguments: [false, true])
@@ -315,20 +335,23 @@ extension PushTargetTests {
     let link = FakeLink(.sample(), tabs: [.row("done", at: 6), .row("idle", id: 2)])
     let macs = try RemoteMacs.connected(to: link)
     macs.resume()
-    var checks = foreground(macs.all)
+    var checks = PushReconciliation()
+    checks.setForeground(macs.foreground)
     let first = try checks.nextCheck()
     let old = PushTarget(mac: link.mac.id, event: .done(1, at: Date(timeIntervalSince1970: 5)))
     let next = PushTarget(mac: link.mac.id, event: .done(1, at: Date(timeIntervalSince1970: 6)))
-    let waiting = PushTarget(mac: link.mac.id, event: .waiting(2))
-    checks.willPresent("waiting", target: waiting, in: macs.all)
+    let pending = PushTarget(mac: link.mac.id, event: .request("a", tab: 1))
+    let other = PushTarget(mac: link.mac.id, event: .request("b", tab: 1))
+    checks.willPresent("pending", target: pending, in: macs.all)
+    checks.willPresent("replaced", target: other, in: macs.all)
     link.isSilent = true
+    defer { link.isSilent = false }
     link.replies = [.success(.init(outcome: .sent))]
     let tab = TabRef(mac: link.mac.id, id: 2)
     let sending = Task { try await macs.instruct(tab, "続けてください", attempt: UUID()) }
-    await wait { link.unanswered == 1 }
+    await wait { link.instructions.first?.tabId == tab.id }
     let suspension = Task.immediate { await macs.suspend() }
     #expect(link.isActive)
-    #expect(macs.foregroundGeneration == 1)
     if !finishesAfterReturn {
       checks.setForeground(macs.foreground)
       #expect(checks.begin() == nil)
@@ -341,31 +364,37 @@ extension PushTargetTests {
     if finishesAfterReturn {
       #expect(checks.finish(first, delivered: ["tab": old], in: macs.all).isEmpty)
     }
-    let delivered = ["tab": next, "waiting": waiting]
-    #expect(checks.finish(resumed, delivered: delivered, in: macs.all) == ["waiting"])
+    let delivered = ["tab": next, "pending": pending, "ended": other, "replaced": old]
+    let ended = checks.finish(resumed, delivered: delivered, in: macs.all)
+    #expect(ended.sorted() == ["ended", "replaced"])
     #expect(checks.begin() == nil)
     link.replace([.row("done", at: 6), .row("working", at: 7, id: 2)])
     link.isSilent = false
     _ = try await sending.value
     await suspension.value
+    let afterSending = ["pending": pending, "replaced": other]
+    #expect(try checks.reconcile(afterSending, in: macs.all) == ["replaced"])
+    link.status = .connecting
+    link.status = .connected
+    #expect(try checks.reconcile(["pending": pending], in: macs.all) == ["pending"])
   }
 
-  @Test("前面で最後の Mac の登録を解除すると、その Mac の保留中の通知も消去する")
+  @Test("最後の Mac の登録解除を保存した時点で、Mac の応答を待たずに保留中の通知も消去する")
   @MainActor func removesLastMac() async throws {
     let link = FakeLink(.sample())
     let macs = try RemoteMacs.connected(to: link)
     macs.resume()
     var checks = foreground(macs.all)
-    let initial = try checks.nextCheck()
-    _ = checks.finish(initial, delivered: [:], in: macs.all)
+    _ = try checks.reconcile([:], in: macs.all)
     let notice = PushTarget(mac: link.mac.id, event: .waiting(1))
     checks.willPresent("waiting", target: notice, in: macs.all)
-    #expect(await macs.unregister(link.mac.id) == .confirmed)
-    #expect(macs.isActive)
-    #expect(!macs.isInUse)
+    link.isSilent = true
+    defer { link.isSilent = false }
+    let removal = Task.immediate { await macs.unregister(link.mac.id) }
+    #expect(macs.all.isEmpty)
     checks.setForeground(macs.foreground)
-    checks.update(macs.all)
-    let check = try checks.nextCheck()
-    #expect(checks.finish(check, delivered: ["waiting": notice], in: macs.all) == ["waiting"])
+    #expect(try checks.reconcile(["waiting": notice], in: macs.all) == ["waiting"])
+    link.isSilent = false
+    #expect(await removal.value == .confirmed)
   }
 }

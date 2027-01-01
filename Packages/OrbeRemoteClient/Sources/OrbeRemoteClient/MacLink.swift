@@ -21,6 +21,7 @@ public final class MacLink {
   public private(set) var mac: RegisteredMac
   public private(set) var status = Status.connecting
   public private(set) var state: RemoteState?
+  public private(set) var snapshotGeneration = 0
   public private(set) var clockOffset: TimeInterval = 0
   @ObservationIgnored public var pushDestination: PushDestination? {
     didSet { if pushDestination != oldValue { registerPush() } }
@@ -198,6 +199,7 @@ public final class MacLink {
     guard !Task.isCancelled else { throw .noResponse }
     clockOffset = offset
     self.state = state.inOrder
+    snapshotGeneration &+= 1
     mac.name = reply.macName
     mac.lastConnectedAt = date()
     grace?.cancel()

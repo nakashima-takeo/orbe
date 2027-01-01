@@ -76,6 +76,26 @@ final class MacLinkTests: OrbeTestCase {
     }
   }
 
+  func testSnapshotGenerationChangesOnlyWhenReceivingTheFullState() throws {
+    let (mac, phone) = makePair()
+    let link = try phone.connect(to: mac)
+    let initial = link.snapshotGeneration
+    let state = RemoteState(workspaces: [], tabs: [tab(1, in: UUID(), order: 0)], requests: [])
+    mac.publish(state)
+    pumpMain(until: { link.state == state })
+    XCTAssertEqual(link.snapshotGeneration, initial)
+
+    mac.goAway()
+    awaitStatus(.connecting, of: link)
+    XCTAssertEqual(link.snapshotGeneration, initial)
+    mac.comeBack()
+    phone.awaitWaits([1, 15])
+    phone.clock.advance(by: 1)
+    awaitStatus(.connected, of: link)
+    XCTAssertEqual(link.state, state)
+    XCTAssertNotEqual(link.snapshotGeneration, initial)
+  }
+
   func testALostLinkKeepsWhatItShowedAndConnectsAgainInASecond() throws {
     let (mac, phone) = makePair()
     let link = try phone.connect(to: mac)

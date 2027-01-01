@@ -7,8 +7,13 @@ import OrbeRemoteWire
 
 @MainActor @Observable final class FakeLink: RemoteLink {
   var mac: RegisteredMac
-  var status = MacLink.Status.connected
+  var status = MacLink.Status.connected {
+    didSet {
+      if status == .connected && oldValue != .connected { snapshotGeneration &+= 1 }
+    }
+  }
   var state: RemoteState?
+  var snapshotGeneration = 1
   var clockOffset: TimeInterval = 0
   var pushDestination: PushDestination?
   var isActive = false
@@ -59,6 +64,7 @@ import OrbeRemoteWire
   func suspend() { isActive = false }
   func close() { isClosed = true }
   func unregister() async -> Bool {
+    if isSilent { _ = try? await respond() }
     close()
     return unregisters
   }
@@ -111,8 +117,11 @@ import OrbeRemoteWire
 }
 
 extension RemoteMacs {
-  static func connected(to link: FakeLink) throws -> RemoteMacs {
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  static func connected(
+    to link: FakeLink,
+    folder: URL = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString),
+    pushKeys: PushKeys = FakePushKeys().keys
+  ) throws -> RemoteMacs {
     var store = RegistrationStore(folder: folder)
     try store.save(key: Data([7]), for: link.mac.id)
     try store.save(link.mac)
@@ -122,7 +131,7 @@ extension RemoteMacs {
       links: RemoteLinks(
         makeKey: { Data([7]) }, key: { _ in key }, open: { _, _ in link },
         register: { _, _, _ async throws(RegistrationFailure) in link }),
-      pushKeys: FakePushKeys().keys, retryInterval: .zero)
+      pushKeys: pushKeys, retryInterval: .zero)
   }
 }
 

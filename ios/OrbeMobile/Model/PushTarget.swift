@@ -33,21 +33,34 @@ extension PushTarget {
   }
 
   enum Status {
-    case ongoing, ended, read, superseded
+    case ongoing, ahead, ended, read, superseded
   }
 
-  func isOver(in macs: [Mac]) -> Bool { status(in: macs) != .ongoing }
+  func isOver(in macs: [Mac]) -> Bool {
+    switch status(in: macs) {
+    case .ongoing, .ahead: false
+    case .ended, .read, .superseded: true
+    }
+  }
 
   func awaitsUpdate(in macs: [Mac]) -> Bool {
-    guard macs[mac] != nil, status(in: macs) == .ended else { return false }
+    guard let mac = macs[mac], mac.link == .connected, let contents = mac.contents else {
+      return false
+    }
     switch event {
-    case .request, .waiting, .done(_, .some): return true
-    case .done, .jobWaiting, .other: return false
+    case .request(let id, _):
+      return !mac.answeredRequests.contains(id) && !contents.requests.contains { $0.id == id }
+    case .waiting(let tab): return contents.tab(tab)?.activity?.state != .waiting
+    case .done(let tab, let at?):
+      guard let activity = contents.tab(tab)?.activity else { return true }
+      return activity.changedAt < at
+    case .done(_, nil), .jobWaiting, .other: return false
     }
   }
 
   func status(in macs: [Mac]) -> Status {
     guard let mac = macs[mac] else { return .ended }
+    if case .request(let id, _) = event, mac.answeredRequests.contains(id) { return .superseded }
     guard mac.link == .connected, let contents = mac.contents else { return .ongoing }
     switch event {
     case .request(let id, _): return contents.requests.contains { $0.id == id } ? .ongoing : .ended
@@ -56,7 +69,7 @@ extension PushTarget {
     case .done(let tab, let at):
       guard let activity = contents.tab(tab)?.activity else { return .ended }
       if let at {
-        if activity.changedAt < at { return .ongoing }
+        if activity.changedAt < at { return .ahead }
         if activity.changedAt > at { return .superseded }
         if activity.state == .idle { return .read }
       }
