@@ -84,16 +84,16 @@ final class Phone {
     return link
   }
 
-  // つながったまま時間を進める。一度に進めると、確認が返らない接続として切れる。
+  // 確認が返る前に進めると、接続が切れる。要求の期限が残り 5 秒の時と見分けるため、待ち全体の並びで比べる。
   func pass(
     _ seconds: TimeInterval, file: StaticString = #filePath, line: UInt = #line
   ) throws {
-    let end = clock.timerNow + seconds
-    while clock.timerNow < end {
-      pumpMain(until: { waits.first == 5 }, "確認が返らない: \(waits)", file: file, line: line)
-      clock.advance(by: 5)
-    }
     pumpMain(until: { waits.first == 5 }, "確認が返らない: \(waits)", file: file, line: line)
+    for _ in stride(from: 0, to: seconds, by: 5) {
+      let others = waits.dropFirst().map { $0 - 5 }.filter { $0 > 0 }
+      clock.advance(by: 5)
+      awaitWaits(([5] + others).sorted(), file: file, line: line)
+    }
   }
 
   func hangUp() {
