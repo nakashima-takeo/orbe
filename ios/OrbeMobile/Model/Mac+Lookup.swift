@@ -74,6 +74,10 @@ extension [Mac] {
 
   func tab(_ ref: TabRef) -> Mac.Tab? { self[ref.mac]?.contents?.tab(ref.id) }
 
+  func start(_ ref: StartRef) -> Mac.Start? {
+    self[ref.mac]?.contents?.starts.first { $0.id == ref.id }
+  }
+
   func conversation(startedAs ref: StartRef) -> Mac.StartedConversation? {
     self[ref.mac]?.contents?.conversation(startedAs: ref.id)
   }
@@ -100,6 +104,10 @@ extension [Mac] {
 
   func hasEnded(_ request: RequestRef) -> Bool {
     isGone(request.mac) { contents in contents.requests.contains { $0.id == request.id } }
+  }
+
+  func hasEnded(_ start: StartRef) -> Bool {
+    isGone(start.mac) { contents in contents.starts.contains { $0.id == start.id } }
   }
 
   func hasClosed(_ tab: TabRef) -> Bool { isGone(tab.mac) { $0.tab(tab.id) != nil } }

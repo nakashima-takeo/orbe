@@ -45,7 +45,8 @@ extension Mac.Contents {
           path: $0.rootPath.replacing(#/^/Users/(?!Shared/)[^/]+/#, with: "~", maxReplacements: 1))
       },
       tabs: state.tabs.sorted { $0.order < $1.order }.map(Mac.Tab.init),
-      requests: state.requests.compactMap(Mac.Request.init))
+      requests: state.requests.compactMap(Mac.Request.init),
+      starts: state.starts.map(Mac.Start.init))
   }
 }
 
@@ -56,7 +57,29 @@ extension Mac.Tab {
       kind: tab.kind == "terminal" ? .terminal : .harness,
       agent: tab.kind != "terminal" || tab.agentState != nil || tab.dormant ? tab.agent : nil,
       activity: Mac.Activity(tab), isDormant: tab.dormant, isHeldByJob: tab.heldByJob,
-      acceptsInstruction: tab.acceptsInstruction ?? false)
+      acceptsInstruction: tab.acceptsInstruction ?? false, startID: tab.startId)
+  }
+}
+
+extension Mac.Start {
+  init(_ start: RemoteState.Start) {
+    self.init(
+      id: start.startId, workspaceID: start.workspaceId, agent: start.agent,
+      state: State(start.state), number: start.number, name: start.title,
+      excerpt: start.promptExcerpt, message: start.message)
+  }
+}
+
+extension Mac.Start.State {
+  fileprivate init(_ state: String) {
+    self =
+      switch state {
+      case "starting": .starting
+      case "failed": .failed
+      case "unknown": .unknown
+      // 始まったことが分かると行は消えるので、知らない値でも、始まったことは確かめられていない。
+      default: .notStarted
+      }
   }
 }
 

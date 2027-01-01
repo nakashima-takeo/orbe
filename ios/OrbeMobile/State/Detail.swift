@@ -24,10 +24,10 @@ struct Detail: Equatable {
   }
 
   enum Footer: Equatable {
-    case reply(TabRef, note: String? = nil)
+    case reply(TabRef, note: String? = nil, dismissing: StartRef? = nil)
     case working
     case answerOnMac(String)
-    case status(String)
+    case status(String, dismissing: StartRef? = nil)
   }
 
   var header: Header
@@ -66,10 +66,16 @@ extension Detail {
       body = reader.body(of: request)
     case .start(let ref):
       guard case .pending(let start) = contents.conversation(startedAs: ref.id) else { return nil }
+      let isStarting = start.state == .starting
       header = Header(
-        workspace: contents.workspaceName(start.workspaceID), title: start.title,
-        agent: start.agent, mac: label, state: start.state == .starting ? .working : nil)
+        workspace: contents.workspaceName(start.workspaceID),
+        title: isStarting ? start.title : "新しい会話", agent: isStarting ? start.agent : nil,
+        mac: label, state: isStarting ? .working : nil)
       body = .start(start)
+      if !isStarting {
+        let workspace = WorkspaceRef(mac: mac.id, id: start.workspaceID)
+        reader.sources = [.start(ref), .startOptions(workspace), .worktreeSources(workspace)]
+      }
     }
     sources = reader.sources
   }
@@ -186,10 +192,12 @@ extension AppState {
     let stall = state.stall(of: ref)
     let start = contents.stalledStart(of: tab)
     if !isSending, stall != nil || start != nil {
+      let dismissed = start.map { StartRef(mac: mac.id, id: $0.id) }
       return .content(
         stalledContent(of: tab, ref, message: stall?.message ?? start?.message),
         tab.acceptsInstruction
-          ? .reply(ref, note: mac.notStartedNote) : .status(mac.notStartedText))
+          ? .reply(ref, note: mac.notStartedNote, dismissing: dismissed)
+          : .status(mac.notStartedText, dismissing: dismissed))
     }
     if tab.activity == nil, contents.start(of: tab)?.state == .starting {
       return .content(openingContent(of: tab, ref), nil)

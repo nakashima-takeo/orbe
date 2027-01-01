@@ -4,12 +4,14 @@ enum StartPlace: Equatable, Sendable {
   case folder
   case newBranch(WorktreeSource.ID)
   case source(WorktreeSource)
+  case sent(WorktreeSource.ID, number: Int?, name: String?)
 
   var source: WorktreeSource.ID? {
     switch self {
     case .folder: nil
     case .newBranch(let id): id
     case .source(let source): source.id
+    case .sent(let id, _, _): id
     }
   }
 
@@ -18,7 +20,34 @@ enum StartPlace: Equatable, Sendable {
   }
 }
 
+extension WorktreeSources {
+  func place(for source: WorktreeSource.ID) -> StartPlace? {
+    if source == newBranch { return .newBranch(source) }
+    return groups.values.lazy.flatMap(\.items).first { $0.id == source }.map(StartPlace.source)
+  }
+}
+
 struct Opening: Equatable {
+  enum Target: Hashable, Sendable {
+    case new(in: WorkspaceRef)
+    case retry(StartRef, in: WorkspaceRef)
+
+    var workspace: WorkspaceRef {
+      switch self {
+      case .new(let workspace), .retry(_, let workspace): workspace
+      }
+    }
+
+    var start: StartRef? { if case .retry(let start, _) = self { start } else { nil } }
+
+    func isGone(from macs: [Mac]) -> Bool {
+      switch self {
+      case .new(let workspace): macs.hasRemoved(workspace)
+      case .retry(let start, _): macs.hasEnded(start)
+      }
+    }
+  }
+
   enum Worktree: Equatable {
     case unavailable
     case choice(Loading<StartPlace>)
@@ -38,6 +67,12 @@ struct Opening: Equatable {
   }
   var place: StartPlace? {
     didSet { if place != oldValue { draft.endAttempt() } }
+  }
+
+  init(text: String = "", agent: StartOption.ID? = nil, place: StartPlace? = nil) {
+    draft.text = text
+    self.agent = agent
+    self.place = place
   }
 
   var text: String {
@@ -71,9 +106,10 @@ struct Opening: Equatable {
 }
 
 extension AppState {
-  func worktree(in workspace: WorkspaceRef) -> Opening.Worktree {
-    guard macs.all[workspace.mac]?.offersWorktrees == true else { return .unavailable }
-    return self[opening: workspace].worktree(from: macs.worktreeSources(in: workspace))
+  func worktree(for target: Opening.Target) -> Opening.Worktree {
+    guard macs.all[target.workspace.mac]?.offersWorktrees == true else { return .unavailable }
+    if isReading(target) { return .choice(.loading) }
+    return self[opening: target].worktree(from: macs.worktreeSources(in: target.workspace))
   }
 
   func sourceList(in workspace: WorkspaceRef) -> WorktreeSourceList {
@@ -84,9 +120,9 @@ extension AppState {
       latest: latest == .loading && isOffline ? .failed : latest)
   }
 
-  func choose(_ place: StartPlace, in workspace: WorkspaceRef) {
-    guard path.last == .worktreeSources(workspace) else { return }
-    self[opening: workspace].choose(place)
+  func choose(_ place: StartPlace, for target: Opening.Target) {
+    guard path.last == .worktreeSources(target) else { return }
+    self[opening: target].choose(place)
     path.removeLast()
   }
 }

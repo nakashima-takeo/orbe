@@ -54,11 +54,12 @@ import Testing
     macs.listsStarts = true
     for text in ["直して", "調べて"] {
       state.openNewConversation(in: workspace)
-      state[opening: workspace].text = text
-      await macs.finish(Task { await state.start(in: workspace, at: .folder, agent: "claude") })
+      state[opening: .new(in: workspace)].text = text
+      await macs.finish(
+        Task { await state.start(.new(in: workspace), at: .folder, agent: "claude") })
       let started = Subject.start(StartRef(mac: mac, id: try #require(macs.attempts.last)))
       #expect(state.path == [.detail(started)])
-      #expect(state[opening: workspace] == Opening())
+      #expect(state[opening: .new(in: workspace)] == Opening())
       let detail = try state.detail(started)
       #expect(detail.header.title == text)
       guard case .start(let start) = detail.body else { throw NotRequest(body: detail.body) }
@@ -81,7 +82,7 @@ import Testing
     #expect(show(subject)?.header.title == "~/dev/orbe")
     #expect(state.isOpen(.tab(tab)))
     macs.sample.closeTab(tab)
-    #expect(!state.hasGone(subject), "会話を開いている間に閉じられた")
+    #expect(!state.hasGone(subject), "会話を開いている間に閉じられても、一覧へ戻らない")
     #expect(show(subject)?.header.state == nil)
 
     state.open(.detail(subject))
@@ -134,7 +135,8 @@ import Testing
     "始まったことを確かめられていないタブには、動き出すまで、Mac での確認を案内する",
     arguments: [.notStarted, .unknown] as [Mac.Start.State])
   func guidesToMac(startState: Mac.Start.State) throws {
-    let footer = Detail.Footer.status("まだ動き出していません。MacBook Pro で確認してください。")
+    let footer = Detail.Footer.status(
+      "まだ動き出していません。MacBook Pro で確認してください。", dismissing: start)
     func body() throws -> Detail.Body { try state.detail(.start(start)).body }
     list(startState, message: "フォルダーが信頼されていません。")
     openTab()
@@ -151,7 +153,8 @@ import Testing
     }
     let note = "前の指示は、まだ動き出していません。後から動き出すことがあるため、MacBook Pro で確認してから送信してください。"
     #expect(
-      try body() == .content(.message("フォルダーが信頼されていません。"), .reply(tab, note: note)))
+      try body()
+        == .content(.message("フォルダーが信頼されていません。"), .reply(tab, note: note, dismissing: start)))
     openTab { row in
       row.agent = "claude"
       row.activity = Mac.Activity(state: .working, changedAt: Date())

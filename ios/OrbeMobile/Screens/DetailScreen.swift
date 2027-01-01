@@ -25,7 +25,8 @@ struct DetailScreen: View {
           RequestView(request: request, content: content, ending: ending).id(request)
         case .content(let content, let footer):
           DetailContentView(content: content, footer: footer)
-        case .start(let start): StartView(start: start)
+        case .start(let start):
+          StartView(start: start, ref: StartRef(mac: subject.mac, id: start.id))
         }
       } else {
         ScreenHeader("")

@@ -33,9 +33,9 @@ import Testing
     var data = SampleData(now: .now)
     data.macs[0].offersWorktrees = false
     let state = AppState(macs: SampleMacs(data))
-    state[opening: workspace].choose(.source(issue))
-    #expect(state.worktree(in: workspace) == .unavailable)
-    #expect(state.worktree(in: workspace).place == .folder)
+    state[opening: .new(in: workspace)].choose(.source(issue))
+    #expect(state.worktree(for: .new(in: workspace)) == .unavailable)
+    #expect(state.worktree(for: .new(in: workspace)).place == .folder)
   }
 
   @Test("候補を選び直すと、手を加えていない下書きだけを、選んだ候補の下書きに替える") func replacesOnlyUntouchedPrompt() {
@@ -57,11 +57,11 @@ import Testing
   @Test("候補の画面で選ぶと、新しい会話の画面に戻り、続けて押しても選び直さない") func choosesOnce() {
     let state = AppState.sample()
     state.open(.newConversation(workspace))
-    state.open(.worktreeSources(workspace))
-    state.choose(.source(issue), in: workspace)
-    state.choose(.folder, in: workspace)
+    state.open(.worktreeSources(.new(in: workspace)))
+    state.choose(.source(issue), for: .new(in: workspace))
+    state.choose(.folder, for: .new(in: workspace))
     #expect(state.path == [.newConversation(workspace)])
-    #expect(state.worktree(in: workspace).place == .source(issue))
+    #expect(state.worktree(for: .new(in: workspace)).place == .source(issue))
   }
 
   @Test(

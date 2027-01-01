@@ -99,26 +99,6 @@ import OrbeRemoteWire
     }
   }
 
-  func start(
-    in workspace: WorkspaceRef, from source: WorktreeSource.ID?, agent: StartOption.ID,
-    prompt: String, attempt: UUID
-  ) async throws(Failure) -> StartResult {
-    let request = StartConversationRequest(
-      workspaceId: workspace.id, agent: agent, prompt: prompt, requestId: attempt, source: source)
-    let reply = try await deliver(attempt, to: workspace.mac) { link throws(RequestFailure) in
-      try await link.start(request)
-    }
-    let tab = reply.tabId.map { TabRef(mac: workspace.mac, id: $0) }
-    switch (reply.outcome, tab) {
-    case (.started, let tab?), (.notStarted, let tab?):
-      await wait { [weak self] in self?.row(of: tab) != nil }
-      return .opened(
-        tab, reply.outcome == .started ? .started : .notStarted(message: reply.message))
-    case (.failed, _): throw Failure(reason: reply.message)
-    case (.unknown, _), (_, nil): throw .unconfirmed
-    }
-  }
-
   func markRead(_ tab: TabRef) {
     guard let link = link(tab.mac), let row = row(of: tab), row.agentState == "done",
       let done = row.stateChangedAt, readings.hasRead(tab, as: Mac.Tab(row), at: done)
@@ -196,8 +176,9 @@ import OrbeRemoteWire
     return try make.key(data)
   }
 
-  private func deliver<Reply: Sendable>(
+  func deliver<Reply: Sendable>(
     _ attempt: UUID, to mac: Mac.ID, retryingWhile canRetry: @escaping () -> Bool = { false },
+    until hasArrived: (@MainActor @Sendable () -> Bool)? = nil,
     _ work: @escaping (any RemoteLink) async throws(RequestFailure) -> Reply
   ) async throws(Failure) -> Reply {
     let delivery = Task { () async -> Result<Reply, Failure> in
@@ -207,7 +188,16 @@ import OrbeRemoteWire
       } catch { return .failure(error) }
     }
     deliveries[attempt] = delivery.cancel
-    defer { deliveries[attempt] = nil }
+    let arrival = hasArrived.map { hasArrived in
+      Task {
+        await wait(upTo: nil, until: hasArrived)
+        delivery.cancel()
+      }
+    }
+    defer {
+      deliveries[attempt] = nil
+      arrival?.cancel()
+    }
     return try await delivery.value.get()
   }
 
@@ -250,7 +240,7 @@ import OrbeRemoteWire
     link(tab.mac)?.state?.tabs.first { $0.tabId == tab.id }
   }
 
-  private func wait(
+  func wait(
     upTo limit: Duration? = .seconds(5), until isReady: @escaping @MainActor @Sendable () -> Bool
   ) async {
     let waiting = Task { for await ready in Observations({ isReady() }) where ready { return } }

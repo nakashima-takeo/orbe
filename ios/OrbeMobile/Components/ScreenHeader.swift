@@ -51,7 +51,7 @@ struct WorkspaceTitle: View {
       HStack(alignment: .firstTextBaseline, spacing: 10) {
         HStack(spacing: 9) {
           if let state = header.state { StatusGlyph(kind: state.glyph, size: 16) }
-          Text(header.workspace)
+          Text(header.workspace.isEmpty ? " " : header.workspace)
             .textStyle(16, line: 22, weight: .semibold, isMono: true)
             .accessibilityAddTraits(.isHeader)
         }

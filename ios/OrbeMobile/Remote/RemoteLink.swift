@@ -27,6 +27,9 @@ import OrbeRemoteWire
     -> StartSources
   func start(_ request: StartConversationRequest) async throws(RequestFailure)
     -> StartConversationReply
+  func startContent(of startId: UUID) async throws(RequestFailure) -> StartContent
+  func cancelStart(_ request: CancelStartRequest) async throws(RequestFailure) -> CancelStartReply
+  func dismissStart(_ startId: UUID) async throws(RequestFailure) -> DismissStartReply
 }
 
 extension MacLink: RemoteLink {}

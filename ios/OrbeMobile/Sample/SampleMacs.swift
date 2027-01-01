@@ -3,7 +3,7 @@ import Observation
 
 @MainActor @Observable final class SampleMacs: Macs {
   enum Operation {
-    case answer, instruct, start
+    case answer, instruct, start, cancel, dismiss
   }
 
   private(set) var all: [Mac]
@@ -11,6 +11,7 @@ import Observation
   private var conversations: [TabRef: Conversation]
   private var screens: [TabRef: String]
   private var requestContents: [RequestRef: RequestContent]
+  private let startContents: [StartRef: Mac.Start.Content]
   private var failuresOnce: [Operation: Failure]
   private var registrationFailureOnce: Registration.Failure?
   private let sources: WorktreeSources
@@ -27,6 +28,7 @@ import Observation
     conversations = data.conversations
     screens = data.screens
     requestContents = data.requestContents
+    startContents = data.startContents
     self.isReadable = isReadable
     failuresOnce = failures
     registrationFailureOnce = registrationFailure
@@ -47,6 +49,8 @@ import Observation
   func screen(of tab: TabRef) -> Loading<String> { read(screens[tab]) }
 
   func content(of request: RequestRef) -> Loading<RequestContent> { read(requestContents[request]) }
+
+  func content(of start: StartRef) -> Loading<Mac.Start.Content> { read(startContents[start]) }
 
   func startOptions(in workspace: WorkspaceRef) -> Loading<[StartOption]> {
     .loaded([
@@ -98,6 +102,21 @@ import Observation
           activity: Mac.Activity(state: .working, changedAt: now)))
     }
     return .opened(tab, .started)
+  }
+
+  func cancel(_ start: StartRef) async throws(Failure) -> CancelResult {
+    try await reach(for: .cancel)
+    update(start.mac) { contents in
+      guard let index = contents.starts.firstIndex(where: { $0.id == start.id }) else { return }
+      contents.starts[index].state = .failed
+      contents.starts[index].message = "取り消しました。"
+    }
+    return .cancelled
+  }
+
+  func dismiss(_ start: StartRef) async throws(Failure) {
+    try await reach(for: .dismiss)
+    update(start.mac) { contents in contents.starts.removeAll { $0.id == start.id } }
   }
 
   func markRead(_ tab: TabRef) {

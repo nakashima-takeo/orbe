@@ -61,7 +61,7 @@ extension RemoteMacsTests {
   func sendsPlace(place: StartPlace, source: String?) async throws {
     let link = FakeLink(mac, tabs: [.row("idle")])
     let state = AppState(macs: try makeMacs(link))
-    await state.start(in: workspace, at: place, agent: "claude")
+    await state.start(.new(in: workspace), at: place, agent: "claude")
     #expect(link.starts.map(\.source) == [source])
   }
 }

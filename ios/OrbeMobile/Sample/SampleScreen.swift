@@ -5,5 +5,5 @@ enum SampleScreen: String, CaseIterable {
   case connecting, none, multi, scope, sending, cut, unreadable
   case answered, blocked, dormant, older, background, notice
   case sources, partial, picked, folder
-  case creating, starts
+  case creating, starts, ended, failed, unknown, closed, stalled, failedUnreadable
 }

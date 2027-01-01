@@ -5,6 +5,7 @@ enum Failure: Error, Hashable, Sendable {
 
   case unreachable(Mac.Obstacle)
   case noResponse
+  case unlisted
   case unconfirmed
   case undelivered(Undelivered)
   case unavailable
@@ -13,7 +14,7 @@ enum Failure: Error, Hashable, Sendable {
 
   var hasResult: Bool {
     switch self {
-    case .unreachable, .noResponse: false
+    case .unreachable, .noResponse, .unlisted: false
     case .unconfirmed, .undelivered, .unavailable, .invalid, .refused: true
     }
   }

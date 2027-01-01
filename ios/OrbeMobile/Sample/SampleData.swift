@@ -8,8 +8,9 @@ struct SampleData {
 
   var macs: [Mac] = []
   private(set) var conversations: [TabRef: Conversation] = [:]
-  private(set) var screens: [TabRef: String] = [:]
+  var screens: [TabRef: String] = [:]
   private(set) var requestContents: [RequestRef: RequestContent] = [:]
+  var startContents: [StartRef: Mac.Start.Content] = [:]
   private let now: Date
 
   init(now: Date, including extra: Extra? = nil, isMacMiniOffline: Bool = false) {

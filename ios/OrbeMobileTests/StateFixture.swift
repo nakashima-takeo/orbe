@@ -59,6 +59,8 @@ struct NotRequest: Error {
   let sample: SampleMacs
   var start = InstructionResult.started
   var listsStarts = false
+  var startContent: Loading<Mac.Start.Content>?
+  var cancelResult = CancelResult.cancelled
   var receipt = Receipt.accepted
   var canSave = true
   private(set) var attempts: [UUID] = []
@@ -99,6 +101,9 @@ struct NotRequest: Error {
   func conversation(of tab: TabRef) -> Loading<Conversation> { sample.conversation(of: tab) }
   func screen(of tab: TabRef) -> Loading<String> { sample.screen(of: tab) }
   func content(of request: RequestRef) -> Loading<RequestContent> { sample.content(of: request) }
+  func content(of start: StartRef) -> Loading<Mac.Start.Content> {
+    startContent ?? sample.content(of: start)
+  }
   func startOptions(in workspace: WorkspaceRef) -> Loading<[StartOption]> {
     sample.startOptions(in: workspace)
   }
@@ -152,6 +157,13 @@ struct NotRequest: Error {
     sample.openWithoutReport(tab)
     return .opened(tab, start)
   }
+
+  func cancel(_ start: StartRef) async throws(Failure) -> CancelResult {
+    try await hold()
+    return cancelResult
+  }
+
+  func dismiss(_ start: StartRef) async throws(Failure) { try await sample.dismiss(start) }
 
   func registration(from code: String) throws(Registration.CodeFailure) -> Registration {
     try sample.registration(from: code)

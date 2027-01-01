@@ -20,7 +20,7 @@ import Testing
   }
 
   func start(_ agent: String = "claude", at place: StartPlace = .folder) -> Task<Void, Never> {
-    Task { await state.start(in: workspace, at: place, agent: agent) }
+    Task { await state.start(.new(in: workspace), at: place, agent: agent) }
   }
 
   @Test("送信中は、同じ対象への 2 回目を送らず、終わると送れる") func sendsOnce() async {
@@ -53,14 +53,14 @@ import Testing
 
   @Test("画面を離れた後に失敗すると、対象と理由を知らせに出し、書いた文を残す") func failureAfterLeaving() async {
     state.open(.newConversation(workspace))
-    state[opening: workspace].text = "直して"
-    let operation = Task { await state.start(in: workspace, at: .folder, agent: "codex") }
+    state[opening: .new(in: workspace)].text = "直して"
+    let operation = Task { await state.start(.new(in: workspace), at: .folder, agent: "codex") }
     await macs.waitUntilHeld()
     state.path = []
     await macs.finish(operation, with: .refused(reason: "フォルダーがありません。"))
     #expect(state.notice == Notice(text: "「orbe-core」: フォルダーがありません。", kind: .warning))
-    #expect(state[opening: workspace].text == "直して")
-    #expect(state[opening: workspace].agent == "codex")
+    #expect(state[opening: .new(in: workspace)].text == "直して")
+    #expect(state[opening: .new(in: workspace)].agent == "codex")
     state.dismissNotice()
     #expect(state.notice == nil)
   }
@@ -68,8 +68,8 @@ import Testing
   @Test(
     "応答が届かなかった送り直しには同じ ID を使い、結果が届いた後のやり直しには新しい ID を使う",
     arguments: [
-      (.noResponse, true), (.unreachable(.noAnswer), true), (.unconfirmed, false),
-      (.unavailable, false),
+      (.noResponse, true), (.unlisted, true), (.unreachable(.noAnswer), true),
+      (.unconfirmed, false), (.unavailable, false),
     ] as [(Failure, Bool)], [false, true])
   func reusesAttempt(result: (failure: Failure, isSame: Bool), isNew: Bool) async {
     for _ in 1...2 { await macs.finish(isNew ? start() : instruct(), with: result.failure) }
@@ -223,7 +223,7 @@ import Testing
     await macs.finish(refused, with: .refused(reason: "claude が見つかりません。"))
     #expect(state.notice == Notice(text: "「起動時間の短縮」: claude が見つかりません。", kind: .warning))
     macs.start = .notStarted(message: nil)
-    await macs.finish(Task { await state.start(in: workspace, at: .folder, agent: "claude") })
+    await macs.finish(Task { await state.start(.new(in: workspace), at: .folder, agent: "claude") })
     guard case .detail(let started) = state.path.last else {
       Issue.record("始めた会話が開きません")
       return
@@ -284,12 +284,12 @@ import Testing
 
   @Test("登録し直した Mac には、届いたか分からない送信を同じ ID で送り直さず、会話の確認を求める") func registrationEndsAttempts() async {
     let mac = SampleData.macBookPro
-    state[opening: workspace].text = "直して"
-    await macs.finish(start(), with: .noResponse)
+    state[opening: .new(in: workspace)].text = "直して"
+    await macs.finish(start(), with: .unlisted)
     let registration = Registration(macID: mac, macName: "MacBook Pro", code: "")
     #expect(await state.register(registration, deviceName: "iPhone") == nil)
-    #expect(state.failure(of: .start(workspace)) == .unconfirmed)
-    #expect(state[opening: workspace].text == "直して")
+    #expect(state.failure(of: .start(.new(in: workspace))) == .unconfirmed)
+    #expect(state[opening: .new(in: workspace)].text == "直して")
     await macs.finish(start(), with: .noResponse)
     #expect(Set(macs.attempts).count == 2)
   }
@@ -333,8 +333,8 @@ extension SendingTests {
   @Test("始めた会話が後から動き出すと、次に書く指示には、届いたかの確認を求めない") func nextInstructionAfterLateStart() async throws {
     macs.start = .notStarted(message: nil)
     state.open(.newConversation(workspace))
-    state[opening: workspace].text = "直して"
-    await macs.finish(Task { await state.start(in: workspace, at: .folder, agent: "claude") })
+    state[opening: .new(in: workspace)].text = "直して"
+    await macs.finish(Task { await state.start(.new(in: workspace), at: .folder, agent: "claude") })
     guard case .detail(.tab(let tab)) = state.path.last else {
       Issue.record("始めた会話が開きません")
       return

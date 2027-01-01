@@ -93,6 +93,11 @@ extension Mac.Start {
   enum State: Equatable, Sendable {
     case starting, notStarted, failed, unknown
   }
+
+  struct Content: Equatable, Sendable {
+    let prompt: String
+    let source: WorktreeSource.ID?
+  }
 }
 
 struct MacScoped<ID: Hashable & Sendable>: Hashable, Sendable {

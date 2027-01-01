@@ -30,7 +30,7 @@ import Testing
         }
       #expect(hasContent == (screen != .unreadable), "\(detail.header.title)")
     }
-    let isRoot = [.list, .offline, .spaces, .connecting, .none, .starts].contains(screen)
+    let isRoot = [.list, .offline, .spaces, .connecting, .none, .starts, .ended].contains(screen)
     #expect(state.path.isEmpty == isRoot)
   }
 }

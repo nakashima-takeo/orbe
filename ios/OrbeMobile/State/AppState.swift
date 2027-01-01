@@ -20,11 +20,11 @@ struct Notice: Equatable {
   }
   var shown: (subject: Subject, detail: Detail)?
 
-  private var progress: [Operation: Progress] = [:]
+  var progress: [Operation: Progress] = [:]
   private var questionDrafts: [RequestRef: QuestionDraft] = [:]
   private var revisions: [RequestRef: String] = [:]
   private var instructions: [TabRef: InstructionDraft] = [:]
-  private var openings: [WorkspaceRef: Opening] = [:]
+  var openings: [Opening.Target: Opening] = [:]
   private var selectedMacID: Mac.ID?
   private var noticeTimer: Task<Void, Never>?
   private var isActive = false
@@ -45,11 +45,6 @@ struct Notice: Equatable {
   subscript(instruction tab: TabRef) -> InstructionDraft {
     get { instructions[tab] ?? InstructionDraft() }
     set { instructions[tab] = newValue }
-  }
-
-  subscript(opening workspace: WorkspaceRef) -> Opening {
-    get { openings[workspace] ?? Opening() }
-    set { openings[workspace] = newValue }
   }
 
   var selectedMac: Mac? {
@@ -88,7 +83,7 @@ struct Notice: Equatable {
     if case .instruct(let tab) = operation { self[instruction: tab].text } else { nil }
   }
 
-  private func changedAt(_ operation: Operation) -> Date? {
+  func changedAt(_ operation: Operation) -> Date? {
     guard case .instruct(let tab) = operation else { return nil }
     return macs.all.tab(tab)?.activity?.changedAt
   }
@@ -107,13 +102,8 @@ struct Notice: Equatable {
 
   func canUnregister(_ mac: Mac.ID) -> Bool {
     !progress.contains { operation, progress in
-      guard progress.isSending else { return false }
-      return switch operation {
-      case .answer(let request): request.mac == mac
-      case .instruct(let tab): tab.mac == mac
-      case .unregister(let unregistered): unregistered == mac
-      case .start: false
-      }
+      if case .start = operation { return false }
+      return progress.isSending && operation.macID == mac
     }
   }
 
@@ -187,7 +177,7 @@ struct Notice: Equatable {
       }
     revisions = revisions.filter { !macs.hasEnded($0.key) }
     instructions = instructions.filter { !macs.hasClosed($0.key) }
-    openings = openings.filter { !macs.hasRemoved($0.key) }
+    openings = openings.filter { !$0.key.isGone(from: macs) }
     progress = progress.filter { operation, progress in
       progress.isSending || !operation.hasLostTarget(in: macs)
     }
@@ -230,34 +220,6 @@ extension AppState {
     }
   }
 
-  func start(in workspace: WorkspaceRef, at place: StartPlace, agent: StartOption.ID) async {
-    let name = macs.all[workspace.mac]?.contents?.workspaceName(workspace.id) ?? ""
-    await perform(.start(workspace), named: name) { () throws(Failure) in
-      self[opening: workspace].place = place
-      self[opening: workspace].agent = agent
-      let attempt = self[opening: workspace].attempt()
-      do throws(Failure) {
-        let result = try await macs.start(
-          in: workspace, from: place.source, agent: agent,
-          prompt: self[opening: workspace].instruction, attempt: attempt)
-        openings[workspace] = nil
-        switch result {
-        case .received:
-          return Outcome(
-            notice: "送信しました", next: .start(StartRef(mac: workspace.mac, id: attempt)))
-        case .opened(let tab, let result):
-          var outcome = outcome(of: result, in: tab, since: nil, text: nil)
-          progress[.instruct(tab)] = outcome.progress
-          outcome.progress = nil
-          return outcome
-        }
-      } catch {
-        if error.hasResult { self[opening: workspace].endAttempt() }
-        throw error
-      }
-    }
-  }
-
   func register(
     _ registration: Registration, deviceName: String
   ) async -> Registration.Failure? {
@@ -289,37 +251,15 @@ extension AppState {
     }
   }
 
-  private struct Outcome {
-    var progress: Progress?
-    var notice: String?
-    var warning: String?
-    var next: Subject?
-  }
-
-  private func outcome(
-    of result: InstructionResult, in tab: TabRef, since: Date?, text: String?
-  ) -> Outcome {
-    let activity = macs.all.tab(tab)?.activity
-    let hasChanged = activity?.changedAt != since
-    switch (result, activity?.state) {
-    case (.started, _),
-      (.notStarted, .working) where hasChanged,
-      (.notStarted, .done) where hasChanged:
-      return Outcome(notice: "送信しました", next: .tab(tab))
-    case (.notStarted(let message), _):
-      return Outcome(
-        progress: .notStarted(Stall(since: activity?.changedAt, text: text, message: message)),
-        warning: macs.all[tab.mac]?.notStartedText, next: .tab(tab))
-    }
-  }
-
   // 登録を解除した Mac には、実行した操作の記録が残らない。同じ ID で送り直すと、もう一度実行される。
   private func endAttempts(on mac: Mac.ID) {
     for tab in instructions.keys where tab.mac == mac { instructions[tab]?.endAttempt() }
-    for workspace in openings.keys where workspace.mac == mac { openings[workspace]?.endAttempt() }
+    for target in openings.keys where target.workspace.mac == mac {
+      openings[target]?.endAttempt()
+    }
     for (operation, state) in progress where operation.macID == mac {
       switch state {
-      case .failed(.noResponse, let since):
+      case .failed(.noResponse, let since), .failed(.unlisted, let since):
         progress[operation] = .failed(.unconfirmed, since: since)
       case .failed(.unreachable, _): progress[operation] = nil
       default: break
@@ -338,43 +278,8 @@ extension AppState {
       let receipt = try await macs.answer(request, with: answer)
       return Outcome(
         progress: .accepted, notice: receipt == .accepted ? "回答を送信しました" : "すでに回答済みです",
-        next: tab.map(Subject.tab))
+        next: tab.map { .detail(.tab($0)) } ?? .list)
     }
-  }
-
-  private func perform(
-    _ operation: Operation, _ choice: Choice.ID? = nil, named name: String,
-    _ work: () async throws(Failure) -> Outcome
-  ) async {
-    guard !isSending(operation) else { return }
-    let since = changedAt(operation)
-    progress[operation] = .sending(choice)
-    let origin = path.last
-    do throws(Failure) {
-      let outcome = try await work()
-      progress[operation] = outcome.progress
-      if path.last == origin {
-        show(outcome.next)
-      } else if let warning = outcome.warning {
-        warn(warning, about: name)
-      }
-      if let notice = outcome.notice { flash(Notice(text: notice)) }
-    } catch {
-      progress[operation] = .failed(error, since: since)
-      guard path.last != origin || !showsFailure(of: operation) else { return }
-      let failure = failure(of: operation) ?? error
-      warn(failure.text(on: operation.mac(in: macs.all)), about: name)
-    }
-  }
-
-  private func show(_ next: Subject?) {
-    guard let next else { return path = [] }
-    if !isOpen(next) { path = [.detail(next)] }
-  }
-
-  private func showsFailure(of operation: Operation) -> Bool {
-    guard case .instruct(let tab) = operation else { return true }
-    return macs.all.tab(tab)?.acceptsInstruction == true
   }
 
   func warn(_ text: String, about name: String?) {

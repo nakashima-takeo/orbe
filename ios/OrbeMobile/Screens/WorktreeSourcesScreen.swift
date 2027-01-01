@@ -1,12 +1,14 @@
 import SwiftUI
 
 struct WorktreeSourcesScreen: View {
-  let workspace: WorkspaceRef
+  let target: Opening.Target
 
   @Environment(AppState.self) private var state
   @State private var kind = WorktreeSource.Kind.issue
   @State private var query = ""
   @State private var refreshes = 0
+
+  private var workspace: WorkspaceRef { target.workspace }
 
   var body: some View {
     let list = state.sourceList(in: workspace)
@@ -18,9 +20,9 @@ struct WorktreeSourcesScreen: View {
       }
       ScrollView {
         LazyVStack(spacing: 0) {
-          if !isSearching { PlaceRows(workspace: workspace, newBranch: list.newBranch) }
+          if !isSearching { PlaceRows(target: target, newBranch: list.newBranch) }
           ForEach(isSearching ? list.rows(matching: word) : list.rows(of: kind)) { row in
-            SourceListRow(workspace: workspace, row: row)
+            SourceListRow(target: target, row: row)
           }
         }
       }
@@ -75,23 +77,23 @@ private struct KindPicker: View {
 }
 
 private struct PlaceRows: View {
-  let workspace: WorkspaceRef
+  let target: Opening.Target
   let newBranch: WorktreeSource.ID?
 
   var body: some View {
     VStack(spacing: 0) {
       if let newBranch {
-        PlaceButton(workspace: workspace, place: .newBranch(newBranch)) {
+        PlaceButton(target: target, place: .newBranch(newBranch)) {
           row(.plus, Palette.accent) {
             Text("新しいブランチで始める").textStyle(15, line: 23).foregroundStyle(Palette.accentBright)
             Text("ブランチ名を自動生成").textStyle(13, line: 20).foregroundStyle(Palette.textMuted)
           }
         }
       }
-      PlaceButton(workspace: workspace, place: .folder) {
+      PlaceButton(target: target, place: .folder) {
         row(.folder, Palette.textSecondary) {
           Text("worktree を作らない").textStyle(15, line: 23).fixedSize()
-          FolderPath(workspace: workspace)
+          FolderPath(workspace: target.workspace)
         }
       }
     }
@@ -111,17 +113,17 @@ private struct PlaceRows: View {
 }
 
 private struct PlaceButton<Label: View>: View {
-  let workspace: WorkspaceRef
+  let target: Opening.Target
   let place: StartPlace
   @ViewBuilder let label: Label
 
   @Environment(AppState.self) private var state
 
   var body: some View {
-    let chosen = state.worktree(in: workspace).place
+    let chosen = state.worktree(for: target).place
     let isSelected = chosen.map { $0.source == place.source } == true
     Button {
-      state.choose(place, in: workspace)
+      state.choose(place, for: target)
     } label: {
       label
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -134,7 +136,7 @@ private struct PlaceButton<Label: View>: View {
 }
 
 private struct SourceListRow: View {
-  let workspace: WorkspaceRef
+  let target: Opening.Target
   let row: WorktreeSourceList.Row
 
   var body: some View {
@@ -156,11 +158,14 @@ private struct SourceListRow: View {
         }
       }
     case .source(let source):
-      PlaceButton(workspace: workspace, place: .source(source)) {
+      PlaceButton(target: target, place: .source(source)) {
         HStack(alignment: .top, spacing: 11) {
           Icon(source.kind.icon, size: 16, color: source.kind.color).padding(.top, 3)
           VStack(alignment: .leading, spacing: 1) {
-            source.label(numbered: Palette.textMuted).textStyle(15, line: 23).lineLimit(2)
+            SourceLabel(
+              number: source.number, name: source.title, numberColor: Palette.textMuted, line: 23
+            )
+            .lineLimit(2)
             if source.hasWorktree {
               Text("worktree あり").textStyle(13, line: 20).foregroundStyle(Palette.textMuted)
             }
@@ -195,12 +200,19 @@ struct FolderPath: View {
   }
 }
 
-extension WorktreeSource {
-  func label(numbered color: Color) -> Text {
+struct SourceLabel: View {
+  let number: Int?
+  let name: String
+  let numberColor: Color
+  var line: CGFloat = 21
+
+  var body: some View { text.textStyle(line == 21 ? 14 : 15, line: line) }
+
+  private var text: Text {
     let mono = Font(UIFont.text(14, isMono: true))
-    guard let number else { return Text(title).font(mono) }
-    let mark = Text(verbatim: "#\(number)").font(mono).foregroundStyle(color)
-    return Text("\(mark) \(title)")
+    guard let number else { return Text(name).font(mono) }
+    let mark = Text(verbatim: "#\(number)").font(mono).foregroundStyle(numberColor)
+    return Text("\(mark) \(name)")
   }
 }
 

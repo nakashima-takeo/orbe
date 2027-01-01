@@ -18,6 +18,9 @@ extension SampleData {
 
   static let lostInstruction = issue(147, "接続が切れたときに送信中だった指示が、つなぎ直した後に失われる")
 
+  static let docsPullRequest = pullRequest(
+    142, "emit API の説明を README と docs に追記する", hasWorktree: true)
+
   private static let issues = [
     issue(153, "emit API の再送の間隔を、イベントの種類ごとに設定できるようにする"),
     issue(151, "夜間テストが、タイムゾーンの違いで失敗する", hasWorktree: true),
@@ -32,7 +35,7 @@ extension SampleData {
   ]
 
   private static let pullRequests = [
-    pullRequest(142, "emit API の説明を README と docs に追記する", hasWorktree: true),
+    docsPullRequest,
     pullRequest(140, "Puma を 7 系に更新する"),
   ]
 

@@ -186,8 +186,9 @@ import Testing
     suspension.cancel()
     guard await wait(until: { !link.isActive && link.unanswered == 1 }) else { return }
     #expect(await instruction.value == .noResponse)
-    #expect(await start.value == .noResponse)
     macs.resume()
+    link.status = .connected
+    #expect(await start.value == .unlisted)
     link.isSilent = false
     #expect(try await answer.value == .accepted)
   }
@@ -232,7 +233,8 @@ import Testing
     #expect(macs.conversation(of: tab) == .loaded(Conversation(nil, "応答")))
 
     func start(_ outcome: StartConversationReply.Outcome) async throws(Failure) -> StartResult {
-      link.started = StartConversationReply(outcome: outcome, tabId: 1, message: "理由")
+      link.started = .success(
+        StartConversationReply(outcome: outcome, tabId: 1, message: "理由"))
       return try await macs.start(
         in: WorkspaceRef(mac: mac.id, id: UUID()), from: nil, agent: "claude", prompt: "直して",
         attempt: UUID())
