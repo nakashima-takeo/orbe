@@ -20,6 +20,30 @@ extension HarnessEffortTests {
     }
   }
 
+  func testEffortSelectedForTheNextTurnModelIsSentOnlyToThatModel() throws {
+    for destination in [Support.fake(.claude, Self.large), Support.fake(.codex, Self.large)] {
+      try setDefault("medium", destination.kind, model: destination.model)
+      let hub = try openConversation()
+      let stream = try showStream(of: hub)
+      stream.efforts = HarnessDefaultEffortSource(runtime: runtime) { hub.cwd }
+      requests.clear()
+
+      try whileRunningTurn(in: hub) {
+        try selectForNextTurn(destination, in: hub)
+        XCTAssertEqual(stream.displayedEffort, .value("medium"), "\(destination)")
+        try select("low", in: hub)
+        XCTAssertEqual(stream.displayedEffort, .value("low"), "\(destination)")
+      }
+      XCTAssertEqual(requests.sent, ["session/prompt"], "進行中のターンの CLI に送らない: \(destination)")
+      runTurn(in: hub)
+
+      XCTAssertEqual(usedEfforts(in: hub), [Self.cliSetting, "low"], "\(destination)")
+      let session = hub.sessionSnapshot(id: "s1")
+      XCTAssertEqual(session?.kind, destination.kind)
+      XCTAssertEqual(session?.model, destination.model)
+    }
+  }
+
   func testSwitchingToAnotherCLIWithoutDefaultSendsOnlyWhatTheUserSelectsThere() throws {
     let hub = try openConversation()
     runTurn(in: hub)
@@ -213,6 +237,21 @@ extension HarnessEffortTests {
     XCTAssertEqual(session?.model, destination.model)
     XCTAssertEqual(usedEfforts(in: hub).last, "medium", "\(destination)")
     XCTAssertEqual(try savedEffort(of: hub), "medium", "\(destination)")
+  }
+
+  private func selectForNextTurn(
+    _ destination: HarnessFallbackCandidate, in hub: HarnessHub
+  ) throws {
+    guard destination.kind != .claude else {
+      return XCTAssertEqual(
+        try Support.awaitMain { await hub.setModel(destination.model, origin: .manual) },
+        .appliesNextTurn)
+    }
+    XCTAssertEqual(
+      try Support.awaitMain {
+        await hub.handoffRoot(
+          to: destination.kind, model: .explicit(destination.model), origin: .manual)
+      }, .appliesNextTurn)
   }
 
   private func switchManually(to destination: HarnessFallbackCandidate, in hub: HarnessHub) throws {
