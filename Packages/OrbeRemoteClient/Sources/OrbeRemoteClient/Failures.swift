@@ -35,7 +35,7 @@ public enum RequestFailure: Error, Equatable, Sendable {
 public enum RegistrationFailure: Error, Equatable, Sendable {
   case noTailnet
   case noResponse
-  case wrongEndpoint
+  case infoMismatch
   case expired
   case used
   case declined

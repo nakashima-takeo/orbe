@@ -167,9 +167,9 @@ public final class MacLink {
   ) async throws(UnreachableReason) {
     let reply = if let approval { approval.reply } else { try await connection.greet() }
     let offset = reply.now.date.timeIntervalSince(approval?.repliedAt ?? date())
-    guard reply.endpoint == connection.endpoint.text else {
-      // 相手は本物の Mac で、途中で中継されている。解除を送ると、正しい登録まで消える。
-      Self.log.error("つないだ宛先が、Mac の答えた宛先と異なる")
+    guard reply.macId == mac.id, reply.endpoint == connection.endpoint.text else {
+      // 応えたのは本物の Mac なので、解除を送ると、正しい登録まで消える。
+      Self.log.error("登録した Mac の ID か宛先が、Mac の答えと異なる")
       throw .noResponse
     }
     let verbs = Set(reply.verbs.compactMap(Verb.init))

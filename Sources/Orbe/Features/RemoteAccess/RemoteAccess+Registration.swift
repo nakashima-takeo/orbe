@@ -62,7 +62,7 @@ extension RemoteAccess {
       throw ControlError(isUsed(session) ? .registrationUsed : .registrationExpired)
     }
     guard !offer.isTaken(from: session.peerKey) else { throw ControlError(.registrationUsed) }
-    guard let endpoint,
+    guard let macId = contents?.macId, let endpoint,
       let pending = PendingRegistration(
         name: name, commit: request.commit, from: visitor, session)
     else { return false }
@@ -73,7 +73,8 @@ extension RemoteAccess {
     }
     offer.pending?.visitor?.end()
     updateOffer { $0.begin(pending) }
-    visitor.reply(RegistrationReply(nonce: pending.confirmation.nonce, endpoint: endpoint))
+    visitor.reply(
+      RegistrationReply(nonce: pending.confirmation.nonce, macId: macId, endpoint: endpoint))
     notify()
     return true
   }

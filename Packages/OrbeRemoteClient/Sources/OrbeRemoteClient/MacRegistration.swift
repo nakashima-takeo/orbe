@@ -148,7 +148,9 @@ public final class MacRegistration {
       answer = try await connection.call(
         .register, RegistrationRequest(name: deviceName, commit: confirmation.commit))
     } catch { throw failure(error) }
-    guard answer.endpoint == connection.endpoint.text else { throw .wrongEndpoint }
+    guard answer.macId == info.macId, answer.endpoint == connection.endpoint.text else {
+      throw .infoMismatch
+    }
     guard
       let (nonce, code) = try confirmation.reveal(
         after: answer.nonce, recording: recordReveal)

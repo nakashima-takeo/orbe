@@ -12,10 +12,12 @@ public struct RegistrationRequest: Codable, Equatable, Sendable {
 
 public struct RegistrationReply: Codable, Equatable, Sendable {
   public var nonce: Data
+  public var macId: UUID
   public var endpoint: String
 
-  public init(nonce: Data, endpoint: String) {
+  public init(nonce: Data, macId: UUID, endpoint: String) {
     self.nonce = nonce
+    self.macId = macId
     self.endpoint = endpoint
   }
 }

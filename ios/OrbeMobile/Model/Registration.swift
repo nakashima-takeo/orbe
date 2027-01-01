@@ -6,7 +6,7 @@ struct Registration: Hashable, Sendable {
   }
 
   enum Failure: Error, Hashable {
-    case unreachable, tailscaleOff, wrongEndpoint, expired, used, declined, rejected, refused
+    case unreachable, tailscaleOff, infoMismatch, expired, used, declined, rejected, refused
     case notSavedOnMac, notSavedOnPhone, cancelled
   }
 

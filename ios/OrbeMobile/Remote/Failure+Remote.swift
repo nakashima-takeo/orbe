@@ -38,7 +38,7 @@ extension Registration.Failure {
       switch failure {
       case .noTailnet: .tailscaleOff
       case .noResponse: .unreachable
-      case .wrongEndpoint: .wrongEndpoint
+      case .infoMismatch: .infoMismatch
       case .expired: .expired
       case .used: .used
       case .declined: .declined

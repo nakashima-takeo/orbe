@@ -77,13 +77,13 @@ extension RemoteMacsTests {
     #expect(RegistrationStore(folder: folder).entries.compactMap(\.mac).isEmpty)
   }
 
-  @Test("QR コードの接続先が Mac の接続先と違うと、何も保存せず、前の登録と接続を残す")
-  func keepsRegistrationAfterWrongEndpoint() async throws {
+  @Test("QR コードの内容が Mac の情報と一致しないと、何も保存せず、前の登録と接続を残す")
+  func keepsRegistrationAfterInfoMismatch() async throws {
     let link = FakeLink(mac)
-    let macs = try makeMacs(link, registering: FakeRegistration(.failure(.wrongEndpoint)))
+    let macs = try makeMacs(link, registering: FakeRegistration(.failure(.infoMismatch)))
     var replaced = mac
     replaced.name = "書斎の Mac"
-    #expect(try await register(replaced, in: macs) == .wrongEndpoint)
+    #expect(try await register(replaced, in: macs) == .infoMismatch)
     #expect(!link.isClosed)
     #expect(macs.all.map(\.name) == [mac.name])
     #expect(

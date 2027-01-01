@@ -53,7 +53,7 @@ private final class Relay {
 }
 
 @MainActor
-final class RemoteEndpointTests: OrbeTestCase {
+final class RemoteMacIdentityTests: OrbeTestCase {
   private struct GreetingWithoutEndpoint: Encodable {
     let macId: UUID
     let macName: String
@@ -88,72 +88,90 @@ final class RemoteEndpointTests: OrbeTestCase {
     pumpMain(until: { link.status == status }, "\(link.status)", file: file, line: line)
   }
 
-  func testAnInfoWithAReplacedEndpointIsStoppedBeforeTheNumber() throws {
+  // どちらも、つながる相手は本物の Mac で、鍵交換も番号も正しく合う。
+  private func replacements(
+    of info: RegistrationInfo, relayedTo mac: RemoteMac
+  ) throws -> [(String, RegistrationInfo)] {
+    var (relayed, renamed) = (info, info)
+    relayed.port = try makeRelay(to: mac).port
+    renamed.macId = UUID()
+    return [("宛先", relayed), ("Mac の ID", renamed)]
+  }
+
+  func testAnInfoUnlikeTheMacIsStoppedBeforeTheNumber() throws {
     let (mac, phone) = makePair()
     let info = try mac.offer()
-    var replaced = info
-    replaced.port = try makeRelay(to: mac).port
-    let stopped = phone.register(replaced)
-    XCTAssertEqual(try stopped.attempt.failure(), .wrongEndpoint)
-    XCTAssertNil(stopped.registration.code)
-    XCTAssertNil(phone.reveals, "乱数を明かした")
-    pumpMain(until: { mac.pending == nil }, "登録の途中の接続が残る")
-    XCTAssertEqual(mac.access.registrationInfo, info)
-    XCTAssertEqual(mac.access.devices.count, 0)
+    for (label, replaced) in try replacements(of: info, relayedTo: mac) {
+      let stopped = phone.register(replaced)
+      XCTAssertEqual(try stopped.attempt.failure(), .infoMismatch, label)
+      XCTAssertNil(stopped.registration.code, label)
+      XCTAssertNil(phone.reveals, "\(label): 乱数を明かした")
+      pumpMain(until: { mac.pending == nil }, "登録の途中の接続が残る")
+      XCTAssertEqual(mac.access.registrationInfo, info, label)
+      XCTAssertEqual(mac.access.devices.count, 0, label)
+    }
 
     let registering = phone.register(info)
     try phone.approve(registering, on: mac)
     awaitStatus(.connected, of: try registering.attempt.value())
   }
 
-  func testARegisteredDeviceKeepsItsRegistrationWhenTheEndpointIsReplaced() throws {
+  func testARegisteredDeviceKeepsItsRegistrationWhenTheInfoIsReplaced() throws {
     let (mac, phone) = makePair()
     let link = try phone.connect(to: mac)
     let reveals = phone.reveals
-    var replaced = try mac.offer()
-    replaced.port = try makeRelay(to: mac).port
-    XCTAssertEqual(try phone.register(replaced).attempt.failure(), .wrongEndpoint)
-    XCTAssertEqual(phone.reveals, reveals)
-    XCTAssertEqual(mac.access.devices.map(\.linkSecret), [link.mac.linkSecret])
+    for (label, replaced) in try replacements(of: mac.offer(), relayedTo: mac) {
+      XCTAssertEqual(try phone.register(replaced).attempt.failure(), .infoMismatch, label)
+      XCTAssertEqual(phone.reveals, reveals, label)
+      XCTAssertEqual(mac.access.devices.map(\.linkSecret), [link.mac.linkSecret], label)
+    }
     link.suspend()
     link.resume()
     awaitStatus(.connected, of: link)
   }
 
-  func testASavedMacIsNotUsedThroughAReplacedEndpoint() throws {
+  func testASavedMacUnlikeTheMacIsNotUsed() throws {
     let (mac, phone) = makePair()
     let registered = try phone.connect(to: mac)
     registered.suspend()
     pumpMain(until: { mac.connectionCount == 0 }, "接続が残る")
-    mac.access.update(phone.publicKey) { $0.lastConnectedAt = nil }
     let known = registered.mac
-    let link = phone.link(
-      to: RegisteredMac(
-        id: known.id, name: known.name, host: known.host, port: try makeRelay(to: mac).port,
-        macKey: known.macKey, linkSecret: known.linkSecret))
-    link.pushDestination = RemoteDevice().pushDestination()
-    link.resume()
-    phone.awaitWaits([1, 15])
-    XCTAssertEqual(link.status, .connecting)
-    phone.clock.advance(by: 15)
-    awaitStatus(.unreachable(.noResponse), of: link)
-    XCTAssertNil(link.state)
-    link.close()
+    for (id, port) in [(known.id, try makeRelay(to: mac).port), (UUID(), known.port)] {
+      mac.access.update(phone.publicKey) { $0.lastConnectedAt = nil }
+      let link = phone.link(
+        to: RegisteredMac(
+          id: id, name: known.name, host: known.host, port: port, macKey: known.macKey,
+          linkSecret: known.linkSecret))
+      link.pushDestination = RemoteDevice().pushDestination()
+      link.resume()
+      phone.awaitWaits([1, 15])
+      XCTAssertEqual(link.status, .connecting)
+      phone.clock.advance(by: 15)
+      awaitStatus(.unreachable(.noResponse), of: link)
+      XCTAssertNil(link.state)
+      link.close()
 
-    let device = try XCTUnwrap(mac.access.devices.first, "登録が消えた")
-    XCTAssertEqual(device.linkSecret, known.linkSecret)
-    XCTAssertNotNil(device.lastConnectedAt, "中継が Mac に届いていない")
-    XCTAssertNil(device.push)
+      let device = try XCTUnwrap(mac.access.devices.first, "登録が消えた")
+      XCTAssertEqual(device.linkSecret, known.linkSecret)
+      XCTAssertNotNil(device.lastConnectedAt, "Mac に届いていない")
+      XCTAssertNil(device.push)
+    }
     registered.resume()
     awaitStatus(.connected, of: registered)
   }
 
-  func testAnAnswerWithoutTheEndpointIsNotUsed() throws {
+  func testAnAnswerWithoutTheIdOrTheEndpointIsNotUsed() throws {
     let phone = makePair().1
     let mac = try StandInMac()
     addTeardownBlock { @MainActor in mac.stop() }
-    mac.answers["register"] = .result(RegistrationNonce(nonce: .remoteNonce()))
-    XCTAssertEqual(try phone.register(mac.info()).attempt.failure(), .noResponse)
+    let answer = [
+      "nonce": Data.remoteNonce().base64EncodedString(), "macId": mac.id.uuidString,
+      "endpoint": mac.greeting.endpoint,
+    ]
+    for missing in ["macId", "endpoint"] {
+      mac.answers["register"] = .result(answer.filter { $0.key != missing })
+      XCTAssertEqual(try phone.register(mac.info()).attempt.failure(), .noResponse, missing)
+    }
     XCTAssertEqual(mac.nonces, [])
 
     mac.answers["hello"] = .result(GreetingWithoutEndpoint(mac.greeting))
@@ -161,16 +179,17 @@ final class RemoteEndpointTests: OrbeTestCase {
     link.resume()
     phone.awaitWaits([1, 15])
     XCTAssertEqual(link.status, .connecting)
-    XCTAssertEqual(mac.requests, ["register", "hello"])
+    XCTAssertEqual(mac.requests, ["register", "register", "hello"])
   }
 
-  func testTheMacAnswersWithTheEndpointOfItsInfo() throws {
+  func testTheMacAnswersWithTheIdAndTheEndpointOfItsInfo() throws {
     let mac = makePair().0
     let info = try mac.offer()
     let endpoint = "[\(info.host)]:\(info.port)"
     var device = RemoteDevice()
     let opening = try mac.begin(device, with: info)
     let registration: RegistrationReply = try opening.wire.nextReply()
+    XCTAssertEqual(registration.macId, info.macId)
     XCTAssertEqual(registration.endpoint, endpoint)
 
     let (nonce, code) = try XCTUnwrap(

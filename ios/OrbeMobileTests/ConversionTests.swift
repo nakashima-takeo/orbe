@@ -226,8 +226,8 @@ struct ConversionTests {
           ]))
   }
 
-  @Test("宛先が違う登録の失敗は、つながらない失敗と分けて示す") func registrationFailures() {
-    #expect(Registration.Failure(.wrongEndpoint) == .wrongEndpoint)
+  @Test("登録の情報が Mac と一致しない失敗は、つながらない失敗と分けて示す") func registrationFailures() {
+    #expect(Registration.Failure(.infoMismatch) == .infoMismatch)
     #expect(Registration.Failure(.noResponse) == .unreachable)
   }
 

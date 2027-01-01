@@ -106,7 +106,8 @@ final class StandInMac {
     }
     if let answer = answers[method] { return answer }
     return switch method {
-    case "register": .result(RegistrationReply(nonce: .remoteNonce(), endpoint: endpoint))
+    case "register":
+      .result(RegistrationReply(nonce: .remoteNonce(), macId: id, endpoint: endpoint))
     case "confirm", "hello": .result(greeting)
     case "watch_state": .result(RemoteState(workspaces: [], tabs: [], requests: []))
     default: .result([String: String]())

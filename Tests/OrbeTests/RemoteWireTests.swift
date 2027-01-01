@@ -92,15 +92,19 @@ final class RemoteWireTests: OrbeTestCase {
     XCTAssertEqual(try RegistrationInfo(text: "orbe-register:1:\(extended)"), info())
   }
 
-  func testTheEndpointOfTheMacKeepsItsPublishedForm() throws {
+  func testTheIdAndTheEndpointOfTheMacKeepTheirPublishedForm() throws {
     let endpoint = RemoteEndpoint.text(host: info().host, port: info().port)
     XCTAssertEqual(endpoint, "[fd7a:115c:a1e0::1]:43121")
     let nonce = Data([1, 2, 3])
     let registration = try JSONSerialization.jsonObject(
-      with: JSONEncoder().encode(RegistrationReply(nonce: nonce, endpoint: endpoint)))
+      with: JSONEncoder().encode(
+        RegistrationReply(nonce: nonce, macId: macId, endpoint: endpoint)))
     XCTAssertEqual(
       registration as? NSDictionary,
-      ["nonce": nonce.base64EncodedString(), "endpoint": "[fd7a:115c:a1e0::1]:43121"])
+      [
+        "nonce": nonce.base64EncodedString(), "macId": macId.uuidString,
+        "endpoint": "[fd7a:115c:a1e0::1]:43121",
+      ])
     let hello = try JSONSerialization.jsonObject(
       with: JSONEncoder().encode(
         HelloReply(
