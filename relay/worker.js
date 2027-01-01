@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 
 const maxMessageBytes = 65_537;
+const maxUnsentBytes = 1_048_576;
 const maxConnectionsPerToken = 4;
 const tokenForm = /^[\w-]{43}$/;
 const allowForm = /^([\w-]{22}:[\w-]{43}(,[\w-]{22}:[\w-]{43}){0,199})?$/;
@@ -72,6 +73,8 @@ export class Room extends DurableObject {
     if (!peer) return this.pair(socket, message);
     const [receiver] = this.openSockets(peer);
     if (!receiver) return this.close(socket, 1001);
+    // 相手が読まない分は部屋のメモリーに溜まり、尽きるとほかの登録の接続も切れる。
+    if (receiver.bufferedAmount > maxUnsentBytes) return this.close(socket, 1008);
     receiver.send(message);
   }
 
