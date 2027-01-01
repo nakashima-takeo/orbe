@@ -10,13 +10,15 @@ extension SessionControllerStartSourcesTests {
     let wire: WireClient
     private(set) var rows: [UUID: RemoteState.Start]
     private(set) var tabs: [Int: RemoteState.Tab]
-    private(set) var moments: [Set<UUID>] = []
+    private(set) var moments: [Set<UUID?>] = []
+    private let firstTabs: Set<Int>
 
     init(on wire: WireClient) throws {
       self.wire = wire
       let state = try decodeRemote(RemoteState.self, from: wire.call("watch_state")["result"])
       rows = Dictionary(uniqueKeysWithValues: state.starts.map { ($0.id, $0) })
       tabs = Dictionary(uniqueKeysWithValues: state.tabs.map { ($0.id, $0) })
+      firstTabs = Set(tabs.keys)
     }
 
     func receive() throws {
@@ -28,7 +30,8 @@ extension SessionControllerStartSourcesTests {
         for id in change.tabs.removed { tabs[id] = nil }
         for row in change.starts.changed { rows[row.id] = row }
         for tab in change.tabs.changed { tabs[tab.id] = tab }
-        moments.append(Set(rows.keys).union(tabs.values.compactMap(\.startId)))
+        let opened = tabs.values.filter { !firstTabs.contains($0.id) }
+        moments.append(Set(opened.map(\.startId)).union(rows.keys.map(Optional.some)))
       }
     }
   }
@@ -64,14 +67,16 @@ extension SessionControllerStartSourcesTests {
     let mac = makeMac()
     let phone = try mac.signIn(mac.register())
     let listing = try Listing(on: mac.signIn(mac.register(RemoteDevice(name: "iPad"))))
-    let request = try begin("remote:origin/feat", from: phone)
+    gitHub.issues = [.issue(12)]
+    let request = try begin("issue:12", from: phone)
     pumpMain(until: { hasReachedGate }, timeout: 20, "作成が始まらない")
     try listing.receive()
     XCTAssertEqual(
       listing.rows[request.requestId],
       RemoteState.Start(
         startId: request.requestId, workspaceId: ids.main, agent: "claude", state: "starting",
-        startedAt: RemoteTimestamp(RemoteMac.date), promptExcerpt: "直して", title: "origin/feat"))
+        startedAt: RemoteTimestamp(RemoteMac.date), promptExcerpt: "直して", number: 12,
+        title: "issue 12"))
 
     FileManager.default.createFile(atPath: gate, contents: nil)
     pumpMain(until: { session.workspaces[0].tabs.count == 3 }, timeout: 20, "タブが開かない")
@@ -116,6 +121,12 @@ extension SessionControllerStartSourcesTests {
     let changed = (params["tabs"] as? [String: Any])?["changed"] as? [[String: Any]]
     XCTAssertEqual(changed?.contains { $0["startId"] != nil }, false)
     XCTAssertEqual(mac.access.requestLog.startIds.count, 2, "前提: デバイスの一覧には載っている")
+    let another = ControlWire(sharingServerWith: socket)
+    addTeardownBlock { another.teardown() }
+    let state = try XCTUnwrap(another.call("watch_state")["result"] as? [String: Any])
+    XCTAssertEqual(Set(state.keys), ["workspaces", "tabs", "requests", "seq"])
+    let tabs = try XCTUnwrap(state["tabs"] as? [[String: Any]])
+    XCTAssertEqual(tabs.filter { $0["startId"] != nil }.count, 0)
     setReportedState(
       try XCTUnwrap(session.workspaces[0].tabs.first { ![1, 2].contains($0.id) }), "working")
     let started: StartConversationReply = try result("start", on: phone)
@@ -129,12 +140,14 @@ extension SessionControllerStartSourcesTests {
     let tablet = try mac.signIn(mac.register(RemoteDevice(name: "iPad")))
     let request = try begin("remote:origin/feat", from: phone)
     pumpMain(until: { hasReachedGate }, timeout: 20, "作成が始まらない")
-    tablet.send([
-      "id": "cancel", "method": "cancel_start",
-      "params": [
-        "startId": request.requestId.uuidString, "requestId": UUID().uuidString,
-      ],
-    ])
+    for (id, startId) in [("cancel", request.requestId), ("other", UUID())] {
+      tablet.send([
+        "id": id, "method": "cancel_start",
+        "params": ["startId": startId.uuidString, "requestId": UUID().uuidString],
+      ])
+    }
+    let other: CancelStartReply = try result("other", on: tablet)
+    XCTAssertEqual(other, CancelStartReply(outcome: .notFound), "片付けが終わるまで応答しない")
     pumpMain(until: { session.worktreeStarts.isEmpty }, timeout: 20, "止まらない")
 
     let cancelled: CancelStartReply = try result("cancel", on: tablet)
@@ -220,8 +233,12 @@ extension SessionControllerStartSourcesTests {
     }
     pumpMain(until: { reply != nil }, timeout: 20, "結果が返らない")
     XCTAssertNotNil(leave, "前提: 使用中かを確かめた後に、列に並んだ")
-    XCTAssertEqual(reply?.outcome, .failed)
-    XCTAssertEqual(reply?.message?.contains("を作成または削除しています。"), true, reply?.message ?? "")
+    let shown = (try pathFromGit(path) as NSString).abbreviatingWithTildeInPath
+    XCTAssertEqual(
+      reply,
+      StartConversationReply(
+        outcome: .failed,
+        message: "worktree（\(shown)）を作成または削除しています。終わってから、もう一度始めてください。"))
     XCTAssertEqual(session.workspaces[0].tabs.map(\.id), [1, 2])
   }
 }
