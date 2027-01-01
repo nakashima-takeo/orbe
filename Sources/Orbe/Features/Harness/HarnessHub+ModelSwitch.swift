@@ -45,8 +45,9 @@ extension HarnessHub {
           value, limit: HarnessTextSanitizer.defaultTitleLimit) ?? "（空）"
       return rejectModel(requested: value, reason: "モデル「\(safeValue)」は現在の選択肢に存在しません。")
     }
-    guard !defersModelSelection else {
-      selectNextTurnModel(.init(kind: root.kind, model: .explicit(value)))
+    let selection = HarnessModelTargetSelection(kind: root.kind, model: .explicit(value))
+    guard !defersModelSelection, nextTurnModel == nil || !isRunning(selection) else {
+      selectNextTurnModel(selection)
       return .appliesNextTurn
     }
 

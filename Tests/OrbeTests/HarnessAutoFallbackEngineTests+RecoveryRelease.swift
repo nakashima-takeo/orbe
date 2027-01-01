@@ -71,14 +71,30 @@ extension HarnessAutoFallbackEngineTests {
       }, "未完のターンを閉じない")
   }
 
-  func testSucceededManualModelSwitchReleasesRecoveryWait() throws {
-    let (hub, world) = try startHub(chain: [Support.fake(.claude)])
+  func testReselectingTheRunningModelClearsTheSelectionAndKeepsRecoveryWait() throws {
+    let (hub, world) = try startHubWaitingForRecoveryWithNextTurnCodex()
     defer { Support.shutdown(hub) }
-    hub.submitHuman("!permission 途中\n!prompt-error -32003 {}")
-    let inquiry = try Support.waitForPermission(in: hub, title: "途中")
-    try selectNextTurnCodex(in: hub)
-    try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
-    pumpMain(until: { Probe.isWaitingRecovery(hub) }, timeout: Support.timeout, "回復待ちへの移行")
+    let generation = hub.rootSession.recoveryWait?.generation
+    let scheduled = world.pendingTimers.map(\.fireAt)
+
+    let result = try Support.awaitMain { await hub.setModel("fake-small", origin: .manual) }
+
+    XCTAssertEqual(result, .appliesNextTurn)
+    XCTAssertNil(hub.nextTurnModel)
+    let wait = try XCTUnwrap(hub.rootSession.recoveryWait, "回復待ちを保つ")
+    XCTAssertEqual(wait.generation, generation)
+    XCTAssertNotNil(wait.inProgressTurn, "中断中のターンを保つ")
+    XCTAssertEqual(world.pendingTimers.map(\.fireAt), scheduled)
+    XCTAssertFalse(
+      Probe.entries(hub).contains {
+        if case .cancelled = $0 { return true }
+        return false
+      }, "未完のターンを閉じない")
+  }
+
+  func testSucceededManualModelSwitchReleasesRecoveryWait() throws {
+    let (hub, world) = try startHubWaitingForRecoveryWithNextTurnCodex()
+    defer { Support.shutdown(hub) }
 
     let result = try Support.awaitMain { await hub.setModel("fake-large", origin: .manual) }
 
@@ -173,5 +189,18 @@ extension HarnessAutoFallbackEngineTests {
       Support.deliveredItems(in: hub, sessionId: "s1").flatMap { $0 }.contains {
         $0.kind == .childFailed
       }, "親へ失敗を報告する")
+  }
+
+  private func startHubWaitingForRecoveryWithNextTurnCodex() throws -> (
+    HarnessHub, HarnessFallbackWorld
+  ) {
+    let (hub, world) = try startHub(chain: [Support.fake(.claude)])
+    hub.submitHuman("!permission 途中\n!prompt-error -32003 {}")
+    let inquiry = try Support.waitForPermission(in: hub, title: "途中")
+    try selectNextTurnCodex(in: hub)
+    try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
+    pumpMain(until: { Probe.isWaitingRecovery(hub) }, timeout: Support.timeout, "回復待ちへの移行")
+    XCTAssertEqual(hub.nextTurnModel?.selection.kind, .codex)
+    return (hub, world)
   }
 }

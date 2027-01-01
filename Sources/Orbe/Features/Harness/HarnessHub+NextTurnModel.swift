@@ -55,7 +55,7 @@ extension HarnessHub {
     return .handled
   }
 
-  private func isRunning(_ selection: HarnessModelTargetSelection) -> Bool {
+  func isRunning(_ selection: HarnessModelTargetSelection) -> Bool {
     selection.matches(kind: rootSession.kind, model: rootSession.currentModel)
   }
 
