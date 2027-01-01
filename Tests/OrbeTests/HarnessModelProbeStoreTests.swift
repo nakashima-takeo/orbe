@@ -170,11 +170,15 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
       }
     }
     pumpMain(until: { waitingCount == conditions.count })
+    let other = runtime.probeSource(
+      for: .codex, workspaceId: nil, customAdapterCommand: "other acp")
+    XCTAssertEqual(store.status(for: other), .idle)
     XCTAssertEqual(store.status(for: .codex), .fetching)
     XCTAssertTrue(provider.calls.get().isEmpty)
 
     installGate.release()
     pumpMain(until: { probeGate.hasEntered })
+    XCTAssertEqual(store.status(for: other), .idle)
     XCTAssertEqual(store.status(for: .codex), .fetching)
     probeGate.release()
     let results = try fetches.map(value)

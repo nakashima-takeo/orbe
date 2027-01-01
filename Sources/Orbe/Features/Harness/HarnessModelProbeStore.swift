@@ -27,6 +27,7 @@ final class HarnessModelProbeStore {
     let task: Task<String?, Never>
   }
 
+  private var installWaiters: [UUID: HarnessProbeSource] = [:]
   private var statuses: [(source: HarnessProbeSource, status: HarnessModelProbeStatus)] = []
   private(set) var cacheRevision: UInt64 = 0
   private(set) var isTerminating = false
@@ -56,7 +57,6 @@ final class HarnessModelProbeStore {
 
   @ObservationIgnored private let provider: any HarnessModelProbeProvider
   @ObservationIgnored private var runningProbes: [ProbeKey: RunningProbe] = [:]
-  @ObservationIgnored private var kindsWaitingForInstall: Set<HarnessAgentKind> = []
   @ObservationIgnored private var inFlight: [UInt64: Task<HarnessModelProbeResponse, Never>] = [:]
   @ObservationIgnored private var effortQueries: [UInt64: EffortQuery] = [:]
   @ObservationIgnored private var nextSerial: UInt64 = 0
@@ -74,7 +74,8 @@ final class HarnessModelProbeStore {
   }
 
   func status(for source: HarnessProbeSource) -> HarnessModelProbeStatus {
-    statuses.first { $0.source.hasSameTarget(as: source) }?.status ?? .idle
+    if installWaiters.values.contains(where: { $0.hasSameTarget(as: source) }) { return .fetching }
+    return statuses.first { $0.source.hasSameTarget(as: source) }?.status ?? .idle
   }
 
   func statuses(for source: (HarnessAgentKind) -> HarnessProbeSource?) -> [HarnessAgentKind:
@@ -131,7 +132,7 @@ final class HarnessModelProbeStore {
           efforts: effortCatalog.fetchedCandidates(for: source)))
     }
     guard !isAdapterMutating(kind) else {
-      if !kindsWaitingForInstall.contains(kind) {
+      if status(for: source) != .fetching {
         setStatus(.failed(HarnessMessages.modelProbeAdapterMutating), for: source)
       }
       return respond(.failed(HarnessMessages.modelProbeAdapterMutating))
@@ -172,13 +173,12 @@ final class HarnessModelProbeStore {
     guard !isTerminating, let install = installTask(kind) else {
       return await fetchModels(from: source, condition: condition)
     }
-    kindsWaitingForInstall.insert(kind)
-    setStatus(.fetching, for: source)
+    let waiter = UUID()
+    installWaiters[waiter] = source
     let task = Task { @MainActor [weak self] () -> HarnessModelProbeResponse in
       await install.value
       guard let self else { return .init(source: source, result: .invalidated) }
-      self.kindsWaitingForInstall.remove(kind)
-      self.setStatus(.idle, for: source)
+      self.installWaiters[waiter] = nil
       guard let current = self.probeSourceProvider(kind, command, workspaceId) else {
         return .init(source: source, result: .invalidated)
       }
