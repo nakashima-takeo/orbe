@@ -12,7 +12,7 @@ updated: 2027-01-01
 
 - **対話の即時失敗**: 端末プロンプト（`GIT_TERMINAL_PROMPT=0`）・エディタ・既定 ssh askpass を共通環境で封じる。ユーザー設定（ssh-agent・hook・署名等）は維持し、GUI askpass は利用者操作のみ許可する（自動・コミット指定・ジョブ用 fetch（[jobs](jobs.md)）・[デバイスからの会話の開始](../control/start.md)・プラグイン自動更新では資格情報対話も封じる）。
 - **並ばない実行と 2 系統の直列化**: 基盤は git を直列化しない。順序制約は ①同一 worktree の index 書込（[editor/files](../editor/files.md)）と ②同一リポジトリの worktree 作成・削除・最新化ローカル ref 更新および一覧/走査（[worktree](../palette/worktree.md)・[jobs](jobs.md) 共通列。読取並走・書込排他、作成先最終照合＋書込と削除前確認＋削除は各排他区間内で実行、最新化の通信・祖先確認は区間前）のみ。
-- **並ばない列挙**: [デバイス向けの候補](../control/start.md)のための worktree の列挙は、②の列に並ばない。worktree を 1 つ作成している間も、候補を返し、既にある worktree で始められるようにするため。作成の直前に排他区間内で照合し直すので、列挙が古くても重ねて作らない。
+- **並ばない列挙**: [デバイス向けの候補](../control/start.md)のための worktree の列挙は、②の列に並ばない。worktree を 1 つ作成している間も、候補を返し、既にある worktree で始められるようにするため。作成の直前に排他区間内で照合し直すので、列挙が古くても重ねて作らない。既にある worktree は、②の書き込みがその場所を対象にしている間は使わない。列に並んで待っている書き込みも含む。git は post-checkout フックの前に作成中のロックを外すので、列挙だけでは見分けられない。
 - **ネット排他**: 同一 worktree のネット操作排他は [editor/source-control](../editor/source-control.md) が持つ。コミット指定 fetch は ref・`FETCH_HEAD`・タグ・保守を書かないため排他外とする。
 - **打ち切りと止める手**: 無出力継続（120 秒）で SIGTERM 送出する（後始末待機、終了後の EOF 無限待ちなし）。打ち切り有無は「止められる人が見ているか」で決め、利用者書込・画面離脱で取り消すパレット経由のプラグイン取得・`worktree remove`・grep ストリーミング（[editor/search](../editor/search.md)）は打ち切らず止める手へ委ねる。止める手は複数段を一括中断し終了コードと別区分で返す。
 - **出力解釈**: NUL 区切り・literal pathspec・remote 最長一致分割・完全 ref 指定で誤解釈を防ぐ。非 UTF-8 テキストは U+FFFD 置換するが、パス（1 件除外）と版の本文（非 UTF-8 検知）は置換しない。失敗理由は stderr 実質行を返し UI 翻訳は持たない。
