@@ -16,6 +16,7 @@ final class FakeControlTarget: ControlTarget, ControlScreen {
   var startSources = StartSources()
   private(set) var startSourcesRequests: [StartSourcesRequest] = []
   private(set) var startRequests: [StartConversationRequest] = []
+  var cancelledStarts: [UUID] = []
   var startOutcome: @MainActor () async -> StartConversationReply = {
     StartConversationReply(outcome: .started, tabId: 4242)
   }
@@ -24,6 +25,7 @@ final class FakeControlTarget: ControlTarget, ControlScreen {
     SendInstructionReply(outcome: .sent)
   }
   var readMarks: [MarkReadRequest] = []
+  private(set) var answers: [RemoteRequestAnswer] = []
   var activateResult: (activeWorkspaceId: UUID, tabIds: [Int])? = (
     activeWorkspaceId: FakeControlTarget.workspaceId, tabIds: []
   )
@@ -139,7 +141,8 @@ final class FakeControlTarget: ControlTarget, ControlScreen {
   func controlAnswerRequest(
     _ answer: RemoteRequestAnswer, from deviceKey: Data
   ) -> Result<RemoteAnswerOutcome, ControlError> {
-    .success(.accepted)
+    answers.append(answer)
+    return .success(.accepted)
   }
 
   func controlAwaitRequestAnswer(

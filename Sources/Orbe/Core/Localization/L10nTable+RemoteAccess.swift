@@ -71,11 +71,12 @@ extension L10n {
       "接続がすぐに切れます。もう一度使うには、登録し直してください。",
       "Disconnects right away. Register the device again to use it."
     ),
-    .settingsRemoteAccessUnregisterFailed: (
-      "登録を解除できませんでした（%@）", "Couldn’t unregister (%@)"
-    ),
-    .settingsRemoteAccessSaveFailed: (
-      "設定を保存できませんでした（%@）", "Couldn’t save the settings (%@)"
+    .settingsRemoteAccessNotSaved: (
+      "設定を保存できませんでした（%@）。次に「接続を受け付ける」かデバイスの登録を変えたときと、Orbe を終了したときに、"
+        + "もう一度保存します。保存できないまま開き直すと、変更が元に戻ることがあります。",
+      "Couldn’t save the settings (%@). Orbe tries again when you next change “Accept Connections” "
+        + "or a device registration, and when you quit. "
+        + "If the changes still aren’t saved, they may be undone when you reopen Orbe."
     ),
     .pushWaiting: ("エージェントが入力を待っています", "An agent is waiting for your input"),
     .pushJobWaiting: ("ジョブが確認を待っています", "A job is waiting for confirmation"),
@@ -102,6 +103,9 @@ extension L10n {
       "Stops notifications from this Mac. Restoring needs the original file."
     ),
     .settingsPushKeyDeleteFailed: ("鍵を削除できませんでした（%@）", "Couldn’t delete the key (%@)"),
+    .settingsPushKeySaveFailed: (
+      "設定を保存できませんでした（%@）", "Couldn’t save the settings (%@)"
+    ),
     .settingsPushKeyUnknownId: (
       "ファイル名から鍵の ID を読み取れません。ダウンロードしたときの名前（AuthKey_ で始まる名前）に戻してください。",
       "Can’t read the key ID from the file name. Restore the name it was downloaded with (starting with AuthKey_)."
@@ -131,7 +135,10 @@ extension L10n {
       "Mac の時刻がずれています。時刻を直してからデバイスで Orbe のアプリを開くと、送信を再開します。",
       "This Mac’s clock is off. Fix it, then open the Orbe app on the device to resume."
     ),
-    .conversationStartQuitting: ("Orbe は終了処理中です。", "Orbe is quitting."),
+    .conversationStartQuitting: (
+      "Orbe を終了したため、始められませんでした。", "Couldn’t start because Orbe quit."
+    ),
+    .conversationStartStopped: ("取り消しました。", "Cancelled."),
     .conversationStartDetecting: (
       "使えるエージェントを検出しています。少し待ってから、もう一度始めてください。",
       "Orbe is still detecting agents. Try again in a moment."

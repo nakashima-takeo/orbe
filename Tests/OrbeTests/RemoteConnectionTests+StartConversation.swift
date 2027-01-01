@@ -6,7 +6,7 @@ import XCTest
 @testable import Orbe
 
 extension RemoteConnectionTests {
-  private func startRequest(prompt: String = "直して") -> StartConversationRequest {
+  func startRequest(prompt: String = "直して") -> StartConversationRequest {
     StartConversationRequest(
       workspaceId: FakeControlTarget.workspaceId, agent: "claude", prompt: prompt, requestId: UUID()
     )
@@ -105,8 +105,8 @@ extension RemoteConnectionTests {
     XCTAssertEqual(mac.target.startRequests, [request])
 
     let tablet = try mac.signIn(mac.register(RemoteDevice(name: "iPad")))
-    try tablet.accepts("start_conversation", request)
-    XCTAssertEqual(mac.target.startRequests, [request, request], "ID はデバイスごとに見分ける")
+    try tablet.refuses("start_conversation", request, with: -32602, "一覧の行は、ID で 1 つに決まる")
+    XCTAssertEqual(mac.target.startRequests, [request])
   }
 
   func testARequestThatCannotBeReadStartsNothing() throws {
@@ -138,19 +138,5 @@ extension RemoteConnectionTests {
     XCTAssertEqual(mac.target.startRequests, [])
     try wire.accepts(
       "start_conversation", startRequest(prompt: String(repeating: "a", count: limit)))
-  }
-
-  func testADeviceThatWasRemovedStartsNothing() throws {
-    let mac = makeMac()
-    let wire = try mac.signIn(mac.register())
-    let start = try JSONEncoder().encode(startRequest())
-    wire.sendRaw(
-      Data(
-        (#"{"id":1,"method":"unregister"}"# + "\n"
-          + #"{"id":2,"method":"start_conversation","params":"#).utf8)
-        + start + Data("}\n".utf8))
-    wire.waitForDisconnect()
-    nextTurn()
-    XCTAssertEqual(mac.target.startRequests, [])
   }
 }

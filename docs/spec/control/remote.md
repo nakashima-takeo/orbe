@@ -12,6 +12,7 @@ Mac の設定で登録した iPhone 等のデバイスから、Tailscale 経由�
 
 - **待ち受け 3 条件**: 設定（[settings](../palette/settings.md)）の「接続を受け付ける」オン（既定オフ）・登録済みデバイスまたは期限内登録情報の存在・VPN インターフェース上の Tailscale IPv6（`fd7a:115c:a1e0::/48`）の存在がすべて揃う間だけ TCP 待ち受けし、欠けたら全接続を切断する（接続元も同範囲必須。IPv4 不使用）。開始はタブ照合後、終了時は `control.sock` より先に停止する。
 - **ポートと権限**: 初回待ち受けで空きポートを固定し以後は不変。登録・解除・オン/オフは Mac の設定画面専用とし制御 API・`orb`・MCP からの改変を禁じる（デバイスの自己解除 `unregister` のみ例外）。登録デバイスは Mac で任意コマンド実行相当の権限を持つとみなし権限分割しない。
+- **解除とオフはすぐに効く**: 登録の解除も「接続を受け付ける」のオフも、保存の成否に依らず、すぐに接続を切る。保存に失敗しても、なくしたデバイスをつながったまま残さないため。保存できなかったことは設定画面に示し、次の保存と終了のときに、もう一度試みる（保存できないまま開き直すと、最後に保存した状態に戻る）。デバイスの要求は、実行の直前に登録と受け付けを確かめ、解除やオフと同時に届いたものは実行しない。認証済みの接続は応答せずに切るので、デバイスからは、届いたか分からない要求になる。解除やオフの前に受け付けた指示と会話の開始は、取り消さない。
 
 ## 登録と接続ごとの相互認証
 
@@ -21,7 +22,7 @@ Mac の設定で登録した iPhone 等のデバイスから、Tailscale 経由�
 
 ## 許可動詞・エラー・アプリ側責務
 
-- **許可動詞と `unregister`**: デバイス許可は接続相手別の明示表で限定する（`list_workspaces`・`list_tabs`・`get_tab_text`・[`read_conversation`](../agent/last-exchange.md)・[`watch_state`](state.md)・[`list_start_options`・`list_start_sources`・`start_conversation`](start.md)・[`send_instruction`・`mark_read`](#次の指示と完了の既読)・[`get_request`・`answer_request`](requests.md)・[`register_push`](push.md)・`unregister`。起動コマンドに秘密情報を含みうる `list_agents` は除外）。デバイス専用動詞は公開鍵必須型で `control.sock` へ混入させず、`unregister` は自登録解除・応答後に全切断する。先に送ると、送信済みの指示などの結果を取りこぼすので、デバイスはほかの要求の応答を受け取り終えてから `unregister` を送り、その後は何も送らない（結果を待っている `start_conversation` だけは待たなくてよい。会話は続き、結果は届かない）。
+- **許可動詞と `unregister`**: デバイス許可は接続相手別の明示表で限定する（`list_workspaces`・`list_tabs`・`get_tab_text`・[`read_conversation`](../agent/last-exchange.md)・[`watch_state`](state.md)・[`list_start_options`・`list_start_sources`・`start_conversation`](start.md)・[`get_start`・`cancel_start`・`dismiss_start`](starts.md)・[`send_instruction`・`mark_read`](#次の指示と完了の既読)・[`get_request`・`answer_request`](requests.md)・[`register_push`](push.md)・`unregister`。起動コマンドに秘密情報を含みうる `list_agents` は除外）。デバイス専用動詞は公開鍵必須型で `control.sock` へ混入させず、`unregister` は自分の登録だけを解除し、応答してから、そのデバイスの接続をすべて切る（`-32000` の応答は、解除は効いたが保存できていないことを表す。保存できないまま Orbe を開き直すと登録が戻るので、デバイスは、解除を確かめられなかったときと同じ案内を出す）。デバイスは、ほかの要求の応答を受け取り終えてから `unregister` を送り（先に送ると、指示などの結果を取りこぼすため。`start_conversation` だけは、待たなくても会話が続く）、その後は何も送らない。
 - **追加エラー**: `-32010` 未認証 / `-32011` 未登録または署名不一致 / `-32012` 登録情報期限切れ・取消 / `-32013` 別デバイス登録済み。
 - **アプリ側契約**: 自端末も `fd7a:115c:a1e0::/48` 保有を検証してから接続する。`-32011` 受信で鍵を自動削除しない（偽応答対策）。生存確認はアプリ側で行い、未知フィールドは無視する。
 

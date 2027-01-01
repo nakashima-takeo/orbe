@@ -76,6 +76,20 @@ final class MacLinkTests: OrbeTestCase {
     }
   }
 
+  func testTheLinkFollowsTheStarts() throws {
+    let (mac, phone) = makePair()
+    let link = try phone.connect(to: mac)
+    mac.target.startOutcome = { StartConversationReply(outcome: .failed) }
+    let request = StartConversationRequest(
+      workspaceId: FakeControlTarget.workspaceId, agent: "claude", prompt: "直して",
+      requestId: UUID())
+    Task { _ = try? await link.start(request) }
+    pumpMain(until: { link.state?.starts.map(\.state) == ["failed"] }, "行が届かない")
+    XCTAssertEqual(link.state?.starts.map(\.id), [request.requestId])
+    try mac.access.requestLog.dismiss(request.requestId)
+    pumpMain(until: { link.state?.starts == [] }, "消えたことが届かない")
+  }
+
   func testALostLinkKeepsWhatItShowedAndConnectsAgainInASecond() throws {
     let (mac, phone) = makePair()
     let link = try phone.connect(to: mac)
@@ -183,7 +197,7 @@ final class MacLinkTests: OrbeTestCase {
     let (mac, phone) = makePair()
     _ = try mac.register(RemoteDevice(name: "iPad"))
     let link = try phone.connect(to: mac)
-    try mac.access.remove(phone.deviceKey.publicKey)
+    mac.access.remove(phone.deviceKey.publicKey)
     phone.awaitWaits([1, 15])
     phone.clock.advance(by: 1)
     awaitStatus(.unreachable(.notRegistered), of: link)

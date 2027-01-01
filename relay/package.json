@@ -1,0 +1,13 @@
+{
+  "name": "orbe-relay",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Relay between a Mac and its registered devices, deployed to Cloudflare Workers.",
+  "scripts": {
+    "test": "node --test --test-timeout=120000 \"test/*.test.js\""
+  },
+  "devDependencies": {
+    "miniflare": "5.20261217.1"
+  }
+}

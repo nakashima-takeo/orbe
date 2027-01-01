@@ -82,7 +82,7 @@ extension ClaudeRequestDeliveryTests {
     mac.access.setEnabled(false)
     try assertReleased(connect(id), "受け付けがオフ")
     mac.access.setEnabled(true)
-    for device in mac.access.devices { try mac.access.remove(device.deviceKey) }
+    for device in mac.access.devices { mac.access.remove(device.deviceKey) }
     try assertReleased(connect(id), "登録が無い")
     XCTAssertEqual(session.openRequests.map(\.id), [id], "確認は、Mac に出ている")
   }

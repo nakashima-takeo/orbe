@@ -60,6 +60,23 @@ final class RemoteAccessTests: OrbeTestCase {
     try mac.signIn(device).accepts("list_tabs")
   }
 
+  func testADeviceIsNotAuthenticatedWhileAcceptanceIsOff() throws {
+    let mac = makeMac()
+    let device = try mac.register()
+    let challenge = try mac.access.greet(
+      HelloRequest(deviceKey: device.publicKey, deviceNonce: .remoteNonce())
+    ).challenge
+    let request = try AuthenticateRequest(signature: device.sign(challenge))
+    mac.access.setEnabled(false)
+    XCTAssertThrowsError(try mac.access.authenticate(request, answering: challenge)) {
+      XCTAssertEqual(($0 as? ControlError)?.code, -32011)
+    }
+    XCTAssertNil(mac.access.devices.first?.lastConnectedAt)
+    mac.access.setEnabled(true)
+    XCTAssertNoThrow(try mac.access.authenticate(request, answering: challenge))
+    XCTAssertNotNil(mac.access.devices.first?.lastConnectedAt)
+  }
+
   func testTheListenerFollowsTheAddress() throws {
     let mac = makeMac()
     let device = try mac.register()
@@ -115,6 +132,23 @@ final class RemoteAccessTests: OrbeTestCase {
     XCTAssertEqual(second.port, port)
     try second.signIn(device).accepts("list_tabs")
     try second.dial().accepts("register", device.registration())
+  }
+
+  func testARemovalThatCouldNotBeSavedIsSavedAtTheNextChance() throws {
+    let chances: [(String, (RemoteMac) -> Void)] = [
+      ("次の保存", { $0.access.setEnabled(true) }), ("終了", { $0.stop() }),
+    ]
+    for (label, take) in chances {
+      let mac = makeMac()
+      let device = try mac.register()
+      XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o500), 0)
+      mac.access.remove(device.publicKey)
+      XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o700), 0)
+      XCTAssertEqual(mac.file.read(macId: macId).devices.count, 1, "前提: 保存できていない")
+      take(mac)
+      XCTAssertEqual(mac.file.read(macId: macId).devices.count, 0, label)
+      mac.stop()
+    }
   }
 
   func testARegistrationSavedWithoutADestinationIsKept() throws {

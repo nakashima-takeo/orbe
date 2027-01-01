@@ -74,7 +74,7 @@ struct WorktreeStartPlanner {
     }
   }
 
-  private func existingWorktree(at path: String) -> WorktreeStartPlan {
+  func existingWorktree(at path: String) -> WorktreeStartPlan {
     let reason: L10nKey
     if isBusy(path) {
       reason = .conversationStartWorktreeBusy
