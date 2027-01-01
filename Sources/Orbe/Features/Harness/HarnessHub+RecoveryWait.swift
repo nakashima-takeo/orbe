@@ -34,9 +34,9 @@ extension HarnessHub {
     withDatabaseBatch {
       rootSession.appendCommitted(entry)
       recovered = rootSession.takeHumanInputsDemotingOthers()
+      settle(!recovered.isEmpty)
       setUnreadCompletion(true)
     }
-    settle(!recovered.isEmpty)
     if !recovered.isEmpty { notify(.recoveredInput(recovered)) }
     notify(.sessionsChanged)
   }

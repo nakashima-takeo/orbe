@@ -42,3 +42,18 @@ struct HarnessNextTurnModel: Equatable, Sendable {
     return HarnessEffortChoice(kind: selection.kind, model: model, effort: effort)
   }
 }
+
+extension HarnessNextTurnModel {
+  var failureText: HarnessDisplayText? {
+    guard case .failed(let failure) = phase else { return nil }
+    let model = selection.modelId.map { HarnessTextSanitizer.sanitizeTitle($0) }
+    let message: HarnessDisplayText =
+      failure.changesCLI
+      ? .formatString(.harnessBannerNextTurnConnectFailed, selection.kind.rawValue)
+      : .formatString(.harnessBannerNextTurnSwitchFailed, model ?? selection.kind.rawValue)
+    let guidance: HarnessDisplayText = .key(
+      failure.returnsInput
+        ? .harnessBannerNextTurnInputReturned : .harnessBannerNextTurnContinue)
+    return .joined(separator: "", [message, guidance])
+  }
+}

@@ -32,18 +32,9 @@ extension HarnessStreamModel {
   }
 
   private var nextTurnFailureBanner: HarnessStreamBanner? {
-    guard let nextTurnModel, case .failed(let failure) = nextTurnModel.phase else { return nil }
-    let selection = nextTurnModel.selection
-    let model = selection.modelId.map { HarnessTextSanitizer.sanitizeTitle($0) }
-    let message: HarnessDisplayText =
-      failure.changesCLI
-      ? .formatString(.harnessBannerNextTurnConnectFailed, selection.kind.rawValue)
-      : .formatString(.harnessBannerNextTurnSwitchFailed, model ?? selection.kind.rawValue)
-    let guidance: HarnessDisplayText = .key(
-      failure.returnsInput
-        ? .harnessBannerNextTurnInputReturned : .harnessBannerNextTurnContinue)
+    guard let message = nextTurnModel?.failureText else { return nil }
     return HarnessStreamBanner(
-      tone: .danger, isConnecting: false, message: .joined(separator: "", [message, guidance]),
+      tone: .danger, isConnecting: false, message: message,
       primaryAction: nil, secondaryActions: [], dismissAction: .dismissNextTurnFailure)
   }
 
