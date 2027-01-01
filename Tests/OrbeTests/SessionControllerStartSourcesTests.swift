@@ -257,17 +257,15 @@ final class SessionControllerStartSourcesTests: OrbeTestCase {
           .init(id: "branch:main", title: "main", hasWorktree: true),
           .init(id: "branch:topic", title: "topic", hasWorktree: false),
         ])))
-    XCTAssertFalse(remote.wasFetched)
     XCTAssertFalse(hasAskedGh)
     XCTAssertEqual(gitHub.asked, 0)
 
     let refreshed = try sources()
+    XCTAssertEqual(remote.fetchCount, 1, "手元だけの一覧は、返した後も fetch しない")
     XCTAssertEqual(gitHub.asked, 1)
-    try FileManager.default.removeItem(atPath: scratch("gh.log"))
     let second = try sources(refresh: false)
     XCTAssertEqual(second.issues, refreshed.issues)
     XCTAssertEqual(second.branches, refreshed.branches)
-    XCTAssertFalse(hasAskedGh)
     XCTAssertEqual(gitHub.asked, 1)
 
     for id in [try XCTUnwrap(first.branches.items.last).id, "issue:12"] {

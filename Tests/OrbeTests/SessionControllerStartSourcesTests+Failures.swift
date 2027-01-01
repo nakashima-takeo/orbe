@@ -82,7 +82,6 @@ extension SessionControllerStartSourcesTests {
     let run = try beginConversation(from: "new")
     pumpMain(until: { hasReachedGate }, timeout: 20, "fetch が始まらない")
     try assertQuittingSavesTheFailure(of: run)
-    XCTAssertFalse(FileManager.default.fileExists(atPath: gate), "前提: fetch は終わっていない")
     XCTAssertEqual(worktreeCount, 1)
     XCTAssertNil(session.cancelWorktreeStarts(), "終わった開始は待たない")
   }

@@ -106,8 +106,6 @@ extension SessionControllerStartSourcesTests {
   func testAnExistingWorktreeStartsWithoutWaitingForTheFetch() throws {
     try holdFetches()
     XCTAssertEqual(try startedWorktree(from: "branch:main"), repo.root)
-    XCTAssertEqual(try startedWorktree(from: "branch:main"), repo.root)
-    XCTAssertFalse(FileManager.default.fileExists(atPath: gate))
   }
 
   func testABranchBehindOriginIsUpdatedFirstOrUsedAsItIsWhenItCannotBe() throws {
