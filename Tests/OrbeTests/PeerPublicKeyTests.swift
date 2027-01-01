@@ -44,9 +44,21 @@ private final class CountedKey: DiffieHellmanKeyAgreement, @unchecked Sendable {
   }
 }
 
+private enum CountedP256: NoiseCurve {
+  typealias PrivateKey = CountedKey
+
+  static let name = NoiseP256.name
+  static let publicKeyLength = NoiseP256.publicKeyLength
+
+  static func bytes(of key: P256.KeyAgreement.PublicKey) -> Data { NoiseP256.bytes(of: key) }
+
+  static func publicKey(from bytes: Data) -> P256.KeyAgreement.PublicKey? {
+    NoiseP256.publicKey(from: bytes)
+  }
+}
+
 final class PeerPublicKeyTests: OrbeTestCase {
-  private let secret = RegistrationSecret()
-  private let clock = ChannelClock()
+  private let presharedKey = SymmetricKey(size: .bits256)
 
   private func vectors() throws -> PublicKeyVectors {
     let vectors: PublicKeyVectors = try TestVectors.load("p256-public-keys.json")
@@ -76,54 +88,69 @@ final class PeerPublicKeyTests: OrbeTestCase {
     }
   }
 
-  func testAnInvalidPointEndsTheHandshakeBeforeAnyCalculationWithAStaticKey() throws {
+  func testAnInvalidPointEndsTheHandshakeBeforeAnyCalculationWithIt() throws {
     let refused = try vectors().refused.filter { $0.key.count == 65 }
     XCTAssertEqual(refused.count, 42)
     for (name, key) in refused {
       let macKey = CountedKey()
-      let first = handshake(macKey)
-      assertFails(.rejected, name) {
-        try first.receive(self.secret.registrationId + (key + Data(count: 16)).withLength)
+      let (macEphemeral, deviceEphemeral) = (CountedKey(), CountedKey())
+      assertFails(.rejected, "E_D \(name)") {
+        try self.respond(to: key + Data(count: 16), macKey, macEphemeral).message
       }
+      XCTAssertEqual(macKey.useCount + macEphemeral.useCount, 0, "E_D \(name)")
 
       let deviceKey = CountedKey()
-      let device = try DeviceHandshake(
-        deviceKey: deviceKey, macKey: PeerPublicKey(macKey.publicKey), secret: secret,
-        now: { self.clock.now })
-      assertFails(.rejected, name) { try device.receive((key + Data(count: 16)).withLength) }
-      XCTAssertEqual(macKey.useCount + deviceKey.useCount, 0, name)
+      assertFails(.rejected, "E_M \(name)") {
+        try self.initiate(to: macKey, deviceEphemeral)
+          .finish(reading: key + Data(count: 16), staticKey: deviceKey).message
+      }
+      XCTAssertEqual(deviceKey.useCount, 0, "E_M \(name)")
+      XCTAssertEqual(deviceEphemeral.useCount, 1, "E_M \(name)")
 
-      assertFails(.rejected, name) { try self.introduce(key, to: macKey) }
+      let ephemeralKey = CountedKey()
+      assertFails(.rejected, "S_D \(name)") {
+        try self.introduce(key, agreeingWith: CountedKey(), to: ephemeralKey)
+      }
+      XCTAssertEqual(ephemeralKey.useCount, 1, "S_D \(name)")
     }
-    let deviceKey = P256.KeyAgreement.PrivateKey()
-    let channel = try introduce(
-      deviceKey.publicKey.x963Representation, to: CountedKey(), agreeingWith: deviceKey)
-    XCTAssertEqual(channel?.session.peerKey, PeerPublicKey(deviceKey.publicKey))
+    let (deviceKey, ephemeralKey) = (CountedKey(), CountedKey())
+    let introduced = try introduce(
+      deviceKey.publicKey.x963Representation, agreeingWith: deviceKey, to: ephemeralKey)
+    XCTAssertEqual(introduced, PeerPublicKey(deviceKey.publicKey))
+    XCTAssertEqual(ephemeralKey.useCount, 2)
   }
 
-  private func handshake(_ macKey: CountedKey) -> MacHandshake {
-    MacHandshake(
-      macKey: macKey, secretForRegistration: { _ in self.secret }, now: { self.clock.now })
+  private func initiate(
+    to macKey: CountedKey, _ ephemeralKey: CountedKey
+  ) throws -> NoiseInitiator<CountedP256> {
+    try NoiseInitiator(
+      prologue: Data(), responderKey: macKey.publicKey, presharedKey: presharedKey,
+      ephemeralKey: ephemeralKey)
+  }
+
+  private func respond(
+    to first: Data, _ macKey: CountedKey, _ ephemeralKey: CountedKey
+  ) throws -> NoiseResponder<CountedP256> {
+    try NoiseResponder(
+      reading: first, prologue: Data(), staticKey: macKey, presharedKey: presharedKey,
+      ephemeralKey: ephemeralKey)
   }
 
   private func introduce(
-    _ staticKey: Data, to macKey: CountedKey,
-    agreeingWith deviceKey: P256.KeyAgreement.PrivateKey = P256.KeyAgreement.PrivateKey()
-  ) throws -> SecureChannel? {
-    let mac = handshake(macKey)
-    let ephemeralKey = P256.KeyAgreement.PrivateKey()
+    _ staticKey: Data, agreeingWith deviceKey: CountedKey, to macEphemeralKey: CountedKey
+  ) throws -> PeerPublicKey {
+    let (macKey, ephemeralKey) = (CountedKey(), P256.KeyAgreement.PrivateKey())
     let ephemeral = ephemeralKey.publicKey.x963Representation
     var state = NoiseSymmetricState(
-      protocolName: "Noise_XKpsk3_P256_AESGCM_SHA256",
-      prologue: Data("orbe-remote-1\0".utf8) + secret.registrationId)
+      protocolName: "Noise_XKpsk3_P256_AESGCM_SHA256", prologue: Data())
     state.mixHash(macKey.publicKey.x963Representation)
     state.mixHash(ephemeral)
     state.mixKey(ephemeral)
     state.mixKey(try ephemeralKey.sharedSecretFromKeyAgreement(with: macKey.publicKey))
     let first = ephemeral + (try state.encryptAndHash(Data()))
-    _ = try mac.receive(secret.registrationId + first.withLength)
+    let mac = try respond(to: first, macKey, macEphemeralKey)
 
-    let reply = Data(mac.takeOutput().dropFirst(2))
+    let reply = mac.message
     let macEphemeral = try P256.KeyAgreement.PublicKey(x963Representation: reply.prefix(65))
     state.mixHash(reply.prefix(65))
     state.mixKey(reply.prefix(65))
@@ -132,8 +159,8 @@ final class PeerPublicKeyTests: OrbeTestCase {
 
     let sealedKey = try state.encryptAndHash(staticKey)
     state.mixKey(try deviceKey.sharedSecretFromKeyAgreement(with: macEphemeral))
-    state.mixKeyAndHash(secret.presharedKey)
+    state.mixKeyAndHash(presharedKey)
     let last = sealedKey + (try state.encryptAndHash(Data()))
-    return try mac.receive(last.withLength)
+    return PeerPublicKey(try mac.finish(reading: last).initiatorKey)
   }
 }
