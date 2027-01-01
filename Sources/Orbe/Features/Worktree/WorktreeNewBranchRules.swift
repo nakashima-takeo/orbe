@@ -31,13 +31,15 @@ struct WorktreeNewBranchRules: Equatable {
     rejection(for: name) == nil
   }
 
-  func rejection(for name: String) -> WorktreeBranchUnavailable? {
+  func occupiedDestination(for name: String) -> WorktreeBranchUnavailable? {
     let path = destination(for: name)
     let key = GitWorktreeRoot.worktreePathKey(for: path)
     guard !key.isEmpty else { return .cannotCreate(name) }
-    if let worktree = worktreesByPath[key] {
-      return .worktreePathOccupied(path: path, branch: worktree.branch)
-    }
+    return worktreesByPath[key].map { .worktreePathOccupied(path: path, branch: $0.branch) }
+  }
+
+  func rejection(for name: String) -> WorktreeBranchUnavailable? {
+    if let occupied = occupiedDestination(for: name) { return occupied }
     guard !takenNames.contains(name),
       !localNames.contains(where: {
         Self.hasBranchPrefix($0, prefix: name) || Self.hasBranchPrefix(name, prefix: $0)

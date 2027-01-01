@@ -37,12 +37,12 @@ extension GitRepo {
 
   func fastForwardBranch(
     name: String, upstream: GitUpstream, worktreePath: String,
-    completion: @escaping (GitWorktreeRefresh) -> Void
+    environment: [String: String] = [:], completion: @escaping (GitWorktreeRefresh) -> Void
   ) {
     let local = "refs/heads/\(name)"
     runner.run(
       ["fetch", "--progress", "--no-write-fetch-head", upstream.remote, upstream.remoteRef],
-      cwd: root
+      cwd: root, environment: environment
     ) { fetched in
       guard fetched.isSuccess else {
         return completion(.failed(.fetch(GitRepo.failure(from: fetched))))
@@ -96,9 +96,11 @@ extension GitRepo {
     }
   }
 
-  func fetchPrune(completion: @escaping (Bool) -> Void) {
+  func fetchPrune(
+    environment: [String: String] = [:], completion: @escaping (Bool) -> Void
+  ) {
     let args = ["fetch", "--progress", "--prune", "--no-write-fetch-head", "origin"]
-    runner.run(args, cwd: root) { output in
+    runner.run(args, cwd: root, environment: environment) { output in
       completion(output.isSuccess)
     }
   }

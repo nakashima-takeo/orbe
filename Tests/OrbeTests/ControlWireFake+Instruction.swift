@@ -8,8 +8,10 @@ extension FakeControlTarget {
   {
     instructions.append(request)
     if let domainFailure { throw domainFailure }
-    return RemoteRequestLog.Started(
-      ifInterrupted: SendInstructionReply(outcome: .unknown), finish: instructionOutcome)
+    let outcome = instructionOutcome
+    return RemoteRequestLog.Started(ifInterrupted: SendInstructionReply(outcome: .unknown)) { _ in
+      await outcome()
+    }
   }
 
   func controlMarkRead(_ request: MarkReadRequest) throws(ControlError) -> MarkReadReply {

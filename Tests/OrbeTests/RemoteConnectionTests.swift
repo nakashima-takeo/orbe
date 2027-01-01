@@ -29,8 +29,9 @@ final class RemoteConnectionTests: OrbeTestCase {
     XCTAssertEqual(
       reply.verbs,
       [
-        "answer_request", "get_request", "get_tab_text", "list_start_options", "list_tabs",
-        "list_workspaces", "mark_read", "read_conversation", "register_push", "send_instruction",
+        "answer_request", "get_request", "get_tab_text", "list_start_options",
+        "list_start_sources", "list_tabs", "list_workspaces", "mark_read", "read_conversation",
+        "register_push", "send_instruction",
         "start_conversation", "unregister", "watch_state",
       ])
     XCTAssertEqual(reply.now, RemoteTimestamp(RemoteMac.date))
@@ -155,7 +156,7 @@ final class RemoteConnectionTests: OrbeTestCase {
     addTeardownBlock { wire.teardown() }
     for method in [
       "register", "hello", "authenticate", "unregister", "answer_request", "list_start_options",
-      "start_conversation", "mark_read", "register_push", "send_instruction",
+      "list_start_sources", "start_conversation", "mark_read", "register_push", "send_instruction",
     ] {
       let error = wire.request(id: 1, method: method)?["error"] as? [String: Any]
       XCTAssertEqual(error?["code"] as? Int, -32601, method)

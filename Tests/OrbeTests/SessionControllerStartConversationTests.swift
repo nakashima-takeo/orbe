@@ -76,7 +76,7 @@ final class SessionControllerStartConversationTests: OrbeTestCase {
   private func finish(
     _ started: RemoteRequestLog.Started<StartConversationReply>
   ) throws -> StartConversationReply {
-    try Support.awaitMain { await started.finish() }
+    try Support.awaitMain { await started.finish { _ in } }
   }
 
   private func options(in workspace: UUID? = nil) throws -> [StartOptions.Agent] {

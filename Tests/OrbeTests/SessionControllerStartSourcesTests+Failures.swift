@@ -1,0 +1,119 @@
+import Foundation
+import OrbeRemoteWire
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+extension SessionControllerStartSourcesTests {
+  private func installHook(_ body: String) throws {
+    let hook = try script("hooks/post-checkout", body)
+    repo.git(["config", "core.hooksPath", (hook as NSString).deletingLastPathComponent])
+  }
+
+  private func pathFromGit(_ path: String) throws -> String {
+    String(cString: try XCTUnwrap(realpath(path, nil)))
+  }
+
+  private func assertNothingWasMade(
+    _ branch: String, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    let path = destination(branch)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: path), file: file, line: line)
+    XCTAssertEqual(worktreeCount, 1, file: file, line: line)
+    XCTAssertEqual(revision("refs/heads/\(branch)"), "", file: file, line: line)
+    XCTAssertEqual(
+      repo.git(["config", "--get-regexp", "^branch\\.\(branch)\\."]).stdoutText, "", file: file,
+      line: line)
+    XCTAssertEqual(session.workspaces[0].tabs.map(\.id), [1, 2], file: file, line: line)
+  }
+
+  func testWhatWasMadeIsRemovedWhenTheHookFails() throws {
+    try installHook("echo why >&2\nexit 4")
+    let reply = try startConversation(from: "remote:origin/feat")
+    XCTAssertEqual(
+      reply,
+      StartConversationReply(
+        outcome: .failed, message: "post-checkout フックが終了コード 4 で失敗しました: why"))
+    assertNothingWasMade("feat")
+
+    repo.git(["branch", "topic"])
+    XCTAssertEqual(try startConversation(from: "branch:topic").outcome, .failed)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: destination("topic")))
+    XCTAssertNotEqual(revision("refs/heads/topic"), "", "既にあるブランチは消さない")
+  }
+
+  func testAFolderAtTheDestinationIsKept() throws {
+    let path = destination("feat")
+    try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
+    let reply = try startConversation(from: "remote:origin/feat")
+    XCTAssertEqual(
+      reply,
+      StartConversationReply(outcome: .failed, message: "\(try pathFromGit(path)): File exists"))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: path))
+    XCTAssertEqual(revision("refs/heads/feat"), "")
+  }
+
+  func testWhatWasMadeIsRemovedWhenTheWorkspaceIsClosedMeanwhile() throws {
+    try installHook(waitingAtGate)
+    let run = try beginConversation(from: "remote:origin/feat")
+    pumpMain(until: { hasReachedGate }, timeout: 20, "作成が始まらない")
+    _ = try session.controlRemoveWorkspace(workspaceId: ids.main).get()
+    FileManager.default.createFile(atPath: gate, contents: nil)
+    pumpMain(until: { run.reply != nil }, timeout: 20, "結果が返らない")
+    XCTAssertEqual(
+      run.reply,
+      StartConversationReply(outcome: .failed, message: "workspace が閉じられました。"))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: destination("feat")))
+    XCTAssertEqual(worktreeCount, 1)
+    XCTAssertEqual(revision("refs/heads/feat"), "")
+  }
+
+  func testQuittingStopsTheCreationAndSavesTheFailure() throws {
+    try installHook(waitingAtGate)
+    let run = try beginConversation(from: "remote:origin/feat")
+    pumpMain(until: { hasReachedGate }, timeout: 20, "作成が始まらない")
+    try assertQuittingSavesTheFailure(of: run)
+    assertNothingWasMade("feat")
+  }
+
+  func testQuittingDoesNotWaitForAStartThatHasMadeNothing() throws {
+    try holdFetches()
+    let run = try beginConversation(from: "new")
+    pumpMain(until: { hasReachedGate }, timeout: 20, "fetch が始まらない")
+    try assertQuittingSavesTheFailure(of: run)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: gate), "前提: fetch は終わっていない")
+    XCTAssertEqual(worktreeCount, 1)
+    XCTAssertNil(session.cancelWorktreeStarts(), "終わった開始は待たない")
+  }
+
+  private func assertQuittingSavesTheFailure(
+    of run: StartRun, file: StaticString = #filePath, line: UInt = #line
+  ) throws {
+    let delegate = AppDelegate.failingOnConfirmation()
+    var savedBeforeQuitting: [StartConversationReply]?
+    delegate.replyToShouldTerminate = { _ in savedBeforeQuitting = run.saved }
+    XCTAssertEqual(
+      delegate.handleShouldTerminate(windowController: windowController), .terminateLater,
+      file: file, line: line)
+    pumpMain(until: { savedBeforeQuitting != nil }, "終わらない", file: file, line: line)
+    let failure = StartConversationReply(outcome: .failed, message: "Orbe は終了処理中です。")
+    XCTAssertEqual(savedBeforeQuitting, [failure], file: file, line: line)
+    pumpMain(until: { run.reply != nil }, "結果が返らない", file: file, line: line)
+    XCTAssertEqual(run.reply, failure, file: file, line: line)
+  }
+
+  func testAWorktreeThatIsStillBeingCreatedIsNotUsedOrRemoved() throws {
+    let path = try pathFromGit(addWorktree("half"))
+    try markAsBeingCreated(path)
+    let reply = try startConversation(from: "branch:half")
+    XCTAssertEqual(
+      reply,
+      StartConversationReply(
+        outcome: .failed,
+        message: "worktree（\((path as NSString).abbreviatingWithTildeInPath)）の作成が完了していないため、"
+          + "始められません。Mac で確認してください。"))
+    XCTAssertEqual(worktreeCount, 2)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: path))
+  }
+}

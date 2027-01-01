@@ -21,6 +21,8 @@ struct GitWorktree: Equatable {
 
   var branch: String? { branchState?.name }
 
+  var isBeingCreated: Bool { lockReason == "initializing" }
+
   var checkedOutBranch: String? {
     if case .checkedOut(let name) = branchState { name } else { nil }
   }
