@@ -14,10 +14,7 @@ extension HarnessTabBody {
   // ジョブは、受信箱が空かどうかで成否を決める。
   func syncQueue() {
     guard case .live(let hub) = binding, !hub.isClosing else { return }
-    guard !isHeldByJob else {
-      restoredInputs = nil
-      return
-    }
+    guard !isHeldByJob else { return }
     if restoredInputs == nil {
       guard !isUsedByJobRun() else { return }
       let waiting = Set(hub.rootSession.inbox.map(\.id))

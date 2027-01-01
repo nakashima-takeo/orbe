@@ -48,7 +48,6 @@ final class QueuedInstructionStore {
     queues = next
   }
 
-  @discardableResult
   func remove(_ id: UUID, from conversation: QueuedConversation) throws -> Bool {
     guard let index = queues[conversation]?.firstIndex(where: { $0.id == id }) else { return false }
     var next = queues

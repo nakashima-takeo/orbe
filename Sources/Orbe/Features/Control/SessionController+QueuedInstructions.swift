@@ -24,8 +24,7 @@ extension SessionController {
     body.beginNextTurn(with: next.text)
   }
 
-  // 取り消せたら true。もう送ったか、ほかで取り消していれば false。
-  @discardableResult
+  // 取り消せたら true。予約がもう無ければ false。
   func cancelQueuedInstruction(_ id: UUID, of tab: WorkspaceTab) throws -> Bool {
     guard let conversation = tab.queuedConversation else { return false }
     let wasSaved = try queuedInstructions.remove(id, from: conversation)
