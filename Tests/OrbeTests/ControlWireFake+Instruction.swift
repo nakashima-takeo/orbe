@@ -14,6 +14,14 @@ extension FakeControlTarget {
     }
   }
 
+  func controlCancelInstruction(
+    _ request: CancelInstructionRequest
+  ) throws(ControlError) -> CancelInstructionReply {
+    cancellations.append(request)
+    if let domainFailure { throw domainFailure }
+    return CancelInstructionReply(outcome: cancellations.count == 1 ? .cancelled : .notFound)
+  }
+
   func controlMarkRead(_ request: MarkReadRequest) throws(ControlError) -> MarkReadReply {
     readMarks.append(request)
     if let domainFailure { throw domainFailure }

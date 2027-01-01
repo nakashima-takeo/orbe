@@ -45,13 +45,15 @@ public struct RemoteState: Codable, Equatable, Sendable {
     public let dormant: Bool
     public let heldByJob: Bool
     public let acceptsInstruction: Bool?
+    public let queuedInstructions: [QueuedInstruction]?
 
     public var id: Int { tabId }
 
     public init(
       tabId: Int, workspaceId: UUID, order: Int, title: String, kind: String, agent: String?,
       agentState: String?, stateChangedAt: RemoteTimestamp?, message: String?, dormant: Bool,
-      heldByJob: Bool, acceptsInstruction: Bool?
+      heldByJob: Bool, acceptsInstruction: Bool?,
+      queuedInstructions: [QueuedInstruction]? = nil
     ) {
       self.tabId = tabId
       self.workspaceId = workspaceId
@@ -65,6 +67,17 @@ public struct RemoteState: Codable, Equatable, Sendable {
       self.dormant = dormant
       self.heldByJob = heldByJob
       self.acceptsInstruction = acceptsInstruction
+      self.queuedInstructions = queuedInstructions
+    }
+  }
+
+  public struct QueuedInstruction: Codable, Equatable, Identifiable, Sendable {
+    public let id: UUID
+    public let text: String
+
+    public init(id: UUID, text: String) {
+      self.id = id
+      self.text = text
     }
   }
 }

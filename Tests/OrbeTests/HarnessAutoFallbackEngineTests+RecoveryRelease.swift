@@ -41,6 +41,26 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("新しい入力"))
   }
 
+  func testAQueuedInputFollowsTheTurnThatResumesAfterRecovery() throws {
+    let (hub, world) = try startHub(chain: [Support.fake(.claude)])
+    defer { Support.shutdown(hub) }
+    let interrupted = "!say 途中\n!prompt-error -32003 {}"
+    hub.submitHuman(interrupted)
+    pumpMain(until: { Probe.isWaitingRecovery(hub) }, timeout: Support.timeout, "回復待ちへの移行")
+    let id = UUID()
+
+    XCTAssertTrue(hub.queueHuman("!say 次", id: id))
+    XCTAssertTrue(Probe.isWaitingRecovery(hub))
+    XCTAssertEqual(hub.queuedHumanInputs.map(\.id), [id])
+
+    world.recover(.claude)
+    world.fireLatestTimer()
+    Support.waitForOutcomes(in: hub, atLeast: 2)
+    XCTAssertEqual(
+      Support.deliveredItems(in: hub, sessionId: "s1").map { $0.map(\.shown) },
+      [[interrupted], ["!say 次"]])
+  }
+
   func testFailedManualModelSwitchRestoresRecoveryWait() throws {
     let (hub, world) = try startHub(
       chain: [Support.fake(.claude)],

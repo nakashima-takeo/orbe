@@ -34,6 +34,9 @@ protocol ControlTarget: ControlHarnessTarget, ControlHarnessPluginTarget {
     -> RemoteRequestLog.Started<StartConversationReply>
   @MainActor func controlSendInstruction(_ request: SendInstructionRequest) throws(ControlError)
     -> RemoteRequestLog.Started<SendInstructionReply>
+  @MainActor
+  func controlCancelInstruction(_ request: CancelInstructionRequest) throws(ControlError)
+    -> CancelInstructionReply
   @MainActor func controlMarkRead(_ request: MarkReadRequest) throws(ControlError) -> MarkReadReply
   func controlPromptAgent(tab: WorkspaceTab, terminal: TerminalTabBody, text: String)
     -> ControlError?

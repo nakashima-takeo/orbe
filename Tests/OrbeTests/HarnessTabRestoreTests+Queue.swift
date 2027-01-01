@@ -1,3 +1,4 @@
+import OrbeRemoteWire
 import OrbeTestSupport
 import XCTest
 
@@ -131,6 +132,49 @@ extension HarnessTabRestoreTests {
     XCTAssertEqual(opened.saved, [waiting])
     XCTAssertTrue(FileManager.default.createFile(atPath: gate, contents: nil))
     pumpMain(until: { opened.saved.isEmpty }, "次のターンで送る")
+  }
+
+  func testAnInstructionToABusyConversationJoinsItsQueue() throws {
+    let folder = try makeDir("remote")
+    let conversation = seededConversation(in: folder)
+    let opened = try openSaved(conversation, in: folder)
+    let session = opened.wc.session
+    let tab = try XCTUnwrap(opened.wc.store.tab(forHarnessConversationId: conversation))
+    func send(
+      _ text: String, queue: Bool? = true, as id: UUID = UUID()
+    ) throws -> SendInstructionReply.Outcome {
+      try session.controlSendInstruction(
+        SendInstructionRequest(tabId: tab.id, text: text, requestId: id, queue: queue)
+      ).ifInterrupted.outcome
+    }
+    func listed() -> [RemoteState.QueuedInstruction] {
+      session.controlRemoteState().tabs.first { $0.tabId == tab.id }?.queuedInstructions ?? []
+    }
+    opened.hub.submitHuman("!permission deploy")
+    let inquiry = try Support.waitForPermission(in: opened.hub, title: "deploy")
+    opened.hub.submitHuman("!say Mac から")
+
+    let ids = [UUID(), UUID()]
+    for (id, text) in zip(ids, ["!say 取り消す", "!say 次"]) {
+      XCTAssertEqual(try send(text, as: id), .queued)
+    }
+    XCTAssertEqual(try send("/model"), .sent)
+    XCTAssertEqual(listed().map(\.text), ["!say Mac から", "!say 取り消す", "!say 次"])
+    XCTAssertEqual(listed().dropFirst().map(\.id), ids)
+    XCTAssertEqual(
+      try session.controlCancelInstruction(
+        CancelInstructionRequest(tabId: tab.id, instructionId: ids[0], requestId: UUID())
+      ).outcome, .cancelled)
+    XCTAssertThrowsError(try send("!say 頼んでいない", queue: nil))
+    session.isUsedByJobRun = { $0 == conversation }
+    XCTAssertThrowsError(try send("!say ジョブが使用中"))
+    session.isUsedByJobRun = { _ in false }
+    XCTAssertEqual(listed().map(\.text), ["!say Mac から", "!say 次"])
+
+    try opened.hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
+    Support.waitForOutcomes(in: opened.hub, atLeast: 2)
+    XCTAssertEqual(opened.delivered, [["!permission deploy"], ["!say Mac から", "!say 次"]])
+    XCTAssertEqual(listed(), [])
   }
 
   func testTheQueueOfAConversationHeldByAJobIsNotSaved() throws {

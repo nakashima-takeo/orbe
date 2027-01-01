@@ -29,10 +29,10 @@ final class RemoteConnectionTests: OrbeTestCase {
     XCTAssertEqual(
       reply.verbs,
       [
-        "answer_request", "get_request", "get_tab_text", "list_start_options",
-        "list_start_sources", "list_tabs", "list_workspaces", "mark_read", "read_conversation",
-        "register_push", "send_instruction",
-        "start_conversation", "unregister", "watch_state",
+        "answer_request", "cancel_instruction", "get_request", "get_tab_text",
+        "list_start_options", "list_start_sources", "list_tabs", "list_workspaces", "mark_read",
+        "read_conversation", "register_push", "send_instruction", "start_conversation",
+        "unregister", "watch_state",
       ])
     XCTAssertEqual(reply.now, RemoteTimestamp(RemoteMac.date))
     let tabs = try wire.call("list_tabs")["result"] as? [String: Any]
@@ -157,6 +157,7 @@ final class RemoteConnectionTests: OrbeTestCase {
     for method in [
       "register", "hello", "authenticate", "unregister", "answer_request", "list_start_options",
       "list_start_sources", "start_conversation", "mark_read", "register_push", "send_instruction",
+      "cancel_instruction",
     ] {
       let error = wire.request(id: 1, method: method)?["error"] as? [String: Any]
       XCTAssertEqual(error?["code"] as? Int, -32601, method)
@@ -258,6 +259,10 @@ final class RemoteConnectionTests: OrbeTestCase {
     let requests: () -> [(String, any Encodable)] = {
       [
         ("answer_request", RemoteRequestAnswer(requestId: "r-1", optionId: "a")),
+        (
+          "cancel_instruction",
+          CancelInstructionRequest(tabId: 7, instructionId: UUID(), requestId: UUID())
+        ),
         ("mark_read", MarkReadRequest(tabId: 7, stateChangedAt: RemoteTimestamp(RemoteMac.date))),
         ("send_instruction", SendInstructionRequest(tabId: 7, text: "続けて", requestId: UUID())),
         (
@@ -277,14 +282,14 @@ final class RemoteConnectionTests: OrbeTestCase {
       mac.target.onRemoteStateBuilt = { mac.access.setEnabled(false) }
       let runs = {
         [
-          mac.target.answers.count, mac.target.readMarks.count, mac.target.instructions.count,
-          mac.target.startRequests.count, mac.target.startSourcesRequests.count,
-          mac.target.tabLists.count,
+          mac.target.answers.count, mac.target.cancellations.count, mac.target.readMarks.count,
+          mac.target.instructions.count, mac.target.startRequests.count,
+          mac.target.startSourcesRequests.count, mac.target.tabLists.count,
         ]
       }
       let wire = try mac.signIn(mac.register())
       for (method, params) in requests() { try wire.accepts(method, params) }
-      XCTAssertEqual(runs(), [1, 1, 1, 1, 1, 1], label)
+      XCTAssertEqual(runs(), [1, 1, 1, 1, 1, 1, 1], label)
 
       var lines = Data()
       for (method, params) in [(first, [String: String]())] + requests() {
@@ -296,7 +301,7 @@ final class RemoteConnectionTests: OrbeTestCase {
       wire.sendRaw(lines)
       wire.waitForDisconnect()
       nextTurn()
-      XCTAssertEqual(runs(), [1, 1, 1, 1, 1, 1], label)
+      XCTAssertEqual(runs(), [1, 1, 1, 1, 1, 1, 1], label)
     }
   }
 
