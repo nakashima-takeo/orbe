@@ -19,7 +19,19 @@ final class PushReceiver: NSObject, UIApplicationDelegate {
       for await isInUse in Observations({ macs.isInUse }) where isInUse { await requestToken() }
     }
     Task {
-      for await _ in Observations({ macs.all }) { await removeEnded(from: macs) }
+      for await active in Observations({ macs.isActive }) {
+        reconciliation.setForeground(active)
+        if active {
+          reconciliation.update(macs.all)
+          removeEnded(from: macs)
+        }
+      }
+    }
+    Task {
+      for await all in Observations({ macs.all }) {
+        reconciliation.update(all)
+        removeEnded(from: macs)
+      }
     }
   }
 
@@ -33,24 +45,28 @@ final class PushReceiver: NSObject, UIApplicationDelegate {
     }
   }
 
-  private func removeEnded(from macs: RemoteMacs) async {
-    while true {
-      reconciliation.begin()
-      let delivered = await Self.delivered()
-      let result = reconciliation.finish(delivered, in: macs.all)
-      if !result.remove.isEmpty {
-        UNUserNotificationCenter.current().removeDeliveredNotifications(
-          withIdentifiers: result.remove)
+  private func removeEnded(from macs: RemoteMacs) {
+    guard macs.isActive, let check = reconciliation.begin() else { return }
+    Task {
+      let delivered = await Self.delivered(for: check)
+      reconciliation.setForeground(macs.isActive)
+      let ended = reconciliation.finish(check, delivered: delivered, in: macs.all)
+      if !ended.isEmpty {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ended)
       }
-      if !result.recheck { return }
+      removeEnded(from: macs)
     }
   }
 
-  private nonisolated static func delivered() async -> [String: PushTarget] {
+  private nonisolated static func delivered(for check: PushReconciliation.Check) async
+    -> [String: PushTarget]
+  {
     let notifications = await UNUserNotificationCenter.current().deliveredNotifications()
     return notifications.reduce(into: [:]) { targets, notification in
       let request = notification.request
-      if let push = PushSubject(request.content) {
+      if let push = PushSubject(request.content),
+        check.includes(request.identifier, from: push.macId)
+      {
         targets[request.identifier] = PushTarget(push, with: .keychain)
       }
     }
@@ -82,7 +98,9 @@ extension PushReceiver: UNUserNotificationCenterDelegate {
       await MainActor.run {
         let options =
           target.flatMap { state?.presentationOptions(for: $0) } ?? [.banner, .list, .sound]
-        if !options.isEmpty { reconciliation.willPresent(identifier) }
+        if !options.isEmpty, let macs {
+          reconciliation.willPresent(identifier, target: target, in: macs.all)
+        }
         finish(options)
       }
     }
@@ -104,20 +122,93 @@ extension PushReceiver: UNUserNotificationCenterDelegate {
 }
 
 struct PushReconciliation {
-  private var presented: Set<String>?
+  enum Scope: Equatable, Sendable {
+    case all
+    case macs(Set<Mac.ID>)
+    case identifiers(Set<String>)
+  }
 
-  mutating func begin() { presented = [] }
+  struct Check: Sendable {
+    fileprivate let generation: Int
+    let scope: Scope
 
-  mutating func willPresent(_ identifier: String) { presented?.insert(identifier) }
-
-  mutating func finish(_ delivered: [String: PushTarget], in macs: [Mac]) -> (
-    remove: [String], recheck: Bool
-  ) {
-    let presented = self.presented ?? []
-    self.presented = nil
-    let ended = delivered.compactMap { id, target in
-      !presented.contains(id) && target.isOver(in: macs) ? id : nil
+    func includes(_ identifier: String, from mac: Mac.ID) -> Bool {
+      switch scope {
+      case .all: true
+      case .macs(let ids): ids.contains(mac)
+      case .identifiers(let ids): ids.contains(identifier)
+      }
     }
-    return (ended, !presented.isEmpty)
+  }
+
+  private var isForeground = false
+  private var generation = 0
+  private var previous: [Mac] = []
+  private var pendingMacs: Set<Mac.ID>?
+  private var awaitingUpdate: [String: Mac.ID] = [:]
+  private var presented: Set<String>?
+  private var collided: Set<String> = []
+
+  mutating func setForeground(_ active: Bool) {
+    guard isForeground != active else { return }
+    isForeground = active
+    if !active {
+      generation += 1
+      pendingMacs = nil
+      awaitingUpdate = [:]
+      presented = nil
+      collided = []
+    }
+  }
+
+  mutating func update(_ macs: [Mac]) {
+    for id in Set(previous.map(\.id)).union(macs.map(\.id)) {
+      let before = previous[id]
+      let after = macs[id]
+      guard before?.contents != after?.contents || before?.link != after?.link else { continue }
+      pendingMacs?.insert(id)
+      if after == nil || after?.link == .connected {
+        awaitingUpdate = awaitingUpdate.filter { $0.value != id }
+      }
+    }
+    previous = macs
+  }
+
+  mutating func begin() -> Check? {
+    guard isForeground, presented == nil else { return nil }
+    let scope: Scope
+    if collided.isEmpty {
+      if let pendingMacs, pendingMacs.isEmpty { return nil }
+      scope = pendingMacs.map(Scope.macs) ?? .all
+      pendingMacs = []
+    } else {
+      scope = .identifiers(collided)
+      collided = []
+    }
+    presented = []
+    return Check(generation: generation, scope: scope)
+  }
+
+  mutating func willPresent(_ identifier: String, target: PushTarget?, in macs: [Mac]) {
+    update(macs)
+    presented?.insert(identifier)
+    awaitingUpdate[identifier] = target.flatMap { $0.awaitsUpdate(in: macs) ? $0.mac : nil }
+  }
+
+  mutating func finish(_ check: Check, delivered: [String: PushTarget], in macs: [Mac]) -> [String]
+  {
+    guard isForeground, generation == check.generation, let presented else { return [] }
+    self.presented = nil
+    update(macs)
+    var ended: [String] = []
+    for (id, target) in delivered
+    where check.includes(id, from: target.mac) && target.isOver(in: macs) {
+      if presented.contains(id) {
+        collided.insert(id)
+      } else if awaitingUpdate[id] == nil {
+        ended.append(id)
+      }
+    }
+    return ended
   }
 }

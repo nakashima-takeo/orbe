@@ -6,6 +6,7 @@ import Testing
 
 struct PushTargetTests {
   let macID = UUID()
+  let workspace = UUID()
 
   func target(_ event: PushTarget.Event) -> PushTarget { PushTarget(mac: macID, event: event) }
 
@@ -13,7 +14,6 @@ struct PushTargetTests {
     _ state: Mac.AgentState? = nil, at seconds: TimeInterval = 0,
     requests: [Mac.Request.ID] = [], link: Mac.Link = .connected
   ) -> Mac {
-    let workspace = UUID()
     let tab = Mac.Tab(
       id: 1, workspaceID: workspace, title: "タブ 1",
       activity: state.map {
@@ -101,9 +101,9 @@ struct PushTargetTests {
   }
 
   @Test(
-    "完了通知が一覧に先着したら消去を保留し、一覧の更新後は時刻が同じか不明な場合だけ状態で判定する",
+    "完了通知と一覧の時刻が一致するときは状態で既読を判定し、異なるときは新しい時刻を優先する",
     arguments: [
-      (.working, .ended), (.waiting, .ended), (.idle, .ended), (.done(message: "回答"), .ongoing),
+      (.working, .ended), (.waiting, .ended), (.idle, .read), (.done(message: "回答"), .ongoing),
     ] as [(Mac.AgentState, PushTarget.Status)])
   func matchesCompletionTime(state: Mac.AgentState, atSameTime: PushTarget.Status) {
     let notice = target(.done(1, at: Date(timeIntervalSince1970: 5)))
@@ -112,7 +112,6 @@ struct PushTargetTests {
     let later = mac(state, at: 6)
     #expect(notice.status(in: [later]) == .superseded)
     #expect(notice.isOver(in: [later]))
-    #expect(target(.done(1)).status(in: [later]) == atSameTime)
   }
 
   @Test("完了時刻を復号して一覧と照合し、時刻の欠落時と復号失敗時は状態で判定する")
@@ -137,30 +136,10 @@ struct PushTargetTests {
     for fallback in [missing, try notice(at: time)] {
       #expect(fallback.event == .done(1))
       #expect(fallback.status(in: [answer]) == .ongoing)
-      #expect(fallback.status(in: [mac(.working)]) == .ended)
+      for state in [Mac.AgentState.working, .waiting, .idle] {
+        #expect(fallback.status(in: [mac(state, at: 5)]) == .ended)
+      }
     }
-  }
-
-  @Test("照合中に前面表示した識別子だけを消去から除外し、置き換わった通知を再照合する")
-  func rechecksReplacedNotification() {
-    let first = target(.done(1, at: Date(timeIntervalSince1970: 5)))
-    let next = target(.done(1, at: Date(timeIntervalSince1970: 6)))
-    let current = mac(.done(message: "回答"), at: 6)
-    var check = PushReconciliation()
-    check.begin()
-    let delivered = ["tab-1": first, "tab-2": target(.done(2))]
-    check.willPresent("tab-1")
-    let result = check.finish(delivered, in: [current])
-    #expect(result.remove == ["tab-2"])
-    #expect(result.recheck)
-    check.begin()
-    let updated = check.finish(["tab-1": next], in: [current])
-    #expect(updated.remove.isEmpty)
-    #expect(!updated.recheck)
-    check.begin()
-    let read = check.finish(["tab-1": next], in: [mac(.idle, at: 6)])
-    #expect(read.remove == ["tab-1"])
-    #expect(!read.recheck)
   }
 
   @Test("確かめられない通知は続いているものとし、登録の無い Mac の通知は終わったものとする") func keepsUnknown() {
@@ -172,5 +151,192 @@ struct PushTargetTests {
       #expect(!target(event).isOver(in: [mac()]))
       #expect(target(event).isOver(in: []))
     }
+  }
+}
+
+private extension PushReconciliation {
+  mutating func nextCheck(sourceLocation: SourceLocation = #_sourceLocation) throws -> Check {
+    let check = begin()
+    return try #require(check, sourceLocation: sourceLocation)
+  }
+}
+
+extension PushTargetTests {
+  private func foreground(_ macs: [Mac]) -> PushReconciliation {
+    var checks = PushReconciliation()
+    checks.setForeground(true)
+    checks.update(macs)
+    return checks
+  }
+
+  @Test(
+    "別の Mac の照合中に一覧より先に届いた通知は再取得せず、対象の Mac で終了を確認したときに消去する",
+    arguments: [
+      PushTarget.Event.request("r-1", tab: 1), .waiting(1),
+      .done(1, at: Date(timeIntervalSince1970: 5)),
+    ])
+  func waitsForTargetMac(event: PushTarget.Event) throws {
+    let notice = target(event)
+    var other = Mac(id: UUID(), name: "Mac mini", link: .connecting, contents: .init())
+    let current = mac()
+    var checks = foreground([other, current])
+    let initial = try checks.nextCheck()
+    _ = checks.finish(initial, delivered: [:], in: [other, current])
+
+    other.link = .connected
+    checks.update([other, current])
+    let first = try checks.nextCheck()
+    checks.willPresent("new", target: notice, in: [other, current])
+    let ended = PushTarget(mac: other.id, event: .waiting(1))
+    #expect(checks.finish(first, delivered: ["old": ended], in: [other, current]) == ["old"])
+    #expect(checks.begin() == nil)
+
+    other.contents = current.contents
+    checks.update([other, current])
+    let second = try checks.nextCheck()
+    #expect(second.scope == .macs([other.id]))
+    #expect(checks.finish(second, delivered: ["new": notice], in: [other, current]).isEmpty)
+
+    let ongoing: Mac
+    if case .done = event {
+      ongoing = mac(.done(message: nil), at: 5)
+    } else {
+      ongoing = mac(.waiting, requests: ["r-1"])
+    }
+    checks.update([other, ongoing])
+    let reflected = try checks.nextCheck()
+    #expect(checks.finish(reflected, delivered: ["new": notice], in: [other, ongoing]).isEmpty)
+    checks.update([other, current])
+    let last = try checks.nextCheck()
+    #expect(checks.finish(last, delivered: ["new": notice], in: [other, current]) == ["new"])
+  }
+
+  @Test("照合の開始前に届いた完了通知は、時刻がある場合だけ受信後の一覧更新まで消去を保留する")
+  func defersEarlyCompletion() throws {
+    let before = [mac(.working)]
+    var checks = foreground(before)
+    let initial = try checks.nextCheck()
+    _ = checks.finish(initial, delivered: [:], in: before)
+    let current = [mac()]
+    let timed = target(.done(1, at: Date(timeIntervalSince1970: 5)))
+    let untimed = target(.done(2))
+    checks.willPresent("timed", target: timed, in: current)
+    checks.willPresent("untimed", target: untimed, in: current)
+    checks.update(current)
+    let check = try checks.nextCheck()
+    let delivered = ["timed": timed, "untimed": untimed]
+    #expect(checks.finish(check, delivered: delivered, in: current) == ["untimed"])
+    let updated = [mac(requests: ["r-2"])]
+    checks.update(updated)
+    let last = try checks.nextCheck()
+    #expect(checks.finish(last, delivered: ["timed": timed], in: updated) == ["timed"])
+  }
+
+  @Test("前面受信と消去候補が重なった識別子だけを再照合し、置換後の回答は既読になるまで残す")
+  func rechecksReplacedNotification() throws {
+    let first = target(.done(1, at: Date(timeIntervalSince1970: 5)))
+    let next = target(.done(1, at: Date(timeIntervalSince1970: 6)))
+    let current = [mac(.done(message: "回答"), at: 6)]
+    var checks = foreground(current)
+    let initial = try checks.nextCheck()
+    checks.willPresent("tab-1", target: next, in: current)
+    checks.willPresent("request", target: target(.request("r-1", tab: 1)), in: current)
+    let delivered = ["tab-1": first, "tab-2": target(.done(2))]
+    #expect(checks.finish(initial, delivered: delivered, in: current) == ["tab-2"])
+    let recheck = try checks.nextCheck()
+    #expect(recheck.scope == .identifiers(["tab-1"]))
+    let updated = ["tab-1": next, "tab-3": target(.done(3))]
+    #expect(checks.finish(recheck, delivered: updated, in: current).isEmpty)
+    #expect(checks.begin() == nil)
+    let read = [mac(.idle, at: 6)]
+    checks.update(read)
+    let last = try checks.nextCheck()
+    #expect(checks.finish(last, delivered: ["tab-1": next], in: read) == ["tab-1"])
+  }
+
+  @Test(
+    "同じ識別子の新着が再照合でも一覧に未反映なら、一覧の更新か再接続まで消去を保留する",
+    arguments: [
+      PushTarget.Event.request("r-1", tab: 1), .waiting(1),
+      .done(1, at: Date(timeIntervalSince1970: 5)), .done(2, at: Date(timeIntervalSince1970: 5)),
+    ], [false, true])
+  func defersReplacement(event: PushTarget.Event, reconnects: Bool) throws {
+    let notice = target(event)
+    let current = [mac()]
+    var checks = foreground(current)
+    let first = try checks.nextCheck()
+    checks.willPresent("new", target: notice, in: current)
+    let delivered = ["new": notice]
+    #expect(checks.finish(first, delivered: delivered, in: current).isEmpty)
+    let recheck = try checks.nextCheck()
+    #expect(checks.finish(recheck, delivered: delivered, in: current).isEmpty)
+    #expect(checks.begin() == nil)
+    if reconnects {
+      let offline = [mac(link: .connecting)]
+      checks.update(offline)
+      let disconnected = try checks.nextCheck()
+      #expect(checks.finish(disconnected, delivered: delivered, in: offline).isEmpty)
+    }
+    let updated = reconnects ? current : [mac(requests: ["r-2"])]
+    checks.update(updated)
+    let last = try checks.nextCheck()
+    #expect(checks.finish(last, delivered: delivered, in: updated) == ["new"])
+  }
+
+  @Test("送信待ちで接続中も背面移行前の照合を破棄し、前面復帰時には置換後の通知を照合する", arguments: [false, true])
+  @MainActor func invalidatesBackgroundCheck(finishesAfterReturn: Bool) async throws {
+    let link = FakeLink(.sample(), tabs: [.row("done", at: 6), .row("idle", id: 2)])
+    let macs = try RemoteMacs.connected(to: link)
+    macs.resume()
+    var checks = foreground(macs.all)
+    let first = try checks.nextCheck()
+    let old = PushTarget(mac: link.mac.id, event: .done(1, at: Date(timeIntervalSince1970: 5)))
+    let next = PushTarget(mac: link.mac.id, event: .done(1, at: Date(timeIntervalSince1970: 6)))
+    let waiting = PushTarget(mac: link.mac.id, event: .waiting(2))
+    checks.willPresent("waiting", target: waiting, in: macs.all)
+    link.isSilent = true
+    link.replies = [.success(.init(outcome: .sent))]
+    let tab = TabRef(mac: link.mac.id, id: 2)
+    let sending = Task { try await macs.instruct(tab, "続けてください", attempt: UUID()) }
+    await wait { link.unanswered == 1 }
+    let suspension = Task.immediate { await macs.suspend() }
+    #expect(link.isActive)
+    checks.setForeground(macs.isActive)
+    #expect(checks.begin() == nil)
+    if !finishesAfterReturn {
+      #expect(checks.finish(first, delivered: ["tab": old], in: macs.all).isEmpty)
+    }
+    macs.resume()
+    checks.setForeground(macs.isActive)
+    let resumed = try checks.nextCheck()
+    #expect(resumed.scope == .all)
+    if finishesAfterReturn {
+      #expect(checks.finish(first, delivered: ["tab": old], in: macs.all).isEmpty)
+    }
+    let delivered = ["tab": next, "waiting": waiting]
+    #expect(checks.finish(resumed, delivered: delivered, in: macs.all) == ["waiting"])
+    link.replace([.row("done", at: 6), .row("working", at: 7, id: 2)])
+    link.isSilent = false
+    _ = try await sending.value
+    await suspension.value
+  }
+
+  @Test("前面で最後の Mac の登録を解除すると、その Mac の保留中の通知も消去する")
+  @MainActor func removesLastMac() async throws {
+    let link = FakeLink(.sample())
+    let macs = try RemoteMacs.connected(to: link)
+    macs.resume()
+    var checks = foreground(macs.all)
+    let initial = try checks.nextCheck()
+    _ = checks.finish(initial, delivered: [:], in: macs.all)
+    let notice = PushTarget(mac: link.mac.id, event: .waiting(1))
+    checks.willPresent("waiting", target: notice, in: macs.all)
+    #expect(await macs.unregister(link.mac.id) == .confirmed)
+    #expect(macs.isActive)
+    #expect(!macs.isInUse)
+    checks.setForeground(macs.isActive)
+    checks.update(macs.all)
+    let check = try checks.nextCheck()
+    #expect(checks.finish(check, delivered: ["waiting": notice], in: macs.all) == ["waiting"])
   }
 }

@@ -11,7 +11,7 @@ import OrbeRemoteWire
   var readings = Readings()
   private var answered: Set<RequestRef> = []
   private var sending = 0
-  private var isActive = false
+  private(set) var isActive = false
   private let make: RemoteLinks
   private let pushKeys: PushKeys
   private let retryInterval: Duration

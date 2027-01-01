@@ -33,10 +33,18 @@ extension PushTarget {
   }
 
   enum Status {
-    case ongoing, ended, superseded
+    case ongoing, ended, read, superseded
   }
 
   func isOver(in macs: [Mac]) -> Bool { status(in: macs) != .ongoing }
+
+  func awaitsUpdate(in macs: [Mac]) -> Bool {
+    guard macs[mac] != nil, status(in: macs) == .ended else { return false }
+    switch event {
+    case .request, .waiting, .done(_, .some): return true
+    case .done, .jobWaiting, .other: return false
+    }
+  }
 
   func status(in macs: [Mac]) -> Status {
     guard let mac = macs[mac] else { return .ended }
@@ -50,6 +58,7 @@ extension PushTarget {
       if let at {
         if activity.changedAt < at { return .ongoing }
         if activity.changedAt > at { return .superseded }
+        if activity.state == .idle { return .read }
       }
       if case .done = activity.state { return .ongoing }
       return .ended

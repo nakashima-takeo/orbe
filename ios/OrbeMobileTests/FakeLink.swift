@@ -138,24 +138,22 @@ extension RemoteState.Workspace {
 }
 
 extension RemoteState.Tab {
-  static func connectFailure(at seconds: TimeInterval = 5, heldByJob: Bool = false) -> Self {
-    Self(
-      tabId: 1, workspaceId: RemoteState.Workspace.sample.id, order: 1, title: "タブ 1",
-      kind: "harness", agent: "claude", agentState: "done",
-      stateChangedAt: RemoteTimestamp(Date(timeIntervalSince1970: seconds)), message: "接続に失敗しました",
-      dormant: false, heldByJob: heldByJob, acceptsInstruction: false)
+  static func connectFailure(at seconds: TimeInterval = 5) -> Self {
+    .row(
+      "done", at: seconds, kind: "harness", message: "接続に失敗しました",
+      heldByJob: false, acceptsInstruction: false)
   }
 
   static func row(
     _ state: String?, at seconds: TimeInterval = 0, id: Int = 1, kind: String = "terminal",
     agent: String? = "claude", message: String? = nil, isDormant: Bool = false,
-    acceptsInstruction: Bool? = nil
+    heldByJob: Bool = false, acceptsInstruction: Bool? = nil
   ) -> Self {
     Self(
       tabId: id, workspaceId: RemoteState.Workspace.sample.id, order: id, title: "タブ \(id)",
       kind: kind, agent: agent, agentState: state,
       stateChangedAt: state.map { _ in RemoteTimestamp(Date(timeIntervalSince1970: seconds)) },
-      message: message, dormant: isDormant, heldByJob: false,
+      message: message, dormant: isDormant, heldByJob: heldByJob,
       acceptsInstruction: acceptsInstruction ?? (isDormant || ["done", "idle"].contains(state)))
   }
 }

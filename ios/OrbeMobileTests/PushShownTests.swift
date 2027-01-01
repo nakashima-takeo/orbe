@@ -173,19 +173,46 @@ import UserNotifications
     #expect(state.presentationOptions(for: done) == banner)
     #expect(
       state.presentationOptions(for: PushTarget(mac: tab.mac, event: .done(2, at: at))) == banner)
-    link.replace([.row("idle", at: 6, kind: "harness")])
-    #expect(state.presentationOptions(for: failure) == [])
-    #expect(state.presentationOptions(for: answer) == banner)
-    link.replace([.row(nil, kind: "harness")])
-    #expect(state.presentationOptions(for: failure) == banner)
-    finishOnMac(at: 6)
-    link.status = .connecting
-    #expect(state.presentationOptions(for: failure) == banner)
-    link.status = .connected
     state.open(.detail(.tab(tab)))
     try await read()
     #expect(state.presentationOptions(for: answer) == [.list, .sound])
     #expect(state.presentationOptions(for: failure) == [])
+  }
+
+  @Test("既読の回答と同時刻の完了は通知センターに残さず、表示中の回答や次の回答の既読後は通知しない")
+  func presentsReadCompletion() async throws {
+    let answer = PushTarget(mac: tab.mac, event: .done(tab.id, at: Date(timeIntervalSince1970: 5)))
+    link.state = RemoteState(
+      workspaces: [.sample], tabs: [.row("done", at: 5, kind: "harness")], requests: [])
+    state.open(.detail(.tab(tab)))
+    try await read()
+    link.replace([.row("idle", at: 5, kind: "harness")])
+    #expect(state.presentationOptions(for: answer) == [])
+    state.path = []
+    #expect(state.presentationOptions(for: answer) == [.banner, .sound])
+    link.replace([.row("idle", at: 6, kind: "harness")])
+    #expect(state.presentationOptions(for: answer) == [])
+  }
+
+  @Test("状態の欠落、未接続、時刻の欠落、復号失敗で既読を確認できない完了は通知センターに残す")
+  func keepsUnconfirmedCompletion() throws {
+    let banner: UNNotificationPresentationOptions = [.banner, .list, .sound]
+    let at = Date(timeIntervalSince1970: 5)
+    let answer = PushTarget(mac: tab.mac, event: .done(tab.id, at: at))
+    link.replace([.row(nil, kind: "harness")])
+    #expect(state.presentationOptions(for: answer) == banner)
+    link.replace([.row("idle", at: 5, kind: "harness")])
+    link.status = .connecting
+    #expect(state.presentationOptions(for: answer) == banner)
+    link.status = .connected
+    #expect(state.presentationOptions(for: done) == banner)
+    let details = try SealedPushDetails(
+      PushDetails(macName: "Mac", workspace: "main", stateChangedAt: RemoteTimestamp(at)),
+      from: tab.mac, to: PushKeys.Key().publicKey.compressedRepresentation)
+    let push = PushSubject(macId: tab.mac, kind: .done, tabId: tab.id, details: details)
+    let keys = FakePushKeys()
+    keys[tab.mac] = PushKeys.Key()
+    #expect(state.presentationOptions(for: PushTarget(push, with: keys.keys)) == banner)
   }
 
   @Test("通知を押して会話から離れると、読んだ完了を既読にする") func marksLeftConversation() {

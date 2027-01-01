@@ -208,7 +208,8 @@ extension SendingTests.Harness {
       .row("waiting", at: 6, kind: "harness"),
       .row("idle", at: 6, kind: "harness", acceptsInstruction: false),
       .row("done", at: 5, kind: "harness", acceptsInstruction: true),
-      .row(nil, kind: "harness", acceptsInstruction: true), .connectFailure(heldByJob: true),
+      .row(nil, kind: "harness", acceptsInstruction: true),
+      .row("working", at: 5, kind: "harness", heldByJob: true),
       .row(nil, kind: "harness", isDormant: true, acceptsInstruction: false),
     ], [true, false])
   func clearsHarnessConfirmation(next: RemoteState.Tab, hasTime: Bool) async throws {
