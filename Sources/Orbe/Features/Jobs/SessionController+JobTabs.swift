@@ -65,6 +65,7 @@ extension SessionController {
 
   @MainActor
   private func hasUnsentText(_ tab: WorkspaceTab, _ body: HarnessTabBody) -> Bool {
+    guard queuedInstructions(of: tab).isEmpty else { return true }
     notify(.draftsFlushing([tab]))
     let scope = body.storageScope
     do {

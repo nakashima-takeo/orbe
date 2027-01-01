@@ -1,5 +1,16 @@
 import AppKit
 import OrbeEditorCore
+import os
+
+extension EditorDocumentError: LogPublicError {
+  var logPublicSummary: String {
+    switch self {
+    case .unreadable: "unreadable"
+    case .notUTF8: "notUTF8"
+    case .diskChanged: "diskChanged"
+    }
+  }
+}
 
 extension EditorPaneView {
   var focusIsInside: Bool {
@@ -109,12 +120,20 @@ extension EditorPaneView {
           next(target)
         } catch {
           SystemBeep.ring()
-          NSLog("%@", "[editor] forced save failed: \(error)")
+          Log.editor.error(
+            """
+            forced save failed: \(Log.errorSummary(error), privacy: .public) \
+            (\(String(describing: error), privacy: .private))
+            """)
         }
       }
     } catch {
       SystemBeep.ring()
-      NSLog("%@", "[editor] save failed: \(error)")
+      Log.editor.error(
+        """
+        save failed: \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
     }
   }
 }

@@ -47,8 +47,8 @@ let agentUsage = """
   or requests approval (state waiting; answer with `orb tab key`), 4 when the
   session ends or codex / agy returns to the shell by exiting or suspending
   (state clear), 5 when the turn fails, e.g. an API error or a usage limit
-  (state done with failed:true, reported for codex and agy only; the same tab
-  can be prompted again), 124 on timeout (default 3600000 ms).
+  (state done with failed:true; the same tab can be prompted again), 124 on
+  timeout (default 3600000 ms).
   After exit 4 with codex / agy back in the shell, check the screen with
   `orb tab text`: run fg in that shell if the agent is suspended, or the CLI's
   own resume command if it exited. `orb agent resume` only returns that tab and

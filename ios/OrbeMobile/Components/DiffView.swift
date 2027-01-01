@@ -30,13 +30,13 @@ struct DiffView: View {
   private func rows(_ rows: [Diff.Row]) -> some View {
     ScrollView(.horizontal) {
       VStack(alignment: .leading, spacing: 0) {
-        ForEach(rows.indices, id: \.self) { DiffLine(row: rows[$0]) }
+        ForEach(rows.enumerated(), id: \.offset) { _, row in DiffLine(row: row) }
       }
       .fixedSize()
       .frame(minWidth: width, alignment: .leading)
       .background {
         VStack(spacing: 0) {
-          ForEach(rows.indices, id: \.self) { rows[$0].fill }
+          ForEach(rows.enumerated(), id: \.offset) { _, row in row.fill }
         }
       }
       .padding(.vertical, 6)

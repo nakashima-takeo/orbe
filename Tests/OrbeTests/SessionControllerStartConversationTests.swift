@@ -29,6 +29,7 @@ final class SessionControllerStartConversationTests: OrbeTestCase {
   }
 
   private var folder: String { TestScratch.caseDir.path }
+  private var adapterCommand: String { "'\(HarnessTestSupport.fakeACPPath)' --cli-style claude" }
 
   private func start(
     agents: [String] = [], defaultAgent: String? = nil, hasHarnessCLI: Bool = false,
@@ -41,8 +42,7 @@ final class SessionControllerStartConversationTests: OrbeTestCase {
     global[SettingKeys.defaultAgent] = defaultAgent
     if hasHarnessCLI {
       try Support.stageBundledOrbeMcp()
-      global[SettingKeys.harnessAdapterCommandClaude] =
-        "'\(HarnessTestSupport.fakeACPPath)' --cli-style claude"
+      global[SettingKeys.harnessAdapterCommandClaude] = adapterCommand
     }
     SettingsPersistence.saveGlobal(global)
     try FileManager.default.createDirectory(
@@ -74,9 +74,10 @@ final class SessionControllerStartConversationTests: OrbeTestCase {
   }
 
   private func finish(
-    _ started: RemoteRequestLog.Started<StartConversationReply>
+    _ started: RemoteRequestLog.Started<StartConversationReply>,
+    confirmStart: @escaping @MainActor () -> Void = {}
   ) throws -> StartConversationReply {
-    try Support.awaitMain { await started.finish() }
+    try Support.awaitMain { await started.finish(.observing(confirmStart: confirmStart)) }
   }
 
   private func options(in workspace: UUID? = nil) throws -> [StartOptions.Agent] {
@@ -176,14 +177,54 @@ final class SessionControllerStartConversationTests: OrbeTestCase {
     }
   }
 
+  func testAFirstInputReportedAsFailedIsNotResentUntilItIsSentAgainOnTheMac() throws {
+    try start(hasHarnessCLI: true)
+    func setAdapter(_ command: String) {
+      session.settingsStore.applyGlobal(
+        SettingChange(SettingKeys.harnessAdapterCommandClaude, command))
+    }
+    func recoverAdapter() -> Set<HarnessAgentKind> {
+      setAdapter(adapterCommand)
+      return session.reconcileHarnessTabsAfterChange(
+        .adapterCommandChanged(kind: .claude, scope: .global, workspaceId: ids.main))
+    }
+
+    let started = try session.controlStartConversation(request("harness"))
+    setAdapter("")
+    var hasStarted = false
+    XCTAssertEqual(try finish(started) { hasStarted = true }.outcome, .failed)
+    let tab = try XCTUnwrap(
+      session.current.tabs.first { $0.id == started.ifInterrupted.tabId })
+    let body = try XCTUnwrap(tab.harnessBody)
+    session.select(tab)
+    let kept = try XCTUnwrap(body.stash.items.first)
+    XCTAssertEqual(kept.text, "直して")
+    XCTAssertEqual(body.failedFirstInput, .stash(kept), "Mac で再試行できる")
+
+    XCTAssertEqual(recoverAdapter(), [], "デバイスに失敗と返した指示は送らない")
+    XCTAssertEqual(body.stash.items, [kept])
+
+    setAdapter("")
+    XCTAssertFalse(session.submitFreshFirstInput(.stash(kept), for: tab), "前提: 接続を開始できない")
+    XCTAssertFalse(hasStarted)
+    XCTAssertEqual(recoverAdapter(), [.claude], "Mac で送った指示は送り直す")
+    pumpMain(until: { hasStarted }, "失敗の後に始まったことが伝わらない")
+  }
+
   func testAnAgentThatHasNotStartedOrHasEndedIsReportedWithItsTab() throws {
     try start(agents: ["agy", "claude"])
     let waiting = try session.controlStartConversation(request("agy"))
     let waitingId = try XCTUnwrap(waiting.ifInterrupted.tabId)
-    setReportedState(
-      try XCTUnwrap(session.current.tabs.first { $0.id == waitingId }), "waiting", command: "agy")
+    let waitingTab = try XCTUnwrap(session.current.tabs.first { $0.id == waitingId })
+    setReportedState(waitingTab, "waiting", command: "agy")
+    var hasStarted = false
     XCTAssertEqual(
-      try finish(waiting), StartConversationReply(outcome: .notStarted, tabId: waitingId))
+      try finish(waiting) { hasStarted = true },
+      StartConversationReply(outcome: .notStarted, tabId: waitingId))
+    nextTurn()
+    XCTAssertFalse(hasStarted)
+    setReportedState(waitingTab, "working", command: "agy")
+    pumpMain(until: { hasStarted }, "応答の後に始まったことが伝わらない")
 
     let ended = try session.controlStartConversation(request("claude"))
     let endedId = try XCTUnwrap(ended.ifInterrupted.tabId)
@@ -218,6 +259,6 @@ final class SessionControllerStartConversationTests: OrbeTestCase {
     try assertFails(
       request("claude"), "端末を開けません。Mac で Orbe の端末の状態を確認してください。")
     session.beginTerminationGuard()
-    try assertFails(request("harness"), "Orbe は終了処理中です。")
+    try assertFails(request("harness"), "Orbe を終了したため、始められませんでした。")
   }
 }

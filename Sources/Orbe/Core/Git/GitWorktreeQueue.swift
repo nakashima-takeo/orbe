@@ -18,7 +18,7 @@ enum GitWorktreeQueue {
   }
 
   private enum TurnBody {
-    case write((Lease?, @escaping () -> Void) -> Void)
+    case write(at: String?, (Lease?, @escaping () -> Void) -> Void)
     case read((Bool, @escaping () -> Void) -> Void)
 
     var isRead: Bool {
@@ -26,16 +26,21 @@ enum GitWorktreeQueue {
       return false
     }
 
+    func writes(at path: String) -> Bool {
+      guard case .write(let destination?, _) = self else { return false }
+      return GitWorktreeRoot.sameWorktreePath(destination, path)
+    }
+
     func start(repository: Key, leave: @escaping () -> Void) {
       switch self {
-      case .write(let body): body(Lease(repository: repository), leave)
+      case .write(_, let body): body(Lease(repository: repository), leave)
       case .read(let body): body(true, leave)
       }
     }
 
     func cancel() {
       switch self {
-      case .write(let body): body(nil) {}
+      case .write(_, let body): body(nil) {}
       case .read(let body): body(false) {}
       }
     }
@@ -54,8 +59,14 @@ enum GitWorktreeQueue {
 
   private static var queues: [Key: Queue] = [:]
 
+  static func isBusy(_ key: Key, at path: String) -> Bool {
+    guard let queue = queues[key] else { return false }
+    if case .writing(let turn) = queue.active, turn.body.writes(at: path) { return true }
+    return queue.pending.contains { $0.body.writes(at: path) }
+  }
+
   static func enter(
-    _ key: Key, handle: GitRunner.Handle = .init(),
+    _ key: Key, at path: String? = nil, handle: GitRunner.Handle = .init(),
     holding lease: Lease? = nil,
     body: @escaping (_ lease: Lease?, _ leave: @escaping () -> Void) -> Void
   ) {
@@ -63,7 +74,7 @@ enum GitWorktreeQueue {
       precondition(lease.repository == key)
       return body(handle.isCancelled ? nil : lease) {}
     }
-    enqueue(key, handle: handle, body: .write(body))
+    enqueue(key, handle: handle, body: .write(at: path, body))
   }
 
   static func read(

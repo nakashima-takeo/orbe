@@ -82,6 +82,31 @@ extension HarnessPluginCoordinatorTests {
       FileManager.default.fileExists(atPath: root.appendingPathComponent("gone").path))
   }
 
+  func testCancelledCollectionReportsAnUnsafePathButNotCancellation() async throws {
+    let folder = try HarnessPluginPackageStore.createStaging("unused")
+    func collectWhileCancelled() async -> [any Error] {
+      let task = Task { @MainActor in
+        var failures: [any Error] = []
+        await HarnessPluginCoordinator.removeUnusedFolders(["unused"]) { failures.append($0) }
+        return failures
+      }
+      task.cancel()
+      return await task.value
+    }
+
+    let cancelled = await collectWhileCancelled()
+    XCTAssertTrue(cancelled.isEmpty, "\(cancelled)")
+    XCTAssertTrue(FileManager.default.fileExists(atPath: folder.path))
+
+    let staging = folder.deletingLastPathComponent()
+    try FileManager.default.removeItem(at: staging)
+    try Data().write(to: URL(fileURLWithPath: staging.path, isDirectory: false))
+    let failures = await collectWhileCancelled()
+    guard case .unsafePath? = failures.first as? HarnessManagedDirectory.Failure else {
+      return XCTFail("終了処理中のパス検証失敗の報告が必要です。\(failures)")
+    }
+  }
+
   func testCollectionLeavesTheRegistrationInProgressAlone() throws {
     let env = makeEnv()
     let folder = TestScratch.caseDir.appendingPathComponent("local", isDirectory: true)

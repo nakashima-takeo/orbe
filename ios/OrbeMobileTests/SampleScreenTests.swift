@@ -13,14 +13,24 @@ import Testing
     #expect(screen.makeState().agents.waiting.map(\.title) == titles)
   }
 
-  @Test("すべての画面が、見本のデータで開く", arguments: SampleScreen.allCases) func everyScreenHasContent(
-    screen: SampleScreen
-  ) {
+  @Test(
+    "中身を読み取れない見本を除き、すべての見本の画面で、始めに開く項目と、ホームの一覧の項目に中身がある",
+    arguments: SampleScreen.allCases)
+  func everyScreenHasContent(screen: SampleScreen) throws {
     let state = screen.makeState()
-    for case .detail(let subject) in state.path {
-      #expect(Detail(subject, in: state.macs) != nil)
+    let agents = state.agents
+    var subjects = (agents.waiting + agents.done + agents.working).map(\.subject)
+    for case .detail(let subject) in state.path { subjects.append(subject) }
+    for subject in subjects {
+      let detail = try state.detail(subject)
+      let hasContent =
+        switch detail.body {
+        case .content(.message, _), .content(.loading, _): false
+        case .request, .content, .start: true
+        }
+      #expect(hasContent == (screen != .unreadable), "\(detail.header.title)")
     }
-    let isRoot = [.list, .offline, .spaces].contains(screen)
+    let isRoot = [.list, .offline, .spaces, .connecting, .none, .starts, .ended].contains(screen)
     #expect(state.path.isEmpty == isRoot)
   }
 }

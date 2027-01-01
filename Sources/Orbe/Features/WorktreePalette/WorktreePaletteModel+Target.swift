@@ -9,8 +9,8 @@ extension WorktreePaletteModel {
       } else {
         agents
       }
-    targets = ordered.map(WorktreePaletteTarget.agent) + [.shell]
-    defaultTarget = matchedDefault.map(WorktreePaletteTarget.agent)
+    targets = ordered.map(WorktreeLaunchTarget.agent) + [.shell]
+    defaultTarget = matchedDefault.map(WorktreeLaunchTarget.agent)
     selectedTargetIndex = 0
   }
 
@@ -24,7 +24,7 @@ extension WorktreePaletteModel {
     selectedTargetIndex = index
   }
 
-  var selectedTarget: WorktreePaletteTarget? {
+  var selectedTarget: WorktreeLaunchTarget? {
     targets.indices.contains(selectedTargetIndex) ? targets[selectedTargetIndex] : nil
   }
 

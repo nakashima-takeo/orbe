@@ -4,13 +4,85 @@ import OrbeTerminalCore
 
 // 端末を動かしたまま、このプロセスの中身を、別の版の実行ファイルに入れ替える。
 struct HostSwap {
-  struct Failure: Error {
-    static let readingTimedOut = Failure("reading the handover took too long")
+  enum Failure: Error {
+    case alreadySwapping
+    case requestCancelled
+    case connectionClosed
+    case hostEnding
+    case otherConnections
+    case signatureUnavailable
+    case executableChanged
+    case temporaryDirectoryCreationFailed(code: Int32)
+    case spawn(path: String, code: Int32)
+    case exitedBeforeListening
+    case listenTimedOut
+    case missingGreeting
+    case exitedAfterGreeting
+    case trialExited
+    case terminalStopTimedOut
+    case longSequence
+    case outputTooLong
+    case readingTimedOut
+    case unreadableTerminal(TerminalID)
+    case checkFailed(status: Int32)
+    case handoverFailed(any Error)
 
-    let reason: String
+    var logPublicSummary: String {
+      switch self {
+      case .alreadySwapping: return "alreadySwapping"
+      case .requestCancelled: return "requestCancelled"
+      case .connectionClosed: return "connectionClosed"
+      case .hostEnding: return "hostEnding"
+      case .otherConnections: return "otherConnections"
+      case .signatureUnavailable: return "signatureUnavailable"
+      case .executableChanged: return "executableChanged"
+      case .temporaryDirectoryCreationFailed(let code):
+        return "mkdtemp: \(OrbePaths.posixSummary(code))"
+      case .spawn(_, let code): return "spawn: \(OrbePaths.posixSummary(code))"
+      case .exitedBeforeListening: return "exitedBeforeListening"
+      case .listenTimedOut: return "listenTimedOut"
+      case .missingGreeting: return "missingGreeting"
+      case .exitedAfterGreeting: return "exitedAfterGreeting"
+      case .trialExited: return "trialExited"
+      case .terminalStopTimedOut: return "terminalStopTimedOut"
+      case .longSequence: return "longSequence"
+      case .outputTooLong: return "outputTooLong"
+      case .readingTimedOut: return "readingTimedOut"
+      case .unreadableTerminal: return "unreadableTerminal"
+      case .checkFailed(let status): return "checkFailed (status \(status))"
+      case .handoverFailed(let error):
+        if error is HostedTerminal.ScreenUnavailable { return "screenUnavailable" }
+        let posix = error as? POSIXError ?? (error as? CocoaError)?.underlying as? POSIXError
+        guard let posix else { return "handoverFailed" }
+        return "handoverFailed: \(OrbePaths.posixSummary(posix.code.rawValue))"
+      }
+    }
 
-    init(_ reason: String) {
-      self.reason = reason
+    var reason: String {
+      switch self {
+      case .alreadySwapping: "already swapping"
+      case .requestCancelled: "the swap is no longer requested"
+      case .connectionClosed: "the requesting connection is closed"
+      case .hostEnding: "the terminal host is ending"
+      case .otherConnections: "other connections remain"
+      case .signatureUnavailable: "cannot read the signature of the executable"
+      case .executableChanged: "the executable changed during the trial"
+      case .temporaryDirectoryCreationFailed(let code):
+        "mkdtemp: \(String(cString: strerror(code)))"
+      case .spawn(let path, let code): "spawn \(path): \(String(cString: strerror(code)))"
+      case .exitedBeforeListening: "the new version exited before listening"
+      case .listenTimedOut: "the new version did not listen"
+      case .missingGreeting: "the new version did not greet"
+      case .exitedAfterGreeting: "the new version exited after greeting"
+      case .trialExited: "the new version exited"
+      case .terminalStopTimedOut: "a terminal does not stop"
+      case .longSequence: "a terminal stays in a long sequence"
+      case .outputTooLong: "the output is too long"
+      case .readingTimedOut: "reading the handover took too long"
+      case .unreadableTerminal(let id): "terminal \(id.rawValue) is unreadable without its screen"
+      case .checkFailed(let status): "the new version cannot read the handover (status \(status))"
+      case .handoverFailed(let error): "\(error)"
+      }
     }
   }
 
@@ -41,7 +113,7 @@ struct HostSwap {
         try replaceThisProcess($0, after: trial)
       }
     } catch {
-      return error as? Failure ?? Failure("\(error)")
+      return error as? Failure ?? .handoverFailed(error)
     }
   }
 
@@ -90,7 +162,7 @@ struct HostSwap {
   private static func stop(
     _ terminals: [TerminalID: HostedTerminal], until deadline: DispatchTime
   ) throws -> [(id: TerminalID, terminal: HostedTerminal.Suspended)] {
-    var failure = Failure("a terminal does not stop")
+    var failure = Failure.terminalStopTimedOut
     while true {
       let stopped = terminals.map(\.self).concurrentMap { id, terminal in
         (id: id, terminal: terminal.suspend(until: deadline))
@@ -101,7 +173,7 @@ struct HostSwap {
       stopped.forEach { $0.terminal?.resume() }
       // 期限の間際のやり直しでは、止められる端末も止め終えないので、やり直した理由のほうを残す。
       if stopped.allSatisfy({ $0.terminal != nil }) {
-        failure = Failure("a terminal stays in a long sequence")
+        failure = .longSequence
       }
       guard .now() < deadline else { throw failure }
       usleep(retryInterval)
@@ -113,7 +185,7 @@ struct HostSwap {
     switch stopped.handover?.screen {
     case .copied(.snapshot, _): encoding = .vt
     case .copied(.vt, _): encoding = nil
-    case .unreadable, nil: throw Failure("terminal \(id.rawValue) is unreadable without its screen")
+    case .unreadable, nil: throw Failure.unreadableTerminal(id)
     }
     stopped.handover = try stopped.terminal.handover(id, as: encoding)
   }
@@ -149,7 +221,7 @@ struct HostSwap {
     if status == 0, ended == ids { return [] }
     let unreadable = begun.subtracting(ended)
     guard !unreadable.isEmpty else {
-      throw Failure("the new version cannot read the handover (status \(status))")
+      throw Failure.checkFailed(status: status)
     }
     return unreadable
   }

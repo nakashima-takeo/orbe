@@ -59,7 +59,7 @@ extension RemoteAccess {
   func authenticate(
     _ request: AuthenticateRequest, answering challenge: SessionChallenge
   ) throws(ControlError) -> AuthenticateReply {
-    guard devices.contains(where: { $0.deviceKey == challenge.deviceKey }),
+    guard accepts(challenge.deviceKey),
       challenge.isValid(request.signature, by: .device)
     else { throw ControlError(.notRegistered) }
     recordConnection(of: challenge.deviceKey)
@@ -68,10 +68,6 @@ extension RemoteAccess {
       orbeVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
         as? String ?? "dev",
       verbs: ControlServer.deviceVerbNames, now: RemoteTimestamp(date()))
-  }
-
-  func unregister(_ deviceKey: Data, reply: () -> Void) throws(ControlError) {
-    do { try remove(deviceKey, beforeDisconnecting: reply) } catch { throw Self.notSaved(error) }
   }
 
   static func invalid(_ key: String) -> ControlError {

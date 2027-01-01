@@ -82,7 +82,7 @@ extension GitMarkedWorktreeTests {
     let head = fixture.git(["rev-parse", "HEAD"]).stdoutText
       .trimmingCharacters(in: .whitespacesAndNewlines)
 
-    // createBranch 失敗: 既存の欠損 worktree 管理フォルダを削除しない
+    // 作成先の照合の失敗: 既存の欠損 worktree 管理フォルダを削除しない
     let lostForBranch = fixture.addWorktree("lost-branch", branch: "taken")
     try FileManager.default.removeItem(atPath: lostForBranch)
     let branchPlan = JobWorktrees.Plan(
@@ -91,12 +91,12 @@ extension GitMarkedWorktreeTests {
         state: .creating, repository: repo.mainWorktree, path: lostForBranch, branch: "taken",
         folder: "", commit: head, fetchFailure: nil))
     let branchFailure = try runJobWorktreesCreateExpectingFailure(branchPlan)
-    XCTAssertTrue(branchFailure.reason.contains("a branch named 'taken' already exists"))
+    XCTAssertEqual(branchFailure.reason, occupiedReason(lostForBranch, by: "taken"))
     XCTAssertTrue(
       fixture.git(["worktree", "list", "--porcelain"]).stdoutText.contains(lostForBranch),
-      "createBranch 失敗で既存の欠損 worktree 管理フォルダを誤削除しない")
+      "作成先の照合の失敗で既存の欠損 worktree 管理フォルダを誤削除しない")
 
-    // createFolder 失敗（欠損登録パスに通常ファイル競合）: 既存の欠損登録とファイルを残し新規ブランチのみ掃除する
+    // 作成先の照合の失敗（欠損登録パスに通常ファイル競合）: 既存の欠損登録とファイルを残し、ブランチを作らない
     let lostForFolder = fixture.addWorktree("lost-folder", branch: "other-lost")
     try FileManager.default.removeItem(atPath: lostForFolder)
     try "keep\n".write(toFile: lostForFolder, atomically: true, encoding: .utf8)
@@ -108,18 +108,18 @@ extension GitMarkedWorktreeTests {
         state: .creating, repository: repo.mainWorktree, path: lostForFolder, branch: folderBranch,
         folder: "", commit: head, fetchFailure: nil))
     let folderFailure = try runJobWorktreesCreateExpectingFailure(folderPlan)
-    XCTAssertTrue(folderFailure.reason.contains("File exists"), folderFailure.reason)
+    XCTAssertEqual(folderFailure.reason, occupiedReason(lostForFolder, by: "other-lost"))
     XCTAssertEqual(
       folderFailure.left,
       ["\(lostForFolder) is left: it is not known to have been made by this run"])
     XCTAssertTrue(
       fixture.git(["worktree", "list", "--porcelain"]).stdoutText.contains(lostForFolder),
-      "createFolder 失敗で既存の欠損 worktree 管理フォルダを誤削除しない")
+      "作成先の照合の失敗で既存の欠損 worktree 管理フォルダを誤削除しない")
     XCTAssertEqual(try String(contentsOfFile: lostForFolder, encoding: .utf8), "keep\n")
     XCTAssertFalse(
       fixture.git(["rev-parse", "--verify", "--quiet", "refs/heads/\(folderBranch)"]).isSuccess)
 
-    // createFolder 失敗（同一マークの既存 worktree）: 既存 worktree を削除しない
+    // 作成先の照合の失敗（同一マークの既存 worktree）: 既存 worktree を削除しない
     let sameRunId = UUID()
     let existingPath = fixture.root + "-same-job-mark"
     XCTAssertNil(
@@ -137,10 +137,15 @@ extension GitMarkedWorktreeTests {
         state: .creating, repository: repo.mainWorktree, path: existingPath, branch: secondBranch,
         folder: "", commit: head, fetchFailure: nil))
     let sameMarkFailure = try runJobWorktreesCreateExpectingFailure(sameMarkPlan)
-    XCTAssertTrue(sameMarkFailure.reason.contains("File exists"), sameMarkFailure.reason)
+    XCTAssertEqual(sameMarkFailure.reason, occupiedReason(existingPath, by: "first-job"))
     XCTAssertEqual(GitWorktreeCondition(ofWorktreeAt: existingPath), .intact)
     XCTAssertFalse(
       fixture.git(["rev-parse", "--verify", "--quiet", "refs/heads/\(secondBranch)"]).isSuccess)
+  }
+
+  private func occupiedReason(_ path: String, by branch: String) -> String {
+    "could not create the worktree: destination \(path) is already used by an existing worktree "
+      + "(\(branch))"
   }
 
   @MainActor

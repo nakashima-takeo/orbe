@@ -276,12 +276,12 @@ final class HarnessSession {
   }
 
   func enqueue(
-    delivery: HarnessDelivery, answers: HarnessWait?, startsTurn: Bool,
+    id: UUID = UUID(), delivery: HarnessDelivery, answers: HarnessWait?, startsTurn: Bool,
     retryLimit: HarnessAgyManualRetry.Limit? = nil
   ) {
     if let answers { removeWait(answers) }
     inbox.append(
-      HarnessInboxItem(delivery: delivery, startsTurn: startsTurn, retryLimit: retryLimit))
+      HarnessInboxItem(id: id, delivery: delivery, startsTurn: startsTurn, retryLimit: retryLimit))
     if isRoot, startsTurn {
       host?.onRootStartingInboxEnqueued()
     }

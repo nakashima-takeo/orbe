@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import os
 
 extension HarnessAdapterPersistence {
   static func removeStagingJob(_ job: StagingJob, in root: RootLocation) {
@@ -48,7 +49,12 @@ extension HarnessAdapterPersistence {
       } catch HarnessAdapterError.cancelled {
         return
       } catch {
-        NSLog("%@", "[harness] failed to remove orphan staging \(name): \(error)")
+        Log.harness.warning(
+          """
+          failed to remove orphan staging for \(kind.rawValue, privacy: .public) \
+          (\(name, privacy: .private)): \(Log.errorSummary(error), privacy: .public) \
+          (\(String(describing: error), privacy: .private))
+          """)
       }
     }
   }
@@ -94,8 +100,12 @@ extension HarnessAdapterPersistence {
           trashes.append(trash)
         }
       } else if unlinkat(kindFD, name, 0) != 0, errno != ENOENT {
-        let msg = String(cString: strerror(errno))
-        NSLog("%@", "[harness] failed to remove leftover file for \(kind.rawValue): \(msg)")
+        let code = errno
+        Log.harness.warning(
+          """
+          failed to remove leftover file for \(kind.rawValue, privacy: .public): \
+          \(Log.posixSummary(code), privacy: .public)
+          """)
       }
     }
     return trashes
@@ -130,8 +140,12 @@ extension HarnessAdapterPersistence {
   ) -> String? {
     let trashName = "trash-\(kind.rawValue)-\(UUID().uuidString)"
     guard renameat(parentFD, name, stagingFD, trashName) == 0 else {
-      let msg = String(cString: strerror(errno))
-      NSLog("%@", "[harness] failed to evict \(label) for \(kind.rawValue): \(msg)")
+      let code = errno
+      Log.harness.warning(
+        """
+        failed to evict \(label, privacy: .public) for \(kind.rawValue, privacy: .public): \
+        \(Log.posixSummary(code), privacy: .public)
+        """)
       return nil
     }
     return trashName
@@ -168,7 +182,11 @@ extension HarnessAdapterPersistence {
       } catch HarnessAdapterError.cancelled {
         return
       } catch {
-        NSLog("%@", "[harness] failed to \(context): \(error)")
+        Log.harness.warning(
+          """
+          failed to \(context, privacy: .public): \(Log.errorSummary(error), privacy: .public) \
+          (\(String(describing: error), privacy: .private))
+          """)
       }
     }
   }
@@ -179,15 +197,23 @@ extension HarnessAdapterPersistence {
     kind: HarnessAgentKind
   ) {
     for file in files where unlinkat(kindFD, file, 0) != 0 && errno != ENOENT {
-      let msg = String(cString: strerror(errno))
-      NSLog("%@", "[harness] failed to unlink temp pointer for \(kind.rawValue): \(msg)")
+      let code = errno
+      Log.harness.warning(
+        """
+        failed to unlink temp pointer for \(kind.rawValue, privacy: .public): \
+        \(Log.posixSummary(code), privacy: .public)
+        """)
     }
   }
 
   static func unlinkDSStoreBestEffort(in kindFD: Int32, kind: HarnessAgentKind) {
     if unlinkat(kindFD, dsStoreFileName, 0) != 0, errno != ENOENT {
-      let msg = String(cString: strerror(errno))
-      NSLog("%@", "[harness] failed to unlink .DS_Store for \(kind.rawValue): \(msg)")
+      let code = errno
+      Log.harness.warning(
+        """
+        failed to unlink .DS_Store for \(kind.rawValue, privacy: .public): \
+        \(Log.posixSummary(code), privacy: .public)
+        """)
     }
   }
 
@@ -195,7 +221,11 @@ extension HarnessAdapterPersistence {
     do {
       try removeTreeRelative(parentFD: parentFD, name: name, checkCancellation: false)
     } catch {
-      NSLog("%@", "[harness] failed to \(context): \(error)")
+      Log.harness.warning(
+        """
+        failed to \(context, privacy: .public): \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
     }
   }
 }

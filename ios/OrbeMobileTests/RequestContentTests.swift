@@ -84,13 +84,13 @@ struct RequestContentTests {
     let permission = RequestContent.permission(
       Permission(title: "", materials: [], choices: choices))
     #expect(choices.map(permission.style) == [.secondary, .primary, .destructive, .plain])
-    let plan = RequestContent.plan(markdown: "", choices: SampleTexts.planChoices)
+    let plan = RequestContent.plan(SampleTexts.reconnectPlan)
     #expect(SampleTexts.planChoices.map(plan.style) == [.primary, .secondary, .secondary])
   }
 
   @Test("自由入力は、空のままでは進めず、ほかの問いへ移っても残る") func freeTextIsRequiredAndKept() {
     var draft = QuestionDraft(SampleTexts.cleanupQuestions)
-    draft.pick = .freeText
+    draft.pick(.freeText)
     draft.freeText = "  "
     #expect(!draft.canAdvance)
     draft.move(to: 1)
@@ -113,7 +113,7 @@ struct RequestContentTests {
       options: [Question.Option(id: "0", label: "実行する", description: "")], allowsFreeText: false)
     var draft = QuestionDraft(SampleTexts.cleanupQuestions + [retry])
     draft.move(to: 2)
-    #expect(draft.pick == .option("0"))
+    #expect(draft.isPicked(.option("0")))
     #expect(draft.isAnswered(at: 0))
     #expect(!draft.isAnswered(at: 1))
     #expect(draft.answers == nil)
@@ -123,5 +123,20 @@ struct RequestContentTests {
     draft.move(to: 2)
     #expect(draft.next == nil)
     #expect(draft.answers?.map(\.question) == ["0", "1", "2"])
+  }
+
+  @Test("複数選択の質問は、最初の選択肢を選ばずに始まり、付け外しでき、選択肢の順に回答する") func multipleChoice() {
+    var draft = QuestionDraft(SampleTexts.checkQuestions)
+    #expect(!draft.canAdvance)
+    for pick in ["2", "0", "1", "1"] { draft.pick(.option(pick)) }
+    draft.pick(.freeText)
+    #expect(draft.answers == nil)
+    draft.freeText = "表記ゆれ"
+    #expect(draft.answers == [QuestionAnswer(question: "0", options: ["0", "2"], text: "表記ゆれ")])
+    draft.pick(.freeText)
+    #expect(draft.answers == [QuestionAnswer(question: "0", options: ["0", "2"])])
+    draft.pick(.option("0"))
+    draft.pick(.option("2"))
+    #expect(!draft.canAdvance)
   }
 }

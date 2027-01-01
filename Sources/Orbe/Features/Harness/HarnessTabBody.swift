@@ -31,6 +31,7 @@ final class HarnessTabBody {
     didSet { if pendingFirstInput != oldValue { markBodyChanged() } }
   }
   var failedFirstInput: HarnessHumanInput?
+  var autoResendsFirstInput = true
   var projectedStatus: TabAgentStatus?
   var pendingFocusInquirySessionId: String?
 
@@ -64,6 +65,12 @@ final class HarnessTabBody {
     false
   }
   var rewind: HarnessTabRewind?
+  var savedQueue: () -> [QueuedInstruction] = { [] }
+  var saveQueue: ([QueuedInstruction]) -> Void = { _ in }
+  // 保存先から、まだ読んでいなければ nil。
+  var restoredInputs: [QueuedInstruction]? {
+    didSet { if restoredInputs != oldValue { markBodyChanged() } }
+  }
 
   var isDormant: Bool {
     if case .dormant = binding { return true }
@@ -162,6 +169,8 @@ final class HarnessTabBody {
         self?.handleHubEvent(event)
       }
     }
+    restoredInputs = nil
+    syncQueue()
   }
 
   @MainActor
@@ -203,6 +212,7 @@ final class HarnessTabBody {
   private func handleHubEvent(_ event: HarnessHubEvent) {
     switch event {
     case .sessionsChanged, .inquiriesChanged, .unreadCompletionChanged:
+      syncQueue()
       syncRootKind()
       recomputeProjection(preserveTimestampOnDoneToIdle: isConsumingDone)
       onChange?(.hubEvent(event))

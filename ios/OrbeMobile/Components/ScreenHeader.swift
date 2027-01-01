@@ -8,7 +8,7 @@ struct ScreenHeader<Title: View>: View {
   var body: some View {
     HStack(spacing: 4) {
       Button {
-        state.path.removeLast()
+        _ = state.path.popLast()
       } label: {
         Icon(.back, size: 20, color: Palette.textSecondary).frame(width: 44, height: 44)
       }
@@ -51,7 +51,7 @@ struct WorkspaceTitle: View {
       HStack(alignment: .firstTextBaseline, spacing: 10) {
         HStack(spacing: 9) {
           if let state = header.state { StatusGlyph(kind: state.glyph, size: 16) }
-          Text(header.workspace)
+          Text(header.workspace.isEmpty ? " " : header.workspace)
             .textStyle(16, line: 22, weight: .semibold, isMono: true)
             .accessibilityAddTraits(.isHeader)
         }

@@ -50,16 +50,20 @@ extension OpenRequest.Choice {
 
   fileprivate func accepts(text: String?) -> Bool {
     guard requiresText else { return text == nil }
-    guard let text, text.utf8.count <= ControlParams.maxPromptBytes else { return false }
-    return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    return text?.isAcceptable == true
+  }
+}
+
+extension String {
+  fileprivate var isAcceptable: Bool {
+    utf8.count <= ControlParams.maxPromptBytes
+      && !trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
 }
 
 extension HarnessUserQuestion {
   fileprivate func answerText(_ answer: RemoteRequestAnswer.Answer) -> String? {
-    if let text = answer.text, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-      return nil
-    }
+    guard answer.text?.isAcceptable != false else { return nil }
     let ids = options.indices.map(String.init)
     let chosen = answer.optionIds.compactMap(ids.firstIndex(of:))
     guard chosen.count == answer.optionIds.count, Set(chosen).count == chosen.count else {

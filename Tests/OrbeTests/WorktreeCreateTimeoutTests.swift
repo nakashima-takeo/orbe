@@ -39,4 +39,28 @@ final class WorktreeCreateTimeoutTests: OrbeTestCase {
       message, localization.string(.gitTimedOut),
       "git は何も言い残さないので、モデル層が専用文言を当てる")
   }
+
+  func testADeviceUsesTheWorktreeWhoseHookWasStopped() throws {
+    let fixture = try GitHangFixture()
+    try fixture.installHook("post-checkout", body: fixture.waitingBody)
+    let clock = ManualClock()
+    let facts = WorktreeRepoFacts(
+      cwd: fixture.root, localization: LocalizationStore(language: .ja),
+      worktreeTemplate: "{parent}/wt-{slug}", runner: GitRunner(clock: clock.waits),
+      purpose: .startForDevice(WorktreeDeviceCreation(requestId: UUID()) { _ in false }))
+    facts.load()
+    pumpMain(until: { facts.hasLandedGit }, timeout: 20, "前提: リポジトリを読み込み終えている")
+
+    var resolution: WorktreeRepoFacts.DirectoryResolution?
+    facts.prepareLatestDirectory(for: .newBranch(name: "made", base: .defaultBranch)) {
+      resolution = $0
+    }
+    XCTAssertTrue(fixture.pumpUntilHung(), "前提: worktree ができた後に、フックで止まっている")
+    fixture.expireIdleLimit(on: clock, until: { resolution != nil })
+
+    guard case .ready(let path) = try XCTUnwrap(resolution) else {
+      return XCTFail("できた worktree を使わない: \(String(describing: resolution))")
+    }
+    XCTAssertEqual(GitWorktreeCondition(ofWorktreeAt: path), .intact)
+  }
 }

@@ -1,5 +1,6 @@
 import AppKit
 import OrbeEditorCore
+import os
 
 @MainActor
 enum UnsavedGate {
@@ -27,7 +28,11 @@ enum UnsavedGate {
           try document.save()
         } catch {
           SystemBeep.ring()
-          NSLog("%@", "[editor] save before discard failed: \(error)")
+          Log.editor.error(
+            """
+            save before discard failed: \(Log.errorSummary(error), privacy: .public) \
+            (\(String(describing: error), privacy: .private))
+            """)
           return false
         }
       }

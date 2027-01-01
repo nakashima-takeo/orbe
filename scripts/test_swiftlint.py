@@ -76,9 +76,39 @@ class SwiftLintTests(unittest.TestCase):
             "/* ForEach(0...last) */",
             'let example = "ForEach(0..<count)"',
         ])
+        for path in ("Sources/List.swift", "ios/List.swift"):
+            with self.subTest(path=path):
+                self.assertEqual(self.violations("foreach_index_iteration", lines, path), expected)
+
+    def test_no_nslog(self):
+        rejected = [
+            'NSLog("message")',
+            'NSLogv(format, arguments)',
+            '(NSLog)("message")',
+            '(NSLogv)(format, arguments)',
+            'let write = Foundation.NSLogv',
+            'let log = NSLog',
+            'NSLog\n    ("message")',
+        ]
+        lines = rejected + [
+            '// NSLog("message")',
+            '/* NSLogv(format, arguments) */',
+            'let text = "NSLog(message)"',
+            'let name = "Foundation.NSLogv"',
+            'MyNSLog("message")',
+            'let level = NSLogLevel.info',
+        ]
+        for path in ("Sources/App.swift", "Packages/Library/Sources/Library.swift"):
+            with self.subTest(path=path):
+                self.assertEqual(
+                    self.violations("no_nslog", lines, path),
+                    [(line, "Error") for line in range(1, len(rejected) + 1)],
+                )
+
+    def violations(self, rule, lines, path):
         with tempfile.TemporaryDirectory() as directory:
-            source = Path(directory) / "Sources" / "List.swift"
-            source.parent.mkdir()
+            source = Path(directory) / path
+            source.parent.mkdir(parents=True)
             source.write_text("\n".join(lines) + "\n", encoding="utf-8")
             result = subprocess.run(
                 ["mise", "exec", "--", "swiftlint", "lint", "--quiet", "--no-cache",
@@ -86,8 +116,7 @@ class SwiftLintTests(unittest.TestCase):
                 cwd=ROOT, capture_output=True, text=True, timeout=30,
             )
         self.assertIn(result.returncode, (0, 2), result.stderr)
-        actual = [
+        return sorted(
             (v["line"], v["severity"]) for v in json.loads(result.stdout)
-            if v["rule_id"] == "foreach_index_iteration"
-        ]
-        self.assertEqual(sorted(actual), expected)
+            if v["rule_id"] == rule
+        )

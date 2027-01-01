@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 extension HarnessConversationDatabase {
   func upsertCLICommands(
@@ -37,7 +38,7 @@ extension HarnessConversationDatabase {
     ) { $0.text(at: 0) }
     guard let row = rows.first else { return nil }
     guard let json = row, let raw = HarnessJSONValue.parse(line: Data(json.utf8))?.arrayValue else {
-      NSLog("[harness] ignoring corrupt cli_commands row")
+      Log.harness.warning("ignoring corrupt cli_commands row")
       return nil
     }
     return HarnessACPDecode.availableCommands(raw)

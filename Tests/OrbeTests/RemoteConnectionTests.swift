@@ -29,7 +29,8 @@ final class RemoteConnectionTests: OrbeTestCase {
     XCTAssertEqual(
       reply.verbs,
       [
-        "answer_request", "get_request", "get_tab_text", "list_start_options", "list_tabs",
+        "answer_request", "cancel_instruction", "cancel_start", "dismiss_start", "get_request",
+        "get_start", "get_tab_text", "list_start_options", "list_start_sources", "list_tabs",
         "list_workspaces", "mark_read", "read_conversation", "register_push", "send_instruction",
         "start_conversation", "unregister", "watch_state",
       ])
@@ -155,7 +156,8 @@ final class RemoteConnectionTests: OrbeTestCase {
     addTeardownBlock { wire.teardown() }
     for method in [
       "register", "hello", "authenticate", "unregister", "answer_request", "list_start_options",
-      "start_conversation", "mark_read", "register_push", "send_instruction",
+      "list_start_sources", "start_conversation", "mark_read", "register_push", "send_instruction",
+      "cancel_instruction", "get_start", "cancel_start", "dismiss_start",
     ] {
       let error = wire.request(id: 1, method: method)?["error"] as? [String: Any]
       XCTAssertEqual(error?["code"] as? Int, -32601, method)
@@ -214,12 +216,95 @@ final class RemoteConnectionTests: OrbeTestCase {
     let phone = try mac.register()
     let tablet = try mac.register(RemoteDevice(name: "iPad"))
     let (phoneWire, tabletWire) = (try mac.signIn(phone), try mac.signIn(tablet))
-    try mac.access.remove(phone.publicKey)
+    mac.access.remove(phone.publicKey)
     phoneWire.waitForDisconnect()
     try tabletWire.accepts("list_tabs")
     try mac.dial().refuses(
       "hello", HelloRequest(deviceKey: phone.publicKey, deviceNonce: .remoteNonce()),
       with: -32011)
+  }
+
+  func testRemovingADeviceCutsItsConnectionsEvenWhenItCannotBeSaved() throws {
+    let mac = makeMac()
+    _ = try mac.register(RemoteDevice(name: "iPad"))
+    let removals: [(String, (RemoteDevice, WireClient) throws -> Void)] = [
+      ("Mac で解除", { device, _ in mac.access.remove(device.publicKey) }),
+      ("デバイスが解除", { _, wire in try wire.refuses("unregister", with: -32000) }),
+    ]
+    for (label, remove) in removals {
+      let phone = try mac.register()
+      let wire = try mac.signIn(phone)
+      XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o500), 0)
+      try remove(phone, wire)
+      XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o700), 0)
+      wire.waitForDisconnect()
+      XCTAssertEqual(mac.access.devices.map(\.name), ["iPad"], label)
+      try mac.dial().refuses(
+        "hello", HelloRequest(deviceKey: phone.publicKey, deviceNonce: .remoteNonce()),
+        with: -32011, label)
+    }
+  }
+
+  func testTurningAcceptanceOffCutsConnectionsEvenWhenItCannotBeSaved() throws {
+    let mac = makeMac()
+    let wire = try mac.signIn(mac.register())
+    XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o500), 0)
+    mac.access.setEnabled(false)
+    XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o700), 0)
+    XCTAssertNotNil(mac.access.saveError, "前提: 保存できていない")
+    wire.waitForDisconnect()
+  }
+
+  func testRequestsThatArriveWithTheRemovalOrTheSwitchOffAreNotRun() throws {
+    let requests: () -> [(String, any Encodable)] = {
+      [
+        ("answer_request", RemoteRequestAnswer(requestId: "r-1", optionId: "a")),
+        (
+          "cancel_instruction",
+          CancelInstructionRequest(tabId: 7, instructionId: UUID(), requestId: UUID())
+        ),
+        ("mark_read", MarkReadRequest(tabId: 7, stateChangedAt: RemoteTimestamp(RemoteMac.date))),
+        ("send_instruction", SendInstructionRequest(tabId: 7, text: "続けて", requestId: UUID())),
+        (
+          "start_conversation",
+          StartConversationRequest(
+            workspaceId: FakeControlTarget.workspaceId, agent: "claude", prompt: "直して",
+            requestId: UUID())
+        ),
+        ("list_start_sources", StartSourcesRequest(workspaceId: FakeControlTarget.workspaceId)),
+        ("cancel_start", CancelStartRequest(startId: UUID(), requestId: UUID())),
+        ("list_tabs", [String: String]()),
+      ]
+    }
+    for (label, first) in [
+      ("登録を解除", "unregister"), ("watch_state の処理中にオフ", "watch_state"),
+    ] {
+      let mac = makeMac()
+      mac.target.onRemoteStateBuilt = { mac.access.setEnabled(false) }
+      let runs = {
+        [
+          mac.target.answers.count, mac.target.cancellations.count, mac.target.readMarks.count,
+          mac.target.instructions.count, mac.target.startRequests.count,
+          mac.target.startSourcesRequests.count, mac.target.cancelledStarts.count,
+          mac.target.tabLists.count,
+        ]
+      }
+      let wire = try mac.signIn(mac.register())
+      for (method, params) in requests() { try wire.accepts(method, params) }
+      XCTAssertEqual(runs(), Array(repeating: 1, count: 8), label)
+
+      var lines = Data()
+      for (method, params) in [(first, [String: String]())] + requests() {
+        let params = try JSONSerialization.jsonObject(with: JSONEncoder().encode(params))
+        lines += try JSONSerialization.data(
+          withJSONObject: ["id": 1, "method": method, "params": params])
+        lines.append(0x0A)
+      }
+      wire.sendRaw(lines)
+      wire.waitForDisconnect()
+      nextTurn()
+      XCTAssertEqual(runs(), Array(repeating: 1, count: 8), label)
+    }
   }
 
   func testUnregisteringRemovesOnlyTheDeviceThatAsked() throws {

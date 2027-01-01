@@ -2,14 +2,20 @@ import Foundation
 
 struct Mac: Identifiable, Equatable, Sendable {
   enum Link: Equatable, Sendable {
-    case connected(Contents)
-    case disconnected(lastConnected: Date)
+    case connecting
+    case connected
+    case unreachable(Obstacle, lastConnected: Date?)
+  }
+
+  enum Obstacle: Equatable, Sendable {
+    case tailscaleOff, noAnswer, notRegistered, outdatedOrbe
   }
 
   struct Contents: Equatable, Sendable {
     var workspaces: [Workspace] = []
     var tabs: [Tab] = []
     var requests: [Request] = []
+    var starts: [Start] = []
   }
 
   struct Workspace: Identifiable, Equatable, Sendable {
@@ -18,15 +24,35 @@ struct Mac: Identifiable, Equatable, Sendable {
     var path: String
   }
 
+  enum TabKind: Equatable, Sendable {
+    case terminal, harness
+  }
+
   struct Tab: Identifiable, Equatable, Sendable {
     let id: Int
     let workspaceID: Workspace.ID
     var title: String
+    var kind = TabKind.terminal
+    var agent: String?
     var activity: Activity?
+    var isDormant = false
+    var isHeldByJob = false
+    var acceptsInstruction = false
+    var startID: Start.ID?
+  }
+
+  struct Start: Identifiable, Equatable, Sendable {
+    let id: UUID
+    let workspaceID: Workspace.ID
+    let agent: String
+    var state: State
+    var number: Int?
+    var name: String?
+    var excerpt: String?
+    var message: String?
   }
 
   struct Activity: Equatable, Sendable {
-    var agent: String
     var state: AgentState
     var changedAt: Date
   }
@@ -50,17 +76,27 @@ struct Mac: Identifiable, Equatable, Sendable {
   let id: UUID
   var name: String
   var link: Link
-
-  var contents: Contents? {
-    guard case .connected(let contents) = link else { return nil }
-    return contents
-  }
+  var contents: Contents?
+  var clockOffset: TimeInterval = 0
+  var offersWorktrees = false
 }
 
 extension Mac.Request {
   enum Owner: Equatable, Sendable {
     case tab(Mac.Tab.ID)
+    case background(tab: Mac.Tab.ID, folder: String)
     case job(workspaceID: Mac.Workspace.ID, name: String)
+  }
+}
+
+extension Mac.Start {
+  enum State: Equatable, Sendable {
+    case starting, notStarted, failed, unknown
+  }
+
+  struct Content: Equatable, Sendable {
+    let prompt: String
+    let source: WorktreeSource.ID?
   }
 }
 
@@ -72,3 +108,4 @@ struct MacScoped<ID: Hashable & Sendable>: Hashable, Sendable {
 typealias WorkspaceRef = MacScoped<Mac.Workspace.ID>
 typealias TabRef = MacScoped<Mac.Tab.ID>
 typealias RequestRef = MacScoped<Mac.Request.ID>
+typealias StartRef = MacScoped<Mac.Start.ID>

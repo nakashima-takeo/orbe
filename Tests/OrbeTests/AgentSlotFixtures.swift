@@ -35,19 +35,20 @@ extension AgentHookReport {
     agent: String, state: String, sessionId: String? = nil, message: AgentMessage? = nil,
     reason: String? = nil, completion: Completion? = nil, turnId: String? = nil,
     prompt: String? = nil, response: String? = nil, questions: [Question]? = nil,
-    toolName: String? = nil
+    toolName: String? = nil, hasFailed: Bool = false
   ) {
     self.init(
       terminal: TerminalID(1), shellId: nil, agent: agent, state: state, sessionId: sessionId,
       message: message?.text, messageSource: message?.source, reason: reason, reportedAt: nil,
       completion: completion, turnId: turnId, prompt: prompt.flatMap { Passage($0) },
-      response: response.flatMap { Passage($0) }, questions: questions, toolName: toolName)
+      response: response.flatMap { Passage($0) }, questions: questions, toolName: toolName,
+      hasFailed: hasFailed)
   }
 }
 
 extension AgentRequestReport {
-  init(_ request: Request, agent: String = "claude") {
-    self.init(terminal: TerminalID(1), shellId: nil, agent: agent, request: request)
+  init(_ request: Request) {
+    self.init(terminal: TerminalID(1), shellId: nil, agent: "claude", request: request)
   }
 }
 
@@ -69,10 +70,10 @@ extension TerminalTabBody {
     applyReports([.hook(report.bytes)], receivedAt: now)
   }
 
-  func endTools(of subagentId: String, at endedAt: Date = Date(), now: Date = Date()) {
+  func endTools(of subagentId: String, at endedAt: Date = Date()) {
     let report = SubagentToolEndReport(
       terminal: TerminalID(1), shellId: nil, subagentId: subagentId, endedAt: endedAt)
-    applyReports([.hook(report.bytes)], receivedAt: now)
+    applyReports([.hook(report.bytes)])
   }
 
   func raise(_ request: AgentRequestReport.Request, now: Date = Date()) {

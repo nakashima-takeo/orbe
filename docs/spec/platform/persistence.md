@@ -1,7 +1,7 @@
 ---
 title: 永続とセッション記録
 description: state ディレクトリの所有境界・専有ロック・再起動復元と稼働中端末照合・セッション寿命ログ・SQLite DB 群の契約
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # 永続とセッション記録
@@ -13,14 +13,14 @@ updated: 2027-01-01
 保存先は `~/Library/Application Support/<bundle-id>/`（チャネル別 → [build](../../guides/build.md)）。`ORBE_STATE_DIR` は先頭 `~/` 展開・相対パスを cwd 基準で解決し（[cli](../control/cli.md) 共通）、全 state・ソケット・隔離 `home/` を移す。
 
 - **ロック**: `instance.lock`（GUI 専有、`StateDirLock`）・`terminal-host.lock`（[terminal/host](../terminal/host.md)）・`control.lock`（`control.sock` の公開・削除時のみ排他、[api](../control/api.md)）。
-- **JSON・資産**: `workspaces.json`・`tab-ids.json`・`settings.json`・`app-state.json`・`remote-access.json`・`push-key.json`・`remote-requests.json`・`agent-sessions.jsonl`・`sounds/`・`rendered-rules/`・`gui.conf`・プラグイン・ソケット（`control.sock` / `host.sock` / `report.sock`）。
+- **JSON・資産**: `workspaces.json`・`tab-ids.json`・`settings.json`・`app-state.json`・`remote-access.json`・`push-key.json`・`remote-requests.json`・`remote-starts/`・`queued-instructions.json`・`agent-sessions.jsonl`・`sounds/`・`rendered-rules/`・`gui.conf`・プラグイン・ソケット（`control.sock` / `host.sock` / `report.sock`）。
 - **DB と非 DB**: `harness/conversations/`・`harness/config/`・`jobs/`（`runs/` 同居）・`last-exchanges/` と、管理アダプタ `harness/adapters/`・GitHub プラグイン `harness/plugins/`（`<識別子>/<コミット>/` 配置・参照外回収 → [agent/harness](../agent/harness.md)）を分け退避影響を閉じる。
 
 ## 専有ロック
 
 - 同一 state の GUI は同時に 1 つに限る（JSON 上書きと `control.sock` 奪取防止）。`orb`・`orbe-mcp`・`orbe-report`・`orbe-request` は専有しない。
 - `instance.lock` と `flock` は版を跨ぐ契約。OS 管理ロックのため強制終了で自動解放され子へ引き継がない。
-- 専有中の後発は書込せず終了（通常・承認・ログイン項目起動〔専有前は判別不可〕は先行画面を開き前面化、`--background`・無人は何もせず終了）。ロック非対応時は専有なしで継続し、端末ホストは別ロックで独立稼働する。
+- 専有中の後発は書込せず終了（通常・承認・ログイン項目起動〔専有前は判別不可〕は先行画面を開き前面化、`--background`・無人は何もせず終了）。ロック非対応時は専有なしで継続し、端末ホストは別ロックで独立稼働する。専有中の終了とロック取得失敗は[統合ログ](logging.md)の `state` に記録する。
 
 ## 再起動復元と稼働中端末照合
 
@@ -32,7 +32,9 @@ updated: 2027-01-01
 - **破損保護・設定層**: `workspaces.json` 破損時は会話・送信前文を守るため起動時回収を見送り、復元後 [Home](workspace.md) を保証。`settings.json` と `app-state.json`（内部簿記）を分離し、`settingsOverride` と共通検証で不正項目のみ未設定へ落とす。
 - **`remote-access.json`**: [ほかのデバイスからの接続](../control/remote.md)の設定と登録デバイス（[通知](../control/push.md)の宛先と送った記録を含む）を保持。制御 API からの改変を防ぐため `settings.json` と分離し `0600` で原子的保存する。保存済み Mac ID が現在値と異なれば消去して未登録から始める（算出不能時は非変更・非待受）。
 - **`push-key.json`**: [iPhone への通知](../control/push.md)の署名の鍵。登録が無くなっても残すため `remote-access.json` と分け、同じく `0600` で原子的保存する。
-- **`remote-requests.json`**: デバイスの要求を[2 回実行しない](../control/remote.md#会話の開始)ための記録（公開鍵・`requestId`・動詞・結果。指示の本文は含めない）。要求のたびに書くため、秘密鍵を持つ `remote-access.json` と分離する。
+- **`remote-requests.json`**: デバイスの要求を[2 回実行しない](../control/start.md#結果)ための記録（公開鍵・`requestId`・動詞・結果）と、[始めている途中の会話](../control/starts.md)の行の情報。要求のたびに書くため、秘密鍵を持つ `remote-access.json` と分離する。指示の文の冒頭を含むので `0600` で原子的保存する。
+- **`remote-starts/`**: [`starts` の行](../control/starts.md)がある会話の、指示の全文。要求のたびに書き直さないよう、`startId` ごとに 1 ファイルとし、`0600` で原子的保存する。起動時に、行の無いファイルを消す。
+- **`queued-instructions.json`**: 会話ごとの[予約した指示](../control/instruct.md#実行中のエージェントへの予約)の文。会話の DB に入れないのは、端末のタブの会話が DB に無いためと、休眠中のタブでも会話を読み込まずに一覧に出すため。変わるたびに `0600` で原子的保存する。送った予約と取り消した予約を後からもう一度送らないよう、減らす保存に失敗したときは、ほかの予約が失われてもファイルごと消す。消すこともできなければ、取り消しと、端末のタブへの送信は行わず、予約を残す。起動時の照合の後、どのタブにも無い会話の予約を消す。`workspaces.json` を読めなかった起動では消さない。
 
 ## エージェントセッションの寿命ログ（`agent-sessions.jsonl`）
 

@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import os
 
 extension HarnessAdapterPersistence {
   static func uninstall(
@@ -176,14 +177,20 @@ private extension HarnessAdapterPersistence {
 
         let trashName = "trash-\(kind.rawValue)-\(UUID().uuidString)"
         if renameat(context.rootFD, kind.rawValue, stagingFD, trashName) != 0 {
-          if errno == ENOENT {
+          let code = errno
+          if code == ENOENT {
             return InactiveUninstallOutcome(
               removed: removedIfMissing, trashes: evicted, cleanupOrphanStaging: true)
           }
-          let err = HarnessAdapterError.ioFailure(
-            "\(kind.rawValue) の退避に失敗しました（\(String(cString: strerror(errno)))）")
-          if !state.unexpected.isEmpty { throw err }
-          NSLog("%@", "[harness] failed to evict adapter directory \(kind.rawValue): \(err)")
+          if !state.unexpected.isEmpty {
+            throw HarnessAdapterError.ioFailure(
+              "\(kind.rawValue) の退避に失敗しました（\(String(cString: strerror(code)))）")
+          }
+          Log.harness.warning(
+            """
+            failed to evict adapter directory \(kind.rawValue, privacy: .public): \
+            \(Log.posixSummary(code), privacy: .public)
+            """)
           return InactiveUninstallOutcome(
             removed: state.hadCurrent, trashes: evicted, cleanupOrphanStaging: false)
         }

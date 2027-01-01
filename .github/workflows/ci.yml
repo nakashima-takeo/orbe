@@ -24,6 +24,23 @@ jobs:
       - name: script tests (unittest)
         run: python3 -B -m unittest discover -s scripts -p 'test_*.py' -v
 
+  relay-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: relay/.node-version
+          cache: npm
+          cache-dependency-path: relay/package-lock.json
+      - name: install
+        run: npm ci --ignore-scripts --prefix relay
+      - name: test
+        run: npm test --prefix relay
+
   build-test:
     runs-on: macos-26
     timeout-minutes: 60
@@ -32,8 +49,10 @@ jobs:
       ORBE_SKIP_LONG_FUZZ: ${{ github.event_name == 'pull_request' && '1' || '' }}
     steps:
       - uses: actions/checkout@v5
-      - name: script tests (swap-app, macOS only)
-        run: python3 -B -m unittest discover -s scripts -p 'test_swap_app.py' -v
+      - name: script tests (macOS only)
+        run: |
+          python3 -B -m unittest discover -s scripts -p 'test_sandbox_lifecycle.py' -v
+          python3 -B -m unittest discover -s scripts -p 'test_swap_app.py' -v
       - name: cache SwiftPM repositories
         uses: actions/cache@v6
         with:

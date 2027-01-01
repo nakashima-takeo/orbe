@@ -14,7 +14,7 @@ struct HarnessInboxItem: Equatable, Sendable {
     let needsWaitingEntry: Bool
   }
 
-  let id = UUID()
+  var id = UUID()
   let delivery: HarnessDelivery
   var startsTurn: Bool
   var recovery: Recovery?
@@ -28,6 +28,21 @@ extension HarnessSession {
   struct PartitionedInbox {
     let recoveredHumans: [HarnessDelivery]
     let removedControlMessages: Bool
+  }
+
+  func insertBeforeQueued(_ items: [HarnessInboxItem]) {
+    inbox.insert(contentsOf: items, at: inbox.prefix { $0.sendNow == .afterTurn }.count)
+  }
+
+  // CLI へ渡している途中の発言は、もう止められない。
+  func cancelInput(_ itemId: UUID) -> Bool {
+    guard turn?.steeringItemId != itemId,
+      let index = inbox.firstIndex(where: {
+        $0.id == itemId && $0.delivery.kind.isUserInput
+      })
+    else { return false }
+    inbox.remove(at: index)
+    return true
   }
 
   func inboxSplitForNextTurn() -> (batch: [HarnessInboxItem], rest: [HarnessInboxItem]) {

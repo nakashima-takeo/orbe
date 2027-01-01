@@ -1,6 +1,6 @@
 import Foundation
 
-enum HarnessConfigStoreError: Error, LocalizedError, Equatable {
+enum HarnessConfigStoreError: LogPublicError, LocalizedError, Equatable {
   case databaseUnavailable(String)
   case invalidPluginName(String)
   case invalidDigest(String)
@@ -11,7 +11,15 @@ enum HarnessConfigStoreError: Error, LocalizedError, Equatable {
   case invalidFallbackNote(HarnessFallbackCandidate.NoteValidationError)
   case instructionTooLarge(maxBytes: Int)
   case invalidInstructionContent(String)
-  case operationFailed(String)
+  case operationFailed(HarnessStoreOperationFailure)
+
+  var logPublicSummary: String {
+    switch self {
+    case .databaseUnavailable: "databaseUnavailable"
+    case .operationFailed(let failure): failure.logPublicSummary
+    default: "validationError"
+    }
+  }
 
   var errorDescription: String? {
     switch self {

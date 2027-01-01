@@ -41,6 +41,7 @@ enum TrafficLights: Equatable {
   var onReorder: (_ from: Int, _ to: Int) -> Void = { _, _ in }
   var onReorderSegment: (_ from: Int, _ to: Int) -> Void = { _, _ in }
   var onResetAgentState: (_ tabId: Int) -> Void = { _ in }
+  var onCancelInstruction: (_ id: UUID, _ tabId: Int) -> Void = { _, _ in }
 
   var editingIndex: Int?
   var editingText: String = ""

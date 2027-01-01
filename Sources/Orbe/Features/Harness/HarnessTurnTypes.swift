@@ -9,6 +9,7 @@ final class HarnessTurnState {
   var agyQuotaWarningDetected = false
   var agyTrailingChars = "\n"
   var isAwaitingResponse = true
+  var unansweredPermissions = 0
   var steeringItemId: UUID?
   var steeringSettled: CheckedContinuation<Void, Never>?
   var steeredDeliveries: [HarnessDelivery] = []

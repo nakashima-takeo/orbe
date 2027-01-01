@@ -116,6 +116,105 @@ extension HarnessAutoFallbackEngineTests {
     }
   }
 
+  func testSendingRestoredQueuedInputUsesExplicitAgyManualRetry() throws {
+    let agyLog = HarnessPromptLog(name: "restored-retry-agy")
+    let codexLog = HarnessPromptLog(name: "restored-retry-codex")
+    let (runtime, settings) = try makeDualCLILimitRuntime(agyLog: agyLog, codexLog: codexLog)
+    defer {
+      Support.shutdownAll(runtime.hubRegistry)
+      runtime.finalizeForTermination()
+    }
+    try runtime.configStore.setGlobalFallbackPriority([
+      Support.fake(.codex), Support.fake(.agy, "gemini-pro"),
+    ])
+    let hub = try openLimitHub(
+      in: runtime, settings: settings, kind: .agy, model: "gemini-pro")
+    let adapter = try runtime.adapterResolver.resolveCommand(for: .agy, settings: settings)
+      .inDirectory(hub.cwd)
+    runtime.usageStore.handleSignal(
+      .quotaExceeded(
+        kind: .agy, model: "gemini-pro", sessionModelHints: nil,
+        detail: .init(
+          poolId: "gemini", meterId: "primary", resetsAt: nil, rateLimit: nil, source: .acpError),
+        agyAdapterCommand: adapter))
+    let conversationId = try XCTUnwrap(UUID(uuidString: hub.conversationId))
+    let queuedId = UUID()
+    var saved = [QueuedInstruction(id: queuedId, text: "!say 復元予約")]
+    let body = HarnessTabBody(
+      conversationId: conversationId, cwd: hub.cwd, binding: .dormant)
+    defer { body.detachForClose() }
+    body.savedQueue = { saved }
+    body.saveQueue = { saved = $0 }
+    body.attachHub(hub)
+    XCTAssertEqual(body.queuedInputs.map(\.id), [queuedId])
+    XCTAssertEqual(body.queuedInputs.map(\.isRestored), [true])
+
+    XCTAssertEqual(try Support.awaitMain { await hub.confirmCurrentModel() }, .changed)
+    body.sendQueuedNow(queuedId)
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+
+    XCTAssertEqual(agyLog.texts, ["!say 復元予約"])
+    XCTAssertTrue(codexLog.texts.isEmpty)
+    XCTAssertTrue(saved.isEmpty)
+    let summary = runtime.usageStore.agyQuota(for: adapter)?.exhaustionSummary(
+      forModel: "gemini-pro", hints: .empty)
+    XCTAssertEqual(summary?.isExhausted ?? false, false)
+  }
+
+  func testQueueHumanPreservesAgyRecoveryWaitAndAppliesStoppedRetryWhenRootIsIdle() throws {
+    let log = HarnessPromptLog(name: "queue-agy-recovery")
+    let command =
+      "'\(HarnessTestSupport.fakeACPPath)' --cli-style agy --add-model gemini-pro "
+      + log.launchArguments.map(ShellWord.quoted).joined(separator: " ")
+    let runtime = try runtimeForLimit(command)
+    defer {
+      Support.shutdownAll(runtime.hubRegistry)
+      runtime.finalizeForTermination()
+    }
+    let chain = [Support.fake(.agy, "gemini-pro")]
+    try runtime.configStore.setGlobalFallbackPriority(chain)
+    let world = HarnessFallbackWorld(chain: chain)
+    runtime.usageStore.now = { world.now }
+    let settings = runtime.effectiveSettingsForWorkspace(UUID())
+    let hub = try openLimitHub(
+      in: runtime, settings: settings, kind: .agy, model: "gemini-pro")
+    world.installTimer(on: hub)
+    let adapter = try runtime.adapterResolver.resolveCommand(for: .agy, settings: settings)
+      .inDirectory(hub.cwd)
+    runtime.usageStore.handleSignal(
+      .quotaExceeded(
+        kind: .agy, model: "gemini-pro", sessionModelHints: nil,
+        detail: .init(
+          poolId: "gemini", meterId: "secondary", resetsAt: world.now + 60, rateLimit: nil,
+          source: .acpError),
+        agyAdapterCommand: adapter))
+    let failure = #"!prompt-error -32003 {"poolId":"gemini","meterId":"primary"}"#
+    hub.submitHuman(failure)
+    pumpMain(until: { world.pendingTimers.count == 1 }, "期限あり上限の回復待ち")
+
+    let queuedId = UUID()
+    XCTAssertTrue(hub.queueHuman("!say 予約", id: queuedId))
+    XCTAssertTrue(Probe.isWaitingRecovery(hub))
+    XCTAssertEqual(hub.queuedHumanInputs.map(\.shown), [failure, "!say 予約"])
+    XCTAssertEqual(hub.queuedHumanInputs.last?.id, queuedId)
+    XCTAssertTrue(hub.cancelQueued(queuedId))
+    XCTAssertEqual(hub.queuedHumanInputs.map(\.shown), [failure])
+    XCTAssertTrue(Probe.isWaitingRecovery(hub))
+
+    world.now += 65
+    world.fireLatestTimer()
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+    XCTAssertNotNil(hub.rootExhaustedStopBanner)
+
+    XCTAssertTrue(hub.queueHuman("!say 手動再試行", id: UUID()))
+    Support.waitForOutcomes(in: hub, atLeast: 2)
+    XCTAssertNil(hub.rootExhaustedStopBanner)
+    XCTAssertEqual(log.texts, [failure, "!say 手動再試行"])
+    let summary = runtime.usageStore.agyQuota(for: adapter)?.exhaustionSummary(
+      forModel: "gemini-pro", hints: .empty, at: world.now)
+    XCTAssertEqual(summary?.isExhausted ?? false, false)
+  }
+
   private func makeDualCLILimitRuntime(
     agyLog: HarnessPromptLog, codexLog: HarnessPromptLog
   ) throws -> (HarnessRuntime, EffectiveSettings) {

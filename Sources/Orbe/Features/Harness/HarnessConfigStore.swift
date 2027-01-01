@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 
 enum HarnessConfigChangeKind: Equatable, Sendable {
   case fallbackPriorities
@@ -217,7 +218,11 @@ final class HarnessConfigStore {
     guard let sqliteError = error as? SQLiteError, sqliteError.isBroken else { return }
     guard database != nil else { return }
     let reason = "harness config database broke while running: \(sqliteError)"
-    NSLog("%@", "[harness] \(reason)")
+    Log.harness.error(
+      """
+      config database broken: \(Log.errorSummary(sqliteError), privacy: .public) \
+      (\(String(describing: sqliteError), privacy: .private))
+      """)
     database = nil
     clearCaches()
     unavailableReason = reason
@@ -230,6 +235,6 @@ final class HarnessConfigStore {
 
   func mapError(_ error: Error) -> HarnessConfigStoreError {
     if let storeError = error as? HarnessConfigStoreError { return storeError }
-    return .operationFailed(String(describing: error))
+    return .operationFailed(HarnessStoreOperationFailure(error))
   }
 }

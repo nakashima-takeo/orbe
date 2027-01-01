@@ -2,6 +2,7 @@ import CoreServices
 import Foundation
 import OrbePaths
 import OrbeTerminalHost
+import os
 
 // AppKit を使わず、LaunchServices に登録しない。登録すると、macOS が優先度の最も低いスレッドを作る。
 // 新しい版へ入れ替わる exec は、ほかのスレッドがすべて終わるのを待つので、Mac の負荷が高いと、
@@ -40,7 +41,11 @@ final class HostProcess: NSObject {
     do throws(HostInstance.StartFailure) {
       serve(try .open(holding: lock.get(), at: paths, executable: executable))
     } catch {
-      NSLog("%@", "[terminal-host] cannot start: \(error)")
+      HostInstance.log.error(
+        """
+        startup failed: \(error.logPublicSummary, privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
       exit(1)
     }
   }
@@ -48,7 +53,7 @@ final class HostProcess: NSObject {
   private func resume(from file: Int32) {
     let file = FileHandle(fileDescriptor: file, closeOnDealloc: true)
     guard let handover = Handover(readingFrom: file) else {
-      NSLog("%@", "[terminal-host] cannot read the handover, exiting")
+      HostInstance.log.error("cannot read the handover, exiting")
       exit(1)
     }
     let instance = HostInstance(resuming: handover, at: paths, executable: executable)

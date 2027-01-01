@@ -1,6 +1,6 @@
 import Foundation
 
-enum WorktreePaletteFirstInput {
+enum WorktreeFirstInput {
   struct Subject: Equatable {
     let item: GitHubItemID
     let kind: GitHubItemKind

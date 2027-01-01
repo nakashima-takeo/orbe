@@ -71,8 +71,13 @@ private struct RegisteredMacRow: View {
         Text(effect)
           .textStyle(14, line: 21)
           .foregroundStyle(Palette.textSecondary)
-        Button("登録を解除") { state.unregister(mac.id) }
+        if mac.outage?.obstacle == .notRegistered {
+          Button("登録し直す") { state.open(.addMac) }
+            .buttonStyle(ActionButtonStyle(style: .secondary))
+        }
+        Button("登録を解除") { Task { await state.unregister(mac.id) } }
           .buttonStyle(ActionButtonStyle(style: .destructive))
+          .disabled(!state.canUnregister(mac.id))
       }
       .padding(EdgeInsets(top: 2, leading: 16, bottom: 12, trailing: 16))
     }
@@ -80,18 +85,20 @@ private struct RegisteredMacRow: View {
 
   private var status: String {
     switch mac.link {
-    case .connected: "接続中"
-    case .disconnected(let date):
+    case .connecting: "接続中"
+    case .connected: "接続済み"
+    case .unreachable(_, let date?):
       "最終接続: \(RelativeTime.clockOrDay(of: date, now: state.macs.now))"
+    case .unreachable: "接続できません"
     }
   }
 
   private var effect: String {
-    switch mac.link {
-    case .connected:
-      "解除すると、\(mac.name) のエージェントは表示されなくなり、通知も届かなくなります。"
-    case .disconnected:
-      "\(mac.name) に接続できないため、解除しても Mac 側には登録が残り、通知も届き続けます。"
+    switch mac.outage?.obstacle {
+    case nil: "解除すると、\(mac.name) のエージェントは表示されなくなります。"
+    case .notRegistered: "\(mac.name) に、この iPhone の登録がありません。"
+    case .tailscaleOff, .noAnswer, .outdatedOrbe:
+      "\(mac.name) に接続できないため、解除しても Mac 側には登録が残り、通知も届きます。"
         + "Mac の Orbe の「登録済みのデバイス」でも解除してください。"
     }
   }

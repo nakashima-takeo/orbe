@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 @MainActor
 final class HarnessRuntime {
@@ -236,10 +237,10 @@ final class HarnessRuntime {
     let conversationStore = HarnessConversationStore.open(
       pruneOnOpen: areSavedTabsKnown,
       holding: heldIds,
-      onFault: { NSLog("%@", "[harness] conversation store fault: \($0)") }
+      onFault: { Log.harness.error("conversation store fault: \($0, privacy: .private)") }
     )
     let configStore = HarnessConfigStore.open(
-      onFault: { NSLog("%@", "[harness] config store fault: \($0)") }
+      onFault: { Log.harness.error("config store fault: \($0, privacy: .private)") }
     )
     let hubRegistry = HarnessHubRegistry(store: conversationStore, configStore: configStore)
     let adapterResolver = HarnessAdapterResolver()

@@ -48,6 +48,7 @@ final class DesignGallerySnapshotTests: ShotTestCase {
     try section(renderStatusRowSegmentSnapshots(dir:))
     try section(renderStatusRowEditorSnapshots(dir:))
     try section(renderStatusRowJobSnapshots(dir:))
+    try section(renderQueuedInstructionSnapshots(dir:))
     try section(renderWorkspaceCreateSnapshots(dir:))
     try section(renderUpdateSnapshots(dir:))
     try section(renderAttentionSnapshots(dir:))

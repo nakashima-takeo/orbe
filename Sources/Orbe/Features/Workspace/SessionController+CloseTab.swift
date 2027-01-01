@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 extension SessionController {
   func closeTab(_ tab: WorkspaceTab, origin: TabCloseOrigin) {
@@ -31,7 +32,11 @@ extension SessionController {
       do {
         _ = try harnessRuntime.configStore.deleteWorkspaceData(workspaceId: ws.id)
       } catch {
-        NSLog("%@", "[harness] failed to delete workspace config data: \(error)")
+        Log.harness.error(
+          """
+          failed to delete workspace config data: \(Log.errorSummary(error), privacy: .public) \
+          (\(String(describing: error), privacy: .private))
+          """)
       }
     }
     onWorkspaceRemoved?(ws.id)
@@ -92,6 +97,7 @@ extension SessionController {
     scheduleSessionTitleSync()
     let closed = Set(tabs.flatMap { $0.terminalBody?.conversations ?? [] })
     lastExchanges.remove(closed.subtracting(store.terminalConversations))
+    for conversation in tabs.compactMap(\.queuedConversation) { forgetQueue(of: conversation) }
   }
 
   private func closeTerminals(of tabs: [WorkspaceTab]) {

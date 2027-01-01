@@ -3,6 +3,7 @@ import OrbeRemoteWire
 
 extension SessionController {
   private static let resumeLimit: Duration = .seconds(60)
+  private static let queueLimit = 10
 
   @MainActor
   func controlSendInstruction(
@@ -15,9 +16,24 @@ extension SessionController {
     let (tab, workspace) = (ref.tab, workspaces[ref.workspaceIndex])
     switch tab.body {
     case .terminal(let body):
-      return try send(request.text, to: tab, body, in: workspace)
+      return try send(request, to: tab, body, in: workspace)
     case .harness(let body):
-      return try send(request.text, to: tab, body, in: workspace)
+      return try send(request, to: tab, body, in: workspace)
+    }
+  }
+
+  @MainActor
+  func controlCancelInstruction(
+    _ request: CancelInstructionRequest
+  ) throws(ControlError) -> CancelInstructionReply {
+    guard let tab = controlResolveTab(request.tabId) else {
+      throw ControlError(code: -32004, message: "tab not found")
+    }
+    do {
+      let isCancelled = try cancelQueuedInstruction(request.instructionId, of: tab)
+      return CancelInstructionReply(outcome: isCancelled ? .cancelled : .notFound)
+    } catch {
+      throw Self.queueNotSaved
     }
   }
 
@@ -35,17 +51,28 @@ extension SessionController {
 
   @MainActor
   private func send(
-    _ text: String, to tab: WorkspaceTab, _ body: TerminalTabBody, in workspace: Workspace
+    _ request: SendInstructionRequest, to tab: WorkspaceTab, _ body: TerminalTabBody,
+    in workspace: Workspace
   ) throws(ControlError) -> RemoteRequestLog.Started<SendInstructionReply> {
     guard case .dormant(let session) = body.agentSlot else {
-      if let refusal = body.instructionRefusal { throw ControlError(refusal) }
-      body.submit(text)
-      return Self.settled(SendInstructionReply(outcome: .sent))
+      guard let refusal = body.instructionRefusal else {
+        body.submit(request.text)
+        return Self.settled(SendInstructionReply(outcome: .sent))
+      }
+      guard request.queue == true, case .busy = refusal, let conversation = tab.queuedConversation
+      else { throw ControlError(refusal) }
+      return try queue(for: tab) { () throws(ControlError) in
+        let instruction = QueuedInstruction(id: request.requestId, text: request.text)
+        do { try queuedInstructions.append(instruction, to: conversation) } catch {
+          throw Self.queueNotSaved
+        }
+        return .queued
+      }
     }
     guard terminals.canStartTerminals else {
       return failed(.conversationStartTerminalsUnavailable)
     }
-    guard let resume = resumeCommand(for: session, in: workspace, firstInput: text) else {
+    guard let resume = resumeCommand(for: session, in: workspace, firstInput: request.text) else {
       guard agentLauncher.hasResolvedCatalog else { throw Self.agentsNotDetected }
       return failed(.conversationStartAgentUnavailable)
     }
@@ -56,24 +83,46 @@ extension SessionController {
 
   @MainActor
   private func send(
-    _ text: String, to tab: WorkspaceTab, _ body: HarnessTabBody, in workspace: Workspace
+    _ request: SendInstructionRequest, to tab: WorkspaceTab, _ body: HarnessTabBody,
+    in workspace: Workspace
   ) throws(ControlError) -> RemoteRequestLog.Started<SendInstructionReply> {
-    guard body.acceptsInstruction else { throw Self.conversationUnavailable }
+    guard body.acceptsInstruction else {
+      guard request.queue == true, body.queuesInstruction, case .live(let hub) = body.binding
+      else { throw Self.conversationUnavailable }
+      return try queue(for: tab) { () throws(ControlError) in
+        guard hub.queueHuman(request.text, id: request.requestId) else {
+          throw Self.conversationUnavailable
+        }
+        return body.queuedInputs.contains { $0.id == request.requestId } ? .queued : .sent
+      }
+    }
     if case .live(let hub) = body.binding {
-      guard hub.submitHuman(text) else { throw Self.conversationUnavailable }
+      guard hub.submitHuman(request.text) else { throw Self.conversationUnavailable }
       return Self.settled(SendInstructionReply(outcome: .sent))
     }
-    body.setPendingFirstInput(.composer(text))
+    body.setPendingFirstInput(.composer(request.text))
     if body.isDormant { wakeHidden(tab, in: workspace) } else { retryHarnessConnect(for: tab) }
     if !body.isConnecting { _ = body.takePendingFirstInput() }
     if case .fresh = body.binding { return failed(.conversationStartNotSaved) }
     return awaitingStart(of: tab)
   }
 
+  @MainActor
+  private func queue(
+    for tab: WorkspaceTab, add: () throws(ControlError) -> SendInstructionReply.Outcome
+  ) throws(ControlError) -> RemoteRequestLog.Started<SendInstructionReply> {
+    guard queuedInstructions(of: tab).count < Self.queueLimit else {
+      return Self.settled(
+        SendInstructionReply(
+          outcome: .failed, message: localization.format(.instructionQueueFull, Self.queueLimit)))
+    }
+    return Self.settled(SendInstructionReply(outcome: try add()))
+  }
+
   private func awaitingStart(
     of tab: WorkspaceTab
   ) -> RemoteRequestLog.Started<SendInstructionReply> {
-    RemoteRequestLog.Started(ifInterrupted: SendInstructionReply(outcome: .unknown)) {
+    RemoteRequestLog.Started(ifInterrupted: SendInstructionReply(outcome: .unknown)) { _ in
       SendInstructionReply(
         await self.conversationStart(of: tab, terminalLimit: Self.resumeLimit))
     }
@@ -86,11 +135,14 @@ extension SessionController {
   private static func settled(
     _ reply: SendInstructionReply
   ) -> RemoteRequestLog.Started<SendInstructionReply> {
-    RemoteRequestLog.Started(ifInterrupted: reply) { reply }
+    RemoteRequestLog.Started(ifInterrupted: reply) { _ in reply }
   }
 
   private static let conversationUnavailable = ControlError(
     code: -32000, message: "conversation not accepting instructions")
+
+  private static let queueNotSaved = ControlError(
+    code: -32000, message: "cannot save the queued instructions")
 }
 
 extension SendInstructionReply {

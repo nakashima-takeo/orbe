@@ -6,17 +6,19 @@ import XCTest
 
 @MainActor
 final class RemoteRequestLogTests: OrbeTestCase {
-  private typealias Support = HarnessEngineTestSupport
+  typealias Support = HarnessEngineTestSupport
 
   private static let refusal = ControlError(code: -32004, message: "workspace not found")
 
-  private var starts = 0
+  var starts = 0
 
-  private func key(_ device: UInt8 = 1, _ id: UUID = UUID()) -> RemoteRequestKey {
+  func key(_ device: UInt8 = 1, _ id: UUID = UUID()) -> RemoteRequestKey {
     RemoteRequestKey(deviceKey: Data([device]), requestId: id)
   }
 
-  private func reopen() -> RemoteRequestLog { RemoteRequestLog(directory: TestScratch.caseDir) }
+  func reopen() -> RemoteRequestLog {
+    RemoteRequestLog(directory: TestScratch.caseDir) { RemoteMac.date }
+  }
 
   private func run(
     _ key: RemoteRequestKey, in log: RemoteRequestLog, verb: String = "start",
@@ -25,11 +27,11 @@ final class RemoteRequestLogTests: OrbeTestCase {
     await log.run(key, verb: verb, ifInterrupted: "unknown") { () throws(ControlError) in
       self.starts += 1
       if let refusal { throw refusal }
-      return RemoteRequestLog.Started(ifInterrupted: "opened", finish: finish)
+      return RemoteRequestLog.Started(ifInterrupted: "opened") { _ in await finish() }
     }
   }
 
-  private func reply(
+  func reply(
     to key: RemoteRequestKey, in log: RemoteRequestLog, verb: String = "start",
     refusal: ControlError? = nil, finish: @escaping @MainActor () async -> String = { "started" }
   ) throws -> String {
@@ -38,9 +40,9 @@ final class RemoteRequestLogTests: OrbeTestCase {
     }
   }
 
-  private func assertRefused(
+  func assertRefused<Reply>(
     _ code: Int, file: StaticString = #filePath, line: UInt = #line,
-    _ body: () throws -> String
+    _ body: () throws -> Reply
   ) {
     XCTAssertThrowsError(try body(), file: file, line: line) {
       XCTAssertEqual(($0 as? ControlError)?.code, code, file: file, line: line)
@@ -94,7 +96,7 @@ final class RemoteRequestLogTests: OrbeTestCase {
     Task {
       await log.run(sent, verb: "start", ifInterrupted: "unknown") { () throws(ControlError) in
         savedBeforeStart = try? Data(contentsOf: file)
-        return RemoteRequestLog.Started(ifInterrupted: "opened") {
+        return RemoteRequestLog.Started(ifInterrupted: "opened") { _ in
           _ = await gate.wait()
           return "finished"
         }
@@ -106,6 +108,30 @@ final class RemoteRequestLogTests: OrbeTestCase {
     XCTAssertEqual(try reply(to: sent, in: reopen()), "unknown", "始める途中で落ちた")
     XCTAssertEqual(starts, 0)
     gate.release()
+  }
+
+  func testTheProgressSavedDuringTheRunIsReturnedAfterAQuit() throws {
+    let log = reopen()
+    let gate = AsyncGate()
+    let sent = key()
+    var finished: String?
+    Task {
+      let reply = await log.run(sent, verb: "start", ifInterrupted: "unknown") {
+        () throws(ControlError) in
+        RemoteRequestLog.Started(ifInterrupted: "preparing") { progress in
+          progress.save("opened")
+          _ = await gate.wait()
+          return "finished"
+        }
+      }
+      finished = try? reply.get()
+    }
+    pumpMain(until: { gate.hasEntered }, "始まらない")
+    XCTAssertEqual(try reply(to: sent, in: reopen()), "opened")
+    gate.release()
+    pumpMain(until: { finished != nil }, "終わらない")
+    XCTAssertEqual(finished, "finished")
+    XCTAssertEqual(try reply(to: sent, in: reopen()), "finished")
   }
 
   func testARequestThatDidNothingCanBeSentAgain() throws {
@@ -127,24 +153,31 @@ final class RemoteRequestLogTests: OrbeTestCase {
     XCTAssertEqual(try reply(to: sent, in: log), "started")
   }
 
-  func testOnlyTheLatestRequestsAreKeptExceptThoseStillRunning() throws {
+  func testTheLatestRepliesAreKeptWhateverIsRunningOrRefused() throws {
     let log = reopen()
     let gate = AsyncGate()
     let running = key()
+    var isFinished = false
     Task {
       _ = await self.run(running, in: log) {
         _ = await gate.wait()
         return "finished"
       }
+      isFinished = true
     }
     pumpMain(until: { gate.hasEntered }, "始まらない")
     let later = (0..<200).map { _ in key() }
     for sent in later { _ = try reply(to: sent, in: log) }
 
-    XCTAssertEqual(try reply(to: later[1], in: reopen(), finish: { "again" }), "started")
+    assertRefused(-32004) { try reply(to: key(), in: log, refusal: Self.refusal) }
+    XCTAssertEqual(try reply(to: later[0], in: reopen(), finish: { "again" }), "started")
     XCTAssertEqual(try reply(to: running, in: reopen(), finish: { "again" }), "opened")
-    XCTAssertEqual(try reply(to: later[0], in: reopen(), finish: { "again" }), "again")
+
     gate.release()
+    pumpMain(until: { isFinished }, "終わらない")
+    XCTAssertEqual(try reply(to: later[1], in: reopen(), finish: { "again" }), "started")
+    XCTAssertEqual(try reply(to: running, in: reopen(), finish: { "again" }), "finished")
+    XCTAssertEqual(try reply(to: later[0], in: reopen(), finish: { "again" }), "again")
   }
 
   func testForgettingADeviceDropsItsRequestsAndTheReplyThatComesLater() throws {
@@ -173,11 +206,15 @@ final class RemoteRequestLogTests: OrbeTestCase {
     XCTAssertEqual(try reply(to: other, in: reopened, finish: { "again" }), "started")
   }
 
-  func testAnUnreadableFileIsTakenAsEmpty() throws {
-    try Data("{".utf8).write(
-      to: TestScratch.caseDir.appendingPathComponent(RemoteRequestLog.fileName))
+  func testAnUnreadableFileIsTakenAsEmptyAndReplacedByAPrivateOne() throws {
+    let file = TestScratch.caseDir.appendingPathComponent(RemoteRequestLog.fileName).path
+    XCTAssertTrue(
+      FileManager.default.createFile(
+        atPath: file, contents: Data("{".utf8), attributes: [.posixPermissions: 0o644]))
     let sent = key()
     XCTAssertEqual(try reply(to: sent, in: reopen()), "started")
+    let mode = try FileManager.default.attributesOfItem(atPath: file)[.posixPermissions]
+    XCTAssertEqual(mode as? Int, 0o600)
     XCTAssertEqual(try reply(to: sent, in: reopen(), finish: { "again" }), "started")
   }
 }

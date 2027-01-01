@@ -51,12 +51,14 @@ public struct AgentHookReport: Equatable, Sendable {
   public var questions: [Question]?
   // ツール 1 つについての報告だけが持つ。
   public var toolName: String?
+  // 応答が終わった報告で、ターンが失敗したことを表す。message は、失敗の理由。
+  public var hasFailed: Bool
 
   public init(
     terminal: TerminalID, shellId: String?, agent: String, state: String, sessionId: String?,
     message: String?, messageSource: String?, reason: String?, reportedAt: Date?,
     completion: Completion?, turnId: String?, prompt: Passage?, response: Passage?,
-    questions: [Question]?, toolName: String?
+    questions: [Question]?, toolName: String?, hasFailed: Bool
   ) {
     self.terminal = terminal
     self.shellId = shellId
@@ -73,6 +75,7 @@ public struct AgentHookReport: Equatable, Sendable {
     self.response = response
     self.questions = questions
     self.toolName = toolName
+    self.hasFailed = hasFailed
   }
 
   public init?(_ bytes: Data) {
@@ -125,7 +128,7 @@ private struct WireAgentHookReport: Codable {
 
   private enum CodingKeys: CodingKey {
     case terminal, shellId, agent, state, sessionId, message, messageSource, reason, reportedAt
-    case completion, turnId, prompt, response, questions, toolName
+    case completion, turnId, prompt, response, questions, toolName, hasFailed
   }
 
   init(value: AgentHookReport) {
@@ -147,7 +150,7 @@ private struct WireAgentHookReport: Codable {
       reportedAt: reportedAt.map(Date.init(timeIntervalSince1970:)), completion: completion?.value,
       turnId: content.value(.turnId, or: nil), prompt: content.value(.prompt, or: nil),
       response: content.value(.response, or: nil), questions: content.value(.questions, or: nil),
-      toolName: content.value(.toolName, or: nil))
+      toolName: content.value(.toolName, or: nil), hasFailed: content.value(.hasFailed, or: false))
   }
 
   func encode(to encoder: any Encoder) throws {
@@ -168,6 +171,7 @@ private struct WireAgentHookReport: Codable {
     try content.encodeIfPresent(value.response, forKey: .response)
     try content.encodeIfPresent(value.questions, forKey: .questions)
     try content.encodeIfPresent(value.toolName, forKey: .toolName)
+    if value.hasFailed { try content.encode(true, forKey: .hasFailed) }
   }
 }
 

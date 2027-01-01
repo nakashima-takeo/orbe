@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 extension HarnessConversationStore {
   @discardableResult
@@ -20,7 +21,12 @@ extension HarnessConversationStore {
       }
       return true
     } catch {
-      NSLog("%@", "[harness] failed to save effort candidates for \(kind.rawValue): \(error)")
+      Log.harness.warning(
+        """
+        failed to save effort candidates for \(kind.rawValue, privacy: .public): \
+        \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
       faultIfBroken(error)
       return false
     }
@@ -31,7 +37,11 @@ extension HarnessConversationStore {
     do {
       return try database.loadEffortCandidates()
     } catch {
-      NSLog("%@", "[harness] failed to load effort candidates: \(error)")
+      Log.harness.warning(
+        """
+        failed to load effort candidates: \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
       faultIfBroken(error)
       return [:]
     }

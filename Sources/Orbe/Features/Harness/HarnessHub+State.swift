@@ -164,7 +164,9 @@ extension HarnessHub {
       queued = root.hasStartingInbox ? root.inboxSplitForNextTurn().rest : []
     }
     return queued.filter(\.delivery.kind.isUserInput).map {
-      HarnessQueuedInput(id: $0.id, shown: $0.delivery.shown, isSendNowTarget: $0.isSendNowTarget)
+      HarnessQueuedInput(
+        id: $0.id, shown: $0.delivery.shown, isSendNowTarget: $0.isSendNowTarget,
+        isBeingSent: $0.id == root.turn?.steeringItemId)
     }
   }
 

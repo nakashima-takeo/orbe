@@ -4,19 +4,16 @@ import Testing
 @testable import OrbeMobile
 
 @MainActor struct InterruptTests {
-  @Test("中断すると、タブはアイドルになり、同じタブのほかの問い合わせも消える") func endsTurn() {
-    let state = AppState(macs: SampleMacs(SampleData(now: Date(), including: .secondRequest)))
+  @Test("中断すると、タブはアイドルになり、同じタブのほかの問い合わせも消える") func endsTurn() async throws {
+    let state = AppState.sample(including: .secondRequest)
     let working = state.agents.working
-    #expect(
-      state.choose(
-        SampleTexts.interrupt, for: SampleData.adapterRequest, .permission(SampleTexts.adapter)))
+    await state.choose(SampleTexts.interrupt, for: SampleData.adapterRequest)
     #expect(state.agents.waiting.map(\.title) == ["deploy スクリプトの整理", "依存パッケージの更新"])
     #expect(state.agents.working == working)
     #expect(
-      Detail(.tab(SampleData.emitTab), in: state.macs)?.body
+      try state.detail(.tab(SampleData.emitTab)).body
         == .content(
-          .conversation(Conversation(prompt: "emit API を新しいテーブルに移行して")),
-          .reply(SampleData.emitTab)))
+          .screen(SampleTexts.interruptedScreen), .reply(SampleData.emitTab)))
   }
 
   @Test(
@@ -25,16 +22,14 @@ import Testing
       (.agents, .request(SampleData.gatewayRequest)),
       (.workspaces, .tab(SampleData.gatewayTab)),
     ] as [(RootTab, Subject)])
-  func staysInConversation(root: RootTab, subject: Subject) {
-    let state = AppState(macs: SampleMacs(SampleData(now: Date())))
-    let questions = RequestContent.questions(
-      SampleTexts.cleanupQuestions, choices: [SampleTexts.interrupt])
+  func staysInConversation(root: RootTab, subject: Subject) async {
+    let state = AppState.sample()
     let conversation = Route.detail(.tab(SampleData.gatewayTab))
     state.show(root)
     state.open(.detail(subject))
-    #expect(state.choose(SampleTexts.interrupt, for: SampleData.gatewayRequest, questions))
+    await state.choose(SampleTexts.interrupt, for: SampleData.gatewayRequest)
     #expect(state.path == [conversation])
-    #expect(state.notice(on: conversation) == "中断しました")
+    #expect(state.notice(on: conversation) == Notice(text: "回答を送信しました"))
     #expect(state.notice(on: nil) == nil)
     state.path = []
     #expect(state.root == root)

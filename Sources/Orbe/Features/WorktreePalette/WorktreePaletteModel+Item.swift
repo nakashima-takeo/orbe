@@ -2,7 +2,7 @@ import Foundation
 
 struct WorktreePaletteItemStart: Equatable {
   let subject: WorktreeBranchSubject
-  let firstInput: WorktreePaletteFirstInput.Subject?
+  let firstInput: WorktreeFirstInput.Subject?
 }
 
 extension WorktreePaletteModel {
@@ -33,7 +33,7 @@ extension WorktreePaletteModel {
     return WorktreePaletteItemStart(
       subject: subject,
       firstInput: passesFirstInput
-        ? WorktreePaletteFirstInput.Subject(item: id, kind: item.kind) : nil)
+        ? WorktreeFirstInput.Subject(item: id, kind: item.kind) : nil)
   }
 
   func startItem(_ start: WorktreePaletteItemStart) {

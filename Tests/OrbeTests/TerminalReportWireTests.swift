@@ -57,7 +57,7 @@ final class TerminalReportWireTests: OrbeTestCase {
         "prompt":{"text":"直して","truncated":false},\
         "response":{"text":"# 結果\\n済み","truncated":true},\
         "questions":[{"question":"色は？","options":["赤","青"],"multiSelect":true}],\
-        "toolName":"AskUserQuestion"}
+        "toolName":"AskUserQuestion","hasFailed":true}
         """.utf8))
     let report = AgentHookReport(
       terminal: TerminalID(7), shellId: "shell-1", agent: "claude", state: "waiting",
@@ -66,7 +66,7 @@ final class TerminalReportWireTests: OrbeTestCase {
       completion: AgentHookReport.Completion(message: "応答"), turnId: "t-1",
       prompt: Passage("直して"), response: Passage("# 結果\n済み", truncated: true),
       questions: [.init(question: "色は？", options: ["赤", "青"], multiSelect: true)],
-      toolName: "AskUserQuestion")
+      toolName: "AskUserQuestion", hasFailed: true)
     XCTAssertEqual(agentReport(published.merging(["added": ["later": 1]]) { $1 }), report)
     XCTAssertEqual(try content(of: report.bytes) as NSDictionary, published as NSDictionary)
 

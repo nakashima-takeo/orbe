@@ -1,7 +1,7 @@
 ---
 title: ビルド手順
 description: Orbe.app の生成・開発版入れ替え・チャネル・バージョン pin・iPhone アプリ・lint / format
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # ビルド手順
@@ -69,15 +69,16 @@ API 非安定のため `Package.swift` の `ghosttyRelease`（タグ `ghosttykit
 `ios/OrbeMobile.xcodeproj` を、iOS 27 の SDK を含む Xcode 27 でビルドする。シミュレーターで動かすだけなら、署名の設定は要らない。
 
 ```bash
-scripts/ios-app.sh run [<画面>]                  # ビルドして開く。画面の名前を省くと、ホームから始まる
+scripts/ios-app.sh run [<画面>]                  # ビルドして開く。画面の名前を省くと、見本ではなく、登録した Mac に接続する
 scripts/ios-app.sh build                         # アプリと自動テストのビルドだけ。シミュレーターは起動しない
 scripts/ios-app.sh test                          # 自動テスト（画面を操作するテストを含む）
 scripts/ios-app.sh shots <フォルダー> [<画面>…]  # 見本の画面を撮る。画面の名前を省くと、すべて撮る
+scripts/ios-app.sh install [<iPhone の名前>]     # ビルドして、つないだ iPhone に入れて開く。準備は iphone.md
 ```
 
 - **専用の端末**: シミュレーターの端末は、作業場ごとに `Orbe <作業場のフォルダー名>` を使い、無ければ作る。共有すると、別の作業場のビルドが、確認中のアプリを上書きするため。作業場を消すときは `xcrun simctl delete "Orbe <作業場のフォルダー名>"` で消す。
 - **端末の終了**: `test` と `shots` は、終わると端末を終了する（起動したままだと CPU とメモリを使うため）。`run` は起動したままにし、終了のコマンドを表示する。`run` で確認している間は、同じ端末を使う `test` と `shots` を実行しない。
-- **署名のチーム**: Xcode でプロジェクトを開くと、`project.pbxproj` にチーム ID が書き込まれることがある。コミットに入れない。
+- **署名のチーム**: `install` は、この Mac の「Apple Development」証明書からチーム ID を得る。リポジトリに書かないためで、証明書のチームが複数あるときは `ORBE_IOS_TEAM` で選ぶ。Xcode でプロジェクトを開くと、`project.pbxproj` にチーム ID が書き込まれることがある。コミットに入れない。
 - **検証の分担**: 自動テストと画面の撮影は、CI の `ios-app` が実行する。シミュレーターは負荷が高く、同じ Mac で並行する作業を遅くするため、手元では `test` と `shots` を実行せず、`build` が通ることだけを確かめ、結果は CI のログと artifact で読む。
 - **CI**（[`ios.yml`](../../.github/workflows/ios.yml)）: アプリに関わるファイルを変えた PR と `main` への push で、`build`・`test`・`shots` を実行する。撮った画面を artifact `ios-screenshots` に、テストの結果（キーボードを出した画面の画像を含む）を `ios-test-result` に残す。
 - **CI の Xcode**: `ios.yml` の `DEVELOPER_DIR` で指定し、SDK と同じ版の iOS シミュレーターがランナーに入っているもののうち、最も新しい版を選ぶ。手元の Xcode のほうが新しいときも、CI の版に無い API は使わない。

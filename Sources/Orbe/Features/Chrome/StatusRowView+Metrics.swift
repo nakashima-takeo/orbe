@@ -3,7 +3,9 @@ import SwiftUI
 extension StatusRowView {
   func tabWidths(_ strip: TabStrip, in row: StatusTabLayout.Row) -> [CGFloat] {
     let fixed = strip.segments.flatMap { segment in
-      segment.cells.map { fixedWidth(hasGlyph: $0.glyph != nil, isJob: segment.isJob) }
+      segment.cells.map {
+        fixedWidth(hasGlyph: $0.glyph != nil, hasMark: trailingMark(of: $0, in: segment) != nil)
+      }
     }
     var widths = StatusTabLayout.widths(
       zip(strip.cells, fixed).map { cell, fixed in
@@ -19,6 +21,11 @@ extension StatusRowView {
 
   func displayTitle(_ cell: TabStrip.Cell) -> String {
     cell.title.isEmpty ? TabTitle.fallback : cell.title
+  }
+
+  func trailingMark(of cell: TabStrip.Cell, in segment: TabStrip.Segment) -> MarkGlyphKind? {
+    if !cell.queuedInstructions.isEmpty { return .returnKey }
+    return segment.isJob ? .job : nil
   }
 
   func homeCellWidth(_ name: String) -> CGFloat {
@@ -46,9 +53,9 @@ extension StatusRowView {
     ceil(fontResolver.width(text, base: fontResolver.tabTitleFont))
   }
 
-  private func fixedWidth(hasGlyph: Bool, isJob: Bool) -> CGFloat {
+  private func fixedWidth(hasGlyph: Bool, hasMark: Bool) -> CGFloat {
     let glyph = hasGlyph ? DSTab.glyphSize + Theme.Space.note : 0
-    let mark = isJob ? DSTab.trailingMarkSize + Theme.Space.note : 0
+    let mark = hasMark ? DSTab.trailingMarkSize + Theme.Space.note : 0
     return Theme.Space.step * 2 + glyph + mark
   }
 }

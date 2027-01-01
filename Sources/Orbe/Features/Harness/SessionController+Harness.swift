@@ -164,6 +164,14 @@ extension SessionController {
     }
   }
 
+  func wireQueue(of body: HarnessTabBody) {
+    let conversation = QueuedConversation.harness(body.conversationId)
+    body.savedQueue = { [queuedInstructions] in queuedInstructions.instructions(of: conversation) }
+    body.saveQueue = { [queuedInstructions] in
+      queuedInstructions.replace(conversation, with: $0)
+    }
+  }
+
   @MainActor
   func saveComposerDraft(_ text: String?, of body: HarnessTabBody) {
     guard !body.isClosed, body.rewind == nil, !body.pendingDraftRestoration.contains(.composer)

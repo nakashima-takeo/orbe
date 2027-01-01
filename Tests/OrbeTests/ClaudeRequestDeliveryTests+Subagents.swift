@@ -63,12 +63,11 @@ extension ClaudeRequestDeliveryTests {
     let scenes: [(String, () throws -> Void)] = [
       ("タブを見る", { self.session.attention.screenDidChange(ScreenVisibility(isKey: true)) }),
       ("受け付けをオフにする", { self.mac.access.setEnabled(false) }),
-      ("最後の登録を消す", { try self.mac.access.remove(device.deviceKey) }),
+      ("最後の登録を消す", { self.mac.access.remove(device.deviceKey) }),
       ("読む", { _ = self.call("get_tab_text") }),
       ("文を送る", { _ = self.call("send_text", ["text": "1"]) }),
       ("キーを送る", { _ = self.call("send_key", ["key": "enter"]) }),
       ("エージェントに問う", { _ = self.call("prompt_agent", ["text": "続けて"]) }),
-      ("状態をリセットする", { self.session.resetAgentState(of: tab) }),
     ]
     for (scene, appear) in scenes {
       session.attention.screenDidChange(ScreenVisibility())
@@ -88,6 +87,25 @@ extension ClaudeRequestDeliveryTests {
       try notice(.working)
       XCTAssertEqual(try rows(), [], scene)
     }
+  }
+
+  func testAResetEndsTheRequestsThatAreNotOnTheScreen() throws {
+    try startWorking()
+    let tab = try XCTUnwrap(session.controlResolveTab(1))
+    let (held, unconnected) = (try askBySubagent("ls"), try askBySubagent("pwd"))
+    let hook = hold(held)
+    tab.resetAgentState()
+    XCTAssertNil(try decision(from: hook), "待つフックが残る")
+    XCTAssertNil(try decision(from: connect(unconnected)), "後からつながったフックを待たせる")
+    XCTAssertEqual(try rows(), [])
+    XCTAssertEqual(tab.agentState, "idle")
+
+    try notice(.blocked, "approve Bash: ls")
+    XCTAssertEqual(tab.agentState, "waiting")
+    clock.advance(by: 2)
+    XCTAssertEqual(try rows().map(\.heading), ["approve Bash: ls"])
+    try notice(.working)
+    XCTAssertEqual(try rows(), [])
   }
 
   func testARequestIsNotHeldWhileNoDeviceCanAnswer() throws {

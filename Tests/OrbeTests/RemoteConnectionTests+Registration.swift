@@ -117,7 +117,7 @@ extension RemoteConnectionTests {
     let onFirst = try macs[0].register()
     let onSecond = try macs[1].register(onFirst)
     XCTAssertNotEqual(onFirst.info?.macId, onSecond.info?.macId)
-    try macs[0].access.remove(onFirst.publicKey)
+    macs[0].access.remove(onFirst.publicKey)
     try macs[1].signIn(onSecond).accepts("list_tabs")
   }
 }

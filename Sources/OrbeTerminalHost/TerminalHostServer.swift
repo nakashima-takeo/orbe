@@ -98,7 +98,7 @@ public final class TerminalHostServer: @unchecked Sendable {
       defer { isSwapping = true }
       return !isSwapping
     }
-    guard isFirst else { return connection.refuseSwap(HostSwap.Failure("already swapping")) }
+    guard isFirst else { return connection.refuseSwap(.alreadySwapping) }
     DispatchQueue.global(qos: .userInitiated).async { [self] in
       let failure = HostSwap(executable: executable, server: self, connection: connection).run()
       lock.withLock { isSwapping = false }
@@ -118,7 +118,7 @@ public final class TerminalHostServer: @unchecked Sendable {
   ) throws -> Never {
     try queue.sync {
       guard let lifetime, connection.suspend() else {
-        throw HostSwap.Failure("the requesting connection is closed")
+        throw HostSwap.Failure.connectionClosed
       }
       defer { connection.resume() }
       try Self.waitUntilReady(lifetime, until: deadline)
@@ -134,9 +134,9 @@ public final class TerminalHostServer: @unchecked Sendable {
     while true {
       switch lifetime.swapReadiness {
       case .ready: return
-      case .ending: throw HostSwap.Failure("the terminal host is ending")
+      case .ending: throw .hostEnding
       case .otherConnections:
-        guard .now() < deadline else { throw HostSwap.Failure("other connections remain") }
+        guard .now() < deadline else { throw .otherConnections }
         usleep(connectionCheckInterval)
       }
     }

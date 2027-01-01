@@ -6,24 +6,60 @@ struct TerminalAgent: Equatable {
   var slot = AgentSlot.none
   var run: AgentRun?
   var raised = RaisedRequests()
+  // 入力欄でターンが失敗でなく完了し、次がまだ始まっていない。既読にしても変わらない。
+  private(set) var hasCompletedTurn = false
+
+  init() {}
+
+  init(_ kept: KeptTab) {
+    (slot, run, raised) = (kept.agentSlot, kept.run, kept.requests)
+    hasCompletedTurn = slot.report?.hasSucceeded == true && isBetweenTurns
+  }
 
   mutating func apply(
     _ report: TerminalReport, receivedAt: Date, holds: () -> Bool
   ) -> (applied: AgentSlot.Applied?, ended: [RaisedRequests.Ended]) {
+    let prior = self
     let ended = raised.apply(report, during: run, receivedAt: receivedAt, holds: holds)
-    return (slot.apply(report, run: &run, receivedAt: receivedAt), ended)
+    let applied = slot.apply(report, run: &run, receivedAt: receivedAt)
+    followTurn(after: prior)
+    return (applied, ended)
+  }
+
+  private mutating func followTurn(after prior: TerminalAgent) {
+    guard let report = slot.report, slot.identity == prior.slot.identity, isBetweenTurns else {
+      hasCompletedTurn = false
+      return
+    }
+    if prior.isInTurn || report.hasFailed { hasCompletedTurn = report.hasSucceeded }
+  }
+
+  private var isInTurn: Bool { slot.report?.isRunning == true || run?.isOngoing == true }
+
+  // 入力欄を離れた後は、同じタブで、ID がまだ届いていない別の会話を開いていることがある。
+  private var isBetweenTurns: Bool { !isInTurn && slot.report?.hasLeftInput != true }
+
+  mutating func beginNextTurn() {
+    hasCompletedTurn = false
+    markRead()
+  }
+
+  mutating func markRead() {
+    slot.updateReport { if $0.state == "done" { $0.state = "idle" } }
   }
 
   mutating func end(leaving slot: AgentSlot) -> [RaisedRequests.Ended] {
     run = nil
+    hasCompletedTurn = false
     self.slot = slot
-    return raised.endAll(.agentEnded, at: Date())
+    return raised.endAll(.agentEnded)
   }
 
-  mutating func reset() {
+  mutating func reset() -> [RaisedRequests.Ended] {
     run = nil
-    raised.treatAllAsShown()
+    hasCompletedTurn = false
     slot.updateReport { $0.reset() }
+    return raised.endUnshown(.agentEnded, at: Date())
   }
 }
 

@@ -8,9 +8,10 @@ struct PermissionView: View {
       Text(permission.question)
         .textStyle(16, line: 25, weight: .semibold)
         .accessibilityAddTraits(.isHeader)
+      if let folder = permission.folder { FolderLine(folder: folder) }
       if let title = permission.visibleTitle { MaterialText(text: title) }
-      ForEach(permission.materials.indices, id: \.self) { index in
-        switch permission.materials[index] {
+      ForEach(permission.materials.enumerated(), id: \.offset) { _, material in
+        switch material {
         case .command(let excerpt): CommandBox(command: excerpt.text.markingBlankLines)
         case .text(let excerpt): MaterialText(text: excerpt.text)
         case .arguments(let excerpt):
@@ -18,12 +19,32 @@ struct PermissionView: View {
         case .diff(let diff): DiffView(diff: diff)
         }
       }
-      if permission.isIncomplete {
-        Text("表示上限を超えたため一部の内容を省略しました。")
-          .textStyle(14, line: 21)
-          .foregroundStyle(Palette.textSecondary)
-      }
+      if permission.isIncomplete { OmissionLine() }
     }
+  }
+}
+
+struct FolderLine: View {
+  let folder: String
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 2) {
+      Text("作業フォルダー")
+        .textStyle(13, line: 20)
+        .foregroundStyle(Palette.textMuted)
+      Text(folder)
+        .textStyle(13, line: 20, isMono: true)
+        .foregroundStyle(Palette.textSecondary)
+    }
+    .accessibilityElement(children: .combine)
+  }
+}
+
+struct OmissionLine: View {
+  var body: some View {
+    Text("表示上限を超えたため一部の内容を省略しました。")
+      .textStyle(14, line: 21)
+      .foregroundStyle(Palette.textSecondary)
   }
 }
 

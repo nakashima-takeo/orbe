@@ -86,6 +86,7 @@ extension SessionController {
       !body.isConnecting, case .fresh = body.binding,
       let wsIndex = store.workspaceIndex(of: tab)
     else { return false }
+    body.autoResendsFirstInput = true
     startFreshHarnessConnect(
       body: body, tab: tab, workspace: workspaces[wsIndex], pendingFirstInput: input)
     return body.isConnecting

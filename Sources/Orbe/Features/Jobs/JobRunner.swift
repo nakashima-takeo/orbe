@@ -1,5 +1,6 @@
 import Foundation
 import OrbeJobCore
+import os
 
 @MainActor
 final class JobRunner {
@@ -141,7 +142,11 @@ extension JobRunner {
     let changes = JobStateChanges(attempts: attempts, checks: checks, worktrees: changed)
     do { follow(try startAndSave(next, adding: changes)) } catch {
       guard phase == .ready else { return }
-      NSLog("%@", "[jobs] failed to save runs, retrying: \(error)")
+      Log.jobs.warning(
+        """
+        failed to save runs, retrying: \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
       runs = next
       unsaved = changes.adding(earlier: unsaved)
       apply(changed)

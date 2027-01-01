@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import SystemConfiguration
+import os
 
 struct TailnetAddress: Equatable {
   struct Range {
@@ -72,7 +73,9 @@ final class SystemTailnetAddressMonitor: TailnetAddressMonitoring {
       SCDynamicStoreSetNotificationKeys(store, nil, Self.interfaces),
       SCDynamicStoreSetDispatchQueue(store, .main)
     else {
-      NSLog("%@", "[remote] cannot watch network addresses: \(SCErrorString(SCError()))")
+      let code = SCError()
+      let reason = String(cString: SCErrorString(code))
+      Log.remote.warning("cannot watch network addresses: \(code) (\(reason, privacy: .public))")
       return
     }
     self.store = store

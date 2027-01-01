@@ -196,7 +196,8 @@ extension HarnessConversationStoreTests {
     store.finalizeTabClose(conversationId: id, isHeldByJob: false)
 
     XCTAssertFalse(store.isAvailable)
-    XCTAssertEqual(faults.count, 1)
+    XCTAssertEqual(
+      faults, ["harness conversation database broke while running: SQLite 11: broken conversation"])
     XCTAssertTrue(store.pendingComposerDrafts.isEmpty)
     XCTAssertEqual(try database.loadStash(scope: scope), Self.items)
     XCTAssertEqual(try database.loadComposerDraft(scope: scope), "保存済み")

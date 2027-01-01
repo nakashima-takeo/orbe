@@ -229,7 +229,7 @@ extension WorktreePaletteTests {
 
   func testIssueCreatesItsBranchAndPassesTheFirstInputUnlessTurnedOff() throws {
     let p = gitHubModel()
-    var executed: [(WorktreeDestination, WorktreePaletteFirstInput.Subject?)] = []
+    var executed: [(WorktreeDestination, WorktreeFirstInput.Subject?)] = []
     p.onExecute = { executed.append(($0, $1)) }
     p.selectCategory(.issues)
     XCTAssertEqual(p.selectedItemPlan, .create(name: "issue/221"))
@@ -238,7 +238,7 @@ extension WorktreePaletteTests {
     p.submit()
     let id = try XCTUnwrap(GitHubItemID(repo: "orbe-dev/orbe", number: 221))
     XCTAssertEqual(executed.first?.0.isNewBranch(named: "issue/221"), true)
-    XCTAssertEqual(executed.first?.1, WorktreePaletteFirstInput.Subject(item: id, kind: .issue))
+    XCTAssertEqual(executed.first?.1, WorktreeFirstInput.Subject(item: id, kind: .issue))
 
     p.toggleFirstInput()
     p.submit()

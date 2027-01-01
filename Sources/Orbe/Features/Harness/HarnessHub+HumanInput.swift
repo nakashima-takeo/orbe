@@ -3,6 +3,53 @@ import Foundation
 extension HarnessHub {
   @discardableResult
   func submitHuman(_ text: String, retryLimit: HarnessAgyManualRetry.Limit? = nil) -> Bool {
+    receive(text) {
+      let limit = owner == .tab ? retryLimit ?? pendingRetryLimit() : nil
+      send($0, retryLimit: limit)
+    }
+  }
+
+  // 利用上限の回復を待っている途中のターンは、捨てずに続ける。
+  func queueHuman(_ text: String, id: UUID) -> Bool {
+    // モデルの切り替えは予約に入らず、その場で行う。
+    if let slash = HarnessSlashInput(text), slash.name == "model", slash.argument != nil,
+      modelSwitchBlocker != nil
+    {
+      return false
+    }
+    return receive(text) {
+      if rootSession.recoveryWait == nil, !queuesHumanInput, !rootSession.hasStartingInbox {
+        send($0, id: id, retryLimit: owner == .tab ? pendingRetryLimit() : nil)
+      } else {
+        enqueue($0, id: id)
+      }
+    }
+  }
+
+  func resumeQueued(_ instructions: [QueuedInstruction]) {
+    rootSession.insertBeforeQueued(
+      instructions.map {
+        HarnessInboxItem(id: $0.id, delivery: utterance($0.text), startsTurn: true)
+      })
+  }
+
+  func sendRestoredQueued(_ instruction: QueuedInstruction) {
+    let limit = owner == .tab ? pendingRetryLimit() : nil
+    send(utterance(instruction.text), id: instruction.id, retryLimit: limit)
+  }
+
+  func cancelQueued(_ id: UUID) -> Bool {
+    guard !closing, rootSession.cancelInput(id) else { return false }
+    if let wait = rootSession.recoveryWait, wait.inProgressTurn == nil,
+      !rootSession.hasStartingInbox
+    {
+      releaseRootRecoveryWait()
+    }
+    notify(.sessionsChanged)
+    return true
+  }
+
+  private func receive(_ text: String, deliver: (HarnessDelivery) -> Void) -> Bool {
     guard !closing else { return false }
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return false }
@@ -11,8 +58,7 @@ extension HarnessHub {
     if let slash = HarnessSlashInput(trimmed), slash.name == "model" {
       handleSlashModel(argument: slash.argument)
     } else {
-      let limit = owner == .tab ? retryLimit ?? pendingRetryLimit() : nil
-      send(utterance(text), retryLimit: limit)
+      deliver(utterance(text))
     }
     return true
   }
@@ -67,11 +113,21 @@ extension HarnessHub {
     return pending.retry.limit
   }
 
-  func send(_ delivery: HarnessDelivery, retryLimit: HarnessAgyManualRetry.Limit? = nil) {
+  func send(
+    _ delivery: HarnessDelivery, id: UUID = UUID(),
+    retryLimit: HarnessAgyManualRetry.Limit? = nil
+  ) {
     guard !closing else { return }
     pendingAgyRetry = nil
-    releaseRootRecoveryWaitForNewInput()
-    rootSession.enqueue(delivery: delivery, answers: nil, startsTurn: true, retryLimit: retryLimit)
+    releaseRootRecoveryWait()
+    enqueue(delivery, id: id, retryLimit: retryLimit)
+  }
+
+  private func enqueue(
+    _ delivery: HarnessDelivery, id: UUID, retryLimit: HarnessAgyManualRetry.Limit? = nil
+  ) {
+    rootSession.enqueue(
+      id: id, delivery: delivery, answers: nil, startsTurn: true, retryLimit: retryLimit)
     notify(.sessionsChanged)
   }
 

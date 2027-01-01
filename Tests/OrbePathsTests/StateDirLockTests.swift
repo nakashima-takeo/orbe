@@ -44,14 +44,15 @@ final class StateDirLockTests: XCTestCase {
 
   func testDirectoryThatCannotBeLockedIsNotReportedAsHeld() {
     let missing = directory.appendingPathComponent("missing", isDirectory: true)
-    guard case .unavailable = StateDirLock.acquire(.instance, in: missing) else {
-      return XCTFail("ロックファイルを作れないことが分からない")
-    }
+    guard case .unavailable(let reason, let path) = StateDirLock.acquire(.instance, in: missing)
+    else { return XCTFail("ロックファイルの作成失敗を検出できません") }
+    XCTAssertEqual(reason, .open(ENOENT))
+    XCTAssertEqual(path, missing.appendingPathComponent("instance.lock").path)
 
     XCTAssertEqual(mkfifo(lockFile.path, 0o600), 0)
-    guard case .unavailable = StateDirLock.acquire(.instance, in: directory) else {
-      return XCTFail("ロックに対応しないことが分からない")
-    }
+    guard case .unavailable(.flock, let path) = StateDirLock.acquire(.instance, in: directory)
+    else { return XCTFail("専有操作の失敗を検出できません") }
+    XCTAssertEqual(path, lockFile.path)
   }
 
   func testALinkInPlaceOfTheLockFileLeavesItsTargetUntouched() throws {

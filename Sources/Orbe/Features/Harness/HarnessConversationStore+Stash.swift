@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 extension HarnessConversationStore {
   @discardableResult
@@ -13,7 +14,11 @@ extension HarnessConversationStore {
       for id in deleted { removePendingComposerDraft(scope: .conversation(id)) }
       return deleted.count
     } catch {
-      NSLog("%@", "[harness] failed to prune closed conversations: \(error)")
+      Log.harness.warning(
+        """
+        failed to prune closed conversations: \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
       return 0
     }
   }
@@ -110,7 +115,12 @@ extension HarnessConversationStore {
     } catch {
       faultIfBroken(error)
       guard isAvailable else { return }
-      NSLog("%@", "[harness] failed to check conversation \(id): \(error)")
+      Log.harness.error(
+        """
+        failed to check conversation \(id, privacy: .public): \
+        \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
     }
     guard let pending = pendingComposerDrafts[scope] else { return }
     let saved = writeDraftData("save composer draft for \(id)") {
@@ -128,7 +138,11 @@ extension HarnessConversationStore {
       try database.transaction { try change(database) }
       return true
     } catch {
-      NSLog("%@", "[harness] failed to \(operation): \(error)")
+      Log.harness.error(
+        """
+        failed to \(operation, privacy: .public): \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
       faultIfBroken(error)
       return false
     }

@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 struct StateFileQuarantine {
   private var unsalvagedOriginal: URL?
@@ -30,11 +31,20 @@ struct StateFileQuarantine {
     let dest = dir.appendingPathComponent(prefix + stamp.string(from: Date()) + suffix)
     do {
       try fm.moveItem(at: url, to: dest)
-      NSLog("%@", "[state] quarantined unreadable \(url.lastPathComponent) to \(dest.path)")
+      Log.state.notice(
+        """
+        quarantined unreadable \(url.lastPathComponent, privacy: .public) \
+        to \(dest.lastPathComponent, privacy: .public) (\(dest.path, privacy: .private))
+        """)
     } catch {
       guard fm.fileExists(atPath: url.path) else { return }
       unsalvagedOriginal = url
-      NSLog("%@", "[state] quarantine failed, save disabled: \(url.path)")
+      Log.state.error(
+        """
+        quarantine failed for \(url.lastPathComponent, privacy: .public), save disabled: \
+        \(Log.errorSummary(error), privacy: .public) (\(String(describing: error), privacy: .private)) \
+        \(url.path, privacy: .private)
+        """)
     }
   }
 }

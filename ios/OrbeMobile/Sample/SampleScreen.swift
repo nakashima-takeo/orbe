@@ -2,4 +2,8 @@ enum SampleScreen: String, CaseIterable {
   case list, gw, emit, plan, docs, job, mac, fail, offline
   case spaces, rate, server, new, add, confirm, refused, settings
   case diff, heading, arguments, omitted, tail
+  case connecting, none, multi, scope, sending, cut, unreadable
+  case answered, blocked, dormant, older, background, notice
+  case sources, partial, picked, folder
+  case creating, starts, ended, failed, unknown, closed, stalled, failedUnreadable
 }

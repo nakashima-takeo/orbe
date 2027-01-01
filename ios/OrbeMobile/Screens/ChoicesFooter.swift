@@ -5,32 +5,62 @@ struct ChoicesFooter: View {
   let content: RequestContent
 
   @Environment(AppState.self) private var state
-  @State private var writing: Choice?
-  @State private var hasFailed = false
+  @State private var revising: Choice?
+
+  private var isSending: Bool { state.isSending(.answer(request)) }
 
   var body: some View {
     ScreenFooter {
-      VStack(spacing: 0) {
-        if hasFailed { FailureLine(text: Self.failure) }
-        if let writing {
-          Composer(placeholder: "修正内容を入力…") { choose(writing, text: $0) }
-        } else {
-          VStack(spacing: 8) {
-            ForEach(content.choices) { choice in
-              Button(choice.label) {
-                if choice.requiresText { writing = choice } else { choose(choice) }
-              }
-              .buttonStyle(ActionButtonStyle(style: content.style(of: choice)))
-            }
-          }
+      OperationFailureLine(operation: .answer(request))
+      if let revising {
+        Composer(
+          placeholder: "修正内容を入力…", text: Bindable(state)[revision: request], isSending: isSending
+        ) {
+          await state.choose(
+            revising, for: request,
+            text: state[revision: request].trimmingCharacters(in: .whitespacesAndNewlines))
         }
+      } else {
+        // 説明の長い選択肢があり、画面の半分に収まらないときは、並び全体をスクロールする。
+        ViewThatFits(in: .vertical) {
+          buttons
+          ScrollView { buttons }
+        }
+        .disabled(isSending)
       }
     }
   }
 
-  private func choose(_ choice: Choice, text: String? = nil) {
-    hasFailed = !state.choose(choice, for: request, content, text: text)
+  private var buttons: some View {
+    VStack(spacing: 8) {
+      ForEach(content.choices) { choice in
+        Button {
+          if choice.requiresText {
+            revising = choice
+          } else {
+            Task { await state.choose(choice, for: request) }
+          }
+        } label: {
+          ChoiceLabel(choice: choice).sending(state.isSending(choice, for: request))
+        }
+        .buttonStyle(ActionButtonStyle(style: content.style(of: choice)))
+      }
+    }
   }
+}
 
-  static let failure = "回答を送信できませんでした。通信状況を確認してください。"
+private struct ChoiceLabel: View {
+  let choice: Choice
+
+  var body: some View {
+    VStack(spacing: 5) {
+      Text(choice.label)
+      if let description = choice.description {
+        Text(description)
+          .textStyle(13, line: 19)
+          .multilineTextAlignment(.leading)
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
+    }
+  }
 }
