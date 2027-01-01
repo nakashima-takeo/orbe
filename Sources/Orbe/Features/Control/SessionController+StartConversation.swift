@@ -152,7 +152,7 @@ extension SessionController {
   ) async -> StartConversationReply {
     let reply = StartConversationReply(
       await conversationStart(of: tab, terminalLimit: Self.conversationStartLimit), tabId: tab.id)
-    if reply.outcome == .notStarted {
+    if reply.outcome != .started {
       whenConversationStarts(in: tab, progress.confirmStart)
     }
     return reply
