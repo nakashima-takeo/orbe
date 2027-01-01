@@ -70,7 +70,7 @@ final class GitRepo {
 
   private static func rejectsUnnamedRepository(_ line: String) -> Bool {
     line.hasPrefix("fatal: not a git repository (or any")
-      // リンクされた worktree では、git は場所の代わりに (null) と書く。
+      // git 2.54・2.55 は、`.git` ファイルの指す場所を (null) と書く。
       || line == "fatal: not a git repository: (null)"
   }
 
