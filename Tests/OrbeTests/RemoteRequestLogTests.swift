@@ -10,7 +10,7 @@ final class RemoteRequestLogTests: OrbeTestCase {
 
   private static let refusal = ControlError(code: -32004, message: "workspace not found")
 
-  private var starts = 0
+  var starts = 0
 
   func key(_ device: UInt8 = 1, _ id: UUID = UUID()) -> RemoteRequestKey {
     RemoteRequestKey(deviceKey: Data([device]), requestId: id)

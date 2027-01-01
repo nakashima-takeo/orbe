@@ -108,6 +108,9 @@ extension SessionControllerStartSourcesTests {
     ControlServer.shared.target = session
     _ = try socket.call("watch_state")
     _ = try begin("branch:missing", from: phone)
+    pumpMain(
+      until: { mac.access.requestLog.entries.first?.startReply?.outcome == .failed },
+      timeout: 20, "失敗が記録されない")
     let failed: StartConversationReply = try result("start", on: phone)
     XCTAssertEqual(failed.outcome, .failed)
     nextTurn()
@@ -140,14 +143,16 @@ extension SessionControllerStartSourcesTests {
     let tablet = try mac.signIn(mac.register(RemoteDevice(name: "iPad")))
     let request = try begin("remote:origin/feat", from: phone)
     pumpMain(until: { hasReachedGate }, timeout: 20, "作成が始まらない")
-    for (id, startId) in [("cancel", request.requestId), ("other", UUID())] {
+    for id in ["cancel", "again"] {
       tablet.send([
         "id": id, "method": "cancel_start",
-        "params": ["startId": startId.uuidString, "requestId": UUID().uuidString],
+        "params": [
+          "startId": request.requestId.uuidString, "requestId": UUID().uuidString,
+        ],
       ])
     }
-    let other: CancelStartReply = try result("other", on: tablet)
-    XCTAssertEqual(other, CancelStartReply(outcome: .notFound), "片付けが終わるまで応答しない")
+    let again: CancelStartReply = try result("again", on: tablet)
+    XCTAssertEqual(again, CancelStartReply(outcome: .notFound), "止めている途中")
     pumpMain(until: { session.worktreeStarts.isEmpty }, timeout: 20, "止まらない")
 
     let cancelled: CancelStartReply = try result("cancel", on: tablet)

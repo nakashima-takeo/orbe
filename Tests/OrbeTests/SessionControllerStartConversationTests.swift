@@ -191,7 +191,8 @@ final class SessionControllerStartConversationTests: OrbeTestCase {
 
     let started = try session.controlStartConversation(request("harness"))
     setAdapter("")
-    XCTAssertEqual(try finish(started).outcome, .failed)
+    var hasStarted = false
+    XCTAssertEqual(try finish(started) { hasStarted = true }.outcome, .failed)
     let tab = try XCTUnwrap(
       session.current.tabs.first { $0.id == started.ifInterrupted.tabId })
     let body = try XCTUnwrap(tab.harnessBody)
@@ -205,7 +206,9 @@ final class SessionControllerStartConversationTests: OrbeTestCase {
 
     setAdapter("")
     XCTAssertFalse(session.submitFreshFirstInput(.stash(kept), for: tab), "前提: 接続を開始できない")
+    XCTAssertFalse(hasStarted)
     XCTAssertEqual(recoverAdapter(), [.claude], "Mac で送った指示は送り直す")
+    pumpMain(until: { hasStarted }, "失敗の後に始まったことが伝わらない")
   }
 
   func testAnAgentThatHasNotStartedOrHasEndedIsReportedWithItsTab() throws {

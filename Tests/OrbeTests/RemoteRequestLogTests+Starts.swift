@@ -34,7 +34,8 @@ extension RemoteRequestLogTests {
       key(1, request.requestId), verb: RemoteRequestLog.startVerb,
       ifInterrupted: StartConversationReply(outcome: .unknown), conversation: request
     ) { () throws(ControlError) in
-      RemoteRequestLog.Started(
+      self.starts += 1
+      return RemoteRequestLog.Started(
         ifInterrupted: StartConversationReply(outcome: .unknown), finish: finish)
     }
   }
@@ -136,6 +137,7 @@ extension RemoteRequestLogTests {
     }
     XCTAssertEqual(listed(by: log).starts.map(\.state), ["not_started"])
     progress?.confirmStart()
+    XCTAssertEqual(try start(sent, in: log, as: .started).outcome, .notStarted, "始まった後の送り直し")
     XCTAssertEqual(listed(by: reopen()).starts, [])
     XCTAssertEqual(listed(by: reopen()).tabs.map(\.startId), [sent.requestId])
     XCTAssertEqual(promptFiles(), [])
@@ -170,9 +172,10 @@ extension RemoteRequestLogTests {
     let log = reopen()
     let sent = request()
     assertRefused(-32000) { try start(sent, in: log) }
+    XCTAssertEqual(starts, 0)
     XCTAssertEqual(listed(by: log).starts, [])
     try FileManager.default.removeItem(at: promptsFolder)
-    XCTAssertEqual(try start(sent, in: log, as: .started).outcome, .started, "実行していない")
+    XCTAssertEqual(try start(sent, in: log, as: .started).outcome, .started)
   }
 
   func testAPromptWithoutARowIsRemovedWhenOrbeOpens() throws {
