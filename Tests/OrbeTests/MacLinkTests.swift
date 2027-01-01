@@ -183,7 +183,7 @@ final class MacLinkTests: OrbeTestCase {
     let (mac, phone) = makePair()
     _ = try mac.register(RemoteDevice(name: "iPad"))
     let link = try phone.connect(to: mac)
-    try mac.access.remove(phone.deviceKey.publicKey)
+    mac.access.remove(phone.deviceKey.publicKey)
     phone.awaitWaits([1, 15])
     phone.clock.advance(by: 1)
     awaitStatus(.unreachable(.notRegistered), of: link)

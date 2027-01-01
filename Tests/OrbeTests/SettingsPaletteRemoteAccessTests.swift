@@ -174,7 +174,7 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
     XCTAssertEqual(selected(palette)?.label, "登録の情報をコピー")
   }
 
-  func testUnregisteringReturnsToTheListOrTellsWhyItFailed() throws {
+  func testUnregisteringReturnsToTheListAndTellsUntilItIsSaved() throws {
     let mac = makeMac()
     let device = try mac.register()
     let wire = try mac.signIn(device)
@@ -186,15 +186,22 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
 
     XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o500), 0)
     palette.render.onActivate()
+    wire.waitForDisconnect()
+    XCTAssertEqual(selected(palette)?.label, "デバイスを登録")
+    try activate("接続を受け付ける  オン", in: palette)
     XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o700), 0)
+    let reason = try XCTUnwrap(mac.access.saveError).localizedDescription
+    XCTAssertEqual(
+      labels(palette),
+      [
+        "設定を保存できませんでした（\(reason)）。次に「接続を受け付ける」かデバイスの登録を変えたときと、"
+          + "Orbe を終了したときに、もう一度保存します。保存できないまま開き直すと、変更が元に戻ることがあります。",
+        "接続を受け付ける  オフ", "デバイスを登録", "通知の鍵",
+      ])
     XCTAssertEqual(palette.render.rows.first?.failure, true)
-    XCTAssertEqual(mac.access.devices.count, 1)
-    try wire.accepts("list_tabs")
 
     palette.render.onActivate()
-    wire.waitForDisconnect()
     XCTAssertEqual(labels(palette), ["接続を受け付ける  オン", "デバイスを登録", "通知の鍵"])
-    XCTAssertEqual(selected(palette)?.label, "デバイスを登録")
   }
 
   func testTheDevicePageClosesWhenTheDeviceUnregistersItself() throws {

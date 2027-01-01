@@ -8,13 +8,14 @@ extension ControlServer {
     code: -32000, message: "terminal not responding (screen text not read; retry later)")
 
   func getTabText(id: Any?, params p: ControlParams, conn: Connection) {
-    let showsRequests = if case .controlSocket = conn.peer { true } else { false }
+    let peer = conn.peer
+    let showsRequests = if case .controlSocket = peer { true } else { false }
     DispatchQueue.main.async { [weak conn] in
       let respond = { (result: Result<Any, ControlError>) in
         self.queue.async { conn?.respond(id: id, result: result) }
       }
       let request = Result { () throws(ControlError) in
-        try Self.tabTextRequest(self.requireTarget(), p, showsRequests: showsRequests)
+        try Self.tabTextRequest(self.requireTarget(for: peer), p, showsRequests: showsRequests)
       }.flatMap { $0 }
       switch request {
       case .failure(let error):

@@ -172,8 +172,9 @@ extension ControlServer {
     } catch {
       return conn.respond(id: id, result: .failure(error))
     }
+    let peer = conn.peer
     withJobs(id: id, conn: conn, missing: "run") { jobs in
-      let target = try self.requireTarget()
+      let target = try self.requireTarget(for: peer)
       return try target.controlOpenConversation(try jobs.conversationsToOpen(of: run, step: step))
         .get()
     }
