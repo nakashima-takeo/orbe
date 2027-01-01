@@ -89,7 +89,7 @@ extension AgentSlot {
       self = .live(session: session, report: ownReport)
       return
     }
-    let message = hookReport.agentMessage.map(AgentReport.Message.text)
+    let message = hookReport.reportMessage
     let hasLeftInput = ownReport?.hasLeftInput == true
     guard let prior = report, prior.state == hookReport.state else {
       self = .live(
@@ -99,7 +99,9 @@ extension AgentSlot {
           hasLeftInput: hasLeftInput))
       return
     }
-    let keepsMessage = hookReport.messageSource != "tool" && prior.message?.isFromTool == true
+    let keepsMessage =
+      !hookReport.hasFailed && hookReport.messageSource != "tool"
+      && prior.message?.isFromTool == true
     self = .live(
       session: session,
       report: AgentReport(
@@ -157,7 +159,7 @@ extension AgentSlot {
     case (.idle, _): if prior.isRunning { change(to: "idle", at: date) }
     case (.done, let end?): change(to: "done", saying: end.message, at: date)
     // 預かったのが応答なら使わない。エラーになったのはその後の応答で、エラーの文は、続けて届く hook の報告が運ぶ。
-    case (.error, let end?) where !end.hasResponse:
+    case (.error, let end?) where end.message?.isFailure == true:
       change(to: "done", saying: end.message, at: date)
     default: if wasWaiting { endWait(as: "idle", at: date) }
     }
@@ -181,15 +183,14 @@ extension AgentSlot {
   }
 
   private mutating func change(
-    to state: String, saying message: AgentMessage? = nil,
+    to state: String, saying message: AgentReport.Message? = nil,
     keeping heldEnd: AgentReport.HeldEnd? = nil, at date: Date
   ) {
     guard case .live(let session, let prior?) = self, prior.state != state else { return }
     self = .live(
       session: session,
       report: AgentReport(
-        state: state, message: message.map(AgentReport.Message.text), stateChangedAt: date,
-        heldEnd: heldEnd))
+        state: state, message: message, stateChangedAt: date, heldEnd: heldEnd))
   }
 
   private mutating func applyState(_ status: ProgramStatus, of command: String, at date: Date) {
@@ -244,6 +245,10 @@ extension AgentHookReport {
     message.map { AgentMessage(text: $0, source: messageSource, questions: questions ?? []) }
   }
 
+  fileprivate var reportMessage: AgentReport.Message? {
+    hasFailed ? .turnFailed(detail: message) : agentMessage.map(AgentReport.Message.text)
+  }
+
   var followsRun: Bool {
     AgentCatalog.profile(agent)?.programStatus.decides == .hookGaps
   }
@@ -257,18 +262,20 @@ extension AgentHookReport {
     guard state == "done" || completion != nil else {
       return (self, state == "waiting" || state == "idle" && isOngoing ? prior?.heldEnd : nil)
     }
-    let message =
-      completion == nil
-      ? agentMessage : completion?.message.map { AgentMessage(text: $0, source: "tool") }
+    var report = self
+    if let completion {
+      report.message = completion.message
+      report.messageSource = completion.message.map { _ in "tool" }
+    }
     let holds =
       isOngoing && prior?.isRunning == true
       || completion != nil && run?.hasEnded(since: date) != true
-    var report = self
-    (report.state, report.completion) = (holds ? "working" : "done", nil)
-    (report.message, report.messageSource) = holds ? (nil, nil) : (message?.text, message?.source)
-    return (
-      report, holds ? AgentReport.HeldEnd(message: message, hasResponse: response != nil) : nil
-    )
+    (report.state, report.completion) = ("done", nil)
+    guard holds else { return (report, nil) }
+    let heldEnd = AgentReport.HeldEnd(message: report.reportMessage)
+    report.state = "working"
+    (report.message, report.messageSource, report.hasFailed) = (nil, nil, false)
+    return (report, heldEnd)
   }
 }
 
@@ -279,9 +286,7 @@ struct AgentReport: Equatable {
   }
 
   struct HeldEnd: Equatable {
-    var message: AgentMessage?
-    // API のエラーで終わったターンの報告は、応答を持たない。
-    var hasResponse: Bool
+    var message: Message?
   }
 
   struct Completion: Equatable {

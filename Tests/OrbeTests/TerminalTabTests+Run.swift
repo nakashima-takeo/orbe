@@ -6,7 +6,7 @@ import XCTest
 extension TerminalTabTests {
   private static let first = "1 つ目の応答"
   private static let last = "最後の応答"
-  private static let failure = "API Error: 500"
+  private static let failure = "ターンが失敗しました: API Error: 500"
 
   private static func stops(_ reply: String) -> Input {
     .hook(
@@ -15,8 +15,12 @@ extension TerminalTabTests {
         response: reply))
   }
 
-  private static let failsToRespond = hook(
-    "done", message: AgentMessage(text: failure, source: "tool"))
+  private static let failsToRespond = Input.hook(
+    AgentHookReport(
+      agent: "claude", state: "done", message: AgentMessage(text: "API Error: 500", source: "tool"),
+      hasFailed: true))
+  private static let isNotResumed = Input.hook(
+    AgentHookReport(agent: "claude", state: "done", hasFailed: true))
   private static let interrupted = hook("idle")
   private static let turnBegins = [
     Step(input: terminal(.working), state: nil),
@@ -150,6 +154,12 @@ extension TerminalTabTests {
       [
         Step(input: Self.failsToRespond, at: 1, state: "working"),
         Step(input: Self.terminal(.error), at: 2, state: "done", since: 2, shows: Self.failure),
+      ])
+    playTurn(
+      "上限に達した後に自動で再開しないと、失敗として done になる",
+      [
+        Step(input: Self.terminal(.error), at: 1, state: "working"),
+        Step(input: Self.isNotResumed, at: 2, state: "done", since: 2, shows: "ターンが失敗しました"),
       ])
   }
 }
