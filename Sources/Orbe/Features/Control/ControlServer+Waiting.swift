@@ -72,9 +72,10 @@ extension ControlServer {
     } catch {
       return conn.respond(id: id, result: .failure(error))
     }
+    let peer = conn.peer
     DispatchQueue.main.async {
       let sent = Result { () throws(ControlError) in
-        let target = try self.requireTarget()
+        let target = try self.requireTarget(for: peer)
         guard let tab = target.controlResolveTab(tabId) else {
           throw ControlError(code: -32004, message: "tab not found")
         }
@@ -98,9 +99,10 @@ extension ControlServer {
     id: Any?, conn: Connection, timeoutMs: Int,
     launch: @escaping (ControlTarget) -> Result<AgentLaunch, ControlError>
   ) {
+    let peer = conn.peer
     DispatchQueue.main.async {
       let outcome = Result { () throws(ControlError) in
-        launch(try self.requireTarget())
+        launch(try self.requireTarget(for: peer))
       }.flatMap { $0 }
       self.queue.async {
         switch outcome {

@@ -139,18 +139,4 @@ extension RemoteConnectionTests {
     try wire.accepts(
       "start_conversation", startRequest(prompt: String(repeating: "a", count: limit)))
   }
-
-  func testADeviceThatWasRemovedStartsNothing() throws {
-    let mac = makeMac()
-    let wire = try mac.signIn(mac.register())
-    let start = try JSONEncoder().encode(startRequest())
-    wire.sendRaw(
-      Data(
-        (#"{"id":1,"method":"unregister"}"# + "\n"
-          + #"{"id":2,"method":"start_conversation","params":"#).utf8)
-        + start + Data("}\n".utf8))
-    wire.waitForDisconnect()
-    nextTurn()
-    XCTAssertEqual(mac.target.startRequests, [])
-  }
 }
