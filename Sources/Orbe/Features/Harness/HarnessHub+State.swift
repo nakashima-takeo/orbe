@@ -230,3 +230,22 @@ extension HarnessHub {
     notify(.liveProgressChanged(progress))
   }
 }
+
+extension HarnessHub {
+  func onSessionConnected(_ session: HarnessSession, modelChoice: HarnessModelChoice?) {
+    guard !closing, let connection = session.connection else { return }
+    recordModelChoice(modelChoice, from: connection.probeSource)
+    recordOpeningEffort(of: session)
+    recordAvailableCommands(of: session)
+    flushDatabaseIfReady()
+  }
+
+  func onSessionConfigUpdated(_ session: HarnessSession, modelChoice: HarnessModelChoice?) {
+    guard !closing, let connection = session.connection else { return }
+    recordModelChoice(modelChoice, from: connection.probeSource)
+    recordReportedEffort(of: session)
+    if session.kind == .claude, modelChoice == nil { onQuotaModelHintsSourceChanged?() }
+    flushDatabaseIfReady()
+    notify(.sessionsChanged)
+  }
+}

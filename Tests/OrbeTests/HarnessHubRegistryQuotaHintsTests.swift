@@ -170,7 +170,7 @@ final class HarnessHubRegistryQuotaHintsTests: OrbeTestCase {
       ]))
     XCTAssertEqual(changes, 0)
     XCTAssertEqual(session.latestModelChoice, initial)
-    XCTAssertEqual(hub.verifiedModelChoices[.claude], verified)
+    XCTAssertEqual(hub.verifiedModelChoice(for: .claude), verified)
     XCTAssertEqual(hub.modelChoiceObservationSeqByKind[.claude], sequence)
     XCTAssertEqual(registry.liveModelChoice(for: .claude), latest)
     XCTAssertEqual(registry.cachedModelChoice(for: .claude), latest)

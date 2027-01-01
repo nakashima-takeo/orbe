@@ -81,7 +81,7 @@ extension HarnessHubRegistry {
     guard store?.updateModelCache(kind: kind, choice: choice) != false else { return .failed }
     cache(choice, for: kind, from: source.map { .probe($0) } ?? .stored)
     if origin == .acp {
-      for hub in activeHubs { hub.clearVerifiedModelChoice(for: kind) }
+      for hub in activeHubs { hub.clearVerifiedModelChoice(for: kind, matching: source) }
     }
     if kind == .claude { emitQuotaModelHintsChangeIfNeeded() }
     return .saved

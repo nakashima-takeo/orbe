@@ -18,14 +18,16 @@ struct HarnessModelCatalogResolvedOptions: Equatable, Sendable {
   let source: HarnessModelCatalogOptionSource
   let options: [HarnessModelCatalogOption]
   let currentModel: String?
+  let quotaHints: HarnessQuotaModelHints
 
   static let empty = HarnessModelCatalogResolvedOptions(source: .none, options: [])
 
   init(
     source: HarnessModelCatalogOptionSource,
     options: [HarnessModelCatalogOption],
-    currentModel: String? = nil
+    currentModel: String? = nil, quotaHints: HarnessQuotaModelHints = .empty
   ) {
+    self.quotaHints = quotaHints
     if source == .none || options.isEmpty {
       self.source = .none
       self.options = []
@@ -60,7 +62,8 @@ struct HarnessModelCatalogResolvedOptions: Equatable, Sendable {
     self.init(
       source: source,
       options: HarnessModelCatalog.sanitizeOptions(from: choice),
-      currentModel: HarnessIdentifier.isValidModelName(current) ? current : nil)
+      currentModel: HarnessIdentifier.isValidModelName(current) ? current : nil,
+      quotaHints: HarnessQuotaModelHints(claudeChoice: choice))
   }
 }
 

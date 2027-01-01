@@ -31,9 +31,11 @@ final class HarnessEffortCatalog {
     return known
   }
 
-  func fetchedCandidates(for source: HarnessProbeSource) -> [String: HarnessEffortCandidates] {
+  func fetchedCandidates(
+    for source: HarnessProbeSource, fallback: [String: HarnessEffortCandidates] = [:]
+  ) -> [String: HarnessEffortCandidates] {
     guard lastFetches[source.kind] != nil, hasSameTargetAsLastFetch(source, of: source.kind) else {
-      return [:]
+      return fallback
     }
     return candidates[source.kind]?.filter(\.value.isFetched) ?? [:]
   }

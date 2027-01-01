@@ -72,7 +72,7 @@ extension HarnessRuntime {
   func fallbackPolicyContext(
     settings: EffectiveSettings,
     adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus],
-    preferredHub: HarnessHub? = nil
+    preferredHub: HarnessHub? = nil, modelHints: HarnessQuotaModelHints? = nil
   ) -> HarnessFallbackPolicyContext {
     HarnessFallbackPolicyContext(
       threshold: settings.harnessFallbackThreshold,
@@ -81,7 +81,7 @@ extension HarnessRuntime {
       quotasByKind: usageStore.launchQuotas(
         agyCommand: settings[SettingKeys.harnessAdapterCommand(for: .agy)]),
       adapterStatuses: adapterStatuses,
-      modelHints: hubRegistry.quotaModelHints(preferredHub: preferredHub),
+      modelHints: modelHints ?? hubRegistry.quotaModelHints(preferredHub: preferredHub),
       now: usageStore.now())
   }
 

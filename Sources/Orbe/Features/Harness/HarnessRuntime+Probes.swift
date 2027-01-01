@@ -123,17 +123,18 @@ extension HarnessRuntime {
           for: kind, hubRegistry: hubRegistry, currentHub: currentHub,
           source: currentSources[kind]?.inDirectory(currentHub?.cwd), probe: results[kind])
       }, currentRootKind: currentHub?.rootSession.kind)
+    let verified = currentHub?.verifiedModelChoice(for: .claude, validFor: currentSources[.claude])
+    let hints = catalog.entry(for: .claude).resolvedOptions.quotaHints.overriding(with: verified)
     var policy = fallbackPolicyContext(
-      settings: current, adapterStatuses: catalog.adapterStatuses, preferredHub: currentHub)
-    var efforts = currentSources.mapValues { effortCatalog.fetchedCandidates(for: $0) }
-    for (kind, result) in results {
-      switch result {
-      case .fetched(_, _, let confirmed): efforts[kind] = confirmed
-      case .alreadyAvailable(_, let known): efforts[kind, default: [:]].merge(known) { $1 }
+      settings: current, adapterStatuses: catalog.adapterStatuses, modelHints: hints)
+    let efforts = currentSources.mapValues { source in
+      switch results[source.kind] {
+      case .fetched(_, _, let known), .alreadyAvailable(_, let known):
+        return effortCatalog.fetchedCandidates(for: source, fallback: known)
       case .invalidated:
-        efforts[kind] = nil
-        policy.quotasByKind[kind] = nil
-      case .failed: break
+        policy.quotasByKind[source.kind] = nil
+        return [:]
+      case .failed, nil: return effortCatalog.fetchedCandidates(for: source)
       }
     }
     let report = HarnessListModelsReport(

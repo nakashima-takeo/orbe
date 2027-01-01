@@ -17,7 +17,7 @@ extension HarnessListModelsRuntimeTests {
           {"id": "model", "name": "Model", "category": "model", "type": "select",
            "currentValue": "default",
            "options": [
-             {"value": "default", "name": "Default", "description": desc},
+             {"value": "default", "name": desc, "description": desc},
              {"value": "claude-sonnet-4-6", "name": "Sonnet 4.6"}
            ]}
         ]
@@ -144,9 +144,20 @@ extension HarnessListModelsRuntimeTests {
       XCTAssertEqual(model["exhausted"], .bool(true))
       XCTAssertEqual(model["reserved"], .bool(false))
     }
+    let own = runtime.probeSource(for: .claude, workspaceId: current.workspaceId)
+    let unrelated = HarnessProbeSource(kind: .claude, customAdapterCommand: "other")
+    for target in [unrelated, own] {
+      XCTAssertEqual(
+        registry.commitModelCache(
+          kind: .claude, choice: sonnet, origin: .acp, source: target), .saved)
+      let model = try XCTUnwrap(
+        listClaudeModels(in: runtime, workspaceId: current.workspaceId, currentHub: current).first)
+      XCTAssertEqual(model["exhausted"], .bool(target == unrelated))
+      XCTAssertEqual(model["reserved"], .bool(target == own))
+    }
   }
 
-  func testListModelsResolvesClaudeDefaultWeeklyPoolAndPrefersCurrentHub() throws {
+  func testListModelsResolvesClaudeDefaultNameAndWeeklyPoolFromTheSameCommand() throws {
     let provider = StubHarnessModelProbeProvider()
     HarnessModelProbeProviderFactory.makeOverride = { provider }
     let runtime = HarnessRuntime.open(for: .absentOrEmpty)
@@ -188,10 +199,21 @@ extension HarnessListModelsRuntimeTests {
 
     let hubDefault = try XCTUnwrap(
       try listClaudeModels(in: runtime, workspaceId: ws, currentHub: sonnetHub).first)
-    XCTAssertEqual(
-      hubDefault["poolIds"], .array([.string("plan"), .string("seven_day_sonnet")]),
-      "currentHub が持つ default の description を他ハブより優先する")
-    XCTAssertEqual(hubDefault["reserved"], .bool(true))
-    XCTAssertEqual(hubDefault["exhausted"], .bool(false))
+    XCTAssertEqual(hubDefault["name"], .string("Opus 4.6"))
+    XCTAssertEqual(hubDefault["poolIds"], .array([.string("plan"), .string("seven_day_opus")]))
+    XCTAssertEqual(hubDefault["reserved"], .bool(false))
+    XCTAssertEqual(hubDefault["exhausted"], .bool(true))
+
+    runtime.effectiveSettingsForWorkspace = { _ in
+      var layer = SettingsLayer()
+      layer[SettingKeys.harnessAdapterCommandClaude] = "'\(script)' 'Sonnet 4.6'"
+      return EffectiveSettings(layer)
+    }
+    let own = try XCTUnwrap(
+      try listClaudeModels(in: runtime, workspaceId: ws, currentHub: sonnetHub).first)
+    XCTAssertEqual(own["name"], .string("Sonnet 4.6"))
+    XCTAssertEqual(own["poolIds"], .array([.string("plan"), .string("seven_day_sonnet")]))
+    XCTAssertEqual(own["reserved"], .bool(true))
+    XCTAssertEqual(own["exhausted"], .bool(false))
   }
 }

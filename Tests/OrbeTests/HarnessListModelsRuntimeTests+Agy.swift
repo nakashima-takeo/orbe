@@ -7,7 +7,7 @@ import XCTest
 extension HarnessListModelsRuntimeTests {
   private typealias Support = HarnessEngineTestSupport
 
-  private func makeRuntime(
+  func makeRuntime(
     workspaceId: UUID, models: StubHarnessModelProbeProvider, usage: StubHarnessUsageProvider
   ) -> HarnessRuntime {
     HarnessModelProbeProviderFactory.makeOverride = { models }
@@ -21,7 +21,7 @@ extension HarnessListModelsRuntimeTests {
     return runtime
   }
 
-  private func models(_ model: String, effort: String) -> HarnessModelProbeOutcome {
+  func models(_ model: String, effort: String) -> HarnessModelProbeOutcome {
     .fetched(
       choice: .init(
         configId: "model", currentValue: "", options: [.init(value: model, name: model)]),
@@ -120,7 +120,9 @@ extension HarnessListModelsRuntimeTests {
       let request = list(runtime, workspace, refresh: item.refresh)
       let store = runtime.modelProbeStore
       pumpMain(until: {
-        gate.hasEntered && store.cacheRevision == fetches && store.status(for: .agy) == .idle
+        gate.hasEntered && store.status(for: .agy) == .idle
+          && runtime.hubRegistry.cachedModelChoice(for: .agy, validFor: own)?.options.map(\.value)
+            == ["gemini-x"]
       })
       XCTAssertEqual(provider.calls.get().filter { $0.command == "a acp" }.count, fetches)
 
@@ -143,123 +145,6 @@ extension HarnessListModelsRuntimeTests {
       XCTAssertEqual(listed.first?["exhausted"], .bool(true))
       XCTAssertNil(cli["fetchError"])
     }
-  }
-
-  func testAgentAndJobUseTheCallersModelSetAndValidateItsSourceBeforeLaunch() throws {
-    let workspace = UUID()
-    let provider = StubHarnessModelProbeProvider()
-    let runtime = makeRuntime(
-      workspaceId: workspace, models: provider, usage: StubHarnessUsageProvider())
-    defer { runtime.finalizeForTermination() }
-    let source = runtime.probeSource(for: .agy, workspaceId: workspace)
-    let other = runtime.probeSource(for: .agy, workspaceId: UUID())
-    provider.outcomes.set([.agy: models("gemini-x", effort: "low")])
-    let response = try Support.awaitMain {
-      await runtime.probeModels(from: source, condition: .always)
-    }
-    provider.outcomes.set([.agy: models("gemini-y", effort: "max")])
-    Support.awaitMainVoid { _ = await runtime.probeModels(from: other, condition: .always) }
-    let options = HarnessModelCatalog.resolveOptions(for: .agy, hubRegistry: runtime.hubRegistry)
-    XCTAssertEqual(options.options.map(\.value), ["gemini-y"])
-    let confirmed = response.validated(for: runtime.probeSource(for: .agy, workspaceId: workspace))
-    assertLaunches(options: options, result: confirmed, effort: "low")
-    assertRefusedEffort(options: options, result: confirmed)
-    runtime.effectiveSettingsForWorkspace = { _ in
-      var settings = SettingsLayer()
-      settings[SettingKeys.harnessAdapterCommandAgy] = "b acp"
-      return EffectiveSettings(settings)
-    }
-    let changed = response.validated(for: runtime.probeSource(for: .agy, workspaceId: workspace))
-    XCTAssertEqual(changed, .invalidated)
-    let current = HarnessModelCatalogResolvedOptions(
-      source: .live,
-      choice: .init(
-        configId: "model", currentValue: "gemini-x",
-        options: [.init(value: "gemini-x", name: "X")]))
-    assertLaunches(options: current, result: changed, effort: "max")
-    runtime.effectiveSettingsForWorkspace = { _ in
-      var settings = SettingsLayer()
-      settings[SettingKeys.harnessAdapterCommandAgy] = "a acp"
-      return EffectiveSettings(settings)
-    }
-    runtime.invalidateAdapterConfiguration(
-      for: .agy, scope: .workspace(workspace, affectsFront: false))
-    let invalidated = response.validated(
-      for: runtime.probeSource(for: .agy, workspaceId: workspace))
-    XCTAssertEqual(invalidated, .invalidated)
-    assertLaunches(options: current, result: invalidated, effort: "max")
-  }
-
-  func testInvalidatedInitialModelFetchWithoutEffortCannotAuthorizeLaunch() throws {
-    let workspace = UUID()
-    let provider = StubHarnessModelProbeProvider()
-    let runtime = makeRuntime(
-      workspaceId: workspace, models: provider, usage: StubHarnessUsageProvider())
-    let gate = AsyncGate()
-    defer {
-      gate.release()
-      runtime.finalizeForTermination()
-    }
-    provider.gates.set([gate])
-    provider.outcomes.set([.agy: models("gemini-x", effort: "low")])
-    let source = runtime.probeSource(for: .agy, workspaceId: workspace)
-    let task = Task { @MainActor in
-      await runtime.probeModels(from: source, condition: .modelsMissing)
-    }
-    pumpMain(until: { gate.hasEntered })
-    runtime.invalidateAdapterConfiguration(
-      for: .agy, scope: .workspace(workspace, affectsFront: false))
-    gate.release()
-    let response = try Support.awaitMain { await task.value }
-    let result = response.validated(for: runtime.probeSource(for: .agy, workspaceId: workspace))
-    XCTAssertEqual(result, .invalidated)
-    let options = HarnessModelCatalog.resolveOptions(for: .agy, hubRegistry: runtime.hubRegistry)
-    XCTAssertEqual(options, .empty)
-    let (agent, job) = resolveLaunches(options: options, result: result, effort: nil)
-    XCTAssertEqual(agent, .explicitModelOptionsUnavailable(kind: .agy, requested: "gemini-x"))
-    XCTAssertEqual(job, .explicitModelOptionsUnavailable(kind: .agy, requested: "gemini-x"))
-  }
-
-  private func resolveLaunches(
-    options: HarnessModelCatalogResolvedOptions, result: HarnessModelProbeResult, effort: String?
-  ) -> (HarnessAgentLaunchResolution, HarnessJobLaunchResolution) {
-    let policy = HarnessFallbackFixtures.policy(sources: [
-      .agy: .custom(command: "a acp", answersModelProbe: true)
-    ])
-    let agent = HarnessFallbackResolver.resolveAgentLaunch(
-      .init(
-        explicitKind: .agy, explicitModel: "gemini-x", explicitEffort: effort, globalChain: [],
-        callerKind: .claude, callerModel: nil, lastManualModel: nil, policy: policy),
-      modelOptions: { _ in options }, effortCandidates: { _, _ in nil }, probe: result)
-    let job = HarnessFallbackResolver.resolveJobLaunch(
-      .init(
-        explicitKind: .agy, explicitModel: "gemini-x", explicitEffort: effort, globalChain: [],
-        fallbackKind: .agy, fallbackModel: nil, lastManualModel: nil, policy: policy),
-      modelOptions: { _ in options }, effortCandidates: { _, _ in nil }, probe: result)
-    return (agent, job)
-  }
-
-  private func assertLaunches(
-    options: HarnessModelCatalogResolvedOptions, result: HarnessModelProbeResult, effort: String
-  ) {
-    let (agent, job) = resolveLaunches(options: options, result: result, effort: effort)
-    guard case .launch(let child) = agent, case .launch(let step) = job else {
-      return XCTFail("指定モデルの起動拒否 \(agent) \(job)")
-    }
-    XCTAssertEqual(child.model, "gemini-x")
-    XCTAssertEqual(step.model, "gemini-x")
-    XCTAssertEqual(child.effort?.effort, effort)
-    XCTAssertEqual(step.effort?.effort, effort)
-  }
-
-  private func assertRefusedEffort(
-    options: HarnessModelCatalogResolvedOptions, result: HarnessModelProbeResult
-  ) {
-    let (agent, job) = resolveLaunches(options: options, result: result, effort: "max")
-    let unavailable = HarnessUnavailableEffort(
-      kind: .agy, model: "gemini-x", effort: "max", selectable: ["low"])
-    XCTAssertEqual(agent, .explicitEffortUnavailable(unavailable))
-    XCTAssertEqual(job, .explicitEffortUnavailable(unavailable))
   }
 
   func testListDropsInvalidatedEffortsAndQuotaDuringAndAfterModelFetch() throws {
@@ -381,5 +266,48 @@ extension HarnessListModelsRuntimeTests {
     try check(3, exhausted: true)
     elapsed = 390
     try check(4, exhausted: false)
+  }
+}
+
+extension HarnessListModelsRuntimeTests {
+  func testListUsesLatestEffortsForTheSameModelWhileWaitingForUsage() throws {
+    for values: [String]? in [["high"], [], nil] {
+      let workspace = UUID()
+      let provider = StubHarnessModelProbeProvider()
+      let usage = StubHarnessUsageProvider()
+      let runtime = makeRuntime(workspaceId: workspace, models: provider, usage: usage)
+      let gate = AsyncGate()
+      defer {
+        gate.release()
+        runtime.finalizeForTermination()
+      }
+      let source = runtime.probeSource(for: .agy, workspaceId: workspace)
+      let other = runtime.probeSource(for: .agy, workspaceId: UUID())
+      func fetch(_ outcome: HarnessModelProbeOutcome, from target: HarnessProbeSource) {
+        provider.outcomes.set([.agy: outcome])
+        Support.awaitMainVoid { _ = await runtime.probeModels(from: target, condition: .always) }
+      }
+      let model = "gemini-x"
+      fetch(models(model, effort: "low"), from: source)
+      fetch(.failed("取得失敗"), from: other)
+      usage.gates.set([gate])
+      let request = list(runtime, workspace, refresh: false)
+      pumpMain(
+        until: { gate.hasEntered && runtime.modelProbeStore.status(for: .agy) == .idle },
+        "一覧の候補確定と使用量取得の開始")
+      let updated = values.map { options in
+        HarnessEffortCandidates(
+          options: options.map { .init(value: $0, detail: nil) }, recommended: nil)
+      }
+      fetch(
+        .fetched(
+          choice: .init(
+            configId: "model", currentValue: "", options: [.init(value: model, name: model)]),
+          origin: .cliModels, efforts: updated.map { [model: $0] } ?? [:]), from: source)
+      gate.release()
+      let listed = try XCTUnwrap(report(request)["models"]?.arrayValue?.first)
+      XCTAssertEqual(listed["id"], .string(model))
+      XCTAssertEqual(listed["efforts"], values.map { .array($0.map(HarnessJSONValue.string)) })
+    }
   }
 }

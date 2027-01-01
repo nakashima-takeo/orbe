@@ -353,7 +353,7 @@ extension HarnessAutoFallbackEngineTests {
     world.reserved.remove(reserved)
     hub.handleFallbackPolicyChange(.config(.reservedPools))
     XCTAssertNil(hub.rootExhaustedStopBanner)
-    XCTAssertNil(hub.verifiedModelChoices[.claude])
+    XCTAssertNil(hub.verifiedModelChoice(for: .claude))
     XCTAssertEqual(
       registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Sonnet 4.6")
     hub.showRootExhaustedStopBanner(banner)
@@ -364,7 +364,7 @@ extension HarnessAutoFallbackEngineTests {
       registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Opus 4.6")
     hub.submitHuman("!say 再開")
     XCTAssertNil(hub.rootExhaustedStopBanner)
-    XCTAssertNil(hub.verifiedModelChoices[.claude])
+    XCTAssertNil(hub.verifiedModelChoice(for: .claude))
     XCTAssertEqual(
       registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Sonnet 4.6")
   }

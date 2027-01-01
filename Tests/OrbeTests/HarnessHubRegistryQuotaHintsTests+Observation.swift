@@ -328,7 +328,7 @@ extension HarnessHubRegistryQuotaHintsTests {
     let opus = claudeDefaultChoice("Opus 4.6")
     hub.recordModelChoice(
       opus, from: .init(kind: .claude, customAdapterCommand: nil), isRecoveryVerification: true)
-    XCTAssertNil(hub.verifiedModelChoices[.claude])
+    XCTAssertNil(hub.verifiedModelChoice(for: .claude))
     world.exhaust(.codex)
     hub.submitHuman("!say 待機")
     pumpMain(until: { HarnessAutoFallbackProbe.isWaitingRecovery(hub) }, "回復待ちへの移行")
