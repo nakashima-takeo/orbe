@@ -25,10 +25,10 @@ final class RemoteAccess {
   let identity: MacIdentity
   let clock: TimerClock
   let date: () -> Date
+  let requestLog: RemoteRequestLog
 
   private let server: ControlServer
   private let file: RemoteAccessFile
-  private let requestLog: RemoteRequestLog
   private let monitor: any TailnetAddressMonitoring
   private let peers: TailnetAddress.Range
   private var isStarted = false
@@ -118,6 +118,7 @@ final class RemoteAccess {
     isStarted = false
     forgetOffer()
     refresh()
+    if saveError != nil { saveOrLog() }
   }
 
   func setEnabled(_ isEnabled: Bool) {
@@ -177,20 +178,22 @@ final class RemoteAccess {
     notify(.status)
   }
 
-  func remove(_ deviceKey: Data, beforeDisconnecting reply: () -> Void = {}) throws {
-    try commit { $0.devices.removeAll { $0.deviceKey == deviceKey } }
-    requestLog.forget(deviceKey)
-    reply()
+  func remove(
+    _ deviceKey: Data, beforeDisconnecting reply: ((any Error)?) -> Void = { _ in }
+  ) {
+    contents?.devices.removeAll { $0.deviceKey == deviceKey }
+    saveOrLog()
+    reply(saveError)
     server.disconnect(deviceKey: deviceKey)
+    requestLog.forget(deviceKey)
     refresh()
   }
 
-  func requests(of deviceKey: Data) throws(ControlError) -> RemoteRequestLog {
-    guard devices.contains(where: { $0.deviceKey == deviceKey }) else {
-      throw ControlError(.notRegistered)
-    }
-    return requestLog
+  func isRegistered(_ deviceKey: Data) -> Bool {
+    devices.contains { $0.deviceKey == deviceKey }
   }
+
+  func accepts(_ deviceKey: Data) -> Bool { isEnabled && isRegistered(deviceKey) }
 
   func commit(_ change: (inout RemoteAccessFile.Contents) -> Void) throws {
     guard var changed = contents else { return }

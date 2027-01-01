@@ -210,8 +210,9 @@ final class ControlServer {
         result: .failure(ControlError(code: -32600, message: "invalid request")))
       return
     }
-    guard let verb = conn.peer.verb(named: method) else {
-      conn.respond(id: id, result: .failure(conn.peer.refusal(of: method)))
+    let peer = conn.peer
+    guard let verb = peer.verb(named: method) else {
+      conn.respond(id: id, result: .failure(peer.refusal(of: method)))
       return
     }
     let params: ControlParams
@@ -225,7 +226,7 @@ final class ControlServer {
     switch verb.reply {
     case .session(let handler):
       answer(id: id, conn: conn) { () throws(ControlError) in
-        try handler(self.requireTarget(), params)
+        try handler(self.requireTarget(for: peer), params)
       }
     case .screen(let handler):
       answer(id: id, conn: conn) { () throws(ControlError) in
@@ -234,7 +235,7 @@ final class ControlServer {
     case .task(let handler):
       conn.answer(id: id) {
         do throws(ControlError) {
-          return try await handler(self.requireTarget(), params)
+          return try await handler(self.requireTarget(for: peer), params)
         } catch {
           return .failure(error)
         }
@@ -260,8 +261,14 @@ final class ControlServer {
     }
   }
 
-  func requireTarget() throws(ControlError) -> ControlTarget {
-    try require(target, orThrow: Self.applicationTerminating)
+  func requireTarget(for peer: ControlPeer) throws(ControlError) -> ControlTarget {
+    if case .device(let key) = peer {
+      let access = try require(remoteAccess, orThrow: Self.applicationTerminating)
+      guard MainActor.assumeIsolated({ access.accepts(key) }) else {
+        throw ControlError(.notRegistered)
+      }
+    }
+    return try require(target, orThrow: Self.applicationTerminating)
   }
 
   private func requireScreen() throws(ControlError) -> ControlScreen {
@@ -320,24 +327,4 @@ final class ControlServer {
   static let applicationTerminating = ControlError(
     code: -32000, message: "application is terminating")
   private static let noWindow = ControlError(code: -32000, message: "no window")
-
-  static func completionUpdate(_ screen: ControlScreen, _ p: ControlParams) {
-    guard let tabId = try? p.optionalInt("tabId"), let buffer = try? p.optionalString("buffer"),
-      let cursor = try? p.optionalInt("cursor")
-    else { return }
-    screen.controlCompletionUpdate(tabId: tabId, buffer: buffer, cursor: cursor)
-  }
-
-  static func completionEnd(_ screen: ControlScreen, _ p: ControlParams) {
-    guard let tabId = try? p.optionalInt("tabId") else { return }
-    screen.controlCompletionEnd(tabId: tabId)
-  }
-
-  static func completionAccept(_ screen: ControlScreen, _ p: ControlParams) throws(ControlError)
-    -> Result<Any, ControlError>
-  {
-    let tabId = try p.optionalInt("tabId")
-    let advance = try p.optionalBool("advance") ?? true
-    return screen.controlCompletionAccept(tabId: tabId, advance: advance)
-  }
 }

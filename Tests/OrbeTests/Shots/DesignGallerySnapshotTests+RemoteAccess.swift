@@ -26,6 +26,10 @@ extension DesignGallerySnapshotTests {
       palette.render.onActivate()
       try write(palette, language, height: 260, name: "device", dir: dir)
       try writePushStates(of: mac, keys, palette, language, dir: dir)
+      XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o500), 0)
+      mac.access.remove(mac.access.devices[1].deviceKey)
+      XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o700), 0)
+      try write(palette, language, height: 400, name: "list_not_saved", dir: dir)
       palette.settleSubpalette()
     }
   }
