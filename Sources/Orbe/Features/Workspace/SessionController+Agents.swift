@@ -50,24 +50,29 @@ extension SessionController {
     _ agent: ResolvedAgent, workspaceIndex: Int, cwd: String?, firstInput: String?,
     selection: NewTabSelection = .tab, openedByJob: Bool = false
   ) -> OpenedTab? {
-    openTab(
-      workspaceIndex: workspaceIndex, cwd: cwd,
-      command: AgentCatalog.startCommand(agent, firstInput: firstInput),
+    guard workspaces.indices.contains(workspaceIndex) else { return nil }
+    let folder = cwd ?? store.baseDirectory(inWorkspaceAt: workspaceIndex)
+    return openTab(
+      workspaceIndex: workspaceIndex, cwd: folder,
+      command: AgentCatalog.startCommand(
+        agent, trusting: agentLauncher.folderToTrust(for: agent, startingIn: folder),
+        firstInput: firstInput),
       env: agentLauncher.launchEnvironment, selection: selection, openedByJob: openedByJob)
   }
 
   func resumeSpawn(in workspace: Workspace) -> WorkspaceTab.ResumeSpawn {
-    { [weak self, weak workspace] session in
-      self?.resumeCommand(for: session, in: workspace)
+    { [weak self, weak workspace] session, folder in
+      self?.resumeCommand(for: session, in: folder, of: workspace)
     }
   }
 
   func resumeCommand(
-    for session: AgentSession, in workspace: Workspace?, firstInput: String? = nil
+    for session: AgentSession, in folder: String, of workspace: Workspace?,
+    firstInput: String? = nil
   ) -> WorkspaceTab.ResumeCommand? {
     let custom = settingsStore.effective(override: workspace?.settingsOverride)
       .agentLaunchCommand(for: session.command)
     return agentLauncher.resumeSpawn(
-      for: session, customCommand: custom, firstInput: firstInput)
+      for: session, in: folder, customCommand: custom, firstInput: firstInput)
   }
 }

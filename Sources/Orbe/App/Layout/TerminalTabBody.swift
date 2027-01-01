@@ -142,7 +142,7 @@ final class TerminalTabBody {
       let identity = agentSlot.identity
       let prepared = preparedResume
       preparedResume = nil
-      if let spawn = prepared ?? resumeSpawn?(session) {
+      if let spawn = prepared ?? resumeSpawn?(session, launch.cwd) {
         launch.command = spawn.command
         launch.env = spawn.env
         agent.slot = .live(session: session, report: nil)

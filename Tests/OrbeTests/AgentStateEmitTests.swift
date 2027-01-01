@@ -11,8 +11,8 @@ final class AgentStateEmitTests: OrbeTestCase {
     super.tearDown()
   }
 
-  private let resume: WorkspaceTab.ResumeSpawn = { _ in ("claude --resume x", [:]) }
-  private let noResume: WorkspaceTab.ResumeSpawn = { _ in nil }
+  private let resume: WorkspaceTab.ResumeSpawn = { _, _ in ("claude --resume x", [:]) }
+  private let noResume: WorkspaceTab.ResumeSpawn = { _, _ in nil }
 
   private func armAgentStateWait(id: Int, tabId: Int? = nil) -> ControlWire {
     let w = wire ?? ControlWire(target: nil)

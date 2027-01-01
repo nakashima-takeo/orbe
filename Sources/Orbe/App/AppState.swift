@@ -9,6 +9,7 @@ struct AppStateFile: Codable, Equatable {
   var editorSidebar: EditorSidebarRecord?
   var declinedHarnessAdapters: [String]?
   var harnessTextZoom: HarnessTextZoomRecord?
+  var verifiedAgyPath: String?
 }
 
 struct EditorSidebarRecord: Codable, Equatable {

@@ -172,7 +172,8 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
     XCTAssertTrue(dormant.terminalBody!.isDormant, "前提: 背景 WS B の復元タブは休眠中")
     XCTAssertNil(
       wc.agentLauncher.resumeSpawn(
-        for: AgentSession(command: "claude", sessionId: "s-dormant"), customCommand: nil),
+        for: AgentSession(command: "claude", sessionId: "s-dormant"), in: "/tmp",
+        customCommand: nil),
       "カスタム起動コマンドが無く PATH でも見つからない CLI は再開できない（素のシェルで開く）")
 
     _ = try wc.session.controlConfigSet(
