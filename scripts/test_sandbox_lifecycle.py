@@ -1,6 +1,7 @@
 """隔離インスタンスの起動モードと状態復元の契約。"""
 
 import importlib.util
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -75,14 +76,18 @@ class SandboxRunTests(unittest.TestCase):
         self.launched = self.root / "launch.plist"
         (self.scripts / "sandbox-lifecycle.py").write_text(
             "from pathlib import Path\n"
-            "import sys\n"
+            "import json, os, sys\n"
             "command, state, *rest = sys.argv[1:]\n"
             "apps = {'launch': Path(state) / '.sandbox/Orbe.app', 'swap': Path(*rest)}\n"
             "if app := apps.get(command):\n"
             "    Path('launch.plist').write_bytes((app / 'Contents/Info.plist').read_bytes())\n"
+            "    Path('launch.conf').write_bytes((app / 'Contents/Resources/orbe-defaults.conf').read_bytes())\n"
+            "    Path('launch.json').write_text(json.dumps(dict(os.environ)))\n"
             "    sys.exit(1)\n"
         )
         self.stub("codesign", "exit 0")
+        # state dir を、テストの後に消えるフォルダーの中に作る。macOS の mktemp は、TMPDIR より OS の一時フォルダーを優先する。
+        self.stub("mktemp", f'exec /usr/bin/mktemp -d "{self.root}/tmp.XXXXXX"')
         self.app = self.root / "build/Orbe.app"
         binary = self.app / "Contents/MacOS/Orbe"
         binary.parent.mkdir(parents=True)
@@ -96,6 +101,13 @@ class SandboxRunTests(unittest.TestCase):
             "SUFeedURL": "https://example.invalid/",
         }
         self.plist.write_bytes(plistlib.dumps(self.info))
+        self.defaults = self.app / "Contents/Resources/orbe-defaults.conf"
+        self.defaults.parent.mkdir()
+        self.defaults.write_text("font-size = 12\n")
+        self.env = {
+            "PATH": f"{self.scripts}:{os.defpath}:/caller's own/bin",
+            "ZDOTDIR": "/caller/zdotdir", "SHELL": "/caller/shell",
+        }
 
     def stub(self, name, command):
         path = self.scripts / name
@@ -108,8 +120,7 @@ class SandboxRunTests(unittest.TestCase):
     def sandbox_run(self, *args):
         return subprocess.run(
             ["bash", self.launcher, *args],
-            cwd=self.root, capture_output=True, text=True, timeout=30,
-            env={"PATH": f"{self.scripts}:{os.defpath}", "TMPDIR": str(self.root)},
+            cwd=self.root, capture_output=True, text=True, timeout=30, env=self.env,
         )
 
     def test_start_accepts_both_modes_and_reaches_the_bundle_copy(self):
@@ -152,6 +163,44 @@ class SandboxRunTests(unittest.TestCase):
         self.assertNotIn("LSBackgroundOnly", info)
 
     @unittest.skipUnless(sys.platform == "darwin", "macOS のバンドルコピーと PlistBuddy が必要")
+    def test_unattended_shell_reads_and_writes_only_the_state_directory(self):
+        home = self.root / "home"
+        home.mkdir()
+        for name in (".zshenv", ".zprofile", ".zshrc", ".zlogin"):
+            (home / name).write_text("echo user settings\nHISTFILE=~/.zsh_history\n")
+        shell = self.info_at_launch("--unattended")["LSEnvironment"]
+        self.assertEqual(self.defaults_at_launch(), "font-size = 12\ncommand = /bin/zsh\n")
+
+        for options in (["-l", "-i"], ["-l"], ["-i"]):
+            with self.subTest(options=options):
+                printed = subprocess.run(
+                    [shell["SHELL"], *options, "-c", 'print -s marker; print -r -- "$PATH"'],
+                    capture_output=True, text=True, timeout=30, env={**shell, "HOME": str(home)},
+                ).stdout
+                self.assertEqual(printed, f"{self.env['PATH']}\n")
+        history = Path(shell["ORBE_STATE_DIR"]) / ".sandbox/zdotdir/.zsh_history"
+        self.assertEqual(history.read_text(), "marker\n" * 2)
+        self.assertFalse((home / ".zsh_history").exists())
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS のバンドルコピーと PlistBuddy が必要")
+    def test_unattended_launch_drops_the_shell_of_the_caller(self):
+        self.env |= {"ORBE_BUNDLE_ID": "dev.orbe.app", "ORBE_USER_ZDOTDIR": "/caller/zdotdir"}
+        state = self.info_at_launch("--unattended")["LSEnvironment"]["ORBE_STATE_DIR"]
+        launch_environment = self.root / "launch.json"
+        self.assertTrue(json.loads(launch_environment.read_text()).keys().isdisjoint({"ZDOTDIR", "SHELL"}))
+        launch_environment.unlink()
+        self.sandbox_run("reopen", state)
+        self.assertTrue(json.loads(launch_environment.read_text()).keys().isdisjoint({"ZDOTDIR", "SHELL"}))
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS のバンドルコピーと PlistBuddy が必要")
+    def test_interactive_start_keeps_the_shell_of_the_user(self):
+        self.assertEqual(list(self.info_at_launch()["LSEnvironment"]), ["ORBE_STATE_DIR"])
+        self.assertEqual(self.defaults_at_launch(), "font-size = 12\n")
+        launch_environment = json.loads((self.root / "launch.json").read_text())
+        self.assertEqual(launch_environment["ZDOTDIR"], "/caller/zdotdir")
+        self.assertEqual(launch_environment["SHELL"], "/caller/shell")
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS のバンドルコピーと PlistBuddy が必要")
     def test_swap_keeps_the_launch_mode_of_the_running_copy(self):
         for running, new in (({"LSBackgroundOnly": True}, {}), ({}, {"LSBackgroundOnly": True})):
             with self.subTest(running=running):
@@ -165,8 +214,16 @@ class SandboxRunTests(unittest.TestCase):
 
                 self.assertEqual(result.returncode, 1, result.stderr)
                 info = plistlib.loads(self.launched.read_bytes())
-                self.assertEqual(info["LSEnvironment"]["ORBE_STATE_DIR"], str(state))
+                isolated = {
+                    "ZDOTDIR": f"{state}/.sandbox/zdotdir", "SHELL": "/bin/zsh", "PATH": self.env["PATH"],
+                } if running else {}
+                self.assertEqual(info["LSEnvironment"], {"ORBE_STATE_DIR": str(state), **isolated})
+                self.assertEqual("command = /bin/zsh" in self.defaults_at_launch(), bool(running))
                 self.assertIs(info.get("LSBackgroundOnly"), running.get("LSBackgroundOnly"))
+
+    def defaults_at_launch(self):
+        self.assertEqual(self.defaults.read_text(), "font-size = 12\n")
+        return (self.root / "launch.conf").read_text()
 
     def info_at_launch(self, *args):
         result = self.start(*args)

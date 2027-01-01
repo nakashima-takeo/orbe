@@ -8,6 +8,7 @@ struct DSTab: View {
   var stateSymbol: String?
   var mark: MarkGlyphKind?
   var trailingMark: MarkGlyphKind?
+  var trailingMarkLabel: String?
   var padX: CGFloat = Theme.Space.step
   var action: () -> Void = {}
   var onMiddleClick: () -> Void = {}
@@ -66,6 +67,9 @@ struct DSTab: View {
       }
       if let trailingMark {
         MarkGlyph(kind: trailingMark, width: Self.trailingMarkSize, color: trailingMarkColor)
+          .accessibilityElement(children: .ignore)
+          .accessibilityLabel(trailingMarkLabel ?? "")
+          .accessibilityHidden(trailingMarkLabel == nil)
       }
     }
     .padding(.horizontal, padX)

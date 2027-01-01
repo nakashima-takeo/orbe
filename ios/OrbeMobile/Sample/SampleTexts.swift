@@ -317,6 +317,20 @@ extension SampleTexts {
     Completed 422 Unprocessable Content in 9ms
     """
 
+  static let trustScreen = """
+    Accessing workspace:
+
+    ~/dev/orbe-worktrees/settings-wording
+
+    Quick safety check: Is this a project you
+    created or one you trust?
+
+    ❯ 1. Yes, I trust this folder
+      2. No, exit
+
+    Enter to confirm · Esc to cancel
+    """
+
   static let zigScreen = """
     ❯ zig build test -Dtest-filter=renderer
     All 128 tests passed.

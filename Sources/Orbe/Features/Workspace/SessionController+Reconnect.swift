@@ -47,6 +47,8 @@ extension SessionController {
     closedBeforeConnecting = []
     if harnessRuntime.areSavedTabsKnown {
       lastExchanges.removeAll(except: store.terminalConversations)
+      queuedInstructions.removeAll(
+        except: Set(store.allTabs().compactMap(\.tab.queuedConversation)))
     }
     if isRemainingHost { discardInputsForEndedShells() }
     renumberWaitingTabs(avoiding: Set(running.map(\.id.rawValue)))

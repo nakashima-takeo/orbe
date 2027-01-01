@@ -15,6 +15,8 @@ enum TerminalEvent {
   case closeRequested
   // シェルが終わったのに、閉じるよう求めず、最後の画面を残す。
   case exitedStayingOpen
+  // 入力がそのまま届くようになり、エージェントの状態も最新になった。
+  case inputReady
 }
 
 enum TerminalStatus: Equatable {

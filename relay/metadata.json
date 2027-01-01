@@ -1,0 +1,7 @@
+{
+  "main_module": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "bindings": [
+    { "type": "durable_object_namespace", "name": "ROOM", "class_name": "Room" }
+  ]
+}

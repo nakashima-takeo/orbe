@@ -148,9 +148,7 @@ private struct WireReport: Codable {
     stateChangedAt = value.stateChangedAt.timeIntervalSince1970
     notifiedWait = run.flatMap(WireKeptWait.init)
     turn = value.turn.map(WireTurn.init)
-    completion = value.heldEnd.map {
-      WireCompletion(AgentReport.Completion(message: $0.message))
-    }
+    completion = value.heldEnd.map(WireCompletion.init)
     hasLeftInput = value.hasLeftInput ? true : nil
   }
 
@@ -170,7 +168,7 @@ private struct WireReport: Codable {
       state: state, message: message?.value,
       stateChangedAt: stateChangedAt.map(Date.init(timeIntervalSince1970:)) ?? receivedAt,
       turn: turn?.value,
-      heldEnd: completion.map { AgentReport.HeldEnd(message: $0.value.message, hasResponse: true) },
+      heldEnd: completion?.heldEnd,
       hasLeftInput: hasLeftInput == true)
   }
 }
@@ -269,6 +267,11 @@ private struct WireCompletion: Codable {
     message = value.message.map { WireMessage($0) }
   }
 
+  init(_ value: AgentReport.HeldEnd) {
+    sessionId = nil
+    message = value.message.map { WireMessage($0) }
+  }
+
   init(from decoder: any Decoder) throws {
     let content = try decoder.container(keyedBy: CodingKeys.self)
     sessionId = content.value(.sessionId, or: nil)
@@ -278,6 +281,8 @@ private struct WireCompletion: Codable {
   var value: AgentReport.Completion {
     AgentReport.Completion(sessionId: sessionId, message: message?.agentMessage)
   }
+
+  var heldEnd: AgentReport.HeldEnd { AgentReport.HeldEnd(message: message?.value) }
 }
 
 extension AgentReport {

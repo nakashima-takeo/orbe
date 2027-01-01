@@ -46,7 +46,8 @@ if isSubagentReport(hookObj) {
       turnId: turnId(from: hookObj),
       prompt: promptPassage(agent: agent, state: state, stdin: hookObj),
       response: responsePassage(state: state, stdin: hookObj),
-      questions: agentQuestions(state: state, stdin: hookObj), toolName: toolName(from: hookObj)
+      questions: agentQuestions(state: state, stdin: hookObj), toolName: toolName(from: hookObj),
+      hasFailed: hasFailedTurn(state: state, stdin: hookObj)
     ).bytes
 }
 

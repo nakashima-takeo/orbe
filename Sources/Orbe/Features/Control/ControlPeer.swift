@@ -23,6 +23,10 @@ enum ControlPeer {
     }
   }
 
+  var isDevice: Bool {
+    if case .device = self { true } else { false }
+  }
+
   func isDevice(_ deviceKey: Data) -> Bool {
     if case .device(deviceKey) = self { true } else { false }
   }

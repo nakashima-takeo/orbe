@@ -174,8 +174,8 @@ import Testing
     let start = Task {
       await failure { () throws(Failure) in
         try await macs.start(
-          in: WorkspaceRef(mac: mac.id, id: UUID()), agent: "claude", prompt: "直して",
-          attempt: UUID())
+          in: WorkspaceRef(mac: mac.id, id: UUID()), from: nil, agent: "claude",
+          prompt: "直して", attempt: UUID())
       }
     }
     let answer = Task {
@@ -186,8 +186,9 @@ import Testing
     suspension.cancel()
     guard await wait(until: { !link.isActive && link.unanswered == 1 }) else { return }
     #expect(await instruction.value == .noResponse)
-    #expect(await start.value == .noResponse)
     macs.resume()
+    link.status = .connected
+    #expect(await start.value == .unlisted)
     link.isSilent = false
     #expect(try await answer.value == .accepted)
   }
@@ -231,16 +232,15 @@ import Testing
     }
     #expect(macs.conversation(of: tab) == .loaded(Conversation(nil, "応答")))
 
-    func start(_ outcome: StartConversationReply.Outcome) async throws(Failure) -> Start {
-      link.started = StartConversationReply(outcome: outcome, tabId: 1, message: "理由")
-      let (opened, start) = try await macs.start(
-        in: WorkspaceRef(mac: mac.id, id: UUID()), agent: "claude", prompt: "直して",
+    func start(_ outcome: StartConversationReply.Outcome) async throws(Failure) -> StartResult {
+      link.started = .success(
+        StartConversationReply(outcome: outcome, tabId: 1, message: "理由"))
+      return try await macs.start(
+        in: WorkspaceRef(mac: mac.id, id: UUID()), from: nil, agent: "claude", prompt: "直して",
         attempt: UUID())
-      #expect(opened == tab)
-      return start
     }
-    #expect(try await start(.started) == .started)
-    #expect(try await start(.notStarted) == .notStarted(message: "理由"))
+    #expect(try await start(.started) == .opened(tab, .started))
+    #expect(try await start(.notStarted) == .opened(tab, .notStarted(message: "理由")))
     await #expect(throws: Failure.refused(reason: "理由")) { try await start(.failed) }
     await #expect(throws: Failure.unconfirmed) { try await start(.unknown) }
   }

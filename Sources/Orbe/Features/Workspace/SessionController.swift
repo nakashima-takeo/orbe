@@ -9,6 +9,7 @@ final class SessionController {
   let agentLauncher = AgentLauncher()
   let sessionLog = AgentSessionLog()
   let lastExchanges = LastExchangeStore()
+  let queuedInstructions = QueuedInstructionStore()
   private(set) lazy var sessionTitleTracker = makeSessionTitleTracker()
   private(set) lazy var closedAgentRecords = makeClosedAgentRecords()
   var lastEmittedTitles: [Int: String] = [:]
@@ -25,6 +26,7 @@ final class SessionController {
   var onAttentionUpdated: (() -> Void)?
   var onFirstListed: (() -> Void)?
   var conversationStartWaits: [UUID: ConversationStartWait] = [:]
+  var unconfirmedStarts: [Int: () -> Void] = [:]
   var worktreeStarts: [UUID: WorktreeStart] = [:]
   var onWorkspaceRemoved: ((UUID) -> Void)?
   var onWorkspaceDirChanged: (() -> Void)?
@@ -87,6 +89,7 @@ final class SessionController {
       self?.onAttentionUpdated?()
     }
     attention.onJobsChanged = { [weak self] in self?.onChange?(.jobsChanged) }
+    queuedInstructions.onChange = { [weak self] in self?.notify(.chromeChanged) }
     terminalWaits.onSettle = { [weak self] in
       ControlServer.shared.remoteStateDidChange()
       self?.attention.setNeedsRefresh()

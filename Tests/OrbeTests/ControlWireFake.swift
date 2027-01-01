@@ -16,10 +16,12 @@ final class FakeControlTarget: ControlTarget, ControlScreen {
   var startSources = StartSources()
   private(set) var startSourcesRequests: [StartSourcesRequest] = []
   private(set) var startRequests: [StartConversationRequest] = []
+  var cancelledStarts: [UUID] = []
   var startOutcome: @MainActor () async -> StartConversationReply = {
     StartConversationReply(outcome: .started, tabId: 4242)
   }
   var instructions: [SendInstructionRequest] = []
+  var cancellations: [CancelInstructionRequest] = []
   var instructionOutcome: @MainActor () async -> SendInstructionReply = {
     SendInstructionReply(outcome: .sent)
   }

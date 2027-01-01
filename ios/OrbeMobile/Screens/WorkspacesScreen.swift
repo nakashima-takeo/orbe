@@ -14,7 +14,7 @@ struct WorkspacesScreen: View {
       if state.macs.all.isEmpty {
         FirstMacGuide()
       } else {
-        SearchField(text: $state.query)
+        SearchField(prompt: "検索", text: $state.query).padding(.bottom, 12)
         if !isSearching, state.macs.all.count > 1 { MacPicker() }
         ScrollView {
           LazyVStack(spacing: 0) {
@@ -53,31 +53,6 @@ struct WorkspacesScreen: View {
       .accessibilityLabel("設定")
     }
     .padding(EdgeInsets(top: 0, leading: 20, bottom: 2, trailing: 8))
-  }
-}
-
-private struct SearchField: View {
-  @Binding var text: String
-
-  @FocusState private var isFocused: Bool
-
-  var body: some View {
-    TextField(
-      "検索", text: $text, prompt: Text("検索").foregroundStyle(Palette.textMuted)
-    )
-    .font(Font(UIFont.text(16)))
-    .foregroundStyle(Palette.text)
-    .submitLabel(.search)
-    .autocorrectionDisabled()
-    .textInputAutocapitalization(.never)
-    .focused($isFocused)
-    .padding(.horizontal, 14)
-    .frame(minHeight: 44)
-    .background(Palette.field, in: .rect(cornerRadius: 13, style: .circular))
-    .contentShape(.rect)
-    .onTapGesture { isFocused = true }
-    .padding(.horizontal, 14)
-    .padding(.bottom, 12)
   }
 }
 
@@ -120,8 +95,8 @@ private struct WorkspaceSectionView: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      header
-      ForEach(section.tabs) { WorkspaceTabRow(row: $0, now: now) }
+      if !section.isClosed { header }
+      ForEach(section.rows) { WorkspaceRow(row: $0, now: now) }
     }
     .padding(.top, 4)
     .padding(.bottom, 9)
@@ -159,7 +134,7 @@ private struct WorkspaceSectionView: View {
   }
 }
 
-private struct WorkspaceTabRow: View {
+private struct WorkspaceRow: View {
   let row: WorkspaceSection.Row
   let now: Date
 
@@ -167,22 +142,22 @@ private struct WorkspaceTabRow: View {
 
   var body: some View {
     Button {
-      state.open(.detail(.tab(row.id)))
+      state.open(.detail(row.id))
     } label: {
       HStack(spacing: 11) {
-        glyph.frame(width: 16)
+        mark.frame(width: 16)
         Text(row.title)
           .textStyle(15, line: 23)
           .foregroundStyle(isQuiet ? Palette.textSecondary : Palette.text)
           .frame(maxWidth: .infinity, alignment: .leading)
         AgentName(name: row.agent)
-        if row.isDormant {
-          Text("休眠中")
+        switch row.note {
+        case .since(let date): Elapsed(since: date, now: now)
+        case .status(let text):
+          Text(text)
             .textStyle(13, line: 20)
             .foregroundStyle(Palette.textMuted)
             .frame(width: 54, alignment: .trailing)
-        } else {
-          Elapsed(since: row.since, now: now)
         }
       }
       .lineLimit(1)
@@ -192,14 +167,20 @@ private struct WorkspaceTabRow: View {
     .buttonStyle(RowButtonStyle())
   }
 
-  private var isQuiet: Bool { row.state == nil || row.state == .idle }
+  private var isQuiet: Bool {
+    switch row.mark {
+    case .state(let state): state == .idle
+    case .terminal: true
+    case .warning: false
+    }
+  }
 
-  @ViewBuilder private var glyph: some View {
-    if let state = row.state {
-      StatusGlyph(kind: state.glyph, size: state == .idle ? 16 : 15)
-    } else {
-      Icon(
-        .terminal, size: 18, color: Palette.textSecondary, label: row.isShell ? "シェル" : nil)
+  @ViewBuilder private var mark: some View {
+    switch row.mark {
+    case .state(let state): StatusGlyph(kind: state.glyph, size: state == .idle ? 16 : 15)
+    case .terminal(let isShell):
+      Icon(.terminal, size: 18, color: Palette.textSecondary, label: isShell ? "シェル" : nil)
+    case .warning: Icon(.warning, size: 16, color: Palette.danger)
     }
   }
 }

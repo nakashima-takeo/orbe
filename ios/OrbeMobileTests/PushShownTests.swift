@@ -135,7 +135,7 @@ import Testing
     state.path.removeLast()
     let workspace = try #require(state.sections.first?.id)
     state.openNewConversation(in: workspace)
-    await state.start(in: workspace, agent: "claude")
+    await state.start(.new(in: workspace), at: .folder, agent: "claude")
     guard case .detail(let started) = state.path.last else { throw NotRead() }
     #expect(state.shownDetail(of: started) == (try state.detail(started)))
   }

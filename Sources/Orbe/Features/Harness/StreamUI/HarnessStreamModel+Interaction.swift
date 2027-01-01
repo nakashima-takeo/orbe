@@ -88,7 +88,7 @@ extension HarnessStreamModel {
       queuesHumanInput = hub.queuesHumanInput
       isModelSwitching = hub.isModelSwitching || hub.isParentHandoffInProgress
       nextTurnModel = hub.nextTurnModel
-      queuedHumanInputs = hub.queuedHumanInputs
+      queuedHumanInputs = boundBody?.queuedInputs ?? []
       acceptsSteering = hub.acceptsSteering
     } else {
       isLive = false

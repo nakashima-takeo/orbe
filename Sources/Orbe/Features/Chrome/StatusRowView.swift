@@ -30,7 +30,7 @@ struct StatusRowView: View {
   @Bindable var model: StatusRowModel
   @Environment(\.chromeTranslucency) private var translucency
   @Environment(\.agentIconResolver) private var iconResolver
-  @Environment(\.localization) private var l10n
+  @Environment(\.localization) var l10n
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.windowIsMain) private var windowIsMain
   @Environment(\.tabAddMenuOpen) private var tabAddMenuOpen
@@ -269,7 +269,9 @@ struct StatusRowView: View {
     return DSTab(
       title: displayTitle(cell), active: model.selection == .tab(i), stateGlyph: cell.glyph,
       stateSymbol: cell.glyph.flatMap { iconResolver.symbol(for: $0) },
-      trailingMark: segment.isJob ? .job : nil,
+      trailingMark: trailingMark(of: cell, in: segment),
+      trailingMarkLabel: cell.queuedInstructions.isEmpty
+        ? nil : l10n.format(.tabQueuedInstructionsLabel, cell.queuedInstructions.count),
       action: { model.onSelect(i) },
       onMiddleClick: { model.onCloseTab(i) },
       divided: segment.isGroup,
@@ -281,12 +283,7 @@ struct StatusRowView: View {
       onSubmit: { model.onCommitRename(model.editingText) },
       onCancel: { model.onCancelRename() }
     )
-    .contextMenu {
-      Button(l10n.string(.tabMenuResetAgentState)) {
-        if let tabId { model.onResetAgentState(tabId) }
-      }
-      .disabled(!cell.canResetAgentState || tabId == nil)
-    }
+    .contextMenu { tabMenu(cell) }
     .frame(width: width)
     .modifier(
       TabArrivalGrowth(progress: arrival?.progress ?? 1, isArriving: arrival != nil, width: width)

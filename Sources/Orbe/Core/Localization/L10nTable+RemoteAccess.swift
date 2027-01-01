@@ -135,7 +135,10 @@ extension L10n {
       "Mac の時刻がずれています。時刻を直してからデバイスで Orbe のアプリを開くと、送信を再開します。",
       "This Mac’s clock is off. Fix it, then open the Orbe app on the device to resume."
     ),
-    .conversationStartQuitting: ("Orbe は終了処理中です。", "Orbe is quitting."),
+    .conversationStartQuitting: (
+      "Orbe を終了したため、始められませんでした。", "Couldn’t start because Orbe quit."
+    ),
+    .conversationStartStopped: ("取り消しました。", "Cancelled."),
     .conversationStartDetecting: (
       "使えるエージェントを検出しています。少し待ってから、もう一度始めてください。",
       "Orbe is still detecting agents. Try again in a moment."
@@ -178,6 +181,10 @@ extension L10n {
     ),
     .conversationStartBranchLeft: (
       "作成したブランチを削除できませんでした: %@", "Couldn’t delete the branch that was created: %@"
+    ),
+    .instructionQueueFull: (
+      "予約した指示が %lld 件あります。送られるか取り消されると、追加できます。",
+      "%lld instructions are already queued. Add more after one is sent or cancelled."
     ),
     .startSourcesOverdue: (
       "取得に時間がかかっています。読み込み直すと、続きが表示されます。",

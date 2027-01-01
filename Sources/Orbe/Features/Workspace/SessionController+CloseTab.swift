@@ -97,6 +97,7 @@ extension SessionController {
     scheduleSessionTitleSync()
     let closed = Set(tabs.flatMap { $0.terminalBody?.conversations ?? [] })
     lastExchanges.remove(closed.subtracting(store.terminalConversations))
+    for conversation in tabs.compactMap(\.queuedConversation) { forgetQueue(of: conversation) }
   }
 
   private func closeTerminals(of tabs: [WorkspaceTab]) {
