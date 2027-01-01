@@ -9,6 +9,7 @@ final class SessionController {
   let agentLauncher = AgentLauncher()
   let sessionLog = AgentSessionLog()
   let lastExchanges = LastExchangeStore()
+  let queuedInstructions = QueuedInstructionStore()
   private(set) lazy var sessionTitleTracker = makeSessionTitleTracker()
   private(set) lazy var closedAgentRecords = makeClosedAgentRecords()
   var lastEmittedTitles: [Int: String] = [:]

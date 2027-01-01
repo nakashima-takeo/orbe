@@ -37,7 +37,7 @@ extension HarnessSession {
     guard let index = inbox.firstIndex(where: { $0.id == itemId }) else { return }
     var item = inbox.remove(at: index)
     item.sendNow = .afterTurn
-    inbox.insert(item, at: inbox.prefix { $0.sendNow == .afterTurn }.count)
+    insertBeforeQueued([item])
   }
 
   private func steerNext(in turn: HarnessTurnState) {
@@ -49,6 +49,7 @@ extension HarnessSession {
       return
     }
     turn.steeringItemId = next.id
+    host?.onSessionStateChanged(self)
     let prompt = HarnessMessages.formatTurnPrompt(
       [next.delivery], cliCommands: cliCommands, mcpNames: mcpConnectionNames)
     connection.steer(prompt) { [weak self] outcome in
