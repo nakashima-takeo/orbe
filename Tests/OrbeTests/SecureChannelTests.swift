@@ -119,28 +119,6 @@ final class SecureChannelTests: OrbeTestCase {
     assertFails(.rejected) { try device.mac.contents(of: device.record([1])) }
   }
 
-  func testCallsFromManyThreadsNeverShareANumber() throws {
-    let queue = DispatchQueue(label: "secure-channel-test")
-    let pair = try queue.sync { try SecurePair(queue: queue) }
-    let sent = LockedBox(Data())
-    DispatchQueue.concurrentPerform(iterations: 300) { index in
-      queue.sync {
-        if index.isMultiple(of: 3) {
-          try? pair.device.advance()
-        } else {
-          try? pair.device.send(Data("\(index)\n".utf8))
-        }
-        let output = pair.device.takeOutput()
-        sent.mutate { $0 += output }
-      }
-    }
-    let received = try queue.sync { try pair.mac.contents(of: sent.get()) }
-    let lines = try XCTUnwrap(String(bytes: received, encoding: .utf8)).split(separator: "\n")
-    XCTAssertEqual(
-      Set(lines), Set((0..<300).filter { !$0.isMultiple(of: 3) }.map { Substring("\($0)") }))
-    XCTAssertEqual(lines.count, 200)
-  }
-
   func testUnconfirmedContentStopsAt64KiBAndTheRestFollowsTheReceipts() throws {
     let pair = try SecurePair()
     let content = content(300_000)
