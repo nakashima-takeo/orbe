@@ -10,7 +10,9 @@ enum Verb: String {
   case listStartOptions = "list_start_options"
   case listStartSources = "list_start_sources"
   case startConversation = "start_conversation"
+  case getStart = "get_start"
   case cancelStart = "cancel_start"
+  case dismissStart = "dismiss_start"
   case registerPush = "register_push"
 
   static let needed: Set<Verb> = [
