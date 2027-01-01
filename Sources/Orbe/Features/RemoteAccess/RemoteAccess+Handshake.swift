@@ -59,7 +59,7 @@ extension RemoteAccess {
   func authenticate(
     _ request: AuthenticateRequest, answering challenge: SessionChallenge
   ) throws(ControlError) -> AuthenticateReply {
-    guard devices.contains(where: { $0.deviceKey == challenge.deviceKey }),
+    guard isRegistered(challenge.deviceKey),
       challenge.isValid(request.signature, by: .device)
     else { throw ControlError(.notRegistered) }
     recordConnection(of: challenge.deviceKey)

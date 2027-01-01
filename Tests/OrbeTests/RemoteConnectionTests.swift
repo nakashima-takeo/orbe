@@ -222,6 +222,45 @@ final class RemoteConnectionTests: OrbeTestCase {
       with: -32011)
   }
 
+  func testRequestsThatArriveWithTheRemovalAreNotRun() throws {
+    let mac = makeMac()
+    let wire = try mac.signIn(mac.register())
+    let requests: () -> [(String, any Encodable)] = {
+      [
+        ("answer_request", RemoteRequestAnswer(requestId: "r-1", optionId: "a")),
+        ("mark_read", MarkReadRequest(tabId: 7, stateChangedAt: RemoteTimestamp(RemoteMac.date))),
+        ("send_instruction", SendInstructionRequest(tabId: 7, text: "続けて", requestId: UUID())),
+        (
+          "start_conversation",
+          StartConversationRequest(
+            workspaceId: FakeControlTarget.workspaceId, agent: "claude", prompt: "直して",
+            requestId: UUID())
+        ),
+        ("list_tabs", [String: String]()),
+      ]
+    }
+    let runs = {
+      [
+        mac.target.answers.count, mac.target.readMarks.count, mac.target.instructions.count,
+        mac.target.startRequests.count, mac.target.tabLists.count,
+      ]
+    }
+    for (method, params) in requests() { try wire.accepts(method, params) }
+    XCTAssertEqual(runs(), [1, 1, 1, 1, 1])
+
+    var lines = Data()
+    for (method, params) in [("unregister", [String: String]())] + requests() {
+      let params = try JSONSerialization.jsonObject(with: JSONEncoder().encode(params))
+      lines += try JSONSerialization.data(
+        withJSONObject: ["id": 1, "method": method, "params": params])
+      lines.append(0x0A)
+    }
+    wire.sendRaw(lines)
+    wire.waitForDisconnect()
+    nextTurn()
+    XCTAssertEqual(runs(), [1, 1, 1, 1, 1])
+  }
+
   func testUnregisteringRemovesOnlyTheDeviceThatAsked() throws {
     let mac = makeMac()
     let phoneWire = try mac.signIn(mac.register())

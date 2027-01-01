@@ -198,8 +198,9 @@ final class ControlServer {
         result: .failure(ControlError(code: -32600, message: "invalid request")))
       return
     }
-    guard let verb = conn.peer.verb(named: method) else {
-      conn.respond(id: id, result: .failure(conn.peer.refusal(of: method)))
+    let peer = conn.peer
+    guard let verb = peer.verb(named: method) else {
+      conn.respond(id: id, result: .failure(peer.refusal(of: method)))
       return
     }
     let params: ControlParams
@@ -213,7 +214,7 @@ final class ControlServer {
     switch verb.reply {
     case .session(let handler):
       answer(id: id, conn: conn) { () throws(ControlError) in
-        try handler(self.requireTarget(), params)
+        try handler(self.requireTarget(for: peer), params)
       }
     case .screen(let handler):
       answer(id: id, conn: conn) { () throws(ControlError) in
@@ -222,7 +223,7 @@ final class ControlServer {
     case .task(let handler):
       conn.answer(id: id) {
         do throws(ControlError) {
-          return try await handler(self.requireTarget(), params)
+          return try await handler(self.requireTarget(for: peer), params)
         } catch {
           return .failure(error)
         }
@@ -248,8 +249,13 @@ final class ControlServer {
     }
   }
 
-  func requireTarget() throws(ControlError) -> ControlTarget {
-    try require(target, orThrow: Self.applicationTerminating)
+  func requireTarget(for peer: ControlPeer) throws(ControlError) -> ControlTarget {
+    if case .device = peer {
+      _ = try MainActor.assumeIsolated {
+        Result { () throws(ControlError) in try self.requireRemoteAccess(for: peer) }
+      }.get()
+    }
+    return try require(target, orThrow: Self.applicationTerminating)
   }
 
   private func requireScreen() throws(ControlError) -> ControlScreen {

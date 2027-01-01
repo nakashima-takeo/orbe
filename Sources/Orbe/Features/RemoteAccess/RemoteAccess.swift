@@ -24,10 +24,10 @@ final class RemoteAccess {
   let identity: MacIdentity
   let clock: TimerClock
   let date: () -> Date
+  let requestLog: RemoteRequestLog
 
   private let server: ControlServer
   private let file: RemoteAccessFile
-  private let requestLog: RemoteRequestLog
   private let monitor: any TailnetAddressMonitoring
   private let peers: TailnetAddress.Range
   private var isStarted = false
@@ -184,11 +184,8 @@ final class RemoteAccess {
     refresh()
   }
 
-  func requests(of deviceKey: Data) throws(ControlError) -> RemoteRequestLog {
-    guard devices.contains(where: { $0.deviceKey == deviceKey }) else {
-      throw ControlError(.notRegistered)
-    }
-    return requestLog
+  func isRegistered(_ deviceKey: Data) -> Bool {
+    devices.contains { $0.deviceKey == deviceKey }
   }
 
   func commit(_ change: (inout RemoteAccessFile.Contents) -> Void) throws {

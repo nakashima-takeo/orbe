@@ -5,9 +5,10 @@ extension ControlServer {
   func watchState(id: Any?, params _: ControlParams, conn: Connection) {
     conn.isWatchingState = true
     updateRemoteStateWatched()
+    let peer = conn.peer
     DispatchQueue.main.async {
       let state = Result { () throws(ControlError) in
-        try self.requireTarget().controlRemoteState()
+        try self.requireTarget(for: peer).controlRemoteState()
       }
       self.queue.async {
         switch state {
