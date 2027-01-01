@@ -97,7 +97,7 @@ extension SendInstructionReply {
   fileprivate init(_ start: ConversationStart) {
     switch start {
     case .started: self.init(outcome: .sent)
-    case .blocked(let reason): self.init(outcome: .failed, message: reason)
+    case .blocked(let reason, _): self.init(outcome: .failed, message: reason)
     case .failed(let reason): self.init(outcome: .failed, message: reason)
     case .timedOut: self.init(outcome: .notStarted)
     }

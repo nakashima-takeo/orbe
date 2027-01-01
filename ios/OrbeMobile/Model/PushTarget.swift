@@ -1,8 +1,10 @@
+import Foundation
+
 struct PushTarget: Equatable, Sendable {
   enum Event: Equatable, Sendable {
     case request(Mac.Request.ID, tab: Mac.Tab.ID?)
     case waiting(Mac.Tab.ID)
-    case done(Mac.Tab.ID)
+    case done(Mac.Tab.ID, at: Date? = nil)
     case jobWaiting(name: String?)
     case other(tab: Mac.Tab.ID?)
   }
@@ -24,7 +26,7 @@ extension PushTarget {
     let id: Mac.Tab.ID? =
       switch event {
       case .request(_, let tab), .other(let tab): tab
-      case .waiting(let tab), .done(let tab): tab
+      case .waiting(let tab), .done(let tab, _): tab
       case .jobWaiting: nil
       }
     return id.map { TabRef(mac: mac, id: $0) }
@@ -36,9 +38,11 @@ extension PushTarget {
     switch event {
     case .request(let id, _): return !contents.requests.contains { $0.id == id }
     case .waiting(let tab): return contents.tab(tab)?.activity?.state != .waiting
-    case .done(let tab):
-      if case .done = contents.tab(tab)?.activity?.state { return false }
-      return true
+    case .done(let tab, let at):
+      guard let activity = contents.tab(tab)?.activity, case .done = activity.state else {
+        return true
+      }
+      return at != nil && activity.changedAt != at
     case .jobWaiting, .other: return false
     }
   }

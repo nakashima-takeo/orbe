@@ -4,6 +4,7 @@ import OrbeRemoteWire
 struct PushNotice {
   let id: String
   let kind: PushSubject.Kind
+  let stateChangedAt: RemoteTimestamp?
   let isConnectFailure: Bool
   let source: AttentionRow.Source
   let requestId: String?
@@ -46,10 +47,11 @@ extension PushNotice {
     let request = isDone ? nil : requests.first { $0.isAwaited(by: tab) }
     // 確認の始まりは、待ちの通知より遅れて届く。
     if !isDone, request == nil, tab.terminalBody != nil { return nil }
-    let since = RemoteTimestamp(row.stateChangedAt).milliseconds
+    let since = RemoteTimestamp(row.stateChangedAt)
     self.init(
-      id: request?.id ?? "\(isDone ? "done" : "tab")-\(tab.id)-\(since)",
+      id: request?.id ?? "\(isDone ? "done" : "tab")-\(tab.id)-\(since.milliseconds)",
       kind: isDone ? .done : .waiting,
+      stateChangedAt: isDone ? since : nil,
       isConnectFailure: isDone && tab.agentStatus?.message == .harness(.connectFailed),
       source: row.source, requestId: request?.id,
       isWatched: isWatched, workspaceName: row.workspaceName,
@@ -64,7 +66,8 @@ extension PushNotice {
   ) {
     let request = requests.first { $0.isRaised(inConversation: wait.conversation) }
     self.init(
-      id: request?.id ?? wait.id.uuidString, kind: .jobWaiting, isConnectFailure: false,
+      id: request?.id ?? wait.id.uuidString, kind: .jobWaiting, stateChangedAt: nil,
+      isConnectFailure: false,
       source: row.source,
       requestId: request?.id, isWatched: isWatched, workspaceName: row.workspaceName,
       agent: request?.agent ?? hub?.rootSession.kind.rawValue,
@@ -146,7 +149,7 @@ extension PushNotice {
       job: wait.map {
         PushDetails.Job(jobId: Limit.name.clip($0.job.id), name: Limit.name.clip($0.name))
       },
-      heading: heading.map(Limit.heading.clip))
+      heading: heading.map(Limit.heading.clip), stateChangedAt: stateChangedAt)
   }
 
   private func presentation(_ localization: LocalizationStore) -> PushPresentation {

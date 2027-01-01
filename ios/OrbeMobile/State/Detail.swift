@@ -160,7 +160,10 @@ extension AppState {
   mutating func body(of tab: Mac.Tab, _ ref: TabRef) -> Detail.Body {
     let isSending = state.isSending(.instruct(ref))
     if let stall = state.stall(of: ref) {
-      if stall.message != nil, !tab.hasScreen, case .done = tab.activity?.state {
+      if stall.message != nil, !tab.hasScreen, !tab.acceptsInstruction, !tab.isHeldByJob,
+        case .done = tab.activity?.state,
+        stall.failedAt == nil || tab.activity?.changedAt == stall.failedAt
+      {
         sources.insert(.conversation(ref))
       }
       let message = stall.message.map(Detail.Content.message)

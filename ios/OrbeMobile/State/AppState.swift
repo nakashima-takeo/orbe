@@ -27,12 +27,6 @@ struct Notice: Equatable {
     var isSending: Bool { if case .sending = self { true } else { false } }
   }
 
-  struct Stall: Equatable {
-    let since: Date?
-    let text: String?
-    let message: String?
-  }
-
   let macs: any Macs
   private(set) var root = RootTab.agents
   private(set) var notice: Notice?
@@ -117,7 +111,7 @@ struct Notice: Equatable {
 
   func stall(of tab: TabRef) -> Stall? {
     guard case .notStarted(let stall) = progress[.instruct(tab)],
-      macs.all.tab(tab)?.isDormant != true, stall.since == changedAt(.instruct(tab))
+      let current = macs.all.tab(tab), stall.applies(to: current)
     else { return nil }
     return stall
   }
@@ -232,7 +226,7 @@ extension AppState {
       do throws(Failure) {
         let start = try await macs.instruct(
           tab, self[instruction: tab].instruction, attempt: attempt)
-        let outcome = outcome(of: start, in: tab, since: since, text: text, promotesFromState: true)
+        let outcome = outcome(of: start, in: tab, since: since, text: text)
         if outcome.progress == nil {
           instructions[tab] = nil
         } else {
@@ -256,9 +250,7 @@ extension AppState {
           in: workspace, agent: agent, prompt: self[opening: workspace].instruction,
           attempt: attempt)
         openings[workspace] = nil
-        var outcome = outcome(
-          of: start, in: tab, since: nil, text: nil,
-          promotesFromState: macs.all.tab(tab)?.kind != .harness)
+        var outcome = outcome(of: start, in: tab, isNewHarness: agent == "harness")
         progress[.instruct(tab)] = outcome.progress
         outcome.progress = nil
         return outcome
@@ -308,19 +300,24 @@ extension AppState {
   }
 
   private func outcome(
-    of start: Start, in tab: TabRef, since: Date?, text: String?, promotesFromState: Bool
+    of start: Start, in tab: TabRef, since: Date? = nil, text: String? = nil,
+    isNewHarness: Bool = false
   ) -> Outcome {
-    let activity = macs.all.tab(tab)?.activity
-    let canPromote = promotesFromState && activity?.changedAt != since
+    let current = macs.all.tab(tab)
+    let activity = current?.activity
+    let canPromote = !isNewHarness && activity?.changedAt != since
     switch (start, activity?.state) {
     case (.started, _),
       (.notStarted, .working) where canPromote,
       (.notStarted, .done) where canPromote:
       return Outcome(notice: "送信しました", next: tab)
-    case (.notStarted(let message), _):
+    case (.notStarted(let message, let at), _):
+      let stall = Stall(
+        since: activity?.changedAt, text: text, message: message, isNewHarness: isNewHarness,
+        failedAt: at)
+      if isNewHarness, let current, !stall.applies(to: current) { return Outcome(next: tab) }
       return Outcome(
-        progress: .notStarted(Stall(since: activity?.changedAt, text: text, message: message)),
-        warning: macs.all[tab.mac]?.notStartedText, next: tab)
+        progress: .notStarted(stall), warning: macs.all[tab.mac]?.notStartedText, next: tab)
     }
   }
 

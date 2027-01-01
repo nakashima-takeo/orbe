@@ -69,7 +69,9 @@ final class PushSenderTests: OrbeTestCase {
         PushSubject(macId: macId, kind: .done, tabId: tab.id, details: message.orbe.details))
       XCTAssertEqual(
         try done.details(for: phone),
-        PushDetails(macName: "書斎の Mac", workspace: "main", agent: agent))
+        PushDetails(
+          macName: "書斎の Mac", workspace: "main", agent: agent,
+          stateChangedAt: RemoteTimestamp(try XCTUnwrap(tab.agentStatus).stateChangedAt)))
       XCTAssertEqual(done.header("apns-expiration"), "0")
 
       for sent in [waiting, done] {
@@ -128,7 +130,9 @@ final class PushSenderTests: OrbeTestCase {
     XCTAssertEqual(sent.header("apns-expiration"), "0")
     XCTAssertEqual(
       sent.header("apns-collapse-id"), "\(message.orbe.macId.bytes.base64URL)-t\(unread.id)")
-    XCTAssertNil(try sent.details(for: phone).heading)
+    let details = try sent.details(for: phone)
+    XCTAssertNil(details.heading)
+    XCTAssertEqual(details.stateChangedAt, try XCTUnwrap(row.stateChangedAt))
     let body = try XCTUnwrap(String(bytes: sent.body, encoding: .utf8))
     for text in ["依頼", "書斎の Mac"] {
       XCTAssertFalse(body.contains(text), "通知の平文に「\(text)」が含まれています")
@@ -249,7 +253,8 @@ final class PushSenderTests: OrbeTestCase {
         conversation: UUID(), run: UUID(), job: JobKey(workspace: UUID(), id: text), name: text,
         notify: .always, since: Date())
       let notice = PushNotice(
-        id: text, kind: .jobWaiting, isConnectFailure: false, source: .job(wait),
+        id: text, kind: .jobWaiting, stateChangedAt: nil, isConnectFailure: false,
+        source: .job(wait),
         requestId: UUID().uuidString,
         isWatched: false, workspaceName: text, agent: "claude", heading: text)
       let request = try notice.request(
@@ -259,6 +264,7 @@ final class PushSenderTests: OrbeTestCase {
       XCTAssertLessThanOrEqual(request.collapseId.utf8.count, 64)
       let subject = try JSONDecoder().decode(PushMessage.self, from: request.body).orbe
       let details = try subject.details.open(from: subject.macId, with: phone.pushKey)
+      XCTAssertNil(details.stateChangedAt)
       XCTAssertEqual(subject.runId, wait.run)
       XCTAssertNil(subject.tabId)
       for name in [details.macName, details.workspace, details.job?.jobId, details.job?.name] {

@@ -2,7 +2,7 @@ import Foundation
 
 enum ConversationStart: Equatable {
   case started
-  case blocked(String?)
+  case blocked(String?, stateChangedAt: Date? = nil)
   case failed(String)
   case timedOut
 }
@@ -74,12 +74,15 @@ extension SessionController {
   private func settledStart(of body: HarnessTabBody) -> ConversationStart? {
     if case .live = body.binding { return .started }
     guard !body.isConnecting else { return nil }
+    if body.hasUnreadConnectFailure, body.projectedStatus?.state != "done" { return nil }
     if case .unavailable(let reason) = body.binding { return .failed(reason.detail(localization)) }
     guard let failure = body.connectFailure else {
       return .failed(localization.string(.conversationStartCancelled))
     }
     let reason = failure.localizedMessage(localization.language)
-    if case .repositoryUntrusted = failure { return .blocked(reason) }
+    if case .repositoryUntrusted = failure {
+      return .blocked(reason, stateChangedAt: body.projectedStatus?.stateChangedAt)
+    }
     return .failed(reason)
   }
 }

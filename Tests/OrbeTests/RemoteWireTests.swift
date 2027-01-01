@@ -46,6 +46,15 @@ final class RemoteWireTests: OrbeTestCase {
     XCTAssertNil(tab.acceptsInstruction)
   }
 
+  func testTheCompletionTimeIsOptionalInStartRepliesAndPushDetails() throws {
+    let reply = try JSONDecoder().decode(
+      StartConversationReply.self, from: Data(#"{"outcome":"not_started","tabId":1}"#.utf8))
+    XCTAssertEqual(reply, StartConversationReply(outcome: .notStarted, tabId: 1))
+    let details = try JSONDecoder().decode(
+      PushDetails.self, from: Data(#"{"macName":"Mac","workspace":"main"}"#.utf8))
+    XCTAssertEqual(details, PushDetails(macName: "Mac", workspace: "main"))
+  }
+
   func testAStateFromAnOrbeWithoutRequestsIsRead() throws {
     let state = try JSONDecoder().decode(
       RemoteState.self, from: Data(#"{"workspaces":[],"tabs":[],"seq":1}"#.utf8))

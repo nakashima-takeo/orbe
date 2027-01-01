@@ -327,37 +327,6 @@ import Testing
 }
 
 extension SendingTests {
-  @Test(
-    "ハーネスの新規会話で接続状態が先に届いても、開始できなかった理由を表示し、読んだ完了を既読にする",
-    arguments: [RemoteState.Tab.connectFailure(), .row("working", kind: "harness")])
-  func harnessStartRequiresConfirmation(row: RemoteState.Tab) async throws {
-    let link = FakeLink(.sample(), tabs: [row])
-    let reason = "フォルダーが信頼されていません。"
-    link.started = .init(outcome: .notStarted, tabId: row.tabId, message: reason)
-    link.conversations = [.success(.init(prompt: nil, response: nil))]
-    let macs = try RemoteMacs.connected(to: link)
-    let state = AppState(macs: macs)
-    let workspace = WorkspaceRef(mac: link.mac.id, id: row.workspaceId)
-    let tab = TabRef(mac: link.mac.id, id: row.tabId)
-    state.open(.newConversation(workspace))
-    state[opening: workspace].text = "修正してください"
-    await state.start(in: workspace, agent: "harness")
-    #expect(state.path == [.detail(.tab(tab))])
-    #expect(state.notice == nil)
-    let detail = try state.detail(.tab(tab))
-    #expect(
-      detail.body == .content(.message(reason), .status("まだ動き出していません。MacBook Pro で確認してください。")))
-    guard row.agentState == "done" else { return }
-    #expect(detail.sources == [.conversation(tab)])
-    for source in detail.sources { await macs.read(source) }
-    state.path = []
-    await wait { link.marks.count == 1 }
-    #expect(
-      link.marks == [
-        MarkReadRequest(tabId: tab.id, stateChangedAt: try #require(row.stateChangedAt))
-      ])
-  }
-
   @Test("端末の新規会話では開始結果に先行する実行中と完了を送信成功と判定する", arguments: ["working", "done"])
   func terminalStartedBeforeReply(report: String) async throws {
     let row = RemoteState.Tab.row(report)

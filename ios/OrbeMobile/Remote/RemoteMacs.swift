@@ -109,7 +109,10 @@ import OrbeRemoteWire
     switch (reply.outcome, tab) {
     case (.started, let tab?), (.notStarted, let tab?):
       await wait { [weak self] in self?.row(of: tab) != nil }
-      return (tab, reply.outcome == .started ? .started : .notStarted(message: reply.message))
+      let start: Start =
+        reply.outcome == .started
+        ? .started : .notStarted(message: reply.message, at: reply.stateChangedAt?.date)
+      return (tab, start)
     case (.failed, _): throw Failure(reason: reply.message)
     case (.unknown, _), (_, nil): throw .unconfirmed
     }

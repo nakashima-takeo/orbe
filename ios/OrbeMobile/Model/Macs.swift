@@ -45,5 +45,5 @@ enum Receipt: Equatable, Sendable {
 
 enum Start: Equatable, Sendable {
   case started
-  case notStarted(message: String?)
+  case notStarted(message: String?, at: Date? = nil)
 }

@@ -176,6 +176,24 @@ final class SessionControllerStartConversationTests: OrbeTestCase {
     }
   }
 
+  func testAHarnessBlockedByTrustReturnsTheReasonAndTheCompletionTime() throws {
+    try start(hasHarnessCLI: true)
+    let project = try TempGitRepo(name: "project")
+    session.current.rootPath = project.root
+    let started = try session.controlStartConversation(request("harness"))
+    session.current.rootPath = folder
+
+    let reply = try finish(started)
+    let tabId = try XCTUnwrap(started.ifInterrupted.tabId)
+    let row = try XCTUnwrap(session.controlRemoteState().tabs.first { $0.tabId == tabId })
+    let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: project.root))
+    XCTAssertEqual(row.agentState, "done")
+    XCTAssertEqual(reply.outcome, .notStarted)
+    XCTAssertEqual(reply.tabId, tabId)
+    XCTAssertEqual(reply.message, HarnessHubError.repositoryUntrusted(target).localizedDescription)
+    XCTAssertEqual(reply.stateChangedAt, try XCTUnwrap(row.stateChangedAt))
+  }
+
   func testAFirstInputReportedAsFailedIsNotResentUntilItIsSentAgainOnTheMac() throws {
     try start(hasHarnessCLI: true)
     func setAdapter(_ command: String) {

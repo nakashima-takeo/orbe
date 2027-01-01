@@ -136,6 +136,17 @@ import Testing
     #expect(macs.conversation(of: tab) == .loaded(Conversation(isAwaitingResponse: true)))
   }
 
+  @Test(
+    "再接続時に指示を受け付けるか指示が変わっていれば、応答がなくても初回接続失敗の文を消す",
+    arguments: [(true, "別の指示"), (true, "直して"), (false, "別の指示")])
+  func dropsConnectFailureOnReconnect(accepts: Bool, prompt: String) async throws {
+    _ = try await read(.connectFailure(), reply(nil))
+    let row = RemoteState.Tab.row(nil, kind: "harness", acceptsInstruction: accepts)
+    let current = RemoteConversation(prompt: .init(text: prompt, truncated: false), response: nil)
+    let expected = Conversation(prompt: Excerpt(text: prompt), isAwaitingResponse: true)
+    #expect(try await read(row, .success(current)) == .conversation(expected))
+  }
+
   @Test("既読後に直前の指示への応答を受け取ると完了の文を消す")
   func responseReplacesMessageAfterClearing() async throws {
     _ = try await read(.connectFailure(), reply(nil))

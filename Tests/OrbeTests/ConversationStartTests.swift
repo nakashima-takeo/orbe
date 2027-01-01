@@ -142,9 +142,10 @@ final class ConversationStartTests: OrbeTestCase {
   func testAHarnessInARepositoryThatIsNotTrustedIsBlocked() throws {
     try start(hasHarnessCLI: true)
     let library = try TempGitRepo(name: "library")
-    guard case .blocked(let reason?) = try outcome(of: openHarness(in: library.root)) else {
+    guard case .blocked(let reason?, _) = try outcome(of: openHarness(in: library.root)) else {
       return XCTFail("信頼していないリポジトリで始まった")
     }
-    XCTAssertTrue(reason.contains("設定の「リポジトリの信頼」で信頼できます。"), reason)
+    let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: library.root))
+    XCTAssertEqual(reason, HarnessHubError.repositoryUntrusted(target).localizedDescription)
   }
 }

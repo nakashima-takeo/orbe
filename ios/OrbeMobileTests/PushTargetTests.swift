@@ -10,12 +10,15 @@ struct PushTargetTests {
   func target(_ event: PushTarget.Event) -> PushTarget { PushTarget(mac: macID, event: event) }
 
   func mac(
-    _ state: Mac.AgentState? = nil, requests: [Mac.Request.ID] = [], link: Mac.Link = .connected
+    _ state: Mac.AgentState? = nil, at seconds: TimeInterval = 0,
+    requests: [Mac.Request.ID] = [], link: Mac.Link = .connected
   ) -> Mac {
     let workspace = UUID()
     let tab = Mac.Tab(
       id: 1, workspaceID: workspace, title: "タブ 1",
-      activity: state.map { Mac.Activity(state: $0, changedAt: Date(timeIntervalSince1970: 0)) })
+      activity: state.map {
+        Mac.Activity(state: $0, changedAt: Date(timeIntervalSince1970: seconds))
+      })
     return Mac(
       id: macID, name: "MacBook Pro", link: link,
       contents: Mac.Contents(
@@ -53,7 +56,7 @@ struct PushTargetTests {
     #expect(event(.jobWaiting) == .jobWaiting(name: nil))
   }
 
-  @Test("問い合わせは、タブの状態に関わらず、一覧に残っている間は続いている。待ちと完了は、タブがその状態の間だけ続いている")
+  @Test("問い合わせは一覧の有無、待ちと時刻のない完了はタブの状態で終了を判定する")
   func endsWithSubject() {
     let request = target(.request("r-1", tab: 1))
     #expect(!request.isOver(in: [mac(.working, requests: ["r-1"])]))
@@ -63,6 +66,34 @@ struct PushTargetTests {
     #expect(!target(.done(1)).isOver(in: [mac(.done(message: nil))]))
     #expect(target(.done(1)).isOver(in: [mac(.idle)]))
     #expect(target(.done(2)).isOver(in: [mac(.done(message: nil))]))
+  }
+
+  @Test("完了通知は同じタブの同じ完了時刻だけに対応し、時刻の欠落時と復号失敗時は状態で判定する")
+  func matchesCompletionTime() throws {
+    let keys = FakePushKeys()
+    let key = PushKeys.Key()
+    keys[macID] = key
+    func notice(at time: RemoteTimestamp?) throws -> PushTarget {
+      let details = try SealedPushDetails(
+        PushDetails(macName: "Mac", workspace: "main", stateChangedAt: time),
+        from: macID, to: key.publicKey.compressedRepresentation)
+      return PushTarget(
+        PushSubject(macId: macID, kind: .done, tabId: 1, details: details), with: keys.keys)
+    }
+    let time = RemoteTimestamp(Date(timeIntervalSince1970: 5))
+    let failure = try notice(at: time)
+    let answer = mac(.done(message: "回答"), at: 6)
+    #expect(failure.event == .done(1, at: time.date))
+    #expect(!failure.isOver(in: [mac(.done(message: "接続に失敗しました"), at: 5)]))
+    #expect(failure.isOver(in: [answer]))
+    #expect(failure.isOver(in: [mac(.idle, at: 5)]))
+    let missing = try notice(at: nil)
+    keys[macID] = PushKeys.Key()
+    for fallback in [missing, try notice(at: time)] {
+      #expect(fallback.event == .done(1))
+      #expect(!fallback.isOver(in: [answer]))
+      #expect(fallback.isOver(in: [mac(.working)]))
+    }
   }
 
   @Test("確かめられない通知は続いているものとし、登録の無い Mac の通知は終わったものとする") func keepsUnknown() {

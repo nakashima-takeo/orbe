@@ -1,3 +1,28 @@
+import Foundation
+
+extension AppState {
+  struct Stall: Equatable {
+    let since: Date?
+    let text: String?
+    let message: String?
+    let isNewHarness: Bool
+    let failedAt: Date?
+
+    func applies(to tab: Mac.Tab) -> Bool {
+      guard !tab.isDormant else { return false }
+      guard isNewHarness else { return since == tab.activity?.changedAt }
+      guard !tab.acceptsInstruction, !tab.isHeldByJob else { return false }
+      guard let activity = tab.activity else { return since == nil }
+      switch activity.state {
+      case .working:
+        return failedAt.map { activity.changedAt <= $0 } ?? (activity.changedAt == since)
+      case .done: return failedAt == nil || activity.changedAt == failedAt
+      case .waiting, .idle: return false
+      }
+    }
+  }
+}
+
 extension AppState.Operation {
   var macID: Mac.ID {
     switch self {
