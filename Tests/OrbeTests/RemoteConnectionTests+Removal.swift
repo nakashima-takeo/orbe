@@ -8,13 +8,20 @@ import XCTest
 // 続けて届いた要求の 1 つ目の処理中に、残りを実行できなくする。
 struct Interruption {
   let label: String
-  let verb: String
+  var verb = "watch_state"
+  var prepare: @MainActor (RemoteMac, RemoteDevice) throws -> Void = { _, _ in }
   let interrupt: @MainActor (RemoteMac) -> Void
 
   @MainActor static let all = [
-    Interruption(label: "登録を解除", verb: "unregister") { _ in },
-    Interruption(label: "処理中にオフ", verb: "watch_state") { $0.access.setEnabled(false) },
-    Interruption(label: "処理中に期限切れ", verb: "watch_state") { $0.clock.advance(by: 21) },
+    Interruption(label: "登録を解除", verb: "unregister", interrupt: { _ in }),
+    Interruption(label: "処理中にオフ", interrupt: { $0.access.setEnabled(false) }),
+    Interruption(label: "処理中に期限切れ", interrupt: { $0.clock.advance(by: 21) }),
+    Interruption(
+      label: "処理中に登録し直し",
+      prepare: { mac, device in _ = try mac.propose(device, with: mac.offer()) },
+      interrupt: { mac in
+        if let candidate = mac.pending?.candidate { mac.access.approve(candidate) }
+      }),
   ]
 }
 
@@ -76,45 +83,52 @@ extension RemoteConnectionTests {
     wire.waitForDisconnect()
   }
 
+  private func requests(registering destination: PushDestination) -> [(String, any Encodable)] {
+    [
+      ("answer_request", RemoteRequestAnswer(requestId: "r-1", optionId: "a")),
+      (
+        "cancel_instruction",
+        CancelInstructionRequest(tabId: 7, instructionId: UUID(), requestId: UUID())
+      ),
+      ("mark_read", MarkReadRequest(tabId: 7, stateChangedAt: RemoteTimestamp(RemoteMac.date))),
+      ("send_instruction", SendInstructionRequest(tabId: 7, text: "続けて", requestId: UUID())),
+      (
+        "start_conversation",
+        StartConversationRequest(
+          workspaceId: FakeControlTarget.workspaceId, agent: "claude", prompt: "直して",
+          requestId: UUID())
+      ),
+      ("list_start_sources", StartSourcesRequest(workspaceId: FakeControlTarget.workspaceId)),
+      ("cancel_start", CancelStartRequest(startId: UUID(), requestId: UUID())),
+      ("list_tabs", [String: String]()), ("register_push", destination),
+    ]
+  }
+
+  private func runCounts(of target: FakeControlTarget) -> [Int] {
+    [
+      target.answers.count, target.cancellations.count, target.readMarks.count,
+      target.instructions.count, target.startRequests.count, target.startSourcesRequests.count,
+      target.cancelledStarts.count, target.tabLists.count,
+    ]
+  }
+
   func testRequestsThatCannotBeRunAnyMoreAreNotRun() throws {
-    let requests: () -> [(String, any Encodable)] = {
-      [
-        ("answer_request", RemoteRequestAnswer(requestId: "r-1", optionId: "a")),
-        (
-          "cancel_instruction",
-          CancelInstructionRequest(tabId: 7, instructionId: UUID(), requestId: UUID())
-        ),
-        ("mark_read", MarkReadRequest(tabId: 7, stateChangedAt: RemoteTimestamp(RemoteMac.date))),
-        ("send_instruction", SendInstructionRequest(tabId: 7, text: "続けて", requestId: UUID())),
-        (
-          "start_conversation",
-          StartConversationRequest(
-            workspaceId: FakeControlTarget.workspaceId, agent: "claude", prompt: "直して",
-            requestId: UUID())
-        ),
-        ("list_start_sources", StartSourcesRequest(workspaceId: FakeControlTarget.workspaceId)),
-        ("cancel_start", CancelStartRequest(startId: UUID(), requestId: UUID())),
-        ("list_tabs", [String: String]()),
-      ]
-    }
     for interruption in Interruption.all {
       let label = interruption.label
       let mac = makeMac()
       mac.target.onRemoteStateBuilt = { interruption.interrupt(mac) }
-      let runs = {
-        [
-          mac.target.answers.count, mac.target.cancellations.count, mac.target.readMarks.count,
-          mac.target.instructions.count, mac.target.startRequests.count,
-          mac.target.startSourcesRequests.count, mac.target.cancelledStarts.count,
-          mac.target.tabLists.count,
-        ]
+      let device = try mac.register()
+      let wire = try mac.signIn(device)
+      for (method, params) in requests(registering: device.pushDestination("a1")) {
+        try wire.accepts(method, params)
       }
-      let wire = try mac.signIn(mac.register())
-      for (method, params) in requests() { try wire.accepts(method, params) }
-      XCTAssertEqual(runs(), Array(repeating: 1, count: 8), label)
+      XCTAssertEqual(runCounts(of: mac.target), Array(repeating: 1, count: 8), label)
+      try interruption.prepare(mac, device)
 
       var lines = Data()
-      for (method, params) in [(interruption.verb, [String: String]())] + requests() {
+      let nothing = [String: String]()
+      let late = requests(registering: device.pushDestination("b2")) + [("unregister", nothing)]
+      for (method, params) in [(interruption.verb, nothing)] + late {
         let params = try JSONSerialization.jsonObject(with: JSONEncoder().encode(params))
         lines += try JSONSerialization.data(
           withJSONObject: ["id": 1, "method": method, "params": params])
@@ -123,8 +137,22 @@ extension RemoteConnectionTests {
       wire.sendRaw(lines)
       wire.waitForDisconnect()
       nextTurn()
-      XCTAssertEqual(runs(), Array(repeating: 1, count: 8), label)
+      XCTAssertEqual(runCounts(of: mac.target), Array(repeating: 1, count: 8), label)
+      XCTAssertEqual(
+        mac.access.devices.map { $0.push?.destination?.token },
+        interruption.verb == "unregister" ? [] : ["a1"], label)
     }
+  }
+
+  func testEveryVerbThatChangesSomethingIsInterrupted() {
+    let changing = requests(registering: RemoteDevice().pushDestination()).map(\.0)
+    let reading = [
+      "get_request", "get_start", "get_tab_text", "list_start_options", "list_workspaces",
+      "read_conversation", "watch_state",
+    ]
+    XCTAssertEqual(
+      (changing + ["dismiss_start", "unregister"] + reading).sorted(),
+      ControlServer.deviceVerbNames, "解除・オフ・期限切れ・登録し直しと同時に届く場合を確かめていない動詞がある")
   }
 
   func testUnregisteringRemovesOnlyTheDeviceThatAsked() throws {

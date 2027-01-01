@@ -93,14 +93,14 @@ extension RemoteAccess {
     guard let offer = validOffer, let pending = offer.pending, pending.candidate == candidate
     else { return }
     let deviceKey = candidate.deviceKey.compressedRepresentation
+    let device = RegisteredDevice(
+      name: pending.name, deviceKey: deviceKey, linkSecret: candidate.linkSecret,
+      registeredAt: RemoteTimestamp(date()),
+      push: devices.first { $0.deviceKey == deviceKey }?.push)
     do {
       try commit { contents in
-        let push = contents.devices.first { $0.deviceKey == deviceKey }?.push
         contents.devices.removeAll { $0.deviceKey == deviceKey }
-        contents.devices.append(
-          RegisteredDevice(
-            name: pending.name, deviceKey: deviceKey, linkSecret: candidate.linkSecret,
-            registeredAt: RemoteTimestamp(date()), push: push))
+        contents.devices.append(device)
       }
     } catch {
       updateOffer { $0.failToSave(error.localizedDescription) }
@@ -110,7 +110,7 @@ extension RemoteAccess {
     }
     disconnect(deviceKey)
     closeOffer(.registered(candidate, usedId: offer.secret.registrationId))
-    if let visitor = pending.visitor { admit(visitor, as: deviceKey) }
+    if let visitor = pending.visitor { admit(visitor, as: device) }
     refresh()
   }
 

@@ -56,10 +56,12 @@ extension RemoteConnectionTests {
     for interruption in Interruption.all {
       let mac = makeMac()
       mac.target.onRemoteStateBuilt = { interruption.interrupt(mac) }
-      let wire = try mac.signIn(mac.register())
+      let device = try mac.register()
+      let wire = try mac.signIn(device)
       _ = try mac.register(RemoteDevice(name: "iPad"))
       let request = startRequest()
       try failToStart(request, on: mac, from: wire)
+      try interruption.prepare(mac, device)
       wire.sendRaw(
         Data(
           (#"{"id":1,"method":"\#(interruption.verb)"}"# + "\n"

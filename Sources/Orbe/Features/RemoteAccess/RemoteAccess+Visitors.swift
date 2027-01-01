@@ -65,7 +65,7 @@ extension RemoteAccess {
       where other !== visitor && other.session?.registrationId == session.registrationId {
         other.end()
       }
-      admit(visitor, as: device.deviceKey)
+      admit(visitor, as: device)
       return true
     }
     guard isPending(session) else { return false }
@@ -75,11 +75,14 @@ extension RemoteAccess {
     return true
   }
 
-  func admit(_ visitor: RemoteVisitor, as deviceKey: Data) {
+  func admit(_ visitor: RemoteVisitor, as device: RegisteredDevice) {
     guard let macId = contents?.macId, let endpoint else { return visitor.end() }
     visitor.channel.accept()
     server.attach(
-      visitor.channel, of: RemoteCaller(deviceKey: deviceKey, validUntil: remoteClock.now))
+      visitor.channel,
+      of: RemoteCaller(
+        deviceKey: device.deviceKey, registrationId: device.linkSecret.registrationId,
+        validUntil: remoteClock.now))
     visitor.reply(
       HelloReply(
         macId: macId, macName: identity.name(), endpoint: endpoint,
@@ -87,7 +90,7 @@ extension RemoteAccess {
           as? String ?? "dev",
         verbs: ControlServer.deviceVerbNames, now: RemoteTimestamp(date())))
     visitor.leave()
-    update(deviceKey) { $0.lastConnectedAt = RemoteTimestamp(date()) }
+    update(device.deviceKey) { $0.lastConnectedAt = RemoteTimestamp(date()) }
   }
 
   func disconnect(_ deviceKey: Data, except kept: Connection? = nil) {
@@ -105,11 +108,7 @@ extension RemoteAccess {
   }
 
   private func device(of session: SecureSession) -> RegisteredDevice? {
-    guard isEnabled else { return nil }
-    return devices.first { device in
-      device.deviceKey == session.peerKey.compressedRepresentation
-        && device.linkSecret.registrationId == session.registrationId
-    }
+    device(session.peerKey.compressedRepresentation, registeredAs: session.registrationId)
   }
 
   private func isPending(_ session: SecureSession) -> Bool {

@@ -195,12 +195,15 @@ final class RemoteAccess {
     return saveError
   }
 
-  func isRegistered(_ deviceKey: Data) -> Bool {
-    devices.contains { $0.deviceKey == deviceKey }
+  func device(_ deviceKey: Data, registeredAs registrationId: Data) -> RegisteredDevice? {
+    guard isEnabled else { return nil }
+    return devices.first {
+      $0.deviceKey == deviceKey && $0.linkSecret.registrationId == registrationId
+    }
   }
 
   func check(_ caller: RemoteCaller) throws(ControlError) {
-    guard isEnabled, isRegistered(caller.deviceKey) else {
+    guard device(caller.deviceKey, registeredAs: caller.registrationId) != nil else {
       throw Self.notAccepted
     }
     guard remoteClock.now <= caller.validUntil else {

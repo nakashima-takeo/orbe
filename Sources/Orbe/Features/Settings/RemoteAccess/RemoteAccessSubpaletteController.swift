@@ -65,7 +65,7 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
       pendingSelection = .device(key)
     }
     if case .device(let key)? = pendingSelection,
-      !access.isRegistered(key)
+      !access.devices.contains(where: { $0.deviceKey == key })
     {
       pendingSelection = rowAfterUnregistering
     }

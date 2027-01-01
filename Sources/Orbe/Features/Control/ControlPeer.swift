@@ -3,8 +3,10 @@ import OrbeRemoteWire
 
 struct RemoteCaller {
   let deviceKey: Data
+  // 同じデバイスが登録し直したときに、前の登録の接続と見分ける。
+  let registrationId: Data
   // 受け取った要求を、この時刻より後に実行しない。
-  let validUntil: ContinuousClock.Instant
+  var validUntil: ContinuousClock.Instant
 }
 
 enum ControlPeer {
@@ -21,11 +23,9 @@ enum ControlPeer {
   }
 
   func sending(until validUntil: ContinuousClock.Instant) -> ControlPeer {
-    switch self {
-    case .controlSocket: self
-    case .device(let caller):
-      .device(RemoteCaller(deviceKey: caller.deviceKey, validUntil: validUntil))
-    }
+    guard case .device(var caller) = self else { return self }
+    caller.validUntil = validUntil
+    return .device(caller)
   }
 
   var isDevice: Bool { deviceKey != nil }
