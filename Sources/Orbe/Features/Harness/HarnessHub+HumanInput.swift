@@ -9,7 +9,13 @@ extension HarnessHub {
   // 利用上限の回復を待っている途中のターンは、捨てずに続ける。
   @discardableResult
   func queueHuman(_ text: String, id: UUID) -> Bool {
-    receive(text) { enqueue($0, id: id) }
+    // モデルの切り替えは予約に入らず、その場で行う。
+    if let slash = HarnessSlashInput(text), slash.name == "model", slash.argument != nil,
+      modelSwitchBlocker != nil
+    {
+      return false
+    }
+    return receive(text) { enqueue($0, id: id) }
   }
 
   func resumeQueued(_ instructions: [QueuedInstruction]) {

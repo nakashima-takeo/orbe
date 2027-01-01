@@ -223,6 +223,9 @@ extension HarnessTabRestoreTests {
       XCTAssertEqual(try send(text, as: id), .queued)
     }
     XCTAssertEqual(try send("/model"), .sent)
+    XCTAssertThrowsError(try send("/model fake-large")) {
+      XCTAssertEqual(($0 as? ControlError)?.code, -32000)
+    }
     XCTAssertEqual(listed().map(\.text), ["!say Mac から", "!say 取り消す", "!say 次"])
     XCTAssertEqual(listed().dropFirst().map(\.id), ids)
     XCTAssertEqual(
