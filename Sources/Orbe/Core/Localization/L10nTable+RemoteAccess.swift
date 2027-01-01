@@ -84,9 +84,9 @@ extension L10n {
     .settingsRemoteAccessDeclined: (
       "登録の情報を無効にしました", "The registration info is no longer valid"
     ),
-    .settingsRemoteAccessInterrupted: (
-      "登録の途中で接続が何度も切れたため、登録の情報を無効にしました",
-      "The connection was lost repeatedly, so the registration info is no longer valid"
+    .settingsRemoteAccessTriedTooOften: (
+      "登録を何度もやり直したため、登録の情報を無効にしました",
+      "Registration was retried too many times, so the registration info is no longer valid"
     ),
     .settingsRemoteAccessUnregistered: ("登録を解除しました", "Unregistered"),
     .settingsRemoteAccessRenew: ("新しい QR コードを表示", "Show New QR Code"),

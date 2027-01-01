@@ -1362,7 +1362,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsRemoteAccessApproved
   case settingsRemoteAccessClose
   case settingsRemoteAccessDeclined
-  case settingsRemoteAccessInterrupted
+  case settingsRemoteAccessTriedTooOften
   case settingsRemoteAccessUnregistered
   case settingsRemoteAccessRenew
   case settingsRemoteAccessRegistered

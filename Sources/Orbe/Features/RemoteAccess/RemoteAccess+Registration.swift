@@ -11,7 +11,7 @@ extension RemoteAccess {
   enum RegistrationEnd: Equatable {
     case expired
     case declined
-    case interruptedTooOften
+    case triedTooOften
     case keyFailed(String)
   }
 
@@ -67,7 +67,7 @@ extension RemoteAccess {
         name: name, commit: request.commit, from: visitor, session)
     else { return false }
     guard offer.hasNonceLeft else {
-      endOffer(with: .ended(.interruptedTooOften), answering: ControlError(.registrationExpired))
+      endOffer(with: .ended(.triedTooOften), answering: ControlError(.registrationExpired))
       refresh()
       throw ControlError(.registrationExpired)
     }

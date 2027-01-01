@@ -98,7 +98,7 @@ final class RemoteRegistrationTests: OrbeTestCase {
     let wire = try mac.begin(RemoteDevice(), with: info).wire
     wire.isRefused(with: -32012)
     wire.waitForDisconnect()
-    XCTAssertEqual(ended(mac), .interruptedTooOften)
+    XCTAssertEqual(ended(mac), .triedTooOften)
   }
 
   func testAfterTheNumberAppearsNoOtherDeviceTakesItsPlace() throws {

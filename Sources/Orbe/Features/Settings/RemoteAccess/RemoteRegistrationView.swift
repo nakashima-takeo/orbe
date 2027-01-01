@@ -29,7 +29,7 @@ enum RemoteRegistrationState {
         self = .unavailable(RemoteAccessRows.statusText(access.status, l10n: l10n), offer: offer)
       }
     case .ended(.declined): self = .ended(.settingsRemoteAccessDeclined)
-    case .ended(.interruptedTooOften): self = .ended(.settingsRemoteAccessInterrupted)
+    case .ended(.triedTooOften): self = .ended(.settingsRemoteAccessTriedTooOften)
     case .ended(.keyFailed(let reason)):
       self = .failed(l10n.format(.settingsRemoteAccessKeyFailed, reason))
     case .ended(.expired), nil: self = .ended(.settingsRemoteAccessExpired)
