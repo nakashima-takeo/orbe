@@ -140,8 +140,11 @@ public final class MacRegistration {
     }
     let timeout = clock.run(after: MacLink.connectionTimeout) { connection.close() }
     defer { timeout.cancel() }
-    guard let session = try? await connection.secure(), let linkSecret = session.linkSecret,
-      let confirmation = DeviceConfirmation(session)
+    let session: SecureSession
+    do throws(MacConnection.SecuringFailure) { session = try await connection.secure() } catch {
+      throw error == .turnedAway ? .expired : failure(.lost)
+    }
+    guard let linkSecret = session.linkSecret, let confirmation = DeviceConfirmation(session)
     else { throw failure(.lost) }
     let answer: RegistrationReply
     do throws(MacConnection.CallFailure) {
@@ -167,7 +170,7 @@ public final class MacRegistration {
     self.reveals = reveals
   }
 
-  // 番号を出した後に切れたら、同じ番号のままつなぎ直す。続けて断られたら、番号は Mac に届いていない。
+  // 番号を出した後に切れたら、同じ番号のままつなぎ直す。続けて断られたら、番号が Mac に届いていないか、登録の情報が無効になっている。
   private func approval(
     of proposal: Proposal
   ) async throws(RegistrationFailure) -> RegistrationApproval? {
@@ -190,9 +193,11 @@ public final class MacRegistration {
       do throws(MacConnection.SecuringFailure) {
         try await secure(next)
       } catch {
-        refusals = error == .turnedAway ? refusals + 1 : 0
-        if refusals == Self.refusalLimit { return nil }
-        continue
+        refusals = error == .lost ? 0 : refusals + 1
+        guard refusals == Self.refusalLimit else { continue }
+        // 登録の情報が有効な間、Mac は待ち受けをやめない。
+        if error == .notListening { throw .expired }
+        return nil
       }
       refusals = 0
       connection = next

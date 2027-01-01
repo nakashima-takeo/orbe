@@ -148,14 +148,7 @@ final class MacLinkTests: OrbeTestCase {
   func testAMacThatDoesNotAnswerIsGivenTenSecondsForEachConnection() throws {
     let (mac, phone) = makePair()
     let silent = try RemoteListener.forTest()
-    let accepted = LockedBox<[Int32]>([])
-    silent.start(from: RemoteMac.loopbackRange) { descriptor in
-      accepted.mutate { $0.append(descriptor) }
-    }
-    addTeardownBlock {
-      silent.close()
-      for descriptor in accepted.get() { close(descriptor) }
-    }
+    keepSilent(silent)
     var info = try mac.offer()
     info.port = silent.port
     let registering = phone.register(info)
@@ -279,7 +272,7 @@ final class MacLinkTests: OrbeTestCase {
 
     var info = impostor.info()
     info.macKey = known
-    XCTAssertEqual(try phone.register(info).attempt.failure(), .noResponse)
+    XCTAssertEqual(try phone.register(info).attempt.failure(), .expired)
     XCTAssertEqual(impostor.requests, [])
   }
 }

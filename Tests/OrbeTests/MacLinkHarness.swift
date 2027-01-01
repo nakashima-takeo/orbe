@@ -217,6 +217,20 @@ final class Attempt<Value: Sendable, Failure: Error> {
   }
 }
 
+extension OrbeTestCase {
+  // つながるだけで、何も応えない。
+  @MainActor func keepSilent(_ listener: RemoteListener) {
+    let accepted = LockedBox<[Int32]>([])
+    listener.start(from: RemoteMac.loopbackRange) { descriptor in
+      accepted.mutate { $0.append(descriptor) }
+    }
+    addTeardownBlock {
+      listener.close()
+      for descriptor in accepted.get() { close(descriptor) }
+    }
+  }
+}
+
 extension RemoteMac {
   func publish(_ state: RemoteState) {
     target.remoteState = state

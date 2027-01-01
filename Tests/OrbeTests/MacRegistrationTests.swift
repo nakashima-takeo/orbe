@@ -120,6 +120,73 @@ final class MacRegistrationTests: OrbeTestCase {
     XCTAssertEqual(mac.access.devices.count, 1)
   }
 
+  func testTheNumberStaysWhileTheMacCannotBeReached() throws {
+    let (mac, phone) = makePair()
+    let registering = phone.register(try mac.offer())
+    let code = try registering.awaitCode()
+    pumpMain(until: { mac.pending?.candidate != nil }, "番号が届かない")
+    let port = try XCTUnwrap(mac.port)
+    mac.goAway()
+    phone.awaitWaits([1])
+    let silent = try RemoteListener(address: RemoteMac.loopback, port: port, reusesAddress: true)
+    keepSilent(silent)
+    for _ in 0..<3 {
+      phone.clock.advance(by: 1)
+      phone.awaitWaits([10, 10])
+      phone.clock.advance(by: 10)
+      phone.awaitWaits([1])
+      XCTAssertEqual(registering.registration.code, code, "時間切れで番号が消えた")
+    }
+    phone.tailnet.turn(isUp: false)
+    phone.clock.advance(by: 1)
+    phone.awaitWaits([1])
+    XCTAssertEqual(registering.registration.code, code, "Tailscale が切れて番号が消えた")
+    phone.tailnet.turn(isUp: true)
+    silent.close()
+    mac.comeBack()
+    phone.clock.advance(by: 1)
+    pumpMain(until: { mac.pending?.visitor != nil }, "つなぎ直さない")
+    XCTAssertEqual(registering.registration.code, code)
+  }
+
+  func testTheNumberGoesAwayWhenTheMacDeclinesWhileTheDeviceIsAway() throws {
+    // ほかに登録が無ければ、Mac は待ち受けもやめる。
+    for isListening in [false, true] {
+      let (mac, phone) = makePair()
+      if isListening { _ = try mac.register() }
+      let registering = phone.register(try mac.offer())
+      _ = try registering.awaitCode()
+      pumpMain(until: { mac.pending?.candidate != nil }, "番号が届かない")
+      registering.registration.suspend()
+      pumpMain(until: { mac.pending?.visitor == nil }, "背面でも切らない")
+      mac.access.decline(try XCTUnwrap(mac.pending?.candidate))
+      XCTAssertEqual(mac.port != nil, isListening)
+      registering.registration.resume()
+      retry(phone) { registering.attempt.result != nil }
+      XCTAssertEqual(try registering.attempt.failure(), .expired)
+    }
+  }
+
+  func testAnInfoThatTheMacNoLongerAcceptsHasExpired() throws {
+    let (mac, phone) = makePair()
+    let ends: [(String, (RegistrationInfo) throws -> Void)] = [
+      (
+        "登録済み",
+        { info in
+          _ = try mac.propose(with: info)
+          try mac.approve()
+        }
+      ),
+      ("作り直す前", { _ in _ = try mac.offer() }),
+      ("取り下げ", { _ in mac.access.closeRegistration() }),
+    ]
+    for (name, end) in ends {
+      let info = try mac.offer()
+      try end(info)
+      XCTAssertEqual(try phone.register(info).attempt.failure(), .expired, name)
+    }
+  }
+
   func testANumberThatDidNotReachTheMacIsMadeAgain() throws {
     let (mac, phone) = try makeStandIn()
     mac.acceptsLinks = false

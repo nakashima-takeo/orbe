@@ -16,6 +16,7 @@ actor MacConnection {
     // 2 通目が届く前に、相手が閉じた。
     case turnedAway
     case lost
+    case notListening
   }
 
   enum CallFailure: Error {
@@ -311,7 +312,11 @@ actor MacConnection {
   }
 
   private static func failure(for error: NWError) -> SecuringFailure {
-    error == .posix(.ECONNRESET) ? .turnedAway : .lost
+    switch error {
+    case .posix(.ECONNRESET): .turnedAway
+    case .posix(.ECONNREFUSED): .notListening
+    default: .lost
+    }
   }
 
   private static func value<Value: Decodable>(
