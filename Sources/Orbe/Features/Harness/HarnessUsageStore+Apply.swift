@@ -32,7 +32,12 @@ extension HarnessUsageStore {
     let response = await provider.fetchStandaloneQuota(
       for: kind, customAdapterCommand: customAdapterCommand)
     endProbe(kind)
-    guard isCurrent(serial, key: key) else { return nil }
+    guard isCurrent(serial, key: key) else {
+      if let next = currentRefresh[key], next.serial != serial, !next.requestingWorkspaces.isEmpty {
+        return await next.task.value
+      }
+      return nil
+    }
     return applyStandaloneOutcome(
       response, for: key, isManual: currentRefresh[key]?.isManual == true, refreshSerial: serial)
   }

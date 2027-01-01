@@ -21,6 +21,12 @@ final class HarnessUsageStore {
     let agyAdapterCommand: HarnessAdapterCommand?
     let task: RefreshTask
     var isManual: Bool
+    var requestingWorkspaces: Set<UUID> = []
+
+    mutating func join(isManual: Bool, workspaceId: UUID?) {
+      self.isManual = self.isManual || isManual
+      if let workspaceId { requestingWorkspaces.insert(workspaceId) }
+    }
   }
 
   private(set) var quotasByKind: [HarnessAgentKind: HarnessCLIQuota]
@@ -50,6 +56,7 @@ final class HarnessUsageStore {
   @ObservationIgnored private var globalConfigGeneration: [HarnessAgentKind: UInt64] = [:]
   @ObservationIgnored private var workspaceConfigGeneration: [HarnessAgentKind: [UUID: UInt64]] =
     [:]
+  @ObservationIgnored var agyAttempts: [AgyTarget: TimeInterval] = [:]
   @ObservationIgnored var agyUsageByCommand: [String?: AgyUsage] = [:]
   @ObservationIgnored var latestAgyVerification: [AgyVerificationKey: AgyVerification] = [:]
   @ObservationIgnored var onPolicyChange: (@MainActor (RefreshKey, Bool) -> Void)?
@@ -119,12 +126,13 @@ final class HarnessUsageStore {
     kinds: [HarnessAgentKind] = HarnessAgentKind.allCases,
     force: Bool = true,
     isManual: Bool = false,
-    customAdapterCommands: [HarnessAgentKind: String?] = [:]
+    customAdapterCommands: [HarnessAgentKind: String?] = [:], workspaceId: UUID? = nil
   ) -> Task<Void, Never> {
     let tasks = kinds.compactMap {
       enqueueRefresh(
         kind: $0, policy: force ? .forced : .staleAuto, isManual: isManual,
-        customAdapterCommand: customAdapterCommands[$0])
+        customAdapterCommand: customAdapterCommands[$0], workspaceId: $0 == .agy ? workspaceId : nil
+      )
     }
     return waitForAll(tasks)
   }
@@ -148,7 +156,7 @@ final class HarnessUsageStore {
     kind: HarnessAgentKind,
     policy: RefreshPolicy,
     isManual: Bool = false,
-    customAdapterCommand: String?? = nil
+    customAdapterCommand: String?? = nil, workspaceId: UUID? = nil
   ) -> RefreshTask? {
     guard !isTerminating, !isManual || !Task.isCancelled else { return nil }
     let command = customAdapterCommand ?? customAdapterCommandProvider(kind)
@@ -157,10 +165,10 @@ final class HarnessUsageStore {
     if let running = currentRefresh[key],
       running.agyAdapterCommand.hasSameTarget(as: agyAdapterCommand)
     {
-      if isManual { currentRefresh[key]?.isManual = true }
+      currentRefresh[key]?.join(isManual: isManual, workspaceId: workspaceId)
       return running.task
     }
-    let shouldRefresh = shouldAttempt(key, policy: policy)
+    let shouldRefresh = shouldAttempt(key, policy: policy, adapterCommand: agyAdapterCommand)
     let connection = shouldRefresh && kind != .agy ? liveQuotaConnection(kind) : nil
     guard shouldRefresh, connection != nil || kind == .claude || !isAdapterMutating(kind) else {
       if isManual { onPolicyChange?(key, true) }
@@ -176,7 +184,7 @@ final class HarnessUsageStore {
     }
     let superseded = currentRefresh[key]
     superseded?.task.cancel()
-    let serial = beginRefreshing(kind, isManual: isManual)
+    let serial = beginRefreshing(key, adapterCommand: agyAdapterCommand, isManual: isManual)
     let task = RefreshTask { @MainActor [weak self] in
       await self?.run(
         key: key, policy: policy, serial: serial, connection: connection,
@@ -184,7 +192,9 @@ final class HarnessUsageStore {
     }
     currentRefresh[key] = RunningRefresh(
       serial: serial, agyAdapterCommand: agyAdapterCommand, task: task,
-      isManual: isManual || superseded?.isManual == true)
+      isManual: superseded?.isManual == true,
+      requestingWorkspaces: superseded?.requestingWorkspaces ?? [])
+    currentRefresh[key]?.join(isManual: isManual, workspaceId: workspaceId)
     inFlight[serial] = task
     return task
   }
@@ -205,14 +215,25 @@ final class HarnessUsageStore {
       isRefreshing: false, isManual: isManual)
   }
 
-  func beginRefreshing(_ kind: HarnessAgentKind, isManual: Bool = false) -> UInt64 {
+  func beginRefreshing(
+    _ key: RefreshKey, adapterCommand: HarnessAdapterCommand?, isManual: Bool = false
+  ) -> UInt64 {
+    let kind = key.kind
     let current = quota(for: kind)
     let state: HarnessQuotaLoadState =
       current.state == .idle || current.state == .unavailable ? .loading : current.state
     store(
       current, state: state, pools: current.pools, updatedAt: current.updatedAt,
       overage: current.overage, isRefreshing: true, isManual: isManual)
-    schedules[kind, default: Schedule()].attempted = monotonicNow()
+    let uptime = monotonicNow()
+    if kind == .agy {
+      agyAttempts = agyAttempts.filter {
+        uptime - $0.value < configuration.turnEndStandaloneCooldown
+      }
+      agyAttempts[AgyTarget(command: key.agyCommand, adapter: adapterCommand?.target)] = uptime
+    } else {
+      schedules[kind, default: Schedule()].attempted = uptime
+    }
     nextSerial &+= 1
     return nextSerial
   }
@@ -283,23 +304,36 @@ extension HarnessUsageStore {
     switch scope {
     case .all:
       globalConfigGeneration[kind, default: 0] &+= 1
-      if kind == .agy { cancelAgyVerifications(matchingWorkspace: nil) }
+      if kind == .agy {
+        cancelAgyVerifications(matchingWorkspace: nil)
+        agyAttempts.removeAll()
+      }
       cancelRefreshes(for: kind)
     case .workspace(let id, let affectsFront, let previousCommand):
       workspaceConfigGeneration[kind, default: [:]][id, default: 0] &+= 1
-      if kind == .agy { cancelAgyVerifications(matchingWorkspace: id) }
-      guard affectsFront else { return }
-      let commands: Set<String?> = [previousCommand, customAdapterCommandProvider(kind)]
-      cancelRefreshes(for: kind, commands: kind == .agy ? commands : nil)
+      if kind == .agy {
+        cancelAgyVerifications(matchingWorkspace: id)
+        let key = RefreshKey(kind: kind, agyCommand: previousCommand)
+        currentRefresh[key]?.requestingWorkspaces.remove(id)
+        guard affectsFront else { return }
+        if previousCommand != customAdapterCommandProvider(kind),
+          currentRefresh[key]?.requestingWorkspaces.isEmpty == true
+        {
+          currentRefresh.removeValue(forKey: key)?.task.cancel()
+          finishRefreshingIfIdle(kind)
+        }
+      } else {
+        guard affectsFront else { return }
+        cancelRefreshes(for: kind)
+      }
     }
     schedules[kind] = nil
     guard !isTerminating, !isAdapterMutating(kind) else { return }
     refresh(kinds: [kind], force: true)
   }
 
-  private func cancelRefreshes(for kind: HarnessAgentKind, commands: Set<String?>? = nil) {
-    for (key, running) in currentRefresh
-    where key.kind == kind && commands?.contains(key.agyCommand) != false {
+  private func cancelRefreshes(for kind: HarnessAgentKind) {
+    for (key, running) in currentRefresh where key.kind == kind {
       currentRefresh[key] = nil
       running.task.cancel()
     }

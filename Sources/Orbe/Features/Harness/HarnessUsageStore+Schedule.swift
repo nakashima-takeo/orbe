@@ -68,6 +68,11 @@ extension HarnessUsageStore {
     }
   }
 
+  struct AgyTarget: Hashable {
+    let command: String?
+    let adapter: HarnessAdapterCommand?
+  }
+
   struct AgyUsage {
     let adapterCommand: HarnessAdapterCommand?
     var confirmed: HarnessCLIQuota?
@@ -101,12 +106,17 @@ extension HarnessUsageStore {
     agyUsageByCommand[key.agyCommand] = usage
   }
 
-  func shouldAttempt(_ key: RefreshKey, policy: RefreshPolicy) -> Bool {
-    let schedule: Schedule
+  func shouldAttempt(
+    _ key: RefreshKey, policy: RefreshPolicy, adapterCommand: HarnessAdapterCommand?
+  ) -> Bool {
+    var schedule: Schedule
     let quota: HarnessCLIQuota
-    if key.kind == .agy, policy == .staleAuto {
-      let usage = agyUsage(for: key.agyCommand)
+    if key.kind == .agy {
+      let known = agyUsageByCommand[key.agyCommand]
+      let usage = known?.adapterCommand.hasSameTarget(as: adapterCommand) == true ? known : nil
       schedule = usage?.schedule ?? Schedule()
+      schedule.attempted =
+        agyAttempts[AgyTarget(command: key.agyCommand, adapter: adapterCommand?.target)]
       quota = usage?.confirmed ?? .idle(.agy)
     } else {
       schedule = schedules[key.kind, default: Schedule()]

@@ -76,6 +76,50 @@ extension HarnessUsageStoreTests {
     }
   }
 
+  func testTurnEndCooldownUsesOnlyTheSameAgyCommandAndExecutable() throws {
+    for sameCommand in [false, true] {
+      let provider = StubHarnessUsageProvider()
+      let store = makeStore(provider)
+      let first = HarnessAdapterCommand(executable: "/first/agy")
+      let second = HarnessAdapterCommand(executable: "/second/agy")
+      let other = sameCommand ? "a acp" : "b acp"
+      store.customAdapterCommandProvider = { _ in "a acp" }
+      provider.agyAdapters.set(["a acp": first])
+      provider.outcomes.set([.agy: .loaded(pools: [pool("gemini", used: 0.1)], overage: nil)])
+      finish(store.refresh(kinds: [.agy]))
+      uptime += 80
+      provider.agyAdapters.mutate { $0[other] = second }
+      finish(store.refresh(kinds: [.agy], customAdapterCommands: [.agy: other]))
+      uptime += 10
+      provider.agyAdapters.mutate { $0["a acp"] = first }
+      let limit = pool("gemini", used: 1)
+      provider.outcomes.set([.agy: .loaded(pools: [limit], overage: nil)])
+      store.handleSignal(.turnCompleted(kind: .agy, isRoot: true))
+      pumpMain(until: { !store.isAnyRefreshing })
+      XCTAssertEqual(store.launchQuotas(agyCommand: "a acp")[.agy]?.pools, [limit])
+      uptime += 59
+      store.handleSignal(.turnCompleted(kind: .agy, isRoot: true))
+      XCTAssertFalse(store.isAnyRefreshing)
+      XCTAssertEqual(provider.calls.get().map(\.command), ["a acp", other, "a acp"])
+    }
+  }
+
+  func testFailedTurnEndAttemptIsCooldownedOnlyForItsOwnAgyTarget() {
+    let provider = StubHarnessUsageProvider()
+    let store = makeStore(provider)
+    provider.outcomes.set([.agy: .failed])
+    for target in ["/first/agy", "/second/agy", "/first/agy"] {
+      provider.agyAdapters.set([nil: .init(executable: target)])
+      store.handleSignal(.turnCompleted(kind: .agy, isRoot: true))
+      pumpMain(until: { !store.isAnyRefreshing })
+      uptime += 20
+    }
+    XCTAssertEqual(provider.callCount, 2)
+    store.handleSignal(.turnCompleted(kind: .agy, isRoot: true))
+    pumpMain(until: { !store.isAnyRefreshing })
+    XCTAssertEqual(provider.callCount, 3)
+  }
+
   func testDelayedWarningReturnsItsAnswerWithoutOverwritingALaterConfirmedRefresh() throws {
     let provider = StubHarnessUsageProvider()
     let store = makeStore(provider)
@@ -105,7 +149,7 @@ extension HarnessUsageStoreTests {
     XCTAssertEqual(provider.callCount, 3)
   }
 
-  func testFrontConfigurationCancelsOnlyThePreviousAndNewCommands() throws {
+  func testFrontConfigurationCancelsOnlyTheUnsharedPreviousCommand() throws {
     let provider = StubHarnessUsageProvider()
     let store = makeStore(provider)
     let gates = [AsyncGate(), AsyncGate(), AsyncGate()]
@@ -119,9 +163,9 @@ extension HarnessUsageStoreTests {
     store.customAdapterCommandProvider = { _ in "c acp" }
     store.invalidateAdapterConfiguration(
       for: .agy, scope: .workspace(UUID(), affectsFront: true, previousCommand: "a acp"))
-    XCTAssertEqual(gates.map(\.wasCancelled), [true, false, true])
+    XCTAssertEqual(gates.map(\.wasCancelled), [true, false, false])
     store.invalidateAdapterConfiguration(for: .agy)
-    XCTAssertTrue(gates[1].wasCancelled)
+    XCTAssertEqual(gates.map(\.wasCancelled), [true, true, true])
     for request in requests { finish(request) }
     finish(store.refresh(kinds: [.agy]))
   }

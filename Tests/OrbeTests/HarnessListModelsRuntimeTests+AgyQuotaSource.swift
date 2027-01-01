@@ -197,6 +197,12 @@ extension HarnessListModelsRuntimeTests {
   }
 
   func testBackgroundListKeepsItsUsageRefreshWhenTheFrontCommandChanges() throws {
+    for command in ["a acp", "b acp", "c acp"] {
+      try checkBackgroundRefresh(command)
+    }
+  }
+
+  private func checkBackgroundRefresh(_ command: String) throws {
     let usage = StubHarnessUsageProvider()
     let runtime = makeRuntime(usage: usage)
     let gate = AsyncGate()
@@ -208,7 +214,7 @@ extension HarnessListModelsRuntimeTests {
     let background = UUID()
     runtime.effectiveSettingsForWorkspace = { id in
       var settings = SettingsLayer()
-      settings[SettingKeys.harnessAdapterCommandAgy] = id == front ? "c acp" : "b acp"
+      settings[SettingKeys.harnessAdapterCommandAgy] = id == front ? "c acp" : command
       return EffectiveSettings(settings)
     }
     runtime.setCustomAdapterCommandProvider { _ in "c acp" }
@@ -217,15 +223,32 @@ extension HarnessListModelsRuntimeTests {
       try await runtime.listModels(
         .init(cli: .agy, refresh: true), workspaceId: background, currentHub: nil)
     }
-    pumpMain(until: { gate.hasEntered && runtime.modelProbeStore.cacheRevision == 1 })
+    pumpMain(until: {
+      gate.hasEntered
+        && runtime.modelCatalog(
+          settings: runtime.effectiveSettingsForWorkspace(background), workspaceId: background
+        ).entry(for: .agy).options.map(\.value) == [Self.agyModel]
+    })
+    let shared =
+      command == "a acp"
+      ? runtime.usageStore.refresh(
+        kinds: [.agy], customAdapterCommands: [.agy: "a acp"]) : nil
+    load(20, into: usage)
     runtime.invalidateAdapterConfiguration(
       for: .agy, scope: .workspace(front, affectsFront: true, previousCommand: "a acp"))
-    Support.awaitMainVoid { await runtime.usageStore.refresh(kinds: [.agy]).value }
+    let refresh = runtime.usageStore.refresh(kinds: [.agy])
+    if command != "c acp" { Support.awaitMainVoid { await refresh.value } }
+    XCTAssertFalse(gate.wasCancelled)
     load(75, into: usage)
     gate.release()
     let json = try Support.awaitMain { try await request.value }
+    Support.awaitMainVoid {
+      await shared?.value
+      await refresh.value
+    }
     let quota = try XCTUnwrap(agyReport(json)["quota"])
-    XCTAssertEqual(usage.calls.get().map(\.command), ["b acp", "c acp"])
+    XCTAssertEqual(usage.calls.get().filter { $0.command == command }.count, 1)
+    XCTAssertEqual(usage.calls.get().filter { $0.command == "c acp" }.count, 1)
     XCTAssertEqual(quota["pools"]?.arrayValue?.first?["fiveHour"]?["usedPercent"], .int(75))
   }
 }

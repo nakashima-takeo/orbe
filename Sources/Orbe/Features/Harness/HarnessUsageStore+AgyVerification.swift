@@ -61,7 +61,7 @@ extension HarnessUsageStore {
       currentRefresh.removeValue(forKey: refreshKey)?.task.cancel()
     }
     beginProbe(.agy)
-    let serial = beginRefreshing(.agy)
+    let serial = beginRefreshing(refreshKey, adapterCommand: usage.adapterCommand)
     let task = RefreshTask { @MainActor [weak self] in
       guard let self else { return nil }
       defer {

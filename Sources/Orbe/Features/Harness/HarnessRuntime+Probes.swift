@@ -88,7 +88,8 @@ extension HarnessRuntime {
     let commands = Dictionary(
       uniqueKeysWithValues: sources.map { ($0.kind, $0.customAdapterCommand) })
     let usage = usageStore.refresh(
-      kinds: sources.map(\.kind), force: input.refresh, customAdapterCommands: commands)
+      kinds: sources.map(\.kind), force: input.refresh, customAdapterCommands: commands,
+      workspaceId: workspaceId)
     var responses: [HarnessAgentKind: HarnessModelProbeResponse] = [:]
     await withTaskGroup(of: HarnessModelProbeResponse.self) { group in
       for source in sources {
