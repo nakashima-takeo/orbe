@@ -53,9 +53,10 @@ struct PushTargetTests {
     #expect(event(.jobWaiting) == .jobWaiting(name: nil))
   }
 
-  @Test("問い合わせは一覧に残っている間、待ちと完了はタブがその状態の間だけ、続いている") func endsWithSubject() {
+  @Test("問い合わせは、タブの状態に関わらず、一覧に残っている間は続いている。待ちと完了は、タブがその状態の間だけ続いている")
+  func endsWithSubject() {
     let request = target(.request("r-1", tab: 1))
-    #expect(!request.isOver(in: [mac(.waiting, requests: ["r-1"])]))
+    #expect(!request.isOver(in: [mac(.working, requests: ["r-1"])]))
     #expect(request.isOver(in: [mac(.waiting, requests: ["r-2"])]))
     #expect(!target(.waiting(1)).isOver(in: [mac(.waiting)]))
     #expect(target(.waiting(1)).isOver(in: [mac(.working)]))

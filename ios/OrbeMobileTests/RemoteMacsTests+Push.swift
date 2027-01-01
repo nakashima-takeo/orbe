@@ -42,15 +42,18 @@ extension RemoteMacsTests {
     #expect(link.pushDestination?.encryptionKey == key.publicKey.compressedRepresentation)
   }
 
-  @Test("登録を解除すると復号の鍵を消し、解除を保存できなければ残す") func removesPushKey() async throws {
-    let macs = try makeMacs(FakeLink(mac))
+  @Test("登録を解除すると、解除が Mac に届かなくても復号の鍵を消し、解除を保存できなければ残す")
+  func removesPushKey() async throws {
+    let link = FakeLink(mac)
+    link.unregisters = false
+    let macs = try makeMacs(link)
     macs.receive(pushToken: "a1b2")
     let files = FileManager.default
     try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
     #expect(await macs.unregister(mac.id) == .notSaved)
     #expect(pushKeys[mac.id] != nil)
     try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
-    #expect(await macs.unregister(mac.id) == .confirmed)
+    #expect(await macs.unregister(mac.id) == .unconfirmed)
     #expect(pushKeys[mac.id] == nil)
   }
 }
