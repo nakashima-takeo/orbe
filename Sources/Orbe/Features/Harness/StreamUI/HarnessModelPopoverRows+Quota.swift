@@ -8,6 +8,7 @@ extension HarnessModelPopoverRows {
     let isCurrent: Bool
     let action: HarnessModelPopoverRow.Action
     var isCandidate = false
+    var displayName: String?
   }
 
   struct ModelLine {
@@ -41,7 +42,7 @@ extension HarnessModelPopoverRows {
       }
       let row = HarnessModelPopoverRow(
         id: spec.id, kind: spec.kind, style: .model,
-        label: HarnessModelPairParts.displayModelName(
+        label: spec.displayName ?? HarnessModelPairParts.displayModelName(
           kind: spec.kind, model: spec.modelId, limit: 120)
           ?? HarnessTextSanitizer.sanitizeTitle(spec.modelId, limit: 120),
         trailing: trailing?.text, isCurrent: spec.isCurrent,

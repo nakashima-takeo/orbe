@@ -88,7 +88,8 @@ extension HarnessLaunchAndFirstInputTests {
         return Support.outcomeCount(in: hub) == 1
       })
       guard case .live(let hub) = tab.harnessBody?.binding else { return XCTFail("送信先が未確定") }
-      XCTAssertEqual(hub.rootSession.kind, relative && tab === second ? .agy : .codex)
+      XCTAssertEqual(
+        hub.sessionSnapshot(id: "s1")?.kind, relative && tab === second ? .agy : .codex)
     }
     if relative {
       XCTAssertEqual(

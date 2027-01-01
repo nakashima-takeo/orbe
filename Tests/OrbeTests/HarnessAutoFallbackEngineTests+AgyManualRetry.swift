@@ -5,8 +5,9 @@ import XCTest
 @testable import Orbe
 
 extension HarnessAutoFallbackEngineTests {
-  private func runtimeForLimit(_ command: String) throws -> HarnessRuntime {
-    let provider = StubHarnessUsageProvider()
+  func runtimeForLimit(
+    _ command: String, provider: StubHarnessUsageProvider = StubHarnessUsageProvider()
+  ) throws -> HarnessRuntime {
     provider.outcomes.set([.agy: .failed])
     HarnessUsageProviderFactory.makeOverride = { provider }
     let runtime = HarnessRuntime.open(for: .absentOrEmpty)
@@ -209,6 +210,11 @@ extension HarnessAutoFallbackEngineTests {
       notify(true)
       if weeklyFirst { notify(false) }
       now += 61
+      if weeklyFirst {
+        hub.submitHuman("!say 未送信")
+        pumpMain(until: { hub.rootExhaustedStopBanner != nil }, "更新後の上限による停止")
+        XCTAssertEqual(log.texts.count, 1)
+      }
       hub.submitHuman("!await-file \(gate.path)\n!config-update \(end)\n!say 再送")
       pumpMain(until: { log.texts.count == 2 }, "手動再送の受信")
       if updated { notify(false) }

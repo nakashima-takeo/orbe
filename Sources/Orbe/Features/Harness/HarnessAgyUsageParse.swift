@@ -50,7 +50,8 @@ enum HarnessAgyUsageParse: Equatable, Sendable {
       }
     }
     guard let id = groupId(bucketIds: bucketIds, label: label) else { return nil }
-    let pool = HarnessQuotaPool(id: id, label: label, fiveHour: fiveHour, weekly: weekly)
+    let pool = HarnessQuotaPool(
+      id: id, label: label, fiveHour: fiveHour, weekly: weekly, isInferredID: bucketIds.isEmpty)
     return pool.hasAnyWindow ? pool : nil
   }
 
@@ -59,6 +60,6 @@ enum HarnessAgyUsageParse: Equatable, Sendable {
       let prefix = String(first[..<dash])
       if !prefix.isEmpty { return prefix }
     }
-    return label?.lowercased()
+    return bucketIds.first ?? label?.lowercased()
   }
 }

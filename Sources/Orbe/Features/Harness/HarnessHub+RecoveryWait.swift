@@ -13,12 +13,10 @@ extension HarnessHub {
         exhaustedDetail(
           of: session, plan: $0, ledger: session.fallbackCycle, reason: reason, previous: detail)
       } ?? detail
-    let unqueryableLimits = session.fallbackCycle.unqueryableLimits
     let usedVerifiedAgyQuota = session.fallbackCycle.verifiedAgyQuota != nil
     session.fallbackCycle = FallbackCycleLedger()
     guard settled.hasRecoverableQuotaCandidate, let plan else { return settled }
     enterRecoveryWait(session, detail: settled, reason: reason, budget: budget, plan: plan)
-    session.recoveryWait?.unqueryableLimits = unqueryableLimits
     if usedVerifiedAgyQuota { gateRecoveryWait(session, reason: .usage(.agy)) }
     return nil
   }
@@ -35,6 +33,7 @@ extension HarnessHub {
         recovered = session.takeHumanInputsDemotingOthers()
         setUnreadCompletion(true)
       }
+      recordStoppedRetry(detail)
       showRootExhaustedStopBanner(detail)
       if !recovered.isEmpty { notify(.recoveredInput(recovered)) }
       notify(.sessionsChanged)

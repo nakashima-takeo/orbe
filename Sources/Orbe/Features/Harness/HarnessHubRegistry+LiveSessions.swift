@@ -31,15 +31,11 @@ extension HarnessHubRegistry {
   }
 
   func launchModelHints(
-    for source: HarnessProbeSource, hub: HarnessHub? = nil,
-    resolved: HarnessModelCatalogResolvedOptions? = nil
+    for source: HarnessProbeSource, hub: HarnessHub? = nil
   ) -> HarnessQuotaModelHints {
-    let options =
-      resolved
-      ?? HarnessModelCatalog.resolveOptions(
-        for: .claude, hubRegistry: self, currentHub: hub, source: source)
-    return options.launchHints(
-      verified: hub?.verifiedModelChoice(for: .claude, validFor: source))
+    HarnessModelCatalog.resolveOptions(
+      for: .claude, hubRegistry: self, currentHub: hub, source: source
+    ).quotaHints
   }
 
   func captureQuotaModelHintsObservation() -> QuotaModelHintsObservation {
@@ -48,8 +44,11 @@ extension HarnessHubRegistry {
     var byConnection: [ObjectIdentifier: [String: HarnessQuotaModelHints]] = [:]
     var byCommand: [String?: HarnessQuotaModelHints] = [:]
     for cached in modelCaches[.claude] ?? [] {
-      guard case .probe(let source, _) = cached.source else { continue }
-      byCommand[source.customAdapterCommand] = launchModelHints(for: source)
+      switch cached.source {
+      case .conversation(let source), .probe(let source, _):
+        byCommand[source.customAdapterCommand] = launchModelHints(for: source)
+      case .stored: break
+      }
     }
     for hub in activeHubs where !hub.closing {
       for session in hub.sessionList where session.kind == .claude && session.process == .ready {

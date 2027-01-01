@@ -68,6 +68,23 @@ extension HarnessUsageStore {
     }
   }
 
+  struct RefreshKey: Hashable {
+    let kind: HarnessAgentKind
+    let agyCommand: String?
+    let target: AgyTarget
+
+    init(kind: HarnessAgentKind, agyCommand: String?, adapter: HarnessAdapterCommand? = nil) {
+      self.kind = kind
+      self.agyCommand = agyCommand
+      target = AgyTarget(command: agyCommand, adapter: adapter)
+    }
+
+    var cwd: String? {
+      guard case .resolved(let adapter) = target else { return nil }
+      return adapter.agyLaunch?.cwd
+    }
+  }
+
   enum AgyTarget: Hashable {
     case resolved(HarnessAdapterCommand)
     case unresolved(String?)
@@ -77,14 +94,39 @@ extension HarnessUsageStore {
     }
   }
 
+  func verifiedRecovery(for adapter: HarnessAdapterCommand, model: String) -> UInt64 {
+    guard let usage = agyUsageByTarget[.resolved(adapter.target)], let quota = usage.confirmed
+    else { return 0 }
+    if quota.state == .unavailable { return usage.latestQuerySerial }
+    let pools = quota.applicablePools(forModel: model, hints: .empty, at: now())
+    guard quota.state == .loaded, !pools.isEmpty, !pools.contains(where: \.isExhausted)
+    else { return 0 }
+    return usage.latestQuerySerial
+  }
+
   func agyQuota(
-    for adapter: HarnessAdapterCommand, verified: HarnessCLIQuota? = nil, model: String? = nil
+    for adapter: HarnessAdapterCommand, verified: HarnessVerifiedAgyQuota? = nil,
+    model: String? = nil
   ) -> HarnessCLIQuota? {
     let usage = agyUsageByTarget[.resolved(adapter.target)]
     guard let verified else { return usage?.confirmed }
-    let exhausted = verified.exhaustionSummary(forModel: model, hints: .empty, at: now())
+    let exhausted = verified.quota.exhaustionSummary(forModel: model, hints: .empty, at: now())
       .exhaustedPools
-    return usage?.merging(verified, since: 0, preserving: exhausted) ?? verified
+    return usage?.merging(verified.quota, since: verified.querySerial, preserving: exhausted)
+      ?? verified.quota
+  }
+
+  func displayedAgyQuota(command: String?, adapter: HarnessAdapterCommand?) -> HarnessCLIQuota? {
+    let key = RefreshKey(kind: .agy, agyCommand: command, adapter: adapter)
+    let confirmed = agyUsageByTarget[key.target]?.confirmed
+    guard confirmed == nil,
+      currentRefresh[key] != nil
+        || latestAgyVerification.contains(where: {
+          key.target == .resolved($0.key.target) && inFlight[$0.value.serial] != nil
+        })
+    else { return confirmed }
+    return HarnessCLIQuota(
+      kind: .agy, state: .loading, pools: [], updatedAt: nil, isRefreshing: true)
   }
 
   func launchQuotas(
@@ -99,12 +141,12 @@ extension HarnessUsageStore {
   }
 
   func shouldAttempt(
-    _ key: RefreshKey, policy: RefreshPolicy, adapterCommand: HarnessAdapterCommand?
+    _ key: RefreshKey, policy: RefreshPolicy
   ) -> Bool {
     var schedule: Schedule
     let quota: HarnessCLIQuota
     if key.kind == .agy {
-      let target = AgyTarget(command: key.agyCommand, adapter: adapterCommand)
+      let target = key.target
       let usage = agyUsageByTarget[target]
       schedule = usage?.schedule ?? Schedule()
       schedule.attempted = agyAttempts[target]

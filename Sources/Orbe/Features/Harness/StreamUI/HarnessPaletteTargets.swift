@@ -66,8 +66,9 @@ struct HarnessEffortTargetState: Equatable, Sendable {
   let kind: HarnessAgentKind
   let model: String
   let current: String?
-  let options: [HarnessEffortOption]?
-  let recommended: String?
+  var options: [HarnessEffortOption]?
+  var recommended: String?
+  var draftSource: HarnessProbeSource?
   var blocker: HarnessEffortChangeBlocker?
   var openingEffort: String?
   var isConnectedAgy = false
@@ -87,14 +88,17 @@ struct HarnessUsageSelection {
 
   func quotas(in store: HarnessUsageStore?) -> [HarnessAgentKind: HarnessCLIQuota] {
     guard let store else { return [:] }
-    if let connected {
-      var quotas = store.quotasByKind
-      quotas[.agy] = store.agyQuota(for: connected)
-      return quotas
-    }
-    guard let efforts else { return store.quotasByKind }
-    return store.launchQuotas(
-      agyCommand: efforts.probeSource(.agy)?.customAdapterCommand, cwd: efforts.folder())
+    guard connected != nil || efforts != nil else { return store.quotasByKind }
+    let command =
+      connected.map(\.customAdapterCommand) ?? efforts?.probeSource(.agy)?.customAdapterCommand
+    let adapter =
+      connected
+      ?? store.agyAdapterCommandProvider(command).map { adapter in
+        efforts.map { adapter.inDirectory($0.folder()) } ?? adapter
+      }
+    var quotas = store.quotasByKind
+    quotas[.agy] = store.displayedAgyQuota(command: command, adapter: adapter)
+    return quotas
   }
 
   func refresh(in store: HarnessUsageStore?, manual: Bool) {

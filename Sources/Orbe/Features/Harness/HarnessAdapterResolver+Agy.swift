@@ -8,14 +8,16 @@ extension HarnessAdapterResolver {
     let launch: String
   }
 
-  static func agyInvocation(_ raw: String, environment: [String: String]) -> AgyInvocation? {
+  static func agyInvocation(
+    _ raw: String, environment: [String: String], workingDirectory: String? = nil
+  ) -> AgyInvocation? {
     let path = environment["PATH"] ?? ""
     guard case .success(let simple?) = AgentLaunchCommand.parseSimpleCommand(raw) else {
       return nil
     }
     var searchPath: String? = path
     var home = environment["HOME"]
-    var supportsProbe = true
+    var supportsProbe = workingDirectory == nil
     for assignment in simple.assignments
     where !assignment.applyAssignment(shell: true, path: path, searchPath: &searchPath, home: &home)
     {
@@ -28,7 +30,7 @@ extension HarnessAdapterResolver {
     }
     let usesEnv = words.first?.probeRole == .environment
     if usesEnv {
-      guard let env = words.removeFirst().environmentLauncher(in: searchPath)
+      guard let env = words.removeFirst().environmentLauncher(in: searchPath, cwd: workingDirectory)
       else { return nil }
       prefix.append(env)
       while let word = words.first, word.parts.contains(.literal("=")) {
@@ -42,9 +44,9 @@ extension HarnessAdapterResolver {
       command.probeRole == .executable || command.relativePath != nil,
       words.startIndex == 0 || command.parts.first != .literal("-"),
       let executable = command.resolvedExecutable(
-        in: searchPath, home: environment["HOME"])
+        in: searchPath, home: environment["HOME"], cwd: workingDirectory)
     else { return nil }
-    guard supportsProbe, command.probeRole == .executable, executable.searchPath == nil,
+    guard supportsProbe, command.probeRole == .executable,
       !executable.isSystemCommand,
       !usesEnv || !executable.launchPath.contains("="),
       words.dropFirst().first?.staticValue == "acp", acceptsACPArguments(words.dropFirst(2))
@@ -106,36 +108,43 @@ private extension AgentLaunchCommand.WordToken {
     }
   }
 
-  private func searchedPath(in path: String) -> String? {
-    guard let name = staticValue,
-      path.split(separator: ":", omittingEmptySubsequences: false).allSatisfy({ $0.hasPrefix("/") })
-    else { return nil }
-    return ShellPATH.executable(named: name, in: path)
+  private func searchedPath(in path: String, cwd: String?) -> String? {
+    guard let name = staticValue else { return nil }
+    var directories: [String] = []
+    for part in path.split(separator: ":", omittingEmptySubsequences: false) {
+      if part.hasPrefix("/") {
+        directories.append(String(part))
+      } else if let cwd {
+        directories.append(cwd + "/" + part)
+      } else {
+        return nil
+      }
+    }
+    return ShellPATH.executable(named: name, in: directories.joined(separator: ":"))
   }
 
-  func environmentLauncher(in path: String?) -> String? {
+  func environmentLauncher(in path: String?, cwd: String?) -> String? {
     if parts.contains(.literal("/")) { return raw }
-    guard let path, let found = searchedPath(in: path),
+    guard let path, let found = searchedPath(in: path, cwd: cwd),
       HarnessAdapterPathValidator.canonicalRealPathWithErrno(found).path == "/usr/bin/env"
     else { return nil }
     return ShellWord.quoted(found)
   }
 
-  func resolvedExecutable(in path: String?, home: String?) -> HarnessAdapterCommand.AgyExecutable? {
+  func resolvedExecutable(in path: String?, home: String?, cwd: String?) -> HarnessAdapterCommand
+    .AgyExecutable?
+  {
     if parts.contains(.literal("/")) {
-      if let literal = staticValue ?? relativePath { return .init(literal) }
+      if let literal = staticValue ?? relativePath {
+        if !literal.hasPrefix("/"), let cwd { return .init(cwd + "/" + literal) }
+        return .init(literal)
+      }
       guard isFixedHomePath, let home, home.hasPrefix("/"),
         let suffix = Self.literalValue(parts.dropFirst())
       else { return nil }
       return .init(home + suffix)
     }
-    guard let path, let name = staticValue else { return nil }
-    if path.split(separator: ":", omittingEmptySubsequences: false).contains(where: {
-      !$0.hasPrefix("/")
-    }) {
-      return .init(name, searchPath: path)
-    }
-    guard let found = searchedPath(in: path) else { return nil }
+    guard let path, let found = searchedPath(in: path, cwd: cwd) else { return nil }
     let executable = HarnessAdapterCommand.AgyExecutable(found)
     return executable.realPath == nil ? nil : executable
   }

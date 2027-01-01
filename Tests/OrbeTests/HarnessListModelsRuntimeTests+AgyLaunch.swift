@@ -113,10 +113,8 @@ extension HarnessListModelsRuntimeTests {
       recommended: nil, isFetched: true)
     let (child, step) = resolveLaunches(
       options: options, result: result, effort: "max", candidates: known)
-    let unavailable = HarnessUnavailableEffort(
-      kind: .agy, model: "gemini-x", effort: "max", selectable: ["low"])
-    XCTAssertEqual(child, .explicitEffortUnavailable(unavailable))
-    XCTAssertEqual(step, .explicitEffortUnavailable(unavailable))
+    XCTAssertEqual(child, .needsModelProbe(kind: .agy, condition: .always))
+    XCTAssertEqual(step, .needsModelProbe(kind: .agy, condition: .always))
   }
 
   private func assertLaunches(

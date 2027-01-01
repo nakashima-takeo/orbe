@@ -81,7 +81,7 @@ struct HarnessFallbackExhaustedEntry: Equatable, Sendable {
 
 extension HarnessFallbackExhaustedCandidate: Codable {
   private enum CodingKeys: String, CodingKey {
-    case kind, model, reason, poolLabel, thresholdPercent, resetAtMs, detail
+    case kind, model, reason, poolLabel, thresholdPercent, resetAtMs, detail, requiresManualRetry
   }
 
   init(from decoder: Decoder) throws {
@@ -92,13 +92,13 @@ extension HarnessFallbackExhaustedCandidate: Codable {
     let resetAtMs = try c.decodeIfPresent(Int64.self, forKey: .resetAtMs)
     switch try c.decode(String.self, forKey: .reason) {
     case "quotaExhausted":
-      reason = .quotaExhausted(poolLabel: poolLabel, resetAtMs: resetAtMs)
+      reason =
+        try c.decodeIfPresent(Bool.self, forKey: .requiresManualRetry) == true
+        ? .manualRetryRequired : .quotaExhausted(poolLabel: poolLabel, resetAtMs: resetAtMs)
     case "thresholdReached":
       reason = .thresholdReached(
         poolLabel: poolLabel, thresholdPercent: try c.decode(Int.self, forKey: .thresholdPercent),
         resetAtMs: resetAtMs)
-    case "manualRetryRequired":
-      reason = .manualRetryRequired
     case "poolReserved":
       reason = .poolReserved
     case "adapterUnavailable":
@@ -126,7 +126,8 @@ extension HarnessFallbackExhaustedCandidate: Codable {
       try c.encode(percent, forKey: .thresholdPercent)
       try c.encodeIfPresent(resetAtMs, forKey: .resetAtMs)
     case .manualRetryRequired:
-      try c.encode("manualRetryRequired", forKey: .reason)
+      try c.encode("quotaExhausted", forKey: .reason)
+      try c.encode(true, forKey: .requiresManualRetry)
     case .poolReserved:
       try c.encode("poolReserved", forKey: .reason)
     case .adapterUnavailable:

@@ -208,7 +208,7 @@ extension HarnessAutoFallbackEngineTests {
         .compactMap { $0["text"]?.stringValue } + codexLog.texts.dropFirst(earlier)
       XCTAssertEqual(prompts.count, 1)
       let inputs = prompts.flatMap { $0.components(separatedBy: "\n") }.filter {
-        $0.hasPrefix("!say ")
+        $0.split(separator: " ", maxSplits: 1).first == "!say"
       }
       XCTAssertEqual(inputs, addsInput ? [input, next] : [input])
       XCTAssertEqual(Probe.outcomes(hub).count, 1)
@@ -256,6 +256,15 @@ extension HarnessAutoFallbackEngineTests {
       in: root, name: "original", body: script)
     let replacement = try HarnessAdapterTestSupport.makeExecutable(
       in: root, name: "replacement", body: script)
+    let bin = root.appendingPathComponent("bin")
+    try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+    for custom in [
+      "PATH=./bin:/usr/bin env PROFILE=work agy acp", "env PATH=./bin:/usr/bin agy acp",
+    ] {
+      try checkResume(
+        custom: custom, link: bin.appendingPathComponent("agy"), original: original,
+        replacement: replacement, log: log)
+    }
     let path = ShellWord.quoted(link.path)
     for custom in [
       #"\#(path) acp --log-file "$PWD/agy.log""#, "PATH=$HOME/bin:$PATH \(path) acp",

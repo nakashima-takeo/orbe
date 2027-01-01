@@ -88,6 +88,7 @@ extension HarnessConversationStoreTests {
     let detail = HarnessFallbackExhaustedDetail(candidates: [
       .init(kind: .codex, model: nil, reason: .quotaExhausted(poolLabel: "5h", resetAtMs: 1_000)),
       .init(kind: .claude, model: "fake-small", reason: .adapterUnavailable),
+      .init(kind: .agy, model: "gemini-pro", reason: .manualRetryRequired),
     ])
     let entries: [HarnessEntry] = [
       .fallbackExhausted(.init(mode: .stopped, detail: detail)),
@@ -97,6 +98,28 @@ extension HarnessConversationStoreTests {
 
     XCTAssertEqual(try store.loadConversation(id: id).sessions.first?.entries, entries)
     XCTAssertEqual(detail.earliestRecoveryAtMs, 1_000)
+  }
+
+  func testManualRetryIsReadableAsQuotaExhaustionByVersion11() throws {
+    enum Reason: String, Decodable { case quotaExhausted }
+    struct Candidate: Decodable {
+      let reason: Reason
+      let poolLabel: String?
+      let resetAtMs: Int64?
+    }
+    let limit = HarnessFallbackExhaustedCandidate(
+      kind: .agy, model: "gemini-pro", reason: .manualRetryRequired)
+    let data = try JSONEncoder().encode(limit)
+    let decoded = try JSONDecoder().decode(Candidate.self, from: data)
+    XCTAssertEqual(decoded.reason, .quotaExhausted)
+    XCTAssertNil(decoded.poolLabel)
+    XCTAssertNil(decoded.resetAtMs)
+    XCTAssertEqual(
+      try JSONDecoder().decode(HarnessFallbackExhaustedCandidate.self, from: data), limit)
+    let plain = Data(#"{"kind":"agy","reason":"quotaExhausted"}"#.utf8)
+    XCTAssertEqual(
+      try JSONDecoder().decode(HarnessFallbackExhaustedCandidate.self, from: plain).reason,
+      .quotaExhausted(poolLabel: nil, resetAtMs: nil))
   }
 
   private func downgradeToV3() throws {

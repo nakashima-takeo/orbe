@@ -134,7 +134,8 @@ extension HarnessSession {
     else {
       return nil
     }
-    if case .completed = result, let retry, retry.adapter == agyAdapter, retry.matches(currentModel)
+    if case .completed(let meta) = result, let retry, retry.adapter == agyAdapter,
+      retry.matches(meta.model)
     {
       host.onSessionUsageSignal(.agyRetrySucceeded(retry))
     }
@@ -151,7 +152,7 @@ extension HarnessSession {
     }
     budget.hasProgress =
       budget.hasProgress || transcript.hasProgress(since: budget.turnStartCommittedCount)
-    return (result, await host.handleTurnQuotaExceeded(self, failure: failure, budget: budget))
+    return (result, await host.handleTurnQuotaExceeded(self, failure: failure, budget: &budget))
   }
 
   private func closeTurnStoppedDuringAutoFallback(

@@ -52,7 +52,8 @@ extension HarnessUsageStore {
       let snapshot =
         agyUsageByTarget[target]?.merging(
           quota, since: running.serial, preserving: summary.exhaustedPools) ?? quota
-      return .exhausted(quota: snapshot, summary: summary)
+      return .exhausted(
+        verified: .init(quota: snapshot, querySerial: running.serial), summary: summary)
     }
   }
 
@@ -60,12 +61,11 @@ extension HarnessUsageStore {
     _ usage: HarnessAgyUsageCommand, key: AgyVerificationKey, generation: HarnessProbeSource
   ) -> RefreshOperation {
     latestAgyVerification[key]?.task.cancel()
-    let refreshKey = RefreshKey(kind: .agy, agyCommand: key.customAdapterCommand)
-    let previous =
-      currentRefresh[refreshKey]?.agyAdapterCommand.hasSameTarget(as: key.target) == true
-      ? detachRefresh(refreshKey) : nil
+    let refreshKey = RefreshKey(
+      kind: .agy, agyCommand: key.customAdapterCommand, adapter: key.target)
+    let previous = detachRefresh(refreshKey)
     beginProbe(.agy)
-    let serial = beginRefreshing(refreshKey, adapterCommand: usage.adapterCommand)
+    let serial = beginRefreshing(refreshKey)
     let task = RefreshTask { @MainActor [weak self] in
       guard let self else { return nil }
       defer {
@@ -101,7 +101,8 @@ extension HarnessUsageStore {
     for (key, running) in latestAgyVerification
     where workspaceId == nil || key.workspaceId == workspaceId {
       latestAgyVerification[key] = nil
-      let refreshKey = RefreshKey(kind: .agy, agyCommand: key.customAdapterCommand)
+      let refreshKey = RefreshKey(
+        kind: .agy, agyCommand: key.customAdapterCommand, adapter: key.target)
       if let refresh = currentRefresh[refreshKey], refresh.operation.serial == running.serial {
         if workspaceId != nil, refresh.hasRequesters { continue }
         currentRefresh[refreshKey] = nil

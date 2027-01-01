@@ -59,13 +59,28 @@ final class HarnessEffortPaletteModel {
   func focus() { focusToken &+= 1 }
 
   func sync() {
+    sync(fetched: nil, source: nil)
+  }
+
+  private func sync(fetched: HarnessEffortCandidates?, source: HarnessProbeSource?) {
     guard !isApplyingSync else { return }
-    guard let next = target.readState() else {
+    guard var next = target.readState() else {
       onDismiss?()
       return
     }
+    let isSameModel =
+      next.kind == state.kind && next.model == state.model
+      && next.draftSource == state.draftSource
+    if let draft = next.draftSource, next.options == nil {
+      if isSameModel, let source, draft.hasSameTargetAndConfiguration(as: source), let fetched {
+        next.options = fetched.options
+        next.recommended = fetched.recommended
+      } else if isSameModel {
+        next.options = state.options
+        next.recommended = state.recommended
+      }
+    }
     guard next != state else { return }
-    let isSameModel = next.kind == state.kind && next.model == state.model
     let previous = state.current
     if next.blocker?.isChangingConfig == true, isSameModel {
       state.blocker = next.blocker
@@ -143,7 +158,11 @@ final class HarnessEffortPaletteModel {
       needsCLISetting: target.efforts.configStore.defaultEffort(
         kind: state.kind, model: state.model) == nil,
       localization: localization)
-    loader.onFetched = { [weak self] _, _ in self?.sync() }
+    let model = state.model
+    loader.onFetched = { [weak self] source, candidates in
+      guard self?.state.model == model else { return }
+      self?.sync(fetched: candidates, source: source)
+    }
     return loader
   }
 

@@ -299,18 +299,44 @@ extension HarnessListModelsRuntimeTests {
     let opus = HarnessModelChoice(
       configId: "model", currentValue: "default",
       options: [
-        .init(value: "default", name: "Default", description: "Opus 4.6")
+        .init(value: "default", name: "Opus 4.6", description: "Opus 4.6")
       ])
     parent.recordModelChoice(
       opus, from: runtime.probeSource(for: .claude, workspaceId: workspace),
       isRecoveryVerification: true)
     let item = try XCTUnwrap(
       listClaudeModels(in: runtime, workspaceId: workspace, currentHub: parent).first)
+    XCTAssertEqual(item["name"], .string("Opus 4.6"))
+    XCTAssertEqual(item["available"], .bool(false))
     XCTAssertEqual(item["exhausted"], .bool(true))
     XCTAssertEqual(item["poolIds"], .array([.string("plan"), .string("seven_day_opus")]))
+    try assertClaudeLaunchRow(in: runtime, parent: parent)
     parent.submitHuman(
       try Support.toolLine("Agent", ["cli": "claude", "model": "default", "prompt": "!say 作業"]))
     Support.waitForOutcomes(in: parent, atLeast: 2)
     XCTAssertEqual(parent.sessionSnapshot(id: "s3")?.kind, .codex)
+  }
+}
+
+extension HarnessListModelsRuntimeTests {
+  private func assertClaudeLaunchRow(in runtime: HarnessRuntime, parent: HarnessHub) throws {
+    let body = HarnessTabBody(
+      conversationId: try XCTUnwrap(UUID(uuidString: parent.conversationId)),
+      cwd: parent.cwd, binding: .fresh())
+    defer { body.detachForClose() }
+    body.attachHub(parent)
+    let stream = HarnessStreamModel(body: body, usageStore: runtime.usageStore)
+    let target = HarnessModelPaletteTarget.live(
+      stream: stream, hub: parent, runtime: runtime,
+      settings: { runtime.effectiveSettingsForWorkspace(parent.workspaceId) },
+      openAdapterSettings: { _ in })
+    let palette = try XCTUnwrap(
+      HarnessModelPaletteModel(
+        workspaceId: parent.workspaceId, tabId: 1, target: target,
+        localization: LocalizationStore(language: .ja)))
+    let row = try XCTUnwrap(palette.content.rows.first { $0.id == "claude/option/default" })
+    XCTAssertEqual(row.label, "Opus 4.6")
+    XCTAssertTrue(row.isUnavailable)
+    XCTAssertEqual(row.trailing, "7d 100%")
   }
 }

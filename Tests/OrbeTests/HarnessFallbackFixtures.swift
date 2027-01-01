@@ -76,10 +76,10 @@ enum HarnessFallbackFixtures {
   }
 
   static func verifiedAgyExhaustion(
-    _ pool: HarnessQuotaPool, other: [HarnessQuotaPool] = []
+    _ pool: HarnessQuotaPool, other: [HarnessQuotaPool] = [], querySerial: UInt64 = 1
   ) -> HarnessAgyExhaustionVerification {
     .exhausted(
-      quota: quota(.agy, pools: other + [pool]),
+      verified: .init(quota: quota(.agy, pools: other + [pool]), querySerial: querySerial),
       summary: HarnessQuotaExhaustionSummary(applicablePools: [pool]))
   }
 

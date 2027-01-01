@@ -115,6 +115,7 @@ extension HarnessEffortPaletteTarget {
           current: current,
           options: candidates?.options,
           recommended: candidates?.recommended,
+          draftSource: efforts.target(for: kind),
           blocker: nil
         )
       },

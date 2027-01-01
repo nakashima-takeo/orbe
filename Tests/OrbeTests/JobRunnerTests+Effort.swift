@@ -90,8 +90,8 @@ extension JobRunnerTests {
       let reason = run.steps["a"]?.reason ?? ""
       XCTAssertEqual(run.status, changes ? .failed : .succeeded, reason)
       XCTAssertEqual(models.calls.get().count, changes ? 1 : 0)
-      XCTAssertEqual(reason.contains("could not read the models of claude"), changes, reason)
-      XCTAssertEqual(reason.contains("応答がありません。"), changes, reason)
+      let failure = "could not read the models of claude to check \"\(Effort.large)\": 応答がありません。"
+      XCTAssertEqual(reason, changes ? failure : "")
     }
   }
 
@@ -152,7 +152,9 @@ extension JobRunnerTests {
     let run = try ended(start("job"))
     XCTAssertEqual(run.status, .succeeded, run.steps["a"]?.reason ?? "")
     XCTAssertEqual(
-      requests.sent.filter { $0.hasPrefix("thought_level=") || $0 == "session/prompt" },
+      requests.sent.filter {
+        $0.split(separator: "=", maxSplits: 1).first == "thought_level" || $0 == "session/prompt"
+      },
       ["thought_level=low", "session/prompt", "thought_level=low", "session/prompt"])
   }
 
@@ -197,14 +199,18 @@ extension JobRunnerTests {
 
 extension JobRunnerTests {
   func testCancelledAgyProbeChecksTheNewCommandsFetchedEffortBeforeAgentAndJobLaunch() throws {
-    try checkCancelledAgyProbe(known: true)
+    try checkCancelledAgyProbe(known: true, accepts: false)
+  }
+
+  func testCancelledAgyProbeAcceptsNewEffortForAgentAndJobAfterRecheck() throws {
+    try checkCancelledAgyProbe(known: true, accepts: true)
   }
 
   func testCancelledAgyProbeQueriesTheNewCommandBeforeAgentAndJobLaunch() throws {
-    try checkCancelledAgyProbe(known: false)
+    try checkCancelledAgyProbe(known: false, accepts: false)
   }
 
-  private func checkCancelledAgyProbe(known: Bool) throws {
+  private func checkCancelledAgyProbe(known: Bool, accepts: Bool) throws {
     try Support.stageBundledOrbeMcp()
     let models = StubHarnessModelProbeProvider()
     HarnessModelProbeProviderFactory.makeOverride = { models }
@@ -216,6 +222,7 @@ extension JobRunnerTests {
     requests.clear()
     let target =
       commands.second + " --add-model \(model) "
+      + #"--efforts-json '{"gemini-x":{"values":["low","max"]}}' "#
       + requests.launchArguments.map(ShellWord.quoted).joined(separator: " ")
     var command = commands.first
     var destination = target
@@ -228,15 +235,19 @@ extension JobRunnerTests {
     }
     openRunner()
     defer { Support.shutdownAll(runtime.hubRegistry) }
-    let caller = try commands.open(in: runtime, workspace: Self.workspace, kind: .claude)
-    models.outcomes.set([
-      .agy: .fetched(
-        choice: .init(
-          configId: "model", currentValue: model, options: [.init(value: model, name: model)]),
-        origin: .cliModels,
-        efforts: [model: .init(options: [.init(value: "low", detail: nil)], recommended: nil)])
-    ])
+    let caller = try openCaller(in: runtime)
+    func offer(_ values: [String]) {
+      let options = values.map { HarnessEffortOption(value: $0, detail: nil) }
+      models.outcomes.set([
+        .agy: .fetched(
+          choice: .init(
+            configId: "model", currentValue: model, options: [.init(value: model, name: model)]),
+          origin: .cliModels, efforts: [model: .init(options: options, recommended: nil)])
+      ])
+    }
     for job in [false, true] {
+      requests.clear()
+      offer(["low"])
       let marker = " --add-model " + (job ? "second-job" : "first-child")
       let prior = commands.first + marker
       command = prior
@@ -245,20 +256,36 @@ extension JobRunnerTests {
         let source = runtime.probeSource(for: .agy, workspaceId: UUID())
         Support.awaitMainVoid { _ = await runtime.probeModels(from: source, condition: .always) }
       }
-      let calls = try rejectAfterChange(caller, models: models, model: model, job: job) {
+      let calls = try launchAfterChange(
+        caller, models: models, job: job, accepts: accepts
+      ) {
+        offer(accepts ? ["low", "max"] : ["low"])
         command = destination
         runtime.invalidateAdapterConfiguration(
-          for: .agy, scope: .workspace(Self.workspace, affectsFront: false, previousCommand: prior))
+          for: .agy,
+          scope: .workspace(Self.workspace, affectsFront: false, commands: .matching(prior)))
       }
-      XCTAssertEqual(calls, known ? [prior] : [prior, destination])
-      XCTAssertEqual(requests.sent, [])
+      XCTAssertEqual(calls, [prior, destination])
+      XCTAssertEqual(requests.sent.filter { $0 == "session/prompt" }.count, accepts ? 1 : 0)
     }
   }
 
-  private func rejectAfterChange(
-    _ caller: HarnessHub, models: StubHarnessModelProbeProvider, model: String, job: Bool,
+  private func openCaller(in runtime: HarnessRuntime) throws -> HarnessHub {
+    try Support.awaitMain {
+      try await runtime.hubRegistry.openNew(
+        Support.makeOptions(
+          workspaceId: Self.workspace, kind: .claude, model: "fake-small",
+          launcher: runtime.makeAdapterLauncher {
+            runtime.effectiveSettingsForWorkspace(Self.workspace)
+          }))
+    }
+  }
+
+  private func launchAfterChange(
+    _ caller: HarnessHub, models: StubHarnessModelProbeProvider, job: Bool, accepts: Bool,
     change: () -> Void
   ) throws -> [String?] {
+    let model = "gemini-x"
     let gate = AsyncGate()
     defer { gate.release() }
     models.gates.set([gate])
@@ -284,15 +311,15 @@ extension JobRunnerTests {
     change()
     gate.release()
     if let run {
-      XCTAssertEqual(try ended(run).status, .failed)
+      XCTAssertEqual(try ended(run).status, accepts ? .succeeded : .failed)
     } else {
-      Support.waitForOutcomes(in: caller, atLeast: 1)
+      Support.waitForOutcomes(in: caller, atLeast: accepts ? 2 : 1)
       let rejected = caller.entries(forSession: "s1").filter {
         if case .toolRejected(tool: "Agent", _, _) = $0 { return true }
         return false
       }
-      XCTAssertEqual(rejected.count, 1)
-      XCTAssertNil(caller.sessionSnapshot(id: "s2"))
+      XCTAssertEqual(rejected.count, accepts ? 0 : 1)
+      XCTAssertEqual(caller.sessionSnapshot(id: "s2")?.kind, accepts ? .agy : nil)
     }
     return models.calls.get().map(\.command)
   }

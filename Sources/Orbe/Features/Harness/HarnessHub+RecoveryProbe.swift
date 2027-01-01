@@ -11,7 +11,7 @@ extension HarnessHub {
     session.recoveryWait = wait
     var interrupted = false
     defer { finishRecoveryProbe(session, generation: generation, interrupted: interrupted) }
-    resetRecoveryCandidates(for: session, wait: wait)
+    session.fallbackCycle = FallbackCycleLedger()
     switch trigger {
     case .timer:
       session.recoveryWait?.baselineUsable.removeAll()
@@ -59,18 +59,22 @@ extension HarnessHub {
     }
   }
 
-  private func resetRecoveryCandidates(
-    for session: HarnessSession, wait: HarnessSessionRecoveryWait
-  ) {
-    session.fallbackCycle = FallbackCycleLedger()
-    guard !wait.unqueryableLimits.isEmpty else { return }
+  func excludeUnconfirmedLimits(_ budget: ActiveTurnBudget, for session: HarnessSession) {
+    guard !budget.unidentifiedLimits.isEmpty else { return }
     let current =
       session.connection?.kind == .agy
       ? session.connection?.adapterCommand
       : recoveryServices.agyAdapterCommand?()?.inDirectory(cwd)
-    for (key, target) in wait.unqueryableLimits where current.hasSameTarget(as: target) {
-      session.fallbackCycle.triedCandidates.insert(key)
-      session.fallbackCycle.failureReasons[key] = .manualRetryRequired
+    for (target, limit) in budget.unidentifiedLimits where current.hasSameTarget(as: target.adapter)
+    {
+      let key = HarnessFallbackCandidateKey(kind: .agy, model: target.model)
+      let confirmed = recoveryServices.agyQueryProgress(target.adapter, target.model).recovered
+      if let reason = limit.exclusion(at: now(), confirmed: confirmed) {
+        session.fallbackCycle.triedCandidates.insert(key)
+        session.fallbackCycle.failureReasons[key] = reason
+      } else {
+        session.recoveryWait?.inProgressTurn?.unidentifiedLimits[target] = nil
+      }
     }
   }
 

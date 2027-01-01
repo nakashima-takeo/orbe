@@ -8,6 +8,28 @@ struct ActiveTurnBudget: Equatable {
   let startedUptime: TimeInterval
   var hasProgress: Bool
   var handoffTokenAtLastPrompt: UInt64?
+  var unidentifiedLimits: [AgyTarget: Limit] = [:]
+
+  struct AgyTarget: Hashable {
+    let adapter: HarnessAdapterCommand
+    let model: String
+  }
+
+  enum Limit: Equatable {
+    case manualRetry
+    case until(Date)
+    case query(after: UInt64)
+
+    func exclusion(at now: Date, confirmed: UInt64) -> HarnessFallbackExhaustedCandidateReason? {
+      switch self {
+      case .manualRetry: .manualRetryRequired
+      case .until(let date):
+        date > now ? .quotaExhausted(poolLabel: nil, resetAtMs: date.millisSince1970) : nil
+      case .query(let serial):
+        confirmed > serial ? nil : .quotaExhausted(poolLabel: nil, resetAtMs: nil)
+      }
+    }
+  }
 }
 
 struct CandidateYieldPair: Hashable {
@@ -18,10 +40,9 @@ struct CandidateYieldPair: Hashable {
 struct FallbackCycleLedger: Equatable {
   var triedCandidates: Set<HarnessFallbackCandidateKey> = []
   var yieldedPairs: Set<CandidateYieldPair> = []
-  var verifiedAgyQuota: HarnessCLIQuota?
+  var verifiedAgyQuota: HarnessVerifiedAgyQuota?
   var verifiedAgyModel: String?
   var verifiedModels: [HarnessFallbackCandidateKey: String?] = [:]
-  var unqueryableLimits: [HarnessFallbackCandidateKey: HarnessAdapterCommand] = [:]
   var runtimeExceededCandidates: Set<HarnessFallbackCandidateKey> = []
   var runtimeExceededKinds: Set<HarnessAgentKind> = []
   var failureReasons: [HarnessFallbackCandidateKey: HarnessFallbackExhaustedCandidateReason] = [:]
@@ -201,11 +222,10 @@ struct HarnessSessionRecoveryWait {
 
   let generation: UInt64
   let agyResumeTarget: ResumeTarget?
-  let inProgressTurn: ActiveTurnBudget?
+  var inProgressTurn: ActiveTurnBudget?
   let reason: HarnessAutoFallbackReason
   var detail: HarnessFallbackExhaustedDetail
   var nextProbeAt: Date
-  var unqueryableLimits: [HarnessFallbackCandidateKey: HarnessAdapterCommand] = [:]
   var needsWaitingEntry = true
   var backoffStep = 0
   var baselineUsable: [HarnessFallbackCandidateKey: Bool]

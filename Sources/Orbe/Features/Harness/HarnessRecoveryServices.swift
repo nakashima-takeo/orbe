@@ -6,7 +6,11 @@ struct HarnessRecoveryServices {
   var scheduleTimer: HarnessRecoveryTimerScheduler
   var refreshUsage: @MainActor ([HarnessAgentKind]) async -> Void
   var connectedAgyQuota:
-    (@MainActor (HarnessAdapterCommand, HarnessCLIQuota?, String?) -> HarnessCLIQuota?)?
+    (@MainActor (HarnessAdapterCommand, HarnessVerifiedAgyQuota?, String?) -> HarnessCLIQuota?)?
+  var agyQueryProgress:
+    @MainActor (HarnessAdapterCommand, String) -> (started: UInt64, recovered: UInt64) = { _, _ in
+      (0, 0)
+    }
   var agyAdapterCommand: (@MainActor () -> HarnessAdapterCommand?)?
 
   static var standalone: Self {

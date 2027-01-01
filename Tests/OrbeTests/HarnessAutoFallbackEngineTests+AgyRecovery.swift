@@ -128,7 +128,7 @@ extension HarnessAutoFallbackEngineTests {
       if caller == 100 {
         XCTAssertEqual(hub.queuedHumanInputs.map(\.shown), ["!say 回復後の回答"])
       } else {
-        XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("回復後の回答"))
+        XCTAssertEqual(Support.messages(in: hub, sessionId: "s1"), "回復後の回答")
       }
     }
   }
@@ -285,7 +285,7 @@ extension HarnessAutoFallbackEngineTests {
     active = "front acp"
     runtime.invalidateAdapterConfiguration(
       for: .agy,
-      scope: .workspace(front, affectsFront: true, previousCommand: command))
+      scope: .workspace(front, affectsFront: true, commands: .matching(command)))
     gate.release()
     pumpMain(
       until: { !Probe.outcomes(hub).isEmpty || !world.pendingTimers.isEmpty },

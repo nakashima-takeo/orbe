@@ -372,10 +372,13 @@ struct HarnessPromptLog {
 
   var launchArguments: [String] { ["--dump-prompts", path] }
 
-  var texts: [String] {
+  var texts: [String] { values("text") }
+  var models: [String] { values("model") }
+
+  private func values(_ key: String) -> [String] {
     let data = FileManager.default.contents(atPath: path) ?? Data()
     return data.split(separator: 0x0A).compactMap {
-      HarnessJSONValue.parse(line: Data($0))?["text"]?.stringValue
+      HarnessJSONValue.parse(line: Data($0))?[key]?.stringValue
     }
   }
 }

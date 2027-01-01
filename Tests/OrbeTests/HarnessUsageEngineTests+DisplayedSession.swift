@@ -23,9 +23,19 @@ extension HarnessUsageEngineTests {
             ], overage: nil)
         ])
       }
+      let gate = AsyncGate()
+      defer { gate.release() }
+      provider.gates.set([gate])
       result(10)
+      let pending = store.refresh(kinds: [.agy], customAdapterCommands: [.agy: commands.first])
+      pumpMain(until: { gate.hasEntered })
+      XCTAssertEqual(target.quotas[.agy]?.state, .loading)
+      stream.inspectSession("s1")
+      XCTAssertNil(target.quotas[.agy])
+      stream.inspectSession("s2")
+      gate.release()
       DisplaySupport.awaitMainVoid {
-        await store.refresh(kinds: [.agy], customAdapterCommands: [.agy: commands.first]).value
+        await pending.value
       }
       XCTAssertEqual(target.quotas[.agy]?.pools.first?.fiveHour?.usedPercent, 10)
       let adapter = try runtime.adapterResolver.resolveCommand(

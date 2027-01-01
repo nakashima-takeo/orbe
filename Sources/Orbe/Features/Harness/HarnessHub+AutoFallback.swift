@@ -126,7 +126,7 @@ extension HarnessHub {
   }
 
   func handleTurnQuotaExceeded(
-    _ session: HarnessSession, failure: HarnessTurnFailure, budget: ActiveTurnBudget
+    _ session: HarnessSession, failure: HarnessTurnFailure, budget: inout ActiveTurnBudget
   ) async -> HarnessTurnQuotaHandling {
     guard !closing, !session.stopped, case .quotaExceeded(let exceeded) = failure.kind else {
       return .notApplicable
@@ -137,10 +137,10 @@ extension HarnessHub {
       session.fallbackCycle.verifiedAgyModel = session.currentModel
     case .acpError:
       if session.kind == .agy, let verified = session.fallbackCycle.verifiedAgyQuota,
-        let patched = verified.applyingRuntimeExceeded(
+        let patched = verified.quota.applyingRuntimeExceeded(
           exceeded, model: session.currentModel, hints: .empty, at: now())
       {
-        session.fallbackCycle.verifiedAgyQuota = patched
+        session.fallbackCycle.verifiedAgyQuota?.quota = patched
       }
     }
     guard let plan = fallbackPlan(for: session) else { return .notApplicable }
@@ -148,14 +148,19 @@ extension HarnessHub {
       plan.unavailability(of: evaluateCurrent(session, policy: plan.policy)),
       exceededResetAt: exceeded.resetsAt)
     session.fallbackCycle.markRuntimeExceeded(kind: session.kind, model: session.currentModel)
-    if session.kind == .agy, session.connection?.agyUsage == nil,
-      exceeded.resetsAt.map({ $0 > now() }) != true,
-      evaluateCurrent(session, policy: plan.policy).exhaustedPools.isEmpty,
-      let model = session.currentModel, let adapter = session.connection?.adapterCommand
+    if session.kind == .agy, exceeded.source == .acpError, exceeded.poolId == nil,
+      let model = session.currentModel, HarnessCLIQuota.agyFamily(for: model) == nil,
+      let adapter = session.connection?.adapterCommand
     {
-      let key = HarnessFallbackCandidateKey(kind: .agy, model: model)
-      session.fallbackCycle.unqueryableLimits[key] = adapter
-      session.fallbackCycle.failureReasons[key] = .manualRetryRequired
+      let key = ActiveTurnBudget.AgyTarget(adapter: adapter.target, model: model)
+      if let reset = exceeded.resetsAt, reset > now() {
+        budget.unidentifiedLimits[key] = .until(reset)
+      } else if session.connection?.agyUsage == nil {
+        budget.unidentifiedLimits[key] = .manualRetry
+      } else {
+        budget.unidentifiedLimits[key] = .query(
+          after: recoveryServices.agyQueryProgress(adapter, model).started)
+      }
     }
     return await continueDeliveredTurn(session, budget: budget, reason: reason)
   }
@@ -195,6 +200,7 @@ extension HarnessHub {
   ) async -> HarnessAutoFallbackRun {
     let reason = cycle.reason
     let recovered = cycle.recovery != nil
+    if let budget = cycle.budget { excludeUnconfirmedLimits(budget, for: session) }
     while true {
       guard !closing, !session.stopped, isValid() else { return .aborted }
       if isApprovalPolicySwitching {
@@ -264,7 +270,7 @@ extension HarnessHub {
     ).evaluations
     let candidates = zip(plan.chain, evaluations).map { candidate, evaluation in
       let resolved: HarnessFallbackExhaustedCandidateReason
-      if let failure = ledger.failureReasons[candidate.key] {
+      if !plan.isDeferred(candidate.kind), let failure = ledger.failureReasons[candidate.key] {
         resolved = failure
       } else if plan.isDeferred(candidate.kind) || !evaluation.isLaunchable,
         let unavailability = plan.unavailability(of: evaluation)

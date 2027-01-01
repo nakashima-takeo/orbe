@@ -48,6 +48,7 @@ final class HarnessHub: HarnessSessionHost {
   private var verifiedModelChoices: [HarnessAgentKind: HarnessCachedModelChoice] = [:]
   private(set) var adapterConfigurationGenerations: [HarnessAgentKind: UInt64] = [:]
   private(set) var modelChoiceObservationSeqByKind: [HarnessAgentKind: UInt64] = [:]
+  var stoppedAgyRetry: HarnessAgyManualRetry?
   var rootExhaustedStopBanner: HarnessFallbackExhaustedDetail?
   var lastRecoveryWaitGeneration: UInt64 = 0
   var suppressingModelOptionsSessionId: String?

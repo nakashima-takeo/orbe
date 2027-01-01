@@ -148,16 +148,21 @@ extension HarnessUsageStore {
     _ status: HarnessACPQuotaStatus, for kind: HarnessAgentKind,
     adapter: HarnessAdapterCommand? = nil, isManual: Bool = false
   ) {
-    let result = HarnessQuotaNormalizationResult(acpStatus: status, kind: kind)
+    let serial = issueSerial()
+    let manual =
+      kind == .agy && adapter.map { HarnessAgyUsageCommand(adapterCommand: $0) == nil } == true
+    let result = HarnessQuotaNormalizationResult(
+      acpStatus: status, kind: kind,
+      manualRetrySerial: manual ? serial : nil)
     let current = quota(for: kind)
     if kind == .agy, let adapter {
       let key = RefreshKey(
-        kind: kind, agyCommand: adapter.customAdapterCommand, cwd: adapter.agyLaunch?.cwd)
+        kind: kind, agyCommand: adapter.customAdapterCommand, adapter: adapter)
       let quota = HarnessCLIQuota(
         kind: kind, state: result.hasQuota ? .loaded : .unavailable, pools: result.pools,
         updatedAt: result.hasQuota ? now() : nil, isRefreshing: false, overage: result.overage)
       confirm(
-        quota, for: key, adapter: adapter, serial: issueSerial(), isManual: isManual,
+        quota, for: key, adapter: adapter, serial: serial, isManual: isManual,
         update: .status)
       return
     }
@@ -207,7 +212,7 @@ extension HarnessUsageStore {
           manualRetrySerial: supportsProbe ? nil : serial)
       else { return false }
       let key = RefreshKey(
-        kind: .agy, agyCommand: adapter.customAdapterCommand, cwd: adapter.agyLaunch?.cwd)
+        kind: .agy, agyCommand: adapter.customAdapterCommand, adapter: adapter)
       confirm(
         patched, for: key, adapter: adapter, serial: serial, isManual: false,
         update: .limit(period, inferred: detail.poolId == nil))
@@ -232,7 +237,7 @@ extension HarnessUsageStore {
   func clearManualLimit(_ retry: HarnessAgyManualRetry) {
     let adapter = retry.adapter
     let key = RefreshKey(
-      kind: .agy, agyCommand: adapter.customAdapterCommand, cwd: adapter.agyLaunch?.cwd)
+      kind: .agy, agyCommand: adapter.customAdapterCommand, adapter: adapter)
     let target = AgyTarget.resolved(adapter.target)
     guard let quota = agyUsageByTarget[target]?.confirmed
     else { return }
@@ -279,13 +284,11 @@ extension HarnessUsageStore {
   @MainActor
   final class RunningRefresh {
     var operation: RefreshOperation
-    var agyAdapterCommand: HarnessAdapterCommand?
     var isManual = false
     var requestingWorkspaces: Set<UUID> = []
 
-    init(operation: RefreshOperation, agyAdapterCommand: HarnessAdapterCommand?) {
+    init(operation: RefreshOperation) {
       self.operation = operation
-      self.agyAdapterCommand = agyAdapterCommand
     }
 
     var hasRequesters: Bool { isManual || !requestingWorkspaces.isEmpty }

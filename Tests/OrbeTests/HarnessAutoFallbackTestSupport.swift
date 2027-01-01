@@ -49,7 +49,13 @@ final class HarnessFallbackWorld {
     hub.fallbackLaunchContextProvider = { self.context }
     installTimer(on: hub)
     hub.recoveryServices.agyAdapterCommand = nil
-    hub.recoveryServices.connectedAgyQuota = { _, verified, _ in verified ?? self.quotas[.agy] }
+    hub.recoveryServices.connectedAgyQuota = { _, verified, _ in
+      verified?.quota ?? self.quotas[.agy]
+    }
+    hub.recoveryServices.agyQueryProgress = { _, _ in
+      let count = UInt64(self.refreshRequests.count)
+      return (count, count)
+    }
     hub.recoveryServices.refreshUsage = { kinds in
       self.refreshRequests.append(kinds)
       if self.holdsRefresh {

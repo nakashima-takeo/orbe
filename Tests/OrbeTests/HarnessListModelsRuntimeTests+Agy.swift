@@ -70,6 +70,7 @@ extension HarnessListModelsRuntimeTests {
   private enum ModelArrival {
     case otherCommand
     case sameCommand
+    case sameThenOther
     case conversation
   }
 
@@ -81,6 +82,7 @@ extension HarnessListModelsRuntimeTests {
   }
 
   private static let arrivalCases: [ModelArrivalCase] = [
+    .init(refresh: true, arrival: .sameThenOther, model: "gemini-y", effort: "low"),
     .init(refresh: true, arrival: .sameCommand, model: "gemini-y", effort: "low"),
     .init(refresh: true, arrival: .otherCommand, model: "gemini-x", effort: "max"),
     .init(refresh: true, arrival: .conversation, model: "gemini-z", effort: nil),
@@ -128,9 +130,14 @@ extension HarnessListModelsRuntimeTests {
       XCTAssertEqual(provider.calls.get().filter { $0.command == "a acp" }.count, fetches)
 
       provider.outcomes.set([.agy: models("gemini-y", effort: "low")])
-      fetchModels(from: item.arrival == .sameCommand ? own : other)
+      fetchModels(
+        from: item.arrival == .sameCommand || item.arrival == .sameThenOther ? own : other)
       let registry = runtime.hubRegistry
       XCTAssertEqual(registry.cachedModelChoice(for: .agy)?.options.map(\.value), ["gemini-y"])
+      if item.arrival == .sameThenOther {
+        provider.outcomes.set([.agy: models("gemini-z", effort: "max")])
+        fetchModels(from: other)
+      }
       if item.arrival == .conversation {
         registry.recordSessionModelChoice(
           .init(
@@ -148,8 +155,8 @@ extension HarnessListModelsRuntimeTests {
     }
   }
 
-  func testListDropsInvalidatedEffortsAndQuotaDuringAndAfterModelFetch() throws {
-    for (cancel, invalidate) in [(true, true), (false, true), (false, false)] {
+  func testListKeepsConfirmedQuotaWhenModelFetchIsInvalidated() throws {
+    for (holdModels, invalidate) in [(true, true), (false, true), (false, false)] {
       let workspace = UUID()
       let provider = StubHarnessModelProbeProvider()
       let usage = StubHarnessUsageProvider()
@@ -169,11 +176,11 @@ extension HarnessListModelsRuntimeTests {
       let exhausted = HarnessFallbackFixtures.pool("gemini", fiveHour: 100, resetsIn: nil)
       usage.outcomes.set([.agy: .loaded(pools: [exhausted], overage: nil)])
       provider.outcomes.set([.agy: models(model, effort: "low")])
-      if cancel { provider.gates.set([gate]) } else { usage.gates.set([gate]) }
+      if holdModels { provider.gates.set([gate]) } else { usage.gates.set([gate]) }
       let request = list(runtime, workspace)
       pumpMain(until: {
         guard gate.hasEntered else { return false }
-        if cancel { return runtime.usageStore.quota(for: .agy).state == .loaded }
+        if holdModels { return runtime.usageStore.quota(for: .agy).state == .loaded }
         return runtime.effortCatalog.candidates(for: .agy, model: model)?.options.first?.value
           == "low"
       })
@@ -183,12 +190,13 @@ extension HarnessListModelsRuntimeTests {
       }
       gate.release()
       let cli = try report(request)
-      XCTAssertEqual(gate.wasCancelled, cancel)
+      XCTAssertEqual(gate.wasCancelled, invalidate)
+      let confirmed = holdModels || !invalidate
       let listed = try XCTUnwrap(cli["models"]?.arrayValue?.first)
       XCTAssertEqual(listed["id"], .string(model))
       XCTAssertEqual(listed["efforts"], invalidate ? nil : .array([.string("low")]))
-      XCTAssertEqual(listed["exhausted"], .bool(!invalidate))
-      XCTAssertEqual(cli["quota"]?["pools"]?.arrayValue?.count, invalidate ? 0 : 1)
+      XCTAssertEqual(listed["exhausted"], .bool(confirmed))
+      XCTAssertEqual(cli["quota"]?["pools"]?.arrayValue?.count, confirmed ? 1 : 0)
       XCTAssertEqual(
         cli["fetchError"], invalidate ? .string(HarnessMessages.modelProbeCancelled) : nil)
     }
@@ -314,6 +322,15 @@ extension HarnessListModelsRuntimeTests {
 
 extension HarnessListModelsRuntimeTests {
   func testInvalidatedListUsesTheCurrentCommandsConfirmedLimitAndEfforts() throws {
+    let bin = TestScratch.caseDir.appendingPathComponent("bin")
+    try HarnessAdapterTestSupport.makeExecutable(in: bin, name: "agy")
+    ShellPATH.shared = FixedShellPATH(bin.path)
+    for previous in ["a acp", nil] {
+      try checkChangedCommand(from: previous)
+    }
+  }
+
+  private func checkChangedCommand(from previous: String?) throws {
     let workspace = UUID()
     let provider = StubHarnessModelProbeProvider()
     let usage = StubHarnessUsageProvider()
@@ -322,6 +339,11 @@ extension HarnessListModelsRuntimeTests {
     defer {
       gate.release()
       runtime.finalizeForTermination()
+    }
+    runtime.effectiveSettingsForWorkspace = { id in
+      var layer = SettingsLayer()
+      layer[SettingKeys.harnessAdapterCommandAgy] = id == workspace ? previous : "b acp"
+      return EffectiveSettings(layer)
     }
     let other = UUID()
     let target = runtime.probeSource(for: .agy, workspaceId: other)
@@ -343,7 +365,7 @@ extension HarnessListModelsRuntimeTests {
     let settings = runtime.effectiveSettingsForWorkspace(other)
     runtime.effectiveSettingsForWorkspace = { _ in settings }
     runtime.invalidateAdapterConfiguration(
-      for: .agy, scope: .workspace(workspace, affectsFront: false, previousCommand: "a acp"))
+      for: .agy, scope: .workspace(workspace, affectsFront: false, commands: .matching(previous)))
     gate.release()
     let cli = try report(request)
     let item = try XCTUnwrap(cli["models"]?.arrayValue?.first)

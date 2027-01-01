@@ -3,6 +3,7 @@ import Foundation
 extension HarnessHub {
   func onSessionTurnEnded(_ session: HarnessSession, result: HarnessTurnResult) {
     guard !closing else { return }
+    if session.isRoot { stoppedAgyRetry = nil }
     withDatabaseBatch {
       var shouldMarkUnread = false
       switch result {
@@ -95,7 +96,12 @@ extension HarnessHub {
       session.appendCommitted(
         .outcome(
           .failed(reason: failure.message, waits: session.waits, fallbackExhausted: exhausted)))
-      if let exhausted { showRootExhaustedStopBanner(exhausted) }
+      if let exhausted {
+        recordStoppedRetry(exhausted)
+        showRootExhaustedStopBanner(exhausted)
+      } else if case .quotaExceeded = failure.kind {
+        recordStoppedRetry(nil)
+      }
       return session.waits.isEmpty && !session.hasStartingInbox
     }
     quiesceSubtree(root: session)

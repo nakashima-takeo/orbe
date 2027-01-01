@@ -51,7 +51,7 @@ protocol HarnessSessionHost: AnyObject {
   ) async -> HarnessAgyExhaustionVerification
   func autoFallbackBeforeTurn(_ session: HarnessSession) async -> HarnessPreTurnFallbackOutcome
   func handleTurnQuotaExceeded(
-    _ session: HarnessSession, failure: HarnessTurnFailure, budget: ActiveTurnBudget
+    _ session: HarnessSession, failure: HarnessTurnFailure, budget: inout ActiveTurnBudget
   ) async -> HarnessTurnQuotaHandling
   func processRecoveryProbe(for session: HarnessSession) async
   func unavailableContinuationReason(_ session: HarnessSession) -> HarnessAutoFallbackReason?

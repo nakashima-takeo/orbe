@@ -5,10 +5,7 @@ struct HarnessAdapterCommand: Hashable, Sendable {
     let launchPath: String
     let realPath: String?
 
-    let searchPath: String?
-
-    init(_ launchPath: String, searchPath: String? = nil) {
-      self.searchPath = searchPath
+    init(_ launchPath: String) {
       self.launchPath = launchPath
       realPath =
         launchPath.hasPrefix("/")
@@ -54,17 +51,10 @@ struct HarnessAdapterCommand: Hashable, Sendable {
     guard var launch = agyLaunch, launch.probePrefix == nil, launch.cwd == nil
     else { return self }
     launch.cwd = cwd
-    if let executable = launch.executable, !executable.launchPath.hasPrefix("/") {
-      if let search = executable.searchPath {
-        let paths = search.split(separator: ":", omittingEmptySubsequences: false).map {
-          $0.hasPrefix("/") ? String($0) : cwd + "/" + $0
-        }
-        launch.executable = ShellPATH.executable(
-          named: executable.launchPath, in: paths.joined(separator: ":")
-        ).map { AgyExecutable($0) }
-      } else {
-        launch.executable = AgyExecutable(cwd + "/" + executable.launchPath)
-      }
+    if let customAdapterCommand, let environment {
+      launch.executable =
+        HarnessAdapterResolver.agyInvocation(
+          customAdapterCommand, environment: environment, workingDirectory: cwd)?.executable
     }
     var command = self
     command.agyLaunch = launch

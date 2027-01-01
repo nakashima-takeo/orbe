@@ -218,3 +218,60 @@ extension HarnessAutoFallbackEngineTests {
     }
   }
 }
+
+extension HarnessAutoFallbackEngineTests {
+  func testWarningAfterPathChangeOnlyAppliesNotificationsSinceVerificationStarted() throws {
+    for (reported, later) in [(100, false), (10, true), (10, false)] {
+      let provider = StubHarnessUsageProvider()
+      HarnessUsageProviderFactory.makeOverride = { provider }
+      let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+      let gate = AsyncGate()
+      defer {
+        gate.release()
+        Support.shutdownAll(runtime.hubRegistry)
+        runtime.finalizeForTermination()
+      }
+      let root = TestScratch.caseDir.appendingPathComponent(UUID().uuidString)
+      let first = root.appendingPathComponent("first")
+      let second = root.appendingPathComponent("second")
+      let log = HarnessPromptLog(name: root.lastPathComponent + "-agy")
+      let fallback = HarnessPromptLog(name: root.lastPathComponent + "-codex")
+      let script =
+        "#!/bin/sh\nexec '\(HarnessTestSupport.fakeACPPath)' --cli-style agy --add-model claude-sonnet-4 "
+        + log.launchArguments.map(ShellWord.quoted).joined(separator: " ") + "\n"
+      try HarnessAdapterTestSupport.makeExecutable(in: first, name: "agy", body: script)
+      let command = "PATH=\(ShellWord.quoted(second.path + ":" + first.path)) agy acp"
+      try configureAgy(runtime, command: { command }, fallback: fallback)
+      let workspace = UUID()
+      let hub = try HarnessAgyConversationCommands().open(in: runtime, workspace: workspace)
+      let settings = runtime.effectiveSettingsForWorkspace(workspace)
+      let connected = try runtime.adapterResolver.resolveCommand(for: .agy, settings: settings)
+      func notify(_ used: Int) throws {
+        let status =
+          #"{"pools":[{"poolId":"3p","state":"available","meters":["#
+          + #"{"meterId":"primary","window":"PT5H","usedPercent":\#(used)}]}]}"#
+        let value = try XCTUnwrap(HarnessJSONValue.parse(line: Data(status.utf8)))
+        let patch = try XCTUnwrap(HarnessACPDecode.quotaStatus(value))
+        runtime.usageStore.handleSignal(
+          .quotaStatusUpdated(kind: .agy, status: patch, agyAdapterCommand: connected))
+      }
+      try notify(10)
+      try HarnessAdapterTestSupport.makeExecutable(in: second, name: "agy")
+      provider.gates.set([gate])
+      provider.outcomes.set([
+        .agy: .loaded(
+          pools: ["gemini", "3p"].map {
+            HarnessFallbackFixtures.pool($0, fiveHour: $0 == "3p" ? reported : 100, resetsIn: nil)
+          }, overage: nil)
+      ])
+      hub.submitHuman("!say ⚠ Quota exceeded.")
+      pumpMain(until: { gate.hasEntered }, "接続先の上限確認")
+      if later { try notify(100) }
+      gate.release()
+      Support.waitForOutcomes(in: hub, atLeast: 1)
+      let switched = reported == 10 && !later
+      XCTAssertEqual(log.models, switched ? ["fake-small", "claude-sonnet-4"] : ["fake-small"])
+      XCTAssertEqual(fallback.texts.count, switched ? 0 : 1)
+    }
+  }
+}

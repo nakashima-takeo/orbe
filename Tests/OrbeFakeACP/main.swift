@@ -269,7 +269,9 @@ final class FakeACPServer {
       handleSteering(id: id, session: session, text: text)
       return
     }
-    if let path = config.dumpPromptsPath { appendJSONLine(path: path, object: ["text": text]) }
+    if let path = config.dumpPromptsPath {
+      appendJSONLine(path: path, object: ["text": text, "model": session.model])
+    }
     if config.cliStyle == .agy, session.isRunningTurn {
       handleOverlappingPrompt(id: id, session: session, text: text)
       return

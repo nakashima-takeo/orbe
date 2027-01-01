@@ -44,7 +44,8 @@ struct HarnessQuotaWindow: Equatable, Sendable {
     self.usedFraction = clamped
     self.resetsAt = resetsAt
     self.status = status
-    self.manualRetrySerial = resetsAt == nil ? manualRetrySerial : nil
+    self.manualRetrySerial =
+      resetsAt == nil && (status == .exceeded || (clamped ?? 0) >= 1) ? manualRetrySerial : nil
   }
 
   var usedPercent: Int? {
@@ -77,6 +78,7 @@ struct HarnessQuotaPool: Equatable, Sendable, Identifiable {
   }
 
   let id: String
+  let isInferredID: Bool
   let label: String?
   let fiveHour: HarnessQuotaWindow?
   private let standardWeekly: HarnessQuotaWindow?
@@ -89,9 +91,10 @@ struct HarnessQuotaPool: Equatable, Sendable, Identifiable {
     label: String?,
     fiveHour: HarnessQuotaWindow?,
     weekly: HarnessQuotaWindow?,
-    weeklyOverageIncluded: HarnessQuotaWindow? = nil
+    weeklyOverageIncluded: HarnessQuotaWindow? = nil, isInferredID: Bool = false
   ) {
     self.id = id
+    self.isInferredID = isInferredID
     self.label = label
     self.fiveHour = fiveHour
     self.standardWeekly = weekly
@@ -122,7 +125,7 @@ struct HarnessQuotaPool: Equatable, Sendable, Identifiable {
     }
     let next = HarnessQuotaPool(
       id: id, label: label, fiveHour: live(fiveHour), weekly: live(standardWeekly),
-      weeklyOverageIncluded: live(weeklyOverageIncluded))
+      weeklyOverageIncluded: live(weeklyOverageIncluded), isInferredID: isInferredID)
     return next.hasAnyWindow ? next : nil
   }
 
@@ -134,7 +137,7 @@ struct HarnessQuotaPool: Equatable, Sendable, Identifiable {
     return HarnessQuotaPool(
       id: id, label: label, fiveHour: keep(fiveHour, .fiveHour),
       weekly: keep(standardWeekly, .weekly),
-      weeklyOverageIncluded: weeklyOverageIncluded)
+      weeklyOverageIncluded: weeklyOverageIncluded, isInferredID: isInferredID)
   }
 
   func replacing(_ meter: Meter, with window: HarnessQuotaWindow) -> HarnessQuotaPool {
@@ -142,7 +145,8 @@ struct HarnessQuotaPool: Equatable, Sendable, Identifiable {
       id: id, label: label,
       fiveHour: meter == .fiveHour ? window : fiveHour,
       weekly: meter == .weekly ? window : standardWeekly,
-      weeklyOverageIncluded: meter == .weeklyOverageIncluded ? window : weeklyOverageIncluded)
+      weeklyOverageIncluded: meter == .weeklyOverageIncluded ? window : weeklyOverageIncluded,
+      isInferredID: isInferredID)
   }
 }
 

@@ -29,7 +29,7 @@ extension HarnessUsageStoreTests {
       let first = try verification("a")
       pumpMain(until: { gate.hasEntered })
       let limit = pool("gemini", used: 1)
-      let exhausted = HarnessFallbackFixtures.verifiedAgyExhaustion(limit)
+      let exhausted = HarnessFallbackFixtures.verifiedAgyExhaustion(limit, querySerial: 2)
       provider.outcomes.set([.agy: .loaded(pools: [limit], overage: nil)])
       XCTAssertEqual(try value(verification("b")), exhausted)
       XCTAssertTrue(gate.wasCancelled)
@@ -162,7 +162,7 @@ extension HarnessUsageStoreTests {
     }
     store.customAdapterCommandProvider = { _ in "c acp" }
     store.invalidateAdapterConfiguration(
-      for: .agy, scope: .workspace(UUID(), affectsFront: true, previousCommand: "a acp"))
+      for: .agy, scope: .workspace(UUID(), affectsFront: true, commands: .matching("a acp")))
     XCTAssertEqual(gates.map(\.wasCancelled), [true, false, false])
     store.invalidateAdapterConfiguration(for: .agy)
     XCTAssertEqual(gates.map(\.wasCancelled), [true, true, true])

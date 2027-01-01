@@ -27,17 +27,34 @@ extension HarnessHub {
     return HarnessMessages.humanMessage(text)
   }
 
+  func recordStoppedRetry(_ detail: HarnessFallbackExhaustedDetail?) {
+    stoppedAgyRetry = nil
+    let root = rootSession
+    guard root.kind == .agy,
+      detail?.candidates.contains(where: { $0.kind == .agy && $0.reason == .manualRetryRequired })
+        ?? true,
+      let adapter = root.connection?.adapterCommand, let launch = fallbackLaunchContext(),
+      let limit = evaluateCurrent(root, policy: sessionPlan(for: root, launch: launch).policy)
+        .retryLimit
+    else { return }
+    stoppedAgyRetry = .init(adapter: adapter, model: root.currentModel, limit: limit)
+  }
+
   private func stoppedRetryLimit() -> HarnessAgyManualRetry.Limit? {
     let root = rootSession
     guard root.kind == .agy, root.turn == nil, root.recoveryWait == nil,
-      rootExhaustedStopBanner != nil || root.state(hasPermission: false) == .failed,
-      let launch = fallbackLaunchContext()
+      let retry = stoppedAgyRetry,
+      root.connection?.adapterCommand.hasSameTarget(as: retry.adapter) == true,
+      let launch = fallbackLaunchContext(),
+      evaluateCurrent(root, policy: sessionPlan(for: root, launch: launch).policy).retryLimit
+        == retry.limit
     else { return nil }
-    return evaluateCurrent(root, policy: sessionPlan(for: root, launch: launch).policy).retryLimit
+    return retry.limit
   }
 
   func send(_ delivery: HarnessDelivery, retryLimit: HarnessAgyManualRetry.Limit? = nil) {
     guard !closing else { return }
+    stoppedAgyRetry = nil
     releaseRootRecoveryWaitForNewInput()
     rootSession.enqueue(delivery: delivery, answers: nil, startsTurn: true, retryLimit: retryLimit)
     notify(.sessionsChanged)

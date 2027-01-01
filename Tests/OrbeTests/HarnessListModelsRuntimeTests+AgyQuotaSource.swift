@@ -153,7 +153,7 @@ extension HarnessListModelsRuntimeTests {
     try checkListDuringAgyRefresh(changesExecutable: false)
   }
 
-  func testListReplacesTheRunningAgyRefreshOfAnotherExecutable() throws {
+  func testListRunsIndependentlyOfAConnectedAgyManualRefreshForAnotherExecutable() throws {
     try checkListDuringAgyRefresh(changesExecutable: true)
   }
 
@@ -169,12 +169,15 @@ extension HarnessListModelsRuntimeTests {
     try useAgy(in: "first")
     load(10, into: usage)
     usage.gates.set([gate])
-    let earlier = runtime.usageStore.refresh(kinds: [.agy])
+    let adapter = try runtime.adapterResolver.resolveCommand(
+      for: .agy, settings: runtime.effectiveSettingsForWorkspace(workspace))
+    let selection = HarnessUsageSelection(connected: adapter)
+    let earlier = runtime.usageStore.refresh(kinds: [.agy], isManual: true, connectedAgy: adapter)
     pumpMain(until: { gate.hasEntered })
     if changesExecutable { try useAgy(in: "second") }
     let request = Task { @MainActor in
       try await runtime.listModels(
-        .init(cli: .agy, refresh: false), workspaceId: workspace, currentHub: nil)
+        .init(cli: .agy, refresh: true), workspaceId: workspace, currentHub: nil)
     }
     pumpMain(until: {
       runtime.modelCatalog(
@@ -182,7 +185,7 @@ extension HarnessListModelsRuntimeTests {
       )
       .entry(for: .agy).options.map(\.value) == [Self.agyModel]
     })
-    XCTAssertEqual(gate.wasCancelled, changesExecutable)
+    XCTAssertFalse(gate.wasCancelled)
     func assertQuota() throws {
       let json = try Support.awaitMain { try await request.value }
       let quota = try XCTUnwrap(agyReport(json)["quota"])
@@ -195,6 +198,9 @@ extension HarnessListModelsRuntimeTests {
     }
     gate.release()
     Support.awaitMainVoid { await earlier.value }
+    XCTAssertEqual(
+      selection.quotas(in: runtime.usageStore)[.agy]?.pools.first?.fiveHour?.usedPercent,
+      changesExecutable ? 100 : 10)
     if !changesExecutable { try assertQuota() }
     let model = try XCTUnwrap(listAgy(in: runtime, workspace)["models"]?.arrayValue?.first)
     XCTAssertEqual(model["exhausted"], .bool(false))
@@ -240,7 +246,7 @@ extension HarnessListModelsRuntimeTests {
         kinds: [.agy], customAdapterCommands: [.agy: "a acp"]) : nil
     load(20, into: usage)
     runtime.invalidateAdapterConfiguration(
-      for: .agy, scope: .workspace(front, affectsFront: true, previousCommand: "a acp"))
+      for: .agy, scope: .workspace(front, affectsFront: true, commands: .matching("a acp")))
     let refresh = runtime.usageStore.refresh(kinds: [.agy])
     if command != "c acp" { Support.awaitMainVoid { await refresh.value } }
     XCTAssertFalse(gate.wasCancelled)
@@ -301,7 +307,7 @@ extension HarnessListModelsRuntimeTests {
       if cancelsWarning {
         runtime.invalidateAdapterConfiguration(
           for: .agy,
-          scope: .workspace(front, affectsFront: false, previousCommand: commands.first))
+          scope: .workspace(front, affectsFront: false, commands: .matching(commands.first)))
       }
       XCTAssertFalse(warning.wasCancelled)
       XCTAssertFalse(store.canRefreshManually)

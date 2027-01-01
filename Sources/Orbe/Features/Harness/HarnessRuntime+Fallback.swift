@@ -101,6 +101,10 @@ extension HarnessRuntime {
     services.connectedAgyQuota = { [weak usageStore] in
       usageStore?.agyQuota(for: $0, verified: $1, model: $2)
     }
+    services.agyQueryProgress = { [weak usageStore] adapter, model in
+      guard let usageStore else { return (0, 0) }
+      return (usageStore.nextSerial, usageStore.verifiedRecovery(for: adapter, model: model))
+    }
     services.agyAdapterCommand = { [weak self] in
       guard let self else { return nil }
       return try? self.adapterResolver.resolveCommand(

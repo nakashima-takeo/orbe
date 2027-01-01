@@ -113,7 +113,7 @@ extension WindowControllerHarnessAdapterTests {
     guard case .exhausted(let verified, _) = result else {
       return XCTFail("接続時と同じ実行先で上限を確認できません。")
     }
-    XCTAssertEqual(verified.pools, [pool])
+    XCTAssertEqual(verified.quota.pools, [pool])
     XCTAssertEqual(wc.harnessUsageStore.quota(for: .agy).pools, [pool])
     let update = wc.harnessUsageStore.refresh(kinds: [.agy])
     refresh.release()

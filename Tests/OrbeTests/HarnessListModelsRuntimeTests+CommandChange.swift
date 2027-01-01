@@ -113,9 +113,11 @@ extension HarnessListModelsRuntimeTests {
     }
     func changeAndRestoreCommand() {
       for command in ["b", "a"] {
+        let previous = caller.command
         caller.command = command
         runtime.invalidateAdapterConfiguration(
-          for: .codex, scope: .workspace(workspace, affectsFront: false))
+          for: .codex,
+          scope: .workspace(workspace, affectsFront: false, commands: .matching(previous)))
       }
     }
     usage.gates.set([gate])
@@ -209,5 +211,58 @@ extension HarnessListModelsRuntimeTests {
             kind: .codex, requested: model, reason: "応答がありません。")
         ])
     }
+  }
+}
+
+extension HarnessListModelsRuntimeTests {
+  func testRestoredAgyCommandUsesItsNewLimitWhileListWaits() throws {
+    let workspace = UUID()
+    let provider = StubHarnessModelProbeProvider()
+    let usage = StubHarnessUsageProvider()
+    let runtime = makeRuntime(workspaceId: workspace, models: provider, usage: usage)
+    let gate = AsyncGate()
+    defer {
+      gate.release()
+      runtime.finalizeForTermination()
+    }
+    var command = HarnessAgyConversationCommands().first
+    runtime.effectiveSettingsForWorkspace = { _ in
+      var layer = SettingsLayer()
+      layer[SettingKeys.harnessAdapterCommandAgy] = command
+      return EffectiveSettings(layer)
+    }
+    provider.gates.set([gate])
+    usage.outcomes.set([
+      .agy: .loaded(
+        pools: [HarnessFallbackFixtures.pool("gemini", fiveHour: 10, resetsIn: nil)], overage: nil)
+    ])
+    let pending = request(.agy, in: runtime, workspace)
+    let store = runtime.usageStore
+    pumpMain(until: { gate.hasEntered && store.canRefreshManually && usage.callCount == 1 })
+    for next in [HarnessAgyConversationCommands().second, HarnessAgyConversationCommands().first] {
+      let previous = command
+      command = next
+      runtime.invalidateAdapterConfiguration(
+        for: .agy, scope: .workspace(workspace, affectsFront: false, commands: .matching(previous)))
+    }
+    let source = runtime.probeSource(for: .agy, workspaceId: workspace)
+    let adapter = try runtime.adapterResolver.resolveCommand(
+      for: .agy, settings: runtime.effectiveSettingsForWorkspace(workspace))
+    let model = "gemini-pro"
+    runtime.hubRegistry.recordSessionModelChoice(
+      .init(configId: "model", currentValue: model, options: [.init(value: model, name: model)]),
+      from: source)
+    store.handleSignal(
+      .quotaExceeded(
+        kind: .agy, model: model, sessionModelHints: nil,
+        detail: .init(
+          poolId: "gemini", meterId: "primary", resetsAt: nil, rateLimit: nil, source: .acpError),
+        agyAdapterCommand: adapter))
+    gate.release()
+    let cli = try report(pending)
+    let row = try XCTUnwrap(cli["models"]?.arrayValue?.first)
+    XCTAssertEqual(row["available"], .bool(false))
+    XCTAssertEqual(row["exhausted"], .bool(true))
+    XCTAssertEqual(cli["fetchError"], .string(HarnessMessages.modelProbeCancelled))
   }
 }

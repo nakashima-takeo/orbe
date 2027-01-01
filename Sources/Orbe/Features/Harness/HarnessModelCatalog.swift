@@ -142,6 +142,12 @@ enum HarnessModelCatalog {
     probe: HarnessModelProbeResult? = nil
   ) -> HarnessModelCatalogResolvedOptions {
     let activeCurrentHub = currentHub.flatMap { $0.closing ? nil : $0 }
+    if kind == .claude, let source,
+      let verified = activeCurrentHub?.verifiedModelChoice(for: kind, validFor: source),
+      !verified.options.isEmpty
+    {
+      return HarnessModelCatalogResolvedOptions(source: .live, choice: verified)
+    }
     if let current = activeCurrentHub, current.rootSession.kind == kind,
       current.rootSession.connection == nil || current.rootSession.matchesModelSource(source)
     {

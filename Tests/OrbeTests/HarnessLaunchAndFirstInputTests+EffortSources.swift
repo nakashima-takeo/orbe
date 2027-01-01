@@ -109,11 +109,17 @@ extension HarnessLaunchAndFirstInputTests {
 
 extension HarnessLaunchAndFirstInputTests {
   func testDraftEffortKeepsTheSelectedResponseAcrossAnotherTargetFetch() throws {
+    for kind in [HarnessAgentKind.agy, .claude, .codex] {
+      try checkDraftEffort(for: kind)
+    }
+  }
+
+  private func checkDraftEffort(for kind: HarnessAgentKind) throws {
     let provider = StubHarnessModelProbeProvider()
     HarnessModelProbeProviderFactory.makeOverride = { provider }
     let commands = HarnessAgyConversationCommands()
     var global = SettingsLayer()
-    global[SettingKeys.harnessAdapterCommandAgy] = commands.first
+    global[SettingKeys.harnessAdapterCommand(for: kind)] = commands.first
     let wc = try restoreWorkspaces(
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
     defer { wc.session.finalizeHarnessForTermination() }
@@ -122,14 +128,14 @@ extension HarnessLaunchAndFirstInputTests {
     let choices = HarnessEffortCandidates(
       options: [.init(value: "high", detail: nil)], recommended: nil)
     provider.outcomes.set([
-      .agy: .fetched(
+      kind: .fetched(
         choice: .init(
           configId: "model", currentValue: "",
-          options: [.init(value: model, name: model)]), origin: .cliModels,
+          options: [.init(value: model, name: model)]), origin: kind == .agy ? .cliModels : .acp,
         efforts: [model: choices])
     ])
     let other = runtime.probeSource(
-      for: .agy, workspaceId: UUID(), customAdapterCommand: commands.second)
+      for: kind, workspaceId: UUID(), customAdapterCommand: commands.second)
     let catalog = runtime.effortCatalog
     let store = runtime.modelProbeStore
     let commit = store.commitModelCache
@@ -137,17 +143,18 @@ extension HarnessLaunchAndFirstInputTests {
       let result = commit(choice, origin, source)
       catalog.recordFetched(
         [model: .init(options: [.init(value: "low", detail: nil)], recommended: nil)],
-        for: .agy, startedAt: .now, source: other)
+        for: kind, startedAt: .now, source: other)
       return result
     }
     let (_, stream) = try launchDraft(in: wc)
-    stream.actions.onSetDraftModel(model, .agy)
+    stream.actions.onSetDraftModel(model, kind)
     let source = try XCTUnwrap(stream.efforts)
     let palette = try XCTUnwrap(
       HarnessEffortPaletteModel(
         workspaceId: wc.current.id, tabId: 1,
         target: .draft(stream: stream, efforts: source)))
     pumpMain(until: { palette.content.rows.compactMap(\.value) == ["high"] }, "下書きの候補を取得")
+    palette.sync()
     XCTAssertEqual(palette.content.rows.compactMap(\.value), ["high"])
   }
 }

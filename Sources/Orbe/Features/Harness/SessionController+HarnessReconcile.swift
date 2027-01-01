@@ -19,7 +19,7 @@ extension SessionController {
         for: kind,
         scope: scope == .global
           ? .all
-          : .workspace(target.id, affectsFront: target === current, previousCommand: previous))
+          : .workspace(target.id, affectsFront: target === current, commands: .matching(previous)))
     }
   }
 

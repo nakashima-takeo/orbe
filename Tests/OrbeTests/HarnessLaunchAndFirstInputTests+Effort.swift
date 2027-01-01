@@ -87,7 +87,8 @@ extension HarnessLaunchAndFirstInputTests {
       if let known {
         runtime.invalidateAdapterConfiguration(
           for: .agy,
-          scope: .workspace(wc.current.id, affectsFront: false, previousCommand: commands.second))
+          scope: .workspace(
+            wc.current.id, affectsFront: false, commands: .matching(commands.second)))
         runtime.effortCatalog.recordFetched(
           [model: known], for: .agy, startedAt: .now, source: other)
       }

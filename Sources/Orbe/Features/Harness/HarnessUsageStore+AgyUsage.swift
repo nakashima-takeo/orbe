@@ -12,37 +12,25 @@ extension HarnessUsageStore {
     private(set) var confirmed: HarnessCLIQuota?
     private(set) var latestQuerySerial: UInt64 = 0
     private var serials: [String: [HarnessQuotaPool.Meter: UInt64]] = [:]
-    private var inferred: Set<String> = []
     var schedule = Schedule()
 
     mutating func apply(
       _ incoming: HarnessCLIQuota, update: AgyUpdate, serial: UInt64, uptime: TimeInterval
     ) -> HarnessCLIQuota {
-      var result = incoming
+      let result: HarnessCLIQuota
       switch update {
       case .query:
         latestQuerySerial = serial
         schedule.recordConfirmed(updated: incoming.state == .loaded, at: uptime)
         result = merge(incoming, since: serial, preserving: [])
       case .status:
-        inferred.removeAll()
-        serials.removeAll()
-        for pool in incoming.pools {
-          for (meter, _) in pool.agyWindows {
-            serials[pool.id, default: [:]][meter] = serial
-          }
-        }
-      case .limit(let period, let isInferred):
-        if isInferred {
-          if serials[period.poolId] == nil { inferred.insert(period.poolId) }
-        } else {
-          inferred.remove(period.poolId)
-        }
-        serials[period.poolId, default: [:]][period.meter] = serial
+        result = merge(incoming, since: serial, preserving: [], status: true)
+      case .limit(let period, let inferred):
+        result = applyingLimit(incoming, period: period, inferred: inferred, serial: serial)
       case .cleared:
+        result = incoming
         for pool in confirmed?.pools ?? [] {
           let kept = result.pools.first { $0.id == pool.id }
-          if kept == nil { inferred.remove(pool.id) }
           serials[pool.id] = kept.map { next in
             serials[pool.id, default: [:]].filter { next.agyWindows[$0.key] != nil }
           }
@@ -50,6 +38,30 @@ extension HarnessUsageStore {
       }
       confirmed = result
       return result
+    }
+
+    private mutating func applyingLimit(
+      _ incoming: HarnessCLIQuota, period: HarnessQuotaPool.PoolDescriptor,
+      inferred: Bool, serial: UInt64
+    ) -> HarnessCLIQuota {
+      guard let patch = incoming.pools.first(where: { $0.id == period.poolId }),
+        let window = patch.agyWindows[period.meter]
+      else { return incoming }
+      var pools = confirmed?.pools ?? []
+      let limit = HarnessQuotaPool(
+        id: patch.id, label: patch.label, fiveHour: nil, weekly: nil, isInferredID: inferred)
+      if let index = pools.matching(limit) {
+        let previous = pools[index]
+        let identity = inferred ? previous : limit
+        pools[index] = previous.identified(by: identity).replacing(period.meter, with: window)
+        let stamps = serials.removeValue(forKey: previous.id) ?? [:]
+        serials[identity.id] = stamps
+        serials[identity.id]?[period.meter] = serial
+      } else {
+        pools.append(limit.replacing(period.meter, with: window))
+        serials[limit.id] = [period.meter: serial]
+      }
+      return incoming.withAgyPools(pools)
     }
 
     func merging(
@@ -60,50 +72,80 @@ extension HarnessUsageStore {
     }
 
     private mutating func merge(
-      _ result: HarnessCLIQuota, since serial: UInt64, preserving exhausted: [HarnessQuotaPool]
+      _ result: HarnessCLIQuota, since serial: UInt64, preserving exhausted: [HarnessQuotaPool],
+      status: Bool = false
     ) -> HarnessCLIQuota {
+      let previous = confirmed?.pools ?? []
       var pools = result.pools
       var updates: [String: [HarnessQuotaPool.Meter: UInt64]] = [:]
-      var unresolved = Set<String>()
       for pool in pools {
-        for (meter, _) in pool.agyWindows {
-          updates[pool.id, default: [:]][meter] = serial
-        }
+        updates[pool.id] = pool.agyWindows.mapValues { _ in serial }
       }
-      for pool in confirmed?.pools ?? [] {
-        let matches = result.pools.filter { $0.agyFamily == pool.id }
-        let resolved = inferred.contains(pool.id) && matches.count == 1 ? matches.first : nil
-        let id = resolved?.id ?? pool.id
+      for (priorIndex, pool) in previous.enumerated() {
+        let match = result.pools.matching(pool).flatMap { index -> Int? in
+          previous.matching(result.pools[index]) == priorIndex ? index : nil
+        }
+        let incoming = match.map { result.pools[$0] }
+        let stamps = serials[pool.id] ?? [:]
+        var merged =
+          incoming
+          ?? HarnessQuotaPool(
+            id: pool.id, label: pool.label, fiveHour: nil, weekly: nil,
+            isInferredID: pool.isInferredID)
+        var periods = updates[merged.id] ?? [:]
+        if merged.isInferredID, !pool.isInferredID || (stamps.values.max() ?? 0) > serial {
+          updates[merged.id] = nil
+          merged = merged.identified(by: pool)
+        }
         for (meter, window) in pool.agyWindows {
-          guard let stamp = serials[pool.id]?[meter], stamp > (updates[id]?[meter] ?? serial),
+          guard let stamp = stamps[meter],
+            stamp > serial || (status && incoming != nil && periods[meter] == nil),
             window.isExhausted
               || !exhausted.contains(where: {
-                $0.id == id && $0.agyWindows[meter]?.isExhausted == true
+                $0.id == incoming?.id && $0.agyWindows[meter]?.isExhausted == true
               })
           else { continue }
-          let period = HarnessQuotaPool.PoolDescriptor(
-            poolId: id, label: resolved?.label ?? pool.label, meter: meter)
-          pools = HarnessQuotaPool.replacing(in: pools, descriptor: period, window: window)
-          updates[id, default: [:]][meter] = stamp
-          if inferred.contains(pool.id), resolved == nil,
-            !result.pools.contains(where: { $0.id == id })
-          {
-            unresolved.insert(id)
-          }
+          merged = merged.replacing(meter, with: window)
+          periods[meter] = stamp
         }
+        guard merged.hasAnyWindow else { continue }
+        if let match { pools[match] = merged } else { pools.append(merged) }
+        updates[merged.id] = periods
       }
       serials = updates
-      inferred = unresolved
       guard pools != result.pools else { return result }
-      return HarnessCLIQuota(
-        kind: .agy, state: .loaded, pools: pools,
-        updatedAt: result.updatedAt ?? confirmed?.updatedAt,
-        isRefreshing: false, overage: result.overage, isPartial: result.state != .loaded)
+      return result.withAgyPools(pools, fallbackDate: confirmed?.updatedAt)
     }
   }
 }
 
+private extension HarnessCLIQuota {
+  func withAgyPools(_ pools: [HarnessQuotaPool], fallbackDate: Date? = nil) -> Self {
+    Self(
+      kind: .agy, state: .loaded, pools: pools, updatedAt: updatedAt ?? fallbackDate,
+      isRefreshing: false, overage: overage, isPartial: isPartial || state != .loaded)
+  }
+}
+
+private extension [HarnessQuotaPool] {
+  func matching(_ pool: HarnessQuotaPool) -> Int? {
+    if let exact = firstIndex(where: { $0.id == pool.id }) { return exact }
+    guard let family = pool.agyFamily else { return nil }
+    let matches = indices.filter { self[$0].agyFamily == family }
+    guard matches.count == 1, let index = matches.first,
+      pool.isInferredID || self[index].isInferredID
+    else { return nil }
+    return index
+  }
+}
+
 extension HarnessQuotaPool {
+  fileprivate func identified(by pool: Self) -> Self {
+    Self(
+      id: pool.id, label: pool.label ?? label, fiveHour: fiveHour, weekly: weekly,
+      isInferredID: pool.isInferredID)
+  }
+
   var agyWindows: [Meter: HarnessQuotaWindow] {
     [.fiveHour: fiveHour, .weekly: weekly].compactMapValues { $0 }
   }

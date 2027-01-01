@@ -151,23 +151,15 @@ extension HarnessRuntime {
           for: kind, hubRegistry: hubRegistry, currentHub: currentHub,
           source: currentSources[kind]?.inDirectory(currentHub?.cwd), probe: results[kind])
       }, currentRootKind: currentHub?.rootSession.kind)
-    let hints = currentSources[.claude].map {
-      hubRegistry.launchModelHints(
-        for: $0, hub: currentHub, resolved: catalog.entry(for: .claude).resolvedOptions)
-    }
-    var policy = fallbackPolicyContext(
+    let hints = catalog.entry(for: .claude).resolvedOptions.quotaHints
+    let policy = fallbackPolicyContext(
       settings: current, adapterStatuses: catalog.adapterStatuses, cwd: currentHub?.cwd,
       modelHints: hints)
     let efforts = currentSources.mapValues { source in
       switch results[source.kind] {
       case .fetched(_, _, let known), .alreadyAvailable(_, let known):
         return effortCatalog.listedEfforts(for: source, fallback: known)
-      case .invalidated:
-        if let prior = responses[source.kind]?.source, source.hasSameTarget(as: prior) {
-          policy.quotasByKind[source.kind] = nil
-        }
-        return effortCatalog.listedEfforts(for: source)
-      case .failed, nil: return effortCatalog.listedEfforts(for: source)
+      case .invalidated, .failed, nil: return effortCatalog.listedEfforts(for: source)
       }
     }
     let report = HarnessListModelsReport(

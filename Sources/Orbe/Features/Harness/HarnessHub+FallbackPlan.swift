@@ -91,7 +91,7 @@ extension HarnessHub {
     {
       policy.quotasByKind[.agy] = quota(adapter, verified, session.fallbackCycle.verifiedAgyModel)
     } else if let verified {
-      policy.quotasByKind[.agy] = verified
+      policy.quotasByKind[.agy] = verified.quota
     }
     return HarnessSessionFallbackPlan(
       policy: policy, chain: launch.config.globalFallbackPriority,

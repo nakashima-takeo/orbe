@@ -92,7 +92,8 @@ extension HarnessUsageStoreTests {
       XCTAssertEqual(first.wasCancelled, supersedes)
 
       let exhausted = pool("gemini", used: 1, resetsAt: baseDate + 600)
-      let verified = HarnessFallbackFixtures.verifiedAgyExhaustion(exhausted)
+      let verified = HarnessFallbackFixtures.verifiedAgyExhaustion(
+        exhausted, querySerial: supersedes ? 2 : 1)
       let laterPool = supersedes ? exhausted : pool("gemini")
       provider.outcomes.set([.agy: .loaded(pools: [laterPool], overage: nil)])
       second.release()
@@ -201,7 +202,8 @@ extension HarnessUsageStoreTests {
       let exhausted = pool("gemini", used: 1, resetsAt: baseDate + 3_600)
       provider.outcomes.set([.agy: .loaded(pools: [exhausted], overage: nil)])
       verification.release()
-      XCTAssertEqual(try value(check), HarnessFallbackFixtures.verifiedAgyExhaustion(exhausted))
+      XCTAssertEqual(
+        try value(check), HarnessFallbackFixtures.verifiedAgyExhaustion(exhausted, querySerial: 2))
       XCTAssertEqual(
         store.launchQuotas(agyCommand: "front acp")[.agy]?.pools, [cancels ? exhausted : available])
       XCTAssertFalse(store.isAnyRefreshing)

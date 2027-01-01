@@ -4,8 +4,9 @@ struct HarnessQuotaNormalizationResult: Equatable, Sendable {
   let pools: [HarnessQuotaPool]
   let overage: HarnessOverageQuota?
 
-  init(acpStatus: HarnessACPQuotaStatus, kind: HarnessAgentKind) {
-    pools = HarnessQuotaPool.from(acpStatus: acpStatus, kind: kind)
+  init(acpStatus: HarnessACPQuotaStatus, kind: HarnessAgentKind, manualRetrySerial: UInt64? = nil) {
+    pools = HarnessQuotaPool.from(
+      acpStatus: acpStatus, kind: kind, manualRetrySerial: manualRetrySerial)
     overage = HarnessOverageQuota.from(acpStatus: acpStatus, kind: kind)
   }
 
@@ -29,7 +30,9 @@ extension HarnessQuotaPool {
     let meter: Meter
   }
 
-  static func from(acpStatus: HarnessACPQuotaStatus, kind: HarnessAgentKind) -> [HarnessQuotaPool] {
+  static func from(
+    acpStatus: HarnessACPQuotaStatus, kind: HarnessAgentKind, manualRetrySerial: UInt64? = nil
+  ) -> [HarnessQuotaPool] {
     acpStatus.pools.compactMap { pool in
       guard pool.state != .unavailable, !nonPlanPoolIds.contains(pool.poolId) else { return nil }
       var windows: [Meter: HarnessQuotaWindow] = [:]
@@ -40,7 +43,8 @@ extension HarnessQuotaPool {
           meter.status ?? (pool.state == .exhausted && used == nil ? .exceeded : nil)
         guard
           let window = HarnessQuotaWindow(
-            usedFraction: used, resetsAt: meter.resetsAt, status: status)
+            usedFraction: used, resetsAt: meter.resetsAt, status: status,
+            manualRetrySerial: manualRetrySerial)
         else { continue }
         windows[target] = windows[target] ?? window
       }
@@ -332,7 +336,9 @@ extension HarnessCLIQuota {
   func agyExceededPoolId(_ detail: HarnessTurnQuotaExceeded, model: String?) -> String? {
     if let id = detail.poolId { return id }
     guard let family = Self.agyFamily(for: model) else { return nil }
-    return pools.first { $0.agyFamily == family }?.id ?? family
+    let matches = pools.filter { $0.agyFamily == family }
+    guard matches.count <= 1 else { return nil }
+    return matches.first?.id ?? family
   }
 
   func runtimeExceededTarget(

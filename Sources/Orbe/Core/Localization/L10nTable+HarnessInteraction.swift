@@ -307,8 +307,13 @@ extension L10n {
     .harnessUsageQuotaHeading: ("CLI 使用量", "CLI Usage"),
     .harnessUsageReservedLabel: ("温存", "Reserved"),
     .harnessUsageReservedInline: ("温存中", "Reserved"),
-    .harnessUsageReserveOnHelp: ("自動選択から外す（温存）", "Exclude from automatic selection (reserve)"),
-    .harnessUsageReserveOffHelp: ("自動選択に戻す", "Return to automatic selection"),
+    .harnessUsageReserveOnHelp: (
+      "全 workspace で温存し、自動選択から外します。",
+      "Reserve across all workspaces and exclude from automatic selection."
+    ),
+    .harnessUsageReserveOffHelp: (
+      "全 workspace で温存を解除し、自動選択に戻します。", "Allow automatic selection again across all workspaces."
+    ),
     .harnessUsageFallbackSettingsHelp: (
       "優先順・切替しきい値（≥%d%%）", "Priority and switch threshold (≥%d%%)"
     ),
