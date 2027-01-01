@@ -110,6 +110,23 @@ import Testing
     #expect(state.path == (interruption == .openingScreen ? [.settings()] : []))
   }
 
+  @Test(
+    "アプリが前面に出る前に押した通知は、その後に「背面」と伝わっても、つながったときに開く", arguments: [false, true])
+  func opensWhenLaunched(isReturning: Bool) async {
+    link.status = .connecting
+    if isReturning {
+      state.resume()
+      await state.suspend()
+    }
+    open(.request("r-1", tab: 1))
+    await Task.yield()
+    await state.suspend()
+    state.resume()
+    link.status = .connected
+    await state.opening?.value
+    #expect(state.path == [.detail(request)])
+  }
+
   @Test("同じ画面をすでに開いていれば、接続を待たずに、そのまま残す") func keepsOpenScreen() {
     link.status = .connecting
     for (subject, event) in [(request, .request("r-1", tab: 1)), (tab, .done(1))]

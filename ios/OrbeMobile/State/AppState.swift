@@ -173,9 +173,9 @@ struct Notice: Equatable {
   }
 
   func suspend() async {
-    opening?.cancel()
     guard isActive else { return }
     isActive = false
+    opening?.cancel()
     for case .detail(.tab(let tab)) in path { macs.markRead(tab) }
     await macs.suspend()
   }

@@ -38,7 +38,8 @@ import SwiftUI
   private func suspend() {
     let application = UIApplication.shared
     let extraTime = application.beginBackgroundTask { suspension?.cancel() }
-    suspension = Task {
+    // 起動の途中でも「背面」が伝わる。処理が遅れて前面に出た後に始まると、使用中の接続を切る。
+    suspension = Task.immediate {
       await state.suspend()
       application.endBackgroundTask(extraTime)
     }
