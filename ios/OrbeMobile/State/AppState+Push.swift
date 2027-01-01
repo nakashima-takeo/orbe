@@ -3,7 +3,7 @@ import UserNotifications
 
 extension AppState {
   func presentationOptions(for target: PushTarget) -> UNNotificationPresentationOptions {
-    if target.isSupersededDone(in: macs.all) { return [] }
+    if target.status(in: macs.all) == .superseded { return [] }
     return isShowingCompletion(of: target) ? [.list, .sound] : [.banner, .list, .sound]
   }
 

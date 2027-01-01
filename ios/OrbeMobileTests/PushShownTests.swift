@@ -159,7 +159,7 @@ import UserNotifications
     #expect(!state.isShowingCompletion(of: done), "次の指示を実行している")
   }
 
-  @Test("前面受信では、接続済みの Mac の同じタブに新しい完了があると確認できた通知だけを非表示にする")
+  @Test("前面受信では、接続済みの Mac の同じタブで新しい状態を確認した完了通知を非表示にする")
   func presentsCompletionInForeground() async throws {
     let banner: UNNotificationPresentationOptions = [.banner, .list, .sound]
     let at = Date(timeIntervalSince1970: 5)
@@ -173,6 +173,12 @@ import UserNotifications
     #expect(state.presentationOptions(for: done) == banner)
     #expect(
       state.presentationOptions(for: PushTarget(mac: tab.mac, event: .done(2, at: at))) == banner)
+    link.replace([.row("idle", at: 6, kind: "harness")])
+    #expect(state.presentationOptions(for: failure) == [])
+    #expect(state.presentationOptions(for: answer) == banner)
+    link.replace([.row(nil, kind: "harness")])
+    #expect(state.presentationOptions(for: failure) == banner)
+    finishOnMac(at: 6)
     link.status = .connecting
     #expect(state.presentationOptions(for: failure) == banner)
     link.status = .connected

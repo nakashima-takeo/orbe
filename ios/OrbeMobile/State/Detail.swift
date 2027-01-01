@@ -19,7 +19,7 @@ struct Detail: Equatable {
     case conversation(Conversation, heading: String? = nil, folder: String? = nil)
     case screen(String)
     case permission(Permission)
-    case message(String)
+    case message(String, heading: String? = nil)
   }
 
   enum Footer: Equatable {
@@ -180,7 +180,9 @@ extension AppState {
       {
         sources.insert(.conversation(ref))
       }
-      let message = stall.message.map(Detail.Content.message)
+      let message = stall.message.map {
+        Detail.Content.message($0, heading: stall.isUnverified ? "会話の開始時の結果" : nil)
+      }
       return .content(
         tab.hasScreen ? screen(of: ref) : message ?? conversation(of: tab, ref),
         tab.acceptsInstruction

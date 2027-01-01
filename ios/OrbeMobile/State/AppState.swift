@@ -308,18 +308,18 @@ extension AppState {
     isNewHarness: Bool = false
   ) -> Outcome {
     let current = macs.all.tab(tab)
-    let activity = current?.activity
-    let canPromote = !isNewHarness && activity?.changedAt != since
-    switch (start, activity?.state) {
+    let changedAt = current?.activity?.changedAt
+    let canPromote = !isNewHarness && changedAt != since
+    switch (start, current?.activity?.state) {
     case (.started, _),
-      (.notStarted, .working) where canPromote,
-      (.notStarted, .done) where canPromote:
+      (.notStarted, .working) where canPromote, (.notStarted, .done) where canPromote:
       return Outcome(notice: "送信しました", next: tab)
     case (.notStarted(let message, let at), _):
       let stall = Stall(
-        since: activity?.changedAt, text: text, message: message, isNewHarness: isNewHarness,
-        failedAt: at)
-      if isNewHarness, let current, !stall.applies(to: current) { return Outcome(next: tab) }
+        since: changedAt, text: text, message: message, isNewHarness: isNewHarness, failedAt: at)
+      if isNewHarness, let current, !stall.applies(to: current) {
+        return Outcome(warning: macs.all[tab.mac]?.checkOnMacText, next: tab)
+      }
       return Outcome(
         progress: .notStarted(stall), warning: macs.all[tab.mac].map(stall.status), next: tab)
     }

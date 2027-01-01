@@ -19,9 +19,12 @@ extension SendingTests {
 }
 
 extension SendingTests.Harness {
-  private var reason: String { "フォルダーが信頼されていません。" }
+  private var reason: String {
+    "信頼していないリポジトリです: ~/dev/orbe。設定の「リポジトリの信頼」で信頼できます。"
+  }
+
   private var confirmation: Detail.Body {
-    .content(.message(reason), .status("まだ動き出していません。MacBook Pro で確認してください。"))
+    .content(.message(reason, heading: nil), .status("まだ動き出していません。MacBook Pro で確認してください。"))
   }
 
   private func startHarness(
@@ -116,14 +119,17 @@ extension SendingTests.Harness {
   }
 
   @Test(
-    "状態が消えた後に届いた開始結果には理由と Mac での確認案内だけを表示し、再試行や開き直しで消す",
+    "状態が消えた後に届いた理由は会話の開始時の結果として示し、再試行や開き直しで消す",
     arguments: [true, false],
     [nil, .row("working", at: 6, kind: "harness"), .connectFailure(at: 6)] as [RemoteState.Tab?])
   func unverifiedHarnessStart(hasTime: Bool, retry: RemoteState.Tab?) async {
     let at = RemoteState.Tab.connectFailure().stateChangedAt
     let cleared = RemoteState.Tab.row(nil, kind: "harness")
     let tab = await startHarness(with: cleared, failedAt: hasTime ? at : nil)
-    #expect(state.show()?.body == .content(.message(reason), .status("MacBook Pro で確認してください。")))
+    #expect(
+      state.show()?.body
+        == .content(
+          .message(reason, heading: "会話の開始時の結果"), .status("MacBook Pro で確認してください。")))
     if let retry {
       link.replace([retry])
       let footer: Detail.Footer =
@@ -135,6 +141,39 @@ extension SendingTests.Harness {
       state.open(.detail(.tab(tab)))
     }
     #expect(state.show()?.body == .content(.loading, .status("現在、指示を受け付けていません")))
+  }
+
+  @Test(
+    "Mac での再試行後に初回の開始結果が届くと、開始画面では現在の会話を開き、画面を離れていれば対象を示して確認を促す",
+    arguments: [RemoteState.Tab.row("working", at: 6, kind: "harness"), .connectFailure(at: 6)],
+    [false, true])
+  func startResultAfterRetry(retry: RemoteState.Tab, leaves: Bool) async {
+    let failure = RemoteState.Tab.connectFailure()
+    let workspace = WorkspaceRef(mac: link.mac.id, id: failure.workspaceId)
+    let tab = TabRef(mac: link.mac.id, id: failure.tabId)
+    link.isSilent = true
+    link.started = .init(
+      outcome: .notStarted, tabId: tab.id, message: reason, stateChangedAt: failure.stateChangedAt)
+    state.resume()
+    state.openNewConversation(in: workspace)
+    state[opening: workspace].text = "修正してください"
+    let start = Task { await state.start(in: workspace, agent: "harness") }
+    await wait { link.unanswered == 1 }
+    if leaves { state.path = [] }
+    link.replace([retry])
+    link.isSilent = false
+    await start.value
+    #expect(state.stall(of: tab) == nil)
+    if leaves {
+      #expect(state.path.isEmpty)
+      #expect(state.notice == Notice(text: "「orbe-core」: MacBook Pro で確認してください。", kind: .warning))
+    } else {
+      #expect(state.path == [.detail(.tab(tab))])
+      #expect(state.notice == nil)
+      let footer: Detail.Footer =
+        retry.agentState == "working" ? .working : .status("現在、指示を受け付けていません")
+      #expect(state.show()?.body == .content(.loading, footer))
+    }
   }
 
   @Test("開始結果の再取得時に再送後の回答があれば、回答を表示した場合だけ既読にする", arguments: [false, true])

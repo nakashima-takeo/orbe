@@ -8,9 +8,17 @@ struct DetailContentView: View {
     switch content {
     case .loading:
       ScreenBody(top: 12, side: 22, bottom: 20) { ProgressLine(text: "読み込み中") }
-    case .message(let text):
+    case .message(let text, let heading):
       ScreenBody(top: 12, side: 22, bottom: 20) {
-        Text(text).textStyle(15, line: 23).foregroundStyle(Palette.textSecondary)
+        VStack(alignment: .leading, spacing: 10) {
+          if let heading {
+            Text(heading)
+              .textStyle(14, line: 21, weight: .medium)
+              .foregroundStyle(Palette.textMuted)
+              .accessibilityAddTraits(.isHeader)
+          }
+          Text(text).textStyle(15, line: 23).foregroundStyle(Palette.textSecondary)
+        }
       }
     case .conversation(let conversation, let heading, let folder):
       ScreenBody(top: 12, side: 18, bottom: 20) {

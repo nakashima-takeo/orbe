@@ -9,6 +9,7 @@ final class PushReceiver: NSObject, UIApplicationDelegate {
 
   private var macs: RemoteMacs?
   private var state: AppState?
+  private var reconciliation = PushReconciliation()
 
   func start(_ macs: RemoteMacs, opening state: AppState) {
     self.macs = macs
@@ -33,11 +34,16 @@ final class PushReceiver: NSObject, UIApplicationDelegate {
   }
 
   private func removeEnded(from macs: RemoteMacs) async {
-    let delivered = await Self.delivered()
-    let all = macs.all
-    let ended = delivered.filter { $0.value.isOver(in: all) }
-    UNUserNotificationCenter.current()
-      .removeDeliveredNotifications(withIdentifiers: Array(ended.keys))
+    while true {
+      reconciliation.begin()
+      let delivered = await Self.delivered()
+      let result = reconciliation.finish(delivered, in: macs.all)
+      if !result.remove.isEmpty {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(
+          withIdentifiers: result.remove)
+      }
+      if !result.recheck { return }
+    }
   }
 
   private nonisolated static func delivered() async -> [String: PushTarget] {
@@ -66,26 +72,52 @@ final class PushReceiver: NSObject, UIApplicationDelegate {
 
 extension PushReceiver: UNUserNotificationCenterDelegate {
   nonisolated func userNotificationCenter(
-    _ center: UNUserNotificationCenter, willPresent notification: UNNotification
-  ) async -> UNNotificationPresentationOptions {
-    if let push = PushSubject(notification.request.content) {
-      let target = PushTarget(push, with: .keychain)
-      if let options = await state?.presentationOptions(for: target) { return options }
-    }
-    return [.banner, .list, .sound]
-  }
-
-  // async 版のメソッドで受け取ると、iOS の完了ハンドラーがメインスレッド外で呼ばれ、アプリが終了する。
-  nonisolated func userNotificationCenter(
-    _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
-    withCompletionHandler finish: @escaping () -> Void
+    _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+    withCompletionHandler finish: @escaping @Sendable (UNNotificationPresentationOptions) -> Void
   ) {
-    if let push = PushSubject(response.notification.request.content) {
-      Task {
-        let target = PushTarget(push, with: .keychain)
-        await state?.open(target)
+    let identifier = notification.request.identifier
+    let push = PushSubject(notification.request.content)
+    Task {
+      let target = push.map { PushTarget($0, with: .keychain) }
+      await MainActor.run {
+        let options =
+          target.flatMap { state?.presentationOptions(for: $0) } ?? [.banner, .list, .sound]
+        if !options.isEmpty { reconciliation.willPresent(identifier) }
+        finish(options)
       }
     }
-    finish()
+  }
+
+  nonisolated func userNotificationCenter(
+    _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+    withCompletionHandler finish: @escaping @Sendable () -> Void
+  ) {
+    guard let push = PushSubject(response.notification.request.content) else { return finish() }
+    Task {
+      let target = PushTarget(push, with: .keychain, forOpening: true)
+      await MainActor.run {
+        state?.open(target)
+        finish()
+      }
+    }
+  }
+}
+
+struct PushReconciliation {
+  private var presented: Set<String>?
+
+  mutating func begin() { presented = [] }
+
+  mutating func willPresent(_ identifier: String) { presented?.insert(identifier) }
+
+  mutating func finish(_ delivered: [String: PushTarget], in macs: [Mac]) -> (
+    remove: [String], recheck: Bool
+  ) {
+    let presented = self.presented ?? []
+    self.presented = nil
+    let ended = delivered.compactMap { id, target in
+      !presented.contains(id) && target.isOver(in: macs) ? id : nil
+    }
+    return (ended, !presented.isEmpty)
   }
 }
