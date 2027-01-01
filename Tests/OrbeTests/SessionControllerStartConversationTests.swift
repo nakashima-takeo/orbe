@@ -74,9 +74,10 @@ final class SessionControllerStartConversationTests: OrbeTestCase {
   }
 
   private func finish(
-    _ started: RemoteRequestLog.Started<StartConversationReply>
+    _ started: RemoteRequestLog.Started<StartConversationReply>,
+    confirmStart: @escaping @MainActor () -> Void = {}
   ) throws -> StartConversationReply {
-    try Support.awaitMain { await started.finish(.observing()) }
+    try Support.awaitMain { await started.finish(.observing(confirmStart: confirmStart)) }
   }
 
   private func options(in workspace: UUID? = nil) throws -> [StartOptions.Agent] {
@@ -211,10 +212,16 @@ final class SessionControllerStartConversationTests: OrbeTestCase {
     try start(agents: ["agy", "claude"])
     let waiting = try session.controlStartConversation(request("agy"))
     let waitingId = try XCTUnwrap(waiting.ifInterrupted.tabId)
-    setReportedState(
-      try XCTUnwrap(session.current.tabs.first { $0.id == waitingId }), "waiting", command: "agy")
+    let waitingTab = try XCTUnwrap(session.current.tabs.first { $0.id == waitingId })
+    setReportedState(waitingTab, "waiting", command: "agy")
+    var hasStarted = false
     XCTAssertEqual(
-      try finish(waiting), StartConversationReply(outcome: .notStarted, tabId: waitingId))
+      try finish(waiting) { hasStarted = true },
+      StartConversationReply(outcome: .notStarted, tabId: waitingId))
+    nextTurn()
+    XCTAssertFalse(hasStarted)
+    setReportedState(waitingTab, "working", command: "agy")
+    pumpMain(until: { hasStarted }, "応答の後に始まったことが伝わらない")
 
     let ended = try session.controlStartConversation(request("claude"))
     let endedId = try XCTUnwrap(ended.ifInterrupted.tabId)
