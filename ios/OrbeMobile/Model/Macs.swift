@@ -11,12 +11,16 @@ import Foundation
   func screen(of tab: TabRef) -> Loading<String>
   func content(of request: RequestRef) -> Loading<RequestContent>
   func startOptions(in workspace: WorkspaceRef) -> Loading<[StartOption]>
+  func worktreeSources(in workspace: WorkspaceRef) -> Loading<WorktreeSources>
+  func latestWorktreeSources(in workspace: WorkspaceRef) -> Loading<WorktreeSources>
   func keepReading(_ source: Source) async
+  @discardableResult func read(_ source: Source) async -> Bool
 
   func answer(_ request: RequestRef, with answer: Answer) async throws(Failure) -> Receipt
   func instruct(_ tab: TabRef, _ text: String, attempt: UUID) async throws(Failure) -> Start
   func start(
-    in workspace: WorkspaceRef, agent: StartOption.ID, prompt: String, attempt: UUID
+    in workspace: WorkspaceRef, from source: WorktreeSource.ID?, agent: StartOption.ID,
+    prompt: String, attempt: UUID
   ) async throws(Failure) -> (TabRef, Start)
   func markRead(_ tab: TabRef)
 
@@ -37,6 +41,8 @@ enum Source: Hashable, Sendable {
   case screen(TabRef)
   case request(RequestRef)
   case startOptions(WorkspaceRef)
+  case worktreeSources(WorkspaceRef)
+  case latestWorktreeSources(WorkspaceRef)
 }
 
 enum Receipt: Equatable, Sendable {

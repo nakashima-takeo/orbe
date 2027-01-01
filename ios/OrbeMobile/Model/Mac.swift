@@ -65,6 +65,7 @@ struct Mac: Identifiable, Equatable, Sendable {
   var link: Link
   var contents: Contents?
   var clockOffset: TimeInterval = 0
+  var offersWorktrees = false
 }
 
 extension Mac.Request {

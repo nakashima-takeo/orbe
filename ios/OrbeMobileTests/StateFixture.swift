@@ -101,7 +101,14 @@ struct NotRequest: Error {
   func startOptions(in workspace: WorkspaceRef) -> Loading<[StartOption]> {
     sample.startOptions(in: workspace)
   }
+  func worktreeSources(in workspace: WorkspaceRef) -> Loading<WorktreeSources> {
+    sample.worktreeSources(in: workspace)
+  }
+  func latestWorktreeSources(in workspace: WorkspaceRef) -> Loading<WorktreeSources> {
+    sample.latestWorktreeSources(in: workspace)
+  }
   func keepReading(_ source: Source) async {}
+  func read(_ source: Source) async -> Bool { true }
   func markRead(_ tab: TabRef) { sample.markRead(tab) }
 
   func answer(_ request: RequestRef, with answer: Answer) async throws(Failure) -> Receipt {
@@ -122,12 +129,13 @@ struct NotRequest: Error {
   }
 
   func start(
-    in workspace: WorkspaceRef, agent: StartOption.ID, prompt: String, attempt: UUID
+    in workspace: WorkspaceRef, from source: WorktreeSource.ID?, agent: StartOption.ID,
+    prompt: String, attempt: UUID
   ) async throws(Failure) -> (TabRef, Start) {
     attempts.append(attempt)
     try await hold()
     let (tab, _) = try await sample.start(
-      in: workspace, agent: agent, prompt: prompt, attempt: attempt)
+      in: workspace, from: source, agent: agent, prompt: prompt, attempt: attempt)
     if start != .started { sample.openWithoutReport(tab) }
     return (tab, start)
   }

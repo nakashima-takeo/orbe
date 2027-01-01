@@ -132,6 +132,13 @@ extension Detail {
 }
 
 extension AppState {
+  func header(of workspace: WorkspaceRef, title: String) -> Detail.Header? {
+    guard let mac = macs.all[workspace.mac] else { return nil }
+    return Detail.Header(
+      workspace: macs.all.workspace(workspace)?.name ?? "", title: title, agent: nil,
+      mac: macs.all.label(for: mac), state: nil)
+  }
+
   func shownDetail(of subject: Subject) -> Detail? {
     let current = Detail(subject, in: self)
     guard let shown, shown.subject == subject else { return current }

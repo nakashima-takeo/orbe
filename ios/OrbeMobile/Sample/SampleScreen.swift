@@ -4,4 +4,5 @@ enum SampleScreen: String, CaseIterable {
   case diff, heading, arguments, omitted, tail
   case connecting, none, multi, scope, sending, cut, unreadable
   case answered, blocked, dormant, older, background, notice
+  case sources, partial, picked, folder
 }

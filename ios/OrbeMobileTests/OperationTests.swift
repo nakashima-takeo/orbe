@@ -167,7 +167,7 @@ import Testing
     }
     await check(.newConversation(workspace), .start(workspace)) {
       state[opening: workspace].text = "直して"
-      await state.start(in: workspace, agent: "claude")
+      await state.start(in: workspace, at: .folder, agent: "claude")
     }
   }
 
@@ -177,8 +177,8 @@ import Testing
     let workspace = WorkspaceRef(mac: SampleData.macMini, id: SampleData.core.id)
     state.openNewConversation(in: workspace)
     state[opening: workspace].text = "直して"
-    await state.start(in: workspace, agent: "harness")
-    #expect(state[opening: workspace] == InstructionDraft())
+    await state.start(in: workspace, at: .folder, agent: "harness")
+    #expect(state[opening: workspace] == Opening())
     #expect(state.selectedMac?.id == SampleData.macMini)
     let row = try #require(state.sections.first { $0.id == workspace }?.tabs.last)
     #expect(state.path == [.detail(.tab(row.id))])

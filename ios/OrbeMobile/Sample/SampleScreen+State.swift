@@ -5,7 +5,8 @@ extension SampleScreen {
     let macs = SampleMacs(
       data, isReadable: self != .unreadable,
       failingOnce: self == .fail ? [.answer: .noResponse] : [:],
-      stalling: self == .sending ? .answer : nil)
+      stalling: self == .sending ? .answer : nil,
+      sources: self == .partial ? SampleData.partialSources : SampleData.worktreeSources)
     let state = AppState(macs: macs)
     state.show(root)
     state.path = path
@@ -24,21 +25,27 @@ extension SampleScreen {
         macs.endOnMac(SampleData.emitRequest)
       }
     case .notice: Task { await state.unregister(SampleData.macMini) }
+    case .picked: state[opening: Self.core].choose(.source(SampleData.lostInstruction))
+    case .folder:
+      state[opening: Self.core].choose(.folder)
+      state[opening: Self.core].text = "夜間テストが失敗した原因を調べてください。"
     default: break
     }
     return state
   }
 
+  private static let core = WorkspaceRef(mac: SampleData.macBookPro, id: SampleData.core.id)
+
   private var root: RootTab {
     switch self {
-    case .spaces, .rate, .server, .new, .add, .confirm, .refused, .settings, .dormant, .notice:
+    case .spaces, .rate, .server, .new, .add, .confirm, .refused, .settings, .dormant, .notice,
+      .sources, .partial, .picked, .folder:
       .workspaces
     default: .agents
     }
   }
 
   private var path: [Route] {
-    let core = WorkspaceRef(mac: SampleData.macBookPro, id: SampleData.core.id)
     let registration = SampleData.registration
     return switch self {
     case .list, .offline, .spaces, .connecting, .none: []
@@ -50,7 +57,8 @@ extension SampleScreen {
     case .mac, .tail: [.detail(.tab(SampleData.cellTab))]
     case .rate: [.detail(.tab(SampleData.rateTab))]
     case .server: [.detail(.tab(SampleData.serverTab))]
-    case .new, .notice: [.newConversation(core)]
+    case .new, .notice, .picked, .folder: [.newConversation(Self.core)]
+    case .sources, .partial: [.newConversation(Self.core), .worktreeSources(Self.core)]
     case .add: [.settings(), .addMac]
     case .confirm: [.settings(), .addMac, .confirmMac(registration)]
     case .refused: [.settings(), .addMac, .confirmMac(registration, failure: .unreachable)]

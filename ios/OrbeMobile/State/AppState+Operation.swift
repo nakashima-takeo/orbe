@@ -1,3 +1,29 @@
+import Foundation
+
+extension AppState {
+  enum Operation: Hashable {
+    case answer(RequestRef)
+    case instruct(TabRef)
+    case start(WorkspaceRef)
+    case unregister(Mac.ID)
+  }
+
+  enum Progress: Equatable {
+    case sending(Choice.ID? = nil)
+    case failed(Failure, since: Date? = nil)
+    case accepted
+    case notStarted(Stall)
+
+    var isSending: Bool { if case .sending = self { true } else { false } }
+  }
+
+  struct Stall: Equatable {
+    let since: Date?
+    let text: String?
+    let message: String?
+  }
+}
+
 extension AppState.Operation {
   var macID: Mac.ID {
     switch self {

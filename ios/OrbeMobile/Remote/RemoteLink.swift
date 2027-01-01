@@ -7,6 +7,7 @@ import OrbeRemoteWire
   var status: MacLink.Status { get }
   var state: RemoteState? { get }
   var clockOffset: TimeInterval { get }
+  var canStartFromSources: Bool { get }
   var pushDestination: PushDestination? { get set }
 
   func resume()
@@ -22,6 +23,8 @@ import OrbeRemoteWire
     -> SendInstructionReply
   func markRead(_ request: MarkReadRequest) async throws(RequestFailure) -> MarkReadReply
   func startOptions(in workspaceId: UUID) async throws(RequestFailure) -> StartOptions
+  func startSources(in workspaceId: UUID, refresh: Bool) async throws(RequestFailure)
+    -> StartSources
   func start(_ request: StartConversationRequest) async throws(RequestFailure)
     -> StartConversationReply
 }

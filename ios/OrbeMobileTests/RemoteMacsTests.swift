@@ -174,8 +174,8 @@ import Testing
     let start = Task {
       await failure { () throws(Failure) in
         try await macs.start(
-          in: WorkspaceRef(mac: mac.id, id: UUID()), agent: "claude", prompt: "直して",
-          attempt: UUID())
+          in: WorkspaceRef(mac: mac.id, id: UUID()), from: nil, agent: "claude",
+          prompt: "直して", attempt: UUID())
       }
     }
     let answer = Task {
@@ -234,7 +234,7 @@ import Testing
     func start(_ outcome: StartConversationReply.Outcome) async throws(Failure) -> Start {
       link.started = StartConversationReply(outcome: outcome, tabId: 1, message: "理由")
       let (opened, start) = try await macs.start(
-        in: WorkspaceRef(mac: mac.id, id: UUID()), agent: "claude", prompt: "直して",
+        in: WorkspaceRef(mac: mac.id, id: UUID()), from: nil, agent: "claude", prompt: "直して",
         attempt: UUID())
       #expect(opened == tab)
       return start

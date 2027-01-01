@@ -26,11 +26,13 @@ struct SampleData {
     addMini(to: &mini, including: extra)
     addAnswerable(to: &pro, &mini, including: extra)
     macs = [
-      Mac(id: Self.macBookPro, name: "MacBook Pro", link: .connected, contents: pro),
+      Mac(
+        id: Self.macBookPro, name: "MacBook Pro", link: .connected, contents: pro,
+        offersWorktrees: true),
       Mac(
         id: Self.macMini, name: "Mac mini",
         link: isMacMiniOffline ? .unreachable(.noAnswer, lastConnected: today(14, 38)) : .connected,
-        contents: mini),
+        contents: mini, offersWorktrees: true),
     ]
   }
 }

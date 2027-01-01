@@ -65,6 +65,10 @@ extension [Mac] {
 
   func tab(_ ref: TabRef) -> Mac.Tab? { self[ref.mac]?.contents?.tab(ref.id) }
 
+  func workspace(_ ref: WorkspaceRef) -> Mac.Workspace? {
+    self[ref.mac]?.contents?.workspaces.first { $0.id == ref.id }
+  }
+
   func tab(waitingOn request: RequestRef) -> TabRef? {
     let owner = self[request.mac]?.contents?.requests.first { $0.id == request.id }?.owner
     guard case .tab(let id) = owner else { return nil }

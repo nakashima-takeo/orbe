@@ -10,6 +10,7 @@ import OrbeRemoteWire
   var status = MacLink.Status.connected
   var state: RemoteState?
   var clockOffset: TimeInterval = 0
+  var canStartFromSources = false
   var pushDestination: PushDestination?
   var isActive = false
   var isClosed = false
@@ -20,6 +21,7 @@ import OrbeRemoteWire
   @ObservationIgnored var contents: [String: RemoteRequestContent] = [:]
   @ObservationIgnored var outcome = RemoteAnswerOutcome.accepted
   @ObservationIgnored var replies: [Result<SendInstructionReply, RequestFailure>] = []
+  @ObservationIgnored var sources: [Bool: StartSources] = [:]
   @ObservationIgnored var started = StartConversationReply(outcome: .started, tabId: 1)
   @ObservationIgnored var didInstruct: (() -> Void)?
   @ObservationIgnored var registrationFailure: RegistrationFailure?
@@ -27,6 +29,7 @@ import OrbeRemoteWire
   private(set) var reads = 0
   private(set) var answers: [RemoteRequestAnswer] = []
   private(set) var instructions: [SendInstructionRequest] = []
+  private(set) var starts: [StartConversationRequest] = []
   private(set) var marks: [MarkReadRequest] = []
   private(set) var registeredKeys: [Data] = []
 
@@ -102,9 +105,17 @@ import OrbeRemoteWire
     ])
   }
 
+  func startSources(in workspaceId: UUID, refresh: Bool) async throws(RequestFailure)
+    -> StartSources
+  {
+    guard let sources = sources[refresh] else { throw .unavailable(message: "") }
+    return sources
+  }
+
   func start(_ request: StartConversationRequest) async throws(RequestFailure)
     -> StartConversationReply
   {
+    starts.append(request)
     try await respond()
     return started
   }

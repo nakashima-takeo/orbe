@@ -31,6 +31,8 @@ struct Readings {
   var screens: [TabRef: Reading<String>] = [:]
   var contents: [RequestRef: Reading<RequestContent>] = [:]
   var options: [WorkspaceRef: Reading<[StartOption]>] = [:]
+  var sources: [WorkspaceRef: Reading<WorktreeSources>] = [:]
+  var latestSources: [WorkspaceRef: Reading<WorktreeSources>] = [:]
 
   func hasRead(_ ref: TabRef, as tab: Mac.Tab, at done: RemoteTimestamp) -> Bool {
     if let screen = screens[ref], screen.value != .failed, screen.row.isDone(at: done) {
@@ -53,6 +55,8 @@ struct Readings {
     screens = screens.filter { $0.key.mac != mac }
     contents = contents.filter { $0.key.mac != mac }
     options = options.filter { $0.key.mac != mac }
+    sources = sources.filter { $0.key.mac != mac }
+    latestSources = latestSources.filter { $0.key.mac != mac }
   }
 
   mutating func forget(_ source: Source, unless row: ReadRow) {
@@ -62,6 +66,10 @@ struct Readings {
     case .request(let request): if contents[request]?.row != row { contents[request] = nil }
     case .startOptions(let workspace):
       if options[workspace]?.row != row { options[workspace] = nil }
+    case .worktreeSources(let workspace):
+      if sources[workspace]?.row != row { sources[workspace] = nil }
+    case .latestWorktreeSources(let workspace):
+      if latestSources[workspace]?.row != row { latestSources[workspace] = nil }
     }
   }
 }
@@ -81,7 +89,20 @@ extension RemoteMacs {
     readings.options[workspace]?.value ?? .loading
   }
 
+  func worktreeSources(in workspace: WorkspaceRef) -> Loading<WorktreeSources> {
+    readings.sources[workspace]?.value ?? .loading
+  }
+
+  func latestWorktreeSources(in workspace: WorkspaceRef) -> Loading<WorktreeSources> {
+    readings.latestSources[workspace]?.value ?? .loading
+  }
+
   func keepReading(_ source: Source) async {
+    defer {
+      if case .latestWorktreeSources(let workspace) = source {
+        readings.latestSources[workspace] = nil
+      }
+    }
     if let row = row(for: source) { readings.forget(source, unless: row) }
     var last: ReadRow?
     for await row in Observations({ [weak self] in self?.connectedRow(for: source) }) {
@@ -111,6 +132,14 @@ extension RemoteMacs {
     case .startOptions(let workspace):
       await read(\.options, workspace, row) { () throws(RequestFailure) in
         try await link.startOptions(in: workspace.id).agents.map(StartOption.init)
+      }
+    case .worktreeSources(let workspace):
+      await read(\.sources, workspace, row) { () throws(RequestFailure) in
+        WorktreeSources(try await link.startSources(in: workspace.id, refresh: false))
+      }
+    case .latestWorktreeSources(let workspace):
+      await read(\.latestSources, workspace, row) { () throws(RequestFailure) in
+        WorktreeSources(try await link.startSources(in: workspace.id, refresh: true))
       }
     }
   }
@@ -144,6 +173,8 @@ extension RemoteMacs {
       state?.requests.first { $0.requestId == request.id }.map(ReadRow.request)
     case .startOptions(let workspace):
       state?.workspaces.first { $0.id == workspace.id }.map { .workspace($0.id) }
+    case .worktreeSources(let workspace), .latestWorktreeSources(let workspace):
+      link(source.mac)?.canStartFromSources == true ? row(for: .startOptions(workspace)) : nil
     }
   }
 }
@@ -153,7 +184,9 @@ extension Source {
     switch self {
     case .conversation(let tab), .screen(let tab): tab.mac
     case .request(let request): request.mac
-    case .startOptions(let workspace): workspace.mac
+    case .startOptions(let workspace), .worktreeSources(let workspace),
+      .latestWorktreeSources(let workspace):
+      workspace.mac
     }
   }
 }

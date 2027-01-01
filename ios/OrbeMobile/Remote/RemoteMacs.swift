@@ -98,10 +98,11 @@ import OrbeRemoteWire
   }
 
   func start(
-    in workspace: WorkspaceRef, agent: StartOption.ID, prompt: String, attempt: UUID
+    in workspace: WorkspaceRef, from source: WorktreeSource.ID?, agent: StartOption.ID,
+    prompt: String, attempt: UUID
   ) async throws(Failure) -> (TabRef, Start) {
     let request = StartConversationRequest(
-      workspaceId: workspace.id, agent: agent, prompt: prompt, requestId: attempt)
+      workspaceId: workspace.id, agent: agent, prompt: prompt, requestId: attempt, source: source)
     let reply = try await deliver(attempt, to: workspace.mac) { link throws(RequestFailure) in
       try await link.start(request)
     }

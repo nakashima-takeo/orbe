@@ -13,12 +13,14 @@ import Observation
   private var requestContents: [RequestRef: RequestContent]
   private var failuresOnce: [Operation: Failure]
   private var registrationFailureOnce: Registration.Failure?
+  private let sources: WorktreeSources
   private let stalled: Operation?
   private let clock: () -> Date
 
   init(
     _ data: SampleData, isReadable: Bool = true, failingOnce failures: [Operation: Failure] = [:],
     registrationFailure: Registration.Failure? = nil, stalling stalled: Operation? = nil,
+    sources: WorktreeSources = SampleData.worktreeSources,
     now: @escaping () -> Date = { Date() }
   ) {
     all = data.macs
@@ -29,6 +31,7 @@ import Observation
     failuresOnce = failures
     registrationFailureOnce = registrationFailure
     self.stalled = stalled
+    self.sources = sources
     clock = now
   }
 
@@ -54,7 +57,14 @@ import Observation
     ])
   }
 
+  func worktreeSources(in workspace: WorkspaceRef) -> Loading<WorktreeSources> { .loaded(sources) }
+
+  func latestWorktreeSources(in workspace: WorkspaceRef) -> Loading<WorktreeSources> {
+    .loaded(sources)
+  }
+
   func keepReading(_ source: Source) async {}
+  func read(_ source: Source) async -> Bool { true }
 
   func answer(_ request: RequestRef, with answer: Answer) async throws(Failure) -> Receipt {
     try await reach(for: .answer)
@@ -70,7 +80,8 @@ import Observation
   }
 
   func start(
-    in workspace: WorkspaceRef, agent: StartOption.ID, prompt: String, attempt: UUID
+    in workspace: WorkspaceRef, from source: WorktreeSource.ID?, agent: StartOption.ID,
+    prompt: String, attempt: UUID
   ) async throws(Failure) -> (TabRef, Start) {
     try await reach(for: .start)
     let last = all[workspace.mac]?.contents?.tabs.map(\.id).max() ?? 0

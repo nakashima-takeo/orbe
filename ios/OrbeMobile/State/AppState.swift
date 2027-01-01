@@ -11,28 +11,6 @@ struct Notice: Equatable {
 }
 
 @MainActor @Observable final class AppState {
-  enum Operation: Hashable {
-    case answer(RequestRef)
-    case instruct(TabRef)
-    case start(WorkspaceRef)
-    case unregister(Mac.ID)
-  }
-
-  enum Progress: Equatable {
-    case sending(Choice.ID? = nil)
-    case failed(Failure, since: Date? = nil)
-    case accepted
-    case notStarted(Stall)
-
-    var isSending: Bool { if case .sending = self { true } else { false } }
-  }
-
-  struct Stall: Equatable {
-    let since: Date?
-    let text: String?
-    let message: String?
-  }
-
   let macs: any Macs
   private(set) var root = RootTab.agents
   private(set) var notice: Notice?
@@ -46,7 +24,7 @@ struct Notice: Equatable {
   private var questionDrafts: [RequestRef: QuestionDraft] = [:]
   private var revisions: [RequestRef: String] = [:]
   private var instructions: [TabRef: InstructionDraft] = [:]
-  private var openings: [WorkspaceRef: InstructionDraft] = [:]
+  private var openings: [WorkspaceRef: Opening] = [:]
   private var selectedMacID: Mac.ID?
   private var noticeTimer: Task<Void, Never>?
   private var isActive = false
@@ -69,8 +47,8 @@ struct Notice: Equatable {
     set { instructions[tab] = newValue }
   }
 
-  subscript(opening workspace: WorkspaceRef) -> InstructionDraft {
-    get { openings[workspace] ?? InstructionDraft() }
+  subscript(opening workspace: WorkspaceRef) -> Opening {
+    get { openings[workspace] ?? Opening() }
     set { openings[workspace] = newValue }
   }
 
@@ -246,15 +224,16 @@ extension AppState {
     }
   }
 
-  func start(in workspace: WorkspaceRef, agent: StartOption.ID) async {
+  func start(in workspace: WorkspaceRef, at place: StartPlace, agent: StartOption.ID) async {
     let name = macs.all[workspace.mac]?.contents?.workspaceName(workspace.id) ?? ""
     await perform(.start(workspace), named: name) { () throws(Failure) in
+      self[opening: workspace].place = place
       self[opening: workspace].agent = agent
       let attempt = self[opening: workspace].attempt()
       do throws(Failure) {
         let (tab, start) = try await macs.start(
-          in: workspace, agent: agent, prompt: self[opening: workspace].instruction,
-          attempt: attempt)
+          in: workspace, from: place.source, agent: agent,
+          prompt: self[opening: workspace].instruction, attempt: attempt)
         openings[workspace] = nil
         var outcome = outcome(of: start, in: tab, since: nil, text: nil)
         progress[.instruct(tab)] = outcome.progress

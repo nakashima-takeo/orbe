@@ -19,8 +19,8 @@ import Testing
     Task { await state.instruct(SampleData.docsTab, text) }
   }
 
-  func start(_ agent: String = "claude") -> Task<Void, Never> {
-    Task { await state.start(in: workspace, agent: agent) }
+  func start(_ agent: String = "claude", at place: StartPlace = .folder) -> Task<Void, Never> {
+    Task { await state.start(in: workspace, at: place, agent: agent) }
   }
 
   @Test("送信中は、同じ対象への 2 回目を送らず、終わると送れる") func sendsOnce() async {
@@ -54,7 +54,7 @@ import Testing
   @Test("画面を離れた後に失敗すると、対象と理由を知らせに出し、書いた文を残す") func failureAfterLeaving() async {
     state.open(.newConversation(workspace))
     state[opening: workspace].text = "直して"
-    let operation = Task { await state.start(in: workspace, agent: "codex") }
+    let operation = Task { await state.start(in: workspace, at: .folder, agent: "codex") }
     await macs.waitUntilHeld()
     state.path = []
     await macs.finish(operation, with: .refused(reason: "フォルダーがありません。"))
@@ -76,7 +76,9 @@ import Testing
     #expect(Set(macs.attempts).count == (result.isSame ? 1 : 2))
   }
 
-  @Test("文かエージェントを変えるか、タブの状態が変わった後に送ると、新しい ID になる") func changedInstructionIsNewAttempt() async {
+  @Test("文・エージェント・始める場所のどれかを変えるか、タブの状態が変わった後に送ると、新しい ID になる") func changedInstructionIsNewAttempt()
+    async
+  {
     await macs.finish(instruct(), with: .noResponse)
     await macs.finish(instruct("英語版を"), with: .noResponse)
     #expect(Set(macs.attempts).count == 2)
@@ -86,6 +88,8 @@ import Testing
     await macs.finish(start("claude"), with: .noResponse)
     await macs.finish(start("codex"), with: .noResponse)
     #expect(Set(macs.attempts).count == 5)
+    await macs.finish(start("codex", at: .newBranch("new")), with: .noResponse)
+    #expect(Set(macs.attempts).count == 6)
   }
 
   @Test("指示の送信中にタブが受け付けない状態になっても、結果が出るまで入力欄のままにし、失敗したら知らせに出す")
@@ -219,7 +223,7 @@ import Testing
     await macs.finish(refused, with: .refused(reason: "claude が見つかりません。"))
     #expect(state.notice == Notice(text: "「起動時間の短縮」: claude が見つかりません。", kind: .warning))
     macs.start = .notStarted(message: nil)
-    await macs.finish(Task { await state.start(in: workspace, agent: "claude") })
+    await macs.finish(Task { await state.start(in: workspace, at: .folder, agent: "claude") })
     guard case .detail(let started) = state.path.last else {
       Issue.record("始めた会話が開きません")
       return
@@ -330,7 +334,7 @@ extension SendingTests {
     macs.start = .notStarted(message: nil)
     state.open(.newConversation(workspace))
     state[opening: workspace].text = "直して"
-    await macs.finish(Task { await state.start(in: workspace, agent: "claude") })
+    await macs.finish(Task { await state.start(in: workspace, at: .folder, agent: "claude") })
     guard case .detail(.tab(let tab)) = state.path.last else {
       Issue.record("始めた会話が開きません")
       return

@@ -14,7 +14,7 @@ struct WorkspacesScreen: View {
       if state.macs.all.isEmpty {
         FirstMacGuide()
       } else {
-        SearchField(text: $state.query)
+        SearchField(prompt: "検索", text: $state.query).padding(.bottom, 12)
         if !isSearching, state.macs.all.count > 1 { MacPicker() }
         ScrollView {
           LazyVStack(spacing: 0) {
@@ -53,31 +53,6 @@ struct WorkspacesScreen: View {
       .accessibilityLabel("設定")
     }
     .padding(EdgeInsets(top: 0, leading: 20, bottom: 2, trailing: 8))
-  }
-}
-
-private struct SearchField: View {
-  @Binding var text: String
-
-  @FocusState private var isFocused: Bool
-
-  var body: some View {
-    TextField(
-      "検索", text: $text, prompt: Text("検索").foregroundStyle(Palette.textMuted)
-    )
-    .font(Font(UIFont.text(16)))
-    .foregroundStyle(Palette.text)
-    .submitLabel(.search)
-    .autocorrectionDisabled()
-    .textInputAutocapitalization(.never)
-    .focused($isFocused)
-    .padding(.horizontal, 14)
-    .frame(minHeight: 44)
-    .background(Palette.field, in: .rect(cornerRadius: 13, style: .circular))
-    .contentShape(.rect)
-    .onTapGesture { isFocused = true }
-    .padding(.horizontal, 14)
-    .padding(.bottom, 12)
   }
 }
 
