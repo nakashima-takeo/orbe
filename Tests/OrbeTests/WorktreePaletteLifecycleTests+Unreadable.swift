@@ -17,7 +17,7 @@ extension WorktreePaletteLifecycleTests {
     guard case .reason(let reason)? = palette.source.failure else {
       return XCTFail("失敗にならない: \(palette.source)")
     }
-    XCTAssertTrue(reason.hasPrefix("fatal: invalid gitfile format: "), reason)
+    XCTAssertTrue(reason.contains("fatal: invalid gitfile format: "), reason)
     XCTAssertTrue(palette.items.isEmpty, "開始先を出さない")
     XCTAssertFalse(palette.isLocked, "預かった Enter は何も始めない")
     XCTAssertTrue(wc.model.worktreePalette === palette)

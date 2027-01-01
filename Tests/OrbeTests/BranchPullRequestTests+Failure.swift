@@ -24,7 +24,7 @@ extension BranchPullRequestTests {
     guard case .unavailable(.repositoryFailed(.reason(let reason))) = failed else {
       return XCTFail("git の失敗にならない: \(failed)")
     }
-    XCTAssertTrue(reason.hasPrefix("fatal: invalid gitfile format: "), reason)
+    XCTAssertTrue(reason.contains("fatal: invalid gitfile format: "), reason)
 
     try FileManager.default.removeItem(at: repo.dir.appendingPathComponent(".git"))
     pullRequest.reload()

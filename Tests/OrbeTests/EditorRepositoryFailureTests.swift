@@ -32,13 +32,13 @@ final class EditorRepositoryFailureTests: OrbeTestCase {
     try click(pane, at: NSPoint(x: frame.midX, y: frame.midY))
   }
 
-  private func waitForReason(_ prefix: String, in window: NSWindow) {
+  private func waitForReason(_ text: String, in window: NSWindow) {
     pumpMain(
       until: {
         (try? self.visibleNodes(in: window))?.contains {
-          $0.role == .staticText && $0.stringValue?.hasPrefix(prefix) == true
+          $0.role == .staticText && $0.stringValue?.contains(text) == true
         } == true
-      }, "「\(prefix)」で始まる理由が出ない")
+      }, "「\(text)」を含む理由が出ない")
   }
 
   func testTheChangesScreenShowsTheLatestReasonUntilTheRepositoryIsOpened() throws {

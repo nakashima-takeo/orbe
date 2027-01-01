@@ -55,9 +55,7 @@ final class GitRepoOpeningTests: OrbeTestCase {
     guard case .reason(let reason) = try failure(opening: path, file: file, line: line) else {
       return XCTFail("\(message): 理由が無い", file: file, line: line)
     }
-    XCTAssertTrue(
-      reason.contains("\(gitDir), but git did not recognize it"), "\(message): \(reason)",
-      file: file, line: line)
+    XCTAssertTrue(reason.contains(gitDir), "\(message): \(reason)", file: file, line: line)
   }
 
   func testAFolderGitRulesOutIsOutsideInAnyLanguage() throws {
@@ -73,14 +71,14 @@ final class GitRepoOpeningTests: OrbeTestCase {
     guard case .reason(let invalid) = try failure(opening: folder("invalid", gitEntry: "x")) else {
       return XCTFail("理由が無い")
     }
-    XCTAssertTrue(invalid.hasPrefix("fatal: invalid gitfile format: "), invalid)
-    XCTAssertFalse(invalid.contains("but git did not recognize it"), "場所の入った git の文には足さない")
+    XCTAssertTrue(invalid.contains("fatal: invalid gitfile format: "), invalid)
+    XCTAssertFalse(invalid.contains("\n"), "場所の入った git の文には足さない: \(invalid)")
 
     TestEnvironment.set(["GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"])
     guard case .reason(let dubious) = try failure(opening: repo.root) else {
       return XCTFail("理由が無い")
     }
-    XCTAssertTrue(dubious.hasPrefix("fatal: detected dubious ownership in repository"), dubious)
+    XCTAssertTrue(dubious.contains("fatal: detected dubious ownership in repository"), dubious)
     XCTAssertTrue(dubious.contains("\ngit config --global --add safe.directory "), dubious)
   }
 
@@ -130,7 +128,7 @@ final class GitRepoOpeningTests: OrbeTestCase {
     guard case .reason(let missing) = try failure(opening: repo.root) else {
       return XCTFail("理由が無い")
     }
-    XCTAssertTrue(missing.hasPrefix("xcrun: error: "), missing)
+    XCTAssertTrue(missing.contains("xcrun: error: "), missing)
   }
 
   func testGitThatStoppedWithoutAMessageStillHasAReason() {

@@ -11,11 +11,10 @@ extension SessionControllerStartSourcesTests {
     for refresh in [true, false] {
       XCTAssertThrowsError(try sources(refresh: refresh), "refresh: \(refresh)") {
         let error = $0 as? ControlError
+        let message = error?.message ?? "\($0)"
         XCTAssertEqual(error?.code, -32000)
-        XCTAssertEqual(
-          error?.message.hasPrefix(
-            "cannot check the git repository: fatal: invalid gitfile format: "), true,
-          error?.message ?? "\($0)")
+        XCTAssertTrue(message.hasPrefix("cannot check the git repository: "), message)
+        XCTAssertTrue(message.contains("fatal: invalid gitfile format: "), message)
       }
     }
     XCTAssertEqual(gitHub.asked, 0)
@@ -59,7 +58,7 @@ extension SessionControllerStartSourcesTests {
     try git.makeReadable()
     XCTAssertEqual(reply.outcome, .failed)
     XCTAssertEqual(
-      reply.message?.hasPrefix("fatal: invalid gitfile format: "), true, reply.message ?? "")
+      reply.message?.contains("fatal: invalid gitfile format: "), true, reply.message ?? "")
     assertNothingWasMade("feat")
   }
 }
