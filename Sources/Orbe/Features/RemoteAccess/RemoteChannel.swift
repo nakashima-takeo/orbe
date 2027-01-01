@@ -182,7 +182,7 @@ extension RemoteChannel {
   private func fail(_ failure: SecureChannelFailure? = nil) {
     if case .ended = stage { return }
     if let failure {
-      Log.remote.info("connection refused: \(String(describing: failure), privacy: .public)")
+      Log.remote.notice("connection closed: \(String(describing: failure), privacy: .public)")
     }
     end()
     reportHandshake(nil)

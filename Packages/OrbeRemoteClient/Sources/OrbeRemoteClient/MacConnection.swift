@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import OSLog
 import OrbeRemoteWire
 
 actor MacConnection {
@@ -15,8 +16,8 @@ actor MacConnection {
   enum SecuringFailure: Error {
     // 2 通目が届く前に、相手が閉じた。
     case turnedAway
-    case lost
     case notListening
+    case lost
   }
 
   enum CallFailure: Error {
@@ -44,6 +45,7 @@ actor MacConnection {
 
   private static let chunkLength = 1 << 16
   private static let longestUnsent = 8 << 20
+  private static let log = Logger(subsystem: "dev.orbe.ios", category: "link")
 
   nonisolated let endpoint: Endpoint
   nonisolated let events: AsyncStream<Event>
@@ -173,7 +175,7 @@ actor MacConnection {
       transmit(handshake.takeOutput())
       schedule(handshake.deadline)
     } catch {
-      end()
+      fail(error)
     }
   }
 
@@ -208,7 +210,7 @@ actor MacConnection {
       proceed { channel throws(SecureChannelFailure) in try read(from: channel) }
       reportStage()
     } catch {
-      end()
+      fail(error)
     }
   }
 
@@ -217,7 +219,7 @@ actor MacConnection {
     do throws(SecureChannelFailure) {
       try work(channel)
     } catch {
-      return end()
+      return fail(error)
     }
     guard case .secured = stage else { return }
     transmit(channel.takeOutput())
@@ -259,7 +261,7 @@ actor MacConnection {
   private func timeDidPass(_ deadline: ContinuousClock.Instant) {
     guard timer?.deadline == deadline else { return }
     timer = nil
-    if case .handshake = stage { return end() }
+    if case .handshake = stage { return fail(.timedOut) }
     proceed { channel throws(SecureChannelFailure) in try channel.advance() }
   }
 
@@ -295,6 +297,12 @@ actor MacConnection {
     guard calls.values.allSatisfy({ $0.verb == .startConversation }) else { return }
     onQuiet?.resume()
     onQuiet = nil
+  }
+
+  private func fail(_ failure: SecureChannelFailure) {
+    if case .ended = stage { return }
+    Self.log.notice("Mac との接続を切った: \(String(describing: failure), privacy: .public)")
+    end()
   }
 
   private func end(_ failure: SecuringFailure = .lost) {
