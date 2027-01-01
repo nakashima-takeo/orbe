@@ -86,14 +86,13 @@ extension SessionController {
   private func settledStart(of body: HarnessTabBody) -> ConversationStart? {
     if case .live = body.binding { return .started }
     guard !body.isConnecting else { return nil }
-    if body.hasUnreadConnectFailure, body.projectedStatus?.state != "done" { return nil }
     if case .unavailable(let reason) = body.binding { return .failed(reason.detail(localization)) }
     guard let failure = body.connectFailure else {
       return .failed(localization.string(.conversationStartCancelled))
     }
     let reason = failure.localizedMessage(localization.language)
     if case .repositoryUntrusted = failure {
-      return .blocked(reason, stateChangedAt: body.projectedStatus?.stateChangedAt)
+      return .blocked(reason, stateChangedAt: body.connectFailureStateChangedAt)
     }
     return .failed(reason)
   }

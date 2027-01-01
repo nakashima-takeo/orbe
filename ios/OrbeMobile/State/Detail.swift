@@ -49,13 +49,16 @@ struct Detail: Equatable {
   var body: Body
   var sources: Set<Source> = []
   private var stallSnapshot: UUID?
+  private var shownStart: StartRef?
+  fileprivate var leftStart: StartRef?
 }
 
 extension Detail {
-  @MainActor init?(_ subject: Subject, in state: AppState) {
+  @MainActor init?(_ subject: Subject, in state: AppState, ignoringStart: StartRef? = nil) {
     guard let mac = state.macs.all[subject.mac], let contents = mac.contents else { return nil }
     let label = state.macs.all.label(for: mac)
-    var reader = DetailReader(state: state, mac: mac, contents: contents)
+    var reader = DetailReader(
+      state: state, mac: mac, contents: contents, ignoringStart: ignoringStart)
     switch state.macs.all.tab(shownBy: subject).map(Subject.tab) ?? subject {
     case .tab(let ref):
       guard let tab = contents.tab(ref.id) else { return nil }
@@ -95,12 +98,15 @@ extension Detail {
     }
     sources = reader.sources
     stallSnapshot = reader.stallSnapshot
+    shownStart = reader.shownStart
+    leftStart = ignoringStart
   }
 
   func showsCompletion(includingRead: Bool) -> Bool {
+    let isDone: Bool
     switch header.state {
-    case .done: break
-    case .idle where includingRead: break
+    case .done: isDone = true
+    case .idle where includingRead: isDone = false
     default: return false
     }
     guard case .content(let content, _) = body else { return false }
@@ -108,32 +114,39 @@ extension Detail {
     case .conversation(let conversation, _, _):
       conversation.response != nil || conversation.message != nil
     case .screen: true
+    case .message(_, heading: nil): isDone && stallSnapshot != nil
     case .loading, .permission, .message: false
     }
   }
 
   @MainActor func followed(by current: Detail?, for subject: Subject, in state: AppState) -> Detail
   {
+    var next: Detail
     switch body {
-    case .start: return current ?? self
+    case .start: next = current ?? self
     case .request(let request, let content, _):
-      return staying(on: request, content, with: current, in: state)
+      next = staying(on: request, content, with: current, in: state)
     case .content(let content, let footer):
       if let current {
-        return keepingStall(in: current, content: content, footer: footer, for: subject, in: state)
+        next = keepingStall(in: current, content: content, footer: footer, for: subject, in: state)
+      } else {
+        let text =
+          switch subject {
+          case .tab, .start: "このタブは閉じられています"
+          case .request: Mac.Request.endedText
+          }
+        let ended: Body =
+          switch content {
+          case .loading, .message: .content(.message(text), nil)
+          case .conversation, .screen, .permission: .content(content, .status(text))
+          }
+        next = ending(with: ended, header: nil)
       }
-      let text =
-        switch subject {
-        case .tab, .start: "このタブは閉じられています"
-        case .request: Mac.Request.endedText
-        }
-      let ended: Body =
-        switch content {
-        case .loading, .message: .content(.message(text), nil)
-        case .conversation, .screen, .permission: .content(content, .status(text))
-        }
-      return ending(with: ended, header: nil)
     }
+    if next.leftStart == nil {
+      next.leftStart = leftStart ?? (next.shownStart == shownStart ? nil : shownStart)
+    }
+    return next
   }
 
   @MainActor private func staying(
@@ -202,7 +215,8 @@ extension AppState {
   }
 
   func shownDetail(of subject: Subject) -> Detail? {
-    let current = Detail(subject, in: self)
+    let ignored = shown?.subject == subject ? shown?.detail.leftStart : nil
+    let current = Detail(subject, in: self, ignoringStart: ignored)
     guard let shown, shown.subject == subject else { return current }
     return shown.detail.followed(by: current, for: subject, in: self)
   }
@@ -220,8 +234,10 @@ extension AppState {
   let state: AppState
   let mac: Mac
   let contents: Mac.Contents
+  let ignoringStart: StartRef?
   var sources: Set<Source> = []
   var stallSnapshot: UUID?
+  var shownStart: StartRef?
 
   mutating func body(of request: Mac.Request) -> Detail.Body {
     let ref = RequestRef(mac: mac.id, id: request.id)
@@ -238,7 +254,10 @@ extension AppState {
   mutating func body(of tab: Mac.Tab, _ ref: TabRef) -> Detail.Body {
     let isSending = state.isSending(.instruct(ref))
     let stall = state.stall(of: ref)
-    let start = contents.stalledStart(of: tab)
+    let start = contents.stalledStart(of: tab).flatMap {
+      StartRef(mac: mac.id, id: $0.id) == ignoringStart ? nil : $0
+    }
+    if let start { shownStart = StartRef(mac: mac.id, id: start.id) }
     if !isSending, stall != nil || start != nil {
       return stalledBody(of: tab, ref, stall: stall, start: start)
     }
@@ -272,7 +291,7 @@ extension AppState {
     let failedAt = stall?.failedAt ?? start?.stateChangedAt
     let isNewHarness = stall?.isNewHarness ?? (tab.kind == .harness && start?.stateChangedAt != nil)
     let isUnverified = stall?.isUnverified ?? (isNewHarness && tab.activity == nil)
-    if isNewHarness, !isUnverified { stallSnapshot = mac.snapshotID }
+    if isNewHarness, !isUnverified, message != nil { stallSnapshot = mac.snapshotID }
     if readsDoneForStall(of: tab, message: message, failedAt: failedAt) {
       sources.insert(.conversation(ref))
     }

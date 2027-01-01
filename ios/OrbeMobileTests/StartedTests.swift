@@ -169,6 +169,41 @@ import Testing
     guard case .content(_, .working) = try body() else { throw NotRequest(body: try body()) }
   }
 
+  @Test(
+    "時刻のないハーネス開始行は、休眠復元では警告を保ち、アイドルまたはジョブ使用中で解除する",
+    arguments: [.notStarted, .unknown] as [Mac.Start.State])
+  func clearsUntimedHarnessStartWhenIdleOrHeldByJob(startState: Mac.Start.State) throws {
+    let footer = Detail.Footer.status(
+      "まだ動き出していません。MacBook Pro で確認してください。", dismissing: start)
+    list(startState, message: "フォルダーが信頼されていません。")
+    openTab { row in
+      row.kind = .harness
+      row.isDormant = true
+      row.acceptsInstruction = true
+    }
+    #expect(rows.map(\.mark) == [.warning])
+
+    openTab { row in
+      row.kind = .harness
+      row.activity = Mac.Activity(state: .idle, changedAt: Date())
+    }
+    #expect(rows.map(\.mark) == [.state(.idle)])
+    #expect(try state.detail(.start(start)).body != .content(.message("フォルダーが信頼されていません。"), footer))
+
+    openTab { row in
+      row.kind = .harness
+      row.isHeldByJob = true
+    }
+    #expect(rows.map(\.mark) == [.terminal(isShell: false)])
+    guard
+      case .content(_, .status("ジョブが使用中です", dismissing: nil)) =
+        try state.detail(.start(start)).body
+    else {
+      Issue.record("ジョブ使用中の表示になりません")
+      return
+    }
+  }
+
   @discardableResult private func show(_ subject: Subject) -> Detail? {
     let detail = state.shownDetail(of: subject)
     state.shown = detail.map { (subject, $0) }

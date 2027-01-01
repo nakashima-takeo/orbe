@@ -162,6 +162,10 @@ extension Mac.Contents {
       case .done, .waiting, .working, .idle: nil
       }
     }
+    if tab.kind == .harness {
+      guard !tab.isHeldByJob, tab.activity == nil else { return nil }
+      return start
+    }
     return switch tab.activity?.state {
     case .waiting, .working, .done: nil
     case .idle, nil: start

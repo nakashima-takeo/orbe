@@ -107,11 +107,18 @@ extension HarnessTabBody {
     suppressProjectionCount += 1
     defer {
       suppressProjectionCount -= 1
-      if suppressProjectionCount == 0, hasDeferredProjectionRecompute {
-        let preserve = deferredPreserveTimestampOnDoneToIdle
-        hasDeferredProjectionRecompute = false
-        deferredPreserveTimestampOnDoneToIdle = false
-        recomputeProjection(preserveTimestampOnDoneToIdle: preserve)
+      if suppressProjectionCount == 0 {
+        let shouldEmitConnectionChanged = hasDeferredConnectionChanged
+        hasDeferredConnectionChanged = false
+        if hasDeferredProjectionRecompute {
+          let preserve = deferredPreserveTimestampOnDoneToIdle
+          hasDeferredProjectionRecompute = false
+          deferredPreserveTimestampOnDoneToIdle = false
+          recomputeProjection(preserveTimestampOnDoneToIdle: preserve)
+        }
+        if shouldEmitConnectionChanged, !isClosed {
+          onEvent?(.connectionChanged)
+        }
       }
     }
     work()
@@ -179,6 +186,7 @@ extension HarnessTabBody {
     )
     guard updated != previous else { return }
     projectedStatus = updated
+    if next == .connectFailed { recordConnectFailureStateChangedAt(updated.stateChangedAt) }
     let hasChangedState = updated.state != previous?.state
     if hasChangedState { onEvent?(.agentState(updated, sessionId: nil)) }
     onEvent?(.agentChanged)

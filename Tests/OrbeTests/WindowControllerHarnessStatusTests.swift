@@ -323,3 +323,30 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     XCTAssertEqual(sound.played.count, soundsBefore, "言語切替で追加通知音は鳴らない")
   }
 }
+
+extension WindowControllerHarnessStatusTests {
+  func testHomeTabSyncConnectFailureDoesNotProjectStatusOrEmitAgentState() throws {
+    let wc = try restoreWorkspaces(
+      [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],
+      isKey: false)
+    defer { wc.session.finalizeHarnessForTermination() }
+    wc.session.switchWorkspace(to: try XCTUnwrap(wc.store.homeIndex))
+    let tab = try XCTUnwrap(wc.activeTab)
+    let body = try XCTUnwrap(tab.harnessBody)
+    let stream = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
+    XCTAssertEqual(body.storageScope, .home, "前提: 未昇格の Home 固定タブ")
+
+    let events = TabEventRecorder(wc)
+    defer { events.teardown() }
+    stream.composer.updateDraftFromUser("!say kept")
+    stream.submitComposer()
+    wc.session.attention.refresh()
+
+    XCTAssertEqual(body.storageScope, .home)
+    XCTAssertNotNil(body.connectFailure)
+    XCTAssertEqual(body.failedFirstInput?.text, "!say kept")
+    XCTAssertNil(tab.agentState)
+    XCTAssertEqual(events.take(), [])
+    XCTAssertEqual(wc.attentionStore.count, 0)
+  }
+}

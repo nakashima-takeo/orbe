@@ -306,4 +306,46 @@ import UserNotifications
   }
 }
 
+extension PushShownTests {
+  @Test("ハーネス信頼確認の失敗理由を表示中は同一失敗のバナーを省き、未確認見出し付きや別時刻、空会話では表示する")
+  func hidesBannerWhileShowingHarnessTrustConfirmationReason() async throws {
+    let banner: UNNotificationPresentationOptions = [.banner, .list, .sound]
+    let startID = UUID()
+    let startRef = StartRef(mac: tab.mac, id: startID)
+    var failure = RemoteState.Tab.connectFailure(at: 5)
+    failure.startId = startID
+    let at = try #require(failure.stateChangedAt)
+    let startRow = RemoteState.Start(
+      startId: startID, workspaceId: failure.workspaceId, agent: "harness", state: "not_started",
+      startedAt: RemoteTimestamp(Date(timeIntervalSince1970: 0)), promptExcerpt: "直して",
+      message: "信頼していないリポジトリです。", stateChangedAt: at)
+    let sameFailure = PushTarget(
+      mac: tab.mac, event: .done(tab.id, at: Date(timeIntervalSince1970: 5)))
+    let laterFailure = PushTarget(
+      mac: tab.mac, event: .done(tab.id, at: Date(timeIntervalSince1970: 6)))
+
+    link.state = RemoteState(
+      workspaces: [.sample], tabs: [failure], requests: [], starts: [startRow])
+    state.open(.detail(.start(startRef)))
+    state.show()
+    #expect(state.presentationOptions(for: sameFailure) == [.list, .sound])
+    #expect(state.presentationOptions(for: laterFailure) == banner)
+
+    var cleared = RemoteState.Tab.row(nil, kind: "harness")
+    cleared.startId = startID
+    link.replace([cleared], starts: [startRow])
+    state.path = []
+    state.open(.detail(.start(startRef)))
+    state.show()
+    #expect(state.presentationOptions(for: sameFailure) == banner)
+
+    link.conversations = [.success(.init(prompt: nil, response: nil))]
+    link.replace([.row("done", at: 6, kind: "harness")])
+    state.path = []
+    state.open(.detail(.tab(tab)))
+    try await read()
+    #expect(state.presentationOptions(for: laterFailure) == banner)
+  }
+}
+
 private struct NotRead: Error {}

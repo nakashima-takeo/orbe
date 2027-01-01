@@ -8,7 +8,8 @@ final class PushDetailsTests: OrbeTestCase {
   private let macId = UUID()
   private let details = PushDetails(
     macName: "執筆用の Mac", workspace: "orbe", agent: "claude",
-    job: PushDetails.Job(jobId: "deploy", name: "本番へ反映"), heading: "git push origin main")
+    job: PushDetails.Job(jobId: "deploy", name: "本番へ反映"), heading: "git push origin main",
+    stateChangedAt: RemoteTimestamp(Date(timeIntervalSince1970: 1_798_693_950.123)))
 
   private func sealed() throws -> SealedPushDetails {
     try SealedPushDetails(
@@ -37,6 +38,7 @@ final class PushDetailsTests: OrbeTestCase {
       [
         "macName": "執筆用の Mac", "workspace": "orbe", "agent": "claude",
         "job": ["jobId": "deploy", "name": "本番へ反映"], "heading": "git push origin main",
+        "stateChangedAt": "2026-12-31T05:12:30.123Z",
       ] as NSDictionary)
   }
 

@@ -33,7 +33,7 @@ final class SessionControllerStartConversationTests: OrbeTestCase {
 
   private func start(
     agents: [String] = [], defaultAgent: String? = nil, hasHarnessCLI: Bool = false,
-    detects: Bool = true
+    detects: Bool = true, presence: UserPresence? = nil
   ) throws {
     var global = SettingsLayer()
     for agent in agents {
@@ -61,7 +61,12 @@ final class SessionControllerStartConversationTests: OrbeTestCase {
             WorkspaceState(
               name: "moved", rootPath: folder + "/moved", activeTab: 0, tabs: [], id: ids.moved),
           ])))
-    session = SessionController(terminals: tabTerminals)
+    session =
+      if let presence {
+        SessionController(terminals: tabTerminals, presence: presence)
+      } else {
+        SessionController(terminals: tabTerminals)
+      }
     session.start()
     if detects { pumpMain(until: { session.agentLauncher.hasResolvedCatalog }, "検出が終わらない") }
   }
@@ -193,6 +198,44 @@ final class SessionControllerStartConversationTests: OrbeTestCase {
     XCTAssertEqual(reply.tabId, tabId)
     XCTAssertEqual(reply.message, HarnessHubError.repositoryUntrusted(target).localizedDescription)
     XCTAssertEqual(reply.stateChangedAt, try XCTUnwrap(row.stateChangedAt))
+  }
+
+  func testAHarnessBlockedByTrustInAForegroundEmptyWorkspaceKeepsTheCompletionTime() throws {
+    let user = UserPresenceFake()
+    user.reading.secondsSinceOperation = -10
+    try start(hasHarnessCLI: true, presence: user.presence)
+    for tab in Array(session.current.tabs) { session.closeTab(tab, origin: .gesture) }
+    XCTAssertTrue(session.current.tabs.isEmpty)
+    XCTAssertNil(session.activeTab)
+    session.attention.screenDidChange(ScreenVisibility(isKey: true))
+
+    let project = try TempGitRepo(name: "project")
+    session.current.rootPath = project.root
+    session.harnessConfigStore.workspaceRoots = { [] }
+    let req = request("harness")
+    let log = RemoteRequestLog(directory: TestScratch.caseDir)
+    let key = RemoteRequestKey(deviceKey: Data([1]), requestId: req.requestId)
+    let reply = try Support.awaitMain {
+      try await log.run(
+        key, verb: RemoteRequestLog.startVerb,
+        ifInterrupted: StartConversationReply(outcome: .unknown), conversation: req
+      ) { () throws(ControlError) in
+        try self.session.controlStartConversation(req)
+      }.get()
+    }
+    session.current.rootPath = folder
+
+    let tabId = try XCTUnwrap(reply.tabId)
+    let tab = try XCTUnwrap(session.current.tabs.first { $0.id == tabId })
+    XCTAssertTrue(session.activeTab === tab, "前提: 空の workspace で開いたタブが選択される")
+    XCTAssertNil(tab.agentStatus, "前提: 前面表示で同期的に既読消費される")
+    let expectedAt = try XCTUnwrap(tab.harnessBody?.connectFailureStateChangedAt)
+    let expectedTimestamp = RemoteTimestamp(expectedAt)
+    XCTAssertEqual(reply.outcome, .notStarted)
+    XCTAssertEqual(reply.stateChangedAt, expectedTimestamp)
+    let startRow = try XCTUnwrap(
+      log.addStarts(to: session.controlRemoteState()).starts.first { $0.startId == req.requestId })
+    XCTAssertEqual(startRow.stateChangedAt, expectedTimestamp)
   }
 
   func testAFirstInputReportedAsFailedIsNotResentUntilItIsSentAgainOnTheMac() throws {
