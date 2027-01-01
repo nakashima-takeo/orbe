@@ -3,19 +3,23 @@ import UserNotifications
 
 extension AppState {
   func presentationOptions(for target: PushTarget) -> UNNotificationPresentationOptions {
-    switch target.status(in: macs.all) {
+    let all = macs.all
+    guard all[target.mac] != nil else { return [] }
+    switch target.status(in: all) {
     case .superseded: return []
-    case .read: return isShowingCompletion(of: target) ? [] : [.banner, .sound]
+    case .read:
+      return isShowingCompletion(of: target, includingRead: true) ? [] : [.banner, .sound]
     case .ongoing, .ended:
       return isShowingCompletion(of: target) ? [.list, .sound] : [.banner, .list, .sound]
     }
   }
 
-  func isShowingCompletion(of target: PushTarget) -> Bool {
+  func isShowingCompletion(of target: PushTarget, includingRead: Bool = false) -> Bool {
     guard case .done = target.event, isOpen(target.subject), let shown,
       shown.subject == target.subject
     else { return false }
-    return macs.all[target.mac]?.link == .connected && shown.detail.showsCompletion
+    return macs.all[target.mac]?.link == .connected
+      && shown.detail.showsCompletion(includingRead: includingRead)
   }
 
   func open(_ target: PushTarget) {

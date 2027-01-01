@@ -19,16 +19,8 @@ final class PushReceiver: NSObject, UIApplicationDelegate {
       for await isInUse in Observations({ macs.isInUse }) where isInUse { await requestToken() }
     }
     Task {
-      for await active in Observations({ macs.isActive }) {
-        reconciliation.setForeground(active)
-        if active {
-          reconciliation.update(macs.all)
-          removeEnded(from: macs)
-        }
-      }
-    }
-    Task {
-      for await all in Observations({ macs.all }) {
+      for await (foreground, all) in Observations({ (macs.foreground, macs.all) }) {
+        reconciliation.setForeground(foreground)
         reconciliation.update(all)
         removeEnded(from: macs)
       }
@@ -49,7 +41,7 @@ final class PushReceiver: NSObject, UIApplicationDelegate {
     guard macs.isActive, let check = reconciliation.begin() else { return }
     Task {
       let delivered = await Self.delivered(for: check)
-      reconciliation.setForeground(macs.isActive)
+      reconciliation.setForeground(macs.foreground)
       let ended = reconciliation.finish(check, delivered: delivered, in: macs.all)
       if !ended.isEmpty {
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ended)
@@ -99,6 +91,7 @@ extension PushReceiver: UNUserNotificationCenterDelegate {
         let options =
           target.flatMap { state?.presentationOptions(for: $0) } ?? [.banner, .list, .sound]
         if !options.isEmpty, let macs {
+          reconciliation.setForeground(macs.foreground)
           reconciliation.willPresent(identifier, target: target, in: macs.all)
         }
         finish(options)
@@ -141,24 +134,16 @@ struct PushReconciliation {
     }
   }
 
-  private var isForeground = false
-  private var generation = 0
+  private var generation: Int?
   private var previous: [Mac] = []
   private var pendingMacs: Set<Mac.ID>?
-  private var awaitingUpdate: [String: Mac.ID] = [:]
+  private var awaitingUpdate: [String: PushTarget] = [:]
   private var presented: Set<String>?
   private var collided: Set<String> = []
 
-  mutating func setForeground(_ active: Bool) {
-    guard isForeground != active else { return }
-    isForeground = active
-    if !active {
-      generation += 1
-      pendingMacs = nil
-      awaitingUpdate = [:]
-      presented = nil
-      collided = []
-    }
+  mutating func setForeground(_ foreground: (isActive: Bool, generation: Int)) {
+    let generation = foreground.isActive ? foreground.generation : nil
+    if self.generation != generation { self = Self(generation: generation, previous: previous) }
   }
 
   mutating func update(_ macs: [Mac]) {
@@ -167,15 +152,18 @@ struct PushReconciliation {
       let after = macs[id]
       guard before?.contents != after?.contents || before?.link != after?.link else { continue }
       pendingMacs?.insert(id)
-      if after == nil || after?.link == .connected {
-        awaitingUpdate = awaitingUpdate.filter { $0.value != id }
+      awaitingUpdate = awaitingUpdate.filter { _, target in
+        guard target.mac == id else { return true }
+        guard let after else { return false }
+        guard after.link == .connected else { return true }
+        return before?.link == .connected && target.isOver(in: macs)
       }
     }
     previous = macs
   }
 
   mutating func begin() -> Check? {
-    guard isForeground, presented == nil else { return nil }
+    guard let generation, presented == nil else { return nil }
     let scope: Scope
     if collided.isEmpty {
       if let pendingMacs, pendingMacs.isEmpty { return nil }
@@ -192,12 +180,12 @@ struct PushReconciliation {
   mutating func willPresent(_ identifier: String, target: PushTarget?, in macs: [Mac]) {
     update(macs)
     presented?.insert(identifier)
-    awaitingUpdate[identifier] = target.flatMap { $0.awaitsUpdate(in: macs) ? $0.mac : nil }
+    awaitingUpdate[identifier] = target.flatMap { $0.awaitsUpdate(in: macs) ? $0 : nil }
   }
 
   mutating func finish(_ check: Check, delivered: [String: PushTarget], in macs: [Mac]) -> [String]
   {
-    guard isForeground, generation == check.generation, let presented else { return [] }
+    guard generation == check.generation, let presented else { return [] }
     self.presented = nil
     update(macs)
     var ended: [String] = []

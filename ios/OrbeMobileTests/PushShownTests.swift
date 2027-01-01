@@ -179,19 +179,41 @@ import UserNotifications
     #expect(state.presentationOptions(for: failure) == [])
   }
 
-  @Test("既読の回答と同時刻の完了は通知センターに残さず、表示中の回答や次の回答の既読後は通知しない")
-  func presentsReadCompletion() async throws {
+  @Test("既読の回答と同時刻の完了は、応答を表示中なら見出しの更新前後とも通知しない", arguments: [true, false])
+  func presentsReadCompletion(isLoaded: Bool) async throws {
     let answer = PushTarget(mac: tab.mac, event: .done(tab.id, at: Date(timeIntervalSince1970: 5)))
     link.state = RemoteState(
       workspaces: [.sample], tabs: [.row("done", at: 5, kind: "harness")], requests: [])
     state.open(.detail(.tab(tab)))
-    try await read()
+    if isLoaded {
+      try await read()
+    } else {
+      #expect(state.show()?.body == .content(.loading, .reply(tab)))
+    }
     link.replace([.row("idle", at: 5, kind: "harness")])
-    #expect(state.presentationOptions(for: answer) == [])
+    let expected: UNNotificationPresentationOptions = isLoaded ? [] : [.banner, .sound]
+    #expect(state.shown?.detail.header.state == .done(message: nil))
+    #expect(state.presentationOptions(for: answer) == expected)
+    #expect(state.show()?.header.state == .idle)
+    #expect(state.presentationOptions(for: answer) == expected)
+    #expect(state.presentationOptions(for: done) == [.banner, .list, .sound])
+    let next = PushTarget(mac: tab.mac, event: .done(tab.id, at: Date(timeIntervalSince1970: 6)))
+    #expect(state.presentationOptions(for: next) == [.banner, .list, .sound])
     state.path = []
     #expect(state.presentationOptions(for: answer) == [.banner, .sound])
     link.replace([.row("idle", at: 6, kind: "harness")])
     #expect(state.presentationOptions(for: answer) == [])
+  }
+
+  @Test("未接続の Mac からの前面通知は登録中なら表示し、登録解除後は表示しない")
+  func suppressesUnregisteredMac() async {
+    link.status = .connecting
+    #expect(state.presentationOptions(for: done) == [.banner, .list, .sound])
+    link.status = .unreachable(.noResponse)
+    #expect(state.presentationOptions(for: done) == [.banner, .list, .sound])
+    link.unregisters = false
+    #expect(await macs.unregister(tab.mac) == .unconfirmed)
+    #expect(state.presentationOptions(for: done) == [])
   }
 
   @Test("状態の欠落、未接続、時刻の欠落、復号失敗で既読を確認できない完了は通知センターに残す")

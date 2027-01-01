@@ -12,6 +12,7 @@ import OrbeRemoteWire
   private var answered: Set<RequestRef> = []
   private var sending = 0
   private(set) var isActive = false
+  private(set) var foregroundGeneration = 0
   private let make: RemoteLinks
   private let pushKeys: PushKeys
   private let retryInterval: Duration
@@ -47,6 +48,8 @@ import OrbeRemoteWire
 
   var isInUse: Bool { isActive && !links.isEmpty }
 
+  var foreground: (isActive: Bool, generation: Int) { (isActive, foregroundGeneration) }
+
   func link(_ mac: Mac.ID) -> (any RemoteLink)? { links.first { $0.mac.id == mac } }
 
   func resume() {
@@ -57,6 +60,7 @@ import OrbeRemoteWire
 
   func suspend() async {
     isActive = false
+    foregroundGeneration &+= 1
     await wait(upTo: nil) { [weak self] in self.map { $0.isActive || $0.sending == 0 } ?? true }
     guard !isActive else { return }
     for cancel in deliveries.values { cancel() }
