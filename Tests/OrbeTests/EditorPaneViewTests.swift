@@ -31,7 +31,10 @@ final class EditorPaneViewTests: OrbeTestCase {
     XCTAssertNil(pane.document)
     XCTAssertNil(view.superview)
     XCTAssertTrue(pane.focusTarget === pane)
-    XCTAssertTrue(pane.hitTest(point) === pane, "空状態では面自身が受ける")
+    window.makeFirstResponder(nil)
+    placeOffscreen(window)
+    try click(pane, at: NSPoint(x: pane.bodyRect.midX, y: pane.bodyRect.midY))
+    pumpMain(until: { window.firstResponder === pane }, "空状態の案内を押しても焦点が移らない")
   }
 
   func testSwitchingDocumentsSwapsTheSurfacesAndKeepsEachDocumentsState() throws {

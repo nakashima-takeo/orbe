@@ -58,7 +58,7 @@ extension SourceControlPaneTests {
     hosted.scm.onSelectTab(.graph)
     pumpMain(
       until: {
-        hosted.scm.isManaged == true
+        hosted.scm.opening?.repo != nil
           && hosted.scm.graph == GitCommitGraph(commits: [], hasMore: false)
           && !hosted.scm.isReadingGraph
       }, "初回コミット前リポジトリの 0 件グラフが確定する")

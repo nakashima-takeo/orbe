@@ -16,6 +16,26 @@ extension BranchPullRequestTests {
     XCTAssertTrue(publishedChecks.isEmpty)
   }
 
+  func testARepositoryThatCannotBeReadIsOpenedAgainOnlyOnRequest() throws {
+    let git = FixtureGit(directory: repo.dir)
+    try git.makeUnreadable()
+    let pullRequest = watch()
+    settled(pullRequest)
+    let failed = pullRequest.answer
+    guard case .unavailable(.repositoryFailed(.reason(let reason))) = failed else {
+      return XCTFail("git の失敗にならない: \(failed)")
+    }
+    XCTAssertTrue(reason.hasPrefix("fatal: invalid gitfile format: "), reason)
+
+    try git.makeReadable()
+    pullRequest.reload()
+    XCTAssertEqual(pullRequest.answer, failed, "引き直しだけでは開き直さない")
+    pullRequest.reopenRepositoryIfFailed()
+    XCTAssertEqual(pullRequest.answer, .reading)
+    settled(pullRequest)
+    XCTAssertEqual(pullRequest.answer, .unavailable(.defaultBranch))
+  }
+
   func testAFailedLookUpKeepsThePullRequestAndHoldsTheReason() throws {
     let pullRequest = try watchAnOpenPullRequest()
     pumpMain(until: { pullRequest.state?.content != nil }, "前提: PR の中身が届く")

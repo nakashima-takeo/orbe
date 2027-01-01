@@ -55,9 +55,25 @@ final class ScmPanelTests: OrbeTestCase {
       panel = ScmPanel(root: GitWorktreeRoot.normalizedPath(dir.path))
       panel.isLive = true
       panel.isShown = true
-      if dir == broken { XCTAssertNil(panel.isManaged, "前提: git に訊く判定はまだ済んでいない") }
-      pumpMain(until: { self.panel.isManaged == false }, "\(dir.lastPathComponent): 管理外")
+      if dir == broken { XCTAssertNil(panel.opening, "前提: git に訊く判定はまだ済んでいない") }
+      pumpMain(until: { self.panel.isUnavailable }, "\(dir.lastPathComponent): 管理外")
     }
+  }
+
+  func testRefreshOpensARepositoryThatCouldNotBeRead() throws {
+    let git = FixtureGit(directory: repo.dir)
+    try git.makeUnreadable()
+    show(until: { $0.isUnavailable }, "調べ終わらない")
+    guard case .failed = panel.opening else { return XCTFail("失敗にならない") }
+    XCTAssertEqual(panel.listState, .none)
+
+    try git.makeReadable()
+    panel.refresh()
+    XCTAssertNil(panel.opening)
+    XCTAssertEqual(panel.listState, .coming)
+    pumpMain(
+      until: { self.panel.opening?.repo != nil && self.panel.graph?.commits.count == 1 },
+      "開き直した後のグラフ")
   }
 
   func testStagingKeepsKnowingWhetherTheHeadIsPushed() throws {

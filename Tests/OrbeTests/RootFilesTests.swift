@@ -117,6 +117,28 @@ final class RootFilesTests: OrbeTestCase {
     XCTAssertEqual(calls, 2, "管理外と分かったときに呼ぶ")
   }
 
+  func testOnlyAFailedOpeningIsOpenedAgain() throws {
+    let git = FixtureGit(directory: repo.dir)
+    try git.makeUnreadable()
+    let files = RootFiles(root: repo.root)
+    let recorder = Recorder()
+    files.addObserver(recorder)
+    var calls = 0
+    files.requestStatusRefresh { calls += 1 }
+    pumpMain(until: { files.isResolved }, "調べ終わらない")
+    guard case .failed = files.opening else { return XCTFail("失敗にならない") }
+    XCTAssertEqual(calls, 1, "失敗でも待ち手を呼ぶ")
+    XCTAssertEqual(recorder.resolutions, 1)
+
+    try git.makeReadable()
+    files.reopenIfFailed()
+    XCTAssertFalse(files.isResolved, "調べ直している間は結果が無い")
+    pumpMain(until: { files.status != nil }, "開き直した後の status")
+    XCTAssertEqual(recorder.resolutions, 2)
+    files.reopenIfFailed()
+    XCTAssertNotNil(files.repo, "開けた後は開き直さない")
+  }
+
   func testRequestsInTheSameTurnShareOneVersionRefresh() throws {
     let files = RootFiles(root: repo.root)
     pumpMain(until: { files.status != nil }, "前提: 管理下と判定した")

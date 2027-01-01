@@ -6,10 +6,13 @@ struct EditorFaceRoot: View {
   var screen = EditorEmptyView.Screen.files
   let scm: ScmPanel
   var underlayKind = EditorUnderlayKind.terminal
+  var onPress: () -> Void = {}
 
   var body: some View {
     EditorEmptyView(screen: screen, scm: scm, underlayKind: underlayKind)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .contentShape(Rectangle())
+      .onTapGesture(perform: onPress)
       .environment(\.localization, localization)
   }
 }

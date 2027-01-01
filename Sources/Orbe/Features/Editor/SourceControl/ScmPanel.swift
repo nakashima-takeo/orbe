@@ -9,7 +9,8 @@ final class ScmPanel {
   let control: SourceControl
   let commitTree: CommitTreeModel
   private(set) var count = 0
-  private(set) var isManaged: Bool?
+  private(set) var opening: GitRepo.Opening?
+  var isUnavailable: Bool { opening != nil && opening?.repo == nil }
   private(set) var branch: GitStatus.Branch?
   private(set) var changes = ScmChanges.empty
   private(set) var layout = ScmLayout.empty
@@ -77,7 +78,7 @@ final class ScmPanel {
         let files = RootFiles.shared(for: root)
         liveFiles = files
         files.addObserver(self)
-        resolveManaged()
+        resolveOpening()
         statusDidChange()
         if isShown { readGraphAndHead(remoteRefsMayHaveMoved: true) }
       } else {
@@ -139,14 +140,16 @@ final class ScmPanel {
     repo.isCommitInGraphScope(oid, completion: completion)
   }
 
-  func resolveManaged() {
-    guard let files = liveFiles else { return }
-    if files.repo != nil {
-      isManaged = true
-      decideAutoFetch()
-    } else if files.isResolved {
-      isManaged = false
-    }
+  func resolveOpening() {
+    guard let resolved = liveFiles?.opening else { return }
+    opening = resolved
+    if resolved.repo != nil { decideAutoFetch() }
+  }
+
+  func reopenIfFailed() {
+    guard case .failed = opening, let liveFiles else { return }
+    liveFiles.reopenIfFailed()
+    opening = liveFiles.opening
   }
 
   func decideAutoFetch() {

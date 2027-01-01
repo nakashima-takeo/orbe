@@ -297,7 +297,9 @@ extension GitRepo {
   static func failureReason(of output: GitRunner.Output) -> String {
     let stderr = output.stderrText
     guard stderr.allSatisfy(\.isWhitespace) else { return essentialFailureReason(stderr) }
-    return essentialFailureReason(output.stdoutText)
+    let stdout = output.stdoutText
+    guard stdout.allSatisfy(\.isWhitespace) else { return essentialFailureReason(stdout) }
+    return "git stopped without an error message (status \(output.status))"
   }
 
   static func essentialFailureReason(_ text: String) -> String {

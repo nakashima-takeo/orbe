@@ -129,7 +129,7 @@ final class GitRepoWorktreesListingTests: OrbeTestCase {
     XCTAssertTrue(
       gitIn(partial, ["remote", "-v"]).stdoutText.contains("(fetch) [blob:none]"),
       "前提: 表示の fetch 行に部分クローンのフィルタ名が付く")
-    let opened: GitRepo? = try collect { GitRepo.open(cwd: partial, completion: $0) }
+    let opened = try collect { GitRepo.open(cwd: partial, completion: $0) }.repo
     let partialRepo = try XCTUnwrap(opened)
 
     let remotes = try collect { partialRepo.remotes(completion: $0) }
@@ -276,7 +276,7 @@ final class GitRepoWorktreesListingTests: OrbeTestCase {
   }
 
   private func open() throws -> GitRepo {
-    let opened: GitRepo? = try collect { GitRepo.open(cwd: root, completion: $0) }
+    let opened = try collect { GitRepo.open(cwd: root, completion: $0) }.repo
     return try XCTUnwrap(opened)
   }
 

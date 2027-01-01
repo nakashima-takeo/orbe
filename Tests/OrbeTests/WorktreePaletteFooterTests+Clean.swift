@@ -37,13 +37,14 @@ extension WorktreePaletteFooterTests {
     }
   }
 
-  func testTargetsAndTabHintAppearInListAndFailureOnly() throws {
+  func testTargetsAndTabHintAppearInListAndCleanFailureOnly() throws {
     let list = DesignSceneFixtures.worktreePaletteModel()
     let failed = DesignSceneFixtures.worktreeCleanFailureModel()
     let selection = DesignSceneFixtures.worktreeCleanModel()
     let rail = DesignSceneFixtures.worktreeCleanRailModel()
     let deleting = DesignSceneFixtures.worktreeCleanDeletingModel()
-    for model in [list, failed, selection, rail, deleting] {
+    let unreadable = DesignSceneFixtures.worktreePaletteModel(from: .failed(.timedOut))
+    for model in [list, failed, selection, rail, deleting, unreadable] {
       let window = mountFooter(model, language: .ja)
       defer { window.contentView = nil }
       let nodes = try accessibilityNodes(in: window)
@@ -54,6 +55,16 @@ extension WorktreePaletteFooterTests {
       let texts = try accessibilityStaticTexts(in: window)
       XCTAssertEqual(texts.contains("起動先:"), visible)
       XCTAssertEqual(texts.contains("⇥"), visible)
+    }
+  }
+
+  func testRetryOfAnUnreadableRepositoryKeepsItsKeyInANarrowWindow() throws {
+    for language in Language.allCases {
+      let window = mountFooter(
+        DesignSceneFixtures.worktreePaletteModel(from: .failed(.timedOut)), language: language)
+      defer { window.contentView = nil }
+      window.setContentSize(NSSize(width: 388, height: 40))
+      _ = try button(language == .ja ? "再試行" : "Retry", key: "↵", in: window)
     }
   }
 

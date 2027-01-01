@@ -155,7 +155,8 @@ extension EditorPaneView {
 
   func faceRoot() -> EditorFaceRoot {
     EditorFaceRoot(
-      localization: localization, screen: emptyScreen, scm: scm, underlayKind: underlayKind)
+      localization: localization, screen: emptyScreen, scm: scm, underlayKind: underlayKind,
+      onPress: { [weak self] in self?.focusEditor() })
   }
 
   private var emptyScreen: EditorEmptyView.Screen {
@@ -311,7 +312,7 @@ extension EditorPaneView {
           revealListRow(id)
         }
       case .commits:
-        if session.diffList(in: .changesCommit) == nil, scm.isManaged != false,
+        if session.diffList(in: .changesCommit) == nil, !scm.isUnavailable,
           let first = scm.graph?.commits.first,
           (try? showCommitList(oid: first.oid, origin: .changes)) != nil
         {

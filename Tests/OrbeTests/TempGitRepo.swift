@@ -113,7 +113,7 @@ final class TempGitRepo {
     var opened: GitRepo?
     let done = XCTestExpectation(description: "GitRepo.open")
     GitRepo.open(cwd: dir.path) {
-      opened = $0
+      opened = $0.repo
       done.fulfill()
     }
     XCTWaiter().wait(for: [done], timeout: 20)

@@ -7,7 +7,7 @@ import XCTest
 final class GitRepoFileLinesTests: OrbeTestCase {
   private func counts(_ temp: TempGitRepo, _ path: String, _ diff: GitFileDiff) -> GitLineCounts? {
     var opened: GitRepo?
-    GitRepo.open(cwd: temp.root) { opened = $0 }
+    GitRepo.open(cwd: temp.root) { opened = $0.repo }
     pumpMain(until: { opened != nil }, "開く")
     var result: GitLineCounts??
     opened?.lineCounts(of: path, in: diff) { result = .some($0) }

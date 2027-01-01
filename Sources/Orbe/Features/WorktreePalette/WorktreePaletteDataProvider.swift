@@ -62,7 +62,7 @@ final class WorktreePaletteDataProvider {
 
   private func factsChanged(_ change: WorktreeRepoFacts.Change) {
     switch change {
-    case .outsideRepository:
+    case .notOpened:
       rebuild()
     case .git(let classifying):
       openOpenLists()
@@ -86,8 +86,13 @@ final class WorktreePaletteDataProvider {
   }
 
   func rebuild() {
-    guard let model, facts.isOutsideRepository || facts.hasLandedGit else { return }
-    guard !facts.isOutsideRepository else { return model.setSource(.directory(facts.cwd)) }
+    guard let model else { return }
+    switch facts.opening {
+    case nil: return
+    case .opened: guard facts.hasLandedGit else { return }
+    case .outside: return model.setSource(.directory(facts.cwd))
+    case .failed(let failure): return model.setSource(.failed(failure))
+    }
     let prStates = branchPRStates
     let rows = cleanProbes.map { postPrune in
       WorktreeCleanClassifier.rows(

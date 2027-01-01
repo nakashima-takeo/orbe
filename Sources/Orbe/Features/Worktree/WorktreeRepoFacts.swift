@@ -2,7 +2,7 @@ import Foundation
 
 final class WorktreeRepoFacts {
   enum Change {
-    case outsideRepository
+    case notOpened
     case git(classifying: Bool)
     case gitHubProbed
     case repositoryNamesResolved
@@ -30,8 +30,8 @@ final class WorktreeRepoFacts {
   let remoteFetchLanding = DispatchGroup()
   private(set) var remoteFetchLanded = false
 
-  private(set) var repo: GitRepo?
-  private(set) var isOutsideRepository = false
+  private(set) var opening: GitRepo.Opening?
+  var repo: GitRepo? { opening?.repo }
   private(set) var hasLandedGit = false
   private(set) var mainWorktree: String?
   private(set) var defaultBranchName = "main"
@@ -73,16 +73,13 @@ final class WorktreeRepoFacts {
   }
 
   private func open(_ landed: @escaping (GitRepo) -> Void) {
-    GitRepo.open(cwd: cwd, runner: runner) { [weak self] repo in
+    opening = nil
+    GitRepo.open(cwd: cwd, runner: runner) { [weak self] opening in
       guard let self else { return }
-      guard let repo else {
-        self.isOutsideRepository = true
-        self.probedGitHubState = .notGitHub
-        self.onChange(.outsideRepository)
-        return
-      }
-      self.repo = repo
-      landed(repo)
+      self.opening = opening
+      if let repo = opening.repo { return landed(repo) }
+      if case .outside = opening { self.probedGitHubState = .notGitHub }
+      self.onChange(.notOpened)
     }
   }
 

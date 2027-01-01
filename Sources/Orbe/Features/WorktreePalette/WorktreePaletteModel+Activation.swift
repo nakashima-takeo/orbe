@@ -17,6 +17,7 @@ extension WorktreePaletteModel {
 
   func activate() {
     guard mode == .list, !isLocked else { return }
+    guard source.failure == nil else { return retryOpening() }
     switch activePane {
     case .rail: return focusList()
     case .filter: return toggleFocusedFilter()
@@ -27,6 +28,12 @@ extension WorktreePaletteModel {
       return settlePendingActivation()
     }
     activate(at: selected)
+  }
+
+  func retryOpening() {
+    guard source.failure != nil else { return }
+    setSource(.loading)
+    onRetryOpening()
   }
 
   func escape() {

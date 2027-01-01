@@ -148,6 +148,12 @@ extension JobRunnerTests {
     XCTAssertEqual(
       try fail(Self.location()),
       "the workspace folder is not in a git working tree: \(plain.path)")
+    try Data("x".utf8).write(to: plain.appendingPathComponent(".git"))
+    let unreadable = try fail(Self.location())
+    XCTAssertTrue(
+      unreadable.hasPrefix(
+        "could not open the git repository of the workspace folder: fatal: invalid gitfile format: "
+      ), unreadable)
     XCTAssertEqual(
       repo.git(["worktree", "list", "--porcelain"]).stdoutText.components(separatedBy: "worktree ")
         .count, 2, "main だけが残っている")

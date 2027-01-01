@@ -58,7 +58,7 @@ final class GitWorktreeQueueingTests: OrbeTestCase {
     let fixture = try GitHangFixture()
     try fixture.installHook("post-checkout", body: fixture.waitingBody)
     let repo = try XCTUnwrap(
-      try gitResult { GitRepo.open(cwd: fixture.root, completion: $0) })
+      try gitResult { GitRepo.open(cwd: fixture.root, completion: $0) }.repo)
     let removed = fixture.dir.appendingPathComponent("removed").path
     XCTAssertTrue(fixture.git(["worktree", "add", "--no-checkout", "-q", removed]).isSuccess)
     var events: [String] = []
@@ -89,7 +89,7 @@ final class GitWorktreeQueueingTests: OrbeTestCase {
     let fixture = try GitHangFixture()
     try fixture.installHook("post-checkout", body: fixture.waitingBody)
     let repo = try XCTUnwrap(
-      try gitResult { GitRepo.open(cwd: fixture.root, completion: $0) })
+      try gitResult { GitRepo.open(cwd: fixture.root, completion: $0) }.repo)
     let handle = GitRunner.Handle()
     let mark = GitCreationMark(creator: "test")
     var failure: GitMarkedWorktreeFailure<Never>?
@@ -229,7 +229,8 @@ final class GitWorktreeQueueingTests: OrbeTestCase {
     try fixture.addSubmodule("lib")
     let repo = try fixture.open()
     let linkedPath = fixture.addWorktree("linked", branch: "topic")
-    let linkedRepo = try XCTUnwrap(try gitResult { GitRepo.open(cwd: linkedPath, completion: $0) })
+    let linkedRepo = try XCTUnwrap(
+      try gitResult { GitRepo.open(cwd: linkedPath, completion: $0) }.repo)
     let barePath = fixture.addOrigin()
     let bareRepo = try XCTUnwrap(
       try gitResult { GitRepo.open(mainWorktree: barePath, completion: $0) })
@@ -237,7 +238,7 @@ final class GitWorktreeQueueingTests: OrbeTestCase {
     XCTAssertTrue(
       fixture.git(["worktree", "add", "-q", bareLinkedPath, "main"], in: barePath).isSuccess)
     let bareLinkedRepo = try XCTUnwrap(
-      try gitResult { GitRepo.open(cwd: bareLinkedPath, completion: $0) })
+      try gitResult { GitRepo.open(cwd: bareLinkedPath, completion: $0) }.repo)
 
     let bareDotParent = fixture.dir.appendingPathComponent("bare-dotgit").path
     let bareDotGit = (bareDotParent as NSString).appendingPathComponent(".git")
@@ -259,14 +260,14 @@ final class GitWorktreeQueueingTests: OrbeTestCase {
           "-m", "init",
         ], in: sepWork
       ).isSuccess)
-    let sepRepo = try XCTUnwrap(try gitResult { GitRepo.open(cwd: sepWork, completion: $0) })
+    let sepRepo = try XCTUnwrap(try gitResult { GitRepo.open(cwd: sepWork, completion: $0) }.repo)
     let sepLinked = fixture.dir.appendingPathComponent("sep-linked").path
     XCTAssertTrue(
       fixture.git(["worktree", "add", "-q", "-b", "side", sepLinked], in: sepWork).isSuccess)
     let sepLinkedRepo = try XCTUnwrap(
-      try gitResult { GitRepo.open(cwd: sepLinked, completion: $0) })
+      try gitResult { GitRepo.open(cwd: sepLinked, completion: $0) }.repo)
     let subRepo = try XCTUnwrap(
-      try gitResult { GitRepo.open(cwd: fixture.root + "/lib", completion: $0) })
+      try gitResult { GitRepo.open(cwd: fixture.root + "/lib", completion: $0) }.repo)
 
     for (label, candidate) in [
       ("通常", repo), ("linked", linkedRepo), ("bare", bareRepo), ("bare-linked", bareLinkedRepo),
@@ -284,7 +285,7 @@ final class GitWorktreeQueueingTests: OrbeTestCase {
     try FileManager.default.createDirectory(atPath: otherDir, withIntermediateDirectories: true)
     let linkPath = fixture.dir.appendingPathComponent("repo-link").path
     try FileManager.default.createSymbolicLink(atPath: linkPath, withDestinationPath: fixture.root)
-    let repo = try XCTUnwrap(try gitResult { GitRepo.open(cwd: linkPath, completion: $0) })
+    let repo = try XCTUnwrap(try gitResult { GitRepo.open(cwd: linkPath, completion: $0) }.repo)
 
     var reentered = false
     var listed: [GitWorktree]?

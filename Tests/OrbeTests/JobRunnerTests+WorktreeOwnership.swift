@@ -204,7 +204,7 @@ extension JobRunnerTests {
     let run = try start("job")
     XCTAssertTrue(fixture.pumpUntilHung())
     let created = try worktree(of: run)
-    let repo = try XCTUnwrap(try gitResult { GitRepo.open(cwd: fixture.root, completion: $0) })
+    let repo = try XCTUnwrap(try gitResult { GitRepo.open(cwd: fixture.root, completion: $0) }.repo)
     var nextLeave: (() -> Void)?
     var cleanBeforeNext: (folderMissing: Bool, branchMissing: Bool)?
     GitWorktreeQueue.enter(repo.worktreeQueueKey) { _, leave in

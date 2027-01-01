@@ -8,7 +8,7 @@ extension GitMarkedWorktreeTests {
   @MainActor
   func testSimpleMarkedAddWorktreeCancellingDuringExcludeFailsAndDiscards() throws {
     let fixture = try GitHangFixture()
-    let repo = try XCTUnwrap(try gitResult { GitRepo.open(cwd: fixture.root, completion: $0) })
+    let repo = try XCTUnwrap(try gitResult { GitRepo.open(cwd: fixture.root, completion: $0) }.repo)
     let fifo = fixture.dir.appendingPathComponent("include.fifo").path
     XCTAssertEqual(mkfifo(fifo, 0o600), 0)
     try fixture.installHook(

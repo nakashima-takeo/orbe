@@ -87,6 +87,7 @@ import SwiftUI
     facts: nil, picked: nil)
 
   var onDismiss: () -> Void = {}
+  var onRetryOpening: () -> Void = {}
   var onExecute: (WorktreeDestination, WorktreeFirstInput.Subject?) -> Void = { _, _ in }
   var onOpenURL: (URL) -> Void = { _ in }
   var onCheckBranchName: (String) -> Void = { _ in }
