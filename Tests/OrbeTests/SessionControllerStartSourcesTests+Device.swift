@@ -21,10 +21,10 @@ extension SessionControllerStartSourcesTests {
       firstTabs = Set(tabs.keys)
     }
 
-    func receive() throws {
-      nextTurn()
-      wire.send(["jsonrpc": "2.0", "id": "drained", "method": "list_workspaces"])
-      while let message = wire.nextResponse(), message["id"] == nil {
+    // 次の変化は、前の変化を受け取ったことが Mac に届いてから送られる。
+    func receive(until isReady: (Listing) -> Bool) throws {
+      while !isReady(self) {
+        let message = try XCTUnwrap(wire.nextResponse())
         let change = try decodeRemote(RemoteStateChange.self, from: message["params"])
         for id in change.starts.removed { rows[id] = nil }
         for id in change.tabs.removed { tabs[id] = nil }
@@ -70,7 +70,7 @@ extension SessionControllerStartSourcesTests {
     gitHub.issues = [.issue(12)]
     let request = try begin("issue:12", from: phone)
     pumpMain(until: { hasReachedGate }, timeout: 20, "作成が始まらない")
-    try listing.receive()
+    try listing.receive { $0.rows[request.requestId]?.title != nil }
     XCTAssertEqual(
       listing.rows[request.requestId],
       RemoteState.Start(
@@ -81,7 +81,7 @@ extension SessionControllerStartSourcesTests {
     FileManager.default.createFile(atPath: gate, contents: nil)
     pumpMain(until: { session.workspaces[0].tabs.count == 3 }, timeout: 20, "タブが開かない")
     let tab = try XCTUnwrap(session.workspaces[0].tabs.first { ![1, 2].contains($0.id) })
-    try listing.receive()
+    try listing.receive { $0.tabs[tab.id] != nil }
     XCTAssertEqual(listing.tabs[tab.id]?.startId, request.requestId)
     XCTAssertEqual(listing.rows[request.requestId]?.state, "starting")
     XCTAssertEqual(
@@ -92,8 +92,7 @@ extension SessionControllerStartSourcesTests {
     setReportedState(tab, "working", command: "claude")
     let reply: StartConversationReply = try result("start", on: phone)
     XCTAssertEqual(reply, StartConversationReply(outcome: .started, tabId: tab.id))
-    try listing.receive()
-    XCTAssertEqual(listing.rows, [:])
+    try listing.receive { $0.rows.isEmpty }
     XCTAssertEqual(listing.tabs[tab.id]?.startId, request.requestId)
     let moments = listing.moments.drop { $0.isEmpty }
     XCTAssertFalse(moments.isEmpty)
