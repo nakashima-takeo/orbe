@@ -58,9 +58,16 @@ final class HarnessRewindTests: OrbeTestCase {
     send(try startChild("!say 子の報告") + "\nぶどう", in: hub)
     awaitRest(of: hub)
     XCTAssertNotNil(hub.sessionSnapshot(id: "s2"), "前提: 子がいる")
+    hub.submitHuman("!permission 進行中")
+    let inquiry = try Support.waitForPermission(in: hub, title: "進行中")
+    XCTAssertEqual(
+      try Support.awaitMain { await hub.handoffRoot(to: .agy) }, .appliesNextTurn)
+    try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
+    awaitRest(of: hub)
 
     try rewind(hub, to: "ぶどう", sending: "!recall")
-    XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.kind, .codex)
+    XCTAssertEqual(
+      hub.sessionSnapshot(id: "s1")?.kind, .codex, "戻り先より後に選んだ、次のターンのモデルは残らない")
     XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.model, "fake-small")
     assertMemory(of: hub, has: ["りんご", "みかん"], lacks: ["ぶどう", "子の報告", "s2"])
 

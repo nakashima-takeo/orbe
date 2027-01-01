@@ -42,7 +42,7 @@ extension HarnessAutoFallbackEngineTests {
     }
   }
 
-  private func selectNextTurnCodex(in hub: HarnessHub) throws {
+  func selectNextTurnCodex(in hub: HarnessHub) throws {
     let result = try Support.awaitMain {
       await hub.handoffRoot(to: .codex, model: .explicit("fake-small"), origin: .manual)
     }

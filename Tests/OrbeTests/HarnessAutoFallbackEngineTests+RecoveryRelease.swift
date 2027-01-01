@@ -74,7 +74,10 @@ extension HarnessAutoFallbackEngineTests {
   func testSucceededManualModelSwitchReleasesRecoveryWait() throws {
     let (hub, world) = try startHub(chain: [Support.fake(.claude)])
     defer { Support.shutdown(hub) }
-    hub.submitHuman("!say 途中\n!prompt-error -32003 {}")
+    hub.submitHuman("!permission 途中\n!prompt-error -32003 {}")
+    let inquiry = try Support.waitForPermission(in: hub, title: "途中")
+    try selectNextTurnCodex(in: hub)
+    try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
     pumpMain(until: { Probe.isWaitingRecovery(hub) }, timeout: Support.timeout, "回復待ちへの移行")
 
     let result = try Support.awaitMain { await hub.setModel("fake-large", origin: .manual) }
@@ -91,6 +94,8 @@ extension HarnessAutoFallbackEngineTests {
       return XCTFail("次のターンは完了する: \(Probe.outcomes(hub))")
     }
     XCTAssertEqual(Probe.deliveredCount(hub), 2)
+    XCTAssertEqual(hub.rootSession.kind, .claude, "その場の切替は、先に選んだ次のターンのモデルを置き換える")
+    XCTAssertEqual(hub.rootSession.currentModel, "fake-large")
   }
 
   func testPolicyChangeWithoutLimitCandidatesStopsRecoveryWait() throws {
