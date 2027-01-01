@@ -215,7 +215,7 @@ import OrbeRemoteWire
     defer { sending -= 1 }
     let deadline = link.makeDeadline()
     do throws(RequestFailure) {
-      return try await retrying(while: canRetry) { () throws(RequestFailure) in
+      return try await retrying(while: canRetry, by: deadline) { () throws(RequestFailure) in
         try await work(link, deadline)
       }
     } catch {
@@ -232,11 +232,14 @@ import OrbeRemoteWire
   }
 
   func retrying<Reply>(
-    while canRetry: () -> Bool, _ work: () async throws(RequestFailure) -> Reply
+    while canRetry: () -> Bool, by deadline: ContinuousClock.Instant? = nil,
+    _ work: () async throws(RequestFailure) -> Reply
   ) async throws(RequestFailure) -> Reply {
     for _ in 0..<3 {
       do throws(RequestFailure) { return try await work() } catch {
         guard case .unavailable = error, canRetry() else { throw error }
+        // 期限を過ぎてから送り直すと、断られた理由が「接続できない」に替わる。
+        if let deadline, ContinuousClock.now + retryInterval >= deadline { throw error }
       }
       try? await Task.sleep(for: retryInterval)
     }

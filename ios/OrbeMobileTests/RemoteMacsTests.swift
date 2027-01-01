@@ -36,14 +36,15 @@ import Testing
   }
 
   func makeMacs(
-    _ link: FakeLink, registering registration: FakeRegistration? = nil
+    _ link: FakeLink, registering registration: FakeRegistration? = nil,
+    retryInterval: Duration = .zero
   ) throws -> RemoteMacs {
     var store = RegistrationStore(folder: folder)
     try store.save(key: Data([7]), for: mac.id)
     try store.save(mac)
     return RemoteMacs(
       folder: folder, links: makeLinks(link, registering: registration), pushKeys: pushKeys.keys,
-      retryInterval: .zero)
+      retryInterval: retryInterval)
   }
 
   func registration(of mac: RegisteredMac) throws -> Registration {
@@ -162,6 +163,16 @@ import Testing
       _ = try await macs.instruct(tab, "続けて", attempt: UUID())
     }
     #expect(link.instructions.count == 5)
+  }
+
+  @Test("断られた指示を期限までに送り直せなければ、送り直さず、断られた理由を示す") func stopsRetryingAtTheDeadline() async throws {
+    let link = FakeLink(mac, tabs: [.row("idle")])
+    link.replies = Array(repeating: .failure(.unavailable(message: "")), count: 4)
+    let macs = try makeMacs(link, retryInterval: .seconds(20))
+    await #expect(throws: Failure.unavailable) {
+      _ = try await macs.instruct(tab, "続けて", attempt: UUID())
+    }
+    #expect(link.instructions.count == 1)
   }
 
   @Test(
