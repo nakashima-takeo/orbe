@@ -291,7 +291,7 @@ extension HarnessAgyProbeTests {
         try Data().write(to: log)
         let result = try fetch(resolver, path: bin.path, custom: custom)
         XCTAssertEqual(result.models, .unavailable(reason))
-        XCTAssertEqual(result.usage, .unavailable)
+        XCTAssertEqual(result.usage, .notQueried)
         XCTAssertEqual(try Data(contentsOf: log), Data(), "\(profile) \(custom)")
       }
     }

@@ -194,6 +194,7 @@ struct HarnessCLIQuota: Equatable, Sendable, Identifiable {
   let pools: [HarnessQuotaPool]
   let updatedAt: Date?
   let isRefreshing: Bool
+  let isPartial: Bool
   let overage: HarnessOverageQuota?
 
   var id: HarnessAgentKind { kind }
@@ -204,8 +205,9 @@ struct HarnessCLIQuota: Equatable, Sendable, Identifiable {
     pools: [HarnessQuotaPool],
     updatedAt: Date?,
     isRefreshing: Bool,
-    overage: HarnessOverageQuota? = nil
+    overage: HarnessOverageQuota? = nil, isPartial: Bool = false
   ) {
+    self.isPartial = isPartial
     self.kind = kind
     self.state = state
     self.pools = pools
@@ -274,7 +276,7 @@ struct HarnessCLIQuota: Equatable, Sendable, Identifiable {
         let haystack = "\(pool.id) \(pool.label ?? "")".lowercased()
         return markers.contains { haystack.contains($0) }
       }
-      return (matched ?? candidates.first).map { [$0] } ?? []
+      return (matched ?? (isPartial ? nil : candidates.first)).map { [$0] } ?? []
     }
   }
 
@@ -337,5 +339,6 @@ enum HarnessUsageSignal: Equatable, Sendable {
 enum HarnessUsageFetchOutcome: Equatable, Sendable {
   case loaded(pools: [HarnessQuotaPool], overage: HarnessOverageQuota?)
   case unavailable
+  case notQueried
   case failed
 }

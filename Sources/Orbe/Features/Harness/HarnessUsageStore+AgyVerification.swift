@@ -78,15 +78,10 @@ extension HarnessUsageStore {
       let verifies =
         self.latestAgyVerification[key]?.serial == serial && generation == self.source(for: key)
       guard !Task.isCancelled, !self.isTerminating, verifies || ownsRefresh else { return nil }
-      if let usage = self.agyUsageByCommand[key.customAdapterCommand],
-        usage.lastRefreshSerial > serial, usage.adapterCommand.hasSameTarget(as: key.target)
-      {
-        return self.confirmedQuota(from: outcome, for: .agy)
-      }
       return self.applyStandaloneOutcome(
         .init(outcome: outcome, adapterCommand: usage.adapterCommand),
         for: refreshKey, isManual: ownsRefresh && refresh?.isManual == true,
-        refreshSerial: ownsRefresh ? serial : nil)
+        refreshSerial: serial, ownsRefresh: ownsRefresh)
     }
     let running = RefreshOperation(serial: serial, task: task)
     if let previous, previous.hasRequesters {

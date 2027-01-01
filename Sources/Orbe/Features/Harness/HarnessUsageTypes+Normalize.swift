@@ -265,12 +265,18 @@ extension HarnessCLIQuota {
     model: String?,
     hints: HarnessQuotaModelHints,
     at now: Date
-  ) -> (pools: [HarnessQuotaPool], overage: HarnessOverageQuota?)? {
+  ) -> HarnessCLIQuota? {
+    func confirmed(_ pools: [HarnessQuotaPool], _ overage: HarnessOverageQuota?) -> HarnessCLIQuota
+    {
+      HarnessCLIQuota(
+        kind: kind, state: .loaded, pools: pools, updatedAt: now, isRefreshing: false,
+        overage: overage, isPartial: kind == .agy && (state != .loaded || isPartial))
+    }
     let base = state == .loaded ? pools : []
     if var patched = HarnessOverageQuota.applyingRuntimeExceeded(detail, kind: kind, to: overage) {
       patched.runtimeRejection = runtimeRejection(
         forModel: model, hints: hints, overage: patched, at: now)
-      return (base, patched)
+      return confirmed(base, patched)
     }
     let identifiesPool =
       detail.poolId != nil || detail.meterId != nil
@@ -284,7 +290,8 @@ extension HarnessCLIQuota {
         usedFraction: rateLimit.utilization ?? 1.0,
         resetsAt: rateLimit.resetsAt ?? detail.resetsAt, status: .exceeded)
     {
-      return (HarnessQuotaPool.replacing(in: base, descriptor: descriptor, window: window), overage)
+      return confirmed(
+        HarnessQuotaPool.replacing(in: base, descriptor: descriptor, window: window), overage)
     }
     let target = runtimeExceededTarget(detail, model: model, hints: hints, base: base, at: now)
     let existing = base.first { $0.id == target.poolId }
@@ -295,10 +302,12 @@ extension HarnessCLIQuota {
       }
     guard
       let window = HarnessQuotaWindow(
-        usedFraction: 1.0, resetsAt: detail.resetsAt ?? existingWindow?.resetsAt,
+        usedFraction: 1.0,
+        resetsAt: detail.resetsAt ?? existingWindow?.resetsAt.flatMap { $0 > now ? $0 : nil },
         status: .exceeded)
-    else { return (base, overage) }
-    return (HarnessQuotaPool.replacing(in: base, descriptor: target, window: window), overage)
+    else { return confirmed(base, overage) }
+    return confirmed(
+      HarnessQuotaPool.replacing(in: base, descriptor: target, window: window), overage)
   }
 
   private func runtimeRejection(

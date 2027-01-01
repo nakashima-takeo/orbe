@@ -14,6 +14,7 @@ final class HarnessUsageStore {
   struct RefreshKey: Hashable {
     let kind: HarnessAgentKind
     let agyCommand: String?
+    var cwd: String?
   }
 
   private(set) var quotasByKind: [HarnessAgentKind: HarnessCLIQuota]
@@ -44,7 +45,7 @@ final class HarnessUsageStore {
   @ObservationIgnored private var workspaceConfigGeneration: [HarnessAgentKind: [UUID: UInt64]] =
     [:]
   @ObservationIgnored var agyAttempts: [AgyTarget: TimeInterval] = [:]
-  @ObservationIgnored var agyUsageByCommand: [String?: AgyUsage] = [:]
+  var agyUsageByTarget: [AgyTarget: AgyUsage] = [:]
   @ObservationIgnored var latestAgyVerification: [AgyVerificationKey: RefreshOperation] = [:]
   @ObservationIgnored var onPolicyChange: (@MainActor (RefreshKey, Bool) -> Void)?
   @ObservationIgnored private var changeObservers: [UUID: (HarnessAgentKind) -> Void] = [:]
@@ -222,10 +223,14 @@ final class HarnessUsageStore {
       agyAttempts = agyAttempts.filter {
         uptime - $0.value < configuration.turnEndStandaloneCooldown
       }
-      agyAttempts[AgyTarget(command: key.agyCommand, adapter: adapterCommand?.target)] = uptime
+      agyAttempts[AgyTarget(command: key.agyCommand, adapter: adapterCommand)] = uptime
     } else {
       schedules[kind, default: Schedule()].attempted = uptime
     }
+    return issueSerial()
+  }
+
+  func issueSerial() -> UInt64 {
     nextSerial &+= 1
     return nextSerial
   }
@@ -258,7 +263,8 @@ final class HarnessUsageStore {
     updatedAt: Date?,
     overage: HarnessOverageQuota?,
     isRefreshing: Bool? = nil,
-    isManual: Bool = false
+    isManual: Bool = false,
+    isPartial: Bool? = nil
   ) {
     let next = HarnessCLIQuota(
       kind: current.kind,
@@ -266,7 +272,7 @@ final class HarnessUsageStore {
       pools: pools,
       updatedAt: updatedAt,
       isRefreshing: isRefreshing ?? current.isRefreshing,
-      overage: overage
+      overage: overage, isPartial: isPartial ?? current.isPartial
     )
     if next != current { quotasByKind[current.kind] = next }
     let changed = state != current.state || pools != current.pools || overage != current.overage

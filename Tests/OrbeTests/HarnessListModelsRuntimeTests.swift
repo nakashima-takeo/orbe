@@ -263,12 +263,12 @@ final class HarnessListModelsRuntimeTests: OrbeTestCase {
     first.release()
     HarnessEngineTestSupport.awaitMainVoid { await joined.value }
     XCTAssertEqual(
-      runtime.usageStore.agyUsage(for: "a acp")?.confirmed?.pools, [exhausted])
+      runtime.usageStore.launchQuotas(agyCommand: "a acp")[.agy]?.pools, [exhausted])
     let available = HarnessFallbackFixtures.pool("gemini", fiveHour: 5, resetsIn: nil)
     usage.outcomes.set([.agy: .loaded(pools: [available], overage: nil)])
     second.release()
     HarnessEngineTestSupport.awaitMainVoid { await other.value }
-    XCTAssertEqual(runtime.usageStore.agyUsage(for: "b acp")?.confirmed?.pools, [available])
+    XCTAssertEqual(runtime.usageStore.launchQuotas(agyCommand: "b acp")[.agy]?.pools, [available])
     XCTAssertEqual(runtime.usageStore.quota(for: .agy).pools, [available])
     modelGate.release()
     let json = try HarnessEngineTestSupport.awaitMain { try await request.value }

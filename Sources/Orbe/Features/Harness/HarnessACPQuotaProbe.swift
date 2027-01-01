@@ -85,7 +85,7 @@ final class HarnessStandaloneUsageProvider: HarnessUsageProvider, @unchecked Sen
         for: .agy, customCommand: customAdapterCommand, path: pathProvider())
     }.value
     guard let usage = adapterCommand.flatMap(HarnessAgyUsageCommand.init(adapterCommand:)) else {
-      return .init(outcome: .unavailable, adapterCommand: adapterCommand)
+      return .init(outcome: .notQueried, adapterCommand: adapterCommand)
     }
     return .init(outcome: await fetchAgyQuota(usage), adapterCommand: adapterCommand)
   }

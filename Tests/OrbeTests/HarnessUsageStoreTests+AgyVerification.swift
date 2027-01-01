@@ -62,7 +62,7 @@ extension HarnessUsageStoreTests {
       gate.release()
 
       XCTAssertEqual(try value(verification), verdict)
-      XCTAssertEqual(store.agyUsage(for: nil)?.confirmed?.pools, [limit])
+      XCTAssertEqual(store.launchQuotas(agyCommand: nil)[.agy]?.pools, [limit])
       XCTAssertEqual(store.quota(for: .agy).pools, [limit])
       XCTAssertFalse(store.isAnyRefreshing)
       finish(store.refresh(kinds: [.agy], force: false))
@@ -134,7 +134,7 @@ extension HarnessUsageStoreTests {
     provider.outcomes.set([.agy: .loaded(pools: [limit], overage: nil)])
     for command in ["a acp", "b acp"] {
       finish(store.refresh(kinds: [.agy], customAdapterCommands: [.agy: command]))
-      XCTAssertEqual(store.agyUsage(for: command)?.confirmed?.pools, [limit])
+      XCTAssertEqual(store.launchQuotas(agyCommand: command)[.agy]?.pools, [limit])
     }
 
     provider.agyAdapters.mutate {
@@ -142,8 +142,8 @@ extension HarnessUsageStoreTests {
     }
     store.invalidateAdapterConfiguration(for: .agy, scope: .all)
 
-    XCTAssertEqual(store.agyUsage(for: "a acp")?.confirmed?.pools, [limit])
-    XCTAssertNil(store.agyUsage(for: "b acp"))
+    XCTAssertEqual(store.launchQuotas(agyCommand: "a acp")[.agy]?.pools, [limit])
+    XCTAssertNil(store.launchQuotas(agyCommand: "b acp")[.agy])
     finish(store.refresh(kinds: [.agy], force: false))
     XCTAssertEqual(provider.calls.get().map(\.command), ["a acp", "b acp", nil])
   }
@@ -192,7 +192,8 @@ extension HarnessUsageStoreTests {
       provider.outcomes.set([.agy: .loaded(pools: [available], overage: nil)])
       normal.release()
       finish(refresh)
-      XCTAssertEqual(store.agyUsage(for: "front acp")?.confirmed?.state, cancels ? nil : .loaded)
+      XCTAssertEqual(
+        store.launchQuotas(agyCommand: "front acp")[.agy]?.state, cancels ? nil : .loaded)
       XCTAssertEqual(store.quota(for: .agy).pools, cancels ? [] : [available])
       XCTAssertTrue(store.isAnyRefreshing)
       let exhausted = pool("gemini", used: 1, resetsAt: baseDate + 3_600)
@@ -200,7 +201,7 @@ extension HarnessUsageStoreTests {
       verification.release()
       XCTAssertEqual(try value(check), HarnessFallbackFixtures.verifiedAgyExhaustion(exhausted))
       XCTAssertEqual(
-        store.agyUsage(for: "front acp")?.confirmed?.pools, [cancels ? exhausted : available])
+        store.launchQuotas(agyCommand: "front acp")[.agy]?.pools, [cancels ? exhausted : available])
       XCTAssertFalse(store.isAnyRefreshing)
     }
   }
@@ -228,7 +229,7 @@ extension HarnessUsageStoreTests {
     pumpMain(until: { warning.hasEntered })
     finish(refresh)
     XCTAssertTrue(normal.wasCancelled)
-    XCTAssertEqual(store.agyUsage(for: "a acp")?.confirmed?.pools, [limit])
+    XCTAssertEqual(store.launchQuotas(agyCommand: "a acp")[.agy]?.pools, [limit])
     XCTAssertEqual(store.quota(for: .agy).pools, [other])
     provider.outcomes.set([.agy: .failed])
     warning.release()

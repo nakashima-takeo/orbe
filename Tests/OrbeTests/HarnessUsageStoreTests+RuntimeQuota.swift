@@ -10,7 +10,7 @@ extension HarnessUsageStoreTests {
     return try XCTUnwrap(HarnessACPDecode.quotaStatus(value))
   }
 
-  private func exceeded(
+  func exceeded(
     poolId: String? = nil,
     meterId: String? = nil,
     resetsAt: Date? = nil,

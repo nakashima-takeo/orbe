@@ -71,39 +71,32 @@ extension HarnessUsageStore {
   struct AgyTarget: Hashable {
     let command: String?
     let adapter: HarnessAdapterCommand?
+
+    init(command: String?, adapter: HarnessAdapterCommand?) {
+      self.command = command
+      self.adapter = adapter?.target
+    }
   }
 
   struct AgyUsage {
-    let adapterCommand: HarnessAdapterCommand?
     var confirmed: HarnessCLIQuota?
     var lastRefreshSerial: UInt64 = 0
     var schedule = Schedule()
   }
 
-  func agyUsage(for customAdapterCommand: String?) -> AgyUsage? {
-    guard let usage = agyUsageByCommand[customAdapterCommand],
-      usage.adapterCommand.hasSameTarget(as: agyAdapterCommandProvider(customAdapterCommand))
-    else { return nil }
-    return usage
+  func agyQuota(for adapter: HarnessAdapterCommand) -> HarnessCLIQuota? {
+    agyUsageByTarget[AgyTarget(command: adapter.customAdapterCommand, adapter: adapter)]?.confirmed
   }
 
-  func launchQuotas(agyCommand: String?) -> [HarnessAgentKind: HarnessCLIQuota] {
+  func launchQuotas(
+    agyCommand: String?, cwd: String? = nil
+  ) -> [HarnessAgentKind: HarnessCLIQuota] {
+    let command = agyAdapterCommandProvider(agyCommand)
+    let target = AgyTarget(
+      command: agyCommand, adapter: cwd.map { command?.inDirectory($0) } ?? command)
     var quotas = quotasByKind
-    quotas[.agy] = agyUsage(for: agyCommand)?.confirmed
+    quotas[.agy] = agyUsageByTarget[target]?.confirmed
     return quotas
-  }
-
-  func updateAgyUsage(
-    for key: RefreshKey, adapterCommand: HarnessAdapterCommand?, _ update: (inout AgyUsage) -> Void
-  ) {
-    var usage = AgyUsage(adapterCommand: adapterCommand)
-    if let known = agyUsageByCommand[key.agyCommand],
-      known.adapterCommand.hasSameTarget(as: adapterCommand)
-    {
-      usage = known
-    }
-    update(&usage)
-    agyUsageByCommand[key.agyCommand] = usage
   }
 
   func shouldAttempt(
@@ -112,11 +105,10 @@ extension HarnessUsageStore {
     var schedule: Schedule
     let quota: HarnessCLIQuota
     if key.kind == .agy {
-      let known = agyUsageByCommand[key.agyCommand]
-      let usage = known?.adapterCommand.hasSameTarget(as: adapterCommand) == true ? known : nil
+      let target = AgyTarget(command: key.agyCommand, adapter: adapterCommand)
+      let usage = agyUsageByTarget[target]
       schedule = usage?.schedule ?? Schedule()
-      schedule.attempted =
-        agyAttempts[AgyTarget(command: key.agyCommand, adapter: adapterCommand?.target)]
+      schedule.attempted = agyAttempts[target]
       quota = usage?.confirmed ?? .idle(.agy)
     } else {
       schedule = schedules[key.kind, default: Schedule()]

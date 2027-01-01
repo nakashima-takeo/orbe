@@ -29,7 +29,7 @@ extension HarnessAutoFallbackEngineTests {
     _ = runtime.usageStore.addChangeObserver { [weak runtime] kind in
       guard let store = runtime?.usageStore else { return }
       world.quotas[kind] =
-        kind == .agy ? store.agyUsage(for: "a acp")?.confirmed : store.quota(for: kind)
+        kind == .agy ? store.launchQuotas(agyCommand: "a acp")[.agy] : store.quota(for: kind)
     }
     return runtime
   }
