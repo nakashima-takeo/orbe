@@ -2,7 +2,7 @@ import Foundation
 
 extension WorktreeStartSourceProvider {
   func prepare(
-    _ id: String, by creation: WorktreeDeviceCreation
+    _ id: String, by creation: WorktreeDeviceCreation, setTitle: @MainActor (String) -> Void
   ) async -> WorktreeRepoFacts.DirectoryResolution {
     guard let source = WorktreeStartSource(id: id) else {
       return .failed(facts.localization.string(.conversationStartSourceNotFound))
@@ -12,10 +12,11 @@ extension WorktreeStartSourceProvider {
       return self.item(kind, number) == nil
     }
     facts.load()
-    let quitting = facts.localization.string(.conversationStartQuitting)
+    let stopped = { (reason: L10nKey?) in reason.map(self.facts.localization.string) }
     let plan = await value {
-      creation.handle.isCancelled ? .unavailable(quitting) : self.plan(for: source)
+      stopped(creation.stopReason).map(WorktreeStartPlan.unavailable) ?? self.plan(for: source)
     }
+    if let title = title(of: source) { setTitle(title) }
     switch plan {
     case .unavailable(let reason): return .failed(reason)
     case .ready(let destination):
@@ -25,7 +26,9 @@ extension WorktreeStartSourceProvider {
         self?.changed()
       }
       return await value {
-        resolution ?? (creation.hasStoppedBeforeMaking ? .failed(quitting) : nil)
+        resolution
+          ?? stopped(creation.stopReasonBeforeMaking)
+          .map(WorktreeRepoFacts.DirectoryResolution.failed)
       }
     }
   }
@@ -54,6 +57,14 @@ extension WorktreeStartSourceProvider {
       }
       if isFetching(kind) { return nil }
       return gitHubFailure(kind).map(WorktreeStartPlan.unavailable) ?? planner.notFound
+    }
+  }
+
+  private func title(of source: WorktreeStartSource) -> String? {
+    switch source {
+    case .newBranch: nil
+    case .localBranch(let name), .remoteBranch(let name): name
+    case .item(let kind, let number): item(kind, number)?.title
     }
   }
 

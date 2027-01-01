@@ -162,6 +162,14 @@ struct RemoteDevice {
   }
 }
 
+extension RemoteRequestLog.Progress {
+  static func observing(
+    save: @escaping @MainActor (Reply) -> Void = { _ in },
+    setTitle: @escaping @MainActor (String) -> Void = { _ in },
+    confirmStart: @escaping @MainActor () -> Void = {}
+  ) -> Self { Self(save: save, setTitle: setTitle, confirmStart: confirmStart) }
+}
+
 extension WireClient {
   func call(
     _ method: String, _ request: some Encodable, file: StaticString = #filePath, line: UInt = #line

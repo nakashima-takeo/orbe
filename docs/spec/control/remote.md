@@ -22,7 +22,7 @@ Mac の設定で登録した iPhone 等のデバイスから、Tailscale 経由�
 
 ## 許可動詞・エラー・アプリ側責務
 
-- **許可動詞と `unregister`**: デバイス許可は接続相手別の明示表で限定する（`list_workspaces`・`list_tabs`・`get_tab_text`・[`read_conversation`](../agent/last-exchange.md)・[`watch_state`](state.md)・[`list_start_options`・`list_start_sources`・`start_conversation`](start.md)・[`send_instruction`・`mark_read`](#次の指示と完了の既読)・[`get_request`・`answer_request`](requests.md)・[`register_push`](push.md)・`unregister`。起動コマンドに秘密情報を含みうる `list_agents` は除外）。デバイス専用動詞は公開鍵必須型で `control.sock` へ混入させず、`unregister` は自分の登録だけを解除し、応答してから、そのデバイスの接続をすべて切る（`-32000` の応答は、解除は効いたが保存できていないことを表す。保存できないまま Orbe を開き直すと登録が戻るので、デバイスは、解除を確かめられなかったときと同じ案内を出す）。デバイスは、ほかの要求の応答を受け取り終えてから `unregister` を送り（先に送ると、指示などの結果を取りこぼすため。`start_conversation` だけは、待たなくても会話が続く）、その後は何も送らない。
+- **許可動詞と `unregister`**: デバイス許可は接続相手別の明示表で限定する（`list_workspaces`・`list_tabs`・`get_tab_text`・[`read_conversation`](../agent/last-exchange.md)・[`watch_state`](state.md)・[`list_start_options`・`list_start_sources`・`start_conversation`](start.md)・[`get_start`・`cancel_start`・`dismiss_start`](starts.md)・[`send_instruction`・`mark_read`](#次の指示と完了の既読)・[`get_request`・`answer_request`](requests.md)・[`register_push`](push.md)・`unregister`。起動コマンドに秘密情報を含みうる `list_agents` は除外）。デバイス専用動詞は公開鍵必須型で `control.sock` へ混入させず、`unregister` は自分の登録だけを解除し、応答してから、そのデバイスの接続をすべて切る（`-32000` の応答は、解除は効いたが保存できていないことを表す。保存できないまま Orbe を開き直すと登録が戻るので、デバイスは、解除を確かめられなかったときと同じ案内を出す）。デバイスは、ほかの要求の応答を受け取り終えてから `unregister` を送り（先に送ると、指示などの結果を取りこぼすため。`start_conversation` だけは、待たなくても会話が続く）、その後は何も送らない。
 - **追加エラー**: `-32010` 未認証 / `-32011` 未登録または署名不一致 / `-32012` 登録情報期限切れ・取消 / `-32013` 別デバイス登録済み。
 - **アプリ側契約**: 自端末も `fd7a:115c:a1e0::/48` 保有を検証してから接続する。`-32011` 受信で鍵を自動削除しない（偽応答対策）。生存確認はアプリ側で行い、未知フィールドは無視する。
 

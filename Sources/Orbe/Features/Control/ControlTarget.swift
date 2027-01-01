@@ -32,6 +32,7 @@ protocol ControlTarget: ControlHarnessTarget, ControlHarnessPluginTarget {
     -> StartSources
   func controlStartConversation(_ request: StartConversationRequest) throws(ControlError)
     -> RemoteRequestLog.Started<StartConversationReply>
+  @MainActor func controlCancelStart(_ startId: UUID) -> RemoteRequestLog.Started<CancelStartReply>
   @MainActor func controlSendInstruction(_ request: SendInstructionRequest) throws(ControlError)
     -> RemoteRequestLog.Started<SendInstructionReply>
   @MainActor func controlMarkRead(_ request: MarkReadRequest) throws(ControlError) -> MarkReadReply

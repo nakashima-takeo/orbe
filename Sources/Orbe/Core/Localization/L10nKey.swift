@@ -1385,6 +1385,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsPushReasonOtherApp
   case settingsPushReasonClock
   case conversationStartQuitting
+  case conversationStartStopped
   case conversationStartDetecting
   case conversationStartAgentUnavailable
   case conversationStartTerminalsUnavailable

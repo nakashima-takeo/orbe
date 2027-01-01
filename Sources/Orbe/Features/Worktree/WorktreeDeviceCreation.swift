@@ -3,14 +3,22 @@ import Foundation
 final class WorktreeDeviceCreation {
   let mark: GitCreationMark
   let handle = GitRunner.Handle()
+  let hasTab: (_ folder: String) -> Bool
   private(set) var made: GitMarkedWorktree?
+  private(set) var stopReason: L10nKey?
   private var isMaking = false
 
-  init(requestId: UUID) {
+  init(requestId: UUID, hasTab: @escaping (_ folder: String) -> Bool) {
     mark = GitCreationMark(creator: "remote request \(requestId.uuidString)")
+    self.hasTab = hasTab
   }
 
-  var hasStoppedBeforeMaking: Bool { handle.isCancelled && !isMaking }
+  var stopReasonBeforeMaking: L10nKey? { isMaking ? nil : stopReason }
+
+  func stop(_ reason: L10nKey) {
+    stopReason = stopReason ?? reason
+    handle.cancel()
+  }
 
   func add(
     _ new: GitMarkedWorktree, to repo: GitRepo, localization: LocalizationStore,
@@ -23,7 +31,7 @@ final class WorktreeDeviceCreation {
         repo.discardBranch(of: new, holding: abort.lease) { branch in
           let left = Self.leftovers(
             of: new, folder: abort.folderDiscard, branch: branch, localization)
-          finish(([Self.text(abort.failure, localization)] + left).joined(separator: "\n"))
+          finish(([self.text(abort.failure, localization)] + left).joined(separator: "\n"))
         }
       },
       completion: { (result: GitMarkedWorktreeResult<String>) in
@@ -33,7 +41,7 @@ final class WorktreeDeviceCreation {
           self.made = new
           completion(nil)
         case .cancelledBeforeEnter:
-          completion(localization.string(.conversationStartQuitting))
+          completion(self.text(.cancelled, localization))
         case .aborted(let failure):
           completion(failure)
         }
@@ -45,18 +53,20 @@ final class WorktreeDeviceCreation {
     completion: @escaping (_ left: [String]) -> Void
   ) {
     guard let made else { return completion([]) }
-    repo.discardWorktree(path: made.path, mark: made.mark, gitHasWritten: true) { folder in
+    repo.discardWorktree(
+      path: made.path, mark: made.mark, gitHasWritten: true, isInUse: made.isInUse
+    ) { folder in
       repo.discardBranch(of: made) { branch in
         completion(Self.leftovers(of: made, folder: folder, branch: branch, localization))
       }
     }
   }
 
-  private static func text(
+  private func text(
     _ failure: GitMarkedWorktreeFailure<Never>, _ localization: LocalizationStore
   ) -> String {
     switch failure {
-    case .cancelled: localization.string(.conversationStartQuitting)
+    case .cancelled: localization.string(stopReason ?? .conversationStartStopped)
     case .failed(let failure): failure.text(localization)
     }
   }
