@@ -31,6 +31,20 @@ extension MacLinkTests {
     XCTAssertEqual(connections().map { $0 === registered }, [true], "つなぎ直した")
   }
 
+  func testTheTimeTakenToAcceptTheNumberDoesNotShiftTheClock() throws {
+    let (mac, phone) = makePair()
+    let registering = phone.register(try mac.offer())
+    let code = try registering.awaitCode()
+    pumpMain(until: { mac.pending?.candidate != nil }, "番号が届かない")
+    try mac.approve()
+    pumpMain(until: { registering.registration.isApproved }, "応答が届かない")
+    phone.date += 60
+    registering.registration.accept(code)
+    let link = try registering.attempt.value()
+    awaitStatus(.connected, of: link)
+    XCTAssertEqual(link.clockOffset, Phone.clockOffset, accuracy: 0.001)
+  }
+
   func testTheMacSaysWhyItDoesNotRegister() throws {
     let (mac, phone) = makePair()
     let info = try mac.offer()

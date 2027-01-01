@@ -150,7 +150,7 @@ public final class MacLink {
     let timeout = clock.run(after: Self.connectionTimeout) { connection.close() }
     defer { timeout.cancel() }
     do throws(UnreachableReason) {
-      try await signIn(on: connection, greetedBy: approval?.reply)
+      try await signIn(on: connection, following: approval)
       return connection
     } catch {
       connection.close()
@@ -163,15 +163,15 @@ public final class MacLink {
   }
 
   private func signIn(
-    on connection: MacConnection, greetedBy greeting: HelloReply?
+    on connection: MacConnection, following approval: RegistrationApproval?
   ) async throws(UnreachableReason) {
-    let reply = if let greeting { greeting } else { try await connection.greet() }
+    let reply = if let approval { approval.reply } else { try await connection.greet() }
+    let offset = reply.now.date.timeIntervalSince(approval?.repliedAt ?? date())
     guard reply.endpoint == connection.endpoint.text else {
       // 相手は本物の Mac で、途中で中継されている。解除を送ると、正しい登録まで消える。
       Self.log.error("つないだ宛先が、Mac の答えた宛先と異なる")
       throw .noResponse
     }
-    let offset = reply.now.date.timeIntervalSince(date())
     let verbs = Set(reply.verbs.compactMap(Verb.init))
     guard verbs.isSuperset(of: Verb.needed) else { throw .orbeOutdated }
     let state = try await connection.watchState()

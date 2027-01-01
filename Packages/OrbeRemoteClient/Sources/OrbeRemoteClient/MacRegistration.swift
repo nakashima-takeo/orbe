@@ -5,6 +5,7 @@ import OrbeRemoteWire
 struct RegistrationApproval {
   let connection: MacConnection
   let reply: HelloReply
+  let repliedAt: Date
 }
 
 // 両方の画面に出した番号を、利用者が Mac とデバイスのそれぞれで認めるまで、何も保存しない。
@@ -117,7 +118,7 @@ public final class MacRegistration {
   private func register() async throws(RegistrationFailure) -> MacLink {
     while true {
       let proposal = try await propose()
-      guard let reply = try await approval(of: proposal) else {
+      guard let approval = try await approval(of: proposal) else {
         (code, isAccepted) = (nil, false)
         continue
       }
@@ -125,8 +126,7 @@ public final class MacRegistration {
       while !isAccepted { try await waitForChange() }
       let link = MacLink(
         proposal.mac, key: key, tailnet: tailnet, access: access, clock: clock, date: date)
-      link.resume(
-        following: connection.map { RegistrationApproval(connection: $0, reply: reply) })
+      link.resume(following: approval)
       return link
     }
   }
@@ -168,29 +168,32 @@ public final class MacRegistration {
   // 番号を出した後に切れたら、同じ番号のままつなぎ直す。続けて断られたら、番号は Mac に届いていない。
   private func approval(
     of proposal: Proposal
-  ) async throws(RegistrationFailure) -> HelloReply? {
+  ) async throws(RegistrationFailure) -> RegistrationApproval? {
     code = proposal.code
-    var reply: Result<HelloReply, MacConnection.CallFailure> = await proposal.connection.reply(
+    var connection = proposal.connection
+    var reply: Result<HelloReply, MacConnection.CallFailure> = await connection.reply(
       to: .confirm, RegistrationNonce(nonce: proposal.nonce))
     var refusals = 0
     while true {
       switch reply {
-      case .success(let reply): return reply
+      case .success(let reply):
+        return RegistrationApproval(connection: connection, reply: reply, repliedAt: date())
       case .failure(.lost): break
       case .failure(let error): throw failure(error)
       }
       guard !hasExpired else { throw .expired }
       try? await clock.sleep(for: MacLink.quickRetryInterval)
       try await waitUntilReady()
-      guard tailnet.isUp(), let connection = open(proposal.mac.endpoint) else { continue }
+      guard tailnet.isUp(), let next = open(proposal.mac.endpoint) else { continue }
       do throws(MacConnection.SecuringFailure) {
-        try await secure(connection)
+        try await secure(next)
       } catch {
         refusals = error == .turnedAway ? refusals + 1 : 0
         if refusals == Self.refusalLimit { return nil }
         continue
       }
       refusals = 0
+      connection = next
       reply = await connection.reply(to: .hello, Nothing())
     }
   }
