@@ -29,6 +29,8 @@ extension HarnessEngineTests {
     XCTAssertEqual(hub.rootSession.currentModel, "fake-large", "進行中のターンのモデルは変わらない")
     try hub.answer(inquiryId: gate.id, with: .permission(optionId: "allow"))
     Support.waitForOutcomes(in: hub, atLeast: 1)
+    pumpMain(
+      until: { hub.rootSession.pumpTask == nil }, timeout: Support.timeout, "ターン終了後の処理の完了")
     XCTAssertEqual(hub.rootSession.currentModel, "fake-large", "次の発言が来るまで切り替えない")
 
     hub.submitHuman("!say 次のターン")

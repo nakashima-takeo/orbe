@@ -21,7 +21,7 @@ extension HarnessComposerAndInterruptTests {
     }
     live.stream.focusCoordinator.setSimulatedFocus(.composer)
     hub.submitHuman("!await-file \(gate.path)")
-    pumpMain(until: { hub.isRootTurnActive }, timeout: Support.timeout, "ターンの開始")
+    pumpMain(until: { hub.rootSession.turn != nil }, timeout: Support.timeout, "ターンの開始")
     _ = try Support.awaitMain { await hub.handoffRoot(to: .codex) }
     composer.updateDraftFromUser("/")
     pumpMain(

@@ -262,7 +262,7 @@ extension HarnessPalettesTests {
   ) throws -> HarnessModelPaletteModel {
     var palette = opened
     hub.submitHuman("!hang")
-    pumpMain(until: { hub.isRootTurnActive }, timeout: Support.timeout, "ターンの開始")
+    pumpMain(until: { hub.rootSession.turn != nil }, timeout: Support.timeout, "ターンの開始")
     palette.sync()
     XCTAssertNil(palette.statusBand)
     XCTAssertTrue(
