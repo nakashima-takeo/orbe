@@ -178,12 +178,8 @@ final class ControlServer {
   @discardableResult
   func attach(fd: Int32, peer: ControlPeer) -> Connection? {
     dispatchPrecondition(condition: .onQueue(queue))
-    let flags = fcntl(fd, F_GETFL)
-    guard flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) >= 0 else {
-      Darwin.close(fd)
-      return nil
-    }
-    let conn = Connection(fd: fd, peer: peer, server: self, queue: queue)
+    guard let channel = SocketChannel(fd: fd, queue: queue) else { return nil }
+    let conn = Connection(channel: channel, peer: peer, server: self, queue: queue)
     connections.append(conn)
     conn.resume()
     return conn
