@@ -71,8 +71,7 @@ extension WorktreeStartSourceProvider {
     let local = facts.localBranches.lazy.compactMap {
       branch(.localBranch($0.name), $0.name, planner.plan(for: $0))
     }.prefix(Self.candidateLimit)
-    let localNames = planner.branches.newBranchRules.localNames
-    let remote = facts.remoteBranches.lazy.filter { !localNames.contains($0.branch) }.compactMap {
+    let remote = facts.remoteBranches.lazy.compactMap {
       branch(.remoteBranch($0.name), $0.name, planner.plan(for: $0))
     }.prefix(Self.candidateLimit)
     return Array((Array(local) + Array(remote)).prefix(Self.candidateLimit))

@@ -50,7 +50,11 @@ final class WorktreeStartSourceProvider {
   }
 
   var planner: WorktreeStartPlanner {
-    WorktreeStartPlanner(branches: facts.branchPlanner, localization: facts.localization)
+    let queue = facts.repo?.worktreeQueueKey
+    return WorktreeStartPlanner(
+      branches: facts.branchPlanner,
+      isBusy: { path in queue.map { GitWorktreeQueue.isBusy($0, at: path) } ?? false },
+      localization: facts.localization)
   }
 
   var gitHub: GitHubOpenLists.Root? { openLists.roots[facts.worktreeBase] }

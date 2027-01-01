@@ -75,7 +75,7 @@ extension GitRepo {
     onAbort: @escaping (GitMarkedWorktreeAbort<Rejection>, @escaping (Failure) -> Void) -> Void,
     completion: @escaping (GitMarkedWorktreeResult<Failure>) -> Void
   ) {
-    GitWorktreeQueue.enter(worktreeQueueKey, handle: handle) { lease, leave in
+    GitWorktreeQueue.enter(worktreeQueueKey, at: new.path, handle: handle) { lease, leave in
       guard let lease, !handle.isCancelled else {
         leave()
         return completion(.cancelledBeforeEnter)
@@ -221,7 +221,9 @@ extension GitRepo {
     completion: @escaping (GitWorktreeDiscard) -> Void
   ) {
     let discard = {
-      GitWorktreeQueue.enter(self.worktreeQueueKey, holding: lease) { activeLease, leave in
+      GitWorktreeQueue.enter(
+        self.worktreeQueueKey, at: path, holding: lease
+      ) { activeLease, leave in
         guard let activeLease else {
           leave()
           return completion(.failed)

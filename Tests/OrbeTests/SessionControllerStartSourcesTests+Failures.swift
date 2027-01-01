@@ -113,6 +113,23 @@ extension SessionControllerStartSourcesTests {
     XCTAssertEqual(GitWorktreeRoot.branch(at: destination("feat")), "feat")
   }
 
+  func testAWorktreeWhoseHookIsRunningIsNotListedOrUsedByAnotherStart() throws {
+    try installHook(waitingAtGate)
+    let first = try beginConversation(from: "remote:origin/feat")
+    pumpMain(until: { hasReachedGate }, timeout: 20, "作成が始まらない")
+    XCTAssertEqual(
+      try sources().branches.items.map(\.id), ["branch:main", "remote:origin/pr-head"])
+    let path = try pathFromGit(destination("feat")) as NSString
+    XCTAssertEqual(
+      try startConversation(from: "remote:origin/feat"),
+      StartConversationReply(
+        outcome: .failed,
+        message: "worktree（\(path.abbreviatingWithTildeInPath)）を作成または削除しています。"
+          + "終わってから、もう一度始めてください。"))
+    FileManager.default.createFile(atPath: gate, contents: nil)
+    XCTAssertEqual(try finish(first).outcome, .started)
+  }
+
   func testAWorktreeThatIsStillBeingCreatedIsNotUsedOrRemoved() throws {
     let path = try pathFromGit(addWorktree("half"))
     try markAsBeingCreated(path)

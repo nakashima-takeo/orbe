@@ -1393,6 +1393,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case conversationStartCancelled
   case conversationStartNotSaved
   case conversationStartSourceNotFound
+  case conversationStartWorktreeBusy
   case conversationStartWorktreeIncomplete
   case conversationStartWorkspaceClosed
   case conversationStartWorktreeLeft

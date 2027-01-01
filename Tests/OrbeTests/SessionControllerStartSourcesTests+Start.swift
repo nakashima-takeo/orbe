@@ -26,7 +26,10 @@ extension SessionControllerStartSourcesTests {
   }
 
   func startConversation(from source: String) throws -> StartConversationReply {
-    let run = try beginConversation(from: source)
+    try finish(beginConversation(from: source))
+  }
+
+  func finish(_ run: StartRun) throws -> StartConversationReply {
     pumpMain(until: { !run.saved.isEmpty || run.reply != nil }, timeout: 20, "用意が終わらない")
     if let tabId = run.saved.first?.tabId {
       XCTAssertEqual(run.saved, [StartConversationReply(outcome: .unknown, tabId: tabId)])

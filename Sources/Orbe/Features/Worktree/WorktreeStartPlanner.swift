@@ -12,6 +12,7 @@ enum WorktreeStartPlan: Equatable {
 
 struct WorktreeStartPlanner {
   let branches: WorktreeBranchPlanner
+  let isBusy: (_ worktree: String) -> Bool
   let localization: LocalizationStore
 
   var notFound: WorktreeStartPlan {
@@ -39,9 +40,6 @@ struct WorktreeStartPlanner {
     guard let branch = branches.remoteBranches.first(where: { $0.name == name }) else {
       return branches.remoteFetchLanded ? notFound : nil
     }
-    guard !branches.newBranchRules.localNames.contains(branch.branch) else {
-      return unavailable(.cannotCreate(branch.branch))
-    }
     return plan(for: branch)
   }
 
@@ -50,7 +48,10 @@ struct WorktreeStartPlanner {
   }
 
   func plan(for branch: GitRemoteBranch) -> WorktreeStartPlan? {
-    plan(from: .open(.remoteBranch(branch.ref, existingWorktree: nil)))
+    guard !branches.newBranchRules.localNames.contains(branch.branch) else {
+      return unavailable(.cannotCreate(branch.branch))
+    }
+    return plan(from: .open(.remoteBranch(branch.ref, existingWorktree: nil)))
   }
 
   func plan(for item: GitHubOpenItem, in repo: GitHubRepoName) -> WorktreeStartPlan? {
@@ -74,12 +75,16 @@ struct WorktreeStartPlanner {
   }
 
   private func existingWorktree(at path: String) -> WorktreeStartPlan {
-    guard branches.worktrees.contains(where: { $0.path == path && $0.isBeingCreated }) else {
+    let reason: L10nKey
+    if isBusy(path) {
+      reason = .conversationStartWorktreeBusy
+    } else if branches.worktrees.contains(where: { $0.path == path && $0.isBeingCreated }) {
+      reason = .conversationStartWorktreeIncomplete
+    } else {
       return .ready(.directory(path: path))
     }
     return .unavailable(
-      localization.format(
-        .conversationStartWorktreeIncomplete, (path as NSString).abbreviatingWithTildeInPath))
+      localization.format(reason, (path as NSString).abbreviatingWithTildeInPath))
   }
 
   private func newWorktree(

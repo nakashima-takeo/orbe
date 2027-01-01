@@ -158,6 +158,10 @@ extension L10n {
       "選んだ候補が見つかりません。一覧を読み込み直してください。",
       "The selected item wasn’t found. Reload the list."
     ),
+    .conversationStartWorktreeBusy: (
+      "worktree（%@）を作成または削除しています。終わってから、もう一度始めてください。",
+      "The worktree (%@) is being created or deleted. Start again after that finishes."
+    ),
     .conversationStartWorktreeIncomplete: (
       "worktree（%@）の作成が完了していないため、始められません。Mac で確認してください。",
       "Can’t start because the worktree (%@) hasn’t finished being created. Check it on your Mac."

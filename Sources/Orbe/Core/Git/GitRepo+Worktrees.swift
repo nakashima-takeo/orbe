@@ -207,7 +207,7 @@ extension GitRepo {
     completion: @escaping (Value) -> Void
   ) {
     let handle = GitRunner.Handle()
-    GitWorktreeQueue.enter(worktreeQueueKey, handle: handle) { lease, leave in
+    GitWorktreeQueue.enter(worktreeQueueKey, at: path, handle: handle) { lease, leave in
       func done(_ result: Value) {
         leave()
         completion(result)
