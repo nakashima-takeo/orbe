@@ -150,7 +150,7 @@ extension HarnessTerminationAndCloseGateTests {
   ) throws -> SendInstructionReply {
     let started = try env.wc.session.controlSendInstruction(
       SendInstructionRequest(tabId: env.tab.id, text: text, requestId: UUID(), queue: queue))
-    return try Support.awaitMain { await started.finish { _ in } }
+    return try Support.awaitMain { await started.finish(.observing()) }
   }
 
   private func utterances(in hub: HarnessHub) -> [String] {

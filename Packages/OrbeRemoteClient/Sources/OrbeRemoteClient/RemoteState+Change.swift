@@ -4,7 +4,7 @@ extension RemoteState {
   func applying(_ change: RemoteStateChange) -> RemoteState {
     RemoteState(
       workspaces: change.workspaces.applied(to: workspaces), tabs: change.tabs.applied(to: tabs),
-      requests: change.requests.applied(to: requests)
+      requests: change.requests.applied(to: requests), starts: change.starts.applied(to: starts)
     ).inOrder
   }
 
@@ -16,6 +16,10 @@ extension RemoteState {
       tabs: tabs.sorted { place($0) < place($1) },
       requests: requests.sorted {
         ($0.raisedAt.milliseconds, $0.id) < ($1.raisedAt.milliseconds, $1.id)
+      },
+      starts: starts.sorted {
+        ($0.startedAt.milliseconds, $0.id.uuidString)
+          < ($1.startedAt.milliseconds, $1.id.uuidString)
       })
   }
 }

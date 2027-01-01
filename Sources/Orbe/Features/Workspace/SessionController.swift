@@ -26,6 +26,7 @@ final class SessionController {
   var onAttentionUpdated: (() -> Void)?
   var onFirstListed: (() -> Void)?
   var conversationStartWaits: [UUID: ConversationStartWait] = [:]
+  var unconfirmedStarts: [Int: () -> Void] = [:]
   var worktreeStarts: [UUID: WorktreeStart] = [:]
   var onWorkspaceRemoved: ((UUID) -> Void)?
   var onWorkspaceDirChanged: (() -> Void)?

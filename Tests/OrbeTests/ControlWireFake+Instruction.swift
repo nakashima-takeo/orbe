@@ -1,3 +1,4 @@
+import Foundation
 import OrbeRemoteWire
 
 @testable import Orbe
@@ -20,6 +21,13 @@ extension FakeControlTarget {
     cancellations.append(request)
     if let domainFailure { throw domainFailure }
     return CancelInstructionReply(outcome: cancellations.count == 1 ? .cancelled : .notFound)
+  }
+
+  func controlCancelStart(_ startId: UUID) -> RemoteRequestLog.Started<CancelStartReply> {
+    cancelledStarts.append(startId)
+    return RemoteRequestLog.Started(ifInterrupted: CancelStartReply(outcome: .unknown)) { _ in
+      CancelStartReply(outcome: .cancelled)
+    }
   }
 
   func controlMarkRead(_ request: MarkReadRequest) throws(ControlError) -> MarkReadReply {

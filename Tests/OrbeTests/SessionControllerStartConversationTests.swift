@@ -74,9 +74,10 @@ final class SessionControllerStartConversationTests: OrbeTestCase {
   }
 
   private func finish(
-    _ started: RemoteRequestLog.Started<StartConversationReply>
+    _ started: RemoteRequestLog.Started<StartConversationReply>,
+    confirmStart: @escaping @MainActor () -> Void = {}
   ) throws -> StartConversationReply {
-    try Support.awaitMain { await started.finish { _ in } }
+    try Support.awaitMain { await started.finish(.observing(confirmStart: confirmStart)) }
   }
 
   private func options(in workspace: UUID? = nil) throws -> [StartOptions.Agent] {
@@ -190,7 +191,8 @@ final class SessionControllerStartConversationTests: OrbeTestCase {
 
     let started = try session.controlStartConversation(request("harness"))
     setAdapter("")
-    XCTAssertEqual(try finish(started).outcome, .failed)
+    var hasStarted = false
+    XCTAssertEqual(try finish(started) { hasStarted = true }.outcome, .failed)
     let tab = try XCTUnwrap(
       session.current.tabs.first { $0.id == started.ifInterrupted.tabId })
     let body = try XCTUnwrap(tab.harnessBody)
@@ -204,17 +206,25 @@ final class SessionControllerStartConversationTests: OrbeTestCase {
 
     setAdapter("")
     XCTAssertFalse(session.submitFreshFirstInput(.stash(kept), for: tab), "前提: 接続を開始できない")
+    XCTAssertFalse(hasStarted)
     XCTAssertEqual(recoverAdapter(), [.claude], "Mac で送った指示は送り直す")
+    pumpMain(until: { hasStarted }, "失敗の後に始まったことが伝わらない")
   }
 
   func testAnAgentThatHasNotStartedOrHasEndedIsReportedWithItsTab() throws {
     try start(agents: ["agy", "claude"])
     let waiting = try session.controlStartConversation(request("agy"))
     let waitingId = try XCTUnwrap(waiting.ifInterrupted.tabId)
-    setReportedState(
-      try XCTUnwrap(session.current.tabs.first { $0.id == waitingId }), "waiting", command: "agy")
+    let waitingTab = try XCTUnwrap(session.current.tabs.first { $0.id == waitingId })
+    setReportedState(waitingTab, "waiting", command: "agy")
+    var hasStarted = false
     XCTAssertEqual(
-      try finish(waiting), StartConversationReply(outcome: .notStarted, tabId: waitingId))
+      try finish(waiting) { hasStarted = true },
+      StartConversationReply(outcome: .notStarted, tabId: waitingId))
+    nextTurn()
+    XCTAssertFalse(hasStarted)
+    setReportedState(waitingTab, "working", command: "agy")
+    pumpMain(until: { hasStarted }, "応答の後に始まったことが伝わらない")
 
     let ended = try session.controlStartConversation(request("claude"))
     let endedId = try XCTUnwrap(ended.ifInterrupted.tabId)
@@ -249,6 +259,6 @@ final class SessionControllerStartConversationTests: OrbeTestCase {
     try assertFails(
       request("claude"), "端末を開けません。Mac で Orbe の端末の状態を確認してください。")
     session.beginTerminationGuard()
-    try assertFails(request("harness"), "Orbe は終了処理中です。")
+    try assertFails(request("harness"), "Orbe を終了したため、始められませんでした。")
   }
 }

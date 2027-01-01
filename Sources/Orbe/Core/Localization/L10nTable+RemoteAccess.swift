@@ -135,7 +135,10 @@ extension L10n {
       "Mac の時刻がずれています。時刻を直してからデバイスで Orbe のアプリを開くと、送信を再開します。",
       "This Mac’s clock is off. Fix it, then open the Orbe app on the device to resume."
     ),
-    .conversationStartQuitting: ("Orbe は終了処理中です。", "Orbe is quitting."),
+    .conversationStartQuitting: (
+      "Orbe を終了したため、始められませんでした。", "Couldn’t start because Orbe quit."
+    ),
+    .conversationStartStopped: ("取り消しました。", "Cancelled."),
     .conversationStartDetecting: (
       "使えるエージェントを検出しています。少し待ってから、もう一度始めてください。",
       "Orbe is still detecting agents. Try again in a moment."

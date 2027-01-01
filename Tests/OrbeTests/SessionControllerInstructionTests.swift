@@ -84,7 +84,7 @@ final class SessionControllerInstructionTests: OrbeTestCase {
   private func finish(
     _ started: RemoteRequestLog.Started<SendInstructionReply>
   ) throws -> SendInstructionReply {
-    try Support.awaitMain { await started.finish { _ in } }
+    try Support.awaitMain { await started.finish(.observing()) }
   }
 
   private func assertRefused(

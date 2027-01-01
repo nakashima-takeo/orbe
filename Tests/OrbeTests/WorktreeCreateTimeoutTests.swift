@@ -47,7 +47,7 @@ final class WorktreeCreateTimeoutTests: OrbeTestCase {
     let facts = WorktreeRepoFacts(
       cwd: fixture.root, localization: LocalizationStore(language: .ja),
       worktreeTemplate: "{parent}/wt-{slug}", runner: GitRunner(clock: clock.waits),
-      purpose: .startForDevice(WorktreeDeviceCreation(requestId: UUID())))
+      purpose: .startForDevice(WorktreeDeviceCreation(requestId: UUID()) { _ in false }))
     facts.load()
     pumpMain(until: { facts.hasLandedGit }, timeout: 20, "前提: リポジトリを読み込み終えている")
 

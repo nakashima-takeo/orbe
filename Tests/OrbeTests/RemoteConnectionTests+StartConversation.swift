@@ -6,7 +6,7 @@ import XCTest
 @testable import Orbe
 
 extension RemoteConnectionTests {
-  private func startRequest(prompt: String = "直して") -> StartConversationRequest {
+  func startRequest(prompt: String = "直して") -> StartConversationRequest {
     StartConversationRequest(
       workspaceId: FakeControlTarget.workspaceId, agent: "claude", prompt: prompt, requestId: UUID()
     )
@@ -105,8 +105,8 @@ extension RemoteConnectionTests {
     XCTAssertEqual(mac.target.startRequests, [request])
 
     let tablet = try mac.signIn(mac.register(RemoteDevice(name: "iPad")))
-    try tablet.accepts("start_conversation", request)
-    XCTAssertEqual(mac.target.startRequests, [request, request], "ID はデバイスごとに見分ける")
+    try tablet.refuses("start_conversation", request, with: -32602, "一覧の行は、ID で 1 つに決まる")
+    XCTAssertEqual(mac.target.startRequests, [request])
   }
 
   func testARequestThatCannotBeReadStartsNothing() throws {

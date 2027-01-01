@@ -6,17 +6,19 @@ import XCTest
 
 @MainActor
 final class RemoteRequestLogTests: OrbeTestCase {
-  private typealias Support = HarnessEngineTestSupport
+  typealias Support = HarnessEngineTestSupport
 
   private static let refusal = ControlError(code: -32004, message: "workspace not found")
 
-  private var starts = 0
+  var starts = 0
 
-  private func key(_ device: UInt8 = 1, _ id: UUID = UUID()) -> RemoteRequestKey {
+  func key(_ device: UInt8 = 1, _ id: UUID = UUID()) -> RemoteRequestKey {
     RemoteRequestKey(deviceKey: Data([device]), requestId: id)
   }
 
-  private func reopen() -> RemoteRequestLog { RemoteRequestLog(directory: TestScratch.caseDir) }
+  func reopen() -> RemoteRequestLog {
+    RemoteRequestLog(directory: TestScratch.caseDir) { RemoteMac.date }
+  }
 
   private func run(
     _ key: RemoteRequestKey, in log: RemoteRequestLog, verb: String = "start",
@@ -29,7 +31,7 @@ final class RemoteRequestLogTests: OrbeTestCase {
     }
   }
 
-  private func reply(
+  func reply(
     to key: RemoteRequestKey, in log: RemoteRequestLog, verb: String = "start",
     refusal: ControlError? = nil, finish: @escaping @MainActor () async -> String = { "started" }
   ) throws -> String {
@@ -38,9 +40,9 @@ final class RemoteRequestLogTests: OrbeTestCase {
     }
   }
 
-  private func assertRefused(
+  func assertRefused<Reply>(
     _ code: Int, file: StaticString = #filePath, line: UInt = #line,
-    _ body: () throws -> String
+    _ body: () throws -> Reply
   ) {
     XCTAssertThrowsError(try body(), file: file, line: line) {
       XCTAssertEqual(($0 as? ControlError)?.code, code, file: file, line: line)
@@ -116,8 +118,8 @@ final class RemoteRequestLogTests: OrbeTestCase {
     Task {
       let reply = await log.run(sent, verb: "start", ifInterrupted: "unknown") {
         () throws(ControlError) in
-        RemoteRequestLog.Started(ifInterrupted: "preparing") { save in
-          save("opened")
+        RemoteRequestLog.Started(ifInterrupted: "preparing") { progress in
+          progress.save("opened")
           _ = await gate.wait()
           return "finished"
         }
@@ -204,11 +206,15 @@ final class RemoteRequestLogTests: OrbeTestCase {
     XCTAssertEqual(try reply(to: other, in: reopened, finish: { "again" }), "started")
   }
 
-  func testAnUnreadableFileIsTakenAsEmpty() throws {
-    try Data("{".utf8).write(
-      to: TestScratch.caseDir.appendingPathComponent(RemoteRequestLog.fileName))
+  func testAnUnreadableFileIsTakenAsEmptyAndReplacedByAPrivateOne() throws {
+    let file = TestScratch.caseDir.appendingPathComponent(RemoteRequestLog.fileName).path
+    XCTAssertTrue(
+      FileManager.default.createFile(
+        atPath: file, contents: Data("{".utf8), attributes: [.posixPermissions: 0o644]))
     let sent = key()
     XCTAssertEqual(try reply(to: sent, in: reopen()), "started")
+    let mode = try FileManager.default.attributesOfItem(atPath: file)[.posixPermissions]
+    XCTAssertEqual(mode as? Int, 0o600)
     XCTAssertEqual(try reply(to: sent, in: reopen(), finish: { "again" }), "started")
   }
 }

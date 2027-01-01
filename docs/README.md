@@ -77,6 +77,7 @@ Orbe は作業場所の準備・エージェントの起動・状態確認をま
 - [remote](spec/control/remote.md) — ほかのデバイスからの Tailscale 経由接続と相互認証
 - [instruct](spec/control/instruct.md) — デバイスからの次の指示（実行中のエージェントへの予約・取り消し）と完了の既読
 - [start](spec/control/start.md) — デバイスからの会話の開始（始める場所の候補・worktree の用意と片付け・二重実行の防止）
+- [starts](spec/control/starts.md) — 始めている途中の会話と、始まらなかった会話の一覧（`starts`・`get_start`・`cancel_start`・`dismiss_start`）
 - [push](spec/control/push.md) — 登録済みデバイスへの APNs 通知（送る条件・暗号化・鍵の安全境界）
 - [cli](spec/control/cli.md) — `orb` CLI
 
