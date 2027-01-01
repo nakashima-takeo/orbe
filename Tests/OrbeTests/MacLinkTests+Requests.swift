@@ -8,10 +8,13 @@ import XCTest
 
 extension MacLinkTests {
   private func instruct(
-    _ link: MacLink, _ text: String = "続けて"
+    _ link: MacLink, _ text: String = "続けて", by deadline: ContinuousClock.Instant? = nil
   ) -> Attempt<SendInstructionReply, RequestFailure> {
     let request = SendInstructionRequest(tabId: 7, text: text, requestId: UUID())
-    return Attempt { () async throws(RequestFailure) in try await link.instruct(request) }
+    let deadline = deadline ?? link.makeDeadline()
+    return Attempt { () async throws(RequestFailure) in
+      try await link.instruct(request, by: deadline)
+    }
   }
 
   private func hold(_ mac: RemoteMac) -> AsyncGate {
@@ -37,7 +40,8 @@ extension MacLinkTests {
     let work = Attempt<Void, RequestFailure> { () async throws(RequestFailure) in
       let content = try await link.content(of: "r-1")
       XCTAssertEqual(content, RemoteRequestContent(requestId: "r-1", questions: [], choices: []))
-      let outcome = try await link.answer(RemoteRequestAnswer(requestId: "r-1", optionId: "a"))
+      let outcome = try await link.answer(
+        RemoteRequestAnswer(requestId: "r-1", optionId: "a"), by: link.makeDeadline())
       XCTAssertEqual(outcome, .accepted)
       let conversation = try await link.conversation(of: tabId)
       XCTAssertEqual(conversation, RemoteConversation(prompt: nil, response: nil))
@@ -45,7 +49,7 @@ extension MacLinkTests {
       XCTAssertEqual(text, TabTerminalFake.visibleText)
       let options = try await link.startOptions(in: FakeControlTarget.workspaceId)
       XCTAssertEqual(options, mac.target.startOptions)
-      let started = try await link.start(start)
+      let started = try await link.start(start, by: link.makeDeadline())
       XCTAssertEqual(started, StartConversationReply(outcome: .started, tabId: 4242))
       let marked = try await link.markRead(mark)
       XCTAssertEqual(marked, MarkReadReply(outcome: .superseded))
@@ -61,8 +65,8 @@ extension MacLinkTests {
     let gate = hold(mac)
     let sending = instruct(link)
     pumpMain(until: { gate.hasEntered }, "送られない")
-    mac.server.disconnect(deviceKey: phone.deviceKey.publicKey)
-    phone.awaitWaits([1, 15])
+    mac.server.disconnect(deviceKey: phone.publicKey)
+    phone.awaitWaits([1, 15, 15])
     phone.clock.advance(by: 1)
     awaitStatus(.connected, of: link)
     gate.release()
@@ -70,31 +74,77 @@ extension MacLinkTests {
     XCTAssertEqual(mac.target.instructions.count, 1)
   }
 
-  func testARequestWaitsForTheFrontAndIsNotTimedInTheBackground() throws {
+  func testLeavingTheFrontEndsEveryRequestAndNoneIsSentLater() throws {
     let (mac, phone) = makePair()
     let link = try phone.connect(to: mac)
     let gate = hold(mac)
-    let sending = instruct(link)
+    let sent = instruct(link)
     pumpMain(until: { gate.hasEntered }, "送られない")
-    link.suspend()
-    let reading = Attempt { () async throws(RequestFailure) in
-      try await link.screenText(of: mac.target.tabId)
-    }
-    pumpMain(until: { mac.connectionCount == 0 }, "接続が残る")
-    XCTAssertEqual(link.status, .connecting)
     mac.goAway()
-    link.resume()
-    phone.awaitWaits([1, 15])
+    awaitStatus(.connecting, of: link)
+    let unsent = instruct(link, "次へ")
+    phone.awaitWaits([1, 15, 15, 15])
     link.suspend()
+    XCTAssertEqual(try sent.failure(), .unreachable(.noResponse, wasSent: true))
+    XCTAssertEqual(try unsent.failure(), .unreachable(.noResponse, wasSent: false))
     phone.awaitWaits([])
     phone.clock.advance(by: 3600)
 
+    let reading = Attempt { () async throws(RequestFailure) in
+      try await link.screenText(of: mac.target.tabId)
+    }
     mac.comeBack()
     link.resume()
     XCTAssertEqual(try reading.value(), TabTerminalFake.visibleText)
-    gate.release()
-    XCTAssertEqual(try sending.value(), SendInstructionReply(outcome: .sent))
     XCTAssertEqual(mac.target.instructions.count, 1)
+  }
+
+  func testARequestIsNeverSentAfterTheDeadlineMadeWhenItWasAsked() throws {
+    let (mac, phone) = makePair()
+    let link = try phone.connect(to: mac)
+    let deadline = link.makeDeadline()
+    try phone.pass(15)
+    XCTAssertEqual(
+      try instruct(link, by: deadline).failure(), .unreachable(.noResponse, wasSent: false))
+
+    let asked = link.makeDeadline()
+    try phone.pass(10)
+    mac.goAway()
+    phone.awaitWaits([1, 15])
+    let waiting = instruct(link, by: asked)
+    phone.awaitWaits([1, 5, 15])
+    phone.clock.advance(by: 5)
+    XCTAssertEqual(try waiting.failure(), .unreachable(.noResponse, wasSent: false))
+    phone.awaitWaits([1, 10])
+    mac.comeBack()
+    link.resume()
+    awaitStatus(.connected, of: link)
+    XCTAssertEqual(mac.target.instructions.count, 0)
+  }
+
+  func testASentRequestWaitsPastItsDeadlineOnlyWhileTheLinkLasts() throws {
+    let (mac, phone) = makePair()
+    let link = try phone.connect(to: mac)
+    for isCut in [false, true] {
+      let gate = hold(mac)
+      let count = mac.target.instructions.count
+      let sending = instruct(link)
+      pumpMain(until: { gate.hasEntered }, "送られない")
+      try phone.pass(60)
+      XCTAssertNil(sending.result)
+      if isCut {
+        mac.server.disconnect(deviceKey: phone.publicKey)
+        XCTAssertEqual(try sending.failure(), .unreachable(.noResponse, wasSent: true))
+        gate.release()
+        phone.awaitWaits([1, 15])
+        phone.clock.advance(by: 1)
+        awaitStatus(.connected, of: link)
+      } else {
+        gate.release()
+        XCTAssertEqual(try sending.value(), SendInstructionReply(outcome: .sent))
+      }
+      XCTAssertEqual(mac.target.instructions.count, count + 1)
+    }
   }
 
   func testAFailureTellsWhetherTheRequestMayHaveArrived() throws {
@@ -106,7 +156,7 @@ extension MacLinkTests {
     mac.goAway()
     awaitStatus(.connecting, of: link)
     let unsent = instruct(link, "次へ")
-    phone.awaitWaits([1, 15])
+    phone.awaitWaits([1, 15, 15, 15])
     phone.clock.advance(by: 15)
     XCTAssertEqual(try sent.failure(), .unreachable(.noResponse, wasSent: true))
     XCTAssertEqual(try unsent.failure(), .unreachable(.noResponse, wasSent: false))
@@ -179,7 +229,7 @@ extension MacLinkTests {
     let sending = instruct(link)
     pumpMain(until: { gate.hasEntered }, "送られない")
     let leaving = Attempt<Bool, Never> { await link.unregister() }
-    phone.awaitWaits([10])
+    phone.awaitWaits([5, 10, 15])
     gate.release()
     XCTAssertEqual(try sending.value(), SendInstructionReply(outcome: .sent))
     XCTAssertTrue(try leaving.value())
@@ -197,7 +247,9 @@ extension MacLinkTests {
     addTeardownBlock { gate.release() }
     let request = StartConversationRequest(
       workspaceId: UUID(), agent: "claude", prompt: "直して", requestId: UUID())
-    let starting = Attempt { () async throws(RequestFailure) in try await link.start(request) }
+    let starting = Attempt { () async throws(RequestFailure) in
+      try await link.start(request, by: link.makeDeadline())
+    }
     pumpMain(until: { gate.hasEntered }, "始まらない")
     XCTAssertTrue(try Attempt<Bool, Never> { await link.unregister() }.value())
     XCTAssertEqual(try starting.failure(), .cancelled)
@@ -210,7 +262,7 @@ extension MacLinkTests {
     let sending = instruct(link)
     pumpMain(until: { gate.hasEntered }, "送られない")
     let leaving = Attempt<Bool, Never> { await link.unregister() }
-    phone.awaitWaits([10])
+    phone.awaitWaits([5, 10, 15])
     phone.clock.advance(by: 10)
     XCTAssertFalse(try leaving.value())
     XCTAssertEqual(try sending.failure(), .cancelled)
