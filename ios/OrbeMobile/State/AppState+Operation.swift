@@ -1,12 +1,34 @@
 import Foundation
 
 extension AppState {
+  enum Operation: Hashable {
+    case answer(RequestRef)
+    case instruct(TabRef)
+    case start(WorkspaceRef)
+    case unregister(Mac.ID)
+  }
+
+  enum Progress: Equatable {
+    case sending(Choice.ID? = nil)
+    case failed(Failure, since: Date? = nil)
+    case accepted
+    case notStarted(Stall)
+
+    var isSending: Bool { if case .sending = self { true } else { false } }
+  }
+
   struct Stall: Equatable {
     let since: Date?
     let text: String?
     let message: String?
     let isNewHarness: Bool
-    let failedAt: Date?
+    var failedAt: Date?
+
+    var isUnverified: Bool { isNewHarness && since == nil }
+
+    func status(on mac: Mac) -> String {
+      isUnverified ? mac.checkOnMacText : mac.notStartedText
+    }
 
     func applies(to tab: Mac.Tab) -> Bool {
       guard !tab.isDormant else { return false }
@@ -16,7 +38,7 @@ extension AppState {
       switch activity.state {
       case .working:
         return failedAt.map { activity.changedAt <= $0 } ?? (activity.changedAt == since)
-      case .done: return failedAt == nil || activity.changedAt == failedAt
+      case .done: return failedAt.map { activity.changedAt == $0 } ?? !isUnverified
       case .waiting, .idle: return false
       }
     }

@@ -22,12 +22,11 @@ enum ReadRow: Equatable, Sendable {
   case workspace(UUID)
 
   struct Tab: Equatable, Sendable {
-    let kind: String
     let agentState: String?
     let stateChangedAt: RemoteTimestamp?
     let message: String?
     let isDormant: Bool
-    let acceptsInstruction: Bool
+    let holdsClearedMessage: Bool
   }
 
   fileprivate func isDone(at date: RemoteTimestamp) -> Bool {
@@ -178,8 +177,7 @@ extension Conversation {
     self.init(conversation)
     guard case .tab(let tab) = row else { return }
     let before: Conversation? = if case .loaded(let value) = last?.value { value } else { nil }
-    if tab.agentState == nil, tab.kind == "harness", !tab.isDormant, !tab.acceptsInstruction,
-      let message = before?.message, prompt == before?.prompt,
+    if tab.holdsClearedMessage, let message = before?.message, prompt == before?.prompt,
       case .tab(let previous) = last?.row,
       previous.agentState == "done" || previous.agentState == nil,
       response?.answersPrompt != true
@@ -203,8 +201,9 @@ extension Conversation {
 extension ReadRow.Tab {
   fileprivate init(_ tab: RemoteState.Tab) {
     self.init(
-      kind: tab.kind, agentState: tab.agentState, stateChangedAt: tab.stateChangedAt,
-      message: tab.message, isDormant: tab.dormant,
-      acceptsInstruction: tab.acceptsInstruction ?? false)
+      agentState: tab.agentState, stateChangedAt: tab.stateChangedAt, message: tab.message,
+      isDormant: tab.dormant,
+      holdsClearedMessage: tab.kind == "harness" && tab.agentState == nil && !tab.dormant
+        && tab.acceptsInstruction != true)
   }
 }

@@ -37,6 +37,13 @@ struct NotRequest: Error {
 
   func detail(_ subject: Subject) throws -> Detail { try #require(Detail(subject, in: self)) }
 
+  @discardableResult func show() -> Detail? {
+    guard case .detail(let subject) = path.last else { return nil }
+    let detail = shownDetail(of: subject)
+    shown = detail.map { (subject, $0) }
+    return detail
+  }
+
   func request(of subject: Subject) throws -> (RequestRef, RequestContent) {
     let body = try detail(subject).body
     guard case .request(let ref, let content, nil) = body else { throw NotRequest(body: body) }

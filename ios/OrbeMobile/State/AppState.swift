@@ -11,22 +11,6 @@ struct Notice: Equatable {
 }
 
 @MainActor @Observable final class AppState {
-  enum Operation: Hashable {
-    case answer(RequestRef)
-    case instruct(TabRef)
-    case start(WorkspaceRef)
-    case unregister(Mac.ID)
-  }
-
-  enum Progress: Equatable {
-    case sending(Choice.ID? = nil)
-    case failed(Failure, since: Date? = nil)
-    case accepted
-    case notStarted(Stall)
-
-    var isSending: Bool { if case .sending = self { true } else { false } }
-  }
-
   let macs: any Macs
   private(set) var root = RootTab.agents
   private(set) var notice: Notice?
@@ -34,7 +18,14 @@ struct Notice: Equatable {
   var path: [Route] = [] {
     didSet { didMove(from: oldValue) }
   }
-  var shown: (subject: Subject, detail: Detail)?
+  var shown: (subject: Subject, detail: Detail)? {
+    didSet {
+      if case .tab(let tab) = oldValue?.subject, oldValue?.subject != shown?.subject {
+        updateHarnessStall(for: tab)
+      }
+      if case .tab(let tab) = shown?.subject { updateHarnessStall(for: tab) }
+    }
+  }
 
   private var progress: [Operation: Progress] = [:]
   private var questionDrafts: [RequestRef: QuestionDraft] = [:]
@@ -114,6 +105,19 @@ struct Notice: Equatable {
       let current = macs.all.tab(tab), stall.applies(to: current)
     else { return nil }
     return stall
+  }
+
+  private func updateHarnessStall(for tab: TabRef) {
+    guard case .notStarted(var stall) = progress[.instruct(tab)], stall.isNewHarness else { return }
+    guard shown?.subject == .tab(tab), let current = macs.all.tab(tab), stall.applies(to: current)
+    else {
+      progress[.instruct(tab)] = nil
+      return
+    }
+    if stall.failedAt == nil, case .done = current.activity?.state {
+      stall.failedAt = current.activity?.changedAt
+      progress[.instruct(tab)] = .notStarted(stall)
+    }
   }
 
   func hasEndedOnMac(_ request: RequestRef) -> Bool {
@@ -317,7 +321,7 @@ extension AppState {
         failedAt: at)
       if isNewHarness, let current, !stall.applies(to: current) { return Outcome(next: tab) }
       return Outcome(
-        progress: .notStarted(stall), warning: macs.all[tab.mac]?.notStartedText, next: tab)
+        progress: .notStarted(stall), warning: macs.all[tab.mac].map(stall.status), next: tab)
     }
   }
 

@@ -32,6 +32,7 @@ struct Detail: Equatable {
   var header: Header
   var body: Body
   var sources: Set<Source> = []
+  var retainsStallWhenCleared = false
 }
 
 extension Detail {
@@ -64,6 +65,7 @@ extension Detail {
       body = reader.body(of: request)
     }
     sources = reader.sources
+    retainsStallWhenCleared = reader.retainsStallWhenCleared
   }
 
   var showsCompletion: Bool {
@@ -82,7 +84,16 @@ extension Detail {
     case .request(let request, let content, _):
       return staying(on: request, content, with: current, in: state)
     case .content(let content, _):
-      if let current { return current }
+      if var current {
+        if retainsStallWhenCleared, case .tab(let ref) = subject,
+          let tab = state.macs.all.tab(ref), tab.activity == nil,
+          !tab.isDormant, !tab.acceptsInstruction, !tab.isHeldByJob
+        {
+          current.body = body
+          current.retainsStallWhenCleared = true
+        }
+        return current
+      }
       let text =
         switch subject {
         case .tab: "このタブは閉じられています"
@@ -127,6 +138,7 @@ extension Detail {
     detail.body = body
     if let header { detail.header = header } else { detail.header.state = nil }
     detail.sources = []
+    detail.retainsStallWhenCleared = false
     return detail
   }
 }
@@ -144,6 +156,7 @@ extension AppState {
   let mac: Mac
   let contents: Mac.Contents
   var sources: Set<Source> = []
+  var retainsStallWhenCleared = false
 
   mutating func body(of request: Mac.Request) -> Detail.Body {
     let ref = RequestRef(mac: mac.id, id: request.id)
@@ -160,6 +173,7 @@ extension AppState {
   mutating func body(of tab: Mac.Tab, _ ref: TabRef) -> Detail.Body {
     let isSending = state.isSending(.instruct(ref))
     if let stall = state.stall(of: ref) {
+      retainsStallWhenCleared = stall.isNewHarness && !stall.isUnverified
       if stall.message != nil, !tab.hasScreen, !tab.acceptsInstruction, !tab.isHeldByJob,
         case .done = tab.activity?.state,
         stall.failedAt == nil || tab.activity?.changedAt == stall.failedAt
@@ -170,7 +184,7 @@ extension AppState {
       return .content(
         tab.hasScreen ? screen(of: ref) : message ?? conversation(of: tab, ref),
         tab.acceptsInstruction
-          ? .reply(ref, note: mac.notStartedNote) : .status(mac.notStartedText))
+          ? .reply(ref, note: mac.notStartedNote) : .status(stall.status(on: mac)))
     }
     // エージェントのタブも、最初の報告が届くまでは、シェルと同じ形で届く。
     if tab.isShell, !isSending {

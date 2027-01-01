@@ -68,7 +68,7 @@ struct PushTargetTests {
     #expect(target(.done(2)).isOver(in: [mac(.done(message: nil))]))
   }
 
-  @Test("完了通知は同じタブの同じ完了時刻だけに対応し、時刻の欠落時と復号失敗時は状態で判定する")
+  @Test("一覧の完了より新しい通知は保持し、古い通知は消去する。時刻の欠落時と復号失敗時は状態で判定する")
   func matchesCompletionTime() throws {
     let keys = FakePushKeys()
     let key = PushKeys.Key()
@@ -82,16 +82,24 @@ struct PushTargetTests {
     }
     let time = RemoteTimestamp(Date(timeIntervalSince1970: 5))
     let failure = try notice(at: time)
+    let first = mac(.done(message: "接続に失敗しました"), at: 5)
     let answer = mac(.done(message: "回答"), at: 6)
+    let reply = try notice(at: RemoteTimestamp(Date(timeIntervalSince1970: 6)))
     #expect(failure.event == .done(1, at: time.date))
-    #expect(!failure.isOver(in: [mac(.done(message: "接続に失敗しました"), at: 5)]))
+    #expect(!failure.isOver(in: [first]))
+    #expect(!failure.isSupersededDone(in: [first]))
+    #expect(!reply.isOver(in: [first]))
+    #expect(!reply.isSupersededDone(in: [first]))
     #expect(failure.isOver(in: [answer]))
+    #expect(failure.isSupersededDone(in: [answer]))
     #expect(failure.isOver(in: [mac(.idle, at: 5)]))
+    #expect(!failure.isSupersededDone(in: [mac(.idle, at: 6)]))
     let missing = try notice(at: nil)
     keys[macID] = PushKeys.Key()
     for fallback in [missing, try notice(at: time)] {
       #expect(fallback.event == .done(1))
       #expect(!fallback.isOver(in: [answer]))
+      #expect(!fallback.isSupersededDone(in: [answer]))
       #expect(fallback.isOver(in: [mac(.working)]))
     }
   }

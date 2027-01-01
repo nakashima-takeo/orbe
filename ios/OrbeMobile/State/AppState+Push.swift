@@ -1,6 +1,12 @@
 import Observation
+import UserNotifications
 
 extension AppState {
+  func presentationOptions(for target: PushTarget) -> UNNotificationPresentationOptions {
+    if target.isSupersededDone(in: macs.all) { return [] }
+    return isShowingCompletion(of: target) ? [.list, .sound] : [.banner, .list, .sound]
+  }
+
   func isShowingCompletion(of target: PushTarget) -> Bool {
     guard case .done = target.event, isOpen(target.subject), let shown,
       shown.subject == target.subject

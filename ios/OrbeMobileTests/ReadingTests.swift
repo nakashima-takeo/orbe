@@ -87,18 +87,36 @@ import Testing
     #expect(try state.detail(.tab(tab)).body == .content(.screen("$ ls"), .working))
   }
 
-  @Test("送信した指示は、実行中に変わるまで、端末の文字に替えずに出す") func sentInstructionStays() async throws {
-    _ = try await read(.row("idle", agent: "agy"), reply(nil))
+  @Test(
+    "端末で指示の受付可否だけが変わっても、実行中に変わるまで送信した指示と応答待ちを維持する",
+    arguments: [("agy", nil), ("claude", "前の応答")] as [(String, String?)])
+  func sentInstructionStays(agent: String, response: String?) async {
+    link.replace([.row("idle", at: 1, agent: agent)])
+    link.conversations = [reply(response)]
+    state.open(.detail(.tab(tab)))
+    let reading = Task { await macs.keepReading(.conversation(tab)) }
+    await wait { macs.conversation(of: tab) == .loaded(Conversation("直して", response: response)) }
     link.replies = [.success(SendInstructionReply(outcome: .sent))]
-    var sent: Detail.Content?
-    let operation = Task { await state.instruct(tab, "続けて") }
-    await wait { macs.conversation(of: tab) != .loaded(Conversation("直して")) }
-    if case .content(let content, _) = try state.detail(.tab(tab)).body { sent = content }
-    #expect(
-      sent
-        == .conversation(Conversation(prompt: Excerpt(text: "続けて"), isAwaitingResponse: true)))
-    link.replace([.row("working", at: 2, agent: "agy")])
+    let prompt = "更新してください"
+    let operation = Task { await state.instruct(tab, prompt) }
+    let pending = Conversation(prompt: Excerpt(text: prompt), isAwaitingResponse: true)
+    await wait { macs.conversation(of: tab) == .loaded(pending) }
+    #expect(state.show()?.body == .content(.conversation(pending), .reply(tab)))
+    let busy = RemoteState.Tab.row("idle", at: 1, agent: agent, acceptsInstruction: false)
+    link.replace([busy])
+    await wait { macs.all.tab(tab) == Mac.Tab(busy) }
+    #expect(state.show()?.body == .content(.conversation(pending), .reply(tab)))
+    #expect(link.reads == 1)
+    link.conversations = [
+      .success(.init(prompt: .init(text: prompt, truncated: false), response: nil))
+    ]
+    link.replace([.row("working", at: 2, agent: agent)])
     await operation.value
+    await wait { link.reads >= 2 }
+    reading.cancel()
+    await reading.value
+    #expect(link.reads == 2)
+    #expect(state.show()?.body == .content(.conversation(Conversation(prompt)), .working))
   }
 
   @Test(

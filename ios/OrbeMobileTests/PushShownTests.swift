@@ -2,6 +2,7 @@ import Foundation
 import OrbeRemoteClient
 import OrbeRemoteWire
 import Testing
+import UserNotifications
 
 @testable import OrbeMobile
 
@@ -158,6 +159,29 @@ import Testing
     #expect(!state.isShowingCompletion(of: done), "次の指示を実行している")
   }
 
+  @Test("前面受信では、接続済みの Mac の同じタブに新しい完了があると確認できた通知だけを非表示にする")
+  func presentsCompletionInForeground() async throws {
+    let banner: UNNotificationPresentationOptions = [.banner, .list, .sound]
+    let at = Date(timeIntervalSince1970: 5)
+    let failure = PushTarget(mac: tab.mac, event: .done(tab.id, at: at))
+    let answer = PushTarget(mac: tab.mac, event: .done(tab.id, at: Date(timeIntervalSince1970: 6)))
+    finishOnMac(at: 5)
+    #expect(state.presentationOptions(for: answer) == banner)
+    #expect(state.presentationOptions(for: failure) == banner)
+    finishOnMac(at: 6)
+    #expect(state.presentationOptions(for: failure) == [])
+    #expect(state.presentationOptions(for: done) == banner)
+    #expect(
+      state.presentationOptions(for: PushTarget(mac: tab.mac, event: .done(2, at: at))) == banner)
+    link.status = .connecting
+    #expect(state.presentationOptions(for: failure) == banner)
+    link.status = .connected
+    state.open(.detail(.tab(tab)))
+    try await read()
+    #expect(state.presentationOptions(for: answer) == [.list, .sound])
+    #expect(state.presentationOptions(for: failure) == [])
+  }
+
   @Test("通知を押して会話から離れると、読んだ完了を既読にする") func marksLeftConversation() {
     let state = AppState.sample()
     state.open(.detail(.tab(SampleData.docsTab)))
@@ -167,12 +191,3 @@ import Testing
 }
 
 private struct NotRead: Error {}
-
-extension AppState {
-  @discardableResult fileprivate func show() -> Detail? {
-    guard case .detail(let subject) = path.last else { return nil }
-    let detail = shownDetail(of: subject)
-    shown = detail.map { (subject, $0) }
-    return detail
-  }
-}

@@ -35,15 +35,18 @@ final class PushReceiver: NSObject, UIApplicationDelegate {
   private func removeEnded(from macs: RemoteMacs) async {
     let delivered = await Self.delivered()
     let all = macs.all
-    let ended = delivered.filter { PushTarget($0.value, with: .keychain).isOver(in: all) }
+    let ended = delivered.filter { $0.value.isOver(in: all) }
     UNUserNotificationCenter.current()
       .removeDeliveredNotifications(withIdentifiers: Array(ended.keys))
   }
 
-  private nonisolated static func delivered() async -> [String: PushSubject] {
+  private nonisolated static func delivered() async -> [String: PushTarget] {
     let notifications = await UNUserNotificationCenter.current().deliveredNotifications()
-    return notifications.reduce(into: [:]) { subjects, notification in
-      subjects[notification.request.identifier] = PushSubject(notification.request.content)
+    return notifications.reduce(into: [:]) { targets, notification in
+      let request = notification.request
+      if let push = PushSubject(request.content) {
+        targets[request.identifier] = PushTarget(push, with: .keychain)
+      }
     }
   }
 
@@ -65,8 +68,11 @@ extension PushReceiver: UNUserNotificationCenterDelegate {
   nonisolated func userNotificationCenter(
     _ center: UNUserNotificationCenter, willPresent notification: UNNotification
   ) async -> UNNotificationPresentationOptions {
-    let push = PushSubject(notification.request.content)
-    return await isShowingCompletion(push) ? [.list, .sound] : [.banner, .list, .sound]
+    if let push = PushSubject(notification.request.content) {
+      let target = PushTarget(push, with: .keychain)
+      if let options = await state?.presentationOptions(for: target) { return options }
+    }
+    return [.banner, .list, .sound]
   }
 
   // async 版のメソッドで受け取ると、iOS の完了ハンドラーがメインスレッド外で呼ばれ、アプリが終了する。
@@ -75,15 +81,11 @@ extension PushReceiver: UNUserNotificationCenterDelegate {
     withCompletionHandler finish: @escaping () -> Void
   ) {
     if let push = PushSubject(response.notification.request.content) {
-      Task { await open(push) }
+      Task {
+        let target = PushTarget(push, with: .keychain)
+        await state?.open(target)
+      }
     }
     finish()
   }
-
-  private func isShowingCompletion(_ push: PushSubject?) -> Bool {
-    guard let state, let push else { return false }
-    return state.isShowingCompletion(of: PushTarget(push, with: .keychain))
-  }
-
-  private func open(_ push: PushSubject) { state?.open(PushTarget(push, with: .keychain)) }
 }
