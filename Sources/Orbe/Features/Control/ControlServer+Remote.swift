@@ -93,8 +93,9 @@ extension ControlServer {
       MainActor.assumeIsolated {
         do throws(ControlError) {
           try self.requireRemoteAccess(for: .device(key: deviceKey)).remove(deviceKey) { error in
-            let result = error.map { Result<Any, _>.failure(RemoteAccess.notSaved($0)) }
-            self.queue.sync { conn.respond(id: id, result: result ?? .success([:])) }
+            let result: Result<Any, ControlError> =
+              error.map { .failure(RemoteAccess.notSaved($0)) } ?? .success([:])
+            self.queue.sync { conn.respond(id: id, result: result) }
           }
         } catch {
           self.queue.async { conn.respond(id: id, result: .failure(error)) }

@@ -131,7 +131,7 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
       access.offerRegistration()
     case .chooseKey:
       guard let file = settings.chooseKeyFile() else { return }
-      changeKey(orShow: .settingsRemoteAccessSaveFailed) {
+      changeKey(orShow: .settingsPushKeySaveFailed) {
         try settings.pushKeys.importKey(from: file)
       }
     case .deleteKey:
