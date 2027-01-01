@@ -32,6 +32,10 @@ extension HarnessHub {
     "\(cliLabel(session)) の切り替えを中断しました。"
   }
 
+  private static func handoffConflictedMessage(_ session: HarnessSession) -> String {
+    "切り替え中に接続の終了や承認ポリシーの変更などがあったため、\(cliLabel(session)) を切り替えられませんでした。"
+  }
+
   func handoffRoot(
     to targetKind: HarnessAgentKind,
     model selection: HarnessHandoffModelSelection,
@@ -104,7 +108,7 @@ extension HarnessHub {
       switch error {
       case .closing: return .rejected(HarnessParentHandoffBlocker.closing.message)
       case .cancelled: return .cancelled
-      case .conflicted: return .rejected(Self.handoffCancelledMessage(session))
+      case .conflicted: return .rejected(Self.handoffConflictedMessage(session))
       case .notSelected: return .notSelected
       case .aborted: return .aborted
       case .launchFailed(let error):

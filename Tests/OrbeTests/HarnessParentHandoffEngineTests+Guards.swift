@@ -161,6 +161,27 @@ extension HarnessParentHandoffEngineTests {
     Support.waitForOutcomes(in: hub, atLeast: 2)
   }
 
+  func testHandoffAbandonedByAChangeDuringConnectionIsNotReportedAsInterrupted() throws {
+    let gate = TestScratch.caseDir.appendingPathComponent("connect")
+    let launcher = Support.fakeLauncher(argsByKind: [.codex: ["--new-session-gate", gate.path]])
+    let hub = try Support.awaitMain {
+      try await HarnessHub.start(Support.makeOptions(kind: .claude, launcher: launcher))
+    }
+    defer { Support.shutdown(hub) }
+    var result: HarnessParentHandoffResult?
+    Task { @MainActor in result = await hub.handoffRoot(to: .codex) }
+    pumpMain(
+      until: { hub.rootSession.connectionReplacement?.server != nil }, timeout: Support.timeout,
+      "新 CLI への接続の開始")
+    hub.approvalPolicyRevision &+= 1
+    try Data().write(to: gate)
+    pumpMain(until: { result != nil }, timeout: Support.timeout, "切替の破棄")
+
+    XCTAssertEqual(
+      result, .rejected("切り替え中に接続の終了や承認ポリシーの変更などがあったため、親 CLI を切り替えられませんでした。"))
+    XCTAssertEqual(hub.rootSession.kind, .claude)
+  }
+
   func testCallerCancellationAndShutdownAbandonHandoffWithoutLeftoverProcess() throws {
     let launcher = Support.fakeLauncher(argsByKind: [.codex: ["--no-connect"]])
     let hub = try Support.awaitMain {
