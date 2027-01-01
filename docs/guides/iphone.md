@@ -1,7 +1,7 @@
 ---
 title: iPhone アプリを使う
 description: iPhone アプリのインストールから Mac の登録・通知・更新・解除までの、利用者の手順
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # iPhone アプリを使う
@@ -71,6 +71,7 @@ scripts/ios-app.sh install "<iPhone の名前>"   # 2 台以上のとき
 | iPhone の Tailscale が接続されていません | iPhone の Tailscale を接続する |
 | Mac に接続できません | Mac がスリープしていないか、Orbe が起動しているか、Mac の Tailscale が接続されているか、「接続を受け付ける」がオンか、「登録済みのデバイス」にこの iPhone が残っているか。すべて問題なければ、「Mac を追加」で登録し直す |
 | この iPhone の登録がありません | 登録し直す |
+| この QR コードの接続先は、Mac の接続先と異なります | 読み取った QR コードが、Mac の Orbe の画面に表示されているものか。画像や、ほかの人から届いたものは使わず、Mac の画面から直接読み取る |
 | Mac の鍵が、前回の登録時と異なります | その Mac で登録をすべて解除した後なら、問題ない。心当たりが無ければ、登録しない |
 | Mac の Orbe を更新してください | Mac の Orbe を最新の版にする |
 
