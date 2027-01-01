@@ -312,6 +312,10 @@ struct AgentReport: Equatable {
 extension AgentReport {
   var isRunning: Bool { state == "working" || state == "waiting" }
 
+  var hasFailed: Bool { state == "done" && message?.isFailure == true }
+
+  var hasSucceeded: Bool { state == "done" && !hasFailed }
+
   var pendingQuestions: [AgentHookReport.Question] {
     if state == "waiting", case .text(let message)? = message { message.questions } else { [] }
   }

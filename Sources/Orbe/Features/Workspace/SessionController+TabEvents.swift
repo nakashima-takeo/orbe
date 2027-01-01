@@ -30,6 +30,7 @@ extension SessionController {
       keep(tab)
       reviewWait(of: tab)
       scheduleSessionTitleSync()
+    case .awaitsInstruction: sendQueuedInstruction(to: tab)
     case .requestsEnded(let ended): requestsDidEnd(ended)
     case .hookReported:
       if let body = tab.terminalBody { sessionTitleTracker.refreshIfTracked(body) }
