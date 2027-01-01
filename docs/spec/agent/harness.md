@@ -10,6 +10,7 @@ updated: 2027-01-01
 
 ## ACP v1 接続契約
 
+- **初回送信時の接続**に失敗した場合は、未送信の入力を[入力欄または Stash](harness-stream.md) に戻し、[未読の完了](notify.md)として知らせる。接続前の判定やアダプタの導入で失敗した場合も対象とする。接続の停止・取消と保存済み会話の再開失敗は通知の対象外とする。
 - **能力検査・FIFO・JSON 上限**: stdio JSON-RPC 2.0 で 9 基本メソッドと拡張 `quota/status` / `quota/status_update` を扱い、版 `1`・再開・プロンプト追記を検査（欠落時は子回収拒否）。I/O と上位配送は単一 FIFO で直列化しモデル → effort → 承認の順で適用。ACP・中継・カタログ・[制御 API](../control/api.md) の JSON は入れ子 128 段上限・NUL 拒否。
 - **プロセス回収と環境分離**: 独立プロセスグループで起動しリーダー回収前に孫をグループ停止する。継承した `ORBE_TAB` 等と親マーカーを除き、所有 `ORBE_SOCK` と同梱 `bin/` 前置 `PATH` のみ渡す（[notify](notify.md)）。
 - **MCP 送信統一**: 全接続経路で `orbeharness` → `orbecontrol` → 外部 MCP の順に送る。HTTP は対応宣言アダプタ限定とし、除外分は名前と理由のみ記録する。
