@@ -60,6 +60,23 @@ final class RemoteAccessTests: OrbeTestCase {
     try mac.signIn(device).accepts("list_tabs")
   }
 
+  func testADeviceIsNotAuthenticatedWhileAcceptanceIsOff() throws {
+    let mac = makeMac()
+    let device = try mac.register()
+    let challenge = try mac.access.greet(
+      HelloRequest(deviceKey: device.publicKey, deviceNonce: .remoteNonce())
+    ).challenge
+    let request = try AuthenticateRequest(signature: device.sign(challenge))
+    mac.access.setEnabled(false)
+    XCTAssertThrowsError(try mac.access.authenticate(request, answering: challenge)) {
+      XCTAssertEqual(($0 as? ControlError)?.code, -32011)
+    }
+    XCTAssertNil(mac.access.devices.first?.lastConnectedAt)
+    mac.access.setEnabled(true)
+    XCTAssertNoThrow(try mac.access.authenticate(request, answering: challenge))
+    XCTAssertNotNil(mac.access.devices.first?.lastConnectedAt)
+  }
+
   func testTheListenerFollowsTheAddress() throws {
     let mac = makeMac()
     let device = try mac.register()

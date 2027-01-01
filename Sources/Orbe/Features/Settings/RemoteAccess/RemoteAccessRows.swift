@@ -22,11 +22,7 @@ enum RemoteAccessRows {
   static func list(_ settings: RemoteAccessSettings, l10n: LocalizationStore) -> [Row] {
     let access = settings.access
     let saveFailure = access.saveError.map { error in
-      failure(
-        l10n.format(
-          access.hasUnsavedRemoval
-            ? .settingsRemoteAccessUnregisterNotSaved : .settingsRemoteAccessSaveFailed,
-          error.localizedDescription))
+      failure(l10n.format(.settingsRemoteAccessNotSaved, error.localizedDescription))
     }
     var rows = [
       saveFailure, acceptance(access, l10n: l10n), register(access, l10n: l10n),

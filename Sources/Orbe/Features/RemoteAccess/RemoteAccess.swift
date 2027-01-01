@@ -34,7 +34,6 @@ final class RemoteAccess {
   private var isStarted = false
   private(set) var contents: RemoteAccessFile.Contents?
   private(set) var saveError: (any Error)?
-  private(set) var hasUnsavedRemoval = false
   private(set) var offer: RegistrationOffer?
   private var cancelExpiry: () -> Void = {}
   private(set) var listener: RemoteListener?
@@ -179,13 +178,14 @@ final class RemoteAccess {
     notify(.status)
   }
 
-  func remove(_ deviceKey: Data, beforeDisconnecting reply: () -> Void = {}) {
+  func remove(
+    _ deviceKey: Data, beforeDisconnecting reply: ((any Error)?) -> Void = { _ in }
+  ) {
     contents?.devices.removeAll { $0.deviceKey == deviceKey }
-    hasUnsavedRemoval = true
-    reply()
+    saveOrLog()
+    reply(saveError)
     server.disconnect(deviceKey: deviceKey)
     requestLog.forget(deviceKey)
-    saveOrLog()
     refresh()
   }
 
@@ -193,13 +193,14 @@ final class RemoteAccess {
     devices.contains { $0.deviceKey == deviceKey }
   }
 
+  func accepts(_ deviceKey: Data) -> Bool { isEnabled && isRegistered(deviceKey) }
+
   func commit(_ change: (inout RemoteAccessFile.Contents) -> Void) throws {
     guard var changed = contents else { return }
     change(&changed)
     try file.write(changed)
     contents = changed
     saveError = nil
-    hasUnsavedRemoval = false
   }
 
   private func saveOrLog() {

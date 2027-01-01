@@ -194,7 +194,8 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
     XCTAssertEqual(
       labels(palette),
       [
-        "登録は解除しましたが、保存できませんでした（\(reason)）。Orbe を開き直すと、登録が戻ることがあります。",
+        "設定を保存できませんでした（\(reason)）。次に設定を変えたときと、Orbe を終了したときに、もう一度保存します。"
+          + "保存できないまま開き直すと、変更が元に戻ることがあります。",
         "接続を受け付ける  オフ", "デバイスを登録", "通知の鍵",
       ])
     XCTAssertEqual(palette.render.rows.first?.failure, true)

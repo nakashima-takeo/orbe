@@ -92,8 +92,9 @@ extension ControlServer {
     DispatchQueue.main.async {
       MainActor.assumeIsolated {
         do throws(ControlError) {
-          try self.requireRemoteAccess(for: .device(key: deviceKey)).remove(deviceKey) {
-            self.queue.sync { conn.respond(id: id, result: .success([:])) }
+          try self.requireRemoteAccess(for: .device(key: deviceKey)).remove(deviceKey) { error in
+            let result = error.map { Result<Any, _>.failure(RemoteAccess.notSaved($0)) }
+            self.queue.sync { conn.respond(id: id, result: result ?? .success([:])) }
           }
         } catch {
           self.queue.async { conn.respond(id: id, result: .failure(error)) }
@@ -129,9 +130,7 @@ extension ControlServer {
   @MainActor
   func requireRemoteAccess(for peer: ControlPeer) throws(ControlError) -> RemoteAccess {
     guard let remoteAccess else { throw Self.applicationTerminating }
-    if case .device(let key) = peer,
-      !remoteAccess.isEnabled || !remoteAccess.isRegistered(key)
-    {
+    if case .device(let key) = peer, !remoteAccess.accepts(key) {
       throw ControlError(.notRegistered)
     }
     return remoteAccess

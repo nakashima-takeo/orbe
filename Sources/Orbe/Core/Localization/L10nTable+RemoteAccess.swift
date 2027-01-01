@@ -71,9 +71,11 @@ extension L10n {
       "接続がすぐに切れます。もう一度使うには、登録し直してください。",
       "Disconnects right away. Register the device again to use it."
     ),
-    .settingsRemoteAccessUnregisterNotSaved: (
-      "登録は解除しましたが、保存できませんでした（%@）。Orbe を開き直すと、登録が戻ることがあります。",
-      "Unregistered, but couldn’t save the change (%@). The registration may return when you reopen Orbe."
+    .settingsRemoteAccessNotSaved: (
+      "設定を保存できませんでした（%@）。次に設定を変えたときと、Orbe を終了したときに、もう一度保存します。"
+        + "保存できないまま開き直すと、変更が元に戻ることがあります。",
+      "Couldn’t save the settings (%@). Orbe tries again when you next change a setting and when you quit. "
+        + "If the changes still aren’t saved, they may be undone when you reopen Orbe."
     ),
     .settingsRemoteAccessSaveFailed: (
       "設定を保存できませんでした（%@）", "Couldn’t save the settings (%@)"

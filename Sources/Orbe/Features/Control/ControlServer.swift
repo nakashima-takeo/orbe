@@ -262,10 +262,11 @@ final class ControlServer {
   }
 
   func requireTarget(for peer: ControlPeer) throws(ControlError) -> ControlTarget {
-    if case .device = peer {
-      _ = try MainActor.assumeIsolated {
-        Result { () throws(ControlError) in try self.requireRemoteAccess(for: peer) }
-      }.get()
+    if case .device(let key) = peer {
+      let access = try require(remoteAccess, orThrow: Self.applicationTerminating)
+      guard MainActor.assumeIsolated({ access.accepts(key) }) else {
+        throw ControlError(.notRegistered)
+      }
     }
     return try require(target, orThrow: Self.applicationTerminating)
   }

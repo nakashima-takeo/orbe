@@ -227,7 +227,7 @@ final class RemoteConnectionTests: OrbeTestCase {
     _ = try mac.register(RemoteDevice(name: "iPad"))
     let removals: [(String, (RemoteDevice, WireClient) throws -> Void)] = [
       ("Mac で解除", { device, _ in mac.access.remove(device.publicKey) }),
-      ("デバイスが解除", { _, wire in try wire.accepts("unregister") }),
+      ("デバイスが解除", { _, wire in try wire.refuses("unregister", with: -32000) }),
     ]
     for (label, remove) in removals {
       let phone = try mac.register()
@@ -241,6 +241,16 @@ final class RemoteConnectionTests: OrbeTestCase {
         "hello", HelloRequest(deviceKey: phone.publicKey, deviceNonce: .remoteNonce()),
         with: -32011, label)
     }
+  }
+
+  func testTurningAcceptanceOffCutsConnectionsEvenWhenItCannotBeSaved() throws {
+    let mac = makeMac()
+    let wire = try mac.signIn(mac.register())
+    XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o500), 0)
+    mac.access.setEnabled(false)
+    XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o700), 0)
+    XCTAssertNotNil(mac.access.saveError, "前提: 保存できていない")
+    wire.waitForDisconnect()
   }
 
   func testRequestsThatArriveWithTheRemovalOrTheSwitchOffAreNotRun() throws {
@@ -258,7 +268,9 @@ final class RemoteConnectionTests: OrbeTestCase {
         ("list_tabs", [String: String]()),
       ]
     }
-    for (label, first) in [("登録を解除", "unregister"), ("受け付けをオフ", "watch_state")] {
+    for (label, first) in [
+      ("登録を解除", "unregister"), ("watch_state の処理中にオフ", "watch_state"),
+    ] {
       let mac = makeMac()
       mac.target.onRemoteStateBuilt = { mac.access.setEnabled(false) }
       let runs = {
