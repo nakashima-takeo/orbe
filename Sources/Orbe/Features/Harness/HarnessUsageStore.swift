@@ -111,11 +111,11 @@ final class HarnessUsageStore {
           kind: .agy,
           policy: .standaloneCooldowned(cooldown: configuration.turnEndStandaloneCooldown))
       }
-    case .quotaExceeded(let kind, let model, let sessionModelHints, let detail):
+    case .quotaExceeded(let kind, let model, let sessionModelHints, let detail, let agyAdapter):
       guard
         !applyRuntimeQuotaExceeded(
           kind: kind, model: model, hints: sessionModelHints ?? modelHintsProvider(),
-          detail: detail)
+          detail: detail, agyAdapterCommand: agyAdapter)
       else { return }
       enqueueRefresh(kind: kind, policy: .liveOnly(cooldown: 0))
     }

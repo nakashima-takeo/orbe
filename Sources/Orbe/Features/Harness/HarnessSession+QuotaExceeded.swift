@@ -1,6 +1,20 @@
 import Foundation
 
 extension HarnessSession {
+  func quotaExceededSignal(
+    _ detail: HarnessTurnQuotaExceeded, agyAdapter: HarnessAdapterCommand?
+  ) -> HarnessUsageSignal {
+    let hints =
+      kind == .claude
+      ? currentModelChoice.flatMap {
+        $0.options.isEmpty ? nil : HarnessQuotaModelHints(claudeChoice: $0)
+      }
+      : nil
+    return .quotaExceeded(
+      kind: kind, model: currentModel, sessionModelHints: hints, detail: detail,
+      agyAdapterCommand: agyAdapter)
+  }
+
   static func quotaExceededFailure(from error: Error) -> HarnessTurnFailure? {
     guard case HarnessACPError.rpcError(_, let code, _, let data) = error,
       code == HarnessACPError.quotaExceededCode

@@ -331,7 +331,7 @@ enum HarnessUsageSignal: Equatable, Sendable {
     kind: HarnessAgentKind,
     model: String?,
     sessionModelHints: HarnessQuotaModelHints?,
-    detail: HarnessTurnQuotaExceeded)
+    detail: HarnessTurnQuotaExceeded, agyAdapterCommand: HarnessAdapterCommand? = nil)
 }
 
 enum HarnessUsageFetchOutcome: Equatable, Sendable {

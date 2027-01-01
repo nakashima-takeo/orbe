@@ -39,7 +39,7 @@ extension HarnessUsageEngineTests {
     guard case .failed = lastOutcome(hub) else {
       return XCTFail("上限到達のターンは失敗で終わる: \(String(describing: lastOutcome(hub)))")
     }
-    guard signals.count == 1, case .quotaExceeded(.claude, _, _, let detail) = signals[0] else {
+    guard signals.count == 1, case .quotaExceeded(.claude, _, _, let detail, _) = signals[0] else {
       return XCTFail("上限到達のターンだけが 1 回通知する: \(signals)")
     }
     XCTAssertEqual(detail.poolId, "seven_day_opus")
@@ -103,7 +103,8 @@ extension HarnessUsageEngineTests {
       hub.onUsageSignal = { signals.append($0) }
       hub.submitHuman("trigger")
       Support.waitForOutcomes(in: hub, atLeast: 1)
-      guard signals.count == 1, case .quotaExceeded(_, let model, let hints, _) = signals[0] else {
+      guard signals.count == 1, case .quotaExceeded(_, let model, let hints, _, _) = signals[0]
+      else {
         XCTFail("quotaExceeded が 1 回送出されない: \(signals)")
         return nil
       }

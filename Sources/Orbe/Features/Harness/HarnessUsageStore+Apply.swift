@@ -150,8 +150,23 @@ extension HarnessUsageStore {
     kind: HarnessAgentKind,
     model: String?,
     hints: HarnessQuotaModelHints,
-    detail: HarnessTurnQuotaExceeded
+    detail: HarnessTurnQuotaExceeded,
+    agyAdapterCommand: HarnessAdapterCommand?
   ) -> Bool {
+    if kind == .agy {
+      guard let adapter = agyAdapterCommand else { return false }
+      let command = adapter.customAdapterCommand
+      let known = agyUsageByCommand[command]
+      let base = known?.adapterCommand.hasSameTarget(as: adapter) == true ? known?.confirmed : nil
+      guard
+        let patched = (base ?? .idle(.agy)).applyingRuntimeExceeded(
+          detail, model: model, hints: hints, at: now())
+      else { return false }
+      let outcome = HarnessUsageFetchOutcome.loaded(pools: patched.pools, overage: patched.overage)
+      return applyStandaloneOutcome(
+        .init(outcome: outcome, adapterCommand: adapter),
+        for: RefreshKey(kind: .agy, agyCommand: command), isManual: false) != nil
+    }
     let current = quota(for: kind)
     guard
       let patched = current.applyingRuntimeExceeded(detail, model: model, hints: hints, at: now())

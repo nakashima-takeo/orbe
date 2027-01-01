@@ -83,6 +83,7 @@ extension HarnessSession {
     var continuation = initialContinuation
     var turnState = initialTurnState
     while true {
+      let agyAdapter = kind == .agy ? connection?.adapterCommand : nil
       guard
         let result = await promptOnce(
           budget, continuation: continuation, turnState: turnState, host: host),
@@ -102,14 +103,7 @@ extension HarnessSession {
         return
       }
       if case .quotaExceeded(let detail) = failure.kind, detail.source == .acpError {
-        let hints =
-          kind == .claude
-          ? currentModelChoice.flatMap {
-            $0.options.isEmpty ? nil : HarnessQuotaModelHints(claudeChoice: $0)
-          }
-          : nil
-        host.onSessionUsageSignal(
-          .quotaExceeded(kind: kind, model: currentModel, sessionModelHints: hints, detail: detail))
+        host.onSessionUsageSignal(quotaExceededSignal(detail, agyAdapter: agyAdapter))
       }
       budget.hasProgress =
         budget.hasProgress || transcript.hasProgress(since: budget.turnStartCommittedCount)
