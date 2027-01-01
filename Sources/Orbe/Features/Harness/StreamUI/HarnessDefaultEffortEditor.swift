@@ -13,8 +13,12 @@ struct HarnessDefaultEffortSource {
   let folder: @MainActor () -> String
   let probeSource: @MainActor (HarnessAgentKind) -> HarnessProbeSource?
 
+  func target(for kind: HarnessAgentKind) -> HarnessProbeSource? {
+    probeSource(kind)?.inDirectory(folder())
+  }
+
   func candidates(for kind: HarnessAgentKind, model: String) -> HarnessEffortCandidates? {
-    guard let source = probeSource(kind) else { return nil }
+    guard let source = target(for: kind) else { return nil }
     return probeStore.effortCatalog.candidates(for: source, model: model)
   }
 
@@ -34,6 +38,9 @@ final class HarnessDefaultEffortEditor {
   @ObservationIgnored private let source: HarnessDefaultEffortSource
   @ObservationIgnored private let localization: LocalizationStore
   @ObservationIgnored private let loader: HarnessEffortLoader
+  @ObservationIgnored private let target: HarnessProbeSource?
+  @ObservationIgnored private var observer: UUID?
+  private var choices: HarnessEffortCandidates?
 
   init(
     kind: HarnessAgentKind,
@@ -45,17 +52,33 @@ final class HarnessDefaultEffortEditor {
     self.model = model
     self.source = source
     self.localization = localization
+    target = source.target(for: kind)
+    choices = source.candidates(for: kind, model: model)
     loader = HarnessEffortLoader(
       kind: kind, model: model, source: source,
       localization: localization)
+    observer = source.probeStore.effortCatalog.observe { [weak self] updated, origin in
+      guard let self, updated == kind, let target = self.target,
+        origin?.hasSameTarget(as: target) != false
+      else { return }
+      self.choices = source.probeStore.effortCatalog.candidates(for: target, model: model)
+    }
+  }
+
+  isolated deinit {
+    if let observer { source.probeStore.effortCatalog.removeObserver(observer) }
   }
 
   private var savedValue: String? { source.configStore.defaultEffort(kind: kind, model: model) }
 
   var content: HarnessEffortListContent {
-    .defaultEffort(
-      candidates: source.candidates(for: kind, model: model), saved: savedValue,
-      cliSetting: loader.cliSetting, fetch: loader.fetch, localization: localization)
+    let matches =
+      target.map { source.target(for: kind)?.hasSameTargetAndConfiguration(as: $0) == true }
+      ?? false
+    return .defaultEffort(
+      candidates: matches ? choices : nil, saved: savedValue,
+      cliSetting: matches ? loader.cliSetting : nil, fetch: matches ? loader.fetch : .finished,
+      localization: localization)
   }
 
   func save(_ value: String?) -> Bool {

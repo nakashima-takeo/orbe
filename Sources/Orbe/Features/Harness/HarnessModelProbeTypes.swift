@@ -22,11 +22,11 @@ enum HarnessModelProbeResult: Equatable, Sendable {
     efforts: [String: HarnessEffortCandidates] = [:])
   case alreadyAvailable(HarnessModelChoice?, efforts: [String: HarnessEffortCandidates])
   case invalidated
-  case failed(String)
+  case failed(String, key: L10nKey? = nil)
 
   var failureReason: String? {
     switch self {
-    case .failed(let reason): reason
+    case .failed(let reason, _): reason
     case .invalidated: HarnessMessages.modelProbeCancelled
     case .fetched, .alreadyAvailable: nil
     }

@@ -3,7 +3,7 @@ import Observation
 
 enum HarnessEffortFetchState: Equatable {
   case running
-  case failed(String)
+  case failed(String, key: L10nKey? = nil)
   case finished
 }
 
@@ -22,7 +22,7 @@ final class HarnessEffortLoader {
     localization: LocalizationStore,
     onFetched: @escaping @MainActor () -> Void = {}
   ) {
-    guard let target = source.probeSource(kind) else {
+    guard let target = source.target(for: kind) else {
       fetch = .failed(localization.string(.harnessEffortUnavailable))
       return
     }
@@ -52,8 +52,9 @@ final class HarnessEffortLoader {
   }
 
   private func finishFetch(_ result: HarnessModelProbeResult, fallback: String) {
-    if case .failed(let reason) = result {
-      fetch = .failed(HarnessTextSanitizer.sanitizeErrorMessage(reason, fallback: fallback))
+    if case .failed(let reason, let key) = result {
+      fetch = .failed(
+        HarnessTextSanitizer.sanitizeErrorMessage(reason, fallback: fallback), key: key)
     } else {
       fetch = .finished
     }

@@ -170,7 +170,7 @@ final class HarnessModelProbeStore {
   ) async -> String? {
     let command = customAdapterCommand ?? customAdapterCommandProvider(kind)
     guard let source = probeSourceProvider(kind, command, nil) else { return nil }
-    let candidates = effortCatalog.candidates(for: source, model: model)
+    let candidates = effortCatalog.candidates(for: source.inDirectory(folder), model: model)
     guard candidates?.options.isEmpty != true else { return nil }
     let query = HarnessCLIEffortQuery(
       kind: kind, model: model, cwd: folder, options: candidates?.options ?? [],
@@ -282,7 +282,7 @@ final class HarnessModelProbeStore {
         key = nil
       }
       statusByKind[kind] = .failed(sanitized, key: key)
-      return .failed(sanitized)
+      return .failed(sanitized, key: key)
     }
   }
 

@@ -83,7 +83,7 @@ extension HarnessEffortListContent {
     }
     return switch fetch {
     case .running: .progress(localization.string(.harnessEffortFetching))
-    case .failed(let reason): .failure(reason)
+    case .failed(let reason, let key): .failure(key.map(localization.string) ?? reason)
     case .finished: .info(localization.string(.harnessEffortUnavailable))
     }
   }

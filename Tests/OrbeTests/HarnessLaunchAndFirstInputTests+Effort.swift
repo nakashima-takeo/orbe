@@ -141,3 +141,124 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertNil(wc.model.harnessEffortPalette, "確定で閉じる")
   }
 }
+
+extension HarnessLaunchAndFirstInputTests {
+  private func agyWindow(_ command: String) throws -> WindowController {
+    var layer = SettingsLayer()
+    layer[SettingKeys.harnessAdapterCommandAgy] = command
+    return try restoreWorkspaces([
+      WorkspaceState(
+        name: "agy", rootPath: repo.root, activeTab: 0, tabs: [], settingsOverride: layer)
+    ])
+  }
+
+  func testConversationEffortsAreSelectableInAgyDraftAndDefaultsBeforeAProbe() throws {
+    HarnessModelProbeProviderFactory.makeOverride = { StubHarnessModelProbeProvider() }
+    let model = "fake-small"
+    let base =
+      "'\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy --efforts-json '\(HarnessEffortTestCase.onlySmall)'"
+    for suffix in ["", #" --log-file "$PWD/agy.log""#] {
+      let wc = try agyWindow(base + suffix)
+      let runtime = wc.harnessRuntime
+      defer {
+        Support.shutdownAll(runtime.hubRegistry)
+        wc.session.finalizeHarnessForTermination()
+      }
+      let workspace = wc.current.id
+      let settings = runtime.effectiveSettingsForWorkspace(workspace)
+      let folder = repo.root
+      _ = try Support.awaitMain {
+        try await runtime.hubRegistry.openNew(
+          Support.makeOptions(
+            cwd: folder, workspaceId: workspace, kind: .agy, model: model,
+            launcher: runtime.makeAdapterLauncher { settings }))
+      }
+      let (body, stream) = try launchDraft(in: wc)
+      body.updateFreshDraft { $0.select(kind: .agy, model: model) }
+      let source = try XCTUnwrap(stream.efforts)
+      let editor = HarnessDefaultEffortEditor(
+        kind: .agy, model: model, source: source,
+        localization: LocalizationStore(language: .ja))
+      XCTAssertEqual(editor.content.rows.compactMap(\.value), ["low", "medium", "high"], suffix)
+      XCTAssertTrue(editor.save("low"))
+      try selectDraftEffort("high", in: wc)
+      XCTAssertEqual(stream.displayedEffort, .value("high"))
+      let target = try XCTUnwrap(source.target(for: .agy))
+      XCTAssertNil(runtime.effortCatalog.fetchedCandidates(for: target)[model])
+      let other = runtime.probeSource(
+        for: .agy, workspaceId: nil, customAdapterCommand: "other acp")
+      XCTAssertNil(runtime.effortCatalog.candidates(for: other, model: model))
+    }
+  }
+
+  func testDefaultEffortKeepsItsOwnChoicesAcrossOtherProbes() throws {
+    let models = StubHarnessModelProbeProvider()
+    HarnessModelProbeProviderFactory.makeOverride = { models }
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    defer { runtime.finalizeForTermination() }
+    let workspace = UUID()
+    let commands = HarnessAgyConversationCommands()
+    let model = "gemini-y"
+    var command = commands.first
+    let source = HarnessDefaultEffortSource(
+      configStore: runtime.configStore, probeStore: runtime.modelProbeStore,
+      folder: { "" },
+      probeSource: {
+        runtime.probeSource(for: $0, workspaceId: workspace, customAdapterCommand: command)
+      })
+    func fetch(_ target: String, _ value: String) {
+      let options = HarnessEffortCandidates(
+        options: [.init(value: value, detail: nil)], recommended: nil)
+      models.outcomes.set([
+        .agy: .fetched(
+          choice: .init(
+            configId: "model", currentValue: "", options: [.init(value: model, name: model)]),
+          origin: .cliModels, efforts: [model: options])
+      ])
+      Support.awaitMainVoid {
+        _ = await runtime.modelProbeStore.fetchModels(
+          for: .agy, customAdapterCommand: target, condition: .always)
+      }
+    }
+    fetch(commands.first, "low")
+    let editor = HarnessDefaultEffortEditor(
+      kind: .agy, model: model, source: source, localization: LocalizationStore(language: .ja))
+    XCTAssertEqual(editor.content.rows.compactMap(\.value), ["low"])
+    fetch(commands.second, "medium")
+    XCTAssertEqual(editor.content.rows.compactMap(\.value), ["low"])
+    fetch(commands.first, "high")
+    fetch(commands.second, "medium")
+    XCTAssertEqual(editor.content.rows.compactMap(\.value), ["high"])
+    command = commands.second
+    XCTAssertEqual(editor.content.rows.compactMap(\.value), [])
+  }
+
+  func testEnglishAgyEffortFailureInDraftAndDefaults() throws {
+    let models = StubHarnessModelProbeProvider()
+    HarnessModelProbeProviderFactory.makeOverride = { models }
+    models.outcomes.set([.agy: .unavailable(L10n.string(.harnessModelProbeUnknownTarget, .ja))])
+    let wc = try agyWindow("./bin/agy acp")
+    defer { wc.session.finalizeHarnessForTermination() }
+    let (body, stream) = try launchDraft(in: wc)
+    let model = "gemini-x"
+    body.updateFreshDraft { $0.select(kind: .agy, model: model) }
+    let source = try XCTUnwrap(stream.efforts)
+    let english = LocalizationStore(language: .en)
+    let draft = try XCTUnwrap(
+      HarnessEffortPaletteModel(
+        workspaceId: wc.current.id, tabId: 1, target: .draft(stream: stream, efforts: source),
+        localization: english))
+    let editor = HarnessDefaultEffortEditor(
+      kind: .agy, model: model, source: source, localization: english)
+    let message = L10n.string(.harnessModelProbeUnknownTarget, .en)
+    pumpMain(
+      until: {
+        guard case .failure = draft.content.notice, case .failure = editor.content.notice else {
+          return false
+        }
+        return true
+      }, "下書きと既定値の取得結果")
+    XCTAssertEqual(draft.content.notice, .failure(message))
+    XCTAssertEqual(editor.content.notice, .failure(message))
+  }
+}

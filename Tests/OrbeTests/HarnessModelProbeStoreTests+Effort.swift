@@ -72,14 +72,22 @@ extension HarnessModelProbeStoreTests {
       ["a": candidates(["low", "max"])], for: .agy, startedAt: .now,
       source: .init(kind: .agy, customAdapterCommand: "a acp"))
     let effort = reported([("low", "速い"), ("high", nil)])
-    for (command, values) in [("b acp", ["low", "max"]), ("a acp", ["low", "high"])] {
+    for command in ["b acp", "a acp"] {
       catalog.record(
         .reported(
           kind: .agy, model: "a", effort: effort, connectedAt: .now,
           source: .init(kind: .agy, customAdapterCommand: command)))
       XCTAssertEqual(
-        catalog.candidates(for: .agy, model: "a"), candidates(values, details: ["low": "速い"]),
+        catalog.candidates(for: .agy, model: "a"),
+        candidates(["low", "max"], details: ["low": "速い"]),
         command)
+      let target = HarnessProbeSource(kind: .agy, customAdapterCommand: command)
+      XCTAssertEqual(
+        catalog.candidates(for: target, model: "a"),
+        candidates(["low", "high"], details: ["low": "速い"], isFetched: false))
+      XCTAssertEqual(
+        catalog.fetchedCandidates(for: target)["a"]?.options.map(\.value),
+        command == "a acp" ? ["low", "max"] : nil)
     }
   }
 

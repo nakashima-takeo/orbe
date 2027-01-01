@@ -1,8 +1,14 @@
+import Foundation
 import Observation
 
 @MainActor
 @Observable
 final class HarnessEffortCatalog {
+  private struct Report {
+    let source: HarnessProbeSource
+    let candidates: HarnessEffortCandidates
+  }
+
   private struct Fetch {
     let startedAt: ContinuousClock.Instant
     let source: HarnessProbeSource?
@@ -11,6 +17,9 @@ final class HarnessEffortCatalog {
   private(set) var candidates: [HarnessAgentKind: [String: HarnessEffortCandidates]]
   private var openingEfforts: [HarnessAgentKind: String] = [:]
   private var lastFetches: [HarnessAgentKind: Fetch] = [:]
+  private var agyReports: [String: [Report]] = [:]
+  @ObservationIgnored private var observers:
+    [UUID: (HarnessAgentKind, HarnessProbeSource?) -> Void] = [:]
   @ObservationIgnored private let store: HarnessConversationStore?
 
   init(store: HarnessConversationStore? = nil) {
@@ -18,11 +27,26 @@ final class HarnessEffortCatalog {
     candidates = store?.loadEffortCandidates() ?? [:]
   }
 
+  func observe(_ receive: @escaping (HarnessAgentKind, HarnessProbeSource?) -> Void) -> UUID {
+    let id = UUID()
+    observers[id] = receive
+    return id
+  }
+
+  func removeObserver(_ id: UUID) {
+    observers[id] = nil
+  }
+
   func candidates(for kind: HarnessAgentKind, model: String) -> HarnessEffortCandidates? {
     candidates[kind]?[model]
   }
 
   func candidates(for source: HarnessProbeSource, model: String) -> HarnessEffortCandidates? {
+    if source.kind == .agy,
+      let report = agyReports[model]?.first(where: { $0.source.hasSameTarget(as: source) })
+    {
+      return report.candidates
+    }
     guard let known = candidates[source.kind]?[model] else { return nil }
     if !known.isFetched, source.kind != .agy { return known }
     guard known.isFetched, lastFetches[source.kind] != nil,
@@ -66,12 +90,24 @@ final class HarnessEffortCatalog {
         candidates[kind]?[model] ?? HarnessEffortCandidates(options: [], recommended: nil)
       let isOlderThanFetch = lastFetches[kind].map { connectedAt < $0.startedAt } ?? false
       let updatesFetched = !isOlderThanFetch && hasSameTargetAsLastFetch(source, of: kind)
+      if kind == .agy, let source {
+        agyReports[model]?.removeAll { $0.source.hasSameTarget(as: source) }
+        if !reported.isEmpty
+          && (!known.isFetched || !hasSameTargetAsLastFetch(source, of: kind) || !isOlderThanFetch)
+        {
+          let choices = HarnessEffortCandidates(
+            options: reported,
+            recommended: updatesFetched ? known.recommended : nil)
+          agyReports[model, default: []].append(Report(source: source, candidates: choices))
+        }
+      }
       let options =
-        known.isFetched && !updatesFetched
+        known.isFetched && (kind == .agy || !updatesFetched)
         ? known.options.fillingDetails(from: reported) : reported
       let updated = HarnessEffortCandidates(
         options: options, recommended: known.recommended, isFetched: known.isFetched)
       save([model: updated], for: kind)
+      for receive in observers.values { receive(kind, source) }
     }
   }
 
@@ -81,6 +117,11 @@ final class HarnessEffortCatalog {
     startedAt: ContinuousClock.Instant, source: HarnessProbeSource? = nil
   ) -> [String: HarnessEffortCandidates] {
     lastFetches[kind] = Fetch(startedAt: startedAt, source: source)
+    if kind == .agy {
+      for model in fetched.keys {
+        agyReports[model]?.removeAll { report in source?.hasSameTarget(as: report.source) != false }
+      }
+    }
     var confirmed: [String: HarnessEffortCandidates] = [:]
     for (model, latest) in fetched {
       let known = candidates[kind]?[model]?.options ?? []
@@ -89,10 +130,12 @@ final class HarnessEffortCatalog {
         isFetched: true)
     }
     save(unfetchedCandidates(of: kind).merging(confirmed) { $1 }, for: kind)
+    for receive in observers.values { receive(kind, source) }
     return confirmed
   }
 
   func markUnfetched(for kind: HarnessAgentKind) {
+    if kind == .agy { agyReports.removeAll() }
     let unfetched = unfetchedCandidates(of: kind)
     let unsupported = unfetched.filter(\.value.options.isEmpty)
     save(
