@@ -136,7 +136,7 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
       }
     case .deleteKey:
       changeKey(orShow: .settingsPushKeyDeleteFailed) { try settings.pushKeys.delete() }
-    case .unregister(let key): unregister(key)
+    case .unregister(let key): access.remove(key)
     case .decline(let candidate): access.decline(candidate)
     case .approve(let candidate):
       pendingSelection = .close
@@ -217,10 +217,5 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
       errorMessage = RemoteAccessRows.keyFailure(error, otherwise: failure, l10n: l10n)
     }
     rebuildKeepingSelection()
-  }
-
-  private func unregister(_ key: Data) {
-    access.remove(key)
-    if case .device = page { show(.list, selecting: .device(key)) }
   }
 }

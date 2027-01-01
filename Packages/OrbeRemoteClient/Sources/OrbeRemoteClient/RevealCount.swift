@@ -5,12 +5,12 @@ import OrbeRemoteWire
 public struct RevealCount: Codable, Equatable, Sendable {
   private static let limit = 3
 
-  public let registrationId: Data
+  let registrationId: Data
   private var count = 0
 
   init(registrationId: Data) { self.registrationId = registrationId }
 
-  public var hasReachedLimit: Bool { count >= Self.limit }
+  var hasReachedLimit: Bool { count >= Self.limit }
 
   mutating func add() { count += 1 }
   mutating func useUp() { count = Self.limit }

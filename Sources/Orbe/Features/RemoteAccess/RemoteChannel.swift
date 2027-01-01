@@ -146,7 +146,7 @@ extension RemoteChannel {
   }
 
   private func deliver(from secure: SecureChannel) throws(SecureChannelFailure) {
-    // 相手を決める前に読むと、古くないことの検査が、決めるのを待つ間の分だけ緩む。
+    // 渡す先が決まる前に読み出すと、中身が失われる。
     guard owner != nil else { return }
     while let content = try secure.next() {
       guard closesBy == nil else { continue }

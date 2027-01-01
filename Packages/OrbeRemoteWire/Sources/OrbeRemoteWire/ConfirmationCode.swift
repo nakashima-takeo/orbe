@@ -30,7 +30,7 @@ public struct DeviceConfirmation: Sendable {
   public var commit: Data { Data(SHA256.hash(data: nonce)) }
 
   // 相手の乱数を受け取った後でなければ、明かさない。明かした回数を先に記録しないと、番号を試す回数を数え漏らす。
-  public consuming func reveal<Failure: Error>(
+  public func reveal<Failure: Error>(
     after macNonce: Data, recording record: () throws(Failure) -> Void
   ) throws(Failure) -> (nonce: Data, code: ConfirmationCode)? {
     guard

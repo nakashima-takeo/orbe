@@ -8,7 +8,7 @@ struct RegistrationApproval {
   let repliedAt: Date
 }
 
-// 両方の画面に出した番号を、利用者が Mac とデバイスのそれぞれで認めるまで、何も保存しない。
+// 両方の画面に出した番号を、利用者が Mac とデバイスのそれぞれで認めるまで、登録を保存しない。
 @MainActor @Observable
 public final class MacRegistration {
   private struct Proposal {
