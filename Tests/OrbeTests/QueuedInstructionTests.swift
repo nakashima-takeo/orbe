@@ -174,6 +174,26 @@ final class QueuedInstructionTests: OrbeTestCase {
     }
   }
 
+  func testATurnWhoseBeginningIsNotReportedIsFollowedWithoutANotice() throws {
+    let replies = Self.hook("done", response: "済み")
+    let ends = TerminalReport.programStatus(Self.status(.done), receivedAt: nil)
+    for (name, reports) in [("応答が先", [replies, ends]), ("終わりの通知が先", [ends, replies])] {
+      start()
+      try deliver([Self.hook("idle")])
+      try deliver([.programStatus(Self.status(.working), receivedAt: nil)])
+      try queue("次", for: conversation())
+      let notices = sound.played.count
+
+      for report in reports { try deliver([report]) }
+
+      let inputs = try terminal().inputs
+      XCTExpectFailure("始まりの報告が無いターンでは、送る前に完了を知らせるか、送らずに残す") {
+        XCTAssertEqual(inputs, [.text("次"), enter], name)
+        XCTAssertEqual(sound.played.count, notices, name)
+      }
+    }
+  }
+
   func testAnInstructionRefusedOnCompletionIsSentOnceTheAgentTakesInput() throws {
     let folder = try workspacesFile().deletingLastPathComponent().path
     let returns = TerminalEvent.agentReports([
