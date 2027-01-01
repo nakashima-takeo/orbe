@@ -200,12 +200,17 @@ final class RemoteMac {
   func pass(_ seconds: TimeInterval, keeping wire: RemoteWire) throws {
     let end = clock.timerNow + seconds
     while clock.timerNow < end {
-      try wire.exchange(until: {
-        let waits = connectionWaits
-        return !waits.isEmpty && waits.allSatisfy { (1...5).contains($0) }
-      })
+      try settle(wire)
       clock.advance(by: min(5, end - clock.timerNow))
     }
+  }
+
+  // 送った内容の確認が、両側とも済むまで待つ。
+  func settle(_ wire: RemoteWire) throws {
+    try wire.exchange(until: {
+      let waits = connectionWaits
+      return !waits.isEmpty && waits.allSatisfy { (1...5).contains($0) }
+    })
   }
 
   // 返っていない確認の期限は 5 秒より先で、次に求める時刻は 5 秒以内。

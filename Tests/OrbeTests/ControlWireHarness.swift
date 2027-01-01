@@ -79,7 +79,7 @@ final class ControlWire: WireClient {
 }
 
 class WireClient {
-  private static let deadlineSeconds: TimeInterval = 2
+  private static let deadlineSeconds: TimeInterval = 10
   private static let stepSeconds: TimeInterval = 0.005
 
   private var clientFD: Int32

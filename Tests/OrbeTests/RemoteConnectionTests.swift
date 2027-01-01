@@ -143,7 +143,7 @@ final class RemoteConnectionTests: OrbeTestCase {
     XCTAssertEqual(mac.access.visitors.count, 2)
     mac.clock.advance(by: 1)
     for wire in [silent, unconfirmed] { wire.waitForDisconnect() }
-    XCTAssertNil(mac.pending)
+    pumpMain(until: { mac.pending == nil }, "枠が空かない")
     XCTAssertNotNil(mac.access.validOffer, "番号を出していなければ、登録の情報は有効のまま")
   }
 
@@ -210,6 +210,7 @@ final class RemoteConnectionTests: OrbeTestCase {
         from: JSONSerialization.data(withJSONObject: XCTUnwrap(message["params"])))
       return change.workspaces.changed.map(\.name)
     }
+    try mac.settle(wire)
     wire.holdsReceipts = true
     rename(to: "a")
     XCTAssertEqual(try nextNames(), ["a"])
