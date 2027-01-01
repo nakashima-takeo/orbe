@@ -36,7 +36,10 @@ extension RemoteConnectionTests {
     mac.target.startSources = StartSources(
       newBranch: .init(id: "new"),
       branches: .init(items: [.init(id: "branch:feat", title: "feat", hasWorktree: true)]),
-      issues: .init(message: "gh が見つかりません"))
+      issues: .init(message: "gh が見つかりません"),
+      pullRequests: .init(items: [
+        .init(id: "pr:34", number: 34, title: "直す", hasWorktree: false, prompt: "PR #34 です")
+      ]))
     let wire = try mac.signIn(mac.register())
     let workspaceId = FakeControlTarget.workspaceId
     var result = try XCTUnwrap(
@@ -49,7 +52,14 @@ extension RemoteConnectionTests {
         "newBranch": ["id": "new"],
         "branches": ["items": [["id": "branch:feat", "title": "feat", "hasWorktree": true]]],
         "issues": ["items": [Any](), "message": "gh が見つかりません"],
-        "pullRequests": ["items": [Any]()],
+        "pullRequests": [
+          "items": [
+            [
+              "id": "pr:34", "number": 34, "title": "直す", "hasWorktree": false,
+              "prompt": "PR #34 です",
+            ]
+          ]
+        ],
       ])
     let local = StartSourcesRequest(workspaceId: workspaceId, refresh: false)
     try wire.accepts("list_start_sources", local)

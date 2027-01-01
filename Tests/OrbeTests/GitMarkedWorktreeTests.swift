@@ -205,6 +205,19 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
       fixture.git(["worktree", "list", "--porcelain"]).stdoutText.contains(lostPath),
       "作成先の照合の失敗で既存の欠損 worktree 管理フォルダを誤削除しない")
 
+    let repo = try fixture.open()
+    XCTAssertTrue(fixture.git(["branch", "topic"]).isSuccess)
+    XCTAssertEqual(
+      try gitResult {
+        repo.addWorktree(
+          GitMarkedWorktree(
+            path: lostPath, branch: "topic", source: .existing, mainWorktree: fixture.root,
+            mark: mark), completion: $0)
+      }, .failed(.worktreePathOccupied(path: lostPath, branch: "taken")))
+    XCTAssertTrue(
+      fixture.git(["worktree", "list", "--porcelain"]).stdoutText.contains(lostPath),
+      "既にあるブランチを使う作成でも、欠損 worktree の登録を残す")
+
     let existingPath = fixture.root + "-same-mark"
     XCTAssertNil(try add("first", at: existingPath, in: fixture))
     XCTAssertEqual(

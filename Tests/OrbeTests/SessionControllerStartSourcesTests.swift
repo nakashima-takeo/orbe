@@ -134,44 +134,33 @@ final class SessionControllerStartSourcesTests: OrbeTestCase {
     addWorktree("issue/7")
     gitHub.issues = [.issue(12), .issue(7)]
     gitHub.pullRequests = [.pullRequest(34, head: "pr-head")]
-    let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(sources()))
     XCTAssertEqual(
-      json as? NSDictionary,
-      [
-        "newBranch": ["id": "new"],
-        "branches": [
-          "items": [
-            ["id": "branch:issue/7", "title": "issue/7", "hasWorktree": true],
-            ["id": "branch:main", "title": "main", "hasWorktree": true],
-            ["id": "branch:topic", "title": "topic", "hasWorktree": false],
-            ["id": "remote:origin/feat", "title": "origin/feat", "hasWorktree": false],
-            ["id": "remote:origin/pr-head", "title": "origin/pr-head", "hasWorktree": false],
-          ]
-        ],
-        "issues": [
-          "items": [
-            [
-              "id": "issue:12", "number": 12, "title": "issue 12", "hasWorktree": false,
-              "prompt": "Issue #12 に取り掛かってください。内容は gh で読んでください: "
-                + "https://github.com/acme/app/issues/12",
-            ],
-            [
-              "id": "issue:7", "number": 7, "title": "issue 7", "hasWorktree": true,
-              "prompt": "Issue #7 に取り掛かってください。内容は gh で読んでください: "
-                + "https://github.com/acme/app/issues/7",
-            ],
-          ]
-        ],
-        "pullRequests": [
-          "items": [
-            [
-              "id": "pr:34", "number": 34, "title": "pr 34", "hasWorktree": false,
-              "prompt": "PR #34 のブランチです。内容は gh で読んでください: "
-                + "https://github.com/acme/app/pull/34",
-            ]
-          ]
-        ],
-      ])
+      try sources(),
+      StartSources(
+        newBranch: .init(id: "new"),
+        branches: .init(items: [
+          .init(id: "branch:issue/7", title: "issue/7", hasWorktree: true),
+          .init(id: "branch:main", title: "main", hasWorktree: true),
+          .init(id: "branch:topic", title: "topic", hasWorktree: false),
+          .init(id: "remote:origin/feat", title: "origin/feat", hasWorktree: false),
+          .init(id: "remote:origin/pr-head", title: "origin/pr-head", hasWorktree: false),
+        ]),
+        issues: .init(items: [
+          .init(
+            id: "issue:12", number: 12, title: "issue 12", hasWorktree: false,
+            prompt: "Issue #12 に取り掛かってください。内容は gh で読んでください: "
+              + "https://github.com/acme/app/issues/12"),
+          .init(
+            id: "issue:7", number: 7, title: "issue 7", hasWorktree: true,
+            prompt: "Issue #7 に取り掛かってください。内容は gh で読んでください: "
+              + "https://github.com/acme/app/issues/7"),
+        ]),
+        pullRequests: .init(items: [
+          .init(
+            id: "pr:34", number: 34, title: "pr 34", hasWorktree: false,
+            prompt: "PR #34 のブランチです。内容は gh で読んでください: "
+              + "https://github.com/acme/app/pull/34")
+        ])))
   }
 
   func testSourcesThatCannotStartAreNotListed() throws {
