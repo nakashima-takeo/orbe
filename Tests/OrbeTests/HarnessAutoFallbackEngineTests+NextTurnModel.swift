@@ -43,25 +43,28 @@ extension HarnessAutoFallbackEngineTests {
   }
 
   func testReservedInputStartsOnTheSelectedModelInsteadOfWaitingForRecovery() throws {
-    let (hub, world) = try startHub(chain: [Support.fake(.claude)])
-    defer { Support.shutdown(hub) }
-    let gate = TestScratch.caseDir.appendingPathComponent("finish-turn")
-    hub.submitHuman("!await-file \(gate.path)\n!prompt-error -32003 {}")
-    try selectNextTurnCodex(in: hub)
-    hub.submitHuman("!say 次のターン")
-    try Data().write(to: gate)
-    Support.waitForOutcomes(in: hub, atLeast: 2)
+    for isFromDevice in [false, true] {
+      let (hub, world) = try startHub(chain: [Support.fake(.claude)])
+      defer { Support.shutdown(hub) }
+      let gate = TestScratch.caseDir.appendingPathComponent("finish-\(isFromDevice)")
+      hub.submitHuman("!await-file \(gate.path)\n!prompt-error -32003 {}")
+      try selectNextTurnCodex(in: hub)
+      let next = "!say 次のターン"
+      XCTAssertTrue(isFromDevice ? hub.queueHuman(next, id: UUID()) : hub.submitHuman(next))
+      try Data().write(to: gate)
+      Support.waitForOutcomes(in: hub, atLeast: 2)
 
-    XCTAssertTrue(Probe.exhaustedLogs(hub).isEmpty, "回復待ちに入らない")
-    XCTAssertTrue(world.timers.isEmpty)
-    let outcomes = Probe.outcomes(hub)
-    guard outcomes.count == 2, case .failed(_, _, .some) = outcomes[0],
-      case .completed(_, _, _, let meta) = outcomes[1]
-    else { return XCTFail("枯渇したターンを閉じてから、予約した発言のターンを始める: \(outcomes)") }
-    XCTAssertEqual(meta?.kind, .codex)
-    XCTAssertEqual(Probe.handoffs(hub).map(\.trigger), [.manual])
-    XCTAssertNil(hub.nextTurnModel)
-    XCTAssertNil(hub.rootExhaustedStopBanner)
+      XCTAssertTrue(Probe.exhaustedLogs(hub).isEmpty, "回復待ちに入らない")
+      XCTAssertTrue(world.timers.isEmpty)
+      let outcomes = Probe.outcomes(hub)
+      guard outcomes.count == 2, case .failed(_, _, .some) = outcomes[0],
+        case .completed(_, _, _, let meta) = outcomes[1]
+      else { return XCTFail("枯渇したターンを閉じてから、予約した発言のターンを始める: \(outcomes)") }
+      XCTAssertEqual(meta?.kind, .codex)
+      XCTAssertEqual(Probe.handoffs(hub).map(\.trigger), [.manual])
+      XCTAssertNil(hub.nextTurnModel)
+      XCTAssertNil(hub.rootExhaustedStopBanner)
+    }
   }
 
   func testExhaustedTurnWaitsForRecoveryUnlessBothInputAndSelectionAreReserved() throws {

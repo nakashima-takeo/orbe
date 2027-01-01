@@ -5,7 +5,7 @@ import XCTest
 @testable import Orbe
 
 extension HarnessTabRestoreTests {
-  private struct Opened {
+  struct Opened {
     let wc: WindowController
     let body: HarnessTabBody
     let hub: HarnessHub
@@ -30,7 +30,9 @@ extension HarnessTabRestoreTests {
     }
   }
 
-  private func openSaved(_ conversation: UUID, in folder: String) throws -> Opened {
+  func openSaved(
+    _ conversation: UUID, in folder: String, launcher: HarnessAdapterLauncher? = nil
+  ) throws -> Opened {
     try writeWorkspaces(
       WorkspacesFile(
         version: WorkspacePersistence.version, activeWorkspace: 0,
@@ -47,7 +49,7 @@ extension HarnessTabRestoreTests {
         try await registry.openResumed(
           conversationId: saved.id,
           options: Support.makeResumeOptions(
-            launcher: Support.fakeLauncher(defaultArgs: ["--steering"])))
+            launcher: launcher ?? Support.fakeLauncher(defaultArgs: ["--steering"])))
       }, terminals: TabTerminalsFake())
     let tab = try XCTUnwrap(wc.store.tab(forHarnessConversationId: conversation))
     let body = try XCTUnwrap(tab.harnessBody)
@@ -63,7 +65,7 @@ extension HarnessTabRestoreTests {
     return opened
   }
 
-  private func seededConversation(in folder: String) -> UUID {
+  func seededConversation(in folder: String) -> UUID {
     let store = HarnessConversationStore.open(pruneOnOpen: false)
     defer { store.close() }
     let id = UUID()

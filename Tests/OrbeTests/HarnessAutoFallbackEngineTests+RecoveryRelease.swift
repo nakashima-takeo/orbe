@@ -61,6 +61,23 @@ extension HarnessAutoFallbackEngineTests {
       [[interrupted], ["!say 次"]])
   }
 
+  func testAQueuedInputStartsOnTheNextTurnModelAfterTheResumedTurn() throws {
+    let (hub, world) = try startHubWaitingForRecoveryWithNextTurnCodex()
+    defer { Support.shutdown(hub) }
+
+    XCTAssertTrue(hub.queueHuman("!say 次", id: UUID()))
+    XCTAssertTrue(Probe.isWaitingRecovery(hub))
+
+    world.recover(.claude)
+    world.fireLatestTimer()
+    Support.waitForOutcomes(in: hub, atLeast: 2)
+    XCTAssertEqual(
+      Probe.outcomes(hub).map { outcome -> HarnessAgentKind? in
+        guard case .completed(_, _, _, let meta) = outcome else { return nil }
+        return meta?.kind
+      }, [.claude, .codex], "途切れたターンは元のモデルで続け、予約は選んだモデルで始める")
+  }
+
   func testCancellingTheLastInputToSendReleasesRecoveryWait() throws {
     let (hub, world) = try startHub(chain: [Support.fake(.claude)])
     defer { Support.shutdown(hub) }
