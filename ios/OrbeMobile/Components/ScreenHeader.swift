@@ -8,7 +8,7 @@ struct ScreenHeader<Title: View>: View {
   var body: some View {
     HStack(spacing: 4) {
       Button {
-        state.path.removeLast()
+        _ = state.path.popLast()
       } label: {
         Icon(.back, size: 20, color: Palette.textSecondary).frame(width: 44, height: 44)
       }
