@@ -10,6 +10,11 @@ extension HarnessHub {
       ? modelSwitchBlocker.map(HarnessParentHandoffBlocker.init) : parentHandoffBlocker
   }
 
+  func hasInputReservedForNextTurnModel(_ session: HarnessSession) -> Bool {
+    session.isRoot && nextTurnModel != nil
+      && session.inbox.contains { $0.startsTurn && $0.delivery.kind.isUserInput }
+  }
+
   func selectNextTurnModel(_ selection: HarnessModelTargetSelection) {
     updateNextTurnModel(isRunning(selection) ? nil : HarnessNextTurnModel(selection: selection))
   }

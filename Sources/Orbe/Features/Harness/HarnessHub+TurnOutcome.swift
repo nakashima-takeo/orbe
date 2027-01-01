@@ -95,7 +95,13 @@ extension HarnessHub {
       session.appendCommitted(
         .outcome(
           .failed(reason: failure.message, waits: session.waits, fallbackExhausted: exhausted)))
-      if let exhausted { showRootExhaustedStopBanner(exhausted) }
+      if let exhausted {
+        let steered = session.transcript.committed.inputsSteeredIntoInterruptedTurn
+        if let notice = HarnessMessages.exhaustionNotice(steeredInputs: steered) {
+          session.enqueue(delivery: notice, answers: nil, startsTurn: false)
+        }
+        showRootExhaustedStopBanner(exhausted)
+      }
       return session.waits.isEmpty && !session.hasStartingInbox
     }
     quiesceSubtree(root: session)

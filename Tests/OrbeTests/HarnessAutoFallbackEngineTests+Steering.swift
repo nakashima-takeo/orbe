@@ -59,4 +59,40 @@ extension HarnessAutoFallbackEngineTests {
         "新しい入力で再開: \(resumesByNewInput)")
     }
   }
+
+  func testInputSentIntoTurnStoppedByExhaustionReachesCLIInNextTurn() throws {
+    let store = HarnessConversationStore.open()
+    defer { store.close() }
+    for restarts in [false, true] {
+      let log = HarnessPromptLog()
+      let launcher = Support.fakeLauncher(defaultArgs: ["--steering"] + log.launchArguments)
+      var (hub, world) = try startHub(
+        chain: [Support.fake(.claude)], launcher: launcher, store: store)
+      defer { Support.shutdown(hub) }
+      Support.startSteerableTurn("!await-steer\n!prompt-error -32003 {}", in: hub)
+      world.availableAdapters = []
+      try Support.queueAndSendNow(Self.steered, in: hub)
+      Support.waitForOutcomes(in: hub, atLeast: 1)
+      XCTAssertNotNil(hub.rootExhaustedStopBanner, "前提: 回復を待たずに停止する")
+
+      world.availableAdapters = nil
+      if restarts {
+        Support.shutdown(hub)
+        let id = hub.conversationId
+        hub = try Support.awaitMain {
+          try await HarnessHub.resume(
+            saved: store.loadConversation(id: id),
+            options: Support.makeResumeOptions(launcher: launcher, store: store))
+        }
+      }
+      for text in ["続き", "その次"] {
+        let next = Support.outcomeCount(in: hub) + 1
+        hub.submitHuman(text)
+        Support.waitForOutcomes(in: hub, atLeast: next)
+      }
+
+      XCTAssertEqual(
+        log.texts.suffix(2).map { $0.contains(Self.steered) }, [true, false], "再起動: \(restarts)")
+    }
+  }
 }

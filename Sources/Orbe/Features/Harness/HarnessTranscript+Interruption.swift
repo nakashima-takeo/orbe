@@ -13,6 +13,9 @@ extension BidirectionalCollection where Element == HarnessEntry {
       case .cancelled(let cause, _), .outcome(.cancelled(let cause)):
         HarnessMessages.notice(
           cause: cause, steeredInputs: self[..<index].inputsSteeredIntoInterruptedTurn)
+      case .outcome(.failed(_, _, .some)):
+        HarnessMessages.exhaustionNotice(
+          steeredInputs: self[..<index].inputsSteeredIntoInterruptedTurn)
       default: nil
       }
     }.first
@@ -25,7 +28,7 @@ extension BidirectionalCollection where Element == HarnessEntry {
       switch entry {
       case .delivered(let items, _):
         deliveries.append(items)
-      case .cancelled, .outcome(.cancelled):
+      case .cancelled, .outcome(.cancelled), .outcome(.failed(_, _, .some)):
         if !deliveries.isEmpty { break scan }
       case .outcome:
         break scan

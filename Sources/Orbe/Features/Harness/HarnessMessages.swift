@@ -341,16 +341,28 @@ extension HarnessMessages {
   static func notice(
     cause: HarnessCancelCause, steeredInputs: [HarnessDeliveredItem]
   ) -> HarnessDelivery {
-    let body: String
-    let summary: String
     switch cause {
     case .interrupt:
-      summary = "中断通知"
-      body = "[Orbe] 利用者の中断により、その時点で未完了だった処理と待機は終了しました。"
+      notice(
+        summary: "中断通知", body: "[Orbe] 利用者の中断により、その時点で未完了だった処理と待機は終了しました。",
+        steeredInputs: steeredInputs)
     case .exit:
-      summary = "終了に伴う中断通知"
-      body = "[Orbe] 前回の終了に伴い、未完了の処理と待機は中断されました。"
+      notice(
+        summary: "終了に伴う中断通知", body: "[Orbe] 前回の終了に伴い、未完了の処理と待機は中断されました。",
+        steeredInputs: steeredInputs)
     }
+  }
+
+  static func exhaustionNotice(steeredInputs: [HarnessDeliveredItem]) -> HarnessDelivery? {
+    guard !steeredInputs.isEmpty else { return nil }
+    return notice(
+      summary: "停止通知", body: "[Orbe] \(fallbackExhaustedStopReason)",
+      steeredInputs: steeredInputs)
+  }
+
+  private static func notice(
+    summary: String, body: String, steeredInputs: [HarnessDeliveredItem]
+  ) -> HarnessDelivery {
     let steered =
       steeredInputs.isEmpty
       ? ""

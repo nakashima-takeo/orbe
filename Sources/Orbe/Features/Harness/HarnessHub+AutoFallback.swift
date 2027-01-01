@@ -203,7 +203,7 @@ extension HarnessHub {
       return .notApplicable
     case .exhausted(let detail):
       session.fallbackCycle = FallbackCycleLedger()
-      guard detail.hasRecoverableQuotaCandidate else {
+      guard detail.hasRecoverableQuotaCandidate, !hasInputReservedForNextTurnModel(session) else {
         return .finish(
           .failed(
             HarnessTurnFailure(
