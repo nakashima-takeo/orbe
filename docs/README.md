@@ -11,7 +11,7 @@ Orbe は作業場所の準備・エージェントの起動・状態確認をま
 | 全体像（実行体・制御チャネル・モジュール構成） | [architecture.md](architecture.md) |
 | 機能ごとの設計意図・不変条件・外部契約 | 下の「spec 規約・目次」 |
 | ビルド手順・チャネル・依存 pin | [guides/build.md](guides/build.md) |
-| iPhone アプリのインストールと Mac の登録 | [guides/iphone.md](guides/iphone.md) |
+| iPhone アプリのインストール・Mac の登録・通知の受け取り | [guides/iphone.md](guides/iphone.md) |
 | claude の版が上がったときの確かめ方 | [guides/claude-requests.md](guides/claude-requests.md) |
 | 外観の思想・契約（値の正は `Sources/Orbe/DesignSystem/`） | [design/design-system.md](design/design-system.md) |
 | テストの層・容易性原則・待ち規約 | [testing/test-architecture.md](testing/test-architecture.md) |
