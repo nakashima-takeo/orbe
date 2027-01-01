@@ -32,7 +32,7 @@ updated: 2027-01-01
 - **破損保護・設定層**: `workspaces.json` 破損時は会話・送信前文を守るため起動時回収を見送り、復元後 [Home](workspace.md) を保証。`settings.json` と `app-state.json`（内部簿記）を分離し、`settingsOverride` と共通検証で不正項目のみ未設定へ落とす。
 - **`remote-access.json`**: [ほかのデバイスからの接続](../control/remote.md)の設定と登録デバイス（[通知](../control/push.md)の宛先と送った記録を含む）を保持。制御 API からの改変を防ぐため `settings.json` と分離し `0600` で原子的保存する。保存済み Mac ID が現在値と異なれば消去して未登録から始める（算出不能時は非変更・非待受）。
 - **`push-key.json`**: [iPhone への通知](../control/push.md)の署名の鍵。登録が無くなっても残すため `remote-access.json` と分け、同じく `0600` で原子的保存する。
-- **`remote-requests.json`**: デバイスの要求を[2 回実行しない](../control/remote.md#会話の開始)ための記録（公開鍵・`requestId`・動詞・結果。指示の本文は含めない）。要求のたびに書くため、秘密鍵を持つ `remote-access.json` と分離する。
+- **`remote-requests.json`**: デバイスの要求を[2 回実行しない](../control/start.md#結果)ための記録（公開鍵・`requestId`・動詞・結果。指示の本文は含めない）。要求のたびに書くため、秘密鍵を持つ `remote-access.json` と分離する。
 
 ## エージェントセッションの寿命ログ（`agent-sessions.jsonl`）
 
