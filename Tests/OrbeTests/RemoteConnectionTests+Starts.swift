@@ -87,4 +87,28 @@ extension RemoteConnectionTests {
     pumpMain(until: { mac.access.requestLog.entries.isEmpty }, "記録が残る")
     XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: prompts.path), [])
   }
+
+  func testTheStartsAreRemovedOnlyWhenOrbeOpensWithoutARegistration() throws {
+    let macId = UUID()
+    let first = makeMac(id: .success(macId))
+    let request = startRequest()
+    try failToStart(request, on: first, from: first.signIn(first.register()))
+    first.stop()
+    let directory = first.file.directory
+    let prompts = directory.appendingPathComponent(RemoteStartPrompts.folderName)
+    func assertKept(
+      _ kept: [UUID], openedBy id: Result<UUID, POSIXError>, _ message: String
+    ) throws {
+      makeMac(id: id).stop()
+      XCTAssertEqual(
+        try FileManager.default.contentsOfDirectory(atPath: prompts.path), kept.map(\.uuidString),
+        message)
+      XCTAssertEqual(
+        RemoteRequestLog(directory: directory).entries.map(\.key.requestId), kept, message)
+    }
+    try assertKept([request.requestId], openedBy: .success(macId), "同じ Mac")
+    try assertKept(
+      [request.requestId], openedBy: .failure(POSIXError(.EIO)), "Mac ID を算出できない")
+    try assertKept([], openedBy: .success(UUID()), "状態フォルダを写した別の Mac")
+  }
 }

@@ -85,6 +85,7 @@ final class RemoteRequestLog {
   }
 
   func forgetAll() {
+    guard !entries.isEmpty else { return }
     entries = []
     saveOrLog()
   }

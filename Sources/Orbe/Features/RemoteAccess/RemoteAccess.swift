@@ -56,6 +56,7 @@ final class RemoteAccess {
     self.clock = clock
     self.date = date
     contents = try? file.read(macId: identity.id.get())
+    if contents?.devices.isEmpty == true { requestLog.forgetAll() }
     requestLog.onChange = { [weak server] in server?.remoteStateDidChange() }
     server.remoteAccess = self
   }
