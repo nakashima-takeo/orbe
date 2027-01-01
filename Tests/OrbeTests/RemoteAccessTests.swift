@@ -11,9 +11,10 @@ final class RemoteAccessTests: OrbeTestCase {
 
   private func makeMac(
     id: Result<UUID, POSIXError>? = nil,
-    peers: TailnetAddress.Range = RemoteMac.loopbackRange
+    peers: TailnetAddress.Range = RemoteMac.loopbackRange,
+    makeMacKey: @escaping () throws -> MacKey = RemoteMac.makeMacKey
   ) -> RemoteMac {
-    let mac = RemoteMac(id: id ?? .success(macId), peers: peers)
+    let mac = RemoteMac(id: id ?? .success(macId), peers: peers, makeMacKey: makeMacKey)
     addTeardownBlock { @MainActor in mac.stop() }
     return mac
   }
@@ -99,7 +100,7 @@ final class RemoteAccessTests: OrbeTestCase {
   }
 
   func testRegistrationsSurviveARestartInAPrivateFile() throws {
-    let first = makeMac()
+    let first = makeMac(makeMacKey: MacKey.make)
     let device = try first.register()
     let port = first.port
     first.stop()
