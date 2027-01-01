@@ -21,7 +21,16 @@ extension DesignGallerySnapshotTests {
       palette.render.selected = 1
       palette.render.onActivate()
       try write(palette, language, height: 560, name: "registration", dir: dir)
-      for name in ["iPhone", "iPad"] { try add(RemoteDevice(name: name), to: mac) }
+      let proposal = try mac.propose(with: XCTUnwrap(mac.access.registrationInfo))
+      try write(palette, language, height: 340, name: "registration_number", dir: dir)
+      proposal.wire.teardown()
+      pumpMain(until: { mac.pending?.visitor == nil }, "切断に気づかない")
+      try write(palette, language, height: 340, name: "registration_reconnecting", dir: dir)
+      palette.render.selected = 1
+      palette.render.onActivate()
+      try write(palette, language, height: 340, name: "registration_approved", dir: dir)
+      palette.render.onActivate()
+      _ = try mac.register(RemoteDevice(name: "iPad"))
       try write(palette, language, height: 360, name: "devices", dir: dir)
       palette.render.onActivate()
       try write(palette, language, height: 260, name: "device", dir: dir)
@@ -61,13 +70,6 @@ extension DesignGallerySnapshotTests {
     palette.render.selected = 5
     palette.render.onActivate()
     try write(palette, language, height: 260, name: "device_push_failed", dir: dir)
-  }
-
-  private func add(_ device: RemoteDevice, to mac: RemoteMac) throws {
-    var device = device
-    device.info = try mac.offer()
-    try mac.access.register(device.registration())
-    mac.access.recordConnection(of: device.publicKey)
   }
 
   private func write(

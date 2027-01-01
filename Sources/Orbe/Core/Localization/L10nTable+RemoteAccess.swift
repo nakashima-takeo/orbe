@@ -61,6 +61,34 @@ extension L10n {
     .settingsRemoteAccessRemaining: ("残り %@", "%@ left"),
     .settingsRemoteAccessCopy: ("登録の情報をコピー", "Copy Registration Info"),
     .settingsRemoteAccessExpired: ("期限切れ", "Expired"),
+    .settingsRemoteAccessConfirmNote: (
+      "デバイスの登録を確認しています。デバイスに同じ番号が表示されていることを確認してください。",
+      "Confirming the device registration. Check that the device shows the same number."
+    ),
+    .settingsRemoteAccessReconnecting: (
+      "デバイスとの接続が切れています。再接続を待っています。",
+      "The device is disconnected. Waiting for it to reconnect."
+    ),
+    .settingsRemoteAccessDecline: ("登録しない", "Don’t Register"),
+    .settingsRemoteAccessDifferentCode: (
+      "番号が違う場合、またはデバイスに番号が表示されていない場合",
+      "If the number is different or the device shows no number"
+    ),
+    .settingsRemoteAccessApprove: ("登録", "Register"),
+    .settingsRemoteAccessSameCode: ("番号が同じ場合", "If the number is the same"),
+    .settingsRemoteAccessApproved: (
+      "登録しました。デバイスでも「同じ番号が表示されている」を選んでください。",
+      "Registered. On the device, also choose that the same number is shown."
+    ),
+    .settingsRemoteAccessClose: ("閉じる", "Close"),
+    .settingsRemoteAccessDeclined: (
+      "登録の情報を無効にしました", "The registration info is no longer valid"
+    ),
+    .settingsRemoteAccessInterrupted: (
+      "登録の途中で接続が何度も切れたため、登録の情報を無効にしました",
+      "The connection was lost repeatedly, so the registration info is no longer valid"
+    ),
+    .settingsRemoteAccessUnregistered: ("登録を解除しました", "Unregistered"),
     .settingsRemoteAccessRenew: ("新しい QR コードを表示", "Show New QR Code"),
     .settingsRemoteAccessRegistered: ("%@ を登録しました", "Registered %@"),
     .settingsRemoteAccessRegisterNoTailnet: (

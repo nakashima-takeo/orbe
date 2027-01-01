@@ -1,25 +1,35 @@
 import CoreImage.CIFilterBuiltins
+import OrbeRemoteWire
 import SwiftUI
 
 @MainActor
 enum RemoteRegistrationState {
   case ready(code: CGImage, offer: RegistrationOffer)
-  case expired
+  case confirming(PendingRegistration.Candidate, isConnected: Bool)
+  case registered(PendingRegistration.Candidate)
+  case ended(L10nKey)
   case unavailable(String)
 
   static let pixelsPerModule: CGFloat = 6
 
   init(_ access: RemoteAccess, l10n: LocalizationStore) {
-    if let offer = access.offer, let text = try? access.registrationInfo?.text(),
-      let code = Self.code(text)
-    {
-      self = .ready(code: code, offer: offer)
-    } else if access.offer == nil {
-      self = .expired
-    } else if access.status == .noTailnet {
-      self = .unavailable(l10n.string(.settingsRemoteAccessRegisterNoTailnet))
-    } else {
-      self = .unavailable(RemoteAccessRows.statusText(access.status, l10n: l10n))
+    switch access.registration {
+    case .registered(let candidate, _):
+      self =
+        access.newDevice == nil ? .ended(.settingsRemoteAccessUnregistered) : .registered(candidate)
+    case .offered(let offer):
+      if let pending = offer.pending, let candidate = pending.candidate {
+        self = .confirming(candidate, isConnected: pending.visitor != nil)
+      } else if let text = try? access.registrationInfo?.text(), let code = Self.code(text) {
+        self = .ready(code: code, offer: offer)
+      } else if access.status == .noTailnet {
+        self = .unavailable(l10n.string(.settingsRemoteAccessRegisterNoTailnet))
+      } else {
+        self = .unavailable(RemoteAccessRows.statusText(access.status, l10n: l10n))
+      }
+    case .ended(.declined): self = .ended(.settingsRemoteAccessDeclined)
+    case .ended(.interruptedTooOften): self = .ended(.settingsRemoteAccessInterrupted)
+    case .ended(.expired), nil: self = .ended(.settingsRemoteAccessExpired)
     }
   }
 
@@ -54,9 +64,16 @@ struct RemoteRegistrationView: View {
         }
         codeView(code)
         remaining(of: offer)
-      case .expired:
+      case .confirming(let candidate, let isConnected):
+        note(.settingsRemoteAccessConfirmNote)
+        number(candidate.code)
+        if !isConnected { label(l10n.string(.settingsRemoteAccessReconnecting)) }
+      case .registered(let candidate):
+        note(.settingsRemoteAccessApproved)
+        number(candidate.code)
+      case .ended(let reason):
         note(.settingsRemoteAccessPowerNote)
-        label(l10n.string(.settingsRemoteAccessExpired))
+        label(l10n.string(reason))
       case .unavailable(let message):
         Text(message)
           .font(Font.theme.bodySmall)
@@ -77,6 +94,13 @@ struct RemoteRegistrationView: View {
       .foregroundStyle(Color.theme.textSecondary)
       .fixedSize(horizontal: false, vertical: true)
       .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  private func number(_ code: ConfirmationCode) -> some View {
+    Text("\(code.digits.prefix(3)) \(code.digits.suffix(3))")
+      .font(Font.theme.display)
+      .monospacedDigit()
+      .foregroundStyle(Color.theme.textPrimary)
   }
 
   private func codeView(_ code: CGImage) -> some View {

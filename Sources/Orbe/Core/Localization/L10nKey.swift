@@ -1353,6 +1353,17 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsRemoteAccessRemaining
   case settingsRemoteAccessCopy
   case settingsRemoteAccessExpired
+  case settingsRemoteAccessConfirmNote
+  case settingsRemoteAccessReconnecting
+  case settingsRemoteAccessDecline
+  case settingsRemoteAccessDifferentCode
+  case settingsRemoteAccessApprove
+  case settingsRemoteAccessSameCode
+  case settingsRemoteAccessApproved
+  case settingsRemoteAccessClose
+  case settingsRemoteAccessDeclined
+  case settingsRemoteAccessInterrupted
+  case settingsRemoteAccessUnregistered
   case settingsRemoteAccessRenew
   case settingsRemoteAccessRegistered
   case settingsRemoteAccessRegisterNoTailnet
