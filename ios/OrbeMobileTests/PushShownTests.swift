@@ -6,6 +6,10 @@ import Testing
 @testable import OrbeMobile
 
 @MainActor struct PushShownTests {
+  enum Detour: CaseIterable {
+    case endedRequest, cancelledSwipe
+  }
+
   let link: FakeLink
   let macs: RemoteMacs
   let state: AppState
@@ -18,7 +22,7 @@ import Testing
     state = AppState(macs: macs)
     tab = TabRef(mac: link.mac.id, id: 1)
     done = PushTarget(mac: link.mac.id, event: .done(1))
-    for id in ["r-0", "r-1"] {
+    for id in ["r-0", "r-1", "r-2"] {
       link.contents[id] = RemoteRequestContent(
         requestId: id, permissionTitle: id,
         materials: [.init(kind: "text", text: id, truncated: false)],
@@ -98,6 +102,44 @@ import Testing
     #expect(shownRequest() == "r-1")
   }
 
+  @Test(
+    "終了した問い合わせの通知を押した後も、一覧へ戻るスワイプを途中でやめた後も、表示中の問い合わせが終了したときに、別の問い合わせへ替えない",
+    arguments: Detour.allCases)
+  func keepsShownRequest(after detour: Detour) async throws {
+    state.open(.detail(.tab(tab)))
+    try await read()
+    let content = macs.content(of: RequestRef(mac: tab.mac, id: "r-1"))
+    switch detour {
+    case .endedRequest: state.open(PushTarget(mac: tab.mac, event: .request("r-0", tab: 1)))
+    case .cancelledSwipe:
+      let route = state.path.removeLast()
+      state.path.append(route)
+    }
+    link.state = RemoteState(
+      workspaces: [.sample], tabs: [.row("waiting")], requests: [.permission("r-2")])
+    await macs.read(.request(RequestRef(mac: tab.mac, id: "r-2")))
+    guard case .loaded(let content) = content else { throw NotRead() }
+    // 画面は、中身が変わるまで shown を書き直さないので、show() を呼ばずに確かめる。
+    #expect(
+      state.shownDetail(of: .tab(tab))?.body
+        == .request(RequestRef(mac: tab.mac, id: "r-1"), content, ending: "この問い合わせは終了しています"))
+    state.path.removeLast()
+    state.open(.detail(.tab(tab)))
+    #expect(shownRequest() == "r-2", "一覧から開き直した")
+  }
+
+  @Test("会話を始めると、前に表示していた問い合わせを出さずに、その会話を出す") func showsStartedConversation() async throws {
+    let state = AppState.sample()
+    state.open(.detail(.tab(SampleData.emitTab)))
+    state.show()
+    state.path.removeLast()
+    let workspace = try #require(state.sections.first?.id)
+    state.openNewConversation(in: workspace)
+    await state.start(in: workspace, agent: "claude")
+    guard case .detail(let started) = state.path.last else { throw NotRead() }
+    #expect(state.shownDetail(of: started) == (try state.detail(started)))
+  }
+
   @Test("完了のバナーを省くのは、その完了の応答を表示しているときだけ") func hidesBannerOnlyWithResponse() async throws {
     finishOnMac()
     state.open(.detail(.tab(tab)))
@@ -124,10 +166,13 @@ import Testing
   }
 }
 
+private struct NotRead: Error {}
+
 extension AppState {
   @discardableResult fileprivate func show() -> Detail? {
     guard case .detail(let subject) = path.last else { return nil }
-    shown = shownDetail(of: subject)
-    return shown
+    let detail = shownDetail(of: subject)
+    shown = detail.map { (subject, $0) }
+    return detail
   }
 }

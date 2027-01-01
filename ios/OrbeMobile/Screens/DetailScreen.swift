@@ -41,7 +41,7 @@ struct DetailScreen: View {
     }
     .onChange(of: detail, initial: true) {
       last = detail
-      if isOpen { state.shown = detail }
+      if isOpen { state.shown = detail.map { (subject, $0) } }
     }
   }
 }

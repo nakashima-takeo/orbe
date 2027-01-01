@@ -40,7 +40,7 @@ struct Notice: Equatable {
   var path: [Route] = [] {
     didSet { didMove(from: oldValue) }
   }
-  var shown: Detail?
+  var shown: (subject: Subject, detail: Detail)?
 
   private var progress: [Operation: Progress] = [:]
   private var questionDrafts: [RequestRef: QuestionDraft] = [:]
@@ -147,7 +147,10 @@ struct Notice: Equatable {
 
   func select(_ mac: Mac.ID) { selectedMacID = mac }
 
-  func open(_ route: Route) { path.append(route) }
+  func open(_ route: Route) {
+    shown = nil
+    path.append(route)
+  }
 
   func openNewConversation(in workspace: WorkspaceRef) {
     select(workspace.mac)
@@ -185,7 +188,6 @@ struct Notice: Equatable {
     opening?.cancel()
     query = ""
     notice = nil
-    shown = nil
     for case .detail(.tab(let tab)) in old.dropFirst(path.count) { macs.markRead(tab) }
     if path.count > old.count { tidyDrafts() }
   }

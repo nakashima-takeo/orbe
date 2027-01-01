@@ -134,7 +134,8 @@ extension Detail {
 extension AppState {
   func shownDetail(of subject: Subject) -> Detail? {
     let current = Detail(subject, in: self)
-    return shown?.followed(by: current, for: subject, in: self) ?? current
+    guard let shown, shown.subject == subject else { return current }
+    return shown.detail.followed(by: current, for: subject, in: self)
   }
 }
 
