@@ -69,6 +69,7 @@ public final class MacLink {
   func resume(following approval: RegistrationApproval?) {
     guard !isClosed else { return }
     guard watches.isEmpty else { return skipRetryWait() }
+    connection = approval?.connection
     startGrace()
     watches = [tailnet.changes(), access.changes()].map { changes in
       Task { [weak self] in
@@ -125,6 +126,7 @@ public final class MacLink {
       var approval = approval
       while !Task.isCancelled {
         await access.wait()
+        guard !Task.isCancelled else { return }
         do throws(UnreachableReason) {
           await follow(try await connect(by: approval.take()))
         } catch {

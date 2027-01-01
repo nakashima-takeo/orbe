@@ -239,7 +239,7 @@ final class MacRegistrationTests: OrbeTestCase {
     let (mac, phone) = try makeStandIn()
     phone.lock.lock()
     let registering = phone.register(mac.info())
-    pumpMain(until: { phone.lock.isWatched }, "待っていない")
+    pumpMain(until: { phone.lock.watchCount == 1 }, "待っていない")
     XCTAssertEqual(mac.connectionCount, 0)
     phone.lock.unlock()
     _ = try registering.awaitCode()

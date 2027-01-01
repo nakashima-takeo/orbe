@@ -137,7 +137,7 @@ final class FakeLock {
   private(set) var isLocked = false
   private var watchers: [AsyncStream<Void>.Continuation] = []
 
-  var isWatched: Bool { !watchers.isEmpty }
+  var watchCount: Int { watchers.count }
 
   var access: KeyAccess {
     KeyAccess(

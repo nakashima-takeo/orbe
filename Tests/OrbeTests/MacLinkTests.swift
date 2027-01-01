@@ -231,6 +231,37 @@ final class MacLinkTests: OrbeTestCase {
     awaitStatus(.connected, of: link)
   }
 
+  func testLeavingTheFrontWhileTheKeyIsLockedDoesNotConnect() throws {
+    let phone = makePair().1
+    let mac = try makeStandIn()
+    let link = phone.link(to: try mac.registered(macKey: PeerPublicKey(mac.key.publicKey)))
+    link.resume()
+    awaitStatus(.connected, of: link)
+    let watchCount = phone.lock.watchCount
+    phone.lock.lock()
+    mac.hangUp()
+    phone.awaitWaits([1, 15])
+    phone.clock.advance(by: 1)
+    pumpMain(until: { phone.lock.watchCount > watchCount }, "待っていない")
+    link.suspend()
+    phone.lock.unlock()
+    link.resume()
+    awaitStatus(.connected, of: link)
+    XCTAssertEqual(mac.connectionCount, 2)
+  }
+
+  func testLeavingTheFrontBeforeTheKeyIsUnlockedCutsTheNewConnection() throws {
+    let (mac, phone) = makePair()
+    let registering = phone.register(try mac.offer())
+    try phone.approve(registering, on: mac)
+    phone.lock.lock()
+    let link = try registering.attempt.value()
+    pumpMain(until: { phone.lock.watchCount == 2 }, "待っていない")
+    XCTAssertEqual(mac.connectionCount, 1)
+    link.suspend()
+    pumpMain(until: { mac.connectionCount == 0 }, "接続が残る")
+  }
+
   func testAnOrbeWithoutTheNeededVerbsIsRegisteredAsOutdated() throws {
     let phone = makePair().1
     let old = try makeStandIn()
