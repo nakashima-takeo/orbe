@@ -19,10 +19,12 @@ extension HarnessEngineTests {
     }
     defer { Support.shutdown(hub) }
     hub.submitHuman(
-      try Support.toolLine(
-        "Agent", ["agent": "worker", "prompt": "!permission gate-child\n!say 子の結果"]))
+      [
+        try startWorker("!permission gate-child\n!say 子の結果"),
+        try startWorker(try Support.toolLine("AskParent", ["question": "どちらにしますか"])),
+      ].joined(separator: "\n"))
     let childGate = try Support.waitForPermission(in: hub, title: "gate-child", sessionId: "s2")
-    Support.waitForOutcomes(in: hub, atLeast: 1)
+    Support.waitForOutcomes(in: hub, atLeast: 2)
 
     let finishTurn = try startHeldTurn(in: hub)
     XCTAssertEqual(
@@ -33,7 +35,7 @@ extension HarnessEngineTests {
     hub.submitHuman("!say 次のターン")
     XCTAssertEqual(hub.rootSession.kind, .claude)
     try finishTurn()
-    Support.waitForOutcomes(in: hub, atLeast: 3)
+    Support.waitForOutcomes(in: hub, atLeast: 4)
 
     XCTAssertEqual(hub.rootSession.kind, .codex)
     XCTAssertEqual(hub.rootSession.currentModel, "fake-large")
@@ -42,7 +44,8 @@ extension HarnessEngineTests {
       guard case .completed(_, _, _, let meta) = outcome else { return nil }
       return meta?.kind
     }
-    XCTAssertEqual(turnKinds, [.claude, .claude, .codex], "進行中だったターンは元の CLI で終わる")
+    XCTAssertEqual(
+      turnKinds, [.claude, .claude, .claude, .codex], "進行中だったターンは元の CLI で終わる")
     let entries = hub.entries(forSession: "s1")
     let boundary = try XCTUnwrap(
       entries.firstIndex {
@@ -50,16 +53,18 @@ extension HarnessEngineTests {
         return false
       })
     guard case .outcome = entries[boundary - 1],
+      case .parentHandoff(let handoff) = entries[boundary],
       case .delivered(let items, _) = entries[boundary + 1]
     else { return XCTFail("ターンの終了・切替・発言の順に並ぶ: \(entries)") }
     XCTAssertEqual(items.map(\.shown), ["!say 次のターン"])
     let context = try XCTUnwrap(
       HarnessParentHandoffTestSupport.systemPromptText(HarnessTestSupport.readJSON(atPath: dump)))
     XCTAssertTrue(context.contains("## 稼働中の子セッション"))
-    XCTAssertFalse(context.contains("## 継続可能な子セッション"))
+    XCTAssertEqual(
+      handoff.resumableChildren.map(\.id), ["s3"], "親の回答を待つ子だけを、指示で再開できる子として伝える")
 
     try hub.answer(inquiryId: childGate.id, with: .permission(optionId: "allow"))
-    Support.waitForOutcomes(in: hub, atLeast: 4)
+    Support.waitForOutcomes(in: hub, atLeast: 5)
     XCTAssertTrue(
       Support.deliveredItems(in: hub, sessionId: "s1").flatMap { $0 }.contains {
         $0.kind == .childDone && $0.shown.contains("子の結果")
@@ -112,6 +117,57 @@ extension HarnessEngineTests {
     Support.waitForOutcomes(in: hub, atLeast: 2)
     XCTAssertEqual(hub.rootSession.kind, .codex)
     XCTAssertNil(hub.nextTurnModel)
+  }
+
+  func testFailedNextTurnSwitchKeepsTheReportAndAcceptsAnotherSelectionWhileWorkRemains() throws {
+    let provider = StubHarnessContextProvider()
+    provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
+    let launcher = Support.fakeLauncher(argsByKind: [.claude: ["--reject-model", "fake-large"]])
+    let hub = try Support.awaitMain {
+      try await HarnessHub.start(
+        Support.makeOptions(kind: .claude, launcher: launcher, contextProvider: provider))
+    }
+    defer { Support.shutdown(hub) }
+    let question: [String: Any] = [
+      "question": "続けますか", "header": "確認", "multiSelect": false,
+      "options": [["label": "はい", "description": "続行"]],
+    ]
+    hub.submitHuman(
+      [
+        try startWorker("!permission gate-report\n!say 子の結果"),
+        try startWorker("!permission gate-running"),
+        try Support.toolLine("AskUserQuestion", ["questions": [question]]),
+      ].joined(separator: "\n"))
+    let reporting = try Support.waitForPermission(in: hub, title: "gate-report")
+    _ = try Support.waitForPermission(in: hub, title: "gate-running")
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+    let finishTurn = try startHeldTurn(in: hub)
+    _ = try Support.awaitMain { await hub.setModel("fake-large", origin: .manual) }
+    try finishTurn()
+    Support.waitForOutcomes(in: hub, atLeast: 2)
+
+    try hub.answer(inquiryId: reporting.id, with: .permission(optionId: "allow"))
+    pumpMain(
+      until: { hub.nextTurnModel?.phase == .failed(.init(changesCLI: false, returnsInput: false)) },
+      timeout: Support.timeout, "報告で始まるターンの直前に行う切替の失敗")
+    XCTAssertEqual(Support.outcomeCount(in: hub), 2, "元のモデルでターンを始めない")
+
+    XCTAssertEqual(
+      try Support.awaitMain { await hub.handoffRoot(to: .codex) }, .appliesNextTurn,
+      "子の稼働中や、未回答の質問が残っているときも選び直せる")
+    hub.submitHuman("!say 続き")
+    Support.waitForOutcomes(in: hub, atLeast: 3)
+    XCTAssertEqual(hub.rootSession.kind, .codex)
+    XCTAssertEqual(
+      Support.deliveredItems(in: hub, sessionId: "s1").last?.map(\.kind), [.childDone, .human],
+      "送らなかった報告は、次のターンで一緒に届く")
+
+    let pending = try XCTUnwrap(hub.inquiries.first { $0.questionNumber != nil })
+    try hub.answer(inquiryId: pending.id, with: .question(answers: ["はい"]))
+    Support.waitForOutcomes(in: hub, atLeast: 4)
+    XCTAssertEqual(
+      Support.deliveredItems(in: hub, sessionId: "s1").last?.map(\.kind), [.userAnswer],
+      "切替前の質問への回答は、新しい CLI の親に届く")
   }
 
   func testInterruptingTheNextTurnSwitchKeepsTheSelection() throws {
@@ -171,6 +227,10 @@ extension HarnessEngineTests {
     XCTAssertEqual(reopened.rootSession.currentModel, "fake-large")
     XCTAssertEqual(reopened.sessionSnapshot(id: "s1")?.effort, "high")
     XCTAssertNil(try store.loadConversation(id: hub.conversationId).nextTurnModel)
+  }
+
+  private func startWorker(_ prompt: String) throws -> String {
+    try Support.toolLine("Agent", ["agent": "worker", "prompt": prompt])
   }
 
   private func startHeldTurn(in hub: HarnessHub) throws -> () throws -> Void {
