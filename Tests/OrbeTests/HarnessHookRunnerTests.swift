@@ -146,7 +146,7 @@ final class HarnessHookRunnerTests: OrbeTestCase {
     }
     pumpMain(until: { count() == 1 }, timeout: Support.timeout, "1 件目が起動する")
     XCTAssertTrue(holds(for: 0.5) { count() == 1 }, "並行上限を超えた分は先行の終了を待つ")
-    XCTAssertEqual(logs.lines, ["[harness-hook] PostToolUse: dropped: frequent queue is full"])
+    XCTAssertEqual(logs.entries, [.dropped(event: .postToolUse, lane: .frequent)])
 
     runner.emit(
       .sessionEnd(reason: .closed), context: context,

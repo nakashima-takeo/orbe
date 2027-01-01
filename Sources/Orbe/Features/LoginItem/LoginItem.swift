@@ -1,5 +1,6 @@
 import Foundation
 import OrbePaths
+import os
 
 final class LoginItem {
   enum Status: Equatable {
@@ -84,7 +85,11 @@ final class LoginItem {
     do {
       try change()
     } catch {
-      NSLog("%@", "[login-item] change not accepted: \(error)")
+      Log.loginItem.error(
+        """
+        change not accepted: \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
     }
   }
 }

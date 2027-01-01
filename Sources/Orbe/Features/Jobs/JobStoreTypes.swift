@@ -1,11 +1,25 @@
 import Foundation
 import OrbeJobCore
 
-enum JobStoreError: Error, Equatable {
+enum JobStoreError: LogPublicError, Equatable {
   case unavailable(String)
   case versionMismatch(current: Int?)
   case notFound
+  case invalidColumnValue(Int)
   case failed(String)
+  case sqlite(SQLiteError)
+
+  var logPublicSummary: String {
+    switch self {
+    case .unavailable: "unavailable"
+    case .versionMismatch(let current?): "versionMismatch(\(current))"
+    case .versionMismatch(nil): "versionMismatch(missing)"
+    case .notFound: "notFound"
+    case .invalidColumnValue(let column): "invalidColumnValue(\(column))"
+    case .failed: "failed"
+    case .sqlite(let error): error.logPublicSummary
+    }
+  }
 }
 
 extension JobStoreError: CustomStringConvertible {
@@ -15,6 +29,8 @@ extension JobStoreError: CustomStringConvertible {
     case .versionMismatch(let current?): "the current version is \(current)"
     case .versionMismatch(nil): "it does not exist"
     case .notFound: "not found"
+    case .invalidColumnValue(let column): "unexpected value in column \(column)"
+    case .sqlite(let error): error.description
     }
   }
 }

@@ -1,5 +1,4 @@
 import Foundation
-import SQLite3
 
 final class HarnessConfigDatabase {
   struct LoadedState {
@@ -125,6 +124,6 @@ final class HarnessConfigDatabase {
   }
 
   static func corrupt(_ message: String) -> SQLiteError {
-    SQLiteError(code: SQLITE_CORRUPT, message: message)
+    SQLiteError(dataValidationFailure: message)
   }
 }

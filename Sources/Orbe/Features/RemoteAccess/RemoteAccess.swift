@@ -1,5 +1,6 @@
 import Foundation
 import OrbeRemoteWire
+import os
 
 @MainActor
 final class RemoteAccess {
@@ -204,7 +205,11 @@ final class RemoteAccess {
       try commit { _ in }
     } catch {
       saveError = error
-      NSLog("%@", "[remote] cannot save the settings: \(error.localizedDescription)")
+      Log.remote.error(
+        """
+        cannot save the settings: \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
     }
   }
 

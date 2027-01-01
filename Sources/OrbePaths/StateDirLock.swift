@@ -11,7 +11,19 @@ public final class StateDirLock: Sendable {
   public enum Acquisition: Sendable {
     case acquired(StateDirLock)
     case held(by: pid_t?)
-    case unavailable(String)
+    case unavailable(reason: Failure, path: String)
+  }
+
+  public enum Failure: Sendable, Equatable {
+    case open(Int32)
+    case flock(Int32)
+
+    package var summary: String {
+      switch self {
+      case .open(let code): "open: \(OrbePaths.posixSummary(code))"
+      case .flock(let code): "flock: \(OrbePaths.posixSummary(code))"
+      }
+    }
   }
 
   package let fd: Int32
@@ -29,12 +41,15 @@ public final class StateDirLock: Sendable {
   ) -> Acquisition {
     let path = directory.appendingPathComponent(fileName.rawValue).path
     let fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
-    guard fd >= 0 else { return .unavailable("open \(path): \(String(cString: strerror(errno)))") }
+    guard fd >= 0 else {
+      let code = errno
+      return .unavailable(reason: .open(code), path: path)
+    }
     guard lock(fd, waitsForHolder ? LOCK_EX : LOCK_EX | LOCK_NB) == 0 else {
       let error = errno
       defer { close(fd) }
       guard error == EWOULDBLOCK else {
-        return .unavailable("flock \(path): \(String(cString: strerror(error)))")
+        return .unavailable(reason: .flock(error), path: path)
       }
       return .held(by: readHolder(fd))
     }
@@ -61,5 +76,14 @@ public final class StateDirLock: Sendable {
     ftruncate(fd, 0)
     let bytes = Array("\(getpid())\n".utf8)
     pwrite(fd, bytes, bytes.count, 0)
+  }
+}
+
+extension OrbePaths {
+  package static func posixSummary(_ code: Int32) -> String {
+    let head = "\(NSPOSIXErrorDomain) \(code)"
+    var buffer = [CChar](repeating: 0, count: 128)
+    guard strerror_r(code, &buffer, buffer.count) == 0 else { return head }
+    return "\(head) (\(String(cString: buffer)))"
   }
 }

@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import OrbeJobCore
+import os
 
 @MainActor
 final class RunningCheck {
@@ -153,7 +154,11 @@ extension JobRunner {
   private func retry(_ check: RunningCheck, after error: Error) {
     guard phase == .ready else { return }
     let address = check.trigger.address
-    NSLog("%@", "[jobs] failed to save a watch command, retrying: \(error)")
+    Log.jobs.warning(
+      """
+      failed to save a watch command, retrying: \(Log.errorSummary(error), privacy: .public) \
+      (\(String(describing: error), privacy: .private))
+      """)
     eventTriggers[address]?.checkRetryAt = currentTime() + Self.saveRetryInterval
     eventTriggers[address]?.repeatCheck(startedAs: check.trigger)
   }

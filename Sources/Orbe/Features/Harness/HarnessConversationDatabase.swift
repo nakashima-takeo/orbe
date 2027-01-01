@@ -1,6 +1,5 @@
 import Foundation
 import OrbeSessionLog
-import SQLite3
 
 final class HarnessConversationDatabase {
   struct Opened {
@@ -316,12 +315,12 @@ final class HarnessConversationDatabase {
   func encodeJSON<T: Encodable>(_ value: T) throws -> String {
     let data = try encoder.encode(value)
     guard let json = String(bytes: data, encoding: .utf8) else {
-      throw HarnessStoreError.operationFailed("JSON の UTF-8 変換に失敗しました。")
+      throw HarnessStoreError.operationFailed(.message("JSON の UTF-8 変換に失敗しました。"))
     }
     return json
   }
 
   static func corrupt(_ message: String) -> SQLiteError {
-    SQLiteError(code: SQLITE_CORRUPT, message: message)
+    SQLiteError(dataValidationFailure: message)
   }
 }

@@ -27,7 +27,7 @@ public enum OrbePaths {
   public static let sockEnvVar = "ORBE_SOCK"
 
   private static let fileManager = FileManager.default
-  private static let sunPathCapacity = MemoryLayout.size(ofValue: sockaddr_un().sun_path)
+  private static let maxSocketPathBytes = MemoryLayout.size(ofValue: sockaddr_un().sun_path) - 1
 
   private static func defaultStateDir(create: Bool) -> URL? {
     guard
@@ -86,12 +86,36 @@ public enum OrbePaths {
   }
 
   public static func listeningSocket(in dir: URL) -> ControlSocket? {
-    guard let physical = socketPathResolvingDirectory(of: socketPath(in: dir.path)),
+    try? resolveListeningSocket(in: dir).get()
+  }
+
+  package enum ListeningSocketFailure: Error, Equatable {
+    case unresolvedParent
+    case pathTooLong(bytes: Int, limit: Int)
+
+    package var summary: String {
+      switch self {
+      case .unresolvedParent: "cannot resolve socket directory"
+      case .pathTooLong(let bytes, let limit):
+        "socket path too long (\(bytes) bytes, limit \(limit))"
+      }
+    }
+  }
+
+  package static func resolveListeningSocket(
+    in dir: URL
+  ) -> Result<ControlSocket, ListeningSocketFailure> {
+    let given = socketPath(in: dir.path)
+    guard let physical = socketPathResolvingDirectory(of: given) else {
+      return .failure(.unresolvedParent)
+    }
+    guard
       let path = connectablePath(
-        to: physical, through: [socketPath(in: dir.path)],
-        resolvedBy: socketPathResolvingDirectory)
-    else { return nil }
-    return ControlSocket(path: path, physicalPath: physical, isEnclosingInstance: false)
+        to: physical, through: [given], resolvedBy: socketPathResolvingDirectory)
+    else {
+      return .failure(.pathTooLong(bytes: physical.utf8.count, limit: maxSocketPathBytes))
+    }
+    return .success(ControlSocket(path: path, physicalPath: physical, isEnclosingInstance: false))
   }
 
   private static func socketPath(in directory: String) -> String {
@@ -112,7 +136,7 @@ public enum OrbePaths {
   }
 
   private static func fitsSocketAddress(_ path: String) -> Bool {
-    path.utf8.count < sunPathCapacity
+    path.utf8.count <= maxSocketPathBytes
   }
 
   private static func aliases(of path: String) -> [String] {

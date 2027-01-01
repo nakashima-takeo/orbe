@@ -53,11 +53,11 @@ struct HostExecutable: Sendable {
     var pid: pid_t = 0
     // 確かめてから起動するまでに置き換わると、試していない版が動く。間に、ほかの処理を挟まない。
     if let expectedIdentity, identity != expectedIdentity {
-      throw HostSwap.Failure("the executable changed during the trial")
+      throw .executableChanged
     }
     let failure = posix_spawn(&pid, path, &actions, &attributes, arguments, environ)
     guard failure == 0 else {
-      throw HostSwap.Failure("spawn \(path): \(String(cString: strerror(failure)))")
+      throw .spawn(path: path, code: failure)
     }
     return pid
   }
@@ -96,7 +96,7 @@ final class ChildProcess {
         let count = read(output.fileDescriptor, &buffer, buffer.count)
         guard count > 0 else { break }
         received += buffer.prefix(count)
-        guard received.count <= limit else { throw HostSwap.Failure("the output is too long") }
+        guard received.count <= limit else { throw .outputTooLong }
       }
       if let status { return (status, received) }
       guard .now() < deadline else { return nil }

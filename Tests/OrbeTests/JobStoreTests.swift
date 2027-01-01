@@ -1,5 +1,6 @@
 import OrbeJobCore
 import OrbeTestSupport
+import SQLite3
 import XCTest
 
 @testable import Orbe
@@ -238,7 +239,13 @@ final class JobStoreTests: OrbeTestCase {
     store.close()
     store = openStore(onFault: { faults.append($0) })
 
-    XCTAssertThrowsError(try store.setResource("port", capacity: 0, basedOn: nil))
+    XCTAssertThrowsError(try store.setResource("port", capacity: 0, basedOn: nil)) { error in
+      guard case .sqlite(let sqlite)? = error as? JobStoreError else {
+        return XCTFail("SQLite の制約違反を識別できません \(error)")
+      }
+      XCTAssertEqual(sqlite.primaryCode, SQLITE_CONSTRAINT)
+      XCTAssertEqual(String(describing: error), sqlite.description)
+    }
     XCTAssertEqual(try store.jobs().count, 1, "書けなかっただけなら、使い続ける")
 
     let file = try jobsFolder().appendingPathComponent("db.sqlite")

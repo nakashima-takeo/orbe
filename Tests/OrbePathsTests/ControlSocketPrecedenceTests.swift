@@ -145,6 +145,9 @@ final class ControlSocketPrecedenceTests: XCTestCase {
     let alias = TestScratch.caseDir.appendingPathComponent("L")
     try FileManager.default.createSymbolicLink(
       atPath: alias.path, withDestinationPath: lock.path + "/..")
+    let failure = OrbePaths.ListeningSocketFailure.unresolvedParent
+    XCTAssertEqual(OrbePaths.resolveListeningSocket(in: lock), .failure(failure))
+    XCTAssertEqual(failure.summary, "cannot resolve socket directory")
     XCTAssertNil(OrbePaths.listeningSocket(in: lock))
     XCTAssertNil(OrbePaths.listeningSocket(in: alias))
     let invalid = alias.path + "/control.sock"
@@ -194,6 +197,9 @@ final class ControlSocketPrecedenceTests: XCTestCase {
     let longer = URL(fileURLWithPath: prefix + "/" + name + "x", isDirectory: true)
     try FileManager.default.createDirectory(at: longer, withIntermediateDirectories: true)
     XCTAssertEqual(try resolve(state: longer.path).path.utf8CString.count, 105)
+    let failure = OrbePaths.ListeningSocketFailure.pathTooLong(bytes: 104, limit: 103)
+    XCTAssertEqual(OrbePaths.resolveListeningSocket(in: longer), .failure(failure))
+    XCTAssertEqual(failure.summary, "socket path too long (104 bytes, limit 103)")
     XCTAssertNil(OrbePaths.listeningSocket(in: longer))
     let clients = try [
       resolve(state: link.path, sock: listener.path), resolve(sock: link.path + "/control.sock"),
@@ -206,6 +212,18 @@ final class ControlSocketPrecedenceTests: XCTestCase {
     }
     XCTAssertTrue(clients.allSatisfy(\.isEnclosingInstance))
     XCTAssertFalse(try resolve(state: link.path, sock: listener.path).isEnclosingInstance)
+  }
+
+  func testLongAliasReportsTheByteCountOfThePhysicalSocketPath() throws {
+    let root = TestScratch.caseDir
+    let dir = root.appendingPathComponent(String(repeating: "界", count: 35))
+    let link = root.appendingPathComponent(String(repeating: "L", count: 104))
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: dir)
+    let bytes = try (physicalPath(of: dir) + "/control.sock").utf8.count
+    XCTAssertEqual(
+      OrbePaths.resolveListeningSocket(in: link),
+      .failure(.pathTooLong(bytes: bytes, limit: 103)))
   }
 
   func testShortAliasIsResolvedAtStartupAndMustKeepItsDestination() throws {

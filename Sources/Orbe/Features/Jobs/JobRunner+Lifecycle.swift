@@ -1,5 +1,6 @@
 import Foundation
 import OrbeJobCore
+import os
 
 extension JobRunner {
   func recover() {
@@ -84,7 +85,11 @@ extension JobRunner {
     }
     areEventTriggersOutdated = true
     do { try loadEventTriggers() } catch {
-      NSLog("%@", "[jobs] failed to read triggers, retrying: \(error)")
+      Log.jobs.warning(
+        """
+        failed to read triggers, retrying: \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
     }
     let ids = Set(unfinished.readable.map(\.id))
     let ends = attempts.map(\.step).filter { ids.contains($0.run) }.map {
@@ -132,7 +137,12 @@ extension JobRunner {
       runs.cancel(reason: "the workspace was removed") { $0.workspace == workspace }
     }
     do { try store.deleteJobs(in: workspace, now: now()) } catch {
-      NSLog("%@", "[jobs] failed to delete jobs of workspace \(workspace): \(error)")
+      Log.jobs.error(
+        """
+        failed to delete jobs of workspace \(workspace.uuidString, privacy: .public): \
+        \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
     }
     reloadEventTriggers()
   }

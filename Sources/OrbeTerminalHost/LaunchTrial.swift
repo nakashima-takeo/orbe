@@ -25,7 +25,7 @@ final class LaunchTrial {
     _ executable: HostExecutable, until deadline: DispatchTime, while isRequested: () -> Bool
   ) throws {
     guard let identity = executable.identity else {
-      throw HostSwap.Failure("cannot read the signature of the executable")
+      throw HostSwap.Failure.signatureUnavailable
     }
     self.identity = identity
     directory = try TemporaryDirectory()
@@ -41,14 +41,14 @@ final class LaunchTrial {
         on: connection, until: greetingDeadline, while: isRequested)
       // 名乗りの値は、起動した後のファイルから読まれる。違えば、起動の前後で置き換わっている。
       guard greeting.executable == identity else {
-        throw HostSwap.Failure("the executable changed during the trial")
+        throw HostSwap.Failure.executableChanged
       }
       ghosttyCommit = greeting.ghosttyCommit
       let steadyEnd = DispatchTime.now() + Self.steadyPeriod
       let exit = try Self.wait(until: steadyEnd, while: isRequested) { [process] in
         process.exitStatus
       }
-      guard exit == nil else { throw HostSwap.Failure("the new version exited after greeting") }
+      guard exit == nil else { throw HostSwap.Failure.exitedAfterGreeting }
     } catch {
       opened?.close()
       process.kill()
@@ -57,7 +57,7 @@ final class LaunchTrial {
   }
 
   func finish() throws(HostSwap.Failure) {
-    guard process.exitStatus == nil else { throw HostSwap.Failure("the new version exited") }
+    guard process.exitStatus == nil else { throw .trialExited }
     process.kill()
     directory.remove()
   }
@@ -74,11 +74,11 @@ final class LaunchTrial {
     let descriptor = try wait(until: deadline, while: isRequested) {
       () throws(HostSwap.Failure) -> Int32? in
       guard process.exitStatus == nil else {
-        throw HostSwap.Failure("the new version exited before listening")
+        throw .exitedBeforeListening
       }
       return try? UnixSocket.connect(to: paths.socket)
     }
-    guard let descriptor else { throw HostSwap.Failure("the new version did not listen") }
+    guard let descriptor else { throw .listenTimedOut }
     let queue = DispatchQueue(label: "dev.orbe.terminal-host.trial", qos: .userInitiated)
     return FramedConnection(descriptor: descriptor, receiveQueue: queue, sendQueue: queue)
   }
@@ -87,7 +87,7 @@ final class LaunchTrial {
     on connection: FramedConnection, until deadline: DispatchTime, while isRequested: () -> Bool
   ) throws(HostSwap.Failure) -> Greeting {
     let answer = Mutex<Result<Greeting, HostSwap.Failure>?>(nil)
-    let failure = HostSwap.Failure("the new version did not greet")
+    let failure = HostSwap.Failure.missingGreeting
     connection.begin(
       onFrame: { frame in
         guard case .hello(let ghosttyCommit, let executable) = HostMessage(frame) else { return }
@@ -108,7 +108,7 @@ final class LaunchTrial {
     for value: () throws(HostSwap.Failure) -> Value?
   ) throws(HostSwap.Failure) -> Value? {
     while .now() < deadline {
-      guard isRequested() else { throw HostSwap.Failure("the swap is no longer requested") }
+      guard isRequested() else { throw .requestCancelled }
       if let value = try value() { return value }
       usleep(checkInterval)
     }
@@ -123,7 +123,8 @@ private final class TemporaryDirectory {
     let name = FileManager.default.temporaryDirectory.appendingPathComponent("orbe-swap.XXXXXX")
     var path = Array(name.path.utf8CString)
     guard mkdtemp(&path) != nil else {
-      throw HostSwap.Failure("mkdtemp: \(String(cString: strerror(errno)))")
+      let code = errno
+      throw .temporaryDirectoryCreationFailed(code: code)
     }
     url = URL(fileURLWithFileSystemRepresentation: path, isDirectory: true, relativeTo: nil)
   }

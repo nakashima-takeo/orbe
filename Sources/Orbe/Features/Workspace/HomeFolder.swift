@@ -1,5 +1,6 @@
 import Foundation
 import OrbePaths
+import os
 
 enum HomeFolder {
   nonisolated(unsafe) static var urlOverride: URL?
@@ -27,7 +28,11 @@ enum HomeFolder {
     do {
       try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     } catch {
-      NSLog("%@", "[home] folder not created: \(error)")
+      Log.home.error(
+        """
+        folder not created: \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
     }
   }
 }

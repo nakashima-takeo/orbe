@@ -41,7 +41,7 @@ extension SQLiteStatement {
   }
 
   func required<T>(_ value: T?, at column: Int) throws -> T {
-    guard let value else { throw JobStoreError.failed("unexpected value in column \(column)") }
+    guard let value else { throw JobStoreError.invalidColumnValue(column) }
     return value
   }
 }

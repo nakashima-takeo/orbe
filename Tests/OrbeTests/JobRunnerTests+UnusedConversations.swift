@@ -96,19 +96,38 @@ extension JobRunnerTests {
 
     harness.conversationsInTabs = { [] }
     try execute("UPDATE step_attempts SET conversation_id = 'x'")
-    assertKept("読めない ID がある")
+    guard case .failed(let error) = runner.referencedConversations() else {
+      return XCTFail("会話の参照を読み取れなかった原因を特定できません")
+    }
+    XCTAssertEqual(error as? JobStoreError, .invalidColumnValue(0))
+    XCTAssertEqual(Log.errorSummary(error), "invalidColumnValue(0)")
+    XCTAssertEqual(String(describing: error), "unexpected value in column 0")
+    let response = ControlServer.jobError(error, missing: "job")
+    XCTAssertEqual(response.code, -32000)
+    XCTAssertEqual(response.message, "unexpected value in column 0")
+    assertKept("ジョブ履歴の会話 ID が不正")
     try execute("UPDATE step_attempts SET conversation_id = '\(used)'")
 
     try register("shell", steps: [Self.shell("a", "true")])
     _ = try start("shell")
     try blockSaving()
     pumpMain(until: { runner.isUnsaved }, "前提: 保存できていない")
+    guard case .unsavedChanges = runner.referencedConversations() else {
+      return XCTFail("未保存の変更を識別できません")
+    }
     assertKept("保存できていない変化がある")
     try unblockSaving()
     runner.close()
+    guard case .unavailable(let reason) = runner.referencedConversations() else {
+      return XCTFail("データベースが利用できない状態を識別できません")
+    }
+    XCTAssertEqual(reason, runner.store.unavailableReason)
     assertKept("閉じた")
 
     launchRunner(now: { Date() })
+    guard case .notReady = runner.referencedConversations() else {
+      return XCTFail("データベースの準備中を識別できません")
+    }
     assertKept("開いている途中")
     pumpMain(until: { runner.phase == .ready }, "開かない")
     XCTAssertEqual([used, unused].map(isSaved), [true, false], "起動時の回収の後に整理する")
