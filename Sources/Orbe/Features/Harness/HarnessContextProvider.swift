@@ -48,7 +48,7 @@ struct HarnessAdapterCommand: Hashable, Sendable {
   }
 
   func inDirectory(_ cwd: String) -> Self {
-    guard var launch = agyLaunch, launch.probePrefix == nil, launch.executable?.realPath == nil
+    guard var launch = agyLaunch, launch.probePrefix == nil, launch.cwd == nil
     else { return self }
     launch.cwd = cwd
     if let path = launch.executable?.launchPath, !path.hasPrefix("/") {

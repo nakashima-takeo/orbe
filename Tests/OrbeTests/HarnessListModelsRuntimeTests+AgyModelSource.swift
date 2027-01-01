@@ -65,6 +65,38 @@ extension HarnessListModelsRuntimeTests {
     }
   }
 
+  func testConversationModelsFollowTheExecutableWhenProbingIsUnsupported() throws {
+    let runtime = makeRuntime(models: StubHarnessModelProbeProvider())
+    defer { runtime.finalizeForTermination() }
+    let workspace = UUID()
+    let root = TestScratch.caseDir
+    let first = try HarnessAdapterTestSupport.makeExecutable(in: root, name: "first")
+    let second = try HarnessAdapterTestSupport.makeExecutable(in: root, name: "second")
+    let link = root.appendingPathComponent("agy")
+    for command in [
+      "PATH=$HOME/bin:$PATH \(ShellWord.quoted(link.path)) acp",
+      #""$PWD/agy" acp"#, #"PROFILE="$PWD" ./agy acp"#,
+    ] {
+      var layer = SettingsLayer()
+      layer[SettingKeys.harnessAdapterCommandAgy] = command
+      let settings = EffectiveSettings(layer)
+      func models() -> [String] {
+        runtime.modelCatalog(settings: settings, workspaceId: workspace, cwd: root.path)
+          .entry(for: .agy).options.map(\.value)
+      }
+      try FileManager.default.createSymbolicLink(at: link, withDestinationURL: first)
+      let source = runtime.probeSource(for: .agy, workspaceId: workspace, settings: settings)
+      runtime.hubRegistry.recordSessionModelChoice(
+        .init(configId: "model", currentValue: "x", options: [.init(value: "x", name: "X")]),
+        from: source.inDirectory(root.path))
+      XCTAssertEqual(models(), ["x"], command)
+      try FileManager.default.removeItem(at: link)
+      try FileManager.default.createSymbolicLink(at: link, withDestinationURL: second)
+      XCTAssertEqual(models(), [], command)
+      try FileManager.default.removeItem(at: link)
+    }
+  }
+
   func testListAgentAndJobUseTheModelsOfTheExecutableThePathResolvesTo() throws {
     let models = StubHarnessModelProbeProvider()
     let runtime = makeRuntime(models: models)

@@ -81,26 +81,34 @@ final class HarnessAgyProbeTests: OrbeTestCase {
     try check("tilde", path: home.path, custom: "PROFILE=tilde ~/bin/agy 'acp'")
   }
 
-  private func supportsProbe(_ custom: String, path: String) -> Bool {
+  private func supportsProbe(_ custom: String, path: String, resolver: HarnessAdapterResolver)
+    -> Bool
+  {
     var settings = SettingsLayer()
     settings[SettingKeys.harnessAdapterCommandAgy] = custom
-    return HarnessAdapterResolver(adaptersFolder: { nil }).inspect(
+    return resolver.inspect(
       for: .agy, settings: EffectiveSettings(settings), installingKinds: [], path: path
     ).answersModelProbe
   }
 
   func testCustomPrefixPreservesShellSyntaxAndReplacesAllACPArguments() throws {
-    let resolver = HarnessAdapterResolver(adaptersFolder: { nil })
-    let bin = TestScratch.caseDir
-    for name in ["agy", "my-wrapper"] { try Support.makeExecutable(in: bin, name: name) }
+    let home = TestScratch.caseDir
+    let resolver = HarnessAdapterResolver(
+      adaptersFolder: { nil }, baseEnvironment: ["HOME": home.path])
+    let bin = home.appendingPathComponent("bin")
+    let binary = try Support.makeExecutable(in: bin, name: "agy")
+    let spaced = try Support.makeExecutable(
+      in: home.appendingPathComponent("custom bin"), name: "agy")
+    try Support.makeExecutable(in: bin, name: "my-wrapper")
+    try FileManager.default.createDirectory(
+      at: home.appendingPathComponent("lib"), withIntermediateDirectories: true)
     let path = "\(bin.path):/usr/bin"
+    let agy = ShellWord.quoted(binary.path)
     let direct = [
-      "/opt/bin/agy", "'/opt/custom bin/agy'", "exec ~/bin/agy", "'/usr/bin/env' /opt/agy",
-      #"PROFILE='$1' "${HOME}/bin/agy""#, #""$HOME/bin/agy""#, "/opt/homebrew/bin/agy",
-      "/usr/local/bin/agy", "/usr/bin/../local/bin/agy", "exec /usr/bin/env /usr/local/bin/agy",
-      "/Opt/Bin/Agy", #""$HOME/lib/../bin/agy""#,
+      agy, ShellWord.quoted(spaced.path), "exec ~/bin/agy", "'/usr/bin/env' \(agy)",
+      #"PROFILE='$1' "${HOME}/bin/agy""#, #""$HOME/bin/agy""#,
+      "exec /usr/bin/env \(agy)", #""$HOME/lib/../bin/agy""#,
     ]
-    let agy = ShellWord.quoted(bin.appendingPathComponent("agy").path)
     let wrapper = ShellWord.quoted(bin.appendingPathComponent("my-wrapper").path)
     let empty = bin.appendingPathComponent("empty bin")
     try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
@@ -141,7 +149,7 @@ final class HarnessAgyProbeTests: OrbeTestCase {
         XCTAssertEqual(
           probe.arguments, ["-c", "--", expected + " \"$@\"", "_"] + arguments, custom)
       }
-      XCTAssertTrue(supportsProbe(custom, path: path), custom)
+      XCTAssertTrue(supportsProbe(custom, path: path, resolver: resolver), custom)
     }
   }
 
@@ -168,7 +176,7 @@ extension HarnessAgyProbeTests {
         let custom = "\(prefix) agy acp \(option)"
         let launched = try resolver.resolveCommand(for: .agy, customCommand: custom, path: path)
         XCTAssertEqual(HarnessAgyUsageCommand(adapterCommand: launched) != nil, accepted, custom)
-        XCTAssertEqual(supportsProbe(custom, path: path), accepted, custom)
+        XCTAssertEqual(supportsProbe(custom, path: path, resolver: resolver), accepted, custom)
         XCTAssertEqual(launched.agySubcommand(["models"]) != nil, accepted, custom)
         if accepted {
           let usage = try XCTUnwrap(HarnessAgyUsageCommand(adapterCommand: launched))
@@ -196,7 +204,7 @@ extension HarnessAgyProbeTests {
       guard case .unsupportedCustomCommand = resolution else { return XCTFail(custom) }
       let launched = try resolver.resolveCommand(for: .agy, customCommand: custom, path: path)
       XCTAssertNil(HarnessAgyUsageCommand(adapterCommand: launched), custom)
-      XCTAssertFalse(supportsProbe(custom, path: path), custom)
+      XCTAssertFalse(supportsProbe(custom, path: path, resolver: resolver), custom)
     }
   }
 

@@ -14,10 +14,8 @@ extension HarnessAdapterResolver {
       return nil
     }
     var searchPath = path
-    for word in simple.assignments {
-      guard word.applyAssignment(shell: true, path: path, searchPath: &searchPath) else {
-        return nil
-      }
+    var supportsProbe = simple.assignments.allSatisfy {
+      $0.applyAssignment(shell: true, path: path, searchPath: &searchPath)
     }
     var prefix = simple.assignments.map(\.raw)
     var words = simple.words[...]
@@ -26,21 +24,23 @@ extension HarnessAdapterResolver {
     }
     let usesEnv = words.first?.probeRole == .environment
     if usesEnv {
-      guard let env = words.removeFirst().environmentLauncher(in: searchPath) else { return nil }
+      guard let env = words.removeFirst().environmentLauncher(in: supportsProbe ? searchPath : nil)
+      else { return nil }
       prefix.append(env)
       while let word = words.first, word.parts.contains(.literal("=")) {
-        guard word.applyAssignment(shell: false, path: path, searchPath: &searchPath) else {
-          return nil
+        if !word.applyAssignment(shell: false, path: path, searchPath: &searchPath) {
+          supportsProbe = false
         }
         prefix.append(words.removeFirst().raw)
       }
     }
     guard let command = words.first,
-      command.probeRole == .executable || command.isRelativePath,
+      command.probeRole == .executable || command.relativePath != nil,
       words.startIndex == 0 || command.parts.first != .literal("-"),
-      let executable = command.resolvedExecutable(in: searchPath, home: environment["HOME"])
+      let executable = command.resolvedExecutable(
+        in: supportsProbe ? searchPath : nil, home: environment["HOME"])
     else { return nil }
-    guard command.probeRole == .executable, !executable.isSystemCommand,
+    guard supportsProbe, command.probeRole == .executable, !executable.isSystemCommand,
       !usesEnv || !executable.launchPath.contains("="),
       words.dropFirst().first?.staticValue == "acp", acceptsACPArguments(words.dropFirst(2))
     else { return AgyInvocation(executable: executable, prefix: nil, launch: raw) }
@@ -108,30 +108,33 @@ private extension AgentLaunchCommand.WordToken {
     return ShellPATH.executable(named: name, in: path)
   }
 
-  func environmentLauncher(in path: String) -> String? {
+  func environmentLauncher(in path: String?) -> String? {
     if parts.contains(.literal("/")) { return raw }
-    guard let found = searchedPath(in: path),
+    guard let path, let found = searchedPath(in: path),
       HarnessAdapterPathValidator.canonicalRealPathWithErrno(found).path == "/usr/bin/env"
     else { return nil }
     return ShellWord.quoted(found)
   }
 
-  func resolvedExecutable(in path: String, home: String?) -> HarnessAdapterCommand.AgyExecutable? {
+  func resolvedExecutable(in path: String?, home: String?) -> HarnessAdapterCommand.AgyExecutable? {
     if parts.contains(.literal("/")) {
-      if let literal = staticValue { return .init(literal) }
+      if let literal = staticValue ?? relativePath { return .init(literal) }
       guard isFixedHomePath, let home, home.hasPrefix("/"),
         let suffix = Self.literalValue(parts.dropFirst())
       else { return nil }
       return .init(home + suffix)
     }
-    guard let found = searchedPath(in: path) else { return nil }
+    guard let path, let found = searchedPath(in: path) else { return nil }
     let executable = HarnessAdapterCommand.AgyExecutable(found)
     return executable.realPath == nil ? nil : executable
   }
 
-  var isRelativePath: Bool {
-    guard let path = staticValue else { return false }
-    return path.contains("/") && !path.hasPrefix("/")
+  var relativePath: String? {
+    if let path = staticValue, path.contains("/"), !path.hasPrefix("/") { return path }
+    guard parts.first == .variable("PWD", quoted: true), parts.dropFirst().first == .literal("/"),
+      let suffix = Self.literalValue(parts.dropFirst())
+    else { return nil }
+    return "." + suffix
   }
 
   var isFixedHomePath: Bool {

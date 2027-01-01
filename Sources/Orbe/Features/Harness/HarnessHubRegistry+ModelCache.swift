@@ -7,15 +7,13 @@ enum HarnessModelCacheSource: Equatable, Sendable {
   case probe(HarnessProbeSource, expiredWorkspaces: Set<UUID> = [])
   case stored
 
-  func complements(_ other: Self) -> Bool {
+  func retains(_ other: Self) -> Bool {
     switch (self, other) {
     case (.conversation(let session), .probe(let probe, _)),
       (.probe(let probe, _), .conversation(let session)):
       !session.hasSameTarget(as: probe)
     case (.conversation(let session), .conversation(let other)):
-      if case .unsupportedCustomCommand = session.agyModels,
-        case .unsupportedCustomCommand = other.agyModels
-      {
+      if case .unsupportedCustomCommand = other.agyModels {
         !session.hasSameTarget(as: other)
       } else {
         false
@@ -54,7 +52,7 @@ extension HarnessHubRegistry {
   private func cache(
     _ choice: HarnessModelChoice, for kind: HarnessAgentKind, from source: HarnessModelCacheSource
   ) {
-    let other = modelCaches[kind]?.filter { source.complements($0.source) } ?? []
+    let other = modelCaches[kind]?.filter { source.retains($0.source) } ?? []
     modelCaches[kind] = [HarnessCachedModelChoice(choice: choice, source: source)] + other
   }
 

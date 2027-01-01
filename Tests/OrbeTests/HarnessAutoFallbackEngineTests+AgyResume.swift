@@ -201,8 +201,22 @@ extension HarnessAutoFallbackEngineTests {
       in: root, name: "original", body: script)
     let replacement = try HarnessAdapterTestSupport.makeExecutable(
       in: root, name: "replacement", body: script)
+    let path = ShellWord.quoted(link.path)
+    for custom in [
+      #"\#(path) acp --log-file "$PWD/agy.log""#, "PATH=$HOME/bin:$PATH \(path) acp",
+      #""$PWD/agy" acp"#, #"PROFILE="$PWD" ./agy acp"#,
+    ] {
+      try checkResume(
+        custom: custom, link: link, original: original, replacement: replacement,
+        log: log)
+    }
+  }
+
+  private func checkResume(
+    custom: String, link: URL, original: URL, replacement: URL,
+    log: HarnessRequestLog
+  ) throws {
     let resolver = HarnessAdapterResolver(adaptersFolder: { nil })
-    let custom = #"\#(ShellWord.quoted(link.path)) acp --log-file "$PWD/agy.log""#
     for changed in [false, true] {
       log.clear()
       try FileManager.default.createSymbolicLink(at: link, withDestinationURL: original)
