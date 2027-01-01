@@ -23,15 +23,21 @@ struct RemoteAccessFile {
   }
 
   let directory: URL
+  var checkKey: (MacKey) throws -> Void = { try $0.check() }
 
   private var url: URL { directory.appendingPathComponent(Self.name) }
 
   func read(macId: UUID) -> Contents {
     let empty = Contents(macId: macId)
     guard let data = try? Data(contentsOf: url) else { return empty }
-    let contents: Contents
     do {
-      contents = try JSONDecoder().decode(Contents.self, from: data)
+      let contents = try JSONDecoder().decode(Contents.self, from: data)
+      guard contents.macId == macId else {
+        try? FileManager.default.removeItem(at: url)
+        return empty
+      }
+      if let macKey = contents.macKey { try checkKey(macKey) }
+      return contents
     } catch {
       Log.remote.error(
         """
@@ -41,11 +47,6 @@ struct RemoteAccessFile {
         """)
       return empty
     }
-    guard contents.macId == macId else {
-      try? FileManager.default.removeItem(at: url)
-      return empty
-    }
-    return contents
   }
 
   func write(_ contents: Contents) throws {

@@ -54,10 +54,11 @@ final class RemoteMac {
     id: Result<UUID, POSIXError> = .success(UUID()), directory: URL = TestScratch.caseDir,
     peers: TailnetAddress.Range = RemoteMac.loopbackRange,
     server: ControlServer = ControlServer(stateDir: nil),
-    makeMacKey: @escaping () throws -> MacKey = RemoteMac.makeMacKey
+    makeMacKey: @escaping () throws -> MacKey = RemoteMac.makeMacKey,
+    checkMacKey: @escaping (MacKey) throws -> Void = { try $0.check() }
   ) {
     self.server = server
-    file = RemoteAccessFile(directory: directory)
+    file = RemoteAccessFile(directory: directory, checkKey: checkMacKey)
     access = RemoteAccess(
       server: server, file: file, identity: MacIdentity(id: id, name: { "書斎の Mac" }),
       monitor: monitor, peers: peers, clock: clock.makeTimers().clock, date: { Self.date },

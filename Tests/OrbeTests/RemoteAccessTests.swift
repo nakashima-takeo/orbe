@@ -12,9 +12,11 @@ final class RemoteAccessTests: OrbeTestCase {
   private func makeMac(
     id: Result<UUID, POSIXError>? = nil,
     peers: TailnetAddress.Range = RemoteMac.loopbackRange,
-    makeMacKey: @escaping () throws -> MacKey = RemoteMac.makeMacKey
+    makeMacKey: @escaping () throws -> MacKey = RemoteMac.makeMacKey,
+    checkMacKey: @escaping (MacKey) throws -> Void = { try $0.check() }
   ) -> RemoteMac {
-    let mac = RemoteMac(id: id ?? .success(macId), peers: peers, makeMacKey: makeMacKey)
+    let mac = RemoteMac(
+      id: id ?? .success(macId), peers: peers, makeMacKey: makeMacKey, checkMacKey: checkMacKey)
     addTeardownBlock { @MainActor in mac.stop() }
     return mac
   }
@@ -129,6 +131,25 @@ final class RemoteAccessTests: OrbeTestCase {
     let second = makeMac()
     XCTAssertFalse(second.access.isEnabled)
     XCTAssertTrue(second.access.devices.isEmpty)
+  }
+
+  func testAKeyThatCannotBeUsedCountsAsNoRegistrationAndLeavesTheFile() throws {
+    let first = makeMac()
+    let device = try first.register()
+    first.stop()
+    let saved = try Data(contentsOf: savedFile)
+    let second = makeMac(checkMacKey: { _ in throw CocoaError(.featureUnsupported) })
+    XCTAssertFalse(second.access.isEnabled)
+    XCTAssertTrue(second.access.devices.isEmpty)
+    XCTAssertEqual(second.access.status, .noDevice)
+    second.stop()
+    XCTAssertEqual(try Data(contentsOf: savedFile), saved)
+
+    let third = makeMac()
+    try third.signIn(device).accepts("list_tabs")
+    third.stop()
+    let fourth = makeMac(checkMacKey: { _ in throw CocoaError(.featureUnsupported) })
+    XCTAssertNotEqual(try fourth.offer().macKey, device.info?.macKey)
   }
 
   func testTheKeyOfTheMacIsRemadeOnlyWhileNoDeviceIsRegistered() throws {

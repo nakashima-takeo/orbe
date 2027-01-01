@@ -23,6 +23,15 @@ enum MacKey {
     }
   }
 
+  // Secure Enclave の鍵は、使えなくなっていても読み込みに成功する。
+  func check() throws {
+    let other = P256.KeyAgreement.PrivateKey().publicKey
+    switch self {
+    case .secureEnclave(let key): _ = try key.sharedSecretFromKeyAgreement(with: other)
+    case .file(let key): _ = try key.sharedSecretFromKeyAgreement(with: other)
+    }
+  }
+
   func handshake(
     expecting peer: @escaping (Data) -> ExpectedPeer?, queue: DispatchQueue, clock: RemoteClock
   ) -> MacHandshake {

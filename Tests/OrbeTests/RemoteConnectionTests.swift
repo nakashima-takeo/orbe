@@ -8,9 +8,10 @@ import XCTest
 @MainActor
 final class RemoteConnectionTests: OrbeTestCase {
   func makeMac(
-    id: Result<UUID, POSIXError> = .success(UUID()), directory: URL = TestScratch.caseDir
+    id: Result<UUID, POSIXError> = .success(UUID()), directory: URL = TestScratch.caseDir,
+    checkMacKey: @escaping (MacKey) throws -> Void = { try $0.check() }
   ) -> RemoteMac {
-    let mac = RemoteMac(id: id, directory: directory)
+    let mac = RemoteMac(id: id, directory: directory, checkMacKey: checkMacKey)
     addTeardownBlock { @MainActor in mac.stop() }
     return mac
   }

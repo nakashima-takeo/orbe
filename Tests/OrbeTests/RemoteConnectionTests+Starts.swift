@@ -90,27 +90,54 @@ extension RemoteConnectionTests {
     XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: prompts.path), [])
   }
 
+  func testTheStartsStayWhenTheOnlyDeviceRegistersAgain() throws {
+    let mac = makeMac()
+    let device = try mac.register()
+    let request = startRequest()
+    try failToStart(request, on: mac, from: mac.signIn(device))
+    _ = try mac.propose(device, with: mac.offer())
+    XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o500), 0)
+    try mac.approve()
+    XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o700), 0)
+    XCTAssertNotNil(mac.access.offer?.saveFailure, "前提: 保存できていない")
+    let sent = StartRequest(startId: request.requestId)
+    try mac.signIn(device).accepts("get_start", sent)
+    try mac.signIn(mac.register(device)).accepts("get_start", sent)
+  }
+
   func testTheStartsAreRemovedOnlyWhenOrbeOpensWithoutARegistration() throws {
     let macId = UUID()
-    let first = makeMac(id: .success(macId))
-    let request = startRequest()
-    try failToStart(request, on: first, from: first.signIn(first.register()))
-    first.stop()
-    let directory = first.file.directory
-    let prompts = directory.appendingPathComponent(RemoteStartPrompts.folderName)
-    func assertKept(
-      _ kept: [UUID], openedBy id: Result<UUID, POSIXError>, _ message: String
-    ) throws {
-      makeMac(id: id).stop()
-      XCTAssertEqual(
-        try FileManager.default.contentsOfDirectory(atPath: prompts.path), kept.map(\.uuidString),
-        message)
-      XCTAssertEqual(
-        RemoteRequestLog(directory: directory).entries.map(\.key.requestId), kept, message)
+    let endings: [(String, () -> RemoteMac)] = [
+      ("状態フォルダを写した別の Mac", { self.makeMac() }),
+      (
+        "使えない Mac の鍵",
+        {
+          self.makeMac(
+            id: .success(macId), checkMacKey: { _ in throw CocoaError(.featureUnsupported) })
+        }
+      ),
+    ]
+    for (label, open) in endings {
+      let first = makeMac(id: .success(macId))
+      let request = startRequest()
+      try failToStart(request, on: first, from: first.signIn(first.register()))
+      first.stop()
+      let directory = first.file.directory
+      let prompts = directory.appendingPathComponent(RemoteStartPrompts.folderName)
+      func assertKept(_ kept: [UUID], openedBy open: () -> RemoteMac, _ message: String) throws {
+        open().stop()
+        XCTAssertEqual(
+          try FileManager.default.contentsOfDirectory(atPath: prompts.path),
+          kept.map(\.uuidString), message)
+        XCTAssertEqual(
+          RemoteRequestLog(directory: directory).entries.map(\.key.requestId), kept, message)
+      }
+      try assertKept(
+        [request.requestId], openedBy: { makeMac(id: .success(macId)) }, "同じ Mac")
+      try assertKept(
+        [request.requestId], openedBy: { makeMac(id: .failure(POSIXError(.EIO))) },
+        "Mac ID を算出できない")
+      try assertKept([], openedBy: open, label)
     }
-    try assertKept([request.requestId], openedBy: .success(macId), "同じ Mac")
-    try assertKept(
-      [request.requestId], openedBy: .failure(POSIXError(.EIO)), "Mac ID を算出できない")
-    try assertKept([], openedBy: .success(UUID()), "状態フォルダを写した別の Mac")
   }
 }
