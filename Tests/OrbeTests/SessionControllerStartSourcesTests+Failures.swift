@@ -28,7 +28,7 @@ extension SessionControllerStartSourcesTests {
     XCTAssertEqual(session.workspaces[0].tabs.map(\.id), [1, 2], file: file, line: line)
   }
 
-  func testWhatWasMadeIsRemovedWhenTheHookFails() throws {
+  func testAFailedHookRemovesWhatWasMadeAndNamesWhatCouldNotBeRemoved() throws {
     try installHook("echo why >&2\nexit 4")
     let reply = try startConversation(from: "remote:origin/feat")
     XCTAssertEqual(
@@ -38,9 +38,19 @@ extension SessionControllerStartSourcesTests {
     assertNothingWasMade("feat")
 
     repo.git(["branch", "topic"])
-    XCTAssertEqual(try startConversation(from: "branch:topic").outcome, .failed)
+    XCTAssertEqual(try startConversation(from: "branch:topic"), reply)
     XCTAssertFalse(FileManager.default.fileExists(atPath: destination("topic")))
     XCTAssertNotEqual(revision("refs/heads/topic"), "", "既にあるブランチは消さない")
+
+    try installHook("git commit -q --allow-empty -m x\nchmod u-w .\necho why >&2\nexit 4")
+    defer { _ = chmod(destination("pr-head"), 0o755) }
+    let left = try startConversation(from: "remote:origin/pr-head")
+    let path = try pathFromGit(destination("pr-head")) as NSString
+    XCTAssertEqual(
+      left.message,
+      "post-checkout フックが終了コード 4 で失敗しました: why\n"
+        + "作成した worktree を削除できませんでした: \(path.abbreviatingWithTildeInPath)\n"
+        + "作成したブランチを削除できませんでした: pr-head")
   }
 
   func testAFolderAtTheDestinationIsKept() throws {
