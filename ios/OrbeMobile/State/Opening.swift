@@ -66,7 +66,7 @@ struct Opening: Equatable {
     didSet { if agent != oldValue { draft.endAttempt() } }
   }
   var place: StartPlace? {
-    didSet { if place != oldValue { draft.endAttempt() } }
+    didSet { if place.map(\.source) != oldValue.map(\.source) { draft.endAttempt() } }
   }
 
   init(text: String = "", agent: StartOption.ID? = nil, place: StartPlace? = nil) {
