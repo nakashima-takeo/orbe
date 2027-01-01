@@ -216,9 +216,11 @@ extension HarnessTabRestoreTests {
       XCTAssertEqual(try send(text, as: id), .queued)
     }
     XCTAssertEqual(try send("/model"), .sent)
-    XCTAssertThrowsError(try send("/model fake-large")) {
-      XCTAssertEqual(($0 as? ControlError)?.code, -32000)
-    }
+    XCTAssertEqual(try send("/model fake-large"), .sent)
+    pumpMain(
+      until: { opened.hub.nextTurnModel?.selection.modelId == "fake-large" },
+      timeout: Support.timeout, "次のターンのモデルになる")
+    XCTAssertEqual(opened.hub.rootSession.currentModel, "fake-small")
     XCTAssertEqual(listed().map(\.text), ["!say Mac から", "!say 取り消す", "!say 次"])
     XCTAssertEqual(listed().dropFirst().map(\.id), ids)
     XCTAssertEqual(
@@ -234,6 +236,7 @@ extension HarnessTabRestoreTests {
     try opened.hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
     Support.waitForOutcomes(in: opened.hub, atLeast: 2)
     XCTAssertEqual(opened.delivered, [["!permission deploy"], ["!say Mac から", "!say 次"]])
+    XCTAssertEqual(opened.hub.rootSession.currentModel, "fake-large")
     XCTAssertEqual(listed(), [])
   }
 

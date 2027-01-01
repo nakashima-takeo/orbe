@@ -1,4 +1,5 @@
 import Foundation
+import OrbeRemoteWire
 import OrbeTestSupport
 import XCTest
 
@@ -71,6 +72,34 @@ extension HarnessTabRestoreTests {
         return meta?.kind
       }, [.codex, .codex])
     XCTAssertEqual(after.saved, [])
+  }
+
+  func testAModelSwitchFromADeviceIsRefusedWhileAnotherSwitchIsInProgress() throws {
+    let folder = try makeDir("refused-switch")
+    let conversation = seededConversation(in: folder)
+    let gate = TestScratch.caseDir.appendingPathComponent("connect-codex").path
+    let opened = try openSaved(
+      conversation, in: folder,
+      launcher: Support.fakeLauncher(argsByKind: [.codex: ["--new-session-gate", gate]]))
+    let tab = try XCTUnwrap(opened.wc.store.tab(forHarnessConversationId: conversation))
+    Task { await opened.hub.handoffRoot(to: .codex) }
+    pumpMain(
+      until: { opened.hub.isParentHandoffInProgress }, timeout: Support.timeout, "切替の開始")
+
+    XCTAssertThrowsError(
+      try opened.wc.session.controlSendInstruction(
+        SendInstructionRequest(
+          tabId: tab.id, text: "/model fake-large", requestId: UUID(), queue: true))
+    ) {
+      XCTAssertEqual(($0 as? ControlError)?.code, -32000)
+    }
+
+    XCTAssertTrue(FileManager.default.createFile(atPath: gate, contents: nil))
+    pumpMain(
+      until: { opened.hub.rootSession.kind == .codex }, timeout: Support.timeout, "切替の成立")
+    nextTurn()
+    XCTAssertNil(opened.hub.nextTurnModel)
+    XCTAssertEqual(opened.hub.rootSession.currentModel, "fake-small", "断った切り替えは、後から行わない")
   }
 
   private func stream(of opened: Opened) throws -> HarnessStreamModel {
