@@ -24,6 +24,7 @@ struct ReceiptTracker {
 
   var room: Int { Self.window - (sent - confirmed) }
   var isComplete: Bool { sent == confirmed }
+  var freshUntil: Instant { freshSince + Self.longestAge }
   var deadline: Instant { unanswered.map { $0.sealedAt + Self.longestWait } ?? nextRequestAt }
 
   func needsRequest(at now: Instant) -> Bool {
@@ -46,9 +47,5 @@ struct ReceiptTracker {
 
   func checkReceipt(at now: Instant) throws(SecureChannelFailure) {
     if let unanswered, now >= unanswered.sealedAt + Self.longestWait { throw .timedOut }
-  }
-
-  func checkAge(at now: Instant) throws(SecureChannelFailure) {
-    if now > freshSince + Self.longestAge { throw .timedOut }
   }
 }

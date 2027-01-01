@@ -61,6 +61,36 @@ final class RegistrationSecretTests: OrbeTestCase {
     }
   }
 
+  func testTheCodeAppearsOnBothSidesOnlyInTheAgreedOrder() throws {
+    let pair = try SecurePair()
+    let device = try XCTUnwrap(DeviceConfirmation(pair.device.session))
+    XCTAssertNotEqual(DeviceConfirmation(pair.device.session)?.commit, device.commit)
+    for length in [31, 33] {
+      XCTAssertNil(MacConfirmation(pair.mac.session, commit: Data(count: length)))
+      XCTAssertNil(device.reveal(after: Data(count: length)) { XCTFail("数えない") })
+    }
+    let mac = try XCTUnwrap(MacConfirmation(pair.mac.session, commit: device.commit))
+    XCTAssertNotEqual(MacConfirmation(pair.mac.session, commit: device.commit)?.nonce, mac.nonce)
+    XCTAssertThrowsError(
+      try device.reveal(after: mac.nonce) { throw CocoaError(.fileWriteNoPermission) },
+      "回数を保存できなければ明かさない")
+
+    var count = 0
+    let revealed = try XCTUnwrap(device.reveal(after: mac.nonce) { count += 1 })
+    XCTAssertEqual(count, 1)
+    XCTAssertEqual(mac.code(revealing: revealed.nonce), revealed.code)
+    for wrong in [Data(count: 32), revealed.nonce.dropLast(), revealed.nonce + [0]] {
+      XCTAssertNil(mac.code(revealing: wrong))
+    }
+  }
+
+  func testAConnectionWithALinkSecretHasNoCode() throws {
+    let linkSecret = try XCTUnwrap(SecurePair().device.session.linkSecret)
+    let session = try SecurePair(secret: linkSecret).device.session
+    XCTAssertNil(DeviceConfirmation(session))
+    XCTAssertNil(MacConfirmation(session, commit: Data(count: 32)))
+  }
+
   func testTheTextOfATypeHoldingASecretIsTheSameForEverySecret() throws {
     let texts = try (0..<2).map { index in
       let secret = RegistrationSecret()
@@ -69,12 +99,22 @@ final class RegistrationSecretTests: OrbeTestCase {
       let handshake = try DeviceHandshake(
         deviceKey: P256.KeyAgreement.PrivateKey(),
         macKey: PeerPublicKey(P256.KeyAgreement.PrivateKey().publicKey), secret: secret,
-        now: { .now })
+        queue: .main, now: { .now })
+      let peer = ExpectedPeer.anyDevice(registering: secret)
       let mac = MacHandshake(
-        macKey: P256.KeyAgreement.PrivateKey(), secretForRegistration: { _ in secret },
+        macKey: P256.KeyAgreement.PrivateKey(), expecting: { _ in peer }, queue: .main,
         now: { .now })
-      return [secret, pair.device, handshake, mac, pair.device.session.linkSecret as Any]
-        .map(Self.text)
+      let device = try XCTUnwrap(DeviceConfirmation(pair.device.session))
+      let confirmation = try XCTUnwrap(
+        MacConfirmation(pair.mac.session, commit: device.commit))
+      let revealed = try XCTUnwrap(device.reveal(after: confirmation.nonce) {})
+      pair.mac.append(pair.device.takeOutput())
+      let content = try XCTUnwrap(pair.mac.next())
+      let values: [Any] = [
+        secret, pair.device, pair.device.session, content, handshake, mac, peer,
+        pair.device.session.linkSecret as Any, device, confirmation, revealed.code,
+      ]
+      return values.map(Self.text)
     }
     XCTAssertEqual(texts[0], texts[1])
   }

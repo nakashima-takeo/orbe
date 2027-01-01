@@ -35,12 +35,18 @@ final class SecureHandshakeTests: OrbeTestCase {
   ) throws -> DeviceHandshake {
     try DeviceHandshake(
       deviceKey: deviceKey, macKey: PeerPublicKey(macKey ?? self.macKey.publicKey),
-      secret: secret, now: { self.clock.now })
+      secret: secret, queue: .main, now: { self.clock.now })
   }
 
-  private func mac() -> MacHandshake {
+  private func mac(expecting peer: ExpectedPeer? = nil) -> MacHandshake {
+    makeMac(macKey, expecting: peer ?? .anyDevice(registering: secret))
+  }
+
+  private func makeMac<Key: DiffieHellmanKeyAgreement>(
+    _ key: Key, expecting peer: ExpectedPeer?
+  ) -> MacHandshake where Key.PublicKey == P256.KeyAgreement.PublicKey {
     MacHandshake(
-      macKey: macKey, secretForRegistration: { _ in self.secret }, now: { self.clock.now })
+      macKey: key, expecting: { _ in peer }, queue: .main, now: { self.clock.now })
   }
 
   private func connect<DeviceKey: DiffieHellmanKeyAgreement, MacKey: DiffieHellmanKeyAgreement>(
@@ -52,9 +58,8 @@ final class SecureHandshakeTests: OrbeTestCase {
   {
     let device = try DeviceHandshake(
       deviceKey: deviceKey, macKey: PeerPublicKey(macKey.publicKey), secret: secret,
-      now: { self.clock.now })
-    let mac = MacHandshake(
-      macKey: macKey, secretForRegistration: { _ in self.secret }, now: { self.clock.now })
+      queue: .main, now: { self.clock.now })
+    let mac = makeMac(macKey, expecting: .anyDevice(registering: secret))
     _ = try mac.receive(device.takeOutput())
     let answered = try device.receive(mac.takeOutput())
     let onDevice = try XCTUnwrap(answered)
@@ -102,7 +107,7 @@ final class SecureHandshakeTests: OrbeTestCase {
     let onDevice = try XCTUnwrap(device.receive(mac.takeOutput()))
     try onDevice.send(Data("hello".utf8))
     let onMac = try XCTUnwrap(mac.receive(onDevice.takeOutput()))
-    XCTAssertEqual(try onMac.next(), Data("hello".utf8))
+    XCTAssertEqual(try onMac.next()?.bytes, Data("hello".utf8))
   }
 
   func testAHandshakeArrivingByteByByteIsTheSame() throws {
@@ -119,13 +124,44 @@ final class SecureHandshakeTests: OrbeTestCase {
   }
 
   func testAnUnknownRegistrationGetsNoAnswer() throws {
-    let mac = MacHandshake(
-      macKey: macKey, secretForRegistration: { _ in nil }, now: { self.clock.now })
+    let mac = makeMac(macKey, expecting: nil)
     let sent = try device().takeOutput()
     XCTAssertNil(try mac.receive(sent.prefix(15)))
     assertFails(.unknownRegistration) { try mac.receive(sent.dropFirst(15)) }
     XCTAssertTrue(mac.takeOutput().isEmpty)
     assertFails(.rejected) { try mac.receive(sent) }
+
+    let other = self.mac(expecting: .anyDevice(registering: RegistrationSecret()))
+    assertFails(.unknownRegistration, "名乗られた番号のものではない合言葉") { try other.receive(sent) }
+  }
+
+  func testOnlyTheRegisteredDeviceFinishesWithALinkSecret() throws {
+    let linkSecret = try XCTUnwrap(RegistrationSecret(Data.remoteNonce(), for: .link))
+    for (registered, isExpected) in [(deviceKey, true), (P256.KeyAgreement.PrivateKey(), false)] {
+      let device = try DeviceHandshake(
+        deviceKey: deviceKey, macKey: PeerPublicKey(macKey.publicKey), secret: linkSecret,
+        queue: .main, now: { self.clock.now })
+      let mac = mac(
+        expecting: .device(PeerPublicKey(registered.publicKey), linkSecret: linkSecret))
+      XCTAssertNil(try mac.receive(device.takeOutput()))
+      let last = try XCTUnwrap(device.receive(mac.takeOutput())).takeOutput()
+      if isExpected {
+        XCTAssertNotNil(try mac.receive(last))
+      } else {
+        assertFails(.rejected) { try mac.receive(last) }
+      }
+    }
+  }
+
+  func testAFailedHandshakeGivesNothingToSend() throws {
+    let unanswered = try device()
+    assertFails(.rejected) { try unanswered.receive(Data([0, 0])) }
+    XCTAssertTrue(unanswered.takeOutput().isEmpty)
+
+    let mac = mac()
+    XCTAssertNil(try mac.receive(device().takeOutput()))
+    assertFails(.rejected) { try mac.receive(Data([0, 0])) }
+    XCTAssertTrue(mac.takeOutput().isEmpty)
   }
 
   func testAnyChangedBitInTheThreeMessagesEndsTheHandshake() throws {
@@ -133,7 +169,9 @@ final class SecureHandshakeTests: OrbeTestCase {
       let mac = mac()
       var first = try device().takeOutput()
       first[position] ^= 1 << (position % 8)
-      assertFails(.rejected, "1 通目の \(position)") { try mac.receive(first) }
+      assertFails(position < 16 ? .unknownRegistration : .rejected, "1 通目の \(position)") {
+        try mac.receive(first)
+      }
       XCTAssertTrue(mac.takeOutput().isEmpty)
     }
     for position in 0..<83 {
@@ -167,9 +205,8 @@ final class SecureHandshakeTests: OrbeTestCase {
     let other = P256.KeyAgreement.PrivateKey().publicKey
     assertFails(.rejected) { try self.mac().receive(self.device(to: other).takeOutput()) }
 
-    let impostor = MacHandshake(
-      macKey: ClaimedKey(publicKey: macKey.publicKey),
-      secretForRegistration: { _ in self.secret }, now: { self.clock.now })
+    let impostor = makeMac(
+      ClaimedKey(publicKey: macKey.publicKey), expecting: .anyDevice(registering: secret))
     assertFails(.rejected) { try impostor.receive(self.device().takeOutput()) }
   }
 

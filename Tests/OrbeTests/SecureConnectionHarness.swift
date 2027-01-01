@@ -43,14 +43,15 @@ final class SecurePair {
     secret: RegistrationSecret = RegistrationSecret(),
     macKey: P256.KeyAgreement.PrivateKey = P256.KeyAgreement.PrivateKey(),
     deviceKey: P256.KeyAgreement.PrivateKey = P256.KeyAgreement.PrivateKey(),
-    clock: ChannelClock = ChannelClock(), settled: Bool = true
+    clock: ChannelClock = ChannelClock(), queue: DispatchQueue = .main, settled: Bool = true
   ) throws {
     self.clock = clock
     let device = try DeviceHandshake(
       deviceKey: deviceKey, macKey: PeerPublicKey(macKey.publicKey), secret: secret,
-      now: { clock.now })
+      queue: queue, now: { clock.now })
     let mac = MacHandshake(
-      macKey: macKey, secretForRegistration: { _ in secret }, now: { clock.now })
+      macKey: macKey, expecting: { _ in secret.expecting(deviceKey) }, queue: queue,
+      now: { clock.now })
     XCTAssertNil(try mac.receive(device.takeOutput()))
     self.device = try XCTUnwrap(device.receive(mac.takeOutput()))
     self.mac = try XCTUnwrap(mac.receive(self.device.takeOutput()))
@@ -70,11 +71,20 @@ final class SecurePair {
   }
 }
 
+extension RegistrationSecret {
+  func expecting(_ deviceKey: P256.KeyAgreement.PrivateKey) -> ExpectedPeer {
+    switch use {
+    case .registration: .anyDevice(registering: self)
+    case .link: .device(PeerPublicKey(deviceKey.publicKey), linkSecret: self)
+    }
+  }
+}
+
 extension SecureChannel {
   func contents(of received: Data) throws -> Data {
     append(received)
     var contents = Data()
-    while let content = try next() { contents += content }
+    while let content = try next() { contents += content.bytes }
     return contents
   }
 
@@ -98,7 +108,8 @@ final class RawDevice {
     let macKey = P256.KeyAgreement.PrivateKey()
     let secret = RegistrationSecret()
     let handshake = MacHandshake(
-      macKey: macKey, secretForRegistration: { _ in secret }, now: { clock.now })
+      macKey: macKey, expecting: { _ in .anyDevice(registering: secret) }, queue: .main,
+      now: { clock.now })
     let initiator = try NoiseInitiator<NoiseP256>(
       prologue: Data("orbe-remote-1\0".utf8) + secret.registrationId,
       responderKey: macKey.publicKey, presharedKey: secret.presharedKey,
