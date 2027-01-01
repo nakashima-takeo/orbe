@@ -6,9 +6,14 @@ import OrbeRemoteWire
 
 @MainActor
 final class StandInMac {
-  enum Flaw {
-    case lacksAVerb
+  enum Difference {
+    case verbs(([String]) -> [String])
     case signsWithAnotherKey
+  }
+
+  private struct Call: Decodable {
+    let id: Int
+    let method: String
   }
 
   private struct Request<Params: Decodable>: Decodable {
@@ -23,13 +28,13 @@ final class StandInMac {
 
   private let listener: RemoteListener
   private let mac: RemoteMac
-  private let flaw: Flaw
+  private let difference: Difference
   private var challenge: SessionChallenge?
   private var connections: [FileHandle] = []
 
-  init(for mac: RemoteMac, _ flaw: Flaw) throws {
+  init(for mac: RemoteMac, _ difference: Difference) throws {
     self.mac = mac
-    self.flaw = flaw
+    self.difference = difference
     listener = try RemoteListener(
       address: RemoteMac.loopback, port: .random(in: 40_000...49_151), reusesAddress: false)
     listener.start(on: DispatchQueue(label: "stand-in-mac")) { descriptor, _ in
@@ -76,6 +81,11 @@ final class StandInMac {
 
   private func reply(to line: Data) throws -> Data {
     let (decoder, encoder) = (JSONDecoder(), JSONEncoder())
+    let call = try decoder.decode(Call.self, from: line)
+    if call.method == "watch_state" {
+      let state = RemoteState(workspaces: [], tabs: [], requests: [])
+      return try encoder.encode(Reply(id: call.id, result: state))
+    }
     if let register = try? decoder.decode(Request<RegistrationRequest>.self, from: line) {
       try mac.access.register(register.params)
       return try encoder.encode(Reply(id: register.id, result: [String: String]()))
@@ -84,7 +94,7 @@ final class StandInMac {
       let greeting = try mac.access.greet(hello.params)
       challenge = greeting.challenge
       var reply = greeting.reply
-      if flaw == .signsWithAnotherKey {
+      if case .signsWithAnotherKey = difference {
         reply.signature = try RemoteDevice().sign(greeting.challenge, as: .mac)
       }
       return try encoder.encode(Reply(id: hello.id, result: reply))
@@ -92,7 +102,7 @@ final class StandInMac {
     let request = try decoder.decode(Request<AuthenticateRequest>.self, from: line)
     guard let challenge else { throw CocoaError(.coderReadCorrupt) }
     var reply = try mac.access.authenticate(request.params, answering: challenge)
-    if flaw == .lacksAVerb { reply.verbs.removeAll { $0 == "start_conversation" } }
+    if case .verbs(let change) = difference { reply.verbs = change(reply.verbs) }
     return try encoder.encode(Reply(id: request.id, result: reply))
   }
 }

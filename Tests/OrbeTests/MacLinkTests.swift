@@ -203,7 +203,7 @@ final class MacLinkTests: OrbeTestCase {
 
   func testAnOrbeWithoutTheNeededVerbsIsRegisteredAsOutdated() throws {
     let (mac, phone) = makePair()
-    let old = try StandInMac(for: mac, .lacksAVerb)
+    let old = try StandInMac(for: mac, .verbs { $0.filter { $0 != "start_conversation" } })
     addTeardownBlock { @MainActor in old.stop() }
     let link = try phone.register(old.offer()).value()
     XCTAssertEqual(link.status, .unreachable(.orbeOutdated))
@@ -213,6 +213,19 @@ final class MacLinkTests: OrbeTestCase {
     link.resume()
     awaitStatus(.unreachable(.orbeOutdated), of: link)
     phone.awaitWaits([2])
+  }
+
+  func testStartingFromASourceNeedsItsVerbsButConnectingDoesNot() throws {
+    let verbs = ["list_start_sources", "cancel_start"]
+    for (offered, canStart) in [([], false), ([verbs[0]], false), (verbs, true)] {
+      let (mac, phone) = makePair()
+      let other = try StandInMac(
+        for: mac, .verbs { $0.filter { !verbs.contains($0) } + offered })
+      addTeardownBlock { @MainActor in other.stop() }
+      let link = try phone.register(other.offer()).value()
+      XCTAssertEqual(link.status, .connected)
+      XCTAssertEqual(link.canStartFromSources, canStart, "\(offered)")
+    }
   }
 
   func testAMacWithAnotherKeyIsNeitherRegisteredNorAnswered() throws {

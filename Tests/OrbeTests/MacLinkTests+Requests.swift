@@ -29,6 +29,7 @@ extension MacLinkTests {
     let link = try phone.connect(to: mac)
     let tabId = mac.target.tabId
     mac.target.startOptions = StartOptions(agents: [.init(id: "claude", isDefault: true)])
+    mac.target.startSources = StartSources(newBranch: .init(id: "new"))
     let start = StartConversationRequest(
       workspaceId: FakeControlTarget.workspaceId, agent: "claude", prompt: "直して",
       requestId: UUID())
@@ -45,12 +46,18 @@ extension MacLinkTests {
       XCTAssertEqual(text, TabTerminalFake.visibleText)
       let options = try await link.startOptions(in: FakeControlTarget.workspaceId)
       XCTAssertEqual(options, mac.target.startOptions)
+      let sources = try await link.startSources(
+        in: FakeControlTarget.workspaceId, refresh: false)
+      XCTAssertEqual(sources, mac.target.startSources)
       let started = try await link.start(start)
       XCTAssertEqual(started, StartConversationReply(outcome: .started, tabId: 4242))
       let marked = try await link.markRead(mark)
       XCTAssertEqual(marked, MarkReadReply(outcome: .superseded))
     }
     try work.value()
+    XCTAssertEqual(
+      mac.target.startSourcesRequests,
+      [StartSourcesRequest(workspaceId: FakeControlTarget.workspaceId, refresh: false)])
     XCTAssertEqual(mac.target.startRequests, [start])
     XCTAssertEqual(mac.target.readMarks, [mark])
   }
