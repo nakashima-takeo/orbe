@@ -10,6 +10,7 @@ struct StartView: View {
       CreatingFooter(start: ref)
     } else {
       OpeningForm(target: .retry(ref, in: WorkspaceRef(mac: ref.mac, id: start.workspaceID)))
+        .ignoringTapsOnAppear()
     }
   }
 }

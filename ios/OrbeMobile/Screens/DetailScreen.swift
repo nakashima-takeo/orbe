@@ -56,15 +56,8 @@ private struct RequestView: View {
   let content: RequestContent
   let ending: String?
 
-  @State private var isAcceptingAnswers = false
-
   var body: some View {
-    VStack(spacing: 0) { answers }
-      .allowsHitTesting(isAcceptingAnswers)
-      .task {
-        try? await Task.sleep(for: .milliseconds(350))
-        isAcceptingAnswers = true
-      }
+    VStack(spacing: 0) { answers }.ignoringTapsOnAppear()
   }
 
   @ViewBuilder private var answers: some View {
