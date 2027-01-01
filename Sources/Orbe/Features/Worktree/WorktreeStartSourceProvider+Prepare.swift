@@ -12,9 +12,9 @@ extension WorktreeStartSourceProvider {
       return self.item(kind, number) == nil
     }
     facts.load()
-    let quitting = facts.localization.string(.conversationStartQuitting)
+    let stopped = { (reason: L10nKey?) in reason.map(self.facts.localization.string) }
     let plan = await value {
-      creation.handle.isCancelled ? .unavailable(quitting) : self.plan(for: source)
+      stopped(creation.stopReason).map(WorktreeStartPlan.unavailable) ?? self.plan(for: source)
     }
     if let title = title(of: source) { setTitle(title) }
     switch plan {
@@ -26,7 +26,9 @@ extension WorktreeStartSourceProvider {
         self?.changed()
       }
       return await value {
-        resolution ?? (creation.hasStoppedBeforeMaking ? .failed(quitting) : nil)
+        resolution
+          ?? stopped(creation.stopReasonBeforeMaking)
+          .map(WorktreeRepoFacts.DirectoryResolution.failed)
       }
     }
   }

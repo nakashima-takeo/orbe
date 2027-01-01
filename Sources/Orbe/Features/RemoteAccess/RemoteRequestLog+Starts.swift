@@ -75,6 +75,14 @@ extension RemoteRequestLog {
     }
   }
 
+  func dismiss(_ startId: UUID) throws(ControlError) {
+    guard let entry = entry(of: startId) else { return }
+    guard !isRunning(entry.key) else {
+      throw ControlError(code: -32000, message: "conversation still starting")
+    }
+    change(entry.key) { $0.start = nil }
+  }
+
   private func entry(of startId: UUID) -> Entry? {
     entries.first { $0.start != nil && $0.key.requestId == startId }
   }

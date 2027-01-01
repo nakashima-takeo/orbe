@@ -6,8 +6,8 @@ struct WorktreeStart {
   let sources: WorktreeStartSourceProvider
   let opening: Task<SessionController.ConversationOpening, Never>
 
-  func cancel() {
-    creation.handle.cancel()
+  func cancel(_ reason: L10nKey) {
+    creation.stop(reason)
     sources.changed()
   }
 }
@@ -44,7 +44,7 @@ extension SessionController {
   func cancelWorktreeStarts() -> Task<Void, Never>? {
     guard !worktreeStarts.isEmpty else { return nil }
     let starts = Array(worktreeStarts.values)
-    for start in starts { start.cancel() }
+    for start in starts { start.cancel(.conversationStartQuitting) }
     return Task { for start in starts { _ = await start.opening.value } }
   }
 }

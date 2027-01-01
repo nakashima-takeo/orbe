@@ -63,4 +63,35 @@ extension ControlServer {
       }
     }
   }
+
+  func cancelStart(deviceKey: Data, id: Any?, params: ControlParams, conn: Connection) {
+    conn.answer(id: id) {
+      do throws(ControlError) {
+        let request = try params.decoded(CancelStartRequest.self)
+        let access = try self.requireRemoteAccess(for: .device(key: deviceKey))
+        let reply = await access.requestLog.run(
+          RemoteRequestKey(deviceKey: deviceKey, requestId: request.requestId),
+          verb: "cancel_start", ifInterrupted: CancelStartReply(outcome: .unknown)
+        ) { () throws(ControlError) in
+          try self.requireTarget(for: .device(key: deviceKey)).controlCancelStart(request.startId)
+        }
+        return reply.flatMap(Self.object)
+      } catch {
+        return .failure(error)
+      }
+    }
+  }
+
+  func dismissStart(deviceKey: Data, id: Any?, params: ControlParams, conn: Connection) {
+    conn.answer(id: id) {
+      do throws(ControlError) {
+        let request = try params.decoded(StartRequest.self)
+        let access = try self.requireRemoteAccess(for: .device(key: deviceKey))
+        try access.requestLog.dismiss(request.startId)
+        return Self.object(DismissStartReply(outcome: .dismissed))
+      } catch {
+        return .failure(error)
+      }
+    }
+  }
 }

@@ -4,13 +4,19 @@ final class WorktreeDeviceCreation {
   let mark: GitCreationMark
   let handle = GitRunner.Handle()
   private(set) var made: GitMarkedWorktree?
+  private(set) var stopReason: L10nKey?
   private var isMaking = false
 
   init(requestId: UUID) {
     mark = GitCreationMark(creator: "remote request \(requestId.uuidString)")
   }
 
-  var hasStoppedBeforeMaking: Bool { handle.isCancelled && !isMaking }
+  var stopReasonBeforeMaking: L10nKey? { isMaking ? nil : stopReason }
+
+  func stop(_ reason: L10nKey) {
+    stopReason = stopReason ?? reason
+    handle.cancel()
+  }
 
   func add(
     _ new: GitMarkedWorktree, to repo: GitRepo, localization: LocalizationStore,
@@ -23,7 +29,7 @@ final class WorktreeDeviceCreation {
         repo.discardBranch(of: new, holding: abort.lease) { branch in
           let left = Self.leftovers(
             of: new, folder: abort.folderDiscard, branch: branch, localization)
-          finish(([Self.text(abort.failure, localization)] + left).joined(separator: "\n"))
+          finish(([self.text(abort.failure, localization)] + left).joined(separator: "\n"))
         }
       },
       completion: { (result: GitMarkedWorktreeResult<String>) in
@@ -33,7 +39,7 @@ final class WorktreeDeviceCreation {
           self.made = new
           completion(nil)
         case .cancelledBeforeEnter:
-          completion(localization.string(.conversationStartQuitting))
+          completion(self.text(.cancelled, localization))
         case .aborted(let failure):
           completion(failure)
         }
@@ -52,11 +58,11 @@ final class WorktreeDeviceCreation {
     }
   }
 
-  private static func text(
+  private func text(
     _ failure: GitMarkedWorktreeFailure<Never>, _ localization: LocalizationStore
   ) -> String {
     switch failure {
-    case .cancelled: localization.string(.conversationStartQuitting)
+    case .cancelled: localization.string(stopReason ?? .conversationStartStopped)
     case .failed(let failure): failure.text(localization)
     }
   }

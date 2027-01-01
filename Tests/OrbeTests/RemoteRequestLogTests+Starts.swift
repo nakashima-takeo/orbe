@@ -88,6 +88,7 @@ extension RemoteRequestLogTests {
     XCTAssertEqual(listed(by: log).starts, [row("starting")])
     XCTAssertEqual(listed(by: log).tabs.map(\.startId), [sent.requestId])
     XCTAssertEqual(listed(by: reopen()).starts, [row("unknown")], "始めている途中で落ちた")
+    assertRefused(-32000) { try log.dismiss(sent.requestId) }
 
     gate.release()
     pumpMain(until: { isFinished }, "終わらない")
@@ -96,6 +97,31 @@ extension RemoteRequestLogTests {
       XCTAssertEqual(listed(by: log).tabs.map(\.startId), [sent.requestId])
     }
     XCTAssertEqual(promptFiles(), [])
+  }
+
+  func testAStartThatDidNotStartStaysWithWhatWasSentUntilItIsDismissed() throws {
+    let prompt = "直して\n\n理由も書く"
+    for outcome in [StartConversationReply.Outcome.failed, .notStarted, .unknown] {
+      let sent = request(prompt, source: "branch:feat")
+      let reply = try start(sent, in: reopen(), as: outcome, "理由")
+      let log = reopen()
+      let row = try XCTUnwrap(listed(by: log).starts.first)
+      XCTAssertEqual(row.startId, sent.requestId)
+      XCTAssertEqual(row.state, outcome.rawValue)
+      XCTAssertEqual(row.message, "理由")
+      XCTAssertEqual(
+        try log.content(of: sent.requestId), StartContent(prompt: prompt, source: "branch:feat"))
+      let file = promptsFolder.appendingPathComponent(sent.requestId.uuidString).path
+      let mode = try FileManager.default.attributesOfItem(atPath: file)[.posixPermissions]
+      XCTAssertEqual(mode as? Int, 0o600)
+
+      try log.dismiss(sent.requestId)
+      try log.dismiss(sent.requestId)
+      XCTAssertEqual(listed(by: reopen()).starts, [])
+      XCTAssertEqual(promptFiles(), [])
+      assertRefused(-32004) { try log.content(of: sent.requestId) }
+      XCTAssertEqual(try start(sent, in: log, as: .started), reply, "消した後の送り直し")
+    }
   }
 
   func testAnUnconfirmedStartLeavesWithItsPromptWhenItStartsLater() throws {

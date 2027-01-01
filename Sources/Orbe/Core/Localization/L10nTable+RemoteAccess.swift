@@ -138,6 +138,7 @@ extension L10n {
     .conversationStartQuitting: (
       "Orbe を終了したため、始められませんでした。", "Couldn’t start because Orbe quit."
     ),
+    .conversationStartStopped: ("取り消しました。", "Cancelled."),
     .conversationStartDetecting: (
       "使えるエージェントを検出しています。少し待ってから、もう一度始めてください。",
       "Orbe is still detecting agents. Try again in a moment."

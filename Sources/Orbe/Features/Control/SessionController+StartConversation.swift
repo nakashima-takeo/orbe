@@ -78,16 +78,29 @@ extension SessionController {
       let sources = self.startSources(in: workspace, purpose: .startForDevice(creation))
       let opening = Task { @MainActor in
         let opening = await self.prepareAndOpen(source, sources, creation, progress, open: open)
+        self.worktreeStarts[requestId] = nil
         if case .failed = opening { progress.save(opening.reply) }
         return opening
       }
-      let id = UUID()
-      self.worktreeStarts[id] = WorktreeStart(
+      self.worktreeStarts[requestId] = WorktreeStart(
         creation: creation, sources: sources, opening: opening)
       let opened = await opening.value
-      self.worktreeStarts[id] = nil
       guard case .opened(let tab) = opened else { return opened.reply }
       return await self.reply(for: tab, progress)
+    }
+  }
+
+  @MainActor
+  func controlCancelStart(_ startId: UUID) -> RemoteRequestLog.Started<CancelStartReply> {
+    RemoteRequestLog.Started(ifInterrupted: CancelStartReply(outcome: .unknown)) { _ in
+      guard let start = self.worktreeStarts[startId], start.creation.stopReason == nil else {
+        return CancelStartReply(outcome: .notFound)
+      }
+      start.cancel(.conversationStartStopped)
+      return switch await start.opening.value {
+      case .opened: CancelStartReply(outcome: .notFound)
+      case .failed: CancelStartReply(outcome: .cancelled)
+      }
     }
   }
 
@@ -101,9 +114,7 @@ extension SessionController {
     case .failed(let reason): return .failed(reason)
     case .ready(let folder):
       do throws(StartRefusal) {
-        guard !creation.handle.isCancelled else {
-          throw StartRefusal(reason: .conversationStartQuitting)
-        }
+        if let reason = creation.stopReason { throw StartRefusal(reason: reason) }
         let opening = ConversationOpening.opened(try open(folder))
         progress.save(opening.reply)
         return opening

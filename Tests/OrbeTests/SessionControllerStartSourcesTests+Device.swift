@@ -79,6 +79,10 @@ extension SessionControllerStartSourcesTests {
     try listing.receive()
     XCTAssertEqual(listing.tabs[tab.id]?.startId, request.requestId)
     XCTAssertEqual(listing.rows[request.requestId]?.state, "starting")
+    XCTAssertEqual(
+      try phone.reply(
+        to: "cancel_start", CancelStartRequest(startId: request.requestId, requestId: UUID())),
+      CancelStartReply(outcome: .notFound), "タブが開いた後")
 
     setReportedState(tab, "working", command: "claude")
     let reply: StartConversationReply = try result("start", on: phone)
@@ -116,5 +120,37 @@ extension SessionControllerStartSourcesTests {
       try XCTUnwrap(session.workspaces[0].tabs.first { ![1, 2].contains($0.id) }), "working")
     let started: StartConversationReply = try result("start", on: phone)
     XCTAssertEqual(started.outcome, .started)
+  }
+
+  func testACancelledStartRemovesWhatWasMadeAndStaysListed() throws {
+    try installHook(waitingAtGate)
+    let mac = makeMac()
+    let phone = try mac.signIn(mac.register())
+    let tablet = try mac.signIn(mac.register(RemoteDevice(name: "iPad")))
+    let request = try begin("remote:origin/feat", from: phone)
+    pumpMain(until: { hasReachedGate }, timeout: 20, "作成が始まらない")
+    tablet.send([
+      "id": "cancel", "method": "cancel_start",
+      "params": [
+        "startId": request.requestId.uuidString, "requestId": UUID().uuidString,
+      ],
+    ])
+    pumpMain(until: { session.worktreeStarts.isEmpty }, timeout: 20, "止まらない")
+
+    let cancelled: CancelStartReply = try result("cancel", on: tablet)
+    XCTAssertEqual(cancelled, CancelStartReply(outcome: .cancelled))
+    let reply: StartConversationReply = try result("start", on: phone)
+    XCTAssertEqual(reply, StartConversationReply(outcome: .failed, message: "取り消しました。"))
+    assertNothingWasMade("feat")
+    let row = try XCTUnwrap(Listing(on: tablet).rows[request.requestId])
+    XCTAssertEqual(row.state, "failed")
+    XCTAssertEqual(row.message, "取り消しました。")
+    XCTAssertEqual(
+      try phone.reply(to: "get_start", StartRequest(startId: request.requestId)) as StartContent,
+      StartContent(prompt: "直して", source: "remote:origin/feat"))
+    XCTAssertEqual(
+      try phone.reply(
+        to: "cancel_start", CancelStartRequest(startId: request.requestId, requestId: UUID())),
+      CancelStartReply(outcome: .notFound), "もう止まっている")
   }
 }
