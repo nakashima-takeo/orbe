@@ -80,6 +80,10 @@ extension RemoteConnectionTests {
     let requests: () -> [(String, any Encodable)] = {
       [
         ("answer_request", RemoteRequestAnswer(requestId: "r-1", optionId: "a")),
+        (
+          "cancel_instruction",
+          CancelInstructionRequest(tabId: 7, instructionId: UUID(), requestId: UUID())
+        ),
         ("mark_read", MarkReadRequest(tabId: 7, stateChangedAt: RemoteTimestamp(RemoteMac.date))),
         ("send_instruction", SendInstructionRequest(tabId: 7, text: "続けて", requestId: UUID())),
         (
@@ -99,14 +103,15 @@ extension RemoteConnectionTests {
       mac.target.onRemoteStateBuilt = { interruption.interrupt(mac) }
       let runs = {
         [
-          mac.target.answers.count, mac.target.readMarks.count, mac.target.instructions.count,
-          mac.target.startRequests.count, mac.target.startSourcesRequests.count,
-          mac.target.cancelledStarts.count, mac.target.tabLists.count,
+          mac.target.answers.count, mac.target.cancellations.count, mac.target.readMarks.count,
+          mac.target.instructions.count, mac.target.startRequests.count,
+          mac.target.startSourcesRequests.count, mac.target.cancelledStarts.count,
+          mac.target.tabLists.count,
         ]
       }
       let wire = try mac.signIn(mac.register())
       for (method, params) in requests() { try wire.accepts(method, params) }
-      XCTAssertEqual(runs(), Array(repeating: 1, count: 7), label)
+      XCTAssertEqual(runs(), Array(repeating: 1, count: 8), label)
 
       var lines = Data()
       for (method, params) in [(interruption.verb, [String: String]())] + requests() {
@@ -118,7 +123,7 @@ extension RemoteConnectionTests {
       wire.sendRaw(lines)
       wire.waitForDisconnect()
       nextTurn()
-      XCTAssertEqual(runs(), Array(repeating: 1, count: 7), label)
+      XCTAssertEqual(runs(), Array(repeating: 1, count: 8), label)
     }
   }
 

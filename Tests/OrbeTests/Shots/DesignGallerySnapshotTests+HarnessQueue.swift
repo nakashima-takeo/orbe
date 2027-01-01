@@ -17,6 +17,9 @@ extension DesignGallerySnapshotTests {
     try writeQueueRow("harness_queue_all_sent", dir: dir) {
       texts.prefix(2).map { HarnessQueuedInput($0, isSendNowTarget: false) }
     }
+    try writeQueueRow("harness_queue_restored", dir: dir, hasRunningTurn: false) {
+      texts.map { HarnessQueuedInput($0, isRestored: true) }
+    }
     try writeQueueRow("harness_queue_refused", dir: dir, refusesSteering: true) { four }
     try writeQueueRow(
       "harness_queue_inquiry", height: 560, dir: dir,
@@ -39,8 +42,8 @@ extension DesignGallerySnapshotTests {
 
   private func writeQueueRow(
     _ name: String, width: CGFloat = 920, height: CGFloat = 400, dir: URL, draft: String = "",
-    refusesSteering: Bool = false, inquiries: [HarnessInquiry] = [],
-    arriving: HarnessInquiry? = nil,
+    refusesSteering: Bool = false, hasRunningTurn: Bool = true,
+    inquiries: [HarnessInquiry] = [], arriving: HarnessInquiry? = nil,
     inputs: @escaping () -> [HarnessQueuedInput]
   ) throws {
     try writeInteractiveHarnessPair(
@@ -50,7 +53,8 @@ extension DesignGallerySnapshotTests {
         focus: .composer,
         makeModel: {
           DesignSceneFixtures.harnessQueueModel(
-            inputs(), inquiries: inquiries, refusesSteering: refusesSteering)
+            inputs(), inquiries: inquiries, refusesSteering: refusesSteering,
+            hasRunningTurn: hasRunningTurn)
         },
         prepare: {
           $0.composer.updateDraftFromUser(draft)

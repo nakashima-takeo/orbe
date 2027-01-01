@@ -29,10 +29,9 @@ final class RemoteConnectionTests: OrbeTestCase {
     XCTAssertEqual(
       reply.verbs,
       [
-        "answer_request", "cancel_start", "dismiss_start", "get_request", "get_start",
-        "get_tab_text", "list_start_options",
-        "list_start_sources", "list_tabs", "list_workspaces", "mark_read", "read_conversation",
-        "register_push", "send_instruction",
+        "answer_request", "cancel_instruction", "cancel_start", "dismiss_start", "get_request",
+        "get_start", "get_tab_text", "list_start_options", "list_start_sources", "list_tabs",
+        "list_workspaces", "mark_read", "read_conversation", "register_push", "send_instruction",
         "start_conversation", "unregister", "watch_state",
       ])
     XCTAssertEqual(reply.now, RemoteTimestamp(RemoteMac.date))
@@ -124,7 +123,7 @@ final class RemoteConnectionTests: OrbeTestCase {
     for method in [
       "register", "confirm", "hello", "unregister", "answer_request", "list_start_options",
       "list_start_sources", "start_conversation", "mark_read", "register_push", "send_instruction",
-      "get_start", "cancel_start", "dismiss_start",
+      "cancel_instruction", "get_start", "cancel_start", "dismiss_start",
     ] {
       let error = wire.request(id: 1, method: method)?["error"] as? [String: Any]
       XCTAssertEqual(error?["code"] as? Int, -32601, method)

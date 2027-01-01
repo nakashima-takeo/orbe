@@ -13,6 +13,7 @@ extension SessionController {
       return holdsRequests(in: tab)
     }
     tab.harnessBody.map(wireStashPersistence(of:))
+    tab.harnessBody.map(wireQueue(of:))
     notify(.tabCreated(tab))
     scheduleSessionTitleSync()
     return tab
@@ -29,6 +30,7 @@ extension SessionController {
       keep(tab)
       reviewWait(of: tab)
       scheduleSessionTitleSync()
+    case .awaitsInstruction: sendQueuedInstruction(to: tab)
     case .requestsEnded(let ended): requestsDidEnd(ended)
     case .hookReported:
       if let body = tab.terminalBody { sessionTitleTracker.refreshIfTracked(body) }
@@ -39,6 +41,9 @@ extension SessionController {
       tabDidReportPwd(tab)
     case .identity(let transition, let date):
       recordSessionEvent(transition, at: date, of: tab)
+      if case .closed(let conversation, _, _) = transition {
+        forgetQueue(of: .terminal(conversation), leaving: tab)
+      }
       scheduleSave()
     case .closeRequested: closeTab(tab, origin: .process)
     case .cwdSynced:

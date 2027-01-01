@@ -21,6 +21,7 @@ final class FakeControlTarget: ControlTarget, ControlScreen {
     StartConversationReply(outcome: .started, tabId: 4242)
   }
   var instructions: [SendInstructionRequest] = []
+  var cancellations: [CancelInstructionRequest] = []
   var instructionOutcome: @MainActor () async -> SendInstructionReply = {
     SendInstructionReply(outcome: .sent)
   }

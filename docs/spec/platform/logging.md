@@ -1,7 +1,7 @@
 ---
 title: 統合ログ
 description: 障害の追跡に使うサブシステム・カテゴリ・記録レベルと公開範囲
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # 統合ログ
@@ -17,7 +17,7 @@ updated: 2027-01-01
 | 状態の保存・セッション寿命・Home フォルダ・ログイン起動 | `state`、`session-log`、`home`、`login-item` |
 | 制御 API・デバイス接続・プッシュ通知 | `control`、`remote`、`push` |
 | 端末の接続・[端末ホスト](../terminal/host.md) | `terminal`、`terminal-host` |
-| 直前の指示と応答・ジョブ | `agent`、`jobs` |
+| 直前の指示と応答・予約した指示・ジョブ | `agent`、`jobs` |
 | [ハーネス](../agent/harness.md)・フック・プラグイン | `harness`、`harness-hook`、`harness-plugin` |
 | エディター・描画・フレーム計測・取り消し | `editor`、`editor-render`、`editor-frames`、`editor-undo` |
 

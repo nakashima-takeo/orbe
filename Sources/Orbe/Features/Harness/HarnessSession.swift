@@ -14,7 +14,7 @@ struct HarnessInboxItem: Equatable, Sendable {
     case afterTurn
   }
 
-  let id = UUID()
+  var id = UUID()
   let delivery: HarnessDelivery
   var startsTurn: Bool
   var recoveredConnectionToken: UInt64?
@@ -283,9 +283,11 @@ final class HarnessSession {
     return closed
   }
 
-  func enqueue(delivery: HarnessDelivery, answers: HarnessWait?, startsTurn: Bool) {
+  func enqueue(
+    id: UUID = UUID(), delivery: HarnessDelivery, answers: HarnessWait?, startsTurn: Bool
+  ) {
     if let answers { removeWait(answers) }
-    inbox.append(HarnessInboxItem(delivery: delivery, startsTurn: startsTurn))
+    inbox.append(HarnessInboxItem(id: id, delivery: delivery, startsTurn: startsTurn))
     if isRoot, startsTurn {
       host?.onRootStartingInboxEnqueued()
     }

@@ -7,17 +7,19 @@ struct TabStrip: Equatable {
     let glyph: AgentStateIcon.Kind?
     let tabId: Int?
     let canResetAgentState: Bool
+    let queuedInstructions: [QueuedInstruction]
     var id: Int { index }
 
     init(
       index: Int, title: String, glyph: AgentStateIcon.Kind?, tabId: Int?,
-      canResetAgentState: Bool? = nil
+      canResetAgentState: Bool? = nil, queuedInstructions: [QueuedInstruction] = []
     ) {
       self.index = index
       self.title = title
       self.glyph = glyph
       self.tabId = tabId
       self.canResetAgentState = canResetAgentState ?? (glyph != nil && tabId != nil)
+      self.queuedInstructions = queuedInstructions
     }
   }
 
@@ -54,7 +56,7 @@ struct TabStrip: Equatable {
   init(
     titles: [String], glyphs: [AgentStateIcon.Kind?] = [], tabIds: [Int] = [],
     segments: [Range<Int>]? = nil, colorIndices: [Int] = [], names: [String] = [],
-    jobStart: Int? = nil
+    jobStart: Int? = nil, queuedInstructions: [Int: [QueuedInstruction]] = [:]
   ) {
     let ranges = segments ?? StatusTabLayout.singletons(count: titles.count)
     self.segments = ranges.enumerated().map { s, r in
@@ -63,7 +65,8 @@ struct TabStrip: Equatable {
           Cell(
             index: i, title: titles[i],
             glyph: glyphs.indices.contains(i) ? glyphs[i] : nil,
-            tabId: tabIds.indices.contains(i) ? tabIds[i] : nil)
+            tabId: tabIds.indices.contains(i) ? tabIds[i] : nil,
+            queuedInstructions: queuedInstructions[i] ?? [])
         },
         colorIndex: colorIndices.indices.contains(s) ? colorIndices[s] : 0,
         name: names.indices.contains(s) ? names[s] : "",

@@ -224,6 +224,10 @@ extension L10n {
     .conversationStartBranchLeft: (
       "作成したブランチを削除できませんでした: %@", "Couldn’t delete the branch that was created: %@"
     ),
+    .instructionQueueFull: (
+      "予約した指示が %lld 件あります。送られるか取り消されると、追加できます。",
+      "%lld instructions are already queued. Add more after one is sent or cancelled."
+    ),
     .startSourcesOverdue: (
       "取得に時間がかかっています。読み込み直すと、続きが表示されます。",
       "This is taking a while. Reload to see the rest."

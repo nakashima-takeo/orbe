@@ -79,6 +79,9 @@ struct HarnessQueuedInput: Equatable, Identifiable, Sendable {
   let id: UUID
   let shown: String
   let isSendNowTarget: Bool
+  var isBeingSent = false
+  // 開き直したときに戻した予約。次のターンが始まるまで受信箱に入らない。
+  var isRestored = false
 }
 
 enum HarnessLivePhase: String, Equatable, Sendable {

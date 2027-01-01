@@ -9,6 +9,7 @@ final class SessionController {
   let agentLauncher = AgentLauncher()
   let sessionLog = AgentSessionLog()
   let lastExchanges = LastExchangeStore()
+  let queuedInstructions = QueuedInstructionStore()
   private(set) lazy var sessionTitleTracker = makeSessionTitleTracker()
   private(set) lazy var closedAgentRecords = makeClosedAgentRecords()
   var lastEmittedTitles: [Int: String] = [:]
@@ -88,6 +89,7 @@ final class SessionController {
       self?.onAttentionUpdated?()
     }
     attention.onJobsChanged = { [weak self] in self?.onChange?(.jobsChanged) }
+    queuedInstructions.onChange = { [weak self] in self?.notify(.chromeChanged) }
     terminalWaits.onSettle = { [weak self] in
       ControlServer.shared.remoteStateDidChange()
       self?.attention.setNeedsRefresh()

@@ -1,12 +1,12 @@
 ---
 title: ほかのデバイスからの接続
-description: Tailscale IPv6 経由の待ち受け・デバイスの登録・許可動詞・次の指示・完了の既読・異版互換契約
+description: Tailscale IPv6 経由の待ち受け・デバイスの登録・許可動詞・異版互換契約
 updated: 2027-01-02
 ---
 
 # ほかのデバイスからの接続
 
-Mac の設定で登録した iPhone 等のデバイスから、Tailscale 経由で workspace・タブ状態、端末文字、エージェントへの直前の指示と最後の応答を読み、[新しい会話を始め](start.md)、エージェントに次の指示を送り、[質問・許可・計画の承認](requests.md)に答え、見た完了を既読にする TCP 制御口（[api](api.md) 同一処理、許可動詞のみ分離）。通信はすべて[暗号化した接続](secure-channel.md)で行う。通信型は独立パッケージ `Packages/OrbeRemoteWire`（Foundation・CryptoKit）が正本で、アプリ側が Orbe 本体の依存を取得せずに共有できる。
+Mac の設定で登録した iPhone 等のデバイスから、Tailscale 経由で workspace・タブ状態、端末文字、エージェントへの直前の指示と最後の応答を読み、[新しい会話を始め](start.md)、[エージェントに次の指示を送り、見た完了を既読にし](instruct.md)、[質問・許可・計画の承認](requests.md)に答える TCP 制御口（[api](api.md) 同一処理、許可動詞のみ分離）。通信はすべて[暗号化した接続](secure-channel.md)で行う。通信型は独立パッケージ `Packages/OrbeRemoteWire`（Foundation・CryptoKit）が正本で、アプリ側が Orbe 本体の依存を取得せずに共有できる。
 
 ## 待ち受けと安全境界
 
@@ -24,21 +24,9 @@ Mac の設定で登録した iPhone 等のデバイスから、Tailscale 経由�
 
 ## 許可動詞・エラー・アプリ側責務
 
-- **許可動詞と `unregister`**: デバイス許可は接続相手別の明示表で限定する（`list_workspaces`・`list_tabs`・`get_tab_text`・[`read_conversation`](../agent/last-exchange.md)・[`watch_state`](state.md)・[`list_start_options`・`list_start_sources`・`start_conversation`](start.md)・[`get_start`・`cancel_start`・`dismiss_start`](starts.md)・[`send_instruction`・`mark_read`](#次の指示と完了の既読)・[`get_request`・`answer_request`](requests.md)・[`register_push`](push.md)・`unregister`。起動コマンドに秘密情報を含みうる `list_agents` は除外）。デバイス専用動詞は公開鍵必須型で `control.sock` へ混入させず、`unregister` は自分の登録だけを解除し、応答してから、そのデバイスの接続をすべて切る（`-32000` の応答は、解除は効いたが保存できていないことを表す。保存できないまま Orbe を開き直すと登録が戻るので、デバイスは、解除を確かめられなかったときと同じ案内を出す）。デバイスは、ほかの要求の応答を受け取り終えてから `unregister` を送り（先に送ると、指示などの結果を取りこぼすため。`start_conversation` だけは、待たなくても会話が続く）、その後は何も送らない。
+- **許可動詞と `unregister`**: デバイス許可は接続相手別の明示表で限定する（`list_workspaces`・`list_tabs`・`get_tab_text`・[`read_conversation`](../agent/last-exchange.md)・[`watch_state`](state.md)・[`list_start_options`・`list_start_sources`・`start_conversation`](start.md)・[`get_start`・`cancel_start`・`dismiss_start`](starts.md)・[`send_instruction`・`cancel_instruction`・`mark_read`](instruct.md)・[`get_request`・`answer_request`](requests.md)・[`register_push`](push.md)・`unregister`。起動コマンドに秘密情報を含みうる `list_agents` は除外）。デバイス専用動詞は公開鍵必須型で `control.sock` へ混入させず、`unregister` は自分の登録だけを解除し、応答してから、そのデバイスの接続をすべて切る（`-32000` の応答は、解除は効いたが保存できていないことを表す。保存できないまま Orbe を開き直すと登録が戻るので、デバイスは、解除を確かめられなかったときと同じ案内を出す）。デバイスは、ほかの要求の応答を受け取り終えてから `unregister` を送り（先に送ると、指示などの結果を取りこぼすため。`start_conversation` だけは、待たなくても会話が続く）、その後は何も送らない。
 - **追加エラー**: `-32012` 登録の情報が無効（期限切れ・取消・試行の上限）/ `-32013` 同じ登録の情報で、別のデバイスが登録中または登録済み / `-32014` Mac で「登録しない」を選択。この 3 つを返すのは、登録の情報が有効なうちに鍵交換を終えた接続だけ。無効な登録の情報と未登録のデバイスには、何も返さずに切る。
 - **アプリ側契約**: 自端末も `fd7a:115c:a1e0::/48` 保有を検証してから接続する。接続を切られても、鍵と登録を自動で消さない（誰でも切れるため）。未知フィールドは無視する。
-
-## 次の指示と完了の既読
-
-`send_instruction` は、動いているエージェントに次の指示を送り、休眠中なら会話を再開して送る。`mark_read` は、見た完了を既読にする。どちらも、Mac で選択中のタブと workspace を変えない。
-
-- **入力欄に入ると分かるときだけ送る**: 画面を見ずに送るので、確認の画面に Enter を送ると承認になり、シェルに戻ったタブに送るとコマンドとして動く。送れないときは何も入力せず `-32000` を返す。一覧の [`acceptsInstruction`](state.md) は、この条件のうち、すぐには変わらない部分だけを表す。
-- **指示を持ち越さない**: 会話を再開できなければ、指示を捨てて `failed` と理由を返す（後で接続できたときに、覚えの無い指示が動かないようにする）。少し待てば直る理由だけは `-32000` で返す。ただし、agy は、再開する会話が見つからなくても終わらず、送った指示で新しい会話を始める。
-- **会話の巻き戻しと重ねない**: [巻き戻し](../agent/harness.md#会話の巻き戻し)を確定している間は断る。Mac で戻り先を選んでいる間に届いた指示は、いまの会話へ送り、選択を取りやめる（書き換えた文は Stash に残す）。
-- **2 回は実行しない**: [会話の開始](start.md#結果)と同じ記録を使う。途中で Orbe が終了したときは `unknown`、再開して動き出したことを確かめられていないときは `not_started` を返す。
-- **見分けられない場面**: シェルに戻ったことはシェル統合が知らせるので、シェル統合の無いシェル・ssh 先・tmux の中では分からず、指示がシェルに入ることがある。外部のエディターや選択の画面を開いたエージェント、入力欄に残った書きかけの文、長い会話を再開したときに出る確認の画面も見分けない。逆に、スクリーンリーダーモードの claude は、[最初のターンの後はシェルに戻ったと判定され](api.md)、入力を待っていても断る。
-- **見た完了だけを既読にする**: `mark_read` は、見た状態の `stateChangedAt` を受け取り、その後に状態が変わっていれば、何も変えずに `superseded` を返す。`done` のまま次の完了が届いても時刻は進まないので、すれ違ったときは、その完了も既読になる。
-- **アプリ側契約**: `acceptsInstruction` が `true` のタブで `-32000` が返ったら、少し待って同じ `requestId` で送り直す（自動では 3 回まで）。`not_started` と `unknown` の後は、会話か画面を見せて、もう一度送るかを人に選ばせる。`mark_read` には、届いた時刻の文字列をそのまま渡す。
 
 ## 異版互換契約（公開後変更禁止）
 

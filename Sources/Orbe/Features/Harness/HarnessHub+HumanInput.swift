@@ -3,6 +3,39 @@ import Foundation
 extension HarnessHub {
   @discardableResult
   func submitHuman(_ text: String) -> Bool {
+    receive(text) { send($0) }
+  }
+
+  // 利用上限の回復を待っている途中のターンは、捨てずに続ける。
+  func queueHuman(_ text: String, id: UUID) -> Bool {
+    // モデルの切り替えは予約に入らず、その場で行う。
+    if let slash = HarnessSlashInput(text), slash.name == "model", slash.argument != nil,
+      modelSwitchBlocker != nil
+    {
+      return false
+    }
+    return receive(text) { enqueue($0, id: id) }
+  }
+
+  func resumeQueued(_ instructions: [QueuedInstruction]) {
+    rootSession.insertBeforeQueued(
+      instructions.map {
+        HarnessInboxItem(id: $0.id, delivery: utterance($0.text), startsTurn: true)
+      })
+  }
+
+  func cancelQueued(_ id: UUID) -> Bool {
+    guard !closing, rootSession.cancelInput(id) else { return false }
+    if let wait = rootSession.recoveryWait, wait.inProgressTurn == nil,
+      !rootSession.hasStartingInbox
+    {
+      releaseRootRecoveryWait()
+    }
+    notify(.sessionsChanged)
+    return true
+  }
+
+  private func receive(_ text: String, deliver: (HarnessDelivery) -> Void) -> Bool {
     guard !closing else { return false }
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return false }
@@ -11,7 +44,7 @@ extension HarnessHub {
     if let slash = HarnessSlashInput(trimmed), slash.name == "model" {
       handleSlashModel(argument: slash.argument)
     } else {
-      send(utterance(text))
+      deliver(utterance(text))
     }
     return true
   }
@@ -26,10 +59,14 @@ extension HarnessHub {
     return HarnessMessages.humanMessage(text)
   }
 
-  func send(_ delivery: HarnessDelivery) {
+  func send(_ delivery: HarnessDelivery, id: UUID = UUID()) {
     guard !closing else { return }
-    releaseRootRecoveryWaitForNewInput()
-    rootSession.enqueue(delivery: delivery, answers: nil, startsTurn: true)
+    releaseRootRecoveryWait()
+    enqueue(delivery, id: id)
+  }
+
+  private func enqueue(_ delivery: HarnessDelivery, id: UUID) {
+    rootSession.enqueue(id: id, delivery: delivery, answers: nil, startsTurn: true)
     notify(.sessionsChanged)
   }
 

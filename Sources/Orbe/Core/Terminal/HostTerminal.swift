@@ -183,7 +183,9 @@ final class HostTerminal: TabTerminal {
   func updateStatus() {
     trackWaiting()
     screen?.setAcceptsInput(acceptsInput)
+    let passedInput = passesInput
     inputs.handling = inputHandling
+    if !passedInput { reportInputReady() }
     let current = currentStatus
     guard current != status else { return }
     status = current
@@ -285,6 +287,7 @@ final class HostTerminal: TabTerminal {
     case (.caughtUp, _):
       awaitsState = false
       terminals.checkCaughtUp()
+      reportInputReady()
     }
   }
 
@@ -333,11 +336,6 @@ final class HostTerminal: TabTerminal {
   private func leaveHostScreen() {
     needsScreen = false
     textReader.answerAll { stage.isEnded ? surface?.readText(scrollback: $0) ?? "" : nil }
-  }
-
-  // 知らせは、端末への呼び出しの外で届ける。
-  private func reportLater(_ event: TerminalEvent) {
-    DispatchQueue.main.async { [weak self] in self?.onEvent?(event) }
   }
 
   private func updateStatusLater(after delay: DispatchTimeInterval) {
