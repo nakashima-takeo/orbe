@@ -36,7 +36,7 @@ struct Detail: Equatable {
   var header: Header
   var body: Body
   var sources: Set<Source> = []
-  private var stallSnapshot: Int?
+  private var stallSnapshot: UUID?
 }
 
 extension Detail {
@@ -98,8 +98,8 @@ extension Detail {
           let tab = mac.contents?.tab(ref.id), tab.activity == nil,
           !tab.isDormant, !tab.acceptsInstruction, !tab.isHeldByJob
         {
-          current.stallSnapshot = mac.snapshotGeneration
-          if mac.link == .connected, mac.snapshotGeneration != stallSnapshot,
+          current.stallSnapshot = mac.snapshotID
+          if mac.link == .connected, mac.snapshotID != stallSnapshot,
             case .message(let reason, _) = content
           {
             current.body = .startResult(reason, on: mac)
@@ -171,7 +171,7 @@ extension AppState {
   let mac: Mac
   let contents: Mac.Contents
   var sources: Set<Source> = []
-  var stallSnapshot: Int?
+  var stallSnapshot: UUID?
 
   mutating func body(of request: Mac.Request) -> Detail.Body {
     let ref = RequestRef(mac: mac.id, id: request.id)
@@ -188,7 +188,7 @@ extension AppState {
   mutating func body(of tab: Mac.Tab, _ ref: TabRef) -> Detail.Body {
     let isSending = state.isSending(.instruct(ref))
     if let stall = state.stall(of: ref) {
-      if stall.isNewHarness, !stall.isUnverified { stallSnapshot = mac.snapshotGeneration }
+      if stall.isNewHarness, !stall.isUnverified { stallSnapshot = mac.snapshotID }
       if stall.message != nil, !tab.hasScreen, !tab.acceptsInstruction, !tab.isHeldByJob,
         case .done = tab.activity?.state,
         stall.failedAt == nil || tab.activity?.changedAt == stall.failedAt

@@ -30,13 +30,6 @@ import Testing
       retryInterval: .zero)
   }
 
-  func registration(of mac: RegisteredMac) throws -> Registration {
-    let info = RegistrationInfo(
-      macId: mac.id, macName: mac.name, host: mac.host, port: mac.port, macKey: mac.macKey,
-      secret: Data([2]), expiresAt: RemoteTimestamp(Date()))
-    return Registration(macID: mac.id, macName: mac.name, code: try info.text())
-  }
-
   func failure<Value>(_ work: () async throws(Failure) -> Value) async -> Failure? {
     do throws(Failure) {
       _ = try await work()

@@ -30,64 +30,6 @@ struct PushTargetTests {
         }))
   }
 
-  @Test("届いた通知を、問い合わせ・タブの待ちと完了・開けないジョブの確認待ち・知らない種類に分ける") func readsSubject() throws {
-    let keys = FakePushKeys()
-    let key = PushKeys.Key()
-    keys[macID] = key
-    let details = try SealedPushDetails(
-      PushDetails(
-        macName: "", workspace: "", job: .init(jobId: "nightly", name: "夜間テスト")),
-      from: macID, to: key.publicKey.compressedRepresentation)
-    func event(
-      _ kind: PushSubject.Kind, tab: Int? = nil, request: String? = nil, as name: String? = nil
-    ) -> PushTarget.Event {
-      var push = PushSubject(
-        macId: macID, kind: kind, tabId: tab, requestId: request, details: details)
-      if let name { push.kind = name }
-      return PushTarget(push, with: keys.keys).event
-    }
-    #expect(event(.waiting, tab: 1, request: "r-1") == .request("r-1", tab: 1))
-    #expect(event(.jobWaiting, request: "r-1") == .request("r-1", tab: nil))
-    #expect(event(.waiting, tab: 1) == .waiting(1))
-    #expect(event(.done, tab: 1) == .done(1))
-    #expect(event(.jobWaiting) == .jobWaiting(name: "夜間テスト"))
-    #expect(event(.done, tab: 1, as: "paused") == .other(tab: 1))
-    keys[macID] = nil
-    #expect(event(.jobWaiting) == .jobWaiting(name: nil))
-  }
-
-  @Test("通知を押したときはジョブ名が必要な場合だけ鍵を読み、鍵の欠落時やロック中も ID から遷移先を決める", arguments: [false, true])
-  func openingTarget(isLocked: Bool) throws {
-    let keys = FakePushKeys()
-    let key = PushKeys.Key()
-    keys[macID] = key
-    let time = RemoteTimestamp(Date(timeIntervalSince1970: 5))
-    let details = try SealedPushDetails(
-      PushDetails(
-        macName: "Mac", workspace: "main", job: .init(jobId: "nightly", name: "夜間テスト"),
-        stateChangedAt: time),
-      from: macID, to: key.publicKey.compressedRepresentation)
-    let job = PushSubject(macId: macID, kind: .jobWaiting, details: details)
-    #expect(
-      PushTarget(job, with: keys.keys, forOpening: true) == target(.jobWaiting(name: "夜間テスト")))
-    if isLocked { keys.isLocked = true } else { keys[macID] = nil }
-    #expect(PushTarget(job, with: keys.keys, forOpening: true) == target(.jobWaiting(name: nil)))
-    var routingKeys = keys.keys
-    routingKeys.read = { id in
-      Issue.record("ID で遷移先が決まる通知で鍵を読み取りました")
-      return try keys.keys.read(id)
-    }
-    var push = PushSubject(macId: macID, kind: .done, tabId: 1, details: details)
-    #expect(PushTarget(push, with: routingKeys, forOpening: true) == target(.done(1)))
-    push.kind = PushSubject.Kind.waiting.rawValue
-    #expect(PushTarget(push, with: routingKeys, forOpening: true) == target(.waiting(1)))
-    push.kind = "paused"
-    #expect(PushTarget(push, with: routingKeys, forOpening: true) == target(.other(tab: 1)))
-    push.requestId = "r-1"
-    #expect(
-      PushTarget(push, with: routingKeys, forOpening: true) == target(.request("r-1", tab: 1)))
-  }
-
   @Test("一覧にない問い合わせ、待ちを終えたタブ、タブや状態がない完了は消去する")
   func endsWithSubject() {
     let request = target(.request("r-1", tab: 1))
@@ -114,34 +56,6 @@ struct PushTargetTests {
     let later = mac(state, at: 6)
     #expect(notice.status(in: [later]) == .superseded)
     #expect(notice.isOver(in: [later]))
-  }
-
-  @Test("完了時刻を復号して一覧と照合し、時刻の欠落時と復号失敗時は状態で判定する")
-  func decryptsCompletionTime() throws {
-    let keys = FakePushKeys()
-    let key = PushKeys.Key()
-    keys[macID] = key
-    func notice(at time: RemoteTimestamp?) throws -> PushTarget {
-      let details = try SealedPushDetails(
-        PushDetails(macName: "Mac", workspace: "main", stateChangedAt: time),
-        from: macID, to: key.publicKey.compressedRepresentation)
-      return PushTarget(
-        PushSubject(macId: macID, kind: .done, tabId: 1, details: details), with: keys.keys)
-    }
-    let time = RemoteTimestamp(Date(timeIntervalSince1970: 5))
-    let failure = try notice(at: time)
-    let answer = mac(.done(message: "回答"), at: 6)
-    #expect(failure.event == .done(1, at: time.date))
-    #expect(failure.status(in: [answer]) == .superseded)
-    let missing = try notice(at: nil)
-    keys[macID] = PushKeys.Key()
-    for fallback in [missing, try notice(at: time)] {
-      #expect(fallback.event == .done(1))
-      #expect(fallback.status(in: [answer]) == .ongoing)
-      for state in [Mac.AgentState.working, .waiting, .idle] {
-        #expect(fallback.status(in: [mac(state, at: 5)]) == .ended)
-      }
-    }
   }
 
   @Test("確かめられない通知は続いているものとし、登録の無い Mac の通知は終わったものとする") func keepsUnknown() {
@@ -223,6 +137,22 @@ extension PushTargetTests {
     #expect(try checks.reconcile(["new": notice], in: [other, current]) == ["new"])
   }
 
+  @Test("接続中の Mac を再登録すると、一覧が同じ場合も別のタブだけが変わった場合も、一覧にない問い合わせの通知を消去する", arguments: [false, true])
+  @MainActor func rechecksAfterRegistration(otherTabChanged: Bool) async throws {
+    let link = FakeLink(.sample(), tabs: [.row("waiting"), .row("idle", id: 2)])
+    let replacement = FakeLink(
+      link.mac, tabs: [.row("waiting"), .row(otherTabChanged ? "working" : "idle", id: 2)])
+    let macs = try RemoteMacs.connected(to: link, registering: replacement)
+    macs.resume()
+    let notice = PushTarget(mac: link.mac.id, event: .request("a", tab: 1))
+    var checks = foreground(macs.all)
+    checks.willPresent("a", target: notice, in: macs.all)
+    #expect(try checks.reconcile(["a": notice], in: macs.all).isEmpty)
+    try await macs.register(registration(of: link.mac), deviceName: "iPhone")
+    #expect(macs.all[link.mac.id]?.link == .connected)
+    #expect(try checks.reconcile(["a": notice], in: macs.all) == ["a"])
+  }
+
   @Test(
     "回答確定の前後に届いた問い合わせの通知を消去し、同じ Mac の一覧に未反映の別の問い合わせは残す",
     arguments: [RemoteAnswerOutcome.accepted, .alreadyAnswered], [true, false])
@@ -241,6 +171,38 @@ extension PushTargetTests {
     checks.willPresent("late", target: answered, in: macs.all)
     let delivered = ["a": answered, "late": answered, "b": pending]
     #expect(try checks.reconcile(delivered, in: macs.all).sorted() == ["a", "late"])
+  }
+
+  @Test(
+    "回答結果の受信直後に切断した場合も、回答または終了が確定した問い合わせの通知だけを消去する",
+    arguments: [
+      (.accepted, nil), (.alreadyAnswered, nil),
+      (.notDelivered(.closed), .undelivered(.closed)),
+      (.notDelivered(.agentEnded), .undelivered(.agentEnded)),
+      (.notDelivered(.macOnly), .undelivered(.macOnly)), (.notDelivered(.notFound), .unconfirmed),
+    ] as [(RemoteAnswerOutcome, Failure?)])
+  @MainActor func resolvesRequestsAfterDisconnect(
+    outcome: RemoteAnswerOutcome, failure: Failure?
+  ) async throws {
+    let link = FakeLink(.sample(), tabs: [.row("waiting")])
+    link.outcome = outcome
+    let macs = try RemoteMacs.connected(to: link)
+    let request = RequestRef(mac: link.mac.id, id: "a")
+    let delivered = [
+      "a": PushTarget(mac: request.mac, event: .request(request.id, tab: 1)),
+      "b": PushTarget(mac: request.mac, event: .request("b", tab: 1)),
+    ]
+    var checks = foreground(macs.all)
+    for (id, target) in delivered { checks.willPresent(id, target: target, in: macs.all) }
+    #expect(try checks.reconcile(delivered, in: macs.all).isEmpty)
+    if let failure {
+      await #expect(throws: failure) { try await macs.answer(request, with: .choice("allow")) }
+    } else {
+      _ = try await macs.answer(request, with: .choice("allow"))
+    }
+    link.status = .connecting
+    let keepsBoth = failure == .undelivered(.macOnly) || failure == .unconfirmed
+    #expect(try checks.reconcile(delivered, in: macs.all) == (keepsBoth ? [] : ["a"]))
   }
 
   @Test("前の完了が既読になって状態が消えても、先着した完了通知はその完了を既読にするまで残す")
@@ -384,6 +346,7 @@ extension PushTargetTests {
     let link = FakeLink(.sample())
     let macs = try RemoteMacs.connected(to: link)
     macs.resume()
+    #expect(macs.isInUse)
     var checks = foreground(macs.all)
     _ = try checks.reconcile([:], in: macs.all)
     let notice = PushTarget(mac: link.mac.id, event: .waiting(1))
@@ -392,6 +355,7 @@ extension PushTargetTests {
     defer { link.isSilent = false }
     let removal = Task.immediate { await macs.unregister(link.mac.id) }
     #expect(macs.all.isEmpty)
+    #expect(!macs.isInUse)
     checks.setForeground(macs.foreground)
     #expect(try checks.reconcile(["waiting": notice], in: macs.all) == ["waiting"])
     link.isSilent = false

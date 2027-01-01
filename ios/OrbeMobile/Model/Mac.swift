@@ -65,8 +65,8 @@ struct Mac: Identifiable, Equatable, Sendable {
   var link: Link
   var contents: Contents?
   var clockOffset: TimeInterval = 0
-  var snapshotGeneration = 0
-  var answeredRequests: Set<Request.ID> = []
+  var snapshotID: UUID?
+  var endedRequests: Set<Request.ID> = []
 }
 
 extension Mac.Request {

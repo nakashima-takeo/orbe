@@ -225,6 +225,29 @@ import UserNotifications
     #expect(state.presentationOptions(for: pending) == [.banner, .list, .sound])
   }
 
+  @Test(
+    "回答が届かなかった場合は一覧の問い合わせを維持し、終了が確定した場合だけ前面通知を非表示にする",
+    arguments: [
+      (RemoteAnswerOutcome.UndeliveredReason.closed, true), (.agentEnded, true),
+      (.macOnly, false), (.notFound, false),
+    ])
+  func presentsUndeliveredRequest(reason: RemoteAnswerOutcome.UndeliveredReason, ended: Bool) async
+  {
+    link.outcome = .notDelivered(reason)
+    let request = RequestRef(mac: tab.mac, id: "r-1")
+    let target = PushTarget(mac: tab.mac, event: .request(request.id, tab: tab.id))
+    let banner: UNNotificationPresentationOptions = [.banner, .list, .sound]
+    let expected: UNNotificationPresentationOptions = ended ? [] : banner
+    #expect(state.presentationOptions(for: target) == banner)
+    await #expect(throws: Failure.self) { try await macs.answer(request, with: .choice("allow")) }
+    #expect(macs.all[tab.mac]?.contents?.requests.map(\.id) == [request.id])
+    #expect(state.presentationOptions(for: target) == expected)
+    finishOnMac()
+    #expect(state.presentationOptions(for: target) == expected)
+    link.status = .connecting
+    #expect(state.presentationOptions(for: target) == expected)
+  }
+
   @Test("登録解除の保存に失敗した場合は通知を表示し、保存後は Mac の応答を待たずに非表示にする")
   func suppressesNotificationsAfterSavingRemoval() async throws {
     macs.receive(pushToken: "a1b2")

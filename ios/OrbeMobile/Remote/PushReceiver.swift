@@ -156,16 +156,15 @@ struct PushReconciliation {
       let after = macs[id]
       guard
         before?.contents != after?.contents || before?.link != after?.link
-          || before?.snapshotGeneration != after?.snapshotGeneration
-          || before?.answeredRequests != after?.answeredRequests
+          || before?.snapshotID != after?.snapshotID
+          || before?.endedRequests != after?.endedRequests
       else { continue }
       pendingMacs?.insert(id)
       awaitingUpdate = awaitingUpdate.filter { _, target in
         guard target.mac == id else { return true }
         guard let after else { return false }
-        guard after.link == .connected else { return true }
-        let keptConnection =
-          before?.link == .connected && before?.snapshotGeneration == after.snapshotGeneration
+        guard after.link == .connected else { return !target.isOver(in: macs) }
+        let keptConnection = before?.link == .connected && before?.snapshotID == after.snapshotID
         return keptConnection && target.awaitsUpdate(in: macs)
       }
     }

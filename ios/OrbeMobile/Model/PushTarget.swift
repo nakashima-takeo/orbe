@@ -49,7 +49,7 @@ extension PushTarget {
     }
     switch event {
     case .request(let id, _):
-      return !mac.answeredRequests.contains(id) && !contents.requests.contains { $0.id == id }
+      return !mac.endedRequests.contains(id) && !contents.requests.contains { $0.id == id }
     case .waiting(let tab): return contents.tab(tab)?.activity?.state != .waiting
     case .done(let tab, let at?):
       guard let activity = contents.tab(tab)?.activity else { return true }
@@ -60,7 +60,7 @@ extension PushTarget {
 
   func status(in macs: [Mac]) -> Status {
     guard let mac = macs[mac] else { return .ended }
-    if case .request(let id, _) = event, mac.answeredRequests.contains(id) { return .superseded }
+    if case .request(let id, _) = event, mac.endedRequests.contains(id) { return .superseded }
     guard mac.link == .connected, let contents = mac.contents else { return .ongoing }
     switch event {
     case .request(let id, _): return contents.requests.contains { $0.id == id } ? .ongoing : .ended

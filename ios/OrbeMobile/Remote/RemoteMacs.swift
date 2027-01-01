@@ -9,7 +9,8 @@ import OrbeRemoteWire
 
   private(set) var links: [any RemoteLink] = []
   var readings = Readings()
-  private var answered: Set<RequestRef> = []
+  private var answered: [Mac.ID: Set<Mac.Request.ID>] = [:]
+  private var endedRequests: [Mac.ID: Set<Mac.Request.ID>] = [:]
   private var sending = 0
   private(set) var isActive = false
   private var foregroundGeneration = 0
@@ -42,7 +43,12 @@ import OrbeRemoteWire
     }
   }
 
-  var all: [Mac] { links.map { Mac($0, hiding: answered) } }
+  var all: [Mac] {
+    links.map { link in
+      let id = link.mac.id
+      return Mac(link, hiding: answered[id] ?? [], ended: endedRequests[id] ?? [])
+    }
+  }
 
   var now: Date { Date() }
 
@@ -76,9 +82,17 @@ import OrbeRemoteWire
     let outcome = try await send(request.id, to: request.mac) { link throws(RequestFailure) in
       try await link.answer(answer.remote(to: request.id))
     }
-    let receipt = try Receipt(outcome)
-    answered.insert(request)
-    return receipt
+    do throws(Failure) {
+      let receipt = try Receipt(outcome)
+      answered[request.mac, default: []].insert(request.id)
+      endedRequests[request.mac, default: []].insert(request.id)
+      return receipt
+    } catch {
+      if error == .undelivered(.closed) || error == .undelivered(.agentEnded) {
+        endedRequests[request.mac, default: []].insert(request.id)
+      }
+      throw error
+    }
   }
 
   func instruct(_ tab: TabRef, _ text: String, attempt: UUID) async throws(Failure) -> Start {
@@ -171,7 +185,8 @@ import OrbeRemoteWire
     do { try store.remove(mac) } catch { return .notSaved }
     links.removeAll { $0 === link }
     readings.remove(mac)
-    answered = answered.filter { $0.mac != mac }
+    answered[mac] = nil
+    endedRequests[mac] = nil
     sending += 1
     defer { sending -= 1 }
     let isConfirmed = await link.unregister()

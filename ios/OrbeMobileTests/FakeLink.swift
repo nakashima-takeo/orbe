@@ -9,11 +9,11 @@ import OrbeRemoteWire
   var mac: RegisteredMac
   var status = MacLink.Status.connected {
     didSet {
-      if status == .connected && oldValue != .connected { snapshotGeneration &+= 1 }
+      if status == .connected && oldValue != .connected { snapshotID = UUID() }
     }
   }
   var state: RemoteState?
-  var snapshotGeneration = 1
+  var snapshotID: UUID? = UUID()
   var clockOffset: TimeInterval = 0
   var pushDestination: PushDestination?
   var isActive = false
@@ -118,7 +118,7 @@ import OrbeRemoteWire
 
 extension RemoteMacs {
   static func connected(
-    to link: FakeLink,
+    to link: FakeLink, registering new: FakeLink? = nil,
     folder: URL = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString),
     pushKeys: PushKeys = FakePushKeys().keys
   ) throws -> RemoteMacs {
@@ -130,9 +130,16 @@ extension RemoteMacs {
       folder: folder,
       links: RemoteLinks(
         makeKey: { Data([7]) }, key: { _ in key }, open: { _, _ in link },
-        register: { _, _, _ async throws(RegistrationFailure) in link }),
+        register: { _, _, _ async throws(RegistrationFailure) in new ?? link }),
       pushKeys: pushKeys, retryInterval: .zero)
   }
+}
+
+func registration(of mac: RegisteredMac) throws -> Registration {
+  let info = RegistrationInfo(
+    macId: mac.id, macName: mac.name, host: mac.host, port: mac.port, macKey: mac.macKey,
+    secret: Data([2]), expiresAt: RemoteTimestamp(Date()))
+  return Registration(macID: mac.id, macName: mac.name, code: try info.text())
 }
 
 extension RegisteredMac {

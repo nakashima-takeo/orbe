@@ -3,13 +3,13 @@ import OrbeRemoteClient
 import OrbeRemoteWire
 
 extension Mac {
-  @MainActor init(_ link: any RemoteLink, hiding answered: Set<RequestRef>) {
+  @MainActor init(_ link: any RemoteLink, hiding answered: Set<Request.ID>, ended: Set<Request.ID>)
+  {
     let mac = link.mac
     self.init(
       id: mac.id, name: mac.name, link: Link(link), contents: link.state.map(Contents.init),
-      clockOffset: link.clockOffset, snapshotGeneration: link.snapshotGeneration,
-      answeredRequests: Set(answered.lazy.filter { $0.mac == mac.id }.map(\.id)))
-    contents?.requests.removeAll { answeredRequests.contains($0.id) }
+      clockOffset: link.clockOffset, snapshotID: link.snapshotID, endedRequests: ended)
+    contents?.requests.removeAll { answered.contains($0.id) }
   }
 }
 
