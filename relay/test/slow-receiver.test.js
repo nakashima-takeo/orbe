@@ -22,7 +22,7 @@ test("読まない相手へ送り続けると、送っている側だけを 1008
     let received = 0;
     let event = await pair[to].next();
     for (; Buffer.isBuffer(event); event = await pair[to].next()) {
-      assert.deepEqual(event, flood[received]);
+      assert.ok(event.equals(flood[received]));
       received += 1;
     }
     assert.deepEqual(event, { code: 1001, reason: "" });
@@ -42,10 +42,10 @@ test("64 KiB ずつ受け取られる通信は、合計が 1 MiB を超えても
   }
 });
 
-test("送り終えていない量が分からない環境では、読まない相手がいても閉じずに渡す", async (t) => {
+test("送り終えていない量が分からない環境では、上限が無いときと同じに、すべて渡す", async (t) => {
   const relay = await startRelay(t, { wrapper: "without-buffered-amount.js" });
   const { mac, device } = await relay.pair(newRegistration());
   for (const message of flood) device.send(message);
-  for (const message of flood) assert.deepEqual(await mac.next(), message);
+  for (const message of flood) assert.ok(message.equals(await mac.next()));
   await assertConnected(mac, device);
 });
