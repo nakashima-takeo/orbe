@@ -86,8 +86,10 @@ extension HarnessTerminationAndCloseGateTests {
       until: { hub.rootSession.isReplacingConnection }, timeout: Support.timeout, "巻き戻しの開始")
 
     XCTAssertFalse(env.tab.acceptsInstruction)
-    XCTAssertThrowsError(try send("!say 指示", to: env)) {
-      XCTAssertEqual(($0 as? ControlError)?.code, -32000)
+    for queue in [nil, true] {
+      XCTAssertThrowsError(try send("!say 指示", to: env, queue: queue)) {
+        XCTAssertEqual(($0 as? ControlError)?.code, -32000)
+      }
     }
     XCTAssertEqual(try env.wc.session.controlMarkRead(seen), MarkReadReply(outcome: .superseded))
 
@@ -143,9 +145,11 @@ extension HarnessTerminationAndCloseGateTests {
     return hub
   }
 
-  private func send(_ text: String, to env: RewritingWindow) throws -> SendInstructionReply {
+  private func send(
+    _ text: String, to env: RewritingWindow, queue: Bool? = nil
+  ) throws -> SendInstructionReply {
     let started = try env.wc.session.controlSendInstruction(
-      SendInstructionRequest(tabId: env.tab.id, text: text, requestId: UUID()))
+      SendInstructionRequest(tabId: env.tab.id, text: text, requestId: UUID(), queue: queue))
     return try Support.awaitMain { await started.finish { _ in } }
   }
 

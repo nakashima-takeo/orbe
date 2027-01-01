@@ -106,7 +106,9 @@ extension HarnessTabRestoreTests {
     XCTAssertFalse(opened.body.cancelQueued(cancelled))
     XCTAssertEqual(opened.saved, ["!say 送る"])
 
-    opened.body.sendQueuedNow(try opened.id(of: "!say 送る"))
+    let stream = try XCTUnwrap(opened.wc.harnessHost(of: opened.body)?.streamModel)
+    XCTAssertTrue(stream.sendsQueuedInputByReturn)
+    stream.sendNow(try opened.id(of: "!say 送る"))
     XCTAssertEqual(opened.saved, [])
     Support.waitForOutcomes(in: opened.hub, atLeast: 1)
     XCTAssertEqual(opened.delivered, [["!say 送る"]])
@@ -132,6 +134,20 @@ extension HarnessTabRestoreTests {
     XCTAssertEqual(opened.saved, [waiting])
     XCTAssertTrue(FileManager.default.createFile(atPath: gate, contents: nil))
     pumpMain(until: { opened.saved.isEmpty }, "次のターンで送る")
+  }
+
+  func testAnInterruptedQueueReturnsToTheComposerWithoutRemainingInTheSavedOne() throws {
+    let folder = try makeDir("interrupted")
+    let opened = try openSaved(seededConversation(in: folder), in: folder)
+    let stream = try XCTUnwrap(opened.wc.harnessHost(of: opened.body)?.streamModel)
+    Support.startSteerableTurn("!hang", in: opened.hub)
+    opened.hub.submitHuman("!say 次")
+    XCTAssertEqual(opened.saved, ["!say 次"])
+
+    stream.interruptConversation()
+
+    XCTAssertEqual(stream.composer.draft, "!say 次")
+    XCTAssertEqual(opened.saved, [])
   }
 
   func testAnInstructionToABusyConversationJoinsItsQueue() throws {
