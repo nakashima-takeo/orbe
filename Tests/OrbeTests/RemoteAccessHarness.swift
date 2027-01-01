@@ -53,17 +53,20 @@ final class RemoteMac {
   init(
     id: Result<UUID, POSIXError> = .success(UUID()), directory: URL = TestScratch.caseDir,
     peers: TailnetAddress.Range = RemoteMac.loopbackRange,
-    server: ControlServer = ControlServer(stateDir: nil)
+    server: ControlServer = ControlServer(stateDir: nil),
+    makeMacKey: @escaping () throws -> MacKey = RemoteMac.makeMacKey
   ) {
     self.server = server
     file = RemoteAccessFile(directory: directory)
     access = RemoteAccess(
       server: server, file: file, identity: MacIdentity(id: id, name: { "書斎の Mac" }),
       monitor: monitor, peers: peers, clock: clock.makeTimers().clock, date: { Self.date },
-      makeMacKey: { .file(P256.KeyAgreement.PrivateKey()) })
+      makeMacKey: makeMacKey)
     server.connect(target)
     access.start()
   }
+
+  nonisolated static func makeMacKey() -> MacKey { .file(P256.KeyAgreement.PrivateKey()) }
 
   func stop() {
     clients.forEach { $0.teardown() }

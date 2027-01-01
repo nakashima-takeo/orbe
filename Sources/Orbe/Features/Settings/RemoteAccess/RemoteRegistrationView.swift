@@ -8,7 +8,8 @@ enum RemoteRegistrationState {
   case confirming(PendingRegistration.Candidate, isConnected: Bool)
   case registered(PendingRegistration.Candidate)
   case ended(L10nKey)
-  case unavailable(String)
+  case failed(String)
+  case unavailable(String, offer: RegistrationOffer)
 
   static let pixelsPerModule: CGFloat = 6
 
@@ -23,12 +24,14 @@ enum RemoteRegistrationState {
       } else if let text = try? access.registrationInfo?.text(), let code = Self.code(text) {
         self = .ready(code: code, offer: offer)
       } else if access.status == .noTailnet {
-        self = .unavailable(l10n.string(.settingsRemoteAccessRegisterNoTailnet))
+        self = .unavailable(l10n.string(.settingsRemoteAccessRegisterNoTailnet), offer: offer)
       } else {
-        self = .unavailable(RemoteAccessRows.statusText(access.status, l10n: l10n))
+        self = .unavailable(RemoteAccessRows.statusText(access.status, l10n: l10n), offer: offer)
       }
     case .ended(.declined): self = .ended(.settingsRemoteAccessDeclined)
     case .ended(.interruptedTooOften): self = .ended(.settingsRemoteAccessInterrupted)
+    case .ended(.keyFailed(let reason)):
+      self = .failed(l10n.format(.settingsRemoteAccessKeyFailed, reason))
     case .ended(.expired), nil: self = .ended(.settingsRemoteAccessExpired)
     }
   }
@@ -74,7 +77,8 @@ struct RemoteRegistrationView: View {
       case .ended(let reason):
         note(.settingsRemoteAccessPowerNote)
         label(l10n.string(reason))
-      case .unavailable(let message):
+      case .failed: note(.settingsRemoteAccessPowerNote)
+      case .unavailable(let message, _):
         Text(message)
           .font(Font.theme.bodySmall)
           .foregroundStyle(Color.theme.textPrimary)

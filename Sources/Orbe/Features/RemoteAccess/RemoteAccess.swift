@@ -153,6 +153,7 @@ final class RemoteAccess {
         cannot make the key: \(Log.errorSummary(error), privacy: .public) \
         (\(String(describing: error), privacy: .private))
         """)
+      registration = .ended(.keyFailed(error.localizedDescription))
       return refresh()
     }
     contents?.isEnabled = true

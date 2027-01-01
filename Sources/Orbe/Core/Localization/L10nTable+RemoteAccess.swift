@@ -106,6 +106,16 @@ extension L10n {
         + "or a device registration, and when you quit. "
         + "If the changes still aren’t saved, they may be undone when you reopen Orbe."
     ),
+    .settingsRemoteAccessRegisterNotSaved: (
+      "設定を保存できなかったため、デバイスを登録できませんでした（%@）。もう一度登録してください。",
+      "Couldn’t save the settings, so the device wasn’t registered (%@). Register it again."
+    ),
+    .settingsRemoteAccessKeyFailed: (
+      "接続の暗号化に使う鍵を作成できませんでした（%@）。"
+        + "再試行しても作成できない場合は、Mac を再起動してから、もう一度登録してください。",
+      "Couldn’t create the key for encrypting connections (%@). "
+        + "If retrying doesn’t help, restart your Mac and register again."
+    ),
     .pushWaiting: ("エージェントが入力を待っています", "An agent is waiting for your input"),
     .pushJobWaiting: ("ジョブが確認を待っています", "A job is waiting for confirmation"),
     .pushDone: ("エージェントのターンが終わりました", "An agent’s turn has ended"),

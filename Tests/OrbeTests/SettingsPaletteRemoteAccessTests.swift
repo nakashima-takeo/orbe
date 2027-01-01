@@ -11,8 +11,10 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
   private(set) lazy var pushKeys = PushKeyStore(directory: TestScratch.caseDir)
   var chosenKeyFile: URL?
 
-  func makeMac() -> RemoteMac {
-    let mac = RemoteMac()
+  func makeMac(
+    makeMacKey: @escaping () throws -> MacKey = RemoteMac.makeMacKey
+  ) -> RemoteMac {
+    let mac = RemoteMac(makeMacKey: makeMacKey)
     addTeardownBlock { @MainActor in mac.stop() }
     return mac
   }
@@ -174,6 +176,52 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
     XCTAssertEqual(palette.render.caption, "\(device.name) を登録しました")
     XCTAssertEqual(selected(palette)?.label, device.name)
     XCTAssertEqual(selected(palette)?.detail, "登録 たった今・最後の接続 たった今")
+  }
+
+  func testARegistrationThatIsNotSavedTellsWhyAndCanBeTriedAgain() throws {
+    let mac = makeMac()
+    let palette = try openRegistration(mac)
+    let info = try XCTUnwrap(mac.access.registrationInfo)
+    let device = RemoteDevice()
+    _ = try mac.propose(device, with: info)
+    XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o500), 0)
+    try activate("登録", in: palette)
+    XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o700), 0)
+    let reason = try XCTUnwrap(mac.access.offer?.saveFailure)
+    let message = "設定を保存できなかったため、デバイスを登録できませんでした（\(reason)）。もう一度登録してください。"
+    XCTAssertEqual(labels(palette), [message, "登録の情報をコピー"])
+    XCTAssertEqual(palette.render.rows.first?.failure, true)
+    XCTAssertEqual(selected(palette)?.label, "登録の情報をコピー")
+    mac.monitor.change(to: nil)
+    XCTAssertEqual(labels(palette), [message], "QR コードを表示できない間も、理由を残す")
+    mac.monitor.change(to: RemoteMac.loopback)
+
+    _ = try mac.propose(device, with: info)
+    XCTAssertEqual(labels(palette), ["登録しない", "登録"])
+    try activate("登録", in: palette)
+    XCTAssertEqual(labels(palette), ["登録を解除", "閉じる"])
+  }
+
+  func testAKeyThatCannotBeMadeTellsWhyAndCanBeRetried() throws {
+    var failure: CocoaError? = CocoaError(.featureUnsupported)
+    let reason = try XCTUnwrap(failure).localizedDescription
+    let mac = makeMac(makeMacKey: {
+      if let failure { throw failure }
+      return RemoteMac.makeMacKey()
+    })
+    let palette = try openRegistration(mac)
+    XCTAssertEqual(
+      labels(palette),
+      [
+        "接続の暗号化に使う鍵を作成できませんでした（\(reason)）。"
+          + "再試行しても作成できない場合は、Mac を再起動してから、もう一度登録してください。",
+        "再試行",
+      ])
+    XCTAssertEqual(palette.render.rows.first?.failure, true)
+    XCTAssertEqual(selected(palette)?.label, "再試行")
+    failure = nil
+    palette.render.onActivate()
+    XCTAssertEqual(labels(palette), ["登録の情報をコピー"])
   }
 
   func testAWrongNumberIsTurnedDownBeforeOrAfterTheRegistration() throws {

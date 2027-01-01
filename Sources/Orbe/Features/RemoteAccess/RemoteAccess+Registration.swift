@@ -8,10 +8,11 @@ extension RemoteAccess {
     case ended(RegistrationEnd)
   }
 
-  enum RegistrationEnd {
+  enum RegistrationEnd: Equatable {
     case expired
     case declined
     case interruptedTooOften
+    case keyFailed(String)
   }
 
   private static let nameLengths = 1...64
@@ -101,7 +102,7 @@ extension RemoteAccess {
             registeredAt: RemoteTimestamp(date()), push: push))
       }
     } catch {
-      updateOffer { $0.dropPending() }
+      updateOffer { $0.failToSave(error.localizedDescription) }
       pending.visitor?.refuse(Self.notSaved(error))
       notify()
       return

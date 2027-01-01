@@ -9,6 +9,7 @@ struct RegistrationOffer {
   let startedAt: Date
   let deadline: TimerClock.Instant
   private(set) var pending: PendingRegistration?
+  private(set) var saveFailure: String?
   // 相手は乱数を受け取った時に番号を計算できるので、番号を出した回数ではなく、渡した回数を数える。
   private var nonceCount = 0
   // 番号を出した後は、ほかのデバイスと入れ替われない。
@@ -33,6 +34,7 @@ struct RegistrationOffer {
   mutating func begin(_ registration: PendingRegistration) {
     nonceCount += 1
     pending = registration
+    saveFailure = nil
   }
 
   mutating func confirm(_ code: ConfirmationCode) {
@@ -44,8 +46,11 @@ struct RegistrationOffer {
 
   mutating func lose(_ visitor: RemoteVisitor) {
     guard let pending, pending.visitor === visitor else { return }
-    if pending.candidate == nil { dropPending() } else { self.pending?.visitor = nil }
+    if pending.candidate == nil { self.pending = nil } else { self.pending?.visitor = nil }
   }
 
-  mutating func dropPending() { pending = nil }
+  mutating func failToSave(_ reason: String) {
+    pending = nil
+    saveFailure = reason
+  }
 }

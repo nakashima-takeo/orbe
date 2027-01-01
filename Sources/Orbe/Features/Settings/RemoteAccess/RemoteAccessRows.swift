@@ -93,10 +93,12 @@ enum RemoteAccessRows {
     _ state: RemoteRegistrationState, isCopied: Bool, l10n: LocalizationStore
   ) -> [Row] {
     switch state {
-    case .ready:
+    case .ready(_, let offer):
       let label = l10n.string(.settingsRemoteAccessCopy)
       let copied = "  " + l10n.string(.harnessMarkdownCopied)
-      return [(.copy, PaletteModel.RowItem(label: isCopied ? label + copied : label))]
+      return registerFailure(of: offer, l10n: l10n) + [
+        (.copy, PaletteModel.RowItem(label: isCopied ? label + copied : label))
+      ]
     case .confirming(let candidate, _):
       return [
         (
@@ -121,8 +123,18 @@ enum RemoteAccessRows {
       ]
     case .ended:
       return [(.renew, PaletteModel.RowItem(label: l10n.string(.settingsRemoteAccessRenew)))]
-    case .unavailable: return []
+    case .failed(let message):
+      return [
+        failure(message), (.renew, PaletteModel.RowItem(label: l10n.string(.updateRetry))),
+      ]
+    case .unavailable(_, let offer): return registerFailure(of: offer, l10n: l10n)
     }
+  }
+
+  private static func registerFailure(of offer: RegistrationOffer, l10n: LocalizationStore) -> [Row]
+  {
+    offer.saveFailure.map { [failure(l10n.format(.settingsRemoteAccessRegisterNotSaved, $0))] }
+      ?? []
   }
 
   private static func unregister(_ key: Data, note: L10nKey, l10n: LocalizationStore) -> Row {

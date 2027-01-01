@@ -1369,6 +1369,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsRemoteAccessRegisterNoTailnet
   case settingsRemoteAccessUnregisterNote
   case settingsRemoteAccessNotSaved
+  case settingsRemoteAccessRegisterNotSaved
+  case settingsRemoteAccessKeyFailed
   case pushWaiting
   case pushJobWaiting
   case pushDone
