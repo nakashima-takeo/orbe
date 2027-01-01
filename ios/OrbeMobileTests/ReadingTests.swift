@@ -12,23 +12,10 @@ import Testing
   let tab: TabRef
 
   init() throws {
-    let mac = RegisteredMac(
-      id: UUID(), name: "MacBook Pro", host: "fd7a:115c:a1e0::1", port: 47_100, macKey: Data([1]))
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    var store = RegistrationStore(folder: folder)
-    try store.save(key: Data([7]), for: mac.id)
-    try store.save(mac)
-    let link = FakeLink(mac)
-    let key = DeviceKey(publicKey: Data()) { $0 }
-    macs = RemoteMacs(
-      folder: folder,
-      links: RemoteLinks(
-        makeKey: { Data([7]) }, key: { _ in key }, open: { _, _ in link },
-        register: { _, _, _ async throws(RegistrationFailure) in link }),
-      retryInterval: .zero)
-    self.link = link
+    link = FakeLink(.sample())
+    macs = try .connected(to: link)
     state = AppState(macs: macs)
-    tab = TabRef(mac: mac.id, id: 1)
+    tab = TabRef(mac: link.mac.id, id: 1)
   }
 
   func reply(

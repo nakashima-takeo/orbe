@@ -9,9 +9,10 @@ enum Verb: String {
   case markRead = "mark_read"
   case listStartOptions = "list_start_options"
   case startConversation = "start_conversation"
+  case registerPush = "register_push"
 
   static let needed: Set<Verb> = [
     .watchState, .getRequest, .answerRequest, .readConversation, .getTabText, .sendInstruction,
-    .markRead, .listStartOptions, .startConversation,
+    .markRead, .listStartOptions, .startConversation, .registerPush,
   ]
 }

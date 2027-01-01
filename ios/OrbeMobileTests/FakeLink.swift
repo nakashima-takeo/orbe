@@ -10,6 +10,7 @@ import OrbeRemoteWire
   var status = MacLink.Status.connected
   var state: RemoteState?
   var clockOffset: TimeInterval = 0
+  var pushDestination: PushDestination?
   var isActive = false
   var isClosed = false
   var unregisters = true
@@ -106,6 +107,29 @@ import OrbeRemoteWire
   {
     try await respond()
     return started
+  }
+}
+
+extension RemoteMacs {
+  static func connected(to link: FakeLink) throws -> RemoteMacs {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    var store = RegistrationStore(folder: folder)
+    try store.save(key: Data([7]), for: link.mac.id)
+    try store.save(link.mac)
+    let key = DeviceKey(publicKey: Data()) { $0 }
+    return RemoteMacs(
+      folder: folder,
+      links: RemoteLinks(
+        makeKey: { Data([7]) }, key: { _ in key }, open: { _, _ in link },
+        register: { _, _, _ async throws(RegistrationFailure) in link }),
+      pushKeys: FakePushKeys().keys, retryInterval: .zero)
+  }
+}
+
+extension RegisteredMac {
+  static func sample(_ name: String = "MacBook Pro") -> RegisteredMac {
+    RegisteredMac(
+      id: UUID(), name: name, host: "fd7a:115c:a1e0::1", port: 47_100, macKey: Data([1]))
   }
 }
 
