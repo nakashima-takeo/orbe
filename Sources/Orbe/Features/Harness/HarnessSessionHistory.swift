@@ -10,6 +10,7 @@ struct HarnessSessionHistory: Equatable, Sendable {
   let agentIdentity: HarnessAgentIdentity?
   let canSpawnChild: Bool
   let isResumable: Bool
+  var isReportAwaited = false
   var entries: [HarnessEntry]
   var inbox: [HarnessDelivery] = []
 }
@@ -21,6 +22,7 @@ extension HarnessSession {
       desiredEffort: desiredEffort, agentIdentity: agentIdentity,
       canSpawnChild: canSpawnChildByDepth,
       isResumable: !isInitialConnectFailure && agentSessionId?.isEmpty == false,
+      isReportAwaited: parent?.waitsFor(.child(id)) == true && !waitsFor(.parent),
       entries: transcript.committed, inbox: inbox.map(\.delivery))
   }
 }

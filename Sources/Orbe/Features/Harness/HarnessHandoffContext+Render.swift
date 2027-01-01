@@ -23,6 +23,7 @@ extension HarnessHandoffContext {
   struct HandoffParts {
     let files: [HarnessHandoffChangedFile]
     let totalFiles: Int
+    let runningChildren: [HarnessHandoffResumableChild]
     let children: [ChildBlock]
     let totalChildren: Int
     let turns: [Turn]
@@ -33,13 +34,16 @@ extension HarnessHandoffContext {
     header facts: HeaderFacts,
     boundaryGenerator: () -> String
   ) -> (block: String?, turnCount: Int) {
-    guard !parts.files.isEmpty || !parts.children.isEmpty || !parts.turns.isEmpty else {
-      return (nil, 0)
-    }
+    guard
+      !parts.files.isEmpty || !parts.runningChildren.isEmpty || !parts.children.isEmpty
+        || !parts.turns.isEmpty
+    else { return (nil, 0) }
     let model = HarnessTextSanitizer.sanitizeOptionalTitle(facts.fromModel) ?? "未取得"
     var boundary = boundaryGenerator()
     while true {
-      let header = trustedHeader(facts, model: model, boundary: boundary)
+      let header =
+        trustedHeader(facts, model: model, boundary: boundary)
+        + (parts.runningChildren.isEmpty ? "" : "\n" + runningChildrenGuidance)
       let open = "<<<ORBE_HANDOFF_CONTEXT boundary=\"\(boundary)\">>>"
       let close = "<<<END_ORBE_HANDOFF_CONTEXT boundary=\"\(boundary)\">>>"
       let framing = "\(header)\n\n\(open)\n\n\(close)".utf8.count
@@ -52,6 +56,9 @@ extension HarnessHandoffContext {
       return ("\(header)\n\n\(open)\n\(body.text)\n\(close)", body.turnCount)
     }
   }
+
+  private static let runningChildrenGuidance =
+    "稼働中の子セッションからは、作業が終わると報告が届きます。続行の指示は不要です。"
 
   private static func trustedHeader(
     _ facts: HeaderFacts,
@@ -84,6 +91,9 @@ extension HarnessHandoffContext {
     let files = renderFiles(
       parts.files, total: parts.totalFiles, budget: min(maxSectionBytes, remaining()))
     if !files.isEmpty { sections.append(files) }
+    let running = renderRunningChildren(
+      parts.runningChildren, budget: min(maxSectionBytes, remaining()))
+    if !running.isEmpty { sections.append(running) }
     let children = renderChildren(
       parts.children, total: parts.totalChildren, budget: min(maxSectionBytes, remaining()))
     if !children.isEmpty { sections.append(children) }
@@ -126,16 +136,27 @@ extension HarnessHandoffContext {
     return renderList(heading: "## 変更ファイル", lines: lines, total: total, budget: budget)
   }
 
+  private static func renderRunningChildren(
+    _ children: [HarnessHandoffResumableChild], budget: Int
+  ) -> String {
+    renderList(
+      heading: "## 稼働中の子セッション", lines: children.map(childLine), total: children.count,
+      budget: budget)
+  }
+
+  private static func childLine(_ child: HarnessHandoffResumableChild) -> String {
+    let model = HarnessTextSanitizer.sanitizeOptionalTitle(child.model) ?? "既定モデル"
+    let agentPart = child.agent.map { "エージェント: \($0)、" } ?? ""
+    return "- \(child.id)（\(agentPart)CLI: \(child.kind.rawValue)、モデル: \(model)）"
+  }
+
   private static func renderChildren(
     _ children: [ChildBlock],
     total: Int,
     budget: Int
   ) -> String {
     let lines = children.map { child in
-      let entry = child.entry
-      let model = HarnessTextSanitizer.sanitizeOptionalTitle(entry.model) ?? "既定モデル"
-      let agentPart = entry.agent.map { "エージェント: \($0)、" } ?? ""
-      var line = "- \(entry.id)（\(agentPart)CLI: \(entry.kind.rawValue)、モデル: \(model)）"
+      var line = childLine(child.entry)
       let excerpt = bounded(child.excerpt, maxBytes: childExcerptBytes, maxLines: childExcerptLines)
       if !excerpt.isEmpty {
         line +=
