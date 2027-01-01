@@ -77,7 +77,8 @@ final class HarnessEffortScene {
   var efforts: HarnessDefaultEffortSource {
     HarnessDefaultEffortSource(
       configStore: configStore, probeStore: probeStore,
-      folder: { "/Users/demo/github/orbe" })
+      folder: { "/Users/demo/github/orbe" },
+      probeSource: { [probeStore] in probeStore.probeSourceProvider($0, nil, nil) })
   }
 
   func report(

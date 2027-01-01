@@ -168,7 +168,9 @@ final class HarnessModelProbeStore {
     folder: String,
     customAdapterCommand: String?? = nil
   ) async -> String? {
-    let candidates = effortCatalog.candidates(for: kind, model: model)
+    let command = customAdapterCommand ?? customAdapterCommandProvider(kind)
+    guard let source = probeSourceProvider(kind, command, nil) else { return nil }
+    let candidates = effortCatalog.candidates(for: source, model: model)
     guard candidates?.options.isEmpty != true else { return nil }
     let query = HarnessCLIEffortQuery(
       kind: kind, model: model, cwd: folder, options: candidates?.options ?? [],
@@ -180,7 +182,6 @@ final class HarnessModelProbeStore {
     beginProbe(kind)
     nextSerial &+= 1
     let serial = nextSerial
-    let command = customAdapterCommand ?? customAdapterCommandProvider(kind)
     let task = Task { @MainActor [weak self, provider] () -> String? in
       let value = await provider.fetchCLIEffort(
         query, customAdapterCommand: command,

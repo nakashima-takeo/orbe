@@ -18,24 +18,30 @@ final class HarnessEffortLoader {
     kind: HarnessAgentKind,
     model: String,
     source: HarnessDefaultEffortSource,
-    needsCandidates: Bool,
     needsCLISetting: Bool = true,
     localization: LocalizationStore,
     onFetched: @escaping @MainActor () -> Void = {}
   ) {
+    guard let target = source.probeSource(kind) else {
+      fetch = .failed(localization.string(.harnessEffortUnavailable))
+      return
+    }
+    let needsCandidates =
+      source.probeStore.effortCatalog.candidates(for: target, model: model)?.isFetched != true
     fetch = needsCandidates ? .running : .finished
     task = Task { [weak self] in
-      let command = source.customAdapterCommand(kind)
+      let command = target.customAdapterCommand
       if needsCandidates {
         let result = await source.probeStore.fetchModelsAfterInstall(
-          for: kind, customAdapterCommand: command, condition: .effortsMissing(model: model))
+          for: kind, customAdapterCommand: .some(command), workspaceId: target.workspaceId,
+          condition: .effortsMissing(model: model))
         guard !Task.isCancelled else { return }
         self?.finishFetch(result, fallback: localization.string(.harnessEffortUnavailable))
         onFetched()
       }
       guard needsCLISetting, !Task.isCancelled else { return }
       let value = await source.probeStore.fetchCLIEffort(
-        for: kind, model: model, folder: source.folder(), customAdapterCommand: command)
+        for: kind, model: model, folder: source.folder(), customAdapterCommand: .some(command))
       guard !Task.isCancelled else { return }
       self?.cliSetting = value
     }

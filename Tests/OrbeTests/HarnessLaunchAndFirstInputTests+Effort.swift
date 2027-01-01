@@ -51,6 +51,88 @@ extension HarnessLaunchAndFirstInputTests {
       ["effort=low", "session/prompt"])
   }
 
+  func testDraftEffortFetchesChoicesFromItsOwnAgyCommand() throws {
+    try checkAgyEffortChoices(editDefault: false)
+  }
+
+  func testDefaultEffortFetchesChoicesFromItsOwnAgyCommand() throws {
+    try checkAgyEffortChoices(editDefault: true)
+  }
+
+  private func checkAgyEffortChoices(editDefault: Bool) throws {
+    let models = StubHarnessModelProbeProvider()
+    HarnessModelProbeProviderFactory.makeOverride = { models }
+    HarnessUsageProviderFactory.makeOverride = { StubHarnessUsageProvider() }
+    let commands = HarnessAgyConversationCommands()
+    let model = "gemini-y"
+    let choice = HarnessModelChoice(
+      configId: "model", currentValue: "", options: [.init(value: model, name: model)])
+    let first = HarnessEffortCandidates(
+      options: [.init(value: "low", detail: nil)], recommended: nil)
+    let second = HarnessEffortCandidates(
+      options: [.init(value: "high", detail: nil)], recommended: nil)
+    let wc = try restoreAgyDraft(commands, model: model, previous: first)
+    defer { wc.session.finalizeHarnessForTermination() }
+    let runtime = wc.harnessRuntime
+    XCTAssertEqual(
+      runtime.effortCatalog.candidates(for: .agy, model: model)?.fetchedOptions?.map(\.value),
+      ["low"])
+    try runtime.configStore.setDefaultEffort("low", kind: .agy, model: model)
+    let (body, stream) = try launchDraft(in: wc)
+    body.updateFreshDraft { $0.select(kind: .agy, model: model) }
+    let other = runtime.probeSource(
+      for: .agy, workspaceId: nil, customAdapterCommand: commands.first)
+    let trials: [HarnessEffortCandidates?] = [nil, first, .init(options: [], recommended: nil)]
+    for (index, known) in trials.enumerated() {
+      if let known {
+        runtime.effortCatalog.recordFetched(
+          [model: known], for: .agy, startedAt: .now, source: other)
+      }
+      models.outcomes.set([
+        .agy: .fetched(choice: choice, origin: .cliModels, efforts: [model: second])
+      ])
+      XCTAssertEqual(stream.displayedEffort, .value("low"))
+      let content: () -> HarnessEffortListContent
+      if editDefault {
+        let editor = HarnessDefaultEffortEditor(
+          kind: .agy, model: model, source: try XCTUnwrap(stream.efforts),
+          localization: LocalizationStore(language: .ja))
+        content = { editor.content }
+      } else {
+        wc.showHarnessEffortPalette(for: try XCTUnwrap(wc.current.tabs.last))
+        let palette = try XCTUnwrap(wc.model.harnessEffortPalette)
+        content = { palette.content }
+      }
+      guard content().rows.compactMap(\.value).isEmpty else {
+        return XCTFail("取得前の選択肢 \(content().rows.compactMap(\.value))")
+      }
+      pumpMain(until: { content().rows.compactMap(\.value) == ["high"] }, "対象の effort の取得")
+      XCTAssertEqual(
+        models.calls.get().map(\.command), Array(repeating: commands.second, count: index + 1))
+      wc.dismissPalette()
+    }
+  }
+
+  private func restoreAgyDraft(
+    _ commands: HarnessAgyConversationCommands, model: String, previous: HarnessEffortCandidates
+  ) throws -> WindowController {
+    do {
+      let earlier = HarnessRuntime.open(for: .absentOrEmpty)
+      earlier.effortCatalog.recordFetched(
+        [model: previous], for: .agy, startedAt: .now,
+        source: earlier.probeSource(
+          for: .agy, workspaceId: nil, customAdapterCommand: commands.first)
+      )
+      earlier.finalizeForTermination()
+    }
+    var settings = SettingsLayer()
+    settings[SettingKeys.harnessAdapterCommandAgy] = commands.second
+    return try restoreWorkspaces([
+      WorkspaceState(
+        name: "b", rootPath: repo.root, activeTab: 0, tabs: [], settingsOverride: settings)
+    ])
+  }
+
   private func selectDraftEffort(_ effort: String, in wc: WindowController) throws {
     wc.showHarnessEffortPalette(for: try XCTUnwrap(wc.current.tabs.last))
     let palette = try XCTUnwrap(wc.model.harnessEffortPalette)

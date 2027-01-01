@@ -10,7 +10,7 @@ final class HarnessEffortCatalog {
 
   private(set) var candidates: [HarnessAgentKind: [String: HarnessEffortCandidates]]
   private var openingEfforts: [HarnessAgentKind: String] = [:]
-  @ObservationIgnored private var lastFetches: [HarnessAgentKind: Fetch] = [:]
+  private var lastFetches: [HarnessAgentKind: Fetch] = [:]
   @ObservationIgnored private let store: HarnessConversationStore?
 
   init(store: HarnessConversationStore? = nil) {
@@ -20,6 +20,15 @@ final class HarnessEffortCatalog {
 
   func candidates(for kind: HarnessAgentKind, model: String) -> HarnessEffortCandidates? {
     candidates[kind]?[model]
+  }
+
+  func candidates(for source: HarnessProbeSource, model: String) -> HarnessEffortCandidates? {
+    guard let known = candidates[source.kind]?[model] else { return nil }
+    if !known.isFetched, source.kind != .agy { return known }
+    guard known.isFetched, lastFetches[source.kind] != nil,
+      hasSameTargetAsLastFetch(source, of: source.kind)
+    else { return nil }
+    return known
   }
 
   func fetchedCandidates(for source: HarnessProbeSource) -> [String: HarnessEffortCandidates] {

@@ -39,7 +39,7 @@ extension HarnessEffortListContent {
       value: nil, label: localization.string(.harnessEffortUnset), detail: nil,
       note: cliSetting.map { localization.format(.harnessEffortCLISetting, $0) },
       isCurrent: saved == nil)
-    let rows = (candidates?.options ?? []).including(saved).map { option in
+    let rows = (candidates?.options ?? []).map { option in
       HarnessEffortListRow(
         option: option,
         note: option.value == candidates?.recommended

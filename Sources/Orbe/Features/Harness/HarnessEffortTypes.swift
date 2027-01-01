@@ -14,10 +14,6 @@ extension [HarnessEffortOption] {
     }
   }
 
-  func including(_ value: String?) -> Self {
-    guard let value, option(value) == nil else { return self }
-    return self + [HarnessEffortOption(value: value, detail: nil)]
-  }
 }
 
 struct HarnessEffortCandidates: Equatable, Sendable {

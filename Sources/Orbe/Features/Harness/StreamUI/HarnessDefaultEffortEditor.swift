@@ -11,20 +11,16 @@ struct HarnessDefaultEffortSource {
   let configStore: HarnessConfigStore
   let probeStore: HarnessModelProbeStore
   let folder: @MainActor () -> String
-  var customAdapterCommand: @MainActor (HarnessAgentKind) -> String?? = { _ in nil }
+  let probeSource: @MainActor (HarnessAgentKind) -> HarnessProbeSource?
 
-  var catalog: HarnessEffortCatalog { probeStore.effortCatalog }
+  func candidates(for kind: HarnessAgentKind, model: String) -> HarnessEffortCandidates? {
+    guard let source = probeSource(kind) else { return nil }
+    return probeStore.effortCatalog.candidates(for: source, model: model)
+  }
 
   func current(kind: HarnessAgentKind, model: String) -> HarnessDefaultEffort? {
-    guard catalog.candidates(for: kind, model: model)?.options.isEmpty != true else { return nil }
+    guard candidates(for: kind, model: model)?.options.isEmpty != true else { return nil }
     return configStore.defaultEffort(kind: kind, model: model).map { .saved($0) } ?? .unset
-  }
-}
-
-extension HarnessDefaultEffortSource {
-  init(runtime: HarnessRuntime, folder: @escaping @MainActor () -> String) {
-    self.init(
-      configStore: runtime.configStore, probeStore: runtime.modelProbeStore, folder: folder)
   }
 }
 
@@ -51,7 +47,6 @@ final class HarnessDefaultEffortEditor {
     self.localization = localization
     loader = HarnessEffortLoader(
       kind: kind, model: model, source: source,
-      needsCandidates: source.catalog.candidates(for: kind, model: model)?.isFetched != true,
       localization: localization)
   }
 
@@ -59,7 +54,7 @@ final class HarnessDefaultEffortEditor {
 
   var content: HarnessEffortListContent {
     .defaultEffort(
-      candidates: source.catalog.candidates(for: kind, model: model), saved: savedValue,
+      candidates: source.candidates(for: kind, model: model), saved: savedValue,
       cliSetting: loader.cliSetting, fetch: loader.fetch, localization: localization)
   }
 

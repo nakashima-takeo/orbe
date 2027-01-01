@@ -134,7 +134,10 @@ extension HarnessEffortPaletteTarget {
           model: model,
           current: root.pendingEffort ?? effort.value,
           options: effort.selectableOptions(for: root.kind),
-          recommended: efforts.catalog.candidates(for: root.kind, model: model)?.recommended,
+          recommended: root.connection.flatMap {
+            efforts.probeStore.effortCatalog.candidates(for: $0.probeSource, model: model)?
+              .recommended
+          },
           blocker: hub.effortChangeBlocker
         )
       },

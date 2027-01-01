@@ -107,13 +107,13 @@ extension HarnessEffortPaletteTarget {
         guard let draft = composableDraft(stream), let kind = draft.kind, let model = draft.model,
           let effort = draft.effort(from: efforts)
         else { return nil }
-        let candidates = efforts.catalog.candidates(for: kind, model: model)
+        let candidates = efforts.candidates(for: kind, model: model)
         let current: String? = if case .value(let value) = effort { value } else { nil }
         return HarnessEffortTargetState(
           kind: kind,
           model: model,
           current: current,
-          options: candidates?.options.including(current),
+          options: candidates?.options,
           recommended: candidates?.recommended,
           blocker: nil
         )

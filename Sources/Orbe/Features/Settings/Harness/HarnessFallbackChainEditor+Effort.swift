@@ -32,8 +32,10 @@ extension HarnessFallbackChainEditor {
       HarnessDefaultEffortSource(
         configStore: context.configStore, probeStore: probeStore,
         folder: { [folder = context.folder] in folder },
-        customAdapterCommand: { [host] kind in
-          .some(host.effectiveWorkspaceSettings[SettingKeys.harnessAdapterCommand(for: kind)])
+        probeSource: { [host, id = context.workspaceId] kind in
+          let command = host.effectiveWorkspaceSettings[
+            SettingKeys.harnessAdapterCommand(for: kind)]
+          return probeStore.probeSourceProvider(kind, command, id)
         })
     }
   }
