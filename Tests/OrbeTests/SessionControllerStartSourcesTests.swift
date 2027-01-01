@@ -81,7 +81,10 @@ final class SessionControllerStartSourcesTests: OrbeTestCase {
     ShellPATH.shared = ShellPATH(probe: { path })
   }
 
-  var hasAskedGh: Bool { FileManager.default.fileExists(atPath: scratch("gh.log")) }
+  private var ghProbeCount: Int {
+    let log = (try? String(contentsOfFile: scratch("gh.log"), encoding: .utf8)) ?? ""
+    return log.split(separator: "\n").filter { $0.hasPrefix("auth") }.count
+  }
 
   @discardableResult
   func script(_ name: String, _ body: String) throws -> String {
@@ -248,6 +251,7 @@ final class SessionControllerStartSourcesTests: OrbeTestCase {
   func testTheLocalListNeitherFetchesNorAsksGitHub() throws {
     repo.git(["branch", "topic"])
     gitHub.issues = [.issue(12)]
+    gitHub.pullRequests = [.pullRequest(34, head: "topic")]
     let first = try sources(refresh: false)
     XCTAssertEqual(
       first,
@@ -257,11 +261,13 @@ final class SessionControllerStartSourcesTests: OrbeTestCase {
           .init(id: "branch:main", title: "main", hasWorktree: true),
           .init(id: "branch:topic", title: "topic", hasWorktree: false),
         ])))
-    XCTAssertFalse(hasAskedGh)
     XCTAssertEqual(gitHub.asked, 0)
 
     let refreshed = try sources()
     XCTAssertEqual(remote.fetchCount, 1, "手元だけの一覧は、返した後も fetch しない")
+    XCTAssertEqual(
+      ghProbeCount, 1,
+      "手元だけの一覧は、返した後も gh を呼ばない（読み込み直しは、PR #34 を照合するため、自分の gh の結果を待ってから返る）")
     XCTAssertEqual(gitHub.asked, 1)
     let second = try sources(refresh: false)
     XCTAssertEqual(second.issues, refreshed.issues)
