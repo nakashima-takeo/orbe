@@ -10,7 +10,7 @@ extension JobConversationTabTests {
     _ = try runner.setJob(
       JobStoreTests.define(
         "child",
-        steps: ["selected", "draft", "stash", "answered"].map {
+        steps: ["selected", "draft", "stash", "queued", "answered"].map {
           JobRunnerTests.agent($0, "!permission x")
         }),
       in: wc.current.id, basedOn: nil)
@@ -18,7 +18,7 @@ extension JobConversationTabTests {
       JobRunnerTests.subjob("s", "child"),
       JobRunnerTests.shell("wait", gate.wait, ["dependsOn": ["s"]]),
     ])
-    pumpMain(until: { runner.conversationWaits.count == 4 }, timeout: 20, "確認待ちが 4 つにならない")
+    pumpMain(until: { runner.conversationWaits.count == 5 }, timeout: 20, "確認待ちが 5 つにならない")
     let conversations = Dictionary(
       uniqueKeysWithValues: try runner.conversationsToOpen(of: id).map { ($0.step.step, $0.id) })
     let tabs = try conversations.mapValues {
@@ -30,6 +30,10 @@ extension JobConversationTabTests {
     composer.updateDraftFromUser("書きかけ")
     let stash = try XCTUnwrap(tabs["stash"])
     stash.harnessBody?.stash.add("次の依頼")
+    let queued = try XCTUnwrap(tabs["queued"])
+    let instruction = QueuedInstruction(id: UUID(), text: "予約した指示")
+    try wc.session.queuedInstructions.append(
+      instruction, to: XCTUnwrap(queued.queuedConversation))
     wc.session.select(selected)
     let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
     window.isKey = false
@@ -40,9 +44,10 @@ extension JobConversationTabTests {
       until: { runner.runs[id]?.steps["wait"]?.status == .running }, timeout: 20, "呼ばれた実行が終わらない")
 
     let kept = conversations.filter { wc.store.containsHarnessConversation($0.value) }.keys
-    XCTAssertEqual(Set(kept), ["selected", "draft", "stash"])
+    XCTAssertEqual(Set(kept), ["selected", "draft", "stash", "queued"])
+    XCTAssertEqual(wc.session.queuedInstructions(of: queued), [instruction])
     XCTAssertTrue(wc.activeTab === selected)
-    for tab in [selected, draft, stash] {
+    for tab in [selected, draft, stash, queued] {
       XCTAssertEqual(try tabHub(of: XCTUnwrap(tab.harnessBody)).owner, .tab)
     }
     wc.closeTab(stash)
