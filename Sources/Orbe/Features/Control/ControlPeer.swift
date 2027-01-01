@@ -1,37 +1,37 @@
 import Foundation
 import OrbeRemoteWire
 
+struct RemoteCaller {
+  let deviceKey: Data
+  // 受け取った要求を、この時刻より後に実行しない。
+  let validUntil: ContinuousClock.Instant
+}
+
 enum ControlPeer {
   case controlSocket
-  case unauthenticated(SessionChallenge?)
-  case device(key: Data)
+  case device(RemoteCaller)
 
   func verb(named method: String) -> ControlVerb? {
     switch self {
     case .controlSocket: ControlServer.verbs[method]
-    case .unauthenticated: ControlServer.handshakeVerbs[method]
-    case .device(let key):
-      ControlServer.deviceOnlyVerbs[method]?.bound(to: key)
+    case .device(let caller):
+      ControlServer.deviceOnlyVerbs[method]?.bound(to: caller)
         ?? ControlServer.verbsOpenToDevices[method]
     }
   }
 
-  var receiveLimit: Int? {
+  func sending(until validUntil: ContinuousClock.Instant) -> ControlPeer {
     switch self {
-    case .controlSocket, .device: nil
-    case .unauthenticated: 8 << 10
+    case .controlSocket: self
+    case .device(let caller):
+      .device(RemoteCaller(deviceKey: caller.deviceKey, validUntil: validUntil))
     }
   }
 
-  func isDevice(_ deviceKey: Data) -> Bool {
-    if case .device(deviceKey) = self { true } else { false }
-  }
-
-  func refusal(of method: String) -> ControlError {
+  var deviceKey: Data? {
     switch self {
-    case .controlSocket, .device:
-      ControlError(code: -32601, message: "method not found: \(method)")
-    case .unauthenticated: ControlError(.notAuthenticated)
+    case .controlSocket: nil
+    case .device(let caller): caller.deviceKey
     }
   }
 }
@@ -40,10 +40,9 @@ extension ControlError {
   init(_ code: RemoteErrorCode) {
     let message =
       switch code {
-      case .notAuthenticated: "not authenticated"
-      case .notRegistered: "device not registered"
       case .registrationExpired: "registration info expired"
-      case .registrationUsed: "registration info already used"
+      case .registrationUsed: "registration info used by another device"
+      case .registrationDeclined: "registration declined"
       }
     self.init(code: code.rawValue, message: message)
   }

@@ -2,17 +2,17 @@ import Foundation
 import OrbeRemoteWire
 
 extension ControlServer {
-  func sendInstruction(deviceKey: Data, id: Any?, params: ControlParams, conn: Connection) {
+  func sendInstruction(caller: RemoteCaller, id: Any?, params: ControlParams, conn: Connection) {
     conn.answer(id: id) {
       do throws(ControlError) {
         let request = try params.decoded(SendInstructionRequest.self)
         try params.checkPrompt("text", request.text)
-        let access = try self.requireRemoteAccess(for: .device(key: deviceKey))
+        let access = try self.requireRemoteAccess(for: .device(caller))
         let reply = await access.requestLog.run(
-          RemoteRequestKey(deviceKey: deviceKey, requestId: request.requestId),
+          RemoteRequestKey(deviceKey: caller.deviceKey, requestId: request.requestId),
           verb: "send_instruction", ifInterrupted: SendInstructionReply(outcome: .unknown)
         ) { () throws(ControlError) in
-          try self.requireTarget(for: .device(key: deviceKey)).controlSendInstruction(request)
+          try self.requireTarget(for: .device(caller)).controlSendInstruction(request)
         }
         return reply.flatMap(Self.object)
       } catch {
@@ -21,12 +21,12 @@ extension ControlServer {
     }
   }
 
-  func markRead(deviceKey: Data, id: Any?, params: ControlParams, conn: Connection) {
+  func markRead(caller: RemoteCaller, id: Any?, params: ControlParams, conn: Connection) {
     conn.answer(id: id) {
       do throws(ControlError) {
         let request = try params.decoded(MarkReadRequest.self)
         return try Self.object(
-          self.requireTarget(for: .device(key: deviceKey)).controlMarkRead(request))
+          self.requireTarget(for: .device(caller)).controlMarkRead(request))
       } catch {
         return .failure(error)
       }

@@ -6,10 +6,13 @@ protocol ControlChannel: AnyObject {
   func open(for owner: any ControlChannelOwner)
   func send(_ bytes: Data)
   func close()
+  func closeAfterDelivery()
 }
 
 protocol ControlChannelOwner: AnyObject {
-  func channelDidReceive(_ bytes: Data)
+  var queue: DispatchQueue { get }
+
+  func channelDidReceive(_ bytes: Data, validUntil: ContinuousClock.Instant?)
   func channelDidDeliver()
   func channelDidClose()
 }

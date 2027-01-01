@@ -12,6 +12,7 @@ final class SocketChannel: ControlChannel {
   private var writeSourceActive = false
   private var outBuffer = Data()
   private var outStart = 0
+  private var closesWhenDelivered = false
   private var closed = false
 
   init?(fd: Int32, queue: DispatchQueue) {
@@ -60,6 +61,11 @@ final class SocketChannel: ControlChannel {
     outStart = 0
   }
 
+  func closeAfterDelivery() {
+    closesWhenDelivered = true
+    if isDelivered { fail() }
+  }
+
   private func fail() {
     close()
     owner?.channelDidClose()
@@ -70,7 +76,7 @@ final class SocketChannel: ControlChannel {
     while true {
       let n = read(fd, &tmp, tmp.count)
       if n > 0 {
-        owner?.channelDidReceive(Data(tmp[0..<n]))
+        owner?.channelDidReceive(Data(tmp[0..<n]), validUntil: nil)
         if closed { return }
         continue
       }
@@ -110,6 +116,7 @@ final class SocketChannel: ControlChannel {
     outBuffer.removeAll(keepingCapacity: false)
     outStart = 0
     suspendWriteSource()
+    if closesWhenDelivered { return fail() }
     owner?.channelDidDeliver()
   }
 

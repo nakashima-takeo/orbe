@@ -167,22 +167,24 @@ final class ControlServer {
 
   private func acceptOne() {
     guard let descriptor = try? UnixSocket.accept(from: listenFD) else { return }
-    attach(fd: descriptor, peer: .controlSocket)
+    attach(fd: descriptor)
   }
 
   func adopt(fd: Int32) {
     dispatchPrecondition(condition: .notOnQueue(queue))
-    _ = queue.sync { attach(fd: fd, peer: .controlSocket) }
+    queue.sync { attach(fd: fd) }
   }
 
-  @discardableResult
-  func attach(fd: Int32, peer: ControlPeer) -> Connection? {
+  private func attach(fd: Int32) {
+    guard let channel = SocketChannel(fd: fd, queue: queue) else { return }
+    attach(channel, peer: .controlSocket)
+  }
+
+  func attach(_ channel: any ControlChannel, peer: ControlPeer) {
     dispatchPrecondition(condition: .onQueue(queue))
-    guard let channel = SocketChannel(fd: fd, queue: queue) else { return nil }
     let conn = Connection(channel: channel, peer: peer, server: self, queue: queue)
     connections.append(conn)
     conn.resume()
-    return conn
   }
 
   func remove(_ conn: Connection) {
@@ -208,7 +210,9 @@ final class ControlServer {
     }
     let peer = conn.peer
     guard let verb = peer.verb(named: method) else {
-      conn.respond(id: id, result: .failure(peer.refusal(of: method)))
+      conn.respond(
+        id: id,
+        result: .failure(ControlError(code: -32601, message: "method not found: \(method)")))
       return
     }
     let params: ControlParams
@@ -258,11 +262,11 @@ final class ControlServer {
   }
 
   func requireTarget(for peer: ControlPeer) throws(ControlError) -> ControlTarget {
-    if case .device(let key) = peer {
+    if case .device(let caller) = peer {
       let access = try require(remoteAccess, orThrow: Self.applicationTerminating)
-      guard MainActor.assumeIsolated({ access.accepts(key) }) else {
-        throw ControlError(.notRegistered)
-      }
+      try MainActor.assumeIsolated {
+        Result { () throws(ControlError) in try access.check(caller) }
+      }.get()
     }
     return try require(target, orThrow: Self.applicationTerminating)
   }

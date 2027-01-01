@@ -3,13 +3,13 @@ import OrbeRemoteWire
 
 extension ControlServer {
   func listStartOptions(
-    deviceKey: Data, id: Any?, params: ControlParams, conn: Connection
+    caller: RemoteCaller, id: Any?, params: ControlParams, conn: Connection
   ) {
     conn.answer(id: id) {
       do throws(ControlError) {
         let request = try params.decoded(StartOptionsRequest.self)
         return try Self.object(
-          self.requireTarget(for: .device(key: deviceKey))
+          self.requireTarget(for: .device(caller))
             .controlStartOptions(workspaceId: request.workspaceId))
       } catch {
         return .failure(error)
@@ -18,30 +18,30 @@ extension ControlServer {
   }
 
   func listStartSources(
-    deviceKey: Data, id: Any?, params: ControlParams, conn: Connection
+    caller: RemoteCaller, id: Any?, params: ControlParams, conn: Connection
   ) {
     conn.answer(id: id) {
       do throws(ControlError) {
         let request = try params.decoded(StartSourcesRequest.self)
         return try await Self.object(
-          self.requireTarget(for: .device(key: deviceKey)).controlStartSources(request))
+          self.requireTarget(for: .device(caller)).controlStartSources(request))
       } catch {
         return .failure(error)
       }
     }
   }
 
-  func startConversation(deviceKey: Data, id: Any?, params: ControlParams, conn: Connection) {
+  func startConversation(caller: RemoteCaller, id: Any?, params: ControlParams, conn: Connection) {
     conn.answer(id: id) {
       do throws(ControlError) {
         let request = try params.decoded(StartConversationRequest.self)
         try params.checkPrompt("prompt", request.prompt)
-        let access = try self.requireRemoteAccess(for: .device(key: deviceKey))
+        let access = try self.requireRemoteAccess(for: .device(caller))
         let reply = await access.requestLog.run(
-          RemoteRequestKey(deviceKey: deviceKey, requestId: request.requestId),
+          RemoteRequestKey(deviceKey: caller.deviceKey, requestId: request.requestId),
           verb: "start_conversation", ifInterrupted: StartConversationReply(outcome: .unknown)
         ) { () throws(ControlError) in
-          try self.requireTarget(for: .device(key: deviceKey)).controlStartConversation(request)
+          try self.requireTarget(for: .device(caller)).controlStartConversation(request)
         }
         return reply.flatMap(Self.object)
       } catch {

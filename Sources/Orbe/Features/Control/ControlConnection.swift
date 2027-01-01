@@ -4,12 +4,11 @@ import OrbeRemoteWire
 import os
 
 final class Connection: ControlChannelOwner {
-  var peer: ControlPeer
+  let queue: DispatchQueue
+  private(set) var peer: ControlPeer
   private let channel: any ControlChannel
   private weak var server: ControlServer?
-  private let queue: DispatchQueue
   private var framer = LineFramer(maxLineBytes: OrbePaths.ControlSocket.lineLimit)
-  private var receivedBytes = 0
   private var closed = false
   private let peerLeft = OSAllocatedUnfairLock(initialState: false)
   var hasPeerLeft: Bool { peerLeft.withLock { $0 } }
@@ -57,12 +56,11 @@ final class Connection: ControlChannelOwner {
     close()
   }
 
-  func channelDidReceive(_ bytes: Data) {
-    receivedBytes += bytes.count
-    if let limit = peer.receiveLimit, receivedBytes > limit {
-      disconnect()
-      return
-    }
+  func closeAfterDelivery() { channel.closeAfterDelivery() }
+
+  func channelDidReceive(_ bytes: Data, validUntil: ContinuousClock.Instant?) {
+    guard !closed else { return }
+    if let validUntil { peer = peer.sending(until: validUntil) }
     switch framer.feed(bytes) {
     case .overflow: disconnect()
     case .lines(let lines):
