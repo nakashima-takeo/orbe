@@ -54,7 +54,7 @@ final class RemoteAccess {
   ) {
     self.server = server
     self.file = file
-    requestLog = RemoteRequestLog(directory: file.directory)
+    requestLog = RemoteRequestLog(directory: file.directory, date: date)
     self.identity = identity
     self.monitor = monitor
     self.peers = peers
@@ -64,6 +64,8 @@ final class RemoteAccess {
     self.date = date
     self.makeMacKey = makeMacKey
     contents = try? file.read(macId: identity.id.get())
+    if contents?.devices.isEmpty == true { requestLog.forgetAll() }
+    requestLog.onChange = { [weak server] in server?.remoteStateDidChange() }
     server.remoteAccess = self
     expectedPeers.update(contents, nil)
   }
@@ -188,7 +190,7 @@ final class RemoteAccess {
     contents?.devices.removeAll { $0.deviceKey == deviceKey }
     disconnect(deviceKey, except: kept)
     saveOrLog()
-    requestLog.forget(deviceKey)
+    if devices.isEmpty { requestLog.forgetAll() } else { requestLog.forget(deviceKey) }
     refresh()
     return saveError
   }

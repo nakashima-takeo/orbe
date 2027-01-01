@@ -28,6 +28,8 @@ enum ControlPeer {
     }
   }
 
+  var isDevice: Bool { deviceKey != nil }
+
   var deviceKey: Data? {
     switch self {
     case .controlSocket: nil

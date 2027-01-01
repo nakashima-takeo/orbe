@@ -13,6 +13,7 @@ struct GitMarkedWorktree {
   let mark: GitCreationMark
   var environment: [String: String] = [:]
   var keepsWorktreeWhenHookTimesOut = false
+  var isInUse: () -> Bool = { false }
 }
 
 extension GitMarkedWorktree {
@@ -26,6 +27,13 @@ extension GitMarkedWorktree {
     if case .hookTimedOut = failure { return !keepsWorktreeWhenHookTimesOut }
     return true
   }
+}
+
+private struct UnfinishedWorktree {
+  let path: String
+  let mark: GitCreationMark
+  let gitHasWritten: Bool
+  let isInUse: () -> Bool
 }
 
 enum GitWorktreeDiscard {
@@ -94,9 +102,9 @@ extension GitRepo {
         guard made else {
           return abort(failure, Self.isOccupied(new.path) ? .foreign : .discarded)
         }
-        self.removeUnfinished(new.path, mark: new.mark, gitHasWritten: false, holding: lease) {
-          abort(failure, $0)
-        }
+        let unfinished = UnfinishedWorktree(
+          path: new.path, mark: new.mark, gitHasWritten: false, isInUse: new.isInUse)
+        self.remove(unfinished, holding: lease) { abort(failure, $0) }
       }
     }
   }
@@ -217,9 +225,11 @@ extension GitRepo {
 
   func discardWorktree(
     path: String, mark: GitCreationMark, gitHasWritten: Bool,
-    holding lease: GitWorktreeQueue.Lease? = nil,
+    isInUse: @escaping () -> Bool = { false }, holding lease: GitWorktreeQueue.Lease? = nil,
     completion: @escaping (GitWorktreeDiscard) -> Void
   ) {
+    let unfinished = UnfinishedWorktree(
+      path: path, mark: mark, gitHasWritten: gitHasWritten, isInUse: isInUse)
     let discard = {
       GitWorktreeQueue.enter(
         self.worktreeQueueKey, at: path, holding: lease
@@ -228,9 +238,7 @@ extension GitRepo {
           leave()
           return completion(.failed)
         }
-        self.removeUnfinished(
-          path, mark: mark, gitHasWritten: gitHasWritten, holding: activeLease
-        ) { result in
+        self.remove(unfinished, holding: activeLease) { result in
           leave()
           completion(result)
         }
@@ -243,20 +251,22 @@ extension GitRepo {
     }
   }
 
-  private func removeUnfinished(
-    _ path: String, mark: GitCreationMark, gitHasWritten: Bool,
-    holding lease: GitWorktreeQueue.Lease,
+  private func remove(
+    _ unfinished: UnfinishedWorktree, holding lease: GitWorktreeQueue.Lease,
     completion: @escaping (GitWorktreeDiscard) -> Void
   ) {
+    let (path, mark) = (unfinished.path, unfinished.mark)
     let finish = {
       guard Self.isOccupied(path) else { return completion(.discarded) }
       completion(mark.isOn(folder: path) ? .failed : .foreign)
     }
-    guard mark.isOn(folder: path) || !Self.isOccupied(path) else { return finish() }
+    guard mark.isOn(folder: path) ? !unfinished.isInUse() : !Self.isOccupied(path) else {
+      return finish()
+    }
     removeUnlocking(path) {
       guard mark.isOn(folder: path) else { return finish() }
       self.removeDetachedFolder(
-        at: path, gitHasWritten: gitHasWritten, holding: lease, completion: finish)
+        at: path, gitHasWritten: unfinished.gitHasWritten, holding: lease, completion: finish)
     }
   }
 

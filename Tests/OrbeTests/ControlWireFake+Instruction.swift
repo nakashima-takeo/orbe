@@ -1,3 +1,4 @@
+import Foundation
 import OrbeRemoteWire
 
 @testable import Orbe
@@ -11,6 +12,13 @@ extension FakeControlTarget {
     let outcome = instructionOutcome
     return RemoteRequestLog.Started(ifInterrupted: SendInstructionReply(outcome: .unknown)) { _ in
       await outcome()
+    }
+  }
+
+  func controlCancelStart(_ startId: UUID) -> RemoteRequestLog.Started<CancelStartReply> {
+    cancelledStarts.append(startId)
+    return RemoteRequestLog.Started(ifInterrupted: CancelStartReply(outcome: .unknown)) { _ in
+      CancelStartReply(outcome: .cancelled)
     }
   }
 

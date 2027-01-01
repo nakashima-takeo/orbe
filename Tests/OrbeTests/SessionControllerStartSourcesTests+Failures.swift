@@ -11,11 +11,11 @@ extension SessionControllerStartSourcesTests {
     repo.git(["config", "core.hooksPath", (hook as NSString).deletingLastPathComponent])
   }
 
-  private func pathFromGit(_ path: String) throws -> String {
+  func pathFromGit(_ path: String) throws -> String {
     String(cString: try XCTUnwrap(realpath(path, nil)))
   }
 
-  private func assertNothingWasMade(
+  func assertNothingWasMade(
     _ branch: String, file: StaticString = #filePath, line: UInt = #line
   ) {
     let path = destination(branch)
@@ -106,7 +106,7 @@ extension SessionControllerStartSourcesTests {
       delegate.handleShouldTerminate(windowController: windowController), .terminateLater,
       file: file, line: line)
     pumpMain(until: { savedBeforeQuitting != nil }, "終わらない", file: file, line: line)
-    let failure = StartConversationReply(outcome: .failed, message: "Orbe は終了処理中です。")
+    let failure = StartConversationReply(outcome: .failed, message: "Orbe を終了したため、始められませんでした。")
     XCTAssertEqual(savedBeforeQuitting, [failure], file: file, line: line)
     pumpMain(until: { run.reply != nil }, "結果が返らない", file: file, line: line)
     XCTAssertEqual(run.reply, failure, file: file, line: line)

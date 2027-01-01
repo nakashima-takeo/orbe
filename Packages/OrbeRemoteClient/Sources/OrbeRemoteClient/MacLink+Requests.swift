@@ -39,9 +39,32 @@ extension MacLink {
     try await request(.listStartOptions, StartOptionsRequest(workspaceId: workspaceId))
   }
 
+  public func startSources(
+    in workspaceId: UUID, refresh: Bool
+  ) async throws(RequestFailure) -> StartSources {
+    try await request(
+      .listStartSources, StartSourcesRequest(workspaceId: workspaceId, refresh: refresh))
+  }
+
   public func start(
     _ request: StartConversationRequest, by deadline: ContinuousClock.Instant
   ) async throws(RequestFailure) -> StartConversationReply {
     try await self.request(.startConversation, request, by: deadline)
+  }
+
+  public func startContent(of startId: UUID) async throws(RequestFailure) -> StartContent {
+    try await request(.getStart, StartRequest(startId: startId))
+  }
+
+  public func cancelStart(
+    _ request: CancelStartRequest, by deadline: ContinuousClock.Instant
+  ) async throws(RequestFailure) -> CancelStartReply {
+    try await self.request(.cancelStart, request, by: deadline)
+  }
+
+  public func dismissStart(
+    _ startId: UUID, by deadline: ContinuousClock.Instant
+  ) async throws(RequestFailure) -> DismissStartReply {
+    try await request(.dismissStart, StartRequest(startId: startId), by: deadline)
   }
 }

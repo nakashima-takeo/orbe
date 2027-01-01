@@ -165,9 +165,9 @@ import Testing
     await check(.detail(.tab(SampleData.docsTab)), .instruct(SampleData.docsTab)) {
       await state.instruct(SampleData.docsTab, "お願い")
     }
-    await check(.newConversation(workspace), .start(workspace)) {
-      state[opening: workspace].text = "直して"
-      await state.start(in: workspace, agent: "claude")
+    await check(.newConversation(workspace), .start(.new(in: workspace))) {
+      state[opening: .new(in: workspace)].text = "直して"
+      await state.start(.new(in: workspace), at: .folder, agent: "claude")
     }
   }
 
@@ -176,21 +176,21 @@ import Testing
     state.show(.workspaces)
     let workspace = WorkspaceRef(mac: SampleData.macMini, id: SampleData.core.id)
     state.openNewConversation(in: workspace)
-    state[opening: workspace].text = "直して"
-    await state.start(in: workspace, agent: "harness")
-    #expect(state[opening: workspace] == InstructionDraft())
+    state[opening: .new(in: workspace)].text = "直して"
+    await state.start(.new(in: workspace), at: .folder, agent: "harness")
+    #expect(state[opening: .new(in: workspace)] == Opening())
     #expect(state.selectedMac?.id == SampleData.macMini)
-    let row = try #require(state.sections.first { $0.id == workspace }?.tabs.last)
-    #expect(state.path == [.detail(.tab(row.id))])
+    let row = try #require(state.sections.first { $0.id == workspace }?.rows.last)
+    #expect(state.path == [.detail(row.id)])
     #expect(
-      try state.detail(.tab(row.id)).body
+      try state.detail(row.id).body
         == .content(.conversation(Conversation("直して")), .working))
     state.path = []
     #expect(state.root == .workspaces)
     #expect(row.title == "直して")
     #expect(row.agent == "claude")
-    #expect(row.state == .working)
-    #expect(row.since == now)
+    #expect(row.mark == .state(.working))
+    #expect(row.note == .since(now))
     #expect(state.agents.working.first?.title == "直して")
   }
 

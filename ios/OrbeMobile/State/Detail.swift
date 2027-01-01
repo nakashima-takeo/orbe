@@ -12,6 +12,7 @@ struct Detail: Equatable {
   enum Body: Equatable {
     case request(RequestRef, RequestContent, ending: String? = nil)
     case content(Content, Footer?)
+    case start(Mac.Start)
   }
 
   enum Content: Equatable {
@@ -23,10 +24,10 @@ struct Detail: Equatable {
   }
 
   enum Footer: Equatable {
-    case reply(TabRef, note: String? = nil)
+    case reply(TabRef, note: String? = nil, dismissing: StartRef? = nil)
     case working
     case answerOnMac(String)
-    case status(String)
+    case status(String, dismissing: StartRef? = nil)
   }
 
   var header: Header
@@ -39,14 +40,15 @@ extension Detail {
     guard let mac = state.macs.all[subject.mac], let contents = mac.contents else { return nil }
     let label = state.macs.all.label(for: mac)
     var reader = DetailReader(state: state, mac: mac, contents: contents)
-    switch subject {
+    switch state.macs.all.tab(shownBy: subject).map(Subject.tab) ?? subject {
     case .tab(let ref):
       guard let tab = contents.tab(ref.id) else { return nil }
       let requests = contents.requests.filter { $0.owner == .tab(ref.id) }
         .sorted { $0.raisedAt < $1.raisedAt }
+      let heading = contents.heading(of: tab)
       header = Header(
-        workspace: contents.workspaceName(tab.workspaceID), title: tab.title,
-        agent: tab.agent, mac: label,
+        workspace: contents.workspaceName(tab.workspaceID), title: heading.title,
+        agent: heading.agent, mac: label,
         state: requests.isEmpty ? tab.activity?.state : .waiting)
       body =
         if let request = requests.first(where: \.isAnswerable) ?? requests.first {
@@ -62,6 +64,18 @@ extension Detail {
         workspace: origin.workspace, title: origin.title, agent: request.agent, mac: label,
         state: .waiting)
       body = reader.body(of: request)
+    case .start(let ref):
+      guard case .pending(let start) = contents.conversation(startedAs: ref.id) else { return nil }
+      let isStarting = start.state == .starting
+      header = Header(
+        workspace: contents.workspaceName(start.workspaceID),
+        title: isStarting ? start.title : "新しい会話", agent: isStarting ? start.agent : nil,
+        mac: label, state: isStarting ? .working : nil)
+      body = .start(start)
+      if !isStarting {
+        let workspace = WorkspaceRef(mac: mac.id, id: start.workspaceID)
+        reader.sources = [.start(ref), .startOptions(workspace), .worktreeSources(workspace)]
+      }
     }
     sources = reader.sources
   }
@@ -79,13 +93,14 @@ extension Detail {
   @MainActor func followed(by current: Detail?, for subject: Subject, in state: AppState) -> Detail
   {
     switch body {
+    case .start: return current ?? self
     case .request(let request, let content, _):
       return staying(on: request, content, with: current, in: state)
     case .content(let content, _):
       if let current { return current }
       let text =
         switch subject {
-        case .tab: "このタブは閉じられています"
+        case .tab, .start: "このタブは閉じられています"
         case .request: Mac.Request.endedText
         }
       let ended: Body =
@@ -132,10 +147,25 @@ extension Detail {
 }
 
 extension AppState {
+  func header(of workspace: WorkspaceRef, title: String) -> Detail.Header? {
+    guard let mac = macs.all[workspace.mac] else { return nil }
+    return Detail.Header(
+      workspace: macs.all.workspace(workspace)?.name ?? "", title: title, agent: nil,
+      mac: macs.all.label(for: mac), state: nil)
+  }
+
   func shownDetail(of subject: Subject) -> Detail? {
     let current = Detail(subject, in: self)
     guard let shown, shown.subject == subject else { return current }
     return shown.detail.followed(by: current, for: subject, in: self)
+  }
+
+  func hasGone(_ subject: Subject) -> Bool {
+    guard case .start(let ref) = subject, macs.all.conversation(startedAs: ref) == nil else {
+      return false
+    }
+    guard let shown, shown.subject == subject else { return true }
+    return if case .start = shown.detail.body { true } else { false }
   }
 }
 
@@ -159,17 +189,22 @@ extension AppState {
 
   mutating func body(of tab: Mac.Tab, _ ref: TabRef) -> Detail.Body {
     let isSending = state.isSending(.instruct(ref))
-    if let stall = state.stall(of: ref) {
-      let message = stall.message.map(Detail.Content.message)
+    let stall = state.stall(of: ref)
+    let start = contents.stalledStart(of: tab)
+    if !isSending, stall != nil || start != nil {
+      let dismissed = start.map { StartRef(mac: mac.id, id: $0.id) }
       return .content(
-        tab.hasScreen ? screen(of: ref) : message ?? conversation(of: tab, ref),
+        stalledContent(of: tab, ref, message: stall?.message ?? start?.message),
         tab.acceptsInstruction
-          ? .reply(ref, note: mac.notStartedNote) : .status(mac.notStartedText))
+          ? .reply(ref, note: mac.notStartedNote, dismissing: dismissed)
+          : .status(mac.notStartedText, dismissing: dismissed))
+    }
+    if tab.activity == nil, contents.start(of: tab)?.state == .starting {
+      return .content(openingContent(of: tab, ref), nil)
     }
     // エージェントのタブも、最初の報告が届くまでは、シェルと同じ形で届く。
     if tab.isShell, !isSending {
-      let guide = Detail.Content.message("休眠中です。\(mac.name) で開くと、画面の文字が表示されます。")
-      return .content(tab.isDormant ? guide : screen(of: ref), nil)
+      return .content(tab.isDormant ? dormantGuide : screen(of: ref), nil)
     }
     switch tab.activity?.state {
     case .working: return .content(conversation(of: tab, ref), .working)
@@ -185,6 +220,21 @@ extension AppState {
     return .content(
       tab.hasScreen ? screen(of: ref) : conversation(of: tab, ref),
       .status(isUsedByJob ? "ジョブが使用中です" : "現在、指示を受け付けていません"))
+  }
+
+  private mutating func stalledContent(
+    of tab: Mac.Tab, _ ref: TabRef, message: String?
+  ) -> Detail.Content {
+    if tab.hasScreen { return screen(of: ref) }
+    if tab.isDormant { return tab.isShell ? dormantGuide : conversation(of: tab, ref) }
+    return message.map(Detail.Content.message) ?? conversation(of: tab, ref)
+  }
+
+  private mutating func openingContent(of tab: Mac.Tab, _ ref: TabRef) -> Detail.Content {
+    guard tab.hasScreen else { return waiting }
+    let screen = screen(of: ref)
+    guard case .screen(let text) = screen, text.allSatisfy(\.isWhitespace) else { return screen }
+    return waiting
   }
 
   private mutating func content(of request: Mac.Request, _ ref: RequestRef) -> Detail.Content {
@@ -245,6 +295,10 @@ extension AppState {
 
   private var waiting: Detail.Content {
     mac.outage == nil ? .loading : .message("\(mac.name) に接続できないため、表示できません。")
+  }
+
+  private var dormantGuide: Detail.Content {
+    .message("休眠中です。\(mac.name) で開くと、画面の文字が表示されます。")
   }
 
   private static let unreadable = Detail.Content.message("内容を読み取れませんでした。")

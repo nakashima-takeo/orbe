@@ -83,6 +83,21 @@ final class MacLinkTests: OrbeTestCase {
     }
   }
 
+  func testTheLinkFollowsTheStarts() throws {
+    let (mac, phone) = makePair()
+    let link = try phone.connect(to: mac)
+    mac.target.startOutcome = { StartConversationReply(outcome: .failed) }
+    let request = StartConversationRequest(
+      workspaceId: FakeControlTarget.workspaceId, agent: "claude", prompt: "直して",
+      requestId: UUID())
+    let deadline = link.makeDeadline()
+    Task { _ = try? await link.start(request, by: deadline) }
+    pumpMain(until: { link.state?.starts.map(\.state) == ["failed"] }, "行が届かない")
+    XCTAssertEqual(link.state?.starts.map(\.id), [request.requestId])
+    try mac.access.requestLog.dismiss(request.requestId)
+    pumpMain(until: { link.state?.starts == [] }, "消えたことが届かない")
+  }
+
   func testALostLinkKeepsWhatItShowedAndConnectsAgainInASecond() throws {
     let (mac, phone) = makePair()
     let link = try phone.connect(to: mac)
@@ -237,6 +252,19 @@ final class MacLinkTests: OrbeTestCase {
     link.resume()
     awaitStatus(.unreachable(.orbeOutdated), of: link)
     phone.awaitWaits([2])
+  }
+
+  func testStartingFromASourceNeedsItsVerbsButConnectingDoesNot() throws {
+    let phone = makePair().1
+    let verbs = ["list_start_sources", "cancel_start"]
+    for (offered, canStart) in [([], false), ([verbs[0]], false), (verbs, true)] {
+      let mac = try makeStandIn()
+      mac.verbs = mac.verbs.filter { !verbs.contains($0) } + offered
+      let link = phone.link(to: try mac.registered(macKey: PeerPublicKey(mac.key.publicKey)))
+      link.resume()
+      awaitStatus(.connected, of: link)
+      XCTAssertEqual(link.canStartFromSources, canStart, "\(offered)")
+    }
   }
 
   func testAMacWithAnotherKeyIsNeitherRegisteredNorAnswered() throws {

@@ -5,10 +5,17 @@ import XCTest
 
 @testable import Orbe
 
-private struct Interruption {
+// 続けて届いた要求の 1 つ目の処理中に、残りを実行できなくする。
+struct Interruption {
   let label: String
   let verb: String
   let interrupt: @MainActor (RemoteMac) -> Void
+
+  @MainActor static let all = [
+    Interruption(label: "登録を解除", verb: "unregister") { _ in },
+    Interruption(label: "処理中にオフ", verb: "watch_state") { $0.access.setEnabled(false) },
+    Interruption(label: "処理中に期限切れ", verb: "watch_state") { $0.clock.advance(by: 21) },
+  ]
 }
 
 extension RemoteConnectionTests {
@@ -82,15 +89,11 @@ extension RemoteConnectionTests {
             requestId: UUID())
         ),
         ("list_start_sources", StartSourcesRequest(workspaceId: FakeControlTarget.workspaceId)),
+        ("cancel_start", CancelStartRequest(startId: UUID(), requestId: UUID())),
         ("list_tabs", [String: String]()),
       ]
     }
-    let cases = [
-      Interruption(label: "登録を解除", verb: "unregister") { _ in },
-      Interruption(label: "処理中にオフ", verb: "watch_state") { $0.access.setEnabled(false) },
-      Interruption(label: "処理中に期限切れ", verb: "watch_state") { $0.clock.advance(by: 21) },
-    ]
-    for interruption in cases {
+    for interruption in Interruption.all {
       let label = interruption.label
       let mac = makeMac()
       mac.target.onRemoteStateBuilt = { interruption.interrupt(mac) }
@@ -98,12 +101,12 @@ extension RemoteConnectionTests {
         [
           mac.target.answers.count, mac.target.readMarks.count, mac.target.instructions.count,
           mac.target.startRequests.count, mac.target.startSourcesRequests.count,
-          mac.target.tabLists.count,
+          mac.target.cancelledStarts.count, mac.target.tabLists.count,
         ]
       }
       let wire = try mac.signIn(mac.register())
       for (method, params) in requests() { try wire.accepts(method, params) }
-      XCTAssertEqual(runs(), [1, 1, 1, 1, 1, 1], label)
+      XCTAssertEqual(runs(), Array(repeating: 1, count: 7), label)
 
       var lines = Data()
       for (method, params) in [(interruption.verb, [String: String]())] + requests() {
@@ -115,7 +118,7 @@ extension RemoteConnectionTests {
       wire.sendRaw(lines)
       wire.waitForDisconnect()
       nextTurn()
-      XCTAssertEqual(runs(), [1, 1, 1, 1, 1, 1], label)
+      XCTAssertEqual(runs(), Array(repeating: 1, count: 7), label)
     }
   }
 

@@ -23,6 +23,7 @@ extension Failure {
     switch self {
     case .unreachable(let obstacle): "送信できませんでした。" + obstacle.text(on: mac)
     case .noResponse: "\(mac) に届いたかを確認できません。通信状況を確認してください。"
+    case .unlisted: "\(mac) に届いたかを確認できません。もう一度送信してください。"
     case .unconfirmed: "\(mac) に届いたかを確認できません。会話を確認してください。"
     case .undelivered(.closed): "会話が閉じられたため、回答を送信できませんでした。"
     case .undelivered(.agentEnded): "エージェントが終了したため、回答を送信できませんでした。"
@@ -39,7 +40,7 @@ extension Failure {
     switch self {
     case .undelivered(.closed), .undelivered(.agentEnded): text(on: mac)
     case .noResponse, .unconfirmed: Failure.unconfirmed.text(on: mac)
-    case .unreachable, .undelivered(.macOnly), .unavailable, .invalid, .refused: nil
+    case .unreachable, .unlisted, .undelivered(.macOnly), .unavailable, .invalid, .refused: nil
     }
   }
 }

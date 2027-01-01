@@ -5,7 +5,8 @@ extension SampleScreen {
     let macs = SampleMacs(
       data, isReadable: self != .unreadable,
       failingOnce: self == .fail ? [.answer: .noResponse] : [:],
-      confirming: confirmation, stalling: self == .sending ? .answer : nil)
+      confirming: confirmation, stalling: self == .sending ? .answer : nil,
+      sources: self == .partial ? SampleData.partialSources : SampleData.worktreeSources)
     let state = AppState(macs: macs)
     state.show(root)
     state.path = path
@@ -26,10 +27,16 @@ extension SampleScreen {
     case .notice: Task { await state.unregister(SampleData.macMini) }
     case .number, .chosen:
       Task { _ = await state.register(SampleData.registration, deviceName: "iPhone") }
+    case .picked: state[opening: .new(in: Self.core)].choose(.source(SampleData.lostInstruction))
+    case .folder:
+      state[opening: .new(in: Self.core)].choose(.folder)
+      state[opening: .new(in: Self.core)].text = "夜間テストが失敗した原因を調べてください。"
     default: break
     }
     return state
   }
+
+  private static let core = WorkspaceRef(mac: SampleData.macBookPro, id: SampleData.core.id)
 
   private var confirmation: Registration.Confirmation? {
     switch self {
@@ -42,19 +49,19 @@ extension SampleScreen {
   private var root: RootTab {
     switch self {
     case .spaces, .rate, .server, .new, .add, .confirm, .number, .chosen, .rekeyed, .refused,
-      .settings, .dormant, .notice:
+      .settings, .dormant, .notice, .sources, .partial, .picked, .folder, .creating, .starts,
+      .ended, .failed, .unknown, .closed, .stalled, .failedUnreadable:
       .workspaces
     default: .agents
     }
   }
 
   private var path: [Route] {
-    let core = WorkspaceRef(mac: SampleData.macBookPro, id: SampleData.core.id)
     let registration = SampleData.registration
     var rekeyed = registration
     rekeyed.macWithChangedKey = registration.macName
     return switch self {
-    case .list, .offline, .spaces, .connecting, .none: []
+    case .list, .offline, .spaces, .connecting, .none, .starts, .ended: []
     case .gw, .fail: [.detail(.tab(SampleData.gatewayTab))]
     case .emit, .sending, .answered: [.detail(.tab(SampleData.emitTab))]
     case .plan: [.detail(.tab(SampleData.reconnectTab))]
@@ -63,7 +70,11 @@ extension SampleScreen {
     case .mac, .tail: [.detail(.tab(SampleData.cellTab))]
     case .rate: [.detail(.tab(SampleData.rateTab))]
     case .server: [.detail(.tab(SampleData.serverTab))]
-    case .new, .notice: [.newConversation(core)]
+    case .new, .notice, .picked, .folder: [.newConversation(Self.core)]
+    case .sources, .partial: [.newConversation(Self.core), .worktreeSources(.new(in: Self.core))]
+    case .creating, .stalled: [.detail(.start(SampleData.wordingStart))]
+    case .failed, .closed, .failedUnreadable: [.detail(.start(SampleData.lostStart))]
+    case .unknown: [.detail(.start(SampleData.docsStart))]
     case .add: [.settings(), .addMac]
     case .confirm, .number, .chosen: [.settings(), .addMac, .confirmMac(registration)]
     case .rekeyed: [.settings(), .addMac, .confirmMac(rekeyed)]
@@ -93,6 +104,13 @@ extension SampleScreen {
     case .cut:
       data.macs[0].link = .unreachable(
         .tailscaleOff, lastConnected: now.addingTimeInterval(-60 * 60 * 24))
+    case .creating, .starts: data.addStartsInProgress()
+    case .ended, .failed, .unknown: data.addEndedStarts()
+    case .closed: data.addStartOfClosedWorkspace()
+    case .stalled: data.addStalledStart()
+    case .failedUnreadable:
+      data.addEndedStarts()
+      data.startContents = [:]
     default: break
     }
     return data

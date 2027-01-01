@@ -70,6 +70,27 @@ struct ConversionTests {
     #expect(contents.tabs.map(\.id) == [1, 3])
   }
 
+  @Test(
+    "途中の会話の知らない状態は、始まったことを確かめられていないものとして扱う",
+    arguments: [
+      ("starting", .starting), ("not_started", .notStarted), ("failed", .failed),
+      ("unknown", .unknown), ("queued", .notStarted),
+    ] as [(String, Mac.Start.State)])
+  func startState(state: String, converted: Mac.Start.State) {
+    let id = UUID()
+    var tab = RemoteState.Tab.row(nil)
+    tab.startId = id
+    let contents = Mac.Contents(
+      RemoteState(workspaces: [.sample], tabs: [tab], requests: [], starts: [.row(id, state)]))
+    #expect(
+      contents.starts == [
+        Mac.Start(
+          id: id, workspaceID: RemoteState.Workspace.sample.id, agent: "claude", state: converted,
+          number: 7, name: "指示が失われる", excerpt: "直して", message: "理由")
+      ])
+    #expect(contents.tabs.map(\.startID) == [id])
+  }
+
   @Test("許可の材料は、知らない種類でも文があれば文として出し、無ければ省略した数に足す") func permissionMaterials() {
     let rows = [
       Wire.Row(kind: "context", text: "a"), Wire.Row(kind: "removed", text: "b"),

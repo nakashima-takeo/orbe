@@ -9,9 +9,6 @@ struct InstructionDraft: Equatable {
   var text = "" {
     didSet { if text != oldValue { attempt = nil } }
   }
-  var agent: StartOption.ID? {
-    didSet { if agent != oldValue { attempt = nil } }
-  }
   private var attempt: Attempt?
 
   var instruction: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }

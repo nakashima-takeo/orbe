@@ -58,9 +58,9 @@ extension SessionController {
       }
       let tab = try openConversation(
         option, prompt: request.prompt, at: workspace.rootPath, in: workspace)
-      return RemoteRequestLog.Started(ifInterrupted: ConversationOpening.opened(tab).reply) { _ in
-        await self.reply(for: tab)
-      }
+      return RemoteRequestLog.Started(
+        ifInterrupted: ConversationOpening.opened(tab).reply
+      ) { progress in await self.reply(for: tab, progress) }
     } catch {
       let reply = ConversationOpening.failed(localization.string(error.reason)).reply
       return RemoteRequestLog.Started(ifInterrupted: reply) { _ in reply }
@@ -71,37 +71,58 @@ extension SessionController {
     from source: String, requestId: UUID, in workspace: Workspace,
     open: @escaping @MainActor (_ folder: String) throws(StartRefusal) -> WorkspaceTab
   ) -> RemoteRequestLog.Started<StartConversationReply> {
-    RemoteRequestLog.Started(ifInterrupted: StartConversationReply(outcome: .unknown)) { save in
-      let creation = WorktreeDeviceCreation(requestId: requestId)
+    RemoteRequestLog.Started(
+      ifInterrupted: StartConversationReply(outcome: .unknown)
+    ) { progress in
+      let creation = WorktreeDeviceCreation(requestId: requestId, hasTab: self.hasTab)
       let sources = self.startSources(in: workspace, purpose: .startForDevice(creation))
       let opening = Task { @MainActor in
-        let opening = await self.prepareAndOpen(source, sources, creation, open: open)
-        save(opening.reply)
+        let opening = await self.prepareAndOpen(source, sources, creation, progress, open: open)
+        self.worktreeStarts[requestId] = nil
+        if case .failed = opening { progress.save(opening.reply) }
         return opening
       }
-      let id = UUID()
-      self.worktreeStarts[id] = WorktreeStart(
+      self.worktreeStarts[requestId] = WorktreeStart(
         creation: creation, sources: sources, opening: opening)
       let opened = await opening.value
-      self.worktreeStarts[id] = nil
       guard case .opened(let tab) = opened else { return opened.reply }
-      return await self.reply(for: tab)
+      return await self.reply(for: tab, progress)
+    }
+  }
+
+  @MainActor
+  func controlCancelStart(_ startId: UUID) -> RemoteRequestLog.Started<CancelStartReply> {
+    RemoteRequestLog.Started(ifInterrupted: CancelStartReply(outcome: .unknown)) { _ in
+      guard let start = self.worktreeStarts[startId], start.creation.stopReason == nil else {
+        return CancelStartReply(outcome: .notFound)
+      }
+      start.cancel(.conversationStartStopped)
+      return switch await start.opening.value {
+      case .opened: CancelStartReply(outcome: .notFound)
+      case .failed: CancelStartReply(outcome: .cancelled)
+      }
     }
   }
 
   @MainActor
   private func prepareAndOpen(
     _ source: String, _ sources: WorktreeStartSourceProvider, _ creation: WorktreeDeviceCreation,
+    _ progress: RemoteRequestLog.Progress<StartConversationReply>,
     open: @MainActor (_ folder: String) throws(StartRefusal) -> WorkspaceTab
   ) async -> ConversationOpening {
-    switch await sources.prepare(source, by: creation) {
+    switch await sources.prepare(source, by: creation, setTitle: progress.setTitle) {
     case .failed(let reason): return .failed(reason)
     case .ready(let folder):
       do throws(StartRefusal) {
-        guard !creation.handle.isCancelled else {
-          throw StartRefusal(reason: .conversationStartQuitting)
+        if let reason = creation.stopReason { throw StartRefusal(reason: reason) }
+        if creation.made == nil,
+          case .unavailable(let reason) = sources.planner.existingWorktree(at: folder)
+        {
+          return .failed(reason)
         }
-        return .opened(try open(folder))
+        let opening = ConversationOpening.opened(try open(folder))
+        progress.save(opening.reply)
+        return opening
       } catch {
         let left = await sources.discard(creation)
         return .failed(([localization.string(error.reason)] + left).joined(separator: "\n"))
@@ -126,9 +147,15 @@ extension SessionController {
   }
 
   @MainActor
-  private func reply(for tab: WorkspaceTab) async -> StartConversationReply {
-    StartConversationReply(
+  private func reply(
+    for tab: WorkspaceTab, _ progress: RemoteRequestLog.Progress<StartConversationReply>
+  ) async -> StartConversationReply {
+    let reply = StartConversationReply(
       await conversationStart(of: tab, terminalLimit: Self.conversationStartLimit), tabId: tab.id)
+    if reply.outcome != .started {
+      whenConversationStarts(in: tab, progress.confirmStart)
+    }
+    return reply
   }
 
   private func startWorkspaceIndex(_ id: UUID) throws(ControlError) -> Int {

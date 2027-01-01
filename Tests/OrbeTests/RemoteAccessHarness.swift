@@ -223,6 +223,14 @@ final class RemoteMac {
   }
 }
 
+extension RemoteRequestLog.Progress {
+  static func observing(
+    save: @escaping @MainActor (Reply) -> Void = { _ in },
+    setTitle: @escaping @MainActor (String) -> Void = { _ in },
+    confirmStart: @escaping @MainActor () -> Void = {}
+  ) -> Self { Self(save: save, setTitle: setTitle, confirmStart: confirmStart) }
+}
+
 extension RemoteListener {
   // 前の接続が残る番号は使えないので、使える番号に当たるまで選び直す。
   static func forTest() throws -> RemoteListener {

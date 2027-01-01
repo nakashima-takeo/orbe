@@ -44,14 +44,15 @@ final class RemoteWireTests: OrbeTestCase {
     XCTAssertNil(tab.acceptsInstruction)
   }
 
-  func testAStateFromAnOrbeWithoutRequestsIsRead() throws {
+  func testAStateFromAnOrbeWithoutRequestsAndStartsIsRead() throws {
     let state = try JSONDecoder().decode(
       RemoteState.self, from: Data(#"{"workspaces":[],"tabs":[],"seq":1}"#.utf8))
-    XCTAssertEqual(state, RemoteState(workspaces: [], tabs: [], requests: []))
+    XCTAssertEqual(state, RemoteState(workspaces: [], tabs: [], requests: [], starts: []))
     let rows = #"{"changed":[],"removed":[]}"#
     let change = try JSONDecoder().decode(
       RemoteStateChange.self, from: Data(#"{"workspaces":\#(rows),"tabs":\#(rows)}"#.utf8))
     XCTAssertEqual(change.requests, .init(changed: [], removed: []))
+    XCTAssertEqual(change.starts, .init(changed: [], removed: []))
   }
 
   func testARequestFromAnOrbeWithoutTheAddedPartsIsRead() throws {

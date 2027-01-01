@@ -30,11 +30,14 @@ extension MacLinkTests {
   func testEveryRequestIsReadByTheMac() throws {
     let (mac, phone) = makePair()
     let link = try phone.connect(to: mac)
+    XCTAssertTrue(link.canStartFromSources)
     let tabId = mac.target.tabId
     mac.target.startOptions = StartOptions(agents: [.init(id: "claude", isDefault: true)])
+    mac.target.startSources = StartSources(newBranch: .init(id: "new"))
+    mac.target.startOutcome = { StartConversationReply(outcome: .failed, message: "理由") }
     let start = StartConversationRequest(
       workspaceId: FakeControlTarget.workspaceId, agent: "claude", prompt: "直して",
-      requestId: UUID())
+      requestId: UUID(), source: "issue:7")
     let mark = MarkReadRequest(tabId: tabId, stateChangedAt: RemoteTimestamp(RemoteMac.date))
 
     let work = Attempt<Void, RequestFailure> { () async throws(RequestFailure) in
@@ -49,13 +52,27 @@ extension MacLinkTests {
       XCTAssertEqual(text, TabTerminalFake.visibleText)
       let options = try await link.startOptions(in: FakeControlTarget.workspaceId)
       XCTAssertEqual(options, mac.target.startOptions)
+      let sources = try await link.startSources(
+        in: FakeControlTarget.workspaceId, refresh: false)
+      XCTAssertEqual(sources, mac.target.startSources)
       let started = try await link.start(start, by: link.makeDeadline())
-      XCTAssertEqual(started, StartConversationReply(outcome: .started, tabId: 4242))
+      XCTAssertEqual(started, StartConversationReply(outcome: .failed, message: "理由"))
+      let sent = try await link.startContent(of: start.requestId)
+      XCTAssertEqual(sent, StartContent(prompt: "直して", source: "issue:7"))
+      let cancelled = try await link.cancelStart(
+        CancelStartRequest(startId: start.requestId, requestId: UUID()), by: link.makeDeadline())
+      XCTAssertEqual(cancelled, CancelStartReply(outcome: .cancelled))
+      let dismissed = try await link.dismissStart(start.requestId, by: link.makeDeadline())
+      XCTAssertEqual(dismissed, DismissStartReply(outcome: .dismissed))
       let marked = try await link.markRead(mark)
       XCTAssertEqual(marked, MarkReadReply(outcome: .superseded))
     }
     try work.value()
+    XCTAssertEqual(
+      mac.target.startSourcesRequests,
+      [StartSourcesRequest(workspaceId: FakeControlTarget.workspaceId, refresh: false)])
     XCTAssertEqual(mac.target.startRequests, [start])
+    XCTAssertEqual(mac.target.cancelledStarts, [start.requestId])
     XCTAssertEqual(mac.target.readMarks, [mark])
   }
 
@@ -99,13 +116,40 @@ extension MacLinkTests {
     XCTAssertEqual(mac.target.instructions.count, 1)
   }
 
+  private func assertNotSent<Value: Sendable>(
+    _ request: @escaping @MainActor () async throws(RequestFailure) -> Value,
+    file: StaticString = #filePath, line: UInt = #line
+  ) throws {
+    XCTAssertEqual(
+      try Attempt(request).failure(file: file, line: line),
+      .unreachable(.noResponse, wasSent: false), file: file, line: line)
+  }
+
   func testARequestIsNeverSentAfterTheDeadlineMadeWhenItWasAsked() throws {
     let (mac, phone) = makePair()
     let link = try phone.connect(to: mac)
     let deadline = link.makeDeadline()
     try phone.pass(15)
-    XCTAssertEqual(
-      try instruct(link, by: deadline).failure(), .unreachable(.noResponse, wasSent: false))
+    try assertNotSent { () async throws(RequestFailure) in
+      try await link.instruct(
+        SendInstructionRequest(tabId: 7, text: "続けて", requestId: UUID()), by: deadline)
+    }
+    try assertNotSent { () async throws(RequestFailure) in
+      try await link.answer(RemoteRequestAnswer(requestId: "r-1", optionId: "a"), by: deadline)
+    }
+    try assertNotSent { () async throws(RequestFailure) in
+      try await link.start(
+        StartConversationRequest(
+          workspaceId: FakeControlTarget.workspaceId, agent: "claude", prompt: "直して",
+          requestId: UUID()), by: deadline)
+    }
+    try assertNotSent { () async throws(RequestFailure) in
+      try await link.cancelStart(
+        CancelStartRequest(startId: UUID(), requestId: UUID()), by: deadline)
+    }
+    try assertNotSent { () async throws(RequestFailure) in
+      try await link.dismissStart(UUID(), by: deadline)
+    }
 
     let asked = link.makeDeadline()
     try phone.pass(10)

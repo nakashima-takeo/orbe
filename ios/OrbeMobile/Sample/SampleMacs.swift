@@ -3,7 +3,7 @@ import Observation
 
 @MainActor @Observable final class SampleMacs: Macs {
   enum Operation {
-    case answer, instruct, start
+    case answer, instruct, start, cancel, dismiss
   }
 
   private(set) var all: [Mac]
@@ -11,10 +11,12 @@ import Observation
   private var conversations: [TabRef: Conversation]
   private var screens: [TabRef: String]
   private var requestContents: [RequestRef: RequestContent]
+  private let startContents: [StartRef: Mac.Start.Content]
   private var failuresOnce: [Operation: Failure]
   private var registrationFailureOnce: Registration.Failure?
   private(set) var confirmation: Registration.Confirmation?
   private let confirming: Registration.Confirmation?
+  private let sources: WorktreeSources
   private let stalled: Operation?
   private let clock: () -> Date
 
@@ -22,17 +24,20 @@ import Observation
     _ data: SampleData, isReadable: Bool = true, failingOnce failures: [Operation: Failure] = [:],
     registrationFailure: Registration.Failure? = nil,
     confirming: Registration.Confirmation? = nil, stalling stalled: Operation? = nil,
+    sources: WorktreeSources = SampleData.worktreeSources,
     now: @escaping () -> Date = { Date() }
   ) {
     all = data.macs
     conversations = data.conversations
     screens = data.screens
     requestContents = data.requestContents
+    startContents = data.startContents
     self.isReadable = isReadable
     failuresOnce = failures
     registrationFailureOnce = registrationFailure
     self.confirming = confirming
     self.stalled = stalled
+    self.sources = sources
     clock = now
   }
 
@@ -49,6 +54,8 @@ import Observation
 
   func content(of request: RequestRef) -> Loading<RequestContent> { read(requestContents[request]) }
 
+  func content(of start: StartRef) -> Loading<Mac.Start.Content> { read(startContents[start]) }
+
   func startOptions(in workspace: WorkspaceRef) -> Loading<[StartOption]> {
     .loaded([
       StartOption(id: "claude", label: "claude", isDefault: true),
@@ -58,7 +65,14 @@ import Observation
     ])
   }
 
+  func worktreeSources(in workspace: WorkspaceRef) -> Loading<WorktreeSources> { .loaded(sources) }
+
+  func latestWorktreeSources(in workspace: WorkspaceRef) -> Loading<WorktreeSources> {
+    .loaded(sources)
+  }
+
   func keepReading(_ source: Source) async {}
+  func read(_ source: Source) async -> Bool { true }
 
   func answer(_ request: RequestRef, with answer: Answer) async throws(Failure) -> Receipt {
     try await reach(for: .answer)
@@ -66,7 +80,9 @@ import Observation
     return .accepted
   }
 
-  func instruct(_ tab: TabRef, _ text: String, attempt: UUID) async throws(Failure) -> Start {
+  func instruct(_ tab: TabRef, _ text: String, attempt: UUID) async throws(Failure)
+    -> InstructionResult
+  {
     try await reach(for: .instruct)
     conversations[tab] = Conversation(prompt: Excerpt(text: text))
     update(tab.mac) { setState(.working, of: tab.id, in: &$0) }
@@ -74,8 +90,9 @@ import Observation
   }
 
   func start(
-    in workspace: WorkspaceRef, agent: StartOption.ID, prompt: String, attempt: UUID
-  ) async throws(Failure) -> (TabRef, Start) {
+    in workspace: WorkspaceRef, from source: WorktreeSource.ID?, agent: StartOption.ID,
+    prompt: String, attempt: UUID
+  ) async throws(Failure) -> StartResult {
     try await reach(for: .start)
     let last = all[workspace.mac]?.contents?.tabs.map(\.id).max() ?? 0
     let tab = TabRef(mac: workspace.mac, id: last + 1)
@@ -88,7 +105,22 @@ import Observation
           agent: agent == "harness" ? "claude" : agent,
           activity: Mac.Activity(state: .working, changedAt: now)))
     }
-    return (tab, .started)
+    return .opened(tab, .started)
+  }
+
+  func cancel(_ start: StartRef) async throws(Failure) -> CancelResult {
+    try await reach(for: .cancel)
+    update(start.mac) { contents in
+      guard let index = contents.starts.firstIndex(where: { $0.id == start.id }) else { return }
+      contents.starts[index].state = .failed
+      contents.starts[index].message = "取り消しました。"
+    }
+    return .cancelled
+  }
+
+  func dismiss(_ start: StartRef) async throws(Failure) {
+    try await reach(for: .dismiss)
+    update(start.mac) { contents in contents.starts.removeAll { $0.id == start.id } }
   }
 
   func markRead(_ tab: TabRef) {
@@ -201,7 +233,7 @@ import Observation
     }
   }
 
-  private func update(_ mac: Mac.ID, _ change: (inout Mac.Contents) -> Void) {
+  func update(_ mac: Mac.ID, _ change: (inout Mac.Contents) -> Void) {
     guard let index = all.firstIndex(where: { $0.id == mac }), var contents = all[index].contents
     else { return }
     change(&contents)
