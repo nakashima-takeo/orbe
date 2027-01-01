@@ -47,6 +47,14 @@ final class StandInMac {
     connections = []
   }
 
+  // 止めている間は、受け取った内容の確認を返さない。
+  func withholdReceipts(while work: () throws -> Void) rethrows {
+    let connections = connections
+    for connection in connections { connection.channel.queue.suspend() }
+    defer { for connection in connections { connection.channel.queue.resume() } }
+    try work()
+  }
+
   func info() -> RegistrationInfo {
     let secret = RegistrationSecret()
     secrets[secret.registrationId] = secret
@@ -130,7 +138,7 @@ private final class Visit {
     func encode(to encoder: any Encoder) throws { try value.encode(to: encoder) }
   }
 
-  private let channel: RemoteChannel
+  let channel: RemoteChannel
   private weak var mac: StandInMac?
   private var framer = LineFramer(maxLineBytes: 1 << 20)
 

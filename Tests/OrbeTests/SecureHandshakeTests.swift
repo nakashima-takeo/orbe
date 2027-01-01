@@ -103,11 +103,15 @@ final class SecureHandshakeTests: OrbeTestCase {
 
   func testTheFirstRequestMayFollowTheLastMessageWithoutAnInterval() throws {
     let (device, mac) = (try device(), mac())
+    let startedAt = clock.now
     XCTAssertNil(try mac.receive(device.takeOutput()))
     let onDevice = try XCTUnwrap(device.receive(mac.takeOutput()))
     try onDevice.send(Data("hello".utf8))
+    clock.advance(9)
     let onMac = try XCTUnwrap(mac.receive(onDevice.takeOutput()))
-    XCTAssertEqual(try onMac.next()?.bytes, Data("hello".utf8))
+    let content = try XCTUnwrap(onMac.next())
+    XCTAssertEqual(content.bytes, Data("hello".utf8))
+    XCTAssertEqual(content.validUntil, startedAt + .seconds(20))
   }
 
   func testAHandshakeArrivingByteByByteIsTheSame() throws {

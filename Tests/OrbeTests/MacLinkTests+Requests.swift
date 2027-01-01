@@ -122,6 +122,35 @@ extension MacLinkTests {
     XCTAssertEqual(mac.target.instructions.count, 0)
   }
 
+  func testALinkEndsWhenTheMacWithholdsItsReceipts() throws {
+    let phone = makePair().1
+    let mac = try makeStandIn()
+    let link = phone.link(to: try mac.registered(macKey: PeerPublicKey(mac.key.publicKey)))
+    link.resume()
+    awaitStatus(.connected, of: link)
+    phone.awaitWaits([5])
+    let asked = link.makeDeadline()
+    try phone.pass(10)
+    try mac.withholdReceipts {
+      let sending = instruct(link, String(repeating: "あ", count: 100_000), by: asked)
+      phone.awaitWaits([5, 5])
+      phone.clock.advance(by: 5)
+      XCTAssertEqual(try sending.failure(), .unreachable(.noResponse, wasSent: true))
+    }
+    phone.awaitWaits([1, 15])
+    phone.clock.advance(by: 1)
+    awaitStatus(.connected, of: link)
+    phone.awaitWaits([5])
+
+    try mac.withholdReceipts {
+      let sending = instruct(link)
+      phone.awaitWaits([10, 15])
+      phone.clock.advance(by: 10)
+      awaitStatus(.connecting, of: link)
+      XCTAssertNil(sending.result, "期限の前に、指示が終わった")
+    }
+  }
+
   func testASentRequestWaitsPastItsDeadlineOnlyWhileTheLinkLasts() throws {
     let (mac, phone) = makePair()
     let link = try phone.connect(to: mac)
@@ -215,10 +244,8 @@ extension MacLinkTests {
     XCTAssertEqual(try instruct(link).failure(), .cancelled)
     pumpMain(until: { mac.connectionCount == 0 }, "接続が残る")
 
-    let other = phone.link(to: link.mac)
     link.resume()
-    other.resume()
-    awaitStatus(.connected, of: other)
+    _ = try mac.signIn(mac.register(RemoteDevice(name: "iPad")))
     XCTAssertEqual(mac.connectionCount, 1, "閉じた接続がつなぎに行った")
   }
 
