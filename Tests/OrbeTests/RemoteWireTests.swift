@@ -118,6 +118,17 @@ final class RemoteWireTests: OrbeTestCase {
       ])
   }
 
+  func testTheRequestsOfARegistrationKeepTheirPublishedForm() throws {
+    let bytes = Data([1, 2, 3])
+    let register = try JSONSerialization.jsonObject(
+      with: JSONEncoder().encode(RegistrationRequest(name: "iPhone", commit: bytes)))
+    XCTAssertEqual(
+      register as? NSDictionary, ["name": "iPhone", "commit": bytes.base64EncodedString()])
+    let confirm = try JSONSerialization.jsonObject(
+      with: JSONEncoder().encode(RegistrationNonce(nonce: bytes)))
+    XCTAssertEqual(confirm as? NSDictionary, ["nonce": bytes.base64EncodedString()])
+  }
+
   func testOnlyTheSecretOfALinkIsSaved() throws {
     XCTAssertThrowsError(try JSONEncoder().encode([secret]))
     let link = try XCTUnwrap(RegistrationSecret(secret.bytes, for: .link))

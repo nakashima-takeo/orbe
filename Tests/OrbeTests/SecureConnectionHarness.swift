@@ -42,15 +42,15 @@ final class SecurePair {
   init(
     secret: RegistrationSecret = RegistrationSecret(),
     macKey: P256.KeyAgreement.PrivateKey = P256.KeyAgreement.PrivateKey(),
-    deviceKey: P256.KeyAgreement.PrivateKey = P256.KeyAgreement.PrivateKey(),
-    clock: ChannelClock = ChannelClock(), queue: DispatchQueue = .main, settled: Bool = true
+    deviceKey: P256.KeyAgreement.PrivateKey = P256.KeyAgreement.PrivateKey(), settled: Bool = true
   ) throws {
+    let clock = ChannelClock()
     self.clock = clock
     let device = try DeviceHandshake(
       deviceKey: deviceKey, macKey: PeerPublicKey(macKey.publicKey), secret: secret,
-      queue: queue, now: { clock.now })
+      queue: .main, now: { clock.now })
     let mac = MacHandshake(
-      macKey: macKey, expecting: { _ in secret.expecting(deviceKey) }, queue: queue,
+      macKey: macKey, expecting: { _ in secret.expecting(deviceKey) }, queue: .main,
       now: { clock.now })
     XCTAssertNil(try mac.receive(device.takeOutput()))
     self.device = try XCTUnwrap(device.receive(mac.takeOutput()))
@@ -104,7 +104,8 @@ final class RawDevice {
   let mac: SecureChannel
   private var finished: NoiseInitiator<NoiseP256>.Finished
 
-  init(clock: ChannelClock = ChannelClock()) throws {
+  init() throws {
+    let clock = ChannelClock()
     let macKey = P256.KeyAgreement.PrivateKey()
     let secret = RegistrationSecret()
     let handshake = MacHandshake(

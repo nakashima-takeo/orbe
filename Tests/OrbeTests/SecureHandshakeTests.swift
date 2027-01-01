@@ -235,8 +235,11 @@ final class SecureHandshakeTests: OrbeTestCase {
     XCTAssertNil(try mac.receive(secret.registrationId + initiator.message.withLength))
     let reply = Data(mac.takeOutput().dropFirst(2))
     XCTAssertFalse(reply.isEmpty)
-    let last = try initiator.finish(reading: reply, staticKey: deviceKey).message
-    return try mac.receive(last.withLength)
+    let finished = try initiator.finish(reading: reply, staticKey: deviceKey)
+    let channel = try mac.receive(finished.message.withLength)
+    XCTAssertEqual(
+      channel?.session.linkSecret, RegistrationSecret(finished.keys.additional, for: .link))
+    return channel
   }
 
   func testAMessageOfAnotherHandshakeIsRefused() throws {

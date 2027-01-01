@@ -91,6 +91,17 @@ extension MacLinkTests {
     XCTAssertEqual(mac.target.instructions.count, 1)
   }
 
+  func testLeavingTheFrontWhileConnectedEndsTheRequestInProgress() throws {
+    let (mac, phone) = makePair()
+    let link = try phone.connect(to: mac)
+    let gate = hold(mac)
+    let sending = instruct(link)
+    pumpMain(until: { gate.hasEntered }, "送られない")
+    link.suspend()
+    XCTAssertEqual(link.status, .connecting)
+    XCTAssertEqual(try sending.failure(), .unreachable(.noResponse, wasSent: true))
+  }
+
   func testLeavingTheFrontEndsEveryRequestAndNoneIsSentLater() throws {
     let (mac, phone) = makePair()
     let link = try phone.connect(to: mac)

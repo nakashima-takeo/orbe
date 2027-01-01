@@ -142,6 +142,9 @@ final class RemoteConnectionTests: OrbeTestCase {
     let silent = try mac.connect()
     let unconfirmed = try mac.begin(RemoteDevice(name: "iPad"), with: offer).wire
     pumpMain(until: { mac.pending != nil && mac.access.visitors.count == 2 }, "受け付けない")
+    // 確認を返しておかないと、受け取りの確認の 10 秒でも切れ、どちらの打ち切りか分からない。
+    let _: RegistrationReply = try unconfirmed.nextReply()
+    try unconfirmed.exchange(until: { mac.pending?.visitor?.channel.isDelivered == true })
     mac.clock.advance(by: 9)
     XCTAssertEqual(mac.access.visitors.count, 2)
     mac.clock.advance(by: 1)

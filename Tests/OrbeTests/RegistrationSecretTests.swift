@@ -79,6 +79,7 @@ final class RegistrationSecretTests: OrbeTestCase {
     var count = 0
     let revealed = try XCTUnwrap(device.reveal(after: mac.nonce) { count += 1 })
     XCTAssertEqual(count, 1)
+    XCTAssertEqual(device.commit, Data(SHA256.hash(data: revealed.nonce)))
     XCTAssertEqual(mac.code(revealing: revealed.nonce), revealed.code)
     for wrong in [Data(count: 32), revealed.nonce.dropLast(), revealed.nonce + [0]] {
       XCTAssertNil(mac.code(revealing: wrong))

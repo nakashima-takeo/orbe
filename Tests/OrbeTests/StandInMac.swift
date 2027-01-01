@@ -12,7 +12,6 @@ import XCTest
 final class StandInMac {
   enum Answer {
     case result(any Encodable)
-    case refusal(Int)
     case hangUp
     case silence
   }
@@ -125,12 +124,6 @@ private final class Visit {
   private struct Reply: Encodable {
     let id: Int
     var result: AnyEncodable?
-    var error: Refusal?
-  }
-
-  private struct Refusal: Encodable {
-    let code: Int
-    let message = ""
   }
 
   private struct AnyEncodable: Encodable {
@@ -163,7 +156,6 @@ private final class Visit {
       var reply = Reply(id: request.id)
       switch mac.answer(to: request.method, line) {
       case .result(let value): reply.result = AnyEncodable(value: value)
-      case .refusal(let code): reply.error = Refusal(code: code)
       case .hangUp: return channel.close()
       case .silence: continue
       }

@@ -168,6 +168,8 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
     XCTAssertEqual(selected(palette)?.label, "登録", "番号は替わっていない")
     proposal = try mac.propose(device, with: info)
     XCTAssertEqual(selected(palette)?.label, "登録しない", "番号が替わっても、選択が残る")
+    proposal.wire.teardown()
+    pumpMain(until: { mac.pending?.visitor == nil }, "切断に気づかない")
 
     try activate("登録", in: palette)
     XCTAssertEqual(labels(palette), ["登録を解除", "閉じる"])
@@ -175,6 +177,8 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
     palette.render.onActivate()
     XCTAssertEqual(palette.render.caption, "\(device.name) を登録しました")
     XCTAssertEqual(selected(palette)?.label, device.name)
+    XCTAssertEqual(selected(palette)?.detail, "登録 たった今・最後の接続 なし")
+    _ = try mac.signIn(proposal.device)
     XCTAssertEqual(selected(palette)?.detail, "登録 たった今・最後の接続 たった今")
   }
 
