@@ -114,6 +114,52 @@ extension HarnessAutoFallbackEngineTests {
     }
   }
 
+  func testRestoredChildResumesAtTheConfiguredAgyAfterRecovery() throws {
+    let store = HarnessConversationStore.open()
+    defer { store.close() }
+    let registry = HarnessHubRegistry(store: store)
+    defer { Support.shutdownAll(registry) }
+    let original = try Support.awaitMain {
+      try await registry.openNew(
+        Support.makeOptions(kind: .codex, model: "fake-small", store: store))
+    }
+    let world = HarnessFallbackWorld(chain: [Support.fake(.agy)])
+    world.install(on: original)
+    original.submitHuman(try Support.toolLine("Agent", ["cli": "agy", "prompt": "!say 初回"]))
+    Support.waitForOutcomes(in: original, atLeast: 2)
+    let saved = try XCTUnwrap(original.sessionSnapshot(id: "s2")?.agentSessionId)
+    Support.shutdownAll(registry)
+    let previous = HarnessPromptLog(name: "previous")
+    let next = HarnessRequestLog()
+    var current = Support.fakeCommand(.agy, arguments: previous.launchArguments)
+    let hub = try Support.awaitMain {
+      try await registry.openResumed(
+        conversationId: original.conversationId,
+        options: Support.makeResumeOptions(
+          launcher: { kind in
+            kind == .agy ? current : Support.fakeCommand(kind)
+          }, store: store))
+    }
+    world.install(on: hub)
+    hub.recoveryServices.agyAdapterCommand = { current }
+    world.exhaust(.agy)
+    hub.submitHuman(try Support.toolLine("Agent", ["resume": "s2", "prompt": "!say 再開"]))
+    pumpMain(until: { Probe.isWaitingRecovery(hub, "s2") }, "復元した子の回復待ち")
+    current = Support.fakeCommand(.agy, arguments: next.launchArguments)
+    world.recover(.agy)
+    world.fireLatestTimer()
+    Support.waitForOutcomes(in: hub, sessionId: "s2", atLeast: 2)
+    let requests = next.all.filter {
+      ["session/resume", "session/prompt"].contains($0["method"]?.stringValue ?? "")
+    }
+    XCTAssertEqual(
+      requests.compactMap { $0["method"]?.stringValue }, ["session/resume", "session/prompt"])
+    XCTAssertEqual(requests.compactMap { $0["params"]?["sessionId"]?.stringValue }, [saved, saved])
+    XCTAssertEqual(
+      requests.last?["params"]?["prompt"]?.arrayValue?.first?["text"], .string("!say 再開"))
+    XCTAssertTrue(previous.texts.isEmpty)
+  }
+
   func testAdditionalInputKeepsTheUndeliveredAgyTargetCheck() throws {
     for (matches, addsInput) in [(true, false), (true, true), (false, false), (false, true)] {
       let agyLog = HarnessRequestLog()
@@ -156,6 +202,15 @@ extension HarnessAutoFallbackEngineTests {
       XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.kind, matches ? .agy : .codex)
       XCTAssertEqual(agyLog.sent.filter { $0 == "session/prompt" }.count, matches ? 1 : 0)
       XCTAssertEqual(codexLog.texts.count - earlier, matches ? 0 : 1)
+      let requests = agyLog.all.filter { $0["method"] == .string("session/prompt") }
+      let prompts =
+        requests.flatMap { $0["params"]?["prompt"]?.arrayValue ?? [] }
+        .compactMap { $0["text"]?.stringValue } + codexLog.texts.dropFirst(earlier)
+      XCTAssertEqual(prompts.count, 1)
+      let inputs = prompts.flatMap { $0.components(separatedBy: "\n") }.filter {
+        $0.hasPrefix("!say ")
+      }
+      XCTAssertEqual(inputs, addsInput ? [input, next] : [input])
       XCTAssertEqual(Probe.outcomes(hub).count, 1)
       XCTAssertTrue(hub.queuedHumanInputs.isEmpty)
       XCTAssertTrue(world.pendingTimers.isEmpty)

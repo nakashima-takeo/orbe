@@ -18,43 +18,6 @@ final class HarnessUsageEngineTests: OrbeTestCase {
     return (store, HarnessHubRegistry(store: store))
   }
 
-  func testAgyUsageNotificationsFollowTheWorkspaceWhereAConversationResumes() throws {
-    let (store, registry) = openRegistry()
-    defer { store.close() }
-    defer { Support.shutdownAll(registry) }
-    let saved = UUID()
-    let current = UUID()
-    let original = try Support.awaitMain {
-      try await registry.openNew(Support.makeOptions(workspaceId: saved))
-    }
-    original.submitHuman("!say a")
-    Support.waitForOutcomes(in: original, atLeast: 1)
-    Support.shutdownAll(registry)
-    let resumed = try Support.awaitMain {
-      try await registry.openResumed(
-        conversationId: original.conversationId,
-        options: HarnessHubResumeOptions(
-          adapterLauncher: Support.fakeLauncher(), contextProvider: TrustingContextProvider(),
-          contextWorkspaceId: current, relayBinaryPath: HarnessTestSupport.orbeMcpPath))
-    }
-    let other = try Support.awaitMain {
-      try await registry.openNew(Support.makeOptions(workspaceId: saved))
-    }
-    registry.probeSourceProvider = { _, _ in
-      XCTFail("通知先の選択時に実行ファイルを解決しました。")
-      return nil
-    }
-    func settings(_ id: UUID) -> EffectiveSettings {
-      var layer = SettingsLayer()
-      layer[SettingKeys.harnessAdapterCommandAgy] = id == saved ? "a acp" : "b acp"
-      return EffectiveSettings(layer)
-    }
-    XCTAssertEqual(
-      registry.hubIds(forAgyCommand: "a acp", settings: settings), [ObjectIdentifier(other)])
-    XCTAssertEqual(
-      registry.hubIds(forAgyCommand: "b acp", settings: settings), [ObjectIdentifier(resumed)])
-  }
-
   func testContextUsageFollowsUpdatesAndKeepsOmittedCost() throws {
     let hub = try Support.awaitMain { try await HarnessHub.start(Support.makeOptions()) }
     defer { Support.shutdown(hub) }
@@ -314,5 +277,79 @@ final class HarnessUsageEngineTests: OrbeTestCase {
     Support.awaitMainVoid { await pending.value }
     store.refresh(kinds: [.claude], isManual: true)
     XCTAssertTrue(reasons.isEmpty)
+  }
+}
+
+extension HarnessUsageEngineTests {
+  func testAgyUsageNotificationsFollowTheWorkspaceWhereAConversationResumes() throws {
+    let provider = StubHarnessUsageProvider()
+    HarnessUsageProviderFactory.makeOverride = { provider }
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    let registry = runtime.hubRegistry
+    defer {
+      Support.shutdownAll(registry)
+      runtime.finalizeForTermination()
+    }
+    let saved = UUID()
+    let current = UUID()
+    let first = HarnessPromptLog(name: "saved")
+    let second = HarnessPromptLog(name: "resumed")
+    runtime.effectiveSettingsForWorkspace = { id in
+      var layer = SettingsLayer()
+      let log = id == saved ? first : second
+      layer[SettingKeys.harnessAdapterCommandAgy] =
+        "'\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy "
+        + log.launchArguments.map(ShellWord.quoted).joined(separator: " ")
+      return EffectiveSettings(layer)
+    }
+    let resumed = try resumeConversation(in: runtime, saved: saved, current: current)
+    let other = try HarnessAgyConversationCommands().open(in: runtime, workspace: saved)
+    let world = HarnessFallbackWorld(chain: [Support.fake(.agy)])
+    try runtime.configStore.setGlobalFallbackPriority(world.chain)
+    runtime.usageStore.now = { world.now }
+    provider.outcomes.set([
+      .agy: .loaded(
+        pools: [HarnessFallbackFixtures.pool("gemini", fiveHour: 100, resetsIn: 60)], overage: nil)
+    ])
+    for hub in [resumed, other] {
+      world.installTimer(on: hub)
+      Support.awaitMainVoid { await hub.recoveryServices.refreshUsage([.agy]) }
+      hub.submitHuman("!say 回復")
+      pumpMain(until: { HarnessAutoFallbackProbe.isWaitingRecovery(hub) })
+    }
+    world.now += 61
+    provider.outcomes.set([
+      .agy: .loaded(pools: [HarnessFallbackFixtures.pool("gemini", fiveHour: 10)], overage: nil)
+    ])
+    Support.awaitMainVoid { await resumed.recoveryServices.refreshUsage([.agy]) }
+    Support.waitForOutcomes(in: resumed, atLeast: 2)
+    XCTAssertEqual(second.texts, ["!say 回復"])
+    XCTAssertEqual(first.texts, ["!say 初回"])
+    XCTAssertTrue(HarnessAutoFallbackProbe.isWaitingRecovery(other))
+    Support.awaitMainVoid { await other.recoveryServices.refreshUsage([.agy]) }
+    Support.waitForOutcomes(in: other, atLeast: 1)
+    XCTAssertEqual(first.texts, ["!say 初回", "!say 回復"])
+    XCTAssertEqual(second.texts, ["!say 回復"])
+  }
+
+  private func resumeConversation(in runtime: HarnessRuntime, saved: UUID, current: UUID) throws
+    -> HarnessHub
+  {
+    let registry = runtime.hubRegistry
+    let commands = HarnessAgyConversationCommands()
+    let original = try commands.open(in: runtime, workspace: saved)
+    original.submitHuman("!say 初回")
+    Support.waitForOutcomes(in: original, atLeast: 1)
+    Support.shutdownAll(registry)
+    return try Support.awaitMain {
+      try await registry.openResumed(
+        conversationId: original.conversationId,
+        options: HarnessHubResumeOptions(
+          adapterLauncher: runtime.makeAdapterLauncher {
+            runtime.effectiveSettingsForWorkspace(current)
+          },
+          contextProvider: TrustingContextProvider(),
+          contextWorkspaceId: current, relayBinaryPath: HarnessTestSupport.orbeMcpPath))
+    }
   }
 }
