@@ -26,11 +26,11 @@ import Testing
       let hasContent =
         switch detail.body {
         case .content(.message, _), .content(.loading, _): false
-        case .request, .content: true
+        case .request, .content, .start: true
         }
       #expect(hasContent == (screen != .unreadable), "\(detail.header.title)")
     }
-    let isRoot = [.list, .offline, .spaces, .connecting, .none].contains(screen)
+    let isRoot = [.list, .offline, .spaces, .connecting, .none, .starts].contains(screen)
     #expect(state.path.isEmpty == isRoot)
   }
 }

@@ -18,15 +18,7 @@ struct NewConversationScreen: View {
       ?? options.first
     VStack(spacing: 0) {
       if let header = state.header(of: workspace, title: "新しい会話") { ScreenHeader(header) }
-      OrbeMark(size: 56)
-        .background {
-          Glow(
-            color: Palette.accent.opacity(0.2), radii: CGSize(width: 260, height: 200),
-            reach: 0.75)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipped()
-        .showingNotice()
+      OrbeMarkArea()
       VStack(spacing: 10) {
         VStack(spacing: 0) {
           if case .choice(let place) = worktree {

@@ -39,7 +39,7 @@ extension SampleScreen {
   private var root: RootTab {
     switch self {
     case .spaces, .rate, .server, .new, .add, .confirm, .refused, .settings, .dormant, .notice,
-      .sources, .partial, .picked, .folder:
+      .sources, .partial, .picked, .folder, .creating, .starts:
       .workspaces
     default: .agents
     }
@@ -48,7 +48,7 @@ extension SampleScreen {
   private var path: [Route] {
     let registration = SampleData.registration
     return switch self {
-    case .list, .offline, .spaces, .connecting, .none: []
+    case .list, .offline, .spaces, .connecting, .none, .starts: []
     case .gw, .fail: [.detail(.tab(SampleData.gatewayTab))]
     case .emit, .sending, .answered: [.detail(.tab(SampleData.emitTab))]
     case .plan: [.detail(.tab(SampleData.reconnectTab))]
@@ -59,6 +59,7 @@ extension SampleScreen {
     case .server: [.detail(.tab(SampleData.serverTab))]
     case .new, .notice, .picked, .folder: [.newConversation(Self.core)]
     case .sources, .partial: [.newConversation(Self.core), .worktreeSources(Self.core)]
+    case .creating: [.detail(.start(SampleData.wordingStart))]
     case .add: [.settings(), .addMac]
     case .confirm: [.settings(), .addMac, .confirmMac(registration)]
     case .refused: [.settings(), .addMac, .confirmMac(registration, failure: .unreachable)]
@@ -87,6 +88,7 @@ extension SampleScreen {
     case .cut:
       data.macs[0].link = .unreachable(
         .tailscaleOff, lastConnected: now.addingTimeInterval(-60 * 60 * 24))
+    case .creating, .starts: data.macs[0].contents?.starts = SampleData.startsInProgress
     default: break
     }
     return data

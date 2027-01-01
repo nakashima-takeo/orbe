@@ -25,6 +25,7 @@ struct DetailScreen: View {
           RequestView(request: request, content: content, ending: ending).id(request)
         case .content(let content, let footer):
           DetailContentView(content: content, footer: footer)
+        case .start(let start): StartView(start: start)
         }
       } else {
         ScreenHeader("")
@@ -42,6 +43,9 @@ struct DetailScreen: View {
     .onChange(of: detail, initial: true) {
       last = detail
       if isOpen { state.shown = detail.map { (subject, $0) } }
+    }
+    .onChange(of: isOpen && state.hasGone(subject), initial: true) { _, hasGone in
+      if hasGone { state.path = [] }
     }
   }
 }

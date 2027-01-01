@@ -17,11 +17,12 @@ import Foundation
   @discardableResult func read(_ source: Source) async -> Bool
 
   func answer(_ request: RequestRef, with answer: Answer) async throws(Failure) -> Receipt
-  func instruct(_ tab: TabRef, _ text: String, attempt: UUID) async throws(Failure) -> Start
+  func instruct(_ tab: TabRef, _ text: String, attempt: UUID) async throws(Failure)
+    -> InstructionResult
   func start(
     in workspace: WorkspaceRef, from source: WorktreeSource.ID?, agent: StartOption.ID,
     prompt: String, attempt: UUID
-  ) async throws(Failure) -> (TabRef, Start)
+  ) async throws(Failure) -> StartResult
   func markRead(_ tab: TabRef)
 
   func registration(from code: String) throws(Registration.CodeFailure) -> Registration
@@ -49,7 +50,12 @@ enum Receipt: Equatable, Sendable {
   case accepted, alreadyAnswered
 }
 
-enum Start: Equatable, Sendable {
+enum InstructionResult: Equatable, Sendable {
   case started
   case notStarted(message: String?)
+}
+
+enum StartResult: Equatable, Sendable {
+  case received
+  case opened(TabRef, InstructionResult)
 }

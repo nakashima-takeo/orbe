@@ -57,7 +57,8 @@ struct NotRequest: Error {
 
 @MainActor @Observable final class HeldMacs: Macs {
   let sample: SampleMacs
-  var start = Start.started
+  var start = InstructionResult.started
+  var listsStarts = false
   var receipt = Receipt.accepted
   var canSave = true
   private(set) var attempts: [UUID] = []
@@ -117,7 +118,9 @@ struct NotRequest: Error {
     return receipt
   }
 
-  func instruct(_ tab: TabRef, _ text: String, attempt: UUID) async throws(Failure) -> Start {
+  func instruct(_ tab: TabRef, _ text: String, attempt: UUID) async throws(Failure)
+    -> InstructionResult
+  {
     attempts.append(attempt)
     try await hold()
     if start == .started {
@@ -131,13 +134,23 @@ struct NotRequest: Error {
   func start(
     in workspace: WorkspaceRef, from source: WorktreeSource.ID?, agent: StartOption.ID,
     prompt: String, attempt: UUID
-  ) async throws(Failure) -> (TabRef, Start) {
+  ) async throws(Failure) -> StartResult {
     attempts.append(attempt)
     try await hold()
-    let (tab, _) = try await sample.start(
+    if listsStarts {
+      sample.update(workspace.mac) {
+        $0.starts.append(
+          Mac.Start(
+            id: attempt, workspaceID: workspace.id, agent: agent, state: .starting, excerpt: prompt)
+        )
+      }
+      return .received
+    }
+    let result = try await sample.start(
       in: workspace, from: source, agent: agent, prompt: prompt, attempt: attempt)
-    if start != .started { sample.openWithoutReport(tab) }
-    return (tab, start)
+    guard case .opened(let tab, _) = result, start != .started else { return result }
+    sample.openWithoutReport(tab)
+    return .opened(tab, start)
   }
 
   func registration(from code: String) throws(Registration.CodeFailure) -> Registration {

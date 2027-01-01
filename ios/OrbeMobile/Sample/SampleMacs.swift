@@ -72,7 +72,9 @@ import Observation
     return .accepted
   }
 
-  func instruct(_ tab: TabRef, _ text: String, attempt: UUID) async throws(Failure) -> Start {
+  func instruct(_ tab: TabRef, _ text: String, attempt: UUID) async throws(Failure)
+    -> InstructionResult
+  {
     try await reach(for: .instruct)
     conversations[tab] = Conversation(prompt: Excerpt(text: text))
     update(tab.mac) { setState(.working, of: tab.id, in: &$0) }
@@ -82,7 +84,7 @@ import Observation
   func start(
     in workspace: WorkspaceRef, from source: WorktreeSource.ID?, agent: StartOption.ID,
     prompt: String, attempt: UUID
-  ) async throws(Failure) -> (TabRef, Start) {
+  ) async throws(Failure) -> StartResult {
     try await reach(for: .start)
     let last = all[workspace.mac]?.contents?.tabs.map(\.id).max() ?? 0
     let tab = TabRef(mac: workspace.mac, id: last + 1)
@@ -95,7 +97,7 @@ import Observation
           agent: agent == "harness" ? "claude" : agent,
           activity: Mac.Activity(state: .working, changedAt: now)))
     }
-    return (tab, .started)
+    return .opened(tab, .started)
   }
 
   func markRead(_ tab: TabRef) {
@@ -198,7 +200,7 @@ import Observation
     }
   }
 
-  private func update(_ mac: Mac.ID, _ change: (inout Mac.Contents) -> Void) {
+  func update(_ mac: Mac.ID, _ change: (inout Mac.Contents) -> Void) {
     guard let index = all.firstIndex(where: { $0.id == mac }), var contents = all[index].contents
     else { return }
     change(&contents)

@@ -157,7 +157,7 @@ struct Notice: Equatable {
     guard isActive else { return }
     isActive = false
     opening?.cancel()
-    for case .detail(.tab(let tab)) in path { macs.markRead(tab) }
+    markRead(in: path)
     await macs.suspend()
   }
 
@@ -166,8 +166,14 @@ struct Notice: Equatable {
     opening?.cancel()
     query = ""
     notice = nil
-    for case .detail(.tab(let tab)) in old.dropFirst(path.count) { macs.markRead(tab) }
+    markRead(in: old.dropFirst(path.count))
     if path.count > old.count { tidyDrafts() }
+  }
+
+  private func markRead(in routes: some Sequence<Route>) {
+    for case .detail(let subject) in routes {
+      if let tab = macs.all.tab(shownBy: subject) { macs.markRead(tab) }
+    }
   }
 
   // 一覧へ戻るアニメーションの間も、閉じる画面が答えを表示しているので、次に画面を開く時に行う。
@@ -231,14 +237,20 @@ extension AppState {
       self[opening: workspace].agent = agent
       let attempt = self[opening: workspace].attempt()
       do throws(Failure) {
-        let (tab, start) = try await macs.start(
+        let result = try await macs.start(
           in: workspace, from: place.source, agent: agent,
           prompt: self[opening: workspace].instruction, attempt: attempt)
         openings[workspace] = nil
-        var outcome = outcome(of: start, in: tab, since: nil, text: nil)
-        progress[.instruct(tab)] = outcome.progress
-        outcome.progress = nil
-        return outcome
+        switch result {
+        case .received:
+          return Outcome(
+            notice: "送信しました", next: .start(StartRef(mac: workspace.mac, id: attempt)))
+        case .opened(let tab, let result):
+          var outcome = outcome(of: result, in: tab, since: nil, text: nil)
+          progress[.instruct(tab)] = outcome.progress
+          outcome.progress = nil
+          return outcome
+        }
       } catch {
         if error.hasResult { self[opening: workspace].endAttempt() }
         throw error
@@ -281,23 +293,23 @@ extension AppState {
     var progress: Progress?
     var notice: String?
     var warning: String?
-    var next: TabRef?
+    var next: Subject?
   }
 
   private func outcome(
-    of start: Start, in tab: TabRef, since: Date?, text: String?
+    of result: InstructionResult, in tab: TabRef, since: Date?, text: String?
   ) -> Outcome {
     let activity = macs.all.tab(tab)?.activity
     let hasChanged = activity?.changedAt != since
-    switch (start, activity?.state) {
+    switch (result, activity?.state) {
     case (.started, _),
       (.notStarted, .working) where hasChanged,
       (.notStarted, .done) where hasChanged:
-      return Outcome(notice: "送信しました", next: tab)
+      return Outcome(notice: "送信しました", next: .tab(tab))
     case (.notStarted(let message), _):
       return Outcome(
         progress: .notStarted(Stall(since: activity?.changedAt, text: text, message: message)),
-        warning: macs.all[tab.mac]?.notStartedText, next: tab)
+        warning: macs.all[tab.mac]?.notStartedText, next: .tab(tab))
     }
   }
 
@@ -325,7 +337,8 @@ extension AppState {
     await perform(.answer(request), choice, named: name) { () throws(Failure) in
       let receipt = try await macs.answer(request, with: answer)
       return Outcome(
-        progress: .accepted, notice: receipt == .accepted ? "回答を送信しました" : "すでに回答済みです", next: tab)
+        progress: .accepted, notice: receipt == .accepted ? "回答を送信しました" : "すでに回答済みです",
+        next: tab.map(Subject.tab))
     }
   }
 
@@ -341,7 +354,7 @@ extension AppState {
       let outcome = try await work()
       progress[operation] = outcome.progress
       if path.last == origin {
-        path = outcome.next.map { [.detail(.tab($0))] } ?? []
+        show(outcome.next)
       } else if let warning = outcome.warning {
         warn(warning, about: name)
       }
@@ -352,6 +365,11 @@ extension AppState {
       let failure = failure(of: operation) ?? error
       warn(failure.text(on: operation.mac(in: macs.all)), about: name)
     }
+  }
+
+  private func show(_ next: Subject?) {
+    guard let next else { return path = [] }
+    if !isOpen(next) { path = [.detail(next)] }
   }
 
   private func showsFailure(of operation: Operation) -> Bool {

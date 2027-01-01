@@ -3,11 +3,13 @@ import Foundation
 enum Subject: Hashable, Sendable {
   case tab(TabRef)
   case request(RequestRef)
+  case start(StartRef)
 
   var mac: Mac.ID {
     switch self {
     case .tab(let ref): ref.mac
     case .request(let ref): ref.mac
+    case .start(let ref): ref.mac
     }
   }
 }
@@ -39,6 +41,13 @@ extension Mac {
   func localTime(_ date: Date) -> Date { date.addingTimeInterval(-clockOffset) }
 }
 
+extension Mac.Start {
+  var title: String {
+    let mark = number.map { "#\($0) " } ?? ""
+    return mark + (name ?? excerpt ?? "新しい会話")
+  }
+}
+
 extension Mac.Request {
   static let endedText = "この問い合わせは終了しています"
 }
@@ -64,6 +73,20 @@ extension [Mac] {
   func label(for mac: Mac) -> String? { count > 1 ? mac.name : nil }
 
   func tab(_ ref: TabRef) -> Mac.Tab? { self[ref.mac]?.contents?.tab(ref.id) }
+
+  func conversation(startedAs ref: StartRef) -> Mac.StartedConversation? {
+    self[ref.mac]?.contents?.conversation(startedAs: ref.id)
+  }
+
+  func tab(shownBy subject: Subject) -> TabRef? {
+    switch subject {
+    case .tab(let ref): return ref
+    case .request: return nil
+    case .start(let ref):
+      guard case .tab(let tab) = conversation(startedAs: ref) else { return nil }
+      return TabRef(mac: ref.mac, id: tab.id)
+    }
+  }
 
   func workspace(_ ref: WorkspaceRef) -> Mac.Workspace? {
     self[ref.mac]?.contents?.workspaces.first { $0.id == ref.id }
@@ -91,6 +114,13 @@ extension [Mac] {
   }
 }
 
+extension Mac {
+  enum StartedConversation: Equatable {
+    case pending(Start)
+    case tab(Tab)
+  }
+}
+
 extension Mac.Contents {
   struct Origin {
     let workspace: String
@@ -98,6 +128,35 @@ extension Mac.Contents {
   }
 
   func tab(_ id: Mac.Tab.ID) -> Mac.Tab? { tabs.first { $0.id == id } }
+
+  func conversation(startedAs id: Mac.Start.ID) -> Mac.StartedConversation? {
+    let start = starts.first { $0.id == id }
+    if start?.state != .failed, let tab = tabs.first(where: { $0.startID == id }) {
+      return .tab(tab)
+    }
+    return start.map(Mac.StartedConversation.pending)
+  }
+
+  func start(of tab: Mac.Tab) -> Mac.Start? {
+    tab.startID.flatMap { id in starts.first { $0.id == id } }
+  }
+
+  // 始まったことが分かる前に Orbe を開き直すと、動き出した後も Mac の記録が残る。
+  func stalledStart(of tab: Mac.Tab) -> Mac.Start? {
+    guard let start = start(of: tab), [.notStarted, .unknown].contains(start.state) else {
+      return nil
+    }
+    return switch tab.activity?.state {
+    case .waiting, .working, .done: nil
+    case .idle, nil: start
+    }
+  }
+
+  // エージェントの最初の報告が届くまで、タブの題とエージェントからは、どの会話かが分からない。
+  func heading(of tab: Mac.Tab) -> (title: String, agent: String?) {
+    guard tab.activity == nil, let start = start(of: tab) else { return (tab.title, tab.agent) }
+    return (start.title, start.agent)
+  }
 
   func workspaceName(_ id: Mac.Workspace.ID) -> String {
     workspaces.first { $0.id == id }?.name ?? ""

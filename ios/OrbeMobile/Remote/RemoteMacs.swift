@@ -77,7 +77,9 @@ import OrbeRemoteWire
     return receipt
   }
 
-  func instruct(_ tab: TabRef, _ text: String, attempt: UUID) async throws(Failure) -> Start {
+  func instruct(_ tab: TabRef, _ text: String, attempt: UUID) async throws(Failure)
+    -> InstructionResult
+  {
     let before = row(of: tab)?.stateChangedAt
     let request = SendInstructionRequest(tabId: tab.id, text: text, requestId: attempt)
     let reply = try await deliver(
@@ -100,7 +102,7 @@ import OrbeRemoteWire
   func start(
     in workspace: WorkspaceRef, from source: WorktreeSource.ID?, agent: StartOption.ID,
     prompt: String, attempt: UUID
-  ) async throws(Failure) -> (TabRef, Start) {
+  ) async throws(Failure) -> StartResult {
     let request = StartConversationRequest(
       workspaceId: workspace.id, agent: agent, prompt: prompt, requestId: attempt, source: source)
     let reply = try await deliver(attempt, to: workspace.mac) { link throws(RequestFailure) in
@@ -110,7 +112,8 @@ import OrbeRemoteWire
     switch (reply.outcome, tab) {
     case (.started, let tab?), (.notStarted, let tab?):
       await wait { [weak self] in self?.row(of: tab) != nil }
-      return (tab, reply.outcome == .started ? .started : .notStarted(message: reply.message))
+      return .opened(
+        tab, reply.outcome == .started ? .started : .notStarted(message: reply.message))
     case (.failed, _): throw Failure(reason: reply.message)
     case (.unknown, _), (_, nil): throw .unconfirmed
     }
