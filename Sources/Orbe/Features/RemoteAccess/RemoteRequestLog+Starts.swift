@@ -62,6 +62,22 @@ extension RemoteRequestLog {
       state: state, startedAt: start.startedAt, promptExcerpt: start.promptExcerpt,
       number: start.number, title: start.title, message: message)
   }
+
+  func content(of startId: UUID) throws(ControlError) -> StartContent {
+    guard let start = entry(of: startId)?.start else {
+      throw ControlError(code: -32004, message: "start not found")
+    }
+    do {
+      return StartContent(prompt: try prompts.read(startId), source: start.source)
+    } catch {
+      throw ControlError(
+        code: -32000, message: "cannot read the prompt: \(error.localizedDescription)")
+    }
+  }
+
+  private func entry(of startId: UUID) -> Entry? {
+    entries.first { $0.start != nil && $0.key.requestId == startId }
+  }
 }
 
 extension RemoteRequestLog.Entry {

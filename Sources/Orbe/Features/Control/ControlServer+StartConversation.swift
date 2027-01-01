@@ -51,4 +51,16 @@ extension ControlServer {
       }
     }
   }
+
+  func getStart(deviceKey: Data, id: Any?, params: ControlParams, conn: Connection) {
+    conn.answer(id: id) {
+      do throws(ControlError) {
+        let request = try params.decoded(StartRequest.self)
+        let access = try self.requireRemoteAccess(for: .device(key: deviceKey))
+        return try Self.object(access.requestLog.content(of: request.startId))
+      } catch {
+        return .failure(error)
+      }
+    }
+  }
 }

@@ -32,6 +32,7 @@ final class RemoteRequestLog {
   private static let endedStartLimit = 20
 
   var onChange: () -> Void = {}
+  let prompts: RemoteStartPrompts
   private let url: URL
   private let date: () -> Date
   private(set) var entries: [Entry] { didSet { onChange() } }
@@ -39,9 +40,11 @@ final class RemoteRequestLog {
 
   init(directory: URL, date: @escaping () -> Date = Date.init) {
     url = directory.appendingPathComponent(Self.fileName)
+    prompts = RemoteStartPrompts(directory: directory)
     self.date = date
     entries =
       (try? JSONDecoder().decode([Entry].self, from: Data(contentsOf: url))) ?? []
+    prompts.removeAll(except: startIds)
   }
 
   func run<Reply: Codable & Sendable>(
@@ -118,6 +121,7 @@ final class RemoteRequestLog {
         code: -32602, message: "invalid requestId: already used by another device")
     }
     do {
+      if let conversation { try prompts.save(conversation.prompt, of: key.requestId) }
       let entry = Entry(
         key: key, verb: verb, reply: try JSONEncoder().encode(reply),
         start: conversation.map { Start($0, at: date()) })
@@ -126,6 +130,7 @@ final class RemoteRequestLog {
       return entry
     } catch {
       entries.removeAll { $0.key == key }
+      prompts.removeAll(except: startIds)
       throw ControlError(code: -32000, message: "cannot save: \(error.localizedDescription)")
     }
   }
@@ -156,6 +161,7 @@ final class RemoteRequestLog {
 
   private func save() throws {
     try PrivateFile.write(JSONEncoder().encode(entries), to: url)
+    prompts.removeAll(except: startIds)
   }
 
   private func saveOrLog() {
