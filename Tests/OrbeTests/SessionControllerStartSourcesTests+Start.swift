@@ -89,6 +89,24 @@ extension SessionControllerStartSourcesTests {
     }
   }
 
+  func testAnIssueStartsWhenGitHubIsTheLastToAnswer() throws {
+    gitHub.issues = [.issue(12)]
+    gitHub.isHeld = true
+    let run = try beginConversation(from: "issue:12")
+    pumpMain(
+      until: {
+        guard let facts = session.worktreeStarts.values.first?.sources.facts,
+          case .settled = facts.remoteLedger
+        else { return false }
+        return facts.remoteFetchLanded
+      }, timeout: 20, "前提: fetch と、push 先のリポジトリの照合は終わっている")
+    gitHub.deliver()
+    nextTurn()
+    XCTAssertTrue(run.saved.isEmpty, "前提: Issue の一覧は、まだ届いていない")
+    gitHub.deliver()
+    XCTAssertEqual(try finish(run).outcome, .started)
+  }
+
   func testANewBranchIsMadeFromTheDefaultBranchWhateverTheMacUsedLast() throws {
     gitHub.issues = [.issue(12)]
     try advanceOrigin("main")

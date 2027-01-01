@@ -229,7 +229,7 @@ final class SessionControllerStartSourcesTests: OrbeTestCase {
 
   func testTheListIsReturnedInTenSecondsWithWhatIsKnown() throws {
     try holdFetches()
-    gitHub.repository = nil
+    gitHub.isHeld = true
     var listed: StartSources?
     Task { listed = try? await self.session.controlStartSources(.init(workspaceId: self.ids.main)) }
     pumpMain(until: { gitHub.asked == 1 && hasReachedGate }, "問い合わせが始まらない")
@@ -293,23 +293,37 @@ final class SessionControllerStartSourcesTests: OrbeTestCase {
 final class StartSourceGitHub {
   static let repo = GitHubRepoName(nameWithOwner: "acme/app")
 
-  var repository: Result<GitHubRepoName, GitHubRepositoryUnavailable>? = .success(repo)
+  var repository: Result<GitHubRepoName, GitHubRepositoryUnavailable> = .success(repo)
   var issues: [GitHubOpenItem] = []
   var pullRequests: [GitHubOpenItem] = []
   var fails = false
+  var isHeld = false
+  private var held: [() -> Void] = []
   private(set) var asked = 0
   private(set) lazy var lists = GitHubOpenLists(
     source: GitHubOpenLists.Source(
       defaultRepository: { _, completion in
         self.asked += 1
-        if let repository = self.repository { completion(repository) }
+        self.answer { completion(self.repository) }
       },
       openItems: { _, kind, page, finished in
-        if !self.fails { page(kind == .issue ? self.issues : self.pullRequests) }
-        finished(!self.fails)
+        self.answer {
+          if !self.fails { page(kind == .issue ? self.issues : self.pullRequests) }
+          finished(!self.fails)
+        }
       },
       reviewRequests: { _, _ in }),
     viewer: GitHubViewer())
+
+  private func answer(_ body: @escaping () -> Void) {
+    if isHeld { held.append(body) } else { body() }
+  }
+
+  func deliver() {
+    let answers = held
+    held = []
+    for answer in answers { answer() }
+  }
 }
 
 extension GitHubOpenItem {
