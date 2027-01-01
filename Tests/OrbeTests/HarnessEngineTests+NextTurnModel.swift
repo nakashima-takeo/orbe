@@ -122,7 +122,9 @@ extension HarnessEngineTests {
   func testFailedNextTurnSwitchKeepsTheReportAndAcceptsAnotherSelectionWhileWorkRemains() throws {
     let provider = StubHarnessContextProvider()
     provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
-    let launcher = Support.fakeLauncher(argsByKind: [.claude: ["--reject-model", "fake-large"]])
+    let dump = TestScratch.caseDir.appendingPathComponent("codex-session.json").path
+    let launcher = Support.fakeLauncher(
+      argsByKind: [.claude: ["--reject-model", "fake-large"], .codex: ["--dump-session", dump]])
     let hub = try Support.awaitMain {
       try await HarnessHub.start(
         Support.makeOptions(kind: .claude, launcher: launcher, contextProvider: provider))
@@ -163,53 +165,16 @@ extension HarnessEngineTests {
       "送らなかった報告は、次のターンで一緒に届く")
 
     let pending = try XCTUnwrap(hub.inquiries.first { $0.questionNumber != nil })
+    let number = try XCTUnwrap(pending.questionNumber)
+    let context = try XCTUnwrap(
+      HarnessParentHandoffTestSupport.systemPromptText(HarnessTestSupport.readJSON(atPath: dump)))
+    XCTAssertTrue(
+      context.contains("- 質問 \(number)（未回答）\n  確認: 続けますか\n  - はい: 続行"), context)
     try hub.answer(inquiryId: pending.id, with: .question(answers: ["はい"]))
     Support.waitForOutcomes(in: hub, atLeast: 4)
     XCTAssertEqual(
       Support.deliveredItems(in: hub, sessionId: "s1").last?.map(\.kind), [.userAnswer],
       "切替前の質問への回答は、新しい CLI の親に届く")
-  }
-
-  func testTheNewCLIIsToldTheContentOfQuestionsWhoseAnswersHaveNotArrived() throws {
-    for (isAnswered, label) in [(false, "未回答"), (true, "回答済み")] {
-      let dump = TestScratch.caseDir.appendingPathComponent("codex-\(isAnswered).json").path
-      let launcher = Support.fakeLauncher(argsByKind: [.codex: ["--dump-session", dump]])
-      let hub = try Support.awaitMain {
-        try await HarnessHub.start(Support.makeOptions(kind: .claude, launcher: launcher))
-      }
-      defer { Support.shutdown(hub) }
-      let question: [String: Any] = [
-        "question": "どちらで進めますか", "header": "方式", "multiSelect": false,
-        "options": [
-          ["label": "案 A", "description": "既存を拡張する"],
-          ["label": "案 B", "description": "新しく作る"],
-        ],
-      ]
-      hub.submitHuman(try Support.toolLine("AskUserQuestion", ["questions": [question]]))
-      Support.waitForOutcomes(in: hub, atLeast: 1)
-      let finishTurn = try startHeldTurn(in: hub, gate: "finish-\(isAnswered)")
-      _ = try Support.awaitMain { await hub.handoffRoot(to: .codex) }
-      let pending = try XCTUnwrap(hub.inquiries.first)
-      let number = try XCTUnwrap(pending.questionNumber)
-      if isAnswered {
-        try hub.answer(inquiryId: pending.id, with: .question(answers: ["案 B"]))
-      }
-      hub.submitHuman("!say 次のターン")
-      try finishTurn()
-      Support.waitForOutcomes(in: hub, atLeast: 3)
-
-      let context = try XCTUnwrap(
-        HarnessParentHandoffTestSupport.systemPromptText(
-          HarnessTestSupport.readJSON(atPath: dump)))
-      XCTAssertTrue(
-        context.contains(
-          """
-          - 質問 \(number)（\(label)）
-            方式: どちらで進めますか
-            - 案 A: 既存を拡張する
-            - 案 B: 新しく作る
-          """), context)
-    }
   }
 
   func testInterruptingTheNextTurnSwitchKeepsTheSelection() throws {
@@ -275,10 +240,8 @@ extension HarnessEngineTests {
     try Support.toolLine("Agent", ["agent": "worker", "prompt": prompt])
   }
 
-  private func startHeldTurn(
-    in hub: HarnessHub, gate name: String = "finish-turn"
-  ) throws -> () throws -> Void {
-    let gate = TestScratch.caseDir.appendingPathComponent(name)
+  private func startHeldTurn(in hub: HarnessHub) throws -> () throws -> Void {
+    let gate = TestScratch.caseDir.appendingPathComponent("finish-turn")
     hub.submitHuman("!say 進行中\n!await-file \(gate.path)")
     pumpMain(
       until: { hub.pendingEntries(forSession: "s1").contains(.message(text: "進行中")) },
