@@ -38,7 +38,7 @@ final class HarnessDefaultEffortEditor {
   @ObservationIgnored private let source: HarnessDefaultEffortSource
   @ObservationIgnored private let localization: LocalizationStore
   @ObservationIgnored private let loader: HarnessEffortLoader
-  @ObservationIgnored private let target: HarnessProbeSource?
+  private var target: HarnessProbeSource?
   @ObservationIgnored private var observer: UUID?
   private var choices: HarnessEffortCandidates?
 
@@ -57,11 +57,18 @@ final class HarnessDefaultEffortEditor {
     loader = HarnessEffortLoader(
       kind: kind, model: model, source: source,
       localization: localization)
-    observer = source.probeStore.effortCatalog.observe { [weak self] updated, origin in
-      guard let self, updated == kind, let target = self.target,
+    loader.onFetched = { [weak self] settled in
+      guard let self, self.target?.hasSameConfiguration(as: settled) == true else { return }
+      self.target = settled
+      self.choices = source.probeStore.effortCatalog.candidates(for: settled, model: model)
+    }
+    let catalog = source.probeStore.effortCatalog
+    observer = catalog.observe { [weak self] updated, origin, reportedModel in
+      guard let self, updated == kind, reportedModel == nil || reportedModel == model,
+        let target = self.target,
         origin?.hasSameTarget(as: target) != false
       else { return }
-      self.choices = source.probeStore.effortCatalog.candidates(for: target, model: model)
+      self.choices = self.source.probeStore.effortCatalog.candidates(for: target, model: model)
     }
   }
 

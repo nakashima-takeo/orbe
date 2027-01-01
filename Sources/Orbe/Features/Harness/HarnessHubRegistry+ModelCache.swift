@@ -88,7 +88,7 @@ extension HarnessHubRegistry {
   func recordSessionModelChoice(_ choice: HarnessModelChoice, from source: HarnessProbeSource) {
     let kind = source.kind
     cache(choice, for: kind, from: .conversation(source))
-    onModelCacheUpdated?(kind, choice)
+    onModelCacheUpdated?(source, choice)
     if kind == .claude { emitQuotaModelHintsChangeIfNeeded() }
   }
 }

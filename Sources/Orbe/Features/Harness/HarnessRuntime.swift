@@ -187,9 +187,9 @@ final class HarnessRuntime {
     modelProbeStore.installTask = { [weak adapterCoordinator] kind in
       adapterCoordinator?.installTask(for: kind)
     }
-    hubRegistry.onModelCacheUpdated = { [weak modelProbeStore] kind, choice in
+    hubRegistry.onModelCacheUpdated = { [weak modelProbeStore] source, choice in
       guard !choice.options.isEmpty else { return }
-      modelProbeStore?.clearFailure(for: kind)
+      modelProbeStore?.clearFailure(for: source)
     }
     hubRegistry.onQuotaModelHintsChanged = { [weak self] kind, changedHubIds in
       self?.notifyFallbackPolicyChanged(.modelOptions(kind), targetHubIds: changedHubIds)
@@ -287,7 +287,7 @@ extension HarnessRuntime {
     for kind: HarnessAgentKind, scope: HarnessAdapterInvalidationScope = .all
   ) {
     usageStore.invalidateAdapterConfiguration(for: kind, scope: scope)
-    modelProbeStore.invalidateAdapterConfiguration(for: kind)
+    modelProbeStore.invalidateAdapterConfiguration(for: kind, scope: scope)
     hubRegistry.expireModelCache(for: kind, scope: scope)
   }
 
@@ -297,8 +297,8 @@ extension HarnessRuntime {
         defaults: configStore?.defaultEfforts ?? [:],
         recommended: effortCatalog?.recommendedEfforts ?? [:])
     }
-    hubRegistry.effortCandidatesProvider = { [weak effortCatalog] kind, model in
-      effortCatalog?.candidates(for: kind, model: model)
+    hubRegistry.effortCandidatesProvider = { [weak effortCatalog] source, model in
+      effortCatalog?.fetchedCandidates(for: source)[model]
     }
     hubRegistry.onEffortObserved = { [weak effortCatalog] observation in
       effortCatalog?.record(observation)

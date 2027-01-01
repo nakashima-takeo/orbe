@@ -90,7 +90,7 @@ struct HarnessSettingsContext {
       overagePolicy: settings.harnessFallbackOverage,
       reservedPools: configStore.reservedPools,
       quotasByKind: usageStore?.launchQuotas(
-        agyCommand: settings[SettingKeys.harnessAdapterCommand(for: .agy)]) ?? [:],
+        agyCommand: settings[SettingKeys.harnessAdapterCommand(for: .agy)], cwd: folder) ?? [:],
       adapterStatuses: adapterStatuses,
       modelHints: resolveQuotaModelHints(),
       now: usageStore?.now() ?? Date())

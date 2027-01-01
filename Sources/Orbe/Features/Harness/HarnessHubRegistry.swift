@@ -23,14 +23,15 @@ final class HarnessHubRegistry {
   var onInquiryChange: ((HarnessInquiryQueue.Change) -> Void)?
   var agyQuotaVerifier:
     (@MainActor (String?, HarnessAgyUsageCommand, UUID) async -> HarnessAgyExhaustionVerification)?
-  var onModelCacheUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
+  var onModelCacheUpdated: HarnessModelChoiceObserver?
   var onQuotaModelHintsChanged: (@MainActor (HarnessAgentKind, Set<ObjectIdentifier>) -> Void)?
   var listModelsProvider:
     (@MainActor (HarnessListModelsInput, UUID, HarnessHub) async throws -> String)?
   var fallbackLaunchContextProvider:
     (@MainActor (UUID, HarnessHub?) -> HarnessFallbackLaunchContext?)?
   var probeSourceProvider: (@MainActor (HarnessAgentKind, UUID) -> HarnessProbeSource?)?
-  var effortCandidatesProvider: (@MainActor (HarnessAgentKind, String) -> HarnessEffortCandidates?)?
+  var effortCandidatesProvider:
+    (@MainActor (HarnessProbeSource, String) -> HarnessEffortCandidates?)?
   var agentModelOptionsProbe:
     (
       @MainActor (HarnessAgentKind, HarnessModelProbeCondition, UUID) async ->

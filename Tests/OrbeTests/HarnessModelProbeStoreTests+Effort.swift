@@ -91,6 +91,23 @@ extension HarnessModelProbeStoreTests {
     }
   }
 
+  func testAnOlderConnectionCannotRemoveTheEffortsOfANewerConnection() {
+    let catalog = HarnessEffortCatalog()
+    let source = HarnessProbeSource(kind: .agy, customAdapterCommand: "a acp")
+    let before = ContinuousClock.now
+    catalog.recordFetched(["a": candidates(["low"])], for: .agy, startedAt: .now, source: source)
+    catalog.record(
+      .reported(
+        kind: .agy, model: "a", effort: reported([("high", nil)]),
+        connectedAt: .now, source: source))
+    catalog.record(
+      .reported(
+        kind: .agy, model: "a", effort: reported([("low", "速い")]),
+        connectedAt: before, source: source))
+    XCTAssertEqual(catalog.candidates(for: source, model: "a")?.options.map(\.value), ["high"])
+    XCTAssertEqual(catalog.fetchedCandidates(for: source)["a"]?.options.first?.detail, "速い")
+  }
+
   func testOnlyTheModelsInTheLatestFetchStayFetchedUntilTheAdapterIsReplaced() {
     let runtime = openRuntime()
     defer { runtime.finalizeForTermination() }

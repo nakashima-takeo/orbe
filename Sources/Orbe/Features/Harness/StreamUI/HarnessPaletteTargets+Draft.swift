@@ -20,7 +20,8 @@ extension HarnessModelPaletteTarget {
       settings: latestSettings, workspaceId: workspaceId, cwd: stream.resolvedCwdPath())
     let inspection = HarnessWorkspaceInspection.make(
       settings: latestSettings, runtime: runtime,
-      adapterStatuses: initialCatalog.adapterStatuses)
+      adapterStatuses: initialCatalog.adapterStatuses, workspaceId: workspaceId,
+      cwd: stream.resolvedCwdPath())
     body.updateDraftEnvironment(inspection.environment) { draft, failure in
       if failure == nil { draft.fillUnresolvedKind(from: inspection.makeInitialDraft()) }
       return failure
@@ -69,8 +70,7 @@ extension HarnessModelPaletteTarget {
         return .kept
       },
       efforts: stream.efforts,
-      policy: stream.fallbackPolicy,
-      agyCommand: { settings()[SettingKeys.harnessAdapterCommand(for: .agy)] }
+      policy: stream.fallbackPolicy
     )
   }
 }

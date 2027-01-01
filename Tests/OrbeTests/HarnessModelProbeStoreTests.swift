@@ -82,6 +82,23 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
     XCTAssertEqual(runtime.modelProbeStore.status(for: .agy), .idle)
   }
 
+  func testModelReportsClearOnlyTheFailureOfTheirOwnTarget() throws {
+    let runtime = openRuntime()
+    defer { runtime.finalizeForTermination() }
+    provider.outcomes.set([.agy: .failed("取得失敗")])
+    let commands = HarnessAgyConversationCommands()
+    let a = runtime.probeSource(for: .agy, workspaceId: nil, customAdapterCommand: commands.first)
+    let b = runtime.probeSource(for: .agy, workspaceId: nil, customAdapterCommand: commands.second)
+    _ = try value(fetch(runtime, .agy, command: commands.first))
+    _ = try value(fetch(runtime, .agy, command: commands.second))
+    let model = choice("x", ["x"])
+    runtime.hubRegistry.recordSessionModelChoice(model, from: b)
+    XCTAssertEqual(runtime.modelProbeStore.status(for: a), .failed("取得失敗"))
+    XCTAssertEqual(runtime.modelProbeStore.status(for: b), .idle)
+    runtime.hubRegistry.recordSessionModelChoice(model, from: a)
+    XCTAssertEqual(runtime.modelProbeStore.status(for: a), .idle)
+  }
+
   func testAdapterMutationRecordsFailureWithoutProbing() throws {
     let runtime = openRuntime()
     defer { runtime.finalizeForTermination() }
@@ -148,7 +165,9 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
       .modelsMissing, .always, .effortsMissing(model: "a"),
     ]
     let fetches = conditions.map { condition in
-      Task { @MainActor in await store.fetchModelsAfterInstall(for: .codex, condition: condition) }
+      Task { @MainActor in
+        await store.fetchModelsAfterInstall(for: .codex, condition: condition).result
+      }
     }
     pumpMain(until: { waitingCount == conditions.count })
     XCTAssertEqual(store.status(for: .codex), .fetching)

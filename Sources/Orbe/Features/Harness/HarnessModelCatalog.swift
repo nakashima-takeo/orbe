@@ -160,9 +160,9 @@ enum HarnessModelCatalog {
       }
     }
 
-    return HarnessModelCatalogResolvedOptions(
-      source: .cached, choice: hubRegistry.cachedModelChoice(for: kind, validFor: source)
-    ).applying(probe)
+    let cached = HarnessModelCatalogResolvedOptions(
+      source: .cached, choice: hubRegistry.cachedModelChoice(for: kind, validFor: source))
+    return cached.options.isEmpty ? cached.applying(probe) : cached
   }
 
   @MainActor

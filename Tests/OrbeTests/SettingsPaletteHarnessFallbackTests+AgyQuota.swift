@@ -5,7 +5,50 @@ import XCTest
 @testable import Orbe
 
 extension SettingsPaletteHarnessFallbackTests {
+  func testFallbackPickerShowsOnlyTheSelectedAgyCommandsProbeStatus() throws {
+    let models = StubHarnessModelProbeProvider()
+    HarnessModelProbeProviderFactory.makeOverride = { models }
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    defer { runtime.finalizeForTermination() }
+    let commands = HarnessAgyConversationCommands()
+    let store = runtime.modelProbeStore
+    let context = makeContext(store: runtime.configStore, modelProbeStore: store)
+    func picker(_ command: String) throws -> SettingsPaletteModel {
+      let palette = makePalette(context: context)
+      palette.values.apply(
+        SettingChange(SettingKeys.harnessAdapterCommandAgy, command), scope: .global)
+      palette.openSubpalette(.harnessFallback)
+      palette.render.selected = try row("候補を追加", in: palette)
+      palette.render.onActivate()
+      palette.render.query = "agy"
+      palette.render.onQueryChange()
+      return palette
+    }
+    let gate = AsyncGate()
+    defer { gate.release() }
+    models.gates.set([gate])
+    models.outcomes.set([.agy: .failed("取得失敗")])
+    let task = Task { @MainActor in
+      await store.fetchModels(for: .agy, customAdapterCommand: commands.first, condition: .always)
+    }
+    pumpMain(until: { gate.hasEntered })
+    for command in [commands.first, commands.second] {
+      let palette = try picker(command)
+      let label = L10n.string(
+        command == commands.first
+          ? .harnessModelPopoverFetchingModels : .harnessModelPopoverFetchModels, .ja)
+      XCTAssertEqual(
+        palette.render.rows[try row(label, in: palette)].enabled, command == commands.second)
+    }
+    gate.release()
+    HarnessEngineTestSupport.awaitMainVoid { _ = await task.value }
+    for command in [commands.first, commands.second] {
+      XCTAssertEqual(hasRow("取得失敗", in: try picker(command)), command == commands.first)
+    }
+  }
+
   func testAgyPriorityUsesTheQuotaOfTheOpenedWorkspace() throws {
+    let commands = HarnessAgyConversationCommands()
     let configStore = HarnessConfigStore.open()
     defer { configStore.close() }
     try configStore.setGlobalFallbackPriority([
@@ -14,7 +57,7 @@ extension SettingsPaletteHarnessFallbackTests {
     let limit = L10n.string(.settingsHarnessFallbackStatusLimit, .ja)
     for isExhausted in [true, false] {
       let usageStore = HarnessFallbackFixtures.agyUsageStore([
-        ("b acp", isExhausted ? 100 : 10), ("a acp", isExhausted ? 10 : 100),
+        (commands.second, isExhausted ? 100 : 10), (commands.first, isExhausted ? 10 : 100),
       ])
       XCTAssertEqual(
         usageStore.quota(for: .agy).pools.first?.fiveHour?.usedPercent, isExhausted ? 10 : 100)
@@ -23,7 +66,9 @@ extension SettingsPaletteHarnessFallbackTests {
         repositoryTarget: nil, userRoot: TestScratch.caseDir,
         scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in }, usageStore: usageStore)
       let palette = makePalette(context: context)
-      for (command, scope) in [("a acp", SettingsScope.global), ("b acp", .workspace)] {
+      for (command, scope) in [
+        (commands.first, SettingsScope.global), (commands.second, .workspace),
+      ] {
         palette.values.apply(
           SettingChange(SettingKeys.harnessAdapterCommandAgy, command), scope: scope)
       }

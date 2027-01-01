@@ -15,6 +15,11 @@ struct HarnessProbeSource: Equatable, Sendable {
     return scoped
   }
 
+  var cwd: String? {
+    guard case .unsupportedCustomCommand(let command) = agyModels else { return nil }
+    return command.agyLaunch?.cwd
+  }
+
   func hasSameTarget(as other: HarnessProbeSource) -> Bool {
     guard kind == other.kind, customAdapterCommand == other.customAdapterCommand else {
       return false
@@ -24,10 +29,15 @@ struct HarnessProbeSource: Equatable, Sendable {
     return command.hasSameTarget(as: otherCommand)
   }
 
-  func hasSameTargetAndConfiguration(as other: HarnessProbeSource) -> Bool {
+  func hasSameConfiguration(as other: HarnessProbeSource) -> Bool {
     kind == other.kind && workspaceId == other.workspaceId
+      && customAdapterCommand == other.customAdapterCommand
       && globalGeneration == other.globalGeneration
-      && workspaceGeneration == other.workspaceGeneration && hasSameTarget(as: other)
+      && workspaceGeneration == other.workspaceGeneration
+  }
+
+  func hasSameTargetAndConfiguration(as other: HarnessProbeSource) -> Bool {
+    hasSameConfiguration(as: other) && hasSameTarget(as: other)
   }
 }
 
@@ -123,8 +133,10 @@ extension HarnessRuntime {
           for: kind, hubRegistry: hubRegistry, currentHub: currentHub,
           source: currentSources[kind]?.inDirectory(currentHub?.cwd), probe: results[kind])
       }, currentRootKind: currentHub?.rootSession.kind)
-    let verified = currentHub?.verifiedModelChoice(for: .claude, validFor: currentSources[.claude])
-    let hints = catalog.entry(for: .claude).resolvedOptions.quotaHints.overriding(with: verified)
+    let hints = currentSources[.claude].map {
+      launchModelHints(
+        for: $0, hub: currentHub, resolved: catalog.entry(for: .claude).resolvedOptions)
+    }
     var policy = fallbackPolicyContext(
       settings: current, adapterStatuses: catalog.adapterStatuses, cwd: currentHub?.cwd,
       modelHints: hints)

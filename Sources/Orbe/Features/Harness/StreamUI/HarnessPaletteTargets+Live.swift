@@ -66,7 +66,10 @@ extension HarnessModelPaletteTarget {
       },
       efforts: stream.efforts,
       policy: stream.fallbackPolicy,
-      agyCommand: { settings()[SettingKeys.harnessAdapterCommand(for: .agy)] }
+      connectedAgy: { [weak hub] in
+        guard let hub, hub.rootSession.kind == .agy else { return nil }
+        return hub.rootSession.connection?.adapterCommand
+      }
     )
   }
 

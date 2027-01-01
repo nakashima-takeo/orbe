@@ -34,7 +34,8 @@ extension HarnessHubRegistry {
         source: hub.probeSourceProvider?(kind)?.inDirectory(hub.cwd))
     }
     hub.effortCandidatesProvider = { [weak self] kind, model in
-      self?.effortCandidatesProvider?(kind, model)
+      guard let source = self?.probeSourceProvider?(kind, workspaceId) else { return nil }
+      return self?.effortCandidatesProvider?(source, model)
     }
     hub.agentModelOptionsProbe = { [weak self] kind, condition in
       await self?.agentModelOptionsProbe?(kind, condition, workspaceId)

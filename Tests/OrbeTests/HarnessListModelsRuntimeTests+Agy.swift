@@ -81,6 +81,7 @@ extension HarnessListModelsRuntimeTests {
   }
 
   private static let arrivalCases: [ModelArrivalCase] = [
+    .init(refresh: true, arrival: .sameCommand, model: "gemini-y", effort: "low"),
     .init(refresh: true, arrival: .otherCommand, model: "gemini-x", effort: "max"),
     .init(refresh: true, arrival: .conversation, model: "gemini-z", effort: nil),
     .init(refresh: false, arrival: .otherCommand, model: "gemini-x", effort: "max"),
@@ -112,15 +113,15 @@ extension HarnessListModelsRuntimeTests {
           fetchModels(from: own)
         }
         provider.outcomes.set([.agy: .failed("応答がありません。")])
-        fetchModels(from: other)
+        fetchModels(from: own)
       }
-      let fetches = item.refresh ? 1 : 2
+      let fetches = item.refresh ? 1 : 3
       provider.outcomes.set([.agy: models("gemini-x", effort: "max")])
       usage.gates.set([gate])
       let request = list(runtime, workspace, refresh: item.refresh)
       let store = runtime.modelProbeStore
       pumpMain(until: {
-        gate.hasEntered && store.status(for: .agy) == .idle
+        gate.hasEntered && store.status(for: own) == .idle
           && runtime.hubRegistry.cachedModelChoice(for: .agy, validFor: own)?.options.map(\.value)
             == ["gemini-x"]
       })
@@ -282,18 +283,17 @@ extension HarnessListModelsRuntimeTests {
         runtime.finalizeForTermination()
       }
       let source = runtime.probeSource(for: .agy, workspaceId: workspace)
-      let other = runtime.probeSource(for: .agy, workspaceId: UUID())
       func fetch(_ outcome: HarnessModelProbeOutcome, from target: HarnessProbeSource) {
         provider.outcomes.set([.agy: outcome])
         Support.awaitMainVoid { _ = await runtime.probeModels(from: target, condition: .always) }
       }
       let model = "gemini-x"
       fetch(models(model, effort: "low"), from: source)
-      fetch(.failed("取得失敗"), from: other)
+      fetch(.failed("取得失敗"), from: source)
       usage.gates.set([gate])
       let request = list(runtime, workspace, refresh: false)
       pumpMain(
-        until: { gate.hasEntered && runtime.modelProbeStore.status(for: .agy) == .idle },
+        until: { gate.hasEntered && runtime.modelProbeStore.status(for: source) == .idle },
         "一覧の候補確定と使用量取得の開始")
       let updated = values.map { options in
         HarnessEffortCandidates(

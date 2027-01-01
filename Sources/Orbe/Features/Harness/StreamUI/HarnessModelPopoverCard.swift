@@ -41,7 +41,7 @@ struct HarnessModelPopoverCard: View {
       focus = model.effortEditor == nil ? .field : .card
     }
     .onChange(of: model.target.policy.revision) { model.sync() }
-    .onChange(of: model.target.modelProbeStore?.statusByKind) { model.sync() }
+    .onChange(of: model.target.probeStatuses) { model.sync() }
     .onChange(of: model.target.modelProbeStore?.cacheRevision) { model.sync() }
   }
 

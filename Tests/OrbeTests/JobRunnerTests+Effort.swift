@@ -95,6 +95,67 @@ extension JobRunnerTests {
     }
   }
 
+  func testListedAgyEffortIsAcceptedByBothAgentAndJobAfterAConversationReport() throws {
+    try Support.stageBundledOrbeMcp()
+    let models = StubHarnessModelProbeProvider()
+    HarnessModelProbeProviderFactory.makeOverride = { models }
+    HarnessUsageProviderFactory.makeOverride = { StubHarnessUsageProvider() }
+    let requests = HarnessRequestLog()
+    let commands = HarnessAgyConversationCommands()
+    var layer = SettingsLayer()
+    layer[SettingKeys.harnessAdapterCommandClaude] =
+      "'\(HarnessTestSupport.fakeACPPath)' --cli-style claude"
+    layer[SettingKeys.harnessAdapterCommandAgy] =
+      commands.first + " --cli-effort high --efforts-json '\(Effort.onlySmall)' "
+      + requests.launchArguments.map(ShellWord.quoted).joined(separator: " ")
+    let runtime = harness
+    runtime.effectiveSettingsForWorkspace = { _ in EffectiveSettings(layer) }
+    openRunner()
+    defer { Support.shutdownAll(runtime.hubRegistry) }
+    let caller = try commands.open(in: runtime, workspace: Self.workspace, kind: .claude)
+    let source = runtime.probeSource(for: .agy, workspaceId: Self.workspace)
+    let model = Effort.small
+    models.outcomes.set([
+      .agy: .fetched(
+        choice: .init(
+          configId: "model", currentValue: model, options: [.init(value: model, name: model)]),
+        origin: .cliModels,
+        efforts: [model: .init(options: [.init(value: "low", detail: nil)], recommended: nil)])
+    ])
+    Support.awaitMainVoid { _ = await runtime.probeModels(from: source, condition: .always) }
+    let report = HarnessReportedEffort([
+      HarnessACPConfigOption(
+        id: "effort", name: "effort", category: "thought_level", currentValue: "high",
+        options: [.init(value: "high", name: "high")])
+    ])
+    runtime.effortCatalog.record(
+      .reported(kind: .agy, model: model, effort: report, connectedAt: .now, source: source))
+    XCTAssertEqual(
+      runtime.effortCatalog.candidates(for: source, model: model)?.options.map(\.value), ["high"])
+    let json = try Support.awaitMain {
+      try await runtime.listModels(
+        .init(cli: .agy, refresh: false), workspaceId: Self.workspace, currentHub: caller)
+    }
+    let entry = HarnessJSONValue.parse(line: Data(json.utf8))?["clis"]?.arrayValue?.first
+    let values = entry?["models"]?.arrayValue?.first?["efforts"]?.arrayValue
+    XCTAssertEqual(values, [.string("low")])
+    let effort = try XCTUnwrap(values?.first?.stringValue)
+    caller.submitHuman(
+      try Support.toolLine(
+        "Agent", ["cli": "agy", "model": model, "effort": effort, "prompt": "!say 委譲"]))
+    Support.waitForOutcomes(in: caller, atLeast: 1)
+    XCTAssertEqual(caller.sessionSnapshot(id: "s2")?.kind, .agy)
+    guard caller.sessionSnapshot(id: "s2") != nil else { return }
+    Support.waitForOutcomes(in: caller, sessionId: "s2", atLeast: 1)
+    try register(
+      "job", steps: [Self.agent("a", "!say ジョブ", ["cli": "agy", "model": model, "effort": effort])])
+    let run = try ended(start("job"))
+    XCTAssertEqual(run.status, .succeeded, run.steps["a"]?.reason ?? "")
+    XCTAssertEqual(
+      requests.sent.filter { $0.hasPrefix("thought_level=") || $0 == "session/prompt" },
+      ["thought_level=low", "session/prompt", "thought_level=low", "session/prompt"])
+  }
+
   private func openRunner(_ requests: HarnessRequestLog) throws -> StubHarnessModelProbeProvider {
     try Support.stageBundledOrbeMcp()
     let models = StubHarnessModelProbeProvider()

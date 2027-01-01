@@ -58,7 +58,7 @@ final class HarnessModelPaletteModel {
     self.state = state
     self.catalog = target.initialCatalog
     self.quotasByKind = target.launchQuotas
-    self.probeStatuses = target.modelProbeStore?.statusByKind ?? [:]
+    self.probeStatuses = target.probeStatuses
     self.policyRevision = target.policy.revision
     rebuild(.initial)
   }
@@ -94,7 +94,7 @@ final class HarnessModelPaletteModel {
     }
     let nextCatalog = target.refreshCatalog()
     let nextQuotas = target.launchQuotas
-    let nextStatuses = target.modelProbeStore?.statusByKind ?? [:]
+    let nextStatuses = target.probeStatuses
     let nextRevision = target.policy.revision
     guard
       next != state || nextCatalog != catalog || nextQuotas != quotasByKind
@@ -110,10 +110,11 @@ final class HarnessModelPaletteModel {
 
   func fetchModels(for kind: HarnessAgentKind, force: Bool) {
     guard let store = target.modelProbeStore else { return }
-    let command: String?? = kind == .agy ? .some(target.agyCommand()) : nil
+    let source = target.efforts?.target(for: kind)
+    let command: String?? = source.map { $0.customAdapterCommand }
     Task { @MainActor [workspaceId] in
       _ = await store.fetchModelsAfterInstall(
-        for: kind, customAdapterCommand: command, workspaceId: workspaceId,
+        for: kind, customAdapterCommand: command, workspaceId: workspaceId, cwd: source?.cwd,
         condition: force ? .always : .modelsMissing)
     }
   }

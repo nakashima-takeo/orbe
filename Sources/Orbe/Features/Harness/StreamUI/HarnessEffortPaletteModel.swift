@@ -136,11 +136,13 @@ final class HarnessEffortPaletteModel {
   }
 
   private func makeLoader() -> HarnessEffortLoader {
-    HarnessEffortLoader(
+    let loader = HarnessEffortLoader(
       kind: state.kind, model: state.model, source: target.efforts,
       needsCLISetting: target.efforts.configStore.defaultEffort(
         kind: state.kind, model: state.model) == nil,
-      localization: localization, onFetched: { [weak self] in self?.sync() })
+      localization: localization)
+    loader.onFetched = { [weak self] _ in self?.sync() }
+    return loader
   }
 
   private func blockerCaption(_ blocker: HarnessEffortChangeBlocker) -> String {

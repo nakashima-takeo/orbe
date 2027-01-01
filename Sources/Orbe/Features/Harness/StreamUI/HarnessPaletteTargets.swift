@@ -38,10 +38,21 @@ struct HarnessModelPaletteTarget {
   var confirmCurrent: HarnessTargetApply<Void, HarnessModelTargetResult> = .sync { .kept }
   var efforts: HarnessDefaultEffortSource?
   var policy = HarnessFallbackPolicyReader()
-  var agyCommand: () -> String? = { nil }
+  var connectedAgy: () -> HarnessAdapterCommand? = { nil }
 
   var launchQuotas: [HarnessAgentKind: HarnessCLIQuota] {
-    usageStore?.launchQuotas(agyCommand: agyCommand()) ?? [:]
+    guard let usageStore else { return [:] }
+    if let adapter = connectedAgy() {
+      var quotas = usageStore.quotasByKind
+      quotas[.agy] = usageStore.agyQuota(for: adapter)
+      return quotas
+    }
+    return usageStore.launchQuotas(
+      agyCommand: efforts?.probeSource(.agy)?.customAdapterCommand, cwd: efforts?.folder())
+  }
+
+  var probeStatuses: [HarnessAgentKind: HarnessModelProbeStatus] {
+    modelProbeStore?.statuses { efforts?.target(for: $0) } ?? [:]
   }
 }
 

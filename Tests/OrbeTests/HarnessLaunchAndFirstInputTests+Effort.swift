@@ -173,6 +173,8 @@ extension HarnessLaunchAndFirstInputTests {
             cwd: folder, workspaceId: workspace, kind: .agy, model: model,
             launcher: runtime.makeAdapterLauncher { settings }))
       }
+      runtime.invalidateAdapterConfiguration(
+        for: .agy, scope: .workspace(UUID(), affectsFront: false))
       let (body, stream) = try launchDraft(in: wc)
       body.updateFreshDraft { $0.select(kind: .agy, model: model) }
       let source = try XCTUnwrap(stream.efforts)
@@ -225,6 +227,11 @@ extension HarnessLaunchAndFirstInputTests {
       kind: .agy, model: model, source: source, localization: LocalizationStore(language: .ja))
     XCTAssertEqual(editor.content.rows.compactMap(\.value), ["low"])
     fetch(commands.second, "medium")
+    XCTAssertEqual(editor.content.rows.compactMap(\.value), ["low"])
+    runtime.effortCatalog.record(
+      .reported(
+        kind: .agy, model: "other", effort: nil, connectedAt: .now, source: source.target(for: .agy)
+      ))
     XCTAssertEqual(editor.content.rows.compactMap(\.value), ["low"])
     fetch(commands.first, "high")
     fetch(commands.second, "medium")

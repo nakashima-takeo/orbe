@@ -206,6 +206,43 @@ extension HarnessListModelsRuntimeTests {
     }
   }
 
+  func testDefaultEffortUsesItsSettledCommandOnlyWhileConfigurationMatches() throws {
+    for changes in [false, true] {
+      let bin = TestScratch.caseDir.appendingPathComponent("settled")
+      try HarnessAdapterTestSupport.makeExecutable(in: bin, name: "agy")
+      let path = UnsettledShellPATH(bin.path)
+      ShellPATH.shared = path
+      let models = StubHarnessModelProbeProvider()
+      let runtime = makeRuntime(models: models)
+      defer {
+        path.settle()
+        runtime.finalizeForTermination()
+      }
+      let workspace = UUID()
+      let model = "gemini-x"
+      models.outcomes.set([.agy: offered(model, effort: "low")])
+      var command: String?
+      let source = HarnessDefaultEffortSource(
+        configStore: runtime.configStore, probeStore: runtime.modelProbeStore,
+        folder: { TestScratch.caseDir.path },
+        probeSource: {
+          runtime.probeSource(for: $0, workspaceId: workspace, customAdapterCommand: command)
+        })
+      let editor = HarnessDefaultEffortEditor(
+        kind: .agy, model: model, source: source, localization: LocalizationStore(language: .ja))
+      pumpMain(until: { path.isAwaited.get() }, "ログインシェルの検索パスの確定待ち")
+      if changes { command = "other acp" }
+      path.settle()
+      pumpMain(until: { !models.calls.get().isEmpty && !runtime.modelProbeStore.hasActiveProbes })
+      if changes {
+        nextTurn()
+      } else {
+        pumpMain(until: { editor.content.rows.compactMap(\.value) == ["low"] }, "既定値の選択肢の反映")
+      }
+      XCTAssertEqual(editor.content.rows.compactMap(\.value), changes ? [] : ["low"])
+    }
+  }
+
   func testReportedEffortUpdatesOnlyTheExecutableConnectedWhilePATHSettles() throws {
     let connected = TestScratch.caseDir.appendingPathComponent("connected")
     let settled = TestScratch.caseDir.appendingPathComponent("settled")
@@ -246,7 +283,7 @@ extension HarnessListModelsRuntimeTests {
 
       let cli = try listAgy(in: runtime, workspace)
       let option = try XCTUnwrap(cli["models"]?.arrayValue?.first { $0["id"] == .string(model) })
-      XCTAssertEqual(option["efforts"], .array([.string(changes ? "low" : "high")]))
+      XCTAssertEqual(option["efforts"], .array([.string("low")]))
       XCTAssertEqual(models.calls.get().count, 1)
     }
   }

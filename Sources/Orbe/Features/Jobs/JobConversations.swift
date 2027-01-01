@@ -210,7 +210,10 @@ extension JobConversations {
             source: runtime.probeSource(for: kind, workspaceId: workspace, settings: settings)
               .inDirectory(cwd))
         },
-        effortCandidates: { runtime.effortCatalog.candidates(for: $0, model: $1) },
+        effortCandidates: { kind, model in
+          let source = runtime.probeSource(for: kind, workspaceId: workspace, settings: settings)
+          return runtime.effortCatalog.fetchedCandidates(for: source)[model]
+        },
         probe: probe)
       switch resolution {
       case .launch(let target):

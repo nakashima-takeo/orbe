@@ -56,7 +56,7 @@ final class HarnessFallbackChainEditor {
     guard isObserving else { return }
     withObservationTracking {
       _ = context.policySignals.revision
-      _ = context.modelProbeStore?.statusByKind
+      _ = context.modelProbeStore?.statuses { efforts?.target(for: $0) }
       _ = context.modelProbeStore?.cacheRevision
       _ = context.modelProbeStore?.effortCatalog.candidates
       _ = context.configStore.defaultEfforts
