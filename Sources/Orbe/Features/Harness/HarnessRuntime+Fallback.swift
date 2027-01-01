@@ -103,7 +103,9 @@ extension HarnessRuntime {
         uniqueKeysWithValues: kinds.map {
           ($0, settings[SettingKeys.harnessAdapterCommand(for: $0)])
         })
-      await self.usageStore.refresh(kinds: kinds, customAdapterCommands: commands).value
+      await self.usageStore.refresh(
+        kinds: kinds, customAdapterCommands: commands, workspaceId: workspaceId
+      ).value
     }
     return services
   }

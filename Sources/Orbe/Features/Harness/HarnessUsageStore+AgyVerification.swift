@@ -7,9 +7,13 @@ extension HarnessUsageStore {
     let target: HarnessAdapterCommand
   }
 
-  struct AgyVerification {
-    let serial: UInt64
-    let task: RefreshTask
+  @discardableResult
+  func detachRefresh(_ key: RefreshKey) -> RunningRefresh? {
+    guard let running = currentRefresh.removeValue(forKey: key) else { return nil }
+    if !latestAgyVerification.values.contains(where: { $0.serial == running.operation.serial }) {
+      running.operation.task.cancel()
+    }
+    return running
   }
 
   private func source(for key: AgyVerificationKey) -> HarnessProbeSource {
@@ -48,32 +52,32 @@ extension HarnessUsageStore {
     }
   }
 
-  private func targetsCurrentAdapter(_ usage: HarnessAgyUsageCommand) -> Bool {
-    agyAdapterCommandProvider(usage.customAdapterCommand).hasSameTarget(as: usage.adapterCommand)
-  }
-
   private func beginAgyVerification(
     _ usage: HarnessAgyUsageCommand, key: AgyVerificationKey, generation: HarnessProbeSource
-  ) -> AgyVerification {
+  ) -> RefreshOperation {
     latestAgyVerification[key]?.task.cancel()
     let refreshKey = RefreshKey(kind: .agy, agyCommand: key.customAdapterCommand)
-    if targetsCurrentAdapter(usage) {
-      currentRefresh.removeValue(forKey: refreshKey)?.task.cancel()
-    }
+    let previous =
+      currentRefresh[refreshKey]?.agyAdapterCommand.hasSameTarget(as: key.target) == true
+      ? detachRefresh(refreshKey) : nil
     beginProbe(.agy)
     let serial = beginRefreshing(refreshKey, adapterCommand: usage.adapterCommand)
     let task = RefreshTask { @MainActor [weak self] in
       guard let self else { return nil }
       defer {
         self.inFlight[serial] = nil
+        if self.currentRefresh[refreshKey]?.operation.serial == serial {
+          self.currentRefresh[refreshKey] = nil
+        }
         self.finishRefreshingIfIdle(.agy)
       }
       let outcome = await self.provider.fetchAgyQuota(usage)
       self.endProbe(.agy)
-      guard !Task.isCancelled, !self.isTerminating,
-        self.latestAgyVerification[key]?.serial == serial,
-        generation == self.source(for: key)
-      else { return nil }
+      let refresh = self.currentRefresh[refreshKey]
+      let ownsRefresh = refresh?.operation.serial == serial
+      let verifies =
+        self.latestAgyVerification[key]?.serial == serial && generation == self.source(for: key)
+      guard !Task.isCancelled, !self.isTerminating, verifies || ownsRefresh else { return nil }
       if let usage = self.agyUsageByCommand[key.customAdapterCommand],
         usage.lastRefreshSerial > serial, usage.adapterCommand.hasSameTarget(as: key.target)
       {
@@ -81,9 +85,14 @@ extension HarnessUsageStore {
       }
       return self.applyStandaloneOutcome(
         .init(outcome: outcome, adapterCommand: usage.adapterCommand),
-        for: refreshKey, isManual: false)
+        for: refreshKey, isManual: ownsRefresh && refresh?.isManual == true,
+        refreshSerial: ownsRefresh ? serial : nil)
     }
-    let running = AgyVerification(serial: serial, task: task)
+    let running = RefreshOperation(serial: serial, task: task)
+    if let previous, previous.hasRequesters {
+      previous.operation = running
+      currentRefresh[refreshKey] = previous
+    }
     latestAgyVerification[key] = running
     inFlight[serial] = task
     return running
@@ -93,6 +102,11 @@ extension HarnessUsageStore {
     for (key, running) in latestAgyVerification
     where workspaceId == nil || key.workspaceId == workspaceId {
       latestAgyVerification[key] = nil
+      let refreshKey = RefreshKey(kind: .agy, agyCommand: key.customAdapterCommand)
+      if let refresh = currentRefresh[refreshKey], refresh.operation.serial == running.serial {
+        if workspaceId != nil, refresh.hasRequesters { continue }
+        currentRefresh[refreshKey] = nil
+      }
       running.task.cancel()
     }
     finishRefreshingIfIdle(.agy)

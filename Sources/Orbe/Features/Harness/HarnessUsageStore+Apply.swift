@@ -8,7 +8,7 @@ extension HarnessUsageStore {
     let kind = key.kind
     defer {
       inFlight[serial] = nil
-      if currentRefresh[key]?.serial == serial {
+      if currentRefresh[key]?.operation.serial == serial {
         currentRefresh[key] = nil
         finishRefreshingIfIdle(kind)
       }
@@ -32,12 +32,7 @@ extension HarnessUsageStore {
     let response = await provider.fetchStandaloneQuota(
       for: kind, customAdapterCommand: customAdapterCommand)
     endProbe(kind)
-    guard isCurrent(serial, key: key) else {
-      if let next = currentRefresh[key], next.serial != serial, !next.requestingWorkspaces.isEmpty {
-        return await next.task.value
-      }
-      return nil
-    }
+    guard isCurrent(serial, key: key) else { return nil }
     return applyStandaloneOutcome(
       response, for: key, isManual: currentRefresh[key]?.isManual == true, refreshSerial: serial)
   }
@@ -112,7 +107,7 @@ extension HarnessUsageStore {
   }
 
   private func isCurrent(_ serial: UInt64, key: RefreshKey) -> Bool {
-    !isTerminating && !Task.isCancelled && currentRefresh[key]?.serial == serial
+    !isTerminating && !Task.isCancelled && currentRefresh[key]?.operation.serial == serial
   }
 
   func applyACPQuotaStatus(
@@ -199,5 +194,40 @@ extension HarnessUsageStore {
         isManual: isManual)
     }
     if isManual, kind == .agy || current.state == .loaded { onPolicyChange?(key, true) }
+  }
+}
+
+extension HarnessUsageStore {
+  struct RefreshOperation {
+    let serial: UInt64
+    let task: RefreshTask
+  }
+
+  @MainActor
+  final class RunningRefresh {
+    var operation: RefreshOperation
+    var agyAdapterCommand: HarnessAdapterCommand?
+    var isManual = false
+    var requestingWorkspaces: Set<UUID> = []
+
+    init(operation: RefreshOperation, agyAdapterCommand: HarnessAdapterCommand?) {
+      self.operation = operation
+      self.agyAdapterCommand = agyAdapterCommand
+    }
+
+    var hasRequesters: Bool { isManual || !requestingWorkspaces.isEmpty }
+
+    func join(isManual: Bool, workspaceId: UUID?) {
+      self.isManual = self.isManual || isManual
+      if let workspaceId { requestingWorkspaces.insert(workspaceId) }
+    }
+
+    func wait() async {
+      while true {
+        let current = operation
+        _ = await current.task.value
+        if current.serial == operation.serial { return }
+      }
+    }
   }
 }

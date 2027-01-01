@@ -16,19 +16,6 @@ final class HarnessUsageStore {
     let agyCommand: String?
   }
 
-  struct RunningRefresh {
-    let serial: UInt64
-    let agyAdapterCommand: HarnessAdapterCommand?
-    let task: RefreshTask
-    var isManual: Bool
-    var requestingWorkspaces: Set<UUID> = []
-
-    mutating func join(isManual: Bool, workspaceId: UUID?) {
-      self.isManual = self.isManual || isManual
-      if let workspaceId { requestingWorkspaces.insert(workspaceId) }
-    }
-  }
-
   private(set) var quotasByKind: [HarnessAgentKind: HarnessCLIQuota]
   private(set) var isTerminating = false
 
@@ -58,7 +45,7 @@ final class HarnessUsageStore {
     [:]
   @ObservationIgnored var agyAttempts: [AgyTarget: TimeInterval] = [:]
   @ObservationIgnored var agyUsageByCommand: [String?: AgyUsage] = [:]
-  @ObservationIgnored var latestAgyVerification: [AgyVerificationKey: AgyVerification] = [:]
+  @ObservationIgnored var latestAgyVerification: [AgyVerificationKey: RefreshOperation] = [:]
   @ObservationIgnored var onPolicyChange: (@MainActor (RefreshKey, Bool) -> Void)?
   @ObservationIgnored private var changeObservers: [UUID: (HarnessAgentKind) -> Void] = [:]
 
@@ -145,9 +132,9 @@ final class HarnessUsageStore {
     return tasks.isEmpty ? nil : waitForAll(tasks)
   }
 
-  private func waitForAll(_ tasks: [RefreshTask]) -> Task<Void, Never> {
+  private func waitForAll(_ tasks: [RunningRefresh]) -> Task<Void, Never> {
     Task { @MainActor in
-      for task in tasks { _ = await task.value }
+      for task in tasks { await task.wait() }
     }
   }
 
@@ -157,7 +144,7 @@ final class HarnessUsageStore {
     policy: RefreshPolicy,
     isManual: Bool = false,
     customAdapterCommand: String?? = nil, workspaceId: UUID? = nil
-  ) -> RefreshTask? {
+  ) -> RunningRefresh? {
     guard !isTerminating, !isManual || !Task.isCancelled else { return nil }
     let command = customAdapterCommand ?? customAdapterCommandProvider(kind)
     let key = RefreshKey(kind: kind, agyCommand: kind == .agy ? command : nil)
@@ -165,8 +152,8 @@ final class HarnessUsageStore {
     if let running = currentRefresh[key],
       running.agyAdapterCommand.hasSameTarget(as: agyAdapterCommand)
     {
-      currentRefresh[key]?.join(isManual: isManual, workspaceId: workspaceId)
-      return running.task
+      running.join(isManual: isManual, workspaceId: workspaceId)
+      return running
     }
     let shouldRefresh = shouldAttempt(key, policy: policy, adapterCommand: agyAdapterCommand)
     let connection = shouldRefresh && kind != .agy ? liveQuotaConnection(kind) : nil
@@ -182,21 +169,26 @@ final class HarnessUsageStore {
       }
       beginProbe(kind)
     }
-    let superseded = currentRefresh[key]
-    superseded?.task.cancel()
+    let superseded = detachRefresh(key)
     let serial = beginRefreshing(key, adapterCommand: agyAdapterCommand, isManual: isManual)
     let task = RefreshTask { @MainActor [weak self] in
       await self?.run(
         key: key, policy: policy, serial: serial, connection: connection,
         customAdapterCommand: command)
     }
-    currentRefresh[key] = RunningRefresh(
-      serial: serial, agyAdapterCommand: agyAdapterCommand, task: task,
-      isManual: superseded?.isManual == true,
-      requestingWorkspaces: superseded?.requestingWorkspaces ?? [])
-    currentRefresh[key]?.join(isManual: isManual, workspaceId: workspaceId)
+    let operation = RefreshOperation(serial: serial, task: task)
+    let running: RunningRefresh
+    if let superseded, superseded.hasRequesters {
+      running = superseded
+      running.operation = operation
+      running.agyAdapterCommand = agyAdapterCommand
+    } else {
+      running = RunningRefresh(operation: operation, agyAdapterCommand: agyAdapterCommand)
+    }
+    running.join(isManual: isManual, workspaceId: workspaceId)
+    currentRefresh[key] = running
     inFlight[serial] = task
-    return task
+    return running
   }
 
   private func settleDisconnectedClaude(isManual: Bool) {
@@ -312,14 +304,14 @@ extension HarnessUsageStore {
     case .workspace(let id, let affectsFront, let previousCommand):
       workspaceConfigGeneration[kind, default: [:]][id, default: 0] &+= 1
       if kind == .agy {
-        cancelAgyVerifications(matchingWorkspace: id)
         let key = RefreshKey(kind: kind, agyCommand: previousCommand)
         currentRefresh[key]?.requestingWorkspaces.remove(id)
+        cancelAgyVerifications(matchingWorkspace: id)
         guard affectsFront else { return }
         if previousCommand != customAdapterCommandProvider(kind),
-          currentRefresh[key]?.requestingWorkspaces.isEmpty == true
+          currentRefresh[key]?.hasRequesters == false
         {
-          currentRefresh.removeValue(forKey: key)?.task.cancel()
+          detachRefresh(key)
           finishRefreshingIfIdle(kind)
         }
       } else {
@@ -335,7 +327,7 @@ extension HarnessUsageStore {
   private func cancelRefreshes(for kind: HarnessAgentKind) {
     for (key, running) in currentRefresh where key.kind == kind {
       currentRefresh[key] = nil
-      running.task.cancel()
+      running.operation.task.cancel()
     }
     finishRefreshingIfIdle(kind)
   }

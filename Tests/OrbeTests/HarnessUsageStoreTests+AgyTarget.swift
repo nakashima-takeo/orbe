@@ -170,3 +170,41 @@ extension HarnessUsageStoreTests {
     finish(store.refresh(kinds: [.agy]))
   }
 }
+
+extension HarnessUsageStoreTests {
+  func testManualRefreshKeepsItsNotificationWhenAnAgyWarningReplacesIt() throws {
+    for cancelWarning in [false, true] {
+      let provider = StubHarnessUsageProvider()
+      let store = makeStore(provider)
+      let workspace = UUID()
+      let normal = AsyncGate()
+      let warning = AsyncGate()
+      defer {
+        normal.release()
+        warning.release()
+      }
+      let available = pool("gemini", used: 0.25)
+      provider.outcomes.set([.agy: .loaded(pools: [available], overage: nil)])
+      finish(store.refresh(kinds: [.agy]))
+      var notifications: [Bool] = []
+      store.onPolicyChange = { _, manual in notifications.append(manual) }
+      provider.gates.set([normal, warning])
+      let manual = store.refresh(kinds: [.agy], isManual: true)
+      pumpMain(until: { normal.hasEntered })
+      let check = verify(store, workspaceId: workspace)
+      pumpMain(until: { warning.hasEntered })
+      if cancelWarning {
+        store.invalidateAdapterConfiguration(
+          for: .agy, scope: .workspace(workspace, affectsFront: false))
+      }
+      XCTAssertTrue(normal.wasCancelled)
+      XCTAssertFalse(warning.wasCancelled)
+      warning.release()
+      finish(manual)
+      XCTAssertEqual(notifications, [true])
+      XCTAssertEqual(try value(check), cancelWarning ? .inconclusive : .notExhausted)
+      XCTAssertTrue(store.canRefreshManually)
+      XCTAssertEqual(provider.callCount, 3)
+    }
+  }
+}

@@ -252,3 +252,65 @@ extension HarnessListModelsRuntimeTests {
     XCTAssertEqual(quota["pools"]?.arrayValue?.first?["fiveHour"]?["usedPercent"], .int(75))
   }
 }
+
+extension HarnessListModelsRuntimeTests {
+  func testListWaitsForTheAgyWarningReplacingItsRefresh() throws {
+    for cancelsWarning in [false, true] {
+      let provider = StubHarnessUsageProvider()
+      let runtime = makeRuntime(usage: provider)
+      let store = runtime.usageStore
+      let normal = AsyncGate()
+      let warning = AsyncGate()
+      defer {
+        normal.release()
+        warning.release()
+        runtime.finalizeForTermination()
+      }
+      let commands = HarnessAgyConversationCommands()
+      runtime.effectiveSettingsForWorkspace = { _ in commands.settings(first: true) }
+      let adapter = try runtime.adapterResolver.resolveCommand(
+        for: .agy, settings: commands.settings(first: true))
+      let usage = try XCTUnwrap(HarnessAgyUsageCommand(adapterCommand: adapter))
+      let front = UUID()
+      let background = UUID()
+      HarnessFallbackFixtures.load(agyUsage: 10, of: commands.first, from: provider, into: store)
+      provider.gates.set([normal, warning])
+      let request = Task { @MainActor in
+        try await runtime.listModels(
+          .init(cli: .agy, refresh: true), workspaceId: background, currentHub: nil)
+      }
+      pumpMain(
+        until: {
+          normal.hasEntered
+            && runtime.modelCatalog(
+              settings: commands.settings(first: true), workspaceId: background
+            )
+            .entry(for: .agy).options.map(\.value) == [Self.agyModel]
+        }, "一覧のモデル確定と使用量取得の開始")
+      let check = Task { @MainActor in
+        await store.verifyAgyQuotaExhaustion(
+          forModel: Self.agyModel, workspaceId: front, usage: usage)
+      }
+      pumpMain(until: { warning.hasEntered }, "警告確認の開始")
+      XCTAssertTrue(normal.wasCancelled)
+      if cancelsWarning {
+        runtime.invalidateAdapterConfiguration(
+          for: .agy,
+          scope: .workspace(front, affectsFront: false, previousCommand: commands.first))
+      }
+      XCTAssertFalse(warning.wasCancelled)
+      XCTAssertFalse(store.canRefreshManually)
+      load(100, into: provider)
+      warning.release()
+      let json = try Support.awaitMain { try await request.value }
+      let cli = try agyReport(json)
+      XCTAssertEqual(
+        cli["quota"]?["pools"]?.arrayValue?.first?["fiveHour"]?["usedPercent"], .int(100))
+      XCTAssertEqual(cli["models"]?.arrayValue?.first?["exhausted"], .bool(true))
+      let result = try Support.awaitMain { await check.value }
+      XCTAssertEqual(result == .inconclusive, cancelsWarning)
+      XCTAssertEqual(
+        provider.calls.get().map(\.command), Array(repeating: commands.first, count: 3))
+    }
+  }
+}

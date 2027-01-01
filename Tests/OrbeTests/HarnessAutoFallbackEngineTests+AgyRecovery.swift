@@ -229,3 +229,57 @@ extension HarnessAutoFallbackEngineTests {
     }
   }
 }
+
+extension HarnessAutoFallbackEngineTests {
+  func testAgyRecoveryTimerKeepsTheBackgroundRequestDuringFrontCommandChange() throws {
+    let log = HarnessPromptLog()
+    let provider = StubHarnessUsageProvider()
+    HarnessUsageProviderFactory.makeOverride = { provider }
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    let gate = AsyncGate()
+    defer {
+      gate.release()
+      Support.shutdownAll(runtime.hubRegistry)
+      runtime.finalizeForTermination()
+    }
+    let front = UUID()
+    let background = UUID()
+    let command =
+      "'\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy "
+      + log.launchArguments.map(ShellWord.quoted).joined(separator: " ")
+    var active = command
+    runtime.setCustomAdapterCommandProvider { $0 == .agy ? active : nil }
+    runtime.effectiveSettingsForWorkspace = { id in
+      var settings = SettingsLayer()
+      settings[SettingKeys.harnessAdapterCommandAgy] = id == front ? active : command
+      return EffectiveSettings(settings)
+    }
+    let world = HarnessFallbackWorld(chain: [Support.fake(.agy)])
+    try runtime.configStore.setGlobalFallbackPriority(world.chain)
+    let hub = try HarnessAgyConversationCommands().open(in: runtime, workspace: background)
+    world.installTimer(on: hub)
+    refreshAgy(100, provider: provider, services: hub.recoveryServices)
+    let input = "!say 回復後の回答"
+    hub.submitHuman(input)
+    pumpMain(until: { !world.pendingTimers.isEmpty }, "背面の回復確認の予約")
+    XCTAssertTrue(log.texts.isEmpty)
+    let available = HarnessFallbackFixtures.pool("gemini", fiveHour: 10, resetsIn: nil)
+    provider.outcomes.set([.agy: .loaded(pools: [available], overage: nil)])
+    provider.gates.set([gate])
+    world.fireLatestTimer()
+    pumpMain(until: { gate.hasEntered }, "背面の回復確認の開始")
+    active = "front acp"
+    runtime.invalidateAdapterConfiguration(
+      for: .agy,
+      scope: .workspace(front, affectsFront: true, previousCommand: command))
+    gate.release()
+    pumpMain(
+      until: { !Probe.outcomes(hub).isEmpty || !world.pendingTimers.isEmpty },
+      "背面の配信結果または回復確認の再予約")
+    XCTAssertFalse(gate.wasCancelled)
+    XCTAssertEqual(log.texts.count, 1)
+    XCTAssertEqual(Probe.deliveredCount(hub), 1)
+    XCTAssertEqual(Probe.outcomes(hub).count, 1)
+    XCTAssertTrue(world.pendingTimers.isEmpty)
+  }
+}
