@@ -79,21 +79,28 @@ class SwiftLintTests(unittest.TestCase):
         self.assertEqual(self.violations("foreach_index_iteration", lines), expected)
 
     def test_no_nslog(self):
-        lines = [
+        rejected = [
             'NSLog("message")',
             'NSLogv(format, arguments)',
-            'NSLog',
-            '    ("message")',
+            '(NSLog)("message")',
+            '(NSLogv)(format, arguments)',
+            'let write = Foundation.NSLogv',
+            'let log = NSLog',
+            'NSLog\n    ("message")',
+        ]
+        lines = rejected + [
             '// NSLog("message")',
             '/* NSLogv(format, arguments) */',
             'let text = "NSLog(message)"',
-            'myNSLog("message")',
+            'let name = "Foundation.NSLogv"',
+            'MyNSLog("message")',
+            'let level = NSLogLevel.info',
         ]
         for path in ("Sources/App.swift", "Packages/Library/Sources/Library.swift"):
             with self.subTest(path=path):
                 self.assertEqual(
                     self.violations("no_nslog", lines, path),
-                    [(1, "Error"), (2, "Error"), (3, "Error")],
+                    [(line, "Error") for line in range(1, len(rejected) + 1)],
                 )
 
     def violations(self, rule, lines, path="Sources/List.swift"):

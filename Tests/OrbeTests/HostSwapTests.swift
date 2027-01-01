@@ -146,7 +146,7 @@ final class HostSwapTests: OrbeTestCase {
 
     let staying = try show(Self.other)
     let version = try XCTUnwrap(faults.last).write(to: scratch("version-staying"))
-    XCTAssertNotNil(try requestSwap(to: version, from: requester), "ほかの接続が残っている")
+    XCTAssertEqual(try requestSwap(to: version, from: requester), "other connections remain")
     XCTAssertEqual(try HostSwapFault.tried(by: version), [], "ほかの接続が残っている")
     staying.send(.swapHost(executable: version.path))
     staying.type("typed\n")

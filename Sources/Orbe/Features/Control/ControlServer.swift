@@ -39,10 +39,13 @@ final class ControlServer {
 
   init(stateDir: URL?) {
     self.stateDir = stateDir
-    listeningSocket = stateDir.flatMap { OrbePaths.listeningSocket(in: $0) }
-    if let stateDir, listeningSocket == nil {
-      Log.control.error(
-        "socket path unavailable, control API disabled for \(stateDir.path, privacy: .private)")
+    listeningSocket = stateDir.flatMap { directory in
+      switch OrbePaths.resolveListeningSocket(in: directory) {
+      case .success(let socket): return socket
+      case .failure(let failure):
+        Log.control.error("control API disabled: \(failure.summary, privacy: .public)")
+        return nil
+      }
     }
   }
 

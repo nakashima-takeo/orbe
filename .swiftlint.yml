@@ -187,7 +187,7 @@ custom_rules:
   no_nslog:
     name: "統合ログへの記録"
     included: ".*/Sources/.*\\.swift"
-    regex: "\\bNSLogv?\\s*\\("
+    regex: "\\bNSLogv?\\b"
     match_kinds: [identifier]
     message: "統合ログへの記録には os.Logger を使用してください"
     severity: error

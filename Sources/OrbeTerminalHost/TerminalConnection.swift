@@ -2,6 +2,7 @@ import Foundation
 import GhosttyVt
 import OrbeTerminalCore
 import OrbeTerminalWire
+import os
 
 final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
   private static let backlogLimit = 64 * 1024 * 1024
@@ -63,6 +64,8 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
   }
 
   func refuseSwap(_ failure: HostSwap.Failure) {
+    HostInstance.log.warning(
+      "terminal host swap refused: \(failure.logPublicSummary, privacy: .public)")
     queue.async { [self] in reply(.swapRefused(reason: failure.reason)) }
   }
 

@@ -335,9 +335,9 @@ private final class HostConnection {
       hasSwapAnswer = hasGreeted
       hasGreeted = true
       self.executable = executable
-    case .swapRefused(let reason):
+    case .swapRefused:
       hasSwapAnswer = true
-      Log.terminal.warning("terminal host not swapped: \(reason, privacy: .private)")
+      Log.terminal.warning("terminal host swap refused")
     case .unsupported(Self.swapKind): hasSwapAnswer = true
     case .listedTerminal(let terminal): terminals.append(terminal)
     case .terminalListEnd: hasTerminalList = true

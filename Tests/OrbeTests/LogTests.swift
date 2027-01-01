@@ -36,9 +36,80 @@ final class LogTests: OrbeTestCase {
   func testUntrustedDomainAndDetailsArePrivate() {
     let error = NSError(
       domain: path, code: 47, userInfo: [NSLocalizedDescriptionKey: path])
-    let summary = Log.errorSummary(error)
-    XCTAssertTrue(summary.contains("47"))
-    XCTAssertFalse(summary.contains(path))
+    XCTAssertEqual(Log.errorSummary(error), "\(String(reflecting: type(of: error))) 47")
+  }
+
+  func testAPNsTransportSummaryExcludesTheFailingURLAndDeviceToken() throws {
+    let token = String(repeating: "ab", count: 32)
+    let url = try XCTUnwrap(URL(string: "https://api.push.apple.com/3/device/\(token)"))
+    let error = NSError(
+      domain: NSURLErrorDomain, code: NSURLErrorTimedOut,
+      userInfo: [NSURLErrorFailingURLErrorKey: url, NSLocalizedDescriptionKey: url.absoluteString])
+    XCTAssertEqual(Log.errorSummary(error), "\(NSURLErrorDomain) \(NSURLErrorTimedOut)")
+  }
+
+  func testAPNsResultKindsExcludeTheResponseAndTimestamp() {
+    let cases: [(APNsResult, String)] = [
+      (.sent, "sent"),
+      (.tokenExpired(reason: path), "tokenExpired"),
+      (.keyRejected(reason: path), "keyRejected"),
+      (
+        .destinationInvalid(reason: path, since: Date(timeIntervalSince1970: 42)),
+        "destinationInvalid"
+      ),
+      (.serverFailed(reason: path), "serverFailed"),
+      (.retry(reason: path), "retry"),
+      (.undeliverable(reason: path), "undeliverable"),
+    ]
+    for (result, kind) in cases {
+      XCTAssertEqual(result.logPublicKind, kind)
+    }
+  }
+
+  func testACPSummariesKeepCauseCodesWithoutPathsOrResponseData() {
+    let data = HarnessJSONValue.object(["detail": .array([.string(path)])])
+    let effort = HarnessUnavailableEffort(
+      kind: .codex, model: path, effort: path, selectable: [path])
+    let cases: [(HarnessACPError, String)] = [
+      (.executableNotFound(path), "executableNotFound"),
+      (.spawnFailed(executable: path, errno: EACCES), "spawnFailed: \(Log.posixSummary(EACCES))"),
+      (.unsupportedProtocolVersion(data), "unsupportedProtocolVersion"),
+      (.unsupportedCapability(.resume), "unsupportedCapability(resume)"),
+      (.invalidResponse(method: path, detail: path), "invalidResponse"),
+      (.rpcError(method: path, code: -32602, message: path, data: data), "rpcError(-32602)"),
+      (.modelOptionUnavailable(requested: path), "modelOptionUnavailable"),
+      (.effortUnavailable(effort), "effortUnavailable"),
+      (.approvalModeUnavailable(preferred: [path], detail: path), "approvalModeUnavailable"),
+      (
+        .processExited(.init(cause: nil, exitCode: 42, signal: nil, stderrTail: path)),
+        "processExited exitCode 42"
+      ),
+      (
+        .processExited(
+          .init(cause: .stdinBroken(EPIPE), exitCode: nil, signal: SIGTERM, stderrTail: path)),
+        "processExited stdinBroken: \(Log.posixSummary(EPIPE)) signal \(SIGTERM)"
+      ),
+      (.connectionClosed, "connectionClosed"),
+    ]
+    for (error, summary) in cases {
+      XCTAssertEqual(Log.errorSummary(error), summary)
+    }
+  }
+
+  @MainActor
+  func testRewindDetailsLimitMessagesAndExcludeArbitraryJSON() {
+    let data = HarnessJSONValue.object(["detail": .string(path)])
+    let failure = HarnessACPError.rpcError(
+      method: "session/fork", code: -32602, message: "\u{1B}[31m拒否\u{1B}[0m", data: data)
+    XCTAssertEqual(
+      HarnessHub.rewindFailureDetail(failure), "ACP RPC エラー（session/fork, code -32602）: 拒否")
+    XCTAssertEqual(
+      HarnessHub.rewindFailureDetail(HarnessACPError.unsupportedProtocolVersion(data)),
+      "未対応の ACP プロトコルバージョンです。")
+    let long = HarnessACPError.invalidResponse(
+      method: "initialize", detail: String(repeating: "x", count: 10000))
+    XCTAssertLessThanOrEqual(
+      HarnessHub.rewindFailureDetail(long).count, HarnessTextSanitizer.maxToolTitleLimit)
   }
 
   func testPublicErrorKindsExcludeUserContent() {
