@@ -1,0 +1,104 @@
+import Foundation
+
+extension SampleScreen {
+  @MainActor func makeState() -> AppState {
+    let macs = SampleMacs(
+      data, isReadable: self != .unreadable,
+      failingOnce: self == .fail ? [.answer: .noResponse] : [:],
+      stalling: self == .sending ? .answer : nil)
+    let state = AppState(macs: macs)
+    state.show(root)
+    state.path = path
+    switch self {
+    case .fail:
+      var draft = QuestionDraft(SampleTexts.cleanupQuestions)
+      draft.move(to: 1)
+      state[draft: SampleData.gatewayRequest, SampleTexts.cleanupQuestions] = draft
+      Task { await state.submit(SampleTexts.cleanupQuestions, to: SampleData.gatewayRequest) }
+    case .sending:
+      let allow = SampleTexts.permissionChoices[0]
+      Task { await state.choose(allow, for: SampleData.emitRequest) }
+    case .answered:
+      Task {
+        try? await Task.sleep(for: .seconds(1))
+        macs.endOnMac(SampleData.emitRequest)
+      }
+    case .notice: Task { await state.unregister(SampleData.macMini) }
+    default: break
+    }
+    return state
+  }
+
+  private var root: RootTab {
+    switch self {
+    case .spaces, .rate, .server, .new, .add, .confirm, .refused, .settings, .dormant, .notice:
+      .workspaces
+    default: .agents
+    }
+  }
+
+  private var path: [Route] {
+    let core = WorkspaceRef(mac: SampleData.macBookPro, id: SampleData.core.id)
+    let registration = SampleData.registration
+    return switch self {
+    case .list, .offline, .spaces, .connecting, .none: []
+    case .gw, .fail: [.detail(.tab(SampleData.gatewayTab))]
+    case .emit, .sending, .answered: [.detail(.tab(SampleData.emitTab))]
+    case .plan: [.detail(.tab(SampleData.reconnectTab))]
+    case .docs, .cut, .unreadable: [.detail(.tab(SampleData.docsTab))]
+    case .job: [.detail(.request(SampleData.jobRequest))]
+    case .mac, .tail: [.detail(.tab(SampleData.cellTab))]
+    case .rate: [.detail(.tab(SampleData.rateTab))]
+    case .server: [.detail(.tab(SampleData.serverTab))]
+    case .new, .notice: [.newConversation(core)]
+    case .add: [.settings(), .addMac]
+    case .confirm: [.settings(), .addMac, .confirmMac(registration)]
+    case .refused: [.settings(), .addMac, .confirmMac(registration, failure: .unreachable)]
+    case .settings: [.settings(opening: SampleData.macMini)]
+    case .diff: [.detail(.request(SampleData.adapterRequest))]
+    case .heading: [.detail(.tab(SampleData.buildTab))]
+    case .arguments: [.detail(.request(SampleData.issueRequest))]
+    case .omitted: [.detail(.request(SampleData.formatRequest))]
+    case .multi: [.detail(.request(SampleData.checksRequest))]
+    case .scope: [.detail(.request(SampleData.scopedRequest))]
+    case .blocked: [.detail(.tab(SampleData.blockedTab))]
+    case .dormant: [.detail(.tab(SampleData.dormantTab))]
+    case .older: [.detail(.tab(SampleData.olderTab))]
+    case .background: [.detail(.request(SampleData.backgroundRequest))]
+    }
+  }
+
+  private var data: SampleData {
+    let now = Date()
+    var data = SampleData(
+      now: now, including: extra,
+      isMacMiniOffline: [.offline, .settings, .notice].contains(self))
+    switch self {
+    case .connecting: data.macs[0].link = .connecting
+    case .none: data.macs = []
+    case .cut:
+      data.macs[0].link = .unreachable(
+        .tailscaleOff, lastConnected: now.addingTimeInterval(-60 * 60 * 24))
+    default: break
+    }
+    return data
+  }
+
+  private var extra: SampleData.Extra? {
+    switch self {
+    case .plan: .plan
+    case .mac: .macOnlyRequest(screen: SampleTexts.cellScreen)
+    case .tail: .macOnlyRequest(screen: SampleTexts.longCellScreen)
+    case .heading: .macOnlyWithoutScreen
+    case .diff: .secondRequest
+    case .arguments, .omitted: .otherPermissions
+    case .multi: .multipleChoice
+    case .scope: .scopedPermission
+    case .blocked: .blockedTab
+    case .dormant: .dormantTab
+    case .older: .olderResponse
+    case .background: .backgroundOnMac
+    default: nil
+    }
+  }
+}

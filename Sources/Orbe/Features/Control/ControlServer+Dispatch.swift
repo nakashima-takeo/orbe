@@ -8,12 +8,13 @@ extension ControlServer {
     code: -32000, message: "terminal not responding (screen text not read; retry later)")
 
   func getTabText(id: Any?, params p: ControlParams, conn: Connection) {
+    let showsRequests = if case .controlSocket = conn.peer { true } else { false }
     DispatchQueue.main.async { [weak conn] in
       let respond = { (result: Result<Any, ControlError>) in
         self.queue.async { conn?.respond(id: id, result: result) }
       }
       let request = Result { () throws(ControlError) in
-        try Self.tabTextRequest(self.requireTarget(), p)
+        try Self.tabTextRequest(self.requireTarget(), p, showsRequests: showsRequests)
       }.flatMap { $0 }
       switch request {
       case .failure(let error):
@@ -26,9 +27,9 @@ extension ControlServer {
     }
   }
 
-  private static func tabTextRequest(_ target: ControlTarget, _ p: ControlParams)
-    throws(ControlError) -> Result<(terminal: any TabTerminal, scrollback: Bool), ControlError>
-  {
+  private static func tabTextRequest(
+    _ target: ControlTarget, _ p: ControlParams, showsRequests: Bool
+  ) throws(ControlError) -> Result<(terminal: any TabTerminal, scrollback: Bool), ControlError> {
     let tabId = try p.optionalInt("tabId")
     let scrollback = try p.optionalBool("scrollback") ?? false
     guard let tab = tabId.flatMap(target.controlResolveTab) else { return .failure(tabNotFound) }
@@ -36,6 +37,7 @@ extension ControlServer {
     guard tab.activated else {
       return .failure(ControlError(code: -32000, message: "tab is dormant (no screen)"))
     }
+    if showsRequests, let error = target.controlShowRequests(in: tab) { return .failure(error) }
     return .success((body.terminal, scrollback))
   }
 
@@ -47,6 +49,7 @@ extension ControlServer {
     guard let tab = tabId.flatMap(target.controlResolveTab) else { return .failure(tabNotFound) }
     guard let text else { throw p.missing("text") }
     guard let body = tab.terminalBody else { return .failure(notATerminalTab) }
+    if let error = target.controlShowRequests(in: tab) { return .failure(error) }
     body.terminal.paste(text)
     return .success(["ok": true])
   }
@@ -59,6 +62,7 @@ extension ControlServer {
     guard let tab = tabId.flatMap(target.controlResolveTab) else { return .failure(tabNotFound) }
     guard let key = spec.flatMap(ControlKey.parse) else { throw p.invalid("key") }
     guard let body = tab.terminalBody else { return .failure(notATerminalTab) }
+    if let error = target.controlShowRequests(in: tab) { return .failure(error) }
     body.terminal.press(key)
     return .success(["ok": true])
   }

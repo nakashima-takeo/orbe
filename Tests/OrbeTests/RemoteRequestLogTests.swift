@@ -127,24 +127,31 @@ final class RemoteRequestLogTests: OrbeTestCase {
     XCTAssertEqual(try reply(to: sent, in: log), "started")
   }
 
-  func testOnlyTheLatestRequestsAreKeptExceptThoseStillRunning() throws {
+  func testTheLatestRepliesAreKeptWhateverIsRunningOrRefused() throws {
     let log = reopen()
     let gate = AsyncGate()
     let running = key()
+    var isFinished = false
     Task {
       _ = await self.run(running, in: log) {
         _ = await gate.wait()
         return "finished"
       }
+      isFinished = true
     }
     pumpMain(until: { gate.hasEntered }, "始まらない")
     let later = (0..<200).map { _ in key() }
     for sent in later { _ = try reply(to: sent, in: log) }
 
-    XCTAssertEqual(try reply(to: later[1], in: reopen(), finish: { "again" }), "started")
+    assertRefused(-32004) { try reply(to: key(), in: log, refusal: Self.refusal) }
+    XCTAssertEqual(try reply(to: later[0], in: reopen(), finish: { "again" }), "started")
     XCTAssertEqual(try reply(to: running, in: reopen(), finish: { "again" }), "opened")
-    XCTAssertEqual(try reply(to: later[0], in: reopen(), finish: { "again" }), "again")
+
     gate.release()
+    pumpMain(until: { isFinished }, "終わらない")
+    XCTAssertEqual(try reply(to: later[1], in: reopen(), finish: { "again" }), "started")
+    XCTAssertEqual(try reply(to: running, in: reopen(), finish: { "again" }), "finished")
+    XCTAssertEqual(try reply(to: later[0], in: reopen(), finish: { "again" }), "again")
   }
 
   func testForgettingADeviceDropsItsRequestsAndTheReplyThatComesLater() throws {

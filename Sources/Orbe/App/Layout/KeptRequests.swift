@@ -28,7 +28,7 @@ struct KeptRequests: Codable {
   func value(receivedAt: Date) -> RaisedRequests {
     RaisedRequests(
       requests: raised.compactMap { $0.value(receivedAt: receivedAt) },
-      notice: notice.flatMap(AgentReportText.sanitized),
+      notice: notice.map { AgentReportText.sanitized($0) ?? "" },
       reportedWait: wait?.value(receivedAt: receivedAt))
   }
 }

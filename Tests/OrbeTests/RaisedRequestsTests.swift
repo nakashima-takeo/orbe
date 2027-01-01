@@ -53,7 +53,7 @@ final class RaisedRequestsTests: OrbeTestCase {
       ended = []
       apply(step.input, to: body, at: Self.date(index))
       XCTAssertEqual(
-        body.raisedRequests.requests.map(\.id), step.leaves, "\(scene) \(index)", file: file,
+        body.agent.raised.requests.map(\.id), step.leaves, "\(scene) \(index)", file: file,
         line: line)
       XCTAssertEqual(
         Dictionary(uniqueKeysWithValues: ended.map { ($0.id, $0.ending) }), step.ends,
@@ -79,6 +79,8 @@ final class RaisedRequestsTests: OrbeTestCase {
       Step(.raise(.raised(Self.two, subject: "touch\n  two.txt")), leaves: [Self.two]),
       Step(.raise(.raised(Self.one, subject: "touch one\u{7}.txt")), leaves: [Self.two, Self.one]),
     ]
+    XCTAssertEqual(
+      play("後ろの確認の始まりが先に届いた", starts).agent.awaitedRequest?.id, Self.one)
     play(
       "先頭に答えると、次の確認の文言に替わる",
       starts + [
@@ -216,27 +218,23 @@ final class RaisedRequestsTests: OrbeTestCase {
     }
     let body = play("文字の無害化", [])
     body.raise(.raised(Self.one, toolName: "Ba\u{1b}sh", subject: "ls\u{7}", at: Self.date(9)))
-    let raised = body.raisedRequests.requests.first
+    let raised = body.agent.raised.requests.first
     XCTAssertEqual(raised?.report.toolName, "Bash")
     XCTAssertEqual(raised?.report.subject, "ls\u{7}")
     XCTAssertEqual(raised?.raisedAt, Self.date(9))
-  }
-
-  private func uncoveredSince(_ body: TerminalTabBody) throws -> Date? {
-    body.raisedRequests.uncoveredSince(try XCTUnwrap(body.agentReport), during: body.agentRun)
   }
 
   func testAWaitInANoticeIsCoveredWhileARequestOfTheTabIsRaised() throws {
     let body = play(
       "確認の始まりが届かない待ち",
       [Step(Self.hook("working"), leaves: []), Step(Self.asks("ls"), leaves: [])])
-    XCTAssertEqual(try uncoveredSince(body), Self.date(1))
+    XCTAssertEqual(body.agent.uncoveredSince, Self.date(1))
     body.raise(.raised(Self.two, sessionId: "s-2", isInTmux: true), now: Self.date(2))
-    XCTAssertEqual(try uncoveredSince(body), Self.date(1), "別の claude の確認")
+    XCTAssertEqual(body.agent.uncoveredSince, Self.date(1), "別の claude の確認")
     body.raise(.raised(Self.one, subject: "ls"), now: Self.date(3))
-    XCTAssertNil(try uncoveredSince(body))
+    XCTAssertNil(body.agent.uncoveredSince)
     apply(Self.asks("pwd"), to: body, at: Self.date(4))
-    XCTAssertEqual(try uncoveredSince(body), Self.date(4), "確認が外れた時から数える")
+    XCTAssertEqual(body.agent.uncoveredSince, Self.date(4), "確認が外れた時から数える")
   }
 
   func testAWaitThatStartsDuringTheWaitOfABackgroundSessionIsCountedFromItsOwnStart() throws {
@@ -248,10 +246,10 @@ final class RaisedRequestsTests: OrbeTestCase {
         Step(
           .raise(.raised(Self.one, sessionId: "s-2", background: "/tmp")), leaves: [Self.one]),
       ])
-    XCTAssertNil(try uncoveredSince(body))
+    XCTAssertNil(body.agent.uncoveredSince)
     for seconds in [9, 11] {
       apply(Self.asks("ls"), to: body, at: Self.date(seconds))
-      XCTAssertEqual(try uncoveredSince(body), Self.date(9))
+      XCTAssertEqual(body.agent.uncoveredSince, Self.date(9))
     }
   }
 
@@ -269,11 +267,11 @@ final class RaisedRequestsTests: OrbeTestCase {
         [
           Step(Self.hook("working"), leaves: []), Step(.notice(.blocked, item.notice), leaves: []),
         ])
-      XCTAssertNotNil(try uncoveredSince(body), item.notice)
+      XCTAssertNotNil(body.agent.uncoveredSince, item.notice)
       body.raise(item.request)
-      XCTAssertNil(try uncoveredSince(body), item.notice)
+      XCTAssertNil(body.agent.uncoveredSince, item.notice)
       apply(.notice(.blocked, "approve Bash: pwd"), to: body, at: Self.date(9))
-      XCTAssertNotNil(try uncoveredSince(body), "タブの claude の、別の待ち")
+      XCTAssertNotNil(body.agent.uncoveredSince, "タブの claude の、別の待ち")
     }
   }
 
@@ -292,13 +290,13 @@ final class RaisedRequestsTests: OrbeTestCase {
         Step(second, leaves: [Self.two]),
         Step(waits("Claude needs your permission", "notification"), leaves: [Self.two]),
       ])
-    XCTAssertEqual(next.awaitedRequest?.id, Self.two)
+    XCTAssertEqual(next.agent.awaitedRequest?.id, Self.two)
     let question = play(
       "Mac で許可した確認が残っている間に、質問が出る",
       [Step(first, leaves: [Self.one]), Step(waits("色は？", "tool"), leaves: [Self.one])])
-    XCTAssertNil(question.awaitedRequest, "質問の始まりが届く前")
+    XCTAssertNil(question.agent.awaitedRequest, "質問の始まりが届く前")
     apply(second, to: question, at: Self.date(2))
-    XCTAssertEqual(question.awaitedRequest?.id, Self.two)
+    XCTAssertEqual(question.agent.awaitedRequest?.id, Self.two)
   }
 
   func testAReportedWaitStaysCoveredAfterItsRequestEnds() throws {
@@ -313,12 +311,12 @@ final class RaisedRequestsTests: OrbeTestCase {
         Step(
           .raise(.raised(Self.one, sessionId: "s-2", background: "/tmp")), leaves: [Self.one]),
       ])
-    XCTAssertNil(try uncoveredSince(body))
+    XCTAssertNil(body.agent.uncoveredSince)
     apply(Self.hook("working", sessionId: "s-2"), to: body, at: Self.date(10))
-    XCTAssertEqual(body.raisedRequests.requests, [])
+    XCTAssertEqual(body.agent.raised.requests, [])
     apply(waits("2"), to: body, at: Self.date(12))
-    XCTAssertNil(try uncoveredSince(body), "答えとすれ違った Notification")
+    XCTAssertNil(body.agent.uncoveredSince, "答えとすれ違った Notification")
     apply(waits("3"), to: body, at: Self.date(17))
-    XCTAssertEqual(try uncoveredSince(body), Self.date(17), "次の待ち")
+    XCTAssertEqual(body.agent.uncoveredSince, Self.date(17), "次の待ち")
   }
 }

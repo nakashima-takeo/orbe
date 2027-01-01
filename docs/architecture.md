@@ -1,12 +1,12 @@
 ---
 title: 全体構成
 description: 実行体・制御チャネル・state dir・モジュール構成・環境変数・外部依存の一望図
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # 全体構成
 
-Orbe は GUI 本体・端末ホスト・同起動ヘルパー・CLI 4 種の計 7 実行体（＋ dev 専用 `orbe-sound`）をルートの SwiftPM パッケージ（`Package.swift`）でビルドする（Xcode プロジェクトなし）。
+Orbe は GUI 本体・端末ホスト・同起動ヘルパー・CLI 4 種の計 7 実行体（＋ dev 専用 `orbe-sound`）をルートの SwiftPM パッケージ（`Package.swift`）でビルドする（Xcode プロジェクトなし）。iPhone アプリ（`ios/`）だけは、専用の Xcode プロジェクトでビルドする。
 
 ## 実行体と接続
 
@@ -64,7 +64,9 @@ flowchart LR
 - `Sources/OrbePaths` / `OrbeControlClient` / `OrbeProcess` / `OrbeSessionLog` / `OrbeSound` / `OrbeAgentHook`: 共有 Foundation 層（`OrbeAgentHook` は hook の入力の読み取りと `report.sock` への書き込み、`OrbePaths` は `control.sock` 所有 PID 記録・読取、`OrbeControlClient` は送信前の接続先照合を含む）
 - `Sources/orbe-app` / `orbe-cli` / `orbe-mcp` / `orbe-report` / `orbe-request` / `orbe-terminal-host` / `orbe-terminal-host-launcher` / `orbe-sound`: 実行ターゲット
 - `Packages/OrbeRemoteWire`: 他パッケージ非依存の独立 SwiftPM パッケージ（デバイス側アプリが本体依存を取得せず参照可）。`watch_state` の状態型、`read_conversation` の会話型、[問い合わせ](spec/control/requests.md)の型、登録・認証計算、通知の値と暗号化（macOS 固有 API 非依存・Foundation / CryptoKit）
+- `Packages/OrbeRemoteClient`: デバイス側から Mac に接続する独立 SwiftPM パッケージ（`OrbeRemoteWire` のみに依存・本体は不使用）。Mac 1 台ごとの接続の維持・相互認証・再接続・要求の再送を `MacLink` に集約し、アプリの画面から通信を切り離す。macOS でもビルドでき、本物の待ち受けに接続する確認を Mac のテストで行う
 - `app/`: バンドル素材（`Info.plist`・既定 conf・テーマ・エージェントプラグイン・zsh shim・補完・整形表示シェル）
+- `ios/`: iPhone アプリ（[ios/app](spec/ios/app.md)）。`Packages/OrbeRemoteClient` で Mac の `Orbe.app` に接続する（[ios/connection](spec/ios/connection.md)）。`OrbeMobile/` は値（`Model/`）・画面の状態（`State/`）・本物の Mac（`Remote/`）・見本の Mac（`Sample/`）・部品（`Components/`）・画面（`Screens/`）に分け、テストは `OrbeMobileTests/` と `OrbeMobileUITests/` に置く。`.xcodeproj` はフォルダーと同期する形式で、ファイルの追加・削除では変わらない
 
 ## 環境変数（外部契約）
 

@@ -76,7 +76,9 @@ class SwiftLintTests(unittest.TestCase):
             "/* ForEach(0...last) */",
             'let example = "ForEach(0..<count)"',
         ])
-        self.assertEqual(self.violations("foreach_index_iteration", lines), expected)
+        for path in ("Sources/List.swift", "ios/List.swift"):
+            with self.subTest(path=path):
+                self.assertEqual(self.violations("foreach_index_iteration", lines, path), expected)
 
     def test_no_nslog(self):
         rejected = [
@@ -103,7 +105,7 @@ class SwiftLintTests(unittest.TestCase):
                     [(line, "Error") for line in range(1, len(rejected) + 1)],
                 )
 
-    def violations(self, rule, lines, path="Sources/List.swift"):
+    def violations(self, rule, lines, path):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / path
             source.parent.mkdir(parents=True)

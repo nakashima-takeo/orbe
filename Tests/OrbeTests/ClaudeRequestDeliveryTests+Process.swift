@@ -158,6 +158,20 @@ extension ClaudeRequestDeliveryTests {
     XCTAssertEqual(hook.finish(), "", "Mac で答えると、何も書かずに終わる")
   }
 
+  func testTheHookOfASubagentEndsWithoutADecisionWhenOrbeLeaves() throws {
+    serve()
+    try passReportsToTheTerminal()
+    try notice(.working)
+    let hook = try RequestProcess(
+      Self.program, ["claude"], env: environment(),
+      stdin: hookInput("Bash", ["command": "ls"], ["agent_id": "a-1"]))
+    addTeardownBlock { hook.kill() }
+    _ = try waitForTheRequest()
+
+    ControlServer.shared.stop()
+    XCTAssertEqual(hook.finish(), "", "切れた後も待つと、Mac でも答えられない")
+  }
+
   func testTheHookEndsWithClaude() throws {
     serve()
     try passReportsToTheTerminal()
@@ -224,8 +238,10 @@ extension ClaudeRequestDeliveryTests {
       XCTAssertEqual(try output(input, dropping: name), "", name)
     }
     XCTAssertEqual(try output(input, ["CLAUDE_CODE_ENTRYPOINT": "sdk-cli"]), "", "対話でない起動")
-    XCTAssertEqual(
-      try output(hookInput("Bash", ["command": "ls"], ["agent_id": "a-1"])), "", "subagent の確認")
+    let ofSubagent = try hookInput("Bash", ["command": "ls"], ["agent_id": "a-1"])
+    for env in [["TMUX": "/tmp/tmux-501/default,1,0"], ["CLAUDE_CODE_SESSION_ATTENDED": "0"]] {
+      XCTAssertEqual(try output(ofSubagent, env), "", "見られたときに出せないサブエージェントの確認: \(env)")
+    }
     XCTAssertEqual(try output(Data("[".utf8)), "", "読めない入力")
     nextTurn()
     XCTAssertEqual(reported, 0, "待たない確認は、始まりも知らせない")
@@ -242,6 +258,7 @@ extension ClaudeRequestDeliveryTests {
     let subject: String
     var background: AgentRequestReport.Background?
     var isInTmux = false
+    var subagentId: String?
   }
 
   func testTheReportTellsWhatIsAskedAndWhereTheConversationRuns() throws {
@@ -261,6 +278,7 @@ extension ClaudeRequestDeliveryTests {
       Asked(
         toolName: "WebFetch", toolInput: ["url": "https://example.com", "prompt": "要約"],
         subject: "https://example.com"),
+      Asked(toolName: "Bash", toolInput: ["command": "ls"], subject: "ls", subagentId: "a-1"),
     ]
     serve()
     mac.access.setEnabled(false)
@@ -269,7 +287,10 @@ extension ClaudeRequestDeliveryTests {
     for (index, item) in cases.enumerated() {
       let outcome = ControlProcess.run(
         Self.program, ["claude"], env: environment(item.env),
-        stdin: String(bytes: try hookInput(item.toolName, item.toolInput), encoding: .utf8))
+        stdin: String(
+          bytes: try hookInput(
+            item.toolName, item.toolInput, item.subagentId.map { ["agent_id": $0] } ?? [:]),
+          encoding: .utf8))
       XCTAssertEqual([outcome.stdout, String(outcome.status)], ["", "0"], item.toolName)
       pumpMain(until: { requests.count > index }, "始まりの報告が届かない")
       let request = try XCTUnwrap(requests[index], item.toolName)
@@ -277,6 +298,7 @@ extension ClaudeRequestDeliveryTests {
       XCTAssertEqual(request.subject, item.subject, item.toolName)
       XCTAssertEqual(request.background, item.background, item.toolName)
       XCTAssertEqual(request.isInTmux, item.isInTmux, item.toolName)
+      XCTAssertEqual(request.subagentId, item.subagentId, item.toolName)
     }
   }
 }

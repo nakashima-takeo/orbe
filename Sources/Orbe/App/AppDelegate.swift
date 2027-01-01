@@ -358,6 +358,7 @@ extension AppDelegate {
     }
     windowController.remoteAccess = access
     windowController.pushKeys = keys
+    windowController.session.connect(access)
     pushSender = PushSender(session: windowController.session, access: access, keys: keys)
   }
 
