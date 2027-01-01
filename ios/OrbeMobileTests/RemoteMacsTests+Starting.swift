@@ -19,6 +19,11 @@ extension RemoteMacsTests {
     }
   }
 
+  private func waitForReply(of link: FakeLink) async {
+    await wait { link.starts.count == 1 && link.unanswered == 0 }
+    for _ in 0..<20 { await Task.yield() }
+  }
+
   private func opened(_ attempt: UUID) -> RemoteState.Tab {
     var tab = RemoteState.Tab.row(nil)
     tab.startId = attempt
@@ -60,8 +65,7 @@ extension RemoteMacsTests {
     let attempt = UUID()
     let macs = try makeMacs(link)
     let started = start(attempt, on: macs)
-    await wait { link.starts.count == 1 }
-    try await Task.sleep(for: .milliseconds(50))
+    await waitForReply(of: link)
     if isListed { link.replace([], starts: [.row(attempt, "failed")]) }
     link.status = .connected
     #expect(await started.value == result)

@@ -14,33 +14,37 @@ extension RemoteMacsTests {
   {
     let link = FakeLink(mac)
     link.canStartFromSources = true
+    let branch = StartSources.Branch(id: "branch:fix", title: "fix", hasWorktree: true)
     let issue = StartSources.Item(
       id: "issue:7", number: 7, title: "直す", hasWorktree: true, prompt: "直してください")
     link.sources[false] = StartSources(newBranch: .init(id: "new"))
-    link.sources[true] = StartSources(issues: .init(items: [issue], message: "理由"))
+    link.sources[true] = StartSources(
+      branches: .init(items: [branch]), issues: .init(items: [issue], message: "理由"))
     let macs = try makeMacs(link)
     #expect(macs.all[0].offersWorktrees)
     await macs.read(.worktreeSources(workspace))
     #expect(macs.latestWorktreeSources(in: workspace) == .loading)
     let reading = Task { await macs.keepReading(.latestWorktreeSources(workspace)) }
     await wait { macs.latestWorktreeSources(in: workspace) != .loading }
-    guard case .loaded(let latest) = macs.latestWorktreeSources(in: workspace) else { return }
+    let worktreeBranch = WorktreeSource(
+      id: "branch:fix", kind: .branch, title: "fix", hasWorktree: true)
+    let worktreeIssue = WorktreeSource(
+      id: "issue:7", kind: .issue, number: 7, title: "直す", hasWorktree: true, prompt: "直してください")
     #expect(
-      latest[.issue]
-        == .init(
-          items: [
-            WorktreeSource(
-              id: "issue:7", kind: .issue, number: 7, title: "直す", hasWorktree: true,
-              prompt: "直してください")
-          ], message: "理由"))
+      macs.latestWorktreeSources(in: workspace)
+        == .loaded(
+          WorktreeSources(groups: [
+            .branch: .init(items: [worktreeBranch]),
+            .issue: .init(items: [worktreeIssue], message: "理由"), .pullRequest: .init(),
+          ])))
     reading.cancel()
     await reading.value
     #expect(macs.latestWorktreeSources(in: workspace) == .loading)
-    guard case .loaded(let local) = macs.worktreeSources(in: workspace) else {
-      Issue.record("手元の候補が無い")
-      return
-    }
-    #expect(local.newBranch == "new")
+    #expect(
+      macs.worktreeSources(in: workspace)
+        == .loaded(
+          WorktreeSources(
+            newBranch: "new", groups: [.branch: .init(), .issue: .init(), .pullRequest: .init()])))
   }
 
   @Test("候補を選んで始められない Mac には、候補を問い合わせない") func doesNotAskOlderMac() async throws {
@@ -57,6 +61,7 @@ extension RemoteMacsTests {
     arguments: [
       (.folder, nil), (.newBranch("new"), "new"),
       (.source(WorktreeSource(id: "issue:7", kind: .issue, title: "直す")), "issue:7"),
+      (.sent("issue:9", number: 9, name: "消えた Issue"), "issue:9"),
     ] as [(StartPlace, String?)])
   func sendsPlace(place: StartPlace, source: String?) async throws {
     let link = FakeLink(mac, tabs: [.row("idle")])
