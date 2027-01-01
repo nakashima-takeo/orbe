@@ -25,9 +25,12 @@ extension MacLinkTests {
 
   func testThePushDestinationReachesTheMacOnEveryConnectionAndChange() throws {
     let (mac, phone) = makePair()
-    let link = try phone.connect(to: mac)
+    let registered = try phone.connect(to: mac)
+    registered.suspend()
+    let link = phone.link(to: registered.mac)
     let first = destination("a1b2")
     link.pushDestination = first
+    link.resume()
     awaitDestination(first, on: mac)
     let second = destination("c3d4")
     link.pushDestination = second
@@ -40,17 +43,6 @@ extension MacLinkTests {
     phone.awaitWaits([1, 15])
     phone.clock.advance(by: 1)
     awaitDestination(second, on: mac)
-  }
-
-  func testADestinationGivenBeforeConnectingIsSentOnceConnected() throws {
-    let (mac, phone) = makePair()
-    let registered = try phone.connect(to: mac)
-    registered.suspend()
-    let link = phone.link(to: registered.mac)
-    let destination = destination("a1b2")
-    link.pushDestination = destination
-    link.resume()
-    awaitDestination(destination, on: mac)
   }
 
   func testARefusedDestinationDoesNotDisturbTheLink() throws {
