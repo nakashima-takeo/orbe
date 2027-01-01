@@ -153,4 +153,75 @@ extension SessionControllerStartSourcesTests {
         to: "cancel_start", CancelStartRequest(startId: request.requestId, requestId: UUID())),
       CancelStartReply(outcome: .notFound), "もう止まっている")
   }
+
+  private func openTab(at folder: String) {
+    XCTAssertNotNil(session.openTab(workspaceIndex: 1, cwd: folder, selection: .unselected))
+  }
+
+  private func assertKept(
+    _ branch: String, _ reply: StartConversationReply?, _ reason: String,
+    file: StaticString = #filePath, line: UInt = #line
+  ) throws {
+    XCTAssertEqual(GitWorktreeRoot.branch(at: destination(branch)), branch, file: file, line: line)
+    let path = try pathFromGit(destination(branch)) as NSString
+    XCTAssertEqual(
+      reply,
+      StartConversationReply(
+        outcome: .failed,
+        message: "\(reason)\n"
+          + "作成した worktree を削除できませんでした: \(path.abbreviatingWithTildeInPath)\n"
+          + "作成したブランチを削除できませんでした: \(branch)"), file: file, line: line)
+  }
+
+  func testAFolderWithATabIsKeptWhenItsCreationIsStopped() throws {
+    try installHook(waitingAtGate)
+    let run = try beginConversation(from: "remote:origin/feat")
+    pumpMain(until: { hasReachedGate }, timeout: 20, "作成が始まらない")
+    openTab(at: destination("feat"))
+    session.worktreeStarts.values.first?.cancel(.conversationStartStopped)
+    pumpMain(until: { run.reply != nil }, timeout: 20, "結果が返らない")
+    try assertKept("feat", run.reply, "取り消しました。")
+  }
+
+  func testAFolderWhoseTabOpensWhileItsRemovalWaitsIsKept() throws {
+    try installHook(waitingAtGate)
+    let run = try beginConversation(from: "remote:origin/feat")
+    pumpMain(until: { hasReachedGate }, timeout: 20, "作成が始まらない")
+    _ = try session.controlRemoveWorkspace(workspaceId: ids.main).get()
+    let key = try repo.open().worktreeQueueKey
+    var leave: (() -> Void)?
+    GitWorktreeQueue.enter(key) { _, done in leave = done }
+    FileManager.default.createFile(atPath: gate, contents: nil)
+    pumpMain(
+      until: { leave != nil && GitWorktreeQueue.isBusy(key, at: destination("feat")) },
+      timeout: 20, "片付けが番を待たない")
+    XCTAssertNotNil(
+      session.openTab(workspaceIndex: 0, cwd: destination("feat"), selection: .unselected))
+    leave?()
+    pumpMain(until: { run.reply != nil }, timeout: 20, "結果が返らない")
+    try assertKept("feat", run.reply, "workspace が閉じられました。")
+  }
+
+  func testAWorktreeThatBecomesBusyBeforeItsTabOpensIsNotOpened() throws {
+    let path = addWorktree("topic")
+    let key = try repo.open().worktreeQueueKey
+    var leave: (() -> Void)?
+    defer { leave?() }
+    let started = try session.controlStartConversation(
+      StartConversationRequest(
+        workspaceId: ids.main, agent: "claude", prompt: "直して", requestId: UUID(),
+        source: "branch:topic"))
+    var reply: StartConversationReply?
+    Task {
+      reply = await started.finish(
+        .observing(setTitle: { _ in
+          GitWorktreeQueue.enter(key, at: path) { _, done in leave = done }
+        }))
+    }
+    pumpMain(until: { reply != nil }, timeout: 20, "結果が返らない")
+    XCTAssertNotNil(leave, "前提: 使用中かを確かめた後に、列に並んだ")
+    XCTAssertEqual(reply?.outcome, .failed)
+    XCTAssertEqual(reply?.message?.contains("を作成または削除しています。"), true, reply?.message ?? "")
+    XCTAssertEqual(session.workspaces[0].tabs.map(\.id), [1, 2])
+  }
 }

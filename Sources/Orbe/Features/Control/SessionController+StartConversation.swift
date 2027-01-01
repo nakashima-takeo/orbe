@@ -74,7 +74,7 @@ extension SessionController {
     RemoteRequestLog.Started(
       ifInterrupted: StartConversationReply(outcome: .unknown)
     ) { progress in
-      let creation = WorktreeDeviceCreation(requestId: requestId)
+      let creation = WorktreeDeviceCreation(requestId: requestId, hasTab: self.hasTab)
       let sources = self.startSources(in: workspace, purpose: .startForDevice(creation))
       let opening = Task { @MainActor in
         let opening = await self.prepareAndOpen(source, sources, creation, progress, open: open)
@@ -115,6 +115,11 @@ extension SessionController {
     case .ready(let folder):
       do throws(StartRefusal) {
         if let reason = creation.stopReason { throw StartRefusal(reason: reason) }
+        if creation.made == nil,
+          case .unavailable(let reason) = sources.planner.existingWorktree(at: folder)
+        {
+          return .failed(reason)
+        }
         let opening = ConversationOpening.opened(try open(folder))
         progress.save(opening.reply)
         return opening

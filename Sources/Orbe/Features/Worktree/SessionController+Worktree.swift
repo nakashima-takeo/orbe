@@ -27,6 +27,10 @@ extension SessionController {
     }
   }
 
+  func hasTab(in folder: String) -> Bool {
+    !WorktreeTabAssignment.contained(tabUsage().tabs, path: \.cwd, in: [folder]).isEmpty
+  }
+
   @MainActor
   func startSources(
     in workspace: Workspace, purpose: WorktreeRepoFacts.Purpose

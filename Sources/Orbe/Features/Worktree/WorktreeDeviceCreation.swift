@@ -3,12 +3,14 @@ import Foundation
 final class WorktreeDeviceCreation {
   let mark: GitCreationMark
   let handle = GitRunner.Handle()
+  let hasTab: (_ folder: String) -> Bool
   private(set) var made: GitMarkedWorktree?
   private(set) var stopReason: L10nKey?
   private var isMaking = false
 
-  init(requestId: UUID) {
+  init(requestId: UUID, hasTab: @escaping (_ folder: String) -> Bool) {
     mark = GitCreationMark(creator: "remote request \(requestId.uuidString)")
+    self.hasTab = hasTab
   }
 
   var stopReasonBeforeMaking: L10nKey? { isMaking ? nil : stopReason }
@@ -51,7 +53,9 @@ final class WorktreeDeviceCreation {
     completion: @escaping (_ left: [String]) -> Void
   ) {
     guard let made else { return completion([]) }
-    repo.discardWorktree(path: made.path, mark: made.mark, gitHasWritten: true) { folder in
+    repo.discardWorktree(
+      path: made.path, mark: made.mark, gitHasWritten: true, isInUse: made.isInUse
+    ) { folder in
       repo.discardBranch(of: made) { branch in
         completion(Self.leftovers(of: made, folder: folder, branch: branch, localization))
       }
