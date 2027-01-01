@@ -13,10 +13,6 @@ enum HarnessConfigStoreError: LogPublicError, LocalizedError, Equatable {
   case invalidInstructionContent(String)
   case operationFailed(HarnessStoreOperationFailure)
 
-  static func operationFailed(_ message: String) -> Self {
-    .operationFailed(.message(message))
-  }
-
   var logPublicSummary: String {
     switch self {
     case .databaseUnavailable: "databaseUnavailable"

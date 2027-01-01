@@ -1,7 +1,6 @@
 import Foundation
 import OrbeSessionLog
 import OrbeTerminalWire
-import SQLite3
 import os
 
 final class LastExchangeStore {
@@ -157,6 +156,6 @@ extension LastExchangeStore {
   }
 
   private static func corrupt(_ message: String) -> SQLiteError {
-    SQLiteError(code: SQLITE_CORRUPT, message: message)
+    SQLiteError(dataValidationFailure: message)
   }
 }

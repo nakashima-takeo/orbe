@@ -126,10 +126,10 @@ final class LogTests: OrbeTestCase {
       (JobStoreError.versionMismatch(current: 2), "versionMismatch(2)"),
       (HarnessStoreError.invalidConversationId(path), "invalidConversationId"),
       (HarnessStoreError.invalidSyncBatch(path), "invalidSyncBatch"),
-      (HarnessStoreError.operationFailed(path), "operationFailed"),
+      (HarnessStoreError.operationFailed(.message(path)), "operationFailed"),
       (HarnessStoreError.databaseUnavailable(path), "databaseUnavailable"),
       (HarnessConfigStoreError.invalidPluginName(path), "validationError"),
-      (HarnessConfigStoreError.operationFailed(path), "operationFailed"),
+      (HarnessConfigStoreError.operationFailed(.message(path)), "operationFailed"),
       (HarnessConfigStoreError.databaseUnavailable(path), "databaseUnavailable"),
       (HarnessAdapterError.unsafeManagedPath(path), "unsafeManagedPath"),
       (HarnessAdapterError.corruptManagedAdapter(.claude, path), "corruptManagedAdapter(claude)"),
@@ -150,10 +150,11 @@ final class LogTests: OrbeTestCase {
     let cases: [(any Error, any Error)] = [
       (
         HarnessConfigStoreError.operationFailed(.sqlite(failure)),
-        HarnessConfigStoreError.operationFailed(text)
+        HarnessConfigStoreError.operationFailed(.message(text))
       ),
       (
-        HarnessStoreError.operationFailed(.sqlite(failure)), HarnessStoreError.operationFailed(text)
+        HarnessStoreError.operationFailed(.sqlite(failure)),
+        HarnessStoreError.operationFailed(.message(text))
       ),
     ]
     for (sqlite, message) in cases {
@@ -162,6 +163,20 @@ final class LogTests: OrbeTestCase {
       XCTAssertEqual("\(sqlite)", "operationFailed(\"SQLite 1811: blocked\")")
       XCTAssertEqual("\(message)", "\(sqlite)")
       XCTAssertEqual(message.localizedDescription, sqlite.localizedDescription)
+    }
+  }
+
+  func testDataValidationAndSQLiteCorruptionHaveDistinctSummariesForIdenticalDetails() {
+    let sqlite = SQLiteError(code: SQLITE_CORRUPT, message: path)
+    XCTAssertEqual(Log.errorSummary(sqlite), "SQLite 11: database disk image is malformed")
+    XCTAssertEqual(String(describing: sqlite), "SQLite 11: \(path)")
+    XCTAssertTrue(sqlite.isBroken)
+
+    for error in [HarnessConversationDatabase.corrupt(path), HarnessConfigDatabase.corrupt(path)] {
+      XCTAssertEqual(Log.errorSummary(error), "dataValidationFailed")
+      XCTAssertEqual(error.code, sqlite.code)
+      XCTAssertEqual(String(describing: error), String(describing: sqlite))
+      XCTAssertTrue(error.isBroken)
     }
   }
 

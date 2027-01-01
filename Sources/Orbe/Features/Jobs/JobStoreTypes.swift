@@ -5,6 +5,7 @@ enum JobStoreError: LogPublicError, Equatable {
   case unavailable(String)
   case versionMismatch(current: Int?)
   case notFound
+  case invalidColumnValue(Int)
   case failed(String)
   case sqlite(SQLiteError)
 
@@ -14,6 +15,7 @@ enum JobStoreError: LogPublicError, Equatable {
     case .versionMismatch(let current?): "versionMismatch(\(current))"
     case .versionMismatch(nil): "versionMismatch(missing)"
     case .notFound: "notFound"
+    case .invalidColumnValue(let column): "invalidColumnValue(\(column))"
     case .failed: "failed"
     case .sqlite(let error): error.logPublicSummary
     }
@@ -27,6 +29,7 @@ extension JobStoreError: CustomStringConvertible {
     case .versionMismatch(let current?): "the current version is \(current)"
     case .versionMismatch(nil): "it does not exist"
     case .notFound: "not found"
+    case .invalidColumnValue(let column): "unexpected value in column \(column)"
     case .sqlite(let error): error.description
     }
   }

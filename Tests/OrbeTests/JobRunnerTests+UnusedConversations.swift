@@ -96,10 +96,16 @@ extension JobRunnerTests {
 
     harness.conversationsInTabs = { [] }
     try execute("UPDATE step_attempts SET conversation_id = 'x'")
-    guard case .failed(let error) = runner.referencedConversations(),
-      case .failed? = error as? JobStoreError
-    else { return XCTFail("会話の参照を読み取れなかった原因を特定できません") }
-    assertKept("読めない ID がある")
+    guard case .failed(let error) = runner.referencedConversations() else {
+      return XCTFail("会話の参照を読み取れなかった原因を特定できません")
+    }
+    XCTAssertEqual(error as? JobStoreError, .invalidColumnValue(0))
+    XCTAssertEqual(Log.errorSummary(error), "invalidColumnValue(0)")
+    XCTAssertEqual(String(describing: error), "unexpected value in column 0")
+    let response = ControlServer.jobError(error, missing: "job")
+    XCTAssertEqual(response.code, -32000)
+    XCTAssertEqual(response.message, "unexpected value in column 0")
+    assertKept("ジョブ履歴の会話 ID が不正")
     try execute("UPDATE step_attempts SET conversation_id = '\(used)'")
 
     try register("shell", steps: [Self.shell("a", "true")])

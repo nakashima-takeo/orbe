@@ -236,15 +236,22 @@ final class HarnessPluginCoordinator {
       try? HarnessPluginPackageStore.removeEmptyFolders(of: unreferencedIds)
     }
     guard !discarded.isEmpty else { return }
-    let names = discarded
-    do {
-      try await Self.inBackground { try HarnessPluginPackageStore.removeStaging(names) }
-    } catch {
+    await Self.removeUnusedFolders(discarded) { error in
       Log.harnessPlugin.warning(
         """
         failed to remove unused folders: \(Log.errorSummary(error), privacy: .public) \
         (\(String(describing: error), privacy: .private))
         """)
+    }
+  }
+
+  static func removeUnusedFolders(_ names: [String], reportFailure: (any Error) -> Void) async {
+    do {
+      try await inBackground { try HarnessPluginPackageStore.removeStaging(names) }
+    } catch HarnessManagedDirectory.Failure.cancelled {
+      return
+    } catch {
+      reportFailure(error)
     }
   }
 

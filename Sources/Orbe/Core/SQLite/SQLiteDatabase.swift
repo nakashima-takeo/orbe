@@ -4,12 +4,23 @@ import SQLite3
 struct SQLiteError: LogPublicError, Equatable, CustomStringConvertible {
   let code: Int32
   let message: String
+  let logPublicSummary: String
+
+  init(code: Int32, message: String) {
+    self.code = code
+    self.message = message
+    logPublicSummary = "SQLite \(code): \(String(cString: sqlite3_errstr(code)))"
+  }
+
+  init(dataValidationFailure message: String) {
+    code = SQLITE_CORRUPT
+    self.message = message
+    logPublicSummary = "dataValidationFailed"
+  }
 
   var primaryCode: Int32 { code & 0xFF }
 
   var description: String { "SQLite \(code): \(message)" }
-
-  var logPublicSummary: String { "SQLite \(code): \(String(cString: sqlite3_errstr(code)))" }
 
   var isBroken: Bool { primaryCode == SQLITE_NOTADB || primaryCode == SQLITE_CORRUPT }
 }
