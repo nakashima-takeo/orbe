@@ -76,7 +76,7 @@ extension Detail {
       let text =
         switch subject {
         case .tab: "このタブは閉じられています"
-        case .request: "Mac で回答済みです"
+        case .request: Mac.Request.endedText
         }
       let ended: Body =
         switch content {
@@ -95,7 +95,8 @@ extension Detail {
     if state.hasEndedOnMac(request) {
       let failure = state.failure(of: .answer(request))?.textAfterEnding(on: mac?.name ?? "Mac")
       return ending(
-        with: .request(request, content, ending: failure ?? "Mac で回答済みです"), header: current?.header)
+        with: .request(request, content, ending: failure ?? Mac.Request.endedText),
+        header: current?.header)
     }
     guard let mac, let pending = mac.contents?.requests.first(where: { $0.id == request.id }) else {
       return current ?? self

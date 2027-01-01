@@ -37,6 +37,10 @@ extension Mac {
   func localTime(_ date: Date) -> Date { date.addingTimeInterval(-clockOffset) }
 }
 
+extension Mac.Request {
+  static let endedText = "この問い合わせは終了しています"
+}
+
 extension Mac.Tab {
   var isShell: Bool { kind == .terminal && agent == nil }
 

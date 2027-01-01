@@ -159,7 +159,7 @@ import Testing
     arguments: [
       (.undelivered(.agentEnded), "エージェントが終了したため、回答を送信できませんでした。"),
       (.noResponse, "MacBook Pro に届いたかを確認できません。会話を確認してください。"),
-      (.unreachable(.noAnswer), "Mac で回答済みです"), (nil, nil),
+      (.unreachable(.noAnswer), "この問い合わせは終了しています"), (nil, nil),
     ] as [(Failure?, String?)])
   func requestGoneWhileSending(failure: Failure?, text: String?) async throws {
     let subject = Subject.tab(SampleData.emitTab)
