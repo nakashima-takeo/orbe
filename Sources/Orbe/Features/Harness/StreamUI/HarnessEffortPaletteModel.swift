@@ -141,7 +141,7 @@ final class HarnessEffortPaletteModel {
       needsCLISetting: target.efforts.configStore.defaultEffort(
         kind: state.kind, model: state.model) == nil,
       localization: localization)
-    loader.onFetched = { [weak self] _ in self?.sync() }
+    loader.onFetched = { [weak self] _, _ in self?.sync() }
     return loader
   }
 

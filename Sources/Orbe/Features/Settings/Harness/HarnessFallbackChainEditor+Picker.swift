@@ -25,16 +25,18 @@ extension HarnessFallbackChainEditor {
     palette.customBodyFocusesCard = false
     palette.hint = l10n.string(.settingsHarnessFallbackPickerHint)
 
+    let settings = host.effectiveWorkspaceSettings
+    let catalog = context.modelCatalog(settings: settings)
     var result = HarnessFallbackPickerRows.build(
       HarnessFallbackPickerRows.Input(
         query: palette.query,
         chain: storedChain,
         mode: mode,
-        catalog: context.modelCatalog(settings: host.effectiveWorkspaceSettings),
+        catalog: catalog,
         probeStatuses: context.modelProbeStore?.statuses { efforts?.target(for: $0) } ?? [:],
         canFetchModels: context.modelProbeStore != nil,
         policy: context.fallbackPolicy(
-          settings: host.effectiveWorkspaceSettings, adapterStatuses: nil),
+          settings: settings, catalog: catalog),
         defaultEffort: { [efforts] in efforts?.current(kind: $0.kind, model: $0.model) },
         onOpenEfforts: { [weak self] in _ = self?.openEfforts(of: $0) },
         l10n: l10n))

@@ -26,7 +26,7 @@ final class HarnessAgyProbeTests: OrbeTestCase {
     fi
     """#
 
-  private func fetch(
+  func fetch(
     _ resolver: HarnessAdapterResolver, path: String, custom: String? = nil
   ) throws -> (models: HarnessModelProbeOutcome, usage: HarnessUsageFetchOutcome) {
     let models = HarnessStandaloneModelProbeProvider(
@@ -81,7 +81,7 @@ final class HarnessAgyProbeTests: OrbeTestCase {
     try check("tilde", path: home.path, custom: "PROFILE=tilde ~/bin/agy 'acp'")
   }
 
-  private func supportsProbe(_ custom: String, path: String, resolver: HarnessAdapterResolver)
+  func supportsProbe(_ custom: String, path: String, resolver: HarnessAdapterResolver)
     -> Bool
   {
     var settings = SettingsLayer()

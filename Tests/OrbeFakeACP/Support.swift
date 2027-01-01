@@ -62,6 +62,7 @@ struct FakeACPConfig {
   var dumpRequestsPath: String?
   var efforts: [String: FakeModelEfforts] = [:]
   var cliEffort: String?
+  var defaultModelDescription: String?
   var rejectedEffort: String?
   var effortAppliedInstead: String?
   var optionsHang = false
@@ -95,6 +96,7 @@ struct FakeACPConfig {
         if let raw = nextValue(), let mode = SystemPromptMode(rawValue: raw) {
           config.systemPromptMode = mode
         }
+      case "--default-model-description": config.defaultModelDescription = nextValue()
       case "--add-model":
         if let model = nextValue() { config.models.append(model) }
       case "--grouped-models": config.groupedModels = true

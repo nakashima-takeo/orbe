@@ -113,7 +113,7 @@ extension HarnessHub {
 
   func recordOpeningEffort(of session: HarnessSession) {
     guard !closing, let conn = session.connection else { return }
-    onEffortObserved?(.opened(kind: session.kind, effort: conn.openingEffort))
+    onEffortObserved?(.opened(source: conn.probeSource, effort: conn.openingEffort))
     recordReportedEffort(of: session)
   }
 

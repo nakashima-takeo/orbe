@@ -263,7 +263,9 @@ final class HarnessModelPaletteModel {
         catalog: catalog, state: state, query: query, isDraft: target.isDraft,
         isSubmitting: isSubmitting, probeStatuses: probeStatuses,
         policy: target.policy.context(
-          quotasByKind: quotasByKind, now: target.previewNow ?? Date())),
+          quotasByKind: quotasByKind,
+          modelHints: target.isDraft ? catalog.entry(for: .claude).resolvedOptions.quotaHints : nil,
+          now: target.previewNow ?? Date())),
       localization: localization)
     let selectable = selectableRows
     let confirmableAuto = selectable.first { $0.isEnabled && $0.isAutoSelectable }?.id

@@ -28,11 +28,26 @@ extension HarnessHubRegistry {
     return HarnessQuotaModelHints(claudeChoice: cachedModelChoice(for: .claude))
   }
 
+  func launchModelHints(
+    for source: HarnessProbeSource, hub: HarnessHub? = nil,
+    resolved: HarnessModelCatalogResolvedOptions? = nil
+  ) -> HarnessQuotaModelHints {
+    let options =
+      resolved
+      ?? HarnessModelCatalog.resolveOptions(
+        for: .claude, hubRegistry: self, currentHub: hub, source: source)
+    return options.quotaHints.overriding(
+      with: hub?.verifiedModelChoice(for: .claude, validFor: source))
+  }
+
   func captureQuotaModelHintsObservation() -> QuotaModelHintsObservation {
     let global = quotaModelHints(preferredHub: nil)
     var byHub: [ObjectIdentifier: HarnessQuotaModelHints] = [:]
     for hub in activeHubs where !hub.closing {
-      byHub[ObjectIdentifier(hub)] = quotaModelHints(preferredHub: hub)
+      byHub[ObjectIdentifier(hub)] =
+        hub.probeSourceProvider?(.claude).map {
+          launchModelHints(for: $0, hub: hub)
+        } ?? quotaModelHints(preferredHub: hub)
     }
     return QuotaModelHintsObservation(global: global, byHub: byHub)
   }
@@ -93,7 +108,10 @@ extension HarnessHubRegistry {
   private func modelChoiceInHub(_ hub: HarnessHub, for kind: HarnessAgentKind)
     -> HarnessModelChoice?
   {
-    if let verified = hub.verifiedModelChoice(for: kind) { return verified }
-    return readyModelChoice(in: hub, for: kind)
+    let source =
+      hub.rootSession.kind == kind
+      ? hub.rootSession.connection?.probeSource : hub.probeSourceProvider?(kind)
+    if let verified = hub.verifiedModelChoice(for: kind, validFor: source) { return verified }
+    return readyModelChoice(in: hub, for: kind, validFor: source)
   }
 }

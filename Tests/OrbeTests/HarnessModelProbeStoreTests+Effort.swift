@@ -264,7 +264,10 @@ extension HarnessModelProbeStoreTests {
     XCTAssertNil(try setting(.claude, in: untrusted))
     XCTAssertNil(try setting(.claude, "none", in: trusted), "effort を変えられないモデル")
     XCTAssertNil(try setting(.agy, in: trusted), "agy は会話を開くまで分からない")
-    runtime.effortCatalog.record(.opened(kind: .agy, effort: "low"))
+    runtime.effortCatalog.record(
+      .opened(
+        source: runtime.probeSource(for: .agy, workspaceId: nil, customAdapterCommand: nil),
+        effort: "low"))
     XCTAssertEqual(try setting(.agy, in: untrusted), "low", "agy では CLI を起動しない")
 
     store.isAdapterMutating = { $0 == .codex }
@@ -334,5 +337,36 @@ extension HarnessModelProbeStoreTests {
     HarnessEffortCandidates(
       options: values.map { HarnessEffortOption(value: $0, detail: details[$0]) },
       recommended: recommended, isFetched: isFetched)
+  }
+}
+
+extension HarnessModelProbeStoreTests {
+  func testOlderEffortReportAfterAnotherCommandOnlySuppliesDescriptions() {
+    let runtime = openRuntime()
+    defer { runtime.finalizeForTermination() }
+    let catalog = runtime.effortCatalog
+    let commands = HarnessAgyConversationCommands()
+    let a = runtime.probeSource(for: .agy, workspaceId: nil, customAdapterCommand: commands.first)
+    let b = runtime.probeSource(for: .agy, workspaceId: nil, customAdapterCommand: commands.second)
+    let first = ContinuousClock.now
+    catalog.recordFetched(["x": candidates(["low"])], for: .agy, startedAt: .now, source: a)
+    let editor = HarnessDefaultEffortEditor(
+      kind: .agy, model: "x",
+      source: .init(
+        configStore: runtime.configStore, probeStore: runtime.modelProbeStore,
+        folder: { "" }, probeSource: { _ in a }),
+      localization: LocalizationStore(language: .ja))
+    catalog.record(
+      .reported(
+        kind: .agy, model: "x", effort: reported([("high", nil)]),
+        connectedAt: .now, source: a))
+    catalog.recordFetched(["x": candidates(["medium"])], for: .agy, startedAt: .now, source: b)
+    catalog.record(
+      .reported(
+        kind: .agy, model: "x", effort: reported([("low", nil), ("high", "詳細")]),
+        connectedAt: first, source: a))
+    XCTAssertEqual(editor.content.rows.compactMap(\.value), ["high"])
+    XCTAssertEqual(editor.content.rows.first { $0.value == "high" }?.detail, "詳細")
+    XCTAssertEqual(catalog.candidates(for: b, model: "x"), candidates(["medium"]))
   }
 }

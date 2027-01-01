@@ -57,15 +57,14 @@ struct HarnessSessionFallbackPlan {
 extension HarnessHub {
   enum FallbackPhase {
     case launch
-    case delivered
     case enteringRecovery
   }
 
-  func fallbackLaunchContext(verifiedFor source: HarnessProbeSource? = nil)
+  func fallbackLaunchContext()
     -> HarnessFallbackLaunchContext?
   {
     guard let launch = fallbackLaunchContextProvider?() else { return nil }
-    guard let verified = verifiedModelChoice(for: .claude, validFor: source),
+    guard let verified = verifiedModelChoice(for: .claude, validFor: probeSourceProvider?(.claude)),
       !verified.options.isEmpty
     else {
       return launch
@@ -79,13 +78,15 @@ extension HarnessHub {
     phase: FallbackPhase = .launch
   ) -> HarnessSessionFallbackPlan {
     var policy = launch.policy
-    if session.kind == .claude, session.process == .ready, verifiedModelChoice(for: .claude) == nil
-    {
-      policy = policy.overridingClaudeChoice(session.currentModelChoice)
+    if session.kind == .claude, session.process == .ready, let connection = session.connection {
+      let choice =
+        verifiedModelChoice(for: .claude, validFor: connection.probeSource)
+        ?? session.currentModelChoice
+      policy.modelHints = HarnessQuotaModelHints(claudeChoice: choice)
     }
     if let verified = session.fallbackCycle.verifiedAgyQuota {
       policy.quotasByKind[.agy] = verified
-    } else if phase == .delivered, session.kind == .agy, session.process == .ready,
+    } else if session.kind == .agy, session.process == .ready,
       let adapter = session.connection?.adapterCommand,
       let quota = recoveryServices.connectedAgyQuota
     {

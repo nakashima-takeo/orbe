@@ -70,6 +70,17 @@ extension HarnessHub {
     }
     let plan = sessionPlan(for: session, launch: launch)
     let current = evaluateCurrent(session, policy: plan.policy)
+    session.agyManualRetry = nil
+    if current.allowsManualRetry, origin == .manual, session.isRoot,
+      !session.isResumingFromRecovery,
+      session.fallbackCycle.triedCandidates.isEmpty,
+      session.inbox.first(where: \.startsTurn)?.delivery.kind.isUserInput == true,
+      let adapter = session.connection?.adapterCommand, let pool = current.reachedPools.first,
+      let serial = pool.exhaustedWindows.compactMap(\.manualRetrySerial).max()
+    {
+      session.agyManualRetry = .init(adapter: adapter, poolId: pool.id, serial: serial)
+      return .proceed
+    }
     if !plan.defersAgyConnection,
       current.isUsable || (current.isLaunchable && session.hasRecoveredInputForConnection)
     {
@@ -128,7 +139,7 @@ extension HarnessHub {
         session.fallbackCycle.verifiedAgyQuota = patched
       }
     }
-    guard let plan = fallbackPlan(for: session, phase: .delivered) else { return .notApplicable }
+    guard let plan = fallbackPlan(for: session) else { return .notApplicable }
     let reason = HarnessAutoFallbackReason(
       plan.unavailability(of: evaluateCurrent(session, policy: plan.policy)),
       exceededResetAt: exceeded.resetsAt)
@@ -171,8 +182,7 @@ extension HarnessHub {
         await waitForApprovalPolicySwitchToFinish()
         continue
       }
-      let phase: FallbackPhase = cycle.budget != nil && !recovered ? .delivered : .launch
-      guard let plan = fallbackPlan(for: session, phase: phase) else { return .unavailable }
+      guard let plan = fallbackPlan(for: session) else { return .unavailable }
       switch selectFallbackCandidate(session, plan: plan, cycle: cycle) {
       case .stayCurrent:
         return .stayCurrent
@@ -275,7 +285,7 @@ extension HarnessAutoFallbackReason {
     case .adapterUnavailable:
       self.init(
         trigger: .adapterUnavailable, poolLabel: nil, thresholdPercent: nil, resetAtMs: nil)
-    case .switchFailed, nil:
+    case .manualRetryRequired, .switchFailed, nil:
       self.init(
         trigger: .quotaExhausted, poolLabel: nil, thresholdPercent: nil,
         resetAtMs: exceededResetAt.map(\.millisSince1970))

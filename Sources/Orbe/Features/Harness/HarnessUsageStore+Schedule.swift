@@ -68,24 +68,48 @@ extension HarnessUsageStore {
     }
   }
 
-  struct AgyTarget: Hashable {
-    let command: String?
-    let adapter: HarnessAdapterCommand?
+  enum AgyTarget: Hashable {
+    case resolved(HarnessAdapterCommand)
+    case unresolved(String?)
 
     init(command: String?, adapter: HarnessAdapterCommand?) {
-      self.command = command
-      self.adapter = adapter?.target
+      self = adapter.map { .resolved($0.target) } ?? .unresolved(command)
     }
   }
 
   struct AgyUsage {
     var confirmed: HarnessCLIQuota?
-    var lastRefreshSerial: UInt64 = 0
+    var poolSerials: [String: UInt64] = [:]
+    var querySerial: UInt64 = 0
     var schedule = Schedule()
+
+    func merging(
+      _ result: HarnessCLIQuota, since serial: UInt64,
+      preserving exhausted: [HarnessQuotaPool] = []
+    ) -> HarnessCLIQuota {
+      let newer =
+        confirmed?.pools.filter { pool in
+          (poolSerials[pool.id] ?? 0) > serial
+            && (pool.isExhausted || !exhausted.contains { $0.id == pool.id })
+        } ?? []
+      guard !newer.isEmpty else { return result }
+      var pools = result.pools
+      for pool in newer {
+        if let index = pools.firstIndex(where: { $0.id == pool.id }) {
+          pools[index] = pool
+        } else {
+          pools.append(pool)
+        }
+      }
+      return HarnessCLIQuota(
+        kind: .agy, state: .loaded, pools: pools,
+        updatedAt: result.updatedAt ?? confirmed?.updatedAt,
+        isRefreshing: false, overage: result.overage, isPartial: result.state != .loaded)
+    }
   }
 
   func agyQuota(for adapter: HarnessAdapterCommand) -> HarnessCLIQuota? {
-    agyUsageByTarget[AgyTarget(command: adapter.customAdapterCommand, adapter: adapter)]?.confirmed
+    agyUsageByTarget[.resolved(adapter.target)]?.confirmed
   }
 
   func launchQuotas(

@@ -76,7 +76,12 @@ extension HarnessListModelsRuntimeTests {
     for command in [
       "PATH=$HOME/bin:$PATH \(ShellWord.quoted(link.path)) acp",
       #""$PWD/agy" acp"#, #"PROFILE="$PWD" ./agy acp"#,
+      #"PROFILE="$PWD" agy acp"#, #"PROFILE="$PWD" PATH=\#(ShellWord.quoted(root.path)) agy acp"#,
+      #"env PROFILE="$PWD" agy acp"#, "HOME=./profile \(ShellWord.quoted(link.path)) acp",
+      "env HOME=./profile \(ShellWord.quoted(link.path)) acp",
     ] {
+      ShellPATH.shared = FixedShellPATH(
+        command.contains(" PATH=") ? "/usr/bin" : "\(root.path):/usr/bin")
       var layer = SettingsLayer()
       layer[SettingKeys.harnessAdapterCommandAgy] = command
       let settings = EffectiveSettings(layer)

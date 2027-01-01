@@ -69,18 +69,6 @@ extension HarnessRuntime {
     }
   }
 
-  func launchModelHints(
-    for source: HarnessProbeSource, hub: HarnessHub? = nil,
-    resolved: HarnessModelCatalogResolvedOptions? = nil
-  ) -> HarnessQuotaModelHints {
-    let options =
-      resolved
-      ?? HarnessModelCatalog.resolveOptions(
-        for: .claude, hubRegistry: hubRegistry, currentHub: hub, source: source)
-    return options.quotaHints.overriding(
-      with: hub?.verifiedModelChoice(for: .claude, validFor: source))
-  }
-
   func fallbackPolicyContext(
     settings: EffectiveSettings,
     adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus],
@@ -96,7 +84,7 @@ extension HarnessRuntime {
         cwd: preferredHub?.cwd ?? cwd),
       adapterStatuses: adapterStatuses,
       modelHints: modelHints
-        ?? launchModelHints(
+        ?? hubRegistry.launchModelHints(
           for: probeSource(
             for: .claude, workspaceId: workspaceId,
             customAdapterCommand: settings[SettingKeys.harnessAdapterCommandClaude]),

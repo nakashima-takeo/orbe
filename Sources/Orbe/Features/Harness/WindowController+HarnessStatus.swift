@@ -179,10 +179,12 @@ extension WindowController {
 
   @MainActor
   func harnessQuotaModelHints(for tab: WorkspaceTab?) -> HarnessQuotaModelHints {
-    guard case .live(let hub) = tab?.harnessBody?.binding else {
-      return harnessHubRegistry.quotaModelHints()
+    if case .live(let hub) = tab?.harnessBody?.binding, hub.rootSession.kind == .claude {
+      return HarnessQuotaModelHints(claudeChoice: hub.rootSession.currentModelChoice)
     }
-    return harnessHubRegistry.quotaModelHints(preferredHub: hub)
+    let workspace = tab.flatMap { store.workspaceIndex(of: $0) }.map { workspaces[$0] } ?? current
+    return harnessHubRegistry.launchModelHints(
+      for: harnessRuntime.probeSource(for: .claude, workspaceId: workspace.id))
   }
 
   @MainActor

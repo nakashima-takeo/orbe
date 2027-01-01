@@ -69,15 +69,16 @@ extension SessionController {
     let path = harnessAdapterResolver.pathProvider()
     var didChange = false
     for workspace in workspaces {
-      let bodies = store.allTabs(in: workspace).compactMap { tab -> HarnessTabBody? in
+      let drafts = store.allTabs(in: workspace).compactMap { tab -> (HarnessTabBody, String?)? in
         guard let body = tab.harnessBody, !body.isClosed, !body.isConnecting,
           case .allFallbackCandidatesUnavailable = body.connectFailure
         else { return nil }
-        return body
+        return (body, tab.cwd)
       }
-      guard !bodies.isEmpty else { continue }
-      let inspection = inspectHarnessWorkspace(workspace, path: path)
-      for body in bodies {
+      guard !drafts.isEmpty else { continue }
+      let inspect = harnessInspector(for: workspace, path: path)
+      for (body, cwd) in drafts {
+        let inspection = inspect(cwd)
         let before = body.connectFailure
         body.updateDraftEnvironment(inspection.environment) { draft, failure in
           inspection.refreshFreshDraft(&draft, failure: failure, availabilityChanged: false)
@@ -119,7 +120,10 @@ extension SessionController {
     let path = harnessAdapterResolver.pathProvider()
     var result: [ObjectIdentifier: HarnessWorkspaceInspection] = [:]
     for workspace in targets {
-      result[ObjectIdentifier(workspace)] = inspectHarnessWorkspace(workspace, path: path)
+      let inspect = harnessInspector(for: workspace, path: path)
+      for tab in store.allTabs(in: workspace) where tab.harnessBody?.draftConfig != nil {
+        result[ObjectIdentifier(tab)] = inspect(tab.cwd)
+      }
     }
     return result
   }
@@ -154,7 +158,7 @@ extension SessionController {
         retryHarnessConnect(for: tab)
         outcome = body.isConnecting ? .started(requiredKind) : .notStarted
       case .fresh(let draft, _, let failure?) where Self.isAdapterRetryableFailure(failure):
-        guard let inspection = inspections[ObjectIdentifier(workspace)],
+        guard let inspection = inspections[ObjectIdentifier(tab)],
           Self.canAutoRetryFreshTab(
             draft: draft, failure: failure, trigger: trigger, inspection: inspection)
         else { continue }
@@ -206,10 +210,11 @@ extension SessionController {
     excluding handledTabIds: Set<ObjectIdentifier>
   ) {
     for workspace in workspaces {
-      guard let inspection = inspections[ObjectIdentifier(workspace)] else { continue }
       for tab in store.allTabs(in: workspace)
       where !handledTabIds.contains(ObjectIdentifier(tab)) {
-        guard let body = tab.harnessBody, !body.isClosed else { continue }
+        guard let inspection = inspections[ObjectIdentifier(tab)],
+          let body = tab.harnessBody, !body.isClosed
+        else { continue }
         body.updateDraftEnvironment(inspection.environment) { draft, failure in
           inspection.refreshFreshDraft(&draft, failure: failure, availabilityChanged: true)
         }

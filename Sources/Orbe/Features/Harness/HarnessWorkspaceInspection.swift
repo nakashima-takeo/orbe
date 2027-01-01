@@ -39,9 +39,12 @@ struct HarnessWorkspaceInspection {
       approvalPolicy: approvalPolicy)
   }
 
-  func resolveRootLaunch(for draft: HarnessDraftConfig) -> HarnessRootLaunchResolution {
+  func resolveRootLaunch(for draft: HarnessDraftConfig, manualSelection: Bool = false)
+    -> HarnessRootLaunchResolution
+  {
     HarnessFallbackResolver.resolveRootLaunch(
-      kind: draft.kind, model: draft.model, chain: rootChain, policy: policy)
+      kind: draft.kind, model: draft.model, chain: rootChain, policy: policy,
+      manualSelection: manualSelection)
   }
 
   func refreshFreshDraft(

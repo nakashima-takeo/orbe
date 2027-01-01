@@ -97,6 +97,7 @@ final class HarnessSession {
   let autoFallbackDisabled: Bool
   var recoveryWait: HarnessSessionRecoveryWait?
   var fallbackCycle = FallbackCycleLedger()
+  var agyManualRetry: HarnessAgyManualRetry?
   var pendingTurnContinuation:
     (budget: ActiveTurnBudget, continuation: HarnessMessages.AutoFallbackContinuation)?
 
@@ -199,9 +200,7 @@ final class HarnessSession {
     turn != nil && turn?.cancelled == nil && !stopped && !hasForcedFailureInLineage
   }
   var currentExposedTools: Set<String> { mcpServer?.exposedToolNameSet ?? [] }
-  var currentTranscriptExcludedTools: Set<String> {
-    mcpServer?.transcriptExcludedToolNameSet ?? []
-  }
+  var currentTranscriptExcludedTools: Set<String> { mcpServer?.transcriptExcludedToolNameSet ?? [] }
   var currentModelChoice: HarnessModelChoice? {
     guard let choice = connection?.modelChoice(), choice.isAuthoritative else {
       return latestModelChoice

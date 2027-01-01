@@ -74,9 +74,7 @@ final class HarnessFallbackChainEditor {
   func buildList() -> HarnessFallbackPriorityRows.BuildResult {
     let settings = host.effectiveWorkspaceSettings
     let catalog = context.modelCatalog(settings: settings)
-    let statuses = Dictionary(
-      uniqueKeysWithValues: catalog.entries.map { ($0.kind, $0.adapterStatus) })
-    let policy = context.fallbackPolicy(settings: settings, adapterStatuses: statuses)
+    let policy = context.fallbackPolicy(settings: settings, catalog: catalog)
     return HarnessFallbackPriorityRows.build(
       HarnessFallbackPriorityRows.Input(
         chain: storedChain,

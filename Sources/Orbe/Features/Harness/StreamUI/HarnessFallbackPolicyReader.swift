@@ -30,7 +30,7 @@ struct HarnessFallbackPolicyReader {
   func context(
     quotasByKind: [HarnessAgentKind: HarnessCLIQuota],
     adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus]? = nil,
-    now: Date
+    modelHints: HarnessQuotaModelHints? = nil, now: Date
   ) -> HarnessFallbackPolicyContext {
     let conditions = conditions
     return HarnessFallbackPolicyContext(
@@ -39,7 +39,7 @@ struct HarnessFallbackPolicyReader {
       reservedPools: reservedPools(),
       quotasByKind: quotasByKind,
       adapterStatuses: adapterStatuses,
-      modelHints: modelHints(),
+      modelHints: modelHints ?? self.modelHints(),
       now: now)
   }
 }

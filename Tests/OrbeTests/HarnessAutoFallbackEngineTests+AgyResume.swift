@@ -260,6 +260,9 @@ extension HarnessAutoFallbackEngineTests {
     for custom in [
       #"\#(path) acp --log-file "$PWD/agy.log""#, "PATH=$HOME/bin:$PATH \(path) acp",
       #""$PWD/agy" acp"#, #"PROFILE="$PWD" ./agy acp"#,
+      #"PROFILE="$PWD" agy acp"#, #"PROFILE="$PWD" PATH=\#(ShellWord.quoted(root.path)) agy acp"#,
+      #"env PROFILE="$PWD" agy acp"#, "HOME=./profile \(ShellWord.quoted(link.path)) acp",
+      "env HOME=./profile \(ShellWord.quoted(link.path)) acp",
     ] {
       try checkResume(
         custom: custom, link: link, original: original, replacement: replacement,
@@ -272,6 +275,8 @@ extension HarnessAutoFallbackEngineTests {
     log: HarnessRequestLog
   ) throws {
     let resolver = HarnessAdapterResolver(adaptersFolder: { nil })
+    let path =
+      custom.contains(" PATH=") ? "/usr/bin" : "\(link.deletingLastPathComponent().path):/usr/bin"
     for changed in [false, true] {
       log.clear()
       try FileManager.default.createSymbolicLink(at: link, withDestinationURL: original)
@@ -280,11 +285,11 @@ extension HarnessAutoFallbackEngineTests {
         kind: .codex, chain: [Support.fake(.agy)],
         launcher: { kind in
           guard kind == .agy else { return try await Support.fakeLauncher()(kind) }
-          return try resolver.resolveCommand(for: kind, customCommand: custom, path: "/usr/bin")
+          return try resolver.resolveCommand(for: kind, customCommand: custom, path: path)
         })
       defer { Support.shutdown(hub) }
       hub.recoveryServices.agyAdapterCommand = {
-        try? resolver.resolveCommand(for: .agy, customCommand: custom, path: "/usr/bin")
+        try? resolver.resolveCommand(for: .agy, customCommand: custom, path: path)
       }
       hub.submitHuman(try Support.toolLine("Agent", ["cli": "agy", "prompt": "!say 初回"]))
       Support.waitForOutcomes(in: hub, atLeast: 2)

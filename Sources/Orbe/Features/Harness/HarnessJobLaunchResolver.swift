@@ -40,12 +40,13 @@ extension HarnessFallbackResolver {
     let ranked = request.globalChain.first { $0.kind == kind }
     let requiredModel = request.explicitModel ?? ranked?.model
     let model = requiredModel ?? request.lastManualModel
+    let resolved = modelOptions(kind).applying(probe)
     let evaluation = HarnessFallbackEvaluator.evaluate(
-      kind: kind, model: model, policy: request.policy)
+      kind: kind, model: model, policy: request.policy.resolving(kind, with: resolved))
     guard evaluation.isAdapterAvailable else { return .explicitTargetUnavailable(evaluation) }
     var effort: HarnessEffortChoice?
     if let requested = request.explicitModel {
-      let options = modelOptions(kind).modelNames(after: probe)
+      let options = resolved.modelNames
       guard HarnessIdentifier.isValidModelName(requested) else {
         return .explicitModelInvalid(kind: kind, requested: requested, availableModels: options)
       }

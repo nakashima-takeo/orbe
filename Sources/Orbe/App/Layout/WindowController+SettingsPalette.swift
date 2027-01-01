@@ -157,9 +157,6 @@ extension WindowController {
             source: self.harnessRuntime.probeSource(for: kind, workspaceId: workspaceId)
               .inDirectory(folder))
         },
-        resolveQuotaModelHints: { [weak self] in
-          self?.harnessRuntime.hubRegistry.quotaModelHints(preferredHub: nil) ?? .empty
-        },
         usageStore: harnessRuntime.usageStore,
         modelProbeStore: harnessRuntime.modelProbeStore,
         policySignals: harnessRuntime.policySignals)

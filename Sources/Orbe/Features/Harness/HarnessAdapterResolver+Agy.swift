@@ -13,9 +13,11 @@ extension HarnessAdapterResolver {
     guard case .success(let simple?) = AgentLaunchCommand.parseSimpleCommand(raw) else {
       return nil
     }
-    var searchPath = path
-    var supportsProbe = simple.assignments.allSatisfy {
-      $0.applyAssignment(shell: true, path: path, searchPath: &searchPath)
+    var searchPath: String? = path
+    var supportsProbe = true
+    for assignment in simple.assignments
+    where !assignment.applyAssignment(shell: true, path: path, searchPath: &searchPath) {
+      supportsProbe = false
     }
     var prefix = simple.assignments.map(\.raw)
     var words = simple.words[...]
@@ -24,7 +26,7 @@ extension HarnessAdapterResolver {
     }
     let usesEnv = words.first?.probeRole == .environment
     if usesEnv {
-      guard let env = words.removeFirst().environmentLauncher(in: supportsProbe ? searchPath : nil)
+      guard let env = words.removeFirst().environmentLauncher(in: searchPath)
       else { return nil }
       prefix.append(env)
       while let word = words.first, word.parts.contains(.literal("=")) {
@@ -38,7 +40,7 @@ extension HarnessAdapterResolver {
       command.probeRole == .executable || command.relativePath != nil,
       words.startIndex == 0 || command.parts.first != .literal("-"),
       let executable = command.resolvedExecutable(
-        in: supportsProbe ? searchPath : nil, home: environment["HOME"])
+        in: searchPath, home: environment["HOME"])
     else { return nil }
     guard supportsProbe, command.probeRole == .executable, !executable.isSystemCommand,
       !usesEnv || !executable.launchPath.contains("="),
@@ -179,14 +181,19 @@ private extension AgentLaunchCommand.WordToken {
     return Self.agyDataFolderOptions.contains(String(option.drop { $0 == "-" }))
   }
 
-  func applyAssignment(shell: Bool, path: String, searchPath: inout String) -> Bool {
+  func applyAssignment(shell: Bool, path: String, searchPath: inout String?) -> Bool {
     guard let equals = parts.firstIndex(of: .literal("=")), equals > 0,
-      parts.first != .literal("-"), hasStableExpansions(shell: shell),
-      let key = Self.literalValue(parts[..<equals])
-    else { return false }
-    if shell, key.hasSuffix("+") { return false }
+      parts.first != .literal("-"), let key = Self.literalValue(parts[..<equals])
+    else {
+      searchPath = nil
+      return false
+    }
+    if key == "PATH" || (shell && key == "PATH+") { searchPath = nil }
+    guard hasStableExpansions(shell: shell), !(shell && key.hasSuffix("+")) else { return false }
+    let value = parts[(equals + 1)...]
+    if key == "HOME" { return value.first == .literal("/") }
     guard key == "PATH" else { return true }
-    let entries = parts[(equals + 1)...].split(
+    let entries = value.split(
       separator: .literal(":"), omittingEmptySubsequences: false)
     var directories: [String] = []
     for entry in entries {

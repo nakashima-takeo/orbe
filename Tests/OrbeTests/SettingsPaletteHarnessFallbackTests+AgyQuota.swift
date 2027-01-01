@@ -38,12 +38,14 @@ extension SettingsPaletteHarnessFallbackTests {
         command == commands.first
           ? .harnessModelPopoverFetchingModels : .harnessModelPopoverFetchModels, .ja)
       XCTAssertEqual(
-        palette.render.rows[try row(label, in: palette)].enabled, command == commands.second)
+        try XCTUnwrap(palette.render.rows.first { $0.label == label }).enabled,
+        command == commands.second)
     }
     gate.release()
     HarnessEngineTestSupport.awaitMainVoid { _ = await task.value }
     for command in [commands.first, commands.second] {
-      XCTAssertEqual(hasRow("取得失敗", in: try picker(command)), command == commands.first)
+      XCTAssertEqual(
+        try picker(command).render.rows.contains { $0.label == "取得失敗" }, command == commands.first)
     }
   }
 

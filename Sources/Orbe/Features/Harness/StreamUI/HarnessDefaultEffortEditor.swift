@@ -57,10 +57,9 @@ final class HarnessDefaultEffortEditor {
     loader = HarnessEffortLoader(
       kind: kind, model: model, source: source,
       localization: localization)
-    loader.onFetched = { [weak self] settled in
-      guard let self, self.target?.hasSameConfiguration(as: settled) == true else { return }
-      self.target = settled
-      self.choices = source.probeStore.effortCatalog.candidates(for: settled, model: model)
+    loader.onFetched = { [weak self] settled, candidates in
+      self?.target = settled
+      self?.choices = candidates
     }
     let catalog = source.probeStore.effortCatalog
     observer = catalog.observe { [weak self] updated, origin, reportedModel in

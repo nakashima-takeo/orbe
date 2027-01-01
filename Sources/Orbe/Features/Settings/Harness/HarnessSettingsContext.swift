@@ -15,7 +15,6 @@ struct HarnessSettingsContext {
   let scheduleDebounce: (TimeInterval, @escaping @MainActor () -> Void) -> () -> Void
   let copyToClipboard: (String) -> Void
   let resolveModelOptions: (HarnessAgentKind) -> HarnessModelCatalogResolvedOptions
-  let resolveQuotaModelHints: @MainActor () -> HarnessQuotaModelHints
   let usageStore: HarnessUsageStore?
   let modelProbeStore: HarnessModelProbeStore?
   let policySignals: HarnessFallbackPolicySignals
@@ -36,7 +35,6 @@ struct HarnessSettingsContext {
     copyToClipboard: @escaping (String) -> Void = HarnessSettingsContext.defaultCopyToClipboard,
     resolveModelOptions:
       @escaping (HarnessAgentKind) -> HarnessModelCatalogResolvedOptions = { _ in .empty },
-    resolveQuotaModelHints: @escaping @MainActor () -> HarnessQuotaModelHints = { .empty },
     usageStore: HarnessUsageStore? = nil,
     modelProbeStore: HarnessModelProbeStore? = nil,
     policySignals: HarnessFallbackPolicySignals? = nil
@@ -62,7 +60,6 @@ struct HarnessSettingsContext {
     self.scheduleDebounce = scheduleDebounce
     self.copyToClipboard = copyToClipboard
     self.resolveModelOptions = resolveModelOptions
-    self.resolveQuotaModelHints = resolveQuotaModelHints
     self.usageStore = usageStore
     self.modelProbeStore = modelProbeStore
     self.policySignals = policySignals ?? HarnessFallbackPolicySignals()
@@ -83,7 +80,7 @@ struct HarnessSettingsContext {
 
   func fallbackPolicy(
     settings: EffectiveSettings,
-    adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus]?
+    catalog: HarnessModelCatalogSnapshot
   ) -> HarnessFallbackPolicyContext {
     HarnessFallbackPolicyContext(
       threshold: settings.harnessFallbackThreshold,
@@ -91,8 +88,8 @@ struct HarnessSettingsContext {
       reservedPools: configStore.reservedPools,
       quotasByKind: usageStore?.launchQuotas(
         agyCommand: settings[SettingKeys.harnessAdapterCommand(for: .agy)], cwd: folder) ?? [:],
-      adapterStatuses: adapterStatuses,
-      modelHints: resolveQuotaModelHints(),
+      adapterStatuses: catalog.adapterStatuses,
+      modelHints: catalog.entry(for: .claude).resolvedOptions.quotaHints,
       now: usageStore?.now() ?? Date())
   }
 

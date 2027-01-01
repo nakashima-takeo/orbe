@@ -3,6 +3,7 @@ import Foundation
 enum HarnessFallbackExhaustedCandidateReason: Equatable, Sendable {
   case quotaExhausted(poolLabel: String?, resetAtMs: Int64?)
   case thresholdReached(poolLabel: String?, thresholdPercent: Int, resetAtMs: Int64?)
+  case manualRetryRequired
   case poolReserved
   case adapterUnavailable
   case switchFailed(detail: String)
@@ -10,14 +11,14 @@ enum HarnessFallbackExhaustedCandidateReason: Equatable, Sendable {
   var isRecoverableQuota: Bool {
     switch self {
     case .quotaExhausted, .thresholdReached: true
-    case .poolReserved, .adapterUnavailable, .switchFailed: false
+    case .manualRetryRequired, .poolReserved, .adapterUnavailable, .switchFailed: false
     }
   }
 
   var resetAtMs: Int64? {
     switch self {
     case .quotaExhausted(_, let resetAtMs), .thresholdReached(_, _, let resetAtMs): resetAtMs
-    case .poolReserved, .adapterUnavailable, .switchFailed: nil
+    case .manualRetryRequired, .poolReserved, .adapterUnavailable, .switchFailed: nil
     }
   }
 }
@@ -61,7 +62,7 @@ struct HarnessFallbackExhaustedDetail: Equatable, Sendable {
           return label?.isEmpty != true && (1...100).contains(percent) && (reset ?? 0) >= 0
         case .switchFailed(let detail):
           return !detail.isEmpty
-        case .poolReserved, .adapterUnavailable:
+        case .manualRetryRequired, .poolReserved, .adapterUnavailable:
           return true
         }
       }
@@ -96,6 +97,8 @@ extension HarnessFallbackExhaustedCandidate: Codable {
       reason = .thresholdReached(
         poolLabel: poolLabel, thresholdPercent: try c.decode(Int.self, forKey: .thresholdPercent),
         resetAtMs: resetAtMs)
+    case "manualRetryRequired":
+      reason = .manualRetryRequired
     case "poolReserved":
       reason = .poolReserved
     case "adapterUnavailable":
@@ -122,6 +125,8 @@ extension HarnessFallbackExhaustedCandidate: Codable {
       try c.encodeIfPresent(poolLabel, forKey: .poolLabel)
       try c.encode(percent, forKey: .thresholdPercent)
       try c.encodeIfPresent(resetAtMs, forKey: .resetAtMs)
+    case .manualRetryRequired:
+      try c.encode("manualRetryRequired", forKey: .reason)
     case .poolReserved:
       try c.encode("poolReserved", forKey: .reason)
     case .adapterUnavailable:
@@ -165,6 +170,10 @@ extension HarnessFallbackExhaustedCandidateReason {
     case .reserved:
       self = .poolReserved
     case .quotaReached(let reached, let isHardLimit, let slot, let recoveryAt, _):
+      if evaluation.requiresManualRetry {
+        self = .manualRetryRequired
+        return
+      }
       let pool = reached.first
       let windowLabel = slot.map(HarnessUsagePresentation.windowLabel)
       let label = [pool?.label, windowLabel].compactMap { $0 }.joined(separator: " ")

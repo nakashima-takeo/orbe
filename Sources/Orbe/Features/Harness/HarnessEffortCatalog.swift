@@ -6,7 +6,8 @@ import Observation
 final class HarnessEffortCatalog {
   private struct Report {
     let source: HarnessProbeSource
-    let candidates: HarnessEffortCandidates
+    let timestamp: ContinuousClock.Instant
+    let candidates: HarnessEffortCandidates?
   }
 
   private struct Fetch {
@@ -15,7 +16,7 @@ final class HarnessEffortCatalog {
   }
 
   private(set) var candidates: [HarnessAgentKind: [String: HarnessEffortCandidates]]
-  private var openingEfforts: [HarnessAgentKind: String] = [:]
+  private var openingEfforts: [(source: HarnessProbeSource, value: String)] = []
   private var lastFetches: [HarnessAgentKind: Fetch] = [:]
   private var agyReports: [String: [Report]] = [:]
   @ObservationIgnored private var observers:
@@ -45,9 +46,10 @@ final class HarnessEffortCatalog {
 
   func candidates(for source: HarnessProbeSource, model: String) -> HarnessEffortCandidates? {
     if source.kind == .agy,
-      let report = agyReports[model]?.first(where: { $0.source.hasSameTarget(as: source) })
+      let report = agyReports[model]?.first(where: { $0.source.hasSameTarget(as: source) }),
+      let choices = report.candidates
     {
-      return report.candidates
+      return choices
     }
     guard let known = candidates[source.kind]?[model] else { return nil }
     if !known.isFetched, source.kind != .agy { return known }
@@ -81,8 +83,8 @@ final class HarnessEffortCatalog {
     return source.hasSameTarget(as: fetched)
   }
 
-  func openingEffort(for kind: HarnessAgentKind) -> String? {
-    openingEfforts[kind]
+  func openingEffort(for source: HarnessProbeSource) -> String? {
+    openingEfforts.first { $0.source.hasSameTarget(as: source) }?.value
   }
 
   var recommendedEfforts: [HarnessAgentKind: [String: String]] {
@@ -91,8 +93,10 @@ final class HarnessEffortCatalog {
 
   func record(_ observation: HarnessEffortObservation) {
     switch observation {
-    case .opened(let kind, let effort):
-      openingEfforts[kind] = effort
+    case .opened(let source, let effort):
+      guard source.kind == .agy else { return }
+      openingEfforts.removeAll { $0.source.hasSameTarget(as: source) }
+      if let effort { openingEfforts.append((source, effort)) }
     case .reported(let kind, let model, let effort, let connectedAt, let source):
       guard HarnessIdentifier.isValidModelName(model) else { return }
       let reported = effort?.selectableOptions(for: kind) ?? []
@@ -100,16 +104,10 @@ final class HarnessEffortCatalog {
         candidates[kind]?[model] ?? HarnessEffortCandidates(options: [], recommended: nil)
       let isOlderThanFetch = lastFetches[kind].map { connectedAt < $0.startedAt } ?? false
       let updatesFetched = !isOlderThanFetch && hasSameTargetAsLastFetch(source, of: kind)
-      if kind == .agy, let source,
-        !known.isFetched || !hasSameTargetAsLastFetch(source, of: kind) || !isOlderThanFetch
-      {
-        agyReports[model]?.removeAll { $0.source.hasSameTarget(as: source) }
-        if !reported.isEmpty {
-          let choices = HarnessEffortCandidates(
-            options: reported,
-            recommended: updatesFetched ? known.recommended : nil)
-          agyReports[model, default: []].append(Report(source: source, candidates: choices))
-        }
+      if kind == .agy, let source {
+        recordAgyOptions(
+          reported, model: model, source: source, at: connectedAt,
+          recommended: updatesFetched ? known.recommended : nil)
       }
       let options =
         known.isFetched && (kind == .agy || !updatesFetched)
@@ -121,6 +119,29 @@ final class HarnessEffortCatalog {
     }
   }
 
+  private func recordAgyOptions(
+    _ options: [HarnessEffortOption], model: String, source: HarnessProbeSource,
+    at timestamp: ContinuousClock.Instant, recommended: String?
+  ) {
+    var reports = agyReports[model] ?? []
+    let index = reports.firstIndex { $0.source.hasSameTarget(as: source) }
+    if let index, reports[index].timestamp > timestamp {
+      let previous = reports[index]
+      guard let known = previous.candidates else { return }
+      reports[index] = Report(
+        source: source, timestamp: previous.timestamp,
+        candidates: .init(
+          options: known.options.fillingDetails(from: options),
+          recommended: known.recommended))
+    } else {
+      if let index { reports.remove(at: index) }
+      let choices =
+        options.isEmpty ? nil : HarnessEffortCandidates(options: options, recommended: recommended)
+      reports.append(Report(source: source, timestamp: timestamp, candidates: choices))
+    }
+    agyReports[model] = reports
+  }
+
   @discardableResult
   func recordFetched(
     _ fetched: [String: HarnessEffortCandidates], for kind: HarnessAgentKind,
@@ -129,7 +150,11 @@ final class HarnessEffortCatalog {
     lastFetches[kind] = Fetch(startedAt: startedAt, source: source)
     if kind == .agy {
       for model in fetched.keys {
-        agyReports[model]?.removeAll { report in source?.hasSameTarget(as: report.source) != false }
+        if let source {
+          recordAgyOptions([], model: model, source: source, at: startedAt, recommended: nil)
+        } else {
+          agyReports[model] = nil
+        }
       }
     }
     var confirmed: [String: HarnessEffortCandidates] = [:]
@@ -147,7 +172,10 @@ final class HarnessEffortCatalog {
   func markUnfetched(
     for kind: HarnessAgentKind, scope: HarnessAdapterInvalidationScope = .all
   ) {
-    if kind == .agy, case .all = scope { agyReports.removeAll() }
+    if kind == .agy, scope == .all || scope == .installation {
+      agyReports.removeAll()
+      openingEfforts.removeAll()
+    }
     if case .workspace(let id, _, _) = scope, let source = lastFetches[kind]?.source,
       source.workspaceId != id
     {

@@ -122,7 +122,7 @@ final class HarnessModelProbeStore {
     let key = ProbeKey(source)
     let running = runningProbes[key]
     if let running, running.settledSource?.hasSameTarget(as: source) != false {
-      return await response(to: source, from: running.task)
+      return await .joined(by: source, task: running.task)
     }
     guard needsProbe(for: source, condition: condition) else {
       clearFailure(for: source)
@@ -159,7 +159,7 @@ final class HarnessModelProbeStore {
     runningProbes[key] = RunningProbe(
       serial: serial, settledSource: kind == .agy ? nil : source, task: task)
     inFlight[serial] = task
-    return await response(to: source, from: task)
+    return await .joined(by: source, task: task)
   }
 
   func fetchModelsAfterInstall(
@@ -178,30 +178,33 @@ final class HarnessModelProbeStore {
     let task = Task { @MainActor [weak self] () -> HarnessModelProbeResponse in
       await install.value
       guard let self else { return .init(source: source, result: .invalidated) }
-      self.installWaiters[waiter] = nil
-      guard let current = self.probeSourceProvider(kind, command, workspaceId) else {
+      guard self.installWaiters.removeValue(forKey: waiter) != nil,
+        let current = self.probeSourceProvider(kind, command, workspaceId)
+      else {
         return .init(source: source, result: .invalidated)
       }
       return await self.fetchModels(from: current.inDirectory(cwd), condition: condition)
     }
-    return await response(to: source, from: task)
+    return (try? await HarnessTaskWait.value(of: task))
+      ?? .init(source: source, result: .failed(HarnessMessages.modelProbeCancelled))
   }
 
   func fetchCLIEffort(
     for kind: HarnessAgentKind,
     model: String,
     folder: String,
-    customAdapterCommand: String?? = nil
+    customAdapterCommand: String?? = nil, fallback: HarnessEffortCandidates? = nil
   ) async -> String? {
     let command = customAdapterCommand ?? customAdapterCommandProvider(kind)
     guard let source = probeSourceProvider(kind, command, nil) else { return nil }
-    let candidates = effortCatalog.candidates(for: source.inDirectory(folder), model: model)
+    let target = source.inDirectory(folder)
+    let candidates = effortCatalog.candidates(for: target, model: model) ?? fallback
     guard candidates?.options.isEmpty != true else { return nil }
     let query = HarnessCLIEffortQuery(
       kind: kind, model: model, cwd: folder, options: candidates?.options ?? [],
       recommended: candidates?.recommended)
     guard query.params != nil else {
-      return query.value(atOpening: effortCatalog.openingEffort(for: kind))
+      return query.value(atOpening: effortCatalog.openingEffort(for: target))
     }
     guard !isTerminating, !isAdapterMutating(kind), canLaunchCLI(folder) else { return nil }
     beginProbe(kind)
@@ -230,6 +233,12 @@ final class HarnessModelProbeStore {
   func invalidateAdapterConfiguration(
     for kind: HarnessAgentKind, scope: HarnessAdapterInvalidationScope = .all
   ) {
+    if scope != .installation {
+      installWaiters = installWaiters.filter { _, source in
+        if case .workspace(let id, _, _) = scope, source.workspaceId != id { return true }
+        return source.kind != kind
+      }
+    }
     for (key, running) in runningProbes where key.kind == kind {
       runningProbes[key] = nil
       running.task.cancel()
@@ -366,18 +375,6 @@ extension HarnessModelProbeStore {
       }
     }
     return settled
-  }
-
-  private func response(
-    to source: HarnessProbeSource, from task: Task<HarnessModelProbeResponse, Never>
-  ) async -> HarnessModelProbeResponse {
-    guard let response = try? await HarnessTaskWait.value(of: task) else {
-      return HarnessModelProbeResponse(
-        source: source, result: .failed(HarnessMessages.modelProbeCancelled))
-    }
-    var answered = source
-    answered.agyModels = response.source.agyModels
-    return HarnessModelProbeResponse(source: answered, result: response.result)
   }
 
   private func needsProbe(

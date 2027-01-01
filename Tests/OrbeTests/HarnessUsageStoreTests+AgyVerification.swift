@@ -107,7 +107,9 @@ extension HarnessUsageStoreTests {
       provider.outcomes.set([.agy: .loaded(pools: [exhausted], overage: nil)])
       first.release()
       XCTAssertEqual(try value(earlier), verified)
-      XCTAssertEqual(store.quota(for: .agy).pools, [exhausted])
+      let current = command == "a acp" ? laterPool : exhausted
+      XCTAssertEqual(store.launchQuotas(agyCommand: "a acp")[.agy]?.pools, [current])
+      XCTAssertEqual(store.launchQuotas(agyCommand: command)[.agy]?.pools, [laterPool])
       XCTAssertFalse(store.isAnyRefreshing)
       XCTAssertFalse(store.hasActiveProbes)
       store.customAdapterCommandProvider = { _ in "a acp" }

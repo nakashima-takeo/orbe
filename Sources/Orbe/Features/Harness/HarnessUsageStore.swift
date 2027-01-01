@@ -3,6 +3,7 @@ import Observation
 
 enum HarnessAdapterInvalidationScope: Equatable, Sendable {
   case all
+  case installation
   case workspace(UUID, affectsFront: Bool, previousCommand: String? = nil)
 }
 
@@ -83,6 +84,8 @@ final class HarnessUsageStore {
   func handleSignal(_ signal: HarnessUsageSignal) {
     guard !isTerminating else { return }
     switch signal {
+    case .agyRetrySucceeded(let retry):
+      clearManualLimit(retry)
     case .quotaStatusUpdated(let kind, let status):
       applyACPQuotaStatus(status, for: kind)
     case .claudeRateLimitReceived(let rateLimit):
@@ -300,7 +303,7 @@ extension HarnessUsageStore {
     for kind: HarnessAgentKind, scope: HarnessAdapterInvalidationScope = .all
   ) {
     switch scope {
-    case .all:
+    case .all, .installation:
       globalConfigGeneration[kind, default: 0] &+= 1
       if kind == .agy {
         cancelAgyVerifications(matchingWorkspace: nil)

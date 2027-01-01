@@ -10,7 +10,7 @@ enum HarnessEffortFetchState: Equatable {
 @MainActor
 @Observable
 final class HarnessEffortLoader {
-  var onFetched: @MainActor (HarnessProbeSource) -> Void = { _ in }
+  var onFetched: @MainActor (HarnessProbeSource, HarnessEffortCandidates?) -> Void = { _, _ in }
   private(set) var fetch: HarnessEffortFetchState
   private(set) var cliSetting: String?
   @ObservationIgnored private var task: Task<Void, Never>?
@@ -30,27 +30,44 @@ final class HarnessEffortLoader {
       source.probeStore.effortCatalog.candidates(for: target, model: model)?.isFetched != true
     fetch = needsCandidates ? .running : .finished
     task = Task { [weak self] in
+      guard source.target(for: kind)?.hasSameConfiguration(as: target) == true else {
+        self?.fetch = .finished
+        return
+      }
       let command = target.customAdapterCommand
+      var settled = target
+      var candidates = source.candidates(for: kind, model: model)
       if needsCandidates {
         let response = await source.probeStore.fetchModelsAfterInstall(
           for: kind, customAdapterCommand: .some(command), workspaceId: target.workspaceId,
           cwd: source.folder(),
           condition: .effortsMissing(model: model))
         guard !Task.isCancelled else { return }
-        guard target.hasSameConfiguration(as: response.source),
-          let current = source.target(for: kind),
+        guard let current = source.target(for: kind),
           current.hasSameTargetAndConfiguration(as: response.source)
         else {
           self?.fetch = .finished
           return
         }
         self?.finishFetch(response.result, fallback: localization.string(.harnessEffortUnavailable))
-        self?.onFetched(response.source)
+        settled = response.source
+        candidates = source.candidates(for: kind, model: model)
+        if candidates == nil {
+          switch response.result {
+          case .fetched(_, _, let efforts), .alreadyAvailable(_, let efforts):
+            candidates = efforts[model]
+          case .failed, .invalidated: break
+          }
+        }
+        self?.onFetched(settled, candidates)
       }
       guard needsCLISetting, !Task.isCancelled else { return }
       let value = await source.probeStore.fetchCLIEffort(
-        for: kind, model: model, folder: source.folder(), customAdapterCommand: .some(command))
-      guard !Task.isCancelled else { return }
+        for: kind, model: model, folder: source.folder(), customAdapterCommand: .some(command),
+        fallback: candidates)
+      guard !Task.isCancelled,
+        source.target(for: kind)?.hasSameTargetAndConfiguration(as: settled) == true
+      else { return }
       self?.cliSetting = value
     }
   }

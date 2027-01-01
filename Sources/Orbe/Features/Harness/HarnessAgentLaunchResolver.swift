@@ -53,19 +53,19 @@ extension HarnessFallbackResolver {
       return resolveFromPriority(request)
     }
     let kind = preferred.kind
+    let resolved = modelOptions(kind).applying(probe)
+    let policy = request.policy?.resolving(kind, with: resolved)
     if let requested = request.explicitModel, !HarnessIdentifier.isValidModelName(requested) {
       return .explicitModelInvalid(
-        kind: kind, requested: requested,
-        availableModels: modelOptions(kind).modelNames(after: probe))
+        kind: kind, requested: requested, availableModels: resolved.modelNames)
     }
-    let evaluation = request.policy.map {
+    let evaluation = policy.map {
       HarnessFallbackEvaluator.evaluate(kind: preferred.kind, model: preferred.model, policy: $0)
     }
-    let isAdapterAvailable = evaluation?.isAdapterAvailable ?? true
     let unregisteredModel =
       request.globalChain.contains(where: preferred.matches) ? nil : request.explicitModel
-    let options = unregisteredModel == nil ? [] : modelOptions(kind).modelNames(after: probe)
-    if let requested = unregisteredModel, isAdapterAvailable, !options.isEmpty,
+    let options = unregisteredModel == nil ? [] : resolved.modelNames
+    if let requested = unregisteredModel, evaluation?.isAdapterAvailable != false, !options.isEmpty,
       !options.contains(requested)
     {
       return .explicitModelInvalid(kind: kind, requested: requested, availableModels: options)
@@ -81,7 +81,7 @@ extension HarnessFallbackResolver {
       }
     }
     let remaining = request.globalChain.filter { !preferred.matches($0) }
-    let remainingResolution = request.policy.map {
+    let remainingResolution = policy.map {
       HarnessFallbackEvaluator.resolve(chain: remaining, policy: $0)
     }
     if let evaluation, let remainingResolution {

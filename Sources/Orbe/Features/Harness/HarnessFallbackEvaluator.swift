@@ -6,18 +6,21 @@ struct HarnessFallbackPolicyContext: Equatable, Sendable {
   let reservedPools: Set<HarnessQuotaPoolKey>
   var quotasByKind: [HarnessAgentKind: HarnessCLIQuota]
   let adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus]?
-  let modelHints: HarnessQuotaModelHints
+  var modelHints: HarnessQuotaModelHints
   let now: Date
 
   func overridingClaudeChoice(_ choice: HarnessModelChoice?) -> Self {
-    HarnessFallbackPolicyContext(
-      threshold: threshold,
-      overagePolicy: overagePolicy,
-      reservedPools: reservedPools,
-      quotasByKind: quotasByKind,
-      adapterStatuses: adapterStatuses,
-      modelHints: modelHints.overriding(with: choice),
-      now: now)
+    var policy = self
+    policy.modelHints = modelHints.overriding(with: choice)
+    return policy
+  }
+
+  func resolving(_ kind: HarnessAgentKind, with options: HarnessModelCatalogResolvedOptions) -> Self
+  {
+    guard kind == .claude, !options.options.isEmpty else { return self }
+    var policy = self
+    policy.modelHints = options.quotaHints
+    return policy
   }
 }
 
@@ -75,6 +78,18 @@ struct HarnessCandidateEvaluation: Equatable, Sendable {
 
   var isUsable: Bool { unavailability == nil }
   var isLaunchable: Bool { isUsable || canFallbackToOverage }
+  var requiresManualRetry: Bool {
+    kind == .agy
+      && reachedPools.contains { pool in
+        pool.exhaustedWindows.contains { $0.manualRetrySerial != nil }
+      }
+  }
+
+  var allowsManualRetry: Bool {
+    guard requiresManualRetry, case .quotaReached = unavailability else { return false }
+    return reachedPools.flatMap(\.exhaustedWindows).allSatisfy { $0.manualRetrySerial != nil }
+  }
+
   var isReserved: Bool { !reservedPoolIds.isEmpty }
   var isThresholdReached: Bool { !reachedPools.isEmpty || runtimeOverageRejected }
   var isHardExhausted: Bool { !exhaustedPools.isEmpty || runtimeOverageRejected }
@@ -208,13 +223,13 @@ enum HarnessFallbackResolver {
     kind: HarnessAgentKind?,
     model: String?,
     chain: [HarnessFallbackCandidate],
-    policy: HarnessFallbackPolicyContext
+    policy: HarnessFallbackPolicyContext, manualSelection: Bool = false
   ) -> HarnessRootLaunchResolution {
     let draftMode: HarnessACPInitialModelMode = model != nil ? .required : .fallbackToCurrent
     var draftEvaluation: HarnessCandidateEvaluation?
     if let kind {
       let evaluation = HarnessFallbackEvaluator.evaluate(kind: kind, model: model, policy: policy)
-      if evaluation.isUsable {
+      if evaluation.isUsable || (manualSelection && evaluation.allowsManualRetry) {
         return .launch(kind: kind, model: model, initialModelMode: draftMode, didFallback: false)
       }
       draftEvaluation = evaluation

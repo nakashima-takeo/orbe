@@ -166,7 +166,7 @@ extension SessionController {
           recoverUnsentFirstInput: true)
         return
       }
-      let inspection = inspectHarnessWorkspace(workspace)
+      let inspection = inspectHarnessWorkspace(workspace, cwd: body.cwd)
       let nextFailure = inspection.refreshFreshDraft(
         &draft, failure: failure, availabilityChanged: false)
       body.failConnectTask(

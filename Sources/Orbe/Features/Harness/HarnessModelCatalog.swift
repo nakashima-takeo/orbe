@@ -39,15 +39,13 @@ struct HarnessModelCatalogResolvedOptions: Equatable, Sendable {
     }
   }
 
-  func modelNames(after probe: HarnessModelProbeResult?) -> [String] {
-    applying(probe).options.map(\.value)
-  }
+  var modelNames: [String] { options.map(\.value) }
 
   func preservesModels(over origin: HarnessModelCacheOrigin) -> Bool {
     source == .live || (origin == .cliModels && currentModel != nil)
   }
 
-  fileprivate func applying(_ probe: HarnessModelProbeResult?) -> Self {
+  func applying(_ probe: HarnessModelProbeResult?) -> Self {
     switch probe {
     case .fetched(let choice, let origin, _):
       return preservesModels(over: origin) ? self : Self(source: .cached, choice: choice)

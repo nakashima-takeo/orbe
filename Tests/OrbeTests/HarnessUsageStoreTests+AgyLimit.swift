@@ -83,3 +83,75 @@ extension HarnessUsageStoreTests {
     }
   }
 }
+
+extension HarnessUsageStoreTests {
+  func testExpiredAgyPoolNeverUsesAnExhaustedPoolFromAnotherFamily() throws {
+    for (active, expired, model) in [
+      ("gemini", "3p", "claude-sonnet"), ("gemini", "3p", "gpt-5"),
+      ("3p", "gemini", "gemini-pro"), ("claude", "gemini", "gemini-flash"),
+    ] {
+      for includesExpired in [true, false] {
+        let provider = StubHarnessUsageProvider()
+        let store = makeStore(provider)
+        let reset = baseDate + 30
+        wallClock = baseDate
+        let pools =
+          [pool(active)] + (includesExpired ? [pool(expired, used: 1, resetsAt: reset)] : [])
+        provider.outcomes.set([.agy: .loaded(pools: pools, overage: nil)])
+        finish(store.refresh(kinds: [.agy]))
+        wallClock = reset
+        notifyLimit(store, poolId: active)
+        let quota = try XCTUnwrap(store.launchQuotas(agyCommand: nil)[.agy])
+        let summary = quota.exhaustionSummary(forModel: model, hints: .empty, at: wallClock)
+        XCTAssertTrue(summary.applicablePools.isEmpty, "\(active) / \(model)")
+        let other = active == "gemini" ? "gemini-pro" : "gpt-5"
+        XCTAssertTrue(
+          quota.exhaustionSummary(forModel: other, hints: .empty, at: wallClock).isExhausted)
+      }
+    }
+  }
+
+  func testAgyRuntimeLimitUsesExplicitPoolOrAnIdentifiableModel() throws {
+    for (model, family) in [
+      ("gemini-pro", "gemini"), ("claude-sonnet", "3p"), ("gpt-5", "3p"), ("unknown", nil),
+    ] {
+      for (poolId, meter) in [("3p", "primary"), (nil, "primary"), (nil, nil)] {
+        let store = makeStore(StubHarnessUsageProvider())
+        store.handleSignal(
+          .quotaExceeded(
+            kind: .agy, model: model, sessionModelHints: nil,
+            detail: exceeded(poolId: poolId, meterId: meter), agyAdapterCommand: Self.agyAdapter))
+        let exhausted = store.launchQuotas(agyCommand: nil)[.agy]?.pools.filter(\.isExhausted) ?? []
+        XCTAssertEqual(exhausted.map(\.id), [poolId ?? family].compactMap { $0 }, model)
+      }
+    }
+  }
+
+  func testInitialAgyQueryFillsOnlyPoolsWithoutANewerLimitAndStartsTTL() throws {
+    let provider = StubHarnessUsageProvider()
+    let store = makeStore(provider)
+    let gate = AsyncGate()
+    defer { gate.release() }
+    provider.gates.set([gate])
+    provider.outcomes.set([
+      .agy: .loaded(pools: [pool("gemini", used: 0.1), pool("3p", used: 1)], overage: nil)
+    ])
+    let query = store.refreshIfStale(kinds: [.agy])
+    pumpMain(until: { gate.hasEntered })
+    notifyLimit(store)
+    uptime += 60
+    gate.release()
+    finish(query)
+    let quota = try XCTUnwrap(store.launchQuotas(agyCommand: nil)[.agy])
+    for model in ["gemini-pro", "claude-sonnet"] {
+      XCTAssertTrue(quota.exhaustionSummary(forModel: model, hints: .empty).isExhausted, model)
+    }
+    uptime += 299
+    XCTAssertNil(store.refreshIfStale(kinds: [.agy]))
+    uptime += 1
+    finish(try XCTUnwrap(store.refreshIfStale(kinds: [.agy])))
+    XCTAssertEqual(provider.callCount, 2)
+    let updated = try XCTUnwrap(store.launchQuotas(agyCommand: nil)[.agy])
+    XCTAssertFalse(updated.exhaustionSummary(forModel: "gemini-pro", hints: .empty).isExhausted)
+  }
+}

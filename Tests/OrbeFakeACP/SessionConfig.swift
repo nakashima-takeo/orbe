@@ -174,6 +174,7 @@ extension FakeACPServer {
   private func modelOption(current: String, declaresEfforts: Bool) -> [String: Any] {
     let flat = config.models.map { model -> [String: Any] in
       var option: [String: Any] = ["value": model, "name": model]
+      if model == "default" { option["description"] = config.defaultModelDescription }
       if declaresEfforts, let efforts = config.efforts[model] {
         var declared: [String: Any] = ["values": efforts.values]
         declared["recommended"] = efforts.recommended

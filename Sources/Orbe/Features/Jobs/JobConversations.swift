@@ -274,7 +274,11 @@ extension JobConversations {
   ) throws(Unavailable) -> HarnessJobLaunchTarget {
     let candidates = zip(resolution.chain, resolution.evaluations)
     let recovering = candidates.first { _, evaluation in
-      if case .quotaReached = evaluation.unavailability { true } else { false }
+      if case .quotaReached = evaluation.unavailability {
+        !evaluation.requiresManualRetry
+      } else {
+        false
+      }
     }
     guard let (candidate, _) = recovering else {
       throw Unavailable(
@@ -295,6 +299,7 @@ extension JobConversations {
           quota(pool, isUsedUp: true, until: reset.map(Date.init(millisSince1970:)))
         case .thresholdReached(let pool, _, let reset):
           quota(pool, isUsedUp: false, until: reset.map(Date.init(millisSince1970:)))
+        case .manualRetryRequired: L10n.string(.harnessExhaustedReasonManualRetry, .ja)
         case .poolReserved: reserved
         case .adapterUnavailable: "its CLI is unavailable"
         case .switchFailed(let detail): HarnessTextSanitizer.sanitizeTitle(detail)
@@ -327,6 +332,8 @@ extension JobConversations {
       switch evaluation.unavailability {
       case .adapterUnavailable(let error): adapterProblem(error)
       case .reserved: Self.reserved
+      case .quotaReached where evaluation.requiresManualRetry:
+        L10n.string(.harnessExhaustedReasonManualRetry, .ja)
       case .quotaReached(_, let isHardLimit, let slot, let recoveryAt, _):
         Self.quota(
           slot.map(HarnessUsagePresentation.windowLabel), isUsedUp: isHardLimit, until: recoveryAt)

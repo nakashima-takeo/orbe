@@ -84,6 +84,8 @@ extension HarnessSession {
     var turnState = initialTurnState
     while true {
       let agyAdapter = kind == .agy ? connection?.adapterCommand : nil
+      let retry = agyManualRetry
+      agyManualRetry = nil
       guard
         let result = await promptOnce(
           budget, continuation: continuation, turnState: turnState, host: host),
@@ -92,6 +94,9 @@ extension HarnessSession {
         turn = nil
         activityStartedAt = nil
         return
+      }
+      if case .completed = result, let retry, retry.adapter == agyAdapter {
+        host.onSessionUsageSignal(.agyRetrySucceeded(retry))
       }
       budget.handoffTokenAtLastPrompt = lastHandoffToken
       budget.steeredDeliveries += turnState.steeredDeliveries

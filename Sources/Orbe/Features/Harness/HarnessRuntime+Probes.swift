@@ -53,6 +53,18 @@ struct HarnessModelProbeResponse: Sendable {
   let source: HarnessProbeSource
   let result: HarnessModelProbeResult
 
+  static func joined(
+    by source: HarnessProbeSource, task: Task<Self, Never>
+  ) async -> Self {
+    guard let response = try? await HarnessTaskWait.value(of: task) else {
+      return Self(
+        source: source, result: .failed(HarnessMessages.modelProbeCancelled))
+    }
+    var answered = source
+    answered.agyModels = response.source.agyModels
+    return Self(source: answered, result: response.result)
+  }
+
   func validated(for current: HarnessProbeSource?) -> HarnessModelProbeResult {
     current?.hasSameTargetAndConfiguration(as: source) == true ? result : .invalidated
   }
@@ -134,7 +146,7 @@ extension HarnessRuntime {
           source: currentSources[kind]?.inDirectory(currentHub?.cwd), probe: results[kind])
       }, currentRootKind: currentHub?.rootSession.kind)
     let hints = currentSources[.claude].map {
-      launchModelHints(
+      hubRegistry.launchModelHints(
         for: $0, hub: currentHub, resolved: catalog.entry(for: .claude).resolvedOptions)
     }
     var policy = fallbackPolicyContext(

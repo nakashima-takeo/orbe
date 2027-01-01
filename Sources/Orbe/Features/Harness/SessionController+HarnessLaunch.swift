@@ -61,11 +61,21 @@ extension SessionController {
     _ workspace: Workspace?,
     path: String? = nil, cwd: String? = nil
   ) -> HarnessWorkspaceInspection {
+    MainActor.assumeIsolated {
+      harnessInspector(for: workspace, path: path)(cwd)
+    }
+  }
+
+  @MainActor
+  func harnessInspector(for workspace: Workspace?, path: String?)
+    -> @MainActor (String?) -> HarnessWorkspaceInspection
+  {
     let settings = settingsStore.effective(override: workspace?.settingsOverride)
-    return MainActor.assumeIsolated {
+    let runtime = harnessRuntime
+    let statuses = runtime.inspectAdapters(settings: settings, path: path)
+    return { cwd in
       .make(
-        settings: settings, runtime: harnessRuntime,
-        adapterStatuses: harnessRuntime.inspectAdapters(settings: settings, path: path),
+        settings: settings, runtime: runtime, adapterStatuses: statuses,
         workspaceId: workspace?.id, cwd: cwd ?? workspace?.rootPath)
     }
   }
@@ -96,10 +106,11 @@ extension SessionController {
     let inspection = preinspected ?? inspectHarnessWorkspace(workspace, cwd: tab?.cwd)
     let environment = inspection.environment
     draft.fillUnresolvedKind(from: inspection.makeInitialDraft())
+    let manualSelection = draft.selectionIsFixed && overrideDraft == nil
     draft.fixSelection()
     draft.applyImplicitApprovalPolicy(inspection.approvalPolicy)
     let target: HarnessConnectTarget
-    switch inspection.resolveRootLaunch(for: draft) {
+    switch inspection.resolveRootLaunch(for: draft, manualSelection: manualSelection) {
     case .launch(let kind, let model, _, _):
       target = HarnessConnectTarget(kind: kind, model: model)
     case .adapterError(let error):
@@ -125,7 +136,8 @@ extension SessionController {
     guard let body = tab.harnessBody, !body.isClosed, case .fresh = body.binding,
       body.isConnecting
     else { return }
-    let inspection = inspectHarnessWorkspace(store.workspaceIndex(of: tab).map { workspaces[$0] })
+    let inspection = inspectHarnessWorkspace(
+      store.workspaceIndex(of: tab).map { workspaces[$0] }, cwd: tab.cwd)
     harnessHubRegistry.beginShutdown(conversationId: body.conversationId.uuidString)
     body.cancelFreshConnect(refreshedBy: inspection)
   }

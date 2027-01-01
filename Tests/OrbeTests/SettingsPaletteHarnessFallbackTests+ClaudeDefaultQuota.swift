@@ -106,9 +106,8 @@ extension SettingsPaletteHarnessFallbackTests {
           options: [
             HarnessModelCatalogOption(
               value: "default", displayName: "Default", displayValue: "default")
-          ])
+          ], quotaHints: currentHint)
       },
-      resolveQuotaModelHints: { currentHint },
       usageStore: usageStore, policySignals: signals)
 
     let palette = makePalette(context: context)
@@ -244,5 +243,57 @@ extension SettingsPaletteHarnessFallbackTests {
       XCTAssertFalse(texts.contains("5h 10%"))
       wc.dismissPalette()
     }
+    try checkOtherClaudeCommand(in: wc, connected: tab2, cwd: repo.root)
+  }
+
+  private func checkOtherClaudeCommand(
+    in wc: WindowController, connected: WorkspaceTab, cwd: String
+  ) throws {
+    let replacement = "'\(try makeDualClaudeScript())'"
+    wc.settingsStore.applyGlobal(
+      SettingChange(SettingKeys.harnessAdapterCommandClaude, replacement))
+    let source = wc.harnessRuntime.probeSource(for: .claude, workspaceId: wc.current.id)
+    let choice = HarnessModelChoice(
+      configId: "model", currentValue: "default",
+      options: [.init(value: "default", name: "Default", description: "Sonnet 4.6")])
+    XCTAssertEqual(
+      wc.harnessHubRegistry.commitModelCache(
+        kind: .claude, choice: choice, origin: .acp, source: source), .saved)
+    let opened = try XCTUnwrap(
+      wc.session.launchHarnessTab(
+        workspaceIndex: 0, cwd: cwd, firstInput: nil))
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
+    let body = try XCTUnwrap(tab.harnessBody)
+    let draft = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
+    for reserved in [true, false] {
+      try wc.harnessConfigStore.setPoolReserved(reserved, kind: .claude, poolId: "seven_day_sonnet")
+      let texts = try fallbackDefaultRowTexts(in: wc)
+      XCTAssertFalse(texts.contains(L10n.string(.settingsHarnessFallbackStatusLimit, .ja)))
+      XCTAssertEqual(texts.contains("5h 10%"), !reserved)
+      wc.dismissPalette()
+      draft.openModelPalette()
+      let row = try XCTUnwrap(
+        wc.model.harnessModelPalette?.content.rows.first { $0.id == "claude/option/default" })
+      XCTAssertEqual(row.isUnavailable, reserved)
+      wc.dismissPalette()
+    }
+    wc.session.select(.tab(connected))
+    let stream = try XCTUnwrap(
+      wc.harnessHost(of: try XCTUnwrap(connected.harnessBody))?.streamModel)
+    stream.openModelPalette()
+    XCTAssertEqual(
+      wc.model.harnessModelPalette?.content.rows.first { $0.id == "claude/option/default" }?
+        .isUnavailable, true)
+    wc.dismissPalette()
+    wc.session.select(.tab(tab))
+    draft.composer.updateDraftFromUser("送信先の確認")
+    draft.submitComposer()
+    pumpMain(until: {
+      guard case .live(let hub) = body.binding else { return false }
+      return HarnessEngineTestSupport.outcomeCount(in: hub) == 1
+    })
+    guard case .live(let hub) = body.binding else { return XCTFail("下書きからの接続") }
+    XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.model, "default")
+    XCTAssertEqual(wc.harnessQuotaModelHints(for: tab).claudeDefaultDescription, "Sonnet 4.6")
   }
 }

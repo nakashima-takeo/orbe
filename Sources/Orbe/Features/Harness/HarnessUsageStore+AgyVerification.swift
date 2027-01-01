@@ -48,7 +48,11 @@ extension HarnessUsageStore {
       let summary = quota.exhaustionSummary(
         forModel: modelId, hints: modelHintsProvider(), at: now())
       guard summary.isExhausted else { return .notExhausted }
-      return .exhausted(quota: quota, summary: summary)
+      let target = AgyTarget.resolved(key.target)
+      let snapshot =
+        agyUsageByTarget[target]?.merging(
+          quota, since: running.serial, preserving: summary.exhaustedPools) ?? quota
+      return .exhausted(quota: snapshot, summary: summary)
     }
   }
 
@@ -81,7 +85,7 @@ extension HarnessUsageStore {
       return self.applyStandaloneOutcome(
         .init(outcome: outcome, adapterCommand: usage.adapterCommand),
         for: refreshKey, isManual: ownsRefresh && refresh?.isManual == true,
-        refreshSerial: serial, ownsRefresh: ownsRefresh)
+        refreshSerial: serial)
     }
     let running = RefreshOperation(serial: serial, task: task)
     if let previous, previous.hasRequesters {
