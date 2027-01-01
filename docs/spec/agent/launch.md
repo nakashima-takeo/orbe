@@ -1,7 +1,7 @@
 ---
 title: エージェント起動
 description: claude・codex・agy・harness の検出・起動・カスタムコマンド・初回入力・再開の契約
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # エージェント起動
@@ -15,7 +15,8 @@ updated: 2027-01-01
 
 ## 起動・初回入力・再開
 
-- 既定は絶対パス＋`PATH` 注入で直起動し `argv[0]` 破損を防ぐ。`codex` には `--no-daemon`、`agy` には `--dangerously-skip-permissions` を付与し、フォルダ信頼や hook 承認は省かない。
+- 既定は絶対パス＋`PATH` 注入で直接起動し `argv[0]` 破損を防ぐ。`codex` には `--no-daemon`、`agy` には `--dangerously-skip-permissions` を付与する。フォルダ信頼と hook 承認の確認は、省く引数を使わず、Orbe が代わりに答えることもしない。
+- **worktree への信頼の引き継ぎ**: Orbe が新しく判断するのではなく、利用者がリポジトリを信頼した答えを、その worktree でも使う。`claude` と `codex` は自分でそう扱うが、`agy` は worktree を別のフォルダとして扱う。そこで `agy` に限り、本体のフォルダが `agy` の設定で信頼済みで、worktree と本体が互いを指していることを確かめられたときだけ、その起動に限って worktree を信頼済みとして渡す（再開も同じ）。利用者の設定は読むだけで書かない。確かめられないときと、1.5.32 より古い `agy` では、`agy` の確認がそのまま出る。
 - カスタム起動コマンド（`agent-command-*`・[settings](../palette/settings.md)）は `/bin/sh -c -- '<cmd> "$@"' _` で実行し必須引数を自動挿入しない。2 段構文検証（同期字句＋`/bin/sh -n`）を通し、外部起動（前面化なし）を含む全経路へ適用する。
 - 初回入力は `claude`/`codex` で `-- <入力>`、`agy` で `-i <入力>` へ安全引用し、`harness` は接続確立後に自動送信する（[harness-stream](harness-stream.md)）。
 - 再開にも初回入力を添えられる（登録したデバイスからの[次の指示](../control/instruct.md)）。同じ引用で再開引数の後ろに置き、`agy` は 1.5.32 以上を前提とする。
