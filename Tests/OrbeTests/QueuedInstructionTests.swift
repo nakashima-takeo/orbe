@@ -11,6 +11,14 @@ import XCTest
 final class QueuedInstructionTests: OrbeTestCase {
   private typealias Ending = (name: String, reports: [TerminalReport])
 
+  @MainActor
+  private struct Obstacle {
+    let name: String
+    var completes = QueuedInstructionTests.completes
+    var release = TerminalEvent.inputReady
+    var set: (TabTerminalFake, Bool) -> Void = { _, _ in }
+  }
+
   static let begins = [
     hook("working"), TerminalReport.programStatus(status(.working), receivedAt: nil),
   ]
@@ -158,32 +166,46 @@ final class QueuedInstructionTests: OrbeTestCase {
     ] {
       start()
       try deliver([working, named])
-      try queue("次", for: conversation("c-1", of: "codex"))
-      try deliver([.programStatus(Self.status(state, app: "codex"), receivedAt: nil)])
+      try queue("次", "その次", for: conversation("c-1", of: "codex"))
+      for _ in 1...2 {
+        try deliver([.programStatus(Self.status(state, app: "codex"), receivedAt: nil)])
+      }
       XCTAssertEqual(try terminal().inputs, inputs, "\(state)")
     }
   }
 
-  func testAnInstructionRefusedOnCompletionIsSentOnceTheTerminalTakesInput() throws {
-    let obstacles: [(name: String, set: (TabTerminalFake, Bool) -> Void)] = [
-      ("つなぎ直し中", { $0.isCatchingUp = $1 }), ("画面を戻す途中", { $0.passesInput = !$1 }),
-      ("シェルに戻っている", { $0.isAtPrompt = $1 }),
+  func testAnInstructionRefusedOnCompletionIsSentOnceTheAgentTakesInput() throws {
+    let folder = try workspacesFile().deletingLastPathComponent().path
+    let returns = TerminalEvent.agentReports([
+      .programStatus(Self.status(.idle), receivedAt: nil)
+    ])
+    let leavesInput = TerminalReport.programStatus(ProgramStatus(state: .clear), receivedAt: nil)
+    let obstacles = [
+      Obstacle(name: "つなぎ直し中") { $0.isCatchingUp = $1 },
+      Obstacle(name: "画面を復元する途中") { $0.passesInput = !$1 },
+      Obstacle(name: "シェルに戻っている", release: returns) { $0.isAtPrompt = $1 },
+      Obstacle(
+        name: "入力欄を離れている", completes: [leavesInput, Self.hook("done")], release: returns),
+      Obstacle(name: "保存した予約を削除できない") {
+        XCTAssertEqual(chmod(folder, $1 ? 0o500 : 0o700), 0)
+      },
     ]
-    for (name, set) in obstacles {
+    for obstacle in obstacles {
+      let name = obstacle.name
       start()
       let (conversation, terminal) = (try conversation(), try terminal())
       try deliver(Self.begins)
       try queue("1 つ目", "2 つ目", for: conversation)
-      set(terminal, true)
+      obstacle.set(terminal, true)
 
-      try deliver(Self.completes)
+      try deliver(obstacle.completes)
       terminal.onEvent?(.inputReady)
       XCTAssertEqual(terminal.inputs, [], name)
       XCTAssertEqual(queued(conversation), ["1 つ目", "2 つ目"], name)
 
       session.controlResolveTab(1)?.consumeDoneState()
-      set(terminal, false)
-      for _ in 1...2 { terminal.onEvent?(.inputReady) }
+      obstacle.set(terminal, false)
+      for _ in 1...2 { terminal.onEvent?(obstacle.release) }
       XCTAssertEqual(terminal.inputs, [.text("1 つ目"), enter], name)
       XCTAssertEqual(queued(conversation), ["2 つ目"], name)
 
@@ -192,51 +214,70 @@ final class QueuedInstructionTests: OrbeTestCase {
     }
   }
 
-  func testACompletionWhileOrbeWasClosedIsFollowedAfterReopening() throws {
-    func reopened(keptAs report: AgentReport) throws -> [TabTerminalFake.Input] {
-      let kept = KeptTab(
-        tabId: 1, agent: AgentSession(command: "claude", sessionId: "s-1"), report: report)
+  func testTheQueueContinuesAfterReopeningWithoutRepeating() throws {
+    func reopen() throws {
+      let kept = try XCTUnwrap(terminal().kept)
       start(
         running: [
-          RunningTerminal(
-            id: TerminalID(1), title: nil, workingDirectory: "/tmp", kept: try kept.encoded())
+          RunningTerminal(id: TerminalID(1), title: nil, workingDirectory: "/tmp", kept: kept)
         ])
-      try terminal().onEvent?(.inputReady)
-      return try terminal().inputs
     }
-    let date = Date(timeIntervalSince1970: 1000)
     start()
-    try queue("次", for: conversation())
+    let conversation = try conversation()
+    try deliver(Self.begins)
+    try queue("1 つ目", "2 つ目", for: conversation)
 
-    for (name, report) in [
-      ("実行中", AgentReport(state: "working", stateChangedAt: date)),
-      ("失敗", AgentReport(state: "done", message: .turnFailed(detail: nil), stateChangedAt: date)),
-    ] {
-      XCTAssertEqual(try reopened(keptAs: report), [], name)
-      XCTAssertEqual(queued(try conversation()), ["次"], name)
-    }
-    XCTAssertEqual(
-      try reopened(keptAs: AgentReport(state: "done", stateChangedAt: date)),
-      [.text("次"), enter])
-    XCTAssertEqual(queued(try conversation()), [])
+    try reopen()
+    try terminal().onEvent?(.inputReady)
+    XCTAssertEqual(try terminal().inputs, [], "実行中")
+
+    try terminal().isCatchingUp = true
+    try deliver(Self.completes)
+    XCTAssertEqual(try terminal().inputs, [], "閉じている間の完了が届いた")
+    try reopen()
+    for _ in 1...2 { try terminal().onEvent?(.inputReady) }
+    XCTAssertEqual(try terminal().inputs, [.text("1 つ目"), enter], "つなぎ直しの途中で閉じた")
+
+    try reopen()
+    try terminal().onEvent?(.inputReady)
+    XCTAssertEqual(try terminal().inputs, [], "送った直後に閉じた")
+
+    try deliver(Self.begins + [Self.hook("done", hasFailed: true)])
+    try deliver([.programStatus(Self.status(.error), receivedAt: nil)])
+    try reopen()
+    try terminal().onEvent?(.inputReady)
+    XCTAssertEqual(try terminal().inputs, [], "失敗した後に閉じた")
+    XCTAssertEqual(queued(conversation), ["2 つ目"])
+
+    try deliver(Self.begins + Self.completes)
+    XCTAssertEqual(try terminal().inputs, [.text("2 つ目"), enter])
+    XCTAssertEqual(queued(conversation), [])
   }
 
   func testTheQueueIsForgottenOnceNoTabHasTheConversation() throws {
+    let endings: [(name: String, end: () throws -> Void)] = [
+      ("会話の終わり", { try self.deliver([Self.hook("clear")]) }),
+      ("別の会話への切り替え", { try self.deliver([Self.hook("idle", "s-3")]) }),
+      ("エージェントの終了", { try self.terminal().onEvent?(.exitedStayingOpen) }),
+    ]
+    for (name, end) in endings {
+      start([.terminal(cwd: "/tmp", id: 1), .terminal(cwd: "/tmp", id: 2)])
+      let shared = try conversation()
+      for id in 1...2 { try deliver([Self.hook("working")], to: id) }
+      try queue("次", for: shared)
+
+      try deliver([Self.hook("clear")], to: 2)
+      XCTAssertEqual(queued(shared), ["次"], "別のタブが同じ会話を持っている")
+      try end()
+      XCTAssertEqual(queued(shared), [], name)
+    }
+
     let dormant = TabState.terminal(
-      cwd: "/tmp", agent: AgentSession(command: "claude", sessionId: "s-2"), id: 3)
-    start([.terminal(cwd: "/tmp", id: 1), .terminal(cwd: "/tmp", id: 2), dormant])
-    let (shared, sleeping) = (try conversation(), try conversation("s-2"))
-    try deliver([Self.hook("working")], to: 1)
-    try deliver([Self.hook("working")], to: 2)
-    for conversation in [shared, sleeping] { try queue("次", for: conversation) }
-
-    try deliver([Self.hook("clear")], to: 1)
-    XCTAssertEqual(queued(shared), ["次"], "別のタブが同じ会話を持っている")
-    try deliver([Self.hook("idle", "s-3")], to: 2)
-    XCTAssertEqual(queued(shared), [], "別の会話に替わった")
-
-    XCTAssertEqual(queued(sleeping), ["次"])
-    _ = session.controlCloseTab(tabId: 3)
+      cwd: "/tmp", agent: AgentSession(command: "claude", sessionId: "s-2"), id: 2)
+    start([.terminal(cwd: "/tmp", id: 1), dormant])
+    let sleeping = try conversation("s-2")
+    try queue("次", for: sleeping)
+    _ = session.controlCloseTab(tabId: 2)
     XCTAssertEqual(queued(sleeping), [])
   }
 

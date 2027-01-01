@@ -37,23 +37,6 @@ final class QueuedInstructionStoreTests: OrbeTestCase {
     XCTAssertEqual(reopened.instructions(of: harness), [second])
     XCTAssertEqual(
       try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int, 0o600)
-
-    reopened.removeAll(except: [harness])
-    XCTAssertEqual(QueuedInstructionStore().instructions(of: conversation), [])
-    XCTAssertEqual(QueuedInstructionStore().instructions(of: harness), [second])
-  }
-
-  func testAChangeThatCannotBeSavedIsNotMade() throws {
-    let (saved, added) = (instruction("1"), instruction("2"))
-    let store = QueuedInstructionStore()
-    try store.append(saved, to: harness)
-    let folder = file.deletingLastPathComponent().path
-    XCTAssertEqual(chmod(folder, 0o500), 0)
-    defer { XCTAssertEqual(chmod(folder, 0o700), 0) }
-
-    XCTAssertThrowsError(try store.append(added, to: harness))
-    XCTAssertThrowsError(try store.remove(saved.id, from: harness))
-    XCTAssertEqual(store.instructions(of: harness), [saved])
   }
 
   func testAnUnreadableFileIsSetAsideAndTheNextInstructionIsSaved() throws {
