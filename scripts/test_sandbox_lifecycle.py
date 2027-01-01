@@ -171,15 +171,26 @@ class SandboxRunTests(unittest.TestCase):
         shell = self.info_at_launch("--unattended")["LSEnvironment"]
         self.assertEqual(self.defaults_at_launch(), "font-size = 12\ncommand = /bin/zsh\n")
 
-        printed = subprocess.run(
-            [shell["SHELL"], "-l", "-i", "-c", 'print -r -- "$HISTFILE"; print -r -- "$PATH"'],
-            capture_output=True, text=True, timeout=30, env={**shell, "HOME": str(home)},
-        ).stdout.splitlines()
+        for options in (["-l", "-i"], ["-l"], ["-i"]):
+            with self.subTest(options=options):
+                printed = subprocess.run(
+                    [shell["SHELL"], *options, "-c", 'print -s marker; print -r -- "$PATH"'],
+                    capture_output=True, text=True, timeout=30, env={**shell, "HOME": str(home)},
+                ).stdout
+                self.assertEqual(printed, f"{self.env['PATH']}\n")
+        history = Path(shell["ORBE_STATE_DIR"]) / ".sandbox/zdotdir/.zsh_history"
+        self.assertEqual(history.read_text(), "marker\n" * 2)
+        self.assertFalse((home / ".zsh_history").exists())
 
-        self.assertEqual(printed[0], f"{shell['ORBE_STATE_DIR']}/.sandbox/zdotdir/.zsh_history")
-        self.assertIn("/caller's own/bin", printed[1].split(":"))
-        launch_environment = json.loads((self.root / "launch.json").read_text())
-        self.assertTrue(launch_environment.keys().isdisjoint({"ZDOTDIR", "SHELL"}))
+    @unittest.skipUnless(sys.platform == "darwin", "macOS のバンドルコピーと PlistBuddy が必要")
+    def test_unattended_launch_drops_the_shell_of_the_caller(self):
+        self.env |= {"ORBE_BUNDLE_ID": "dev.orbe.app", "ORBE_USER_ZDOTDIR": "/caller/zdotdir"}
+        state = self.info_at_launch("--unattended")["LSEnvironment"]["ORBE_STATE_DIR"]
+        launch_environment = self.root / "launch.json"
+        self.assertTrue(json.loads(launch_environment.read_text()).keys().isdisjoint({"ZDOTDIR", "SHELL"}))
+        launch_environment.unlink()
+        self.sandbox_run("reopen", state)
+        self.assertTrue(json.loads(launch_environment.read_text()).keys().isdisjoint({"ZDOTDIR", "SHELL"}))
 
     @unittest.skipUnless(sys.platform == "darwin", "macOS のバンドルコピーと PlistBuddy が必要")
     def test_interactive_start_keeps_the_shell_of_the_user(self):
