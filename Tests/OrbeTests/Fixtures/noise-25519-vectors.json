@@ -1,0 +1,111 @@
+{
+  "vectors": [
+    {
+      "source": "https://github.com/haskell-cryptography/cacophony/blob/8ee9d41e34a1a596cfa3ab12aa4069ff87dc1247/vectors/cacophony.txt",
+      "license": "Unlicense",
+      "protocol": "Noise_XK_25519_AESGCM_SHA256",
+      "prologue": "4a6f686e2047616c74",
+      "initiatorStatic": "e61ef9919cde45dd5f82166404bd08e38bceb5dfdfded0a34c8df7ed542214d1",
+      "initiatorEphemeral": "893e28b9dc6ca8d611ab664754b8ceb7bac5117349a4439a6b0569da977c464a",
+      "responderStatic": "4a3acbfdb163dec651dfa3194dece676d437029c62a408b4c5ea9114246e4893",
+      "responderEphemeral": "bbdb4cdbd309f1a1f2e1456967fe288cadd6f712d65dc7b7793d5e63da6b375b",
+      "handshakeHash": "4f5a40e425d3adcdb2c715d988e4ef8763ed0f8aa0fe78e2d2879d71b2d38186",
+      "messages": [
+        {
+          "payload": "4c756477696720766f6e204d69736573",
+          "ciphertext": "ca35def5ae56cec33dc2036731ab14896bc4c75dbb07a61f879f8e3afa4c7944e11634ba393ac9f93896f767741fe7297c64b52a95b20bc07a8c5983eb100a5e"
+        },
+        {
+          "payload": "4d757272617920526f746862617264",
+          "ciphertext": "95ebc60d2b1fa672c1f46a8aa265ef51bfe38e7ccb39ec5be34069f144808843aabea6c8883a5a6de7804420322c70994289ffe724df10411be50430b113da"
+        },
+        {
+          "payload": "462e20412e20486179656b",
+          "ciphertext": "99e0eed98437100ab575e5aa157f20ae23f024a43c58628646991c47e81e64af9c46165872069c5794e99a6d116142986f3b803df2a6c12f39702f669d5d7818511d6b41218f19cea974ea"
+        },
+        {
+          "payload": "4361726c204d656e676572",
+          "ciphertext": "c0502067840ee81f03a76badcc8c4264847069452a9f7531d74f68"
+        },
+        {
+          "payload": "4a65616e2d426170746973746520536179",
+          "ciphertext": "e2ce8208bd0c04c6ad779ae52b429d8cb6128a245297857e2c593576c75098b071"
+        },
+        {
+          "payload": "457567656e2042f6686d20766f6e2042617765726b",
+          "ciphertext": "5b75e02c3584b6b202de94cc05d6063970c9da7e67283c258820381207706cd767b5b1152d"
+        }
+      ]
+    },
+    {
+      "source": "https://github.com/haskell-cryptography/cacophony/blob/8ee9d41e34a1a596cfa3ab12aa4069ff87dc1247/vectors/cacophony.txt",
+      "license": "Unlicense",
+      "protocol": "Noise_XKpsk3_25519_AESGCM_SHA256",
+      "prologue": "4a6f686e2047616c74",
+      "presharedKey": "54686973206973206d7920417573747269616e20706572737065637469766521",
+      "initiatorStatic": "e61ef9919cde45dd5f82166404bd08e38bceb5dfdfded0a34c8df7ed542214d1",
+      "initiatorEphemeral": "893e28b9dc6ca8d611ab664754b8ceb7bac5117349a4439a6b0569da977c464a",
+      "responderStatic": "4a3acbfdb163dec651dfa3194dece676d437029c62a408b4c5ea9114246e4893",
+      "responderEphemeral": "bbdb4cdbd309f1a1f2e1456967fe288cadd6f712d65dc7b7793d5e63da6b375b",
+      "handshakeHash": "7d896ec6c2df47dfc0018daf83e13a3de26864da2d7a83c80a14866400af2686",
+      "messages": [
+        {
+          "payload": "4c756477696720766f6e204d69736573",
+          "ciphertext": "ca35def5ae56cec33dc2036731ab14896bc4c75dbb07a61f879f8e3afa4c7944e6456dee419b259f3e687d6efaccc920b381e754a3f6f7301de84f959da696ba"
+        },
+        {
+          "payload": "4d757272617920526f746862617264",
+          "ciphertext": "95ebc60d2b1fa672c1f46a8aa265ef51bfe38e7ccb39ec5be34069f144808843da57d6ce41120c246e0fc8f9b9d687ba9831b48355cc5da761e7a4c1869e7e"
+        },
+        {
+          "payload": "462e20412e20486179656b",
+          "ciphertext": "b6975b8b6124af41e15deeba23507aa21cde524f9a1f22c4271793bc374cce1965832867697b1860f93db614610ab10d5b552e100d00aaafd4189ee548e6c59b0c4f79ac540fa2d30089f6"
+        },
+        {
+          "payload": "4361726c204d656e676572",
+          "ciphertext": "3d8282543c7df202312946c03e1f3bcf8c5a7fada6808471da994b"
+        },
+        {
+          "payload": "4a65616e2d426170746973746520536179",
+          "ciphertext": "ff4e77b08822597d16f87da0299879e92e7dd33b7072e5900fb08e25a8089311bb"
+        },
+        {
+          "payload": "457567656e2042f6686d20766f6e2042617765726b",
+          "ciphertext": "5300fe4b9aebd6b2f3cb74f8b9f5857804f546611129c3edf6d7a7f703403762a0568e2dcc"
+        }
+      ]
+    },
+    {
+      "source": "https://github.com/mcginty/snow/blob/b202ffcf26c9b8c64fd67f75a8897f4b29af365a/tests/vectors/snow.txt",
+      "license": "Apache-2.0 OR MIT",
+      "protocol": "Noise_XK_25519_AESGCM_SHA256",
+      "prologue": "5468657265206973206e6f20726967687420616e642077726f6e672e2054686572652773206f6e6c792066756e20616e6420626f72696e672e",
+      "initiatorStatic": "1f36c7a00ce8ae9f0509674d1483c1d0c5775b83230631a82f82a533b9738a21",
+      "initiatorEphemeral": "b8df662ede2217413bca39cf981ef30c6382285ca7c4452396b1fc1366333ab3",
+      "responderStatic": "9f9b757c1a35ba3bc6f151e437e7b9dfdacd497ac708115ffd790f8207798f87",
+      "responderEphemeral": "531c9d5b6535b7f830882759451c53dacdd5a7355c57b6daa68c5f122ad32de2",
+      "messages": [
+        {
+          "payload": "c048314213ad040535390bba08886d5fdd85597e5ae4a8de991f16cba9fb2c12",
+          "ciphertext": "81b150a9965c8985b40807af9830c89e4a4308610e3aad9e4ac78da45757eb67b025ac04b60dd9ce30d25766658f7bc10fac9354265d2d62ebfe3b08dea956db0a1df76a70be6c7154e791d3f6cf2fb5"
+        },
+        {
+          "payload": "5a58fb4b50d9eecd5a5f98d2354fb7520f06f727cc8839160307957477177c24",
+          "ciphertext": "35fc23adce52388222070c2e822fdbd07da46baa3f4ceb385a70b61816a3944d0eb4de0d7a8a5c64abfb69127d90e2f26fcc24bbaf39830d45c65f0d8548155d7c9944c7995f8a851845764cf226e903"
+        },
+        {
+          "payload": "7e87da6fade40c7aeddadcd6009552e402ebeeb6e400835ebec5697879506e4b",
+          "ciphertext": "4d6c8fea2d2a3d91d3ee3e6500125952e340256ee3bf84b3b541cce7531f0a1a039a83af32158089634e94947b5dcc936730706e3e3e051f1647235c27cd1392d1da77f2c9a9f7e72dc289d750dedd5b15bb4cbe1490e49919f73fcfd9344529"
+        },
+        {
+          "payload": "8479f9338d4505673f9cb53baff4e625780e87403aaa8a95c1ec4fd850b2579e",
+          "ciphertext": "0539a9d2425cc3854a69676a9dad3cf77d3cca019d482a7a4397693d613aeb2ce84cce67de33f704d5c3f034f0a83831"
+        },
+        {
+          "payload": "cc731a31d0d85315288312729d58e03a0492bd59d611ecfc6a40afb368a98895",
+          "ciphertext": "8945d8f40b8e09cc99a09d85aae9d589df34a0512aaaa7c16185aa17b9577885518fdb44062ef0d92a95797669de75db"
+        }
+      ]
+    }
+  ]
+}
