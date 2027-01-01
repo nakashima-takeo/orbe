@@ -31,7 +31,7 @@ updated: 2027-01-02
 
 ## 最新化（遅れたローカルブランチ）
 
-origin 追跡ローカルブランチが fast-forward 可能な遅れ（ahead 0・behind > 0）かつ作成先が登録 worktree と衝突しない場合のみ 2 択画面（「最新化して作成」／「そのまま作成」）へ入る。fetch → 祖先判定後、作成先再照合と `git fetch .` による完全 ref 更新を worktree 排他キュー内で行い、git 検査で非 fast-forward・他 worktree 衝突を防ぐ。失敗時は ref 無傷で戻す（fetch/FF 失敗は 2 択、衝突・作成失敗は一覧へ）。
+origin 追跡ローカルブランチが fast-forward 可能な遅れ（ahead 0・behind > 0）かつ作成先が登録 worktree と衝突しない場合のみ 2 択画面（「最新化して作成」／「そのまま作成」）へ入る。fetch → 祖先判定後、作成先再照合と `git fetch .` による完全 ref 更新を worktree 排他キュー内で行い、git 検査で非 fast-forward・他 worktree 衝突を防ぐ。fetch/FF の失敗は 2 択へ、衝突・作成の失敗は一覧へ戻す。進めた ref は、その後の作成が失敗しても元へ戻さない。
 
 ## 掃除（worktree の削除）
 
