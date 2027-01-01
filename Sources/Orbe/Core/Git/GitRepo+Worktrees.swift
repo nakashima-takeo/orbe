@@ -37,18 +37,19 @@ extension GitRepo {
 
   func fastForwardBranch(
     name: String, upstream: GitUpstream, worktreePath: String,
-    environment: [String: String] = [:], completion: @escaping (GitWorktreeRefresh) -> Void
+    environment: [String: String] = [:], handle: GitRunner.Handle = .init(),
+    completion: @escaping (GitWorktreeRefresh) -> Void
   ) {
     let local = "refs/heads/\(name)"
     runner.run(
       ["fetch", "--progress", "--no-write-fetch-head", upstream.remote, upstream.remoteRef],
-      cwd: root, environment: environment
+      cwd: root, environment: environment, handle: handle
     ) { fetched in
       guard fetched.isSuccess else {
         return completion(.failed(.fetch(GitRepo.failure(from: fetched))))
       }
       let args = ["merge-base", "--is-ancestor", local, upstream.ref]
-      self.runner.run(args, cwd: self.root) { ancestry in
+      self.runner.run(args, cwd: self.root, handle: handle) { ancestry in
         if ancestry.exited, ancestry.status == 1 {
           return completion(.failed(.fastForward(nil)))
         }
@@ -56,7 +57,7 @@ extension GitRepo {
           return completion(.failed(.fastForward(GitRepo.failure(from: ancestry))))
         }
         self.writeAtWorktreeDestination(
-          worktreePath, blocked: GitWorktreeRefresh.blocked,
+          worktreePath, handle: handle, blocked: GitWorktreeRefresh.blocked,
           perform: { _, handle, done in
             self.runner.run(
               ["fetch", "--no-write-fetch-head", ".", "\(upstream.ref):\(local)"],
@@ -202,11 +203,11 @@ extension GitRepo {
   }
 
   private func writeAtWorktreeDestination<Value>(
-    _ path: String, blocked: @escaping (GitFailure) -> Value,
+    _ path: String, handle: GitRunner.Handle = .init(),
+    blocked: @escaping (GitFailure) -> Value,
     perform: @escaping (String, GitRunner.Handle, @escaping (Value) -> Void) -> Void,
     completion: @escaping (Value) -> Void
   ) {
-    let handle = GitRunner.Handle()
     GitWorktreeQueue.enter(worktreeQueueKey, at: path, handle: handle) { lease, leave in
       func done(_ result: Value) {
         leave()

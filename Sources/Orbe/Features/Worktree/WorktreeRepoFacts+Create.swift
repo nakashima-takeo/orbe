@@ -120,13 +120,19 @@ extension WorktreeRepoFacts {
         }
       }
     }
+    let handle =
+      if case .startForDevice(let creation) = purpose {
+        creation.handle
+      } else {
+        GitRunner.Handle()
+      }
     repo.checkWorktreeDestination(at: worktreeDir(forBranch: sync.name)) { result in
       switch result {
       case .failure(let failure): refreshed(.blocked(failure))
       case .success(let path):
         repo.fastForwardBranch(
           name: sync.name, upstream: sync.upstream, worktreePath: path,
-          environment: self.gitEnvironment, completion: refreshed)
+          environment: self.gitEnvironment, handle: handle, completion: refreshed)
       }
     }
   }
