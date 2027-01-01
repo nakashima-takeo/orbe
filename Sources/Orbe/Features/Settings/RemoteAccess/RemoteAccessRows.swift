@@ -117,8 +117,8 @@ enum RemoteAccessRows {
     case .registered(let candidate):
       return [
         unregister(
-          candidate.deviceKey.compressedRepresentation, note: .settingsRemoteAccessDifferentCode,
-          l10n: l10n),
+          candidate.deviceKey.compressedRepresentation,
+          note: .settingsRemoteAccessHadDifferentCode, l10n: l10n),
         (.close, PaletteModel.RowItem(label: l10n.string(.settingsRemoteAccessClose))),
       ]
     case .ended:

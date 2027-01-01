@@ -77,8 +77,12 @@ extension L10n {
     .settingsRemoteAccessApprove: ("登録", "Register"),
     .settingsRemoteAccessSameCode: ("番号が同じ場合", "If the number is the same"),
     .settingsRemoteAccessApproved: (
-      "登録しました。デバイスでも「同じ番号が表示されている」を選んでください。",
-      "Registered. On the device, also choose that the same number is shown."
+      "登録しました。デバイスに番号が表示されている場合は、「同じ番号が表示されている」を選んでください。",
+      "Registered. If the device still shows the number, confirm there that it’s the same."
+    ),
+    .settingsRemoteAccessHadDifferentCode: (
+      "番号が違っていた場合、またはデバイスに番号が一度も表示されなかった場合",
+      "If the number was different or never appeared on the device"
     ),
     .settingsRemoteAccessClose: ("閉じる", "Close"),
     .settingsRemoteAccessDeclined: (
