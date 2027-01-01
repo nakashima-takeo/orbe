@@ -12,18 +12,19 @@ struct ConfirmMacScreen: View {
     ScreenHeader("Mac を追加")
     ScreenBody(top: 14, side: 20, bottom: 20) {
       VStack(alignment: .leading, spacing: 22) {
-        VStack(alignment: .leading, spacing: 6) {
-          Text("登録する Mac")
-            .textStyle(14, line: 20)
-            .foregroundStyle(Palette.textSecondary)
-          Text(registration.macName).textStyle(21, line: 28, weight: .semibold)
-        }
         if let confirmation {
           ConfirmationNumber(confirmation: confirmation)
         } else {
+          VStack(alignment: .leading, spacing: 6) {
+            Text("登録する Mac")
+              .textStyle(14, line: 20)
+              .foregroundStyle(Palette.textSecondary)
+            Text(registration.macName).textStyle(21, line: 28, weight: .semibold)
+          }
           if let mac = registration.macWithChangedKey {
             Warning(
-              text: "\(mac) の鍵が、前回の登録時と異なります。その Mac で登録をすべて解除した場合は、問題ありません。"
+              text: "\(mac) の鍵が、前回の登録時と異なります。"
+                + "その Mac で登録をすべて解除した場合や、Mac を初期化した場合は、問題ありません。"
                 + "心当たりが無い場合は、登録しないでください。")
           }
           nameField
