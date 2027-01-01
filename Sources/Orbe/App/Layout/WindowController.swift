@@ -124,6 +124,10 @@ final class WindowController: NSObject, NSWindowDelegate {
       tab.resetAgentState()
       self.refreshChrome()
     }
+    statusModel.onCancelInstruction = { [weak self] id, tabId in
+      guard let self, let tab = self.current.tabs.first(where: { $0.id == tabId }) else { return }
+      _ = try? session.cancelQueuedInstruction(id, of: tab)
+    }
     statusModel.onOpenTabAddMenu = { [weak self] in self?.showTabAddMenu() }
     statusModel.onOpenWorktreePalette = { [weak self] in self?.showWorktreePalette() }
     statusModel.onAttentionTap = { [weak self] in self?.showAttentionPalette() }

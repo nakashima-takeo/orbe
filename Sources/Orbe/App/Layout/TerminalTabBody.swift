@@ -130,6 +130,8 @@ final class TerminalTabBody {
       onEvent?(.closeRequested)
     case .exitedStayingOpen:
       endAgent()
+    case .inputReady:
+      if agent.hasCompletedTurn { onEvent?(.awaitsInstruction) }
     }
   }
 
@@ -162,7 +164,7 @@ final class TerminalTabBody {
     mayHaveShell = true
     if agentSlot.identity != kept.agentSlot.identity { sessionTitle = nil }
     title = running.title ?? ""
-    agent = TerminalAgent(slot: kept.agentSlot, run: kept.run, raised: kept.requests)
+    agent = TerminalAgent(kept)
     receive(.pwd(running.workingDirectory))
     onEvent?(.titleChanged)
     terminal.reconnect(to: running)
@@ -197,6 +199,12 @@ final class TerminalTabBody {
     agent = next
     requestsDidEnd(endedRequests)
     if hasHook { onEvent?(.hookReported) }
+    callForAttention(hasChangedState: hasChangedState)
+  }
+
+  // 先に次の指示を送る。送ると既読になり、完了の通知は出ない。
+  private func callForAttention(hasChangedState: Bool) {
+    if agent.hasCompletedTurn { onEvent?(.awaitsInstruction) }
     if hasChangedState, agentState == "waiting" || agentState == "done" {
       onEvent?(.needsAttention)
     }
@@ -256,7 +264,12 @@ final class TerminalTabBody {
 
   func consumeDoneState() {
     guard agentState == "done" else { return }
-    agent.slot.updateReport { $0.state = "idle" }
+    agent.markRead()
+  }
+
+  func beginNextTurn(with instruction: String) {
+    agent.beginNextTurn()
+    submit(instruction)
   }
 
   func resetAgentState() {

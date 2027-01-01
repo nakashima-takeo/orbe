@@ -67,6 +67,7 @@ final class HostTerminalsCatchUpTests: OrbeTestCase {
   func testInputPassesStraightThroughOnlyAfterTheScreenIsBack() throws {
     let (host, terminals) = try connectedTerminals(responseLimit: .seconds(600))
     let terminal = reopen(1, in: terminals)
+    let ready = countInputReady(terminal)
     _ = try terminal.openScreen()
     pumpMain(until: { host.terminals.count == 1 }, "前提: 端末を開く")
 
@@ -75,10 +76,36 @@ final class HostTerminalsCatchUpTests: OrbeTestCase {
     XCTAssertTrue(terminal.hasRunningShell)
     XCTAssertFalse(terminal.passesInput, "画面を戻す途中")
     XCTAssertFalse(terminal.isAtPrompt)
+    nextTurn()
+    XCTAssertEqual(ready(), 0)
 
     host.terminals[0].send(.screenEnd, .atPrompt(true))
     pumpMain(until: { terminal.passesInput }, "画面が戻る")
     pumpMain(until: { terminal.isAtPrompt }, "プロンプトに戻る")
+    nextTurn()
+    XCTAssertEqual(ready(), 1)
+  }
+
+  func testATerminalWithoutAScreenIsReadyOnceItsStateIsKnown() throws {
+    let (host, terminals) = try connectedTerminals(responseLimit: .seconds(600))
+    let terminal = reopen(1, in: terminals)
+    let ready = countInputReady(terminal)
+    pumpMain(until: { host.terminals.count == 1 }, "前提: 端末を開く")
+
+    host.terminals[0].send(.attached)
+    pumpMain(until: { terminal.passesInput }, "結び付く")
+    nextTurn()
+    XCTAssertEqual(ready(), 0)
+    host.terminals[0].send(.state(.blank))
+    pumpMain(until: { ready() > 0 }, "今の状態が届く")
+    nextTurn()
+    XCTAssertEqual(ready(), 1)
+  }
+
+  private func countInputReady(_ terminal: any TabTerminal) -> () -> Int {
+    var count = 0
+    terminal.onEvent = { if case .inputReady = $0 { count += 1 } }
+    return { count }
   }
 
   private func catchUp(_ peer: FakeHostPeer, _ terminal: any TabTerminal) {

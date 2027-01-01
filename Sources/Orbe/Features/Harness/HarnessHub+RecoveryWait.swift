@@ -138,7 +138,7 @@ extension HarnessHub {
     if !recovered.isEmpty { notify(.recoveredInput(recovered)) }
   }
 
-  func releaseRootRecoveryWaitForNewInput() {
+  func releaseRootRecoveryWait() {
     let root = rootSession
     rootExhaustedStopBanner = nil
     pruneVerifiedModelChoicesIfInactive()

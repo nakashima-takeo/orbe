@@ -3,7 +3,7 @@ import Foundation
 final class HarnessTabBody {
   typealias Rebind = @MainActor () -> Void
 
-  private struct ActiveConnectTask {
+  struct ActiveConnectTask {
     let token: UInt64
     let startedAt: Date
     let connectingTarget: HarnessConnectTarget?
@@ -44,10 +44,10 @@ final class HarnessTabBody {
   var projectedStatus: TabAgentStatus?
   var pendingFocusInquirySessionId: String?
 
-  private var rebind: Rebind?
+  var rebind: Rebind?
   private weak var observedHub: HarnessHub?
   private var observerId: UUID?
-  private var connectTaskToken: UInt64 = 0
+  var connectTaskToken: UInt64 = 0
   private var isConsumingDone = false
   private var suppressBodyChangeCount = 0
   private var hasDeferredBodyChange = false
@@ -56,7 +56,7 @@ final class HarnessTabBody {
   var hasDeferredConnectionChanged = false
   var hasDeferredAgentChanged = false
   var deferredPreserveTimestampOnDoneToIdle = false
-  private var activeConnectTask: ActiveConnectTask? {
+  var activeConnectTask: ActiveConnectTask? {
     didSet {
       if (oldValue != nil) != (activeConnectTask != nil) {
         markBodyChanged()
@@ -76,11 +76,12 @@ final class HarnessTabBody {
     false
   }
   var rewind: HarnessTabRewind?
-
-  var isConnecting: Bool { activeConnectTask != nil }
-  var connectingStartedAt: Date? { activeConnectTask?.startedAt }
-  var connectingTarget: HarnessConnectTarget? { activeConnectTask?.connectingTarget }
-  var resumeTask: Task<Void, Never>? { activeConnectTask?.task }
+  var savedQueue: () -> [QueuedInstruction] = { [] }
+  var saveQueue: ([QueuedInstruction]) -> Void = { _ in }
+  // 保存先から、まだ読んでいなければ nil。
+  var restoredInputs: [QueuedInstruction]? {
+    didSet { if restoredInputs != oldValue { markBodyChanged() } }
+  }
 
   init(
     conversationId: UUID, origin: HarnessConversationOrigin = .manual, cwd: String,
@@ -143,7 +144,7 @@ final class HarnessTabBody {
   }
 
   @MainActor
-  private func attachLiveHubInsideBatch(_ hub: HarnessHub) {
+  func attachLiveHubInsideBatch(_ hub: HarnessHub) {
     rebind = nil
     removeCurrentObserver()
     binding = .live(hub)
@@ -158,6 +159,8 @@ final class HarnessTabBody {
         self?.handleHubEvent(event)
       }
     }
+    restoredInputs = nil
+    syncQueue()
   }
 
   @MainActor
@@ -218,6 +221,7 @@ final class HarnessTabBody {
   private func handleHubEvent(_ event: HarnessHubEvent) {
     switch event {
     case .sessionsChanged, .inquiriesChanged, .unreadCompletionChanged:
+      syncQueue()
       syncRootKind()
       recomputeProjection(preserveTimestampOnDoneToIdle: isConsumingDone)
       onChange?(.hubEvent(event))
@@ -285,71 +289,10 @@ final class HarnessTabBody {
     }
   }
 
-  @MainActor
-  private func removeCurrentObserver() {
-    if let id = observerId { observedHub?.removeObserver(id) }
-    observerId = nil
-    observedHub = nil
-  }
-
-  private static func normalizeTitle(_ raw: String?) -> String? {
-    raw.flatMap { $0.isEmpty ? nil : $0 }
-  }
-}
-
-extension HarnessTabBody {
-  @MainActor
-  func isCurrentConnectTask(token: UInt64) -> Bool { activeConnectTask?.token == token }
-
-  @MainActor
-  func beginConnectTask(
-    initialBinding: HarnessTabBinding? = nil, connectingTarget: HarnessConnectTarget? = nil,
-    pendingFirstInput: HarnessHumanInput? = nil, make: (UInt64) -> Task<Void, Never>
-  ) {
-    guard !isClosed else { return }
-    batchProjection {
-      batchBodyChange {
-        resetConnectionLocked()
-        connectTaskToken &+= 1
-        if let pendingFirstInput { setPendingFirstInput(pendingFirstInput) }
-        if let initialBinding { binding = initialBinding }
-        let token = connectTaskToken
-        activeConnectTask = ActiveConnectTask(
-          token: token, startedAt: now(), connectingTarget: connectingTarget, task: make(token))
-      }
-      recomputeProjection()
-    }
-  }
-
-  @MainActor
-  @discardableResult
-  func completeConnectTask(token: UInt64, attaching hub: HarnessHub) -> Bool {
-    guard !isClosed, isCurrentConnectTask(token: token),
-      hub.conversationId == conversationId.uuidString
-    else { return false }
-    batchProjection {
-      batchBodyChange {
-        activeConnectTask = nil
-        attachLiveHubInsideBatch(hub)
-      }
-      recomputeProjection()
-    }
-    return true
-  }
-
-  @MainActor
-  func failConnectTask(
-    token: UInt64, binding failureBinding: HarnessTabBinding, recoverUnsentFirstInput: Bool
-  ) {
-    guard !isClosed, isCurrentConnectTask(token: token) else { return }
-    batchProjection {
-      batchBodyChange {
-        activeConnectTask = nil
-        applyConnectFailureLocked(
-          binding: failureBinding, recoverUnsentFirstInput: recoverUnsentFirstInput)
-      }
-      recomputeProjection()
-    }
+  func clearConnectFailureLocked() {
+    hasUnreadConnectFailure = false
+    connectFailureStateChangedAt = nil
+    hasUnprojectedConnectFailure = false
   }
 
   @MainActor
@@ -369,32 +312,13 @@ extension HarnessTabBody {
   }
 
   @MainActor
-  func finishConnectTask(token: UInt64) {
-    guard isCurrentConnectTask(token: token) else { return }
-    batchProjection {
-      batchBodyChange {
-        activeConnectTask = nil
-        hasUnreadConnectFailure = false
-        connectFailureStateChangedAt = nil
-        hasUnprojectedConnectFailure = false
-        if case .fresh = binding { recoverPendingFirstInputLocked() }
-        _ = takePendingFirstInput()
-      }
-      recomputeProjection()
-    }
+  private func removeCurrentObserver() {
+    if let id = observerId { observedHub?.removeObserver(id) }
+    observerId = nil
+    observedHub = nil
   }
 
-  func resetConnectionLocked() {
-    rebind = nil
-    hasUnreadConnectFailure = false
-    connectFailureStateChangedAt = nil
-    hasUnprojectedConnectFailure = false
-    cancelActiveConnectTaskLocked()
-  }
-
-  private func cancelActiveConnectTaskLocked() {
-    connectTaskToken &+= 1
-    activeConnectTask?.task.cancel()
-    activeConnectTask = nil
+  private static func normalizeTitle(_ raw: String?) -> String? {
+    raw.flatMap { $0.isEmpty ? nil : $0 }
   }
 }

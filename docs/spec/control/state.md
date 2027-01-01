@@ -16,7 +16,7 @@ Orbe の外の画面が定期ポーリングなしで全 workspace・全タブ�
 ## 行の契約と件数
 
 - **workspace 行**: `id`・`name`・`rootPath`・`order`（[Home](../chrome/layout.md) を含む）。
-- **タブ行の基本項目**: `tabId`・`workspaceId`・`order`・`title`（画面同一の表示名 → [chrome](../chrome/chrome.md)）・`kind`（`terminal`/`harness`）・`dormant`（一覧で起こさない。ジョブ稼働中は `false`）・`heldByJob`（ジョブ実行の稼働中会話に接続中のみ `true`）・`acceptsInstruction`（登録したデバイスから[次の指示](remote.md#次の指示と完了の既読)を送れるか）・`startId`（[デバイスからの開始](starts.md)で開いたタブだけ）。Home の固定タブは `list_tabs` と同じく除外する。
+- **タブ行の基本項目**: `tabId`・`workspaceId`・`order`・`title`（画面同一の表示名 → [chrome](../chrome/chrome.md)）・`kind`（`terminal`/`harness`）・`dormant`（一覧で起こさない。ジョブ稼働中は `false`）・`heldByJob`（ジョブ実行の稼働中会話に接続中のみ `true`）・`acceptsInstruction`（登録したデバイスから[次の指示](instruct.md)を送れるか）・`queuedInstructions`（[予約した指示](instruct.md#実行中のエージェントへの予約)の `id` と文の先頭 200 文字。送る順。無ければ省く。休眠中のタブにも出る）・`startId`（[デバイスからの開始](starts.md)で開いたタブだけ）。Home の固定タブは `list_tabs` と同じく除外する。
 - **タブ行のエージェント項目**: `agent`（端末は CLI 名、ハーネスは主会話 CLI。休眠会話は DB から読取。`codex`/`agy` のシェル復帰後も残り稼働を示すものではない）・`agentState`・`stateChangedAt`（UTC ミリ秒、人の既読/リセットによる `idle` では非更新）・`message`（`waiting`/`done` のみ、Attention 同一規則で表示言語。全文は `read_conversation` → [last-exchange](../agent/last-exchange.md)）。
 - ハーネスの[初回送信時の接続失敗](../agent/notify.md)が未読の間は、`agentState` が `done` でも接続が成立していないため、`acceptsInstruction` は `false` となる。信頼確認で停止した場合は `start_conversation` の `not_started` 応答と対応する `starts` の行にも同じ `stateChangedAt` を含める。既読後のタブ行では `agentState`・`stateChangedAt`・`message` を省略する。
 - **問い合わせ行**: 答えを待つ質問・許可・計画の承認（[requests](requests.md)）。ID は `requestId`、並び順は `raisedAt` で決める。

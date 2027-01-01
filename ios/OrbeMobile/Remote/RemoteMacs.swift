@@ -111,7 +111,7 @@ import OrbeRemoteWire
       return .started
     case .notStarted: return .notStarted(message: reply.message)
     case .failed: throw Failure(reason: reply.message)
-    case .unknown:
+    case .queued, .unknown:
       await read(.conversation(tab))
       throw .unconfirmed
     }

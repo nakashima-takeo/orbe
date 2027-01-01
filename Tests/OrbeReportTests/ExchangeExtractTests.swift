@@ -106,6 +106,17 @@ final class ExchangeExtractTests: XCTestCase {
     XCTAssertNil(responsePassage(state: "done", stdin: failure))
   }
 
+  func testOnlyATurnThatEndedInAFailureIsReportedAsFailed() {
+    let limited = [
+      "hook_event_name": "Notification", "notification_type": "quota_auto_resume_disabled",
+    ]
+    for failure in [["hook_event_name": "StopFailure"], limited] {
+      XCTAssertTrue(hasFailedTurn(state: "done", stdin: failure), "\(failure)")
+      XCTAssertFalse(hasFailedTurn(state: "working", stdin: failure), "\(failure)")
+    }
+    XCTAssertFalse(hasFailedTurn(state: "done", stdin: ["hook_event_name": "Stop"]))
+  }
+
   func testTheTurnIsNamedByEachCLI() {
     XCTAssertEqual(turnId(from: ["prompt_id": "p-1"]), "p-1")
     XCTAssertEqual(turnId(from: ["turn_id": "t-1"]), "t-1")
