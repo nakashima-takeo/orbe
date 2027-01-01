@@ -1208,6 +1208,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case linkBlockedUnsafeFile
 
   case tabMenuResetAgentState
+  case tabMenuCancelInstruction
+  case tabQueuedInstructionsLabel
 
   case settingsFontSize
   case settingsFontFamily

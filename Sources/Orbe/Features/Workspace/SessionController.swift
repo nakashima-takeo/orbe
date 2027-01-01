@@ -88,6 +88,7 @@ final class SessionController {
       self?.onAttentionUpdated?()
     }
     attention.onJobsChanged = { [weak self] in self?.onChange?(.jobsChanged) }
+    queuedInstructions.onChange = { [weak self] in self?.notify(.chromeChanged) }
     terminalWaits.onSettle = { [weak self] in
       ControlServer.shared.remoteStateDidChange()
       self?.attention.setNeedsRefresh()

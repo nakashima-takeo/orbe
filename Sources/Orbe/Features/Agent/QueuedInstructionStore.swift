@@ -15,12 +15,16 @@ enum QueuedConversation: Hashable {
 final class QueuedInstructionStore {
   struct Unwritable: Error {}
 
+  var onChange: () -> Void = {}
+
   private typealias Queues = [QueuedConversation: [QueuedInstruction]]
 
   private let url = WorkspacePersistence.fileURL?.deletingLastPathComponent()
     .appendingPathComponent("queued-instructions.json")
   private var quarantine = StateFileQuarantine()
-  private var queues: Queues = [:]
+  private var queues: Queues = [:] {
+    didSet { if queues != oldValue { onChange() } }
+  }
 
   init() {
     guard let url, FileManager.default.fileExists(atPath: url.path) else { return }

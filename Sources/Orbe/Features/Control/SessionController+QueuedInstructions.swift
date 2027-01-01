@@ -10,6 +10,10 @@ extension WorkspaceTab {
 }
 
 extension SessionController {
+  func queuedInstructions(of tab: WorkspaceTab) -> [QueuedInstruction] {
+    tab.queuedConversation.map { queuedInstructions.instructions(of: $0) } ?? []
+  }
+
   // 保存から先に消す。送ってから消すと、その間に Orbe が終了したときに 2 回送られる。
   func sendQueuedInstruction(to tab: WorkspaceTab) {
     guard !isTerminatingHarness, let body = tab.terminalBody, body.agent.hasCompletedTurn,
@@ -18,6 +22,15 @@ extension SessionController {
       (try? queuedInstructions.remove(next.id, from: conversation)) != nil
     else { return }
     body.beginNextTurn(with: next.text)
+  }
+
+  // 取り消せたら true。もう送ったか、ほかで取り消していれば false。
+  @discardableResult
+  func cancelQueuedInstruction(_ id: UUID, of tab: WorkspaceTab) throws -> Bool {
+    guard let conversation = tab.queuedConversation else { return false }
+    let wasSaved = try queuedInstructions.remove(id, from: conversation)
+    let wasWaiting = MainActor.assumeIsolated { tab.harnessBody?.cancelQueued(id) } ?? false
+    return wasSaved || wasWaiting
   }
 
   // 会話が閉じたことは、タブの会話が替わる前に届く。
