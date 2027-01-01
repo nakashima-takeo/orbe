@@ -22,7 +22,7 @@ import Testing
     macs.endOnMac(SampleData.emitRequest)
     #expect(
       followed(shown, subject)
-        == .request(SampleData.emitRequest, migration, ending: "Mac で回答済みです"))
+        == .request(SampleData.emitRequest, migration, ending: "この問い合わせは終了しています"))
     #expect(try state.request(of: subject).0 == SampleData.adapterRequest)
   }
 
@@ -41,7 +41,7 @@ import Testing
     macs.setAnswerable(true, request)
     #expect(follow(moved).body == shown.body)
     macs.endOnMac(request)
-    #expect(follow(moved).body == .request(request, migration, ending: "Mac で回答済みです"))
+    #expect(follow(moved).body == .request(request, migration, ending: "この問い合わせは終了しています"))
   }
 
   @Test("行から開いた問い合わせが Mac で回答されると、見出しから待ちの印を消す") func endedRequestIsNotWaiting() throws {
@@ -67,7 +67,7 @@ import Testing
     #expect(follow(ended).body == ended.body)
   }
 
-  @Test("中身を読み取る前に Mac で回答された問い合わせには、回答済みであることだけを出す") func endedBeforeReading() throws {
+  @Test("中身を読み取る前に終了した問い合わせには、終了したことだけを出す") func endedBeforeReading() throws {
     let macs = SampleMacs(SampleData(now: Date()), isReadable: false)
     let state = AppState(macs: macs)
     let subject = Subject.request(SampleData.emitRequest)
@@ -75,14 +75,14 @@ import Testing
     macs.endOnMac(SampleData.emitRequest)
     #expect(
       shown.followed(by: Detail(subject, in: state), for: subject, in: state).body
-        == .content(.message("Mac で回答済みです"), nil))
+        == .content(.message("この問い合わせは終了しています"), nil))
   }
 
   @Test(
     "送信に失敗した後に Mac で回答されると、届かなかった理由か、会話の確認を示し、送り直しは勧めない",
     arguments: [
-      (.unreachable(.noAnswer), "Mac で回答済みです"), (.unavailable, "Mac で回答済みです"),
-      (.undelivered(.macOnly), "Mac で回答済みです"),
+      (.unreachable(.noAnswer), "この問い合わせは終了しています"), (.unavailable, "この問い合わせは終了しています"),
+      (.undelivered(.macOnly), "この問い合わせは終了しています"),
       (.noResponse, "MacBook Pro に届いたかを確認できません。会話を確認してください。"),
       (.undelivered(.closed), "会話が閉じられたため、回答を送信できませんでした。"),
     ] as [(Failure, String)])

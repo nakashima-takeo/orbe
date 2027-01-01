@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 extension HarnessConversationStore {
   struct CLICommandsKey: Hashable {
@@ -22,7 +23,12 @@ extension HarnessConversationStore {
             limit: retention.maxCLICommandLists)
         }
       } catch {
-        NSLog("%@", "[harness] failed to save CLI commands for \(kind.rawValue): \(error)")
+        Log.harness.warning(
+          """
+          failed to save CLI commands for \(kind.rawValue, privacy: .public): \
+          \(Log.errorSummary(error), privacy: .public) \
+          (\(String(describing: error), privacy: .private))
+          """)
         faultIfBroken(error)
         return false
       }
@@ -40,7 +46,12 @@ extension HarnessConversationStore {
       cliCommands[key] = commands
       return commands
     } catch {
-      NSLog("%@", "[harness] failed to load CLI commands for \(kind.rawValue): \(error)")
+      Log.harness.warning(
+        """
+        failed to load CLI commands for \(kind.rawValue, privacy: .public): \
+        \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
       faultIfBroken(error)
       return []
     }

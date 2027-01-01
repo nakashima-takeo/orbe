@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 extension SessionController {
   @MainActor
@@ -8,7 +9,11 @@ extension SessionController {
       do {
         body.onChange?(.draftLoaded(try conversations.loadComposerDraft(scope: .home)))
       } catch {
-        NSLog("%@", "[harness] failed to load Home composer draft: \(error)")
+        Log.harness.error(
+          """
+          failed to load Home composer draft: \(Log.errorSummary(error), privacy: .public) \
+          (\(String(describing: error), privacy: .private))
+          """)
       }
     }
     if body.pendingDraftRestoration.contains(.stash), conversations.isAvailable {
@@ -21,7 +26,11 @@ extension SessionController {
           conversations.saveStash(body.stash.items, scope: .home)
         }
       } catch {
-        NSLog("%@", "[harness] failed to load Home stash: \(error)")
+        Log.harness.error(
+          """
+          failed to load Home stash: \(Log.errorSummary(error), privacy: .public) \
+          (\(String(describing: error), privacy: .private))
+          """)
       }
     }
   }

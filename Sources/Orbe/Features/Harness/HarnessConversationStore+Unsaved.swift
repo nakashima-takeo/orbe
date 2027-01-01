@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 extension HarnessConversationStore {
   typealias ConversationChange = @MainActor (HarnessConversationDatabase) throws -> Void
@@ -39,7 +40,12 @@ extension HarnessConversationStore {
     do {
       try database.withoutSaving { try changes.write(into: database) }
     } catch {
-      NSLog("%@", "[harness] changes to conversation \(id) are lost: \(error)")
+      Log.harness.error(
+        """
+        changes to conversation \(id, privacy: .public) are lost: \
+        \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
       faultIfBroken(error)
       return false
     }

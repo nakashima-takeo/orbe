@@ -1,6 +1,7 @@
 import Foundation
 import OrbeEditorCore
 import OrbeSessionLog
+import os
 
 struct WorkspacesFile: Codable, Equatable {
   var version: Int
@@ -280,7 +281,11 @@ enum WorkspacePersistence {
       try enc.encode(file).write(to: url, options: .atomic)
       return true
     } catch {
-      NSLog("%@", "[state] failed to save workspaces: \(error)")
+      Log.state.error(
+        """
+        failed to save workspaces: \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
       return false
     }
   }

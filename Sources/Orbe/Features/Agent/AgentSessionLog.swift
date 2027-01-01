@@ -1,5 +1,6 @@
 import Foundation
 import OrbeSessionLog
+import os
 
 final class AgentSessionLog {
   static var fileURLOverride: URL?
@@ -18,7 +19,11 @@ final class AgentSessionLog {
       events = kept
       if kept.count != all.count { try SessionLogWriter.rewrite(kept, to: url) }
     } catch {
-      NSLog("%@", "[session-log] load failed: \(error)")
+      Log.sessionLog.error(
+        """
+        load failed: \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
     }
   }
 
@@ -28,7 +33,11 @@ final class AgentSessionLog {
     do {
       try SessionLogWriter.append(event, to: url)
     } catch {
-      NSLog("%@", "[session-log] append failed: \(error)")
+      Log.sessionLog.error(
+        """
+        append failed: \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
     }
   }
 

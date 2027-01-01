@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-enum HarnessACPError: Error, LocalizedError, Equatable, Sendable {
+enum HarnessACPError: LogPublicError, LocalizedError, Equatable, Sendable {
   static let quotaExceededCode: Int64 = -32003
 
   case executableNotFound(String)
@@ -15,6 +15,22 @@ enum HarnessACPError: Error, LocalizedError, Equatable, Sendable {
   case approvalModeUnavailable(preferred: [String], detail: String?)
   case processExited(HarnessACPExitReason)
   case connectionClosed
+
+  var logPublicSummary: String {
+    switch self {
+    case .executableNotFound: "executableNotFound"
+    case .spawnFailed(_, let code): "spawnFailed: \(Log.posixSummary(code))"
+    case .unsupportedProtocolVersion: "unsupportedProtocolVersion"
+    case .unsupportedCapability(let capability): "unsupportedCapability(\(capability.rawValue))"
+    case .invalidResponse: "invalidResponse"
+    case .rpcError(_, let code, _, _): "rpcError(\(code))"
+    case .modelOptionUnavailable: "modelOptionUnavailable"
+    case .effortUnavailable: "effortUnavailable"
+    case .approvalModeUnavailable: "approvalModeUnavailable"
+    case .processExited(let reason): reason.logPublicSummary
+    case .connectionClosed: "connectionClosed"
+    }
+  }
 
   var errorDescription: String? {
     switch self {
@@ -47,5 +63,23 @@ enum HarnessACPError: Error, LocalizedError, Equatable, Sendable {
     case .connectionClosed:
       "ACP 接続は終了しています。"
     }
+  }
+}
+
+private extension HarnessACPExitReason {
+  var logPublicSummary: String {
+    var summary = "processExited"
+    if let cause {
+      switch cause {
+      case .requested: summary += " requested"
+      case .stdoutEOFTimedOut: summary += " stdoutEOFTimedOut"
+      case .stdinBroken(let code): summary += " stdinBroken: \(Log.posixSummary(code))"
+      case .stdoutLineLimitExceeded: summary += " stdoutLineLimitExceeded"
+      case .stdinBufferLimitExceeded: summary += " stdinBufferLimitExceeded"
+      }
+    }
+    if let exitCode { summary += " exitCode \(exitCode)" }
+    if let signal { summary += " signal \(signal)" }
+    return summary
   }
 }

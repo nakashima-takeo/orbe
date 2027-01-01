@@ -7,6 +7,7 @@ import OrbeRemoteWire
   var status: MacLink.Status { get }
   var state: RemoteState? { get }
   var clockOffset: TimeInterval { get }
+  var pushDestination: PushDestination? { get set }
 
   func resume()
   func suspend()

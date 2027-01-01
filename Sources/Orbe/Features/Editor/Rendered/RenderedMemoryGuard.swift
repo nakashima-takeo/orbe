@@ -1,5 +1,6 @@
 import Dispatch
 import WebKit
+import os
 
 @MainActor
 final class RenderedMemoryGuard {
@@ -36,7 +37,7 @@ final class RenderedMemoryGuard {
       return schedule(after: Self.intervals.upperBound)
     }
     guard footprint < limit else {
-      NSLog("%@", "[editor] rendered view uses too much memory: \(footprint >> 20) MB")
+      Log.editor.warning("rendered view uses too much memory: \(footprint >> 20) MB")
       process.terminate()
       return schedule(after: Self.intervals.upperBound)
     }

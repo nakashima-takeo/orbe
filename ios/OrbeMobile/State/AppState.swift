@@ -1,18 +1,6 @@
 import Foundation
 import Observation
 
-enum RootTab: Equatable {
-  case agents, workspaces
-}
-
-enum Route: Hashable {
-  case detail(Subject)
-  case newConversation(WorkspaceRef)
-  case settings(opening: Mac.ID? = nil)
-  case addMac
-  case confirmMac(Registration, failure: Registration.Failure? = nil)
-}
-
 struct Notice: Equatable {
   enum Kind {
     case done, warning
@@ -52,6 +40,7 @@ struct Notice: Equatable {
   var path: [Route] = [] {
     didSet { didMove(from: oldValue) }
   }
+  var shown: (subject: Subject, detail: Detail)?
 
   private var progress: [Operation: Progress] = [:]
   private var questionDrafts: [RequestRef: QuestionDraft] = [:]
@@ -61,6 +50,7 @@ struct Notice: Equatable {
   private var selectedMacID: Mac.ID?
   private var noticeTimer: Task<Void, Never>?
   private var isActive = false
+  var opening: Task<Void, Never>?
 
   init(macs: any Macs) { self.macs = macs }
 
@@ -150,13 +140,17 @@ struct Notice: Equatable {
   }
 
   func show(_ root: RootTab) {
+    opening?.cancel()
     self.root = root
     query = ""
   }
 
   func select(_ mac: Mac.ID) { selectedMacID = mac }
 
-  func open(_ route: Route) { path.append(route) }
+  func open(_ route: Route) {
+    shown = nil
+    path.append(route)
+  }
 
   func openNewConversation(in workspace: WorkspaceRef) {
     select(workspace.mac)
@@ -184,12 +178,14 @@ struct Notice: Equatable {
   func suspend() async {
     guard isActive else { return }
     isActive = false
+    opening?.cancel()
     for case .detail(.tab(let tab)) in path { macs.markRead(tab) }
     await macs.suspend()
   }
 
   private func didMove(from old: [Route]) {
     guard path != old else { return }
+    opening?.cancel()
     query = ""
     notice = nil
     for case .detail(.tab(let tab)) in old.dropFirst(path.count) { macs.markRead(tab) }
@@ -384,11 +380,12 @@ extension AppState {
     return macs.all.tab(tab)?.acceptsInstruction == true
   }
 
-  private func warn(_ text: String, about name: String) {
-    flash(Notice(text: "「\(name)」: \(text)", kind: .warning))
+  func warn(_ text: String, about name: String?) {
+    let subject = name.map { "「\($0)」: " } ?? ""
+    flash(Notice(text: subject + text, kind: .warning))
   }
 
-  private func flash(_ notice: Notice) {
+  func flash(_ notice: Notice) {
     noticeTimer?.cancel()
     self.notice = notice
     guard notice.kind == .done else { return }

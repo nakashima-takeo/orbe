@@ -259,7 +259,8 @@ final class StateDatabaseTests: OrbeTestCase {
       folder: folder, version: 2, schema: Self.schemaV2, migrations: [migration]
     ) { _ in () }
 
-    XCTAssertNil(opening.opened)
+    guard case .refused(let reason) = opening else { return XCTFail("移行に失敗した DB の使用が拒否されませんでした") }
+    XCTAssertEqual(reason, "cannot be migrated from version 1: SQLite 1: no such table: missing")
     XCTAssertEqual(try quarantinedFolders(), [])
     XCTAssertEqual(try names(inVersion1At: folder), ["版 1 の中身"], "巻き戻って版 1 のまま")
   }
@@ -305,7 +306,7 @@ final class StateDatabaseTests: OrbeTestCase {
         migrations: [Self.rebuildParent(keeping: "id <> 1")], read: { _ in () })
     else { return XCTFail("外部キーの食い違う移行は使わない") }
 
-    XCTAssertTrue(reason.contains("foreign keys are broken"), reason)
+    XCTAssertEqual(reason, "cannot be migrated from version 1: foreign keys are broken in child")
     XCTAssertEqual(try quarantinedFolders(), [])
     let kept = try XCTUnwrap(
       StateDatabase.open(folder: folder, version: 1, schema: Self.parentAndChildV1) { db in

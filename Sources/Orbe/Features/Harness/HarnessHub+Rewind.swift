@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 enum HarnessRewindFailure: Error, Equatable {
   case cancelled
@@ -42,14 +43,24 @@ extension HarnessHub {
       case .conflicted, .notSelected:
         throw .notConnected
       case .launchFailed(let error):
-        NSLog(
-          "%@",
-          "[harness] failed to rewind conversation \(conversationId): "
-            + HarnessTextSanitizer.sanitizeErrorMessage(
-              HarnessSession.describeError(error), fallback: ""))
+        let detail = Self.rewindFailureDetail(error)
+        Log.harness.error(
+          """
+          failed to rewind conversation \(self.conversationId, privacy: .public): \
+          \(Log.errorSummary(error), privacy: .public) \
+          (\(detail, privacy: .private))
+          """)
         throw .notConnected
       }
     }
+  }
+
+  static func rewindFailureDetail(_ error: any Error) -> String {
+    if case HarnessACPError.unsupportedProtocolVersion = error {
+      return "未対応の ACP プロトコルバージョンです。"
+    }
+    return HarnessTextSanitizer.sanitizeErrorMessage(
+      HarnessSession.describeError(error), fallback: "会話の巻き戻しに失敗しました。")
   }
 
   private func truncateHistory(with plan: HarnessRewindPlan) {

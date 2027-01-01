@@ -1,10 +1,43 @@
 import Foundation
+import OrbePaths
 import OrbeTerminalCore
 import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
+@testable import OrbeTerminalHost
+
 extension HostSwapTests {
+  func testSwapRefusalSummariesSeparateTheCauseFromTheReply() {
+    typealias Failure = HostSwap.Failure
+    XCTAssertEqual(Failure.otherConnections.logPublicSummary, "otherConnections")
+    XCTAssertEqual(Failure.readingTimedOut.logPublicSummary, "readingTimedOut")
+    XCTAssertEqual(Failure.readingTimedOut.reason, "reading the handover took too long")
+    let directory = Failure.temporaryDirectoryCreationFailed(code: EACCES)
+    XCTAssertEqual(directory.logPublicSummary, "mkdtemp: \(OrbePaths.posixSummary(EACCES))")
+    XCTAssertEqual(directory.reason, "mkdtemp: \(String(cString: strerror(EACCES)))")
+    let error: any Error = CocoaError(
+      .fileWriteUnknown,
+      userInfo: [
+        NSFilePathErrorKey: scratch("handover").path, NSUnderlyingErrorKey: POSIXError(.ENOSPC),
+      ])
+    let handover = Failure.handoverFailed(error)
+    XCTAssertEqual(handover.logPublicSummary, "handoverFailed: \(OrbePaths.posixSummary(ENOSPC))")
+    XCTAssertEqual(handover.reason, "\(error)")
+  }
+
+  func testSwapSpawnFailureKeepsThePathOnlyInTheReply() {
+    let executable = HostExecutable(path: scratch("missing").path)
+    let paths = TerminalHostPaths(stateDirectory: TestScratch.caseDir)
+    do {
+      _ = try executable.start(TerminalHostLaunch(paths: paths, mode: .start))
+      XCTFail("存在しない実行ファイルの起動に成功")
+    } catch {
+      XCTAssertEqual(error.logPublicSummary, "spawn: \(OrbePaths.posixSummary(ENOENT))")
+      XCTAssertEqual(error.reason, "spawn \(executable.path): \(String(cString: strerror(ENOENT)))")
+    }
+  }
+
   func testReportsArrivingDuringTheSwapReachOnlyTheirShellAfterIt() throws {
     _ = try startHost()
     let requester = try requester()

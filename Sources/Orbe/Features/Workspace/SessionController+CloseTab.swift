@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 extension SessionController {
   func closeTab(_ tab: WorkspaceTab, origin: TabCloseOrigin) {
@@ -31,7 +32,11 @@ extension SessionController {
       do {
         _ = try harnessRuntime.configStore.deleteWorkspaceData(workspaceId: ws.id)
       } catch {
-        NSLog("%@", "[harness] failed to delete workspace config data: \(error)")
+        Log.harness.error(
+          """
+          failed to delete workspace config data: \(Log.errorSummary(error), privacy: .public) \
+          (\(String(describing: error), privacy: .private))
+          """)
       }
     }
     onWorkspaceRemoved?(ws.id)

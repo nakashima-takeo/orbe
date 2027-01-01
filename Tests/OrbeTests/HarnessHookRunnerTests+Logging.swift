@@ -6,12 +6,12 @@ import XCTest
 
 final class HookLogRecorder: @unchecked Sendable {
   private let lock = NSLock()
-  private var stored: [String] = []
+  private var stored: [HarnessHookRunner.LogEntry] = []
 
-  var lines: [String] { lock.withLock { stored } }
+  var entries: [HarnessHookRunner.LogEntry] { lock.withLock { stored } }
 
-  func append(_ line: String) {
-    lock.withLock { stored.append(line) }
+  func append(_ entry: HarnessHookRunner.LogEntry) {
+    lock.withLock { stored.append(entry) }
   }
 }
 
@@ -42,14 +42,14 @@ extension HarnessHookRunnerTests {
     pumpMain(until: { !runner.hasActiveRuns }, timeout: Support.timeout, "解決が終わる")
 
     XCTAssertEqual(
-      logs.lines,
+      logs.entries,
       [
-        #"[harness-hook] PermissionRequest: command "fail" exited with status 3"#,
-        #"[harness-hook] PermissionRequest: command "slow" timed out"#,
-        #"[harness-hook] PermissionRequest: command "long" exceeded the output limit"#,
-        "[harness-hook] PermissionRequest: ignored malformed output",
-        "[harness-hook] PermissionRequest: denied: rm -rf",
-        #"[harness-hook] Stop: command "orbe-missing-hook" not found in PATH"#,
+        .ended(event: .permissionRequest, command: "fail", ending: .exited(3)),
+        .ended(event: .permissionRequest, command: "slow", ending: .limited(.elapsed)),
+        .ended(event: .permissionRequest, command: "long", ending: .limited(.output)),
+        .malformedOutput(event: .permissionRequest),
+        .denied(event: .permissionRequest, reason: "rm -rf"),
+        .notFoundInPATH(event: .stop, command: "orbe-missing-hook"),
       ])
   }
 }

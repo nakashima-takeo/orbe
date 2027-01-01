@@ -1,25 +1,32 @@
 import Foundation
+import OSLog
 import Observation
 import OrbeRemoteClient
 import OrbeRemoteWire
 
 @MainActor @Observable final class RemoteMacs: Macs {
+  private static let log = Logger(subsystem: "dev.orbe.ios", category: "push")
+
   private(set) var links: [any RemoteLink] = []
   var readings = Readings()
   private var answered: Set<RequestRef> = []
   private var sending = 0
   private var isActive = false
   private let make: RemoteLinks
+  private let pushKeys: PushKeys
   private let retryInterval: Duration
   @ObservationIgnored private var store: RegistrationStore
   @ObservationIgnored private var deliveries: [UUID: () -> Void] = [:]
   @ObservationIgnored private var unanswered: Set<String> = []
+  @ObservationIgnored private var pushToken: String?
 
   init(
     folder: URL = .applicationSupportDirectory.appending(path: "Registrations"),
-    links make: RemoteLinks = .tailnet, retryInterval: Duration = .seconds(1)
+    links make: RemoteLinks = .tailnet, pushKeys: PushKeys = .keychain,
+    retryInterval: Duration = .seconds(1)
   ) {
     self.make = make
+    self.pushKeys = pushKeys
     self.retryInterval = retryInterval
     store = RegistrationStore(folder: folder)
     links = store.entries.compactMap { entry in
@@ -38,6 +45,8 @@ import OrbeRemoteWire
 
   var now: Date { Date() }
 
+  var isInUse: Bool { isActive && !links.isEmpty }
+
   func link(_ mac: Mac.ID) -> (any RemoteLink)? { links.first { $0.mac.id == mac } }
 
   func resume() {
@@ -52,6 +61,11 @@ import OrbeRemoteWire
     guard !isActive else { return }
     for cancel in deliveries.values { cancel() }
     for link in links { link.suspend() }
+  }
+
+  func receive(pushToken: String) {
+    self.pushToken = pushToken
+    for link in links { link.pushDestination = pushDestination(for: link.mac.id) }
   }
 
   func answer(_ request: RequestRef, with answer: Answer) async throws(Failure) -> Receipt {
@@ -135,6 +149,7 @@ import OrbeRemoteWire
       link.close()
       throw .notSavedOnPhone
     }
+    link.pushDestination = pushDestination(for: info.macId)
     if let index = links.firstIndex(where: { $0.mac.id == info.macId }) {
       links[index].close()
       links[index] = link
@@ -152,8 +167,22 @@ import OrbeRemoteWire
     let isConfirmed = await link.unregister()
     link.close()
     links.removeAll { $0 === link }
+    pushKeys.remove(mac)
     readings.remove(mac)
     return isConfirmed ? .confirmed : .unconfirmed
+  }
+
+  private func pushDestination(for mac: Mac.ID) -> PushDestination? {
+    guard let pushToken else { return nil }
+    do {
+      let key = try pushKeys.readOrMake(for: mac)
+      return PushDestination(
+        token: pushToken, environment: .development,
+        encryptionKey: key.publicKey.compressedRepresentation)
+    } catch {
+      Self.log.error("通知の復号の鍵を用意できない: \(error.localizedDescription, privacy: .public)")
+      return nil
+    }
   }
 
   private func savedKey(for mac: Mac.ID) throws -> DeviceKey {

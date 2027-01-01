@@ -1,12 +1,25 @@
 import Foundation
 import OrbePaths
 import OrbeTerminalWire
+import os
 
 public final class HostInstance: Sendable {
   public enum StartFailure: Error, Equatable {
     case held(by: pid_t?)
-    case unavailable(String)
+    case lock(reason: StateDirLock.Failure, path: String)
+    case listen(code: Int32, path: String)
+
+    package var logPublicSummary: String {
+      switch self {
+      case .held(let pid): "terminal host lock held by pid \(pid.map(String.init) ?? "unknown")"
+      case .lock(let reason, _): reason.summary
+      case .listen(let code, _): "listen: \(OrbePaths.posixSummary(code))"
+      }
+    }
   }
+
+  package static let log = Logger(
+    subsystem: Bundle.main.bundleIdentifier ?? "dev.orbe", category: "terminal-host")
 
   private static let lockLimit = Duration.seconds(10)
   private static let retryInterval: useconds_t = 10_000
@@ -70,7 +83,7 @@ public final class HostInstance: Sendable {
     do {
       return try UnixSocket.listen(at: path)
     } catch {
-      throw .unavailable("listen \(path): \(String(cString: strerror(error.code.rawValue)))")
+      throw .listen(code: error.code.rawValue, path: path)
     }
   }
 
@@ -79,7 +92,11 @@ public final class HostInstance: Sendable {
     do {
       return try listen(at: paths.reportSocket)
     } catch {
-      NSLog("%@", "[terminal-host] agent reports are unavailable: \(error)")
+      log.warning(
+        """
+        agent reports unavailable: \(error.logPublicSummary, privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
       return nil
     }
   }
@@ -92,7 +109,7 @@ public final class HostInstance: Sendable {
       case .held(let holder):
         guard SuspendingClock.now < deadline else { throw .held(by: holder) }
         usleep(retryInterval)
-      case .unavailable(let reason): throw .unavailable(reason)
+      case .unavailable(let reason, let path): throw .lock(reason: reason, path: path)
       }
     }
   }

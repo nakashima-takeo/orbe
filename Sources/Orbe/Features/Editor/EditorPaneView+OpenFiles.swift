@@ -1,5 +1,6 @@
 import AppKit
 import OrbeEditorCore
+import os
 
 extension EditorPaneView {
   func refreshCurrentItem() {
@@ -111,7 +112,11 @@ extension EditorPaneView {
   private static func openInBrowser(_ url: URL) {
     DefaultBrowser.open(url) { error in
       SystemBeep.ring()
-      NSLog("%@", "[editor] open in browser failed: \(error)")
+      Log.editor.error(
+        """
+        open in browser failed: \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
     }
   }
 

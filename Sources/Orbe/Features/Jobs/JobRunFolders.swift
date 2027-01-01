@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 struct JobRunFolders: Sendable {
   let base: URL
@@ -30,7 +31,12 @@ struct JobRunFolders: Sendable {
     DispatchQueue.global(qos: .utility).async {
       for folder in folders where FileManager.default.fileExists(atPath: folder.path) {
         do { try FileManager.default.removeItem(at: folder) } catch {
-          NSLog("%@", "[jobs] failed to delete \(folder.path): \(error)")
+          Log.jobs.warning(
+            """
+            failed to delete run \(folder.lastPathComponent, privacy: .public) \
+            (\(folder.path, privacy: .private)): \(Log.errorSummary(error), privacy: .public) \
+            (\(String(describing: error), privacy: .private))
+            """)
         }
       }
     }

@@ -66,6 +66,16 @@ extension Detail {
     sources = reader.sources
   }
 
+  var showsCompletion: Bool {
+    guard case .done = header.state, case .content(let content, _) = body else { return false }
+    return switch content {
+    case .conversation(let conversation, _, _):
+      conversation.response != nil || conversation.message != nil
+    case .screen: true
+    case .loading, .permission, .message: false
+    }
+  }
+
   @MainActor func followed(by current: Detail?, for subject: Subject, in state: AppState) -> Detail
   {
     switch body {
@@ -76,7 +86,7 @@ extension Detail {
       let text =
         switch subject {
         case .tab: "このタブは閉じられています"
-        case .request: "Mac で回答済みです"
+        case .request: Mac.Request.endedText
         }
       let ended: Body =
         switch content {
@@ -95,7 +105,8 @@ extension Detail {
     if state.hasEndedOnMac(request) {
       let failure = state.failure(of: .answer(request))?.textAfterEnding(on: mac?.name ?? "Mac")
       return ending(
-        with: .request(request, content, ending: failure ?? "Mac で回答済みです"), header: current?.header)
+        with: .request(request, content, ending: failure ?? Mac.Request.endedText),
+        header: current?.header)
     }
     guard let mac, let pending = mac.contents?.requests.first(where: { $0.id == request.id }) else {
       return current ?? self
@@ -117,6 +128,14 @@ extension Detail {
     if let header { detail.header = header } else { detail.header.state = nil }
     detail.sources = []
     return detail
+  }
+}
+
+extension AppState {
+  func shownDetail(of subject: Subject) -> Detail? {
+    let current = Detail(subject, in: self)
+    guard let shown, shown.subject == subject else { return current }
+    return shown.detail.followed(by: current, for: subject, in: self)
   }
 }
 
