@@ -102,8 +102,11 @@ final class HarnessAgyProbeTests: OrbeTestCase {
     ]
     let agy = ShellWord.quoted(bin.appendingPathComponent("agy").path)
     let wrapper = ShellWord.quoted(bin.appendingPathComponent("my-wrapper").path)
+    let empty = bin.appendingPathComponent("empty bin")
+    try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
     let searched = [
-      "", "'exec' ", #""command" "#, "PATH=/opt/bin:$PATH ", "exec /usr/bin/./env PROFILE=A ",
+      "", "'exec' ", #""command" "#, "PATH=\(ShellWord.quoted(empty.path)):$PATH ",
+      "exec /usr/bin/./env PROFILE=A ",
       "PROFILE='$ORBE_JOB_WORKSPACE' ", #"PROFILE="\$(setup)" "#, "PROFILE='$DIRSTACK' ",
       "PROFILE=$MY_PROFILE ", "PROFILE=$ORBE_JOB_OUTPUT_SUFFIX ", "PROFILE='{1..3}' ",
       "PATH=/bin:${PATH} ", "/USR/BIN/ENV PROFILE=A ", "PROFILE=~ ",
@@ -166,7 +169,7 @@ extension HarnessAgyProbeTests {
         let launched = try resolver.resolveCommand(for: .agy, customCommand: custom, path: path)
         XCTAssertEqual(HarnessAgyUsageCommand(adapterCommand: launched) != nil, accepted, custom)
         XCTAssertEqual(supportsProbe(custom, path: path), accepted, custom)
-        XCTAssertEqual(launched.agyModels != .unsupportedCustomCommand, accepted, custom)
+        XCTAssertEqual(launched.agySubcommand(["models"]) != nil, accepted, custom)
         if accepted {
           let usage = try XCTUnwrap(HarnessAgyUsageCommand(adapterCommand: launched))
           let result = try HarnessTestSupport.awaitResult {
@@ -190,7 +193,7 @@ extension HarnessAgyProbeTests {
     let path = "\(bin.path):/usr/bin"
     for custom in Self.unsupportedCommands {
       let resolution = resolver.resolveAgyModels(customCommand: custom, path: path)
-      XCTAssertEqual(resolution, .unsupportedCustomCommand, custom)
+      guard case .unsupportedCustomCommand = resolution else { return XCTFail(custom) }
       let launched = try resolver.resolveCommand(for: .agy, customCommand: custom, path: path)
       XCTAssertNil(HarnessAgyUsageCommand(adapterCommand: launched), custom)
       XCTAssertFalse(supportsProbe(custom, path: path), custom)

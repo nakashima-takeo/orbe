@@ -247,3 +247,40 @@ extension JobRunnerTests {
     }
   }
 }
+
+extension JobRunnerTests {
+  func testRelativeAgyJobUsesModelsFromItsOwnWorkingDirectory() throws {
+    try Support.stageBundledOrbeMcp()
+    let root = TestScratch.caseDir
+    let other = root.appendingPathComponent("other")
+    var layer = SettingsLayer()
+    layer[SettingKeys.harnessAdapterCommandAgy] = "./bin/agy acp"
+    let settings = EffectiveSettings(layer)
+    harness.effectiveSettingsForWorkspace = { _ in settings }
+    let runtime = harness
+    defer { Support.shutdownAll(runtime.hubRegistry) }
+    for (dir, workspace, model) in [
+      (root, Self.workspace, "gemini-y"), (other, UUID(), "gemini-x"),
+    ] {
+      try HarnessAdapterTestSupport.makeExecutable(
+        in: dir.appendingPathComponent("bin"), name: "agy",
+        body:
+          "#!/bin/sh\nexec '\(HarnessTestSupport.fakeACPPath)' --cli-style agy --add-model \(model)\n"
+      )
+      _ = try Support.awaitMain {
+        try await runtime.hubRegistry.openNew(
+          Support.makeOptions(
+            cwd: dir.path, workspaceId: workspace, kind: .agy, model: "fake-small",
+            launcher: runtime.makeAdapterLauncher { settings }))
+      }
+    }
+    openRunner()
+    try register("named", steps: [Self.agent("a", "!say y", ["cli": "agy", "model": "gemini-y"])])
+    for closed in [false, true] {
+      if closed { Support.shutdownAll(runtime.hubRegistry) }
+      let run = try ended(start("named"))
+      XCTAssertEqual(run.status, .succeeded, run.steps["a"]?.reason ?? "")
+      XCTAssertEqual(run.result("a")?.output, "y")
+    }
+  }
+}

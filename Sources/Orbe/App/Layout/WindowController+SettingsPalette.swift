@@ -154,7 +154,8 @@ extension WindowController {
           guard let self else { return .empty }
           return HarnessModelCatalog.resolveOptions(
             for: kind, hubRegistry: self.harnessRuntime.hubRegistry,
-            source: self.harnessRuntime.probeSource(for: kind, workspaceId: workspaceId))
+            source: self.harnessRuntime.probeSource(for: kind, workspaceId: workspaceId)
+              .inDirectory(folder))
         },
         resolveQuotaModelHints: { [weak self] in
           self?.harnessRuntime.hubRegistry.quotaModelHints(preferredHub: nil) ?? .empty

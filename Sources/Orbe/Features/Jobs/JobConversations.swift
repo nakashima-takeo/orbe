@@ -49,7 +49,8 @@ final class JobConversations {
     guard request.step.continueFrom == nil else {
       return Opening(message: message, request: request, start: nil, context: context)
     }
-    let target = try await launchTarget(of: request.step, in: request.workspace)
+    let target = try await launchTarget(
+      of: request.step, in: request.workspace, cwd: request.folder)
     return Opening(message: message, request: request, start: (target, agent), context: context)
   }
 
@@ -188,7 +189,7 @@ final class JobConversations {
 
 extension JobConversations {
   private func launchTarget(
-    of step: HarnessStep, in workspace: UUID
+    of step: HarnessStep, in workspace: UUID, cwd: String
   ) async throws -> HarnessJobLaunchTarget {
     var response: HarnessModelProbeResponse?
     while true {
@@ -205,7 +206,8 @@ extension JobConversations {
         modelOptions: { kind in
           HarnessModelCatalog.resolveOptions(
             for: kind, hubRegistry: runtime.hubRegistry,
-            source: runtime.probeSource(for: kind, workspaceId: workspace, settings: settings))
+            source: runtime.probeSource(for: kind, workspaceId: workspace, settings: settings)
+              .inDirectory(cwd))
         },
         effortCandidates: { runtime.effortCatalog.candidates(for: $0, model: $1) },
         probe: probe)

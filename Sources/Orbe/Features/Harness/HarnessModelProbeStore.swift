@@ -276,7 +276,7 @@ final class HarnessModelProbeStore {
       let sanitized = HarnessTextSanitizer.sanitizeErrorMessage(
         message, fallback: HarnessMessages.modelProbeInvalidResponse)
       let key: L10nKey?
-      if case .unavailable = outcome, source.agyModels == .unsupportedCustomCommand {
+      if case .unavailable = outcome, case .unsupportedCustomCommand = source.agyModels {
         key = .harnessModelProbeUnknownTarget
       } else {
         key = nil

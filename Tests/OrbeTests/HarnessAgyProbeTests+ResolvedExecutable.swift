@@ -122,8 +122,11 @@ extension HarnessAgyProbeTests {
       try String(contentsOf: log, encoding: .utf8),
       "second acp\nsecond models\nfirst models\nfirst usage --json\nsecond usage --json\n")
     try FileManager.default.removeItem(at: preferred)
-    XCTAssertEqual(
-      resolver.resolveAgyModels(customCommand: custom, path: path), .unsupportedCustomCommand)
+    guard
+      case .unsupportedCustomCommand = resolver.resolveAgyModels(customCommand: custom, path: path)
+    else {
+      return XCTFail(custom)
+    }
     XCTAssertNil(store.launchQuotas(agyCommand: custom)[.agy])
   }
 
@@ -242,5 +245,49 @@ extension HarnessAgyProbeTests {
         try String(contentsOf: log, encoding: .utf8),
         "second acp\nsecond usage --json\nsecond models\n")
     }
+  }
+}
+
+extension HarnessAgyProbeTests {
+  func testSystemExecutableBehindSymlinkIsExcludedForEverySpelling() throws {
+    let home = TestScratch.caseDir
+    let link = home.appendingPathComponent("agy")
+    try FileManager.default.createSymbolicLink(
+      atPath: link.path, withDestinationPath: "/usr/bin/open")
+    let resolver = HarnessAdapterResolver(
+      adaptersFolder: { nil }, baseEnvironment: ["HOME": home.path])
+    for word in ["agy", ShellWord.quoted(link.path), "~/agy", #""$HOME/agy""#] {
+      let custom = word + " acp"
+      let launch = try resolver.resolveCommand(for: .agy, customCommand: custom, path: home.path)
+      XCTAssertNil(HarnessAgyUsageCommand(adapterCommand: launch), custom)
+      guard case .unsupportedCustomCommand = launch.agyModels else { return XCTFail(custom) }
+      var layer = SettingsLayer()
+      layer[SettingKeys.harnessAdapterCommandAgy] = custom
+      XCTAssertFalse(
+        resolver.inspect(
+          for: .agy, settings: EffectiveSettings(layer),
+          installingKinds: [], path: home.path
+        ).answersModelProbe, custom)
+    }
+  }
+
+  func testEnvKeepsCommandNameWhenSearchPathContainsEquals() throws {
+    let bin = TestScratch.caseDir.appendingPathComponent("profile=A")
+    let log = TestScratch.caseDir.appendingPathComponent("calls")
+    try HarnessAdapterTestSupport.makeExecutable(in: bin, name: "agy", body: Self.script)
+    let path = "\(bin.path):/usr/bin"
+    let resolver = HarnessAdapterResolver(
+      adaptersFolder: { nil }, baseEnvironment: ["PROBE_LOG": log.path])
+    let custom = "env PROFILE=A agy acp"
+    let launch = try resolver.resolveCommand(for: .agy, customCommand: custom, path: path)
+    XCTAssertNil(HarnessAgyUsageCommand(adapterCommand: launch))
+    guard case .unsupportedCustomCommand = launch.agyModels else { return XCTFail(custom) }
+    try run(launch)
+    for command in try resolveConversationAndProbes(resolver, custom: "agy acp", path: path) {
+      try run(command)
+    }
+    XCTAssertEqual(
+      try String(contentsOf: log, encoding: .utf8),
+      "A acp\nprofile=A acp\nprofile=A usage --json\nprofile=A models\n")
   }
 }

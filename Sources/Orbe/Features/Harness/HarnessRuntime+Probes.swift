@@ -8,6 +8,13 @@ struct HarnessProbeSource: Equatable, Sendable {
   var globalGeneration: UInt64 = 0
   var workspaceGeneration: UInt64 = 0
 
+  func inDirectory(_ cwd: String?) -> Self {
+    guard let cwd, case .unsupportedCustomCommand(let command) = agyModels else { return self }
+    var scoped = self
+    scoped.agyModels = .unsupportedCustomCommand(command.inDirectory(cwd))
+    return scoped
+  }
+
   func hasSameTarget(as other: HarnessProbeSource) -> Bool {
     guard kind == other.kind, customAdapterCommand == other.customAdapterCommand else {
       return false
@@ -114,7 +121,7 @@ extension HarnessRuntime {
       resolveOptions: { kind in
         HarnessModelCatalog.resolveOptions(
           for: kind, hubRegistry: hubRegistry, currentHub: currentHub,
-          source: currentSources[kind], probe: results[kind])
+          source: currentSources[kind]?.inDirectory(currentHub?.cwd), probe: results[kind])
       }, currentRootKind: currentHub?.rootSession.kind)
     var policy = fallbackPolicyContext(
       settings: current, adapterStatuses: catalog.adapterStatuses, preferredHub: currentHub)

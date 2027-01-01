@@ -12,6 +12,14 @@ enum HarnessModelCacheSource: Equatable, Sendable {
     case (.conversation(let session), .probe(let probe, _)),
       (.probe(let probe, _), .conversation(let session)):
       !session.hasSameTarget(as: probe)
+    case (.conversation(let session), .conversation(let other)):
+      if case .unsupportedCustomCommand = session.agyModels,
+        case .unsupportedCustomCommand = other.agyModels
+      {
+        !session.hasSameTarget(as: other)
+      } else {
+        false
+      }
     default: false
     }
   }

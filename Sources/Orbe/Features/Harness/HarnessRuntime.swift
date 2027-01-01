@@ -306,11 +306,15 @@ extension HarnessRuntime {
 
   func modelCatalog(
     settings: EffectiveSettings, workspaceId: UUID, currentHub: HarnessHub? = nil,
+    cwd: String? = nil,
     adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus]? = nil
   ) -> HarnessModelCatalogSnapshot {
     HarnessModelCatalog.snapshot(
       adapterStatuses: adapterStatuses ?? inspectAdapters(settings: settings),
       hubRegistry: hubRegistry, currentHub: currentHub,
-      source: { probeSource(for: $0, workspaceId: workspaceId, settings: settings) })
+      source: {
+        probeSource(for: $0, workspaceId: workspaceId, settings: settings).inDirectory(
+          currentHub?.cwd ?? cwd)
+      })
   }
 }

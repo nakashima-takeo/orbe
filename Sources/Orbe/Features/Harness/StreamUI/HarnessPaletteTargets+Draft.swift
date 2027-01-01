@@ -17,7 +17,7 @@ extension HarnessModelPaletteTarget {
     guard let body = stream.boundBody else { return nil }
     let latestSettings = settings()
     let initialCatalog = runtime.modelCatalog(
-      settings: latestSettings, workspaceId: workspaceId)
+      settings: latestSettings, workspaceId: workspaceId, cwd: stream.resolvedCwdPath())
     let inspection = HarnessWorkspaceInspection.make(
       settings: latestSettings, runtime: runtime,
       adapterStatuses: initialCatalog.adapterStatuses)
@@ -40,7 +40,7 @@ extension HarnessModelPaletteTarget {
       refreshCatalog: { [weak stream, weak runtime] in
         guard let runtime else { return initialCatalog }
         return runtime.modelCatalog(
-          settings: settings(), workspaceId: workspaceId,
+          settings: settings(), workspaceId: workspaceId, cwd: stream?.resolvedCwdPath(),
           adapterStatuses: stream?.draftPresentation?.adapterStatuses ?? initialStatuses)
       },
       applySelection: .sync { [weak stream] selection in

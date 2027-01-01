@@ -122,13 +122,12 @@ struct HarnessAdapterResolver: Sendable {
           kind == .agy ? Self.agyInvocation(normalized, environment: environment) : nil
         return HarnessAdapterCommand(
           executable: "/bin/sh", arguments: shellArguments(invocation?.launch ?? normalized),
-          environment: environment, resolvesExecutableByPATH: invocation == nil,
+          environment: environment, resolvesExecutableByPATH: invocation?.prefix == nil,
           customAdapterCommand: customCommand,
-          agyProbe: invocation.map {
-            .init(
-              executable: $0.executable,
-              prefix: shellArguments($0.prefix))
-          })
+          agyLaunch: kind == .agy
+            ? .init(
+              executable: invocation?.executable,
+              probePrefix: invocation?.prefix.map(shellArguments)) : nil)
       }
     }
     switch lookupManaged(for: kind) {
@@ -154,8 +153,8 @@ struct HarnessAdapterResolver: Sendable {
     return HarnessAdapterCommand(
       executable: executable, arguments: prefix + arguments, environment: environment,
       resolvesExecutableByPATH: false,
-      agyProbe: kind == .agy
-        ? .init(executable: .init(executable), prefix: prefix) : nil)
+      agyLaunch: kind == .agy
+        ? .init(executable: .init(executable), probePrefix: prefix) : nil)
   }
 
   private func resolveManaged(
@@ -224,7 +223,7 @@ struct HarnessAdapterResolver: Sendable {
         kind != .agy
         || Self.agyInvocation(
           normalized,
-          environment: composeEnvironment(for: kind, manifestEnv: [:], shellPATH: path))
+          environment: composeEnvironment(for: kind, manifestEnv: [:], shellPATH: path))?.prefix
           != nil
       return .launchable(.custom(command: normalized, answersModelProbe: answers))
     case .failure(let error):
@@ -257,7 +256,7 @@ struct HarnessAdapterResolver: Sendable {
 
 enum AgySubcommandResolution: Equatable, Sendable {
   case command(HarnessAdapterCommand)
-  case unsupportedCustomCommand
+  case unsupportedCustomCommand(HarnessAdapterCommand)
   case failed(HarnessAdapterError)
 }
 

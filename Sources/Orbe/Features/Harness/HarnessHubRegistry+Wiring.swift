@@ -31,7 +31,7 @@ extension HarnessHubRegistry {
       guard let hub else { return .empty }
       return HarnessModelCatalog.resolveAgentOptions(
         for: kind, caller: caller, hub: hub, hubRegistry: self,
-        source: hub.probeSourceProvider?(kind))
+        source: hub.probeSourceProvider?(kind)?.inDirectory(hub.cwd))
     }
     hub.effortCandidatesProvider = { [weak self] kind, model in
       self?.effortCandidatesProvider?(kind, model)

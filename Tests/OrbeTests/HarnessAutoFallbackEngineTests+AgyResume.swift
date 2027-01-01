@@ -187,3 +187,53 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertTrue(hub.queuedHumanInputs.isEmpty)
   }
 }
+
+extension HarnessAutoFallbackEngineTests {
+  func testUnprobeableAgyChildOnlyResumesAtTheOriginalSymlinkDestination() throws {
+    let root = TestScratch.caseDir
+    let link = root.appendingPathComponent("agy")
+    let log = HarnessRequestLog()
+    let script =
+      "#!/bin/sh\nexec '\(HarnessTestSupport.fakeACPPath)' --cli-style agy "
+      + log.launchArguments.map(ShellWord.quoted).joined(separator: " ") + "\n"
+    let original = try HarnessAdapterTestSupport.makeExecutable(
+      in: root, name: "original", body: script)
+    let replacement = try HarnessAdapterTestSupport.makeExecutable(
+      in: root, name: "replacement", body: script)
+    let resolver = HarnessAdapterResolver(adaptersFolder: { nil })
+    let custom = #"\#(ShellWord.quoted(link.path)) acp --log-file "$PWD/agy.log""#
+    for changed in [false, true] {
+      log.clear()
+      try FileManager.default.createSymbolicLink(at: link, withDestinationURL: original)
+      defer { try? FileManager.default.removeItem(at: link) }
+      let (hub, world) = try startHub(
+        kind: .codex, chain: [Support.fake(.agy)],
+        launcher: { kind in
+          guard kind == .agy else { return try await Support.fakeLauncher()(kind) }
+          return try resolver.resolveCommand(for: kind, customCommand: custom, path: "/usr/bin")
+        })
+      defer { Support.shutdown(hub) }
+      hub.recoveryServices.agyAdapterCommand = {
+        try? resolver.resolveCommand(for: .agy, customCommand: custom, path: "/usr/bin")
+      }
+      hub.submitHuman(try Support.toolLine("Agent", ["cli": "agy", "prompt": "!say 初回"]))
+      Support.waitForOutcomes(in: hub, atLeast: 2)
+      pumpMain(until: { Probe.entries(hub, "s2").contains(.released(exited: false)) }, "子の休止")
+      let saved = try XCTUnwrap(hub.sessionSnapshot(id: "s2")?.agentSessionId)
+      world.exhaust(.agy)
+      hub.submitHuman(try Support.toolLine("Agent", ["resume": "s2", "prompt": "!say 再開"]))
+      pumpMain(until: { Probe.isWaitingRecovery(hub, "s2") }, "子の回復待ち")
+      if changed {
+        try FileManager.default.removeItem(at: link)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: replacement)
+      }
+      world.recover(.agy)
+      world.fireLatestTimer()
+      Support.waitForOutcomes(in: hub, atLeast: 4)
+      let resumes = log.all.filter { $0["method"] == .string("session/resume") }
+      XCTAssertEqual(
+        resumes.compactMap { $0["params"]?["sessionId"]?.stringValue }, changed ? [] : [saved])
+      XCTAssertEqual(log.sent.filter { $0 == "session/prompt" }.count, changed ? 1 : 2)
+    }
+  }
+}

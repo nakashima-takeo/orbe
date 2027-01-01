@@ -4,7 +4,7 @@ import OrbeJobCore
 extension HarnessAdapterResolver {
   struct AgyInvocation {
     let executable: HarnessAdapterCommand.AgyExecutable
-    let prefix: String
+    let prefix: String?
     let launch: String
   }
 
@@ -24,7 +24,8 @@ extension HarnessAdapterResolver {
     if words.first?.probeRole == .launcher {
       prefix.append(words.removeFirst().raw)
     }
-    if words.first?.probeRole == .environment {
+    let usesEnv = words.first?.probeRole == .environment
+    if usesEnv {
       guard let env = words.removeFirst().environmentLauncher(in: searchPath) else { return nil }
       prefix.append(env)
       while let word = words.first, word.parts.contains(.literal("=")) {
@@ -34,12 +35,15 @@ extension HarnessAdapterResolver {
         prefix.append(words.removeFirst().raw)
       }
     }
-    guard let command = words.first, words.dropFirst().first?.staticValue == "acp",
-      command.probeRole == .executable,
+    guard let command = words.first,
+      command.probeRole == .executable || command.isRelativePath,
       words.startIndex == 0 || command.parts.first != .literal("-"),
-      let executable = command.resolvedExecutable(in: searchPath, home: environment["HOME"]),
-      acceptsACPArguments(words.dropFirst(2))
+      let executable = command.resolvedExecutable(in: searchPath, home: environment["HOME"])
     else { return nil }
+    guard command.probeRole == .executable, !executable.isSystemCommand,
+      !usesEnv || !executable.launchPath.contains("="),
+      words.dropFirst().first?.staticValue == "acp", acceptsACPArguments(words.dropFirst(2))
+    else { return AgyInvocation(executable: executable, prefix: nil, launch: raw) }
     let word =
       command.staticValue?.contains("/") == false
       ? ShellWord.quoted(executable.launchPath) : command.raw
@@ -90,7 +94,9 @@ private extension AgentLaunchCommand.WordToken {
       "node", "npx", "uvx", "bunx", "pnx", "pnpx", "python", "python3", "ruby", "perl":
       return nil
     default:
-      let isSystemCommand = Self.systemFolders.contains { path?.starts(with: $0) == true }
+      let isSystemCommand = HarnessAdapterCommand.AgyExecutable.systemFolders.contains {
+        path?.starts(with: $0) == true
+      }
       return isSystemCommand ? nil : .executable
     }
   }
@@ -120,17 +126,18 @@ private extension AgentLaunchCommand.WordToken {
     }
     guard let found = searchedPath(in: path) else { return nil }
     let executable = HarnessAdapterCommand.AgyExecutable(found)
-    guard let real = executable.realPath else { return nil }
-    let components = real.lowercased().split(separator: "/").map(String.init)
-    return Self.systemFolders.contains(where: { components.starts(with: $0) }) ? nil : executable
+    return executable.realPath == nil ? nil : executable
+  }
+
+  var isRelativePath: Bool {
+    guard let path = staticValue else { return false }
+    return path.contains("/") && !path.hasPrefix("/")
   }
 
   var isFixedHomePath: Bool {
     (parts.first == .home || parts.first == .variable("HOME", quoted: true))
       && parts.dropFirst().first == .literal("/") && Self.literalValue(parts.dropFirst()) != nil
   }
-
-  private static let systemFolders = [["bin"], ["sbin"], ["usr", "bin"], ["usr", "sbin"]]
 
   private var absolutePath: [String]? {
     var components: [String]
@@ -209,5 +216,15 @@ private extension AgentLaunchCommand.WordToken {
       case .dynamic: false
       }
     }
+  }
+}
+
+private extension HarnessAdapterCommand.AgyExecutable {
+  static let systemFolders = [["bin"], ["sbin"], ["usr", "bin"], ["usr", "sbin"]]
+
+  var isSystemCommand: Bool {
+    guard let realPath else { return false }
+    let components = realPath.lowercased().split(separator: "/").map(String.init)
+    return Self.systemFolders.contains { components.starts(with: $0) }
   }
 }

@@ -83,7 +83,7 @@ extension HarnessHub {
       let launched = session.connection?.adapterCommand ?? session.agyResumeTarget?.command,
       let resolveCurrent = recoveryServices.agyAdapterCommand
     else { return false }
-    return !resolveCurrent().hasSameTarget(as: launched)
+    return resolveCurrent()?.inDirectory(cwd).hasSameTarget(as: launched) != true
   }
 
   func fallbackPlan(
