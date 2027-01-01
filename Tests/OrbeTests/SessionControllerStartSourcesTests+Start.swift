@@ -147,6 +147,32 @@ extension SessionControllerStartSourcesTests {
     XCTAssertEqual(revision("HEAD", in: kept), old)
   }
 
+  func testACancelledStartDoesNotUpdateItsBranchLater() throws {
+    repo.git(["fetch", "-q", "origin"])
+    repo.git(["branch", "-q", "--track", "feat", "origin/feat"])
+    try advanceOrigin("feat")
+    let old = revision("refs/heads/feat")
+    try runBeforeSsh(waitingAtGate)
+    let request = StartConversationRequest(
+      workspaceId: ids.main, agent: "claude", prompt: "直して", requestId: UUID(),
+      source: "branch:feat")
+    let started = try session.controlStartConversation(request)
+    var isChosen = false
+    Task { _ = await started.finish(.observing(setTitle: { _ in isChosen = true })) }
+    pumpMain(until: { isChosen && hasReachedGate }, timeout: 20, "fetch が始まらない")
+    weak var facts = session.worktreeStarts[request.requestId]?.sources.facts
+    XCTAssertNotNil(facts)
+    XCTAssertEqual(
+      try Support.awaitMain {
+        await self.session.controlCancelStart(request.requestId).finish(.observing())
+      }, CancelStartReply(outcome: .cancelled))
+
+    FileManager.default.createFile(atPath: gate, contents: nil)
+    pumpMain(until: { facts == nil }, timeout: 20, "fetch の後の処理が終わらない")
+    XCTAssertNotEqual(revision("refs/remotes/origin/feat"), old, "前提: origin より遅れている")
+    XCTAssertEqual(revision("refs/heads/feat"), old)
+  }
+
   func testNothingAsksForCredentialsOnTheMac() throws {
     TestEnvironment.set(["SSH_ASKPASS": "/opt/gui-askpass", "GIT_ASKPASS": "/opt/gui-askpass"])
     repo.git(["remote", "add", "fork", "ssh://git@github.com/acme/app.git"])
