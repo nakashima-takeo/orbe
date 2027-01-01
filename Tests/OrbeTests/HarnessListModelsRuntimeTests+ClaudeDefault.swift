@@ -4,8 +4,8 @@ import XCTest
 
 @testable import Orbe
 
-extension HarnessListModelsRuntimeTests {
-  private func makeClaudeDescScript() throws -> String {
+extension HarnessTestSupport {
+  static func makeClaudeDescScript() throws -> String {
     try HarnessTestSupport.makePythonScript(
       named: "list_models_claude_desc_acp.py",
       body: """
@@ -39,12 +39,17 @@ extension HarnessListModelsRuntimeTests {
         """)
   }
 
-  private func installClaudeWeeklyQuota(on runtime: HarnessRuntime) throws {
+}
+
+extension HarnessListModelsRuntimeTests {
+  private func installClaudeWeeklyQuota(on runtime: HarnessRuntime, opusExhausted: Bool = true)
+    throws
+  {
     let raw =
       #"{"pools":[{"poolId":"plan","state":"available","meters":["#
       + #"{"meterId":"five_hour","usedPercent":20,"window":"PT5H"}]},"#
-      + #"{"poolId":"seven_day_opus","state":"exhausted","meters":["#
-      + #"{"meterId":"seven_day_opus","usedPercent":100,"window":"P7D","status":"exceeded"}]},"#
+      + #"{"poolId":"seven_day_opus","state":"\#(opusExhausted ? "exhausted" : "available")","meters":["#
+      + #"{"meterId":"seven_day_opus","usedPercent":\#(opusExhausted ? 100 : 10),"window":"P7D"}]},"#
       + #"{"poolId":"seven_day_sonnet","state":"available","meters":["#
       + #"{"meterId":"seven_day_sonnet","usedPercent":10,"window":"P7D"}]}]}"#
     let parsed = try XCTUnwrap(HarnessJSONValue.parse(line: Data(raw.utf8)))
@@ -108,7 +113,7 @@ extension HarnessListModelsRuntimeTests {
       HarnessEngineTestSupport.shutdownAll(registry)
       runtime.finalizeForTermination()
     }
-    let script = try makeClaudeDescScript()
+    let script = try HarnessTestSupport.makeClaudeDescScript()
     runtime.effectiveSettingsForWorkspace = { _ in
       var layer = SettingsLayer()
       layer[SettingKeys.harnessAdapterCommandClaude] = "'\(script)' 'Sonnet 4.6'"
@@ -157,6 +162,47 @@ extension HarnessListModelsRuntimeTests {
     }
   }
 
+  func testClaudeDefaultLaunchUsesTheListedWeeklyPoolWithAnotherCommandLive() throws {
+    typealias Support = HarnessEngineTestSupport
+    let provider = StubHarnessModelProbeProvider()
+    HarnessModelProbeProviderFactory.makeOverride = { provider }
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    defer {
+      Support.shutdownAll(runtime.hubRegistry)
+      runtime.finalizeForTermination()
+    }
+    let workspace = UUID()
+    let script = try HarnessTestSupport.makeClaudeDescScript()
+    var layer = SettingsLayer()
+    layer[SettingKeys.harnessAdapterCommandClaude] = "'\(script)' 'Opus 4.6'"
+    layer[SettingKeys.harnessAdapterCommandCodex] =
+      "'\(HarnessTestSupport.fakeACPPath)' --cli-style codex"
+    let settings = EffectiveSettings(layer)
+    runtime.effectiveSettingsForWorkspace = { _ in settings }
+    try installClaudeWeeklyQuota(on: runtime, opusExhausted: false)
+    _ = try openClaudeHub(in: runtime, script: script, desc: "Sonnet 4.6")
+    let caller = try HarnessAgyConversationCommands().open(
+      in: runtime, workspace: workspace, kind: .codex)
+    provider.outcomes.set([
+      .claude: .fetched(
+        choice: .init(
+          configId: "model", currentValue: "default",
+          options: [.init(value: "default", name: "Opus 4.6", description: "Opus 4.6")]),
+        origin: .acp)
+    ])
+    let listed = try XCTUnwrap(
+      listClaudeModels(in: runtime, workspaceId: workspace, currentHub: caller).first)
+    XCTAssertEqual(listed["available"], .bool(true))
+    XCTAssertEqual(listed["poolIds"], .array([.string("plan"), .string("seven_day_opus")]))
+    caller.submitHuman(
+      try Support.toolLine("Agent", ["cli": "claude", "model": "default", "prompt": "依頼"]))
+    Support.waitForOutcomes(in: caller, atLeast: 1)
+    XCTAssertEqual(caller.sessionSnapshot(id: "s2")?.kind, .claude)
+    guard caller.sessionSnapshot(id: "s2") != nil else { return }
+    Support.waitForOutcomes(in: caller, sessionId: "s2", atLeast: 1)
+    XCTAssertEqual(caller.sessionSnapshot(id: "s2")?.model, "default")
+  }
+
   func testListModelsResolvesClaudeDefaultNameAndWeeklyPoolFromTheSameCommand() throws {
     let provider = StubHarnessModelProbeProvider()
     HarnessModelProbeProviderFactory.makeOverride = { provider }
@@ -166,7 +212,7 @@ extension HarnessListModelsRuntimeTests {
       runtime.finalizeForTermination()
     }
     let ws = UUID()
-    let script = try makeClaudeDescScript()
+    let script = try HarnessTestSupport.makeClaudeDescScript()
     runtime.effectiveSettingsForWorkspace = { _ in
       var layer = SettingsLayer()
       layer[SettingKeys.harnessAdapterCommandClaude] = "'\(script)' 'Opus 4.6'"

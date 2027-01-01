@@ -14,7 +14,7 @@ extension SessionController {
     else { return nil }
     let ws = workspaces[workspaceIndex]
     let initialCwd = cwd ?? store.baseDirectory(inWorkspaceAt: workspaceIndex)
-    let (draft, inspection) = makeInitialDraft(for: ws)
+    let (draft, inspection) = makeInitialDraft(for: ws, cwd: initialCwd)
     let tab = WorkspaceTab(
       id: tabIds.next(),
       harnessConversationId: conversationId,
@@ -51,21 +51,22 @@ extension SessionController {
   }
 
   func makeInitialDraft(
-    for workspace: Workspace?
+    for workspace: Workspace?, cwd: String? = nil
   ) -> (HarnessDraftConfig, HarnessWorkspaceInspection) {
-    let inspection = inspectHarnessWorkspace(workspace)
+    let inspection = inspectHarnessWorkspace(workspace, cwd: cwd)
     return (inspection.makeInitialDraft(), inspection)
   }
 
   func inspectHarnessWorkspace(
     _ workspace: Workspace?,
-    path: String? = nil
+    path: String? = nil, cwd: String? = nil
   ) -> HarnessWorkspaceInspection {
     let settings = settingsStore.effective(override: workspace?.settingsOverride)
     return MainActor.assumeIsolated {
       .make(
         settings: settings, runtime: harnessRuntime,
-        adapterStatuses: harnessRuntime.inspectAdapters(settings: settings, path: path))
+        adapterStatuses: harnessRuntime.inspectAdapters(settings: settings, path: path),
+        workspaceId: workspace?.id, cwd: cwd ?? workspace?.rootPath)
     }
   }
 
@@ -92,7 +93,7 @@ extension SessionController {
     guard !body.isClosed, !harnessHubRegistry.isTerminating,
       var draft = overrideDraft ?? body.draftConfig
     else { return }
-    let inspection = preinspected ?? inspectHarnessWorkspace(workspace)
+    let inspection = preinspected ?? inspectHarnessWorkspace(workspace, cwd: tab?.cwd)
     let environment = inspection.environment
     draft.fillUnresolvedKind(from: inspection.makeInitialDraft())
     draft.fixSelection()

@@ -7,7 +7,7 @@ extension HarnessHub {
     reason: HarnessAutoFallbackReason,
     budget: ActiveTurnBudget?
   ) -> HarnessFallbackExhaustedDetail? {
-    let plan = fallbackPlan(for: session, entersRecovery: true)
+    let plan = fallbackPlan(for: session, phase: .enteringRecovery)
     let settled =
       plan.map {
         exhaustedDetail(

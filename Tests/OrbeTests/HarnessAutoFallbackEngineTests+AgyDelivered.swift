@@ -125,3 +125,84 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertEqual(log.texts.count - sent, 2)
   }
 }
+
+extension HarnessAutoFallbackEngineTests {
+  func testVerifiedAgyQuotaIncludesTheNextACPErrorBeforeSwitchingModels() throws {
+    let agy = HarnessRequestLog()
+    let codex = HarnessPromptLog()
+    let first = "claude-sonnet-4"
+    let second = "gpt-5"
+    let (hub, _) = try startHub(
+      kind: .agy,
+      chain: [Support.fake(.agy, first), Support.fake(.agy, second), Support.fake(.codex)],
+      launcher: Support.fakeLauncher(argsByKind: [
+        .agy: agy.launchArguments + ["--add-model", first, "--add-model", second],
+        .codex: codex.launchArguments,
+      ]))
+    defer { Support.shutdown(hub) }
+    hub.agyQuotaVerifier = { model, _ in
+      guard model == "fake-small" else { return .notExhausted }
+      return HarnessFallbackFixtures.verifiedAgyExhaustion(
+        HarnessFallbackFixtures.pool("gemini", fiveHour: 100),
+        other: [HarnessFallbackFixtures.pool("3p", fiveHour: 10)])
+    }
+    hub.submitHuman(
+      #"!prompt-error-on agy/\#(first) -32003 {"poolId":"3p"}"# + "\n!say ⚠ Quota exceeded.")
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+    XCTAssertEqual(Probe.modelSwitches(hub).map(\.current), [first])
+    XCTAssertEqual(agy.sent.filter { $0 == "session/prompt" }.count, 2)
+    XCTAssertEqual(Probe.handoffs(hub).map(\.toKind), [.codex])
+    XCTAssertEqual(codex.texts.count, 1)
+  }
+
+  func testDeliveredModelSwitchUsesTheConnectedAgyQuotaAfterConfigurationChanges() throws {
+    for exhausted in [true, false] {
+      let provider = StubHarnessUsageProvider()
+      HarnessUsageProviderFactory.makeOverride = { provider }
+      let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+      let workspace = UUID()
+      let gate = TestScratch.caseDir.appendingPathComponent("release-\(exhausted)")
+      defer {
+        try? Data().write(to: gate)
+        Support.shutdownAll(runtime.hubRegistry)
+        runtime.finalizeForTermination()
+      }
+      let log = HarnessPromptLog(name: "original-\(exhausted)")
+      let other = HarnessPromptLog(name: "replacement-\(exhausted)")
+      let fallback = HarnessPromptLog(name: "fallback-\(exhausted)")
+      let command = "'\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy "
+      let first = command + log.launchArguments.map(ShellWord.quoted).joined(separator: " ")
+      let second = command + other.launchArguments.map(ShellWord.quoted).joined(separator: " ")
+      var current = first
+      runtime.effectiveSettingsForWorkspace = { _ in
+        var layer = SettingsLayer()
+        layer[SettingKeys.harnessAdapterCommandAgy] = current
+        layer[SettingKeys.harnessAdapterCommandCodex] =
+          "'\(HarnessTestSupport.fakeACPPath)' --cli-style codex "
+          + fallback.launchArguments.map(ShellWord.quoted).joined(separator: " ")
+        return EffectiveSettings(layer)
+      }
+      try runtime.configStore.setGlobalFallbackPriority([
+        Support.fake(.agy, "fake-large"), Support.fake(.codex),
+      ])
+      let hub = try HarnessAgyConversationCommands().open(in: runtime, workspace: workspace)
+      let pool = exhausted ? "gemini" : "3p"
+      hub.submitHuman(
+        "!await-file \(gate.path)\n"
+          + #"!prompt-error-on agy/fake-small -32003 {"poolId":"\#(pool)"}"#)
+      pumpMain(until: { log.texts.count == 1 }, "設定変更前の配信")
+      current = second
+      for (target, used) in [(first, 10), (second, exhausted ? 10 : 100)] {
+        HarnessFallbackFixtures.load(
+          agyUsage: used, of: target, from: provider, into: runtime.usageStore)
+      }
+      try Data().write(to: gate)
+      Support.waitForOutcomes(in: hub, atLeast: 1)
+      XCTAssertEqual(log.texts.count, exhausted ? 1 : 2)
+      XCTAssertEqual(other.texts.count, 0)
+      XCTAssertEqual(fallback.texts.count, exhausted ? 1 : 0)
+      XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.kind, exhausted ? .codex : .agy)
+      XCTAssertEqual(Probe.modelSwitches(hub).map(\.current), exhausted ? [] : ["fake-large"])
+    }
+  }
+}

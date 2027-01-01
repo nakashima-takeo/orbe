@@ -196,7 +196,8 @@ extension JobConversations {
       let settings = settings(of: workspace)
       let inspection = HarnessWorkspaceInspection.make(
         settings: settings, runtime: runtime,
-        adapterStatuses: runtime.inspectAdapters(settings: settings))
+        adapterStatuses: runtime.inspectAdapters(settings: settings), workspaceId: workspace,
+        cwd: cwd)
       let probe = response.map {
         $0.validated(
           for: runtime.probeSource(for: $0.source.kind, workspaceId: workspace, settings: settings))

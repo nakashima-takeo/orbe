@@ -55,9 +55,19 @@ struct HarnessSessionFallbackPlan {
 }
 
 extension HarnessHub {
-  func fallbackLaunchContext() -> HarnessFallbackLaunchContext? {
+  enum FallbackPhase {
+    case launch
+    case delivered
+    case enteringRecovery
+  }
+
+  func fallbackLaunchContext(verifiedFor source: HarnessProbeSource? = nil)
+    -> HarnessFallbackLaunchContext?
+  {
     guard let launch = fallbackLaunchContextProvider?() else { return nil }
-    guard let verified = verifiedModelChoice(for: .claude), !verified.options.isEmpty else {
+    guard let verified = verifiedModelChoice(for: .claude, validFor: source),
+      !verified.options.isEmpty
+    else {
       return launch
     }
     return HarnessFallbackLaunchContext(
@@ -66,15 +76,24 @@ extension HarnessHub {
 
   func sessionPlan(
     for session: HarnessSession, launch: HarnessFallbackLaunchContext,
-    entersRecovery: Bool = false
+    phase: FallbackPhase = .launch
   ) -> HarnessSessionFallbackPlan {
     var policy = launch.policy
+    if session.kind == .claude, session.process == .ready, verifiedModelChoice(for: .claude) == nil
+    {
+      policy = policy.overridingClaudeChoice(session.currentModelChoice)
+    }
     if let verified = session.fallbackCycle.verifiedAgyQuota {
       policy.quotasByKind[.agy] = verified
+    } else if phase == .delivered, session.kind == .agy, session.process == .ready,
+      let adapter = session.connection?.adapterCommand,
+      let quota = recoveryServices.connectedAgyQuota
+    {
+      policy.quotasByKind[.agy] = quota(adapter)
     }
     return HarnessSessionFallbackPlan(
       policy: policy, chain: launch.config.globalFallbackPriority,
-      defersAgyConnection: (entersRecovery || session.isResumingFromRecovery)
+      defersAgyConnection: (phase == .enteringRecovery || session.isResumingFromRecovery)
         && hasOutdatedAgyConnection(session))
   }
 
@@ -87,12 +106,12 @@ extension HarnessHub {
   }
 
   func fallbackPlan(
-    for session: HarnessSession, entersRecovery: Bool = false
+    for session: HarnessSession, phase: FallbackPhase = .launch
   ) -> HarnessSessionFallbackPlan? {
     guard !session.autoFallbackDisabled, let launch = fallbackLaunchContext() else {
       return nil
     }
-    let plan = sessionPlan(for: session, launch: launch, entersRecovery: entersRecovery)
+    let plan = sessionPlan(for: session, launch: launch, phase: phase)
     return plan.chain.isEmpty && !plan.defersAgyConnection ? nil : plan
   }
 

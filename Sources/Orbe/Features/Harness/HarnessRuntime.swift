@@ -110,7 +110,8 @@ final class HarnessRuntime {
       let targets =
         key.kind == .agy
         ? self.hubRegistry.hubIds(
-          forAgyCommand: key.agyCommand, settings: self.effectiveSettingsForWorkspace) : nil
+          forAgyCommand: key.agyCommand, cwd: key.cwd, settings: self.effectiveSettingsForWorkspace)
+        : nil
       self.notifyFallbackPolicyChanged(.usage(key.kind, isManual: isManual), targetHubIds: targets)
     }
     hubRegistry.fallbackLaunchContextProvider = { [weak self] workspaceId, hub in

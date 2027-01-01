@@ -117,10 +117,18 @@ extension HarnessHub {
     guard !closing, !session.stopped, case .quotaExceeded(let exceeded) = failure.kind else {
       return .notApplicable
     }
-    if case .agyWarningVerified(let quota) = exceeded.source {
+    switch exceeded.source {
+    case .agyWarningVerified(let quota):
       session.fallbackCycle.verifiedAgyQuota = quota
+    case .acpError:
+      if session.kind == .agy, let verified = session.fallbackCycle.verifiedAgyQuota,
+        let patched = verified.applyingRuntimeExceeded(
+          exceeded, model: session.currentModel, hints: .empty, at: now())
+      {
+        session.fallbackCycle.verifiedAgyQuota = patched
+      }
     }
-    guard let plan = fallbackPlan(for: session) else { return .notApplicable }
+    guard let plan = fallbackPlan(for: session, phase: .delivered) else { return .notApplicable }
     let reason = HarnessAutoFallbackReason(
       plan.unavailability(of: evaluateCurrent(session, policy: plan.policy)),
       exceededResetAt: exceeded.resetsAt)
@@ -163,7 +171,8 @@ extension HarnessHub {
         await waitForApprovalPolicySwitchToFinish()
         continue
       }
-      guard let plan = fallbackPlan(for: session) else { return .unavailable }
+      let phase: FallbackPhase = cycle.budget != nil && !recovered ? .delivered : .launch
+      guard let plan = fallbackPlan(for: session, phase: phase) else { return .unavailable }
       switch selectFallbackCandidate(session, plan: plan, cycle: cycle) {
       case .stayCurrent:
         return .stayCurrent

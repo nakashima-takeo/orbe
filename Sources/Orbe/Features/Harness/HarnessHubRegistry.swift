@@ -293,12 +293,15 @@ extension HarnessHubRegistry {
     lastObservedQuotaModelHints = captureQuotaModelHintsObservation()
   }
 
-  func hubIds(forAgyCommand command: String?, settings: (UUID) -> EffectiveSettings) -> Set<
+  func hubIds(
+    forAgyCommand command: String?, cwd: String? = nil, settings: (UUID) -> EffectiveSettings
+  ) -> Set<
     ObjectIdentifier
   > {
     Set(
       activeHubs.compactMap { hub in
-        guard settings(hub.contextWorkspaceId)[SettingKeys.harnessAdapterCommandAgy] == command
+        guard cwd == nil || cwd == hub.cwd,
+          settings(hub.contextWorkspaceId)[SettingKeys.harnessAdapterCommandAgy] == command
         else { return nil }
         return ObjectIdentifier(hub)
       })

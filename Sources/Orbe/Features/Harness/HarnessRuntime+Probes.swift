@@ -126,7 +126,8 @@ extension HarnessRuntime {
     let verified = currentHub?.verifiedModelChoice(for: .claude, validFor: currentSources[.claude])
     let hints = catalog.entry(for: .claude).resolvedOptions.quotaHints.overriding(with: verified)
     var policy = fallbackPolicyContext(
-      settings: current, adapterStatuses: catalog.adapterStatuses, modelHints: hints)
+      settings: current, adapterStatuses: catalog.adapterStatuses, cwd: currentHub?.cwd,
+      modelHints: hints)
     let efforts = currentSources.mapValues { source in
       switch results[source.kind] {
       case .fetched(_, _, let known), .alreadyAvailable(_, let known):

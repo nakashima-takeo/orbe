@@ -249,6 +249,98 @@ extension JobRunnerTests {
 }
 
 extension JobRunnerTests {
+  func testJobLaunchUsesTheListedClaudeDefaultWithAnotherCommandLive() throws {
+    try Support.stageBundledOrbeMcp()
+    let provider = StubHarnessModelProbeProvider()
+    HarnessModelProbeProviderFactory.makeOverride = { provider }
+    let script = try HarnessTestSupport.makeClaudeDescScript()
+    let log = HarnessPromptLog()
+    let runtime = harness
+    let workspace = Self.workspace
+    defer { Support.shutdownAll(runtime.hubRegistry) }
+    runtime.effectiveSettingsForWorkspace = { id in
+      var layer = SettingsLayer()
+      layer[SettingKeys.harnessAdapterCommandClaude] =
+        id == workspace
+        ? "'\(HarnessTestSupport.fakeACPPath)' --cli-style claude --add-model default "
+          + log.launchArguments.map(ShellWord.quoted).joined(separator: " ")
+        : "'\(script)' 'Sonnet 4.6'"
+      return EffectiveSettings(layer)
+    }
+    let other = UUID()
+    _ = try Support.awaitMain {
+      try await runtime.hubRegistry.openNew(
+        Support.makeOptions(
+          workspaceId: other, kind: .claude,
+          launcher: runtime.makeAdapterLauncher { runtime.effectiveSettingsForWorkspace(other) }))
+    }
+    try runtime.configStore.setPoolReserved(true, kind: .claude, poolId: "seven_day_sonnet")
+    provider.outcomes.set([
+      .claude: .fetched(
+        choice: .init(
+          configId: "model", currentValue: "default",
+          options: [.init(value: "default", name: "Opus 4.6", description: "Opus 4.6")]),
+        origin: .acp)
+    ])
+    let json = try Support.awaitMain {
+      try await runtime.listModels(
+        .init(cli: .claude, refresh: false), workspaceId: workspace, currentHub: nil)
+    }
+    let entry = HarnessJSONValue.parse(line: Data(json.utf8))?["clis"]?.arrayValue?.first
+    XCTAssertEqual(entry?["models"]?.arrayValue?.first?["available"], .bool(true))
+    openRunner()
+    try register(
+      "named", steps: [Self.agent("a", "!say 依頼", ["cli": "claude", "model": "default"])])
+    let run = try ended(start("named"))
+    XCTAssertEqual(run.status, .succeeded, run.steps["a"]?.reason ?? "")
+    XCTAssertEqual(log.texts, ["!say 依頼"])
+  }
+
+  func testJobRejectsAResponseWhenTheCommandChangesAfterTheSuccessfulProbe() throws {
+    try Support.stageBundledOrbeMcp()
+    let provider = StubHarnessModelProbeProvider()
+    HarnessModelProbeProviderFactory.makeOverride = { provider }
+    let first = HarnessPromptLog(name: "first")
+    let second = HarnessPromptLog(name: "second")
+    func command(_ log: HarnessPromptLog) -> String {
+      "'\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy "
+        + log.launchArguments.map(ShellWord.quoted).joined(separator: " ")
+    }
+    var current = command(first)
+    harness.effectiveSettingsForWorkspace = { _ in
+      var settings = SettingsLayer()
+      settings[SettingKeys.harnessAdapterCommandAgy] = current
+      return EffectiveSettings(settings)
+    }
+    let model = "fake-large"
+    provider.outcomes.set([
+      .agy: .fetched(
+        choice: .init(
+          configId: "model", currentValue: "", options: [.init(value: model, name: model)]),
+        origin: .cliModels)
+    ])
+    let commit = harness.modelProbeStore.commitModelCache
+    harness.modelProbeStore.commitModelCache = { choice, origin, source in
+      let result = commit(choice, origin, source)
+      if case .saved = result { current = command(second) }
+      return result
+    }
+    openRunner()
+    try register("named", steps: [Self.agent("a", "!say y", ["cli": "agy", "model": model])])
+    let failed = try ended(start("named"))
+    XCTAssertEqual(failed.status, .failed)
+    XCTAssertEqual(
+      failed.steps["a"]?.reason,
+      "could not read the models of agy to check \"\(model)\": \(HarnessMessages.modelProbeCancelled)"
+    )
+    XCTAssertEqual(provider.calls.get().map(\.command), [command(first)])
+    XCTAssertEqual(first.texts + second.texts, [])
+    let succeeded = try ended(start("named"))
+    XCTAssertEqual(succeeded.status, .succeeded, succeeded.steps["a"]?.reason ?? "")
+    XCTAssertTrue(first.texts.isEmpty)
+    XCTAssertEqual(second.texts.count, 1)
+  }
+
   func testRelativeAgyJobUsesModelsFromItsOwnWorkingDirectory() throws {
     try checkConversationModels(first: "./bin/agy acp", second: "./bin/agy acp")
   }

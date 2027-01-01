@@ -69,19 +69,38 @@ extension HarnessRuntime {
     }
   }
 
+  func launchModelHints(
+    for source: HarnessProbeSource, hub: HarnessHub? = nil,
+    resolved: HarnessModelCatalogResolvedOptions? = nil
+  ) -> HarnessQuotaModelHints {
+    let options =
+      resolved
+      ?? HarnessModelCatalog.resolveOptions(
+        for: .claude, hubRegistry: hubRegistry, currentHub: hub, source: source)
+    return options.quotaHints.overriding(
+      with: hub?.verifiedModelChoice(for: .claude, validFor: source))
+  }
+
   func fallbackPolicyContext(
     settings: EffectiveSettings,
     adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus],
-    preferredHub: HarnessHub? = nil, modelHints: HarnessQuotaModelHints? = nil
+    preferredHub: HarnessHub? = nil, workspaceId: UUID? = nil, cwd: String? = nil,
+    modelHints: HarnessQuotaModelHints? = nil
   ) -> HarnessFallbackPolicyContext {
     HarnessFallbackPolicyContext(
       threshold: settings.harnessFallbackThreshold,
       overagePolicy: settings.harnessFallbackOverage,
       reservedPools: configStore.reservedPools,
       quotasByKind: usageStore.launchQuotas(
-        agyCommand: settings[SettingKeys.harnessAdapterCommand(for: .agy)]),
+        agyCommand: settings[SettingKeys.harnessAdapterCommand(for: .agy)],
+        cwd: preferredHub?.cwd ?? cwd),
       adapterStatuses: adapterStatuses,
-      modelHints: modelHints ?? hubRegistry.quotaModelHints(preferredHub: preferredHub),
+      modelHints: modelHints
+        ?? launchModelHints(
+          for: probeSource(
+            for: .claude, workspaceId: workspaceId,
+            customAdapterCommand: settings[SettingKeys.harnessAdapterCommandClaude]),
+          hub: preferredHub),
       now: usageStore.now())
   }
 
@@ -91,6 +110,7 @@ extension HarnessRuntime {
       guard let self else { return body() }
       self.performBatchedFallbackPolicyChanges(body)
     }
+    services.connectedAgyQuota = { [weak usageStore] in usageStore?.agyQuota(for: $0) }
     services.agyAdapterCommand = { [weak self] in
       guard let self else { return nil }
       return try? self.adapterResolver.resolveCommand(
@@ -119,6 +139,7 @@ extension HarnessRuntime {
     return HarnessFallbackLaunchContext(
       config: configStore.snapshot(),
       policy: fallbackPolicyContext(
-        settings: settings, adapterStatuses: statuses, preferredHub: preferredHub))
+        settings: settings, adapterStatuses: statuses, preferredHub: preferredHub,
+        workspaceId: workspaceId))
   }
 }

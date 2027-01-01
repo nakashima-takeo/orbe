@@ -91,8 +91,9 @@ extension HarnessLaunchAndFirstInputTests {
     try config.setPoolReserved(true, kind: .claude, poolId: "seven_day_opus")
     try config.setGlobalFallbackPriority(
       [HarnessFallbackCandidate(kind: .codex, model: "fake-large")])
+    let source = wc.harnessRuntime.probeSource(for: .claude, workspaceId: wc.current.id)
     _ = wc.harnessHubRegistry.commitModelCache(
-      kind: .claude, choice: claudeDefaultChoice("Opus 4.6"), origin: .acp)
+      kind: .claude, choice: claudeDefaultChoice("Opus 4.6"), origin: .acp, source: source)
 
     let (body1, stream1) = try launchDraft(in: wc)
     stream1.composer.updateDraftFromUser("!say fallback")
@@ -116,7 +117,7 @@ extension HarnessLaunchAndFirstInputTests {
     }
 
     _ = wc.harnessHubRegistry.commitModelCache(
-      kind: .claude, choice: claudeDefaultChoice("Sonnet 4.6"), origin: .acp)
+      kind: .claude, choice: claudeDefaultChoice("Sonnet 4.6"), origin: .acp, source: source)
     pumpMain(
       until: { stream2.screenMode == .draft(banner: nil) },
       "default の実体ヒントが温存外モデルへ変わると全候補不可バナーを自動解除する")

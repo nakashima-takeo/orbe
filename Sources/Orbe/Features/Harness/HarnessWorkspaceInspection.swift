@@ -10,13 +10,15 @@ struct HarnessWorkspaceInspection {
   static func make(
     settings: EffectiveSettings,
     runtime: HarnessRuntime,
-    adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus]
+    adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus], workspaceId: UUID? = nil,
+    cwd: String? = nil
   ) -> Self {
     Self(
       settings: settings,
       environment: HarnessDraftEnvironment(adapterStatuses: adapterStatuses),
       config: runtime.configStore.snapshot(),
-      policy: runtime.fallbackPolicyContext(settings: settings, adapterStatuses: adapterStatuses))
+      policy: runtime.fallbackPolicyContext(
+        settings: settings, adapterStatuses: adapterStatuses, workspaceId: workspaceId, cwd: cwd))
   }
 
   var approvalPolicy: HarnessApprovalPolicy { settings[SettingKeys.harnessApprovalPolicy] }

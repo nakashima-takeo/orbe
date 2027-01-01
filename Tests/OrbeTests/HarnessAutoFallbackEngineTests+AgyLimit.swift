@@ -57,3 +57,88 @@ extension HarnessAutoFallbackEngineTests {
     }
   }
 }
+
+extension HarnessAutoFallbackEngineTests {
+  private func makeAgyCommand(relative: Bool, root: URL, other: URL, log: HarnessPromptLog) throws
+    -> String
+  {
+    for dir in [root, other] {
+      try HarnessAdapterTestSupport.makeExecutable(
+        in: dir.appendingPathComponent("bin"), name: "agy",
+        body: "#!/bin/sh\nexec '\(HarnessTestSupport.fakeACPPath)' --cli-style agy "
+          + log.launchArguments.map(ShellWord.quoted).joined(separator: " ") + "\n")
+    }
+    return
+      relative
+      ? "./bin/agy acp"
+      : #"\#(ShellWord.quoted(root.path))/bin/agy acp --gemini-dir "$PWD/.gemini""#
+  }
+
+  func testRelativeAgyLimitAffectsOnlyItsWorkingDirectoryUntilRecovery() throws {
+    HarnessUsageProviderFactory.makeOverride = {
+      HarnessStandaloneUsageProvider(
+        adapterResolver: HarnessAdapterResolver(),
+        pathProvider: { ShellPATH.shared.value(wait: .settled) }, timeout: 5)
+    }
+    try checkRecovery(relative: true)
+    try checkRecovery(relative: false)
+  }
+
+  private func checkRecovery(relative: Bool) throws {
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    defer {
+      Support.shutdownAll(runtime.hubRegistry)
+      runtime.finalizeForTermination()
+    }
+    let root = TestScratch.caseDir
+    let other = root.appendingPathComponent("other")
+    let log = HarnessPromptLog(name: "limit-\(relative)")
+    let custom = try makeAgyCommand(relative: relative, root: root, other: other, log: log)
+    var layer = SettingsLayer()
+    layer[SettingKeys.harnessAdapterCommandAgy] = custom
+    let settings = EffectiveSettings(layer)
+    runtime.effectiveSettingsForWorkspace = { _ in settings }
+    let world = HarnessFallbackWorld(chain: [
+      Support.fake(.agy), Support.fake(.agy, "fake-large"),
+    ])
+    let store = runtime.usageStore
+    store.now = { world.now }
+    try runtime.configStore.setGlobalFallbackPriority(world.chain)
+    let hub = try HarnessAgyConversationCommands().open(in: runtime, workspace: UUID())
+    world.installTimer(on: hub)
+    let reset = world.now + 120
+    let timestamp = ISO8601DateFormatter().string(from: reset)
+    hub.submitHuman(
+      "!say 開始\n" + #"!prompt-error -32003 {"poolId":"gemini","resetsAt":"\#(timestamp)"}"#)
+    pumpMain(until: { !world.pendingTimers.isEmpty || !Probe.outcomes(hub).isEmpty }, "上限の判定")
+    XCTAssertTrue(Probe.isWaitingRecovery(hub))
+    XCTAssertEqual(log.texts.count, 1)
+    for folder in [root, other] {
+      let policy = runtime.fallbackPolicyContext(
+        settings: settings, adapterStatuses: runtime.inspectAdapters(settings: settings),
+        cwd: folder.path)
+      let candidate = HarnessFallbackEvaluator.evaluate(
+        kind: .agy, model: "fake-large", policy: policy)
+      XCTAssertEqual(candidate.isLaunchable, folder == other)
+    }
+    for manual in [false, true] {
+      Support.awaitMainVoid {
+        await store.refresh(
+          kinds: [.agy], isManual: manual, customAdapterCommands: [.agy: custom]
+        ).value
+      }
+      XCTAssertTrue(Probe.isWaitingRecovery(hub))
+      XCTAssertEqual(log.texts.count, 1)
+    }
+    let quota = try XCTUnwrap(store.launchQuotas(agyCommand: custom, cwd: root.path)[.agy])
+    XCTAssertEqual(quota.pools.first?.fiveHour?.resetsAt, reset)
+    world.now = reset + 1
+    Support.awaitMainVoid {
+      await store.refresh(kinds: [.agy], isManual: true, customAdapterCommands: [.agy: custom])
+        .value
+    }
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+    XCTAssertEqual(log.texts.count, 2)
+    XCTAssertFalse(Probe.isWaitingRecovery(hub))
+  }
+}
