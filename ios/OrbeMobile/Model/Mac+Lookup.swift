@@ -163,7 +163,7 @@ extension Mac.Contents {
   // エージェントの最初の報告が届くまで、タブの題とエージェントからは、どの会話かが分からない。
   func heading(of tab: Mac.Tab) -> (title: String, agent: String?) {
     guard tab.activity == nil, let start = start(of: tab) else { return (tab.title, tab.agent) }
-    return (start.title, start.agent)
+    return (start.title, tab.agent ?? start.agent)
   }
 
   func workspaceName(_ id: Mac.Workspace.ID) -> String {

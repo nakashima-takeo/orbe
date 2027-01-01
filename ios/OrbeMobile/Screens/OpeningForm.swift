@@ -102,12 +102,19 @@ private struct WorktreeRow: View {
             number: source.number, name: source.title, numberColor: Palette.textSecondary)
         case .loaded(.sent(_, let number, let name?)):
           SourceLabel(number: number, name: name, numberColor: Palette.textSecondary)
-        case .loaded(.sent(_, _, nil)): placeholder("名前を取得できませんでした")
+        case .loaded(.sent(_, let number?, nil)):
+          SourceLabel(
+            number: number, name: Self.unknownName, numberColor: Palette.textSecondary
+          )
+          .foregroundStyle(Palette.textMuted)
+        case .loaded(.sent(_, nil, nil)): placeholder(Self.unknownName)
         }
       }
     }
     .buttonStyle(RowButtonStyle())
   }
+
+  private static let unknownName = "名前を取得できませんでした"
 
   private func placeholder(_ text: String) -> some View {
     Text(text).textStyle(14, line: 21).foregroundStyle(Palette.textMuted)
