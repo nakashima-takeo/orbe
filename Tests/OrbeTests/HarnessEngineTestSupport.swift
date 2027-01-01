@@ -151,7 +151,9 @@ enum HarnessEngineTestSupport {
         arguments: styleArgs + extra,
         environment: ["PATH": "/usr/bin:/bin"],
         agyProbe: kind == .agy
-          ? .init(customAdapterCommand: nil, prefix: []) : nil
+          ? .init(
+            executable: .init(HarnessTestSupport.fakeACPPath), customAdapterCommand: nil,
+            prefix: []) : nil
       )
     }
   }

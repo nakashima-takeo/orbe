@@ -1,43 +1,6 @@
 import Foundation
 import Observation
 
-enum HarnessModelProbeStatus: Equatable, Sendable {
-  case idle
-  case fetching
-  case failed(String)
-}
-
-enum HarnessModelProbeCondition: Equatable, Sendable {
-  case always
-  case modelsMissing
-  case effortsMissing(model: String)
-  case modelsOrEffortsMissing
-}
-
-enum HarnessModelProbeResult: Equatable, Sendable {
-  case fetched(
-    HarnessModelChoice, origin: HarnessModelCacheOrigin = .acp,
-    efforts: [String: HarnessEffortCandidates] = [:])
-  case alreadyAvailable(HarnessModelChoice?, efforts: [String: HarnessEffortCandidates])
-  case invalidated
-  case failed(String)
-
-  var failureReason: String? {
-    switch self {
-    case .failed(let reason): reason
-    case .invalidated: HarnessMessages.modelProbeCancelled
-    case .fetched, .alreadyAvailable: nil
-    }
-  }
-
-  var efforts: [String: HarnessEffortCandidates]? {
-    switch self {
-    case .fetched(_, _, let efforts): efforts
-    case .alreadyAvailable, .failed, .invalidated: nil
-    }
-  }
-}
-
 @MainActor
 @Observable
 final class HarnessModelProbeStore {
@@ -311,7 +274,13 @@ final class HarnessModelProbeStore {
     case .unavailable(let message), .failed(let message):
       let sanitized = HarnessTextSanitizer.sanitizeErrorMessage(
         message, fallback: HarnessMessages.modelProbeInvalidResponse)
-      statusByKind[kind] = .failed(sanitized)
+      let key: L10nKey?
+      if case .unavailable = outcome, source.agyModels == .unsupportedCustomCommand {
+        key = .harnessModelProbeUnknownTarget
+      } else {
+        key = nil
+      }
+      statusByKind[kind] = .failed(sanitized, key: key)
       return .failed(sanitized)
     }
   }

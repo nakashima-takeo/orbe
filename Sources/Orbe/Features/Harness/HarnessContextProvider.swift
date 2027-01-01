@@ -1,7 +1,23 @@
 import Foundation
 
 struct HarnessAdapterCommand: Hashable, Sendable {
+  struct AgyExecutable: Hashable, Sendable {
+    let launchPath: String
+    let realPath: String?
+
+    init(_ launchPath: String) {
+      self.launchPath = launchPath
+      realPath = HarnessAdapterPathValidator.canonicalRealPathWithErrno(launchPath).path
+    }
+
+    var isCurrent: Bool {
+      guard let realPath else { return false }
+      return HarnessAdapterPathValidator.canonicalRealPathWithErrno(launchPath).path == realPath
+    }
+  }
+
   struct AgyProbe: Hashable, Sendable {
+    let executable: AgyExecutable
     let customAdapterCommand: String?
     let prefix: [String]
   }
@@ -30,7 +46,7 @@ struct HarnessAdapterCommand: Hashable, Sendable {
     guard let agyProbe else { return nil }
     return HarnessAdapterCommand(
       executable: executable, arguments: agyProbe.prefix + arguments, environment: environment,
-      resolvesExecutableByPATH: resolvesExecutableByPATH)
+      resolvesExecutableByPATH: resolvesExecutableByPATH, agyProbe: agyProbe)
   }
 
   var agyModels: AgySubcommandResolution {

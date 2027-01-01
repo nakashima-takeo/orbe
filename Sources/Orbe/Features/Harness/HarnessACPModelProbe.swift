@@ -140,7 +140,7 @@ final class HarnessStandaloneModelProbeProvider: HarnessModelProbeProvider, @unc
     case .command(let resolved):
       command = resolved
     case .unsupportedCustomCommand:
-      return .unavailable(HarnessMessages.modelProbeUnsupported)
+      return .unavailable(L10n.string(.harnessModelProbeUnknownTarget, .ja))
     case .failed(let error):
       return .unavailable(error.errorDescription ?? HarnessMessages.modelProbeUnavailable)
     case nil:

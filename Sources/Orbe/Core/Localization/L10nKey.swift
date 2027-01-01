@@ -1824,6 +1824,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessModelPopoverAdapterError
   case harnessModelPopoverOpenSettings
   case harnessModelPopoverFetchAction
+  case harnessModelProbeUnknownTarget
   case harnessModelPopoverFetchModels
   case harnessModelPopoverFetchingModels
   case harnessModelPopoverRefetchModels

@@ -119,12 +119,14 @@ struct HarnessAdapterResolver: Sendable {
         }
         let environment = composeEnvironment(for: kind, manifestEnv: [:], shellPATH: path)
         let invocation =
-          kind == .agy ? Self.agyInvocation(normalized, path: environment["PATH"] ?? path) : nil
+          kind == .agy ? Self.agyInvocation(normalized, environment: environment) : nil
         return HarnessAdapterCommand(
           executable: "/bin/sh", arguments: shellArguments(invocation?.launch ?? normalized),
           environment: environment, resolvesExecutableByPATH: invocation == nil,
           agyProbe: invocation.map {
-            .init(customAdapterCommand: customCommand, prefix: shellArguments($0.prefix))
+            .init(
+              executable: $0.executable, customAdapterCommand: customCommand,
+              prefix: shellArguments($0.prefix))
           })
       }
     }
@@ -151,7 +153,8 @@ struct HarnessAdapterResolver: Sendable {
     return HarnessAdapterCommand(
       executable: executable, arguments: prefix + arguments, environment: environment,
       resolvesExecutableByPATH: false,
-      agyProbe: kind == .agy ? .init(customAdapterCommand: nil, prefix: prefix) : nil)
+      agyProbe: kind == .agy
+        ? .init(executable: .init(executable), customAdapterCommand: nil, prefix: prefix) : nil)
   }
 
   private func resolveManaged(
@@ -220,7 +223,7 @@ struct HarnessAdapterResolver: Sendable {
         kind != .agy
         || Self.agyInvocation(
           normalized,
-          path: composeEnvironment(for: kind, manifestEnv: [:], shellPATH: path)["PATH"] ?? path)
+          environment: composeEnvironment(for: kind, manifestEnv: [:], shellPATH: path))
           != nil
       return .launchable(.custom(command: normalized, answersModelProbe: answers))
     case .failure(let error):

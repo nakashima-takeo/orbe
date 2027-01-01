@@ -223,7 +223,7 @@ private struct Builder {
   }
 
   private func failureRows(_ kind: HarnessAgentKind) -> [HarnessModelPopoverRow] {
-    guard case .failed(let message) = input.probeStatuses[kind] else { return [] }
+    guard let message = input.probeStatuses[kind]?.failureMessage(l10n) else { return [] }
     return [
       HarnessModelPopoverRow(
         id: "\(kind.rawValue)/fetch-error", kind: kind, style: .error,

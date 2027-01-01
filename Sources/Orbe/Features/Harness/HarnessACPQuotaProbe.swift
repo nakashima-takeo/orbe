@@ -91,6 +91,7 @@ final class HarnessStandaloneUsageProvider: HarnessUsageProvider, @unchecked Sen
   }
 
   func fetchAgyQuota(_ usage: HarnessAgyUsageCommand) async -> HarnessUsageFetchOutcome {
+    guard usage.adapterCommand.agyProbe?.executable.isCurrent == true else { return .failed }
     switch await HarnessAgyCommand.run(command: usage.command, timeout: timeout, stoppers: stoppers)
     {
     case .cancelled: return .failed

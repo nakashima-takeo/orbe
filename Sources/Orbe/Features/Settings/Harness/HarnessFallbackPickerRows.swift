@@ -229,7 +229,8 @@ private struct PickerBuilder {
         isFetching ? .info : .fetch(kind),
         PaletteModel.RowItem(label: label, enabled: !isFetching, customContent: AnyView(content)))
     }
-    if query.listsWholeSection(kind), case .failed(let message) = input.probeStatuses[kind] {
+    if query.listsWholeSection(kind), let message = input.probeStatuses[kind]?.failureMessage(l10n)
+    {
       result.append(
         .info,
         PaletteModel.RowItem(

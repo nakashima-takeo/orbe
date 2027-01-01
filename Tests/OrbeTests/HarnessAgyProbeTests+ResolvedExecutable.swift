@@ -127,6 +127,74 @@ extension HarnessAgyProbeTests {
     XCTAssertNil(store.launchQuotas(agyCommand: custom)[.agy])
   }
 
+  func testSymlinkLaunchNameSelectsTheSameConversationModelsAndUsage() throws {
+    let root = TestScratch.caseDir
+    let bin = root.appendingPathComponent("shims 'dir")
+    let log = root.appendingPathComponent("calls")
+    let target = try HarnessAdapterTestSupport.makeExecutable(
+      in: root, name: "dispatcher",
+      body: #"""
+        #!/bin/sh
+        [ "${0##*/}" = agy ] || exit 2
+        printf '%s %s\n' "$0" "$*" >> "$PROBE_LOG"
+        """#)
+    let link = bin.appendingPathComponent("agy")
+    try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+    let resolver = HarnessAdapterResolver(
+      adaptersFolder: { nil }, baseEnvironment: ["PROBE_LOG": log.path])
+    let commands = try resolveConversationAndProbes(resolver, custom: "agy acp", path: bin.path)
+    for command in commands { try run(command) }
+    XCTAssertEqual(
+      try String(contentsOf: log, encoding: .utf8),
+      "\(link.path) acp\n\(link.path) usage --json\n\(link.path) models\n")
+  }
+
+  @MainActor
+  func testSymlinkRetargetingInvalidatesModelsQuotaAndWarningVerification() throws {
+    let root = TestScratch.caseDir
+    let log = root.appendingPathComponent("calls")
+    let link = root.appendingPathComponent("agy")
+    let first = try HarnessAdapterTestSupport.makeExecutable(in: root, name: "a", body: Self.script)
+    let second = try HarnessAdapterTestSupport.makeExecutable(
+      in: root, name: "b", body: Self.script)
+    let resolver = HarnessAdapterResolver(
+      adaptersFolder: { nil }, baseEnvironment: ["PROBE_LOG": log.path, "HOME": root.path])
+    let provider = HarnessStandaloneUsageProvider(
+      adapterResolver: resolver, pathProvider: { root.path }, timeout: 10)
+    let commands: [String?] = [
+      nil, "agy acp", "'\(link.path)' acp", "~/agy acp", #""$HOME/agy" acp"#,
+    ]
+    for custom in commands {
+      try FileManager.default.createSymbolicLink(at: link, withDestinationURL: first)
+      let store = HarnessUsageStore(provider: provider)
+      store.agyAdapterCommandProvider = {
+        try? resolver.resolveCommand(for: .agy, customCommand: $0, path: root.path)
+      }
+      let original = try resolveConversationAndProbes(resolver, custom: custom, path: root.path)
+      let usage = try XCTUnwrap(HarnessAgyUsageCommand(adapterCommand: original[0]))
+      func verify() throws -> HarnessAgyExhaustionVerification {
+        try HarnessEngineTestSupport.awaitMain {
+          await store.verifyAgyQuotaExhaustion(forModel: nil, workspaceId: UUID(), usage: usage)
+        }
+      }
+      XCTAssertEqual(try verify(), .notExhausted)
+      XCTAssertNotNil(store.launchQuotas(agyCommand: custom)[.agy])
+      try Data().write(to: log)
+      try FileManager.default.removeItem(at: link)
+      XCTAssertEqual(try verify(), .inconclusive)
+      try FileManager.default.createSymbolicLink(at: link, withDestinationURL: second)
+      let changed = try resolveConversationAndProbes(resolver, custom: custom, path: root.path)
+      for (before, after) in zip(original, changed) {
+        XCTAssertFalse(before.hasSameTarget(as: after))
+      }
+      XCTAssertNil(store.launchQuotas(agyCommand: custom)[.agy])
+      XCTAssertEqual(try verify(), .inconclusive)
+      XCTAssertEqual(try Data(contentsOf: log), Data())
+      try FileManager.default.removeItem(at: link)
+    }
+  }
+
   private func run(_ command: HarnessAdapterCommand) throws {
     _ = try HarnessTestSupport.awaitResult {
       await HarnessAgyCommand.run(command: command, timeout: 10, stoppers: .init())

@@ -254,6 +254,10 @@ extension L10n {
     .harnessModelPopoverAdapterError: ("設定エラー", "Setup error"),
     .harnessModelPopoverOpenSettings: ("設定 ›", "Settings ›"),
     .harnessModelPopoverFetchAction: ("取得", "Load"),
+    .harnessModelProbeUnknownTarget: (
+      "設定したカスタムコマンドからモデル候補の取得先を特定できません。",
+      "Cannot determine where to load model options from the configured custom command."
+    ),
     .harnessModelPopoverFetchModels: ("モデル候補を取得", "Load model options"),
     .harnessModelPopoverFetchingModels: ("モデル候補を取得中…", "Loading model options…"),
     .harnessModelPopoverRefetchModels: ("モデル候補を再取得", "Reload model options"),
