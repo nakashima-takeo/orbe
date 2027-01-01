@@ -11,12 +11,16 @@ enum HarnessConfigStoreError: LogPublicError, LocalizedError, Equatable {
   case invalidFallbackNote(HarnessFallbackCandidate.NoteValidationError)
   case instructionTooLarge(maxBytes: Int)
   case invalidInstructionContent(String)
-  case operationFailed(String)
+  case operationFailed(HarnessStoreOperationFailure)
+
+  static func operationFailed(_ message: String) -> Self {
+    .operationFailed(.message(message))
+  }
 
   var logPublicSummary: String {
     switch self {
     case .databaseUnavailable: "databaseUnavailable"
-    case .operationFailed: "operationFailed"
+    case .operationFailed(let failure): failure.logPublicSummary
     default: "validationError"
     }
   }

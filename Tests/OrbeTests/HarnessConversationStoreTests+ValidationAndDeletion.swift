@@ -305,6 +305,23 @@ extension HarnessConversationStoreTests {
     XCTAssertEqual(store.modelChoice(for: .claude), updated)
   }
 
+  func testRejectedConversationDeletionKeepsTheTriggerMessagePrivate() throws {
+    let store = openStore()
+    defer { store.close() }
+    let id = seedConversation(in: store)
+    let database = try store.requireDatabase()
+    try database.db.exec(
+      """
+      CREATE TEMP TRIGGER block_deletion BEFORE DELETE ON conversations
+      BEGIN SELECT RAISE(ABORT, 'blocked'); END;
+      """)
+
+    XCTAssertThrowsError(try store.deleteConversation(id: id)) { error in
+      XCTAssertEqual(Log.errorSummary(error), "SQLite 1811: constraint failed")
+      XCTAssertEqual(error.localizedDescription, "会話データベースの操作に失敗しました: SQLite 1811: blocked")
+    }
+  }
+
   func testDeleteConversationCascadesAndReportsIdAndNotFoundErrors() throws {
     let targetId = UUID().uuidString
     let keepId = UUID().uuidString

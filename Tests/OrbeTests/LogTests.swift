@@ -106,10 +106,11 @@ final class LogTests: OrbeTestCase {
     XCTAssertEqual(
       HarnessHub.rewindFailureDetail(HarnessACPError.unsupportedProtocolVersion(data)),
       "未対応の ACP プロトコルバージョンです。")
-    let long = HarnessACPError.invalidResponse(
-      method: "initialize", detail: String(repeating: "x", count: 10000))
-    XCTAssertLessThanOrEqual(
-      HarnessHub.rewindFailureDetail(long).count, HarnessTextSanitizer.maxToolTitleLimit)
+    let detail = "先頭" + String(repeating: "e\u{301}", count: 10_000)
+    let long = HarnessACPError.invalidResponse(method: "initialize", detail: detail)
+    let message = HarnessHub.rewindFailureDetail(long)
+    XCTAssertLessThanOrEqual(message.unicodeScalars.count, HarnessTextSanitizer.maxToolTitleLimit)
+    XCTAssertTrue(message.contains(detail.prefix(10)))
   }
 
   func testPublicErrorKindsExcludeUserContent() {
@@ -132,12 +133,35 @@ final class LogTests: OrbeTestCase {
       (HarnessConfigStoreError.databaseUnavailable(path), "databaseUnavailable"),
       (HarnessAdapterError.unsafeManagedPath(path), "unsafeManagedPath"),
       (HarnessAdapterError.corruptManagedAdapter(.claude, path), "corruptManagedAdapter(claude)"),
+      (HarnessAdapterError.adapterNotInstalled(.agy), "adapterNotInstalled(agy)"),
+      (HarnessAdapterError.missingNodeRuntime(.codex), "missingNodeRuntime(codex)"),
       (HarnessAdapterError.ioFailure(path), "ioFailure"),
       (HarnessAdapterError.invalidRelativePath(path), "invalidRelativePath"),
       (HarnessAdapterError.invalidCustomCommand(.codex, path), "adapterError"),
     ]
     for (error, kind) in cases {
       XCTAssertEqual(Log.errorSummary(error), kind, "\(type(of: error))")
+    }
+  }
+
+  func testHarnessStoreSummariesDistinguishSQLiteErrorsFromIdenticalText() {
+    let failure = SQLiteError(code: 1811, message: "blocked")
+    let text = "SQLite 1811: blocked"
+    let cases: [(any Error, any Error)] = [
+      (
+        HarnessConfigStoreError.operationFailed(.sqlite(failure)),
+        HarnessConfigStoreError.operationFailed(text)
+      ),
+      (
+        HarnessStoreError.operationFailed(.sqlite(failure)), HarnessStoreError.operationFailed(text)
+      ),
+    ]
+    for (sqlite, message) in cases {
+      XCTAssertEqual(Log.errorSummary(sqlite), "SQLite 1811: constraint failed")
+      XCTAssertEqual(Log.errorSummary(message), "operationFailed")
+      XCTAssertEqual("\(sqlite)", "operationFailed(\"SQLite 1811: blocked\")")
+      XCTAssertEqual("\(message)", "\(sqlite)")
+      XCTAssertEqual(message.localizedDescription, sqlite.localizedDescription)
     }
   }
 

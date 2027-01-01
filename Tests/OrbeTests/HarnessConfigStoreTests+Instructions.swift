@@ -176,7 +176,10 @@ extension HarnessConfigStoreTests {
       CREATE TRIGGER block_ws_plugin_del BEFORE DELETE ON workspace_plugin_states
       BEGIN SELECT RAISE(ABORT, 'blocked'); END;
       """)
-    XCTAssertThrowsError(try store.deleteWorkspaceData(workspaceId: Self.wsA))
+    XCTAssertThrowsError(try store.deleteWorkspaceData(workspaceId: Self.wsA)) { error in
+      XCTAssertEqual(Log.errorSummary(error), "SQLite 1811: constraint failed")
+      XCTAssertEqual(error.localizedDescription, "設定データベースの操作に失敗しました: SQLite 1811: blocked")
+    }
     XCTAssertEqual(
       store.instruction(scope: .workspace(Self.wsA)), "ws-a-note", "失敗時は指示のキャッシュを維持")
     XCTAssertEqual(store.disabledPlugins(workspaceId: Self.wsA), ["tools"])

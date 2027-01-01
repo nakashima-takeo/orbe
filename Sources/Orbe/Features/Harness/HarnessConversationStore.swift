@@ -296,7 +296,7 @@ final class HarnessConversationStore {
 
   func mapError(_ error: Error) -> HarnessStoreError {
     if let storeError = error as? HarnessStoreError { return storeError }
-    return .operationFailed(String(describing: error))
+    return .operationFailed(HarnessStoreOperationFailure(error))
   }
 }
 

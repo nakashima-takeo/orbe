@@ -1,5 +1,35 @@
 import Foundation
 
+enum HarnessStoreOperationFailure: Equatable, CustomStringConvertible, CustomDebugStringConvertible
+{
+  case sqlite(SQLiteError)
+  case message(String)
+
+  init(_ error: any Error) {
+    if let error = error as? SQLiteError {
+      self = .sqlite(error)
+    } else {
+      self = .message(String(describing: error))
+    }
+  }
+
+  var logPublicSummary: String {
+    switch self {
+    case .sqlite(let error): error.logPublicSummary
+    case .message: "operationFailed"
+    }
+  }
+
+  var description: String {
+    switch self {
+    case .sqlite(let error): error.description
+    case .message(let message): message
+    }
+  }
+
+  var debugDescription: String { description.debugDescription }
+}
+
 enum HarnessStoreError: LogPublicError, LocalizedError, Equatable {
   case databaseUnavailable(String)
   case invalidConversationId(String)
@@ -7,7 +37,11 @@ enum HarnessStoreError: LogPublicError, LocalizedError, Equatable {
   case corruptConversation(String)
   case invalidWorkspaceRootPath
   case invalidSyncBatch(String)
-  case operationFailed(String)
+  case operationFailed(HarnessStoreOperationFailure)
+
+  static func operationFailed(_ message: String) -> Self {
+    .operationFailed(.message(message))
+  }
 
   var logPublicSummary: String {
     switch self {
@@ -17,7 +51,7 @@ enum HarnessStoreError: LogPublicError, LocalizedError, Equatable {
     case .corruptConversation: "corruptConversation"
     case .invalidWorkspaceRootPath: "invalidWorkspaceRootPath"
     case .invalidSyncBatch: "invalidSyncBatch"
-    case .operationFailed: "operationFailed"
+    case .operationFailed(let failure): failure.logPublicSummary
     }
   }
 

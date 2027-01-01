@@ -235,6 +235,6 @@ final class HarnessConfigStore {
 
   func mapError(_ error: Error) -> HarnessConfigStoreError {
     if let storeError = error as? HarnessConfigStoreError { return storeError }
-    return .operationFailed(String(describing: error))
+    return .operationFailed(HarnessStoreOperationFailure(error))
   }
 }

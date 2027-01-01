@@ -43,7 +43,11 @@ final class ControlServer {
       switch OrbePaths.resolveListeningSocket(in: directory) {
       case .success(let socket): return socket
       case .failure(let failure):
-        Log.control.error("control API disabled: \(failure.summary, privacy: .public)")
+        Log.control.error(
+          """
+          control API disabled: \(failure.summary, privacy: .public) \
+          (\(directory.path, privacy: .private))
+          """)
         return nil
       }
     }
