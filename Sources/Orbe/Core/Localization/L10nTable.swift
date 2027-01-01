@@ -15,6 +15,7 @@ enum L10n {
     .merging(explorerTable) { a, _ in a }
     .merging(editorMenuTable) { a, _ in a }
     .merging(tabAddMenuTable) { a, _ in a }
+    .merging(tabTable) { a, _ in a }
     .merging(diffTable) { a, _ in a }
     .merging(harnessTable) { a, _ in a }
     .merging(harnessInteractionTable) { a, _ in a }
@@ -264,8 +265,6 @@ enum L10n {
       "ローカルの対象がアプリ・実行形式か、別の場所を指す転送ファイルです。",
       "The local target is an application, an executable, or a file that forwards to another location."
     ),
-
-    .tabMenuResetAgentState: ("エージェント状態をリセット", "Reset Agent State"),
 
     .agentPaletteSetDefault: ("デフォルトに設定", "Set as default"),
     .agentPaletteHintList: ("↵ 起動   → 詳細   esc 閉じる", "↵ Launch   → Details   esc Close"),

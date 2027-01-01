@@ -1,7 +1,7 @@
 ---
 title: 永続とセッション記録
 description: state ディレクトリの所有境界・専有ロック・再起動復元と稼働中端末照合・セッション寿命ログ・SQLite DB 群の契約
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # 永続とセッション記録
@@ -13,7 +13,7 @@ updated: 2027-01-01
 保存先は `~/Library/Application Support/<bundle-id>/`（チャネル別 → [build](../../guides/build.md)）。`ORBE_STATE_DIR` は先頭 `~/` 展開・相対パスを cwd 基準で解決し（[cli](../control/cli.md) 共通）、全 state・ソケット・隔離 `home/` を移す。
 
 - **ロック**: `instance.lock`（GUI 専有、`StateDirLock`）・`terminal-host.lock`（[terminal/host](../terminal/host.md)）・`control.lock`（`control.sock` の公開・削除時のみ排他、[api](../control/api.md)）。
-- **JSON・資産**: `workspaces.json`・`tab-ids.json`・`settings.json`・`app-state.json`・`remote-access.json`・`push-key.json`・`remote-requests.json`・`remote-starts/`・`agent-sessions.jsonl`・`sounds/`・`rendered-rules/`・`gui.conf`・プラグイン・ソケット（`control.sock` / `host.sock` / `report.sock`）。
+- **JSON・資産**: `workspaces.json`・`tab-ids.json`・`settings.json`・`app-state.json`・`remote-access.json`・`push-key.json`・`remote-requests.json`・`remote-starts/`・`queued-instructions.json`・`agent-sessions.jsonl`・`sounds/`・`rendered-rules/`・`gui.conf`・プラグイン・ソケット（`control.sock` / `host.sock` / `report.sock`）。
 - **DB と非 DB**: `harness/conversations/`・`harness/config/`・`jobs/`（`runs/` 同居）・`last-exchanges/` と、管理アダプタ `harness/adapters/`・GitHub プラグイン `harness/plugins/`（`<識別子>/<コミット>/` 配置・参照外回収 → [agent/harness](../agent/harness.md)）を分け退避影響を閉じる。
 
 ## 専有ロック
@@ -34,6 +34,7 @@ updated: 2027-01-01
 - **`push-key.json`**: [iPhone への通知](../control/push.md)の署名の鍵。登録が無くなっても残すため `remote-access.json` と分け、同じく `0600` で原子的保存する。
 - **`remote-requests.json`**: デバイスの要求を[2 回実行しない](../control/start.md#結果)ための記録（公開鍵・`requestId`・動詞・結果）と、[始めている途中の会話](../control/starts.md)の行の情報。要求のたびに書くため、秘密鍵を持つ `remote-access.json` と分離する。指示の文の冒頭を含むので `0600` で原子的保存する。
 - **`remote-starts/`**: [`starts` の行](../control/starts.md)がある会話の、指示の全文。要求のたびに書き直さないよう、`startId` ごとに 1 ファイルとし、`0600` で原子的保存する。起動時に、行の無いファイルを消す。
+- **`queued-instructions.json`**: 会話ごとの[予約した指示](../control/instruct.md#実行中のエージェントへの予約)の文。会話の DB に入れないのは、端末のタブの会話が DB に無いためと、休眠中のタブでも会話を読み込まずに一覧に出すため。変わるたびに `0600` で原子的保存する。送った予約と取り消した予約を後からもう一度送らないよう、減らす保存に失敗したときは、ほかの予約が失われてもファイルごと消す。消すこともできなければ、取り消しと、端末のタブへの送信は行わず、予約を残す。起動時の照合の後、どのタブにも無い会話の予約を消す。`workspaces.json` を読めなかった起動では消さない。
 
 ## エージェントセッションの寿命ログ（`agent-sessions.jsonl`）
 

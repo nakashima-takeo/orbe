@@ -3,8 +3,9 @@ import Foundation
 @testable import Orbe
 
 extension HarnessQueuedInput {
-  init(_ shown: String, isSendNowTarget: Bool = true) {
-    self.init(id: UUID(), shown: shown, isSendNowTarget: isSendNowTarget)
+  init(_ shown: String, isSendNowTarget: Bool = true, isRestored: Bool = false) {
+    self.init(
+      id: UUID(), shown: shown, isSendNowTarget: isSendNowTarget, isRestored: isRestored)
   }
 }
 
@@ -20,14 +21,15 @@ extension DesignSceneFixtures {
     _ inputs: [HarnessQueuedInput],
     inquiries: [HarnessInquiry] = [],
     refusesSteering: Bool = false,
+    hasRunningTurn: Bool = true,
     actions: HarnessStreamActions = .none
   ) -> HarnessStreamModel {
     harnessLiveStageModel(
-      sessions: [harnessLiveSession("s1", seq: 1, state: .working)],
+      sessions: [harnessLiveSession("s1", seq: 1, state: hasRunningTurn ? .working : .done)],
       entriesBySession: ["s1": harnessQueueConversationEntries],
-      pendingBySession: ["s1": [harnessQueueRunningTool]],
+      pendingBySession: hasRunningTurn ? ["s1": [harnessQueueRunningTool]] : [:],
       inquiries: inquiries,
-      hasRunningTurn: true,
+      hasRunningTurn: hasRunningTurn,
       queuedHumanInputs: inputs,
       refusesSteering: refusesSteering,
       actions: actions)

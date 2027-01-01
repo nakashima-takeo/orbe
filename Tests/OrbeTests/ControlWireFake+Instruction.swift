@@ -15,6 +15,14 @@ extension FakeControlTarget {
     }
   }
 
+  func controlCancelInstruction(
+    _ request: CancelInstructionRequest
+  ) throws(ControlError) -> CancelInstructionReply {
+    cancellations.append(request)
+    if let domainFailure { throw domainFailure }
+    return CancelInstructionReply(outcome: cancellations.count == 1 ? .cancelled : .notFound)
+  }
+
   func controlCancelStart(_ startId: UUID) -> RemoteRequestLog.Started<CancelStartReply> {
     cancelledStarts.append(startId)
     return RemoteRequestLog.Started(ifInterrupted: CancelStartReply(outcome: .unknown)) { _ in

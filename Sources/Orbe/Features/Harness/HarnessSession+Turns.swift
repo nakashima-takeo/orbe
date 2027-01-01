@@ -115,7 +115,7 @@ extension HarnessSession {
     else {
       return .cancelled
     }
-    return await host.handlePermission(request, for: self)
+    return await holdingSteering { await host.handlePermission(request, for: self) }
   }
 
   private func handleExit(_ reason: HarnessACPExitReason, token: UInt64) {

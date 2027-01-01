@@ -18,7 +18,8 @@ extension RemoteConnectionTests {
       return SendInstructionReply(outcome: .notStarted, message: "再開の途中")
     }
     let phone = try mac.register()
-    let request = SendInstructionRequest(tabId: 7, text: "続けて", requestId: UUID())
+    let request = SendInstructionRequest(
+      tabId: 7, text: "続けて", requestId: UUID(), queue: true)
     let params = try XCTUnwrap(
       JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? [String: Any])
     let first = try mac.signIn(phone)
@@ -40,6 +41,25 @@ extension RemoteConnectionTests {
       requestId: request.requestId)
     try second.refuses("start_conversation", reused, with: -32602)
     XCTAssertEqual(mac.target.startRequests, [], "別の動詞で使った ID では始めない")
+  }
+
+  func testACancellationSentAgainGetsTheSameResult() throws {
+    let mac = makeMac()
+    let wire = try mac.signIn(mac.register())
+    let request = CancelInstructionRequest(tabId: 7, instructionId: UUID(), requestId: UUID())
+    mac.target.domainFailure = ControlError(code: -32004, message: "tab not found")
+    try wire.refuses("cancel_instruction", request, with: -32004)
+    mac.target.domainFailure = nil
+    mac.target.cancellations = []
+    let again = CancelInstructionRequest(
+      tabId: 7, instructionId: request.instructionId, requestId: UUID())
+    for (request, outcome) in [
+      (request, "cancelled"), (request, "cancelled"), (again, "not_found"),
+    ] {
+      let result = try wire.call("cancel_instruction", request)["result"] as? [String: Any]
+      XCTAssertEqual(result?["outcome"] as? String, outcome)
+    }
+    XCTAssertEqual(mac.target.cancellations, [request, again])
   }
 
   func testARefusedInstructionCanBeSentAgainWithTheSameID() throws {

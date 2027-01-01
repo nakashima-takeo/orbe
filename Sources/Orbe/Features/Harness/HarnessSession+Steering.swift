@@ -19,8 +19,21 @@ extension HarnessSession {
     host?.onSessionStateChanged(self)
   }
 
+  func holdingSteering(
+    _ answer: @MainActor () async -> HarnessACPPermissionOutcome
+  ) async -> HarnessACPPermissionOutcome {
+    guard let turn else { return await answer() }
+    turn.unansweredPermissions += 1
+    let outcome = await answer()
+    turn.unansweredPermissions -= 1
+    // 接続は回答の直後に割り込みを書くので、回答を返す前に渡す。
+    if self.turn === turn { steerNext(in: turn) }
+    return outcome
+  }
+
   func closeSteering(of turn: HarnessTurnState) async {
     turn.isAwaitingResponse = false
+    steerNext(in: turn)
     host?.onSessionStateChanged(self)
     guard turn.steeringItemId != nil else { return }
     await withCheckedContinuation { turn.steeringSettled = $0 }
@@ -37,7 +50,7 @@ extension HarnessSession {
     guard let index = inbox.firstIndex(where: { $0.id == itemId }) else { return }
     var item = inbox.remove(at: index)
     item.sendNow = .afterTurn
-    inbox.insert(item, at: inbox.prefix { $0.sendNow == .afterTurn }.count)
+    insertBeforeQueued([item])
   }
 
   private func steerNext(in turn: HarnessTurnState) {
@@ -48,7 +61,10 @@ extension HarnessSession {
       for item in steering { deferToNextTurn(item.id) }
       return
     }
+    // 接続に渡した発言は、CLI に書く前でも取り消せず、保存した予約からも消えている。
+    guard turn.unansweredPermissions == 0 else { return }
     turn.steeringItemId = next.id
+    host?.onSessionStateChanged(self)
     let prompt = HarnessMessages.formatTurnPrompt(
       [next.delivery], cliCommands: cliCommands, mcpNames: mcpConnectionNames)
     connection.steer(prompt) { [weak self] outcome in

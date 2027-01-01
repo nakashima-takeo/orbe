@@ -122,9 +122,16 @@ private func userText(inClaudePrompt prompt: String) -> String? {
     in: prompt, range: NSRange(location: 0, length: prompt.utf16.count), withTemplate: "$2")
 }
 
+// claude は、ターンの失敗を StopFailure で、上限に達した後に自動で再開しないことを Notification で知らせる。
+func hasFailedTurn(state: String, stdin obj: [String: Any]?) -> Bool {
+  state == "done"
+    && (obj?["hook_event_name"] as? String == "StopFailure"
+      || obj?["notification_type"] as? String == "quota_auto_resume_disabled")
+}
+
 func responsePassage(state: String, stdin obj: [String: Any]?) -> Passage? {
   // StopFailure の last_assistant_message は、API のエラーの文。
-  guard state == "done", obj?["hook_event_name"] as? String != "StopFailure" else { return nil }
+  guard state == "done", !hasFailedTurn(state: state, stdin: obj) else { return nil }
   return (obj?["last_assistant_message"] as? String).flatMap { Passage($0) }
 }
 

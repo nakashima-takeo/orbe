@@ -176,17 +176,18 @@ extension HarnessEngineTests {
       Support.startSteerableTurn(request, in: hub)
       let inquiry = try Support.waitForPermission(in: hub, title: "回答")
       _ = try Support.waitForPermission(in: hub, title: "未回答")
+      hub.submitHuman("先の予約")
       try Support.queueAndSendNow("待っている発言", in: hub)
 
       if ending == .interrupt {
-        XCTAssertEqual(hub.interrupt().map(\.shown), ["待っている発言"])
+        XCTAssertEqual(hub.interrupt().map(\.shown), ["先の予約", "待っている発言"])
       } else {
         try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
       }
       switch ending {
       case .completion:
         Support.waitForOutcomes(in: hub, atLeast: 2)
-        XCTAssertEqual(shownDeliveries(hub), [[request], ["待っている発言"]])
+        XCTAssertEqual(shownDeliveries(hub), [[request], ["待っている発言", "先の予約"]])
       case .interrupt:
         pumpMain(until: { !hub.hasRunningTurn }, timeout: Support.timeout, "停止でターンが終わる")
         XCTAssertEqual(shownDeliveries(hub), [[request]])

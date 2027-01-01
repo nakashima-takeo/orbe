@@ -9,15 +9,14 @@ extension HarnessStreamModel {
   }
 
   func canSendNow(_ input: HarnessQueuedInput) -> Bool {
-    acceptsSteering && input.isSendNowTarget
+    input.isSendNowTarget && (input.isRestored ? !isRewinding : acceptsSteering)
   }
 
   func sendNow(_ inputId: UUID) {
-    guard let hub = liveHub,
-      let input = queuedHumanInputs.first(where: { $0.id == inputId }), canSendNow(input)
+    guard let input = queuedHumanInputs.first(where: { $0.id == inputId }), canSendNow(input)
     else { return }
     prepareToSendToRoot()
-    hub.sendNow(inputId)
+    boundBody?.sendQueuedNow(inputId)
   }
 
   func openQueuePopover() {

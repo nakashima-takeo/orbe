@@ -35,13 +35,14 @@ extension AgentHookReport {
     agent: String, state: String, sessionId: String? = nil, message: AgentMessage? = nil,
     reason: String? = nil, completion: Completion? = nil, turnId: String? = nil,
     prompt: String? = nil, response: String? = nil, questions: [Question]? = nil,
-    toolName: String? = nil
+    toolName: String? = nil, hasFailed: Bool = false
   ) {
     self.init(
       terminal: TerminalID(1), shellId: nil, agent: agent, state: state, sessionId: sessionId,
       message: message?.text, messageSource: message?.source, reason: reason, reportedAt: nil,
       completion: completion, turnId: turnId, prompt: prompt.flatMap { Passage($0) },
-      response: response.flatMap { Passage($0) }, questions: questions, toolName: toolName)
+      response: response.flatMap { Passage($0) }, questions: questions, toolName: toolName,
+      hasFailed: hasFailed)
   }
 }
 

@@ -42,6 +42,5 @@ let topUsage = """
   agent prompt / agent spawn / agent resume / job wait), 3 agent prompt: agent
   is waiting for input, job wait: the run is waiting for input, 4 agent prompt:
   agent session ended or codex / agy returned to the shell, job wait: the run
-  failed, was cancelled or was skipped, 5 agent prompt: the turn failed (codex
-  and agy only).
+  failed, was cancelled or was skipped, 5 agent prompt: the turn failed.
   """

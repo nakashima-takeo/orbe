@@ -36,7 +36,7 @@ final class KeptTabTests: OrbeTestCase {
         state: "working", message: .text(AgentMessage(text: "文言", source: "tool")),
         stateChangedAt: Date(timeIntervalSince1970: 60.5),
         heldEnd: AgentReport.HeldEnd(
-          message: AgentMessage(text: "応答", source: "tool"), hasResponse: true),
+          message: .text(AgentMessage(text: "応答", source: "tool"))),
         hasLeftInput: true),
       run: AgentRun(phase: .working, waitEndedAt: Date(timeIntervalSince1970: 59.5)))
     let failed = KeptTab(
@@ -134,7 +134,7 @@ final class KeptTabTests: OrbeTestCase {
     XCTAssertEqual(
       try kept("report", "completion", "message", "text", as: "a\u{1b}[2J").report?.heldEnd?
         .message,
-      AgentMessage(text: "a[2J", source: "tool"))
+      .text(AgentMessage(text: "a[2J", source: "tool")))
     for outOfRange in [-1e20, 1e20, 1001] {
       XCTAssertEqual(
         try kept("report", "stateChangedAt", as: outOfRange).report?.stateChangedAt,
@@ -197,6 +197,16 @@ final class KeptTabTests: OrbeTestCase {
       try returned(
         AgentRun(phase: .ended, waitEndedAt: Self.receivedAt + 1, endedAt: end), reportedAs: "done"),
       AgentRun(phase: .ended, waitEndedAt: Self.receivedAt))
+  }
+
+  func testTheFailureOfAResponseStillHeldIsKept() throws {
+    let kept = KeptTab(
+      agent: AgentSession(command: "claude", sessionId: "s-1"),
+      report: AgentReport(
+        state: "working", stateChangedAt: Self.receivedAt,
+        heldEnd: AgentReport.HeldEnd(message: .turnFailed(detail: "API Error"))))
+
+    XCTAssertEqual(KeptTab(try kept.encoded(), receivedAt: Self.receivedAt), kept)
   }
 
   func testQuestionsAreDroppedBeforeTheMessageIsShortened() throws {

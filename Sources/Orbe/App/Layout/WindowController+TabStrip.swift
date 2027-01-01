@@ -12,7 +12,8 @@ extension WindowController {
             return TabStrip.Cell(
               index: i, title: tab.displayTitle(workspaceRoot: ws.rootPath),
               glyph: glyph, tabId: tab.id,
-              canResetAgentState: tab.isTerminal && glyph != nil)
+              canResetAgentState: tab.isTerminal && glyph != nil,
+              queuedInstructions: session.queuedInstructions(of: tab))
           },
           colorIndex: WorktreeColor.index(forKey: key.groupKey),
           name: Self.segmentName(key: key.groupKey), isJob: key.isJobTab)
