@@ -1,10 +1,10 @@
 ---
-title: ほかのデバイスからの接続
+title: ほかのデバイスとの接続
 description: 中継と Tailscale の 2 つの接続方法・デバイスの登録・許可動詞・異版互換契約
 updated: 2027-01-02
 ---
 
-# ほかのデバイスからの接続
+# ほかのデバイスとの接続
 
 Mac の設定で登録した iPhone 等のデバイスから、[中継](relay.md)か Tailscale を通して workspace・タブ状態、端末文字、エージェントへの直前の指示と最後の応答を読み、[新しい会話を始め](start.md)、[エージェントに次の指示を送り、見た完了を既読にし](instruct.md)、[質問・許可・計画の承認](requests.md)に答える制御口（[api](api.md) 同一処理、許可動詞のみ分離）。通信はすべて[暗号化した接続](secure-channel.md)で行う。通信型は独立パッケージ `Packages/OrbeRemoteWire`（Foundation・CryptoKit）が正本で、アプリ側が Orbe 本体の依存を取得せずに共有できる。
 

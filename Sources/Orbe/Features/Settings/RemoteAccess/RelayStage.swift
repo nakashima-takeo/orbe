@@ -1,7 +1,7 @@
 import Foundation
 
 enum RelayStage: Equatable {
-  case authorizing(account: String?, hasReturned: Bool)
+  case authorizing(account: String?)
   case installing
   case uninstalling
   case connecting(takesMinutes: Bool, isOverdue: Bool)
@@ -9,11 +9,12 @@ enum RelayStage: Equatable {
   @MainActor
   func sentences(_ l10n: LocalizationStore) -> [String] {
     switch self {
-    case .authorizing(let account, let hasReturned):
+    case .authorizing(let account):
       [
-        account.map { l10n.format(.settingsRelayAccountAuthorizing, $0) }
-          ?? l10n.string(.settingsRelayAuthorizing)
-      ] + (hasReturned ? [l10n.string(.settingsRelayStuck)] : [])
+        l10n.string(.settingsRelayAuthorizing),
+        account.map { l10n.format(.settingsRelaySelectAccount, $0) }
+          ?? l10n.string(.settingsRelaySelectOneAccount),
+      ]
     case .installing: [l10n.string(.settingsRelayInstalling)]
     case .uninstalling: [l10n.string(.settingsRelayUninstalling)]
     case .connecting(let takesMinutes, let isOverdue):
@@ -40,7 +41,7 @@ struct RelaySetupFailure {
   }
 
   @MainActor
-  func sentences(_ l10n: LocalizationStore) -> [String] {
+  func text(_ l10n: LocalizationStore) -> String {
     let message =
       switch reason {
       case .receiverFailed(let reason): l10n.format(.settingsRelayReceiverFailed, reason)
@@ -57,8 +58,7 @@ struct RelaySetupFailure {
           rejection.text)
       case .notSaved(let reason): l10n.format(.settingsRelayNotSaved, reason)
       }
-    return [leftover.map { l10n.format(.settingsRelayLeftover, message, $0) } ?? message]
-      + (reason == .authorizationTimedOut ? [l10n.string(.settingsRelayStuck)] : [])
+    return leftover.map { l10n.format(.settingsRelayLeftover, message, $0) } ?? message
   }
 }
 
@@ -67,8 +67,8 @@ extension RelayInstaller.State {
 
   func stage(in account: String?) -> RelayStage? {
     switch self {
-    case .running(let operation, .authorizing(let hasReturned)):
-      .authorizing(account: operation == .install ? nil : account, hasReturned: hasReturned)
+    case .running(let operation, .authorizing):
+      .authorizing(account: operation == .install ? nil : account)
     case .running(.uninstall, .working): .uninstalling
     case .running(_, .working): .installing
     case .idle, .done, .failed: nil

@@ -31,8 +31,7 @@ extension RemoteAccess {
 
   var routeChoice: RouteChoice {
     if let route = contents?.route { return .use(route) }
-    guard offersRelay else { return .use(.tailscale) }
-    return isOnTailnet ? .ask : .use(.relay)
+    return offersRelay ? .ask : .use(.tailscale)
   }
 
   // 中継を設置していなければ、先に設置する。
@@ -44,6 +43,6 @@ extension RemoteAccess {
     closeOffer(nil)
     disconnectAll()
     refresh()
-    if !devices.isEmpty { offerRegistration() }
+    if !devices.isEmpty { offerRegistration(by: route) }
   }
 }

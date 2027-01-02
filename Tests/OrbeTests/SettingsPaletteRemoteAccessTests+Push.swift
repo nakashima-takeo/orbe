@@ -8,14 +8,17 @@ extension SettingsPaletteRemoteAccessTests {
   private var now: RemoteTimestamp { RemoteTimestamp(RemoteMac.date) }
 
   private func keyRow(_ palette: SettingsPaletteModel) -> PaletteModel.RowItem? {
-    palette.render.rows.first { $0.label == "通知の鍵" }
+    palette.render.rows.first { $0.label == "iPhone への通知" }
   }
 
   func testTheKeyIsImportedReplacedAndDeletedOnItsPage() throws {
-    let palette = openList(makeMac())
-    XCTAssertEqual(keyRow(palette)?.detail, "取り込むと、待ちと完了をデバイスに通知します")
-    try activate("通知の鍵", in: palette)
-    XCTAssertEqual(palette.render.breadcrumb, "‹ ほかのデバイスからの接続 › 通知の鍵")
+    let mac = makeMac()
+    let palette = openList(mac)
+    XCTAssertNil(keyRow(palette), "登録も鍵も無い間は出さない")
+    _ = try mac.register()
+    XCTAssertEqual(keyRow(palette)?.detail, "未設定")
+    try activate("iPhone への通知", in: palette)
+    XCTAssertEqual(palette.render.breadcrumb, "‹ ほかのデバイスとの接続 › iPhone への通知")
     XCTAssertEqual(labels(palette), ["鍵のファイルを選択"])
     palette.render.onActivate()
     XCTAssertEqual(labels(palette), ["鍵のファイルを選択"], "選ばずに閉じただけで、画面が変わった")
@@ -34,14 +37,16 @@ extension SettingsPaletteRemoteAccessTests {
     try Data("x".utf8).write(to: broken)
     chosenKeyFile = broken
     palette.render.onActivate()
-    XCTAssertEqual(labels(palette).first, "通知の鍵として読み取れません")
+    XCTAssertEqual(labels(palette).first, "このファイルは、鍵として読み取れません")
 
     chosenKeyFile = try PushKeyTests.keyFile("AuthKey_ZZ99ZZ99ZZ.p8")
     palette.render.onActivate()
     XCTAssertEqual(labels(palette), ["鍵のファイルを選択", "鍵を削除"], "前の失敗が残った")
     palette.render.onLeft()
-    XCTAssertEqual(selected(palette)?.label, "通知の鍵")
-    XCTAssertEqual(selected(palette)?.detail, "鍵の ID: ZZ99ZZ99ZZ")
+    XCTAssertEqual(selected(palette)?.label, "iPhone への通知")
+    XCTAssertEqual(selected(palette)?.detail, "設定済み")
+    mac.access.remove(mac.access.devices[0].deviceKey)
+    XCTAssertEqual(selected(palette)?.label, "iPhone への通知", "登録を解除しても、鍵を削除できる")
 
     XCTAssertTrue(palette.render.onRight())
     XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o500), 0)
@@ -55,6 +60,8 @@ extension SettingsPaletteRemoteAccessTests {
     XCTAssertNil(pushKeys.key)
     XCTAssertEqual(labels(palette), ["鍵のファイルを選択"])
     XCTAssertEqual(selected(palette)?.label, "鍵のファイルを選択")
+    palette.render.onLeft()
+    XCTAssertEqual(selected(palette)?.label, "デバイスを登録", "受け付けの切り替えを選ばない")
   }
 
   func testAKeyRejectedByAppleIsShownWithTheReason() throws {
@@ -80,7 +87,7 @@ extension SettingsPaletteRemoteAccessTests {
       XCTAssertEqual(keyRow(palette)?.failure, true)
       XCTAssertNil(palette.render.rows.last?.leading, "鍵の問題を、デバイスの問題とも示した")
     }
-    try activate("通知の鍵", in: palette)
+    try activate("iPhone への通知", in: palette)
     XCTAssertEqual(palette.render.rows.first?.label.hasPrefix("Apple に拒否されました"), true)
     mac.access.updatePush(of: device.publicKey) { $0.failure = nil }
     XCTAssertEqual(labels(palette), ["鍵のファイルを選択", "鍵を削除"])

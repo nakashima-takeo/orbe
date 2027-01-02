@@ -63,15 +63,15 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
   func testTheRowIsInTheAppSectionAndFoundByItsNote() throws {
     XCTAssertNil(makePalette(nil).rootRowIndex(for: .subpalette(.remoteAccess)))
     let palette = makePalette(makeMac().access)
-    for query in ["iPhone", "Tailscale", "Cloudflare", "接続方法", "ほかのデバイス", "通知の鍵"] {
+    for query in ["iPhone", "Tailscale", "Cloudflare", "接続方法", "ほかのデバイス", "iPhone への通知"] {
       palette.render.query = query
       palette.render.onQueryChange()
-      XCTAssertEqual(labels(palette), ["アプリ", "ほかのデバイスからの接続"], query)
+      XCTAssertEqual(labels(palette), ["アプリ", "ほかのデバイスとの接続"], query)
     }
     palette.render.onActivate()
-    XCTAssertEqual(palette.render.breadcrumb, "‹ ほかのデバイスからの接続")
+    XCTAssertEqual(palette.render.breadcrumb, "‹ ほかのデバイスとの接続")
     palette.render.onLeft()
-    XCTAssertEqual(selected(palette)?.label, "ほかのデバイスからの接続")
+    XCTAssertEqual(selected(palette)?.label, "ほかのデバイスとの接続")
   }
 
   func testTheAcceptanceRowTellsWhyDevicesCanOrCannotConnect() throws {
@@ -127,14 +127,14 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
     XCTAssertEqual(palette.render.rows.first?.failure, true)
     XCTAssertEqual(selected(palette)?.label, "接続を受け付ける  オン")
     palette.render.onActivate()
-    XCTAssertEqual(labels(palette), ["接続を受け付ける  オフ", "デバイスを登録", "通知の鍵"])
+    XCTAssertEqual(labels(palette), ["接続を受け付ける  オフ", "デバイスを登録"])
   }
 
   func testLeavingTheRegistrationPageWithdrawsTheInfo() throws {
     let mac = makeMac()
     let palette = try openRegistration(mac)
     XCTAssertTrue(mac.access.isEnabled, "登録が無いときは、開くだけで受け付けもオンになる")
-    XCTAssertEqual(labels(palette), ["登録の情報をコピー"])
+    XCTAssertEqual(labels(palette), ["QR コードの内容をコピー"])
     XCTAssertNotNil(palette.render.customBody)
     palette.render.onEscape()
     XCTAssertNil(mac.access.offer)
@@ -155,15 +155,15 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
     mac.clock.advance(by: RegistrationOffer.lifetime)
     XCTAssertEqual(labels(palette), ["新しい QR コードを表示"])
     palette.render.onActivate()
-    XCTAssertEqual(labels(palette), ["登録の情報をコピー"])
+    XCTAssertEqual(labels(palette), ["QR コードの内容をコピー"])
     XCTAssertNotEqual(mac.access.registrationInfo?.secret, first.secret)
   }
 
   func testTheCopiedTextIsTheShownInfo() throws {
     let mac = makeMac()
     let palette = try openRegistration(mac)
-    palette.render.onActivate()
-    XCTAssertEqual(labels(palette), ["登録の情報をコピー  コピー済み"])
+    try activate("QR コードの内容をコピー", in: palette)
+    XCTAssertEqual(labels(palette), ["QR コードの内容をコピー  コピー済み"])
     let text = try XCTUnwrap(AppPasteboard.current.string(forType: .string))
     XCTAssertEqual(try RegistrationInfo(text: text), mac.access.registrationInfo)
   }
@@ -210,9 +210,8 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
     XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o700), 0)
     let reason = try XCTUnwrap(mac.access.offer?.saveFailure)
     let message = "設定を保存できなかったため、デバイスを登録できませんでした（\(reason)）。もう一度登録してください。"
-    XCTAssertEqual(labels(palette), [message, "登録の情報をコピー"])
+    XCTAssertEqual(labels(palette), [message, "QR コードの内容をコピー"])
     XCTAssertEqual(palette.render.rows.first?.failure, true)
-    XCTAssertEqual(selected(palette)?.label, "登録の情報をコピー")
     mac.monitor.change(to: nil)
     XCTAssertEqual(labels(palette), [message], "QR コードを表示できない間も、理由を残す")
     mac.monitor.change(to: RemoteMac.loopback)
@@ -234,15 +233,15 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
     XCTAssertEqual(
       labels(palette),
       [
-        "接続の暗号化に使う鍵を作成できませんでした（\(reason)）。"
-          + "再試行しても作成できない場合は、Mac を再起動してから、もう一度登録してください。",
+        "暗号化に使う鍵を作成できませんでした（\(reason)）。"
+          + "再試行しても作成できない場合は、Mac を再起動してください。",
         "再試行",
       ])
     XCTAssertEqual(palette.render.rows.first?.failure, true)
     XCTAssertEqual(selected(palette)?.label, "再試行")
     failure = nil
     palette.render.onActivate()
-    XCTAssertEqual(labels(palette), ["登録の情報をコピー"])
+    XCTAssertEqual(labels(palette), ["QR コードの内容をコピー"])
   }
 
   func testAWrongNumberIsTurnedDownBeforeOrAfterTheRegistration() throws {
@@ -256,7 +255,7 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
       proposal.wire.waitForDisconnect()
       XCTAssertEqual(mac.access.devices.count, 0)
       palette.render.onActivate()
-      XCTAssertEqual(labels(palette), ["登録の情報をコピー"])
+      XCTAssertEqual(labels(palette), ["QR コードの内容をコピー"])
     }
   }
 
@@ -267,7 +266,7 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
     XCTAssertEqual(labels(palette), [])
     XCTAssertTrue(palette.render.customBodyFocusesCard)
     mac.monitor.change(to: RemoteMac.loopback)
-    XCTAssertEqual(selected(palette)?.label, "登録の情報をコピー")
+    XCTAssertEqual(labels(palette), ["QR コードの内容をコピー"])
   }
 
   func testUnregisteringReturnsToTheListAndTellsUntilItIsSaved() throws {
@@ -277,7 +276,7 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
     let palette = openList(mac)
     XCTAssertEqual(selected(palette)?.label, "接続を受け付ける  オン")
     try activate(device.name, in: palette)
-    XCTAssertEqual(palette.render.breadcrumb, "‹ ほかのデバイスからの接続 › iPhone")
+    XCTAssertEqual(palette.render.breadcrumb, "‹ ほかのデバイスとの接続 › iPhone")
     XCTAssertEqual(selected(palette)?.label, "登録を解除")
 
     XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o500), 0)
@@ -290,14 +289,13 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
     XCTAssertEqual(
       labels(palette),
       [
-        "設定を保存できませんでした（\(reason)）。次に「接続を受け付ける」かデバイスの登録を変えたときと、"
-          + "Orbe を終了したときに、もう一度保存します。保存できないまま開き直すと、変更が元に戻ることがあります。",
-        "接続を受け付ける  オフ", "デバイスを登録", "通知の鍵",
+        "設定を保存できませんでした（\(reason)）。次に変更したときと、Orbe の終了時に、もう一度保存します。",
+        "接続を受け付ける  オフ", "デバイスを登録",
       ])
     XCTAssertEqual(palette.render.rows.first?.failure, true)
 
     palette.render.onActivate()
-    XCTAssertEqual(labels(palette), ["接続を受け付ける  オン", "デバイスを登録", "通知の鍵"])
+    XCTAssertEqual(labels(palette), ["接続を受け付ける  オン", "デバイスを登録"])
   }
 
   func testTheDevicePageClosesWhenTheDeviceUnregistersItself() throws {
@@ -308,10 +306,10 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
     let palette = openList(mac)
     try activate(device.name, in: palette)
     try wire.accepts("unregister")
-    XCTAssertEqual(palette.render.breadcrumb, "‹ ほかのデバイスからの接続")
+    XCTAssertEqual(palette.render.breadcrumb, "‹ ほかのデバイスとの接続")
     XCTAssertEqual(
       labels(palette),
-      ["接続を受け付ける  オン", "デバイスを登録", "通知の鍵", "登録済みのデバイス", "iPad"])
+      ["接続を受け付ける  オン", "デバイスを登録", "iPhone への通知", "登録済みのデバイス", "iPad"])
     XCTAssertEqual(selected(palette)?.label, "iPad", "受け付けの切り替えを選ばない")
   }
 

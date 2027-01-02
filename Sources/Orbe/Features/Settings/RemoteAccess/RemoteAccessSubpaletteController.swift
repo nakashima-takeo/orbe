@@ -17,17 +17,16 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
   enum Page: Equatable {
     case list
     case choice
-    case registration(by: RemoteRoute, from: Origin)
+    case registration(by: RemoteRoute, isChange: Bool)
     case change
     case relay
     case pushKey
     case device(Data)
   }
 
-  enum Origin {
-    case list
-    case choice
-    case change
+  private enum Selection {
+    case automatic
+    case row(RemoteAccessRows.Kind)
   }
 
   let id: SettingsSubpaletteID = .remoteAccess
@@ -36,11 +35,10 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
   let host: SettingsSubpaletteHost
   var page: Page = .list
   private var rows: [RemoteAccessRows.Kind] = []
-  private var pendingSelection: RemoteAccessRows.Kind?
+  private var pendingSelection: Selection?
   var notice = ""
   var errorMessage: String?
   var isCopied = false
-  var choice: RemoteAccess.RouteChoice
   var placement: RelayInstaller.Placement?
   var hasChangedRoute = false
   var cancelOverdue: () -> Void = {}
@@ -50,10 +48,10 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
     self.settings = settings
     self.host = host
     let access = settings.access
-    choice = access.routeChoice
-    pendingSelection = access.devices.isEmpty ? .register : .acceptance
+    pendingSelection = .row(access.devices.isEmpty ? .register : .acceptance)
     settleRelayJob()
     listener = access.addListener { [weak self] in
+      self?.leaveMissingPage()
       self?.settleRelayJob()
       self?.rebuildKeepingSelection()
     }
@@ -105,23 +103,28 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
     if !isActionable { palette.hint = l10n.string(.settingsHarnessPluginDetailHintBack) }
     guard let pending = pendingSelection else { return nil }
     pendingSelection = nil
-    if let index = rows.firstIndex(of: pending), palette.rows[index].enabled { return index }
-    return palette.automaticSelection
+    let index = { (row: RemoteAccessRows.Kind) in
+      self.rows.firstIndex(of: row).flatMap { palette.rows[$0].enabled ? $0 : nil }
+    }
+    if case .row(let row) = pending, let found = index(row) { return found }
+    // 選んでいた行が一覧から消えても、受け付けの切り替えを選ばない。
+    let substitute = page == .list ? index(.register) ?? index(.route) : nil
+    return substitute ?? palette.automaticSelection
   }
 
   private func leaveMissingPage() {
     if case .device(let key) = page, shownDevice == nil {
       page = .list
-      pendingSelection = .device(key)
+      pendingSelection = .row(.device(key))
     }
-    if case .device(let key)? = pendingSelection,
+    if case .row(.device(let key))? = pendingSelection,
       !access.devices.contains(where: { $0.deviceKey == key })
     {
-      pendingSelection = rowAfterUnregistering
+      pendingSelection = .row(rowAfterUnregistering)
     }
     if page == .relay, access.relay == nil, !job.isRunning {
       page = .list
-      pendingSelection = .register
+      pendingSelection = .row(.relay)
     }
   }
 
@@ -134,20 +137,19 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
       palette.caption = notice
       palette.hint = l10n.string(.settingsRemoteAccessListHint)
       return RemoteAccessRows.list(
-        .init(
-          settings: settings, asksPermission: choice == .use(.relay) && access.relay == nil,
-          errorMessage: errorMessage), l10n: l10n)
+        .init(settings: settings, errorMessage: errorMessage), l10n: l10n)
     case .choice:
       palette.breadcrumb = l10n.string(.settingsRemoteAccessRegisterBreadcrumb)
       palette.hint = l10n.string(.settingsSubHintOpen)
-      return RemoteAccessRows.choicePage(hasRelay: access.relay != nil, l10n: l10n)
+      return RemoteAccessRows.choicePage(
+        in: access, failure: job.setupFailure, l10n: l10n)
     case .registration(let route, _):
       palette.breadcrumb = l10n.string(.settingsRemoteAccessRegisterBreadcrumb)
       return renderRegistration(by: route, into: palette)
     case .change:
       palette.breadcrumb = l10n.string(.settingsRouteBreadcrumb)
       return RemoteAccessRows.changePage(
-        to: otherRoute, hasRelay: access.relay != nil, errorMessage: errorMessage, l10n: l10n)
+        to: otherRoute, in: access, errorMessage: errorMessage, l10n: l10n)
     case .relay:
       palette.breadcrumb = l10n.string(.settingsRelayBreadcrumb)
       return renderRelay(into: palette)
@@ -175,34 +177,35 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
     }
     return RemoteAccessRows.registration(
       .init(
-        state: state, isCopied: isCopied, banner: banner, alternative: alternative,
-        relay: access.relay, needsManualRevocation: needsManualRevocation), l10n: l10n)
+        state: state, isCopied: isCopied, banner: banner, access: access,
+        needsManualRevocation: needsManualRevocation), l10n: l10n)
   }
 
   private func renderRelay(into palette: PaletteModel) -> [RemoteAccessRows.Row] {
     if let relay = access.relay, !job.isRunning {
       let news = settings.hasNewRelayProgram ? l10n.string(.settingsRelayNewProgram) : ""
-      palette.caption = [notice, relay.account.name, relay.url.absoluteString, news]
-        .filter { !$0.isEmpty }.joined(separator: "\n")
+      palette.caption = [
+        notice, relay.account.name, relay.url.absoluteString, news,
+        l10n.string(.settingsRelayNeedsPermission),
+      ].filter { !$0.isEmpty }.joined(separator: "\n")
     }
     return RemoteAccessRows.relayPage(
-      .init(
-        relay: access.relay, job: job, isMissing: access.isRelayMissing,
-        keepsDevices: keepsDevices, hasDevices: !access.devices.isEmpty,
-        needsManualRevocation: needsManualRevocation), l10n: l10n)
+      .init(access: access, job: job, needsManualRevocation: needsManualRevocation), l10n: l10n)
   }
 
   func handleActivate() {
     guard host.isRowEnabled(at: host.selectedIndex), let row = selectedRow else { return }
     switch row {
-    case .acceptance: access.setEnabled(!access.isEnabled)
+    case .acceptance:
+      errorMessage = nil
+      access.setEnabled(!access.isEnabled)
     case .register: chooseRoute()
     case .pushKey: show(.pushKey, selecting: .chooseKey)
     case .device(let key): show(.device(key), selecting: .unregister(key))
     case .copy: copyRegistrationInfo()
     case .chooseKey:
       guard let file = settings.chooseKeyFile() else { return }
-      changeKey(orShow: .settingsPushKeySaveFailed) {
+      changeKey(orShow: .settingsSaveFailed) {
         try settings.pushKeys.importKey(from: file)
       }
     case .deleteKey:
@@ -210,7 +213,7 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
     case .unregister(let key): access.remove(key)
     case .decline(let candidate): access.decline(candidate)
     case .approve(let candidate):
-      pendingSelection = .close
+      pendingSelection = .row(.close)
       access.approve(candidate)
     case .close: _ = goBack()
     case .renew, .registerBy, .route, .changeRoute: handleRoute(row)
@@ -248,12 +251,12 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
     switch page {
     case .list: return false
     case .choice: show(.list, selecting: .register)
-    case .registration(_, let origin): leaveRegistration(to: origin)
+    case .registration(let route, let isChange): leaveRegistration(by: route, isChange: isChange)
     case .change: show(.list, selecting: .route)
     case .relay:
       switch job {
       case .running(let operation, .authorizing), .failed(let operation, _, _):
-        pendingSelection = operation == .uninstall ? .deleteRelay : .reinstallRelay
+        pendingSelection = .row(operation == .uninstall ? .deleteRelay : .reinstallRelay)
         installer?.leave()
       case .idle, .running(_, .working), .done: show(.list, selecting: .relay)
       }
@@ -264,55 +267,56 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
   }
 
   func show(
-    _ next: Page, selecting selection: RemoteAccessRows.Kind, notice: String = ""
+    _ next: Page, selecting row: RemoteAccessRows.Kind? = nil, notice: String = ""
   ) {
     leaveWork(for: next)
     page = next
-    choice = access.routeChoice
     self.notice = notice
     errorMessage = nil
     isCopied = false
-    pendingSelection = selection
+    pendingSelection = row.map { .row($0) } ?? .automatic
+    settleRelayJob()
     host.requestRebuild(refocus: true)
   }
 
   private func leaveWork(for next: Page?) {
     switch page {
-    case .registration:
+    case .registration(let route, _):
+      if case .registration(route, _) = next { return }
+      if route == .relay { installer?.leave() }
       if case .registration = next { return }
       access.closeRegistration()
-      installer?.leave()
       placement = nil
       hasChangedRoute = false
     case .relay:
-      if case .registration = next { return }
-      installer?.leave()
+      if next == nil { installer?.leave() }
     case .list, .choice, .change, .pushKey, .device: break
     }
   }
 
-  private func leaveRegistration(to origin: Origin) {
+  private func leaveRegistration(by route: RemoteRoute, isChange: Bool) {
     if case .running(let operation, .authorizing) = job {
       guard operation == .install else {
         installer?.leave()
         return
       }
-      switch origin {
-      case .list: break
-      case .choice: return show(.choice, selecting: .registerBy(.relay))
-      case .change: return show(.change, selecting: .changeRoute(.relay))
-      }
+      if isChange { return show(.change, selecting: .changeRoute(.relay)) }
     }
-    guard let device = access.newDevice else {
-      return show(.list, selecting: origin == .change ? .route : .register)
+    if let device = access.newDevice {
+      show(
+        .list, selecting: .device(device.deviceKey),
+        notice: l10n.format(.settingsRemoteAccessRegistered, device.name))
+    } else if isChange {
+      show(.list, selecting: .route)
+    } else if access.routeChoice == .ask {
+      show(.choice, selecting: .registerBy(route))
+    } else {
+      show(.list, selecting: .register)
     }
-    show(
-      .list, selecting: .device(device.deviceKey),
-      notice: l10n.format(.settingsRemoteAccessRegistered, device.name))
   }
 
   func rebuildKeepingSelection() {
-    pendingSelection = pendingSelection ?? selectedRow ?? .copy
+    pendingSelection = pendingSelection ?? selectedRow.map { .row($0) } ?? .automatic
     host.requestRebuild()
   }
 

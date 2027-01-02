@@ -44,7 +44,7 @@ struct RelayJob {
       }
       if operation == .uninstall {
         try await api.deleteWorker(address.name, in: account)
-        try save { try store.removeRelay() }
+        store.removeRelay()
         return .uninstalled
       }
       guard try await api.hasWorker(address.name, in: account) else {
@@ -78,7 +78,7 @@ struct RelayJob {
     } catch {
       throw Unfinished(worker: address.name, account: account, reason: error)
     }
-    return .init(kind: kind, isSubdomainNew: isSubdomainNew)
+    return .init(kind: kind, isSubdomainNew: isSubdomainNew, route: store.route)
   }
 
   private func renew(
@@ -99,7 +99,8 @@ struct RelayJob {
         RelayInstallation(
           url: current.url, token: token, account: account, programHash: program.hash))
     }
-    return .init(kind: hasMoved ? .moved : .updated, isSubdomainNew: isSubdomainNew)
+    return .init(
+      kind: hasMoved ? .moved : .updated, isSubdomainNew: isSubdomainNew, route: store.route)
   }
 
   private func subdomain(

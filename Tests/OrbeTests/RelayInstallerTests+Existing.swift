@@ -24,7 +24,7 @@ extension RelayInstallerTests {
     XCTAssertTrue(installer.hasNewProgram(for: old))
     XCTAssertEqual(
       try finish(.reinstall, for: store),
-      .done(.placed(.init(kind: .updated, isSubdomainNew: false))))
+      .done(.placed(.init(kind: .updated, isSubdomainNew: false, route: nil))))
     let new = try XCTUnwrap(store.relay)
     XCTAssertEqual([new.url], [old.url])
     XCTAssertEqual(new.token, old.token)
@@ -40,7 +40,7 @@ extension RelayInstallerTests {
     cloudflare.subdomain = "renamed"
     XCTAssertEqual(
       try finish(.reinstall, for: store),
-      .done(.placed(.init(kind: .moved, isSubdomainNew: false))))
+      .done(.placed(.init(kind: .moved, isSubdomainNew: false, route: nil))))
     let new = try XCTUnwrap(store.relay)
     XCTAssertEqual(new.url.absoluteString, "https://\(Self.name).renamed.workers.dev")
     XCTAssertNotEqual(new.token, old.token)
@@ -53,7 +53,7 @@ extension RelayInstallerTests {
     cloudflare.workers = []
     XCTAssertEqual(
       try finish(.reinstall, for: store),
-      .done(.placed(.init(kind: .replacement, isSubdomainNew: false))))
+      .done(.placed(.init(kind: .replacement, isSubdomainNew: false, route: nil))))
     let name = try XCTUnwrap(cloudflare.workers.first)
     XCTAssertNotEqual(name, Self.name)
     XCTAssertEqual(store.relay?.url.absoluteString, "https://\(name).example.workers.dev")

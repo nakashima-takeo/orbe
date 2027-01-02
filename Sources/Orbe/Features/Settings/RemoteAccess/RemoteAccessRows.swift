@@ -35,7 +35,6 @@ enum RemoteAccessRows {
 
   struct ListPage {
     let settings: RemoteAccessSettings
-    let asksPermission: Bool
     let errorMessage: String?
   }
 
@@ -48,7 +47,7 @@ enum RemoteAccessRows {
         l10n.format(.settingsRemoteAccessNotSaved, $0.localizedDescription)
       },
       page.errorMessage,
-      (installer?.state.setupFailure?.sentences(l10n)).map { joined($0, l10n: l10n) },
+      installer?.state.setupFailure?.text(l10n),
     ]
     let revocation =
       installer?.needsManualRevocation == true ? addingRevocation(to: [], l10n: l10n) : []
@@ -57,12 +56,12 @@ enum RemoteAccessRows {
       messages.compactMap { $0.map { failure($0) } } + revocation
       + [
         acceptance(access, hasRouteRow: route != nil, l10n: l10n),
-        register(access, asksPermission: page.asksPermission, l10n: l10n),
+        register(access, l10n: l10n),
         route.map {
           self.route($0, status: access.status, opensPage: !access.devices.isEmpty, l10n: l10n)
         },
         access.relay.map { relay($0, hasNewProgram: settings.hasNewRelayProgram, l10n: l10n) },
-        pushKey(settings, l10n: l10n),
+        hasPushKeyRow(settings) ? pushKey(settings, l10n: l10n) : nil,
       ].compactMap(\.self)
     guard !access.devices.isEmpty else { return rows }
     let header: Row = (
@@ -89,9 +88,7 @@ enum RemoteAccessRows {
     )
   }
 
-  private static func register(
-    _ access: RemoteAccess, asksPermission: Bool, l10n: LocalizationStore
-  ) -> Row {
+  private static func register(_ access: RemoteAccess, l10n: LocalizationStore) -> Row {
     let title = l10n.string(.settingsRemoteAccessRegister)
     guard access.canRegister else {
       let isPaused = !access.isEnabled && !access.devices.isEmpty
@@ -103,7 +100,7 @@ enum RemoteAccessRows {
       )
     }
     return noted(
-      .register, title, registerNote(asksPermission: asksPermission, l10n: l10n), chevron: true)
+      .register, title, l10n.string(.settingsRemoteAccessRegisterNote), chevron: true)
   }
 
   private static func device(
@@ -122,24 +119,22 @@ enum RemoteAccessRows {
   }
 
   static func action(
-    _ kind: Kind, _ label: L10nKey, chevron: Bool = false, pinned: Bool = false, note: [String],
+    _ kind: Kind, _ label: L10nKey, chevron: Bool = false, note: [L10nKey],
     l10n: LocalizationStore
   ) -> Row {
     noted(
-      kind, l10n.string(label), joined(note, l10n: l10n), chevron: chevron, pinned: pinned)
+      kind, l10n.string(label), joined(note.map { l10n.string($0) }, l10n: l10n), chevron: chevron)
   }
 
   static func noted(
-    _ kind: Kind, _ title: String, _ note: String, isFailure: Bool = false, chevron: Bool,
-    pinned: Bool = false
+    _ kind: Kind, _ title: String, _ note: String, isFailure: Bool = false, chevron: Bool
   ) -> Row {
     (
       kind,
       PaletteModel.RowItem(
         label: title, chevron: chevron, failure: isFailure, detail: note,
         customContent: AnyView(
-          RemoteAccessActionRow(title: title, note: note, isFailure: isFailure, chevron: chevron)),
-        pinned: pinned)
+          RemoteAccessActionRow(title: title, note: note, isFailure: isFailure, chevron: chevron)))
     )
   }
 
@@ -163,8 +158,7 @@ enum RemoteAccessRows {
     let state: RemoteRegistrationState
     let isCopied: Bool
     let banner: [String]
-    let alternative: RemoteRoute?
-    let relay: RelayInstallation?
+    let access: RemoteAccess
     let needsManualRevocation: Bool
   }
 
@@ -172,23 +166,29 @@ enum RemoteAccessRows {
     var rows = registration(page.state, page, l10n: l10n)
     guard !page.state.isAboutNumber else { return rows }
     if page.needsManualRevocation { rows = addingRevocation(to: rows, l10n: l10n) }
-    if case .ready = page.state, !page.banner.isEmpty {
-      rows.insert(prompt(page.banner, l10n: l10n), at: 0)
-    }
-    guard let route = page.alternative, page.state.offers(route) else { return rows }
-    return rows + [alternative(route, hasRelay: page.relay != nil, l10n: l10n)]
+    guard case .ready = page.state else { return rows }
+    let banner = page.banner.isEmpty ? [] : [prompt(page.banner, l10n: l10n)]
+    return banner + rows + [copy(isCopied: page.isCopied, l10n: l10n)]
+  }
+
+  private static func copy(isCopied: Bool, l10n: LocalizationStore) -> Row {
+    let label = l10n.string(.settingsRemoteAccessCopy)
+    let copied = "  " + l10n.string(.harnessMarkdownCopied)
+    return (
+      .copy,
+      PaletteModel.RowItem(
+        label: isCopied ? label + copied : label,
+        detail: l10n.string(.settingsRemoteAccessCopyNote), pinned: true,
+        needsExplicitSelection: true)
+    )
   }
 
   private static func registration(
     _ state: RemoteRegistrationState, _ page: RegistrationPage, l10n: LocalizationStore
   ) -> [Row] {
     switch state {
-    case .ready(_, let offer):
-      let label = l10n.string(.settingsRemoteAccessCopy)
-      let copied = "  " + l10n.string(.harnessMarkdownCopied)
-      return registerFailure(of: offer, l10n: l10n) + [
-        (.copy, PaletteModel.RowItem(label: page.isCopied ? label + copied : label))
-      ]
+    case .ready(_, let offer): return registerFailure(of: offer, l10n: l10n)
+    case .unavailable(_, let offer): return registerFailure(of: offer, l10n: l10n)
     case .confirming(let candidate, _):
       return [
         (
@@ -217,25 +217,26 @@ enum RemoteAccessRows {
       return [
         failure(message), (.renew, PaletteModel.RowItem(label: l10n.string(.updateRetry))),
       ]
-    case .unavailable(_, let offer): return registerFailure(of: offer, l10n: l10n)
     case .setup(let stage): return self.stage(stage, l10n: l10n)
     case .setupFailed(let failure):
-      return setupFailure(failure, keepsDevices: false, l10n: l10n)
+      return setupFailure(failure, in: page.access, l10n: l10n)
     case .relayFailed(let status, let offer):
-      return registerFailure(of: offer, l10n: l10n) + relayFailure(status, page.relay, l10n: l10n)
+      return registerFailure(of: offer, l10n: l10n)
+        + relayFailure(status, in: page.access, l10n: l10n)
     }
   }
 
   private static func relayFailure(
-    _ status: RelayConnector.Status, _ relay: RelayInstallation?, l10n: LocalizationStore
+    _ status: RelayConnector.Status, in access: RemoteAccess, l10n: LocalizationStore
   ) -> [Row] {
-    let isMissing = status == .missing
-    let message =
-      isMissing
-      ? l10n.string(.settingsRelayMissing) : statusText(.relay(status), l10n: l10n)
-    guard let relay, isMissing || status == .refused else { return [failure(message)] }
-    let note = isMissing ? L10nKey.settingsRelayReplaceNote : .settingsRelayReinstallNote
-    return [failure(message), reinstall(relay, notes: [note], l10n: l10n)]
+    let reason: L10nKey? =
+      switch status {
+      case .missing: .settingsRelayMissing
+      case .refused: .settingsRelayRefused
+      case .connecting, .waiting, .unreachable, .limitReached: nil
+      }
+    guard let reason else { return [failure(statusText(.relay(status), l10n: l10n))] }
+    return [failure(l10n.string(reason)), reinstall(in: access, l10n: l10n)]
   }
 
   private static func registerFailure(

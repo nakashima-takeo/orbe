@@ -92,9 +92,6 @@ final class RemoteAccess {
 
   var canRegister: Bool { contents != nil && (isEnabled || devices.isEmpty) }
 
-  // Tailscale の変化を見張るのは待ち受ける間だけなので、そのほかの時にも読めるようにする。
-  var isOnTailnet: Bool { monitor.readOnce() != nil }
-
   var status: Status {
     if case .failure(let error) = identity.id { return .failed(Self.reason(error)) }
     guard isEnabled || devices.isEmpty else { return .off }
@@ -150,10 +147,9 @@ final class RemoteAccess {
     refresh()
   }
 
-  // 接続方法が決まっていれば、渡した値は使わない。省くと、前の登録の情報と同じ方法で作り直す。
-  func offerRegistration(by route: RemoteRoute? = nil) {
+  // 接続方法が決まっていれば、渡した値は使わない。
+  func offerRegistration(by route: RemoteRoute) {
     guard canRegister else { return }
-    let route = route ?? chosenRoute ?? .tailscale
     endOffer(with: nil, answering: ControlError(.registrationExpired))
     chosenRoute = route
     do {

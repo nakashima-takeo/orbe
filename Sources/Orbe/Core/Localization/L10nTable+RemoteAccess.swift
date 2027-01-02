@@ -6,19 +6,19 @@ extension L10n {
       "許可の結果を Orbe で受け取りました。この画面を閉じて、Orbe に戻ってください。",
       "Orbe received the result of the authorization. Close this page and return to Orbe."
     ),
-    .settingsRemoteAccessLabel: ("ほかのデバイスからの接続", "Connections from Other Devices"),
+    .settingsRemoteAccessLabel: ("ほかのデバイスとの接続", "Connections with Other Devices"),
     .settingsRemoteAccessNote: (
       "iPhone などのデバイスから、この Mac の Orbe を使います",
       "Use Orbe on this Mac from an iPhone or other device"
     ),
     .settingsRemoteAccessBreadcrumb: (
-      "‹ ほかのデバイスからの接続", "‹ Connections from Other Devices"
+      "‹ ほかのデバイスとの接続", "‹ Connections with Other Devices"
     ),
     .settingsRemoteAccessRegisterBreadcrumb: (
-      "‹ ほかのデバイスからの接続 › 登録", "‹ Connections from Other Devices › Register"
+      "‹ ほかのデバイスとの接続 › 登録", "‹ Connections with Other Devices › Register"
     ),
     .settingsRemoteAccessDeviceBreadcrumb: (
-      "‹ ほかのデバイスからの接続 › %@", "‹ Connections from Other Devices › %@"
+      "‹ ほかのデバイスとの接続 › %@", "‹ Connections with Other Devices › %@"
     ),
     .settingsRemoteAccessListHint: (
       "↵/→ 切替・開く   ←/esc 戻る", "↵/→ Toggle / Open   ←/esc Back"
@@ -50,12 +50,12 @@ extension L10n {
       "中継サーバーに接続できません", "Can’t connect to the relay server"
     ),
     .settingsRemoteAccessRelayMissing: (
-      "中継サーバーが見つかりません。もう一度設置してください。",
-      "The relay server wasn’t found. Set it up again."
+      "中継サーバーが見つかりません。「中継サーバー」から、もう一度設置してください。",
+      "The relay server wasn’t found. Set it up again from “Relay Server”."
     ),
     .settingsRemoteAccessRelayRefused: (
-      "中継サーバーに拒否されました。もう一度設置してください。",
-      "The relay server refused the connection. Set it up again."
+      "中継サーバーに拒否されました。「中継サーバー」から、もう一度設置してください。",
+      "The relay server refused the connection. Set it up again from “Relay Server”."
     ),
     .settingsRemoteAccessRelayLimitReached: (
       "Cloudflare の無料枠の上限に達しました。%@に戻ります。",
@@ -73,20 +73,17 @@ extension L10n {
     .settingsRemoteAccessScanNote: (
       "Orbe のアプリで QR コードを読み取ってください。", "Scan the QR code with the Orbe app."
     ),
-    .settingsRemoteAccessKeepOpenNote: (
-      "登録が終わるまで、この画面を開いたままにしてください。",
-      "Keep this screen open until the registration is complete."
-    ),
     .settingsRemoteAccessPowerNote: (
-      "登録したデバイスは、この Mac で任意のコマンドを実行できるのと同じ権限を持ちます。",
-      "A registered device has the same power as running any command on this Mac."
+      "登録したデバイスは、この Mac でコマンドを実行できます。",
+      "A registered device can run commands on this Mac."
     ),
     .settingsRemoteAccessRemaining: ("残り %@", "%@ left"),
-    .settingsRemoteAccessCopy: ("登録の情報をコピー", "Copy Registration Info"),
+    .settingsRemoteAccessCopy: ("QR コードの内容をコピー", "Copy QR Code Content"),
+    .settingsRemoteAccessCopyNote: ("カメラで読み取れない場合", "If the camera can’t scan it"),
     .settingsRemoteAccessExpired: ("期限切れ", "Expired"),
     .settingsRemoteAccessConfirmNote: (
-      "デバイスの登録を確認しています。デバイスに同じ番号が表示されていることを確認してください。",
-      "Confirming the device registration. Check that the device shows the same number."
+      "デバイスに同じ番号が表示されていることを確認してください。",
+      "Check that the device shows the same number."
     ),
     .settingsRemoteAccessReconnecting: (
       "デバイスとの接続が切れています。再接続を待っています。",
@@ -108,12 +105,10 @@ extension L10n {
       "If the number was different or never appeared on the device"
     ),
     .settingsRemoteAccessClose: ("閉じる", "Close"),
-    .settingsRemoteAccessDeclined: (
-      "登録の情報を無効にしました", "The registration info is no longer valid"
-    ),
+    .settingsRemoteAccessDeclined: ("QR コードを無効にしました", "The QR code is no longer valid"),
     .settingsRemoteAccessTriedTooOften: (
-      "登録を何度もやり直したため、登録の情報を無効にしました",
-      "Registration was retried too many times, so the registration info is no longer valid"
+      "登録を何度もやり直したため、QR コードを無効にしました",
+      "Registration was retried too many times, so the QR code is no longer valid"
     ),
     .settingsRemoteAccessUnregistered: ("登録を解除しました", "Unregistered"),
     .settingsRemoteAccessRenew: ("新しい QR コードを表示", "Show New QR Code"),
@@ -126,41 +121,37 @@ extension L10n {
       "接続がすぐに切れます。もう一度使うには、登録し直してください。",
       "Disconnects right away. Register the device again to use it."
     ),
+    .settingsSaveFailed: ("設定を保存できませんでした（%@）", "Couldn’t save the settings (%@)"),
     .settingsRemoteAccessNotSaved: (
-      "設定を保存できませんでした（%@）。次に「接続を受け付ける」かデバイスの登録を変えたときと、Orbe を終了したときに、"
-        + "もう一度保存します。保存できないまま開き直すと、変更が元に戻ることがあります。",
-      "Couldn’t save the settings (%@). Orbe tries again when you next change “Accept Connections” "
-        + "or a device registration, and when you quit. "
-        + "If the changes still aren’t saved, they may be undone when you reopen Orbe."
+      "設定を保存できませんでした（%@）。次に変更したときと、Orbe の終了時に、もう一度保存します。",
+      "Couldn’t save the settings (%@). Orbe tries again at the next change and when you quit."
     ),
     .settingsRemoteAccessRegisterNotSaved: (
       "設定を保存できなかったため、デバイスを登録できませんでした（%@）。もう一度登録してください。",
       "Couldn’t save the settings, so the device wasn’t registered (%@). Register it again."
     ),
     .settingsRemoteAccessKeyFailed: (
-      "接続の暗号化に使う鍵を作成できませんでした（%@）。"
-        + "再試行しても作成できない場合は、Mac を再起動してから、もう一度登録してください。",
-      "Couldn’t create the key for encrypting connections (%@). "
-        + "If retrying doesn’t help, restart your Mac and register again."
+      "暗号化に使う鍵を作成できませんでした（%@）。"
+        + "再試行しても作成できない場合は、Mac を再起動してください。",
+      "Couldn’t create the encryption key (%@). If retrying doesn’t help, restart your Mac."
     ),
     .pushWaiting: ("エージェントが入力を待っています", "An agent is waiting for your input"),
     .pushJobWaiting: ("ジョブが確認を待っています", "A job is waiting for confirmation"),
     .pushDone: ("エージェントのターンが終わりました", "An agent’s turn has ended"),
     .pushConnectFailed: ("エージェントの接続に失敗しました", "An agent couldn’t connect"),
-    .settingsPushKey: ("通知の鍵", "Notification Key"),
+    .settingsPushKey: ("iPhone への通知", "iPhone Notifications"),
     .settingsPushKeyBreadcrumb: (
-      "‹ ほかのデバイスからの接続 › 通知の鍵", "‹ Connections from Other Devices › Notification Key"
+      "‹ ほかのデバイスとの接続 › iPhone への通知",
+      "‹ Connections with Other Devices › iPhone Notifications"
     ),
-    .settingsPushKeyNone: (
-      "取り込むと、待ちと完了をデバイスに通知します", "Import a key to get notified on your devices"
-    ),
+    .settingsPushKeyNone: ("未設定", "Not Set Up"),
+    .settingsPushKeySet: ("設定済み", "Set Up"),
     .settingsPushKeyId: ("鍵の ID: %@", "Key ID: %@"),
     .settingsPushKeyRejected: ("Apple に拒否されました: %@", "Rejected by Apple: %@"),
     .settingsPushKeyNote: (
-      "Apple Developer のサイトで作った、Orbe のアプリ宛ての鍵（.p8）を取り込みます。"
-        + "ダウンロードは 1 回だけなので、ほかの Mac で使うために元のファイルを保管してください。",
-      "Import a key (.p8) created for the Orbe app on the Apple Developer site. "
-        + "It can be downloaded only once, so keep the original file for your other Macs."
+      "Apple Developer で作った鍵（.p8）を取り込むと、待ちと完了が iPhone に届きます。",
+      "Import a key (.p8) created on Apple Developer to get notified on your iPhone when an "
+        + "agent is waiting or done."
     ),
     .settingsPushKeyChoose: ("鍵のファイルを選択", "Choose Key File"),
     .settingsPushKeyDelete: ("鍵を削除", "Delete Key"),
@@ -169,14 +160,13 @@ extension L10n {
       "Stops notifications from this Mac. Restoring needs the original file."
     ),
     .settingsPushKeyDeleteFailed: ("鍵を削除できませんでした（%@）", "Couldn’t delete the key (%@)"),
-    .settingsPushKeySaveFailed: (
-      "設定を保存できませんでした（%@）", "Couldn’t save the settings (%@)"
-    ),
     .settingsPushKeyUnknownId: (
       "ファイル名から鍵の ID を読み取れません。ダウンロードしたときの名前（AuthKey_ で始まる名前）に戻してください。",
       "Can’t read the key ID from the file name. Restore the name it was downloaded with (starting with AuthKey_)."
     ),
-    .settingsPushKeyUnreadable: ("通知の鍵として読み取れません", "Can’t read this file as a notification key"),
+    .settingsPushKeyUnreadable: (
+      "このファイルは、鍵として読み取れません", "Can’t read this file as a key"
+    ),
     .settingsPushStatus: ("通知", "Notifications"),
     .settingsPushNoDestination: (
       "宛先が未登録です。デバイスで Orbe のアプリを開き、通知を許可してください。",

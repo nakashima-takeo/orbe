@@ -11,7 +11,6 @@ final class RelayInstallerTests: OrbeTestCase {
   typealias State = RelayInstaller.State
 
   let clock = ManualClock()
-  let notifications = NotificationCenter()
   let cloudflare = CloudflareFake()
   private(set) var installer: RelayInstaller!
   private(set) var broughtToFront = 0
@@ -20,7 +19,7 @@ final class RelayInstallerTests: OrbeTestCase {
     try super.setUpWithError()
     installer = RelayInstaller(
       clientId: "client", program: try .forTest(), send: cloudflare.send,
-      clock: clock.makeTimers().clock, notifications: notifications)
+      clock: clock.makeTimers().clock)
     installer.bringToFront = { [unowned self] in broughtToFront += 1 }
   }
 
@@ -74,7 +73,8 @@ final class RelayInstallerTests: OrbeTestCase {
   func testAnInstallationPlacesTheRelayAndRevokesTheAuthorization() throws {
     let store = RelayStoreFake()
     XCTAssertEqual(
-      try finish(.install, for: store), .done(.placed(.init(kind: .new, isSubdomainNew: false))))
+      try finish(.install, for: store),
+      .done(.placed(.init(kind: .new, isSubdomainNew: false, route: nil))))
     waitForCalls(.revoke)
 
     XCTAssertEqual(
@@ -118,19 +118,15 @@ final class RelayInstallerTests: OrbeTestCase {
     cloudflare.subdomain = nil
     let store = RelayStoreFake()
     XCTAssertEqual(
-      try finish(.install, for: store), .done(.placed(.init(kind: .new, isSubdomainNew: true))))
+      try finish(.install, for: store),
+      .done(.placed(.init(kind: .new, isSubdomainNew: true, route: nil))))
     let subdomain = try XCTUnwrap(cloudflare.subdomain)
     XCTAssertNotNil(subdomain.wholeMatch(of: #/orbe-[0-9a-f]{16}/#))
     XCTAssertEqual(store.relay?.url.host()?.hasSuffix(".\(subdomain).workers.dev"), true)
   }
 
-  func testWaitingShowsWhetherThePersonHasReturnedToOrbe() throws {
+  func testTheSamePageIsOpenedAgainWhileWaiting() throws {
     installer.start(.install, for: RelayStoreFake(), language: .ja)
-    XCTAssertEqual(installer.state, .running(.install, .authorizing(hasReturned: false)))
-    notifications.post(name: NSApplication.didBecomeActiveNotification, object: nil)
-    pumpMain(until: {
-      installer.state == .running(.install, .authorizing(hasReturned: true))
-    })
     installer.reopenPage()
     XCTAssertEqual(TestIsolation.openedExternally.count, 2)
     XCTAssertEqual(Set(TestIsolation.openedExternally.map { "\($0)" }).count, 1, "同じ許可の画面を開く")
@@ -140,7 +136,7 @@ final class RelayInstallerTests: OrbeTestCase {
     installer.start(.install, for: RelayStoreFake(), language: .ja)
     let address = try returnAddress()
     clock.advance(by: 599)
-    XCTAssertEqual(installer.state, .running(.install, .authorizing(hasReturned: false)))
+    XCTAssertEqual(installer.state, .running(.install, .authorizing))
     clock.advance(by: 1)
     XCTAssertEqual(installer.state, .failed(.install, .authorizationTimedOut))
     XCTAssertThrowsError(try ReturnVisit.open(address), "受け口を閉じる")
@@ -156,7 +152,8 @@ final class RelayInstallerTests: OrbeTestCase {
     XCTAssertThrowsError(try ReturnVisit.open(address), "受け口を閉じる")
     XCTAssertEqual(cloudflare.calls, [])
     XCTAssertEqual(
-      try finish(.install, for: store), .done(.placed(.init(kind: .new, isSubdomainNew: false))))
+      try finish(.install, for: store),
+      .done(.placed(.init(kind: .new, isSubdomainNew: false, route: nil))))
   }
 
   func testQuittingWhileWaitingClosesTheReceiver() throws {

@@ -123,13 +123,13 @@ final class RelayRouteTests: OrbeTestCase {
     XCTAssertEqual(relay.requests.count, count, "Tailscale を選んだのに、中継につなぐ")
   }
 
-  func testTheRouteIsAskedOnlyWhenEitherCouldWork() throws {
+  func testTheRouteIsAskedUntilADeviceIsRegistered() throws {
     let id = UUID()
     let mac = RemoteMac(id: .success(id), offersRelay: true)
     addTeardownBlock { @MainActor in mac.stop() }
-    XCTAssertEqual(mac.access.routeChoice, .ask, "オフの間も、Tailscale の有無を見る")
+    XCTAssertEqual(mac.access.routeChoice, .ask)
     mac.monitor.change(to: nil)
-    XCTAssertEqual(mac.access.routeChoice, .use(.relay))
+    XCTAssertEqual(mac.access.routeChoice, .ask, "Tailscale の有無で、進む画面が変わる")
     XCTAssertEqual(makeMac(offersRelay: false).access.routeChoice, .use(.tailscale))
 
     let relay = try makeRelay()

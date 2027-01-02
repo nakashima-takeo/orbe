@@ -1,14 +1,13 @@
-import AppKit
 import Foundation
-import OrbeRemoteWire
 import os
 
 @MainActor
 protocol RelayStoring: AnyObject {
   var relay: RelayInstallation? { get }
+  var route: RemoteRoute? { get }
   func saveRelay(_ relay: RelayInstallation) throws
   func replaceRelay(with relay: RelayInstallation) throws
-  func removeRelay() throws
+  func removeRelay()
 }
 
 @MainActor
@@ -20,13 +19,14 @@ final class RelayInstaller {
   }
 
   enum Step: Equatable {
-    case authorizing(hasReturned: Bool)
+    case authorizing
     case working
   }
 
   struct Placement: Equatable {
     let kind: Kind
     let isSubdomainNew: Bool
+    let route: RemoteRoute?
   }
 
   enum Outcome: Equatable {
@@ -47,7 +47,6 @@ final class RelayInstaller {
     let receiver: AuthorizationReceiver
     let page: URL
     let cancelLimit: () -> Void
-    let activation: any NSObjectProtocol
   }
 
   static let clientIdKey = "OrbeCloudflareClientID"
@@ -72,20 +71,18 @@ final class RelayInstaller {
   private let program: RelayProgram
   private let send: CloudflareTransport.Send
   private let clock: TimerClock
-  private let notifications: NotificationCenter
   private var waiting: Waiting?
   private var runs: [UUID: Task<Void, Never>] = [:]
   private var unrevokedUntil: TimerClock.Instant?
 
   init(
     clientId: String, program: RelayProgram, send: @escaping CloudflareTransport.Send,
-    clock: TimerClock = .continuous, notifications: NotificationCenter = .default
+    clock: TimerClock = .continuous
   ) {
     self.clientId = clientId
     self.program = program
     self.send = send
     self.clock = clock
-    self.notifications = notifications
   }
 
   static func forThisApp(info: [String: Any]? = Bundle.main.infoDictionary) -> RelayInstaller? {
@@ -161,16 +158,8 @@ final class RelayInstaller {
           self?.endWaiting()
           self?.finish(operation, .failed(operation, .authorizationTimedOut))
         }
-      },
-      activation: notifications.addObserver(
-        forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
-      ) { [weak self] _ in
-        MainActor.assumeIsolated {
-          guard let self, self.waiting != nil else { return }
-          self.state = .running(operation, .authorizing(hasReturned: true))
-        }
       })
-    state = .running(operation, .authorizing(hasReturned: false))
+    state = .running(operation, .authorizing)
     ExternalOpener.open(page)
   }
 
@@ -178,7 +167,6 @@ final class RelayInstaller {
     guard let waiting else { return }
     waiting.receiver.close()
     waiting.cancelLimit()
-    notifications.removeObserver(waiting.activation)
     self.waiting = nil
   }
 

@@ -140,6 +140,7 @@ final class CloudflareFake {
 
 @MainActor
 final class RelayStoreFake: RelayStoring {
+  let route: RemoteRoute? = nil
   private(set) var relay: RelayInstallation?
   var fault: (any Error)?
 
@@ -152,10 +153,7 @@ final class RelayStoreFake: RelayStoring {
 
   func replaceRelay(with relay: RelayInstallation) throws { try saveRelay(relay) }
 
-  func removeRelay() throws {
-    if let fault { throw fault }
-    relay = nil
-  }
+  func removeRelay() { relay = nil }
 }
 
 enum ReturnVisit {

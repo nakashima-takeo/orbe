@@ -71,21 +71,10 @@ enum RemoteRegistrationState {
     }
   }
 
-  func offers(_ alternative: RemoteRoute) -> Bool {
-    switch self {
-    case .ready: alternative == .relay
-    case .unavailable, .setupFailed, .relayFailed,
-      .setup(.authorizing), .setup(.connecting):
-      true
-    case .confirming, .registered, .ended, .failed, .setup(.installing), .setup(.uninstalling):
-      false
-    }
-  }
-
   var hasBody: Bool {
     switch self {
-    case .setup, .setupFailed, .relayFailed: false
-    case .ready, .confirming, .registered, .ended, .failed, .unavailable: true
+    case .setup, .setupFailed, .relayFailed, .failed: false
+    case .ready, .confirming, .registered, .ended, .unavailable: true
     }
   }
 
@@ -115,7 +104,6 @@ struct RemoteRegistrationView: View {
       case .ready(let code, let offer):
         VStack(spacing: Theme.Space.tick) {
           note(.settingsRemoteAccessScanNote)
-          note(.settingsRemoteAccessKeepOpenNote)
           note(.settingsRemoteAccessPowerNote)
         }
         codeView(code)
@@ -127,17 +115,14 @@ struct RemoteRegistrationView: View {
       case .registered(let candidate):
         note(.settingsRemoteAccessApproved)
         number(candidate.code)
-      case .ended(let reason):
-        note(.settingsRemoteAccessPowerNote)
-        label(l10n.string(reason))
-      case .failed: note(.settingsRemoteAccessPowerNote)
+      case .ended(let reason): label(l10n.string(reason))
       case .unavailable(let message, _):
         Text(message)
           .font(Font.theme.bodySmall)
           .foregroundStyle(Color.theme.textPrimary)
           .fixedSize(horizontal: false, vertical: true)
           .frame(maxWidth: .infinity, alignment: .leading)
-      case .setup, .setupFailed, .relayFailed: EmptyView()
+      case .setup, .setupFailed, .relayFailed, .failed: EmptyView()
       }
     }
     .frame(maxWidth: .infinity)

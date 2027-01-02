@@ -124,7 +124,7 @@ extension RelayRouteTests {
         if let replacement {
           try mac.access.replaceRelay(with: replacement)
         } else {
-          try mac.access.removeRelay()
+          mac.access.removeRelay()
         }
         XCTAssertEqual(mac.access.relay, replacement)
         XCTAssertEqual(mac.access.devices.isEmpty, route == .relay)

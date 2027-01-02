@@ -11,46 +11,35 @@ extension RemoteAccessSubpaletteController {
 
   var needsManualRevocation: Bool { installer?.needsManualRevocation == true }
 
-  var alternative: RemoteRoute? {
-    guard case .registration(let route, let origin) = page, access.offersRelay,
-      access.contents?.route == nil
-    else { return nil }
-    switch route {
-    case .tailscale: return .relay
-    case .relay: return origin == .list ? .tailscale : nil
-    }
-  }
-
   var banner: [String] {
     [
-      placement.map { text(of: $0) },
+      placement.flatMap { text(of: $0) },
       hasChangedRoute ? l10n.string(.settingsRouteRescanNote) : nil,
     ].compactMap(\.self)
   }
 
-  private func text(of placement: RelayInstaller.Placement) -> String {
-    switch placement.kind {
-    case .new: installedText
+  // 終わった後に接続方法が変わっても、その作業で起きたことを伝える。
+  private func text(of placement: RelayInstaller.Placement) -> String? {
+    let keepsDevices = placement.route == .tailscale
+    return switch placement.kind {
+    case .new: nil
     case .updated: l10n.string(.settingsRelayUpdated)
-    case .replacement: keepsDevices ? installedText : l10n.string(.settingsRelayReplaced)
-    case .moved: l10n.string(keepsDevices ? .settingsRelayUpdated : .settingsRelayMoved)
+    case .replacement: l10n.string(keepsDevices ? .settingsRelayInstalled : .settingsRelayReplaced)
+    case .moved: keepsDevices ? l10n.string(.settingsRelayUpdated) : movedText
     }
   }
 
-  private var installedText: String {
-    l10n.format(.settingsRelayInstalled, access.relay?.account.name ?? "")
+  private var movedText: String {
+    let scan: L10nKey = access.isEnabled ? .settingsRouteRescanNote : .settingsRouteScanLater
+    let sentences: [L10nKey] = [.settingsRelayMoved] + (access.devices.isEmpty ? [] : [scan])
+    return RemoteAccessRows.joined(sentences.map { l10n.string($0) }, l10n: l10n)
   }
 
   func handleRoute(_ row: RemoteAccessRows.Kind) {
     switch row {
     case .renew:
-      if case .registration(let route, let origin) = page { register(by: route, from: origin) }
-    case .registerBy(let route):
-      if case .registration(_, let origin) = page {
-        register(by: route, from: origin)
-      } else {
-        register(by: route, from: .choice)
-      }
+      if case .registration(let route, _) = page { register(by: route) }
+    case .registerBy(let route): register(by: route)
     case .route:
       if access.devices.isEmpty {
         changeRoute(to: otherRoute)
@@ -72,9 +61,8 @@ extension RemoteAccessSubpaletteController {
       startJob(failure.operation)
     case .forgetRelay:
       installer?.leave()
-      // 保存の失敗は、RemoteAccess が覚え、一覧に出る。
-      try? access.removeRelay()
-      show(.list, selecting: .register)
+      access.removeRelay()
+      show(.list, selecting: .relay)
     case .reopenBrowser: installer?.reopenPage()
     case .openConnectedApplications: RelayInstaller.connectedApplications.map(ExternalOpener.open)
     default: break
@@ -82,34 +70,35 @@ extension RemoteAccessSubpaletteController {
   }
 
   func chooseRoute() {
-    guard choice != .ask, case .use(let route) = access.routeChoice else {
-      return show(.choice, selecting: .registerBy(.tailscale))
+    installer?.leave()
+    switch access.routeChoice {
+    case .ask: show(.choice, selecting: .registerBy(.relay))
+    case .use(let route): register(by: route)
     }
-    register(by: route, from: .list)
   }
 
-  private func register(by route: RemoteRoute, from origin: Origin) {
+  private func register(by route: RemoteRoute) {
     guard route == .tailscale || !isUninstalling else {
       return show(.relay, selecting: .reinstallRelay)
     }
     access.offerRegistration(by: route)
     switch route {
-    case .tailscale:
-      installer?.leave()
-      placement = nil
+    case .tailscale: placement = nil
     case .relay: prepareRelay()
     }
-    show(.registration(by: route, from: origin), selecting: .copy)
+    show(.registration(by: route, isChange: false))
   }
 
   private func changeRoute(to route: RemoteRoute) {
-    guard route == .tailscale || !isUninstalling else {
+    // 変えた後に作業が終わると、残るはずだった登録が消える。
+    guard route == .tailscale || !isReplacingRelay else {
       return show(.relay, selecting: .reinstallRelay)
     }
     guard route == .tailscale || access.relay != nil || access.devices.isEmpty else {
       prepareRelay()
-      return show(.registration(by: .relay, from: .change), selecting: .reopenBrowser)
+      return show(.registration(by: .relay, isChange: true))
     }
+    if route == .relay, !access.devices.isEmpty { prepareRelay() }
     applyRoute(route)
   }
 
@@ -118,16 +107,33 @@ extension RemoteAccessSubpaletteController {
       try access.changeRoute(to: route)
     } catch {
       if page != .list { show(.change, selecting: .changeRoute(route)) }
-      errorMessage = l10n.format(.settingsRemoteAccessNotSaved, error.localizedDescription)
+      errorMessage = l10n.format(.settingsSaveFailed, error.localizedDescription)
       return rebuildKeepingSelection()
     }
-    guard access.registration != nil else { return show(.list, selecting: .route) }
+    guard access.registration != nil else {
+      return show(.list, selecting: .route, notice: access.devices.isEmpty ? "" : changedText)
+    }
     hasChangedRoute = true
-    show(.registration(by: route, from: .list), selecting: .copy)
+    show(.registration(by: route, isChange: false))
+  }
+
+  private var changedText: String {
+    RemoteAccessRows.joined(
+      [
+        placement.flatMap { text(of: $0) }, l10n.string(.settingsRouteChanged),
+        l10n.string(.settingsRouteScanLater),
+      ].compactMap(\.self), l10n: l10n)
   }
 
   private var isUninstalling: Bool {
     if case .running(.uninstall, _) = job { true } else { false }
+  }
+
+  private var isReplacingRelay: Bool {
+    switch job {
+    case .running(.reinstall, _), .running(.uninstall, _): true
+    default: false
+    }
   }
 
   private func prepareRelay() {
@@ -140,34 +146,45 @@ extension RemoteAccessSubpaletteController {
 
   private func startJob(_ operation: RelayInstaller.Operation) {
     notice = ""
+    isCopied = false
     installer?.start(operation, for: access, language: l10n.language)
   }
 
+  // 結果は、出せる画面に来るまで、installer に残す。
   func settleRelayJob() {
-    guard let installer, case .done(let outcome) = installer.state else { return }
+    guard let installer, case .done(let outcome) = installer.state, showsResult else { return }
     installer.leave()
     switch (page, outcome) {
-    case (.registration(by: .relay, let origin), .placed(let placement)):
-      self.placement = placement
-      if origin == .change { return applyRoute(.relay) }
+    case (.registration(by: .relay, let isChange), .placed(let placement)):
+      if placement.kind != .updated { self.placement = placement }
+      if isChange { return applyRoute(.relay) }
       if access.registration == nil { access.offerRegistration(by: .relay) }
     case (.relay, .placed(let placement)) where needsCode(placement):
       self.placement = placement
       access.offerRegistration(by: .relay)
-      show(.registration(by: .relay, from: .list), selecting: .copy)
+      show(.registration(by: .relay, isChange: false))
     case (_, .placed(let placement)):
       if placement.kind == .new { self.placement = placement }
-      notice = text(of: placement)
-    case (.relay, .uninstalled):
-      show(.list, selecting: .register, notice: l10n.string(.settingsRelayDeleted))
-    case (_, .uninstalled): notice = l10n.string(.settingsRelayDeleted)
+      if let text = text(of: placement) { tell(text) }
+    case (_, .uninstalled): tell(l10n.string(.settingsRelayDeleted))
     }
+  }
+
+  private var showsResult: Bool {
+    switch page {
+    case .list, .relay, .registration(by: .relay, _): true
+    case .choice, .registration(by: .tailscale, _), .change, .pushKey, .device: false
+    }
+  }
+
+  private func tell(_ result: String) {
+    notice = RemoteAccessRows.joined([notice, result].filter { !$0.isEmpty }, l10n: l10n)
   }
 
   private func needsCode(_ placement: RelayInstaller.Placement) -> Bool {
     switch placement.kind {
     case .new, .updated: false
-    case .replacement, .moved: !keepsDevices && access.canRegister
+    case .replacement, .moved: !keepsDevices && access.isEnabled
     }
   }
 

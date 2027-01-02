@@ -1,4 +1,3 @@
-import AppKit
 import OrbeRemoteWire
 import OrbeTestSupport
 import XCTest
@@ -15,9 +14,8 @@ final class RelaySettings {
   let cloudflare = CloudflareFake()
   let installer: RelayInstaller
   let palette: SettingsPaletteModel
-  private let notifications = NotificationCenter()
 
-  init(language: Language = .ja, isOnTailnet: Bool, pushKeys: PushKeyStore) throws {
+  init(language: Language = .ja, pushKeys: PushKeyStore) throws {
     let relay = try StandInRelay()
     let installation = relay.installation
     let mac = RemoteMac(
@@ -25,9 +23,8 @@ final class RelaySettings {
       makeRelayChannel: { RelayChannel(to: installation, allowing: $1) })
     let installer = RelayInstaller(
       clientId: "client", program: try .forTest(), send: cloudflare.send,
-      clock: mac.access.clock, notifications: notifications)
+      clock: mac.access.clock)
     installer.onChange = { [weak mac] in mac?.access.notify() }
-    if !isOnTailnet { mac.monitor.change(to: nil) }
     self.relay = relay
     self.mac = mac
     self.installer = installer
@@ -66,6 +63,13 @@ final class RelaySettings {
     palette.render.onActivate()
   }
 
+  func startRegistration(
+    by route: String, file: StaticString = #filePath, line: UInt = #line
+  ) throws {
+    try activate("デバイスを登録", file: file, line: line)
+    try activate(route, file: file, line: line)
+  }
+
   func wait(for label: String, file: StaticString = #filePath, line: UInt = #line) {
     pumpMain(until: { labels.contains(label) }, "\(labels)", file: file, line: line)
   }
@@ -85,11 +89,6 @@ final class RelaySettings {
         programHash: programHash ?? RelayProgram.forTest().hash))
   }
 
-  func returnToOrbe() {
-    notifications.post(name: NSApplication.didBecomeActiveNotification, object: nil)
-    pumpMain(until: { installer.state.hasReturned }, "前面に戻ったことに気づかない")
-  }
-
   static func answerAuthorization(_ result: [String: String] = ["code": "code"]) throws {
     guard case .url(let page)? = TestIsolation.openedExternally.last else {
       return XCTFail("許可の画面を開いていない")
@@ -100,11 +99,5 @@ final class RelaySettings {
       queryItems: items.filter { $0.name == "state" }
         + result.map { URLQueryItem(name: $0.key, value: $0.value) })
     _ = try ReturnVisit.open(reply)
-  }
-}
-
-extension RelayInstaller.State {
-  fileprivate var hasReturned: Bool {
-    if case .running(_, .authorizing(hasReturned: true)) = self { true } else { false }
   }
 }

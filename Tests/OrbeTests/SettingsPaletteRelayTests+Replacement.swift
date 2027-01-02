@@ -5,7 +5,7 @@ import XCTest
 
 extension SettingsPaletteRelayTests {
   private static let deletesDevices =
-    "中継サーバーが Cloudflare から削除されていた場合は、新しく設置し、デバイスの登録をすべて削除します。"
+    "Cloudflare で削除されていた場合は、デバイスの登録もすべて削除されます。"
 
   func testAFailedReplacementKeepsTheRelayAndTheDevices() throws {
     let settings = try makeSettings(registeredBy: .relay)
@@ -38,7 +38,7 @@ extension SettingsPaletteRelayTests {
     }
     settings.relay.refusal = nil
     try RelaySettings.answerAuthorization()
-    settings.wait(for: "登録の情報をコピー")
+    settings.wait(for: Self.copyRow)
     XCTAssertNotEqual(access.relay, relay)
     XCTAssertEqual(access.devices.count, 0)
   }

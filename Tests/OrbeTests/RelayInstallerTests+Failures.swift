@@ -177,7 +177,8 @@ extension RelayInstallerTests {
     cloudflare.faults[.revoke] = [.refused(500), .lost(), .refused(500), .refused(500)]
     let store = RelayStoreFake()
     XCTAssertEqual(
-      try finish(.install, for: store), .done(.placed(.init(kind: .new, isSubdomainNew: false))),
+      try finish(.install, for: store),
+      .done(.placed(.init(kind: .new, isSubdomainNew: false, route: nil))),
       "取り消しを待たずに結果を出す")
     for gap in [3.0, 10, 30] { waitForPause(gap) }
     pumpMain(until: { installer.needsManualRevocation })

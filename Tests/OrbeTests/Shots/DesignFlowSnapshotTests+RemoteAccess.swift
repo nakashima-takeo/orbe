@@ -40,7 +40,7 @@ extension DesignFlowSnapshotTests {
         ),
         ("off", { settings.render.onActivate() }),
         ("registration", { select(1) }),
-        ("copied", { settings.render.onActivate() }),
+        ("copied", { select(0) }),
         ("expired", { mac.clock.advance(by: RegistrationOffer.lifetime) }),
         ("renewed", { settings.render.onActivate() }),
         ("no_tailnet", { mac.monitor.change(to: nil) }),

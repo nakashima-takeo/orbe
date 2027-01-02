@@ -11,25 +11,25 @@ extension RemoteAccessRows {
   }
 
   struct RelayPage {
-    let relay: RelayInstallation?
+    let access: RemoteAccess
     let job: RelayInstaller.State
-    let isMissing: Bool?
-    let keepsDevices: Bool
-    let hasDevices: Bool
     let needsManualRevocation: Bool
   }
 
   static func relayPage(_ page: RelayPage, l10n: LocalizationStore) -> [Row] {
     let rows: [Row]
-    if let stage = page.job.stage(in: page.relay?.account.name) {
+    if let stage = page.job.stage(in: page.access.relay?.account.name) {
       rows = self.stage(stage, l10n: l10n)
     } else if let failure = page.job.setupFailure {
-      rows = setupFailure(failure, keepsDevices: page.keepsDevices, l10n: l10n)
-    } else if let relay = page.relay {
+      rows = setupFailure(failure, in: page.access, l10n: l10n)
+    } else if page.access.relay != nil {
+      let isMissing = page.access.isRelayMissing == true
       rows =
-        (page.isMissing == true ? [self.failure(l10n.string(.settingsRelayMissing))] : []) + [
-          reinstall(relay, notes: reinstallNotes(page), l10n: l10n),
-          delete(relay, keepsDevices: page.keepsDevices, l10n: l10n),
+        (isMissing ? [self.failure(l10n.string(.settingsRelayMissing))] : []) + [
+          reinstall(in: page.access, l10n: l10n),
+          action(
+            .deleteRelay, .settingsRelayDelete, note: notes(on: .uninstall, in: page.access),
+            l10n: l10n),
         ]
     } else {
       rows = []
@@ -45,56 +45,53 @@ extension RemoteAccessRows {
         label: joined(sentences, l10n: l10n), enabled: false,
         customContent: AnyView(RelayStageView(sentences: sentences)))
     )
-    guard case .authorizing(_, let hasReturned) = stage else { return [status] }
-    let reopen = action(
-      .reopenBrowser, .settingsRelayReopen, note: [l10n.string(.settingsRelayReopenNote)],
-      l10n: l10n)
-    return [status, reopen] + (hasReturned ? [openConnectedApplications(l10n: l10n)] : [])
+    guard case .authorizing = stage else { return [status] }
+    return [
+      status,
+      action(.reopenBrowser, .settingsRelayReopen, note: [.settingsRelayReopenNote], l10n: l10n),
+    ]
   }
 
   static func setupFailure(
-    _ failure: RelaySetupFailure, keepsDevices: Bool, l10n: LocalizationStore
+    _ failure: RelaySetupFailure, in access: RemoteAccess, l10n: LocalizationStore
   ) -> [Row] {
-    let forgetNotes: [L10nKey] =
-      [.settingsRelayForgetNote] + (keepsDevices ? [] : [.settingsRelayForgetsDevices])
-    return [
-      self.failure(joined(failure.sentences(l10n), l10n: l10n)),
+    [
+      self.failure(failure.text(l10n)),
       failure.canRetry
-        ? (.retrySetup, PaletteModel.RowItem(label: l10n.string(.updateRetry))) : nil,
+        ? action(
+          .retrySetup, .updateRetry, note: notes(on: failure.operation, in: access), l10n: l10n)
+        : nil,
       failure.canForget
         ? action(
-          .forgetRelay, .settingsRelayForget, note: forgetNotes.map { l10n.string($0) }, l10n: l10n)
+          .forgetRelay, .settingsRelayForget,
+          note: [.settingsRelayForgetNote] + notes(on: .uninstall, in: access), l10n: l10n)
         : nil,
       failure.reason == .authorizationTimedOut ? openConnectedApplications(l10n: l10n) : nil,
     ].compactMap(\.self)
   }
 
-  private static func reinstallNotes(_ page: RelayPage) -> [L10nKey] {
-    switch page.isMissing {
-    case true? where !page.keepsDevices: [.settingsRelayReplaceNote]
-    case nil where !page.keepsDevices && page.hasDevices:
-      [.settingsRelayReinstallNote, .settingsRelayReinstallDeletesDevices]
-    default: [.settingsRelayReinstallNote]
+  static func reinstall(in access: RemoteAccess, l10n: LocalizationStore) -> Row {
+    action(
+      .reinstallRelay, .settingsRelayReinstall, note: notes(on: .reinstall, in: access),
+      l10n: l10n)
+  }
+
+  private static func notes(
+    on operation: RelayInstaller.Operation, in access: RemoteAccess
+  ) -> [L10nKey] {
+    let losesDevices = access.route != .tailscale && !access.devices.isEmpty
+    let loss: [L10nKey] = losesDevices ? [.settingsRelayDeletesDevices] : []
+    switch operation {
+    case .install: return []
+    case .uninstall: return loss
+    case .reinstall:
+      switch access.isRelayMissing {
+      case true?: return [.settingsRelayReplaceNote] + loss
+      case nil where losesDevices:
+        return [.settingsRelayReinstallNote, .settingsRelayReinstallDeletesDevices]
+      default: return [.settingsRelayReinstallNote]
+      }
     }
-  }
-
-  static func reinstall(
-    _ relay: RelayInstallation, notes: [L10nKey], l10n: LocalizationStore
-  ) -> Row {
-    action(
-      .reinstallRelay, .settingsRelayReinstall,
-      note: notes.map { l10n.string($0) }
-        + [l10n.format(.settingsRelayAccountPermission, relay.account.name)], l10n: l10n)
-  }
-
-  private static func delete(
-    _ relay: RelayInstallation, keepsDevices: Bool, l10n: LocalizationStore
-  ) -> Row {
-    action(
-      .deleteRelay, .settingsRelayDelete,
-      note: [l10n.string(.settingsRelayDeleteNote)]
-        + (keepsDevices ? [] : [l10n.string(.settingsRelayDeletesDevices)])
-        + [l10n.format(.settingsRelayAccountPermission, relay.account.name)], l10n: l10n)
   }
 
   static func addingRevocation(to rows: [Row], l10n: LocalizationStore) -> [Row] {

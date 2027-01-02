@@ -30,10 +30,9 @@ extension RemoteAccess: RelayStoring {
     finishDiscarding()
   }
 
-  func removeRelay() throws {
+  func removeRelay() {
     change { Self.discardRelay(in: &$0, replacedBy: nil) }
     finishDiscarding()
-    if let saveError { throw saveError }
   }
 
   // 中継の宛先を持つ登録は、その中継が無くなると使えない。次に設置した中継で使えるようにもしない。

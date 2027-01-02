@@ -54,7 +54,7 @@ final class RemoteAccessTests: OrbeTestCase {
     XCTAssertTrue(TCP.isRefused(port: port))
     XCTAssertFalse(mac.monitor.isWatching, "オフの間は監視しない")
     XCTAssertFalse(mac.access.canRegister)
-    mac.access.offerRegistration()
+    mac.access.offerRegistration(by: .tailscale)
     XCTAssertEqual(mac.access.status, .off)
     XCTAssertNil(mac.access.offer)
 
@@ -224,7 +224,7 @@ final class RemoteAccessTests: OrbeTestCase {
     let saved = try Data(contentsOf: savedFile)
     let second = makeMac(id: .failure(POSIXError(.EWOULDBLOCK)))
     second.access.setEnabled(true)
-    second.access.offerRegistration()
+    second.access.offerRegistration(by: .tailscale)
     XCTAssertFalse(second.access.canRegister)
     guard case .failed = second.access.status else {
       return XCTFail("\(second.access.status)")

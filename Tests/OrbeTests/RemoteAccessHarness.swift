@@ -16,8 +16,6 @@ final class FakeTailnetAddressMonitor: TailnetAddressMonitoring {
 
   init(_ address: TailnetAddress?) { current = address }
 
-  func readOnce() -> TailnetAddress? { current }
-
   func start(onChange: @escaping () -> Void) {
     self.onChange = onChange
     isWatching = true
@@ -126,7 +124,7 @@ final class RemoteMac {
   }
 
   func offer(
-    by route: RemoteRoute? = nil, file: StaticString = #filePath, line: UInt = #line
+    by route: RemoteRoute = .tailscale, file: StaticString = #filePath, line: UInt = #line
   ) throws -> RegistrationInfo {
     access.offerRegistration(by: route)
     pumpMain(

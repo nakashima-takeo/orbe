@@ -119,9 +119,7 @@ extension Registration.Failure {
       "Mac に接続できません。次の点を確認してください。"
     case .unreachable(.tailscaleOff):
       "iPhone の Tailscale が接続されていません。接続してから、もう一度登録してください。"
-        + "Tailscale を使用していない場合は、"
-        + "Mac の登録の画面で「Tailscale を使用せずに登録」を選択してください。"
-        + "この行が無い場合は、「接続方法」を変更してください。"
+        + "Tailscale を使用していない場合は、Mac の Orbe で、接続方法に「Cloudflare」を選択してください。"
     case .unreachable(let obstacle): obstacle.text(on: "Mac")
     case .infoMismatch:
       "この QR コードの内容は、接続した Mac の情報と一致しません。書き換えられた可能性があるため、登録を中止しました。"

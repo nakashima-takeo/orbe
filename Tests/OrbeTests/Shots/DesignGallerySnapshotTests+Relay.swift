@@ -9,19 +9,19 @@ extension DesignGallerySnapshotTests {
     for language in [Language.ja, .en] {
       try writeAuthorization(language, dir: dir)
       try writeConnection(language, dir: dir)
-      try writeChoices(language, dir: dir)
+      try writeTailscale(language, dir: dir)
       try writeRelayPage(language, dir: dir)
+      try writeChangeWhileOff(language, dir: dir)
       try writeLeftovers(language, dir: dir)
     }
   }
 
   private func makeSettings(
-    _ language: Language, isOnTailnet: Bool = false, isRegistered: Bool = false
+    _ language: Language, isRegistered: Bool = false
   ) throws -> RelaySettings {
     let keys = PushKeyStore(directory: TestScratch.caseDir)
-    let settings = try RelaySettings(language: language, isOnTailnet: true, pushKeys: keys)
+    let settings = try RelaySettings(language: language, pushKeys: keys)
     if isRegistered { _ = try settings.mac.register() }
-    if !isOnTailnet { settings.mac.monitor.change(to: nil) }
     return settings
   }
 
@@ -33,10 +33,11 @@ extension DesignGallerySnapshotTests {
     try write(settings, language, height: 420, name: "list_first", dir: dir)
     try write(settings, language, height: 420, name: "list_first", width: 400, dir: dir)
     settings.palette.render.onActivate()
+    try write(settings, language, height: 400, name: "choice", dir: dir)
+    try write(settings, language, height: 480, name: "choice", width: 400, dir: dir)
+    settings.palette.render.onActivate()
     try write(settings, language, height: 340, name: "authorizing", dir: dir)
-    settings.returnToOrbe()
-    try write(settings, language, height: 380, name: "authorizing_returned", dir: dir)
-    try write(settings, language, height: 460, name: "authorizing_returned", width: 400, dir: dir)
+    try write(settings, language, height: 400, name: "authorizing", width: 400, dir: dir)
     try RelaySettings.answerAuthorization(["error": "access_denied"])
     settings.waitForFailure()
     try write(settings, language, height: 320, name: "denied", dir: dir)
@@ -69,6 +70,7 @@ extension DesignGallerySnapshotTests {
     settings.open()
     settings.relay.refusal = .init(status: 503)
     settings.palette.render.onActivate()
+    settings.palette.render.onActivate()
     try write(settings, language, height: 280, name: "connecting", dir: dir)
     settings.mac.clock.advance(by: 60)
     try write(settings, language, height: 300, name: "connecting_overdue", dir: dir)
@@ -85,13 +87,12 @@ extension DesignGallerySnapshotTests {
     }
   }
 
-  private func writeChoices(_ language: Language, dir: URL) throws {
-    let settings = try makeSettings(language, isOnTailnet: true)
+  private func writeTailscale(_ language: Language, dir: URL) throws {
+    let settings = try makeSettings(language)
     defer { settings.stop() }
     settings.open()
     settings.palette.render.onActivate()
-    try write(settings, language, height: 400, name: "choice", dir: dir)
-    try write(settings, language, height: 480, name: "choice", width: 400, dir: dir)
+    settings.palette.render.onDown()
     settings.palette.render.onActivate()
     settings.waitForCode()
     try write(settings, language, height: 760, name: "code_by_tailscale", dir: dir)
@@ -100,7 +101,7 @@ extension DesignGallerySnapshotTests {
   }
 
   private func writeRelayPage(_ language: Language, dir: URL) throws {
-    let settings = try makeSettings(language, isOnTailnet: true, isRegistered: true)
+    let settings = try makeSettings(language, isRegistered: true)
     defer { settings.stop() }
     settings.open()
     try write(settings, language, height: 380, name: "list_tailscale", dir: dir)
@@ -152,6 +153,19 @@ extension DesignGallerySnapshotTests {
     try write(settings, language, height: 380, name: "page_account_missing", dir: dir)
   }
 
+  private func writeChangeWhileOff(_ language: Language, dir: URL) throws {
+    let settings = try makeSettings(language, isRegistered: true)
+    defer { settings.stop() }
+    try settings.saveRelay()
+    settings.mac.access.setEnabled(false)
+    settings.open()
+    settings.palette.render.selected = 2
+    settings.palette.render.onActivate()
+    try write(settings, language, height: 400, name: "change_while_off", dir: dir)
+    settings.palette.render.onActivate()
+    try write(settings, language, height: 420, name: "changed_while_off", dir: dir)
+  }
+
   private func writeLeftovers(_ language: Language, dir: URL) throws {
     let settings = try makeSettings(language)
     defer { settings.stop() }
@@ -161,6 +175,7 @@ extension DesignGallerySnapshotTests {
       .revoke: Array(repeating: .refused(500), count: 4),
     ]
     settings.open()
+    settings.palette.render.onActivate()
     settings.palette.render.onActivate()
     try RelaySettings.answerAuthorization()
     for gap in [3, 10] { settings.mac.clock.passPause(TimeInterval(gap)) }

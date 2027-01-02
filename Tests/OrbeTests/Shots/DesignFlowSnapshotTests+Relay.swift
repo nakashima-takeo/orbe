@@ -7,7 +7,7 @@ import XCTest
 extension DesignFlowSnapshotTests {
   func testSettingsPaletteRelay() throws {
     let settings = try RelaySettings(
-      isOnTailnet: false, pushKeys: PushKeyStore(directory: TestScratch.caseDir))
+      pushKeys: PushKeyStore(directory: TestScratch.caseDir))
     defer { settings.stop() }
     let palette = settings.palette
     let stage = NSSize(width: 640, height: 640)
@@ -24,17 +24,18 @@ extension DesignFlowSnapshotTests {
       },
       steps: [
         ("list", { settings.open() }),
+        ("choice", { palette.render.onActivate() }),
         ("authorizing", { palette.render.onActivate() }),
-        ("returned", { settings.returnToOrbe() }),
         ("canceled", { palette.render.onEscape() }),
         ("authorizing_again", { palette.render.onActivate() }),
         (
           "code",
           perform {
             try RelaySettings.answerAuthorization()
-            settings.wait(for: "登録の情報をコピー")
+            settings.wait(for: "QR コードの内容をコピー")
           }
         ),
+        ("choice_with_relay", { palette.render.onEscape() }),
         ("list_with_relay", { palette.render.onEscape() }),
         ("relay_page", perform { try settings.activate("中継サーバー") }),
         ("delete_authorizing", perform { try settings.activate("削除") }),

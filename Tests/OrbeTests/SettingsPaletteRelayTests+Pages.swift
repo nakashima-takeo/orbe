@@ -5,6 +5,12 @@ import XCTest
 @testable import Orbe
 
 extension SettingsPaletteRelayTests {
+  private static let rescan = "登録したデバイスで、「Mac を追加」から読み取ってください。"
+
+  private static func caption(news: String = "") -> String {
+    "Example\n\(RelaySettings.url)\n\(news)変更には、ブラウザーでの許可が必要です。"
+  }
+
   func testAMissingRelayIsReplacedWithOneAuthorization() throws {
     let settings = try makeSettings(registeredBy: .relay)
     settings.cloudflare.workers = []
@@ -13,20 +19,18 @@ extension SettingsPaletteRelayTests {
     pumpMain(until: { settings.mac.access.status == .relay(.missing) })
     try settings.activate("中継サーバー")
     XCTAssertEqual(
-      settings.selected?.detail?.hasPrefix(
-        "新しい中継サーバーを設置します。デバイスの登録はすべて削除されるため、登録し直してください。"), true)
+      settings.selected?.detail, "新しい中継サーバーを設置します。デバイスの登録もすべて削除されます。")
     settings.palette.render.onActivate()
     XCTAssertEqual(
-      settings.labels.first,
-      "ブラウザーで、Cloudflare の許可を待っています。「Example」だけを選択して許可し、この画面に戻ってください。")
+      settings.labels.first, "ブラウザーで、Cloudflare の許可を待っています。「Example」だけを選択してください。")
     settings.relay.refusal = nil
     try RelaySettings.answerAuthorization()
-    settings.wait(for: "登録の情報をコピー")
+    settings.wait(for: Self.copyRow)
     XCTAssertEqual(
       settings.labels,
       [
         "中継サーバーが Cloudflare から削除されていたため、新しく設置しました。デバイスを登録し直してください。",
-        "登録の情報をコピー",
+        Self.copyRow,
       ])
     XCTAssertEqual(settings.mac.access.devices.count, 0)
     settings.palette.render.onEscape()
@@ -47,14 +51,14 @@ extension SettingsPaletteRelayTests {
       ["中継サーバーが見つかりません。Cloudflare の画面で削除された可能性があります。", "もう一度設置", "削除"])
     XCTAssertEqual(settings.palette.render.rows.first?.failure, true)
     XCTAssertEqual(settings.selected?.label, "もう一度設置")
-    XCTAssertEqual(settings.palette.render.caption, "Example\n\(RelaySettings.url)")
+    XCTAssertEqual(settings.palette.render.caption, Self.caption())
 
     settings.relay.refusal = nil
     settings.mac.network.change()
     pumpMain(until: { settings.labels == ["もう一度設置", "削除"] }, "\(settings.labels)")
     XCTAssertEqual(settings.selected?.label, "もう一度設置")
     XCTAssertEqual(
-      settings.palette.render.caption, "Example\n\(RelaySettings.url)\n新しいプログラムがあります")
+      settings.palette.render.caption, Self.caption(news: "新しいプログラムがあります\n"))
     settings.palette.render.onEscape()
     XCTAssertEqual(settings.row("中継サーバー")?.detail, "Example・新しいプログラムがあります")
   }
@@ -66,8 +70,12 @@ extension SettingsPaletteRelayTests {
     try settings.activate("中継サーバー")
     XCTAssertEqual(settings.labels, ["もう一度設置", "削除"])
     XCTAssertEqual(settings.selected?.label, "もう一度設置")
+    pumpMain(until: { settings.mac.access.status == .relay(.waiting) })
     XCTAssertEqual(
-      settings.palette.render.caption, "Example\n\(RelaySettings.url)\n新しいプログラムがあります")
+      settings.selected?.detail, "この版の Orbe のプログラムに置き換えます。登録はそのまま使えます。")
+    XCTAssertEqual(settings.row("削除")?.detail, "デバイスの登録もすべて削除されます。")
+    XCTAssertEqual(
+      settings.palette.render.caption, Self.caption(news: "新しいプログラムがあります\n"))
 
     settings.palette.render.onActivate()
     XCTAssertEqual(settings.selected?.label, "ブラウザーをもう一度開く")
@@ -78,15 +86,15 @@ extension SettingsPaletteRelayTests {
     settings.wait(for: "削除")
     XCTAssertEqual(
       settings.palette.render.caption,
-      "中継サーバーのプログラムを置き換えました。\nExample\n\(RelaySettings.url)")
+      "中継サーバーのプログラムを置き換えました。\n" + Self.caption())
 
     settings.cloudflare.subdomain = "renamed"
     try settings.activate("もう一度設置")
     try RelaySettings.answerAuthorization()
-    settings.wait(for: "登録の情報をコピー")
+    settings.wait(for: Self.copyRow)
     XCTAssertEqual(
       settings.labels,
-      ["中継サーバーの URL が変わりました。" + Self.rescan, "登録の情報をコピー"])
+      ["中継サーバーの URL が変わりました。" + Self.rescan, Self.copyRow])
     XCTAssertEqual(
       settings.mac.access.registrationInfo?.endpoint.text,
       "https://orbe-relay-0123456789abcdef.renamed.workers.dev")
@@ -99,8 +107,7 @@ extension SettingsPaletteRelayTests {
     settings.wait(for: "デバイスを登録")
     XCTAssertEqual(settings.palette.render.caption, "中継サーバーを削除しました。")
     XCTAssertEqual(
-      settings.labels, ["接続を受け付ける  オン", "デバイスを登録", "接続方法  Cloudflare", "通知の鍵"])
-    XCTAssertEqual(settings.row("デバイスを登録")?.detail, Self.permission)
+      settings.labels, Self.list + ["接続方法  Cloudflare"])
   }
 
   func testOnlyTheInfoOnThisMacIsDeletedWhenTheAccountIsLost() throws {
@@ -125,7 +132,7 @@ extension SettingsPaletteRelayTests {
     XCTAssertNil(settings.mac.access.relay)
     XCTAssertEqual(settings.mac.access.devices.count, 0)
     XCTAssertEqual(
-      settings.labels, ["接続を受け付ける  オン", "デバイスを登録", "接続方法  Cloudflare", "通知の鍵"])
+      settings.labels, Self.list + ["接続方法  Cloudflare"])
   }
 
   func testChangingTheRouteKeepsTheDevicesAndShowsTheCode() throws {
@@ -138,11 +145,10 @@ extension SettingsPaletteRelayTests {
     XCTAssertEqual(
       settings.labels,
       [
-        "Cloudflare を使用した接続に変更します。"
-          + "登録はそのまま使えます。変更した後に表示する QR コードを、登録したデバイスで読み取ってください。",
+        "Cloudflare での接続に変更します。変更した後の QR コードを、登録済みのデバイスで読み取ってください。",
         "変更", "キャンセル",
       ])
-    XCTAssertEqual(settings.selected?.detail, Self.permission)
+    XCTAssertEqual(settings.selected?.detail, "ブラウザーで Cloudflare の許可が必要です。")
     settings.palette.render.onActivate()
     XCTAssertEqual(settings.labels, [Self.authorizing, "ブラウザーをもう一度開く"])
     settings.palette.render.onEscape()
@@ -151,16 +157,20 @@ extension SettingsPaletteRelayTests {
 
     settings.palette.render.onActivate()
     try RelaySettings.answerAuthorization()
-    settings.wait(for: "登録の情報をコピー")
-    XCTAssertEqual(settings.labels, [Self.installed + Self.rescan, "登録の情報をコピー"])
+    settings.wait(for: Self.copyRow)
+    XCTAssertEqual(settings.labels, [Self.rescan, Self.copyRow])
     XCTAssertEqual(settings.mac.access.contents?.route, .relay)
     XCTAssertEqual(settings.mac.access.devices.count, 1)
 
     settings.palette.render.onEscape()
     try settings.activate("接続方法  Cloudflare")
+    XCTAssertEqual(
+      settings.labels.first,
+      "Tailscale での接続に変更します。変更した後の QR コードを、登録済みのデバイスで読み取ってください。")
+    XCTAssertEqual(settings.selected?.detail, "")
     settings.palette.render.onActivate()
-    settings.wait(for: "登録の情報をコピー")
-    XCTAssertEqual(settings.labels, [Self.rescan, "登録の情報をコピー"])
+    settings.wait(for: Self.copyRow)
+    XCTAssertEqual(settings.labels, [Self.rescan, Self.copyRow])
     XCTAssertEqual(settings.mac.access.contents?.route, .tailscale)
   }
 
@@ -169,7 +179,6 @@ extension SettingsPaletteRelayTests {
     settings.mac.access.remove(settings.mac.access.devices[0].deviceKey)
     try settings.activate("接続方法  Tailscale")
     XCTAssertEqual(settings.selected?.label, "接続方法  Cloudflare")
-    XCTAssertEqual(settings.row("デバイスを登録")?.detail, Self.permission)
     XCTAssertEqual(TestIsolation.openedExternally.count, 0)
   }
 
@@ -188,17 +197,17 @@ extension SettingsPaletteRelayTests {
     let settings = try makeSettings()
     settings.cloudflare.faults[.revoke] = Array(repeating: .refused(500), count: 4)
     settings.open()
-    try settings.activate("デバイスを登録")
+    try settings.startRegistration(by: "Cloudflare")
     try RelaySettings.answerAuthorization()
-    settings.wait(for: "登録の情報をコピー")
+    settings.wait(for: Self.copyRow)
     settings.waitUntilRevocationIsGivenUp()
     let notRevoked =
       "Cloudflare の許可を取り消せませんでした。"
-      + "Cloudflare の「接続済みアプリケーション」（Connected Applications）で、Orbe の許可を取り消してください。"
-      + "取り消さなくても、許可は 1 時間で切れます。"
+      + "「接続済みアプリケーション」で取り消すか、1 時間で切れるまでお待ちください。"
     XCTAssertEqual(
       settings.labels,
-      [Self.installed, notRevoked, "登録の情報をコピー", "「接続済みアプリケーション」を開く"])
+      [notRevoked, "「接続済みアプリケーション」を開く", Self.copyRow])
+    settings.palette.render.onEscape()
     settings.palette.render.onEscape()
     XCTAssertEqual(Array(settings.labels.prefix(2)), [notRevoked, "「接続済みアプリケーション」を開く"])
     XCTAssertEqual(settings.selected?.label, "デバイスを登録")
