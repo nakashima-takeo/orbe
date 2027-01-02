@@ -165,15 +165,15 @@ final class SecureChannelTests: OrbeTestCase {
           XCTAssertEqual(try receiver.decrypt(record, authenticating: Data()), content)
         }
         let record = try source.encrypt(contents[accepted], authenticating: Data())
-        assertFails(.recordLimitReached, "\(lengths) \(limit)") {
+        assertFails(.volumeLimitReached, "\(lengths) \(limit)") {
           try sender.encrypt(contents[accepted], authenticating: Data())
         }
-        assertFails(.recordLimitReached, "\(lengths) \(limit)") {
+        assertFails(.volumeLimitReached, "\(lengths) \(limit)") {
           try receiver.decrypt(Data(count: record.count), authenticating: Data())
         }
       }
     }
-    XCTAssertEqual(NoiseCipherState.volumeLimit, 1 << 36, "公開後に変えられない上限")
+    XCTAssertEqual(NoiseCipherState.volumeLimit, 1 << 36, "向きごとに 64 GiB")
   }
 
   func testMixedRecordsOfBothSidesKeepTheirOrder() throws {

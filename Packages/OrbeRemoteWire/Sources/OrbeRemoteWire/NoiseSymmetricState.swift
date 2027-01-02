@@ -51,7 +51,7 @@ struct NoiseCipherState: ~Copyable {
 
   private func remainingVolume(after length: Int) throws(SecureChannelFailure) -> Int {
     let remaining = remainingVolume - max(length, Self.smallestVolume)
-    guard remaining >= 0 else { throw .recordLimitReached }
+    guard remaining >= 0 else { throw .volumeLimitReached }
     return remaining
   }
 
