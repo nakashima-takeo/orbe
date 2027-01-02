@@ -37,14 +37,18 @@ public struct TerminalState: Equatable, Sendable {
   public var workingDirectory: String
   public var isReadingPassword: Bool
   public var isAtPrompt: Bool
+  // 続いて届く画面に入れた履歴の行数。画面が続かない状態と、行数を載せない版の端末ホストでは nil。
+  public var historyRows: Int?
 
   public init(
-    title: String?, workingDirectory: String, isReadingPassword: Bool, isAtPrompt: Bool
+    title: String?, workingDirectory: String, isReadingPassword: Bool, isAtPrompt: Bool,
+    historyRows: Int? = nil
   ) {
     self.title = title
     self.workingDirectory = workingDirectory
     self.isReadingPassword = isReadingPassword
     self.isAtPrompt = isAtPrompt
+    self.historyRows = historyRows
   }
 }
 

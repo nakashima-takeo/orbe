@@ -3,6 +3,11 @@ import GhosttyVt
 import OrbeTerminalCore
 
 extension TerminalScreen {
+  struct Copy {
+    let bytes: [UInt8]
+    let historyRows: Int
+  }
+
   convenience init(restoring handover: TerminalHandover) throws {
     let output: Data?
     switch handover.screen {
@@ -79,17 +84,24 @@ extension TerminalScreen {
     return ghostty_terminal_continuation_buf(terminal, nil, 0, &size) != GHOSTTY_INVALID_VALUE
   }
 
-  func encoded(as encoding: ScreenEncoding, historyRows: Int? = nil) -> [UInt8]? {
+  func encoded(as encoding: ScreenEncoding) -> [UInt8]? {
+    copy(as: encoding, historyRows: nil)?.bytes
+  }
+
+  func copy(as encoding: ScreenEncoding, historyRows: Int?) -> Copy? {
     switch encoding {
-    case .snapshot: snapshot
-    case .vt: vtSequences(omitsContent: false, historyRows: historyRows)
+    case .snapshot: snapshot.map { Copy(bytes: $0, historyRows: self.historyRows) }
+    case .vt:
+      vtSequences(omitsContent: false, historyRows: historyRows).map {
+        Copy(bytes: $0, historyRows: min(historyRows ?? .max, self.historyRows))
+      }
     }
   }
 
-  func vtSequences(historyRows: Int?, upTo limit: Int) -> [UInt8]? {
+  func vtCopy(historyRows: Int?, upTo limit: Int) -> Copy? {
     var rows = min(historyRows ?? .max, self.historyRows)
-    while let sequences = vtSequences(omitsContent: false, historyRows: rows) {
-      if sequences.count <= limit || rows == 0 { return sequences }
+    while let copy = copy(as: .vt, historyRows: rows) {
+      if copy.bytes.count <= limit || rows == 0 { return copy }
       rows /= 2
     }
     return nil

@@ -128,23 +128,25 @@ extension HostedTerminal {
 
   private func sendRequestedScreen(to viewer: TerminalViewer) {
     guard let request = viewer.request else { return }
-    var bytes = encoded(request, for: viewer.role)
-    if bytes == nil, exit != nil {
+    var copy = copy(request, for: viewer.role)
+    if copy == nil, exit != nil {
       cancelUnfinishedSequence()
-      bytes = encoded(request, for: viewer.role)
+      copy = self.copy(request, for: viewer.role)
     }
-    guard let bytes else { return }
-    viewer.send(bytes, state, isAlternate: screen.isAlternate)
+    guard let copy else { return }
+    var state = state
+    state.historyRows = copy.historyRows
+    viewer.send(copy.bytes, state, isAlternate: screen.isAlternate)
     relayOutput()
   }
 
-  private func encoded(
+  private func copy(
     _ request: TerminalViewer.ScreenRequest, for role: TerminalViewer.Role
-  ) -> [UInt8]? {
+  ) -> TerminalScreen.Copy? {
     switch role {
-    case .main: screen.encoded(as: request.encoding, historyRows: request.historyRows)
+    case .main: screen.copy(as: request.encoding, historyRows: request.historyRows)
     case .additional:
-      screen.vtSequences(historyRows: request.historyRows, upTo: Self.additionalScreenLimit)
+      screen.vtCopy(historyRows: request.historyRows, upTo: Self.additionalScreenLimit)
     }
   }
 
