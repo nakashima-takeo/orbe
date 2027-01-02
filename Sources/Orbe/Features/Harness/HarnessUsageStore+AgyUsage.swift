@@ -58,7 +58,7 @@ extension HarnessUsageStore {
         let stamps = serials.removeValue(forKey: previous.id) ?? [:]
         serials[identity.id] = stamps
         serials[identity.id]?[period.meter] = serial
-        addedPool = false
+        addedPool = previous.narrowsSharedInferredPool(to: limit)
       } else {
         pools.append(limit.replacing(period.meter, with: window))
         serials[limit.id] = [period.meter: serial]
@@ -82,6 +82,7 @@ extension HarnessUsageStore {
       var pools = result.pools
       var updates: [String: [HarnessQuotaPool.Meter: UInt64]] = [:]
       var carriedUnreportedPool = false
+      var narrowedSharedInferredPool = false
       var matchedIncomingIndices: Set<Int> = []
       for pool in pools {
         updates[pool.id] = pool.agyWindows.mapValues { _ in serial }
@@ -92,6 +93,9 @@ extension HarnessUsageStore {
         }
         if let match { matchedIncomingIndices.insert(match) }
         let incoming = match.map { result.pools[$0] }
+        if status, let incoming, pool.narrowsSharedInferredPool(to: incoming) {
+          narrowedSharedInferredPool = true
+        }
         let stamps = serials[pool.id] ?? [:]
         var merged =
           incoming
@@ -104,7 +108,9 @@ extension HarnessUsageStore {
           merged = merged.identified(by: pool)
         }
         let supersededInferredByFormal =
-          match == nil && isSupersededInferredByFormal(pool, incoming: result.pools)
+          match == nil
+          && recordSupersededInferredByFormal(
+            pool, incoming: result.pools, matchedIndices: &matchedIncomingIndices)
         mergeWindows(
           from: pool,
           context: AgyWindowMergeContext(
@@ -122,26 +128,37 @@ extension HarnessUsageStore {
         updates[merged.id] = periods
       }
       serials = updates
-      guard pools != result.pools else { return result }
+      guard pools != result.pools || narrowedSharedInferredPool else { return result }
       let hasUnmatchedIncomingPool = matchedIncomingIndices.count < result.pools.count
       let preservesPartial =
-        carriedUnreportedPool && (confirmed?.isPartial == true || hasUnmatchedIncomingPool)
+        narrowedSharedInferredPool
+        || (carriedUnreportedPool
+          && (!status || confirmed?.isPartial == true || hasUnmatchedIncomingPool))
       return result.withAgyPools(
         pools, fallbackDate: confirmed?.updatedAt, preservesPartial: preservesPartial)
     }
 
-    private func isSupersededInferredByFormal(
-      _ pool: HarnessQuotaPool, incoming: [HarnessQuotaPool]
+    private func recordSupersededInferredByFormal(
+      _ pool: HarnessQuotaPool, incoming: [HarnessQuotaPool], matchedIndices: inout Set<Int>
     ) -> Bool {
       guard pool.isInferredID, let family = pool.agyFamily else { return false }
-      let formalSameFamily = incoming.filter { !$0.isInferredID && $0.agyFamily == family }
-      guard !formalSameFamily.isEmpty else { return false }
+      let formalIndices = incoming.indices.filter {
+        !incoming[$0].isInferredID && incoming[$0].agyFamily == family
+      }
+      guard !formalIndices.isEmpty else { return false }
       if pool.isAgySharedFamilyPool(family: family) { return true }
       let tokens = pool.agySpecificTokens(family: family)
-      return formalSameFamily.contains { candidate in
-        candidate.isAgySharedFamilyPool(family: family)
-          || (!tokens.isEmpty && candidate.agySpecificTokens(family: family) == tokens)
+      var superseded = false
+      for index in formalIndices {
+        let candidate = incoming[index]
+        if candidate.isAgySharedFamilyPool(family: family) {
+          matchedIndices.insert(index)
+          superseded = true
+        } else if !tokens.isEmpty, candidate.agySpecificTokens(family: family) == tokens {
+          superseded = true
+        }
       }
+      return superseded
     }
 
     private func mergeWindows(

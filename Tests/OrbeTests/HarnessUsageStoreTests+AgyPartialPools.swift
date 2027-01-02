@@ -288,6 +288,7 @@ extension HarnessUsageStoreTests {
         kind: .agy, status: try decodePartialStatus(proAvailableRaw),
         agyAdapterCommand: Self.agyAdapter))
     let afterGemini = try XCTUnwrap(store.agyQuota(for: Self.agyAdapter))
+    XCTAssertFalse(afterGemini.isPartial)
     XCTAssertFalse(afterGemini.pools.contains { $0.id == "gemini pro" })
     XCTAssertTrue(afterGemini.pools.contains { $0.id == "gemini-pro" })
     XCTAssertTrue(afterGemini.pools.contains { $0.id == "gemini flash" })
@@ -303,6 +304,7 @@ extension HarnessUsageStoreTests {
         kind: .agy, status: try decodePartialStatus(claudeAvailableRaw),
         agyAdapterCommand: Self.agyAdapter))
     let afterThirdParty = try XCTUnwrap(store.agyQuota(for: Self.agyAdapter))
+    XCTAssertFalse(afterThirdParty.isPartial)
     XCTAssertTrue(afterThirdParty.pools.contains { $0.id == "gpt" })
     XCTAssertEqual(
       afterThirdParty.pools.first { $0.id == "gpt" }?.fiveHour?.usedPercent, 80)

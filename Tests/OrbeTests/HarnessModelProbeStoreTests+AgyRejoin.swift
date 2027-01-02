@@ -79,8 +79,6 @@ extension HarnessModelProbeStoreTests {
       settleGate: settleGate)
     let choice1 = HarnessModelChoice(
       configId: "model", currentValue: "gemini-1", options: [.init(value: "gemini-1", name: "1")])
-    let choice2 = HarnessModelChoice(
-      configId: "model", currentValue: "gemini-2", options: [.init(value: "gemini-2", name: "2")])
     provider.outcomes.set([.agy: .fetched(choice: choice1, origin: .cliModels)])
 
     let initialTasks = try [wsA, wsB].map { ws in
@@ -104,22 +102,43 @@ extension HarnessModelProbeStoreTests {
     pumpMain(until: { entered == 2 })
     settleGate.signal()
     pumpMain(until: { gates[0].hasEntered })
-    provider.outcomes.set([.agy: .fetched(choice: choice2, origin: .cliModels)])
-    gates[0].release()
-    for task in initialTasks { _ = try HarnessEngineTestSupport.awaitMain { await task.value } }
 
-    pumpMain(until: { gates[1].hasEntered })
     let directSource = try XCTUnwrap(store.probeSourceProvider(.agy, "agy acp", UUID()))
     XCTAssertNil(directSource.cwd)
+    let directKey = HarnessModelProbeStore.ProbeKey(directSource)
     let taskDirect = Task { @MainActor in
       await store.fetchModels(from: directSource, condition: .modelsMissing)
     }
-    XCTAssertFalse(gates[1].wasCancelled)
-    gates[1].release()
+    pumpMain(until: { gates[1].hasEntered })
+    XCTAssertNotNil(store.runningProbes[directKey]?.settledSource)
 
-    for task in tasks + [taskDirect] {
+    gates[0].release()
+    for task in initialTasks { _ = try HarnessEngineTestSupport.awaitMain { await task.value } }
+    try assertRejoinersShareSettledProbe(
+      store: store, directKey: directKey, gate: gates[1], workspaces: [wsA, wsC],
+      tasks: tasks + [taskDirect])
+  }
+
+  private func assertRejoinersShareSettledProbe(
+    store: HarnessModelProbeStore,
+    directKey: HarnessModelProbeStore.ProbeKey,
+    gate: AsyncGate,
+    workspaces: Set<UUID>,
+    tasks: [Task<HarnessModelProbeResponse, Never>]
+  ) throws {
+    let expected = HarnessModelChoice(
+      configId: "model", currentValue: "gemini-2", options: [.init(value: "gemini-2", name: "2")])
+    pumpMain(until: {
+      gate.wasCancelled
+        || provider.calls.get().count > 2
+        || store.runningProbes[directKey]?.requestingWorkspaces.isSuperset(of: workspaces) == true
+    })
+    XCTAssertFalse(gate.wasCancelled)
+    provider.outcomes.set([.agy: .fetched(choice: expected, origin: .cliModels)])
+    gate.release()
+    for task in tasks {
       let response = try HarnessEngineTestSupport.awaitMain { await task.value }
-      XCTAssertEqual(response.result, .fetched(choice2, origin: .cliModels, efforts: [:]))
+      XCTAssertEqual(response.result, .fetched(expected, origin: .cliModels, efforts: [:]))
     }
     XCTAssertEqual(provider.calls.get().count, 2)
   }

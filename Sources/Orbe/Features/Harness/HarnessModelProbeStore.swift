@@ -40,10 +40,6 @@ final class HarnessModelProbeStore {
     }
   }
 
-  struct ConnectedEffortQuery: Equatable, Sendable {
-    let openingEffort: String?
-  }
-
   struct EffortQuery {
     let kind: HarnessAgentKind
     let workspaceId: UUID?
@@ -73,8 +69,9 @@ final class HarnessModelProbeStore {
   @ObservationIgnored
   var commitModelCache:
     @MainActor (
-      HarnessModelChoice, HarnessModelCacheOrigin, HarnessProbeSource, HarnessCacheValidityScope
-    ) -> HarnessModelCacheCommitResult = { _, _, _, _ in .failed }
+      HarnessModelChoice, HarnessModelCacheOrigin, HarnessProbeSource, HarnessCacheValidityScope,
+      ContinuousClock.Instant
+    ) -> HarnessModelCacheCommitResult = { _, _, _, _, _ in .failed }
 
   @ObservationIgnored var effortCatalog = HarnessEffortCatalog()
   @ObservationIgnored var canLaunchCLI: @MainActor (_ folder: String) -> Bool = { _ in false }

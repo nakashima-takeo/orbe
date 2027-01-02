@@ -60,6 +60,7 @@ extension HarnessSession {
     defer { activeConnectCount -= 1 }
     let task = beginConnectTask(host: host, resumed: true, modelOverride: modelOverride)
     let token = connectionToken
+    defer { clearPendingConnect(token: token) }
     let established: EstablishedConnection
     do {
       established = try await withTaskCancellationHandler {

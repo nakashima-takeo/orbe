@@ -90,6 +90,7 @@ extension HarnessSession {
     defer { activeConnectCount -= 1 }
     let task = beginConnectTask(host: host, resumed: resumed)
     let token = connectionToken
+    defer { clearPendingConnect(token: token) }
 
     do {
       let established = try await task.value
@@ -119,6 +120,7 @@ extension HarnessSession {
   ) -> Task<EstablishedConnection, Error> {
     advanceConnectionToken()
     let token = connectionToken
+    pendingConnect = nil
     process = .connecting
     let target = recoveryWait?.agyResumeTarget ?? (resumed ? agyResumeTarget : nil)
     let task = Task {
@@ -127,6 +129,11 @@ extension HarnessSession {
         target.sessionId != agentSessionId || !command.hasSameTarget(as: target.command)
       {
         throw HarnessHubError.agentUnavailable(HarnessMessages.autoFallbackSwitchFailedReason)
+      }
+      if connectionToken == token {
+        pendingConnect = PendingConnect(
+          token: token, kind: kind,
+          cacheValidity: PendingCacheValidity(customAdapterCommand: command.customAdapterCommand))
       }
       let prepared = try host.contextProvider.withConnectionContext {
         try prepareConnection(
@@ -137,10 +144,12 @@ extension HarnessSession {
       do {
         let connection = try await HarnessACPConnection.start(
           prepared.options, events: makeACPEvents(token: token))
+        applyPendingConnectValidity(to: connection, token: token)
         return EstablishedConnection(connection: connection, prepared: prepared)
       } catch {
         prepared.server.close()
         if mcpServer === prepared.server { mcpServer = nil }
+        clearPendingConnect(token: token)
         throw error
       }
     }
@@ -269,6 +278,7 @@ extension HarnessSession {
   ) {
     initialAgentDefinition = nil
     connection = conn
+    pendingConnect = nil
     mcpConnectionNames = prepared.mcpConnectionNames
     agentSession.connect(conn, isChild: !isRoot)
     let choice = conn.modelChoice()

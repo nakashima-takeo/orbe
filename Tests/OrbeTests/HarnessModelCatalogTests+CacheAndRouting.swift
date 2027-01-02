@@ -197,10 +197,16 @@ extension HarnessModelCatalogTests {
     XCTAssertEqual(codexSource.installationGeneration, 0)
     XCTAssertTrue(claudeHub.rootSession.matchesModelSource(claudeSource))
     XCTAssertTrue(codexHub.rootSession.matchesModelSource(codexSource))
+    XCTAssertFalse(
+      claudeHub.rootSession.matchesModelSource(claudeSource, requiresValidCache: true))
+    XCTAssertEqual(
+      HarnessModelCatalog.resolveOptions(
+        for: .claude, hubRegistry: runtime.hubRegistry, currentHub: claudeHub, source: nil
+      ).source, .live)
     XCTAssertEqual(
       HarnessModelCatalog.resolveOptions(
         for: .claude, hubRegistry: runtime.hubRegistry, currentHub: claudeHub, source: claudeSource
-      ).source, .live)
+      ).source, .none)
     XCTAssertNil(runtime.hubRegistry.liveModelChoice(for: .claude, validFor: claudeSource))
     XCTAssertNil(runtime.hubRegistry.liveModelChoice(for: .codex, validFor: codexSource))
 

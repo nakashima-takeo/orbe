@@ -75,6 +75,7 @@ extension HarnessEffortTests {
   func testAgentChecksTheConnectedCLIWhenTheEffortProbeIsInvalidatedBeforeReturn() throws {
     let provider = StubHarnessModelProbeProvider()
     let hub = try openCaller(provider)
+    Support.prioritize(hub, Support.fake(.claude, Self.large))
     let workspace = hub.workspaceId
     record(["low"])
     provider.outcomes.set([.claude: fetched(["low"])])

@@ -172,17 +172,19 @@ extension HarnessModelCatalogTests {
       configId: "model", currentValue: "gpt-old",
       options: [.init(value: "gpt-old", name: "Old")])
 
-    runtime.hubRegistry.recordSessionModelChoice(newerChoice, from: sourceA, validity: .all)
+    runtime.hubRegistry.recordSessionModelChoice(
+      newerChoice, from: sourceA, validity: .all, recordedAt: newerStart)
     XCTAssertEqual(
       runtime.hubRegistry.commitModelCache(
-        kind: .codex, choice: olderChoice, origin: .acp, source: sourceB, validity: .only([wsB])),
-      .saved)
+        kind: .codex, choice: olderChoice, origin: .acp, source: sourceB, validity: .only([wsB]),
+        startedAt: olderStart),
+      .preservedAuthoritative)
     XCTAssertEqual(
       runtime.hubRegistry.cachedModelChoice(for: .codex, validFor: sourceA), newerChoice)
     XCTAssertEqual(
       runtime.hubRegistry.cachedModelChoice(for: .codex, validFor: sourceC), newerChoice)
     XCTAssertEqual(
-      runtime.hubRegistry.cachedModelChoice(for: .codex, validFor: sourceB), olderChoice)
+      runtime.hubRegistry.cachedModelChoice(for: .codex, validFor: sourceB), newerChoice)
 
     runtime.effortCatalog.recordFetched(
       ["gpt-new": .init(options: [.init(value: "high", detail: nil)], recommended: "high")],
@@ -197,6 +199,22 @@ extension HarnessModelCatalogTests {
     XCTAssertEqual(
       runtime.effortCatalog.fetchedCandidates(for: sourceB)["gpt-new"]?.recommended, "high")
     XCTAssertNil(runtime.effortCatalog.fetchedCandidates(for: sourceB)["gpt-old"])
+
+    let wsD = UUID()
+    let sourceD = runtime.probeSource(for: .codex, workspaceId: wsD, customAdapterCommand: "other")
+    let wsE = UUID()
+    let sourceE = runtime.probeSource(for: .codex, workspaceId: wsE, customAdapterCommand: "other")
+    runtime.hubRegistry.recordSessionModelChoice(
+      newerChoice, from: sourceD, validity: .only([wsD]), recordedAt: newerStart)
+    XCTAssertEqual(
+      runtime.hubRegistry.commitModelCache(
+        kind: .codex, choice: olderChoice, origin: .acp, source: sourceE,
+        validity: .only([wsD, wsE]), startedAt: olderStart),
+      .saved)
+    XCTAssertEqual(
+      runtime.hubRegistry.cachedModelChoice(for: .codex, validFor: sourceD), newerChoice)
+    XCTAssertEqual(
+      runtime.hubRegistry.cachedModelChoice(for: .codex, validFor: sourceE), olderChoice)
   }
 
   func testOutdatedLiveSessionModelSwitchDoesNotReviveCachesOrLeakLiveModelsToOtherWorkspaces()
@@ -282,7 +300,11 @@ extension HarnessModelCatalogTests {
       ).source, .none)
     XCTAssertEqual(
       HarnessModelCatalog.resolveOptions(
-        for: .codex, hubRegistry: runtime.hubRegistry, currentHub: hubB, source: sourceB
+        for: .codex, hubRegistry: runtime.hubRegistry, currentHub: hubB, source: nil
       ).source, .live)
+    XCTAssertEqual(
+      HarnessModelCatalog.resolveOptions(
+        for: .codex, hubRegistry: runtime.hubRegistry, currentHub: hubB, source: sourceB
+      ).source, .none)
   }
 }

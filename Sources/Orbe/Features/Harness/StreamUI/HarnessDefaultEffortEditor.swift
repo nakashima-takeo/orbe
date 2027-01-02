@@ -10,6 +10,7 @@ enum HarnessDefaultEffort: Equatable {
 struct HarnessDefaultEffortSource {
   struct ConnectedContext {
     let target: HarnessProbeSource
+    var allowsProbing = true
     let reportedEffort: (String) -> HarnessEffortCandidates?
     let openingEffort: String?
   }
@@ -21,7 +22,17 @@ struct HarnessDefaultEffortSource {
   var connectedContext: @MainActor (HarnessAgentKind) -> ConnectedContext? = { _ in nil }
 
   func target(for kind: HarnessAgentKind) -> HarnessProbeSource? {
-    probeSource(kind)?.inDirectory(folder())
+    if let connected = connectedContext(kind) {
+      return connected.target
+    }
+    return probeSource(kind)?.inDirectory(folder())
+  }
+
+  func matchesConfiguration(_ target: HarnessProbeSource, for kind: HarnessAgentKind) -> Bool {
+    if let connected = connectedContext(kind) {
+      return connected.target.hasSameTarget(as: target)
+    }
+    return self.target(for: kind)?.hasSameConfiguration(as: target) == true
   }
 
   func matches(_ target: HarnessProbeSource, for kind: HarnessAgentKind) -> Bool {

@@ -84,11 +84,12 @@ extension HarnessUsageStoreTests {
       finish(task)
       pumpMain(until: { gateB.hasEntered })
       gateB.release()
-      HarnessEngineTestSupport.awaitMainVoid { await store.cancelAllAndWait() }
+      pumpMain(until: { !store.isAnyRefreshing && !store.hasActiveProbes })
       let adapterA = try XCTUnwrap(provider.agyAdapter(for: "a acp"))
       let adapterB = try XCTUnwrap(provider.agyAdapter(for: "b acp"))
       XCTAssertFalse(store.isRefreshing(agyTarget: .resolved(adapterA)))
       XCTAssertFalse(store.isRefreshing(agyTarget: .resolved(adapterB)))
+      XCTAssertEqual(provider.calls.get().map(\.command), ["a acp", "b acp"])
     }
   }
 

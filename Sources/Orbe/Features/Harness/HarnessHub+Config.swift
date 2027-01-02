@@ -16,6 +16,11 @@ extension HarnessHub {
     let origin: HarnessConversationOrigin
   }
 
+  struct VerifiedModelChoice {
+    let choice: HarnessModelChoice
+    let source: HarnessProbeSource
+  }
+
   struct RuntimeDependencies {
     let adapterLauncher: HarnessAdapterLauncher
     let contextProvider: HarnessContextProvider

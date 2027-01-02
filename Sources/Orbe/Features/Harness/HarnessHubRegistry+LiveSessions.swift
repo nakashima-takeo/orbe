@@ -57,20 +57,9 @@ extension HarnessHubRegistry {
       case .stopping:
         continue
       }
-      for session in hub.sessionList where session.kind == kind {
-        guard let conn = session.connection else { continue }
-        switch scope {
-        case .all:
-          conn.cacheValidity.expire(for: scope)
-        case .installation:
-          if conn.probeSource.customAdapterCommand == nil {
-            conn.cacheValidity.expire(for: scope)
-          }
-        case .globalCommand(_, _, _, let commands), .workspace(_, _, let commands):
-          if commands.includes(conn.probeSource.customAdapterCommand) {
-            conn.cacheValidity.expire(for: scope)
-          }
-        }
+      hub.expireVerifiedModelChoice(for: kind, scope: scope)
+      for session in hub.sessionList {
+        session.expireCacheValidity(for: kind, scope: scope)
       }
     }
   }
@@ -102,7 +91,9 @@ extension HarnessHubRegistry {
     {
       return HarnessQuotaModelHints(claudeChoice: verified)
     }
-    if let live = readyModelChoice(in: activeHub, for: .claude, validFor: source) {
+    if let live = readyModelChoice(
+      in: activeHub, for: .claude, validFor: source, requiresValidCache: true)
+    {
       return HarnessQuotaModelHints(claudeChoice: live)
     }
     return HarnessModelCatalog.resolveOptions(

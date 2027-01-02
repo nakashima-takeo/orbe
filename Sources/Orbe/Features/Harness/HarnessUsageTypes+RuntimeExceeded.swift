@@ -58,7 +58,7 @@ extension HarnessCLIQuota {
         resetsAt: kind == .agy ? reset.flatMap { $0 > now ? $0 : nil } : reset,
         status: .exceeded, manualRetrySerial: manualRetrySerial)
     else { return confirmed(base, overage) }
-    let addedPool = existing == nil
+    let addedPool = existing == nil || existing?.narrowsSharedInferredPool(to: incoming) == true
     return confirmed(
       HarnessQuotaPool.replacing(
         in: base, descriptor: target, window: window, matchesAgyFamily: kind == .agy),

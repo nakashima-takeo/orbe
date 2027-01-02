@@ -80,6 +80,19 @@ enum HarnessCacheValidityScope: Equatable, Sendable {
     }
   }
 
+  mutating func expire(
+    for scope: HarnessAdapterInvalidationScope, customAdapterCommand: String?
+  ) {
+    switch scope {
+    case .all:
+      expire(for: scope)
+    case .installation:
+      if customAdapterCommand == nil { expire(for: scope) }
+    case .globalCommand(_, _, _, let commands), .workspace(_, _, let commands):
+      if commands.includes(customAdapterCommand) { expire(for: scope) }
+    }
+  }
+
   func subtracting(_ other: Self) -> Self {
     switch (self, other) {
     case (.except(let excluded), .except(let otherExcluded)):

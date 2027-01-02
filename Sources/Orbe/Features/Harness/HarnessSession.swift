@@ -133,6 +133,7 @@ final class HarnessSession {
   var connectionReplacement: ConnectionReplacement?
   var replacementSettleWaiters: [CheckedContinuation<Void, Never>] = []
   var activeConnectCount = 0
+  var pendingConnect: PendingConnect?
   var connectTask: Task<EstablishedConnection, Error>?
   var pumpTask: Task<Void, Never>?
   var stopTask: Task<Void, Never>?
@@ -368,6 +369,7 @@ final class HarnessSession {
   func cancelReconnecting() {
     guard !isRoot, agentSessionId != nil, process == .connecting else { return }
     advanceConnectionToken()
+    pendingConnect = nil
     connectTask?.cancel()
     connectTask = nil
     process = .none

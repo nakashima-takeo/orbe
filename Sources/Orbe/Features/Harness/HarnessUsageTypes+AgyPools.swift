@@ -39,6 +39,14 @@ extension HarnessQuotaPool {
     if family == "gemini" { tokens.remove("gemini") }
     return tokens.isEmpty
   }
+
+  func narrowsSharedInferredPool(to incoming: HarnessQuotaPool) -> Bool {
+    guard isInferredID, !incoming.isInferredID,
+      let family = agyFamily, family == incoming.agyFamily
+    else { return false }
+    return isAgySharedFamilyPool(family: family)
+      && !incoming.isAgySharedFamilyPool(family: family)
+  }
 }
 
 extension HarnessCLIQuota {

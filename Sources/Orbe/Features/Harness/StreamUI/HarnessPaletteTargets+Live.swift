@@ -7,19 +7,29 @@ private func boundLiveHub(_ stream: HarnessStreamModel?, _ hub: HarnessHub?) -> 
 }
 
 @MainActor
-private func connectedEffortTarget(
+private func connectedEffortContext(
   hub: HarnessHub?, base: HarnessDefaultEffortSource, kind: HarnessAgentKind
-) -> (conn: HarnessACPConnection, scoped: HarnessProbeSource)? {
+) -> HarnessDefaultEffortSource.ConnectedContext? {
   guard let hub, !hub.closing, hub.rootSession.kind == kind,
     let conn = hub.rootSession.connection
   else { return nil }
-  guard
-    let resolved = base.probeStore.probeSourceProvider(
-      kind, conn.probeSource.customAdapterCommand, hub.contextWorkspaceId)
-  else { return nil }
-  let scoped = resolved.inDirectory(hub.cwd)
-  guard scoped.hasSameTarget(as: conn.probeSource) else { return nil }
-  return (conn, scoped)
+  let resolved = base.probeStore.probeSourceProvider(
+    kind, conn.probeSource.customAdapterCommand, hub.contextWorkspaceId
+  )?.inDirectory(hub.cwd)
+  let allowsProbing = resolved?.hasSameTarget(as: conn.probeSource) == true
+  let target =
+    allowsProbing ? (resolved ?? conn.probeSource) : conn.probeSource.inDirectory(hub.cwd)
+  return .init(
+    target: target,
+    allowsProbing: allowsProbing,
+    reportedEffort: { model in
+      let reported = conn.reportedConfig()
+      guard reported.model == model else { return nil }
+      let options = reported.effort?.selectableOptions(for: kind) ?? []
+      if kind == .agy, options.isEmpty { return nil }
+      return HarnessEffortCandidates(options: options, recommended: nil)
+    },
+    openingEffort: kind == .agy ? conn.openingEffort : nil)
 }
 
 @MainActor
@@ -35,22 +45,13 @@ private func liveEffortSource(
       guard hub.rootSession.kind == kind, hub.rootSession.connection != nil else {
         return base.probeSource(kind)
       }
-      return connectedEffortTarget(hub: hub, base: base, kind: kind)?.scoped
+      guard let context = connectedEffortContext(hub: hub, base: base, kind: kind),
+        context.allowsProbing
+      else { return nil }
+      return context.target
     },
     connectedContext: { [weak hub] kind in
-      guard let (conn, scoped) = connectedEffortTarget(hub: hub, base: base, kind: kind) else {
-        return nil
-      }
-      return .init(
-        target: scoped,
-        reportedEffort: { model in
-          let reported = conn.reportedConfig()
-          guard reported.model == model else { return nil }
-          let options = reported.effort?.selectableOptions(for: kind) ?? []
-          if kind == .agy, options.isEmpty { return nil }
-          return HarnessEffortCandidates(options: options, recommended: nil)
-        },
-        openingEffort: kind == .agy ? conn.openingEffort : nil)
+      connectedEffortContext(hub: hub, base: base, kind: kind)
     })
 }
 

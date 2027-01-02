@@ -129,7 +129,7 @@ extension HarnessLaunchAndFirstInputTests {
   ) {
     let commit = runtime.modelProbeStore.commitModelCache
     runtime.modelProbeStore.commitModelCache = {
-      let result = commit($0, $1, $2, $3)
+      let result = commit($0, $1, $2, $3, $4)
       runtime.effortCatalog.recordFetched(
         [model: .init(options: [.init(value: effort, detail: nil)], recommended: nil)],
         for: kind, startedAt: .now, source: otherSource)
@@ -231,8 +231,8 @@ extension HarnessLaunchAndFirstInputTests {
     let catalog = runtime.effortCatalog
     let store = runtime.modelProbeStore
     let commit = store.commitModelCache
-    store.commitModelCache = { choice, origin, source, validity in
-      let result = commit(choice, origin, source, validity)
+    store.commitModelCache = { choice, origin, source, validity, startedAt in
+      let result = commit(choice, origin, source, validity, startedAt)
       catalog.recordFetched(
         [model: .init(options: [.init(value: "low", detail: nil)], recommended: nil)],
         for: kind, startedAt: .now, source: other)

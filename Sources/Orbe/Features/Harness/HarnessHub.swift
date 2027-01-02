@@ -54,7 +54,7 @@ final class HarnessHub: HarnessSessionHost {
   var now: () -> Date = { Date() }
   var monotonicNow: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
   var recoveryServices = HarnessRecoveryServices.standalone
-  private var verifiedModelChoices: [HarnessAgentKind: HarnessCachedModelChoice] = [:]
+  private var verifiedModelChoices: [HarnessAgentKind: VerifiedModelChoice] = [:]
   private(set) var adapterConfigurationGenerations: [HarnessAgentKind: UInt64] = [:]
   private(set) var modelChoiceObservationSeqByKind: [HarnessAgentKind: UInt64] = [:]
   var pendingAgyRetry: PendingAgyRetry?
@@ -231,7 +231,7 @@ extension HarnessHub {
     guard let choice = verifiedModelChoices[kind], hasActiveRecoveryWaitOrExhaustedBanner else {
       return nil
     }
-    if let source, !choice.source.isValid(for: source) { return nil }
+    if let source, !choice.source.hasSameTarget(as: source) { return nil }
     return choice.choice
   }
 
@@ -245,8 +245,17 @@ extension HarnessHub {
   func clearVerifiedModelChoice(
     for kind: HarnessAgentKind, matching source: HarnessProbeSource? = nil
   ) {
-    if let source, verifiedModelChoices[kind]?.source.isValid(for: source) != true { return }
+    if let source, verifiedModelChoices[kind]?.source.hasSameTarget(as: source) != true { return }
     verifiedModelChoices.removeValue(forKey: kind)
+  }
+
+  func expireVerifiedModelChoice(
+    for kind: HarnessAgentKind, scope: HarnessAdapterInvalidationScope
+  ) {
+    guard let entry = verifiedModelChoices[kind] else { return }
+    var validity = HarnessCacheValidityScope.all
+    validity.expire(for: scope, customAdapterCommand: entry.source.customAdapterCommand)
+    if !validity.contains(contextWorkspaceId) { verifiedModelChoices.removeValue(forKey: kind) }
   }
 
   func invalidateAdapterConfiguration(for kind: HarnessAgentKind) {
@@ -269,9 +278,8 @@ extension HarnessHub {
       return
     }
     if isRecoveryVerification {
-      if hasActiveRecoveryWaitOrExhaustedBanner {
-        verifiedModelChoices[kind] = .init(
-          choice: choice, source: .conversation(source, validity: validity))
+      if hasActiveRecoveryWaitOrExhaustedBanner, validity.contains(contextWorkspaceId) {
+        verifiedModelChoices[kind] = VerifiedModelChoice(choice: choice, source: source)
       }
     } else {
       modelChoiceObservationSeqByKind[kind] = nextModelChoiceObservationSeq?()

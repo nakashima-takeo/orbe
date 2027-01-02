@@ -1,6 +1,18 @@
 import Foundation
 
 extension HarnessModelProbeStore {
+  struct ConnectedEffortQuery: Equatable, Sendable {
+    let openingEffort: String?
+  }
+
+  private struct FetchedCommit {
+    let choice: HarnessModelChoice
+    let origin: HarnessModelCacheOrigin
+    let efforts: [String: HarnessEffortCandidates]
+    let validity: HarnessCacheValidityScope
+    let startedAt: ContinuousClock.Instant
+  }
+
   enum RunningProbeResolution {
     case resolved(HarnessModelProbeResponse)
     case proceed(source: HarnessProbeSource, key: ProbeKey)
@@ -115,8 +127,10 @@ extension HarnessModelProbeStore {
       let confirmed = effortCatalog.recordFetched(
         efforts, for: kind, startedAt: startedAt, source: effectiveSource, validity: validity)
       return finishFetched(
-        from: effectiveSource, choice: choice, origin: origin, efforts: confirmed,
-        validity: validity)
+        from: effectiveSource,
+        commit: FetchedCommit(
+          choice: choice, origin: origin, efforts: confirmed,
+          validity: validity, startedAt: startedAt))
     case .unavailable(let message), .failed(let message):
       let sanitized = HarnessTextSanitizer.sanitizeErrorMessage(
         message, fallback: HarnessMessages.modelProbeInvalidResponse)
@@ -126,19 +140,18 @@ extension HarnessModelProbeStore {
       } else {
         key = nil
       }
-      setStatus(.failed(sanitized, key: key), for: source)
+      setStatus(.failed(sanitized, key: key), for: effectiveSource)
       return .failed(sanitized, key: key)
     }
   }
 
   private func finishFetched(
     from source: HarnessProbeSource,
-    choice: HarnessModelChoice,
-    origin: HarnessModelCacheOrigin,
-    efforts: [String: HarnessEffortCandidates],
-    validity: HarnessCacheValidityScope
+    commit: FetchedCommit
   ) -> HarnessModelProbeResult {
-    switch commitModelCache(choice, origin, source, validity) {
+    switch commitModelCache(
+      commit.choice, commit.origin, source, commit.validity, commit.startedAt)
+    {
     case .saved:
       cacheRevision &+= 1
     case .preservedAuthoritative:
@@ -148,7 +161,7 @@ extension HarnessModelProbeStore {
       return .failed(HarnessMessages.modelProbeSaveFailed)
     }
     setStatus(.idle, for: source)
-    return .fetched(choice, origin: origin, efforts: efforts)
+    return .fetched(commit.choice, origin: commit.origin, efforts: commit.efforts)
   }
 
   func beginProbe(_ kind: HarnessAgentKind) {

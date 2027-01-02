@@ -177,11 +177,17 @@ extension [HarnessQuotaPool] {
   func matching(_ pool: HarnessQuotaPool) -> Int? {
     if let exact = firstIndex(where: { $0.id == pool.id }) { return exact }
     guard let family = pool.agyFamily else { return nil }
-    let matches = indices.filter { self[$0].agyFamily == family }
-    guard matches.count == 1, let index = matches.first,
-      pool.isInferredID || self[index].isInferredID
-    else { return nil }
-    return index
+    let poolIsShared = pool.isAgySharedFamilyPool(family: family)
+    let poolTokens = poolIsShared ? [] : pool.agySpecificTokens(family: family)
+    let matches = indices.filter { index in
+      let candidate = self[index]
+      guard candidate.agyFamily == family, pool.isInferredID || candidate.isInferredID else {
+        return false
+      }
+      if poolIsShared || candidate.isAgySharedFamilyPool(family: family) { return true }
+      return !poolTokens.isEmpty && candidate.agySpecificTokens(family: family) == poolTokens
+    }
+    return matches.count == 1 ? matches.first : nil
   }
 }
 

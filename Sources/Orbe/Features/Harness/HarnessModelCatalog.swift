@@ -148,7 +148,8 @@ enum HarnessModelCatalog {
   ) -> HarnessModelCatalogResolvedOptions {
     let activeCurrentHub = currentHub.flatMap { $0.closing ? nil : $0 }
     if let current = activeCurrentHub, current.rootSession.kind == kind,
-      current.rootSession.connection == nil || current.rootSession.matchesModelSource(source)
+      current.rootSession.connection == nil
+        || current.rootSession.matchesModelSource(source, requiresValidCache: true)
     {
       guard current.rootSession.process == .ready else { return .empty }
       let resolved = HarnessModelCatalogResolvedOptions(
@@ -165,7 +166,8 @@ enum HarnessModelCatalog {
 
     var live: HarnessModelCatalogResolvedOptions?
     if let current = activeCurrentHub {
-      live = firstLiveOptions(in: current, kind: kind, source: source, rootFirst: false)
+      live = firstLiveOptions(
+        in: current, kind: kind, source: source, rootFirst: false, requiresValidCache: true)
     }
     if live == nil {
       for hub in hubRegistry.orderedActiveHubs(for: kind, excluding: activeCurrentHub) {
@@ -201,13 +203,16 @@ enum HarnessModelCatalog {
     source: HarnessProbeSource? = nil
   ) -> HarnessModelCatalogResolvedOptions {
     var live: HarnessModelCatalogResolvedOptions?
-    if caller.kind == kind, caller.process == .ready, caller.matchesModelSource(source) {
+    if caller.kind == kind, caller.process == .ready,
+      caller.matchesModelSource(source, requiresValidCache: true)
+    {
       let callerLive = HarnessModelCatalogResolvedOptions(
         source: .live, choice: caller.currentModelChoice)
       if !callerLive.options.isEmpty { live = callerLive }
     }
     if live == nil {
-      live = firstLiveOptions(in: hub, kind: kind, source: source, rootFirst: true)
+      live = firstLiveOptions(
+        in: hub, kind: kind, source: source, rootFirst: true, requiresValidCache: true)
     }
     if live == nil, let hubRegistry {
       for other in hubRegistry.orderedActiveHubs(for: kind, excluding: hub) {

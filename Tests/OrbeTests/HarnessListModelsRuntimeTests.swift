@@ -138,7 +138,9 @@ final class HarnessListModelsRuntimeTests: OrbeTestCase {
     func setCLIEfforts(_ efforts: [String: [String]]) {
       provider.outcomes.set([
         .claude: .fetched(
-          choice: HarnessModelChoice(configId: "model", currentValue: small, options: []),
+          choice: HarnessModelChoice(
+            configId: "model", currentValue: small,
+            options: [.init(value: small, name: small), .init(value: large, name: large)]),
           origin: .acp,
           efforts: efforts.mapValues { values in
             HarnessEffortCandidates(

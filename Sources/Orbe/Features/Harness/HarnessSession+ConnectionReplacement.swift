@@ -1,6 +1,24 @@
 import Foundation
 
 extension HarnessSession {
+  @MainActor
+  struct PendingCacheValidity {
+    let customAdapterCommand: String?
+    var validity: HarnessCacheValidityScope = .all
+    weak var connection: HarnessACPConnection?
+
+    mutating func expire(for scope: HarnessAdapterInvalidationScope) {
+      validity.expire(for: scope, customAdapterCommand: customAdapterCommand)
+      connection?.cacheValidity = validity
+    }
+  }
+
+  struct PendingConnect {
+    let token: UInt64
+    let kind: HarnessAgentKind
+    var cacheValidity: PendingCacheValidity
+  }
+
   struct ClosingConnection {
     let connection: HarnessACPConnection
     let kind: HarnessAgentKind
@@ -18,6 +36,7 @@ extension HarnessSession {
     let task: Task<EstablishedReplacement, Error>
     var server: HarnessMCPServer?
     var isCancelledByInterrupt = false
+    var pendingCacheValidity: PendingCacheValidity?
   }
 
   struct ConnectionReplacementRequest {
@@ -67,6 +86,34 @@ extension HarnessSession {
       || closingConnections.contains { $0.kind == kind }
   }
 
+  func expireCacheValidity(
+    for kind: HarnessAgentKind, scope: HarnessAdapterInvalidationScope
+  ) {
+    if let conn = connection, conn.kind == kind {
+      conn.cacheValidity.expire(
+        for: scope, customAdapterCommand: conn.probeSource.customAdapterCommand)
+    }
+    if pendingConnect?.kind == kind {
+      pendingConnect?.cacheValidity.expire(for: scope)
+    }
+    if connectionReplacement?.kind == kind {
+      connectionReplacement?.pendingCacheValidity?.expire(for: scope)
+    }
+  }
+
+  func applyPendingConnectValidity(to connection: HarnessACPConnection, token: UInt64) {
+    guard pendingConnect?.token == token else {
+      connection.cacheValidity = .only([])
+      return
+    }
+    connection.cacheValidity = pendingConnect?.cacheValidity.validity ?? .only([])
+    pendingConnect?.cacheValidity.connection = connection
+  }
+
+  func clearPendingConnect(token: UInt64) {
+    if pendingConnect?.token == token { pendingConnect = nil }
+  }
+
   func allocateConnectionToken() -> UInt64 {
     lastAllocatedConnectionToken &+= 1
     return lastAllocatedConnectionToken
@@ -84,13 +131,27 @@ extension HarnessSession {
     let token = allocateConnectionToken()
     let task = Task {
       let command = try await Self.launchCommand(of: request.targetKind, host: host)
+      if connectionReplacement?.token == token {
+        connectionReplacement?.pendingCacheValidity = PendingCacheValidity(
+          customAdapterCommand: command.customAdapterCommand)
+      }
       let prepared = try host.contextProvider.withConnectionContext {
         try prepareReplacement(host: host, command: command, request: request, token: token)
       }
-      connectionReplacement?.server = prepared.server
+      if connectionReplacement?.token == token {
+        connectionReplacement?.server = prepared.server
+      }
       do {
         let connection = try await HarnessACPConnection.start(
           prepared.options, events: makeACPEvents(token: token))
+        if connectionReplacement?.token == token,
+          let pending = connectionReplacement?.pendingCacheValidity
+        {
+          connection.cacheValidity = pending.validity
+          connectionReplacement?.pendingCacheValidity?.connection = connection
+        } else {
+          connection.cacheValidity = .only([])
+        }
         return EstablishedReplacement(connection: connection, prepared: prepared)
       } catch {
         prepared.server.close()

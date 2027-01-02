@@ -85,19 +85,24 @@ extension HarnessEffortCatalog {
   }
 
   private func markInstallationUnfetched(for kind: HarnessAgentKind) {
+    if var list = fetches[kind] {
+      expire(
+        &list, scope: .installation, commands: .matching(nil), source: \.source,
+        validity: \.validity)
+      fetches[kind] = list.isEmpty ? nil : list
+    }
     if var byModel = reports[kind] {
       for model in Array(byModel.keys) {
-        byModel[model]?.removeAll { $0.source == nil || $0.source?.customAdapterCommand == nil }
-        if byModel[model]?.isEmpty == true { byModel[model] = nil }
+        guard var list = byModel[model] else { continue }
+        expire(
+          &list, scope: .installation, commands: .matching(nil), source: \.source,
+          validity: \.validity)
+        byModel[model] = list.isEmpty ? nil : list
       }
       reports[kind] = byModel.isEmpty ? nil : byModel
     }
     if kind == .agy {
       openingEfforts.removeAll { $0.source.customAdapterCommand == nil }
-    }
-    if var list = fetches[kind] {
-      list.removeAll { $0.source == nil || $0.source?.customAdapterCommand == nil }
-      fetches[kind] = list.isEmpty ? nil : list
     }
   }
 }

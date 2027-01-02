@@ -84,7 +84,7 @@ final class HarnessModelFetchScene {
           HarnessACPSelectOption(value: $0.value, name: $0.displayName)
         })
     }
-    probeStore.commitModelCache = { [weak self] choice, _, source, _ in
+    probeStore.commitModelCache = { [weak self] choice, _, source, _, _ in
       self?.options[source.kind] = .init(source: .cached, choice: choice)
       return .saved
     }
