@@ -162,10 +162,9 @@ extension WindowController {
     presentHarnessPopover(.harnessQueuePopover, stream: stream) { popover.focus() }
   }
 
-  func handleOverlayKey(_ event: NSEvent) -> Bool {
-    guard model.overlay == .harnessModelPalette, let palette = model.harnessModelPalette,
-      let action = HarnessModelPopoverKeyAction.action(for: event),
-      IMEComposition.composingTextView(in: window) == nil
+  func handleHarnessModelPaletteKey(_ event: NSEvent) -> Bool {
+    guard let palette = model.harnessModelPalette,
+      let action = HarnessModelPopoverKeyAction.action(for: event)
     else { return false }
     return MainActor.assumeIsolated {
       let isListingEfforts = palette.effortEditor != nil

@@ -152,6 +152,15 @@ extension WindowController {
         uniqueKeysWithValues: workspaces.map { ($0.id, $0.paletteLiveState(adding: waits)) }))
   }
 
+  func handleOverlayKey(_ event: NSEvent) -> Bool {
+    guard IMEComposition.composingTextView(in: window) == nil else { return false }
+    return switch model.overlay {
+    case .harnessModelPalette: handleHarnessModelPaletteKey(event)
+    case .workspacePalette: model.workspacePalette?.onKey(event) ?? false
+    default: false
+    }
+  }
+
   func showHelp() {
     let m = HelpModel()
     m.onDismiss = { [weak self] in self?.dismissHelp() }

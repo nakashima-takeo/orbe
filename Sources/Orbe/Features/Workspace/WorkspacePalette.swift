@@ -25,6 +25,7 @@ import SwiftUI
   var onRename: ((Item.ID, String) -> Void)?
   var onSetDir: ((Item.ID, String) -> Void)?
   var onClose: ((Item.ID) -> Void)?
+  var onKey: (NSEvent) -> Bool = { _ in false }
   var onDismiss: (() -> Void)?
 
   private enum Mode {
