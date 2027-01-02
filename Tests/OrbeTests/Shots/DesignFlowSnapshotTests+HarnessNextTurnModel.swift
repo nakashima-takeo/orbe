@@ -135,7 +135,7 @@ extension DesignFlowSnapshotTests {
       entries += [
         .message(text: "設定画面に同じ競合が 1 件あります。同じ方法で直します。")
       ]
-      entries += toolStoppedByHandoff("swift test --filter SettingsTests")
+      entries += toolsOfStoppedTurn()
     }
     if stage == .switching || stage == .applied || stage == .failed {
       entries += [.message(text: "設定画面に同じ競合が 1 件あり、同じ方法で直しました。"), completed(188_000)]
@@ -170,18 +170,26 @@ extension DesignFlowSnapshotTests {
     return entries
   }
 
-  private func toolStoppedByHandoff(_ title: String) -> [HarnessEntry] {
+  private func toolsOfStoppedTurn() -> [HarnessEntry] {
     let transcript = HarnessTranscript()
-    func report(_ status: HarnessACPToolStatus, _ content: [HarnessACPToolContent]?) {
-      transcript.apply(
-        .toolCallUpdate(
-          HarnessACPToolCallInfo(
-            toolCallId: "t1", title: title, name: nil, kind: "execute", status: status,
-            content: content, rawInput: nil, rawOutput: nil, meta: nil)),
-        kind: .claude, excludedTools: [], isStoppedByHandoff: status == .failed)
+    func run(_ title: String, endingAs status: HarnessACPToolStatus, _ output: String) {
+      for (status, content) in [(.inProgress, nil), (status, [.text(output)])]
+        as [(HarnessACPToolStatus, [HarnessACPToolContent]?)]
+      {
+        transcript.apply(
+          .toolCallUpdate(
+            HarnessACPToolCallInfo(
+              toolCallId: title, title: title, name: nil, kind: "execute", status: status,
+              content: content, rawInput: nil, rawOutput: nil, meta: nil)),
+          kind: .claude, excludedTools: [], isStoppedByHandoff: status == .failed)
+      }
     }
-    report(.inProgress, nil)
-    report(.failed, [.text("Command was terminated by signal or canceled.")])
+    run(
+      "grep -rn restoreScroll Sources", endingAs: .completed,
+      "Sources/SettingsView.swift:42: restoreScroll()")
+    run(
+      "swift test --filter SettingsTests", endingAs: .failed,
+      "Command was terminated by signal or canceled.")
     return transcript.committed
   }
 

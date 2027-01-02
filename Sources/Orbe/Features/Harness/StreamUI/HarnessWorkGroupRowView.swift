@@ -115,26 +115,23 @@ struct HarnessWorkGroupRowView: View {
   private func leadingGlyph(isOpen: Bool) -> some View {
     let glyph = HarnessLogDotGlyph(
       dot: leadingDot, isExpandable: group.isExpandable, isExpanded: isOpen)
-    if let warningNote {
+    if let note = warningStep?.log.note {
       glyph
         .accessibilityElement()
-        .accessibilityLabel(warningNote)
+        .accessibilityLabel(note.resolve(with: localization))
     } else {
       glyph
     }
   }
 
   private var leadingDot: HarnessStreamLogItem.DotKind {
-    switch group.singlePrimaryStep?.log.dot {
-    case .warning: .warning
-    case .failure where !group.isExpandable: .failure
-    default: group.isExpandable ? .chevron : .done
-    }
+    if warningStep != nil { return .warning }
+    if group.isExpandable { return .chevron }
+    return group.singlePrimaryStep?.log.dot == .failure ? .failure : .done
   }
 
-  private var warningNote: String? {
-    guard leadingDot == .warning else { return nil }
-    return group.singlePrimaryStep?.log.note?.resolve(with: localization)
+  private var warningStep: HarnessWorkStep? {
+    group.steps.first { $0.log.dot == .warning }
   }
 
   private var failureBadge: some View {

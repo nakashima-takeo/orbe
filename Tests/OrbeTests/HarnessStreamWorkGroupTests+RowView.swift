@@ -103,7 +103,7 @@ extension HarnessStreamWorkGroupTests {
     XCTAssertFalse(multiHeader.contains("委譲 · plan"), "複数ステップでは単一ステップ要約へ倒さない: \(multiHeader)")
   }
 
-  func testASingleStepWithoutAReportedStatusAnnouncesItAndStaysExpandable() throws {
+  func testAGroupWithAStepOfUnreportedStatusAnnouncesItAndStaysExpandable() throws {
     enableSwiftUIAccessibility()
     let unknown = L10n.string(.harnessLogNoteUnknownStatus, .ja)
     let stopped = HarnessEntry.tool(tool("t1", kind: "execute", status: .unknown, output: "打ち切り"))
@@ -114,7 +114,11 @@ extension HarnessStreamWorkGroupTests {
         label: "自動許可の記録を伴う 1 件", entries: [.autoApproved(title: "Bash"), stopped],
         isStopped: true),
       StoppedStepCase(label: "完了した 1 件", entries: [finished], isStopped: false),
-      StoppedStepCase(label: "2 件", entries: [finished, stopped], isStopped: false),
+      StoppedStepCase(
+        label: "失敗した 2 件",
+        entries: ["t3", "t4"].map { .tool(tool($0, kind: "execute", status: .failed)) },
+        isStopped: false),
+      StoppedStepCase(label: "2 件", entries: [finished, stopped], isStopped: true),
     ]
     for item in cases {
       let group = try unwrapWorkGroup(mapCommitted(item.entries).first)
