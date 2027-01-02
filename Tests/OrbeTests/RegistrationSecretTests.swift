@@ -33,8 +33,11 @@ final class RegistrationSecretTests: OrbeTestCase {
       XCTAssertEqual(secret.registrationId, vector.registrationId.data)
       XCTAssertEqual(secret.presharedKey, SymmetricKey(data: vector.presharedKey.data))
       XCTAssertEqual(secret.relayToken(for: vector.relay), vector.relayToken.data)
-      XCTAssertNotEqual(
-        secret.relayToken(for: vector.relay.appending(path: "/")), vector.relayToken.data)
+      let text = vector.relay.absoluteString
+      for other in [text + "/", text.replacing("example", with: "Example")] {
+        let url = try XCTUnwrap(URL(string: other))
+        XCTAssertNotEqual(secret.relayToken(for: url), vector.relayToken.data, other)
+      }
     }
   }
 
@@ -115,10 +118,13 @@ final class RegistrationSecretTests: OrbeTestCase {
       let revealed = try XCTUnwrap(device.reveal(after: confirmation.nonce) {})
       pair.mac.append(pair.device.takeOutput())
       let content = try XCTUnwrap(pair.mac.next())
+      let relay = try XCTUnwrap(URL(string: "https://relay-\(index).example.com"))
+      let role = RelaySocket.Role.mac(token: .remoteNonce(), allowing: [secret])
       let values: [Any] = [
         secret, pair.device, pair.device.session, content, handshake, mac, peer,
         pair.device.session.linkSecret as Any, device, confirmation, revealed.code,
-        RevealCount(registrationId: secret.registrationId),
+        RevealCount(registrationId: secret.registrationId), RemoteEndpoint.relay(relay), role,
+        RelaySocket.Role.device(secret), RelaySocket(to: relay, as: role, queue: .main),
       ]
       return values.map(Self.text)
     }

@@ -15,13 +15,13 @@ extension RelayRouteTests {
       macId: info.macId, macName: info.macName, endpoint: other.endpoint, macKey: info.macKey,
       secret: info.secret, expiresAt: info.expiresAt)
     _ = makePhone().register(altered)
-    pumpMain(until: { !other.tokens.isEmpty }, "すり替えた宛先へつながない")
+    pumpMain(until: { !other.headers.isEmpty }, "すり替えた宛先へつながない")
 
     var address = try XCTUnwrap(
       URLComponents(url: relay.installation.url, resolvingAgainstBaseURL: false))
     (address.scheme, address.path) = ("ws", "/1/device")
     var request = URLRequest(url: try XCTUnwrap(address.url))
-    request.setValue(other.tokens[0].base64URL, forHTTPHeaderField: "Orbe-Token")
+    request.setValue(other.headers[0]["orbe-token"], forHTTPHeaderField: "Orbe-Token")
     let hasEnded = LockedBox(false)
     let task = URLSession.shared.webSocketTask(with: request)
     defer { task.cancel() }

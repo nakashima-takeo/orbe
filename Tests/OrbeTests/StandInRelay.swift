@@ -21,12 +21,14 @@ final class StandInRelay {
   let installation: RelayInstallation
   var refusal: Refusal?
   // 止めている間は、つながっても、何も返さない。
-  var isSilent = false
+  var isSilent = false {
+    didSet { if !isSilent { for visit in visits { visit.shakeHands() } } }
+  }
   // デバイスから Mac への内容を、release() まで届けずに持つ。
   var isHolding = false
   private(set) var requests: [String] = []
   private(set) var messages: [Data] = []
-  private(set) var tokens: [Data] = []
+  private(set) var headers: [[String: String]] = []
   private let listener: RemoteListener
   private var visits: [Visit] = []
   private var held: [(message: Data, mac: Visit)] = []
@@ -77,10 +79,10 @@ final class StandInRelay {
   // つないでよければ、どちらの側かを返す。
   fileprivate func admit(_ request: [String: String], _ path: String) -> Result<Side, Refusal> {
     requests.append(path)
+    headers.append(request)
     guard let token = request["orbe-token"].flatMap({ Data(base64URL: $0) }) else {
       return .failure(Refusal(status: 400))
     }
-    tokens.append(token)
     if let refusal { return .failure(refusal) }
     if path == "/1/mac" {
       guard token == installation.token else {
@@ -166,7 +168,7 @@ private final class Visit {
 
   private func receive(_ bytes: Data) {
     received += bytes
-    if side == nil { shakeHands() }
+    shakeHands()
     while side != nil, let frame = nextFrame() {
       switch frame.opcode {
       case 0x0, 0x2:
@@ -184,8 +186,8 @@ private final class Visit {
     }
   }
 
-  private func shakeHands() {
-    guard relay?.isSilent != true, let end = received.range(of: Data("\r\n\r\n".utf8)),
+  func shakeHands() {
+    guard side == nil, relay?.isSilent != true, let end = received.range(of: Data("\r\n\r\n".utf8)),
       let head = String(bytes: received[..<end.lowerBound], encoding: .utf8)
     else { return }
     let lines = head.components(separatedBy: "\r\n")

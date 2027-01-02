@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import OrbeRemoteWire
 import OrbeTestSupport
@@ -31,6 +32,22 @@ final class RelaySocketTests: OrbeTestCase {
     return ending
   }
 
+  // 両側が同じ誤った URL で導くと、つながるので気づけない。
+  func testBothSidesSendTheValuesForTheURLInTheInfo() throws {
+    let relay = try makeRelay()
+    let url = relay.installation.url
+    let secret = RegistrationSecret()
+    _ = open(url, as: .mac(token: relay.installation.token, allowing: [secret]))
+    pumpMain(until: { relay.hasWaitingMac }, "待機しない")
+    _ = open(url, as: .device(secret))
+    pumpMain(until: { relay.headers.count == 2 }, "つながらない")
+    let token = secret.relayToken(for: url)
+    let hash = Data(SHA256.hash(data: token)).base64URL
+    XCTAssertEqual(
+      relay.headers[0]["orbe-allow"], secret.registrationId.base64URL + ":" + hash)
+    XCTAssertEqual(relay.headers[1]["orbe-token"], token.base64URL)
+  }
+
   func testEachAnswerOfTheRelayIsToldApart() throws {
     let relay = try makeRelay()
     let answers: [(StandInRelay.Refusal, RelaySocket.Ending)] = [
@@ -54,23 +71,20 @@ final class RelaySocketTests: OrbeTestCase {
     XCTAssertEqual(ending(of: events), .unreachable)
   }
 
-  // 開く知らせが届く前に閉じても、通信の側では開き終えていることがある。
-  func testAConnectionClosedWhileItOpensDoesNotRemain() throws {
+  // 開く途中で取り消すと、開いた接続が残ることがある。残るかは時刻しだいなので、取り消さないことを確かめる。
+  func testAConnectionClosedWhileItOpensIsClosedOnceItHasOpened() throws {
     let relay = try makeRelay()
-    let queue = DispatchQueue(label: "dev.orbe.test.relay-socket")
-    let socket = RelaySocket(
-      to: relay.installation.url, as: .mac(token: relay.installation.token, allowing: []),
-      queue: queue)
-    let events = LockedBox(0)
-    queue.sync { socket.open { _ in events.mutate { $0 += 1 } } }
-    queue.suspend()
-    queue.async { socket.close() }
-    pumpMain(until: { relay.hasWaitingMac }, "待機しない")
-    // 通信の側が開き終えたことは、外からは分からない。遅れて間に合わなくても、誤って失敗することは無い。
-    XCTAssertTrue(holds(for: 0.1) { relay.connectionCount == 1 }, "0.1 秒の間に、中継の側が閉じた")
-    queue.resume()
+    relay.isSilent = true
+    let (socket, events) = open(
+      relay.installation.url, as: .mac(token: relay.installation.token, allowing: []))
+    pumpMain(until: { relay.connectionCount == 1 }, "つながない")
+    socket.close()
+    XCTAssertTrue(
+      holds(for: 0.1) { relay.connectionCount == 1 }, "0.1 秒の間に、開く途中の接続を取り消した")
+    relay.isSilent = false
+    XCTAssertTrue(relay.hasWaitingMac, "開き終えていない")
     pumpMain(until: { relay.connectionCount == 0 }, "閉じた接続が残る")
-    XCTAssertEqual(events.get(), 0, "閉じた後に知らせた")
+    XCTAssertTrue(events.get().isEmpty, "閉じた後に知らせた")
   }
 
   func testTheRelayAnswersAPing() throws {

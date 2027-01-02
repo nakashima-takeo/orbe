@@ -37,6 +37,8 @@ public final class RelaySocket: NSObject, @unchecked Sendable {
     request = role.request(to: relay)
   }
 
+  public override var description: String { "\(Self.self)" }
+
   // 渡した処理は、queue の上で呼ばれる。終わりは 1 回だけ伝える。
   public func open(_ report: @escaping @Sendable (Event) -> Void) {
     dispatchPrecondition(condition: .onQueue(queue))
@@ -199,4 +201,5 @@ extension RelaySocket.Role {
   }
 }
 
+extension RelaySocket: SecretHolding {}
 extension RelaySocket.Role: SecretHolding {}
