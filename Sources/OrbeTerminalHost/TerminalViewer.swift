@@ -22,6 +22,7 @@ final class TerminalViewer {
 
   let receiver: any TerminalReceiver
   let role: Role
+  let input: ViewerInput?
   var isVisible = false
   var cell: CellSize?
   var awaitsScreenShown = false
@@ -37,6 +38,7 @@ final class TerminalViewer {
   init(_ receiver: any TerminalReceiver, as role: Role, size: TerminalSize) {
     self.receiver = receiver
     self.role = role
+    input = role == .main ? nil : ViewerInput()
     grid =
       role == .main
       ? TerminalGrid(columns: size.columns, rows: size.rows, isInControl: true, controller: nil)

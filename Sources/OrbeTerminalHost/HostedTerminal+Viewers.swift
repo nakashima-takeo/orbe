@@ -38,6 +38,14 @@ extension HostedTerminal {
     }
   }
 
+  func discardInput(from receiver: any TerminalReceiver) {
+    performForViewer(receiver) { [self] in
+      guard let input = $0.input else { return }
+      process.discard(input)
+      $0.receiver.receive(.inputDiscarded)
+    }
+  }
+
   func sendState(to receiver: any TerminalReceiver) {
     performForViewer(receiver) { [self] in $0.receiver.receive(.state(state)) }
   }

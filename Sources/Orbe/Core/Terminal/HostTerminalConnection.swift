@@ -305,7 +305,7 @@ final class HostTerminalConnection: @unchecked Sendable {
     case .text(let bytes): received.text += bytes
     case .textEnd: reportText(in: attempt)
     case .snapshot, .output, .passwordInput, .listedTerminal, .terminalListEnd, .swapRefused,
-      .ending, .grid:
+      .ending, .grid, .inputDiscarded:
       break
     }
     pass(message)

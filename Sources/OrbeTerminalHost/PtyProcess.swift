@@ -7,6 +7,8 @@ struct RunningShell {
   struct Unwritten {
     var bytes: ArraySlice<UInt8>
     let isReply: Bool
+    // 主の画面と制御 API の入力、捨てずに書き終える入力には無い。
+    var source: ViewerInput?
   }
 
   // 識別子を渡さない版が起動したシェルには無い。
@@ -14,7 +16,7 @@ struct RunningShell {
   let pty: Int32
   let pid: pid_t
   let startedAt: DispatchTime
-  var unwritten: [Unwritten]
+  var unwritten: ArraySlice<Unwritten>
   var isStopping = false
 
   static func launch(_ launch: ShellLaunch, size: TerminalSize) throws(POSIXError) -> RunningShell {
@@ -134,8 +136,16 @@ final class PtyProcess: @unchecked Sendable {
     try body()
   }
 
-  func write(_ input: [UInt8]) {
-    enqueue(input, isReply: false)
+  func write(_ input: [UInt8], from source: ViewerInput? = nil) {
+    if source?.isDiscarded != true { enqueue(input, isReply: false, from: source) }
+  }
+
+  func discard(_ source: ViewerInput) {
+    let position = shell.unwritten.firstIndex { $0.source === source }
+    let ending = source.discard(position.map { shell.unwritten[$0].bytes } ?? [])
+    guard let position else { return enqueue(ending, isReply: false) }
+    shell.unwritten[position] = .init(bytes: ending[...], isReply: false)
+    shell.unwritten.removeAll { $0.source === source || $0.bytes.isEmpty }
   }
 
   func reply(_ reply: [UInt8]) {
@@ -187,12 +197,13 @@ final class PtyProcess: @unchecked Sendable {
     return hasEnded
   }
 
-  private func enqueue(_ bytes: [UInt8], isReply: Bool) {
+  private func enqueue(_ bytes: [UInt8], isReply: Bool, from source: ViewerInput? = nil) {
     guard shellExit == nil, !bytes.isEmpty else { return }
-    if shell.unwritten.last?.isReply == isReply {
+    let isContinued = shell.unwritten.last.map { $0.isReply == isReply && $0.source == nil }
+    if source == nil, isContinued == true {
       shell.unwritten[shell.unwritten.endIndex - 1].bytes += bytes
     } else {
-      shell.unwritten.append(.init(bytes: bytes[...], isReply: isReply))
+      shell.unwritten.append(.init(bytes: bytes[...], isReply: isReply, source: source))
     }
     if isReply { unwrittenReplySize += bytes.count }
     if writer == nil, !isHoldingWrites { flush() }
@@ -213,9 +224,12 @@ final class PtyProcess: @unchecked Sendable {
   }
 
   private func removeWritten(_ count: Int) {
-    if shell.unwritten[0].isReply { unwrittenReplySize -= count }
-    shell.unwritten[0].bytes.removeFirst(count)
-    if shell.unwritten[0].bytes.isEmpty { shell.unwritten.removeFirst() }
+    let first = shell.unwritten.startIndex
+    let next = shell.unwritten[first]
+    if next.isReply { unwrittenReplySize -= count }
+    next.source?.wrote(next.bytes.prefix(count), upToEnd: count == next.bytes.count)
+    shell.unwritten[first].bytes.removeFirst(count)
+    if shell.unwritten[first].bytes.isEmpty { shell.unwritten.removeFirst() }
   }
 
   private func waitUntilWritable() {

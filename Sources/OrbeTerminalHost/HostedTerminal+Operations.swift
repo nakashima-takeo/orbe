@@ -7,8 +7,11 @@ extension HostedTerminal {
 
   func write(_ input: [UInt8], from sender: (any TerminalReceiver)? = nil) {
     perform(for: sender) { [self] viewer in
-      guard let viewer, !viewers.isInControl(viewer) else { return process.write(input) }
-      if let input = passiveInputFilter(for: viewer).passing(input) { process.write(input) }
+      guard let viewer, !viewers.isInControl(viewer) else {
+        return process.write(input, from: viewer?.input)
+      }
+      guard let input = passiveInputFilter(for: viewer).passing(input) else { return }
+      process.write(input, from: viewer.input)
     }
   }
 
@@ -19,7 +22,7 @@ extension HostedTerminal {
   func paste(_ text: [UInt8], from sender: (any TerminalReceiver)? = nil) {
     perform(for: sender) { [self] viewer in
       if let viewer, viewer.role != .main, !viewers.isInControl(viewer) { return }
-      process.write(screen.encoded(pasting: text))
+      process.write(screen.encoded(pasting: text), from: viewer?.input)
     }
   }
 
@@ -50,7 +53,9 @@ extension HostedTerminal {
       checkPrompt()
       resendScreens(except: viewer)
       // 操作中の側の分は、その画面の描画の部品が送る。
-      if wasAtPrompt, let viewer, !viewers.isInControl(viewer) { process.write([Self.formFeed]) }
+      if wasAtPrompt, let viewer, !viewers.isInControl(viewer) {
+        process.write([Self.formFeed], from: viewer.input)
+      }
     }
   }
 

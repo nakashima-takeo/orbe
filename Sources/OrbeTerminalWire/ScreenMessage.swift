@@ -25,6 +25,7 @@ public enum ScreenMessage: Equatable, Sendable {
   case keep(Data)
   case reportsApplied
   case leave
+  case discardInput
 
   // 一覧の 1 通に base64 で入るので、1 通の上限より小さくする。
   public static let keptLimit = 1024 * 1024
@@ -85,6 +86,7 @@ extension ScreenMessage {
     case pasteEnd = 21
     case view = 22
     case takeControl = 23
+    case discardInput = 24
   }
 
   public var frames: [Frame] {
@@ -120,6 +122,7 @@ extension ScreenMessage {
     case .keep(let value): [Frame(kind: Kind.keep.rawValue, payload: Array(value))]
     case .reportsApplied: [Frame(kind: Kind.reportsApplied.rawValue, payload: [])]
     case .leave: [Frame(kind: Kind.leave.rawValue, payload: [])]
+    case .discardInput: [Frame(kind: Kind.discardInput.rawValue, payload: [])]
     }
   }
 
@@ -162,6 +165,7 @@ extension ScreenMessage {
       case .keep: frame.payload.count <= Self.keptLimit ? .keep(Data(frame.payload)) : nil
       case .reportsApplied: .reportsApplied
       case .leave: .leave
+      case .discardInput: .discardInput
       case nil: nil
       }
     guard let message else { return nil }

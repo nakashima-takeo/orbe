@@ -23,6 +23,7 @@ public enum HostMessage: Equatable, Sendable {
   case reports([TerminalReport])
   case ending
   case grid(TerminalGrid)
+  case inputDiscarded
 }
 
 public enum Refusal: Error, Equatable, Sendable {
@@ -103,6 +104,7 @@ extension HostMessage {
     case reports = 146
     case ending = 147
     case grid = 148
+    case inputDiscarded = 149
   }
 
   public var frames: [Frame] {
@@ -132,6 +134,7 @@ extension HostMessage {
     case .reports(let reports): [Self.frame(.reports, WireReports(reports: reports))]
     case .ending: [Frame(kind: Kind.ending.rawValue, payload: [])]
     case .grid(let grid): [Self.frame(.grid, WireGrid(value: grid))]
+    case .inputDiscarded: [Frame(kind: Kind.inputDiscarded.rawValue, payload: [])]
     }
   }
 
@@ -172,6 +175,7 @@ extension HostMessage {
       case .reports: content(WireReports.self).map { .reports($0.reports.compactMap(\.value)) }
       case .ending: .ending
       case .grid: content(WireGrid.self).map { .grid($0.value) }
+      case .inputDiscarded: .inputDiscarded
       case nil: nil
       }
     guard let message else { return nil }

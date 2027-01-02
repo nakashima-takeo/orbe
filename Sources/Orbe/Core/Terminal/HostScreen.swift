@@ -204,7 +204,8 @@ final class HostScreen {
     case .attached: requestFirstScreen()
     case .grid(let grid): follow(grid)
     case .hello, .unsupported, .refused, .title, .workingDirectory, .text, .textEnd,
-      .listedTerminal, .terminalListEnd, .swapRefused, .atPrompt, .reports, .ending:
+      .listedTerminal, .terminalListEnd, .swapRefused, .atPrompt, .reports, .ending,
+      .inputDiscarded:
       break
     }
   }

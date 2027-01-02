@@ -6,10 +6,10 @@ import XCTest
 @testable import Orbe
 
 final class TerminalViewersTests: OrbeTestCase {
-  private static let name = "別の画面"
-  private static let size = HostedShell.size
-  private static let otherSize = TerminalSize(columns: 100, rows: 30, cellWidth: 8, cellHeight: 16)
-  private static let readKey = "dd bs=1 count=1 2>/dev/null"
+  static let name = "別の画面"
+  static let size = HostedShell.size
+  static let otherSize = TerminalSize(columns: 100, rows: 30, cellWidth: 8, cellHeight: 16)
+  static let readKey = "dd bs=1 count=1 2>/dev/null"
 
   override func setUpWithError() throws {
     try super.setUpWithError()
@@ -21,6 +21,7 @@ final class TerminalViewersTests: OrbeTestCase {
     for (message, frame) in [
       (.view(TerminalID(7), name: "名前"), frame(22, #"{"name":"名前","terminal":7}"#)),
       (.takeControl, frame(23, "")),
+      (.discardInput, frame(24, "")),
       (
         .requestScreen(size: Self.size, encoding: .vt, historyRows: 5),
         frame(3, #"{"encoding":"vt","historyRows":5,"size":\#(screenSize)}"#)
@@ -39,6 +40,8 @@ final class TerminalViewersTests: OrbeTestCase {
       XCTAssertEqual(message.frames, [frame])
       XCTAssertEqual(HostMessage(frame), message)
     }
+    XCTAssertEqual(HostMessage.inputDiscarded.frames, [frame(149, "")])
+    XCTAssertEqual(HostMessage(frame(149, "")), .inputDiscarded)
     let longest = String(repeating: "a", count: ScreenMessage.nameLimit)
     for (name, isReadable) in [(longest, true), (longest + "a", false)] {
       let frame = ScreenMessage.view(TerminalID(7), name: name).frames[0]
@@ -221,7 +224,7 @@ final class TerminalViewersTests: OrbeTestCase {
     Frame(kind: kind, payload: Array(payload.utf8))
   }
 
-  private func shownMain(
+  func shownMain(
     _ host: TestTerminalHost, _ id: TerminalID, _ script: String
   ) throws -> HostPeer {
     let main = try host.peer()
@@ -230,20 +233,20 @@ final class TerminalViewersTests: OrbeTestCase {
     return main
   }
 
-  private func viewer(of id: TerminalID, on host: TestTerminalHost) throws -> HostPeer {
+  func viewer(of id: TerminalID, on host: TestTerminalHost) throws -> HostPeer {
     let viewer = try host.peer()
     viewer.send(.view(id, name: Self.name))
     pumpMain(until: { viewer.isAttached }, "追加の画面が付く")
     return viewer
   }
 
-  private func requestScreen(_ peer: HostPeer, _ size: TerminalSize) throws {
+  func requestScreen(_ peer: HostPeer, _ size: TerminalSize) throws {
     let count = peer.screens.count
     peer.send(.requestScreen(size: size, encoding: .vt))
     pumpMain(until: { peer.screens.count > count }, "画面が届く: \(peer.messages)")
   }
 
-  private func grid(
+  func grid(
     _ size: TerminalSize, isInControl: Bool = false, _ controller: String? = nil
   ) -> TerminalGrid {
     TerminalGrid(
@@ -252,14 +255,14 @@ final class TerminalViewersTests: OrbeTestCase {
 }
 
 extension HostPeer {
-  fileprivate var grids: [TerminalGrid] {
+  var grids: [TerminalGrid] {
     messages.compactMap { message in
       if case .grid(let grid) = message { return grid }
       return nil
     }
   }
 
-  fileprivate var screens: [String] {
+  var screens: [String] {
     let messages = messages
     return messages.indices.filter { messages[$0] == .screenEnd }.compactMap { end in
       let start = messages[..<end].lastIndex { if case .state = $0 { true } else { false } }

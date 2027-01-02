@@ -22,6 +22,7 @@ extension HostedTerminal {
     case output([UInt8])
     case event(Event)
     case reports([TerminalReport])
+    case inputDiscarded
     case replaced
   }
 }

@@ -74,9 +74,11 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
 
   func closeIfAdditional() {
     queue.async { [self] in
-      if case .additional = role { connection.close() }
+      if isAdditional { connection.close() }
     }
   }
+
+  private var isAdditional: Bool { role.map { $0 != .main } ?? false }
 
   func refuseSwap(_ failure: HostSwap.Failure) {
     HostInstance.log.warning(
@@ -120,6 +122,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     case .pasteEnd:
       terminal?.paste(pasted, from: self)
       pasted = []
+    case .discardInput where isAdditional: terminal?.discardInput(from: self)
     case .resize(let size): terminal?.resize(size, from: self)
     case .apply(let settings): terminal?.apply(settings, from: self)
     case .setVisible(let isVisible): terminal?.setVisible(isVisible, from: self)
@@ -136,7 +139,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     case .keep(let value): terminal?.keep(value, from: self)
     case .reportsApplied: terminal?.removeAppliedReports(from: self)
     case .leave: terminal?.leave(self)
-    case .launch, .open, .view, .swapHost, nil:
+    case .launch, .open, .view, .swapHost, .discardInput, nil:
       reply(.unsupported(kind: frame.kind))
     }
   }
@@ -207,6 +210,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     case .event(.exited(let exit)): self.exit = exit
     case .reports(let reports):
       unsent.append(HostMessage.reports(reports).frames, as: .reply, at: now())
+    case .inputDiscarded: unsent.append(HostMessage.inputDiscarded.frames, as: .reply, at: now())
     case .replaced: connection.close()
     }
     sendNext()

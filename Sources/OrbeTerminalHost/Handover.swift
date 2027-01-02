@@ -173,7 +173,7 @@ private struct WireTerminalHandover: Codable {
       pty: try content.decode(Int32.self, forKey: .pty),
       pid: try content.decode(pid_t.self, forKey: .process),
       startedAt: startedAt.map(DispatchTime.init(uptimeNanoseconds:)) ?? .now(),
-      unwritten: unwritten.map(\.value).filter { !$0.bytes.isEmpty },
+      unwritten: unwritten.map(\.value).filter { !$0.bytes.isEmpty }[...],
       isStopping: content.value(.stopping, or: false))
     value = TerminalHandover(
       id: TerminalID(try content.decode(Int.self, forKey: .terminal)), shell: shell,
