@@ -150,6 +150,8 @@ final class RelayStoreFake: RelayStoring {
     self.relay = relay
   }
 
+  func replaceRelay(with relay: RelayInstallation) throws { try saveRelay(relay) }
+
   func removeRelay() throws {
     if let fault { throw fault }
     relay = nil

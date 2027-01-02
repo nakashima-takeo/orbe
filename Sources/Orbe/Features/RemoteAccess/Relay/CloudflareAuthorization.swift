@@ -16,7 +16,7 @@ struct CloudflareAuthorization {
     let error: String?
   }
 
-  private static let defaultLifetime: TimeInterval = 60 * 60
+  static let defaultLifetime: TimeInterval = 60 * 60
 
   let clientId: String
   let state = Data.remoteNonce().base64URL

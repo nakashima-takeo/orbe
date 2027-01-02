@@ -48,7 +48,6 @@ struct RelayJob {
         return .uninstalled
       }
       guard try await api.hasWorker(address.name, in: account) else {
-        try save { try store.removeRelay() }
         return .placed(try await place(in: account, as: .replacement, with: api))
       }
       return .placed(try await renew(relay, at: address, in: account, with: api))
@@ -71,7 +70,9 @@ struct RelayJob {
       try await api.putWorker(address.name, upload, in: account)
       isPlaced = true
       try await api.exposeWorker(address.name, in: account)
-      try save { try store.saveRelay(relay) }
+      try save {
+        try kind == .replacement ? store.replaceRelay(with: relay) : store.saveRelay(relay)
+      }
     } catch let rejection as CloudflareRejection where !isPlaced && rejection.isDefinite {
       throw rejection
     } catch {

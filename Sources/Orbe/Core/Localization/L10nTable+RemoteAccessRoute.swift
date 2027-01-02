@@ -174,6 +174,11 @@ extension L10n {
       "Replaces the relay server’s program with the one in this version of Orbe. "
         + "Your registrations stay valid."
     ),
+    .settingsRelayReinstallDeletesDevices: (
+      "中継サーバーが Cloudflare から削除されていた場合は、新しく設置し、デバイスの登録をすべて削除します。",
+      "If the relay server was deleted from Cloudflare, Orbe sets up a new one "
+        + "and deletes all device registrations."
+    ),
     .settingsRelayReplaceNote: (
       "新しい中継サーバーを設置します。デバイスの登録はすべて削除されるため、登録し直してください。",
       "Sets up a new relay server. All device registrations are deleted, so register them again."

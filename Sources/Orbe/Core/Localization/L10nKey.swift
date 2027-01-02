@@ -1433,6 +1433,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsRelayNewProgram
   case settingsRelayReinstall
   case settingsRelayReinstallNote
+  case settingsRelayReinstallDeletesDevices
   case settingsRelayReplaceNote
   case settingsRelayUpdated
   case settingsRelayDelete

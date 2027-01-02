@@ -42,6 +42,25 @@ extension RelayInstallerTests {
       state, .failed(.install, .rejected(.init(status: 400, code: "invalid_grant"))))
     XCTAssertFalse("\(state)".contains("secret"))
     XCTAssertEqual(cloudflare.calls, [.token])
+    nextTurn()
+    XCTAssertFalse(installer.needsManualRevocation)
+  }
+
+  func testAnAuthorizationThatMayHaveBeenGrantedIsReportedUntilItExpires() throws {
+    let faults: [CloudflareFake.Fault] = [.lost(), .replied(502, ""), .replied(200, "{}"), .held]
+    for fault in faults {
+      cloudflare.faults[.token] = [fault]
+      try authorize(.install, for: RelayStoreFake())
+      if case .held = fault {
+        pumpMain(until: { cloudflare.held == 1 })
+        clock.advance(by: 120)
+      }
+      pumpMain(until: { installer.needsManualRevocation }, "\(fault)")
+      XCTAssertTrue(installer.state.isResult)
+      clock.advance(by: 3_600)
+      XCTAssertFalse(installer.needsManualRevocation)
+    }
+    XCTAssertEqual(Set(cloudflare.calls), [.token])
   }
 
   func testOnlyASingleAccountIsAccepted() throws {
@@ -167,37 +186,62 @@ extension RelayInstallerTests {
     XCTAssertFalse(installer.needsManualRevocation)
   }
 
-  func testQuittingRemovesWhatWasPlacedAndRevokesTheAuthorization() throws {
-    cloudflare.faults[.expose] = [.held]
-    try authorize(.install, for: RelayStoreFake())
-    pumpMain(until: { cloudflare.held == 1 })
+  private func quit() throws -> () -> Bool {
     var hasEnded = false
     let shutdown = try XCTUnwrap(installer.beginShutdown())
     Task {
       await shutdown.value
       hasEnded = true
     }
-    pumpMain(until: { hasEnded })
+    return { hasEnded }
+  }
+
+  func testQuittingRemovesWhatWasPlacedAndRevokesTheAuthorization() throws {
+    cloudflare.faults[.expose] = [.held]
+    try authorize(.install, for: RelayStoreFake())
+    pumpMain(until: { cloudflare.held == 1 })
+    let hasEnded = try quit()
+    pumpMain(until: { hasEnded() })
     XCTAssertEqual(cloudflare.workers, [])
     XCTAssertEqual(cloudflare.calls.suffix(2), [.delete, .revoke])
     XCTAssertNil(installer.beginShutdown())
+  }
+
+  func testQuittingRevokesTheAuthorizationWithoutWaitingLongForTheRemoval() throws {
+    // 置いている途中・消す要求の応答待ち・やり直しまでの待ちの、どこで終了しても同じ。
+    let cases: [(expose: CloudflareFake.Fault, deletes: [CloudflareFake.Fault])] = [
+      (.held, [.held]), (.refused(500), [.held]), (.refused(500), [.refused(500), .held]),
+    ]
+    for (index, (expose, deletes)) in cases.enumerated() {
+      cloudflare.faults = [.expose: [expose], .delete: deletes]
+      let removals = cloudflare.sent(.delete).count
+      try authorize(.install, for: RelayStoreFake())
+      if deletes.count > 1 {
+        pumpMain(until: { clock.scheduled.contains { $0.deadline == clock.timerNow + 3 } })
+      } else {
+        pumpMain(until: { cloudflare.held == 1 })
+      }
+      let hasEnded = try quit()
+      waitForCalls(.delete, removals + deletes.count)
+      clock.advance(by: 0.9)
+      nextTurn()
+      XCTAssertEqual(cloudflare.sent(.revoke).count, index, "\(index)")
+      clock.advance(by: 0.1)
+      pumpMain(until: { hasEnded() }, "\(index)")
+      XCTAssertEqual(cloudflare.sent(.revoke).count, index + 1, "\(index)")
+    }
   }
 
   func testQuittingWaitsForThreeSecondsAtMost() throws {
     cloudflare.faults[.revoke] = [.held]
     _ = try finish(.install, for: RelayStoreFake())
     pumpMain(until: { cloudflare.held == 1 })
-    var hasEnded = false
-    let shutdown = try XCTUnwrap(installer.beginShutdown())
-    Task {
-      await shutdown.value
-      hasEnded = true
-    }
+    let hasEnded = try quit()
     clock.advance(by: 2)
     nextTurn()
-    XCTAssertFalse(hasEnded)
+    XCTAssertFalse(hasEnded())
     clock.advance(by: 1)
-    pumpMain(until: { hasEnded })
+    pumpMain(until: { hasEnded() })
     clock.advance(by: 3_600)
     pumpMain(until: { cloudflare.held == 0 })
   }

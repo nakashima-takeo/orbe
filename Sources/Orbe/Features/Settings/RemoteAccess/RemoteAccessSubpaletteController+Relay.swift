@@ -69,7 +69,7 @@ extension RemoteAccessSubpaletteController {
     case .deleteRelay: startJob(.uninstall)
     case .retrySetup:
       guard let failure = job.setupFailure else { return }
-      startJob(access.relay == nil ? .install : failure.operation)
+      startJob(failure.operation)
     case .forgetRelay:
       installer?.leave()
       // 保存の失敗は、RemoteAccess が覚え、一覧に出る。

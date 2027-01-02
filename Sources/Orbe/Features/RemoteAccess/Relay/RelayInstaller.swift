@@ -7,6 +7,7 @@ import os
 protocol RelayStoring: AnyObject {
   var relay: RelayInstallation? { get }
   func saveRelay(_ relay: RelayInstallation) throws
+  func replaceRelay(with relay: RelayInstallation) throws
   func removeRelay() throws
 }
 
@@ -56,6 +57,7 @@ final class RelayInstaller {
   private static let authorizationLimit: TimeInterval = 10 * 60
   private static let workLimit: TimeInterval = 2 * 60
   private static let erasureLimit: TimeInterval = 30
+  private static let erasureLimitOnQuit: TimeInterval = 1
   private static let shutdownLimit: TimeInterval = 3
   private static let erasureGaps: [TimeInterval] = [3, 10]
   private static let revocationGaps: [TimeInterval] = [3, 10, 30]
@@ -217,7 +219,11 @@ final class RelayInstaller {
         try await authorization.token(for: code, returnedTo: redirectURI, by: send)
       }
     } catch {
-      return finish(operation, .failed(operation, RelayFailure(error)))
+      finish(operation, .failed(operation, RelayFailure(error)))
+      if (error as? CloudflareRejection)?.isDefinite != true {
+        reportUnrevoked(until: clock.now() + CloudflareAuthorization.defaultLifetime)
+      }
+      return
     }
     let expiry = clock.now() + token.lifetime
     let api = CloudflareAPI(token: token, send: send)
@@ -234,7 +240,10 @@ final class RelayInstaller {
     let isRevoked = await retry(after: Self.revocationGaps, until: expiry) {
       await authorization.revoke(token, by: send)
     }
-    guard !isRevoked else { return }
+    if !isRevoked { reportUnrevoked(until: expiry) }
+  }
+
+  private func reportUnrevoked(until expiry: TimerClock.Instant) {
     Log.remote.error("cannot revoke the authorization")
     unrevokedUntil = expiry
     onChange()
@@ -255,7 +264,8 @@ final class RelayInstaller {
   private func erase(_ unfinished: RelayJob.Unfinished, with api: CloudflareAPI) async -> Bool {
     var isMissing = false
     let isDeleted = await retry(
-      after: Self.erasureGaps, until: clock.now() + Self.erasureLimit
+      after: Self.erasureGaps, until: clock.now() + Self.erasureLimit,
+      limitOnQuit: Self.erasureLimitOnQuit
     ) {
       let existed = try? await api.deleteWorker(unfinished.worker, in: unfinished.account)
       isMissing = existed == false
@@ -277,16 +287,21 @@ final class RelayInstaller {
     }
   }
 
-  // 終了の準備が止めるのは、やり直しまでの待ちだけ。送った要求は止めない。
+  // 終了の準備は、やり直しまでの待ちを止める。送った要求は、limitOnQuit を渡したときだけ、その時間で止める。
   private func retry(
     after gaps: [TimeInterval], until deadline: TimerClock.Instant,
-    _ attempt: @escaping @MainActor () async -> Bool
+    limitOnQuit: TimeInterval? = nil, _ attempt: @escaping @MainActor () async -> Bool
   ) async -> Bool {
     var gaps = gaps[...]
     while true {
       let task = Task { await attempt() }
       let cancelLimit = clock.schedule(deadline, .main) { task.cancel() }
-      let hasSucceeded = await task.value
+      let hasSucceeded = await withTaskCancellationHandler {
+        await task.value
+      } onCancel: { [clock] in
+        guard let limitOnQuit else { return }
+        _ = clock.schedule(clock.now() + limitOnQuit, .main) { task.cancel() }
+      }
       cancelLimit()
       if hasSucceeded { return true }
       guard let gap = gaps.popFirst(), !Task.isCancelled, clock.now() + gap < deadline else {

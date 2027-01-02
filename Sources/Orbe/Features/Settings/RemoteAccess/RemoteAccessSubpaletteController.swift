@@ -6,10 +6,8 @@ struct RemoteAccessSettings {
   let pushKeys: PushKeyStore
   let chooseKeyFile: @MainActor () -> URL?
 
-  @MainActor var isRelayMissing: Bool { access.status == .relay(.missing) }
-
   @MainActor var hasNewRelayProgram: Bool {
-    guard let relay = access.relay, !isRelayMissing else { return false }
+    guard let relay = access.relay, access.isRelayMissing != true else { return false }
     return installer?.hasNewProgram(for: relay) == true
   }
 }
@@ -189,8 +187,9 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
     }
     return RemoteAccessRows.relayPage(
       .init(
-        relay: access.relay, job: job, isMissing: settings.isRelayMissing,
-        keepsDevices: keepsDevices, needsManualRevocation: needsManualRevocation), l10n: l10n)
+        relay: access.relay, job: job, isMissing: access.isRelayMissing,
+        keepsDevices: keepsDevices, hasDevices: !access.devices.isEmpty,
+        needsManualRevocation: needsManualRevocation), l10n: l10n)
   }
 
   func handleActivate() {

@@ -13,8 +13,9 @@ extension RemoteAccessRows {
   struct RelayPage {
     let relay: RelayInstallation?
     let job: RelayInstaller.State
-    let isMissing: Bool
+    let isMissing: Bool?
     let keepsDevices: Bool
+    let hasDevices: Bool
     let needsManualRevocation: Bool
   }
 
@@ -26,9 +27,8 @@ extension RemoteAccessRows {
       rows = setupFailure(failure, keepsDevices: page.keepsDevices, l10n: l10n)
     } else if let relay = page.relay {
       rows =
-        (page.isMissing ? [self.failure(l10n.string(.settingsRelayMissing))] : []) + [
-          reinstall(
-            relay, replaces: page.isMissing && !page.keepsDevices, l10n: l10n),
+        (page.isMissing == true ? [self.failure(l10n.string(.settingsRelayMissing))] : []) + [
+          reinstall(relay, notes: reinstallNotes(page), l10n: l10n),
           delete(relay, keepsDevices: page.keepsDevices, l10n: l10n),
         ]
     } else {
@@ -69,15 +69,22 @@ extension RemoteAccessRows {
     ].compactMap(\.self)
   }
 
+  private static func reinstallNotes(_ page: RelayPage) -> [L10nKey] {
+    switch page.isMissing {
+    case true? where !page.keepsDevices: [.settingsRelayReplaceNote]
+    case nil where !page.keepsDevices && page.hasDevices:
+      [.settingsRelayReinstallNote, .settingsRelayReinstallDeletesDevices]
+    default: [.settingsRelayReinstallNote]
+    }
+  }
+
   static func reinstall(
-    _ relay: RelayInstallation, replaces: Bool, l10n: LocalizationStore
+    _ relay: RelayInstallation, notes: [L10nKey], l10n: LocalizationStore
   ) -> Row {
     action(
       .reinstallRelay, .settingsRelayReinstall,
-      note: [
-        l10n.string(replaces ? .settingsRelayReplaceNote : .settingsRelayReinstallNote),
-        l10n.format(.settingsRelayAccountPermission, relay.account.name),
-      ], l10n: l10n)
+      note: notes.map { l10n.string($0) }
+        + [l10n.format(.settingsRelayAccountPermission, relay.account.name)], l10n: l10n)
   }
 
   private static func delete(

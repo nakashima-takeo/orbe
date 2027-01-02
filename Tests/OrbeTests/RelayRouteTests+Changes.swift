@@ -114,18 +114,24 @@ extension RelayRouteTests {
     XCTAssertEqual(relay.requests, [])
   }
 
-  func testRemovingTheRelayRemovesTheDevicesThatUseIt() throws {
-    let relay = try makeRelay()
-    for route in [RemoteRoute.tailscale, .relay] {
-      let (mac, phone) = (makeMac(), makePhone())
-      try mac.access.saveRelay(relay.installation)
-      let link = try register(phone, on: mac, by: route)
-      try mac.access.removeRelay()
-      XCTAssertNil(mac.access.relay)
-      XCTAssertEqual(mac.access.devices.isEmpty, route == .relay)
-      XCTAssertEqual(mac.access.entrance == nil, route == .relay)
-      if route == .relay { pumpMain(until: { mac.connectionCount == 0 }, "接続が残る") }
-      link.close()
+  func testLosingTheRelayRemovesTheDevicesThatUseIt() throws {
+    let (relay, other) = (try makeRelay(), try makeRelay())
+    for replacement in [nil, other.installation] {
+      for route in [RemoteRoute.tailscale, .relay] {
+        let (mac, phone) = (makeMac(), makePhone())
+        try mac.access.saveRelay(relay.installation)
+        let link = try register(phone, on: mac, by: route)
+        if let replacement {
+          try mac.access.replaceRelay(with: replacement)
+        } else {
+          try mac.access.removeRelay()
+        }
+        XCTAssertEqual(mac.access.relay, replacement)
+        XCTAssertEqual(mac.access.devices.isEmpty, route == .relay)
+        XCTAssertEqual(mac.access.entrance == nil, route == .relay)
+        if route == .relay { pumpMain(until: { mac.connectionCount == 0 }, "接続が残る") }
+        link.close()
+      }
     }
   }
 }

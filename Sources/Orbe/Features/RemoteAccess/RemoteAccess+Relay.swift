@@ -4,6 +4,15 @@ import OrbeRemoteWire
 extension RemoteAccess: RelayStoring {
   var relay: RelayInstallation? { contents?.relay }
 
+  // 中継の応答が無いときは、あるかどうか分からないので nil。
+  var isRelayMissing: Bool? {
+    switch status {
+    case .relay(.missing): true
+    case .relay(.waiting), .relay(.refused): false
+    default: nil
+    }
+  }
+
   // 保存できなければ、何も変えない。
   func saveRelay(_ relay: RelayInstallation) throws {
     try commit { $0.relay = relay }
@@ -15,23 +24,34 @@ extension RemoteAccess: RelayStoring {
     refresh()
   }
 
-  // 中継の宛先を持つ登録は、中継が無くなると使えない。次に設置した中継で使えるようにもしない。
+  // 保存できなければ、何も変えない。
+  func replaceRelay(with relay: RelayInstallation) throws {
+    try commit { Self.discardRelay(in: &$0, replacedBy: relay) }
+    finishDiscarding()
+  }
+
   func removeRelay() throws {
-    let keepsDevices = contents?.route == .tailscale
-    if !keepsDevices {
+    change { Self.discardRelay(in: &$0, replacedBy: nil) }
+    finishDiscarding()
+    if let saveError { throw saveError }
+  }
+
+  // 中継の宛先を持つ登録は、その中継が無くなると使えない。次に設置した中継で使えるようにもしない。
+  private static func discardRelay(
+    in contents: inout RemoteAccessFile.Contents, replacedBy relay: RelayInstallation?
+  ) {
+    contents.relay = relay
+    if contents.route != .tailscale { contents.devices = [] }
+  }
+
+  private func finishDiscarding() {
+    if contents?.route != .tailscale {
       closeOffer(nil)
       closeEntrance()
-    }
-    change { contents in
-      contents.relay = nil
-      if !keepsDevices { contents.devices = [] }
-    }
-    if !keepsDevices {
       disconnectAll()
       requestLog.forgetAll()
     }
     refresh()
-    if let saveError { throw saveError }
   }
 
   func hasRepeatedFailures(_ device: RegisteredDevice) -> Bool {

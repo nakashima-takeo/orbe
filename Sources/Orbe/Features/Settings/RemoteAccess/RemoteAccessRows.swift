@@ -234,7 +234,8 @@ enum RemoteAccessRows {
       isMissing
       ? l10n.string(.settingsRelayMissing) : statusText(.relay(status), l10n: l10n)
     guard let relay, isMissing || status == .refused else { return [failure(message)] }
-    return [failure(message), reinstall(relay, replaces: isMissing, l10n: l10n)]
+    let note = isMissing ? L10nKey.settingsRelayReplaceNote : .settingsRelayReinstallNote
+    return [failure(message), reinstall(relay, notes: [note], l10n: l10n)]
   }
 
   private static func registerFailure(
