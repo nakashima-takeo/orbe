@@ -172,7 +172,10 @@ extension View {
 
   fileprivate func copyable(_ text: String) -> some View {
     contextMenu {
-      Button("コピー") { UIPasteboard.general.string = text }
+      // Mac から届く予約の文は、先頭の 200 文字まで。
+      Button(text.count < 200 ? "コピー" : "先頭の 200 文字をコピー") {
+        UIPasteboard.general.string = text
+      }
     }
   }
 }
