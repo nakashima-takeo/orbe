@@ -31,7 +31,7 @@ struct TerminalStreamTable {
   private var used: Set<TerminalStreamID> = []
   private var open: [TerminalStreamID: Stream] = [:]
 
-  var isUsed: Bool { !used.isEmpty }
+  func isUsed(_ stream: TerminalStreamID) -> Bool { used.contains(stream) }
 
   func isOpen(_ stream: TerminalStreamID) -> Bool { open[stream] != nil }
 

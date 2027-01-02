@@ -151,4 +151,66 @@ final class TerminalMessageTests: OrbeTestCase {
       }
     }
   }
+
+  func testTheLongestValuesAreReadAndOneBeyondIsNot() throws {
+    let size = { (columns: Int, rows: Int, width: Int, height: Int) in
+      #"{"columns":\#(columns),"rows":\#(rows),"cellWidth":\#(width),"cellHeight":\#(height)}"#
+    }
+    let grid = { (columns: Int, rows: Int, name: Int) in
+      let controller = String(repeating: "a", count: name)
+      return
+        #"{"columns":\#(columns),"rows":\#(rows),"isInControl":true,"controller":"\#(controller)"}"#
+    }
+    let white = Array(repeating: "16777215", count: 256).joined(separator: ",")
+    XCTAssertNotNil(try read(6, size(2048, 1024, 4096, 4096)) as TerminalRequest?)
+    XCTAssertNotNil(
+      try read(7, #"{"size":\#(size(2048, 1024, 0, 0)),"historyRows":100000}"#)
+        as TerminalRequest?)
+    let largest =
+      [
+        (
+          129,
+          #"{"foreground":16777215,"background":16777215,"cursor":16777215,"palette":[\#(white)]}"#
+        ),
+        (130, grid(2048, 1024, 256)), (131, #"{"historyRows":100000}"#),
+        (135, #"{"signal":127,"runtimeMilliseconds":0}"#),
+      ] as [(UInt8, String)]
+    for (kind, content) in largest {
+      XCTAssertNotNil(try read(kind, content) as TerminalUpdate?, "\(kind)")
+    }
+
+    for content in [
+      size(2049, 24, 8, 16), size(80, 1025, 8, 16), size(80, 24, 4097, 16), size(80, 24, 8, 4097),
+    ] {
+      assertFails(.rejected, content) { try self.read(6, content) as TerminalRequest? }
+      assertFails(.rejected, content) {
+        try self.read(7, #"{"size":\#(content),"historyRows":0}"#) as TerminalRequest?
+      }
+    }
+    assertFails(.rejected) {
+      try self.read(7, #"{"size":\#(size(80, 24, 8, 16)),"historyRows":100001}"#)
+        as TerminalRequest?
+    }
+    let beyond =
+      [
+        (129, #"{"foreground":16777216,"background":0,"palette":[\#(white)]}"#),
+        (129, #"{"foreground":0,"background":16777216,"palette":[\#(white)]}"#),
+        (129, #"{"foreground":0,"background":0,"cursor":16777216,"palette":[\#(white)]}"#),
+        (130, grid(2049, 24, 1)), (130, grid(80, 1025, 1)), (130, grid(80, 24, 257)),
+        (135, #"{"signal":128,"runtimeMilliseconds":0}"#),
+      ] as [(UInt8, String)]
+    for (kind, content) in beyond {
+      assertFails(.rejected, "\(kind)") { try self.read(kind, content) as TerminalUpdate? }
+    }
+    let black = TerminalUpdate.Color(red: 0, green: 0, blue: 0)
+    for count in [255, 257] {
+      XCTAssertNil(
+        TerminalUpdate.Colors(
+          foreground: black, background: black, cursor: nil,
+          palette: Array(repeating: black, count: count)))
+    }
+    XCTAssertNil(TerminalUpdate.Grid(columns: 2049, rows: 24, isInControl: true, controller: nil))
+    XCTAssertNil(TerminalUpdate.Grid(columns: 80, rows: 1025, isInControl: true, controller: nil))
+    XCTAssertNil(TerminalUpdate.Exit(.signal(128), runtimeMilliseconds: 0))
+  }
 }

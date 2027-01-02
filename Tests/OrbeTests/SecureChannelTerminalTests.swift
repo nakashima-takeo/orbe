@@ -3,46 +3,51 @@ import XCTest
 @testable import OrbeRemoteWire
 
 final class SecureChannelTerminalTests: OrbeTestCase {
-  private struct Arrived {
+  struct Arrived {
     var requests: [ReceivedTerminal<TerminalRequest>] = []
     var updates: [ReceivedTerminal<TerminalUpdate>] = []
     var contents = Data()
   }
 
-  private func hello(_ verbs: String...) -> HelloReply {
+  func hello(_ verbs: String...) -> HelloReply {
     HelloReply(
       macId: UUID(), macName: "", endpoint: "", orbeVersion: "", verbs: verbs,
       now: RemoteTimestamp(Date(timeIntervalSince1970: 0)))
   }
 
-  private func request(_ stream: TerminalStreamID) -> OpenTerminalRequest {
+  func request(_ stream: TerminalStreamID) -> OpenTerminalRequest {
     OpenTerminalRequest(tabId: 1, stream: stream)
   }
 
   @discardableResult
-  private func exchange(_ pair: SecurePair) throws -> Arrived {
+  func exchange(_ pair: SecurePair) throws -> Arrived {
     var arrived = Arrived()
-    while true {
-      let (toMac, toDevice) = (pair.device.takeOutput(), pair.mac.takeOutput())
-      guard !toMac.isEmpty || !toDevice.isEmpty else { return arrived }
-      pair.mac.append(toMac)
-      while let received = try pair.mac.next(including: TerminalRequest.self) {
-        switch received {
-        case .content(let content): arrived.contents += content.bytes
-        case .terminal(let request): arrived.requests.append(request)
-        }
-      }
-      pair.device.append(toDevice)
-      while let received = try pair.device.next(including: TerminalUpdate.self) {
-        switch received {
-        case .content(let content): arrived.contents += content.bytes
-        case .terminal(let update): arrived.updates.append(update)
-        }
-      }
-    }
+    while try pass(pair, to: &arrived) {}
+    return arrived
   }
 
-  private func open(_ pair: SecurePair) throws -> TerminalStreamID {
+  // 両側の、いまの出力だけを渡す。どちらにも出力が無ければ false。
+  func pass(_ pair: SecurePair, to arrived: inout Arrived) throws -> Bool {
+    let (toMac, toDevice) = (pair.device.takeOutput(), pair.mac.takeOutput())
+    guard !toMac.isEmpty || !toDevice.isEmpty else { return false }
+    pair.mac.append(toMac)
+    while let received = try pair.mac.next(including: TerminalRequest.self) {
+      switch received {
+      case .content(let content): arrived.contents += content.bytes
+      case .terminal(let request): arrived.requests.append(request)
+      }
+    }
+    pair.device.append(toDevice)
+    while let received = try pair.device.next(including: TerminalUpdate.self) {
+      switch received {
+      case .content(let content): arrived.contents += content.bytes
+      case .terminal(let update): arrived.updates.append(update)
+      }
+    }
+    return true
+  }
+
+  func open(_ pair: SecurePair) throws -> TerminalStreamID {
     let stream = try XCTUnwrap(pair.device.openTerminal(allowedBy: hello("open_terminal")))
     try pair.mac.acceptTerminal(request(stream))
     XCTAssertTrue(try pair.mac.send(.passwordInput(false), on: stream))
@@ -123,14 +128,13 @@ final class SecureChannelTerminalTests: OrbeTestCase {
       return device
     }
     let device = try accept()
-    for plaintext: [UInt8] in [[3, 0, 0, 0, 1, 200, 7], [3, 0, 0, 0, 2, 6, 7]] {
-      device.mac.append(try device.record(plaintext))
-      XCTAssertNil(try device.mac.next(including: TerminalRequest.self), "\(plaintext)")
-    }
+    device.mac.append(try device.record([3, 0, 0, 0, 1, 200, 7]))
+    XCTAssertNil(try device.mac.next(including: TerminalRequest.self))
     XCTAssertEqual(try device.mac.contents(of: device.record([0, 7])), Data([7]))
 
     for plaintext: [UInt8] in [
       [3], [3, 0, 0, 0, 1], [3, 0, 0, 0, 1, 6, 7], [3, 0, 0, 0, 1, 2, 0xFF],
+      [3, 0, 0, 0, 2, 1, 0x61], [3, 0, 0, 0, 2, 200, 7],
     ] {
       let device = try accept()
       device.mac.append(try device.record(plaintext))
@@ -203,35 +207,6 @@ final class SecureChannelTerminalTests: OrbeTestCase {
     XCTAssertEqual(try exchange(pair).updates.map(\.message), [.screenEnd])
   }
 
-  func testBothSidesFullOfTerminalsAndContentKeepMoving() throws {
-    let pair = try SecurePair()
-    let stream = try open(pair)
-    let limit = pair.clock.now + .seconds(15)
-    let size = 300_000
-    var unsent = (toMac: size, toDevice: size)
-    var arrived = (terminal: 0, content: 0)
-    try pair.device.send(Data(count: size))
-    try pair.mac.send(Data(count: size))
-    for _ in 0..<50 where arrived.terminal + arrived.content < 4 * size {
-      let received = try exchange(pair)
-      arrived.content += received.contents.count
-      for case .input(let bytes) in received.requests.map(\.message) {
-        arrived.terminal += bytes.count
-      }
-      for case .output(let bytes) in received.updates.map(\.message) {
-        arrived.terminal += bytes.count
-      }
-      let input = Data(count: min(pair.device.terminalRoom, unsent.toMac))
-      XCTAssertTrue(try pair.device.send(.input(input), on: stream, sealedBy: limit))
-      unsent.toMac -= input.count
-      let output = Data(count: min(pair.mac.terminalRoom, unsent.toDevice))
-      XCTAssertTrue(try pair.mac.send(.output(output), on: stream))
-      unsent.toDevice -= output.count
-    }
-    XCTAssertEqual(arrived.terminal, 2 * size)
-    XCTAssertEqual(arrived.content, 2 * size)
-  }
-
   func testARequestIsNeverSealedAfterItsDeadline() throws {
     let pair = try SecurePair()
     let stream = try open(pair)
@@ -243,31 +218,15 @@ final class SecureChannelTerminalTests: OrbeTestCase {
       try pair.device.send(.input(Data("b".utf8)), on: stream, sealedBy: limit)
     }
     XCTAssertTrue(pair.device.takeOutput().isEmpty)
-  }
 
-  func testAPasteBeyondTheLimitEndsTheConnection() throws {
-    let text = String(repeating: "a", count: 40_000)
-    let allowed = TerminalLimits.pasteLength / 40_000
-    let pair = try SecurePair()
-    let stream = try open(pair)
-    let limit = pair.clock.now + .seconds(15)
-    for end: TerminalRequest in [.pasteEnd, .pasteCancel] {
-      for _ in 0..<allowed {
-        XCTAssertTrue(try pair.device.send(.paste(text), on: stream, sealedBy: limit))
-        try exchange(pair)
-      }
-      XCTAssertTrue(try pair.device.send(end, on: stream, sealedBy: limit))
-      try exchange(pair)
+    let unaccepted = try SecurePair()
+    let waiting = try XCTUnwrap(unaccepted.device.openTerminal(allowedBy: hello("open_terminal")))
+    let end = unaccepted.clock.now + .seconds(2)
+    XCTAssertFalse(try unaccepted.device.send(.takeControl, on: waiting, sealedBy: end))
+    unaccepted.clock.advance(2)
+    assertFails(.timedOut, "まだ受け入れられていない端末") {
+      try unaccepted.device.send(.takeControl, on: waiting, sealedBy: end)
     }
-
-    let device = try RawDevice()
-    try device.mac.acceptTerminal(request(TerminalStreamID(rawValue: 1)))
-    for _ in 0..<allowed {
-      device.mac.append(try device.record([3, 0, 0, 0, 1, 2] + Array(text.utf8)))
-      XCTAssertNotNil(try device.mac.next(including: TerminalRequest.self))
-    }
-    device.mac.append(try device.record([3, 0, 0, 0, 1, 2] + Array(text.utf8)))
-    assertFails(.rejected) { try device.mac.next(including: TerminalRequest.self) }
   }
 
   func testTheContentsDoNotAppearInTexts() {

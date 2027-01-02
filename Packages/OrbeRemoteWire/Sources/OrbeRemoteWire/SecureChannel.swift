@@ -192,7 +192,9 @@ public final class SecureChannel {
   private func readTerminal<Message: TerminalMessage>(
     _ record: ReadRecord
   ) throws(SecureChannelFailure) -> ReceivedTerminal<Message>? {
-    guard terminals.isUsed, let terminal = TerminalRecord(record.body) else { throw .rejected }
+    guard let terminal = TerminalRecord(record.body), terminals.isUsed(terminal.stream) else {
+      throw .rejected
+    }
     // 閉じる知らせと入れ違いに届いた中身は、行き先が無い。
     guard terminals.isOpen(terminal.stream) else { return nil }
     terminals.didReceive(on: terminal.stream)
@@ -233,8 +235,8 @@ public final class SecureChannel {
   ) throws(SecureChannelFailure) -> Bool {
     try run { () throws(SecureChannelFailure) in
       guard terminals.isOpen(stream) else { return true }
-      guard terminals.isAccepted(stream) else { return false }
       if let deadline, now() >= deadline { throw .timedOut }
+      guard terminals.isAccepted(stream) else { return false }
       let record = TerminalRecord(message, on: stream)
       guard record.content.count <= TerminalRecord.longestContent else { throw .tooMuchWaiting }
       let body = record.body
