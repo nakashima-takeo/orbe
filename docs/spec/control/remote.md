@@ -1,7 +1,7 @@
 ---
 title: ほかのデバイスからの接続
 description: Tailscale IPv6 経由のデバイス登録・公開鍵相互認証・許可動詞・異版互換契約
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # ほかのデバイスからの接続
@@ -30,4 +30,4 @@ Mac の設定で登録した iPhone 等のデバイスから、Tailscale 経由�
 
 - `register` / `hello` / `authenticate` の引数は変更・追加不可（応答のみ追加可）。認証後動詞と [`state_changed`](state.md) は追加専用（`OrbeRemoteWire` と `remote-access.json` の追加項目は欠落許容）。
 - 証明・署名の対象バイト列と Mac ID 計算は不変。登録情報の非互換変更は形式番号を上げる。保存先は [persistence](../platform/persistence.md) の `remote-access.json`。
-- iPhone でハーネスの会話を開始する場合や、開始結果・初回接続失敗の詳細・通知を確認する場合は、プッシュ通知の設定にかかわらず、Mac 版と [iPhone アプリ](../../guides/iphone.md#2-アプリをインストールする)の両方の更新が必要。信頼確認で停止したときは、一覧の `done` が未読の失敗を、開始結果の `not_started` が最初の指示の未送信を示す。
+- 通信形式は `stateChangedAt` 等の追加項目の欠落を許容するが、ハーネス初回接続失敗の時刻照合・信頼確認表示・既読後の状態消去と通知消去の整合は、Mac 版・iPhone アプリ双方の対応を前提とする。
