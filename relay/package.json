@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Relay between a Mac and its registered devices, deployed to Cloudflare Workers.",
   "scripts": {
+    "start": "node test/start.js",
     "test": "node --test --test-timeout=120000 \"test/*.test.js\""
   },
   "devDependencies": {

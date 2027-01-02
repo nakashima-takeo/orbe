@@ -171,11 +171,12 @@ struct NotRequest: Error {
   }
 
   func register(_ registration: Registration, deviceName: String)
-    async throws(Registration.Failure)
+    async throws(Registration.Failure) -> Registration.Outcome
   {
     try await sample.register(registration, deviceName: deviceName)
   }
 
+  var deviceName: String? { sample.deviceName }
   var confirmation: Registration.Confirmation? { sample.confirmation }
   func accept(_ confirmation: Registration.Confirmation) { sample.accept(confirmation) }
   func reject(_ confirmation: Registration.Confirmation) async { await sample.reject(confirmation) }

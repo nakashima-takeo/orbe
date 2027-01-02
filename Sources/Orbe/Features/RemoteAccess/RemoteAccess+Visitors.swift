@@ -14,6 +14,7 @@ extension RemoteAccess {
   func welcome(_ transport: any ByteChannel, on queue: DispatchQueue) {
     guard let macKey = contents?.macKey else {
       visitorCount.withLock { $0 -= 1 }
+      nonisolated(unsafe) let transport = transport
       queue.async { transport.close() }
       return
     }
