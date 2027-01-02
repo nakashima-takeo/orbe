@@ -33,6 +33,7 @@ protocol ControlTarget: ControlHarnessTarget, ControlHarnessPluginTarget {
   func controlStartConversation(_ request: StartConversationRequest) throws(ControlError)
     -> RemoteRequestLog.Started<StartConversationReply>
   @MainActor func controlCancelStart(_ startId: UUID) -> RemoteRequestLog.Started<CancelStartReply>
+  @MainActor func controlDismissStart(tabId: Int, stateChangedAt: RemoteTimestamp)
   @MainActor func controlSendInstruction(_ request: SendInstructionRequest) throws(ControlError)
     -> RemoteRequestLog.Started<SendInstructionReply>
   @MainActor

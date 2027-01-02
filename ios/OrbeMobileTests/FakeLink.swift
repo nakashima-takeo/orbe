@@ -8,8 +8,13 @@ import OrbeRemoteWire
 
 @MainActor @Observable final class FakeLink: RemoteLink {
   var mac: RegisteredMac
-  var status = MacLink.Status.connected
+  var status = MacLink.Status.connected {
+    didSet {
+      if status == .connected && oldValue != .connected { snapshotID = UUID() }
+    }
+  }
   var state: RemoteState?
+  var snapshotID: UUID? = UUID()
   var clockOffset: TimeInterval = 0
   var canStartFromSources = false
   var pushDestination: PushDestination?
@@ -36,6 +41,7 @@ import OrbeRemoteWire
   private(set) var instructions: [SendInstructionRequest] = []
   private(set) var starts: [StartConversationRequest] = []
   private(set) var cancels: [CancelStartRequest] = []
+  private(set) var dismissed: [UUID] = []
   private(set) var marks: [MarkReadRequest] = []
   private(set) var deadlines: [ContinuousClock.Instant] = []
 
@@ -69,7 +75,11 @@ import OrbeRemoteWire
   }
   func close() { isClosed = true }
   func unregister() async -> Bool {
-    close()
+    defer { close() }
+    guard !isClosed, isActive else { return false }
+    if isSilent {
+      do { try await respond() } catch { return false }
+    }
     return unregisters
   }
 
@@ -148,7 +158,8 @@ import OrbeRemoteWire
   func dismissStart(_ startId: UUID, by deadline: ContinuousClock.Instant)
     async throws(RequestFailure) -> DismissStartReply
   {
-    DismissStartReply(outcome: .dismissed)
+    dismissed.append(startId)
+    return DismissStartReply(outcome: .dismissed)
   }
 }
 
@@ -201,8 +212,11 @@ extension RevealCount {
 }
 
 extension RemoteMacs {
-  static func connected(to link: FakeLink) throws -> RemoteMacs {
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  static func connected(
+    to link: FakeLink, registering new: FakeLink? = nil,
+    folder: URL = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString),
+    pushKeys: PushKeys = FakePushKeys().keys
+  ) throws -> RemoteMacs {
     var store = RegistrationStore(folder: folder)
     try store.save(key: Data([7]), for: link.mac.id)
     try store.save(link.mac)
@@ -210,9 +224,16 @@ extension RemoteMacs {
       folder: folder,
       links: RemoteLinks(
         makeKey: { Data([7]) }, key: { _ in .sample }, open: { _, _ in link },
-        register: { _, _, _, _, _ in FakeRegistration(.success(link)) }),
-      pushKeys: FakePushKeys().keys, retryInterval: .zero)
+        register: { _, _, _, _, _ in FakeRegistration(.success(new ?? link)) }),
+      pushKeys: pushKeys, retryInterval: .zero)
   }
+}
+
+func registration(of mac: RegisteredMac) throws -> Registration {
+  let info = RegistrationInfo(
+    macId: mac.id, macName: mac.name, host: mac.host, port: mac.port, macKey: mac.macKey,
+    secret: RegistrationSecret(), expiresAt: RemoteTimestamp(Date()))
+  return Registration(macID: mac.id, macName: mac.name, code: try info.text())
 }
 
 extension RegisteredMac {
@@ -228,16 +249,23 @@ extension RemoteState.Workspace {
 }
 
 extension RemoteState.Tab {
+  static func connectFailure(at seconds: TimeInterval = 5) -> Self {
+    .row(
+      "done", at: seconds, kind: "harness", message: "接続に失敗しました",
+      heldByJob: false, acceptsInstruction: false)
+  }
+
   static func row(
     _ state: String?, at seconds: TimeInterval = 0, id: Int = 1, kind: String = "terminal",
-    agent: String? = "claude", message: String? = nil, isDormant: Bool = false
+    agent: String? = "claude", message: String? = nil, isDormant: Bool = false,
+    heldByJob: Bool = false, acceptsInstruction: Bool? = nil
   ) -> Self {
     Self(
       tabId: id, workspaceId: RemoteState.Workspace.sample.id, order: id, title: "タブ \(id)",
       kind: kind, agent: agent, agentState: state,
       stateChangedAt: state.map { _ in RemoteTimestamp(Date(timeIntervalSince1970: seconds)) },
-      message: message, dormant: isDormant, heldByJob: false,
-      acceptsInstruction: isDormant || ["done", "idle"].contains(state))
+      message: message, dormant: isDormant, heldByJob: heldByJob,
+      acceptsInstruction: acceptsInstruction ?? (isDormant || ["done", "idle"].contains(state)))
   }
 }
 

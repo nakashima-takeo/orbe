@@ -8,6 +8,14 @@ struct Reading<Value: Equatable & Sendable> {
   let row: ReadRow
 }
 
+extension Reading where Value == Conversation {
+  fileprivate var hasMessageWithoutState: Bool {
+    guard case .tab(let tab) = row, tab.agentState == nil, case .loaded(let conversation) = value
+    else { return false }
+    return conversation.message != nil
+  }
+}
+
 enum ReadRow: Equatable, Sendable {
   case tab(Tab)
   case request(RemoteRequest)
@@ -19,7 +27,13 @@ enum ReadRow: Equatable, Sendable {
     let stateChangedAt: RemoteTimestamp?
     let message: String?
     let isDormant: Bool
+    let holdsClearedMessage: Bool
     let startState: String?
+  }
+
+  fileprivate var doneAt: Date? {
+    guard case .tab(let tab) = self, tab.agentState == "done" else { return nil }
+    return tab.stateChangedAt?.date
   }
 
   fileprivate func isDone(at date: RemoteTimestamp) -> Bool {
@@ -36,6 +50,19 @@ struct Readings {
   var options: [WorkspaceRef: Reading<[StartOption]>] = [:]
   var sources: [WorkspaceRef: Reading<WorktreeSources>] = [:]
   var latestSources: [WorkspaceRef: Reading<WorktreeSources>] = [:]
+
+  func completionDate(of source: Source) -> Date? {
+    switch source {
+    case .conversation(let tab):
+      guard let reading = conversations[tab], case .loaded = reading.value else { return nil }
+      return reading.row.doneAt
+    case .screen(let tab):
+      guard let reading = screens[tab], case .loaded = reading.value else { return nil }
+      return reading.row.doneAt
+    case .request, .start, .startOptions, .worktreeSources, .latestWorktreeSources:
+      return nil
+    }
+  }
 
   func hasRead(_ ref: TabRef, as tab: Mac.Tab, at done: RemoteTimestamp) -> Bool {
     if let screen = screens[ref], screen.value != .failed, screen.row.isDone(at: done) {
@@ -65,7 +92,10 @@ struct Readings {
 
   mutating func forget(_ source: Source, unless row: ReadRow) {
     switch source {
-    case .conversation(let tab): if conversations[tab]?.row != row { conversations[tab] = nil }
+    case .conversation(let tab):
+      if let reading = conversations[tab], reading.row != row || reading.hasMessageWithoutState {
+        conversations[tab] = nil
+      }
     case .screen(let tab): if screens[tab]?.row != row { screens[tab] = nil }
     case .request(let request): if contents[request]?.row != row { contents[request] = nil }
     case .start(let start): if starts[start]?.row != row { starts[start] = nil }
@@ -85,6 +115,8 @@ extension RemoteMacs {
   }
 
   func screen(of tab: TabRef) -> Loading<String> { readings.screens[tab]?.value ?? .loading }
+
+  func completionDate(of source: Source) -> Date? { readings.completionDate(of: source) }
 
   func content(of request: RequestRef) -> Loading<RequestContent> {
     readings.contents[request]?.value ?? .loading
@@ -220,6 +252,15 @@ extension Conversation {
     self.init(conversation)
     guard case .tab(let tab) = row else { return }
     let before: Conversation? = if case .loaded(let value) = last?.value { value } else { nil }
+    if tab.holdsClearedMessage, let message = before?.message, prompt == before?.prompt,
+      case .tab(let previous) = last?.row,
+      previous.agentState == "done" || previous.agentState == nil,
+      response?.answersPrompt != true
+    {
+      isAwaitingResponse = false
+      self.message = message
+      return
+    }
     let isFinished = tab.agentState == "done" || tab.agentState == "idle"
     isAwaitingResponse = !isFinished || (last?.row == row && before?.isAwaitingResponse == true)
     guard !isAwaitingResponse, response?.answersPrompt != true else { return }
@@ -236,6 +277,8 @@ extension ReadRow.Tab {
   fileprivate init(_ tab: RemoteState.Tab, startState: String?) {
     self.init(
       agentState: tab.agentState, stateChangedAt: tab.stateChangedAt, message: tab.message,
-      isDormant: tab.dormant, startState: startState)
+      isDormant: tab.dormant,
+      holdsClearedMessage: tab.agentState == nil && Mac.Tab(tab).isUnconnectedHarness,
+      startState: startState)
   }
 }

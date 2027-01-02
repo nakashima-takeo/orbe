@@ -43,11 +43,12 @@ extension RemoteRequestLogTests {
   @discardableResult
   private func start(
     _ request: StartConversationRequest, in log: RemoteRequestLog,
-    as outcome: StartConversationReply.Outcome = .failed, _ message: String? = nil
+    as outcome: StartConversationReply.Outcome = .failed, _ message: String? = nil,
+    stateChangedAt: RemoteTimestamp? = nil
   ) throws -> StartConversationReply {
     try Support.awaitMain {
       try await self.run(request, in: log) { _ in
-        StartConversationReply(outcome: outcome, message: message)
+        StartConversationReply(outcome: outcome, message: message, stateChangedAt: stateChangedAt)
       }.get()
     }
   }
@@ -102,22 +103,26 @@ extension RemoteRequestLogTests {
 
   func testAStartThatDidNotStartStaysWithWhatWasSentUntilItIsDismissed() throws {
     let prompt = "直して\n\n理由も書く"
+    let failedAt = RemoteTimestamp(RemoteMac.date + 5)
     for outcome in [StartConversationReply.Outcome.failed, .notStarted, .unknown] {
       let sent = request(prompt, source: "branch:feat")
-      let reply = try start(sent, in: reopen(), as: outcome, "理由")
+      let expectedTime = outcome == .unknown ? nil : failedAt
+      let reply = try start(
+        sent, in: reopen(), as: outcome, "理由", stateChangedAt: expectedTime)
       let log = reopen()
       let row = try XCTUnwrap(listed(by: log).starts.first)
       XCTAssertEqual(row.startId, sent.requestId)
       XCTAssertEqual(row.state, outcome.rawValue)
       XCTAssertEqual(row.message, "理由")
+      XCTAssertEqual(row.stateChangedAt, expectedTime)
       XCTAssertEqual(
         try log.content(of: sent.requestId), StartContent(prompt: prompt, source: "branch:feat"))
       let file = promptsFolder.appendingPathComponent(sent.requestId.uuidString).path
       let mode = try FileManager.default.attributesOfItem(atPath: file)[.posixPermissions]
       XCTAssertEqual(mode as? Int, 0o600)
 
-      try log.dismiss(sent.requestId)
-      try log.dismiss(sent.requestId)
+      XCTAssertEqual(try log.dismiss(sent.requestId), reply)
+      XCTAssertNil(try log.dismiss(sent.requestId))
       XCTAssertEqual(listed(by: reopen()).starts, [])
       XCTAssertEqual(promptFiles(), [])
       assertRefused(-32004) { try log.content(of: sent.requestId) }

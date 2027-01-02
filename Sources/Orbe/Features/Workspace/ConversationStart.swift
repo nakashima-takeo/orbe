@@ -2,8 +2,8 @@ import Foundation
 
 enum ConversationStart: Equatable {
   case started
-  case blocked(String?)
-  case failed(String)
+  case blocked(String?, stateChangedAt: Date? = nil)
+  case failed(String, stateChangedAt: Date? = nil)
   case timedOut
 }
 
@@ -88,10 +88,16 @@ extension SessionController {
     guard !body.isConnecting else { return nil }
     if case .unavailable(let reason) = body.binding { return .failed(reason.detail(localization)) }
     guard let failure = body.connectFailure else {
+      if body.hasUnreadConnectFailure, let stateChangedAt = body.connectFailureStateChangedAt {
+        return .failed(
+          localization.string(.harnessAttentionConnectFailed), stateChangedAt: stateChangedAt)
+      }
       return .failed(localization.string(.conversationStartCancelled))
     }
     let reason = failure.localizedMessage(localization.language)
-    if case .repositoryUntrusted = failure { return .blocked(reason) }
-    return .failed(reason)
+    if case .repositoryUntrusted = failure {
+      return .blocked(reason, stateChangedAt: body.connectFailureStateChangedAt)
+    }
+    return .failed(reason, stateChangedAt: body.connectFailureStateChangedAt)
   }
 }

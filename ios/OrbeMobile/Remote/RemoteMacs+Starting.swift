@@ -29,7 +29,8 @@ extension RemoteMacs {
     if lists(start) { return .received }
     switch (reply.outcome, tab) {
     case (.started, let tab?): return .opened(tab, .started)
-    case (.notStarted, let tab?): return .opened(tab, .notStarted(message: reply.message))
+    case (.notStarted, let tab?):
+      return .opened(tab, .notStarted(message: reply.message, at: reply.stateChangedAt?.date))
     case (.failed, _): throw Failure(reason: reply.message)
     case (.unknown, _), (_, nil): throw .unconfirmed
     }

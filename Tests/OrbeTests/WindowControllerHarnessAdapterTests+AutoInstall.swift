@@ -81,9 +81,15 @@ extension WindowControllerHarnessAdapterTests {
     pumpMain(until: { gate.hasEntered }, "codex の導入が始まる")
     stream.composer.updateDraftFromUser("!say undelivered")
     submitAndWaitForInstall(stream, in: wc)
+    let tab = try XCTUnwrap(wc.activeTab)
+    let sound = try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake)
+    wc.session.newTab()
+    XCTAssertEqual(tab.agentState, "working")
 
     gate.release()
-    pumpMain(until: { !body.isConnecting }, "導入の失敗で待機が終わる")
+    pumpMain(until: { stream.isFreshFailure }, "導入の失敗が表示される")
+    XCTAssertEqual(tab.agentState, "done")
+    XCTAssertEqual(sound.played.map(\.event), [.done])
     XCTAssertEqual(body.connectFailure, .adapterNotInstalled(.codex))
     XCTAssertEqual(stream.composer.draft, "!say undelivered")
 
@@ -137,6 +143,8 @@ extension WindowControllerHarnessAdapterTests {
 
     restartInstallBeforeFailureSettles(releasing: gates[0], in: wc)
     XCTAssertTrue(body.isConnecting)
+    XCTAssertEqual(wc.activeTab?.agentState, "working")
+    XCTAssertTrue(try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake).played.isEmpty)
     XCTAssertEqual(stream.composer.draft, "")
 
     gates[1].release()
@@ -192,12 +200,20 @@ extension WindowControllerHarnessAdapterTests {
     stream.composer.updateDraftFromUser("!say stopped")
     submitAndWaitForInstall(stream, in: wc)
 
+    let sound = try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake)
+    let install = try XCTUnwrap(wc.harnessAdapterCoordinator.installTask(for: .codex))
+    let task = try XCTUnwrap(body.resumeTask)
     stream.interruptConversation()
+    XCTAssertNil(wc.activeTab?.agentState)
+    XCTAssertTrue(sound.played.isEmpty)
     XCTAssertEqual(stream.screenMode, .draft(banner: nil))
     XCTAssertEqual(stream.composer.draft, "!say stopped")
 
     gate.release()
-    pumpMain(until: { !wc.harnessAdapterCoordinator.hasActiveOperations }, "導入は最後まで続く")
+    Support.awaitMainVoid { await install.value }
+    Support.awaitMainVoid { await task.value }
+    XCTAssertNil(wc.activeTab?.agentState)
+    XCTAssertTrue(sound.played.isEmpty)
     XCTAssertEqual(
       wc.harnessAdapterCoordinator.noticeByKind[.codex],
       .installed(HarnessSemVer(major: 0, minor: 10, patch: 0), autoRetried: false))

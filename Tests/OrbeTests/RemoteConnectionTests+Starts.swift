@@ -41,6 +41,57 @@ extension RemoteConnectionTests {
     try phone.refuses("get_start", sent, with: -32004)
   }
 
+  func testDismissingAFailedOrNotStartedStartNotifiesTargetOnlyOnceWithTabAndTimestamp() throws {
+    let mac = makeMac()
+    let phone = try mac.signIn(mac.register())
+    let failedAt = RemoteTimestamp(RemoteMac.date + 5)
+    let blockedAt = RemoteTimestamp(RemoteMac.date + 8)
+
+    for (reply, expected) in [
+      (
+        StartConversationReply(
+          outcome: .failed, tabId: 7, message: "理由", stateChangedAt: failedAt),
+        FakeControlTarget.DismissedStart(tabId: 7, stateChangedAt: failedAt)
+      ),
+      (
+        StartConversationReply(
+          outcome: .notStarted, tabId: 9, message: "信頼確認", stateChangedAt: blockedAt),
+        FakeControlTarget.DismissedStart(tabId: 9, stateChangedAt: blockedAt)
+      ),
+    ] {
+      let req = startRequest()
+      mac.target.startOutcome = { reply }
+      try phone.accepts("start_conversation", req)
+      let sent = StartRequest(startId: req.requestId)
+      for _ in 0..<2 {
+        XCTAssertEqual(
+          try phone.reply(to: "dismiss_start", sent), DismissStartReply(outcome: .dismissed))
+      }
+      XCTAssertEqual(mac.target.dismissedStarts.last, expected)
+    }
+    let expected = [
+      FakeControlTarget.DismissedStart(tabId: 7, stateChangedAt: failedAt),
+      FakeControlTarget.DismissedStart(tabId: 9, stateChangedAt: blockedAt),
+    ]
+    XCTAssertEqual(mac.target.dismissedStarts, expected)
+
+    for reply in [
+      StartConversationReply(outcome: .failed, tabId: 7, message: "時刻なし"),
+      StartConversationReply(outcome: .notStarted, tabId: 9, message: "時刻なし"),
+      StartConversationReply(outcome: .failed, message: "タブなし", stateChangedAt: failedAt),
+      StartConversationReply(outcome: .notStarted, message: "タブなし", stateChangedAt: blockedAt),
+      StartConversationReply(outcome: .unknown, tabId: 7, stateChangedAt: failedAt),
+    ] {
+      let req = startRequest()
+      mac.target.startOutcome = { reply }
+      try phone.accepts("start_conversation", req)
+      XCTAssertEqual(
+        try phone.reply(to: "dismiss_start", StartRequest(startId: req.requestId)),
+        DismissStartReply(outcome: .dismissed))
+    }
+    XCTAssertEqual(mac.target.dismissedStarts, expected)
+  }
+
   func testACancellationSentAgainGetsTheFirstReply() throws {
     let mac = makeMac()
     let wire = try mac.signIn(mac.register())

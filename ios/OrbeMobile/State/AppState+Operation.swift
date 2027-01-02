@@ -20,9 +20,27 @@ extension AppState {
   }
 
   struct Stall: Equatable {
-    let since: Date?
+    var since: Date?
     let text: String?
     let message: String?
+    let isNewHarness: Bool
+    var failedAt: Date?
+
+    func status(on mac: Mac) -> String {
+      isNewHarness && since == nil ? mac.checkOnMacText : mac.notStartedText
+    }
+
+    func applies(to tab: Mac.Tab) -> Bool {
+      guard isNewHarness else { return !tab.isDormant && since == tab.activity?.changedAt }
+      guard tab.isUnconnectedHarness else { return false }
+      guard let activity = tab.activity else { return since == nil }
+      switch activity.state {
+      case .working:
+        return failedAt.map { activity.changedAt <= $0 } ?? (activity.changedAt == since)
+      case .done: return failedAt.map { activity.changedAt == $0 } ?? (since != nil)
+      case .waiting, .idle: return false
+      }
+    }
   }
 }
 
@@ -39,19 +57,25 @@ extension AppState {
   }
 
   func outcome(
-    of result: InstructionResult, in tab: TabRef, since: Date?, text: String?
+    of result: InstructionResult, in tab: TabRef, since: Date? = nil, text: String? = nil,
+    isNewHarness: Bool = false
   ) -> Outcome {
-    let activity = macs.all.tab(tab)?.activity
-    let hasChanged = activity?.changedAt != since
-    switch (result, activity?.state) {
+    let current = macs.all.tab(tab)
+    let changedAt = current?.activity?.changedAt
+    let canPromote = !isNewHarness && changedAt != since
+    switch (result, current?.activity?.state) {
     case (.started, _),
-      (.notStarted, .working) where hasChanged,
-      (.notStarted, .done) where hasChanged:
+      (.notStarted, .working) where canPromote, (.notStarted, .done) where canPromote:
       return Outcome(notice: "送信しました", next: .detail(.tab(tab)))
-    case (.notStarted(let message), _):
+    case (.notStarted(let message, let at), _):
+      let stall = Stall(
+        since: changedAt, text: text, message: message, isNewHarness: isNewHarness, failedAt: at)
+      if isNewHarness, let current, !stall.applies(to: current) {
+        return Outcome(warning: macs.all[tab.mac]?.checkOnMacText, next: .detail(.tab(tab)))
+      }
       return Outcome(
-        progress: .notStarted(Stall(since: activity?.changedAt, text: text, message: message)),
-        warning: macs.all[tab.mac]?.notStartedText, next: .detail(.tab(tab)))
+        progress: .notStarted(stall), warning: macs.all[tab.mac].map(stall.status),
+        next: .detail(.tab(tab)))
     }
   }
 

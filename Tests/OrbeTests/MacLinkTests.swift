@@ -83,6 +83,26 @@ final class MacLinkTests: OrbeTestCase {
     }
   }
 
+  func testSnapshotIDChangesOnlyWhenReceivingTheFullState() throws {
+    let (mac, phone) = makePair()
+    let link = try phone.connect(to: mac)
+    let initial = try XCTUnwrap(link.snapshotID)
+    let state = RemoteState(workspaces: [], tabs: [tab(1, in: UUID(), order: 0)], requests: [])
+    mac.publish(state)
+    pumpMain(until: { link.state == state })
+    XCTAssertEqual(link.snapshotID, initial)
+
+    mac.goAway()
+    awaitStatus(.connecting, of: link)
+    XCTAssertEqual(link.snapshotID, initial)
+    mac.comeBack()
+    phone.awaitWaits([1, 15])
+    phone.clock.advance(by: 1)
+    awaitStatus(.connected, of: link)
+    XCTAssertEqual(link.state, state)
+    XCTAssertNotEqual(try XCTUnwrap(link.snapshotID), initial)
+  }
+
   func testTheLinkFollowsTheStarts() throws {
     let (mac, phone) = makePair()
     let link = try phone.connect(to: mac)
