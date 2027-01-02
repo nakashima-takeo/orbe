@@ -1344,6 +1344,12 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsRemoteAccessNoTailnet
   case settingsRemoteAccessPortInUse
   case settingsRemoteAccessFailed
+  case settingsRemoteAccessRelayConnecting
+  case settingsRemoteAccessRelayWaiting
+  case settingsRemoteAccessRelayUnreachable
+  case settingsRemoteAccessRelayMissing
+  case settingsRemoteAccessRelayRefused
+  case settingsRemoteAccessRelayLimitReached
   case settingsRemoteAccessRegister
   case settingsRemoteAccessRegisterPaused
   case settingsRemoteAccessDevices
