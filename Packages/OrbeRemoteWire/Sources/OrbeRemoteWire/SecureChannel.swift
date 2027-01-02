@@ -79,10 +79,10 @@ public final class SecureChannel {
     return waiting.count == 0 && receipts.isContentConfirmed
   }
 
-  // 今すぐ送れる端末の中身の長さ。先に渡した本文が待っている間は 0 にし、本文を追い越さない。
+  // 今すぐ送れる端末の中身の長さ。本文の送り残しがある間は、本文が送れる量を使い切っているので 0 になる。
   public var terminalRoom: Int {
     dispatchPrecondition(condition: .onQueue(queue))
-    return failure == nil ? max(0, terminalSpace - TerminalRecord.headerLength) : 0
+    return failure == nil ? max(0, receipts.terminalRoom - TerminalRecord.headerLength) : 0
   }
 
   public func append(_ received: Data) {
@@ -175,8 +175,6 @@ public final class SecureChannel {
     }
   }
 
-  private var terminalSpace: Int { waiting.count == 0 ? receipts.terminalRoom : 0 }
-
   private func nextMessage<Message: TerminalMessage>()
     throws(SecureChannelFailure) -> Received<Message>?
   {
@@ -239,7 +237,7 @@ public final class SecureChannel {
       guard record.content.count <= TerminalRecord.longestContent else { throw .tooMuchWaiting }
       let body = record.body
       // 閉じる知らせは、番号ごとに 1 つだけなので、空きが無くても送る。待たせると、その間に届いた操作を受け付ける。
-      guard body.count <= terminalSpace || message.effect == .close else { return false }
+      guard body.count <= receipts.terminalRoom || message.effect == .close else { return false }
       try terminals.didExchange(message.effect, on: stream)
       try seal(.terminal, body)
       receipts.didSendTerminal(body.count)
