@@ -92,7 +92,8 @@ public final class RelaySocket: NSObject, @unchecked Sendable {
   public func close() {
     dispatchPrecondition(condition: .onQueue(queue))
     report = nil
-    if isOpen { task?.cancel(with: .goingAway, reason: nil) } else { task?.cancel() }
+    // 開く途中で取り消すと、開いた接続が残ることがある。開き終えてから閉じる。
+    if isOpen { task?.cancel(with: .goingAway, reason: nil) }
     session?.finishTasksAndInvalidate()
     (session, task) = (nil, nil)
   }
@@ -115,10 +116,11 @@ public final class RelaySocket: NSObject, @unchecked Sendable {
 
 extension RelaySocket: URLSessionWebSocketDelegate {
   public func urlSession(
-    _: URLSession, webSocketTask _: URLSessionWebSocketTask, didOpenWithProtocol _: String?
+    _: URLSession, webSocketTask task: URLSessionWebSocketTask, didOpenWithProtocol _: String?
   ) {
     isOpen = true
-    report?(.opened)
+    guard let report else { return task.cancel(with: .goingAway, reason: nil) }
+    report(.opened)
   }
 
   public func urlSession(

@@ -54,6 +54,35 @@ final class RelaySocketTests: OrbeTestCase {
     XCTAssertEqual(ending(of: events), .unreachable)
   }
 
+  // 開く知らせが届く前に閉じても、通信の側では開き終えていることがある。
+  func testAConnectionClosedWhileItOpensDoesNotRemain() throws {
+    let relay = try makeRelay()
+    let queue = DispatchQueue(label: "dev.orbe.test.relay-socket")
+    let socket = RelaySocket(
+      to: relay.installation.url, as: .mac(token: relay.installation.token, allowing: []),
+      queue: queue)
+    let events = LockedBox(0)
+    queue.sync { socket.open { _ in events.mutate { $0 += 1 } } }
+    queue.suspend()
+    queue.async { socket.close() }
+    pumpMain(until: { relay.hasWaitingMac }, "待機しない")
+    // 通信の側が開き終えたことは、外からは分からない。遅れて間に合わなくても、誤って失敗することは無い。
+    XCTAssertTrue(holds(for: 0.1) { relay.connectionCount == 1 }, "0.1 秒の間に、中継の側が閉じた")
+    queue.resume()
+    pumpMain(until: { relay.connectionCount == 0 }, "閉じた接続が残る")
+    XCTAssertEqual(events.get(), 0, "閉じた後に知らせた")
+  }
+
+  func testTheRelayAnswersAPing() throws {
+    let relay = try makeRelay()
+    let role = RelaySocket.Role.mac(token: relay.installation.token, allowing: [])
+    let (socket, events) = open(relay.installation.url, as: role)
+    pumpMain(until: { !events.get().isEmpty }, "待機しない")
+    let isAnswered = LockedBox(false)
+    socket.ping { isAnswered.set(true) }
+    pumpMain(until: { isAnswered.get() }, "ping に応答が無い")
+  }
+
   func testLongBytesAreDividedIntoMessagesThatTheRelayAccepts() throws {
     let relay = try makeRelay()
     let secret = RegistrationSecret()
