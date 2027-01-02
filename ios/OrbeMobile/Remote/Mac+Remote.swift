@@ -28,8 +28,14 @@ extension Mac.Obstacle {
   init(_ reason: UnreachableReason) {
     self =
       switch reason {
+      case .noNetwork: .networkOff
+      case .relayUnreachable: .relayUnreachable
+      case .relayLimit: .relayLimit
+      case .macAbsent: .macAbsent
       case .noTailnet: .tailscaleOff
-      case .noResponse: .noAnswer
+      case .macUnreachable: .noAnswer
+      case .noResponse: .unresponsive
+      case .notRegistered: .relayRefused
       case .orbeOutdated: .outdatedOrbe
       }
   }

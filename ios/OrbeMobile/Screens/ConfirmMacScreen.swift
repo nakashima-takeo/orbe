@@ -24,7 +24,8 @@ struct ConfirmMacScreen: View {
           if let mac = registration.macWithChangedKey {
             Warning(
               text: "\(mac) の鍵が、前回の登録時と異なります。"
-                + "その Mac で登録をすべて解除した場合や、Mac を初期化した場合は、問題ありません。"
+                + "その Mac で登録をすべて解除した場合や、中継サーバーを削除した場合、"
+                + "Mac を初期化した場合は、問題ありません。"
                 + "心当たりが無い場合は、登録しないでください。")
           }
           nameField
@@ -32,6 +33,7 @@ struct ConfirmMacScreen: View {
         }
       }
     }
+    .task { await begin() }
     if confirmation?.isAccepted != true {
       ScreenFooter {
         if let confirmation {
@@ -50,6 +52,16 @@ struct ConfirmMacScreen: View {
         }
       }
     }
+  }
+
+  // 前に登録した名前があれば、読み取っただけで番号まで進む。
+  private func begin() async {
+    guard let name = state.macs.deviceName else { return }
+    deviceName = name
+    guard registration.macWithChangedKey == nil, failure == nil, confirmation == nil else {
+      return
+    }
+    await register()
   }
 
   private var confirmation: Registration.Confirmation? { state.macs.confirmation }
@@ -91,18 +103,30 @@ struct ConfirmMacScreen: View {
 extension Registration.Failure {
   fileprivate var needsNewCode: Bool {
     switch self {
-    case .infoMismatch, .expired, .used, .declined, .rejected, .refused, .notSavedOnPhone: true
-    case .unreachable, .tailscaleOff, .notSavedOnMac, .cancelled: false
+    case .infoMismatch, .endpointNotChanged, .expired, .used, .declined, .rejected, .refused,
+      .notSavedOnPhone:
+      true
+    case .unreachable, .notSavedOnMac, .cancelled: false
     }
   }
 
   // 登録の情報はすり替えられることがあるので、そこから読んだ Mac の名前を入れない。
   fileprivate var text: String {
     switch self {
-    case .unreachable: "Mac に接続できません。次の点を確認してください。"
-    case .tailscaleOff: "iPhone の Tailscale が接続されていません。接続してから、もう一度登録してください。"
+    case .unreachable(.noAnswer), .unreachable(.unresponsive):
+      "Mac に接続できません。次の点を確認してください。"
+    case .unreachable(.tailscaleOff):
+      "iPhone の Tailscale が接続されていません。接続してから、もう一度登録してください。"
+        + "Tailscale を使用していない場合は、"
+        + "Mac の登録の画面で「Tailscale を使用せずに登録」を選択してください。"
+        + "この行が無い場合は、「接続方法」を変更してください。"
+    case .unreachable(let obstacle): obstacle.text(on: "Mac")
     case .infoMismatch:
       "この QR コードの内容は、接続した Mac の情報と一致しません。書き換えられた可能性があるため、登録を中止しました。"
+        + "Mac の Orbe に表示されている QR コードを、直接読み取ってください。"
+    case .endpointNotChanged:
+      "この QR コードの接続先は、Mac の接続先と異なります。"
+        + "書き換えられた可能性があるため、接続先を変更しませんでした。"
         + "Mac の Orbe に表示されている QR コードを、直接読み取ってください。"
     case .expired:
       "この QR コードは使用できません。"
@@ -174,20 +198,28 @@ extension Warning where Details == EmptyView {
 private struct RegistrationFailure: View {
   let failure: Registration.Failure
 
+  private static let tailscaleCheck = "iPhone と Mac の Tailscale が接続されていて、同じネットワークにある"
   private static let checks = [
-    "iPhone と Mac の Tailscale が接続されていて、同じネットワークにある",
     "Mac がスリープしておらず、Orbe に登録の画面が表示されている",
     "Mac の Orbe の設定で「接続を受け付ける」がオンになっている",
   ]
 
   var body: some View {
-    Warning(text: failure.text) { if failure == .unreachable { checks } }
-      .onAppear { AccessibilityNotification.Announcement(failure.text).post() }
+    Warning(text: failure.text) {
+      if failure == .unreachable(.noAnswer) {
+        list([Self.tailscaleCheck] + Self.checks)
+        Text("確認しても接続できない場合は、Mac で、Tailscale を使用しない方法に変更してください。")
+          .foregroundStyle(Palette.textSecondary)
+      } else if failure == .unreachable(.unresponsive) {
+        list(Self.checks)
+      }
+    }
+    .onAppear { AccessibilityNotification.Announcement(failure.text).post() }
   }
 
-  private var checks: some View {
+  private func list(_ checks: [String]) -> some View {
     VStack(alignment: .leading, spacing: 5) {
-      ForEach(Self.checks, id: \.self) { check in
+      ForEach(checks, id: \.self) { check in
         HStack(alignment: .firstTextBaseline, spacing: 0) {
           Circle()
             .frame(width: 5, height: 5)

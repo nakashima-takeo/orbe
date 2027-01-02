@@ -88,7 +88,7 @@ extension RemoteMacsTests {
     let started = start(UUID(), on: macs)
     await wait { old.starts.count == 1 }
     let registration = try macs.registration(from: try registration(of: mac).code)
-    try await macs.register(registration, deviceName: "iPhone")
+    _ = try await macs.register(registration, deviceName: "iPhone")
     #expect(await started.value == .failure(.unconfirmed))
   }
 

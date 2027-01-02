@@ -210,7 +210,7 @@ extension RemoteMacs {
       folder: folder,
       links: RemoteLinks(
         makeKey: { Data([7]) }, key: { _ in .sample }, open: { _, _ in link },
-        register: { _, _, _, _, _ in FakeRegistration(.success(link)) }),
+        register: { _, _, _, _, _, _ in FakeRegistration(.success(link)) }),
       pushKeys: FakePushKeys().keys, retryInterval: .zero)
   }
 }
@@ -218,8 +218,8 @@ extension RemoteMacs {
 extension RegisteredMac {
   static func sample(_ name: String = "MacBook Pro") -> RegisteredMac {
     RegisteredMac(
-      id: UUID(), name: name, host: "fd7a:115c:a1e0::1", port: 47_100, macKey: .sample(),
-      linkSecret: .link())
+      id: UUID(), name: name, endpoint: .tailscale(host: "fd7a:115c:a1e0::1", port: 47_100),
+      macKey: .sample(), linkSecret: .link())
   }
 }
 

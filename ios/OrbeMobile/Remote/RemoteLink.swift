@@ -60,15 +60,15 @@ extension MacRegistration: RemoteRegistration {
   var open: (RegisteredMac, DeviceKey) -> any RemoteLink
   var register:
     (
-      RegistrationInfo, String, DeviceKey, RevealCount?,
+      RegistrationInfo, _ known: RegisteredMac?, String, DeviceKey, RevealCount?,
       _ saving: @escaping (RevealCount) throws -> Void
     ) -> any RemoteRegistration
 
-  static let tailnet = RemoteLinks(
+  static let live = RemoteLinks(
     makeKey: DeviceKey.makeInSecureEnclave, key: DeviceKey.init(inSecureEnclave:),
     open: { MacLink($0, key: $1, access: .whileUnlocked) },
     register: {
       MacRegistration(
-        $0, deviceName: $1, key: $2, reveals: $3, saving: $4, access: .whileUnlocked)
+        $0, known: $1, deviceName: $2, key: $3, reveals: $4, saving: $5, access: .whileUnlocked)
     })
 }

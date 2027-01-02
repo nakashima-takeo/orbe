@@ -36,9 +36,9 @@ extension Registration.Failure {
   init(_ failure: RegistrationFailure) {
     self =
       switch failure {
-      case .noTailnet: .tailscaleOff
-      case .noResponse: .unreachable
+      case .unreachable(let reason): .unreachable(Mac.Obstacle(reason))
       case .infoMismatch: .infoMismatch
+      case .endpointNotChanged: .endpointNotChanged
       case .expired: .expired
       case .used: .used
       case .declined: .declined

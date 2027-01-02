@@ -225,11 +225,18 @@ extension AppState {
     _ registration: Registration, deviceName: String
   ) async -> Registration.Failure? {
     let origin = path.last
-    do { try await macs.register(registration, deviceName: deviceName) } catch { return error }
-    endAttempts(on: registration.macID)
+    let outcome: Registration.Outcome
+    do {
+      outcome = try await macs.register(registration, deviceName: deviceName)
+    } catch { return error }
+    if outcome == .registered { endAttempts(on: registration.macID) }
     select(registration.macID)
     if path.last == origin { path = [] }
-    flash(Notice(text: "\(registration.macName) を登録しました"))
+    let name = macs.all[registration.macID]?.name ?? registration.macName
+    switch outcome {
+    case .registered: flash(Notice(text: "\(name) を登録しました"))
+    case .endpointChanged: flash(Notice(text: "\(name) の接続先を更新しました"))
+    }
     return nil
   }
 

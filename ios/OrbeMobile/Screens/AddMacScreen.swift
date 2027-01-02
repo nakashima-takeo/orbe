@@ -33,9 +33,6 @@ struct AddMacScreen: View {
           .buttonStyle(RowButtonStyle())
           .accessibilityLabel("QR コードを読み取る")
         }
-        Text("先に、iPhone と Mac を同じ Tailscale のネットワークに接続してください。")
-          .textStyle(14, line: 22)
-          .foregroundStyle(Palette.textSecondary)
       }
     }
     ScreenFooter {
