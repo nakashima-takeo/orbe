@@ -1683,6 +1683,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLogReportDeferredMain
   case harnessLogCancelByInterrupt
   case harnessLogCancelByExit
+  case harnessLogCancelByModelSwitchFailure
   case harnessExtensionSourceUser
   case harnessExtensionSourceRepository
   case harnessLogDetailAgentLayer

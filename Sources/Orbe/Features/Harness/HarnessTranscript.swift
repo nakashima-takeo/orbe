@@ -318,4 +318,13 @@ extension [HarnessEntry] {
     }
     return nil
   }
+
+  var waitsAtLastBoundary: [HarnessWait] {
+    switch lastBoundary {
+    case .outcome(.completed(let waits, _, _, _)), .outcome(.failed(_, let waits, _)),
+      .outcome(.cancelled(_, let waits)):
+      waits
+    case .cancelled, nil: []
+    }
+  }
 }

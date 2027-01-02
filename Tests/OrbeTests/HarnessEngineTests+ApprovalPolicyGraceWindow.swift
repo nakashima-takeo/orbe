@@ -262,7 +262,7 @@ extension HarnessEngineTests {
 
   private func hasInterruptedOutcome(in hub: HarnessHub, sessionId: String) -> Bool {
     hub.entries(forSession: sessionId).contains {
-      if case .outcome(.cancelled(cause: .interrupt)) = $0 { return true }
+      if case .outcome(.cancelled(cause: .interrupt, _)) = $0 { return true }
       return false
     }
   }

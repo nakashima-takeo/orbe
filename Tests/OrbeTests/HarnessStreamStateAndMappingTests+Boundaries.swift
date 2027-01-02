@@ -42,11 +42,16 @@ extension HarnessStreamStateAndMappingTests {
 
     try assertIsolatedGroupGenerationGuards(sessions: sessions)
 
-    assertRootFailedDoesNotDiscardGroup(liveContext: liveCtx, nonLiveContext: nonLiveCtx)
+    for stopped: HarnessTurnOutcome in [
+      .failed(reason: "root boom", waits: []),
+      .cancelled(cause: .modelSwitchFailed, waits: [.child("s3")]),
+    ] {
+      assertGroupOutlives(stopped, liveContext: liveCtx, nonLiveContext: nonLiveCtx)
+    }
   }
 
-  private func assertRootFailedDoesNotDiscardGroup(
-    liveContext: HarnessStreamEntryMapper.Context,
+  private func assertGroupOutlives(
+    _ stopped: HarnessTurnOutcome, liveContext: HarnessStreamEntryMapper.Context,
     nonLiveContext: HarnessStreamEntryMapper.Context
   ) {
     let startS3 = HarnessEntry.agentStarted(
@@ -54,17 +59,17 @@ extension HarnessStreamStateAndMappingTests {
         child: "s3", childKind: .claude, agent: "r2", agentSource: .user, skill: nil,
         group: "g", model: nil, assigned: true))
     let rootBeforeFail = HarnessStreamEntryMapper.mapCommitted(
-      [startS3, .outcome(.failed(reason: "root boom", waits: []))],
+      [startS3, .outcome(stopped)],
       context: liveContext
     ).items.flattenedLogs
     XCTAssertEqual(
       rootBeforeFail[0].note,
       .joined(separator: " · ", [.formatGroupProgress(.harnessLogNoteGroupProgress, "g", 0, 1)]),
-      "ルート親の .outcome(.failed) は組を破棄しない（ライブ進捗）")
+      "\(stopped): 組を破棄しない（ライブ進捗）")
     let rootBeforeFailDelivered = HarnessStreamEntryMapper.mapCommitted(
       [
         startS3,
-        .outcome(.failed(reason: "root boom", waits: [])),
+        .outcome(stopped),
         .groupDelivered(group: "g", children: ["s3"]),
       ],
       context: nonLiveContext
@@ -72,7 +77,7 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(
       rootBeforeFailDelivered[0].note,
       .joined(separator: " · ", [.formatString(.harnessLogNoteGroupDelivered, "g")]),
-      "ルート親の .outcome(.failed) は組を破棄しない（後続配送）")
+      "\(stopped): 組を破棄しない（後続配送）")
   }
 
   private func assertIsolatedGroupGenerationGuards(

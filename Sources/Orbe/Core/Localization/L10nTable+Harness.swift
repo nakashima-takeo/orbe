@@ -248,6 +248,9 @@ extension L10n {
     ),
     .harnessLogCancelByInterrupt: ("利用者により中断", "Interrupted by user"),
     .harnessLogCancelByExit: ("終了に伴い中断", "Interrupted on exit"),
+    .harnessLogCancelByModelSwitchFailure: (
+      "モデルの切り替え失敗により中断", "Interrupted by model switch failure"
+    ),
     .harnessExtensionSourceUser: ("ユーザー", "User"),
     .harnessExtensionSourceRepository: ("リポジトリ", "Repository"),
     .harnessLogDetailAgentLayer: ("エージェント層: %@", "Agent layer: %@"),

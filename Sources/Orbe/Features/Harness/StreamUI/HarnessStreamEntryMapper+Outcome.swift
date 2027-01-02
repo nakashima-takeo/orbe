@@ -16,12 +16,14 @@ extension HarnessStreamEntryMapper {
       if !waits.isEmpty { return .transparent }
       guard let meta, let display = turnMetaDisplay(meta) else { return .boundary }
       return .pieces([MappedPiece(id: id, isTurnAnchor: false, kind: .turnMeta(display))])
-    case .cancelled(let cause):
+    case .cancelled(let cause, let waits):
+      var body = BodyBuilder()
+      let note = appendOpenWaits(waits, to: &body)
       return .pieces([
         .log(
           makeLog(
             id: id, dot: .warning, verb: .key(.harnessLogVerbCancelled),
-            main: .key(cancelCauseKey(cause))))
+            main: .key(cancelCauseKey(cause)), note: note, bodyBlocks: body.build()))
       ])
     case .failed(_, _, .some(let detail)):
       return .pieces([
@@ -30,14 +32,7 @@ extension HarnessStreamEntryMapper {
     case .failed(let reason, let waits, nil):
       var body = BodyBuilder()
       body.appendCode(reason)
-      for wait in waits { body.appendDetailLine(waitDetail(wait)) }
-      let note: HarnessDisplayText? =
-        waits.isEmpty
-        ? nil
-        : .plural(
-          count: waits.count,
-          one: .harnessLogNoteWaitsCountOne,
-          other: .harnessLogNoteWaitsCountOther)
+      let note = appendOpenWaits(waits, to: &body)
       return .pieces([
         .log(
           makeLog(
@@ -46,6 +41,15 @@ extension HarnessStreamEntryMapper {
             note: note, bodyBlocks: body.build()))
       ])
     }
+  }
+
+  private static func appendOpenWaits(
+    _ waits: [HarnessWait], to body: inout BodyBuilder
+  ) -> HarnessDisplayText? {
+    guard !waits.isEmpty else { return nil }
+    for wait in waits { body.appendDetailLine(waitDetail(wait)) }
+    return .plural(
+      count: waits.count, one: .harnessLogNoteWaitsCountOne, other: .harnessLogNoteWaitsCountOther)
   }
 
   static func turnMetaDisplay(_ meta: HarnessTurnMeta) -> HarnessTurnMetaDisplay? {

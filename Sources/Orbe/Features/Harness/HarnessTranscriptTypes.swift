@@ -3,6 +3,7 @@ import Foundation
 enum HarnessCancelCause: String, Codable, Equatable, Sendable {
   case interrupt
   case exit
+  case modelSwitchFailed = "model-switch-failed"
 }
 
 enum HarnessWait: Hashable, Equatable, Sendable {
@@ -217,7 +218,7 @@ enum HarnessTurnOutcome: Equatable, Sendable {
     held: Bool,
     meta: HarnessTurnMeta? = nil
   )
-  case cancelled(cause: HarnessCancelCause)
+  case cancelled(cause: HarnessCancelCause, waits: [HarnessWait] = [])
   case failed(
     reason: String,
     waits: [HarnessWait],
