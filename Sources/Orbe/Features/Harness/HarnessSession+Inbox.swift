@@ -63,6 +63,14 @@ extension HarnessSession {
     return PartitionedInbox(recoveredHumans: recovered, removedControlMessages: removedControl)
   }
 
+  func renewNoticesAfterInterrupt() {
+    inbox.removeAll { $0.delivery.kind == .notice }
+    let entries = transcript.committed + [.cancelled(cause: .interrupt, waits: [])]
+    for notice in entries.noticesForNextTurn {
+      enqueue(delivery: notice, answers: nil, startsTurn: false)
+    }
+  }
+
   func scrubInboxForSubtreeQuiesce() -> Bool {
     var kept: [HarnessInboxItem] = []
     var removedControl = false

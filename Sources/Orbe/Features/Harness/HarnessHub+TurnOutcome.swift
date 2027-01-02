@@ -10,12 +10,12 @@ extension HarnessHub {
         shouldMarkUnread = handleTurnCompleted(session, meta: meta)
       case .cancelled(let cause):
         releaseRecoveryWait(session)
+        let inputs = session.transcript.committed.interruptedInputs
         session.appendCommitted(.outcome(.cancelled(cause: cause, waits: session.waits)))
         if cause == .modelSwitchFailed {
           session.enqueue(
-            delivery: HarnessMessages.notice(
-              cause: cause, inputs: session.transcript.committed.interruptedInputs),
-            answers: nil, startsTurn: false)
+            delivery: HarnessMessages.notice(cause: cause, inputs: inputs), answers: nil,
+            startsTurn: false)
         }
       case .failed(let failure):
         shouldMarkUnread = handleTurnFailed(session, failure: failure)
@@ -98,11 +98,11 @@ extension HarnessHub {
     if case .fallbackExhausted(let detail) = failure.kind { exhausted = detail }
     guard let parent = session.parent else {
       closeOpenGroups(for: session)
+      let inputs = session.transcript.committed.interruptedInputs
       session.appendCommitted(
         .outcome(
           .failed(reason: failure.message, waits: session.waits, fallbackExhausted: exhausted)))
       if let exhausted {
-        let inputs = session.transcript.committed.interruptedInputs
         if let notice = HarnessMessages.exhaustionNotice(inputs: inputs) {
           session.enqueue(delivery: notice, answers: nil, startsTurn: false)
         }

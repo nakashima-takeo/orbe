@@ -238,7 +238,7 @@ struct HarnessHandoffContext {
       turns.append(turn)
       current = nil
     }
-    for entry in targetEntries {
+    for (index, entry) in targetEntries.enumerated() {
       switch entry {
       case .delivered(let items, _):
         if current == nil {
@@ -247,7 +247,7 @@ struct HarnessHandoffContext {
           current?.items += items
           current?.body.append(entry)
         }
-      case .outcome(.cancelled(.modelSwitchFailed, _)):
+      case .outcome where targetEntries.leavesRequestUnfinished(at: index):
         close(status: nil, isInProgress: true)
       case .cancelled, .outcome(.cancelled):
         close(status: "[中断]")

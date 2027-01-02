@@ -93,21 +93,32 @@ extension HarnessHandoffContextTests {
       "最後の一言\n\n実行済みのステップ:\n"
       + (3...8).map { "- Bash 手順 \($0)\($0 == 5 ? "（失敗）" : "")\n" }.joined() + "- Bash 手順 9（途中で停止）"
 
-    for boundary in [
-      nil, HarnessEntry.outcome(.cancelled(cause: .modelSwitchFailed, waits: [.child("s2")])),
+    let failedSwitch = HarnessEntry.outcome(
+      .cancelled(cause: .modelSwitchFailed, waits: [.child("s2")]))
+    let compact = [
+      Fixture.delivered(.human, "/compact"), .outcome(.cancelled(cause: .interrupt)),
+    ]
+    for boundaries in [
+      [], [failedSwitch], [failedSwitch, .cancelled(cause: .exit, waits: [.child("s2")])],
     ] {
-      let entries = root + (boundary.map { [$0] } ?? [])
+      let entries = root + boundaries
       let block = try XCTUnwrap(
         try Fixture.extract(root: entries, targetEntryLimit: entries.count).promptBlock)
       XCTAssertTrue(block.contains("### ターン [途中引き継ぎ]\n入力:\n[利用者] 途中の依頼\n応答:\n（ここまで省略）…\n"))
       XCTAssertTrue(block.contains("直前の説明\n" + expected), block)
     }
 
-    let interrupted = root + [.outcome(.cancelled(cause: .interrupt))]
-    let block = try XCTUnwrap(
-      try Fixture.extract(root: interrupted, targetEntryLimit: interrupted.count).promptBlock)
-    XCTAssertTrue(block.contains("### ターン [中断]"))
-    XCTAssertFalse(block.contains("実行済みのステップ"))
+    for boundaries in [
+      [.outcome(.cancelled(cause: .interrupt))],
+      [failedSwitch, .cancelled(cause: .interrupt, waits: [.child("s2")])],
+      [failedSwitch] + compact,
+    ] {
+      let interrupted = root + boundaries
+      let block = try XCTUnwrap(
+        try Fixture.extract(root: interrupted, targetEntryLimit: interrupted.count).promptBlock)
+      XCTAssertTrue(block.contains("### ターン [中断]\n入力:\n[利用者] 途中の依頼"), block)
+      XCTAssertFalse(block.contains("実行済みのステップ"))
+    }
   }
 
   func testResumableChildrenIncludeAgentlessAndFollowDepthBoundary() throws {
