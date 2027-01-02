@@ -58,3 +58,12 @@ extension TimerClock {
       })
   }()
 }
+
+extension TimerClock {
+  func pause(for interval: TimeInterval) async {
+    let (pause, continuation) = AsyncStream.makeStream(of: Void.self)
+    let cancel = schedule(now() + interval, .main) { continuation.finish() }
+    for await _ in pause {}
+    cancel()
+  }
+}

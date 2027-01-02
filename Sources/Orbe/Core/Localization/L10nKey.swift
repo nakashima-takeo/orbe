@@ -1330,6 +1330,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsLoginItemDisabled
   case settingsLoginItemDisabledNote
   case settingsLoginItemChangeFailed
+  case relayAuthorizationReceived
   case settingsRemoteAccessLabel
   case settingsRemoteAccessNote
   case settingsRemoteAccessBreadcrumb

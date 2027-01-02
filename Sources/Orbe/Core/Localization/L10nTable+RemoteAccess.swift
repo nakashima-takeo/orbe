@@ -2,6 +2,10 @@ import Foundation
 
 extension L10n {
   static let remoteAccessTable: [L10nKey: (ja: String, en: String)] = [
+    .relayAuthorizationReceived: (
+      "許可の結果を Orbe で受け取りました。この画面を閉じて、Orbe に戻ってください。",
+      "Orbe received the result of the authorization. Close this page and return to Orbe."
+    ),
     .settingsRemoteAccessLabel: ("ほかのデバイスからの接続", "Connections from Other Devices"),
     .settingsRemoteAccessNote: (
       "Tailscale でつながった iPhone などから Orbe を使います",
