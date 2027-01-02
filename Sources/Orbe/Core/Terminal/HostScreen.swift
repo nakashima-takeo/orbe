@@ -14,13 +14,26 @@ final class HostScreen {
   private enum StepAfterInput {
     case send(TerminalInputQueue.ControlInput)
     case leave(() -> Void)
+    case resumeReceiving(DispatchSemaphore)
+
+    var needsInput: Bool {
+      switch self {
+      case .send, .leave: true
+      case .resumeReceiving: false
+      }
+    }
   }
+
+  // 異常終了した surface のスレッドは、知らせを返さない。
+  private static let resumeLimit = DispatchTimeInterval.seconds(2)
 
   let connection: HostTerminalConnection
   var onRestore: (() -> Void)?
   private let staysOpenAfterExit: Bool
+  private let historyDelay: DispatchTimeInterval
   private var surface: GhosttySurface?
   private var snapshot: [UInt8] = []
+  private var gathered: [UInt8]?
   private var isReadingPassword = false
   private let lock = NSLock()
   private var arguments: [[UInt8]] = []
@@ -30,10 +43,16 @@ final class HostScreen {
   private var hasResizedSinceRequest = false
   private var acceptsInput = true
   private var stepsAfterInput: [StepAfterInput] = []
+  private var sharing = ScreenSharing()
+  private var screenCount = 0
 
-  init(_ connection: HostTerminalConnection, staysOpenAfterExit: Bool) {
+  init(
+    _ connection: HostTerminalConnection, staysOpenAfterExit: Bool,
+    historyDelay: DispatchTimeInterval = .seconds(3)
+  ) {
     self.connection = connection
     self.staysOpenAfterExit = staysOpenAfterExit
+    self.historyDelay = historyDelay
   }
 
   func start(_ surface: GhosttySurface) {
@@ -46,7 +65,10 @@ final class HostScreen {
 
   // surface のロックの中から呼ばれるので、surface の関数を呼ばず、待たない。
   func write(_ input: [UInt8]) {
-    if lock.withLock({ acceptsInput || !stepsAfterInput.isEmpty }) { connection.write(input) }
+    let isAccepted = lock.withLock {
+      acceptsInput || stepsAfterInput.contains(where: \.needsInput)
+    }
+    if isAccepted { connection.write(input) }
   }
 
   // surface のロックの中から呼ばれるので、surface の関数を呼ばず、待たない。
@@ -54,6 +76,8 @@ final class HostScreen {
     lock.withLock {
       self.size = size
       hasResizedSinceRequest = true
+      sharing.resized(to: size)
+      if sharing.isShared { return advance() }
       switch stage {
       case .awaitingSize: requestScreen()
       case .requested: connection.resize(size)
@@ -69,6 +93,7 @@ final class HostScreen {
     connection.stopScreen { [self] in
       surface = nil
       snapshot = []
+      gathered = nil
       // 入力を渡し終える前に surface を破棄すると、渡し終えた知らせは届かない。
       while takeStepAfterInput() {}
     }
@@ -79,7 +104,9 @@ final class HostScreen {
       guard stage != .stopped else { return }
       stage = .awaitingAttach
       hasRequestedScreen = false
+      sharing = ScreenSharing()
     }
+    surface?.endViewing()
   }
 
   func leave(completion: @escaping () -> Void) {
@@ -115,6 +142,7 @@ final class HostScreen {
     switch step {
     case .send(let input): connection.send(input)
     case .leave(let leave): DispatchQueue.main.async(execute: leave)
+    case .resumeReceiving(let hasApplied): hasApplied.signal()
     case nil: return false
     }
     return true
@@ -124,16 +152,20 @@ final class HostScreen {
   private func requestFirstScreen() {
     lock.withLock {
       guard stage != .stopped else { return }
-      requestScreen()
+      guard sharing.isShared else { return requestScreen() }
+      stage = .requested
+      sharing.needScreen()
+      advance()
     }
   }
 
-  private func requestScreen(as encoding: ScreenEncoding? = nil) {
+  private func requestScreen(_ request: ScreenSharing.ScreenRequest = .init()) {
     guard let size else { return stage = .awaitingSize }
     stage = .requested
     hasRequestedScreen = true
     hasResizedSinceRequest = false
-    connection.requestScreen(size: size, as: encoding)
+    sharing.requested(request)
+    connection.requestScreen(size: size, as: request.encoding, historyRows: request.historyRows)
   }
 
   private func receive(_ message: HostMessage) {
@@ -141,27 +173,33 @@ final class HostScreen {
     switch message {
     case .state(let state):
       snapshot = []
+      gathered = lock.withLock { sharing.gathersScreen } ? [] : nil
       isReadingPassword = state.isReadingPassword
     case .snapshot(let bytes): snapshot += bytes
     case .screenEnd:
-      if snapshot.isEmpty ? isVTScreenIntact : restore(surface) {
-        DispatchQueue.main.async { [weak self] in self?.onRestore?() }
-      } else {
-        requestScreenAgain()
-      }
+      if let gathered, !gathered.isEmpty { process(gathered, on: surface) }
+      gathered = nil
+      let isIntact = snapshot.isEmpty ? isVTScreenIntact : restore(surface)
+      if isIntact { DispatchQueue.main.async { [weak self] in self?.onRestore?() } }
+      screenEnded(isIntact: isIntact)
       // VT 形式の書き出しの先頭にある端末の初期化は、surface のこの状態も消す。
       ghostty_surface_set_password_input(surface, isReadingPassword)
     case .output(let bytes):
-      bytes.withUnsafeBytes {
-        ghostty_surface_process_output(
-          surface, $0.bindMemory(to: CChar.self).baseAddress, UInt($0.count))
-      }
+      if gathered == nil { process(bytes, on: surface) } else { gathered? += bytes }
     case .passwordInput(let isReading): ghostty_surface_set_password_input(surface, isReading)
     case .exited(let exit): finish(surface, with: exit)
     case .attached: requestFirstScreen()
+    case .grid(let grid): follow(grid)
     case .hello, .unsupported, .refused, .title, .workingDirectory, .text, .textEnd,
-      .listedTerminal, .terminalListEnd, .swapRefused, .atPrompt, .reports, .ending, .grid:
+      .listedTerminal, .terminalListEnd, .swapRefused, .atPrompt, .reports, .ending:
       break
+    }
+  }
+
+  private func process(_ output: [UInt8], on surface: ghostty_surface_t) {
+    output.withUnsafeBytes {
+      ghostty_surface_process_output(
+        surface, $0.bindMemory(to: CChar.self).baseAddress, UInt($0.count))
     }
   }
 
@@ -176,9 +214,16 @@ final class HostScreen {
   // VT 形式の書き出しは、端末ホストと違う大きさの surface が読むと、行とカーソルの位置がずれる。
   private var isVTScreenIntact: Bool { lock.withLock { !hasResizedSinceRequest } }
 
-  private func requestScreenAgain() {
+  private func screenEnded(isIntact: Bool) {
     lock.withLock {
-      if stage == .requested { requestScreen(as: .vt) }
+      screenCount += 1
+      let lacksHistory = sharing.screenEnded(isIntact: isIntact)
+      if sharing.isShared {
+        advance()
+      } else if !isIntact, stage == .requested {
+        requestScreen(.init(encoding: .vt))
+      }
+      if lacksHistory { requestHistoryLater() }
     }
   }
 
@@ -191,6 +236,77 @@ final class HostScreen {
     ghostty_surface_process_exit(
       surface, exit.status.exitCode, exit.runtimeInMilliseconds,
       copies.map { UnsafePointer($0) } + [nil], staysOpenAfterExit)
+  }
+}
+
+extension HostScreen {
+  var isControlVacant: Bool { lock.withLock { sharing.isControlVacant } }
+  var isReclaimingControl: Bool { lock.withLock { sharing.isReclaimingControl } }
+
+  // 端末の大きさは、surface のスレッドが後から変える。途中の大きさでは画面を求めない。
+  func fit(reclaimsControl: Bool = false, _ body: () -> TerminalSize) {
+    lock.withLock { sharing.beginFitting() }
+    let final = body()
+    lock.withLock {
+      sharing.endFitting(at: final, size: size, reclaimsControl: reclaimsControl)
+      advance()
+    }
+  }
+
+  // 知らせより前の出力は前の状態で、後の出力は新しい状態で扱う。クリップボードの可否は、main と surface のスレッドの両方が見る。
+  private func follow(_ grid: TerminalGrid) {
+    let isNew = lock.withLock {
+      guard stage != .stopped else { return false }
+      let isNew = sharing.receive(grid, isAdditional: connection.isAdditionalScreen, size: size)
+      if stage == .awaitingSize {
+        stage = .requested
+        sharing.needScreen()
+      }
+      if isNew { sharing.beginFitting() } else { advance() }
+      return isNew
+    }
+    guard isNew else { return }
+    let hasApplied = DispatchSemaphore(value: 0)
+    let isApplying = DispatchQueue.main.sync {
+      guard let surface, lock.withLock({ stage != .stopped && sharing.grid == grid })
+      else { return false }
+      Ghostty.shared.tick()
+      if grid.isInControl {
+        surface.endViewing()
+      } else {
+        surface.view(columns: grid.columns, rows: grid.rows)
+      }
+      fit { surface.gridSize }
+      return waitForInput(before: .resumeReceiving(hasApplied))
+    }
+    if isApplying { _ = hasApplied.wait(timeout: .now() + Self.resumeLimit) }
+  }
+
+  private func advance() {
+    guard stage == .requested, sharing.isShared else { return }
+    if sharing.needsScreen { connection.awaitScreen() }
+    guard let size else { return }
+    switch sharing.nextStep(at: size) {
+    case .requestScreen(let request): requestScreen(request)
+    case .resize: connection.resize(size)
+    case nil: break
+    }
+  }
+
+  private func requestHistoryLater() {
+    let count = screenCount
+    let queue = DispatchQueue.global(qos: .userInitiated)
+    queue.asyncAfter(deadline: .now() + historyDelay) { [weak self] in
+      self?.requestHistory(ifNoScreenSince: count)
+    }
+  }
+
+  private func requestHistory(ifNoScreenSince count: Int) {
+    lock.withLock {
+      guard count == screenCount else { return }
+      sharing.needHistory()
+      advance()
+    }
   }
 }
 

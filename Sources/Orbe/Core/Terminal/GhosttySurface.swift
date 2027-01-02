@@ -6,9 +6,11 @@ final class GhosttySurface {
   private(set) var ptr: ghostty_surface_t?
   let view: SurfaceView
   let inputs: TerminalInputQueue
-  private let screen: HostScreen
+  let screen: HostScreen
   private(set) var isHandlingInput = false
   private(set) var isVisible = false
+  private var isFocused = false
+  var viewing: SurfaceViewing?
   var onEvent: ((TerminalEvent) -> Void)?
   var onSizeInWindow: ((TerminalSize) -> Void)?
   var hasRequestedClose = false
@@ -63,11 +65,29 @@ final class GhosttySurface {
     self.isVisible = isVisible
     ghostty_surface_set_occlusion(ptr, isVisible)
     screen.connection.setVisible(isVisible)
+    if isVisible { reclaimVacantControl() }
+  }
+
+  func setFocused(_ isFocused: Bool) {
+    self.isFocused = isFocused
+    syncFocus()
+  }
+
+  func syncFocus() {
+    if let ptr { ghostty_surface_set_focus(ptr, isFocused && !isViewOnly) }
+  }
+
+  func setSize(width: UInt32, height: UInt32, scale: Double) {
+    guard let ptr else { return }
+    if isViewOnly { return fitView(width: width, height: height, scale: scale) }
+    ghostty_surface_set_content_scale(ptr, scale, scale)
+    ghostty_surface_set_size(ptr, width, height)
+    reportSize()
   }
 
   // ウィンドウに載っていない面は、ウィンドウの大きさが変わっても、前の大きさのまま残る。
   func reportSize() {
-    if view.window != nil { onSizeInWindow?(gridSize) }
+    if view.window != nil, !isViewOnly { onSizeInWindow?(gridSize) }
   }
 
   func paste(_ text: String) { inputs.accept(screen: .text(text)) }
@@ -94,9 +114,13 @@ final class GhosttySurface {
       text.withCString { ghostty_surface_text(ptr, $0, UInt(text.utf8.count)) }
     case .key(let key, let action, let composing):
       withKey(key, action: action, composing: composing) { _ = ghostty_surface_key(ptr, $0) }
-    case .binding(let action):
-      action.withCString { _ = ghostty_surface_binding_action(ptr, $0, UInt(action.utf8.count)) }
+    case .binding(let action): perform(action)
     }
+  }
+
+  func perform(_ action: String) {
+    guard let ptr else { return }
+    action.withCString { _ = ghostty_surface_binding_action(ptr, $0, UInt(action.utf8.count)) }
   }
 
   func isBinding(

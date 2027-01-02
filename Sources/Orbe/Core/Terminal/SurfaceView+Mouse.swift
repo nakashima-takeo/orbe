@@ -23,8 +23,28 @@ extension SurfaceView {
     ghostty_surface_mouse_pos(surface, p.x, bounds.height - p.y, ghosttyMods(event.modifierFlags))
   }
 
+  // 見ているだけの間の余白は、端末の外。
+  private func isInMargin(_ event: NSEvent) -> Bool {
+    guard let size = surface?.sizeInsideMargin else { return false }
+    let p = convert(event.locationInWindow, from: nil)
+    return p.x >= size.width || bounds.height - p.y >= size.height
+  }
+
+  private func pressesMargin(_ event: NSEvent) -> Bool {
+    guard isInMargin(event) else {
+      buttonsPressedInMargin = []
+      return false
+    }
+    buttonsPressedInMargin.insert(event.buttonNumber)
+    return true
+  }
+
+  private func releasesMargin(_ event: NSEvent) -> Bool {
+    buttonsPressedInMargin.remove(event.buttonNumber) != nil
+  }
+
   override func mouseMoved(with event: NSEvent) {
-    guard ownsPointer(at: event.locationInWindow) else {
+    guard ownsPointer(at: event.locationInWindow), !isInMargin(event) else {
       clearHoveredLink()
       if NSEvent.pressedMouseButtons == 0, let surface = surfacePtr {
         ghostty_surface_mouse_pos(surface, -1, -1, GHOSTTY_MODS_NONE)
@@ -35,7 +55,9 @@ extension SurfaceView {
     updateHoverPointer(at: event.locationInWindow)
   }
 
-  override func mouseDragged(with event: NSEvent) { mousePos(event) }
+  override func mouseDragged(with event: NSEvent) {
+    if buttonsPressedInMargin.isEmpty { mousePos(event) }
+  }
 
   override func updateTrackingAreas() {
     trackingAreas.forEach { removeTrackingArea($0) }
@@ -57,7 +79,7 @@ extension SurfaceView {
   }
 
   override func mouseEntered(with event: NSEvent) {
-    guard ownsPointer(at: event.locationInWindow) else { return }
+    guard ownsPointer(at: event.locationInWindow), !isInMargin(event) else { return }
     mousePos(event)
     updateHoverPointer(at: event.locationInWindow)
     if window?.isKeyWindow == true, !isHiddenOrHasHiddenAncestor {
@@ -73,32 +95,29 @@ extension SurfaceView {
 
   override func mouseDown(with event: NSEvent) {
     window?.makeFirstResponder(self)
-    guard let surface = surfacePtr else { return }
+    guard !pressesMargin(event), let surface = surfacePtr else { return }
     if event.modifierFlags.contains(.command), !ghostty_surface_mouse_captured(surface) {
       ghostty_surface_mouse_pos(surface, -1, -1, ghosttyMods(event.modifierFlags))
     }
-    mousePos(event)
-    _ = ghostty_surface_mouse_button(
-      surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, ghosttyMods(event.modifierFlags))
+    sendMouseButton(GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, event)
   }
 
   override func mouseUp(with event: NSEvent) {
-    mousePos(event)
-    guard let surface = surfacePtr else { return }
-    _ = ghostty_surface_mouse_button(
-      surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, ghosttyMods(event.modifierFlags))
+    if !releasesMargin(event) { sendMouseButton(GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, event) }
   }
 
   override func rightMouseDown(with event: NSEvent) {
-    sendMouseButton(GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_RIGHT, event)
+    if !pressesMargin(event) { sendMouseButton(GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_RIGHT, event) }
   }
   override func rightMouseUp(with event: NSEvent) {
-    sendMouseButton(GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_RIGHT, event)
+    if !releasesMargin(event) { sendMouseButton(GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_RIGHT, event) }
   }
   override func otherMouseDown(with event: NSEvent) {
+    guard !pressesMargin(event) else { return }
     sendMouseButton(GHOSTTY_MOUSE_PRESS, Self.mouseButton(event.buttonNumber), event)
   }
   override func otherMouseUp(with event: NSEvent) {
+    guard !releasesMargin(event) else { return }
     sendMouseButton(GHOSTTY_MOUSE_RELEASE, Self.mouseButton(event.buttonNumber), event)
   }
 
@@ -136,6 +155,7 @@ extension SurfaceView {
       y *= 2
     }
     if x != 0 || y != 0 { clearHoveredLink() }
+    guard !isInMargin(event) else { return }
 
     pendingScrollX += x
     pendingScrollY += y

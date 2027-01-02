@@ -101,6 +101,13 @@ final class Ghostty {
     config = new
   }
 
+  var configuredFontSize: Float {
+    var points: Float = 0
+    let key = "font-size"
+    _ = ghostty_config_get(config, &points, key, UInt(key.utf8.count))
+    return points
+  }
+
   // 読み込んだままの config には、明暗のどちらの配色を使うかが入っていない。ghostty が知らせてくる設定を使う。
   var hostSettings: HostTerminalSettings {
     if appearanceObservation == nil { followSettings() }

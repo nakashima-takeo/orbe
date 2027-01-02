@@ -41,6 +41,7 @@ final class SurfaceView: NSView {
   var pendingScrollY: Double = 0
   var pendingScrollMods = ghostty_input_scroll_mods_t()
   var scrollFlushScheduled = false
+  var buttonsPressedInMargin: Set<Int> = []
 
   func scrollToRow(_ row: Int) {
     clearHoveredLink()
@@ -151,12 +152,10 @@ final class SurfaceView: NSView {
 
   private func updateSize() {
     dispatchPrecondition(condition: .onQueue(.main))
-    guard let surface, let pointer = surface.ptr else { return }
+    guard let surface else { return }
     let scale = backingScale
     guard let px = Self.surfacePixels(bounds: bounds.size, scale: scale) else { return }
-    ghostty_surface_set_content_scale(pointer, scale, scale)
-    ghostty_surface_set_size(pointer, px.width, px.height)
-    surface.reportSize()
+    surface.setSize(width: px.width, height: px.height, scale: scale)
   }
 
   override func viewDidHide() {
@@ -180,12 +179,8 @@ final class SurfaceView: NSView {
     updateSize()
   }
 
-  private func setSurfaceFocus(_ focused: Bool) {
-    if let surface = surfacePtr { ghostty_surface_set_focus(surface, focused) }
-  }
-
   private func syncFocus() {
-    setSurfaceFocus(window?.isKeyWindow == true && window?.firstResponder === self)
+    surface?.setFocused(window?.isKeyWindow == true && window?.firstResponder === self)
   }
 
   override func becomeFirstResponder() -> Bool {
@@ -194,7 +189,7 @@ final class SurfaceView: NSView {
     return result
   }
   override func resignFirstResponder() -> Bool {
-    setSurfaceFocus(false)
+    surface?.setFocused(false)
     clearHoveredLink()
     return super.resignFirstResponder()
   }

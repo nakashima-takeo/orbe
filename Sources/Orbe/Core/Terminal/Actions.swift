@@ -101,7 +101,11 @@ extension Ghostty {
     guard let surf = surface(of: target) else { return true }
     let size = action.action.cell_size
     let cell = CGSize(width: Int(size.width), height: Int(size.height))
-    DispatchQueue.main.async { [weak self] in self?.view(for: surf)?.updateCellSize(cell) }
+    DispatchQueue.main.async { [weak self] in
+      guard let surface = self?.surface(for: surf) else { return }
+      surface.view.updateCellSize(cell)
+      surface.cellSizeDidChange()
+    }
     return true
   }
 
