@@ -278,8 +278,7 @@ extension ReadRow.Tab {
     self.init(
       agentState: tab.agentState, stateChangedAt: tab.stateChangedAt, message: tab.message,
       isDormant: tab.dormant,
-      holdsClearedMessage: tab.kind == "harness" && tab.agentState == nil && !tab.dormant
-        && tab.acceptsInstruction != true && !tab.heldByJob,
+      holdsClearedMessage: tab.agentState == nil && Mac.Tab(tab).isUnconnectedHarness,
       startState: startState)
   }
 }

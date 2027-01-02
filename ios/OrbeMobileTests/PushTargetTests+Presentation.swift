@@ -79,6 +79,81 @@ extension PushTargetTests {
     #expect(checks.begin(inFlight: []) == nil)
   }
 
+  @Test("複数識別子が処理中で衝突した場合は完了した識別子だけ先に再照合し、残りは完了後に再照合する")
+  func rechecksCompletedCollidedIdentifiersIndividually() throws {
+    let ended1 = target(.done(1, at: Date(timeIntervalSince1970: 5)))
+    let ended2 = target(.done(2, at: Date(timeIntervalSince1970: 5)))
+    let current = [mac(.done(message: "回答"), at: 6)]
+    var checks = foreground(current)
+    let first = try checks.nextCheck()
+    let delivered = ["tab-1": ended1, "tab-2": ended2]
+
+    #expect(
+      checks.finish(first, delivered: delivered, in: current, inFlight: ["tab-1", "tab-2"])
+        .isEmpty)
+    #expect(checks.begin(inFlight: ["tab-1", "tab-2"]) == nil)
+
+    let nextSecond = checks.begin(inFlight: ["tab-1"])
+    let second = try #require(nextSecond)
+    #expect(second.scope == .identifiers(["tab-2"]))
+    #expect(
+      checks.finish(second, delivered: ["tab-2": ended2], in: current, inFlight: ["tab-1"])
+        == ["tab-2"])
+    #expect(checks.begin(inFlight: ["tab-1"]) == nil)
+
+    let nextThird = checks.begin(inFlight: [])
+    let third = try #require(nextThird)
+    #expect(third.scope == .identifiers(["tab-1"]))
+    #expect(
+      checks.finish(third, delivered: ["tab-1": ended1], in: current, inFlight: []) == ["tab-1"])
+    #expect(checks.begin(inFlight: []) == nil)
+  }
+
+  @Test("新規提示通知が通知センター反映前に終了した場合も消去し、保留中や不明通知は消去しない")
+  func removesUnreflectedNewPresentationWhenEnded() throws {
+    let ongoing = target(.done(1, at: Date(timeIntervalSince1970: 6)))
+    let pending = target(.request("r-1", tab: 1))
+    let current = [mac(.done(message: "回答"), at: 6)]
+    var checks = foreground(current)
+    _ = try checks.reconcile([:], in: current)
+
+    checks.willPresent("tab-1", target: ongoing, in: current)
+    checks.willPresent("req", target: pending, in: current)
+    checks.willPresent("unknown", target: nil, in: current)
+
+    let unchanged = [mac(.done(message: "回答"), at: 6, requests: ["r-2"])]
+    #expect(try checks.reconcile([:], in: unchanged).isEmpty)
+    #expect(try checks.reconcile([:], in: [mac(.idle, at: 6)]) == ["tab-1"])
+    #expect(try checks.reconcile([:], in: [mac(.idle, at: 6, requests: ["r-3"])]).isEmpty)
+  }
+
+  @Test(
+    "未反映の新規提示通知に同一識別子の次通知が処理中で衝突した場合は完了後に再照合する",
+    arguments: [false, true])
+  func rechecksUnreflectedNewPresentationAfterInFlightCollision(presentedNew: Bool) throws {
+    let ongoing = target(.done(1, at: Date(timeIntervalSince1970: 6)))
+    let next = target(.done(1, at: Date(timeIntervalSince1970: 7)))
+    let current = [mac(.done(message: "回答"), at: 6)]
+    var checks = foreground(current)
+    _ = try checks.reconcile([:], in: current)
+
+    checks.willPresent("tab-1", target: ongoing, in: current)
+    let read = [mac(.idle, at: 6)]
+    checks.update(read)
+    let first = try checks.nextCheck()
+
+    #expect(checks.finish(first, delivered: [:], in: read, inFlight: ["tab-1"]).isEmpty)
+    #expect(checks.begin(inFlight: ["tab-1"]) == nil)
+
+    if presentedNew { checks.willPresent("tab-1", target: next, in: read) }
+    let started = checks.begin(inFlight: [])
+    let recheck = try #require(started)
+    #expect(recheck.scope == .identifiers(["tab-1"]))
+    let ended = checks.finish(recheck, delivered: [:], in: read, inFlight: [])
+    #expect(ended == (presentedNew ? [] : ["tab-1"]))
+    #expect(checks.begin(inFlight: []) == nil)
+  }
+
   @Test("前面受信の復号が完了順と逆になっても到着順に確定し、最後の処理完了まで進行中を維持する")
   @MainActor func serializesPresentationsInArrivalOrder() async throws {
     let queue = PushPresentationQueue()

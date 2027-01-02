@@ -21,15 +21,18 @@ import Foundation
     }
   }
 
+  mutating func recordLeftStart(of tab: Mac.Tab, hasRequests: Bool) {
+    guard tab.kind == .harness, hasRequests || contents.stalledStart(of: tab) == nil,
+      let origin = contents.start(of: tab), [.notStarted, .unknown].contains(origin.state)
+    else { return }
+    leftStart = StartRef(mac: mac.id, id: origin.id)
+  }
+
   mutating func body(of tab: Mac.Tab, _ ref: TabRef) -> Detail.Body {
     let isSending = state.isSending(.instruct(ref))
     let stall = state.stall(of: ref)
-    let listedStart = contents.stalledStart(of: tab)
-    let start = listedStart.flatMap { StartRef(mac: mac.id, id: $0.id) == ignoringStart ? nil : $0 }
-    if tab.kind == .harness, listedStart == nil,
-      let origin = contents.start(of: tab), [.notStarted, .unknown].contains(origin.state)
-    {
-      leftStart = StartRef(mac: mac.id, id: origin.id)
+    let start = contents.stalledStart(of: tab).flatMap {
+      StartRef(mac: mac.id, id: $0.id) == ignoringStart ? nil : $0
     }
     if !isSending, stall != nil || start != nil {
       return stalledBody(of: tab, ref, stall: stall, start: start)
@@ -87,7 +90,6 @@ import Foundation
       sources.insert(.conversation(ref))
     }
     if isUnverified, let reason = message {
-      if start != nil { sources.insert(.conversation(ref)) }
       return .startResult(reason, on: mac, dismissing: dismissed)
     }
     return .content(

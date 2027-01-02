@@ -40,6 +40,7 @@ final class PushReceiver: NSObject, UIApplicationDelegate {
   }
 
   private func removeEnded(from macs: RemoteMacs) {
+    reconciliation.setForeground(macs.foreground)
     guard macs.isActive, let check = reconciliation.begin(inFlight: presentations.inFlight) else {
       return
     }
@@ -192,12 +193,17 @@ struct PushReconciliation {
     }
   }
 
+  private enum Presented: Equatable {
+    case known(PushTarget)
+    case unknown
+  }
+
   private var generation: Int?
   private var previous: [Mac] = []
   private var pendingMacs: Set<Mac.ID>?
   private var awaitingUpdate: [String: PushTarget] = [:]
-  private var lastPresented: [String: PushTarget] = [:]
-  private var presented: Set<String>?
+  private var lastPresented: [String: Presented] = [:]
+  private var isChecking = false
   private var collided: Set<String> = []
 
   mutating func setForeground(_ foreground: (isActive: Bool, generation: Int)) {
@@ -205,7 +211,7 @@ struct PushReconciliation {
     guard self.generation != generation else { return }
     self.generation = generation
     pendingMacs = nil
-    presented = nil
+    isChecking = false
     collided = []
     lastPresented = [:]
   }
@@ -228,7 +234,7 @@ struct PushReconciliation {
   }
 
   mutating func begin(inFlight: Set<String> = []) -> Check? {
-    guard let generation, presented == nil else { return nil }
+    guard let generation, !isChecking else { return nil }
     let readyCollided = collided.subtracting(inFlight)
     let scope: Scope
     if readyCollided.isEmpty {
@@ -239,46 +245,56 @@ struct PushReconciliation {
       scope = .identifiers(readyCollided)
       collided.subtract(readyCollided)
     }
-    presented = []
+    isChecking = true
     return Check(generation: generation, scope: scope)
   }
 
   mutating func willPresent(_ identifier: String, target: PushTarget?, in macs: [Mac]) {
     update(macs)
-    presented?.insert(identifier)
     awaitingUpdate[identifier] = target.flatMap { $0.awaitsUpdate(in: macs) ? $0 : nil }
-    if generation != nil { lastPresented[identifier] = target }
+    if generation != nil { lastPresented[identifier] = target.map(Presented.known) ?? .unknown }
   }
 
   mutating func finish(
     _ check: Check, delivered: [String: PushTarget], in macs: [Mac],
     inFlight: Set<String> = []
   ) -> [String] {
-    guard generation == check.generation, let presented else { return [] }
-    self.presented = nil
+    guard generation == check.generation, isChecking else { return [] }
+    isChecking = false
     update(macs)
-    return delivered.compactMap { id, target in
+    var ended: [String] = delivered.compactMap { id, target in
       guard check.includes(id, from: target.mac),
-        shouldEnd(id, delivered: target, in: macs, presented: presented, inFlight: inFlight)
+        shouldEnd(id, delivered: target, in: macs, inFlight: inFlight)
       else { return nil }
       return id
     }
+    for (id, presented) in lastPresented where delivered[id] == nil {
+      guard case .known(let target) = presented, check.includes(id, from: target.mac) else {
+        continue
+      }
+      if shouldEnd(id, delivered: nil, in: macs, inFlight: inFlight) { ended.append(id) }
+    }
+    return ended
   }
 
   private mutating func shouldEnd(
-    _ id: String, delivered target: PushTarget, in macs: [Mac],
-    presented: Set<String>, inFlight: Set<String>
+    _ id: String, delivered target: PushTarget?, in macs: [Mac], inFlight: Set<String>
   ) -> Bool {
     if inFlight.contains(id) {
       collided.insert(id)
       return false
     }
-    if lastPresented[id] == nil, presented.contains(id) {
-      collided.insert(id)
+    let current: PushTarget
+    switch lastPresented[id] {
+    case .known(let latest):
+      current = latest
+      if latest == target { lastPresented[id] = nil }
+    case .unknown:
       return false
+    case nil:
+      guard let target else { return false }
+      current = target
     }
-    let current = lastPresented[id] ?? target
-    if lastPresented[id] == target { lastPresented[id] = nil }
     guard awaitingUpdate[id] != current else { return false }
     awaitingUpdate[id] = nil
     guard current.isOver(in: macs) else { return false }

@@ -93,6 +93,7 @@ extension Detail {
         workspace: contents.workspaceName(tab.workspaceID), title: heading.title,
         agent: heading.agent, mac: label,
         state: requests.isEmpty ? tab.activity?.state : .waiting)
+      reader.recordLeftStart(of: tab, hasRequests: !requests.isEmpty)
       body =
         if let request = requests.first(where: \.isAnswerable) ?? requests.first {
           reader.body(of: request)
@@ -186,6 +187,7 @@ extension Detail {
     let dismissed = mac.contents?.stalledStart(of: tab).map { StartRef(mac: mac.id, id: $0.id) }
     guard footer?.dismissing == nil || dismissed == footer?.dismissing else { return current }
     var next = current
+    next.sources.formUnion(sources)
     next.stallHold = stallHold
     if mac.link == .connected, mac.snapshotID != stallHold.snapshot,
       case .message(let reason, _) = content

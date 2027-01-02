@@ -263,11 +263,12 @@ import UserNotifications
     try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
     #expect(await macs.unregister(tab.mac) == .notSaved)
     #expect(state.presentationOptions(for: done) == [.banner, .list, .sound])
+    #expect(pushKeys[tab.mac]?.rawRepresentation == key)
     try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
     link.isSilent = true
     let removal = Task.immediate { await macs.unregister(tab.mac) }
     #expect(state.presentationOptions(for: done) == [])
-    #expect(pushKeys[tab.mac]?.rawRepresentation == key)
+    #expect(pushKeys[tab.mac] == nil)
     link.isSilent = false
     #expect(await removal.value == .confirmed)
     #expect(pushKeys[tab.mac] == nil)

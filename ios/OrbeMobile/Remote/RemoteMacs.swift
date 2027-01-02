@@ -179,11 +179,11 @@ import OrbeRemoteWire
     readings.remove(mac)
     answered[mac] = nil
     endedRequests[mac] = nil
+    pushKeys.remove(mac)
     sending += 1
     defer { sending -= 1 }
     let isConfirmed = await link.unregister()
     link.close()
-    if self.link(mac) == nil { pushKeys.remove(mac) }
     return isConfirmed ? .confirmed : .unconfirmed
   }
 

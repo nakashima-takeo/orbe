@@ -70,7 +70,9 @@ extension SendingTests.Harness {
     }
     state.path = []
     state.open(.detail(listed.subject))
-    #expect(state.show()?.body == startResult(listed.ref))
+    let reopened = try #require(state.show())
+    #expect(reopened.body == startResult(listed.ref))
+    #expect(reopened.sources.isEmpty)
     let reading = Task { await macs.keepReading(.conversation(listed.tab)) }
     await wait {
       macs.conversation(of: listed.tab) == .loaded(Conversation(isAwaitingResponse: true))
@@ -144,5 +146,33 @@ extension SendingTests.Harness {
     state.path = []
     state.open(.detail(listed.subject))
     #expect(state.show()?.body == startResult(listed.ref))
+  }
+
+  @Test(
+    "開始行が残るハーネスタブで問い合わせ表示中に詳細画面を開き、解消後に状態が消えても初回開始時の案内へ戻さない",
+    arguments: [false, true])
+  func doesNotRevertToListedHarnessStartAfterRequest(isAnswerable: Bool) async throws {
+    let listed = try setupListedStart()
+    link.state = RemoteState(
+      workspaces: [.sample], tabs: [listed.cleared],
+      requests: [.permission("r-1", tab: listed.tab.id, answerable: isAnswerable)],
+      starts: [listed.row])
+
+    state.open(.detail(listed.subject))
+    let duringRequest = try #require(state.show())
+    #expect(duringRequest.header.state == .waiting)
+
+    link.state = RemoteState(
+      workspaces: [.sample], tabs: [listed.cleared], requests: [], starts: [listed.row])
+    let afterClear = try #require(state.show())
+    #expect(afterClear.body == .content(.loading, unavailableFooter))
+    await macs.read(.conversation(listed.tab))
+    #expect(state.show()?.body == .content(.message("会話の記録がありません。"), unavailableFooter))
+
+    state.path = []
+    state.open(.detail(listed.subject))
+    let reopened = try #require(state.show())
+    #expect(reopened.body == startResult(listed.ref))
+    #expect(reopened.sources.isEmpty)
   }
 }

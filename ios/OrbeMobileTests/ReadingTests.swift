@@ -219,8 +219,14 @@ import Testing
 }
 
 extension ReadingTests {
-  @Test("ハーネス開始の失敗画面を表示して離れるか背面へ移ると、同一試行の未読完了を既読にして行は残す", arguments: [true, false])
-  func marksFailedHarnessStartReadOnLeaveAndSuspend(leavesToList: Bool) async throws {
+  enum FailedStartExit: CaseIterable {
+    case leaveToList, suspend, retry, replaceStart
+  }
+
+  @Test(
+    "ハーネス開始の失敗画面から離脱・背面移行・同長置換すると、同一試行の未読完了を既読にして行は残す",
+    arguments: FailedStartExit.allCases)
+  func marksFailedHarnessStartReadOnExit(exit: FailedStartExit) async throws {
     let startID = UUID()
     let startRef = StartRef(mac: tab.mac, id: startID)
     var failure = RemoteState.Tab.connectFailure(at: 5)
@@ -230,19 +236,30 @@ extension ReadingTests {
       startId: startID, workspaceId: failure.workspaceId, agent: "harness", state: "failed",
       startedAt: RemoteTimestamp(Date(timeIntervalSince1970: 0)), promptExcerpt: "直して",
       message: "アダプタが見つかりません。", stateChangedAt: at)
+    let nextTab = RemoteState.Tab.row("working", at: 6, id: 2, kind: "harness")
 
-    link.replace([failure], starts: [startRow])
+    link.replace([failure, nextTab], starts: [startRow])
     state.resume()
     state.open(.detail(.start(startRef)))
     let detail = try #require(state.show())
     #expect(detail.completionAt == at.date)
 
-    if leavesToList {
-      let workspace = WorkspaceRef(mac: tab.mac, id: failure.workspaceId)
+    let workspace = WorkspaceRef(mac: tab.mac, id: failure.workspaceId)
+    switch exit {
+    case .leaveToList:
       state.open(.worktreeSources(.retry(startRef, in: workspace)))
       _ = state.path.popLast()
       #expect(link.marks.isEmpty)
       state.path = []
+    case .suspend: break
+    case .retry:
+      let retryTarget = Opening.Target.retry(startRef, in: workspace)
+      state[opening: retryTarget].text = "もう一度直して"
+      link.started = .success(.init(outcome: .started, tabId: nextTab.tabId))
+      await state.start(retryTarget, at: .folder, agent: "harness")
+      #expect(state.path == [.detail(.tab(TabRef(mac: tab.mac, id: nextTab.tabId)))])
+    case .replaceStart:
+      state.path = [.detail(.start(StartRef(mac: tab.mac, id: UUID())))]
     }
     await state.suspend()
 

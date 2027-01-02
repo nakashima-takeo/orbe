@@ -186,7 +186,8 @@ struct Notice: Equatable {
     opening?.cancel()
     query = ""
     notice = nil
-    markRead(in: old.dropFirst(path.count))
+    let shared = zip(old, path).prefix { $0 == $1 }.count
+    markRead(in: old.dropFirst(shared))
     if path.count > old.count { tidyDrafts() }
   }
 
