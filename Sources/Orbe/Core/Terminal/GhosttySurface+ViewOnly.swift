@@ -186,8 +186,7 @@ extension TerminalInputQueue.ScreenInput {
   var isKeystroke: Bool {
     switch self {
     case .text: true
-    case .key(let key, let action, let composing):
-      action != GHOSTTY_ACTION_RELEASE && !composing && !key.isModifierOnly
+    case .key(let key, let action, _): action != GHOSTTY_ACTION_RELEASE && !key.isModifierOnly
     case .binding: false
     }
   }
