@@ -102,10 +102,8 @@ extension WindowControllerReportAgentTests {
     XCTAssertEqual(row["activated"] as? Bool, false)
     XCTAssertEqual(row["dormantAgentCount"] as? Int, 1)
     fixture.wc.showWorkspacePalette()
-    let workspaceIndex = try XCTUnwrap(
-      fixture.wc.workspaces.firstIndex { $0 === fixture.workspace })
     let item = try XCTUnwrap(
-      fixture.wc.model.workspacePalette?.items.first { $0.index == workspaceIndex })
+      fixture.wc.model.workspacePalette?.items.first { $0.id == fixture.workspace.id })
     XCTAssertTrue(item.live.dormant)
     XCTAssertEqual(item.live.rollup.map(\.state), ["dormant"])
     XCTAssertEqual(item.live.rollup.map(\.count), [1])
@@ -130,9 +128,8 @@ extension WindowControllerReportAgentTests {
     let wc = WindowController()
     let sleeping = try XCTUnwrap(wc.workspaces.first { $0.name == "sleeping" })
     wc.showWorkspacePalette()
-    let index = try XCTUnwrap(wc.workspaces.firstIndex { $0 === sleeping })
     func live() throws -> WorkspacePaletteModel.LiveState {
-      try XCTUnwrap(wc.model.workspacePalette?.items.first { $0.index == index }).live
+      try XCTUnwrap(wc.model.workspacePalette?.items.first { $0.id == sleeping.id }).live
     }
     XCTAssertTrue(try live().dormant, "前提: 配下のタブを一度も起こしていない")
     wc.flushChrome()
@@ -152,7 +149,6 @@ extension WindowControllerReportAgentTests {
     let wc = fixture.wc
     wc.showWorkspacePalette()
     let palette = try XCTUnwrap(wc.model.workspacePalette)
-    let index = try XCTUnwrap(wc.workspaces.firstIndex { $0 === fixture.workspace })
     palette.render.onDown()
     XCTAssertTrue(palette.render.onRight(), "詳細メニューへ潜る")
     XCTAssertEqual(palette.render.breadcrumb, "‹ mixed")
@@ -164,7 +160,7 @@ extension WindowControllerReportAgentTests {
     XCTAssertEqual(palette.render.breadcrumb, "‹ mixed", "追随は詳細メニューから引き戻さない")
 
     palette.goBack()
-    let item = try XCTUnwrap(palette.items.first { $0.index == index })
+    let item = try XCTUnwrap(palette.items.first { $0.id == fixture.workspace.id })
     XCTAssertEqual(
       item.live.rollup.map(\.state), ["working", "dormant"], "戻った一覧に最新のチップが出る")
   }

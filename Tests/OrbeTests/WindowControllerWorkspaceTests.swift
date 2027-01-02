@@ -66,6 +66,25 @@ final class WindowControllerWorkspaceTests: OrbeTestCase {
     }
   }
 
+  func testOpenPaletteKeepsPointingAtTheSameWorkspaceAfterAnotherIsRemoved() throws {
+    let wc = WindowController()
+    for name in ["first", "second", "third"] {
+      wc.session.createWorkspace(name: name, rootPath: "/tmp/ws-\(name)")
+    }
+    wc.showWorkspacePalette()
+    let palette = try XCTUnwrap(wc.model.workspacePalette)
+    let second = try XCTUnwrap(palette.items.first { $0.name == "second" })
+
+    let first = try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "first" })
+    wc.session.closeWorkspace(first, origin: .controlAPI)
+    palette.onRename?(second.id, "renamed")
+    palette.onSwitch?(second.id)
+
+    XCTAssertEqual(wc.regularWorkspaces.map(\.name), ["default", "renamed", "third"])
+    XCTAssertEqual(wc.current.id, second.id)
+    XCTAssertEqual(wc.model.overlay, .none)
+  }
+
   func testPalettePinsHomeThenOriginWorkspace() throws {
     let t1 = Date(timeIntervalSinceReferenceDate: 1_000)
     let t2 = Date(timeIntervalSinceReferenceDate: 2_000)

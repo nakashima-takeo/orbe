@@ -7,13 +7,13 @@ extension WorkspacePaletteTests {
   func testExactMatchCreateFlowRowCarriesNoSeed() {
     let p = palette()
     var seed: String??
-    var switched: Int?
+    var switched: UUID?
     p.onCreateFlow = { seed = $0 }
     p.onSwitch = { switched = $0 }
     p.setItems(items([("default", true), ("api", false)]))
     type(p, "api")
     send(p, enter)
-    XCTAssertEqual(switched, 1, "完全一致名の Enter は switch")
+    XCTAssertEqual(switched, Self.ids[1], "完全一致名の Enter は switch")
     send(p, down)
     send(p, enter)
     XCTAssertEqual(seed, .some(nil), "完全同名があるときは名前を引き継がない")

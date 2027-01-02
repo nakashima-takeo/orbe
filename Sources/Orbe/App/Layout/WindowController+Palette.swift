@@ -71,27 +71,37 @@ extension WindowController {
       return
     }
     let p = WorkspacePaletteModel(localization: localization)
-    p.onSwitch = { [weak self] i in
-      self?.session.switchWorkspace(to: i)
-      self?.dismissPalette()
+    p.onSwitch = { [weak self] id in
+      guard let self else { return }
+      if let index = workspaceIndex(id) { session.switchWorkspace(to: index) }
+      dismissPalette()
     }
     p.onCreateFlow = { [weak self] name in
       self?.dismissPalette()
       self?.showWorkspaceCreate(name: name)
     }
-    p.onRename = { [weak self] i, name in
-      self?.session.renameWorkspace(i, to: name)
-      self?.reloadPalette()
+    p.onRename = { [weak self] id, name in
+      guard let self else { return }
+      if let index = workspaceIndex(id) { session.renameWorkspace(index, to: name) }
+      reloadPalette()
     }
-    p.onSetDir = { [weak self] i, dir in
-      self?.session.setWorkspaceDir(i, to: dir)
-      self?.reloadPalette()
+    p.onSetDir = { [weak self] id, dir in
+      guard let self else { return }
+      if let index = workspaceIndex(id) { session.setWorkspaceDir(index, to: dir) }
+      reloadPalette()
     }
-    p.onClose = { [weak self] i in self?.closeWorkspace(i) }
+    p.onClose = { [weak self] id in
+      guard let self, let index = workspaceIndex(id) else { return }
+      closeWorkspace(index)
+    }
     p.onDismiss = { [weak self] in self?.dismissPalette() }
     model.workspacePalette = p
     model.overlay = .workspacePalette
     reloadPalette(resetToActive: true)
+  }
+
+  private func workspaceIndex(_ id: UUID) -> Int? {
+    workspaces.firstIndex { $0.id == id }
   }
 
   func showWorkspaceCreate(name: String?) {
@@ -114,7 +124,7 @@ extension WindowController {
     let waits = conversationWaits
     let items = workspaces.enumerated().map { entry in
       WorkspacePaletteModel.Item(
-        index: entry.offset, name: entry.element.name,
+        id: entry.element.id, name: entry.element.name,
         isActive: entry.offset == activeWorkspace, dir: entry.element.rootPath,
         canSetDir: store.canChangeDir(entry.offset),
         canClose: store.removalBlocker(entry.offset) == nil,
@@ -138,7 +148,8 @@ extension WindowController {
     guard model.overlay == .workspacePalette else { return }
     let waits = conversationWaits
     model.workspacePalette?.updateLiveStates(
-      workspaces.map { $0.paletteLiveState(adding: waits) })
+      Dictionary(
+        uniqueKeysWithValues: workspaces.map { ($0.id, $0.paletteLiveState(adding: waits)) }))
   }
 
   func showHelp() {

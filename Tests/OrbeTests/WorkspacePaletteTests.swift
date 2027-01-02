@@ -4,6 +4,7 @@ import XCTest
 
 @MainActor
 final class WorkspacePaletteTests: OrbeTestCase {
+  static let ids = (0..<4).map { _ in UUID() }
 
   func palette() -> WorkspacePaletteModel {
     WorkspacePaletteModel(localization: LocalizationStore(language: .ja))
@@ -12,7 +13,7 @@ final class WorkspacePaletteTests: OrbeTestCase {
   func items(_ names: [(String, Bool)]) -> [WorkspacePaletteModel.Item] {
     names.enumerated().map {
       WorkspacePaletteModel.Item(
-        index: $0.offset, name: $0.element.0, isActive: $0.element.1,
+        id: Self.ids[$0.offset], name: $0.element.0, isActive: $0.element.1,
         dir: "/tmp/\($0.element.0)", canSetDir: true, canClose: true,
         live: .init(rollup: [], dormant: false))
     }
@@ -57,7 +58,7 @@ final class WorkspacePaletteTests: OrbeTestCase {
 
   func testMoveUpFromTopWrapsToCreateFlowRow() {
     let p = palette()
-    var switched: Int?
+    var switched: UUID?
     var createFlow = false
     p.onSwitch = { switched = $0 }
     p.onCreateFlow = { _ in createFlow = true }
@@ -70,22 +71,22 @@ final class WorkspacePaletteTests: OrbeTestCase {
 
   func testTypingFilterIsCaseInsensitive() {
     let p = palette()
-    var switched: Int?
+    var switched: UUID?
     p.onSwitch = { switched = $0 }
     p.setItems(items([("Default", true), ("API", false), ("Web", false)]))
     type(p, "WE")
     send(p, enter)
-    XCTAssertEqual(switched, 2, "'WE' は大小無視で 'Web'(index 2) に一致")
+    XCTAssertEqual(switched, Self.ids[2], "'WE' は大小無視で 'Web' に一致")
   }
 
   func testDormantWorkspaceRowIsDimmed() {
     let p = palette()
     p.setItems([
       WorkspacePaletteModel.Item(
-        index: 0, name: "live", isActive: true, dir: "/", canSetDir: true, canClose: true,
+        id: Self.ids[0], name: "live", isActive: true, dir: "/", canSetDir: true, canClose: true,
         live: .init(rollup: [], dormant: false)),
       WorkspacePaletteModel.Item(
-        index: 1, name: "sleep", isActive: false, dir: "/", canSetDir: true, canClose: true,
+        id: Self.ids[1], name: "sleep", isActive: false, dir: "/", canSetDir: true, canClose: true,
         live: .init(rollup: [], dormant: true)),
     ])
     XCTAssertEqual(p.render.rows.count, 3, "2 workspace ＋ 末尾の常設 createFlow 行")
@@ -96,29 +97,29 @@ final class WorkspacePaletteTests: OrbeTestCase {
 
   func testRightArrowDrillsThenRenameCommits() {
     let p = palette()
-    var renamed: (Int, String)?
+    var renamed: (UUID, String)?
     p.onRename = { renamed = ($0, $1) }
     p.setItems(items([("default", true), ("api", false)]))
     send(p, down)
     send(p, right)
     key(p, kReturn)
     send(p, enter)
-    XCTAssertEqual(renamed?.0, 1, "改名対象は潜った先の workspace(index 1)")
+    XCTAssertEqual(renamed?.0, Self.ids[1], "改名対象は潜った先の workspace")
     XCTAssertEqual(renamed?.1, "api", "改名は現名プリフィルで確定")
   }
 
   func testCloseKeepsTheSelectedActionUntilTheActiveWorkspaceIsReloaded() {
     let p = palette()
     p.setItems(items([("origin", false), ("B", true), ("C", false), ("D", false)]))
-    var requestedIndex: Int?
-    p.onClose = { requestedIndex = $0 }
+    var requested: UUID?
+    p.onClose = { requested = $0 }
     type(p, "B")
     send(p, right)
     p.render.onJumpBottom()
     let closeRow = p.render.selected
 
     key(p, kReturn)
-    XCTAssertEqual(requestedIndex, 1, "絞り込み前の B の位置")
+    XCTAssertEqual(requested, Self.ids[1], "絞り込んでも B を指す")
     XCTAssertEqual(p.render.breadcrumb, "‹ B")
     XCTAssertEqual(p.render.selected, closeRow)
 
@@ -131,7 +132,7 @@ final class WorkspacePaletteTests: OrbeTestCase {
 
   func testDrillThenSetDirCommitsWithPrefill() {
     let p = palette()
-    var setDir: (Int, String)?
+    var setDir: (UUID, String)?
     p.onSetDir = { setDir = ($0, $1) }
     p.setItems(items([("default", true), ("api", false)]))
     send(p, down)
@@ -139,13 +140,13 @@ final class WorkspacePaletteTests: OrbeTestCase {
     key(p, kDown)
     key(p, kReturn)
     send(p, enter)
-    XCTAssertEqual(setDir?.0, 1, "対象は潜った先の workspace(index 1)")
+    XCTAssertEqual(setDir?.0, Self.ids[1], "対象は潜った先の workspace")
     XCTAssertEqual(setDir?.1, "/tmp/api", "現ディレクトリをプリフィルして確定")
   }
 
   func testSetDirEmptyDoesNotCommit() {
     let p = palette()
-    var setDir: (Int, String)?
+    var setDir: (UUID, String)?
     p.onSetDir = { setDir = ($0, $1) }
     p.setItems(items([("default", true)]))
     send(p, right)
@@ -166,7 +167,7 @@ final class WorkspacePaletteTests: OrbeTestCase {
       let p = palette()
       p.setItems([
         WorkspacePaletteModel.Item(
-          index: 0, name: "only", isActive: true, dir: "/", canSetDir: canSetDir,
+          id: Self.ids[0], name: "only", isActive: true, dir: "/", canSetDir: canSetDir,
           canClose: canClose, live: .init(rollup: [], dormant: false))
       ])
       send(p, right)
@@ -178,7 +179,7 @@ final class WorkspacePaletteTests: OrbeTestCase {
   func testLeftAndEscReturnFromSubmenuToListWithoutDismissing() {
     for (name, back) in [("←", kLeft), ("Esc", kEsc)] {
       let p = palette()
-      var switched: Int?
+      var switched: UUID?
       var dismissed = false
       p.onSwitch = { switched = $0 }
       p.onDismiss = { dismissed = true }
@@ -187,7 +188,7 @@ final class WorkspacePaletteTests: OrbeTestCase {
       key(p, back)
       XCTAssertFalse(dismissed, "\(name) は詳細→一覧で、パレットは閉じない")
       send(p, enter)
-      XCTAssertEqual(switched, 0, "\(name) で一覧へ戻り Enter で switch(0)")
+      XCTAssertEqual(switched, Self.ids[0], "\(name) で一覧へ戻り Enter で先頭へ切り替わる")
     }
   }
 
@@ -203,7 +204,7 @@ final class WorkspacePaletteTests: OrbeTestCase {
   func testEscDuringRenameReturnsToSubmenuNotDismiss() {
     let p = palette()
     var dismissed = false
-    var renamed: (Int, String)?
+    var renamed: (UUID, String)?
     p.onDismiss = { dismissed = true }
     p.onRename = { renamed = ($0, $1) }
     p.setItems(items([("default", true), ("api", false)]))

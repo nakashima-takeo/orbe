@@ -61,13 +61,13 @@ extension DesignFlowSnapshotTests {
     let shell = Self.homeShell(Self.homeStream(), status: status, localization: localization)
     let items = [
       WorkspacePaletteModel.Item(
-        index: 2, name: "Home", isActive: true, dir: homeDir, canSetDir: false,
+        id: UUID(), name: "Home", isActive: true, dir: homeDir, canSetDir: false,
         canClose: false, live: .init(rollup: [], dormant: true)),
       WorkspacePaletteModel.Item(
-        index: 0, name: "default", isActive: false, dir: NSHomeDirectory(), canSetDir: true,
+        id: UUID(), name: "default", isActive: false, dir: NSHomeDirectory(), canSetDir: true,
         canClose: true, live: .init(rollup: [(state: "working", count: 1)], dormant: false)),
       WorkspacePaletteModel.Item(
-        index: 1, name: "infra", isActive: false, dir: NSHomeDirectory() + "/code/infra",
+        id: UUID(), name: "infra", isActive: false, dir: NSHomeDirectory() + "/code/infra",
         canSetDir: true, canClose: true, live: .init(rollup: [], dormant: false)),
     ]
     try flow(
