@@ -38,7 +38,7 @@ extension SampleScreen {
   @MainActor private func operateQueue(in state: AppState, _ macs: SampleMacs) {
     let tab = SampleData.rendererTab
     switch self {
-    case .queuedOpen, .queuedFull: state.toggleQueue(of: tab)
+    case .queuedOpen, .queuedFull: state.openQueue = tab
     case .sentAfter, .queueSending, .queueRefused:
       state[instruction: tab].text = "README の英語版も更新してください。"
       Task { await state.instruct(tab) }

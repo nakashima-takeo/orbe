@@ -29,8 +29,6 @@ extension AppState {
 
   func chooseAnswer() { writing = nil }
 
-  func toggleQueue(of tab: TabRef) { openQueue = openQueue == tab ? nil : tab }
-
   func queue(
     _ draft: InstructionDraft, in tab: TabRef, attempt: UUID
   ) async throws(Failure) -> Outcome {

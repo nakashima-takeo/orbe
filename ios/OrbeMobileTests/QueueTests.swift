@@ -174,21 +174,21 @@ import Testing
 
   @Test("一覧は、入力を始めるか、回答できる問い合わせが届くか、画面を離れると閉じる") func closesQueue() throws {
     _ = queue(["1", "2"])
-    state.toggleQueue(of: tab)
+    state.openQueue = tab
     #expect(try shownQueue().isOpen)
     state.startWriting(in: tab)
     #expect(try !shownQueue().isOpen)
-    state.toggleQueue(of: tab)
+    state.openQueue = tab
     state.path = []
     state.open(.detail(.tab(tab)))
     #expect(try !shownQueue().isOpen)
 
     _ = queue(["1", "2"], in: SampleData.emitTab)
     state.open(.detail(.tab(SampleData.emitTab)))
-    state.toggleQueue(of: SampleData.emitTab)
+    state.openQueue = SampleData.emitTab
     state.show()
     #expect(try !shownQueue().isOpen)
-    state.toggleQueue(of: SampleData.emitTab)
+    state.openQueue = SampleData.emitTab
     state.show()
     #expect(try shownQueue().isOpen)
   }
@@ -196,7 +196,7 @@ import Testing
   @Test("予約が無ければ行を出さず、1 件になると一覧を閉じ、止まっている会話では、いつ送信されるかを示す") func showsQueue() throws {
     #expect(shownQueueIfAny == nil)
     _ = queue(["1", "2"])
-    state.toggleQueue(of: tab)
+    state.openQueue = tab
     macs.sample.sendQueued(in: tab)
     let working = try shownQueue()
     #expect(working.items.map(\.text) == ["2"])

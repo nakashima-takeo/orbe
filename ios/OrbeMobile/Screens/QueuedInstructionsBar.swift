@@ -51,7 +51,7 @@ struct QueuedInstructionsBar: View {
     HStack(spacing: 0) {
       count
       Spacer(minLength: 0)
-      toggle("閉じる", icon: .expand)
+      link("閉じる", icon: .expand, opening: nil)
     }
     .padding(.leading, leading)
   }
@@ -92,7 +92,7 @@ struct QueuedInstructionsBar: View {
         if queue.items.count == 1 {
           CancelQueuedButton(instruction: ref(first))
         } else {
-          toggle("ほか \(queue.items.count - 1) 件", icon: .expandUp)
+          link("ほか \(queue.items.count - 1) 件", icon: .expandUp, opening: queue.tab)
         }
       }
     }
@@ -121,9 +121,10 @@ struct QueuedInstructionsBar: View {
       .fixedSize()
   }
 
-  private func toggle(_ title: String, icon: Icon.Drawing) -> some View {
+  // 続けて押すと、2 回目も更新前のボタンに届くことがあるので、何回押しても同じ結果にする。
+  private func link(_ title: String, icon: Icon.Drawing, opening tab: TabRef?) -> some View {
     Button {
-      state.toggleQueue(of: queue.tab)
+      state.openQueue = tab
     } label: {
       HStack(spacing: 5) {
         Text(title).textStyle(14, line: 21).fixedSize()
