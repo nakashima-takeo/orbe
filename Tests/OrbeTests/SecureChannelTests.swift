@@ -146,19 +146,34 @@ final class SecureChannelTests: OrbeTestCase {
     assertFails(.tooMuchWaiting) { try pair.device.send(Data(count: 1)) }
   }
 
-  func testNeitherSideGoesPastTheRecordLimit() throws {
-    var sender = NoiseSymmetricState(protocolName: "", prologue: Data()).split()
-    var receiver = NoiseSymmetricState(protocolName: "", prologue: Data()).split()
-    for _ in 0..<1 << 20 {
-      let record = try sender.initiator.encrypt(Data([2]), authenticating: Data())
-      _ = try receiver.initiator.decrypt(record, authenticating: Data())
+  func testBothSidesStopAtTheSameRecordWhenTheEncryptedVolumeExceedsTheLimit() throws {
+    let cases: [(volume: Int, lengths: [Int])] = [
+      (50 + 50, [34, 34]),
+      (32 + 32 + 32, [0, 1, 16]),
+      (32 + 50, [1, 34]),
+    ]
+    let key = SymmetricKey(size: .bits256)
+    for (volume, lengths) in cases {
+      let contents = (lengths + [1]).map { Data(count: $0) }
+      for (limit, accepted) in [(volume, lengths.count), (volume - 1, lengths.count - 1)] {
+        var source = NoiseCipherState(key: key, volumeLimit: .max)
+        var sender = NoiseCipherState(key: key, volumeLimit: limit)
+        var receiver = NoiseCipherState(key: key, volumeLimit: limit)
+        for content in contents.prefix(accepted) {
+          let record = try source.encrypt(content, authenticating: Data())
+          XCTAssertEqual(try sender.encrypt(content, authenticating: Data()), record)
+          XCTAssertEqual(try receiver.decrypt(record, authenticating: Data()), content)
+        }
+        let record = try source.encrypt(contents[accepted], authenticating: Data())
+        assertFails(.recordLimitReached, "\(lengths) \(limit)") {
+          try sender.encrypt(contents[accepted], authenticating: Data())
+        }
+        assertFails(.recordLimitReached, "\(lengths) \(limit)") {
+          try receiver.decrypt(Data(count: record.count), authenticating: Data())
+        }
+      }
     }
-    assertFails(.recordLimitReached) {
-      try sender.initiator.encrypt(Data([2]), authenticating: Data())
-    }
-    assertFails(.recordLimitReached) {
-      try receiver.initiator.decrypt(Data(count: 17), authenticating: Data())
-    }
+    XCTAssertEqual(NoiseCipherState.volumeLimit, 1 << 36, "公開後に変えられない上限")
   }
 
   func testMixedRecordsOfBothSidesKeepTheirOrder() throws {
