@@ -49,7 +49,6 @@ struct HarnessWorkGroupRowView: View {
           summaryLabel(isOpen: isOpen, isClickable: true)
         }
         .buttonStyle(.plain)
-        .accessibilityHint(expansionHint(isOpen: isOpen))
         .onHover { isHovered = $0 }
       } else if let openRequest {
         HarnessFileOpenRowButton(request: openRequest, links: fileLinks) {
@@ -136,11 +135,6 @@ struct HarnessWorkGroupRowView: View {
   private var warningNote: String? {
     guard leadingDot == .warning else { return nil }
     return group.singlePrimaryStep?.log.note?.resolve(with: localization)
-  }
-
-  private func expansionHint(isOpen: Bool) -> String {
-    guard leadingDot == .warning else { return "" }
-    return localization.string(isOpen ? .harnessWorkCollapseHint : .harnessWorkExpandHint)
   }
 
   private var failureBadge: some View {

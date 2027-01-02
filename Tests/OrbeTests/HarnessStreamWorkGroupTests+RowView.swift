@@ -106,8 +106,6 @@ extension HarnessStreamWorkGroupTests {
   func testASingleStepWithoutAReportedStatusAnnouncesItAndStaysExpandable() throws {
     enableSwiftUIAccessibility()
     let unknown = L10n.string(.harnessLogNoteUnknownStatus, .ja)
-    let expand = L10n.string(.harnessWorkExpandHint, .ja)
-    let collapse = L10n.string(.harnessWorkCollapseHint, .ja)
     let stopped = HarnessEntry.tool(tool("t1", kind: "execute", status: .unknown, output: "打ち切り"))
     let finished = HarnessEntry.tool(tool("t2", kind: "execute", output: "ok"))
     let cases = [
@@ -126,8 +124,6 @@ extension HarnessStreamWorkGroupTests {
           let button = try XCTUnwrap(nodes.first { $0.role == .button }, item.label)
           let spoken = [button.label, button.title].compactMap { $0 }.joined(separator: " ")
           XCTAssertEqual(spoken.contains(unknown), item.isStopped, "\(item.label): \(spoken)")
-          XCTAssertEqual(
-            button.help ?? "", item.isStopped ? (isOpen ? collapse : expand) : "", item.label)
           XCTAssertTrue(button.performPress(), item.label)
           XCTAssertEqual(toggledIds, [group.id], item.label)
         }
