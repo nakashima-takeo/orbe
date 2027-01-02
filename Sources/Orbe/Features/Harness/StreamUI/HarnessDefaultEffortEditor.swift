@@ -8,18 +8,42 @@ enum HarnessDefaultEffort: Equatable {
 
 @MainActor
 struct HarnessDefaultEffortSource {
+  struct ConnectedContext {
+    let target: HarnessProbeSource
+    let reportedEffort: (String) -> HarnessEffortCandidates?
+    let openingEffort: String?
+  }
+
   let configStore: HarnessConfigStore
   let probeStore: HarnessModelProbeStore
   let folder: @MainActor () -> String
   let probeSource: @MainActor (HarnessAgentKind) -> HarnessProbeSource?
+  var connectedContext: @MainActor (HarnessAgentKind) -> ConnectedContext? = { _ in nil }
 
   func target(for kind: HarnessAgentKind) -> HarnessProbeSource? {
     probeSource(kind)?.inDirectory(folder())
   }
 
+  func matches(_ target: HarnessProbeSource, for kind: HarnessAgentKind) -> Bool {
+    if let connected = connectedContext(kind) {
+      return connected.target.hasSameTarget(as: target)
+    }
+    return self.target(for: kind)?.hasSameTargetAndConfiguration(as: target) == true
+  }
+
+  func candidates(
+    for target: HarnessProbeSource, kind: HarnessAgentKind, model: String
+  ) -> HarnessEffortCandidates? {
+    if let connected = connectedContext(kind), target.hasSameTarget(as: connected.target) {
+      return probeStore.effortCatalog.connectedCandidates(for: target, model: model)
+        ?? connected.reportedEffort(model)
+    }
+    return probeStore.effortCatalog.candidates(for: target, model: model)
+  }
+
   func candidates(for kind: HarnessAgentKind, model: String) -> HarnessEffortCandidates? {
     guard let source = target(for: kind) else { return nil }
-    return probeStore.effortCatalog.candidates(for: source, model: model)
+    return candidates(for: source, kind: kind, model: model)
   }
 
   func current(kind: HarnessAgentKind, model: String) -> HarnessDefaultEffort? {
@@ -67,7 +91,7 @@ final class HarnessDefaultEffortEditor {
         let target = self.target,
         origin?.hasSameTarget(as: target) != false
       else { return }
-      let next = self.source.probeStore.effortCatalog.candidates(for: target, model: model)
+      let next = self.source.candidates(for: target, kind: kind, model: model)
       if reportedModel != nil, next == nil { return }
       self.choices = next
     }
@@ -80,9 +104,7 @@ final class HarnessDefaultEffortEditor {
   private var savedValue: String? { source.configStore.defaultEffort(kind: kind, model: model) }
 
   var content: HarnessEffortListContent {
-    let matches =
-      target.map { source.target(for: kind)?.hasSameTargetAndConfiguration(as: $0) == true }
-      ?? false
+    let matches = target.map { source.matches($0, for: kind) } ?? false
     return .defaultEffort(
       candidates: matches ? choices : nil, saved: savedValue,
       cliSetting: matches ? loader.cliSetting : nil, fetch: matches ? loader.fetch : .finished,

@@ -303,6 +303,7 @@ extension HarnessRuntime {
     for kind: HarnessAgentKind, scope: HarnessAdapterInvalidationScope = .all
   ) {
     adapterConfiguration.invalidate(for: kind, scope: scope)
+    hubRegistry.expireConnectionCacheValidity(for: kind, scope: scope)
     usageStore.invalidateAdapterConfiguration(
       for: kind, scope: scope, advancesConfigurationGeneration: false)
     modelProbeStore.invalidateAdapterConfiguration(for: kind, scope: scope)
@@ -311,6 +312,12 @@ extension HarnessRuntime {
   }
 
   private func wireEffort() {
+    effortCatalog.hasConnectedSession = { [weak hubRegistry] source in
+      hubRegistry?.hasConnectedSession(matching: source) ?? false
+    }
+    hubRegistry.onConnectionsChanged = { [weak effortCatalog] in
+      effortCatalog?.pruneDisconnectedExpired()
+    }
     hubRegistry.effortPolicyProvider = { [weak self] source, isConnected in
       self?.effortPolicy(for: source, isConnected: isConnected)
         ?? HarnessEffortPolicy(defaults: [:], recommended: [:])

@@ -36,6 +36,7 @@ final class HarnessACPConnection: @unchecked Sendable {
   )
   private(set) var sessionId = ""
   private(set) var openingEffort: String?
+  @MainActor var cacheValidity: HarnessCacheValidityScope = .all
 
   var nextRequestId: Int64 = 1
   var pendingRPC: [Int64: PendingRPC] = [:]

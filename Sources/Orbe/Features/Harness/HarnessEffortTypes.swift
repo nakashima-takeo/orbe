@@ -107,8 +107,10 @@ struct HarnessUnavailableEffort: Equatable, Sendable {
 }
 
 enum HarnessEffortObservation: Equatable, Sendable {
-  case opened(source: HarnessProbeSource, effort: String?)
+  case opened(
+    source: HarnessProbeSource, effort: String?, validity: HarnessCacheValidityScope = .all)
   case reported(
     kind: HarnessAgentKind, model: String, effort: HarnessReportedEffort?,
-    connectedAt: ContinuousClock.Instant, source: HarnessProbeSource? = nil)
+    connectedAt: ContinuousClock.Instant, source: HarnessProbeSource? = nil,
+    validity: HarnessCacheValidityScope = .all)
 }

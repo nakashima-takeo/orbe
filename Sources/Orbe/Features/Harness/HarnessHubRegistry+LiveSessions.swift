@@ -18,9 +18,61 @@ extension HarnessHubRegistry {
     excluding excluded: HarnessHub? = nil, validFor source: HarnessProbeSource? = nil
   ) -> HarnessModelChoice? {
     for hub in orderedActiveHubs(for: kind, excluding: excluded) {
-      if let choice = readyModelChoice(in: hub, for: kind, validFor: source) { return choice }
+      if let choice = readyModelChoice(
+        in: hub, for: kind, validFor: source, requiresValidCache: source != nil)
+      {
+        return choice
+      }
     }
     return nil
+  }
+
+  func hasConnectedSession(matching source: HarnessProbeSource) -> Bool {
+    for entry in entries.values {
+      let hub: HarnessHub
+      switch entry {
+      case .starting(let current), .active(let current):
+        hub = current
+      case .stopping:
+        continue
+      }
+      guard !hub.closing else { continue }
+      for session in hub.sessionList where !session.stopped {
+        if session.connection?.probeSource.hasSameTarget(as: source) == true {
+          return true
+        }
+      }
+    }
+    return false
+  }
+
+  func expireConnectionCacheValidity(
+    for kind: HarnessAgentKind, scope: HarnessAdapterInvalidationScope
+  ) {
+    for entry in entries.values {
+      let hub: HarnessHub
+      switch entry {
+      case .starting(let current), .active(let current):
+        hub = current
+      case .stopping:
+        continue
+      }
+      for session in hub.sessionList where session.kind == kind {
+        guard let conn = session.connection else { continue }
+        switch scope {
+        case .all:
+          conn.cacheValidity.expire(for: scope)
+        case .installation:
+          if conn.probeSource.customAdapterCommand == nil {
+            conn.cacheValidity.expire(for: scope)
+          }
+        case .globalCommand(_, _, _, let commands), .workspace(_, _, let commands):
+          if commands.includes(conn.probeSource.customAdapterCommand) {
+            conn.cacheValidity.expire(for: scope)
+          }
+        }
+      }
+    }
   }
 
   func quotaModelHints(preferredHub: HarnessHub? = nil) -> HarnessQuotaModelHints {
@@ -164,12 +216,14 @@ extension HarnessHubRegistry {
   }
 
   private func readyModelChoice(
-    in hub: HarnessHub, for kind: HarnessAgentKind, validFor source: HarnessProbeSource? = nil
+    in hub: HarnessHub, for kind: HarnessAgentKind, validFor source: HarnessProbeSource? = nil,
+    requiresValidCache: Bool = false
   )
     -> HarnessModelChoice?
   {
     let root = hub.rootSession
-    if root.kind == kind, root.process == .ready, root.matchesModelSource(source),
+    if root.kind == kind, root.process == .ready,
+      root.matchesModelSource(source, requiresValidCache: requiresValidCache),
       let choice = root.currentModelChoice, !choice.options.isEmpty
     {
       return choice
@@ -177,7 +231,8 @@ extension HarnessHubRegistry {
     let children = hub.sessionList
       .filter { !$0.isRoot && $0.kind == kind && $0.process == .ready }
       .sorted { $0.seq > $1.seq }
-    for session in children where session.matchesModelSource(source) {
+    for session in children
+    where session.matchesModelSource(source, requiresValidCache: requiresValidCache) {
       if let choice = session.currentModelChoice, !choice.options.isEmpty { return choice }
     }
     return nil

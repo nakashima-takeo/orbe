@@ -195,12 +195,21 @@ extension HarnessModelCatalogTests {
       for: .codex, workspaceId: workspace, customAdapterCommand: nil)
     XCTAssertEqual(claudeSource.installationGeneration, 0)
     XCTAssertEqual(codexSource.installationGeneration, 0)
-    XCTAssertNotNil(runtime.hubRegistry.liveModelChoice(for: .claude, validFor: claudeSource))
-    XCTAssertNotNil(runtime.hubRegistry.liveModelChoice(for: .codex, validFor: codexSource))
+    XCTAssertTrue(claudeHub.rootSession.matchesModelSource(claudeSource))
+    XCTAssertTrue(codexHub.rootSession.matchesModelSource(codexSource))
+    XCTAssertEqual(
+      HarnessModelCatalog.resolveOptions(
+        for: .claude, hubRegistry: runtime.hubRegistry, currentHub: claudeHub, source: claudeSource
+      ).source, .live)
+    XCTAssertNil(runtime.hubRegistry.liveModelChoice(for: .claude, validFor: claudeSource))
+    XCTAssertNil(runtime.hubRegistry.liveModelChoice(for: .codex, validFor: codexSource))
 
     runtime.invalidateAdapterConfiguration(for: .claude, scope: .installation)
     XCTAssertEqual(runtime.adapterConfiguration.globalGeneration(for: .claude), 1)
     XCTAssertEqual(runtime.adapterConfiguration.installationGeneration(for: .claude), 1)
+    XCTAssertFalse(
+      claudeHub.rootSession.matchesModelSource(
+        runtime.probeSource(for: .claude, workspaceId: workspace, customAdapterCommand: nil)))
   }
 
   func testClosingRunningClaudeSessionAfterCacheClearEmitsQuotaModelHintsChange() throws {
@@ -226,7 +235,7 @@ extension HarnessModelCatalogTests {
     }
     let hubA = try openCustom(cmdA, description: "Opus 4.6")
     _ = try openCustom(cmdB, description: "Sonnet 4.6")
-    runtime.invalidateAdapterConfiguration(for: .claude, scope: .all)
+    runtime.hubRegistry.expireModelCache(for: .claude, scope: .all)
 
     var notifications = 0
     runtime.hubRegistry.onQuotaModelHintsChanged = { kind, _ in

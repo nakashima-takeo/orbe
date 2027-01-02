@@ -108,7 +108,10 @@ extension HarnessHubRegistry {
     }
 
     if !isShuttingDown {
-      if transitionedToStopping { emitQuotaModelHintsChangeIfNeeded() }
+      if transitionedToStopping {
+        onConnectionsChanged?()
+        emitQuotaModelHintsChangeIfNeeded()
+      }
       applyClosureIfNeeded(
         id: canonicalId,
         hub: hub,
@@ -183,6 +186,7 @@ extension HarnessHubRegistry {
         pending.append(PendingShutdown(id: id, hub: hub, task: task))
       }
     }
+    onConnectionsChanged?()
 
     let orphaned = orphanedStoppingHubs.map {
       PendingOrphanShutdown(key: $0.key, hub: $0.value.hub, task: $0.value.task)
@@ -228,6 +232,7 @@ extension HarnessHubRegistry {
         hub.signalImmediateStop()
       }
     }
+    onConnectionsChanged?()
     for entry in orphanedStoppingHubs.values {
       entry.hub.signalImmediateStop()
     }

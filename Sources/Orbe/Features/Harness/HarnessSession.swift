@@ -38,6 +38,7 @@ protocol HarnessSessionHost: AnyObject {
   func onSessionCommitted(_ session: HarnessSession, entries: [HarnessEntry])
   func onSessionPendingChanged(_ session: HarnessSession, emitsLiveProgress: Bool)
   func onSessionStateChanged(_ session: HarnessSession)
+  func onSessionConnectionChanged()
   func onSessionConnected(_ session: HarnessSession, modelChoice: HarnessModelChoice?)
   func onSessionConfigUpdated(_ session: HarnessSession, modelChoice: HarnessModelChoice?)
   func onSessionCommandsUpdated(_ session: HarnessSession)

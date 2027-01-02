@@ -102,9 +102,12 @@ struct HarnessModelCatalogSnapshot: Equatable, Sendable {
 }
 
 extension HarnessSession {
-  func matchesModelSource(_ source: HarnessProbeSource?) -> Bool {
+  func matchesModelSource(
+    _ source: HarnessProbeSource?, requiresValidCache: Bool = false
+  ) -> Bool {
     guard let source else { return true }
-    return connection?.probeSource.hasSameTarget(as: source) == true
+    guard let connection, connection.probeSource.hasSameTarget(as: source) else { return false }
+    return !requiresValidCache || connection.cacheValidity.contains(source.workspaceId)
   }
 }
 
@@ -166,7 +169,9 @@ enum HarnessModelCatalog {
     }
     if live == nil {
       for hub in hubRegistry.orderedActiveHubs(for: kind, excluding: activeCurrentHub) {
-        if let found = firstLiveOptions(in: hub, kind: kind, source: source, rootFirst: true) {
+        if let found = firstLiveOptions(
+          in: hub, kind: kind, source: source, rootFirst: true, requiresValidCache: true)
+        {
           live = found
           break
         }
@@ -206,7 +211,9 @@ enum HarnessModelCatalog {
     }
     if live == nil, let hubRegistry {
       for other in hubRegistry.orderedActiveHubs(for: kind, excluding: hub) {
-        if let found = firstLiveOptions(in: other, kind: kind, source: source, rootFirst: true) {
+        if let found = firstLiveOptions(
+          in: other, kind: kind, source: source, rootFirst: true, requiresValidCache: true)
+        {
           live = found
           break
         }
@@ -280,11 +287,13 @@ enum HarnessModelCatalog {
   private static func firstLiveOptions(
     in hub: HarnessHub,
     kind: HarnessAgentKind,
-    source: HarnessProbeSource?, rootFirst: Bool
+    source: HarnessProbeSource?, rootFirst: Bool, requiresValidCache: Bool = false
   ) -> HarnessModelCatalogResolvedOptions? {
     if rootFirst {
       let root = hub.rootSession
-      if root.kind == kind, root.process == .ready, root.matchesModelSource(source) {
+      if root.kind == kind, root.process == .ready,
+        root.matchesModelSource(source, requiresValidCache: requiresValidCache)
+      {
         let resolved = HarnessModelCatalogResolvedOptions(
           source: .live, choice: root.currentModelChoice)
         if resolved.source != .none { return resolved }
@@ -294,7 +303,7 @@ enum HarnessModelCatalog {
       .filter { session in
         if rootFirst, session.isRoot { return false }
         return session.kind == kind && session.process == .ready
-          && session.matchesModelSource(source)
+          && session.matchesModelSource(source, requiresValidCache: requiresValidCache)
       }
       .sorted { $0.seq > $1.seq }
     for session in matchingSessions {

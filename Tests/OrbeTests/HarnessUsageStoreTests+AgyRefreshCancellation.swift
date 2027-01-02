@@ -7,18 +7,23 @@ import XCTest
 extension HarnessUsageStoreTests {
   func testManualAgyRefreshCancelsOnSelfWorkspaceOrGlobalCommandChange() throws {
     let wsA = UUID()
+    try assertNonFrontManualAgyRefreshCancellation(wsA: wsA)
+    try assertFrontManualAgyRefreshCancellation(wsA: wsA)
+  }
+
+  private func assertNonFrontManualAgyRefreshCancellation(wsA: UUID) throws {
     let cases: [(workspaceId: UUID?, scope: HarnessAdapterInvalidationScope)] = [
-      (wsA, .workspace(wsA, affectsFront: true, commands: .matching("a acp"))),
+      (wsA, .workspace(wsA, affectsFront: false, commands: .matching("a acp"))),
       (
         wsA,
         .globalCommand(
-          affectedWorkspaces: [wsA], retainedWorkspaces: [], affectsFront: true,
+          affectedWorkspaces: [wsA], retainedWorkspaces: [], affectsFront: false,
           commands: .matching("a acp"))
       ),
       (
         nil,
         .globalCommand(
-          affectedWorkspaces: [wsA], retainedWorkspaces: [], affectsFront: true,
+          affectedWorkspaces: [wsA], retainedWorkspaces: [], affectsFront: false,
           commands: .matching("a acp"))
       ),
     ]
@@ -35,13 +40,55 @@ extension HarnessUsageStoreTests {
         customAdapterCommands: [.agy: "a acp"], workspaceId: item.workspaceId)
       pumpMain(until: { gate.hasEntered })
 
-      store.customAdapterCommandProvider = { _ in "b acp" }
       store.invalidateAdapterConfiguration(for: .agy, scope: item.scope)
       XCTAssertTrue(gate.wasCancelled)
       gate.release()
       finish(task)
       let adapterA = try XCTUnwrap(provider.agyAdapter(for: "a acp"))
       XCTAssertFalse(store.isRefreshing(agyTarget: .resolved(adapterA)))
+      XCTAssertEqual(provider.calls.get().count, 1)
+    }
+  }
+
+  private func assertFrontManualAgyRefreshCancellation(wsA: UUID) throws {
+    let cases: [(workspaceId: UUID?, scope: HarnessAdapterInvalidationScope)] = [
+      (wsA, .workspace(wsA, affectsFront: true, commands: .matching("a acp"))),
+      (
+        nil,
+        .globalCommand(
+          affectedWorkspaces: [wsA], retainedWorkspaces: [], affectsFront: true,
+          commands: .matching("a acp"))
+      ),
+    ]
+    for item in cases {
+      let provider = StubHarnessUsageProvider()
+      let store = makeStore(provider)
+      store.customAdapterCommandProvider = { _ in "a acp" }
+      let gateA = AsyncGate()
+      let gateB = AsyncGate()
+      defer {
+        gateA.release()
+        gateB.release()
+      }
+      provider.gates.set([gateA, gateB])
+
+      let task = store.refresh(
+        kinds: [.agy], force: true, isManual: true,
+        customAdapterCommands: [.agy: "a acp"], workspaceId: item.workspaceId)
+      pumpMain(until: { gateA.hasEntered })
+
+      store.customAdapterCommandProvider = { _ in "b acp" }
+      store.invalidateAdapterConfiguration(for: .agy, scope: item.scope)
+      XCTAssertTrue(gateA.wasCancelled)
+      gateA.release()
+      finish(task)
+      pumpMain(until: { gateB.hasEntered })
+      gateB.release()
+      HarnessEngineTestSupport.awaitMainVoid { await store.cancelAllAndWait() }
+      let adapterA = try XCTUnwrap(provider.agyAdapter(for: "a acp"))
+      let adapterB = try XCTUnwrap(provider.agyAdapter(for: "b acp"))
+      XCTAssertFalse(store.isRefreshing(agyTarget: .resolved(adapterA)))
+      XCTAssertFalse(store.isRefreshing(agyTarget: .resolved(adapterB)))
     }
   }
 

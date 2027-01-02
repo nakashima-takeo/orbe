@@ -7,11 +7,13 @@ extension HarnessCLIQuota {
     hints: HarnessQuotaModelHints,
     at now: Date, manualRetrySerial: UInt64? = nil
   ) -> HarnessCLIQuota? {
-    func confirmed(_ pools: [HarnessQuotaPool], _ overage: HarnessOverageQuota?) -> HarnessCLIQuota
-    {
+    func confirmed(
+      _ pools: [HarnessQuotaPool], _ overage: HarnessOverageQuota?, addedPool: Bool = false
+    ) -> HarnessCLIQuota {
       HarnessCLIQuota(
         kind: kind, state: .loaded, pools: pools, updatedAt: now, isRefreshing: false,
-        overage: overage, isPartial: kind == .agy && (state != .loaded || isPartial))
+        overage: overage,
+        isPartial: kind == .agy && (state != .loaded || isPartial || addedPool))
     }
     let base = state == .loaded ? pools : []
     if var patched = HarnessOverageQuota.applyingRuntimeExceeded(detail, kind: kind, to: overage) {
@@ -56,10 +58,11 @@ extension HarnessCLIQuota {
         resetsAt: kind == .agy ? reset.flatMap { $0 > now ? $0 : nil } : reset,
         status: .exceeded, manualRetrySerial: manualRetrySerial)
     else { return confirmed(base, overage) }
+    let addedPool = existing == nil
     return confirmed(
       HarnessQuotaPool.replacing(
         in: base, descriptor: target, window: window, matchesAgyFamily: kind == .agy),
-      overage)
+      overage, addedPool: addedPool)
   }
 
   private func runtimeRejection(

@@ -108,8 +108,9 @@ extension HarnessHub {
       apply(committed, established.prepared.context)
       return committed
     }
-    recordModelChoice(committed.choice, from: newConn.probeSource)
+    recordModelChoice(committed.choice, from: newConn.probeSource, validity: newConn.cacheValidity)
     recordOpeningEffort(of: session)
+    onConnectionChanged?()
     if attempt.oldKind == .claude { onQuotaModelHintsSourceChanged?() }
     recordAvailableCommands(of: session)
     notify(.contextUsageChanged(sessionId: session.id, usage: nil))

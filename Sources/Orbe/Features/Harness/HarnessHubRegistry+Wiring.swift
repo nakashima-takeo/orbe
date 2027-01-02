@@ -42,6 +42,15 @@ extension HarnessHubRegistry {
         for: kind, caller: caller, hub: hub, hubRegistry: self,
         source: hub.probeSourceProvider?(kind))
     }
+    wireModelAndEffortServices(hub: hub, workspaceId: workspaceId, hubCwd: hubCwd)
+    if let services = recoveryServicesProvider?(workspaceId) {
+      hub.recoveryServices = services
+    }
+  }
+
+  private func wireModelAndEffortServices(
+    hub: HarnessHub, workspaceId: UUID, hubCwd: String
+  ) {
     hub.effortCandidatesProvider = { [weak self] kind, model in
       guard let source = self?.probeSourceProvider?(kind, workspaceId, hubCwd) else { return nil }
       return self?.effortCandidatesProvider?(source, model)
@@ -60,17 +69,11 @@ extension HarnessHubRegistry {
     hub.onEffortObserved = { [weak self] observation in
       self?.onEffortObserved?(observation)
     }
-    if let services = recoveryServicesProvider?(workspaceId) {
-      hub.recoveryServices = services
+    hub.onSessionModelChoiceRecorded = { [weak self] source, choice, validity in
+      self?.recordSessionModelChoice(choice, from: source, validity: validity)
     }
-  }
-
-  func makeModelCacheCallback(
-    forward: HarnessModelChoiceObserver?
-  ) -> HarnessModelChoiceObserver {
-    { [weak self] source, choice in
-      self?.recordSessionModelChoice(choice, from: source)
-      forward?(source, choice)
+    hub.onConnectionChanged = { [weak self] in
+      self?.onConnectionsChanged?()
     }
   }
 

@@ -42,8 +42,7 @@ enum HarnessFallbackPhase: Equatable, Sendable {
 enum HarnessTurnFailureKind: Equatable, Sendable {
   case general
   case quotaExceeded(HarnessTurnQuotaExceeded)
-  case fallbackExhausted(
-    HarnessFallbackExhaustedDetail, phase: HarnessFallbackPhase = .enteringRecovery)
+  case fallbackExhausted(HarnessFallbackExhaustedDetail, phase: HarnessFallbackPhase)
 }
 
 struct HarnessTurnFailure: Equatable, Sendable {

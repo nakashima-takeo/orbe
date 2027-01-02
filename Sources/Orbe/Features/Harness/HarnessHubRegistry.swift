@@ -44,6 +44,7 @@ final class HarnessHubRegistry {
   var onManualModelSelection: (@MainActor (HarnessAgentKind, String?) -> Void)?
   var effortPolicyProvider: (@MainActor (HarnessProbeSource?, Bool) -> HarnessEffortPolicy)?
   var onEffortObserved: (@MainActor (HarnessEffortObservation) -> Void)?
+  var onConnectionsChanged: (@MainActor () -> Void)?
   var recoveryServicesProvider: (@MainActor (UUID) -> HarnessRecoveryServices)?
   var hookRunner: HarnessHookRunner?
   var adapterConfiguration: HarnessAdapterConfigurationState?
@@ -117,7 +118,7 @@ final class HarnessHubRegistry {
       conversationId: canonicalId,
       contextProvider: resolvedProvider,
       store: options.store ?? store,
-      onModelChoiceUpdated: makeModelCacheCallback(forward: options.onModelChoiceUpdated),
+      onModelChoiceUpdated: options.onModelChoiceUpdated,
       onUsageSignal: makeUsageSignalCallback(forward: options.onUsageSignal)
     )
     let hub = try HarnessHub.makeNew(wiredOptions)
@@ -174,7 +175,7 @@ final class HarnessHubRegistry {
     let wiredOptions = options.withResolvedRegistryWiring(
       contextProvider: resolvedProvider,
       store: options.store ?? store,
-      onModelChoiceUpdated: makeModelCacheCallback(forward: options.onModelChoiceUpdated),
+      onModelChoiceUpdated: options.onModelChoiceUpdated,
       onUsageSignal: makeUsageSignalCallback(forward: options.onUsageSignal)
     )
     let hub = try HarnessHub.makeResumed(saved: saved, options: wiredOptions)
@@ -237,6 +238,7 @@ final class HarnessHubRegistry {
       case .starting(let current) where current === hub,
         .active(let current) where current === hub:
         self.entries[id] = .stopping(hub: hub, task: task)
+        self.onConnectionsChanged?()
         if !self.isShuttingDown { self.emitQuotaModelHintsChangeIfNeeded() }
       case .stopping(let current, _) where current === hub:
         return
@@ -255,6 +257,7 @@ final class HarnessHubRegistry {
   private func removeIfSameStarting(id: String, hub: HarnessHub) {
     if case .starting(let current) = entries[id], current === hub {
       entries.removeValue(forKey: id)
+      onConnectionsChanged?()
     }
   }
 

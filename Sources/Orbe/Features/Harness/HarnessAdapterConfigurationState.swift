@@ -40,10 +40,10 @@ enum HarnessAdapterInvalidationScope: Equatable, Sendable {
 }
 
 enum HarnessCacheValidityScope: Equatable, Sendable {
-  case except(workspaces: Set<UUID> = [], unscoped: Bool = false)
+  case except(Set<UUID>)
   case only(Set<UUID>)
 
-  static let all = Self.except()
+  static let all = Self.except([])
 
   var isEmpty: Bool {
     if case .only(let retained) = self { return retained.isEmpty }
@@ -52,8 +52,8 @@ enum HarnessCacheValidityScope: Equatable, Sendable {
 
   func contains(_ workspaceId: UUID?) -> Bool {
     switch self {
-    case .except(let excluded, let excludedUnscoped):
-      !(workspaceId.map(excluded.contains) ?? excludedUnscoped)
+    case .except(let excluded):
+      workspaceId.map { !excluded.contains($0) } ?? true
     case .only(let retained):
       workspaceId.map(retained.contains) ?? false
     }
@@ -65,18 +65,43 @@ enum HarnessCacheValidityScope: Equatable, Sendable {
       self = .only([])
     case .globalCommand(_, let retained, _, _):
       switch self {
-      case .except(let excluded, _):
+      case .except(let excluded):
         self = .only(retained.subtracting(excluded))
       case .only(let current):
         self = .only(current.intersection(retained))
       }
     case .workspace(let id, _, _):
       switch self {
-      case .except(let excluded, let excludedUnscoped):
-        self = .except(workspaces: excluded.union([id]), unscoped: excludedUnscoped)
+      case .except(let excluded):
+        self = .except(excluded.union([id]))
       case .only(let current):
         self = .only(current.subtracting([id]))
       }
+    }
+  }
+
+  func subtracting(_ other: Self) -> Self {
+    switch (self, other) {
+    case (.except(let excluded), .except(let otherExcluded)):
+      .only(otherExcluded.subtracting(excluded))
+    case (.except(let excluded), .only(let otherRetained)):
+      .except(excluded.union(otherRetained))
+    case (.only(let retained), .except(let otherExcluded)):
+      .only(retained.intersection(otherExcluded))
+    case (.only(let retained), .only(let otherRetained)):
+      .only(retained.subtracting(otherRetained))
+    }
+  }
+
+  func intersects(_ other: Self) -> Bool {
+    switch (self, other) {
+    case (.except, .except):
+      true
+    case (.except(let excluded), .only(let retained)),
+      (.only(let retained), .except(let excluded)):
+      !retained.subtracting(excluded).isEmpty
+    case (.only(let lhs), .only(let rhs)):
+      !lhs.isDisjoint(with: rhs)
     }
   }
 }

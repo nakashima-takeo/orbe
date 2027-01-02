@@ -21,6 +21,9 @@ final class HarnessHub: HarnessSessionHost {
   let createdAt: Date
 
   var onModelChoiceUpdated: HarnessModelChoiceObserver?
+  var onSessionModelChoiceRecorded:
+    (@MainActor (HarnessProbeSource, HarnessModelChoice, HarnessCacheValidityScope) -> Void)?
+  var onConnectionChanged: (@MainActor () -> Void)?
   var onQuotaModelHintsSourceChanged: (@MainActor () -> Void)?
   var nextModelChoiceObservationSeq: (@MainActor () -> UInt64)?
   var onFatal: ((String) -> Void)?
@@ -256,6 +259,7 @@ extension HarnessHub {
 
   func recordModelChoice(
     _ choice: HarnessModelChoice?, from source: HarnessProbeSource,
+    validity: HarnessCacheValidityScope = .all,
     isRecoveryVerification: Bool = false
   ) {
     guard !closing, let choice else { return }
@@ -266,25 +270,27 @@ extension HarnessHub {
     }
     if isRecoveryVerification {
       if hasActiveRecoveryWaitOrExhaustedBanner {
-        verifiedModelChoices[kind] = .init(choice: choice, source: .conversation(source))
+        verifiedModelChoices[kind] = .init(
+          choice: choice, source: .conversation(source, validity: validity))
       }
     } else {
       modelChoiceObservationSeqByKind[kind] = nextModelChoiceObservationSeq?()
       clearVerifiedModelChoice(for: kind, matching: source)
     }
+    guard !validity.isEmpty else {
+      if kind == .claude { onQuotaModelHintsSourceChanged?() }
+      return
+    }
     guard store?.updateModelCache(kind: kind, choice: choice) != false else {
       if kind == .claude { onQuotaModelHintsSourceChanged?() }
       return
     }
+    onSessionModelChoiceRecorded?(source, choice, validity)
     onModelChoiceUpdated?(source, choice)
   }
 }
 
 extension HarnessHub {
-  func onRootStartingInboxEnqueued() {
-    setUnreadCompletion(false)
-  }
-
   func onSessionCommitted(_ session: HarnessSession, entries: [HarnessEntry]) {
     guard !closing else { return }
     let didChangeTitle = materializeIfFirstRootDelivery(session: session, entries: entries)
@@ -292,19 +298,6 @@ extension HarnessHub {
     flushDatabaseIfReady()
     if didChangeTitle { notify(.titleChanged(title)) }
     notify(.entriesAppended(sessionId: session.id, entries: entries))
-  }
-
-  func onSessionPendingChanged(_ session: HarnessSession, emitsLiveProgress: Bool) {
-    guard !closing else { return }
-    if emitsLiveProgress {
-      emitLiveProgressIfChanged(for: session)
-    }
-    notify(.pendingChanged(sessionId: session.id))
-  }
-
-  func onSessionStateChanged(_ session: HarnessSession) {
-    guard !closing else { return }
-    notify(.sessionsChanged)
   }
 
   func withDatabaseBatch<T>(_ body: () throws -> T) rethrows -> T {

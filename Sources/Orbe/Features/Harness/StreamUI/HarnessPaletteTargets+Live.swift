@@ -7,6 +7,22 @@ private func boundLiveHub(_ stream: HarnessStreamModel?, _ hub: HarnessHub?) -> 
 }
 
 @MainActor
+private func connectedEffortTarget(
+  hub: HarnessHub?, base: HarnessDefaultEffortSource, kind: HarnessAgentKind
+) -> (conn: HarnessACPConnection, scoped: HarnessProbeSource)? {
+  guard let hub, !hub.closing, hub.rootSession.kind == kind,
+    let conn = hub.rootSession.connection
+  else { return nil }
+  guard
+    let resolved = base.probeStore.probeSourceProvider(
+      kind, conn.probeSource.customAdapterCommand, hub.contextWorkspaceId)
+  else { return nil }
+  let scoped = resolved.inDirectory(hub.cwd)
+  guard scoped.hasSameTarget(as: conn.probeSource) else { return nil }
+  return (conn, scoped)
+}
+
+@MainActor
 private func liveEffortSource(
   hub: HarnessHub, base: HarnessDefaultEffortSource
 ) -> HarnessDefaultEffortSource {
@@ -16,16 +32,25 @@ private func liveEffortSource(
     folder: base.folder,
     probeSource: { [weak hub] kind in
       guard let hub, !hub.closing else { return nil }
-      guard hub.rootSession.kind == kind, let conn = hub.rootSession.connection else {
+      guard hub.rootSession.kind == kind, hub.rootSession.connection != nil else {
         return base.probeSource(kind)
       }
-      guard
-        let resolved = base.probeStore.probeSourceProvider(
-          kind, conn.probeSource.customAdapterCommand, hub.contextWorkspaceId)
-      else { return nil }
-      let scoped = resolved.inDirectory(hub.cwd)
-      guard scoped.hasSameTarget(as: conn.probeSource) else { return nil }
-      return scoped
+      return connectedEffortTarget(hub: hub, base: base, kind: kind)?.scoped
+    },
+    connectedContext: { [weak hub] kind in
+      guard let (conn, scoped) = connectedEffortTarget(hub: hub, base: base, kind: kind) else {
+        return nil
+      }
+      return .init(
+        target: scoped,
+        reportedEffort: { model in
+          let reported = conn.reportedConfig()
+          guard reported.model == model else { return nil }
+          let options = reported.effort?.selectableOptions(for: kind) ?? []
+          if kind == .agy, options.isEmpty { return nil }
+          return HarnessEffortCandidates(options: options, recommended: nil)
+        },
+        openingEffort: kind == .agy ? conn.openingEffort : nil)
     })
 }
 

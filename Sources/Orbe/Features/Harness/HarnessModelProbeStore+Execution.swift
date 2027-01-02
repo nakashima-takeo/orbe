@@ -1,26 +1,36 @@
 import Foundation
 
 extension HarnessModelProbeStore {
+  enum RunningProbeResolution {
+    case resolved(HarnessModelProbeResponse)
+    case proceed(source: HarnessProbeSource, key: ProbeKey)
+  }
+
   func resolveRunningProbe(
-    for source: HarnessProbeSource, key: ProbeKey
-  ) async -> HarnessModelProbeResponse? {
+    for initialSource: HarnessProbeSource, key initialKey: ProbeKey
+  ) async -> RunningProbeResolution {
+    var source = initialSource
+    var key = initialKey
     while true {
       guard !isTerminating else {
-        return .init(source: source, result: .failed(HarnessMessages.modelProbeTerminating))
+        return .resolved(
+          .init(source: source, result: .failed(HarnessMessages.modelProbeTerminating)))
       }
       guard var running = runningProbes[key],
         running.settledSource?.hasSameTarget(as: source) != false
-      else { return nil }
+      else { return .proceed(source: source, key: key) }
       if !running.isExpired(for: source.workspaceId) {
         running.addRequester(workspaceId: source.workspaceId)
         runningProbes[key] = running
-        return await .joined(by: source, task: running.task)
+        return .resolved(await .joined(by: source, task: running.task))
       }
       guard (try? await HarnessTaskWait.value(of: running.task)) != nil else {
-        return .init(source: source, result: .failed(HarnessMessages.modelProbeCancelled))
+        return .resolved(
+          .init(source: source, result: .failed(HarnessMessages.modelProbeCancelled)))
       }
       guard !isTerminating else {
-        return .init(source: source, result: .failed(HarnessMessages.modelProbeTerminating))
+        return .resolved(
+          .init(source: source, result: .failed(HarnessMessages.modelProbeTerminating)))
       }
       let current = probeSourceProvider(
         source.kind, source.customAdapterCommand, source.workspaceId
@@ -34,8 +44,11 @@ extension HarnessModelProbeStore {
       guard let current, current.hasSameConfiguration(as: source),
         allowsUnresolvedAgyTransition || current.hasSameTarget(as: source)
       else {
-        return .init(source: source, result: .failed(HarnessMessages.modelProbeCancelled))
+        return .resolved(
+          .init(source: source, result: .failed(HarnessMessages.modelProbeCancelled)))
       }
+      source = current
+      key = ProbeKey(current)
     }
   }
 
@@ -48,10 +61,12 @@ extension HarnessModelProbeStore {
         continue
       }
       guard target.commands.includes(key.customAdapterCommand) else { continue }
-      running.requestingWorkspaces.subtract(target.workspaces)
-      if target.includeUnscoped { running.hasUnscopedRequester = false }
       running.validity.expire(for: scope)
-      if running.hasRequesters, !running.validity.isEmpty {
+      running.requestingWorkspaces = running.requestingWorkspaces.filter {
+        running.validity.contains($0)
+      }
+      if !running.validity.contains(nil) { running.hasUnscopedRequester = false }
+      if running.hasRequesters {
         runningProbes[key] = running
       } else {
         cancelRunningProbe(running, key: key)
@@ -83,17 +98,25 @@ extension HarnessModelProbeStore {
     guard !isTerminating, !Task.isCancelled, isCurrent else {
       return .failed(HarnessMessages.modelProbeCancelled)
     }
-    let current = probeSourceProvider(kind, source.customAdapterCommand, source.workspaceId)
-    guard current?.inDirectory(source.cwd).hasSameTarget(as: source) == true else {
+    var effectiveSource = source
+    if !validity.contains(source.workspaceId) {
+      effectiveSource.workspaceId =
+        running?.requestingWorkspaces.sorted { $0.uuidString < $1.uuidString }.first
+    }
+    let current = probeSourceProvider(
+      kind, effectiveSource.customAdapterCommand, effectiveSource.workspaceId)
+    guard current?.inDirectory(effectiveSource.cwd).hasSameTarget(as: effectiveSource) == true
+    else {
       setStatus(.idle, for: source)
       return .failed(HarnessMessages.modelProbeCancelled)
     }
     switch outcome {
     case .fetched(let choice, let origin, let efforts):
       let confirmed = effortCatalog.recordFetched(
-        efforts, for: kind, startedAt: startedAt, source: source, validity: validity)
+        efforts, for: kind, startedAt: startedAt, source: effectiveSource, validity: validity)
       return finishFetched(
-        from: source, choice: choice, origin: origin, efforts: confirmed, validity: validity)
+        from: effectiveSource, choice: choice, origin: origin, efforts: confirmed,
+        validity: validity)
     case .unavailable(let message), .failed(let message):
       let sanitized = HarnessTextSanitizer.sanitizeErrorMessage(
         message, fallback: HarnessMessages.modelProbeInvalidResponse)

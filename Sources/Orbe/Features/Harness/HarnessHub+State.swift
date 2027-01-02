@@ -239,9 +239,31 @@ extension HarnessHub {
 }
 
 extension HarnessHub {
+  func onRootStartingInboxEnqueued() {
+    setUnreadCompletion(false)
+  }
+
+  func onSessionPendingChanged(_ session: HarnessSession, emitsLiveProgress: Bool) {
+    guard !closing else { return }
+    if emitsLiveProgress {
+      emitLiveProgressIfChanged(for: session)
+    }
+    notify(.pendingChanged(sessionId: session.id))
+  }
+
+  func onSessionStateChanged(_ session: HarnessSession) {
+    guard !closing else { return }
+    notify(.sessionsChanged)
+  }
+
+  func onSessionConnectionChanged() {
+    onConnectionChanged?()
+  }
+
   func onSessionConnected(_ session: HarnessSession, modelChoice: HarnessModelChoice?) {
     guard !closing, let connection = session.connection else { return }
-    recordModelChoice(modelChoice, from: connection.probeSource)
+    recordModelChoice(
+      modelChoice, from: connection.probeSource, validity: connection.cacheValidity)
     recordOpeningEffort(of: session)
     recordAvailableCommands(of: session)
     flushDatabaseIfReady()
@@ -249,7 +271,8 @@ extension HarnessHub {
 
   func onSessionConfigUpdated(_ session: HarnessSession, modelChoice: HarnessModelChoice?) {
     guard !closing, let connection = session.connection else { return }
-    recordModelChoice(modelChoice, from: connection.probeSource)
+    recordModelChoice(
+      modelChoice, from: connection.probeSource, validity: connection.cacheValidity)
     recordReportedEffort(of: session)
     if session.kind == .claude, modelChoice == nil { onQuotaModelHintsSourceChanged?() }
     flushDatabaseIfReady()

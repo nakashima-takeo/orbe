@@ -40,6 +40,10 @@ final class HarnessModelProbeStore {
     }
   }
 
+  struct ConnectedEffortQuery: Equatable, Sendable {
+    let openingEffort: String?
+  }
+
   struct EffortQuery {
     let kind: HarnessAgentKind
     let workspaceId: UUID?
@@ -119,16 +123,20 @@ final class HarnessModelProbeStore {
   }
 
   func fetchModels(
-    from source: HarnessProbeSource, condition: HarnessModelProbeCondition
+    from initialSource: HarnessProbeSource, condition: HarnessModelProbeCondition
   ) async -> HarnessModelProbeResponse {
+    let source: HarnessProbeSource
+    let key: ProbeKey
+    switch await resolveRunningProbe(for: initialSource, key: ProbeKey(initialSource)) {
+    case .resolved(let existing): return existing
+    case .proceed(let resolvedSource, let resolvedKey):
+      source = resolvedSource
+      key = resolvedKey
+    }
     func respond(_ result: HarnessModelProbeResult) -> HarnessModelProbeResponse {
       HarnessModelProbeResponse(source: source, result: result)
     }
     let kind = source.kind
-    let key = ProbeKey(source)
-    if let existing = await resolveRunningProbe(for: source, key: key) {
-      return existing
-    }
     guard needsProbe(for: source, condition: condition) else {
       clearFailure(for: source)
       return respond(
@@ -208,18 +216,29 @@ final class HarnessModelProbeStore {
     model: String,
     folder: String,
     customAdapterCommand: String?? = nil, workspaceId: UUID? = nil,
-    fallback: HarnessEffortCandidates? = nil
+    fallback: HarnessEffortCandidates? = nil,
+    connected: ConnectedEffortQuery? = nil
   ) async -> String? {
     let command = customAdapterCommand ?? customAdapterCommandProvider(kind)
     guard let source = probeSourceProvider(kind, command, workspaceId) else { return nil }
     let target = source.inDirectory(folder)
-    let candidates = effortCatalog.candidates(for: target, model: model) ?? fallback
+    let candidates =
+      (connected != nil
+        ? effortCatalog.connectedCandidates(for: target, model: model)
+        : effortCatalog.candidates(for: target, model: model))
+      ?? fallback
     guard candidates?.options.isEmpty != true else { return nil }
     let query = HarnessCLIEffortQuery(
       kind: kind, model: model, cwd: folder, options: candidates?.options ?? [],
       recommended: candidates?.recommended)
     guard query.params != nil else {
-      return query.value(atOpening: effortCatalog.openingEffort(for: target))
+      let opening =
+        if let connected {
+          connected.openingEffort
+        } else {
+          effortCatalog.openingEffort(for: target)
+        }
+      return query.value(atOpening: opening)
     }
     guard !isTerminating, !isAdapterMutating(kind), canLaunchCLI(folder) else { return nil }
     beginProbe(kind)

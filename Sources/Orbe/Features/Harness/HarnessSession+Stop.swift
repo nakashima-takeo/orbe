@@ -35,6 +35,7 @@ extension HarnessSession {
       mcpServer = nil
       advanceConnectionToken()
       process = .closing
+      host?.onSessionConnectionChanged()
       await closeConnection(conn, kind: kind, server: server)
     }
     if let server = mcpServer {
@@ -212,9 +213,11 @@ extension HarnessSession {
           self, result: .failed(.general(HarnessMessages.turnConnectionLostError)))
       }
       if kind == .claude { host.onQuotaModelHintsSourceChanged?() }
+      host.onSessionConnectionChanged()
       host.onSessionStateChanged(self)
     } else {
       transcript.resetConnectionToolTracking()
+      host?.onSessionConnectionChanged()
     }
   }
 

@@ -14,18 +14,6 @@ enum HarnessModelCacheSource: Equatable, Sendable {
     }
   }
 
-  func retains(_ other: Self) -> Bool {
-    switch (self, other) {
-    case (.probe(let a, _), .probe(let b, _)),
-      (.probe(let a, _), .conversation(let b, _)),
-      (.conversation(let a, _), .probe(let b, _)),
-      (.conversation(let a, _), .conversation(let b, _)):
-      !a.hasSameTarget(as: b)
-    case (.stored, _), (_, .stored):
-      false
-    }
-  }
-
   func isValid(for current: HarnessProbeSource) -> Bool {
     switch self {
     case .conversation(let source, let validity):
@@ -55,11 +43,76 @@ extension HarnessHubRegistry {
     return nil
   }
 
-  private func cache(
-    _ choice: HarnessModelChoice, for kind: HarnessAgentKind, from source: HarnessModelCacheSource
+  private func insertCache(
+    _ choice: HarnessModelChoice, for kind: HarnessAgentKind, from entry: HarnessModelCacheSource
   ) {
-    let other = modelCaches[kind]?.filter { source.retains($0.source) } ?? []
-    modelCaches[kind] = [HarnessCachedModelChoice(choice: choice, source: source)] + other
+    let other: [HarnessCachedModelChoice]
+    switch entry {
+    case .stored:
+      other = []
+    case .conversation(let source, let validity), .probe(let source, let validity):
+      other = (modelCaches[kind] ?? []).compactMap { existing in
+        switch existing.source {
+        case .stored:
+          return nil
+        case .conversation(let otherSource, let otherValidity):
+          guard otherSource.hasSameTarget(as: source) else { return existing }
+          let kept = otherValidity.subtracting(validity)
+          guard !kept.isEmpty else { return nil }
+          return HarnessCachedModelChoice(
+            choice: existing.choice, source: .conversation(otherSource, validity: kept))
+        case .probe(let otherSource, let otherValidity):
+          guard otherSource.hasSameTarget(as: source) else { return existing }
+          let kept = otherValidity.subtracting(validity)
+          guard !kept.isEmpty else { return nil }
+          return HarnessCachedModelChoice(
+            choice: existing.choice, source: .probe(otherSource, validity: kept))
+        }
+      }
+    }
+    modelCaches[kind] = [HarnessCachedModelChoice(choice: choice, source: entry)] + other
+  }
+
+  private func subtractLiveValidity(
+    for kind: HarnessAgentKind, matching source: HarnessProbeSource,
+    from validity: inout HarnessCacheValidityScope
+  ) {
+    for hub in activeHubs where !hub.closing {
+      for session in hub.sessionList where session.kind == kind && session.process == .ready {
+        guard let conn = session.connection, conn.probeSource.hasSameTarget(as: source),
+          !HarnessModelCatalog.sanitizeOptions(from: session.currentModelChoice).isEmpty
+        else { continue }
+        validity = validity.subtracting(conn.cacheValidity)
+        if validity.isEmpty { return }
+      }
+    }
+  }
+
+  private func subtractAuthoritativeCacheValidity(
+    for kind: HarnessAgentKind, matching source: HarnessProbeSource,
+    from validity: inout HarnessCacheValidityScope
+  ) {
+    for entry in modelCaches[kind] ?? [] {
+      let entryValidity: HarnessCacheValidityScope
+      switch entry.source {
+      case .conversation(let entrySource, let scope):
+        guard entrySource.hasSameTarget(as: source) else { continue }
+        entryValidity = scope
+      case .probe(let entrySource, let scope):
+        guard entrySource.hasSameTarget(as: source),
+          entrySource.globalGeneration == source.globalGeneration
+        else { continue }
+        entryValidity = scope
+      case .stored:
+        continue
+      }
+      guard
+        HarnessModelCatalogResolvedOptions(source: .cached, choice: entry.choice).currentModel
+          != nil
+      else { continue }
+      validity = validity.subtracting(entryValidity)
+      if validity.isEmpty { return }
+    }
   }
 
   func expireModelCache(for kind: HarnessAgentKind, scope: HarnessAdapterInvalidationScope) {
@@ -106,22 +159,51 @@ extension HarnessHubRegistry {
     source: HarnessProbeSource? = nil,
     validity: HarnessCacheValidityScope = .all
   ) -> HarnessModelCacheCommitResult {
-    let existing = HarnessModelCatalog.resolveOptions(
-      for: kind, hubRegistry: self, source: source)
-    guard !existing.preservesModels(over: origin) else { return .preservedAuthoritative }
+    guard let source else {
+      return commitStoredModelCache(kind: kind, choice: choice, origin: origin)
+    }
+    var remainingValidity = validity
+    subtractLiveValidity(for: kind, matching: source, from: &remainingValidity)
+    if origin == .cliModels {
+      subtractAuthoritativeCacheValidity(for: kind, matching: source, from: &remainingValidity)
+    }
+    guard !remainingValidity.isEmpty else { return .preservedAuthoritative }
     guard !choice.configId.isEmpty else { return .failed }
     guard store?.updateModelCache(kind: kind, choice: choice) != false else { return .failed }
-    cache(choice, for: kind, from: source.map { .probe($0, validity: validity) } ?? .stored)
+    insertCache(choice, for: kind, from: .probe(source, validity: remainingValidity))
     if origin == .acp {
-      for hub in activeHubs { hub.clearVerifiedModelChoice(for: kind, matching: source) }
+      for hub in activeHubs where remainingValidity.contains(hub.contextWorkspaceId) {
+        hub.clearVerifiedModelChoice(for: kind, matching: source)
+      }
     }
     if kind == .claude { emitQuotaModelHintsChangeIfNeeded() }
     return .saved
   }
 
-  func recordSessionModelChoice(_ choice: HarnessModelChoice, from source: HarnessProbeSource) {
+  private func commitStoredModelCache(
+    kind: HarnessAgentKind,
+    choice: HarnessModelChoice,
+    origin: HarnessModelCacheOrigin
+  ) -> HarnessModelCacheCommitResult {
+    let existing = HarnessModelCatalog.resolveOptions(for: kind, hubRegistry: self, source: nil)
+    guard !existing.preservesModels(over: origin) else { return .preservedAuthoritative }
+    guard !choice.configId.isEmpty else { return .failed }
+    guard store?.updateModelCache(kind: kind, choice: choice) != false else { return .failed }
+    insertCache(choice, for: kind, from: .stored)
+    if origin == .acp {
+      for hub in activeHubs { hub.clearVerifiedModelChoice(for: kind, matching: nil) }
+    }
+    if kind == .claude { emitQuotaModelHintsChangeIfNeeded() }
+    return .saved
+  }
+
+  func recordSessionModelChoice(
+    _ choice: HarnessModelChoice, from source: HarnessProbeSource,
+    validity: HarnessCacheValidityScope = .all
+  ) {
+    guard !validity.isEmpty else { return }
     let kind = source.kind
-    cache(choice, for: kind, from: .conversation(source))
+    insertCache(choice, for: kind, from: .conversation(source, validity: validity))
     onModelCacheUpdated?(source, choice)
     if kind == .claude { emitQuotaModelHintsChangeIfNeeded() }
   }

@@ -218,13 +218,10 @@ extension HarnessUsageStore {
   ) {
     for (key, running) in currentRefresh
     where key.kind == .agy && target.commands.includes(key.agyCommand) {
-      let beforeCount = running.requestingWorkspaces.count
       running.requestingWorkspaces.subtract(target.workspaces)
-      let removedWorkspace = running.requestingWorkspaces.count < beforeCount
       let replaced = target.affectsFront && key.agyCommand != customAdapterCommandProvider(.agy)
-      let removedUnscoped = (target.includeUnscoped || replaced) && running.hasUnscopedRequester
       if target.includeUnscoped || replaced { running.hasUnscopedRequester = false }
-      if !running.hasRequesters, removedWorkspace || removedUnscoped || replaced {
+      if !running.hasRequesters {
         detachRefresh(key)
       }
     }
