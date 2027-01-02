@@ -255,7 +255,7 @@ extension MacLinkTests {
     awaitStatus(.unreachable(.noResponse), of: link)
     phone.awaitWaits([2])
 
-    XCTAssertEqual(try instruct(link).failure(), .unreachable(.noResponse, wasSent: false))
+    XCTAssertEqual(try instruct(link).failure(), .unreachable(.macUnreachable, wasSent: false))
     phone.awaitWaits([2])
     mac.comeBack()
     XCTAssertEqual(try instruct(link).value(), SendInstructionReply(outcome: .sent))

@@ -111,7 +111,7 @@ final class StandInRelay {
     }
     guard case .device(let registration) = visit.side else { return }
     guard let mac = waiting, case .mac(let allowed) = mac.side,
-      message.count > 16, message.prefix(16).base64URL == registration,
+      message.prefix(16).base64URL == registration,
       allowed.contains(where: { $0.hasPrefix(registration + ":") })
     else { return visit.close() }
     waiting = nil

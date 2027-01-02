@@ -187,8 +187,9 @@ final class RelayRouteTests: OrbeTestCase {
     mac.clock.advance(by: 10)
     XCTAssertEqual(mac.access.status, .relay(.unreachable))
 
-    relay.isSilent = false
     mac.clock.advance(by: RegistrationOffer.lifetime)
+    relay.isSilent = false
+    mac.network.change()
     pumpMain(until: { mac.access.registrationInfo != nil }, "QR コードが出ない")
     let offer = try XCTUnwrap(mac.access.offer)
     XCTAssertEqual(

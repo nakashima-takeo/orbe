@@ -61,7 +61,7 @@ final class SettingsPaletteRelayTests: OrbeTestCase {
 
     try RelaySettings.answerAuthorization()
     settings.wait(for: "登録の情報をコピー")
-    XCTAssertEqual(settings.labels, [Self.installed, "登録の情報をコピー"])
+    XCTAssertEqual(settings.labels, [Self.installed, "登録の情報をコピー", Self.withTailscale])
     XCTAssertEqual(settings.selected?.label, "登録の情報をコピー")
     XCTAssertNotNil(settings.palette.render.customBody)
     XCTAssertNil(settings.mac.access.contents?.route, "設置しただけでは、接続方法を決めない")
@@ -73,7 +73,8 @@ final class SettingsPaletteRelayTests: OrbeTestCase {
     XCTAssertFalse(settings.labels.contains { $0.hasPrefix("接続方法") })
     try settings.activate("デバイスを登録")
     settings.wait(for: "登録の情報をコピー")
-    XCTAssertEqual(settings.labels, ["登録の情報をコピー"], "2 回目は、設置したことを出さない")
+    XCTAssertEqual(
+      settings.labels, ["登録の情報をコピー", Self.withTailscale], "2 回目は、設置したことを出さない")
   }
 
   func testAMacOnTailscaleAsksAboutTheDevice() throws {

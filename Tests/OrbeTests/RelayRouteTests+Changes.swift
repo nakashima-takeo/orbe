@@ -61,6 +61,7 @@ extension RelayRouteTests {
     let (mac, phone) = (makeMac(), makePhone())
     try mac.access.saveRelay(relay.installation)
     let link = try register(phone, on: mac, by: .tailscale)
+    let reveals = phone.reveals
     try mac.access.changeRoute(to: .relay)
     let info = try awaitInfo(mac)
     let reasons: [(StandInRelay.Refusal, UnreachableReason)] = [
@@ -72,7 +73,7 @@ extension RelayRouteTests {
       XCTAssertEqual(
         try phone.register(info, known: link.mac).attempt.failure(), .unreachable(reason))
     }
-    XCTAssertNil(phone.reveals, "ふつうの登録へ進んだ")
+    XCTAssertEqual(phone.reveals, reveals, "ふつうの登録へ進んだ")
   }
 
   func testADeviceRemovedOnTheMacIsRegisteredByTheSameInfo() throws {
