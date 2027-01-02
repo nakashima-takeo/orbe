@@ -134,7 +134,9 @@ struct MenuBarDropdownView: View {
             selectable(row)
           }
         }
-        if let working = store.workingSummary {
+        if let working = AttentionSnapshot.workingSummary(
+          store.rows, localization: localization)
+        {
           Rectangle()
             .fill(Color.theme.borderInk.opacity(0.08))
             .frame(height: Theme.Stroke.hairline)

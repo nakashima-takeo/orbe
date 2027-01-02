@@ -52,6 +52,7 @@ final class DesignGallerySnapshotTests: ShotTestCase {
     try section(renderWorkspaceCreateSnapshots(dir:))
     try section(renderUpdateSnapshots(dir:))
     try section(renderAttentionSnapshots(dir:))
+    try section(renderMacNameSnapshots(dir:))
     try section(renderJobListSnapshots(dir:))
     try section(renderHelpSnapshots(dir:))
     try section(renderHarnessSnapshots(dir:))

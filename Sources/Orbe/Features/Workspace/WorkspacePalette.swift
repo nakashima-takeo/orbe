@@ -17,6 +17,7 @@ import SwiftUI
     let dir: String
     let canSetDir: Bool
     let canClose: Bool
+    var mac: String?
     var live: LiveState
   }
 
@@ -174,7 +175,7 @@ import SwiftUI
           label: it.name, dimmed: it.live.dormant,
           customContent: AnyView(
             WorkspaceSwitcherRow(
-              name: it.name, rollup: it.live.rollup,
+              name: it.name, rollup: it.live.rollup, mac: it.mac,
               path: (it.dir as NSString).abbreviatingWithTildeInPath)))
       case .createFlow(let seed):
         let label =

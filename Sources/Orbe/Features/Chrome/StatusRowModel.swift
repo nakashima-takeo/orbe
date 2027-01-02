@@ -24,6 +24,7 @@ enum TrafficLights: Equatable {
 
 @Observable final class StatusRowModel {
   var workspace = ""
+  var mac: String?
   var home: String?
   var strip = TabStrip()
   var selection: Selection = .empty
@@ -68,6 +69,7 @@ enum TrafficLights: Equatable {
 
   struct Snapshot {
     let workspace: String
+    var mac: String?
     let home: String?
     let strip: TabStrip
     let selection: Selection
@@ -77,6 +79,7 @@ enum TrafficLights: Equatable {
 
   func update(_ s: Snapshot) {
     workspace = s.workspace
+    mac = s.mac
     home = s.home
     strip = s.strip
     selection = s.selection

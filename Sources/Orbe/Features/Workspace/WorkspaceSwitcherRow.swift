@@ -3,6 +3,7 @@ import SwiftUI
 struct WorkspaceSwitcherRow: View {
   let name: String
   let rollup: [(state: String, count: Int)]
+  var mac: String?
   let path: String
 
   @Environment(\.chromeFontResolver) private var fontResolver
@@ -18,11 +19,16 @@ struct WorkspaceSwitcherRow: View {
       chips
         .padding(.leading, Theme.Space.span)
       Spacer(minLength: 0)
-      fontResolver.text(path, base: Theme.Typography.meta)
-        .font(Font.theme.meta)
-        .foregroundStyle(Color.theme.textMuted)
-        .lineLimit(1)
-        .truncationMode(.tail)
+      if let mac {
+        MacBadge(name: mac, placement: .row)
+          .padding(.leading, Theme.Space.step)
+          .layoutPriority(1)
+      }
+      TruncatingSlot(path, leading: mac == nil ? 0 : Theme.Space.step) { path in
+        fontResolver.text(path, base: Theme.Typography.meta)
+          .font(Font.theme.meta)
+          .foregroundStyle(Color.theme.textMuted)
+      }
     }
   }
 

@@ -125,6 +125,22 @@ final class AttentionSnapshotTests: OrbeTestCase {
       AttentionSnapshot.workingSummary(AttentionSnapshot.rows(of: [waitingOnly], adding: [])))
   }
 
+  func testWorkingSummaryTellsSameNamedWorkspacesOnOtherMacsApart() {
+    func row(_ tabId: Int, mac: String?) -> AttentionRow {
+      AttentionRow(
+        source: .tab(tabId), workspaceName: "api", mac: mac, title: "tab", state: "working",
+        message: nil, stateChangedAt: Date())
+    }
+    let rows = [row(1, mac: nil), row(2, mac: "Mac mini"), row(3, mac: "Mac mini")]
+    for (language, expected) in [
+      (Language.ja, ["api", "api（Mac mini）"]), (.en, ["api", "api (Mac mini)"]),
+    ] {
+      let summary = AttentionSnapshot.workingSummary(
+        rows, localization: LocalizationStore(language: language))
+      XCTAssertEqual(summary?.names, expected)
+    }
+  }
+
   func testElapsedLabelBoundaries() {
     let now = Date()
     func label(_ seconds: TimeInterval) -> String {

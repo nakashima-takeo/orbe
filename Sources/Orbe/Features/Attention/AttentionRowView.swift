@@ -3,6 +3,8 @@ import SwiftUI
 struct AttentionRowView: View {
   let row: AttentionRow
 
+  private static let elapsedWidth: CGFloat = 26
+
   @Environment(\.agentIconResolver) private var iconResolver
   @Environment(\.chromeFontResolver) private var fontResolver
   @Environment(\.localization) private var l10n
@@ -18,14 +20,16 @@ struct AttentionRowView: View {
           .foregroundStyle(Color.theme.textPrimary)
           .lineLimit(1)
           .layoutPriority(1)
-        Text("›")
-          .font(Font.theme.meta)
-          .foregroundStyle(Color.theme.textMuted)
-        fontResolver.text(row.title, base: Theme.Typography.chrome)
-          .font(Font.theme.chrome)
-          .foregroundStyle(Color.theme.textSecondary)
-          .lineLimit(1)
-          .truncationMode(.tail)
+        TruncatingSlot(row.title) { title in
+          HStack(spacing: Theme.Space.step) {
+            Text("›")
+              .font(Font.theme.meta)
+              .foregroundStyle(Color.theme.textMuted)
+            fontResolver.text(title, base: Theme.Typography.chrome)
+              .font(Font.theme.chrome)
+              .foregroundStyle(Color.theme.textSecondary)
+          }
+        }
         if case .job = row.source {
           MarkGlyph(kind: .job, width: 12, color: Color.theme.textMuted)
         }
@@ -33,11 +37,16 @@ struct AttentionRowView: View {
         if row.inquiryCount > 1 {
           PaletteTag(text: l10n.format(.harnessAttentionInquiryCount, row.inquiryCount))
         }
+        if let mac = row.mac {
+          MacBadge(name: mac, placement: .row)
+            .layoutPriority(1)
+        }
         VisibleTimelineView(.periodic(from: .now, by: 1)) { date in
           Text(AttentionSnapshot.elapsedLabel(from: row.stateChangedAt, to: date))
             .font(Font.theme.meta)
             .foregroundStyle(Color.theme.textMuted)
         }
+        .frame(minWidth: row.mac == nil ? nil : Self.elapsedWidth, alignment: .trailing)
       }
       if let message = row.message {
         fontResolver.text(message, base: Theme.Typography.chrome)
