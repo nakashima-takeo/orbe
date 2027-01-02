@@ -180,7 +180,7 @@ extension HarnessTabBody {
     let timestamp: Date
     if next == .connectFailed, let connectFailureStateChangedAt {
       timestamp = connectFailureStateChangedAt
-    } else if !isNewConnectFailure, let previous, previous.state == next.state {
+    } else if let previous, previous.state == next.state {
       timestamp = previous.stateChangedAt
     } else if let previous, preserveTimestampOnDoneToIdle,
       previous.state == "done", next.state == "idle"

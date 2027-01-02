@@ -31,9 +31,8 @@ extension AppState {
     }
 
     func applies(to tab: Mac.Tab) -> Bool {
-      guard !tab.isDormant else { return false }
-      guard isNewHarness else { return since == tab.activity?.changedAt }
-      guard !tab.acceptsInstruction, !tab.isHeldByJob else { return false }
+      guard isNewHarness else { return !tab.isDormant && since == tab.activity?.changedAt }
+      guard tab.isUnconnectedHarness else { return false }
       guard let activity = tab.activity else { return since == nil }
       switch activity.state {
       case .working:

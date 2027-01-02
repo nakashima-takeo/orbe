@@ -279,7 +279,7 @@ extension ReadRow.Tab {
       agentState: tab.agentState, stateChangedAt: tab.stateChangedAt, message: tab.message,
       isDormant: tab.dormant,
       holdsClearedMessage: tab.kind == "harness" && tab.agentState == nil && !tab.dormant
-        && tab.acceptsInstruction != true,
+        && tab.acceptsInstruction != true && !tab.heldByJob,
       startState: startState)
   }
 }

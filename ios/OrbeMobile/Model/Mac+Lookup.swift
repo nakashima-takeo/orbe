@@ -206,7 +206,7 @@ extension Mac.Contents {
       return nil
     }
     if let failedAt = start.stateChangedAt {
-      guard !tab.isDormant, !tab.acceptsInstruction, !tab.isHeldByJob else { return nil }
+      guard tab.isUnconnectedHarness else { return nil }
       return switch tab.activity?.state {
       case .done where tab.activity?.changedAt == failedAt: start
       case nil: start

@@ -7,7 +7,6 @@ import Foundation
   let ignoringStart: StartRef?
   var sources: Set<Source> = []
   var stallHold: Detail.StallHold?
-  var showsTrustFailureReason = false
   var leftStart: StartRef?
 
   mutating func body(of request: Mac.Request) -> Detail.Body {
@@ -57,16 +56,19 @@ import Foundation
       .status(tab.isHeldByJob ? "ジョブが使用中です" : "現在、指示を受け付けていません"))
   }
 
-  func completionAt(
+  func completion(
     for body: Detail.Body, headerState: Mac.AgentState?, tab: Mac.Tab, ref: TabRef
-  ) -> Date? {
+  ) -> Detail.Completion? {
     guard case .done = headerState, case .content(let content, _) = body else { return nil }
+    if stallHold != nil {
+      guard let activity = tab.activity, case .done = activity.state else { return nil }
+      return .failure(activity.changedAt)
+    }
     return switch content {
     case .conversation(let conversation, _, _)
     where conversation.response != nil || conversation.message != nil:
-      state.macs.completionDate(of: .conversation(ref))
-    case .screen: state.macs.completionDate(of: .screen(ref))
-    case .message(_, heading: nil) where showsTrustFailureReason: tab.activity?.changedAt
+      state.macs.completionDate(of: .conversation(ref)).map(Detail.Completion.content)
+    case .screen: state.macs.completionDate(of: .screen(ref)).map(Detail.Completion.content)
     case .loading, .conversation, .permission, .message: nil
     }
   }
@@ -81,7 +83,6 @@ import Foundation
     let isUnverified = isNewHarness && tab.activity == nil
     if isNewHarness, !isUnverified, message != nil {
       stallHold = Detail.StallHold(snapshot: mac.snapshotID)
-      showsTrustFailureReason = true
     }
     if message != nil, !tab.hasScreen, !tab.acceptsInstruction, !tab.isHeldByJob,
       case .done = tab.activity?.state, failedAt == nil || tab.activity?.changedAt == failedAt

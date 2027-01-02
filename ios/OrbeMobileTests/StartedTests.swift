@@ -376,9 +376,19 @@ extension StartedTests {
       #expect(state.macs.all.start(start) == nil)
       #expect(state.macs.all.tab(tab)?.activity?.changedAt == tabAt)
     }
+  }
 
-    setup(startState: .notStarted, startAt: at, tabAt: at)
-    macs.markRead(tab)
+  @Test("開始行のない未接続ハーネスタブの画面を離れると、未読の接続失敗状態を消去する")
+  func marksLeftUnconnectedHarnessTab() {
+    openTab { row in
+      row.startID = nil
+      row.kind = .harness
+      row.agent = "claude"
+      row.activity = Mac.Activity(state: .done(message: "接続に失敗しました"), changedAt: Date())
+      row.acceptsInstruction = false
+    }
+    state.open(.detail(.tab(tab)))
+    state.path = []
     #expect(state.macs.all.tab(tab)?.activity == nil)
   }
 }

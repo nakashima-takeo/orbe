@@ -45,6 +45,11 @@ struct Detail: Equatable {
     }
   }
 
+  enum Completion: Equatable {
+    case content(Date)
+    case failure(Date)
+  }
+
   struct StallHold: Equatable {
     var snapshot: UUID?
   }
@@ -52,16 +57,19 @@ struct Detail: Equatable {
   var header: Header
   var body: Body
   var sources: Set<Source> = []
-  private(set) var completionAt: Date?
+  private var completion: Completion?
   private var stallHold: StallHold?
   fileprivate var leftStart: StartRef?
 
-  var displayedFailureAt: Date? {
-    switch body {
-    case .start(let start) where start.state == .failed: completionAt
-    case .content(.message(_, heading: nil), _): completionAt
-    case .start, .request, .content: nil
+  var completionAt: Date? {
+    switch completion {
+    case .content(let date), .failure(let date): date
+    case nil: nil
     }
+  }
+
+  var displayedFailureAt: Date? {
+    if case .failure(let date) = completion { date } else { nil }
   }
 }
 
@@ -91,7 +99,7 @@ extension Detail {
         } else {
           reader.body(of: tab, ref)
         }
-      completionAt = reader.completionAt(for: body, headerState: header.state, tab: tab, ref: ref)
+      completion = reader.completion(for: body, headerState: header.state, tab: tab, ref: ref)
     case .request(let ref):
       guard let request = contents.requests.first(where: { $0.id == ref.id }),
         let origin = contents.origin(of: request)
@@ -108,7 +116,7 @@ extension Detail {
         title: isStarting ? start.title : "新しい会話", agent: isStarting ? start.agent : nil,
         mac: label, state: isStarting ? .working : nil)
       body = .start(start)
-      completionAt = start.state == .failed ? start.stateChangedAt : nil
+      completion = start.state == .failed ? start.stateChangedAt.map(Completion.failure) : nil
       if !isStarting {
         let workspace = WorkspaceRef(mac: mac.id, id: start.workspaceID)
         reader.sources = [.start(ref), .startOptions(workspace), .worktreeSources(workspace)]
@@ -173,7 +181,7 @@ extension Detail {
   ) -> Detail {
     guard let stallHold, let ref = state.macs.all.tab(shownBy: subject),
       let mac = state.macs.all[ref.mac], let tab = mac.contents?.tab(ref.id),
-      tab.activity == nil, !tab.isDormant, !tab.acceptsInstruction, !tab.isHeldByJob
+      tab.activity == nil, tab.isUnconnectedHarness
     else { return current }
     let dismissed = mac.contents?.stalledStart(of: tab).map { StartRef(mac: mac.id, id: $0.id) }
     guard footer?.dismissing == nil || dismissed == footer?.dismissing else { return current }
@@ -195,7 +203,7 @@ extension Detail {
     detail.body = body
     if let header { detail.header = header } else { detail.header.state = nil }
     detail.sources = []
-    detail.completionAt = nil
+    detail.completion = nil
     detail.stallHold = nil
     return detail
   }
