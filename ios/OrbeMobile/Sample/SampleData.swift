@@ -32,7 +32,8 @@ struct SampleData {
         offersWorktrees: true),
       Mac(
         id: Self.macMini, name: "Mac mini",
-        link: isMacMiniOffline ? .unreachable(.noAnswer, lastConnected: today(14, 38)) : .connected,
+        link: isMacMiniOffline
+          ? .unreachable(.macAbsent, lastConnected: today(14, 38)) : .connected,
         contents: mini, offersWorktrees: true),
     ]
   }
