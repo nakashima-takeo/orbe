@@ -76,7 +76,7 @@ extension RemoteAccessSubpaletteController {
       try? access.removeRelay()
       show(.list, selecting: .register)
     case .reopenBrowser: installer?.reopenPage()
-    case .openCloudflare: RelayInstaller.connectedApplications.map(ExternalOpener.open)
+    case .openConnectedApplications: RelayInstaller.connectedApplications.map(ExternalOpener.open)
     default: break
     }
   }

@@ -23,7 +23,7 @@ enum RemoteAccessRows {
     case forgetRelay
     case retrySetup
     case reopenBrowser
-    case openCloudflare
+    case openConnectedApplications
     case pushStatus
     case unregister(Data)
     case decline(PendingRegistration.Candidate)

@@ -163,7 +163,9 @@ extension L10n {
         + "Revoke Orbe’s authorization under Connected Applications in Cloudflare. "
         + "Even if you don’t, the authorization expires in 1 hour."
     ),
-    .settingsRelayOpenCloudflare: ("Cloudflare の画面を開く", "Open Cloudflare"),
+    .settingsRelayOpenConnectedApplications: (
+      "「接続済みアプリケーション」を開く", "Open Connected Applications"
+    ),
 
     .settingsRelayNewProgram: ("新しいプログラムがあります", "A new program is available"),
     .settingsRelayReinstall: ("もう一度設置", "Set Up Again"),

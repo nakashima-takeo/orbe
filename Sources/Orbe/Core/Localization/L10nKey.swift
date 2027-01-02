@@ -1429,7 +1429,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsRelayNotSaved
   case settingsRelayLeftover
   case settingsRelayNotRevoked
-  case settingsRelayOpenCloudflare
+  case settingsRelayOpenConnectedApplications
   case settingsRelayNewProgram
   case settingsRelayReinstall
   case settingsRelayReinstallNote

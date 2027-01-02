@@ -216,7 +216,7 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
     case .close: _ = goBack()
     case .renew, .registerBy, .route, .changeRoute: handleRoute(row)
     case .relay, .reinstallRelay, .deleteRelay, .forgetRelay, .retrySetup, .reopenBrowser,
-      .openCloudflare:
+      .openConnectedApplications:
       handleRelay(row)
     case .devicesHeader, .failure, .prompt, .pushStatus: break
     }

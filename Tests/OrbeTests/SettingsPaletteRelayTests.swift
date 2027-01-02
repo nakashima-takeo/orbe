@@ -56,7 +56,7 @@ final class SettingsPaletteRelayTests: OrbeTestCase {
     XCTAssertEqual(
       settings.labels,
       [
-        Self.authorizing + Self.stuck, "ブラウザーをもう一度開く", "Cloudflare の画面を開く", Self.withTailscale,
+        Self.authorizing + Self.stuck, "ブラウザーをもう一度開く", "「接続済みアプリケーション」を開く", Self.withTailscale,
       ])
 
     try RelaySettings.answerAuthorization()
@@ -143,11 +143,11 @@ final class SettingsPaletteRelayTests: OrbeTestCase {
     XCTAssertEqual(
       settings.labels,
       [
-        "Cloudflare の許可を確認できませんでした。" + Self.stuck, "再試行", "Cloudflare の画面を開く",
+        "Cloudflare の許可を確認できませんでした。" + Self.stuck, "再試行", "「接続済みアプリケーション」を開く",
         Self.withTailscale,
       ])
     let opened = TestIsolation.openedExternally.count
-    try settings.activate("Cloudflare の画面を開く")
+    try settings.activate("「接続済みアプリケーション」を開く")
     XCTAssertEqual(TestIsolation.openedExternally.count, opened + 1)
     settings.palette.render.onEscape()
     XCTAssertEqual(settings.labels, ["接続を受け付ける  オン", "デバイスを登録", "通知の鍵"])
@@ -195,7 +195,7 @@ final class SettingsPaletteRelayTests: OrbeTestCase {
       ),
       (
         .init(status: 403, reason: "refused"),
-        ["中継サーバーに拒否されました。「中継サーバー」から、もう一度設置してください", "もう一度設置"]
+        ["中継サーバーに拒否されました。もう一度設置してください。", "もう一度設置"]
       ),
     ]
     for (refusal, labels) in refusals {

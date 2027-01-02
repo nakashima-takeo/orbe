@@ -48,7 +48,7 @@ extension RemoteAccessRows {
     let reopen = action(
       .reopenBrowser, .settingsRelayReopen, note: [l10n.string(.settingsRelayReopenNote)],
       l10n: l10n)
-    return [status, reopen] + (hasReturned ? [openCloudflare(l10n: l10n)] : [])
+    return [status, reopen] + (hasReturned ? [openConnectedApplications(l10n: l10n)] : [])
   }
 
   static func setupFailure(
@@ -64,7 +64,7 @@ extension RemoteAccessRows {
         ? action(
           .forgetRelay, .settingsRelayForget, note: forgetNotes.map { l10n.string($0) }, l10n: l10n)
         : nil,
-      failure.reason == .authorizationTimedOut ? openCloudflare(l10n: l10n) : nil,
+      failure.reason == .authorizationTimedOut ? openConnectedApplications(l10n: l10n) : nil,
     ].compactMap(\.self)
   }
 
@@ -90,11 +90,16 @@ extension RemoteAccessRows {
   }
 
   static func addingRevocation(to rows: [Row], l10n: LocalizationStore) -> [Row] {
-    let link = rows.contains { $0.kind == .openCloudflare } ? [] : [openCloudflare(l10n: l10n)]
+    let link =
+      rows.contains { $0.kind == .openConnectedApplications }
+      ? [] : [openConnectedApplications(l10n: l10n)]
     return [failure(l10n.string(.settingsRelayNotRevoked))] + rows + link
   }
 
-  private static func openCloudflare(l10n: LocalizationStore) -> Row {
-    (.openCloudflare, PaletteModel.RowItem(label: l10n.string(.settingsRelayOpenCloudflare)))
+  private static func openConnectedApplications(l10n: LocalizationStore) -> Row {
+    (
+      .openConnectedApplications,
+      PaletteModel.RowItem(label: l10n.string(.settingsRelayOpenConnectedApplications))
+    )
   }
 }

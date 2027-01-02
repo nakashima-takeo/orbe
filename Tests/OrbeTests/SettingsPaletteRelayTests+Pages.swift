@@ -157,9 +157,9 @@ extension SettingsPaletteRelayTests {
       + "取り消さなくても、許可は 1 時間で切れます。"
     XCTAssertEqual(
       settings.labels,
-      [Self.installed, notRevoked, "登録の情報をコピー", "Cloudflare の画面を開く", Self.withTailscale])
+      [Self.installed, notRevoked, "登録の情報をコピー", "「接続済みアプリケーション」を開く", Self.withTailscale])
     settings.palette.render.onEscape()
-    XCTAssertEqual(Array(settings.labels.prefix(2)), [notRevoked, "Cloudflare の画面を開く"])
+    XCTAssertEqual(Array(settings.labels.prefix(2)), [notRevoked, "「接続済みアプリケーション」を開く"])
     XCTAssertEqual(settings.selected?.label, "デバイスを登録")
   }
 
