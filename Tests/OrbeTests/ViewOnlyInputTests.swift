@@ -106,6 +106,19 @@ final class ViewOnlyInputTests: OrbeTestCase {
     XCTAssertEqual(requests, [input, input, .gridReceived, .takeControl, input])
   }
 
+  func testTheMainScreenConfirmsTheGridEvenWhenItIsAppliedLate() {
+    let screen = screenInWindow(isAdditional: false, grid: nil, resumeLimit: .nanoseconds(0))
+    PhysicalKey.a.type(into: screen.view)
+    screen.host.send(.grid(ScreenInWindow.grid))
+    pumpMain(until: { screen.host.requests.contains(.gridReceived) }, "知らせを受け取ったと返す")
+
+    let isInput = { (request: ScreenMessage) in
+      if case .input = request { true } else { request == .gridReceived }
+    }
+    XCTAssertEqual(
+      screen.host.requests.filter(isInput), [.input(Array("a".utf8)), .gridReceived])
+  }
+
   func testInputTypedBeforeAnAdditionalScreenKnowsTheGridTakesControl() {
     let screen = ScreenInWindow(
       connectedPair(), isAdditional: true, output: "ready", grid: nil,

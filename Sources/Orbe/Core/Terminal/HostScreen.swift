@@ -16,23 +16,22 @@ final class HostScreen {
     case leave(() -> Void)
     case beginKeystroke
     case endKeystroke
+    case confirmGrid(attachment: Int)
     case resumeReceiving(DispatchSemaphore)
 
     var needsInput: Bool {
       switch self {
       case .send, .leave: true
-      case .beginKeystroke, .endKeystroke, .resumeReceiving: false
+      case .beginKeystroke, .endKeystroke, .confirmGrid, .resumeReceiving: false
       }
     }
   }
-
-  // 異常終了した surface のスレッドは、知らせを返さない。
-  private static let resumeLimit = DispatchTimeInterval.seconds(2)
 
   let connection: HostTerminalConnection
   var onRestore: (() -> Void)?
   private let staysOpenAfterExit: Bool
   private let afterHistoryDelay: (@escaping () -> Void) -> Void
+  private let resumeLimit: DispatchTimeInterval
   private var surface: GhosttySurface?
   private var snapshot: [UInt8] = []
   private var gathered: [UInt8]?
@@ -40,6 +39,7 @@ final class HostScreen {
   private let lock = NSLock()
   private var arguments: [[UInt8]] = []
   private var stage = Stage.awaitingAttach
+  private var attachment = 0
   private var hasRequestedScreen = false
   private var size: TerminalSize?
   private var hasResizedSinceRequest = false
@@ -50,9 +50,11 @@ final class HostScreen {
 
   init(
     _ connection: HostTerminalConnection, staysOpenAfterExit: Bool,
-    afterHistoryDelay: @escaping (@escaping () -> Void) -> Void = HostScreen.afterHistoryDelay
+    afterHistoryDelay: @escaping (@escaping () -> Void) -> Void = HostScreen.afterHistoryDelay,
+    resumeLimit: DispatchTimeInterval = HostScreen.resumeLimit
   ) {
     self.connection = connection
+    self.resumeLimit = resumeLimit
     self.staysOpenAfterExit = staysOpenAfterExit
     self.afterHistoryDelay = afterHistoryDelay
   }
@@ -114,6 +116,7 @@ final class HostScreen {
     lock.withLock {
       guard stage != .stopped else { return }
       stage = .awaitingAttach
+      attachment += 1
       hasRequestedScreen = false
       sharing = ScreenSharing()
     }
@@ -155,10 +158,18 @@ final class HostScreen {
     case .leave(let leave): DispatchQueue.main.async(execute: leave)
     case .beginKeystroke: lock.withLock { sharing.isInKeystroke = true }
     case .endKeystroke: lock.withLock { sharing.isInKeystroke = false }
+    case .confirmGrid(let attachment): confirmGrid(in: attachment)
     case .resumeReceiving(let hasApplied): hasApplied.signal()
     case nil: return false
     }
     return true
+  }
+
+  // つなぎ直した後に返すと、端末ホストは、新しい接続の最初の知らせより前に打った文字を捨てる。
+  private func confirmGrid(in attachment: Int) {
+    lock.withLock {
+      if stage != .stopped, attachment == self.attachment { connection.gridReceived() }
+    }
   }
 
   // 起動の応答より前の大きさは伝えない。伝えると、シェルが起動した直後に、古い大きさで描き直す。
@@ -290,16 +301,17 @@ extension HostScreen {
 
   // 知らせより前の出力は前の状態で、後の出力は新しい状態で扱う。クリップボードの可否は、main と surface のスレッドの両方が見る。
   private func follow(_ grid: TerminalGrid) {
-    let (isNew, isFirst) = lock.withLock {
-      guard stage != .stopped else { return (false, false) }
-      let isFirst = !sharing.isShared
-      let isNew = sharing.receive(grid, isAdditional: connection.isAdditionalScreen, size: size)
+    let isMain = !connection.isAdditionalScreen
+    let (isNew, unconfirmed) = lock.withLock { () -> (Bool, Int?) in
+      guard stage != .stopped else { return (false, nil) }
+      let unconfirmed = isMain && !sharing.isShared ? attachment : nil
+      let isNew = sharing.receive(grid, isAdditional: !isMain, size: size)
       if stage == .awaitingSize {
         stage = .requested
         sharing.needScreen()
       }
       if isNew { sharing.beginFitting() } else { advance() }
-      return (isNew, isFirst)
+      return (isNew, unconfirmed)
     }
     guard isNew else { return }
     let hasApplied = DispatchSemaphore(value: 0)
@@ -313,12 +325,10 @@ extension HostScreen {
         surface.view(columns: grid.columns, rows: grid.rows)
       }
       fit { surface.gridSize }
+      if let unconfirmed { _ = waitForInput(before: .confirmGrid(attachment: unconfirmed)) }
       return waitForInput(before: .resumeReceiving(hasApplied))
     }
-    guard isApplying, hasApplied.wait(timeout: .now() + Self.resumeLimit) == .success
-    else { return }
-    // 知らせより前に打った文字を、先に送り終えている。
-    if isFirst, !connection.isAdditionalScreen { connection.gridReceived() }
+    if isApplying { _ = hasApplied.wait(timeout: .now() + resumeLimit) }
   }
 
   private func advance() {
@@ -336,6 +346,9 @@ extension HostScreen {
     let count = screenCount
     afterHistoryDelay { [weak self] in self?.requestHistory(ifNoScreenSince: count) }
   }
+
+  // 異常終了した surface のスレッドは、知らせを返さない。
+  static let resumeLimit = DispatchTimeInterval.seconds(2)
 
   static func afterHistoryDelay(_ work: @escaping () -> Void) {
     DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 3, execute: work)
