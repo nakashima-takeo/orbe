@@ -3,12 +3,14 @@ import OrbeRemoteClient
 import OrbeRemoteWire
 
 extension Mac {
-  @MainActor init(_ link: any RemoteLink, hiding answered: Set<RequestRef>) {
+  @MainActor init(_ link: any RemoteLink, hiding answered: Set<Request.ID>, ended: Set<Request.ID>)
+  {
     let mac = link.mac
     self.init(
       id: mac.id, name: mac.name, link: Link(link), contents: link.state.map(Contents.init),
-      clockOffset: link.clockOffset, offersWorktrees: link.canStartFromSources)
-    contents?.requests.removeAll { answered.contains(RequestRef(mac: mac.id, id: $0.id)) }
+      clockOffset: link.clockOffset, snapshotID: link.snapshotID, endedRequests: ended,
+      offersWorktrees: link.canStartFromSources)
+    contents?.requests.removeAll { answered.contains($0.id) }
   }
 }
 
@@ -71,7 +73,8 @@ extension Mac.Start {
     self.init(
       id: start.startId, workspaceID: start.workspaceId, agent: start.agent,
       state: State(start.state), number: start.number, name: start.title,
-      excerpt: start.promptExcerpt, message: start.message)
+      excerpt: start.promptExcerpt, message: start.message,
+      stateChangedAt: start.stateChangedAt?.date)
   }
 }
 

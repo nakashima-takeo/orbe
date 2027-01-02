@@ -21,6 +21,7 @@ public final class MacLink {
   public private(set) var mac: RegisteredMac
   public private(set) var status = Status.connecting
   public private(set) var state: RemoteState?
+  public private(set) var snapshotID: UUID?
   public private(set) var clockOffset: TimeInterval = 0
   public private(set) var canStartFromSources = false
   @ObservationIgnored public var pushDestination: PushDestination? {
@@ -181,6 +182,7 @@ public final class MacLink {
     clockOffset = offset
     canStartFromSources = verbs.isSuperset(of: Verb.neededToStartFromSources)
     self.state = state.inOrder
+    snapshotID = UUID()
     mac.name = reply.macName
     mac.lastConnectedAt = date()
     grace?.cancel()

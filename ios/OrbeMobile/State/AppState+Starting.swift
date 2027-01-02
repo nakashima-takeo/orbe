@@ -92,7 +92,7 @@ extension AppState {
           return Outcome(
             notice: "送信しました", next: .detail(.start(StartRef(mac: workspace.mac, id: attempt))))
         case .opened(let tab, let result):
-          var outcome = outcome(of: result, in: tab, since: nil, text: nil)
+          var outcome = outcome(of: result, in: tab, isNewHarness: agent == "harness")
           progress[.instruct(tab)] = outcome.progress
           outcome.progress = nil
           return outcome

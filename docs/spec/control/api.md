@@ -31,6 +31,7 @@ updated: 2027-01-02
 
 - 観測は `agent_state`・`title`（画面同一の表示名実変化 → [chrome](../chrome/chrome.md)。下位変化は非発火、改名・`set_workspace_root` の実変化は発火）・`pwd`・`tab_closed` の 4 種のみ（生 PTY 除外）。全種別・全タブ横断で単調増加 `seq`（プロセス内・非永続）を振り直近履歴を保持する。
 - `agent_state` は遷移時点の `value`・`message`・`sessionId`・失敗 `failed` を同梱し競合を防ぐ。端末喪失・起動失敗・画面残留終了時は `clear` を 1 回発火する。
+- ハーネスの[初回送信時の接続失敗](../agent/notify.md)は、`agent_state` の `value` に `done`、`message` に表示言語に応じた文言を載せ、`sessionId` と `failed` は省略する。既読時の `value` は `clear`、`list_tabs` の `agentState` は未読時に `done`、既読後に `null` となる。
 - 全成功応答最上位に `seq` を載せる。待機系（`wait_for_event`・`prompt_agent`・spawn/resume の ready）は最新でなく**一致イベントの `seq`**を返し、FIFO 順序により次の `after` での取りこぼしを防ぐ。
 
 ## 動詞カテゴリと境界

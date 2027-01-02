@@ -55,11 +55,16 @@ public struct StartConversationReply: Codable, Equatable, Sendable {
   public var outcome: Outcome
   public var tabId: Int?
   public var message: String?
+  public var stateChangedAt: RemoteTimestamp?
 
-  public init(outcome: Outcome, tabId: Int? = nil, message: String? = nil) {
+  public init(
+    outcome: Outcome, tabId: Int? = nil, message: String? = nil,
+    stateChangedAt: RemoteTimestamp? = nil
+  ) {
     self.outcome = outcome
     self.tabId = tabId
     self.message = message
+    self.stateChangedAt = stateChangedAt
   }
 }
 

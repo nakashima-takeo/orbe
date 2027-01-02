@@ -115,6 +115,8 @@ extension HarnessTabRestoreTests {
       SendInstructionReply(
         outcome: .failed,
         message: HarnessConnectFailure.from(HarnessHubError.hubClosed).localizedMessage(.ja)))
+    XCTAssertNil(tab.agentState)
+    XCTAssertTrue(try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake).played.isEmpty)
     XCTAssertNil(tab.harnessBody?.pendingFirstInput)
     XCTAssertEqual(tab.harnessBody?.stash.items, [])
 

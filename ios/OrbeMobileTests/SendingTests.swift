@@ -1,4 +1,5 @@
 import Foundation
+import OrbeRemoteWire
 import Testing
 
 @testable import OrbeMobile
@@ -330,6 +331,20 @@ import Testing
 }
 
 extension SendingTests {
+  @Test("端末の新規会話では開始結果に先行する実行中と完了を送信成功と判定する", arguments: ["working", "done"])
+  func terminalStartedBeforeReply(report: String) async throws {
+    let row = RemoteState.Tab.row(report)
+    let link = FakeLink(.sample(), tabs: [row])
+    link.started = .success(.init(outcome: .notStarted, tabId: row.tabId))
+    let state = AppState(macs: try RemoteMacs.connected(to: link))
+    let workspace = WorkspaceRef(mac: link.mac.id, id: row.workspaceId)
+    state.open(.newConversation(workspace))
+    state[opening: .new(in: workspace)].text = "修正してください"
+    await state.start(.new(in: workspace), at: .folder, agent: "claude")
+    #expect(state.notice == Notice(text: "送信しました"))
+    #expect(state.stall(of: TabRef(mac: link.mac.id, id: row.tabId)) == nil)
+  }
+
   @Test("始めた会話が後から動き出すと、次に書く指示には、届いたかの確認を求めない") func nextInstructionAfterLateStart() async throws {
     macs.start = .notStarted(message: nil)
     state.open(.newConversation(workspace))

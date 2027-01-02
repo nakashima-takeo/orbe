@@ -9,16 +9,19 @@ import OrbeRemoteWire
 
   private(set) var links: [any RemoteLink] = []
   var readings = Readings()
-  private var answered: Set<RequestRef> = []
+  private var answered: [Mac.ID: Set<Mac.Request.ID>] = [:]
+  private var endedRequests: [Mac.ID: Set<Mac.Request.ID>] = [:]
   private var sending = 0
   private var registering: (any RemoteRegistration)?
-  private var isActive = false
+  private(set) var isActive = false
+  private var foregroundGeneration = 0
   private let make: RemoteLinks
   private let pushKeys: PushKeys
   private let retryInterval: Duration
   @ObservationIgnored private var store: RegistrationStore
   @ObservationIgnored private var unanswered: Set<String> = []
   @ObservationIgnored private var pushToken: String?
+  @ObservationIgnored private var unregistering: [any RemoteLink] = []
 
   init(
     folder: URL = .applicationSupportDirectory.appending(path: "Registrations"),
@@ -41,11 +44,18 @@ import OrbeRemoteWire
     }
   }
 
-  var all: [Mac] { links.map { Mac($0, hiding: answered) } }
+  var all: [Mac] {
+    links.map { link in
+      let id = link.mac.id
+      return Mac(link, hiding: answered[id] ?? [], ended: endedRequests[id] ?? [])
+    }
+  }
 
   var now: Date { Date() }
 
   var isInUse: Bool { isActive && !links.isEmpty }
+
+  var foreground: (isActive: Bool, generation: Int) { (isActive, foregroundGeneration) }
 
   func link(_ mac: Mac.ID) -> (any RemoteLink)? { links.first { $0.mac.id == mac } }
 
@@ -58,9 +68,10 @@ import OrbeRemoteWire
 
   func suspend() async {
     isActive = false
+    foregroundGeneration &+= 1
     await wait(upTo: nil) { [weak self] in self.map { $0.isActive || !$0.isSending } ?? true }
     guard !isActive else { return }
-    for link in links { link.suspend() }
+    for link in links + unregistering { link.suspend() }
     registering?.suspend()
   }
 
@@ -77,9 +88,17 @@ import OrbeRemoteWire
       { link, deadline throws(RequestFailure) in
         try await link.answer(answer.remote(to: request.id), by: deadline)
       })
-    let receipt = try Receipt(outcome)
-    answered.insert(request)
-    return receipt
+    do throws(Failure) {
+      let receipt = try Receipt(outcome)
+      answered[request.mac, default: []].insert(request.id)
+      endedRequests[request.mac, default: []].insert(request.id)
+      return receipt
+    } catch {
+      if error == .undelivered(.closed) || error == .undelivered(.agentEnded) {
+        endedRequests[request.mac, default: []].insert(request.id)
+      }
+      throw error
+    }
   }
 
   func instruct(_ tab: TabRef, _ text: String, attempt: UUID) async throws(Failure)
@@ -111,6 +130,17 @@ import OrbeRemoteWire
     guard let link = link(tab.mac), let row = row(of: tab), row.agentState == "done",
       let done = row.stateChangedAt, readings.hasRead(tab, as: Mac.Tab(row), at: done)
     else { return }
+    sendMarkRead(tab, at: done, on: link)
+  }
+
+  func markRead(_ tab: TabRef, at date: Date) {
+    guard let link = link(tab.mac), let row = row(of: tab), row.agentState == "done",
+      let done = row.stateChangedAt, done.date == date
+    else { return }
+    sendMarkRead(tab, at: done, on: link)
+  }
+
+  private func sendMarkRead(_ tab: TabRef, at done: RemoteTimestamp, on link: any RemoteLink) {
     sending += 1
     Task {
       _ = try? await link.markRead(MarkReadRequest(tabId: tab.id, stateChangedAt: done))
@@ -183,13 +213,19 @@ import OrbeRemoteWire
   func unregister(_ mac: Mac.ID) async -> Registration.Removal {
     guard let link = link(mac) else { return .confirmed }
     do { try store.remove(mac) } catch { return .notSaved }
+    links.removeAll { $0 === link }
+    readings.remove(mac)
+    answered[mac] = nil
+    endedRequests[mac] = nil
+    pushKeys.remove(mac)
+    unregistering.append(link)
     sending += 1
-    defer { sending -= 1 }
+    defer {
+      unregistering.removeAll { $0 === link }
+      sending -= 1
+    }
     let isConfirmed = await link.unregister()
     link.close()
-    links.removeAll { $0 === link }
-    pushKeys.remove(mac)
-    readings.remove(mac)
     return isConfirmed ? .confirmed : .unconfirmed
   }
 

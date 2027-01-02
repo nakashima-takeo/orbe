@@ -6,6 +6,7 @@ import OrbeRemoteWire
   var mac: RegisteredMac { get }
   var status: MacLink.Status { get }
   var state: RemoteState? { get }
+  var snapshotID: UUID? { get }
   var clockOffset: TimeInterval { get }
   var canStartFromSources: Bool { get }
   var pushDestination: PushDestination? { get set }
