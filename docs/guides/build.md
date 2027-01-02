@@ -1,7 +1,7 @@
 ---
 title: ビルド手順
 description: Orbe.app の生成・開発版入れ替え・チャネル・バージョン pin・iPhone アプリ・lint / format
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # ビルド手順
@@ -38,13 +38,14 @@ open build/Orbe.app
 | 表示名 / Home | Orbe Dev / `~/orbe-dev/` | Orbe / `~/orbe/` |
 | プラグイン・MCP | `orbe-agent-dev` | `orbe-agent` |
 | Swift 定義 / アイコン背景 | なし / アンバー | `-DORBE_RELEASE` / 白・紫 |
+| `OrbeCloudflareClientID`（[中継の設置](../spec/control/relay.md#設置)に使う） | 開発版用の ID | なし（設置を選べない） |
 
 - `-DORBE_RELEASE` 判定を `OrbePaths.channel` へ集約し、state dir・ソケット・登録済みハーネスプラグイン・UserDefaults・端末ホスト・非バンドル CLI を完全分離する。ログイン項目の初回自動登録は `release` のみ（`dev` は手動 → [chrome/layout](../spec/chrome/layout.md)）。
 - `scripts/sandbox-run.sh` はコピーへ `ORBE_STATE_DIR` を埋め込み `dev.orbe.app.sandbox` で隔離起動する（承認／無人 `--unattended` は `Info.plist` 引継ぎ、`-ApplePersistenceIgnoreState YES` で OS 復元抑止）。隔離時はログイン項目・ハーネスアダプタ自動導入・プラグイン自動更新を行わない。
 
 ### リソース解決
 
-`build-app.sh` は ghostty リソース（`ghostty` / `terminfo` / フォント）・tree-sitter 文法 16 個・ヘルパー（`OrbeTerminalHost.app`・`orbe-terminal-host-launcher`）・同梱 CLI（`orb` / `orbe-mcp` / `orbe-report` / `orbe-request`）を `.app` 内へ配置し自己完結させる。テストは `.build/debug` へ明示注入する。
+`build-app.sh` は ghostty リソース（`ghostty` / `terminfo` / フォント）・tree-sitter 文法 16 個・ヘルパー（`OrbeTerminalHost.app`・`orbe-terminal-host-launcher`）・同梱 CLI（`orb` / `orbe-mcp` / `orbe-report` / `orbe-request`）・中継のプログラム（`relay/`）を `.app` 内へ配置し自己完結させる。テストは `.build/debug` へ明示注入する。
 
 ## バージョン pin と更新
 
