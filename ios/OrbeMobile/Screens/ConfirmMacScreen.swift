@@ -115,7 +115,7 @@ extension Registration.Failure {
   // 登録の情報はすり替えられることがあるので、そこから読んだ Mac の名前を入れない。
   fileprivate var text: String {
     switch self {
-    case .unreachable(.noAnswer), .unreachable(.unresponsive):
+    case .unreachable(.noAnswer), .unreachable(.unresponsive), .unreachable(.macAbsent):
       "Mac に接続できません。次の点を確認してください。"
     case .unreachable(.tailscaleOff):
       "iPhone の Tailscale が接続されていません。接続してから、もう一度登録してください。"
@@ -206,12 +206,13 @@ private struct RegistrationFailure: View {
 
   var body: some View {
     Warning(text: failure.text) {
-      if failure == .unreachable(.noAnswer) {
+      switch failure {
+      case .unreachable(.noAnswer):
         list([Self.tailscaleCheck] + Self.checks)
-        Text("確認しても接続できない場合は、Mac で、Tailscale を使用しない方法に変更してください。")
+        Text("確認しても接続できない場合は、Mac の Orbe で、接続方法に「Cloudflare」を選択してください。")
           .foregroundStyle(Palette.textSecondary)
-      } else if failure == .unreachable(.unresponsive) {
-        list(Self.checks)
+      case .unreachable(.unresponsive), .unreachable(.macAbsent): list(Self.checks)
+      default: EmptyView()
       }
     }
     .onAppear { AccessibilityNotification.Announcement(failure.text).post() }
