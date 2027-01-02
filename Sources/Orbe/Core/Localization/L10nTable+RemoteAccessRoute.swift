@@ -117,10 +117,10 @@ extension L10n {
       "Cloudflare の許可を確認できませんでした。", "Couldn’t confirm the Cloudflare authorization."
     ),
     .settingsRelaySeveralAccounts: (
-      "複数のアカウントが許可されたため、設置を中止し、許可を取り消しました。"
+      "複数のアカウントが許可されたため、設置を中止しました。"
         + "アカウントを 1 つだけ選択して、もう一度許可してください。",
-      "More than one account was authorized, so setup was stopped and the authorization was "
-        + "revoked. Select only one account and authorize Orbe again."
+      "More than one account was authorized, so setup was stopped. "
+        + "Select only one account and authorize Orbe again."
     ),
     .settingsRelayReceiverFailed: (
       "Cloudflare の許可を受け取る準備ができませんでした（%@）",
