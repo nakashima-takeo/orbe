@@ -20,7 +20,7 @@ extension AppState {
   }
 
   struct Stall: Equatable {
-    let since: Date?
+    var since: Date?
     let text: String?
     let message: String?
     let isNewHarness: Bool

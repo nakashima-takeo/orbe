@@ -191,7 +191,7 @@ import UserNotifications
     #expect(state.presentationOptions(for: next) == banner)
   }
 
-  @Test("既読の回答と同時刻の完了は、応答を表示中なら見出しの更新前後とも通知しない", arguments: [true, false])
+  @Test("既読の回答と同時刻の完了は、表示中の画面にかかわらず前面で表示しない", arguments: [true, false])
   func presentsReadCompletion(isLoaded: Bool) async throws {
     let answer = PushTarget(mac: tab.mac, event: .done(tab.id, at: Date(timeIntervalSince1970: 5)))
     link.state = RemoteState(
@@ -203,16 +203,15 @@ import UserNotifications
       #expect(state.show()?.body == .content(.loading, .reply(tab)))
     }
     link.replace([.row("idle", at: 5, kind: "harness")])
-    let expected: UNNotificationPresentationOptions = isLoaded ? [] : [.banner, .sound]
     #expect(state.shown?.detail.header.state == .done(message: nil))
-    #expect(state.presentationOptions(for: answer) == expected)
+    #expect(state.presentationOptions(for: answer) == [])
     #expect(state.show()?.header.state == .idle)
-    #expect(state.presentationOptions(for: answer) == expected)
+    #expect(state.presentationOptions(for: answer) == [])
     #expect(state.presentationOptions(for: done) == [.banner, .list, .sound])
     let next = PushTarget(mac: tab.mac, event: .done(tab.id, at: Date(timeIntervalSince1970: 6)))
     #expect(state.presentationOptions(for: next) == [.banner, .list, .sound])
     state.path = []
-    #expect(state.presentationOptions(for: answer) == [.banner, .sound])
+    #expect(state.presentationOptions(for: answer) == [])
     link.replace([.row("idle", at: 6, kind: "harness")])
     #expect(state.presentationOptions(for: answer) == [])
   }
@@ -311,83 +310,6 @@ import UserNotifications
     state.open(.detail(.tab(SampleData.docsTab)))
     state.open(PushTarget(mac: SampleData.macBookPro, event: .request("gateway", tab: 4)))
     #expect(state.macs.all.tab(SampleData.docsTab)?.activity?.state == .idle)
-  }
-}
-
-extension PushShownTests {
-  @Test("ハーネス信頼確認の失敗理由を表示中は同一失敗のバナーを省き、未確認見出し付きや別時刻、空会話では表示する")
-  func hidesBannerWhileShowingHarnessTrustConfirmationReason() async throws {
-    let banner: UNNotificationPresentationOptions = [.banner, .list, .sound]
-    let startID = UUID()
-    let startRef = StartRef(mac: tab.mac, id: startID)
-    var failure = RemoteState.Tab.connectFailure(at: 5)
-    failure.startId = startID
-    let at = try #require(failure.stateChangedAt)
-    let startRow = RemoteState.Start(
-      startId: startID, workspaceId: failure.workspaceId, agent: "harness", state: "not_started",
-      startedAt: RemoteTimestamp(Date(timeIntervalSince1970: 0)), promptExcerpt: "直して",
-      message: "信頼していないリポジトリです。", stateChangedAt: at)
-    let sameFailure = PushTarget(
-      mac: tab.mac, event: .done(tab.id, at: Date(timeIntervalSince1970: 5)))
-    let laterFailure = PushTarget(
-      mac: tab.mac, event: .done(tab.id, at: Date(timeIntervalSince1970: 6)))
-
-    link.state = RemoteState(
-      workspaces: [.sample], tabs: [failure], requests: [], starts: [startRow])
-    state.open(.detail(.start(startRef)))
-    state.show()
-    #expect(state.presentationOptions(for: sameFailure) == [.list, .sound])
-    #expect(state.presentationOptions(for: laterFailure) == banner)
-
-    var cleared = RemoteState.Tab.row(nil, kind: "harness")
-    cleared.startId = startID
-    link.replace([cleared], starts: [startRow])
-    state.path = []
-    state.open(.detail(.start(startRef)))
-    state.show()
-    #expect(state.presentationOptions(for: sameFailure) == banner)
-
-    link.conversations = [.success(.init(prompt: nil, response: nil))]
-    link.replace([.row("done", at: 6, kind: "harness")])
-    state.path = []
-    state.open(.detail(.tab(tab)))
-    try await read()
-    #expect(state.presentationOptions(for: laterFailure) == banner)
-  }
-
-  @Test("一覧が終了状態へ更新された直後は、画面の再描画前に届いた完了通知でもバナーを表示する")
-  func showsBannerWhenEndedBeforeScreenRefresh() async throws {
-    let banner: UNNotificationPresentationOptions = [.banner, .list, .sound]
-    let startID = UUID()
-    let startRef = StartRef(mac: tab.mac, id: startID)
-    var failure = RemoteState.Tab.connectFailure(at: 5)
-    failure.startId = startID
-    let at = try #require(failure.stateChangedAt)
-    let startRow = RemoteState.Start(
-      startId: startID, workspaceId: failure.workspaceId, agent: "harness", state: "not_started",
-      startedAt: RemoteTimestamp(Date(timeIntervalSince1970: 0)), promptExcerpt: "直して",
-      message: "信頼していないリポジトリです。", stateChangedAt: at)
-    let laterFailure = PushTarget(
-      mac: tab.mac, event: .done(tab.id, at: Date(timeIntervalSince1970: 6)))
-
-    link.state = RemoteState(
-      workspaces: [.sample], tabs: [failure], requests: [], starts: [startRow])
-    state.open(.detail(.start(startRef)))
-    state.show()
-    var cleared = RemoteState.Tab.row(nil, kind: "harness")
-    cleared.startId = startID
-    link.replace([cleared], starts: [startRow])
-    #expect(state.presentationOptions(for: laterFailure) == banner)
-
-    link.state = RemoteState(
-      workspaces: [.sample], tabs: [.row("done", at: 5)], requests: [])
-    state.path = []
-    state.open(.detail(.tab(tab)))
-    try await read()
-    link.replace([.row("idle", at: 5)])
-    #expect(state.presentationOptions(for: done) == banner)
-    link.replace([.row("working", at: 6)])
-    #expect(state.presentationOptions(for: done) == banner)
   }
 }
 

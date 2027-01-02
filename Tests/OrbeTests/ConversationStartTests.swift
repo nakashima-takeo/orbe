@@ -122,9 +122,13 @@ final class ConversationStartTests: OrbeTestCase {
 
   func testAHarnessThatCannotConnectGivesTheReason() throws {
     try start()
+    let tab = try openHarness()
+    let expectedAt = try XCTUnwrap(tab.agentStatus?.stateChangedAt)
     XCTAssertEqual(
-      try outcome(of: openHarness()),
-      .failed(HarnessConnectFailure.adapterNotInstalled(nil).localizedMessage(.ja)))
+      try outcome(of: tab),
+      .failed(
+        HarnessConnectFailure.adapterNotInstalled(nil).localizedMessage(.ja),
+        stateChangedAt: expectedAt))
   }
 
   func testAHarnessConnectionThatIsCutOffHasFailed() throws {

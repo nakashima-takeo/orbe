@@ -74,12 +74,14 @@ extension RemoteRequestLog {
     }
   }
 
-  func dismiss(_ startId: UUID) throws(ControlError) {
-    guard let entry = entry(of: startId) else { return }
+  @discardableResult
+  func dismiss(_ startId: UUID) throws(ControlError) -> StartConversationReply? {
+    guard let entry = entry(of: startId) else { return nil }
     guard !isRunning(entry.key) else {
       throw ControlError(code: -32000, message: "conversation still starting")
     }
     change(entry.key) { $0.start = nil }
+    return entry.startReply
   }
 
   private func entry(of startId: UUID) -> Entry? {

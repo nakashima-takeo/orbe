@@ -5,7 +5,7 @@ import XCTest
 @testable import Orbe
 
 extension HarnessLiveStateTests {
-  func testClearingAnUnreadFailureAfterRecoveryLeavesTheDraftUntouched() {
+  func testClearingAnUnreadFailureAfterRecoveryLeavesTheDraftUntouched() throws {
     let body = HarnessTabBody(
       conversationId: UUID(), cwd: TestScratch.caseDir.path, binding: .fresh())
     defer { body.detachForClose() }
@@ -20,15 +20,20 @@ extension HarnessLiveStateTests {
       draft: .init(), environment: .empty, failure: .adapterNotInstalled(nil),
       pendingFirstInput: .composer("最初の依頼"))
     XCTAssertEqual(changes, ["body", "done"])
+    let failedAt = try XCTUnwrap(body.connectFailureStateChangedAt)
 
     changes.removeAll()
     body.updateDraftEnvironment(.empty) { _, _ in nil }
+    XCTAssertTrue(body.hasUnreadConnectFailure)
+    XCTAssertEqual(body.connectFailureStateChangedAt, failedAt)
     body.updateFreshDraft { $0.selectApprovalPolicy(.never) }
     XCTAssertEqual(changes, ["body", "body"])
+    XCTAssertEqual(body.connectFailureStateChangedAt, failedAt)
 
     changes.removeAll()
     body.clearConnectFailure()
     XCTAssertEqual(changes, ["clear"])
+    XCTAssertNil(body.connectFailureStateChangedAt)
     XCTAssertEqual(body.stash.items.map(\.text), ["最初の依頼"])
   }
 

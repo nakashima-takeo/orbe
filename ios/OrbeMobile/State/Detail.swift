@@ -52,6 +52,7 @@ struct Detail: Equatable {
   var header: Header
   var body: Body
   var sources: Set<Source> = []
+  private(set) var completionAt: Date?
   private var stallHold: StallHold?
   fileprivate var leftStart: StartRef?
 }
@@ -82,6 +83,7 @@ extension Detail {
         } else {
           reader.body(of: tab, ref)
         }
+      completionAt = reader.completionAt(for: body, headerState: header.state, tab: tab, ref: ref)
     case .request(let ref):
       guard let request = contents.requests.first(where: { $0.id == ref.id }),
         let origin = contents.origin(of: request)
@@ -98,6 +100,7 @@ extension Detail {
         title: isStarting ? start.title : "新しい会話", agent: isStarting ? start.agent : nil,
         mac: label, state: isStarting ? .working : nil)
       body = .start(start)
+      completionAt = start.state == .failed ? start.stateChangedAt : nil
       if !isStarting {
         let workspace = WorkspaceRef(mac: mac.id, id: start.workspaceID)
         reader.sources = [.start(ref), .startOptions(workspace), .worktreeSources(workspace)]
@@ -106,23 +109,6 @@ extension Detail {
     sources = reader.sources
     stallHold = reader.stallHold
     leftStart = reader.leftStart ?? ignoringStart
-  }
-
-  func showsCompletion(includingRead: Bool) -> Bool {
-    let isDone: Bool
-    switch header.state {
-    case .done: isDone = true
-    case .idle where includingRead: isDone = false
-    default: return false
-    }
-    guard case .content(let content, _) = body else { return false }
-    return switch content {
-    case .conversation(let conversation, _, _):
-      conversation.response != nil || conversation.message != nil
-    case .screen: true
-    case .message(_, heading: nil): isDone && stallHold != nil
-    case .loading, .permission, .message: false
-    }
   }
 
   @MainActor func followed(by current: Detail?, for subject: Subject, in state: AppState) -> Detail
@@ -201,6 +187,7 @@ extension Detail {
     detail.body = body
     if let header { detail.header = header } else { detail.header.state = nil }
     detail.sources = []
+    detail.completionAt = nil
     detail.stallHold = nil
     return detail
   }
@@ -286,6 +273,20 @@ extension AppState {
       .status(tab.isHeldByJob ? "ジョブが使用中です" : "現在、指示を受け付けていません"))
   }
 
+  func completionAt(
+    for body: Detail.Body, headerState: Mac.AgentState?, tab: Mac.Tab, ref: TabRef
+  ) -> Date? {
+    guard case .done = headerState, case .content(let content, _) = body else { return nil }
+    return switch content {
+    case .conversation(let conversation, _, _)
+    where conversation.response != nil || conversation.message != nil:
+      state.macs.completionDate(of: .conversation(ref))
+    case .screen: state.macs.completionDate(of: .screen(ref))
+    case .message(_, heading: nil) where stallHold != nil: tab.activity?.changedAt
+    case .loading, .conversation, .permission, .message: nil
+    }
+  }
+
   private mutating func stalledBody(
     of tab: Mac.Tab, _ ref: TabRef, stall: AppState.Stall?, start: Mac.Start?
   ) -> Detail.Body {
@@ -293,7 +294,7 @@ extension AppState {
     let message = stall?.message ?? start?.message
     let failedAt = stall?.failedAt ?? start?.stateChangedAt
     let isNewHarness = stall?.isNewHarness ?? (tab.kind == .harness && start?.stateChangedAt != nil)
-    let isUnverified = stall?.isUnverified ?? (isNewHarness && tab.activity == nil)
+    let isUnverified = isNewHarness && tab.activity == nil
     if isNewHarness, !isUnverified, message != nil {
       stallHold = Detail.StallHold(snapshot: mac.snapshotID)
     }

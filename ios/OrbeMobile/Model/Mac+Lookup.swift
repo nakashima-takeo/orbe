@@ -92,6 +92,13 @@ extension [Mac] {
     }
   }
 
+  func subject(of ref: TabRef) -> Subject {
+    guard let contents = self[ref.mac]?.contents, let tab = contents.tab(ref.id) else {
+      return .tab(ref)
+    }
+    return contents.subject(of: tab, on: ref.mac)
+  }
+
   func workspace(_ ref: WorkspaceRef) -> Mac.Workspace? {
     self[ref.mac]?.contents?.workspaces.first { $0.id == ref.id }
   }
@@ -147,6 +154,24 @@ extension Mac.Contents {
 
   func start(of tab: Mac.Tab) -> Mac.Start? {
     tab.startID.flatMap { id in starts.first { $0.id == id } }
+  }
+
+  func failedStart(of tab: Mac.Tab) -> Mac.Start? {
+    guard let start = start(of: tab), start.state == .failed,
+      tab.kind == .harness, !tab.isDormant, !tab.acceptsInstruction, !tab.isHeldByJob,
+      case .done = tab.activity?.state
+    else { return nil }
+    if let failedAt = start.stateChangedAt, tab.activity?.changedAt != failedAt {
+      return nil
+    }
+    return start
+  }
+
+  func subject(of tab: Mac.Tab, on mac: Mac.ID) -> Subject {
+    if let start = failedStart(of: tab) {
+      return .start(StartRef(mac: mac, id: start.id))
+    }
+    return .tab(TabRef(mac: mac, id: tab.id))
   }
 
   // 始まったことが分かる前に Orbe を開き直すと、動き出した後も Mac の記録が残る。

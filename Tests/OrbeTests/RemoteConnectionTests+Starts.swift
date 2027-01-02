@@ -41,6 +41,41 @@ extension RemoteConnectionTests {
     try phone.refuses("get_start", sent, with: -32004)
   }
 
+  func testDismissingAFailedStartNotifiesTargetOnlyOnceWithTabAndTimestamp() throws {
+    let mac = makeMac()
+    let phone = try mac.signIn(mac.register())
+    let failedAt = RemoteTimestamp(RemoteMac.date + 5)
+
+    let failedWithTime = startRequest()
+    mac.target.startOutcome = {
+      StartConversationReply(outcome: .failed, tabId: 7, message: "理由", stateChangedAt: failedAt)
+    }
+    try phone.accepts("start_conversation", failedWithTime)
+    let sent = StartRequest(startId: failedWithTime.requestId)
+    for _ in 0..<2 {
+      XCTAssertEqual(
+        try phone.reply(to: "dismiss_start", sent), DismissStartReply(outcome: .dismissed))
+    }
+    XCTAssertEqual(
+      mac.target.dismissedFailedStarts, [.init(tabId: 7, stateChangedAt: failedAt)])
+
+    for reply in [
+      StartConversationReply(
+        outcome: .notStarted, tabId: 7, message: "信頼確認", stateChangedAt: failedAt),
+      StartConversationReply(outcome: .failed, tabId: 7, message: "時刻なし"),
+      StartConversationReply(outcome: .failed, message: "タブなし", stateChangedAt: failedAt),
+    ] {
+      let req = startRequest()
+      mac.target.startOutcome = { reply }
+      try phone.accepts("start_conversation", req)
+      XCTAssertEqual(
+        try phone.reply(to: "dismiss_start", StartRequest(startId: req.requestId)),
+        DismissStartReply(outcome: .dismissed))
+    }
+    XCTAssertEqual(
+      mac.target.dismissedFailedStarts, [.init(tabId: 7, stateChangedAt: failedAt)])
+  }
+
   func testACancellationSentAgainGetsTheFirstReply() throws {
     let mac = makeMac()
     let wire = try mac.signIn(mac.register())

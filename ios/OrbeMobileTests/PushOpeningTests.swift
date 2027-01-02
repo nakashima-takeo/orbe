@@ -140,4 +140,36 @@ import Testing
       #expect(state.path == [.detail(subject)])
     }
   }
+
+  @Test("ハーネス初回接続失敗の failed 行を持つタブの完了通知は失敗画面を開き、別試行ではタブを開く")
+  func opensFailedStartForMatchingHarnessConnectFailure() throws {
+    let startID = UUID()
+    let startRef = StartRef(mac: link.mac.id, id: startID)
+    var failure = RemoteState.Tab.connectFailure(at: 5)
+    failure.startId = startID
+    let at = try #require(failure.stateChangedAt)
+    let startRow = RemoteState.Start(
+      startId: startID, workspaceId: failure.workspaceId, agent: "harness", state: "failed",
+      startedAt: RemoteTimestamp(Date(timeIntervalSince1970: 0)), promptExcerpt: "直して",
+      message: "アダプタが見つかりません。", stateChangedAt: at)
+
+    link.replace([failure], starts: [startRow])
+    for event in [.done(1, at: Date(timeIntervalSince1970: 5)), .done(1)] as [PushTarget.Event] {
+      state.path = []
+      open(event)
+      #expect(state.path == [.detail(.start(startRef))])
+    }
+
+    link.status = .connecting
+    open(.done(1, at: Date(timeIntervalSince1970: 5)))
+    #expect(state.path == [.detail(.start(startRef))])
+
+    link.status = .connected
+    var retry = RemoteState.Tab.connectFailure(at: 6)
+    retry.startId = startID
+    link.replace([retry], starts: [startRow])
+    state.path = []
+    open(.done(1, at: Date(timeIntervalSince1970: 6)))
+    #expect(state.path == [.detail(tab)])
+  }
 }

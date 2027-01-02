@@ -48,6 +48,20 @@ import Observation
 
   func screen(of tab: TabRef) -> Loading<String> { read(screens[tab]) }
 
+  func completionDate(of source: Source) -> Date? {
+    guard isReadable else { return nil }
+    switch source {
+    case .conversation(let tab):
+      guard case .done = all.tab(tab)?.activity?.state else { return nil }
+      return all.tab(tab)?.activity?.changedAt
+    case .screen(let tab):
+      guard screens[tab] != nil, case .done = all.tab(tab)?.activity?.state else { return nil }
+      return all.tab(tab)?.activity?.changedAt
+    case .request, .start, .startOptions, .worktreeSources, .latestWorktreeSources:
+      return nil
+    }
+  }
+
   func content(of request: RequestRef) -> Loading<RequestContent> { read(requestContents[request]) }
 
   func content(of start: StartRef) -> Loading<Mac.Start.Content> { read(startContents[start]) }
@@ -116,7 +130,13 @@ import Observation
 
   func dismiss(_ start: StartRef) async throws(Failure) {
     try await reach(for: .dismiss)
-    update(start.mac) { contents in contents.starts.removeAll { $0.id == start.id } }
+    update(start.mac) { contents in
+      for index in contents.tabs.indices
+      where contents.failedStart(of: contents.tabs[index])?.id == start.id {
+        contents.tabs[index].activity = nil
+      }
+      contents.starts.removeAll { $0.id == start.id }
+    }
   }
 
   func markRead(_ tab: TabRef) {

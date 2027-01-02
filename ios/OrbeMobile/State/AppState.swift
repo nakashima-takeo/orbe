@@ -104,15 +104,22 @@ struct Notice: Equatable {
 
   private func updateHarnessStall(for tab: TabRef) {
     guard case .notStarted(var stall) = progress[.instruct(tab)], stall.isNewHarness else { return }
-    guard shown?.subject == .tab(tab), let current = macs.all.tab(tab), stall.applies(to: current)
+    guard let current = macs.all.tab(tab), stall.applies(to: current),
+      current.activity != nil || shown?.subject == .tab(tab)
     else {
       progress[.instruct(tab)] = nil
       return
     }
+    var changed = false
+    if stall.since == nil, let changedAt = current.activity?.changedAt {
+      stall.since = changedAt
+      changed = true
+    }
     if stall.failedAt == nil, case .done = current.activity?.state {
       stall.failedAt = current.activity?.changedAt
-      progress[.instruct(tab)] = .notStarted(stall)
+      changed = true
     }
+    if changed { progress[.instruct(tab)] = .notStarted(stall) }
   }
 
   func hasEndedOnMac(_ request: RequestRef) -> Bool {

@@ -22,8 +22,8 @@ final class HarnessTabBody {
     didSet {
       let isFresh = draftConfig != nil
       if !isFresh { hasUnreadConnectFailure = false }
-      if !isFresh || connectFailure == nil {
-        failedFirstInput = nil
+      if !isFresh || connectFailure == nil { failedFirstInput = nil }
+      if !isFresh || (connectFailure == nil && !hasUnreadConnectFailure) {
         connectFailureStateChangedAt = nil
         hasUnprojectedConnectFailure = false
       }
@@ -183,6 +183,7 @@ final class HarnessTabBody {
     guard hasUnreadConnectFailure else { return }
     hasUnreadConnectFailure = false
     hasUnprojectedConnectFailure = false
+    if connectFailure == nil { connectFailureStateChangedAt = nil }
     recomputeProjection()
   }
 
@@ -211,10 +212,6 @@ final class HarnessTabBody {
     removeCurrentObserver()
     pendingFocusInquirySessionId = nil
     projectedStatus = nil
-    connectFailureStateChangedAt = nil
-    hasUnprojectedConnectFailure = false
-    hasDeferredConnectionChanged = false
-    hasDeferredAgentChanged = false
   }
 
   @MainActor

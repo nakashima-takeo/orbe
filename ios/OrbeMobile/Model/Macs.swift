@@ -9,6 +9,7 @@ import Foundation
 
   func conversation(of tab: TabRef) -> Loading<Conversation>
   func screen(of tab: TabRef) -> Loading<String>
+  func completionDate(of source: Source) -> Date?
   func content(of request: RequestRef) -> Loading<RequestContent>
   func content(of start: StartRef) -> Loading<Mac.Start.Content>
   func startOptions(in workspace: WorkspaceRef) -> Loading<[StartOption]>

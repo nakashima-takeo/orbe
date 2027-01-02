@@ -204,6 +204,50 @@ import Testing
     }
   }
 
+  @Test("ハーネス初回接続失敗の failed 行を持つ未読タブはエージェント一覧からも失敗画面へ統一し、別試行ではタブを開く")
+  func unifiesFailedHarnessStartInAgentList() async throws {
+    let at = Date(timeIntervalSince1970: 5)
+    macs.sample.update(mac) { contents in
+      contents.starts.append(
+        Mac.Start(
+          id: start.id, workspaceID: SampleData.core.id, agent: "harness", state: .failed,
+          number: 147, name: "指示が失われる", message: "アダプタが見つかりません。", stateChangedAt: at))
+    }
+    openTab { row in
+      row.kind = .harness
+      row.agent = "claude"
+      row.activity = Mac.Activity(state: .done(message: "接続に失敗しました"), changedAt: at)
+      row.acceptsInstruction = false
+    }
+
+    let doneRow = try #require(state.agents.done.first { $0.subject == .start(start) })
+    #expect(doneRow.title == "#147 指示が失われる")
+    #expect(doneRow.agent == "harness")
+    #expect(doneRow.message == "アダプタが見つかりません。")
+    #expect(rows.map(\.id) == [.start(start)])
+    #expect(!state.agents.done.contains { $0.subject == .tab(tab) })
+
+    openTab { row in
+      row.kind = .harness
+      row.agent = "claude"
+      row.activity = Mac.Activity(
+        state: .done(message: "接続に失敗しました"), changedAt: Date(timeIntervalSince1970: 6))
+      row.acceptsInstruction = false
+    }
+    #expect(state.agents.done.contains { $0.subject == .tab(tab) })
+    #expect(!state.agents.done.contains { $0.subject == .start(start) })
+
+    openTab { row in
+      row.kind = .harness
+      row.agent = "claude"
+      row.activity = Mac.Activity(state: .done(message: "接続に失敗しました"), changedAt: at)
+      row.acceptsInstruction = false
+    }
+    await state.dismiss(start)
+    #expect(!state.agents.done.contains { $0.subject == .start(start) })
+    #expect(!state.agents.done.contains { $0.subject == .tab(tab) })
+  }
+
   @discardableResult private func show(_ subject: Subject) -> Detail? {
     let detail = state.shownDetail(of: subject)
     state.shown = detail.map { (subject, $0) }

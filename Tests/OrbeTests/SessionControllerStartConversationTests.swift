@@ -323,3 +323,41 @@ final class SessionControllerStartConversationTests: OrbeTestCase {
     try assertFails(request("harness"), "Orbe を終了したため、始められませんでした。")
   }
 }
+
+extension SessionControllerStartConversationTests {
+  func testAFailedHarnessStartIncludesCompletionTimeAndDismissClearsOnlyMatchingAttempt() throws {
+    try start(hasHarnessCLI: true)
+    let started = try session.controlStartConversation(request("harness"))
+    session.settingsStore.applyGlobal(SettingChange(SettingKeys.harnessAdapterCommandClaude, ""))
+
+    let reply = try finish(started)
+    let tabId = try XCTUnwrap(reply.tabId)
+    let tab = try XCTUnwrap(session.current.tabs.first { $0.id == tabId })
+    let body = try XCTUnwrap(tab.harnessBody)
+    let row = try XCTUnwrap(session.controlRemoteState().tabs.first { $0.tabId == tabId })
+    let failedAt = try XCTUnwrap(reply.stateChangedAt)
+    XCTAssertEqual(reply.outcome, .failed)
+    XCTAssertNotNil(reply.message)
+    XCTAssertEqual(row.agentState, "done")
+    XCTAssertEqual(failedAt, row.stateChangedAt)
+
+    let wrongAt = RemoteTimestamp(failedAt.date.addingTimeInterval(10))
+    session.controlDismissFailedStart(tabId: tabId, stateChangedAt: wrongAt)
+    XCTAssertTrue(body.hasUnreadConnectFailure)
+    XCTAssertEqual(tab.agentStatus?.state, "done")
+
+    session.controlDismissFailedStart(tabId: tabId, stateChangedAt: failedAt)
+    XCTAssertFalse(body.hasUnreadConnectFailure)
+    XCTAssertNil(tab.agentStatus)
+
+    let retryAt = failedAt.date.addingTimeInterval(20)
+    body.now = { retryAt }
+    body.failFreshConnectImmediately(
+      draft: HarnessDraftConfig(kind: .claude), environment: .empty,
+      failure: .adapterNotInstalled(.claude), pendingFirstInput: .composer("再試行"))
+    XCTAssertTrue(body.hasUnreadConnectFailure)
+    session.controlDismissFailedStart(tabId: tabId, stateChangedAt: failedAt)
+    XCTAssertTrue(body.hasUnreadConnectFailure)
+    XCTAssertEqual(tab.agentStatus?.state, "done")
+  }
+}

@@ -31,6 +31,11 @@ enum ReadRow: Equatable, Sendable {
     let startState: String?
   }
 
+  fileprivate var doneAt: Date? {
+    guard case .tab(let tab) = self, tab.agentState == "done" else { return nil }
+    return tab.stateChangedAt?.date
+  }
+
   fileprivate func isDone(at date: RemoteTimestamp) -> Bool {
     guard case .tab(let tab) = self else { return false }
     return tab.agentState == "done" && tab.stateChangedAt == date
@@ -45,6 +50,19 @@ struct Readings {
   var options: [WorkspaceRef: Reading<[StartOption]>] = [:]
   var sources: [WorkspaceRef: Reading<WorktreeSources>] = [:]
   var latestSources: [WorkspaceRef: Reading<WorktreeSources>] = [:]
+
+  func completionDate(of source: Source) -> Date? {
+    switch source {
+    case .conversation(let tab):
+      guard let reading = conversations[tab], case .loaded = reading.value else { return nil }
+      return reading.row.doneAt
+    case .screen(let tab):
+      guard let reading = screens[tab], case .loaded = reading.value else { return nil }
+      return reading.row.doneAt
+    case .request, .start, .startOptions, .worktreeSources, .latestWorktreeSources:
+      return nil
+    }
+  }
 
   func hasRead(_ ref: TabRef, as tab: Mac.Tab, at done: RemoteTimestamp) -> Bool {
     if let screen = screens[ref], screen.value != .failed, screen.row.isDone(at: done) {
@@ -97,6 +115,8 @@ extension RemoteMacs {
   }
 
   func screen(of tab: TabRef) -> Loading<String> { readings.screens[tab]?.value ?? .loading }
+
+  func completionDate(of source: Source) -> Date? { readings.completionDate(of: source) }
 
   func content(of request: RequestRef) -> Loading<RequestContent> {
     readings.contents[request]?.value ?? .loading

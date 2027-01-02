@@ -6,25 +6,28 @@ extension AppState {
     let all = macs.all
     guard all[target.mac] != nil else { return [] }
     switch target.status(in: all) {
-    case .superseded: return []
-    case .read:
-      return isShowingCompletion(of: target, includingRead: true) ? [] : [.banner, .sound]
+    case .superseded, .read: return []
     case .ahead, .ended: return [.banner, .list, .sound]
     case .ongoing:
       return isShowingCompletion(of: target) ? [.list, .sound] : [.banner, .list, .sound]
     }
   }
 
-  private func isShowingCompletion(of target: PushTarget, includingRead: Bool = false) -> Bool {
-    guard case .done = target.event, isOpen(target.subject), let shown,
-      isSame(shown.subject, target.subject)
+  private func isShowingCompletion(of target: PushTarget) -> Bool {
+    let all = macs.all
+    guard case .done(let tabID, let at) = target.event,
+      let mac = all[target.mac], mac.link == .connected,
+      let subject = destination(of: target, in: all),
+      isOpen(subject), let shown,
+      isSame(shown.subject, subject),
+      let displayedAt = shown.detail.completionAt
     else { return false }
-    return macs.all[target.mac]?.link == .connected
-      && shown.detail.showsCompletion(includingRead: includingRead)
+    if let at { return displayedAt == at }
+    return mac.contents?.tab(tabID)?.activity?.changedAt == displayedAt
   }
 
   func open(_ target: PushTarget) {
-    let isOpen = isOpen(target.subject)
+    let isOpen = isOpen(destination(of: target, in: macs.all))
     if isOpen { opening?.cancel() } else { show(.agents) }
     let link = macs.all[target.mac]?.link
     guard link != .connected else { return showScreen(of: target) }
@@ -49,11 +52,17 @@ extension AppState {
     return opened == subject || macs.all.tab(shownBy: opened).map(Subject.tab) == subject
   }
 
+  private func destination(of target: PushTarget, in all: [Mac]) -> Subject? {
+    let subject = target.isOver(in: all) ? target.tab.map(Subject.tab) : target.subject
+    guard case .tab(let tab) = subject else { return subject }
+    return all.subject(of: tab)
+  }
+
   private func showScreen(of target: PushTarget) {
     let all = macs.all
     guard let mac = all[target.mac], mac.link == .connected else { return }
     let isOver = target.isOver(in: all)
-    let subject = isOver ? target.tab.map(Subject.tab) : target.subject
+    let subject = destination(of: target, in: all)
     if !isOpen(subject) {
       path = []
       if let subject { open(.detail(subject)) }

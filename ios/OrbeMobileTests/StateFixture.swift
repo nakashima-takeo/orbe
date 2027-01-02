@@ -108,6 +108,7 @@ struct NotRequest: Error {
 
   func conversation(of tab: TabRef) -> Loading<Conversation> { sample.conversation(of: tab) }
   func screen(of tab: TabRef) -> Loading<String> { sample.screen(of: tab) }
+  func completionDate(of source: Source) -> Date? { sample.completionDate(of: source) }
   func content(of request: RequestRef) -> Loading<RequestContent> { sample.content(of: request) }
   func content(of start: StartRef) -> Loading<Mac.Start.Content> {
     startContent ?? sample.content(of: start)

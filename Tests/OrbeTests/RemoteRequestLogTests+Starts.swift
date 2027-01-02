@@ -106,7 +106,7 @@ extension RemoteRequestLogTests {
     let failedAt = RemoteTimestamp(RemoteMac.date + 5)
     for outcome in [StartConversationReply.Outcome.failed, .notStarted, .unknown] {
       let sent = request(prompt, source: "branch:feat")
-      let expectedTime = outcome == .notStarted ? failedAt : nil
+      let expectedTime = outcome == .unknown ? nil : failedAt
       let reply = try start(
         sent, in: reopen(), as: outcome, "理由", stateChangedAt: expectedTime)
       let log = reopen()
@@ -121,8 +121,8 @@ extension RemoteRequestLogTests {
       let mode = try FileManager.default.attributesOfItem(atPath: file)[.posixPermissions]
       XCTAssertEqual(mode as? Int, 0o600)
 
-      try log.dismiss(sent.requestId)
-      try log.dismiss(sent.requestId)
+      XCTAssertEqual(try log.dismiss(sent.requestId), reply)
+      XCTAssertNil(try log.dismiss(sent.requestId))
       XCTAssertEqual(listed(by: reopen()).starts, [])
       XCTAssertEqual(promptFiles(), [])
       assertRefused(-32004) { try log.content(of: sent.requestId) }
