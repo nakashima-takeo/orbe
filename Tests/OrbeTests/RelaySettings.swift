@@ -68,13 +68,10 @@ final class RelaySettings {
     pumpMain(until: { labels.contains(label) }, "\(labels)", file: file, line: line)
   }
 
-  // 後始末のやり直しは、間を空けて行う。
-  func advance(until condition: () -> Bool) {
-    for _ in 0..<120 where !condition() {
-      mac.clock.advance(by: 1)
-      nextTurn()
-    }
-    XCTAssertTrue(condition(), "\(labels)")
+  func waitUntilRevocationIsGivenUp(file: StaticString = #filePath, line: UInt = #line) {
+    for gap in [3, 10, 30] { mac.clock.passPause(TimeInterval(gap), file: file, line: line) }
+    pumpMain(
+      until: { installer.needsManualRevocation }, "\(labels)", file: file, line: line)
   }
 
   func saveRelay(programHash: Data? = nil) throws {

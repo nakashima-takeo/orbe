@@ -100,6 +100,9 @@ final class SettingsPaletteRelayTests: OrbeTestCase {
     XCTAssertEqual(settings.row(Self.withoutTailscale)?.detail, Self.permission)
     try settings.activate(Self.withoutTailscale)
     XCTAssertEqual(settings.labels, [Self.authorizing, "ブラウザーをもう一度開く"])
+    try RelaySettings.answerAuthorization()
+    settings.wait(for: "登録の情報をコピー")
+    XCTAssertEqual(settings.labels, [Self.installed, "登録の情報をコピー"])
   }
 
   func testTheAuthorizationNeverStartsWithoutItsExplanation() throws {

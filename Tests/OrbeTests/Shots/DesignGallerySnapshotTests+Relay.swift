@@ -115,6 +115,7 @@ extension DesignGallerySnapshotTests {
     try write(settings, language, height: 620, name: "changed", dir: dir)
     settings.palette.render.onEscape()
     try write(settings, language, height: 420, name: "list_relay", dir: dir)
+    settings.palette.render.selected = 2
     settings.palette.render.onActivate()
     try write(settings, language, height: 320, name: "change_to_tailscale", dir: dir)
     settings.palette.render.onEscape()
@@ -124,6 +125,8 @@ extension DesignGallerySnapshotTests {
       _ = peers.record(.mismatched, of: device.linkSecret.registrationId)
     }
     settings.relay.refusal = .init(status: 404)
+    // 1 秒に開く本数の上限を超えないようにする。
+    settings.mac.clock.advance(by: 1)
     settings.mac.network.change()
     pumpMain(until: { settings.mac.access.status == .relay(.missing) })
     try write(settings, language, height: 460, name: "list_missing", dir: dir)
@@ -139,7 +142,7 @@ extension DesignGallerySnapshotTests {
     settings.palette.render.onActivate()
     try write(settings, language, height: 300, name: "page_authorizing", dir: dir)
     try RelaySettings.answerAuthorization()
-    pumpMain(until: { settings.palette.render.rows.count == 2 })
+    pumpMain(until: { settings.palette.render.caption.contains(RelaySettings.url) })
     try write(settings, language, height: 480, name: "page_updated", dir: dir)
     settings.cloudflare.accounts = [.init(id: "other", name: "Other")]
     settings.palette.render.selected = 1
@@ -160,10 +163,10 @@ extension DesignGallerySnapshotTests {
     settings.open()
     settings.palette.render.onActivate()
     try RelaySettings.answerAuthorization()
-    pumpMain(until: { settings.cloudflare.sent(.delete).count > 0 })
-    settings.advance { settings.palette.render.rows.first?.failure == true }
+    for gap in [3, 10] { settings.mac.clock.passPause(TimeInterval(gap)) }
+    settings.waitForFailure()
     try write(settings, language, height: 360, name: "leftover", dir: dir)
-    settings.advance { settings.installer.needsManualRevocation }
+    settings.waitUntilRevocationIsGivenUp()
     try write(settings, language, height: 440, name: "not_revoked", dir: dir)
   }
 

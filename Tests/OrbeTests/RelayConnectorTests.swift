@@ -133,6 +133,8 @@ final class RelayConnectorTests: OrbeTestCase {
     device.open { event in events.mutate { $0.append(event) } }
     defer { device.close() }
     pumpMain(until: { events.get().count == 1 }, "中継につながらない")
+    // 受け取りを待っていないと、相手が閉じたことが伝わらない。
+    device.receive { _ in }
     mac.clock.advance(by: 9)
     XCTAssertEqual(mac.access.visitors.count, 0, "何も届いていないのに、相手がいるとみなした")
     device.send(info.secret.registrationId) {}

@@ -9,10 +9,7 @@ extension RelayInstallerTests {
   private func waitForPause(
     _ seconds: TimeInterval, file: StaticString = #filePath, line: UInt = #line
   ) {
-    pumpMain(
-      until: { clock.scheduled.contains { $0.deadline == clock.timerNow + seconds } },
-      "\(seconds) 秒の間を空ける", file: file, line: line)
-    clock.advance(by: seconds)
+    clock.passPause(seconds, file: file, line: line)
   }
 
   func testARefusedAuthorizationEndsWithoutARequest() throws {

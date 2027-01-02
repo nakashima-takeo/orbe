@@ -150,7 +150,7 @@ extension SettingsPaletteRelayTests {
     try settings.activate("デバイスを登録")
     try RelaySettings.answerAuthorization()
     settings.wait(for: "登録の情報をコピー")
-    settings.advance { settings.installer.needsManualRevocation }
+    settings.waitUntilRevocationIsGivenUp()
     let notRevoked =
       "Cloudflare の許可を取り消せませんでした。"
       + "Cloudflare の「接続済みアプリケーション」（Connected Applications）で、Orbe の許可を取り消してください。"
