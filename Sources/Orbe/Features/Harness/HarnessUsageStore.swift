@@ -4,7 +4,11 @@ import Observation
 enum HarnessAdapterInvalidationScope: Equatable, Sendable {
   case all
   case installation
-  case workspace(UUID, affectsFront: Bool, commands: Commands = .all)
+  case workspaces(Set<UUID>, includeUnscoped: Bool, affectsFront: Bool, commands: Commands = .all)
+
+  static func workspace(_ id: UUID, affectsFront: Bool, commands: Commands = .all) -> Self {
+    .workspaces([id], includeUnscoped: false, affectsFront: affectsFront, commands: commands)
+  }
 
   enum Commands: Equatable, Sendable {
     case all
@@ -104,8 +108,8 @@ final class HarnessUsageStore {
   func handleSignal(_ signal: HarnessUsageSignal) -> RuntimeQuotaRecordOutcome? {
     guard !isTerminating else { return nil }
     switch signal {
-    case .agyRetrySucceeded(let retry):
-      clearManualLimit(retry)
+    case .agyRetrySucceeded(let retry, let completedModel):
+      clearManualLimit(retry, completedModel: completedModel)
     case .quotaStatusUpdated(let kind, let status, let adapter):
       applyACPQuotaStatus(status, for: kind, adapter: adapter)
     case .claudeRateLimitReceived(let rateLimit):

@@ -8,7 +8,7 @@ struct HarnessRecoveryServices {
   var connectedAgyQuota:
     (@MainActor (HarnessAdapterCommand, HarnessVerifiedAgyQuota?, String?) -> HarnessCLIQuota?)?
   var agyQueryProgress:
-    @MainActor (HarnessAdapterCommand, String) -> (started: UInt64, recovered: UInt64) = { _, _ in
+    @MainActor (HarnessAdapterCommand, String?) -> (started: UInt64, recovered: UInt64) = { _, _ in
       (0, 0)
     }
   var agyAdapterCommand: (@MainActor () -> HarnessAdapterCommand?)?

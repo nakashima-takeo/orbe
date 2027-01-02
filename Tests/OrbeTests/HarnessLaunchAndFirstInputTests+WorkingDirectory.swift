@@ -223,13 +223,17 @@ extension HarnessLaunchAndFirstInputTests {
     }
   }
 
-  func testUsageSelectionRefreshDoesNotTriggerManualUsagePolicyChangeForOtherDirectoryHub() throws {
-    let provider = StubHarnessUsageProvider()
-    provider.outcomes.set([.agy: .notQueried])
-    HarnessUsageProviderFactory.makeOverride = { provider }
+  private struct RelativeAgyWorkspaces {
+    let wc: WindowController
+    let dirA: URL
+    let dirB: URL
+  }
+
+  private func makeRelativeAgyWorkspaces() throws -> RelativeAgyWorkspaces {
     let dirA = TestScratch.caseDir.appendingPathComponent("cwd-sel-a", isDirectory: true)
     let dirB = TestScratch.caseDir.appendingPathComponent("cwd-sel-b", isDirectory: true)
-    let script = "#!/bin/sh\nexec '\(HarnessTestSupport.fakeACPPath)' --cli-style agy \"$@\"\n"
+    let script =
+      "#!/bin/sh\nexec '\(HarnessTestSupport.fakeACPPath)' --cli-style agy --add-model gemini-pro \"$@\"\n"
     for dir in [dirA, dirB] {
       try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
       _ = try HarnessAdapterTestSupport.makeExecutable(
@@ -242,35 +246,57 @@ extension HarnessLaunchAndFirstInputTests {
         WorkspaceState(name: "a", rootPath: dirA.path, activeTab: 0, tabs: []),
         WorkspaceState(name: "b", rootPath: dirB.path, activeTab: 0, tabs: []),
       ], global: global)
+    try wc.harnessConfigStore.setGlobalFallbackPriority([Support.fake(.agy, "gemini-pro")])
+    return RelativeAgyWorkspaces(wc: wc, dirA: dirA, dirB: dirB)
+  }
+
+  func testUsageSelectionRefreshDoesNotTriggerManualUsagePolicyChangeForOtherDirectoryHub() throws {
+    let provider = StubHarnessUsageProvider()
+    provider.outcomes.set([.agy: .notQueried])
+    HarnessUsageProviderFactory.makeOverride = { provider }
+    let env = try makeRelativeAgyWorkspaces()
+    let (wc, dirA, dirB) = (env.wc, env.dirA, env.dirB)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.session.finalizeHarnessForTermination()
     }
-    let hubB = try Support.awaitMain {
-      try await wc.harnessHubRegistry.openNew(
-        Support.makeOptions(
-          cwd: dirB.path, workspaceId: wc.workspaces[1].id, kind: .agy,
-          launcher: wc.session.makeHarnessAdapterLauncher(for: wc.workspaces[1])))
-    }
+    let store = wc.harnessRuntime.usageStore
     let tabA = try XCTUnwrap(wc.session.openHarnessTab(workspaceIndex: 0, cwd: dirA.path)?.tab)
     let targetA = HarnessUsageTarget.fromStream(
       try XCTUnwrap(wc.harnessHost(of: tabA)?.streamModel))
-    let store = wc.harnessRuntime.usageStore
-    provider.agyAdapters.set([
-      "./bin/agy acp": try XCTUnwrap(store.agyAdapterCommandProvider("./bin/agy acp"))
-    ])
-    var notifiedKeys: [HarnessUsageStore.AgyTarget] = []
-    var notifiedForDirB = false
-    store.onPolicyChange = { key, isManual in
-      guard key.kind == .agy, isManual else { return }
-      notifiedKeys.append(key.target)
-      let ids = wc.harnessHubRegistry.hubIds(forAgyTarget: key.target) { wsId, cwd in
-        let cmd = wc.harnessRuntime.effectiveSettingsForWorkspace(wsId)[
-          SettingKeys.harnessAdapterCommandAgy]
-        return .init(command: cmd, adapter: store.agyAdapterCommandProvider(cmd)?.inDirectory(cwd))
+    pumpMain(until: { !store.isAnyRefreshing })
+    let baseDate = Date(timeIntervalSince1970: 1_800_000_000)
+    var currentNow = baseDate
+    store.now = { currentNow }
+    let baseAdapter = try XCTUnwrap(store.agyAdapterCommandProvider("./bin/agy acp"))
+    provider.agyAdapters.set(["./bin/agy acp": baseAdapter])
+
+    func openWaiting(_ workspace: Workspace, _ dir: URL, _ text: String) throws -> HarnessHub {
+      let hub = try Support.awaitMain {
+        try await wc.harnessHubRegistry.openNew(
+          Support.makeOptions(
+            cwd: dir.path, workspaceId: workspace.id, kind: .agy, model: "gemini-pro",
+            launcher: wc.session.makeHarnessAdapterLauncher(for: workspace)))
       }
-      if ids.contains(ObjectIdentifier(hubB)) { notifiedForDirB = true }
+      store.handleSignal(
+        .quotaExceeded(
+          kind: .agy, model: "gemini-pro", sessionModelHints: nil,
+          detail: .init(
+            poolId: "gemini", meterId: nil, resetsAt: baseDate + 600, rateLimit: nil,
+            source: .acpError),
+          agyAdapterCommand: baseAdapter.inDirectory(dir.path)))
+      hub.submitHuman(text)
+      return hub
     }
+    let hubA = try openWaiting(wc.workspaces[0], dirA, "!say A待機")
+    let hubB = try openWaiting(wc.workspaces[1], dirB, "!say B待機")
+    pumpMain(until: {
+      HarnessAutoFallbackProbe.isWaitingRecovery(hubA)
+        && HarnessAutoFallbackProbe.isWaitingRecovery(hubB)
+    })
+    let waitGenB = hubB.rootSession.recoveryWait?.generation
+
+    currentNow = baseDate + 601
     let gate = AsyncGate()
     defer { gate.release() }
     provider.gates.set([gate])
@@ -279,8 +305,10 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertTrue(targetA.isRefreshing)
     XCTAssertFalse(targetA.canRefreshManually)
     gate.release()
-    pumpMain(until: { !store.isAnyRefreshing && !notifiedKeys.isEmpty })
-    XCTAssertEqual(notifiedKeys, [targetA.selection().agyTarget(in: store)])
-    XCTAssertFalse(notifiedForDirB, "別ディレクトリのハブへ手動更新通知を誤爆しない")
+    pumpMain(until: { !store.isAnyRefreshing && Support.outcomeCount(in: hubA) == 1 })
+    XCTAssertNil(hubA.rootSession.recoveryWait)
+    XCTAssertTrue(HarnessAutoFallbackProbe.isWaitingRecovery(hubB))
+    XCTAssertEqual(hubB.rootSession.recoveryWait?.generation, waitGenB)
+    XCTAssertEqual(Support.outcomeCount(in: hubB), 0)
   }
 }

@@ -39,7 +39,7 @@ extension HarnessHub {
     in wait: inout HarnessSessionRecoveryWait,
     plan: HarnessSessionFallbackPlan,
     changes: RecoveryPolicyChangeSet,
-    unconfirmedLimits: [HarnessFallbackCandidateKey: HarnessFallbackExhaustedCandidateReason]
+    unconfirmedLimits: ActiveTurnBudget.ActiveUnidentifiedLimits
   ) -> Bool {
     let chain = plan.selectableChain
     let evaluations = HarnessFallbackEvaluator.resolve(chain: chain, policy: plan.policy)
@@ -47,7 +47,7 @@ extension HarnessHub {
     var opened = false
     for (candidate, evaluation) in zip(chain, evaluations) {
       guard changes.evaluates(candidate.key) else { continue }
-      guard evaluation.isLaunchable, unconfirmedLimits[candidate.key] == nil else {
+      guard evaluation.isLaunchable, unconfirmedLimits.reason(for: candidate.key) == nil else {
         wait.baselineUsable[candidate.key] = false
         wait.excludedUntilTimer.remove(candidate.key)
         continue
@@ -112,8 +112,8 @@ extension HarnessHub {
     let evaluations = HarnessFallbackEvaluator.resolve(chain: plan.chain, policy: plan.policy)
       .evaluations
     for (candidate, evaluation) in zip(plan.chain, evaluations) where evaluation.isLaunchable {
-      if let reason = unconfirmed[candidate.key] {
-        ledger.failureReasons[candidate.key] = reason
+      if let reason = unconfirmed.reason(for: candidate.key) {
+        ledger.unidentifiedReasons[candidate.key] = reason
       }
     }
     let detail = exhaustedDetail(

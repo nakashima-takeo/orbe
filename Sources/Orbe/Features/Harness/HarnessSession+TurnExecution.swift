@@ -196,7 +196,7 @@ extension HarnessSession {
     if case .completed(let meta) = result, let retry = agyManualRetry, retry.adapter == agyAdapter,
       retry.matches(meta.model)
     {
-      host.onSessionUsageSignal(.agyRetrySucceeded(retry))
+      host.onSessionUsageSignal(.agyRetrySucceeded(retry, completedModel: meta.model))
     }
     budget.handoffTokenAtLastPrompt = lastHandoffToken
     budget.steeredDeliveries += turnState.steeredDeliveries

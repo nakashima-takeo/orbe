@@ -181,22 +181,29 @@ extension HarnessLaunchAndFirstInputTests {
     pumpMain(until: { store.canRefreshManually })
     wc.harnessHubRegistry.recordSessionModelChoice(
       .init(
-        configId: "model", currentValue: "fake-large",
-        options: [.init(value: "fake-large", name: "fake-large")]),
+        configId: "model", currentValue: "gemini-flash",
+        options: [.init(value: "gemini-flash", name: "gemini-flash")]),
       from: wc.harnessRuntime.probeSource(for: .agy, workspaceId: wc.current.id))
-    HarnessFallbackFixtures.load(agyUsage: 100, of: commands.first, from: provider, into: store)
-    HarnessFallbackFixtures.load(agyUsage: 15, of: commands.second, from: provider, into: store)
 
-    for sessionId in ["s1", "s2"] {
-      stream.inspectSession(sessionId)
-      stream.openModelPalette()
-      let section = try XCTUnwrap(
-        wc.model.harnessModelPalette?.content.sections.first { $0.kind == .agy })
-      XCTAssertEqual(section.headerPool?.fiveHour?.usedPercent, 15)
-      XCTAssertEqual(section.rows.first { $0.id == "agy/option/fake-large" }?.isUnavailable, false)
-      wc.dismissPalette()
+    for (firstPercent, secondPercent, unavailable) in [(100, 15, false), (15, 100, true)] {
+      HarnessFallbackFixtures.load(
+        agyUsage: firstPercent, of: commands.first, from: provider, into: store)
+      HarnessFallbackFixtures.load(
+        agyUsage: secondPercent, of: commands.second, from: provider, into: store)
+
+      for sessionId in ["s1", "s2"] {
+        stream.inspectSession(sessionId)
+        stream.openModelPalette()
+        let section = try XCTUnwrap(
+          wc.model.harnessModelPalette?.content.sections.first { $0.kind == .agy })
+        XCTAssertEqual(section.headerPool?.fiveHour?.usedPercent, secondPercent)
+        XCTAssertEqual(
+          section.rows.first { $0.id == "agy/option/gemini-flash" }?.isUnavailable, unavailable)
+        wc.dismissPalette()
+      }
+      XCTAssertEqual(
+        stream.usageTarget.quotas[.agy]?.pools.first?.fiveHour?.usedPercent, firstPercent)
     }
-    XCTAssertEqual(stream.usageTarget.quotas[.agy]?.pools.first?.fiveHour?.usedPercent, 100)
   }
 
   func testDraftModelSelectionRefreshesAgyViaUsageSelectionWithWorkspaceScope() throws {

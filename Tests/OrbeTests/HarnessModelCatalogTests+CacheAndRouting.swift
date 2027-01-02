@@ -159,6 +159,50 @@ extension HarnessModelCatalogTests {
       runtime.hubRegistry.cachedModelChoice(for: .codex, validFor: nextSource), nextChoice)
   }
 
+  func testGlobalCommandChangeDoesNotAdvanceInstallationGenerationForRunningManagedSession() throws
+  {
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    defer {
+      HarnessEngineTestSupport.shutdownAll(runtime.hubRegistry)
+      runtime.finalizeForTermination()
+    }
+    let workspace = UUID()
+    let claudeHub = try HarnessEngineTestSupport.awaitMain {
+      try await runtime.hubRegistry.openNew(
+        HarnessEngineTestSupport.makeOptions(
+          workspaceId: workspace, kind: .claude,
+          launcher: HarnessEngineTestSupport.fakeLauncher()))
+    }
+    let codexHub = try HarnessEngineTestSupport.awaitMain {
+      try await runtime.hubRegistry.openNew(
+        HarnessEngineTestSupport.makeOptions(
+          workspaceId: workspace, kind: .codex,
+          launcher: HarnessEngineTestSupport.fakeLauncher()))
+    }
+    XCTAssertEqual(claudeHub.rootSession.connection?.probeSource.installationGeneration, 0)
+    XCTAssertEqual(codexHub.rootSession.connection?.probeSource.installationGeneration, 0)
+
+    runtime.invalidateAdapterConfiguration(for: .claude, scope: .all)
+    runtime.invalidateAdapterConfiguration(for: .codex, scope: .all)
+
+    XCTAssertEqual(runtime.adapterConfiguration.globalGeneration(for: .claude), 1)
+    XCTAssertEqual(runtime.adapterConfiguration.globalGeneration(for: .codex), 1)
+    XCTAssertEqual(runtime.adapterConfiguration.installationGeneration(for: .claude), 0)
+    XCTAssertEqual(runtime.adapterConfiguration.installationGeneration(for: .codex), 0)
+    let claudeSource = runtime.probeSource(
+      for: .claude, workspaceId: workspace, customAdapterCommand: nil)
+    let codexSource = runtime.probeSource(
+      for: .codex, workspaceId: workspace, customAdapterCommand: nil)
+    XCTAssertEqual(claudeSource.installationGeneration, 0)
+    XCTAssertEqual(codexSource.installationGeneration, 0)
+    XCTAssertNotNil(runtime.hubRegistry.liveModelChoice(for: .claude, validFor: claudeSource))
+    XCTAssertNotNil(runtime.hubRegistry.liveModelChoice(for: .codex, validFor: codexSource))
+
+    runtime.invalidateAdapterConfiguration(for: .claude, scope: .installation)
+    XCTAssertEqual(runtime.adapterConfiguration.globalGeneration(for: .claude), 1)
+    XCTAssertEqual(runtime.adapterConfiguration.installationGeneration(for: .claude), 1)
+  }
+
   func testClosingRunningClaudeSessionAfterCacheClearEmitsQuotaModelHintsChange() throws {
     let runtime = HarnessRuntime.open(for: .absentOrEmpty)
     defer {

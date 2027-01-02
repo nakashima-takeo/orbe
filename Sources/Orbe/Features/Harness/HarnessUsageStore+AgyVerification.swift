@@ -96,7 +96,6 @@ extension HarnessUsageStore {
         if self.latestAgyVerification[key]?.serial == serial {
           self.latestAgyVerification[key] = nil
         }
-        self.finishRefreshingIfIdle(.agy)
       }
       let outcome = await self.provider.fetchAgyQuota(usage)
       self.endProbe(.agy)
@@ -125,19 +124,18 @@ extension HarnessUsageStore {
     return verification
   }
 
-  func cancelAgyVerifications(matchingWorkspace workspaceId: UUID?) {
+  func cancelAgyVerifications(matchingWorkspaces workspaceIds: Set<UUID>?) {
     for (key, running) in latestAgyVerification
-    where workspaceId == nil || key.workspaceId == workspaceId {
+    where workspaceIds.map({ $0.contains(key.workspaceId) }) ?? true {
       running.isCancelled = true
       latestAgyVerification[key] = nil
       let refreshKey = RefreshKey(
         kind: .agy, agyCommand: key.customAdapterCommand, adapter: key.target)
       if let refresh = currentRefresh[refreshKey], refresh.operation.serial == running.serial {
-        if workspaceId != nil, refresh.hasRequesters { continue }
+        if workspaceIds != nil, refresh.hasRequesters { continue }
         currentRefresh[refreshKey] = nil
       }
       running.task.cancel()
     }
-    finishRefreshingIfIdle(.agy)
   }
 }

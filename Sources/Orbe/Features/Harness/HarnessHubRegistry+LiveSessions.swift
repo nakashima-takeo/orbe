@@ -1,9 +1,14 @@
 import Foundation
 
 extension HarnessHubRegistry {
+  struct HubQuotaModelHints: Equatable {
+    let display: HarnessQuotaModelHints
+    let launch: HarnessQuotaModelHints
+  }
+
   struct QuotaModelHintsObservation: Equatable {
     let global: HarnessQuotaModelHints
-    let byHub: [ObjectIdentifier: HarnessQuotaModelHints]
+    let byHub: [ObjectIdentifier: HubQuotaModelHints]
     var byConnection: [ObjectIdentifier: [String: HarnessQuotaModelHints]] = [:]
     var byCommand: [String?: HarnessQuotaModelHints] = [:]
   }
@@ -33,8 +38,23 @@ extension HarnessHubRegistry {
   func launchModelHints(
     for source: HarnessProbeSource, hub: HarnessHub? = nil
   ) -> HarnessQuotaModelHints {
-    HarnessModelCatalog.resolveOptions(
-      for: .claude, hubRegistry: self, currentHub: hub, source: source
+    let activeHub = hub.flatMap { $0.closing ? nil : $0 }
+    let resolved = HarnessModelCatalog.resolveOptions(
+      for: .claude, hubRegistry: self, currentHub: activeHub, source: source)
+    if resolved.source != .none { return resolved.quotaHints }
+    guard let activeHub, activeHub.rootSession.kind == .claude else {
+      return resolved.quotaHints
+    }
+    if let verified = activeHub.verifiedModelChoice(for: .claude, validFor: source),
+      !verified.options.isEmpty
+    {
+      return HarnessQuotaModelHints(claudeChoice: verified)
+    }
+    if let live = readyModelChoice(in: activeHub, for: .claude, validFor: source) {
+      return HarnessQuotaModelHints(claudeChoice: live)
+    }
+    return HarnessModelCatalog.resolveOptions(
+      for: .claude, hubRegistry: self, currentHub: nil, source: source
     ).quotaHints
   }
 
@@ -47,28 +67,22 @@ extension HarnessHubRegistry {
     {
       return hints
     }
-    if let activeHub, activeHub.rootSession.kind == .claude {
-      if let verified = activeHub.verifiedModelChoice(for: .claude, validFor: source),
-        !verified.options.isEmpty
-      {
-        return HarnessQuotaModelHints(claudeChoice: verified)
-      }
-      return launchModelHints(for: source)
-    }
     return launchModelHints(for: source, hub: activeHub)
   }
 
   func captureQuotaModelHintsObservation() -> QuotaModelHintsObservation {
     let global = quotaModelHints(preferredHub: nil)
-    var byHub: [ObjectIdentifier: HarnessQuotaModelHints] = [:]
+    var byHub: [ObjectIdentifier: HubQuotaModelHints] = [:]
     var byConnection: [ObjectIdentifier: [String: HarnessQuotaModelHints]] = [:]
     var byCommand: [String?: HarnessQuotaModelHints] = [:]
     let claudeGeneration = adapterConfiguration?.globalGeneration(for: .claude) ?? 0
+    let claudeUnscopedGeneration =
+      adapterConfiguration?.workspaceGeneration(for: .claude, workspaceId: nil) ?? 0
     let claudeInstallGeneration = adapterConfiguration?.installationGeneration(for: .claude) ?? 0
     var commands: Set<String?> = []
     for cached in modelCaches[.claude] ?? [] {
       switch cached.source {
-      case .conversation(let source), .probe(let source, _):
+      case .conversation(let source), .probe(let source, _, _):
         commands.insert(source.customAdapterCommand)
       case .stored: break
       }
@@ -83,15 +97,19 @@ extension HarnessHubRegistry {
         byConnection[ObjectIdentifier(hub), default: [:]][session.id] = HarnessQuotaModelHints(
           claudeChoice: choice)
       }
-      byHub[ObjectIdentifier(hub)] =
-        hub.probeSourceProvider?(.claude).map {
-          displayQuotaModelHints(for: $0, hub: hub)
-        } ?? quotaModelHints(preferredHub: hub)
+      if let source = hub.probeSourceProvider?(.claude) {
+        byHub[ObjectIdentifier(hub)] = .init(
+          display: displayQuotaModelHints(for: source, hub: hub),
+          launch: launchModelHints(for: source, hub: hub))
+      } else {
+        let fallback = quotaModelHints(preferredHub: hub)
+        byHub[ObjectIdentifier(hub)] = .init(display: fallback, launch: fallback)
+      }
     }
     for command in commands {
       let normalized = HarnessProbeSource(
         kind: .claude, workspaceId: nil, customAdapterCommand: command,
-        globalGeneration: claudeGeneration, workspaceGeneration: 0,
+        globalGeneration: claudeGeneration, workspaceGeneration: claudeUnscopedGeneration,
         installationGeneration: command == nil ? claudeInstallGeneration : 0)
       let hints = launchModelHints(for: normalized)
       if hints != .empty { byCommand[command] = hints }
@@ -108,10 +126,14 @@ extension HarnessHubRegistry {
     let globalChanged = next.global != prev.global
     let changedHubIds = Set(
       next.byHub.compactMap { id, hints in
+        let previousHub = prev.byHub[id]
+        let previousDisplay = previousHub?.display ?? prev.global
+        let previousLaunch = previousHub?.launch ?? prev.global
         let changed =
-          (prev.byHub[id] ?? prev.global) != hints
+          previousDisplay != hints.display
+          || previousLaunch != hints.launch
           || next.byConnection[id]?.contains { session, value in
-            (prev.byConnection[id]?[session] ?? prev.byHub[id] ?? prev.global) != value
+            (prev.byConnection[id]?[session] ?? previousDisplay) != value
           } == true
         return changed ? id : nil
       })

@@ -333,13 +333,16 @@ extension HarnessUsageStore {
     return .recordedForModel
   }
 
-  func clearManualLimit(_ retry: HarnessAgyManualRetry) {
+  func clearManualLimit(_ retry: HarnessAgyManualRetry, completedModel: String?) {
     let adapter = retry.adapter
     let key = RefreshKey(
       kind: .agy, agyCommand: adapter.customAdapterCommand, adapter: adapter)
     let target = AgyTarget.resolved(adapter.target)
     guard let quota = agyUsageByTarget[target]?.confirmed else { return }
+    let allowedPoolIds = retry.allowedClearPoolIds(in: quota, completedModel: completedModel)
+    guard !allowedPoolIds.isEmpty else { return }
     let pools = quota.pools.compactMap { pool -> HarnessQuotaPool? in
+      guard allowedPoolIds.contains(pool.id) else { return pool }
       var updated = pool
       for entry in retry.limit.pools where entry.matchesPool(pool) {
         updated = updated.clearingManualLimit(entry.serials)

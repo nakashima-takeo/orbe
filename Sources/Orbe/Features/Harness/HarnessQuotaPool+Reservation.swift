@@ -107,7 +107,8 @@ extension HarnessQuotaPool {
     model: String?,
     hints: HarnessQuotaModelHints,
     applicablePools: [HarnessQuotaPool],
-    reservedPools: Set<HarnessQuotaPoolKey>
+    reservedPools: Set<HarnessQuotaPoolKey>,
+    knownPoolIds: Set<String> = []
   ) -> [String] {
     let reservedIds = Set(reservedPools.filter { $0.kind == kind }.map(\.poolId))
     guard !reservedIds.isEmpty else { return [] }
@@ -115,7 +116,7 @@ extension HarnessQuotaPool {
     var result = applicableIds.filter { reservedIds.contains($0) }
     let hasDedicatedCodexPool =
       kind == .codex && applicableIds.contains { $0 != codexBasePoolId }
-    let extra = reservedIds.subtracting(applicableIds).filter { poolId in
+    let extra = reservedIds.subtracting(applicableIds).subtracting(knownPoolIds).filter { poolId in
       if hasDedicatedCodexPool, poolId == codexBasePoolId { return false }
       return matchesPool(kind: kind, poolId: poolId, model: model, hints: hints)
     }

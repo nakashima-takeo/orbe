@@ -64,29 +64,32 @@ extension HarnessAutoFallbackEngineTests {
   }
 
   func testUnprobeableAgyChildReportsFailureWithoutARecoveryTimer() throws {
-    try checkChildLimit(#"{"poolId":"gemini"}"#)
+    try checkChildLimit(#"{"poolId":"gemini"}"#, model: "gemini-pro", usesSharedStore: true)
   }
 
   func testUnidentifiedUnprobeableAgyChildStopsWithoutResending() throws {
-    try checkChildLimit("{}")
+    try checkChildLimit("{}", model: "fake-small", usesSharedStore: false)
   }
 
-  private func checkChildLimit(_ detail: String) throws {
-    let command = "'\(HarnessTestSupport.fakeACPPath)' --cli-style agy"
+  private func checkChildLimit(_ detail: String, model: String, usesSharedStore: Bool) throws {
+    let extra = usesSharedStore ? " --add-model \(model)" : ""
+    let command = "'\(HarnessTestSupport.fakeACPPath)' --cli-style agy" + extra
     let runtime = try runtimeForLimit(command)
     defer {
       Support.shutdownAll(runtime.hubRegistry)
       runtime.finalizeForTermination()
     }
+    let chain = [Support.fake(.agy, model)]
+    try runtime.configStore.setGlobalFallbackPriority(chain)
     let hub = try HarnessAgyConversationCommands().open(
       in: runtime, workspace: UUID(), kind: .codex)
-    let world = HarnessFallbackWorld(chain: [Support.fake(.agy)])
+    let world = HarnessFallbackWorld(chain: chain)
     world.installTimer(on: hub)
     hub.submitHuman(
       try Support.toolLine(
         "Agent",
         [
-          "cli": "agy", "model": "fake-small",
+          "cli": "agy", "model": model,
           "prompt": "!prompt-error -32003 " + detail,
         ]))
     pumpMain(
@@ -97,7 +100,11 @@ extension HarnessAutoFallbackEngineTests {
       }, "子の上限判定")
     XCTAssertTrue(world.pendingTimers.isEmpty)
     XCTAssertEqual(Support.deliveredItems(in: hub, sessionId: "s2").count, 1)
-    let policy = runtime.fallbackLaunchContext(workspaceId: hub.workspaceId).policy
+    let policy = runtime.fallbackLaunchContext(workspaceId: hub.workspaceId, preferredHub: hub)
+      .policy
+    let eval = HarnessFallbackEvaluator.evaluate(kind: .agy, model: model, policy: policy)
+    XCTAssertEqual(eval.isLaunchable, !usesSharedStore)
+    XCTAssertEqual(eval.requiresManualRetry, usesSharedStore)
     XCTAssertTrue(
       HarnessFallbackEvaluator.evaluate(kind: .agy, model: "claude-sonnet", policy: policy)
         .isLaunchable)
@@ -107,18 +114,26 @@ extension HarnessAutoFallbackEngineTests {
   }
 
   func testTemporaryAgyQueryFailureKeepsRecoveryWaitForAnUndatedLimit() throws {
-    let command = HarnessAgyConversationCommands().first
+    let command = HarnessAgyConversationCommands().first + " --add-model gemini-pro"
     let runtime = try runtimeForLimit(command)
     defer {
       Support.shutdownAll(runtime.hubRegistry)
       runtime.finalizeForTermination()
     }
-    let hub = try HarnessAgyConversationCommands().open(in: runtime, workspace: UUID())
-    let world = HarnessFallbackWorld(chain: [Support.fake(.agy)])
+    let chain = [Support.fake(.agy, "gemini-pro")]
+    try runtime.configStore.setGlobalFallbackPriority(chain)
+    let hub = try HarnessAgyConversationCommands().open(
+      in: runtime, workspace: UUID(), model: "gemini-pro")
+    let world = HarnessFallbackWorld(chain: chain)
     world.installTimer(on: hub)
     hub.submitHuman(#"!prompt-error -32003 {"poolId":"gemini"}"#)
     pumpMain(until: { !world.pendingTimers.isEmpty || !Probe.outcomes(hub).isEmpty })
     guard !world.pendingTimers.isEmpty else { return XCTFail("再確認の予約") }
+    let policy = runtime.fallbackLaunchContext(workspaceId: hub.workspaceId).policy
+    let eval = HarnessFallbackEvaluator.evaluate(kind: .agy, model: "gemini-pro", policy: policy)
+    XCTAssertFalse(eval.isLaunchable)
+    XCTAssertFalse(eval.requiresManualRetry)
+    XCTAssertTrue(hub.rootSession.recoveryWait?.inProgressTurn?.unidentifiedLimits.isEmpty == true)
     world.fireLatestTimer()
     pumpMain(until: { world.timers.count == 2 || !Probe.outcomes(hub).isEmpty })
     XCTAssertEqual(world.pendingTimers.count, 1)

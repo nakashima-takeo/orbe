@@ -6,6 +6,28 @@ private func boundLiveHub(_ stream: HarnessStreamModel?, _ hub: HarnessHub?) -> 
   return hub
 }
 
+@MainActor
+private func liveEffortSource(
+  hub: HarnessHub, base: HarnessDefaultEffortSource
+) -> HarnessDefaultEffortSource {
+  HarnessDefaultEffortSource(
+    configStore: base.configStore,
+    probeStore: base.probeStore,
+    folder: base.folder,
+    probeSource: { [weak hub] kind in
+      guard let hub, !hub.closing else { return nil }
+      guard hub.rootSession.kind == kind, let conn = hub.rootSession.connection else {
+        return base.probeSource(kind)
+      }
+      guard
+        let resolved = base.probeStore.probeSourceProvider(
+          kind, conn.probeSource.customAdapterCommand, hub.contextWorkspaceId),
+        resolved.inDirectory(hub.cwd).hasSameTarget(as: conn.probeSource)
+      else { return nil }
+      return resolved
+    })
+}
+
 extension HarnessModelCatalogSnapshot {
   var adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus] {
     Dictionary(uniqueKeysWithValues: entries.map { ($0.kind, $0.adapterStatus) })
@@ -64,7 +86,7 @@ extension HarnessModelPaletteTarget {
         case .rejected(let reason): .rejected(reason)
         }
       },
-      efforts: stream.efforts,
+      efforts: stream.efforts.map { liveEffortSource(hub: hub, base: $0) },
       policy: stream.fallbackPolicy,
       connectedAgy: { [weak hub] in
         guard let hub, hub.rootSession.kind == .agy else { return nil }
@@ -127,29 +149,7 @@ extension HarnessEffortPaletteTarget {
   static func live(
     stream: HarnessStreamModel, hub: HarnessHub, efforts: HarnessDefaultEffortSource
   ) -> HarnessEffortPaletteTarget {
-    let liveEfforts = HarnessDefaultEffortSource(
-      configStore: efforts.configStore,
-      probeStore: efforts.probeStore,
-      folder: efforts.folder,
-      probeSource: { [weak hub] kind in
-        guard let hub, !hub.closing, let conn = hub.rootSession.connection,
-          hub.rootSession.kind == kind
-        else { return nil }
-        if let resolved = efforts.probeStore.probeSourceProvider(
-          kind, conn.probeSource.customAdapterCommand, hub.contextWorkspaceId)
-        {
-          return resolved
-        }
-        let current = efforts.probeSource(kind)
-        return HarnessProbeSource(
-          kind: kind, workspaceId: hub.contextWorkspaceId,
-          customAdapterCommand: conn.probeSource.customAdapterCommand,
-          agyModels: conn.probeSource.agyModels,
-          globalGeneration: current?.globalGeneration ?? conn.probeSource.globalGeneration,
-          workspaceGeneration: current?.workspaceGeneration ?? conn.probeSource.workspaceGeneration,
-          installationGeneration: current?.installationGeneration
-            ?? conn.probeSource.installationGeneration)
-      })
+    let liveEfforts = liveEffortSource(hub: hub, base: efforts)
     return HarnessEffortPaletteTarget(
       readState: { [weak stream, weak hub] in
         guard let hub = boundLiveHub(stream, hub), stream?.hasActiveInquiry != true else {

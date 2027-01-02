@@ -106,7 +106,7 @@ extension HarnessUsageStore {
     }
   }
 
-  func verifiedRecovery(for adapter: HarnessAdapterCommand, model: String) -> UInt64 {
+  func verifiedRecovery(for adapter: HarnessAdapterCommand, model: String?) -> UInt64 {
     guard let usage = agyUsageByTarget[.resolved(adapter.target)], let quota = usage.confirmed
     else { return 0 }
     if quota.state == .unavailable { return usage.latestQuerySerial }
@@ -195,21 +195,27 @@ extension HarnessUsageStore {
     switch scope {
     case .all, .installation:
       if kind == .agy {
-        cancelAgyVerifications(matchingWorkspace: nil)
+        cancelAgyVerifications(matchingWorkspaces: nil)
         agyAttempts.removeAll()
       }
       cancelRefreshes(for: kind)
-    case .workspace(let id, let affectsFront, let commands):
+    case .workspaces(let ids, let includeUnscoped, let affectsFront, let commands):
       if kind == .agy {
         for (key, running) in currentRefresh
         where key.kind == kind && commands.includes(key.agyCommand) {
-          let removed = running.requestingWorkspaces.remove(id) != nil
+          let beforeCount = running.requestingWorkspaces.count
+          running.requestingWorkspaces.subtract(ids)
+          let removedWorkspace = running.requestingWorkspaces.count < beforeCount
           let replaced = affectsFront && key.agyCommand != customAdapterCommandProvider(kind)
-          if !running.hasRequesters, removed || replaced {
+          let removedUnscoped = (includeUnscoped || replaced) && running.hasUnscopedRequester
+          if includeUnscoped || replaced { running.hasUnscopedRequester = false }
+          if !running.hasRequesters, !running.hasUnscopedRequester,
+            removedWorkspace || removedUnscoped || replaced
+          {
             detachRefresh(key)
           }
         }
-        cancelAgyVerifications(matchingWorkspace: id)
+        cancelAgyVerifications(matchingWorkspaces: ids)
         guard affectsFront else { return }
       } else {
         guard affectsFront else { return }
@@ -265,6 +271,7 @@ extension HarnessUsageStore {
     var isConnected: Bool
     var isManual = false
     var requestingWorkspaces: Set<UUID> = []
+    var hasUnscopedRequester = false
 
     init(operation: RefreshOperation, isConnected: Bool = false) {
       self.operation = operation
@@ -275,12 +282,17 @@ extension HarnessUsageStore {
 
     func join(isManual: Bool, workspaceId: UUID?) {
       self.isManual = self.isManual || isManual
-      if let workspaceId { requestingWorkspaces.insert(workspaceId) }
+      if let workspaceId {
+        requestingWorkspaces.insert(workspaceId)
+      } else if !isManual {
+        hasUnscopedRequester = true
+      }
     }
 
     func mergeRequesters(from other: RunningRefresh) {
       isManual = isManual || other.isManual
       requestingWorkspaces.formUnion(other.requestingWorkspaces)
+      hasUnscopedRequester = hasUnscopedRequester || other.hasUnscopedRequester
     }
 
     func wait() async {

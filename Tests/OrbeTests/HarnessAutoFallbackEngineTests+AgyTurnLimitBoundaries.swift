@@ -74,19 +74,32 @@ extension HarnessAutoFallbackEngineTests {
     }
   }
 
+  private struct EmptyPriorityCase {
+    let detail: String
+    let model: String
+    let usesSharedStore: Bool
+  }
+
   func testEmptyingPrioritiesStopsManualRetryRequiredAgyInsteadOfAutoResending() throws {
-    for detail in [#"{"poolId":"gemini"}"#, "{}"] {
-      let log = HarnessPromptLog(name: "empty-stop-\(detail.count)")
-      let runtime = try runtimeForLimit(unprobeable(log))
+    let cases = [
+      EmptyPriorityCase(
+        detail: #"{"poolId":"gemini"}"#, model: "gemini-pro", usesSharedStore: true),
+      EmptyPriorityCase(detail: "{}", model: "fake-small", usesSharedStore: false),
+    ]
+    for item in cases {
+      let log = HarnessPromptLog(name: "empty-stop-\(item.usesSharedStore)")
+      let extra = item.usesSharedStore ? ["--add-model", item.model] : []
+      let runtime = try runtimeForLimit(unprobeable(log, extra: extra))
       defer {
         Support.shutdownAll(runtime.hubRegistry)
         runtime.finalizeForTermination()
       }
-      let chain = [Support.fake(.agy), Support.fake(.codex)]
+      let chain = [Support.fake(.agy, item.model), Support.fake(.codex)]
       try runtime.configStore.setGlobalFallbackPriority(chain)
       let world = HarnessFallbackWorld(chain: chain)
       runtime.usageStore.now = { world.now }
-      let hub = try HarnessAgyConversationCommands().open(in: runtime, workspace: UUID())
+      let hub = try HarnessAgyConversationCommands().open(
+        in: runtime, workspace: UUID(), model: item.model)
       world.installTimer(on: hub)
       runtime.usageStore.handleSignal(
         .quotaExceeded(
@@ -94,17 +107,25 @@ extension HarnessAutoFallbackEngineTests {
           detail: .init(
             poolId: "codex", meterId: "primary", resetsAt: world.now + 60, rateLimit: nil,
             source: .acpError)))
-      hub.submitHuman("!say 作業中\n!prompt-error -32003 " + detail)
+      hub.submitHuman("!say 作業中\n!prompt-error -32003 " + item.detail)
       pumpMain(until: { Probe.isWaitingRecovery(hub) && world.pendingTimers.count == 1 })
+      let policy = runtime.fallbackLaunchContext(workspaceId: hub.workspaceId, preferredHub: hub)
+        .policy
+      let eval = HarnessFallbackEvaluator.evaluate(kind: .agy, model: item.model, policy: policy)
+      XCTAssertEqual(eval.isLaunchable, !item.usesSharedStore, item.detail)
+      XCTAssertEqual(eval.requiresManualRetry, item.usesSharedStore, item.detail)
+      XCTAssertEqual(
+        hub.rootSession.recoveryWait?.inProgressTurn?.unidentifiedLimits.isEmpty,
+        item.usesSharedStore, item.detail)
 
       try runtime.configStore.setGlobalFallbackPriority([])
       Support.waitForOutcomes(in: hub, atLeast: 1)
       guard case .failed(_, _, let stopped?) = Probe.outcomes(hub).last else {
-        return XCTFail("手動再試行必須の agy は自動再送せず停止するべき (\(detail))")
+        return XCTFail("手動再試行必須の agy は自動再送せず停止するべき (\(item.detail))")
       }
-      XCTAssertEqual(stopped.candidates.map(\.reason), [.manualRetryRequired], detail)
-      XCTAssertEqual(log.models, ["fake-small"], detail)
-      XCTAssertFalse(Probe.isWaitingRecovery(hub), detail)
+      XCTAssertEqual(stopped.candidates.map(\.reason), [.manualRetryRequired], item.detail)
+      XCTAssertEqual(log.models, [item.model], item.detail)
+      XCTAssertFalse(Probe.isWaitingRecovery(hub), item.detail)
     }
   }
 

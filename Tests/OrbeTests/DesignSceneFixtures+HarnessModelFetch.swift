@@ -14,6 +14,7 @@ final class StubHarnessModelProbeProvider: HarnessModelProbeProvider, @unchecked
 
   let calls = LockedBox<[(kind: HarnessAgentKind, command: String?)]>([])
   let cliEfforts = LockedBox<[String: String]>([:])
+  let cliEffortGates = LockedBox<[AsyncGate]>([])
   let cliEffortCalls = LockedBox<[CLIEffortCall]>([])
 
   func fetchModels(from source: HarnessProbeSource) async -> HarnessModelProbeOutcome {
@@ -31,6 +32,8 @@ final class StubHarnessModelProbeProvider: HarnessModelProbeProvider, @unchecked
     cliEffortCalls.mutate {
       $0.append(.init(kind: query.kind, model: query.model, command: customAdapterCommand))
     }
+    let gate = cliEffortGates.mutate { $0.isEmpty ? nil : $0.removeFirst() }
+    if let gate, await !gate.wait() { return nil }
     return cliEfforts.get()[query.model]
   }
 
@@ -81,7 +84,7 @@ final class HarnessModelFetchScene {
           HarnessACPSelectOption(value: $0.value, name: $0.displayName)
         })
     }
-    probeStore.commitModelCache = { [weak self] choice, _, source, _ in
+    probeStore.commitModelCache = { [weak self] choice, _, source, _, _ in
       self?.options[source.kind] = .init(source: .cached, choice: choice)
       return .saved
     }

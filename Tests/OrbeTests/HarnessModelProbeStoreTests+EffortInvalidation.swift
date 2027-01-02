@@ -196,6 +196,108 @@ extension HarnessModelProbeStoreTests {
       runtime.effortCatalog.fetchedCandidates(
         for: runtime.probeSource(for: .codex, workspaceId: wsB)
       )["gpt-5"]?.options.map(\.value), ["low", "high"])
+    try assertWorkspaceEffortQueriesIsolated(in: runtime, wsA: wsA, wsB: wsB)
+  }
+
+  private func assertWorkspaceEffortQueriesIsolated(
+    in runtime: HarnessRuntime, wsA: UUID, wsB: UUID
+  ) throws {
+    runtime.modelProbeStore.canLaunchCLI = { _ in true }
+    provider.cliEfforts.set(["gpt-5": "high"])
+    let gates = [AsyncGate(), AsyncGate(), AsyncGate()]
+    defer { for gate in gates { gate.release() } }
+    provider.cliEffortGates.set(gates)
+    let folder = TestScratch.caseDir.path
+    let fallback = candidates(["low", "high"])
+    func start(_ command: String, _ workspace: UUID, _ gate: AsyncGate) -> Task<String?, Never> {
+      let task = Task { @MainActor in
+        await runtime.modelProbeStore.fetchCLIEffort(
+          for: .codex, model: "gpt-5", folder: folder,
+          customAdapterCommand: .some(command), workspaceId: workspace, fallback: fallback)
+      }
+      pumpMain(until: { gate.hasEntered })
+      return task
+    }
+    let effortA = start("shared-codex", wsA, gates[0])
+    let effortB = start("shared-codex", wsB, gates[1])
+    let effortOther = start("other-codex", wsA, gates[2])
+
+    runtime.invalidateAdapterConfiguration(
+      for: .codex, scope: .workspace(wsA, affectsFront: false, commands: .matching("shared-codex")))
+    XCTAssertEqual(gates.map(\.wasCancelled), [true, false, false])
+
+    gates[1].release()
+    gates[2].release()
+    XCTAssertNil(try HarnessEngineTestSupport.awaitMain { await effortA.value })
+    XCTAssertEqual(try HarnessEngineTestSupport.awaitMain { await effortB.value }, "high")
+    XCTAssertEqual(try HarnessEngineTestSupport.awaitMain { await effortOther.value }, "high")
+  }
+
+  func testRejoiningExpiredRunningProbeWaitsForCompletionAndReprobesFreshResult() throws {
+    let runtime = openRuntime()
+    defer { runtime.finalizeForTermination() }
+    let (wsA, wsB) = (UUID(), UUID())
+    var wsACommand = "cmd-a"
+    runtime.effectiveSettingsForWorkspace = { id in
+      var layer = SettingsLayer()
+      layer[SettingKeys.harnessAdapterCommandCodex] = id == wsA ? wsACommand : "cmd-a"
+      return EffectiveSettings(layer)
+    }
+    let gates = [AsyncGate(), AsyncGate()]
+    defer { for gate in gates { gate.release() } }
+    provider.gates.set(gates)
+    let oldChoice = HarnessModelChoice(
+      configId: "model", currentValue: "gpt-old", options: [.init(value: "gpt-old", name: "Old")])
+    let newChoice = HarnessModelChoice(
+      configId: "model", currentValue: "gpt-new", options: [.init(value: "gpt-new", name: "New")])
+    let oldEfforts = ["gpt-old": candidates(["low"])]
+    let newEfforts = ["gpt-new": candidates(["medium", "high"])]
+    provider.outcomes.set([.codex: .fetched(choice: oldChoice, origin: .acp, efforts: oldEfforts)])
+
+    let initialA = runtime.probeSource(for: .codex, workspaceId: wsA)
+    let sourceB = runtime.probeSource(for: .codex, workspaceId: wsB)
+    let taskA1 = Task { @MainActor in
+      await runtime.modelProbeStore.fetchModels(from: initialA, condition: .always)
+    }
+    let taskB = Task { @MainActor in
+      await runtime.modelProbeStore.fetchModels(from: sourceB, condition: .always)
+    }
+    pumpMain(until: { gates[0].hasEntered })
+
+    for (next, previous) in [("cmd-b", "cmd-a"), ("cmd-a", "cmd-b")] {
+      wsACommand = next
+      runtime.invalidateAdapterConfiguration(
+        for: .codex, scope: .workspace(wsA, affectsFront: false, commands: .matching(previous)))
+    }
+    let restoredA = runtime.probeSource(for: .codex, workspaceId: wsA)
+    let taskA2 = Task { @MainActor in
+      await runtime.modelProbeStore.fetchModels(from: restoredA, condition: .modelsMissing)
+    }
+    XCTAssertFalse(gates[0].wasCancelled)
+    XCTAssertFalse(gates[1].hasEntered)
+
+    gates[0].release()
+    XCTAssertEqual(
+      try HarnessEngineTestSupport.awaitMain { await taskA1.value }.validated(for: restoredA),
+      .invalidated)
+    XCTAssertEqual(
+      try HarnessEngineTestSupport.awaitMain { await taskB.value }.validated(for: sourceB),
+      .fetched(oldChoice, origin: .acp, efforts: oldEfforts))
+
+    provider.outcomes.set([.codex: .fetched(choice: newChoice, origin: .acp, efforts: newEfforts)])
+    pumpMain(until: { gates[1].hasEntered })
+    gates[1].release()
+    XCTAssertEqual(
+      try HarnessEngineTestSupport.awaitMain { await taskA2.value }.validated(for: restoredA),
+      .fetched(newChoice, origin: .acp, efforts: newEfforts))
+    XCTAssertEqual(provider.calls.get().count, 2)
+    XCTAssertEqual(
+      runtime.hubRegistry.cachedModelChoice(for: .codex, validFor: restoredA), newChoice)
+    XCTAssertEqual(
+      runtime.effortCatalog.fetchedCandidates(for: restoredA)["gpt-new"]?.options.map(\.value),
+      ["medium", "high"])
+    XCTAssertEqual(
+      runtime.hubRegistry.cachedModelChoice(for: .codex, validFor: sourceB), newChoice)
   }
 
   func testCancellingInstallWaitClearsWaiterWithoutLaunchingProbeAfterInstall() throws {

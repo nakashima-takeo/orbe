@@ -72,7 +72,7 @@ extension HarnessHub {
     guard session.isRoot, !session.isResumingFromRecovery, !plan.defersAgyConnection,
       session.fallbackCycle.triedCandidates.isEmpty,
       let limit = current.retryLimit,
-      batch.contains(where: { $0.retryLimit?.matches(limit) == true }),
+      batch.contains(where: { $0.retryLimit.map { limit.isCovered(by: $0) } == true }),
       let adapter = session.connection?.adapterCommand
     else { return nil }
     return .init(adapter: adapter, model: session.currentModel, limit: limit)
@@ -120,15 +120,7 @@ extension HarnessHub {
     switch run {
     case .switched:
       return .handled
-    case .stayCurrent:
-      return .proceed()
-    case .unavailable:
-      if requiresManualRetryForCurrent(session) {
-        stopUndeliveredExhausted(
-          session, detail: Self.exhaustedDetail(of: session, reason: .manualRetryRequired),
-          phase: .enteringRecovery)
-        return .handled
-      }
+    case .stayCurrent, .unavailable:
       return .proceed()
     case .aborted:
       session.fallbackCycle = FallbackCycleLedger()
@@ -162,7 +154,29 @@ extension HarnessHub {
         session.fallbackCycle.verifiedAgyQuota?.quota = patched
       }
     }
-    guard let plan = fallbackPlan(for: session) else { return .notApplicable }
+    guard let plan = fallbackPlan(for: session) else {
+      if !session.autoFallbackDisabled, session.kind == .agy,
+        let launch = fallbackLaunchContext()
+      {
+        let currentPlan = sessionPlan(for: session, launch: launch)
+        let current = evaluateCurrent(session, policy: currentPlan.policy)
+        let needsUnidentifiedLimit =
+          recordOutcome.map { $0 != .recordedForModel } ?? current.exhaustedPools.isEmpty
+        let unidentifiedManualRetry =
+          exceeded.source == .acpError && needsUnidentifiedLimit
+          && (exceeded.resetsAt.map { $0 <= now() } ?? true)
+          && session.connection?.agyUsage == nil
+        if current.requiresManualRetry || unidentifiedManualRetry {
+          return .finish(
+            .failed(
+              HarnessTurnFailure(
+                message: HarnessMessages.fallbackExhaustedStopReason,
+                kind: .fallbackExhausted(
+                  Self.exhaustedDetail(of: session, reason: .manualRetryRequired)))))
+        }
+      }
+      return .notApplicable
+    }
     let current = evaluateCurrent(session, policy: plan.policy)
     let reason = HarnessAutoFallbackReason(
       plan.unavailability(of: current), exceededResetAt: exceeded.resetsAt)
@@ -170,16 +184,16 @@ extension HarnessHub {
     let needsUnidentifiedLimit =
       recordOutcome.map { $0 != .recordedForModel } ?? current.exhaustedPools.isEmpty
     if session.kind == .agy, exceeded.source == .acpError, needsUnidentifiedLimit,
-      let model = session.currentModel, let adapter = session.connection?.adapterCommand
+      let adapter = session.connection?.adapterCommand
     {
-      let key = ActiveTurnBudget.AgyTarget(adapter: adapter.target, model: model)
+      let key = ActiveTurnBudget.AgyTarget(adapter: adapter.target, model: session.currentModel)
       if let reset = exceeded.resetsAt, reset > now() {
         budget.unidentifiedLimits[key] = .until(reset)
       } else if session.connection?.agyUsage == nil {
         budget.unidentifiedLimits[key] = .manualRetry
       } else {
         budget.unidentifiedLimits[key] = .query(
-          after: recoveryServices.agyQueryProgress(adapter, model).started)
+          after: recoveryServices.agyQueryProgress(adapter, session.currentModel).started)
       }
     }
     return await continueDeliveredTurn(session, budget: &budget, reason: reason)
@@ -199,17 +213,7 @@ extension HarnessHub {
     switch run {
     case .switched:
       return .continueTurn
-    case .stayCurrent, .aborted:
-      return .notApplicable
-    case .unavailable:
-      if requiresManualRetryForCurrent(session, budget: budget) {
-        return .finish(
-          .failed(
-            HarnessTurnFailure(
-              message: HarnessMessages.fallbackExhaustedStopReason,
-              kind: .fallbackExhausted(
-                Self.exhaustedDetail(of: session, reason: .manualRetryRequired)))))
-      }
+    case .stayCurrent, .unavailable, .aborted:
       return .notApplicable
     case .exhausted(let detail):
       guard let stopped = settleExhaustion(session, detail: detail, reason: reason, budget: budget)
@@ -236,8 +240,13 @@ extension HarnessHub {
         await waitForApprovalPolicySwitchToFinish()
         continue
       }
-      guard let plan = fallbackPlan(for: session) else { return .unavailable }
-      excludeUnconfirmedLimitsForCycle(&cycle, session: session, policy: plan.policy)
+      guard let plan = fallbackPlan(for: session) else {
+        if requiresManualRetryForCurrent(session, budget: cycle.budget) {
+          return .exhausted(Self.exhaustedDetail(of: session, reason: .manualRetryRequired))
+        }
+        return .unavailable
+      }
+      excludeUnconfirmedLimitsForCycle(&cycle, session: session, plan: plan)
       switch selectFallbackCandidate(session, plan: plan, cycle: cycle) {
       case .stayCurrent:
         return .stayCurrent
@@ -258,10 +267,10 @@ extension HarnessHub {
 
   private func excludeUnconfirmedLimitsForCycle(
     _ cycle: inout HarnessAutoFallbackCycle, session: HarnessSession,
-    policy: HarnessFallbackPolicyContext
+    plan: HarnessSessionFallbackPlan
   ) {
     guard cycle.budget != nil else { return }
-    excludeUnconfirmedLimits(&cycle.budget!, for: session, policy: policy)
+    excludeUnconfirmedLimits(&cycle.budget!, for: session, plan: plan)
     if let generation = cycle.recovery?.generation, session.recoveryWait?.generation == generation {
       session.recoveryWait?.inProgressTurn = cycle.budget
     }
@@ -330,6 +339,10 @@ extension HarnessHub {
         let unavailability = plan.unavailability(of: evaluation)
       {
         resolved = unavailability
+      } else if !plan.isDeferred(candidate.kind),
+        let unidentified = ledger.unidentifiedReasons[candidate.key]
+      {
+        resolved = unidentified
       } else if ledger.isRuntimeExceeded(candidate) {
         resolved = .quotaExhausted(poolLabel: reason?.poolLabel, resetAtMs: reason?.resetAtMs)
       } else if let earlier = previous?.candidates.first(where: {

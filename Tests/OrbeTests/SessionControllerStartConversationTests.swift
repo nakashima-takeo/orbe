@@ -186,7 +186,7 @@ final class SessionControllerStartConversationTests: OrbeTestCase {
     func recoverAdapter() -> Set<HarnessAgentKind> {
       setAdapter(adapterCommand)
       return session.reconcileHarnessTabsAfterChange(
-        .adapterCommandChanged(kind: .claude, scope: .global, workspaceId: ids.main))
+        .adapterCommandChanged(kind: .claude, affectedWorkspaces: [ids.main]))
     }
 
     let started = try session.controlStartConversation(request("harness"))

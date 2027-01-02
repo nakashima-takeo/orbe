@@ -4,14 +4,14 @@ typealias HarnessModelChoiceObserver = (HarnessProbeSource, HarnessModelChoice) 
 
 enum HarnessModelCacheSource: Equatable, Sendable {
   case conversation(HarnessProbeSource)
-  case probe(HarnessProbeSource, expiredWorkspaces: Set<UUID> = [])
+  case probe(HarnessProbeSource, expiredWorkspaces: Set<UUID> = [], expiredUnscoped: Bool = false)
   case stored
 
   func retains(_ other: Self) -> Bool {
     switch (self, other) {
-    case (.probe(let a, _), .probe(let b, _)),
-      (.probe(let a, _), .conversation(let b)),
-      (.conversation(let a), .probe(let b, _)),
+    case (.probe(let a, _, _), .probe(let b, _, _)),
+      (.probe(let a, _, _), .conversation(let b)),
+      (.conversation(let a), .probe(let b, _, _)),
       (.conversation(let a), .conversation(let b)):
       !a.hasSameTarget(as: b)
     case (.stored, _), (_, .stored):
@@ -23,9 +23,10 @@ enum HarnessModelCacheSource: Equatable, Sendable {
     switch self {
     case .conversation(let source): source.hasSameTarget(as: current)
     case .stored: false
-    case .probe(let source, let expiredWorkspaces):
-      source.hasSameTarget(as: current) && source.globalGeneration == current.globalGeneration
-        && current.workspaceId.map(expiredWorkspaces.contains) != true
+    case .probe(let source, let expiredWorkspaces, let expiredUnscoped):
+      source.hasSameTarget(as: current)
+        && source.globalGeneration == current.globalGeneration
+        && !(current.workspaceId.map(expiredWorkspaces.contains) ?? expiredUnscoped)
     }
   }
 }
@@ -68,11 +69,15 @@ extension HarnessHubRegistry {
         }
         return false
       }
-    case .workspace(let id, _, let commands):
+    case .workspaces(let ids, let includeUnscoped, _, let commands):
       for index in cached.indices {
-        guard case .probe(let source, let expired) = cached[index].source else { continue }
+        guard case .probe(let source, let expired, let expiredUnscoped) = cached[index].source
+        else { continue }
         guard commands.includes(source.customAdapterCommand) else { continue }
-        cached[index].source = .probe(source, expiredWorkspaces: expired.union([id]))
+        cached[index].source = .probe(
+          source,
+          expiredWorkspaces: expired.union(ids),
+          expiredUnscoped: expiredUnscoped || includeUnscoped)
       }
     }
     modelCaches[kind] = cached
@@ -85,7 +90,8 @@ extension HarnessHubRegistry {
     choice: HarnessModelChoice,
     origin: HarnessModelCacheOrigin,
     source: HarnessProbeSource? = nil,
-    expiredWorkspaces: Set<UUID> = []
+    expiredWorkspaces: Set<UUID> = [],
+    expiredUnscoped: Bool = false
   ) -> HarnessModelCacheCommitResult {
     let existing = HarnessModelCatalog.resolveOptions(
       for: kind, hubRegistry: self, source: source)
@@ -94,7 +100,9 @@ extension HarnessHubRegistry {
     guard store?.updateModelCache(kind: kind, choice: choice) != false else { return .failed }
     cache(
       choice, for: kind,
-      from: source.map { .probe($0, expiredWorkspaces: expiredWorkspaces) } ?? .stored)
+      from: source.map {
+        .probe($0, expiredWorkspaces: expiredWorkspaces, expiredUnscoped: expiredUnscoped)
+      } ?? .stored)
     if origin == .acp {
       for hub in activeHubs { hub.clearVerifiedModelChoice(for: kind, matching: source) }
     }

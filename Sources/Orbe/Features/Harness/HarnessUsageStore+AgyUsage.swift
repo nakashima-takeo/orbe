@@ -97,9 +97,16 @@ extension HarnessUsageStore {
           updates[merged.id] = nil
           merged = merged.identified(by: pool)
         }
+        let supersededInferredByFormal =
+          match == nil && pool.isInferredID
+          && pool.agyFamily.map { family in
+            result.pools.contains { !$0.isInferredID && $0.agyFamily == family }
+          } == true
         for (meter, window) in pool.agyWindows {
           if let stamp = stamps[meter],
-            stamp > serial || (status && result.state == .loaded && periods[meter] == nil),
+            stamp > serial
+              || (status && result.state == .loaded && periods[meter] == nil
+                && !supersededInferredByFormal),
             window.isExhausted
               || !exhausted.contains(where: {
                 $0.id == incoming?.id && $0.agyWindows[meter]?.isExhausted == true

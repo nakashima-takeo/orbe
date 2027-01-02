@@ -12,7 +12,56 @@ struct ActiveTurnBudget: Equatable {
 
   struct AgyTarget: Hashable {
     let adapter: HarnessAdapterCommand
-    let model: String
+    let model: String?
+  }
+
+  struct ActiveUnidentifiedLimits: Equatable {
+    var exact: [String: HarnessFallbackExhaustedCandidateReason] = [:]
+    var defaultReason: HarnessFallbackExhaustedCandidateReason?
+
+    mutating func record(
+      _ reason: HarnessFallbackExhaustedCandidateReason, forModel model: String?
+    ) {
+      if HarnessCLIQuota.isAgyDefaultModel(model) {
+        defaultReason = Self.merged(defaultReason, reason)
+      } else if let model {
+        exact[model] = Self.merged(exact[model], reason)
+      }
+    }
+
+    func reason(
+      for candidate: HarnessFallbackCandidateKey
+    ) -> HarnessFallbackExhaustedCandidateReason? {
+      guard candidate.kind == .agy else { return nil }
+      return reason(forModel: candidate.model)
+    }
+
+    func reason(forModel model: String?) -> HarnessFallbackExhaustedCandidateReason? {
+      if let model, let exactReason = exact[model] { return exactReason }
+      if let defaultReason, HarnessCLIQuota.agyTargetFamily(for: model) == "gemini" {
+        return defaultReason
+      }
+      return nil
+    }
+
+    private static func merged(
+      _ existing: HarnessFallbackExhaustedCandidateReason?,
+      _ incoming: HarnessFallbackExhaustedCandidateReason
+    ) -> HarnessFallbackExhaustedCandidateReason {
+      guard let existing else { return incoming }
+      switch (existing, incoming) {
+      case (.quotaExhausted(_, let first?), .quotaExhausted(_, let second?)):
+        return .quotaExhausted(poolLabel: nil, resetAtMs: max(first, second))
+      case (.quotaExhausted(_, .some), _):
+        return existing
+      case (_, .quotaExhausted(_, .some)):
+        return incoming
+      case (.quotaExhausted(_, nil), _), (_, .quotaExhausted(_, nil)):
+        return .quotaExhausted(poolLabel: nil, resetAtMs: nil)
+      default:
+        return existing
+      }
+    }
   }
 
   enum Limit: Equatable {
@@ -46,6 +95,8 @@ struct FallbackCycleLedger: Equatable {
   var runtimeExceededCandidates: Set<HarnessFallbackCandidateKey> = []
   var runtimeExceededKinds: Set<HarnessAgentKind> = []
   var failureReasons: [HarnessFallbackCandidateKey: HarnessFallbackExhaustedCandidateReason] = [:]
+  var unidentifiedReasons: [HarnessFallbackCandidateKey: HarnessFallbackExhaustedCandidateReason] =
+    [:]
 
   var switchFailedCandidates: Set<HarnessFallbackCandidateKey> {
     Set(
@@ -75,8 +126,12 @@ struct FallbackCycleLedger: Equatable {
   }
 
   func isRuntimeExceeded(_ candidate: HarnessFallbackCandidate) -> Bool {
-    runtimeExceededCandidates.contains(candidate.key)
-      || runtimeExceededKinds.contains(candidate.kind)
+    if runtimeExceededCandidates.contains(candidate.key) { return true }
+    guard runtimeExceededKinds.contains(candidate.kind) else { return false }
+    if candidate.kind == .agy {
+      return HarnessCLIQuota.agyTargetFamily(for: candidate.model) == "gemini"
+    }
+    return true
   }
 
   mutating func recordYield(

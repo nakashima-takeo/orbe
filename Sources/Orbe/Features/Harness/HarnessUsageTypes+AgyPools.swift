@@ -21,9 +21,14 @@ extension HarnessQuotaPool {
 
   func isAgySharedFamilyPool(family: String) -> Bool {
     guard agyFamily == family else { return false }
-    if isInferredID { return true }
     let loweredId = id.lowercased()
     if family == "3p" {
+      let hasAnthropic = loweredId.contains("claude") || loweredId.contains("anthropic")
+      let tokens = Set(Self.agyIdentifierTokens(loweredId))
+      let hasOpenAI =
+        loweredId.contains("gpt") || loweredId.contains("openai")
+        || !tokens.isDisjoint(with: ["o1", "o3", "o4"])
+      if hasAnthropic && hasOpenAI { return true }
       return !HarnessCLIQuota.isAgyThirdPartyModel(loweredId)
     }
     if family == "gemini", !loweredId.contains("gemini") {
@@ -37,11 +42,14 @@ extension HarnessQuotaPool {
 }
 
 extension HarnessCLIQuota {
+  static func isAgyDefaultModel(_ model: String?) -> Bool {
+    guard let lowered = model?.lowercased(), !lowered.isEmpty else { return true }
+    return lowered == "default"
+  }
+
   static func agyTargetFamily(for model: String?) -> String? {
-    guard let lowered = model?.lowercased(), !lowered.isEmpty, lowered != "default" else {
-      return "gemini"
-    }
-    return agyFamily(for: lowered)
+    if isAgyDefaultModel(model) { return "gemini" }
+    return agyFamily(for: model)
   }
 
   var agySingleGenericPool: HarnessQuotaPool? {
@@ -54,25 +62,28 @@ extension HarnessCLIQuota {
   func applicableAgyPools(
     forModel model: String?, candidates: [HarnessQuotaPool]
   ) -> [HarnessQuotaPool] {
-    if let family = Self.agyTargetFamily(for: model),
-      pools.contains(where: { $0.agyFamily == family })
-    {
-      let familyCandidates = candidates.filter { $0.agyFamily == family }
-      guard familyCandidates.count > 1 else { return familyCandidates }
-      let shared = familyCandidates.filter { $0.isAgySharedFamilyPool(family: family) }
-      guard let lowered = model?.lowercased(), !lowered.isEmpty, lowered != "default" else {
-        return familyCandidates
-      }
-      let modelTokens = Set(HarnessQuotaPool.agyIdentifierTokens(lowered))
-      let specific = familyCandidates.filter { pool in
-        let tokens = pool.agySpecificTokens(family: family)
-        return !tokens.isEmpty && tokens.isSubset(of: modelTokens)
-      }
-      if !specific.isEmpty {
-        let matchedIds = Set(specific.map(\.id)).union(shared.map(\.id))
+    if let family = Self.agyTargetFamily(for: model) {
+      let familyPools = pools.filter { $0.agyFamily == family }
+      if !familyPools.isEmpty {
+        let familyCandidates = candidates.filter { $0.agyFamily == family }
+        if familyPools.count == 1 && !isPartial { return familyCandidates }
+        if Self.isAgyDefaultModel(model) { return familyCandidates }
+        let shared = familyPools.filter { $0.isAgySharedFamilyPool(family: family) }
+        let modelTokens = Set(HarnessQuotaPool.agyIdentifierTokens(model?.lowercased() ?? ""))
+        let specific = familyPools.filter { pool in
+          let tokens = pool.agySpecificTokens(family: family)
+          return !tokens.isEmpty && tokens.isSubset(of: modelTokens)
+        }
+        let matchedIds: Set<String>
+        if !specific.isEmpty {
+          matchedIds = Set(specific.map(\.id)).union(shared.map(\.id))
+        } else if !shared.isEmpty {
+          matchedIds = Set(shared.map(\.id))
+        } else {
+          matchedIds = isPartial ? [] : Set(familyPools.map(\.id))
+        }
         return familyCandidates.filter { matchedIds.contains($0.id) }
       }
-      return shared.isEmpty ? familyCandidates : shared
     }
     guard let single = agySingleGenericPool else { return [] }
     return candidates.filter { $0.id == single.id }

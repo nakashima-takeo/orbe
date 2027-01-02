@@ -337,7 +337,7 @@ extension HarnessUsageStoreTests {
       .quotaStatusUpdated(kind: .agy, status: promotion, agyAdapterCommand: unsupported))
     XCTAssertEqual(promotedStore.agyQuota(for: unsupported)?.pools.map(\.id), ["gemini-pro"])
 
-    promotedStore.handleSignal(.agyRetrySucceeded(retry))
+    promotedStore.handleSignal(.agyRetrySucceeded(retry, completedModel: "gemini-pro"))
     let after = try XCTUnwrap(promotedStore.agyQuota(for: unsupported))
     XCTAssertEqual(after.pools.map(\.id), ["gemini-pro"])
     XCTAssertNil(after.pools.first?.fiveHour)

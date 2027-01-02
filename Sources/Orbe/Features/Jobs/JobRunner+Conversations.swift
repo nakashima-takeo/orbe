@@ -278,12 +278,14 @@ extension JobRunner {
       running.observer.map(hub.removeObserver)
     }
     running.end = end
-    running.openTask?.cancel()
+    let openTask = running.openTask
     running.openTask = nil
+    openTask?.cancel()
     running.cancelDeadline?()
     setWaitingInput(false, running)
     Task {
       if isUsingConversation { await harness.stop(running.id) }
+      await openTask?.value
       conversations.removeAll { $0 === running }
       finish(
         running.address, end, conversation: running.isAssigned ? running.id : nil, recordsEnd: true)

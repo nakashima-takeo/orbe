@@ -57,9 +57,9 @@ struct HarnessAgyManualRetry: Equatable, Sendable {
       return families.count == 1 && pools.allSatisfy({ $0.family != nil }) ? families.first : nil
     }
 
-    func matches(_ other: Self) -> Bool {
-      guard pools.count == other.pools.count else { return false }
-      var remaining = other.pools
+    func isCovered(by permitted: Self) -> Bool {
+      guard !pools.isEmpty else { return false }
+      var remaining = permitted.pools
       for entry in pools {
         guard let index = remaining.firstIndex(where: { entry.matches($0) }) else {
           return false
@@ -76,17 +76,37 @@ struct HarnessAgyManualRetry: Equatable, Sendable {
 
   func matches(_ completed: String?) -> Bool {
     if model == completed { return true }
+    let isDefaultLaunch = HarnessCLIQuota.isAgyDefaultModel(model)
     let limitFamily = HarnessCLIQuota.agyFamily(for: model) ?? limit.family
-    if model == nil, limitFamily == nil { return true }
+    if isDefaultLaunch, limitFamily == nil { return true }
     guard let limitFamily else { return false }
     let completedFamily =
-      HarnessCLIQuota.agyFamily(for: completed) ?? (model == nil ? "gemini" : nil)
+      HarnessCLIQuota.agyTargetFamily(for: completed) ?? (isDefaultLaunch ? "gemini" : nil)
     return completedFamily == limitFamily
+  }
+
+  func allowedClearPoolIds(
+    in quota: HarnessCLIQuota, completedModel: String?
+  ) -> Set<String> {
+    if HarnessCLIQuota.isAgyDefaultModel(completedModel) {
+      let applied = quota.applicablePools(forModel: model, hints: .empty, at: nil)
+      if !HarnessCLIQuota.isAgyDefaultModel(model) || applied.count == 1 {
+        return Set(applied.map(\.id))
+      }
+      return Set(applied.filter { $0.isAgySharedFamilyPool(family: "gemini") }.map(\.id))
+    }
+    let applied = quota.applicablePools(forModel: completedModel, hints: .empty, at: nil)
+    if !applied.isEmpty {
+      return Set(applied.map(\.id))
+    }
+    guard HarnessCLIQuota.isAgyDefaultModel(model) else { return [] }
+    let geminiPools = quota.pools.filter { $0.agyFamily == "gemini" }
+    return geminiPools.count == 1 ? Set(geminiPools.map(\.id)) : []
   }
 }
 
 enum HarnessUsageSignal: Equatable, Sendable {
-  case agyRetrySucceeded(HarnessAgyManualRetry)
+  case agyRetrySucceeded(HarnessAgyManualRetry, completedModel: String?)
   case quotaStatusUpdated(
     kind: HarnessAgentKind, status: HarnessACPQuotaStatus,
     agyAdapterCommand: HarnessAdapterCommand? = nil)

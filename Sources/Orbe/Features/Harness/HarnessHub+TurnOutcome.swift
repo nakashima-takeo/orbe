@@ -101,14 +101,22 @@ extension HarnessHub {
         .outcome(
           .failed(reason: failure.message, waits: session.waits, fallbackExhausted: exhausted)))
       var recovered: [HarnessDelivery] = []
-      if let exhausted {
+      let isQuotaFailure: Bool
+      if case .quotaExceeded = failure.kind {
+        isQuotaFailure = true
+      } else {
+        isQuotaFailure = false
+      }
+      if exhausted != nil || isQuotaFailure {
         recovered = session.takeHumanInputsDemotingOthers()
         if session.waits.isEmpty, !session.hasStartingInbox {
           session.activityStartedAt = nil
         }
+      }
+      if let exhausted {
         recordStoppedRetry(phase: .enteringRecovery)
         showRootExhaustedStopBanner(exhausted)
-      } else if case .quotaExceeded = failure.kind {
+      } else if isQuotaFailure {
         recordStoppedRetry(phase: .launch)
       }
       return (session.waits.isEmpty && !session.hasStartingInbox, recovered)

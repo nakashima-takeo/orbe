@@ -321,8 +321,8 @@ extension JobRunnerTests {
         origin: .cliModels)
     ])
     let commit = harness.modelProbeStore.commitModelCache
-    harness.modelProbeStore.commitModelCache = { choice, origin, source, expired in
-      let result = commit(choice, origin, source, expired)
+    harness.modelProbeStore.commitModelCache = { choice, origin, source, expired, expiredUnscoped in
+      let result = commit(choice, origin, source, expired, expiredUnscoped)
       if case .saved = result { current = command(second) }
       return result
     }

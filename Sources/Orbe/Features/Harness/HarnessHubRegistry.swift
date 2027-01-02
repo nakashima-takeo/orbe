@@ -291,10 +291,10 @@ final class HarnessHubRegistry {
 }
 
 extension HarnessHubRegistry {
-  func activeHubIds(inWorkspace workspaceId: UUID) -> Set<ObjectIdentifier> {
+  func activeHubIds(inWorkspaces workspaceIds: Set<UUID>) -> Set<ObjectIdentifier> {
     Set(
       activeHubs
-        .filter { $0.contextWorkspaceId == workspaceId }
+        .filter { workspaceIds.contains($0.contextWorkspaceId) }
         .map(ObjectIdentifier.init))
   }
 

@@ -143,7 +143,7 @@ extension WindowControllerHarnessAdapterTests {
         SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand()))
       XCTAssertEqual(
         wc.session.reconcileHarnessTabsAfterChange(
-          .adapterCommandChanged(kind: .claude, scope: .global, workspaceId: wc.current.id)),
+          .adapterCommandChanged(kind: .claude, affectedWorkspaces: [wc.current.id])),
         sends ? [.claude] : [], name)
       XCTAssertEqual(body.isConnecting, sends, name)
       XCTAssertEqual(body.stash.items, itemsBefore, "\(name): 送り終えるまで一覧の正本に残る")

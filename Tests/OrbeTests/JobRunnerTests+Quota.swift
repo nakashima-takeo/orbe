@@ -229,7 +229,7 @@ extension JobRunnerTests {
 
     XCTAssertEqual(try ended(run).status, .cancelled)
     pumpMain(until: { !harness.modelProbeStore.hasActiveProbes }, "モデル候補プローブの完了")
-    XCTAssertTrue(holds(for: 0.2) { models.calls.get().count == 1 })
+    XCTAssertEqual(models.calls.get().count, 1)
   }
 
   func testJobModelProbeCountsTowardTimeoutSeconds() throws {

@@ -115,7 +115,7 @@ extension HarnessHub {
 
   static func recoveryBaseline(
     _ plan: HarnessSessionFallbackPlan,
-    unconfirmedLimits: [HarnessFallbackCandidateKey: HarnessFallbackExhaustedCandidateReason] = [:]
+    unconfirmedLimits: ActiveTurnBudget.ActiveUnidentifiedLimits = .init()
   ) -> (usable: [HarnessFallbackCandidateKey: Bool], launchable: Set<HarnessFallbackCandidateKey>) {
     let chain = plan.selectableChain
     let evaluations = HarnessFallbackEvaluator.resolve(chain: chain, policy: plan.policy)
@@ -123,7 +123,8 @@ extension HarnessHub {
     var usable: [HarnessFallbackCandidateKey: Bool] = [:]
     var launchable = Set<HarnessFallbackCandidateKey>()
     for (candidate, evaluation) in zip(chain, evaluations) {
-      let isLaunchable = evaluation.isLaunchable && unconfirmedLimits[candidate.key] == nil
+      let isLaunchable =
+        evaluation.isLaunchable && unconfirmedLimits.reason(for: candidate.key) == nil
       usable[candidate.key] = isLaunchable
       if isLaunchable { launchable.insert(candidate.key) }
     }

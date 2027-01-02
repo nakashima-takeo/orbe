@@ -23,9 +23,14 @@ final class HarnessModelProbeStore {
     var requestingWorkspaces: Set<UUID> = []
     var hasUnscopedRequester = false
     var expiredWorkspaces: Set<UUID> = []
+    var expiredUnscoped = false
     let task: Task<HarnessModelProbeResponse, Never>
 
     var hasRequesters: Bool { hasUnscopedRequester || !requestingWorkspaces.isEmpty }
+
+    func isExpired(for workspaceId: UUID?) -> Bool {
+      workspaceId.map(expiredWorkspaces.contains) ?? expiredUnscoped
+    }
 
     mutating func addRequester(workspaceId: UUID?) {
       if let workspaceId {
@@ -65,8 +70,8 @@ final class HarnessModelProbeStore {
   @ObservationIgnored
   var commitModelCache:
     @MainActor (
-      HarnessModelChoice, HarnessModelCacheOrigin, HarnessProbeSource, Set<UUID>
-    ) -> HarnessModelCacheCommitResult = { _, _, _, _ in .failed }
+      HarnessModelChoice, HarnessModelCacheOrigin, HarnessProbeSource, Set<UUID>, Bool
+    ) -> HarnessModelCacheCommitResult = { _, _, _, _, _ in .failed }
 
   @ObservationIgnored var effortCatalog = HarnessEffortCatalog()
   @ObservationIgnored var canLaunchCLI: @MainActor (_ folder: String) -> Bool = { _ in false }
@@ -120,15 +125,10 @@ final class HarnessModelProbeStore {
     func respond(_ result: HarnessModelProbeResult) -> HarnessModelProbeResponse {
       HarnessModelProbeResponse(source: source, result: result)
     }
-    guard !isTerminating else { return respond(.failed(HarnessMessages.modelProbeTerminating)) }
     let kind = source.kind
     let key = ProbeKey(source)
-    if var running = runningProbes[key],
-      running.settledSource?.hasSameTarget(as: source) != false
-    {
-      running.addRequester(workspaceId: source.workspaceId)
-      runningProbes[key] = running
-      return await .joined(by: source, task: running.task)
+    if let existing = await resolveRunningProbe(for: source, key: key) {
+      return existing
     }
     guard needsProbe(for: source, condition: condition) else {
       clearFailure(for: source)
@@ -253,8 +253,9 @@ final class HarnessModelProbeStore {
     if scope != .installation {
       installWaiters = installWaiters.filter { _, source in
         guard source.kind == kind else { return true }
-        if case .workspace(let id, _, let commands) = scope {
-          return source.workspaceId != id || !commands.includes(source.customAdapterCommand)
+        if case .workspaces(let ids, let includeUnscoped, _, let commands) = scope {
+          let matchesWorkspace = source.workspaceId.map(ids.contains) ?? includeUnscoped
+          return !matchesWorkspace || !commands.includes(source.customAdapterCommand)
         }
         return false
       }
@@ -264,8 +265,9 @@ final class HarnessModelProbeStore {
       switch scope {
       case .all, .installation:
         query.task.cancel()
-      case .workspace(let id, _, let commands):
-        guard query.workspaceId == id, commands.includes(query.customAdapterCommand) else {
+      case .workspaces(let ids, let includeUnscoped, _, let commands):
+        let matchesWorkspace = query.workspaceId.map(ids.contains) ?? includeUnscoped
+        guard matchesWorkspace, commands.includes(query.customAdapterCommand) else {
           continue
         }
         query.task.cancel()
@@ -273,8 +275,9 @@ final class HarnessModelProbeStore {
     }
     statuses.removeAll { item in
       guard item.source.kind == kind, item.status != .fetching else { return false }
-      if case .workspace(let id, _, let commands) = scope {
-        return item.source.workspaceId == id && commands.includes(item.source.customAdapterCommand)
+      if case .workspaces(let ids, let includeUnscoped, _, let commands) = scope {
+        let matchesWorkspace = item.source.workspaceId.map(ids.contains) ?? includeUnscoped
+        return matchesWorkspace && commands.includes(item.source.customAdapterCommand)
       }
       return true
     }

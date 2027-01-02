@@ -18,7 +18,7 @@ extension WindowControllerHarnessAdapterTests {
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand()))
     XCTAssertEqual(
       wc.session.reconcileHarnessTabsAfterChange(
-        .adapterCommandChanged(kind: .claude, scope: .global, workspaceId: wc.current.id)),
+        .adapterCommandChanged(kind: .claude, affectedWorkspaces: [wc.current.id])),
       [.claude], "自動再接続を始めた CLI を返す")
     XCTAssertTrue(body.isConnecting)
     XCTAssertEqual(stream.composer.draft, "", "送り直した原文は入力欄から消す")
@@ -118,7 +118,7 @@ extension WindowControllerHarnessAdapterTests {
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand()))
     XCTAssertEqual(
       wc.session.reconcileHarnessTabsAfterChange(
-        .adapterCommandChanged(kind: .claude, scope: .global, workspaceId: wc.current.id)),
+        .adapterCommandChanged(kind: .claude, affectedWorkspaces: [wc.current.id])),
       [], "書き換え済みの入力は送らない")
 
     for (body, stream, text) in [

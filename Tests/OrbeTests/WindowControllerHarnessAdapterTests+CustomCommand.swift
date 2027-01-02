@@ -282,14 +282,15 @@ extension WindowControllerHarnessAdapterTests {
     let body = try XCTUnwrap(tab.harnessBody)
     let stream = try XCTUnwrap(wc.harnessHost(of: tab)?.streamModel)
     XCTAssertEqual(body.draftConfig?.kind, .codex, "前提: Opus キャッシュにより自動選択は codex へ退避")
-    let beforeGen = runtime.adapterConfiguration.globalGeneration(for: .claude)
+    let beforeGen = runtime.adapterConfiguration.installationGeneration(for: .claude)
 
     var observedGenOnPolicyChange: UInt64?
     var observedHintsOnPolicyChange: HarnessQuotaModelHints?
     let previousHandler = runtime.onFallbackPolicyChanged
     runtime.onFallbackPolicyChanged = { reason in
       if case .adapterConfiguration = reason {
-        observedGenOnPolicyChange = runtime.adapterConfiguration.globalGeneration(for: .claude)
+        observedGenOnPolicyChange = runtime.adapterConfiguration.installationGeneration(
+          for: .claude)
         observedHintsOnPolicyChange = wc.harnessQuotaModelHints(for: tab)
       }
       previousHandler?(reason)

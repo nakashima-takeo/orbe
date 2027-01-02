@@ -144,9 +144,14 @@ enum HarnessFallbackEvaluator {
     let quota = policy.quotasByKind[kind]
     let applicable =
       quota?.applicablePools(forModel: model, hints: policy.modelHints, at: policy.now) ?? []
+    let prePruned =
+      quota?.applicablePools(forModel: model, hints: policy.modelHints, at: nil) ?? []
+    let applicableIdSet = Set(applicable.map(\.id))
+    let reservationPools = applicable + prePruned.filter { !applicableIdSet.contains($0.id) }
+    let knownPoolIds = Set(quota?.pools.map(\.id) ?? [])
     let reservedPoolIds = HarnessQuotaPool.reservedPoolIdsForModel(
-      kind: kind, model: model, hints: policy.modelHints, applicablePools: applicable,
-      reservedPools: policy.reservedPools)
+      kind: kind, model: model, hints: policy.modelHints, applicablePools: reservationPools,
+      reservedPools: policy.reservedPools, knownPoolIds: knownPoolIds)
     let reached = applicable.filter { $0.reaches(threshold: policy.threshold) }
     let exhausted = applicable.filter(\.isExhausted)
     let runtimeRejected =
@@ -271,7 +276,7 @@ enum HarnessFallbackResolver {
     if let kind {
       let evaluation = HarnessFallbackEvaluator.evaluate(kind: kind, model: model, policy: policy)
       let matchesRetry =
-        retryLimit.flatMap { limit in evaluation.retryLimit?.matches(limit) } == true
+        retryLimit.flatMap { permitted in evaluation.retryLimit?.isCovered(by: permitted) } == true
       if evaluation.isUsable || matchesRetry {
         return .launch(kind: kind, model: model, initialModelMode: draftMode, didFallback: false)
       }

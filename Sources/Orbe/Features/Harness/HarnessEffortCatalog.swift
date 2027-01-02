@@ -23,12 +23,14 @@ final class HarnessEffortCatalog {
     let startedAt: ContinuousClock.Instant
     let source: HarnessProbeSource?
     var expiredWorkspaces: Set<UUID> = []
+    var expiredUnscoped = false
     var choices: [String: HarnessEffortCandidates]
 
     func matches(_ target: HarnessProbeSource) -> Bool {
       guard let source else { return true }
+      let isExpired = target.workspaceId.map(expiredWorkspaces.contains) ?? expiredUnscoped
       return source.hasSameTarget(as: target) && source.globalGeneration == target.globalGeneration
-        && target.workspaceId.map(expiredWorkspaces.contains) != true
+        && !isExpired
     }
 
     func matchesTarget(_ target: HarnessProbeSource) -> Bool {
@@ -200,7 +202,7 @@ final class HarnessEffortCatalog {
   func recordFetched(
     _ fetched: [String: HarnessEffortCandidates], for kind: HarnessAgentKind,
     startedAt: ContinuousClock.Instant, source: HarnessProbeSource? = nil,
-    expiredWorkspaces: Set<UUID> = []
+    expiredWorkspaces: Set<UUID> = [], expiredUnscoped: Bool = false
   ) -> [String: HarnessEffortCandidates] {
     let previousFetch = fetches[kind]?.first { previous in
       guard let source, let other = previous.source else { return true }
@@ -235,7 +237,7 @@ final class HarnessEffortCatalog {
     fetches[kind, default: []].insert(
       .init(
         startedAt: startedAt, source: source, expiredWorkspaces: expiredWorkspaces,
-        choices: confirmed), at: 0)
+        expiredUnscoped: expiredUnscoped, choices: confirmed), at: 0)
     revision &+= 1
     for receive in observers.values { receive(kind, source, nil) }
     return confirmed
@@ -250,35 +252,38 @@ final class HarnessEffortCatalog {
       if kind == .agy { openingEfforts.removeAll() }
       fetches[kind] = nil
     case .installation:
-      if var byModel = reports[kind] {
-        for model in Array(byModel.keys) {
-          byModel[model]?.removeAll {
-            $0.source == nil || $0.source?.customAdapterCommand == nil
-          }
-          if byModel[model]?.isEmpty == true { byModel[model] = nil }
-        }
-        reports[kind] = byModel.isEmpty ? nil : byModel
-      }
-      if kind == .agy {
-        openingEfforts.removeAll { $0.source.customAdapterCommand == nil }
-      }
-      if var list = fetches[kind] {
-        list.removeAll { $0.source == nil || $0.source?.customAdapterCommand == nil }
-        fetches[kind] = list.isEmpty ? nil : list
-      }
-    case .workspace(let id, _, let commands):
+      markInstallationUnfetched(for: kind)
+    case .workspaces(let ids, let includeUnscoped, _, let commands):
       if var list = fetches[kind] {
         list.removeAll { $0.source == nil }
         for index in list.indices {
           guard let source = list[index].source,
             commands.includes(source.customAdapterCommand)
           else { continue }
-          list[index].expiredWorkspaces.insert(id)
+          list[index].expiredWorkspaces.formUnion(ids)
+          if includeUnscoped { list[index].expiredUnscoped = true }
         }
         fetches[kind] = list.isEmpty ? nil : list
       }
     }
     revision &+= 1
     for receive in observers.values { receive(kind, nil, nil) }
+  }
+
+  private func markInstallationUnfetched(for kind: HarnessAgentKind) {
+    if var byModel = reports[kind] {
+      for model in Array(byModel.keys) {
+        byModel[model]?.removeAll { $0.source == nil || $0.source?.customAdapterCommand == nil }
+        if byModel[model]?.isEmpty == true { byModel[model] = nil }
+      }
+      reports[kind] = byModel.isEmpty ? nil : byModel
+    }
+    if kind == .agy {
+      openingEfforts.removeAll { $0.source.customAdapterCommand == nil }
+    }
+    if var list = fetches[kind] {
+      list.removeAll { $0.source == nil || $0.source?.customAdapterCommand == nil }
+      fetches[kind] = list.isEmpty ? nil : list
+    }
   }
 }

@@ -51,11 +51,6 @@ extension HarnessHub {
       resumeFromRecoveryWait(session, continuation: .switched)
       return false
     case .unavailable:
-      if requiresManualRetryForCurrent(session) {
-        stopRecoveryWaitExhausted(
-          session, detail: Self.exhaustedDetail(of: session, reason: .manualRetryRequired))
-        return false
-      }
       let unavailable =
         session.kind == .agy
         && fallbackLaunchContext().map {
@@ -89,42 +84,43 @@ extension HarnessHub {
 
   func activeUnidentifiedLimitReasons(
     in budget: ActiveTurnBudget?, for session: HarnessSession
-  ) -> [HarnessFallbackCandidateKey: HarnessFallbackExhaustedCandidateReason] {
-    guard let budget, !budget.unidentifiedLimits.isEmpty else { return [:] }
+  ) -> ActiveTurnBudget.ActiveUnidentifiedLimits {
+    guard let budget, !budget.unidentifiedLimits.isEmpty else { return .init() }
     let current = currentAgyAdapterCommand(for: session)
-    var reasons: [HarnessFallbackCandidateKey: HarnessFallbackExhaustedCandidateReason] = [:]
+    var limits = ActiveTurnBudget.ActiveUnidentifiedLimits()
     for (target, limit) in budget.unidentifiedLimits where current.hasSameTarget(as: target.adapter)
     {
       let confirmed = recoveryServices.agyQueryProgress(target.adapter, target.model).recovered
       if let reason = limit.exclusion(at: now(), confirmed: confirmed) {
-        reasons[HarnessFallbackCandidateKey(kind: .agy, model: target.model)] = reason
+        limits.record(reason, forModel: target.model)
       }
     }
-    return reasons
+    return limits
   }
 
   func excludeUnconfirmedLimits(
     _ budget: inout ActiveTurnBudget, for session: HarnessSession,
-    policy: HarnessFallbackPolicyContext? = nil
+    plan: HarnessSessionFallbackPlan
   ) {
+    session.fallbackCycle.unidentifiedReasons.removeAll()
     guard !budget.unidentifiedLimits.isEmpty else { return }
     let current = currentAgyAdapterCommand(for: session)
+    var active = ActiveTurnBudget.ActiveUnidentifiedLimits()
     for (target, limit) in budget.unidentifiedLimits where current.hasSameTarget(as: target.adapter)
     {
-      let key = HarnessFallbackCandidateKey(kind: .agy, model: target.model)
       let confirmed = recoveryServices.agyQueryProgress(target.adapter, target.model).recovered
       if let reason = limit.exclusion(at: now(), confirmed: confirmed) {
-        session.fallbackCycle.triedCandidates.insert(key)
-        let isLaunchable =
-          policy.map {
-            HarnessFallbackEvaluator.evaluate(kind: .agy, model: target.model, policy: $0)
-              .isLaunchable
-          } ?? true
-        if isLaunchable {
-          session.fallbackCycle.failureReasons[key] = reason
-        }
+        active.record(reason, forModel: target.model)
       } else {
         budget.unidentifiedLimits[target] = nil
+      }
+    }
+    for candidate in plan.chain where candidate.kind == .agy {
+      guard let reason = active.reason(for: candidate.key) else { continue }
+      if HarnessFallbackEvaluator.evaluate(kind: .agy, model: candidate.model, policy: plan.policy)
+        .isLaunchable
+      {
+        session.fallbackCycle.unidentifiedReasons[candidate.key] = reason
       }
     }
   }
@@ -140,11 +136,9 @@ extension HarnessHub {
         return true
       }
     }
-    guard let model = session.currentModel else { return false }
-    let key = HarnessFallbackCandidateKey(kind: .agy, model: model)
     return activeUnidentifiedLimitReasons(
-      in: budget ?? session.recoveryWait?.inProgressTurn, for: session)[key]
-      == .manualRetryRequired
+      in: budget ?? session.recoveryWait?.inProgressTurn, for: session
+    ).reason(forModel: session.currentModel) == .manualRetryRequired
   }
 
   private func refreshUsageCancellably(

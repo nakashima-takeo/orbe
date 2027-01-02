@@ -45,11 +45,22 @@ extension HarnessAgyProbeTests {
       for: .agy, customCommand: missingEnv, path: "\(bin.path):/usr/bin")
     XCTAssertNil(missingLaunch.agyLaunch?.executable)
 
-    let envOption = "env -S\"PROFILE=A /bin/sh\" \(ShellWord.quoted(agy.path)) acp"
-    let optionLaunch = try resolver.resolveCommand(
-      for: .agy, customCommand: envOption, path: "\(bin.path):/usr/bin")
-    XCTAssertNil(optionLaunch.agyLaunch?.executable)
-    XCTAssertNil(HarnessAgyUsageCommand(adapterCommand: optionLaunch))
+    _ = try HarnessAdapterTestSupport.makeExecutable(in: bin, name: "-i", body: Self.script)
+    let optionCommands = [
+      "env -S\"PROFILE=A /bin/sh\" \(ShellWord.quoted(agy.path)) acp",
+      "env -C/tmp \(ShellWord.quoted(agy.path)) acp",
+      "exec -a/foo \(ShellWord.quoted(agy.path)) acp",
+      "env -i acp",
+      "exec -i acp",
+    ]
+    for command in optionCommands {
+      let optionLaunch = try resolver.resolveCommand(
+        for: .agy, customCommand: command, path: "\(bin.path):/usr/bin")
+      XCTAssertNil(optionLaunch.agyLaunch?.executable, command)
+      XCTAssertNil(HarnessAgyUsageCommand(adapterCommand: optionLaunch), command)
+      XCTAssertFalse(
+        supportsProbe(command, path: "\(bin.path):/usr/bin", resolver: resolver), command)
+    }
   }
 
   func testEnvironmentLauncherRejectsIntermediateSymlinkDisguisedAsUsrBinEnv() throws {

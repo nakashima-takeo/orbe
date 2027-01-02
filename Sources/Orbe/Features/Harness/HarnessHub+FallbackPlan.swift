@@ -25,7 +25,9 @@ struct HarnessSessionFallbackPlan {
     in ledger: FallbackCycleLedger, including candidate: HarnessFallbackCandidate? = nil
   ) -> [HarnessFallbackCandidate] {
     selectableChain.filter {
-      $0.key == candidate?.key || (!ledger.hasTried($0) && !ledger.isRuntimeExceeded($0))
+      $0.key == candidate?.key
+        || (!ledger.hasTried($0) && !ledger.isRuntimeExceeded($0)
+          && ledger.unidentifiedReasons[$0.key] == nil)
     }
   }
 

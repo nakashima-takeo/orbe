@@ -188,10 +188,10 @@ final class HarnessRuntime {
       self?.probeSource(for: kind, workspaceId: workspaceId, customAdapterCommand: command)
     }
     modelProbeStore.settleShellPATH = { _ = ShellPATH.shared.value(wait: .settled) }
-    modelProbeStore.commitModelCache = { [weak hubRegistry] choice, origin, source, expired in
+    modelProbeStore.commitModelCache = { [weak hubRegistry] in
       hubRegistry?.commitModelCache(
-        kind: source.kind, choice: choice, origin: origin, source: source,
-        expiredWorkspaces: expired) ?? .failed
+        kind: $2.kind, choice: $0, origin: $1, source: $2,
+        expiredWorkspaces: $3, expiredUnscoped: $4) ?? .failed
     }
     modelProbeStore.effortCatalog = effortCatalog
     modelProbeStore.canLaunchCLI = { [weak configStore] folder in

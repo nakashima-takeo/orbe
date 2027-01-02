@@ -74,7 +74,9 @@ extension HarnessUsageStoreTests {
     XCTAssertEqual(Set(limit.pools.map(\.poolId)), ["gemini-pro", "gemini"])
 
     store.handleSignal(
-      .agyRetrySucceeded(.init(adapter: unsupported, model: "gemini-pro", limit: limit)))
+      .agyRetrySucceeded(
+        .init(adapter: unsupported, model: "gemini-pro", limit: limit),
+        completedModel: "gemini-pro"))
     let after = try XCTUnwrap(store.agyQuota(for: unsupported))
     XCTAssertTrue(after.pools.isEmpty)
   }
@@ -102,7 +104,7 @@ extension HarnessUsageStoreTests {
     XCTAssertTrue(retry.matches("gemini-pro"))
     XCTAssertTrue(retry.matches("claude-sonnet-4"))
 
-    store.handleSignal(.agyRetrySucceeded(retry))
+    store.handleSignal(.agyRetrySucceeded(retry, completedModel: "gemini-pro"))
     let after = try XCTUnwrap(store.agyQuota(for: unsupported))
     XCTAssertFalse(after.isPartial)
     XCTAssertEqual(after.applicablePools(forModel: "gemini-pro", hints: .empty).count, 1)
@@ -159,12 +161,18 @@ extension HarnessUsageStoreTests {
     store.agyAdapterCommandProvider = { _ in resolved.get() }
     let settleGate = DispatchSemaphore(value: 0)
     let enteredSettle = LockedBox(false)
+    let probeGate = AsyncGate()
+    defer {
+      settleGate.signal()
+      probeGate.release()
+    }
     store.settleShellPATH = {
       enteredSettle.set(true)
       _ = settleGate.wait(timeout: .now() + 10)
       resolved.set(settledAdapter)
     }
     provider.agyAdapters.set([nil: settledAdapter])
+    provider.gates.set([probeGate])
     let limit = pool("gemini", used: 0.4)
     provider.outcomes.set([.agy: .loaded(pools: [limit], overage: nil)])
 
@@ -174,8 +182,15 @@ extension HarnessUsageStoreTests {
     let refresh = store.refresh(kinds: [.agy], isManual: true)
     pumpMain(until: { enteredSettle.get() })
     settleGate.signal()
+    pumpMain(until: { probeGate.hasEntered })
+    XCTAssertTrue(store.isRefreshing(agyTarget: .resolved(settledAdapter.target)))
+    XCTAssertFalse(store.isRefreshing(agyTarget: .unresolved(nil)))
+    let joined = store.refresh(kinds: [.agy], force: true)
+    probeGate.release()
     finish(refresh)
+    finish(joined)
 
+    XCTAssertEqual(provider.callCount, 1)
     XCTAssertEqual(store.agyQuota(for: settledAdapter)?.pools, [limit])
     XCTAssertEqual(notifiedTargets.count, 1)
     XCTAssertEqual(notifiedTargets.first?.0, .resolved(settledAdapter.target))
@@ -286,7 +301,9 @@ extension HarnessUsageStoreTests {
     let limitOnly = try XCTUnwrap(limitOnlyEval.retryLimit)
     XCTAssertEqual(limitOnly.pools.first?.serials.keys.map(\.self), [.fiveHour])
     store.handleSignal(
-      .agyRetrySucceeded(.init(adapter: unsupported, model: "gemini-pro", limit: limitOnly)))
+      .agyRetrySucceeded(
+        .init(adapter: unsupported, model: "gemini-pro", limit: limitOnly),
+        completedModel: "gemini-pro"))
     let after = try XCTUnwrap(store.agyQuota(for: unsupported)?.pools.first)
     XCTAssertNil(after.fiveHour)
     XCTAssertEqual(after.weekly?.usedPercent, 88)

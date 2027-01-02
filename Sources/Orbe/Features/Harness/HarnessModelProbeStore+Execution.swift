@@ -1,6 +1,38 @@
 import Foundation
 
 extension HarnessModelProbeStore {
+  func resolveRunningProbe(
+    for source: HarnessProbeSource, key: ProbeKey
+  ) async -> HarnessModelProbeResponse? {
+    while true {
+      guard !isTerminating else {
+        return .init(source: source, result: .failed(HarnessMessages.modelProbeTerminating))
+      }
+      guard var running = runningProbes[key],
+        running.settledSource?.hasSameTarget(as: source) != false
+      else { return nil }
+      if !running.isExpired(for: source.workspaceId) {
+        running.addRequester(workspaceId: source.workspaceId)
+        runningProbes[key] = running
+        return await .joined(by: source, task: running.task)
+      }
+      guard (try? await HarnessTaskWait.value(of: running.task)) != nil else {
+        return .init(source: source, result: .failed(HarnessMessages.modelProbeCancelled))
+      }
+      guard !isTerminating else {
+        return .init(source: source, result: .failed(HarnessMessages.modelProbeTerminating))
+      }
+      let current = probeSourceProvider(
+        source.kind, source.customAdapterCommand, source.workspaceId
+      )?.inDirectory(source.cwd)
+      guard let current, current.hasSameConfiguration(as: source),
+        (source.kind == .agy && source.agyModels == nil) || current.hasSameTarget(as: source)
+      else {
+        return .init(source: source, result: .failed(HarnessMessages.modelProbeCancelled))
+      }
+    }
+  }
+
   func invalidateRunningProbes(
     for kind: HarnessAgentKind, scope: HarnessAdapterInvalidationScope
   ) {
@@ -8,10 +40,14 @@ extension HarnessModelProbeStore {
       switch scope {
       case .all, .installation:
         cancelRunningProbe(running, key: key)
-      case .workspace(let id, _, let commands):
+      case .workspaces(let ids, let includeUnscoped, _, let commands):
         guard commands.includes(key.customAdapterCommand) else { continue }
-        running.requestingWorkspaces.remove(id)
-        running.expiredWorkspaces.insert(id)
+        running.requestingWorkspaces.subtract(ids)
+        running.expiredWorkspaces.formUnion(ids)
+        if includeUnscoped {
+          running.hasUnscopedRequester = false
+          running.expiredUnscoped = true
+        }
         if running.hasRequesters {
           runningProbes[key] = running
         } else {
@@ -41,6 +77,7 @@ extension HarnessModelProbeStore {
     let running = runningProbes[key]
     let isCurrent = running?.serial == serial
     let expiredWorkspaces = running?.expiredWorkspaces ?? []
+    let expiredUnscoped = running?.expiredUnscoped ?? false
     if isCurrent { runningProbes[key] = nil }
     guard !isTerminating, !Task.isCancelled, isCurrent else {
       return .failed(HarnessMessages.modelProbeCancelled)
@@ -54,10 +91,10 @@ extension HarnessModelProbeStore {
     case .fetched(let choice, let origin, let efforts):
       let confirmed = effortCatalog.recordFetched(
         efforts, for: kind, startedAt: startedAt, source: source,
-        expiredWorkspaces: expiredWorkspaces)
+        expiredWorkspaces: expiredWorkspaces, expiredUnscoped: expiredUnscoped)
       return finishFetched(
         from: source, choice: choice, origin: origin, efforts: confirmed,
-        expiredWorkspaces: expiredWorkspaces)
+        expired: (expiredWorkspaces, expiredUnscoped))
     case .unavailable(let message), .failed(let message):
       let sanitized = HarnessTextSanitizer.sanitizeErrorMessage(
         message, fallback: HarnessMessages.modelProbeInvalidResponse)
@@ -77,9 +114,9 @@ extension HarnessModelProbeStore {
     choice: HarnessModelChoice,
     origin: HarnessModelCacheOrigin,
     efforts: [String: HarnessEffortCandidates],
-    expiredWorkspaces: Set<UUID>
+    expired: (workspaces: Set<UUID>, unscoped: Bool)
   ) -> HarnessModelProbeResult {
-    switch commitModelCache(choice, origin, source, expiredWorkspaces) {
+    switch commitModelCache(choice, origin, source, expired.workspaces, expired.unscoped) {
     case .saved:
       cacheRevision &+= 1
     case .preservedAuthoritative:

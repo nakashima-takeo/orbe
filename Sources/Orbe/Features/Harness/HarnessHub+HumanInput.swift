@@ -23,12 +23,14 @@ extension HarnessHub {
   func queueHuman(_ text: String, id: UUID) -> Bool {
     // モデルの切り替えは予約に入らず、その場で行う。
     if let slash = HarnessSlashInput(text), slash.name == "model", slash.argument != nil,
-      modelSwitchBlocker != nil
+      modelSwitchBlocker != nil || rootSession.recoveryWait != nil || !inquiries.isEmpty
     {
       return false
     }
     return receive(text) {
-      if rootSession.recoveryWait == nil, !queuesHumanInput, !rootSession.hasStartingInbox {
+      if rootSession.recoveryWait == nil, !queuesHumanInput, !rootSession.hasStartingInbox,
+        !hasActiveOrWaitingWork
+      {
         send($0, id: id, retryLimit: owner == .tab ? pendingRetryLimit() : nil)
       } else {
         enqueue($0, id: id)
@@ -119,7 +121,7 @@ extension HarnessHub {
     let plan = sessionPlan(for: root, launch: launch)
     guard !plan.defersAgyConnection,
       let currentLimit = evaluateCurrent(root, policy: plan.policy).retryLimit,
-      currentLimit.matches(pending.retry.limit)
+      currentLimit.isCovered(by: pending.retry.limit)
     else { return nil }
     return currentLimit
   }
