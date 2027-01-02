@@ -81,7 +81,7 @@ extension HarnessParentHandoffEngineTests {
       .appliesNextTurn)
     XCTAssertNil(hub.nextTurnModel, "実行中のモデルを選び直すと取り消す")
 
-    hub.submitHuman(try Self.askUserLine())
+    hub.submitHuman(try Support.questionLine())
     pumpMain(
       until: { hub.inquiries.count == 1 && hub.sessionSnapshot(id: "s1")?.state == .waitingUser },
       timeout: Support.timeout, "問い合わせの到着と親ターンの終了")
@@ -218,19 +218,6 @@ extension HarnessParentHandoffEngineTests {
     to kind: HarnessAgentKind
   ) throws -> HarnessParentHandoffResult {
     try Support.awaitMain { await hub.handoffRoot(to: kind) }
-  }
-
-  private static func askUserLine() throws -> String {
-    try Support.toolLine(
-      "AskUserQuestion",
-      [
-        "questions": [
-          [
-            "question": "続けますか", "header": "確認",
-            "options": [["label": "はい", "description": "続行"]], "multiSelect": false,
-          ]
-        ]
-      ])
   }
 
   private static func rejection(_ result: HarnessParentHandoffResult) -> String? {

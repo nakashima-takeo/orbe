@@ -130,15 +130,11 @@ extension HarnessEngineTests {
         Support.makeOptions(kind: .claude, launcher: launcher, contextProvider: provider))
     }
     defer { Support.shutdown(hub) }
-    let question: [String: Any] = [
-      "question": "続けますか", "header": "確認", "multiSelect": false,
-      "options": [["label": "はい", "description": "続行"]],
-    ]
     hub.submitHuman(
       [
         try startWorker("!permission gate-report\n!say 子の結果"),
         try startWorker("!permission gate-running"),
-        try Support.toolLine("AskUserQuestion", ["questions": [question]]),
+        try Support.questionLine(),
       ].joined(separator: "\n"))
     let reporting = try Support.waitForPermission(in: hub, title: "gate-report")
     _ = try Support.waitForPermission(in: hub, title: "gate-running")

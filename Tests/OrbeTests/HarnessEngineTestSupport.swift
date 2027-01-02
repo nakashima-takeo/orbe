@@ -271,6 +271,19 @@ enum HarnessEngineTestSupport {
     return "!tool \(name) \(json)"
   }
 
+  static func questionLine() throws -> String {
+    try toolLine(
+      "AskUserQuestion",
+      [
+        "questions": [
+          [
+            "question": "続けますか", "header": "確認",
+            "options": [["label": "はい", "description": "続行"]], "multiSelect": false,
+          ]
+        ]
+      ])
+  }
+
   static func outcomeCount(in hub: HarnessHub, sessionId: String = "s1") -> Int {
     hub.entries(forSession: sessionId).reduce(into: 0) { count, entry in
       if case .outcome = entry { count += 1 }
