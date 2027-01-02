@@ -9,6 +9,68 @@ extension JobRunnerTests {
 
   private static let place = "Install or fix it in Settings > Harness > ACP Adapters."
 
+  func testJobChecksItsExplicitModelAgainstTheCurrentAdapterAfterRestart() throws {
+    try Support.stageBundledOrbeMcp()
+    let provider = StubHarnessModelProbeProvider()
+    HarnessModelProbeProviderFactory.makeOverride = { provider }
+    func offered(_ id: String) -> HarnessModelProbeOutcome {
+      .fetched(
+        choice: .init(configId: "model", currentValue: "", options: [.init(value: id, name: id)]),
+        origin: .cliModels,
+        efforts: [id: .init(options: [.init(value: "low", detail: nil)], recommended: nil)])
+    }
+    provider.outcomes.set([.agy: offered("x")])
+    do {
+      let earlier = HarnessRuntime.open(for: .absentOrEmpty)
+      defer { earlier.finalizeForTermination() }
+      let result = try Support.awaitMain {
+        await earlier.modelProbeStore.fetchModels(
+          for: .agy, customAdapterCommand: "a acp", condition: .always)
+      }
+      XCTAssertNil(result.failureReason)
+    }
+    let current = "'\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy"
+    var settings = SettingsLayer()
+    settings[SettingKeys.harnessAdapterCommandAgy] = current
+    harness.effectiveSettingsForWorkspace = { _ in EffectiveSettings(settings) }
+    XCTAssertEqual(harness.hubRegistry.cachedModelChoice(for: .agy)?.options.map(\.value), ["x"])
+    provider.outcomes.set([.agy: offered("fake-large")])
+    openRunner()
+    try register(
+      "named", steps: [Self.agent("a", "!say y", ["cli": "agy", "model": "fake-large"])])
+    let run = try ended(start("named"))
+    XCTAssertEqual(run.status, .succeeded, run.steps["a"]?.reason ?? "")
+    XCTAssertEqual(run.result("a")?.output, "y")
+    XCTAssertEqual(provider.calls.get().map(\.command), ["a acp", current])
+  }
+
+  func testExplicitJobModelUsesItsWorkspaceDuringAndAfterAnotherConversation() throws {
+    try Support.stageBundledOrbeMcp()
+    let models = StubHarnessModelProbeProvider()
+    HarnessModelProbeProviderFactory.makeOverride = { models }
+    let first = UUID()
+    let commands = HarnessAgyConversationCommands()
+    harness.effectiveSettingsForWorkspace = { commands.settings(first: $0 == first) }
+    models.outcomes.set([
+      .agy: .fetched(
+        choice: .init(
+          configId: "model", currentValue: "", options: [.init(value: "gemini-y", name: "Y")]),
+        origin: .cliModels)
+    ])
+    openRunner()
+    try register("named", steps: [Self.agent("a", "!say y", ["cli": "agy", "model": "gemini-y"])])
+    for closed in [false, true] {
+      if closed { harness.invalidateAdapterConfiguration(for: .agy) }
+      _ = try commands.open(in: harness, workspace: first)
+      if closed { Support.shutdownAll(harness.hubRegistry) }
+      defer { Support.shutdownAll(harness.hubRegistry) }
+      let run = try ended(start("named"))
+      XCTAssertEqual(run.status, .succeeded, run.steps["a"]?.reason ?? "")
+      XCTAssertEqual(run.result("a")?.output, "y")
+    }
+    XCTAssertEqual(models.calls.get().map(\.command), [commands.second, commands.second])
+  }
+
   func testAnAgentStartsOnceItsAdapterIsInstalled() throws {
     let gate = AsyncGate()
     let models = StubHarnessModelProbeProvider()
@@ -184,5 +246,99 @@ extension JobRunnerTests {
     harness.hubRegistry.entries.values.contains {
       if case .starting(let hub) = $0 { hub.rootSession.process == .connecting } else { false }
     }
+  }
+}
+
+extension JobRunnerTests {
+  func testJobLaunchUsesTheListedClaudeDefaultWithAnotherCommandLive() throws {
+    try Support.stageBundledOrbeMcp()
+    let provider = StubHarnessModelProbeProvider()
+    HarnessModelProbeProviderFactory.makeOverride = { provider }
+    let script = try HarnessTestSupport.makeClaudeDescScript()
+    let log = HarnessPromptLog()
+    let runtime = harness
+    let workspace = Self.workspace
+    defer { Support.shutdownAll(runtime.hubRegistry) }
+    runtime.effectiveSettingsForWorkspace = { id in
+      var layer = SettingsLayer()
+      layer[SettingKeys.harnessAdapterCommandClaude] =
+        id == workspace
+        ? "'\(HarnessTestSupport.fakeACPPath)' --cli-style claude --add-model default "
+          + log.launchArguments.map(ShellWord.quoted).joined(separator: " ")
+        : "'\(script)' 'Sonnet 4.6'"
+      return EffectiveSettings(layer)
+    }
+    let other = UUID()
+    _ = try Support.awaitMain {
+      try await runtime.hubRegistry.openNew(
+        Support.makeOptions(
+          workspaceId: other, kind: .claude,
+          launcher: runtime.makeAdapterLauncher { runtime.effectiveSettingsForWorkspace(other) }))
+    }
+    try runtime.configStore.setPoolReserved(true, kind: .claude, poolId: "seven_day_sonnet")
+    provider.outcomes.set([
+      .claude: .fetched(
+        choice: .init(
+          configId: "model", currentValue: "default",
+          options: [.init(value: "default", name: "Opus 4.6", description: "Opus 4.6")]),
+        origin: .acp)
+    ])
+    let json = try Support.awaitMain {
+      try await runtime.listModels(
+        .init(cli: .claude, refresh: false), workspaceId: workspace, currentHub: nil)
+    }
+    let entry = HarnessJSONValue.parse(line: Data(json.utf8))?["clis"]?.arrayValue?.first
+    XCTAssertEqual(entry?["models"]?.arrayValue?.first?["available"], .bool(true))
+    openRunner()
+    try register(
+      "named", steps: [Self.agent("a", "!say 依頼", ["cli": "claude", "model": "default"])])
+    let run = try ended(start("named"))
+    XCTAssertEqual(run.status, .succeeded, run.steps["a"]?.reason ?? "")
+    XCTAssertEqual(log.texts, ["!say 依頼"])
+  }
+
+  func testJobRejectsAResponseWhenTheCommandChangesAfterTheSuccessfulProbe() throws {
+    try Support.stageBundledOrbeMcp()
+    let provider = StubHarnessModelProbeProvider()
+    HarnessModelProbeProviderFactory.makeOverride = { provider }
+    let first = HarnessPromptLog(name: "first")
+    let second = HarnessPromptLog(name: "second")
+    func command(_ log: HarnessPromptLog) -> String {
+      "'\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy "
+        + log.launchArguments.map(ShellWord.quoted).joined(separator: " ")
+    }
+    var current = command(first)
+    harness.effectiveSettingsForWorkspace = { _ in
+      var settings = SettingsLayer()
+      settings[SettingKeys.harnessAdapterCommandAgy] = current
+      return EffectiveSettings(settings)
+    }
+    let model = "fake-large"
+    provider.outcomes.set([
+      .agy: .fetched(
+        choice: .init(
+          configId: "model", currentValue: "", options: [.init(value: model, name: model)]),
+        origin: .cliModels)
+    ])
+    let commit = harness.modelProbeStore.commitModelCache
+    harness.modelProbeStore.commitModelCache = { choice, origin, source, validity, startedAt in
+      let result = commit(choice, origin, source, validity, startedAt)
+      if case .saved = result { current = command(second) }
+      return result
+    }
+    openRunner()
+    try register("named", steps: [Self.agent("a", "!say y", ["cli": "agy", "model": model])])
+    let failed = try ended(start("named"))
+    XCTAssertEqual(failed.status, .failed)
+    XCTAssertEqual(
+      failed.steps["a"]?.reason,
+      "could not read the models of agy to check \"\(model)\": \(HarnessMessages.modelProbeCancelled)"
+    )
+    XCTAssertEqual(provider.calls.get().map(\.command), [command(first)])
+    XCTAssertEqual(first.texts + second.texts, [])
+    let succeeded = try ended(start("named"))
+    XCTAssertEqual(succeeded.status, .succeeded, succeeded.steps["a"]?.reason ?? "")
+    XCTAssertTrue(first.texts.isEmpty)
+    XCTAssertEqual(second.texts.count, 1)
   }
 }

@@ -25,15 +25,18 @@ extension HarnessFallbackChainEditor {
     palette.customBodyFocusesCard = false
     palette.hint = l10n.string(.settingsHarnessFallbackPickerHint)
 
+    let settings = host.effectiveWorkspaceSettings
+    let catalog = context.modelCatalog(settings: settings)
     var result = HarnessFallbackPickerRows.build(
       HarnessFallbackPickerRows.Input(
         query: palette.query,
         chain: storedChain,
         mode: mode,
-        catalog: context.modelCatalog(settings: host.effectiveWorkspaceSettings),
-        probeStatuses: context.modelProbeStore?.statusByKind ?? [:],
+        catalog: catalog,
+        probeStatuses: context.modelProbeStore?.statuses { efforts?.target(for: $0) } ?? [:],
         canFetchModels: context.modelProbeStore != nil,
-        policy: context.fallbackPolicy(conditions: conditions, adapterStatuses: nil),
+        policy: context.fallbackPolicy(
+          settings: settings, catalog: catalog),
         defaultEffort: { [efforts] in efforts?.current(kind: $0.kind, model: $0.model) },
         onOpenEfforts: { [weak self] in _ = self?.openEfforts(of: $0) },
         l10n: l10n))
@@ -107,9 +110,12 @@ extension HarnessFallbackChainEditor {
   private func fetchModels(for kind: HarnessAgentKind) {
     guard let probeStore = context.modelProbeStore, fetchTasks[kind] == nil else { return }
     let command = host.effectiveWorkspaceSettings[SettingKeys.harnessAdapterCommand(for: kind)]
+    let workspaceId = context.workspaceId
+    let folder = context.folder
     fetchTasks[kind] = Task { [weak self] in
       _ = await probeStore.fetchModelsAfterInstall(
-        for: kind, customAdapterCommand: .some(command), condition: .modelsMissing)
+        for: kind, customAdapterCommand: .some(command), workspaceId: workspaceId, cwd: folder,
+        condition: .modelsMissing)
       guard let self else { return }
       self.fetchTasks[kind] = nil
       if self.isObserving { self.host.requestRebuild(refocus: false) }

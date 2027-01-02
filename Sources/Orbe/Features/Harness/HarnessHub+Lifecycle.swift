@@ -115,7 +115,8 @@ extension HarnessHub {
       owner: options.owner,
       processRecorder: options.processRecorder
     )
-    let hub = HarnessHub(metadata: metadata, runtime: runtime)
+    let hub = HarnessHub(
+      metadata: metadata, runtime: runtime, contextWorkspaceId: options.contextWorkspaceId)
     hub.inquiryQueue.restoreQuestionSequence(maxQuestionSeq)
     hub.nextTurnModel = saved.nextTurnModel
 

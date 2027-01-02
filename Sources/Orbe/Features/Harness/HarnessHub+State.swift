@@ -155,6 +155,12 @@ extension HarnessHub {
       || root.isReplacingConnection || isApprovalPolicySwitching || root.process != .ready
   }
 
+  var canSendRestoredQueued: Bool {
+    guard !closing, rootSession.recoveryWait == nil else { return false }
+    if nextTurnModel?.phase == .applying, rootSession.turn == nil { return true }
+    return !queuesHumanInput && !rootSession.hasStartingInbox
+  }
+
   var acceptsSteering: Bool { !closing && rootSession.acceptsSteering }
 
   var queuedHumanInputs: [HarnessQueuedInput] {
@@ -233,5 +239,47 @@ extension HarnessHub {
     guard lastLiveProgressById[session.id] != progress else { return }
     lastLiveProgressById[session.id] = progress
     notify(.liveProgressChanged(progress))
+  }
+}
+
+extension HarnessHub {
+  func onRootStartingInboxEnqueued() {
+    setUnreadCompletion(false)
+  }
+
+  func onSessionPendingChanged(_ session: HarnessSession, emitsLiveProgress: Bool) {
+    guard !closing else { return }
+    if emitsLiveProgress {
+      emitLiveProgressIfChanged(for: session)
+    }
+    notify(.pendingChanged(sessionId: session.id))
+  }
+
+  func onSessionStateChanged(_ session: HarnessSession) {
+    guard !closing else { return }
+    notify(.sessionsChanged)
+  }
+
+  func onSessionConnectionChanged() {
+    onConnectionChanged?()
+  }
+
+  func onSessionConnected(_ session: HarnessSession, modelChoice: HarnessModelChoice?) {
+    guard !closing, let connection = session.connection else { return }
+    recordModelChoice(
+      modelChoice, from: connection.probeSource, validity: connection.cacheValidity)
+    recordOpeningEffort(of: session)
+    recordAvailableCommands(of: session)
+    flushDatabaseIfReady()
+  }
+
+  func onSessionConfigUpdated(_ session: HarnessSession, modelChoice: HarnessModelChoice?) {
+    guard !closing, let connection = session.connection else { return }
+    recordModelChoice(
+      modelChoice, from: connection.probeSource, validity: connection.cacheValidity)
+    recordReportedEffort(of: session)
+    if session.kind == .claude, modelChoice == nil { onQuotaModelHintsSourceChanged?() }
+    flushDatabaseIfReady()
+    notify(.sessionsChanged)
   }
 }

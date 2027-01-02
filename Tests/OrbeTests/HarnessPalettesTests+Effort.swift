@@ -225,9 +225,7 @@ extension HarnessPalettesTests {
 
   func testEffortsOfAModelWithoutEffortCanBeFetchedAgainAfterTheAdapterIsReplaced() throws {
     let haiku = "claude-haiku-4-5-20251001"
-    let store = HarnessConversationStore.open()
-    defer { store.close() }
-    let scene = try HarnessEffortScene(conversationStore: store)
+    let scene = try HarnessEffortScene()
     let latest = HarnessEffortCandidates(
       options: HarnessEffortScene.claudeEfforts, recommended: nil)
     scene.provider.outcomes.set([
@@ -239,7 +237,7 @@ extension HarnessPalettesTests {
     scene.probeStore.invalidateAdapterConfiguration(for: .claude)
 
     let catalogs = [
-      ("入れ替えの直後", scene.catalog), ("DB の読み直し後", HarnessEffortCatalog(store: store)),
+      ("入れ替えの直後", scene.catalog), ("再起動後", HarnessEffortCatalog()),
     ]
     for (name, catalog) in catalogs {
       scene.probeStore.effortCatalog = catalog

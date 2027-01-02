@@ -5,19 +5,19 @@ import XCTest
 @testable import Orbe
 
 extension HarnessAutoFallbackEngineTests {
-  private func startAgyHub(
-    chain: [HarnessFallbackCandidate]?
-  ) throws -> HarnessHub {
+  private func startAgyHub() throws -> HarnessHub {
     let hub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions(kind: .agy, model: "fake-small"))
     }
-    hub.agyQuotaVerifier = { _ in .exhausted(poolId: "gemini", resetsAt: nil) }
-    if let chain { HarnessFallbackWorld(chain: chain).install(on: hub) }
+    hub.agyQuotaVerifier = { _, _ in
+      HarnessFallbackFixtures.verifiedAgyExhaustion(
+        HarnessFallbackFixtures.pool("gemini", fiveHour: 100, resetsIn: nil))
+    }
     return hub
   }
 
   func testVerifiedAgyWarningIsTrimmedFromTranscript() throws {
-    let hub = try startAgyHub(chain: nil)
+    let hub = try startAgyHub()
     defer { Support.shutdown(hub) }
 
     hub.submitHuman(
@@ -41,26 +41,86 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertNil(hub.pendingEntries(forSession: "s1").first, "進行中の発話にも残さない")
   }
 
-  func testAgyWarningTrimmedBeforeAutoFallbackContinues() throws {
-    let hub = try startAgyHub(chain: [Support.fake(.agy), Support.fake(.agy, "fake-large")])
-    defer { Support.shutdown(hub) }
+  func testVerifiedAgyQuotaDeterminesHandoffAfterAnotherWorkspaceRefreshes() throws {
+    let thirdParty = "claude-sonnet-4"
+    let chain = [
+      Support.fake(.agy, "gemini-flash"), Support.fake(.agy, thirdParty), Support.fake(.codex),
+    ]
+    let launcher = Support.fakeLauncher(argsByKind: [
+      .agy: ["--add-model", "gemini-pro", "--add-model", "gemini-flash", "--add-model", thirdParty]
+    ])
+    let exhausted = HarnessFallbackFixtures.pool("gemini", label: "A", fiveHour: 100)
+    let other = HarnessFallbackFixtures.pool("gemini", label: "B", fiveHour: 10)
+    let otherAdapter = HarnessAdapterCommand(executable: "b", arguments: ["acp"])
+    for thirdPartyUsage in [10, 100] {
+      let (hub, world) = try startHub(
+        kind: .agy, model: "gemini-pro", chain: chain, launcher: launcher)
+      defer { Support.shutdown(hub) }
+      let provider = StubHarnessUsageProvider()
+      let store = HarnessUsageStore(provider: provider)
+      store.now = { world.now }
+      store.customAdapterCommandProvider = { $0 == .agy ? "b acp" : nil }
+      let separate = HarnessFallbackFixtures.pool("3p", fiveHour: thirdPartyUsage)
+      hub.agyQuotaVerifier = { model, usage in
+        let launched = usage.adapterCommand
+        store.agyAdapterCommandProvider = { $0 == "a acp" ? launched : otherAdapter }
+        provider.outcomes.set([.agy: .loaded(pools: [exhausted, separate], overage: nil)])
+        let result = await store.verifyAgyQuotaExhaustion(
+          forModel: model, workspaceId: hub.workspaceId,
+          usage: .init(
+            customAdapterCommand: "a acp", adapterCommand: launched, command: .init(executable: "a")
+          ))
+        provider.outcomes.set([.agy: .loaded(pools: [other], overage: nil)])
+        let second = await store.verifyAgyQuotaExhaustion(
+          forModel: model, workspaceId: UUID(),
+          usage: .init(
+            customAdapterCommand: "b acp", adapterCommand: otherAdapter,
+            command: .init(executable: "b")))
+        XCTAssertEqual(second, .notExhausted)
+        world.quotas = store.quotasByKind
+        return result
+      }
+      hub.submitHuman("!say-json \"前半の回答です。\\n\"\n!say ⚠ Quota exceeded.")
+      Support.waitForOutcomes(in: hub, atLeast: 1)
+      XCTAssertEqual(provider.calls.get().map(\.command), ["a acp", "b acp"])
+      XCTAssertEqual(store.quota(for: .agy).pools, [other])
+      try assertAgyVerifiedOutcome(
+        in: hub, thirdParty: thirdParty, thirdPartyUsage: thirdPartyUsage)
+    }
+  }
 
-    hub.submitHuman(
-      """
-      !say-json "前半の回答です。\\n"
-      !say ⚠ Quota exceeded.
-      """)
-    Support.waitForOutcomes(in: hub, atLeast: 1)
-
-    XCTAssertEqual(Probe.modelSwitches(hub).map(\.current), ["fake-large"])
-    XCTAssertFalse(Support.messages(in: hub, sessionId: "s1").contains("⚠"))
+  private func assertAgyVerifiedOutcome(
+    in hub: HarnessHub, thirdParty: String, thirdPartyUsage: Int
+  ) throws {
+    if thirdPartyUsage < 100 {
+      XCTAssertEqual(Probe.modelSwitches(hub).map(\.current), [thirdParty])
+      XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.model, thirdParty)
+    } else {
+      let handoff = try XCTUnwrap(Probe.handoffs(hub).first)
+      XCTAssertEqual(handoff.toKind, .codex)
+      XCTAssertEqual(handoff.candidateRank, 3)
+      XCTAssertEqual(
+        handoff.reasonPoolLabel, "A \(HarnessUsagePresentation.windowLabel(.fiveHour))")
+    }
+    XCTAssertEqual(messagesBeforeHandoff(in: hub), ["前半の回答です。"])
     guard case .completed = Probe.outcomes(hub).last else {
-      return XCTFail("続行したターンは完了する: \(Probe.outcomes(hub))")
+      return XCTFail("引き継ぎ後のターンが完了しません。")
+    }
+  }
+
+  private func messagesBeforeHandoff(in hub: HarnessHub) -> [String] {
+    let entries = Probe.entries(hub).prefix {
+      if case .parentHandoff = $0 { return false }
+      return true
+    }
+    return entries.compactMap { entry in
+      if case .message(let text) = entry { return text }
+      return nil
     }
   }
 
   func testAgyWarningTrimCutsOnlyTheActiveSpeech() throws {
-    let hub = try startAgyHub(chain: nil)
+    let hub = try startAgyHub()
     defer { Support.shutdown(hub) }
 
     hub.submitHuman(
@@ -92,7 +152,7 @@ extension HarnessAutoFallbackEngineTests {
     let world = HarnessFallbackWorld(chain: [Support.fake(.codex)])
     world.install(on: hub)
     hub.onUsageSignal = { signal in
-      if case .quotaExceeded(.codex, _, _, _) = signal { world.availableAdapters = [.claude] }
+      if case .quotaExceeded(.codex, _, _, _, _) = signal { world.availableAdapters = [.claude] }
     }
 
     hub.submitHuman(

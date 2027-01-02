@@ -147,11 +147,12 @@ final class HarnessTabBody {
   func attachLiveHubInsideBatch(_ hub: HarnessHub) {
     rebind = nil
     removeCurrentObserver()
+    let retryLimit = draftConfig?.retryLimit
     binding = .live(hub)
     syncConversationTitle(hub.title)
     if let firstInput = takePendingFirstInput() {
       if let seq = firstInput.stashSeq { stash.remove(seq: seq) }
-      hub.submitHuman(firstInput.text)
+      hub.submitHuman(firstInput.text, retryLimit: retryLimit)
     }
     observedHub = hub
     observerId = hub.addObserver { [weak self] event in

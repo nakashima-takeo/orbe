@@ -26,44 +26,26 @@ extension HarnessUsageStore {
   }
 
   struct Schedule {
-    let configuration: Configuration
-    private var confirmed: [HarnessAgentKind: TimeInterval] = [:]
-    private var failed: [HarnessAgentKind: TimeInterval] = [:]
-    private var updated: [HarnessAgentKind: TimeInterval] = [:]
-    private var attempted: [HarnessAgentKind: TimeInterval] = [:]
+    private var confirmed: TimeInterval?
+    private var notQueried: TimeInterval?
+    var failed: TimeInterval?
+    var updated: TimeInterval?
+    var attempted: TimeInterval?
 
-    init(configuration: Configuration) {
-      self.configuration = configuration
+    mutating func recordConfirmed(updated: Bool, at uptime: TimeInterval) {
+      confirmed = uptime
+      notQueried = nil
+      failed = nil
+      if updated { self.updated = uptime }
     }
 
-    mutating func reset(_ kind: HarnessAgentKind) {
-      confirmed[kind] = nil
-      failed[kind] = nil
-      updated[kind] = nil
-      attempted[kind] = nil
-    }
-
-    mutating func recordAttempt(_ kind: HarnessAgentKind, at uptime: TimeInterval) {
-      attempted[kind] = uptime
-    }
-
-    mutating func recordConfirmed(_ kind: HarnessAgentKind, updated: Bool, at uptime: TimeInterval)
-    {
-      confirmed[kind] = uptime
-      failed[kind] = nil
-      if updated { self.updated[kind] = uptime }
-    }
-
-    mutating func recordUpdated(_ kind: HarnessAgentKind, at uptime: TimeInterval) {
-      updated[kind] = uptime
-    }
-
-    mutating func recordFailed(_ kind: HarnessAgentKind, at uptime: TimeInterval) {
-      failed[kind] = uptime
+    mutating func recordNotQueried(at uptime: TimeInterval) {
+      notQueried = uptime
+      failed = nil
     }
 
     func shouldAttempt(
-      kind: HarnessAgentKind,
+      configuration: Configuration,
       policy: RefreshPolicy,
       quota: HarnessCLIQuota,
       uptime: TimeInterval,
@@ -77,20 +59,180 @@ extension HarnessUsageStore {
       case .forced:
         return true
       case .staleAuto:
-        if let failedAt = failed[kind], failedAt >= (confirmed[kind] ?? -.infinity) {
+        if let failedAt = failed {
           return !within(failedAt, configuration.failedRetryCooldown)
         }
-        guard within(confirmed[kind], configuration.autoRefreshTTL) else { return true }
+        if within(notQueried, configuration.autoRefreshTTL) {
+          return false
+        }
+        guard within(confirmed, configuration.autoRefreshTTL) else { return true }
         return quota.state == .loaded && !isFreshLoaded
       case .liveOnly(let cooldown):
-        if within(failed[kind], cooldown) || within(attempted[kind], cooldown) { return false }
+        if within(failed, cooldown) || within(attempted, cooldown) { return false }
         let isSettled = quota.state != .loaded || isFreshLoaded
-        if isSettled && within(confirmed[kind], cooldown) { return false }
-        return !(isFreshLoaded && within(updated[kind], cooldown))
+        if isSettled && within(confirmed, cooldown) { return false }
+        return !(isFreshLoaded && within(updated, cooldown))
       case .standaloneCooldowned(let cooldown):
-        return !within(updated[kind], cooldown) && !within(attempted[kind], cooldown)
+        return !within(updated, cooldown) && !within(attempted, cooldown)
       }
     }
+  }
+
+  struct RefreshKey: Hashable {
+    let kind: HarnessAgentKind
+    let agyCommand: String?
+    let target: AgyTarget
+
+    init(kind: HarnessAgentKind, agyCommand: String?, adapter: HarnessAdapterCommand? = nil) {
+      self.kind = kind
+      self.agyCommand = agyCommand
+      target = AgyTarget(command: agyCommand, adapter: adapter)
+    }
+  }
+
+  enum AgyTarget: Hashable {
+    case resolved(HarnessAdapterCommand)
+    case unresolved(String?)
+
+    init(command: String?, adapter: HarnessAdapterCommand?) {
+      self = adapter.map { .resolved($0.target) } ?? .unresolved(command)
+    }
+
+    func inDirectory(_ cwd: String) -> Self {
+      switch self {
+      case .resolved(let adapter): .resolved(adapter.inDirectory(cwd).target)
+      case .unresolved: self
+      }
+    }
+  }
+
+  func verifiedRecovery(for adapter: HarnessAdapterCommand, model: String?) -> UInt64 {
+    guard let usage = agyUsageByTarget[.resolved(adapter.target)], let quota = usage.confirmed
+    else { return 0 }
+    if quota.state == .unavailable { return usage.latestQuerySerial }
+    guard quota.state == .loaded, !quota.activePools(at: now()).contains(where: \.isExhausted)
+    else { return 0 }
+    return usage.latestQuerySerial
+  }
+
+  func agyQuota(
+    for adapter: HarnessAdapterCommand, verified: HarnessVerifiedAgyQuota? = nil,
+    model: String? = nil
+  ) -> HarnessCLIQuota? {
+    let usage = agyUsageByTarget[.resolved(adapter.target)]
+    guard let verified else { return usage?.confirmed }
+    let exhausted = verified.quota.exhaustionSummary(forModel: model, hints: .empty, at: now())
+      .exhaustedPools
+    return usage?.merging(verified.quota, since: verified.querySerial, preserving: exhausted)
+      ?? verified.quota
+  }
+
+  func isRefreshingAgy(target: AgyTarget) -> Bool {
+    currentRefresh.keys.contains { $0.kind == .agy && $0.target == target }
+      || latestAgyVerification.keys.contains { target == .resolved($0.target) }
+  }
+
+  func isRefreshing(agyTarget: AgyTarget) -> Bool {
+    currentRefresh.keys.contains { $0.kind != .agy } || isRefreshingAgy(target: agyTarget)
+  }
+
+  func canRefreshManually(agyTarget: AgyTarget) -> Bool {
+    !isTerminating && !isRefreshing(agyTarget: agyTarget)
+  }
+
+  func displayedAgyQuota(command: String?, adapter: HarnessAdapterCommand?) -> HarnessCLIQuota? {
+    let key = RefreshKey(kind: .agy, agyCommand: command, adapter: adapter)
+    let usage = agyUsageByTarget[key.target]
+    let confirmed = usage?.confirmed
+    let resolved = confirmed ?? (usage?.schedule.failed != nil ? .unavailable(.agy) : nil)
+    guard isRefreshingAgy(target: key.target) else { return resolved }
+    let base = confirmed ?? .idle(.agy)
+    let state: HarnessQuotaLoadState =
+      base.state == .idle || base.state == .unavailable ? .loading : base.state
+    return HarnessCLIQuota(
+      kind: .agy, state: state, pools: base.pools, updatedAt: base.updatedAt,
+      isRefreshing: true, overage: base.overage, isPartial: base.isPartial)
+  }
+
+  func launchQuotas(
+    agyCommand: String?, cwd: String? = nil
+  ) -> [HarnessAgentKind: HarnessCLIQuota] {
+    let command = agyAdapterCommandProvider(agyCommand)
+    let target = AgyTarget(
+      command: agyCommand, adapter: cwd.map { command?.inDirectory($0) } ?? command)
+    var quotas = sharedQuotasByKind
+    quotas[.agy] = agyUsageByTarget[target]?.confirmed
+    return quotas
+  }
+
+  func shouldAttempt(
+    _ key: RefreshKey, policy: RefreshPolicy
+  ) -> Bool {
+    var schedule: Schedule
+    let quota: HarnessCLIQuota
+    if key.kind == .agy {
+      let target = key.target
+      let usage = agyUsageByTarget[target]
+      schedule = usage?.schedule ?? Schedule()
+      schedule.attempted = agyAttempts[target]
+      quota = usage?.confirmed ?? .idle(.agy)
+    } else {
+      schedule = schedules[key.kind, default: Schedule()]
+      quota = self.quota(for: key.kind)
+    }
+    return schedule.shouldAttempt(
+      configuration: configuration, policy: policy, quota: quota, uptime: monotonicNow(), now: now()
+    )
+  }
+
+  func invalidateAdapterConfiguration(
+    for kind: HarnessAgentKind, scope: HarnessAdapterInvalidationScope = .all,
+    advancesConfigurationGeneration: Bool = true
+  ) {
+    if advancesConfigurationGeneration {
+      adapterConfiguration.invalidate(for: kind, scope: scope)
+    }
+    if let target = scope.scopedTarget {
+      if kind == .agy {
+        invalidateScopedAgyRefreshes(target)
+        cancelAgyVerifications(matchingWorkspaces: target.workspaces)
+        guard target.affectsFront else { return }
+      } else {
+        guard target.affectsFront else { return }
+        cancelRefreshes(for: kind)
+      }
+    } else {
+      if kind == .agy {
+        cancelAgyVerifications(matchingWorkspaces: nil)
+        agyAttempts.removeAll()
+      }
+      cancelRefreshes(for: kind)
+    }
+    if kind != .agy { schedules[kind] = nil }
+    guard !isTerminating, !isAdapterMutating(kind) else { return }
+    refresh(kinds: [kind], force: true)
+  }
+
+  private func invalidateScopedAgyRefreshes(
+    _ target: HarnessAdapterInvalidationScope.ScopedTarget
+  ) {
+    for (key, running) in currentRefresh
+    where key.kind == .agy && target.commands.includes(key.agyCommand) {
+      running.requestingWorkspaces.subtract(target.workspaces)
+      let replaced = target.affectsFront && key.agyCommand != customAdapterCommandProvider(.agy)
+      if target.includeUnscoped || replaced { running.hasUnscopedRequester = false }
+      if !running.hasRequesters {
+        detachRefresh(key)
+      }
+    }
+  }
+
+  func cancelRefreshes(for kind: HarnessAgentKind) {
+    for (key, running) in currentRefresh where key.kind == kind {
+      currentRefresh[key] = nil
+      running.operation.task.cancel()
+    }
+    finishRefreshingIfIdle(kind)
   }
 
   static func fetchLiveQuota(
@@ -113,6 +255,52 @@ extension HarnessUsageStore {
       return .success(status)
     } catch {
       return .failure(error)
+    }
+  }
+}
+
+extension HarnessUsageStore {
+  struct RefreshOperation {
+    let serial: UInt64
+    let task: RefreshTask
+  }
+
+  @MainActor
+  final class RunningRefresh {
+    var operation: RefreshOperation
+    var isConnected: Bool
+    var isManual = false
+    var requestingWorkspaces: Set<UUID> = []
+    var hasUnscopedRequester = false
+
+    init(operation: RefreshOperation, isConnected: Bool = false) {
+      self.operation = operation
+      self.isConnected = isConnected
+    }
+
+    var hasRequesters: Bool { hasUnscopedRequester || !requestingWorkspaces.isEmpty }
+
+    func join(isManual: Bool, workspaceId: UUID?) {
+      self.isManual = self.isManual || isManual
+      if let workspaceId {
+        requestingWorkspaces.insert(workspaceId)
+      } else {
+        hasUnscopedRequester = true
+      }
+    }
+
+    func mergeRequesters(from other: RunningRefresh) {
+      isManual = isManual || other.isManual
+      requestingWorkspaces.formUnion(other.requestingWorkspaces)
+      hasUnscopedRequester = hasUnscopedRequester || other.hasUnscopedRequester
+    }
+
+    func wait() async {
+      while true {
+        let current = operation
+        _ = await current.task.value
+        if current.serial == operation.serial { return }
+      }
     }
   }
 }

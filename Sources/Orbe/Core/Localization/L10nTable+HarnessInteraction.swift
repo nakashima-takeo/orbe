@@ -251,6 +251,10 @@ extension L10n {
     .harnessModelPopoverAdapterError: ("設定エラー", "Setup error"),
     .harnessModelPopoverOpenSettings: ("設定 ›", "Settings ›"),
     .harnessModelPopoverFetchAction: ("取得", "Load"),
+    .harnessModelProbeUnknownTarget: (
+      "設定したカスタムコマンドからモデル候補の取得先を特定できません。",
+      "Cannot determine where to load model options from the configured custom command."
+    ),
     .harnessModelPopoverFetchModels: ("モデル候補を取得", "Load model options"),
     .harnessModelPopoverFetchingModels: ("モデル候補を取得中…", "Loading model options…"),
     .harnessModelPopoverRefetchModels: ("モデル候補を再取得", "Reload model options"),
@@ -300,8 +304,13 @@ extension L10n {
     .harnessUsageQuotaHeading: ("CLI 使用量", "CLI Usage"),
     .harnessUsageReservedLabel: ("温存", "Reserved"),
     .harnessUsageReservedInline: ("温存中", "Reserved"),
-    .harnessUsageReserveOnHelp: ("自動選択から外す（温存）", "Exclude from automatic selection (reserve)"),
-    .harnessUsageReserveOffHelp: ("自動選択に戻す", "Return to automatic selection"),
+    .harnessUsageReserveOnHelp: (
+      "全 workspace で温存し、自動選択から外します。",
+      "Reserve across all workspaces and exclude from automatic selection."
+    ),
+    .harnessUsageReserveOffHelp: (
+      "全 workspace で温存を解除し、自動選択に戻します。", "Allow automatic selection again across all workspaces."
+    ),
     .harnessUsageFallbackSettingsHelp: (
       "優先順・切替しきい値（≥%d%%）", "Priority and switch threshold (≥%d%%)"
     ),

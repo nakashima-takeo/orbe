@@ -72,7 +72,7 @@ extension WindowControllerHarnessSettingsTests {
       choice: HarnessModelChoice(
         configId: "model", currentValue: model,
         options: [HarnessACPSelectOption(value: model, name: model)]),
-      origin: .acp)
+      origin: .acp, source: wc.harnessRuntime.probeSource(for: .claude, workspaceId: wc.current.id))
     wc.harnessRuntime.effortCatalog.recordFetched(
       [
         model: HarnessEffortCandidates(
@@ -117,7 +117,7 @@ extension WindowControllerHarnessSettingsTests {
       choice: HarnessModelChoice(
         configId: "model", currentValue: "claude-opus-4-6",
         options: [HarnessACPSelectOption(value: "claude-opus-4-6", name: "Claude Opus 4.6")]),
-      origin: .acp)
+      origin: .acp, source: wc.harnessRuntime.probeSource(for: .claude, workspaceId: wc.current.id))
 
     wc.showSettingsPalette()
     let palette = try XCTUnwrap(wc.model.settingsPalette)

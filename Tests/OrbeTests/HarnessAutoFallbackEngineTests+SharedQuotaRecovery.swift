@@ -141,7 +141,7 @@ extension HarnessAutoFallbackEngineTests {
     world.reserved.remove(opus)
     runtime.notifyFallbackPolicyChanged(.config(.reservedPools))
     XCTAssertNil(hub.rootExhaustedStopBanner)
-    XCTAssertNil(hub.verifiedModelChoices[.claude])
+    XCTAssertNil(hub.verifiedModelChoice(for: .claude))
   }
 
   func testManualRefreshResumesAfterOtherConversationUpdatesUsageDuringClose() throws {

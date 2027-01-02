@@ -247,6 +247,8 @@ enum HarnessMessages {
       return error.isMissingAdapter ? "ACP アダプタ未導入" : "ACP アダプタの設定エラー"
     case .reserved:
       return "温存中"
+    case .manualRetryRequired:
+      return L10n.string(.harnessExhaustedReasonManualRetry, .ja)
     case .quotaReached(_, let isHardLimit, let limitingSlot, let recoveryAt, _):
       let window = limitingSlot.map(HarnessUsagePresentation.windowLabel) ?? "従量課金枠"
       let state = isHardLimit ? "上限" : "しきい値到達"

@@ -14,10 +14,6 @@ extension [HarnessEffortOption] {
     }
   }
 
-  func including(_ value: String?) -> Self {
-    guard let value, option(value) == nil else { return self }
-    return self + [HarnessEffortOption(value: value, detail: nil)]
-  }
 }
 
 struct HarnessEffortCandidates: Equatable, Sendable {
@@ -82,17 +78,18 @@ struct HarnessEffortChoice: Equatable, Sendable {
   func launchCheck(
     candidates: HarnessEffortCandidates?,
     adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus]?,
-    probe: HarnessAgentModelProbeOutcome?
+    probe: HarnessModelProbeResult?
   ) -> HarnessEffortLaunchCheck {
     let answersProbe = adapterStatuses.map { $0[kind]?.answersModelProbe == true } ?? true
-    let options = answersProbe ? candidates?.fetchedOptions : nil
-    guard let unavailable = unavailability(in: options) else { return .usable }
-    guard kind.isSelectableEffort(effort) else { return .unavailable(unavailable) }
-    return switch probe {
-    case nil: .needsProbe
-    case .available: .unavailable(unavailable)
-    case .failed: .usable
+    let hasValidProbe = probe != nil && probe != .invalidated
+    let options =
+      hasValidProbe ? probe?.efforts?[model]?.fetchedOptions : candidates?.fetchedOptions
+    if probe == .invalidated, answersProbe, options == nil, kind.isSelectableEffort(effort) {
+      return .needsProbe
     }
+    guard let unavailable = unavailability(in: answersProbe ? options : nil) else { return .usable }
+    if !hasValidProbe, kind.isSelectableEffort(effort) { return .needsProbe }
+    return .unavailable(unavailable)
   }
 }
 
@@ -110,8 +107,10 @@ struct HarnessUnavailableEffort: Equatable, Sendable {
 }
 
 enum HarnessEffortObservation: Equatable, Sendable {
-  case opened(kind: HarnessAgentKind, effort: String?)
+  case opened(
+    source: HarnessProbeSource, effort: String?, validity: HarnessCacheValidityScope = .all)
   case reported(
     kind: HarnessAgentKind, model: String, effort: HarnessReportedEffort?,
-    connectedAt: ContinuousClock.Instant)
+    connectedAt: ContinuousClock.Instant, source: HarnessProbeSource? = nil,
+    validity: HarnessCacheValidityScope = .all)
 }

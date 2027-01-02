@@ -65,7 +65,7 @@ final class HarnessModelPopoverQuotaTests: PaletteCardWindowTestCase {
       HarnessModelPopoverRows.Input(
         catalog: DesignSceneFixtures.harnessPreviewCatalog(),
         state: DesignSceneFixtures.harnessModelTargetState(), query: "", isDraft: false,
-        isSubmitting: false, quotasByKind: scene.usageStore.quotasByKind, probeStatuses: [:],
+        isSubmitting: false, probeStatuses: [:],
         policy: HarnessFallbackPolicyContext(
           threshold: .limitOnly, overagePolicy: .never, reservedPools: [],
           quotasByKind: scene.usageStore.quotasByKind, adapterStatuses: nil,
@@ -95,7 +95,7 @@ final class HarnessModelPopoverQuotaTests: PaletteCardWindowTestCase {
       HarnessModelPopoverRows.Input(
         catalog: catalog, state: DesignSceneFixtures.harnessModelTargetState(),
         query: "my-custom-model", isDraft: true, isSubmitting: false,
-        quotasByKind: policy.quotasByKind, probeStatuses: [:], policy: policy),
+        probeStatuses: [:], policy: policy),
       localization: LocalizationStore(language: .ja))
 
     XCTAssertEqual(section(content, .codex)?.groups.map(\.id), ["codex/fallback"])

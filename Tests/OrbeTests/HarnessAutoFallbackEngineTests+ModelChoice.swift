@@ -39,7 +39,7 @@ extension HarnessAutoFallbackEngineTests {
     var sourceChanges = 0
     hub.onQuotaModelHintsSourceChanged = { sourceChanges += 1 }
     let empty = HarnessModelChoice(configId: "model", currentValue: "default", options: [])
-    hub.recordModelChoice(empty, for: .claude)
+    hub.recordModelChoice(empty, from: .init(kind: .claude, customAdapterCommand: nil))
     XCTAssertEqual(sourceChanges, 1)
     XCTAssertEqual(store.modelChoice(for: .claude), initial)
     XCTAssertEqual(registry.cachedModelChoice(for: .claude), initial)

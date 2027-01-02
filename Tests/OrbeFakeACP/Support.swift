@@ -40,6 +40,7 @@ struct FakeACPConfig {
   var noResume = false
   var noSystemPrompt = false
   var systemPromptMode: SystemPromptMode = .standard
+  var models = ["fake-small", "fake-large"]
   var groupedModels = false
   var ignoreSigterm = false
   var spawnGrandchildPidFile: String?
@@ -61,14 +62,19 @@ struct FakeACPConfig {
   var dumpRequestsPath: String?
   var efforts: [String: FakeModelEfforts] = [:]
   var cliEffort: String?
+  var defaultModelDescription: String?
   var rejectedEffort: String?
   var effortAppliedInstead: String?
   var optionsHang = false
+  var modelGatePath: String?
+  var configUpdatePath: String?
+  var sendsInitialQuota = false
   var effortGatePath: String?
   var announcesModelSwitch = false
   var modelRejectedAfterSwitch: String?
   var modelAfterModeSwitch: String?
   var effortAfterModeSwitch: String?
+  var newSessionId: String?
   var sendsContextPositions = false
   var rejectsFork = false
   var newSessionGatePath: String?
@@ -93,6 +99,9 @@ struct FakeACPConfig {
         if let raw = nextValue(), let mode = SystemPromptMode(rawValue: raw) {
           config.systemPromptMode = mode
         }
+      case "--default-model-description": config.defaultModelDescription = nextValue()
+      case "--add-model":
+        if let model = nextValue() { config.models.append(model) }
       case "--grouped-models": config.groupedModels = true
       case "--ignore-sigterm": config.ignoreSigterm = true
       case "--spawn-grandchild": config.spawnGrandchildPidFile = nextValue()
@@ -144,11 +153,15 @@ struct FakeACPConfig {
     case "--reject-effort": rejectedEffort = nextValue()
     case "--apply-effort-instead": effortAppliedInstead = nextValue()
     case "--options-hang": optionsHang = true
+    case "--model-gate": modelGatePath = nextValue()
+    case "--config-update-file": configUpdatePath = nextValue()
+    case "--initial-quota": sendsInitialQuota = true
     case "--effort-gate": effortGatePath = nextValue()
     case "--announce-model-switch": announcesModelSwitch = true
     case "--reject-model-after-switch": modelRejectedAfterSwitch = nextValue()
     case "--model-after-mode-switch": modelAfterModeSwitch = nextValue()
     case "--effort-after-mode-switch": effortAfterModeSwitch = nextValue()
+    case "--new-session-id": newSessionId = nextValue()
     case "--context-positions": sendsContextPositions = true
     case "--reject-fork": rejectsFork = true
     case "--new-session-gate": newSessionGatePath = nextValue()

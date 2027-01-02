@@ -50,6 +50,7 @@ final class AgentLaunchCommandTests: OrbeTestCase {
       ("claude # trailing comment", .comment),
     ]
     for (input, expected) in cases {
+      XCTAssertEqual(AgentLaunchCommand.parseSimpleCommand(input), .failure(expected), input)
       XCTAssertEqual(
         AgentLaunchCommand.normalizeAndCheckSyntax(input), .failure(expected),
         "入力: \(input.debugDescription)")
@@ -63,20 +64,50 @@ final class AgentLaunchCommandTests: OrbeTestCase {
       ("claude ;; echo hi", .consecutiveOperator(";;")),
       ("claude &&", .trailingOperator("&&")),
       ("claude >", .trailingOperator(">")),
+      ("PROFILE=<(setup) agy acp", .trailingOperator("<")),
+      (">(setup) acp", .trailingOperator(">")),
       ("(claude)", .trailingCompoundEnd(")")),
       ("(claude) >/dev/null", .trailingCompoundEnd(")")),
       ("{ claude; }", .trailingCompoundEnd("}")),
       ("if true; then claude; fi", .trailingCompoundEnd("fi")),
       ("if true; then claude; fi >/dev/null", .trailingCompoundEnd("fi")),
       ("FOO=1 BAR=2", .noCommand),
+      ("PROFILE+=A", .noCommand),
       (">/dev/null", .noCommand),
       ("echo ok && FOO=1", .noCommand),
     ]
     for (input, expected) in cases {
+      XCTAssertEqual(AgentLaunchCommand.parseSimpleCommand(input), .failure(expected), input)
       let inspection = AgentLaunchCommand.inspect(input, agent: "claude")
       XCTAssertEqual(inspection.error, expected, "入力: \(input)")
       XCTAssertEqual(inspection.warnings, [], "エラー時は警告を混ぜない: \(input)")
     }
+  }
+
+  func testSimpleCommandSeparatesLeadingAssignmentsAndPreservesShellWords() throws {
+    let raw = #"  KEY='a b' DIR="$HOME"  'bin/tool name' "a&&b" OUT=1  "#
+    let command = try XCTUnwrap(AgentLaunchCommand.parseSimpleCommand(raw).get())
+    XCTAssertEqual(command.assignments.map(\.raw), ["KEY='a b'", #"DIR="$HOME""#])
+    XCTAssertEqual(command.words.map(\.raw), ["'bin/tool name'", #""a&&b""#, "OUT=1"])
+    XCTAssertEqual(command.words.map(\.staticValue), ["bin/tool name", "a&&b", "OUT=1"])
+  }
+
+  func testSimpleCommandRecognizesUnquotedAppendAssignments() throws {
+    let parsed = try XCTUnwrap(
+      AgentLaunchCommand.parseSimpleCommand("PROFILE+=A NAME+='B C' 'KEY+=D' acp").get())
+    XCTAssertEqual(parsed.assignments.map(\.raw), ["PROFILE+=A", "NAME+='B C'"])
+    XCTAssertEqual(parsed.words.map(\.staticValue), ["KEY+=D", "acp"])
+  }
+
+  func testSimpleCommandExcludesControlOperatorsRedirectsGroupsAndReservedWords() throws {
+    for raw in [
+      "cd dir && tool", "tool | filter", "tool 2>/dev/null", "(first) && tool",
+      "! tool", "if tool", "for item", "case arg", "in arg", "KEY=value while tool",
+    ] {
+      XCTAssertEqual(AgentLaunchCommand.parseSimpleCommand(raw), .success(nil), raw)
+    }
+    let quoted = try AgentLaunchCommand.parseSimpleCommand("'case' arg").get()
+    XCTAssertEqual(quoted?.words.first?.staticValue, "case")
   }
 
   func testWarningsFlagMissingRequiredArgumentAndCompoundCommandWithoutBlocking() {
@@ -165,5 +196,27 @@ final class AgentLaunchCommandTests: OrbeTestCase {
       XCTAssertNil(inspection.error, "閉じた複合グループ後の実行語を受理する: \(closed)")
       XCTAssertEqual(inspection.warnings, [.compoundCommand], closed)
     }
+  }
+
+  func testSpecialParametersConsumeSecondScalarWithoutInvertingQuoteBoundaries() {
+    for valid in ["FOO=$$'ok' claude", "claude $${foo", "claude $?'ok'", "claude $0'ok'"] {
+      let inspection = AgentLaunchCommand.inspect(valid, agent: "claude")
+      XCTAssertNil(inspection.error, valid)
+      XCTAssertEqual(inspection.warnings, [], valid)
+      XCTAssertEqual(AgentLaunchCommand.validateForSave(valid), .success(valid), valid)
+    }
+
+    let compound = AgentLaunchCommand.inspect("claude $$'a\\' && echo hi", agent: "claude")
+    XCTAssertNil(compound.error)
+    XCTAssertEqual(compound.warnings, [.compoundCommand])
+    XCTAssertEqual(
+      AgentLaunchCommand.parseSimpleCommand("claude $$'a\\' && echo hi"), .success(nil))
+
+    XCTAssertEqual(
+      AgentLaunchCommand.normalizeAndCheckSyntax("claude $$'a\\' # comment"),
+      .failure(.comment))
+    XCTAssertEqual(
+      AgentLaunchCommand.normalizeAndCheckSyntax("claude $$'a\\' && evil'"),
+      .failure(.unclosedSingleQuote))
   }
 }

@@ -175,7 +175,7 @@ final class PushSenderTests: OrbeTestCase {
         SettingKeys.harnessAdapterCommandClaude,
         "'\(HarnessTestSupport.fakeACPPath)' --cli-style claude"))
     _ = session.reconcileHarnessTabsAfterChange(
-      .adapterCommandChanged(kind: .claude, scope: .global, workspaceId: session.current.id))
+      .adapterCommandChanged(kind: .claude, affectedWorkspaces: [session.current.id]))
 
     XCTAssertEqual(body.connectFailureStateChangedAt, secondAt)
     XCTAssertEqual(tab.agentStatus?.stateChangedAt, secondAt)

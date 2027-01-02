@@ -19,6 +19,37 @@ enum HarnessAutoSwitchResult: Equatable {
 }
 
 extension HarnessSession {
+  struct AgentSession {
+    private(set) var id: String?
+    private var agyCommands: [String: HarnessAdapterCommand] = [:]
+
+    init(restored: String?) {
+      id = restored
+    }
+
+    mutating func connect(_ connection: HarnessACPConnection, isChild: Bool) {
+      id = connection.sessionId
+      if isChild, connection.kind == .agy {
+        agyCommands[connection.sessionId] = connection.adapterCommand
+      }
+    }
+
+    mutating func rewind(to sessionId: String) {
+      id = sessionId
+    }
+
+    var agyResumeTarget: HarnessSessionRecoveryWait.ResumeTarget? {
+      guard let id, let command = agyCommands[id] else { return nil }
+      return .init(sessionId: id, command: command)
+    }
+  }
+
+  var agentSessionId: String? { agentSession.id }
+
+  var agyResumeTarget: HarnessSessionRecoveryWait.ResumeTarget? {
+    kind == .agy ? agentSession.agyResumeTarget : nil
+  }
+
   func attemptResumeConnection(
     modelOverride: String?,
     quotaVerifier: HarnessQuotaVerifier?
@@ -29,6 +60,7 @@ extension HarnessSession {
     defer { activeConnectCount -= 1 }
     let task = beginConnectTask(host: host, resumed: true, modelOverride: modelOverride)
     let token = connectionToken
+    defer { clearPendingConnect(token: token) }
     let established: EstablishedConnection
     do {
       established = try await withTaskCancellationHandler {

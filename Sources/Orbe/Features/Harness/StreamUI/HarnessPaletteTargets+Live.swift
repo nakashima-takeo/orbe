@@ -6,22 +6,53 @@ private func boundLiveHub(_ stream: HarnessStreamModel?, _ hub: HarnessHub?) -> 
   return hub
 }
 
-extension HarnessModelCatalog {
-  @MainActor
-  static func rebuild(
-    runtime: HarnessRuntime,
-    adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus],
-    currentHub: HarnessHub?
-  ) -> HarnessModelCatalogSnapshot {
-    var resolved: [HarnessAgentKind: HarnessModelCatalogResolvedOptions] = [:]
-    for kind in HarnessAgentKind.allCases {
-      resolved[kind] = resolveOptions(
-        for: kind, hubRegistry: runtime.hubRegistry, currentHub: currentHub)
-    }
-    return build(
-      adapterStatuses: adapterStatuses, resolvedOptions: resolved,
-      currentRootKind: currentHub?.rootSession.kind)
-  }
+@MainActor
+private func connectedEffortContext(
+  hub: HarnessHub?, base: HarnessDefaultEffortSource, kind: HarnessAgentKind
+) -> HarnessDefaultEffortSource.ConnectedContext? {
+  guard let hub, !hub.closing, hub.rootSession.kind == kind,
+    let conn = hub.rootSession.connection
+  else { return nil }
+  let resolved = base.probeStore.probeSourceProvider(
+    kind, conn.probeSource.customAdapterCommand, hub.contextWorkspaceId
+  )?.inDirectory(hub.cwd)
+  let allowsProbing = resolved?.hasSameTarget(as: conn.probeSource) == true
+  let target =
+    allowsProbing ? (resolved ?? conn.probeSource) : conn.probeSource.inDirectory(hub.cwd)
+  return .init(
+    target: target,
+    allowsProbing: allowsProbing,
+    reportedEffort: { model in
+      let reported = conn.reportedConfig()
+      guard reported.model == model else { return nil }
+      let options = reported.effort?.selectableOptions(for: kind) ?? []
+      if kind == .agy, options.isEmpty { return nil }
+      return HarnessEffortCandidates(options: options, recommended: nil)
+    },
+    openingEffort: kind == .agy ? conn.openingEffort : nil)
+}
+
+@MainActor
+func liveEffortSource(
+  hub: HarnessHub, base: HarnessDefaultEffortSource
+) -> HarnessDefaultEffortSource {
+  HarnessDefaultEffortSource(
+    configStore: base.configStore,
+    probeStore: base.probeStore,
+    folder: base.folder,
+    probeSource: { [weak hub] kind in
+      guard let hub, !hub.closing else { return nil }
+      guard hub.rootSession.kind == kind, hub.rootSession.connection != nil else {
+        return base.probeSource(kind)
+      }
+      guard let context = connectedEffortContext(hub: hub, base: base, kind: kind),
+        context.allowsProbing
+      else { return nil }
+      return context.target
+    },
+    connectedContext: { [weak hub] kind in
+      connectedEffortContext(hub: hub, base: base, kind: kind)
+    })
 }
 
 extension HarnessModelCatalogSnapshot {
@@ -38,7 +69,9 @@ extension HarnessModelPaletteTarget {
     settings: @escaping () -> EffectiveSettings,
     openAdapterSettings: @escaping (HarnessAgentKind) -> Void
   ) -> HarnessModelPaletteTarget {
-    let initialCatalog = runtime.modelCatalog(settings: settings(), currentHub: hub)
+    let workspaceId = hub.contextWorkspaceId
+    let initialCatalog = runtime.modelCatalog(
+      settings: settings(), workspaceId: workspaceId, currentHub: hub)
     let initialStatuses = initialCatalog.adapterStatuses
     return HarnessModelPaletteTarget(
       readState: { [weak stream, weak hub] in
@@ -57,9 +90,9 @@ extension HarnessModelPaletteTarget {
       initialCatalog: initialCatalog,
       refreshCatalog: { [weak stream, weak hub, weak runtime] in
         guard let runtime else { return initialCatalog }
-        return HarnessModelCatalog.rebuild(
-          runtime: runtime, adapterStatuses: initialStatuses,
-          currentHub: boundLiveHub(stream, hub))
+        return runtime.modelCatalog(
+          settings: settings(), workspaceId: workspaceId, currentHub: boundLiveHub(stream, hub),
+          adapterStatuses: initialStatuses)
       },
       applySelection: .async { [weak stream, weak hub] selection in
         guard let hub = boundLiveHub(stream, hub) else {
@@ -78,15 +111,19 @@ extension HarnessModelPaletteTarget {
         }
         return await confirmLiveSelection(hub: hub)
       },
-      efforts: stream.efforts,
-      policy: stream.fallbackPolicy
+      efforts: stream.efforts.map { liveEffortSource(hub: hub, base: $0) },
+      policy: stream.fallbackPolicy,
+      connectedAgy: { [weak hub] in
+        guard let hub, hub.rootSession.kind == .agy else { return nil }
+        return hub.rootSession.connection?.adapterCommand
+      }
     )
   }
 
   private static func confirmLiveSelection(hub: HarnessHub) async -> HarnessModelTargetResult {
     if let next = hub.nextTurnModel { return await applyLiveSelection(next.selection, hub: hub) }
     guard !hub.isRootTurnActive else { return .kept }
-    return switch await hub.restoreDefaultEffort() {
+    return switch await hub.confirmCurrentModel() {
     case .changed: .kept
     case .rejected(let reason): .rejected(reason)
     }
@@ -105,7 +142,14 @@ extension HarnessModelPaletteTarget {
       }
     }
     guard case .explicit(let requested) = selection.model else {
-      return .switched(kind: rootKind, model: hub.sessionSnapshot(id: "s1")?.model)
+      if hub.defersModelSelection || (hub.nextTurnModel != nil && hub.isRunning(selection)) {
+        hub.selectNextTurnModel(selection)
+        return .appliesNextTurn
+      }
+      return switch await hub.confirmCurrentModel() {
+      case .changed: .switched(kind: rootKind, model: hub.sessionSnapshot(id: "s1")?.model)
+      case .rejected(let reason): .rejected(reason)
+      }
     }
     switch await hub.setModel(requested, origin: .manual) {
     case .switched(let model): return .switched(kind: rootKind, model: model)
@@ -145,17 +189,19 @@ extension HarnessEffortPaletteTarget {
   static func live(
     stream: HarnessStreamModel, hub: HarnessHub, efforts: HarnessDefaultEffortSource
   ) -> HarnessEffortPaletteTarget {
-    HarnessEffortPaletteTarget(
+    let liveEfforts = liveEffortSource(hub: hub, base: efforts)
+    return HarnessEffortPaletteTarget(
       readState: { [weak stream, weak hub] in
         guard let hub = boundLiveHub(stream, hub), stream?.hasActiveInquiry != true else {
           return nil
         }
         if let next = hub.nextTurnModel {
-          guard let model = next.selection.modelId, let effort = next.effort(from: efforts) else {
+          guard let model = next.selection.modelId, let effort = next.effort(from: liveEfforts)
+          else {
             return nil
           }
           return HarnessEffortTargetState(
-            kind: next.selection.kind, model: model, effort: effort, from: efforts,
+            kind: next.selection.kind, model: model, effort: effort, from: liveEfforts,
             blocker: hub.effortChangeBlocker)
         }
         let root = hub.rootSession
@@ -166,8 +212,13 @@ extension HarnessEffortPaletteTarget {
           model: model,
           current: root.pendingEffort ?? effort.value,
           options: effort.selectableOptions(for: root.kind),
-          recommended: efforts.catalog.candidates(for: root.kind, model: model)?.recommended,
-          blocker: hub.effortChangeBlocker
+          recommended: root.connection.flatMap {
+            efforts.probeStore.effortCatalog.connectedCandidates(for: $0.probeSource, model: model)?
+              .recommended
+          },
+          blocker: hub.effortChangeBlocker,
+          openingEffort: root.connection?.openingEffort,
+          isConnectedAgy: root.kind == .agy
         )
       },
       applyEffort: .async { [weak stream, weak hub] value in
@@ -176,7 +227,7 @@ extension HarnessEffortPaletteTarget {
         }
         return await hub.setEffort(value)
       },
-      efforts: efforts
+      efforts: liveEfforts
     )
   }
 }

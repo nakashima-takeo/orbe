@@ -36,8 +36,6 @@ final class HarnessFallbackChainEditor {
     self.host = host
   }
 
-  var conditions: EffectiveSettings { EffectiveSettings(host.values.global) }
-
   var storedChain: [HarnessFallbackCandidate] {
     context.configStore.snapshot().globalFallbackPriority
   }
@@ -58,9 +56,9 @@ final class HarnessFallbackChainEditor {
     guard isObserving else { return }
     withObservationTracking {
       _ = context.policySignals.revision
-      _ = context.modelProbeStore?.statusByKind
+      _ = context.modelProbeStore?.statuses { efforts?.target(for: $0) }
       _ = context.modelProbeStore?.cacheRevision
-      _ = context.modelProbeStore?.effortCatalog.candidates
+      _ = context.modelProbeStore?.effortCatalog.revision
       _ = context.configStore.defaultEfforts
     } onChange: { [weak self] in
       DispatchQueue.main.async {
@@ -74,10 +72,9 @@ final class HarnessFallbackChainEditor {
   }
 
   func buildList() -> HarnessFallbackPriorityRows.BuildResult {
-    let catalog = context.modelCatalog(settings: host.effectiveWorkspaceSettings)
-    let statuses = Dictionary(
-      uniqueKeysWithValues: catalog.entries.map { ($0.kind, $0.adapterStatus) })
-    let policy = context.fallbackPolicy(conditions: conditions, adapterStatuses: statuses)
+    let settings = host.effectiveWorkspaceSettings
+    let catalog = context.modelCatalog(settings: settings)
+    let policy = context.fallbackPolicy(settings: settings, catalog: catalog)
     return HarnessFallbackPriorityRows.build(
       HarnessFallbackPriorityRows.Input(
         chain: storedChain,

@@ -66,16 +66,37 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
     XCTAssertEqual(runtime.modelProbeStore.status(for: .codex), .failed("未ログインです。"))
 
     runtime.hubRegistry.recordSessionModelChoice(
-      HarnessModelChoice(configId: "model", currentValue: "", options: []), for: .codex)
+      HarnessModelChoice(configId: "model", currentValue: "", options: []),
+      from: .init(kind: .codex, customAdapterCommand: nil))
     XCTAssertEqual(
       runtime.modelProbeStore.status(for: .codex), .failed("未ログインです。"), "候補が空なら解かない")
-    runtime.hubRegistry.recordSessionModelChoice(choice("gpt-5.4", ["gpt-5.4"]), for: .codex)
+    runtime.hubRegistry.recordSessionModelChoice(
+      choice("gpt-5.4", ["gpt-5.4"]), from: .init(kind: .codex, customAdapterCommand: nil))
     XCTAssertEqual(runtime.modelProbeStore.status(for: .codex), .idle)
 
+    let gemini = choice("gemini-3-pro", ["gemini-3-pro"])
     runtime.hubRegistry.commitModelCache(
-      kind: .agy, choice: choice("gemini-3-pro", ["gemini-3-pro"]), origin: .acp)
-    XCTAssertEqual(try value(fetch(runtime, .agy)), .alreadyAvailable)
+      kind: .agy, choice: gemini, origin: .acp,
+      source: runtime.probeSource(for: .agy, workspaceId: nil, customAdapterCommand: nil))
+    XCTAssertEqual(try value(fetch(runtime, .agy)), .alreadyAvailable(gemini, efforts: [:]))
     XCTAssertEqual(runtime.modelProbeStore.status(for: .agy), .idle)
+  }
+
+  func testModelReportsClearOnlyTheFailureOfTheirOwnTarget() throws {
+    let runtime = openRuntime()
+    defer { runtime.finalizeForTermination() }
+    provider.outcomes.set([.agy: .failed("取得失敗")])
+    let commands = HarnessAgyConversationCommands()
+    let a = runtime.probeSource(for: .agy, workspaceId: nil, customAdapterCommand: commands.first)
+    let b = runtime.probeSource(for: .agy, workspaceId: nil, customAdapterCommand: commands.second)
+    _ = try value(fetch(runtime, .agy, command: commands.first))
+    _ = try value(fetch(runtime, .agy, command: commands.second))
+    let model = choice("x", ["x"])
+    runtime.hubRegistry.recordSessionModelChoice(model, from: b)
+    XCTAssertEqual(runtime.modelProbeStore.status(for: a), .failed("取得失敗"))
+    XCTAssertEqual(runtime.modelProbeStore.status(for: b), .idle)
+    runtime.hubRegistry.recordSessionModelChoice(model, from: a)
+    XCTAssertEqual(runtime.modelProbeStore.status(for: a), .idle)
   }
 
   func testAdapterMutationRecordsFailureWithoutProbing() throws {
@@ -89,6 +110,20 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
       runtime.modelProbeStore.status(for: .codex),
       .failed(HarnessMessages.modelProbeAdapterMutating))
     XCTAssertTrue(provider.calls.get().isEmpty)
+  }
+
+  func testModelsMissingAndAlreadyAvailableUseOnlyTheRequestedCommand() throws {
+    let runtime = openRuntime()
+    defer { runtime.finalizeForTermination() }
+    for (command, id) in [("a acp", "x"), ("b acp", "y")] {
+      let offered = choice("", [id])
+      provider.outcomes.set([.agy: .fetched(choice: offered, origin: .cliModels)])
+      XCTAssertEqual(
+        try value(fetch(runtime, .agy, command: command)), .fetched(offered, origin: .cliModels))
+      XCTAssertEqual(
+        try value(fetch(runtime, .agy, command: command)), .alreadyAvailable(offered, efforts: [:]))
+    }
+    XCTAssertEqual(provider.calls.get().map(\.command), ["a acp", "b acp"])
   }
 
   func testConcurrentFetchesShareOneProbePerAdapterCommand() throws {
@@ -114,7 +149,9 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
     defer { runtime.finalizeForTermination() }
     let store = runtime.modelProbeStore
     let models = choice("a", ["a"])
-    runtime.hubRegistry.commitModelCache(kind: .codex, choice: models, origin: .acp)
+    runtime.hubRegistry.commitModelCache(
+      kind: .codex, choice: models, origin: .acp,
+      source: runtime.probeSource(for: .codex, workspaceId: nil, customAdapterCommand: nil))
     provider.outcomes.set([.codex: .fetched(choice: models, origin: .acp)])
     let (installGate, probeGate) = (AsyncGate(), AsyncGate())
     provider.gates.set([probeGate])
@@ -128,14 +165,20 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
       .modelsMissing, .always, .effortsMissing(model: "a"),
     ]
     let fetches = conditions.map { condition in
-      Task { @MainActor in await store.fetchModelsAfterInstall(for: .codex, condition: condition) }
+      Task { @MainActor in
+        await store.fetchModelsAfterInstall(for: .codex, condition: condition).result
+      }
     }
     pumpMain(until: { waitingCount == conditions.count })
+    let other = runtime.probeSource(
+      for: .codex, workspaceId: nil, customAdapterCommand: "other acp")
+    XCTAssertEqual(store.status(for: other), .idle)
     XCTAssertEqual(store.status(for: .codex), .fetching)
     XCTAssertTrue(provider.calls.get().isEmpty)
 
     installGate.release()
     pumpMain(until: { probeGate.hasEntered })
+    XCTAssertEqual(store.status(for: other), .idle)
     XCTAssertEqual(store.status(for: .codex), .fetching)
     probeGate.release()
     let results = try fetches.map(value)
@@ -183,7 +226,8 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
     defer { runtime.finalizeForTermination() }
     let approx = choice("", ["gemini-3-pro", "gemini-3-flash"])
     provider.outcomes.set([.agy: .fetched(choice: approx, origin: .cliModels)])
-    XCTAssertEqual(try value(fetch(runtime, .agy, force: true)), .fetched(approx))
+    XCTAssertEqual(
+      try value(fetch(runtime, .agy, force: true)), .fetched(approx, origin: .cliModels))
 
     let authoritative = choice("gemini-3-pro", ["gemini-3-pro"])
     let efforts = HarnessEffortCandidates(
@@ -191,10 +235,15 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
     provider.outcomes.set([
       .agy: .fetched(choice: approx, origin: .cliModels, efforts: ["gemini-3-pro": efforts])
     ])
-    runtime.hubRegistry.commitModelCache(kind: .agy, choice: authoritative, origin: .acp)
-    XCTAssertEqual(try value(fetch(runtime, .agy, force: true)), .preservedAuthoritative)
+    let agySource = runtime.probeSource(for: .agy, workspaceId: nil, customAdapterCommand: nil)
+    runtime.hubRegistry.commitModelCache(
+      kind: .agy, choice: authoritative, origin: .acp, source: agySource)
+    XCTAssertEqual(
+      try value(fetch(runtime, .agy, force: true)),
+      .fetched(approx, origin: .cliModels, efforts: ["gemini-3-pro": efforts]))
     XCTAssertEqual(provider.calls.get().count, 2)
-    XCTAssertEqual(runtime.effortCatalog.candidates(for: .agy, model: "gemini-3-pro"), efforts)
+    XCTAssertEqual(
+      runtime.effortCatalog.candidates(for: agySource, model: "gemini-3-pro"), efforts)
     XCTAssertEqual(
       runtime.hubRegistry.commitModelCache(kind: .agy, choice: approx, origin: .cliModels),
       .preservedAuthoritative)

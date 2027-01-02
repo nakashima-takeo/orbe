@@ -82,6 +82,7 @@ extension HarnessStreamEntryMapper {
     _ reason: HarnessFallbackExhaustedCandidateReason
   ) -> HarnessDisplayText {
     switch reason {
+    case .manualRetryRequired: return .key(.harnessExhaustedReasonManualRetry)
     case .quotaExhausted(let poolLabel, _):
       guard let poolLabel else { return .key(.harnessExhaustedReasonQuota) }
       return .formatString(

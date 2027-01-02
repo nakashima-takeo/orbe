@@ -29,6 +29,36 @@ enum AgentLaunchCommand {
     let warnings: [Warning]
   }
 
+  struct SimpleCommand: Equatable {
+    let assignments: [WordToken]
+    let words: [WordToken]
+  }
+
+  enum WordPart: Equatable {
+    case literal(Unicode.Scalar)
+    case variable(String, quoted: Bool)
+    case home
+    case dynamic
+  }
+
+  struct WordToken: Equatable {
+    let raw: String
+    let parts: [WordPart]
+    let isAssignment: Bool
+
+    var staticValue: String? { Self.literalValue(parts[...]) }
+    var isPlain: Bool { raw == staticValue }
+
+    static func literalValue(_ parts: ArraySlice<WordPart>) -> String? {
+      var value = ""
+      for part in parts {
+        guard case .literal(let scalar) = part else { return nil }
+        value.unicodeScalars.append(scalar)
+      }
+      return value
+    }
+  }
+
   static func defaultCommand(for command: String) -> String {
     guard let profile = AgentCatalog.profile(command) else { return command }
     return ([command] + profile.requiredArguments).joined(separator: " ")
@@ -52,30 +82,39 @@ enum AgentLaunchCommand {
   }
 
   static func inspect(_ raw: String, agent: String) -> Inspection {
-    if containsControlCharacter(raw) {
-      return Inspection(normalized: raw, error: .controlCharacter, warnings: [])
-    }
-    let normalized = trimASCIISpaces(raw)
-    if normalized.isEmpty {
-      return Inspection(normalized: "", error: .empty, warnings: [])
-    }
-    var lexer = Lexer(normalized)
-    switch lexer.tokenize() {
+    let (normalized, result) = validatedTokens(raw)
+    switch result {
     case .failure(let error):
       return Inspection(normalized: normalized, error: error, warnings: [])
     case .success(let tokens):
-      if let error = validateTokens(tokens) {
-        return Inspection(normalized: normalized, error: error, warnings: [])
-      }
       let warnings = collectWarnings(tokens: tokens, agent: agent)
       return Inspection(normalized: normalized, error: nil, warnings: warnings)
     }
   }
 
   static func normalizeAndCheckSyntax(_ raw: String) -> Result<String, SyntaxError> {
-    let result = inspect(raw, agent: "")
-    if let error = result.error { return .failure(error) }
-    return .success(result.normalized)
+    let (normalized, result) = validatedTokens(raw)
+    return result.map { _ in normalized }
+  }
+
+  static func parseSimpleCommand(_ raw: String) -> Result<SimpleCommand?, SyntaxError> {
+    let (_, result) = validatedTokens(raw)
+    return result.map { tokens in
+      var words: [WordToken] = []
+      for token in tokens {
+        guard case .word(let word) = token else { return nil }
+        words.append(word)
+      }
+      guard let index = words.firstIndex(where: { !$0.isAssignment }) else { return nil }
+      let command = words[index]
+      guard !command.isPlain || !isShellReservedWord(command.raw) else { return nil }
+      return SimpleCommand(assignments: Array(words[..<index]), words: Array(words[index...]))
+    }
+  }
+
+  static func isShellReservedWord(_ word: String) -> Bool {
+    commandPrefixWords.contains(word) || compoundEndReservedWords.contains(word)
+      || ["for", "case", "in"].contains(word)
   }
 
   static func validateForSave(_ raw: String) -> Result<String, SyntaxError> {
@@ -114,6 +153,17 @@ private extension AgentLaunchCommand {
   static let commandPrefixWords: Set<String> = [
     "!", "if", "while", "until", "then", "do", "else", "elif", "{",
   ]
+
+  static func validatedTokens(_ raw: String) -> (String, Result<[Token], SyntaxError>) {
+    if containsControlCharacter(raw) { return (raw, .failure(.controlCharacter)) }
+    let normalized = trimASCIISpaces(raw)
+    var lexer = Lexer(normalized)
+    let result = lexer.tokenize().flatMap { tokens -> Result<[Token], SyntaxError> in
+      if let error = validateTokens(tokens) { return .failure(error) }
+      return .success(tokens)
+    }
+    return (normalized, result)
+  }
 
   struct GroupScanState {
     var parenDepth = 0

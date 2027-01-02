@@ -30,9 +30,13 @@ extension WindowController {
         session.saveComposerDraft(text, of: body)
       }
       model.fallbackPolicy = makeHarnessFallbackPolicyReader(for: tab)
-      model.efforts = HarnessDefaultEffortSource(runtime: harnessRuntime) { [weak model] in
-        model?.resolvedCwdPath() ?? ""
-      }
+      model.efforts = HarnessDefaultEffortSource(
+        configStore: harnessRuntime.configStore, probeStore: harnessRuntime.modelProbeStore,
+        folder: { [weak model] in model?.resolvedCwdPath() ?? "" },
+        probeSource: { [weak self, weak tab] kind in
+          guard let self, let tab, let index = store.workspaceIndex(of: tab) else { return nil }
+          return harnessRuntime.probeSource(for: kind, workspaceId: workspaces[index].id)
+        })
       model.focusCoordinator.allowsActiveFocus = { [weak self, weak tab] in
         guard let self, let tab else { return false }
         return self.exposedHarnessTab === tab
@@ -175,10 +179,11 @@ extension WindowController {
 
   @MainActor
   func harnessQuotaModelHints(for tab: WorkspaceTab?) -> HarnessQuotaModelHints {
-    guard case .live(let hub) = tab?.harnessBody?.binding else {
-      return harnessHubRegistry.quotaModelHints()
-    }
-    return harnessHubRegistry.quotaModelHints(preferredHub: hub)
+    let liveHub: HarnessHub? =
+      if case .live(let hub) = tab?.harnessBody?.binding, !hub.closing { hub } else { nil }
+    let workspace = tab.flatMap { store.workspaceIndex(of: $0) }.map { workspaces[$0] } ?? current
+    let source = harnessRuntime.probeSource(for: .claude, workspaceId: workspace.id)
+    return harnessHubRegistry.displayQuotaModelHints(for: source, hub: liveHub)
   }
 
   @MainActor

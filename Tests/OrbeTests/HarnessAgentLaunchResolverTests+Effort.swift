@@ -8,7 +8,7 @@ extension HarnessAgentLaunchResolverTests {
   func testEffortOutsideCandidatesIsFetchedAgainBeforeItIsRejected() {
     let options: [HarnessAgentKind: [String]] = [.codex: ["gpt-5.4"]]
     func resolve(
-      _ effort: String, known: [String]?, probe: HarnessAgentModelProbeOutcome? = nil
+      _ effort: String, known: [String]?, probe: HarnessModelProbeResult? = nil
     ) -> HarnessAgentLaunchResolution {
       self.resolve(
         request(cli: .codex, model: "gpt-5.4", effort: effort, chain: [opus]), options: options,
@@ -26,12 +26,28 @@ extension HarnessAgentLaunchResolverTests {
     XCTAssertEqual(resolve("max", known: nil), launched, "候補が未取得なら接続後の確認に任せる")
     XCTAssertEqual(resolve("max", known: ["low"]), fetchAgain)
     XCTAssertEqual(resolve("max", known: []), fetchAgain)
-    XCTAssertEqual(resolve("max", known: ["low", "max"], probe: .available), launched)
-    XCTAssertEqual(resolve("max", known: nil, probe: .available), launched)
+    func fetched(_ values: [String]?) -> HarnessModelProbeResult {
+      .fetched(
+        .init(
+          configId: "model", currentValue: "gpt-5.4",
+          options: [.init(value: "gpt-5.4", name: "GPT")]),
+        efforts: values.map { values in
+          [
+            "gpt-5.4": HarnessEffortCandidates(
+              options: values.map { HarnessEffortOption(value: $0, detail: nil) },
+              recommended: nil, isFetched: true)
+          ]
+        } ?? [:])
+    }
+    XCTAssertEqual(resolve("max", known: ["low"], probe: fetched(["low", "max"])), launched)
+    XCTAssertEqual(resolve("max", known: ["low"], probe: fetched(nil)), launched)
     XCTAssertEqual(
-      resolve("max", known: ["low"], probe: .available), unavailable("max", selectable: ["low"]))
+      resolve("max", known: ["low"], probe: .alreadyAvailable(nil, efforts: [:])), launched)
     XCTAssertEqual(
-      resolve("max", known: [], probe: .available), unavailable("max", selectable: []))
+      resolve("max", known: ["max"], probe: fetched(["low"])),
+      unavailable("max", selectable: ["low"]))
+    XCTAssertEqual(
+      resolve("max", known: nil, probe: fetched([])), unavailable("max", selectable: []))
     XCTAssertEqual(
       resolve("max", known: ["low"], probe: .failed("応答がありません。")), launched,
       "取り直せなければ、手元の候補を根拠に拒否しない")
@@ -49,17 +65,20 @@ extension HarnessAgentLaunchResolverTests {
           policy: Fixture.policy(sources: [candidate.kind: source])),
         fetchedEfforts: [candidate.model: ["low"]])
     }
-    let custom = HarnessAdapterSource.custom(command: "adapter-next")
+    let custom = HarnessAdapterSource.custom(command: "adapter-next", answersModelProbe: false)
     let launched = specified(.agy, "gemini-3-pro", effort: choice("max", for: gemini))
+    let probe = HarnessAgentLaunchResolution.needsModelProbe(kind: .agy, condition: .always)
 
     XCTAssertEqual(resolve(gemini, custom), launched)
-    XCTAssertEqual(resolve(gemini, .managed(manifest)), launched)
     XCTAssertEqual(
-      resolve(gemini, .shellPATH(executable: "/usr/bin/agy", arguments: [])),
-      .needsModelProbe(kind: .agy, condition: .always))
+      resolve(gemini, .custom(command: "env ACCOUNT=a agy acp", answersModelProbe: true)), probe)
     XCTAssertEqual(
-      resolve(gpt, custom), .needsModelProbe(kind: .codex, condition: .always),
-      "codex はカスタムコマンドにも候補を聞く")
+      resolve(gemini, .custom(command: "adapter-next --mode acp", answersModelProbe: false)),
+      launched)
+    XCTAssertEqual(resolve(gemini, .managed(manifest)), probe)
+    XCTAssertEqual(resolve(gemini, .shellPATH(executable: "/usr/bin/agy", arguments: [])), probe)
+    XCTAssertEqual(
+      resolve(gpt, custom), .needsModelProbe(kind: .codex, condition: .always))
   }
 
   func testClaudeDefaultEffortIsRejectedWithoutFetching() {
@@ -108,5 +127,31 @@ extension HarnessAgentLaunchResolverTests {
       resolve("max", policy: Fixture.policy(available: [.claude])),
       fallback(to: opus, from: (.codex, "gpt-5.4"), unusedEffort: choice("max", for: gpt)),
       "使えない CLI の effort は候補と照合しない")
+  }
+
+  func testInvalidatedEmptyOptionsReprobesOnlyWhenEffortAndProbeSupportExist() {
+    let probeable = Fixture.policy(sources: [
+      .agy: .custom(command: "env A=1 agy acp", answersModelProbe: true)
+    ])
+    let unprobeable = Fixture.policy(sources: [
+      .agy: .custom(command: "agy-next", answersModelProbe: false)
+    ])
+    let model = "gemini-3-pro"
+
+    XCTAssertEqual(
+      resolve(
+        request(cli: .agy, model: model, effort: "low", policy: probeable),
+        fetchedEfforts: [model: ["low"]], probe: .invalidated),
+      .needsModelProbe(kind: .agy, condition: .always))
+    XCTAssertEqual(
+      resolve(
+        request(cli: .agy, model: model, effort: "low", policy: unprobeable),
+        fetchedEfforts: [model: ["low"]], probe: .invalidated),
+      .explicitModelOptionsUnavailable(kind: .agy, requested: model))
+    XCTAssertEqual(
+      resolve(
+        request(cli: .agy, model: model, effort: nil, policy: probeable),
+        probe: .invalidated),
+      .explicitModelOptionsUnavailable(kind: .agy, requested: model))
   }
 }

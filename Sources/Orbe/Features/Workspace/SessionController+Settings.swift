@@ -6,6 +6,8 @@ extension SessionController {
     _ change: SettingChange, scope: SettingsScope, target: Workspace? = nil
   ) {
     let target = target ?? current
+    let previousGlobal = settingsStore.global
+    let previousOverride = target.settingsOverride
     switch scope {
     case .global:
       settingsStore.applyGlobal(change)
@@ -18,7 +20,9 @@ extension SessionController {
     }
     if SettingsRegistry.customSoundSourceIDs.contains(change.id) { collectCustomSoundGarbage() }
     notify(.settingApplied(change, scope, target))
-    reflectInHarness(change, scope: scope, target: target)
+    reflectInHarness(
+      change, scope: scope, target: target,
+      previousGlobal: previousGlobal, previousOverride: previousOverride)
   }
 
   func setDefaultAgent(_ command: String) {

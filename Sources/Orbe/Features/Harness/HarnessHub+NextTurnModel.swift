@@ -82,9 +82,11 @@ extension HarnessHub {
     guard !closing else { return .stopped }
     switch outcome {
     case .switched(_, let model):
+      pendingAgyRetry = nil
       recordManualSelection(next.selection, model: model)
       rootExhaustedStopBanner = nil
       pruneVerifiedModelChoicesIfInactive()
+      if turn == nil { recordExplicitAgyRetry() }
       notify(.sessionsChanged)
       return .applied
     case .rejected(let reason) where !isStopped():

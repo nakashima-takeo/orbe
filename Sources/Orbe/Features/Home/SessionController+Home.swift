@@ -71,7 +71,7 @@ extension SessionController {
     guard !isTerminatingHarness, let index = store.homeIndex,
       let body = store.home?.tab.harnessBody, body.draftConfig != nil
     else { return }
-    let inspection = inspectHarnessWorkspace(workspaces[index])
+    let inspection = inspectHarnessWorkspace(workspaces[index], cwd: store.home?.tab.cwd)
     let selectsAnew = body.connectFailure == nil && isComposerEmpty
     let availabilityChanged = inspection.environment != body.draftEnvironment
     body.updateDraftEnvironment(inspection.environment) { draft, failure in

@@ -1,9 +1,79 @@
 import Foundation
 
+struct HarnessInboxItem: Equatable, Sendable {
+  enum SendNow: Equatable, Sendable {
+    case none
+    case steering
+    case afterTurn
+  }
+
+  enum Recovery: Equatable, Sendable {
+    case waitingEntryRecorded(connectionToken: UInt64, modelRevision: UInt64)
+    case recoveredSameCandidate(connectionToken: UInt64, modelRevision: UInt64)
+    case recoveredSwitched(connectionToken: UInt64, modelRevision: UInt64)
+
+    func matches(connectionToken: UInt64, modelRevision: UInt64) -> Bool {
+      switch self {
+      case .waitingEntryRecorded(let token, let revision),
+        .recoveredSameCandidate(let token, let revision),
+        .recoveredSwitched(let token, let revision):
+        token == connectionToken && revision == modelRevision
+      }
+    }
+
+    var isRecoveredLaunch: Bool {
+      switch self {
+      case .waitingEntryRecorded: false
+      case .recoveredSameCandidate, .recoveredSwitched: true
+      }
+    }
+
+    var needsWaitingEntry: Bool {
+      switch self {
+      case .waitingEntryRecorded, .recoveredSameCandidate: false
+      case .recoveredSwitched: true
+      }
+    }
+  }
+
+  var id = UUID()
+  let delivery: HarnessDelivery
+  var startsTurn: Bool
+  var recovery: Recovery?
+  var retryLimit: HarnessAgyManualRetry.Limit?
+  var sendNow = SendNow.none
+
+  var isSendNowTarget: Bool { delivery.kind.isUserInput && sendNow == .none }
+}
+
 extension HarnessSession {
   struct PartitionedInbox {
     let recoveredHumans: [HarnessDelivery]
     let removedControlMessages: Bool
+  }
+
+  func enqueue(
+    id: UUID = UUID(), delivery: HarnessDelivery, answers: HarnessWait?, startsTurn: Bool,
+    retryLimit: HarnessAgyManualRetry.Limit? = nil
+  ) {
+    if let answers { removeWait(answers) }
+    let startsTurn = startsTurn && (delivery.kind.isUserInput || !awaitsInputAfterFailedSwitch)
+    inbox.append(
+      HarnessInboxItem(id: id, delivery: delivery, startsTurn: startsTurn, retryLimit: retryLimit))
+    if isRoot, startsTurn {
+      host?.onRootStartingInboxEnqueued()
+    }
+    if startsTurn {
+      reconcile()
+    }
+  }
+
+  func enqueueRestored(delivery: HarnessDelivery) {
+    inbox.append(HarnessInboxItem(delivery: delivery, startsTurn: false))
+  }
+
+  func nonNoticeInboxDeliveries() -> [HarnessDelivery] {
+    inbox.map(\.delivery).filter { $0.kind != .notice }
   }
 
   func insertBeforeQueued(_ items: [HarnessInboxItem]) {

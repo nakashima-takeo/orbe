@@ -38,7 +38,8 @@ final class HarnessEffortPaletteModel {
   var content: HarnessEffortListContent {
     let saved = target.efforts.configStore.defaultEffort(kind: state.kind, model: state.model)
     return .conversation(
-      state: state, defaultValue: saved ?? loader?.cliSetting,
+      state: state,
+      defaultValue: saved ?? (state.isConnectedAgy ? state.openingEffort : loader?.cliSetting),
       fetch: loader?.fetch ?? .finished, localization: localization)
   }
 
@@ -58,13 +59,34 @@ final class HarnessEffortPaletteModel {
   func focus() { focusToken &+= 1 }
 
   func sync() {
+    sync(fetched: nil, source: nil)
+  }
+
+  private func sync(fetched: HarnessEffortCandidates?, source: HarnessProbeSource?) {
     guard !isApplyingSync else { return }
-    guard let next = target.readState() else {
+    guard var next = target.readState() else {
       onDismiss?()
       return
     }
+    let isResolvedCurrentLoader =
+      next.kind == state.kind && next.model == state.model
+      && (next.draftSource.flatMap { draft in
+        source.map { draft.hasSameTargetAndConfiguration(as: $0) }
+      } ?? false)
+    let isSameModel =
+      (next.kind == state.kind && next.model == state.model
+        && next.draftSource == state.draftSource)
+      || isResolvedCurrentLoader
+    if let draft = next.draftSource, next.options == nil {
+      if isSameModel, let source, draft.hasSameTargetAndConfiguration(as: source), let fetched {
+        next.options = fetched.options
+        next.recommended = fetched.recommended
+      } else if isSameModel {
+        next.options = state.options
+        next.recommended = state.recommended
+      }
+    }
     guard next != state else { return }
-    let isSameModel = next.kind == state.kind && next.model == state.model
     let previous = state.current
     if next.blocker?.isChangingConfig == true, isSameModel {
       state.blocker = next.blocker
@@ -135,14 +157,19 @@ final class HarnessEffortPaletteModel {
     }
   }
 
-  private func makeLoader() -> HarnessEffortLoader {
-    HarnessEffortLoader(
+  private func makeLoader() -> HarnessEffortLoader? {
+    guard !state.isConnectedAgy else { return nil }
+    let loader = HarnessEffortLoader(
       kind: state.kind, model: state.model, source: target.efforts,
-      needsCandidates: target.efforts.catalog.candidates(
-        for: state.kind, model: state.model)?.isFetched != true,
       needsCLISetting: target.efforts.configStore.defaultEffort(
         kind: state.kind, model: state.model) == nil,
-      localization: localization, onFetched: { [weak self] in self?.sync() })
+      localization: localization)
+    let model = state.model
+    loader.onFetched = { [weak self] source, candidates in
+      guard self?.state.model == model else { return }
+      self?.sync(fetched: candidates, source: source)
+    }
+    return loader
   }
 
   private func blockerCaption(_ blocker: HarnessEffortChangeBlocker) -> String {

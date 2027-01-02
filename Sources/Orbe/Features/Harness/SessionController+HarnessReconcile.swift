@@ -1,19 +1,53 @@
 import Foundation
 
 extension SessionController {
-  func reflectInHarness(_ change: SettingChange, scope: SettingsScope, target: Workspace) {
+  func reflectInHarness(
+    _ change: SettingChange, scope: SettingsScope, target: Workspace,
+    previousGlobal: SettingsLayer, previousOverride: SettingsLayer?
+  ) {
+    let affectedWorkspaces: Set<UUID>? =
+      HarnessSettingsOrAdapterChangeTrigger.adapterCommandKind(for: change.id).map { kind in
+        guard scope == .global else { return [target.id] }
+        let key = SettingKeys.harnessAdapterCommand(for: kind)
+        return Set(workspaces.filter { $0.settingsOverride?[key] == nil }.map(\.id))
+      }
     guard
       let trigger = HarnessSettingsOrAdapterChangeTrigger.from(
-        settingID: change.id, scope: scope, workspaceId: target.id)
+        settingID: change.id, scope: scope, workspaceId: target.id,
+        affectedWorkspaces: affectedWorkspaces)
     else { return }
     MainActor.assumeIsolated {
-      reconcileHarnessTabsAfterChange(trigger)
-      guard case .adapterCommandChanged(let kind, _, _) = trigger else { return }
-      harnessRuntime.notifyFallbackPolicyChanged(.adapterConfiguration([kind]))
-      if scope == .global || target === current {
-        harnessRuntime.invalidateAdapterConfiguration(for: kind)
-      } else {
-        harnessRuntime.modelProbeStore.invalidateAdapterConfiguration(for: kind)
+      harnessRuntime.performBatchedFallbackPolicyChanges {
+        if case .adapterCommandChanged(let kind, let affectedWorkspaces) = trigger {
+          let key = SettingKeys.harnessAdapterCommand(for: kind)
+          let previous =
+            scope == .global
+            ? previousGlobal[key]
+            : previousOverride?[key] ?? previousGlobal[key]
+          let invalidationScope: HarnessAdapterInvalidationScope
+          if scope == .global {
+            let retained = Set(
+              previous.map { prev in
+                workspaces.filter { $0.settingsOverride?[key] == prev }.map(\.id)
+              } ?? [])
+            invalidationScope = .globalCommand(
+              affectedWorkspaces: affectedWorkspaces,
+              retainedWorkspaces: retained,
+              affectsFront: affectedWorkspaces.contains(current.id),
+              commands: .matching(previous))
+          } else {
+            invalidationScope = .workspace(
+              target.id, affectsFront: target === current, commands: .matching(previous))
+          }
+          harnessRuntime.invalidateAdapterConfiguration(for: kind, scope: invalidationScope)
+        }
+        reconcileHarnessTabsAfterChange(trigger)
+        if case .adapterCommandChanged(let kind, let affectedWorkspaces) = trigger {
+          let targetHubIds = harnessRuntime.hubRegistry.activeHubIds(
+            inWorkspaces: affectedWorkspaces)
+          harnessRuntime.notifyFallbackPolicyChanged(
+            .adapterConfiguration([kind]), targetHubIds: targetHubIds)
+        }
       }
     }
   }
@@ -64,15 +98,16 @@ extension SessionController {
     let path = harnessAdapterResolver.pathProvider()
     var didChange = false
     for workspace in workspaces {
-      let bodies = store.allTabs(in: workspace).compactMap { tab -> HarnessTabBody? in
+      let drafts = store.allTabs(in: workspace).compactMap { tab -> (HarnessTabBody, String?)? in
         guard let body = tab.harnessBody, !body.isClosed, !body.isConnecting,
           case .allFallbackCandidatesUnavailable = body.connectFailure
         else { return nil }
-        return body
+        return (body, tab.cwd)
       }
-      guard !bodies.isEmpty else { continue }
-      let inspection = inspectHarnessWorkspace(workspace, path: path)
-      for body in bodies {
+      guard !drafts.isEmpty else { continue }
+      let inspect = harnessInspector(for: workspace, path: path)
+      for (body, cwd) in drafts {
+        let inspection = inspect(cwd)
         let before = body.connectFailure
         body.updateDraftEnvironment(inspection.environment) { draft, failure in
           inspection.refreshFreshDraft(&draft, failure: failure, availabilityChanged: false)
@@ -114,7 +149,10 @@ extension SessionController {
     let path = harnessAdapterResolver.pathProvider()
     var result: [ObjectIdentifier: HarnessWorkspaceInspection] = [:]
     for workspace in targets {
-      result[ObjectIdentifier(workspace)] = inspectHarnessWorkspace(workspace, path: path)
+      let inspect = harnessInspector(for: workspace, path: path)
+      for tab in store.allTabs(in: workspace) where tab.harnessBody?.draftConfig != nil {
+        result[ObjectIdentifier(tab)] = inspect(tab.cwd)
+      }
     }
     return result
   }
@@ -149,7 +187,7 @@ extension SessionController {
         retryHarnessConnect(for: tab)
         outcome = body.isConnecting ? .started(requiredKind) : .notStarted
       case .fresh(let draft, _, let failure?) where Self.isAdapterRetryableFailure(failure):
-        guard let inspection = inspections[ObjectIdentifier(workspace)],
+        guard let inspection = inspections[ObjectIdentifier(tab)],
           Self.canAutoRetryFreshTab(
             draft: draft, failure: failure, trigger: trigger, inspection: inspection)
         else { continue }
@@ -201,10 +239,11 @@ extension SessionController {
     excluding handledTabIds: Set<ObjectIdentifier>
   ) {
     for workspace in workspaces {
-      guard let inspection = inspections[ObjectIdentifier(workspace)] else { continue }
       for tab in store.allTabs(in: workspace)
       where !handledTabIds.contains(ObjectIdentifier(tab)) {
-        guard let body = tab.harnessBody, !body.isClosed else { continue }
+        guard let inspection = inspections[ObjectIdentifier(tab)],
+          let body = tab.harnessBody, !body.isClosed
+        else { continue }
         body.updateDraftEnvironment(inspection.environment) { draft, failure in
           inspection.refreshFreshDraft(&draft, failure: failure, availabilityChanged: true)
         }
@@ -251,26 +290,34 @@ extension SessionController {
 
 enum HarnessSettingsOrAdapterChangeTrigger: Equatable {
   case adapterAvailabilityChanged(Set<HarnessAgentKind>)
-  case adapterCommandChanged(kind: HarnessAgentKind, scope: SettingsScope, workspaceId: UUID)
+  case adapterCommandChanged(kind: HarnessAgentKind, affectedWorkspaces: Set<UUID>)
   case approvalPolicyChanged(scope: SettingsScope, workspaceId: UUID)
   case fallbackSettingsChanged(SettingID)
 
-  static func from(
-    settingID: SettingID, scope: SettingsScope, workspaceId: UUID
-  ) -> HarnessSettingsOrAdapterChangeTrigger? {
+  static func adapterCommandKind(for settingID: SettingID) -> HarnessAgentKind? {
     switch settingID {
-    case .harnessAdapterCommandClaude:
-      .adapterCommandChanged(kind: .claude, scope: scope, workspaceId: workspaceId)
-    case .harnessAdapterCommandCodex:
-      .adapterCommandChanged(kind: .codex, scope: scope, workspaceId: workspaceId)
-    case .harnessAdapterCommandAgy:
-      .adapterCommandChanged(kind: .agy, scope: scope, workspaceId: workspaceId)
+    case .harnessAdapterCommandClaude: .claude
+    case .harnessAdapterCommandCodex: .codex
+    case .harnessAdapterCommandAgy: .agy
+    default: nil
+    }
+  }
+
+  static func from(
+    settingID: SettingID, scope: SettingsScope, workspaceId: UUID,
+    affectedWorkspaces: Set<UUID>? = nil
+  ) -> HarnessSettingsOrAdapterChangeTrigger? {
+    if let kind = adapterCommandKind(for: settingID) {
+      return .adapterCommandChanged(
+        kind: kind, affectedWorkspaces: affectedWorkspaces ?? [workspaceId])
+    }
+    switch settingID {
     case .harnessApprovalPolicy:
-      .approvalPolicyChanged(scope: scope, workspaceId: workspaceId)
+      return .approvalPolicyChanged(scope: scope, workspaceId: workspaceId)
     case .harnessFallbackThreshold, .harnessFallbackOverage:
-      .fallbackSettingsChanged(settingID)
+      return .fallbackSettingsChanged(settingID)
     default:
-      nil
+      return nil
     }
   }
 
@@ -284,7 +331,7 @@ enum HarnessSettingsOrAdapterChangeTrigger: Equatable {
   var changedAdapterKinds: Set<HarnessAgentKind> {
     switch self {
     case .adapterAvailabilityChanged(let kinds): kinds
-    case .adapterCommandChanged(let kind, _, _): [kind]
+    case .adapterCommandChanged(let kind, _): [kind]
     case .approvalPolicyChanged, .fallbackSettingsChanged: []
     }
   }
@@ -293,8 +340,9 @@ enum HarnessSettingsOrAdapterChangeTrigger: Equatable {
     switch self {
     case .adapterAvailabilityChanged, .fallbackSettingsChanged:
       true
-    case .adapterCommandChanged(_, let scope, let targetId),
-      .approvalPolicyChanged(let scope, let targetId):
+    case .adapterCommandChanged(_, let affectedWorkspaces):
+      affectedWorkspaces.contains(workspaceId)
+    case .approvalPolicyChanged(let scope, let targetId):
       scope == .global || workspaceId == targetId
     }
   }

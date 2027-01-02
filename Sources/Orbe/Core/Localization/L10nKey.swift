@@ -1922,6 +1922,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessModelPopoverAdapterError
   case harnessModelPopoverOpenSettings
   case harnessModelPopoverFetchAction
+  case harnessModelProbeUnknownTarget
   case harnessModelPopoverFetchModels
   case harnessModelPopoverFetchingModels
   case harnessModelPopoverRefetchModels
@@ -1988,6 +1989,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLogNoteEarliestRecovery
   case harnessExhaustedReasonQuotaPool
   case harnessExhaustedReasonQuota
+  case harnessExhaustedReasonManualRetry
   case harnessExhaustedReasonThresholdPool
   case harnessExhaustedReasonThreshold
   case harnessExhaustedReasonReserved

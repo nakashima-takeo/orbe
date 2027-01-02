@@ -35,7 +35,8 @@ final class HarnessStandaloneModelProbeProviderTests: OrbeTestCase {
       timeout: 10)
 
     let outcome = try HarnessTestSupport.awaitResult {
-      await provider.fetchModels(for: .codex, customAdapterCommand: command)
+      await provider.fetchModels(
+        from: .init(kind: .codex, customAdapterCommand: command))
     }
 
     XCTAssertEqual(
@@ -71,7 +72,8 @@ final class HarnessStandaloneModelProbeProviderTests: OrbeTestCase {
       timeout: 10)
 
     let outcome = try HarnessTestSupport.awaitResult {
-      await provider.fetchModels(for: .claude, customAdapterCommand: command)
+      await provider.fetchModels(
+        from: .init(kind: .claude, customAdapterCommand: command))
     }
 
     XCTAssertEqual(
@@ -103,7 +105,8 @@ final class HarnessStandaloneModelProbeProviderTests: OrbeTestCase {
 
       let (outcome, setting) = try HarnessTestSupport.awaitResult {
         (
-          await provider.fetchModels(for: kind, customAdapterCommand: command),
+          await provider.fetchModels(
+            from: .init(kind: kind, customAdapterCommand: command)),
           await provider.fetchCLIEffort(
             query, customAdapterCommand: command, canLaunch: { true })
         )

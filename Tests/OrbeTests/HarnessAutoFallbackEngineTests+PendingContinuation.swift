@@ -5,6 +5,111 @@ import XCTest
 @testable import Orbe
 
 extension HarnessAutoFallbackEngineTests {
+  private static let sameSessionId = ["--new-session-id", "same-session"]
+
+  func testHandedOffTurnCarriesTheOriginalRequestUntilItIsSentToTheNewCLI() throws {
+    let request = "$deploy\n!say 前半"
+    for (recoversSameModel, waitsAgain) in [(true, true), (false, true), (false, false)] {
+      let store = HarnessConversationStore.open()
+      defer { store.close() }
+      store.updateCLICommands(
+        [.init(name: "$deploy", description: "")], kind: .codex, cwd: TestScratch.caseDir.path)
+      let log = HarnessPromptLog()
+      let sent = log.texts.count
+      let switching = AsyncGate()
+      let launcher = Support.fakeLauncher(defaultArgs: log.launchArguments + Self.sameSessionId)
+      let (hub, world) = try startHub(
+        chain: [
+          Support.fake(.claude), Support.fake(.codex), Support.fake(.codex, "fake-large"),
+        ],
+        launcher: { kind in
+          if kind == .codex { _ = await switching.wait() }
+          return try await launcher(kind)
+        }, store: store)
+      defer {
+        switching.release()
+        Support.shutdown(hub)
+      }
+      world.exhaust(.codex)
+      hub.submitHuman(
+        "/deploy\n!say 前半\n!prompt-error-on claude/fake-small -32003 {}\n"
+          + "!prompt-error-on codex/fake-small -32003 {}")
+      pumpMain(until: { Probe.isWaitingRecovery(hub) && world.pendingTimers.count == 1 })
+      world.exhaust(.claude)
+      world.recover(.codex)
+      world.fireLatestTimer()
+      pumpMain(until: { switching.hasEntered }, "codex の起動")
+      world.quotas[.codex] =
+        waitsAgain ? HarnessFallbackWorld.quota(.codex, percent: 100, resetsIn: 3_600) : largeOnly
+      switching.release()
+      if waitsAgain {
+        pumpMain(until: { Probe.exhaustedLogs(hub).count == 2 && world.pendingTimers.count == 1 })
+        XCTAssertTrue(Probe.isWaitingRecovery(hub))
+        XCTAssertEqual(log.texts.count - sent, 1)
+        try assertRepeatedWait(hub, world: world)
+        if recoversSameModel {
+          world.recover(.codex)
+        } else {
+          world.quotas[.codex] = largeOnly
+        }
+        world.fireLatestTimer()
+      }
+      Support.waitForOutcomes(in: hub, atLeast: 1)
+      XCTAssertEqual(Probe.exhaustedLogs(hub).count, waitsAgain ? 2 : 1)
+
+      let texts = Array(log.texts.dropFirst(sent))
+      XCTAssertEqual(
+        texts.map { $0.contains(request) },
+        recoversSameModel ? [false, true, false] : [false, true])
+      XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.model, "fake-large")
+      XCTAssertEqual(Probe.deliveredCount(hub), 1)
+      guard case .completed = Probe.outcomes(hub).last else {
+        return XCTFail("\(Probe.outcomes(hub))")
+      }
+    }
+  }
+
+  private var largeOnly: HarnessCLIQuota {
+    HarnessFallbackFixtures.quota(
+      .codex,
+      pools: [
+        HarnessFallbackFixtures.pool("fake-small", fiveHour: 100),
+        HarnessFallbackFixtures.pool(HarnessQuotaPool.codexBasePoolId, fiveHour: 10),
+      ])
+  }
+
+  private func assertRepeatedWait(_ hub: HarnessHub, world: HarnessFallbackWorld) throws {
+    let logs = Probe.exhaustedLogs(hub)
+    XCTAssertEqual(logs.map(\.mode), [.waitingRecovery, .waitingRecovery])
+    let candidates = try XCTUnwrap(logs.last?.detail.candidates)
+    XCTAssertEqual(candidates.map(\.kind), [.claude, .codex, .codex])
+    XCTAssertEqual(candidates.map(\.model), ["fake-small", "fake-small", "fake-large"])
+    XCTAssertTrue(candidates.allSatisfy(\.reason.isRecoverableQuota))
+    world.fireLatestTimer()
+    pumpMain(until: { world.pendingTimers.count == 1 })
+    XCTAssertEqual(Probe.exhaustedLogs(hub), logs)
+  }
+
+  func testTurnHandedOffAtOnceCarriesTheOriginalRequestToACLIWithTheSameSessionId() throws {
+    let log = HarnessPromptLog()
+    let (hub, _) = try startHub(
+      chain: [Support.fake(.claude), Support.fake(.codex)],
+      launcher: Support.fakeLauncher(defaultArgs: log.launchArguments + Self.sameSessionId))
+    defer { Support.shutdown(hub) }
+    let previousId = try XCTUnwrap(hub.sessionSnapshot(id: "s1")?.agentSessionId)
+
+    hub.submitHuman("!say 前半\n!prompt-error-on claude/fake-small -32003 {}")
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+
+    XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.kind, .codex)
+    XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.agentSessionId, previousId)
+    XCTAssertEqual(log.texts.map { $0.contains("!say 前半") }, [true, true])
+    XCTAssertEqual(Probe.deliveredCount(hub), 1)
+    guard case .completed = Probe.outcomes(hub).last else {
+      return XCTFail("\(Probe.outcomes(hub))")
+    }
+  }
+
   func testPendingTurnContinuationSurvivesClosingWindowAndExcludesUnreadyStates() throws {
     let dir = TestScratch.caseDir
     let termFlag = dir.appendingPathComponent("cont-close.term").path

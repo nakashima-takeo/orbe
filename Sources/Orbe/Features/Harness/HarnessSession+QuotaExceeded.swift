@@ -1,6 +1,20 @@
 import Foundation
 
 extension HarnessSession {
+  func quotaExceededSignal(
+    _ detail: HarnessTurnQuotaExceeded, agyAdapter: HarnessAdapterCommand?
+  ) -> HarnessUsageSignal {
+    let hints =
+      kind == .claude
+      ? currentModelChoice.flatMap {
+        $0.options.isEmpty ? nil : HarnessQuotaModelHints(claudeChoice: $0)
+      }
+      : nil
+    return .quotaExceeded(
+      kind: kind, model: currentModel, sessionModelHints: hints, detail: detail,
+      agyAdapterCommand: agyAdapter)
+  }
+
   static func quotaExceededFailure(from error: Error) -> HarnessTurnFailure? {
     guard case HarnessACPError.rpcError(_, let code, _, let data) = error,
       code == HarnessACPError.quotaExceededCode
@@ -17,13 +31,13 @@ extension HarnessSession {
   static func agyQuotaExceededFailure(
     _ verification: HarnessAgyExhaustionVerification
   ) -> HarnessTurnFailure? {
-    guard case .exhausted(let poolId, let resetsAt) = verification else { return nil }
+    guard case .exhausted(let quota, let summary) = verification else { return nil }
     return HarnessTurnFailure(
       message: HarnessMessages.agyQuotaExceededError,
       kind: .quotaExceeded(
         HarnessTurnQuotaExceeded(
-          poolId: poolId, meterId: nil, resetsAt: resetsAt, rateLimit: nil,
-          source: .agyWarningVerified)))
+          poolId: summary.exhaustedPools.first?.id, meterId: nil, resetsAt: summary.recoveryAt,
+          rateLimit: nil, source: .agyWarningVerified(quota))))
   }
 
   func verifyAgyQuotaWarningIfNeeded(
@@ -33,11 +47,11 @@ extension HarnessSession {
   ) async -> HarnessAgyExhaustionVerification? {
     guard kind == .agy, stopReason == .endTurn, turnState.agyQuotaWarningDetected,
       turnState.cancelled == nil, turnState.forcedFailureReason == nil,
-      !turnState.isHandingOff, let host
+      !turnState.isHandingOff, let host, let usage = connection?.agyUsage
     else { return nil }
     let model = currentModel
     let task = Task { @MainActor [weak host] in
-      await host?.verifyAgyQuotaExhaustion(forModel: model) ?? .inconclusive
+      await host?.verifyAgyQuotaExhaustion(forModel: model, usage: usage) ?? .inconclusive
     }
     agyVerifyTask = task
     defer { agyVerifyTask = nil }

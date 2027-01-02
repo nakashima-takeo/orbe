@@ -30,6 +30,9 @@ extension L10n {
     .harnessLogFallbackExhaustedMain: ("利用可能なフォールバック候補がありません", "No fallback candidates available"),
     .harnessLogNoteEarliestRecovery: ("最短 %@", "earliest %@"),
     .harnessExhaustedReasonQuotaPool: ("%@ 上限", "%@ limit"),
+    .harnessExhaustedReasonManualRetry: (
+      "上限到達（回復時刻不明・自動確認不可）", "Limit reached (reset unknown, automatic check unavailable)"
+    ),
     .harnessExhaustedReasonQuota: ("上限到達", "Limit reached"),
     .harnessExhaustedReasonThresholdPool: ("%1$@ %2$@%% 到達", "%1$@ at %2$@%%"),
     .harnessExhaustedReasonThreshold: ("%lld%% 到達", "At %lld%%"),

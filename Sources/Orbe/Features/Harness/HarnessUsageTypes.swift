@@ -30,11 +30,12 @@ struct HarnessQuotaWindow: Equatable, Sendable {
   let usedFraction: Double?
   let resetsAt: Date?
   let status: HarnessQuotaWindowStatus?
+  let manualRetrySerial: UInt64?
 
   init?(
     usedFraction: Double?,
     resetsAt: Date?,
-    status: HarnessQuotaWindowStatus?
+    status: HarnessQuotaWindowStatus?, manualRetrySerial: UInt64? = nil
   ) {
     let clamped: Double? = usedFraction.flatMap { value in
       value.isFinite ? min(max(value, 0), 1) : nil
@@ -43,10 +44,24 @@ struct HarnessQuotaWindow: Equatable, Sendable {
     self.usedFraction = clamped
     self.resetsAt = resetsAt
     self.status = status
+    self.manualRetrySerial =
+      resetsAt == nil && Self.reaches(usedFraction: clamped, status: status, threshold: .minimum)
+      ? manualRetrySerial : nil
   }
 
   var usedPercent: Int? {
-    usedFraction.map { Int(($0 * 100).rounded()) }
+    Self.usedPercent(for: usedFraction)
+  }
+
+  static func usedPercent(for fraction: Double?) -> Int? {
+    fraction.map { Int(($0 * 100).rounded()) }
+  }
+
+  static func reaches(
+    usedFraction: Double?, status: HarnessQuotaWindowStatus?, threshold: HarnessFallbackThreshold
+  ) -> Bool {
+    if threshold == .limitOnly { return status == .exceeded || (usedFraction ?? 0) >= 1.0 }
+    return status == .exceeded || (usedPercent(for: usedFraction) ?? 0) >= threshold.rawValue
   }
 
   func isExpired(at now: Date) -> Bool {
@@ -57,8 +72,7 @@ struct HarnessQuotaWindow: Equatable, Sendable {
   var isExhausted: Bool { status == .exceeded || (usedFraction ?? 0) >= 1.0 }
 
   func reaches(threshold: HarnessFallbackThreshold) -> Bool {
-    if threshold == .limitOnly { return isExhausted }
-    return status == .exceeded || (usedPercent ?? 0) >= threshold.rawValue
+    Self.reaches(usedFraction: usedFraction, status: status, threshold: threshold)
   }
 }
 
@@ -75,6 +89,7 @@ struct HarnessQuotaPool: Equatable, Sendable, Identifiable {
   }
 
   let id: String
+  let isInferredID: Bool
   let label: String?
   let fiveHour: HarnessQuotaWindow?
   private let standardWeekly: HarnessQuotaWindow?
@@ -87,13 +102,24 @@ struct HarnessQuotaPool: Equatable, Sendable, Identifiable {
     label: String?,
     fiveHour: HarnessQuotaWindow?,
     weekly: HarnessQuotaWindow?,
-    weeklyOverageIncluded: HarnessQuotaWindow? = nil
+    weeklyOverageIncluded: HarnessQuotaWindow? = nil, isInferredID: Bool = false
   ) {
     self.id = id
+    self.isInferredID = isInferredID
     self.label = label
     self.fiveHour = fiveHour
     self.standardWeekly = weekly
     self.weeklyOverageIncluded = weeklyOverageIncluded
+  }
+
+  var agyFamily: String? { Self.agyFamily(id: id, label: label) }
+
+  static func agyFamily(id: String, label: String? = nil) -> String? {
+    let name = "\(id) \(label ?? "")".lowercased()
+    if ["3p", "third-party", "third_party", "third party"].contains(where: { name.contains($0) }) {
+      return "3p"
+    }
+    return HarnessCLIQuota.agyFamily(for: name)
   }
 
   var hasAnyWindow: Bool { fiveHour != nil || weekly != nil }
@@ -112,8 +138,19 @@ struct HarnessQuotaPool: Equatable, Sendable, Identifiable {
     }
     let next = HarnessQuotaPool(
       id: id, label: label, fiveHour: live(fiveHour), weekly: live(standardWeekly),
-      weeklyOverageIncluded: live(weeklyOverageIncluded))
+      weeklyOverageIncluded: live(weeklyOverageIncluded), isInferredID: isInferredID)
     return next.hasAnyWindow ? next : nil
+  }
+
+  func clearingManualLimit(_ serials: [Meter: UInt64]) -> HarnessQuotaPool {
+    func keep(_ window: HarnessQuotaWindow?, _ meter: Meter) -> HarnessQuotaWindow? {
+      guard let serial = serials[meter], window?.manualRetrySerial == serial else { return window }
+      return nil
+    }
+    return HarnessQuotaPool(
+      id: id, label: label, fiveHour: keep(fiveHour, .fiveHour),
+      weekly: keep(standardWeekly, .weekly),
+      weeklyOverageIncluded: weeklyOverageIncluded, isInferredID: isInferredID)
   }
 
   func replacing(_ meter: Meter, with window: HarnessQuotaWindow) -> HarnessQuotaPool {
@@ -121,7 +158,36 @@ struct HarnessQuotaPool: Equatable, Sendable, Identifiable {
       id: id, label: label,
       fiveHour: meter == .fiveHour ? window : fiveHour,
       weekly: meter == .weekly ? window : standardWeekly,
-      weeklyOverageIncluded: meter == .weeklyOverageIncluded ? window : weeklyOverageIncluded)
+      weeklyOverageIncluded: meter == .weeklyOverageIncluded ? window : weeklyOverageIncluded,
+      isInferredID: isInferredID)
+  }
+
+  func identified(by pool: Self) -> Self {
+    Self(
+      id: pool.id, label: pool.label ?? label, fiveHour: fiveHour, weekly: standardWeekly,
+      weeklyOverageIncluded: weeklyOverageIncluded, isInferredID: pool.isInferredID)
+  }
+
+  var agyWindows: [Meter: HarnessQuotaWindow] {
+    [.fiveHour: fiveHour, .weekly: weekly].compactMapValues { $0 }
+  }
+}
+
+extension [HarnessQuotaPool] {
+  func matching(_ pool: HarnessQuotaPool) -> Int? {
+    if let exact = firstIndex(where: { $0.id == pool.id }) { return exact }
+    guard let family = pool.agyFamily else { return nil }
+    let poolIsShared = pool.isAgySharedFamilyPool(family: family)
+    let poolTokens = poolIsShared ? [] : pool.agySpecificTokens(family: family)
+    let matches = indices.filter { index in
+      let candidate = self[index]
+      guard candidate.agyFamily == family, pool.isInferredID || candidate.isInferredID else {
+        return false
+      }
+      if poolIsShared || candidate.isAgySharedFamilyPool(family: family) { return true }
+      return !poolTokens.isEmpty && candidate.agySpecificTokens(family: family) == poolTokens
+    }
+    return matches.count == 1 ? matches.first : nil
   }
 }
 
@@ -194,6 +260,7 @@ struct HarnessCLIQuota: Equatable, Sendable, Identifiable {
   let pools: [HarnessQuotaPool]
   let updatedAt: Date?
   let isRefreshing: Bool
+  let isPartial: Bool
   let overage: HarnessOverageQuota?
 
   var id: HarnessAgentKind { kind }
@@ -204,8 +271,9 @@ struct HarnessCLIQuota: Equatable, Sendable, Identifiable {
     pools: [HarnessQuotaPool],
     updatedAt: Date?,
     isRefreshing: Bool,
-    overage: HarnessOverageQuota? = nil
+    overage: HarnessOverageQuota? = nil, isPartial: Bool = false
   ) {
+    self.isPartial = isPartial
     self.kind = kind
     self.state = state
     self.pools = pools
@@ -216,6 +284,10 @@ struct HarnessCLIQuota: Equatable, Sendable, Identifiable {
 
   static func idle(_ kind: HarnessAgentKind) -> HarnessCLIQuota {
     HarnessCLIQuota(kind: kind, state: .idle, pools: [], updatedAt: nil, isRefreshing: false)
+  }
+
+  static func unavailable(_ kind: HarnessAgentKind) -> HarnessCLIQuota {
+    HarnessCLIQuota(kind: kind, state: .unavailable, pools: [], updatedAt: nil, isRefreshing: false)
   }
 
   func activePools(at now: Date) -> [HarnessQuotaPool] {
@@ -264,13 +336,7 @@ struct HarnessCLIQuota: Equatable, Sendable, Identifiable {
         candidates.first { $0.id == HarnessQuotaPool.codexBasePoolId } ?? candidates.first
       return fallback.map { [$0] } ?? []
     case .agy:
-      let wantsThirdParty = model.map(Self.isAgyThirdPartyModel) ?? false
-      let markers = wantsThirdParty ? ["3p", "claude", "gpt"] : ["gemini"]
-      let matched = candidates.first { pool in
-        let haystack = "\(pool.id) \(pool.label ?? "")".lowercased()
-        return markers.contains { haystack.contains($0) }
-      }
-      return (matched ?? candidates.first).map { [$0] } ?? []
+      return applicableAgyPools(forModel: model, candidates: candidates)
     }
   }
 
@@ -309,6 +375,12 @@ struct HarnessCLIQuota: Equatable, Sendable, Identifiable {
     now.map { activePools(at: $0) } ?? pools.filter(\.hasAnyWindow)
   }
 
+  static func agyFamily(for model: String?) -> String? {
+    guard let model = model?.lowercased() else { return nil }
+    if isAgyThirdPartyModel(model) { return "3p" }
+    return model.contains("gemini") ? "gemini" : nil
+  }
+
   static func isAgyThirdPartyModel(_ model: String) -> Bool {
     if ["claude", "gpt", "openai", "anthropic"].contains(where: { model.contains($0) }) {
       return true
@@ -316,22 +388,4 @@ struct HarnessCLIQuota: Equatable, Sendable, Identifiable {
     let leaf = model.split(separator: "/").last.map(String.init) ?? model
     return ["o1", "o3", "o4"].contains { leaf.hasPrefix($0) }
   }
-}
-
-enum HarnessUsageSignal: Equatable, Sendable {
-  case quotaStatusUpdated(kind: HarnessAgentKind, status: HarnessACPQuotaStatus)
-  case claudeRateLimitReceived(HarnessACPClaudeRateLimit)
-  case quotaCapableSessionConnected(kind: HarnessAgentKind)
-  case turnCompleted(kind: HarnessAgentKind, isRoot: Bool)
-  case quotaExceeded(
-    kind: HarnessAgentKind,
-    model: String?,
-    sessionModelHints: HarnessQuotaModelHints?,
-    detail: HarnessTurnQuotaExceeded)
-}
-
-enum HarnessUsageFetchOutcome: Equatable, Sendable {
-  case loaded(pools: [HarnessQuotaPool], overage: HarnessOverageQuota?)
-  case unavailable
-  case failed
 }

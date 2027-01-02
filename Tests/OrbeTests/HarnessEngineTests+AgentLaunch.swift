@@ -12,14 +12,21 @@ extension HarnessEngineTests {
     var requested: [HarnessAgentKind] = []
     var conditions: [HarnessModelProbeCondition] = []
     var fetched: Set<HarnessAgentKind> = []
-    var outcome: HarnessAgentModelProbeOutcome = .available
+    var outcome: HarnessModelProbeResult = .alreadyAvailable(nil, efforts: [:])
     var held: CheckedContinuation<Void, Never>?
     var holds = false
 
     func install(on hub: HarnessHub, models: [String]) {
+      let workspace = hub.workspaceId
+      let source: (HarnessAgentKind) -> HarnessProbeSource = { kind in
+        HarnessProbeSource(
+          kind: kind, workspaceId: workspace, customAdapterCommand: nil,
+          globalGeneration: 0, workspaceGeneration: 0)
+      }
+      hub.probeSourceProvider = { source($0) }
       hub.agentModelOptionsProvider = { [unowned self] kind, _ in
-        guard self.fetched.contains(kind) else { return [] }
-        return models.map { .init(value: $0, displayName: $0, displayValue: $0) }
+        guard self.fetched.contains(kind) else { return .empty }
+        return HarnessFallbackFixtures.cachedOptions(models)
       }
       hub.agentModelOptionsProbe = { [unowned self] kind, condition in
         if self.holds {
@@ -27,8 +34,8 @@ extension HarnessEngineTests {
         }
         self.requested.append(kind)
         self.conditions.append(condition)
-        if self.outcome == .available { self.fetched.insert(kind) }
-        return self.outcome
+        if self.outcome.failureReason == nil { self.fetched.insert(kind) }
+        return HarnessModelProbeResponse(source: source(kind), result: self.outcome)
       }
     }
   }
@@ -186,7 +193,7 @@ extension HarnessEngineTests {
     XCTAssertTrue(rejection.error.contains("取得できませんでした。"), rejection.error)
     XCTAssertNil(hub.sessionSnapshot(id: "s2"))
 
-    control.outcome = .available
+    control.outcome = .alreadyAvailable(nil, efforts: [:])
     hub.submitHuman(
       try Support.toolLine("Agent", ["cli": "codex", "model": "fake-large", "prompt": "!say y"]))
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 3)
@@ -330,5 +337,47 @@ extension HarnessEngineTests {
         .agentResumed(
           child: "s2", childKind: .claude, group: nil, childEntryCount: childEntryCount)))
     XCTAssertTrue(Support.messages(in: resumed, sessionId: "s2").contains("second"))
+  }
+
+  func testAgentModelProbeConvergesWhenProbeSourceIsMissingOrRepeatedlyInvalidated() throws {
+    let hub = try Support.awaitMain {
+      try await HarnessHub.start(Support.makeOptions(kind: .claude, model: "fake-small"))
+    }
+    defer { Support.shutdown(hub) }
+
+    var calls = 0
+    hub.agentModelOptionsProvider = { _, _ in .empty }
+    hub.agentModelOptionsProbe = { kind, _ in
+      calls += 1
+      return HarnessModelProbeResponse(
+        source: HarnessProbeSource(kind: kind, customAdapterCommand: "cmd-\(calls)"),
+        result: .invalidated)
+    }
+
+    hub.probeSourceProvider = nil
+    hub.submitHuman(
+      try Support.toolLine(
+        "Agent", ["cli": "agy", "model": "gemini-x", "effort": "low", "prompt": "!say x"]))
+    Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 1)
+    XCTAssertEqual(calls, 1)
+    XCTAssertEqual(
+      agentRejections(hub).last?.error,
+      HarnessMessages.agentExplicitModelOptionsUnavailableError(
+        kind: .agy, requested: "gemini-x", reason: HarnessMessages.listModelsUnavailableError))
+
+    calls = 0
+    hub.probeSourceProvider = { kind in
+      HarnessProbeSource(kind: kind, customAdapterCommand: "current-\(calls)")
+    }
+    hub.submitHuman(
+      try Support.toolLine(
+        "Agent", ["cli": "agy", "model": "gemini-x", "effort": "low", "prompt": "!say y"]))
+    Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)
+    XCTAssertEqual(calls, HarnessFallbackResolver.maxInvalidatedModelProbeRetries + 1)
+    XCTAssertEqual(
+      agentRejections(hub).last?.error,
+      HarnessMessages.agentExplicitModelOptionsUnavailableError(
+        kind: .agy, requested: "gemini-x", reason: HarnessMessages.modelProbeCancelled))
+    XCTAssertNil(hub.sessionSnapshot(id: "s2"))
   }
 }

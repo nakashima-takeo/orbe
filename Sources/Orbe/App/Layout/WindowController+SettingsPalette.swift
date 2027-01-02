@@ -152,13 +152,12 @@ extension WindowController {
             $0.canChooseDirectories = true
           }
         },
-        resolveModelOptions: { [weak self] kind in
+        resolveModelOptions: { [weak self, workspaceId = openingWorkspace.id] kind in
           guard let self else { return .empty }
           return HarnessModelCatalog.resolveOptions(
-            for: kind, hubRegistry: self.harnessRuntime.hubRegistry)
-        },
-        resolveQuotaModelHints: { [weak self] in
-          self?.harnessRuntime.hubRegistry.quotaModelHints(preferredHub: nil) ?? .empty
+            for: kind, hubRegistry: self.harnessRuntime.hubRegistry,
+            source: self.harnessRuntime.probeSource(for: kind, workspaceId: workspaceId)
+              .inDirectory(folder))
         },
         usageStore: harnessRuntime.usageStore,
         modelProbeStore: harnessRuntime.modelProbeStore,
@@ -168,9 +167,7 @@ extension WindowController {
 
   func settingDidApply(_ change: SettingChange, scope: SettingsScope, target: Workspace) {
     if scope == .global || target === current { applyActiveWorkspaceConfig() }
-    guard
-      case .adapterCommandChanged(let kind, _, _)? = HarnessSettingsOrAdapterChangeTrigger.from(
-        settingID: change.id, scope: scope, workspaceId: target.id)
+    guard let kind = HarnessSettingsOrAdapterChangeTrigger.adapterCommandKind(for: change.id)
     else { return }
     let referenceWorkspace = adapterErrorReferenceWorkspace
     let affectsReference =

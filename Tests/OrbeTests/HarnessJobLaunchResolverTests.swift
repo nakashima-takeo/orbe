@@ -22,14 +22,14 @@ final class HarnessJobLaunchResolverTests: OrbeTestCase {
     policy: HarnessFallbackPolicyContext = Fixture.policy(),
     options: [HarnessAgentKind: [String]] = [:],
     fetchedEfforts: [String]? = nil,
-    probe: HarnessAgentModelProbeOutcome? = nil
+    probe: HarnessModelProbeResult? = nil
   ) -> HarnessJobLaunchResolution {
     HarnessFallbackResolver.resolveJobLaunch(
       HarnessJobLaunchRequest(
         explicitKind: cli, explicitModel: model, explicitEffort: effort, globalChain: chain,
         fallbackKind: .claude, fallbackModel: "claude-opus-4-6", lastManualModel: lastManualModel,
         policy: policy),
-      modelOptions: { options[$0] ?? [] },
+      modelOptions: { Fixture.cachedOptions(options[$0] ?? []) },
       effortCandidates: { _, _ in
         fetchedEfforts.map { values in
           HarnessEffortCandidates(
@@ -73,13 +73,15 @@ final class HarnessJobLaunchResolverTests: OrbeTestCase {
       resolve(cli: .agy, model: model, probe: .failed("応答がありません。")),
       .explicitModelOptionsUnavailable(kind: .agy, requested: model))
     XCTAssertEqual(
-      resolve(cli: .agy, model: model, options: [.agy: [model]], probe: .available),
+      resolve(
+        cli: .agy, model: model, options: [.agy: [model]],
+        probe: .alreadyAvailable(nil, efforts: [:])),
       launch(.agy, model))
   }
 
-  func testEffortOutsideCandidatesIsFetchedAgainBeforeItIsRejected() {
+  func testEffortOutsideCandidatesIsFetchedAgainBeforeItIsRejected() throws {
     func resolve(
-      _ effort: String, known: [String]?, probe: HarnessAgentModelProbeOutcome? = nil
+      _ effort: String, known: [String]?, probe: HarnessModelProbeResult? = nil
     ) -> HarnessJobLaunchResolution {
       self.resolve(
         cli: .codex, model: "gpt-5.4", effort: effort,
@@ -103,17 +105,35 @@ final class HarnessJobLaunchResolverTests: OrbeTestCase {
       resolve("max", known: ["low"]), .needsModelProbe(kind: .codex, condition: .always),
       "利用枠の上限に達していても、先に effort を確かめる")
     XCTAssertEqual(
-      resolve("max", known: ["low"], probe: .available),
+      resolve(
+        "max", known: ["max"],
+        probe: .fetched(
+          .init(
+            configId: "model", currentValue: "gpt-5.4",
+            options: [.init(value: "gpt-5.4", name: "GPT")]),
+          efforts: [
+            "gpt-5.4": HarnessEffortCandidates(
+              options: [HarnessEffortOption(value: "low", detail: nil)], recommended: nil,
+              isFetched: true)
+          ])),
       .explicitEffortUnavailable(
         HarnessUnavailableEffort(
           kind: .codex, model: "gpt-5.4", effort: "max", selectable: ["low"])))
-    XCTAssertEqual(
+    func agy(_ source: HarnessAdapterSource) -> HarnessJobLaunchResolution {
       self.resolve(
         cli: .agy, model: "gemini-3-pro", effort: "max",
-        policy: Fixture.policy(sources: [.agy: .custom(command: "agy-next")]),
-        options: [.agy: ["gemini-3-pro"]], fetchedEfforts: ["low"]),
-      launched(.agy, "gemini-3-pro", effort: "max"),
-      "agy のカスタムコマンドからは候補を取得できないので、接続後の確認に任せる")
+        policy: Fixture.policy(sources: [.agy: source]),
+        options: [.agy: ["gemini-3-pro"]], fetchedEfforts: ["low"])
+    }
+    let manifest = try HarnessAdapterTestSupport.seedManagedBinary(
+      in: TestScratch.caseDir, seed: .init(kind: .agy))
+    let probe = HarnessJobLaunchResolution.needsModelProbe(kind: .agy, condition: .always)
+    XCTAssertEqual(agy(.managed(manifest)), probe)
+    XCTAssertEqual(
+      agy(.custom(command: "~/bin/agy acp --process-per-session", answersModelProbe: true)), probe)
+    XCTAssertEqual(
+      agy(.custom(command: "agy-next", answersModelProbe: false)),
+      launched(.agy, "gemini-3-pro", effort: "max"))
   }
 
   func testSpecifiedTargetWithUnavailableAdapterFailsBeforeProbe() {
@@ -155,5 +175,50 @@ final class HarnessJobLaunchResolverTests: OrbeTestCase {
       resolve(),
       launch(
         .claude, "claude-opus-4-6", mode: .fallbackToCurrent, autoFallbackDisabled: false))
+  }
+
+  func testInvalidatedEmptyOptionsReprobesOnlyWhenEffortAndProbeSupportExist() {
+    let probeable = Fixture.policy(sources: [
+      .agy: .custom(command: "env A=1 agy acp", answersModelProbe: true)
+    ])
+    let unprobeable = Fixture.policy(sources: [
+      .agy: .custom(command: "agy-next", answersModelProbe: false)
+    ])
+    let model = "gemini-3-pro"
+
+    XCTAssertEqual(
+      resolve(
+        cli: .agy, model: model, effort: "low", policy: probeable,
+        fetchedEfforts: ["low"], probe: .invalidated),
+      .needsModelProbe(kind: .agy, condition: .always))
+    XCTAssertEqual(
+      resolve(
+        cli: .agy, model: model, effort: "low", policy: unprobeable,
+        fetchedEfforts: ["low"], probe: .invalidated),
+      .explicitModelOptionsUnavailable(kind: .agy, requested: model))
+    XCTAssertEqual(
+      resolve(cli: .agy, model: model, effort: nil, policy: probeable, probe: .invalidated),
+      .explicitModelOptionsUnavailable(kind: .agy, requested: model))
+  }
+
+  func testEmptyPriorityChainRejectsManualRetryRequiredFallbackBeforeLaunch() throws {
+    let undated = try XCTUnwrap(
+      HarnessQuotaWindow(usedFraction: 1, resetsAt: nil, status: .exceeded, manualRetrySerial: 9))
+    let agyExhausted = Fixture.quota(
+      .agy, pools: [HarnessQuotaPool(id: "gemini", label: nil, fiveHour: undated, weekly: nil)])
+    let resolution = HarnessFallbackResolver.resolveJobLaunch(
+      HarnessJobLaunchRequest(
+        explicitKind: nil, explicitModel: nil, explicitEffort: nil, globalChain: [],
+        fallbackKind: .agy, fallbackModel: "gemini-pro", lastManualModel: nil,
+        policy: Fixture.policy(quotas: [agyExhausted])),
+      modelOptions: { _ in .empty },
+      effortCandidates: { _, _ in nil },
+      probe: nil)
+    guard case .explicitTargetUnavailable(let evaluation) = resolution else {
+      return XCTFail("空チェーンでも手動再試行必須なら起動前に拒否するべき: \(resolution)")
+    }
+    XCTAssertEqual(evaluation.kind, .agy)
+    XCTAssertEqual(evaluation.model, "gemini-pro")
+    XCTAssertTrue(evaluation.requiresManualRetry)
   }
 }

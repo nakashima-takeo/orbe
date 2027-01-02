@@ -108,11 +108,15 @@ extension HarnessHub {
       apply(committed, established.prepared.context)
       return committed
     }
-    recordModelChoice(committed.choice, for: session.kind)
+    recordModelChoice(committed.choice, from: newConn.probeSource, validity: newConn.cacheValidity)
     recordOpeningEffort(of: session)
+    onConnectionChanged?()
     if attempt.oldKind == .claude { onQuotaModelHintsSourceChanged?() }
     recordAvailableCommands(of: session)
     notify(.contextUsageChanged(sessionId: session.id, usage: nil))
+    for signal in newConn.initialQuotaSignals(for: session.kind, committing: true) {
+      onSessionUsageSignal(signal)
+    }
     if newConn.info.supportsQuota {
       onUsageSignal?(.quotaCapableSessionConnected(kind: session.kind))
     }

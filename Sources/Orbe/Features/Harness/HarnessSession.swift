@@ -7,22 +7,6 @@ enum HarnessProcessState: Equatable, Sendable {
   case closing
 }
 
-struct HarnessInboxItem: Equatable, Sendable {
-  enum SendNow: Equatable, Sendable {
-    case none
-    case steering
-    case afterTurn
-  }
-
-  var id = UUID()
-  let delivery: HarnessDelivery
-  var startsTurn: Bool
-  var recoveredConnectionToken: UInt64?
-  var sendNow = SendNow.none
-
-  var isSendNowTarget: Bool { delivery.kind.isUserInput && sendNow == .none }
-}
-
 @MainActor
 protocol HarnessSessionHost: AnyObject {
   var isClosing: Bool { get }
@@ -31,8 +15,11 @@ protocol HarnessSessionHost: AnyObject {
   var approvalPolicy: HarnessApprovalPolicy { get }
   var approvalPolicyRevision: UInt64 { get }
   var isApprovalPolicySwitching: Bool { get }
-  var effortPolicy: HarnessEffortPolicy { get }
+  func effortPolicy(
+    for kind: HarnessAgentKind, connected: HarnessProbeSource?
+  ) -> HarnessEffortPolicy
   var adapterLauncher: HarnessAdapterLauncher { get }
+  func installationGeneration(for kind: HarnessAgentKind) -> UInt64
   var contextProvider: HarnessContextProvider { get }
   var relayBinaryPath: String? { get }
   var processTiming: HarnessProcess.Timing { get }
@@ -51,6 +38,7 @@ protocol HarnessSessionHost: AnyObject {
   func onSessionCommitted(_ session: HarnessSession, entries: [HarnessEntry])
   func onSessionPendingChanged(_ session: HarnessSession, emitsLiveProgress: Bool)
   func onSessionStateChanged(_ session: HarnessSession)
+  func onSessionConnectionChanged()
   func onSessionConnected(_ session: HarnessSession, modelChoice: HarnessModelChoice?)
   func onSessionConfigUpdated(_ session: HarnessSession, modelChoice: HarnessModelChoice?)
   func onSessionCommandsUpdated(_ session: HarnessSession)
@@ -62,17 +50,32 @@ protocol HarnessSessionHost: AnyObject {
   func onRootStartingInboxEnqueued()
   func onSessionContextUsageChanged(_ session: HarnessSession)
   func onSessionUsageSignal(_ signal: HarnessUsageSignal)
-  func verifyAgyQuotaExhaustion(forModel modelId: String?) async -> HarnessAgyExhaustionVerification
+  func onSessionQuotaExceededSignal(
+    _ signal: HarnessUsageSignal
+  ) -> HarnessUsageStore.RuntimeQuotaRecordOutcome?
+  func verifyAgyQuotaExhaustion(
+    forModel modelId: String?, usage: HarnessAgyUsageCommand
+  ) async -> HarnessAgyExhaustionVerification
   func applyNextTurnModel(_ session: HarnessSession) async -> HarnessPreTurnOutcome
-  func autoFallbackBeforeTurn(_ session: HarnessSession) async -> HarnessPreTurnOutcome
+  func autoFallbackBeforeTurn(_ session: HarnessSession) async -> HarnessPreTurnFallbackOutcome
   func handleTurnQuotaExceeded(
-    _ session: HarnessSession, failure: HarnessTurnFailure, budget: ActiveTurnBudget
+    _ session: HarnessSession,
+    failure: HarnessTurnFailure,
+    recordOutcome: HarnessUsageStore.RuntimeQuotaRecordOutcome?,
+    budget: inout ActiveTurnBudget
   ) async -> HarnessTurnHandling
   func handOffTurn(
     _ session: HarnessSession, budget: ActiveTurnBudget
   ) async -> HarnessTurnHandling
   func processRecoveryProbe(for session: HarnessSession) async
-  func sendEffortBeforeTurn(_ session: HarnessSession) async
+  func unavailableContinuationReason(
+    _ session: HarnessSession, budget: ActiveTurnBudget
+  ) -> HarnessAutoFallbackReason?
+  func continueDeliveredTurn(
+    _ session: HarnessSession, budget: inout ActiveTurnBudget, reason: HarnessAutoFallbackReason
+  ) async -> HarnessTurnHandling
+  func holdContinuationIfUnavailable(_ session: HarnessSession) -> Bool
+  func sendEffortBeforeTurn(_ session: HarnessSession) async -> Bool
   func emitHook(_ notification: HarnessHookNotification, for session: HarnessSession)
 }
 
@@ -106,7 +109,7 @@ final class HarnessSession {
   let initialEffort: HarnessEffortChoice?
   private(set) var desiredEffort: String?
   private(set) var effortAwaitsNextTurn = false
-  var agentSessionId: String?
+  var agentSession: AgentSession
   var process: HarnessProcessState = .none
   var inbox: [HarnessInboxItem] = []
   var waits: [HarnessWait] = []
@@ -130,9 +133,11 @@ final class HarnessSession {
   var closeConnectionWaiters: [CheckedContinuation<Void, Never>] = []
   var connectionToken: UInt64 = 0
   var lastAllocatedConnectionToken: UInt64 = 0
+  var lastHandoffToken: UInt64?
   var connectionReplacement: ConnectionReplacement?
   var replacementSettleWaiters: [CheckedContinuation<Void, Never>] = []
   var activeConnectCount = 0
+  var pendingConnect: PendingConnect?
   var connectTask: Task<EstablishedConnection, Error>?
   var pumpTask: Task<Void, Never>?
   var stopTask: Task<Void, Never>?
@@ -156,7 +161,7 @@ final class HarnessSession {
     self.currentModel = config.restoredModel
     self.initialEffort = config.effort
     self.desiredEffort = config.restoredAgentSessionId == nil ? nil : config.effort?.effort
-    self.agentSessionId = config.restoredAgentSessionId
+    self.agentSession = AgentSession(restored: config.restoredAgentSessionId)
     self.transcript = HarnessTranscript(restored: config.restoredEntries)
     self.autoFallbackDisabled = config.autoFallbackDisabled
     self.host = host
@@ -194,9 +199,7 @@ final class HarnessSession {
       && !hasForcedFailureInLineage
   }
   var currentExposedTools: Set<String> { mcpServer?.exposedToolNameSet ?? [] }
-  var currentTranscriptExcludedTools: Set<String> {
-    mcpServer?.transcriptExcludedToolNameSet ?? []
-  }
+  var currentTranscriptExcludedTools: Set<String> { mcpServer?.transcriptExcludedToolNameSet ?? [] }
   var currentModelChoice: HarnessModelChoice? {
     guard let choice = connection?.modelChoice(), choice.isAuthoritative else {
       return latestModelChoice
@@ -288,28 +291,6 @@ final class HarnessSession {
     return closed
   }
 
-  func enqueue(
-    id: UUID = UUID(), delivery: HarnessDelivery, answers: HarnessWait?, startsTurn: Bool
-  ) {
-    if let answers { removeWait(answers) }
-    let startsTurn = startsTurn && (delivery.kind.isUserInput || !awaitsInputAfterFailedSwitch)
-    inbox.append(HarnessInboxItem(id: id, delivery: delivery, startsTurn: startsTurn))
-    if isRoot, startsTurn {
-      host?.onRootStartingInboxEnqueued()
-    }
-    if startsTurn {
-      reconcile()
-    }
-  }
-
-  func enqueueRestored(delivery: HarnessDelivery) {
-    inbox.append(HarnessInboxItem(delivery: delivery, startsTurn: false))
-  }
-
-  func nonNoticeInboxDeliveries() -> [HarnessDelivery] {
-    inbox.map(\.delivery).filter { $0.kind != .notice }
-  }
-
   func appendHeldReport(_ text: String) {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return }
@@ -370,6 +351,7 @@ final class HarnessSession {
   func cancelReconnecting() {
     guard !isRoot, agentSessionId != nil, process == .connecting else { return }
     advanceConnectionToken()
+    pendingConnect = nil
     connectTask?.cancel()
     connectTask = nil
     process = .none

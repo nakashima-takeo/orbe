@@ -1,15 +1,6 @@
 import Foundation
 
 extension AgentLaunchCommand {
-  struct WordToken: Equatable {
-    let raw: String
-    let staticValue: String?
-    let hasQuotesOrExpansion: Bool
-    let isAssignment: Bool
-
-    var isPlain: Bool { !hasQuotesOrExpansion }
-  }
-
   enum Token: Equatable {
     case word(WordToken)
     case controlOp(String)
@@ -113,50 +104,66 @@ extension AgentLaunchCommand {
 
     private mutating func readWord() throws(SyntaxError) -> WordToken {
       let start = index
-      var decoded: [Unicode.Scalar] = []
-      var hasQuotes = false
-      var hasExpansion = false
-      var unquotedEqualsIndex: Int?
+      var decoded: [WordPart] = []
+      var braceSeparators: [Bool] = []
+      var equals: Int?
       while !isAtEnd, !isWordDelimiter(current) {
         switch current {
         case "'":
-          hasQuotes = true
           try scanSingleQuoted(into: &decoded)
         case "\"":
-          hasQuotes = true
-          if try scanDoubleQuoted(into: &decoded) { hasExpansion = true }
+          try scanDoubleQuoted(into: &decoded)
         case "\\":
-          hasQuotes = true
           index += 1
           guard !isAtEnd else { throw .trailingBackslash }
-          decoded.append(current)
+          decoded.append(.literal(current))
           index += 1
         case "$":
-          hasExpansion = true
-          try scanDollar(inDoubleQuote: false)
+          decoded.append(try scanDollar(inDoubleQuote: false))
         case "`":
-          hasExpansion = true
           try scanBackquote()
+          decoded.append(.dynamic)
         default:
-          if current == "=", unquotedEqualsIndex == nil, !hasQuotes, !hasExpansion {
-            unquotedEqualsIndex = index
-          }
-          decoded.append(current)
+          if current == "=", equals == nil { equals = index }
+          let startsPath = index == start || equals == index - 1 || decoded.last == .literal(":")
+          decoded.append(unquotedPart(startsPath: startsPath, braceSeparators: &braceSeparators))
           index += 1
         }
       }
       let raw = String(String.UnicodeScalarView(scalars[start..<index]))
-      let isAssignment = unquotedEqualsIndex.map { isValidIdentifier(scalars[start..<$0]) } ?? false
-      let staticValue = hasExpansion ? nil : String(String.UnicodeScalarView(decoded))
-      return WordToken(
-        raw: raw, staticValue: staticValue, hasQuotesOrExpansion: hasQuotes || hasExpansion,
-        isAssignment: isAssignment)
+      let isAssignment =
+        equals.map { end in
+          let name = scalars[start..<end]
+          return isValidIdentifier(name.last == "+" ? name.dropLast() : name)
+        } ?? false
+      return WordToken(raw: raw, parts: decoded, isAssignment: isAssignment)
+    }
+
+    private func unquotedPart(startsPath: Bool, braceSeparators: inout [Bool]) -> WordPart {
+      switch current {
+      case "{":
+        braceSeparators.append(false)
+      case ",", ".":
+        if !braceSeparators.isEmpty, current == "," || peek() == "." {
+          braceSeparators[braceSeparators.count - 1] = true
+        }
+      case "}":
+        if braceSeparators.popLast() == true { return .dynamic }
+      case "~" where startsPath:
+        let endsPrefix = peek().map { $0 == "/" || $0 == ":" || isWordDelimiter($0) } ?? true
+        return endsPrefix ? .home : .dynamic
+      case "*", "?", "[":
+        return .dynamic
+      default:
+        break
+      }
+      return .literal(current)
     }
   }
 }
 
 private extension AgentLaunchCommand.Lexer {
-  mutating func scanSingleQuoted(into decoded: inout [Unicode.Scalar])
+  mutating func scanSingleQuoted(into decoded: inout [AgentLaunchCommand.WordPart])
     throws(AgentLaunchCommand.SyntaxError)
   {
     index += 1
@@ -165,7 +172,7 @@ private extension AgentLaunchCommand.Lexer {
         index += 1
         return
       }
-      decoded.append(current)
+      decoded.append(.literal(current))
       index += 1
     }
     throw .unclosedSingleQuote
@@ -189,57 +196,76 @@ private extension AgentLaunchCommand.Lexer {
     throw .unclosedSingleQuote
   }
 
-  mutating func scanDoubleQuoted(into decoded: inout [Unicode.Scalar])
-    throws(AgentLaunchCommand.SyntaxError) -> Bool
+  mutating func scanDoubleQuoted(into decoded: inout [AgentLaunchCommand.WordPart])
+    throws(AgentLaunchCommand.SyntaxError)
   {
     index += 1
-    var hasExpansion = false
     while !isAtEnd {
       switch current {
       case "\"":
         index += 1
-        return hasExpansion
+        return
       case "\\":
         index += 1
         guard !isAtEnd else { throw .unclosedDoubleQuote }
         if current == "\"" || current == "\\" || current == "$" || current == "`" {
-          decoded.append(current)
+          decoded.append(.literal(current))
         } else {
-          decoded.append("\\")
-          decoded.append(current)
+          decoded.append(.literal("\\"))
+          decoded.append(.literal(current))
         }
         index += 1
       case "$":
-        hasExpansion = true
-        try scanDollar(inDoubleQuote: true)
+        decoded.append(try scanDollar(inDoubleQuote: true))
       case "`":
-        hasExpansion = true
         try scanBackquote()
+        decoded.append(.dynamic)
       default:
-        decoded.append(current)
+        decoded.append(.literal(current))
         index += 1
       }
     }
     throw .unclosedDoubleQuote
   }
 
-  mutating func scanDollar(inDoubleQuote: Bool) throws(AgentLaunchCommand.SyntaxError) {
+  mutating func scanDollar(inDoubleQuote: Bool) throws(AgentLaunchCommand.SyntaxError)
+    -> AgentLaunchCommand.WordPart
+  {
     index += 1
-    guard !isAtEnd else { return }
-    if current == "(" {
+    guard !isAtEnd else { return .dynamic }
+    let name: ArraySlice<Unicode.Scalar>
+    switch current {
+    case "(":
       try scanCommandSubstitution()
-    } else if current == "{" {
+      return .dynamic
+    case "{":
+      let start = index + 1
       try scanParameterExpansion()
-    } else if !inDoubleQuote, current == "'" {
+      name = scalars[start..<(index - 1)]
+      guard isValidIdentifier(name) else { return .dynamic }
+    case "'" where !inDoubleQuote:
       try scanDollarSingleQuoted()
+      return .dynamic
+    case "$", "?", "!", "-", "@", "*", "#":
+      index += 1
+      return .dynamic
+    case _ where isASCIIDigit(current):
+      index += 1
+      return .dynamic
+    default:
+      guard isIdentifierStart(current) else { return .dynamic }
+      let start = index
+      while !isAtEnd, isIdentifierStart(current) || isASCIIDigit(current) { index += 1 }
+      name = scalars[start..<index]
     }
+    return .variable(String(String.UnicodeScalarView(name)), quoted: inDoubleQuote)
   }
 
   mutating func scanCommandSubstitution() throws(AgentLaunchCommand.SyntaxError) {
     index += 1
     var parenDepth = 1
     var atWordStart = true
-    var scratch: [Unicode.Scalar] = []
+    var scratch: [AgentLaunchCommand.WordPart] = []
     while !isAtEnd {
       switch current {
       case " ":
@@ -260,7 +286,7 @@ private extension AgentLaunchCommand.Lexer {
         try scanSingleQuoted(into: &scratch)
         atWordStart = false
       case "\"":
-        _ = try scanDoubleQuoted(into: &scratch)
+        try scanDoubleQuoted(into: &scratch)
         atWordStart = false
       case "\\":
         index += 1
@@ -268,7 +294,7 @@ private extension AgentLaunchCommand.Lexer {
         index += 1
         atWordStart = false
       case "$":
-        try scanDollar(inDoubleQuote: false)
+        _ = try scanDollar(inDoubleQuote: false)
         atWordStart = false
       case "`":
         try scanBackquote()
@@ -288,7 +314,7 @@ private extension AgentLaunchCommand.Lexer {
 
   mutating func scanParameterExpansion() throws(AgentLaunchCommand.SyntaxError) {
     index += 1
-    var scratch: [Unicode.Scalar] = []
+    var scratch: [AgentLaunchCommand.WordPart] = []
     while !isAtEnd {
       switch current {
       case "}":
@@ -297,13 +323,13 @@ private extension AgentLaunchCommand.Lexer {
       case "'":
         try scanSingleQuoted(into: &scratch)
       case "\"":
-        _ = try scanDoubleQuoted(into: &scratch)
+        try scanDoubleQuoted(into: &scratch)
       case "\\":
         index += 1
         guard !isAtEnd else { throw .unclosedSubstitution("${") }
         index += 1
       case "$":
-        try scanDollar(inDoubleQuote: false)
+        _ = try scanDollar(inDoubleQuote: false)
       case "`":
         try scanBackquote()
       default:

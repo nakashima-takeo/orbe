@@ -25,7 +25,7 @@ final class HarnessTurnState {
 struct HarnessTurnQuotaExceeded: Equatable, Sendable {
   enum Source: Equatable, Sendable {
     case acpError
-    case agyWarningVerified
+    case agyWarningVerified(HarnessVerifiedAgyQuota)
   }
 
   let poolId: String?
@@ -35,10 +35,15 @@ struct HarnessTurnQuotaExceeded: Equatable, Sendable {
   let source: Source
 }
 
+enum HarnessFallbackPhase: Equatable, Sendable {
+  case launch
+  case enteringRecovery
+}
+
 enum HarnessTurnFailureKind: Equatable, Sendable {
   case general
   case quotaExceeded(HarnessTurnQuotaExceeded)
-  case fallbackExhausted(HarnessFallbackExhaustedDetail)
+  case fallbackExhausted(HarnessFallbackExhaustedDetail, phase: HarnessFallbackPhase)
 }
 
 struct HarnessTurnFailure: Equatable, Sendable {
@@ -56,8 +61,13 @@ enum HarnessTurnResult: Equatable {
   case failed(HarnessTurnFailure)
 }
 
+struct HarnessVerifiedAgyQuota: Equatable, Sendable {
+  var quota: HarnessCLIQuota
+  let querySerial: UInt64
+}
+
 enum HarnessAgyExhaustionVerification: Equatable, Sendable {
-  case exhausted(poolId: String?, resetsAt: Date?)
+  case exhausted(verified: HarnessVerifiedAgyQuota, summary: HarnessQuotaExhaustionSummary)
   case notExhausted
   case inconclusive
 }

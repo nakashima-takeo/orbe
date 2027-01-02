@@ -23,6 +23,8 @@ final class HarnessACPConnection: @unchecked Sendable {
   let process: HarnessProcess
   let kind: HarnessAgentKind
   let cwd: String
+  let adapterCommand: HarnessAdapterCommand
+  let installationGeneration: UInt64
   let startedAt: ContinuousClock.Instant
   private(set) var info = HarnessACPConnectionInfo(
     name: "",
@@ -34,6 +36,7 @@ final class HarnessACPConnection: @unchecked Sendable {
   )
   private(set) var sessionId = ""
   private(set) var openingEffort: String?
+  @MainActor var cacheValidity: HarnessCacheValidityScope = .all
 
   var nextRequestId: Int64 = 1
   var pendingRPC: [Int64: PendingRPC] = [:]
@@ -68,6 +71,8 @@ final class HarnessACPConnection: @unchecked Sendable {
     self.process = process
     self.kind = options.kind
     self.cwd = options.cwd
+    self.adapterCommand = options.command
+    self.installationGeneration = options.installationGeneration
     self.startedAt = startedAt
   }
 
@@ -79,10 +84,10 @@ final class HarnessACPConnection: @unchecked Sendable {
     let ioQueue = DispatchQueue(label: "dev.orbe.harness.acp.io")
     let delivery = options.deliveryQueue ?? DispatchQueue(label: "dev.orbe.harness.acp.delivery")
     let spec = HarnessProcess.LaunchSpec(
-      executable: options.executable,
-      arguments: options.arguments,
+      executable: options.command.executable,
+      arguments: options.command.arguments,
       cwd: options.cwd,
-      environment: options.environment,
+      environment: options.command.environment,
       timing: options.timing,
       isSuspended: options.processRecorder != nil,
       addedEnvironment: options.addedEnvironment.merging(
@@ -107,7 +112,7 @@ final class HarnessACPConnection: @unchecked Sendable {
     do {
       try await withTaskCancellationHandler {
         if let recorder = options.processRecorder {
-          try await conn.resume(options.executable, recordedBy: recorder)
+          try await conn.resume(options.command.executable, recordedBy: recorder)
         }
         try await conn.performHandshake(options)
       } onCancel: {
@@ -261,7 +266,9 @@ final class HarnessACPConnection: @unchecked Sendable {
     )
     try markEstablished(options.effortRule)
   }
+}
 
+extension HarnessACPConnection {
   private func applyInitialModel(
     requested: String,
     mode: HarnessACPInitialModelMode
@@ -318,9 +325,7 @@ final class HarnessACPConnection: @unchecked Sendable {
       established = true
     }
   }
-}
 
-extension HarnessACPConnection {
   private static func modelOption(
     from options: [HarnessACPConfigOption]
   ) -> HarnessACPConfigOption? {

@@ -116,7 +116,8 @@ final class FakeACPServer {
       handleSessionOptions(id: id, params: params)
     case "session/set_config_option":
       guard let id else { return }
-      handleSetConfigOption(id: id, params: params)
+      let gate = params["configId"] as? String == "model" ? config.modelGatePath : nil
+      afterGate(gate) { self.handleSetConfigOption(id: id, params: params) }
     case "session/prompt", "_session/steering":
       guard let id else { return }
       handlePrompt(id: id, method: method, params: params)
@@ -215,7 +216,7 @@ final class FakeACPServer {
       }
       sessionId = requested
     } else {
-      sessionId = UUID().uuidString
+      sessionId = config.newSessionId ?? UUID().uuidString
     }
     guard openMemory(of: sessionId, method: method, params: params) else {
       sendError(id: id, code: -32602, message: "unknown session or position")
@@ -225,9 +226,9 @@ final class FakeACPServer {
       id: sessionId,
       resumed: resumed,
       params: params,
-      initialModel: Self.models[0],
+      initialModel: config.models[0],
       initialMode: config.cliStyle.initialMode,
-      initialEffort: effortOfCLISettings(for: Self.models[0])
+      initialEffort: effortOfCLISettings(for: config.models[0])
     )
     stateLock.lock()
     sessions[sessionId] = session
@@ -235,8 +236,23 @@ final class FakeACPServer {
 
     var result: [String: Any] = ["configOptions": makeConfigOptions(for: session)]
     if !resumed { result["sessionId"] = sessionId }
+    if config.sendsInitialQuota {
+      send(["jsonrpc": "2.0", "method": "quota/status_update", "params": quotaStatusBody()])
+    }
     sendResult(id: id, result: result)
     if let json = config.commandsJSON { sendAvailableCommands(sessionId: sessionId, json: json) }
+    if let path = config.configUpdatePath {
+      afterGate(path) {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+          let options = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
+        else { return }
+        self.sendUpdate(
+          sessionId: sessionId,
+          update: [
+            "sessionUpdate": "config_option_update", "configOptions": options,
+          ])
+      }
+    }
   }
 
   private func handlePrompt(id: Any, method: String, params: [String: Any]) {
@@ -253,7 +269,9 @@ final class FakeACPServer {
       handleSteering(id: id, session: session, text: text)
       return
     }
-    if let path = config.dumpPromptsPath { appendJSONLine(path: path, object: ["text": text]) }
+    if let path = config.dumpPromptsPath {
+      appendJSONLine(path: path, object: ["text": text, "model": session.model])
+    }
     if config.cliStyle == .agy, session.isRunningTurn {
       handleOverlappingPrompt(id: id, session: session, text: text)
       return

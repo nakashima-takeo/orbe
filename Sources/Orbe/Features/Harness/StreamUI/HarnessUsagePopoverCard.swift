@@ -101,11 +101,11 @@ private struct HarnessUsagePopoverContent: View {
   }
 
   private func quotaSection(_ state: HarnessUsageTargetState) -> some View {
-    let store = target.usageStore
     let policy = target.policy
     let threshold = policy.conditions.threshold
     let reserved = policy.reservedPools()
-    let modelHints = policy.modelHints()
+    let modelHints = state.modelHints ?? policy.modelHints()
+    let quotas = target.quotas
     let canEditReserve = policy.canEditReserve()
     return VStack(alignment: .leading, spacing: Theme.Layout.harnessUsageSectionGap) {
       HStack(spacing: Theme.Layout.harnessUsageHeaderActionGap) {
@@ -114,14 +114,14 @@ private struct HarnessUsagePopoverContent: View {
           .foregroundStyle(Color.theme.textMuted)
         Spacer(minLength: 0)
         settingsButton(threshold: threshold)
-        refreshButton(isRefreshing: store?.isAnyRefreshing == true)
+        refreshButton(isRefreshing: target.isRefreshing)
       }
       ForEach(Array(HarnessAgentKind.allCases.enumerated()), id: \.element) { index, kind in
         if index > 0 {
           Rectangle().fill(Color.theme.surface0).frame(height: Theme.Stroke.hairline)
         }
         HarnessUsageQuotaBlock(
-          quota: store?.quota(for: kind) ?? .idle(kind),
+          quota: quotas[kind] ?? .idle(kind),
           isActive: kind == state.activeKind,
           activeModel: kind == state.activeKind ? state.activeModel : nil,
           modelHints: modelHints,
@@ -173,7 +173,7 @@ private struct HarnessUsagePopoverContent: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
-    .disabled(isRefreshing || target.usageStore == nil)
+    .disabled(!target.canRefreshManually)
   }
 }
 

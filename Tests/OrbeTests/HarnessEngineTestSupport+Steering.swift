@@ -1,7 +1,28 @@
+import Foundation
 import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
+
+struct HarnessPromptLog {
+  private let path: String
+
+  init(name: String = "prompts.jsonl") {
+    path = TestScratch.caseDir.appendingPathComponent(name).path
+  }
+
+  var launchArguments: [String] { ["--dump-prompts", path] }
+
+  var texts: [String] { values("text") }
+  var models: [String] { values("model") }
+
+  private func values(_ key: String) -> [String] {
+    let data = FileManager.default.contents(atPath: path) ?? Data()
+    return data.split(separator: 0x0A).compactMap {
+      HarnessJSONValue.parse(line: Data($0))?[key]?.stringValue
+    }
+  }
+}
 
 extension HarnessEngineTestSupport {
   static func startSteerableTurn(

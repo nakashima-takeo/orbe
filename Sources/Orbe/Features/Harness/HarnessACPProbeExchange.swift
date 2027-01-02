@@ -24,7 +24,6 @@ final class HarnessProbeStoppers: @unchecked Sendable {
 
 enum HarnessAgyCommand {
   enum Run {
-    case notFound
     case cancelled
     case finished(BackgroundProcess.Outcome)
   }
@@ -38,32 +37,23 @@ enum HarnessAgyCommand {
   }
 
   static func run(
-    arguments: [String],
-    baseEnvironment: [String: String]?,
-    pathProvider: @escaping @Sendable () -> String,
+    command: HarnessAdapterCommand,
     timeout: TimeInterval,
     stoppers: HarnessProbeStoppers
   ) async -> Run {
-    let resolved = await Task.detached { () -> (executable: String, path: String)? in
-      let path = pathProvider()
-      return HarnessProcess.resolveExecutable("agy", path: path).map { ($0, path) }
-    }.value
-    guard let resolved else { return .notFound }
     guard !Task.isCancelled else { return .cancelled }
-    var environment = HarnessProcess.sanitizedEnvironment(from: baseEnvironment)
-    environment["PATH"] = resolved.path
     let box = ProcessBox(
       BackgroundProcess(
         BackgroundProcess.Spec(
-          executable: resolved.executable,
-          arguments: arguments,
-          environment: environment,
+          executable: command.executable,
+          arguments: command.arguments,
+          environment: command.environment ?? HarnessProcess.sanitizedEnvironment(from: nil),
           directory: FileManager.default.temporaryDirectory.path,
           stdin: nil,
           elapsedLimit: timeout,
           stdout: .init(limit: stdoutLimit, overflowStops: true),
           stderr: .init(limit: stderrLimit, overflowStops: false, retention: .tail))))
-    let id = stoppers.register { box.process.stop() }
+    let id = stoppers.register { box.process.stopSignalSync() }
     let outcome = await withTaskCancellationHandler {
       await withCheckedContinuation { continuation in
         DispatchQueue.global(qos: .utility).async {

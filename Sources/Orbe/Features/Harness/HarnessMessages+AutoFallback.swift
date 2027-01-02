@@ -10,11 +10,28 @@ extension HarnessMessages {
     case modelSwitched(TurnSwitchReason)
     case handedOff(TurnSwitchReason)
     case recovered
+    case unconfirmed
+
+    var isSwitched: Bool {
+      switch self {
+      case .modelSwitched, .handedOff: true
+      case .recovered, .unconfirmed: false
+      }
+    }
+
+    var effectiveForHandoff: Self {
+      switch self {
+      case .handedOff: self
+      case .modelSwitched(let reason): .handedOff(reason)
+      case .recovered, .unconfirmed: .handedOff(.quotaLimit)
+      }
+    }
   }
 
   static func turnPrompt(
     _ budget: ActiveTurnBudget,
     continuation: TurnContinuation?,
+    handoffToken: UInt64?,
     cliCommands: [HarnessCLICommand],
     mcpNames: HarnessMCPConnectionNames
   ) -> String {
@@ -25,13 +42,16 @@ extension HarnessMessages {
     guard let continuation, budget.hasProgress else {
       return format(budget.originalDeliveries + steered)
     }
-    let instruction = continueInstruction(continuation)
-    switch continuation {
+    let effective =
+      budget.handoffTokenAtLastPrompt == handoffToken
+      ? continuation : continuation.effectiveForHandoff
+    let instruction = continueInstruction(effective)
+    switch effective {
     case .handedOff:
       let subject = steered.isEmpty ? "中断した作業の元の依頼は" : "中断した作業の元の依頼と、作業の途中で届いた発言は"
       return instruction + "\(subject)次のとおりです。\n\n"
         + format(budget.originalDeliveries + steered)
-    case .modelSwitched, .recovered:
+    case .modelSwitched, .recovered, .unconfirmed:
       guard !steered.isEmpty else { return instruction }
       return instruction + "作業の途中で届いた発言は次のとおりです。\n\n" + format(steered)
     }
@@ -51,6 +71,8 @@ extension HarnessMessages {
         + "途中で届いた発言に答えながら、中断した作業の残りを続けてください。"
     case .recovered:
       "利用枠が回復しました。中断した作業を続けてください。"
+    case .unconfirmed:
+      "中断した作業を続けてください。"
     }
   }
 

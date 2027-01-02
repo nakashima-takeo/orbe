@@ -14,7 +14,13 @@ extension WindowController {
     focusSelection()
     refreshChrome()
     if case .tab(let tab) = presentation, tab.harnessBody != nil {
-      MainActor.assumeIsolated { harnessUsageStore.refreshIfStale() }
+      MainActor.assumeIsolated {
+        if let target = harnessHost(of: tab)?.streamModel?.usageTarget {
+          target.refresh(manual: false)
+        } else {
+          harnessUsageStore.refreshIfStale()
+        }
+      }
     }
     syncHomeScreen()
   }

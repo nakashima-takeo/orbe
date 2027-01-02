@@ -129,10 +129,10 @@ private struct HarnessUsageFooterTrigger: View {
 
   @ViewBuilder
   private var quotaMetrics: some View {
-    let quota = state.activeKind.flatMap { target.usageStore?.quota(for: $0) }
+    let quota = state.activeKind.flatMap { target.quotas[$0] }
     let policy = target.policy.context(
       quotasByKind: state.activeKind.flatMap { kind in quota.map { [kind: $0] } } ?? [:],
-      now: now)
+      modelHints: state.modelHints, now: now)
     let threshold = policy.threshold
     let reserved =
       state.activeKind.map {

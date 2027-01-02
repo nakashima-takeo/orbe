@@ -31,10 +31,9 @@ final class HarnessEffortScene {
 
   init(
     isConfigAvailable: Bool = true,
-    conversationStore: HarnessConversationStore? = nil,
     claudeModels: [String] = ["opus", "fable", "sonnet", "claude-haiku-4-5-20251001"]
   ) throws {
-    catalog = HarnessEffortCatalog(store: conversationStore)
+    catalog = HarnessEffortCatalog()
     configStore =
       isConfigAvailable
       ? HarnessConfigStore.open(
@@ -77,7 +76,8 @@ final class HarnessEffortScene {
   var efforts: HarnessDefaultEffortSource {
     HarnessDefaultEffortSource(
       configStore: configStore, probeStore: probeStore,
-      folder: { "/Users/demo/github/orbe" })
+      folder: { "/Users/demo/github/orbe" },
+      probeSource: { [probeStore] in probeStore.probeSourceProvider($0, nil, nil) })
   }
 
   func report(
@@ -124,9 +124,9 @@ final class HarnessEffortScene {
     HarnessEffortPaletteModel(
       workspaceId: UUID(), tabId: 1,
       target: HarnessEffortPaletteTarget(
-        readState: { [stream, catalog] in
+        readState: { [stream, efforts] in
           guard let root = stream.rootSummary, let model = root.model else { return nil }
-          let candidates = catalog.candidates(for: root.kind, model: model)
+          let candidates = efforts.candidates(for: root.kind, model: model)
           return HarnessEffortTargetState(
             kind: root.kind, model: model, current: root.effort, options: candidates?.options,
             recommended: candidates?.recommended, blocker: blocker())

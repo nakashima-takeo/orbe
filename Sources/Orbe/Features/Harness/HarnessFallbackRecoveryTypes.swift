@@ -7,6 +7,78 @@ struct ActiveTurnBudget: Equatable {
   let startedAt: Date
   let startedUptime: TimeInterval
   var hasProgress: Bool
+  var handoffTokenAtLastPrompt: UInt64?
+  var unidentifiedLimits: [AgyTarget: Limit] = [:]
+
+  struct AgyTarget: Hashable {
+    let adapter: HarnessAdapterCommand
+    let model: String?
+  }
+
+  struct ActiveUnidentifiedLimits: Equatable {
+    var exact: [String: HarnessFallbackExhaustedCandidateReason] = [:]
+    var defaultReason: HarnessFallbackExhaustedCandidateReason?
+
+    mutating func record(
+      _ reason: HarnessFallbackExhaustedCandidateReason, forModel model: String?
+    ) {
+      if HarnessCLIQuota.isAgyDefaultModel(model) {
+        defaultReason = Self.merged(defaultReason, reason)
+      } else if let model {
+        exact[model] = Self.merged(exact[model], reason)
+      }
+    }
+
+    func reason(
+      for candidate: HarnessFallbackCandidateKey
+    ) -> HarnessFallbackExhaustedCandidateReason? {
+      guard candidate.kind == .agy else { return nil }
+      return reason(forModel: candidate.model)
+    }
+
+    func reason(forModel model: String?) -> HarnessFallbackExhaustedCandidateReason? {
+      if let model, let exactReason = exact[model] { return exactReason }
+      if let defaultReason, HarnessCLIQuota.agyTargetFamily(for: model) == "gemini" {
+        return defaultReason
+      }
+      return nil
+    }
+
+    private static func merged(
+      _ existing: HarnessFallbackExhaustedCandidateReason?,
+      _ incoming: HarnessFallbackExhaustedCandidateReason
+    ) -> HarnessFallbackExhaustedCandidateReason {
+      guard let existing else { return incoming }
+      switch (existing, incoming) {
+      case (.quotaExhausted(_, let first?), .quotaExhausted(_, let second?)):
+        return .quotaExhausted(poolLabel: nil, resetAtMs: max(first, second))
+      case (.quotaExhausted(_, .some), _):
+        return existing
+      case (_, .quotaExhausted(_, .some)):
+        return incoming
+      case (.quotaExhausted(_, nil), _), (_, .quotaExhausted(_, nil)):
+        return .quotaExhausted(poolLabel: nil, resetAtMs: nil)
+      default:
+        return existing
+      }
+    }
+  }
+
+  enum Limit: Equatable {
+    case manualRetry
+    case until(Date)
+    case query(after: UInt64)
+
+    func exclusion(at now: Date, confirmed: UInt64) -> HarnessFallbackExhaustedCandidateReason? {
+      switch self {
+      case .manualRetry: .manualRetryRequired
+      case .until(let date):
+        date > now ? .quotaExhausted(poolLabel: nil, resetAtMs: date.millisSince1970) : nil
+      case .query(let serial):
+        confirmed > serial ? nil : .quotaExhausted(poolLabel: nil, resetAtMs: nil)
+      }
+    }
+  }
 }
 
 struct CandidateYieldPair: Hashable {
@@ -17,10 +89,14 @@ struct CandidateYieldPair: Hashable {
 struct FallbackCycleLedger: Equatable {
   var triedCandidates: Set<HarnessFallbackCandidateKey> = []
   var yieldedPairs: Set<CandidateYieldPair> = []
+  var verifiedAgyQuota: HarnessVerifiedAgyQuota?
+  var verifiedAgyModel: String?
   var verifiedModels: [HarnessFallbackCandidateKey: String?] = [:]
   var runtimeExceededCandidates: Set<HarnessFallbackCandidateKey> = []
   var runtimeExceededKinds: Set<HarnessAgentKind> = []
   var failureReasons: [HarnessFallbackCandidateKey: HarnessFallbackExhaustedCandidateReason] = [:]
+  var unidentifiedReasons: [HarnessFallbackCandidateKey: HarnessFallbackExhaustedCandidateReason] =
+    [:]
 
   var switchFailedCandidates: Set<HarnessFallbackCandidateKey> {
     Set(
@@ -44,7 +120,7 @@ struct FallbackCycleLedger: Equatable {
     markTried(kind: kind, model: model)
     if let model {
       runtimeExceededCandidates.insert(HarnessFallbackCandidateKey(kind: kind, model: model))
-    } else {
+    } else if kind != .agy {
       runtimeExceededKinds.insert(kind)
     }
   }
@@ -190,11 +266,18 @@ struct HarnessAutoFallbackReason: Equatable, Sendable {
 }
 
 struct HarnessSessionRecoveryWait {
+  struct ResumeTarget {
+    let sessionId: String
+    let command: HarnessAdapterCommand
+  }
+
   let generation: UInt64
-  let inProgressTurn: ActiveTurnBudget?
+  let agyResumeTarget: ResumeTarget?
+  var inProgressTurn: ActiveTurnBudget?
   let reason: HarnessAutoFallbackReason
   var detail: HarnessFallbackExhaustedDetail
   var nextProbeAt: Date
+  var needsWaitingEntry = true
   var backoffStep = 0
   var baselineUsable: [HarnessFallbackCandidateKey: Bool]
   var excludedUntilTimer: Set<HarnessFallbackCandidateKey>
@@ -240,7 +323,12 @@ enum HarnessTurnHandling {
   case notApplicable
 }
 
-enum HarnessPreTurnOutcome {
+enum HarnessPreTurnOutcome: Equatable {
   case proceed
+  case handled
+}
+
+enum HarnessPreTurnFallbackOutcome: Equatable {
+  case proceed(agyManualRetry: HarnessAgyManualRetry? = nil)
   case handled
 }

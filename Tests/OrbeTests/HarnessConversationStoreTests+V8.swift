@@ -5,7 +5,7 @@ import XCTest
 @testable import Orbe
 
 extension HarnessConversationStoreTests {
-  func testV8MigrationKeepsDraftsAndStoresEffort() throws {
+  func testV8MigrationKeepsDraftsAndSessionEffort() throws {
     let id = UUID()
     let stash = [HarnessStashItem(seq: 3, text: "会話の Stash")]
     let homeStash = [HarnessStashItem(seq: 1, text: "Home の Stash")]
@@ -25,9 +25,6 @@ extension HarnessConversationStoreTests {
       try v8.upsertComposerDraft("Home の書きかけ", scope: .home)
     }
 
-    let efforts = [
-      "fake-large": HarnessEffortCandidates(options: [], recommended: nil, isFetched: true)
-    ]
     do {
       let migrated = openStore()
       defer { migrated.close() }
@@ -41,9 +38,7 @@ extension HarnessConversationStoreTests {
       XCTAssertEqual(try migrated.loadStash(scope: .home), homeStash)
       XCTAssertEqual(try migrated.loadComposerDraft(scope: .conversation(id)), "会話の書きかけ")
       XCTAssertEqual(try migrated.loadComposerDraft(scope: .home), "Home の書きかけ")
-      XCTAssertEqual(migrated.loadEffortCandidates(), [:])
 
-      XCTAssertTrue(migrated.saveEffortCandidates(efforts, kind: .claude))
       XCTAssertTrue(
         migrated.syncConversation(
           .init(
@@ -63,6 +58,5 @@ extension HarnessConversationStoreTests {
     defer { reopened.close() }
     XCTAssertEqual(
       try reopened.loadConversation(id: id.uuidString).sessions.map(\.effort), ["xhigh", nil])
-    XCTAssertEqual(reopened.loadEffortCandidates(), [.claude: efforts])
   }
 }

@@ -15,19 +15,32 @@ extension HarnessHub {
     onUsageSignal?(signal)
   }
 
+  func onSessionQuotaExceededSignal(
+    _ signal: HarnessUsageSignal
+  ) -> HarnessUsageStore.RuntimeQuotaRecordOutcome? {
+    guard !closing else { return nil }
+    if let handler = usageSignalWithOutcome { return handler(signal) }
+    onUsageSignal?(signal)
+    return nil
+  }
+
   func emitTurnEndedUsageSignal(_ session: HarnessSession, result: HarnessTurnResult) {
     switch result {
     case .completed:
-      onUsageSignal?(.turnCompleted(kind: session.kind, isRoot: session.isRoot))
+      onUsageSignal?(
+        .turnCompleted(
+          kind: session.kind, isRoot: session.isRoot,
+          agyAdapterCommand: session.kind == .agy ? session.connection?.adapterCommand : nil))
     case .failed, .cancelled:
       break
     }
   }
 
-  func verifyAgyQuotaExhaustion(forModel modelId: String?) async -> HarnessAgyExhaustionVerification
-  {
+  func verifyAgyQuotaExhaustion(
+    forModel modelId: String?, usage: HarnessAgyUsageCommand
+  ) async -> HarnessAgyExhaustionVerification {
     guard !closing, let verify = agyQuotaVerifier else { return .inconclusive }
-    return await verify(modelId)
+    return await verify(modelId, usage)
   }
 
   func emitRootQuotaConnectedSignalIfSupported() {

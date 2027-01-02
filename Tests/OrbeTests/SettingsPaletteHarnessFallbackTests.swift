@@ -52,12 +52,12 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
     file: StaticString = #filePath, line: UInt = #line
   ) throws -> Int {
     try XCTUnwrap(
-      palette.render.rows.firstIndex { $0.label.hasPrefix(label) }, "行「\(label)」が見つからない",
+      palette.render.rows.firstIndex { $0.label == label }, "行「\(label)」が見つからない",
       file: file, line: line)
   }
 
   func hasRow(_ label: String, in palette: SettingsPaletteModel) -> Bool {
-    palette.render.rows.contains { $0.label.hasPrefix(label) }
+    palette.render.rows.contains { $0.label == label }
   }
 
   func addCandidate(_ query: String, in palette: SettingsPaletteModel) throws {
@@ -100,18 +100,18 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
     XCTAssertEqual(palette.render.headerPills.map(\.label), ["アプリ全体"])
     XCTAssertFalse(palette.render.onTab(), "スコープを切り替えない")
 
-    palette.render.selected = try row("退避しきい値", in: palette)
+    palette.render.selected = try row("退避しきい値  100%（上限のみ）", in: palette)
     palette.render.onActivate()
     XCTAssertTrue(palette.render.onRight())
     XCTAssertEqual(palette.values.effHarnessFallbackThreshold, .percent90, "100% → 95% → 90% と循環する")
-    XCTAssertTrue(palette.render.rows[palette.render.selected].label.hasPrefix("退避しきい値"))
+    XCTAssertEqual(palette.render.rows[palette.render.selected].label, "退避しきい値  90%")
 
-    palette.render.selected = try row("従量課金枠", in: palette)
+    palette.render.selected = try row("従量課金枠  使わない", in: palette)
     palette.render.onActivate()
     XCTAssertEqual(palette.values.effHarnessFallbackOverage, .afterPlan)
     XCTAssertEqual(applied.map(\.1), [.global, .global, .global])
 
-    palette.render.selected = try row("退避しきい値", in: palette)
+    palette.render.selected = try row("退避しきい値  90%", in: palette)
     palette.render.onDelete()
     XCTAssertEqual(applied.count, 3, "⌫ は優先順の候補だけに効く")
     XCTAssertFalse(palette.values.isOverriddenByWorkspace(.harnessFallbackThreshold))
@@ -126,7 +126,7 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
 
     XCTAssertTrue(palette.render.rows.contains { $0.failure }, "優先順の位置に失敗理由の行を出す")
     XCTAssertFalse(hasRow("候補を追加", in: palette))
-    palette.render.selected = try row("退避しきい値", in: palette)
+    palette.render.selected = try row("退避しきい値  100%（上限のみ）", in: palette)
     palette.render.onActivate()
     XCTAssertEqual(palette.values.effHarnessFallbackThreshold, .percent95)
     XCTAssertEqual(applied.count, 1, "切替条件は設定 DB によらず書ける")
@@ -157,7 +157,7 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
       palette.render.query = query
       palette.render.onQueryChange()
       XCTAssertTrue(
-        palette.render.rows.contains { $0.label.hasPrefix("ハーネスのフォールバック") },
+        palette.render.rows.contains { $0.label == "ハーネスのフォールバック" },
         "「\(query)」でハーネスのフォールバックの行に当たる")
       palette.render.selected = try row("ハーネスのフォールバック", in: palette)
       palette.render.onActivate()
@@ -203,7 +203,7 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
       zip(custom.kinds, custom.items.map(\.label)).first {
         $0.0 == .create(HarnessFallbackCandidate(kind: .claude, model: "claude-new-1"))
       })
-    XCTAssertTrue(createPair.1.contains("claude-new-1"), "任意 ID 追加行は原本モデル ID を保つ")
+    XCTAssertEqual(createPair.1, "claude に「claude-new-1」を追加", "任意 ID 追加行は原本モデル ID を保つ")
   }
 
   private func makePrefixSearchPickerBuilder(

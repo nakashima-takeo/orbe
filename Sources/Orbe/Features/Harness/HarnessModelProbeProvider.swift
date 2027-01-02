@@ -20,10 +20,7 @@ enum HarnessModelProbeOutcome: Equatable, Sendable {
 }
 
 protocol HarnessModelProbeProvider: Sendable {
-  func fetchModels(
-    for kind: HarnessAgentKind,
-    customAdapterCommand: String?
-  ) async -> HarnessModelProbeOutcome
+  func fetchModels(from source: HarnessProbeSource) async -> HarnessModelProbeOutcome
 
   func fetchCLIEffort(
     _ query: HarnessCLIEffortQuery,
@@ -52,10 +49,7 @@ enum HarnessModelProbeProviderFactory {
 }
 
 struct BlockedHarnessModelProbeProvider: HarnessModelProbeProvider {
-  func fetchModels(
-    for kind: HarnessAgentKind,
-    customAdapterCommand: String?
-  ) async -> HarnessModelProbeOutcome {
+  func fetchModels(from source: HarnessProbeSource) async -> HarnessModelProbeOutcome {
     .unavailable("テスト環境では外部 CLI の起動を遮断しています。")
   }
 

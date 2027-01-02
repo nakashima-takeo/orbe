@@ -57,8 +57,8 @@ final class HarnessModelPaletteModel {
     self.localization = localization
     self.state = state
     self.catalog = target.initialCatalog
-    self.quotasByKind = target.usageStore?.quotasByKind ?? [:]
-    self.probeStatuses = target.modelProbeStore?.statusByKind ?? [:]
+    self.quotasByKind = target.launchQuotas
+    self.probeStatuses = target.probeStatuses
     self.policyRevision = target.policy.revision
     rebuild(.initial)
   }
@@ -93,8 +93,8 @@ final class HarnessModelPaletteModel {
       return
     }
     let nextCatalog = target.refreshCatalog()
-    let nextQuotas = target.usageStore?.quotasByKind ?? [:]
-    let nextStatuses = target.modelProbeStore?.statusByKind ?? [:]
+    let nextQuotas = target.launchQuotas
+    let nextStatuses = target.probeStatuses
     let nextRevision = target.policy.revision
     guard
       next != state || nextCatalog != catalog || nextQuotas != quotasByKind
@@ -110,9 +110,12 @@ final class HarnessModelPaletteModel {
 
   func fetchModels(for kind: HarnessAgentKind, force: Bool) {
     guard let store = target.modelProbeStore else { return }
-    Task { @MainActor in
+    let source = target.efforts?.target(for: kind)
+    let command: String?? = source.map { $0.customAdapterCommand }
+    Task { @MainActor [workspaceId] in
       _ = await store.fetchModelsAfterInstall(
-        for: kind, condition: force ? .always : .modelsMissing)
+        for: kind, customAdapterCommand: command, workspaceId: workspaceId, cwd: source?.cwd,
+        condition: force ? .always : .modelsMissing)
     }
   }
 
@@ -258,9 +261,11 @@ final class HarnessModelPaletteModel {
     content = HarnessModelPopoverRows.build(
       .init(
         catalog: catalog, state: state, query: query, isDraft: target.isDraft,
-        isSubmitting: isSubmitting, quotasByKind: quotasByKind, probeStatuses: probeStatuses,
+        isSubmitting: isSubmitting, probeStatuses: probeStatuses,
         policy: target.policy.context(
-          quotasByKind: quotasByKind, now: target.previewNow ?? Date())),
+          quotasByKind: quotasByKind,
+          modelHints: catalog.entry(for: .claude).resolvedOptions.quotaHints,
+          now: target.previewNow ?? Date())),
       localization: localization)
     let selectable = selectableRows
     let confirmableAuto = selectable.first { $0.isEnabled && $0.isAutoSelectable }?.id

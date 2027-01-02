@@ -87,7 +87,7 @@ extension HarnessEngineTests {
       let hub = try startHub(
         kind: .agy, launcher: Support.fakeLauncher(defaultArgs: ["--dump-session", dump]))
       defer { Support.shutdown(hub) }
-      hub.agyQuotaVerifier = { _ in
+      hub.agyQuotaVerifier = { _, _ in
         XCTFail("利用枠の確認を待たずに切り替える")
         return .inconclusive
       }

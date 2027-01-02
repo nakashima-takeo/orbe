@@ -3,6 +3,8 @@ import Foundation
 extension HarnessHub {
   func onSessionTurnEnded(_ session: HarnessSession, result: HarnessTurnResult) {
     guard !closing else { return }
+    if session.isRoot { pendingAgyRetry = nil }
+    var recoveredInputs: [HarnessDelivery] = []
     withDatabaseBatch {
       var shouldMarkUnread = false
       switch result {
@@ -18,7 +20,7 @@ extension HarnessHub {
             startsTurn: false)
         }
       case .failed(let failure):
-        shouldMarkUnread = handleTurnFailed(session, failure: failure)
+        (shouldMarkUnread, recoveredInputs) = handleTurnFailed(session, failure: failure)
       }
       if let position = session.connection?.contextPosition {
         session.appendCommitted(.contextPosition(position))
@@ -30,6 +32,7 @@ extension HarnessHub {
         setUnreadCompletion(true)
       }
     }
+    if !recoveredInputs.isEmpty { notify(.recoveredInput(recoveredInputs)) }
     if session.isRoot, case .completed = result, session.waits.isEmpty, !session.hasStartingInbox {
       emitHook(.stop, for: session)
     }
@@ -93,22 +96,43 @@ extension HarnessHub {
     return false
   }
 
-  private func handleTurnFailed(_ session: HarnessSession, failure: HarnessTurnFailure) -> Bool {
-    var exhausted: HarnessFallbackExhaustedDetail?
-    if case .fallbackExhausted(let detail) = failure.kind { exhausted = detail }
+  private func handleTurnFailed(
+    _ session: HarnessSession, failure: HarnessTurnFailure
+  ) -> (Bool, [HarnessDelivery]) {
+    var exhausted: (detail: HarnessFallbackExhaustedDetail, phase: HarnessFallbackPhase)?
+    if case .fallbackExhausted(let detail, let phase) = failure.kind {
+      exhausted = (detail, phase)
+    }
     guard let parent = session.parent else {
       closeOpenGroups(for: session)
       let inputs = session.transcript.committed.interruptedInputs
       session.appendCommitted(
         .outcome(
-          .failed(reason: failure.message, waits: session.waits, fallbackExhausted: exhausted)))
+          .failed(
+            reason: failure.message, waits: session.waits, fallbackExhausted: exhausted?.detail)))
+      var recovered: [HarnessDelivery] = []
+      let isQuotaFailure: Bool
+      if case .quotaExceeded = failure.kind {
+        isQuotaFailure = true
+      } else {
+        isQuotaFailure = false
+      }
+      if exhausted != nil || isQuotaFailure, !hasInputReservedForNextTurnModel(session) {
+        recovered = session.takeHumanInputsDemotingOthers()
+        if session.waits.isEmpty, !session.hasStartingInbox {
+          session.activityStartedAt = nil
+        }
+      }
       if let exhausted {
         if let notice = HarnessMessages.exhaustionNotice(inputs: inputs) {
           session.enqueue(delivery: notice, answers: nil, startsTurn: false)
         }
-        showRootExhaustedStopBanner(exhausted)
+        recordStoppedRetry(phase: exhausted.phase)
+        showRootExhaustedStopBanner(exhausted.detail)
+      } else if isQuotaFailure {
+        recordStoppedRetry(phase: .launch)
       }
-      return session.waits.isEmpty && !session.hasStartingInbox
+      return (session.waits.isEmpty && !session.hasStartingInbox, recovered)
     }
     quiesceSubtree(root: session)
     reportChildFailure(
@@ -116,9 +140,9 @@ extension HarnessHub {
       parent: parent,
       reason: failure.message,
       lastMessage: session.takeJoinedReportBody(),
-      fallbackExhausted: exhausted
+      fallbackExhausted: exhausted?.detail
     )
-    return false
+    return (false, [])
   }
 
   func failChildWithoutTurn(

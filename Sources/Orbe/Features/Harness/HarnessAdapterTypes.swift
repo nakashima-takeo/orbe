@@ -279,7 +279,7 @@ enum HarnessManagedAdapterState: Equatable, Sendable {
 }
 
 enum HarnessAdapterSource: Equatable, Sendable {
-  case custom(command: String)
+  case custom(command: String, answersModelProbe: Bool)
   case managed(HarnessManagedAdapterManifest)
   case shellPATH(executable: String, arguments: [String])
 }
@@ -298,11 +298,6 @@ struct HarnessAdapterStatus: Equatable, Sendable {
   let nodeToolchain: HarnessNodeToolchain
   let resolution: HarnessAdapterResolution
   let updateState: HarnessAdapterUpdateState?
-
-  var activeSource: HarnessAdapterSource? {
-    if case .launchable(let source) = resolution { return source }
-    return nil
-  }
 
   var resolutionError: HarnessAdapterError? {
     if case .failed(let error) = resolution { return error }

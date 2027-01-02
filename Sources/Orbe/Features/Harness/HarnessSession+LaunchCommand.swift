@@ -8,7 +8,7 @@ extension HarnessSession {
     let command = try await host.adapterLauncher(kind)
     try Task.checkCancellation()
     try requireLaunchable(host)
-    return command
+    return command.inDirectory(host.cwd)
   }
 
   static func launchBlocker(

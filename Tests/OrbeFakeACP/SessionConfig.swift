@@ -7,12 +7,11 @@ struct FakeModelEfforts: Decodable {
 }
 
 extension FakeACPServer {
-  static let models = ["fake-small", "fake-large"]
   static let aliases = ["large": "fake-large"]
 
   func resolveModel(_ value: String) -> String? {
     let resolved = Self.aliases[value] ?? value
-    return Self.models.contains(resolved) ? resolved : nil
+    return config.models.contains(resolved) ? resolved : nil
   }
 
   func makeConfigOptions(for session: FakeSession) -> [[String: Any]] {
@@ -76,9 +75,9 @@ extension FakeACPServer {
     let requested = (claudeOptions?["options"] as? [String: Any])?["model"] as? String
     let model =
       config.cliStyle == .claude
-      ? requested.flatMap(resolveModel) ?? Self.models[0] : Self.models[0]
+      ? requested.flatMap(resolveModel) ?? config.models[0] : config.models[0]
     var options = [
-      modelOption(current: Self.models[0], declaresEfforts: clientDeclaresModelEfforts)
+      modelOption(current: config.models[0], declaresEfforts: clientDeclaresModelEfforts)
     ]
     if let effort = effortOfCLISettings(for: model) {
       options.append(effortOption(model: model, current: effort))
@@ -173,8 +172,9 @@ extension FakeACPServer {
   }
 
   private func modelOption(current: String, declaresEfforts: Bool) -> [String: Any] {
-    let flat = Self.models.map { model -> [String: Any] in
+    let flat = config.models.map { model -> [String: Any] in
       var option: [String: Any] = ["value": model, "name": model]
+      if model == "default" { option["description"] = config.defaultModelDescription }
       if declaresEfforts, let efforts = config.efforts[model] {
         var declared: [String: Any] = ["values": efforts.values]
         declared["recommended"] = efforts.recommended

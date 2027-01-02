@@ -28,7 +28,10 @@ extension HarnessSession {
     guard isActiveConnection(token: token), connection != nil, process == .ready,
       let host, !host.isClosing
     else { return }
-    host.onSessionUsageSignal(.quotaStatusUpdated(kind: kind, status: status))
+    host.onSessionUsageSignal(
+      .quotaStatusUpdated(
+        kind: kind, status: status,
+        agyAdapterCommand: kind == .agy ? connection?.adapterCommand : nil))
   }
 
   func publishConnectedQuota(_ conn: HarnessACPConnection, host: HarnessSessionHost) {

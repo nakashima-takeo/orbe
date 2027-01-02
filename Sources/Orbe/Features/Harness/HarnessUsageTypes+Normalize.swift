@@ -4,8 +4,12 @@ struct HarnessQuotaNormalizationResult: Equatable, Sendable {
   let pools: [HarnessQuotaPool]
   let overage: HarnessOverageQuota?
 
-  init(acpStatus: HarnessACPQuotaStatus, kind: HarnessAgentKind) {
-    pools = HarnessQuotaPool.from(acpStatus: acpStatus, kind: kind)
+  init(
+    acpStatus: HarnessACPQuotaStatus, kind: HarnessAgentKind,
+    nextManualRetrySerial: (() -> UInt64)? = nil
+  ) {
+    pools = HarnessQuotaPool.from(
+      acpStatus: acpStatus, kind: kind, nextManualRetrySerial: nextManualRetrySerial)
     overage = HarnessOverageQuota.from(acpStatus: acpStatus, kind: kind)
   }
 
@@ -27,9 +31,13 @@ extension HarnessQuotaPool {
     let poolId: String
     let label: String?
     let meter: Meter
+    var isInferredID: Bool = false
   }
 
-  static func from(acpStatus: HarnessACPQuotaStatus, kind: HarnessAgentKind) -> [HarnessQuotaPool] {
+  static func from(
+    acpStatus: HarnessACPQuotaStatus, kind: HarnessAgentKind,
+    nextManualRetrySerial: (() -> UInt64)? = nil
+  ) -> [HarnessQuotaPool] {
     acpStatus.pools.compactMap { pool in
       guard pool.state != .unavailable, !nonPlanPoolIds.contains(pool.poolId) else { return nil }
       var windows: [Meter: HarnessQuotaWindow] = [:]
@@ -38,9 +46,15 @@ extension HarnessQuotaPool {
         let used = meter.usedPercent.map { $0 / 100.0 }
         let status =
           meter.status ?? (pool.state == .exhausted && used == nil ? .exceeded : nil)
+        let clamped = used.flatMap { $0.isFinite ? min(max($0, 0), 1) : nil }
+        let needsManualRetry =
+          meter.resetsAt == nil
+          && HarnessQuotaWindow.reaches(
+            usedFraction: clamped, status: status, threshold: .minimum)
         guard
           let window = HarnessQuotaWindow(
-            usedFraction: used, resetsAt: meter.resetsAt, status: status)
+            usedFraction: used, resetsAt: meter.resetsAt, status: status,
+            manualRetrySerial: needsManualRetry ? nextManualRetrySerial?() : nil)
         else { continue }
         windows[target] = windows[target] ?? window
       }
@@ -117,15 +131,24 @@ extension HarnessQuotaPool {
   static func replacing(
     in pools: [HarnessQuotaPool],
     descriptor: PoolDescriptor,
-    window: HarnessQuotaWindow
+    window: HarnessQuotaWindow,
+    matchesAgyFamily: Bool = false
   ) -> [HarnessQuotaPool] {
     var next = pools
-    if let index = next.firstIndex(where: { $0.id == descriptor.poolId }) {
-      next[index] = next[index].replacing(descriptor.meter, with: window)
+    let incoming = HarnessQuotaPool(
+      id: descriptor.poolId, label: descriptor.label, fiveHour: nil, weekly: nil,
+      isInferredID: descriptor.isInferredID)
+    let index =
+      matchesAgyFamily
+      ? next.matching(incoming)
+      : next.firstIndex(where: { $0.id == descriptor.poolId })
+    if let index {
+      let previous = next[index]
+      let updated =
+        matchesAgyFamily && !incoming.isInferredID ? previous.identified(by: incoming) : previous
+      next[index] = updated.replacing(descriptor.meter, with: window)
     } else {
-      let empty = HarnessQuotaPool(
-        id: descriptor.poolId, label: descriptor.label, fiveHour: nil, weekly: nil)
-      next.append(empty.replacing(descriptor.meter, with: window))
+      next.append(incoming.replacing(descriptor.meter, with: window))
     }
     return next
   }
@@ -256,100 +279,5 @@ extension HarnessOverageQuota {
       poolId: existing?.poolId ?? poolId, label: existing?.label,
       description: existing?.description, availability: availability, isUnlimited: false,
       meters: meters, runtimeRejection: existing?.runtimeRejection)
-  }
-}
-
-extension HarnessCLIQuota {
-  func applyingRuntimeExceeded(
-    _ detail: HarnessTurnQuotaExceeded,
-    model: String?,
-    hints: HarnessQuotaModelHints,
-    at now: Date
-  ) -> (pools: [HarnessQuotaPool], overage: HarnessOverageQuota?)? {
-    let base = state == .loaded ? pools : []
-    if var patched = HarnessOverageQuota.applyingRuntimeExceeded(detail, kind: kind, to: overage) {
-      patched.runtimeRejection = runtimeRejection(
-        forModel: model, hints: hints, overage: patched, at: now)
-      return (base, patched)
-    }
-    let identifiesPool =
-      detail.poolId != nil || detail.meterId != nil
-      || (kind == .claude && detail.rateLimit?.rateLimitType != nil)
-    guard identifiesPool else { return nil }
-    if kind == .claude, let rateLimit = detail.rateLimit,
-      let type = rateLimit.rateLimitType,
-      let descriptor = HarnessQuotaPool.claudePoolDescriptor(for: type),
-      detail.poolId == nil || detail.poolId == descriptor.poolId,
-      let window = HarnessQuotaWindow(
-        usedFraction: rateLimit.utilization ?? 1.0,
-        resetsAt: rateLimit.resetsAt ?? detail.resetsAt, status: .exceeded)
-    {
-      return (HarnessQuotaPool.replacing(in: base, descriptor: descriptor, window: window), overage)
-    }
-    let target = runtimeExceededTarget(detail, model: model, hints: hints, base: base, at: now)
-    let existing = base.first { $0.id == target.poolId }
-    let existingWindow: HarnessQuotaWindow? =
-      switch target.meter {
-      case .fiveHour: existing?.fiveHour
-      case .weekly, .weeklyOverageIncluded: existing?.weekly
-      }
-    guard
-      let window = HarnessQuotaWindow(
-        usedFraction: 1.0, resetsAt: detail.resetsAt ?? existingWindow?.resetsAt,
-        status: .exceeded)
-    else { return (base, overage) }
-    return (HarnessQuotaPool.replacing(in: base, descriptor: target, window: window), overage)
-  }
-
-  private func runtimeRejection(
-    forModel model: String?,
-    hints: HarnessQuotaModelHints,
-    overage: HarnessOverageQuota,
-    at now: Date
-  ) -> HarnessOverageRuntimeRejection {
-    let prePruned = applicablePools(forModel: model, hints: hints, at: nil)
-    let windows = prePruned.flatMap { [$0.fiveHour, $0.weekly, $0.weeklyOverageIncluded] }
-    let resets = windows.compactMap { $0?.resetsAt } + overage.meters.compactMap(\.resetsAt)
-    let expiresAt =
-      resets.filter { $0 > now }.min()
-      ?? now.addingTimeInterval(HarnessOverageRuntimeRejection.fallbackTTL)
-    return HarnessOverageRuntimeRejection(
-      rejectedAt: now, scopedPoolIds: Set(prePruned.map(\.id)), expiresAt: expiresAt)
-  }
-
-  private func runtimeExceededTarget(
-    _ detail: HarnessTurnQuotaExceeded,
-    model: String?,
-    hints: HarnessQuotaModelHints,
-    base: [HarnessQuotaPool],
-    at now: Date
-  ) -> HarnessQuotaPool.PoolDescriptor {
-    let slot: (String) -> HarnessQuotaPool.Meter = { poolId in
-      let pool = base.first { $0.id == poolId }
-      if pool?.fiveHour != nil { return .fiveHour }
-      return pool?.weekly != nil ? .weekly : .fiveHour
-    }
-    switch kind {
-    case .claude:
-      if let descriptor = [detail.meterId, detail.poolId].compactMap({ $0 })
-        .lazy.compactMap(HarnessQuotaPool.claudePoolDescriptor).first
-      {
-        return descriptor
-      }
-      let poolId = HarnessQuotaPool.claudeBasePoolId
-      return .init(poolId: poolId, label: nil, meter: slot(poolId))
-    case .codex, .agy:
-      let poolId =
-        detail.poolId ?? applicablePools(forModel: model, hints: hints, at: now).first?.id
-        ?? HarnessQuotaPool.codexBasePoolId
-      let label = base.first { $0.id == poolId }?.label
-      let meter: HarnessQuotaPool.Meter =
-        switch detail.meterId {
-        case "primary": .fiveHour
-        case "secondary": .weekly
-        default: slot(poolId)
-        }
-      return .init(poolId: poolId, label: label, meter: meter)
-    }
   }
 }

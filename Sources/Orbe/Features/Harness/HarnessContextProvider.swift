@@ -1,18 +1,98 @@
 import Foundation
 
-struct HarnessAdapterCommand: Equatable, Sendable {
+struct HarnessAdapterCommand: Hashable, Sendable {
+  struct AgyExecutable: Hashable, Sendable {
+    let launchPath: String
+    let realPath: String?
+
+    init(_ launchPath: String) {
+      self.launchPath = launchPath
+      realPath =
+        launchPath.hasPrefix("/")
+        ? HarnessAdapterPathValidator.canonicalRealPathWithErrno(launchPath).path : nil
+    }
+
+    var isCurrent: Bool {
+      guard let realPath else { return false }
+      return HarnessAdapterPathValidator.canonicalRealPathWithErrno(launchPath).path == realPath
+    }
+  }
+
+  struct AgyLaunch: Hashable, Sendable {
+    var executable: AgyExecutable?
+    let probePrefix: [String]?
+    var cwd: String?
+  }
+
   let executable: String
   let arguments: [String]
-  let environment: [String: String]?
+  private(set) var environment: [String: String]?
+  let resolvesExecutableByPATH: Bool
+  let customAdapterCommand: String?
+  private(set) var agyLaunch: AgyLaunch?
 
   init(
     executable: String,
     arguments: [String] = [],
-    environment: [String: String]? = nil
+    environment: [String: String]? = nil,
+    resolvesExecutableByPATH: Bool = true,
+    customAdapterCommand: String? = nil,
+    agyLaunch: AgyLaunch? = nil
   ) {
     self.executable = executable
     self.arguments = arguments
     self.environment = environment
+    self.resolvesExecutableByPATH = resolvesExecutableByPATH
+    self.customAdapterCommand = customAdapterCommand
+    self.agyLaunch = agyLaunch
+  }
+
+  func inDirectory(_ cwd: String) -> Self {
+    guard var launch = agyLaunch, launch.probePrefix == nil, launch.cwd == nil
+    else { return self }
+    launch.cwd = cwd
+    if let customAdapterCommand, let environment {
+      launch.executable =
+        HarnessAdapterResolver.agyInvocation(
+          customAdapterCommand, environment: environment, workingDirectory: cwd)?.executable
+    }
+    var command = self
+    command.agyLaunch = launch
+    return command
+  }
+
+  func agySubcommand(_ arguments: [String]) -> HarnessAdapterCommand? {
+    guard let prefix = agyLaunch?.probePrefix else { return nil }
+    return HarnessAdapterCommand(
+      executable: executable, arguments: prefix + arguments, environment: environment,
+      resolvesExecutableByPATH: resolvesExecutableByPATH,
+      customAdapterCommand: customAdapterCommand, agyLaunch: agyLaunch)
+  }
+
+  var agyModels: AgySubcommandResolution {
+    guard let command = agySubcommand(["models"]) else { return .unsupportedCustomCommand(target) }
+    return .command(command)
+  }
+
+  var target: HarnessAdapterCommand {
+    guard !resolvesExecutableByPATH else { return self }
+    var target = self
+    target.environment?["PATH"] = nil
+    return target
+  }
+
+  func hasSameTarget(as other: HarnessAdapterCommand) -> Bool {
+    target == other.target
+  }
+}
+
+extension HarnessAdapterCommand? {
+  func hasSameTarget(as other: HarnessAdapterCommand?) -> Bool {
+    switch (self, other) {
+    case (nil, nil): true
+    case (let command?, let other?): command.hasSameTarget(as: other)
+    default: false
+    }
   }
 }
 

@@ -32,6 +32,19 @@ struct HarnessQuotaModelHints: Equatable, Sendable {
     guard let claudeChoice, !claudeChoice.options.isEmpty else { return self }
     return Self(claudeChoice: claudeChoice)
   }
+
+  @MainActor
+  static func connectedClaude(
+    for session: HarnessSession, in hub: HarnessHub
+  ) -> Self? {
+    guard !hub.closing, session.kind == .claude, session.process == .ready,
+      let connection = session.connection,
+      let choice = hub.verifiedModelChoice(for: .claude, validFor: connection.probeSource)
+        ?? session.currentModelChoice,
+      !choice.options.isEmpty
+    else { return nil }
+    return Self(claudeChoice: choice)
+  }
 }
 
 extension HarnessQuotaPool {
@@ -69,9 +82,10 @@ extension HarnessQuotaPool {
       let base = codexBaseModel(lowered)
       return id == base || id == "limit:\(base)"
     case .agy:
-      let wantsThirdParty = lowered.map(HarnessCLIQuota.isAgyThirdPartyModel) ?? false
-      let markers = wantsThirdParty ? ["3p", "claude", "gpt"] : ["gemini"]
-      return markers.contains { id.contains($0) }
+      guard let targetFamily = HarnessCLIQuota.agyTargetFamily(for: lowered) else {
+        return false
+      }
+      return HarnessQuotaPool.agyFamily(id: poolId) == targetFamily
     }
   }
 
@@ -93,7 +107,8 @@ extension HarnessQuotaPool {
     model: String?,
     hints: HarnessQuotaModelHints,
     applicablePools: [HarnessQuotaPool],
-    reservedPools: Set<HarnessQuotaPoolKey>
+    reservedPools: Set<HarnessQuotaPoolKey>,
+    knownPoolIds: Set<String> = []
   ) -> [String] {
     let reservedIds = Set(reservedPools.filter { $0.kind == kind }.map(\.poolId))
     guard !reservedIds.isEmpty else { return [] }
@@ -101,7 +116,7 @@ extension HarnessQuotaPool {
     var result = applicableIds.filter { reservedIds.contains($0) }
     let hasDedicatedCodexPool =
       kind == .codex && applicableIds.contains { $0 != codexBasePoolId }
-    let extra = reservedIds.subtracting(applicableIds).filter { poolId in
+    let extra = reservedIds.subtracting(applicableIds).subtracting(knownPoolIds).filter { poolId in
       if hasDedicatedCodexPool, poolId == codexBasePoolId { return false }
       return matchesPool(kind: kind, poolId: poolId, model: model, hints: hints)
     }

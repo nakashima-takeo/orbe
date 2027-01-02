@@ -1,7 +1,7 @@
 import Foundation
 
 extension HarnessSession {
-  func runTurn() async {
+  func runTurn(agyManualRetry: HarnessAgyManualRetry? = nil) async {
     guard let host, let conn = connection, !stopped, !host.isClosing else { return }
     let (batch, rest) = inboxSplitForNextTurn()
     guard !batch.isEmpty else { return }
@@ -26,7 +26,8 @@ extension HarnessSession {
     let budget = ActiveTurnBudget(
       originalDeliveries: deliveries, turnStartCommittedCount: turnStartCommittedCount,
       startedAt: startedAt, startedUptime: turnState.startedUptime, hasProgress: false)
-    await executeDeliveredTurn(budget, continuation: nil, turnState: turnState)
+    await executeDeliveredTurn(
+      budget, continuation: nil, turnState: turnState, agyManualRetry: agyManualRetry)
     cancelPendingTurnWork()
   }
 
@@ -76,41 +77,41 @@ extension HarnessSession {
   private func executeDeliveredTurn(
     _ initialBudget: ActiveTurnBudget,
     continuation initialContinuation: HarnessMessages.TurnContinuation?,
-    turnState initialTurnState: HarnessTurnState
+    turnState initialTurnState: HarnessTurnState,
+    agyManualRetry initialRetry: HarnessAgyManualRetry? = nil
   ) async {
     guard let host else { return }
     var budget = initialBudget
     var continuation = initialContinuation
     var turnState = initialTurnState
+    var agyManualRetry = initialRetry
     while true {
+      if continuation != nil, kind == .agy,
+        let reason = host.unavailableContinuationReason(self, budget: budget)
+      {
+        switch await resolvePreDeliveryContinuation(
+          &budget, reason: reason, turnState: &turnState, continuation: &continuation, host: host)
+        {
+        case .proceed: break
+        case .retryLoop: continue
+        case .stopTurn: return
+        }
+      }
+      let retry = agyManualRetry
+      agyManualRetry = nil
       guard
-        let result = await promptOnce(
-          budget, continuation: continuation, turnState: turnState, host: host),
-        !host.isClosing
+        let (result, handling) = await deliver(
+          &budget, continuation: continuation, turnState: turnState, agyManualRetry: retry,
+          host: host)
       else {
         turn = nil
         activityStartedAt = nil
         return
       }
-      budget.steeredDeliveries += turnState.steeredDeliveries
-      let isHandingOff = turnState.isHandingOff
-      let closeTools: Bool
-      if case .completed = result, !isHandingOff { closeTools = false } else { closeTools = true }
-      emitEffect(transcript.endTurn(closeRunningTools: closeTools), emitsLiveProgress: false)
-      reportExceededQuota(result, host: host)
-      budget.hasProgress =
-        budget.hasProgress || transcript.hasProgress(since: budget.turnStartCommittedCount)
-      let handling: HarnessTurnHandling
-      if isHandingOff {
-        handling = await host.handOffTurn(self, budget: budget)
-      } else if case .failed(let failure) = result, case .quotaExceeded = failure.kind {
-        handling = await host.handleTurnQuotaExceeded(self, failure: failure, budget: budget)
-      } else {
-        handling = .finish(result)
-      }
       if closeStoppedTurn(turnState, host: host) { return }
       let unhandledResult: HarnessTurnResult =
-        isHandingOff ? .failed(.general(HarnessMessages.turnConnectionLostError)) : result
+        turnState.isHandingOff
+        ? .failed(.general(HarnessMessages.turnConnectionLostError)) : result
       switch handling {
       case .continueTurn(let next):
         guard let continued = continuedTurnState(budget) else {
@@ -136,18 +137,103 @@ extension HarnessSession {
     }
   }
 
-  private func reportExceededQuota(_ result: HarnessTurnResult, host: HarnessSessionHost) {
+  private enum PreDeliveryStep {
+    case proceed
+    case retryLoop
+    case stopTurn
+  }
+
+  private func resolvePreDeliveryContinuation(
+    _ budget: inout ActiveTurnBudget,
+    reason: HarnessAutoFallbackReason,
+    turnState: inout HarnessTurnState,
+    continuation: inout HarnessMessages.TurnContinuation?,
+    host: any HarnessSessionHost
+  ) async -> PreDeliveryStep {
+    let handling = await host.continueDeliveredTurn(self, budget: &budget, reason: reason)
+    if closeStoppedTurn(turnState, host: host) { return .stopTurn }
+    switch handling {
+    case .continueTurn(let next):
+      guard let continued = continuedTurnState(budget) else {
+        finishTurn(.failed(.general(HarnessMessages.turnConnectionLostError)), host: host)
+        return .stopTurn
+      }
+      continuation = next
+      turnState = continued
+      turn = continued
+      host.onSessionStateChanged(self)
+      return .retryLoop
+    case .suspended:
+      turn = nil
+      host.onSessionStateChanged(self)
+      return .stopTurn
+    case .finish(let finalResult):
+      finishTurn(finalResult, host: host)
+      return .stopTurn
+    case .notApplicable:
+      guard !stopped else {
+        turn = nil
+        activityStartedAt = nil
+        return .stopTurn
+      }
+      guard continuedTurnState(budget) != nil else {
+        finishTurn(.failed(.general(HarnessMessages.turnConnectionLostError)), host: host)
+        return .stopTurn
+      }
+      return .proceed
+    }
+  }
+
+  private func deliver(
+    _ budget: inout ActiveTurnBudget, continuation: HarnessMessages.TurnContinuation?,
+    turnState: HarnessTurnState, agyManualRetry: HarnessAgyManualRetry?,
+    host: HarnessSessionHost
+  ) async -> (HarnessTurnResult, HarnessTurnHandling)? {
+    let agyAdapter = kind == .agy ? connection?.adapterCommand : nil
+    guard
+      let result = await promptOnce(
+        budget, continuation: continuation, turnState: turnState, host: host),
+      !host.isClosing
+    else {
+      return nil
+    }
+    let isHandingOff = turnState.isHandingOff
+    if !isHandingOff, case .completed(let meta) = result, let retry = agyManualRetry,
+      retry.adapter == agyAdapter, retry.matches(meta.model)
+    {
+      host.onSessionUsageSignal(.agyRetrySucceeded(retry, completedModel: meta.model))
+    }
+    budget.handoffTokenAtLastPrompt = lastHandoffToken
+    budget.steeredDeliveries += turnState.steeredDeliveries
+    let closeTools: Bool
+    if case .completed = result, !isHandingOff { closeTools = false } else { closeTools = true }
+    emitEffect(transcript.endTurn(closeRunningTools: closeTools), emitsLiveProgress: false)
+    let recordOutcome = reportExceededQuota(result, agyAdapter: agyAdapter, host: host)
+    budget.hasProgress =
+      budget.hasProgress || transcript.hasProgress(since: budget.turnStartCommittedCount)
+    if isHandingOff {
+      return (result, await host.handOffTurn(self, budget: budget))
+    }
+    guard case .failed(let failure) = result, case .quotaExceeded = failure.kind else {
+      return (result, .finish(result))
+    }
+    return (
+      result,
+      await host.handleTurnQuotaExceeded(
+        self, failure: failure, recordOutcome: recordOutcome, budget: &budget)
+    )
+  }
+
+  private func reportExceededQuota(
+    _ result: HarnessTurnResult,
+    agyAdapter: HarnessAdapterCommand?,
+    host: HarnessSessionHost
+  ) -> HarnessUsageStore.RuntimeQuotaRecordOutcome? {
     guard case .failed(let failure) = result, case .quotaExceeded(let detail) = failure.kind,
       detail.source == .acpError
-    else { return }
-    let hints =
-      kind == .claude
-      ? currentModelChoice.flatMap {
-        $0.options.isEmpty ? nil : HarnessQuotaModelHints(claudeChoice: $0)
-      }
-      : nil
-    host.onSessionUsageSignal(
-      .quotaExceeded(kind: kind, model: currentModel, sessionModelHints: hints, detail: detail))
+    else { return nil }
+    return host.onSessionQuotaExceededSignal(
+      quotaExceededSignal(detail, agyAdapter: agyAdapter))
   }
 
   private func closeStoppedTurn(
@@ -180,8 +266,8 @@ extension HarnessSession {
     }
     let token = connectionToken
     let prompt = HarnessMessages.turnPrompt(
-      budget, continuation: continuation, cliCommands: cliCommands,
-      mcpNames: mcpConnectionNames)
+      budget, continuation: continuation, handoffToken: lastHandoffToken,
+      cliCommands: cliCommands, mcpNames: mcpConnectionNames)
     do {
       let stopReason: HarnessACPStopReason
       do {

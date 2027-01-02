@@ -43,6 +43,13 @@ enum HarnessAgentKind: String, CaseIterable, Sendable {
     }
   }
 
+  var managedAdapterEnvironment: [String: String] {
+    switch self {
+    case .agy: ["AGY_CLI_DISABLE_AUTO_UPDATE": "true"]
+    case .claude, .codex: [:]
+    }
+  }
+
   private static let claudeDisallowedTools = ["EnterPlanMode"]
 
   var sessionMeta: [String: HarnessJSONValue] {

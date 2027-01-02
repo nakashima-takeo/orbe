@@ -9,87 +9,177 @@ extension HarnessModelProbeStoreTests {
     let runtime = openRuntime()
     defer { runtime.finalizeForTermination() }
     let catalog = runtime.effortCatalog
+    let codex = runtime.probeSource(for: .codex, workspaceId: nil, customAdapterCommand: nil)
+    let otherCodex = runtime.probeSource(
+      for: .codex, workspaceId: nil, customAdapterCommand: "other-codex")
+    let claude = runtime.probeSource(for: .claude, workspaceId: nil, customAdapterCommand: nil)
     catalog.recordFetched(
       [
         "a": candidates(["low", "high"], recommended: "low"),
         "b": candidates(["high"], recommended: "high"),
-      ], for: .codex, startedAt: .now)
+      ], for: .codex, startedAt: .now, source: codex)
 
     catalog.record(
       .reported(
         kind: .codex, model: "a", effort: reported([("low", "速い"), ("max", nil)]),
-        connectedAt: .now))
+        connectedAt: .now, source: codex))
     XCTAssertEqual(
-      catalog.candidates(for: .codex, model: "a"),
+      catalog.candidates(for: codex, model: "a"),
       candidates(["low", "max"], details: ["low": "速い"], recommended: "low"),
       "接続の報告は選択肢と説明を更新し、推奨値を保つ")
     XCTAssertEqual(
-      catalog.candidates(for: .codex, model: "b"), candidates(["high"], recommended: "high"))
+      catalog.candidates(for: codex, model: "b"), candidates(["high"], recommended: "high"))
 
     catalog.recordFetched(
-      ["a": candidates(["low", "ultra"], recommended: "ultra")], for: .codex, startedAt: .now)
+      ["a": candidates(["low", "ultra"], recommended: "ultra")], for: .codex, startedAt: .now,
+      source: codex)
     XCTAssertEqual(
-      catalog.candidates(for: .codex, model: "a"),
+      catalog.candidates(for: codex, model: "a"),
       candidates(["low", "ultra"], details: ["low": "速い"], recommended: "ultra"),
-      "取得は選択肢と推奨値を更新し、説明を保つ")
+      "取得は選択肢と推奨値を更新し、同一実行先の説明を保つ")
+    catalog.recordFetched(
+      ["a": candidates(["low", "ultra"], recommended: "ultra")], for: .codex, startedAt: .now,
+      source: otherCodex)
+    XCTAssertNil(
+      catalog.candidates(for: otherCodex, model: "a")?.options.option("low")?.detail,
+      "別実行先の説明文は混入させない")
 
     catalog.record(
       .reported(
         kind: .claude, model: "c", effort: reported([("default", nil), ("high", nil)]),
-        connectedAt: .now))
+        connectedAt: .now, source: claude))
     XCTAssertEqual(
-      catalog.candidates(for: .claude, model: "c"), candidates(["high"], isFetched: false),
+      catalog.candidates(for: claude, model: "c"), candidates(["high"], isFetched: false),
       "claude の default は送っても CLI の設定へ戻らないので選ばせない")
-
-    XCTAssertEqual(
-      HarnessEffortCatalog(store: runtime.conversationStore).candidates, catalog.candidates)
   }
 
   func testConnectionStartedBeforeTheLatestFetchOnlyAddsMissingDetails() {
     let runtime = openRuntime()
     defer { runtime.finalizeForTermination() }
     let catalog = runtime.effortCatalog
+    let codex = runtime.probeSource(for: .codex, workspaceId: nil, customAdapterCommand: nil)
     let effort = reported([("low", "速い"), ("high", nil)])
     let connectedBefore = ContinuousClock.now
+    let fetchedAt = connectedBefore.advanced(by: .milliseconds(1))
     catalog.recordFetched(
-      ["a": candidates(["low", "max"], recommended: "max")], for: .codex, startedAt: .now)
+      ["a": candidates(["low", "max"], recommended: "max")], for: .codex, startedAt: fetchedAt,
+      source: codex)
 
     catalog.record(
-      .reported(kind: .codex, model: "a", effort: effort, connectedAt: connectedBefore))
+      .reported(
+        kind: .codex, model: "a", effort: effort, connectedAt: connectedBefore, source: codex))
     XCTAssertEqual(
-      catalog.candidates(for: .codex, model: "a"),
+      catalog.candidates(for: codex, model: "a"),
       candidates(["low", "max"], details: ["low": "速い"], recommended: "max"))
 
-    catalog.record(.reported(kind: .codex, model: "a", effort: effort, connectedAt: .now))
+    let newerConnected = fetchedAt.advanced(by: .milliseconds(1))
+    let latestConnected = newerConnected.advanced(by: .milliseconds(1))
+    catalog.record(
+      .reported(
+        kind: .codex, model: "a", effort: reported([("low", nil), ("ultra", nil)]),
+        connectedAt: latestConnected, source: codex))
     XCTAssertEqual(
-      catalog.candidates(for: .codex, model: "a"),
-      candidates(["low", "high"], details: ["low": "速い"]))
+      catalog.candidates(for: codex, model: "a"),
+      candidates(["low", "ultra"], details: ["low": "速い"], recommended: nil))
+
+    catalog.record(
+      .reported(
+        kind: .codex, model: "a",
+        effort: reported([("low", nil), ("ultra", "最上位"), ("high", nil)]),
+        connectedAt: newerConnected, source: codex))
+    XCTAssertEqual(
+      catalog.candidates(for: codex, model: "a"),
+      candidates(["low", "ultra"], details: ["low": "速い", "ultra": "最上位"], recommended: nil),
+      "新接続より古い接続の再報告は選択肢を巻き戻さず説明文のみ補完する")
+  }
+
+  func testConversationOnAnotherCommandDoesNotMixDetailsIntoFetchedEfforts() {
+    let catalog = HarnessEffortCatalog()
+    let targetA = HarnessProbeSource(kind: .agy, customAdapterCommand: "a acp")
+    let targetB = HarnessProbeSource(kind: .agy, customAdapterCommand: "b acp")
+    catalog.recordFetched(
+      ["a": candidates(["low", "max"])], for: .agy, startedAt: .now, source: targetA)
+    let effort = reported([("low", "速い"), ("high", nil)])
+
+    catalog.record(
+      .reported(kind: .agy, model: "a", effort: effort, connectedAt: .now, source: targetB))
+    XCTAssertEqual(
+      catalog.fetchedCandidates(for: targetA)["a"], candidates(["low", "max"]))
+    XCTAssertEqual(
+      catalog.candidates(for: targetB, model: "a"),
+      candidates(["low", "high"], details: ["low": "速い"], isFetched: false))
+    XCTAssertNil(catalog.fetchedCandidates(for: targetB)["a"])
+
+    catalog.record(
+      .reported(kind: .agy, model: "a", effort: effort, connectedAt: .now, source: targetA))
+    XCTAssertEqual(
+      catalog.fetchedCandidates(for: targetA)["a"],
+      candidates(["low", "max"], details: ["low": "速い"]))
+    XCTAssertEqual(
+      catalog.candidates(for: targetA, model: "a"),
+      candidates(["low", "high"], details: ["low": "速い"], isFetched: false))
+  }
+
+  func testAnOlderConnectionCannotRemoveTheEffortsOfANewerConnection() {
+    let catalog = HarnessEffortCatalog()
+    let source = HarnessProbeSource(kind: .agy, customAdapterCommand: "a acp")
+    let before = ContinuousClock.now
+    let fetchedAt = before.advanced(by: .milliseconds(1))
+    let newer = fetchedAt.advanced(by: .milliseconds(1))
+    catalog.recordFetched(
+      ["a": candidates(["low"])], for: .agy, startedAt: fetchedAt, source: source)
+    catalog.record(
+      .reported(
+        kind: .agy, model: "a", effort: reported([("high", nil)]),
+        connectedAt: newer, source: source))
+    catalog.record(
+      .reported(
+        kind: .agy, model: "a", effort: reported([("low", "速い")]),
+        connectedAt: before, source: source))
+    XCTAssertEqual(catalog.candidates(for: source, model: "a")?.options.map(\.value), ["high"])
+    XCTAssertEqual(catalog.fetchedCandidates(for: source)["a"]?.options.first?.detail, "速い")
+  }
+
+  func testAgyRecordFetchedPreservesConversationReportedEfforts() {
+    let catalog = HarnessEffortCatalog()
+    let source = HarnessProbeSource(kind: .agy, customAdapterCommand: "a acp")
+    catalog.record(
+      .reported(
+        kind: .agy, model: "gemini-x",
+        effort: reported([("low", "速い"), ("high", "高精度")]),
+        connectedAt: .now, source: source))
+    catalog.recordFetched(
+      ["gemini-x": candidates([])], for: .agy, startedAt: .now, source: source)
+    XCTAssertEqual(
+      catalog.candidates(for: source, model: "gemini-x"),
+      candidates(["low", "high"], details: ["low": "速い", "high": "高精度"], isFetched: false))
+    XCTAssertEqual(catalog.fetchedCandidates(for: source)["gemini-x"]?.options, [])
   }
 
   func testOnlyTheModelsInTheLatestFetchStayFetchedUntilTheAdapterIsReplaced() {
     let runtime = openRuntime()
     defer { runtime.finalizeForTermination() }
     let catalog = runtime.effortCatalog
+    let codex = runtime.probeSource(for: .codex, workspaceId: nil, customAdapterCommand: nil)
+    let claude = runtime.probeSource(for: .claude, workspaceId: nil, customAdapterCommand: nil)
     let details = ["low": "速い"]
     let a = candidates(["low"], details: details)
     let b = candidates(["high"], recommended: "high")
     let unsupported = candidates([])
-    catalog.recordFetched(["a": a, "b": b, "c": unsupported], for: .codex, startedAt: .now)
-    catalog.recordFetched(["b": b, "c": unsupported], for: .claude, startedAt: .now)
+    catalog.recordFetched(
+      ["a": a, "b": b, "c": unsupported], for: .codex, startedAt: .now, source: codex)
+    catalog.recordFetched(
+      ["b": b, "c": unsupported], for: .claude, startedAt: .now, source: claude)
 
-    catalog.recordFetched(["a": a, "c": unsupported], for: .codex, startedAt: .now)
-    let unfetchedB = candidates(["high"], recommended: "high", isFetched: false)
-    XCTAssertEqual(catalog.candidates[.codex], ["a": a, "b": unfetchedB, "c": unsupported])
+    catalog.recordFetched(["a": a, "c": unsupported], for: .codex, startedAt: .now, source: codex)
+    XCTAssertEqual(catalog.fetchedCandidates(for: codex), ["a": a, "c": unsupported])
+    XCTAssertNil(catalog.candidates(for: codex, model: "b"))
 
     runtime.invalidateAdapterConfiguration(for: .codex)
-    XCTAssertEqual(
-      catalog.candidates,
-      [
-        .codex: ["a": candidates(["low"], details: details, isFetched: false), "b": unfetchedB],
-        .claude: ["b": b, "c": unsupported],
-      ], "effort を変えられないという情報は、入れ替え前のアダプタのものなので残さない")
-    XCTAssertEqual(
-      HarnessEffortCatalog(store: runtime.conversationStore).candidates, catalog.candidates)
+    let nextCodex = runtime.probeSource(for: .codex, workspaceId: nil, customAdapterCommand: nil)
+    XCTAssertTrue(catalog.fetchedCandidates(for: nextCodex).isEmpty)
+    XCTAssertNil(catalog.candidates(for: nextCodex, model: "a"))
+    XCTAssertEqual(catalog.fetchedCandidates(for: claude), ["b": b, "c": unsupported])
   }
 
   func testForcedFetchUpdatesEffortsButKeepsTheModelsOfARunningConversation() throws {
@@ -99,6 +189,7 @@ extension HarnessModelProbeStoreTests {
       runtime.finalizeForTermination()
     }
     let catalog = runtime.effortCatalog
+    let claude = runtime.probeSource(for: .claude, workspaceId: nil, customAdapterCommand: nil)
     let beforeConversation = ContinuousClock.now
     let hub = try HarnessEngineTestSupport.awaitMain {
       try await runtime.hubRegistry.openNew(
@@ -110,118 +201,101 @@ extension HarnessModelProbeStoreTests {
     }
     let models = try XCTUnwrap(hub.modelChoice())
     let latest = candidates(["low", "ultra"], recommended: "ultra")
+    let other = HarnessModelChoice(
+      configId: "model", currentValue: "other",
+      options: [HarnessACPSelectOption(value: "other", name: "other")])
     provider.outcomes.set([
       .claude: .fetched(
-        choice: HarnessModelChoice(
-          configId: "model", currentValue: "other",
-          options: [HarnessACPSelectOption(value: "other", name: "other")]),
-        origin: .acp, efforts: [HarnessEffortTestCase.small: latest])
+        choice: other, origin: .acp, efforts: [HarnessEffortTestCase.small: latest])
     ])
 
     catalog.recordFetched(
-      [HarnessEffortTestCase.small: latest], for: .claude, startedAt: beforeConversation)
+      [HarnessEffortTestCase.small: latest], for: .claude, startedAt: beforeConversation,
+      source: claude)
     hub.submitHuman("!effort-update low")
     HarnessEngineTestSupport.waitForOutcomes(in: hub, atLeast: 1)
     XCTAssertEqual(
-      catalog.candidates(for: .claude, model: HarnessEffortTestCase.small)?.options.map(\.value),
+      catalog.candidates(for: claude, model: HarnessEffortTestCase.small)?.options.map(\.value),
       ["low", "medium", "high", "xhigh"], "取得より後に始めた会話の報告は候補に反映される")
 
     let result = try HarnessEngineTestSupport.awaitMain {
       await runtime.modelProbeStore.fetchModels(for: .claude, condition: .always)
     }
-    XCTAssertEqual(result, .preservedAuthoritative)
+    XCTAssertEqual(
+      result, .fetched(other, efforts: [HarnessEffortTestCase.small: latest]))
     XCTAssertEqual(provider.calls.get().count, 1)
     XCTAssertEqual(runtime.hubRegistry.cachedModelChoice(for: .claude), models)
 
     hub.submitHuman("!effort-update low")
     HarnessEngineTestSupport.waitForOutcomes(in: hub, atLeast: 2)
     XCTAssertEqual(
-      catalog.candidates(for: .claude, model: HarnessEffortTestCase.small), latest,
+      catalog.candidates(for: claude, model: HarnessEffortTestCase.small), latest,
       "取得より前から動いている会話の報告では戻らない")
   }
 
-  func testCLISettingIsReadOnlyWhereTheCLIMayBeLaunched() throws {
+  func testEffortRecheckUsesTheCallingWorkspaceAfterAnotherProbeFinishes() throws {
     let runtime = openRuntime()
     defer { runtime.finalizeForTermination() }
-    let store = runtime.modelProbeStore
-    provider.cliEfforts.set(["m": "high", "none": "high"])
-    let folders = try ["trusted", "untrusted"].map { name in
-      let folder = TestScratch.caseDir.appendingPathComponent(name, isDirectory: true)
-      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-      return folder.path
+    let (workspace, other, model) = (UUID(), UUID(), "gemini-3-pro")
+    runtime.effectiveSettingsForWorkspace = { id in
+      var settings = SettingsLayer()
+      settings[SettingKeys.harnessAdapterCommandAgy] = id == workspace ? "a acp" : "b acp"
+      return EffectiveSettings(settings)
     }
-    let (trusted, untrusted) = (folders[0], folders[1])
-    try HarnessEngineTestSupport.trust(trusted, in: runtime.configStore)
-    for kind in HarnessAgentKind.allCases {
-      runtime.effortCatalog.recordFetched(
-        ["m": candidates(["low", "high"]), "none": candidates([])], for: kind, startedAt: .now)
+    let choice = HarnessModelChoice(
+      configId: "model", currentValue: "", options: [.init(value: model, name: model)])
+    let probe = try XCTUnwrap(runtime.hubRegistry.agentModelOptionsProbe)
+    func fetch(_ id: UUID, efforts: [String]) throws -> HarnessModelProbeResult {
+      provider.outcomes.set([
+        .agy: .fetched(
+          choice: choice, origin: .cliModels,
+          efforts: [model: candidates(efforts, isFetched: false)])
+      ])
+      let response = try XCTUnwrap(
+        HarnessEngineTestSupport.awaitMain { await probe(.agy, .always, id, nil) })
+      return response.validated(for: runtime.probeSource(for: .agy, workspaceId: id))
     }
-    func setting(_ kind: HarnessAgentKind, _ model: String = "m", in folder: String) throws
-      -> String?
-    {
-      try HarnessEngineTestSupport.awaitMain {
-        await store.fetchCLIEffort(for: kind, model: model, folder: folder)
-      }
+    let policy = HarnessFallbackFixtures.policy(sources: [
+      .agy: .custom(command: "a acp", answersModelProbe: true)
+    ])
+    let request = HarnessJobLaunchRequest(
+      explicitKind: .agy, explicitModel: model, explicitEffort: "max", globalChain: [],
+      fallbackKind: .agy, fallbackModel: nil, lastManualModel: nil, policy: policy)
+    func resolve(_ result: HarnessModelProbeResult?) -> HarnessJobLaunchResolution {
+      let source = runtime.probeSource(for: .agy, workspaceId: workspace)
+      return HarnessFallbackResolver.resolveJobLaunch(
+        request, modelOptions: { _ in HarnessFallbackFixtures.cachedOptions([model]) },
+        effortCandidates: { _, requestedModel in
+          runtime.effortCatalog.fetchedCandidates(for: source)[requestedModel]
+        },
+        probe: result)
     }
-
-    XCTAssertEqual(try setting(.claude, in: trusted), "high")
-    XCTAssertNil(try setting(.claude, in: untrusted))
-    XCTAssertNil(try setting(.claude, "none", in: trusted), "effort を変えられないモデル")
-    XCTAssertNil(try setting(.agy, in: trusted), "agy は会話を開くまで分からない")
-    runtime.effortCatalog.record(.opened(kind: .agy, effort: "low"))
-    XCTAssertEqual(try setting(.agy, in: untrusted), "low", "agy では CLI を起動しない")
-
-    store.isAdapterMutating = { $0 == .codex }
-    XCTAssertNil(try setting(.codex, in: trusted), "アダプタの変更中")
-    store.markTerminating()
-    XCTAssertNil(try setting(.claude, in: trusted), "アプリの終了中")
+    _ = try fetch(other, efforts: ["low"])
+    let wsSource = runtime.probeSource(for: .agy, workspaceId: workspace)
+    runtime.effortCatalog.recordFetched(
+      [model: candidates(["low"])], for: .agy, startedAt: .now, source: wsSource)
+    XCTAssertEqual(resolve(nil), .needsModelProbe(kind: .agy, condition: .always))
+    let confirmed = try fetch(workspace, efforts: ["low", "max"])
+    let later = try fetch(other, efforts: ["low"])
+    XCTAssertEqual(provider.calls.get().map(\.command), ["b acp", "a acp", "b acp"])
+    let otherSource = runtime.probeSource(for: .agy, workspaceId: other)
+    XCTAssertEqual(
+      runtime.effortCatalog.candidates(for: otherSource, model: model)?.options.map(\.value),
+      ["low"])
+    XCTAssertEqual(
+      runtime.effortCatalog.candidates(for: wsSource, model: model)?.options.map(\.value),
+      ["low", "max"])
+    guard case .launch(let target) = resolve(confirmed) else {
+      return XCTFail("再取得で確認した effort の起動が拒否されました。")
+    }
+    XCTAssertEqual(target.effort?.effort, "max")
+    XCTAssertEqual(
+      resolve(later),
+      .explicitEffortUnavailable(
+        HarnessUnavailableEffort(kind: .agy, model: model, effort: "max", selectable: ["low"])))
   }
 
-  func testCLIDoesNotStartWhenTheFolderLosesTrustWhileItsCommandIsResolved() throws {
-    let requests = HarnessRequestLog()
-    let isResolving = LockedBox(false)
-    let release = DispatchSemaphore(value: 0)
-    let resolvePath: @Sendable () -> String = {
-      isResolving.set(true)
-      _ = release.wait(timeout: .now() + 10)
-      return "/usr/bin:/bin"
-    }
-    HarnessModelProbeProviderFactory.makeOverride = {
-      HarnessStandaloneModelProbeProvider(
-        adapterResolver: HarnessAdapterResolver(adaptersFolder: { nil }), pathProvider: resolvePath,
-        timeout: 10)
-    }
-    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
-    defer { runtime.finalizeForTermination() }
-    let folder = TestScratch.caseDir.path
-    try HarnessEngineTestSupport.trust(folder, in: runtime.configStore)
-    let command =
-      ([HarnessTestSupport.fakeACPPath] + requests.launchArguments
-      + ["--efforts-json", HarnessEffortTestCase.bothModels, "--cli-effort", "high"])
-      .map { "'\($0)'" }.joined(separator: " ")
-
-    for isRevoked in [false, true] {
-      requests.clear()
-      isResolving.set(false)
-      let setting = Task { @MainActor in
-        await runtime.modelProbeStore.fetchCLIEffort(
-          for: .claude, model: HarnessEffortTestCase.large, folder: folder,
-          customAdapterCommand: .some(command))
-      }
-      pumpMain(until: { isResolving.get() }, "コマンドの解決の開始")
-      if isRevoked {
-        let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: folder))
-        XCTAssertTrue(try runtime.configStore.revokeRepositoryTrust(scope: target.scope))
-      }
-      release.signal()
-
-      let value = try HarnessEngineTestSupport.awaitMain { await setting.value }
-      XCTAssertEqual(value, isRevoked ? nil : "high")
-      XCTAssertEqual(requests.sent, isRevoked ? [] : ["initialize", "session/options"])
-    }
-  }
-
-  private func reported(_ values: [(value: String, detail: String?)]) -> HarnessReportedEffort? {
+  func reported(_ values: [(value: String, detail: String?)]) -> HarnessReportedEffort? {
     HarnessReportedEffort([
       HarnessACPConfigOption(
         id: "effort", name: "effort", category: "thought_level", currentValue: values[0].value,
@@ -231,7 +305,7 @@ extension HarnessModelProbeStoreTests {
     ])
   }
 
-  private func candidates(
+  func candidates(
     _ values: [String], details: [String: String] = [:], recommended: String? = nil,
     isFetched: Bool = true
   ) -> HarnessEffortCandidates {

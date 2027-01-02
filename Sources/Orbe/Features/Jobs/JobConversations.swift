@@ -26,7 +26,7 @@ final class JobConversations {
     fileprivate let context: HarnessContextProvider
   }
 
-  private let runtime: HarnessRuntime
+  let runtime: HarnessRuntime
   var onHubChange: ((_ conversation: UUID) -> Void)?
 
   init(_ runtime: HarnessRuntime) { self.runtime = runtime }
@@ -49,7 +49,8 @@ final class JobConversations {
     guard request.step.continueFrom == nil else {
       return Opening(message: message, request: request, start: nil, context: context)
     }
-    let target = try await launchTarget(of: request.step, in: request.workspace)
+    let target = try await launchTarget(
+      of: request.step, in: request.workspace, cwd: request.folder)
     return Opening(message: message, request: request, start: (target, agent), context: context)
   }
 
@@ -188,37 +189,44 @@ final class JobConversations {
 
 extension JobConversations {
   private func launchTarget(
-    of step: HarnessStep, in workspace: UUID
+    of step: HarnessStep, in workspace: UUID, cwd: String
   ) async throws -> HarnessJobLaunchTarget {
-    var probe: HarnessAgentModelProbeOutcome?
+    var response: HarnessModelProbeResponse?
+    var probeOverride: HarnessModelProbeResult?
+    var invalidatedRetries = 0
     while true {
+      try Task.checkCancellation()
       let settings = settings(of: workspace)
       let inspection = HarnessWorkspaceInspection.make(
         settings: settings, runtime: runtime,
-        adapterStatuses: runtime.inspectAdapters(settings: settings))
-      let resolution = HarnessFallbackResolver.resolveJobLaunch(
-        try launchRequest(of: step, inspection),
-        modelOptions: { kind in
-          runtime.modelCatalog(settings: settings).entry(for: kind).options.map(\.value)
-        },
-        effortCandidates: { runtime.effortCatalog.candidates(for: $0, model: $1) },
+        adapterStatuses: runtime.inspectAdapters(settings: settings), workspaceId: workspace,
+        cwd: cwd)
+      let probe = resolvedProbe(
+        override: probeOverride, response: response, workspace: workspace, settings: settings,
+        cwd: cwd)
+      let resolution = resolveJobLaunch(
+        try launchRequest(of: step, inspection), workspace: workspace, settings: settings, cwd: cwd,
         probe: probe)
       switch resolution {
       case .launch(let target):
-        if await waitForInstall(of: target.kind, inspection) { continue }
+        if try await waitForInstall(of: target.kind, inspection) { continue }
         return target
       case .needsModelProbe(let kind, let condition):
-        if await waitForInstall(of: kind, inspection) { continue }
-        probe =
-          await runtime.hubRegistry.agentModelOptionsProbe?(kind, condition, workspace)
-          ?? .failed("the models cannot be read")
+        if try await waitForInstall(of: kind, inspection) { continue }
+        if let fallback = probeRetryOverride(probe: probe, retries: &invalidatedRetries) {
+          probeOverride = fallback
+          continue
+        }
+        let source = runtime.probeSource(for: kind, workspaceId: workspace, cwd: cwd)
+        response = await runtime.probeModels(from: source, condition: condition)
+        probeOverride = nil
       case .allFallbackCandidatesUnavailable(let resolution):
         return try candidateToRecover(in: resolution)
       case .explicitModelInvalid(let kind, let requested, let models):
         let known = models.isEmpty ? "" : "; its models are \(models.joined(separator: ", "))"
         throw Unavailable(reason: "\"\(requested)\" is not a model of \(kind.rawValue)\(known)")
       case .explicitModelOptionsUnavailable(let kind, let requested):
-        let detail = if case .failed(let reason) = probe { ": \(reason)" } else { "" }
+        let detail = probe?.failureReason.map { ": \($0)" } ?? ""
         throw Unavailable(
           reason: "could not read the models of \(kind.rawValue) to check \"\(requested)\"\(detail)"
         )
@@ -230,13 +238,61 @@ extension JobConversations {
     }
   }
 
+  private func resolvedProbe(
+    override: HarnessModelProbeResult?, response: HarnessModelProbeResponse?,
+    workspace: UUID, settings: EffectiveSettings, cwd: String
+  ) -> HarnessModelProbeResult? {
+    if let override { return override }
+    return response.map {
+      $0.launchResult(
+        for: runtime.probeSource(
+          for: $0.source.kind, workspaceId: workspace, settings: settings, cwd: cwd))
+    }
+  }
+
+  private func resolveJobLaunch(
+    _ request: HarnessJobLaunchRequest, workspace: UUID, settings: EffectiveSettings,
+    cwd: String, probe: HarnessModelProbeResult?
+  ) -> HarnessJobLaunchResolution {
+    HarnessFallbackResolver.resolveJobLaunch(
+      request,
+      modelOptions: { kind in
+        HarnessModelCatalog.resolveOptions(
+          for: kind, hubRegistry: runtime.hubRegistry,
+          source: runtime.probeSource(
+            for: kind, workspaceId: workspace, settings: settings, cwd: cwd))
+      },
+      effortCandidates: { kind, model in
+        let source = runtime.probeSource(
+          for: kind, workspaceId: workspace, settings: settings, cwd: cwd)
+        return runtime.effortCatalog.fetchedCandidates(for: source)[model]
+      },
+      probe: probe)
+  }
+
+  private func probeRetryOverride(
+    probe: HarnessModelProbeResult?, retries: inout Int
+  ) -> HarnessModelProbeResult? {
+    if probe == .invalidated {
+      retries += 1
+      if retries > HarnessFallbackResolver.maxInvalidatedModelProbeRetries {
+        return .failed(HarnessMessages.modelProbeCancelled)
+      }
+      return nil
+    }
+    guard let probe else { return nil }
+    return .failed(probe.failureReason ?? HarnessMessages.modelProbeCancelled)
+  }
+
   private func waitForInstall(
     of kind: HarnessAgentKind, _ inspection: HarnessWorkspaceInspection
-  ) async -> Bool {
+  ) async throws -> Bool {
+    try Task.checkCancellation()
     guard inspection.environment.adapterStatuses[kind]?.resolution == .installing,
       let install = runtime.adapterCoordinator.installTask(for: kind)
     else { return false }
-    await install.value
+    _ = try await HarnessTaskWait.value(of: install)
+    try Task.checkCancellation()
     return true
   }
 
@@ -263,7 +319,10 @@ extension JobConversations {
   ) throws(Unavailable) -> HarnessJobLaunchTarget {
     let candidates = zip(resolution.chain, resolution.evaluations)
     let recovering = candidates.first { _, evaluation in
-      if case .quotaReached = evaluation.unavailability { true } else { false }
+      switch evaluation.unavailability {
+      case .quotaReached: true
+      case .manualRetryRequired, .adapterUnavailable, .reserved, nil: false
+      }
     }
     guard let (candidate, _) = recovering else {
       throw Unavailable(
@@ -272,93 +331,6 @@ extension JobConversations {
     return HarnessJobLaunchTarget(
       kind: candidate.kind, model: candidate.model, initialModelMode: .required,
       autoFallbackDisabled: false)
-  }
-
-  private static let noUsableCandidate = "no candidate of the fallback priority can be used"
-
-  static func reason(_ exhausted: HarnessFallbackExhaustedDetail, isPinned: Bool) -> String {
-    let candidates = exhausted.candidates.map { candidate in
-      let detail =
-        switch candidate.reason {
-        case .quotaExhausted(let pool, let reset):
-          quota(pool, isUsedUp: true, until: reset.map(Date.init(millisSince1970:)))
-        case .thresholdReached(let pool, _, let reset):
-          quota(pool, isUsedUp: false, until: reset.map(Date.init(millisSince1970:)))
-        case .poolReserved: reserved
-        case .adapterUnavailable: "its CLI is unavailable"
-        case .switchFailed(let detail): HarnessTextSanitizer.sanitizeTitle(detail)
-        }
-      return unusable(candidate.kind, candidate.model, detail)
-    }
-    return ((isPinned ? [] : [noUsableCandidate]) + candidates).joined(separator: "\n")
-  }
-
-  private static func reason(_ unavailable: HarnessUnavailableEffort) -> String {
-    let target = "\(unavailable.kind.rawValue)/\(unavailable.model)"
-    let problem = "\"\(unavailable.effort)\" is not an effort of \(target)"
-    return switch unavailable.selectable {
-    case nil: "\(problem); remove effort to use the default of the model"
-    case []?: "\(target) has no effort setting; remove effort"
-    case let efforts?: "\(problem); its efforts are \(efforts.joined(separator: ", "))"
-    }
-  }
-
-  private func reason(_ evaluations: [HarnessCandidateEvaluation]) -> String {
-    let isAdapterUnavailable = evaluations.contains {
-      if case .adapterUnavailable = $0.unavailability { true } else { false }
-    }
-    return (evaluations.map(reason) + (isAdapterUnavailable ? [Self.adapterSettings] : []))
-      .joined(separator: "\n")
-  }
-
-  private func reason(_ evaluation: HarnessCandidateEvaluation) -> String {
-    let detail: String? =
-      switch evaluation.unavailability {
-      case .adapterUnavailable(let error): adapterProblem(error)
-      case .reserved: Self.reserved
-      case .quotaReached(_, let isHardLimit, let slot, let recoveryAt, _):
-        Self.quota(
-          slot.map(HarnessUsagePresentation.windowLabel), isUsedUp: isHardLimit, until: recoveryAt)
-      case nil: nil
-      }
-    return Self.unusable(evaluation.kind, evaluation.model, detail)
-  }
-
-  private func reason(_ error: HarnessAdapterError) -> String {
-    "\(adapterProblem(error)) \(Self.adapterSettings)"
-  }
-
-  private func adapterProblem(_ error: HarnessAdapterError) -> String {
-    let problem = error.localizedMessage(.en)
-    guard error.isMissingAdapter else { return problem }
-    let coordinator = runtime.adapterCoordinator
-    let kinds = error.focusKind.map { [$0] } ?? HarnessAgentKind.allCases
-    if let failure = kinds.compactMap({ coordinator.errorByKind[$0] }).first {
-      return "\(problem) The installation failed: \(failure.localizedMessage(.en))"
-    }
-    if let failure = coordinator.registryError {
-      return "\(problem) The Official Registry could not be read: \(failure.localizedMessage(.en))"
-    }
-    return problem
-  }
-
-  private static let adapterSettings = "Install or fix it in Settings > Harness > ACP Adapters."
-
-  private static let reserved = "its quota is reserved"
-
-  private static func quota(_ name: String?, isUsedUp: Bool, until recovery: Date?) -> String {
-    [
-      "the", name.map { HarnessTextSanitizer.sanitizeTitle($0) },
-      isUsedUp ? "quota is used up" : "quota has reached the switch threshold",
-      recovery.map { "until \(SessionEvent.iso8601($0))" },
-    ].compactMap(\.self).joined(separator: " ")
-  }
-
-  private static func unusable(
-    _ kind: HarnessAgentKind, _ model: String?, _ detail: String?
-  ) -> String {
-    let target = [kind.rawValue, model].compactMap(\.self).joined(separator: "/")
-    return "\(target) cannot be used" + (detail.map { ": \($0)" } ?? "")
   }
 }
 

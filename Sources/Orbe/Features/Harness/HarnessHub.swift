@@ -7,6 +7,7 @@ final class HarnessHub: HarnessSessionHost {
   let conversationId: String
   let cwd: String
   let workspaceId: UUID
+  let contextWorkspaceId: UUID
   let workspaceRootPath: String
   let origin: HarnessConversationOrigin
   let owner: HarnessConversationOwner
@@ -19,32 +20,44 @@ final class HarnessHub: HarnessSessionHost {
   let cancelGrace: TimeInterval
   let createdAt: Date
 
-  var onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
+  var onModelChoiceUpdated: HarnessModelChoiceObserver?
+  var onSessionModelChoiceRecorded:
+    (@MainActor (HarnessProbeSource, HarnessModelChoice, HarnessCacheValidityScope) -> Void)?
+  var onConnectionChanged: (@MainActor () -> Void)?
   var onQuotaModelHintsSourceChanged: (@MainActor () -> Void)?
   var nextModelChoiceObservationSeq: (@MainActor () -> UInt64)?
   var onFatal: ((String) -> Void)?
-  var onUsageSignal: ((HarnessUsageSignal) -> Void)?
+  var onUsageSignal: ((HarnessUsageSignal) -> Void)? {
+    didSet { usageSignalWithOutcome = nil }
+  }
+  var usageSignalWithOutcome:
+    (@MainActor (HarnessUsageSignal) -> HarnessUsageStore.RuntimeQuotaRecordOutcome?)?
   var onFatalShutdownStarted: ((Task<Void, Never>) -> Void)?
-  var agyQuotaVerifier: (@MainActor (String?) async -> HarnessAgyExhaustionVerification)?
+  var agyQuotaVerifier:
+    (@MainActor (String?, HarnessAgyUsageCommand) async -> HarnessAgyExhaustionVerification)?
   var listModelsProvider: (@MainActor (HarnessListModelsInput) async throws -> String)?
   var fallbackLaunchContextProvider: (@MainActor () -> HarnessFallbackLaunchContext?)?
+  var installationGenerationProvider: (@MainActor (HarnessAgentKind) -> UInt64)?
+  var probeSourceProvider: (@MainActor (HarnessAgentKind) -> HarnessProbeSource?)?
   var agentModelOptionsProvider:
-    (@MainActor (HarnessAgentKind, HarnessSession) -> [HarnessModelCatalogOption])?
+    (@MainActor (HarnessAgentKind, HarnessSession) -> HarnessModelCatalogResolvedOptions)?
   var effortCandidatesProvider: (@MainActor (HarnessAgentKind, String) -> HarnessEffortCandidates?)?
   var agentModelOptionsProbe:
     (
       @MainActor (HarnessAgentKind, HarnessModelProbeCondition) async ->
-        HarnessAgentModelProbeOutcome
+        HarnessModelProbeResponse?
     )?
   var onManualModelSelection: (@MainActor (HarnessAgentKind, String?) -> Void)?
-  var effortPolicyProvider: (@MainActor () -> HarnessEffortPolicy)?
+  var effortPolicyProvider:
+    (@MainActor (HarnessAgentKind, HarnessProbeSource?) -> HarnessEffortPolicy)?
   var onEffortObserved: (@MainActor (HarnessEffortObservation) -> Void)?
   var now: () -> Date = { Date() }
   var monotonicNow: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
   var recoveryServices = HarnessRecoveryServices.standalone
-  private(set) var verifiedModelChoices: [HarnessAgentKind: HarnessModelChoice] = [:]
+  private var verifiedModelChoices: [HarnessAgentKind: VerifiedModelChoice] = [:]
   private(set) var adapterConfigurationGenerations: [HarnessAgentKind: UInt64] = [:]
   private(set) var modelChoiceObservationSeqByKind: [HarnessAgentKind: UInt64] = [:]
+  var pendingAgyRetry: PendingAgyRetry?
   var rootExhaustedStopBanner: HarnessFallbackExhaustedDetail?
   var nextTurnModel: HarnessNextTurnModel?
   var lastRecoveryWaitGeneration: UInt64 = 0
@@ -90,10 +103,11 @@ final class HarnessHub: HarnessSessionHost {
 
   private var observers: [(id: UUID, handler: (HarnessHubEvent) -> Void)] = []
 
-  init(metadata: Metadata, runtime: RuntimeDependencies) {
+  init(metadata: Metadata, runtime: RuntimeDependencies, contextWorkspaceId: UUID? = nil) {
     self.conversationId = metadata.conversationId
     self.cwd = metadata.cwd
     self.workspaceId = metadata.workspaceId
+    self.contextWorkspaceId = contextWorkspaceId ?? metadata.workspaceId
     self.workspaceRootPath = metadata.workspaceRootPath
     self.origin = metadata.origin
     self.title = metadata.title
@@ -212,11 +226,14 @@ extension HarnessHub {
     rootExhaustedStopBanner != nil || sessionList.contains { $0.recoveryWait != nil }
   }
 
-  func verifiedModelChoice(for kind: HarnessAgentKind) -> HarnessModelChoice? {
+  func verifiedModelChoice(for kind: HarnessAgentKind, validFor source: HarnessProbeSource? = nil)
+    -> HarnessModelChoice?
+  {
     guard let choice = verifiedModelChoices[kind], hasActiveRecoveryWaitOrExhaustedBanner else {
       return nil
     }
-    return choice
+    if let source, !choice.source.hasSameTarget(as: source) { return nil }
+    return choice.choice
   }
 
   func pruneVerifiedModelChoicesIfInactive() {
@@ -226,8 +243,20 @@ extension HarnessHub {
     if hadClaude { onQuotaModelHintsSourceChanged?() }
   }
 
-  func clearVerifiedModelChoice(for kind: HarnessAgentKind) {
+  func clearVerifiedModelChoice(
+    for kind: HarnessAgentKind, matching source: HarnessProbeSource? = nil
+  ) {
+    if let source, verifiedModelChoices[kind]?.source.hasSameTarget(as: source) != true { return }
     verifiedModelChoices.removeValue(forKey: kind)
+  }
+
+  func expireVerifiedModelChoice(
+    for kind: HarnessAgentKind, scope: HarnessAdapterInvalidationScope
+  ) {
+    guard let entry = verifiedModelChoices[kind] else { return }
+    var validity = HarnessCacheValidityScope.all
+    validity.expire(for: scope, customAdapterCommand: entry.source.customAdapterCommand)
+    if !validity.contains(contextWorkspaceId) { verifiedModelChoices.removeValue(forKey: kind) }
   }
 
   func invalidateAdapterConfiguration(for kind: HarnessAgentKind) {
@@ -239,32 +268,38 @@ extension HarnessHub {
   }
 
   func recordModelChoice(
-    _ choice: HarnessModelChoice?, for kind: HarnessAgentKind, isRecoveryVerification: Bool = false
+    _ choice: HarnessModelChoice?, from source: HarnessProbeSource,
+    validity: HarnessCacheValidityScope = .all,
+    isRecoveryVerification: Bool = false
   ) {
     guard !closing, let choice else { return }
+    let kind = source.kind
     guard !choice.options.isEmpty else {
       if kind == .claude { onQuotaModelHintsSourceChanged?() }
       return
     }
     if isRecoveryVerification {
-      if hasActiveRecoveryWaitOrExhaustedBanner { verifiedModelChoices[kind] = choice }
+      if hasActiveRecoveryWaitOrExhaustedBanner, validity.contains(contextWorkspaceId) {
+        verifiedModelChoices[kind] = VerifiedModelChoice(choice: choice, source: source)
+      }
     } else {
       modelChoiceObservationSeqByKind[kind] = nextModelChoiceObservationSeq?()
-      clearVerifiedModelChoice(for: kind)
+      clearVerifiedModelChoice(for: kind, matching: source)
+    }
+    guard !validity.isEmpty else {
+      if kind == .claude { onQuotaModelHintsSourceChanged?() }
+      return
     }
     guard store?.updateModelCache(kind: kind, choice: choice) != false else {
       if kind == .claude { onQuotaModelHintsSourceChanged?() }
       return
     }
-    onModelChoiceUpdated?(kind, choice)
+    onSessionModelChoiceRecorded?(source, choice, validity)
+    onModelChoiceUpdated?(source, choice)
   }
 }
 
 extension HarnessHub {
-  func onRootStartingInboxEnqueued() {
-    setUnreadCompletion(false)
-  }
-
   func onSessionCommitted(_ session: HarnessSession, entries: [HarnessEntry]) {
     guard !closing else { return }
     let didChangeTitle = materializeIfFirstRootDelivery(session: session, entries: entries)
@@ -272,36 +307,6 @@ extension HarnessHub {
     flushDatabaseIfReady()
     if didChangeTitle { notify(.titleChanged(title)) }
     notify(.entriesAppended(sessionId: session.id, entries: entries))
-  }
-
-  func onSessionPendingChanged(_ session: HarnessSession, emitsLiveProgress: Bool) {
-    guard !closing else { return }
-    if emitsLiveProgress {
-      emitLiveProgressIfChanged(for: session)
-    }
-    notify(.pendingChanged(sessionId: session.id))
-  }
-
-  func onSessionStateChanged(_ session: HarnessSession) {
-    guard !closing else { return }
-    notify(.sessionsChanged)
-  }
-
-  func onSessionConnected(_ session: HarnessSession, modelChoice: HarnessModelChoice?) {
-    guard !closing else { return }
-    recordModelChoice(modelChoice, for: session.kind)
-    recordOpeningEffort(of: session)
-    recordAvailableCommands(of: session)
-    flushDatabaseIfReady()
-  }
-
-  func onSessionConfigUpdated(_ session: HarnessSession, modelChoice: HarnessModelChoice?) {
-    guard !closing else { return }
-    recordModelChoice(modelChoice, for: session.kind)
-    recordReportedEffort(of: session)
-    if session.kind == .claude, modelChoice == nil { onQuotaModelHintsSourceChanged?() }
-    flushDatabaseIfReady()
-    notify(.sessionsChanged)
   }
 
   func withDatabaseBatch<T>(_ body: () throws -> T) rethrows -> T {

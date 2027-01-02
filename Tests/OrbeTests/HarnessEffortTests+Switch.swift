@@ -25,7 +25,10 @@ extension HarnessEffortTests {
       try setDefault("medium", destination.kind, model: destination.model)
       let hub = try openConversation()
       let stream = try showStream(of: hub)
-      stream.efforts = HarnessDefaultEffortSource(runtime: runtime) { hub.cwd }
+      stream.efforts = HarnessDefaultEffortSource(
+        configStore: runtime.configStore, probeStore: runtime.modelProbeStore,
+        folder: { hub.cwd },
+        probeSource: { [runtime] in runtime.probeSource(for: $0, workspaceId: hub.workspaceId) })
       requests.clear()
 
       try whileRunningTurn(in: hub) {
@@ -141,6 +144,34 @@ extension HarnessEffortTests {
       XCTAssertEqual(sentEfforts(), [], item.name)
       XCTAssertEqual(try savedEffort(of: hub), "low", item.name)
     }
+  }
+
+  func testConnectedModelSwitchKeepsRecommendedEffortAfterCustomCommandGenerationAdvances() throws {
+    let custom = "'\(HarnessTestSupport.fakeACPPath)' --cli-style codex"
+    var layer = SettingsLayer()
+    layer[SettingKeys.harnessAdapterCommandCodex] = custom
+    runtime.effectiveSettingsForWorkspace = { _ in EffectiveSettings(layer) }
+    let command = HarnessAdapterCommand(
+      executable: HarnessTestSupport.fakeACPPath,
+      arguments: ["--cli-style", "codex"] + requests.launchArguments
+        + ["--efforts-json", Self.bothModels, "--cli-effort", "xhigh"],
+      customAdapterCommand: custom)
+    let hub = try openConversation(.codex, launcher: { _ in command })
+    let source = runtime.probeSource(for: .codex, workspaceId: nil, customAdapterCommand: custom)
+    runtime.effortCatalog.recordFetched(
+      [
+        Self.large: HarnessEffortCandidates(
+          options: [HarnessEffortOption(value: "medium", detail: nil)], recommended: "medium")
+      ], for: .codex, startedAt: .now, source: source)
+    runtime.invalidateAdapterConfiguration(for: .codex, scope: .installation)
+    runTurn(in: hub)
+    try select("low", in: hub)
+    requests.clear()
+
+    try switchModel(to: Self.large, in: hub)
+
+    XCTAssertEqual(sentEfforts(), ["medium"])
+    XCTAssertEqual(try savedEffort(of: hub), "medium")
   }
 
   func testInterruptingTheCLISettingQueryKeepsTheReportedEffortAndCompletesTheSwitch() throws {

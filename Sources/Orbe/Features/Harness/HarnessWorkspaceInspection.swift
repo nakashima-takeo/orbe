@@ -10,13 +10,15 @@ struct HarnessWorkspaceInspection {
   static func make(
     settings: EffectiveSettings,
     runtime: HarnessRuntime,
-    adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus]
+    adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus], workspaceId: UUID? = nil,
+    cwd: String? = nil
   ) -> Self {
     Self(
       settings: settings,
       environment: HarnessDraftEnvironment(adapterStatuses: adapterStatuses),
       config: runtime.configStore.snapshot(),
-      policy: runtime.fallbackPolicyContext(settings: settings, adapterStatuses: adapterStatuses))
+      policy: runtime.fallbackPolicyContext(
+        settings: settings, adapterStatuses: adapterStatuses, workspaceId: workspaceId, cwd: cwd))
   }
 
   var approvalPolicy: HarnessApprovalPolicy { settings[SettingKeys.harnessApprovalPolicy] }
@@ -37,9 +39,12 @@ struct HarnessWorkspaceInspection {
       approvalPolicy: approvalPolicy)
   }
 
-  func resolveRootLaunch(for draft: HarnessDraftConfig) -> HarnessRootLaunchResolution {
+  func resolveRootLaunch(for draft: HarnessDraftConfig)
+    -> HarnessRootLaunchResolution
+  {
     HarnessFallbackResolver.resolveRootLaunch(
-      kind: draft.kind, model: draft.model, chain: rootChain, policy: policy)
+      kind: draft.kind, model: draft.model, chain: rootChain, policy: policy,
+      retryLimit: draft.retryLimit)
   }
 
   func refreshFreshDraft(

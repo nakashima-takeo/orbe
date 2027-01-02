@@ -13,9 +13,15 @@ extension HarnessStreamModel {
 
   var displayedEffort: HarnessEffortDisplay? {
     if let rewindSettings { return rewindSettings.effort.map { .value($0.value) } }
-    if let nextTurnModel { return efforts.flatMap { nextTurnModel.effort(from: $0) } }
+    if let nextTurnModel { return activeEfforts.flatMap { nextTurnModel.effort(from: $0) } }
     guard let draftPresentation else { return conversationEffort }
     return efforts.flatMap { draftPresentation.effort(from: $0) }
+  }
+
+  private var activeEfforts: HarnessDefaultEffortSource? {
+    guard let efforts else { return nil }
+    guard let hub = liveHub, !hub.closing else { return efforts }
+    return liveEffortSource(hub: hub, base: efforts)
   }
 
   func syncEffort() {

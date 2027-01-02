@@ -330,3 +330,46 @@ extension WindowControllerHarnessAdapterTests {
     waitForConnectionAwaitingInstall(in: wc, after: hub)
   }
 }
+
+extension WindowControllerHarnessAdapterTests {
+  func testEffortEditorAcceptsInstallationButRejectsConfigurationChangesDuringInstall() throws {
+    let provider = StubHarnessModelProbeProvider()
+    HarnessModelProbeProviderFactory.makeOverride = { provider }
+    let model = "gpt-5.4"
+    let choice = HarnessModelChoice(
+      configId: "model", currentValue: model,
+      options: [.init(value: model, name: model)])
+    provider.outcomes.set([
+      .codex: .fetched(
+        choice: choice, origin: .acp,
+        efforts: [model: .init(options: [.init(value: "high", detail: nil)], recommended: nil)])
+    ])
+    let gate = AsyncGate()
+    let wc = try openWithDetectedCLIs(
+      [.codex], transport: makeCodexFakeACPTransport(downloadGate: gate))
+    defer {
+      gate.release()
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.session.finalizeHarnessForTermination()
+    }
+    let (_, stream) = try launchDraft(in: wc)
+    pumpMain(until: { gate.hasEntered })
+    let runtime = wc.harnessRuntime
+    let store = runtime.modelProbeStore
+    let source = try XCTUnwrap(stream.efforts)
+    let localization = LocalizationStore(language: .ja)
+    let edited = HarnessDefaultEffortEditor(
+      kind: .codex, model: model,
+      source: source, localization: localization)
+    pumpMain(until: { store.status(for: .codex) == .fetching })
+    runtime.invalidateAdapterConfiguration(
+      for: .codex, scope: .workspace(wc.current.id, affectsFront: true))
+    let waiting = HarnessDefaultEffortEditor(
+      kind: .codex, model: model, source: source, localization: localization)
+    pumpMain(until: { store.status(for: .codex) == .fetching })
+    gate.release()
+    pumpMain(until: { waiting.content.rows.compactMap(\.value) == ["high"] }, "導入後の選択肢")
+    XCTAssertEqual(edited.content.rows.compactMap(\.value), [])
+    XCTAssertEqual(waiting.content.rows.compactMap(\.value), ["high"])
+  }
+}

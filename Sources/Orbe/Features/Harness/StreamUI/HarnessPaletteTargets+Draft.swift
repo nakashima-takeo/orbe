@@ -10,10 +10,22 @@ extension HarnessModelPaletteTarget {
   static func draft(
     stream: HarnessStreamModel,
     runtime: HarnessRuntime,
-    initialCatalog: HarnessModelCatalogSnapshot,
+    workspaceId: UUID,
     settings: @escaping () -> EffectiveSettings,
     openAdapterSettings: @escaping (HarnessAgentKind) -> Void
-  ) -> HarnessModelPaletteTarget {
+  ) -> HarnessModelPaletteTarget? {
+    guard let body = stream.boundBody else { return nil }
+    let latestSettings = settings()
+    let initialCatalog = runtime.modelCatalog(
+      settings: latestSettings, workspaceId: workspaceId, cwd: stream.resolvedCwdPath())
+    let inspection = HarnessWorkspaceInspection.make(
+      settings: latestSettings, runtime: runtime,
+      adapterStatuses: initialCatalog.adapterStatuses, workspaceId: workspaceId,
+      cwd: stream.resolvedCwdPath())
+    body.updateDraftEnvironment(inspection.environment) { draft, failure in
+      if failure == nil { draft.fillUnresolvedKind(from: inspection.makeInitialDraft()) }
+      return failure
+    }
     let initialStatuses = initialCatalog.adapterStatuses
     return HarnessModelPaletteTarget(
       readState: { [weak stream] in
@@ -28,17 +40,17 @@ extension HarnessModelPaletteTarget {
       initialCatalog: initialCatalog,
       refreshCatalog: { [weak stream, weak runtime] in
         guard let runtime else { return initialCatalog }
-        return HarnessModelCatalog.rebuild(
-          runtime: runtime,
-          adapterStatuses: stream?.draftPresentation?.adapterStatuses ?? initialStatuses,
-          currentHub: nil)
+        return runtime.modelCatalog(
+          settings: settings(), workspaceId: workspaceId, cwd: stream?.resolvedCwdPath(),
+          adapterStatuses: stream?.draftPresentation?.adapterStatuses ?? initialStatuses)
       },
       applySelection: .sync { [weak stream] selection in
         guard let stream, composableDraft(stream) != nil else {
           return .rejected(HarnessParentHandoffBlocker.closing.message)
         }
         stream.actions.onSetDraftModel(selection.modelId, selection.kind)
-        stream.usageStore?.refreshIfStale(kinds: [selection.kind])
+        HarnessUsageSelection(efforts: stream.efforts).refresh(
+          in: stream.usageStore, kinds: [selection.kind], manual: false)
         return .switched(kind: selection.kind, model: stream.draftPresentation?.model)
       },
       openAdapterSettings: openAdapterSettings,
@@ -47,10 +59,10 @@ extension HarnessModelPaletteTarget {
       previewNow: nil,
       isDraft: true,
       confirmCurrent: .sync { [weak stream] in
-        guard let body = stream?.boundBody, composableDraft(stream) != nil else {
+        guard let stream, let draft = composableDraft(stream), let kind = draft.kind else {
           return .rejected(HarnessParentHandoffBlocker.closing.message)
         }
-        body.updateFreshDraft { $0.discardEffort() }
+        stream.actions.onSetDraftModel(draft.model, kind)
         return .kept
       },
       efforts: stream.efforts,

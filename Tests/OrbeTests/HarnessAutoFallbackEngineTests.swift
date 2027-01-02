@@ -11,13 +11,14 @@ final class HarnessAutoFallbackEngineTests: OrbeTestCase {
 
   func startHub(
     kind: HarnessAgentKind = .claude,
+    model: String = "fake-small",
     chain: [HarnessFallbackCandidate],
     launcher: HarnessAdapterLauncher? = nil,
     store: HarnessConversationStore? = nil
   ) throws -> (HarnessHub, HarnessFallbackWorld) {
     let hub = try Support.awaitMain {
       try await HarnessHub.start(
-        Support.makeOptions(kind: kind, model: "fake-small", launcher: launcher, store: store))
+        Support.makeOptions(kind: kind, model: model, launcher: launcher, store: store))
     }
     let world = HarnessFallbackWorld(chain: chain)
     world.install(on: hub)
@@ -93,6 +94,21 @@ final class HarnessAutoFallbackEngineTests: OrbeTestCase {
     }
   }
 
+  func assertHandoffBeforeLastDelivery(in hub: HarnessHub) throws {
+    let entries = Probe.entries(hub)
+    let handoffIndex = try XCTUnwrap(
+      entries.firstIndex {
+        if case .parentHandoff = $0 { return true }
+        return false
+      })
+    let lastDelivery = try XCTUnwrap(
+      entries.lastIndex {
+        if case .delivered = $0 { return true }
+        return false
+      })
+    XCTAssertLessThan(handoffIndex, lastDelivery, "配信より先に引き継ぐ")
+  }
+
   func testPreTurnExhaustionHandsOffBeforeDelivering() throws {
     let (hub, world) = try startHub(chain: [Support.fake(.claude), Support.fake(.codex)])
     defer { Support.shutdown(hub) }
@@ -103,18 +119,7 @@ final class HarnessAutoFallbackEngineTests: OrbeTestCase {
     hub.submitHuman("!say 2 回目")
     Support.waitForOutcomes(in: hub, atLeast: 2)
 
-    let entries = Probe.entries(hub)
-    let handoffIndex = try XCTUnwrap(
-      entries.firstIndex {
-        if case .parentHandoff = $0 { return true }
-        return false
-      })
-    let secondDelivery = try XCTUnwrap(
-      entries.lastIndex {
-        if case .delivered = $0 { return true }
-        return false
-      })
-    XCTAssertLessThan(handoffIndex, secondDelivery, "配信より先に引き継ぐ")
+    try assertHandoffBeforeLastDelivery(in: hub)
     XCTAssertEqual(Probe.handoffs(hub).first?.trigger, .quotaExhausted)
     XCTAssertEqual(Probe.handoffs(hub).first?.reasonPoolLabel, "5h")
     XCTAssertEqual(hub.rootSession.kind, .codex)

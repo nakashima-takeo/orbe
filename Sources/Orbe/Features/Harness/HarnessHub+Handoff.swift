@@ -69,7 +69,12 @@ extension HarnessHub {
         initialModelMode: target.initialModelMode, trigger: .manual))
     switch outcome {
     case .switched(let kind, let model):
-      if origin == .manual { recordManualSelection(target, model: model) }
+      pendingAgyRetry = nil
+      reevaluateRootExhaustedStopState()
+      if origin == .manual {
+        recordManualSelection(target, model: model)
+        recordExplicitAgyRetry()
+      }
       return .switched(kind: kind, model: model)
     case .notSelected, .aborted, .cancelled:
       resumePausedRecoveryWait(root)

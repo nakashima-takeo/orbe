@@ -48,6 +48,9 @@ extension HarnessLaunchAndFirstInputTests {
             send({"jsonrpc": "2.0", "id": mid,
                   "result": {"sessionId": f"s-{idx}", "configOptions": opts}})
           elif m == "session/set_config_option":
+            for opt in opts:
+              if opt["id"] == msg["params"]["configId"]:
+                opt["currentValue"] = msg["params"]["value"]
             send({"jsonrpc": "2.0", "id": mid, "result": {"configOptions": opts}})
           elif m == "session/prompt":
             send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})
@@ -91,8 +94,9 @@ extension HarnessLaunchAndFirstInputTests {
     try config.setPoolReserved(true, kind: .claude, poolId: "seven_day_opus")
     try config.setGlobalFallbackPriority(
       [HarnessFallbackCandidate(kind: .codex, model: "fake-large")])
+    let source = wc.harnessRuntime.probeSource(for: .claude, workspaceId: wc.current.id)
     _ = wc.harnessHubRegistry.commitModelCache(
-      kind: .claude, choice: claudeDefaultChoice("Opus 4.6"), origin: .acp)
+      kind: .claude, choice: claudeDefaultChoice("Opus 4.6"), origin: .acp, source: source)
 
     let (body1, stream1) = try launchDraft(in: wc)
     stream1.composer.updateDraftFromUser("!say fallback")
@@ -116,7 +120,7 @@ extension HarnessLaunchAndFirstInputTests {
     }
 
     _ = wc.harnessHubRegistry.commitModelCache(
-      kind: .claude, choice: claudeDefaultChoice("Sonnet 4.6"), origin: .acp)
+      kind: .claude, choice: claudeDefaultChoice("Sonnet 4.6"), origin: .acp, source: source)
     pumpMain(
       until: { stream2.screenMode == .draft(banner: nil) },
       "default の実体ヒントが温存外モデルへ変わると全候補不可バナーを自動解除する")
@@ -216,5 +220,120 @@ extension HarnessLaunchAndFirstInputTests {
     let stream2 = try XCTUnwrap(wc.harnessHost(of: tab2)?.streamModel)
     XCTAssertEqual(stream1.fallbackPolicy.modelHints().claudeDefaultDescription, "Sonnet 4.6")
     XCTAssertEqual(stream2.fallbackPolicy.modelHints().claudeDefaultDescription, "Opus 4.6")
+  }
+}
+
+extension HarnessLaunchAndFirstInputTests {
+  func testDraftOnlyClaudeCommandClearsUnavailableWithoutResumingAnotherCommand() throws {
+    HarnessUsageProviderFactory.makeOverride = { StubHarnessUsageProvider() }
+    var layer = SettingsLayer()
+    layer[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
+    let wc = try restoreWorkspaces([
+      WorkspaceState(
+        name: "main", rootPath: repo.root, activeTab: 0, tabs: [], settingsOverride: layer)
+    ])
+    let runtime = wc.harnessRuntime
+    defer {
+      Support.shutdownAll(runtime.hubRegistry)
+      wc.session.finalizeHarnessForTermination()
+    }
+    try runtime.configStore.recordManualSelection(kind: .claude, model: "default")
+    try runtime.configStore.setGlobalFallbackPriority([Support.fake(.claude, "default")])
+    try runtime.configStore.setPoolReserved(true, kind: .claude, poolId: "seven_day_opus")
+    let other = try Support.awaitMain {
+      try await runtime.hubRegistry.openNew(
+        Support.makeOptions(
+          kind: .claude, model: "default",
+          launcher: Support.fakeLauncher(defaultArgs: [
+            "--add-model", "default", "--default-model-description", "Opus",
+          ])))
+    }
+    let world = HarnessFallbackWorld(chain: [Support.fake(.claude, "default")])
+    world.install(on: other)
+    world.exhaust(.claude)
+    other.submitHuman("!say 別の会話")
+    pumpMain(until: { HarnessAutoFallbackProbe.isWaitingRecovery(other) }, "別コマンドの待機")
+    let source = runtime.probeSource(for: .claude, workspaceId: wc.current.id)
+    func report(_ name: String) {
+      _ = runtime.hubRegistry.commitModelCache(
+        kind: .claude, choice: claudeDefaultChoice(name), origin: .acp, source: source)
+    }
+    report("Opus")
+    let (_, stream) = try launchDraft(in: wc)
+    stream.composer.updateDraftFromUser("!say 下書き")
+    stream.submitComposer()
+    guard case .draft(.some) = stream.screenMode else { return XCTFail("起動不可の表示") }
+    world.recover(.claude)
+    report("Sonnet")
+    pumpMain(until: { stream.screenMode == .draft(banner: nil) }, "温存対象の変更による表示の解除")
+    nextTurn()
+    XCTAssertEqual(world.pendingTimers.count, 1)
+    XCTAssertNil(other.rootSession.recoveryWait?.pendingProbe)
+    XCTAssertTrue(HarnessAutoFallbackProbe.isWaitingRecovery(other))
+    world.fireLatestTimer()
+    pumpMain(until: { Support.outcomeCount(in: other) >= 1 }, "別コマンド会話自体はタイマーで回復できる")
+  }
+}
+
+extension HarnessLaunchAndFirstInputTests {
+  func testDraftReevaluatesClaudeDefaultWhenItsClosedConversationIsReplaced() throws {
+    HarnessUsageProviderFactory.makeOverride = { StubHarnessUsageProvider() }
+    let script = try makeClaudeSequenceScript(descs: ["Opus", "Sonnet"])
+    var layer = SettingsLayer()
+    layer[SettingKeys.harnessAdapterCommandClaude] = ShellWord.quoted(script)
+    let wc = try restoreWorkspaces(
+      [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: layer)
+    let runtime = wc.harnessRuntime
+    defer {
+      Support.shutdownAll(runtime.hubRegistry)
+      wc.session.finalizeHarnessForTermination()
+    }
+    try runtime.configStore.recordManualSelection(kind: .claude, model: "default")
+    try runtime.configStore.setGlobalFallbackPriority([Support.fake(.claude, "default")])
+    try runtime.configStore.setPoolReserved(true, kind: .claude, poolId: "seven_day_opus")
+    let workspace = wc.current.id
+    let settings = runtime.effectiveSettingsForWorkspace(workspace)
+    func openA(_ model: String) throws -> HarnessHub {
+      try Support.awaitMain {
+        try await runtime.hubRegistry.openNew(
+          Support.makeOptions(
+            workspaceId: workspace, kind: .claude, model: model,
+            launcher: runtime.makeAdapterLauncher { settings }))
+      }
+    }
+    let original = try openA("default")
+    let second = UUID()
+    var otherLayer = SettingsLayer()
+    otherLayer[SettingKeys.harnessAdapterCommandClaude] = ShellWord.quoted(
+      try makeClaudeSequenceScript(descs: ["Sonnet"]))
+    let otherSettings = EffectiveSettings(otherLayer)
+    runtime.effectiveSettingsForWorkspace = { $0 == second ? otherSettings : settings }
+    let other = try Support.awaitMain {
+      try await runtime.hubRegistry.openNew(
+        Support.makeOptions(
+          workspaceId: second, kind: .claude, model: "default",
+          launcher: runtime.makeAdapterLauncher { otherSettings }))
+    }
+    original.prepareShutdown(inquiryEnding: .closed)
+    let world = HarnessFallbackWorld(chain: [Support.fake(.claude, "default")])
+    world.install(on: other)
+    world.exhaust(.claude)
+    other.submitHuman("!say 別の会話")
+    pumpMain(until: { HarnessAutoFallbackProbe.isWaitingRecovery(other) })
+    let (_, stream) = try launchDraft(in: wc)
+    stream.composer.updateDraftFromUser("!say 下書き")
+    stream.submitComposer()
+    guard case .draft(.some) = stream.screenMode else { return XCTFail("下書きの起動不可表示") }
+    Support.awaitMainVoid { await runtime.usageStore.refresh(force: false).value }
+    XCTAssertTrue(HarnessAutoFallbackProbe.isWaitingRecovery(other))
+    world.recover(.claude)
+    _ = try openA("claude-sonnet-4-6")
+    pumpMain(until: { stream.screenMode == .draft(banner: nil) }, "下書きの週間枠の更新")
+    nextTurn()
+    XCTAssertEqual(world.pendingTimers.count, 1)
+    XCTAssertNil(other.rootSession.recoveryWait?.pendingProbe)
+    XCTAssertTrue(HarnessAutoFallbackProbe.isWaitingRecovery(other))
+    world.fireLatestTimer()
+    pumpMain(until: { Support.outcomeCount(in: other) >= 1 }, "別コマンド会話自体はタイマーで回復できる")
   }
 }

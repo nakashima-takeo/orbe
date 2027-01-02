@@ -26,7 +26,15 @@ enum HarnessEffortChangeBlocker: Equatable, Sendable {
 }
 
 extension HarnessHub {
-  var effortPolicy: HarnessEffortPolicy { effortPolicyProvider?() ?? HarnessEffortPolicy() }
+  func installationGeneration(for kind: HarnessAgentKind) -> UInt64 {
+    installationGenerationProvider?(kind) ?? 0
+  }
+
+  func effortPolicy(
+    for kind: HarnessAgentKind, connected: HarnessProbeSource?
+  ) -> HarnessEffortPolicy {
+    effortPolicyProvider?(kind, connected) ?? HarnessEffortPolicy()
+  }
 
   var effortChangeBlocker: HarnessEffortChangeBlocker? {
     if closing { return .closing }
@@ -77,8 +85,9 @@ extension HarnessHub {
     }
     let reported = conn.reportedConfig()
     guard let effort = reported.effort else { return .changed }
-    switch root.effortRule(.modelSwitch(nil, currentEffort: root.desiredEffort))
-      .decision(kind: root.kind, model: reported.model)
+    switch root.effortRule(
+      .modelSwitch(nil, currentEffort: root.desiredEffort), connected: conn.probeSource
+    ).decision(kind: root.kind, model: reported.model)
     {
     case .keep:
       return .changed
@@ -90,8 +99,32 @@ extension HarnessHub {
     }
   }
 
-  func sendEffortBeforeTurn(_ session: HarnessSession) async {
-    guard session.effortAwaitsNextTurn, let conn = session.connection else { return }
+  func confirmCurrentModel() async -> HarnessSetEffortResult {
+    if let blocker = effortChangeBlocker { return .rejected(blocker.message) }
+    let root = rootSession
+    guard modelSwitchBlocker == nil, root.connection != nil else {
+      return .rejected("親セッションのターン進行中または開始待ち中は effort を既定に戻せません。")
+    }
+    pauseRecoveryWaitForManualSwitch(root)
+    let result = await restoreDefaultEffort()
+    guard case .changed = result else {
+      resumePausedRecoveryWait(root)
+      return result
+    }
+    withDatabaseBatch {
+      nextTurnModel = nil
+      settleRecoveryWaitAfterManualSwitch(root)
+    }
+    pendingAgyRetry = nil
+    reevaluateRootExhaustedStopState()
+    recordExplicitAgyRetry()
+    notify(.sessionsChanged)
+    root.reconcile()
+    return .changed
+  }
+
+  func sendEffortBeforeTurn(_ session: HarnessSession) async -> Bool {
+    guard session.effortAwaitsNextTurn, let conn = session.connection else { return false }
     let outcome = await changeConfig(.effort, of: session, on: conn) {
       if let effort = session.pendingEffort {
         try await conn.sendEffortAcceptingRejection(effort)
@@ -101,6 +134,7 @@ extension HarnessHub {
       session.setDesiredEffort(session.desiredEffort, awaitingNextTurn: false)
     }
     onSessionStateChanged(session)
+    return true
   }
 
   func recordReportedEffort(of session: HarnessSession) {
@@ -109,12 +143,14 @@ extension HarnessHub {
     guard let model = reported.model else { return }
     onEffortObserved?(
       .reported(
-        kind: session.kind, model: model, effort: reported.effort, connectedAt: conn.startedAt))
+        kind: session.kind, model: model, effort: reported.effort, connectedAt: conn.startedAt,
+        source: conn.probeSource, validity: conn.cacheValidity))
   }
 
   func recordOpeningEffort(of session: HarnessSession) {
     guard !closing, let conn = session.connection else { return }
-    onEffortObserved?(.opened(kind: session.kind, effort: conn.openingEffort))
+    onEffortObserved?(
+      .opened(source: conn.probeSource, effort: conn.openingEffort, validity: conn.cacheValidity))
     recordReportedEffort(of: session)
   }
 

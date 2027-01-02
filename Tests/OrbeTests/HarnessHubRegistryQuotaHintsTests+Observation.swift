@@ -176,7 +176,8 @@ extension HarnessHubRegistryQuotaHintsTests {
     }
     let start = runtime.policySignals.revision
     let opus = claudeDefaultChoice("Opus 4.6")
-    hub.recordModelChoice(opus, for: .claude, isRecoveryVerification: true)
+    hub.recordModelChoice(
+      opus, from: .init(kind: .claude, customAdapterCommand: nil), isRecoveryVerification: true)
     XCTAssertEqual(registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Opus 4.6")
     XCTAssertEqual(emitted, [.claude])
     XCTAssertEqual(runtime.policySignals.revision, start + 1)
@@ -197,7 +198,8 @@ extension HarnessHubRegistryQuotaHintsTests {
     XCTAssertEqual(emitted, [.claude])
     XCTAssertEqual(runtime.policySignals.revision, start + 2)
 
-    hub.recordModelChoice(opus, for: .claude, isRecoveryVerification: true)
+    hub.recordModelChoice(
+      opus, from: .init(kind: .claude, customAdapterCommand: nil), isRecoveryVerification: true)
     XCTAssertEqual(registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Opus 4.6")
     XCTAssertEqual(emitted, [.claude, .claude])
     XCTAssertEqual(runtime.policySignals.revision, start + 3)
@@ -285,7 +287,8 @@ extension HarnessHubRegistryQuotaHintsTests {
     var targets: [Set<ObjectIdentifier>] = []
     registry.onQuotaModelHintsChanged = { _, ids in targets.append(ids) }
 
-    first.recordModelChoice(try XCTUnwrap(first.modelChoice()), for: .claude)
+    first.recordModelChoice(
+      try XCTUnwrap(first.modelChoice()), from: .init(kind: .claude, customAdapterCommand: nil))
 
     XCTAssertEqual(targets, [[ObjectIdentifier(observer)]])
     XCTAssertEqual(registry.quotaModelHints().claudeDefaultDescription, "Sonnet 4.6")
@@ -323,12 +326,14 @@ extension HarnessHubRegistryQuotaHintsTests {
     let world = HarnessFallbackWorld(chain: [Support.fake(.codex)])
     world.install(on: hub)
     let opus = claudeDefaultChoice("Opus 4.6")
-    hub.recordModelChoice(opus, for: .claude, isRecoveryVerification: true)
-    XCTAssertNil(hub.verifiedModelChoices[.claude])
+    hub.recordModelChoice(
+      opus, from: .init(kind: .claude, customAdapterCommand: nil), isRecoveryVerification: true)
+    XCTAssertNil(hub.verifiedModelChoice(for: .claude))
     world.exhaust(.codex)
     hub.submitHuman("!say 待機")
     pumpMain(until: { HarnessAutoFallbackProbe.isWaitingRecovery(hub) }, "回復待ちへの移行")
-    hub.recordModelChoice(opus, for: .claude, isRecoveryVerification: true)
+    hub.recordModelChoice(
+      opus, from: .init(kind: .claude, customAdapterCommand: nil), isRecoveryVerification: true)
     let other = try openHub(in: registry, script: makeHintACPAdapterScript(), args: ["Sonnet 4.6"])
     XCTAssertEqual(registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Opus 4.6")
     var targets: [Set<ObjectIdentifier>] = []

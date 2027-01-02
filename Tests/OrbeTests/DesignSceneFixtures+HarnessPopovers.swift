@@ -251,6 +251,7 @@ extension DesignSceneFixtures {
     provider.outcomes.set(
       pools.filter { $0.key != .claude }.mapValues { .loaded(pools: $0, overage: nil) })
     let store = HarnessUsageStore(provider: provider)
+    store.agyAdapterCommandProvider = { provider.agyAdapter(for: $0) }
     store.now = { designOpenedAt }
     let task = store.refresh(kinds: [.codex, .agy], force: true)
     HarnessEngineTestSupport.awaitMainVoid { await task.value }

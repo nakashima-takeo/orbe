@@ -24,7 +24,8 @@ extension WindowController {
           self.routeDetachedModelResult(result, tab: tab, stream: stream, generation: generation)
         }
       }
-      target.usageStore?.refreshIfStale()
+      HarnessUsageSelection(efforts: target.efforts, connected: target.connectedAgy()).refresh(
+        in: target.usageStore, manual: false)
       return p
     }
     guard let palette else { return }
@@ -49,18 +50,8 @@ extension WindowController {
         stream: stream, hub: hub, runtime: harnessRuntime, settings: settings,
         openAdapterSettings: openAdapterSettings)
     }
-    guard let body = stream.boundBody else { return nil }
-    let latestSettings = settings()
-    let initialCatalog = harnessRuntime.modelCatalog(settings: latestSettings)
-    let inspection = HarnessWorkspaceInspection.make(
-      settings: latestSettings, runtime: harnessRuntime,
-      adapterStatuses: initialCatalog.adapterStatuses)
-    body.updateDraftEnvironment(inspection.environment) { draft, failure in
-      if failure == nil { draft.fillUnresolvedKind(from: inspection.makeInitialDraft()) }
-      return failure
-    }
     return .draft(
-      stream: stream, runtime: harnessRuntime, initialCatalog: initialCatalog,
+      stream: stream, runtime: harnessRuntime, workspaceId: current.id,
       settings: settings, openAdapterSettings: openAdapterSettings)
   }
 
@@ -138,7 +129,7 @@ extension WindowController {
         guard let self, let p, self.model.harnessUsagePopover === p else { return }
         self.dismissPalette()
       }
-      stream.usageStore?.refreshIfStale()
+      p.target.refresh(manual: false)
       return p
     }
     model.harnessUsagePopover = popover

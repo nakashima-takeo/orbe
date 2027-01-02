@@ -79,8 +79,7 @@ extension HarnessLaunchAndFirstInputTests {
       wc.harnessConfigStore.snapshot().lastManualModel(for: .claude), "claude-opus-4-7",
       "別 CLI 確定でも前 CLI のモデル記憶を保つ")
     pumpMain(until: { usageProvider.calls.get().count == 1 }, "選択先 codex の stale 使用量更新が走る")
-    pumpMain(
-      until: { !wc.harnessRuntime.usageStore.quotasByKind.values.contains(where: \.isRefreshing) })
+    pumpMain(until: { !wc.harnessRuntime.usageStore.isAnyRefreshing })
     XCTAssertEqual(usageProvider.calls.get().map(\.kind), [.codex], "選択先以外の stale CLI は取得しない")
 
     openDraftModelPaletteAndWaitUsage(stream: stream, wc: wc)
@@ -176,7 +175,7 @@ extension HarnessLaunchAndFirstInputTests {
       choice: HarnessModelChoice(
         configId: "model", currentValue: "gpt-5.4",
         options: [HarnessACPSelectOption(value: "gpt-5.4", name: "gpt-5.4")]),
-      origin: .acp)
+      origin: .acp, source: wc.harnessRuntime.probeSource(for: .codex, workspaceId: wc.current.id))
     return wc
   }
 
@@ -185,7 +184,7 @@ extension HarnessLaunchAndFirstInputTests {
   ) {
     stream.openModelPalette()
     pumpMain(
-      until: { !wc.harnessRuntime.usageStore.quotasByKind.values.contains(where: \.isRefreshing) },
+      until: { !wc.harnessRuntime.usageStore.isAnyRefreshing },
       "開封時の使用量取得が完了する")
   }
 }

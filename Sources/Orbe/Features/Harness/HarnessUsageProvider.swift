@@ -1,10 +1,34 @@
 import Foundation
 
+struct HarnessAgyUsageCommand: Sendable {
+  static let arguments = ["usage", "--json"]
+
+  let customAdapterCommand: String?
+  let adapterCommand: HarnessAdapterCommand
+  let command: HarnessAdapterCommand
+}
+
+extension HarnessAgyUsageCommand {
+  init?(adapterCommand: HarnessAdapterCommand) {
+    guard let command = adapterCommand.agySubcommand(Self.arguments) else { return nil }
+    self.init(
+      customAdapterCommand: adapterCommand.customAdapterCommand,
+      adapterCommand: adapterCommand, command: command)
+  }
+}
+
+struct HarnessStandaloneQuotaResponse: Sendable {
+  let outcome: HarnessUsageFetchOutcome
+  let adapterCommand: HarnessAdapterCommand?
+}
+
 protocol HarnessUsageProvider: Sendable {
   func fetchStandaloneQuota(
     for kind: HarnessAgentKind,
     customAdapterCommand: String?
-  ) async -> HarnessUsageFetchOutcome
+  ) async -> HarnessStandaloneQuotaResponse
+
+  func fetchAgyQuota(_ usage: HarnessAgyUsageCommand) async -> HarnessUsageFetchOutcome
 
   func signalImmediateStopAll()
 }
@@ -30,7 +54,13 @@ struct BlockedHarnessUsageProvider: HarnessUsageProvider {
   func fetchStandaloneQuota(
     for kind: HarnessAgentKind,
     customAdapterCommand: String?
-  ) async -> HarnessUsageFetchOutcome { .unavailable }
+  ) async -> HarnessStandaloneQuotaResponse {
+    .init(outcome: .unavailable, adapterCommand: nil)
+  }
+
+  func fetchAgyQuota(_ usage: HarnessAgyUsageCommand) async -> HarnessUsageFetchOutcome {
+    .unavailable
+  }
 
   func signalImmediateStopAll() {}
 }

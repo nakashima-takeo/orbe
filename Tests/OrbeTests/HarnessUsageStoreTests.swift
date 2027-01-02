@@ -9,17 +9,47 @@ final class StubHarnessUsageProvider: HarnessUsageProvider, @unchecked Sendable 
   let calls = LockedBox<[(kind: HarnessAgentKind, command: String?)]>([])
   let gates = LockedBox<[AsyncGate]>([])
   let stopAllCount = LockedBox(0)
+  let agyAdapters = LockedBox<[String?: HarnessAdapterCommand]>([:])
+  private let resumeOnCancel: Bool
 
   var callCount: Int { calls.get().count }
+
+  init(resumeOnCancel: Bool = true) {
+    self.resumeOnCancel = resumeOnCancel
+  }
 
   func fetchStandaloneQuota(
     for kind: HarnessAgentKind,
     customAdapterCommand: String?
+  ) async -> HarnessStandaloneQuotaResponse {
+    let adapter = kind == .agy ? agyAdapter(for: customAdapterCommand) : nil
+    let outcome = await fetch(kind, customAdapterCommand)
+    return .init(outcome: outcome, adapterCommand: adapter)
+  }
+
+  func agyAdapter(for customCommand: String?) -> HarnessAdapterCommand? {
+    agyAdapters.get()[customCommand] ?? Self.resolveAgyAdapter(customCommand)
+  }
+
+  static func resolveAgyAdapter(_ customCommand: String?) -> HarnessAdapterCommand? {
+    let resolver = HarnessAdapterResolver()
+    return try? resolver.resolveCommand(
+      for: .agy, customCommand: customCommand, path: resolver.pathProvider())
+  }
+
+  private func fetch(
+    _ kind: HarnessAgentKind, _ customAdapterCommand: String?
   ) async -> HarnessUsageFetchOutcome {
     calls.mutate { $0.append((kind, customAdapterCommand)) }
     let gate = gates.mutate { $0.isEmpty ? nil : $0.removeFirst() }
-    if let gate, await !gate.wait() { return .failed }
+    if let gate {
+      guard await gate.wait(resumeOnCancel: resumeOnCancel) else { return .failed }
+    }
     return outcomes.get()[kind] ?? .unavailable
+  }
+
+  func fetchAgyQuota(_ usage: HarnessAgyUsageCommand) async -> HarnessUsageFetchOutcome {
+    await fetch(.agy, usage.customAdapterCommand)
   }
 
   func signalImmediateStopAll() {
@@ -29,6 +59,8 @@ final class StubHarnessUsageProvider: HarnessUsageProvider, @unchecked Sendable 
 
 @MainActor
 final class HarnessUsageStoreTests: OrbeTestCase {
+  static let agyAdapter = HarnessAdapterCommand(
+    executable: "agy", arguments: ["acp"], agyLaunch: .init(executable: nil, probePrefix: []))
   var uptime: TimeInterval = 1_000
   let baseDate = Date(timeIntervalSince1970: 1_800_000_000)
   var wallClock = Date(timeIntervalSince1970: 1_800_000_000)
@@ -37,6 +69,8 @@ final class HarnessUsageStoreTests: OrbeTestCase {
     let store = HarnessUsageStore(provider: provider)
     store.monotonicNow = { [unowned self] in uptime }
     store.now = { [unowned self] in wallClock }
+    provider.agyAdapters.set([nil: Self.agyAdapter])
+    store.agyAdapterCommandProvider = { provider.agyAdapter(for: $0) }
     return store
   }
 
@@ -214,7 +248,8 @@ final class HarnessUsageStoreTests: OrbeTestCase {
     let staleProvider = StubHarnessUsageProvider()
     let staleStore = makeStore(staleProvider)
     staleStore.customAdapterCommandProvider = { _ in "front-adapter" }
-    finish(staleStore.refreshIfStale(kinds: [.codex], customAdapterCommands: [.codex: nil]))
+    finish(
+      staleStore.refresh(kinds: [.codex], force: false, customAdapterCommands: [.codex: nil]))
     XCTAssertEqual(staleProvider.calls.get().map(\.command), [nil])
   }
 
@@ -254,7 +289,7 @@ final class HarnessUsageStoreTests: OrbeTestCase {
     XCTAssertTrue(store.isTerminating)
 
     store.refresh(kinds: [.agy])
-    store.handleSignal(.turnCompleted(kind: .agy, isRoot: true))
+    store.handleSignal(.turnCompleted(kind: .agy, isRoot: true, agyAdapterCommand: Self.agyAdapter))
     XCTAssertEqual(provider.callCount, 1)
 
     store.forceImmediateShutdownForExit()
@@ -295,59 +330,23 @@ final class HarnessUsageStoreTests: OrbeTestCase {
     provider.outcomes.set([.agy: .loaded(pools: [pool("gemini")], overage: nil)])
     let store = makeStore(provider)
 
-    store.handleSignal(.turnCompleted(kind: .agy, isRoot: false))
+    store.handleSignal(
+      .turnCompleted(kind: .agy, isRoot: false, agyAdapterCommand: Self.agyAdapter))
     XCTAssertEqual(provider.callCount, 0, "子会話のターン完了では取得しない")
 
-    store.handleSignal(.turnCompleted(kind: .agy, isRoot: true))
+    store.handleSignal(
+      .turnCompleted(kind: .agy, isRoot: true, agyAdapterCommand: Self.agyAdapter))
     pumpMain(until: { store.quota(for: .agy).state == .loaded && !store.isAnyRefreshing })
     XCTAssertEqual(provider.callCount, 1)
 
     uptime += 59
-    store.handleSignal(.turnCompleted(kind: .agy, isRoot: true))
+    store.handleSignal(
+      .turnCompleted(kind: .agy, isRoot: true, agyAdapterCommand: Self.agyAdapter))
     XCTAssertEqual(provider.callCount, 1, "60 秒以内は再取得しない")
 
     store.handleSignal(.turnCompleted(kind: .codex, isRoot: true))
     store.handleSignal(.quotaCapableSessionConnected(kind: .codex))
     XCTAssertEqual(store.quota(for: .codex).state, .idle, "ライブ接続が無ければ未接続時取得へ切り替えない")
     XCTAssertEqual(provider.callCount, 1)
-  }
-
-  func testLiveOnlyKeepsCooldownAfterConfirmedEmptyQuota() throws {
-    let conn = try HarnessTestSupport.awaitResult {
-      try await HarnessACPConnection.start(
-        HarnessTestSupport.makeOptions(
-          kind: .codex, arguments: ["--cli-style", "codex", "--quota-json", #"{"pools":[]}"#]),
-        events: HarnessTestSupport.makeEvents())
-    }
-    defer { HarnessTestSupport.closeConnection(conn) }
-    let provider = StubHarnessUsageProvider()
-    let store = makeStore(provider)
-    var connected: Set<HarnessAgentKind> = [.codex]
-    store.liveQuotaConnection = { connected.contains($0) ? conn : nil }
-
-    store.handleSignal(.quotaCapableSessionConnected(kind: .codex))
-    XCTAssertTrue(store.quota(for: .codex).isRefreshing)
-    pumpMain(until: { store.quota(for: .codex).state == .unavailable && !store.isAnyRefreshing })
-
-    uptime += 14
-    store.handleSignal(.turnCompleted(kind: .codex, isRoot: true))
-    store.handleSignal(.turnCompleted(kind: .codex, isRoot: false))
-    store.handleSignal(.quotaCapableSessionConnected(kind: .codex))
-    XCTAssertFalse(store.quota(for: .codex).isRefreshing, "確定（枠なし）から間隔内は取り直さない")
-    XCTAssertEqual(store.quota(for: .codex).state, .unavailable)
-
-    uptime += 2
-    store.handleSignal(.turnCompleted(kind: .codex, isRoot: true))
-    XCTAssertTrue(store.quota(for: .codex).isRefreshing, "ターン完了の間隔（15 秒）の経過後は取り直す")
-    pumpMain(until: { !store.isAnyRefreshing })
-    XCTAssertEqual(store.quota(for: .codex).state, .unavailable)
-
-    store.refresh(kinds: [.claude])
-    XCTAssertEqual(store.quota(for: .claude).state, .unavailable)
-    connected.insert(.claude)
-    store.handleSignal(.quotaCapableSessionConnected(kind: .claude))
-    XCTAssertTrue(store.quota(for: .claude).isRefreshing, "未接続時の同期確定は接続直後のライブ取得を止めない")
-    pumpMain(until: { !store.isAnyRefreshing })
-    XCTAssertEqual(provider.callCount, 0)
   }
 }

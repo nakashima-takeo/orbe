@@ -143,15 +143,18 @@ enum HarnessEngineTestSupport {
     argsByKind: [HarnessAgentKind: [String]] = [:],
     defaultArgs: [String] = []
   ) -> HarnessAdapterLauncher {
-    { kind in
-      let styleArgs = ["--cli-style", kind.rawValue]
-      let extra = argsByKind[kind] ?? defaultArgs
-      return HarnessAdapterCommand(
-        executable: HarnessTestSupport.fakeACPPath,
-        arguments: styleArgs + extra,
-        environment: ["PATH": "/usr/bin:/bin"]
-      )
-    }
+    { kind in fakeCommand(kind, arguments: argsByKind[kind] ?? defaultArgs) }
+  }
+
+  static func fakeCommand(_ kind: HarnessAgentKind, arguments: [String] = [])
+    -> HarnessAdapterCommand
+  {
+    HarnessAdapterCommand(
+      executable: HarnessTestSupport.fakeACPPath,
+      arguments: ["--cli-style", kind.rawValue] + arguments,
+      environment: ["PATH": "/usr/bin:/bin"],
+      agyLaunch: kind == .agy
+        ? .init(executable: .init(HarnessTestSupport.fakeACPPath), probePrefix: []) : nil)
   }
 
   static func makeOptions(
@@ -172,7 +175,7 @@ enum HarnessEngineTestSupport {
     store: HarnessConversationStore? = nil,
     processTiming: HarnessProcess.Timing = HarnessTestSupport.shortTiming,
     cancelGrace: TimeInterval = 0.2,
-    onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)? = nil,
+    onModelChoiceUpdated: HarnessModelChoiceObserver? = nil,
     onFatal: ((String) -> Void)? = nil,
     owner: HarnessConversationOwner = .tab,
     processRecorder: HarnessProcessRecorder? = nil
@@ -210,7 +213,7 @@ enum HarnessEngineTestSupport {
     store: HarnessConversationStore? = nil,
     processTiming: HarnessProcess.Timing = HarnessTestSupport.shortTiming,
     cancelGrace: TimeInterval = 0.2,
-    onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)? = nil,
+    onModelChoiceUpdated: HarnessModelChoiceObserver? = nil,
     onFatal: ((String) -> Void)? = nil,
     owner: HarnessConversationOwner = .tab,
     processRecorder: HarnessProcessRecorder? = nil
@@ -369,19 +372,6 @@ enum HarnessEngineTestSupport {
     if !FileManager.default.fileExists(atPath: dst.path) {
       try FileManager.default.createSymbolicLink(
         atPath: dst.path, withDestinationPath: HarnessTestSupport.orbeMcpPath)
-    }
-  }
-}
-
-struct HarnessPromptLog {
-  private let path = TestScratch.caseDir.appendingPathComponent("prompts.jsonl").path
-
-  var launchArguments: [String] { ["--dump-prompts", path] }
-
-  var texts: [String] {
-    let data = FileManager.default.contents(atPath: path) ?? Data()
-    return data.split(separator: 0x0A).compactMap {
-      HarnessJSONValue.parse(line: Data($0))?["text"]?.stringValue
     }
   }
 }

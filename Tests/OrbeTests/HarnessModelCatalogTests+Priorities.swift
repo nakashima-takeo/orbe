@@ -47,9 +47,10 @@ extension HarnessModelCatalogTests {
     let resolver = HarnessAdapterResolver(
       adaptersFolder: { emptyDir }, pathProvider: { emptyDir.path })
     let snap = HarnessModelCatalog.snapshot(
-      settings: EffectiveSettings(SettingsLayer()),
-      adapterResolver: resolver, installingKinds: [], hubRegistry: registry,
-      currentHub: emptyRootHub)
+      adapterStatuses: resolver.inspectAll(
+        settings: EffectiveSettings(SettingsLayer()), installingKinds: []),
+      hubRegistry: registry, currentHub: emptyRootHub,
+      source: { .init(kind: $0, customAdapterCommand: nil) })
     XCTAssertFalse(snap.entry(for: .claude).isCurrentRoot, "closing な currentHub は親扱いしない")
 
     otherHub.prepareShutdown(inquiryEnding: .closed)

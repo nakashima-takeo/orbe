@@ -107,10 +107,8 @@ struct HarnessProcessRecorder {
 
 struct HarnessACPStartOptions {
   let kind: HarnessAgentKind
-  let executable: String
-  let arguments: [String]
+  let command: HarnessAdapterCommand
   let cwd: String
-  let environment: [String: String]?
   let addedEnvironment: [String: String]
   let systemPrompt: String
   let mcpServers: [HarnessACPMCPServer]
@@ -123,13 +121,12 @@ struct HarnessACPStartOptions {
   let deliveryQueue: DispatchQueue?
   let timing: HarnessProcess.Timing
   let processRecorder: HarnessProcessRecorder?
+  let installationGeneration: UInt64
 
   init(
     kind: HarnessAgentKind,
-    executable: String,
-    arguments: [String] = [],
+    command: HarnessAdapterCommand,
     cwd: String,
-    environment: [String: String]? = nil,
     addedEnvironment: [String: String] = [:],
     systemPrompt: String = "",
     mcpServers: [HarnessACPMCPServer] = [],
@@ -141,13 +138,12 @@ struct HarnessACPStartOptions {
     opening: HarnessSessionOpening = .new,
     deliveryQueue: DispatchQueue? = nil,
     timing: HarnessProcess.Timing = .default,
-    processRecorder: HarnessProcessRecorder? = nil
+    processRecorder: HarnessProcessRecorder? = nil,
+    installationGeneration: UInt64 = 0
   ) {
     self.kind = kind
-    self.executable = executable
-    self.arguments = arguments
+    self.command = command
     self.cwd = cwd
-    self.environment = environment
     self.addedEnvironment = addedEnvironment
     self.systemPrompt = systemPrompt
     self.mcpServers = mcpServers
@@ -160,6 +156,7 @@ struct HarnessACPStartOptions {
     self.deliveryQueue = deliveryQueue
     self.timing = timing
     self.processRecorder = processRecorder
+    self.installationGeneration = installationGeneration
   }
 }
 

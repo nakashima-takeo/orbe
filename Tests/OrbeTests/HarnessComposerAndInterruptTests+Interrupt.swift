@@ -56,7 +56,7 @@ extension HarnessComposerAndInterruptTests {
     let env = try makeLiveStream(actions: .none, kind: .agy)
     let (hub, body, stream) = (env.hub, env.body, env.stream)
     var finishVerification: CheckedContinuation<Void, Never>?
-    hub.agyQuotaVerifier = { _ in
+    hub.agyQuotaVerifier = { _, _ in
       await withCheckedContinuation { finishVerification = $0 }
       return .inconclusive
     }

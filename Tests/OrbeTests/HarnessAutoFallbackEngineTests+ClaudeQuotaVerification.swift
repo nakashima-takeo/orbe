@@ -332,7 +332,9 @@ extension HarnessAutoFallbackEngineTests {
     world.exhaust(.codex)
     hub.submitHuman("!say 待機")
     pumpMain(until: { Probe.isWaitingRecovery(hub) }, "回復待ちへの移行")
-    hub.recordModelChoice(claudeDefaultChoice(name), for: .claude, isRecoveryVerification: true)
+    hub.recordModelChoice(
+      claudeDefaultChoice(name), from: .init(kind: .claude, customAdapterCommand: nil),
+      isRecoveryVerification: true)
     return (hub, world)
   }
 

@@ -279,6 +279,10 @@ struct HarnessFallbackStatusText: Equatable {
       return Self(text: l10n.string(.settingsHarnessFallbackStatusConfigError), tone: .danger)
     case .reserved:
       return Self(text: l10n.string(.harnessUsageReservedInline), tone: .subtle)
+    case .manualRetryRequired:
+      return reached(
+        isHardLimit: evaluation.isHardExhausted, recoveryAt: nil,
+        tone: .danger, policy: policy, l10n: l10n)
     case .quotaReached(_, let isHardLimit, _, let recoveryAt, _):
       if evaluation.usingOverage {
         return Self(text: l10n.string(.settingsHarnessFallbackStatusOverage), tone: .waiting)

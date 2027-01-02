@@ -61,7 +61,7 @@ extension HarnessAutoFallbackEngineTests {
       return HarnessFallbackLaunchContext(config: base.config, policy: policy)
     }
     hub.onUsageSignal = { signal in
-      guard case .quotaStatusUpdated(kind: .claude, let status) = signal else { return }
+      guard case .quotaStatusUpdated(kind: .claude, let status, _) = signal else { return }
       let normalized = HarnessQuotaNormalizationResult(acpStatus: status, kind: .claude)
       world.quotas[.claude] = HarnessCLIQuota(
         kind: .claude, state: .loaded, pools: normalized.pools, updatedAt: world.now,
@@ -87,7 +87,7 @@ extension HarnessAutoFallbackEngineTests {
               ? HarnessAdapterCommand(executable: script, arguments: ["Opus 4.6", resetText])
               : try await Support.fakeLauncher()(kind)
           },
-          store: store, onModelChoiceUpdated: { recordedChoices.append(($0, $1)) }))
+          store: store, onModelChoiceUpdated: { recordedChoices.append(($0.kind, $1)) }))
     }
     defer { Support.shutdown(hub) }
 
@@ -96,7 +96,7 @@ extension HarnessAutoFallbackEngineTests {
     world.modelHints = HarnessQuotaModelHints(claudeDefaultDescription: "Sonnet 4.6")
     world.install(on: hub)
     hub.onUsageSignal = { signal in
-      guard case .quotaStatusUpdated(kind: .claude, let status) = signal else { return }
+      guard case .quotaStatusUpdated(kind: .claude, let status, _) = signal else { return }
       let normalized = HarnessQuotaNormalizationResult(acpStatus: status, kind: .claude)
       world.quotas[.claude] = HarnessCLIQuota(
         kind: .claude, state: .loaded, pools: normalized.pools, updatedAt: world.now,
@@ -353,17 +353,18 @@ extension HarnessAutoFallbackEngineTests {
     world.reserved.remove(reserved)
     hub.handleFallbackPolicyChange(.config(.reservedPools))
     XCTAssertNil(hub.rootExhaustedStopBanner)
-    XCTAssertNil(hub.verifiedModelChoices[.claude])
+    XCTAssertNil(hub.verifiedModelChoice(for: .claude))
     XCTAssertEqual(
       registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Sonnet 4.6")
     hub.showRootExhaustedStopBanner(banner)
     hub.recordModelChoice(
-      claudeDefaultChoice("Opus 4.6"), for: .claude, isRecoveryVerification: true)
+      claudeDefaultChoice("Opus 4.6"), from: .init(kind: .claude, customAdapterCommand: nil),
+      isRecoveryVerification: true)
     XCTAssertEqual(
       registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Opus 4.6")
     hub.submitHuman("!say 再開")
     XCTAssertNil(hub.rootExhaustedStopBanner)
-    XCTAssertNil(hub.verifiedModelChoices[.claude])
+    XCTAssertNil(hub.verifiedModelChoice(for: .claude))
     XCTAssertEqual(
       registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Sonnet 4.6")
   }

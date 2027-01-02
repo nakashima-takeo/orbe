@@ -32,10 +32,10 @@ final class HarnessAgentLaunchResolverTests: OrbeTestCase {
     _ request: HarnessAgentLaunchRequest,
     options: [HarnessAgentKind: [String]] = [:],
     fetchedEfforts: [String: [String]] = [:],
-    probe: HarnessAgentModelProbeOutcome? = nil
+    probe: HarnessModelProbeResult? = nil
   ) -> HarnessAgentLaunchResolution {
     HarnessFallbackResolver.resolveAgentLaunch(
-      request, modelOptions: { options[$0] ?? [] },
+      request, modelOptions: { Fixture.cachedOptions(options[$0] ?? []) },
       effortCandidates: { _, model in
         fetchedEfforts[model].map { values in
           HarnessEffortCandidates(
@@ -165,7 +165,8 @@ final class HarnessAgentLaunchResolverTests: OrbeTestCase {
     let uncached = request(cli: .agy, model: "gemini-3-pro")
     XCTAssertEqual(resolve(uncached), .needsModelProbe(kind: .agy, condition: .modelsMissing))
     XCTAssertEqual(
-      resolve(uncached, options: [.agy: ["gemini-3-pro"]], probe: .available),
+      resolve(
+        uncached, options: [.agy: ["gemini-3-pro"]], probe: .alreadyAvailable(nil, efforts: [:])),
       specified(.agy, "gemini-3-pro"))
     XCTAssertEqual(
       resolve(request(cli: .agy, model: "gemini-3-pro", chain: [opus, gemini])),
@@ -174,12 +175,15 @@ final class HarnessAgentLaunchResolverTests: OrbeTestCase {
 
   func testFailedProbeFallsBackThroughGlobalPriority() {
     let model = "gemini-3-pro"
-    let failed = HarnessAgentModelProbeOutcome.failed("応答がありません。")
+    let failed = HarnessModelProbeResult.failed("応答がありません。")
     XCTAssertEqual(
       resolve(request(cli: .agy, model: model), probe: failed),
       .explicitModelOptionsUnavailable(kind: .agy, requested: model))
     XCTAssertEqual(
       resolve(request(cli: .agy, model: model, chain: [opus]), probe: failed),
+      fallback(to: opus, from: (.agy, model)))
+    XCTAssertEqual(
+      resolve(request(cli: .agy, model: model, chain: [opus]), probe: .invalidated),
       fallback(to: opus, from: (.agy, model)))
 
     let blocked = resolve(
@@ -245,5 +249,26 @@ final class HarnessAgentLaunchResolverTests: OrbeTestCase {
     XCTAssertTrue(message.contains("m30 ほか 5 件"), message)
     XCTAssertFalse(message.contains("m31"), message)
     XCTAssertTrue(message.contains(#"ListModels(cli: "codex", refresh: true)"#), message)
+  }
+
+  func testEmptyPriorityChainRejectsManualRetryRequiredCallerWithExplicitReason() throws {
+    let undated = try XCTUnwrap(
+      HarnessQuotaWindow(usedFraction: 1, resetsAt: nil, status: .exceeded, manualRetrySerial: 5))
+    let agyExhausted = Fixture.quota(
+      .agy, pools: [HarnessQuotaPool(id: "gemini", label: nil, fiveHour: undated, weekly: nil)])
+    let req = HarnessAgentLaunchRequest(
+      explicitKind: nil, explicitModel: nil, explicitEffort: nil, globalChain: [],
+      callerKind: .agy, callerModel: "gemini-pro", lastManualModel: nil,
+      policy: Fixture.policy(quotas: [agyExhausted]))
+    let resolution = resolve(req)
+    guard case .allFallbackCandidatesUnavailable(let evaluations, true, nil) = resolution else {
+      return XCTFail("空チェーンでも手動再試行必須の親を継承せず拒否するべき: \(resolution)")
+    }
+    XCTAssertEqual(evaluations.count, 1)
+    XCTAssertTrue(evaluations[0].requiresManualRetry)
+    let message = HarnessMessages.fallbackExhaustedChildError(
+      evaluations: evaluations, explicitOnly: true, probeFailure: nil, now: Fixture.now)
+    XCTAssertTrue(
+      message.contains(L10n.string(.harnessExhaustedReasonManualRetry, .ja)), message)
   }
 }
