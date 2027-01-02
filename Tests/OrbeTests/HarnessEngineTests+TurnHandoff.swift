@@ -56,7 +56,7 @@ extension HarnessEngineTests {
       guard target == .codex else {
         XCTAssertEqual(
           continuation,
-          "利用者の選択により、モデルを切り替えました。実行中だった処理は途中で止まっています。途中で届いた発言に答えながら、中断した作業の残りを続けてください。"
+          "利用者の選択により、モデルを切り替えました。実行中だったツール呼び出しは途中で止まっています。途中で届いた発言に答えながら、中断した作業の残りを続けてください。"
             + "作業の途中で届いた発言は次のとおりです。\n\n\(sent)", label)
         continue
       }
