@@ -6,36 +6,50 @@ import XCTest
 @testable import Orbe
 
 extension HarnessTabRestoreTests {
-  func testInputsReturnedByAFailedNextTurnSwitchAreNotSentAgainAfterReopening() throws {
-    let folder = try makeDir("failed-switch")
-    let conversation = seededConversation(in: folder)
-    let working = Support.fakeLauncher(defaultArgs: ["--steering"])
-    let before = try openSaved(conversation, in: folder) { kind in
-      guard kind != .codex else { throw HarnessHubError.invalidConversationId("launcher") }
-      return try await working(kind)
+  func testWorkStoppedByAFailedSwitchContinuesFromTheReturnedInputsAfterReopening() throws {
+    for sendsNow in [false, true] {
+      let folder = try makeDir("failed-switch-\(sendsNow)")
+      let conversation = seededConversation(in: folder)
+      let working = Support.fakeLauncher(defaultArgs: ["--steering"])
+      let before = try openSaved(conversation, in: folder) { kind in
+        guard kind != .codex else { throw HarnessHubError.invalidConversationId("launcher") }
+        return try await working(kind)
+      }
+      let gate = TestScratch.caseDir.appendingPathComponent("finish-\(sendsNow)").path
+      let request =
+        "\(try Support.questionLine())\n!running step 手順\n!await-file \(gate)\n!finish step failed"
+      Support.startSteerableTurn(request, in: before.hub)
+      pumpMain(
+        until: { !before.hub.pendingEntries(forSession: "s1").isEmpty }, timeout: Support.timeout,
+        "質問した後の作業")
+      try selectNextTurnCodex(in: before.hub)
+      before.hub.submitHuman("!say Mac から")
+      XCTAssertTrue(before.hub.queueHuman("!say デバイスから", id: UUID()))
+      if sendsNow { try Support.sendNow("!say デバイスから", in: before.hub) }
+      XCTAssertEqual(before.saved, ["!say Mac から", "!say デバイスから"])
+
+      XCTAssertTrue(FileManager.default.createFile(atPath: gate, contents: nil))
+      pumpMain(
+        until: { before.hub.nextTurnModel?.failureText != nil }, timeout: Support.timeout, "切替の失敗")
+      let returned = "!say Mac から\n!say デバイスから"
+      XCTAssertEqual(try stream(of: before).composer.draft, returned)
+      XCTAssertEqual(before.saved, [])
+      before.quit()
+
+      let log = HarnessPromptLog()
+      let after = try openSaved(
+        conversation, in: folder, launcher: Support.fakeLauncher(defaultArgs: log.launchArguments))
+      XCTAssertEqual(after.body.queuedInputs, [])
+      XCTAssertEqual(try stream(of: after).composer.draft, returned)
+      try stream(of: after).submitComposer()
+      Support.waitForOutcomes(in: after.hub, atLeast: 2)
+      XCTAssertEqual(after.hub.rootSession.kind, .codex)
+      XCTAssertEqual(after.delivered.dropFirst(), [[returned]])
+      let prompt = try XCTUnwrap(log.texts.last)
+      XCTAssertEqual(
+        prompt.contains("以下の依頼の残りを続けてください。\n\n[利用者] \(request)"), sendsNow, prompt)
+      after.quit()
     }
-    let gate = TestScratch.caseDir.appendingPathComponent("finish-turn").path
-    Support.startSteerableTurn("!await-file \(gate)", in: before.hub)
-    try selectNextTurnCodex(in: before.hub)
-    before.hub.submitHuman("!say Mac から")
-    XCTAssertTrue(before.hub.queueHuman("!say デバイスから", id: UUID()))
-    XCTAssertEqual(before.saved, ["!say Mac から", "!say デバイスから"])
-
-    XCTAssertTrue(FileManager.default.createFile(atPath: gate, contents: nil))
-    pumpMain(
-      until: { before.hub.nextTurnModel?.failureText != nil }, timeout: Support.timeout, "切替の失敗")
-    let returned = "!say Mac から\n!say デバイスから"
-    XCTAssertEqual(try stream(of: before).composer.draft, returned)
-    XCTAssertEqual(before.saved, [])
-    before.quit()
-
-    let after = try openSaved(conversation, in: folder)
-    XCTAssertEqual(after.body.queuedInputs, [])
-    XCTAssertEqual(try stream(of: after).composer.draft, returned)
-    try stream(of: after).submitComposer()
-    Support.waitForOutcomes(in: after.hub, atLeast: 2)
-    XCTAssertEqual(after.hub.rootSession.kind, .codex)
-    XCTAssertEqual(after.delivered.dropFirst(), [[returned]])
   }
 
   func testRestoredInputsSentDuringTheSwitchReachTheNextTurnModelOnce() throws {
@@ -74,14 +88,15 @@ extension HarnessTabRestoreTests {
     XCTAssertEqual(after.saved, [])
   }
 
-  func testAnInputBeingHandedOffStaysSavedAndCannotBeCancelledUntilItIsDelivered() throws {
-    for quits in [false, true] {
-      let folder = try makeDir("handoff-\(quits)")
+  func testAnInputBeingHandedOffIsNeitherLostNorRepeatedWheneverOrbeQuits() throws {
+    for isDelivered in [false, true] {
+      let folder = try makeDir("handoff-\(isDelivered)")
       let conversation = seededConversation(in: folder)
-      let gate = TestScratch.caseDir.appendingPathComponent("finish-\(quits)").path
-      let (sent, cancelled) = ("!say 送る", "!say 取り消す")
-      let before = try openSaved(
-        conversation, in: folder, launcher: Support.fakeLauncher(defaultArgs: ["--steering"]))
+      let gate = TestScratch.caseDir.appendingPathComponent("finish-\(isDelivered)").path
+      let log = HarnessPromptLog()
+      let launcher = Support.fakeLauncher(defaultArgs: ["--steering"] + log.launchArguments)
+      let (sent, cancelled) = ("!hang", "!say 取り消す")
+      let before = try openSaved(conversation, in: folder, launcher: launcher)
       Support.startSteerableTurn("!say 作業中\n!await-file \(gate)", in: before.hub)
       try selectNextTurnCodex(in: before.hub)
       for text in [cancelled, sent] { before.hub.submitHuman(text) }
@@ -91,35 +106,34 @@ extension HarnessTabRestoreTests {
 
       XCTAssertFalse(try before.wc.session.cancelQueuedInstruction(sentId, of: tab))
       XCTAssertTrue(try before.wc.session.cancelQueuedInstruction(cancelledId, of: tab))
-      XCTAssertEqual(before.saved, [sent])
-      XCTAssertEqual(before.hub.queuedHumanInputs.map(\.shown), [sent])
-
-      guard quits else {
+      if isDelivered {
         XCTAssertTrue(FileManager.default.createFile(atPath: gate, contents: nil))
         pumpMain(
-          until: { !before.hub.hasRunningTurn }, timeout: Support.timeout, "選んだモデルでの完了")
-        XCTAssertEqual(before.delivered.last, [sent])
-        XCTAssertEqual(before.delivered.filter { $0 == [sent] }.count, 1)
-        XCTAssertEqual(before.hub.rootSession.kind, .codex)
-        XCTAssertEqual(before.saved, [])
-        before.quit()
-        continue
+          until: { before.delivered.last == [sent] }, timeout: Support.timeout, "選んだモデルへの送信")
       }
+      let saved = isDelivered ? [] : [sent]
+      XCTAssertEqual(before.saved, saved)
+      XCTAssertEqual(before.hub.queuedHumanInputs.map(\.shown), saved)
       before.quit()
 
-      let after = try openSaved(conversation, in: folder)
-      XCTAssertEqual(after.saved, [sent])
-      XCTAssertEqual(after.hub.rootSession.kind, .claude)
-      XCTAssertEqual(after.hub.nextTurnModel?.phase, .waiting)
-      let deliveredBefore = after.delivered.count
-      try stream(of: after).sendNow(try after.id(of: sent))
+      let after = try openSaved(conversation, in: folder, launcher: launcher)
+      XCTAssertEqual(after.saved, saved)
+      XCTAssertEqual(after.hub.rootSession.kind, isDelivered ? .codex : .claude)
+      XCTAssertEqual(after.hub.nextTurnModel?.phase, isDelivered ? nil : .waiting)
+      let promptsBefore = log.texts.count
+      if isDelivered {
+        after.hub.submitHuman("!say 続き")
+      } else {
+        try stream(of: after).sendNow(try after.id(of: sent))
+      }
       pumpMain(
-        until: { after.delivered.count > deliveredBefore && !after.hub.hasRunningTurn },
-        timeout: Support.timeout, "開き直した後の送信")
-      XCTAssertEqual(after.delivered.last?.last, sent)
-      XCTAssertEqual(after.delivered.count, deliveredBefore + 1)
+        until: { log.texts.count > promptsBefore }, timeout: Support.timeout, "開き直した後の送信")
+      let prompt = try XCTUnwrap(log.texts.last)
+      XCTAssertEqual(prompt.components(separatedBy: sent).count, 2, prompt)
+      XCTAssertEqual(after.delivered.joined().filter { $0 == sent }.count, 1)
       XCTAssertEqual(after.hub.rootSession.kind, .codex)
       XCTAssertEqual(after.saved, [])
+      after.quit()
     }
   }
 
