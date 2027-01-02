@@ -103,6 +103,7 @@ final class TerminalViewer {
 
   // 送り直した画面が原因で落ちても、つなぎ直した後の最初の画面で見分けられる。
   func screenShown() {
+    guard awaitsScreenShown else { return }
     awaitsScreenShown = false
     hasShownScreen = true
   }

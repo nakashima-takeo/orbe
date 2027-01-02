@@ -252,6 +252,7 @@ final class HostedTerminalTests: OrbeTestCase {
     XCTAssertTrue(shell.text().contains("kept"), "映し終えた接続に送り直した後: \(shell.text())")
 
     shell.terminal.attach(next)
+    shell.terminal.screenShown(by: next)
     shell.terminal.sendScreen(as: .vt, size: nil, to: next)
     shell.terminal.sendScreen(as: .vt, size: nil, to: next)
     shell.terminal.detach(next)
