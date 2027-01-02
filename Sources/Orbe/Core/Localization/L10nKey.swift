@@ -1330,6 +1330,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsLoginItemDisabled
   case settingsLoginItemDisabledNote
   case settingsLoginItemChangeFailed
+  case relayAuthorizationReceived
   case settingsRemoteAccessLabel
   case settingsRemoteAccessNote
   case settingsRemoteAccessBreadcrumb
@@ -1344,25 +1345,28 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsRemoteAccessNoTailnet
   case settingsRemoteAccessPortInUse
   case settingsRemoteAccessFailed
+  case settingsRemoteAccessRelayConnecting
+  case settingsRemoteAccessRelayWaiting
+  case settingsRemoteAccessRelayUnreachable
+  case settingsRemoteAccessRelayMissing
+  case settingsRemoteAccessRelayRefused
+  case settingsRemoteAccessRelayLimitReached
   case settingsRemoteAccessRegister
   case settingsRemoteAccessRegisterPaused
   case settingsRemoteAccessDevices
   case settingsRemoteAccessDeviceNote
   case settingsRemoteAccessNeverConnected
   case settingsRemoteAccessScanNote
-  case settingsRemoteAccessKeepOpenNote
   case settingsRemoteAccessPowerNote
   case settingsRemoteAccessRemaining
   case settingsRemoteAccessCopy
+  case settingsRemoteAccessCopyNote
   case settingsRemoteAccessExpired
   case settingsRemoteAccessConfirmNote
   case settingsRemoteAccessReconnecting
   case settingsRemoteAccessDecline
-  case settingsRemoteAccessDifferentCode
   case settingsRemoteAccessApprove
-  case settingsRemoteAccessSameCode
   case settingsRemoteAccessApproved
-  case settingsRemoteAccessHadDifferentCode
   case settingsRemoteAccessClose
   case settingsRemoteAccessDeclined
   case settingsRemoteAccessTriedTooOften
@@ -1372,8 +1376,69 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsRemoteAccessRegisterNoTailnet
   case settingsRemoteAccessUnregisterNote
   case settingsRemoteAccessNotSaved
+  case settingsSaveFailed
   case settingsRemoteAccessRegisterNotSaved
   case settingsRemoteAccessKeyFailed
+  case settingsRemoteAccessRegisterNote
+  case settingsRoute
+  case settingsRouteBreadcrumb
+  case settingsRouteRelay
+  case settingsRouteTailscale
+  case settingsRouteQuestion
+  case settingsRouteRelayNote
+  case settingsRouteTailscaleNote
+  case settingsRouteChangeNote
+  case settingsRouteChangeShowsCode
+  case settingsRouteScanLater
+  case settingsRouteChanged
+  case settingsRouteChange
+  case settingsRouteChangePermission
+  case settingsRouteRescanNote
+  case settingsRelay
+  case settingsRelayBreadcrumb
+  case settingsRelayAuthorizing
+  case settingsRelaySelectOneAccount
+  case settingsRelayStuck
+  case settingsRelaySelectAccount
+  case settingsRelayReopen
+  case settingsRelayReopenNote
+  case settingsRelayInstalling
+  case settingsRelayUninstalling
+  case settingsRelayConnecting
+  case settingsRelayTakesMinutes
+  case settingsRelayTryOtherNetwork
+  case settingsRelayInstalled
+  case settingsRelayReplaced
+  case settingsRelayMoved
+  case settingsRelayDenied
+  case settingsRelayTimedOut
+  case settingsRelaySeveralAccounts
+  case settingsRelayReceiverFailed
+  case settingsRelayNoAccount
+  case settingsRelayAccountMissing
+  case settingsRelayUnknown
+  case settingsRelayMissing
+  case settingsRelayRefused
+  case settingsRelayUnreachable
+  case settingsRelayInstallRejected
+  case settingsRelayUninstallRejected
+  case settingsRelayNotSaved
+  case settingsRelayLeftover
+  case settingsRelayNotRevoked
+  case settingsRelayOpenConnectedApplications
+  case settingsRelayNewProgram
+  case settingsRelayNeedsPermission
+  case settingsRelayReinstall
+  case settingsRelayReinstallNote
+  case settingsRelayReinstallDeletesDevices
+  case settingsRelayReplaceNote
+  case settingsRelayUpdated
+  case settingsRelayDelete
+  case settingsRelayDeletesDevices
+  case settingsRelayDeleted
+  case settingsRelayForget
+  case settingsRelayForgetNote
+  case settingsRemoteAccessDeviceFailing
   case pushWaiting
   case pushJobWaiting
   case pushDone
@@ -1381,6 +1446,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsPushKey
   case settingsPushKeyBreadcrumb
   case settingsPushKeyNone
+  case settingsPushKeySet
   case settingsPushKeyId
   case settingsPushKeyRejected
   case settingsPushKeyNote
@@ -1388,7 +1454,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsPushKeyDelete
   case settingsPushKeyDeleteNote
   case settingsPushKeyDeleteFailed
-  case settingsPushKeySaveFailed
   case settingsPushKeyUnknownId
   case settingsPushKeyUnreadable
   case settingsPushStatus

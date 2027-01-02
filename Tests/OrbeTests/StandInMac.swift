@@ -58,7 +58,7 @@ final class StandInMac {
     let secret = RegistrationSecret()
     secrets[secret.registrationId] = secret
     return RegistrationInfo(
-      macId: id, macName: "偽の Mac", host: RemoteMac.loopback.text, port: listener.port,
+      macId: id, macName: "偽の Mac", endpoint: endpoint,
       macKey: PeerPublicKey(key.publicKey), secret: secret,
       expiresAt: RemoteTimestamp(RemoteMac.date + 300))
   }
@@ -67,28 +67,27 @@ final class StandInMac {
     let secret = try XCTUnwrap(RegistrationSecret(.remoteNonce(), for: .link))
     secrets[secret.registrationId] = secret
     return RegisteredMac(
-      id: id, name: "", host: RemoteMac.loopback.text, port: listener.port,
-      macKey: macKey, linkSecret: secret)
+      id: id, name: "", endpoint: endpoint, macKey: macKey, linkSecret: secret)
   }
 
-  private var endpoint: String {
-    RemoteEndpoint.text(host: RemoteMac.loopback.text, port: listener.port)
+  private var endpoint: RemoteEndpoint {
+    .tailscale(host: RemoteMac.loopback.text, port: listener.port)
   }
 
   var greeting: HelloReply {
     HelloReply(
-      macId: id, macName: "偽の Mac", endpoint: endpoint, orbeVersion: "", verbs: verbs,
+      macId: id, macName: "偽の Mac", endpoint: endpoint.text, orbeVersion: "", verbs: verbs,
       now: RemoteTimestamp(RemoteMac.date))
   }
 
   private func accept(_ descriptor: Int32) {
     connectionCount += 1
     let secrets = secrets
-    guard
-      let channel = RemoteChannel(
-        fd: descriptor, macKey: .file(key),
-        expecting: { secrets[$0].map { .anyDevice(registering: $0) } }, clock: clock)
-    else { return }
+    let queue = DispatchQueue(label: "stand-in-mac")
+    guard let socket = SocketChannel(fd: descriptor, queue: queue) else { return }
+    let channel = RemoteChannel(
+      over: socket, on: queue, macKey: .file(key),
+      expecting: { secrets[$0].map { .anyDevice(registering: $0) } }, clock: clock)
     connections.append(Visit(channel, self))
   }
 
@@ -106,7 +105,7 @@ final class StandInMac {
     if let answer = answers[method] { return answer }
     return switch method {
     case "register":
-      .result(RegistrationReply(nonce: .remoteNonce(), macId: id, endpoint: endpoint))
+      .result(RegistrationReply(nonce: .remoteNonce(), macId: id, endpoint: endpoint.text))
     case "confirm", "hello": .result(greeting)
     case "watch_state": .result(RemoteState(workspaces: [], tabs: [], requests: []))
     default: .result([String: String]())

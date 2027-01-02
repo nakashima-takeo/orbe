@@ -6,8 +6,13 @@ struct Registration: Hashable, Sendable {
   }
 
   enum Failure: Error, Hashable {
-    case unreachable, tailscaleOff, infoMismatch, expired, used, declined, rejected, refused
+    case unreachable(Mac.Obstacle)
+    case infoMismatch, endpointNotChanged, expired, used, declined, rejected, refused
     case notSavedOnMac, notSavedOnPhone, cancelled
+  }
+
+  enum Outcome {
+    case registered, endpointChanged
   }
 
   enum Removal {

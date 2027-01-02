@@ -20,7 +20,7 @@ struct AddMacScreen: View {
     ScreenHeader("Mac を追加")
     ScreenBody(top: 8, side: 20, bottom: 20) {
       VStack(alignment: .leading, spacing: 18) {
-        Text("Mac の Orbe の設定で「ほかのデバイスからの接続」›「デバイスを登録」を開き、QR コードを読み取ってください。")
+        Text("Mac の Orbe の設定で「ほかのデバイスとの接続」›「デバイスを登録」を開き、QR コードを読み取ってください。")
           .textStyle(16, line: 25)
         switch source {
         case .camera: Viewfinder { CameraView(read: open) }
@@ -33,14 +33,11 @@ struct AddMacScreen: View {
           .buttonStyle(RowButtonStyle())
           .accessibilityLabel("QR コードを読み取る")
         }
-        Text("先に、iPhone と Mac を同じ Tailscale のネットワークに接続してください。")
-          .textStyle(14, line: 22)
-          .foregroundStyle(Palette.textSecondary)
       }
     }
     ScreenFooter {
       if let failure { FailureLine(text: failure.text).id(failure) }
-      Button("登録の情報を貼り付け") { open(UIPasteboard.general.string ?? "") }
+      Button("QR コードの内容を貼り付け") { open(UIPasteboard.general.string ?? "") }
         .buttonStyle(ActionButtonStyle(style: .secondary))
     }
   }
@@ -59,7 +56,7 @@ struct AddMacScreen: View {
 extension Registration.CodeFailure {
   fileprivate var text: String {
     switch self {
-    case .unrecognized: "登録の情報を読み取れませんでした。Mac の Orbe に表示された QR コードか確認してください。"
+    case .unrecognized: "QR コードの内容を読み取れませんでした。Mac の Orbe に表示された QR コードか確認してください。"
     case .newerFormat: "この QR コードには対応していません。iPhone の Orbe を更新してください。"
     }
   }
@@ -85,13 +82,13 @@ private struct CameraView: View {
           .accessibilityLabel("QR コードの読み取り")
       case .denied:
         VStack(spacing: 14) {
-          reason("カメラの使用が許可されていません。設定で許可するか、登録の情報を貼り付けてください。")
+          reason("カメラの使用が許可されていません。設定で許可するか、QR コードの内容を貼り付けてください。")
           Button("設定を開く") {
             if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
           }
           .buttonStyle(ActionButtonStyle(style: .plain))
         }
-      case .unsupported: reason("この iPhone では QR コードを読み取れません。登録の情報を貼り付けてください。")
+      case .unsupported: reason("この iPhone では QR コードを読み取れません。QR コードの内容を貼り付けてください。")
       }
     }
     .task {

@@ -1,7 +1,7 @@
 ---
 title: 全体構成
 description: 実行体・制御チャネル・state dir・モジュール構成・環境変数・外部依存の一望図
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # 全体構成
@@ -65,6 +65,7 @@ flowchart LR
 - `Sources/orbe-app` / `orbe-cli` / `orbe-mcp` / `orbe-report` / `orbe-request` / `orbe-terminal-host` / `orbe-terminal-host-launcher` / `orbe-sound`: 実行ターゲット
 - `Packages/OrbeRemoteWire`: 他パッケージ非依存の独立 SwiftPM パッケージ（デバイス側アプリが本体依存を取得せず参照可）。`watch_state` の状態型、`read_conversation` の会話型、[問い合わせ](spec/control/requests.md)の型、[暗号化した接続](spec/control/secure-channel.md)と登録の番号の計算、通知の値と暗号化（macOS 固有 API 非依存・Foundation / CryptoKit）
 - `Packages/OrbeRemoteClient`: デバイス側から Mac に接続する独立 SwiftPM パッケージ（`OrbeRemoteWire` のみに依存・本体は不使用）。Mac 1 台ごとの接続の維持・再接続・要求の再送を `MacLink` に、登録を `MacRegistration` に集約し、アプリの画面から通信を切り離す。macOS でもビルドでき、本物の待ち受けに接続する確認を Mac のテストで行う
+- `relay/`: 利用者の Cloudflare に置く[中継サーバー](spec/control/relay.md)のプログラム（JavaScript・依存なし）。`.app` に同梱し、Mac の設定画面から設置する
 - `app/`: バンドル素材（`Info.plist`・既定 conf・テーマ・エージェントプラグイン・zsh shim・補完・整形表示シェル）
 - `ios/`: iPhone アプリ（[ios/app](spec/ios/app.md)）。`Packages/OrbeRemoteClient` で Mac の `Orbe.app` に接続する（[ios/connection](spec/ios/connection.md)）。`OrbeMobile/` は値（`Model/`）・画面の状態（`State/`）・本物の Mac（`Remote/`）・見本の Mac（`Sample/`）・部品（`Components/`）・画面（`Screens/`）に分ける。[通知](spec/ios/notifications.md)の復号は、アプリに同梱する拡張 `OrbeNotificationService/` が行い、文の組み立てと鍵（`OrbePush/`）をアプリと共有する。テストは `OrbeMobileTests/` と `OrbeMobileUITests/` に置く。`.xcodeproj` はフォルダーと同期する形式で、ファイルの追加・削除では変わらない
 
@@ -72,5 +73,5 @@ flowchart LR
 
 - **Orbe がタブへ注入**: `ORBE_TAB`（タブ ID）、`ORBE_SOCK`（所有 `control.sock`、ハーネス CLI にも渡す）、`ORBE_REPORT_BIN`、`ORBE_MCP_BIN`（`ORBE_SOCK` 注入時のみ）、`ORBE_BUNDLE_ID`、`ORBE_SHELL_ID`、`ZDOTDIR`、`ORBE_USER_ZDOTDIR`
 - **Orbe が参照**: `ORBE_STATE_DIR`（隔離）、`ORBE_CHANNEL`（チャネル）、`GHOSTTY_RESOURCES_DIR`（テスト用リソース位置）
-- **外部依存**: **libghostty**（`nakashima-takeo/ghostty` 固定 SHA 静的リンク） / **tree-sitter**（15 言語） / **swift-cmark**（GFM） / **WebKit**（整形表示専用） / **Sparkle**（自動更新） / **git・gh**（`gh` なしでも劣化動作） / **補完エンジン**（`vendor/completion-engine/`）。
+- **外部依存**: **libghostty**（`nakashima-takeo/ghostty` 固定 SHA 静的リンク） / **tree-sitter**（15 言語） / **swift-cmark**（GFM） / **WebKit**（整形表示専用） / **Sparkle**（自動更新） / **Cloudflare**（デバイスとの接続に中継サーバーを選んだときだけ。利用者のアカウントに置く） / **git・gh**（`gh` なしでも劣化動作） / **補完エンジン**（`vendor/completion-engine/`）。
 - **PATH と帰属**: 子プロセス `PATH` は `Core/Shell/` がログイン対話シェルから単一解決・温存し、第三者帰属正本は `NOTICE`。

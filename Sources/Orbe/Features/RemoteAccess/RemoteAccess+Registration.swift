@@ -3,6 +3,7 @@ import OrbeRemoteWire
 
 extension RemoteAccess {
   enum Registration {
+    case preparing(RegistrationPreparation)
     case offered(RegistrationOffer)
     case registered(PendingRegistration.Candidate, usedId: Data)
     case ended(RegistrationEnd)
@@ -29,6 +30,46 @@ extension RemoteAccess {
 
   var validOffer: RegistrationOffer? { offer.flatMap { $0.isValid(at: clock.now()) ? $0 : nil } }
 
+  var isRegistering: Bool {
+    switch registration {
+    case .preparing: true
+    case .offered(let offer): offer.isValid(at: clock.now())
+    case .registered, .ended, nil: false
+    }
+  }
+
+  // 失敗が続いて外した登録は含めない。番号を出す前に切れたデバイスも、つなぎ直せるようにする。
+  var allowedSecrets: [RegistrationSecret] {
+    var secrets = devices.map(\.linkSecret)
+    switch registration {
+    case .preparing(let preparation): secrets.append(preparation.secret)
+    case .offered(let offer):
+      secrets.append(offer.secret)
+      if let pending = offer.pending { secrets.append(pending.linkSecret) }
+    case .registered, .ended, nil: break
+    }
+    return secrets.filter { !expectedPeers.isSuspended($0.registrationId) }
+  }
+
+  // 期限は、つながる用意ができた時から数える。それまでの登録の情報は、誰にも渡らない。
+  func advancePreparation() {
+    guard case .preparing(var preparation) = registration, let entrance else { return }
+    guard entrance.isReady else {
+      guard preparation.waitingSince == nil else { return }
+      preparation.waitingSince = clock.now()
+      registration = .preparing(preparation)
+      return
+    }
+    let offer = RegistrationOffer(preparation.secret, date: date(), now: clock.now())
+    registration = .offered(offer)
+    cancelExpiry = clock.schedule(offer.deadline, .main) { [weak self] in
+      MainActor.assumeIsolated {
+        self?.endOffer(with: .ended(.expired), answering: ControlError(.registrationExpired))
+        self?.refresh()
+      }
+    }
+  }
+
   func closeRegistration() {
     guard registration != nil else { return }
     endOffer(with: nil, answering: ControlError(.registrationExpired))
@@ -45,12 +86,14 @@ extension RemoteAccess {
     cancelExpiry()
     cancelExpiry = {}
     registration = next
+    if next == nil { chosenRoute = nil }
   }
 
   func updateOffer(_ change: (inout RegistrationOffer) -> Void) {
     guard var offer else { return }
     change(&offer)
     registration = .offered(offer)
+    entrance?.update(for: allowedSecrets)
   }
 
   func register(
@@ -74,7 +117,7 @@ extension RemoteAccess {
     offer.pending?.visitor?.end()
     updateOffer { $0.begin(pending) }
     visitor.reply(
-      RegistrationReply(nonce: pending.confirmation.nonce, macId: macId, endpoint: endpoint))
+      RegistrationReply(nonce: pending.confirmation.nonce, macId: macId, endpoint: endpoint.text))
     notify()
     return true
   }
@@ -97,8 +140,10 @@ extension RemoteAccess {
       name: pending.name, deviceKey: deviceKey, linkSecret: candidate.linkSecret,
       registeredAt: RemoteTimestamp(date()),
       push: devices.first { $0.deviceKey == deviceKey }?.push)
+    let route = route
     do {
       try commit { contents in
+        contents.route = route
         contents.devices.removeAll { $0.deviceKey == deviceKey }
         contents.devices.append(device)
       }

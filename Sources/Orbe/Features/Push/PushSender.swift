@@ -79,7 +79,7 @@ final class PushSender {
   private func refresh() {
     needsRefresh = false
     cancelRetry()
-    guard isStarted, access.isEnabled, let client else { return }
+    guard isStarted, access.isEnabled, !isStoppedByRelay, let client else { return }
     let notices = session.pushNotices
     // 別の会話の報告で待ちが途切れても、確認は出たままのことがある。
     let current = Set(notices.map(\.id) + session.openRequests.map(\.id))
@@ -93,6 +93,11 @@ final class PushSender {
       sendNext(of: unsent, to: device, with: client)
     }
     scheduleRetry()
+  }
+
+  // 中継を削除すれば、Mac に触れられない外出先からでも、なくしたデバイスへの通知を止められるようにする。
+  private var isStoppedByRelay: Bool {
+    access.contents?.route == .relay && access.relay?.isMissing == true
   }
 
   private func sendNext(

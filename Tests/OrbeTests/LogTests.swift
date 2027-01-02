@@ -138,6 +138,13 @@ final class LogTests: OrbeTestCase {
       (HarnessAdapterError.ioFailure(path), "ioFailure"),
       (HarnessAdapterError.invalidRelativePath(path), "invalidRelativePath"),
       (HarnessAdapterError.invalidCustomCommand(.codex, path), "adapterError"),
+      (RelayFailure.receiverFailed(path), "receiverFailed"),
+      (RelayFailure.accountNotAuthorized(name: path), "accountNotAuthorized"),
+      (RelayFailure.notSaved(path), "notSaved"),
+      (
+        CloudflareRejection(status: 403, code: "10000", message: path), "rejected HTTP 403 10000"
+      ),
+      (CloudflareRejection.unexpectedResponse, "rejected unexpected_response"),
     ]
     for (error, kind) in cases {
       XCTAssertEqual(Log.errorSummary(error), kind, "\(type(of: error))")

@@ -110,6 +110,7 @@ final class BundledResourcesTests: OrbeTestCase {
     let root = tmp.appendingPathComponent(name, isDirectory: true)
     try write(root.appendingPathComponent("agent-plugin/install.sh"), permissions: 0o755)
     try write(root.appendingPathComponent("completion-engine.js"))
+    try write(root.appendingPathComponent("relay/worker.js"))
     try write(root.appendingPathComponent("zsh/.zshenv"))
     try write(root.appendingPathComponent("zsh/orbe-completion.zsh"))
     try write(root.appendingPathComponent("bin/orbe-report"), permissions: 0o755)
@@ -137,6 +138,7 @@ final class BundledResourcesTests: OrbeTestCase {
       ("OrbeRuntimeEnv.reportBinaryPath", OrbeRuntimeEnv.reportBinaryPath),
       ("OrbeRuntimeEnv.mcpBinaryPath", OrbeRuntimeEnv.mcpBinaryPath),
       ("OrbeRuntimeEnv.bundledBinDir", OrbeRuntimeEnv.bundledBinDir),
+      ("RelayProgram.bundledDirectory", RelayProgram.bundledDirectory?.path),
     ]
   }
 
@@ -148,6 +150,7 @@ final class BundledResourcesTests: OrbeTestCase {
       "OrbeRuntimeEnv.reportBinaryPath": root.appendingPathComponent("bin/orbe-report").path,
       "OrbeRuntimeEnv.mcpBinaryPath": root.appendingPathComponent("bin/orbe-mcp").path,
       "OrbeRuntimeEnv.bundledBinDir": root.appendingPathComponent("bin").path,
+      "RelayProgram.bundledDirectory": root.appendingPathComponent("relay").path,
     ]
   }
 

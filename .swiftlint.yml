@@ -409,6 +409,7 @@ custom_rules:
       - ".*/Tests/OrbeTests/FindInProjectTests\\.swift$"
       - ".*/Tests/OrbeTests/GitHubCLIBranchFetchTests\\.swift$"
       - ".*/Tests/OrbeTests/GitRunnerTimeoutTests\\.swift$"
+      - ".*/Tests/OrbeTests/RelaySocketTests\\.swift$"
       - ".*/Tests/OrbeTests/GitWorktreeQueueingTests\\.swift$"
       - ".*/Tests/OrbeTests/HarnessACPConnectionTests\\+Lifecycle\\.swift$"
       - ".*/Tests/OrbeTests/HarnessACPConnectionTests\\+Recording\\.swift$"

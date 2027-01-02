@@ -237,13 +237,18 @@ extension MacLinkTests {
     let gate = hold(mac)
     let sent = instruct(link)
     pumpMain(until: { gate.hasEntered }, "送られない")
+    try phone.pass(5)
     mac.goAway()
-    awaitStatus(.connecting, of: link)
+    phone.awaitWaits([1, 10, 15])
+    phone.clock.advance(by: 1)
+    phone.awaitWaits([1, 9, 14])
     let unsent = instruct(link, "次へ")
-    phone.awaitWaits([1, 15, 15, 15])
-    phone.clock.advance(by: 15)
+    phone.awaitWaits([1, 9, 14, 15])
+    phone.clock.advance(by: 9)
     XCTAssertEqual(try sent.failure(), .unreachable(.noResponse, wasSent: true))
-    XCTAssertEqual(try unsent.failure(), .unreachable(.noResponse, wasSent: false))
+    phone.awaitWaits([1, 5, 6])
+    phone.clock.advance(by: 5)
+    XCTAssertEqual(try unsent.failure(), .unreachable(.macUnreachable, wasSent: false))
   }
 
   func testARequestToAnUnreachableMacConnectsOnceAtOnce() throws {
@@ -255,7 +260,7 @@ extension MacLinkTests {
     awaitStatus(.unreachable(.noResponse), of: link)
     phone.awaitWaits([2])
 
-    XCTAssertEqual(try instruct(link).failure(), .unreachable(.noResponse, wasSent: false))
+    XCTAssertEqual(try instruct(link).failure(), .unreachable(.macUnreachable, wasSent: false))
     phone.awaitWaits([2])
     mac.comeBack()
     XCTAssertEqual(try instruct(link).value(), SendInstructionReply(outcome: .sent))

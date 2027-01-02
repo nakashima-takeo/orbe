@@ -31,9 +31,11 @@ import Foundation
   func markRead(_ tab: TabRef, at date: Date)
 
   func registration(from code: String) throws(Registration.CodeFailure) -> Registration
+  // 最後に登録したときの名前。
+  var deviceName: String? { get }
   var confirmation: Registration.Confirmation? { get }
   func register(_ registration: Registration, deviceName: String)
-    async throws(Registration.Failure)
+    async throws(Registration.Failure) -> Registration.Outcome
   func accept(_ confirmation: Registration.Confirmation)
   func reject(_ confirmation: Registration.Confirmation) async
   func cancelRegistration()

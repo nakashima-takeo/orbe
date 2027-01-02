@@ -11,7 +11,7 @@ Orbe は作業場所の準備・エージェントの起動・状態確認をま
 | 全体像（実行体・制御チャネル・モジュール構成） | [architecture.md](architecture.md) |
 | 機能ごとの設計意図・不変条件・外部契約 | 下の「spec 規約・目次」 |
 | ビルド手順・チャネル・依存 pin | [guides/build.md](guides/build.md) |
-| iPhone アプリのインストール・Mac の登録・通知の受け取り | [guides/iphone.md](guides/iphone.md) |
+| iPhone アプリのインストール・接続方法の選択・Mac の登録・通知の受け取り・緊急の停止 | [guides/iphone.md](guides/iphone.md) |
 | claude の版が上がったときの確かめ方 | [guides/claude-requests.md](guides/claude-requests.md) |
 | 外観の思想・契約（値の正は `Sources/Orbe/DesignSystem/`） | [design/design-system.md](design/design-system.md) |
 | テストの層・容易性原則・待ち規約 | [testing/test-architecture.md](testing/test-architecture.md) |
@@ -74,8 +74,10 @@ Orbe は作業場所の準備・エージェントの起動・状態確認をま
 - [api](spec/control/api.md) — 制御 API（`control.sock` 上の JSON-RPC 2.0）と MCP ブリッジ
 - [state](spec/control/state.md) — 全 workspace・タブの状態購読（`watch_state`）
 - [requests](spec/control/requests.md) — 答えを待つ質問・許可・計画の承認の、一覧・中身・デバイスからの答え（`get_request`・`answer_request`）
-- [remote](spec/control/remote.md) — ほかのデバイスからの Tailscale 経由接続・登録・許可動詞
+- [remote](spec/control/remote.md) — ほかのデバイスとの接続（中継サーバーか Tailscale）・登録・許可動詞
 - [secure-channel](spec/control/secure-channel.md) — デバイスとの暗号化した接続・登録の承認・要求の遅れの上限
+- [relay](spec/control/relay.md) — 中継の要求と返事、Mac とデバイスの接続を対にする決まり
+- [relay-setup](spec/control/relay-setup.md) — 利用者の Cloudflare に置く中継サーバーの設置と、許可の安全境界
 - [instruct](spec/control/instruct.md) — デバイスからの次の指示（実行中のエージェントへの予約・取り消し）と完了の既読
 - [start](spec/control/start.md) — デバイスからの会話の開始（始める場所の候補・worktree の用意と片付け・二重実行の防止）
 - [starts](spec/control/starts.md) — 始めている途中の会話と、始まらなかった会話の一覧（`starts`・`get_start`・`cancel_start`・`dismiss_start`）

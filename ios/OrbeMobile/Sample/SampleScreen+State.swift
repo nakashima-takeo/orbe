@@ -78,7 +78,8 @@ extension SampleScreen {
     case .add: [.settings(), .addMac]
     case .confirm, .number, .chosen: [.settings(), .addMac, .confirmMac(registration)]
     case .rekeyed: [.settings(), .addMac, .confirmMac(rekeyed)]
-    case .refused: [.settings(), .addMac, .confirmMac(registration, failure: .unreachable)]
+    case .refused:
+      [.settings(), .addMac, .confirmMac(registration, failure: .unreachable(.noAnswer))]
     case .settings: [.settings(opening: SampleData.macMini)]
     case .diff: [.detail(.request(SampleData.adapterRequest))]
     case .heading: [.detail(.tab(SampleData.buildTab))]

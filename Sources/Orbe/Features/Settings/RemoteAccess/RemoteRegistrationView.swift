@@ -9,11 +9,25 @@ enum RemoteRegistrationState {
   case registered(PendingRegistration.Candidate)
   case ended(L10nKey)
   case failed(String)
-  case unavailable(String, offer: RegistrationOffer)
+  case unavailable(String, offer: RegistrationOffer?)
+  case setup(RelayStage)
+  case setupFailed(RelaySetupFailure)
+  case relayFailed(RelayConnector.Status, offer: RegistrationOffer?)
 
   static let pixelsPerModule: CGFloat = 6
 
-  init(_ access: RemoteAccess, l10n: LocalizationStore) {
+  init(
+    _ access: RemoteAccess, job: RelayInstaller.State, connecting: RelayStage,
+    isNewRelay: Bool, l10n: LocalizationStore
+  ) {
+    if let stage = job.stage(in: access.relay?.account.name) {
+      self = .setup(stage)
+      return
+    }
+    if let failure = job.setupFailure {
+      self = .setupFailed(failure)
+      return
+    }
     switch access.registration {
     case .registered(let candidate, _):
       self =
@@ -23,16 +37,47 @@ enum RemoteRegistrationState {
         self = .confirming(candidate, isConnected: pending.visitor != nil)
       } else if let text = try? access.registrationInfo?.text(), let code = Self.code(text) {
         self = .ready(code: code, offer: offer)
-      } else if access.status == .noTailnet {
-        self = .unavailable(l10n.string(.settingsRemoteAccessRegisterNoTailnet), offer: offer)
       } else {
-        self = .unavailable(RemoteAccessRows.statusText(access.status, l10n: l10n), offer: offer)
+        self = Self.waiting(access.status, offer: offer, connecting: connecting, l10n: l10n)
       }
+    // 設置した直後の中継は、使えるようになる前にも、無いと返ることがある。
+    case .preparing where isNewRelay && access.status == .relay(.missing):
+      self = .setup(connecting)
+    case .preparing:
+      self = Self.waiting(access.status, offer: nil, connecting: connecting, l10n: l10n)
     case .ended(.declined): self = .ended(.settingsRemoteAccessDeclined)
     case .ended(.triedTooOften): self = .ended(.settingsRemoteAccessTriedTooOften)
     case .ended(.keyFailed(let reason)):
       self = .failed(l10n.format(.settingsRemoteAccessKeyFailed, reason))
     case .ended(.expired), nil: self = .ended(.settingsRemoteAccessExpired)
+    }
+  }
+
+  private static func waiting(
+    _ status: RemoteAccess.Status, offer: RegistrationOffer?, connecting: RelayStage,
+    l10n: LocalizationStore
+  ) -> Self {
+    switch status {
+    case .relay(.connecting), .relay(.waiting), .relay(.unreachable): .setup(connecting)
+    case .relay(let status): .relayFailed(status, offer: offer)
+    case .noTailnet:
+      .unavailable(l10n.string(.settingsRemoteAccessRegisterNoTailnet), offer: offer)
+    case .off, .noDevice, .listening, .portInUse, .failed:
+      .unavailable(RemoteAccessRows.statusText(status, l10n: l10n), offer: offer)
+    }
+  }
+
+  var isAboutNumber: Bool {
+    switch self {
+    case .confirming, .registered: true
+    default: false
+    }
+  }
+
+  var hasBody: Bool {
+    switch self {
+    case .setup, .setupFailed, .relayFailed, .failed: false
+    case .ready, .confirming, .registered, .ended, .unavailable: true
     }
   }
 
@@ -53,6 +98,7 @@ struct RemoteRegistrationView: View {
 
   let state: RemoteRegistrationState
   let clock: TimerClock
+  let hasOwnScanNote: Bool
 
   @Environment(\.localization) private var l10n
 
@@ -61,8 +107,7 @@ struct RemoteRegistrationView: View {
       switch state {
       case .ready(let code, let offer):
         VStack(spacing: Theme.Space.tick) {
-          note(.settingsRemoteAccessScanNote)
-          note(.settingsRemoteAccessKeepOpenNote)
+          if !hasOwnScanNote { note(.settingsRemoteAccessScanNote) }
           note(.settingsRemoteAccessPowerNote)
         }
         codeView(code)
@@ -74,16 +119,14 @@ struct RemoteRegistrationView: View {
       case .registered(let candidate):
         note(.settingsRemoteAccessApproved)
         number(candidate.code)
-      case .ended(let reason):
-        note(.settingsRemoteAccessPowerNote)
-        label(l10n.string(reason))
-      case .failed: note(.settingsRemoteAccessPowerNote)
+      case .ended(let reason): label(l10n.string(reason))
       case .unavailable(let message, _):
         Text(message)
           .font(Font.theme.bodySmall)
           .foregroundStyle(Color.theme.textPrimary)
           .fixedSize(horizontal: false, vertical: true)
           .frame(maxWidth: .infinity, alignment: .leading)
+      case .setup, .setupFailed, .relayFailed, .failed: EmptyView()
       }
     }
     .frame(maxWidth: .infinity)

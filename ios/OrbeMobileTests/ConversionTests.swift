@@ -228,7 +228,8 @@ struct ConversionTests {
 
   @Test("登録の情報が Mac と一致しない失敗は、つながらない失敗と分けて示す") func registrationFailures() {
     #expect(Registration.Failure(.infoMismatch) == .infoMismatch)
-    #expect(Registration.Failure(.noResponse) == .unreachable)
+    #expect(Registration.Failure(.endpointNotChanged) == .endpointNotChanged)
+    #expect(Registration.Failure(.unreachable(.noResponse)) == .unreachable(.unresponsive))
   }
 
   @Test("登録の情報と番号は、文字にしても中身を出さない") func hidesRegistration() {
