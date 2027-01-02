@@ -35,7 +35,7 @@ import Testing
     return instructions.map { QueuedRef(tab: tab, id: $0.id) }
   }
 
-  @Test("実行中の会話に送信すると、付けた ID のまま予約になり、画面は移らず、文を手放して知らせる") func queues() async {
+  @Test("実行中の会話に送信すると、付けた ID のまま予約になり、画面は移らず、文を消して知らせる") func queues() async {
     await macs.finish(send())
     #expect(queued == [.init(id: macs.attempts[0], text: "README も")])
     #expect(state[instruction: tab] == InstructionDraft())
@@ -43,7 +43,7 @@ import Testing
     #expect(state.path == [.detail(.tab(tab))])
   }
 
-  @Test("受け付けられたのに一覧に無い予約は、文を手放し、画面に残っていても、会話の確認を求める") func queuedButNotListed() async {
+  @Test("受け付けられたのに一覧に無い予約は、文を消し、画面を離れていなくても、会話の確認を求める") func queuedButNotListed() async {
     macs.queueResult = .queued(isListed: false)
     await macs.finish(send())
     #expect(state[instruction: tab].text.isEmpty)
@@ -95,7 +95,7 @@ import Testing
     #expect(Set(macs.attempts).count == 2)
   }
 
-  @Test("指示として送って届いたか分からないまま実行中に変わると、会話の確認を求め、その後は、新しい ID の予約になる")
+  @Test("指示として送って届いたか分からないままタブが実行中に変わると、会話の確認を求め、その後は、新しい ID の予約になる")
   func instructionBecomesQueued() async {
     setState(.idle)
     await macs.finish(send(), with: .noResponse)
@@ -106,7 +106,7 @@ import Testing
     #expect(Set(macs.attempts).count == 2)
   }
 
-  @Test("予約の送信中と取り消し中でも、登録を解除でき、送信中に登録し直しても変わらない") func doesNotBlockUnregistering() async {
+  @Test("予約の送信中と取り消し中でも、登録を解除でき、送信中に登録し直しても解除できる") func doesNotBlockUnregistering() async {
     let sending = send()
     await macs.waitUntilHeld()
     macs.registrationOutcome = .registered
@@ -122,7 +122,7 @@ import Testing
     await macs.finish(cancelling)
   }
 
-  @Test("取り消せた予約は、一覧から消えるまで、取り消し中のままにし、もう一度送らない") func cancels() async {
+  @Test("取り消せた予約は、一覧から消えるまで、取り消し中のままにし、取り消しをもう一度送らない") func cancels() async {
     let refs = queue(["1", "2"])
     macs.queueCancelResult = .cancelled
     await macs.finish(Task { await state.cancel(refs[0]) })
@@ -134,7 +134,7 @@ import Testing
   }
 
   @Test(
-    "取り消す前に無くなっていた予約と、取り消せたか分からない予約は、画面に残っていても、会話の確認を求める",
+    "取り消す前に無くなっていた予約と、取り消せたか分からない予約は、画面を離れていなくても、会話の確認を求める",
     arguments: [
       (.gone, "予約はすでにありません。送信されている場合があるため、会話を確認してください。"),
       (.unconfirmed, "取り消せたかを確認できません。会話を確認してください。"),
@@ -197,5 +197,37 @@ import Testing
     state.toggleQueue(of: SampleData.emitTab)
     state.show()
     #expect(state.openQueue == SampleData.emitTab)
+  }
+  @Test("予約が無ければ行を出さず、2 件以上のときだけ開き、止まっている会話では、いつ送信されるかを示す") func showsQueue() throws {
+    #expect(state.openDetail.flatMap { InstructionQueue($0, in: state) } == nil)
+    _ = queue(["1"])
+    state.toggleQueue(of: tab)
+    var shown = try shownQueue()
+    #expect(shown.items.map(\.text) == ["1"])
+    #expect(!shown.isOpen)
+    #expect(shown.note == nil)
+    _ = queue(["1", "2"])
+    setState(.idle)
+    shown = try shownQueue()
+    #expect(shown.isOpen)
+    #expect(shown.note == "次にターンが完了すると、送信されます。")
+  }
+
+  @Test("問い合わせから開いた画面でも、そのタブの予約を出し、問い合わせが終わった後は、送られた予約を残さない") func queueAfterRequest()
+    throws
+  {
+    let request = SampleData.emitRequest
+    _ = queue(["1", "2"], in: SampleData.emitTab)
+    state.path = [.detail(.request(request))]
+    state.show()
+    #expect(try shownQueue().items.count == 2)
+    macs.sample.endOnMac(request)
+    macs.sample.sendQueued(in: SampleData.emitTab)
+    state.show()
+    #expect(try shownQueue().items.map(\.text) == ["2"])
+  }
+
+  private func shownQueue() throws -> InstructionQueue {
+    try #require(state.openDetail.flatMap { InstructionQueue($0, in: state) })
   }
 }

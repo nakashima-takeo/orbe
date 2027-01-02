@@ -166,7 +166,7 @@ extension RemoteMacsTests {
   }
 
   @Test(
-    "取り消しに応答があると、予約が一覧に無ければ、もう無いか確認できないものとして扱い、残っていれば、取り消せなかった理由を返す",
+    "取り消しに応答があると、予約が一覧に無ければ、「もう無い」か「確認できない」として扱い、残っていれば、取り消せなかった理由を返す",
     arguments: [
       .init(.success(.notFound), unlisted: .gone, listed: .beingSent),
       .init(.success(.unknown), unlisted: .unconfirmed, listed: .unconfirmed),

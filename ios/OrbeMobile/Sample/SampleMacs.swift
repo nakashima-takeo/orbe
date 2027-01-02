@@ -267,6 +267,7 @@ import Observation
     change(tab) { $0.queued.removeFirst() }
     conversations[tab]?.prompt = Excerpt(text: next.text)
     conversations[tab]?.response?.answersPrompt = false
+    conversations[tab]?.isPromptSentHere = false
   }
 
   func closeTab(_ tab: TabRef) {

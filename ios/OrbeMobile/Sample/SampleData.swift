@@ -7,7 +7,7 @@ struct SampleData {
   }
 
   var macs: [Mac] = []
-  private(set) var conversations: [TabRef: Conversation] = [:]
+  var conversations: [TabRef: Conversation] = [:]
   var screens: [TabRef: String] = [:]
   private(set) var requestContents: [RequestRef: RequestContent] = [:]
   var startContents: [StartRef: Mac.Start.Content] = [:]

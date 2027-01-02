@@ -6,4 +6,7 @@ enum SampleScreen: String, CaseIterable {
   case answered, blocked, dormant, older, background, notice
   case sources, partial, picked, folder
   case creating, starts, ended, failed, unknown, closed, stalled, failedUnreadable
+  case working, queued, queuedMore, queuedOpen, queuedFull, queuedSent, sentAfter
+  case queuedWait, queuedMac, queueTyping, queuedStop, queueSending, queueRefused
+  case cancelling, cancelFailed, cancelGone, noQueue
 }

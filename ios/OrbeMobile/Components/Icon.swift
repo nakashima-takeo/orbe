@@ -72,6 +72,8 @@ extension Icon.Drawing {
     path: Path(lines: [[(10, 3.5), (10, 16.5)], [(3.5, 10), (16.5, 10)]]))
   static let expand = Self(
     box: 14, lineWidth: 1.6, path: Path(lines: [[(3, 5.2), (7, 9.2), (11, 5.2)]]))
+  static let expandUp = Self(
+    box: 14, lineWidth: 1.6, path: Path(lines: [[(3, 9), (7, 5), (11, 9)]]))
   static let warning = Self(
     box: 12, lineWidth: 1.25,
     path: Path { path in

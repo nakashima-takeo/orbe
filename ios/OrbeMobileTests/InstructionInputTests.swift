@@ -105,7 +105,7 @@ import Testing
   }
 
   @Test(
-    "送信中に Mac で実行中に変わったタブでは、断られた指示の文を残し、失敗を、入力欄が残れば入力欄の上に、残らなければ知らせに出す",
+    "送信中に Mac で実行中に変わったタブでは、拒否された指示の文を残し、失敗を、入力欄が残れば入力欄の上に、残らなければ知らせに出す",
     arguments: [true, false])
   func failureAfterTabStartsWorking(offersQueue: Bool) async throws {
     let tab = SampleData.docsTab

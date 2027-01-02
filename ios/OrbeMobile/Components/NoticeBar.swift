@@ -4,6 +4,10 @@ extension EnvironmentValues {
   @Entry var notice: Notice?
 }
 
+extension CGFloat {
+  static let noticeAreaHeight: CGFloat = 80
+}
+
 extension View {
   func showingNotice() -> some View {
     overlay(alignment: .bottom) { NoticeArea() }

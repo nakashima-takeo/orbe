@@ -18,6 +18,7 @@ enum Palette {
   static let selection = accent.opacity(0.22)
   static let inputBorder = Color(hex: 0x9A76F5, opacity: 0.55)
   static let composer = Color(hex: 0x1F1B2C)
+  static let queue = Color(hex: 0x17141F)
   static let notice = Color(hex: 0x2D2840)
   static let danger = Color(hex: 0xEE9A9A)
   static let waiting = Color(hex: 0xEEC25A)

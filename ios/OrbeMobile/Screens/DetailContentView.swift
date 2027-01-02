@@ -2,7 +2,6 @@ import SwiftUI
 
 struct DetailContentView: View {
   let content: Detail.Content
-  let footer: Detail.Footer?
 
   var body: some View {
     switch content {
@@ -22,8 +21,11 @@ struct DetailContentView: View {
       }
     case .conversation(let conversation, let heading, let folder):
       let exchange = Detail.Exchange(conversation, heading: heading)
-      let anchor: UnitPoint? = heading == nil && conversation.isPromptSentHere ? .bottom : nil
-      ScreenBody(top: 12, side: 18, bottom: 20, subject: exchange) {
+      let showsPrompt = heading == nil && conversation.isPromptSentHere
+      let anchor: UnitPoint? = showsPrompt ? .bottom : nil
+      ScreenBody(
+        top: 12, side: 18, bottom: showsPrompt ? .noticeAreaHeight : 20, subject: exchange
+      ) {
         ConversationView(exchange: exchange, message: conversation.message, folder: folder)
       }
       .defaultScrollAnchor(anchor, for: .initialOffset)
@@ -35,13 +37,6 @@ struct DetailContentView: View {
         .defaultScrollAnchor(.bottom, for: .sizeChanges)
     case .permission(let permission):
       ScreenBody(top: 14, side: 20, bottom: 20) { PermissionView(permission: permission) }
-    }
-    switch footer {
-    case .reply(let tab, let note, let start): ReplyFooter(tab: tab, note: note, dismissing: start)
-    case .working: StateFooter(kind: .working, text: "実行中")
-    case .answerOnMac(let text): StateFooter(kind: .waiting, text: text)
-    case .status(let text, let start): StateFooter(text: text, dismissing: start)
-    case nil: OutageFooter()
     }
   }
 }
@@ -125,74 +120,5 @@ private struct TerminalText: View {
         }
         result += row
       }
-  }
-}
-
-private struct ReplyFooter: View {
-  let tab: TabRef
-  let note: String?
-  let dismissing: StartRef?
-
-  @Environment(AppState.self) private var state
-
-  var body: some View {
-    VStack(spacing: 0) {
-      OutageNote()
-      if let note {
-        Text(note)
-          .textStyle(14, line: 21)
-          .foregroundStyle(Palette.textSecondary)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(.horizontal, 4)
-          .padding(.bottom, dismissing == nil ? 10 : 0)
-      }
-      if let dismissing {
-        DismissButton(title: "案内を閉じる", start: dismissing)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(.horizontal, 4)
-        OperationFailureLine(operation: .dismiss(dismissing))
-      }
-      OperationFailureLine(operation: .instruct(tab))
-      Composer(
-        placeholder: "続けて指示を入力…", text: Bindable(state)[instruction: tab].text,
-        isSending: state.isSending(.instruct(tab))
-      ) {
-        await state.instruct(tab)
-      }
-    }
-    .padding(.horizontal, 14)
-  }
-}
-
-private struct OutageFooter: View {
-  @Environment(\.outage) private var outage
-
-  var body: some View {
-    if outage != nil { ScreenFooter {} }
-  }
-}
-
-struct StateFooter: View {
-  var kind: StatusGlyph.Kind?
-  let text: String
-  var dismissing: StartRef?
-
-  var body: some View {
-    ScreenFooter {
-      if let dismissing { OperationFailureLine(operation: .dismiss(dismissing)) }
-      HStack(spacing: 10) {
-        if let kind { StatusGlyph(kind: kind, size: 16) }
-        Text(text)
-          .textStyle(15, line: 23)
-          .frame(maxWidth: .infinity, alignment: .leading)
-      }
-      .frame(minHeight: 28)
-      .accessibilityElement(children: .combine)
-      if let dismissing {
-        DismissButton(title: "案内を閉じる", start: dismissing)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(.bottom, -10)
-      }
-    }
   }
 }

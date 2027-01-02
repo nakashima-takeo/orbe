@@ -1,19 +1,64 @@
 import SwiftUI
 
-struct Composer: View {
+struct Composer<Header: View, Leading: View>: View {
   let placeholder: String
   @Binding var text: String
   let isSending: Bool
-  var canEdit = true
-  var canSend = true
-  var dismissing: StartRef?
+  let canEdit: Bool
+  let canSend: Bool
+  let sendLabel: String
+  let focus: FocusState<Bool>.Binding?
+  let header: Header?
+  let leading: Leading
   let send: () async -> Void
 
   @Environment(\.outage) private var outage
+  @FocusState private var isFocused: Bool
+
+  init(
+    placeholder: String, text: Binding<String>, isSending: Bool, canEdit: Bool = true,
+    canSend: Bool = true, sendLabel: String = "送信", focus: FocusState<Bool>.Binding? = nil,
+    header: Header? = EmptyView?.none, @ViewBuilder leading: () -> Leading = { EmptyView() },
+    send: @escaping () async -> Void
+  ) {
+    self.placeholder = placeholder
+    _text = text
+    self.isSending = isSending
+    self.canEdit = canEdit
+    self.canSend = canSend
+    self.sendLabel = sendLabel
+    self.focus = focus
+    self.header = header
+    self.leading = leading()
+    self.send = send
+  }
 
   private var isEnabled: Bool { canEdit && canSend && !text.allSatisfy(\.isWhitespace) }
 
   var body: some View {
+    VStack(spacing: 0) {
+      if let header {
+        header
+          .clipShape(
+            .rect(topLeadingRadius: 20, topTrailingRadius: 20, style: .circular)
+          )
+          .layoutPriority(-1)
+      }
+      field
+        .padding(EdgeInsets(top: header == nil ? 13 : 10, leading: 17, bottom: 11, trailing: 11))
+    }
+    .background {
+      RoundedRectangle(cornerRadius: 20, style: .circular)
+        .fill(Palette.composer)
+        .shadow(color: .black.opacity(0.42), radius: 14, y: 12)
+    }
+    .overlay {
+      RoundedRectangle(cornerRadius: 20, style: .circular)
+        .strokeBorder(Palette.inputBorder, lineWidth: 1)
+    }
+  }
+
+  private var field: some View {
     VStack(alignment: .trailing, spacing: 6) {
       if isSending, outage != nil {
         // 無効にした TextField では、文を選択できない。
@@ -25,27 +70,14 @@ struct Composer: View {
           .frame(maxWidth: .infinity, minHeight: 48, alignment: .topLeading)
       } else {
         MultilineField(placeholder: placeholder, label: placeholder, text: $text)
+          .focused(focus ?? $isFocused)
           .disabled(!canEdit || isSending)
       }
       HStack(spacing: 0) {
-        if let dismissing {
-          DismissButton(title: "削除", start: dismissing, color: Palette.textSecondary)
-            .padding(.leading, 2)
-          Spacer(minLength: 0)
-        }
+        leading.padding(.leading, 2)
+        Spacer(minLength: 0)
         sendButton
       }
-      .disabled(isSending)
-    }
-    .padding(EdgeInsets(top: 13, leading: 17, bottom: 11, trailing: 11))
-    .background {
-      RoundedRectangle(cornerRadius: 20, style: .circular)
-        .fill(Palette.composer)
-        .shadow(color: .black.opacity(0.42), radius: 14, y: 12)
-    }
-    .overlay {
-      RoundedRectangle(cornerRadius: 20, style: .circular)
-        .strokeBorder(Palette.inputBorder, lineWidth: 1)
     }
   }
 
@@ -62,8 +94,8 @@ struct Composer: View {
           in: .rect(cornerRadius: 13, style: .circular))
     }
     .buttonStyle(RowButtonStyle())
-    .accessibilityLabel(isSending ? "送信中" : "送信")
-    .disabled(!isEnabled)
+    .accessibilityLabel(isSending ? "送信中" : sendLabel)
+    .disabled(!isEnabled || isSending)
   }
 }
 
