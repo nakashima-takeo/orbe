@@ -3,11 +3,9 @@ import UserNotifications
 
 extension AppState {
   func presentationOptions(for target: PushTarget) -> UNNotificationPresentationOptions {
-    let all = macs.all
-    guard all[target.mac] != nil else { return [] }
-    switch target.status(in: all) {
-    case .superseded, .read: return []
-    case .ahead, .ended: return [.banner, .list, .sound]
+    switch target.status(in: macs.all) {
+    case .ended, .read, .superseded: return []
+    case .ahead, .unmatched: return [.banner, .list, .sound]
     case .ongoing:
       return isShowingCompletion(of: target) ? [.list, .sound] : [.banner, .list, .sound]
     }

@@ -86,7 +86,7 @@ extension PushTargetTests {
       #expect(fallback.event == .done(1))
       #expect(fallback.status(in: [answer]) == .ongoing)
       for state in [Mac.AgentState.working, .waiting, .idle] {
-        #expect(fallback.status(in: [mac(state, at: 5)]) == .ended)
+        #expect(fallback.status(in: [mac(state, at: 5)]) == .unmatched)
       }
     }
   }

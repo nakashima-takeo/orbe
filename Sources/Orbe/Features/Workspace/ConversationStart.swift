@@ -88,6 +88,10 @@ extension SessionController {
     guard !body.isConnecting else { return nil }
     if case .unavailable(let reason) = body.binding { return .failed(reason.detail(localization)) }
     guard let failure = body.connectFailure else {
+      if body.hasUnreadConnectFailure, let stateChangedAt = body.connectFailureStateChangedAt {
+        return .failed(
+          localization.string(.harnessAttentionConnectFailed), stateChangedAt: stateChangedAt)
+      }
       return .failed(localization.string(.conversationStartCancelled))
     }
     let reason = failure.localizedMessage(localization.language)

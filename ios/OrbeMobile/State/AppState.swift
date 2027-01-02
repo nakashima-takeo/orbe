@@ -192,22 +192,32 @@ struct Notice: Equatable {
 
   private func markRead(in routes: some Sequence<Route>) {
     for case .detail(let subject) in routes {
-      if let tab = macs.all.tab(shownBy: subject) {
+      if let failedAt = displayedFailureDate(of: subject) {
+        if let tab = unreadFailureTab(for: subject, at: failedAt) {
+          macs.markRead(tab, at: failedAt)
+        }
+      } else if let tab = macs.all.tab(shownBy: subject) {
         macs.markRead(tab)
-      } else if case .start(let start) = subject,
-        let failedAt = displayedFailureDate(of: start),
-        macs.all[start.mac]?.contents?.tab(failedAs: start.id, at: failedAt) != nil
-      {
-        macs.markRead(start, at: failedAt)
       }
     }
   }
 
-  private func displayedFailureDate(of start: StartRef) -> Date? {
-    guard let shown, shown.subject == .start(start),
-      case .start(let displayed) = shown.detail.body, displayed.state == .failed
+  private func displayedFailureDate(of subject: Subject) -> Date? {
+    guard let shown, shown.subject == subject else { return nil }
+    return shown.detail.displayedFailureAt
+  }
+
+  private func unreadFailureTab(for subject: Subject, at date: Date) -> TabRef? {
+    if let ref = macs.all.tab(shownBy: subject) {
+      guard let activity = macs.all.tab(ref)?.activity,
+        case .done = activity.state, activity.changedAt == date
+      else { return nil }
+      return ref
+    }
+    guard case .start(let start) = subject,
+      let tab = macs.all[start.mac]?.contents?.tab(failedAs: start.id, at: date)
     else { return nil }
-    return shown.detail.completionAt
+    return TabRef(mac: start.mac, id: tab.id)
   }
 
   // 一覧へ戻るアニメーションの間も、閉じる画面が答えを表示しているので、次に画面を開く時に行う。

@@ -148,12 +148,17 @@ import Observation
     }
   }
 
-  func markRead(_ start: StartRef, at date: Date) {
-    update(start.mac) { contents in
-      guard let tab = contents.tab(failedAs: start.id, at: date),
-        let index = contents.tabs.firstIndex(where: { $0.id == tab.id })
+  func markRead(_ tab: TabRef, at date: Date) {
+    update(tab.mac) { contents in
+      guard let index = contents.tabs.firstIndex(where: { $0.id == tab.id }),
+        let activity = contents.tabs[index].activity,
+        case .done = activity.state, activity.changedAt == date
       else { return }
-      contents.tabs[index].activity = nil
+      if contents.tabs[index].isUnconnectedHarness {
+        contents.tabs[index].activity = nil
+      } else {
+        contents.tabs[index].activity?.state = .idle
+      }
     }
   }
 

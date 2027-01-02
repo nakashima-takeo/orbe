@@ -158,4 +158,36 @@ extension PushShownTests {
     #expect(state.presentationOptions(for: laterFailure) == banner)
     #expect(state.presentationOptions(for: done) == banner)
   }
+
+  @Test(
+    "既読後に状態が消えたハーネス初回接続失敗は、failed・not_started 開始行の時刻以前を前面非表示にし、新しい時刻と時刻欠落は表示する",
+    arguments: ["failed", "not_started"])
+  func suppressesClearedHarnessFailureNotificationUsingStartTimestamp(startState: String) throws {
+    let banner: UNNotificationPresentationOptions = [.banner, .list, .sound]
+    let startID = UUID()
+    let startRef = StartRef(mac: tab.mac, id: startID)
+    let at = RemoteTimestamp(Date(timeIntervalSince1970: 5))
+    var cleared = RemoteState.Tab.row(nil, kind: "harness")
+    cleared.startId = startID
+    let startRow = RemoteState.Start(
+      startId: startID, workspaceId: cleared.workspaceId, agent: "harness", state: startState,
+      startedAt: RemoteTimestamp(Date(timeIntervalSince1970: 0)), promptExcerpt: "直して",
+      message: "失敗しました", stateChangedAt: at)
+
+    link.state = RemoteState(
+      workspaces: [.sample], tabs: [cleared], requests: [], starts: [startRow])
+    let earlier = PushTarget(mac: tab.mac, event: .done(tab.id, at: Date(timeIntervalSince1970: 4)))
+    let same = PushTarget(mac: tab.mac, event: .done(tab.id, at: Date(timeIntervalSince1970: 5)))
+    let later = PushTarget(mac: tab.mac, event: .done(tab.id, at: Date(timeIntervalSince1970: 6)))
+
+    #expect(state.presentationOptions(for: earlier) == [])
+    #expect(state.presentationOptions(for: same) == [])
+    #expect(state.presentationOptions(for: later) == banner)
+    #expect(state.presentationOptions(for: done) == banner)
+
+    state.open(.detail(.start(startRef)))
+    state.show()
+    #expect(state.presentationOptions(for: same) == [])
+    #expect(state.presentationOptions(for: later) == banner)
+  }
 }

@@ -98,17 +98,6 @@ extension HarnessTabBody {
   }
 
   @MainActor
-  func cancelResumeTask() {
-    batchProjection {
-      batchBodyChange {
-        resetConnectionLocked()
-        _ = takePendingFirstInput()
-      }
-      recomputeProjection()
-    }
-  }
-
-  @MainActor
   func cancelFreshConnect(refreshedBy inspection: HarnessWorkspaceInspection? = nil) {
     guard !isClosed, isConnecting, case .fresh(var draft, let currentEnvironment, _) = binding
     else { return }

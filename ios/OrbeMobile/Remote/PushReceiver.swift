@@ -78,6 +78,7 @@ final class PushReceiver: NSObject, UIApplicationDelegate {
   }
 }
 
+// async 版のメソッドで受け取ると、iOS の完了ハンドラーがメインスレッド外で呼ばれ、アプリが終了する。
 extension PushReceiver: UNUserNotificationCenterDelegate {
   nonisolated func userNotificationCenter(
     _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
@@ -154,11 +155,7 @@ struct PushReconciliation {
     for id in Set(previous.map(\.id)).union(macs.map(\.id)) {
       let before = previous[id]
       let after = macs[id]
-      guard
-        before?.contents != after?.contents || before?.link != after?.link
-          || before?.snapshotID != after?.snapshotID
-          || before?.endedRequests != after?.endedRequests
-      else { continue }
+      guard before != after else { continue }
       pendingMacs?.insert(id)
       awaitingUpdate = awaitingUpdate.filter { _, target in
         guard target.mac == id else { return true }

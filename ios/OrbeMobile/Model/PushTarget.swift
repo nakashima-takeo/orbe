@@ -33,13 +33,13 @@ extension PushTarget {
   }
 
   enum Status {
-    case ongoing, ahead, ended, read, superseded
+    case ongoing, ahead, unmatched, ended, read, superseded
   }
 
   func isOver(in macs: [Mac]) -> Bool {
     switch status(in: macs) {
     case .ongoing, .ahead: false
-    case .ended, .read, .superseded: true
+    case .unmatched, .ended, .read, .superseded: true
     }
   }
 
@@ -52,30 +52,49 @@ extension PushTarget {
       return !mac.endedRequests.contains(id) && !contents.requests.contains { $0.id == id }
     case .waiting(let tab): return contents.tab(tab)?.activity?.state != .waiting
     case .done(let tab, let at?):
-      guard let activity = contents.tab(tab)?.activity else { return true }
-      return activity.changedAt < at
+      if let activity = contents.tab(tab)?.activity { return activity.changedAt < at }
+      if let startAt = clearedStartDate(for: tab, in: contents) { return startAt < at }
+      return true
     case .done(_, nil), .jobWaiting, .other: return false
     }
   }
 
   func status(in macs: [Mac]) -> Status {
     guard let mac = macs[mac] else { return .ended }
-    if case .request(let id, _) = event, mac.endedRequests.contains(id) { return .superseded }
+    if case .request(let id, _) = event, mac.endedRequests.contains(id) { return .ended }
     guard mac.link == .connected, let contents = mac.contents else { return .ongoing }
     switch event {
-    case .request(let id, _): return contents.requests.contains { $0.id == id } ? .ongoing : .ended
+    case .request(let id, _):
+      return contents.requests.contains { $0.id == id } ? .ongoing : .unmatched
     case .waiting(let tab):
-      return contents.tab(tab)?.activity?.state == .waiting ? .ongoing : .ended
-    case .done(let tab, let at):
-      guard let activity = contents.tab(tab)?.activity else { return .ended }
+      return contents.tab(tab)?.activity?.state == .waiting ? .ongoing : .unmatched
+    case .done(let tab, let at): return doneStatus(for: tab, at: at, in: contents)
+    case .jobWaiting, .other: return .ongoing
+    }
+  }
+
+  private func doneStatus(for tab: Mac.Tab.ID, at: Date?, in contents: Mac.Contents) -> Status {
+    if let activity = contents.tab(tab)?.activity {
       if let at {
         if activity.changedAt < at { return .ahead }
         if activity.changedAt > at { return .superseded }
         if activity.state == .idle { return .read }
       }
       if case .done = activity.state { return .ongoing }
-      return .ended
-    case .jobWaiting, .other: return .ongoing
+      return .unmatched
     }
+    if let at, let startAt = clearedStartDate(for: tab, in: contents) {
+      if startAt < at { return .ahead }
+      if startAt > at { return .superseded }
+      return .read
+    }
+    return .unmatched
+  }
+
+  private func clearedStartDate(for tabID: Mac.Tab.ID, in contents: Mac.Contents) -> Date? {
+    guard let tab = contents.tab(tabID), tab.activity == nil,
+      let start = contents.start(of: tab), [.failed, .notStarted].contains(start.state)
+    else { return nil }
+    return start.stateChangedAt
   }
 }

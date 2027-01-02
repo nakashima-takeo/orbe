@@ -74,6 +74,17 @@ extension HarnessTabBody {
     }
   }
 
+  @MainActor
+  func cancelResumeTask() {
+    batchProjection {
+      batchBodyChange {
+        resetConnectionLocked()
+        _ = takePendingFirstInput()
+      }
+      recomputeProjection()
+    }
+  }
+
   func resetConnectionLocked() {
     rebind = nil
     clearConnectFailureLocked()

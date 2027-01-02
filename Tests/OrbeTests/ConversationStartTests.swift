@@ -280,3 +280,30 @@ final class ConversationStartTests: OrbeTestCase {
     XCTAssertNil(tab.agentStatus)
   }
 }
+
+extension ConversationStartTests {
+  func testAnUnreadHarnessConnectFailureSettlesAsFailedAfterEnvironmentRecovery() throws {
+    try start()
+    let tab = try XCTUnwrap(
+      session.openHarnessTab(workspaceIndex: 0, cwd: session.current.rootPath, selects: false)
+    ).tab
+    let body = try XCTUnwrap(tab.harnessBody)
+    let failedAt = Date(timeIntervalSince1970: 1_500)
+    body.now = { failedAt }
+    body.failFreshConnectImmediately(
+      draft: HarnessDraftConfig(kind: .claude), environment: .empty,
+      failure: .adapterNotInstalled(.claude), pendingFirstInput: .composer("!say hello"))
+    body.updateDraftEnvironment(.empty) { _, _ in nil }
+
+    XCTAssertNil(body.connectFailure)
+    XCTAssertTrue(body.hasUnreadConnectFailure)
+    XCTAssertEqual(body.connectFailureStateChangedAt, failedAt)
+    XCTAssertEqual(tab.agentStatus?.state, "done")
+    XCTAssertEqual(tab.agentStatus?.stateChangedAt, failedAt)
+    XCTAssertEqual(
+      try outcome(of: tab),
+      .failed(
+        session.localization.string(.harnessAttentionConnectFailed),
+        stateChangedAt: failedAt))
+  }
+}

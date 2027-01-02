@@ -28,7 +28,7 @@ import Foundation
   func cancel(_ start: StartRef) async throws(Failure) -> CancelResult
   func dismiss(_ start: StartRef) async throws(Failure)
   func markRead(_ tab: TabRef)
-  func markRead(_ start: StartRef, at date: Date)
+  func markRead(_ tab: TabRef, at date: Date)
 
   func registration(from code: String) throws(Registration.CodeFailure) -> Registration
   func register(_ registration: Registration, deviceName: String)

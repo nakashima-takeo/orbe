@@ -125,7 +125,7 @@ struct NotRequest: Error {
   func keepReading(_ source: Source) async {}
   func read(_ source: Source) async -> Bool { true }
   func markRead(_ tab: TabRef) { sample.markRead(tab) }
-  func markRead(_ start: StartRef, at date: Date) { sample.markRead(start, at: date) }
+  func markRead(_ tab: TabRef, at date: Date) { sample.markRead(tab, at: date) }
 
   func answer(_ request: RequestRef, with answer: Answer) async throws(Failure) -> Receipt {
     try await hold()

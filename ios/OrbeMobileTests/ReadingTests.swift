@@ -297,4 +297,78 @@ extension ReadingTests {
     await openAndLeave(.start(startRef), tabs: [failure], starts: [untimedFailedRow])
     await openAndLeave(.tab(tab), tabs: [.row("done", at: 5)], starts: [])
   }
+
+  @Test(
+    "信頼確認の失敗理由を表示して離れるか背面へ移ると、裏の会話取得が未完了でも同一試行を既読にする",
+    arguments: [true, false], [true, false])
+  func marksHarnessTrustConfirmationReadWithoutConversationRPC(
+    leavesToList: Bool, viaStart: Bool
+  ) async throws {
+    let startID = UUID()
+    let startRef = StartRef(mac: tab.mac, id: startID)
+    var failure = RemoteState.Tab.connectFailure(at: 5)
+    let at = try #require(failure.stateChangedAt)
+    let reason = "信頼していないリポジトリです。"
+    if viaStart {
+      failure.startId = startID
+      let startRow = RemoteState.Start(
+        startId: startID, workspaceId: failure.workspaceId, agent: "harness", state: "not_started",
+        startedAt: RemoteTimestamp(Date(timeIntervalSince1970: 0)), promptExcerpt: "直して",
+        message: reason, stateChangedAt: at)
+      link.replace([failure], starts: [startRow])
+      state.resume()
+      state.open(.detail(.start(startRef)))
+    } else {
+      link.replace([failure])
+      link.started = .success(
+        .init(outcome: .notStarted, tabId: tab.id, message: reason, stateChangedAt: at))
+      let workspace = WorkspaceRef(mac: tab.mac, id: failure.workspaceId)
+      state.resume()
+      state.open(.newConversation(workspace))
+      state[opening: .new(in: workspace)].text = "直して"
+      await state.start(.new(in: workspace), at: .folder, agent: "harness")
+      #expect(state.path == [.detail(.tab(tab))])
+    }
+    let detail = try #require(state.show())
+    #expect(detail.displayedFailureAt == at.date)
+    #expect(macs.conversation(of: tab) == .loading)
+
+    if leavesToList { state.path = [] }
+    await state.suspend()
+    #expect(link.marks == [MarkReadRequest(tabId: tab.id, stateChangedAt: at)])
+  }
+
+  @Test("未確認見出し付きの信頼確認や別試行へ進んだタブでは、会話未読のまま既読にしない")
+  func doesNotMarkUnverifiedOrDifferentAttemptTrustConfirmationRead() async throws {
+    let startID = UUID()
+    let startRef = StartRef(mac: tab.mac, id: startID)
+    var failure = RemoteState.Tab.connectFailure(at: 5)
+    failure.startId = startID
+    let at = try #require(failure.stateChangedAt)
+    var cleared = RemoteState.Tab.row(nil, kind: "harness")
+    cleared.startId = startID
+    var otherAttempt = RemoteState.Tab.connectFailure(at: 6)
+    otherAttempt.startId = startID
+    let startRow = RemoteState.Start(
+      startId: startID, workspaceId: failure.workspaceId, agent: "harness", state: "not_started",
+      startedAt: RemoteTimestamp(Date(timeIntervalSince1970: 0)), promptExcerpt: "直して",
+      message: "信頼していないリポジトリです。", stateChangedAt: at)
+
+    func leaveAfterShowing(_ initial: RemoteState.Tab, then next: RemoteState.Tab? = nil) async {
+      link.status = .connected
+      link.replace([initial], starts: [startRow])
+      state.resume()
+      state.open(.detail(.start(startRef)))
+      let shown = state.show()
+      if initial.agentState == nil { #expect(shown?.displayedFailureAt == nil) }
+      if let next { link.replace([next], starts: [startRow]) }
+      state.path = []
+      await state.suspend()
+      #expect(link.marks.isEmpty)
+    }
+
+    await leaveAfterShowing(cleared)
+    await leaveAfterShowing(cleared, then: failure)
+    await leaveAfterShowing(failure, then: otherAttempt)
+  }
 }

@@ -57,7 +57,7 @@ extension Mac.Tab {
 
   var hasScreen: Bool { kind == .terminal && !isDormant }
 
-  fileprivate var isUnconnectedHarness: Bool {
+  var isUnconnectedHarness: Bool {
     kind == .harness && !isDormant && !acceptsInstruction && !isHeldByJob
   }
 

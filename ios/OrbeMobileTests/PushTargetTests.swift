@@ -38,14 +38,15 @@ struct PushTargetTests {
     #expect(!target(.waiting(1)).isOver(in: [mac(.waiting)]))
     #expect(target(.waiting(1)).isOver(in: [mac(.working)]))
     let at = Date(timeIntervalSince1970: 5)
-    #expect(target(.done(1, at: at)).status(in: [mac()]) == .ended)
-    #expect(target(.done(2, at: at)).status(in: [mac(.done(message: nil))]) == .ended)
+    #expect(target(.done(1, at: at)).status(in: [mac()]) == .unmatched)
+    #expect(target(.done(2, at: at)).status(in: [mac(.done(message: nil))]) == .unmatched)
   }
 
   @Test(
     "完了通知と一覧の時刻が一致するときは状態で既読を判定し、異なるときは新しい時刻を優先する",
     arguments: [
-      (.working, .ended), (.waiting, .ended), (.idle, .read), (.done(message: "回答"), .ongoing),
+      (.working, .unmatched), (.waiting, .unmatched), (.idle, .read),
+      (.done(message: "回答"), .ongoing),
     ] as [(Mac.AgentState, PushTarget.Status)])
   func matchesCompletionTime(state: Mac.AgentState, atSameTime: PushTarget.Status) {
     let notice = target(.done(1, at: Date(timeIntervalSince1970: 5)))
@@ -70,7 +71,7 @@ struct PushTargetTests {
   }
 }
 
-private extension PushReconciliation {
+extension PushReconciliation {
   mutating func nextCheck(sourceLocation: SourceLocation = #_sourceLocation) throws -> Check {
     let check = begin()
     return try #require(check, sourceLocation: sourceLocation)
@@ -87,7 +88,7 @@ private extension PushReconciliation {
 }
 
 extension PushTargetTests {
-  private func foreground(_ macs: [Mac]) -> PushReconciliation {
+  func foreground(_ macs: [Mac]) -> PushReconciliation {
     var checks = PushReconciliation()
     checks.setForeground((isActive: true, generation: 0))
     checks.update(macs)
