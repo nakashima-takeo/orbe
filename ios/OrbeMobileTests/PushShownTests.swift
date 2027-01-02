@@ -285,7 +285,7 @@ import UserNotifications
     #expect(state.presentationOptions(for: done) == [])
   }
 
-  @Test("状態の欠落、未接続、時刻の欠落、復号失敗で既読を確認できない完了は通知センターに残す")
+  @Test("状態の欠落、未接続、時刻の欠落、復号失敗で既読を確認できない完了は前面で表示する")
   func keepsUnconfirmedCompletion() throws {
     let banner: UNNotificationPresentationOptions = [.banner, .list, .sound]
     let at = Date(timeIntervalSince1970: 5)
