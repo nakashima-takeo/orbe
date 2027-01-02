@@ -82,14 +82,14 @@ extension MacLinkTests {
     let (mac, phone) = makePair()
     let info = try mac.offer()
     phone.tailnet.turn(isUp: false)
-    XCTAssertEqual(try phone.register(info).attempt.failure(), .noTailnet)
+    XCTAssertEqual(try phone.register(info).attempt.failure(), .unreachable(.noTailnet))
     phone.tailnet.turn(isUp: true)
 
     let waiting = phone.register(info)
     _ = try waiting.awaitCode()
     mac.goAway()
     phone.awaitWaits([1])
-    XCTAssertEqual(try phone.register(info).attempt.failure(), .noResponse)
+    XCTAssertEqual(try phone.register(info).attempt.failure(), .unreachable(.macUnreachable))
     phone.date = info.expiresAt.date
     XCTAssertEqual(try phone.register(info).attempt.failure(), .expired)
     phone.clock.advance(by: 1)

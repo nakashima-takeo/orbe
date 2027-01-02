@@ -102,6 +102,22 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
     XCTAssertEqual(labels(palette).suffix(2), ["登録済みのデバイス", device.name])
   }
 
+  // Cloudflare の無料枠は、UTC の 0 時に戻る。
+  func testTheTimeOfTheLimitIsShownInTheTimeZoneOfTheMac() throws {
+    let evening = Date(timeIntervalSince1970: 1_800_000_000)
+    let times = [
+      ("Asia/Tokyo", "午前 9 時", "9 AM"), ("Asia/Kolkata", "午前 5 時 30 分", "5:30 AM"),
+      ("America/Los_Angeles", "午後 4 時", "4 PM"),
+    ]
+    for (name, ja, en) in times {
+      let timeZone = try XCTUnwrap(TimeZone(identifier: name))
+      for (language, expected) in [(Language.ja, ja), (.en, en)] {
+        XCTAssertEqual(
+          RemoteAccessRows.limitResetTime(language, after: evening, in: timeZone), expected)
+      }
+    }
+  }
+
   func testAFailureToSaveTheSwitchIsShownUntilItIsSaved() throws {
     let palette = openList(makeMac())
     XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o500), 0)
