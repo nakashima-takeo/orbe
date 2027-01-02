@@ -243,7 +243,7 @@ final class SettingsPaletteRelayTests: OrbeTestCase {
     try settings.activate("再試行")
     try RelaySettings.answerAuthorization()
     settings.wait(for: "登録の情報をコピー")
-    XCTAssertEqual(settings.labels, [Self.installed, "登録の情報をコピー", Self.withTailscale])
+    XCTAssertEqual(settings.labels, [Self.installed, "登録の情報をコピー"])
   }
 
   func testAFailureAfterLeavingIsShownUntilTheNextWork() throws {
