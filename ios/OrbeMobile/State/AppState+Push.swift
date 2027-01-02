@@ -55,6 +55,9 @@ extension AppState {
   private func destination(of target: PushTarget, in all: [Mac]) -> Subject? {
     let subject = target.isOver(in: all) ? target.tab.map(Subject.tab) : target.subject
     guard case .tab(let tab) = subject else { return subject }
+    if case .done = target.event, let start = all.clearedFailedStart(of: tab) {
+      return .start(start)
+    }
     return all.subject(of: tab)
   }
 

@@ -110,8 +110,16 @@ extension PushShownTests {
     #expect(state.presentationOptions(for: next) == banner)
     #expect(state.presentationOptions(for: done) == banner)
 
-    try await read()
-    if showsScreen { try await read() }
+    if showsScreen {
+      await macs.read(.conversation(tab))
+      state.show()
+      #expect(state.presentationOptions(for: next) == banner)
+      #expect(state.presentationOptions(for: done) == banner)
+      await macs.read(.screen(tab))
+      state.show()
+    } else {
+      try await read()
+    }
     #expect(state.presentationOptions(for: next) == [.list, .sound])
     #expect(state.presentationOptions(for: done) == [.list, .sound])
   }

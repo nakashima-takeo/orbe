@@ -172,4 +172,57 @@ import Testing
     open(.done(1, at: Date(timeIntervalSince1970: 6)))
     #expect(state.path == [.detail(tab)])
   }
+
+  @Test("既読後の未接続ハーネスタブに時刻付き failed 行が残る完了通知は失敗画面を開き、時刻欠落や稼働中タブではタブを開く")
+  func opensFailedStartForClearedHarnessTabAndRejectsUntimedOrActiveTab() throws {
+    let startID = UUID()
+    let startRef = StartRef(mac: link.mac.id, id: startID)
+    let at = RemoteTimestamp(Date(timeIntervalSince1970: 5))
+    let failedRow = RemoteState.Start(
+      startId: startID, workspaceId: RemoteState.Workspace.sample.id, agent: "harness",
+      state: "failed", startedAt: RemoteTimestamp(Date(timeIntervalSince1970: 0)),
+      promptExcerpt: "直して", message: "アダプタが見つかりません。", stateChangedAt: at)
+    let untimedRow = RemoteState.Start(
+      startId: startID, workspaceId: RemoteState.Workspace.sample.id, agent: "harness",
+      state: "failed", startedAt: RemoteTimestamp(Date(timeIntervalSince1970: 0)),
+      promptExcerpt: "直して", message: "取り消しました。")
+    func linked(_ base: RemoteState.Tab) -> RemoteState.Tab {
+      var copy = base
+      copy.startId = startID
+      return copy
+    }
+
+    let cleared = linked(.row(nil, kind: "harness"))
+    link.replace([cleared], starts: [failedRow])
+    for event in [.done(1), .done(1, at: at.date)] as [PushTarget.Event] {
+      state.path = []
+      open(event)
+      #expect(state.path == [.detail(.start(startRef))])
+    }
+
+    link.status = .connecting
+    open(.done(1))
+    #expect(state.path == [.detail(.start(startRef))])
+    link.status = .connected
+
+    for row in [linked(.connectFailure(at: 5)), cleared] {
+      link.replace([row], starts: [untimedRow])
+      state.path = []
+      open(.done(1))
+      #expect(state.path == [.detail(tab)])
+    }
+
+    for row in [
+      linked(.row("working", at: 6, kind: "harness", acceptsInstruction: false)),
+      linked(.row(nil, kind: "harness", acceptsInstruction: true)),
+      linked(.row(nil, kind: "harness", isDormant: true, acceptsInstruction: false)),
+      linked(.row(nil, kind: "harness", heldByJob: true, acceptsInstruction: false)),
+      linked(.row(nil, kind: "terminal", acceptsInstruction: false)),
+    ] {
+      link.replace([row], starts: [failedRow])
+      state.path = []
+      open(.done(1))
+      #expect(state.path == [.detail(tab)])
+    }
+  }
 }

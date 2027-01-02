@@ -143,7 +143,10 @@ struct Notice: Equatable {
   func select(_ mac: Mac.ID) { selectedMacID = mac }
 
   func open(_ route: Route) {
-    shown = nil
+    switch route {
+    case .worktreeSources: break
+    case .detail, .newConversation, .settings, .addMac, .confirmMac: shown = nil
+    }
     path.append(route)
   }
 
@@ -189,8 +192,22 @@ struct Notice: Equatable {
 
   private func markRead(in routes: some Sequence<Route>) {
     for case .detail(let subject) in routes {
-      if let tab = macs.all.tab(shownBy: subject) { macs.markRead(tab) }
+      if let tab = macs.all.tab(shownBy: subject) {
+        macs.markRead(tab)
+      } else if case .start(let start) = subject,
+        let failedAt = displayedFailureDate(of: start),
+        macs.all[start.mac]?.contents?.tab(failedAs: start.id, at: failedAt) != nil
+      {
+        macs.markRead(start, at: failedAt)
+      }
     }
+  }
+
+  private func displayedFailureDate(of start: StartRef) -> Date? {
+    guard let shown, shown.subject == .start(start),
+      case .start(let displayed) = shown.detail.body, displayed.state == .failed
+    else { return nil }
+    return shown.detail.completionAt
   }
 
   // 一覧へ戻るアニメーションの間も、閉じる画面が答えを表示しているので、次に画面を開く時に行う。

@@ -26,10 +26,8 @@ extension AppState {
     let isNewHarness: Bool
     var failedAt: Date?
 
-    var isUnverified: Bool { isNewHarness && since == nil }
-
     func status(on mac: Mac) -> String {
-      isUnverified ? mac.checkOnMacText : mac.notStartedText
+      isNewHarness && since == nil ? mac.checkOnMacText : mac.notStartedText
     }
 
     func applies(to tab: Mac.Tab) -> Bool {
@@ -40,7 +38,7 @@ extension AppState {
       switch activity.state {
       case .working:
         return failedAt.map { activity.changedAt <= $0 } ?? (activity.changedAt == since)
-      case .done: return failedAt.map { activity.changedAt == $0 } ?? !isUnverified
+      case .done: return failedAt.map { activity.changedAt == $0 } ?? (since != nil)
       case .waiting, .idle: return false
       }
     }

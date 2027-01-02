@@ -57,6 +57,10 @@ extension Mac.Tab {
 
   var hasScreen: Bool { kind == .terminal && !isDormant }
 
+  fileprivate var isUnconnectedHarness: Bool {
+    kind == .harness && !isDormant && !acceptsInstruction && !isHeldByJob
+  }
+
   func showsScreen(insteadOf conversation: Conversation) -> Bool {
     guard hasScreen, conversation.response == nil else { return false }
     guard conversation.prompt != nil else { return true }
@@ -97,6 +101,13 @@ extension [Mac] {
       return .tab(ref)
     }
     return contents.subject(of: tab, on: ref.mac)
+  }
+
+  func clearedFailedStart(of ref: TabRef) -> StartRef? {
+    guard let contents = self[ref.mac]?.contents, let tab = contents.tab(ref.id),
+      let start = contents.clearedFailedStart(of: tab)
+    else { return nil }
+    return StartRef(mac: ref.mac, id: start.id)
   }
 
   func workspace(_ ref: WorkspaceRef) -> Mac.Workspace? {
@@ -158,17 +169,32 @@ extension Mac.Contents {
 
   func failedStart(of tab: Mac.Tab) -> Mac.Start? {
     guard let start = start(of: tab), start.state == .failed,
-      tab.kind == .harness, !tab.isDormant, !tab.acceptsInstruction, !tab.isHeldByJob,
-      case .done = tab.activity?.state
+      let failedAt = start.stateChangedAt,
+      tab.isUnconnectedHarness,
+      case .done = tab.activity?.state, tab.activity?.changedAt == failedAt
     else { return nil }
-    if let failedAt = start.stateChangedAt, tab.activity?.changedAt != failedAt {
-      return nil
-    }
     return start
+  }
+
+  func clearedFailedStart(of tab: Mac.Tab) -> Mac.Start? {
+    guard let start = start(of: tab), start.state == .failed,
+      start.stateChangedAt != nil,
+      tab.isUnconnectedHarness, tab.activity == nil
+    else { return nil }
+    return start
+  }
+
+  func tab(failedAs id: Mac.Start.ID, at date: Date) -> Mac.Tab? {
+    tabs.first { tab in
+      tab.startID == id && failedStart(of: tab)?.id == id && tab.activity?.changedAt == date
+    }
   }
 
   func subject(of tab: Mac.Tab, on mac: Mac.ID) -> Subject {
     if let start = failedStart(of: tab) {
+      return .start(StartRef(mac: mac, id: start.id))
+    }
+    if let start = start(of: tab), start.state == .starting {
       return .start(StartRef(mac: mac, id: start.id))
     }
     return .tab(TabRef(mac: mac, id: tab.id))

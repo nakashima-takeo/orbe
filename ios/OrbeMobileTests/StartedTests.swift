@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UserNotifications
 
 @testable import OrbeMobile
 
@@ -252,5 +253,88 @@ import Testing
     let detail = state.shownDetail(of: subject)
     state.shown = detail.map { (subject, $0) }
     return detail
+  }
+}
+
+extension StartedTests {
+  @Test("時刻のない failed 行は別試行の未読 done タブと統合せず、削除でも未読を消さない")
+  func doesNotUnifyUntimedFailedStartWithUnreadDone() async throws {
+    let at = Date(timeIntervalSince1970: 5)
+    list(.failed, message: "取り消しました。")
+    openTab { row in
+      row.kind = .harness
+      row.agent = "claude"
+      row.activity = Mac.Activity(state: .done(message: "接続に失敗しました"), changedAt: at)
+      row.acceptsInstruction = false
+    }
+
+    let doneRow = try #require(state.agents.done.first { $0.subject == .tab(tab) })
+    #expect(doneRow.title == "~/dev/orbe")
+    #expect(doneRow.message == "接続に失敗しました")
+    #expect(!state.agents.done.contains { $0.subject == .start(start) })
+
+    await state.dismiss(start)
+    #expect(state.macs.all.start(start) == nil)
+    #expect(state.macs.all.tab(tab)?.activity?.state == .done(message: "接続に失敗しました"))
+    #expect(state.agents.done.contains { $0.subject == .tab(tab) })
+  }
+
+  @Test("接続中のハーネスタブをエージェント一覧から開いた後に失敗すると失敗画面へ移り、離脱時に未読を既読にして行は残す")
+  func transitionsFromConnectingHarnessWorkingRowToFailedStart() async throws {
+    let at = Date(timeIntervalSince1970: 5)
+    macs.sample.update(mac) { contents in
+      contents.starts.append(
+        Mac.Start(
+          id: start.id, workspaceID: SampleData.core.id, agent: "harness", state: .starting,
+          number: 147, name: "指示が失われる"))
+    }
+    openTab { row in
+      row.kind = .harness
+      row.agent = "claude"
+      row.activity = Mac.Activity(state: .working, changedAt: Date(timeIntervalSince1970: 4))
+      row.acceptsInstruction = false
+    }
+
+    let workingRow = try #require(state.agents.working.first { $0.subject == .start(start) })
+    #expect(!state.agents.working.contains { $0.subject == .tab(tab) })
+    state.open(.detail(workingRow.subject))
+    guard case .content(_, .working) = show(workingRow.subject)?.body else {
+      Issue.record("接続中の実行画面になりません")
+      return
+    }
+
+    macs.sample.update(mac) { contents in
+      contents.starts = [
+        Mac.Start(
+          id: start.id, workspaceID: SampleData.core.id, agent: "harness", state: .failed,
+          number: 147, name: "指示が失われる", message: "アダプタが見つかりません。", stateChangedAt: at)
+      ]
+    }
+    openTab { row in
+      row.kind = .harness
+      row.agent = "claude"
+      row.activity = Mac.Activity(state: .done(message: "接続に失敗しました"), changedAt: at)
+      row.acceptsInstruction = false
+    }
+
+    let failedDetail = try #require(show(workingRow.subject))
+    guard case .start(let failedStart) = failedDetail.body else {
+      Issue.record("失敗画面へ切り替わりません")
+      return
+    }
+    #expect(failedStart.state == .failed)
+    #expect(failedDetail.completionAt == at)
+    #expect(
+      state.presentationOptions(for: PushTarget(mac: mac, event: .done(tab.id, at: at)))
+        == [.list, .sound])
+    #expect(
+      state.presentationOptions(for: PushTarget(mac: mac, event: .done(tab.id)))
+        == [.list, .sound])
+
+    state.path = []
+    #expect(state.macs.all.tab(tab)?.activity == nil)
+    #expect(!state.agents.done.contains { $0.subject == .start(start) })
+    #expect(!state.agents.done.contains { $0.subject == .tab(tab) })
+    #expect(rows.map(\.id) == [.start(start)])
   }
 }

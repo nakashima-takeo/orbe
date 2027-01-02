@@ -148,6 +148,15 @@ import Observation
     }
   }
 
+  func markRead(_ start: StartRef, at date: Date) {
+    update(start.mac) { contents in
+      guard let tab = contents.tab(failedAs: start.id, at: date),
+        let index = contents.tabs.firstIndex(where: { $0.id == tab.id })
+      else { return }
+      contents.tabs[index].activity = nil
+    }
+  }
+
   func registration(from code: String) throws(Registration.CodeFailure) -> Registration {
     guard code == SampleData.registration.code else { throw .unrecognized }
     return SampleData.registration

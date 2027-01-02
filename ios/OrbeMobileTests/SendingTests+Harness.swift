@@ -296,7 +296,10 @@ extension SendingTests.Harness {
     #expect(state.presentationOptions(for: sameFailure) == [.list, .sound])
 
     link.replace([cleared])
-    #expect(state.show()?.body == confirmation())
+    let afterClear = try #require(state.show())
+    #expect(afterClear.body == confirmation())
+    #expect(afterClear.sources == [.conversation(tab)])
+    #expect(state.stall(of: tab) == nil)
 
     state.path = []
     state.open(.detail(.tab(tab)))

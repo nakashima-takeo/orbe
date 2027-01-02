@@ -216,3 +216,85 @@ import Testing
     #expect(link.marks.count == 1)
   }
 }
+
+extension ReadingTests {
+  @Test("ハーネス開始の失敗画面を表示して離れるか背面へ移ると、同一試行の未読完了を既読にして行は残す", arguments: [true, false])
+  func marksFailedHarnessStartReadOnLeaveAndSuspend(leavesToList: Bool) async throws {
+    let startID = UUID()
+    let startRef = StartRef(mac: tab.mac, id: startID)
+    var failure = RemoteState.Tab.connectFailure(at: 5)
+    failure.startId = startID
+    let at = try #require(failure.stateChangedAt)
+    let startRow = RemoteState.Start(
+      startId: startID, workspaceId: failure.workspaceId, agent: "harness", state: "failed",
+      startedAt: RemoteTimestamp(Date(timeIntervalSince1970: 0)), promptExcerpt: "直して",
+      message: "アダプタが見つかりません。", stateChangedAt: at)
+
+    link.replace([failure], starts: [startRow])
+    state.resume()
+    state.open(.detail(.start(startRef)))
+    let detail = try #require(state.show())
+    #expect(detail.completionAt == at.date)
+
+    if leavesToList {
+      let workspace = WorkspaceRef(mac: tab.mac, id: failure.workspaceId)
+      state.open(.worktreeSources(.retry(startRef, in: workspace)))
+      _ = state.path.popLast()
+      #expect(link.marks.isEmpty)
+      state.path = []
+    }
+    await state.suspend()
+
+    #expect(link.marks == [MarkReadRequest(tabId: tab.id, stateChangedAt: at)])
+    #expect(macs.all.start(startRef)?.state == .failed)
+  }
+
+  @Test("接続中からの離脱や未表示の失敗、別試行や時刻欠落の失敗では既読にせず、通常タブの読取確認も維持する")
+  func doesNotMarkFailedHarnessStartReadWhenStartingOrDifferentAttempt() async throws {
+    let startID = UUID()
+    let startRef = StartRef(mac: tab.mac, id: startID)
+    var working = RemoteState.Tab.row("working", at: 4, kind: "harness", acceptsInstruction: false)
+    working.startId = startID
+    var failure = RemoteState.Tab.connectFailure(at: 5)
+    failure.startId = startID
+    let at = try #require(failure.stateChangedAt)
+    let startingRow = RemoteState.Start(
+      startId: startID, workspaceId: failure.workspaceId, agent: "harness", state: "starting",
+      startedAt: RemoteTimestamp(Date(timeIntervalSince1970: 0)), promptExcerpt: "直して")
+    let failedRow = RemoteState.Start(
+      startId: startID, workspaceId: failure.workspaceId, agent: "harness", state: "failed",
+      startedAt: RemoteTimestamp(Date(timeIntervalSince1970: 0)), promptExcerpt: "直して",
+      message: "アダプタが見つかりません。", stateChangedAt: at)
+    let untimedFailedRow = RemoteState.Start(
+      startId: startID, workspaceId: failure.workspaceId, agent: "harness", state: "failed",
+      startedAt: RemoteTimestamp(Date(timeIntervalSince1970: 0)), promptExcerpt: "直して",
+      message: "取り消しました。")
+    func openAndLeave(
+      _ subject: Subject, tabs: [RemoteState.Tab], starts: [RemoteState.Start],
+      beforeLeaving: () -> Void = {}
+    ) async {
+      link.status = .connected
+      link.replace(tabs, starts: starts)
+      state.resume()
+      state.open(.detail(subject))
+      state.show()
+      beforeLeaving()
+      state.path = []
+      await state.suspend()
+      #expect(link.marks.isEmpty)
+    }
+
+    await openAndLeave(.start(startRef), tabs: [working], starts: [startingRow])
+    await openAndLeave(.start(startRef), tabs: [working], starts: [startingRow]) {
+      link.replace([failure], starts: [failedRow])
+    }
+    await openAndLeave(.start(startRef), tabs: [], starts: [startingRow]) {
+      link.replace([failure], starts: [failedRow])
+    }
+    var otherAttempt = RemoteState.Tab.connectFailure(at: 6)
+    otherAttempt.startId = startID
+    await openAndLeave(.start(startRef), tabs: [otherAttempt], starts: [failedRow])
+    await openAndLeave(.start(startRef), tabs: [failure], starts: [untimedFailedRow])
+    await openAndLeave(.tab(tab), tabs: [.row("done", at: 5)], starts: [])
+  }
+}
