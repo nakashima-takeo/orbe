@@ -107,7 +107,12 @@ final class RelayRouteTests: OrbeTestCase {
     mac.clock.advance(by: RegistrationOffer.lifetime)
     XCTAssertEqual(mac.access.status, .noDevice)
     pumpMain(until: { relay.connectionCount == 0 }, "登録が無いまま期限が切れたのに、中継につながったまま")
+  }
 
+  func testNoRouteStaysOpenAfterItIsTurnedOffOrReplaced() throws {
+    let relay = try makeRelay()
+    let mac = makeMac()
+    try mac.access.saveRelay(relay.installation)
     _ = try register(makePhone(), on: mac, by: .relay)
     pumpMain(until: { relay.connectionCount == 3 }, "次の待機の接続を開かない")
     mac.access.setEnabled(false)
