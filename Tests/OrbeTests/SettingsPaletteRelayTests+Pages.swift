@@ -31,7 +31,7 @@ extension SettingsPaletteRelayTests {
     XCTAssertEqual(settings.mac.access.devices.count, 0)
   }
 
-  func testTheRelayIsUpdatedAndDeletedFromItsPage() throws {
+  func testTheRelayIsUpdatedMovedAndDeletedFromItsPage() throws {
     let settings = try makeSettings(registeredBy: .relay)
     try settings.saveRelay(programHash: Data([1]))
     XCTAssertEqual(settings.row("中継サーバー")?.detail, "Example・新しいプログラムがあります")
@@ -51,8 +51,21 @@ extension SettingsPaletteRelayTests {
     XCTAssertEqual(
       settings.palette.render.caption,
       "中継サーバーのプログラムを置き換えました。\nExample\n\(RelaySettings.url)")
-    XCTAssertEqual(settings.mac.access.devices.count, 1)
 
+    settings.cloudflare.subdomain = "renamed"
+    try settings.activate("もう一度設置")
+    try RelaySettings.answerAuthorization()
+    settings.wait(for: "登録の情報をコピー")
+    XCTAssertEqual(
+      settings.labels,
+      ["中継サーバーの URL が変わりました。" + Self.rescan, "登録の情報をコピー"])
+    XCTAssertEqual(
+      settings.mac.access.registrationInfo?.endpoint.text,
+      "https://orbe-relay-0123456789abcdef.renamed.workers.dev")
+    XCTAssertEqual(settings.mac.access.devices.count, 1)
+    settings.palette.render.onEscape()
+
+    try settings.activate("中継サーバー")
     try settings.activate("削除")
     try RelaySettings.answerAuthorization()
     settings.wait(for: "デバイスを登録")

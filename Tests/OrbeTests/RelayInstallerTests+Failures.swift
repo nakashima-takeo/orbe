@@ -58,12 +58,20 @@ extension RelayInstallerTests {
     XCTAssertEqual(Set(cloudflare.calls), [.token, .accounts, .revoke])
   }
 
-  func testAnUnreadableSubdomainIsNotReplaced() throws {
-    cloudflare.faults[.readSubdomain] = [.refused(500, code: 10_013, message: "busy")]
-    XCTAssertEqual(
-      try finish(.install, for: RelayStoreFake()), .failed(.install, .rejected(refused)))
-    waitForCalls(.revoke)
-    XCTAssertEqual(cloudflare.calls, [.token, .accounts, .readSubdomain, .revoke])
+  func testAFailureBeforePlacingPlacesNothingAndRevokesTheAuthorization() throws {
+    let steps: [CloudflareFake.Call] = [.accounts, .readSubdomain, .createSubdomain]
+    cloudflare.subdomain = nil
+    for (index, step) in steps.enumerated() {
+      let store = RelayStoreFake()
+      let sentCount = cloudflare.calls.count
+      cloudflare.faults[step] = [.refused(500, code: 10_013, message: "busy")]
+      XCTAssertEqual(
+        try finish(.install, for: store), .failed(.install, .rejected(refused)), "\(step)")
+      waitForCalls(.revoke, index + 1)
+      XCTAssertEqual(
+        Array(cloudflare.calls.dropFirst(sentCount)), [.token] + steps[...index] + [.revoke])
+      XCTAssertNil(store.relay, "\(step)")
+    }
   }
 
   func testAFailureAfterPlacingRemovesTheWorker() throws {
