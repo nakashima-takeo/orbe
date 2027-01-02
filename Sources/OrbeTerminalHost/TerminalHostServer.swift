@@ -7,6 +7,7 @@ public final class TerminalHostServer: @unchecked Sendable {
 
   let instance: HostInstance
   private let allowedUser: uid_t
+  private let now: @Sendable () -> FrameQueue.Instant
   private let queue = DispatchQueue(label: "dev.orbe.terminal-host", qos: .userInitiated)
   // 報告を送る途中で止まった相手を待つ間も、画面側の接続を受け付ける。
   private let reportQueue = DispatchQueue(
@@ -22,9 +23,13 @@ public final class TerminalHostServer: @unchecked Sendable {
 
   public convenience init(_ instance: HostInstance) { self.init(instance, allowedUser: geteuid()) }
 
-  init(_ instance: HostInstance, allowedUser: uid_t) {
+  init(
+    _ instance: HostInstance, allowedUser: uid_t,
+    now: @escaping @Sendable () -> FrameQueue.Instant = { .now }
+  ) {
     self.instance = instance
     self.allowedUser = allowedUser
+    self.now = now
   }
 
   var executable: String? { instance.executable }
@@ -217,7 +222,8 @@ public final class TerminalHostServer: @unchecked Sendable {
   private func makeConnection(
     on descriptor: Int32, _ lifetime: HostLifetime
   ) -> TerminalConnection {
-    let connection = TerminalConnection(descriptor: descriptor, server: self, lifetime: lifetime)
+    let connection = TerminalConnection(
+      descriptor: descriptor, server: self, lifetime: lifetime, now: now)
     lock.withLock { connections[ObjectIdentifier(connection)] = connection }
     return connection
   }

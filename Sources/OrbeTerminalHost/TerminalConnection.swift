@@ -5,11 +5,10 @@ import OrbeTerminalWire
 import os
 
 final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
-  private static let backlogLimit = 64 * 1024 * 1024
-
   let descriptor: Int32
   private let server: TerminalHostServer
   private let lifetime: HostLifetime
+  private let now: @Sendable () -> FrameQueue.Instant
   private let queue: DispatchQueue
   private let connection: FramedConnection
   private var terminal: HostedTerminal?
@@ -24,10 +23,14 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
   private var exit: ShellExit?
   private var hasSentExit = false
 
-  init(descriptor: Int32, server: TerminalHostServer, lifetime: HostLifetime) {
+  init(
+    descriptor: Int32, server: TerminalHostServer, lifetime: HostLifetime,
+    now: @escaping @Sendable () -> FrameQueue.Instant
+  ) {
     self.descriptor = descriptor
     self.server = server
     self.lifetime = lifetime
+    self.now = now
     queue = DispatchQueue(label: "dev.orbe.terminal-connection", qos: .userInitiated)
     connection = FramedConnection(descriptor: descriptor, receiveQueue: queue, sendQueue: queue)
   }
@@ -39,6 +42,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
         onFrame: { [self] in handle($0) },
         onDrain: { [self] in
           isSending = false
+          unsent.finishSending(at: now())
           sendNext()
         },
         onClose: { [self] in
@@ -164,7 +168,8 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
       awaitsTerminal = false
       hasScreen = true
       unsent.append(
-        HostMessage.state(state).frames + Self.frames(of: bytes, as: encoding), as: .reply)
+        HostMessage.state(state).frames + Self.frames(of: bytes, as: encoding), as: .screen,
+        at: now())
     case .output(let bytes): append(.output(bytes))
     case .event(.title(let title)): append(.title(title))
     case .event(.workingDirectory(let path)): append(.workingDirectory(path))
@@ -172,7 +177,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     case .event(.atPrompt(let isAtPrompt)): append(.atPrompt(isAtPrompt))
     case .event(.exited(let exit)): self.exit = exit
     case .reports(let reports):
-      unsent.append(HostMessage.reports(reports).frames, as: .reply)
+      unsent.append(HostMessage.reports(reports).frames, as: .reply, at: now())
     case .replaced: connection.close()
     }
     sendNext()
@@ -192,21 +197,23 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
   }
 
   private func reply(_ messages: [HostMessage]) {
-    unsent.append(messages.flatMap(\.frames), as: .reply)
+    unsent.append(messages.flatMap(\.frames), as: .reply, at: now())
     sendNext()
   }
 
   private func append(_ message: HostMessage) {
     guard !isLagging else { return }
-    unsent.append(message.frames, as: .backlog)
-    if unsent.backlogSize > Self.backlogLimit {
-      unsent.dropBacklog()
-      isLagging = true
-    }
+    unsent.append(message.frames, as: .backlog, at: now())
+    dropExcessBacklog()
+  }
+
+  private func dropExcessBacklog() {
+    if unsent.dropExcessBacklog(at: now()) { isLagging = true }
   }
 
   private func sendNext() {
     guard !isSending else { return }
+    dropExcessBacklog()
     if let next = unsent.popFirst() {
       send([next.frame])
     } else if awaitsTerminal {
@@ -233,49 +240,5 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
       awaitsTerminal = true
       terminal?.sendState(to: self)
     }
-  }
-}
-
-struct FrameQueue {
-  enum Content {
-    case reply, backlog
-  }
-
-  struct Element {
-    let frame: Frame
-    let content: Content
-
-    var backlogSize: Int {
-      content == .backlog ? frame.payload.count + FrameQueue.frameOverhead : 0
-    }
-  }
-
-  // 中身の短い出力ばかりが溜まると、配列の管理に使うメモリのほうが中身より大きくなる。
-  private static let frameOverhead = 64
-
-  private var next: [Element] = []
-  private var appended: [Element] = []
-  private(set) var backlogSize = 0
-
-  mutating func append(_ frames: [Frame], as content: Content) {
-    let elements = frames.map { Element(frame: $0, content: content) }
-    appended += elements
-    backlogSize += elements.reduce(0) { $0 + $1.backlogSize }
-  }
-
-  mutating func popFirst() -> Element? {
-    if next.isEmpty {
-      next = appended.reversed()
-      appended = []
-    }
-    guard let element = next.popLast() else { return nil }
-    backlogSize -= element.backlogSize
-    return element
-  }
-
-  mutating func dropBacklog() {
-    next.removeAll { $0.content == .backlog }
-    appended.removeAll { $0.content == .backlog }
-    backlogSize = 0
   }
 }
