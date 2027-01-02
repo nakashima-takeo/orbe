@@ -67,7 +67,10 @@ protocol HarnessSessionHost: AnyObject {
   func autoFallbackBeforeTurn(_ session: HarnessSession) async -> HarnessPreTurnOutcome
   func handleTurnQuotaExceeded(
     _ session: HarnessSession, failure: HarnessTurnFailure, budget: ActiveTurnBudget
-  ) async -> HarnessTurnQuotaHandling
+  ) async -> HarnessTurnHandling
+  func handOffTurn(
+    _ session: HarnessSession, budget: ActiveTurnBudget
+  ) async -> HarnessTurnHandling
   func processRecoveryProbe(for session: HarnessSession) async
   func sendEffortBeforeTurn(_ session: HarnessSession) async
   func emitHook(_ notification: HarnessHookNotification, for session: HarnessSession)
@@ -90,7 +93,7 @@ final class HarnessSession {
   var recoveryWait: HarnessSessionRecoveryWait?
   var fallbackCycle = FallbackCycleLedger()
   var pendingTurnContinuation:
-    (budget: ActiveTurnBudget, continuation: HarnessMessages.AutoFallbackContinuation)?
+    (budget: ActiveTurnBudget, continuation: HarnessMessages.TurnContinuation)?
 
   var requestedInitialModel: String?
   let requestedInitialModelMode: HarnessACPInitialModelMode
@@ -187,7 +190,8 @@ final class HarnessSession {
     return false
   }
   var acceptsTools: Bool {
-    turn != nil && turn?.cancelled == nil && !stopped && !hasForcedFailureInLineage
+    turn != nil && turn?.cancelled == nil && turn?.isHandingOff == false && !stopped
+      && !hasForcedFailureInLineage
   }
   var currentExposedTools: Set<String> { mcpServer?.exposedToolNameSet ?? [] }
   var currentTranscriptExcludedTools: Set<String> {
@@ -288,6 +292,7 @@ final class HarnessSession {
     id: UUID = UUID(), delivery: HarnessDelivery, answers: HarnessWait?, startsTurn: Bool
   ) {
     if let answers { removeWait(answers) }
+    let startsTurn = startsTurn && (delivery.kind.isUserInput || !awaitsInputAfterFailedSwitch)
     inbox.append(HarnessInboxItem(id: id, delivery: delivery, startsTurn: startsTurn))
     if isRoot, startsTurn {
       host?.onRootStartingInboxEnqueued()

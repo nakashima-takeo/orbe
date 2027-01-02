@@ -70,8 +70,15 @@ extension HarnessHub {
   }
 
   func sendNow(_ queuedInputId: UUID) {
-    guard !closing else { return }
-    rootSession.sendNow(queuedInputId)
+    guard acceptsSteering else { return }
+    releaseNextTurnModelIfRunning()
+    guard nextTurnModel != nil else {
+      rootSession.sendNow(queuedInputId)
+      return
+    }
+    guard rootSession.beginHandoff(sending: queuedInputId) else { return }
+    cancelPermissionHooks { $0 == rootSession.id }
+    setNextTurnPhase(.applying)
   }
 
   private func handleSlashModel(argument: String?) {

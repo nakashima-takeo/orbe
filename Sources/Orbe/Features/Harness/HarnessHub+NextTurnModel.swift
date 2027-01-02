@@ -43,21 +43,58 @@ extension HarnessHub {
     guard !closing, !session.stopped, session.hasStartingInbox else { return .handled }
     releaseNextTurnModelIfRunning()
     guard let next = nextTurnModel else { return .proceed }
+    _ = await apply(next, isStopped: { !session.hasStartingInbox })
+    return .handled
+  }
+
+  func handOffTurn(
+    _ session: HarnessSession, budget: ActiveTurnBudget
+  ) async -> HarnessTurnHandling {
+    guard let next = nextTurnModel, let turn = session.turn else { return .notApplicable }
+    let isStopped = { turn.cancelled != nil || turn.forcedFailureReason != nil }
+    while isApprovalPolicySwitching, !isStopped() {
+      await waitForApprovalPolicySwitchToFinish()
+    }
+    let previousKind = session.kind
+    switch await apply(next, carrying: budget, isStopped: isStopped) {
+    case .applied:
+      session.fallbackCycle = FallbackCycleLedger()
+      return .continueTurn(
+        session.kind == previousKind ? .modelSwitched(.userSelection) : .handedOff(.userSelection))
+    case .stopped:
+      return .notApplicable
+    case .failed:
+      return .finish(.cancelled(.modelSwitchFailed))
+    }
+  }
+
+  private enum ApplyResult {
+    case applied
+    case stopped
+    case failed
+  }
+
+  private func apply(
+    _ next: HarnessNextTurnModel, carrying turn: ActiveTurnBudget? = nil, isStopped: () -> Bool
+  ) async -> ApplyResult {
     setNextTurnPhase(.applying)
-    let outcome = await switchRoot(to: next)
-    guard !closing else { return .handled }
+    let outcome = isStopped() ? .cancelled : await switchRoot(to: next, carrying: turn)
+    guard !closing else { return .stopped }
     switch outcome {
     case .switched(_, let model):
       recordManualSelection(next.selection, model: model)
       rootExhaustedStopBanner = nil
       pruneVerifiedModelChoicesIfInactive()
       notify(.sessionsChanged)
-    case .cancelled, .aborted, .notSelected:
+      return .applied
+    case .rejected(let reason) where !isStopped():
+      closeOpenGroups(for: rootSession)
+      recordNextTurnFailure(next.selection, reason: reason)
+      return .failed
+    case .cancelled, .aborted, .notSelected, .rejected:
       setNextTurnPhase(.waiting)
-    case .rejected(let reason):
-      settleNextTurnFailure(next.selection, reason: reason)
+      return .stopped
     }
-    return .handled
   }
 
   func isRunning(_ selection: HarnessModelTargetSelection) -> Bool {
@@ -70,12 +107,14 @@ extension HarnessHub {
     notify(.sessionsChanged)
   }
 
-  private func setNextTurnPhase(_ phase: HarnessNextTurnModel.Phase) {
+  func setNextTurnPhase(_ phase: HarnessNextTurnModel.Phase) {
     nextTurnModel?.phase = phase
     notify(.sessionsChanged)
   }
 
-  private func switchRoot(to next: HarnessNextTurnModel) async -> SessionHandoffOutcome {
+  private func switchRoot(
+    to next: HarnessNextTurnModel, carrying turn: ActiveTurnBudget?
+  ) async -> SessionHandoffOutcome {
     let root = rootSession
     let selection = next.selection
     guard selection.kind == root.kind, let model = selection.modelId else {
@@ -83,7 +122,7 @@ extension HarnessHub {
         SessionHandoffSpec(
           session: root, targetKind: selection.kind, initialModel: selection.modelId,
           initialModelMode: selection.initialModelMode, effort: next.effortChoice,
-          trigger: .manual))
+          trigger: .manual, inProgressTurn: turn))
     }
     guard let conn = root.connection else { return .cancelled }
     guard let choice = root.currentModelChoice,
@@ -106,18 +145,14 @@ extension HarnessHub {
     }
   }
 
-  private func settleNextTurnFailure(_ selection: HarnessModelTargetSelection, reason: String) {
+  private func recordNextTurnFailure(_ selection: HarnessModelTargetSelection, reason: String) {
     let root = rootSession
-    guard root.hasStartingInbox else {
-      setNextTurnPhase(.waiting)
-      return
-    }
     let changesCLI = selection.kind != root.kind
     let entry = HarnessModelEntry(
       result: .failed, requested: selection.modelId ?? selection.kind.rawValue,
       current: root.currentModel,
       options: changesCLI ? [] : root.currentModelChoice?.options ?? [], error: reason)
-    stopRootBeforeTurn(recording: .model(entry)) { returnsInput in
+    stopRoot(recording: .model(entry)) { returnsInput in
       nextTurnModel?.phase = .failed(.init(changesCLI: changesCLI, returnsInput: returnsInput))
     }
   }

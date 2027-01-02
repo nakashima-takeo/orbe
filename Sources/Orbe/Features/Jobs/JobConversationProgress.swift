@@ -18,7 +18,9 @@ enum JobConversationProgress: Equatable {
     } else if root.turn?.cancelled != nil {
       self = .interrupted
     } else if !hub.deadlockedChildIds.isEmpty {
-      self = .failed("the child agents wait for an answer that cannot come")
+      self =
+        root.awaitsInputAfterFailedSwitch
+        ? .interrupted : .failed("the child agents wait for an answer that cannot come")
     } else if state.isWorkingState {
       self = .working
     } else {

@@ -21,13 +21,13 @@ extension HarnessHub {
   ) {
     guard !session.isRoot else {
       let entry = HarnessEntry.fallbackExhausted(.init(mode: .stopped, detail: detail))
-      stopRootBeforeTurn(recording: entry) { _ in rootExhaustedStopBanner = detail }
+      stopRoot(recording: entry) { _ in rootExhaustedStopBanner = detail }
       return
     }
     failChildWithoutTurn(session, reason: childFailureReason, fallbackExhausted: detail)
   }
 
-  func stopRootBeforeTurn(
+  func stopRoot(
     recording entry: HarnessEntry, settling settle: (_ returnsInput: Bool) -> Void
   ) {
     var recovered: [HarnessDelivery] = []

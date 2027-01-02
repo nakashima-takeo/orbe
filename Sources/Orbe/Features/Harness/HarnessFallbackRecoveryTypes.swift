@@ -233,8 +233,8 @@ struct HarnessRecoveryWaitSnapshot: Equatable, Sendable {
   let earliestRecoveryAt: Date?
 }
 
-enum HarnessTurnQuotaHandling {
-  case continueTurn(HarnessMessages.AutoFallbackContinuation)
+enum HarnessTurnHandling {
+  case continueTurn(HarnessMessages.TurnContinuation)
   case suspended
   case finish(HarnessTurnResult)
   case notApplicable

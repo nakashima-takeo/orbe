@@ -88,8 +88,8 @@ struct HarnessStatusProjection: Equatable, Sendable {
     deadlocked: Bool,
     rootState: HarnessSessionState?
   ) -> HarnessProjectedMessage? {
-    if deadlocked { return .deadlock }
     if let text = hub.nextTurnModel?.failureText { return .nextTurnSwitchFailed(text) }
+    if deadlocked { return .deadlock }
     if rootState == .failed { return .turnFailed }
     return sanitize(hub.rootSession.transcript.finalMessage()).map(HarnessProjectedMessage.text)
   }

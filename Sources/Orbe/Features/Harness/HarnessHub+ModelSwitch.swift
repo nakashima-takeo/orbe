@@ -25,9 +25,7 @@ extension HarnessHub {
     guard root.configChange != .effort else {
       return rejectModel(requested: value, reason: "effort の変更を実行中のためモデルを切り替えられません。")
     }
-    guard root.configChange == nil, !root.isReplacingConnection,
-      root.recoveryWait?.isProbing != true
-    else {
+    guard !isChangingRootModel else {
       return rejectModel(requested: value, reason: "モデル切替を実行中のため切り替えられません。")
     }
     guard !isApprovalPolicySwitching else {

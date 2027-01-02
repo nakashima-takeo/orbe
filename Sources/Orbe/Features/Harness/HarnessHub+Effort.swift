@@ -32,11 +32,7 @@ extension HarnessHub {
     if closing { return .closing }
     let root = rootSession
     if root.configChange == .effort { return .effortChanging }
-    if root.configChange == .model || root.isReplacingConnection
-      || root.recoveryWait?.isProbing == true
-    {
-      return .modelSwitching
-    }
+    if isChangingRootModel { return .modelSwitching }
     if isApprovalPolicySwitching { return .approvalPolicySwitching }
     if root.process != .ready || root.connection == nil { return .notReady }
     return nil

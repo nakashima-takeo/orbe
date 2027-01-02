@@ -54,7 +54,7 @@ extension HarnessHub {
 
   private func detectParentWaitDeadlockIfNeeded() -> Bool {
     let waiting = deadlockedChildIds
-    guard !waiting.isEmpty else { return false }
+    guard !waiting.isEmpty, !rootSession.awaitsInputAfterFailedSwitch else { return false }
     rootSession.appendCommitted(.deadlock(waitingChildren: waiting))
     return true
   }

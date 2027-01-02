@@ -10,9 +10,21 @@ extension HarnessSession {
     inbox.insert(contentsOf: items, at: inbox.prefix { $0.sendNow == .afterTurn }.count)
   }
 
-  // CLI へ渡している途中の発言は、もう止められない。
+  var awaitsInputAfterFailedSwitch: Bool {
+    guard turn == nil,
+      case .outcome(.cancelled(.modelSwitchFailed, _)) = transcript.committed.lastBoundary
+    else { return false }
+    return true
+  }
+
+  func refusesCancel(of itemId: UUID) -> Bool {
+    guard let turn else { return false }
+    return turn.steeringItemId == itemId
+      || (turn.isHandingOff && inbox.contains { $0.id == itemId && $0.sendNow == .steering })
+  }
+
   func cancelInput(_ itemId: UUID) -> Bool {
-    guard turn?.steeringItemId != itemId,
+    guard !refusesCancel(of: itemId),
       let index = inbox.firstIndex(where: {
         $0.id == itemId && $0.delivery.kind.isUserInput
       })
