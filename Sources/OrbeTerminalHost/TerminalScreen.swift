@@ -20,6 +20,7 @@ final class TerminalScreen {
   private static let synchronizedOutput = ghostty_mode_new(2026, false)
   private static let mouseInUTF8 = ghostty_mode_new(1005, false)
   private static let mouseInPixels = ghostty_mode_new(1016, false)
+  private static let alternateScroll = ghostty_mode_new(1007, false)
 
   let terminal: GhosttyTerminal
   var onEvent: ((Event) -> Void)?
@@ -125,6 +126,13 @@ final class TerminalScreen {
   var isSynchronizingOutput: Bool { isEnabled(Self.synchronizedOutput) }
   var isReportingMouseInUTF8: Bool { isEnabled(Self.mouseInUTF8) }
   var isReportingMouseInPixels: Bool { isEnabled(Self.mouseInPixels) }
+
+  // 描画の部品が、スクロールを ↑・↓ に変えて書く条件。
+  var scrollsWithArrows: Bool {
+    var isReportingMouse = false
+    ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &isReportingMouse)
+    return isAlternate && !isReportingMouse && isEnabled(Self.alternateScroll)
+  }
 
   func isEnabled(_ mode: GhosttyMode) -> Bool {
     var mode = GhosttyTerminalModeConfig(mode: mode, value: false)

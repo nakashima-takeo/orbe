@@ -87,6 +87,36 @@ final class TerminalViewersTests: OrbeTestCase {
     XCTAssertEqual(main.grids.last, grid(Self.size, isInControl: true))
   }
 
+  func testAnArrowFromTheScreenNotInControlIsUsedOnlyWhileItIsAScroll() throws {
+    let host = try startTerminalHost()
+    let id = host.newID()
+    let (arrow, click) = ("\u{1b}[A", "\u{1b}[<0;1;1M")
+    let read = { (input: String) in
+      "dd bs=1 count=\(input.utf8.count) 2>/dev/null | tr '\\033' '^'"
+    }
+    let main = try shownMain(
+      host, id,
+      """
+      stty raw -echo; printf ready; \(Self.readKey); printf 'primary:'; \(read(click))
+      printf '\\033[?1049halternate:'; \(read(arrow + click))
+      printf '\\033[?1000hmouse:'; \(read(click))
+      printf '\\033[?1000l\\033[?1007loff:'; \(read(click)); \(Self.readKey)
+      """)
+    main.waitForText("ready")
+    let viewer = try viewer(of: id, on: host)
+    try requestScreen(viewer, Self.size)
+    main.type(">")
+
+    for (state, expected) in [
+      ("primary:", click), ("alternate:", arrow + click), ("mouse:", click), ("off:", click),
+    ] {
+      viewer.waitForText(state)
+      viewer.type(arrow)
+      viewer.type(click)
+      viewer.waitForText(state + expected.replacingOccurrences(of: "\u{1b}", with: "^"))
+    }
+  }
+
   func testAClearByTheScreenNotInControlRepaintsThePromptAndTheOtherScreen() throws {
     let host = try startTerminalHost()
     let id = host.newID()

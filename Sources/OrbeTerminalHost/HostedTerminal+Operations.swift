@@ -81,6 +81,7 @@ extension HostedTerminal {
     PassiveInputFilter(
       cell: viewer.cell, terminalCell: CellSize(screen.size),
       usesUTF8Mouse: screen.isReportingMouseInUTF8,
-      usesPixelMouse: screen.isReportingMouseInPixels)
+      usesPixelMouse: screen.isReportingMouseInPixels,
+      scrollsWithArrows: screen.scrollsWithArrows)
   }
 }

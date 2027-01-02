@@ -22,6 +22,7 @@ struct PassiveInputFilter {
   let terminalCell: CellSize
   let usesUTF8Mouse: Bool
   let usesPixelMouse: Bool
+  let scrollsWithArrows: Bool
 
   func passing(_ input: [UInt8]) -> [UInt8]? {
     var rest = input[...]
@@ -42,7 +43,7 @@ struct PassiveInputFilter {
     case (UInt8(ascii: "["), UInt8(ascii: "A")), (UInt8(ascii: "["), UInt8(ascii: "B")),
       (UInt8(ascii: "O"), UInt8(ascii: "A")), (UInt8(ascii: "O"), UInt8(ascii: "B")):
       rest.removeFirst()
-      isTaken = true
+      isTaken = scrollsWithArrows
     case (UInt8(ascii: "["), UInt8(ascii: "M")):
       rest.removeFirst()
       isTaken = (0..<3).allSatisfy { _ in takeMouseCharacter(from: &rest) }
