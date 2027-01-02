@@ -145,7 +145,7 @@ final class GitWorktreeOperationTests: OrbeTestCase {
     try FileManager.default.createDirectory(
       at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
     try FileManager.default.createSymbolicLink(at: link, withDestinationURL: dir)
-    repo = try gitResult { GitRepo.open(cwd: link.path, completion: $0) }
+    repo = try gitResult { GitRepo.open(cwd: link.path, completion: $0) }.repo
 
     let worktree = try linkedWorktree()
     XCTAssertEqual(worktree.branchState, .inProgress("topic"))
@@ -260,7 +260,7 @@ final class GitWorktreeOperationTests: OrbeTestCase {
     var opened: GitRepo?
     let done = expectation(description: "GitRepo.open")
     GitRepo.open(cwd: dir.path) {
-      opened = $0
+      opened = $0.repo
       done.fulfill()
     }
     wait(for: [done], timeout: 20)

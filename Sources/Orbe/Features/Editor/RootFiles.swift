@@ -20,9 +20,10 @@ final class RootFiles {
 
   let root: String
   let runner: GitRunner
-  private(set) var repo: GitRepo?
+  private(set) var opening: GitRepo.Opening?
+  var repo: GitRepo? { opening?.repo }
+  var isResolved: Bool { opening != nil }
   private(set) var spelling = GitPathSpelling.exact
-  private(set) var isResolved = false
   private(set) var status: GitStatus?
   private var observations: [Observation] = []
   private var rootWatcher: RepoWatcher?
@@ -66,24 +67,35 @@ final class RootFiles {
     rootWatcher = watch(roots: [root], gitDirs: [])
     guard FileManager.default.fileExists(atPath: (root as NSString).appendingPathComponent(".git"))
     else {
-      isResolved = true
+      opening = .outside
       return
     }
-    GitRepo.open(cwd: root, runner: runner) { [weak self] repo in
+    open()
+  }
+
+  func reopenIfFailed() {
+    guard case .failed = opening else { return }
+    opening = nil
+    open()
+  }
+
+  private func open() {
+    GitRepo.open(cwd: root, runner: runner) { [weak self] opening in
       guard let self else { return }
-      guard let repo, GitWorktreeRoot.normalizedPath(repo.root) == self.root else {
-        isResolved = true
-        releaseWaiters()
-        notify { $0.rootFilesDidResolve(self) }
-        return
-      }
+      guard let repo = opening.repo else { return settle(opening) }
+      guard GitWorktreeRoot.normalizedPath(repo.root) == root else { return settle(.outside) }
       repo.readPathSpelling { [weak self] in self?.manage(repo, spelling: $0) }
     }
   }
 
+  private func settle(_ unopened: GitRepo.Opening) {
+    opening = unopened
+    releaseWaiters()
+    notify { $0.rootFilesDidResolve(self) }
+  }
+
   private func manage(_ repo: GitRepo, spelling: GitPathSpelling) {
-    isResolved = true
-    self.repo = repo
+    opening = .opened(repo)
     self.spelling = spelling
     let gitDirs = [repo.gitDir, repo.commonDir]
     gitWatcher = watch(roots: gitDirs, gitDirs: gitDirs)

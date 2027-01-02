@@ -11,8 +11,10 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
   private(set) lazy var pushKeys = PushKeyStore(directory: TestScratch.caseDir)
   var chosenKeyFile: URL?
 
-  func makeMac() -> RemoteMac {
-    let mac = RemoteMac()
+  func makeMac(
+    makeMacKey: @escaping () throws -> MacKey = RemoteMac.makeMacKey
+  ) -> RemoteMac {
+    let mac = RemoteMac(makeMacKey: makeMacKey)
     addTeardownBlock { @MainActor in mac.stop() }
     return mac
   }
@@ -86,12 +88,11 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
     XCTAssertEqual(selected(palette)?.detail, "Tailscale につながっていません")
 
     let other = try RemoteListener(address: RemoteMac.loopback, port: port, reusesAddress: true)
-    other.start(on: .global()) { descriptor, _ in close(descriptor) }
+    other.start(from: RemoteMac.loopbackRange) { close($0) }
     mac.monitor.change(to: RemoteMac.loopback)
     XCTAssertEqual(selected(palette)?.detail, "ポート \(port) は、ほかのアプリが使用中です")
     XCTAssertEqual(selected(palette)?.failure, true)
-    other.stop()
-    other.waitUntilClosed()
+    other.close()
 
     XCTAssertTrue(palette.render.onRight())
     XCTAssertEqual(selected(palette)?.detail, "登録済みのデバイスは接続できず、通知も届きません")
@@ -150,18 +151,96 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
     XCTAssertEqual(try RegistrationInfo(text: text), mac.access.registrationInfo)
   }
 
-  func testARegisteredDeviceIsShownInTheList() throws {
+  func testADeviceIsRegisteredOnlyByChoosingItWhileItsNumberIsShown() throws {
     let mac = makeMac()
     let palette = try openRegistration(mac)
-    var device = RemoteDevice()
-    device.info = mac.access.registrationInfo
-    let wire = try mac.dial()
-    try wire.accepts("register", device.registration())
-    XCTAssertEqual(palette.render.caption, "iPhone を登録しました")
-    XCTAssertEqual(selected(palette)?.label, "iPhone")
+    let info = try XCTUnwrap(mac.access.registrationInfo)
+    let device = RemoteDevice(name: "「登録」を選択してください")
+    var proposal = try mac.propose(device, with: info)
+    XCTAssertEqual(labels(palette), ["登録しない", "登録"])
+    XCTAssertEqual(selected(palette)?.label, "登録しない")
+    let texts = palette.render.rows.flatMap { [$0.label, $0.detail ?? ""] }
+    XCTAssertFalse((texts + [palette.render.caption]).contains { $0.contains(device.name) })
+
+    palette.render.selected = 1
+    proposal.wire.teardown()
+    pumpMain(until: { mac.pending?.visitor == nil }, "切断に気づかない")
+    XCTAssertEqual(selected(palette)?.label, "登録", "番号は替わっていない")
+    proposal = try mac.propose(device, with: info)
+    XCTAssertEqual(selected(palette)?.label, "登録しない", "番号が替わっても、選択が残る")
+    proposal.wire.teardown()
+    pumpMain(until: { mac.pending?.visitor == nil }, "切断に気づかない")
+
+    try activate("登録", in: palette)
+    XCTAssertEqual(labels(palette), ["登録を解除", "閉じる"])
+    XCTAssertEqual(selected(palette)?.label, "閉じる")
+    palette.render.onActivate()
+    XCTAssertEqual(palette.render.caption, "\(device.name) を登録しました")
+    XCTAssertEqual(selected(palette)?.label, device.name)
     XCTAssertEqual(selected(palette)?.detail, "登録 たった今・最後の接続 なし")
-    try device.signIn(on: wire)
+    _ = try mac.signIn(proposal.device)
     XCTAssertEqual(selected(palette)?.detail, "登録 たった今・最後の接続 たった今")
+  }
+
+  func testARegistrationThatIsNotSavedTellsWhyAndCanBeTriedAgain() throws {
+    let mac = makeMac()
+    let palette = try openRegistration(mac)
+    let info = try XCTUnwrap(mac.access.registrationInfo)
+    let device = RemoteDevice()
+    _ = try mac.propose(device, with: info)
+    XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o500), 0)
+    try activate("登録", in: palette)
+    XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o700), 0)
+    let reason = try XCTUnwrap(mac.access.offer?.saveFailure)
+    let message = "設定を保存できなかったため、デバイスを登録できませんでした（\(reason)）。もう一度登録してください。"
+    XCTAssertEqual(labels(palette), [message, "登録の情報をコピー"])
+    XCTAssertEqual(palette.render.rows.first?.failure, true)
+    XCTAssertEqual(selected(palette)?.label, "登録の情報をコピー")
+    mac.monitor.change(to: nil)
+    XCTAssertEqual(labels(palette), [message], "QR コードを表示できない間も、理由を残す")
+    mac.monitor.change(to: RemoteMac.loopback)
+
+    _ = try mac.propose(device, with: info)
+    XCTAssertEqual(labels(palette), ["登録しない", "登録"])
+    try activate("登録", in: palette)
+    XCTAssertEqual(labels(palette), ["登録を解除", "閉じる"])
+  }
+
+  func testAKeyThatCannotBeMadeTellsWhyAndCanBeRetried() throws {
+    var failure: CocoaError? = CocoaError(.featureUnsupported)
+    let reason = try XCTUnwrap(failure).localizedDescription
+    let mac = makeMac(makeMacKey: {
+      if let failure { throw failure }
+      return RemoteMac.makeMacKey()
+    })
+    let palette = try openRegistration(mac)
+    XCTAssertEqual(
+      labels(palette),
+      [
+        "接続の暗号化に使う鍵を作成できませんでした（\(reason)）。"
+          + "再試行しても作成できない場合は、Mac を再起動してから、もう一度登録してください。",
+        "再試行",
+      ])
+    XCTAssertEqual(palette.render.rows.first?.failure, true)
+    XCTAssertEqual(selected(palette)?.label, "再試行")
+    failure = nil
+    palette.render.onActivate()
+    XCTAssertEqual(labels(palette), ["登録の情報をコピー"])
+  }
+
+  func testAWrongNumberIsTurnedDownBeforeOrAfterTheRegistration() throws {
+    let mac = makeMac()
+    let palette = try openRegistration(mac)
+    for choices in [["登録しない"], ["登録", "登録を解除"]] {
+      let info = try XCTUnwrap(mac.access.registrationInfo)
+      let proposal = try mac.propose(with: info)
+      for choice in choices { try activate(choice, in: palette) }
+      XCTAssertEqual(labels(palette), ["新しい QR コードを表示"])
+      proposal.wire.waitForDisconnect()
+      XCTAssertEqual(mac.access.devices.count, 0)
+      palette.render.onActivate()
+      XCTAssertEqual(labels(palette), ["登録の情報をコピー"])
+    }
   }
 
   func testWithoutTailscaleTheInfoAppearsOnceItConnects() throws {

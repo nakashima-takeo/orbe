@@ -8,9 +8,10 @@ import XCTest
 @MainActor
 final class RemoteConnectionTests: OrbeTestCase {
   func makeMac(
-    id: Result<UUID, POSIXError> = .success(UUID()), directory: URL = TestScratch.caseDir
+    id: Result<UUID, POSIXError> = .success(UUID()), directory: URL = TestScratch.caseDir,
+    checkMacKey: @escaping (MacKey) throws -> Void = { try $0.check() }
   ) -> RemoteMac {
-    let mac = RemoteMac(id: id, directory: directory)
+    let mac = RemoteMac(id: id, directory: directory, checkMacKey: checkMacKey)
     addTeardownBlock { @MainActor in mac.stop() }
     return mac
   }
@@ -18,13 +19,12 @@ final class RemoteConnectionTests: OrbeTestCase {
   func testARegisteredDeviceReadsTheTabsOnTheSameConnection() throws {
     let mac = makeMac()
     mac.target.tabs = [["tabId": 7, "title": "claude"]]
-    var device = RemoteDevice()
-    device.info = try mac.offer()
-    let wire = try mac.dial()
-    try wire.accepts("register", device.registration())
-    let reply = try device.signIn(on: wire)
+    let info = try mac.offer()
+    let wire = try mac.propose(with: info).wire
+    try mac.approve()
+    let reply: HelloReply = try wire.nextReply()
 
-    XCTAssertEqual(reply.macId, device.info?.macId)
+    XCTAssertEqual(reply.macId, info.macId)
     XCTAssertEqual(reply.macName, "書斎の Mac")
     XCTAssertEqual(
       reply.verbs,
@@ -41,69 +41,38 @@ final class RemoteConnectionTests: OrbeTestCase {
     XCTAssertEqual(mac.access.devices.first?.lastConnectedAt, RemoteTimestamp(RemoteMac.date))
   }
 
-  func testNothingButTheHandshakeRunsBeforeAuthentication() throws {
+  func testADeviceIsCutWithoutItsRegistrationOrItsKey() throws {
     let mac = makeMac()
     let device = try mac.register()
-    let wire = try mac.dial()
-    for method in ["list_tabs", "spawn", "unregister", "no_such_verb"] {
-      try wire.refuses(method, with: -32010)
-    }
-    try wire.refuses(
-      "authenticate", AuthenticateRequest(signature: Data(count: 64)), with: -32010,
-      "hello が無い")
-
-    let greeting = try device.greet(on: wire)
-    try wire.refuses(
-      "authenticate", AuthenticateRequest(signature: greeting.macSignature), with: -32011,
-      "Mac の署名を送り返す")
-    try wire.refuses(
-      "authenticate", AuthenticateRequest(signature: device.sign(greeting.challenge)),
-      with: -32010, "乱数は 1 回の authenticate で使い切る")
-    try wire.refuses("list_tabs", with: -32010)
-  }
-
-  func testADeviceIsRefusedWithoutItsRegistrationOrItsKey() throws {
-    let mac = makeMac()
-    let device = try mac.register()
+    let known = try XCTUnwrap(device.linkSecret)
     var stranger = RemoteDevice()
     stranger.info = device.info
-    let wire = try mac.dial()
-    try wire.refuses(
-      "hello", HelloRequest(deviceKey: stranger.publicKey, deviceNonce: .remoteNonce()),
-      with: -32011)
-    try wire.refuses(
-      "hello", HelloRequest(deviceKey: device.publicKey, deviceNonce: Data(count: 31)),
-      with: -32602, "長さの違う乱数")
-    let greeting = try device.greet(on: wire)
-    try wire.refuses(
-      "authenticate", AuthenticateRequest(signature: stranger.sign(greeting.challenge)),
-      with: -32011, "違う鍵の署名")
+    try mac.connect(stranger, by: known).waitForDisconnect()
+    try mac.connect(device, by: XCTUnwrap(RegistrationSecret(.remoteNonce(), for: .link)))
+      .waitForDisconnect()
+    try mac.connect(device, by: known, macKey: PeerPublicKey(stranger.key.publicKey))
+      .waitForDisconnect()
+    try mac.signIn(device).accepts("list_tabs")
   }
 
-  func testASignatureMadeForAnotherMachineIsRefused() throws {
+  func testNothingButTheGreetingIsAcceptedBeforeIt() throws {
     let mac = makeMac()
     let device = try mac.register()
-    let wire = try mac.dial()
-    let changes: [(String, (inout SessionChallenge) -> Void)] = [
-      ("Mac の公開鍵", { $0.macKey = RemoteDevice().publicKey }),
-      ("宛先", { $0.hostAddress = Data(count: 16) }),
-    ]
-    for (label, change) in changes {
-      let greeting = try device.greet(on: wire)
-      var relayed = greeting.challenge
-      change(&relayed)
-      XCTAssertFalse(relayed.isValid(greeting.macSignature, by: .mac), label)
-      try wire.refuses(
-        "authenticate", AuthenticateRequest(signature: device.sign(relayed)), with: -32011,
-        "\(label)を替えた登録の情報を読んだデバイスの署名を、別の機械が中継する")
+    for method in ["list_tabs", "spawn", "unregister", "register", "confirm", "no_such_verb"] {
+      let wire = try mac.dial(device)
+      _ = try wire.secure()
+      try wire.send(method, [String: String]())
+      wire.waitForDisconnect()
     }
+    XCTAssertEqual(mac.target.tabLists.count, 0)
+    XCTAssertEqual(mac.access.devices.count, 1)
   }
 
   func testADeviceCallsOnlyTheVerbsOpenToIt() throws {
     let mac = makeMac()
     let wire = try mac.signIn(mac.register())
     let open = Set(ControlServer.deviceVerbNames)
-    let closed = Set(ControlServer.verbs.keys).union(ControlServer.handshakeVerbs.keys)
+    let closed = Set(ControlServer.verbs.keys).union(["register", "confirm", "hello"])
       .subtracting(open)
     XCTAssertTrue(
       closed.isSuperset(of: ["list_agents", "spawn", "send_text", "config_set", "register"]))
@@ -118,35 +87,32 @@ final class RemoteConnectionTests: OrbeTestCase {
 
   func testANumberThatJSONCannotWriteIsRefusedOnEveryConnection() throws {
     let mac = makeMac()
-    _ = try mac.register()
+    let remote = try mac.signIn(mac.register())
     let local = ControlWire(target: FakeControlTarget())
     addTeardownBlock { local.teardown() }
-    let connections: [(WireClient, helloCode: Int)] = [(try mac.dial(), -32602), (local, -32601)]
-    for (wire, helloCode) in connections {
+    for (wire, markCode) in [(remote, -32602), (local, -32601)] as [(WireClient, Int)] {
       for (line, code) in [
         (#"{"id":-1e400,"method":"x"}"#, -32600),
         (
-          #"{"id":1,"method":"hello","params":{"deviceKey":-1e400,"deviceNonce":""}}"#, helloCode
+          #"{"id":1,"method":"mark_read","params":{"tabId":-1e400,"stateChangedAt":""}}"#, markCode
         ),
       ] {
         wire.sendRaw(Data((line + "\n").utf8))
-        let error = wire.nextResponse()?["error"] as? [String: Any]
-        XCTAssertEqual(error?["code"] as? Int, code, line)
+        wire.isRefused(with: code, line)
       }
     }
   }
 
   func testARefusalNamesTheParameterThatCannotBeRead() throws {
     let mac = makeMac()
-    _ = try mac.register()
-    let wire = try mac.dial()
-    let cases: [([String: Any], String)] = [
-      (["deviceKey": "AA=="], "missing deviceNonce"),
-      (["deviceKey": "AA==", "deviceNonce": 1], "invalid deviceNonce"),
-      (["deviceKey": "?", "deviceNonce": "AA=="], "invalid deviceKey"),
+    let wire = try mac.signIn(mac.register())
+    let cases: [(Any?, String)] = [
+      (nil, "missing encryptionKey"), (1, "invalid encryptionKey"), ("?", "invalid encryptionKey"),
     ]
-    for (params, message) in cases {
-      let response = wire.request(id: 1, method: "hello", params: params)
+    for (key, message) in cases {
+      var params: [String: Any] = ["token": "a1", "environment": "development"]
+      params["encryptionKey"] = key
+      let response = wire.request(id: 1, method: "register_push", params: params)
       XCTAssertEqual((response?["error"] as? [String: Any])?["message"] as? String, message)
     }
   }
@@ -155,7 +121,7 @@ final class RemoteConnectionTests: OrbeTestCase {
     let wire = ControlWire(target: FakeControlTarget())
     addTeardownBlock { wire.teardown() }
     for method in [
-      "register", "hello", "authenticate", "unregister", "answer_request", "list_start_options",
+      "register", "confirm", "hello", "unregister", "answer_request", "list_start_options",
       "list_start_sources", "start_conversation", "mark_read", "register_push", "send_instruction",
       "cancel_instruction", "get_start", "cancel_start", "dismiss_start",
     ] {
@@ -164,168 +130,99 @@ final class RemoteConnectionTests: OrbeTestCase {
     }
   }
 
-  func testAConnectionIsCutWhenItDoesNotAuthenticateInTime() throws {
+  func testAConnectionIsCutWhenItDoesNotGreetInTime() throws {
     let mac = makeMac()
     let device = try mac.register()
     let signedIn = try mac.signIn(device)
-    let waiting = try mac.dial()
-    _ = try device.greet(on: waiting)
+    try mac.pass(10, keeping: signedIn)
+    try signedIn.accepts("list_tabs")
+
+    let offer = try mac.offer()
+    let silent = try mac.connect()
+    let unconfirmed = try mac.begin(RemoteDevice(name: "iPad"), with: offer).wire
+    pumpMain(until: { mac.pending != nil && mac.access.visitors.count == 2 }, "受け付けない")
+    // 確認を返しておかないと、受け取りの確認の 10 秒でも切れ、どちらの打ち切りか分からない。
+    let _: RegistrationReply = try unconfirmed.nextReply()
+    try unconfirmed.exchange(until: { mac.pending?.visitor?.channel.isDelivered == true })
     mac.clock.advance(by: 9)
-    try waiting.refuses("list_tabs", with: -32010)
+    XCTAssertEqual(mac.access.visitors.count, 2)
     mac.clock.advance(by: 1)
-    waiting.waitForDisconnect()
-    try signedIn.accepts("list_tabs")
+    for wire in [silent, unconfirmed] { wire.waitForDisconnect() }
+    pumpMain(until: { mac.pending == nil }, "枠が空かない")
+    XCTAssertNotNil(mac.access.validOffer, "番号を出していなければ、登録の情報は有効のまま")
   }
 
-  func testTheAmountBeforeAuthenticationIsLimitedInTotal() throws {
+  func testTheAmountBeforeTheGreetingIsLimited() throws {
     let mac = makeMac()
     let device = try mac.register()
-    let signedIn = try mac.signIn(device)
-    let padding = String(repeating: "あ", count: 1000)
-    let wire = try mac.dial()
-    for _ in 0..<2 { try wire.refuses("list_tabs", ["padding": padding], with: -32010) }
-    wire.send(["jsonrpc": "2.0", "id": 1, "method": "list_tabs", "params": ["padding": padding]])
+    let wire = try mac.dial(device)
+    _ = try wire.secure()
+    wire.sendRaw(Data(repeating: 0x20, count: RemoteChannel.longestVisit))
     wire.waitForDisconnect()
-    for _ in 0..<4 { try signedIn.refuses("list_tabs", ["padding": padding], with: -32602) }
+    let signedIn = try mac.signIn(device)
+    let padding = String(repeating: "あ", count: RemoteChannel.longestVisit)
+    try signedIn.refuses("list_tabs", ["padding": padding], with: -32602)
   }
 
-  func testConnectionsWaitingForAuthenticationAreLimited() throws {
+  func testConnectionsWaitingForTheGreetingAreLimited() throws {
     let mac = makeMac()
     let device = try mac.register()
     let signedIn = try mac.signIn(device)
-    let waiting = try (0..<16).map { _ in try mac.dial() }
-    for wire in waiting { try wire.refuses("list_tabs", with: -32010) }
-    try mac.dial().waitForDisconnect()
+    let waiting = try (0..<16).map { _ in try mac.connect() }
+    pumpMain(until: { mac.access.visitors.count == 16 }, "受け付けない")
+    try mac.connect().waitForDisconnect()
     try signedIn.accepts("list_tabs")
-    try device.signIn(on: XCTUnwrap(waiting.first))
-    try device.signIn(on: mac.dial())
+    waiting[0].teardown()
+    pumpMain(until: { mac.access.visitors.count == 15 }, "枠が空かない")
+    _ = try mac.signIn(device)
   }
 
-  func testAFifthConnectionOfADeviceReplacesItsOldest() throws {
+  func testANewConnectionOfADeviceReplacesTheOldOneBeforeItsHeldRequestRuns() throws {
     let mac = makeMac()
     let device = try mac.register()
     let other = try mac.signIn(mac.register(RemoteDevice(name: "iPad")))
-    let wires = try (0..<5).map { _ in try mac.signIn(device) }
-    wires[0].waitForDisconnect()
-    for wire in wires.dropFirst() { try wire.accepts("list_tabs") }
+    let old = try mac.signIn(device)
+    let held = try old.sealed(
+      "send_instruction", SendInstructionRequest(tabId: 7, text: "続けて", requestId: UUID()))
+    let new = try mac.signIn(device)
+    old.transmit(held)
+    old.waitForDisconnect()
+    try new.accepts(
+      "send_instruction", SendInstructionRequest(tabId: 7, text: "やめて", requestId: UUID()))
+    XCTAssertEqual(mac.target.instructions.map(\.text), ["やめて"])
     try other.accepts("list_tabs")
   }
 
-  func testRemovingADeviceCutsItsConnectionsAtOnce() throws {
-    let mac = makeMac()
-    let phone = try mac.register()
-    let tablet = try mac.register(RemoteDevice(name: "iPad"))
-    let (phoneWire, tabletWire) = (try mac.signIn(phone), try mac.signIn(tablet))
-    mac.access.remove(phone.publicKey)
-    phoneWire.waitForDisconnect()
-    try tabletWire.accepts("list_tabs")
-    try mac.dial().refuses(
-      "hello", HelloRequest(deviceKey: phone.publicKey, deviceNonce: .remoteNonce()),
-      with: -32011)
-  }
-
-  func testRemovingADeviceCutsItsConnectionsEvenWhenItCannotBeSaved() throws {
-    let mac = makeMac()
-    _ = try mac.register(RemoteDevice(name: "iPad"))
-    let removals: [(String, (RemoteDevice, WireClient) throws -> Void)] = [
-      ("Mac で解除", { device, _ in mac.access.remove(device.publicKey) }),
-      ("デバイスが解除", { _, wire in try wire.refuses("unregister", with: -32000) }),
-    ]
-    for (label, remove) in removals {
-      let phone = try mac.register()
-      let wire = try mac.signIn(phone)
-      XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o500), 0)
-      try remove(phone, wire)
-      XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o700), 0)
-      wire.waitForDisconnect()
-      XCTAssertEqual(mac.access.devices.map(\.name), ["iPad"], label)
-      try mac.dial().refuses(
-        "hello", HelloRequest(deviceKey: phone.publicKey, deviceNonce: .remoteNonce()),
-        with: -32011, label)
-    }
-  }
-
-  func testTurningAcceptanceOffCutsConnectionsEvenWhenItCannotBeSaved() throws {
+  func testChangesAreGatheredUntilTheDeviceHasReceivedTheLastOne() throws {
     let mac = makeMac()
     let wire = try mac.signIn(mac.register())
-    XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o500), 0)
-    mac.access.setEnabled(false)
-    XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o700), 0)
-    XCTAssertNotNil(mac.access.saveError, "前提: 保存できていない")
-    wire.waitForDisconnect()
-  }
-
-  func testRequestsThatArriveWithTheRemovalOrTheSwitchOffAreNotRun() throws {
-    let requests: () -> [(String, any Encodable)] = {
-      [
-        ("answer_request", RemoteRequestAnswer(requestId: "r-1", optionId: "a")),
-        (
-          "cancel_instruction",
-          CancelInstructionRequest(tabId: 7, instructionId: UUID(), requestId: UUID())
-        ),
-        ("mark_read", MarkReadRequest(tabId: 7, stateChangedAt: RemoteTimestamp(RemoteMac.date))),
-        ("send_instruction", SendInstructionRequest(tabId: 7, text: "続けて", requestId: UUID())),
-        (
-          "start_conversation",
-          StartConversationRequest(
-            workspaceId: FakeControlTarget.workspaceId, agent: "claude", prompt: "直して",
-            requestId: UUID())
-        ),
-        ("list_start_sources", StartSourcesRequest(workspaceId: FakeControlTarget.workspaceId)),
-        ("cancel_start", CancelStartRequest(startId: UUID(), requestId: UUID())),
-        ("list_tabs", [String: String]()),
-      ]
+    try wire.accepts("watch_state")
+    let id = UUID()
+    func rename(to name: String) {
+      let count = mac.target.remoteStateCount
+      mac.publish(
+        RemoteState(
+          workspaces: [.init(id: id, name: name, rootPath: "/tmp", order: 0)], tabs: [],
+          requests: []))
+      pumpMain(until: { mac.target.remoteStateCount > count }, "状態を読み取らない")
+      mac.server.queue.sync {}
     }
-    for (label, first) in [
-      ("登録を解除", "unregister"), ("watch_state の処理中にオフ", "watch_state"),
-    ] {
-      let mac = makeMac()
-      mac.target.onRemoteStateBuilt = { mac.access.setEnabled(false) }
-      let runs = {
-        [
-          mac.target.answers.count, mac.target.cancellations.count, mac.target.readMarks.count,
-          mac.target.instructions.count, mac.target.startRequests.count,
-          mac.target.startSourcesRequests.count, mac.target.cancelledStarts.count,
-          mac.target.tabLists.count,
-        ]
-      }
-      let wire = try mac.signIn(mac.register())
-      for (method, params) in requests() { try wire.accepts(method, params) }
-      XCTAssertEqual(runs(), Array(repeating: 1, count: 8), label)
-
-      var lines = Data()
-      for (method, params) in [(first, [String: String]())] + requests() {
-        let params = try JSONSerialization.jsonObject(with: JSONEncoder().encode(params))
-        lines += try JSONSerialization.data(
-          withJSONObject: ["id": 1, "method": method, "params": params])
-        lines.append(0x0A)
-      }
-      wire.sendRaw(lines)
-      wire.waitForDisconnect()
-      nextTurn()
-      XCTAssertEqual(runs(), Array(repeating: 1, count: 8), label)
+    func nextNames() throws -> [String] {
+      let message = try XCTUnwrap(wire.nextResponse())
+      XCTAssertEqual(message["method"] as? String, "state_changed")
+      let change = try JSONDecoder().decode(
+        RemoteStateChange.self,
+        from: JSONSerialization.data(withJSONObject: XCTUnwrap(message["params"])))
+      return change.workspaces.changed.map(\.name)
     }
-  }
-
-  func testUnregisteringRemovesOnlyTheDeviceThatAsked() throws {
-    let mac = makeMac()
-    let phoneWire = try mac.signIn(mac.register())
-    let tablet = try mac.register(RemoteDevice(name: "iPad"))
-    let tabletWires = try (0..<2).map { _ in try mac.signIn(tablet) }
-    try tabletWires[0].accepts("unregister")
-    for wire in tabletWires { wire.waitForDisconnect() }
-    XCTAssertEqual(mac.access.devices.map(\.name), ["iPhone"])
-    try phoneWire.accepts("list_tabs")
-  }
-
-  func testTheLastDeviceGetsTheReplyBeforeItsOwnRemovalClosesThePort() throws {
-    let mac = makeMac()
-    let device = try mac.register()
-    let wire = try mac.signIn(device)
-    let port = try XCTUnwrap(mac.port)
-    try wire.accepts("unregister")
-    wire.waitForDisconnect()
-    XCTAssertEqual(mac.access.status, .noDevice)
-    XCTAssertTrue(TCP.isRefused(port: port))
+    try mac.settle(wire)
+    wire.holdsReceipts = true
+    rename(to: "a")
+    XCTAssertEqual(try nextNames(), ["a"])
+    rename(to: "b")
+    rename(to: "c")
+    wire.holdsReceipts = false
+    XCTAssertEqual(try nextNames(), ["c"])
+    try wire.accepts("list_tabs")
   }
 }

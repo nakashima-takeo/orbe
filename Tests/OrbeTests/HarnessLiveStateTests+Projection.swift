@@ -5,6 +5,150 @@ import XCTest
 @testable import Orbe
 
 extension HarnessLiveStateTests {
+  func testClearingAnUnreadFailureAfterRecoveryLeavesTheDraftUntouched() throws {
+    let body = HarnessTabBody(
+      conversationId: UUID(), cwd: TestScratch.caseDir.path, binding: .fresh())
+    defer { body.detachForClose() }
+    var changes: [String] = []
+    body.onChange = { change in
+      if case .bodyChanged = change { changes.append("body") }
+    }
+    body.onEvent = { event in
+      if case .agentState(let status, _) = event { changes.append(status?.state ?? "clear") }
+    }
+    body.failFreshConnectImmediately(
+      draft: .init(), environment: .empty, failure: .adapterNotInstalled(nil),
+      pendingFirstInput: .composer("最初の依頼"))
+    XCTAssertEqual(changes, ["body", "done"])
+    let failedAt = try XCTUnwrap(body.connectFailureStateChangedAt)
+
+    changes.removeAll()
+    body.updateDraftEnvironment(.empty) { _, _ in nil }
+    XCTAssertTrue(body.hasUnreadConnectFailure)
+    XCTAssertEqual(body.connectFailureStateChangedAt, failedAt)
+    body.updateFreshDraft { $0.selectApprovalPolicy(.never) }
+    XCTAssertEqual(changes, ["body", "body"])
+    XCTAssertEqual(body.connectFailureStateChangedAt, failedAt)
+
+    changes.removeAll()
+    body.clearConnectFailure()
+    XCTAssertEqual(changes, ["clear"])
+    XCTAssertNil(body.connectFailureStateChangedAt)
+    XCTAssertEqual(body.stash.items.map(\.text), ["最初の依頼"])
+  }
+
+  func testRepeatedImmediateConnectFailureWhileUnreadUpdatesTimestampAndRenotifiesWithoutClear() {
+    var clock = Date(timeIntervalSince1970: 1_000)
+    let body = HarnessTabBody(
+      conversationId: UUID(), cwd: TestScratch.caseDir.path, binding: .fresh())
+    defer { body.detachForClose() }
+    body.now = { clock }
+
+    var agentStates: [(state: String?, at: Date?)] = []
+    var agentChangedCount = 0
+    var needsAttentionCount = 0
+    body.onEvent = { event in
+      switch event {
+      case .agentState(let status, _):
+        agentStates.append((status?.state, status?.stateChangedAt))
+      case .agentChanged:
+        agentChangedCount += 1
+      case .needsAttention:
+        needsAttentionCount += 1
+      default:
+        break
+      }
+    }
+
+    func failAndAssert(at date: Date, failure: HarnessConnectFailure, line: UInt = #line) {
+      agentStates.removeAll()
+      agentChangedCount = 0
+      needsAttentionCount = 0
+      clock = date
+      body.failFreshConnectImmediately(
+        draft: .init(), environment: .empty, failure: failure,
+        pendingFirstInput: .composer("最初の依頼"))
+      XCTAssertEqual(agentStates.count, 1, line: line)
+      XCTAssertEqual(agentStates.first?.state, "done", line: line)
+      XCTAssertEqual(agentStates.first?.at, date, line: line)
+      XCTAssertEqual(agentChangedCount, 1, line: line)
+      XCTAssertEqual(needsAttentionCount, 1, line: line)
+      XCTAssertEqual(body.connectFailureStateChangedAt, date, line: line)
+      XCTAssertEqual(body.projectedStatus?.stateChangedAt, date, line: line)
+    }
+
+    failAndAssert(at: Date(timeIntervalSince1970: 1_000), failure: .adapterNotInstalled(.claude))
+    failAndAssert(at: Date(timeIntervalSince1970: 1_200), failure: .other("再同期失敗"))
+    failAndAssert(at: Date(timeIntervalSince1970: 1_200), failure: .other("固定時計での再失敗"))
+
+    agentStates.removeAll()
+    agentChangedCount = 0
+    needsAttentionCount = 0
+    body.recomputeProjection()
+    XCTAssertTrue(agentStates.isEmpty)
+    XCTAssertEqual(agentChangedCount, 0)
+    XCTAssertEqual(needsAttentionCount, 0)
+  }
+
+  func testBatchProjectionEmitsDeferredAgentChangedWhenRootKindChangesWithoutProjectionChange() {
+    let body = HarnessTabBody(
+      conversationId: UUID(), cwd: TestScratch.caseDir.path,
+      binding: .fresh(draft: HarnessDraftConfig(kind: .claude)))
+    defer { body.detachForClose() }
+
+    var events: [String] = []
+    var snapshots: [(kind: HarnessAgentKind?, state: String?)] = []
+    body.onEvent = { [unowned body] event in
+      switch event {
+      case .agentState(let status, _):
+        events.append("state:\(status?.state ?? "clear")")
+      case .agentChanged:
+        events.append("agentChanged")
+        snapshots.append((body.rootKind, body.projectedStatus?.state))
+      case .connectionChanged:
+        events.append("connectionChanged")
+      default:
+        break
+      }
+    }
+
+    body.updateFreshDraft { $0.select(kind: .codex, model: nil) }
+    XCTAssertEqual(events, ["agentChanged", "connectionChanged"])
+    XCTAssertEqual(snapshots.map(\.kind), [.codex])
+    XCTAssertEqual(snapshots.map(\.state), [nil])
+
+    let gate = AsyncGate()
+    defer { gate.release() }
+    body.beginConnectTask(
+      connectingTarget: HarnessConnectTarget(kind: .codex, model: nil)
+    ) { _ in Task { _ = await gate.wait(resumeOnCancel: true) } }
+    XCTAssertEqual(body.projectedStatus?.state, "working")
+
+    events.removeAll()
+    snapshots.removeAll()
+    body.beginConnectTask(
+      connectingTarget: HarnessConnectTarget(kind: .claude, model: nil)
+    ) { _ in Task { _ = await gate.wait(resumeOnCancel: true) } }
+    XCTAssertEqual(events, ["agentChanged", "connectionChanged"])
+    XCTAssertEqual(snapshots.map(\.kind), [.claude])
+    XCTAssertEqual(snapshots.map(\.state), ["working"])
+  }
+
+  func testAnImmediateFailureWithoutInputDoesNotRecoverOrAnnounceAnEarlierInput() {
+    let body = HarnessTabBody(
+      conversationId: UUID(), cwd: TestScratch.caseDir.path, binding: .fresh())
+    defer { body.detachForClose() }
+    var states: [String] = []
+    body.onEvent = { event in
+      if case .agentState(let status, _) = event { states.append(status?.state ?? "clear") }
+    }
+    body.beginConnectTask(pendingFirstInput: .composer("前の依頼")) { _ in Task {} }
+    body.failFreshConnectImmediately(
+      draft: .init(), environment: .empty, failure: .adapterNotInstalled(nil))
+    XCTAssertEqual(states, ["working", "clear"])
+    XCTAssertTrue(body.stash.items.isEmpty)
+  }
+
   func testTabBodyConnectingProjectionBatchingAttachHubAndDetachGuard() throws {
     let convId = UUID()
     let registry = HarnessHubRegistry()

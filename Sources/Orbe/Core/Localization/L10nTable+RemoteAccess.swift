@@ -61,6 +61,38 @@ extension L10n {
     .settingsRemoteAccessRemaining: ("残り %@", "%@ left"),
     .settingsRemoteAccessCopy: ("登録の情報をコピー", "Copy Registration Info"),
     .settingsRemoteAccessExpired: ("期限切れ", "Expired"),
+    .settingsRemoteAccessConfirmNote: (
+      "デバイスの登録を確認しています。デバイスに同じ番号が表示されていることを確認してください。",
+      "Confirming the device registration. Check that the device shows the same number."
+    ),
+    .settingsRemoteAccessReconnecting: (
+      "デバイスとの接続が切れています。再接続を待っています。",
+      "The device is disconnected. Waiting for it to reconnect."
+    ),
+    .settingsRemoteAccessDecline: ("登録しない", "Don’t Register"),
+    .settingsRemoteAccessDifferentCode: (
+      "番号が違う場合、またはデバイスに番号が表示されていない場合",
+      "If the number is different or the device shows no number"
+    ),
+    .settingsRemoteAccessApprove: ("登録", "Register"),
+    .settingsRemoteAccessSameCode: ("番号が同じ場合", "If the number is the same"),
+    .settingsRemoteAccessApproved: (
+      "登録しました。デバイスに番号が表示されている場合は、「同じ番号が表示されている」を選んでください。",
+      "Registered. If the device still shows the number, confirm there that it’s the same."
+    ),
+    .settingsRemoteAccessHadDifferentCode: (
+      "番号が違っていた場合、またはデバイスに番号が一度も表示されなかった場合",
+      "If the number was different or never appeared on the device"
+    ),
+    .settingsRemoteAccessClose: ("閉じる", "Close"),
+    .settingsRemoteAccessDeclined: (
+      "登録の情報を無効にしました", "The registration info is no longer valid"
+    ),
+    .settingsRemoteAccessTriedTooOften: (
+      "登録を何度もやり直したため、登録の情報を無効にしました",
+      "Registration was retried too many times, so the registration info is no longer valid"
+    ),
+    .settingsRemoteAccessUnregistered: ("登録を解除しました", "Unregistered"),
     .settingsRemoteAccessRenew: ("新しい QR コードを表示", "Show New QR Code"),
     .settingsRemoteAccessRegistered: ("%@ を登録しました", "Registered %@"),
     .settingsRemoteAccessRegisterNoTailnet: (
@@ -78,9 +110,20 @@ extension L10n {
         + "or a device registration, and when you quit. "
         + "If the changes still aren’t saved, they may be undone when you reopen Orbe."
     ),
+    .settingsRemoteAccessRegisterNotSaved: (
+      "設定を保存できなかったため、デバイスを登録できませんでした（%@）。もう一度登録してください。",
+      "Couldn’t save the settings, so the device wasn’t registered (%@). Register it again."
+    ),
+    .settingsRemoteAccessKeyFailed: (
+      "接続の暗号化に使う鍵を作成できませんでした（%@）。"
+        + "再試行しても作成できない場合は、Mac を再起動してから、もう一度登録してください。",
+      "Couldn’t create the key for encrypting connections (%@). "
+        + "If retrying doesn’t help, restart your Mac and register again."
+    ),
     .pushWaiting: ("エージェントが入力を待っています", "An agent is waiting for your input"),
     .pushJobWaiting: ("ジョブが確認を待っています", "A job is waiting for confirmation"),
     .pushDone: ("エージェントのターンが終わりました", "An agent’s turn has ended"),
+    .pushConnectFailed: ("エージェントの接続に失敗しました", "An agent couldn’t connect"),
     .settingsPushKey: ("通知の鍵", "Notification Key"),
     .settingsPushKeyBreadcrumb: (
       "‹ ほかのデバイスからの接続 › 通知の鍵", "‹ Connections from Other Devices › Notification Key"

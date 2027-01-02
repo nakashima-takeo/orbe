@@ -115,7 +115,7 @@ extension TerminalTabTests {
     let dormant = WorkspaceTab.alone(
       restoring: TabState(
         cwd: "/tmp", agent: AgentSession(command: "claude", sessionId: "s-1"), explicitTitle: nil),
-      resumeSpawn: { _ in nil })
+      resumeSpawn: { _, _ in nil })
     dormant.report(.title("✳ dormant"))
     dormant.terminalBody!.applySessionTitle(.found("Dormant Chat"), for: id1)
     var unresolvedTitle: String?

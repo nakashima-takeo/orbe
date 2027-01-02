@@ -1355,14 +1355,29 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsRemoteAccessRemaining
   case settingsRemoteAccessCopy
   case settingsRemoteAccessExpired
+  case settingsRemoteAccessConfirmNote
+  case settingsRemoteAccessReconnecting
+  case settingsRemoteAccessDecline
+  case settingsRemoteAccessDifferentCode
+  case settingsRemoteAccessApprove
+  case settingsRemoteAccessSameCode
+  case settingsRemoteAccessApproved
+  case settingsRemoteAccessHadDifferentCode
+  case settingsRemoteAccessClose
+  case settingsRemoteAccessDeclined
+  case settingsRemoteAccessTriedTooOften
+  case settingsRemoteAccessUnregistered
   case settingsRemoteAccessRenew
   case settingsRemoteAccessRegistered
   case settingsRemoteAccessRegisterNoTailnet
   case settingsRemoteAccessUnregisterNote
   case settingsRemoteAccessNotSaved
+  case settingsRemoteAccessRegisterNotSaved
+  case settingsRemoteAccessKeyFailed
   case pushWaiting
   case pushJobWaiting
   case pushDone
+  case pushConnectFailed
   case settingsPushKey
   case settingsPushKeyBreadcrumb
   case settingsPushKeyNone
@@ -1558,6 +1573,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpShortcutFontReset
 
   case harnessAgentName
+  case harnessAttentionConnectFailed
   case harnessAttentionDeadlock
   case harnessAttentionInquiryCount
   case harnessCloseConfirmTabTitle

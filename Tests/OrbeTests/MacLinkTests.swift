@@ -1,10 +1,11 @@
+import CryptoKit
 import Foundation
-import OrbeRemoteClient
 import OrbeRemoteWire
 import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
+@testable import OrbeRemoteClient
 
 @MainActor
 final class MacLinkTests: OrbeTestCase {
@@ -15,6 +16,12 @@ final class MacLinkTests: OrbeTestCase {
       mac.stop()
     }
     return (mac, phone)
+  }
+
+  func makeStandIn() throws -> StandInMac {
+    let mac = try StandInMac()
+    addTeardownBlock { @MainActor in mac.stop() }
+    return mac
   }
 
   func awaitStatus(
@@ -76,6 +83,26 @@ final class MacLinkTests: OrbeTestCase {
     }
   }
 
+  func testSnapshotIDChangesOnlyWhenReceivingTheFullState() throws {
+    let (mac, phone) = makePair()
+    let link = try phone.connect(to: mac)
+    let initial = try XCTUnwrap(link.snapshotID)
+    let state = RemoteState(workspaces: [], tabs: [tab(1, in: UUID(), order: 0)], requests: [])
+    mac.publish(state)
+    pumpMain(until: { link.state == state })
+    XCTAssertEqual(link.snapshotID, initial)
+
+    mac.goAway()
+    awaitStatus(.connecting, of: link)
+    XCTAssertEqual(link.snapshotID, initial)
+    mac.comeBack()
+    phone.awaitWaits([1, 15])
+    phone.clock.advance(by: 1)
+    awaitStatus(.connected, of: link)
+    XCTAssertEqual(link.state, state)
+    XCTAssertNotEqual(try XCTUnwrap(link.snapshotID), initial)
+  }
+
   func testTheLinkFollowsTheStarts() throws {
     let (mac, phone) = makePair()
     let link = try phone.connect(to: mac)
@@ -83,7 +110,8 @@ final class MacLinkTests: OrbeTestCase {
     let request = StartConversationRequest(
       workspaceId: FakeControlTarget.workspaceId, agent: "claude", prompt: "直して",
       requestId: UUID())
-    Task { _ = try? await link.start(request) }
+    let deadline = link.makeDeadline()
+    Task { _ = try? await link.start(request, by: deadline) }
     pumpMain(until: { link.state?.starts.map(\.state) == ["failed"] }, "行が届かない")
     XCTAssertEqual(link.state?.starts.map(\.id), [request.requestId])
     try mac.access.requestLog.dismiss(request.requestId)
@@ -111,7 +139,7 @@ final class MacLinkTests: OrbeTestCase {
     awaitStatus(.connected, of: link)
     XCTAssertEqual(link.state, mac.target.remoteState)
     XCTAssertEqual(link.clockOffset, Phone.clockOffset - 100, accuracy: 0.001)
-    phone.awaitWaits([])
+    phone.awaitWaits([5])
   }
 
   func testTheLinkGivesUpAfterTheGracePeriodAndRetriesLessAndLessOften() throws {
@@ -139,33 +167,23 @@ final class MacLinkTests: OrbeTestCase {
 
   func testAMacThatDoesNotAnswerIsGivenTenSecondsForEachConnection() throws {
     let (mac, phone) = makePair()
-    let silent = try RemoteListener(
-      address: RemoteMac.loopback, port: .random(in: 40_000...49_151), reusesAddress: false)
-    let accepted = LockedBox<[Int32]>([])
-    silent.start(on: DispatchQueue(label: "silent-mac")) { descriptor, _ in
-      accepted.mutate { $0.append(descriptor) }
-    }
-    addTeardownBlock {
-      silent.stop()
-      silent.waitUntilClosed()
-      for descriptor in accepted.get() { close(descriptor) }
-    }
+    let silent = try RemoteListener.forTest()
+    keepSilent(silent)
     var info = try mac.offer()
     info.port = silent.port
     let registering = phone.register(info)
-    phone.awaitWaits([10])
+    phone.awaitWaits([10, 10])
     phone.clock.advance(by: 10)
-    XCTAssertEqual(try registering.failure(), .noResponse)
+    XCTAssertEqual(try registering.attempt.failure(), .noResponse)
 
-    let link = phone.link(
-      to: RegisteredMac(
-        id: info.macId, name: "", host: info.host, port: info.port, macKey: info.macKey))
+    let linkSecret = try XCTUnwrap(RegistrationSecret(.remoteNonce(), for: .link))
+    let link = phone.link(to: RegisteredMac(info, linkSecret: linkSecret))
     link.resume()
-    phone.awaitWaits([10, 15])
+    phone.awaitWaits([10, 10, 15])
     phone.clock.advance(by: 10)
     phone.awaitWaits([1, 5])
     phone.clock.advance(by: 1)
-    phone.awaitWaits([4, 10])
+    phone.awaitWaits([4, 10, 10])
     phone.clock.advance(by: 4)
     awaitStatus(.unreachable(.noResponse), of: link)
   }
@@ -193,34 +211,85 @@ final class MacLinkTests: OrbeTestCase {
     XCTAssertFalse(TailnetInterface(prefix: [0x20, 0x01, 0x0d, 0xb8], on: "lo").isUp())
   }
 
-  func testADeviceRemovedOnTheMacStopsTryingUntilItReturnsToTheFront() throws {
+  func testADeviceRemovedOnTheMacCannotConnect() throws {
     let (mac, phone) = makePair()
     _ = try mac.register(RemoteDevice(name: "iPad"))
     let link = try phone.connect(to: mac)
-    mac.access.remove(phone.deviceKey.publicKey)
+    mac.access.remove(phone.publicKey)
+    phone.awaitWaits([1, 15])
+    phone.clock.advance(by: 15)
+    awaitStatus(.unreachable(.noResponse), of: link)
+    let reading = Attempt { () async throws(RequestFailure) in try await link.screenText(of: 1) }
+    XCTAssertEqual(try reading.failure(), .unreachable(.noResponse, wasSent: false))
+    XCTAssertEqual(mac.connectionCount, 0)
+  }
+
+  func testALinkReconnectsAtOnceWhenTheAppReturnsToTheFront() throws {
+    let (mac, phone) = makePair()
+    let link = try phone.connect(to: mac)
+    mac.goAway()
+    phone.awaitWaits([1, 15])
+    phone.clock.advance(by: 15)
+    awaitStatus(.unreachable(.noResponse), of: link)
+    phone.awaitWaits([2])
+    mac.comeBack()
+    link.resume()
+    awaitStatus(.connected, of: link)
+  }
+
+  func testALinkDoesNotConnectWhileTheKeyIsLocked() throws {
+    let (mac, phone) = makePair()
+    let link = try phone.connect(to: mac)
+    phone.lock.lock()
+    mac.server.disconnect(deviceKey: phone.publicKey)
+    phone.awaitWaits([1, 15])
+    phone.clock.advance(by: 15)
+    awaitStatus(.unreachable(.noResponse), of: link)
+    phone.awaitWaits([])
+    XCTAssertEqual(mac.connectionCount, 0)
+    phone.lock.unlock()
+    awaitStatus(.connected, of: link)
+  }
+
+  func testLeavingTheFrontWhileTheKeyIsLockedDoesNotConnect() throws {
+    let phone = makePair().1
+    let mac = try makeStandIn()
+    let link = phone.link(to: try mac.registered(macKey: PeerPublicKey(mac.key.publicKey)))
+    link.resume()
+    awaitStatus(.connected, of: link)
+    let watchCount = phone.lock.watchCount
+    phone.lock.lock()
+    mac.hangUp()
     phone.awaitWaits([1, 15])
     phone.clock.advance(by: 1)
-    awaitStatus(.unreachable(.notRegistered), of: link)
-
-    let reading = Attempt { () async throws(RequestFailure) in try await link.screenText(of: 1) }
-    XCTAssertEqual(try reading.failure(), .unreachable(.notRegistered, wasSent: false))
-    phone.tailnet.turn(isUp: false)
-    phone.link(to: link.mac).resume()
-    phone.awaitWaits([1, 15])
-
-    phone.tailnet.turn(isUp: true)
+    pumpMain(until: { phone.lock.watchCount > watchCount }, "待っていない")
     link.suspend()
+    phone.lock.unlock()
     link.resume()
-    XCTAssertEqual(link.status, .connecting)
-    awaitStatus(.unreachable(.notRegistered), of: link)
+    awaitStatus(.connected, of: link)
+    XCTAssertEqual(mac.connectionCount, 2)
+  }
+
+  func testLeavingTheFrontBeforeTheKeyIsUnlockedCutsTheNewConnection() throws {
+    let (mac, phone) = makePair()
+    let registering = phone.register(try mac.offer())
+    try phone.approve(registering, on: mac)
+    phone.lock.lock()
+    let link = try registering.attempt.value()
+    pumpMain(until: { phone.lock.watchCount == 2 }, "待っていない")
+    XCTAssertEqual(mac.connectionCount, 1)
+    link.suspend()
+    pumpMain(until: { mac.connectionCount == 0 }, "接続が残る")
   }
 
   func testAnOrbeWithoutTheNeededVerbsIsRegisteredAsOutdated() throws {
-    let (mac, phone) = makePair()
-    let old = try StandInMac(for: mac, .verbs { $0.filter { $0 != "start_conversation" } })
-    addTeardownBlock { @MainActor in old.stop() }
-    let link = try phone.register(old.offer()).value()
-    XCTAssertEqual(link.status, .unreachable(.orbeOutdated))
+    let phone = makePair().1
+    let old = try makeStandIn()
+    old.verbs.removeAll { $0 == "watch_state" }
+    let registering = phone.register(old.info())
+    registering.registration.accept(try registering.awaitCode())
+    let link = try registering.attempt.value()
+    awaitStatus(.unreachable(.orbeOutdated), of: link)
     phone.awaitWaits([2])
 
     link.suspend()
@@ -230,33 +299,31 @@ final class MacLinkTests: OrbeTestCase {
   }
 
   func testStartingFromASourceNeedsItsVerbsButConnectingDoesNot() throws {
+    let phone = makePair().1
     let verbs = ["list_start_sources", "cancel_start"]
     for (offered, canStart) in [([], false), ([verbs[0]], false), (verbs, true)] {
-      let (mac, phone) = makePair()
-      let other = try StandInMac(
-        for: mac, .verbs { $0.filter { !verbs.contains($0) } + offered })
-      addTeardownBlock { @MainActor in other.stop() }
-      let link = try phone.register(other.offer()).value()
-      XCTAssertEqual(link.status, .connected)
+      let mac = try makeStandIn()
+      mac.verbs = mac.verbs.filter { !verbs.contains($0) } + offered
+      let link = phone.link(to: try mac.registered(macKey: PeerPublicKey(mac.key.publicKey)))
+      link.resume()
+      awaitStatus(.connected, of: link)
       XCTAssertEqual(link.canStartFromSources, canStart, "\(offered)")
     }
   }
 
   func testAMacWithAnotherKeyIsNeitherRegisteredNorAnswered() throws {
-    let (mac, phone) = makePair()
-    let known = try phone.connect(to: mac).mac
-    let impostor = try StandInMac(for: mac, .signsWithAnotherKey)
-    addTeardownBlock { @MainActor in impostor.stop() }
-    phone.deviceKey = DeviceKey(publicKey: phone.deviceKey.publicKey) { data in
-      XCTFail("Mac を確かめる前に署名した")
-      return data
-    }
-    let link = phone.link(to: impostor.address(of: known))
+    let phone = makePair().1
+    let impostor = try makeStandIn()
+    let known = PeerPublicKey(P256.KeyAgreement.PrivateKey().publicKey)
+    let link = phone.link(to: try impostor.registered(macKey: known))
     link.resume()
     phone.awaitWaits([1, 15])
     phone.clock.advance(by: 15)
     awaitStatus(.unreachable(.noResponse), of: link)
 
-    XCTAssertEqual(try phone.register(impostor.offer()).failure(), .noResponse)
+    var info = impostor.info()
+    info.macKey = known
+    XCTAssertEqual(try phone.register(info).attempt.failure(), .expired)
+    XCTAssertEqual(impostor.requests, [])
   }
 }

@@ -14,6 +14,8 @@ final class AgentLauncher {
   private var installProc: Process?
   private var materializedPlugin: MaterializedPlugin?
   private var attemptedPluginSyncCommands: Set<String> = []
+  private var isCheckingAgyVersion = false
+  private var checkedAgyPath: String?
 
   init() {
     catalog.onResolved = { [weak self] in self?.detectionDidFinish() }
@@ -166,7 +168,8 @@ final class AgentLauncher {
   }
 
   func resumeSpawn(
-    for session: AgentSession, customCommand: String? = nil, firstInput: String? = nil
+    for session: AgentSession, in folder: String, customCommand: String? = nil,
+    firstInput: String? = nil
   ) -> (command: String, env: [String: String])? {
     let env = launchEnvironment
     guard let sessionId = session.sessionId else { return nil }
@@ -183,14 +186,60 @@ final class AgentLauncher {
       return nil
     }
     guard
-      let command = AgentCatalog.resumeCommand(agent, sessionId: sessionId, firstInput: firstInput)
+      let command = AgentCatalog.resumeCommand(
+        agent, sessionId: sessionId, trusting: folderToTrust(for: agent, startingIn: folder),
+        firstInput: firstInput)
     else { return nil }
     return (command, env)
+  }
+
+  func folderToTrust(for agent: ResolvedAgent, startingIn folder: String) -> String? {
+    guard case .detected(let path) = agent.source,
+      AgentCatalog.profile(agent.command)?.trustArguments != nil,
+      AppStatePersistence.load()?.verifiedAgyPath == path
+    else { return nil }
+    return AgyWorktreeTrust.folderToTrust(
+      startingIn: folder, settings: AgentRecordRoots.current().agySettingsURL)
   }
 
   private func detectionDidFinish() {
     onDetect?(detectedCommands)
     syncRegisteredPluginsIfNeeded()
+    checkAgyVersionIfNeeded()
+  }
+
+  private var detectedAgyPath: String? {
+    catalog.agents.first { AgentCatalog.profile($0.command)?.trustArguments != nil }?.path
+  }
+
+  private func checkAgyVersionIfNeeded() {
+    guard !isCheckingAgyVersion, let path = detectedAgyPath, path != checkedAgyPath else { return }
+    isCheckingAgyVersion = true
+    var environment = ProcessInfo.processInfo.environment
+    environment["PATH"] = catalog.resolvedPATH
+    let process = BackgroundProcess(
+      BackgroundProcess.Spec(
+        executable: path, arguments: ["--version"], environment: environment,
+        directory: FileManager.default.temporaryDirectory.path, elapsedLimit: 10,
+        stdout: .init(limit: 4_096, overflowStops: true),
+        stderr: .init(limit: 4_096, overflowStops: false)))
+    process.start { [weak self] outcome in
+      DispatchQueue.main.async { self?.agyVersionCheckDidFinish(path, outcome) }
+    }
+  }
+
+  private func agyVersionCheckDidFinish(_ path: String, _ outcome: BackgroundProcess.Outcome) {
+    isCheckingAgyVersion = false
+    if outcome.ending == .exited(0),
+      let isSupported = AgyWorktreeTrust.isSupported(versionOutput: outcome.stdout.data)
+    {
+      let verified = isSupported ? path : nil
+      checkedAgyPath = verified
+      if AppStatePersistence.load()?.verifiedAgyPath != verified {
+        AppStatePersistence.update { $0.verifiedAgyPath = verified }
+      }
+    }
+    if detectedAgyPath != path { checkAgyVersionIfNeeded() }
   }
 }
 

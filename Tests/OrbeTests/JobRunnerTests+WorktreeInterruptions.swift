@@ -51,7 +51,7 @@ extension JobRunnerTests {
     let created = try worktree(of: id)
     let path = created.path
     let branch = created.branch
-    let repo = try XCTUnwrap(try gitResult { GitRepo.open(cwd: fixture.root, completion: $0) })
+    let repo = try XCTUnwrap(try gitResult { GitRepo.open(cwd: fixture.root, completion: $0) }.repo)
     var leave: (() -> Void)?
     var isRemoved: Bool?
     var isBranchRemoved: Bool?
@@ -236,7 +236,7 @@ extension JobRunnerTests {
       try register(job, Self.location(), steps: [Self.shell("a", "echo x > x; rm x")])
     }
     let runs = try jobs.map { try start($0) }
-    let git = try XCTUnwrap(try gitResult { GitRepo.open(cwd: repo.root, completion: $0) })
+    let git = try XCTUnwrap(try gitResult { GitRepo.open(cwd: repo.root, completion: $0) }.repo)
     var removed = 0
     for path in (0..<4).map({ path("other-\($0)") }) {
       git.addWorktree(path: path, base: "HEAD", newBranch: nil, mainWorktree: repo.root) {
@@ -283,8 +283,10 @@ extension JobRunnerTests {
     let id = try start("job")
     pumpMain(until: { runner.runs[id]?.directory != nil }, timeout: 20)
     let path = try worktree(of: id).path
-    let queueKey = try XCTUnwrap(try gitResult { GitRepo.open(cwd: repo.root, completion: $0) })
-      .worktreeQueueKey
+    let queueKey = try XCTUnwrap(
+      try gitResult { GitRepo.open(cwd: repo.root, completion: $0) }.repo
+    )
+    .worktreeQueueKey
     var leave: (() -> Void)?
     GitWorktreeQueue.enter(queueKey, handle: .init()) { _, done in leave = done }
     try gate.open()

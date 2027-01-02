@@ -53,14 +53,13 @@ extension RemoteRequestLog {
   }
 
   private func row(of start: Start, in entry: Entry) -> RemoteState.Start {
-    let (state, message) =
-      isRunning(entry.key)
-      ? ("starting", nil)
-      : (entry.startReply?.outcome.rawValue ?? "unknown", entry.startReply?.message)
+    let reply = isRunning(entry.key) ? nil : entry.startReply
+    let state = isRunning(entry.key) ? "starting" : (reply?.outcome.rawValue ?? "unknown")
     return RemoteState.Start(
       startId: entry.key.requestId, workspaceId: start.workspaceId, agent: start.agent,
       state: state, startedAt: start.startedAt, promptExcerpt: start.promptExcerpt,
-      number: start.number, title: start.title, message: message)
+      number: start.number, title: start.title, message: reply?.message,
+      stateChangedAt: reply?.stateChangedAt)
   }
 
   func content(of startId: UUID) throws(ControlError) -> StartContent {
@@ -75,12 +74,14 @@ extension RemoteRequestLog {
     }
   }
 
-  func dismiss(_ startId: UUID) throws(ControlError) {
-    guard let entry = entry(of: startId) else { return }
+  @discardableResult
+  func dismiss(_ startId: UUID) throws(ControlError) -> StartConversationReply? {
+    guard let entry = entry(of: startId) else { return nil }
     guard !isRunning(entry.key) else {
       throw ControlError(code: -32000, message: "conversation still starting")
     }
     change(entry.key) { $0.start = nil }
+    return entry.startReply
   }
 
   private func entry(of startId: UUID) -> Entry? {

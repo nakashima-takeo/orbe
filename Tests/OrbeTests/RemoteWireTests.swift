@@ -1,20 +1,18 @@
 import CryptoKit
 import Foundation
-import OrbeRemoteWire
 import XCTest
 
-final class RemoteWireTests: OrbeTestCase {
-  private let mac = P256.Signing.PrivateKey()
-  private let device = P256.Signing.PrivateKey()
-  private let macId = UUID()
-  private let secret = Data.remoteNonce()
+@testable import OrbeRemoteWire
 
-  private var deviceKey: Data { device.publicKey.compressedRepresentation }
+final class RemoteWireTests: OrbeTestCase {
+  private let macKey = PeerPublicKey(P256.KeyAgreement.PrivateKey().publicKey)
+  private let macId = UUID()
+  private let secret = RegistrationSecret()
 
   private func info(name: String = "執筆用の Mac — Orbe Dev") -> RegistrationInfo {
     RegistrationInfo(
       macId: macId, macName: name, host: "fd7a:115c:a1e0::1", port: 43121,
-      macKey: mac.publicKey.compressedRepresentation, secret: secret,
+      macKey: macKey, secret: secret,
       expiresAt: RemoteTimestamp(Date(timeIntervalSince1970: 1_798_693_950.123)))
   }
 
@@ -44,6 +42,21 @@ final class RemoteWireTests: OrbeTestCase {
     let tab = try JSONDecoder().decode(RemoteState.Tab.self, from: Data(row.utf8))
     XCTAssertEqual(tab.title, "main")
     XCTAssertNil(tab.acceptsInstruction)
+  }
+
+  func testTheCompletionTimeIsOptionalInStartRepliesStartsAndPushDetails() throws {
+    let reply = try JSONDecoder().decode(
+      StartConversationReply.self, from: Data(#"{"outcome":"not_started","tabId":1}"#.utf8))
+    XCTAssertEqual(reply, StartConversationReply(outcome: .notStarted, tabId: 1))
+    let startRow = """
+      {"startId":"\(macId)","workspaceId":"\(macId)","agent":"harness","state":"not_started",\
+      "startedAt":"2026-12-31T05:12:30.123Z"}
+      """
+    let start = try JSONDecoder().decode(RemoteState.Start.self, from: Data(startRow.utf8))
+    XCTAssertNil(start.stateChangedAt)
+    let details = try JSONDecoder().decode(
+      PushDetails.self, from: Data(#"{"macName":"Mac","workspace":"main"}"#.utf8))
+    XCTAssertEqual(details, PushDetails(macName: "Mac", workspace: "main"))
   }
 
   func testAStateFromAnOrbeWithoutRequestsAndStartsIsRead() throws {
@@ -77,85 +90,64 @@ final class RemoteWireTests: OrbeTestCase {
       answer as? NSDictionary, ["requestId": "r-1", "optionId": "a"], "前の版の Orbe は、知らない引数を断る")
   }
 
-  func testTheRegistrationProofCoversEveryValueInIt() {
-    let request = RegistrationRequest(name: "iPhone", deviceKey: deviceKey, for: info())
-    XCTAssertTrue(request.isValid(macId: macId, secret: secret))
-    XCTAssertFalse(request.isValid(macId: macId, secret: .remoteNonce()), "違う合言葉")
-    XCTAssertFalse(request.isValid(macId: UUID(), secret: secret), "違う Mac")
-
-    let stranger = P256.Signing.PrivateKey().publicKey.compressedRepresentation
-    let changes: [(String, (inout RegistrationRequest) -> Void)] = [
-      ("名前", { $0.name = "iPad" }), ("デバイスの公開鍵", { $0.deviceKey = stranger }),
-      ("Mac の公開鍵", { $0.macKey = stranger }),
-    ]
-    for (label, change) in changes {
-      var changed = request
-      change(&changed)
-      XCTAssertFalse(changed.isValid(macId: macId, secret: secret), "\(label)の書き換え")
-    }
+  func testTheRegistrationInfoKeepsItsPublishedForm() throws {
+    let encoded = try XCTUnwrap(info().text().split(separator: ":").last)
+    var fields = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: XCTUnwrap(Data(base64URL: String(encoded))))
+        as? [String: Any])
+    XCTAssertEqual(
+      fields as NSDictionary,
+      [
+        "macId": macId.uuidString, "macName": "執筆用の Mac — Orbe Dev", "host": "fd7a:115c:a1e0::1",
+        "port": 43121, "macKey": macKey.compressedRepresentation.base64EncodedString(),
+        "secret": secret.bytes.base64EncodedString(), "expiresAt": "2026-12-31T05:12:30.123Z",
+      ])
+    fields["added"] = 1
+    let extended = try JSONSerialization.data(withJSONObject: fields).base64URL
+    XCTAssertEqual(try RegistrationInfo(text: "orbe-register:1:\(extended)"), info())
   }
 
-  func testTheRegistrationProofKeepsItsPublishedForm() {
-    let request = RegistrationRequest(name: "書斎の iPhone", deviceKey: deviceKey, for: info())
-    var proven = Data("orbe-remote-1 register\0".utf8)
-    proven += withUnsafeBytes(of: macId.uuid) { Data($0) }
-    proven += mac.publicKey.compressedRepresentation
-    proven += deviceKey
-    proven += Data("書斎の iPhone".utf8)
-    XCTAssertTrue(
-      HMAC<SHA256>.isValidAuthenticationCode(
-        request.proof, authenticating: proven, using: SymmetricKey(data: secret)))
+  func testTheIdAndTheEndpointOfTheMacKeepTheirPublishedForm() throws {
+    let endpoint = RemoteEndpoint.text(host: info().host, port: info().port)
+    XCTAssertEqual(endpoint, "[fd7a:115c:a1e0::1]:43121")
+    let nonce = Data([1, 2, 3])
+    let registration = try JSONSerialization.jsonObject(
+      with: JSONEncoder().encode(
+        RegistrationReply(nonce: nonce, macId: macId, endpoint: endpoint)))
+    XCTAssertEqual(
+      registration as? NSDictionary,
+      [
+        "nonce": nonce.base64EncodedString(), "macId": macId.uuidString,
+        "endpoint": "[fd7a:115c:a1e0::1]:43121",
+      ])
+    let hello = try JSONSerialization.jsonObject(
+      with: JSONEncoder().encode(
+        HelloReply(
+          macId: macId, macName: "Mac", endpoint: endpoint, orbeVersion: "1.0", verbs: ["hello"],
+          now: info().expiresAt)))
+    XCTAssertEqual(
+      hello as? NSDictionary,
+      [
+        "macId": macId.uuidString, "macName": "Mac", "endpoint": "[fd7a:115c:a1e0::1]:43121",
+        "orbeVersion": "1.0", "verbs": ["hello"], "now": "2026-12-31T05:12:30.123Z",
+      ])
   }
 
-  func testTheSignedBytesKeepTheirPublishedForm() throws {
-    let lengths = [16, 33, 16, 33, 32, 32]
-    let parts = lengths.enumerated().map {
-      Data(repeating: UInt8($0.offset + 1), count: $0.element)
-    }
-    let challenge = SessionChallenge(
-      macId: try XCTUnwrap(UUID(uuidString: "01010101-0101-0101-0101-010101010101")),
-      macKey: parts[1], hostAddress: parts[2], deviceKey: parts[3], deviceNonce: parts[4],
-      macNonce: parts[5])
-    let values = parts.reduce(Data(), +)
-    for (side, name) in [(SessionChallenge.Side.mac, "mac"), (.device, "device")] {
-      XCTAssertEqual(
-        challenge.message(signedBy: side), Data("orbe-remote-1 session \(name)\0".utf8) + values)
-    }
+  func testTheRequestsOfARegistrationKeepTheirPublishedForm() throws {
+    let bytes = Data([1, 2, 3])
+    let register = try JSONSerialization.jsonObject(
+      with: JSONEncoder().encode(RegistrationRequest(name: "iPhone", commit: bytes)))
+    XCTAssertEqual(
+      register as? NSDictionary, ["name": "iPhone", "commit": bytes.base64EncodedString()])
+    let confirm = try JSONSerialization.jsonObject(
+      with: JSONEncoder().encode(RegistrationNonce(nonce: bytes)))
+    XCTAssertEqual(confirm as? NSDictionary, ["nonce": bytes.base64EncodedString()])
   }
 
-  func testASessionSignatureHoldsOnlyForItsSideKeysAndNonces() throws {
-    let challenge = SessionChallenge(
-      macId: macId, macKey: mac.publicKey.compressedRepresentation, hostAddress: Data(count: 16),
-      deviceKey: deviceKey, deviceNonce: .remoteNonce(), macNonce: .remoteNonce())
-    let macSignature = try mac.signature(for: challenge.message(signedBy: .mac)).rawRepresentation
-    let deviceSignature =
-      try device.signature(for: challenge.message(signedBy: .device)).rawRepresentation
-    XCTAssertTrue(challenge.isValid(macSignature, by: .mac))
-    XCTAssertTrue(challenge.isValid(deviceSignature, by: .device))
-    XCTAssertFalse(challenge.isValid(deviceSignature, by: .mac), "違う鍵")
-
-    var sameKey = challenge
-    sameKey.deviceKey = challenge.macKey
-    let signature = try mac.signature(for: sameKey.message(signedBy: .mac)).rawRepresentation
-    XCTAssertTrue(sameKey.isValid(signature, by: .mac))
-    XCTAssertFalse(sameKey.isValid(signature, by: .device), "署名の送り返し")
-
-    var unreadable = challenge
-    unreadable.deviceKey = Data(count: 33)
-    XCTAssertFalse(unreadable.isValid(deviceSignature, by: .device), "読めない鍵")
-
-    let stranger = P256.Signing.PrivateKey().publicKey.compressedRepresentation
-    let changes: [(String, (inout SessionChallenge) -> Void)] = [
-      ("Mac の ID", { $0.macId = UUID() }), ("Mac の公開鍵", { $0.macKey = stranger }),
-      ("宛先", { $0.hostAddress[15] = 1 }), ("デバイスの公開鍵", { $0.deviceKey = stranger }),
-      ("デバイスの乱数", { $0.deviceNonce = .remoteNonce() }),
-      ("Mac の乱数", { $0.macNonce = .remoteNonce() }),
-    ]
-    for (label, change) in changes {
-      var other = challenge
-      change(&other)
-      XCTAssertFalse(other.isValid(deviceSignature, by: .device), "違う\(label)")
-      XCTAssertFalse(other.isValid(macSignature, by: .mac), "違う\(label)")
-    }
+  func testOnlyTheSecretOfALinkIsSaved() throws {
+    XCTAssertThrowsError(try JSONEncoder().encode([secret]))
+    let link = try XCTUnwrap(RegistrationSecret(secret.bytes, for: .link))
+    let saved = try JSONEncoder().encode([link])
+    XCTAssertEqual(try JSONDecoder().decode([RegistrationSecret].self, from: saved), [link])
   }
 }

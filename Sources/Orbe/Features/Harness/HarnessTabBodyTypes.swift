@@ -14,6 +14,16 @@ extension HarnessTabBody {
     case rewindChanged
   }
 
+  var isDormant: Bool {
+    if case .dormant = binding { return true }
+    return false
+  }
+
+  func closureTitle(explicitTitle: String?) -> String? {
+    HarnessTextSanitizer.sanitizeOptionalTitle(explicitTitle)
+      ?? HarnessTextSanitizer.sanitizeOptionalTitle(conversationTitle)
+  }
+
   var latestRootKind: HarnessAgentKind? {
     if let connectingTarget { return connectingTarget.kind }
     return switch binding {

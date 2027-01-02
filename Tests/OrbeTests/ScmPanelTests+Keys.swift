@@ -131,7 +131,7 @@ extension ScmPanelTests {
   }
 
   func testAFocusRequestLeftUnappliedIsDroppedWhenThePanelHides() throws {
-    show(until: { $0.isManaged == true }, "パネル")
+    show(until: { $0.opening?.repo != nil }, "パネル")
     panel.requestListFocus()
     panel.isShown = false
     XCTAssertFalse(panel.wantsListFocus)

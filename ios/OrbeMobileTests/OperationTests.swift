@@ -147,25 +147,29 @@ import Testing
   @Test("中断・指示・会話の開始に失敗すると、Mac のデータは変わらず、開いていた画面にとどまる")
   func failedOperationStaysOpen() async {
     let failure = Failure.unreachable(.noAnswer)
-    let state = makeState(failingOnce: [.answer: failure, .instruct: failure, .start: failure])
     let workspace = WorkspaceRef(mac: SampleData.macBookPro, id: SampleData.core.id)
     let request = SampleData.gatewayRequest
-    let macs = state.macs.all
-    func check(_ route: Route, _ operation: AppState.Operation, _ attempt: () async -> Void) async {
+    let tab = SampleData.docsTab
+    func check(
+      _ kind: SampleMacs.Operation, _ route: Route, _ operation: AppState.Operation,
+      _ attempt: (AppState) async -> Void
+    ) async {
+      let state = makeState(failingOnce: [kind: failure])
+      let macs = state.macs.all
       state.path = [route]
-      await attempt()
+      await attempt(state)
       #expect(state.failure(of: operation) == failure)
       #expect(state.macs.all == macs)
       #expect(state.path == [route])
       #expect(state.notice == nil)
     }
-    await check(.detail(.request(request)), .answer(request)) {
+    await check(.answer, .detail(.request(request)), .answer(request)) { state in
       await state.choose(SampleTexts.interrupt, for: request)
     }
-    await check(.detail(.tab(SampleData.docsTab)), .instruct(SampleData.docsTab)) {
-      await state.instruct(SampleData.docsTab, "お願い")
+    await check(.instruct, .detail(.tab(tab)), .instruct(tab)) { state in
+      await state.instruct(tab, "お願い")
     }
-    await check(.newConversation(workspace), .start(.new(in: workspace))) {
+    await check(.start, .newConversation(workspace), .start(.new(in: workspace))) { state in
       state[opening: .new(in: workspace)].text = "直して"
       await state.start(.new(in: workspace), at: .folder, agent: "claude")
     }
@@ -239,6 +243,21 @@ import Testing
     #expect(failure == .expired)
     #expect(state.path.last == route)
     #expect(state.notice == nil)
+    #expect(state.macs.all.count == 2)
+  }
+
+  @Test("番号を確かめる画面を離れると、登録をやめる") func leavingEndsRegistration() async {
+    let confirmation = Registration.Confirmation(number: "412903")
+    let state = AppState(macs: SampleMacs(SampleData(now: now), confirming: confirmation))
+    let route = Route.confirmMac(SampleData.registration)
+    state.path = [.settings(), .addMac, route]
+    let registering = Task {
+      await state.register(SampleData.registration, deviceName: "iPhone")
+    }
+    await wait { state.macs.confirmation == confirmation }
+    state.path.removeLast()
+    #expect(state.macs.confirmation == nil)
+    #expect(await registering.value != nil)
     #expect(state.macs.all.count == 2)
   }
 

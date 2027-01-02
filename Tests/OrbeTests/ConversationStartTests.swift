@@ -122,9 +122,13 @@ final class ConversationStartTests: OrbeTestCase {
 
   func testAHarnessThatCannotConnectGivesTheReason() throws {
     try start()
+    let tab = try openHarness()
+    let expectedAt = try XCTUnwrap(tab.agentStatus?.stateChangedAt)
     XCTAssertEqual(
-      try outcome(of: openHarness()),
-      .failed(HarnessConnectFailure.adapterNotInstalled(nil).localizedMessage(.ja)))
+      try outcome(of: tab),
+      .failed(
+        HarnessConnectFailure.adapterNotInstalled(nil).localizedMessage(.ja),
+        stateChangedAt: expectedAt))
   }
 
   func testAHarnessConnectionThatIsCutOffHasFailed() throws {
@@ -142,9 +146,164 @@ final class ConversationStartTests: OrbeTestCase {
   func testAHarnessInARepositoryThatIsNotTrustedIsBlocked() throws {
     try start(hasHarnessCLI: true)
     let library = try TempGitRepo(name: "library")
-    guard case .blocked(let reason?) = try outcome(of: openHarness(in: library.root)) else {
+    let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: library.root))
+    let expectedReason = HarnessHubError.repositoryUntrusted(target).localizedDescription
+
+    let syncTab = try openHarness(in: library.root)
+    guard case .blocked(let reason?, let stateChangedAt?) = try outcome(of: syncTab) else {
       return XCTFail("信頼していないリポジトリで始まった")
     }
-    XCTAssertTrue(reason.contains("設定の「リポジトリの信頼」で信頼できます。"), reason)
+    XCTAssertEqual(reason, expectedReason)
+    XCTAssertEqual(stateChangedAt, syncTab.agentStatus?.stateChangedAt)
+
+    let asyncTab = try XCTUnwrap(
+      session.openHarnessTab(workspaceIndex: 0, cwd: library.root, selects: false)
+    ).tab
+    let body = try XCTUnwrap(asyncTab.harnessBody)
+    var clock = Date(timeIntervalSince1970: 1_000)
+    body.now = { clock }
+    let gate = AsyncGate()
+    defer { gate.release() }
+    var token: UInt64 = 0
+    body.beginConnectTask(
+      initialBinding: .fresh(draft: HarnessDraftConfig(kind: .claude)),
+      pendingFirstInput: .composer("!say hello")
+    ) {
+      token = $0
+      return Task { _ = await gate.wait(resumeOnCancel: true) }
+    }
+    XCTAssertEqual(asyncTab.agentStatus?.state, "working")
+    XCTAssertEqual(asyncTab.agentStatus?.stateChangedAt, clock)
+
+    let failedAt = Date(timeIntervalSince1970: 1_500)
+    clock = failedAt
+    let asyncOutcome = try outcome(of: asyncTab) {
+      body.failConnectTask(
+        token: token,
+        binding: .fresh(
+          draft: HarnessDraftConfig(kind: .claude), failure: .repositoryUntrusted(target)),
+        recoverUnsentFirstInput: true)
+    }
+    XCTAssertEqual(asyncOutcome, .blocked(expectedReason, stateChangedAt: failedAt))
+    XCTAssertEqual(asyncTab.agentStatus?.stateChangedAt, failedAt)
+  }
+
+  private struct AgentSnapshot: Equatable {
+    let state: String?
+    let changedAt: Date?
+    let rootKind: HarnessAgentKind?
+  }
+
+  func testAFallbackHarnessBlockedByTrustSettlesAfterProjectionWithTimestamp() throws {
+    try start(hasHarnessCLI: true)
+    let library = try TempGitRepo(name: "library")
+    let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: library.root))
+    let expectedReason = HarnessHubError.repositoryUntrusted(target).localizedDescription
+    let tab = try XCTUnwrap(
+      session.openHarnessTab(workspaceIndex: 0, cwd: library.root, selects: false)
+    ).tab
+    let body = try XCTUnwrap(tab.harnessBody)
+    var clock = Date(timeIntervalSince1970: 1_000)
+    body.now = { clock }
+    let gate = AsyncGate()
+    defer { gate.release() }
+    var token: UInt64 = 0
+    body.beginConnectTask(
+      initialBinding: .fresh(draft: HarnessDraftConfig(kind: .claude)),
+      connectingTarget: HarnessConnectTarget(kind: .codex, model: nil),
+      pendingFirstInput: .composer("!say hello")
+    ) {
+      token = $0
+      return Task { _ = await gate.wait(resumeOnCancel: true) }
+    }
+    XCTAssertEqual(body.rootKind, .codex)
+
+    var observed: [AgentSnapshot] = []
+    let previousOnChange = session.onChange
+    session.onChange = { change in
+      previousOnChange?(change)
+      if case .tab(.agentChanged, let changedTab) = change, changedTab === tab {
+        observed.append(
+          AgentSnapshot(
+            state: changedTab.agentStatus?.state, changedAt: changedTab.agentStatus?.stateChangedAt,
+            rootKind: body.rootKind))
+      }
+    }
+
+    let failedAt = Date(timeIntervalSince1970: 1_500)
+    let result = try outcome(of: tab) {
+      clock = failedAt
+      body.failConnectTask(
+        token: token,
+        binding: .fresh(
+          draft: HarnessDraftConfig(kind: .claude), failure: .repositoryUntrusted(target)),
+        recoverUnsentFirstInput: true)
+    }
+
+    XCTAssertEqual(observed, [AgentSnapshot(state: "done", changedAt: failedAt, rootKind: .claude)])
+    XCTAssertEqual(result, .blocked(expectedReason, stateChangedAt: failedAt))
+    XCTAssertEqual(tab.agentStatus?.stateChangedAt, failedAt)
+  }
+
+  func testASavedHarnessBlockedByTrustDoesNotCarryWorkingTimestamp() throws {
+    try start(hasHarnessCLI: true)
+    let library = try TempGitRepo(name: "library")
+    let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: library.root))
+    let expectedReason = HarnessHubError.repositoryUntrusted(target).localizedDescription
+
+    let tab = try XCTUnwrap(
+      session.openHarnessTab(workspaceIndex: 0, cwd: library.root, selects: false)
+    ).tab
+    let body = try XCTUnwrap(tab.harnessBody)
+    let stamp = Date(timeIntervalSince1970: 1_000)
+    let saved = HarnessSavedConversation(
+      id: body.conversationId.uuidString, cwd: library.root, workspaceId: session.current.id,
+      workspaceRootPath: session.current.rootPath, title: "再開", createdAt: stamp, updatedAt: stamp,
+      closure: nil, sessions: [])
+    body.now = { stamp }
+    let gate = AsyncGate()
+    defer { gate.release() }
+    var token: UInt64 = 0
+    body.beginConnectTask(initialBinding: .saved(saved, failure: nil)) {
+      token = $0
+      return Task { _ = await gate.wait(resumeOnCancel: true) }
+    }
+    XCTAssertEqual(tab.agentStatus?.state, "working")
+
+    let result = try outcome(of: tab) {
+      body.failConnectTask(
+        token: token,
+        binding: .saved(saved, failure: .repositoryUntrusted(target)),
+        recoverUnsentFirstInput: false)
+    }
+    XCTAssertEqual(result, .blocked(expectedReason, stateChangedAt: nil))
+    XCTAssertNil(tab.agentStatus)
+  }
+}
+
+extension ConversationStartTests {
+  func testAnUnreadHarnessConnectFailureSettlesAsFailedAfterEnvironmentRecovery() throws {
+    try start()
+    let tab = try XCTUnwrap(
+      session.openHarnessTab(workspaceIndex: 0, cwd: session.current.rootPath, selects: false)
+    ).tab
+    let body = try XCTUnwrap(tab.harnessBody)
+    let failedAt = Date(timeIntervalSince1970: 1_500)
+    body.now = { failedAt }
+    body.failFreshConnectImmediately(
+      draft: HarnessDraftConfig(kind: .claude), environment: .empty,
+      failure: .adapterNotInstalled(.claude), pendingFirstInput: .composer("!say hello"))
+    body.updateDraftEnvironment(.empty) { _, _ in nil }
+
+    XCTAssertNil(body.connectFailure)
+    XCTAssertTrue(body.hasUnreadConnectFailure)
+    XCTAssertEqual(body.connectFailureStateChangedAt, failedAt)
+    XCTAssertEqual(tab.agentStatus?.state, "done")
+    XCTAssertEqual(tab.agentStatus?.stateChangedAt, failedAt)
+    XCTAssertEqual(
+      try outcome(of: tab),
+      .failed(
+        session.localization.string(.harnessAttentionConnectFailed),
+        stateChangedAt: failedAt))
   }
 }

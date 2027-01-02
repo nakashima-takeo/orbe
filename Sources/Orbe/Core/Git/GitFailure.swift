@@ -6,6 +6,20 @@ enum GitFailure: Error, Equatable {
   case hookTimedOut(String)
   case worktreePathOccupied(path: String, branch: String?)
   case reason(String)
+
+  var englishText: String {
+    switch self {
+    case .timedOut: "git did not respond"
+    case .hook(let name, let status, let output):
+      "the \(name) hook failed with exit code \(status)" + (output.isEmpty ? "" : ": \(output)")
+    case .hookTimedOut(let name):
+      "the \(name) hook was stopped after printing nothing for "
+        + "\(Int(GitRunner.idleTimeout)) seconds"
+    case .worktreePathOccupied(let path, let branch):
+      "destination \(path) is already used by an existing worktree (\(branch ?? "detached"))"
+    case .reason(let reason): reason
+    }
+  }
 }
 
 enum GitRefreshFailure: Error, Equatable {

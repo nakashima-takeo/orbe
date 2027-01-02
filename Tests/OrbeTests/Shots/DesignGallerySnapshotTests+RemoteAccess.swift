@@ -1,3 +1,4 @@
+import CryptoKit
 import OrbeRemoteWire
 import OrbeTestSupport
 import SwiftUI
@@ -8,7 +9,11 @@ import XCTest
 extension DesignGallerySnapshotTests {
   func renderRemoteAccessSnapshots(dir: URL) throws {
     for language in [Language.ja, .en] {
-      let mac = RemoteMac()
+      var keyFailure: CryptoKitError? = .underlyingCoreCryptoError(error: -3)
+      let mac = RemoteMac(makeMacKey: {
+        if let keyFailure { throw keyFailure }
+        return RemoteMac.makeMacKey()
+      })
       defer { mac.stop() }
       let keys = PushKeyStore(directory: TestScratch.caseDir)
       defer { try? keys.delete() }
@@ -20,8 +25,27 @@ extension DesignGallerySnapshotTests {
       palette.openSubpalette(.remoteAccess)
       palette.render.selected = 1
       palette.render.onActivate()
+      try write(palette, language, height: 340, name: "registration_key_failed", dir: dir)
+      keyFailure = nil
+      palette.render.onActivate()
       try write(palette, language, height: 560, name: "registration", dir: dir)
-      for name in ["iPhone", "iPad"] { try add(RemoteDevice(name: name), to: mac) }
+      let info = try XCTUnwrap(mac.access.registrationInfo)
+      let device = RemoteDevice()
+      _ = try mac.propose(device, with: info)
+      XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o500), 0)
+      try mac.approve()
+      XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o700), 0)
+      try write(palette, language, height: 620, name: "registration_not_saved", dir: dir)
+      let proposal = try mac.propose(device, with: info)
+      try write(palette, language, height: 340, name: "registration_number", dir: dir)
+      proposal.wire.teardown()
+      pumpMain(until: { mac.pending?.visitor == nil }, "切断に気づかない")
+      try write(palette, language, height: 340, name: "registration_reconnecting", dir: dir)
+      palette.render.selected = 1
+      palette.render.onActivate()
+      try write(palette, language, height: 340, name: "registration_approved", dir: dir)
+      palette.render.onActivate()
+      _ = try mac.register(RemoteDevice(name: "iPad"))
       try write(palette, language, height: 360, name: "devices", dir: dir)
       palette.render.onActivate()
       try write(palette, language, height: 260, name: "device", dir: dir)
@@ -61,13 +85,6 @@ extension DesignGallerySnapshotTests {
     palette.render.selected = 5
     palette.render.onActivate()
     try write(palette, language, height: 260, name: "device_push_failed", dir: dir)
-  }
-
-  private func add(_ device: RemoteDevice, to mac: RemoteMac) throws {
-    var device = device
-    device.info = try mac.offer()
-    try mac.access.register(device.registration())
-    mac.access.recordConnection(of: device.publicKey)
   }
 
   private func write(

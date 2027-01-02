@@ -57,10 +57,13 @@ extension AgentList.Row {
     _ tab: Mac.Tab, _ activity: Mac.Activity, on mac: Mac, _ contents: Mac.Contents,
     label: String?, message: String?
   ) {
+    let failed = contents.failedStart(of: tab)
     self.init(
-      subject: .tab(TabRef(mac: mac.id, id: tab.id)),
-      workspace: contents.workspaceName(tab.workspaceID), title: tab.title,
-      agent: tab.agent ?? "", mac: label, since: mac.localTime(activity.changedAt), message: message
+      subject: contents.subject(of: tab, on: mac.id),
+      workspace: contents.workspaceName(tab.workspaceID),
+      title: failed?.title ?? tab.title,
+      agent: failed?.agent ?? tab.agent ?? "", mac: label,
+      since: mac.localTime(activity.changedAt), message: failed?.message ?? message
     )
   }
 }

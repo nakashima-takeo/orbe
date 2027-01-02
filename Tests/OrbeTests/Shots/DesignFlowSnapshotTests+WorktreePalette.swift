@@ -1,3 +1,4 @@
+import OrbeTestSupport
 import SwiftUI
 import XCTest
 
@@ -7,7 +8,8 @@ extension DesignFlowSnapshotTests {
   private static let worktreePaletteSize = NSSize(width: 800, height: 620)
 
   private func worktreePaletteFlow(
-    _ name: String, _ palette: WorktreePaletteModel, steps: [(label: String, action: () -> Void)]
+    _ name: String, _ palette: WorktreePaletteModel, appearances: [Bool] = [true],
+    steps: [(label: String, action: () -> Void)]
   ) throws {
     try flow(
       name, size: Self.worktreePaletteSize,
@@ -17,7 +19,7 @@ extension DesignFlowSnapshotTests {
           WorktreePaletteOverlay(model: palette)
         }
       },
-      steps: steps)
+      appearances: appearances, steps: steps)
   }
 
   private func field(
@@ -49,6 +51,36 @@ extension DesignFlowSnapshotTests {
         ("list", card(palette, .rightArrow)),
         ("next", card(palette, KeyEquivalent("]"), .command)),
         ("previous", field(palette, KeyEquivalent("["), .command)),
+      ])
+  }
+
+  func testWorktreeRetry() throws {
+    let folder = TestScratch.caseDir.appendingPathComponent("orbe-core", isDirectory: true)
+    try TempGitRepo.place(at: folder)
+    let git = FixtureGit(directory: folder)
+    for branch in ["fix/ime-caret", "feat/mcp-automation", "release/0.9"] {
+      try git(["branch", branch])
+    }
+    try git.makeUnreadable()
+    let palette = DesignSceneFixtures.worktreePaletteModel(from: .loading)
+    let provider = WorktreePaletteDataProvider(
+      cwd: folder.path, model: palette, localization: LocalizationStore(language: .ja),
+      worktreeTemplate: WorktreePathTemplate.defaultTemplate, openLists: .idle())
+    provider.load()
+    pumpMain(until: { palette.source != .loading }, "調べ終わらない")
+    try worktreePaletteFlow(
+      "worktree_retry", palette, appearances: [true, false],
+      steps: [
+        ("failed", {}),
+        ("loading", { palette.submit() }),
+        (
+          "list",
+          {
+            try? git.makeReadable()
+            provider.load()
+            pumpMain(until: { palette.source.repository != nil }, "一覧にならない")
+          }
+        ),
       ])
   }
 

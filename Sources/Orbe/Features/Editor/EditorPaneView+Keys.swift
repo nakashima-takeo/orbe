@@ -39,12 +39,6 @@ extension EditorPaneView {
     return super.resignFirstResponder()
   }
 
-  override func hitTest(_ point: NSPoint) -> NSView? {
-    let hit = super.hitTest(point)
-    guard !faceHost.isHidden, let hit, hit.isDescendant(of: faceHost) else { return hit }
-    return self
-  }
-
   override func mouseDown(with event: NSEvent) {
     focusEditor()
   }

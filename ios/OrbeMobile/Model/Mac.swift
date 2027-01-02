@@ -50,6 +50,7 @@ struct Mac: Identifiable, Equatable, Sendable {
     var name: String?
     var excerpt: String?
     var message: String?
+    var stateChangedAt: Date?
   }
 
   struct Activity: Equatable, Sendable {
@@ -78,6 +79,8 @@ struct Mac: Identifiable, Equatable, Sendable {
   var link: Link
   var contents: Contents?
   var clockOffset: TimeInterval = 0
+  var snapshotID: UUID?
+  var endedRequests: Set<Request.ID> = []
   var offersWorktrees = false
 }
 

@@ -87,18 +87,36 @@ import Testing
     #expect(try state.detail(.tab(tab)).body == .content(.screen("$ ls"), .working))
   }
 
-  @Test("送信した指示は、実行中に変わるまで、端末の文字に替えずに出す") func sentInstructionStays() async throws {
-    _ = try await read(.row("idle", agent: "agy"), reply(nil))
+  @Test(
+    "端末で指示の受付可否だけが変わっても、実行中に変わるまで送信した指示と応答待ちを維持する",
+    arguments: [("agy", nil), ("claude", "前の応答")] as [(String, String?)])
+  func sentInstructionStays(agent: String, response: String?) async {
+    link.replace([.row("idle", at: 1, agent: agent)])
+    link.conversations = [reply(response)]
+    state.open(.detail(.tab(tab)))
+    let reading = Task { await macs.keepReading(.conversation(tab)) }
+    await wait { macs.conversation(of: tab) == .loaded(Conversation("直して", response: response)) }
     link.replies = [.success(SendInstructionReply(outcome: .sent))]
-    var sent: Detail.Content?
-    let operation = Task { await state.instruct(tab, "続けて") }
-    await wait { macs.conversation(of: tab) != .loaded(Conversation("直して")) }
-    if case .content(let content, _) = try state.detail(.tab(tab)).body { sent = content }
-    #expect(
-      sent
-        == .conversation(Conversation(prompt: Excerpt(text: "続けて"), isAwaitingResponse: true)))
-    link.replace([.row("working", at: 2, agent: "agy")])
+    let prompt = "更新してください"
+    let operation = Task { await state.instruct(tab, prompt) }
+    let pending = Conversation(prompt: Excerpt(text: prompt), isAwaitingResponse: true)
+    await wait { macs.conversation(of: tab) == .loaded(pending) }
+    #expect(state.show()?.body == .content(.conversation(pending), .reply(tab)))
+    let busy = RemoteState.Tab.row("idle", at: 1, agent: agent, acceptsInstruction: false)
+    link.replace([busy])
+    await wait { macs.all.tab(tab) == Mac.Tab(busy) }
+    #expect(state.show()?.body == .content(.conversation(pending), .reply(tab)))
+    #expect(link.reads == 1)
+    link.conversations = [
+      .success(.init(prompt: .init(text: prompt, truncated: false), response: nil))
+    ]
+    link.replace([.row("working", at: 2, agent: agent)])
     await operation.value
+    await wait { link.reads >= 2 }
+    reading.cancel()
+    await reading.value
+    #expect(link.reads == 2)
+    #expect(state.show()?.body == .content(.conversation(Conversation(prompt)), .working))
   }
 
   @Test(
@@ -117,6 +135,63 @@ import Testing
     #expect(try await message(.row("idle", at: 1)) == text)
     #expect(try await message(.row("idle", at: 1)) == text)
     #expect(try await message(.row("idle", at: 2)) == nil)
+  }
+
+  @Test(
+    "初回接続失敗の文は既読後の再読でも保持し、次の接続開始・休眠・ジョブ使用中で消す",
+    arguments: [
+      RemoteState.Tab.row("working", at: 6, kind: "harness"),
+      .row(nil, kind: "harness", isDormant: true, acceptsInstruction: false),
+      .row(nil, kind: "harness", heldByJob: true, acceptsInstruction: false),
+    ])
+  func keepsConnectFailureUntilNextState(next: RemoteState.Tab) async throws {
+    let empty = RemoteConversation(prompt: nil, response: nil)
+    let cleared = RemoteState.Tab.row(nil, kind: "harness")
+    let failure = Detail.Content.conversation(Conversation(message: "接続に失敗しました"))
+    for row in [RemoteState.Tab.connectFailure(), cleared, cleared] {
+      #expect(try await read(row, .success(empty)) == failure)
+    }
+    _ = try await read(next, .success(empty))
+    #expect(macs.conversation(of: tab) == .loaded(Conversation(isAwaitingResponse: true)))
+  }
+
+  @Test(
+    "再接続時に指示を受け付けるか指示が変わっていれば、応答がなくても初回接続失敗の文を消す",
+    arguments: [(true, "別の指示"), (true, "直して"), (false, "別の指示")])
+  func dropsConnectFailureOnReconnect(accepts: Bool, prompt: String) async throws {
+    _ = try await read(.connectFailure(), reply(nil))
+    let row = RemoteState.Tab.row(nil, kind: "harness", acceptsInstruction: accepts)
+    let current = RemoteConversation(prompt: .init(text: prompt, truncated: false), response: nil)
+    let expected = Conversation(prompt: Excerpt(text: prompt), isAwaitingResponse: true)
+    #expect(try await read(row, .success(current)) == .conversation(expected))
+  }
+
+  @Test("既読後に直前の指示への応答を受け取ると完了の文を消す")
+  func responseReplacesMessageAfterClearing() async throws {
+    _ = try await read(.connectFailure(), reply(nil))
+    let cleared = RemoteState.Tab.row(nil, kind: "harness")
+    for answersPrompt in [false, true] {
+      let content = try await read(cleared, reply("応答", answersPrompt: answersPrompt))
+      guard case .conversation(let conversation, _, _) = content else {
+        Issue.record("会話が表示されません")
+        return
+      }
+      #expect(conversation.message == (answersPrompt ? nil : "接続に失敗しました"))
+    }
+  }
+
+  @Test("既読後に画面を開き直すと、初回接続失敗の文を引き継がない")
+  func forgetsConnectFailureOnReopening() async throws {
+    let empty = RemoteConversation(prompt: nil, response: nil)
+    _ = try await read(.connectFailure(), .success(empty))
+    _ = try await read(.row(nil, kind: "harness"), .success(empty))
+    #expect(macs.conversation(of: tab) == .loaded(Conversation(message: "接続に失敗しました")))
+    let nextRead = link.reads + 1
+    let reading = Task { await macs.keepReading(.conversation(tab)) }
+    await wait { link.reads == nextRead }
+    reading.cancel()
+    await reading.value
+    #expect(macs.conversation(of: tab) == .loaded(Conversation(isAwaitingResponse: true)))
   }
 
   @Test("端末の文字を出す完了は、端末の文字を読めた後にだけ既読にする") func marksShownScreen() async throws {
@@ -140,5 +215,178 @@ import Testing
     macs.markRead(tab)
     for _ in 0..<20 { await Task.yield() }
     #expect(link.marks.count == 1)
+  }
+}
+
+extension ReadingTests {
+  enum FailedStartExit: CaseIterable {
+    case leaveToList, suspend, retry, replaceStart
+  }
+
+  @Test(
+    "ハーネス開始の失敗画面から離脱・背面移行・送信し直し・同長置換すると、同一試行の未読完了を既読にし、送信し直し時だけ開始行を消す",
+    arguments: FailedStartExit.allCases)
+  func marksFailedHarnessStartReadOnExit(exit: FailedStartExit) async throws {
+    let startID = UUID()
+    let startRef = StartRef(mac: tab.mac, id: startID)
+    var failure = RemoteState.Tab.connectFailure(at: 5)
+    failure.startId = startID
+    let at = try #require(failure.stateChangedAt)
+    let startRow = RemoteState.Start(
+      startId: startID, workspaceId: failure.workspaceId, agent: "harness", state: "failed",
+      startedAt: RemoteTimestamp(Date(timeIntervalSince1970: 0)), promptExcerpt: "直して",
+      message: "アダプタが見つかりません。", stateChangedAt: at)
+    let nextTab = RemoteState.Tab.row("working", at: 6, id: 2, kind: "harness")
+
+    link.replace([failure, nextTab], starts: [startRow])
+    state.resume()
+    state.open(.detail(.start(startRef)))
+    let detail = try #require(state.show())
+    #expect(detail.completionAt == at.date)
+
+    let workspace = WorkspaceRef(mac: tab.mac, id: failure.workspaceId)
+    switch exit {
+    case .leaveToList:
+      state.open(.worktreeSources(.retry(startRef, in: workspace)))
+      _ = state.path.popLast()
+      #expect(link.marks.isEmpty)
+      state.path = []
+    case .suspend: break
+    case .retry:
+      let retryTarget = Opening.Target.retry(startRef, in: workspace)
+      state[opening: retryTarget].text = "もう一度直して"
+      link.started = .success(.init(outcome: .started, tabId: nextTab.tabId))
+      await state.start(retryTarget, at: .folder, agent: "harness")
+      #expect(state.path == [.detail(.tab(TabRef(mac: tab.mac, id: nextTab.tabId)))])
+    case .replaceStart:
+      state.path = [.detail(.start(StartRef(mac: tab.mac, id: UUID())))]
+    }
+    await state.suspend()
+
+    #expect(link.marks == [MarkReadRequest(tabId: tab.id, stateChangedAt: at)])
+    #expect(link.dismissed == (exit == .retry ? [startID] : []))
+  }
+
+  @Test("接続中からの離脱や未表示の失敗、別試行や時刻欠落の失敗では既読にせず、通常タブの読取確認も維持する")
+  func doesNotMarkFailedHarnessStartReadWhenStartingOrDifferentAttempt() async throws {
+    let startID = UUID()
+    let startRef = StartRef(mac: tab.mac, id: startID)
+    var working = RemoteState.Tab.row("working", at: 4, kind: "harness", acceptsInstruction: false)
+    working.startId = startID
+    var failure = RemoteState.Tab.connectFailure(at: 5)
+    failure.startId = startID
+    let at = try #require(failure.stateChangedAt)
+    let startingRow = RemoteState.Start(
+      startId: startID, workspaceId: failure.workspaceId, agent: "harness", state: "starting",
+      startedAt: RemoteTimestamp(Date(timeIntervalSince1970: 0)), promptExcerpt: "直して")
+    let failedRow = RemoteState.Start(
+      startId: startID, workspaceId: failure.workspaceId, agent: "harness", state: "failed",
+      startedAt: RemoteTimestamp(Date(timeIntervalSince1970: 0)), promptExcerpt: "直して",
+      message: "アダプタが見つかりません。", stateChangedAt: at)
+    let untimedFailedRow = RemoteState.Start(
+      startId: startID, workspaceId: failure.workspaceId, agent: "harness", state: "failed",
+      startedAt: RemoteTimestamp(Date(timeIntervalSince1970: 0)), promptExcerpt: "直して",
+      message: "取り消しました。")
+    func openAndLeave(
+      _ subject: Subject, tabs: [RemoteState.Tab], starts: [RemoteState.Start],
+      beforeLeaving: () -> Void = {}
+    ) async {
+      link.status = .connected
+      link.replace(tabs, starts: starts)
+      state.resume()
+      state.open(.detail(subject))
+      state.show()
+      beforeLeaving()
+      state.path = []
+      await state.suspend()
+      #expect(link.marks.isEmpty)
+    }
+
+    await openAndLeave(.start(startRef), tabs: [working], starts: [startingRow])
+    await openAndLeave(.start(startRef), tabs: [working], starts: [startingRow]) {
+      link.replace([failure], starts: [failedRow])
+    }
+    await openAndLeave(.start(startRef), tabs: [], starts: [startingRow]) {
+      link.replace([failure], starts: [failedRow])
+    }
+    var otherAttempt = RemoteState.Tab.connectFailure(at: 6)
+    otherAttempt.startId = startID
+    await openAndLeave(.start(startRef), tabs: [otherAttempt], starts: [failedRow])
+    await openAndLeave(.start(startRef), tabs: [failure], starts: [untimedFailedRow])
+    await openAndLeave(.tab(tab), tabs: [.row("done", at: 5)], starts: [])
+  }
+
+  @Test(
+    "信頼確認の失敗理由を表示して離れるか背面へ移ると、裏の会話取得が未完了でも同一試行を既読にする",
+    arguments: [true, false], [true, false])
+  func marksHarnessTrustConfirmationReadWithoutConversationRPC(
+    leavesToList: Bool, viaStart: Bool
+  ) async throws {
+    let startID = UUID()
+    let startRef = StartRef(mac: tab.mac, id: startID)
+    var failure = RemoteState.Tab.connectFailure(at: 5)
+    let at = try #require(failure.stateChangedAt)
+    let reason = "信頼していないリポジトリです。"
+    if viaStart {
+      failure.startId = startID
+      let startRow = RemoteState.Start(
+        startId: startID, workspaceId: failure.workspaceId, agent: "harness", state: "not_started",
+        startedAt: RemoteTimestamp(Date(timeIntervalSince1970: 0)), promptExcerpt: "直して",
+        message: reason, stateChangedAt: at)
+      link.replace([failure], starts: [startRow])
+      state.resume()
+      state.open(.detail(.start(startRef)))
+    } else {
+      link.replace([failure])
+      link.started = .success(
+        .init(outcome: .notStarted, tabId: tab.id, message: reason, stateChangedAt: at))
+      let workspace = WorkspaceRef(mac: tab.mac, id: failure.workspaceId)
+      state.resume()
+      state.open(.newConversation(workspace))
+      state[opening: .new(in: workspace)].text = "直して"
+      await state.start(.new(in: workspace), at: .folder, agent: "harness")
+      #expect(state.path == [.detail(.tab(tab))])
+    }
+    let detail = try #require(state.show())
+    #expect(detail.displayedFailureAt == at.date)
+    #expect(macs.conversation(of: tab) == .loading)
+
+    if leavesToList { state.path = [] }
+    await state.suspend()
+    #expect(link.marks == [MarkReadRequest(tabId: tab.id, stateChangedAt: at)])
+  }
+
+  @Test("未確認見出し付きの信頼確認や別試行へ進んだタブでは、会話未読のまま既読にしない")
+  func doesNotMarkUnverifiedOrDifferentAttemptTrustConfirmationRead() async throws {
+    let startID = UUID()
+    let startRef = StartRef(mac: tab.mac, id: startID)
+    var failure = RemoteState.Tab.connectFailure(at: 5)
+    failure.startId = startID
+    let at = try #require(failure.stateChangedAt)
+    var cleared = RemoteState.Tab.row(nil, kind: "harness")
+    cleared.startId = startID
+    var otherAttempt = RemoteState.Tab.connectFailure(at: 6)
+    otherAttempt.startId = startID
+    let startRow = RemoteState.Start(
+      startId: startID, workspaceId: failure.workspaceId, agent: "harness", state: "not_started",
+      startedAt: RemoteTimestamp(Date(timeIntervalSince1970: 0)), promptExcerpt: "直して",
+      message: "信頼していないリポジトリです。", stateChangedAt: at)
+
+    func leaveAfterShowing(_ initial: RemoteState.Tab, then next: RemoteState.Tab? = nil) async {
+      link.status = .connected
+      link.replace([initial], starts: [startRow])
+      state.resume()
+      state.open(.detail(.start(startRef)))
+      let shown = state.show()
+      if initial.agentState == nil { #expect(shown?.displayedFailureAt == nil) }
+      if let next { link.replace([next], starts: [startRow]) }
+      state.path = []
+      await state.suspend()
+      #expect(link.marks.isEmpty)
+    }
+
+    await leaveAfterShowing(cleared)
+    await leaveAfterShowing(cleared, then: failure)
+    await leaveAfterShowing(failure, then: otherAttempt)
   }
 }

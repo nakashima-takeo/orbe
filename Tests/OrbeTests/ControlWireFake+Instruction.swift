@@ -30,6 +30,10 @@ extension FakeControlTarget {
     }
   }
 
+  func controlDismissStart(tabId: Int, stateChangedAt: RemoteTimestamp) {
+    dismissedStarts.append(DismissedStart(tabId: tabId, stateChangedAt: stateChangedAt))
+  }
+
   func controlMarkRead(_ request: MarkReadRequest) throws(ControlError) -> MarkReadReply {
     readMarks.append(request)
     if let domainFailure { throw domainFailure }

@@ -40,8 +40,14 @@ extension SessionController {
   ) async throws(ControlError) -> StartSources {
     let workspace = try workspaces[startWorkspaceIndex(request.workspaceId)]
     let sources = startSources(in: workspace, purpose: .listingForDevice)
-    return request.refresh ?? true
-      ? await sources.refreshedCandidates(clock: clock) : await sources.localCandidates()
+    do throws(GitFailure) {
+      return request.refresh ?? true
+        ? try await sources.refreshedCandidates(clock: clock)
+        : try await sources.localCandidates()
+    } catch {
+      throw ControlError(
+        code: -32000, message: "cannot check the git repository: \(error.englishText)")
+    }
   }
 
   func controlStartConversation(
@@ -102,6 +108,15 @@ extension SessionController {
       case .failed: CancelStartReply(outcome: .cancelled)
       }
     }
+  }
+
+  @MainActor
+  func controlDismissStart(tabId: Int, stateChangedAt: RemoteTimestamp) {
+    guard let body = controlResolveTab(tabId)?.harnessBody,
+      body.hasUnreadConnectFailure,
+      body.connectFailureStateChangedAt.map(RemoteTimestamp.init) == stateChangedAt
+    else { return }
+    body.clearUnreadConnectFailure()
   }
 
   @MainActor
@@ -201,9 +216,15 @@ extension StartConversationReply {
   fileprivate init(_ start: ConversationStart, tabId: Int) {
     switch start {
     case .started: self.init(outcome: .started, tabId: tabId)
-    case .blocked(let reason): self.init(outcome: .notStarted, tabId: tabId, message: reason)
+    case .blocked(let reason, let at):
+      self.init(
+        outcome: .notStarted, tabId: tabId, message: reason,
+        stateChangedAt: at.map(RemoteTimestamp.init))
     case .timedOut: self.init(outcome: .notStarted, tabId: tabId)
-    case .failed(let reason): self.init(outcome: .failed, tabId: tabId, message: reason)
+    case .failed(let reason, let at):
+      self.init(
+        outcome: .failed, tabId: tabId, message: reason,
+        stateChangedAt: at.map(RemoteTimestamp.init))
     }
   }
 }

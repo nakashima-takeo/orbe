@@ -74,7 +74,7 @@ extension ScmRowsTests {
     }
     panel.isLive = true
     panel.isShown = true
-    pumpMain(until: { panel.isManaged == true && !panel.changesArePending }, "0 件の status 完了")
+    pumpMain(until: { panel.opening?.repo != nil && !panel.changesArePending }, "0 件の status 完了")
 
     let expectedNone = try tabStrip(of: hostedPanel(referenceTabs(count: nil)))
     let expectedZero = try tabStrip(of: hostedPanel(referenceTabs(count: 0)))

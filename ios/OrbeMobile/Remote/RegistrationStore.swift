@@ -6,6 +6,7 @@ struct RegistrationStore {
     let id: Mac.ID
     let key: Data
     var mac: RegisteredMac?
+    var reveals: RevealCount?
   }
 
   private let file: URL
@@ -18,16 +19,22 @@ struct RegistrationStore {
       ?? []
   }
 
-  func key(for mac: Mac.ID) -> Data? { entries.first { $0.id == mac }?.key }
+  subscript(mac: Mac.ID) -> Entry? { entries.first { $0.id == mac } }
 
   mutating func save(key: Data, for mac: Mac.ID) throws {
-    let registered = entries.first { $0.id == mac }?.mac
-    try write(replacing(Entry(id: mac, key: key, mac: registered)))
+    let entry = self[mac]
+    try write(replacing(Entry(id: mac, key: key, mac: entry?.mac, reveals: entry?.reveals)))
   }
 
   mutating func save(_ mac: RegisteredMac) throws {
-    guard var entry = entries.first(where: { $0.id == mac.id }), entry.mac != mac else { return }
+    guard var entry = self[mac.id], entry.mac != mac else { return }
     entry.mac = mac
+    try write(replacing(entry))
+  }
+
+  mutating func save(_ reveals: RevealCount, for mac: Mac.ID) throws {
+    guard var entry = self[mac] else { throw CocoaError(.fileNoSuchFile) }
+    entry.reveals = reveals
     try write(replacing(entry))
   }
 

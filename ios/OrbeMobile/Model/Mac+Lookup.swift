@@ -57,6 +57,10 @@ extension Mac.Tab {
 
   var hasScreen: Bool { kind == .terminal && !isDormant }
 
+  var isUnconnectedHarness: Bool {
+    kind == .harness && !isDormant && !acceptsInstruction && !isHeldByJob
+  }
+
   func showsScreen(insteadOf conversation: Conversation) -> Bool {
     guard hasScreen, conversation.response == nil else { return false }
     guard conversation.prompt != nil else { return true }
@@ -90,6 +94,20 @@ extension [Mac] {
       guard case .tab(let tab) = conversation(startedAs: ref) else { return nil }
       return TabRef(mac: ref.mac, id: tab.id)
     }
+  }
+
+  func subject(of ref: TabRef) -> Subject {
+    guard let contents = self[ref.mac]?.contents, let tab = contents.tab(ref.id) else {
+      return .tab(ref)
+    }
+    return contents.subject(of: tab, on: ref.mac)
+  }
+
+  func clearedFailedStart(of ref: TabRef) -> StartRef? {
+    guard let contents = self[ref.mac]?.contents, let tab = contents.tab(ref.id),
+      let start = contents.clearedFailedStart(of: tab)
+    else { return nil }
+    return StartRef(mac: ref.mac, id: start.id)
   }
 
   func workspace(_ ref: WorkspaceRef) -> Mac.Workspace? {
@@ -149,10 +167,55 @@ extension Mac.Contents {
     tab.startID.flatMap { id in starts.first { $0.id == id } }
   }
 
+  func failedStart(of tab: Mac.Tab) -> Mac.Start? {
+    guard let start = start(of: tab), start.state == .failed,
+      let failedAt = start.stateChangedAt,
+      tab.isUnconnectedHarness,
+      case .done = tab.activity?.state, tab.activity?.changedAt == failedAt
+    else { return nil }
+    return start
+  }
+
+  func clearedFailedStart(of tab: Mac.Tab) -> Mac.Start? {
+    guard let start = start(of: tab), start.state == .failed,
+      start.stateChangedAt != nil,
+      tab.isUnconnectedHarness, tab.activity == nil
+    else { return nil }
+    return start
+  }
+
+  func tab(failedAs id: Mac.Start.ID, at date: Date) -> Mac.Tab? {
+    tabs.first { tab in
+      tab.startID == id && failedStart(of: tab)?.id == id && tab.activity?.changedAt == date
+    }
+  }
+
+  func subject(of tab: Mac.Tab, on mac: Mac.ID) -> Subject {
+    if let start = failedStart(of: tab) {
+      return .start(StartRef(mac: mac, id: start.id))
+    }
+    if let start = start(of: tab), start.state == .starting {
+      return .start(StartRef(mac: mac, id: start.id))
+    }
+    return .tab(TabRef(mac: mac, id: tab.id))
+  }
+
   // 始まったことが分かる前に Orbe を開き直すと、動き出した後も Mac の記録が残る。
   func stalledStart(of tab: Mac.Tab) -> Mac.Start? {
     guard let start = start(of: tab), [.notStarted, .unknown].contains(start.state) else {
       return nil
+    }
+    if let failedAt = start.stateChangedAt {
+      guard tab.isUnconnectedHarness else { return nil }
+      return switch tab.activity?.state {
+      case .done where tab.activity?.changedAt == failedAt: start
+      case nil: start
+      case .done, .waiting, .working, .idle: nil
+      }
+    }
+    if tab.kind == .harness {
+      guard !tab.isHeldByJob, tab.activity == nil else { return nil }
+      return start
     }
     return switch tab.activity?.state {
     case .waiting, .working, .done: nil

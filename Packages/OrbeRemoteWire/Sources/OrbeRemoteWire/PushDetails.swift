@@ -7,16 +7,18 @@ public struct PushDetails: Codable, Equatable, Sendable {
   public var agent: String?
   public var job: Job?
   public var heading: String?
+  public var stateChangedAt: RemoteTimestamp?
 
   public init(
     macName: String, workspace: String, agent: String? = nil, job: Job? = nil,
-    heading: String? = nil
+    heading: String? = nil, stateChangedAt: RemoteTimestamp? = nil
   ) {
     self.macName = macName
     self.workspace = workspace
     self.agent = agent
     self.job = job
     self.heading = heading
+    self.stateChangedAt = stateChangedAt
   }
 
   public struct Job: Codable, Equatable, Sendable {

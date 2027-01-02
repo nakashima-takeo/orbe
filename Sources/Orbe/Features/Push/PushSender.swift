@@ -37,7 +37,7 @@ final class PushSender {
     self.keys = keys
     self.teamId = teamId
     client = makeClient()
-    _ = access.addListener { [weak self] _ in self?.setNeedsRefresh() }
+    _ = access.addListener { [weak self] in self?.setNeedsRefresh() }
     keys.onChange = { [weak self] in self?.keyDidChange() }
     session.onAttentionUpdated = { [weak self] in
       MainActor.assumeIsolated { self?.setNeedsRefresh() }

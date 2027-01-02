@@ -4,7 +4,7 @@ import XCTest
 
 @MainActor
 final class WorkspaceActivationTests: OrbeTestCase {
-  private let noResume: WorkspaceTab.ResumeSpawn = { _ in nil }
+  private let noResume: WorkspaceTab.ResumeSpawn = { _, _ in nil }
 
   private func restoredTab(agentId: String) -> WorkspaceTab {
     WorkspaceTab.alone(

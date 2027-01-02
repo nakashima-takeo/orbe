@@ -18,7 +18,14 @@ struct Notice: Equatable {
   var path: [Route] = [] {
     didSet { didMove(from: oldValue) }
   }
-  var shown: (subject: Subject, detail: Detail)?
+  var shown: (subject: Subject, detail: Detail)? {
+    didSet {
+      if case .tab(let tab) = oldValue?.subject, oldValue?.subject != shown?.subject {
+        updateHarnessStall(for: tab)
+      }
+      if case .tab(let tab) = shown?.subject { updateHarnessStall(for: tab) }
+    }
+  }
 
   var progress: [Operation: Progress] = [:]
   private var questionDrafts: [RequestRef: QuestionDraft] = [:]
@@ -90,9 +97,29 @@ struct Notice: Equatable {
 
   func stall(of tab: TabRef) -> Stall? {
     guard case .notStarted(let stall) = progress[.instruct(tab)],
-      macs.all.tab(tab)?.isDormant != true, stall.since == changedAt(.instruct(tab))
+      let current = macs.all.tab(tab), stall.applies(to: current)
     else { return nil }
     return stall
+  }
+
+  private func updateHarnessStall(for tab: TabRef) {
+    guard case .notStarted(var stall) = progress[.instruct(tab)], stall.isNewHarness else { return }
+    guard let current = macs.all.tab(tab), stall.applies(to: current),
+      current.activity != nil || shown?.subject == .tab(tab)
+    else {
+      progress[.instruct(tab)] = nil
+      return
+    }
+    var changed = false
+    if stall.since == nil, let changedAt = current.activity?.changedAt {
+      stall.since = changedAt
+      changed = true
+    }
+    if stall.failedAt == nil, case .done = current.activity?.state {
+      stall.failedAt = current.activity?.changedAt
+      changed = true
+    }
+    if changed { progress[.instruct(tab)] = .notStarted(stall) }
   }
 
   func hasEndedOnMac(_ request: RequestRef) -> Bool {
@@ -116,7 +143,10 @@ struct Notice: Equatable {
   func select(_ mac: Mac.ID) { selectedMacID = mac }
 
   func open(_ route: Route) {
-    shown = nil
+    switch route {
+    case .worktreeSources: break
+    case .detail, .newConversation, .settings, .addMac, .confirmMac: shown = nil
+    }
     path.append(route)
   }
 
@@ -154,16 +184,42 @@ struct Notice: Equatable {
   private func didMove(from old: [Route]) {
     guard path != old else { return }
     opening?.cancel()
+    if case .confirmMac = old.last { macs.cancelRegistration() }
     query = ""
     notice = nil
-    markRead(in: old.dropFirst(path.count))
+    let shared = zip(old, path).prefix { $0 == $1 }.count
+    markRead(in: old.dropFirst(shared))
     if path.count > old.count { tidyDrafts() }
   }
 
   private func markRead(in routes: some Sequence<Route>) {
     for case .detail(let subject) in routes {
-      if let tab = macs.all.tab(shownBy: subject) { macs.markRead(tab) }
+      if let failedAt = displayedFailureDate(of: subject) {
+        if let tab = unreadFailureTab(for: subject, at: failedAt) {
+          macs.markRead(tab, at: failedAt)
+        }
+      } else if let tab = macs.all.tab(shownBy: subject) {
+        macs.markRead(tab)
+      }
     }
+  }
+
+  private func displayedFailureDate(of subject: Subject) -> Date? {
+    guard let shown, shown.subject == subject else { return nil }
+    return shown.detail.displayedFailureAt
+  }
+
+  private func unreadFailureTab(for subject: Subject, at date: Date) -> TabRef? {
+    if let ref = macs.all.tab(shownBy: subject) {
+      guard let activity = macs.all.tab(ref)?.activity,
+        case .done = activity.state, activity.changedAt == date
+      else { return nil }
+      return ref
+    }
+    guard case .start(let start) = subject,
+      let tab = macs.all[start.mac]?.contents?.tab(failedAs: start.id, at: date)
+    else { return nil }
+    return TabRef(mac: start.mac, id: tab.id)
   }
 
   // 一覧へ戻るアニメーションの間も、閉じる画面が答えを表示しているので、次に画面を開く時に行う。

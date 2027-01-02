@@ -37,6 +37,13 @@ struct NotRequest: Error {
 
   func detail(_ subject: Subject) throws -> Detail { try #require(Detail(subject, in: self)) }
 
+  @discardableResult func show() -> Detail? {
+    guard case .detail(let subject) = path.last else { return nil }
+    let detail = shownDetail(of: subject)
+    shown = detail.map { (subject, $0) }
+    return detail
+  }
+
   func request(of subject: Subject) throws -> (RequestRef, RequestContent) {
     let body = try detail(subject).body
     guard case .request(let ref, let content, nil) = body else { throw NotRequest(body: body) }
@@ -101,6 +108,7 @@ struct NotRequest: Error {
 
   func conversation(of tab: TabRef) -> Loading<Conversation> { sample.conversation(of: tab) }
   func screen(of tab: TabRef) -> Loading<String> { sample.screen(of: tab) }
+  func completionDate(of source: Source) -> Date? { sample.completionDate(of: source) }
   func content(of request: RequestRef) -> Loading<RequestContent> { sample.content(of: request) }
   func content(of start: StartRef) -> Loading<Mac.Start.Content> {
     startContent ?? sample.content(of: start)
@@ -117,6 +125,7 @@ struct NotRequest: Error {
   func keepReading(_ source: Source) async {}
   func read(_ source: Source) async -> Bool { true }
   func markRead(_ tab: TabRef) { sample.markRead(tab) }
+  func markRead(_ tab: TabRef, at date: Date) { sample.markRead(tab, at: date) }
 
   func answer(_ request: RequestRef, with answer: Answer) async throws(Failure) -> Receipt {
     try await hold()
@@ -175,6 +184,11 @@ struct NotRequest: Error {
   {
     try await sample.register(registration, deviceName: deviceName)
   }
+
+  var confirmation: Registration.Confirmation? { sample.confirmation }
+  func accept(_ confirmation: Registration.Confirmation) { sample.accept(confirmation) }
+  func reject(_ confirmation: Registration.Confirmation) async { await sample.reject(confirmation) }
+  func cancelRegistration() { sample.cancelRegistration() }
 
   func unregister(_ mac: Mac.ID) async -> Registration.Removal {
     canSave ? await sample.unregister(mac) : .notSaved

@@ -15,7 +15,7 @@ final class GitWorktreeTimeoutTests: OrbeTestCase {
     repo = try XCTUnwrap(
       try gitResult {
         GitRepo.open(cwd: fixture.root, runner: GitRunner(clock: clock.waits), completion: $0)
-      })
+      }.repo)
   }
 
   func testCheckoutProgressKeepsTheCreationRunning() throws {

@@ -214,11 +214,13 @@ final class SessionControllerStartSourcesTests: OrbeTestCase {
 
   func testAFolderOutsideGitOnlyGivesTheReason() throws {
     try start(in: "/usr")
+    let reason = "git リポジトリを解決できませんでした"
     for refresh in [true, false] {
       XCTAssertEqual(
-        try sources(refresh: refresh),
-        StartSources(branches: .init(message: "git リポジトリを解決できませんでした")))
+        try sources(refresh: refresh), StartSources(branches: .init(message: reason)))
     }
+    XCTAssertEqual(
+      try startConversation(from: "new"), StartConversationReply(outcome: .failed, message: reason))
     XCTAssertEqual(gitHub.asked, 0)
     XCTAssertThrowsError(
       try Support.awaitMain {
