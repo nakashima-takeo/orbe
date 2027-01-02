@@ -54,14 +54,11 @@ struct ConfirmMacScreen: View {
     }
   }
 
-  // 前に登録した名前があれば、読み取っただけで番号まで進む。
   private func begin() async {
     guard let name = state.macs.deviceName else { return }
     deviceName = name
-    guard registration.macWithChangedKey == nil, failure == nil, confirmation == nil else {
-      return
-    }
-    await register()
+    guard failure == nil, confirmation == nil else { return }
+    await run { await state.registerAtOnce(registration) }
   }
 
   private var confirmation: Registration.Confirmation? { state.macs.confirmation }
@@ -75,11 +72,16 @@ struct ConfirmMacScreen: View {
   }
 
   private func register() async {
+    await run {
+      await state.register(registration, deviceName: Registration.deviceName(deviceName))
+    }
+  }
+
+  private func run(_ registering: () async -> Registration.Failure?) async {
     guard !isRegistering else { return }
     isRegistering = true
     failure = nil
-    failure = await state.register(
-      registration, deviceName: Registration.deviceName(deviceName))
+    failure = await registering()
     isRegistering = false
   }
 

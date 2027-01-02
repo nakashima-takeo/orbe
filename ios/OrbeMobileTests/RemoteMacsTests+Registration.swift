@@ -151,6 +151,33 @@ extension RemoteMacsTests {
       try macs.registration(from: registration(of: impostor).code).macWithChangedKey == mac.name)
   }
 
+  @Test("前に登録した名前があっても、Mac の鍵が変わっていると、登録も接続先の変更も自動では始めず、確認の画面で止まる")
+  func stopsAtChangedKey() async throws {
+    var store = RegistrationStore(folder: folder)
+    try store.save(deviceName: "iPhone")
+    let link = FakeLink(mac)
+    var moved = mac
+    moved.endpoint = .relay(try #require(URL(string: "https://relay.example.com")))
+    let macs = try makeMacs(link, registering: FakeRegistration(.success(FakeLink(moved))))
+    let state = AppState(macs: macs)
+    let replaced = RegisteredMac(
+      id: mac.id, name: "問題ありません", endpoint: moved.endpoint, macKey: .sample(),
+      linkSecret: .link())
+    let changed = try macs.registration(from: registration(of: replaced).code)
+    try state.openRegistration(from: changed.code)
+    #expect(await state.registerAtOnce(changed) == nil)
+    #expect(keys.known.isEmpty)
+    #expect(state.path == [.confirmMac(changed)])
+    #expect(changed.macWithChangedKey == mac.name)
+    #expect(!link.isClosed)
+    #expect(RegistrationStore(folder: folder).entries.map(\.mac) == [mac])
+
+    let same = try macs.registration(from: registration(of: moved).code)
+    #expect(await state.registerAtOnce(same) == nil)
+    #expect(keys.known == [mac])
+    #expect(RegistrationStore(folder: folder).entries.map(\.mac) == [moved])
+  }
+
   @Test("解除を保存できなければ、Mac に解除を送らず、接続と登録を残して、もう一度解除できる") func keepsUnsavedRemoval() async throws {
     let link = FakeLink(mac)
     let macs = try makeMacs(link)

@@ -221,6 +221,12 @@ extension AppState {
     }
   }
 
+  // 鍵が変わった Mac は別の Mac の恐れがあるので、利用者が警告を読んで選ぶまで進めない。
+  func registerAtOnce(_ registration: Registration) async -> Registration.Failure? {
+    guard registration.macWithChangedKey == nil, let name = macs.deviceName else { return nil }
+    return await register(registration, deviceName: name)
+  }
+
   func register(
     _ registration: Registration, deviceName: String
   ) async -> Registration.Failure? {
