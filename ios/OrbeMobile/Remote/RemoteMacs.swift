@@ -18,6 +18,7 @@ import OrbeRemoteWire
   private let make: RemoteLinks
   private let pushKeys: PushKeys
   private let retryInterval: Duration
+  private let listTimeout: Duration
   @ObservationIgnored private var store: RegistrationStore
   @ObservationIgnored private var unanswered: Set<String> = []
   @ObservationIgnored private var pushToken: String?
@@ -26,11 +27,12 @@ import OrbeRemoteWire
   init(
     folder: URL = .applicationSupportDirectory.appending(path: "Registrations"),
     links make: RemoteLinks = .live, pushKeys: PushKeys = .keychain,
-    retryInterval: Duration = .seconds(1)
+    retryInterval: Duration = .seconds(1), listTimeout: Duration = .seconds(5)
   ) {
     self.make = make
     self.pushKeys = pushKeys
     self.retryInterval = retryInterval
+    self.listTimeout = listTimeout
     store = RegistrationStore(folder: folder)
     links = store.entries.compactMap { entry in
       guard let mac = entry.mac, let key = try? make.key(entry.key) else { return nil }
@@ -313,9 +315,11 @@ import OrbeRemoteWire
     link(tab.mac)?.state?.tabs.first { $0.tabId == tab.id }
   }
 
-  func wait(
-    upTo limit: Duration? = .seconds(5), until isReady: @escaping @MainActor @Sendable () -> Bool
-  ) async {
+  func wait(until isReady: @escaping @MainActor @Sendable () -> Bool) async {
+    await wait(upTo: listTimeout, until: isReady)
+  }
+
+  func wait(upTo limit: Duration?, until isReady: @escaping @MainActor @Sendable () -> Bool) async {
     let waiting = Task { for await ready in Observations({ isReady() }) where ready { return } }
     let timer = limit.map { limit in
       Task {
