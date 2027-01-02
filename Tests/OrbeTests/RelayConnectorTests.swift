@@ -168,17 +168,20 @@ final class RelayConnectorTests: OrbeTestCase {
     _ = try registering.awaitCode()
     pumpMain(until: { mac.pending?.candidate != nil }, "番号が届かない")
     mac.access.willSleep()
+    XCTAssertNil(mac.access.entrance)
     pumpMain(until: { relay.connectionCount == 0 }, "スリープの前に閉じない")
     let count = openings
     mac.network.change()
     mac.clock.advance(by: 30)
     XCTAssertEqual(openings, count, "スリープの間に開いた")
+    XCTAssertNil(mac.access.entrance)
     mac.access.didWake()
     awaitStatus(.waiting)
   }
 
   func testADeviceThatShowedTheNumberConnectsAgainThroughTheRelay() throws {
     let phone = Phone()
+    phone.tailnet.turn(isUp: false)
     defer { phone.hangUp() }
     let registering = phone.register(try mac.offer(by: .relay))
     let code = try registering.awaitCode()

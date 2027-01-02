@@ -21,7 +21,7 @@ struct HandshakeFailures {
 
   private var records: [Data: Record] = [:]
 
-  // 受け付けるかどうかが変わったら true を返す。
+  // 受け付けるかどうか、または失敗が続いているとみなすかどうかが変わったら true を返す。
   mutating func add(
     _ outcome: RemoteChannel.HandshakeOutcome, of registrationId: Data,
     at now: TimerClock.Instant

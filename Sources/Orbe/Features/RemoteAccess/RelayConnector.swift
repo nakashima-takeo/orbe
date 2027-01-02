@@ -107,6 +107,7 @@ final class RelayConnector: RemoteEntrance {
     case .opened:
       (isReady, state, retryInterval) = (true, .waiting, Self.firstRetryInterval)
       ping(channel)
+      access.recordRelay(isMissing: false)
       access.refresh()
     case .paired:
       cancelTimer()
@@ -114,7 +115,12 @@ final class RelayConnector: RemoteEntrance {
       access.visitorCount.withLock { $0 += 1 }
       access.welcome(channel, on: channel.queue)
       wait()
-    case .ended(let ending): lose(Status(ending))
+    case .ended(let ending):
+      let state = Status(ending)
+      if state == .missing || state == .refused {
+        access.recordRelay(isMissing: state == .missing)
+      }
+      lose(state)
     }
   }
 

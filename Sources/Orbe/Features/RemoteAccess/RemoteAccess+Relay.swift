@@ -13,6 +13,11 @@ extension RemoteAccess: RelayStoring {
     }
   }
 
+  func recordRelay(isMissing: Bool) {
+    guard let relay, (relay.isMissing == true) != isMissing else { return }
+    change { $0.relay?.isMissing = isMissing ? true : nil }
+  }
+
   // 保存できなければ、何も変えない。
   func saveRelay(_ relay: RelayInstallation) throws {
     try commit { $0.relay = relay }
