@@ -103,28 +103,6 @@ import Testing
             ).inProgress), .working))
   }
 
-  @Test("応答を待つ間だけ、前の指示への応答を、直前の指示の前に出す。問い合わせの見出しを出す画面では、直前の指示を先に出す")
-  func exchangeOrder() {
-    let older = Conversation("直して", response: "応答", answersPrompt: false)
-    let answered = Conversation("直して", response: "応答")
-    #expect(Detail.Exchange(older.inProgress, heading: nil).showsResponseFirst)
-    #expect(!Detail.Exchange(older.inProgress, heading: "ls").showsResponseFirst)
-    #expect(!Detail.Exchange(older, heading: nil).showsResponseFirst)
-    #expect(!Detail.Exchange(answered.inProgress, heading: nil).showsResponseFirst)
-  }
-
-  @Test("応答が無いまま止まると、出す中身は同じでも、別の 1 往復として、画面の位置を決め直す。停止の理由が消えただけでは、決め直さない")
-  func exchangeIdentity() {
-    let conversation = Conversation("直して", response: "応答", answersPrompt: false)
-    var stopped = conversation
-    stopped.message = "API のエラーで停止しました。"
-    #expect(
-      Detail.Exchange(conversation.inProgress, heading: nil)
-        != Detail.Exchange(conversation, heading: nil))
-    #expect(
-      Detail.Exchange(stopped, heading: nil) == Detail.Exchange(conversation, heading: nil))
-  }
-
   @Test(
     "休眠中のエージェントには会話と入力欄を、応答の無い完了には届いた文を、指示を受け付けないタブには理由を出す",
     arguments: [
@@ -171,6 +149,34 @@ import Testing
       detail.body
         == .content(
           .conversation(Conversation(message: "接続に失敗しました")), .status("現在、指示を受け付けていません")))
+  }
+
+  @Test(
+    "前の指示への応答は、実行中か待ちの間だけ、直前の指示の前に置き、応答が無いまま止まると、休眠した後も、直前の指示を先に出す",
+    arguments: [
+      (.row("working"), true), (.row("waiting"), true), (.row("done", message: "停止しました"), false),
+      (.row(nil, isDormant: true), false),
+    ] as [(RemoteState.Tab, Bool)])
+  func olderResponseOrder(row: RemoteState.Tab, showsResponseFirst: Bool) async throws {
+    let link = FakeLink(.sample(), tabs: [row])
+    link.conversations = [
+      .success(
+        RemoteConversation(
+          prompt: .init(text: "続けて", truncated: false),
+          response: .init(text: "前の応答", truncated: false, answersPrompt: false)))
+    ]
+    let macs = try RemoteMacs.connected(to: link)
+    let tab = TabRef(mac: link.mac.id, id: row.tabId)
+    await macs.read(.conversation(tab))
+    guard
+      case .content(.conversation(let conversation, let heading, _), _) =
+        try AppState(macs: macs).detail(.tab(tab)).body
+    else {
+      Issue.record("会話が出ません")
+      return
+    }
+    #expect(
+      Detail.Exchange(conversation, heading: heading).showsResponseFirst == showsResponseFirst)
   }
 
   @Test("ジョブが使用中のタブは、確認待ちの間も、使用中であることを示す", arguments: [true, false])
