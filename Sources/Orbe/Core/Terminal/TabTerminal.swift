@@ -41,10 +41,16 @@ enum TerminalStatus: Equatable {
   case lost
 }
 
-protocol TabTerminal: AnyObject {
-  var onEvent: ((TerminalEvent) -> Void)? { get set }
+protocol SurfaceTerminal: AnyObject {
   var onStatusChange: (() -> Void)? { get set }
   var status: TerminalStatus { get }
+
+  func makeSurface(in view: SurfaceView) -> GhosttySurface?
+  func recover()
+}
+
+protocol TabTerminal: SurfaceTerminal {
+  var onEvent: ((TerminalEvent) -> Void)? { get set }
   var isAwaitingStart: Bool { get set }
   var acceptsInput: Bool { get }
   // 起動の応答が届いてから、シェルが終わるか失われるまで。
@@ -63,8 +69,6 @@ protocol TabTerminal: AnyObject {
   func discardHeldInputs()
   // 時間の上限までに読み取れなければ nil で答える。
   func readText(scrollback: Bool, completion: @escaping (String?) -> Void)
-  func makeSurface(in view: SurfaceView) -> GhosttySurface?
-  func recover()
   func close()
 }
 

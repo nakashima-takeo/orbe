@@ -16,7 +16,7 @@ struct SurfaceOcclusionGate {
 }
 
 final class SurfaceView: NSView {
-  private weak var terminal: (any TabTerminal)?
+  private weak var terminal: (any SurfaceTerminal)?
   private(set) weak var surface: GhosttySurface?
   private var occlusionGate = SurfaceOcclusionGate()
   var wantsRendering = false {
@@ -47,7 +47,7 @@ final class SurfaceView: NSView {
     surface?.performBinding("scroll_to_row:\(row)")
   }
 
-  init(frame: NSRect, terminal: any TabTerminal) {
+  init(frame: NSRect, terminal: any SurfaceTerminal) {
     self.terminal = terminal
     super.init(frame: frame)
     registerForDraggedTypes([.fileURL])
