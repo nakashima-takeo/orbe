@@ -14,7 +14,10 @@ enum RemoteAccessRows {
     case deleteKey
     case failure
     case pushStatus
-    case unregister
+    case unregister(Data)
+    case decline(PendingRegistration.Candidate)
+    case approve(PendingRegistration.Candidate)
+    case close
   }
 
   typealias Row = (kind: Kind, item: PaletteModel.RowItem)
@@ -90,26 +93,65 @@ enum RemoteAccessRows {
     _ state: RemoteRegistrationState, isCopied: Bool, l10n: LocalizationStore
   ) -> [Row] {
     switch state {
-    case .ready:
+    case .ready(_, let offer):
       let label = l10n.string(.settingsRemoteAccessCopy)
       let copied = "  " + l10n.string(.harnessMarkdownCopied)
-      return [(.copy, PaletteModel.RowItem(label: isCopied ? label + copied : label))]
-    case .expired:
+      return registerFailure(of: offer, l10n: l10n) + [
+        (.copy, PaletteModel.RowItem(label: isCopied ? label + copied : label))
+      ]
+    case .confirming(let candidate, _):
+      return [
+        (
+          .decline(candidate),
+          PaletteModel.RowItem(
+            label: l10n.string(.settingsRemoteAccessDecline),
+            detail: l10n.string(.settingsRemoteAccessDifferentCode))
+        ),
+        (
+          .approve(candidate),
+          PaletteModel.RowItem(
+            label: l10n.string(.settingsRemoteAccessApprove),
+            detail: l10n.string(.settingsRemoteAccessSameCode))
+        ),
+      ]
+    case .registered(let candidate):
+      return [
+        unregister(
+          candidate.deviceKey.compressedRepresentation,
+          note: .settingsRemoteAccessHadDifferentCode, l10n: l10n),
+        (.close, PaletteModel.RowItem(label: l10n.string(.settingsRemoteAccessClose))),
+      ]
+    case .ended:
       return [(.renew, PaletteModel.RowItem(label: l10n.string(.settingsRemoteAccessRenew)))]
-    case .unavailable: return []
+    case .failed(let message):
+      return [
+        failure(message), (.renew, PaletteModel.RowItem(label: l10n.string(.updateRetry))),
+      ]
+    case .unavailable(_, let offer): return registerFailure(of: offer, l10n: l10n)
     }
+  }
+
+  private static func registerFailure(of offer: RegistrationOffer, l10n: LocalizationStore) -> [Row]
+  {
+    offer.saveFailure.map { [failure(l10n.format(.settingsRemoteAccessRegisterNotSaved, $0))] }
+      ?? []
+  }
+
+  private static func unregister(_ key: Data, note: L10nKey, l10n: LocalizationStore) -> Row {
+    (
+      .unregister(key),
+      PaletteModel.RowItem(
+        label: l10n.string(.settingsHarnessPluginUnregister), detail: l10n.string(note))
+    )
   }
 
   static func device(
     _ device: RegisteredDevice, now: Date, l10n: LocalizationStore
   ) -> [Row] {
-    let unregister: Row = (
-      .unregister,
-      PaletteModel.RowItem(
-        label: l10n.string(.settingsHarnessPluginUnregister),
-        detail: l10n.string(.settingsRemoteAccessUnregisterNote))
-    )
-    return [pushStatus(device.push, now: now, l10n: l10n), unregister]
+    [
+      pushStatus(device.push, now: now, l10n: l10n),
+      unregister(device.deviceKey, note: .settingsRemoteAccessUnregisterNote, l10n: l10n),
+    ]
   }
 
   static func failure(_ message: String) -> Row {

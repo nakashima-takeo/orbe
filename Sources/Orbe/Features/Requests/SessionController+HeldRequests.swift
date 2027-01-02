@@ -6,7 +6,7 @@ extension SessionController {
     acceptsDeviceAnswers = { [weak access] in
       MainActor.assumeIsolated { access?.acceptsAnswers == true }
     }
-    _ = access.addListener { [weak self] _ in
+    _ = access.addListener { [weak self] in
       guard let self, !acceptsDeviceAnswers() else { return }
       store.allTabs().map(\.tab).forEach(showHeldRequests)
     }

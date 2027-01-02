@@ -16,7 +16,7 @@ final class SharedBranchFetchesTests: OrbeTestCase {
       ["clone", "-q", "--bare", fixture.root, bare], ["remote", "add", "origin", bare],
       ["config", "remote.origin.uploadpack", server],
     ] { XCTAssertTrue(fixture.git(args).isSuccess, "\(args)") }
-    let repo = try XCTUnwrap(try gitResult { GitRepo.open(cwd: fixture.root, completion: $0) })
+    let repo = try XCTUnwrap(try gitResult { GitRepo.open(cwd: fixture.root, completion: $0) }.repo)
     let fetches = SharedBranchFetches()
     let handles = [GitRunner.Handle(), GitRunner.Handle()]
     var results: [Int: GitRemoteBranchFetch?] = [:]

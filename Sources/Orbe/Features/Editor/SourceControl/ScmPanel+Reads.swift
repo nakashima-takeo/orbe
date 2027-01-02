@@ -139,6 +139,7 @@ extension ScmPanel {
   }
 
   func refresh() {
+    reopenIfFailed()
     liveFiles?.requestStatusRefresh()
     readGraphAndHead(remoteRefsMayHaveMoved: true)
     commitTree.reloadIncomplete()

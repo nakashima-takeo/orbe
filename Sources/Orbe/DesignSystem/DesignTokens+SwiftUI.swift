@@ -95,6 +95,7 @@ extension Font {
 }
 
 struct ThemeFonts {
+  let display = Font(Theme.Typography.display as CTFont)
   let title = Font(Theme.Typography.title as CTFont)
   let label = Font(Theme.Typography.label as CTFont)
   let labelStrong = Font(Theme.Typography.labelStrong as CTFont)

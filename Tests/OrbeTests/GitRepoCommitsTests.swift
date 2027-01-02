@@ -15,7 +15,7 @@ final class GitRepoCommitsTests: OrbeTestCase {
 
   private func open(_ path: String) throws -> GitRepo {
     var opened: GitRepo?
-    GitRepo.open(cwd: path) { opened = $0 }
+    GitRepo.open(cwd: path) { opened = $0.repo }
     XCTAssertTrue(waitUntil(20) { opened != nil })
     return try XCTUnwrap(opened)
   }

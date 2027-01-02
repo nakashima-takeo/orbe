@@ -8,12 +8,12 @@ extension ControlServer {
     target.controlRequest(id: try p.string("requestId")).flatMap(object)
   }
 
-  func answerRequest(deviceKey: Data, id: Any?, params: ControlParams, conn: Connection) {
+  func answerRequest(caller: RemoteCaller, id: Any?, params: ControlParams, conn: Connection) {
     conn.answer(id: id) {
       do throws(ControlError) {
         let answer = try params.requestAnswer()
-        return try self.requireTarget(for: .device(key: deviceKey))
-          .controlAnswerRequest(answer, from: deviceKey).flatMap(Self.object)
+        return try self.requireTarget(for: .device(caller))
+          .controlAnswerRequest(answer, from: caller.deviceKey).flatMap(Self.object)
       } catch {
         return .failure(error)
       }

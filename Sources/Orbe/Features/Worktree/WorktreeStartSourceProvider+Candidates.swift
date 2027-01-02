@@ -10,15 +10,14 @@ extension WorktreeStartSourceProvider {
     var isDecided: Bool
   }
 
-  func localCandidates() async -> StartSources {
+  func localCandidates() async throws(GitFailure) -> StartSources {
     facts.loadLocalGit()
-    return await value {
-      guard self.facts.isOutsideRepository || self.facts.hasLandedGit else { return nil }
-      return self.listing().sources
-    }
+    return try await value {
+      self.candidates { self.facts.hasLandedGit ? self.listing().sources : nil }
+    }.get()
   }
 
-  func refreshedCandidates(clock: TimerClock) async -> StartSources {
+  func refreshedCandidates(clock: TimerClock) async throws(GitFailure) -> StartSources {
     asksGitHub = { true }
     facts.load()
     var isOverdue = false
@@ -27,25 +26,35 @@ extension WorktreeStartSourceProvider {
       self?.changed()
     }
     defer { cancel() }
-    return await value {
-      guard isOverdue || self.hasFetched else { return nil }
-      var listing = self.listing()
-      guard isOverdue || listing.isDecided else { return nil }
-      self.addMessages(to: &listing.sources)
-      return listing.sources
+    return try await value {
+      self.candidates(isOverdue: isOverdue) {
+        guard isOverdue || self.hasFetched else { return nil }
+        var listing = self.listing()
+        guard isOverdue || listing.isDecided else { return nil }
+        self.addMessages(to: &listing.sources)
+        return listing.sources
+      }
+    }.get()
+  }
+
+  private func candidates(
+    isOverdue: Bool = false, whenOpened sources: () -> StartSources?
+  ) -> Result<StartSources, GitFailure>? {
+    switch facts.opening {
+    case nil: return isOverdue ? .failure(.timedOut) : nil
+    case .opened: return sources().map(Result.success)
+    case .outside:
+      let message = facts.localization.string(.worktreePaletteErrNotGitRepo)
+      return .success(StartSources(branches: .init(message: message)))
+    case .failed(let failure): return .failure(failure)
     }
   }
 
   private var hasFetched: Bool {
-    if facts.isOutsideRepository { return true }
-    return facts.remoteFetchLanded && !isFetching(.issue) && !isFetching(.pr)
+    facts.remoteFetchLanded && !isFetching(.issue) && !isFetching(.pr)
   }
 
   private func listing() -> Listing {
-    guard !facts.isOutsideRepository else {
-      let message = facts.localization.string(.worktreePaletteErrNotGitRepo)
-      return Listing(sources: StartSources(branches: .init(message: message)), isDecided: true)
-    }
     let planner = planner
     let issues = items(.issue, planner)
     let pullRequests = items(.pr, planner)
@@ -99,7 +108,6 @@ extension WorktreeStartSourceProvider {
   }
 
   private func addMessages(to sources: inout StartSources) {
-    guard !facts.isOutsideRepository else { return }
     let overdue = facts.localization.string(.startSourcesOverdue)
     if !facts.remoteFetchLanded { sources.branches.message = overdue }
     sources.issues.message = isFetching(.issue) ? overdue : gitHubFailure(.issue)

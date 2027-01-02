@@ -37,13 +37,14 @@ extension WorktreePaletteFooterTests {
     }
   }
 
-  func testTargetsAndTabHintAppearInListAndFailureOnly() throws {
+  func testTargetsAndTabHintAppearInListAndCleanFailureOnly() throws {
     let list = DesignSceneFixtures.worktreePaletteModel()
     let failed = DesignSceneFixtures.worktreeCleanFailureModel()
     let selection = DesignSceneFixtures.worktreeCleanModel()
     let rail = DesignSceneFixtures.worktreeCleanRailModel()
     let deleting = DesignSceneFixtures.worktreeCleanDeletingModel()
-    for model in [list, failed, selection, rail, deleting] {
+    let unreadable = DesignSceneFixtures.worktreePaletteModel(from: .failed(.timedOut))
+    for model in [list, failed, selection, rail, deleting, unreadable] {
       let window = mountFooter(model, language: .ja)
       defer { window.contentView = nil }
       let nodes = try accessibilityNodes(in: window)

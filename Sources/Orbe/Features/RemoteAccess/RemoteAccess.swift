@@ -13,39 +13,44 @@ final class RemoteAccess {
     case failed(String)
   }
 
-  enum Change {
-    case status
-    case registered(RegisteredDevice)
-  }
-
   private static let ports: ClosedRange<UInt16> = 40_000...49_151
   private static let portAttempts = 20
   private static let retryInterval: TimeInterval = 10
 
   let identity: MacIdentity
   let clock: TimerClock
+  let remoteClock: RemoteClock
   let date: () -> Date
   let requestLog: RemoteRequestLog
 
-  private let server: ControlServer
+  let server: ControlServer
+  let expectedPeers: ExpectedPeers
   private let file: RemoteAccessFile
   private let monitor: any TailnetAddressMonitoring
-  private let peers: TailnetAddress.Range
+  let peers: TailnetAddress.Range
+  private let makeMacKey: () throws -> MacKey
   private var isStarted = false
-  private(set) var contents: RemoteAccessFile.Contents?
+  private(set) var contents: RemoteAccessFile.Contents? {
+    didSet { expectedPeers.update(contents, offer) }
+  }
   private(set) var saveError: (any Error)?
-  private(set) var offer: RegistrationOffer?
-  private var cancelExpiry: () -> Void = {}
+  var registration: Registration? {
+    didSet { expectedPeers.update(contents, offer) }
+  }
+  let visitorCount = OSAllocatedUnfairLock(initialState: 0)
+  var visitors: [RemoteVisitor] = []
+  var cancelExpiry: () -> Void = {}
   private(set) var listener: RemoteListener?
   private var failure: POSIXError?
   private var cancelRetry: () -> Void = {}
-  private var listeners: [UUID: (Change) -> Void] = [:]
+  private var listeners: [UUID: () -> Void] = [:]
 
   init(
     server: ControlServer, file: RemoteAccessFile, identity: MacIdentity,
     monitor: any TailnetAddressMonitoring,
     peers: TailnetAddress.Range = .tailscale, clock: TimerClock = .continuous,
-    date: @escaping () -> Date = Date.init
+    date: @escaping () -> Date = Date.init,
+    makeMacKey: @escaping () throws -> MacKey = MacKey.make
   ) {
     self.server = server
     self.file = file
@@ -54,11 +59,15 @@ final class RemoteAccess {
     self.monitor = monitor
     self.peers = peers
     self.clock = clock
+    remoteClock = RemoteClock(clock)
+    expectedPeers = ExpectedPeers(clock: clock)
     self.date = date
+    self.makeMacKey = makeMacKey
     contents = try? file.read(macId: identity.id.get())
     if contents?.devices.isEmpty == true { requestLog.forgetAll() }
     requestLog.onChange = { [weak server] in server?.remoteStateDidChange() }
     server.remoteAccess = self
+    expectedPeers.update(contents, nil)
   }
 
   static func forThisMac() -> RemoteAccess? {
@@ -87,15 +96,19 @@ final class RemoteAccess {
     return .failed(Self.reason(failure))
   }
 
+  var endpoint: String? {
+    listener.map { RemoteEndpoint.text(host: $0.address.text, port: $0.port) }
+  }
+
   var registrationInfo: RegistrationInfo? {
-    guard let contents, let offer, let listener else { return nil }
+    guard let contents, let macKey = contents.macKey, let offer, let listener else { return nil }
     return RegistrationInfo(
       macId: contents.macId, macName: identity.name(), host: listener.address.text,
-      port: listener.port, macKey: offer.macKey.publicKey, secret: offer.secret,
+      port: listener.port, macKey: macKey.publicKey, secret: offer.secret,
       expiresAt: offer.expiresAt)
   }
 
-  func addListener(_ listener: @escaping (Change) -> Void) -> UUID {
+  func addListener(_ listener: @escaping () -> Void) -> UUID {
     let id = UUID()
     listeners[id] = listener
     return id
@@ -103,8 +116,8 @@ final class RemoteAccess {
 
   func removeListener(_ id: UUID) { listeners[id] = nil }
 
-  func notify(_ change: Change) {
-    for listener in listeners.values { listener(change) }
+  func notify() {
+    for listener in listeners.values { listener() }
   }
 
   private static func reason(_ error: POSIXError) -> String {
@@ -118,56 +131,48 @@ final class RemoteAccess {
 
   func stop() {
     isStarted = false
-    forgetOffer()
+    closeOffer(nil)
+    disconnectAll()
     refresh()
     if saveError != nil { saveOrLog() }
   }
 
   func setEnabled(_ isEnabled: Bool) {
     contents?.isEnabled = isEnabled
+    if !isEnabled {
+      closeOffer(nil)
+      disconnectAll()
+    }
     saveOrLog()
-    if !isEnabled { forgetOffer() }
     refresh()
   }
 
   func offerRegistration() {
     guard canRegister else { return }
-    if !isEnabled {
-      contents?.isEnabled = true
-      saveOrLog()
+    endOffer(with: nil, answering: ControlError(.registrationExpired))
+    do {
+      // 登録が 1 台も無ければ、前の鍵を知る人を締め出すために作り直す。
+      if devices.isEmpty || contents?.macKey == nil { contents?.macKey = try makeMacKey() }
+    } catch {
+      Log.remote.error(
+        """
+        cannot make the key: \(Log.errorSummary(error), privacy: .public) \
+        (\(String(describing: error), privacy: .private))
+        """)
+      registration = .ended(.keyFailed(error.localizedDescription))
+      return refresh()
     }
-    forgetOffer()
+    contents?.isEnabled = true
+    saveOrLog()
     let offer = RegistrationOffer(date: date(), now: clock.now())
-    self.offer = offer
+    registration = .offered(offer)
     cancelExpiry = clock.schedule(offer.deadline, .main) { [weak self] in
-      MainActor.assumeIsolated { self?.withdrawOffer() }
-    }
-    refresh()
-  }
-
-  func withdrawOffer() {
-    guard offer != nil else { return }
-    forgetOffer()
-    refresh()
-  }
-
-  func add(_ device: RegisteredDevice) throws {
-    try commit { contents in
-      if let index = contents.devices.firstIndex(where: { $0.deviceKey == device.deviceKey }) {
-        let push = contents.devices[index].push
-        contents.devices[index] = device
-        contents.devices[index].push = push
-      } else {
-        contents.devices.append(device)
+      MainActor.assumeIsolated {
+        self?.endOffer(with: .ended(.expired), answering: ControlError(.registrationExpired))
+        self?.refresh()
       }
     }
-    forgetOffer()
     refresh()
-    notify(.registered(device))
-  }
-
-  func recordConnection(of deviceKey: Data) {
-    update(deviceKey) { $0.lastConnectedAt = RemoteTimestamp(date()) }
   }
 
   func update(_ deviceKey: Data, _ change: (inout RegisteredDevice) -> Void) {
@@ -177,25 +182,34 @@ final class RemoteAccess {
     change(&changed.devices[index])
     contents = changed
     saveOrLog()
-    notify(.status)
+    notify()
   }
 
-  func remove(
-    _ deviceKey: Data, beforeDisconnecting reply: ((any Error)?) -> Void = { _ in }
-  ) {
+  @discardableResult
+  func remove(_ deviceKey: Data, except kept: Connection? = nil) -> (any Error)? {
     contents?.devices.removeAll { $0.deviceKey == deviceKey }
+    disconnect(deviceKey, except: kept)
     saveOrLog()
-    reply(saveError)
-    server.disconnect(deviceKey: deviceKey)
     if devices.isEmpty { requestLog.forgetAll() } else { requestLog.forget(deviceKey) }
     refresh()
+    return saveError
   }
 
-  func isRegistered(_ deviceKey: Data) -> Bool {
-    devices.contains { $0.deviceKey == deviceKey }
+  func device(_ deviceKey: Data, registeredAs registrationId: Data) -> RegisteredDevice? {
+    guard isEnabled else { return nil }
+    return devices.first {
+      $0.deviceKey == deviceKey && $0.linkSecret.registrationId == registrationId
+    }
   }
 
-  func accepts(_ deviceKey: Data) -> Bool { isEnabled && isRegistered(deviceKey) }
+  func check(_ caller: RemoteCaller) throws(ControlError) {
+    guard device(caller.deviceKey, registeredAs: caller.registrationId) != nil else {
+      throw Self.notAccepted
+    }
+    guard remoteClock.now <= caller.validUntil else {
+      throw ControlError(code: -32000, message: "request expired")
+    }
+  }
 
   func commit(_ change: (inout RemoteAccessFile.Contents) -> Void) throws {
     guard var changed = contents else { return }
@@ -218,19 +232,13 @@ final class RemoteAccess {
     }
   }
 
-  private func forgetOffer() {
-    offer = nil
-    cancelExpiry()
-    cancelExpiry = {}
-  }
-
   private var isWanted: Bool {
-    isEnabled && (!devices.isEmpty || offer?.isValid(at: clock.now()) == true)
+    isEnabled && (!devices.isEmpty || validOffer != nil)
   }
 
   private var wantedAddress: TailnetAddress? { isWanted ? monitor.address : nil }
 
-  private func refresh() {
+  func refresh() {
     if isStarted, isEnabled {
       monitor.start { [weak self] in self?.refresh() }
     } else {
@@ -241,17 +249,18 @@ final class RemoteAccess {
     failure = nil
     let address = wantedAddress
     if let listener, listener.address != address {
-      server.close(listener)
+      listener.close()
       self.listener = nil
+      if listener.address != monitor.address { disconnectAll() }
     }
     if let address, listener == nil { listen(at: address) }
-    notify(.status)
+    notify()
   }
 
   private func listen(at address: TailnetAddress) {
     do throws(POSIXError) {
       let listener = try bind(to: address)
-      server.startAccepting(from: listener, peers: peers, clock: clock)
+      accept(from: listener)
       self.listener = listener
     } catch {
       failure = error

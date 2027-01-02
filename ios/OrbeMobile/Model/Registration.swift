@@ -6,16 +6,23 @@ struct Registration: Hashable, Sendable {
   }
 
   enum Failure: Error, Hashable {
-    case unreachable, tailscaleOff, expired, used, refused, notSavedOnMac, notSavedOnPhone
+    case unreachable, tailscaleOff, infoMismatch, expired, used, declined, rejected, refused
+    case notSavedOnMac, notSavedOnPhone, cancelled
   }
 
   enum Removal {
     case confirmed, unconfirmed, notSaved
   }
 
+  struct Confirmation: Equatable {
+    let number: String
+    var isAccepted = false
+  }
+
   let macID: Mac.ID
   let macName: String
   let code: String
+  var macWithChangedKey: String?
 }
 
 extension Registration {

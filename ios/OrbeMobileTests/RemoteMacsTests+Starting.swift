@@ -84,7 +84,7 @@ extension RemoteMacsTests {
     let old = FakeLink(mac)
     old.status = .unreachable(.noResponse)
     old.started = .failure(.unreachable(.noResponse, wasSent: true))
-    let macs = try makeMacs(old, registering: FakeLink(mac))
+    let macs = try makeMacs(old, registering: FakeRegistration(.success(FakeLink(mac))))
     let started = start(UUID(), on: macs)
     await wait { old.starts.count == 1 }
     let registration = try macs.registration(from: try registration(of: mac).code)

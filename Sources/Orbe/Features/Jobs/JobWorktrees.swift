@@ -27,12 +27,7 @@ final class JobWorktrees {
 
   func plan(_ request: Request, handle: GitRunner.Handle) async throws -> Plan {
     try JobCommand.requireFolder(request.workspaceFolder)
-    guard
-      let repo = await Self.value({ GitRepo.open(cwd: request.workspaceFolder, completion: $0) })
-    else {
-      throw Failure(
-        reason: "the workspace folder is not in a git working tree: \(request.workspaceFolder)")
-    }
+    let repo = try await openRepository(of: request.workspaceFolder)
     let main = repo.mainWorktree
     let (commit, fetchFailure) = try await commit(of: request.base, in: repo, handle: handle)
     let branch = JobWorktree.branch(job: request.run.definition.id, run: request.run.id)
@@ -48,6 +43,18 @@ final class JobWorktrees {
         state: .creating, repository: main, path: path, branch: branch,
         folder: Self.relativePath(of: request.workspaceFolder, in: repo.root), commit: commit,
         fetchFailure: fetchFailure))
+  }
+
+  private func openRepository(of folder: String) async throws -> GitRepo {
+    switch await Self.value({ GitRepo.open(cwd: folder, completion: $0) }) {
+    case .opened(let repo): return repo
+    case .outside:
+      throw Failure(reason: "the workspace folder is not in a git working tree: \(folder)")
+    case .failed(let failure):
+      throw Failure(
+        reason: "could not open the git repository of the workspace folder: "
+          + failure.englishText)
+    }
   }
 
   func create(_ plan: Plan, handle: GitRunner.Handle) async throws {
@@ -91,7 +98,7 @@ final class JobWorktrees {
   ) -> String {
     switch failure {
     case .cancelled: "stopped"
-    case .failed(let failure): "could not create the worktree: \(Self.text(failure))"
+    case .failed(let failure): "could not create the worktree: \(failure.englishText)"
     case .rejected(let reason): reason
     }
   }
@@ -113,20 +120,6 @@ final class JobWorktrees {
 
   private static func value<T>(_ body: (@escaping (T) -> Void) -> Void) async -> T {
     await withCheckedContinuation { continuation in body { continuation.resume(returning: $0) } }
-  }
-
-  nonisolated static func text(_ failure: GitFailure) -> String {
-    switch failure {
-    case .timedOut: "git did not respond"
-    case .hook(let name, let status, let output):
-      "the \(name) hook failed with exit code \(status)" + (output.isEmpty ? "" : ": \(output)")
-    case .hookTimedOut(let name):
-      "the \(name) hook was stopped after printing nothing for "
-        + "\(Int(GitRunner.idleTimeout)) seconds"
-    case .worktreePathOccupied(let path, let branch):
-      "destination \(path) is already used by an existing worktree (\(branch ?? "detached"))"
-    case .reason(let reason): reason
-    }
   }
 
   private static func isOccupied(_ path: String) -> Bool {
@@ -162,7 +155,7 @@ extension JobWorktrees {
         remote: ref.remote, branch: ref.branch, in: repo, handle: handle)
       switch fetched {
       case .tracked, nil: break
-      case .failed(let failure): fetchFailure = "could not fetch \(name): \(Self.text(failure))"
+      case .failed(let failure): fetchFailure = "could not fetch \(name): \(failure.englishText)"
       case .untracked:
         throw Failure(
           reason:
@@ -291,5 +284,5 @@ extension JobWorktree {
 }
 
 extension GitWorktreeCleanFailure {
-  var text: String { timedOut && log.isEmpty ? JobWorktrees.text(.timedOut) : log }
+  var text: String { timedOut && log.isEmpty ? GitFailure.timedOut.englishText : log }
 }

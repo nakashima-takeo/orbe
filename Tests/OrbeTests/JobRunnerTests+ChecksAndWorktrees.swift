@@ -15,8 +15,10 @@ extension JobRunnerTests {
   func testTheJobIsNotStartedAgainByMakingAndRemovingItsWorktree() throws {
     var now = Self.at("08:00")
     let repo = try openRepository { now }
-    let queueKey = try XCTUnwrap(try gitResult { GitRepo.open(cwd: repo.root, completion: $0) })
-      .worktreeQueueKey
+    let queueKey = try XCTUnwrap(
+      try gitResult { GitRepo.open(cwd: repo.root, completion: $0) }.repo
+    )
+    .worktreeQueueKey
     for way in Way.allCases {
       let job = way.rawValue
       let gate = try CommandGate("\(job)-gate")

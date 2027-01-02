@@ -43,8 +43,12 @@ extension WorktreeStartSourceProvider {
   }
 
   private func plan(for source: WorktreeStartSource) -> WorktreeStartPlan? {
-    guard !facts.isOutsideRepository else {
+    switch facts.opening {
+    case nil: return nil
+    case .opened: break
+    case .outside:
       return .unavailable(facts.localization.string(.worktreePaletteErrNotGitRepo))
+    case .failed(let failure): return .unavailable(failure.text(facts.localization))
     }
     guard facts.hasLandedGit else { return nil }
     switch source {

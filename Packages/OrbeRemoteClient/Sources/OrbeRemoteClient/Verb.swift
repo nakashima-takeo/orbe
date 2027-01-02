@@ -1,5 +1,5 @@
 enum Verb: String {
-  case register, hello, authenticate, unregister
+  case register, confirm, hello, unregister
   case watchState = "watch_state"
   case getRequest = "get_request"
   case answerRequest = "answer_request"

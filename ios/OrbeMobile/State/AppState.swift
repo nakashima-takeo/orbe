@@ -154,6 +154,7 @@ struct Notice: Equatable {
   private func didMove(from old: [Route]) {
     guard path != old else { return }
     opening?.cancel()
+    if case .confirmMac = old.last { macs.cancelRegistration() }
     query = ""
     notice = nil
     markRead(in: old.dropFirst(path.count))

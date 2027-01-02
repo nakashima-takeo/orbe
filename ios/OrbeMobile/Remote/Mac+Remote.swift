@@ -30,7 +30,6 @@ extension Mac.Obstacle {
       switch reason {
       case .noTailnet: .tailscaleOff
       case .noResponse: .noAnswer
-      case .notRegistered: .notRegistered
       case .orbeOutdated: .outdatedOrbe
       }
   }
