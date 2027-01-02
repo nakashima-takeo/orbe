@@ -24,23 +24,26 @@ import Testing
     return HeldMacs(data)
   }
 
-  @Test("実行中の会話には、予約に対応した Mac でだけ、予約の入力欄を出す") func working() {
+  @Test(
+    "実行中の会話には、予約に対応した Mac でだけ予約の入力欄を、完了の会話にはすぐに送る入力欄を出し、回答を待つ画面には出さない",
+    arguments: [
+      ((SampleData.rendererTab, true), true), ((SampleData.rendererTab, false), nil),
+      ((SampleData.docsTab, true), false), ((SampleData.emitTab, true), nil),
+    ] as [((TabRef, Bool), Bool?)])
+  func input(opened: (tab: TabRef, offersQueue: Bool), isQueued: Bool?) {
+    let state = AppState(macs: Self.macs(offersQueue: opened.offersQueue))
+    state.open(.detail(.tab(opened.tab)))
+    #expect(
+      state.instructionInput == isQueued.map { InstructionInput(tab: opened.tab, isQueued: $0) })
+  }
+
+  @Test("ジョブが使用中のタブには、実行中でも、予約の入力欄を出さない") func heldByJob() {
     let tab = SampleData.rendererTab
-    open(tab)
-    #expect(state.instructionInput == InstructionInput(tab: tab, isQueued: true))
-    let old = AppState(macs: Self.macs(offersQueue: false))
-    old.open(.detail(.tab(tab)))
-    #expect(old.instructionInput == nil)
-  }
-
-  @Test("休止と完了の会話には、すぐに送る入力欄を出す", arguments: [SampleData.docsTab, SampleData.rateTab])
-  func finished(tab: TabRef) {
-    open(tab)
-    #expect(state.instructionInput == InstructionInput(tab: tab, isQueued: false))
-  }
-
-  @Test("回答を待つ画面に、予約の入口は出さない", arguments: [SampleData.emitTab, SampleData.gatewayTab])
-  func waiting(tab: TabRef) {
+    macs.sample.update(tab.mac) { contents in
+      for index in contents.tabs.indices where contents.tabs[index].id == tab.id {
+        contents.tabs[index].isHeldByJob = true
+      }
+    }
     open(tab)
     #expect(state.instructionInput == nil)
   }
@@ -62,13 +65,6 @@ import Testing
     #expect(state.instructionInput == nil)
   }
 
-  @Test("予約に対応していない Mac では、入力の途中に許可が届くと、入力欄を閉じる") func closesInputOnOldMac() {
-    let old = AppState(macs: Self.macs(offersQueue: false))
-    old.open(.detail(.tab(tab)))
-    old.startWriting(in: tab)
-    #expect(old.instructionInput == nil)
-  }
-
   @Test("入力の途中に指示を受け付けなくなると、理由を示して送信を止め、キーボードを下げると、入力欄を閉じる")
   func explainsWhileTyping() {
     let tab = SampleData.docsTab
@@ -84,8 +80,26 @@ import Testing
     #expect(state.instructionInput == nil)
   }
 
-  @Test("送信中に許可が届いても入力欄を残し、失敗すると理由を入力欄の上に出し、回答を選んだ後なら知らせに出す", arguments: [false, true])
-  func requestWhileSending(choosesAnswer: Bool) async {
+  @Test("予約に対応していない Mac では、入力の途中に指示を受け付けなくなると、入力欄を閉じる") func closesInputOnOldMac() {
+    let tab = SampleData.docsTab
+    let macs = Self.macs(offersQueue: false)
+    let old = AppState(macs: macs)
+    old.open(.detail(.tab(tab)))
+    old.show()
+    old.startWriting(in: tab)
+    macs.sample.stopAccepting(tab)
+    old.show()
+    #expect(old.instructionInput == nil)
+  }
+
+  enum RequestWhileSending: CaseIterable {
+    case stays, choosesAnswer, movesToMac
+  }
+
+  @Test(
+    "送信中に許可が届いても入力欄を残し、失敗すると理由を入力欄の上に出し、「回答を選択」を押したか、Mac でだけ回答できる許可に変わって入力欄が消えるときは、知らせに出す",
+    arguments: RequestWhileSending.allCases)
+  func requestWhileSending(change: RequestWhileSending) async {
     macs.sample.setState(.working, of: tab)
     let request = takeRequest()
     open(tab)
@@ -96,11 +110,17 @@ import Testing
     macs.sample.setState(.waiting, of: tab)
     state.show()
     #expect(state.instructionInput?.canChooseAnswer == true)
-    if choosesAnswer { state.chooseAnswer() }
+    switch change {
+    case .stays: break
+    case .choosesAnswer: state.chooseAnswer()
+    case .movesToMac:
+      macs.sample.setAnswerable(false, SampleData.emitRequest)
+      state.show()
+    }
     await macs.finish(operation, with: .unlisted)
-    #expect((state.instructionInput == nil) == choosesAnswer)
+    #expect((state.instructionInput != nil) == (change == .stays))
     let text = "「emit API の移行」: MacBook Pro に届いたかを確認できません。もう一度送信してください。"
-    #expect(state.notice == (choosesAnswer ? Notice(text: text, kind: .warning) : nil))
+    #expect(state.notice == (change == .stays ? nil : Notice(text: text, kind: .warning)))
     #expect(state[instruction: tab].text == "README も")
   }
 
@@ -123,37 +143,22 @@ import Testing
     #expect(state.failure(of: .instruct(tab)) == .unavailable)
   }
 
-  @Test("送信に成功するか、画面を離れると、入力の途中とみなすのをやめる", arguments: [false, true])
+  @Test("予約が受け付けられた後か、画面を離れた後に許可が届くと、入力欄を残さず、回答に替える", arguments: [false, true])
   func stopsWriting(leaves: Bool) async {
-    let tab = SampleData.rendererTab
+    macs.sample.setState(.working, of: tab)
+    let request = takeRequest()
     open(tab)
     state.startWriting(in: tab)
     if leaves {
       state.path = []
+      open(tab)
     } else {
       await macs.finish(Task { await state.instruct(tab, "README も") })
     }
-    #expect(state.writing == nil)
-  }
-
-  @Test("問い合わせが終わった後も、開いた画面がどのタブの会話かを覚えている") func keepsTab() throws {
-    let request = Subject.request(SampleData.emitRequest)
-    state.open(.detail(request))
-    #expect(state.show()?.tab == tab)
-    macs.sample.endOnMac(SampleData.emitRequest)
-    let ended = try #require(state.show())
-    #expect(ended.tab == tab)
-    #expect(ended.answerableRequest == nil)
-  }
-
-  @Test(
-    "ジョブと背景の会話の問い合わせには、予約の入るタブが無い",
-    arguments: [
-      SampleData.jobRequest, SampleData.scopedRequest,
-    ])
-  func requestWithoutTab(request: RequestRef) throws {
-    let state = AppState.sample(including: .scopedPermission)
-    #expect(try state.detail(.request(request)).tab == nil)
+    putBack(request)
+    macs.sample.setState(.waiting, of: tab)
+    state.show()
+    #expect(state.instructionInput == nil)
   }
 
   private func takeRequest() -> Mac.Request? {

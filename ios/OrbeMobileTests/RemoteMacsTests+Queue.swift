@@ -30,15 +30,27 @@ extension RemoteMacsTests {
 
   private func settle() async { for _ in 0..<20 { await Task.yield() } }
 
-  @Test("予約は、付けた ID で一覧に載ってから、受け付けられたものとして扱う") func queuedOnceListed() async throws {
+  private func passListTimeout(of macs: RemoteMacs) async {
+    await macs.wait { false }
+    await settle()
+  }
+
+  @Test("予約は、付けた ID で一覧に載ってから、受け付けられたものとして扱い、Mac から届いた順のまま並べる", arguments: [false, true])
+  func queuedOnceListed(offersQueue: Bool) async throws {
     let link = FakeLink(mac, tabs: [working()])
+    link.canQueueInstructions = offersQueue
     link.replies = [.success(SendInstructionReply(outcome: .queued))]
-    let attempt = UUID()
-    let queued = queue(attempt, on: try makeMacs(link))
+    let (earlier, attempt) = (UUID(), UUID())
+    let macs = try makeMacs(link)
+    let queued = queue(attempt, on: macs)
     await wait { link.instructions.count == 1 && link.unanswered == 0 }
     await settle()
-    link.replace([working([attempt])])
+    link.replace([working([earlier, attempt])])
     #expect(await queued.value == .success(.queued(isListed: true)))
+    #expect(
+      macs.all.tab(tab)?.queued
+        == [.init(id: earlier, text: "続けて"), .init(id: attempt, text: "続けて")])
+    #expect(macs.all.canQueue(in: tab) == offersQueue)
     #expect(
       link.instructions == [
         SendInstructionRequest(tabId: 1, text: "続けて", requestId: attempt, queue: true)
@@ -51,17 +63,19 @@ extension RemoteMacsTests {
     link.replies = [.success(SendInstructionReply(outcome: .queued))]
     link.didInstruct = { link.status = .connecting }
     let attempt = UUID()
-    let queued = queue(attempt, on: try makeMacs(link))
+    let macs = try makeMacs(link, listTimeout: .zero)
+    let queued = queue(attempt, on: macs)
     await wait { link.status == .connecting }
-    try await Task.sleep(for: .seconds(5.2))
+    await passListTimeout(of: macs)
     if isListed { link.replace([working([attempt])]) }
     link.status = .connected
     #expect(await queued.value == .success(.queued(isListed: isListed)))
   }
 
   @Test(
-    "予約の結果のうち、すぐに送られたものには、仮の表示を出さず、受け付けられなかったものには、理由を返す",
+    "予約の結果のうち、すぐに送られたものには、仮の表示を出さず、受け付けられなかったものには理由を、受け付けられても一覧に載らないものには、載っていないことを返す",
     arguments: [
+      (.queued, .success(.queued(isListed: false))),
       (.sent, .success(.sent(.started))),
       (.notStarted, .success(.sent(.notStarted(message: "理由")))),
       (.failed, .failure(.refused(reason: "理由"))), (.unknown, .failure(.unconfirmed)),
@@ -72,7 +86,7 @@ extension RemoteMacsTests {
     let link = FakeLink(mac, tabs: [working()])
     link.conversations = [said("応答")]
     link.replies = [.success(SendInstructionReply(outcome: outcome, message: "理由"))]
-    let macs = try makeMacs(link)
+    let macs = try makeMacs(link, listTimeout: .zero)
     await macs.read(.conversation(tab))
     let before = macs.conversation(of: tab)
     #expect(await queue(UUID(), on: macs).value == result)
@@ -177,7 +191,7 @@ extension RemoteMacsTests {
     let link = FakeLink(mac, tabs: [working(isListed ? [id] : [])])
     link.cancelledInstruction = reply.reply
     #expect(
-      await cancel(id, on: try makeMacs(link)).value
+      await cancel(id, on: try makeMacs(link, listTimeout: .zero)).value
         == (isListed ? .failure(reply.listed) : .success(reply.unlisted)))
   }
 
@@ -234,35 +248,52 @@ extension RemoteMacsTests {
     await reading.value
   }
 
-  @Test("この iPhone から送った指示は、予約の並びだけが変わった読み直しでは、応答を待っているままにする")
-  func keepsSentInstructionAfterQueueChange() async throws {
-    let id = UUID()
-    let link = FakeLink(mac, tabs: [.row("done", queued: [id])])
+  @Test(
+    "この iPhone から送った指示は、予約の並びだけが変わった読み直しでは、応答を待っているままにし、応答が届くか、次の指示に替わるか、応答が無いまま止まると、送った指示として扱わない",
+    arguments: [
+      (.row("waiting", at: 9), Conversation("続けて", "続けての応答").inProgress),
+      (
+        .row("working", at: 9),
+        Conversation("次の指示", response: "応答", answersPrompt: false).inProgress
+      ), (.row("done", at: 9), Conversation("続けて", response: "応答", answersPrompt: false)),
+    ] as [(RemoteState.Tab, Conversation)])
+  func keepsSentInstructionAfterQueueChange(
+    next: RemoteState.Tab, conversation: Conversation
+  ) async throws {
+    var sent = Conversation("続けて", response: "応答", answersPrompt: false).inProgress
+    sent.isPromptSentHere = true
+    let recordAfterSending = try recorded(sent)
+    let link = FakeLink(mac, tabs: [.row("done", queued: [UUID()])])
     link.conversations = [said("応答")]
     link.replies = [.success(SendInstructionReply(outcome: .sent))]
-    link.didInstruct = {
-      link.conversations = [
-        .success(
-          RemoteConversation(
-            prompt: .init(text: "続けて", truncated: false),
-            response: .init(text: "応答", truncated: false, answersPrompt: false)))
-      ]
-    }
-    let macs = try makeMacs(link)
+    link.didInstruct = { link.conversations = recordAfterSending }
+    let macs = try makeMacs(link, listTimeout: .zero)
     await macs.read(.conversation(tab))
     #expect(
       await failure { () throws(Failure) in
         try await macs.instruct(tab, "続けて", attempt: UUID())
       } == nil)
-    let sent = Conversation(nil, "応答").followed(by: "続けて")
     #expect(macs.conversation(of: tab) == .loaded(sent))
     link.replace([.row("done")])
     await macs.read(.conversation(tab))
     #expect(macs.conversation(of: tab) == .loaded(sent))
-    link.replace([.row("done", at: 9)])
+    link.conversations = try recorded(conversation)
+    link.replace([next])
     await macs.read(.conversation(tab))
-    #expect(
-      macs.conversation(of: tab)
-        == .loaded(Conversation("続けて", response: "応答", answersPrompt: false)))
+    #expect(macs.conversation(of: tab) == .loaded(conversation))
+  }
+
+  private func recorded(
+    _ conversation: Conversation
+  ) throws -> [Result<RemoteConversation, RequestFailure>] {
+    let prompt = try #require(conversation.prompt)
+    let response = try #require(conversation.response)
+    return [
+      .success(
+        RemoteConversation(
+          prompt: .init(text: prompt.text, truncated: false),
+          response: .init(
+            text: response.text.text, truncated: false, answersPrompt: response.answersPrompt)))
+    ]
   }
 }

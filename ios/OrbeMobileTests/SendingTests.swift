@@ -24,6 +24,18 @@ import Testing
     Task { await state.start(.new(in: workspace), at: place, agent: agent) }
   }
 
+  enum Sending: CaseIterable {
+    case instruction, queued, opening
+  }
+
+  func send(_ kind: Sending) -> Task<Void, Never> {
+    switch kind {
+    case .instruction: instruct()
+    case .queued: Task { await state.instruct(SampleData.rendererTab, "続けて") }
+    case .opening: start()
+    }
+  }
+
   @Test("送信中は、同じ対象への 2 回目を送らず、終わると送れる") func sendsOnce() async {
     let first = Task { await state.choose(allow, for: SampleData.emitRequest) }
     await macs.waitUntilHeld()
@@ -71,9 +83,9 @@ import Testing
     arguments: [
       (.noResponse, true), (.unlisted, true), (.unreachable(.noAnswer), true),
       (.unconfirmed, false), (.unavailable, false),
-    ] as [(Failure, Bool)], [false, true])
-  func reusesAttempt(result: (failure: Failure, isSame: Bool), isNew: Bool) async {
-    for _ in 1...2 { await macs.finish(isNew ? start() : instruct(), with: result.failure) }
+    ] as [(Failure, Bool)], Sending.allCases)
+  func reusesAttempt(result: (failure: Failure, isSame: Bool), kind: Sending) async {
+    for _ in 1...2 { await macs.finish(send(kind), with: result.failure) }
     #expect(Set(macs.attempts).count == (result.isSame ? 1 : 2))
   }
 

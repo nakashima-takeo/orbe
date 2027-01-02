@@ -39,14 +39,14 @@ import Testing
 
   func makeMacs(
     _ link: FakeLink, registering registration: FakeRegistration? = nil,
-    retryInterval: Duration = .zero
+    retryInterval: Duration = .zero, listTimeout: Duration = .seconds(60)
   ) throws -> RemoteMacs {
     var store = RegistrationStore(folder: folder)
     try store.save(key: Data([7]), for: mac.id)
     try store.save(mac)
     return RemoteMacs(
       folder: folder, links: makeLinks(link, registering: registration), pushKeys: pushKeys.keys,
-      retryInterval: retryInterval)
+      retryInterval: retryInterval, listTimeout: listTimeout)
   }
 
   func register(

@@ -101,6 +101,25 @@ extension RemoteMacsTests {
     #expect(await started.value == (isListed ? .success(.received) : .failure(unlisted)))
   }
 
+  @Test("応答が無く、つなぎ直すのを待っている間に接続が替わっても、新しい接続の一覧を受け取るまで結果を決めない")
+  func replacedWhileReconnecting() async throws {
+    let old = FakeLink(mac)
+    old.status = .unreachable(.noResponse)
+    old.started = .failure(.unreachable(.noResponse, wasSent: true))
+    let new = FakeLink(mac)
+    new.status = .connecting
+    let macs = try makeMacs(old, registering: FakeRegistration(.success(new)))
+    macs.resume()
+    let attempt = UUID()
+    let started = start(attempt, on: macs)
+    await waitForReply(of: old)
+    #expect(try await register(mac, in: macs) == nil)
+    for _ in 0..<20 { await Task.yield() }
+    new.replace([], starts: [.row(attempt, "starting")])
+    new.status = .connected
+    #expect(await started.value == .success(.received))
+  }
+
   @Test(
     "中断したと応答が返ったときだけ、中断できたものとして扱う",
     arguments: [(.cancelled, .cancelled), (.unknown, .notCancelled)]

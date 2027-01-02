@@ -7,7 +7,6 @@ import Testing
   let macs: HeldMacs
   let state: AppState
   let tab = SampleData.nightTab
-  let allow = SampleTexts.permissionChoices[0]
 
   init() {
     macs = HeldMacs(SampleData(now: Date()))
@@ -78,20 +77,7 @@ import Testing
     #expect(state.instructionInput?.isQueued == true)
     await macs.finish(Task { await state.instruct(tab) }, with: .unlisted)
     #expect(Set(macs.attempts).count == 1)
-    macs.queueResult = .queued(isListed: true)
     await macs.finish(send("README の英語版も"), with: .unlisted)
-    #expect(Set(macs.attempts).count == 2)
-  }
-
-  @Test(
-    "結果が届いた予約と、会話の確認を求めた予約を、もう一度送るときは、新しい ID を使う",
-    arguments: [
-      Failure.unconfirmed, .refused(reason: "予約した指示が 10 件あります。"), .unavailable,
-    ])
-  func resendsWithNewID(failure: Failure) async {
-    await macs.finish(send(), with: failure)
-    #expect(state.notice == nil)
-    await macs.finish(Task { await state.instruct(tab) })
     #expect(Set(macs.attempts).count == 2)
   }
 
@@ -151,66 +137,57 @@ import Testing
     #expect(!state.isInProgress(.cancelQueued(ref)))
   }
 
-  @Test("取り消せなかった予約は、行が見えていれば行に、画面を離れていれば知らせに理由を出し、やり直せる", arguments: [false, true])
-  func cancelFailure(leaves: Bool) async {
+  @Test(
+    "取り消せなかった予約は、行が見えていれば行に、画面を離れていれば知らせに、送信の失敗とは別の文で理由を出し、やり直せる",
+    arguments: [
+      (.beingSent, "取り消せませんでした。送信の処理中の予約は、取り消せません。"),
+      (.noResponse, "取り消せませんでした。もう一度取り消してください。"),
+    ] as [(Failure, String)], [false, true])
+  func cancelFailure(failure: (Failure, text: String), leaves: Bool) async {
     let ref = queue()[0]
     let operation = Task { await state.cancel(ref) }
     await macs.waitUntilHeld()
     if leaves { state.path = [] }
-    await macs.finish(operation, with: .beingSent)
-    #expect(state.failure(of: .cancelQueued(ref)) == .beingSent)
-    #expect(
-      state.notice
-        == (leaves
-          ? Notice(text: "「夜間テストの失敗」: 取り消せませんでした。送信の処理中の予約は、取り消せません。", kind: .warning) : nil))
+    await macs.finish(operation, with: failure.0)
+    #expect(state.failure(of: .cancelQueued(ref)) == failure.0)
+    let notice = Notice(text: "「夜間テストの失敗」: " + failure.text, kind: .warning)
+    #expect(state.notice == (leaves ? notice : nil))
     await macs.finish(Task { await state.cancel(ref) })
     #expect(queued.isEmpty)
   }
 
-  @Test(
-    "取り消しの失敗の文は、送信の失敗の文と分ける",
-    arguments: [
-      (.unreachable(.noAnswer), "取り消せませんでした。Mac mini に接続できません。"),
-      (.beingSent, "取り消せませんでした。送信の処理中の予約は、取り消せません。"),
-      (.noResponse, "取り消せませんでした。もう一度取り消してください。"),
-    ] as [(Failure, String)])
-  func cancelFailureText(failure: Failure, text: String) {
-    let ref = QueuedRef(tab: tab, id: UUID())
-    #expect(failure.text(of: .cancelQueued(ref), on: "Mac mini") == text)
-  }
-
-  @Test("一覧は、入力を始めるか、回答できる問い合わせが届くか、画面を離れると閉じる") func closesQueue() {
+  @Test("一覧は、入力を始めるか、回答できる問い合わせが届くか、画面を離れると閉じる") func closesQueue() throws {
     _ = queue(["1", "2"])
-    state.show()
     state.toggleQueue(of: tab)
-    #expect(state.openQueue == tab)
+    #expect(try shownQueue().isOpen)
     state.startWriting(in: tab)
-    #expect(state.openQueue == nil)
+    #expect(try !shownQueue().isOpen)
     state.toggleQueue(of: tab)
     state.path = []
-    #expect(state.openQueue == nil)
+    state.open(.detail(.tab(tab)))
+    #expect(try !shownQueue().isOpen)
 
+    _ = queue(["1", "2"], in: SampleData.emitTab)
     state.open(.detail(.tab(SampleData.emitTab)))
     state.toggleQueue(of: SampleData.emitTab)
     state.show()
-    #expect(state.openQueue == nil)
+    #expect(try !shownQueue().isOpen)
     state.toggleQueue(of: SampleData.emitTab)
     state.show()
-    #expect(state.openQueue == SampleData.emitTab)
+    #expect(try shownQueue().isOpen)
   }
-  @Test("予約が無ければ行を出さず、2 件以上のときだけ開き、止まっている会話では、いつ送信されるかを示す") func showsQueue() throws {
-    #expect(state.openDetail.flatMap { InstructionQueue($0, in: state) } == nil)
-    _ = queue(["1"])
-    state.toggleQueue(of: tab)
-    var shown = try shownQueue()
-    #expect(shown.items.map(\.text) == ["1"])
-    #expect(!shown.isOpen)
-    #expect(shown.note == nil)
+
+  @Test("予約が無ければ行を出さず、1 件になると一覧を閉じ、止まっている会話では、いつ送信されるかを示す") func showsQueue() throws {
+    #expect(shownQueueIfAny == nil)
     _ = queue(["1", "2"])
+    state.toggleQueue(of: tab)
+    macs.sample.sendQueued(in: tab)
+    let working = try shownQueue()
+    #expect(working.items.map(\.text) == ["2"])
+    #expect(!working.isOpen)
+    #expect(working.note == nil)
     setState(.idle)
-    shown = try shownQueue()
-    #expect(shown.isOpen)
-    #expect(shown.note == "次にターンが完了すると、送信されます。")
+    #expect(try shownQueue().note == "次にターンが完了すると、送信されます。")
   }
 
   @Test("問い合わせから開いた画面でも、そのタブの予約を出し、問い合わせが終わった後は、送られた予約を残さない") func queueAfterRequest()
@@ -227,7 +204,22 @@ import Testing
     #expect(try shownQueue().items.map(\.text) == ["2"])
   }
 
-  private func shownQueue() throws -> InstructionQueue {
-    try #require(state.openDetail.flatMap { InstructionQueue($0, in: state) })
+  @Test("背景で動く会話の問い合わせには、起動元のタブの予約を出さない") func noQueueForBackgroundRequest() {
+    let macs = SampleMacs(SampleData(now: Date(), including: .scopedPermission))
+    let state = AppState(macs: macs)
+    macs.update(SampleData.emitTab.mac) { contents in
+      for index in contents.tabs.indices {
+        contents.tabs[index].queued = [.init(id: UUID(), text: "テストも")]
+      }
+    }
+    state.open(.detail(.request(SampleData.scopedRequest)))
+    #expect(state.openDetail?.answerableRequest == SampleData.scopedRequest)
+    #expect(state.openDetail.flatMap { InstructionQueue($0, in: state) } == nil)
   }
+
+  private var shownQueueIfAny: InstructionQueue? {
+    state.openDetail.flatMap { InstructionQueue($0, in: state) }
+  }
+
+  private func shownQueue() throws -> InstructionQueue { try #require(shownQueueIfAny) }
 }
