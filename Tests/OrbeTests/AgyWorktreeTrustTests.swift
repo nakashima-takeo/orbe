@@ -6,12 +6,14 @@ import XCTest
 
 final class AgyWorktreeTrustTests: OrbeTestCase {
   private var repo: TempGitRepo!
+  private var repository = ""
   private var worktree = ""
   private var settings: URL!
 
   override func setUpWithError() throws {
     try super.setUpWithError()
     repo = try TempGitRepo()
+    repository = try realPath(repo.root)
     worktree = repo.addWorktree("feature", branch: "feature")
     settings = try XCTUnwrap(AgentRecordRoots.override).agySettingsURL
   }
@@ -33,11 +35,9 @@ final class AgyWorktreeTrustTests: OrbeTestCase {
 
   func testTheTopOfAWorktreeInheritsTheTrustOfItsRepository() throws {
     let real = try realPath(worktree)
-    try trust("/elsewhere", repo.root)
+    try trust("/elsewhere", repository)
     XCTAssertEqual(folderToTrust(worktree), real)
-
-    try trust(try realPath(repo.root))
-    XCTAssertEqual(folderToTrust(real), real, "agy は、カレントフォルダの実際のパスで記録し、比べる")
+    XCTAssertEqual(folderToTrust(real), real)
 
     let managed = TestScratch.caseDir.appendingPathComponent("managed-settings.json")
     try FileManager.default.moveItem(at: settings, to: managed)
@@ -49,6 +49,22 @@ final class AgyWorktreeTrustTests: OrbeTestCase {
     XCTAssertNil(folderToTrust(nested), "agy は、信頼済みのフォルダの下の階層でも確認を出す")
   }
 
+  func testATrustedPathStandsOnlyForTheFolderItSpells() throws {
+    try trust(repository)
+    XCTAssertNotNil(folderToTrust(worktree), "前提: 本体の実際のパス")
+
+    let linked = try realPath(TestScratch.caseDir.path) + "/linked"
+    try FileManager.default.createSymbolicLink(atPath: linked, withDestinationPath: repository)
+    for (spelling, path) in [
+      ("信頼済みのパスが、信頼していないリポジトリへのリンクに置き換わった", linked),
+      (".. を含む", repository + "/../" + repo.dir.lastPathComponent),
+      ("末尾に / が付く", repository + "/"),
+    ] {
+      try trust(path)
+      XCTAssertNil(folderToTrust(worktree), spelling)
+    }
+  }
+
   func testNothingIsTrustedUnlessTheRepositoryItselfIs() throws {
     XCTAssertNil(folderToTrust(worktree), "設定ファイルが無い")
 
@@ -57,13 +73,13 @@ final class AgyWorktreeTrustTests: OrbeTestCase {
     XCTAssertTrue(repo.git(["clone", "-q", "--bare", repo.root, bare]).isSuccess)
     XCTAssertTrue(
       repo.git(["worktree", "add", "-q", "-b", "side", worktreeOfBare], in: bare).isSuccess)
-    try trust("/elsewhere", TestScratch.caseDir.path)
+    try trust("/elsewhere", try realPath(TestScratch.caseDir.path))
     XCTAssertNil(folderToTrust(worktree), "信頼済みなのは、本体のリポジトリの親フォルダ")
     XCTAssertNil(folderToTrust(worktreeOfBare), "本体の作業フォルダが無い bare リポジトリ")
 
     for broken in [
-      "", "{", #"{"theme":"dark"}"#, #"{"trustedWorkspaces":"\#(repo.root)"}"#,
-      #"{"trustedWorkspaces":["\#(repo.root)",1]}"#,
+      "", "{", #"{"theme":"dark"}"#, #"{"trustedWorkspaces":"\#(repository)"}"#,
+      #"{"trustedWorkspaces":["\#(repository)",1]}"#,
     ] {
       try write(broken)
       XCTAssertNil(folderToTrust(worktree), broken)
@@ -71,7 +87,7 @@ final class AgyWorktreeTrustTests: OrbeTestCase {
   }
 
   func testAFolderThatOnlyPointsAtATrustedRepositoryIsNotTrusted() throws {
-    try trust(repo.root)
+    try trust(repository)
     XCTAssertNotNil(folderToTrust(worktree), "前提: 本物の worktree")
     let files = FileManager.default
     let repositoryGit = repo.root + "/.git"

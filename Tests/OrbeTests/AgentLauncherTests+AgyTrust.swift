@@ -70,7 +70,8 @@ extension AgentLauncherTests {
     let agy = try placeAgy("echo 1.6.7")
     let repo = try TempGitRepo()
     let worktree = repo.addWorktree("feature", branch: "feature")
-    try trustInAgy(repo.root)
+    let repository = try realPath(repo.root)
+    try trustInAgy(repository)
     let wc = try makeController(AppStateFile(preferredLanguage: "ja", verifiedAgyPath: agy))
     let command = { (open: () throws -> Int) in
       let settings = try self.agySettings()
@@ -120,7 +121,7 @@ extension AgentLauncherTests {
     try trustInAgy("/elsewhere")
     XCTAssertEqual(try start(worktree), "\(asking) -i '頼み'", "本体のリポジトリの信頼を取り消した後")
 
-    try trustInAgy(repo.root)
+    try trustInAgy(repository)
     AppStatePersistence.update { $0.verifiedAgyPath = "/elsewhere/agy" }
     XCTAssertEqual(try start(worktree), "\(asking) -i '頼み'", "版を確かめたのは、別の agy")
   }

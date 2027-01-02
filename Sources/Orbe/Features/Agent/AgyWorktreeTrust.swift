@@ -30,13 +30,13 @@ enum AgyWorktreeTrust {
   }
 
   static func folderToTrust(startingIn folder: String, settings: URL) -> String? {
-    guard let checkout = mainCheckout(ofWorktreeAt: folder),
-      trustedFolders(in: settings).contains(checkout)
+    guard let checkout = mainCheckout(ofWorktreeAt: folder).flatMap(realPath),
+      trustedFolders(in: settings).contains(where: { $0.utf8.elementsEqual(checkout.utf8) })
     else { return nil }
     return realPath(folder)
   }
 
-  private static func mainCheckout(ofWorktreeAt folder: String) -> HarnessRepositoryScope? {
+  private static func mainCheckout(ofWorktreeAt folder: String) -> String? {
     let gitDir = "/.git"
     guard let target = HarnessRepositoryTarget.resolve(existingFolder: folder),
       target.scope.kind == .git, target.scope.path.hasSuffix(gitDir),
@@ -46,19 +46,15 @@ enum AgyWorktreeTrust {
         String(target.scope.path.dropLast(gitDir.count))),
       checkout != worktree
     else { return nil }
-    return checkout
+    return checkout.path
   }
 
-  private static func trustedFolders(in settings: URL) -> [HarnessRepositoryScope] {
+  private static func trustedFolders(in settings: URL) -> [String] {
     guard
       case .loaded(_, let data) = AgentRecordFile.read(at: settings.path, maxBytes: settingsLimit),
       let trusted = try? JSONDecoder().decode(Settings.self, from: data).trustedWorkspaces
     else { return [] }
-    return trusted.compactMap { path in
-      HarnessRepositoryTarget.expandPathResolvingSymlinks(path)
-        .map(HarnessRepositoryScope.canonicalizeMacOSPrefix)
-        .flatMap(HarnessRepositoryScope.directory)
-    }
+    return trusted
   }
 
   // agy は、カレントフォルダの実際のパスと、文字列で比べる。
