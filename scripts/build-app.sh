@@ -94,6 +94,7 @@ copy_info_strings() {
 }
 copy_info_strings "$ROOT/app" "$APP/Contents/Resources"
 cp "$ROOT/app/orbe-defaults.conf" "$APP/Contents/Resources/orbe-defaults.conf"
+cp "$ROOT/app/orbe-view-only.conf" "$APP/Contents/Resources/orbe-view-only.conf"  # 見ているだけの画面の surface に重ねる設定
 cp -R "$ROOT/app/zsh" "$APP/Contents/Resources/zsh"  # zsh 補完の ZDOTDIR shim（.zshenv + orbe-completion.zsh。GUI が ZDOTDIR をここへ向ける・署名対象）
 cp "$ROOT/app/completion-engine.js" "$APP/Contents/Resources/completion-engine.js"  # JSC 補完エンジン（inshellisense runtime + curated withfig spec の prebuilt バンドル・署名対象）
 mkdir -p "$APP/Contents/Resources/relay"

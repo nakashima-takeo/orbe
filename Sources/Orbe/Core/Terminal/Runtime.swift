@@ -12,6 +12,7 @@ final class Ghostty {
 
   let app: ghostty_app_t
   private(set) var config: ghostty_config_t
+  private(set) var viewOnlyConfig: ghostty_config_t?
 
   private var appearanceObservation: NSKeyValueObservation?
   private var colorScheme = TerminalSettings.ColorScheme.light
@@ -99,6 +100,23 @@ final class Ghostty {
     ghostty_app_update_config(app, new)
     ghostty_config_free(config)
     config = new
+    if let viewOnlyConfig { ghostty_config_free(viewOnlyConfig) }
+    viewOnlyConfig = nil
+    restoreViewOnlyConfig()
+  }
+
+  func updateConfig(of surface: ghostty_surface_t) {
+    guard self.surface(for: surface)?.isViewOnly == true else {
+      return ghostty_surface_update_config(surface, config)
+    }
+    let viewOnlyConfig = viewOnlyConfig ?? Config.viewOnly(config)
+    self.viewOnlyConfig = viewOnlyConfig
+    ghostty_surface_update_config(surface, viewOnlyConfig)
+  }
+
+  // ghostty_app_update_config は、すべての surface の設定を置き換える。
+  func restoreViewOnlyConfig() {
+    registry.values.forEach { $0.surface?.configDidChange() }
   }
 
   var configuredFontSize: Float {
@@ -129,7 +147,10 @@ final class Ghostty {
       self?.follow(observed.effectiveAppearance)
     }
     follow(application.effectiveAppearance)
-    if latestHostSettings == nil { ghostty_app_update_config(app, config) }
+    if latestHostSettings == nil {
+      ghostty_app_update_config(app, config)
+      restoreViewOnlyConfig()
+    }
   }
 
   private func follow(_ appearance: NSAppearance) {

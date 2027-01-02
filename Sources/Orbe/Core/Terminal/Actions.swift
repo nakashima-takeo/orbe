@@ -42,9 +42,10 @@ extension Ghostty {
         return true
       }
       if let surf = surface(of: target) {
-        ghostty_surface_update_config(surf, config)
+        updateConfig(of: surf)
       } else if let app {
         ghostty_app_update_config(app, config)
+        restoreViewOnlyConfig()
       }
       return true
 

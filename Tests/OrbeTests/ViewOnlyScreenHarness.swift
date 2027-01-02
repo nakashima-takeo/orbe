@@ -121,6 +121,16 @@ final class ScreenInWindow: SurfaceTerminal {
 }
 
 extension OrbeTestCase {
+  func stageViewOnlyConfig() throws {
+    let staged = try XCTUnwrap(BundledResources.root).appendingPathComponent("orbe-view-only.conf")
+    let repoRoot = URL(fileURLWithPath: #filePath)
+      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    try FileManager.default.copyItem(
+      at: repoRoot.appendingPathComponent("app/orbe-view-only.conf"), to: staged)
+    Ghostty.shared.reloadConfig()
+    addTeardownBlock { try? FileManager.default.removeItem(at: staged) }
+  }
+
   func screenInWindow(
     isAdditional: Bool = true, output: String = "ready", grid: TerminalGrid? = ScreenInWindow.grid,
     historyDelay: DispatchTimeInterval = .seconds(3)

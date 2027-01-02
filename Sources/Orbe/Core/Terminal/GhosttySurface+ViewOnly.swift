@@ -38,6 +38,7 @@ extension GhosttySurface {
       viewing = SurfaceViewing(
         columns: columns, rows: rows, width: size.width_px, height: size.height_px,
         usualFontSize: fontSize, fitted: gridSize)
+      Ghostty.shared.updateConfig(of: ptr)
       syncFocus()
     }
     viewing?.columns = columns
@@ -46,12 +47,13 @@ extension GhosttySurface {
   }
 
   func endViewing() {
-    guard viewing != nil else { return }
+    guard let ptr, viewing != nil else { return }
     screen.fit {
       restoreUsualSize()
       return gridSize
     }
     viewing = nil
+    Ghostty.shared.updateConfig(of: ptr)
     syncFocus()
     reportSize()
   }
@@ -63,6 +65,12 @@ extension GhosttySurface {
   // 文字の大きさは、利用者のキー割り当てと設定の読み直しでも変わる。
   func cellSizeDidChange() {
     guard let viewing, viewing.fitted != gridSize else { return }
+    refit()
+  }
+
+  func configDidChange() {
+    guard let ptr, isViewOnly else { return }
+    Ghostty.shared.updateConfig(of: ptr)
     refit()
   }
 
