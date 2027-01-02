@@ -75,7 +75,7 @@ Orbe は作業場所の準備・エージェントの起動・状態確認をま
 - [state](spec/control/state.md) — 全 workspace・タブの状態購読（`watch_state`）
 - [requests](spec/control/requests.md) — 答えを待つ質問・許可・計画の承認の、一覧・中身・デバイスからの答え（`get_request`・`answer_request`）
 - [remote](spec/control/remote.md) — ほかのデバイスとの接続（中継サーバーか Tailscale）・登録・許可動詞
-- [secure-channel](spec/control/secure-channel.md) — デバイスとの暗号化した接続・登録の承認・要求の遅れの上限
+- [secure-channel](spec/control/secure-channel.md) — デバイスとの暗号化した接続・登録の承認・要求の遅れの上限・端末の入出力
 - [relay](spec/control/relay.md) — 中継の要求と返事、Mac とデバイスの接続を対にする決まり
 - [relay-setup](spec/control/relay-setup.md) — 利用者の Cloudflare に置く中継サーバーの設置と、許可の安全境界
 - [instruct](spec/control/instruct.md) — デバイスからの次の指示（実行中のエージェントへの予約・取り消し）と完了の既読
