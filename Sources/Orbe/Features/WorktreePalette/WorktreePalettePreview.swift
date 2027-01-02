@@ -93,6 +93,8 @@ struct WorktreePalettePreview: View {
         Text(verbatim: " ").font(Font.theme.chrome).hidden()
         Text(verbatim: " ").font(Font.theme.meta).hidden()
       }
+    } else if let failure = model.source.failure {
+      failureReason(failure.text(l10n))
     } else if let item = model.selectedItem?.gitHubItem {
       WorktreePaletteItemPreview(model: model, item: item)
     } else if model.selectedItem == nil, let note = model.listSummary.gitHubNote {
@@ -104,6 +106,18 @@ struct WorktreePalettePreview: View {
       }
     } else {
       branchPreview
+    }
+  }
+
+  private func failureReason(_ reason: String) -> some View {
+    WorktreePalettePreviewFrame {
+      fontResolver.text(reason, base: Theme.Typography.meta)
+        .font(Font.theme.meta)
+        .foregroundStyle(Color.theme.textSecondary)
+        .lineLimit(12)
+        .lineSpacing(2)
+        .fixedSize(horizontal: false, vertical: true)
+        .help(reason)
     }
   }
 

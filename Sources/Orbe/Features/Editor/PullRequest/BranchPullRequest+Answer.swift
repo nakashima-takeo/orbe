@@ -3,6 +3,7 @@ import Foundation
 extension BranchPullRequest {
   enum Unavailable: Equatable {
     case notGit
+    case repositoryFailed(GitFailure)
     case detached
     case defaultBranch
     case ghMissing

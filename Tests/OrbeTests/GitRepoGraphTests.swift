@@ -213,7 +213,7 @@ final class GitRepoGraphTests: OrbeTestCase {
     var opened: GitRepo?
     let done = expectation(description: "open \(path)")
     GitRepo.open(cwd: path) {
-      opened = $0
+      opened = $0.repo
       done.fulfill()
     }
     wait(for: [done], timeout: 20)

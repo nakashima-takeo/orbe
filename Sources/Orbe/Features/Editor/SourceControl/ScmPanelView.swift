@@ -10,7 +10,7 @@ struct ScmPanelView: View {
 
   var body: some View {
     EditorSidebarPanel {
-      if panel.isManaged == false {
+      if panel.isUnavailable {
         EditorSidebarNote(text: l10n.string(.editorUnavailable))
       } else {
         ScmTabs(panel: panel)

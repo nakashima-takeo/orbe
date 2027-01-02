@@ -25,13 +25,13 @@ final class EditorPaneViewTests: OrbeTestCase {
 
     let point = pane.convert(
       NSPoint(x: pane.bodyRect.midX, y: pane.bodyRect.midY), to: pane.superview)
-    XCTAssertFalse(pane.hitTest(point) === pane, "文書を見せている間は中身がクリックを受ける")
+    XCTAssertTrue(
+      pane.hitTest(point)?.isDescendant(of: view) == true, "文書を見せている間は文書がクリックを受ける")
 
     tab.faces.editor.close(document)
     XCTAssertNil(pane.document)
     XCTAssertNil(view.superview)
     XCTAssertTrue(pane.focusTarget === pane)
-    XCTAssertTrue(pane.hitTest(point) === pane, "空状態では面自身が受ける")
   }
 
   func testSwitchingDocumentsSwapsTheSurfacesAndKeepsEachDocumentsState() throws {
@@ -111,10 +111,11 @@ final class EditorPaneViewTests: OrbeTestCase {
     let tab = LoneTab(cwd: "/tmp", editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.faces.view.editor
     let window = hostEditor(tab, width: 600)
+    placeOffscreen(window)
     window.makeFirstResponder(nil)
 
-    pane.mouseDown(with: .mouse(.leftMouseDown, at: pane.centerInWindow, in: window))
-    XCTAssertTrue(window.firstResponder === pane, "空状態では面自身")
+    try click(pane, at: NSPoint(x: pane.bodyRect.midX, y: pane.bodyRect.midY))
+    pumpMain(until: { window.firstResponder === pane }, "空状態の案内を押しても焦点が移らない")
 
     let document = try tab.faces.editor.open(try caseFile("m.txt", "x"), as: .pinned)
     window.makeFirstResponder(nil)

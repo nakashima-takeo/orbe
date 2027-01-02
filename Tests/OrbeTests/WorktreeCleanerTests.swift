@@ -371,7 +371,7 @@ extension WorktreeCleanerTests {
     var opened: GitRepo?
     let done = expectation(description: "GitRepo.open")
     GitRepo.open(cwd: dir.path) {
-      opened = $0
+      opened = $0.repo
       done.fulfill()
     }
     wait(for: [done], timeout: 20)

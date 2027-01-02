@@ -18,7 +18,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
 
   func openRepo() throws -> GitRepo {
     var repo: GitRepo?
-    GitRepo.open(cwd: root) { repo = $0 }
+    GitRepo.open(cwd: root) { repo = $0.repo }
     XCTAssertTrue(waitUntil(20) { repo != nil })
     return try XCTUnwrap(repo)
   }

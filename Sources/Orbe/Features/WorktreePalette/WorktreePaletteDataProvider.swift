@@ -21,6 +21,7 @@ final class WorktreePaletteDataProvider {
   var issuedProbeTargets: [String: [String]]?
   var probeGeneration = 0
   var probingPaths: [String: Int] = [:]
+  private var branchNameGeneration = 0
 
   var classificationPending: Bool { classificationPending(branchPRStates) }
 
@@ -62,7 +63,7 @@ final class WorktreePaletteDataProvider {
 
   private func factsChanged(_ change: WorktreeRepoFacts.Change) {
     switch change {
-    case .outsideRepository:
+    case .notOpened:
       rebuild()
     case .git(let classifying):
       openOpenLists()
@@ -80,14 +81,22 @@ final class WorktreePaletteDataProvider {
   }
 
   func checkBranchName(_ name: String) {
+    branchNameGeneration += 1
+    let generation = branchNameGeneration
     GitRepo.checkBranchName(name, cwd: facts.cwd, runner: facts.runner) { [weak self] isValid in
-      self?.model?.applyBranchNameCheck(name, isValid: isValid)
+      guard let self, generation == branchNameGeneration else { return }
+      model?.applyBranchNameCheck(name, isValid: isValid)
     }
   }
 
   func rebuild() {
-    guard let model, facts.isOutsideRepository || facts.hasLandedGit else { return }
-    guard !facts.isOutsideRepository else { return model.setSource(.directory(facts.cwd)) }
+    guard let model else { return }
+    switch facts.opening {
+    case nil: return
+    case .opened: guard facts.hasLandedGit else { return }
+    case .outside: return model.setSource(.directory(facts.cwd))
+    case .failed(let failure): return model.setSource(.failed(failure))
+    }
     let prStates = branchPRStates
     let rows = cleanProbes.map { postPrune in
       WorktreeCleanClassifier.rows(

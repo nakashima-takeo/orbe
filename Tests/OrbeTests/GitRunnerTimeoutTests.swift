@@ -183,7 +183,7 @@ final class GitRunnerTimeoutTests: OrbeTestCase {
     var repo: GitRepo?
     let opened = expectation(description: "GitRepo.open")
     GitRepo.open(cwd: fixture.root, runner: runner) {
-      repo = $0
+      repo = $0.repo
       opened.fulfill()
     }
     wait(for: [opened], timeout: 10)

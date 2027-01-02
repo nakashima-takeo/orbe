@@ -36,14 +36,28 @@ struct EditorEmptyView: View {
   }
 
   @ViewBuilder private var changes: some View {
-    if scm.isManaged == false {
+    switch scm.opening {
+    case nil: EmptyView()
+    case .opened: openedChanges
+    case .outside:
       EditorMessage(
         title: l10n.string(.editorScmUnavailableTitle), lead: l10n.string(.editorScmNotManaged))
-    } else if scm.tab == .graph {
-      if scm.isManaged == true, scm.graph?.commits.isEmpty == true {
+    case .failed(let failure):
+      EditorMessage(
+        title: l10n.string(.editorScmUnavailableTitle), lead: failure.text(l10n)
+      ) {
+        EditorLargeButton(title: l10n.string(.editorScmRefresh), action: scm.refresh)
+          .padding(.top, 12)
+      }
+    }
+  }
+
+  @ViewBuilder private var openedChanges: some View {
+    if scm.tab == .graph {
+      if scm.graph?.commits.isEmpty == true {
         EditorMessage(title: l10n.string(.editorScmNoCommits))
       }
-    } else if scm.isManaged == true, scm.rowsVersion > 0, scm.count == 0 {
+    } else if scm.rowsVersion > 0, scm.count == 0 {
       EditorMessage(
         title: l10n.string(.editorScmNoChanges), lead: l10n.string(.editorScmNoChangesLead))
     }

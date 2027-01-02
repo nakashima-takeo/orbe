@@ -38,8 +38,17 @@ extension DesignGallerySnapshotTests {
     let plain = try ScmFixtures.unmanagedScene(queriesRoot: queriesRoot, in: TestScratch.caseDir)
     defer { plain.cleanup() }
     plain.warmUp()
-    pumpMain(until: { plain.panel.isManaged == false }, "git 管理外と分かる")
+    pumpMain(until: { plain.panel.isUnavailable }, "git 管理外と分かる")
     try writePNG(
       plain.view, size: NSSize(width: 1100, height: 640), name: "editor_scm_nogit.png", dir: dir)
+
+    let unreadable = try ScmFixtures.scene(queriesRoot: queriesRoot, in: TestScratch.caseDir)
+    defer { unreadable.cleanup() }
+    try unreadable.git.makeUnreadable()
+    unreadable.warmUp()
+    pumpMain(until: { unreadable.panel.isUnavailable }, "調べられないと分かる")
+    try writePNG(
+      unreadable.view, size: NSSize(width: 1100, height: 640), name: "editor_scm_failed.png",
+      dir: dir)
   }
 }

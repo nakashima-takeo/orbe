@@ -2,7 +2,7 @@ import SwiftUI
 
 extension EditorBarRoot {
   @ViewBuilder var changesMiddle: some View {
-    if scm.isManaged == true {
+    if scm.opening?.repo != nil {
       if let branch = ScmBranch(scm.branch) {
         HStack(spacing: Self.spacing) {
           EditorBarSeparator()
@@ -18,7 +18,7 @@ extension EditorBarRoot {
   }
 
   @ViewBuilder var changesTrailing: some View {
-    if scm.isManaged == true {
+    if scm.opening?.repo != nil {
       ScmCommitButton(
         counts: commitPopup.panel.stagedLines?.counts, isOpen: commitPopup.isOpen,
         toggle: commitPopup.toggle)

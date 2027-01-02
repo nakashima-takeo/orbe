@@ -25,7 +25,7 @@ final class GitCollateralTests: OrbeTestCase {
     var opened: GitRepo?
     let done = expectation(description: "GitRepo.open")
     GitRepo.open(cwd: cwd) {
-      opened = $0
+      opened = $0.repo
       done.fulfill()
     }
     wait(for: [done], timeout: 10)

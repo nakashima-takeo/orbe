@@ -1,3 +1,4 @@
+import Darwin
 import OrbeTestSupport
 import XCTest
 
@@ -37,6 +38,54 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
       XCTAssertEqual(
         model.items.contains { $0.action == .createBranch(name: name) }, creatable, name)
     }
+  }
+
+  func testALateAnswerDoesNotReplaceTheAnswerToALaterCheckOfTheSameName() throws {
+    let repo = try makeRepository()
+    let name = "topic/new"
+    let clock = ManualClock()
+    let runner = GitRunner(clock: clock.waits)
+    func makePalette() -> (model: WorktreePaletteModel, provider: WorktreePaletteDataProvider) {
+      let model = WorktreePaletteModel()
+      model.query = name
+      let provider = WorktreePaletteDataProvider(
+        cwd: repo, model: model, localization: LocalizationStore(language: .ja),
+        worktreeTemplate: WorktreePathTemplate.defaultTemplate, runner: runner,
+        openLists: .idle())
+      return (model, provider)
+    }
+    func checkWaitingForItsConfig(_ provider: WorktreePaletteDataProvider) -> FileHandle {
+      let config = dir.appendingPathComponent("\(UUID().uuidString).fifo").path
+      XCTAssertEqual(mkfifo(config, 0o600), 0)
+      TestEnvironment.set(["GIT_CONFIG_GLOBAL": config])
+      provider.checkBranchName(name)
+      var writer: Int32 = -1
+      pumpMain(
+        until: {
+          writer = Darwin.open(config, O_WRONLY | O_NONBLOCK)
+          return writer >= 0
+        }, "前提: git が設定の読み込みで止まる")
+      TestEnvironment.set(["GIT_CONFIG_GLOBAL": "/dev/null"])
+      return FileHandle(fileDescriptor: writer, closeOnDealloc: true)
+    }
+    func fail(_ config: FileHandle) throws {
+      try config.write(contentsOf: Data("[".utf8))
+      try config.close()
+    }
+
+    let askedTwice = makePalette()
+    let askedOnce = makePalette()
+    let earlier = checkWaitingForItsConfig(askedTwice.provider)
+    let only = checkWaitingForItsConfig(askedOnce.provider)
+    askedTwice.provider.checkBranchName(name)
+    pumpMain(until: { askedTwice.model.branchNameAnswer?.isValid == true }, "後の確認の答えが届かない")
+
+    try fail(earlier)
+    pumpMain(until: { clock.asleep.count == 1 }, "前の確認の git が終わらない")
+    try fail(only)
+    pumpMain(
+      until: { askedOnce.model.branchNameAnswer?.isValid == false }, "前提: 遅れた失敗も、答えとして届く")
+    XCTAssertEqual(askedTwice.model.branchNameAnswer?.isValid, true, "前の確認の失敗が、後の答えを上書きする")
   }
 
   func testOutsideARepositoryListsOnlyThisDirectory() {
