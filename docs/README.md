@@ -33,7 +33,7 @@ Orbe は作業場所の準備・エージェントの起動・状態確認をま
 
 - [core](spec/terminal/core.md) — libghostty 埋め込みの土台・入力・IME・スクロールバック検索・ライフサイクル
 - [libghostty](spec/terminal/libghostty.md) — 埋め込むエンジンの外部契約
-- [host](spec/terminal/host.md) — 画面なしでシェルを動かす端末ホスト（プロセス・専有・通信・入れ替え）
+- [host](spec/terminal/host.md) — 画面なしでシェルを動かす端末ホスト（プロセス・専有・複数の画面・通信・入れ替え）
 - [links](spec/terminal/links.md) — リンクを開く（プレビュー・安全判定・開き先）
 
 **chrome/ — GUI の枠**

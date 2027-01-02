@@ -1,7 +1,7 @@
 ---
 title: 設定
 description: キュレート既定・ユーザー設定・gui.conf の 3 層後勝ち構成と外観・透過・実効設定の反映契約
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # 設定
@@ -16,6 +16,7 @@ Orbe の既定を効かせつつ `~/.config/ghostty` を尊重し、GUI 変更�
 - **フォントと CJK/記号**: `font-family` はプライマリ等幅 1 本（JetBrainsMono Nerd Font）に絞り、補助フォント（非カラー版）はプロセス登録で discovery 候補に留める。日本語とシンボル制約内の囲み英数字・記号は `Hiragino Sans W3` へ固定し VS16 絵文字点は切り欠く。
 - **gui.conf 書出**: [settings](../palette/settings.md) は明示値のみ sparse 出力するが、絵文字 `font-codepoint-map` は常時分岐する（Noto は同梱 map、Apple は非出力）。`font-family` は空値リセット後に 1 本再指定する。
 - **安全・操作既定**: `shell-integration-features = no-cursor,no-title,no-path`（[chrome](../chrome/chrome.md) 競合と `orbe`→`Orbe` 誤解決防止 → [cli](../control/cli.md)）、`macos-option-as-alt = true`（[api](../control/api.md) 非依存）、`clipboard-read = deny`（[terminal/core](../terminal/core.md)）、選択コピー・中クリック貼付を既定とする。
+- **見ているだけの画面の上書き**: 見ているだけの画面（[host](../terminal/host.md)）だけに、3 層の結果へ同梱の `app/orbe-view-only.conf` を重ね、プログラムによるクリップボードへの書き込みを止める。同じ出力をすべての画面が処理するので、止めないと、見ているだけの画面がある Mac のクリップボードまで書き換わるため。操作中になると 3 層の結果へ戻す。重ねるときに利用者の設定ファイルは読み直さない（未反映の編集が、その画面だけに効くため）。
 
 ## 実効設定・反映・外観透過
 
