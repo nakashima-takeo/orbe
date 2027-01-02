@@ -72,11 +72,14 @@ extension HarnessHub {
   func sendNow(_ queuedInputId: UUID) {
     guard acceptsSteering else { return }
     releaseNextTurnModelIfRunning()
-    guard nextTurnModel != nil else {
+    guard let kind = nextTurnModel?.selection.kind else {
       rootSession.sendNow(queuedInputId)
       return
     }
-    guard rootSession.beginHandoff(sending: queuedInputId) else { return }
+    let commands =
+      kind == rootSession.kind
+      ? rootSession.cliCommands : kind.cliCommands(from: storedCommands(for: kind))
+    guard rootSession.beginHandoff(sending: queuedInputId, using: commands) else { return }
     cancelPermissionHooks { $0 == rootSession.id }
     setNextTurnPhase(.applying)
   }

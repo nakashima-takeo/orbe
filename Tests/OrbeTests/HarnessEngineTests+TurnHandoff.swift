@@ -172,6 +172,41 @@ extension HarnessEngineTests {
       ])
   }
 
+  func testACommandJoinsTheHandoffOnlyWhenTheSelectedCLIReadsItInsideAPrompt() throws {
+    let store = HarnessConversationStore.open()
+    defer { store.close() }
+    for (kind, name) in [(HarnessAgentKind.claude, "deploy"), (.codex, "$deploy")] {
+      store.updateCLICommands(
+        [.init(name: name, description: "")], kind: kind, cwd: TestScratch.caseDir.path)
+    }
+    let command = "/deploy\n!say 配置"
+    for (current, selected, joins) in [
+      (HarnessAgentKind.claude, HarnessAgentKind.codex, true), (.codex, .claude, false),
+    ] {
+      let log = HarnessPromptLog()
+      let hub = try startHub(
+        kind: current,
+        launcher: Support.fakeLauncher(defaultArgs: ["--steering"] + log.launchArguments),
+        store: store)
+      defer { Support.shutdown(hub) }
+      let gate = gatePath("finish-\(current)")
+      Support.startSteerableTurn("!say 前半\n!await-file \(gate)", in: hub)
+      try select(selected, in: hub)
+      try Support.queueAndSendNow(command, in: hub)
+      XCTAssertEqual(hub.nextTurnModel?.phase, joins ? .applying : .waiting, "\(selected)")
+      try open(gate)
+      Support.waitForOutcomes(in: hub, atLeast: joins ? 1 : 2)
+
+      let prompt = try XCTUnwrap(log.texts.last)
+      if joins {
+        XCTAssertTrue(prompt.contains("\n$deploy\n!say 配置\n"), prompt)
+      } else {
+        XCTAssertEqual(prompt, command, "コマンドは単独で送る")
+      }
+      XCTAssertEqual(rows(hub).last, "完了 \(selected.rawValue) fake-large")
+    }
+  }
+
   func testStoppingAHandoffReturnsTheInputAndKeepsTheSelection() throws {
     for stopsWhileConnecting in [false, true] {
       let hub = try startHub(
@@ -274,14 +309,15 @@ extension HarnessEngineTests {
   private func startHub(
     kind: HarnessAgentKind = .claude,
     contextProvider: HarnessContextProvider = TrustingContextProvider(),
-    launcher: HarnessAdapterLauncher? = nil
+    launcher: HarnessAdapterLauncher? = nil,
+    store: HarnessConversationStore? = nil
   ) throws -> HarnessHub {
     try Support.awaitMain {
       try await HarnessHub.start(
         Support.makeOptions(
           kind: kind, model: "fake-small",
           launcher: launcher ?? Support.fakeLauncher(defaultArgs: ["--steering"]),
-          contextProvider: contextProvider))
+          contextProvider: contextProvider, store: store))
     }
   }
 

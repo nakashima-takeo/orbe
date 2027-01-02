@@ -9,7 +9,7 @@ extension HarnessSession {
 
   func sendNow(_ itemId: UUID) {
     guard acceptsSteering, let turn, let index = sendNowTargetIndex(itemId) else { return }
-    if !kind.runsOwnCommandsDuringTurn, isCLICommand(inbox[index].delivery) {
+    if !kind.runsOwnCommandsDuringTurn, isCLICommand(inbox[index].delivery, in: cliCommands) {
       deferToNextTurn(itemId)
     } else {
       inbox[index].sendNow = .steering
@@ -18,9 +18,9 @@ extension HarnessSession {
     host?.onSessionStateChanged(self)
   }
 
-  func beginHandoff(sending itemId: UUID) -> Bool {
+  func beginHandoff(sending itemId: UUID, using commands: [HarnessCLICommand]) -> Bool {
     guard acceptsSteering, let turn, let index = sendNowTargetIndex(itemId) else { return false }
-    guard !isCLICommand(inbox[index].delivery) else {
+    guard !isCLICommand(inbox[index].delivery, in: commands) else {
       deferToNextTurn(itemId)
       host?.onSessionStateChanged(self)
       return false
@@ -66,9 +66,11 @@ extension HarnessSession {
     inbox.firstIndex { $0.id == itemId && $0.isSendNowTarget }
   }
 
-  private func isCLICommand(_ delivery: HarnessDelivery) -> Bool {
+  private func isCLICommand(
+    _ delivery: HarnessDelivery, in commands: [HarnessCLICommand]
+  ) -> Bool {
     guard let command = delivery.cliCommandInput, !command.name.contains("/") else { return false }
-    return command.prompt(using: cliCommands).hasPrefix("/")
+    return command.prompt(using: commands).hasPrefix("/")
   }
 
   private func deferToNextTurn(_ itemId: UUID) {
