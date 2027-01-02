@@ -93,7 +93,9 @@ extension DesignFlowSnapshotTests {
       source.isRootTurnRunning = true
     case .failed, .handoffFailed:
       source.nextTurnModel?.phase = .failed(
-        .init(changesCLI: selection?.kind == .codex, returnsInput: true))
+        .init(
+          changesCLI: selection?.kind == .codex, returnsInput: true,
+          stopsTurn: stage == .handoffFailed))
     case .running, .queued, .applied: break
     }
     source.queuedHumanInputs =

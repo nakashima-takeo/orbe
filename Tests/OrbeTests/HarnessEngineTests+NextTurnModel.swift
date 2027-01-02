@@ -98,7 +98,10 @@ extension HarnessEngineTests {
     hub.submitHuman("!say 次のターン")
     try finishTurn()
     pumpMain(
-      until: { hub.nextTurnModel?.phase == .failed(.init(changesCLI: true, returnsInput: true)) },
+      until: {
+        hub.nextTurnModel?.phase
+          == .failed(.init(changesCLI: true, returnsInput: true, stopsTurn: false))
+      },
       timeout: Support.timeout, "切替の失敗")
 
     XCTAssertEqual(returned, ["!say 次のターン"])
@@ -146,7 +149,10 @@ extension HarnessEngineTests {
 
     try hub.answer(inquiryId: reporting.id, with: .permission(optionId: "allow"))
     pumpMain(
-      until: { hub.nextTurnModel?.phase == .failed(.init(changesCLI: false, returnsInput: false)) },
+      until: {
+        hub.nextTurnModel?.phase
+          == .failed(.init(changesCLI: false, returnsInput: false, stopsTurn: false))
+      },
       timeout: Support.timeout, "報告で始まるターンの直前に行う切替の失敗")
     XCTAssertEqual(Support.outcomeCount(in: hub), 2, "元のモデルでターンを始めない")
 

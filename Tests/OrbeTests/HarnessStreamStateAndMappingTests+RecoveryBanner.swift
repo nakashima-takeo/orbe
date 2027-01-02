@@ -85,12 +85,16 @@ extension HarnessStreamStateAndMappingTests {
     for (kind, name, failure, expected) in [
       (
         HarnessAgentKind.claude, "sonnet",
-        HarnessNextTurnModel.Failure(changesCLI: false, returnsInput: false),
+        HarnessNextTurnModel.Failure(changesCLI: false, returnsInput: false, stopsTurn: false),
         "sonnet に切り替えられませんでした。続けるには発言を送信してください。"
       ),
       (
-        .codex, "gpt-5.4", .init(changesCLI: true, returnsInput: true),
+        .codex, "gpt-5.4", .init(changesCLI: true, returnsInput: true, stopsTurn: false),
         "codex に接続できませんでした。発言は送信していません。"
+      ),
+      (
+        .claude, "sonnet", .init(changesCLI: false, returnsInput: true, stopsTurn: true),
+        "sonnet に切り替えられませんでした。作業は途中で止まり、発言は送信していません。"
       ),
     ] {
       model.previewSource?.nextTurnModel = HarnessNextTurnModel(

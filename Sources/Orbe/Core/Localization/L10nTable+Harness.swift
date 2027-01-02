@@ -153,6 +153,10 @@ extension L10n {
     .harnessBannerNextTurnConnectFailed: ("%@ に接続できませんでした。", "Couldn't connect to %@."),
     .harnessBannerNextTurnSwitchFailed: ("%@ に切り替えられませんでした。", "Couldn't switch to %@."),
     .harnessBannerNextTurnInputReturned: ("発言は送信していません。", " Your message was not sent."),
+    .harnessBannerNextTurnWorkStopped: (
+      "作業は途中で止まり、発言は送信していません。",
+      " The work stopped partway, and your message was not sent."
+    ),
     .harnessBannerNextTurnContinue: (
       "続けるには発言を送信してください。", " Send a message to continue."
     ),

@@ -226,7 +226,8 @@ extension HarnessEngineTests {
 
       XCTAssertEqual(returned, ["!say 残り", "!say 返事"])
       XCTAssertEqual(
-        hub.nextTurnModel?.phase, .failed(.init(changesCLI: true, returnsInput: true)))
+        hub.nextTurnModel?.phase,
+        .failed(.init(changesCLI: true, returnsInput: true, stopsTurn: true)))
       XCTAssertEqual(rows(hub).suffix(2).first, "モデル failed fake-large")
       XCTAssertEqual(
         Probe.outcomes(hub), [.cancelled(cause: .modelSwitchFailed, waits: [.child("s2")])])

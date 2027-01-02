@@ -89,7 +89,7 @@ extension HarnessHub {
       return .applied
     case .rejected(let reason) where !isStopped():
       closeOpenGroups(for: rootSession)
-      recordNextTurnFailure(next.selection, reason: reason)
+      recordNextTurnFailure(next.selection, reason: reason, stopsTurn: turn != nil)
       return .failed
     case .cancelled, .aborted, .notSelected, .rejected:
       setNextTurnPhase(.waiting)
@@ -145,7 +145,9 @@ extension HarnessHub {
     }
   }
 
-  private func recordNextTurnFailure(_ selection: HarnessModelTargetSelection, reason: String) {
+  private func recordNextTurnFailure(
+    _ selection: HarnessModelTargetSelection, reason: String, stopsTurn: Bool
+  ) {
     let root = rootSession
     let changesCLI = selection.kind != root.kind
     let entry = HarnessModelEntry(
@@ -153,7 +155,8 @@ extension HarnessHub {
       current: root.currentModel,
       options: changesCLI ? [] : root.currentModelChoice?.options ?? [], error: reason)
     stopRoot(recording: .model(entry)) { returnsInput in
-      nextTurnModel?.phase = .failed(.init(changesCLI: changesCLI, returnsInput: returnsInput))
+      nextTurnModel?.phase = .failed(
+        .init(changesCLI: changesCLI, returnsInput: returnsInput, stopsTurn: stopsTurn))
     }
   }
 }

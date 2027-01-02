@@ -1619,6 +1619,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessBannerNextTurnConnectFailed
   case harnessBannerNextTurnSwitchFailed
   case harnessBannerNextTurnInputReturned
+  case harnessBannerNextTurnWorkStopped
   case harnessBannerNextTurnContinue
   case harnessBannerFreshConnectFailed
   case harnessBannerFreshFolderMissing

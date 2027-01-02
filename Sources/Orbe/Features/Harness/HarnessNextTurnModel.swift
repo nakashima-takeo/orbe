@@ -31,6 +31,7 @@ struct HarnessNextTurnModel: Equatable, Sendable {
   struct Failure: Equatable, Sendable {
     let changesCLI: Bool
     let returnsInput: Bool
+    let stopsTurn: Bool
   }
 
   let selection: HarnessModelTargetSelection
@@ -51,9 +52,12 @@ extension HarnessNextTurnModel {
       failure.changesCLI
       ? .formatString(.harnessBannerNextTurnConnectFailed, selection.kind.rawValue)
       : .formatString(.harnessBannerNextTurnSwitchFailed, model ?? selection.kind.rawValue)
-    let guidance: HarnessDisplayText = .key(
-      failure.returnsInput
-        ? .harnessBannerNextTurnInputReturned : .harnessBannerNextTurnContinue)
-    return .joined(separator: "", [message, guidance])
+    let guidance: L10nKey =
+      switch (failure.stopsTurn, failure.returnsInput) {
+      case (true, _): .harnessBannerNextTurnWorkStopped
+      case (false, true): .harnessBannerNextTurnInputReturned
+      case (false, false): .harnessBannerNextTurnContinue
+      }
+    return .joined(separator: "", [message, .key(guidance)])
   }
 }
