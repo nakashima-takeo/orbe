@@ -125,8 +125,7 @@ extension SurfaceView {
     _ state: ghostty_input_mouse_state_e, _ button: ghostty_input_mouse_button_e, _ event: NSEvent
   ) {
     mousePos(event)
-    guard let surface = surfacePtr else { return }
-    _ = ghostty_surface_mouse_button(surface, state, button, ghosttyMods(event.modifierFlags))
+    surface?.sendMouseButton(state, button, mods: ghosttyMods(event.modifierFlags))
   }
 
   private static func mouseButton(_ buttonNumber: Int) -> ghostty_input_mouse_button_e {

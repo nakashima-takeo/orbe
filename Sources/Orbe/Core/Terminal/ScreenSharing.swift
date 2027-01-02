@@ -1,7 +1,7 @@
 import OrbeTerminalCore
 import OrbeTerminalWire
 
-// 1 つの端末を複数の画面で見るときの、画面の要求の順序。大きさの知らせが届くまでは何も決めない。
+// 1 つの端末を複数の画面で見るときの、画面の要求の順序と操作の引き継ぎ。大きさの知らせが届くまでは何も決めない。
 struct ScreenSharing {
   struct ScreenRequest: Equatable {
     var encoding: ScreenEncoding?
@@ -14,10 +14,16 @@ struct ScreenSharing {
   }
 
   private static let historyRows = 2_000
+  // 描画の部品が、打鍵と関係なく書く列。フォーカス、配色、表示、クリップボードの応答。
+  private static let automaticInputs = ["\u{1b}[I", "\u{1b}[O"].map { Array($0.utf8) }
+  private static let automaticPrefixes = ["\u{1b}[?997;", "\u{1b}[?999;", "\u{1b}]5522;"]
+    .map { Array($0.utf8) }
 
   private(set) var grid: TerminalGrid?
   private(set) var isAdditional = false
   private(set) var isReclaimingControl = false
+  var isInKeystroke = false
+  private var hasTakenControl = false
   private var isFitting = false
   private var isSettled = true
   private var needed: ScreenRequest?
@@ -46,6 +52,7 @@ struct ScreenSharing {
     isReclaimingControl = false
     if previous == nil { toldSize = size }
     if next.isInControl {
+      hasTakenControl = false
       if wasViewOnly { needScreen() }
     } else {
       let isUnchanged = !wasViewOnly || previous?.hasSameSize(as: next) == true
@@ -111,6 +118,21 @@ struct ScreenSharing {
   mutating func needHistory() {
     guard isShared, needed == nil, awaited == nil else { return }
     needed = ScreenRequest(historyRows: Self.historyRows)
+  }
+
+  mutating func takeControl() -> Bool {
+    guard isViewOnly, !hasTakenControl else { return false }
+    hasTakenControl = true
+    return true
+  }
+
+  mutating func takeControl(writing input: [UInt8]) -> Bool {
+    guard isInKeystroke, !Self.isAutomatic(input) else { return false }
+    return takeControl()
+  }
+
+  private static func isAutomatic(_ input: [UInt8]) -> Bool {
+    automaticInputs.contains(input) || automaticPrefixes.contains { input.starts(with: $0) }
   }
 }
 

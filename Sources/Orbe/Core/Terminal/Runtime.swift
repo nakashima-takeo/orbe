@@ -184,6 +184,7 @@ final class Ghostty {
   private static func completeClipboardRead(
     _ surface: ghostty_surface_t, state: UnsafeMutableRawPointer?, text: String?, listsText: Bool
   ) {
+    shared.surface(for: surface)?.takeControlIfHandlingMouseButton()
     let mime = Array("text/plain".utf8CString)
     let data = Array((text ?? "").utf8CString)
     mime.withUnsafeBufferPointer { mime in

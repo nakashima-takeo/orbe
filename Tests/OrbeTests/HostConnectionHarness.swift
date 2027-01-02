@@ -306,6 +306,10 @@ final class ConnectedScreen {
     connection.open(id, settings: settings, isVisible: true, over: descriptor)
   }
 
+  func view(_ id: TerminalID, name: String) {
+    connection.view(id, name: name, isVisible: true, over: descriptor)
+  }
+
   func startSurface() throws {
     let frame = NSRect(x: 0, y: 0, width: 800, height: 600)
     let screen = HostScreen(connection, staysOpenAfterExit: false)
@@ -321,6 +325,10 @@ final class ConnectedScreen {
 
   func resize(width: UInt32 = 1600, height: UInt32 = 1200) {
     ghostty_surface_set_size(surface?.ptr, width, height)
+  }
+
+  func layOut(width: UInt32, height: UInt32) {
+    surface?.setSize(width: width, height: height, scale: 2)
   }
 
   func show() throws {

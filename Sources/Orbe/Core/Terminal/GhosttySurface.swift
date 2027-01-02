@@ -8,6 +8,7 @@ final class GhosttySurface {
   let inputs: TerminalInputQueue
   let screen: HostScreen
   private(set) var isHandlingInput = false
+  private(set) var isHandlingMouseButton = false
   private(set) var isVisible = false
   private var isFocused = false
   var viewing: SurfaceViewing?
@@ -33,7 +34,7 @@ final class GhosttySurface {
       HostScreen.from(userdata!).resize(
         TerminalSize(columns: columns, rows: rows, cellWidth: cellWidth, cellHeight: cellHeight))
     }
-    external.clear_cb = { HostScreen.from($0!).connection.clear() }
+    external.clear_cb = { HostScreen.from($0!).clear() }
     external.reset_cb = { HostScreen.from($0!).connection.reset() }
     let created: ghostty_surface_t? = withUnsafePointer(to: external) {
       var sc = configuration
@@ -109,6 +110,9 @@ final class GhosttySurface {
     guard let ptr else { return }
     isHandlingInput = true
     defer { isHandlingInput = false }
+    let mayTakeControl = isViewOnly && input.isKeystroke
+    if mayTakeControl { screen.beginKeystroke() }
+    defer { if mayTakeControl { screen.endKeystroke() } }
     switch input {
     case .text(let text):
       text.withCString { ghostty_surface_text(ptr, $0, UInt(text.utf8.count)) }
@@ -121,6 +125,16 @@ final class GhosttySurface {
   func perform(_ action: String) {
     guard let ptr else { return }
     action.withCString { _ = ghostty_surface_binding_action(ptr, $0, UInt(action.utf8.count)) }
+  }
+
+  func sendMouseButton(
+    _ state: ghostty_input_mouse_state_e, _ button: ghostty_input_mouse_button_e,
+    mods: ghostty_input_mods_e
+  ) {
+    guard let ptr else { return }
+    isHandlingMouseButton = true
+    defer { isHandlingMouseButton = false }
+    _ = ghostty_surface_mouse_button(ptr, state, button, mods)
   }
 
   func isBinding(

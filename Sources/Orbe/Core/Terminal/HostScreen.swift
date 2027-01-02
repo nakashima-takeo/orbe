@@ -14,12 +14,14 @@ final class HostScreen {
   private enum StepAfterInput {
     case send(TerminalInputQueue.ControlInput)
     case leave(() -> Void)
+    case beginKeystroke
+    case endKeystroke
     case resumeReceiving(DispatchSemaphore)
 
     var needsInput: Bool {
       switch self {
       case .send, .leave: true
-      case .resumeReceiving: false
+      case .beginKeystroke, .endKeystroke, .resumeReceiving: false
       }
     }
   }
@@ -65,10 +67,19 @@ final class HostScreen {
 
   // surface のロックの中から呼ばれるので、surface の関数を呼ばず、待たない。
   func write(_ input: [UInt8]) {
-    let isAccepted = lock.withLock {
-      acceptsInput || stepsAfterInput.contains(where: \.needsInput)
+    let (isAccepted, takesControl) = lock.withLock {
+      let isAccepted = acceptsInput || stepsAfterInput.contains(where: \.needsInput)
+      return (isAccepted, isAccepted && sharing.takeControl(writing: input))
     }
+    if takesControl { connection.takeControl() }
     if isAccepted { connection.write(input) }
+  }
+
+  // surface のロックの中から呼ばれるので、surface の関数を呼ばず、待たない。
+  // プロンプトでの消去は、surface が改ページをシェルへ書く。打鍵の入力ではない。
+  func clear() {
+    lock.withLock { sharing.isInKeystroke = false }
+    connection.clear()
   }
 
   // surface のロックの中から呼ばれるので、surface の関数を呼ばず、待たない。
@@ -142,6 +153,8 @@ final class HostScreen {
     switch step {
     case .send(let input): connection.send(input)
     case .leave(let leave): DispatchQueue.main.async(execute: leave)
+    case .beginKeystroke: lock.withLock { sharing.isInKeystroke = true }
+    case .endKeystroke: lock.withLock { sharing.isInKeystroke = false }
     case .resumeReceiving(let hasApplied): hasApplied.signal()
     case nil: return false
     }
@@ -242,6 +255,13 @@ final class HostScreen {
 extension HostScreen {
   var isControlVacant: Bool { lock.withLock { sharing.isControlVacant } }
   var isReclaimingControl: Bool { lock.withLock { sharing.isReclaimingControl } }
+
+  func beginKeystroke() { _ = waitForInput(before: .beginKeystroke) }
+  func endKeystroke() { _ = waitForInput(before: .endKeystroke) }
+
+  func takeControl() {
+    if lock.withLock({ sharing.takeControl() }) { connection.takeControl() }
+  }
 
   // 端末の大きさは、surface のスレッドが後から変える。途中の大きさでは画面を求めない。
   func fit(reclaimsControl: Bool = false, _ body: () -> TerminalSize) {

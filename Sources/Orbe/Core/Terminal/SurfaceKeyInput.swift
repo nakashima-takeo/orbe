@@ -15,6 +15,10 @@ struct SurfaceKeyInput {
       consumedMods: GHOSTTY_MODS_NONE)
   }
 
+  var isModifierOnly: Bool {
+    UInt16(exactly: keycode).flatMap { SurfaceView.modifierAction(keyCode: $0, flags: []) } != nil
+  }
+
   static func textCarriesToKey(_ text: String) -> Bool {
     guard let first = text.utf8.first else { return false }
     return first >= 0x20 && first != 0x7F

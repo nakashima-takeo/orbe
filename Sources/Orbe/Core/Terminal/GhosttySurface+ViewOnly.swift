@@ -58,6 +58,11 @@ extension GhosttySurface {
     reportSize()
   }
 
+  // 中クリックの貼り付けは引き継ぐ。プログラムが求めた読み取りは引き継がない。
+  func takeControlIfHandlingMouseButton() {
+    if isHandlingMouseButton { screen.takeControl() }
+  }
+
   func changeFontSize(_ action: String) {
     if !isViewOnly { performBinding(action) }
   }
@@ -174,5 +179,16 @@ extension SurfaceViewing {
 
   fileprivate func isFitted(_ size: TerminalSize) -> Bool {
     size == fitted && (size.columns, size.rows) == (columns, rows)
+  }
+}
+
+extension TerminalInputQueue.ScreenInput {
+  var isKeystroke: Bool {
+    switch self {
+    case .text: true
+    case .key(let key, let action, let composing):
+      action != GHOSTTY_ACTION_RELEASE && !composing && !key.isModifierOnly
+    case .binding: false
+    }
   }
 }
