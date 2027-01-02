@@ -14,13 +14,9 @@ extension RemoteMacs {
     let reply: StartConversationReply
     do throws(Failure) {
       reply = try await send(request, as: start)
-    } catch .noResponse {
-      await wait(upTo: nil) { [weak self] in
-        guard let self else { return true }
-        return lists(start) || self.link(start.mac) !== link || link?.status == .connected
-      }
-      if lists(start) { return .received }
-      throw self.link(start.mac) === link ? .unlisted : .unconfirmed
+    } catch {
+      try await confirm(error, sentOver: link) { lists(start) }
+      return .received
     }
     let tab = reply.tabId.map { TabRef(mac: workspace.mac, id: $0) }
     if let tab, [.started, .notStarted].contains(reply.outcome) {

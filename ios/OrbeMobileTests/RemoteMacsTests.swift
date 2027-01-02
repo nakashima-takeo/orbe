@@ -39,14 +39,14 @@ import Testing
 
   func makeMacs(
     _ link: FakeLink, registering registration: FakeRegistration? = nil,
-    retryInterval: Duration = .zero
+    retryInterval: Duration = .zero, listTimeout: Duration = .seconds(60)
   ) throws -> RemoteMacs {
     var store = RegistrationStore(folder: folder)
     try store.save(key: Data([7]), for: mac.id)
     try store.save(mac)
     return RemoteMacs(
       folder: folder, links: makeLinks(link, registering: registration), pushKeys: pushKeys.keys,
-      retryInterval: retryInterval)
+      retryInterval: retryInterval, listTimeout: listTimeout)
   }
 
   func register(
@@ -150,7 +150,7 @@ import Testing
     #expect(try await macs.instruct(tab, "続けて", attempt: attempt) == .started)
     #expect(
       macs.conversation(of: tab)
-        == .loaded(Conversation(prompt: Excerpt(text: "続けて"), isAwaitingResponse: true)))
+        == .loaded(Conversation("続けて", response: "応答", answersPrompt: false).sentHere))
     #expect(link.instructions.map(\.requestId) == Array(repeating: attempt, count: 4))
     #expect(Set(link.deadlines).count == 1, "送り直しで、期限が延びた")
     link.replies = [.failure(.unavailable(message: ""))]
@@ -323,7 +323,7 @@ import Testing
 }
 
 extension Conversation {
-  fileprivate init(_ prompt: String?, _ response: String) {
+  init(_ prompt: String?, _ response: String) {
     self.init(
       prompt: prompt.map { Excerpt(text: $0) },
       response: Response(text: Excerpt(text: response)))

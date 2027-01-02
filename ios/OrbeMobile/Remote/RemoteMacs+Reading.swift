@@ -9,10 +9,11 @@ struct Reading<Value: Equatable & Sendable> {
 }
 
 extension Reading where Value == Conversation {
+  var conversation: Conversation? { if case .loaded(let value) = value { value } else { nil } }
+
   fileprivate var hasMessageWithoutState: Bool {
-    guard case .tab(let tab) = row, tab.agentState == nil, case .loaded(let conversation) = value
-    else { return false }
-    return conversation.message != nil
+    guard case .tab(let tab) = row, tab.agentState == nil else { return false }
+    return conversation?.message != nil
   }
 }
 
@@ -29,6 +30,13 @@ enum ReadRow: Equatable, Sendable {
     let isDormant: Bool
     let holdsClearedMessage: Bool
     let startState: String?
+    var queued: [UUID]
+  }
+
+  fileprivate func isSameState(as other: ReadRow?) -> Bool {
+    guard case .tab(var tab) = self, case .tab(let before) = other else { return false }
+    tab.queued = before.queued
+    return tab == before
   }
 
   fileprivate var doneAt: Date? {
@@ -74,10 +82,19 @@ struct Readings {
     return !tab.showsScreen(insteadOf: conversation)
   }
 
-  mutating func expect(_ prompt: String, in tab: TabRef) {
-    guard let row = conversations[tab]?.row else { return }
-    let conversation = Conversation(prompt: Excerpt(text: prompt), isAwaitingResponse: true)
-    conversations[tab] = Reading(value: .loaded(conversation), row: row)
+  // 送信の結果が届く前に、指示が載った会話や、応答まで終わった会話を読み終えていることがある。
+  mutating func expect(_ prompt: String, in tab: TabRef, after before: Conversation?) {
+    guard let last = conversations[tab] else { return }
+    var read = last.conversation ?? before ?? Conversation()
+    let followed = read.followed(by: prompt)
+    if before.map(read.hasSameExchange) ?? (read.prompt != followed.prompt) {
+      read = followed
+    } else if read.isInProgress, read.response?.answersPrompt != true,
+      read.prompt == followed.prompt
+    {
+      read.isPromptSentHere = true
+    }
+    conversations[tab] = Reading(value: .loaded(read), row: last.row)
   }
 
   mutating func remove(_ mac: Mac.ID) {
@@ -251,7 +268,7 @@ extension Conversation {
   ) {
     self.init(conversation)
     guard case .tab(let tab) = row else { return }
-    let before: Conversation? = if case .loaded(let value) = last?.value { value } else { nil }
+    let before = last?.conversation
     if tab.holdsClearedMessage, let message = before?.message, prompt == before?.prompt,
       case .tab(let previous) = last?.row,
       previous.agentState == "done" || previous.agentState == nil,
@@ -262,7 +279,13 @@ extension Conversation {
       return
     }
     let isFinished = tab.agentState == "done" || tab.agentState == "idle"
-    isAwaitingResponse = !isFinished || (last?.row == row && before?.isAwaitingResponse == true)
+    let isSameExchange = before.map(hasSameExchange) == true
+    let isUnchanged = isSameExchange && row.isSameState(as: last?.row)
+    isAwaitingResponse = !isFinished || (isUnchanged && before?.isAwaitingResponse == true)
+    isInProgress =
+      tab.agentState == "working" || tab.agentState == "waiting"
+      || (isUnchanged && before?.isInProgress == true)
+    isPromptSentHere = isInProgress && isSameExchange && before?.isPromptSentHere == true
     guard !isAwaitingResponse, response?.answersPrompt != true else { return }
     if tab.agentState == "done" {
       message = tab.message
@@ -279,6 +302,6 @@ extension ReadRow.Tab {
       agentState: tab.agentState, stateChangedAt: tab.stateChangedAt, message: tab.message,
       isDormant: tab.dormant,
       holdsClearedMessage: tab.agentState == nil && Mac.Tab(tab).isUnconnectedHarness,
-      startState: startState)
+      startState: startState, queued: (tab.queuedInstructions ?? []).map(\.id))
   }
 }

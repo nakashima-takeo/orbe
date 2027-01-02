@@ -31,6 +31,7 @@ extension MacLinkTests {
     let (mac, phone) = makePair()
     let link = try phone.connect(to: mac)
     XCTAssertTrue(link.canStartFromSources)
+    XCTAssertTrue(link.canQueueInstructions)
     let tabId = mac.target.tabId
     mac.target.startOptions = StartOptions(agents: [.init(id: "claude", isDefault: true)])
     mac.target.startSources = StartSources(newBranch: .init(id: "new"))
@@ -39,6 +40,8 @@ extension MacLinkTests {
       workspaceId: FakeControlTarget.workspaceId, agent: "claude", prompt: "直して",
       requestId: UUID(), source: "issue:7")
     let mark = MarkReadRequest(tabId: tabId, stateChangedAt: RemoteTimestamp(RemoteMac.date))
+    let cancel = CancelInstructionRequest(
+      tabId: tabId, instructionId: UUID(), requestId: UUID())
 
     let work = Attempt<Void, RequestFailure> { () async throws(RequestFailure) in
       let content = try await link.content(of: "r-1")
@@ -64,6 +67,9 @@ extension MacLinkTests {
       XCTAssertEqual(cancelled, CancelStartReply(outcome: .cancelled))
       let dismissed = try await link.dismissStart(start.requestId, by: link.makeDeadline())
       XCTAssertEqual(dismissed, DismissStartReply(outcome: .dismissed))
+      let cancelledInstruction = try await link.cancelInstruction(
+        cancel, by: link.makeDeadline())
+      XCTAssertEqual(cancelledInstruction, CancelInstructionReply(outcome: .cancelled))
       let marked = try await link.markRead(mark)
       XCTAssertEqual(marked, MarkReadReply(outcome: .superseded))
     }
@@ -73,7 +79,21 @@ extension MacLinkTests {
       [StartSourcesRequest(workspaceId: FakeControlTarget.workspaceId, refresh: false)])
     XCTAssertEqual(mac.target.startRequests, [start])
     XCTAssertEqual(mac.target.cancelledStarts, [start.requestId])
+    XCTAssertEqual(mac.target.cancellations, [cancel])
     XCTAssertEqual(mac.target.readMarks, [mark])
+  }
+
+  func testQueueingInstructionsNeedsItsVerbButConnectingDoesNot() throws {
+    let phone = makePair().1
+    for canQueue in [false, true] {
+      let mac = try makeStandIn()
+      mac.verbs = mac.verbs.filter { $0 != "cancel_instruction" }
+      if canQueue { mac.verbs.append("cancel_instruction") }
+      let link = phone.link(to: try mac.registered(macKey: PeerPublicKey(mac.key.publicKey)))
+      link.resume()
+      awaitStatus(.connected, of: link)
+      XCTAssertEqual(link.canQueueInstructions, canQueue)
+    }
   }
 
   func testAnInstructionWhoseReplyWasLostIsSentAgainAndRunsOnce() throws {
@@ -160,6 +180,11 @@ extension MacLinkTests {
     }
     try assertNotSent { () async throws(RequestFailure) in
       try await link.dismissStart(UUID(), by: deadline)
+    }
+    try assertNotSent { () async throws(RequestFailure) in
+      try await link.cancelInstruction(
+        CancelInstructionRequest(tabId: 7, instructionId: UUID(), requestId: UUID()),
+        by: deadline)
     }
 
     let asked = link.makeDeadline()

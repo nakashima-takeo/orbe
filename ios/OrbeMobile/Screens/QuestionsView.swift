@@ -6,8 +6,7 @@ struct QuestionsView: View {
   let request: RequestRef
   let folder: String?
   let questions: [Question]
-  let choices: [Choice]
-  let ending: String?
+  let isEnded: Bool
 
   @Environment(AppState.self) private var state
 
@@ -28,7 +27,7 @@ struct QuestionsView: View {
           QuestionOptions(draft: Bindable(state)[draft: request, questions])
             .id(draft.index)
             .padding(.horizontal, -8)
-            .disabled(ending != nil || state.isSending(.answer(request)))
+            .disabled(isEnded || state.isSending(.answer(request)))
         }
         .id(Self.topID)
       }
@@ -43,7 +42,6 @@ struct QuestionsView: View {
         proxy.scrollTo(Self.topID, anchor: .top)
       }
     }
-    if let ending { StateFooter(text: ending) } else { footer }
   }
 
   private func showFreeText(_ proxy: ScrollViewProxy) {
@@ -82,8 +80,17 @@ struct QuestionsView: View {
     .overlay(alignment: .bottom) { SeparatorLine() }
     .padding(.horizontal, 20)
   }
+}
 
-  private var footer: some View {
+struct QuestionsFooter: View {
+  let request: RequestRef
+  let questions: [Question]
+  let choices: [Choice]
+
+  @Environment(AppState.self) private var state
+
+  var body: some View {
+    let draft = state[draft: request, questions]
     ScreenFooter {
       OperationFailureLine(operation: .answer(request))
       HStack(spacing: 8) {

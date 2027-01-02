@@ -3,7 +3,7 @@ import Observation
 
 @MainActor @Observable final class SampleMacs: Macs {
   enum Operation {
-    case answer, instruct, start, cancel, dismiss
+    case answer, instruct, queue, cancelQueued, start, cancel, dismiss
   }
 
   private(set) var all: [Mac]
@@ -48,7 +48,13 @@ import Observation
   func suspend() async {}
 
   func conversation(of tab: TabRef) -> Loading<Conversation> {
-    isReadable ? .loaded(conversations[tab] ?? Conversation()) : .failed
+    guard isReadable else { return .failed }
+    var conversation = conversations[tab] ?? Conversation()
+    let isInProgress = all.tab(tab)?.isInProgress == true
+    conversation.isInProgress = isInProgress
+    conversation.isAwaitingResponse = isInProgress
+    conversation.isPromptSentHere = isInProgress && conversation.isPromptSentHere
+    return .loaded(conversation)
   }
 
   func screen(of tab: TabRef) -> Loading<String> { read(screens[tab]) }
@@ -99,9 +105,22 @@ import Observation
     -> InstructionResult
   {
     try await reach(for: .instruct)
-    conversations[tab] = Conversation(prompt: Excerpt(text: text))
-    update(tab.mac) { setState(.working, of: tab.id, in: &$0) }
+    conversations[tab] = (conversations[tab] ?? Conversation()).followed(by: text)
+    setState(.working, of: tab)
     return .started
+  }
+
+  func queue(_ text: String, in tab: TabRef, attempt: UUID) async throws(Failure) -> QueueResult {
+    try await reach(for: .queue)
+    change(tab) { $0.queued.append(Mac.QueuedInstruction(id: attempt, text: text)) }
+    return .queued(isListed: true)
+  }
+
+  func cancel(_ instruction: QueuedRef) async throws(Failure) -> QueueCancelResult {
+    try await reach(for: .cancelQueued)
+    guard all.lists(instruction) else { return .gone }
+    change(instruction.tab) { tab in tab.queued.removeAll { $0.id == instruction.id } }
+    return .cancelled
   }
 
   func start(
@@ -219,6 +238,10 @@ import Observation
     }
   }
 
+  func setState(_ state: Mac.AgentState, of tab: TabRef) {
+    update(tab.mac) { setState(state, of: tab.id, in: &$0) }
+  }
+
   func stopAccepting(_ tab: TabRef) {
     change(tab) { $0.acceptsInstruction = false }
   }
@@ -237,6 +260,14 @@ import Observation
       row.isDormant = false
       row.acceptsInstruction = false
     }
+  }
+
+  func sendQueued(in tab: TabRef) {
+    guard let next = all.tab(tab)?.queued.first else { return }
+    change(tab) { $0.queued.removeFirst() }
+    conversations[tab]?.prompt = Excerpt(text: next.text)
+    conversations[tab]?.response?.answersPrompt = false
+    conversations[tab]?.isPromptSentHere = false
   }
 
   func closeTab(_ tab: TabRef) {

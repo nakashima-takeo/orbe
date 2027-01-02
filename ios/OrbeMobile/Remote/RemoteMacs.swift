@@ -18,6 +18,7 @@ import OrbeRemoteWire
   private let make: RemoteLinks
   private let pushKeys: PushKeys
   private let retryInterval: Duration
+  private let listTimeout: Duration
   @ObservationIgnored private var store: RegistrationStore
   @ObservationIgnored private var unanswered: Set<String> = []
   @ObservationIgnored private var pushToken: String?
@@ -26,11 +27,12 @@ import OrbeRemoteWire
   init(
     folder: URL = .applicationSupportDirectory.appending(path: "Registrations"),
     links make: RemoteLinks = .live, pushKeys: PushKeys = .keychain,
-    retryInterval: Duration = .seconds(1)
+    retryInterval: Duration = .seconds(1), listTimeout: Duration = .seconds(5)
   ) {
     self.make = make
     self.pushKeys = pushKeys
     self.retryInterval = retryInterval
+    self.listTimeout = listTimeout
     store = RegistrationStore(folder: folder)
     links = store.entries.compactMap { entry in
       guard let mac = entry.mac, let key = try? make.key(entry.key) else { return nil }
@@ -105,6 +107,7 @@ import OrbeRemoteWire
     -> InstructionResult
   {
     let before = row(of: tab)?.stateChangedAt
+    let conversation = readings.conversations[tab]?.conversation
     let request = SendInstructionRequest(tabId: tab.id, text: text, requestId: attempt)
     let reply = try await send(
       attempt.uuidString, to: tab.mac,
@@ -114,7 +117,7 @@ import OrbeRemoteWire
       })
     switch reply.outcome {
     case .sent:
-      readings.expect(text, in: tab)
+      readings.expect(text, in: tab, after: conversation)
       await wait { [weak self] in self?.row(of: tab)?.stateChangedAt != before }
       if row(of: tab)?.stateChangedAt == before { await read(.conversation(tab)) }
       return .started
@@ -265,12 +268,32 @@ import OrbeRemoteWire
       let failure = Failure(error)
       switch failure {
       case .noResponse:
-        guard links.contains(where: { $0 === link }) else { throw .unconfirmed }
         unanswered.insert(id)
+        guard links.contains(where: { $0 === link }) else { throw .unconfirmed }
       case .unreachable where unanswered.contains(id): throw .noResponse
       default: break
       }
       throw failure
+    }
+  }
+
+  func confirm(
+    _ failure: Failure, sentOver link: (any RemoteLink)?, isListed: () -> Bool
+  ) async throws(Failure) {
+    guard let link, failure == .noResponse || failure == .unconfirmed else { throw failure }
+    if !isListed() { await waitForList(of: link.mac.id) }
+    if isListed() { return }
+    let current = self.link(link.mac.id)
+    let isUnanswered = failure == .noResponse || current !== link
+    // 登録し直すと、Mac が前の要求の記録を消していることがある。
+    let keepsRecord = current?.mac.linkSecret == link.mac.linkSecret
+    throw isUnanswered && keepsRecord ? .unlisted : .unconfirmed
+  }
+
+  func waitForList(of mac: Mac.ID) async {
+    await wait(upTo: nil) { [weak self] in
+      guard let link = self?.link(mac) else { return true }
+      return link.status == .connected && link.state != nil
     }
   }
 
@@ -293,9 +316,11 @@ import OrbeRemoteWire
     link(tab.mac)?.state?.tabs.first { $0.tabId == tab.id }
   }
 
-  func wait(
-    upTo limit: Duration? = .seconds(5), until isReady: @escaping @MainActor @Sendable () -> Bool
-  ) async {
+  func wait(until isReady: @escaping @MainActor @Sendable () -> Bool) async {
+    await wait(upTo: listTimeout, until: isReady)
+  }
+
+  func wait(upTo limit: Duration?, until isReady: @escaping @MainActor @Sendable () -> Bool) async {
     let waiting = Task { for await ready in Observations({ isReady() }) where ready { return } }
     let timer = limit.map { limit in
       Task {

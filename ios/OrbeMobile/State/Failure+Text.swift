@@ -33,6 +33,7 @@ extension Failure {
     case .noResponse: "\(mac) に届いたかを確認できません。通信状況を確認してください。"
     case .unlisted: "\(mac) に届いたかを確認できません。もう一度送信してください。"
     case .unconfirmed: "\(mac) に届いたかを確認できません。会話を確認してください。"
+    case .beingSent: "送信の処理中の予約は、取り消せません。"
     case .undelivered(.closed): "会話が閉じられたため、回答を送信できませんでした。"
     case .undelivered(.agentEnded): "エージェントが終了したため、回答を送信できませんでした。"
     case .undelivered(.macOnly): "この問い合わせには、\(mac) でだけ回答できます。"
@@ -44,11 +45,27 @@ extension Failure {
 }
 
 extension Failure {
+  func text(of operation: AppState.Operation, on mac: String) -> String {
+    guard case .cancelQueued = operation else { return text(on: mac) }
+    let reason =
+      switch self {
+      case .unreachable(let obstacle): obstacle.text(on: mac)
+      case .beingSent: text(on: mac)
+      case .noResponse, .unlisted, .unconfirmed, .undelivered, .unavailable, .invalid, .refused:
+        "もう一度取り消してください。"
+      }
+    return "取り消せませんでした。" + reason
+  }
+}
+
+extension Failure {
   func textAfterEnding(on mac: String) -> String? {
     switch self {
     case .undelivered(.closed), .undelivered(.agentEnded): text(on: mac)
     case .noResponse, .unconfirmed: Failure.unconfirmed.text(on: mac)
-    case .unreachable, .unlisted, .undelivered(.macOnly), .unavailable, .invalid, .refused: nil
+    case .unreachable, .unlisted, .beingSent, .undelivered(.macOnly), .unavailable, .invalid,
+      .refused:
+      nil
     }
   }
 }

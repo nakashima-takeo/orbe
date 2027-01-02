@@ -7,7 +7,7 @@ struct SampleData {
   }
 
   var macs: [Mac] = []
-  private(set) var conversations: [TabRef: Conversation] = [:]
+  var conversations: [TabRef: Conversation] = [:]
   var screens: [TabRef: String] = [:]
   private(set) var requestContents: [RequestRef: RequestContent] = [:]
   var startContents: [StartRef: Mac.Start.Content] = [:]
@@ -29,12 +29,12 @@ struct SampleData {
     macs = [
       Mac(
         id: Self.macBookPro, name: "MacBook Pro", link: .connected, contents: pro,
-        offersWorktrees: true),
+        offersWorktrees: true, offersQueue: true),
       Mac(
         id: Self.macMini, name: "Mac mini",
         link: isMacMiniOffline
           ? .unreachable(.macAbsent, lastConnected: today(14, 38)) : .connected,
-        contents: mini, offersWorktrees: true),
+        contents: mini, offersWorktrees: true, offersQueue: true),
     ]
   }
 }
@@ -264,7 +264,9 @@ extension SampleData {
     add(
       Self.nightTab, to: &contents, in: Self.core, "夜間テストの失敗",
       Agent("claude", .working, minutesAgo(6)),
-      Conversation("昨夜のテストが失敗した原因を調べて", response: "夜間テストの一覧を docs/nightly.md にまとめました。"))
+      Conversation(
+        "昨夜のテストが失敗した原因を調べて", response: "夜間テストの一覧を docs/nightly.md にまとめました。",
+        answersPrompt: false))
     if extra == .plan {
       add(
         Self.reconnectTab, to: &contents, in: Self.remote, "自動再接続",
@@ -348,8 +350,9 @@ extension SampleData {
 }
 
 extension Conversation {
-  init(_ prompt: String, response: String? = nil) {
+  init(_ prompt: String, response: String? = nil, answersPrompt: Bool = true) {
     self.init(
-      prompt: Excerpt(text: prompt), response: response.map { Response(text: Excerpt(text: $0)) })
+      prompt: Excerpt(text: prompt),
+      response: response.map { Response(text: Excerpt(text: $0), answersPrompt: answersPrompt) })
   }
 }

@@ -22,6 +22,27 @@ import Testing
   return isMet
 }
 
+extension Conversation {
+  var inProgress: Conversation {
+    var conversation = self
+    conversation.isInProgress = true
+    conversation.isAwaitingResponse = true
+    return conversation
+  }
+
+  var sentHere: Conversation {
+    var conversation = inProgress
+    conversation.isPromptSentHere = true
+    return conversation
+  }
+}
+
+extension Detail.Body {
+  static func working(on prompt: String, after response: String? = nil) -> Detail.Body {
+    .content(.conversation(Conversation("", response: response).followed(by: prompt)), .working)
+  }
+}
+
 struct NotRequest: Error {
   let body: Detail.Body
 }
@@ -69,6 +90,8 @@ struct NotRequest: Error {
   var startContent: Loading<Mac.Start.Content>?
   var sources: Loading<WorktreeSources>?
   var cancelResult = CancelResult.cancelled
+  var queueResult: QueueResult?
+  var queueCancelResult: QueueCancelResult?
   var receipt = Receipt.accepted
   var canSave = true
   var registrationOutcome: Registration.Outcome?
@@ -145,6 +168,19 @@ struct NotRequest: Error {
       sample.openWithoutReport(tab)
     }
     return start
+  }
+
+  func queue(_ text: String, in tab: TabRef, attempt: UUID) async throws(Failure) -> QueueResult {
+    attempts.append(attempt)
+    try await hold()
+    if let queueResult { return queueResult }
+    return try await sample.queue(text, in: tab, attempt: attempt)
+  }
+
+  func cancel(_ instruction: QueuedRef) async throws(Failure) -> QueueCancelResult {
+    try await hold()
+    if let queueCancelResult { return queueCancelResult }
+    return try await sample.cancel(instruction)
   }
 
   func start(

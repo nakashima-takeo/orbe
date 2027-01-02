@@ -42,6 +42,12 @@ struct Mac: Identifiable, Equatable, Sendable {
     var isHeldByJob = false
     var acceptsInstruction = false
     var startID: Start.ID?
+    var queued: [QueuedInstruction] = []
+  }
+
+  struct QueuedInstruction: Identifiable, Hashable, Sendable {
+    let id: UUID
+    let text: String
   }
 
   struct Start: Identifiable, Equatable, Sendable {
@@ -85,6 +91,7 @@ struct Mac: Identifiable, Equatable, Sendable {
   var snapshotID: UUID?
   var endedRequests: Set<Request.ID> = []
   var offersWorktrees = false
+  var offersQueue = false
 }
 
 extension Mac.Request {
@@ -109,6 +116,11 @@ extension Mac.Start {
 struct MacScoped<ID: Hashable & Sendable>: Hashable, Sendable {
   let mac: Mac.ID
   let id: ID
+}
+
+struct QueuedRef: Hashable, Sendable {
+  let tab: TabRef
+  let id: Mac.QueuedInstruction.ID
 }
 
 typealias WorkspaceRef = MacScoped<Mac.Workspace.ID>

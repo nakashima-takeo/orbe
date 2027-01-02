@@ -24,6 +24,18 @@ import Testing
     Task { await state.start(.new(in: workspace), at: place, agent: agent) }
   }
 
+  enum Sending: CaseIterable {
+    case instruction, queued, opening
+  }
+
+  func send(_ kind: Sending) -> Task<Void, Never> {
+    switch kind {
+    case .instruction: instruct()
+    case .queued: Task { await state.instruct(SampleData.rendererTab, "続けて") }
+    case .opening: start()
+    }
+  }
+
   @Test("送信中は、同じ対象への 2 回目を送らず、終わると送れる") func sendsOnce() async {
     let first = Task { await state.choose(allow, for: SampleData.emitRequest) }
     await macs.waitUntilHeld()
@@ -71,9 +83,9 @@ import Testing
     arguments: [
       (.noResponse, true), (.unlisted, true), (.unreachable(.noAnswer), true),
       (.unconfirmed, false), (.unavailable, false),
-    ] as [(Failure, Bool)], [false, true])
-  func reusesAttempt(result: (failure: Failure, isSame: Bool), isNew: Bool) async {
-    for _ in 1...2 { await macs.finish(isNew ? start() : instruct(), with: result.failure) }
+    ] as [(Failure, Bool)], Sending.allCases)
+  func reusesAttempt(result: (failure: Failure, isSame: Bool), kind: Sending) async {
+    for _ in 1...2 { await macs.finish(send(kind), with: result.failure) }
     #expect(Set(macs.attempts).count == (result.isSame ? 1 : 2))
   }
 
@@ -109,20 +121,6 @@ import Testing
       state.notice
         == Notice(
           text: "「CI のエラー修正」: Mac mini に届いたかを確認できません。通信状況を確認してください。", kind: .warning))
-  }
-
-  @Test("送信中に Mac で実行中に変わったタブでは、断られた指示の失敗を知らせに出し、書いた文を残す") func failureWithoutComposer()
-    async throws
-  {
-    state.open(.detail(docs))
-    let operation = instruct()
-    await macs.waitUntilHeld()
-    _ = try await macs.sample.instruct(SampleData.docsTab, "Mac からの指示", attempt: UUID())
-    await macs.finish(operation, with: .unavailable)
-    let text = "MacBook Pro が受け付けませんでした。時間をおいて、もう一度送信してください。"
-    #expect(state.notice == Notice(text: "「ドキュメント更新」: \(text)", kind: .warning))
-    #expect(state[instruction: SampleData.docsTab].text == "英語版も")
-    #expect(state.failure(of: .instruct(SampleData.docsTab)) == .unavailable)
   }
 
   @Test("入力欄のある画面では、指示の失敗を入力欄の上にだけ出す") func failureAboveComposer() async {
@@ -199,9 +197,7 @@ import Testing
     await macs.finish(Task { await state.instruct(tab) })
     #expect(Set(macs.attempts).count == 2)
     _ = try await macs.sample.instruct(tab, "もう一度", attempt: UUID())
-    #expect(
-      try state.detail(.tab(tab)).body
-        == .content(.conversation(Conversation("もう一度")), .working))
+    #expect(try state.detail(.tab(tab)).body == .working(on: "もう一度"))
     #expect(state.failure(of: .instruct(tab)) == .unconfirmed)
     state.open(.settings())
     #expect(state.failure(of: .instruct(tab)) == .unconfirmed)
@@ -263,7 +259,7 @@ import Testing
     _ = try await macs.sample.instruct(SampleData.docsTab, "英語版も", attempt: UUID())
     await macs.finish(operation)
     #expect(
-      try state.detail(docs).body == .content(.conversation(Conversation("英語版も")), .working))
+      try state.detail(docs).body == .working(on: "英語版も", after: SampleTexts.docsResponse))
     #expect(state[instruction: SampleData.docsTab].text.isEmpty)
     #expect(state.notice == Notice(text: "送信しました"))
   }

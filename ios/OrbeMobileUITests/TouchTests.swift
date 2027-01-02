@@ -79,9 +79,15 @@ import XCTest
   }
 
   func testInstructionStaysAboveKeyboard() {
-    open("docs")
+    open("queuedStop")
     write(in: "続けて指示を入力…", andPress: "送信")
     checkConversationIsOpen()
+    let sent = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '英語版の例も'")).firstMatch
+    let field = app.textFields["次の指示を予約入力…"]
+    XCTAssertTrue(sent.waitForExistence(timeout: 10))
+    XCTAssertTrue(field.waitForExistence(timeout: 10))
+    XCTAssertLessThanOrEqual(
+      sent.frame.maxY, field.frame.minY, "前の応答が画面より長くても、送った指示の全体が、入力欄の上に見える")
   }
 
   func testNewConversationStaysAboveKeyboard() {

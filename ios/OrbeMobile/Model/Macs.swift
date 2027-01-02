@@ -21,6 +21,8 @@ import Foundation
   func answer(_ request: RequestRef, with answer: Answer) async throws(Failure) -> Receipt
   func instruct(_ tab: TabRef, _ text: String, attempt: UUID) async throws(Failure)
     -> InstructionResult
+  func queue(_ text: String, in tab: TabRef, attempt: UUID) async throws(Failure) -> QueueResult
+  func cancel(_ instruction: QueuedRef) async throws(Failure) -> QueueCancelResult
   func start(
     in workspace: WorkspaceRef, from source: WorktreeSource.ID?, agent: StartOption.ID,
     prompt: String, attempt: UUID
@@ -65,6 +67,15 @@ enum Receipt: Equatable, Sendable {
 enum InstructionResult: Equatable, Sendable {
   case started
   case notStarted(message: String?, at: Date? = nil)
+}
+
+enum QueueResult: Equatable, Sendable {
+  case queued(isListed: Bool)
+  case sent(InstructionResult)
+}
+
+enum QueueCancelResult: Equatable, Sendable {
+  case cancelled, gone, unconfirmed
 }
 
 enum CancelResult: Equatable, Sendable {

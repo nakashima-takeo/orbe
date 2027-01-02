@@ -45,7 +45,7 @@ import Testing
     #expect(state.agents.working.first?.since == now)
     let body = try state.detail(subject).body
     #expect(
-      body == .content(.conversation(Conversation("deploy スクリプトを整理して")), .working))
+      body == .content(.conversation(Conversation("deploy スクリプトを整理して").inProgress), .working))
   }
 
   @Test("回答の送信に失敗すると、回答を残したまま画面にとどまり、もう一度送信でき、別の質問へ移ると失敗の表示が消える")
@@ -141,7 +141,7 @@ import Testing
     #expect(state.root == .workspaces)
     let detail = try state.detail(subject)
     #expect(detail.header.state == .working)
-    #expect(detail.body == .content(.conversation(Conversation("英語版も")), .working))
+    #expect(detail.body == .working(on: "英語版も", after: SampleTexts.docsResponse))
   }
 
   @Test("中断・指示・会話の開始に失敗すると、Mac のデータは変わらず、開いていた画面にとどまる")
@@ -188,7 +188,7 @@ import Testing
     #expect(state.path == [.detail(row.id)])
     #expect(
       try state.detail(row.id).body
-        == .content(.conversation(Conversation("直して")), .working))
+        == .content(.conversation(Conversation("直して").inProgress), .working))
     state.path = []
     #expect(state.root == .workspaces)
     #expect(row.title == "直して")

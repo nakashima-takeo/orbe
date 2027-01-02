@@ -56,7 +56,7 @@ import Foundation
     }
     return .content(
       tab.hasScreen ? screen(of: ref) : conversation(of: tab, ref),
-      .status(tab.isHeldByJob ? "ジョブが使用中です" : "現在、指示を受け付けていません"))
+      .status(tab.isHeldByJob ? "ジョブが使用中です" : Detail.notAcceptingText))
   }
 
   func completion(
@@ -69,7 +69,8 @@ import Foundation
     }
     return switch content {
     case .conversation(let conversation, _, _)
-    where conversation.response != nil || conversation.message != nil:
+    where !conversation.isInProgress
+      && (conversation.response != nil || conversation.message != nil):
       state.macs.completionDate(of: .conversation(ref)).map(Detail.Completion.content)
     case .screen: state.macs.completionDate(of: .screen(ref)).map(Detail.Completion.content)
     case .loading, .conversation, .permission, .message: nil
@@ -141,10 +142,10 @@ import Foundation
       return screen(of: ref)
     case .loaded(let conversation) where conversation.isEmpty:
       return .message("会話の記録がありません。")
-    case .loaded(let conversation) where tab.activity?.state == .working:
-      return .conversation(Conversation(prompt: conversation.prompt))
     case .loaded(var conversation):
-      if state.isSending(.instruct(ref)) { conversation.message = nil }
+      if state.isSending(.instruct(ref)) || tab.activity?.state == .working {
+        conversation.message = nil
+      }
       return .conversation(conversation)
     case .loading: return waiting
     case .failed: return Self.unreadable

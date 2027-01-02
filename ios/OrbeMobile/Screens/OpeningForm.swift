@@ -52,11 +52,17 @@ struct OpeningForm: View {
       Composer(
         placeholder: isReading ? "読み込み中" : "指示を入力…", text: $state[opening: target].text,
         isSending: state.isSending(operation), canEdit: !isReading,
-        canSend: !isClosed && option != nil && worktree.place != nil, dismissing: target.start
-      ) {
-        guard let option, let place = worktree.place else { return }
-        await state.start(target, at: place, agent: option.id)
-      }
+        canSend: !isClosed && option != nil && worktree.place != nil,
+        leading: {
+          if let start = target.start {
+            DismissButton(title: "削除", start: start, color: Palette.textSecondary)
+              .disabled(state.isSending(operation))
+          }
+        },
+        send: {
+          guard let option, let place = worktree.place else { return }
+          await state.start(target, at: place, agent: option.id)
+        })
     }
     .padding(.horizontal, 14)
     // 優先しないと、高さを上の余白と半分ずつ分け合い、理由が長いときに入力欄の文が隠れる。

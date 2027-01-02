@@ -31,6 +31,20 @@ struct Detail: Equatable {
     case message(String, heading: String? = nil)
   }
 
+  struct Exchange: Hashable {
+    let heading: String?
+    let prompt: Excerpt?
+    let response: Conversation.Response?
+    let showsResponseFirst: Bool
+
+    init(_ conversation: Conversation, heading: String?) {
+      self.heading = heading
+      prompt = conversation.prompt
+      response = conversation.response
+      showsResponseFirst = heading == nil && conversation.showsResponseFirst
+    }
+  }
+
   enum Footer: Equatable {
     case reply(TabRef, note: String? = nil, dismissing: StartRef? = nil)
     case working
@@ -50,12 +64,15 @@ struct Detail: Equatable {
     case failure(Date)
   }
 
+  static let notAcceptingText = "現在、指示を受け付けていません"
+
   struct StallHold: Equatable {
     var snapshot: UUID?
   }
 
   var header: Header
   var body: Body
+  private(set) var tab: TabRef?
   var sources: Set<Source> = []
   private var completion: Completion?
   private var stallHold: StallHold?
@@ -70,6 +87,10 @@ struct Detail: Equatable {
 
   var displayedFailureAt: Date? {
     if case .failure(let date) = completion { date } else { nil }
+  }
+
+  var answerableRequest: RequestRef? {
+    if case .request(let request, _, nil) = body { request } else { nil }
   }
 }
 
@@ -86,6 +107,7 @@ extension Detail {
     switch state.macs.all.tab(shownBy: subject).map(Subject.tab) ?? subject {
     case .tab(let ref):
       guard let tab = contents.tab(ref.id) else { return nil }
+      self.tab = ref
       let requests = contents.requests.filter { $0.owner == .tab(ref.id) }
         .sorted { $0.raisedAt < $1.raisedAt }
       let heading = contents.heading(of: tab)
@@ -109,6 +131,7 @@ extension Detail {
         workspace: origin.workspace, title: origin.title, agent: request.agent, mac: label,
         state: .waiting)
       body = reader.body(of: request)
+      if case .tab(let id) = request.owner { tab = TabRef(mac: mac.id, id: id) }
     case .start(let ref):
       guard case .pending(let start) = contents.conversation(startedAs: ref.id) else { return nil }
       let isStarting = start.state == .starting
@@ -148,6 +171,7 @@ extension Detail {
         next = ending(with: ended, header: nil)
       }
     }
+    next.tab = next.tab ?? tab
     next.leftStart = next.leftStart ?? leftStart
     return next
   }

@@ -31,6 +31,12 @@ extension MacLink {
     try await self.request(.sendInstruction, request, by: deadline)
   }
 
+  public func cancelInstruction(
+    _ request: CancelInstructionRequest, by deadline: ContinuousClock.Instant
+  ) async throws(RequestFailure) -> CancelInstructionReply {
+    try await self.request(.cancelInstruction, request, by: deadline)
+  }
+
   public func markRead(_ request: MarkReadRequest) async throws(RequestFailure) -> MarkReadReply {
     try await self.request(.markRead, request)
   }

@@ -28,7 +28,7 @@ import Testing
       MacOnlyWait(
         extra: .macOnlyWithoutScreen, title: "ビルドの警告の解消", tab: SampleData.buildTab,
         content: .conversation(
-          Conversation("ビルドの警告をなくして"),
+          Conversation("ビルドの警告をなくして").inProgress,
           heading: "npm install --save-dev remark-lint")),
       MacOnlyWait(
         extra: .macOnlyWithoutScreen, title: "リンク切れの確認",
@@ -92,10 +92,15 @@ import Testing
     #expect(try AppState.sample().detail(.tab(tab)).header.state == state)
   }
 
-  @Test("実行中の会話には、直前の指示だけを出し、前の応答を出さない") func workingConversationHidesResponse() throws {
+  @Test("実行中の会話にも、前の指示への応答を出す") func workingConversationKeepsResponse() throws {
     #expect(
       try AppState.sample().detail(.tab(SampleData.nightTab)).body
-        == .content(.conversation(Conversation("昨夜のテストが失敗した原因を調べて")), .working))
+        == .content(
+          .conversation(
+            Conversation(
+              "昨夜のテストが失敗した原因を調べて", response: "夜間テストの一覧を docs/nightly.md にまとめました。",
+              answersPrompt: false
+            ).inProgress), .working))
   }
 
   @Test(
@@ -146,6 +151,34 @@ import Testing
           .conversation(Conversation(message: "接続に失敗しました")), .status("現在、指示を受け付けていません")))
   }
 
+  @Test(
+    "前の指示への応答は、実行中か待ちの間だけ、直前の指示の前に置き、応答が無いまま止まると、休眠した後も、直前の指示を先に出す",
+    arguments: [
+      (.row("working"), true), (.row("waiting"), true), (.row("done", message: "停止しました"), false),
+      (.row(nil, isDormant: true), false),
+    ] as [(RemoteState.Tab, Bool)])
+  func olderResponseOrder(row: RemoteState.Tab, showsResponseFirst: Bool) async throws {
+    let link = FakeLink(.sample(), tabs: [row])
+    link.conversations = [
+      .success(
+        RemoteConversation(
+          prompt: .init(text: "続けて", truncated: false),
+          response: .init(text: "前の応答", truncated: false, answersPrompt: false)))
+    ]
+    let macs = try RemoteMacs.connected(to: link)
+    let tab = TabRef(mac: link.mac.id, id: row.tabId)
+    await macs.read(.conversation(tab))
+    guard
+      case .content(.conversation(let conversation, let heading, _), _) =
+        try AppState(macs: macs).detail(.tab(tab)).body
+    else {
+      Issue.record("会話が出ません")
+      return
+    }
+    #expect(
+      Detail.Exchange(conversation, heading: heading).showsResponseFirst == showsResponseFirst)
+  }
+
   @Test("ジョブが使用中のタブは、確認待ちの間も、使用中であることを示す", arguments: [true, false])
   func tabHeldByJob(isWaiting: Bool) throws {
     var data = SampleData(now: Date())
@@ -156,11 +189,11 @@ import Testing
     data.macs[0].contents?.tabs[index].acceptsInstruction = false
     if isWaiting { data.macs[0].contents?.tabs[index].activity?.state = .waiting }
     let state = AppState(macs: SampleMacs(data))
+    let conversation = Conversation("429 が急に増えた原因を調べて", response: SampleTexts.rateResponse)
     #expect(
       try state.detail(.tab(tab)).body
         == .content(
-          .conversation(
-            Conversation("429 が急に増えた原因を調べて", response: SampleTexts.rateResponse)),
+          .conversation(isWaiting ? conversation.inProgress : conversation),
           .status("ジョブが使用中です")))
   }
 

@@ -6,6 +6,7 @@ enum Verb: String {
   case readConversation = "read_conversation"
   case getTabText = "get_tab_text"
   case sendInstruction = "send_instruction"
+  case cancelInstruction = "cancel_instruction"
   case markRead = "mark_read"
   case listStartOptions = "list_start_options"
   case listStartSources = "list_start_sources"

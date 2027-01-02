@@ -3,8 +3,14 @@ import SwiftUI
 struct DetailScreen: View {
   let subject: Subject
 
+  private struct Shown: Equatable {
+    let detail: Detail
+    let input: InstructionInput?
+    let queue: InstructionQueue?
+  }
+
   @Environment(AppState.self) private var state
-  @State private var last: Detail?
+  @State private var last: Shown?
 
   private var isOpen: Bool {
     state.path.contains { route in
@@ -13,24 +19,37 @@ struct DetailScreen: View {
   }
 
   // 一覧へ戻るアニメーションの間は、開いていたときの中身を出し続ける。
-  private var detail: Detail? { isOpen ? state.shownDetail(of: subject) : last }
+  private var shown: Shown? {
+    guard isOpen else { return last }
+    return state.shownDetail(of: subject).map { detail in
+      Shown(
+        detail: detail, input: InstructionInput(detail, in: state),
+        queue: InstructionQueue(detail, in: state))
+    }
+  }
 
   var body: some View {
-    let detail = detail
+    let shown = shown
+    let detail = shown?.detail
     VStack(spacing: 0) {
-      if let detail {
-        ScreenHeader(detail.header)
-        switch detail.body {
-        case .request(let request, let content, let ending):
-          RequestView(request: request, content: content, ending: ending).id(request)
-        case .content(let content, let footer):
-          DetailContentView(content: content, footer: footer)
-        case .start(let start):
-          StartView(start: start, ref: StartRef(mac: subject.mac, id: start.id))
+      if let shown {
+        ScreenHeader(shown.detail.header)
+        VStack(spacing: 0) {
+          VStack(spacing: 0) { content(of: shown.detail) }
+            .frame(minHeight: shown.queue?.isOpen == true ? .noticeAreaHeight : nil)
+          if shown.input == nil, let queue = shown.queue {
+            QueuedInstructionsBar(queue: queue, place: .aboveFooter).layoutPriority(1)
+          }
+        }
+        if let input = shown.input {
+          InstructionFooter(input: input, queue: shown.queue).layoutPriority(1)
+        } else {
+          footer(of: shown.detail)
         }
       } else {
         ScreenHeader("")
-        DetailContentView(content: .message("この会話は閉じられています。"), footer: nil)
+        DetailContentView(content: .message("この会話は閉じられています。"))
+        OutageFooter()
       }
     }
     .environment(\.outage, state.macs.all[subject.mac]?.outage)
@@ -41,12 +60,40 @@ struct DetailScreen: View {
         }
       }
     }
+    .onChange(of: shown, initial: true) { last = shown }
     .onChange(of: detail, initial: true) {
-      last = detail
       if isOpen { state.shown = detail.map { (subject, $0) } }
+    }
+    .onChange(of: shown?.queue?.isOpen == true) { _, isQueueOpen in
+      if !isQueueOpen { state.openQueue = nil }
     }
     .onChange(of: isOpen && state.hasGone(subject), initial: true) { _, hasGone in
       if hasGone { state.path = [] }
+    }
+  }
+
+  @ViewBuilder private func content(of detail: Detail) -> some View {
+    switch detail.body {
+    case .request(let request, let content, let ending):
+      RequestView(request: request, content: content, isEnded: ending != nil)
+        .ignoringTapsOnAppear()
+        .id(request)
+    case .content(let content, _): DetailContentView(content: content)
+    case .start(let start):
+      StartView(start: start, ref: StartRef(mac: subject.mac, id: start.id))
+    }
+  }
+
+  @ViewBuilder private func footer(of detail: Detail) -> some View {
+    switch detail.body {
+    case .request(let request, let content, nil):
+      AnswerFooter(request: request, content: content).ignoringTapsOnAppear().id(request)
+    case .request(_, _, let ending?): StateFooter(text: ending)
+    case .content(_, .working): StateFooter(kind: .working, text: "実行中")
+    case .content(_, .answerOnMac(let text)): StateFooter(kind: .waiting, text: text)
+    case .content(_, .status(let text, let start)): StateFooter(text: text, dismissing: start)
+    case .content(_, .reply), .content(_, nil): OutageFooter()
+    case .start: EmptyView()
     }
   }
 }
@@ -54,31 +101,30 @@ struct DetailScreen: View {
 private struct RequestView: View {
   let request: RequestRef
   let content: RequestContent
-  let ending: String?
+  let isEnded: Bool
 
   var body: some View {
-    VStack(spacing: 0) { answers }.ignoringTapsOnAppear()
-  }
-
-  @ViewBuilder private var answers: some View {
     switch content {
     case .questions(let questions):
       QuestionsView(
-        request: request, folder: questions.folder, questions: questions.items,
-        choices: questions.choices, ending: ending)
+        request: request, folder: questions.folder, questions: questions.items, isEnded: isEnded)
     case .permission(let permission):
       ScreenBody(top: 14, side: 20, bottom: 20) { PermissionView(permission: permission) }
-      choices
     case .plan(let plan):
       ScreenBody(top: 12, side: 20, bottom: 24) { PlanView(plan: plan) }
-      choices
     }
   }
+}
 
-  @ViewBuilder private var choices: some View {
-    if let ending {
-      StateFooter(text: ending)
-    } else {
+private struct AnswerFooter: View {
+  let request: RequestRef
+  let content: RequestContent
+
+  var body: some View {
+    switch content {
+    case .questions(let questions):
+      QuestionsFooter(request: request, questions: questions.items, choices: questions.choices)
+    case .permission, .plan:
       ChoicesFooter(request: request, content: content)
     }
   }
@@ -92,6 +138,39 @@ private struct PlanView: View {
       if let folder = plan.folder { FolderLine(folder: folder) }
       MarkdownView(source: plan.body.text, style: .plan)
       if plan.body.isTruncated { OmissionLine() }
+    }
+  }
+}
+
+private struct OutageFooter: View {
+  @Environment(\.outage) private var outage
+
+  var body: some View {
+    if outage != nil { ScreenFooter {} }
+  }
+}
+
+private struct StateFooter: View {
+  var kind: StatusGlyph.Kind?
+  let text: String
+  var dismissing: StartRef?
+
+  var body: some View {
+    ScreenFooter {
+      if let dismissing { OperationFailureLine(operation: .dismiss(dismissing)) }
+      HStack(spacing: 10) {
+        if let kind { StatusGlyph(kind: kind, size: 16) }
+        Text(text)
+          .textStyle(15, line: 23)
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .frame(minHeight: 28)
+      .accessibilityElement(children: .combine)
+      if let dismissing {
+        DismissButton(title: "案内を閉じる", start: dismissing)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.bottom, -10)
+      }
     }
   }
 }

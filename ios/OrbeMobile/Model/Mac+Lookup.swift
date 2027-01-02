@@ -55,6 +55,13 @@ extension Mac.Request {
 extension Mac.Tab {
   var isShell: Bool { kind == .terminal && agent == nil }
 
+  var isInProgress: Bool {
+    switch activity?.state {
+    case .working, .waiting: true
+    case .done, .idle, nil: false
+    }
+  }
+
   var hasScreen: Bool { kind == .terminal && !isDormant }
 
   var isUnconnectedHarness: Bool {
@@ -77,6 +84,15 @@ extension [Mac] {
   func label(for mac: Mac) -> String? { count > 1 ? mac.name : nil }
 
   func tab(_ ref: TabRef) -> Mac.Tab? { self[ref.mac]?.contents?.tab(ref.id) }
+
+  func canQueue(in ref: TabRef) -> Bool {
+    guard self[ref.mac]?.offersQueue == true, let tab = tab(ref) else { return false }
+    return tab.isInProgress && !tab.isHeldByJob
+  }
+
+  func lists(_ ref: QueuedRef) -> Bool {
+    tab(ref.tab)?.queued.contains { $0.id == ref.id } == true
+  }
 
   func start(_ ref: StartRef) -> Mac.Start? {
     self[ref.mac]?.contents?.starts.first { $0.id == ref.id }
