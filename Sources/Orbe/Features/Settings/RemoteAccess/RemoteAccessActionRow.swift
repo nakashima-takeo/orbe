@@ -11,11 +11,18 @@ struct RemoteAccessActionRow: View {
 
   var body: some View {
     ViewThatFits(in: .horizontal) {
-      titleLine { noteText.lineLimit(1) }
-      VStack(alignment: .leading, spacing: Theme.Space.hair) {
+      titleLine {
+        fontResolver.text(note, base: Theme.Typography.meta)
+          .font(Font.theme.meta)
+          .foregroundStyle(isFailure ? Color.theme.danger : Color.theme.textMuted)
+          .lineLimit(1)
+      }
+      VStack(alignment: .leading, spacing: Theme.Space.tick) {
         titleLine { EmptyView() }
-        noteText
+        Text(note)
+          .font(Font.theme.bodySmall)
           .lineSpacing(3)
+          .foregroundStyle(isFailure ? Color.theme.danger : Color.theme.textSecondary)
           .fixedSize(horizontal: false, vertical: true)
       }
     }
@@ -35,12 +42,6 @@ struct RemoteAccessActionRow: View {
           .foregroundStyle(Color.theme.textMuted)
       }
     }
-  }
-
-  private var noteText: some View {
-    fontResolver.text(note, base: Theme.Typography.meta)
-      .font(Font.theme.meta)
-      .foregroundStyle(isFailure ? Color.theme.danger : Color.theme.textMuted)
   }
 }
 
