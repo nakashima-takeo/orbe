@@ -194,9 +194,11 @@ public final class SecureChannel {
   ) throws(SecureChannelFailure) -> ReceivedTerminal<Message>? {
     guard terminals.isUsed, let terminal = TerminalRecord(record.body) else { throw .rejected }
     // 閉じる知らせと入れ違いに届いた中身は、行き先が無い。
-    guard terminals.isOpen(terminal.stream),
-      let message = try Message.decode(kind: terminal.kind, terminal.content)
-    else { return nil }
+    guard terminals.isOpen(terminal.stream) else { return nil }
+    terminals.didReceive(on: terminal.stream)
+    guard let message = try Message.decode(kind: terminal.kind, terminal.content) else {
+      return nil
+    }
     try terminals.didExchange(message.effect, on: terminal.stream)
     return ReceivedTerminal(
       stream: terminal.stream, message: message, validUntil: record.validUntil)

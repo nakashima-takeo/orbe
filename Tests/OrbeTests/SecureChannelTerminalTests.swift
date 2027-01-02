@@ -140,6 +140,17 @@ final class SecureChannelTerminalTests: OrbeTestCase {
     }
   }
 
+  func testAStreamIsAcceptedByTheFirstRecordEvenOfAnUnknownKind() throws {
+    let other = try RawDevice()
+    let opener = other.mac
+    let stream = try XCTUnwrap(opener.openTerminal(allowedBy: hello("open_terminal")))
+    let limit = ContinuousClock.now + .seconds(15)
+    XCTAssertFalse(try opener.send(.takeControl, on: stream, sealedBy: limit))
+    opener.append(try other.record([3, 0, 0, 0, 1, 200, 7]))
+    XCTAssertNil(try opener.next(including: TerminalUpdate.self))
+    XCTAssertTrue(try opener.send(.takeControl, on: stream, sealedBy: limit))
+  }
+
   func testNothingOfAClosedStreamIsReadAndItsNumberIsNotUsedAgain() throws {
     let pair = try SecurePair()
     let (closed, other) = (try open(pair), try open(pair))

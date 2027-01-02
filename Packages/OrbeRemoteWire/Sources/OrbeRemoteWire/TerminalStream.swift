@@ -51,10 +51,12 @@ struct TerminalStreamTable {
 
   mutating func close(_ stream: TerminalStreamID) { open[stream] = nil }
 
+  // 届いたなら、相手は端末を開いている。種類の分からないレコードでも同じ。
+  mutating func didReceive(on stream: TerminalStreamID) { open[stream]?.isAccepted = true }
+
   mutating func didExchange(
     _ effect: TerminalStreamEffect, on stream: TerminalStreamID
   ) throws(SecureChannelFailure) {
-    open[stream]?.isAccepted = true
     switch effect {
     case .none: break
     case .paste(let length):
