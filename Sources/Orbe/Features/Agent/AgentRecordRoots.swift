@@ -8,6 +8,7 @@ struct AgentRecordRoots: Equatable {
   let codexConfigURL: URL
   let agyAnnotationsDir: URL
   let agyBrainDir: URL
+  let agySettingsURL: URL
 
   static var override: AgentRecordRoots?
 
@@ -29,5 +30,6 @@ struct AgentRecordRoots: Equatable {
     codexConfigURL = codex.appendingPathComponent("config.toml")
     agyAnnotationsDir = agy.appendingPathComponent("annotations", isDirectory: true)
     agyBrainDir = agy.appendingPathComponent("brain", isDirectory: true)
+    agySettingsURL = agy.appendingPathComponent("settings.json")
   }
 }

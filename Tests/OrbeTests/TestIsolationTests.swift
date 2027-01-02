@@ -275,6 +275,7 @@ final class TestIsolationTests: OrbeTestCase {
     for url in [
       roots.claudeProjectsDir, roots.claudeHistoryURL, roots.codexSessionIndexURL,
       roots.codexHistoryURL, roots.codexConfigURL, roots.agyAnnotationsDir, roots.agyBrainDir,
+      roots.agySettingsURL,
     ] {
       XCTAssertTrue(url.path.hasPrefix(recordsDir.path + "/"))
     }

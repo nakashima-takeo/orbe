@@ -24,7 +24,7 @@ func clearAgentState(_ tab: WorkspaceTab) {
 func liveUnreportedTab(session: AgentSession, cwd: String = "/tmp") -> WorkspaceTab {
   let tab = WorkspaceTab.alone(
     restoring: TabState(cwd: cwd, agent: session, explicitTitle: nil),
-    resumeSpawn: { session in ("\(session.command) --resume \(session.sessionId ?? "")", [:])
+    resumeSpawn: { session, _ in ("\(session.command) --resume \(session.sessionId ?? "")", [:])
     })
   tab.recordMaterializationStarted()
   return tab

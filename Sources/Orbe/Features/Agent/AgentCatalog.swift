@@ -56,6 +56,7 @@ final class AgentCatalog {
     let reportsIdleOnStart: Bool
     let firstInput: FirstInputSeat
     let programStatus: ProgramStatusSource
+    var trustArguments: ((_ folder: String) -> [String])?
   }
 
   enum FirstInputSeat {
@@ -75,7 +76,8 @@ final class AgentCatalog {
       command: "agy", requiredArguments: ["--dangerously-skip-permissions"],
       resumeFlag: "--conversation",
       reportsIdleOnStart: false,
-      firstInput: .flag("-i"), programStatus: .init(app: "antigravity", decides: .state)),
+      firstInput: .flag("-i"), programStatus: .init(app: "antigravity", decides: .state),
+      trustArguments: AgyWorktreeTrust.arguments),
   ]
 
   static var supported: [String] { profiles.map(\.command) }
@@ -127,21 +129,24 @@ final class AgentCatalog {
   }
 
   static func resumeCommand(
-    _ agent: ResolvedAgent, sessionId: String, firstInput: String? = nil
+    _ agent: ResolvedAgent, sessionId: String, trusting folder: String? = nil,
+    firstInput: String? = nil
   ) -> String? {
     guard AgentSessionId.isSafe(sessionId), let profile = profile(agent.command) else { return nil }
     return startCommand(
-      agent, arguments: [profile.resumeFlag, sessionId], firstInput: firstInput)
+      agent, arguments: [profile.resumeFlag, sessionId], trusting: folder, firstInput: firstInput)
   }
 
   static func startCommand(
-    _ agent: ResolvedAgent, arguments: [String] = [], firstInput: String? = nil
+    _ agent: ResolvedAgent, arguments: [String] = [], trusting folder: String? = nil,
+    firstInput: String? = nil
   ) -> String {
     let known = profile(agent.command)
     let inputArgs = known.map { firstInputArguments($0, firstInput) } ?? []
     switch agent.source {
     case .detected(let path):
-      return ([path] + (known?.requiredArguments ?? []) + arguments + inputArgs)
+      let trustArgs = folder.flatMap { known?.trustArguments?($0) } ?? []
+      return ([path] + (known?.requiredArguments ?? []) + trustArgs + arguments + inputArgs)
         .map(ShellWord.quoted)
         .joined(separator: " ")
     case .custom(let command, _):

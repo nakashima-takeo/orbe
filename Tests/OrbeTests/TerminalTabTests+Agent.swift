@@ -201,7 +201,7 @@ extension TerminalTabTests {
     let state = TabState(cwd: "/tmp", agent: ticket, explicitTitle: nil)
     let tabs = [
       WorkspaceTab.alone(cwd: "/tmp"),
-      WorkspaceTab.alone(restoring: state, resumeSpawn: { _ in nil }),
+      WorkspaceTab.alone(restoring: state, resumeSpawn: { _, _ in nil }),
       liveUnreportedTab(session: ticket),
     ]
     for tab in tabs {
