@@ -97,8 +97,10 @@ extension PushTargetTests {
     let second = try #require(nextSecond)
     #expect(second.scope == .identifiers(["tab-2"]))
     #expect(
-      checks.finish(second, delivered: ["tab-2": ended2], in: current, inFlight: ["tab-1"])
-        == ["tab-2"])
+      checks.finish(
+        second, delivered: ["tab-2": ended2, "other": target(.done(3))], in: current,
+        inFlight: ["tab-1"]
+      ) == ["tab-2"])
     #expect(checks.begin(inFlight: ["tab-1"]) == nil)
 
     let nextThird = checks.begin(inFlight: [])

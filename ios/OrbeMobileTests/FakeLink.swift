@@ -41,6 +41,7 @@ import OrbeRemoteWire
   private(set) var instructions: [SendInstructionRequest] = []
   private(set) var starts: [StartConversationRequest] = []
   private(set) var cancels: [CancelStartRequest] = []
+  private(set) var dismissed: [UUID] = []
   private(set) var marks: [MarkReadRequest] = []
   private(set) var registeredKeys: [Data] = []
 
@@ -148,7 +149,8 @@ import OrbeRemoteWire
   }
 
   func dismissStart(_ startId: UUID) async throws(RequestFailure) -> DismissStartReply {
-    DismissStartReply(outcome: .dismissed)
+    dismissed.append(startId)
+    return DismissStartReply(outcome: .dismissed)
   }
 }
 

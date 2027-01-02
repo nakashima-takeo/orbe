@@ -224,7 +224,7 @@ extension ReadingTests {
   }
 
   @Test(
-    "ハーネス開始の失敗画面から離脱・背面移行・同長置換すると、同一試行の未読完了を既読にして行は残す",
+    "ハーネス開始の失敗画面から離脱・背面移行・送信し直し・同長置換すると、同一試行の未読完了を既読にし、送信し直し時だけ開始行を消す",
     arguments: FailedStartExit.allCases)
   func marksFailedHarnessStartReadOnExit(exit: FailedStartExit) async throws {
     let startID = UUID()
@@ -264,7 +264,7 @@ extension ReadingTests {
     await state.suspend()
 
     #expect(link.marks == [MarkReadRequest(tabId: tab.id, stateChangedAt: at)])
-    #expect(macs.all.start(startRef)?.state == .failed)
+    #expect(link.dismissed == (exit == .retry ? [startID] : []))
   }
 
   @Test("接続中からの離脱や未表示の失敗、別試行や時刻欠落の失敗では既読にせず、通常タブの読取確認も維持する")

@@ -181,10 +181,11 @@ extension Detail {
     in current: Detail, content: Content, footer: Footer?, for subject: Subject, in state: AppState
   ) -> Detail {
     guard let stallHold, let ref = state.macs.all.tab(shownBy: subject),
-      let mac = state.macs.all[ref.mac], let tab = mac.contents?.tab(ref.id),
-      tab.activity == nil, tab.isUnconnectedHarness
+      let mac = state.macs.all[ref.mac], let contents = mac.contents,
+      let tab = contents.tab(ref.id), tab.activity == nil, tab.isUnconnectedHarness,
+      !contents.requests.contains(where: { $0.owner == .tab(ref.id) })
     else { return current }
-    let dismissed = mac.contents?.stalledStart(of: tab).map { StartRef(mac: mac.id, id: $0.id) }
+    let dismissed = contents.stalledStart(of: tab).map { StartRef(mac: mac.id, id: $0.id) }
     guard footer?.dismissing == nil || dismissed == footer?.dismissing else { return current }
     var next = current
     next.sources.formUnion(sources)

@@ -73,10 +73,13 @@ extension SendingTests.Harness {
     let reopened = try #require(state.show())
     #expect(reopened.body == startResult(listed.ref))
     #expect(reopened.sources.isEmpty)
+    link.replace([listed.cleared], starts: [])
+    #expect(state.show()?.sources == [.conversation(listed.tab)])
     let reading = Task { await macs.keepReading(.conversation(listed.tab)) }
     await wait {
       macs.conversation(of: listed.tab) == .loaded(Conversation(isAwaitingResponse: true))
     }
+    #expect(state.show()?.body == .content(.message("会話の記録がありません。"), unavailableFooter))
     await replaceAndRead([listed.with(.connectFailure(at: 6))], starts: [listed.row])
     #expect(state.show()?.body == failedBody)
     await replaceAndRead([listed.cleared], starts: [])
@@ -122,20 +125,36 @@ extension SendingTests.Harness {
     switch entry {
     case .confirmation: initial = confirmation(listed.ref)
     case .startResult:
+      await macs.read(.conversation(listed.tab))
       link.replace([listed.cleared], starts: [listed.row])
+      await macs.read(.conversation(listed.tab))
       initial = startResult(listed.ref)
     case .retry:
       link.replace([retryRow], starts: [listed.row])
       initial = .content(.loading, retryFooter(for: retry))
     }
     state.open(.detail(listed.subject))
-    #expect(state.show()?.body == initial)
-    let reading = Task { await macs.keepReading(.conversation(listed.tab)) }
-    await wait { macs.conversation(of: listed.tab) != .loading }
+    let opened = try #require(state.show())
+    #expect(opened.body == initial)
+    #expect(opened.sources == (entry == .startResult ? [] : [.conversation(listed.tab)]))
+    let reading: Task<Void, Never>
+    if entry == .startResult {
+      link.replace([retryRow], starts: [listed.row])
+      #expect(state.show()?.sources == [.conversation(listed.tab)])
+      let reads = link.reads
+      let expected =
+        retry.agentState == "working"
+        ? Conversation(isAwaitingResponse: true) : Conversation(message: "接続に失敗しました")
+      reading = Task { await macs.keepReading(.conversation(listed.tab)) }
+      await wait { link.reads > reads && macs.conversation(of: listed.tab) == .loaded(expected) }
+    } else {
+      reading = Task { await macs.keepReading(.conversation(listed.tab)) }
+      await wait { macs.conversation(of: listed.tab) != .loading }
+      if entry == .confirmation { await replaceAndRead([retryRow], starts: [listed.row]) }
+    }
     let content: Detail.Content =
       retry.agentState == "working"
       ? .message("会話の記録がありません。") : .conversation(Conversation(message: "接続に失敗しました"))
-    if entry != .retry { await replaceAndRead([retryRow], starts: [listed.row]) }
     #expect(state.show()?.body == .content(content, retryFooter(for: retry)))
     await replaceAndRead([listed.cleared], starts: [listed.row])
     #expect(state.show()?.body == .content(content, unavailableFooter))
@@ -149,18 +168,30 @@ extension SendingTests.Harness {
   }
 
   @Test(
-    "開始行が残るハーネスタブで問い合わせ表示中に詳細画面を開き、解消後に状態が消えても初回開始時の案内へ戻さない",
-    arguments: [false, true])
-  func doesNotRevertToListedHarnessStartAfterRequest(isAnswerable: Bool) async throws {
+    "開始行が残るハーネスタブで問い合わせを表示した後は、解消後に状態が消えても初回開始時の案内へ戻さない",
+    arguments: [false, true], [false, true])
+  func doesNotRevertToListedHarnessStartAfterRequest(
+    isAnswerable: Bool, fromConfirmation: Bool
+  ) async throws {
     let listed = try setupListedStart()
+    if fromConfirmation {
+      state.open(.detail(listed.subject))
+      #expect(state.show()?.body == confirmation(listed.ref))
+    }
+    let requestRef = RequestRef(mac: link.mac.id, id: "r-1")
     link.state = RemoteState(
       workspaces: [.sample], tabs: [listed.cleared],
-      requests: [.permission("r-1", tab: listed.tab.id, answerable: isAnswerable)],
+      requests: [.permission(requestRef.id, tab: listed.tab.id, answerable: isAnswerable)],
       starts: [listed.row])
 
-    state.open(.detail(listed.subject))
+    if !fromConfirmation { state.open(.detail(listed.subject)) }
     let duringRequest = try #require(state.show())
     #expect(duringRequest.header.state == .waiting)
+    let expectedFooter: Detail.Footer? =
+      isAnswerable ? nil : .answerOnMac("MacBook Pro で回答してください")
+    #expect(duringRequest.body == .content(.loading, expectedFooter))
+    #expect(
+      duringRequest.sources == [isAnswerable ? .request(requestRef) : .conversation(listed.tab)])
 
     link.state = RemoteState(
       workspaces: [.sample], tabs: [listed.cleared], requests: [], starts: [listed.row])

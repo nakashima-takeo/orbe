@@ -248,7 +248,7 @@ extension PushTargetTests {
   }
 
   @Test("前面受信で置換された既知通知は既読になるまで残し、不明通知は再照合せず旧スナップショットでも誤消去しない")
-  func rechecksReplacedNotification() throws {
+  func keepsReplacedAndUnknownNotifications() throws {
     let first = target(.done(1, at: Date(timeIntervalSince1970: 5)))
     let next = target(.done(1, at: Date(timeIntervalSince1970: 6)))
     let current = [mac(.done(message: "回答"), at: 6)]
