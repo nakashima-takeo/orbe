@@ -64,6 +64,8 @@ if [ "$CHANNEL" != "release" ]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $BUNDLE_ID" "$APP/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleName $APP_NAME" "$APP/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName $APP_NAME" "$APP/Contents/Info.plist"
+  # 開発版の OAuth クライアントの ID（秘密ではない）。この項目が無いビルドでは、中継を設置できない。
+  /usr/libexec/PlistBuddy -c "Add :OrbeCloudflareClientID string 9840223cebb1e683b8b548f1107d1ad3" "$APP/Contents/Info.plist"
 fi
 # Sparkle.framework（アプリ内アップデート）を同梱する。SwiftPM の binary artifact（xcframework）の
 # macOS slice を Frameworks へコピーし（cp -R で Versions/ の symlink 構造を保持）、実行ファイルに
@@ -94,6 +96,8 @@ copy_info_strings "$ROOT/app" "$APP/Contents/Resources"
 cp "$ROOT/app/orbe-defaults.conf" "$APP/Contents/Resources/orbe-defaults.conf"
 cp -R "$ROOT/app/zsh" "$APP/Contents/Resources/zsh"  # zsh 補完の ZDOTDIR shim（.zshenv + orbe-completion.zsh。GUI が ZDOTDIR をここへ向ける・署名対象）
 cp "$ROOT/app/completion-engine.js" "$APP/Contents/Resources/completion-engine.js"  # JSC 補完エンジン（inshellisense runtime + curated withfig spec の prebuilt バンドル・署名対象）
+mkdir -p "$APP/Contents/Resources/relay"
+cp "$ROOT/relay/worker.js" "$ROOT/relay/metadata.json" "$APP/Contents/Resources/relay/"  # 利用者の Cloudflare に置く中継（`RelayProgram` が読む）
 cp -R "$ROOT/app/file-icons" "$APP/Contents/Resources/file-icons"  # エディター面のファイルのアイコン（Catppuccin Icons の Mocha と Latte の SVG と対応表・scripts/gen-file-icons.py で生成）
 # 整形表示の殻のページ（`RenderedPage` が読む）。1 つでも欠けると、整形表示を持たないアプリが黙って出荷されるので、ここでビルドを失敗させる。
 cp -R "$ROOT/app/rendered-view" "$APP/Contents/Resources/rendered-view"

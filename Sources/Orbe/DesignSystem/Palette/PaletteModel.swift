@@ -16,6 +16,8 @@ import SwiftUI
     var stableId: String?
     var trailingHoverActions: AnyView?
     var pinned = false
+    // 利用者が選ぶまで、選択を置かない行。
+    var needsExplicitSelection = false
   }
 
   var rows: [RowItem] = []
@@ -180,7 +182,7 @@ import SwiftUI
       return
     }
     guard firstEnabledRowIndex != nil else { return }
-    var i = selected
+    var i = d < 0 ? max(selected, 0) : selected
     repeat { i = (i + d + rows.count) % rows.count } while !rows[i].enabled
     selected = i
   }
@@ -248,18 +250,28 @@ import SwiftUI
 
   var lastEnabledRowIndex: Int? { rows.lastIndex(where: \.enabled) }
 
+  private var firstAutomaticRowIndex: Int? {
+    rows.firstIndex { $0.enabled && !$0.needsExplicitSelection }
+  }
+
+  // 自動で選べる行が無ければ、押せない行か、行の外を指し、何も選ばない。
+  var automaticSelection: Int {
+    firstAutomaticRowIndex ?? rows.firstIndex { !$0.enabled } ?? -1
+  }
+
   func clampSelection() {
     guard !rows.isEmpty else {
       place(0)
       clearBottomScrollEdgeRequest()
       return
     }
-    if selected >= rows.count {
-      place(rows.count - 1)
-    } else if selected < 0 {
-      place(0)
+    if !rows.indices.contains(selected) {
+      let nearest = selected < 0 ? 0 : rows.count - 1
+      place(rows[nearest].needsExplicitSelection ? automaticSelection : nearest)
     }
-    if !rows[selected].enabled, let first = firstEnabledRowIndex {
+    if rows.indices.contains(selected), !rows[selected].enabled,
+      let first = firstAutomaticRowIndex
+    {
       place(first)
     }
     if let last = lastEnabledRowIndex, selected < last {

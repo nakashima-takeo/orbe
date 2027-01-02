@@ -71,6 +71,7 @@ struct NotRequest: Error {
   var cancelResult = CancelResult.cancelled
   var receipt = Receipt.accepted
   var canSave = true
+  var registrationOutcome: Registration.Outcome?
   private(set) var attempts: [UUID] = []
   private(set) var calls = 0
   private var held: CheckedContinuation<Failure?, Never>?
@@ -180,11 +181,13 @@ struct NotRequest: Error {
   }
 
   func register(_ registration: Registration, deviceName: String)
-    async throws(Registration.Failure)
+    async throws(Registration.Failure) -> Registration.Outcome
   {
-    try await sample.register(registration, deviceName: deviceName)
+    if let registrationOutcome { return registrationOutcome }
+    return try await sample.register(registration, deviceName: deviceName)
   }
 
+  var deviceName: String? { sample.deviceName }
   var confirmation: Registration.Confirmation? { sample.confirmation }
   func accept(_ confirmation: Registration.Confirmation) { sample.accept(confirmation) }
   func reject(_ confirmation: Registration.Confirmation) async { await sample.reject(confirmation) }

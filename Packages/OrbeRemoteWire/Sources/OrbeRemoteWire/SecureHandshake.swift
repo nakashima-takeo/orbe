@@ -137,6 +137,7 @@ public final class MacHandshake {
   private let macKey: StaticKey
   private let expectedPeer: (Data) -> ExpectedPeer?
   private var startedAt: ContinuousClock.Instant?
+  private var identifiedBy: Data?
   private var stage: Stage? = .identifying
   private var reader = MessageReader()
   private var output = Data()
@@ -154,6 +155,12 @@ public final class MacHandshake {
   public var deadline: ContinuousClock.Instant? {
     dispatchPrecondition(condition: .onQueue(queue))
     return startedAt.map { $0 + Handshake.longestTime }
+  }
+
+  // どの登録への接続か。知らない登録を名乗った相手では、値が無い。
+  public var registrationId: Data? {
+    dispatchPrecondition(condition: .onQueue(queue))
+    return identifiedBy
   }
 
   public func takeOutput() -> Data {
@@ -187,6 +194,7 @@ public final class MacHandshake {
         }
         guard let peer = expectedPeer(registrationId), peer.secret.registrationId == registrationId
         else { throw .unknownRegistration }
+        identifiedBy = registrationId
         stage = .identified(peer)
       case .identified(let peer):
         guard let first = try reader.message(of: Handshake.firstLengths) else {

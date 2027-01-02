@@ -151,7 +151,7 @@ final class MacLinkTests: OrbeTestCase {
     phone.awaitWaits([1, 1])
     XCTAssertEqual(link.status, .connecting)
     phone.clock.advance(by: 1)
-    awaitStatus(.unreachable(.noResponse), of: link)
+    awaitStatus(.unreachable(.macUnreachable), of: link)
     XCTAssertEqual(link.state, mac.target.remoteState)
     for wait in [2, 4, 8, 16, 30, 30] {
       phone.awaitWaits([wait])
@@ -170,11 +170,11 @@ final class MacLinkTests: OrbeTestCase {
     let silent = try RemoteListener.forTest()
     keepSilent(silent)
     var info = try mac.offer()
-    info.port = silent.port
+    info.endpoint = .tailscale(host: RemoteMac.loopback.text, port: silent.port)
     let registering = phone.register(info)
     phone.awaitWaits([10, 10])
     phone.clock.advance(by: 10)
-    XCTAssertEqual(try registering.attempt.failure(), .noResponse)
+    XCTAssertEqual(try registering.attempt.failure(), .unreachable(.noResponse))
 
     let linkSecret = try XCTUnwrap(RegistrationSecret(.remoteNonce(), for: .link))
     let link = phone.link(to: RegisteredMac(info, linkSecret: linkSecret))
@@ -218,9 +218,9 @@ final class MacLinkTests: OrbeTestCase {
     mac.access.remove(phone.publicKey)
     phone.awaitWaits([1, 15])
     phone.clock.advance(by: 15)
-    awaitStatus(.unreachable(.noResponse), of: link)
+    awaitStatus(.unreachable(.macUnreachable), of: link)
     let reading = Attempt { () async throws(RequestFailure) in try await link.screenText(of: 1) }
-    XCTAssertEqual(try reading.failure(), .unreachable(.noResponse, wasSent: false))
+    XCTAssertEqual(try reading.failure(), .unreachable(.macUnreachable, wasSent: false))
     XCTAssertEqual(mac.connectionCount, 0)
   }
 
@@ -319,7 +319,7 @@ final class MacLinkTests: OrbeTestCase {
     link.resume()
     phone.awaitWaits([1, 15])
     phone.clock.advance(by: 15)
-    awaitStatus(.unreachable(.noResponse), of: link)
+    awaitStatus(.unreachable(.macUnreachable), of: link)
 
     var info = impostor.info()
     info.macKey = known

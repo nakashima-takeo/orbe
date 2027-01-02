@@ -9,27 +9,9 @@ extension DesignFlowSnapshotTests {
   func testSettingsPaletteRemoteAccess() throws {
     let mac = RemoteMac()
     defer { mac.stop() }
-    let keys = PushKeyStore(directory: TestScratch.caseDir)
-    var chosen = TestScratch.caseDir.appendingPathComponent("key.p8")
-    let settings = SettingsPaletteModel(
-      values: ScopedSettingsValues(global: SettingsLayer()), fontNames: [], agents: ["claude"],
-      localization: LocalizationStore(language: .ja),
-      update: UpdateState(currentVersion: "0.9.0"),
-      remoteAccess: RemoteAccessSettings(
-        access: mac.access, pushKeys: keys, chooseKeyFile: { chosen }))
-    let keyFile = try PushKeyTests.keyFile()
-    let stage = NSSize(width: 640, height: 640)
-    let select: (Int) -> Void = { index in
-      settings.render.selected = index
-      settings.render.onActivate()
-    }
+    let settings = makeSettings(mac, teamId: nil)
     try flow(
-      "settings_palette_remote_access", size: stage,
-      render: {
-        paletteOverlaySnapshot(settings.render, canvas: stage)
-          .environment(\.localization, settings.localization)
-      },
-      appearances: [true, false],
+      "settings_palette_remote_access", settings,
       steps: [
         (
           "root",
@@ -39,30 +21,77 @@ extension DesignFlowSnapshotTests {
           }
         ),
         ("off", { settings.render.onActivate() }),
-        ("registration", { select(1) }),
-        ("copied", { settings.render.onActivate() }),
+        ("registration", { self.select(1, in: settings) }),
+        ("copied", { self.select(0, in: settings) }),
         ("expired", { mac.clock.advance(by: RegistrationOffer.lifetime) }),
         ("renewed", { settings.render.onActivate() }),
         ("no_tailnet", { mac.monitor.change(to: nil) }),
         ("connected", { mac.monitor.change(to: RemoteMac.loopback) }),
       ] + numberSteps(on: mac) + [
-        ("approved", { select(1) }),
+        ("approved", { self.select(1, in: settings) }),
         ("registered", { settings.render.onActivate() }),
         ("device", { settings.render.onActivate() }),
         ("back", { settings.render.onEscape() }),
-        ("disabled", { select(0) }),
-        ("key", { select(2) }),
-        ("key_unknown_id", { settings.render.onActivate() }),
+        ("disabled", { self.select(0, in: settings) }),
+        ("unregister_not_saved", { self.unregisterWithoutSaving(on: mac) }),
+      ])
+  }
+
+  func testSettingsPaletteRemoteAccessPushKey() throws {
+    let mac = RemoteMac()
+    defer { mac.stop() }
+    try mac.register()
+    var chosen = TestScratch.caseDir.appendingPathComponent("key.p8")
+    let settings = makeSettings(mac, teamId: PushFixture.teamId, chooseKeyFile: { chosen })
+    let keyFile = try PushKeyTests.keyFile()
+    try flow(
+      "settings_palette_remote_access_push_key", settings,
+      steps: [
+        ("list", { settings.openSubpalette(.remoteAccess) }),
+        ("key", { self.select(2, in: settings) }),
+        ("unknown_id", { settings.render.onActivate() }),
         (
-          "key_imported",
+          "imported",
           {
             chosen = keyFile
             settings.render.onActivate()
           }
         ),
-        ("key_in_list", { settings.render.onEscape() }),
-        ("unregister_not_saved", { self.unregisterWithoutSaving(on: mac) }),
+        ("in_list", { settings.render.onEscape() }),
+        ("device", { self.select(4, in: settings) }),
       ])
+  }
+
+  private func makeSettings(
+    _ mac: RemoteMac, teamId: String?, chooseKeyFile: @escaping @MainActor () -> URL? = { nil }
+  ) -> SettingsPaletteModel {
+    SettingsPaletteModel(
+      values: ScopedSettingsValues(global: SettingsLayer()), fontNames: [], agents: ["claude"],
+      localization: LocalizationStore(language: .ja),
+      update: UpdateState(currentVersion: "0.9.0"),
+      remoteAccess: RemoteAccessSettings(
+        access: mac.access, installer: nil,
+        pushKeys: PushKeyStore(directory: TestScratch.caseDir), teamId: teamId,
+        chooseKeyFile: chooseKeyFile))
+  }
+
+  private func select(_ index: Int, in settings: SettingsPaletteModel) {
+    settings.render.selected = index
+    settings.render.onActivate()
+  }
+
+  private func flow(
+    _ name: String, _ settings: SettingsPaletteModel,
+    steps: [(label: String, action: () -> Void)]
+  ) throws {
+    let stage = NSSize(width: 640, height: 640)
+    try flow(
+      name, size: stage,
+      render: {
+        paletteOverlaySnapshot(settings.render, canvas: stage)
+          .environment(\.localization, settings.localization)
+      },
+      appearances: [true, false], steps: steps)
   }
 
   private func numberSteps(on mac: RemoteMac) -> [(label: String, action: () -> Void)] {

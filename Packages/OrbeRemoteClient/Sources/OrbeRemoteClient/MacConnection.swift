@@ -1,22 +1,19 @@
 import Foundation
-import Network
 import OSLog
 import OrbeRemoteWire
 
 actor MacConnection {
-  struct Endpoint: Sendable {
-    let host: String
-    let port: UInt16
+  struct Destination: Sendable {
+    let endpoint: RemoteEndpoint
     let macKey: PeerPublicKey
     let secret: RegistrationSecret
-
-    var text: String { RemoteEndpoint.text(host: host, port: port) }
   }
 
-  enum SecuringFailure: Error {
+  enum SecuringFailure: Error, Equatable {
+    case unreachable(UnreachableReason)
+    case notListening
     // 2 通目が届く前に、相手が閉じた。
     case turnedAway
-    case notListening
     case lost
   }
 
@@ -43,17 +40,16 @@ actor MacConnection {
     let finish: @Sendable (Result<Data, CallFailure>) -> Void
   }
 
-  private static let chunkLength = 1 << 16
   private static let longestUnsent = 8 << 20
   private static let log = Logger(subsystem: "dev.orbe.ios", category: "link")
 
-  nonisolated let endpoint: Endpoint
+  nonisolated let destination: Destination
   nonisolated let events: AsyncStream<Event>
   private nonisolated let output: AsyncStream<Event>.Continuation
   private nonisolated let queue = DispatchSerialQueue(label: "dev.orbe.remote-client")
   private let key: DeviceKey
   private let clock: SteadyClock
-  private let transport: NWConnection
+  private let transport: any Transport
   private var stage = Stage.opening
   private var timer: (deadline: ContinuousClock.Instant, task: Task<Void, Never>)?
   private var unsentCount = 0
@@ -65,33 +61,26 @@ actor MacConnection {
 
   nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
 
-  init?(to endpoint: Endpoint, key: DeviceKey, clock: SteadyClock) {
-    guard let address = IPv6Address(endpoint.host) else { return nil }
-    self.endpoint = endpoint
+  init?(to destination: Destination, key: DeviceKey, clock: SteadyClock) {
+    switch destination.endpoint {
+    case .tailscale(let host, let port):
+      guard let tcp = TailscaleTransport(host: host, port: port, queue: queue) else { return nil }
+      transport = tcp
+    case .relay(let url):
+      transport = RelayTransport(
+        socket: RelaySocket(to: url, as: .device(destination.secret), queue: queue))
+    }
+    self.destination = destination
     self.key = key
     self.clock = clock
     (events, output) = AsyncStream.makeStream()
-    let tcp = NWProtocolTCP.Options()
-    tcp.noDelay = true
-    transport = NWConnection(
-      host: .ipv6(address), port: NWEndpoint.Port(integerLiteral: endpoint.port),
-      using: NWParameters(tls: nil, tcp: tcp))
   }
 
   nonisolated func open() {
     enqueue { connection in
-      connection.transport.stateUpdateHandler = { [weak connection] state in
-        switch state {
-        case .ready: connection?.assumeIsolated { $0.shakeHands() }
-        case .waiting(let error), .failed(let error):
-          connection?.assumeIsolated { $0.end(Self.failure(for: error)) }
-        case .cancelled: connection?.assumeIsolated { $0.end() }
-        case .setup, .preparing: break
-        @unknown default: break
-        }
+      connection.transport.open { [weak connection] event in
+        connection?.assumeIsolated { $0.handle(event) }
       }
-      connection.transport.start(queue: connection.queue)
-      connection.receive()
     }
   }
 
@@ -170,7 +159,8 @@ actor MacConnection {
     guard case .opening = stage else { return }
     do throws(SecureChannelFailure) {
       let handshake = try key.handshake(
-        with: endpoint.macKey, by: endpoint.secret, queue: queue, now: { [clock] in clock.now })
+        with: destination.macKey, by: destination.secret, queue: queue,
+        now: { [clock] in clock.now })
       stage = .handshake(handshake)
       transmit(handshake.takeOutput())
       schedule(handshake.deadline)
@@ -179,28 +169,33 @@ actor MacConnection {
     }
   }
 
-  private func receive() {
-    let length = Self.chunkLength
-    transport.receive(minimumIncompleteLength: 1, maximumLength: length) { data, _, isLast, error in
-      let ending = error.map(Self.failure) ?? (isLast ? .turnedAway : nil)
-      self.assumeIsolated { $0.didReceive(data, then: ending) }
+  private func handle(_ event: TransportEvent) {
+    switch event {
+    case .opened:
+      shakeHands()
+      receive()
+    case .received(let data):
+      didReceive(data)
+      receive()
+    case .ended(let failure): end(failure)
     }
   }
 
-  private func didReceive(_ data: Data?, then ending: SecuringFailure?) {
+  private func receive() {
+    if case .ended = stage { return }
+    transport.receive { event in self.assumeIsolated { $0.handle(event) } }
+  }
+
+  private func didReceive(_ data: Data) {
     switch stage {
-    case .opening: break
-    case .handshake(let handshake): if let data { finish(handshake, with: data) }
+    case .opening, .ended: break
+    case .handshake(let handshake): finish(handshake, with: data)
     case .secured:
       proceed { channel throws(SecureChannelFailure) in
-        if let data { channel.append(data) }
+        channel.append(data)
         try read(from: channel)
       }
-    case .ended: return
     }
-    if let ending { return end(ending) }
-    if case .ended = stage { return }
-    receive()
   }
 
   private func finish(_ handshake: DeviceHandshake, with data: Data) {
@@ -238,11 +233,7 @@ actor MacConnection {
     guard !bytes.isEmpty else { return }
     unsentCount += bytes.count
     guard unsentCount <= Self.longestUnsent else { return end() }
-    transport.send(
-      content: bytes,
-      completion: .contentProcessed { _ in
-        self.assumeIsolated { $0.unsentCount -= bytes.count }
-      })
+    transport.send(bytes) { self.assumeIsolated { $0.unsentCount -= bytes.count } }
   }
 
   private func schedule(_ deadline: ContinuousClock.Instant) {
@@ -306,25 +297,21 @@ actor MacConnection {
   }
 
   private func end(_ failure: SecuringFailure = .lost) {
-    if case .ended = stage { return }
-    stage = .ended(failure)
+    switch stage {
+    case .ended: return
+    case .opening where failure == .lost:
+      stage = .ended(.unreachable(destination.endpoint.unreachableReason))
+    case .opening, .handshake, .secured: stage = .ended(failure)
+    }
     timer?.task.cancel()
     timer = nil
-    transport.cancel()
+    transport.close()
     let unanswered = calls.values
     calls = [:]
     for call in unanswered { call.finish(.failure(.lost)) }
     reportStage()
     resumeIfQuiet()
     output.finish()
-  }
-
-  private static func failure(for error: NWError) -> SecuringFailure {
-    switch error {
-    case .posix(.ECONNRESET): .turnedAway
-    case .posix(.ECONNREFUSED): .notListening
-    default: .lost
-    }
   }
 
   private static func value<Value: Decodable>(

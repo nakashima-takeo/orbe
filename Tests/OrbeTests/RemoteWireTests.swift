@@ -8,10 +8,13 @@ final class RemoteWireTests: OrbeTestCase {
   private let macKey = PeerPublicKey(P256.KeyAgreement.PrivateKey().publicKey)
   private let macId = UUID()
   private let secret = RegistrationSecret()
+  private let endpoint = RemoteEndpoint.tailscale(host: "fd7a:115c:a1e0::1", port: 43121)
 
-  private func info(name: String = "執筆用の Mac — Orbe Dev") -> RegistrationInfo {
+  private func info(
+    name: String = "執筆用の Mac — Orbe Dev", endpoint: RemoteEndpoint? = nil
+  ) -> RegistrationInfo {
     RegistrationInfo(
-      macId: macId, macName: name, host: "fd7a:115c:a1e0::1", port: 43121,
+      macId: macId, macName: name, endpoint: endpoint ?? self.endpoint,
       macKey: macKey, secret: secret,
       expiresAt: RemoteTimestamp(Date(timeIntervalSince1970: 1_798_693_950.123)))
   }
@@ -29,8 +32,32 @@ final class RemoteWireTests: OrbeTestCase {
         XCTAssertEqual($0 as? RegistrationInfo.Failure, .notRegistrationInfo, text)
       }
     }
-    XCTAssertThrowsError(try RegistrationInfo(text: "orbe-register:2:abc")) {
-      XCTAssertEqual($0 as? RegistrationInfo.Failure, .newerFormat(2))
+    XCTAssertThrowsError(try RegistrationInfo(text: "orbe-register:3:abc")) {
+      XCTAssertEqual($0 as? RegistrationInfo.Failure, .newerFormat(3))
+    }
+  }
+
+  func testAnInfoHoldsOneEndpointAndItsFormatTellsWhich() throws {
+    let relay = RemoteEndpoint.relay(try XCTUnwrap(URL(string: "https://relay.example.com")))
+    let text = try info(endpoint: relay).text()
+    XCTAssertTrue(text.hasPrefix("orbe-register:2:"), "中継を知らないアプリが、更新を案内できない")
+    XCTAssertEqual(try RegistrationInfo(text: text).endpoint, relay)
+    let json = try XCTUnwrap(Data(base64URL: String(text.split(separator: ":")[2])))
+    var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: json) as? [String: Any])
+    XCTAssertEqual(fields["relay"] as? String, relay.text)
+    XCTAssertNil(fields["host"])
+    XCTAssertNil(fields["port"])
+
+    let body = text.split(separator: ":")[2]
+    XCTAssertThrowsError(try RegistrationInfo(text: "orbe-register:1:\(body)"))
+    for address in [
+      "http://relay.example.com", "wss://relay.example.com", "https://", "relay.example.com",
+    ] {
+      fields["relay"] = address
+      let changed = try JSONSerialization.data(withJSONObject: fields).base64URL
+      XCTAssertThrowsError(try RegistrationInfo(text: "orbe-register:2:\(changed)"), address) {
+        XCTAssertEqual($0 as? RegistrationInfo.Failure, .notRegistrationInfo, address)
+      }
     }
   }
 
@@ -108,7 +135,7 @@ final class RemoteWireTests: OrbeTestCase {
   }
 
   func testTheIdAndTheEndpointOfTheMacKeepTheirPublishedForm() throws {
-    let endpoint = RemoteEndpoint.text(host: info().host, port: info().port)
+    let endpoint = info().endpoint.text
     XCTAssertEqual(endpoint, "[fd7a:115c:a1e0::1]:43121")
     let nonce = Data([1, 2, 3])
     let registration = try JSONSerialization.jsonObject(

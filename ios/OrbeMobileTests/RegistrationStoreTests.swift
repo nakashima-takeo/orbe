@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import OrbeRemoteClient
+import OrbeRemoteWire
 import Testing
 
 @testable import OrbeMobile
@@ -22,6 +23,25 @@ struct RegistrationStoreTests {
     #expect(restored.entries == [.init(id: mac.id, key: Data([7]), mac: renamed)])
     try store.remove(mac.id)
     #expect(RegistrationStore(folder: folder).entries.isEmpty)
+  }
+
+  @Test("宛先は、中継の URL か、Tailscale のアドレスとポートの一方だけを保存する") func keepsOneEndpoint() throws {
+    let relay = try #require(URL(string: "https://relay.example"))
+    let endpoints: [(RemoteEndpoint, Set<String>)] = [
+      (mac.endpoint, ["host", "port"]), (.relay(relay), ["relay"]),
+    ]
+    for (endpoint, keys) in endpoints {
+      var store = RegistrationStore(folder: folder)
+      var mac = mac
+      mac.endpoint = endpoint
+      try store.save(key: Data([7]), for: mac.id)
+      try store.save(mac)
+      #expect(RegistrationStore(folder: folder)[mac.id]?.mac == mac)
+      let data = try Data(contentsOf: folder.appending(path: "registrations.json"))
+      let entries = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+      let saved = try #require(entries.first?["mac"] as? [String: Any])
+      #expect(Set(saved.keys).intersection(["host", "port", "relay"]) == keys)
+    }
   }
 
   @Test("登録の情報は、バックアップの対象にしない") func isExcludedFromBackup() throws {

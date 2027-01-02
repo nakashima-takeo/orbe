@@ -17,12 +17,7 @@ extension DesignGallerySnapshotTests {
       defer { mac.stop() }
       let keys = PushKeyStore(directory: TestScratch.caseDir)
       defer { try? keys.delete() }
-      let palette = SettingsPaletteModel(
-        values: ScopedSettingsValues(global: SettingsLayer()), fontNames: [], agents: [],
-        localization: LocalizationStore(language: language),
-        remoteAccess: RemoteAccessSettings(
-          access: mac.access, pushKeys: keys, chooseKeyFile: { nil }))
-      palette.openSubpalette(.remoteAccess)
+      let palette = openRemoteAccess(mac, keys, language, teamId: nil)
       palette.render.selected = 1
       palette.render.onActivate()
       try write(palette, language, height: 340, name: "registration_key_failed", dir: dir)
@@ -49,7 +44,8 @@ extension DesignGallerySnapshotTests {
       try write(palette, language, height: 360, name: "devices", dir: dir)
       palette.render.onActivate()
       try write(palette, language, height: 260, name: "device", dir: dir)
-      try writePushStates(of: mac, keys, palette, language, dir: dir)
+      palette.render.onEscape()
+      try writePushStates(of: mac, keys, language, dir: dir)
       XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o500), 0)
       mac.access.remove(mac.access.devices[1].deviceKey)
       XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o700), 0)
@@ -58,10 +54,24 @@ extension DesignGallerySnapshotTests {
     }
   }
 
+  private func openRemoteAccess(
+    _ mac: RemoteMac, _ keys: PushKeyStore, _ language: Language, teamId: String?
+  ) -> SettingsPaletteModel {
+    let palette = SettingsPaletteModel(
+      values: ScopedSettingsValues(global: SettingsLayer()), fontNames: [], agents: [],
+      localization: LocalizationStore(language: language),
+      remoteAccess: RemoteAccessSettings(
+        access: mac.access, installer: nil, pushKeys: keys, teamId: teamId,
+        chooseKeyFile: { nil }))
+    palette.openSubpalette(.remoteAccess)
+    return palette
+  }
+
   private func writePushStates(
-    of mac: RemoteMac, _ keys: PushKeyStore, _ palette: SettingsPaletteModel, _ language: Language,
-    dir: URL
+    of mac: RemoteMac, _ keys: PushKeyStore, _ language: Language, dir: URL
   ) throws {
+    let palette = openRemoteAccess(mac, keys, language, teamId: PushFixture.teamId)
+    defer { palette.settleSubpalette() }
     let devices = mac.access.devices.map(\.deviceKey)
     let sent = RemoteTimestamp(mac.access.date() - 180)
     for (index, key) in devices.enumerated() {
@@ -70,6 +80,8 @@ extension DesignGallerySnapshotTests {
     }
     mac.access.updatePush(of: devices[0]) { $0.failure = .init(reason: "Unregistered", at: sent) }
     mac.access.updatePush(of: devices[0]) { $0.destination = nil }
+    palette.render.selected = 4
+    palette.render.onActivate()
     try write(palette, language, height: 260, name: "device_destination_invalid", dir: dir)
     palette.render.onLeft()
     palette.render.selected = 2

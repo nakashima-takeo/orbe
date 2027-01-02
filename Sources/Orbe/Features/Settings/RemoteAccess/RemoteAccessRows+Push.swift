@@ -1,14 +1,18 @@
 import SwiftUI
 
 extension RemoteAccessRows {
+  static func hasPushKeyRow(_ settings: RemoteAccessSettings) -> Bool {
+    settings.canPush && (!settings.access.devices.isEmpty || settings.pushKeys.key != nil)
+  }
+
   static func pushKey(_ settings: RemoteAccessSettings, l10n: LocalizationStore) -> Row {
     let problem = rejection(of: settings, l10n: l10n)
+    let value: L10nKey = settings.pushKeys.key == nil ? .settingsPushKeyNone : .settingsPushKeySet
     return (
       .pushKey,
       PaletteModel.RowItem(
         label: l10n.string(.settingsPushKey), chevron: true, failure: problem != nil,
-        detail: problem ?? keyId(settings.pushKeys, l10n: l10n)
-          ?? l10n.string(.settingsPushKeyNone))
+        detail: problem ?? l10n.string(value))
     )
   }
 
@@ -68,7 +72,11 @@ extension RemoteAccessRows {
 
   static func pushFailureMark(_ device: RegisteredDevice) -> AnyView? {
     guard let failure = device.push?.failure, !failure.isKeyRejected else { return nil }
-    return AnyView(MarkGlyph(kind: .warning, color: Color.theme.danger))
+    return warningMark
+  }
+
+  static var warningMark: AnyView {
+    AnyView(MarkGlyph(kind: .warning, color: Color.theme.danger))
   }
 
   private static func keyId(_ keys: PushKeyStore, l10n: LocalizationStore) -> String? {
