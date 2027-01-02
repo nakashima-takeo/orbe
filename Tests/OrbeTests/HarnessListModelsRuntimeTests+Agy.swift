@@ -195,10 +195,17 @@ extension HarnessListModelsRuntimeTests {
       let cli = try report(request)
       XCTAssertEqual(gate.wasCancelled, invalidate)
       let confirmed = holdModels || !invalidate
-      let listed = try XCTUnwrap(cli["models"]?.arrayValue?.first)
-      XCTAssertEqual(listed["id"], .string(model))
-      XCTAssertEqual(listed["efforts"], invalidate ? nil : .array([.string("low")]))
-      XCTAssertEqual(listed["exhausted"], .bool(confirmed))
+      if invalidate {
+        XCTAssertEqual(cli["models"], .array([]))
+        XCTAssertNil(
+          runtime.effortCatalog.candidates(
+            for: runtime.probeSource(for: .agy, workspaceId: workspace), model: model))
+      } else {
+        let listed = try XCTUnwrap(cli["models"]?.arrayValue?.first)
+        XCTAssertEqual(listed["id"], .string(model))
+        XCTAssertEqual(listed["efforts"], .array([.string("low")]))
+        XCTAssertEqual(listed["exhausted"], .bool(confirmed))
+      }
       XCTAssertEqual(cli["quota"]?["pools"]?.arrayValue?.count, confirmed ? 1 : 0)
       XCTAssertEqual(
         cli["fetchError"], invalidate ? .string(HarnessMessages.modelProbeCancelled) : nil)

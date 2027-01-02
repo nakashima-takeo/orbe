@@ -172,7 +172,8 @@ extension HarnessHub {
               HarnessTurnFailure(
                 message: HarnessMessages.fallbackExhaustedStopReason,
                 kind: .fallbackExhausted(
-                  Self.exhaustedDetail(of: session, reason: .manualRetryRequired)))))
+                  Self.exhaustedDetail(of: session, reason: .manualRetryRequired),
+                  phase: .launch))))
         }
       }
       return .notApplicable
@@ -224,7 +225,7 @@ extension HarnessHub {
         .failed(
           HarnessTurnFailure(
             message: HarnessMessages.fallbackExhaustedStopReason,
-            kind: .fallbackExhausted(stopped))))
+            kind: .fallbackExhausted(stopped, phase: .enteringRecovery))))
     }
   }
 

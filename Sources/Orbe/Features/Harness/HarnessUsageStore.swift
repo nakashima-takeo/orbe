@@ -1,25 +1,6 @@
 import Foundation
 import Observation
 
-enum HarnessAdapterInvalidationScope: Equatable, Sendable {
-  case all
-  case installation
-  case workspaces(Set<UUID>, includeUnscoped: Bool, affectsFront: Bool, commands: Commands = .all)
-
-  static func workspace(_ id: UUID, affectsFront: Bool, commands: Commands = .all) -> Self {
-    .workspaces([id], includeUnscoped: false, affectsFront: affectsFront, commands: commands)
-  }
-
-  enum Commands: Equatable, Sendable {
-    case all
-    case matching(String?)
-
-    func includes(_ command: String?) -> Bool {
-      self == .all || self == .matching(command)
-    }
-  }
-}
-
 @MainActor
 @Observable
 final class HarnessUsageStore {

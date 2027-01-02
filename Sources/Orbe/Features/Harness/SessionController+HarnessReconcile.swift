@@ -24,14 +24,21 @@ extension SessionController {
             scope == .global
             ? previousGlobal[key]
             : previousOverride?[key] ?? previousGlobal[key]
-          let invalidationScope: HarnessAdapterInvalidationScope =
-            scope == .global
-            ? .workspaces(
-              affectedWorkspaces, includeUnscoped: true,
+          let invalidationScope: HarnessAdapterInvalidationScope
+          if scope == .global {
+            let retained = Set(
+              previous.map { prev in
+                workspaces.filter { $0.settingsOverride?[key] == prev }.map(\.id)
+              } ?? [])
+            invalidationScope = .globalCommand(
+              affectedWorkspaces: affectedWorkspaces,
+              retainedWorkspaces: retained,
               affectsFront: affectedWorkspaces.contains(current.id),
               commands: .matching(previous))
-            : .workspace(
+          } else {
+            invalidationScope = .workspace(
               target.id, affectsFront: target === current, commands: .matching(previous))
+          }
           harnessRuntime.invalidateAdapterConfiguration(for: kind, scope: invalidationScope)
         }
         reconcileHarnessTabsAfterChange(trigger)

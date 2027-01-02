@@ -25,8 +25,14 @@ extension HarnessModelProbeStore {
       let current = probeSourceProvider(
         source.kind, source.customAdapterCommand, source.workspaceId
       )?.inDirectory(source.cwd)
+      let allowsUnresolvedAgyTransition: Bool =
+        if source.kind == .agy {
+          if case .command = source.agyModels { false } else { true }
+        } else {
+          false
+        }
       guard let current, current.hasSameConfiguration(as: source),
-        (source.kind == .agy && source.agyModels == nil) || current.hasSameTarget(as: source)
+        allowsUnresolvedAgyTransition || current.hasSameTarget(as: source)
       else {
         return .init(source: source, result: .failed(HarnessMessages.modelProbeCancelled))
       }
@@ -37,22 +43,18 @@ extension HarnessModelProbeStore {
     for kind: HarnessAgentKind, scope: HarnessAdapterInvalidationScope
   ) {
     for (key, var running) in runningProbes where key.kind == kind {
-      switch scope {
-      case .all, .installation:
+      guard let target = scope.scopedTarget else {
         cancelRunningProbe(running, key: key)
-      case .workspaces(let ids, let includeUnscoped, _, let commands):
-        guard commands.includes(key.customAdapterCommand) else { continue }
-        running.requestingWorkspaces.subtract(ids)
-        running.expiredWorkspaces.formUnion(ids)
-        if includeUnscoped {
-          running.hasUnscopedRequester = false
-          running.expiredUnscoped = true
-        }
-        if running.hasRequesters {
-          runningProbes[key] = running
-        } else {
-          cancelRunningProbe(running, key: key)
-        }
+        continue
+      }
+      guard target.commands.includes(key.customAdapterCommand) else { continue }
+      running.requestingWorkspaces.subtract(target.workspaces)
+      if target.includeUnscoped { running.hasUnscopedRequester = false }
+      running.validity.expire(for: scope)
+      if running.hasRequesters, !running.validity.isEmpty {
+        runningProbes[key] = running
+      } else {
+        cancelRunningProbe(running, key: key)
       }
     }
   }
@@ -76,8 +78,7 @@ extension HarnessModelProbeStore {
     inFlight[serial] = nil
     let running = runningProbes[key]
     let isCurrent = running?.serial == serial
-    let expiredWorkspaces = running?.expiredWorkspaces ?? []
-    let expiredUnscoped = running?.expiredUnscoped ?? false
+    let validity = running?.validity ?? .all
     if isCurrent { runningProbes[key] = nil }
     guard !isTerminating, !Task.isCancelled, isCurrent else {
       return .failed(HarnessMessages.modelProbeCancelled)
@@ -90,11 +91,9 @@ extension HarnessModelProbeStore {
     switch outcome {
     case .fetched(let choice, let origin, let efforts):
       let confirmed = effortCatalog.recordFetched(
-        efforts, for: kind, startedAt: startedAt, source: source,
-        expiredWorkspaces: expiredWorkspaces, expiredUnscoped: expiredUnscoped)
+        efforts, for: kind, startedAt: startedAt, source: source, validity: validity)
       return finishFetched(
-        from: source, choice: choice, origin: origin, efforts: confirmed,
-        expired: (expiredWorkspaces, expiredUnscoped))
+        from: source, choice: choice, origin: origin, efforts: confirmed, validity: validity)
     case .unavailable(let message), .failed(let message):
       let sanitized = HarnessTextSanitizer.sanitizeErrorMessage(
         message, fallback: HarnessMessages.modelProbeInvalidResponse)
@@ -114,9 +113,9 @@ extension HarnessModelProbeStore {
     choice: HarnessModelChoice,
     origin: HarnessModelCacheOrigin,
     efforts: [String: HarnessEffortCandidates],
-    expired: (workspaces: Set<UUID>, unscoped: Bool)
+    validity: HarnessCacheValidityScope
   ) -> HarnessModelProbeResult {
-    switch commitModelCache(choice, origin, source, expired.workspaces, expired.unscoped) {
+    switch commitModelCache(choice, origin, source, validity) {
     case .saved:
       cacheRevision &+= 1
     case .preservedAuthoritative:

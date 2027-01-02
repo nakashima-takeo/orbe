@@ -22,14 +22,13 @@ final class HarnessModelProbeStore {
     var settledSource: HarnessProbeSource?
     var requestingWorkspaces: Set<UUID> = []
     var hasUnscopedRequester = false
-    var expiredWorkspaces: Set<UUID> = []
-    var expiredUnscoped = false
+    var validity: HarnessCacheValidityScope = .all
     let task: Task<HarnessModelProbeResponse, Never>
 
     var hasRequesters: Bool { hasUnscopedRequester || !requestingWorkspaces.isEmpty }
 
     func isExpired(for workspaceId: UUID?) -> Bool {
-      workspaceId.map(expiredWorkspaces.contains) ?? expiredUnscoped
+      !validity.contains(workspaceId)
     }
 
     mutating func addRequester(workspaceId: UUID?) {
@@ -70,8 +69,8 @@ final class HarnessModelProbeStore {
   @ObservationIgnored
   var commitModelCache:
     @MainActor (
-      HarnessModelChoice, HarnessModelCacheOrigin, HarnessProbeSource, Set<UUID>, Bool
-    ) -> HarnessModelCacheCommitResult = { _, _, _, _, _ in .failed }
+      HarnessModelChoice, HarnessModelCacheOrigin, HarnessProbeSource, HarnessCacheValidityScope
+    ) -> HarnessModelCacheCommitResult = { _, _, _, _ in .failed }
 
   @ObservationIgnored var effortCatalog = HarnessEffortCatalog()
   @ObservationIgnored var canLaunchCLI: @MainActor (_ folder: String) -> Bool = { _ in false }
@@ -250,34 +249,35 @@ final class HarnessModelProbeStore {
   func invalidateAdapterConfiguration(
     for kind: HarnessAgentKind, scope: HarnessAdapterInvalidationScope = .all
   ) {
+    let scopedTarget = scope.scopedTarget
     if scope != .installation {
       installWaiters = installWaiters.filter { _, source in
         guard source.kind == kind else { return true }
-        if case .workspaces(let ids, let includeUnscoped, _, let commands) = scope {
-          let matchesWorkspace = source.workspaceId.map(ids.contains) ?? includeUnscoped
-          return !matchesWorkspace || !commands.includes(source.customAdapterCommand)
+        if let target = scopedTarget {
+          let matchesWorkspace =
+            source.workspaceId.map(target.workspaces.contains) ?? target.includeUnscoped
+          return !matchesWorkspace || !target.commands.includes(source.customAdapterCommand)
         }
         return false
       }
     }
     invalidateRunningProbes(for: kind, scope: scope)
     for query in effortQueries.values where query.kind == kind {
-      switch scope {
-      case .all, .installation:
-        query.task.cancel()
-      case .workspaces(let ids, let includeUnscoped, _, let commands):
-        let matchesWorkspace = query.workspaceId.map(ids.contains) ?? includeUnscoped
-        guard matchesWorkspace, commands.includes(query.customAdapterCommand) else {
+      if let target = scopedTarget {
+        let matchesWorkspace =
+          query.workspaceId.map(target.workspaces.contains) ?? target.includeUnscoped
+        guard matchesWorkspace, target.commands.includes(query.customAdapterCommand) else {
           continue
         }
-        query.task.cancel()
       }
+      query.task.cancel()
     }
     statuses.removeAll { item in
       guard item.source.kind == kind, item.status != .fetching else { return false }
-      if case .workspaces(let ids, let includeUnscoped, _, let commands) = scope {
-        let matchesWorkspace = item.source.workspaceId.map(ids.contains) ?? includeUnscoped
-        return matchesWorkspace && commands.includes(item.source.customAdapterCommand)
+      if let target = scopedTarget {
+        let matchesWorkspace =
+          item.source.workspaceId.map(target.workspaces.contains) ?? target.includeUnscoped
+        return matchesWorkspace && target.commands.includes(item.source.customAdapterCommand)
       }
       return true
     }

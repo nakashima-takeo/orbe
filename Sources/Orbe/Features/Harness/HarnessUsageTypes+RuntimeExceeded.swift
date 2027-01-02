@@ -83,7 +83,14 @@ extension HarnessCLIQuota {
     if let family = Self.agyTargetFamily(for: model) {
       let matches = pools.filter { $0.agyFamily == family }
       guard matches.count <= 1 else { return nil }
-      if let matched = matches.first { return matched.id }
+      if let matched = matches.first {
+        if isPartial, !matched.isAgySharedFamilyPool(family: family) {
+          guard !Self.isAgyDefaultModel(model),
+            !applicableAgyPools(forModel: model, candidates: [matched]).isEmpty
+          else { return nil }
+        }
+        return matched.id
+      }
       if let single = agySingleGenericPool { return single.id }
       return family
     }

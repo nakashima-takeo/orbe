@@ -82,7 +82,7 @@ extension HarnessHubRegistry {
     var commands: Set<String?> = []
     for cached in modelCaches[.claude] ?? [] {
       switch cached.source {
-      case .conversation(let source), .probe(let source, _, _):
+      case .conversation(let source, _), .probe(let source, _):
         commands.insert(source.customAdapterCommand)
       case .stored: break
       }

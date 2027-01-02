@@ -25,7 +25,7 @@ extension HarnessHub {
     _ session: HarnessSession,
     detail: HarnessFallbackExhaustedDetail,
     childFailureReason: String = HarnessMessages.fallbackExhaustedStopReason,
-    phase: FallbackPhase = .launch
+    phase: HarnessFallbackPhase = .launch
   ) {
     guard !session.isRoot else {
       var recovered: [HarnessDelivery] = []
@@ -91,7 +91,8 @@ extension HarnessHub {
           HarnessTurnFailure(
             message: HarnessMessages.fallbackExhaustedStopReason,
             kind: .fallbackExhausted(
-              Self.exhaustedDetail(of: session, reason: .manualRetryRequired)))))
+              Self.exhaustedDetail(of: session, reason: .manualRetryRequired),
+              phase: .launch))))
       notify(.sessionsChanged)
       return true
     }

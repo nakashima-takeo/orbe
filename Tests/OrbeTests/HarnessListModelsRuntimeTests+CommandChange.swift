@@ -140,7 +140,8 @@ extension HarnessListModelsRuntimeTests {
     runtime.hubRegistry.recordSessionModelChoice(
       choice("z"), from: runtime.probeSource(for: .codex, workspaceId: workspace))
     changeAndRestoreCommand()
-    XCTAssertEqual(usableModels(in: runtime, workspace), ["z"])
+    XCTAssertEqual(usableModels(in: runtime, workspace), [])
+    XCTAssertEqual(usableModels(in: runtime, UUID()), ["z"])
   }
 
   func testRestoredModelsAndEffortsAreConfirmedOnTheFirstListOfAnotherWorkspace() throws {

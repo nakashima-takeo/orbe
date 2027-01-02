@@ -21,10 +21,11 @@ private func liveEffortSource(
       }
       guard
         let resolved = base.probeStore.probeSourceProvider(
-          kind, conn.probeSource.customAdapterCommand, hub.contextWorkspaceId),
-        resolved.inDirectory(hub.cwd).hasSameTarget(as: conn.probeSource)
+          kind, conn.probeSource.customAdapterCommand, hub.contextWorkspaceId)
       else { return nil }
-      return resolved
+      let scoped = resolved.inDirectory(hub.cwd)
+      guard scoped.hasSameTarget(as: conn.probeSource) else { return nil }
+      return scoped
     })
 }
 

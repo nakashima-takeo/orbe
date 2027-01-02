@@ -57,11 +57,6 @@ struct HarnessSessionFallbackPlan {
 }
 
 extension HarnessHub {
-  enum FallbackPhase {
-    case launch
-    case enteringRecovery
-  }
-
   func fallbackLaunchContext()
     -> HarnessFallbackLaunchContext?
   {
@@ -77,7 +72,7 @@ extension HarnessHub {
 
   func sessionPlan(
     for session: HarnessSession, launch: HarnessFallbackLaunchContext,
-    phase: FallbackPhase = .launch
+    phase: HarnessFallbackPhase = .launch
   ) -> HarnessSessionFallbackPlan {
     var policy = launch.policy
     if session.kind == .claude, session.process == .ready, let connection = session.connection {
@@ -112,7 +107,7 @@ extension HarnessHub {
   }
 
   func fallbackPlan(
-    for session: HarnessSession, phase: FallbackPhase = .launch
+    for session: HarnessSession, phase: HarnessFallbackPhase = .launch
   ) -> HarnessSessionFallbackPlan? {
     guard !session.autoFallbackDisabled, let launch = fallbackLaunchContext() else {
       return nil

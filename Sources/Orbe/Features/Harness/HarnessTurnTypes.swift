@@ -34,10 +34,16 @@ struct HarnessTurnQuotaExceeded: Equatable, Sendable {
   let source: Source
 }
 
+enum HarnessFallbackPhase: Equatable, Sendable {
+  case launch
+  case enteringRecovery
+}
+
 enum HarnessTurnFailureKind: Equatable, Sendable {
   case general
   case quotaExceeded(HarnessTurnQuotaExceeded)
-  case fallbackExhausted(HarnessFallbackExhaustedDetail)
+  case fallbackExhausted(
+    HarnessFallbackExhaustedDetail, phase: HarnessFallbackPhase = .enteringRecovery)
 }
 
 struct HarnessTurnFailure: Equatable, Sendable {

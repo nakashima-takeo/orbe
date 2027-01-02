@@ -32,8 +32,8 @@ extension JobRunnerTests {
     let commit = runtime.modelProbeStore.commitModelCache
     let other = HarnessProbeSource(kind: .claude, customAdapterCommand: "other acp")
     runtime.modelProbeStore.commitModelCache = {
-      let result = commit($0, $1, $2, $3, $4)
-      _ = commit(choice("Opus 4.6"), .acp, other, [], false)
+      let result = commit($0, $1, $2, $3)
+      _ = commit(choice("Opus 4.6"), .acp, other, .all)
       return result
     }
     openRunner()

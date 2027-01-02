@@ -128,7 +128,7 @@ extension HarnessUsageStoreTests {
     XCTAssertEqual(split3p.applicablePools(forModel: "gpt-5", hints: .empty).map(\.id), ["gpt"])
   }
 
-  func testAgyStatusWithMultipleFormalPoolsDropsStaleInferredPoolButKeepsCrossFamilyAndNewer()
+  func testAgyStatusWithMultipleFormalPoolsDropsStaleInferredPoolAndPreservesFormalPartial()
     throws
   {
     let store = makeStore(StubHarnessUsageProvider())
@@ -180,6 +180,80 @@ extension HarnessUsageStoreTests {
     let afterFormalPartial = try XCTUnwrap(store.agyQuota(for: unsupportedAgyAdapter))
     XCTAssertTrue(
       afterFormalPartial.exhaustionSummary(forModel: "gemini-pro", hints: .empty).isExhausted)
+  }
+
+  func testInFlightMultiFormalRefreshPreservesNewerInferredPoolAndConvergesOnNextRefresh() throws {
+    let provider = StubHarnessUsageProvider()
+    let store = makeStore(provider)
+    let gate = AsyncGate()
+    defer { gate.release() }
+    provider.gates.set([gate])
+    let formalPools = [pool("gemini-pro", used: 0.1), pool("gemini-flash", used: 0.05)]
+    provider.outcomes.set([.agy: .loaded(pools: formalPools, overage: nil)])
+
+    let inFlight = store.refresh(kinds: [.agy], force: true)
+    pumpMain(until: { gate.hasEntered })
+
+    store.handleSignal(
+      .quotaExceeded(
+        kind: .agy, model: "gemini-pro", sessionModelHints: nil,
+        detail: exceeded(meterId: "primary"), agyAdapterCommand: Self.agyAdapter))
+    gate.release()
+    finish(inFlight)
+
+    let afterInFlight = try XCTUnwrap(store.agyQuota(for: Self.agyAdapter))
+    XCTAssertEqual(Set(afterInFlight.pools.map(\.id)), ["gemini-pro", "gemini-flash", "gemini"])
+    XCTAssertTrue(
+      afterInFlight.exhaustionSummary(forModel: "gemini-pro", hints: .empty).isExhausted)
+
+    finish(store.refresh(kinds: [.agy], force: true))
+    let converged = try XCTUnwrap(store.agyQuota(for: Self.agyAdapter))
+    XCTAssertEqual(Set(converged.pools.map(\.id)), ["gemini-pro", "gemini-flash"])
+    XCTAssertFalse(converged.exhaustionSummary(forModel: "gemini-pro", hints: .empty).isExhausted)
+  }
+
+  func testAgyStatusMergePreservesIsPartialWhenCarryingUnreportedPool() throws {
+    let provider = StubHarnessUsageProvider()
+    let store = makeStore(provider)
+    XCTAssertEqual(
+      store.applyRuntimeQuotaExceeded(
+        kind: .agy, model: "gemini-pro", hints: .empty,
+        detail: exceeded(poolId: "gemini-pro", meterId: "primary"),
+        agyAdapterCommand: unsupportedAgyAdapter),
+      .recordedForModel)
+    XCTAssertEqual(store.agyQuota(for: unsupportedAgyAdapter)?.isPartial, true)
+
+    let thirdPartyRaw =
+      #"{"pools":[{"poolId":"3p","state":"available","meters":["#
+      + #"{"meterId":"primary","usedPercent":15,"window":"PT5H"}]}]}"#
+    store.handleSignal(
+      .quotaStatusUpdated(
+        kind: .agy, status: try decodeStatus(thirdPartyRaw),
+        agyAdapterCommand: unsupportedAgyAdapter))
+    let afterCrossFamily = try XCTUnwrap(store.agyQuota(for: unsupportedAgyAdapter))
+    XCTAssertTrue(afterCrossFamily.isPartial)
+    XCTAssertEqual(Set(afterCrossFamily.pools.map(\.id)), ["3p", "gemini-pro"])
+    XCTAssertTrue(
+      afterCrossFamily.applicablePools(forModel: "gemini-flash", hints: .empty).isEmpty)
+    XCTAssertFalse(
+      afterCrossFamily.exhaustionSummary(forModel: "gemini-flash", hints: .empty).isExhausted)
+    XCTAssertTrue(
+      afterCrossFamily.exhaustionSummary(forModel: "gemini-pro", hints: .empty).isExhausted)
+
+    let fullRaw =
+      #"{"pools":["#
+      + #"{"poolId":"gemini-pro","state":"available","meters":["#
+      + #"{"meterId":"primary","usedPercent":20,"window":"PT5H"}]},"#
+      + #"{"poolId":"gemini-flash","state":"available","meters":["#
+      + #"{"meterId":"primary","usedPercent":10,"window":"PT5H"}]},"#
+      + #"{"poolId":"3p","state":"available","meters":["#
+      + #"{"meterId":"primary","usedPercent":15,"window":"PT5H"}]}]}"#
+    store.handleSignal(
+      .quotaStatusUpdated(
+        kind: .agy, status: try decodeStatus(fullRaw),
+        agyAdapterCommand: unsupportedAgyAdapter))
+    let afterFull = try XCTUnwrap(store.agyQuota(for: unsupportedAgyAdapter))
+    XCTAssertFalse(afterFull.isPartial)
   }
 }
 

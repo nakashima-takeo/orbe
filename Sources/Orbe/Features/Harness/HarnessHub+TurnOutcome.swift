@@ -93,13 +93,16 @@ extension HarnessHub {
   private func handleTurnFailed(
     _ session: HarnessSession, failure: HarnessTurnFailure
   ) -> (Bool, [HarnessDelivery]) {
-    var exhausted: HarnessFallbackExhaustedDetail?
-    if case .fallbackExhausted(let detail) = failure.kind { exhausted = detail }
+    var exhausted: (detail: HarnessFallbackExhaustedDetail, phase: HarnessFallbackPhase)?
+    if case .fallbackExhausted(let detail, let phase) = failure.kind {
+      exhausted = (detail, phase)
+    }
     guard let parent = session.parent else {
       closeOpenGroups(for: session)
       session.appendCommitted(
         .outcome(
-          .failed(reason: failure.message, waits: session.waits, fallbackExhausted: exhausted)))
+          .failed(
+            reason: failure.message, waits: session.waits, fallbackExhausted: exhausted?.detail)))
       var recovered: [HarnessDelivery] = []
       let isQuotaFailure: Bool
       if case .quotaExceeded = failure.kind {
@@ -114,8 +117,8 @@ extension HarnessHub {
         }
       }
       if let exhausted {
-        recordStoppedRetry(phase: .enteringRecovery)
-        showRootExhaustedStopBanner(exhausted)
+        recordStoppedRetry(phase: exhausted.phase)
+        showRootExhaustedStopBanner(exhausted.detail)
       } else if isQuotaFailure {
         recordStoppedRetry(phase: .launch)
       }
@@ -127,7 +130,7 @@ extension HarnessHub {
       parent: parent,
       reason: failure.message,
       lastMessage: session.takeJoinedReportBody(),
-      fallbackExhausted: exhausted
+      fallbackExhausted: exhausted?.detail
     )
     return (false, [])
   }

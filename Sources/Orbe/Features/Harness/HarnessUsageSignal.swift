@@ -26,9 +26,10 @@ struct HarnessAgyManualRetry: Equatable, Sendable {
       self.serials = serials
     }
 
-    func matches(_ other: Self) -> Bool {
-      serials == other.serials
-        && (poolId == other.poolId || (family != nil && family == other.family))
+    func isCovered(by permitted: Self) -> Bool {
+      !serials.isEmpty
+        && serials.allSatisfy { permitted.serials[$0.key] == $0.value }
+        && (poolId == permitted.poolId || (family != nil && family == permitted.family))
     }
 
     func matchesPool(_ pool: HarnessQuotaPool) -> Bool {
@@ -61,7 +62,7 @@ struct HarnessAgyManualRetry: Equatable, Sendable {
       guard !pools.isEmpty else { return false }
       var remaining = permitted.pools
       for entry in pools {
-        guard let index = remaining.firstIndex(where: { entry.matches($0) }) else {
+        guard let index = remaining.firstIndex(where: { entry.isCovered(by: $0) }) else {
           return false
         }
         remaining.remove(at: index)
@@ -89,8 +90,8 @@ struct HarnessAgyManualRetry: Equatable, Sendable {
     in quota: HarnessCLIQuota, completedModel: String?
   ) -> Set<String> {
     if HarnessCLIQuota.isAgyDefaultModel(completedModel) {
-      let applied = quota.applicablePools(forModel: model, hints: .empty, at: nil)
-      if !HarnessCLIQuota.isAgyDefaultModel(model) || applied.count == 1 {
+      let applied = quota.applicablePools(forModel: completedModel, hints: .empty, at: nil)
+      if !quota.isPartial, applied.count == 1 {
         return Set(applied.map(\.id))
       }
       return Set(applied.filter { $0.isAgySharedFamilyPool(family: "gemini") }.map(\.id))
@@ -99,9 +100,14 @@ struct HarnessAgyManualRetry: Equatable, Sendable {
     if !applied.isEmpty {
       return Set(applied.map(\.id))
     }
-    guard HarnessCLIQuota.isAgyDefaultModel(model) else { return [] }
+    guard HarnessCLIQuota.isAgyDefaultModel(model),
+      HarnessCLIQuota.agyFamily(for: completedModel) == nil
+    else { return [] }
     let geminiPools = quota.pools.filter { $0.agyFamily == "gemini" }
-    return geminiPools.count == 1 ? Set(geminiPools.map(\.id)) : []
+    guard geminiPools.count == 1, let only = geminiPools.first,
+      !quota.isPartial || only.isAgySharedFamilyPool(family: "gemini")
+    else { return [] }
+    return [only.id]
   }
 }
 

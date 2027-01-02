@@ -78,6 +78,7 @@ extension HarnessUsageStore {
       let previous = confirmed?.pools ?? []
       var pools = result.pools
       var updates: [String: [HarnessQuotaPool.Meter: UInt64]] = [:]
+      var carriedUnreportedPool = false
       for pool in pools {
         updates[pool.id] = pool.agyWindows.mapValues { _ in serial }
       }
@@ -102,44 +103,78 @@ extension HarnessUsageStore {
           && pool.agyFamily.map { family in
             result.pools.contains { !$0.isInferredID && $0.agyFamily == family }
           } == true
-        for (meter, window) in pool.agyWindows {
-          if let stamp = stamps[meter],
-            stamp > serial
-              || (status && result.state == .loaded && periods[meter] == nil
-                && !supersededInferredByFormal),
-            window.isExhausted
-              || !exhausted.contains(where: {
-                $0.id == incoming?.id && $0.agyWindows[meter]?.isExhausted == true
-              })
-          {
-            merged = merged.replacing(meter, with: window)
-            periods[meter] = stamp
-          } else if status, result.state == .loaded,
-            let existingSerial = window.manualRetrySerial,
-            let incomingWindow = incoming?.agyWindows[meter],
-            incomingWindow.manualRetrySerial != nil,
-            let preserved = HarnessQuotaWindow(
-              usedFraction: incomingWindow.usedFraction, resetsAt: incomingWindow.resetsAt,
-              status: incomingWindow.status, manualRetrySerial: existingSerial)
-          {
-            merged = merged.replacing(meter, with: preserved)
-          }
-        }
+        mergeWindows(
+          from: pool,
+          context: AgyWindowMergeContext(
+            incoming: incoming, stamps: stamps, serial: serial,
+            carriesStatus: status && result.state == .loaded,
+            supersededInferredByFormal: supersededInferredByFormal, exhausted: exhausted),
+          into: &merged, periods: &periods)
         guard merged.hasAnyWindow else { continue }
-        if let match { pools[match] = merged } else { pools.append(merged) }
+        if let match {
+          pools[match] = merged
+        } else {
+          pools.append(merged)
+          carriedUnreportedPool = true
+        }
         updates[merged.id] = periods
       }
       serials = updates
       guard pools != result.pools else { return result }
-      return result.withAgyPools(pools, fallbackDate: confirmed?.updatedAt)
+      let preservesPartial = status && confirmed?.isPartial == true && carriedUnreportedPool
+      return result.withAgyPools(
+        pools, fallbackDate: confirmed?.updatedAt, preservesPartial: preservesPartial)
+    }
+
+    private func mergeWindows(
+      from pool: HarnessQuotaPool,
+      context: AgyWindowMergeContext,
+      into merged: inout HarnessQuotaPool,
+      periods: inout [HarnessQuotaPool.Meter: UInt64]
+    ) {
+      for (meter, window) in pool.agyWindows {
+        if let stamp = context.stamps[meter],
+          stamp > context.serial
+            || (context.carriesStatus && periods[meter] == nil
+              && !context.supersededInferredByFormal),
+          window.isExhausted
+            || !context.exhausted.contains(where: {
+              $0.id == context.incoming?.id && $0.agyWindows[meter]?.isExhausted == true
+            })
+        {
+          merged = merged.replacing(meter, with: window)
+          periods[meter] = stamp
+        } else if context.carriesStatus,
+          let existingSerial = window.manualRetrySerial,
+          let incomingWindow = context.incoming?.agyWindows[meter],
+          incomingWindow.manualRetrySerial != nil,
+          let preserved = HarnessQuotaWindow(
+            usedFraction: incomingWindow.usedFraction, resetsAt: incomingWindow.resetsAt,
+            status: incomingWindow.status, manualRetrySerial: existingSerial)
+        {
+          merged = merged.replacing(meter, with: preserved)
+        }
+      }
     }
   }
 }
 
+private struct AgyWindowMergeContext {
+  let incoming: HarnessQuotaPool?
+  let stamps: [HarnessQuotaPool.Meter: UInt64]
+  let serial: UInt64
+  let carriesStatus: Bool
+  let supersededInferredByFormal: Bool
+  let exhausted: [HarnessQuotaPool]
+}
+
 private extension HarnessCLIQuota {
-  func withAgyPools(_ pools: [HarnessQuotaPool], fallbackDate: Date? = nil) -> Self {
+  func withAgyPools(
+    _ pools: [HarnessQuotaPool], fallbackDate: Date? = nil, preservesPartial: Bool = false
+  ) -> Self {
     Self(
       kind: .agy, state: .loaded, pools: pools, updatedAt: updatedAt ?? fallbackDate,
-      isRefreshing: false, overage: overage, isPartial: isPartial || state != .loaded)
+      isRefreshing: false, overage: overage,
+      isPartial: isPartial || state != .loaded || preservesPartial)
   }
 }

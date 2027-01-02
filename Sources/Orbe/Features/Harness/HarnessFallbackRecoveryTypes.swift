@@ -120,18 +120,14 @@ struct FallbackCycleLedger: Equatable {
     markTried(kind: kind, model: model)
     if let model {
       runtimeExceededCandidates.insert(HarnessFallbackCandidateKey(kind: kind, model: model))
-    } else {
+    } else if kind != .agy {
       runtimeExceededKinds.insert(kind)
     }
   }
 
   func isRuntimeExceeded(_ candidate: HarnessFallbackCandidate) -> Bool {
-    if runtimeExceededCandidates.contains(candidate.key) { return true }
-    guard runtimeExceededKinds.contains(candidate.kind) else { return false }
-    if candidate.kind == .agy {
-      return HarnessCLIQuota.agyTargetFamily(for: candidate.model) == "gemini"
-    }
-    return true
+    runtimeExceededCandidates.contains(candidate.key)
+      || runtimeExceededKinds.contains(candidate.kind)
   }
 
   mutating func recordYield(

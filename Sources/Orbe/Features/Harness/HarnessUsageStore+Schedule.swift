@@ -192,39 +192,42 @@ extension HarnessUsageStore {
     if advancesConfigurationGeneration {
       adapterConfiguration.invalidate(for: kind, scope: scope)
     }
-    switch scope {
-    case .all, .installation:
+    if let target = scope.scopedTarget {
+      if kind == .agy {
+        invalidateScopedAgyRefreshes(target)
+        cancelAgyVerifications(matchingWorkspaces: target.workspaces)
+        guard target.affectsFront else { return }
+      } else {
+        guard target.affectsFront else { return }
+        cancelRefreshes(for: kind)
+      }
+    } else {
       if kind == .agy {
         cancelAgyVerifications(matchingWorkspaces: nil)
         agyAttempts.removeAll()
       }
       cancelRefreshes(for: kind)
-    case .workspaces(let ids, let includeUnscoped, let affectsFront, let commands):
-      if kind == .agy {
-        for (key, running) in currentRefresh
-        where key.kind == kind && commands.includes(key.agyCommand) {
-          let beforeCount = running.requestingWorkspaces.count
-          running.requestingWorkspaces.subtract(ids)
-          let removedWorkspace = running.requestingWorkspaces.count < beforeCount
-          let replaced = affectsFront && key.agyCommand != customAdapterCommandProvider(kind)
-          let removedUnscoped = (includeUnscoped || replaced) && running.hasUnscopedRequester
-          if includeUnscoped || replaced { running.hasUnscopedRequester = false }
-          if !running.hasRequesters, !running.hasUnscopedRequester,
-            removedWorkspace || removedUnscoped || replaced
-          {
-            detachRefresh(key)
-          }
-        }
-        cancelAgyVerifications(matchingWorkspaces: ids)
-        guard affectsFront else { return }
-      } else {
-        guard affectsFront else { return }
-        cancelRefreshes(for: kind)
-      }
     }
     if kind != .agy { schedules[kind] = nil }
     guard !isTerminating, !isAdapterMutating(kind) else { return }
     refresh(kinds: [kind], force: true)
+  }
+
+  private func invalidateScopedAgyRefreshes(
+    _ target: HarnessAdapterInvalidationScope.ScopedTarget
+  ) {
+    for (key, running) in currentRefresh
+    where key.kind == .agy && target.commands.includes(key.agyCommand) {
+      let beforeCount = running.requestingWorkspaces.count
+      running.requestingWorkspaces.subtract(target.workspaces)
+      let removedWorkspace = running.requestingWorkspaces.count < beforeCount
+      let replaced = target.affectsFront && key.agyCommand != customAdapterCommandProvider(.agy)
+      let removedUnscoped = (target.includeUnscoped || replaced) && running.hasUnscopedRequester
+      if target.includeUnscoped || replaced { running.hasUnscopedRequester = false }
+      if !running.hasRequesters, removedWorkspace || removedUnscoped || replaced {
+        detachRefresh(key)
+      }
+    }
   }
 
   func cancelRefreshes(for kind: HarnessAgentKind) {
@@ -278,13 +281,13 @@ extension HarnessUsageStore {
       self.isConnected = isConnected
     }
 
-    var hasRequesters: Bool { isManual || !requestingWorkspaces.isEmpty }
+    var hasRequesters: Bool { hasUnscopedRequester || !requestingWorkspaces.isEmpty }
 
     func join(isManual: Bool, workspaceId: UUID?) {
       self.isManual = self.isManual || isManual
       if let workspaceId {
         requestingWorkspaces.insert(workspaceId)
-      } else if !isManual {
+      } else {
         hasUnscopedRequester = true
       }
     }

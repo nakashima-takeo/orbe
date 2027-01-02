@@ -264,7 +264,7 @@ extension HarnessHub {
       result: .failed(
         HarnessTurnFailure(
           message: HarnessMessages.fallbackExhaustedStopReason,
-          kind: .fallbackExhausted(detail))))
+          kind: .fallbackExhausted(detail, phase: .enteringRecovery))))
     notify(.sessionsChanged)
   }
 }

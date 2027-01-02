@@ -85,7 +85,7 @@ extension HarnessHub {
     return HarnessMessages.humanMessage(text)
   }
 
-  func recordStoppedRetry(phase: FallbackPhase = .launch) {
+  func recordStoppedRetry(phase: HarnessFallbackPhase = .launch) {
     recordPendingAgyRetry(source: .stopped, phase: phase)
   }
 
@@ -93,13 +93,26 @@ extension HarnessHub {
     recordPendingAgyRetry(source: .explicitSelection, phase: .launch)
   }
 
-  private func recordPendingAgyRetry(source: PendingAgyRetrySource, phase: FallbackPhase) {
+  private func recordPendingAgyRetry(source: PendingAgyRetrySource, phase: HarnessFallbackPhase) {
+    let previous = pendingAgyRetry
     pendingAgyRetry = nil
     guard owner == .tab else { return }
     let root = rootSession
     guard root.kind == .agy, let adapter = root.connection?.adapterCommand,
       let launch = fallbackLaunchContext()
     else { return }
+    if source == .stopped, let previous, previous.source == .explicitSelection,
+      adapter.hasSameTarget(as: previous.retry.adapter)
+    {
+      let launchPlan = sessionPlan(for: root, launch: launch, phase: .launch)
+      if !launchPlan.defersAgyConnection,
+        let launchLimit = evaluateCurrent(root, policy: launchPlan.policy).retryLimit,
+        launchLimit.isCovered(by: previous.retry.limit)
+      {
+        pendingAgyRetry = previous
+        return
+      }
+    }
     let plan = sessionPlan(for: root, launch: launch, phase: phase)
     guard !plan.defersAgyConnection,
       let limit = evaluateCurrent(root, policy: plan.policy).retryLimit

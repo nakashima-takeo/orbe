@@ -165,9 +165,7 @@ extension WindowController {
 
   func settingDidApply(_ change: SettingChange, scope: SettingsScope, target: Workspace) {
     if scope == .global || target === current { applyActiveWorkspaceConfig() }
-    guard
-      case .adapterCommandChanged(let kind, _)? = HarnessSettingsOrAdapterChangeTrigger.from(
-        settingID: change.id, scope: scope, workspaceId: target.id)
+    guard let kind = HarnessSettingsOrAdapterChangeTrigger.adapterCommandKind(for: change.id)
     else { return }
     let referenceWorkspace = adapterErrorReferenceWorkspace
     let affectsReference =

@@ -4,33 +4,30 @@ import Observation
 @MainActor
 @Observable
 final class HarnessEffortCatalog {
-  private struct Report {
+  fileprivate struct OpeningEffort {
+    let source: HarnessProbeSource
+    var validity: HarnessCacheValidityScope = .all
+    let value: String
+
+    func matches(_ target: HarnessProbeSource) -> Bool {
+      source.hasSameTarget(as: target) && validity.contains(target.workspaceId)
+    }
+  }
+
+  fileprivate struct Report {
     let source: HarnessProbeSource?
     let timestamp: ContinuousClock.Instant
+    var validity: HarnessCacheValidityScope = .all
     let candidates: HarnessEffortCandidates?
 
-    func matches(_ target: HarnessProbeSource?) -> Bool {
+    func matchesSameSource(_ target: HarnessProbeSource?) -> Bool {
       guard let source, let target else { return source == nil && target == nil }
       return source.hasSameTarget(as: target)
     }
 
-    func matchesLookup(_ target: HarnessProbeSource) -> Bool {
-      source?.hasSameTarget(as: target) ?? true
-    }
-  }
-
-  private struct Fetch {
-    let startedAt: ContinuousClock.Instant
-    let source: HarnessProbeSource?
-    var expiredWorkspaces: Set<UUID> = []
-    var expiredUnscoped = false
-    var choices: [String: HarnessEffortCandidates]
-
     func matches(_ target: HarnessProbeSource) -> Bool {
       guard let source else { return true }
-      let isExpired = target.workspaceId.map(expiredWorkspaces.contains) ?? expiredUnscoped
-      return source.hasSameTarget(as: target) && source.globalGeneration == target.globalGeneration
-        && !isExpired
+      return source.hasSameTarget(as: target) && validity.contains(target.workspaceId)
     }
 
     func matchesTarget(_ target: HarnessProbeSource) -> Bool {
@@ -38,11 +35,28 @@ final class HarnessEffortCatalog {
     }
   }
 
-  private(set) var revision: UInt64 = 0
-  private var openingEfforts: [(source: HarnessProbeSource, value: String)] = []
-  private var fetches: [HarnessAgentKind: [Fetch]] = [:]
-  private var reports: [HarnessAgentKind: [String: [Report]]] = [:]
-  @ObservationIgnored private var observers:
+  fileprivate struct Fetch {
+    let startedAt: ContinuousClock.Instant
+    let source: HarnessProbeSource?
+    var validity: HarnessCacheValidityScope = .all
+    var choices: [String: HarnessEffortCandidates]
+
+    func matches(_ target: HarnessProbeSource) -> Bool {
+      guard let source else { return true }
+      return source.hasSameTarget(as: target) && source.globalGeneration == target.globalGeneration
+        && validity.contains(target.workspaceId)
+    }
+
+    func matchesTarget(_ target: HarnessProbeSource) -> Bool {
+      source?.hasSameTarget(as: target) ?? true
+    }
+  }
+
+  fileprivate(set) var revision: UInt64 = 0
+  fileprivate var openingEfforts: [OpeningEffort] = []
+  fileprivate var fetches: [HarnessAgentKind: [Fetch]] = [:]
+  fileprivate var reports: [HarnessAgentKind: [String: [Report]]] = [:]
+  @ObservationIgnored fileprivate var observers:
     [UUID: (HarnessAgentKind, HarnessProbeSource?, String?) -> Void] = [:]
 
   init() {}
@@ -76,7 +90,7 @@ final class HarnessEffortCatalog {
     for source: HarnessProbeSource, model: String
   ) -> HarnessEffortCandidates? {
     if source.kind == .agy {
-      if let choices = reportedCandidates(for: source, model: model) {
+      if let choices = connectedReportedCandidates(for: source, model: model) {
         return choices
       }
       return connectedFetch(for: source)?[model]
@@ -84,7 +98,7 @@ final class HarnessEffortCatalog {
     if let fetched = connectedFetch(for: source)?[model] {
       return fetched
     }
-    return reportedCandidates(for: source, model: model)
+    return connectedReportedCandidates(for: source, model: model)
   }
 
   func fetchedCandidates(for source: HarnessProbeSource) -> [String: HarnessEffortCandidates] {
@@ -118,11 +132,17 @@ final class HarnessEffortCatalog {
   private func reportedCandidates(
     for source: HarnessProbeSource, model: String
   ) -> HarnessEffortCandidates? {
-    reports[source.kind]?[model]?.first { $0.matchesLookup(source) }?.candidates
+    reports[source.kind]?[model]?.first { $0.matches(source) }?.candidates
+  }
+
+  private func connectedReportedCandidates(
+    for source: HarnessProbeSource, model: String
+  ) -> HarnessEffortCandidates? {
+    reports[source.kind]?[model]?.first { $0.matchesTarget(source) }?.candidates
   }
 
   func openingEffort(for source: HarnessProbeSource) -> String? {
-    openingEfforts.first { $0.source.hasSameTarget(as: source) }?.value
+    openingEfforts.first { $0.matches(source) }?.value
   }
 
   func record(_ observation: HarnessEffortObservation) {
@@ -130,7 +150,7 @@ final class HarnessEffortCatalog {
     case .opened(let source, let effort):
       guard source.kind == .agy else { return }
       openingEfforts.removeAll { $0.source.hasSameTarget(as: source) }
-      if let effort { openingEfforts.append((source, effort)) }
+      if let effort { openingEfforts.append(.init(source: source, value: effort)) }
       revision &+= 1
     case .reported(let kind, let model, let effort, let connectedAt, let source):
       guard HarnessIdentifier.isValidModelName(model) else { return }
@@ -172,12 +192,12 @@ final class HarnessEffortCatalog {
   @discardableResult
   private func recordReport(_ update: ReportUpdate) -> Bool {
     var list = reports[update.kind]?[update.model] ?? []
-    let index = list.firstIndex { $0.matches(update.source) }
+    let index = list.firstIndex { $0.matchesSameSource(update.source) }
     if let index, list[index].timestamp > update.timestamp {
       let previous = list[index]
       if let known = previous.candidates {
         list[index] = Report(
-          source: update.source, timestamp: previous.timestamp,
+          source: update.source, timestamp: previous.timestamp, validity: previous.validity,
           candidates: .init(
             options: known.options.fillingDetails(from: update.options),
             recommended: known.recommended))
@@ -202,7 +222,7 @@ final class HarnessEffortCatalog {
   func recordFetched(
     _ fetched: [String: HarnessEffortCandidates], for kind: HarnessAgentKind,
     startedAt: ContinuousClock.Instant, source: HarnessProbeSource? = nil,
-    expiredWorkspaces: Set<UUID> = [], expiredUnscoped: Bool = false
+    validity: HarnessCacheValidityScope = .all
   ) -> [String: HarnessEffortCandidates] {
     let previousFetch = fetches[kind]?.first { previous in
       guard let source, let other = previous.source else { return true }
@@ -210,7 +230,10 @@ final class HarnessEffortCatalog {
     }
     var confirmed: [String: HarnessEffortCandidates] = [:]
     for (model, latest) in fetched {
-      let reported = reports[kind]?[model]?.first { $0.matches(source) }?.candidates?.options ?? []
+      let reported =
+        reports[kind]?[model]?.first { entry in
+          source.map { entry.matches($0) } ?? (entry.source == nil)
+        }?.candidates?.options ?? []
       let previous = previousFetch?.choices[model]?.options ?? []
       let merged = latest.options
         .fillingDetails(from: reported)
@@ -235,14 +258,14 @@ final class HarnessEffortCatalog {
       return source.hasSameTarget(as: other)
     }
     fetches[kind, default: []].insert(
-      .init(
-        startedAt: startedAt, source: source, expiredWorkspaces: expiredWorkspaces,
-        expiredUnscoped: expiredUnscoped, choices: confirmed), at: 0)
+      .init(startedAt: startedAt, source: source, validity: validity, choices: confirmed), at: 0)
     revision &+= 1
     for receive in observers.values { receive(kind, source, nil) }
     return confirmed
   }
+}
 
+extension HarnessEffortCatalog {
   func markUnfetched(
     for kind: HarnessAgentKind, scope: HarnessAdapterInvalidationScope = .all
   ) {
@@ -253,21 +276,52 @@ final class HarnessEffortCatalog {
       fetches[kind] = nil
     case .installation:
       markInstallationUnfetched(for: kind)
-    case .workspaces(let ids, let includeUnscoped, _, let commands):
-      if var list = fetches[kind] {
-        list.removeAll { $0.source == nil }
-        for index in list.indices {
-          guard let source = list[index].source,
-            commands.includes(source.customAdapterCommand)
-          else { continue }
-          list[index].expiredWorkspaces.formUnion(ids)
-          if includeUnscoped { list[index].expiredUnscoped = true }
-        }
-        fetches[kind] = list.isEmpty ? nil : list
-      }
+    case .globalCommand(_, _, _, let commands), .workspace(_, _, let commands):
+      expireScoped(for: kind, scope: scope, commands: commands)
     }
     revision &+= 1
     for receive in observers.values { receive(kind, nil, nil) }
+  }
+
+  private func expireScoped(
+    for kind: HarnessAgentKind,
+    scope: HarnessAdapterInvalidationScope,
+    commands: HarnessAdapterInvalidationScope.Commands
+  ) {
+    if var list = fetches[kind] {
+      expire(&list, scope: scope, commands: commands, source: \.source, validity: \.validity)
+      fetches[kind] = list.isEmpty ? nil : list
+    }
+    if var byModel = reports[kind] {
+      for model in Array(byModel.keys) {
+        guard var list = byModel[model] else { continue }
+        expire(&list, scope: scope, commands: commands, source: \.source, validity: \.validity)
+        byModel[model] = list.isEmpty ? nil : list
+      }
+      reports[kind] = byModel.isEmpty ? nil : byModel
+    }
+    if kind == .agy {
+      expire(
+        &openingEfforts, scope: scope, commands: commands,
+        source: { Optional($0.source) }, validity: \.validity)
+    }
+  }
+
+  private func expire<Entry>(
+    _ list: inout [Entry],
+    scope: HarnessAdapterInvalidationScope,
+    commands: HarnessAdapterInvalidationScope.Commands,
+    source: (Entry) -> HarnessProbeSource?,
+    validity: WritableKeyPath<Entry, HarnessCacheValidityScope>
+  ) {
+    list.removeAll { source($0) == nil }
+    for index in list.indices {
+      guard let entrySource = source(list[index]),
+        commands.includes(entrySource.customAdapterCommand)
+      else { continue }
+      list[index][keyPath: validity].expire(for: scope)
+    }
+    list.removeAll { $0[keyPath: validity].isEmpty }
   }
 
   private func markInstallationUnfetched(for kind: HarnessAgentKind) {

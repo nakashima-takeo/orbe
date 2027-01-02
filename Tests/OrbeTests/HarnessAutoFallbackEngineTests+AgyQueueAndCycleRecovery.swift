@@ -199,13 +199,14 @@ extension HarnessAutoFallbackEngineTests {
           poolId: "gemini", meterId: "primary", resetsAt: nil, rateLimit: nil, source: .acpError),
         agyAdapterCommand: adapter))
     XCTAssertEqual(try Support.awaitMain { await hub.confirmCurrentModel() }, .changed)
+    XCTAssertEqual(hub.pendingAgyRetry?.source, .explicitSelection)
     XCTAssertFalse(hub.queueHuman("/model claude-sonnet-4", id: UUID()))
 
     XCTAssertTrue(hub.queueHuman("!say 問い合わせ中の予約", id: UUID()))
     pumpMain(until: { hub.rootExhaustedStopBanner != nil })
     XCTAssertEqual(agyLog.texts.count, 1)
+    XCTAssertEqual(hub.pendingAgyRetry?.source, .explicitSelection)
     hub.dismissRootExhaustedStopBanner()
-    XCTAssertEqual(try Support.awaitMain { await hub.confirmCurrentModel() }, .changed)
 
     let inquiry = try XCTUnwrap(hub.inquiries.first)
     try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
@@ -213,5 +214,18 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertTrue(hub.queueHuman("!say 子稼働中の予約", id: UUID()))
     pumpMain(until: { hub.rootExhaustedStopBanner != nil })
     XCTAssertEqual(agyLog.texts.count, 1)
+    XCTAssertEqual(hub.pendingAgyRetry?.source, .explicitSelection)
+
+    try Data().write(to: childGate)
+    pumpMain(until: { !hub.hasActiveOrWaitingWork })
+    try runtime.configStore.setGlobalFallbackPriority([
+      Support.fake(.codex), Support.fake(.agy, "gemini-pro"),
+    ])
+    XCTAssertEqual(hub.pendingAgyRetry?.source, .explicitSelection)
+
+    hub.submitHuman("!say 明示選択の維持再試行")
+    Support.waitForOutcomes(in: hub, atLeast: 2)
+    XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.kind, .agy)
+    XCTAssertTrue(agyLog.texts.last?.contains("!say 明示選択の維持再試行") == true)
   }
 }

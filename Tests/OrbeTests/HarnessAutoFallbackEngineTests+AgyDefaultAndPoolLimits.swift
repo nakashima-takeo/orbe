@@ -5,6 +5,48 @@ import XCTest
 @testable import Orbe
 
 extension HarnessAutoFallbackEngineTests {
+  func testCurrentModelNilSpecificPoolLimitSwitchesToHealthySameFamilyPoolWithoutRecoveryWait()
+    throws
+  {
+    let log = HarnessPromptLog(name: "nil-model-specific-pool")
+    let command = unprobeable(
+      log, extra: ["--add-model", "gemini-pro", "--add-model", "gemini-flash"])
+    let runtime = try runtimeForLimit(command)
+    defer {
+      Support.shutdownAll(runtime.hubRegistry)
+      runtime.finalizeForTermination()
+    }
+    let chain = [Support.fake(.agy, "gemini-pro"), Support.fake(.agy, "gemini-flash")]
+    try runtime.configStore.setGlobalFallbackPriority(chain)
+    let world = HarnessFallbackWorld(chain: chain)
+    runtime.usageStore.now = { world.now }
+    let hub = try HarnessAgyConversationCommands().open(
+      in: runtime, workspace: UUID(), model: "gemini-pro")
+    world.installTimer(on: hub)
+    let adapter = try XCTUnwrap(hub.rootSession.connection?.adapterCommand)
+    let raw =
+      #"{"pools":["#
+      + #"{"poolId":"gemini-pro","state":"available","meters":["#
+      + #"{"meterId":"primary","usedPercent":10,"window":"PT5H"}]},"#
+      + #"{"poolId":"gemini-flash","state":"available","meters":["#
+      + #"{"meterId":"primary","usedPercent":10,"window":"PT5H"}]}]}"#
+    let status = try XCTUnwrap(
+      HarnessACPDecode.quotaStatus(try XCTUnwrap(HarnessJSONValue.parse(line: Data(raw.utf8)))))
+    runtime.usageStore.handleSignal(
+      .quotaStatusUpdated(kind: .agy, status: status, agyAdapterCommand: adapter))
+    hub.rootSession.currentModel = nil
+
+    hub.submitHuman(
+      #"!prompt-error-on agy/gemini-pro -32003 {"poolId":"gemini-pro"}\#n!say 健全別枠へ切替"#)
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+    XCTAssertTrue(world.pendingTimers.isEmpty)
+    guard case .completed = Probe.outcomes(hub).last else {
+      return XCTFail("健全な gemini-flash へ即座に切り替わるべき: \(Probe.outcomes(hub))")
+    }
+    XCTAssertEqual(log.models, ["gemini-pro", "gemini-flash"])
+    XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.model, "gemini-flash")
+  }
+
   func testCurrentModelNilUnidentifiedAgyLimitStopsWithoutLoopAndAllowsThirdPartyFallback() throws {
     try checkCurrentModelNilUnidentifiedLimit(allowsThirdPartyFallback: false)
     try checkCurrentModelNilUnidentifiedLimit(allowsThirdPartyFallback: true)

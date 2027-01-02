@@ -114,7 +114,7 @@ extension HarnessUsageStore {
     let verification = RunningAgyVerification(operation: operation)
     previousVerification?.supersededBy = verification
     previousVerification?.task.cancel()
-    if let previous, previous.hasRequesters {
+    if let previous, previous.isManual || !previous.requestingWorkspaces.isEmpty {
       previous.operation = operation
       previous.isConnected = true
       currentRefresh[refreshKey] = previous
