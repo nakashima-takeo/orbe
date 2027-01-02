@@ -64,20 +64,49 @@ final class ViewOnlyScreenTests: OrbeTestCase {
     }
   }
 
-  func testNothingTypedIsLostWhileTwoScreensTakeControlFromEachOther() throws {
-    let (main, viewer) = try screens("stty raw -echo; printf '>'; cat")
-    let (fromMain, fromViewer) = ("m", "v")
+  func testBothScreensShowTheSameTerminalAfterTakingControlFromEachOther() throws {
+    let (main, viewer) = try screens(
+      """
+      stty raw -echo; for i in $(seq 40); do printf '%03d:%0150d\\r\\n' $i 0; done
+      printf '>'; cat
+      """)
+    let press = { (screen: ConnectedScreen, text: String) in
+      screen.surface?.send(.committedText(text), action: GHOSTTY_ACTION_PRESS, composing: false)
+    }
+    let cells = { (screen: ConnectedScreen) in
+      screen.surface.map { [$0.gridSize.columns, $0.gridSize.rows] }
+    }
+    let usual = cells(main)
 
-    for _ in 1...30 {
-      for (screen, text) in [(viewer, fromViewer), (main, fromMain)] {
-        screen.surface?.send(.committedText(text), action: GHOSTTY_ACTION_PRESS, composing: false)
+    for _ in 1...10 {
+      for (screen, other, text) in [(viewer, main, "v"), (main, viewer, "m")] {
+        let previous = cells(other)
+        press(screen, text)
+        pumpMain(
+          until: { cells(other) != previous && cells(other) == cells(screen) }, "打った側の大きさに合う")
       }
     }
-
-    for text in [fromMain, fromViewer] {
-      pumpMain(
-        until: { main.text.components(separatedBy: text).count - 1 == 30 }, "\(text): \(main.text)")
+    for _ in 1...30 {
+      press(viewer, "v")
+      press(main, "m")
     }
+
+    for text in ["v", "m"] {
+      pumpMain(
+        until: {
+          [main, viewer].allSatisfy { $0.text.components(separatedBy: text).count - 1 == 40 }
+        }, "\(text): \(main.text.suffix(200))")
+    }
+    // どちらが最後に引き継いだかを決める。決めないと、途中の大きさで揃った瞬間を、最後とみなす。
+    press(main, ".")
+    pumpMain(
+      until: {
+        let hosted = main.textInHost(scrollback: false)
+        return hosted.contains(".")
+          && [main, viewer].allSatisfy {
+            cells($0) == usual && $0.surface?.readText(scrollback: false) == hosted
+          }
+      }, "主の画面の大きさで、端末ホストと同じ内容になる")
   }
 
   func testClearingAViewOnlyScreenSendsOneFormFeedAndDoesNotTakeControl() throws {
