@@ -61,7 +61,7 @@ final class SettingsPaletteRelayTests: OrbeTestCase {
 
     try RelaySettings.answerAuthorization()
     settings.wait(for: "登録の情報をコピー")
-    XCTAssertEqual(settings.labels, [Self.installed, "登録の情報をコピー", Self.withTailscale])
+    XCTAssertEqual(settings.labels, [Self.installed, "登録の情報をコピー"])
     XCTAssertEqual(settings.selected?.label, "登録の情報をコピー")
     XCTAssertNotNil(settings.palette.render.customBody)
     XCTAssertNil(settings.mac.access.contents?.route, "設置しただけでは、接続方法を決めない")
@@ -73,8 +73,7 @@ final class SettingsPaletteRelayTests: OrbeTestCase {
     XCTAssertFalse(settings.labels.contains { $0.hasPrefix("接続方法") })
     try settings.activate("デバイスを登録")
     settings.wait(for: "登録の情報をコピー")
-    XCTAssertEqual(
-      settings.labels, ["登録の情報をコピー", Self.withTailscale], "2 回目は、設置したことを出さない")
+    XCTAssertEqual(settings.labels, ["登録の情報をコピー"], "2 回目は、設置したことを出さない")
   }
 
   func testAMacOnTailscaleAsksAboutTheDevice() throws {
@@ -165,15 +164,23 @@ final class SettingsPaletteRelayTests: OrbeTestCase {
     try settings.activate("デバイスを登録")
     settings.palette.render.onDown()
     XCTAssertEqual(settings.selected?.label, Self.withTailscale)
+    settings.palette.render.onActivate()
+    XCTAssertEqual(settings.labels, [Self.withoutTailscale])
+
+    settings.palette.render.onDown()
+    XCTAssertEqual(settings.selected?.label, Self.withoutTailscale)
+    settings.mac.monitor.change(to: RemoteMac.loopback)
+    settings.wait(for: "登録の情報をコピー")
+    XCTAssertEqual(settings.selected?.label, Self.withoutTailscale, "利用者が選んだ行から、選択が移った")
+
+    settings.palette.render.onTapRow(1)
+    XCTAssertEqual(settings.labels, ["中継サーバーに接続しています。", Self.withTailscale])
+    settings.palette.render.onDown()
     settings.relay.refusal = nil
     settings.mac.network.change()
     settings.wait(for: "登録の情報をコピー")
-    XCTAssertEqual(settings.selected?.label, Self.withTailscale, "利用者が選んだ行から、選択が移った")
-    settings.palette.render.onActivate()
-    XCTAssertEqual(settings.labels, [Self.withoutTailscale])
-    settings.palette.render.onTapRow(0)
-    settings.wait(for: "登録の情報をコピー")
-    XCTAssertEqual(settings.labels, ["登録の情報をコピー", Self.withTailscale])
+    XCTAssertEqual(settings.labels, ["登録の情報をコピー"])
+    XCTAssertEqual(settings.selected?.label, "登録の情報をコピー")
   }
 
   func testAFailureTellsWhyAndCanBeTriedAgain() throws {

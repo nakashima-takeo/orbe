@@ -177,7 +177,7 @@ enum RemoteAccessRows {
     if case .ready = page.state, !page.banner.isEmpty {
       rows.insert(prompt(page.banner, l10n: l10n), at: 0)
     }
-    guard page.state.offersAlternative, let route = page.alternative else { return rows }
+    guard let route = page.alternative, page.state.offers(route) else { return rows }
     return rows + [alternative(route, hasRelay: page.relay != nil, l10n: l10n)]
   }
 

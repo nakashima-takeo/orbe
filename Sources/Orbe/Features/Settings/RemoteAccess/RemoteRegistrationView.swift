@@ -71,9 +71,10 @@ enum RemoteRegistrationState {
     }
   }
 
-  var offersAlternative: Bool {
+  func offers(_ alternative: RemoteRoute) -> Bool {
     switch self {
-    case .ready, .unavailable, .setupFailed, .relayFailed,
+    case .ready: alternative == .relay
+    case .unavailable, .setupFailed, .relayFailed,
       .setup(.authorizing), .setup(.connecting):
       true
     case .confirming, .registered, .ended, .failed, .setup(.installing), .setup(.uninstalling):
