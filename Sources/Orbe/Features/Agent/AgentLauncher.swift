@@ -233,8 +233,8 @@ final class AgentLauncher {
     if outcome.ending == .exited(0),
       let isSupported = AgyWorktreeTrust.isSupported(versionOutput: outcome.stdout.data)
     {
-      checkedAgyPath = path
       let verified = isSupported ? path : nil
+      checkedAgyPath = verified
       if AppStatePersistence.load()?.verifiedAgyPath != verified {
         AppStatePersistence.update { $0.verifiedAgyPath = verified }
       }

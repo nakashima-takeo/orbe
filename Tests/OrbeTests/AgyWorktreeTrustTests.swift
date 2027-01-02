@@ -49,6 +49,18 @@ final class AgyWorktreeTrustTests: OrbeTestCase {
     XCTAssertNil(folderToTrust(nested), "agy は、信頼済みのフォルダの下の階層でも確認を出す")
   }
 
+  func testAWorktreeIsTheSameFolderHoweverItsNameIsComposed() throws {
+    let guide = repo.addWorktree("ガイド", branch: "guide")
+    let real = try realPath(guide)
+    try trust(repository)
+    for spelling in [
+      guide.precomposedStringWithCanonicalMapping, guide.decomposedStringWithCanonicalMapping,
+    ] {
+      let trusted = try XCTUnwrap(folderToTrust(spelling), "\(spelling.utf8.count) バイトの表記")
+      XCTAssertEqual(Array(trusted.utf8), Array(real.utf8), "agy が比べる、ディスク上の表記で渡す")
+    }
+  }
+
   func testATrustedPathStandsOnlyForTheFolderItSpells() throws {
     try trust(repository)
     XCTAssertNotNil(folderToTrust(worktree), "前提: 本体の実際のパス")
@@ -102,7 +114,7 @@ final class AgyWorktreeTrustTests: OrbeTestCase {
         { try files.createSymbolicLink(atPath: $0, withDestinationPath: repositoryGit) }
       ),
     ] as [(String, (String) throws -> Void)] {
-      let impostor = TestScratch.caseDir.appendingPathComponent(pointer).path
+      let impostor = TestScratch.caseDir.appendingPathComponent(UUID().uuidString).path
       try files.createDirectory(atPath: impostor, withIntermediateDirectories: true)
       try place(impostor + "/.git")
       XCTAssertNil(folderToTrust(impostor), pointer)

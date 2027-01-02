@@ -6,7 +6,7 @@ enum AgyWorktreeTrust {
   }
 
   private static let settingsLimit = 1 << 20
-  // 1.5.31 以前の agy は、起動するだけで利用者の settings.json を書き直す。
+  // --settings が加わった版は agy の変更履歴に無いので、再開に初回入力を添えるときの前提と同じ版にそろえる。
   private static let oldestVersion = [1, 5, 32]
 
   static func arguments(trusting folder: String) -> [String] {
@@ -30,10 +30,11 @@ enum AgyWorktreeTrust {
   }
 
   static func folderToTrust(startingIn folder: String, settings: URL) -> String? {
-    guard let checkout = mainCheckout(ofWorktreeAt: folder).flatMap(realPath),
+    guard let real = realPath(folder),
+      let checkout = mainCheckout(ofWorktreeAt: real).flatMap(realPath),
       trustedFolders(in: settings).contains(where: { $0.utf8.elementsEqual(checkout.utf8) })
     else { return nil }
-    return realPath(folder)
+    return real
   }
 
   private static func mainCheckout(ofWorktreeAt folder: String) -> String? {

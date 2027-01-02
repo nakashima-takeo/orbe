@@ -65,6 +65,19 @@ extension AgentLauncherTests {
     withExtendedLifetime((launcher, downgraded)) {}
   }
 
+  func testAnUnsupportedAgyIsRecordedOnceItIsUpdatedInPlace() throws {
+    _ = try placeAgy("echo 1.5.31")
+    let launcher = AgentLauncher()
+    pumpMain(until: { versionArguments == ["--version"] }, "前提: 古い版を確かめた")
+
+    let agy = try placeAgy("echo 1.5.32")
+    pumpMain(
+      until: {
+        launcher.refreshDetection()
+        return verifiedPath == agy
+      }, "Orbe を開いたまま更新された agy を、次の検出で記録する")
+  }
+
   @MainActor
   func testAgyStartsAndResumesInAWorktreeWithTheTrustOfItsRepository() throws {
     let agy = try placeAgy("echo 1.6.7")
