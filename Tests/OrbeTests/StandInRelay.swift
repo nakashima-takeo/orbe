@@ -22,10 +22,13 @@ final class StandInRelay {
   var refusal: Refusal?
   // 止めている間は、つながっても、何も返さない。
   var isSilent = false
+  // デバイスから Mac への内容を、release() まで届けずに持つ。
+  var isHolding = false
   private(set) var requests: [String] = []
   private(set) var messages: [Data] = []
   private let listener: RemoteListener
   private var visits: [Visit] = []
+  private var held: [(message: Data, mac: Visit)] = []
   private weak var waiting: Visit?
 
   init() throws {
@@ -44,6 +47,8 @@ final class StandInRelay {
 
   var connectionCount: Int { visits.count }
 
+  var heldCount: Int { held.count }
+
   func count(of path: String) -> Int { requests.filter { $0 == path }.count }
 
   func stop() {
@@ -53,6 +58,12 @@ final class StandInRelay {
 
   func hangUp() {
     for visit in visits { visit.hangUp() }
+  }
+
+  func release() {
+    isHolding = false
+    for (message, mac) in held { mac.send(message) }
+    held = []
   }
 
   private func accept(_ descriptor: Int32) {
@@ -94,7 +105,10 @@ final class StandInRelay {
 
   fileprivate func didReceive(_ message: Data, from visit: Visit) {
     messages.append(message)
-    if let partner = visit.partner { return partner.send(message) }
+    if let partner = visit.partner {
+      if isHolding, case .device = visit.side { return held.append((message, partner)) }
+      return partner.send(message)
+    }
     guard case .device(let registration) = visit.side else { return }
     guard let mac = waiting, case .mac(let allowed) = mac.side,
       message.count > 16, message.prefix(16).base64URL == registration,
