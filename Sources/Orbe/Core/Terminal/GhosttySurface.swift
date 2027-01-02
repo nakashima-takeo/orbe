@@ -65,7 +65,7 @@ final class GhosttySurface {
     guard let ptr else { return }
     self.isVisible = isVisible
     ghostty_surface_set_occlusion(ptr, isVisible)
-    screen.connection.setVisible(isVisible)
+    screen.setVisible(isVisible)
     if isVisible { reclaimVacantControl() }
   }
 

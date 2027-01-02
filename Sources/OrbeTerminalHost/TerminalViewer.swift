@@ -23,13 +23,14 @@ final class TerminalViewer {
   let receiver: any TerminalReceiver
   let role: Role
   let input: ViewerInput?
-  var isVisible = false
+  private(set) var isVisible = false
   var cell: CellSize?
   var awaitsScreenShown = false
   private(set) var encoding = ScreenEncoding.vt
   private(set) var request: ScreenRequest?
   private(set) var receivesOutput = false
   private(set) var lacksPrimaryScreen = false
+  private var isHidden = false
   private var hasShownScreen = false
   private var grid: TerminalGrid?
   private var awaitsFit = false
@@ -43,6 +44,17 @@ final class TerminalViewer {
       role == .main
       ? TerminalGrid(columns: size.columns, rows: size.rows, isInControl: true, controller: nil)
       : nil
+  }
+
+  // 隠れた追加の画面は、表示に戻ると画面を求め直す。主の画面は、隠れている間も出力を受け取り、続きから映す。
+  func setVisible(_ isVisible: Bool) {
+    self.isVisible = isVisible
+    guard role != .main else { return }
+    isHidden = !isVisible
+    if isHidden {
+      receivesOutput = false
+      lacksPrimaryScreen = false
+    }
   }
 
   func requestScreen(as encoding: ScreenEncoding, historyRows: Int?) {
@@ -62,9 +74,9 @@ final class TerminalViewer {
 
   func send(_ screen: [UInt8], _ state: TerminalState, isAlternate: Bool) {
     request = nil
-    receivesOutput = true
+    receivesOutput = !isHidden
     awaitsScreenShown = role == .main && !hasShownScreen
-    lacksPrimaryScreen = role != .main && isAlternate
+    lacksPrimaryScreen = role != .main && !isHidden && isAlternate
     receiver.receive(.screen(state, encoding, screen))
   }
 

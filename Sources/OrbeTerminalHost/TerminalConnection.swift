@@ -25,6 +25,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
   private var isLagging = false
   private var awaitedAnswer: Answer?
   private var hasScreen = false
+  private var isHidden = false
   private var exit: ShellExit?
   private var hasSentExit = false
 
@@ -125,7 +126,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     case .discardInput where isAdditional: terminal?.discardInput(from: self)
     case .resize(let size): terminal?.resize(size, from: self)
     case .apply(let settings): terminal?.apply(settings, from: self)
-    case .setVisible(let isVisible): terminal?.setVisible(isVisible, from: self)
+    case .setVisible(let isVisible): setVisible(isVisible)
     case .clear: terminal?.clear(from: self)
     case .reset: terminal?.reset(from: self)
     case .stop: terminal?.stop(from: self)
@@ -167,6 +168,14 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     }
   }
 
+  private func setVisible(_ isVisible: Bool) {
+    terminal?.setVisible(isVisible, from: self)
+    guard isAdditional else { return }
+    isHidden = !isVisible
+    if isHidden { hasScreen = false }
+    sendNext()
+  }
+
   private func readText(scrollback: Bool) {
     terminal?.readText(scrollback: scrollback, from: self) { [self] text in
       queue.async { [self] in reply([.text(Array(text.utf8)), .textEnd]) }
@@ -191,7 +200,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     case .screen(let state, let encoding, let bytes):
       isLagging = false
       awaitedAnswer = nil
-      hasScreen = true
+      hasScreen = !isHidden
       unsent.append(
         HostMessage.state(state).frames + Self.frames(of: bytes, as: encoding), as: .screen,
         at: now())
@@ -256,7 +265,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     } else if let exit, !hasSentExit, !lifetime.isEnding {
       hasSentExit = true
       send(HostMessage.exited(exit).frames)
-    } else if hasSentExit, hasScreen {
+    } else if hasSentExit, hasScreen || isHidden {
       connection.close()
     }
   }

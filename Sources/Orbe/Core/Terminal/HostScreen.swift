@@ -260,6 +260,17 @@ extension HostScreen {
   func beginKeystroke() { _ = waitForInput(before: .beginKeystroke) }
   func endKeystroke() { _ = waitForInput(before: .endKeystroke) }
 
+  // 端末ホストは、隠れている追加の画面に出力を送らない。表示に戻したときは、画面を求め直す。
+  func setVisible(_ isVisible: Bool) {
+    connection.setVisible(isVisible)
+    guard isVisible else { return }
+    lock.withLock {
+      guard sharing.isAdditional else { return }
+      sharing.needScreen()
+      advance()
+    }
+  }
+
   func takeControl() {
     if lock.withLock({ sharing.takeControl() }) { connection.takeControl() }
   }

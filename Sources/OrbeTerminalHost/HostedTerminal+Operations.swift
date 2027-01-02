@@ -41,7 +41,7 @@ extension HostedTerminal {
 
   func setVisible(_ isVisible: Bool, from sender: (any TerminalReceiver)? = nil) {
     perform(for: sender) { [self] viewer in
-      viewer?.isVisible = isVisible
+      viewer?.setVisible(isVisible)
       changeVisibility(viewer == nil ? isVisible : viewers.isAnyVisible)
     }
   }

@@ -29,8 +29,8 @@ final class ViewOnlyRefitTests: OrbeTestCase {
     pumpMain(until: { delayed.get().count == 3 }, "画面が 3 つ届く")
 
     delayed.get().dropLast().forEach { $0() }
-    screen.view.surface?.setVisible(true)
-    pumpMain(until: { screen.host.requests.last == .setVisible(true) }, "要求の目印")
+    screen.view.surface?.setVisible(false)
+    pumpMain(until: { screen.host.requests.last == .setVisible(false) }, "要求の目印")
     XCTAssertEqual(screen.screenRequests.count, 2, "次の画面が届いているのに求めている")
     delayed.get().last?()
 
@@ -59,6 +59,18 @@ final class ViewOnlyRefitTests: OrbeTestCase {
     XCTAssertFalse(screen.text.contains("latest"), "そろう前に描いている")
     screen.host.send(.screenEnd)
     screen.waitForText("latest")
+  }
+
+  func testOnlyAnAdditionalScreenIsRequestedAgainWhenItIsShown() {
+    let additional = screenInWindow()
+    pumpMain(until: { additional.screenRequests.count == 2 }, "続けて履歴を求める")
+    for isVisible in [false, true] { additional.view.surface?.setVisible(isVisible) }
+    pumpMain(until: { additional.screenRequests.count > 2 }, "表示に戻すと求め直す")
+
+    let main = screenInWindow(isAdditional: false, grid: nil)
+    for isVisible in [false, true, false] { main.view.surface?.setVisible(isVisible) }
+    let visibilities = [false, true, false].map(ScreenMessage.setVisible)
+    pumpMain(until: { main.host.requests.suffix(3) == visibilities[...] }, "主の画面は求めない")
   }
 
   func testTheExitIsReportedAfterTheScreenInTheLastSize() {
