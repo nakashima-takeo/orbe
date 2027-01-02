@@ -95,11 +95,11 @@ final class RelayConnector: RemoteEntrance {
     nextOpening = nil
     let channel = makeChannel(relay, secrets)
     waiting = channel
+    schedule(at: now + Self.openingLimit) { $0.lose(.unreachable) }
     channel.wait { [weak self, weak channel] event in
       guard let self, let channel, channel === waiting else { return }
       handle(event, from: channel)
     }
-    schedule(at: now + Self.openingLimit) { $0.lose(.unreachable) }
   }
 
   private func handle(_ event: RelayChannel.Event, from channel: any RelayWaiting) {

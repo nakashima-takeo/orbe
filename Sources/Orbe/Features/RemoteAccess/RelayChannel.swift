@@ -39,14 +39,7 @@ final class RelayChannel: RelayWaiting {
       self.report = { event in
         DispatchQueue.main.async { MainActor.assumeIsolated { report(event) } }
       }
-      self.socket.open { [weak self] event in
-        switch event {
-        case .opened:
-          self?.report?(.opened)
-          self?.receive()
-        case .ended(let ending): self?.end(ending)
-        }
-      }
+      self.openSocket()
     }
   }
 
@@ -81,6 +74,17 @@ final class RelayChannel: RelayWaiting {
   func close() {
     hasEnded = true
     socket.close()
+  }
+
+  private func openSocket() {
+    socket.open { [weak self] event in
+      switch event {
+      case .opened:
+        self?.report?(.opened)
+        self?.receive()
+      case .ended(let ending): self?.end(ending)
+      }
+    }
   }
 
   private func receive() {
