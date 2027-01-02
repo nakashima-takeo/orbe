@@ -28,8 +28,12 @@ public struct RegistrationSecret: Equatable, Sendable {
 
   public var bytes: Data { key.withUnsafeBytes { Data($0) } }
   public var registrationId: Data { derive("id", length: 16).withUnsafeBytes { Data($0) } }
-  public var relayToken: Data { derive("relay", length: 32).withUnsafeBytes { Data($0) } }
   var presharedKey: SymmetricKey { derive("psk", length: 32) }
+
+  // URL は、登録の情報に載せた文字列のまま使う。整えると、両側の値が合わなくなる。
+  public func relayToken(for relay: URL) -> Data {
+    derive("relay\0\(relay.absoluteString)", length: 32).withUnsafeBytes { Data($0) }
+  }
 
   private func derive(_ name: String, length: Int) -> SymmetricKey {
     HKDF<SHA256>.deriveKey(

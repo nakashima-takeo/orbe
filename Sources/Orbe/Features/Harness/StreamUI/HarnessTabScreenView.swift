@@ -94,6 +94,7 @@ struct HarnessTabScreenView: View {
         case .dismissTransientError: model.clearTransientHandoffError()
         case .returnToDraft: model.returnToDraft()
         case .dismissExhaustedStopBanner: model.dismissExhaustedStopBanner()
+        case .dismissNextTurnFailure: model.dismissNextTurnFailure()
         }
       },
       onInterrupt: { model.interruptConversation() },

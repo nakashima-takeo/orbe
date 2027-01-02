@@ -118,7 +118,8 @@ final class HarnessTranscript {
   func apply(
     _ update: HarnessACPSessionUpdate,
     kind: HarnessAgentKind,
-    excludedTools: Set<String>
+    excludedTools: Set<String>,
+    isStoppedByHandoff: Bool = false
   ) -> Effect {
     var effect = Effect()
     switch update {
@@ -127,7 +128,9 @@ final class HarnessTranscript {
     case .agentThoughtChunk(let text):
       appendSpeech(kind: .thought, text: text, into: &effect)
     case .toolCall(let info), .toolCallUpdate(let info):
-      handleToolEvent(info, kind: kind, excludedTools: excludedTools, into: &effect)
+      handleToolEvent(
+        info, kind: kind, excludedTools: excludedTools, isStoppedByHandoff: isStoppedByHandoff,
+        into: &effect)
     case .configOptionUpdate, .availableCommandsUpdate, .usageUpdate:
       break
     }
@@ -317,5 +320,14 @@ extension [HarnessEntry] {
       }
     }
     return nil
+  }
+
+  var waitsAtLastBoundary: [HarnessWait] {
+    switch lastBoundary {
+    case .outcome(.completed(let waits, _, _, _)), .outcome(.failed(_, let waits, _)),
+      .outcome(.cancelled(_, let waits)):
+      waits
+    case .cancelled, nil: []
+    }
   }
 }

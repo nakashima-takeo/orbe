@@ -46,8 +46,8 @@ extension HarnessSession {
     token: UInt64
   ) async -> HarnessAgyExhaustionVerification? {
     guard kind == .agy, stopReason == .endTurn, turnState.agyQuotaWarningDetected,
-      turnState.cancelled == nil, turnState.forcedFailureReason == nil, let host,
-      let usage = connection?.agyUsage
+      turnState.cancelled == nil, turnState.forcedFailureReason == nil,
+      !turnState.isHandingOff, let host, let usage = connection?.agyUsage
     else { return nil }
     let model = currentModel
     let task = Task { @MainActor [weak host] in

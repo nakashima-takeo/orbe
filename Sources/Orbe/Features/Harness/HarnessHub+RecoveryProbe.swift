@@ -47,8 +47,8 @@ extension HarnessHub {
     switch run {
     case .aborted:
       return true
-    case .switched:
-      resumeFromRecoveryWait(session, continuation: .switched)
+    case .switched(let continuation):
+      resumeFromRecoveryWait(session, continuation: continuation)
       return false
     case .unavailable:
       let unavailable =
@@ -184,7 +184,7 @@ extension HarnessHub {
   }
 
   private func resumeFromRecoveryWait(
-    _ session: HarnessSession, continuation: HarnessMessages.AutoFallbackContinuation
+    _ session: HarnessSession, continuation: HarnessMessages.TurnContinuation
   ) {
     guard let wait = releaseRecoveryWait(session) else { return }
     if let budget = wait.inProgressTurn {
@@ -199,7 +199,7 @@ extension HarnessHub {
       }
       session.pendingTurnContinuation = (budget, continuation)
     } else {
-      session.markInputRecovered(switched: continuation == .switched)
+      session.markInputRecovered(switched: continuation.isSwitched)
     }
     notify(.sessionsChanged)
   }

@@ -57,7 +57,7 @@ extension DesignGallerySnapshotTests {
       usageStore: store, hasRunningTurn: false)
     let blocked = DesignSceneFixtures.harnessModelPopoverModel(
       state: DesignSceneFixtures.harnessModelTargetState(
-        parentHandoffBlocker: .activeChildrenOrWaits),
+        cliSelectionBlocker: .activeChildrenOrWaits),
       usageStore: store)
     let blockedAnchor = HarnessPopoverShotAnchor(stream: blockedStream, kind: .model)
     try writePNG(

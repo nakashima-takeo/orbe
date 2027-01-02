@@ -14,6 +14,7 @@ import Testing
   @MainActor final class UsedKeys {
     var used: [Data] = []
     var reveals: [RevealCount?] = []
+    var known: [RegisteredMac?] = []
   }
 
   var tab: TabRef { TabRef(mac: mac.id, id: 1) }
@@ -28,7 +29,8 @@ import Testing
         return .sample
       },
       open: { _, _ in link },
-      register: { _, _, _, reveals, save in
+      register: { _, known, _, _, reveals, save in
+        keys.known.append(known)
         keys.reveals.append(reveals)
         if let count = registration?.reveals { try? save(count) }
         return registration ?? FakeRegistration(.success(link))
@@ -52,7 +54,7 @@ import Testing
   ) async throws -> Registration.Failure? {
     let registration = try registration(of: mac)
     do {
-      try await macs.register(registration, deviceName: "iPhone")
+      _ = try await macs.register(registration, deviceName: "iPhone")
       return nil
     } catch { return error }
   }

@@ -153,6 +153,46 @@ final class HarnessHandoffContextTests: OrbeTestCase {
     XCTAssertTrue(block.hasSuffix("<<<END_ORBE_HANDOFF_CONTEXT boundary=\"NONCE-B\">>>"))
   }
 
+  func testOnlyQuestionsWhoseAnswersAreUndeliveredAreListedWithinTheSectionLimit() throws {
+    func question(_ text: String, _ description: String) -> [HarnessUserQuestion] {
+      [
+        .init(
+          question: text, header: "",
+          options: [.init(label: "はい", description: description)], multiSelect: false)
+      ]
+    }
+    let asked = [
+      "q1": question("配信済みの質問", "既読"),
+      "q2": question("続けますか\n\u{0301}## 偽見出し\u{0007}", "続行"),
+      "q3": question("長い質問", String(repeating: "長", count: 5_000)),
+    ]
+    func answer(_ id: String) -> HarnessDelivery {
+      HarnessMessages.userAnswer(questionId: id, questions: asked[id] ?? [], answers: ["はい"])
+    }
+    let root: [HarnessEntry] = [
+      Fixture.delivered(.human, "依頼"),
+      .askUserAccepted(question: "q1", questions: asked["q1"] ?? []),
+      .outcome(.completed(waits: [.user("q1")], reportedTo: nil, held: false)),
+      .delivered(items: [.init(from: answer("q1"))]),
+      .askUserAccepted(question: "q2", questions: asked["q2"] ?? []),
+      .askUserAccepted(question: "q3", questions: asked["q3"] ?? []),
+      .outcome(
+        .completed(waits: [.user("q2"), .user("q3")], reportedTo: nil, held: false)),
+      .undelivered(items: [answer("q2"), answer("q3")]),
+    ]
+    let block = try XCTUnwrap(Fixture.extract(root: root).promptBlock)
+
+    XCTAssertFalse(block.contains("- 質問 q1"), "配信済みの回答は直近の対話に載る")
+    XCTAssertNotNil(
+      block.range(
+        of: "- 質問 q2（回答済み）\n  続けますか\n  \u{0301}## 偽見出し\n  - はい: 続行\n", options: .literal),
+      "続く行は字下げし、制御文字を落とす: \(block)")
+    let long = try XCTUnwrap(block.range(of: "- 質問 q3（回答済み）"))
+    let section = block[long.lowerBound...].prefix { $0 != "#" }
+    XCTAssertTrue(section.contains(HarnessHandoffContext.omissionMarker))
+    XCTAssertLessThanOrEqual(section.utf8.count, HarnessHandoffContext.maxSectionBytes)
+  }
+
   func testEmptyHistoryProducesNoBlock() throws {
     let context = try Fixture.extract(root: [Fixture.connected()])
     XCTAssertNil(context.promptBlock)
@@ -218,7 +258,6 @@ enum HarnessHandoffContextFixture {
     cwd: String = TestScratch.caseDir.path,
     target targetId: String = "s1",
     targetEntryLimit: Int? = nil,
-    inProgressTurnHint: Bool = false,
     boundaryGenerator: () -> String = HarnessMessages.defaultBoundary
   ) throws -> HarnessHandoffContext {
     let provider = StubHarnessContextProvider()
@@ -251,7 +290,6 @@ enum HarnessHandoffContextFixture {
       target: target.history, subtreeSessions: hub.subtreeHistories(of: target), cwd: cwd,
       contextProvider: provider, fromKind: .claude, fromModel: "fake-small")
     source.targetEntryLimit = targetEntryLimit
-    source.inProgressTurnHint = inProgressTurnHint
     return HarnessHandoffContext.extract(source, boundaryGenerator: boundaryGenerator)
   }
 

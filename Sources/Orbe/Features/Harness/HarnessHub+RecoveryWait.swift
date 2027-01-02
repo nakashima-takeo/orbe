@@ -15,7 +15,9 @@ extension HarnessHub {
       } ?? detail
     let usedVerifiedAgyQuota = session.fallbackCycle.verifiedAgyQuota != nil
     session.fallbackCycle = FallbackCycleLedger()
-    guard settled.hasRecoverableQuotaCandidate, let plan else { return settled }
+    guard settled.hasRecoverableQuotaCandidate, let plan,
+      !hasInputReservedForNextTurnModel(session)
+    else { return settled }
     enterRecoveryWait(session, detail: settled, reason: reason, budget: budget, plan: plan)
     if usedVerifiedAgyQuota { gateRecoveryWait(session, reason: .usage(.agy)) }
     return nil
@@ -28,22 +30,31 @@ extension HarnessHub {
     phase: HarnessFallbackPhase = .launch
   ) {
     guard !session.isRoot else {
-      var recovered: [HarnessDelivery] = []
-      withDatabaseBatch {
-        session.appendCommitted(.fallbackExhausted(.init(mode: .stopped, detail: detail)))
-        recovered = session.takeHumanInputsDemotingOthers()
-        setUnreadCompletion(true)
+      let entry = HarnessEntry.fallbackExhausted(.init(mode: .stopped, detail: detail))
+      stopRoot(recording: entry) { _ in
+        recordStoppedRetry(phase: phase)
+        rootExhaustedStopBanner = detail
       }
-      recordStoppedRetry(phase: phase)
-      showRootExhaustedStopBanner(detail)
-      if !recovered.isEmpty { notify(.recoveredInput(recovered)) }
-      notify(.sessionsChanged)
       return
     }
     failChildWithoutTurn(session, reason: childFailureReason, fallbackExhausted: detail)
   }
 
-  private func enterRecoveryWait(
+  func stopRoot(
+    recording entry: HarnessEntry, settling settle: (_ returnsInput: Bool) -> Void
+  ) {
+    var recovered: [HarnessDelivery] = []
+    withDatabaseBatch {
+      rootSession.appendCommitted(entry)
+      recovered = rootSession.takeHumanInputsDemotingOthers()
+      settle(!recovered.isEmpty)
+      setUnreadCompletion(true)
+    }
+    if !recovered.isEmpty { notify(.recoveredInput(recovered)) }
+    notify(.sessionsChanged)
+  }
+
+  func enterRecoveryWait(
     _ session: HarnessSession,
     detail: HarnessFallbackExhaustedDetail,
     reason: HarnessAutoFallbackReason,
@@ -106,7 +117,7 @@ extension HarnessHub {
       reason: HarnessAutoFallbackReason(unavailability),
       detail: Self.exhaustedDetail(of: session, reason: unavailability),
       nextProbeAt: now(), baselineUsable: [:], excludedUntilTimer: [])
-    wait.needsWaitingEntry = pending.continuation == .switched
+    wait.needsWaitingEntry = pending.continuation.isSwitched
     wait.pendingProbe = .policyChange(RecoveryPolicyChangeSet(.usage(session.kind)))
     session.pendingTurnContinuation = nil
     session.recoveryWait = wait
@@ -225,11 +236,11 @@ extension HarnessHub {
   }
 
   private func abandonSuspendedTurn(of session: HarnessSession) {
-    let steered = session.transcript.committed.inputsSteeredIntoInterruptedTurn
+    let inputs = session.transcript.committed.interruptedInputs
     session.appendCommitted(.cancelled(cause: .interrupt, waits: []))
-    guard !steered.isEmpty else { return }
+    guard !inputs.steered.isEmpty else { return }
     session.enqueue(
-      delivery: HarnessMessages.notice(cause: .interrupt, steeredInputs: steered), answers: nil,
+      delivery: HarnessMessages.notice(cause: .interrupt, inputs: inputs), answers: nil,
       startsTurn: false)
   }
 

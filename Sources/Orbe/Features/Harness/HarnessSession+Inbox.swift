@@ -52,13 +52,49 @@ extension HarnessSession {
     let removedControlMessages: Bool
   }
 
+  func enqueue(
+    id: UUID = UUID(), delivery: HarnessDelivery, answers: HarnessWait?, startsTurn: Bool,
+    retryLimit: HarnessAgyManualRetry.Limit? = nil
+  ) {
+    if let answers { removeWait(answers) }
+    let startsTurn = startsTurn && (delivery.kind.isUserInput || !awaitsInputAfterFailedSwitch)
+    inbox.append(
+      HarnessInboxItem(id: id, delivery: delivery, startsTurn: startsTurn, retryLimit: retryLimit))
+    if isRoot, startsTurn {
+      host?.onRootStartingInboxEnqueued()
+    }
+    if startsTurn {
+      reconcile()
+    }
+  }
+
+  func enqueueRestored(delivery: HarnessDelivery) {
+    inbox.append(HarnessInboxItem(delivery: delivery, startsTurn: false))
+  }
+
+  func nonNoticeInboxDeliveries() -> [HarnessDelivery] {
+    inbox.map(\.delivery).filter { $0.kind != .notice }
+  }
+
   func insertBeforeQueued(_ items: [HarnessInboxItem]) {
     inbox.insert(contentsOf: items, at: inbox.prefix { $0.sendNow == .afterTurn }.count)
   }
 
-  // CLI へ渡している途中の発言は、もう止められない。
+  var awaitsInputAfterFailedSwitch: Bool {
+    guard turn == nil,
+      case .outcome(.cancelled(.modelSwitchFailed, _)) = transcript.committed.lastBoundary
+    else { return false }
+    return true
+  }
+
+  func refusesCancel(of itemId: UUID) -> Bool {
+    guard let turn else { return false }
+    return turn.steeringItemId == itemId
+      || (turn.isHandingOff && inbox.contains { $0.id == itemId && $0.sendNow == .steering })
+  }
+
   func cancelInput(_ itemId: UUID) -> Bool {
-    guard turn?.steeringItemId != itemId,
+    guard !refusesCancel(of: itemId),
       let index = inbox.firstIndex(where: {
         $0.id == itemId && $0.delivery.kind.isUserInput
       })
@@ -95,6 +131,14 @@ extension HarnessSession {
     }
     inbox = kept
     return PartitionedInbox(recoveredHumans: recovered, removedControlMessages: removedControl)
+  }
+
+  func renewNoticesAfterInterrupt() {
+    inbox.removeAll { $0.delivery.kind == .notice }
+    let entries = transcript.committed + [.cancelled(cause: .interrupt, waits: [])]
+    for notice in entries.noticesForNextTurn {
+      enqueue(delivery: notice, answers: nil, startsTurn: false)
+    }
   }
 
   func scrubInboxForSubtreeQuiesce() -> Bool {

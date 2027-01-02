@@ -90,6 +90,7 @@ extension HarnessConversationStoreTests {
       .outcome(
         .completed(waits: [.child("s2"), .parent, .user("q1")], reportedTo: "s1", held: false)),
       .outcome(.cancelled(cause: .interrupt)),
+      .outcome(.cancelled(cause: .modelSwitchFailed, waits: [.child("s2")])),
       .outcome(.failed(reason: "err", waits: [.child("s2")])),
       .cancelled(cause: .exit, waits: [.user("q1")]),
       .contextPosition(.init(kind: .claude, sessionId: "agent-s1", id: "p1")),

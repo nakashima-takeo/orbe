@@ -1,17 +1,25 @@
 extension Mac.Obstacle {
   var reason: String? {
     switch self {
-    case .tailscaleOff: "iPhone の Tailscale が接続されていません。"
-    case .noAnswer: nil
+    case .noAnswer, .unresponsive: nil
+    case .macAbsent: "Mac がスリープしていないか、Orbe が起動しているかを確認してください。"
+    case .relayLimit: text(on: "Mac") + "日本時間の午前 9 時にリセットされます。"
+    case .relayRefused:
+      text(on: "Mac") + "Mac の「登録済みのデバイス」にこの iPhone が無い場合は、登録し直してください。"
     case .notRegistered: "この iPhone の登録がありません。登録し直してください。"
     case .outdatedOrbe: "Mac の Orbe を更新してください。"
+    case .networkOff, .relayUnreachable, .tailscaleOff: text(on: "Mac")
     }
   }
 
   func text(on mac: String) -> String {
     switch self {
+    case .networkOff: "iPhone がインターネットに接続されていません。"
+    case .relayUnreachable: "中継サーバーに接続できません。"
+    case .relayLimit: "中継サーバーの 1 日の利用量が、上限に達しました。"
+    case .relayRefused: "中継サーバーが接続を受け付けません。"
     case .tailscaleOff: "iPhone の Tailscale が接続されていません。"
-    case .noAnswer: "\(mac) に接続できません。"
+    case .macAbsent, .noAnswer, .unresponsive: "\(mac) に接続できません。"
     case .notRegistered: "\(mac) に、この iPhone の登録がありません。登録し直してください。"
     case .outdatedOrbe: "\(mac) の Orbe を更新してください。"
     }

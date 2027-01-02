@@ -28,8 +28,20 @@ enum L10n {
     .merging(terminalTable) { a, _ in a }
     .merging(loginItemTable) { a, _ in a }
     .merging(remoteAccessTable) { a, _ in a }
+    .merging(remoteAccessRouteTable) { a, _ in a }
     .merging(requestsTable) { a, _ in a }
 
+  static func string(_ key: L10nKey, _ language: Language) -> String {
+    let entry = table[key]!
+    return language == .ja ? entry.ja : entry.en
+  }
+
+  static func format(_ key: L10nKey, _ language: Language, _ args: CVarArg...) -> String {
+    String(format: string(key, language), arguments: args)
+  }
+}
+
+extension L10n {
   private static let baseTable: [L10nKey: (ja: String, en: String)] = [
     .menuServices: ("サービス", "Services"),
     .menuCloseWindow: ("画面を閉じる", "Close Window"),
@@ -312,13 +324,4 @@ enum L10n {
     .updateAutoInstallSub: ("オフにすると再起動ボタンからのみ", "When off, install only via the restart button"),
     .updateCheckNow: ("今すぐ確認", "Check Now"),
   ]
-
-  static func string(_ key: L10nKey, _ language: Language) -> String {
-    let entry = table[key]!
-    return language == .ja ? entry.ja : entry.en
-  }
-
-  static func format(_ key: L10nKey, _ language: Language, _ args: CVarArg...) -> String {
-    String(format: string(key, language), arguments: args)
-  }
 }

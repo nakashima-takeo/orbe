@@ -12,6 +12,8 @@ extension HarnessStreamLiveActivity {
     var isFreshConnecting = false
     var connectingStartedAt: Date?
     var isRewindSubmitted = false
+    var isApplyingNextTurnModel = false
+    var isRootTurnRunning = false
   }
 
   static func derive(_ input: Input) -> Self {
@@ -33,8 +35,11 @@ extension HarnessStreamLiveActivity {
     let orderedSessions = input.sessions.sorted { $0.seq < $1.seq }
     let sessionsById = Dictionary(uniqueKeysWithValues: orderedSessions.map { ($0.id, $0) })
     let displayedProgress = input.liveProgressById[input.activeDisplayedSessionId]
-    let displayedPhase = displayedProgress?.phase ?? .idle
     let displayedSummary = sessionsById[input.activeDisplayedSessionId]
+    let awaitsModelSwitch =
+      input.isApplyingNextTurnModel && !input.isRootTurnRunning
+      && displayedSummary?.parentId == nil
+    let displayedPhase = awaitsModelSwitch ? .idle : displayedProgress?.phase ?? .idle
 
     let mode: Mode
     if !input.inquiries.isEmpty {
@@ -171,7 +176,9 @@ extension HarnessStreamModel {
         displayedThoughtExcerpt: displayedThoughtExcerpt(for: sid),
         isFreshConnecting: isFreshConnecting,
         connectingStartedAt: connectingStartedAt,
-        isRewindSubmitted: rewindSubmission != nil
+        isRewindSubmitted: rewindSubmission != nil,
+        isApplyingNextTurnModel: nextTurnModel?.phase == .applying,
+        isRootTurnRunning: previewSource?.isRootTurnRunning ?? (liveHub?.rootSession.turn != nil)
       )
     )
     applyLiveActivity(next, allowsAutoScrollOnAppear: allowsAutoScrollOnAppear)

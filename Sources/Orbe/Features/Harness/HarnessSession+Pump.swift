@@ -151,6 +151,7 @@ extension HarnessSession {
 
   private func startTurnFromPump(host: HarnessSessionHost) async {
     guard await syncApprovalPolicyBeforeTurnIfNeeded() else { return }
+    if await host.applyNextTurnModel(self) == .handled { return }
     guard case .proceed(var agyManualRetry) = await host.autoFallbackBeforeTurn(self) else {
       return
     }

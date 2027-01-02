@@ -212,7 +212,7 @@ private struct HarnessBannerDismissButton: View {
 
   private var helpKey: L10nKey {
     switch action {
-    case .dismissTransientError: .harnessTransientErrorDismiss
+    case .dismissTransientError, .dismissNextTurnFailure: .harnessTransientErrorDismiss
     case .returnToDraft: .harnessActionReturnToDraftHelp
     case .dismissExhaustedStopBanner: .harnessBannerExhaustedStopDismissHelp
     }

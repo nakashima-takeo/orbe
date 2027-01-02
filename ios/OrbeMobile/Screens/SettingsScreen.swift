@@ -71,7 +71,7 @@ private struct RegisteredMacRow: View {
         Text(effect)
           .textStyle(14, line: 21)
           .foregroundStyle(Palette.textSecondary)
-        if mac.outage?.obstacle == .notRegistered {
+        if mac.outage?.obstacle == .relayRefused {
           Button("登録し直す") { state.open(.addMac) }
             .buttonStyle(ActionButtonStyle(style: .secondary))
         }
@@ -94,13 +94,12 @@ private struct RegisteredMacRow: View {
   }
 
   private var effect: String {
-    switch mac.outage?.obstacle {
-    case nil: "解除すると、\(mac.name) のエージェントは表示されなくなります。"
-    case .notRegistered: "\(mac.name) に、この iPhone の登録がありません。"
-    case .tailscaleOff, .noAnswer, .outdatedOrbe:
-      "\(mac.name) に接続できません。Mac で登録を解除した場合は、登録し直してください。"
+    mac.outage == nil
+      ? "解除すると、\(mac.name) のエージェントは表示されなくなります。"
+      : "\(mac.name) に接続できません。"
+        + "Mac で登録の解除、中継サーバーの削除、接続方法の変更のどれかをした場合は、"
+        + "Mac で「デバイスを登録」を選択し、QR コードを読み取ってください。"
         + "この iPhone で解除しても、Mac 側に登録が残ることがあります。残っている間は、通知も届きます。"
         + "Mac の Orbe の「登録済みのデバイス」でも解除してください。"
-    }
   }
 }

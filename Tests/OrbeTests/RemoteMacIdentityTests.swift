@@ -32,7 +32,9 @@ private final class Relay {
     }
   }
 
-  var port: UInt16 { listener.port }
+  var endpoint: RemoteEndpoint {
+    .tailscale(host: RemoteMac.loopback.text, port: listener.port)
+  }
 
   func stop() {
     listener.close()
@@ -93,7 +95,7 @@ final class RemoteMacIdentityTests: OrbeTestCase {
     of info: RegistrationInfo, relayedTo mac: RemoteMac
   ) throws -> [(String, RegistrationInfo)] {
     var (relayed, renamed) = (info, info)
-    relayed.port = try makeRelay(to: mac).port
+    relayed.endpoint = try makeRelay(to: mac).endpoint
     renamed.macId = UUID()
     return [("宛先", relayed), ("Mac の ID", renamed)]
   }
@@ -130,17 +132,35 @@ final class RemoteMacIdentityTests: OrbeTestCase {
     awaitStatus(.connected, of: link)
   }
 
+  func testAReplacedEndpointIsNotSavedForARegisteredDevice() throws {
+    let (mac, phone) = makePair()
+    let link = try phone.connect(to: mac)
+    let reveals = phone.reveals
+    var info = try mac.offer()
+    info.endpoint = try makeRelay(to: mac).endpoint
+    mac.access.closeRegistration()
+    XCTAssertEqual(
+      try phone.register(info, known: link.mac).attempt.failure(), .endpointNotChanged)
+    XCTAssertEqual(phone.reveals, reveals, "ふつうの登録へ進んだ")
+    XCTAssertEqual(mac.access.devices.map(\.linkSecret), [link.mac.linkSecret])
+    link.suspend()
+    link.resume()
+    awaitStatus(.connected, of: link)
+  }
+
   func testASavedMacUnlikeTheMacIsNotUsed() throws {
     let (mac, phone) = makePair()
     let registered = try phone.connect(to: mac)
     registered.suspend()
     pumpMain(until: { mac.connectionCount == 0 }, "接続が残る")
     let known = registered.mac
-    for (id, port) in [(known.id, try makeRelay(to: mac).port), (UUID(), known.port)] {
+    for (id, endpoint) in [
+      (known.id, try makeRelay(to: mac).endpoint), (UUID(), known.endpoint),
+    ] {
       mac.access.update(phone.publicKey) { $0.lastConnectedAt = nil }
       let link = phone.link(
         to: RegisteredMac(
-          id: id, name: known.name, host: known.host, port: port, macKey: known.macKey,
+          id: id, name: known.name, endpoint: endpoint, macKey: known.macKey,
           linkSecret: known.linkSecret))
       link.pushDestination = RemoteDevice().pushDestination()
       link.resume()
@@ -170,7 +190,8 @@ final class RemoteMacIdentityTests: OrbeTestCase {
     ]
     for missing in ["macId", "endpoint"] {
       mac.answers["register"] = .result(answer.filter { $0.key != missing })
-      XCTAssertEqual(try phone.register(mac.info()).attempt.failure(), .noResponse, missing)
+      XCTAssertEqual(
+        try phone.register(mac.info()).attempt.failure(), .unreachable(.noResponse), missing)
     }
     XCTAssertEqual(mac.nonces, [])
 
@@ -185,7 +206,7 @@ final class RemoteMacIdentityTests: OrbeTestCase {
   func testTheMacAnswersWithTheIdAndTheEndpointOfItsInfo() throws {
     let mac = makePair().0
     let info = try mac.offer()
-    let endpoint = "[\(info.host)]:\(info.port)"
+    let endpoint = info.endpoint.text
     var device = RemoteDevice()
     let opening = try mac.begin(device, with: info)
     let registration: RegistrationReply = try opening.wire.nextReply()

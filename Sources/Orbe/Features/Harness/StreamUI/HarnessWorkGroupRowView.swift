@@ -68,7 +68,6 @@ struct HarnessWorkGroupRowView: View {
   private func summaryLabel(isOpen: Bool, isClickable: Bool) -> some View {
     HStack(spacing: Theme.Space.note) {
       leadingGlyph(isOpen: isOpen)
-        .frame(width: textMetrics.length(Theme.Layout.harnessLogDotWidth), alignment: .center)
       HarnessSearchableText(string: group.headline(localization))
         .harnessSearchPart(.headline)
         .font(textMetrics.font(Theme.Typography.harnessWorkSummary))
@@ -114,23 +113,25 @@ struct HarnessWorkGroupRowView: View {
 
   @ViewBuilder
   private func leadingGlyph(isOpen: Bool) -> some View {
-    if group.isExpandable {
-      MarkGlyph(
-        kind: isOpen ? .chevronDown : .chevronRight,
-        width: textMetrics.length(Theme.Layout.harnessLogChevronSize),
-        color: Color.theme.harnessTextSubtle)
+    let glyph = HarnessLogDotGlyph(
+      dot: leadingDot, isExpandable: group.isExpandable, isExpanded: isOpen)
+    if let note = warningStep?.log.note {
+      glyph
+        .accessibilityElement()
+        .accessibilityLabel(note.resolve(with: localization))
     } else {
-      HarnessLogDotGlyph(
-        dot: completedSingleStepDot, isExpandable: false, isExpanded: false)
+      glyph
     }
   }
 
-  private var completedSingleStepDot: HarnessStreamLogItem.DotKind {
-    switch group.steps.first?.log.dot {
-    case .failure: .failure
-    case .warning: .warning
-    default: .done
-    }
+  private var leadingDot: HarnessStreamLogItem.DotKind {
+    if warningStep != nil { return .warning }
+    if group.isExpandable { return .chevron }
+    return group.singlePrimaryStep?.log.dot == .failure ? .failure : .done
+  }
+
+  private var warningStep: HarnessWorkStep? {
+    group.steps.first { $0.log.dot == .warning }
   }
 
   private var failureBadge: some View {

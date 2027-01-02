@@ -60,7 +60,7 @@ extension HarnessEngineTests {
     Support.waitForOutcomes(in: hub, atLeast: 2)
 
     pumpMain(
-      until: { hub.parentHandoffBlocker == nil }, timeout: Support.timeout,
+      until: { hub.parentHandoffBlocker == nil && !hub.isRootTurnActive }, timeout: Support.timeout,
       "前提: 子のアダプタが止まっている")
     let handoff = try Support.awaitMain { await hub.handoffRoot(to: .codex) }
     guard case .switched = handoff else { return XCTFail("\(handoff)") }

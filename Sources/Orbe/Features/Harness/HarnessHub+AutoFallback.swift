@@ -7,7 +7,7 @@ enum HarnessFallbackSelection: Equatable {
 }
 
 enum HarnessAutoFallbackRun: Equatable {
-  case switched
+  case switched(HarnessMessages.TurnContinuation)
   case stayCurrent
   case exhausted(HarnessFallbackExhaustedDetail)
   case unavailable
@@ -138,7 +138,7 @@ extension HarnessHub {
     failure: HarnessTurnFailure,
     recordOutcome: HarnessUsageStore.RuntimeQuotaRecordOutcome?,
     budget: inout ActiveTurnBudget
-  ) async -> HarnessTurnQuotaHandling {
+  ) async -> HarnessTurnHandling {
     guard !closing, !session.stopped, case .quotaExceeded(let exceeded) = failure.kind else {
       return .notApplicable
     }
@@ -202,7 +202,7 @@ extension HarnessHub {
 
   func continueDeliveredTurn(
     _ session: HarnessSession, budget: inout ActiveTurnBudget, reason: HarnessAutoFallbackReason
-  ) async -> HarnessTurnQuotaHandling {
+  ) async -> HarnessTurnHandling {
     let turnState = session.turn
     var cycle = HarnessAutoFallbackCycle(
       reason: reason, budget: budget, allowedCurrent: nil,
@@ -212,8 +212,8 @@ extension HarnessHub {
       isValid: { turnState?.cancelled == nil && turnState?.forcedFailureReason == nil })
     if let updated = cycle.budget { budget = updated }
     switch run {
-    case .switched:
-      return .continueTurn
+    case .switched(let continuation):
+      return .continueTurn(continuation)
     case .stayCurrent, .unavailable, .aborted:
       return .notApplicable
     case .exhausted(let detail):
@@ -281,6 +281,7 @@ extension HarnessHub {
     _ candidate: HarnessFallbackCandidate, rank: Int,
     session: HarnessSession, cycle: HarnessAutoFallbackCycle
   ) async -> HarnessAutoFallbackRun? {
+    let previousKind = session.kind
     let recovered = cycle.recovery != nil
     let needsVerify =
       candidate.kind == .claude && recovered
@@ -304,7 +305,8 @@ extension HarnessHub {
     }
     switch result {
     case .switched:
-      return .switched
+      return .switched(
+        candidate.kind == previousKind ? .modelSwitched(.quotaLimit) : .handedOff(.quotaLimit))
     case .notSelected:
       return nil
     case .failed(let message):

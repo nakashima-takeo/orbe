@@ -34,7 +34,7 @@ extension HarnessModelPaletteTarget {
           currentKind: draft.kind,
           currentModel: draft.model,
           modelSwitchBlocker: nil,
-          parentHandoffBlocker: nil
+          cliSelectionBlocker: nil
         )
       },
       initialCatalog: initialCatalog,
@@ -48,12 +48,7 @@ extension HarnessModelPaletteTarget {
         guard let stream, composableDraft(stream) != nil else {
           return .rejected(HarnessParentHandoffBlocker.closing.message)
         }
-        let model: String? =
-          switch selection.model {
-          case .explicit(let id): id
-          case .cliDefault: nil
-          }
-        stream.actions.onSetDraftModel(model, selection.kind)
+        stream.actions.onSetDraftModel(selection.modelId, selection.kind)
         HarnessUsageSelection(efforts: stream.efforts).refresh(
           in: stream.usageStore, kinds: [selection.kind], manual: false)
         return .switched(kind: selection.kind, model: stream.draftPresentation?.model)
@@ -108,17 +103,7 @@ extension HarnessEffortPaletteTarget {
         guard let draft = composableDraft(stream), let kind = draft.kind, let model = draft.model,
           let effort = draft.effort(from: efforts)
         else { return nil }
-        let candidates = efforts.candidates(for: kind, model: model)
-        let current: String? = if case .value(let value) = effort { value } else { nil }
-        return HarnessEffortTargetState(
-          kind: kind,
-          model: model,
-          current: current,
-          options: candidates?.options,
-          recommended: candidates?.recommended,
-          draftSource: efforts.target(for: kind),
-          blocker: nil
-        )
+        return HarnessEffortTargetState(kind: kind, model: model, effort: effort, from: efforts)
       },
       applyEffort: .sync { [weak stream] value in
         guard let body = stream?.boundBody, let draft = composableDraft(stream),

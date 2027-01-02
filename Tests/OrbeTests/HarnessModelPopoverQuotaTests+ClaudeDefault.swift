@@ -49,7 +49,7 @@ extension HarnessModelPopoverQuotaTests {
       readState: {
         HarnessModelTargetState(
           currentKind: .codex, currentModel: "fake-small", modelSwitchBlocker: nil,
-          parentHandoffBlocker: nil)
+          cliSelectionBlocker: nil)
       },
       initialCatalog: makeClaudeDefaultCatalog(source: source, hints: hints),
       refreshCatalog: { self.makeClaudeDefaultCatalog(source: source, hints: hints) },

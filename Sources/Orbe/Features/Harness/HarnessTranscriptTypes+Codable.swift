@@ -361,7 +361,10 @@ extension HarnessEntry: Codable {
         meta: meta
       )
     case "cancelled":
-      return .cancelled(cause: try c.decode(HarnessCancelCause.self, forKey: .cause))
+      return .cancelled(
+        cause: try c.decode(HarnessCancelCause.self, forKey: .cause),
+        waits: try c.decodeIfPresent([HarnessWait].self, forKey: .waits) ?? []
+      )
     case "failed":
       return .failed(
         reason: try c.decode(String.self, forKey: .reason),

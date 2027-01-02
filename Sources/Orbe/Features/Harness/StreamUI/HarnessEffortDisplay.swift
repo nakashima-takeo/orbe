@@ -17,12 +17,28 @@ enum HarnessEffortDisplay: Equatable, Sendable {
 extension HarnessDraftPresentation {
   @MainActor
   func effort(from source: HarnessDefaultEffortSource) -> HarnessEffortDisplay? {
-    guard let activeKind, let activeModel,
-      let current = source.current(kind: activeKind, model: activeModel)
-    else { return nil }
-    if let effort, effort.kind == activeKind, effort.model == activeModel {
-      return .value(effort.effort)
+    guard let activeKind, let activeModel else { return nil }
+    let isChosen = effort?.kind == activeKind && effort?.model == activeModel
+    return source.effort(
+      kind: activeKind, model: activeModel, chosen: isChosen ? effort?.effort : nil)
+  }
+}
+
+extension HarnessNextTurnModel {
+  @MainActor
+  func effort(from source: HarnessDefaultEffortSource) -> HarnessEffortDisplay? {
+    selection.modelId.flatMap {
+      source.effort(kind: selection.kind, model: $0, chosen: effort)
     }
+  }
+}
+
+extension HarnessDefaultEffortSource {
+  fileprivate func effort(
+    kind: HarnessAgentKind, model: String, chosen: String?
+  ) -> HarnessEffortDisplay? {
+    guard let current = current(kind: kind, model: model) else { return nil }
+    if let chosen { return .value(chosen) }
     return switch current {
     case .unset: .unset
     case .saved(let value): .value(value)

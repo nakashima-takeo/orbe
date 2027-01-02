@@ -212,7 +212,9 @@ extension HarnessHub {
     var ids = Set<String>()
     for session in targets {
       let closedWaits = session.closeWaits()
-      if !closedWaits.isEmpty || alsoRecorded.contains(session.id) {
+      let stopsUnfinishedRequest =
+        session.turn == nil && session.transcript.committed.hasUnfinishedRequest
+      if !closedWaits.isEmpty || alsoRecorded.contains(session.id) || stopsUnfinishedRequest {
         session.appendCommitted(.cancelled(cause: .interrupt, waits: closedWaits))
         ids.insert(session.id)
       }
@@ -238,15 +240,7 @@ extension HarnessHub {
     interruptedIds: Set<String>
   ) {
     for session in targets {
-      if interruptedIds.contains(session.id) {
-        session.enqueue(
-          delivery: HarnessMessages.notice(
-            cause: .interrupt,
-            steeredInputs: session.transcript.committed.inputsSteeredIntoInterruptedTurn),
-          answers: nil,
-          startsTurn: false
-        )
-      }
+      if interruptedIds.contains(session.id) { session.renewNoticesAfterInterrupt() }
       session.reconcile()
     }
   }

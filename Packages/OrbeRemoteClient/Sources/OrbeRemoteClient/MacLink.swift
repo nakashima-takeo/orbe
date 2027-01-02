@@ -67,17 +67,17 @@ public final class MacLink {
 
   public func resume() { resume(following: nil) }
 
-  func resume(following approval: RegistrationApproval?) {
+  func resume(following greeted: GreetedConnection?) {
     guard !isClosed else { return }
     guard watches.isEmpty else { return skipRetryWait() }
-    connection = approval?.connection
+    connection = greeted?.connection
     startGrace()
     watches = [tailnet.changes(), access.changes()].map { changes in
       Task { [weak self] in
         for await _ in changes { self?.skipRetryWait() }
       }
     }
-    keepConnected(following: approval)
+    keepConnected(following: greeted)
   }
 
   public func suspend() {
@@ -122,14 +122,14 @@ public final class MacLink {
     return try await requests.run(verb, params, by: deadline ?? makeDeadline())
   }
 
-  private func keepConnected(following approval: RegistrationApproval?) {
+  private func keepConnected(following greeted: GreetedConnection?) {
     connecting = Task {
-      var approval = approval
+      var greeted = greeted
       while !Task.isCancelled {
         await access.wait()
         guard !Task.isCancelled else { return }
         do throws(UnreachableReason) {
-          await follow(try await connect(by: approval.take()))
+          await follow(try await connect(by: greeted.take()))
         } catch {
           guard !Task.isCancelled else { return }
           didFail(error)
@@ -145,15 +145,15 @@ public final class MacLink {
   }
 
   private func connect(
-    by approval: RegistrationApproval?
+    by greeted: GreetedConnection?
   ) async throws(UnreachableReason) -> MacConnection {
-    guard tailnet.isUp() else { throw .noTailnet }
-    guard let connection = approval?.connection ?? open() else { throw .noResponse }
+    guard mac.endpoint.canBeTried(on: tailnet) else { throw .noTailnet }
+    guard let connection = greeted?.connection ?? open() else { throw .macUnreachable }
     self.connection = connection
     let timeout = clock.run(after: Self.connectionTimeout) { connection.close() }
     defer { timeout.cancel() }
     do throws(UnreachableReason) {
-      try await signIn(on: connection, following: approval)
+      try await signIn(on: connection, following: greeted)
       return connection
     } catch {
       connection.close()
@@ -162,15 +162,15 @@ public final class MacLink {
   }
 
   private func open() -> MacConnection? {
-    MacConnection.open(to: mac.endpoint, key: key, clock: clock)
+    MacConnection.open(to: mac.destination, key: key, clock: clock)
   }
 
   private func signIn(
-    on connection: MacConnection, following approval: RegistrationApproval?
+    on connection: MacConnection, following greeted: GreetedConnection?
   ) async throws(UnreachableReason) {
-    let reply = if let approval { approval.reply } else { try await connection.greet() }
-    let offset = reply.now.date.timeIntervalSince(approval?.repliedAt ?? date())
-    guard reply.macId == mac.id, reply.endpoint == connection.endpoint.text else {
+    let reply = if let greeted { greeted.reply } else { try await connection.greet() }
+    let offset = reply.now.date.timeIntervalSince(greeted?.repliedAt ?? date())
+    guard reply.macId == mac.id, reply.endpoint == mac.endpoint.text else {
       // 応えたのは本物の Mac なので、解除を送ると、正しい登録まで消える。
       Self.log.error("登録した Mac の ID か宛先が、Mac の答えと異なる")
       throw .noResponse
@@ -224,7 +224,7 @@ public final class MacLink {
 
   private func didFail(_ reason: UnreachableReason) {
     lastFailure = reason
-    if status != .connecting || reason.persists { giveUp(reason) }
+    if status != .connecting || reason == .orbeOutdated { giveUp(reason) }
   }
 
   private func giveUp(_ reason: UnreachableReason) {

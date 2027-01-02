@@ -42,6 +42,11 @@ extension HarnessTabBody {
     }
   }
 
+  func refusesCancel(of id: UUID) -> Bool {
+    guard case .live(let hub) = binding else { return false }
+    return hub.rootSession.refusesCancel(of: id)
+  }
+
   func cancelQueued(_ id: UUID) -> Bool {
     guard case .live(let hub) = binding else { return false }
     return takeRestored(id) != nil || hub.cancelQueued(id)

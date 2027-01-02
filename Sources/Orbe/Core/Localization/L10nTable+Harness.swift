@@ -150,6 +150,16 @@ extension L10n {
       "Cannot start because no candidate in the priority list has a usable ACP adapter"
     ),
     .harnessBannerFatal: ("ACP プロセス終了: %@", "ACP process exited: %@"),
+    .harnessBannerNextTurnConnectFailed: ("%@ に接続できませんでした。", "Couldn't connect to %@."),
+    .harnessBannerNextTurnSwitchFailed: ("%@ に切り替えられませんでした。", "Couldn't switch to %@."),
+    .harnessBannerNextTurnInputReturned: ("発言は送信していません。", " Your message was not sent."),
+    .harnessBannerNextTurnWorkStopped: (
+      "作業は途中で止まり、発言は送信していません。",
+      " The work stopped partway, and your message was not sent."
+    ),
+    .harnessBannerNextTurnContinue: (
+      "続けるには発言を送信してください。", " Send a message to continue."
+    ),
     .harnessBreadcrumbRootLabel: ("メイン", "Main"),
     .harnessSessionStateWaitingChild: ("子待ち", "Waiting on child"),
     .harnessSessionStateWaitingParent: ("親待ち", "Waiting on parent"),
@@ -243,6 +253,9 @@ extension L10n {
     ),
     .harnessLogCancelByInterrupt: ("利用者により中断", "Interrupted by user"),
     .harnessLogCancelByExit: ("終了に伴い中断", "Interrupted on exit"),
+    .harnessLogCancelByModelSwitchFailure: (
+      "モデルの切り替え失敗により中断", "Interrupted by model switch failure"
+    ),
     .harnessExtensionSourceUser: ("ユーザー", "User"),
     .harnessExtensionSourceRepository: ("リポジトリ", "Repository"),
     .harnessLogDetailAgentLayer: ("エージェント層: %@", "Agent layer: %@"),

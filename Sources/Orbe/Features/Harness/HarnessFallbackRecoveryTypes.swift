@@ -316,11 +316,16 @@ struct HarnessRecoveryWaitSnapshot: Equatable, Sendable {
   let earliestRecoveryAt: Date?
 }
 
-enum HarnessTurnQuotaHandling {
-  case continueTurn
+enum HarnessTurnHandling {
+  case continueTurn(HarnessMessages.TurnContinuation)
   case suspended
   case finish(HarnessTurnResult)
   case notApplicable
+}
+
+enum HarnessPreTurnOutcome: Equatable {
+  case proceed
+  case handled
 }
 
 enum HarnessPreTurnFallbackOutcome: Equatable {

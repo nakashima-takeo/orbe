@@ -196,7 +196,7 @@ extension HarnessModelPopoverQuotaTests {
         catalog: catalog,
         state: HarnessModelTargetState(
           currentKind: currentKind, currentModel: currentModel,
-          modelSwitchBlocker: nil, parentHandoffBlocker: nil),
+          modelSwitchBlocker: nil, cliSelectionBlocker: nil),
         query: query, isDraft: isDraft, isSubmitting: isSubmitting,
         probeStatuses: probeStatuses, policy: policy),
       localization: LocalizationStore(language: language))

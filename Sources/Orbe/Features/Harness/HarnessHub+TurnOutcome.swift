@@ -12,7 +12,13 @@ extension HarnessHub {
         shouldMarkUnread = handleTurnCompleted(session, meta: meta)
       case .cancelled(let cause):
         releaseRecoveryWait(session)
-        session.appendCommitted(.outcome(.cancelled(cause: cause)))
+        let inputs = session.transcript.committed.interruptedInputs
+        session.appendCommitted(.outcome(.cancelled(cause: cause, waits: session.waits)))
+        if cause == .modelSwitchFailed {
+          session.enqueue(
+            delivery: HarnessMessages.notice(cause: cause, inputs: inputs), answers: nil,
+            startsTurn: false)
+        }
       case .failed(let failure):
         (shouldMarkUnread, recoveredInputs) = handleTurnFailed(session, failure: failure)
       }
@@ -51,7 +57,7 @@ extension HarnessHub {
 
   private func detectParentWaitDeadlockIfNeeded() -> Bool {
     let waiting = deadlockedChildIds
-    guard !waiting.isEmpty else { return false }
+    guard !waiting.isEmpty, !rootSession.awaitsInputAfterFailedSwitch else { return false }
     rootSession.appendCommitted(.deadlock(waitingChildren: waiting))
     return true
   }
@@ -99,6 +105,7 @@ extension HarnessHub {
     }
     guard let parent = session.parent else {
       closeOpenGroups(for: session)
+      let inputs = session.transcript.committed.interruptedInputs
       session.appendCommitted(
         .outcome(
           .failed(
@@ -110,13 +117,16 @@ extension HarnessHub {
       } else {
         isQuotaFailure = false
       }
-      if exhausted != nil || isQuotaFailure {
+      if exhausted != nil || isQuotaFailure, !hasInputReservedForNextTurnModel(session) {
         recovered = session.takeHumanInputsDemotingOthers()
         if session.waits.isEmpty, !session.hasStartingInbox {
           session.activityStartedAt = nil
         }
       }
       if let exhausted {
+        if let notice = HarnessMessages.exhaustionNotice(inputs: inputs) {
+          session.enqueue(delivery: notice, answers: nil, startsTurn: false)
+        }
         recordStoppedRetry(phase: exhausted.phase)
         showRootExhaustedStopBanner(exhausted.detail)
       } else if isQuotaFailure {

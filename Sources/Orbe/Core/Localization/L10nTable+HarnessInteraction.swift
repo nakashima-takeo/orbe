@@ -157,6 +157,7 @@ extension L10n {
     .harnessStatusModelUnset: ("既定", "Default"),
     .harnessStatusSessionCount: ("%lld セッション", "%lld sessions"),
     .harnessStatusNextTurn: ("%@ · 次ターン反映", "%@ · Next turn"),
+    .harnessStatusNextTurnMark: ("次ターン反映", "Next turn"),
     .harnessStatusEffortUnset: ("effort 未設定", "effort not set"),
     .harnessStatusApprovalNextTurnHelp: (
       "進行中のターンは Allow all のまま継続しています。即座に止めるには中断してください。",
@@ -193,10 +194,6 @@ extension L10n {
     .harnessModelBlockerNotReady: (
       "親セッションが接続完了状態ではないためモデルを切り替えられません。",
       "Cannot switch models while the parent session is not ready."
-    ),
-    .harnessModelBlockerTurnActive: (
-      "ターン進行中または開始待ち中のためモデルを切り替えられません。",
-      "Cannot switch models while a turn is active or queued."
     ),
     .harnessSessionsPaletteEmpty: ("セッションはありません。", "No sessions."),
     .harnessStashCount: ("Stash %lld", "Stash %lld"),

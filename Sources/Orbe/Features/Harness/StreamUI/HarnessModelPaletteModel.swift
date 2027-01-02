@@ -246,7 +246,7 @@ final class HarnessModelPaletteModel {
 
   func applyExternalResult(_ result: HarnessModelTargetResult) {
     switch result {
-    case .switched, .kept:
+    case .switched, .appliesNextTurn, .kept:
       if effortEditor == nil { onDismiss?() }
     case .rejected(let reason):
       lastError = HarnessTextSanitizer.sanitizeErrorMessage(
@@ -294,7 +294,6 @@ final class HarnessModelPaletteModel {
     case .effortChanging: localization.string(.harnessModelBlockerEffortChanging)
     case .approvalPolicySwitching: localization.string(.harnessModelBlockerApprovalSwitching)
     case .notReady: localization.string(.harnessModelBlockerNotReady)
-    case .turnActive: localization.string(.harnessModelBlockerTurnActive)
     }
   }
 }

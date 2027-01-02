@@ -56,20 +56,24 @@ protocol HarnessSessionHost: AnyObject {
   func verifyAgyQuotaExhaustion(
     forModel modelId: String?, usage: HarnessAgyUsageCommand
   ) async -> HarnessAgyExhaustionVerification
+  func applyNextTurnModel(_ session: HarnessSession) async -> HarnessPreTurnOutcome
   func autoFallbackBeforeTurn(_ session: HarnessSession) async -> HarnessPreTurnFallbackOutcome
   func handleTurnQuotaExceeded(
     _ session: HarnessSession,
     failure: HarnessTurnFailure,
     recordOutcome: HarnessUsageStore.RuntimeQuotaRecordOutcome?,
     budget: inout ActiveTurnBudget
-  ) async -> HarnessTurnQuotaHandling
+  ) async -> HarnessTurnHandling
+  func handOffTurn(
+    _ session: HarnessSession, budget: ActiveTurnBudget
+  ) async -> HarnessTurnHandling
   func processRecoveryProbe(for session: HarnessSession) async
   func unavailableContinuationReason(
     _ session: HarnessSession, budget: ActiveTurnBudget
   ) -> HarnessAutoFallbackReason?
   func continueDeliveredTurn(
     _ session: HarnessSession, budget: inout ActiveTurnBudget, reason: HarnessAutoFallbackReason
-  ) async -> HarnessTurnQuotaHandling
+  ) async -> HarnessTurnHandling
   func holdContinuationIfUnavailable(_ session: HarnessSession) -> Bool
   func sendEffortBeforeTurn(_ session: HarnessSession) async -> Bool
   func emitHook(_ notification: HarnessHookNotification, for session: HarnessSession)
@@ -92,7 +96,7 @@ final class HarnessSession {
   var recoveryWait: HarnessSessionRecoveryWait?
   var fallbackCycle = FallbackCycleLedger()
   var pendingTurnContinuation:
-    (budget: ActiveTurnBudget, continuation: HarnessMessages.AutoFallbackContinuation)?
+    (budget: ActiveTurnBudget, continuation: HarnessMessages.TurnContinuation)?
 
   var requestedInitialModel: String?
   let requestedInitialModelMode: HarnessACPInitialModelMode
@@ -191,7 +195,8 @@ final class HarnessSession {
     return false
   }
   var acceptsTools: Bool {
-    turn != nil && turn?.cancelled == nil && !stopped && !hasForcedFailureInLineage
+    turn != nil && turn?.cancelled == nil && turn?.isHandingOff == false && !stopped
+      && !hasForcedFailureInLineage
   }
   var currentExposedTools: Set<String> { mcpServer?.exposedToolNameSet ?? [] }
   var currentTranscriptExcludedTools: Set<String> { mcpServer?.transcriptExcludedToolNameSet ?? [] }
@@ -284,29 +289,6 @@ final class HarnessSession {
     let closed = waits
     waits.removeAll()
     return closed
-  }
-
-  func enqueue(
-    id: UUID = UUID(), delivery: HarnessDelivery, answers: HarnessWait?, startsTurn: Bool,
-    retryLimit: HarnessAgyManualRetry.Limit? = nil
-  ) {
-    if let answers { removeWait(answers) }
-    inbox.append(
-      HarnessInboxItem(id: id, delivery: delivery, startsTurn: startsTurn, retryLimit: retryLimit))
-    if isRoot, startsTurn {
-      host?.onRootStartingInboxEnqueued()
-    }
-    if startsTurn {
-      reconcile()
-    }
-  }
-
-  func enqueueRestored(delivery: HarnessDelivery) {
-    inbox.append(HarnessInboxItem(delivery: delivery, startsTurn: false))
-  }
-
-  func nonNoticeInboxDeliveries() -> [HarnessDelivery] {
-    inbox.map(\.delivery).filter { $0.kind != .notice }
   }
 
   func appendHeldReport(_ text: String) {

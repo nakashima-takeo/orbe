@@ -14,6 +14,7 @@ import Observation
   private let startContents: [StartRef: Mac.Start.Content]
   private var failuresOnce: [Operation: Failure]
   private var registrationFailureOnce: Registration.Failure?
+  private(set) var deviceName: String?
   private(set) var confirmation: Registration.Confirmation?
   private let confirming: Registration.Confirmation?
   private let sources: WorktreeSources
@@ -178,7 +179,7 @@ import Observation
   }
 
   func register(_ registration: Registration, deviceName: String)
-    async throws(Registration.Failure)
+    async throws(Registration.Failure) -> Registration.Outcome
   {
     if let failure = registrationFailureOnce {
       registrationFailureOnce = nil
@@ -195,6 +196,8 @@ import Observation
       Mac(
         id: registration.macID, name: registration.macName, link: .connected,
         contents: Mac.Contents(workspaces: [SampleData.home])))
+    self.deviceName = deviceName
+    return .registered
   }
 
   func accept(_ confirmation: Registration.Confirmation) { self.confirmation?.isAccepted = true }

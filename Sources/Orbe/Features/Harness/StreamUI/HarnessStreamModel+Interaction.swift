@@ -79,6 +79,7 @@ extension HarnessStreamModel {
       hasRunningTurn = preview.hasRunningTurn
       queuesHumanInput = preview.queuesHumanInput
       isModelSwitching = preview.isModelSwitching
+      nextTurnModel = preview.nextTurnModel
       queuedHumanInputs = preview.queuedHumanInputs
       acceptsSteering = isLive && preview.acceptsSteering
     } else if let hub = liveHub {
@@ -86,6 +87,7 @@ extension HarnessStreamModel {
       hasRunningTurn = hub.hasRunningTurn
       queuesHumanInput = hub.queuesHumanInput
       isModelSwitching = hub.isModelSwitching || hub.isParentHandoffInProgress
+      nextTurnModel = hub.nextTurnModel
       queuedHumanInputs = boundBody?.queuedInputs ?? []
       acceptsSteering = hub.acceptsSteering
     } else {
@@ -93,6 +95,7 @@ extension HarnessStreamModel {
       hasRunningTurn = false
       queuesHumanInput = false
       isModelSwitching = false
+      nextTurnModel = nil
       queuedHumanInputs = []
       acceptsSteering = false
       transientHandoffError = nil

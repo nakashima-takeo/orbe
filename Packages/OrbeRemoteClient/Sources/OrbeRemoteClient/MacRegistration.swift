@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import OrbeRemoteWire
 
-struct RegistrationApproval {
+struct GreetedConnection {
   let connection: MacConnection
   let reply: HelloReply
   let repliedAt: Date
@@ -24,6 +24,7 @@ public final class MacRegistration {
   public private(set) var isAccepted = false
 
   @ObservationIgnored private let info: RegistrationInfo
+  @ObservationIgnored private let known: RegisteredMac?
   @ObservationIgnored private let deviceName: String
   @ObservationIgnored private let key: DeviceKey
   @ObservationIgnored private var reveals: RevealCount
@@ -41,12 +42,13 @@ public final class MacRegistration {
   @ObservationIgnored private var ending: RegistrationFailure?
 
   public init(
-    _ info: RegistrationInfo, deviceName: String, key: DeviceKey, reveals: RevealCount?,
-    saving save: @escaping (RevealCount) throws -> Void, tailnet: TailnetInterface = .tailscale,
-    access: KeyAccess = .always, clock: any Clock<Duration> = ContinuousClock(),
-    date: @escaping () -> Date = { Date() }
+    _ info: RegistrationInfo, known: RegisteredMac?, deviceName: String, key: DeviceKey,
+    reveals: RevealCount?, saving save: @escaping (RevealCount) throws -> Void,
+    tailnet: TailnetInterface = .tailscale, access: KeyAccess = .always,
+    clock: any Clock<Duration> = ContinuousClock(), date: @escaping () -> Date = { Date() }
   ) {
     self.info = info
+    self.known = known.flatMap { $0.id == info.macId && $0.macKey == info.macKey ? $0 : nil }
     self.deviceName = deviceName
     self.key = key
     let registrationId = info.secret.registrationId
@@ -116,6 +118,7 @@ public final class MacRegistration {
   }
 
   private func register() async throws(RegistrationFailure) -> MacLink {
+    if let link = try await changeEndpoint() { return link }
     while true {
       let proposal = try await propose()
       guard let approval = try await approval(of: proposal) else {
@@ -124,25 +127,60 @@ public final class MacRegistration {
       }
       isApproved = true
       while !isAccepted { try await waitForChange() }
-      let link = MacLink(
-        proposal.mac, key: key, tailnet: tailnet, access: access, clock: clock, date: date)
-      link.resume(following: approval)
-      return link
+      return follow(approval, to: proposal.mac)
     }
+  }
+
+  private func follow(_ greeted: GreetedConnection, to mac: RegisteredMac) -> MacLink {
+    let link = MacLink(
+      mac, key: key, tailnet: tailnet, access: access, clock: clock, date: date)
+    link.resume(following: greeted)
+    return link
+  }
+
+  // 登録が Mac に残っていれば、宛先だけを替える。Mac が断ったら nil を返し、登録からやり直す。
+  private func changeEndpoint() async throws(RegistrationFailure) -> MacLink? {
+    guard var mac = known else { return nil }
+    mac.endpoint = info.endpoint
+    try await waitUntilReady()
+    guard info.endpoint.canBeTried(on: tailnet) else { throw .unreachable(.noTailnet) }
+    guard let connection = open(mac.destination) else { throw .unreachable(.macUnreachable) }
+    let deadline = clock.now + MacLink.connectionTimeout
+    let timeout = clock.run(after: MacLink.connectionTimeout) { connection.close() }
+    defer { timeout.cancel() }
+    do throws(MacConnection.SecuringFailure) { _ = try await connection.secure() } catch {
+      if error == .turnedAway || error == .unreachable(.notRegistered) { return nil }
+      throw .unreachable(error.reason(connectingTo: info.endpoint))
+    }
+    let reply: HelloReply
+    do throws(MacConnection.CallFailure) {
+      reply = try await connection.call(.hello, Nothing())
+    } catch {
+      if case .lost = error, clock.now < deadline { return nil }
+      throw RegistrationFailure(error, hasExpired: false)
+    }
+    guard reply.macId == info.macId, reply.endpoint == info.endpoint.text else {
+      // 応えたのは本物の Mac なので、解除を送ると、正しい登録まで消える。
+      throw .endpointNotChanged
+    }
+    return follow(
+      GreetedConnection(connection: connection, reply: reply, repliedAt: date()), to: mac)
   }
 
   private func propose() async throws(RegistrationFailure) -> Proposal {
     guard !reveals.hasReachedLimit else { throw .expired }
-    guard tailnet.isUp() else { throw .noTailnet }
+    guard info.endpoint.canBeTried(on: tailnet) else { throw .unreachable(.noTailnet) }
     try await waitUntilReady()
-    guard let connection = open(RegisteredMac(info, linkSecret: info.secret).endpoint) else {
-      throw .noResponse
+    guard let connection = open(RegisteredMac(info, linkSecret: info.secret).destination) else {
+      throw .unreachable(.macUnreachable)
     }
     let timeout = clock.run(after: MacLink.connectionTimeout) { connection.close() }
     defer { timeout.cancel() }
     let session: SecureSession
     do throws(MacConnection.SecuringFailure) { session = try await connection.secure() } catch {
-      throw error == .turnedAway ? .expired : failure(.lost)
+      if case (.turnedAway, .tailscale) = (error, info.endpoint) { throw .expired }
+      throw RegistrationFailure(
+        error.reason(connectingTo: info.endpoint), hasExpired: hasExpired)
     }
     guard let linkSecret = session.linkSecret, let confirmation = DeviceConfirmation(session)
     else { throw failure(.lost) }
@@ -151,13 +189,13 @@ public final class MacRegistration {
       answer = try await connection.call(
         .register, RegistrationRequest(name: deviceName, commit: confirmation.commit))
     } catch { throw failure(error) }
-    guard answer.macId == info.macId, answer.endpoint == connection.endpoint.text else {
+    guard answer.macId == info.macId, answer.endpoint == info.endpoint.text else {
       throw .infoMismatch
     }
     guard
       let (nonce, code) = try confirmation.reveal(
         after: answer.nonce, recording: recordReveal)
-    else { throw .noResponse }
+    else { throw .unreachable(.noResponse) }
     return Proposal(
       mac: RegisteredMac(info, linkSecret: linkSecret), connection: connection, nonce: nonce,
       code: code.digits)
@@ -173,7 +211,7 @@ public final class MacRegistration {
   // 番号を出した後に切れたら、同じ番号のままつなぎ直す。続けて断られたら、番号が Mac に届いていないか、登録の情報が無効になっている。
   private func approval(
     of proposal: Proposal
-  ) async throws(RegistrationFailure) -> RegistrationApproval? {
+  ) async throws(RegistrationFailure) -> GreetedConnection? {
     code = proposal.code
     var connection = proposal.connection
     var reply: Result<HelloReply, MacConnection.CallFailure> = await connection.reply(
@@ -182,18 +220,19 @@ public final class MacRegistration {
     while true {
       switch reply {
       case .success(let reply):
-        return RegistrationApproval(connection: connection, reply: reply, repliedAt: date())
+        return GreetedConnection(connection: connection, reply: reply, repliedAt: date())
       case .failure(.lost): break
       case .failure(let error): throw failure(error)
       }
       guard !hasExpired else { throw .expired }
       try? await clock.sleep(for: MacLink.quickRetryInterval)
       try await waitUntilReady()
-      guard tailnet.isUp(), let next = open(proposal.mac.endpoint) else { continue }
+      guard info.endpoint.canBeTried(on: tailnet), let next = open(proposal.mac.destination)
+      else { continue }
       do throws(MacConnection.SecuringFailure) {
         try await secure(next)
       } catch {
-        refusals = error == .lost ? 0 : refusals + 1
+        refusals = error.isRefusal ? refusals + 1 : 0
         guard refusals == Self.refusalLimit else { continue }
         // 登録の情報が有効な間、Mac は待ち受けをやめない。
         if error == .notListening { throw .expired }
@@ -213,8 +252,8 @@ public final class MacRegistration {
     _ = try await connection.secure()
   }
 
-  private func open(_ endpoint: MacConnection.Endpoint) -> MacConnection? {
-    connection = .open(to: endpoint, key: key, clock: clock)
+  private func open(_ destination: MacConnection.Destination) -> MacConnection? {
+    connection = .open(to: destination, key: key, clock: clock)
     return connection
   }
 

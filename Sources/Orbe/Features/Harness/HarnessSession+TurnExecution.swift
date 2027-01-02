@@ -50,7 +50,7 @@ extension HarnessSession {
   }
 
   func resumeDeliveredTurn(
-    _ budget: ActiveTurnBudget, continuation: HarnessMessages.AutoFallbackContinuation
+    _ budget: ActiveTurnBudget, continuation: HarnessMessages.TurnContinuation
   ) async {
     guard let host, let conn = connection, !stopped, !host.isClosing else { return }
     let turnState = HarnessTurnState(
@@ -76,7 +76,7 @@ extension HarnessSession {
 
   private func executeDeliveredTurn(
     _ initialBudget: ActiveTurnBudget,
-    continuation initialContinuation: HarnessMessages.AutoFallbackContinuation?,
+    continuation initialContinuation: HarnessMessages.TurnContinuation?,
     turnState initialTurnState: HarnessTurnState,
     agyManualRetry initialRetry: HarnessAgyManualRetry? = nil
   ) async {
@@ -108,14 +108,18 @@ extension HarnessSession {
         activityStartedAt = nil
         return
       }
-      if closeTurnStoppedDuringAutoFallback(turnState, host: host) { return }
+      if closeStoppedTurn(turnState, host: host) { return }
+      let unhandledResult: HarnessTurnResult =
+        turnState.isHandingOff
+        ? .failed(.general(HarnessMessages.turnConnectionLostError)) : result
       switch handling {
-      case .continueTurn:
+      case .continueTurn(let next):
         guard let continued = continuedTurnState(budget) else {
-          finishTurn(result, host: host)
+          finishTurn(unhandledResult, host: host)
           return
         }
-        continuation = .switched
+        budget.steeredDeliveries += deliverHandedOffInputs()
+        continuation = next
         turnState = continued
         turn = continued
         host.onSessionStateChanged(self)
@@ -127,7 +131,7 @@ extension HarnessSession {
         finishTurn(finalResult, host: host)
         return
       case .notApplicable:
-        finishTurn(result, host: host)
+        finishTurn(unhandledResult, host: host)
         return
       }
     }
@@ -143,18 +147,18 @@ extension HarnessSession {
     _ budget: inout ActiveTurnBudget,
     reason: HarnessAutoFallbackReason,
     turnState: inout HarnessTurnState,
-    continuation: inout HarnessMessages.AutoFallbackContinuation?,
+    continuation: inout HarnessMessages.TurnContinuation?,
     host: any HarnessSessionHost
   ) async -> PreDeliveryStep {
     let handling = await host.continueDeliveredTurn(self, budget: &budget, reason: reason)
-    if closeTurnStoppedDuringAutoFallback(turnState, host: host) { return .stopTurn }
+    if closeStoppedTurn(turnState, host: host) { return .stopTurn }
     switch handling {
-    case .continueTurn:
+    case .continueTurn(let next):
       guard let continued = continuedTurnState(budget) else {
         finishTurn(.failed(.general(HarnessMessages.turnConnectionLostError)), host: host)
         return .stopTurn
       }
-      continuation = .switched
+      continuation = next
       turnState = continued
       turn = continued
       host.onSessionStateChanged(self)
@@ -181,10 +185,10 @@ extension HarnessSession {
   }
 
   private func deliver(
-    _ budget: inout ActiveTurnBudget, continuation: HarnessMessages.AutoFallbackContinuation?,
+    _ budget: inout ActiveTurnBudget, continuation: HarnessMessages.TurnContinuation?,
     turnState: HarnessTurnState, agyManualRetry: HarnessAgyManualRetry?,
     host: HarnessSessionHost
-  ) async -> (HarnessTurnResult, HarnessTurnQuotaHandling)? {
+  ) async -> (HarnessTurnResult, HarnessTurnHandling)? {
     let agyAdapter = kind == .agy ? connection?.adapterCommand : nil
     guard
       let result = await promptOnce(
@@ -193,26 +197,26 @@ extension HarnessSession {
     else {
       return nil
     }
-    if case .completed(let meta) = result, let retry = agyManualRetry, retry.adapter == agyAdapter,
-      retry.matches(meta.model)
+    let isHandingOff = turnState.isHandingOff
+    if !isHandingOff, case .completed(let meta) = result, let retry = agyManualRetry,
+      retry.adapter == agyAdapter, retry.matches(meta.model)
     {
       host.onSessionUsageSignal(.agyRetrySucceeded(retry, completedModel: meta.model))
     }
     budget.handoffTokenAtLastPrompt = lastHandoffToken
     budget.steeredDeliveries += turnState.steeredDeliveries
     let closeTools: Bool
-    if case .completed = result { closeTools = false } else { closeTools = true }
+    if case .completed = result, !isHandingOff { closeTools = false } else { closeTools = true }
     emitEffect(transcript.endTurn(closeRunningTools: closeTools), emitsLiveProgress: false)
-    guard case .failed(let failure) = result, case .quotaExceeded = failure.kind else {
-      return (result, .notApplicable)
-    }
-    var recordOutcome: HarnessUsageStore.RuntimeQuotaRecordOutcome?
-    if case .quotaExceeded(let detail) = failure.kind, detail.source == .acpError {
-      recordOutcome = host.onSessionQuotaExceededSignal(
-        quotaExceededSignal(detail, agyAdapter: agyAdapter))
-    }
+    let recordOutcome = reportExceededQuota(result, agyAdapter: agyAdapter, host: host)
     budget.hasProgress =
       budget.hasProgress || transcript.hasProgress(since: budget.turnStartCommittedCount)
+    if isHandingOff {
+      return (result, await host.handOffTurn(self, budget: budget))
+    }
+    guard case .failed(let failure) = result, case .quotaExceeded = failure.kind else {
+      return (result, .finish(result))
+    }
     return (
       result,
       await host.handleTurnQuotaExceeded(
@@ -220,7 +224,19 @@ extension HarnessSession {
     )
   }
 
-  private func closeTurnStoppedDuringAutoFallback(
+  private func reportExceededQuota(
+    _ result: HarnessTurnResult,
+    agyAdapter: HarnessAdapterCommand?,
+    host: HarnessSessionHost
+  ) -> HarnessUsageStore.RuntimeQuotaRecordOutcome? {
+    guard case .failed(let failure) = result, case .quotaExceeded(let detail) = failure.kind,
+      detail.source == .acpError
+    else { return nil }
+    return host.onSessionQuotaExceededSignal(
+      quotaExceededSignal(detail, agyAdapter: agyAdapter))
+  }
+
+  private func closeStoppedTurn(
     _ turnState: HarnessTurnState, host: HarnessSessionHost
   ) -> Bool {
     if host.isClosing {
@@ -241,7 +257,7 @@ extension HarnessSession {
 
   private func promptOnce(
     _ budget: ActiveTurnBudget,
-    continuation: HarnessMessages.AutoFallbackContinuation?,
+    continuation: HarnessMessages.TurnContinuation?,
     turnState: HarnessTurnState,
     host: HarnessSessionHost
   ) async -> HarnessTurnResult? {
@@ -282,6 +298,7 @@ extension HarnessSession {
 
   private func finishTurn(_ result: HarnessTurnResult, host: HarnessSessionHost) {
     turn = nil
+    deferSteeringToNextTurn()
     fallbackCycle = FallbackCycleLedger()
     if waits.isEmpty {
       activityStartedAt = (!stopped && hasStartingInbox) ? host.now() : nil

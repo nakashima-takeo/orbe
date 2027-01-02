@@ -131,7 +131,7 @@ extension HarnessPalettesTests {
     _ kind: HarnessAgentKind, _ model: String, isBlocked: Bool
   ) -> HarnessModelTargetState {
     HarnessModelTargetState(
-      currentKind: kind, currentModel: model, modelSwitchBlocker: isBlocked ? .turnActive : nil,
-      parentHandoffBlocker: isBlocked ? .turnActive : nil)
+      currentKind: kind, currentModel: model, modelSwitchBlocker: isBlocked ? .switching : nil,
+      cliSelectionBlocker: isBlocked ? .switching : nil)
   }
 }

@@ -119,7 +119,7 @@ extension HarnessEngineTests {
           conversationId: id, options: Support.makeResumeOptions(launcher: launcher))
       }
     }
-    let notice = HarnessMessages.notice(cause: .interrupt, steeredInputs: []).text
+    let notice = HarnessMessages.notice(cause: .interrupt, inputs: .init()).text
 
     interruptThenDeliverSlashInput()
     XCTAssertEqual(deliver("続き")?.contains(notice), true)

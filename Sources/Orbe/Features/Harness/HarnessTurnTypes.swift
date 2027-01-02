@@ -6,6 +6,7 @@ final class HarnessTurnState {
   let startedUptime: TimeInterval
   var cancelled: HarnessCancelCause?
   var forcedFailureReason: String?
+  var isHandingOff = false
   var agyQuotaWarningDetected = false
   var agyTrailingChars = "\n"
   var isAwaitingResponse = true

@@ -341,23 +341,37 @@ extension HarnessMessages {
   }
 
   static func notice(
-    cause: HarnessCancelCause, steeredInputs: [HarnessDeliveredItem]
+    cause: HarnessCancelCause, inputs: HarnessInterruptedInputs
   ) -> HarnessDelivery {
-    let body: String
-    let summary: String
     switch cause {
     case .interrupt:
-      summary = "中断通知"
-      body = "[Orbe] 利用者の中断により、その時点で未完了だった処理と待機は終了しました。"
+      notice(
+        summary: "中断通知", body: "[Orbe] 利用者の中断により、その時点で未完了だった処理と待機は終了しました。",
+        quoting: inputs.steered)
     case .exit:
-      summary = "終了に伴う中断通知"
-      body = "[Orbe] 前回の終了に伴い、未完了の処理と待機は中断されました。"
+      notice(
+        summary: "終了に伴う中断通知", body: "[Orbe] 前回の終了に伴い、未完了の処理と待機は中断されました。",
+        quoting: inputs.steered)
+    case .modelSwitchFailed:
+      notice(
+        summary: "切り替え失敗通知", body: "[Orbe] モデルの切り替えに失敗したため、作業は途中で止まりました。",
+        quoting: inputs.request + inputs.steered, as: "以下の依頼の残りを続けてください。")
     }
-    let steered =
-      steeredInputs.isEmpty
-      ? ""
-      : "\n\n次の発言は、中断されたターンの途中で届いたもので、読まれていない可能性があります。\n\n"
-        + HarnessHandoffContext.inputText(steeredInputs)
-    return HarnessDelivery(kind: .notice, summary: summary, shown: body, text: body + steered)
+  }
+
+  static func exhaustionNotice(inputs: HarnessInterruptedInputs) -> HarnessDelivery? {
+    guard !inputs.steered.isEmpty else { return nil }
+    return notice(
+      summary: "停止通知", body: "[Orbe] \(fallbackExhaustedStopReason)", quoting: inputs.steered)
+  }
+
+  private static func notice(
+    summary: String, body: String, quoting items: [HarnessDeliveredItem],
+    as heading: String = "次の発言は、中断されたターンの途中で届いたもので、読まれていない可能性があります。"
+  ) -> HarnessDelivery {
+    let quoted = items.isEmpty ? [] : [heading, HarnessHandoffContext.inputText(items)]
+    return HarnessDelivery(
+      kind: .notice, summary: summary, shown: body,
+      text: ([body] + quoted).joined(separator: "\n\n"))
   }
 }

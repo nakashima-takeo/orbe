@@ -274,6 +274,19 @@ enum HarnessEngineTestSupport {
     return "!tool \(name) \(json)"
   }
 
+  static func questionLine() throws -> String {
+    try toolLine(
+      "AskUserQuestion",
+      [
+        "questions": [
+          [
+            "question": "続けますか", "header": "確認",
+            "options": [["label": "はい", "description": "続行"]], "multiSelect": false,
+          ]
+        ]
+      ])
+  }
+
   static func outcomeCount(in hub: HarnessHub, sessionId: String = "s1") -> Int {
     hub.entries(forSession: sessionId).reduce(into: 0) { count, entry in
       if case .outcome = entry { count += 1 }
@@ -359,26 +372,6 @@ enum HarnessEngineTestSupport {
     if !FileManager.default.fileExists(atPath: dst.path) {
       try FileManager.default.createSymbolicLink(
         atPath: dst.path, withDestinationPath: HarnessTestSupport.orbeMcpPath)
-    }
-  }
-}
-
-struct HarnessPromptLog {
-  private let path: String
-
-  init(name: String = "prompts.jsonl") {
-    path = TestScratch.caseDir.appendingPathComponent(name).path
-  }
-
-  var launchArguments: [String] { ["--dump-prompts", path] }
-
-  var texts: [String] { values("text") }
-  var models: [String] { values("model") }
-
-  private func values(_ key: String) -> [String] {
-    let data = FileManager.default.contents(atPath: path) ?? Data()
-    return data.split(separator: 0x0A).compactMap {
-      HarnessJSONValue.parse(line: Data($0))?[key]?.stringValue
     }
   }
 }

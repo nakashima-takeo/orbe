@@ -61,6 +61,23 @@ extension HarnessAutoFallbackEngineTests {
       [[interrupted], ["!say 次"]])
   }
 
+  func testAQueuedInputStartsOnTheNextTurnModelAfterTheResumedTurn() throws {
+    let (hub, world) = try startHubWaitingForRecoveryWithNextTurnCodex()
+    defer { Support.shutdown(hub) }
+
+    XCTAssertTrue(hub.queueHuman("!say 次", id: UUID()))
+    XCTAssertTrue(Probe.isWaitingRecovery(hub))
+
+    world.recover(.claude)
+    world.fireLatestTimer()
+    Support.waitForOutcomes(in: hub, atLeast: 2)
+    XCTAssertEqual(
+      Probe.outcomes(hub).map { outcome -> HarnessAgentKind? in
+        guard case .completed(_, _, _, let meta) = outcome else { return nil }
+        return meta?.kind
+      }, [.claude, .codex], "途切れたターンは元のモデルで続け、予約は選んだモデルで始める")
+  }
+
   func testCancellingTheLastInputToSendReleasesRecoveryWait() throws {
     let (hub, world) = try startHub(chain: [Support.fake(.claude)])
     defer { Support.shutdown(hub) }
@@ -130,11 +147,27 @@ extension HarnessAutoFallbackEngineTests {
       }, "未完のターンを閉じない")
   }
 
-  func testSucceededManualModelSwitchReleasesRecoveryWait() throws {
-    let (hub, world) = try startHub(chain: [Support.fake(.claude)])
+  func testReselectingTheRunningModelClearsTheSelectionAndKeepsRecoveryWait() throws {
+    let (hub, world) = try startHubWaitingForRecoveryWithNextTurnCodex()
     defer { Support.shutdown(hub) }
-    hub.submitHuman("!say 途中\n!prompt-error -32003 {}")
-    pumpMain(until: { Probe.isWaitingRecovery(hub) }, timeout: Support.timeout, "回復待ちへの移行")
+
+    let result = try Support.awaitMain { await hub.setModel("fake-small", origin: .manual) }
+    XCTAssertEqual(result, .appliesNextTurn)
+    XCTAssertNil(hub.nextTurnModel)
+
+    world.recover(.claude)
+    world.fireLatestTimer()
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+    XCTAssertEqual(Probe.deliveredCount(hub), 1)
+    XCTAssertTrue(Probe.handoffs(hub).isEmpty)
+    guard case .completed = Probe.outcomes(hub).first else {
+      return XCTFail("途切れたターンを、回復後に続ける: \(Probe.outcomes(hub))")
+    }
+  }
+
+  func testSucceededManualModelSwitchReleasesRecoveryWait() throws {
+    let (hub, world) = try startHubWaitingForRecoveryWithNextTurnCodex()
+    defer { Support.shutdown(hub) }
 
     let result = try Support.awaitMain { await hub.setModel("fake-large", origin: .manual) }
 
@@ -150,6 +183,8 @@ extension HarnessAutoFallbackEngineTests {
       return XCTFail("次のターンは完了する: \(Probe.outcomes(hub))")
     }
     XCTAssertEqual(Probe.deliveredCount(hub), 2)
+    XCTAssertEqual(hub.rootSession.kind, .claude, "その場の切替は、先に選んだ次のターンのモデルを置き換える")
+    XCTAssertEqual(hub.rootSession.currentModel, "fake-large")
   }
 
   func testPolicyChangeWithoutLimitCandidatesStopsRecoveryWait() throws {
@@ -227,5 +262,18 @@ extension HarnessAutoFallbackEngineTests {
       Support.deliveredItems(in: hub, sessionId: "s1").flatMap { $0 }.contains {
         $0.kind == .childFailed
       }, "親へ失敗を報告する")
+  }
+
+  private func startHubWaitingForRecoveryWithNextTurnCodex() throws -> (
+    HarnessHub, HarnessFallbackWorld
+  ) {
+    let (hub, world) = try startHub(chain: [Support.fake(.claude)])
+    hub.submitHuman("!permission 途中\n!prompt-error -32003 {}")
+    let inquiry = try Support.waitForPermission(in: hub, title: "途中")
+    try selectNextTurnCodex(in: hub)
+    try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
+    pumpMain(until: { Probe.isWaitingRecovery(hub) }, timeout: Support.timeout, "回復待ちへの移行")
+    XCTAssertEqual(hub.nextTurnModel?.selection.kind, .codex)
+    return (hub, world)
   }
 }

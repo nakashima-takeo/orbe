@@ -3,17 +3,19 @@ import Foundation
 struct HarnessModelTargetState: Equatable, Sendable {
   let currentKind: HarnessAgentKind?
   let currentModel: String?
+  var nextTurnSelection: HarnessModelTargetSelection?
   let modelSwitchBlocker: HarnessModelSwitchBlocker?
-  let parentHandoffBlocker: HarnessParentHandoffBlocker?
-}
+  let cliSelectionBlocker: HarnessParentHandoffBlocker?
 
-struct HarnessModelTargetSelection: Equatable, Sendable {
-  let kind: HarnessAgentKind
-  let model: HarnessHandoffModelSelection
+  var selectedKind: HarnessAgentKind? { nextTurnSelection?.kind ?? currentKind }
+  var selectedModel: String? {
+    nextTurnSelection.map(\.modelId) ?? currentModel
+  }
 }
 
 enum HarnessModelTargetResult: Equatable, Sendable {
   case switched(kind: HarnessAgentKind, model: String?)
+  case appliesNextTurn
   case kept
   case rejected(String)
 }
@@ -72,6 +74,25 @@ struct HarnessEffortTargetState: Equatable, Sendable {
   var blocker: HarnessEffortChangeBlocker?
   var openingEffort: String?
   var isConnectedAgy = false
+}
+
+extension HarnessEffortTargetState {
+  @MainActor
+  init(
+    kind: HarnessAgentKind, model: String, effort: HarnessEffortDisplay,
+    from source: HarnessDefaultEffortSource, blocker: HarnessEffortChangeBlocker? = nil
+  ) {
+    let candidates = source.candidates(for: kind, model: model)
+    let current: String? = if case .value(let value) = effort { value } else { nil }
+    let connected = source.connectedContext(kind)
+    self.init(
+      kind: kind, model: model, current: current,
+      options: candidates?.options, recommended: candidates?.recommended,
+      draftSource: source.target(for: kind),
+      blocker: blocker,
+      openingEffort: connected?.openingEffort,
+      isConnectedAgy: connected != nil && kind == .agy)
+  }
 }
 
 @MainActor

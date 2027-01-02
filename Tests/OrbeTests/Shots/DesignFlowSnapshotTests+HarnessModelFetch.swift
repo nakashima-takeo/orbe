@@ -110,7 +110,7 @@ extension DesignFlowSnapshotTests {
         {
           palette.query = ""
           scene.clearOptions(for: .codex)
-          scene.parentHandoffBlocker = .pendingInquiries
+          scene.cliSelectionBlocker = .pendingInquiries
           palette.sync()
         }
       ),

@@ -224,3 +224,16 @@ final class ManualClock: @unchecked Sendable {
     return found
   }
 }
+
+extension ManualClock {
+  // やり直しまでの間が始まるのを待ってから、その分だけ進める。
+  @MainActor
+  func passPause(
+    _ seconds: TimeInterval, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    pumpMain(
+      until: { scheduled.contains { $0.deadline == timerNow + seconds } },
+      "\(seconds) 秒の間を空ける", file: file, line: line)
+    advance(by: seconds)
+  }
+}

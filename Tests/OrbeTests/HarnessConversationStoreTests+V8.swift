@@ -31,7 +31,7 @@ extension HarnessConversationStoreTests {
       XCTAssertEqual(try quarantinedNames(), [], "v8 からの移行で退避が発生しない")
       XCTAssertTrue(migrated.isAvailable, "移行後の形は新規作成の形と一致する")
       XCTAssertEqual(
-        try migrated.requireDatabase().db.select("PRAGMA user_version", []) { $0.int(at: 0) }, [11])
+        try migrated.requireDatabase().db.select("PRAGMA user_version", []) { $0.int(at: 0) }, [12])
       XCTAssertEqual(try migrated.loadConversation(id: id.uuidString), before)
       XCTAssertEqual(before.sessions.map(\.effort), [nil, nil])
       XCTAssertEqual(try migrated.loadStash(scope: .conversation(id)), stash)

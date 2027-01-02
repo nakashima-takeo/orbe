@@ -21,9 +21,9 @@ extension HarnessHub {
 
   // 利用上限の回復を待っている途中のターンは、捨てずに続ける。
   func queueHuman(_ text: String, id: UUID) -> Bool {
-    // モデルの切り替えは予約に入らず、その場で行う。
     if let slash = HarnessSlashInput(text), slash.name == "model", slash.argument != nil,
-      modelSwitchBlocker != nil || rootSession.recoveryWait != nil || !inquiries.isEmpty
+      modelSwitchBlocker != nil
+        || (!defersModelSelection && (rootSession.recoveryWait != nil || !inquiries.isEmpty))
     {
       return false
     }
@@ -158,8 +158,18 @@ extension HarnessHub {
   }
 
   func sendNow(_ queuedInputId: UUID) {
-    guard !closing else { return }
-    rootSession.sendNow(queuedInputId)
+    guard acceptsSteering else { return }
+    releaseNextTurnModelIfRunning()
+    guard let kind = nextTurnModel?.selection.kind else {
+      rootSession.sendNow(queuedInputId)
+      return
+    }
+    let commands =
+      kind == rootSession.kind
+      ? rootSession.cliCommands : kind.cliCommands(from: storedCommands(for: kind))
+    guard rootSession.beginHandoff(sending: queuedInputId, using: commands) else { return }
+    cancelPermissionHooks { $0 == rootSession.id }
+    setNextTurnPhase(.applying)
   }
 
   private func handleSlashModel(argument: String?) {
