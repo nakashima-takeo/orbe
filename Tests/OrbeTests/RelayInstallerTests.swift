@@ -159,6 +159,14 @@ final class RelayInstallerTests: OrbeTestCase {
       try finish(.install, for: store), .done(.placed(.init(kind: .new, isSubdomainNew: false))))
   }
 
+  func testQuittingWhileWaitingClosesTheReceiver() throws {
+    installer.start(.install, for: RelayStoreFake(), language: .ja)
+    let address = try returnAddress()
+    XCTAssertNil(installer.beginShutdown(), "待つ作業が無い")
+    XCTAssertThrowsError(try ReturnVisit.open(address), "受け口を閉じる")
+    XCTAssertEqual(cloudflare.calls, [])
+  }
+
   func testLeavingWhileWorkingLetsTheWorkFinish() throws {
     let store = RelayStoreFake()
     try authorize(.install, for: store)
@@ -167,6 +175,7 @@ final class RelayInstallerTests: OrbeTestCase {
     XCTAssertEqual(installer.state, .running(.install, .working))
     waitForResult()
     XCTAssertNotNil(store.relay)
+    waitForCalls(.revoke)
     installer.leave()
     XCTAssertEqual(installer.state, .idle)
   }
@@ -189,6 +198,10 @@ final class RelayInstallerTests: OrbeTestCase {
 }
 
 extension RelayInstaller.State {
+  var isDone: Bool {
+    if case .done = self { true } else { false }
+  }
+
   var isResult: Bool {
     switch self {
     case .done, .failed: true
