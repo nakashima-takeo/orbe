@@ -4,6 +4,7 @@ enum RecordKind: UInt8 {
   case content
   case receiptRequest
   case receipt
+  case terminal
 }
 
 struct RecordSealer: ~Copyable {
@@ -35,9 +36,11 @@ struct RecordOpener: ~Copyable {
     _ message: Data
   ) throws(SecureChannelFailure) -> (kind: RecordKind, body: Data) {
     let plaintext = try cipher.decrypt(message, authenticating: Data())
-    guard let kind = plaintext.first.flatMap(RecordKind.init),
-      kind == .content || plaintext.count == 1
-    else { throw .rejected }
+    guard let kind = plaintext.first.flatMap(RecordKind.init) else { throw .rejected }
+    switch kind {
+    case .content, .terminal: break
+    case .receiptRequest, .receipt: guard plaintext.count == 1 else { throw .rejected }
+    }
     return (kind, Data(plaintext.dropFirst()))
   }
 }

@@ -95,7 +95,9 @@ final class SecureChannelTests: OrbeTestCase {
     let device = try RawDevice()
     XCTAssertEqual(try device.mac.contents(of: device.record([0, 7, 8])), Data([7, 8]))
     XCTAssertEqual(try device.mac.contents(of: device.record([0])), Data())
-    for plaintext: [UInt8] in [[3], [255], [3, 1], [1, 0], [2, 0], []] {
+    for plaintext: [UInt8] in [
+      [3], [255], [3, 1], [3, 0, 0, 0, 1, 1, 0x61], [1, 0], [2, 0], [],
+    ] {
       let device = try RawDevice()
       assertFails(.rejected, "\(plaintext)") {
         try device.mac.contents(of: device.record(plaintext))
