@@ -23,7 +23,6 @@ struct ScreenSharing {
   private(set) var isAdditional = false
   private(set) var isReclaimingControl = false
   var isInKeystroke = false
-  private var hasTakenControl = false
   private var isFitting = false
   private var isSettled = true
   private var needed: ScreenRequest?
@@ -52,7 +51,6 @@ struct ScreenSharing {
     isReclaimingControl = false
     if previous == nil { toldSize = size }
     if next.isInControl {
-      hasTakenControl = false
       if wasViewOnly { needScreen() }
     } else {
       let isUnchanged = !wasViewOnly || previous?.hasSameSize(as: next) == true
@@ -120,16 +118,7 @@ struct ScreenSharing {
     needed = ScreenRequest(historyRows: Self.historyRows)
   }
 
-  mutating func takeControl() -> Bool {
-    guard isViewOnly, !hasTakenControl else { return false }
-    hasTakenControl = true
-    return true
-  }
-
-  mutating func takeControl(writing input: [UInt8]) -> Bool {
-    guard isInKeystroke, !Self.isAutomatic(input) else { return false }
-    return takeControl()
-  }
+  func isTyped(_ input: [UInt8]) -> Bool { isInKeystroke && !Self.isAutomatic(input) }
 
   private static func isAutomatic(_ input: [UInt8]) -> Bool {
     automaticInputs.contains(input) || automaticPrefixes.contains { input.starts(with: $0) }

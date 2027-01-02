@@ -41,12 +41,15 @@ final class TerminalViewer {
   private var hasShownScreen = false
   private var grid: TerminalGrid?
   private var awaitsFit = false
+  private var knowsSharing: Bool
+  private var isNextInputTyped = false
 
   // 主の画面は、自分が操作中で、端末が自分の大きさに合っているものとして付く。
   init(_ receiver: any TerminalReceiver, as role: Role, size: TerminalSize) {
     self.receiver = receiver
     self.role = role
     input = role.inputOwner.map(ViewerInput.init)
+    knowsSharing = role != .main
     grid =
       role == .main
       ? TerminalGrid(columns: size.columns, rows: size.rows, isInControl: true, controller: nil)
@@ -62,6 +65,17 @@ final class TerminalViewer {
       receivesOutput = false
       lacksPrimaryScreen = false
     }
+  }
+
+  // 引き継ぎと入力の間に、ほかの画面が引き継いでも、打った入力として渡す。
+  func willWriteTypedInput() { isNextInputTyped = true }
+
+  // 主の画面は、最初の知らせを受け取るまで、自分だけの端末だと思って、打った入力に引き継ぎを付けない。
+  func gridReceived() { knowsSharing = true }
+
+  func takeTypedInput() -> Bool {
+    defer { isNextInputTyped = false }
+    return isNextInputTyped || !knowsSharing
   }
 
   func requestScreen(as encoding: ScreenEncoding, historyRows: Int?) {

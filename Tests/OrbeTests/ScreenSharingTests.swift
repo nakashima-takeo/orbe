@@ -27,8 +27,8 @@ final class ScreenSharingTests: OrbeTestCase {
     return sharing
   }
 
-  private func takes(_ sharing: inout ScreenSharing, _ input: String) -> Bool {
-    sharing.takeControl(writing: Array(input.utf8))
+  private func takes(_ sharing: ScreenSharing, _ input: String) -> Bool {
+    sharing.isTyped(Array(input.utf8))
   }
 
   func testAutomaticReportsDoNotTakeControlInsideOrOutsideAKeystroke() {
@@ -36,29 +36,18 @@ final class ScreenSharingTests: OrbeTestCase {
     for isInKeystroke in [false, true, false] {
       sharing.isInKeystroke = isInKeystroke
       for input in Self.automaticInputs {
-        XCTAssertFalse(takes(&sharing, input), "\(isInKeystroke) \(input.debugDescription)")
+        XCTAssertFalse(takes(sharing, input), "\(isInKeystroke) \(input.debugDescription)")
       }
     }
     sharing.isInKeystroke = true
-    XCTAssertTrue(takes(&sharing, "a"), "報告の後の打鍵で引き継がない")
+    XCTAssertTrue(takes(sharing, "a"), "報告の後の打鍵で引き継がない")
   }
 
   func testOnlyInputWrittenByAKeystrokeTakesControl() {
     var sharing = viewOnly()
-    XCTAssertFalse(takes(&sharing, "\u{1b}[<0;1;1M"))
+    XCTAssertFalse(takes(sharing, "\u{1b}[<0;1;1M"))
     sharing.isInKeystroke = true
-    XCTAssertTrue(takes(&sharing, "\u{1b}[A"))
-  }
-
-  func testControlIsTakenOnceUntilItIsLostAgain() {
-    var sharing = viewOnly()
-    sharing.isInKeystroke = true
-    XCTAssertEqual(["a", "b", "c"].map { takes(&sharing, $0) }, [true, false, false])
-
-    _ = sharing.receive(grid(isInControl: true), isAdditional: true, size: Self.size)
-    XCTAssertFalse(takes(&sharing, "d"), "操作中なのに引き継ぎを頼む")
-    _ = sharing.receive(grid(), isAdditional: true, size: Self.size)
-    XCTAssertEqual(["e", "f"].map { takes(&sharing, $0) }, [true, false])
+    XCTAssertTrue(takes(sharing, "\u{1b}[A"))
   }
 
   func testTheMainScreenDoesNotTakeVacantControlByFittingItself() {
@@ -75,10 +64,8 @@ final class ScreenSharingTests: OrbeTestCase {
 
   func testAScreenThatNeverReceivesAGridRequestsNothing() {
     var sharing = ScreenSharing()
-    sharing.isInKeystroke = true
     sharing.resized(to: Self.size)
 
-    XCTAssertFalse(takes(&sharing, "a"))
     XCTAssertFalse(sharing.screenEnded(isIntact: false))
     XCTAssertNil(sharing.nextStep(at: Self.size))
   }

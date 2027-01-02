@@ -64,6 +64,22 @@ final class ViewOnlyScreenTests: OrbeTestCase {
     }
   }
 
+  func testNothingTypedIsLostWhileTwoScreensTakeControlFromEachOther() throws {
+    let (main, viewer) = try screens("stty raw -echo; printf '>'; cat")
+    let (fromMain, fromViewer) = ("m", "v")
+
+    for _ in 1...30 {
+      for (screen, text) in [(viewer, fromViewer), (main, fromMain)] {
+        screen.surface?.send(.committedText(text), action: GHOSTTY_ACTION_PRESS, composing: false)
+      }
+    }
+
+    for text in [fromMain, fromViewer] {
+      pumpMain(
+        until: { main.text.components(separatedBy: text).count - 1 == 30 }, "\(text): \(main.text)")
+    }
+  }
+
   func testClearingAViewOnlyScreenSendsOneFormFeedAndDoesNotTakeControl() throws {
     let (main, viewer) = try screens(Self.promptAfterKey)
     main.type(".")

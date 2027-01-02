@@ -14,6 +14,7 @@ extension HostTerminalConnection {
   }
 
   func takeControl() { send { _ in .takeControl } }
+  func gridReceived() { send { _ in .gridReceived } }
   func resize(_ size: TerminalSize) { send { _ in .resize(size) } }
   func setVisible(_ isVisible: Bool) { send { _ in .setVisible(isVisible) } }
   func clear() { send { _ in .clear } }

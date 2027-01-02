@@ -42,12 +42,12 @@ final class Ghostty {
     }
     rt.read_clipboard_cb = { userdata, location, state, mimes, mimesLen, list in
       guard location != GHOSTTY_CLIPBOARD_PRIMARY, let userdata,
-        let surface = GhosttySurface.from(userdata).ptr
+        case let surface = GhosttySurface.from(userdata), surface.ptr != nil
       else {
         return GHOSTTY_CLIPBOARD_READ_UNSUPPORTED
       }
       // 中クリックの貼り付けは、打鍵と違って待たせない。画面が戻る前に渡すと、複数行が 1 行ずつ実行される。
-      guard GhosttySurface.from(userdata).inputs.passesScreenInput else {
+      guard surface.inputs.passesScreenInput else {
         return GHOSTTY_CLIPBOARD_READ_UNAVAILABLE
       }
       let wantsText = (0..<mimesLen).contains { i in
@@ -182,9 +182,8 @@ final class Ghostty {
   }
 
   private static func completeClipboardRead(
-    _ surface: ghostty_surface_t, state: UnsafeMutableRawPointer?, text: String?, listsText: Bool
+    _ surface: GhosttySurface, state: UnsafeMutableRawPointer?, text: String?, listsText: Bool
   ) {
-    shared.surface(for: surface)?.takeControlIfHandlingMouseButton()
     let mime = Array("text/plain".utf8CString)
     let data = Array((text ?? "").utf8CString)
     mime.withUnsafeBufferPointer { mime in
@@ -199,7 +198,9 @@ final class Ghostty {
               contents: contents.baseAddress, contents_len: contents.count,
               available: available.baseAddress, available_len: available.count,
               confirmed: false, remember: false)
-            ghostty_surface_complete_clipboard_request(surface, &payload, state)
+            surface.completeClipboardRead {
+              ghostty_surface_complete_clipboard_request(surface.ptr, &payload, state)
+            }
           }
         }
       }

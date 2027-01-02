@@ -114,6 +114,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
         try server.terminal(id)
       }
     case .takeControl: terminal?.takeControl(for: self)
+    case .gridReceived: terminal?.gridReceived(by: self)
     case .requestScreen(let size, let encoding, let historyRows):
       requestScreen(as: encoding, historyRows: historyRows, size: size)
     case .input(let bytes):

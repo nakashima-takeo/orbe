@@ -66,13 +66,13 @@ final class HostScreen {
   func setAcceptsInput(_ accepts: Bool) { lock.withLock { acceptsInput = accepts } }
 
   // surface のロックの中から呼ばれるので、surface の関数を呼ばず、待たない。
+  // 操作中でも引き継ぐ。ほかの画面が引き継いだ知らせが届く前に打った文字を、端末ホストが捨てないようにする。
   func write(_ input: [UInt8]) {
-    let (isAccepted, takesControl) = lock.withLock {
-      let isAccepted = acceptsInput || stepsAfterInput.contains(where: \.needsInput)
-      return (isAccepted, isAccepted && sharing.takeControl(writing: input))
+    lock.withLock {
+      guard acceptsInput || stepsAfterInput.contains(where: \.needsInput) else { return }
+      if sharing.isTyped(input) { connection.takeControl() }
+      connection.write(input)
     }
-    if takesControl { connection.takeControl() }
-    if isAccepted { connection.write(input) }
   }
 
   // surface のロックの中から呼ばれるので、surface の関数を呼ばず、待たない。
@@ -257,8 +257,15 @@ extension HostScreen {
   var isControlVacant: Bool { lock.withLock { sharing.isControlVacant } }
   var isReclaimingControl: Bool { lock.withLock { sharing.isReclaimingControl } }
 
-  func beginKeystroke() { _ = waitForInput(before: .beginKeystroke) }
-  func endKeystroke() { _ = waitForInput(before: .endKeystroke) }
+  // ほかの画面があると知らないうちは、引き継ぎを送らない。画面が 1 つのときの通信は変わらない。
+  func writingTypedInput(_ body: () -> Void) {
+    guard connection.isAdditionalScreen || lock.withLock({ sharing.isShared }) else {
+      return body()
+    }
+    _ = waitForInput(before: .beginKeystroke)
+    body()
+    _ = waitForInput(before: .endKeystroke)
+  }
 
   // 端末ホストは、隠れている追加の画面に出力を送らない。表示に戻したときは、画面を求め直す。
   func setVisible(_ isVisible: Bool) {
@@ -269,10 +276,6 @@ extension HostScreen {
       sharing.needScreen()
       advance()
     }
-  }
-
-  func takeControl() {
-    if lock.withLock({ sharing.takeControl() }) { connection.takeControl() }
   }
 
   // 端末の大きさは、surface のスレッドが後から変える。途中の大きさでは画面を求めない。
@@ -287,15 +290,16 @@ extension HostScreen {
 
   // 知らせより前の出力は前の状態で、後の出力は新しい状態で扱う。クリップボードの可否は、main と surface のスレッドの両方が見る。
   private func follow(_ grid: TerminalGrid) {
-    let isNew = lock.withLock {
-      guard stage != .stopped else { return false }
+    let (isNew, isFirst) = lock.withLock {
+      guard stage != .stopped else { return (false, false) }
+      let isFirst = !sharing.isShared
       let isNew = sharing.receive(grid, isAdditional: connection.isAdditionalScreen, size: size)
       if stage == .awaitingSize {
         stage = .requested
         sharing.needScreen()
       }
       if isNew { sharing.beginFitting() } else { advance() }
-      return isNew
+      return (isNew, isFirst)
     }
     guard isNew else { return }
     let hasApplied = DispatchSemaphore(value: 0)
@@ -311,7 +315,10 @@ extension HostScreen {
       fit { surface.gridSize }
       return waitForInput(before: .resumeReceiving(hasApplied))
     }
-    if isApplying { _ = hasApplied.wait(timeout: .now() + Self.resumeLimit) }
+    guard isApplying, hasApplied.wait(timeout: .now() + Self.resumeLimit) == .success
+    else { return }
+    // 知らせより前に打った文字を、先に送り終えている。
+    if isFirst, !connection.isAdditionalScreen { connection.gridReceived() }
   }
 
   private func advance() {

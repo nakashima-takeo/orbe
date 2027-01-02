@@ -26,6 +26,7 @@ public enum ScreenMessage: Equatable, Sendable {
   case reportsApplied
   case leave
   case discardInput(owner: String)
+  case gridReceived
 
   // 一覧の 1 通に base64 で入るので、1 通の上限より小さくする。
   public static let keptLimit = 1024 * 1024
@@ -88,6 +89,7 @@ extension ScreenMessage {
     case view = 22
     case takeControl = 23
     case discardInput = 24
+    case gridReceived = 25
   }
 
   public var frames: [Frame] {
@@ -124,6 +126,7 @@ extension ScreenMessage {
     case .reportsApplied: [Frame(kind: Kind.reportsApplied.rawValue, payload: [])]
     case .leave: [Frame(kind: Kind.leave.rawValue, payload: [])]
     case .discardInput(let owner): [Self.frame(.discardInput, WireInputOwner(owner: owner))]
+    case .gridReceived: [Frame(kind: Kind.gridReceived.rawValue, payload: [])]
     }
   }
 
@@ -170,6 +173,7 @@ extension ScreenMessage {
       case .reportsApplied: .reportsApplied
       case .leave: .leave
       case .discardInput: content(WireInputOwner.self).map { .discardInput(owner: $0.owner) }
+      case .gridReceived: .gridReceived
       case nil: nil
       }
     guard let message else { return nil }

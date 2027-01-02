@@ -34,9 +34,14 @@ extension HostedTerminal {
 
   func takeControl(for receiver: any TerminalReceiver) {
     performForViewer(receiver) { [self] in
+      $0.willWriteTypedInput()
       viewers.takeControl($0)
       viewers.sendGrids(screen.size)
     }
+  }
+
+  func gridReceived(by receiver: any TerminalReceiver) {
+    performForViewer(receiver) { $0.gridReceived() }
   }
 
   func discardInput(of owner: String, in group: DispatchGroup) {

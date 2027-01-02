@@ -110,16 +110,16 @@ final class GhosttySurface {
     guard let ptr else { return }
     isHandlingInput = true
     defer { isHandlingInput = false }
-    let mayTakeControl = isViewOnly && input.isKeystroke
-    if mayTakeControl { screen.beginKeystroke() }
-    defer { if mayTakeControl { screen.endKeystroke() } }
-    switch input {
-    case .text(let text):
-      text.withCString { ghostty_surface_text(ptr, $0, UInt(text.utf8.count)) }
-    case .key(let key, let action, let composing):
-      withKey(key, action: action, composing: composing) { _ = ghostty_surface_key(ptr, $0) }
-    case .binding(let action): perform(action)
+    let write = { [self] in
+      switch input {
+      case .text(let text):
+        text.withCString { ghostty_surface_text(ptr, $0, UInt(text.utf8.count)) }
+      case .key(let key, let action, let composing):
+        withKey(key, action: action, composing: composing) { _ = ghostty_surface_key(ptr, $0) }
+      case .binding(let action): perform(action)
+      }
     }
+    if input.isKeystroke { screen.writingTypedInput(write) } else { write() }
   }
 
   func perform(_ action: String) {

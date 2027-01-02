@@ -7,7 +7,7 @@ extension HostedTerminal {
 
   func write(_ input: [UInt8], from sender: (any TerminalReceiver)? = nil) {
     perform(for: sender) { [self] viewer in
-      guard let viewer, !viewers.isInControl(viewer) else {
+      guard let viewer, !acceptsAnyInput(from: viewer) else {
         return process.write(input, from: viewer?.input)
       }
       guard let input = passiveInputFilter(for: viewer).passing(input) else { return }
@@ -21,7 +21,7 @@ extension HostedTerminal {
 
   func paste(_ text: [UInt8], from sender: (any TerminalReceiver)? = nil) {
     perform(for: sender) { [self] viewer in
-      if let viewer, viewer.role != .main, !viewers.isInControl(viewer) { return }
+      if let viewer, viewer.role != .main, !acceptsAnyInput(from: viewer) { return }
       process.write(screen.encoded(pasting: text), from: viewer?.input)
     }
   }
@@ -80,6 +80,11 @@ extension HostedTerminal {
 
   func keep(_ value: Data, from sender: any TerminalReceiver) {
     performForMain(sender) { [self] in kept = value }
+  }
+
+  private func acceptsAnyInput(from viewer: TerminalViewer) -> Bool {
+    let isTyped = viewer.takeTypedInput()
+    return isTyped || viewers.isInControl(viewer)
   }
 
   private func passiveInputFilter(for viewer: TerminalViewer) -> PassiveInputFilter {

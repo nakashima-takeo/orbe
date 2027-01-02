@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import GhosttyKit
+import OrbeTerminalCore
 import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
@@ -54,6 +55,68 @@ final class ViewOnlyInputTests: OrbeTestCase {
       XCTAssertEqual(screen.control.takes, 1, input.name)
       XCTAssertEqual(screen.control.before, "", input.name)
     }
+  }
+
+  func testTypedInputTakesControlEvenWhenTheScreenIsInControl() throws {
+    Ghostty.pasteboard.clearContents()
+    Ghostty.pasteboard.setString("貼り付け", forType: .string)
+    let grid = TerminalGrid(columns: 20, rows: 5, isInControl: true, controller: nil)
+    for isAdditional in [true, false] {
+      let screen = screenInWindow(
+        isAdditional: isAdditional, output: "\u{1b}[?1004h\u{1b}[?2004hready", grid: grid)
+      screen.window.isKey = true
+      pumpMain(until: { screen.host.input.contains("\u{1b}[I") }, "フォーカスを知らせる")
+      XCTAssertEqual(screen.control.takes, 0, "利用者が打っていない入力")
+
+      PhysicalKey.a.type(into: screen.view)
+      Self.command(kVK_ANSI_V, "v").type(into: screen.view)
+      try Self.click(.center, at: screen.point(column: 2, row: 2), in: screen)
+
+      let paste = ["\u{1b}[200~", "貼り付け", "\u{1b}[201~"]
+      let expected: [ScreenMessage] = (["a"] + paste + paste).flatMap { text in
+        [ScreenMessage.takeControl, .input(Array(text.utf8))]
+      }
+      pumpMain(
+        until: { Array(screen.host.requests.suffix(expected.count)) == expected },
+        "\(screen.host.requests)")
+    }
+  }
+
+  func testTheOnlyScreenSendsNothingMoreUntilAnotherScreenTakesControl() throws {
+    let screen = screenInWindow(isAdditional: false, grid: nil)
+    PhysicalKey.a.type(into: screen.view)
+    pumpMain(until: { screen.host.input == "a" }, screen.host.input.debugDescription)
+    XCTAssertEqual(screen.control.takes, 0)
+    XCTAssertFalse(screen.host.requests.contains(.gridReceived))
+
+    PhysicalKey.a.type(into: screen.view)
+    for isInControl in [false, true] {
+      screen.host.send(
+        .grid(.init(columns: 20, rows: 5, isInControl: isInControl, controller: nil)))
+    }
+    pumpMain(until: { screen.host.requests.contains(.gridReceived) }, "知らせを受け取ったと返す")
+    PhysicalKey.a.type(into: screen.view)
+    pumpMain(until: { screen.host.input == "aaa" }, screen.host.input.debugDescription)
+
+    let requests = screen.host.requests.filter { request in
+      if case .input = request { return true }
+      return [.takeControl, .gridReceived].contains(request)
+    }
+    let input = ScreenMessage.input(Array("a".utf8))
+    XCTAssertEqual(requests, [input, input, .gridReceived, .takeControl, input])
+  }
+
+  func testInputTypedBeforeAnAdditionalScreenKnowsTheGridTakesControl() {
+    let screen = ScreenInWindow(
+      connectedPair(), isAdditional: true, output: "ready", grid: nil,
+      afterHistoryDelay: HostScreen.afterHistoryDelay)
+    addTeardownBlock { screen.close() }
+
+    PhysicalKey.a.type(into: screen.view)
+
+    pumpMain(until: { screen.host.input == "a" }, screen.host.input.debugDescription)
+    XCTAssertEqual(screen.control.takes, 1)
+    XCTAssertEqual(screen.control.before, "")
   }
 
   func testInputThatIsNeitherTypedNorPastedDoesNotTakeControl() throws {

@@ -59,8 +59,8 @@ extension GhosttySurface {
   }
 
   // 中クリックの貼り付けは引き継ぐ。プログラムが求めた読み取りは引き継がない。
-  func takeControlIfHandlingMouseButton() {
-    if isHandlingMouseButton { screen.takeControl() }
+  func completeClipboardRead(_ complete: () -> Void) {
+    if isHandlingMouseButton { screen.writingTypedInput(complete) } else { complete() }
   }
 
   func changeFontSize(_ action: String) {

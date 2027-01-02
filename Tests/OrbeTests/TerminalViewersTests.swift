@@ -26,6 +26,7 @@ final class TerminalViewersTests: OrbeTestCase {
         frame(22, #"{"name":"名前","owner":"印","terminal":7}"#)
       ),
       (.discardInput(owner: "印"), frame(24, #"{"owner":"印"}"#)),
+      (.gridReceived, frame(25, "")),
       (
         .requestScreen(size: Self.size, encoding: .vt, historyRows: 5),
         frame(3, #"{"encoding":"vt","historyRows":5,"size":\#(screenSize)}"#)
