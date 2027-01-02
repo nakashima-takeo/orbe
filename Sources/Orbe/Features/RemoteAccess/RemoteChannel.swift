@@ -217,7 +217,7 @@ extension RemoteChannel {
     switch failure {
     case .rejected: .mismatched
     case .timedOut, nil: .interrupted
-    case .ownKeyUnusable, .unknownRegistration, .tooMuchWaiting, .recordLimitReached: nil
+    case .ownKeyUnusable, .unknownRegistration, .tooMuchWaiting, .volumeLimitReached: nil
     }
   }
 
