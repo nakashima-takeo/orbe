@@ -32,13 +32,16 @@ extension AppState {
   func toggleQueue(of tab: TabRef) { openQueue = openQueue == tab ? nil : tab }
 
   func queue(
-    _ draft: InstructionDraft, in tab: TabRef, since: Date?, attempt: UUID
+    _ draft: InstructionDraft, in tab: TabRef, attempt: UUID
   ) async throws(Failure) -> Outcome {
     switch try await macs.queue(draft.instruction, in: tab, attempt: attempt) {
     case .queued(isListed: true): return Outcome(notice: "予約しました", next: .stay)
     case .queued(isListed: false):
       return Outcome(alert: "予約は受け付けられましたが、一覧にはありません。会話を確認してください。", next: .stay)
-    case .sent(let result): return outcome(of: result, in: tab, since: since, text: draft.text)
+    case .sent(let result):
+      // 予約が待っていたターンの完了や、問い合わせへの答えでも状態は変わるので、結果が届く前の変化を、送った指示が始まった証拠にしない。
+      return outcome(
+        of: result, in: tab, since: changedAt(.instruct(tab)), text: draft.text)
     }
   }
 
