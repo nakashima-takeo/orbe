@@ -49,6 +49,7 @@ struct HarnessWorkGroupRowView: View {
           summaryLabel(isOpen: isOpen, isClickable: true)
         }
         .buttonStyle(.plain)
+        .accessibilityHint(expansionHint(isOpen: isOpen))
         .onHover { isHovered = $0 }
       } else if let openRequest {
         HarnessFileOpenRowButton(request: openRequest, links: fileLinks) {
@@ -68,7 +69,6 @@ struct HarnessWorkGroupRowView: View {
   private func summaryLabel(isOpen: Bool, isClickable: Bool) -> some View {
     HStack(spacing: Theme.Space.note) {
       leadingGlyph(isOpen: isOpen)
-        .frame(width: textMetrics.length(Theme.Layout.harnessLogDotWidth), alignment: .center)
       HarnessSearchableText(string: group.headline(localization))
         .harnessSearchPart(.headline)
         .font(textMetrics.font(Theme.Typography.harnessWorkSummary))
@@ -114,23 +114,33 @@ struct HarnessWorkGroupRowView: View {
 
   @ViewBuilder
   private func leadingGlyph(isOpen: Bool) -> some View {
-    if group.isExpandable {
-      MarkGlyph(
-        kind: isOpen ? .chevronDown : .chevronRight,
-        width: textMetrics.length(Theme.Layout.harnessLogChevronSize),
-        color: Color.theme.harnessTextSubtle)
+    let glyph = HarnessLogDotGlyph(
+      dot: leadingDot, isExpandable: group.isExpandable, isExpanded: isOpen)
+    if let warningNote {
+      glyph
+        .accessibilityElement()
+        .accessibilityLabel(warningNote)
     } else {
-      HarnessLogDotGlyph(
-        dot: completedSingleStepDot, isExpandable: false, isExpanded: false)
+      glyph
     }
   }
 
-  private var completedSingleStepDot: HarnessStreamLogItem.DotKind {
-    switch group.steps.first?.log.dot {
-    case .failure: .failure
+  private var leadingDot: HarnessStreamLogItem.DotKind {
+    switch group.singlePrimaryStep?.log.dot {
     case .warning: .warning
-    default: .done
+    case .failure where !group.isExpandable: .failure
+    default: group.isExpandable ? .chevron : .done
     }
+  }
+
+  private var warningNote: String? {
+    guard leadingDot == .warning else { return nil }
+    return group.singlePrimaryStep?.log.note?.resolve(with: localization)
+  }
+
+  private func expansionHint(isOpen: Bool) -> String {
+    guard leadingDot == .warning else { return "" }
+    return localization.string(isOpen ? .harnessWorkCollapseHint : .harnessWorkExpandHint)
   }
 
   private var failureBadge: some View {

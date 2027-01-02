@@ -1652,6 +1652,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessWorkThought
   case harnessWorkThoughtCount
   case harnessWorkFailedCount
+  case harnessWorkExpandHint
+  case harnessWorkCollapseHint
   case harnessTurnSpineRailLabel
   case harnessTurnSpineSegmentLabel
   case harnessTurnSpineOverflowAbove

@@ -194,6 +194,8 @@ extension L10n {
     .harnessWorkThought: ("思考", "Thought"),
     .harnessWorkThoughtCount: ("思考 %lld 件", "%lld thoughts"),
     .harnessWorkFailedCount: ("失敗 %lld", "%lld failed"),
+    .harnessWorkExpandHint: ("詳細を展開します", "Expands the details"),
+    .harnessWorkCollapseHint: ("詳細を折りたたみます", "Collapses the details"),
     .harnessTurnSpineRailLabel: ("自分の発言へ移動", "Jump to your messages"),
     .harnessTurnSpineSegmentLabel: ("発言 %lld: %@", "Message %lld: %@"),
     .harnessTurnSpineOverflowAbove: ("前の発言 %lld 件", "%lld earlier messages"),
