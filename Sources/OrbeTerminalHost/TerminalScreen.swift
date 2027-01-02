@@ -18,6 +18,8 @@ final class TerminalScreen {
 
   static let unfinishedSequenceLimit = 1024 * 1024
   private static let synchronizedOutput = ghostty_mode_new(2026, false)
+  private static let mouseInUTF8 = ghostty_mode_new(1005, false)
+  private static let mouseInPixels = ghostty_mode_new(1016, false)
 
   let terminal: GhosttyTerminal
   var onEvent: ((Event) -> Void)?
@@ -120,10 +122,20 @@ final class TerminalScreen {
     ghostty_terminal_reset(terminal)
   }
 
-  var isSynchronizingOutput: Bool {
-    var mode = GhosttyTerminalModeConfig(mode: Self.synchronizedOutput, value: false)
+  var isSynchronizingOutput: Bool { isEnabled(Self.synchronizedOutput) }
+  var isReportingMouseInUTF8: Bool { isEnabled(Self.mouseInUTF8) }
+  var isReportingMouseInPixels: Bool { isEnabled(Self.mouseInPixels) }
+
+  func isEnabled(_ mode: GhosttyMode) -> Bool {
+    var mode = GhosttyTerminalModeConfig(mode: mode, value: false)
     ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_MODE, &mode)
     return mode.value
+  }
+
+  var isAlternate: Bool {
+    var active = GHOSTTY_TERMINAL_SCREEN_PRIMARY
+    ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &active)
+    return active == GHOSTTY_TERMINAL_SCREEN_ALTERNATE
   }
 
   var isAtPrompt: Bool {

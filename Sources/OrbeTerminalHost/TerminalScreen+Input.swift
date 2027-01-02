@@ -36,13 +36,12 @@ extension TerminalScreen {
 
   func encoded(pasting text: [UInt8]) -> [UInt8] {
     guard !text.isEmpty else { return [] }
-    var mode = GhosttyTerminalModeConfig(mode: Self.bracketedPaste, value: false)
-    ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_MODE, &mode)
+    let isBracketed = isEnabled(Self.bracketedPaste)
     var text = text
     return text.withUnsafeMutableBytes { text in
       let text = text.bindMemory(to: CChar.self)
       return Self.sized {
-        ghostty_paste_encode(text.baseAddress, text.count, mode.value, $0, $1, $2)
+        ghostty_paste_encode(text.baseAddress, text.count, isBracketed, $0, $1, $2)
       }
     }
   }

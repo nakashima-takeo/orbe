@@ -79,18 +79,27 @@ extension TerminalScreen {
     return ghostty_terminal_continuation_buf(terminal, nil, 0, &size) != GHOSTTY_INVALID_VALUE
   }
 
-  func encoded(as encoding: ScreenEncoding) -> [UInt8]? {
+  func encoded(as encoding: ScreenEncoding, historyRows: Int? = nil) -> [UInt8]? {
     switch encoding {
     case .snapshot: snapshot
-    case .vt: vtSequences(omitsContent: false)
+    case .vt: vtSequences(omitsContent: false, historyRows: historyRows)
     }
+  }
+
+  func vtSequences(historyRows: Int?, upTo limit: Int) -> [UInt8]? {
+    var rows = min(historyRows ?? .max, self.historyRows)
+    while let sequences = vtSequences(omitsContent: false, historyRows: rows) {
+      if sequences.count <= limit || rows == 0 { return sequences }
+      rows /= 2
+    }
+    return nil
   }
 
   private var snapshot: [UInt8]? {
     allocated { ghostty_snapshot_encode_alloc(terminal, nil, $0, $1) }
   }
 
-  private func vtSequences(omitsContent: Bool) -> [UInt8]? {
+  private func vtSequences(omitsContent: Bool, historyRows: Int? = nil) -> [UInt8]? {
     guard let unfinished = unfinishedSequence else { return nil }
     var options = GhosttyFormatterTerminalOptions.sized
     options.emit = GHOSTTY_FORMATTER_FORMAT_VT
@@ -107,7 +116,9 @@ extension TerminalScreen {
     options.extra.screen.protection = true
     options.extra.screen.kitty_keyboard = true
     options.extra.screen.charsets = true
-    guard let screen = formatted(options), let cursorStyle = cursorStyleSequence else { return nil }
+    guard let screen = formatted(options, historyRows: historyRows),
+      let cursorStyle = cursorStyleSequence
+    else { return nil }
     // 受け取る側が制御シーケンスの途中だと、ESC は、それを終わらせて実行させる。先に取り消す。
     return Array("\u{18}\u{1b}c".utf8) + colorSequences + screen + cursorStyle + unfinished
   }
