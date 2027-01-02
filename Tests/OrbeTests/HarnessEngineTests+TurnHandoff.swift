@@ -276,7 +276,7 @@ extension HarnessEngineTests {
             && hub.sessionById["s2"]?.turn == nil
         }, timeout: Support.timeout, "\(report): 子からの知らせ")
       nextTurn()
-      XCTAssertNil(hub.rootSession.turn, "\(report): 利用者の発言まで再開しない")
+      XCTAssertEqual(hub.nextTurnModel?.phase, .waiting, "\(report): 利用者の発言まで、切り替えも再開もしない")
       XCTAssertEqual(JobConversationProgress(of: hub, since: 0), .interrupted, "\(report)")
       XCTAssertFalse(
         hub.entries(forSession: "s1").contains(.deadlock(waitingChildren: ["s2"])), "\(report)")
