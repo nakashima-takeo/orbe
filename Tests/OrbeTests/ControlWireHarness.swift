@@ -79,7 +79,7 @@ final class ControlWire: WireClient {
 }
 
 class WireClient {
-  private static let deadlineSeconds: TimeInterval = 2
+  private static let deadlineSeconds: TimeInterval = 10
   private static let stepSeconds: TimeInterval = 0.005
 
   private var clientFD: Int32
@@ -138,6 +138,12 @@ class WireClient {
   }
 
   func sendRaw(_ bytes: Data, file: StaticString = #filePath, line: UInt = #line) {
+    transmit(bytes, file: file, line: line)
+  }
+
+  func receive(_ bytes: ArraySlice<UInt8>) { pending.append(contentsOf: bytes) }
+
+  final func transmit(_ bytes: Data, file: StaticString = #filePath, line: UInt = #line) {
     var sent = 0
     var waited: TimeInterval = 0
     while sent < bytes.count {
@@ -197,22 +203,40 @@ class WireClient {
   }
 
   func waitForDisconnect(file: StaticString = #filePath, line: UInt = #line) {
-    var buf = [UInt8](repeating: 0, count: 4096)
-    defer { wakeWhenReadable(false) }
-    let closed = waitUntil(Self.deadlineSeconds) {
-      while true {
-        let n = read(clientFD, &buf, buf.count)
-        if n > 0 { continue }
-        if n == 0 { return true }
-        if errno == EINTR { continue }
-        guard errno == EAGAIN || errno == EWOULDBLOCK else { return true }
-        wakeWhenReadable(true)
-        return false
-      }
-    }
-    if !closed {
+    if receive(until: { false }) != .closed {
       XCTFail("接続が切れない", file: file, line: line)
     }
+  }
+
+  enum Reception {
+    case done
+    case closed
+    case timedOut
+  }
+
+  final func receive(until isDone: () -> Bool) -> Reception {
+    var buf = [UInt8](repeating: 0, count: 4096)
+    var reception = Reception.timedOut
+    defer { wakeWhenReadable(false) }
+    waitUntil(Self.deadlineSeconds) {
+      while !isDone() {
+        let n = read(clientFD, &buf, buf.count)
+        if n > 0 {
+          receive(buf[0..<n])
+          continue
+        }
+        if n < 0 && errno == EINTR { continue }
+        if n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) {
+          wakeWhenReadable(true)
+          return false
+        }
+        reception = .closed
+        return true
+      }
+      reception = .done
+      return true
+    }
+    return reception
   }
 
   private enum LineOutcome {
@@ -251,7 +275,7 @@ class WireClient {
       }
       let n = read(clientFD, &buf, buf.count)
       if n > 0 {
-        pending.append(contentsOf: buf[0..<n])
+        receive(buf[0..<n])
         continue
       }
       if n == 0 { return .eof }

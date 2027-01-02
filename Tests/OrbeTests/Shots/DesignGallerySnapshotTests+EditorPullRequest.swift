@@ -43,6 +43,12 @@ extension DesignGallerySnapshotTests {
       pumpMain(until: { blocked.isReady }, "\(name): 答えが出る")
       try writePNG(blocked.view, size: size, name: name, dir: dir, until: { blocked.isReady })
     }
+    let unreadable = try PrFixtures.scene(queriesRoot: queriesRoot, in: TestScratch.caseDir)
+    defer { unreadable.cleanup() }
+    try FixtureGit(directory: unreadable.directory).makeUnreadable()
+    unreadable.warmUp()
+    pumpMain(until: { unreadable.isReady }, "調べられないと分かる")
+    try writePNG(unreadable.view, size: size, name: "editor_pr_git_failed.png", dir: dir)
   }
 
   private func renderEditorPullRequestPanelSnapshots(dir: URL, queriesRoot: URL) throws {

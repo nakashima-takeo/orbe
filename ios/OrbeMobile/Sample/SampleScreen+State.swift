@@ -5,7 +5,7 @@ extension SampleScreen {
     let macs = SampleMacs(
       data, isReadable: self != .unreadable,
       failingOnce: self == .fail ? [.answer: .noResponse] : [:],
-      stalling: self == .sending ? .answer : nil,
+      confirming: confirmation, stalling: self == .sending ? .answer : nil,
       sources: self == .partial ? SampleData.partialSources : SampleData.worktreeSources)
     let state = AppState(macs: macs)
     state.show(root)
@@ -25,6 +25,8 @@ extension SampleScreen {
         macs.endOnMac(SampleData.emitRequest)
       }
     case .notice: Task { await state.unregister(SampleData.macMini) }
+    case .number, .chosen:
+      Task { _ = await state.register(SampleData.registration, deviceName: "iPhone") }
     case .picked: state[opening: .new(in: Self.core)].choose(.source(SampleData.lostInstruction))
     case .folder:
       state[opening: .new(in: Self.core)].choose(.folder)
@@ -36,11 +38,19 @@ extension SampleScreen {
 
   private static let core = WorkspaceRef(mac: SampleData.macBookPro, id: SampleData.core.id)
 
+  private var confirmation: Registration.Confirmation? {
+    switch self {
+    case .confirm, .number, .rekeyed: Registration.Confirmation(number: "412903")
+    case .chosen: Registration.Confirmation(number: "412903", isAccepted: true)
+    default: nil
+    }
+  }
+
   private var root: RootTab {
     switch self {
-    case .spaces, .rate, .server, .new, .add, .confirm, .refused, .settings, .dormant, .notice,
-      .sources, .partial, .picked, .folder, .creating, .starts, .ended, .failed, .unknown,
-      .closed, .stalled, .failedUnreadable:
+    case .spaces, .rate, .server, .new, .add, .confirm, .number, .chosen, .rekeyed, .refused,
+      .settings, .dormant, .notice, .sources, .partial, .picked, .folder, .creating, .starts,
+      .ended, .failed, .unknown, .closed, .stalled, .failedUnreadable:
       .workspaces
     default: .agents
     }
@@ -48,6 +58,8 @@ extension SampleScreen {
 
   private var path: [Route] {
     let registration = SampleData.registration
+    var rekeyed = registration
+    rekeyed.macWithChangedKey = registration.macName
     return switch self {
     case .list, .offline, .spaces, .connecting, .none, .starts, .ended: []
     case .gw, .fail: [.detail(.tab(SampleData.gatewayTab))]
@@ -64,7 +76,8 @@ extension SampleScreen {
     case .failed, .closed, .failedUnreadable: [.detail(.start(SampleData.lostStart))]
     case .unknown: [.detail(.start(SampleData.docsStart))]
     case .add: [.settings(), .addMac]
-    case .confirm: [.settings(), .addMac, .confirmMac(registration)]
+    case .confirm, .number, .chosen: [.settings(), .addMac, .confirmMac(registration)]
+    case .rekeyed: [.settings(), .addMac, .confirmMac(rekeyed)]
     case .refused: [.settings(), .addMac, .confirmMac(registration, failure: .unreachable)]
     case .settings: [.settings(opening: SampleData.macMini)]
     case .diff: [.detail(.request(SampleData.adapterRequest))]

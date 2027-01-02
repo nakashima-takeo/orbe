@@ -1,30 +1,11 @@
-import CryptoKit
 import Foundation
 import OrbeRemoteWire
 import os
 
-struct MacSigningKey: Codable {
-  let privateKey: P256.Signing.PrivateKey
-
-  init() { privateKey = P256.Signing.PrivateKey() }
-
-  init(from decoder: any Decoder) throws {
-    privateKey = try P256.Signing.PrivateKey(
-      rawRepresentation: decoder.singleValueContainer().decode(Data.self))
-  }
-
-  func encode(to encoder: any Encoder) throws {
-    var container = encoder.singleValueContainer()
-    try container.encode(privateKey.rawRepresentation)
-  }
-
-  var publicKey: Data { privateKey.publicKey.compressedRepresentation }
-}
-
 struct RegisteredDevice: Codable {
   var name: String
   let deviceKey: Data
-  var macKey: MacSigningKey
+  let linkSecret: RegistrationSecret
   var registeredAt: RemoteTimestamp
   var lastConnectedAt: RemoteTimestamp?
   var push: PushRegistration?
@@ -37,19 +18,26 @@ struct RemoteAccessFile {
     var macId: UUID
     var isEnabled = false
     var port: UInt16?
+    var macKey: MacKey?
     var devices: [RegisteredDevice] = []
   }
 
   let directory: URL
+  var checkKey: (MacKey) throws -> Void = { try $0.check() }
 
   private var url: URL { directory.appendingPathComponent(Self.name) }
 
   func read(macId: UUID) -> Contents {
     let empty = Contents(macId: macId)
     guard let data = try? Data(contentsOf: url) else { return empty }
-    let contents: Contents
     do {
-      contents = try JSONDecoder().decode(Contents.self, from: data)
+      let contents = try JSONDecoder().decode(Contents.self, from: data)
+      guard contents.macId == macId else {
+        try? FileManager.default.removeItem(at: url)
+        return empty
+      }
+      if let macKey = contents.macKey { try checkKey(macKey) }
+      return contents
     } catch {
       Log.remote.error(
         """
@@ -59,11 +47,6 @@ struct RemoteAccessFile {
         """)
       return empty
     }
-    guard contents.macId == macId else {
-      try? FileManager.default.removeItem(at: url)
-      return empty
-    }
-    return contents
   }
 
   func write(_ contents: Contents) throws {

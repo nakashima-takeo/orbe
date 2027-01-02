@@ -19,7 +19,7 @@ final class GitRepoObserveTests: OrbeTestCase {
     var linked: GitRepo?
     let done = expectation(description: "open linked")
     GitRepo.open(cwd: linkedRoot) {
-      linked = $0
+      linked = $0.repo
       done.fulfill()
     }
     wait(for: [done], timeout: 20)

@@ -121,7 +121,7 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
   func testOnlyAFailureAfterTheWorktreeIsMadeIsBlamedOnTheHook() throws {
     let fixture = try GitHangFixture()
     let repo = try XCTUnwrap(
-      try gitResult { GitRepo.open(cwd: fixture.root, completion: $0) })
+      try gitResult { GitRepo.open(cwd: fixture.root, completion: $0) }.repo)
     func create(_ branch: String, base: String = "main", path: String? = nil) throws -> GitFailure?
     {
       try gitResult {

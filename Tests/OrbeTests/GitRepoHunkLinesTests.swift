@@ -11,7 +11,7 @@ final class GitRepoHunkLinesTests: OrbeTestCase {
   override func setUpWithError() throws {
     temp = try TempGitRepo()
     var opened: GitRepo?
-    GitRepo.open(cwd: temp.root) { opened = $0 }
+    GitRepo.open(cwd: temp.root) { opened = $0.repo }
     pumpMain(until: { opened != nil }, "開く")
     repo = try XCTUnwrap(opened)
   }

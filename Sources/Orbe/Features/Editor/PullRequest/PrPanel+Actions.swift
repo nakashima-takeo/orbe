@@ -27,6 +27,7 @@ extension PrPanel {
 
   func refresh() {
     pullRequest.clearReadingFailureDismissal()
+    pullRequest.reopenRepositoryIfFailed()
     pullRequest.reload()
     state?.reload()
     commitTree.reloadIncomplete()

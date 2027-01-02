@@ -37,7 +37,7 @@ struct WorktreePaletteFooter: View {
   @Environment(\.localization) private var l10n
 
   private var showsTargets: Bool {
-    model.mode != .clean || model.clean.phase == .failed
+    model.mode == .clean ? model.clean.phase == .failed : model.source.failure == nil
   }
 
   var body: some View {
@@ -73,7 +73,7 @@ struct WorktreePaletteFooter: View {
         .truncationMode(.tail)
         .frame(maxWidth: .infinity, alignment: .leading)
       if !model.isLocked {
-        cleanActionButton
+        actionButton
         escape
           .layoutPriority(2)
       }
@@ -130,16 +130,16 @@ struct WorktreePaletteFooter: View {
     } else if let item = model.selectedItem {
       let line = line(item)
       PaletteActionLine(key: "↵", template: line.template, slots: line.slots)
-    } else {
+    } else if model.source.failure == nil {
       Text(l10n.string(.worktreePaletteNoCandidates)).foregroundStyle(Color.theme.textMuted)
     }
   }
 
-  @ViewBuilder private var cleanActionButton: some View {
+  @ViewBuilder private var actionButton: some View {
     if model.mode == .clean {
       switch model.clean.phase {
       case .selecting:
-        WorktreeCleanActionButton(
+        WorktreePaletteActionButton(
           key: model.activePane == .list && model.clean.canExecute ? "⌘↵" : nil,
           label: WorktreeCleanFooterCenter.executeLabel(model: model.clean, l10n: l10n),
           enabled: model.clean.canExecute
@@ -149,7 +149,7 @@ struct WorktreePaletteFooter: View {
         }
         .layoutPriority(1)
       case .failed:
-        WorktreeCleanActionButton(
+        WorktreePaletteActionButton(
           key: "↵", label: l10n.string(.worktreeCleanRetryAll), enabled: true
         ) {
           model.retryClean()
@@ -158,6 +158,14 @@ struct WorktreePaletteFooter: View {
       case .deleting:
         EmptyView()
       }
+    } else if model.source.failure != nil {
+      WorktreePaletteActionButton(
+        key: "↵", label: l10n.string(.worktreePaletteHintRetry), enabled: true
+      ) {
+        model.focusList()
+        model.retryOpening()
+      }
+      .layoutPriority(1)
     }
   }
 
@@ -259,7 +267,7 @@ struct WorktreePaletteTargetButton: View {
   }
 }
 
-private struct WorktreeCleanActionButton: View {
+private struct WorktreePaletteActionButton: View {
   let key: String?
   let label: String
   let enabled: Bool

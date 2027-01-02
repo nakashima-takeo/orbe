@@ -13,9 +13,7 @@ extension RemoteMacs {
       workspaceId: workspace.id, agent: agent, prompt: prompt, requestId: attempt, source: source)
     let reply: StartConversationReply
     do throws(Failure) {
-      reply = try await deliver(
-        attempt, to: workspace.mac, until: { [weak self] in self?.lists(start) ?? true },
-        { link throws(RequestFailure) in try await link.start(request) })
+      reply = try await send(request, as: start)
     } catch .noResponse {
       await wait(upTo: nil) { [weak self] in
         guard let self else { return true }
@@ -40,16 +38,41 @@ extension RemoteMacs {
 
   func cancel(_ start: StartRef) async throws(Failure) -> CancelResult {
     let request = CancelStartRequest(startId: start.id, requestId: UUID())
-    let reply = try await deliver(
-      request.requestId, to: start.mac,
-      { link throws(RequestFailure) in try await link.cancelStart(request) })
+    let reply = try await send(
+      request.requestId.uuidString, to: start.mac,
+      { link, deadline throws(RequestFailure) in
+        try await link.cancelStart(request, by: deadline)
+      })
     return reply.outcome == .cancelled ? .cancelled : .notCancelled
   }
 
   func dismiss(_ start: StartRef) async throws(Failure) {
-    _ = try await deliver(UUID(), to: start.mac) { link throws(RequestFailure) in
-      try await link.dismissStart(start.id)
+    _ = try await send(
+      UUID().uuidString, to: start.mac,
+      { link, deadline throws(RequestFailure) in
+        try await link.dismissStart(start.id, by: deadline)
+      })
+  }
+
+  private func send(
+    _ request: StartConversationRequest, as start: StartRef
+  ) async throws(Failure) -> StartConversationReply {
+    let delivery = Task { () async -> Result<StartConversationReply, Failure> in
+      do throws(Failure) {
+        return .success(
+          try await send(
+            start.id.uuidString, to: start.mac,
+            { link, deadline throws(RequestFailure) in
+              try await link.start(request, by: deadline)
+            }))
+      } catch { return .failure(error) }
     }
+    let arrival = Task {
+      await wait(upTo: nil) { [weak self] in self?.lists(start) ?? true }
+      delivery.cancel()
+    }
+    defer { arrival.cancel() }
+    return try await delivery.value.get()
   }
 
   private func lists(_ start: StartRef) -> Bool { all.conversation(startedAs: start) != nil }

@@ -3,11 +3,17 @@ import OrbeRemoteWire
 
 struct RegistrationOffer {
   static let lifetime: TimeInterval = 5 * 60
+  private static let nonceLimit = 3
 
-  let macKey = MacSigningKey()
-  let secret = Data.remoteNonce()
+  let secret = RegistrationSecret()
   let startedAt: Date
   let deadline: TimerClock.Instant
+  private(set) var pending: PendingRegistration?
+  private(set) var saveFailure: String?
+  // 相手は乱数を受け取った時に番号を計算できるので、番号を出した回数ではなく、渡した回数を数える。
+  private var nonceCount = 0
+  // 番号を出した後は、ほかのデバイスと入れ替われない。
+  private var reservedKey: PeerPublicKey?
 
   init(date: Date, now: TimerClock.Instant) {
     startedAt = date
@@ -16,10 +22,35 @@ struct RegistrationOffer {
 
   var expiresAt: RemoteTimestamp { RemoteTimestamp(startedAt + Self.lifetime) }
 
+  var hasNonceLeft: Bool { nonceCount < Self.nonceLimit }
+
   func isValid(at now: TimerClock.Instant) -> Bool { now < deadline }
 
-  func accepts(_ request: RegistrationRequest, macId: UUID, at now: TimerClock.Instant) -> Bool {
-    isValid(at: now) && request.macKey == macKey.publicKey
-      && request.isValid(macId: macId, secret: secret)
+  func isTaken(from key: PeerPublicKey) -> Bool {
+    guard let holder = reservedKey ?? pending?.deviceKey else { return false }
+    return holder != key
+  }
+
+  mutating func begin(_ registration: PendingRegistration) {
+    nonceCount += 1
+    pending = registration
+    saveFailure = nil
+  }
+
+  mutating func confirm(_ code: ConfirmationCode) {
+    pending?.confirm(code)
+    reservedKey = pending?.deviceKey
+  }
+
+  mutating func reconnect(_ visitor: RemoteVisitor) { pending?.visitor = visitor }
+
+  mutating func lose(_ visitor: RemoteVisitor) {
+    guard let pending, pending.visitor === visitor else { return }
+    if pending.candidate == nil { self.pending = nil } else { self.pending?.visitor = nil }
+  }
+
+  mutating func failToSave(_ reason: String) {
+    pending = nil
+    saveFailure = reason
   }
 }

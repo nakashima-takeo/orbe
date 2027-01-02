@@ -6,6 +6,7 @@ final class RemoteListener {
   let port: UInt16
   private let descriptor: Int32
   private var source: DispatchSourceRead?
+  private let queue = DispatchQueue(label: "dev.orbe.remote.listener")
   private let closed = DispatchGroup()
 
   init(address: TailnetAddress, port: UInt16, reusesAddress: Bool) throws(POSIXError) {
@@ -28,35 +29,38 @@ final class RemoteListener {
       try Self.check(Self.withSocketAddress(&name) { bind(descriptor, $0, $1.pointee) })
       try Self.check(listen(descriptor, SOMAXCONN))
     } catch {
-      close(descriptor)
+      Darwin.close(descriptor)
       throw error
     }
   }
 
-  func start(on queue: DispatchQueue, accepted: @escaping (Int32, TailnetAddress) -> Void) {
+  func start(from peers: TailnetAddress.Range, accepted: @escaping (Int32) -> Void) {
     let source = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: queue)
     source.setEventHandler { [descriptor] in
       var peer = sockaddr_in6()
       let connection = Self.withSocketAddress(&peer) { accept(descriptor, $0, $1) }
       guard connection >= 0 else { return }
-      guard fcntl(connection, F_SETFD, FD_CLOEXEC) >= 0 else {
-        close(connection)
+      guard peers.contains(TailnetAddress(peer.sin6_addr)),
+        fcntl(connection, F_SETFD, FD_CLOEXEC) >= 0
+      else {
+        Darwin.close(connection)
         return
       }
-      accepted(connection, TailnetAddress(peer.sin6_addr))
+      accepted(connection)
     }
     closed.enter()
     source.setCancelHandler { [descriptor, closed] in
-      close(descriptor)
+      Darwin.close(descriptor)
       closed.leave()
     }
     self.source = source
     source.resume()
   }
 
-  func stop() { source?.cancel() }
-
-  func waitUntilClosed() { closed.wait() }
+  func close() {
+    source?.cancel()
+    closed.wait()
+  }
 
   private static func withSocketAddress(
     _ name: inout sockaddr_in6,

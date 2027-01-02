@@ -182,6 +182,7 @@ enum PrPanelText {
   {
     switch reason {
     case .notGit: l10n.string(.editorScmNotManaged)
+    case .repositoryFailed(let failure): failure.text(l10n)
     case .detached: l10n.string(.editorPrNotDetached)
     case .defaultBranch: l10n.string(.editorPrNotDefaultBranch)
     case .ghMissing: l10n.string(.editorPrGhMissing)

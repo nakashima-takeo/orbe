@@ -15,7 +15,7 @@ extension ScmPanel: RootFilesObserver {
   }
 
   func rootFilesDidResolve(_ files: RootFiles) {
-    resolveManaged()
+    resolveOpening()
     readGraphAndHead(remoteRefsMayHaveMoved: true)
   }
 }

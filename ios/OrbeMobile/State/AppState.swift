@@ -184,6 +184,7 @@ struct Notice: Equatable {
   private func didMove(from old: [Route]) {
     guard path != old else { return }
     opening?.cancel()
+    if case .confirmMac = old.last { macs.cancelRegistration() }
     query = ""
     notice = nil
     let shared = zip(old, path).prefix { $0 == $1 }.count

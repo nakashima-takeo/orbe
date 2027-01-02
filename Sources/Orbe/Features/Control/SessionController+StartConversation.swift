@@ -40,8 +40,14 @@ extension SessionController {
   ) async throws(ControlError) -> StartSources {
     let workspace = try workspaces[startWorkspaceIndex(request.workspaceId)]
     let sources = startSources(in: workspace, purpose: .listingForDevice)
-    return request.refresh ?? true
-      ? await sources.refreshedCandidates(clock: clock) : await sources.localCandidates()
+    do throws(GitFailure) {
+      return request.refresh ?? true
+        ? try await sources.refreshedCandidates(clock: clock)
+        : try await sources.localCandidates()
+    } catch {
+      throw ControlError(
+        code: -32000, message: "cannot check the git repository: \(error.englishText)")
+    }
   }
 
   func controlStartConversation(

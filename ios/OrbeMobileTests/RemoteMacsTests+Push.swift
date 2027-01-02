@@ -15,9 +15,9 @@ extension RemoteMacsTests {
   func pairsPushTokenWithKeys() async throws {
     let link = FakeLink(mac)
     let added = FakeLink(.sample("書斎の Mac"))
-    let macs = try makeMacs(link, registering: added)
+    let macs = try makeMacs(link, registering: FakeRegistration(.success(added)))
     macs.receive(pushToken: "a1b2")
-    try await macs.register(registration(of: added.mac), deviceName: "iPhone")
+    #expect(try await register(added.mac, in: macs) == nil)
     #expect(link.pushDestination == (try destination("a1b2", for: mac.id)))
     #expect(added.pushDestination == (try destination("a1b2", for: added.mac.id)))
     #expect(link.pushDestination?.encryptionKey != added.pushDestination?.encryptionKey)
@@ -61,7 +61,7 @@ extension RemoteMacsTests {
   func keepsPushKeyAfterRegistrationDuringRemoval() async throws {
     let link = FakeLink(mac)
     let replacement = FakeLink(mac)
-    let macs = try makeMacs(link, registering: replacement)
+    let macs = try makeMacs(link, registering: FakeRegistration(.success(replacement)))
     macs.receive(pushToken: "a1b2")
     let oldKey = try #require(pushKeys[mac.id]).rawRepresentation
     link.isSilent = true

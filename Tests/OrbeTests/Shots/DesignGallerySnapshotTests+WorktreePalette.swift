@@ -33,8 +33,36 @@ extension DesignGallerySnapshotTests {
       "worktree_palette_many_short.png", DesignSceneFixtures.worktreePaletteManyModel(), 800, 400)
     try write(
       "worktree_palette_narrow.png", DesignSceneFixtures.worktreePaletteManyModel(), 420, 620)
+    try renderWorktreeFailureSnapshots(dir: dir)
     try renderWorktreeCleanSnapshots(dir: dir)
     try renderWorktreeGitHubSnapshots(dir: dir)
+  }
+
+  private func renderWorktreeFailureSnapshots(dir: URL) throws {
+    func write(_ n: String, _ failure: GitFailure, _ w: CGFloat = 800, _ h: CGFloat = 620) throws {
+      try writeWorktreePalette(
+        n, DesignSceneFixtures.worktreePaletteModel(from: .failed(failure)), w, h, dir: dir)
+    }
+    let folder = "/Volumes/Shared/projects/storefront/services/checkout-and-payment-gateway"
+    let long = GitFailure.reason(
+      """
+      fatal: detected dubious ownership in repository at '\(folder)'
+      To add an exception for this directory, call:
+      git config --global --add safe.directory \(folder)
+      """)
+    try write(
+      "worktree_palette_failed.png",
+      .reason("fatal: invalid gitfile format: /Volumes/Shared/orbe-core/.git"))
+    try write(
+      "worktree_palette_failed_location.png",
+      .reason(
+        """
+        fatal: not a git repository (or any of the parent directories): .git
+        found /Volumes/Shared/.git, but git did not recognize it as a repository
+        """))
+    try write("worktree_palette_failed_long.png", long)
+    try write("worktree_palette_failed_long_narrow.png", long, 420, 620)
+    try write("worktree_palette_failed_timeout.png", .timedOut)
   }
 
   private func renderWorktreeGitHubSnapshots(dir: URL) throws {

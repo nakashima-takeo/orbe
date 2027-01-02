@@ -5,7 +5,7 @@ import XCTest
 
 extension ScmPanelTests {
   func testTheStagedLineCountsFollowTheStagedContentAndGoWithIt() throws {
-    show(until: { $0.isManaged == true }, "パネル")
+    show(until: { $0.opening?.repo != nil }, "パネル")
     try repo.write("a.txt", "one\ntwo\n")
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
     pumpMain(

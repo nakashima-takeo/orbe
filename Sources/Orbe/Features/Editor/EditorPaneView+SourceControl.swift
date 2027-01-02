@@ -7,6 +7,7 @@ extension EditorPaneView {
   }
 
   func wireSourceControl() {
+    faceHost.rootView = faceRoot()
     scm.onOpenRow = { [weak self] id, opening in self?.openScmRow(id, opening) }
     scm.onChangesDidApply = { [weak self] previous, emptied in
       self?.changesDidApply(previous: previous, emptied: emptied)

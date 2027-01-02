@@ -16,36 +16,60 @@ import OrbeRemoteWire
   func close()
   func unregister() async -> Bool
 
+  func makeDeadline() -> ContinuousClock.Instant
   func content(of requestId: String) async throws(RequestFailure) -> RemoteRequestContent
-  func answer(_ answer: RemoteRequestAnswer) async throws(RequestFailure) -> RemoteAnswerOutcome
+  func answer(_ answer: RemoteRequestAnswer, by deadline: ContinuousClock.Instant)
+    async throws(RequestFailure) -> RemoteAnswerOutcome
   func conversation(of tabId: Int) async throws(RequestFailure) -> RemoteConversation
   func screenText(of tabId: Int) async throws(RequestFailure) -> String
-  func instruct(_ request: SendInstructionRequest) async throws(RequestFailure)
-    -> SendInstructionReply
+  func instruct(_ request: SendInstructionRequest, by deadline: ContinuousClock.Instant)
+    async throws(RequestFailure) -> SendInstructionReply
   func markRead(_ request: MarkReadRequest) async throws(RequestFailure) -> MarkReadReply
   func startOptions(in workspaceId: UUID) async throws(RequestFailure) -> StartOptions
   func startSources(in workspaceId: UUID, refresh: Bool) async throws(RequestFailure)
     -> StartSources
-  func start(_ request: StartConversationRequest) async throws(RequestFailure)
-    -> StartConversationReply
+  func start(_ request: StartConversationRequest, by deadline: ContinuousClock.Instant)
+    async throws(RequestFailure) -> StartConversationReply
   func startContent(of startId: UUID) async throws(RequestFailure) -> StartContent
-  func cancelStart(_ request: CancelStartRequest) async throws(RequestFailure) -> CancelStartReply
-  func dismissStart(_ startId: UUID) async throws(RequestFailure) -> DismissStartReply
+  func cancelStart(_ request: CancelStartRequest, by deadline: ContinuousClock.Instant)
+    async throws(RequestFailure) -> CancelStartReply
+  func dismissStart(_ startId: UUID, by deadline: ContinuousClock.Instant)
+    async throws(RequestFailure) -> DismissStartReply
+}
+
+@MainActor protocol RemoteRegistration: AnyObject, Sendable {
+  var code: String? { get }
+  var isAccepted: Bool { get }
+
+  func finish() async throws(RegistrationFailure) -> any RemoteLink
+  func accept(_ code: String)
+  func reject(_ code: String) async
+  func cancel()
+  func suspend()
+  func resume()
 }
 
 extension MacLink: RemoteLink {}
+
+extension MacRegistration: RemoteRegistration {
+  func finish() async throws(RegistrationFailure) -> any RemoteLink { try await run() }
+}
 
 @MainActor struct RemoteLinks {
   var makeKey: () throws -> Data
   var key: (Data) throws -> DeviceKey
   var open: (RegisteredMac, DeviceKey) -> any RemoteLink
   var register:
-    (RegistrationInfo, String, DeviceKey) async throws(RegistrationFailure) -> any RemoteLink
+    (
+      RegistrationInfo, String, DeviceKey, RevealCount?,
+      _ saving: @escaping (RevealCount) throws -> Void
+    ) -> any RemoteRegistration
 
   static let tailnet = RemoteLinks(
     makeKey: DeviceKey.makeInSecureEnclave, key: DeviceKey.init(inSecureEnclave:),
-    open: { MacLink($0, key: $1) },
-    register: { info, name, key async throws(RegistrationFailure) in
-      try await MacLink.register(info, deviceName: name, key: key)
+    open: { MacLink($0, key: $1, access: .whileUnlocked) },
+    register: {
+      MacRegistration(
+        $0, deviceName: $1, key: $2, reveals: $3, saving: $4, access: .whileUnlocked)
     })
 }
