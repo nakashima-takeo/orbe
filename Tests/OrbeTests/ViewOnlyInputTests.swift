@@ -95,7 +95,9 @@ final class ViewOnlyInputTests: OrbeTestCase {
         consumedMods: GHOSTTY_MODS_NONE),
       action: GHOSTTY_ACTION_PRESS, composing: true)
     view.unmarkText()
+    let size = screen.gridSize
     view.surface?.changeFontSize("increase_font_size:1")
+    XCTAssertEqual(screen.gridSize, size)
 
     view.keyDown(with: x.event(.keyDown, in: screen.window))
 

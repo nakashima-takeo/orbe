@@ -28,16 +28,16 @@ final class ScreenInWindow: SurfaceTerminal {
   private(set) lazy var view = SurfaceView(
     frame: NSRect(x: 0, y: 0, width: 800, height: 500), terminal: self)
   private let connection = HostTerminalConnection()
-  private let historyDelay: DispatchTimeInterval
+  private let afterHistoryDelay: (@escaping () -> Void) -> Void
   private var screen: HostScreen?
   private var surface: GhosttySurface?
 
   init(
     _ pair: (screen: Int32, host: FakeHostPeer), isAdditional: Bool, output: String,
-    grid: TerminalGrid?, historyDelay: DispatchTimeInterval = .seconds(3)
+    grid: TerminalGrid?, afterHistoryDelay: @escaping (@escaping () -> Void) -> Void
   ) {
     host = pair.host
-    self.historyDelay = historyDelay
+    self.afterHistoryDelay = afterHistoryDelay
     connection.onEvent = { [weak self] in self?.events.append($0) }
     host.onRequest = { [weak self] request in
       guard let self, answersScreenRequests, case .requestScreen = request else { return }
@@ -107,7 +107,8 @@ final class ScreenInWindow: SurfaceTerminal {
   }
 
   func makeSurface(in view: SurfaceView) -> GhosttySurface? {
-    let screen = HostScreen(connection, staysOpenAfterExit: false, historyDelay: historyDelay)
+    let screen = HostScreen(
+      connection, staysOpenAfterExit: false, afterHistoryDelay: afterHistoryDelay)
     let surface = GhosttySurface(screen, inputs: TerminalInputQueue(connection), in: view)
     guard let surface else { return nil }
     surface.onSizeInWindow = { [weak self] in self?.sizesInWindow.append($0) }
@@ -133,11 +134,11 @@ extension OrbeTestCase {
 
   func screenInWindow(
     isAdditional: Bool = true, output: String = "ready", grid: TerminalGrid? = ScreenInWindow.grid,
-    historyDelay: DispatchTimeInterval = .seconds(3)
+    afterHistoryDelay: @escaping (@escaping () -> Void) -> Void = HostScreen.afterHistoryDelay
   ) -> ScreenInWindow {
     let screen = ScreenInWindow(
       connectedPair(), isAdditional: isAdditional, output: output, grid: grid,
-      historyDelay: historyDelay)
+      afterHistoryDelay: afterHistoryDelay)
     addTeardownBlock { screen.close() }
     screen.waitForText("ready")
     return screen

@@ -21,16 +21,21 @@ final class ViewOnlyRefitTests: OrbeTestCase {
   }
 
   func testTheHistoryIsRequestedOnceAfterTheLastScreenThatWasNotRequested() {
-    let screen = screenInWindow(historyDelay: .milliseconds(300))
+    let delayed = LockedBox<[() -> Void]>([])
+    let screen = screenInWindow(afterHistoryDelay: { work in delayed.mutate { $0.append(work) } })
     pumpMain(until: { screen.screenRequests.count == 2 }, "続けて履歴を求める")
     XCTAssertEqual(screen.screenRequests.map(\.historyRows), [0, 2_000])
-
     for _ in 1...3 { screen.host.send(.state(.blank), .output(Array("new".utf8)), .screenEnd) }
+    pumpMain(until: { delayed.get().count == 3 }, "画面が 3 つ届く")
+
+    delayed.get().dropLast().forEach { $0() }
+    screen.view.surface?.setVisible(true)
+    pumpMain(until: { screen.host.requests.last == .setVisible(true) }, "要求の目印")
+    XCTAssertEqual(screen.screenRequests.count, 2, "次の画面が届いているのに求めている")
+    delayed.get().last?()
 
     pumpMain(until: { screen.screenRequests.count > 2 }, "履歴を求め直す")
-    let end = Date(timeIntervalSinceNow: 0.6)
-    pumpMain(until: { Date() > end }, "待つ")
-    XCTAssertEqual(screen.screenRequests.map(\.historyRows), [0, 2_000, 2_000])
+    XCTAssertEqual(screen.screenRequests.last?.historyRows, 2_000)
   }
 
   func testOneScreenIsRequestedAtATimeWhileTheSizeKeepsChanging() {

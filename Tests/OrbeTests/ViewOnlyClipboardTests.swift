@@ -1,4 +1,5 @@
 import AppKit
+import GhosttyKit
 import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
@@ -26,6 +27,10 @@ final class ViewOnlyClipboardTests: OrbeTestCase {
       XCTAssertEqual(write(to: screen), .denied, "配色の変更の後")
     }
 
+    // 設定を反映する surface のスレッドが遅れても、後の出力を前の設定で処理しない。
+    ghostty_surface_flush_input(
+      screen.view.surface?.ptr,
+      { _ in _ = DispatchSemaphore(value: 0).wait(timeout: .now() + 0.3) }, nil)
     screen.host.send(.grid(.init(columns: 20, rows: 5, isInControl: true, controller: nil)))
     XCTAssertEqual(write(to: screen), .allowed)
     try useUserConfig("clipboard-write = deny\n")

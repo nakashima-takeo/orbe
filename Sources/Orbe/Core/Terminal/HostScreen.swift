@@ -32,7 +32,7 @@ final class HostScreen {
   let connection: HostTerminalConnection
   var onRestore: (() -> Void)?
   private let staysOpenAfterExit: Bool
-  private let historyDelay: DispatchTimeInterval
+  private let afterHistoryDelay: (@escaping () -> Void) -> Void
   private var surface: GhosttySurface?
   private var snapshot: [UInt8] = []
   private var gathered: [UInt8]?
@@ -50,11 +50,11 @@ final class HostScreen {
 
   init(
     _ connection: HostTerminalConnection, staysOpenAfterExit: Bool,
-    historyDelay: DispatchTimeInterval = .seconds(3)
+    afterHistoryDelay: @escaping (@escaping () -> Void) -> Void = HostScreen.afterHistoryDelay
   ) {
     self.connection = connection
     self.staysOpenAfterExit = staysOpenAfterExit
-    self.historyDelay = historyDelay
+    self.afterHistoryDelay = afterHistoryDelay
   }
 
   func start(_ surface: GhosttySurface) {
@@ -315,10 +315,11 @@ extension HostScreen {
 
   private func requestHistoryLater() {
     let count = screenCount
-    let queue = DispatchQueue.global(qos: .userInitiated)
-    queue.asyncAfter(deadline: .now() + historyDelay) { [weak self] in
-      self?.requestHistory(ifNoScreenSince: count)
-    }
+    afterHistoryDelay { [weak self] in self?.requestHistory(ifNoScreenSince: count) }
+  }
+
+  static func afterHistoryDelay(_ work: @escaping () -> Void) {
+    DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 3, execute: work)
   }
 
   private func requestHistory(ifNoScreenSince count: Int) {

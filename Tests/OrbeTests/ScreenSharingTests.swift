@@ -12,9 +12,13 @@ final class ScreenSharingTests: OrbeTestCase {
   ]
 
   private func grid(
-    _ columns: UInt16 = 80, _ rows: UInt16 = 24, isInControl: Bool = false
+    isInControl: Bool = false, controller: String? = "別の画面"
   ) -> TerminalGrid {
-    TerminalGrid(columns: columns, rows: rows, isInControl: isInControl, controller: "別の画面")
+    TerminalGrid(columns: 80, rows: 24, isInControl: isInControl, controller: controller)
+  }
+
+  private static func fitted(cellWidth: UInt32) -> TerminalSize {
+    TerminalSize(columns: 80, rows: 24, cellWidth: cellWidth, cellHeight: 12)
   }
 
   private func viewOnly() -> ScreenSharing {
@@ -55,6 +59,18 @@ final class ScreenSharingTests: OrbeTestCase {
     XCTAssertFalse(takes(&sharing, "d"), "操作中なのに引き継ぎを頼む")
     _ = sharing.receive(grid(), isAdditional: true, size: Self.size)
     XCTAssertEqual(["e", "f"].map { takes(&sharing, $0) }, [true, false])
+  }
+
+  func testTheMainScreenDoesNotTakeVacantControlByFittingItself() {
+    var sharing = ScreenSharing()
+    _ = sharing.receive(grid(), isAdditional: false, size: Self.size)
+    let (fitted, refitted) = (Self.fitted(cellWidth: 6), Self.fitted(cellWidth: 5))
+    XCTAssertEqual(sharing.nextStep(at: fitted), .resize)
+
+    _ = sharing.receive(grid(controller: nil), isAdditional: false, size: fitted)
+
+    XCTAssertTrue(sharing.isControlVacant)
+    XCTAssertNil(sharing.nextStep(at: refitted))
   }
 
   func testAScreenThatNeverReceivesAGridRequestsNothing() {
