@@ -82,27 +82,18 @@ extension L10n {
     .settingsRemoteAccessCopyNote: ("カメラで読み取れない場合", "If the camera can’t scan it"),
     .settingsRemoteAccessExpired: ("期限切れ", "Expired"),
     .settingsRemoteAccessConfirmNote: (
-      "デバイスに同じ番号が表示されていることを確認してください。",
-      "Check that the device shows the same number."
+      "デバイスに同じ番号が表示されているときだけ、登録してください。",
+      "Register only if the device shows the same number."
     ),
     .settingsRemoteAccessReconnecting: (
       "デバイスとの接続が切れています。再接続を待っています。",
       "The device is disconnected. Waiting for it to reconnect."
     ),
     .settingsRemoteAccessDecline: ("登録しない", "Don’t Register"),
-    .settingsRemoteAccessDifferentCode: (
-      "番号が違う場合、またはデバイスに番号が表示されていない場合",
-      "If the number is different or the device shows no number"
-    ),
     .settingsRemoteAccessApprove: ("登録", "Register"),
-    .settingsRemoteAccessSameCode: ("番号が同じ場合", "If the number is the same"),
     .settingsRemoteAccessApproved: (
       "登録しました。デバイスに番号が表示されている場合は、「同じ番号が表示されている」を選んでください。",
       "Registered. If the device still shows the number, confirm there that it’s the same."
-    ),
-    .settingsRemoteAccessHadDifferentCode: (
-      "番号が違っていた場合、またはデバイスに番号が一度も表示されなかった場合",
-      "If the number was different or never appeared on the device"
     ),
     .settingsRemoteAccessClose: ("閉じる", "Close"),
     .settingsRemoteAccessDeclined: ("QR コードを無効にしました", "The QR code is no longer valid"),

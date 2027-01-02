@@ -193,22 +193,16 @@ enum RemoteAccessRows {
       return [
         (
           .decline(candidate),
-          PaletteModel.RowItem(
-            label: l10n.string(.settingsRemoteAccessDecline),
-            detail: l10n.string(.settingsRemoteAccessDifferentCode))
+          PaletteModel.RowItem(label: l10n.string(.settingsRemoteAccessDecline))
         ),
         (
           .approve(candidate),
-          PaletteModel.RowItem(
-            label: l10n.string(.settingsRemoteAccessApprove),
-            detail: l10n.string(.settingsRemoteAccessSameCode))
+          PaletteModel.RowItem(label: l10n.string(.settingsRemoteAccessApprove))
         ),
       ]
     case .registered(let candidate):
       return [
-        unregister(
-          candidate.deviceKey.compressedRepresentation,
-          note: .settingsRemoteAccessHadDifferentCode, l10n: l10n),
+        unregister(candidate.deviceKey.compressedRepresentation, l10n: l10n),
         (.close, PaletteModel.RowItem(label: l10n.string(.settingsRemoteAccessClose))),
       ]
     case .ended:
@@ -246,11 +240,13 @@ enum RemoteAccessRows {
       ?? []
   }
 
-  private static func unregister(_ key: Data, note: L10nKey, l10n: LocalizationStore) -> Row {
+  private static func unregister(
+    _ key: Data, note: L10nKey? = nil, l10n: LocalizationStore
+  ) -> Row {
     (
       .unregister(key),
       PaletteModel.RowItem(
-        label: l10n.string(.settingsHarnessPluginUnregister), detail: l10n.string(note))
+        label: l10n.string(.settingsHarnessPluginUnregister), detail: note.map { l10n.string($0) })
     )
   }
 
