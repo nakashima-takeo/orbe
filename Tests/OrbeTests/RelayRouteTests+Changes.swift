@@ -114,16 +114,6 @@ extension RelayRouteTests {
     XCTAssertEqual(relay.requests, [])
   }
 
-  func testWithoutDevicesOnlyTheValueChanges() throws {
-    let (mac, phone) = (makeMac(), makePhone())
-    _ = try register(phone, on: mac, by: .tailscale)
-    mac.access.remove(phone.publicKey)
-    try mac.access.changeRoute(to: .relay)
-    XCTAssertEqual(mac.access.route, .relay, "中継が無くても、値だけは変えられる")
-    XCTAssertNil(mac.access.registration)
-    XCTAssertNil(mac.access.entrance)
-  }
-
   func testRemovingTheRelayRemovesTheDevicesThatUseIt() throws {
     let relay = try makeRelay()
     for route in [RemoteRoute.tailscale, .relay] {

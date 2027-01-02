@@ -68,6 +68,7 @@ final class RelayRouteTests: OrbeTestCase {
     by route: RemoteRoute, through relay: RelayInstallation
   ) throws {
     let (mac, phone) = (makeMac(), makePhone())
+    phone.tailnet.turn(isUp: route == .tailscale)
     try mac.access.saveRelay(relay)
     let link = try register(phone, on: mac, by: route)
     XCTAssertEqual(mac.access.contents?.route, route)
