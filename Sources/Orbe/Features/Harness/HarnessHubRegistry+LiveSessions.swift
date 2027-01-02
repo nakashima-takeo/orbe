@@ -38,26 +38,45 @@ extension HarnessHubRegistry {
     ).quotaHints
   }
 
+  func displayQuotaModelHints(
+    for source: HarnessProbeSource, hub: HarnessHub? = nil
+  ) -> HarnessQuotaModelHints {
+    let activeHub = hub.flatMap { $0.closing ? nil : $0 }
+    if let activeHub,
+      let hints = HarnessQuotaModelHints.connectedClaude(for: activeHub.rootSession, in: activeHub)
+    {
+      return hints
+    }
+    if let activeHub, activeHub.rootSession.kind == .claude {
+      if let verified = activeHub.verifiedModelChoice(for: .claude, validFor: source),
+        !verified.options.isEmpty
+      {
+        return HarnessQuotaModelHints(claudeChoice: verified)
+      }
+      return launchModelHints(for: source)
+    }
+    return launchModelHints(for: source, hub: activeHub)
+  }
+
   func captureQuotaModelHintsObservation() -> QuotaModelHintsObservation {
     let global = quotaModelHints(preferredHub: nil)
     var byHub: [ObjectIdentifier: HarnessQuotaModelHints] = [:]
     var byConnection: [ObjectIdentifier: [String: HarnessQuotaModelHints]] = [:]
     var byCommand: [String?: HarnessQuotaModelHints] = [:]
     let claudeGeneration = adapterConfiguration?.globalGeneration(for: .claude) ?? 0
+    let claudeInstallGeneration = adapterConfiguration?.installationGeneration(for: .claude) ?? 0
+    var commands: Set<String?> = []
     for cached in modelCaches[.claude] ?? [] {
       switch cached.source {
       case .conversation(let source), .probe(let source, _):
-        let normalized = HarnessProbeSource(
-          kind: .claude, workspaceId: nil, customAdapterCommand: source.customAdapterCommand,
-          globalGeneration: claudeGeneration, workspaceGeneration: 0)
-        let hints = launchModelHints(for: normalized)
-        if hints != .empty { byCommand[source.customAdapterCommand] = hints }
+        commands.insert(source.customAdapterCommand)
       case .stored: break
       }
     }
     for hub in activeHubs where !hub.closing {
       for session in hub.sessionList where session.kind == .claude && session.process == .ready {
         guard let connection = session.connection else { continue }
+        commands.insert(connection.probeSource.customAdapterCommand)
         let choice =
           hub.verifiedModelChoice(for: .claude, validFor: connection.probeSource)
           ?? session.currentModelChoice
@@ -66,8 +85,16 @@ extension HarnessHubRegistry {
       }
       byHub[ObjectIdentifier(hub)] =
         hub.probeSourceProvider?(.claude).map {
-          launchModelHints(for: $0, hub: hub)
+          displayQuotaModelHints(for: $0, hub: hub)
         } ?? quotaModelHints(preferredHub: hub)
+    }
+    for command in commands {
+      let normalized = HarnessProbeSource(
+        kind: .claude, workspaceId: nil, customAdapterCommand: command,
+        globalGeneration: claudeGeneration, workspaceGeneration: 0,
+        installationGeneration: command == nil ? claudeInstallGeneration : 0)
+      let hints = launchModelHints(for: normalized)
+      if hints != .empty { byCommand[command] = hints }
     }
     return QuotaModelHintsObservation(
       global: global, byHub: byHub,

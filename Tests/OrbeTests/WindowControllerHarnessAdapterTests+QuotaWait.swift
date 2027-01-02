@@ -6,7 +6,8 @@ import XCTest
 
 extension WindowControllerHarnessAdapterTests {
   private func agyCommand(profile: String) -> String {
-    let base = "PROFILE=\(profile) '\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy"
+    let base =
+      "PROFILE=\(profile) '\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy --add-model gemini-pro"
     guard profile == "A" else { return base }
     return base + " "
       + HarnessRequestLog().launchArguments.map(ShellWord.quoted).joined(separator: " ")
@@ -38,7 +39,8 @@ extension WindowControllerHarnessAdapterTests {
     let hub = try Support.awaitMain {
       try await wc.harnessHubRegistry.openNew(
         Support.makeOptions(
-          workspaceId: background.id, kind: .agy, origin: origin, autoFallbackDisabled: true,
+          workspaceId: background.id, kind: .agy, model: "gemini-pro", origin: origin,
+          autoFallbackDisabled: true,
           launcher: wc.session.makeHarnessAdapterLauncher(for: background)))
     }
     return (wc, hub)

@@ -36,11 +36,12 @@ extension HarnessAutoFallbackEngineTests {
 
   func testFailedAgyRecoveryKeepsDeliveredTurnWaitingForUnknownReset() throws {
     let log = HarnessPromptLog()
+    let args = ["--add-model", "gemini-pro"] + log.launchArguments
     let (hub, world) = try startHub(
-      kind: .agy, chain: [Support.fake(.agy)],
-      launcher: Support.fakeLauncher(defaultArgs: log.launchArguments))
+      kind: .agy, model: "gemini-pro", chain: [Support.fake(.agy, "gemini-pro")],
+      launcher: Support.fakeLauncher(defaultArgs: args))
     let provider = StubHarnessUsageProvider()
-    let runtime = usageRuntime(provider, hub: hub, world: world, arguments: log.launchArguments)
+    let runtime = usageRuntime(provider, hub: hub, world: world, arguments: args)
     defer {
       Support.shutdown(hub)
       runtime.finalizeForTermination()
@@ -82,10 +83,13 @@ extension HarnessAutoFallbackEngineTests {
 
   func testUndeliveredInputUsesItsOwnAgyRecoveryWhileAnotherWorkspaceUpdatesQuota() throws {
     for (caller, other) in [(10, 100), (100, 10)] {
+      let args = ["--add-model", "gemini-pro"]
       let (hub, world) = try startHub(
-        kind: .agy, chain: [Support.fake(.agy), Support.fake(.codex)])
+        kind: .agy, model: "gemini-pro",
+        chain: [Support.fake(.agy, "gemini-pro"), Support.fake(.codex)],
+        launcher: Support.fakeLauncher(defaultArgs: args))
       let provider = StubHarnessUsageProvider()
-      let runtime = usageRuntime(provider, hub: hub, world: world)
+      let runtime = usageRuntime(provider, hub: hub, world: world, arguments: args)
       let codex = AsyncGate()
       defer {
         codex.release()
@@ -146,7 +150,7 @@ extension HarnessAutoFallbackEngineTests {
     let hub = try Support.awaitMain {
       try await runtime.hubRegistry.openNew(
         Support.makeOptions(
-          workspaceId: workspace, kind: .agy, model: "fake-small", launcher: launcher))
+          workspaceId: workspace, kind: .agy, model: "gemini-pro", launcher: launcher))
     }
     world.installTimer(on: hub)
     let settings = runtime.effectiveSettingsForWorkspace(workspace)
@@ -178,9 +182,10 @@ extension HarnessAutoFallbackEngineTests {
   func testRegisteredHubDeliversOnlyWhileItsAgyCommandIsUnchanged() throws {
     let log = HarnessRequestLog()
     let first =
-      "PROFILE=A '\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy "
+      "PROFILE=A '\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy --add-model gemini-pro "
       + log.launchArguments.map(ShellWord.quoted).joined(separator: " ")
-    let second = "PROFILE=B '\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy"
+    let second =
+      "PROFILE=B '\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy --add-model gemini-pro"
     for trigger in RecoveryTrigger.allCases {
       log.clear()
       try checkRegisteredRecovery(trigger, first: first, second: second, log: log)
@@ -199,7 +204,7 @@ extension HarnessAutoFallbackEngineTests {
       runtime.finalizeForTermination()
     }
     let workspace = UUID()
-    let world = HarnessFallbackWorld(chain: [Support.fake(.agy)])
+    let world = HarnessFallbackWorld(chain: [Support.fake(.agy, "gemini-pro")])
     var command = first
     runtime.setCustomAdapterCommandProvider { $0 == .agy ? second : nil }
     runtime.effectiveSettingsForWorkspace = { id in
@@ -263,7 +268,7 @@ extension HarnessAutoFallbackEngineTests {
     let front = UUID()
     let background = UUID()
     let command =
-      "'\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy "
+      "'\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy --add-model gemini-pro "
       + log.launchArguments.map(ShellWord.quoted).joined(separator: " ")
     var active = command
     runtime.setCustomAdapterCommandProvider { $0 == .agy ? active : nil }
@@ -272,9 +277,10 @@ extension HarnessAutoFallbackEngineTests {
       settings[SettingKeys.harnessAdapterCommandAgy] = id == front ? active : command
       return EffectiveSettings(settings)
     }
-    let world = HarnessFallbackWorld(chain: [Support.fake(.agy)])
+    let world = HarnessFallbackWorld(chain: [Support.fake(.agy, "gemini-pro")])
     try runtime.configStore.setGlobalFallbackPriority(world.chain)
-    let hub = try HarnessAgyConversationCommands().open(in: runtime, workspace: background)
+    let hub = try HarnessAgyConversationCommands().open(
+      in: runtime, workspace: background, model: "gemini-pro")
     world.installTimer(on: hub)
     refreshAgy(100, provider: provider, services: hub.recoveryServices)
     let input = "!say 回復後の回答"

@@ -121,15 +121,19 @@ extension SettingsPaletteHarnessFallbackTests {
 
     XCTAssertTrue(try rowLabels().contains("\(model) (agy)"))
     XCTAssertFalse(try rowLabels().contains("\(model) (agy) · high"))
-    runtime.effortCatalog.record(
-      .reported(kind: .agy, model: model, effort: effort, connectedAt: .now, source: second))
+    runtime.effortCatalog.markUnfetched(for: .agy, scope: .all)
     nextTurn()
     XCTAssertTrue(try rowLabels().contains("\(model) (agy) · high"))
     runtime.effortCatalog.recordFetched(
       [model: .init(options: [], recommended: nil)], for: .agy, startedAt: .now, source: second)
     nextTurn()
     XCTAssertFalse(try rowLabels().contains("\(model) (agy) · high"))
-    runtime.effortCatalog.markUnfetched(for: .agy, scope: .all)
+    runtime.effortCatalog.record(
+      .reported(kind: .agy, model: model, effort: effort, connectedAt: .now, source: second))
+    nextTurn()
+    XCTAssertTrue(try rowLabels().contains("\(model) (agy) · high"))
+    runtime.effortCatalog.recordFetched(
+      [model: .init(options: [], recommended: nil)], for: .agy, startedAt: .now, source: second)
     nextTurn()
     XCTAssertTrue(try rowLabels().contains("\(model) (agy) · high"))
   }

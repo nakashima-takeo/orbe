@@ -46,7 +46,7 @@ extension JobConversations {
       switch evaluation.unavailability {
       case .adapterUnavailable(let error): adapterProblem(error)
       case .reserved: Self.reserved
-      case .quotaReached where evaluation.requiresManualRetry:
+      case .manualRetryRequired:
         L10n.string(.harnessExhaustedReasonManualRetry, .en)
       case .quotaReached(_, let isHardLimit, let slot, let recoveryAt, _):
         Self.quota(

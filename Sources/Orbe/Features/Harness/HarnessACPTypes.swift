@@ -121,6 +121,7 @@ struct HarnessACPStartOptions {
   let deliveryQueue: DispatchQueue?
   let timing: HarnessProcess.Timing
   let processRecorder: HarnessProcessRecorder?
+  let installationGeneration: UInt64
 
   init(
     kind: HarnessAgentKind,
@@ -137,7 +138,8 @@ struct HarnessACPStartOptions {
     opening: HarnessSessionOpening = .new,
     deliveryQueue: DispatchQueue? = nil,
     timing: HarnessProcess.Timing = .default,
-    processRecorder: HarnessProcessRecorder? = nil
+    processRecorder: HarnessProcessRecorder? = nil,
+    installationGeneration: UInt64 = 0
   ) {
     self.kind = kind
     self.command = command
@@ -154,6 +156,7 @@ struct HarnessACPStartOptions {
     self.deliveryQueue = deliveryQueue
     self.timing = timing
     self.processRecorder = processRecorder
+    self.installationGeneration = installationGeneration
   }
 }
 

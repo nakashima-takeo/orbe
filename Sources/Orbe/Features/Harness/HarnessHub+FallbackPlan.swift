@@ -94,7 +94,7 @@ extension HarnessHub {
       policy.quotasByKind[.agy] = verified.quota
     }
     let needsResumeTargetMatch =
-      phase == .enteringRecovery || session.isResumingFromRecovery
+      phase == .enteringRecovery || session.hasRecoveryTracking
       || (!session.isRoot && session.process == .none && session.agyResumeTarget != nil)
     return HarnessSessionFallbackPlan(
       policy: policy, chain: launch.config.globalFallbackPriority,

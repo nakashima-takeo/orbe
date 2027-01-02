@@ -129,19 +129,22 @@ extension HarnessHub {
     }
   }
 
-  private func requiresManualRetryForCurrent(_ session: HarnessSession) -> Bool {
+  func requiresManualRetryForCurrent(
+    _ session: HarnessSession, budget: ActiveTurnBudget? = nil
+  ) -> Bool {
     guard session.kind == .agy else { return false }
     if let launch = fallbackLaunchContext() {
       let current = evaluateCurrent(
         session, policy: sessionPlan(for: session, launch: launch).policy)
-      if case .quotaReached = current.unavailability, current.requiresManualRetry {
+      if current.requiresManualRetry {
         return true
       }
     }
     guard let model = session.currentModel else { return false }
     let key = HarnessFallbackCandidateKey(kind: .agy, model: model)
-    return activeUnidentifiedLimitReasons(in: session.recoveryWait?.inProgressTurn, for: session)[
-      key] == .manualRetryRequired
+    return activeUnidentifiedLimitReasons(
+      in: budget ?? session.recoveryWait?.inProgressTurn, for: session)[key]
+      == .manualRetryRequired
   }
 
   private func refreshUsageCancellably(
@@ -191,10 +194,18 @@ extension HarnessHub {
   ) {
     guard let wait = releaseRecoveryWait(session) else { return }
     if let budget = wait.inProgressTurn {
+      guard session.process == .ready else {
+        if session.waits.isEmpty {
+          session.activityStartedAt = (!session.stopped && session.hasStartingInbox) ? now() : nil
+        }
+        onSessionTurnEnded(
+          session, result: .failed(.general(HarnessMessages.turnConnectionLostError)))
+        notify(.sessionsChanged)
+        return
+      }
       session.pendingTurnContinuation = (budget, continuation)
     } else {
-      session.markInputForRecovery(
-        allowsRecoveredLaunch: true, needsWaitingEntry: continuation == .switched)
+      session.markInputRecovered(switched: continuation == .switched)
     }
     notify(.sessionsChanged)
   }

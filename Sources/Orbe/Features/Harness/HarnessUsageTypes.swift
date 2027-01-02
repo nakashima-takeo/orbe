@@ -45,11 +45,23 @@ struct HarnessQuotaWindow: Equatable, Sendable {
     self.resetsAt = resetsAt
     self.status = status
     self.manualRetrySerial =
-      resetsAt == nil && (status == .exceeded || (clamped ?? 0) >= 1) ? manualRetrySerial : nil
+      resetsAt == nil && Self.reaches(usedFraction: clamped, status: status, threshold: .minimum)
+      ? manualRetrySerial : nil
   }
 
   var usedPercent: Int? {
-    usedFraction.map { Int(($0 * 100).rounded()) }
+    Self.usedPercent(for: usedFraction)
+  }
+
+  static func usedPercent(for fraction: Double?) -> Int? {
+    fraction.map { Int(($0 * 100).rounded()) }
+  }
+
+  static func reaches(
+    usedFraction: Double?, status: HarnessQuotaWindowStatus?, threshold: HarnessFallbackThreshold
+  ) -> Bool {
+    if threshold == .limitOnly { return status == .exceeded || (usedFraction ?? 0) >= 1.0 }
+    return status == .exceeded || (usedPercent(for: usedFraction) ?? 0) >= threshold.rawValue
   }
 
   func isExpired(at now: Date) -> Bool {
@@ -60,8 +72,7 @@ struct HarnessQuotaWindow: Equatable, Sendable {
   var isExhausted: Bool { status == .exceeded || (usedFraction ?? 0) >= 1.0 }
 
   func reaches(threshold: HarnessFallbackThreshold) -> Bool {
-    if threshold == .limitOnly { return isExhausted }
-    return status == .exceeded || (usedPercent ?? 0) >= threshold.rawValue
+    Self.reaches(usedFraction: usedFraction, status: status, threshold: threshold)
   }
 }
 
@@ -105,7 +116,9 @@ struct HarnessQuotaPool: Equatable, Sendable, Identifiable {
 
   static func agyFamily(id: String, label: String? = nil) -> String? {
     let name = "\(id) \(label ?? "")".lowercased()
-    if name.contains("3p") { return "3p" }
+    if ["3p", "third-party", "third_party", "third party"].contains(where: { name.contains($0) }) {
+      return "3p"
+    }
     return HarnessCLIQuota.agyFamily(for: name)
   }
 
@@ -317,12 +330,7 @@ struct HarnessCLIQuota: Equatable, Sendable, Identifiable {
         candidates.first { $0.id == HarnessQuotaPool.codexBasePoolId } ?? candidates.first
       return fallback.map { [$0] } ?? []
     case .agy:
-      let family = Self.agyFamily(for: model) ?? "gemini"
-      if pools.contains(where: { $0.agyFamily == family }) {
-        return candidates.first { $0.agyFamily == family }.map { [$0] } ?? []
-      }
-      guard !isPartial, let first = candidates.first, first.agyFamily == nil else { return [] }
-      return [first]
+      return applicableAgyPools(forModel: model, candidates: candidates)
     }
   }
 

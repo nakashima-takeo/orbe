@@ -170,7 +170,8 @@ extension HarnessAutoFallbackEngineTests {
       let log = HarnessPromptLog(name: "original-\(exhausted)")
       let other = HarnessPromptLog(name: "replacement-\(exhausted)")
       let fallback = HarnessPromptLog(name: "fallback-\(exhausted)")
-      let command = "'\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy "
+      let command =
+        "'\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy --add-model gemini-pro --add-model gemini-flash "
       let first = command + log.launchArguments.map(ShellWord.quoted).joined(separator: " ")
       let second = command + other.launchArguments.map(ShellWord.quoted).joined(separator: " ")
       var current = first
@@ -183,13 +184,14 @@ extension HarnessAutoFallbackEngineTests {
         return EffectiveSettings(layer)
       }
       try runtime.configStore.setGlobalFallbackPriority([
-        Support.fake(.agy, "fake-large"), Support.fake(.codex),
+        Support.fake(.agy, "gemini-flash"), Support.fake(.codex),
       ])
-      let hub = try HarnessAgyConversationCommands().open(in: runtime, workspace: workspace)
+      let hub = try HarnessAgyConversationCommands().open(
+        in: runtime, workspace: workspace, model: "gemini-pro")
       let pool = exhausted ? "gemini" : "3p"
       hub.submitHuman(
         "!await-file \(gate.path)\n"
-          + #"!prompt-error-on agy/fake-small -32003 {"poolId":"\#(pool)"}"#)
+          + #"!prompt-error-on agy/gemini-pro -32003 {"poolId":"\#(pool)"}"#)
       pumpMain(until: { log.texts.count == 1 }, "設定変更前の配信")
       current = second
       for (target, used) in [(first, 10), (second, exhausted ? 10 : 100)] {
@@ -202,7 +204,7 @@ extension HarnessAutoFallbackEngineTests {
       XCTAssertEqual(other.texts.count, 0)
       XCTAssertEqual(fallback.texts.count, exhausted ? 1 : 0)
       XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.kind, exhausted ? .codex : .agy)
-      XCTAssertEqual(Probe.modelSwitches(hub).map(\.current), exhausted ? [] : ["fake-large"])
+      XCTAssertEqual(Probe.modelSwitches(hub).map(\.current), exhausted ? [] : ["gemini-flash"])
     }
   }
 }

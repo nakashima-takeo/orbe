@@ -68,7 +68,7 @@ final class HarnessRuntime {
       modelProbeStore
       ?? HarnessModelProbeStore(
         provider: HarnessModelProbeProviderFactory.make(adapterResolver: adapterResolver))
-    effortCatalog = HarnessEffortCatalog(store: conversationStore)
+    effortCatalog = HarnessEffortCatalog()
     self.hookRunner = hookRunner ?? HarnessHookRunner()
     hubRegistry.hookRunner = self.hookRunner
     hubRegistry.adapterConfiguration = configuration
@@ -159,11 +159,12 @@ final class HarnessRuntime {
       try? adapterResolver.resolveCommand(
         for: .agy, customCommand: customCommand, path: adapterResolver.pathProvider())
     }
+    usageStore.settleShellPATH = { _ = ShellPATH.shared.value(wait: .settled) }
     modelProbeStore.isAdapterMutating = isAdapterMutating
-    hubRegistry.probeSourceProvider = { [weak self] kind, workspaceId in
-      self?.probeSource(for: kind, workspaceId: workspaceId)
+    hubRegistry.probeSourceProvider = { [weak self] kind, workspaceId, cwd in
+      self?.probeSource(for: kind, workspaceId: workspaceId, cwd: cwd)
     }
-    hubRegistry.onUsageSignal = { [weak usageStore] signal in
+    hubRegistry.setUsageSignalHandler { [weak usageStore] signal in
       usageStore?.handleSignal(signal)
     }
     hubRegistry.agyQuotaVerifier = { [weak usageStore] model, usage, workspaceId in
@@ -187,9 +188,10 @@ final class HarnessRuntime {
       self?.probeSource(for: kind, workspaceId: workspaceId, customAdapterCommand: command)
     }
     modelProbeStore.settleShellPATH = { _ = ShellPATH.shared.value(wait: .settled) }
-    modelProbeStore.commitModelCache = { [weak hubRegistry] choice, origin, source in
+    modelProbeStore.commitModelCache = { [weak hubRegistry] choice, origin, source, expired in
       hubRegistry?.commitModelCache(
-        kind: source.kind, choice: choice, origin: origin, source: source) ?? .failed
+        kind: source.kind, choice: choice, origin: origin, source: source,
+        expiredWorkspaces: expired) ?? .failed
     }
     modelProbeStore.effortCatalog = effortCatalog
     modelProbeStore.canLaunchCLI = { [weak configStore] folder in
@@ -210,9 +212,9 @@ final class HarnessRuntime {
       guard let self else { throw HarnessHubError.hubClosed }
       return try await self.listModels(input, workspaceId: workspaceId, currentHub: hub)
     }
-    hubRegistry.agentModelOptionsProbe = { [weak self] kind, condition, workspaceId in
+    hubRegistry.agentModelOptionsProbe = { [weak self] kind, condition, workspaceId, cwd in
       guard let self else { return nil }
-      let source = self.probeSource(for: kind, workspaceId: workspaceId)
+      let source = self.probeSource(for: kind, workspaceId: workspaceId, cwd: cwd)
       return await self.probeModels(from: source, condition: condition)
     }
   }
@@ -347,8 +349,8 @@ extension HarnessRuntime {
       adapterStatuses: adapterStatuses ?? inspectAdapters(settings: settings),
       hubRegistry: hubRegistry, currentHub: currentHub,
       source: {
-        probeSource(for: $0, workspaceId: workspaceId, settings: settings).inDirectory(
-          currentHub?.cwd ?? cwd)
+        probeSource(
+          for: $0, workspaceId: workspaceId, settings: settings, cwd: currentHub?.cwd ?? cwd)
       })
   }
 }

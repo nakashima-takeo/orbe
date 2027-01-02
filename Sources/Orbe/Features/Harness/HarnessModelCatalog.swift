@@ -41,6 +41,12 @@ struct HarnessModelCatalogResolvedOptions: Equatable, Sendable {
 
   var modelNames: [String] { options.map(\.value) }
 
+  func overridingQuotaHints(with choice: HarnessModelChoice) -> Self {
+    Self(
+      source: source, options: options, currentModel: currentModel,
+      quotaHints: quotaHints.overriding(with: choice))
+  }
+
   func preservesModels(over origin: HarnessModelCacheOrigin) -> Bool {
     source == .live || (origin == .cliModels && currentModel != nil)
   }
@@ -142,8 +148,16 @@ enum HarnessModelCatalog {
       current.rootSession.connection == nil || current.rootSession.matchesModelSource(source)
     {
       guard current.rootSession.process == .ready else { return .empty }
-      return HarnessModelCatalogResolvedOptions(
+      let resolved = HarnessModelCatalogResolvedOptions(
         source: .live, choice: current.rootSession.currentModelChoice)
+      let effectiveSource = source ?? current.rootSession.connection?.probeSource
+      if kind == .claude, let effectiveSource,
+        let verified = current.verifiedModelChoice(for: kind, validFor: effectiveSource),
+        !verified.options.isEmpty
+      {
+        return resolved.overridingQuotaHints(with: verified)
+      }
+      return resolved
     }
 
     var live: HarnessModelCatalogResolvedOptions?
@@ -198,10 +212,7 @@ enum HarnessModelCatalog {
         }
       }
     }
-    let usesCallerRoot =
-      caller.isRoot && caller.kind == kind && caller.process == .ready
-      && caller.matchesModelSource(source)
-    if !usesCallerRoot, kind == .claude, let source, !hub.closing,
+    if kind == .claude, let source, !hub.closing,
       let verified = hub.verifiedModelChoice(for: kind, validFor: source)
     {
       let resolved = HarnessModelCatalogResolvedOptions(

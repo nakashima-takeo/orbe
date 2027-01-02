@@ -104,7 +104,12 @@ extension HarnessUsageStoreTests {
         XCTAssertFalse(store.isAnyRefreshing)
         continue
       }
-      XCTAssertTrue(store.quota(for: .agy).isRefreshing)
+      XCTAssertTrue(store.isAnyRefreshing)
+      XCTAssertEqual(
+        store.displayedAgyQuota(command: "a acp", adapter: provider.agyAdapter(for: "a acp"))?
+          .isRefreshing,
+        true)
+      XCTAssertFalse(store.quota(for: .agy).isRefreshing)
       provider.outcomes.set([.agy: .loaded(pools: [exhausted], overage: nil)])
       first.release()
       XCTAssertEqual(try value(earlier), verified)
@@ -157,13 +162,17 @@ extension HarnessUsageStoreTests {
     let pools = [pool("gemini"), pool("3p", used: 1, resetsAt: baseDate + 120)]
     provider.outcomes.set([.agy: .loaded(pools: pools, overage: nil)])
     let observer = store.addChangeObserver { kind in
-      guard kind == .agy, store.quota(for: kind).state == .loaded else { return }
-      store.handleSignal(.quotaStatusUpdated(kind: .agy, status: HarnessACPQuotaStatus(pools: [])))
+      guard kind == .agy, store.agyQuota(for: Self.agyAdapter)?.state == .loaded else { return }
+      store.handleSignal(
+        .quotaStatusUpdated(
+          kind: .agy, status: HarnessACPQuotaStatus(pools: []),
+          agyAdapterCommand: Self.agyAdapter))
     }
     defer { store.removeChangeObserver(observer) }
     let task = verify(store, model: "claude-sonnet-4", workspaceId: UUID())
     XCTAssertEqual(
       try value(task), HarnessFallbackFixtures.verifiedAgyExhaustion(pools[1], other: [pools[0]]))
+    XCTAssertEqual(store.agyQuota(for: Self.agyAdapter)?.state, .unavailable)
     XCTAssertEqual(store.quota(for: .agy).state, .unavailable)
   }
 

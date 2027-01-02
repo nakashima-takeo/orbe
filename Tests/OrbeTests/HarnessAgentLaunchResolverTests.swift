@@ -250,4 +250,25 @@ final class HarnessAgentLaunchResolverTests: OrbeTestCase {
     XCTAssertFalse(message.contains("m31"), message)
     XCTAssertTrue(message.contains(#"ListModels(cli: "codex", refresh: true)"#), message)
   }
+
+  func testEmptyPriorityChainRejectsManualRetryRequiredCallerWithExplicitReason() throws {
+    let undated = try XCTUnwrap(
+      HarnessQuotaWindow(usedFraction: 1, resetsAt: nil, status: .exceeded, manualRetrySerial: 5))
+    let agyExhausted = Fixture.quota(
+      .agy, pools: [HarnessQuotaPool(id: "gemini", label: nil, fiveHour: undated, weekly: nil)])
+    let req = HarnessAgentLaunchRequest(
+      explicitKind: nil, explicitModel: nil, explicitEffort: nil, globalChain: [],
+      callerKind: .agy, callerModel: "gemini-pro", lastManualModel: nil,
+      policy: Fixture.policy(quotas: [agyExhausted]))
+    let resolution = resolve(req)
+    guard case .allFallbackCandidatesUnavailable(let evaluations, true, nil) = resolution else {
+      return XCTFail("空チェーンでも手動再試行必須の親を継承せず拒否するべき: \(resolution)")
+    }
+    XCTAssertEqual(evaluations.count, 1)
+    XCTAssertTrue(evaluations[0].requiresManualRetry)
+    let message = HarnessMessages.fallbackExhaustedChildError(
+      evaluations: evaluations, explicitOnly: true, probeFailure: nil, now: Fixture.now)
+    XCTAssertTrue(
+      message.contains(L10n.string(.harnessExhaustedReasonManualRetry, .ja)), message)
+  }
 }

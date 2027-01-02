@@ -113,6 +113,9 @@ extension HarnessHub {
     if attempt.oldKind == .claude { onQuotaModelHintsSourceChanged?() }
     recordAvailableCommands(of: session)
     notify(.contextUsageChanged(sessionId: session.id, usage: nil))
+    for signal in newConn.initialQuotaSignals(for: session.kind, committing: true) {
+      onSessionUsageSignal(signal)
+    }
     if newConn.info.supportsQuota {
       onUsageSignal?(.quotaCapableSessionConnected(kind: session.kind))
     }

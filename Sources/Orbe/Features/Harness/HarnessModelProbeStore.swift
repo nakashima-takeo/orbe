@@ -4,7 +4,7 @@ import Observation
 @MainActor
 @Observable
 final class HarnessModelProbeStore {
-  private struct ProbeKey: Hashable {
+  struct ProbeKey: Hashable {
     let kind: HarnessAgentKind
     let customAdapterCommand: String?
     let cwd: String?
@@ -16,20 +16,36 @@ final class HarnessModelProbeStore {
     }
   }
 
-  private struct RunningProbe {
+  struct RunningProbe {
     let serial: UInt64
+    let initialSource: HarnessProbeSource
     var settledSource: HarnessProbeSource?
+    var requestingWorkspaces: Set<UUID> = []
+    var hasUnscopedRequester = false
+    var expiredWorkspaces: Set<UUID> = []
     let task: Task<HarnessModelProbeResponse, Never>
+
+    var hasRequesters: Bool { hasUnscopedRequester || !requestingWorkspaces.isEmpty }
+
+    mutating func addRequester(workspaceId: UUID?) {
+      if let workspaceId {
+        requestingWorkspaces.insert(workspaceId)
+      } else {
+        hasUnscopedRequester = true
+      }
+    }
   }
 
-  private struct EffortQuery {
+  struct EffortQuery {
     let kind: HarnessAgentKind
+    let workspaceId: UUID?
+    let customAdapterCommand: String?
     let task: Task<String?, Never>
   }
 
-  private var installWaiters: [UUID: HarnessProbeSource] = [:]
-  private var statuses: [(source: HarnessProbeSource, status: HarnessModelProbeStatus)] = []
-  private(set) var cacheRevision: UInt64 = 0
+  var installWaiters: [UUID: HarnessProbeSource] = [:]
+  var statuses: [(source: HarnessProbeSource, status: HarnessModelProbeStatus)] = []
+  var cacheRevision: UInt64 = 0
   private(set) var isTerminating = false
 
   @ObservationIgnored
@@ -49,18 +65,18 @@ final class HarnessModelProbeStore {
   @ObservationIgnored
   var commitModelCache:
     @MainActor (
-      HarnessModelChoice, HarnessModelCacheOrigin, HarnessProbeSource
-    ) -> HarnessModelCacheCommitResult = { _, _, _ in .failed }
+      HarnessModelChoice, HarnessModelCacheOrigin, HarnessProbeSource, Set<UUID>
+    ) -> HarnessModelCacheCommitResult = { _, _, _, _ in .failed }
 
   @ObservationIgnored var effortCatalog = HarnessEffortCatalog()
   @ObservationIgnored var canLaunchCLI: @MainActor (_ folder: String) -> Bool = { _ in false }
 
-  @ObservationIgnored private let provider: any HarnessModelProbeProvider
-  @ObservationIgnored private var runningProbes: [ProbeKey: RunningProbe] = [:]
-  @ObservationIgnored private var inFlight: [UInt64: Task<HarnessModelProbeResponse, Never>] = [:]
-  @ObservationIgnored private var effortQueries: [UInt64: EffortQuery] = [:]
-  @ObservationIgnored private var nextSerial: UInt64 = 0
-  @ObservationIgnored private var activeProbeCounts: [HarnessAgentKind: Int] = [:]
+  @ObservationIgnored let provider: any HarnessModelProbeProvider
+  @ObservationIgnored var runningProbes: [ProbeKey: RunningProbe] = [:]
+  @ObservationIgnored var inFlight: [UInt64: Task<HarnessModelProbeResponse, Never>] = [:]
+  @ObservationIgnored var effortQueries: [UInt64: EffortQuery] = [:]
+  @ObservationIgnored var nextSerial: UInt64 = 0
+  @ObservationIgnored var activeProbeCounts: [HarnessAgentKind: Int] = [:]
 
   init(provider: any HarnessModelProbeProvider) {
     self.provider = provider
@@ -87,7 +103,7 @@ final class HarnessModelProbeStore {
       })
   }
 
-  private func setStatus(_ status: HarnessModelProbeStatus, for source: HarnessProbeSource) {
+  func setStatus(_ status: HarnessModelProbeStatus, for source: HarnessProbeSource) {
     statuses.removeAll { $0.source.hasSameTarget(as: source) }
     if status != .idle { statuses.append((source, status)) }
   }
@@ -107,8 +123,11 @@ final class HarnessModelProbeStore {
     guard !isTerminating else { return respond(.failed(HarnessMessages.modelProbeTerminating)) }
     let kind = source.kind
     let key = ProbeKey(source)
-    let running = runningProbes[key]
-    if let running, running.settledSource?.hasSameTarget(as: source) != false {
+    if var running = runningProbes[key],
+      running.settledSource?.hasSameTarget(as: source) != false
+    {
+      running.addRequester(workspaceId: source.workspaceId)
+      runningProbes[key] = running
       return await .joined(by: source, task: running.task)
     }
     guard needsProbe(for: source, condition: condition) else {
@@ -124,8 +143,11 @@ final class HarnessModelProbeStore {
       }
       return respond(.failed(HarnessMessages.modelProbeAdapterMutating))
     }
-    running?.task.cancel()
-    if let previous = running?.settledSource { setStatus(.idle, for: previous) }
+    if let previous = runningProbes[key] {
+      previous.task.cancel()
+      setStatus(.idle, for: previous.initialSource)
+      if let settled = previous.settledSource { setStatus(.idle, for: settled) }
+    }
     beginProbe(kind)
     setStatus(.fetching, for: source)
     nextSerial &+= 1
@@ -143,8 +165,11 @@ final class HarnessModelProbeStore {
       return HarnessModelProbeResponse(
         source: target, result: result ?? .failed(HarnessMessages.modelProbeTerminating))
     }
-    runningProbes[key] = RunningProbe(
-      serial: serial, settledSource: kind == .agy ? nil : source, task: task)
+    var running = RunningProbe(
+      serial: serial, initialSource: source, settledSource: kind == .agy ? nil : source,
+      task: task)
+    running.addRequester(workspaceId: source.workspaceId)
+    runningProbes[key] = running
     inFlight[serial] = task
     return await .joined(by: source, task: task)
   }
@@ -160,20 +185,23 @@ final class HarnessModelProbeStore {
     guard !isTerminating, let install = installTask(kind) else {
       return await fetchModels(from: source, condition: condition)
     }
+    guard !Task.isCancelled else {
+      return .init(source: source, result: .failed(HarnessMessages.modelProbeCancelled))
+    }
     let waiter = UUID()
     installWaiters[waiter] = source
-    let task = Task { @MainActor [weak self] () -> HarnessModelProbeResponse in
-      await install.value
-      guard let self else { return .init(source: source, result: .invalidated) }
-      guard self.installWaiters.removeValue(forKey: waiter) != nil,
-        let current = self.probeSourceProvider(kind, command, workspaceId)
-      else {
-        return .init(source: source, result: .invalidated)
-      }
-      return await self.fetchModels(from: current.inDirectory(cwd), condition: condition)
+    do {
+      try await HarnessTaskWait.value(of: install)
+    } catch {
+      installWaiters.removeValue(forKey: waiter)
+      return .init(source: source, result: .failed(HarnessMessages.modelProbeCancelled))
     }
-    return (try? await HarnessTaskWait.value(of: task))
-      ?? .init(source: source, result: .failed(HarnessMessages.modelProbeCancelled))
+    guard installWaiters.removeValue(forKey: waiter) != nil,
+      let current = probeSourceProvider(kind, command, workspaceId)
+    else {
+      return .init(source: source, result: .invalidated)
+    }
+    return await fetchModels(from: current.inDirectory(cwd), condition: condition)
   }
 
   func fetchCLIEffort(
@@ -206,7 +234,8 @@ final class HarnessModelProbeStore {
       self?.effortQueries[serial] = nil
       return Task.isCancelled ? nil : value
     }
-    effortQueries[serial] = EffortQuery(kind: kind, task: task)
+    effortQueries[serial] = EffortQuery(
+      kind: kind, workspaceId: workspaceId, customAdapterCommand: command, task: task)
     return await withTaskCancellationHandler {
       await task.value
     } onCancel: {
@@ -223,21 +252,29 @@ final class HarnessModelProbeStore {
   ) {
     if scope != .installation {
       installWaiters = installWaiters.filter { _, source in
-        if case .workspace(let id, _, _) = scope, source.workspaceId != id { return true }
-        return source.kind != kind
+        guard source.kind == kind else { return true }
+        if case .workspace(let id, _, let commands) = scope {
+          return source.workspaceId != id || !commands.includes(source.customAdapterCommand)
+        }
+        return false
       }
     }
-    for (key, running) in runningProbes where key.kind == kind {
-      runningProbes[key] = nil
-      running.task.cancel()
-    }
+    invalidateRunningProbes(for: kind, scope: scope)
     for query in effortQueries.values where query.kind == kind {
-      query.task.cancel()
+      switch scope {
+      case .all, .installation:
+        query.task.cancel()
+      case .workspace(let id, _, let commands):
+        guard query.workspaceId == id, commands.includes(query.customAdapterCommand) else {
+          continue
+        }
+        query.task.cancel()
+      }
     }
     statuses.removeAll { item in
-      guard item.source.kind == kind else { return false }
-      if case .workspace(let id, _, _) = scope, item.status != .fetching {
-        return item.source.workspaceId == id
+      guard item.source.kind == kind, item.status != .fetching else { return false }
+      if case .workspace(let id, _, let commands) = scope {
+        return item.source.workspaceId == id && commands.includes(item.source.customAdapterCommand)
       }
       return true
     }
@@ -247,6 +284,7 @@ final class HarnessModelProbeStore {
   func markTerminating() {
     guard !isTerminating else { return }
     isTerminating = true
+    installWaiters.removeAll()
     runningProbes.removeAll()
     for task in inFlight.values {
       task.cancel()
@@ -269,115 +307,5 @@ final class HarnessModelProbeStore {
   func forceImmediateShutdownForExit() {
     markTerminating()
     provider.signalImmediateStopAll()
-  }
-
-}
-
-extension HarnessModelProbeStore {
-  private func finishProbe(
-    from source: HarnessProbeSource,
-    key: ProbeKey,
-    serial: UInt64,
-    startedAt: ContinuousClock.Instant,
-    outcome: HarnessModelProbeOutcome
-  ) -> HarnessModelProbeResult {
-    let kind = source.kind
-    endProbe(kind)
-    inFlight[serial] = nil
-    let isCurrent = runningProbes[key]?.serial == serial
-    if isCurrent { runningProbes[key] = nil }
-    guard !isTerminating, !Task.isCancelled, isCurrent else {
-      return .failed(HarnessMessages.modelProbeCancelled)
-    }
-    let current = probeSourceProvider(kind, source.customAdapterCommand, source.workspaceId)
-    guard current?.inDirectory(source.cwd).hasSameTarget(as: source) == true else {
-      setStatus(.idle, for: source)
-      return .failed(HarnessMessages.modelProbeCancelled)
-    }
-    switch outcome {
-    case .fetched(let choice, let origin, let efforts):
-      let confirmed = effortCatalog.recordFetched(
-        efforts, for: kind, startedAt: startedAt, source: source)
-      return finishFetched(from: source, choice: choice, origin: origin, efforts: confirmed)
-    case .unavailable(let message), .failed(let message):
-      let sanitized = HarnessTextSanitizer.sanitizeErrorMessage(
-        message, fallback: HarnessMessages.modelProbeInvalidResponse)
-      let key: L10nKey?
-      if case .unavailable = outcome, case .unsupportedCustomCommand = source.agyModels {
-        key = .harnessModelProbeUnknownTarget
-      } else {
-        key = nil
-      }
-      setStatus(.failed(sanitized, key: key), for: source)
-      return .failed(sanitized, key: key)
-    }
-  }
-
-  private func finishFetched(
-    from source: HarnessProbeSource,
-    choice: HarnessModelChoice,
-    origin: HarnessModelCacheOrigin,
-    efforts: [String: HarnessEffortCandidates]
-  ) -> HarnessModelProbeResult {
-    switch commitModelCache(choice, origin, source) {
-    case .saved:
-      cacheRevision &+= 1
-    case .preservedAuthoritative:
-      break
-    case .failed:
-      setStatus(.failed(HarnessMessages.modelProbeSaveFailed), for: source)
-      return .failed(HarnessMessages.modelProbeSaveFailed)
-    }
-    setStatus(.idle, for: source)
-    return .fetched(choice, origin: origin, efforts: efforts)
-  }
-
-  private func beginProbe(_ kind: HarnessAgentKind) {
-    activeProbeCounts[kind, default: 0] += 1
-  }
-
-  private func endProbe(_ kind: HarnessAgentKind) {
-    let remaining = (activeProbeCounts[kind] ?? 1) - 1
-    activeProbeCounts[kind] = remaining > 0 ? remaining : nil
-  }
-}
-
-extension HarnessModelProbeStore {
-  private func settledSource(
-    of source: HarnessProbeSource, serial: UInt64
-  ) async -> HarnessProbeSource? {
-    guard source.kind == .agy else { return source }
-    let settling = Task.detached { [settleShellPATH] in settleShellPATH() }
-    guard (try? await HarnessTaskWait.value(of: settling)) != nil,
-      let current = probeSourceProvider(
-        source.kind, source.customAdapterCommand, source.workspaceId)
-    else { return nil }
-    var settled = source
-    settled.agyModels = current.inDirectory(source.cwd).agyModels
-    let key = ProbeKey(source)
-    if runningProbes[key]?.serial == serial {
-      runningProbes[key]?.settledSource = settled
-      if !source.hasSameTarget(as: settled) {
-        setStatus(.idle, for: source)
-        setStatus(.fetching, for: settled)
-      }
-    }
-    return settled
-  }
-
-  private func needsProbe(
-    for source: HarnessProbeSource, condition: HarnessModelProbeCondition
-  ) -> Bool {
-    return switch condition {
-    case .always:
-      true
-    case .modelsMissing:
-      liveModelChoice(source) == nil && cachedModelChoice(source)?.options.isEmpty != false
-    case .effortsMissing(let model):
-      effortCatalog.fetchedCandidates(for: source)[model] == nil
-    case .modelsOrEffortsMissing:
-      needsProbe(for: source, condition: .modelsMissing)
-        || effortCatalog.fetchedCandidates(for: source).isEmpty
-    }
   }
 }

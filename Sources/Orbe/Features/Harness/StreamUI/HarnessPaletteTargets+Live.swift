@@ -85,8 +85,10 @@ extension HarnessModelPaletteTarget {
       }
     }
     guard case .explicit(let requested) = selection.model else {
-      hub.recordExplicitAgyRetry()
-      return .switched(kind: rootKind, model: hub.sessionSnapshot(id: "s1")?.model)
+      return switch await hub.confirmCurrentModel() {
+      case .changed: .switched(kind: rootKind, model: hub.sessionSnapshot(id: "s1")?.model)
+      case .rejected(let reason): .rejected(reason)
+      }
     }
     switch await hub.setModel(requested, origin: .manual) {
     case .switched(let model): return .switched(kind: rootKind, model: model)
@@ -125,7 +127,30 @@ extension HarnessEffortPaletteTarget {
   static func live(
     stream: HarnessStreamModel, hub: HarnessHub, efforts: HarnessDefaultEffortSource
   ) -> HarnessEffortPaletteTarget {
-    HarnessEffortPaletteTarget(
+    let liveEfforts = HarnessDefaultEffortSource(
+      configStore: efforts.configStore,
+      probeStore: efforts.probeStore,
+      folder: efforts.folder,
+      probeSource: { [weak hub] kind in
+        guard let hub, !hub.closing, let conn = hub.rootSession.connection,
+          hub.rootSession.kind == kind
+        else { return nil }
+        if let resolved = efforts.probeStore.probeSourceProvider(
+          kind, conn.probeSource.customAdapterCommand, hub.contextWorkspaceId)
+        {
+          return resolved
+        }
+        let current = efforts.probeSource(kind)
+        return HarnessProbeSource(
+          kind: kind, workspaceId: hub.contextWorkspaceId,
+          customAdapterCommand: conn.probeSource.customAdapterCommand,
+          agyModels: conn.probeSource.agyModels,
+          globalGeneration: current?.globalGeneration ?? conn.probeSource.globalGeneration,
+          workspaceGeneration: current?.workspaceGeneration ?? conn.probeSource.workspaceGeneration,
+          installationGeneration: current?.installationGeneration
+            ?? conn.probeSource.installationGeneration)
+      })
+    return HarnessEffortPaletteTarget(
       readState: { [weak stream, weak hub] in
         guard let hub = boundLiveHub(stream, hub), stream?.hasActiveInquiry != true else {
           return nil
@@ -153,7 +178,7 @@ extension HarnessEffortPaletteTarget {
         }
         return await hub.setEffort(value)
       },
-      efforts: efforts
+      efforts: liveEfforts
     )
   }
 }

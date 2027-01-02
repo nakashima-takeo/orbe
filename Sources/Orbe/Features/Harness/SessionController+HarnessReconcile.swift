@@ -23,7 +23,12 @@ extension SessionController {
         }
         reconcileHarnessTabsAfterChange(trigger)
         if case .adapterCommandChanged(let kind, _, _) = trigger {
-          harnessRuntime.notifyFallbackPolicyChanged(.adapterConfiguration([kind]))
+          let targetHubIds: Set<ObjectIdentifier>? =
+            scope == .global
+            ? nil
+            : harnessRuntime.hubRegistry.activeHubIds(inWorkspace: target.id)
+          harnessRuntime.notifyFallbackPolicyChanged(
+            .adapterConfiguration([kind]), targetHubIds: targetHubIds)
         }
       }
     }

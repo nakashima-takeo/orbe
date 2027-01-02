@@ -29,10 +29,21 @@ extension HarnessRuntime {
     }
     switch reason {
     case .adapterConfiguration(let kinds):
-      if case .adapterConfiguration(let previous) = changes.first?.reason {
-        changes[0] = PolicyChange(reason: .adapterConfiguration(previous.union(kinds)))
+      if let index = changes.firstIndex(where: {
+        if case .adapterConfiguration = $0.reason {
+          return $0.targetHubIds == targetHubIds
+        }
+        return false
+      }), case .adapterConfiguration(let previous) = changes[index].reason {
+        changes[index] = PolicyChange(
+          reason: .adapterConfiguration(previous.union(kinds)), targetHubIds: targetHubIds)
       } else {
-        changes.insert(change, at: 0)
+        let insertAt =
+          changes.firstIndex(where: {
+            if case .adapterConfiguration = $0.reason { return false }
+            return true
+          }) ?? changes.endIndex
+        changes.insert(change, at: insertAt)
       }
     case .usage(let kind, let isManual):
       let sameTargets = changes.indices.filter { changes[$0].targetHubIds == targetHubIds }
@@ -60,8 +71,11 @@ extension HarnessRuntime {
   }
 
   private func deliverFallbackPolicyChanges(_ changes: [PolicyChange]) {
-    guard let first = changes.first else { return }
-    hubRegistry.clearVerifiedModelChoicesIfNeeded(for: first.reason)
+    guard !changes.isEmpty else { return }
+    for change in changes {
+      hubRegistry.clearVerifiedModelChoicesIfNeeded(
+        for: change.reason, targetHubIds: change.targetHubIds)
+    }
     policySignals.bump()
     for change in changes {
       hubRegistry.broadcastFallbackPolicyChange(change.reason, targetHubIds: change.targetHubIds)

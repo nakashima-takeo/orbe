@@ -8,6 +8,7 @@ enum HarnessFallbackThreshold: Int, CaseIterable, Equatable, Sendable {
   case percent85 = 85
 
   static let defaultValue: Self = .limitOnly
+  static let minimum: Self = allCases.min { $0.rawValue < $1.rawValue } ?? .limitOnly
 
   var nextCycled: Self {
     let all = Self.allCases

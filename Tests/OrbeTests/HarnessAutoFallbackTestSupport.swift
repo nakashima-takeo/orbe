@@ -125,7 +125,7 @@ final class HarnessAgyConnectionWorld {
   }
 
   func load(_ percent: Int) {
-    let pool = HarnessFallbackFixtures.pool("gemini", fiveHour: percent, resetsIn: nil)
+    let pool = HarnessFallbackFixtures.pool("plan", fiveHour: percent, resetsIn: nil)
     world.quotas[.agy] = HarnessFallbackFixtures.quota(.agy, pools: [pool])
   }
 

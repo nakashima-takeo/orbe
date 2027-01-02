@@ -181,22 +181,9 @@ extension WindowController {
   func harnessQuotaModelHints(for tab: WorkspaceTab?) -> HarnessQuotaModelHints {
     let liveHub: HarnessHub? =
       if case .live(let hub) = tab?.harnessBody?.binding, !hub.closing { hub } else { nil }
-    if let hub = liveHub,
-      let hints = HarnessQuotaModelHints.connectedClaude(for: hub.rootSession, in: hub)
-    {
-      return hints
-    }
     let workspace = tab.flatMap { store.workspaceIndex(of: $0) }.map { workspaces[$0] } ?? current
     let source = harnessRuntime.probeSource(for: .claude, workspaceId: workspace.id)
-    if let hub = liveHub, hub.rootSession.kind == .claude {
-      if let verified = hub.verifiedModelChoice(for: .claude, validFor: source),
-        !verified.options.isEmpty
-      {
-        return HarnessQuotaModelHints(claudeChoice: verified)
-      }
-      return harnessHubRegistry.launchModelHints(for: source)
-    }
-    return harnessHubRegistry.launchModelHints(for: source, hub: liveHub)
+    return harnessHubRegistry.displayQuotaModelHints(for: source, hub: liveHub)
   }
 
   @MainActor

@@ -7,11 +7,33 @@ struct HarnessInboxItem: Equatable, Sendable {
     case afterTurn
   }
 
-  struct Recovery: Equatable, Sendable {
-    let connectionToken: UInt64
-    let modelRevision: UInt64
-    let allowsRecoveredLaunch: Bool
-    let needsWaitingEntry: Bool
+  enum Recovery: Equatable, Sendable {
+    case waitingEntryRecorded(connectionToken: UInt64, modelRevision: UInt64)
+    case recoveredSameCandidate(connectionToken: UInt64, modelRevision: UInt64)
+    case recoveredSwitched(connectionToken: UInt64, modelRevision: UInt64)
+
+    func matches(connectionToken: UInt64, modelRevision: UInt64) -> Bool {
+      switch self {
+      case .waitingEntryRecorded(let token, let revision),
+        .recoveredSameCandidate(let token, let revision),
+        .recoveredSwitched(let token, let revision):
+        token == connectionToken && revision == modelRevision
+      }
+    }
+
+    var isRecoveredLaunch: Bool {
+      switch self {
+      case .waitingEntryRecorded: false
+      case .recoveredSameCandidate, .recoveredSwitched: true
+      }
+    }
+
+    var needsWaitingEntry: Bool {
+      switch self {
+      case .waitingEntryRecorded, .recoveredSameCandidate: false
+      case .recoveredSwitched: true
+      }
+    }
   }
 
   var id = UUID()

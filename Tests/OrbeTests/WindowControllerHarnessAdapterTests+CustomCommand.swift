@@ -68,22 +68,38 @@ extension WindowControllerHarnessAdapterTests {
     HarnessModelProbeProviderFactory.makeOverride = { provider }
     let otherDir = TestScratch.caseDir.appendingPathComponent("ws-probe-other", isDirectory: true)
     try FileManager.default.createDirectory(at: otherDir, withIntermediateDirectories: true)
+    var otherOverride = SettingsLayer()
+    otherOverride[SettingKeys.harnessAdapterCommandCodex] = "background-old-adapter"
     let wc = try restoreWorkspaces([
       WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: []),
-      WorkspaceState(name: "other", rootPath: otherDir.path, activeTab: 0, tabs: []),
+      WorkspaceState(
+        name: "other", rootPath: otherDir.path, activeTab: 0, tabs: [],
+        settingsOverride: otherOverride),
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.session.finalizeHarnessForTermination()
     }
     let gate = AsyncGate()
-    provider.gates.set([gate])
+    let frontGate = AsyncGate()
+    defer {
+      gate.release()
+      frontGate.release()
+    }
+    provider.gates.set([gate, frontGate])
     let probeStore = wc.harnessRuntime.modelProbeStore
     let task = Task { @MainActor in
       await probeStore.fetchModels(
-        for: .codex, customAdapterCommand: .some("background-old-adapter"), condition: .always)
+        for: .codex, customAdapterCommand: .some("background-old-adapter"),
+        workspaceId: wc.workspaces[1].id, condition: .always)
     }
     pumpMain(until: { gate.hasEntered })
+    let frontTask = Task { @MainActor in
+      await probeStore.fetchModels(
+        for: .codex, customAdapterCommand: .some(nil),
+        workspaceId: wc.workspaces[0].id, condition: .always)
+    }
+    pumpMain(until: { frontGate.hasEntered })
 
     wc.session.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandCodex, fakeACPCommand(cliStyle: "codex")),
@@ -91,9 +107,15 @@ extension WindowControllerHarnessAdapterTests {
     pumpMain(until: { gate.wasCancelled })
 
     XCTAssertTrue(gate.wasCancelled)
-    XCTAssertEqual(probeStore.status(for: .codex), .idle)
+    XCTAssertFalse(frontGate.wasCancelled)
+    let bgSource = wc.harnessRuntime.probeSource(
+      for: .codex, workspaceId: wc.workspaces[1].id, customAdapterCommand: "background-old-adapter")
+    XCTAssertEqual(probeStore.status(for: bgSource), .idle)
+    XCTAssertEqual(probeStore.status(for: .codex), .fetching)
     _ = try Support.awaitMain { await task.value }
-    XCTAssertNil(wc.harnessHubRegistry.cachedModelChoice(for: .codex))
+    frontGate.release()
+    _ = try Support.awaitMain { await frontTask.value }
+    XCTAssertNil(wc.harnessHubRegistry.cachedModelChoice(for: .codex, validFor: bgSource))
   }
 
   func testWorkspacePickerOffersFetchDuringAndAfterAnotherWorkspaceConversation() throws {
@@ -229,6 +251,14 @@ extension WindowControllerHarnessAdapterTests {
 
   func testInstallationReplacementInvalidatesClaudeCacheBeforeReconcileAndPolicyChange() throws {
     HarnessUsageProviderFactory.makeOverride = { StubHarnessUsageProvider() }
+    let pathDir = TestScratch.caseDir.appendingPathComponent(
+      "install-order-path", isDirectory: true)
+    try FileManager.default.createDirectory(at: pathDir, withIntermediateDirectories: true)
+    let claudeBody =
+      "#!/bin/sh\nexec '\(HarnessTestSupport.fakeACPPath)' --cli-style claude \"$@\"\n"
+    _ = try AdapterSupport.makeExecutable(
+      in: pathDir, name: HarnessAgentKind.claude.pathExecutable, body: claudeBody)
+    AdapterSupport.useShellPath("\(pathDir.path):/usr/bin:/bin")
     var global = SettingsLayer()
     global[SettingKeys.harnessAdapterCommandCodex] = fakeACPCommand(cliStyle: "codex")
     let wc = try restoreWorkspaces(
@@ -238,8 +268,9 @@ extension WindowControllerHarnessAdapterTests {
       wc.session.finalizeHarnessForTermination()
     }
     let runtime = wc.harnessRuntime
-    try runtime.configStore.recordManualSelection(kind: .claude, model: "default")
-    try runtime.configStore.setGlobalFallbackPriority([Support.fake(.claude, "default")])
+    try runtime.configStore.setGlobalFallbackPriority([
+      Support.fake(.claude, "default"), Support.fake(.codex, "fake-small"),
+    ])
     try runtime.configStore.setPoolReserved(true, kind: .claude, poolId: "seven_day_opus")
     let source = runtime.probeSource(for: .claude, workspaceId: wc.current.id)
     let opusChoice = HarnessModelChoice(
@@ -250,6 +281,7 @@ extension WindowControllerHarnessAdapterTests {
       wc.session.openHarnessTab(workspaceIndex: 0, cwd: repo.root)?.tab)
     let body = try XCTUnwrap(tab.harnessBody)
     let stream = try XCTUnwrap(wc.harnessHost(of: tab)?.streamModel)
+    XCTAssertEqual(body.draftConfig?.kind, .codex, "前提: Opus キャッシュにより自動選択は codex へ退避")
     let beforeGen = runtime.adapterConfiguration.globalGeneration(for: .claude)
 
     var observedGenOnPolicyChange: UInt64?
@@ -266,6 +298,7 @@ extension WindowControllerHarnessAdapterTests {
       .init(kinds: [.claude], replacedInstallation: true))
     XCTAssertEqual(observedGenOnPolicyChange, beforeGen + 1)
     XCTAssertEqual(observedHintsOnPolicyChange, .empty)
+    XCTAssertEqual(body.draftConfig?.kind, .claude, "reconcile 前にキャッシュ失効し自動選択が claude に戻る")
     XCTAssertEqual(body.connectFailure, nil)
     XCTAssertEqual(stream.fallbackPolicy.modelHints(), .empty)
   }
@@ -311,6 +344,13 @@ extension WindowControllerHarnessAdapterTests {
       await hub.handoffRoot(to: .codex, model: .explicit("fake-small"), origin: .manual)
     }
     guard case .switched = switched else { return XCTFail("codex への切替") }
+    let otherOpened = try XCTUnwrap(
+      wc.session.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: "!say 競合"))
+    let otherTab = try XCTUnwrap(wc.session.controlResolveTab(otherOpened.tabId))
+    pumpMain(until: {
+      guard case .live(let otherHub) = otherTab.harnessBody?.binding else { return false }
+      return Support.outcomeCount(in: otherHub) >= 1
+    })
     world.chain = [Support.fake(.codex, "fake-small")]
     world.exhaust(.codex)
     hub.submitHuman("!say codex 待機")

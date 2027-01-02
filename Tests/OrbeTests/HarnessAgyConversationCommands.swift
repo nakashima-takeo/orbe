@@ -15,7 +15,10 @@ struct HarnessAgyConversationCommands {
     return EffectiveSettings(layer)
   }
 
-  func open(in runtime: HarnessRuntime, workspace: UUID, kind: HarnessAgentKind = .agy) throws
+  func open(
+    in runtime: HarnessRuntime, workspace: UUID, kind: HarnessAgentKind = .agy,
+    model: String = "fake-small"
+  ) throws
     -> HarnessHub
   {
     let settings = runtime.effectiveSettingsForWorkspace(workspace)
@@ -23,7 +26,7 @@ struct HarnessAgyConversationCommands {
     return try HarnessEngineTestSupport.awaitMain {
       try await runtime.hubRegistry.openNew(
         HarnessEngineTestSupport.makeOptions(
-          workspaceId: workspace, kind: kind, model: "fake-small", launcher: launcher))
+          workspaceId: workspace, kind: kind, model: model, launcher: launcher))
     }
   }
 }

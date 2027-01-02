@@ -60,25 +60,47 @@ extension HarnessAutoFallbackEngineTests {
     for explicit in [false, true] {
       try checkStoppedRetryExpiryOnCandidateOpen(explicit: explicit)
     }
-    let agyCmd =
-      "'\(HarnessTestSupport.fakeACPPath)' --cli-style agy "
-      + "--add-model gemini-pro --add-model claude-sonnet-4"
-    let runtime = try runtimeForLimit(agyCmd)
+    try checkStoppedRetryExpiryAfterSwitchAndReReserve(viaHandoff: false)
+    try checkStoppedRetryExpiryAfterSwitchAndReReserve(viaHandoff: true)
+  }
+
+  private func checkStoppedRetryExpiryAfterSwitchAndReReserve(viaHandoff: Bool) throws {
+    let agyLog = HarnessPromptLog(name: "switch-expire-\(viaHandoff)-agy")
+    let codexLog = HarnessPromptLog(name: "switch-expire-\(viaHandoff)-codex")
+    let (runtime, settings) = try makeDualCLILimitRuntime(agyLog: agyLog, codexLog: codexLog)
     defer {
       Support.shutdownAll(runtime.hubRegistry)
       runtime.finalizeForTermination()
     }
     try runtime.configStore.setGlobalFallbackPriority([Support.fake(.agy, "gemini-pro")])
-    let settings = runtime.effectiveSettingsForWorkspace(UUID())
     let hub = try openLimitHub(
       in: runtime, settings: settings, kind: .agy, model: "gemini-pro")
     hub.submitHuman(#"!prompt-error -32003 {"poolId":"gemini"}"#)
     Support.waitForOutcomes(in: hub, atLeast: 1)
     XCTAssertNotNil(hub.rootExhaustedStopBanner)
-    XCTAssertEqual(
-      try Support.awaitMain { await hub.setModel("claude-sonnet-4", origin: .manual) },
-      .switched("claude-sonnet-4"))
-    XCTAssertNil(hub.rootExhaustedStopBanner)
+    if viaHandoff {
+      let switched = try Support.awaitMain {
+        await hub.handoffRoot(to: .codex, model: .explicit("fake-small"), origin: .manual)
+      }
+      XCTAssertEqual(switched, .switched(kind: .codex, model: "fake-small"))
+      XCTAssertNil(hub.rootExhaustedStopBanner)
+      let back = try Support.awaitMain {
+        await hub.handoffRoot(to: .agy, model: .explicit("gemini-pro"), origin: .automatic)
+      }
+      XCTAssertEqual(back, .switched(kind: .agy, model: "gemini-pro"))
+    } else {
+      XCTAssertEqual(
+        try Support.awaitMain { await hub.setModel("claude-sonnet-4", origin: .manual) },
+        .switched("claude-sonnet-4"))
+      XCTAssertNil(hub.rootExhaustedStopBanner)
+      XCTAssertEqual(
+        try Support.awaitMain { await hub.setModel("gemini-pro", origin: .automatic) },
+        .switched("gemini-pro"))
+    }
+    hub.submitHuman("!say 失効後の入力")
+    pumpMain(until: { hub.rootExhaustedStopBanner != nil || agyLog.texts.count == 2 })
+    XCTAssertNotNil(hub.rootExhaustedStopBanner)
+    XCTAssertEqual(agyLog.texts.count, 1)
   }
 
   private func checkStoppedRetryExpiryOnCandidateOpen(explicit: Bool) throws {
@@ -104,6 +126,14 @@ extension HarnessAutoFallbackEngineTests {
       XCTAssertEqual(try Support.awaitMain { await hub.confirmCurrentModel() }, .changed)
     }
     try runtime.configStore.setPoolReserved(false, kind: .codex, poolId: "codex")
+    if !explicit {
+      try runtime.configStore.setPoolReserved(true, kind: .codex, poolId: "codex")
+      hub.submitHuman("!say 再温存後の入力")
+      pumpMain(until: { hub.rootExhaustedStopBanner != nil || agyLog.texts.count == 2 })
+      XCTAssertNotNil(hub.rootExhaustedStopBanner, "別候補回復で停止再試行権が失効し再温存後は停止するべき")
+      XCTAssertEqual(agyLog.texts, [failure])
+      try runtime.configStore.setPoolReserved(false, kind: .codex, poolId: "codex")
+    }
     hub.submitHuman("!say 次の入力")
     Support.waitForOutcomes(in: hub, atLeast: 2)
     if explicit {

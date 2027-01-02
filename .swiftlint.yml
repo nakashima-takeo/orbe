@@ -426,6 +426,7 @@ custom_rules:
       - ".*/Tests/OrbeTests/JobRunnerTests\\+Adapters\\.swift$"
       - ".*/Tests/OrbeTests/JobRunnerTests\\+Continuing\\.swift$"
       - ".*/Tests/OrbeTests/JobRunnerTests\\+Conversations\\.swift$"
+      - ".*/Tests/OrbeTests/JobRunnerTests\\+Quota\\.swift$"
       - ".*/Tests/OrbeTests/JobRunnerTests\\+WorktreeInterruptions\\.swift$"
       - ".*/Tests/OrbeTests/JobRunnerTests\\+WorktreeOwnership\\.swift$"
       - ".*/Tests/OrbeTests/JobRunnerTests\\+WorktreeUse\\.swift$"

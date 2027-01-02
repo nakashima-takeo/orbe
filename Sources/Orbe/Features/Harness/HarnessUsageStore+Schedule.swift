@@ -88,11 +88,6 @@ extension HarnessUsageStore {
       self.agyCommand = agyCommand
       target = AgyTarget(command: agyCommand, adapter: adapter)
     }
-
-    var cwd: String? {
-      guard case .resolved(let adapter) = target else { return nil }
-      return adapter.agyLaunch?.cwd
-    }
   }
 
   enum AgyTarget: Hashable {
@@ -147,8 +142,10 @@ extension HarnessUsageStore {
 
   func displayedAgyQuota(command: String?, adapter: HarnessAdapterCommand?) -> HarnessCLIQuota? {
     let key = RefreshKey(kind: .agy, agyCommand: command, adapter: adapter)
-    let confirmed = agyUsageByTarget[key.target]?.confirmed
-    guard isRefreshingAgy(target: key.target) else { return confirmed }
+    let usage = agyUsageByTarget[key.target]
+    let confirmed = usage?.confirmed
+    let resolved = confirmed ?? (usage?.schedule.failed != nil ? .unavailable(.agy) : nil)
+    guard isRefreshingAgy(target: key.target) else { return resolved }
     let base = confirmed ?? .idle(.agy)
     let state: HarnessQuotaLoadState =
       base.state == .idle || base.state == .unavailable ? .loading : base.state
@@ -163,7 +160,7 @@ extension HarnessUsageStore {
     let command = agyAdapterCommandProvider(agyCommand)
     let target = AgyTarget(
       command: agyCommand, adapter: cwd.map { command?.inDirectory($0) } ?? command)
-    var quotas = quotasByKind
+    var quotas = sharedQuotasByKind
     quotas[.agy] = agyUsageByTarget[target]?.confirmed
     return quotas
   }
@@ -188,6 +185,50 @@ extension HarnessUsageStore {
     )
   }
 
+  func invalidateAdapterConfiguration(
+    for kind: HarnessAgentKind, scope: HarnessAdapterInvalidationScope = .all,
+    advancesConfigurationGeneration: Bool = true
+  ) {
+    if advancesConfigurationGeneration {
+      adapterConfiguration.invalidate(for: kind, scope: scope)
+    }
+    switch scope {
+    case .all, .installation:
+      if kind == .agy {
+        cancelAgyVerifications(matchingWorkspace: nil)
+        agyAttempts.removeAll()
+      }
+      cancelRefreshes(for: kind)
+    case .workspace(let id, let affectsFront, let commands):
+      if kind == .agy {
+        for (key, running) in currentRefresh
+        where key.kind == kind && commands.includes(key.agyCommand) {
+          let removed = running.requestingWorkspaces.remove(id) != nil
+          let replaced = affectsFront && key.agyCommand != customAdapterCommandProvider(kind)
+          if !running.hasRequesters, removed || replaced {
+            detachRefresh(key)
+          }
+        }
+        cancelAgyVerifications(matchingWorkspace: id)
+        guard affectsFront else { return }
+      } else {
+        guard affectsFront else { return }
+        cancelRefreshes(for: kind)
+      }
+    }
+    if kind != .agy { schedules[kind] = nil }
+    guard !isTerminating, !isAdapterMutating(kind) else { return }
+    refresh(kinds: [kind], force: true)
+  }
+
+  func cancelRefreshes(for kind: HarnessAgentKind) {
+    for (key, running) in currentRefresh where key.kind == kind {
+      currentRefresh[key] = nil
+      running.operation.task.cancel()
+    }
+    finishRefreshingIfIdle(kind)
+  }
+
   static func fetchLiveQuota(
     _ conn: HarnessACPConnection,
     timeout: TimeInterval
@@ -208,6 +249,46 @@ extension HarnessUsageStore {
       return .success(status)
     } catch {
       return .failure(error)
+    }
+  }
+}
+
+extension HarnessUsageStore {
+  struct RefreshOperation {
+    let serial: UInt64
+    let task: RefreshTask
+  }
+
+  @MainActor
+  final class RunningRefresh {
+    var operation: RefreshOperation
+    var isConnected: Bool
+    var isManual = false
+    var requestingWorkspaces: Set<UUID> = []
+
+    init(operation: RefreshOperation, isConnected: Bool = false) {
+      self.operation = operation
+      self.isConnected = isConnected
+    }
+
+    var hasRequesters: Bool { isManual || !requestingWorkspaces.isEmpty }
+
+    func join(isManual: Bool, workspaceId: UUID?) {
+      self.isManual = self.isManual || isManual
+      if let workspaceId { requestingWorkspaces.insert(workspaceId) }
+    }
+
+    func mergeRequesters(from other: RunningRefresh) {
+      isManual = isManual || other.isManual
+      requestingWorkspaces.formUnion(other.requestingWorkspaces)
+    }
+
+    func wait() async {
+      while true {
+        let current = operation
+        _ = await current.task.value
+        if current.serial == operation.serial { return }
+      }
     }
   }
 }

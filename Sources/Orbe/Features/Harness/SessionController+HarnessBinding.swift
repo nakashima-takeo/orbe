@@ -76,7 +76,7 @@ extension SessionController {
   ) {
     let resolvedWorkspace =
       workspace ?? tab.flatMap { t in store.workspaceIndex(of: t).map { workspaces[$0] } }
-    let (draft, inspection) = makeInitialDraft(for: resolvedWorkspace, cwd: tab?.cwd)
+    let (draft, inspection) = makeInitialDraft(for: resolvedWorkspace, cwd: body.cwd)
     body.applyFreshDraft(draft, environment: inspection.environment)
   }
 }

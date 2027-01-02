@@ -170,11 +170,9 @@ extension HarnessFallbackExhaustedCandidateReason {
       self = .adapterUnavailable
     case .reserved:
       self = .poolReserved
+    case .manualRetryRequired:
+      self = .manualRetryRequired
     case .quotaReached(let reached, let isHardLimit, let slot, let recoveryAt, _):
-      if evaluation.requiresManualRetry {
-        self = .manualRetryRequired
-        return
-      }
       let pool = reached.first
       let windowLabel = slot.map(HarnessUsagePresentation.windowLabel)
       let label = [pool?.label, windowLabel].compactMap { $0 }.joined(separator: " ")

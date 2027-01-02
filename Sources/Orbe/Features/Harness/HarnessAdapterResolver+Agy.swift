@@ -61,6 +61,13 @@ extension HarnessAdapterResolver {
       launch: (prefix + words.dropFirst().map(\.raw)).joined(separator: " "))
   }
 
+  private static let agyPathValueOptions: Set<String> = [
+    "-log-file", "--log-file",
+    "-add-dir", "--add-dir",
+    "-cli_log_file", "--cli_log_file",
+    "-cli-log-file", "--cli-log-file",
+  ]
+
   private static func acceptsACPArguments(_ arguments: ArraySlice<AgentLaunchCommand.WordToken>)
     -> Bool
   {
@@ -69,7 +76,7 @@ extension HarnessAdapterResolver {
       if !(acceptsPath && argument.isFixedHomePath), argument.maySelectAgyDataFolder {
         return false
       }
-      acceptsPath = argument.staticValue == "--log-file" || argument.staticValue == "--add-dir"
+      acceptsPath = argument.staticValue.map(Self.agyPathValueOptions.contains) ?? false
     }
     return true
   }
@@ -187,6 +194,11 @@ private extension AgentLaunchCommand.WordToken {
 
   private static let agyDataFolderOptions: Set<String> = [
     "gemini-dir", "gemini_dir", "app-data-dir", "app_data_dir",
+    "cli_dir_name", "cli-dir-name",
+    "cloud_code_endpoint", "cloud-code-endpoint",
+    "use_stubby_auth", "use-stubby-auth",
+    "is_google3_workspace", "is-google3-workspace",
+    "is_google_internal", "is-google-internal",
   ]
 
   var maySelectAgyDataFolder: Bool {

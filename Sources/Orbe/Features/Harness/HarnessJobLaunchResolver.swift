@@ -86,6 +86,11 @@ extension HarnessFallbackResolver {
     _ request: HarnessJobLaunchRequest
   ) -> HarnessJobLaunchResolution {
     guard !request.globalChain.isEmpty else {
+      let evaluation = HarnessFallbackEvaluator.evaluate(
+        kind: request.fallbackKind, model: request.fallbackModel, policy: request.policy)
+      if evaluation.requiresManualRetry {
+        return .explicitTargetUnavailable(evaluation)
+      }
       return .launch(
         HarnessJobLaunchTarget(
           kind: request.fallbackKind, model: request.fallbackModel,

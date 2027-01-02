@@ -62,6 +62,31 @@ extension HarnessModelCatalogTests {
     XCTAssertEqual(notifications, afterCommit + 1)
   }
 
+  func testClaudeHintsNotificationOnProbeOnlyCacheExpiration() throws {
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    defer { runtime.finalizeForTermination() }
+    var notifications = 0
+    runtime.hubRegistry.onQuotaModelHintsChanged = { kind, _ in
+      if kind == .claude { notifications += 1 }
+    }
+    let probeChoice = HarnessModelChoice(
+      configId: "model", currentValue: "default",
+      options: [HarnessACPSelectOption(value: "default", name: "Default", description: "Opus 4.6")])
+    let ws1 = UUID()
+    let ws2 = UUID()
+    let onlySource = runtime.probeSource(for: .claude, workspaceId: ws1)
+    XCTAssertEqual(
+      runtime.hubRegistry.commitModelCache(
+        kind: .claude, choice: probeChoice, origin: .acp, source: onlySource),
+      .saved)
+    let beforeExpire = notifications
+    runtime.invalidateAdapterConfiguration(for: .claude, scope: .all)
+    XCTAssertNil(
+      runtime.hubRegistry.cachedModelChoice(
+        for: .claude, validFor: runtime.probeSource(for: .claude, workspaceId: ws2)))
+    XCTAssertEqual(notifications, beforeExpire + 1)
+  }
+
   func testHubIdsForAgyTargetIncludesConnectedOutdatedSessionAndExcludesDifferentExecutable() throws
   {
     let runtime = HarnessRuntime.open(for: .absentOrEmpty)
@@ -98,5 +123,135 @@ extension HarnessModelCatalogTests {
     }
     XCTAssertEqual(ids, [ObjectIdentifier(oldHub)])
     XCTAssertFalse(ids.contains(ObjectIdentifier(newHub)))
+  }
+
+  func testManagedInstallationUpdateIsolatesRunningOldGenerationSessionFromNewProbe() throws {
+    let provider = StubHarnessModelProbeProvider()
+    HarnessModelProbeProviderFactory.makeOverride = { provider }
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    defer {
+      HarnessEngineTestSupport.shutdownAll(runtime.hubRegistry)
+      runtime.finalizeForTermination()
+    }
+    let workspace = UUID()
+    let hub = try HarnessEngineTestSupport.awaitMain {
+      try await runtime.hubRegistry.openNew(
+        HarnessEngineTestSupport.makeOptions(
+          workspaceId: workspace, kind: .codex,
+          launcher: HarnessEngineTestSupport.fakeLauncher()))
+    }
+    XCTAssertEqual(hub.rootSession.connection?.probeSource.installationGeneration, 0)
+
+    runtime.invalidateAdapterConfiguration(for: .codex, scope: .installation)
+    let nextSource = runtime.probeSource(for: .codex, workspaceId: workspace)
+    XCTAssertEqual(nextSource.installationGeneration, 1)
+    XCTAssertNil(runtime.hubRegistry.liveModelChoice(for: .codex, validFor: nextSource))
+
+    let nextChoice = HarnessModelChoice(
+      configId: "model", currentValue: "gpt-next",
+      options: [HarnessACPSelectOption(value: "gpt-next", name: "Next")])
+    provider.outcomes.set([.codex: .fetched(choice: nextChoice, origin: .acp)])
+    let response = try HarnessEngineTestSupport.awaitMain {
+      await runtime.modelProbeStore.fetchModels(from: nextSource, condition: .modelsMissing)
+    }
+    XCTAssertEqual(response.result, .fetched(nextChoice, origin: .acp))
+    XCTAssertEqual(
+      runtime.hubRegistry.cachedModelChoice(for: .codex, validFor: nextSource), nextChoice)
+  }
+
+  func testClosingRunningClaudeSessionAfterCacheClearEmitsQuotaModelHintsChange() throws {
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    defer {
+      HarnessEngineTestSupport.shutdownAll(runtime.hubRegistry)
+      runtime.finalizeForTermination()
+    }
+    let cmdA = "'\(HarnessTestSupport.fakeACPPath)' --cli-style claude"
+    let cmdB = "'\(HarnessTestSupport.fakeACPPath)' --cli-style claude --add-model extra"
+    func openCustom(_ command: String, description: String) throws -> HarnessHub {
+      let adapter = HarnessAdapterCommand(
+        executable: HarnessTestSupport.fakeACPPath,
+        arguments: [
+          "--cli-style", "claude", "--add-model", "default",
+          "--default-model-description", description,
+        ],
+        customAdapterCommand: command)
+      return try HarnessEngineTestSupport.awaitMain {
+        try await runtime.hubRegistry.openNew(
+          HarnessEngineTestSupport.makeOptions(kind: .claude, launcher: { _ in adapter }))
+      }
+    }
+    let hubA = try openCustom(cmdA, description: "Opus 4.6")
+    _ = try openCustom(cmdB, description: "Sonnet 4.6")
+    runtime.invalidateAdapterConfiguration(for: .claude, scope: .all)
+
+    var notifications = 0
+    runtime.hubRegistry.onQuotaModelHintsChanged = { kind, _ in
+      if kind == .claude { notifications += 1 }
+    }
+    HarnessEngineTestSupport.awaitMainVoid {
+      await runtime.hubRegistry.beginShutdown(conversationId: hubA.conversationId)?.value
+    }
+    XCTAssertGreaterThanOrEqual(notifications, 1)
+  }
+
+  func testConnectedClaudeParentAppliesVerifiedModelChoiceAcrossOptionsAndAgentLaunch() throws {
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    defer {
+      HarnessEngineTestSupport.shutdownAll(runtime.hubRegistry)
+      runtime.finalizeForTermination()
+    }
+    let workspace = UUID()
+    let adapter = HarnessAdapterCommand(
+      executable: HarnessTestSupport.fakeACPPath,
+      arguments: [
+        "--cli-style", "claude", "--add-model", "default",
+        "--default-model-description", "Sonnet 4.6",
+      ])
+    let hub = try HarnessEngineTestSupport.awaitMain {
+      try await runtime.hubRegistry.openNew(
+        HarnessEngineTestSupport.makeOptions(
+          workspaceId: workspace, kind: .claude, launcher: { _ in adapter }))
+    }
+    let source = runtime.probeSource(for: .claude, workspaceId: workspace)
+    let opus = HarnessModelChoice(
+      configId: "model", currentValue: "default",
+      options: [HarnessACPSelectOption(value: "default", name: "Default", description: "Opus 4.6")])
+    hub.showRootExhaustedStopBanner(
+      .init(candidates: [.init(kind: .claude, model: "default", reason: .poolReserved)]))
+    hub.recordModelChoice(opus, from: source, isRecoveryVerification: true)
+
+    let withSource = HarnessModelCatalog.resolveOptions(
+      for: .claude, hubRegistry: runtime.hubRegistry, currentHub: hub, source: source)
+    XCTAssertEqual(withSource.source, .live)
+    XCTAssertEqual(withSource.modelNames, hub.rootSession.currentModelChoice?.options.map(\.value))
+    XCTAssertEqual(
+      withSource.quotaHints, HarnessQuotaModelHints(claudeDefaultDescription: "Opus 4.6"))
+
+    let fromSnapshot = HarnessModelCatalog.resolveOptions(
+      for: .claude, hubRegistry: runtime.hubRegistry, currentHub: hub, source: nil)
+    XCTAssertEqual(
+      fromSnapshot.quotaHints, HarnessQuotaModelHints(claudeDefaultDescription: "Opus 4.6"))
+
+    let agentOptions = HarnessModelCatalog.resolveAgentOptions(
+      for: .claude, caller: hub.rootSession, hub: hub, hubRegistry: runtime.hubRegistry,
+      source: source)
+    XCTAssertEqual(
+      agentOptions.quotaHints, HarnessQuotaModelHints(claudeDefaultDescription: "Opus 4.6"))
+
+    let opusExhausted = HarnessFallbackFixtures.quota(
+      .claude, pools: [HarnessFallbackFixtures.pool("seven_day_opus", weekly: 100, resetsIn: 600)])
+    let policy = HarnessFallbackFixtures.policy(quotas: [opusExhausted])
+    let resolution = HarnessFallbackResolver.resolveAgentLaunch(
+      HarnessAgentLaunchRequest(
+        explicitKind: .claude, explicitModel: "default", explicitEffort: nil, globalChain: [],
+        callerKind: .claude, callerModel: "default", lastManualModel: nil, policy: policy),
+      modelOptions: { _ in agentOptions },
+      effortCandidates: { _, _ in nil },
+      probe: nil)
+    guard case .allFallbackCandidatesUnavailable(let evaluations, true, nil) = resolution else {
+      return XCTFail("verified Opus 枯渇により Agent(claude, default) は拒否されるべき: \(resolution)")
+    }
+    XCTAssertEqual(evaluations.first?.kind, .claude)
+    XCTAssertTrue(evaluations.first?.isHardExhausted == true)
   }
 }

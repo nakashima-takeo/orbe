@@ -67,16 +67,34 @@ extension HarnessHub {
     notify(.sessionsChanged)
   }
 
-  func unavailableContinuationReason(_ session: HarnessSession) -> HarnessAutoFallbackReason? {
-    guard let plan = fallbackPlan(for: session) else { return nil }
-    let current = evaluateCurrent(session, policy: plan.policy)
-    guard plan.defersAgyConnection || !current.isLaunchable else { return nil }
-    return HarnessAutoFallbackReason(plan.unavailability(of: current))
+  func unavailableContinuationReason(
+    _ session: HarnessSession, budget: ActiveTurnBudget
+  ) -> HarnessAutoFallbackReason? {
+    if let plan = fallbackPlan(for: session) {
+      let current = evaluateCurrent(session, policy: plan.policy)
+      guard plan.defersAgyConnection || !current.isLaunchable else { return nil }
+      return HarnessAutoFallbackReason(plan.unavailability(of: current))
+    }
+    guard requiresManualRetryForCurrent(session, budget: budget) else { return nil }
+    return HarnessAutoFallbackReason(.manualRetryRequired)
   }
 
   func holdContinuationIfUnavailable(_ session: HarnessSession) -> Bool {
-    guard let pending = session.pendingTurnContinuation, let plan = fallbackPlan(for: session)
-    else { return false }
+    guard let pending = session.pendingTurnContinuation else { return false }
+    guard let plan = fallbackPlan(for: session) else {
+      guard requiresManualRetryForCurrent(session, budget: pending.budget) else { return false }
+      session.pendingTurnContinuation = nil
+      session.activityStartedAt = nil
+      onSessionTurnEnded(
+        session,
+        result: .failed(
+          HarnessTurnFailure(
+            message: HarnessMessages.fallbackExhaustedStopReason,
+            kind: .fallbackExhausted(
+              Self.exhaustedDetail(of: session, reason: .manualRetryRequired)))))
+      notify(.sessionsChanged)
+      return true
+    }
     let current = evaluateCurrent(session, policy: plan.policy)
     guard plan.defersAgyConnection || !current.isLaunchable else { return false }
     let unavailability = plan.unavailability(of: current)
@@ -172,7 +190,10 @@ extension HarnessHub {
     wait.isPausedForManualSwitch = false
     if wait.nextProbeAt <= now() { wait.pendingProbe = .timer }
     root.recoveryWait = wait
-    if wait.pendingProbe == nil { scheduleRecoveryTimer(root) }
+    if wait.pendingProbe == nil {
+      commitWaitingRecoveryEntryIfNeeded(root)
+      scheduleRecoveryTimer(root)
+    }
     notify(.sessionsChanged)
     root.reconcile()
   }
@@ -183,7 +204,6 @@ extension HarnessHub {
     else { return }
     if wait.inProgressTurn != nil {
       abandonSuspendedTurn(of: session)
-      return
     }
     let recovered = session.takeHumanInputsDemotingOthers()
     if !recovered.isEmpty { notify(.recoveredInput(recovered)) }
@@ -198,7 +218,7 @@ extension HarnessHub {
     if wait.inProgressTurn != nil {
       abandonSuspendedTurn(of: root)
     } else {
-      root.markInputForRecovery(allowsRecoveredLaunch: false, needsWaitingEntry: false)
+      root.markInputWaitingEntryRecorded()
     }
   }
 

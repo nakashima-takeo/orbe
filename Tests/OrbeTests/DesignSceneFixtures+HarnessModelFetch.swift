@@ -6,8 +6,15 @@ import OrbeTestSupport
 final class StubHarnessModelProbeProvider: HarnessModelProbeProvider, @unchecked Sendable {
   let outcomes = LockedBox<[HarnessAgentKind: HarnessModelProbeOutcome]>([:])
   let gates = LockedBox<[AsyncGate]>([])
+  struct CLIEffortCall {
+    let kind: HarnessAgentKind
+    let model: String
+    let command: String?
+  }
+
   let calls = LockedBox<[(kind: HarnessAgentKind, command: String?)]>([])
   let cliEfforts = LockedBox<[String: String]>([:])
+  let cliEffortCalls = LockedBox<[CLIEffortCall]>([])
 
   func fetchModels(from source: HarnessProbeSource) async -> HarnessModelProbeOutcome {
     calls.mutate { $0.append((source.kind, source.customAdapterCommand)) }
@@ -21,7 +28,10 @@ final class StubHarnessModelProbeProvider: HarnessModelProbeProvider, @unchecked
     customAdapterCommand: String?,
     canLaunch: @MainActor @Sendable () -> Bool
   ) async -> String? {
-    cliEfforts.get()[query.model]
+    cliEffortCalls.mutate {
+      $0.append(.init(kind: query.kind, model: query.model, command: customAdapterCommand))
+    }
+    return cliEfforts.get()[query.model]
   }
 
   func signalImmediateStopAll() {}
@@ -71,7 +81,7 @@ final class HarnessModelFetchScene {
           HarnessACPSelectOption(value: $0.value, name: $0.displayName)
         })
     }
-    probeStore.commitModelCache = { [weak self] choice, _, source in
+    probeStore.commitModelCache = { [weak self] choice, _, source, _ in
       self?.options[source.kind] = .init(source: .cached, choice: choice)
       return .saved
     }

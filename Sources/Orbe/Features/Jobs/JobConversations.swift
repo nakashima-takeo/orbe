@@ -202,7 +202,8 @@ extension JobConversations {
         adapterStatuses: runtime.inspectAdapters(settings: settings), workspaceId: workspace,
         cwd: cwd)
       let probe = resolvedProbe(
-        override: probeOverride, response: response, workspace: workspace, settings: settings)
+        override: probeOverride, response: response, workspace: workspace, settings: settings,
+        cwd: cwd)
       let resolution = resolveJobLaunch(
         try launchRequest(of: step, inspection), workspace: workspace, settings: settings, cwd: cwd,
         probe: probe)
@@ -216,7 +217,7 @@ extension JobConversations {
           probeOverride = fallback
           continue
         }
-        let source = runtime.probeSource(for: kind, workspaceId: workspace)
+        let source = runtime.probeSource(for: kind, workspaceId: workspace, cwd: cwd)
         response = await runtime.probeModels(from: source, condition: condition)
         probeOverride = nil
       case .allFallbackCandidatesUnavailable(let resolution):
@@ -239,12 +240,13 @@ extension JobConversations {
 
   private func resolvedProbe(
     override: HarnessModelProbeResult?, response: HarnessModelProbeResponse?,
-    workspace: UUID, settings: EffectiveSettings
+    workspace: UUID, settings: EffectiveSettings, cwd: String
   ) -> HarnessModelProbeResult? {
     if let override { return override }
     return response.map {
       $0.launchResult(
-        for: runtime.probeSource(for: $0.source.kind, workspaceId: workspace, settings: settings))
+        for: runtime.probeSource(
+          for: $0.source.kind, workspaceId: workspace, settings: settings, cwd: cwd))
     }
   }
 
@@ -257,11 +259,12 @@ extension JobConversations {
       modelOptions: { kind in
         HarnessModelCatalog.resolveOptions(
           for: kind, hubRegistry: runtime.hubRegistry,
-          source: runtime.probeSource(for: kind, workspaceId: workspace, settings: settings)
-            .inDirectory(cwd))
+          source: runtime.probeSource(
+            for: kind, workspaceId: workspace, settings: settings, cwd: cwd))
       },
       effortCandidates: { kind, model in
-        let source = runtime.probeSource(for: kind, workspaceId: workspace, settings: settings)
+        let source = runtime.probeSource(
+          for: kind, workspaceId: workspace, settings: settings, cwd: cwd)
         return runtime.effortCatalog.fetchedCandidates(for: source)[model]
       },
       probe: probe)
@@ -316,10 +319,9 @@ extension JobConversations {
   ) throws(Unavailable) -> HarnessJobLaunchTarget {
     let candidates = zip(resolution.chain, resolution.evaluations)
     let recovering = candidates.first { _, evaluation in
-      if case .quotaReached = evaluation.unavailability {
-        !evaluation.requiresManualRetry
-      } else {
-        false
+      switch evaluation.unavailability {
+      case .quotaReached: true
+      case .manualRetryRequired, .adapterUnavailable, .reserved, nil: false
       }
     }
     guard let (candidate, _) = recovering else {

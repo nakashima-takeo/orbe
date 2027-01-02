@@ -36,19 +36,14 @@ final class HarnessEffortCatalog {
     }
   }
 
-  private(set) var candidates: [HarnessAgentKind: [String: HarnessEffortCandidates]]
   private(set) var revision: UInt64 = 0
   private var openingEfforts: [(source: HarnessProbeSource, value: String)] = []
   private var fetches: [HarnessAgentKind: [Fetch]] = [:]
   private var reports: [HarnessAgentKind: [String: [Report]]] = [:]
   @ObservationIgnored private var observers:
     [UUID: (HarnessAgentKind, HarnessProbeSource?, String?) -> Void] = [:]
-  @ObservationIgnored private let store: HarnessConversationStore?
 
-  init(store: HarnessConversationStore? = nil) {
-    self.store = store
-    candidates = store?.loadEffortCandidates() ?? [:]
-  }
+  init() {}
 
   func observe(_ receive: @escaping (HarnessAgentKind, HarnessProbeSource?, String?) -> Void)
     -> UUID
@@ -138,33 +133,25 @@ final class HarnessEffortCatalog {
     case .reported(let kind, let model, let effort, let connectedAt, let source):
       guard HarnessIdentifier.isValidModelName(model) else { return }
       let reported = effort?.selectableOptions(for: kind) ?? []
-      let known =
-        candidates[kind]?[model] ?? HarnessEffortCandidates(options: [], recommended: nil)
       let index = fetches[kind]?.firstIndex { fetch in
         guard let source else { return true }
         return fetch.matchesTarget(source)
       }
       let fetch = index.flatMap { fetches[kind]?[$0] }
-      let hasAnyFetch = !(fetches[kind]?.isEmpty ?? true)
       let updatesFetched = fetch.map { connectedAt >= $0.startedAt } ?? false
-      recordReport(
+      let isLatest = recordReport(
         .init(
           options: reported, kind: kind, model: model, source: source, timestamp: connectedAt,
           recommended: updatesFetched ? fetch?.choices[model]?.recommended : nil,
           preservesEmpty: kind != .agy))
-      let preservesFetchedOptions =
-        hasAnyFetch && known.isFetched && (kind == .agy || !updatesFetched)
-      let options =
-        preservesFetchedOptions ? known.options.fillingDetails(from: reported) : reported
-      let updated = HarnessEffortCandidates(
-        options: options, recommended: known.recommended, isFetched: hasAnyFetch && known.isFetched)
       if let index, let previous = fetch?.choices[model] {
+        let nextOptions =
+          kind == .agy || !updatesFetched || !isLatest
+          ? previous.options.fillingDetails(from: reported)
+          : reported.fillingDetails(from: previous.options)
         fetches[kind]?[index].choices[model] = HarnessEffortCandidates(
-          options: kind == .agy || !updatesFetched
-            ? previous.options.fillingDetails(from: reported) : reported,
-          recommended: previous.recommended, isFetched: true)
+          options: nextOptions, recommended: previous.recommended, isFetched: true)
       }
-      save([model: updated], for: kind)
       revision &+= 1
       for receive in observers.values { receive(kind, source, model) }
     }
@@ -180,56 +167,75 @@ final class HarnessEffortCatalog {
     let preservesEmpty: Bool
   }
 
-  private func recordReport(_ update: ReportUpdate) {
+  @discardableResult
+  private func recordReport(_ update: ReportUpdate) -> Bool {
     var list = reports[update.kind]?[update.model] ?? []
     let index = list.firstIndex { $0.matches(update.source) }
     if let index, list[index].timestamp > update.timestamp {
       let previous = list[index]
-      guard let known = previous.candidates else { return }
-      list[index] = Report(
-        source: update.source, timestamp: previous.timestamp,
-        candidates: .init(
-          options: known.options.fillingDetails(from: update.options),
-          recommended: known.recommended))
-    } else {
-      if let index { list.remove(at: index) }
-      let choices =
-        update.options.isEmpty && !update.preservesEmpty
-        ? nil : HarnessEffortCandidates(options: update.options, recommended: update.recommended)
-      list.append(Report(source: update.source, timestamp: update.timestamp, candidates: choices))
+      if let known = previous.candidates {
+        list[index] = Report(
+          source: update.source, timestamp: previous.timestamp,
+          candidates: .init(
+            options: known.options.fillingDetails(from: update.options),
+            recommended: known.recommended))
+        reports[update.kind, default: [:]][update.model] = list
+      }
+      return false
     }
+    let previousOptions = index.flatMap { list[$0].candidates?.options } ?? []
+    if let index { list.remove(at: index) }
+    let choices =
+      update.options.isEmpty && !update.preservesEmpty
+      ? nil
+      : HarnessEffortCandidates(
+        options: update.options.fillingDetails(from: previousOptions),
+        recommended: update.recommended)
+    list.append(Report(source: update.source, timestamp: update.timestamp, candidates: choices))
     reports[update.kind, default: [:]][update.model] = list
+    return true
   }
 
   @discardableResult
   func recordFetched(
     _ fetched: [String: HarnessEffortCandidates], for kind: HarnessAgentKind,
-    startedAt: ContinuousClock.Instant, source: HarnessProbeSource? = nil
+    startedAt: ContinuousClock.Instant, source: HarnessProbeSource? = nil,
+    expiredWorkspaces: Set<UUID> = []
   ) -> [String: HarnessEffortCandidates] {
-    for model in fetched.keys {
-      if let source {
-        recordReport(
-          .init(
-            options: [], kind: kind, model: model, source: source, timestamp: startedAt,
-            recommended: nil, preservesEmpty: false))
-      } else {
-        reports[kind]?[model] = nil
-      }
+    let previousFetch = fetches[kind]?.first { previous in
+      guard let source, let other = previous.source else { return true }
+      return source.hasSameTarget(as: other)
     }
     var confirmed: [String: HarnessEffortCandidates] = [:]
     for (model, latest) in fetched {
-      let known = candidates[kind]?[model]?.options ?? []
+      let reported = reports[kind]?[model]?.first { $0.matches(source) }?.candidates?.options ?? []
+      let previous = previousFetch?.choices[model]?.options ?? []
+      let merged = latest.options
+        .fillingDetails(from: reported)
+        .fillingDetails(from: previous)
       confirmed[model] = HarnessEffortCandidates(
-        options: latest.options.fillingDetails(from: known), recommended: latest.recommended,
-        isFetched: true)
+        options: merged, recommended: latest.recommended, isFetched: true)
+    }
+    if kind != .agy {
+      for model in fetched.keys {
+        if let source {
+          recordReport(
+            .init(
+              options: [], kind: kind, model: model, source: source, timestamp: startedAt,
+              recommended: nil, preservesEmpty: false))
+        } else {
+          reports[kind]?[model] = nil
+        }
+      }
     }
     fetches[kind, default: []].removeAll { previous in
       guard let source, let other = previous.source else { return true }
       return source.hasSameTarget(as: other)
     }
     fetches[kind, default: []].insert(
-      .init(startedAt: startedAt, source: source, choices: confirmed), at: 0)
-    save(unfetchedCandidates(of: kind).merging(confirmed) { $1 }, for: kind)
+      .init(
+        startedAt: startedAt, source: source, expiredWorkspaces: expiredWorkspaces,
+        choices: confirmed), at: 0)
     revision &+= 1
     for receive in observers.values { receive(kind, source, nil) }
     return confirmed
@@ -243,7 +249,6 @@ final class HarnessEffortCatalog {
       reports[kind] = nil
       if kind == .agy { openingEfforts.removeAll() }
       fetches[kind] = nil
-      clearPersistedFetchedFlags(for: kind)
     case .installation:
       if var byModel = reports[kind] {
         for model in Array(byModel.keys) {
@@ -257,8 +262,10 @@ final class HarnessEffortCatalog {
       if kind == .agy {
         openingEfforts.removeAll { $0.source.customAdapterCommand == nil }
       }
-      fetches[kind] = nil
-      clearPersistedFetchedFlags(for: kind)
+      if var list = fetches[kind] {
+        list.removeAll { $0.source == nil || $0.source?.customAdapterCommand == nil }
+        fetches[kind] = list.isEmpty ? nil : list
+      }
     case .workspace(let id, _, let commands):
       if var list = fetches[kind] {
         list.removeAll { $0.source == nil }
@@ -270,35 +277,8 @@ final class HarnessEffortCatalog {
         }
         fetches[kind] = list.isEmpty ? nil : list
       }
-      if fetches[kind]?.isEmpty != false {
-        clearPersistedFetchedFlags(for: kind)
-      }
     }
     revision &+= 1
     for receive in observers.values { receive(kind, nil, nil) }
-  }
-
-  private func clearPersistedFetchedFlags(for kind: HarnessAgentKind) {
-    let unfetched = unfetchedCandidates(of: kind)
-    let unsupported = unfetched.filter(\.value.options.isEmpty)
-    save(
-      unfetched.filter { !$0.value.options.isEmpty }, removing: Set(unsupported.keys), for: kind)
-  }
-
-  private func unfetchedCandidates(of kind: HarnessAgentKind) -> [String: HarnessEffortCandidates] {
-    (candidates[kind] ?? [:]).mapValues {
-      HarnessEffortCandidates(options: $0.options, recommended: $0.recommended)
-    }
-  }
-
-  private func save(
-    _ updates: [String: HarnessEffortCandidates], removing removed: Set<String> = [],
-    for kind: HarnessAgentKind
-  ) {
-    let known = candidates[kind] ?? [:]
-    let changed = updates.filter { known[$0.key] != $0.value }
-    guard !changed.isEmpty || !removed.isEmpty else { return }
-    candidates[kind] = known.merging(changed) { $1 }.filter { !removed.contains($0.key) }
-    store?.saveEffortCandidates(changed, removing: removed, kind: kind)
   }
 }

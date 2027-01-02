@@ -80,10 +80,14 @@ extension HarnessCLIQuota {
 
   func agyExceededPoolId(_ detail: HarnessTurnQuotaExceeded, model: String?) -> String? {
     if let id = detail.poolId { return id }
-    guard let family = Self.agyFamily(for: model) else { return nil }
-    let matches = pools.filter { $0.agyFamily == family }
-    guard matches.count <= 1 else { return nil }
-    return matches.first?.id ?? family
+    if let family = Self.agyFamily(for: model) {
+      let matches = pools.filter { $0.agyFamily == family }
+      guard matches.count <= 1 else { return nil }
+      if let matched = matches.first { return matched.id }
+      if let single = agySingleGenericPool { return single.id }
+      return family
+    }
+    return agySingleGenericPool?.id
   }
 
   func runtimeExceededTarget(

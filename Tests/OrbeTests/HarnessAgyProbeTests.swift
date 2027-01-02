@@ -141,23 +141,25 @@ final class HarnessAgyProbeTests: OrbeTestCase {
       "'PROFILE=A'", #""PATH=/usr/bin:${PATH}""#, #"PROFILE="{a,b}""#,
       #"PROFILE=\{a,b\}"#, #"PROFILE={a\,b}"#,
     ]
-    return direct.map { ($0, $0) } + searched.map { ($0 + "agy", $0 + agy) }
-      + environment.map { ("env \($0) agy", "/usr/bin/env \($0) \(agy)") }
-      + [
-        ("'/usr/bin/env' \(agy)", "/usr/bin/env \(agy)"),
-        ("exec /usr/bin/./env PROFILE=A agy", "exec /usr/bin/env PROFILE=A \(agy)"),
-        ("/USR/BIN/ENV PROFILE=A agy", "/usr/bin/env PROFILE=A \(agy)"),
-        ("my-wrapper", wrapper), ("env KEY=value my-wrapper", "/usr/bin/env KEY=value \(wrapper)"),
-        ("'env' PROFILE=A agy", "/usr/bin/env PROFILE=A \(agy)"),
-        (
-          #"KEY="a b" exec env PROFILE=work COLOR=1 "$HOME/bin/agy""#,
-          #"KEY="a b" exec /usr/bin/env PROFILE=work COLOR=1 "$HOME/bin/agy""#
-        ),
-        (
-          #"KEY="a b" exec env PROFILE=work COLOR=1 agy"#,
-          #"KEY="a b" exec /usr/bin/env PROFILE=work COLOR=1 \#(agy)"#
-        ),
-      ]
+    var cases: [(String, String)] = direct.map { ($0, $0) }
+    cases.append(contentsOf: searched.map { ($0 + "agy", $0 + agy) })
+    cases.append(contentsOf: environment.map { ("env \($0) agy", "/usr/bin/env \($0) \(agy)") })
+    cases.append(contentsOf: [
+      ("'/usr/bin/env' \(agy)", "/usr/bin/env \(agy)"),
+      ("exec /usr/bin/./env PROFILE=A agy", "exec /usr/bin/env PROFILE=A \(agy)"),
+      ("/USR/BIN/ENV PROFILE=A agy", "/usr/bin/env PROFILE=A \(agy)"),
+      ("my-wrapper", wrapper), ("env KEY=value my-wrapper", "/usr/bin/env KEY=value \(wrapper)"),
+      ("'env' PROFILE=A agy", "/usr/bin/env PROFILE=A \(agy)"),
+      (
+        #"KEY="a b" exec env PROFILE=work COLOR=1 "$HOME/bin/agy""#,
+        #"KEY="a b" exec /usr/bin/env PROFILE=work COLOR=1 "$HOME/bin/agy""#
+      ),
+      (
+        #"KEY="a b" exec env PROFILE=work COLOR=1 agy"#,
+        #"KEY="a b" exec /usr/bin/env PROFILE=work COLOR=1 \#(agy)"#
+      ),
+    ])
+    return cases
   }
 
 }
@@ -173,11 +175,21 @@ extension HarnessAgyProbeTests {
       for (option, valid) in [
         (#"--log-file "$HOME/Library/Logs/agy.log""#, true),
         (#"--log-file="$HOME/Library/Logs/agy.log""#, true),
+        (#"-log-file "$HOME/Library/Logs/agy.log""#, true),
         (#"--add-dir "${HOME}/work""#, true), (#"--add-dir="${HOME}/work""#, true),
+        (#"-add-dir "${HOME}/work""#, true),
+        (#"--cli_log_file "$HOME/Library/Logs/agy.log""#, true),
+        (#"-cli_log_file ~/Library/Logs/agy.log"#, true),
+        (#"--cli-log-file "$HOME/Library/Logs/agy.log""#, true),
+        (#"-cli-log-file ~/Library/Logs/agy.log"#, true),
         ("--log-file ~/Library/Logs/agy.log", true), ("--add-dir ~/work", true),
         ("--add-dir ~/work/$OPTION", false), ("--log-file $HOME/log", false),
         ("--add-dir ~/work/*", false), ("--gemini-dir ~/work", false),
         ("--log-file ~/log --app-data-dir ~/profile", false),
+        ("--cli_dir_name ~/work", false), ("--cli-dir-name ~/work", false),
+        ("--cloud_code_endpoint https://example.invalid", false),
+        ("--use_stubby_auth", false), ("--is_google3_workspace", false),
+        ("--is_google_internal", false),
       ] {
         let accepted = valid && prefix != "env PROFILE=$HOME/x"
         let custom = "\(prefix) agy acp \(option)"
@@ -261,6 +273,12 @@ extension HarnessAgyProbeTests {
     #""$HOME/${UNSET_DIR}/agy" acp"#, #""$HOME/../../usr/bin/open" acp"#,
     "agy acp --gemini-dir /x", #"agy acp --gemini-dir="$HOME/x""#,
     "agy acp --process-per-session --app-data-dir x", "agy acp --gemini_dir=/x",
+    "agy acp --cli_dir_name ./work", "agy acp --cli-dir-name ./work",
+    "agy acp -cli_dir_name=./work", "agy acp --cloud_code_endpoint=https://example.invalid",
+    "agy acp --cloud-code-endpoint https://example.invalid",
+    "agy acp --use_stubby_auth", "agy acp --use-stubby-auth",
+    "agy acp --is_google3_workspace", "agy acp --is-google3-workspace",
+    "agy acp --is_google_internal", "agy acp --is-google-internal",
     #"agy acp "--${AGY_DIR_OPTION:-gemini-dir}=/tmp/work""#,
     #"agy acp "--$OPTION=/tmp/work""#, #"agy acp "$OPTION""#,
     #"agy acp --log-file "$OPTION""#, "agy acp --add-dir $HOME/work",

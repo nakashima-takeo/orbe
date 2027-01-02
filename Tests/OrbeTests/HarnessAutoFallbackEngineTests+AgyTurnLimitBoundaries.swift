@@ -11,22 +11,27 @@ extension HarnessAutoFallbackEngineTests {
       + #"{"meterId":"primary","usedPercent":100,"window":"PT5H"}]}]}"#
     let log = HarnessPromptLog()
     let runtime = try runtimeForLimit(
-      unprobeable(log, extra: ["--initial-quota", "--quota-json", status]))
+      unprobeable(
+        log, extra: ["--add-model", "gemini-pro", "--initial-quota", "--quota-json", status]))
     defer {
       Support.shutdownAll(runtime.hubRegistry)
       runtime.finalizeForTermination()
     }
-    try runtime.configStore.setGlobalFallbackPriority([Support.fake(.codex), Support.fake(.agy)])
+    try runtime.configStore.setGlobalFallbackPriority([
+      Support.fake(.codex), Support.fake(.agy, "gemini-pro"),
+    ])
     let workspace = UUID()
     let settings = runtime.effectiveSettingsForWorkspace(workspace)
-    let first = try HarnessAgyConversationCommands().open(in: runtime, workspace: workspace)
+    let first = try HarnessAgyConversationCommands().open(
+      in: runtime, workspace: workspace, model: "gemini-pro")
     let policy = runtime.fallbackPolicyContext(
       settings: settings, adapterStatuses: runtime.inspectAdapters(settings: settings),
       cwd: first.cwd)
     let retryLimit = try XCTUnwrap(
-      HarnessFallbackEvaluator.evaluate(kind: .agy, model: "fake-small", policy: policy).retryLimit)
+      HarnessFallbackEvaluator.evaluate(kind: .agy, model: "gemini-pro", policy: policy).retryLimit)
 
-    let second = try HarnessAgyConversationCommands().open(in: runtime, workspace: workspace)
+    let second = try HarnessAgyConversationCommands().open(
+      in: runtime, workspace: workspace, model: "gemini-pro")
     second.submitHuman("!say 初回手動再試行", retryLimit: retryLimit)
     Support.waitForOutcomes(in: second, atLeast: 1)
     XCTAssertEqual(second.sessionSnapshot(id: "s1")?.kind, .agy)
@@ -34,7 +39,7 @@ extension HarnessAutoFallbackEngineTests {
     let adapter = try runtime.adapterResolver.resolveCommand(for: .agy, settings: settings)
       .inDirectory(second.cwd)
     let summary = runtime.usageStore.agyQuota(for: adapter)?.exhaustionSummary(
-      forModel: "fake-small", hints: .empty)
+      forModel: "gemini-pro", hints: .empty)
     XCTAssertEqual(summary?.isExhausted ?? false, false)
   }
 
@@ -105,12 +110,14 @@ extension HarnessAutoFallbackEngineTests {
 
   func testContinuationCheckNotApplicableDoesNotFinishTurnWithDummyFailure() throws {
     let agyLog = HarnessPromptLog()
-    let runtime = try runtimeForLimit(unprobeable(agyLog))
+    let runtime = try runtimeForLimit(unprobeable(agyLog, extra: ["--add-model", "gemini-pro"]))
     defer {
       Support.shutdownAll(runtime.hubRegistry)
       runtime.finalizeForTermination()
     }
-    try runtime.configStore.setGlobalFallbackPriority([Support.fake(.codex), Support.fake(.agy)])
+    try runtime.configStore.setGlobalFallbackPriority([
+      Support.fake(.codex), Support.fake(.agy, "gemini-pro"),
+    ])
     let hub = try HarnessAgyConversationCommands().open(
       in: runtime, workspace: UUID(), kind: .codex)
     let adapter = try runtime.adapterResolver.resolveCommand(
@@ -124,9 +131,10 @@ extension HarnessAutoFallbackEngineTests {
       didHold = true
       runtime.usageStore.handleSignal(
         .quotaExceeded(
-          kind: .agy, model: "fake-small", sessionModelHints: nil,
+          kind: .agy, model: "gemini-pro", sessionModelHints: nil,
           detail: .init(
-            poolId: "gemini", meterId: "primary", resetsAt: nil, rateLimit: nil, source: .acpError),
+            poolId: "gemini", meterId: "primary", resetsAt: Date().addingTimeInterval(3_600),
+            rateLimit: nil, source: .acpError),
           agyAdapterCommand: adapter))
       hub.approvalPolicySwitchTarget = .auto
     }
@@ -141,6 +149,6 @@ extension HarnessAutoFallbackEngineTests {
     guard case .completed = Probe.outcomes(hub).last else {
       return XCTFail("ダミー失敗ではなく通常送信して完了するべき: \(Probe.outcomes(hub))")
     }
-    XCTAssertEqual(agyLog.models, ["fake-small"])
+    XCTAssertEqual(agyLog.models, ["gemini-pro"])
   }
 }

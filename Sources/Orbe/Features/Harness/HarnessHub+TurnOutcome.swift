@@ -4,6 +4,7 @@ extension HarnessHub {
   func onSessionTurnEnded(_ session: HarnessSession, result: HarnessTurnResult) {
     guard !closing else { return }
     if session.isRoot { pendingAgyRetry = nil }
+    var recoveredInputs: [HarnessDelivery] = []
     withDatabaseBatch {
       var shouldMarkUnread = false
       switch result {
@@ -13,7 +14,7 @@ extension HarnessHub {
         releaseRecoveryWait(session)
         session.appendCommitted(.outcome(.cancelled(cause: cause)))
       case .failed(let failure):
-        shouldMarkUnread = handleTurnFailed(session, failure: failure)
+        (shouldMarkUnread, recoveredInputs) = handleTurnFailed(session, failure: failure)
       }
       if let position = session.connection?.contextPosition {
         session.appendCommitted(.contextPosition(position))
@@ -25,6 +26,7 @@ extension HarnessHub {
         setUnreadCompletion(true)
       }
     }
+    if !recoveredInputs.isEmpty { notify(.recoveredInput(recoveredInputs)) }
     if session.isRoot, case .completed = result, session.waits.isEmpty, !session.hasStartingInbox {
       emitHook(.stop, for: session)
     }
@@ -88,7 +90,9 @@ extension HarnessHub {
     return false
   }
 
-  private func handleTurnFailed(_ session: HarnessSession, failure: HarnessTurnFailure) -> Bool {
+  private func handleTurnFailed(
+    _ session: HarnessSession, failure: HarnessTurnFailure
+  ) -> (Bool, [HarnessDelivery]) {
     var exhausted: HarnessFallbackExhaustedDetail?
     if case .fallbackExhausted(let detail) = failure.kind { exhausted = detail }
     guard let parent = session.parent else {
@@ -96,13 +100,18 @@ extension HarnessHub {
       session.appendCommitted(
         .outcome(
           .failed(reason: failure.message, waits: session.waits, fallbackExhausted: exhausted)))
+      var recovered: [HarnessDelivery] = []
       if let exhausted {
+        recovered = session.takeHumanInputsDemotingOthers()
+        if session.waits.isEmpty, !session.hasStartingInbox {
+          session.activityStartedAt = nil
+        }
         recordStoppedRetry(phase: .enteringRecovery)
         showRootExhaustedStopBanner(exhausted)
       } else if case .quotaExceeded = failure.kind {
         recordStoppedRetry(phase: .launch)
       }
-      return session.waits.isEmpty && !session.hasStartingInbox
+      return (session.waits.isEmpty && !session.hasStartingInbox, recovered)
     }
     quiesceSubtree(root: session)
     reportChildFailure(
@@ -112,7 +121,7 @@ extension HarnessHub {
       lastMessage: session.takeJoinedReportBody(),
       fallbackExhausted: exhausted
     )
-    return false
+    return (false, [])
   }
 
   func failChildWithoutTurn(

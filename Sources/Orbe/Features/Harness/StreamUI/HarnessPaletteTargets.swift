@@ -138,7 +138,7 @@ struct HarnessUsageSelection {
     store?.refresh(
       kinds: kinds, force: manual, isManual: manual,
       customAdapterCommands: source.map { [.agy: $0.customAdapterCommand] } ?? [:],
-      workspaceId: source?.workspaceId, connectedAgy: connected)
+      workspaceId: source?.workspaceId, cwd: efforts?.folder(), connectedAgy: connected)
   }
 }
 

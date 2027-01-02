@@ -24,6 +24,7 @@ final class HarnessACPConnection: @unchecked Sendable {
   let kind: HarnessAgentKind
   let cwd: String
   let adapterCommand: HarnessAdapterCommand
+  let installationGeneration: UInt64
   let startedAt: ContinuousClock.Instant
   private(set) var info = HarnessACPConnectionInfo(
     name: "",
@@ -70,6 +71,7 @@ final class HarnessACPConnection: @unchecked Sendable {
     self.kind = options.kind
     self.cwd = options.cwd
     self.adapterCommand = options.command
+    self.installationGeneration = options.installationGeneration
     self.startedAt = startedAt
   }
 
@@ -263,7 +265,9 @@ final class HarnessACPConnection: @unchecked Sendable {
     )
     try markEstablished(options.effortRule)
   }
+}
 
+extension HarnessACPConnection {
   private func applyInitialModel(
     requested: String,
     mode: HarnessACPInitialModelMode
@@ -320,9 +324,7 @@ final class HarnessACPConnection: @unchecked Sendable {
       established = true
     }
   }
-}
 
-extension HarnessACPConnection {
   private static func modelOption(
     from options: [HarnessACPConfigOption]
   ) -> HarnessACPConfigOption? {

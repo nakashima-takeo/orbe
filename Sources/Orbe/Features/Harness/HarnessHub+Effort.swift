@@ -26,6 +26,10 @@ enum HarnessEffortChangeBlocker: Equatable, Sendable {
 }
 
 extension HarnessHub {
+  func installationGeneration(for kind: HarnessAgentKind) -> UInt64 {
+    installationGenerationProvider?(kind) ?? 0
+  }
+
   func effortPolicy(
     for kind: HarnessAgentKind, connected: HarnessProbeSource?
   ) -> HarnessEffortPolicy {
@@ -93,9 +97,25 @@ extension HarnessHub {
   }
 
   func confirmCurrentModel() async -> HarnessSetEffortResult {
+    if let blocker = effortChangeBlocker { return .rejected(blocker.message) }
+    let root = rootSession
+    guard modelSwitchBlocker == nil, root.connection != nil else {
+      return .rejected("親セッションのターン進行中または開始待ち中は effort を既定に戻せません。")
+    }
+    pauseRecoveryWaitForManualSwitch(root)
     let result = await restoreDefaultEffort()
-    guard case .changed = result else { return result }
+    guard case .changed = result else {
+      resumePausedRecoveryWait(root)
+      return result
+    }
+    withDatabaseBatch {
+      settleRecoveryWaitAfterManualSwitch(root)
+    }
+    pendingAgyRetry = nil
+    reevaluateRootExhaustedStopState()
     recordExplicitAgyRetry()
+    notify(.sessionsChanged)
+    root.reconcile()
     return .changed
   }
 

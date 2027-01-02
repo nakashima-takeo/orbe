@@ -44,27 +44,29 @@ extension HarnessAutoFallbackEngineTests {
   func testVerifiedAgyQuotaDeterminesHandoffAfterAnotherWorkspaceRefreshes() throws {
     let thirdParty = "claude-sonnet-4"
     let chain = [
-      Support.fake(.agy, "fake-large"), Support.fake(.agy, thirdParty), Support.fake(.codex),
+      Support.fake(.agy, "gemini-flash"), Support.fake(.agy, thirdParty), Support.fake(.codex),
     ]
-    let launcher = Support.fakeLauncher(argsByKind: [.agy: ["--add-model", thirdParty]])
+    let launcher = Support.fakeLauncher(argsByKind: [
+      .agy: ["--add-model", "gemini-pro", "--add-model", "gemini-flash", "--add-model", thirdParty]
+    ])
+    let exhausted = HarnessFallbackFixtures.pool("gemini", label: "A", fiveHour: 100)
+    let other = HarnessFallbackFixtures.pool("gemini", label: "B", fiveHour: 10)
+    let otherAdapter = HarnessAdapterCommand(executable: "b", arguments: ["acp"])
     for thirdPartyUsage in [10, 100] {
-      let (hub, world) = try startHub(kind: .agy, chain: chain, launcher: launcher)
+      let (hub, world) = try startHub(
+        kind: .agy, model: "gemini-pro", chain: chain, launcher: launcher)
       defer { Support.shutdown(hub) }
-      let workspace = hub.workspaceId
       let provider = StubHarnessUsageProvider()
       let store = HarnessUsageStore(provider: provider)
       store.now = { world.now }
-      let exhausted = HarnessFallbackFixtures.pool("gemini", label: "A", fiveHour: 100)
-      let separate = HarnessFallbackFixtures.pool("3p", fiveHour: thirdPartyUsage)
-      let other = HarnessFallbackFixtures.pool("gemini", label: "B", fiveHour: 10)
-      let otherAdapter = HarnessAdapterCommand(executable: "b", arguments: ["acp"])
       store.customAdapterCommandProvider = { $0 == .agy ? "b acp" : nil }
+      let separate = HarnessFallbackFixtures.pool("3p", fiveHour: thirdPartyUsage)
       hub.agyQuotaVerifier = { model, usage in
         let launched = usage.adapterCommand
         store.agyAdapterCommandProvider = { $0 == "a acp" ? launched : otherAdapter }
         provider.outcomes.set([.agy: .loaded(pools: [exhausted, separate], overage: nil)])
         let result = await store.verifyAgyQuotaExhaustion(
-          forModel: model, workspaceId: workspace,
+          forModel: model, workspaceId: hub.workspaceId,
           usage: .init(
             customAdapterCommand: "a acp", adapterCommand: launched, command: .init(executable: "a")
           ))
@@ -78,28 +80,31 @@ extension HarnessAutoFallbackEngineTests {
         world.quotas = store.quotasByKind
         return result
       }
-      hub.submitHuman(
-        """
-        !say-json "前半の回答です。\\n"
-        !say ⚠ Quota exceeded.
-        """)
+      hub.submitHuman("!say-json \"前半の回答です。\\n\"\n!say ⚠ Quota exceeded.")
       Support.waitForOutcomes(in: hub, atLeast: 1)
       XCTAssertEqual(provider.calls.get().map(\.command), ["a acp", "b acp"])
       XCTAssertEqual(store.quota(for: .agy).pools, [other])
-      if thirdPartyUsage < 100 {
-        XCTAssertEqual(Probe.modelSwitches(hub).map(\.current), [thirdParty])
-        XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.model, thirdParty)
-      } else {
-        let handoff = try XCTUnwrap(Probe.handoffs(hub).first)
-        XCTAssertEqual(handoff.toKind, .codex)
-        XCTAssertEqual(handoff.candidateRank, 3)
-        XCTAssertEqual(
-          handoff.reasonPoolLabel, "A \(HarnessUsagePresentation.windowLabel(.fiveHour))")
-      }
-      XCTAssertEqual(messagesBeforeHandoff(in: hub), ["前半の回答です。"])
-      guard case .completed = Probe.outcomes(hub).last else {
-        return XCTFail("引き継ぎ後のターンが完了しません。")
-      }
+      try assertAgyVerifiedOutcome(
+        in: hub, thirdParty: thirdParty, thirdPartyUsage: thirdPartyUsage)
+    }
+  }
+
+  private func assertAgyVerifiedOutcome(
+    in hub: HarnessHub, thirdParty: String, thirdPartyUsage: Int
+  ) throws {
+    if thirdPartyUsage < 100 {
+      XCTAssertEqual(Probe.modelSwitches(hub).map(\.current), [thirdParty])
+      XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.model, thirdParty)
+    } else {
+      let handoff = try XCTUnwrap(Probe.handoffs(hub).first)
+      XCTAssertEqual(handoff.toKind, .codex)
+      XCTAssertEqual(handoff.candidateRank, 3)
+      XCTAssertEqual(
+        handoff.reasonPoolLabel, "A \(HarnessUsagePresentation.windowLabel(.fiveHour))")
+    }
+    XCTAssertEqual(messagesBeforeHandoff(in: hub), ["前半の回答です。"])
+    guard case .completed = Probe.outcomes(hub).last else {
+      return XCTFail("引き継ぎ後のターンが完了しません。")
     }
   }
 

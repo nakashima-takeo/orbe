@@ -1,6 +1,16 @@
 import Foundation
 
 extension HarnessHub {
+  enum PendingAgyRetrySource: Equatable {
+    case stopped
+    case explicitSelection
+  }
+
+  struct PendingAgyRetry: Equatable {
+    let source: PendingAgyRetrySource
+    let retry: HarnessAgyManualRetry
+  }
+
   @discardableResult
   func submitHuman(_ text: String, retryLimit: HarnessAgyManualRetry.Limit? = nil) -> Bool {
     receive(text) {
@@ -108,9 +118,10 @@ extension HarnessHub {
     }
     let plan = sessionPlan(for: root, launch: launch)
     guard !plan.defersAgyConnection,
-      evaluateCurrent(root, policy: plan.policy).retryLimit == pending.retry.limit
+      let currentLimit = evaluateCurrent(root, policy: plan.policy).retryLimit,
+      currentLimit.matches(pending.retry.limit)
     else { return nil }
-    return pending.retry.limit
+    return currentLimit
   }
 
   func send(

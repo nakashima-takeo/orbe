@@ -152,6 +152,11 @@ extension HarnessHub {
       || root.isReplacingConnection || isApprovalPolicySwitching || root.process != .ready
   }
 
+  var canSendRestoredQueued: Bool {
+    !closing && !queuesHumanInput && rootSession.recoveryWait == nil
+      && !rootSession.hasStartingInbox
+  }
+
   var acceptsSteering: Bool { !closing && rootSession.acceptsSteering }
 
   var queuedHumanInputs: [HarnessQueuedInput] {

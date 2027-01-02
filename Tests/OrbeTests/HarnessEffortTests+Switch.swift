@@ -119,6 +119,34 @@ extension HarnessEffortTests {
     }
   }
 
+  func testConnectedModelSwitchKeepsRecommendedEffortAfterCustomCommandGenerationAdvances() throws {
+    let custom = "'\(HarnessTestSupport.fakeACPPath)' --cli-style codex"
+    var layer = SettingsLayer()
+    layer[SettingKeys.harnessAdapterCommandCodex] = custom
+    runtime.effectiveSettingsForWorkspace = { _ in EffectiveSettings(layer) }
+    let command = HarnessAdapterCommand(
+      executable: HarnessTestSupport.fakeACPPath,
+      arguments: ["--cli-style", "codex"] + requests.launchArguments
+        + ["--efforts-json", Self.bothModels, "--cli-effort", "xhigh"],
+      customAdapterCommand: custom)
+    let hub = try openConversation(.codex, launcher: { _ in command })
+    let source = runtime.probeSource(for: .codex, workspaceId: nil, customAdapterCommand: custom)
+    runtime.effortCatalog.recordFetched(
+      [
+        Self.large: HarnessEffortCandidates(
+          options: [HarnessEffortOption(value: "medium", detail: nil)], recommended: "medium")
+      ], for: .codex, startedAt: .now, source: source)
+    runtime.invalidateAdapterConfiguration(for: .codex, scope: .installation)
+    runTurn(in: hub)
+    try select("low", in: hub)
+    requests.clear()
+
+    try switchModel(to: Self.large, in: hub)
+
+    XCTAssertEqual(sentEfforts(), ["medium"])
+    XCTAssertEqual(try savedEffort(of: hub), "medium")
+  }
+
   func testInterruptingTheCLISettingQueryKeepsTheReportedEffortAndCompletesTheSwitch() throws {
     let hub = try openConversation(launcher: launcher(["--options-hang"]))
     runTurn(in: hub)

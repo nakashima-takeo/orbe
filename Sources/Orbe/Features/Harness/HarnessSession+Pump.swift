@@ -107,11 +107,19 @@ extension HarnessSession {
     return true
   }
 
-  func markInputForRecovery(allowsRecoveredLaunch: Bool, needsWaitingEntry: Bool) {
+  func markInputWaitingEntryRecorded() {
     guard let index = inbox.firstIndex(where: \.startsTurn) else { return }
-    inbox[index].recovery = .init(
-      connectionToken: connectionToken, modelRevision: currentModelRevision,
-      allowsRecoveredLaunch: allowsRecoveredLaunch, needsWaitingEntry: needsWaitingEntry)
+    inbox[index].recovery = .waitingEntryRecorded(
+      connectionToken: connectionToken, modelRevision: currentModelRevision)
+  }
+
+  func markInputRecovered(switched: Bool) {
+    guard let index = inbox.firstIndex(where: \.startsTurn) else { return }
+    inbox[index].recovery =
+      switched
+      ? .recoveredSwitched(connectionToken: connectionToken, modelRevision: currentModelRevision)
+      : .recoveredSameCandidate(
+        connectionToken: connectionToken, modelRevision: currentModelRevision)
   }
 
   private var inputRecovery: HarnessInboxItem.Recovery? {
@@ -119,13 +127,12 @@ extension HarnessSession {
   }
 
   private var matchesRecoveredInput: Bool {
-    guard let recovery = inputRecovery else { return false }
-    return recovery.connectionToken == connectionToken
-      && recovery.modelRevision == currentModelRevision
+    inputRecovery?.matches(
+      connectionToken: connectionToken, modelRevision: currentModelRevision) == true
   }
 
   var hasRecoveredInputForConnection: Bool {
-    matchesRecoveredInput && inputRecovery?.allowsRecoveredLaunch == true
+    matchesRecoveredInput && inputRecovery?.isRecoveredLaunch == true
   }
 
   var needsWaitingEntry: Bool {
@@ -133,6 +140,10 @@ extension HarnessSession {
   }
 
   var isResumingFromRecovery: Bool {
+    recoveryWait != nil || pendingTurnContinuation != nil || hasRecoveredInputForConnection
+  }
+
+  var hasRecoveryTracking: Bool {
     recoveryWait != nil || pendingTurnContinuation != nil || inputRecovery != nil
   }
 

@@ -46,9 +46,11 @@ extension HarnessQuotaPool {
         let used = meter.usedPercent.map { $0 / 100.0 }
         let status =
           meter.status ?? (pool.state == .exhausted && used == nil ? .exceeded : nil)
+        let clamped = used.flatMap { $0.isFinite ? min(max($0, 0), 1) : nil }
         let needsManualRetry =
           meter.resetsAt == nil
-          && (status == .exceeded || (used.map { $0.isFinite && $0 >= 1 } ?? false))
+          && HarnessQuotaWindow.reaches(
+            usedFraction: clamped, status: status, threshold: .minimum)
         guard
           let window = HarnessQuotaWindow(
             usedFraction: used, resetsAt: meter.resetsAt, status: status,

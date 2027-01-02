@@ -134,7 +134,8 @@ extension HarnessSession {
       opening: request.opening,
       deliveryQueue: .main,
       timing: host.processTiming,
-      processRecorder: host.processRecorder
+      processRecorder: host.processRecorder,
+      installationGeneration: host.installationGeneration(for: targetKind)
     )
     return PreparedReplacement(
       kind: targetKind, token: token, server: server, options: options, context: context,
@@ -164,9 +165,6 @@ extension HarnessSession {
     agentSession.connect(newConn, isChild: !isRoot)
     requestedInitialModel = nil
     contextUsage = nil
-    for signal in newConn.initialQuotaSignals(for: kind, committing: true) {
-      host?.onSessionUsageSignal(signal)
-    }
     let choice = newConn.modelChoice()
     latestModelChoice = choice
     setDesiredEffort(newConn.info.desiredEffort)

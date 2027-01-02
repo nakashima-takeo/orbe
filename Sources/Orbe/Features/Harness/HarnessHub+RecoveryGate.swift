@@ -143,6 +143,7 @@ extension HarnessHub {
     let reschedule = wait.cancelTimer == nil || next != wait.nextProbeAt
     wait.nextProbeAt = next
     session.recoveryWait = wait
+    commitWaitingRecoveryEntryIfNeeded(session)
     if reschedule { scheduleRecoveryTimer(session) }
     notify(.sessionsChanged)
   }

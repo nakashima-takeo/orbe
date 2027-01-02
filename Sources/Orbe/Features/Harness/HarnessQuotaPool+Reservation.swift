@@ -82,9 +82,10 @@ extension HarnessQuotaPool {
       let base = codexBaseModel(lowered)
       return id == base || id == "limit:\(base)"
     case .agy:
-      let wantsThirdParty = lowered.map(HarnessCLIQuota.isAgyThirdPartyModel) ?? false
-      let markers = wantsThirdParty ? ["3p", "claude", "gpt"] : ["gemini"]
-      return markers.contains { id.contains($0) }
+      guard let targetFamily = HarnessCLIQuota.agyTargetFamily(for: lowered) else {
+        return false
+      }
+      return HarnessQuotaPool.agyFamily(id: poolId) == targetFamily
     }
   }
 

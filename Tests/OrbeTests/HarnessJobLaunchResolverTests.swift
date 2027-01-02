@@ -200,4 +200,25 @@ final class HarnessJobLaunchResolverTests: OrbeTestCase {
       resolve(cli: .agy, model: model, effort: nil, policy: probeable, probe: .invalidated),
       .explicitModelOptionsUnavailable(kind: .agy, requested: model))
   }
+
+  func testEmptyPriorityChainRejectsManualRetryRequiredFallbackBeforeLaunch() throws {
+    let undated = try XCTUnwrap(
+      HarnessQuotaWindow(usedFraction: 1, resetsAt: nil, status: .exceeded, manualRetrySerial: 9))
+    let agyExhausted = Fixture.quota(
+      .agy, pools: [HarnessQuotaPool(id: "gemini", label: nil, fiveHour: undated, weekly: nil)])
+    let resolution = HarnessFallbackResolver.resolveJobLaunch(
+      HarnessJobLaunchRequest(
+        explicitKind: nil, explicitModel: nil, explicitEffort: nil, globalChain: [],
+        fallbackKind: .agy, fallbackModel: "gemini-pro", lastManualModel: nil,
+        policy: Fixture.policy(quotas: [agyExhausted])),
+      modelOptions: { _ in .empty },
+      effortCandidates: { _, _ in nil },
+      probe: nil)
+    guard case .explicitTargetUnavailable(let evaluation) = resolution else {
+      return XCTFail("空チェーンでも手動再試行必須なら起動前に拒否するべき: \(resolution)")
+    }
+    XCTAssertEqual(evaluation.kind, .agy)
+    XCTAssertEqual(evaluation.model, "gemini-pro")
+    XCTAssertTrue(evaluation.requiresManualRetry)
+  }
 }

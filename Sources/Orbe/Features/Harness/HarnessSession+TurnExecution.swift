@@ -86,7 +86,9 @@ extension HarnessSession {
     var turnState = initialTurnState
     var agyManualRetry = initialRetry
     while true {
-      if continuation != nil, kind == .agy, let reason = host.unavailableContinuationReason(self) {
+      if continuation != nil, kind == .agy,
+        let reason = host.unavailableContinuationReason(self, budget: budget)
+      {
         switch await resolvePreDeliveryContinuation(
           &budget, reason: reason, turnState: &turnState, continuation: &continuation, host: host)
         {
@@ -204,12 +206,18 @@ extension HarnessSession {
     guard case .failed(let failure) = result, case .quotaExceeded = failure.kind else {
       return (result, .notApplicable)
     }
+    var recordOutcome: HarnessUsageStore.RuntimeQuotaRecordOutcome?
     if case .quotaExceeded(let detail) = failure.kind, detail.source == .acpError {
-      host.onSessionUsageSignal(quotaExceededSignal(detail, agyAdapter: agyAdapter))
+      recordOutcome = host.onSessionQuotaExceededSignal(
+        quotaExceededSignal(detail, agyAdapter: agyAdapter))
     }
     budget.hasProgress =
       budget.hasProgress || transcript.hasProgress(since: budget.turnStartCommittedCount)
-    return (result, await host.handleTurnQuotaExceeded(self, failure: failure, budget: &budget))
+    return (
+      result,
+      await host.handleTurnQuotaExceeded(
+        self, failure: failure, recordOutcome: recordOutcome, budget: &budget)
+    )
   }
 
   private func closeTurnStoppedDuringAutoFallback(

@@ -104,7 +104,7 @@ extension SessionController {
     guard !body.isClosed, !harnessHubRegistry.isTerminating,
       var draft = overrideDraft ?? body.draftConfig
     else { return }
-    let inspection = preinspected ?? inspectHarnessWorkspace(workspace, cwd: tab?.cwd)
+    let inspection = preinspected ?? inspectHarnessWorkspace(workspace, cwd: body.cwd)
     let environment = inspection.environment
     draft.fillUnresolvedKind(from: inspection.makeInitialDraft())
     draft.fixSelection()

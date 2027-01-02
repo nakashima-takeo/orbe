@@ -19,7 +19,11 @@ final class HarnessHubRegistry {
   var lastObservedQuotaModelHints = QuotaModelHintsObservation(global: .empty, byHub: [:])
   var shutdownAllCount = 0
   private(set) var isTerminating = false
-  var onUsageSignal: ((HarnessUsageSignal) -> Void)?
+  var onUsageSignal: ((HarnessUsageSignal) -> Void)? {
+    didSet { usageSignalWithOutcome = nil }
+  }
+  var usageSignalWithOutcome:
+    (@MainActor (HarnessUsageSignal) -> HarnessUsageStore.RuntimeQuotaRecordOutcome?)?
   var onInquiryChange: ((HarnessInquiryQueue.Change) -> Void)?
   var agyQuotaVerifier:
     (@MainActor (String?, HarnessAgyUsageCommand, UUID) async -> HarnessAgyExhaustionVerification)?
@@ -29,12 +33,12 @@ final class HarnessHubRegistry {
     (@MainActor (HarnessListModelsInput, UUID, HarnessHub) async throws -> String)?
   var fallbackLaunchContextProvider:
     (@MainActor (UUID, HarnessHub?) -> HarnessFallbackLaunchContext?)?
-  var probeSourceProvider: (@MainActor (HarnessAgentKind, UUID) -> HarnessProbeSource?)?
+  var probeSourceProvider: (@MainActor (HarnessAgentKind, UUID, String?) -> HarnessProbeSource?)?
   var effortCandidatesProvider:
     (@MainActor (HarnessProbeSource, String) -> HarnessEffortCandidates?)?
   var agentModelOptionsProbe:
     (
-      @MainActor (HarnessAgentKind, HarnessModelProbeCondition, UUID) async ->
+      @MainActor (HarnessAgentKind, HarnessModelProbeCondition, UUID, String?) async ->
         HarnessModelProbeResponse?
     )?
   var onManualModelSelection: (@MainActor (HarnessAgentKind, String?) -> Void)?
@@ -117,7 +121,7 @@ final class HarnessHubRegistry {
       onUsageSignal: makeUsageSignalCallback(forward: options.onUsageSignal)
     )
     let hub = try HarnessHub.makeNew(wiredOptions)
-    wireRuntimeServices(hub: hub)
+    wireRuntimeServices(hub: hub, forwardUsageSignal: options.onUsageSignal)
     return try await registerAndOpen(hub: hub, id: canonicalId, resumed: false) {
       try await hub.startRootSession()
     }
@@ -174,7 +178,7 @@ final class HarnessHubRegistry {
       onUsageSignal: makeUsageSignalCallback(forward: options.onUsageSignal)
     )
     let hub = try HarnessHub.makeResumed(saved: saved, options: wiredOptions)
-    wireRuntimeServices(hub: hub)
+    wireRuntimeServices(hub: hub, forwardUsageSignal: options.onUsageSignal)
     return try await registerAndOpen(hub: hub, id: canonicalId, resumed: true) {
       try await hub.openResumedRootSession()
     }
@@ -287,9 +291,20 @@ final class HarnessHubRegistry {
 }
 
 extension HarnessHubRegistry {
-  func clearVerifiedModelChoicesIfNeeded(for reason: HarnessFallbackPolicyChangeReason) {
+  func activeHubIds(inWorkspace workspaceId: UUID) -> Set<ObjectIdentifier> {
+    Set(
+      activeHubs
+        .filter { $0.contextWorkspaceId == workspaceId }
+        .map(ObjectIdentifier.init))
+  }
+
+  func clearVerifiedModelChoicesIfNeeded(
+    for reason: HarnessFallbackPolicyChangeReason,
+    targetHubIds: Set<ObjectIdentifier>? = nil
+  ) {
     guard case .adapterConfiguration(let changedKinds) = reason else { return }
     for hub in activeHubs {
+      if let targetHubIds, !targetHubIds.contains(ObjectIdentifier(hub)) { continue }
       for kind in changedKinds { hub.clearVerifiedModelChoice(for: kind) }
     }
     lastObservedQuotaModelHints = captureQuotaModelHintsObservation()
@@ -316,7 +331,7 @@ extension HarnessHubRegistry {
   func broadcastFallbackPolicyChange(
     _ reason: HarnessFallbackPolicyChangeReason, targetHubIds: Set<ObjectIdentifier>? = nil
   ) {
-    clearVerifiedModelChoicesIfNeeded(for: reason)
+    clearVerifiedModelChoicesIfNeeded(for: reason, targetHubIds: targetHubIds)
     for hub in activeHubs {
       if let targetHubIds, !targetHubIds.contains(ObjectIdentifier(hub)) { continue }
       hub.handleFallbackPolicyChange(reason)

@@ -109,6 +109,7 @@ extension JobRunner {
 
   private func open(_ running: RunningConversation, _ request: JobConversations.Request) async {
     defer { running.openTask = nil }
+    guard running.end == nil, !Task.isCancelled else { return }
     startDeadline(running)
     do {
       let opening = try await harness.prepare(request)

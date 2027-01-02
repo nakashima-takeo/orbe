@@ -163,12 +163,6 @@ class HarnessEffortTestCase: OrbeTestCase {
   }
 }
 
-extension HarnessEffortCatalog {
-  func candidates(for kind: HarnessAgentKind, model: String) -> HarnessEffortCandidates? {
-    candidates[kind]?[model]
-  }
-}
-
 extension HarnessModelProbeStore {
   func fetchModels(
     for kind: HarnessAgentKind,

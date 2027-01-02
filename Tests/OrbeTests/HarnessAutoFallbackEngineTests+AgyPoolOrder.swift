@@ -22,7 +22,7 @@ extension HarnessAutoFallbackEngineTests {
   }
 
   private func agyCommand(_ log: HarnessRequestLog) -> String {
-    "'\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy --add-model claude-sonnet-4 "
+    "'\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy --add-model gemini-pro --add-model claude-sonnet-4 "
       + log.launchArguments.map(ShellWord.quoted).joined(separator: " ")
   }
 
@@ -43,7 +43,8 @@ extension HarnessAutoFallbackEngineTests {
       let fallback = HarnessPromptLog(name: "warning-\(notifies)")
       try configureAgy(runtime, command: { command }, fallback: fallback)
       let workspace = UUID()
-      let hub = try HarnessAgyConversationCommands().open(in: runtime, workspace: workspace)
+      let hub = try HarnessAgyConversationCommands().open(
+        in: runtime, workspace: workspace, model: "gemini-pro")
       let settings = runtime.effectiveSettingsForWorkspace(workspace)
       let other = try Support.awaitMain {
         try await runtime.hubRegistry.openNew(
@@ -92,7 +93,8 @@ extension HarnessAutoFallbackEngineTests {
       var current = first
       let fallback = HarnessPromptLog(name: "delivery-\(exhausted)")
       try configureAgy(runtime, command: { current }, fallback: fallback)
-      let hub = try HarnessAgyConversationCommands().open(in: runtime, workspace: UUID())
+      let hub = try HarnessAgyConversationCommands().open(
+        in: runtime, workspace: UUID(), model: "gemini-pro")
       hub.submitHuman("!say 初回")
       Support.waitForOutcomes(in: hub, atLeast: 1)
       current = second
@@ -146,7 +148,8 @@ extension HarnessAutoFallbackEngineTests {
         Support.fake(.agy, "claude-sonnet-4"), Support.fake(.agy, "gpt-5"), Support.fake(.codex),
       ])
       let workspace = UUID()
-      let hub = try HarnessAgyConversationCommands().open(in: runtime, workspace: workspace)
+      let hub = try HarnessAgyConversationCommands().open(
+        in: runtime, workspace: workspace, model: "gemini-pro")
       let settings = runtime.effectiveSettingsForWorkspace(workspace)
       let other = try Support.awaitMain {
         try await runtime.hubRegistry.openNew(
@@ -237,13 +240,15 @@ extension HarnessAutoFallbackEngineTests {
       let log = HarnessPromptLog(name: root.lastPathComponent + "-agy")
       let fallback = HarnessPromptLog(name: root.lastPathComponent + "-codex")
       let script =
-        "#!/bin/sh\nexec '\(HarnessTestSupport.fakeACPPath)' --cli-style agy --add-model claude-sonnet-4 "
+        "#!/bin/sh\nexec '\(HarnessTestSupport.fakeACPPath)' --cli-style agy "
+        + "--add-model gemini-pro --add-model claude-sonnet-4 "
         + log.launchArguments.map(ShellWord.quoted).joined(separator: " ") + "\n"
       try HarnessAdapterTestSupport.makeExecutable(in: first, name: "agy", body: script)
       let command = "PATH=\(ShellWord.quoted(second.path + ":" + first.path)) agy acp"
       try configureAgy(runtime, command: { command }, fallback: fallback)
       let workspace = UUID()
-      let hub = try HarnessAgyConversationCommands().open(in: runtime, workspace: workspace)
+      let hub = try HarnessAgyConversationCommands().open(
+        in: runtime, workspace: workspace, model: "gemini-pro")
       let settings = runtime.effectiveSettingsForWorkspace(workspace)
       let connected = try runtime.adapterResolver.resolveCommand(for: .agy, settings: settings)
       func notify(_ used: Int) throws {
@@ -270,7 +275,8 @@ extension HarnessAutoFallbackEngineTests {
       gate.release()
       Support.waitForOutcomes(in: hub, atLeast: 1)
       let switched = reported == 10 && !later
-      XCTAssertEqual(log.models, switched ? ["fake-small", "claude-sonnet-4"] : ["fake-small"])
+      XCTAssertEqual(
+        log.models, switched ? ["gemini-pro", "claude-sonnet-4"] : ["gemini-pro"])
       XCTAssertEqual(fallback.texts.count, switched ? 0 : 1)
     }
   }

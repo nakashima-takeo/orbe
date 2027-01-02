@@ -7,6 +7,7 @@ struct HarnessProbeSource: Equatable, Sendable {
   var agyModels: AgySubcommandResolution?
   var globalGeneration: UInt64 = 0
   var workspaceGeneration: UInt64 = 0
+  var installationGeneration: UInt64 = 0
 
   func inDirectory(_ cwd: String?) -> Self {
     guard let cwd, case .unsupportedCustomCommand(let command) = agyModels else { return self }
@@ -23,6 +24,9 @@ struct HarnessProbeSource: Equatable, Sendable {
   func hasSameTarget(as other: HarnessProbeSource) -> Bool {
     guard kind == other.kind, customAdapterCommand == other.customAdapterCommand else {
       return false
+    }
+    if kind != .agy, customAdapterCommand == nil {
+      return installationGeneration == other.installationGeneration
     }
     guard case .command(let command) = agyModels, case .command(let otherCommand) = other.agyModels
     else { return agyModels == other.agyModels }
@@ -45,7 +49,9 @@ extension HarnessACPConnection {
   var probeSource: HarnessProbeSource {
     HarnessProbeSource(
       kind: kind, customAdapterCommand: adapterCommand.customAdapterCommand,
-      agyModels: kind == .agy ? adapterCommand.agyModels : nil)
+      agyModels: kind == .agy ? adapterCommand.agyModels : nil,
+      installationGeneration: kind != .agy && adapterCommand.customAdapterCommand == nil
+        ? installationGeneration : 0)
   }
 }
 
@@ -81,7 +87,7 @@ extension HarnessRuntime {
     from source: HarnessProbeSource, condition: HarnessModelProbeCondition
   ) async -> HarnessModelProbeResponse {
     guard let id = source.workspaceId,
-      probeSource(for: source.kind, workspaceId: id).inDirectory(source.cwd)
+      probeSource(for: source.kind, workspaceId: id, cwd: source.cwd)
         .hasSameTargetAndConfiguration(as: source)
     else {
       return HarnessModelProbeResponse(source: source, result: .invalidated)
@@ -90,16 +96,18 @@ extension HarnessRuntime {
   }
 
   func probeSource(
-    for kind: HarnessAgentKind, workspaceId: UUID, settings: EffectiveSettings? = nil
+    for kind: HarnessAgentKind, workspaceId: UUID, settings: EffectiveSettings? = nil,
+    cwd: String? = nil
   ) -> HarnessProbeSource {
     let settings = settings ?? effectiveSettingsForWorkspace(workspaceId)
     return probeSource(
       for: kind, workspaceId: workspaceId,
-      customAdapterCommand: settings[SettingKeys.harnessAdapterCommand(for: kind)])
+      customAdapterCommand: settings[SettingKeys.harnessAdapterCommand(for: kind)], cwd: cwd)
   }
 
   func probeSource(
-    for kind: HarnessAgentKind, workspaceId: UUID?, customAdapterCommand: String?
+    for kind: HarnessAgentKind, workspaceId: UUID?, customAdapterCommand: String?,
+    cwd: String? = nil
   ) -> HarnessProbeSource {
     HarnessProbeSource(
       kind: kind, workspaceId: workspaceId, customAdapterCommand: customAdapterCommand,
@@ -108,7 +116,10 @@ extension HarnessRuntime {
           customCommand: customAdapterCommand, path: adapterResolver.pathProvider()) : nil,
       globalGeneration: adapterConfiguration.globalGeneration(for: kind),
       workspaceGeneration: adapterConfiguration.workspaceGeneration(
-        for: kind, workspaceId: workspaceId))
+        for: kind, workspaceId: workspaceId),
+      installationGeneration: kind != .agy && customAdapterCommand == nil
+        ? adapterConfiguration.installationGeneration(for: kind) : 0
+    ).inDirectory(cwd)
   }
 
   func listModels(
@@ -120,13 +131,13 @@ extension HarnessRuntime {
     let targets = input.cli.map { [$0] } ?? HarnessAgentKind.allCases
     let statuses = inspectAdapters(settings: settings)
     let sources = targets.filter { statuses[$0]?.isAvailable == true }.map {
-      probeSource(for: $0, workspaceId: workspaceId, settings: settings)
+      probeSource(for: $0, workspaceId: workspaceId, settings: settings, cwd: currentHub?.cwd)
     }
     let commands = Dictionary(
       uniqueKeysWithValues: sources.map { ($0.kind, $0.customAdapterCommand) })
     let usage = usageStore.refresh(
       kinds: sources.map(\.kind), force: input.refresh, customAdapterCommands: commands,
-      workspaceId: workspaceId)
+      workspaceId: workspaceId, cwd: currentHub?.cwd)
     var responses: [HarnessAgentKind: HarnessModelProbeResponse] = [:]
     await withTaskGroup(of: HarnessModelProbeResponse.self) { group in
       for source in sources {
@@ -142,7 +153,10 @@ extension HarnessRuntime {
     let current = effectiveSettingsForWorkspace(workspaceId)
     let currentSources = Dictionary(
       uniqueKeysWithValues: HarnessAgentKind.allCases.map {
-        ($0, probeSource(for: $0, workspaceId: workspaceId, settings: current))
+        (
+          $0,
+          probeSource(for: $0, workspaceId: workspaceId, settings: current, cwd: currentHub?.cwd)
+        )
       })
     let results = responses.mapValues { $0.validated(for: currentSources[$0.source.kind]) }
     let catalog = HarnessModelCatalog.snapshot(
@@ -151,7 +165,7 @@ extension HarnessRuntime {
       resolveOptions: { kind in
         HarnessModelCatalog.resolveOptions(
           for: kind, hubRegistry: hubRegistry, currentHub: currentHub,
-          source: currentSources[kind]?.inDirectory(currentHub?.cwd), probe: results[kind])
+          source: currentSources[kind], probe: results[kind])
       }, currentRootKind: currentHub?.rootSession.kind)
     let hints = catalog.entry(for: .claude).resolvedOptions.quotaHints
     let policy = fallbackPolicyContext(

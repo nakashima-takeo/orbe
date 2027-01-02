@@ -11,13 +11,14 @@ final class HarnessAutoFallbackEngineTests: OrbeTestCase {
 
   func startHub(
     kind: HarnessAgentKind = .claude,
+    model: String = "fake-small",
     chain: [HarnessFallbackCandidate],
     launcher: HarnessAdapterLauncher? = nil,
     store: HarnessConversationStore? = nil
   ) throws -> (HarnessHub, HarnessFallbackWorld) {
     let hub = try Support.awaitMain {
       try await HarnessHub.start(
-        Support.makeOptions(kind: kind, model: "fake-small", launcher: launcher, store: store))
+        Support.makeOptions(kind: kind, model: model, launcher: launcher, store: store))
     }
     let world = HarnessFallbackWorld(chain: chain)
     world.install(on: hub)

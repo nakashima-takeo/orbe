@@ -19,6 +19,7 @@ protocol HarnessSessionHost: AnyObject {
     for kind: HarnessAgentKind, connected: HarnessProbeSource?
   ) -> HarnessEffortPolicy
   var adapterLauncher: HarnessAdapterLauncher { get }
+  func installationGeneration(for kind: HarnessAgentKind) -> UInt64
   var contextProvider: HarnessContextProvider { get }
   var relayBinaryPath: String? { get }
   var processTiming: HarnessProcess.Timing { get }
@@ -48,15 +49,23 @@ protocol HarnessSessionHost: AnyObject {
   func onRootStartingInboxEnqueued()
   func onSessionContextUsageChanged(_ session: HarnessSession)
   func onSessionUsageSignal(_ signal: HarnessUsageSignal)
+  func onSessionQuotaExceededSignal(
+    _ signal: HarnessUsageSignal
+  ) -> HarnessUsageStore.RuntimeQuotaRecordOutcome?
   func verifyAgyQuotaExhaustion(
     forModel modelId: String?, usage: HarnessAgyUsageCommand
   ) async -> HarnessAgyExhaustionVerification
   func autoFallbackBeforeTurn(_ session: HarnessSession) async -> HarnessPreTurnFallbackOutcome
   func handleTurnQuotaExceeded(
-    _ session: HarnessSession, failure: HarnessTurnFailure, budget: inout ActiveTurnBudget
+    _ session: HarnessSession,
+    failure: HarnessTurnFailure,
+    recordOutcome: HarnessUsageStore.RuntimeQuotaRecordOutcome?,
+    budget: inout ActiveTurnBudget
   ) async -> HarnessTurnQuotaHandling
   func processRecoveryProbe(for session: HarnessSession) async
-  func unavailableContinuationReason(_ session: HarnessSession) -> HarnessAutoFallbackReason?
+  func unavailableContinuationReason(
+    _ session: HarnessSession, budget: ActiveTurnBudget
+  ) -> HarnessAutoFallbackReason?
   func continueDeliveredTurn(
     _ session: HarnessSession, budget: inout ActiveTurnBudget, reason: HarnessAutoFallbackReason
   ) async -> HarnessTurnQuotaHandling

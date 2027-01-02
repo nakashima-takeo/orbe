@@ -183,8 +183,9 @@ extension HarnessListModelsRuntimeTests {
         if holdModels {
           return runtime.usageStore.launchQuotas(agyCommand: "a acp")[.agy]?.state == .loaded
         }
-        return runtime.effortCatalog.candidates(for: .agy, model: model)?.options.first?.value
-          == "low"
+        return runtime.effortCatalog.candidates(
+          for: runtime.probeSource(for: .agy, workspaceId: workspace), model: model
+        )?.options.first?.value == "low"
       })
       if invalidate {
         runtime.invalidateAdapterConfiguration(

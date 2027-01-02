@@ -26,8 +26,8 @@ final class HarnessEffortLoader {
       fetch = .failed(localization.string(.harnessEffortUnavailable))
       return
     }
-    let needsCandidates =
-      source.probeStore.effortCatalog.candidates(for: target, model: model)?.isFetched != true
+    let existing = source.probeStore.effortCatalog.candidates(for: target, model: model)
+    let needsCandidates = kind == .agy ? existing == nil : existing?.isFetched != true
     fetch = needsCandidates ? .running : .finished
     task = Task { [weak self] in
       guard source.target(for: kind)?.hasSameConfiguration(as: target) == true else {

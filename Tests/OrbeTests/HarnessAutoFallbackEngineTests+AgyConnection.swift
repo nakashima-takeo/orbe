@@ -34,7 +34,7 @@ extension HarnessAutoFallbackEngineTests {
         verifications += 1
         agy.load(100)
         return HarnessFallbackFixtures.verifiedAgyExhaustion(
-          HarnessFallbackFixtures.pool("gemini", fiveHour: 100, resetsIn: nil))
+          HarnessFallbackFixtures.pool("plan", fiveHour: 100, resetsIn: nil))
       }
       hub.submitHuman("!say-json \"前半の回答です。\\n\"\n!say ⚠ Quota exceeded.")
       pumpMain(until: { launch.hasEntered }, "codex の起動")

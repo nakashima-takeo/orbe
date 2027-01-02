@@ -198,7 +198,8 @@ extension HarnessSession {
       } ?? .new,
       deliveryQueue: .main,
       timing: host.processTiming,
-      processRecorder: host.processRecorder
+      processRecorder: host.processRecorder,
+      installationGeneration: host.installationGeneration(for: kind)
     )
     return PreparedConnection(
       server: server, options: options,

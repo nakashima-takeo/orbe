@@ -310,4 +310,68 @@ extension HarnessUsageStoreTests {
       XCTAssertEqual(provider.callCount, 3)
     }
   }
+
+  func testUnprobeableTurnEndSkipsAndNonFrontFailureDoesNotPolluteFrontIdle() throws {
+    let provider = StubHarnessUsageProvider()
+    let store = makeStore(provider)
+    let front = HarnessAdapterCommand(
+      executable: "/front/agy", customAdapterCommand: "front acp",
+      agyLaunch: .init(executable: nil, probePrefix: []))
+    let other = HarnessAdapterCommand(
+      executable: "/other/agy", customAdapterCommand: "other acp",
+      agyLaunch: .init(executable: nil, probePrefix: []))
+    let unprobeable = HarnessAdapterCommand(
+      executable: "/bin/sh", arguments: ["-c", "--", "agy --mode acp \"$@\"", "_"],
+      customAdapterCommand: "agy --mode acp",
+      agyLaunch: .init(executable: nil, probePrefix: nil))
+    store.customAdapterCommandProvider = { _ in "front acp" }
+    provider.agyAdapters.set(["front acp": front, "other acp": other])
+
+    store.handleSignal(.turnCompleted(kind: .agy, isRoot: true, agyAdapterCommand: unprobeable))
+    XCTAssertEqual(provider.callCount, 0)
+
+    provider.outcomes.set([.agy: .failed])
+    finish(store.refresh(kinds: [.agy], customAdapterCommands: [.agy: "other acp"]))
+    XCTAssertEqual(provider.callCount, 1)
+    XCTAssertEqual(store.quota(for: .agy).state, .idle)
+    XCTAssertEqual(
+      store.displayedAgyQuota(command: "other acp", adapter: other)?.state, .unavailable)
+  }
+
+  func testConnectedRefreshReplacesConfiguredRefreshPreservingWorkspaceRequesters() throws {
+    let provider = StubHarnessUsageProvider()
+    let store = makeStore(provider)
+    let adapter = HarnessAdapterCommand(
+      executable: "/a/agy", customAdapterCommand: "a acp",
+      agyLaunch: .init(executable: nil, probePrefix: []))
+    provider.agyAdapters.set(["a acp": adapter])
+    let configuredGate = AsyncGate()
+    let connectedGate = AsyncGate()
+    defer {
+      configuredGate.release()
+      connectedGate.release()
+    }
+    provider.gates.set([configuredGate, connectedGate])
+    let ws1 = UUID()
+    let ws2 = UUID()
+    let configured = store.refresh(
+      kinds: [.agy], customAdapterCommands: [.agy: "a acp"], workspaceId: ws1)
+    pumpMain(until: { configuredGate.hasEntered })
+    let connected = store.refresh(
+      kinds: [.agy], customAdapterCommands: [.agy: "a acp"], workspaceId: ws2,
+      connectedAgy: adapter)
+    pumpMain(until: { connectedGate.hasEntered })
+    XCTAssertTrue(configuredGate.wasCancelled)
+
+    store.invalidateAdapterConfiguration(
+      for: .agy, scope: .workspace(ws2, affectsFront: false, commands: .matching("a acp")))
+    XCTAssertFalse(connectedGate.wasCancelled)
+    store.invalidateAdapterConfiguration(
+      for: .agy, scope: .workspace(ws1, affectsFront: false, commands: .matching("a acp")))
+    XCTAssertTrue(connectedGate.wasCancelled)
+    configuredGate.release()
+    connectedGate.release()
+    finish(configured)
+    finish(connected)
+  }
 }

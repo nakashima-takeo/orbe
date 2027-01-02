@@ -353,7 +353,10 @@ extension HarnessUsageStoreTests {
         .quotaExceeded(
           kind: .agy, model: "gemini-pro", sessionModelHints: nil,
           detail: exceeded(poolId: "gemini", resetsAt: reset), agyAdapterCommand: Self.agyAdapter))
-      XCTAssertNil(store.agyQuota(for: Self.agyAdapter)?.pools.first?.fiveHour?.resetsAt)
+      let recorded = try XCTUnwrap(store.agyQuota(for: Self.agyAdapter)?.pools.first)
+      let window = try XCTUnwrap(recorded.fiveHour)
+      XCTAssertTrue(window.isExhausted)
+      XCTAssertNil(window.resetsAt)
     }
 
     let unknown = pool("custom", used: 1)
@@ -365,36 +368,5 @@ extension HarnessUsageStoreTests {
       isPartial: true)
     XCTAssertEqual(full.applicablePools(forModel: "gemini-pro", hints: .empty), [unknown])
     XCTAssertTrue(partial.applicablePools(forModel: "gemini-pro", hints: .empty).isEmpty)
-  }
-
-  func testRepeatedUnsupportedAgyACPStatusPreservesExistingManualRetrySerial() throws {
-    let unsupported = HarnessAdapterCommand(
-      executable: "/bin/sh", arguments: ["-c", "--", "agy --mode acp \"$@\"", "_"],
-      customAdapterCommand: "agy --mode acp",
-      agyLaunch: .init(executable: nil, probePrefix: nil))
-    let store = makeStore(StubHarnessUsageProvider())
-    let raw =
-      #"{"pools":[{"poolId":"gemini","state":"exhausted","meters":["#
-      + #"{"meterId":"primary","usedPercent":100,"window":"PT5H"}]}]}"#
-    let status = try XCTUnwrap(
-      HarnessACPDecode.quotaStatus(try XCTUnwrap(HarnessJSONValue.parse(line: Data(raw.utf8)))))
-    store.handleSignal(
-      .quotaStatusUpdated(kind: .agy, status: status, agyAdapterCommand: unsupported))
-    let initialSerial = try XCTUnwrap(
-      store.agyQuota(for: unsupported)?.pools.first?.fiveHour?.manualRetrySerial)
-
-    store.handleSignal(
-      .quotaStatusUpdated(kind: .agy, status: status, agyAdapterCommand: unsupported))
-    let afterStatus = try XCTUnwrap(
-      store.agyQuota(for: unsupported)?.pools.first?.fiveHour?.manualRetrySerial)
-    XCTAssertEqual(afterStatus, initialSerial)
-
-    store.handleSignal(
-      .quotaExceeded(
-        kind: .agy, model: "gemini-pro", sessionModelHints: nil,
-        detail: exceeded(poolId: "gemini", meterId: "primary"), agyAdapterCommand: unsupported))
-    let afterRuntime = try XCTUnwrap(
-      store.agyQuota(for: unsupported)?.pools.first?.fiveHour?.manualRetrySerial)
-    XCTAssertGreaterThan(afterRuntime, initialSerial)
   }
 }

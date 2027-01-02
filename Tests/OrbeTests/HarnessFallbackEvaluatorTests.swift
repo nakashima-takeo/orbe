@@ -302,3 +302,65 @@ final class HarnessFallbackEvaluatorTests: OrbeTestCase {
     XCTAssertEqual(thresholdReset, Fixture.now.addingTimeInterval(60))
   }
 }
+
+extension HarnessFallbackEvaluatorTests {
+  func testUndatedThresholdReachingAgyRequiresManualRetryAndSupportsNonEmptyChainOverride() throws {
+    let datedExhausted = try XCTUnwrap(
+      HarnessQuotaWindow(
+        usedFraction: 1, resetsAt: Fixture.now.addingTimeInterval(60), status: .exceeded))
+    let undatedThreshold = try XCTUnwrap(
+      HarnessQuotaWindow(usedFraction: 0.90, resetsAt: nil, status: nil, manualRetrySerial: 77))
+    let undatedThresholdOnly = Fixture.quota(
+      .agy,
+      pools: [HarnessQuotaPool(id: "gemini", label: nil, fiveHour: undatedThreshold, weekly: nil)])
+    let thresholdOnlyEval = HarnessFallbackEvaluator.evaluate(
+      kind: .agy, model: "gemini-pro",
+      policy: Fixture.policy(threshold: .percent85, quotas: [undatedThresholdOnly]))
+    guard case .manualRetryRequired(let thresholdLimit) = thresholdOnlyEval.unavailability else {
+      return XCTFail("未超過かつ期限なしのしきい値到達は手動再試行必須になるべき: \(thresholdOnlyEval)")
+    }
+    XCTAssertEqual(
+      thresholdLimit, HarnessAgyManualRetry.Limit(poolId: "gemini", serials: [.fiveHour: 77]))
+    XCTAssertEqual(
+      HarnessMessages.fallbackUnavailableReason(thresholdOnlyEval, now: Fixture.now),
+      L10n.string(.harnessExhaustedReasonManualRetry, .ja))
+    let chainResolution = HarnessFallbackEvaluator.resolve(
+      chain: [Fixture.candidate(.agy, "gemini-pro")],
+      policy: Fixture.policy(threshold: .percent85, quotas: [undatedThresholdOnly]))
+    XCTAssertTrue(chainResolution.hasQuotaReachedCandidate)
+
+    let coexistingUndatedThreshold = Fixture.quota(
+      .agy,
+      pools: [
+        HarnessQuotaPool(
+          id: "gemini", label: nil, fiveHour: undatedThreshold, weekly: datedExhausted)
+      ])
+    let duringCoexistingThreshold = HarnessFallbackEvaluator.evaluate(
+      kind: .agy, model: "gemini-pro",
+      policy: Fixture.policy(threshold: .percent85, quotas: [coexistingUndatedThreshold]))
+    XCTAssertFalse(duringCoexistingThreshold.requiresManualRetry)
+    guard
+      case .quotaReached(_, true, .weekly, let coexistReset?, false) =
+        duringCoexistingThreshold.unavailability
+    else {
+      return XCTFail("期限あり枠が並存する間は期限あり側で待機するべき: \(duringCoexistingThreshold)")
+    }
+    XCTAssertEqual(coexistReset, Fixture.now.addingTimeInterval(60))
+
+    let nonEmptyChain = [
+      Fixture.candidate(.codex, "gpt-5.4"), Fixture.candidate(.agy, "gemini-pro"),
+    ]
+    XCTAssertEqual(
+      HarnessFallbackResolver.resolveRootLaunch(
+        kind: .agy, model: "gemini-pro", chain: nonEmptyChain,
+        policy: Fixture.policy(threshold: .percent85, quotas: [undatedThresholdOnly])),
+      .launch(kind: .codex, model: "gpt-5.4", initialModelMode: .required, didFallback: true))
+    XCTAssertEqual(
+      HarnessFallbackResolver.resolveRootLaunch(
+        kind: .agy, model: "gemini-pro", chain: nonEmptyChain,
+        policy: Fixture.policy(threshold: .percent85, quotas: [undatedThresholdOnly]),
+        retryLimit: thresholdLimit),
+      .launch(
+        kind: .agy, model: "gemini-pro", initialModelMode: .required, didFallback: false))
+  }
+}

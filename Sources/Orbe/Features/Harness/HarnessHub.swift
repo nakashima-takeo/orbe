@@ -24,12 +24,17 @@ final class HarnessHub: HarnessSessionHost {
   var onQuotaModelHintsSourceChanged: (@MainActor () -> Void)?
   var nextModelChoiceObservationSeq: (@MainActor () -> UInt64)?
   var onFatal: ((String) -> Void)?
-  var onUsageSignal: ((HarnessUsageSignal) -> Void)?
+  var onUsageSignal: ((HarnessUsageSignal) -> Void)? {
+    didSet { usageSignalWithOutcome = nil }
+  }
+  var usageSignalWithOutcome:
+    (@MainActor (HarnessUsageSignal) -> HarnessUsageStore.RuntimeQuotaRecordOutcome?)?
   var onFatalShutdownStarted: ((Task<Void, Never>) -> Void)?
   var agyQuotaVerifier:
     (@MainActor (String?, HarnessAgyUsageCommand) async -> HarnessAgyExhaustionVerification)?
   var listModelsProvider: (@MainActor (HarnessListModelsInput) async throws -> String)?
   var fallbackLaunchContextProvider: (@MainActor () -> HarnessFallbackLaunchContext?)?
+  var installationGenerationProvider: (@MainActor (HarnessAgentKind) -> UInt64)?
   var probeSourceProvider: (@MainActor (HarnessAgentKind) -> HarnessProbeSource?)?
   var agentModelOptionsProvider:
     (@MainActor (HarnessAgentKind, HarnessSession) -> HarnessModelCatalogResolvedOptions)?
@@ -49,16 +54,6 @@ final class HarnessHub: HarnessSessionHost {
   private var verifiedModelChoices: [HarnessAgentKind: HarnessCachedModelChoice] = [:]
   private(set) var adapterConfigurationGenerations: [HarnessAgentKind: UInt64] = [:]
   private(set) var modelChoiceObservationSeqByKind: [HarnessAgentKind: UInt64] = [:]
-  enum PendingAgyRetrySource: Equatable {
-    case stopped
-    case explicitSelection
-  }
-
-  struct PendingAgyRetry: Equatable {
-    let source: PendingAgyRetrySource
-    let retry: HarnessAgyManualRetry
-  }
-
   var pendingAgyRetry: PendingAgyRetry?
   var rootExhaustedStopBanner: HarnessFallbackExhaustedDetail?
   var lastRecoveryWaitGeneration: UInt64 = 0

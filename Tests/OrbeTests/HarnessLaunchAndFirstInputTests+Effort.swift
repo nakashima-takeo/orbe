@@ -71,17 +71,19 @@ extension HarnessLaunchAndFirstInputTests {
       options: [.init(value: "low", detail: nil)], recommended: nil)
     let second = HarnessEffortCandidates(
       options: [.init(value: "high", detail: nil)], recommended: nil)
-    let wc = try restoreAgyDraft(commands, model: model, previous: first)
+    let wc = try restoreAgyDraft(commands)
     defer { wc.session.finalizeHarnessForTermination() }
     let runtime = wc.harnessRuntime
+    let other = runtime.probeSource(
+      for: .agy, workspaceId: nil, customAdapterCommand: commands.first)
+    runtime.effortCatalog.recordFetched(
+      [model: first], for: .agy, startedAt: .now, source: other)
     XCTAssertEqual(
-      runtime.effortCatalog.candidates(for: .agy, model: model)?.fetchedOptions?.map(\.value),
+      runtime.effortCatalog.candidates(for: other, model: model)?.fetchedOptions?.map(\.value),
       ["low"])
     try runtime.configStore.setDefaultEffort("low", kind: .agy, model: model)
     let (body, stream) = try launchDraft(in: wc)
     body.updateFreshDraft { $0.select(kind: .agy, model: model) }
-    let other = runtime.probeSource(
-      for: .agy, workspaceId: nil, customAdapterCommand: commands.first)
     let trials: [HarnessEffortCandidates?] = [nil, first, .init(options: [], recommended: nil)]
     for (index, known) in trials.enumerated() {
       if let known {
@@ -117,18 +119,9 @@ extension HarnessLaunchAndFirstInputTests {
     }
   }
 
-  private func restoreAgyDraft(
-    _ commands: HarnessAgyConversationCommands, model: String, previous: HarnessEffortCandidates
-  ) throws -> WindowController {
-    do {
-      let earlier = HarnessRuntime.open(for: .absentOrEmpty)
-      earlier.effortCatalog.recordFetched(
-        [model: previous], for: .agy, startedAt: .now,
-        source: earlier.probeSource(
-          for: .agy, workspaceId: nil, customAdapterCommand: commands.first)
-      )
-      earlier.finalizeForTermination()
-    }
+  private func restoreAgyDraft(_ commands: HarnessAgyConversationCommands) throws
+    -> WindowController
+  {
     var settings = SettingsLayer()
     settings[SettingKeys.harnessAdapterCommandAgy] = commands.second
     return try restoreWorkspaces([

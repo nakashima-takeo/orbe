@@ -64,19 +64,28 @@ extension HarnessHub {
     return .exhausted
   }
 
+  private func matchedManualRetry(
+    for session: HarnessSession, plan: HarnessSessionFallbackPlan,
+    current: HarnessCandidateEvaluation
+  ) -> HarnessAgyManualRetry? {
+    let batch = session.inboxSplitForNextTurn().batch
+    guard session.isRoot, !session.isResumingFromRecovery, !plan.defersAgyConnection,
+      session.fallbackCycle.triedCandidates.isEmpty,
+      let limit = current.retryLimit,
+      batch.contains(where: { $0.retryLimit?.matches(limit) == true }),
+      let adapter = session.connection?.adapterCommand
+    else { return nil }
+    return .init(adapter: adapter, model: session.currentModel, limit: limit)
+  }
+
   func autoFallbackBeforeTurn(_ session: HarnessSession) async -> HarnessPreTurnFallbackOutcome {
     guard !closing, !session.stopped, let launch = fallbackLaunchContext() else {
       return .proceed()
     }
     let plan = sessionPlan(for: session, launch: launch)
     let current = evaluateCurrent(session, policy: plan.policy)
-    if session.isRoot, !session.isResumingFromRecovery, !plan.defersAgyConnection,
-      session.fallbackCycle.triedCandidates.isEmpty,
-      let limit = current.retryLimit, session.inbox.first(where: \.startsTurn)?.retryLimit == limit,
-      let adapter = session.connection?.adapterCommand
-    {
-      return .proceed(
-        agyManualRetry: .init(adapter: adapter, model: session.currentModel, limit: limit))
+    if let retry = matchedManualRetry(for: session, plan: plan, current: current) {
+      return .proceed(agyManualRetry: retry)
     }
     if !plan.defersAgyConnection,
       current.isUsable || (current.isLaunchable && session.hasRecoveredInputForConnection)
@@ -111,7 +120,15 @@ extension HarnessHub {
     switch run {
     case .switched:
       return .handled
-    case .stayCurrent, .unavailable:
+    case .stayCurrent:
+      return .proceed()
+    case .unavailable:
+      if requiresManualRetryForCurrent(session) {
+        stopUndeliveredExhausted(
+          session, detail: Self.exhaustedDetail(of: session, reason: .manualRetryRequired),
+          phase: .enteringRecovery)
+        return .handled
+      }
       return .proceed()
     case .aborted:
       session.fallbackCycle = FallbackCycleLedger()
@@ -125,7 +142,10 @@ extension HarnessHub {
   }
 
   func handleTurnQuotaExceeded(
-    _ session: HarnessSession, failure: HarnessTurnFailure, budget: inout ActiveTurnBudget
+    _ session: HarnessSession,
+    failure: HarnessTurnFailure,
+    recordOutcome: HarnessUsageStore.RuntimeQuotaRecordOutcome?,
+    budget: inout ActiveTurnBudget
   ) async -> HarnessTurnQuotaHandling {
     guard !closing, !session.stopped, case .quotaExceeded(let exceeded) = failure.kind else {
       return .notApplicable
@@ -147,7 +167,9 @@ extension HarnessHub {
     let reason = HarnessAutoFallbackReason(
       plan.unavailability(of: current), exceededResetAt: exceeded.resetsAt)
     session.fallbackCycle.markRuntimeExceeded(kind: session.kind, model: session.currentModel)
-    if session.kind == .agy, exceeded.source == .acpError, current.exhaustedPools.isEmpty,
+    let needsUnidentifiedLimit =
+      recordOutcome.map { $0 != .recordedForModel } ?? current.exhaustedPools.isEmpty
+    if session.kind == .agy, exceeded.source == .acpError, needsUnidentifiedLimit,
       let model = session.currentModel, let adapter = session.connection?.adapterCommand
     {
       let key = ActiveTurnBudget.AgyTarget(adapter: adapter.target, model: model)
@@ -177,7 +199,17 @@ extension HarnessHub {
     switch run {
     case .switched:
       return .continueTurn
-    case .stayCurrent, .unavailable, .aborted:
+    case .stayCurrent, .aborted:
+      return .notApplicable
+    case .unavailable:
+      if requiresManualRetryForCurrent(session, budget: budget) {
+        return .finish(
+          .failed(
+            HarnessTurnFailure(
+              message: HarnessMessages.fallbackExhaustedStopReason,
+              kind: .fallbackExhausted(
+                Self.exhaustedDetail(of: session, reason: .manualRetryRequired)))))
+      }
       return .notApplicable
     case .exhausted(let detail):
       guard let stopped = settleExhaustion(session, detail: detail, reason: reason, budget: budget)
@@ -198,7 +230,6 @@ extension HarnessHub {
     isValid: () -> Bool
   ) async -> HarnessAutoFallbackRun {
     let reason = cycle.reason
-    var didExcludeUnconfirmed = false
     while true {
       guard !closing, !session.stopped, isValid() else { return .aborted }
       if isApprovalPolicySwitching {
@@ -206,10 +237,7 @@ extension HarnessHub {
         continue
       }
       guard let plan = fallbackPlan(for: session) else { return .unavailable }
-      if !didExcludeUnconfirmed {
-        didExcludeUnconfirmed = true
-        excludeUnconfirmedLimitsForCycle(&cycle, session: session, policy: plan.policy)
-      }
+      excludeUnconfirmedLimitsForCycle(&cycle, session: session, policy: plan.policy)
       switch selectFallbackCandidate(session, plan: plan, cycle: cycle) {
       case .stayCurrent:
         return .stayCurrent

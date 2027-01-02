@@ -18,11 +18,13 @@ extension HarnessAutoFallbackEngineTests {
       originalLog.clear()
       try? FileManager.default.removeItem(at: otherLog)
       var current = original
+      var agyLaunches = 0
       let chain = hasFallback ? [Support.fake(.agy), Support.fake(.codex)] : [Support.fake(.agy)]
       let (hub, _) = try startHub(
         kind: .codex, chain: chain,
         launcher: { kind in
           guard kind == .agy else { return try await Support.fakeLauncher()(kind) }
+          agyLaunches += 1
           return current
         })
       defer { Support.shutdown(hub) }
@@ -30,12 +32,14 @@ extension HarnessAutoFallbackEngineTests {
       hub.submitHuman(try Support.toolLine("Agent", ["cli": "agy", "prompt": "!say 初回"]))
       Support.waitForOutcomes(in: hub, atLeast: 2)
       pumpMain(until: { Probe.entries(hub, "s2").contains(.released(exited: false)) }, "子の休止")
+      XCTAssertEqual(agyLaunches, 1)
       if pinned {
         try pinChildSession("s2", in: hub)
       }
       current = replacement
       hub.submitHuman(try Support.toolLine("Agent", ["resume": "s2", "prompt": "!say 再開"]))
       Support.waitForOutcomes(in: hub, atLeast: 4)
+      XCTAssertEqual(agyLaunches, 1, "計画段階で除外され接続自体を試行しない")
       XCTAssertFalse(FileManager.default.fileExists(atPath: otherLog.path))
       XCTAssertEqual(
         originalLog.all.filter { $0["method"] == .string("session/resume") }.count, 0)
@@ -45,9 +49,10 @@ extension HarnessAutoFallbackEngineTests {
           return XCTFail("フォールバック先で完了するべき: \(Probe.outcomes(hub, "s2"))")
         }
       } else {
-        guard case .failed = Probe.outcomes(hub, "s2").last else {
+        guard case .failed(_, _, let detail?) = Probe.outcomes(hub, "s2").last else {
           return XCTFail("別実行先での再開は失敗するべき: \(Probe.outcomes(hub, "s2"))")
         }
+        XCTAssertEqual(detail.candidates.map(\.reason), [.adapterUnavailable])
       }
     }
   }
@@ -81,10 +86,14 @@ extension HarnessAutoFallbackEngineTests {
         defaultArgs: ["--context-positions", "--dump-requests", otherLog.path])(.agy)
     }
     var current = original
+    var agyLaunches = 0
     let (hub, _) = try startHub(
       kind: .codex, chain: [Support.fake(.agy)],
       launcher: { kind in
-        if kind == .agy { return current }
+        if kind == .agy {
+          agyLaunches += 1
+          return current
+        }
         return try await Support.fakeLauncher(defaultArgs: ["--context-positions"])(kind)
       })
     defer { Support.shutdown(hub) }
@@ -98,15 +107,18 @@ extension HarnessAutoFallbackEngineTests {
     pumpMain(
       until: { hub.canRewind && Probe.entries(hub, "s2").contains(.released(exited: false)) },
       timeout: Support.timeout, "2 回目の完了と子の休止")
+    let launchesBeforeRewind = agyLaunches
     let last = try XCTUnwrap(HarnessRewindPoint.all(in: hub.entries(forSession: "s1")).last)
 
     current = replacement
     try Support.awaitMain { try await hub.rewind(to: last.entryIndex, sending: resuming) }
     Support.waitForOutcomes(in: hub, atLeast: 4)
+    XCTAssertEqual(agyLaunches, launchesBeforeRewind, "計画段階で除外され接続自体を試行しない")
     XCTAssertFalse(FileManager.default.fileExists(atPath: otherLog.path))
-    guard case .failed = Probe.outcomes(hub, "s2").last else {
+    guard case .failed(_, _, let detail?) = Probe.outcomes(hub, "s2").last else {
       return XCTFail("巻き戻し後の別実行先への再開は失敗するべき: \(Probe.outcomes(hub, "s2"))")
     }
+    XCTAssertEqual(detail.candidates.map(\.reason), [.adapterUnavailable])
   }
 
   func testDormantAgyChildConnectBlocksMismatchedLaunchTargetAfterPlanCheck() throws {

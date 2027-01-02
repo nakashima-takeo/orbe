@@ -298,13 +298,14 @@ extension HarnessUsageEngineTests {
       var layer = SettingsLayer()
       let log = id == saved ? first : second
       layer[SettingKeys.harnessAdapterCommandAgy] =
-        "'\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy "
+        "'\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy --add-model gemini-pro "
         + log.launchArguments.map(ShellWord.quoted).joined(separator: " ")
       return EffectiveSettings(layer)
     }
     let resumed = try resumeConversation(in: runtime, saved: saved, current: current)
-    let other = try HarnessAgyConversationCommands().open(in: runtime, workspace: saved)
-    let world = HarnessFallbackWorld(chain: [Support.fake(.agy)])
+    let other = try HarnessAgyConversationCommands().open(
+      in: runtime, workspace: saved, model: "gemini-pro")
+    let world = HarnessFallbackWorld(chain: [Support.fake(.agy, "gemini-pro")])
     try runtime.configStore.setGlobalFallbackPriority(world.chain)
     runtime.usageStore.now = { world.now }
     provider.outcomes.set([
@@ -337,7 +338,7 @@ extension HarnessUsageEngineTests {
   {
     let registry = runtime.hubRegistry
     let commands = HarnessAgyConversationCommands()
-    let original = try commands.open(in: runtime, workspace: saved)
+    let original = try commands.open(in: runtime, workspace: saved, model: "gemini-pro")
     original.submitHuman("!say 初回")
     Support.waitForOutcomes(in: original, atLeast: 1)
     Support.shutdownAll(registry)

@@ -35,6 +35,7 @@ enum HarnessCandidateUnavailability: Equatable, Sendable {
     recoveryAt: Date?,
     overageExhausted: Bool
   )
+  case manualRetryRequired(HarnessAgyManualRetry.Limit)
 }
 
 struct HarnessQuotaThresholdRecovery: Equatable, Sendable {
@@ -78,7 +79,11 @@ struct HarnessCandidateEvaluation: Equatable, Sendable {
   let canFallbackToOverage: Bool
   let usingOverage: Bool
   let unavailability: HarnessCandidateUnavailability?
-  let retryLimit: HarnessAgyManualRetry.Limit?
+
+  var retryLimit: HarnessAgyManualRetry.Limit? {
+    if case .manualRetryRequired(let limit) = unavailability { return limit }
+    return nil
+  }
 
   var isUsable: Bool { unavailability == nil }
   var isLaunchable: Bool { isUsable || canFallbackToOverage }
@@ -102,8 +107,10 @@ struct HarnessChainResolution: Equatable, Sendable {
 
   var hasQuotaReachedCandidate: Bool {
     evaluations.contains { evaluation in
-      if case .quotaReached = evaluation.unavailability { return true }
-      return false
+      switch evaluation.unavailability {
+      case .quotaReached, .manualRetryRequired: true
+      case .adapterUnavailable, .reserved, nil: false
+      }
     }
   }
 
@@ -119,10 +126,10 @@ struct HarnessChainResolution: Equatable, Sendable {
 extension [HarnessCandidateEvaluation] {
   var earliestRecoveryAt: Date? {
     compactMap { evaluation -> Date? in
-      if case .quotaReached(_, _, _, let recoveryAt?, _) = evaluation.unavailability {
-        return recoveryAt
+      switch evaluation.unavailability {
+      case .quotaReached(_, _, _, let recoveryAt?, _): recoveryAt
+      case .quotaReached, .manualRetryRequired, .adapterUnavailable, .reserved, nil: nil
       }
-      return nil
     }.min()
   }
 }
@@ -156,49 +163,53 @@ enum HarnessFallbackEvaluator {
     } else if !reservedPoolIds.isEmpty {
       unavailability = .reserved(poolIds: reservedPoolIds)
     } else if !reached.isEmpty || runtimeRejected {
-      let recovery = HarnessQuotaThresholdRecovery(reachedIn: reached, threshold: policy.threshold)
-      let recoveryAt: Date? =
-        if let recovery {
-          recovery.recoveryAt
-        } else {
-          runtimeRejectionRecoveryAt(applicable: applicable, quota: quota, now: policy.now)
-        }
-      unavailability = .quotaReached(
-        reachedPools: reached,
-        isHardLimit: !exhausted.isEmpty || runtimeRejected,
-        limitingSlot: recovery?.slot,
-        recoveryAt: recoveryAt,
-        overageExhausted: runtimeRejected || quota?.overage?.availability == .exhausted)
+      if let retryLimit = agyRetryLimit(
+        kind: kind, canFallbackToOverage: canFallbackToOverage, runtimeRejected: runtimeRejected,
+        reached: reached, threshold: policy.threshold)
+      {
+        unavailability = .manualRetryRequired(retryLimit)
+      } else {
+        let recovery = HarnessQuotaThresholdRecovery(
+          reachedIn: reached, threshold: policy.threshold)
+        let recoveryAt: Date? =
+          if let recovery {
+            recovery.recoveryAt
+          } else {
+            runtimeRejectionRecoveryAt(applicable: applicable, quota: quota, now: policy.now)
+          }
+        unavailability = .quotaReached(
+          reachedPools: reached,
+          isHardLimit: !exhausted.isEmpty || runtimeRejected,
+          limitingSlot: recovery?.slot,
+          recoveryAt: recoveryAt,
+          overageExhausted: runtimeRejected || quota?.overage?.availability == .exhausted)
+      }
     } else {
       unavailability = nil
     }
-    let retryLimit = agyRetryLimit(
-      kind: kind, unavailability: unavailability, canFallbackToOverage: canFallbackToOverage,
-      reached: reached, threshold: policy.threshold)
     return HarnessCandidateEvaluation(
       kind: kind, model: model, isAdapterAvailable: isAdapterAvailable,
       adapterError: adapterError, applicablePools: applicable, reservedPoolIds: reservedPoolIds,
       reachedPools: reached, exhaustedPools: exhausted, runtimeOverageRejected: runtimeRejected,
       canFallbackToOverage: canFallbackToOverage,
-      usingOverage: canFallbackToOverage && !exhausted.isEmpty, unavailability: unavailability,
-      retryLimit: retryLimit)
+      usingOverage: canFallbackToOverage && !exhausted.isEmpty, unavailability: unavailability)
   }
 
   private static func agyRetryLimit(
     kind: HarnessAgentKind,
-    unavailability: HarnessCandidateUnavailability?,
     canFallbackToOverage: Bool,
+    runtimeRejected: Bool,
     reached: [HarnessQuotaPool],
     threshold: HarnessFallbackThreshold
   ) -> HarnessAgyManualRetry.Limit? {
-    guard kind == .agy, case .quotaReached = unavailability, !canFallbackToOverage,
-      let pool = reached.first
-    else { return nil }
+    guard kind == .agy, !canFallbackToOverage, !runtimeRejected else { return nil }
     let reachedWindows = reached.flatMap(\.windows).filter { $0.reaches(threshold: threshold) }
     guard !reachedWindows.isEmpty, reachedWindows.allSatisfy({ $0.manualRetrySerial != nil })
     else { return nil }
-    let serials = pool.agyWindows.compactMapValues(\.manualRetrySerial)
-    return serials.isEmpty ? nil : .init(poolId: pool.id, serials: serials)
+    return HarnessAgyManualRetry.Limit(
+      pools: reached.compactMap {
+        HarnessAgyManualRetry.PoolLimit(pool: $0, threshold: threshold)
+      })
   }
 
   static func resolve(
@@ -259,7 +270,9 @@ enum HarnessFallbackResolver {
     var draftEvaluation: HarnessCandidateEvaluation?
     if let kind {
       let evaluation = HarnessFallbackEvaluator.evaluate(kind: kind, model: model, policy: policy)
-      if evaluation.isUsable || (retryLimit != nil && retryLimit == evaluation.retryLimit) {
+      let matchesRetry =
+        retryLimit.flatMap { limit in evaluation.retryLimit?.matches(limit) } == true
+      if evaluation.isUsable || matchesRetry {
         return .launch(kind: kind, model: model, initialModelMode: draftMode, didFallback: false)
       }
       draftEvaluation = evaluation

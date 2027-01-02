@@ -171,11 +171,11 @@ extension JobRunnerTests {
     HarnessUsageProviderFactory.makeOverride = { usage }
     var layer = Self.fakeHarnessSettings().layer
     layer[SettingKeys.harnessAdapterCommandAgy] =
-      "'\(HarnessTestSupport.fakeACPPath)' --cli-style agy"
+      "'\(HarnessTestSupport.fakeACPPath)' --cli-style agy --add-model gemini-pro"
     let settings = EffectiveSettings(layer)
     harness.effectiveSettingsForWorkspace = { _ in settings }
     openRunner()
-    try prioritize(.agy)
+    try harness.configStore.setGlobalFallbackPriority([Support.fake(.agy, "gemini-pro")])
 
     let manualReason = L10n.string(.harnessExhaustedReasonManualRetry, .en)
     try register("mid-any", steps: [Self.agent("a", #"!prompt-error -32003 {"poolId":"gemini"}"#)])
@@ -183,7 +183,7 @@ extension JobRunnerTests {
     XCTAssertEqual(midAny.status, .failed)
     XCTAssertEqual(
       midAny.steps["a"]?.reason,
-      "no candidate of the fallback priority can be used\nagy/fake-small cannot be used: \(manualReason)"
+      "no candidate of the fallback priority can be used\nagy/gemini-pro cannot be used: \(manualReason)"
     )
 
     try register("pre-any", steps: [Self.agent("a", "!say pre")])
@@ -191,13 +191,13 @@ extension JobRunnerTests {
     XCTAssertEqual(preAny.status, .failed)
     XCTAssertEqual(
       preAny.steps["a"]?.reason,
-      "no candidate of the fallback priority can be used agy/fake-small cannot be used: \(manualReason)"
+      "no candidate of the fallback priority can be used agy/gemini-pro cannot be used: \(manualReason)"
     )
 
     try register("pre-named", steps: [Self.agent("a", "!say pre", ["cli": "agy"])])
     let preNamed = try ended(start("pre-named"))
     XCTAssertEqual(preNamed.status, .failed)
-    XCTAssertEqual(preNamed.steps["a"]?.reason, "agy/fake-small cannot be used: \(manualReason)")
+    XCTAssertEqual(preNamed.steps["a"]?.reason, "agy/gemini-pro cannot be used: \(manualReason)")
   }
 
   func testCancellingAJobDuringModelProbeStopsPreparationWithoutReprobing() throws {
@@ -228,7 +228,74 @@ extension JobRunnerTests {
     gate.release()
 
     XCTAssertEqual(try ended(run).status, .cancelled)
+    pumpMain(until: { !harness.modelProbeStore.hasActiveProbes }, "モデル候補プローブの完了")
+    XCTAssertTrue(holds(for: 0.2) { models.calls.get().count == 1 })
+  }
+
+  func testJobModelProbeCountsTowardTimeoutSeconds() throws {
+    try Support.stageBundledOrbeMcp()
+    let models = StubHarnessModelProbeProvider()
+    HarnessModelProbeProviderFactory.makeOverride = { models }
+    let gate = AsyncGate()
+    defer { gate.release() }
+    models.gates.set([gate])
+    var layer = Self.fakeHarnessSettings().layer
+    layer[SettingKeys.harnessAdapterCommandAgy] =
+      "'\(HarnessTestSupport.fakeACPPath)' acp --cli-style agy"
+    let settings = EffectiveSettings(layer)
+    harness.effectiveSettingsForWorkspace = { _ in settings }
+    openRunner(isTimed: true)
+    try register(
+      "probe-timeout",
+      steps: [
+        Self.agent(
+          "a", "!say x",
+          ["cli": "agy", "model": "gemini-x", "effort": "low", "timeoutSeconds": 60])
+      ])
+    let run = try start("probe-timeout")
+    pumpMain(until: { gate.hasEntered }, "モデル候補プローブの開始")
+
+    try pass(60, "モデル候補取得中のタイムアウト")
+    let finished = try ended(run)
+    XCTAssertEqual(finished.status, .failed)
+    XCTAssertEqual(finished.steps["a"]?.reason, "timed out after 60 s")
+    XCTAssertFalse(harness.hubRegistry.hasAnyLiveEntries)
+    gate.release()
+    pumpMain(until: { !harness.modelProbeStore.hasActiveProbes }, "モデル候補プローブの終了")
     XCTAssertEqual(models.calls.get().count, 1)
+  }
+
+  func testEmptyPriorityChainJobRejectsManualRetryRequiredAgyBeforeLaunch() throws {
+    try Support.stageBundledOrbeMcp()
+    let usage = StubHarnessUsageProvider()
+    usage.outcomes.set([.agy: .failed])
+    HarnessUsageProviderFactory.makeOverride = { usage }
+    let log = HarnessPromptLog()
+    var layer = Self.fakeHarnessSettings().layer
+    layer[SettingKeys.harnessAdapterCommandAgy] =
+      "'\(HarnessTestSupport.fakeACPPath)' --cli-style agy --add-model gemini-pro "
+      + log.launchArguments.map(ShellWord.quoted).joined(separator: " ")
+    let settings = EffectiveSettings(layer)
+    harness.effectiveSettingsForWorkspace = { _ in settings }
+    openRunner()
+    try harness.configStore.setGlobalFallbackPriority([])
+    try harness.configStore.recordManualSelection(kind: .agy, model: "gemini-pro")
+    let adapter = try harness.adapterResolver.resolveCommand(for: .agy, settings: settings)
+      .inDirectory(folders[Self.workspace]!)
+    harness.usageStore.handleSignal(
+      .quotaExceeded(
+        kind: .agy, model: "gemini-pro", sessionModelHints: nil,
+        detail: .init(
+          poolId: "gemini", meterId: "primary", resetsAt: nil, rateLimit: nil, source: .acpError),
+        agyAdapterCommand: adapter))
+    try register("empty-any", steps: [Self.agent("a", "!say pre")])
+    let run = try ended(start("empty-any"))
+    XCTAssertEqual(run.status, .failed)
+    XCTAssertEqual(
+      run.steps["a"]?.reason,
+      "agy/gemini-pro cannot be used: \(L10n.string(.harnessExhaustedReasonManualRetry, .en))")
+    XCTAssertNil(run.result("a")?.conversation)
+    XCTAssertTrue(log.texts.isEmpty)
   }
 
   func testJobModelProbeConvergesWhenRepeatedlyInvalidated() throws {

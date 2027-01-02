@@ -24,23 +24,25 @@ extension HarnessAutoFallbackEngineTests {
   func testUnprobeableAgyLimitStopsUntilAnExplicitRetrySucceeds() throws {
     let log = HarnessPromptLog()
     let command =
-      "'\(HarnessTestSupport.fakeACPPath)' --cli-style agy "
+      "'\(HarnessTestSupport.fakeACPPath)' --cli-style agy --add-model gemini-pro "
       + log.launchArguments.map(ShellWord.quoted).joined(separator: " ")
     let runtime = try runtimeForLimit(command)
     defer {
       Support.shutdownAll(runtime.hubRegistry)
       runtime.finalizeForTermination()
     }
+    try runtime.configStore.setGlobalFallbackPriority([Support.fake(.agy, "gemini-pro")])
     let workspace = UUID()
-    let hub = try HarnessAgyConversationCommands().open(in: runtime, workspace: workspace)
-    let world = HarnessFallbackWorld(chain: [Support.fake(.agy)])
+    let hub = try HarnessAgyConversationCommands().open(
+      in: runtime, workspace: workspace, model: "gemini-pro")
+    let world = HarnessFallbackWorld(chain: [Support.fake(.agy, "gemini-pro")])
     world.installTimer(on: hub)
     let settings = runtime.effectiveSettingsForWorkspace(workspace)
     func canLaunch() -> Bool {
       let policy = runtime.fallbackPolicyContext(
         settings: settings,
         adapterStatuses: runtime.inspectAdapters(settings: settings), cwd: TestScratch.caseDir.path)
-      return HarnessFallbackEvaluator.evaluate(kind: .agy, model: "fake-small", policy: policy)
+      return HarnessFallbackEvaluator.evaluate(kind: .agy, model: "gemini-pro", policy: policy)
         .isLaunchable
     }
     let failure = #"!prompt-error -32003 {"poolId":"gemini"}"#
@@ -130,7 +132,7 @@ extension HarnessAutoFallbackEngineTests {
     for origin in [HarnessConversationOrigin.manual, .job] {
       let log = HarnessPromptLog(name: "queued-\(origin)")
       let command =
-        "'\(HarnessTestSupport.fakeACPPath)' --cli-style agy "
+        "'\(HarnessTestSupport.fakeACPPath)' --cli-style agy --add-model gemini-pro "
         + log.launchArguments.map(ShellWord.quoted).joined(separator: " ")
       let runtime = try runtimeForLimit(command)
       let gate = TestScratch.caseDir.appendingPathComponent("turn-\(origin)")
@@ -139,11 +141,12 @@ extension HarnessAutoFallbackEngineTests {
         Support.shutdownAll(runtime.hubRegistry)
         runtime.finalizeForTermination()
       }
+      try runtime.configStore.setGlobalFallbackPriority([Support.fake(.agy, "gemini-pro")])
       let settings = runtime.effectiveSettingsForWorkspace(UUID())
       let hub = try Support.awaitMain {
         try await runtime.hubRegistry.openNew(
           Support.makeOptions(
-            kind: .agy, model: "fake-small", origin: origin,
+            kind: .agy, model: "gemini-pro", origin: origin,
             launcher: runtime.makeAdapterLauncher { settings }, owner: .tab))
       }
       let first = "!await-file \(gate.path)\n" + #"!prompt-error -32003 {"poolId":"gemini"}"#
@@ -159,6 +162,12 @@ extension HarnessAutoFallbackEngineTests {
       pumpMain(until: { restored.count == 1 || Probe.outcomes(hub).count == 2 }, "予約入力の処理")
       XCTAssertEqual(restored, ["!say 予約"])
       XCTAssertEqual(log.texts, [first])
+      let exhaustedEntries = hub.entries(forSession: "s1").filter {
+        if case .fallbackExhausted = $0 { return true }
+        return false
+      }
+      XCTAssertTrue(exhaustedEntries.isEmpty, "配信済み停止で未配信の二重停止履歴を残さない")
+      XCTAssertEqual(Probe.outcomes(hub).count, 1)
       hub.submitHuman("!say 再送")
       pumpMain(until: { Probe.outcomes(hub).count >= 2 || restored.count == 2 }, "手動再送の処理")
       XCTAssertEqual(log.texts, [first, "!say 再送"])
@@ -230,18 +239,19 @@ extension HarnessAutoFallbackEngineTests {
   func testJobOwnerCannotTriggerManualRetryAfterUnprobeableAgyStop() throws {
     let log = HarnessPromptLog()
     let command =
-      "'\(HarnessTestSupport.fakeACPPath)' --cli-style agy "
+      "'\(HarnessTestSupport.fakeACPPath)' --cli-style agy --add-model gemini-pro "
       + log.launchArguments.map(ShellWord.quoted).joined(separator: " ")
     let runtime = try runtimeForLimit(command)
     defer {
       Support.shutdownAll(runtime.hubRegistry)
       runtime.finalizeForTermination()
     }
+    try runtime.configStore.setGlobalFallbackPriority([Support.fake(.agy, "gemini-pro")])
     let settings = runtime.effectiveSettingsForWorkspace(UUID())
     let hub = try Support.awaitMain {
       try await runtime.hubRegistry.openNew(
         Support.makeOptions(
-          kind: .agy, model: "fake-small", origin: .job,
+          kind: .agy, model: "gemini-pro", origin: .job,
           launcher: runtime.makeAdapterLauncher { settings }, owner: .job))
     }
     var recovered: [String] = []
@@ -296,15 +306,29 @@ extension HarnessAutoFallbackEngineTests {
     }
   }
 
+  private func pushCoexistingWeeklyLimit(
+    on runtime: HarnessRuntime, adapter: HarnessAdapterCommand, resetsAt: Date
+  ) {
+    runtime.usageStore.handleSignal(
+      .quotaExceeded(
+        kind: .agy, model: "gemini-pro", sessionModelHints: nil,
+        detail: .init(
+          poolId: "gemini", meterId: "secondary", resetsAt: resetsAt, rateLimit: nil,
+          source: .acpError),
+        agyAdapterCommand: adapter))
+  }
+
   func testCoexistingDatedAndUndatedAgyLimitsWaitThenStopAndPreserveSeparatePeriod() throws {
-    let gate = TestScratch.caseDir.appendingPathComponent("coexist-\(UUID().uuidString)")
+    let firstGate = TestScratch.caseDir.appendingPathComponent("coexist-1-\(UUID().uuidString)")
+    let retryGate = TestScratch.caseDir.appendingPathComponent("coexist-2-\(UUID().uuidString)")
     let log = HarnessPromptLog()
     let command =
       "'\(HarnessTestSupport.fakeACPPath)' --cli-style agy --add-model gemini-pro "
       + log.launchArguments.map(ShellWord.quoted).joined(separator: " ")
     let runtime = try runtimeForLimit(command)
     defer {
-      try? Data().write(to: gate)
+      try? Data().write(to: firstGate)
+      try? Data().write(to: retryGate)
       Support.shutdownAll(runtime.hubRegistry)
       runtime.finalizeForTermination()
     }
@@ -312,48 +336,44 @@ extension HarnessAutoFallbackEngineTests {
     try runtime.configStore.setGlobalFallbackPriority(chain)
     let world = HarnessFallbackWorld(chain: chain)
     runtime.usageStore.now = { world.now }
-    let workspace = UUID()
-    let settings = runtime.effectiveSettingsForWorkspace(workspace)
+    let settings = runtime.effectiveSettingsForWorkspace(UUID())
     let hub = try Support.awaitMain {
       try await runtime.hubRegistry.openNew(
         Support.makeOptions(
-          workspaceId: workspace, kind: .agy, model: "gemini-pro",
+          workspaceId: UUID(), kind: .agy, model: "gemini-pro",
           launcher: runtime.makeAdapterLauncher { settings }))
     }
     world.installTimer(on: hub)
     let adapter = try runtime.adapterResolver.resolveCommand(for: .agy, settings: settings)
       .inDirectory(hub.cwd)
-    runtime.usageStore.handleSignal(
-      .quotaExceeded(
-        kind: .agy, model: "gemini-pro", sessionModelHints: nil,
-        detail: .init(
-          poolId: "gemini", meterId: "secondary", resetsAt: world.now + 60, rateLimit: nil,
-          source: .acpError),
-        agyAdapterCommand: adapter))
-    hub.submitHuman(#"!prompt-error -32003 {"poolId":"gemini","meterId":"primary"}"#)
-    pumpMain(until: { world.pendingTimers.count == 1 }, "期限あり上限の回復待ち")
+
+    hub.submitHuman(
+      "!await-file \(firstGate.path)\n"
+        + #"!prompt-error -32003 {"poolId":"gemini","meterId":"primary"}"#)
+    pumpMain(until: { log.texts.count == 1 }, "初回送信の受信")
+    pushCoexistingWeeklyLimit(on: runtime, adapter: adapter, resetsAt: world.now + 60)
+    try Data().write(to: firstGate)
+    pumpMain(until: { world.pendingTimers.count == 1 }, "並存する期限あり上限の回復待ち")
     XCTAssertTrue(Probe.isWaitingRecovery(hub))
     XCTAssertEqual(world.pendingTimers.first?.fireAt, world.now + 65)
+    let coexistingPool = try XCTUnwrap(runtime.usageStore.agyQuota(for: adapter)?.pools.first)
+    XCTAssertNotNil(coexistingPool.fiveHour?.manualRetrySerial)
+    XCTAssertEqual(coexistingPool.weekly?.resetsAt, world.now + 60)
 
     world.now += 65
     world.fireLatestTimer()
     Support.waitForOutcomes(in: hub, atLeast: 1)
     guard case .failed(_, _, let detail?) = Probe.outcomes(hub).last else {
-      return XCTFail("期限経過後は手動再試行必須で停止するべき")
+      return XCTFail("期限経過後は再送せず手動再試行必須で停止するべき")
     }
     XCTAssertEqual(detail.candidates.map(\.reason), [.manualRetryRequired])
+    XCTAssertEqual(log.texts.count, 1)
     XCTAssertTrue(world.pendingTimers.isEmpty)
 
-    hub.submitHuman("!await-file \(gate.path)\n!say 手動再試行")
+    hub.submitHuman("!await-file \(retryGate.path)\n!say 手動再試行")
     pumpMain(until: { log.texts.count == 2 }, "手動再試行の配信")
-    runtime.usageStore.handleSignal(
-      .quotaExceeded(
-        kind: .agy, model: "gemini-pro", sessionModelHints: nil,
-        detail: .init(
-          poolId: "gemini", meterId: "secondary", resetsAt: world.now + 300, rateLimit: nil,
-          source: .acpError),
-        agyAdapterCommand: adapter))
-    try Data().write(to: gate)
+    pushCoexistingWeeklyLimit(on: runtime, adapter: adapter, resetsAt: world.now + 300)
+    try Data().write(to: retryGate)
     Support.waitForOutcomes(in: hub, atLeast: 2)
     let pool = try XCTUnwrap(runtime.usageStore.agyQuota(for: adapter)?.pools.first)
     XCTAssertNil(pool.fiveHour)

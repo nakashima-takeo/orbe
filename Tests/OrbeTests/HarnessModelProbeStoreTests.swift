@@ -235,14 +235,15 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
     provider.outcomes.set([
       .agy: .fetched(choice: approx, origin: .cliModels, efforts: ["gemini-3-pro": efforts])
     ])
+    let agySource = runtime.probeSource(for: .agy, workspaceId: nil, customAdapterCommand: nil)
     runtime.hubRegistry.commitModelCache(
-      kind: .agy, choice: authoritative, origin: .acp,
-      source: runtime.probeSource(for: .agy, workspaceId: nil, customAdapterCommand: nil))
+      kind: .agy, choice: authoritative, origin: .acp, source: agySource)
     XCTAssertEqual(
       try value(fetch(runtime, .agy, force: true)),
       .fetched(approx, origin: .cliModels, efforts: ["gemini-3-pro": efforts]))
     XCTAssertEqual(provider.calls.get().count, 2)
-    XCTAssertEqual(runtime.effortCatalog.candidates(for: .agy, model: "gemini-3-pro"), efforts)
+    XCTAssertEqual(
+      runtime.effortCatalog.candidates(for: agySource, model: "gemini-3-pro"), efforts)
     XCTAssertEqual(
       runtime.hubRegistry.commitModelCache(kind: .agy, choice: approx, origin: .cliModels),
       .preservedAuthoritative)

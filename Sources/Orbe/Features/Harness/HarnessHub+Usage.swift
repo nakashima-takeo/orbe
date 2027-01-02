@@ -15,6 +15,15 @@ extension HarnessHub {
     onUsageSignal?(signal)
   }
 
+  func onSessionQuotaExceededSignal(
+    _ signal: HarnessUsageSignal
+  ) -> HarnessUsageStore.RuntimeQuotaRecordOutcome? {
+    guard !closing else { return nil }
+    if let handler = usageSignalWithOutcome { return handler(signal) }
+    onUsageSignal?(signal)
+    return nil
+  }
+
   func emitTurnEndedUsageSignal(_ session: HarnessSession, result: HarnessTurnResult) {
     switch result {
     case .completed:

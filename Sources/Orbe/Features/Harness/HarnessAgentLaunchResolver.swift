@@ -157,12 +157,19 @@ extension HarnessFallbackResolver {
   private static func resolveFromPriority(
     _ request: HarnessAgentLaunchRequest
   ) -> HarnessAgentLaunchResolution {
-    guard !request.globalChain.isEmpty, let policy = request.policy else {
-      return .launch(
-        HarnessAgentLaunchTarget(
-          kind: request.callerKind, model: request.callerModel,
-          initialModelMode: .fallbackToCurrent, assigned: false, explicitlySpecified: false,
-          fallbackFrom: nil))
+    let inheritCaller = HarnessAgentLaunchTarget(
+      kind: request.callerKind, model: request.callerModel,
+      initialModelMode: .fallbackToCurrent, assigned: false, explicitlySpecified: false,
+      fallbackFrom: nil)
+    guard let policy = request.policy else { return .launch(inheritCaller) }
+    guard !request.globalChain.isEmpty else {
+      let evaluation = HarnessFallbackEvaluator.evaluate(
+        kind: request.callerKind, model: request.callerModel, policy: policy)
+      if evaluation.requiresManualRetry {
+        return .allFallbackCandidatesUnavailable(
+          evaluations: [evaluation], explicitOnly: true, probeFailure: nil)
+      }
+      return .launch(inheritCaller)
     }
     let resolution = HarnessFallbackEvaluator.resolve(chain: request.globalChain, policy: policy)
     guard let selected = resolution.selected else {

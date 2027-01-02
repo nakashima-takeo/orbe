@@ -6,8 +6,10 @@ extension HarnessTabBody {
   var queuedInputs: [HarnessQueuedInput] {
     guard case .live(let hub) = binding else { return [] }
     let restored = restoredInputs ?? []
+    let canSendRestored = hub.canSendRestoredQueued
     return restored.map {
-      HarnessQueuedInput(id: $0.id, shown: $0.text, isSendNowTarget: true, isRestored: true)
+      HarnessQueuedInput(
+        id: $0.id, shown: $0.text, isSendNowTarget: canSendRestored, isRestored: true)
     } + hub.queuedHumanInputs
   }
 
@@ -32,7 +34,8 @@ extension HarnessTabBody {
 
   func sendQueuedNow(_ id: UUID) {
     guard case .live(let hub) = binding, !hub.isClosing else { return }
-    if let restored = takeRestored(id) {
+    if restoredInputs?.contains(where: { $0.id == id }) == true {
+      guard hub.canSendRestoredQueued, let restored = takeRestored(id) else { return }
       hub.sendRestoredQueued(restored)
     } else {
       hub.sendNow(id)

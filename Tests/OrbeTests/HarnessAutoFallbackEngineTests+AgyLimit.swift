@@ -16,13 +16,21 @@ extension HarnessAutoFallbackEngineTests {
     let workspace = UUID()
     let other = UUID()
     let commands = HarnessAgyConversationCommands()
-    runtime.effectiveSettingsForWorkspace = { commands.settings(first: $0 == workspace) }
-    let world = HarnessFallbackWorld(chain: [Support.fake(.agy), Support.fake(.agy, "fake-large")])
+    let first = commands.first + " --add-model gemini-pro --add-model gemini-flash"
+    let second = commands.second + " --add-model gemini-pro --add-model gemini-flash"
+    runtime.effectiveSettingsForWorkspace = { id in
+      var layer = SettingsLayer()
+      layer[SettingKeys.harnessAdapterCommandAgy] = id == workspace ? first : second
+      return EffectiveSettings(layer)
+    }
+    let world = HarnessFallbackWorld(chain: [
+      Support.fake(.agy, "gemini-pro"), Support.fake(.agy, "gemini-flash"),
+    ])
     try runtime.configStore.setGlobalFallbackPriority(world.chain)
-    let hub = try commands.open(in: runtime, workspace: workspace)
+    let hub = try commands.open(in: runtime, workspace: workspace, model: "gemini-pro")
     world.installTimer(on: hub)
     let store = runtime.usageStore
-    for (command, percent) in [(commands.first, 10), (commands.second, 25)] {
+    for (command, percent) in [(first, 10), (second, 25)] {
       let pools = ["gemini", "3p"].map {
         HarnessFallbackFixtures.pool($0, fiveHour: percent, resetsIn: nil)
       }
@@ -35,7 +43,7 @@ extension HarnessAutoFallbackEngineTests {
     runtime.onFallbackPolicyChanged = { changes.append($0) }
     func canLaunch(in id: UUID) -> Bool {
       HarnessFallbackEvaluator.evaluate(
-        kind: .agy, model: "fake-large",
+        kind: .agy, model: "gemini-flash",
         policy: runtime.fallbackLaunchContext(workspaceId: id).policy
       ).isLaunchable
     }
@@ -49,7 +57,7 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertFalse(canLaunch(in: workspace))
     XCTAssertTrue(canLaunch(in: other))
     XCTAssertEqual(changes, [.usage(.agy)])
-    for (command, expected) in [(commands.first, [100, 10]), (commands.second, [25, 25])] {
+    for (command, expected) in [(first, [100, 10]), (second, [25, 25])] {
       let pools = try XCTUnwrap(store.launchQuotas(agyCommand: command)[.agy]).pools
       XCTAssertEqual(
         ["gemini", "3p"].map { id in pools.first { $0.id == id }?.fiveHour?.usedPercent },
@@ -66,6 +74,7 @@ extension HarnessAutoFallbackEngineTests {
       try HarnessAdapterTestSupport.makeExecutable(
         in: dir.appendingPathComponent("bin"), name: "agy",
         body: "#!/bin/sh\nexec '\(HarnessTestSupport.fakeACPPath)' --cli-style agy "
+          + "--add-model gemini-pro --add-model gemini-flash "
           + log.launchArguments.map(ShellWord.quoted).joined(separator: " ") + "\n")
     }
     return
@@ -99,12 +108,13 @@ extension HarnessAutoFallbackEngineTests {
     let settings = EffectiveSettings(layer)
     runtime.effectiveSettingsForWorkspace = { _ in settings }
     let world = HarnessFallbackWorld(chain: [
-      Support.fake(.agy), Support.fake(.agy, "fake-large"),
+      Support.fake(.agy, "gemini-pro"), Support.fake(.agy, "gemini-flash"),
     ])
     let store = runtime.usageStore
     store.now = { world.now }
     try runtime.configStore.setGlobalFallbackPriority(world.chain)
-    let hub = try HarnessAgyConversationCommands().open(in: runtime, workspace: UUID())
+    let hub = try HarnessAgyConversationCommands().open(
+      in: runtime, workspace: UUID(), model: "gemini-pro")
     world.installTimer(on: hub)
     let reset = world.now + 120
     let timestamp = ISO8601DateFormatter().string(from: reset)
@@ -118,7 +128,7 @@ extension HarnessAutoFallbackEngineTests {
         settings: settings, adapterStatuses: runtime.inspectAdapters(settings: settings),
         cwd: folder.path)
       let candidate = HarnessFallbackEvaluator.evaluate(
-        kind: .agy, model: "fake-large", policy: policy)
+        kind: .agy, model: "gemini-flash", policy: policy)
       XCTAssertEqual(candidate.isLaunchable, folder == other)
     }
     for manual in [false, true] {

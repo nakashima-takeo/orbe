@@ -31,9 +31,9 @@ extension JobRunnerTests {
     provider.outcomes.set([.claude: .fetched(choice: choice("Sonnet 4.6"), origin: .acp)])
     let commit = runtime.modelProbeStore.commitModelCache
     let other = HarnessProbeSource(kind: .claude, customAdapterCommand: "other acp")
-    runtime.modelProbeStore.commitModelCache = { models, origin, source in
-      let result = commit(models, origin, source)
-      _ = commit(choice("Opus 4.6"), .acp, other)
+    runtime.modelProbeStore.commitModelCache = { models, origin, source, expired in
+      let result = commit(models, origin, source, expired)
+      _ = commit(choice("Opus 4.6"), .acp, other, [])
       return result
     }
     openRunner()

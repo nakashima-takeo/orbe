@@ -22,16 +22,19 @@ extension HarnessAutoFallbackEngineTests {
       + #"{"meterId":"primary","usedPercent":100,"window":"PT5H"}]}]}"#
     for initial in [true, false] {
       let log = HarnessPromptLog(name: "status-\(initial)")
-      let extra = initial ? ["--initial-quota", "--quota-json", status] : []
+      let extra =
+        ["--add-model", "gemini-pro"]
+        + (initial ? ["--initial-quota", "--quota-json", status] : [])
       let runtime = try runtimeForLimit(unprobeable(log, extra: extra))
       defer {
         Support.shutdownAll(runtime.hubRegistry)
         runtime.finalizeForTermination()
       }
+      try runtime.configStore.setGlobalFallbackPriority([Support.fake(.agy, "gemini-pro")])
       let commands = HarnessAgyConversationCommands()
       let workspace = UUID()
       let parent = try commands.open(in: runtime, workspace: workspace, kind: .codex)
-      let world = HarnessFallbackWorld(chain: [Support.fake(.agy)])
+      let world = HarnessFallbackWorld(chain: [Support.fake(.agy, "gemini-pro")])
       world.installTimer(on: parent)
       let prompt = initial ? "!say 依頼" : "!quota-push " + status
       parent.submitHuman(try Support.toolLine("Agent", ["cli": "agy", "prompt": prompt]))
@@ -46,7 +49,7 @@ extension HarnessAutoFallbackEngineTests {
       XCTAssertEqual(childFailures(parent), 1)
       XCTAssertEqual(world.pendingTimers.count, 0)
       XCTAssertEqual(log.models.count, initial ? 0 : 1)
-      let root = try commands.open(in: runtime, workspace: workspace)
+      let root = try commands.open(in: runtime, workspace: workspace, model: "gemini-pro")
       world.installTimer(on: root)
       root.submitHuman("!say 初回")
       pumpMain(until: { root.rootExhaustedStopBanner != nil || world.pendingTimers.count == 1 })
@@ -173,15 +176,16 @@ extension HarnessAutoFallbackEngineTests {
   func testDismissedStopAllowsRetryButGeneralFailureUsesAnotherCandidate() throws {
     for stopped in [true, false] {
       let log = HarnessPromptLog(name: "stopped-\(stopped)")
-      let runtime = try runtimeForLimit(unprobeable(log))
+      let runtime = try runtimeForLimit(unprobeable(log, extra: ["--add-model", "gemini-pro"]))
       defer {
         Support.shutdownAll(runtime.hubRegistry)
         runtime.finalizeForTermination()
       }
+      try runtime.configStore.setGlobalFallbackPriority([Support.fake(.agy, "gemini-pro")])
       let workspace = UUID()
       let commands = HarnessAgyConversationCommands()
-      let hub = try commands.open(in: runtime, workspace: workspace)
-      let other = try commands.open(in: runtime, workspace: workspace)
+      let hub = try commands.open(in: runtime, workspace: workspace, model: "gemini-pro")
+      let other = try commands.open(in: runtime, workspace: workspace, model: "gemini-pro")
       hub.submitHuman(stopped ? "!say 初回" : "!prompt-error -32603 {}")
       Support.waitForOutcomes(in: hub, atLeast: 1)
       other.submitHuman(#"!prompt-error -32003 {"poolId":"gemini"}"#)
@@ -201,14 +205,14 @@ extension HarnessAutoFallbackEngineTests {
         hub.submitHuman("!say 手動再試行")
         pumpMain(until: { Probe.outcomes(hub).count == 2 || hub.rootExhaustedStopBanner != nil })
         XCTAssertEqual(log.texts.last, "!say 手動再試行")
-        XCTAssertEqual(log.models, ["fake-small", "fake-small", "fake-small"])
+        XCTAssertEqual(log.models, ["gemini-pro", "gemini-pro", "gemini-pro"])
       } else {
         try runtime.configStore.setGlobalFallbackPriority([
-          Support.fake(.agy), Support.fake(.agy, "claude-sonnet-4"),
+          Support.fake(.agy, "gemini-pro"), Support.fake(.agy, "claude-sonnet-4"),
         ])
         hub.submitHuman("!say 送信")
         Support.waitForOutcomes(in: hub, atLeast: 2)
-        XCTAssertEqual(log.models, ["fake-small", "fake-small", "claude-sonnet-4"])
+        XCTAssertEqual(log.models, ["gemini-pro", "gemini-pro", "claude-sonnet-4"])
       }
     }
   }
