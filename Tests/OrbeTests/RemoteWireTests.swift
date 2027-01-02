@@ -182,6 +182,12 @@ final class RemoteWireTests: OrbeTestCase {
       with: JSONEncoder().encode(RegistrationRequest(name: "iPhone", commit: bytes)))
     XCTAssertEqual(
       register as? NSDictionary, ["name": "iPhone", "commit": bytes.base64EncodedString()])
+    let withTerminals = try JSONSerialization.jsonObject(
+      with: JSONEncoder().encode(
+        RegistrationRequest(name: "Mac", commit: bytes, usesTerminals: true)))
+    XCTAssertEqual(
+      withTerminals as? NSDictionary,
+      ["name": "Mac", "commit": bytes.base64EncodedString(), "usesTerminals": true])
     let confirm = try JSONSerialization.jsonObject(
       with: JSONEncoder().encode(RegistrationNonce(nonce: bytes)))
     XCTAssertEqual(confirm as? NSDictionary, ["nonce": bytes.base64EncodedString()])

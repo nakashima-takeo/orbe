@@ -3,10 +3,13 @@ import Foundation
 public struct RegistrationRequest: Codable, Equatable, Sendable {
   public var name: String
   public var commit: Data
+  // デバイスが端末を使うという申告。真でも、端末の操作は許可されない。
+  public var usesTerminals: Bool?
 
-  public init(name: String, commit: Data) {
+  public init(name: String, commit: Data, usesTerminals: Bool? = nil) {
     self.name = name
     self.commit = commit
+    self.usesTerminals = usesTerminals
   }
 }
 
