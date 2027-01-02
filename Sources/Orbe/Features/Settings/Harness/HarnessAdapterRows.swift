@@ -132,7 +132,7 @@ enum HarnessAdapterRows {
         indicator = .none
       }
       return PaletteModel.Segment(
-        label: kind.rawValue, indicator: indicator, active: kind == activeKind)
+        id: kind, label: kind.rawValue, indicator: indicator, active: kind == activeKind)
     }
   }
 

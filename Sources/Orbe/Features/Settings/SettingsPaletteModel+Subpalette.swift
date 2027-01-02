@@ -44,7 +44,8 @@ extension SettingsPaletteModel {
     render.breadcrumb = localization.string(.settingsNotificationSoundBreadcrumb)
     render.segments = AgentSoundEvent.allCases.map {
       PaletteModel.Segment(
-        label: localization.string($0.labelKey), glyph: $0.glyphKind, active: $0 == previewEvent)
+        id: $0, label: localization.string($0.labelKey), glyph: $0.glyphKind,
+        active: $0 == previewEvent)
     }
     render.caption = localization.string(.settingsNotificationSoundCaption)
     render.placeholder = ""

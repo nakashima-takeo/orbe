@@ -38,7 +38,8 @@ final class HarnessPromptPreviewSubpaletteController: SettingsSubpaletteControll
     let l10n = host.localization
     palette.headerPills = [context.targetHeaderPill(l10n: l10n)]
     palette.segments = HarnessAgentKind.allCases.map { kind in
-      PaletteModel.Segment(label: kind.rawValue, active: kind == previewModel.activeCLI)
+      PaletteModel.Segment(
+        id: kind, label: kind.rawValue, active: kind == previewModel.activeCLI)
     }
     palette.hint = l10n.string(.settingsHarnessPreviewHint)
   }

@@ -40,7 +40,7 @@ extension SettingsPaletteModel {
         case .dirty: .dirty
         }
       return PaletteModel.Segment(
-        label: command, indicator: indicator, active: command == editor.activeAgent)
+        id: command, label: command, indicator: indicator, active: command == editor.activeAgent)
     }
     switch editor.scope {
     case .global:

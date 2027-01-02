@@ -91,14 +91,20 @@ import SwiftUI
   }
 
   struct Segment: Identifiable {
+    let id: AnyHashable
     var label: String
     var glyph: AgentStateIcon.Kind?
     var indicator: SegmentIndicator = .none
     var active: Bool
-    var id: String { label }
+  }
+
+  enum SegmentLayout {
+    case equalWidth
+    case leading(trailing: AnyView?)
   }
 
   var segments: [Segment] = []
+  var segmentLayout = SegmentLayout.equalWidth
   var onTapSegment: (Int) -> Void = { _ in }
 
   var caption = ""
