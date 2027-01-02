@@ -29,6 +29,7 @@ final class TerminalViewer {
   private(set) var request: ScreenRequest?
   private(set) var receivesOutput = false
   private(set) var lacksPrimaryScreen = false
+  private var hasShownScreen = false
   private var grid: TerminalGrid?
   private var awaitsFit = false
 
@@ -60,9 +61,15 @@ final class TerminalViewer {
   func send(_ screen: [UInt8], _ state: TerminalState, isAlternate: Bool) {
     request = nil
     receivesOutput = true
-    awaitsScreenShown = role == .main
+    awaitsScreenShown = role == .main && !hasShownScreen
     lacksPrimaryScreen = role != .main && isAlternate
     receiver.receive(.screen(state, encoding, screen))
+  }
+
+  // 送り直した画面が原因で落ちても、つなぎ直した後の最初の画面で見分けられる。
+  func screenShown() {
+    awaitsScreenShown = false
+    hasShownScreen = true
   }
 
   func fitted(to size: TerminalSize) {

@@ -60,7 +60,7 @@ extension HostedTerminal {
   }
 
   func screenShown(by receiver: any TerminalReceiver) {
-    performForMain(receiver) { [self] in viewers.main?.awaitsScreenShown = false }
+    performForMain(receiver) { [self] in viewers.main?.screenShown() }
   }
 
   // 端末を新しい接続に引き継いだ後に、前の接続から遅れて届いた操作を捨てる。sender が無いのは、端末ホスト自身の操作。

@@ -225,11 +225,6 @@ final class HostedTerminalTests: OrbeTestCase {
     let losses: [String: (HostedTerminal, SilentReceiver) -> Void] = [
       "接続が切れる": { terminal, lost in terminal.detach(lost) },
       "別の接続に引き継がれる": { terminal, _ in terminal.attach(SilentReceiver()) },
-      "映し終えた後に送り直した画面を、映し終える前に切れる": { terminal, lost in
-        terminal.screenShown(by: lost)
-        terminal.sendScreen(as: .vt, size: nil, to: lost)
-        terminal.detach(lost)
-      },
     ]
     for (name, lose) in losses {
       let shell = try host(.sh("echo unshown; read line"))
@@ -243,6 +238,37 @@ final class HostedTerminalTests: OrbeTestCase {
 
       XCTAssertFalse(shell.text().contains("unshown"), "\(name): \(shell.text())")
     }
+  }
+
+  func testAConnectionThatHasShownAScreenKeepsTheOnesSentAgain() throws {
+    let shell = try host(.sh("echo kept; read line"))
+    shell.waitForText("kept")
+    let (shown, next) = (SilentReceiver(), SilentReceiver())
+    shell.terminal.attach(shown)
+    shell.terminal.sendScreen(as: .vt, size: nil, to: shown)
+    shell.terminal.screenShown(by: shown)
+    shell.terminal.sendScreen(as: .vt, size: nil, to: shown)
+    shell.terminal.detach(shown)
+    XCTAssertTrue(shell.text().contains("kept"), "映し終えた接続に送り直した後: \(shell.text())")
+
+    shell.terminal.attach(next)
+    shell.terminal.sendScreen(as: .vt, size: nil, to: next)
+    shell.terminal.sendScreen(as: .vt, size: nil, to: next)
+    shell.terminal.detach(next)
+    XCTAssertFalse(shell.text().contains("kept"), "次の接続が映し終える前に切れた後: \(shell.text())")
+  }
+
+  func testTheContentIsKeptWhenAnAdditionalScreenIsLostBeforeItIsShown() throws {
+    let shell = try host(.sh("echo kept; read line"))
+    shell.waitForText("kept")
+    let additional = SilentReceiver()
+    shell.terminal.attach(additional, as: .additional(name: "別の画面"))
+    shell.terminal.takeControl(for: additional)
+    shell.terminal.sendScreen(as: .vt, size: HostedShell.size, to: additional)
+
+    shell.terminal.detach(additional)
+
+    XCTAssertTrue(shell.text().contains("kept"), shell.text())
   }
 
   func testAScreenKeptDuringALongSequenceIsNotDiscardedWithTheNextConnection() throws {
