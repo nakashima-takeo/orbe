@@ -8,9 +8,7 @@ struct SessionHandoffSpec {
   var effort: HarnessEffortChoice?
   let trigger: HarnessHandoffTrigger
   var reasonMeta: HarnessHandoffReasonMeta?
-  var contextEntryLimit: Int?
-  var inProgressTurnHint = false
-  var redeliveries: [HarnessDelivery] = []
+  var inProgressTurn: ActiveTurnBudget?
   var recoveryGeneration: UInt64?
   var quotaVerifier: HarnessQuotaVerifier?
 }
@@ -154,9 +152,10 @@ extension HarnessHub {
     guard !session.isRoot || isMaterialized || writtenCounts[session.id] != nil else { return nil }
     var source = handoffSource(
       of: subtreeHistories(of: session), fromKind: session.kind, fromModel: session.currentModel)
-    source.targetEntryLimit = spec.contextEntryLimit
-    source.inProgressTurnHint = spec.inProgressTurnHint
-    source.redeliveries = spec.redeliveries
+    if let turn = spec.inProgressTurn {
+      source.targetEntryLimit = turn.hasProgress ? nil : turn.turnStartCommittedCount
+      source.redeliveries = turn.originalDeliveries
+    }
     return HarnessHandoffContext.extract(source)
   }
 

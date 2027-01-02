@@ -258,7 +258,6 @@ enum HarnessHandoffContextFixture {
     cwd: String = TestScratch.caseDir.path,
     target targetId: String = "s1",
     targetEntryLimit: Int? = nil,
-    inProgressTurnHint: Bool = false,
     boundaryGenerator: () -> String = HarnessMessages.defaultBoundary
   ) throws -> HarnessHandoffContext {
     let provider = StubHarnessContextProvider()
@@ -291,7 +290,6 @@ enum HarnessHandoffContextFixture {
       target: target.history, subtreeSessions: hub.subtreeHistories(of: target), cwd: cwd,
       contextProvider: provider, fromKind: .claude, fromModel: "fake-small")
     source.targetEntryLimit = targetEntryLimit
-    source.inProgressTurnHint = inProgressTurnHint
     return HarnessHandoffContext.extract(source, boundaryGenerator: boundaryGenerator)
   }
 

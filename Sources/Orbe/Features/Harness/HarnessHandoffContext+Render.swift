@@ -7,7 +7,9 @@ extension HarnessHandoffContext {
   static let turnInputLines = 40
   static let turnResponseBytes = 3_072
   static let turnResponseLines = 60
+  static let turnStepsBytes = 1_536
   static let omissionMarker = "…（以下省略）"
+  static let earlierOmissionMarker = "（ここまで省略）…"
 
   struct ChildBlock {
     let entry: HarnessHandoffChild
@@ -191,12 +193,11 @@ extension HarnessHandoffContext {
 
   private static func renderTurn(_ turn: Turn) -> String {
     let input = bounded(inputText(turn.items), maxBytes: turnInputBytes, maxLines: turnInputLines)
-    var rawResponse = finalResponse(of: turn.body)
-    if turn.isInProgress, rawResponse.isEmpty {
-      rawResponse = completedSteps(of: turn.body)
-    }
-    let response = bounded(
-      rawResponse, maxBytes: turnResponseBytes, maxLines: turnResponseLines)
+    let response =
+      turn.isInProgress
+      ? progress(of: turn.body)
+      : bounded(
+        finalResponse(of: turn.body), maxBytes: turnResponseBytes, maxLines: turnResponseLines)
     let status = turn.isInProgress ? "[途中引き継ぎ]" : turn.status
     let heading = status.map { "### ターン \($0)" } ?? "### ターン"
     return """
@@ -208,21 +209,36 @@ extension HarnessHandoffContext {
       """
   }
 
-  private static func completedSteps(of body: [HarnessEntry]) -> String {
-    let steps = body.compactMap { entry -> String? in
+  private static func progress(of body: [HarnessEntry]) -> String {
+    let messages = body.compactMap { entry -> String? in
+      if case .message(let text) = entry { text } else { nil }
+    }
+    let response = boundedKeepingEnd(
+      messages.joined(separator: "\n"), maxBytes: turnResponseBytes, maxLines: turnResponseLines)
+    let steps = boundedKeepingEnd(
+      steps(of: body).joined(separator: "\n"), maxBytes: turnStepsBytes, maxLines: .max)
+    return [response, steps.isEmpty ? "" : "実行済みのステップ:\n" + steps]
+      .filter { !$0.isEmpty }.joined(separator: "\n\n")
+  }
+
+  private static func steps(of body: [HarnessEntry]) -> [String] {
+    var completed: [String] = []
+    var stopped: [String] = []
+    for entry in body {
       switch entry {
       case .tool(let tool) where tool.status == .completed:
-        return "- \(tool.displayVerb) \(tool.displaySummary)"
+        completed.append("- \(tool.displayVerb) \(tool.displaySummary)")
+      case .tool(let tool) where tool.status == .unknown:
+        stopped.append("- \(tool.displayVerb) \(tool.displaySummary)（途中で停止）")
       case .agentStarted(let info):
-        return "- Agent \(info.child) 起動"
+        completed.append("- Agent \(info.child) 起動")
       case .agentResumed(let child, _, _, _):
-        return "- Agent \(child) 続行"
+        completed.append("- Agent \(child) 続行")
       default:
-        return nil
+        continue
       }
     }
-    guard !steps.isEmpty else { return "" }
-    return "実行済みのステップ:\n" + steps.suffix(maxInProgressSteps).joined(separator: "\n")
+    return completed.suffix(maxInProgressSteps) + stopped
   }
 
   static func bounded(_ raw: String, maxBytes: Int, maxLines: Int) -> String {
@@ -234,5 +250,15 @@ extension HarnessHandoffContext {
     guard room > 0, maxLines > 1 else { return "" }
     let cut = HarnessTextSanitizer.sanitizeOutputResult(raw, maxBytes: room, maxLines: maxLines - 1)
     return cut.text + marker
+  }
+
+  static func boundedKeepingEnd(_ raw: String, maxBytes: Int, maxLines: Int) -> String {
+    let full = HarnessTextSanitizer.sanitizeOutput(raw)
+    let lines = full.split(separator: "\n", omittingEmptySubsequences: false)
+    guard full.utf8.count > maxBytes || lines.count > maxLines else { return full }
+    let marker = earlierOmissionMarker + "\n"
+    let kept = lines.suffix(maxLines - 1).joined(separator: "\n").utf8
+      .suffix(maxBytes - marker.utf8.count).drop(while: UTF8.isContinuation)
+    return marker + (String(bytes: kept, encoding: .utf8) ?? "")
   }
 }

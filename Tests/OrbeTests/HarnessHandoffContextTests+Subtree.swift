@@ -51,7 +51,7 @@ extension HarnessHandoffContextTests {
     }
   }
 
-  func testEntryLimitExcludesResentTurnAndInProgressHintListsCompletedSteps() throws {
+  func testEntryLimitExcludesResentTurnAndAnOpenTurnListsCompletedSteps() throws {
     let cwd = TestScratch.caseDir.path
     let root: [HarnessEntry] = [
       Fixture.delivered(.human, "完了した依頼"),
@@ -68,18 +68,46 @@ extension HarnessHandoffContextTests {
     XCTAssertFalse(limitedBlock.contains("途中の依頼"), "送り直すターンは文脈に入れない")
     XCTAssertTrue(limited.changedFiles.isEmpty)
 
-    let open = try XCTUnwrap(
-      try Fixture.extract(root: root, cwd: cwd, targetEntryLimit: root.count).promptBlock)
-    XCTAssertTrue(open.contains("### ターン\n入力:\n[利用者] 途中の依頼\n応答:\n（なし）"))
-
-    let inProgress = try Fixture.extract(
-      root: root, cwd: cwd, targetEntryLimit: root.count, inProgressTurnHint: true)
+    let inProgress = try Fixture.extract(root: root, cwd: cwd, targetEntryLimit: root.count)
     let inProgressBlock = try XCTUnwrap(inProgress.promptBlock)
     XCTAssertTrue(
       inProgressBlock.contains(
         "### ターン [途中引き継ぎ]\n入力:\n[利用者] 途中の依頼\n応答:\n実行済みのステップ:\n- "),
       "実行済みのステップを並べる")
     XCTAssertEqual(inProgress.changedFiles.map(\.path), ["a.swift"])
+  }
+
+  func testAnUnfinishedTurnKeepsItsLatestWordsStepsAndStoppedTools() throws {
+    func command(_ title: String, _ status: HarnessToolEntryStatus) -> HarnessEntry {
+      .tool(
+        HarnessToolEntry(
+          id: title, title: title, kind: "execute", status: status, content: [], output: ""))
+    }
+    let words = String(repeating: "古い説明。", count: 400)
+    var root: [HarnessEntry] = [
+      Fixture.delivered(.human, "途中の依頼"), .message(text: words + "直前の説明"),
+    ]
+    root += (1...8).map { command("手順 \($0)", .completed) }
+    root += [.message(text: "最後の一言"), command("手順 9", .unknown)]
+    let expected =
+      "最後の一言\n\n実行済みのステップ:\n"
+      + (3...8).map { "- Bash 手順 \($0)\n" }.joined() + "- Bash 手順 9（途中で停止）"
+
+    for boundary in [
+      nil, HarnessEntry.outcome(.cancelled(cause: .modelSwitchFailed, waits: [.child("s2")])),
+    ] {
+      let entries = root + (boundary.map { [$0] } ?? [])
+      let block = try XCTUnwrap(
+        try Fixture.extract(root: entries, targetEntryLimit: entries.count).promptBlock)
+      XCTAssertTrue(block.contains("### ターン [途中引き継ぎ]\n入力:\n[利用者] 途中の依頼\n応答:\n（ここまで省略）…\n"))
+      XCTAssertTrue(block.contains("直前の説明\n" + expected), block)
+    }
+
+    let interrupted = root + [.outcome(.cancelled(cause: .interrupt))]
+    let block = try XCTUnwrap(
+      try Fixture.extract(root: interrupted, targetEntryLimit: interrupted.count).promptBlock)
+    XCTAssertTrue(block.contains("### ターン [中断]"))
+    XCTAssertFalse(block.contains("実行済みのステップ"))
   }
 
   func testResumableChildrenIncludeAgentlessAndFollowDepthBoundary() throws {

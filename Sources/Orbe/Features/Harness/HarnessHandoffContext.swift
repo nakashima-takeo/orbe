@@ -18,7 +18,6 @@ struct HarnessHandoffContext {
     let fromKind: HarnessAgentKind
     let fromModel: String?
     var targetEntryLimit: Int?
-    var inProgressTurnHint = false
     var redeliveries: [HarnessDelivery] = []
   }
 
@@ -51,10 +50,7 @@ struct HarnessHandoffContext {
         entry: child.entry,
         excerpt: latestReport(of: child.session, targetEntries: targetEntries))
     }
-    var turns = Array(splitTurns(targetEntries).suffix(maxRecentTurns))
-    if source.inProgressTurnHint, let last = turns.indices.last, turns[last].status == nil {
-      turns[last].isInProgress = true
-    }
+    let turns = Array(splitTurns(targetEntries).suffix(maxRecentTurns))
     let rendered = render(
       HandoffParts(
         files: files.selected, totalFiles: files.total,
@@ -235,9 +231,10 @@ struct HarnessHandoffContext {
   private static func splitTurns(_ targetEntries: [HarnessEntry]) -> [Turn] {
     var turns: [Turn] = []
     var current: Turn?
-    func close(status: String?) {
+    func close(status: String?, isInProgress: Bool = false) {
       guard var turn = current else { return }
       turn.status = status
+      turn.isInProgress = isInProgress
       turns.append(turn)
       current = nil
     }
@@ -250,6 +247,8 @@ struct HarnessHandoffContext {
           current?.items += items
           current?.body.append(entry)
         }
+      case .outcome(.cancelled(.modelSwitchFailed, _)):
+        close(status: nil, isInProgress: true)
       case .cancelled, .outcome(.cancelled):
         close(status: "[中断]")
       case .outcome(.failed(let reason, _, _)):
@@ -260,7 +259,7 @@ struct HarnessHandoffContext {
         current?.body.append(entry)
       }
     }
-    close(status: nil)
+    close(status: nil, isInProgress: true)
     return turns
   }
 
