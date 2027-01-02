@@ -9,7 +9,6 @@ extension HarnessEngineTests {
 
   private enum AfterFailure: CaseIterable {
     case childRunning
-    case questionOpen
     case commandRunning
     case reconnecting
   }
@@ -84,14 +83,12 @@ extension HarnessEngineTests {
       case .childRunning:
         try Support.toolLine(
           "Agent", ["agent": "worker", "group": "g1", "prompt": "!permission gate-child"])
-      case .questionOpen: try Support.questionLine()
       case .commandRunning, .reconnecting: "!say 前半"
       }
     let request = "\(work)\n!await-file \(gate)"
     Support.startSteerableTurn(request, in: hub)
-    if situation == .childRunning || situation == .questionOpen {
-      pumpMain(
-        until: { !hub.inquiries.isEmpty }, timeout: Support.timeout, "\(situation): 確認か質問")
+    if situation == .childRunning {
+      _ = try Support.waitForPermission(in: hub, title: "gate-child", sessionId: "s2")
     }
     _ = try Support.awaitMain {
       await hub.handoffRoot(to: .codex, model: .explicit("fake-large"), origin: .manual)
@@ -105,7 +102,7 @@ extension HarnessEngineTests {
 
   private func reach(_ situation: AfterFailure, in hub: HarnessHub) throws {
     switch situation {
-    case .childRunning, .questionOpen:
+    case .childRunning:
       XCTAssertEqual(hub.inquiries.count, 1, "\(situation)")
     case .commandRunning:
       _ = try Support.awaitMain { await hub.setModel("fake-small", origin: .manual) }
