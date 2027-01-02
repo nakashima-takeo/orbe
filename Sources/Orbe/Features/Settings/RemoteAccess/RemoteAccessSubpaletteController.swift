@@ -4,7 +4,11 @@ struct RemoteAccessSettings {
   let access: RemoteAccess
   let installer: RelayInstaller?
   let pushKeys: PushKeyStore
+  let teamId: String?
   let chooseKeyFile: @MainActor () -> URL?
+
+  // 鍵を作れるのは、アプリの識別子を登録したチームだけ。チームを持たない版では、通知に触れない。
+  var canPush: Bool { teamId != nil }
 
   @MainActor var hasNewRelayProgram: Bool {
     guard let relay = access.relay, access.isRelayMissing != true else { return false }
@@ -62,8 +66,8 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
       id: .remoteAccess, labelKey: .settingsRemoteAccessLabel,
       searchKeywordKeys: [
         .settingsRemoteAccessNote, .settingsRoute, .settingsRouteTailscale, .settingsRouteRelay,
-        .settingsRelay, .settingsPushKey,
-      ],
+        .settingsRelay,
+      ] + (settings.canPush ? [.settingsPushKey] : []),
       detail: { $0.string(.settingsRemoteAccessNote) },
       makeController: { RemoteAccessSubpaletteController(settings: settings, host: $0) })
   }
@@ -161,7 +165,8 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
       guard let device = shownDevice else { return [] }
       palette.breadcrumb = l10n.format(.settingsRemoteAccessDeviceBreadcrumb, device.name)
       palette.caption = RemoteAccessRows.deviceNote(device, now: access.date(), l10n: l10n)
-      return RemoteAccessRows.device(device, now: access.date(), l10n: l10n)
+      return RemoteAccessRows.device(
+        device, showsPush: settings.canPush, now: access.date(), l10n: l10n)
     }
   }
 

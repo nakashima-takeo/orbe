@@ -18,7 +18,7 @@ extension SettingsPaletteRelayTests {
   }
 
   func testAResultIsKeptUntilAPageCanShowIt() throws {
-    let settings = try makeSettings(registeredBy: .relay)
+    let settings = try makeSettings(registeredBy: .relay, teamId: PushFixture.teamId)
     settings.cloudflare.workers = []
     try startWork("もう一度設置", in: settings)
     settings.palette.render.onEscape()
@@ -30,7 +30,7 @@ extension SettingsPaletteRelayTests {
   }
 
   func testAFailureIsKeptUntilAPageCanShowIt() throws {
-    let settings = try makeSettings(registeredBy: .tailscale)
+    let settings = try makeSettings(registeredBy: .tailscale, teamId: PushFixture.teamId)
     try settings.saveRelay()
     settings.cloudflare.faults[.accounts] = [.refused(403)]
     try startWork("もう一度設置", in: settings)

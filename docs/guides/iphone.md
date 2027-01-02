@@ -73,7 +73,7 @@ Mac 版と iPhone アプリの版が揃っていないと一部の機能を利�
 
 エージェントの待ちと完了、ジョブの確認待ちが、アプリを閉じていても届く。通知の鍵は、自分の Apple Developer のアカウントで作り、Mac の Orbe に取り込む。
 
-1. Mac の Orbe を、通知を送れる版に更新する。ソースの `RemoteApp.teamId` が `nil` の版は、鍵を取り込んでも通知を送らない。
+1. Mac の Orbe を、通知を送れる版に更新する。ソースの `RemoteApp.teamId` が `nil` の版は通知を送らず、設定に「iPhone への通知」も表示しない。
 2. `scripts/ios-app.sh install` で、アプリを iPhone にインストールする。このときに、アプリの ID が Apple に登録される。
 3. [Apple Developer](https://developer.apple.com/account) の「Certificates, Identifiers & Profiles」›「Keys」で「＋」を押し、鍵を作る。作れるのは、Account Holder か Admin の役割を持つ人だけ。
    1. 名前を付け、「Apple Push Notification service (APNs)」を選んで「Configure」を押す。

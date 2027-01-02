@@ -2,7 +2,7 @@ import SwiftUI
 
 extension RemoteAccessRows {
   static func hasPushKeyRow(_ settings: RemoteAccessSettings) -> Bool {
-    !settings.access.devices.isEmpty || settings.pushKeys.key != nil
+    settings.canPush && (!settings.access.devices.isEmpty || settings.pushKeys.key != nil)
   }
 
   static func pushKey(_ settings: RemoteAccessSettings, l10n: LocalizationStore) -> Row {

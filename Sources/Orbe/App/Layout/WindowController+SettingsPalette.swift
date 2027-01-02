@@ -1,4 +1,5 @@
 import AppKit
+import OrbeRemoteWire
 import UniformTypeIdentifiers
 
 extension WindowController {
@@ -50,6 +51,7 @@ extension WindowController {
     guard let remoteAccess, let pushKeys else { return nil }
     return RemoteAccessSettings(
       access: remoteAccess, installer: relayInstaller, pushKeys: pushKeys,
+      teamId: RemoteApp.teamId,
       chooseKeyFile: { [weak self] in
         self?.chooseForSettings {
           $0.allowedContentTypes = [UTType(filenameExtension: "p8")].compactMap(\.self)

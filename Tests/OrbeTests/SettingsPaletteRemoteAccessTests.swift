@@ -19,10 +19,12 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
     return mac
   }
 
-  private func makePalette(_ access: RemoteAccess?) -> SettingsPaletteModel {
+  private func makePalette(
+    _ access: RemoteAccess?, teamId: String? = nil
+  ) -> SettingsPaletteModel {
     let settings = access.map {
       RemoteAccessSettings(
-        access: $0, installer: nil, pushKeys: pushKeys,
+        access: $0, installer: nil, pushKeys: pushKeys, teamId: teamId,
         chooseKeyFile: { [unowned self] in chosenKeyFile })
     }
     return SettingsPaletteModel(
@@ -30,8 +32,8 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
       localization: LocalizationStore(language: .ja), remoteAccess: settings)
   }
 
-  func openList(_ mac: RemoteMac) -> SettingsPaletteModel {
-    let palette = makePalette(mac.access)
+  func openList(_ mac: RemoteMac, teamId: String? = nil) -> SettingsPaletteModel {
+    let palette = makePalette(mac.access, teamId: teamId)
     palette.openSubpalette(.remoteAccess)
     return palette
   }
@@ -63,7 +65,7 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
   func testTheRowIsInTheAppSectionAndFoundByItsNote() throws {
     XCTAssertNil(makePalette(nil).rootRowIndex(for: .subpalette(.remoteAccess)))
     let palette = makePalette(makeMac().access)
-    for query in ["iPhone", "Tailscale", "Cloudflare", "接続方法", "ほかのデバイス", "iPhone への通知"] {
+    for query in ["iPhone", "Tailscale", "Cloudflare", "接続方法", "ほかのデバイス"] {
       palette.render.query = query
       palette.render.onQueryChange()
       XCTAssertEqual(labels(palette), ["アプリ", "ほかのデバイスとの接続"], query)
@@ -309,7 +311,7 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
     XCTAssertEqual(palette.render.breadcrumb, "‹ ほかのデバイスとの接続")
     XCTAssertEqual(
       labels(palette),
-      ["接続を受け付ける  オン", "デバイスを登録", "iPhone への通知", "登録済みのデバイス", "iPad"])
+      ["接続を受け付ける  オン", "デバイスを登録", "登録済みのデバイス", "iPad"])
     XCTAssertEqual(selected(palette)?.label, "iPad", "受け付けの切り替えを選ばない")
   }
 

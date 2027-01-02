@@ -17,7 +17,7 @@ final class RelaySettings {
   let installer: RelayInstaller
   let palette: SettingsPaletteModel
 
-  init(language: Language = .ja, pushKeys: PushKeyStore) throws {
+  init(language: Language = .ja, pushKeys: PushKeyStore, teamId: String? = nil) throws {
     let relay = try StandInRelay()
     let installation = relay.installation
     let mac = RemoteMac(
@@ -34,7 +34,8 @@ final class RelaySettings {
       values: ScopedSettingsValues(global: SettingsLayer()), fontNames: [], agents: [],
       localization: LocalizationStore(language: language),
       remoteAccess: RemoteAccessSettings(
-        access: mac.access, installer: installer, pushKeys: pushKeys, chooseKeyFile: { nil }))
+        access: mac.access, installer: installer, pushKeys: pushKeys, teamId: teamId,
+        chooseKeyFile: { nil }))
   }
 
   func stop() {

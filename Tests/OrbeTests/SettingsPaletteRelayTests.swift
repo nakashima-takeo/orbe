@@ -15,14 +15,16 @@ final class SettingsPaletteRelayTests: OrbeTestCase {
   static let copyRow = "QR コードの内容をコピー"
   static let list = ["接続を受け付ける  オン", "デバイスを登録"]
 
-  func makeSettings() throws -> RelaySettings {
-    let settings = try RelaySettings(pushKeys: pushKeys)
+  func makeSettings(teamId: String? = nil) throws -> RelaySettings {
+    let settings = try RelaySettings(pushKeys: pushKeys, teamId: teamId)
     addTeardownBlock { @MainActor in settings.stop() }
     return settings
   }
 
-  func makeSettings(registeredBy route: RemoteRoute) throws -> RelaySettings {
-    let settings = try makeSettings()
+  func makeSettings(
+    registeredBy route: RemoteRoute, teamId: String? = nil
+  ) throws -> RelaySettings {
+    let settings = try makeSettings(teamId: teamId)
     _ = try settings.mac.register()
     if route == .relay {
       try settings.saveRelay()

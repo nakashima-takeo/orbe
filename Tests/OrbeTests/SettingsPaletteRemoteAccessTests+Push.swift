@@ -13,7 +13,7 @@ extension SettingsPaletteRemoteAccessTests {
 
   func testTheKeyIsImportedReplacedAndDeletedOnItsPage() throws {
     let mac = makeMac()
-    let palette = openList(mac)
+    let palette = openList(mac, teamId: PushFixture.teamId)
     XCTAssertNil(keyRow(palette), "登録も鍵も無い間は出さない")
     _ = try mac.register()
     XCTAssertEqual(keyRow(palette)?.detail, "未設定")
@@ -64,6 +64,30 @@ extension SettingsPaletteRemoteAccessTests {
     XCTAssertEqual(selected(palette)?.label, "デバイスを登録", "受け付けの切り替えを選ばない")
   }
 
+  func testNothingAboutPushesIsShownWithoutATeam() throws {
+    let mac = makeMac()
+    let device = try mac.register()
+    try mac.signIn(device).accepts("register_push", device.pushDestination())
+    try pushKeys.importKey(from: PushKeyTests.keyFile())
+    mac.access.updatePush(of: device.publicKey) {
+      $0.failure = .init(reason: "TooManyRequests", at: now)
+    }
+    let palette = openList(mac)
+    XCTAssertEqual(
+      labels(palette), ["接続を受け付ける  オン", "デバイスを登録", "登録済みのデバイス", device.name])
+    XCTAssertNil(palette.render.rows.last?.leading, "この版では直せない失敗の印を出した")
+    try activate(device.name, in: palette)
+    XCTAssertEqual(labels(palette), ["登録を解除"])
+
+    for (teamId, isFound) in [(nil, false), (PushFixture.teamId, true)] {
+      let palette = openList(mac, teamId: teamId)
+      palette.render.onLeft()
+      palette.render.query = "iPhone への通知"
+      palette.render.onQueryChange()
+      XCTAssertEqual(labels(palette).contains("ほかのデバイスとの接続"), isFound)
+    }
+  }
+
   func testAKeyRejectedByAppleIsShownWithTheReason() throws {
     let reasons = [
       "InvalidProviderToken": "鍵が無効か、アプリとは別のチームの鍵です",
@@ -78,7 +102,7 @@ extension SettingsPaletteRemoteAccessTests {
     let device = try mac.register()
     try mac.signIn(device).accepts("register_push", device.pushDestination())
     try pushKeys.importKey(from: PushKeyTests.keyFile())
-    let palette = openList(mac)
+    let palette = openList(mac, teamId: PushFixture.teamId)
     for (reason, text) in reasons {
       mac.access.updatePush(of: device.publicKey) {
         $0.failure = .init(reason: reason, isKeyRejected: true, at: now)
@@ -96,7 +120,7 @@ extension SettingsPaletteRemoteAccessTests {
   func testTheDevicePageTellsWhetherNotificationsArrive() throws {
     let mac = makeMac()
     let device = try mac.register()
-    let palette = openList(mac)
+    let palette = openList(mac, teamId: PushFixture.teamId)
     try activate(device.name, in: palette)
     let status = { palette.render.rows.first { $0.label == "通知" } }
     XCTAssertEqual(status()?.enabled, false)

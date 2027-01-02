@@ -70,7 +70,7 @@ enum RemoteAccessRows {
         label: l10n.string(.settingsRemoteAccessDevices).uppercased(), enabled: false,
         sectionHeader: true)
     )
-    return rows + [header] + access.devices.map { self.device($0, in: access, l10n: l10n) }
+    return rows + [header] + access.devices.map { self.device($0, in: settings, l10n: l10n) }
   }
 
   private static func acceptance(
@@ -104,14 +104,15 @@ enum RemoteAccessRows {
   }
 
   private static func device(
-    _ device: RegisteredDevice, in access: RemoteAccess, l10n: LocalizationStore
+    _ device: RegisteredDevice, in settings: RemoteAccessSettings, l10n: LocalizationStore
   ) -> Row {
+    let access = settings.access
     let isFailing = access.hasRepeatedFailures(device)
     return (
       .device(device.deviceKey),
       PaletteModel.RowItem(
         label: device.name, chevron: true, failure: isFailing,
-        leading: isFailing ? warningMark : pushFailureMark(device),
+        leading: isFailing ? warningMark : settings.canPush ? pushFailureMark(device) : nil,
         detail: isFailing
           ? l10n.string(.settingsRemoteAccessDeviceFailing)
           : deviceNote(device, now: access.date(), l10n: l10n))
@@ -251,12 +252,10 @@ enum RemoteAccessRows {
   }
 
   static func device(
-    _ device: RegisteredDevice, now: Date, l10n: LocalizationStore
+    _ device: RegisteredDevice, showsPush: Bool, now: Date, l10n: LocalizationStore
   ) -> [Row] {
-    [
-      pushStatus(device.push, now: now, l10n: l10n),
-      unregister(device.deviceKey, note: .settingsRemoteAccessUnregisterNote, l10n: l10n),
-    ]
+    (showsPush ? [pushStatus(device.push, now: now, l10n: l10n)] : [])
+      + [unregister(device.deviceKey, note: .settingsRemoteAccessUnregisterNote, l10n: l10n)]
   }
 
   static func failure(_ message: String) -> Row {
