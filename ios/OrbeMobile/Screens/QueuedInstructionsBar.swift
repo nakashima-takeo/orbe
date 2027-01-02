@@ -35,7 +35,7 @@ struct QueuedInstructionsBar: View {
         }
       }
     }
-    .ignoringTaps(afterChangeOf: queue.items.map(\.id))
+    .ignoringTaps(afterChangeOf: queue)
   }
 
   private func panel(@ViewBuilder _ content: () -> some View) -> some View {
