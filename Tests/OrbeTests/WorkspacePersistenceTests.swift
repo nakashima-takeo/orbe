@@ -6,7 +6,7 @@ import XCTest
 
 final class WorkspacePersistenceTests: OrbeTestCase {
 
-  private let noResume: WorkspaceTab.ResumeSpawn = { _ in nil }
+  private let noResume: WorkspaceTab.ResumeSpawn = { _, _ in nil }
 
   func testSaveThenLoadFileRoundTrip() throws {
     let tmp = try workspacesFile()
@@ -38,7 +38,7 @@ final class WorkspacePersistenceTests: OrbeTestCase {
       id: TestTabIds.next())
     let tab = WorkspaceTab.alone(
       restoring: state,
-      resumeSpawn: { session in
+      resumeSpawn: { session, _ in
         captured = session
         return ("claude --resume abc-123", ["PATH": "/usr/bin"])
       })
@@ -116,7 +116,7 @@ final class WorkspacePersistenceTests: OrbeTestCase {
     var transitions: [WorkspaceTab.IdentityTransition] = []
     let plain = WorkspaceTab.alone(
       restoring: loaded.workspaces[0].tabs[0],
-      resumeSpawn: { _ in
+      resumeSpawn: { _, _ in
         spawnCalled = true
         return ("agy --conversation bad", [:])
       })

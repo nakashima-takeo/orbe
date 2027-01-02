@@ -103,10 +103,26 @@ final class TerminalTabTests: OrbeTestCase {
   func testRestoringStateSeedsDormantSlotAndTitle() {
     let state = TabState(
       cwd: "/work", agent: AgentSession(command: "claude", sessionId: "s-1"), explicitTitle: "api")
-    let tab = WorkspaceTab.alone(restoring: state, resumeSpawn: { _ in nil })
+    let tab = WorkspaceTab.alone(restoring: state, resumeSpawn: { _, _ in nil })
     XCTAssertEqual(tab.terminalBody!.launch.cwd, "/work")
     XCTAssertEqual(tab.explicitTitle, "api")
     XCTAssertTrue(tab.terminalBody!.isDormant)
     XCTAssertFalse(tab.activated)
+  }
+
+  func testAResumeIsResolvedForTheFolderTheShellStartsIn() {
+    var folders: [String] = []
+    let tab = WorkspaceTab.alone(
+      restoring: TabState(
+        cwd: "/work", agent: AgentSession(command: "agy", sessionId: "s-1"), explicitTitle: nil),
+      resumeSpawn: { _, folder in
+        folders.append(folder)
+        return ("agy --conversation s-1", [:])
+      })
+    tab.recordMaterializationStarted()
+    tab.terminalBody?.terminal.onEvent?(.pwd("/work-feature"))
+    _ = tab.returnToDormant(with: TabTerminalFake())
+    tab.recordMaterializationStarted()
+    XCTAssertEqual(folders, ["/work", "/work-feature"])
   }
 }

@@ -72,7 +72,10 @@ extension SessionController {
     guard terminals.canStartTerminals else {
       return failed(.conversationStartTerminalsUnavailable)
     }
-    guard let resume = resumeCommand(for: session, in: workspace, firstInput: request.text) else {
+    guard
+      let resume = resumeCommand(
+        for: session, in: body.launch.cwd, of: workspace, firstInput: request.text)
+    else {
       guard agentLauncher.hasResolvedCatalog else { throw Self.agentsNotDetected }
       return failed(.conversationStartAgentUnavailable)
     }

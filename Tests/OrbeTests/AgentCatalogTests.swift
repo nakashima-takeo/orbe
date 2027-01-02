@@ -131,6 +131,27 @@ final class AgentCatalogTests: OrbeTestCase {
       "/bin/claude -- '- 箇条書き'")
   }
 
+  func testOnlyADetectedAgyIsToldToTrustAFolder() {
+    let trusted = #"--settings '{"trustedWorkspaces":["/w/it'\''s \"app\""]}'"#
+    for (agent, started) in [
+      (
+        detected("agy", path: "/bin/agy"),
+        "/bin/agy --dangerously-skip-permissions \(trusted) --conversation s-1 -i go"
+      ),
+      (detected("claude", path: "/bin/claude"), "/bin/claude --resume s-1 -- go"),
+      (detected("codex", path: "/bin/codex"), "/bin/codex --no-daemon resume s-1 -- go"),
+      (
+        ResolvedAgent(
+          command: "agy", source: .custom(command: "agy --settings '{}'", detectedPath: "/bin/agy")),
+        #"/bin/sh -c -- 'agy --settings '\''{}'\'' "$@"' _ --conversation s-1 -i go"#
+      ),
+    ] {
+      XCTAssertEqual(
+        AgentCatalog.resumeCommand(
+          agent, sessionId: "s-1", trusting: #"/w/it's "app""#, firstInput: "go"), started)
+    }
+  }
+
   func testFirstInputControlCharactersOtherThanNewlineAndTabBecomeSpaces() {
     let input = "a\u{0}b\u{1B}[1mc\u{7F}d\u{85}e\nf\tg"
     let seated = "'a b [1mc d e\nf\tg'"

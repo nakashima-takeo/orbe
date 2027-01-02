@@ -39,7 +39,7 @@ final class AgentSessionTitleTrackerTests: OrbeTestCase {
     WorkspaceTab.alone(
       restoring: TabState(
         cwd: cwd, agent: AgentSession(command: command, sessionId: sessionId), explicitTitle: nil),
-      resumeSpawn: { session in ("\(session.command) --resume \(session.sessionId ?? "")", [:]) }
+      resumeSpawn: { session, _ in ("\(session.command) --resume \(session.sessionId ?? "")", [:]) }
     )
   }
 
