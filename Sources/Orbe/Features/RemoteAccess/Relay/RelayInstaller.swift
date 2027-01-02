@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import os
 
 @MainActor
@@ -19,7 +19,7 @@ final class RelayInstaller {
   }
 
   enum Step: Equatable {
-    case authorizing
+    case authorizing(isOverdue: Bool)
     case working
   }
 
@@ -47,6 +47,8 @@ final class RelayInstaller {
     let receiver: AuthorizationReceiver
     let page: URL
     let cancelLimit: () -> Void
+    let activations: [any NSObjectProtocol]
+    var cancelOverdue: () -> Void = {}
   }
 
   static let clientIdKey = "OrbeCloudflareClientID"
@@ -54,6 +56,7 @@ final class RelayInstaller {
     string: "https://dash.cloudflare.com/profile/access-management/authorization")
 
   private static let authorizationLimit: TimeInterval = 10 * 60
+  private static let returnLimit: TimeInterval = 60
   private static let workLimit: TimeInterval = 2 * 60
   private static let erasureLimit: TimeInterval = 30
   private static let erasureLimitOnQuit: TimeInterval = 1
@@ -71,18 +74,20 @@ final class RelayInstaller {
   private let program: RelayProgram
   private let send: CloudflareTransport.Send
   private let clock: TimerClock
+  private let notifications: NotificationCenter
   private var waiting: Waiting?
   private var runs: [UUID: Task<Void, Never>] = [:]
   private var unrevokedUntil: TimerClock.Instant?
 
   init(
     clientId: String, program: RelayProgram, send: @escaping CloudflareTransport.Send,
-    clock: TimerClock = .continuous
+    clock: TimerClock = .continuous, notifications: NotificationCenter = .default
   ) {
     self.clientId = clientId
     self.program = program
     self.send = send
     self.clock = clock
+    self.notifications = notifications
   }
 
   static func forThisApp(info: [String: Any]? = Bundle.main.infoDictionary) -> RelayInstaller? {
@@ -100,10 +105,11 @@ final class RelayInstaller {
     do {
       guard let target = try RelayJob.Target(operation, store.relay) else { return }
       try authorize(
-        RelayJob(operation: operation, target: target, store: store, program: program),
+        RelayJob(
+          operation: operation, target: target, store: store, program: program, clock: clock),
         language: language)
     } catch {
-      finish(operation, .failed(operation, RelayFailure(error)))
+      fail(operation, error)
     }
   }
 
@@ -144,6 +150,8 @@ final class RelayInstaller {
         state: authorization.state, language: language, clock: clock
       ) { [weak self] in self?.receive($0, for: authorization) }
     } catch {
+      Log.remote.error(
+        "cannot wait for the authorization: \(Log.errorSummary(error), privacy: .public)")
       throw RelayFailure.receiverFailed(error.localizedDescription)
     }
     guard let page = authorization.page(returningTo: receiver.redirectURI) else {
@@ -156,17 +164,42 @@ final class RelayInstaller {
       cancelLimit: clock.schedule(clock.now() + Self.authorizationLimit, .main) { [weak self] in
         MainActor.assumeIsolated {
           self?.endWaiting()
-          self?.finish(operation, .failed(operation, .authorizationTimedOut))
+          self?.fail(operation, RelayFailure.authorizationTimedOut)
         }
-      })
-    state = .running(operation, .authorizing)
+      },
+      activations: [
+        observe(NSApplication.didBecomeActiveNotification) { $0.awaitResult(of: operation) },
+        observe(NSApplication.didResignActiveNotification) { $0.waiting?.cancelOverdue() },
+      ])
+    state = .running(operation, .authorizing(isOverdue: false))
     ExternalOpener.open(page)
+  }
+
+  private func observe(
+    _ name: Notification.Name, _ action: @escaping @MainActor (RelayInstaller) -> Void
+  ) -> any NSObjectProtocol {
+    notifications.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+      MainActor.assumeIsolated { self.map(action) }
+    }
+  }
+
+  // 許可の結果は、利用者がブラウザーから戻る前に届く。戻ってしばらく待っても届かなければ、許可を受け取れていない。
+  private func awaitResult(of operation: Operation) {
+    waiting?.cancelOverdue()
+    let limit = clock.now() + Self.returnLimit
+    waiting?.cancelOverdue = clock.schedule(limit, .main) { [weak self] in
+      MainActor.assumeIsolated {
+        self?.state = .running(operation, .authorizing(isOverdue: true))
+      }
+    }
   }
 
   private func endWaiting() {
     guard let waiting else { return }
     waiting.receiver.close()
     waiting.cancelLimit()
+    waiting.cancelOverdue()
+    for activation in waiting.activations { notifications.removeObserver(activation) }
     self.waiting = nil
   }
 
@@ -179,7 +212,7 @@ final class RelayInstaller {
       state = .running(operation, .working)
       begin(waiting.job, authorization, code, waiting.receiver.redirectURI)
     } catch {
-      finish(operation, .failed(operation, RelayFailure(error)))
+      fail(operation, error)
     }
     bringToFront()
   }
@@ -207,9 +240,10 @@ final class RelayInstaller {
         try await authorization.token(for: code, returnedTo: redirectURI, by: send)
       }
     } catch {
-      finish(operation, .failed(operation, RelayFailure(error)))
+      fail(operation, error)
       if (error as? CloudflareRejection)?.isDefinite != true {
-        reportUnrevoked(until: clock.now() + CloudflareAuthorization.defaultLifetime)
+        reportUnrevoked(
+          until: clock.now() + CloudflareAuthorization.defaultLifetime, because: error)
       }
       return
     }
@@ -217,49 +251,54 @@ final class RelayInstaller {
     let api = CloudflareAPI(token: token, send: send)
     do {
       let outcome = try await limited(until: deadline) { try await job.run(with: api) }
-      finish(operation, .done(outcome))
+      state = .done(outcome)
     } catch let unfinished as RelayJob.Unfinished {
       let isErased = await erase(unfinished, with: api)
-      let leftover = isErased ? nil : unfinished.worker
-      finish(operation, .failed(operation, RelayFailure(unfinished.reason), leftover: leftover))
+      fail(operation, unfinished.reason, leftover: isErased ? nil : unfinished.worker)
     } catch {
-      finish(operation, .failed(operation, RelayFailure(error)))
+      fail(operation, error)
     }
-    let isRevoked = await retry(after: Self.revocationGaps, until: expiry) {
-      await authorization.revoke(token, by: send)
+    do {
+      try await retry(after: Self.revocationGaps, until: expiry) {
+        try await authorization.revoke(token, by: send)
+        return true
+      }
+    } catch {
+      reportUnrevoked(until: expiry, because: error)
     }
-    if !isRevoked { reportUnrevoked(until: expiry) }
   }
 
-  private func reportUnrevoked(until expiry: TimerClock.Instant) {
-    Log.remote.error("cannot revoke the authorization")
+  private func reportUnrevoked(until expiry: TimerClock.Instant, because error: any Error) {
+    Log.remote.error(
+      "cannot revoke the authorization: \(Log.errorSummary(error), privacy: .public)")
     unrevokedUntil = expiry
     onChange()
   }
 
-  private func finish(_ operation: Operation, _ result: State) {
-    if case .failed(_, let failure, _) = result {
-      Log.remote.error(
-        """
-        relay \(operation.rawValue, privacy: .public): \
-        \(Log.errorSummary(failure), privacy: .public)
-        """)
-    }
-    state = result
+  private func fail(_ operation: Operation, _ error: any Error, leftover: String? = nil) {
+    Log.remote.error(
+      """
+      relay \(operation.rawValue, privacy: .public): \
+      \(Log.errorSummary(error), privacy: .public)
+      """)
+    state = .failed(operation, RelayFailure(error), leftover: leftover)
   }
 
   // 置く要求の応答が届かなかったときは、消す要求より後に置かれることがある。無いと返っても、間を空けて確かめる。
   private func erase(_ unfinished: RelayJob.Unfinished, with api: CloudflareAPI) async -> Bool {
-    var isMissing = false
-    let isDeleted = await retry(
-      after: Self.erasureGaps, until: clock.now() + Self.erasureLimit,
-      limitOnQuit: Self.erasureLimitOnQuit
-    ) {
-      let existed = try? await api.deleteWorker(unfinished.worker, in: unfinished.account)
-      isMissing = existed == false
-      return existed == true
+    do {
+      try await retry(
+        after: Self.erasureGaps, until: clock.now() + Self.erasureLimit,
+        limitOnQuit: Self.erasureLimitOnQuit
+      ) {
+        try await api.deleteWorker(unfinished.worker, in: unfinished.account)
+      }
+      return true
+    } catch {
+      Log.remote.error(
+        "cannot delete the unfinished relay: \(Log.errorSummary(error), privacy: .public)")
+      return false
     }
-    return isDeleted || isMissing
   }
 
   private func limited<Value>(
@@ -275,25 +314,27 @@ final class RelayInstaller {
     }
   }
 
+  // attempt が true を返すまで、間を空けてくり返す。最後の失敗だけを投げる。
   // 終了の準備は、やり直しまでの待ちを止める。送った要求は、limitOnQuit を渡したときだけ、その時間で止める。
   private func retry(
     after gaps: [TimeInterval], until deadline: TimerClock.Instant,
-    limitOnQuit: TimeInterval? = nil, _ attempt: @escaping @MainActor () async -> Bool
-  ) async -> Bool {
+    limitOnQuit: TimeInterval? = nil, _ attempt: @escaping @MainActor () async throws -> Bool
+  ) async throws {
     var gaps = gaps[...]
     while true {
-      let task = Task { await attempt() }
+      let task = Task { try await attempt() }
       let cancelLimit = clock.schedule(deadline, .main) { task.cancel() }
-      let hasSucceeded = await withTaskCancellationHandler {
-        await task.value
+      let result = await withTaskCancellationHandler {
+        await task.result
       } onCancel: { [clock] in
         guard let limitOnQuit else { return }
         _ = clock.schedule(clock.now() + limitOnQuit, .main) { task.cancel() }
       }
       cancelLimit()
-      if hasSucceeded { return true }
+      if case .success(true) = result { return }
       guard let gap = gaps.popFirst(), !Task.isCancelled, clock.now() + gap < deadline else {
-        return false
+        _ = try result.get()
+        return
       }
       await clock.pause(for: gap)
     }

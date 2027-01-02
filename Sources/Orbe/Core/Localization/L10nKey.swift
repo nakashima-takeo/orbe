@@ -1401,6 +1401,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsRelayBreadcrumb
   case settingsRelayAuthorizing
   case settingsRelaySelectOneAccount
+  case settingsRelayStuck
   case settingsRelaySelectAccount
   case settingsRelayReopen
   case settingsRelayReopenNote

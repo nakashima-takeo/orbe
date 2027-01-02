@@ -13,7 +13,7 @@ final class CloudflareFake {
   enum Fault {
     case refused(Int, code: Int? = nil, message: String = "")
     case replied(Int, String)
-    case lost(isApplied: Bool = false)
+    case lost
     case held
   }
 
@@ -41,7 +41,7 @@ final class CloudflareFake {
   var subdomain: String? = "example"
   var workers: Set<String> = []
   var faults: [Call: [Fault]] = [:]
-  private(set) var requests: [Request] = []
+  var requests: [Request] = []
   private(set) var held = 0
 
   var calls: [Call] { requests.map(\.call) }
@@ -51,6 +51,7 @@ final class CloudflareFake {
   nonisolated var send: CloudflareTransport.Send { { try await self.answer($0) } }
 
   private func answer(_ request: URLRequest) async throws -> (Data, URLResponse) {
+    if Task.isCancelled { throw URLError(.cancelled) }
     let url = try XCTUnwrap(request.url)
     let call = try XCTUnwrap(Self.call(request.httpMethod, url), "知らない要求: \(url.path)")
     requests.append(
@@ -66,8 +67,7 @@ final class CloudflareFake {
       return reply(to: url, (status, Self.failure(code, message)))
     case .replied(let status, let body):
       return reply(to: url, (status, body))
-    case .lost(let isApplied):
-      if isApplied { _ = apply(call, url, request.httpBody) }
+    case .lost:
       throw URLError(.networkConnectionLost)
     case .held:
       held += 1

@@ -45,11 +45,11 @@ extension RemoteAccessRows {
         label: joined(sentences, l10n: l10n), enabled: false,
         customContent: AnyView(RelayStageView(sentences: sentences)))
     )
-    guard case .authorizing = stage else { return [status] }
+    guard case .authorizing(_, let isOverdue) = stage else { return [status] }
     return [
       status,
       action(.reopenBrowser, .settingsRelayReopen, note: [.settingsRelayReopenNote], l10n: l10n),
-    ]
+    ] + (isOverdue ? [openConnectedApplications(l10n: l10n)] : [])
   }
 
   static func setupFailure(

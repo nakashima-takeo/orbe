@@ -1,7 +1,7 @@
 import Foundation
 
 enum RelayStage: Equatable {
-  case authorizing(account: String?)
+  case authorizing(account: String?, isOverdue: Bool)
   case installing
   case uninstalling
   case connecting(takesMinutes: Bool, isOverdue: Bool)
@@ -9,12 +9,12 @@ enum RelayStage: Equatable {
   @MainActor
   func sentences(_ l10n: LocalizationStore) -> [String] {
     switch self {
-    case .authorizing(let account):
+    case .authorizing(let account, let isOverdue):
       [
         l10n.string(.settingsRelayAuthorizing),
         account.map { l10n.format(.settingsRelaySelectAccount, $0) }
           ?? l10n.string(.settingsRelaySelectOneAccount),
-      ]
+      ] + (isOverdue ? [l10n.string(.settingsRelayStuck)] : [])
     case .installing: [l10n.string(.settingsRelayInstalling)]
     case .uninstalling: [l10n.string(.settingsRelayUninstalling)]
     case .connecting(let takesMinutes, let isOverdue):
@@ -67,8 +67,8 @@ extension RelayInstaller.State {
 
   func stage(in account: String?) -> RelayStage? {
     switch self {
-    case .running(let operation, .authorizing):
-      .authorizing(account: operation == .install ? nil : account)
+    case .running(let operation, .authorizing(let isOverdue)):
+      .authorizing(account: operation == .install ? nil : account, isOverdue: isOverdue)
     case .running(.uninstall, .working): .uninstalling
     case .running(_, .working): .installing
     case .idle, .done, .failed: nil

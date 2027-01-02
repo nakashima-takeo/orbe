@@ -58,22 +58,22 @@ struct CloudflareAuthorization {
     let decoder = JSONDecoder()
     decoder.keyDecodingStrategy = .convertFromSnakeCase
     let reply = try? decoder.decode(Reply.self, from: body)
-    guard status == 200, let token = reply?.accessToken else {
-      throw Self.rejection(reply?.error, status: status)
-    }
+    guard status == 200 else { throw Self.rejection(reply?.error, status: status) }
+    guard let token = reply?.accessToken else { throw CloudflareRejection.unexpectedResponse }
     return CloudflareToken(value: token, lifetime: reply?.expiresIn ?? Self.defaultLifetime)
   }
 
-  func revoke(_ token: CloudflareToken, by send: CloudflareTransport.Send) async -> Bool {
+  func revoke(_ token: CloudflareToken, by send: CloudflareTransport.Send) async throws {
     let form = ["client_id": clientId, "token_type_hint": "access_token", "token": token.value]
-    return (try? await post("revoke", form, by: send))?.status == 200
+    let status = try await post("revoke", form, by: send).status
+    guard status == 200 else { throw CloudflareRejection(status: status) }
   }
 
   // 応答の説明の文には、送った値が含まれうる。表示するのは、決まった形のエラーの名前だけ。
   private static func rejection(_ error: String?, status: Int? = nil) -> CloudflareRejection {
     let name = error.flatMap { $0.wholeMatch(of: #/[a-z_]{1,64}/#) == nil ? nil : $0 }
     return CloudflareRejection(
-      status: status, code: name ?? status.map { "HTTP \($0)" } ?? "unknown_error")
+      status: status, code: name ?? (status == nil ? "unknown_error" : nil))
   }
 
   private func post(

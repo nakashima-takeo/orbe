@@ -37,6 +37,8 @@ enum CloudflareTransport {
 }
 
 struct CloudflareRejection: Error, Equatable {
+  static let unexpectedResponse = CloudflareRejection(code: "unexpected_response")
+
   let status: Int?
   let code: String?
   let message: String?
@@ -49,8 +51,16 @@ struct CloudflareRejection: Error, Equatable {
 
   var isDefinite: Bool { status.map { (400..<500).contains($0) } ?? false }
 
+  var isServerFailure: Bool { status.map { (500..<600).contains($0) } ?? false }
+
   var text: String {
     let parts = [code, message].compactMap { $0 }
     return parts.isEmpty ? "HTTP \(status ?? 0)" : parts.joined(separator: ": ")
+  }
+}
+
+extension CloudflareRejection: LogPublicError {
+  var logPublicSummary: String {
+    ["rejected", status.map { "HTTP \($0)" }, code].compactMap(\.self).joined(separator: " ")
   }
 }

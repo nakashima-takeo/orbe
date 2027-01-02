@@ -12,6 +12,7 @@ final class RelayInstallerTests: OrbeTestCase {
 
   let clock = ManualClock()
   let cloudflare = CloudflareFake()
+  private let notifications = NotificationCenter()
   private(set) var installer: RelayInstaller!
   private(set) var broughtToFront = 0
 
@@ -19,7 +20,7 @@ final class RelayInstallerTests: OrbeTestCase {
     try super.setUpWithError()
     installer = RelayInstaller(
       clientId: "client", program: try .forTest(), send: cloudflare.send,
-      clock: clock.makeTimers().clock)
+      clock: clock.makeTimers().clock, notifications: notifications)
     installer.bringToFront = { [unowned self] in broughtToFront += 1 }
   }
 
@@ -136,11 +137,36 @@ final class RelayInstallerTests: OrbeTestCase {
     installer.start(.install, for: RelayStoreFake(), language: .ja)
     let address = try returnAddress()
     clock.advance(by: 599)
-    XCTAssertEqual(installer.state, .running(.install, .authorizing))
+    XCTAssertEqual(installer.state, .running(.install, .authorizing(isOverdue: false)))
     clock.advance(by: 1)
     XCTAssertEqual(installer.state, .failed(.install, .authorizationTimedOut))
     XCTAssertThrowsError(try ReturnVisit.open(address), "受け口を閉じる")
     XCTAssertEqual(cloudflare.calls, [])
+  }
+
+  func testTheWaitIsOverdueOnlyAMinuteAfterTheUserReturns() throws {
+    let states = [false, true].map { State.running(.install, .authorizing(isOverdue: $0)) }
+    func post(_ name: Notification.Name) {
+      notifications.post(name: name, object: nil)
+      nextTurn()
+    }
+    installer.start(.install, for: RelayStoreFake(), language: .ja)
+    clock.advance(by: 120)
+    XCTAssertEqual(installer.state, states[0], "ブラウザーにいる間に、遅れとみなした")
+    post(NSApplication.didBecomeActiveNotification)
+    clock.advance(by: 30)
+    post(NSApplication.didResignActiveNotification)
+    clock.advance(by: 60)
+    post(NSApplication.didBecomeActiveNotification)
+    clock.advance(by: 59)
+    XCTAssertEqual(installer.state, states[0], "ブラウザーへ戻っていた時間も数えた")
+    clock.advance(by: 1)
+    XCTAssertEqual(installer.state, states[1])
+    _ = try ReturnVisit.open(returnAddress())
+    waitForResult()
+    XCTAssertTrue(installer.state.isDone, "遅れて届いた許可を使わない: \(installer.state)")
+    clock.advance(by: 60)
+    XCTAssertTrue(installer.state.isDone)
   }
 
   func testLeavingWhileWaitingClosesTheReceiver() throws {

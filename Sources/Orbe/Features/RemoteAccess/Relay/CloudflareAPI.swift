@@ -88,7 +88,7 @@ struct CloudflareAPI {
   ) async throws -> Result {
     let body = try await call("GET", path, query: query)
     guard let reply = try? JSONDecoder().decode(Reply<Result>.self, from: body) else {
-      throw CloudflareRejection(status: 200)
+      throw CloudflareRejection.unexpectedResponse
     }
     return reply.result
   }

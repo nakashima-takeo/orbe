@@ -33,7 +33,7 @@ extension RelayFailure: LogPublicError {
     case .accountNotAuthorized: "accountNotAuthorized"
     case .unknownRelay: "unknownRelay"
     case .unreachable: "unreachable"
-    case .rejected(let rejection): "rejected HTTP \(rejection.status ?? 0)"
+    case .rejected(let rejection): rejection.logPublicSummary
     case .notSaved: "notSaved"
     }
   }

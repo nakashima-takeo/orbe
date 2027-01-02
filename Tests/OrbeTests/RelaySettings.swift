@@ -1,3 +1,4 @@
+import AppKit
 import OrbeRemoteWire
 import OrbeTestSupport
 import XCTest
@@ -12,6 +13,7 @@ final class RelaySettings {
   let relay: StandInRelay
   let mac: RemoteMac
   let cloudflare = CloudflareFake()
+  let notifications = NotificationCenter()
   let installer: RelayInstaller
   let palette: SettingsPaletteModel
 
@@ -23,7 +25,7 @@ final class RelaySettings {
       makeRelayChannel: { RelayChannel(to: installation, allowing: $1) })
     let installer = RelayInstaller(
       clientId: "client", program: try .forTest(), send: cloudflare.send,
-      clock: mac.access.clock)
+      clock: mac.access.clock, notifications: notifications)
     installer.onChange = { [weak mac] in mac?.access.notify() }
     self.relay = relay
     self.mac = mac
@@ -68,6 +70,11 @@ final class RelaySettings {
   ) throws {
     try activate("デバイスを登録", file: file, line: line)
     try activate(route, file: file, line: line)
+  }
+
+  func returnToOrbe() {
+    notifications.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+    nextTurn()
   }
 
   func wait(for label: String, file: StaticString = #filePath, line: UInt = #line) {

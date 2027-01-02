@@ -58,6 +58,11 @@ extension L10n {
       "Select only one account. We recommend one that only you use."
     ),
     .settingsRelaySelectAccount: ("「%@」だけを選択してください。", "Select only “%@”."),
+    .settingsRelayStuck: (
+      "許可した後もこの画面が進まない場合は、Cloudflare の「接続済みアプリケーション」で Orbe の許可を取り消してください。",
+      "If this screen doesn’t move on after you authorize Orbe, "
+        + "revoke Orbe’s authorization under Connected Applications in Cloudflare."
+    ),
     .settingsRelayReopen: ("ブラウザーをもう一度開く", "Open the Browser Again"),
     .settingsRelayReopenNote: ("許可の画面を閉じた場合", "If you closed the authorization page"),
     .settingsRelayInstalling: ("中継サーバーを設置しています。", "Setting up the relay server."),

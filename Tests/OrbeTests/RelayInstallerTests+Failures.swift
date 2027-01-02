@@ -47,7 +47,7 @@ extension RelayInstallerTests {
   }
 
   func testAnAuthorizationThatMayHaveBeenGrantedIsReportedUntilItExpires() throws {
-    let faults: [CloudflareFake.Fault] = [.lost(), .replied(502, ""), .replied(200, "{}"), .held]
+    let faults: [CloudflareFake.Fault] = [.lost, .replied(502, ""), .replied(200, "{}"), .held]
     for fault in faults {
       cloudflare.faults[.token] = [fault]
       try authorize(.install, for: RelayStoreFake())
@@ -94,13 +94,45 @@ extension RelayInstallerTests {
   }
 
   func testAFailureAfterPlacingRemovesTheWorker() throws {
-    cloudflare.faults[.expose] = [.refused(500, code: 10_013, message: "busy")]
+    cloudflare.faults[.expose] = [.refused(403, code: 10_000, message: "no")]
     let store = RelayStoreFake()
-    XCTAssertEqual(try finish(.install, for: store), .failed(.install, .rejected(refused)))
+    XCTAssertEqual(
+      try finish(.install, for: store),
+      .failed(.install, .rejected(.init(status: 403, code: "10000", message: "no"))))
     waitForCalls(.revoke)
     XCTAssertEqual(cloudflare.workers, [])
-    XCTAssertEqual(cloudflare.calls.suffix(3), [.expose, .delete, .revoke])
+    XCTAssertEqual(cloudflare.calls.suffix(4), [.put, .expose, .delete, .revoke])
     XCTAssertNil(store.relay)
+  }
+
+  func testOnlyTheAddressIsTurnedOnAgainWhenCloudflareFails() throws {
+    let busy = CloudflareFake.Fault.refused(500, code: 10_013, message: "busy")
+    for count in [2, 3] {
+      cloudflare.requests = []
+      cloudflare.faults[.expose] = Array(repeating: busy, count: count)
+      let store = RelayStoreFake()
+      try authorize(.install, for: store)
+      for gap in [1.0, 3] { waitForPause(gap) }
+      waitForResult()
+      waitForCalls(.revoke)
+      let exposures = Array(repeating: CloudflareFake.Call.expose, count: 3)
+      let isPlaced = count == 2
+      XCTAssertEqual(installer.state.isDone, isPlaced, "\(installer.state)")
+      XCTAssertEqual(store.relay != nil, isPlaced)
+      XCTAssertEqual(
+        Array(cloudflare.calls.drop { $0 != .put }),
+        [.put] + exposures + (isPlaced ? [] : [.delete]) + [.revoke])
+    }
+    XCTAssertEqual(installer.state, .failed(.install, .rejected(refused)))
+  }
+
+  func testAnAnswerThatCannotBeReadIsNotShownAsAnHTTPFailure() throws {
+    cloudflare.faults[.accounts] = [.replied(200, #"{"success": true, "result": "secret"}"#)]
+    guard
+      case .failed(.install, .rejected(let rejection), nil) =
+        try finish(.install, for: RelayStoreFake())
+    else { return XCTFail("\(installer.state)") }
+    XCTAssertEqual(rejection.text, "unexpected_response")
   }
 
   func testAFailureToSaveRemovesTheWorker() throws {
@@ -113,7 +145,7 @@ extension RelayInstallerTests {
   }
 
   func testAWorkerPlacedAfterTheFirstCheckIsRemoved() throws {
-    cloudflare.faults[.put] = [.lost()]
+    cloudflare.faults[.put] = [.lost]
     try authorize(.install, for: RelayStoreFake())
     waitForCalls(.delete)
     let name = try XCTUnwrap(cloudflare.sent(.delete).first?.path.split(separator: "/").last)
@@ -134,7 +166,7 @@ extension RelayInstallerTests {
   }
 
   func testAWorkerThatCannotBeRemovedIsNamed() throws {
-    cloudflare.faults[.expose] = [.refused(500)]
+    cloudflare.faults[.expose] = [.refused(403)]
     cloudflare.faults[.delete] = [.refused(500), .refused(500), .refused(500)]
     try authorize(.install, for: RelayStoreFake())
     waitForPause(3)
@@ -143,19 +175,17 @@ extension RelayInstallerTests {
     XCTAssertEqual(
       installer.state,
       .failed(
-        .install, .rejected(.init(status: 500)), leftover: try XCTUnwrap(cloudflare.workers.first)))
+        .install, .rejected(.init(status: 403)), leftover: try XCTUnwrap(cloudflare.workers.first)))
     waitForCalls(.revoke)
   }
 
   func testRemovingStopsAfterThirtySecondsSoThatTheAuthorizationIsRevoked() throws {
-    cloudflare.faults[.expose] = [.refused(500)]
+    cloudflare.faults[.expose] = [.refused(403)]
     cloudflare.faults[.delete] = [.held]
     try authorize(.install, for: RelayStoreFake())
     pumpMain(until: { cloudflare.held == 1 })
-    clock.advance(by: 29)
-    nextTurn()
     XCTAssertEqual(cloudflare.sent(.revoke).count, 0)
-    clock.advance(by: 1)
+    waitForPause(30)
     waitForCalls(.revoke)
     XCTAssertEqual(cloudflare.sent(.delete).count, 1)
   }
@@ -164,17 +194,15 @@ extension RelayInstallerTests {
     cloudflare.faults[.accounts] = [.held]
     try authorize(.install, for: RelayStoreFake())
     pumpMain(until: { cloudflare.held == 1 })
-    clock.advance(by: 119)
-    nextTurn()
     XCTAssertEqual(installer.state, .running(.install, .working))
-    clock.advance(by: 1)
+    waitForPause(120)
     waitForResult()
     XCTAssertEqual(installer.state, .failed(.install, .unreachable))
     waitForCalls(.revoke)
   }
 
   func testAnAuthorizationThatCannotBeRevokedIsReportedUntilItExpires() throws {
-    cloudflare.faults[.revoke] = [.refused(500), .lost(), .refused(500), .refused(500)]
+    cloudflare.faults[.revoke] = [.refused(500), .lost, .refused(500), .refused(500)]
     let store = RelayStoreFake()
     XCTAssertEqual(
       try finish(.install, for: store),
@@ -211,7 +239,7 @@ extension RelayInstallerTests {
   func testQuittingRevokesTheAuthorizationWithoutWaitingLongForTheRemoval() throws {
     // 置いている途中・消す要求の応答待ち・やり直しまでの待ちの、どこで終了しても同じ。
     let cases: [(expose: CloudflareFake.Fault, deletes: [CloudflareFake.Fault])] = [
-      (.held, [.held]), (.refused(500), [.held]), (.refused(500), [.refused(500), .held]),
+      (.held, [.held]), (.refused(403), [.held]), (.refused(403), [.refused(500), .held]),
     ]
     for (index, (expose, deletes)) in cases.enumerated() {
       cloudflare.faults = [.expose: [expose], .delete: deletes]
@@ -238,10 +266,8 @@ extension RelayInstallerTests {
     _ = try finish(.install, for: RelayStoreFake())
     pumpMain(until: { cloudflare.held == 1 })
     let hasEnded = try quit()
-    clock.advance(by: 2)
-    nextTurn()
     XCTAssertFalse(hasEnded())
-    clock.advance(by: 1)
+    waitForPause(3)
     pumpMain(until: { hasEnded() })
     clock.advance(by: 3_600)
     pumpMain(until: { cloudflare.held == 0 })
