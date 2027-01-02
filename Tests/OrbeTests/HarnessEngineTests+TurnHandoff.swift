@@ -70,6 +70,46 @@ extension HarnessEngineTests {
     }
   }
 
+  func testAToolStoppedByTheHandoffIsNotReportedAsItsOwnFailure() throws {
+    let request = """
+      !running a 先に失敗
+      !finish a failed
+      !running b 途中
+      !running c 入れ違いに完了
+      !await-cancel
+      !finish b failed
+      !finish c completed
+      !stop cancelled
+      """
+    for handsOff in [true, false] {
+      let dump = TestScratch.caseDir.appendingPathComponent("session-\(handsOff).json").path
+      let hub = try startHub(
+        launcher: Support.fakeLauncher(defaultArgs: ["--steering", "--dump-session", dump]))
+      defer { Support.shutdown(hub) }
+      Support.startSteerableTurn(request, in: hub)
+      pumpMain(
+        until: { hub.pendingEntries(forSession: "s1").count == 2 }, timeout: Support.timeout,
+        "ツールの実行中")
+      try select(.codex, in: hub)
+      if handsOff { try Support.queueAndSendNow("!say 返事", in: hub) } else { hub.interrupt() }
+      pumpMain(
+        until: {
+          handsOff
+            ? self.rows(hub).last == "利用者: !say 返事" : Support.outcomeCount(in: hub) == 1
+        }, timeout: Support.timeout, "打ち切りの後")
+
+      XCTAssertEqual(
+        rows(hub).dropFirst().prefix(3),
+        ["先に失敗 failed", handsOff ? "途中 unknown" : "途中 failed", "入れ違いに完了 completed"])
+      guard handsOff else { continue }
+      let context = try XCTUnwrap(
+        HarnessParentHandoffTestSupport.systemPromptText(HarnessTestSupport.readJSON(atPath: dump)))
+      XCTAssertTrue(
+        context.contains(
+          "実行済みのステップ:\n- Bash 先に失敗（失敗）\n- Bash 入れ違いに完了\n- Bash 途中（途中で停止）"), context)
+    }
+  }
+
   func testInputsSentBeforeAndAfterTheSelectionReachTheSelectedModelInOrder() throws {
     let hub = try startHub()
     defer { Support.shutdown(hub) }
