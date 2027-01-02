@@ -1,0 +1,199 @@
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+extension RelayInstallerTests {
+  private var refused: CloudflareRejection { .init(status: 500, code: "10013", message: "busy") }
+
+  private func waitForPause(
+    _ seconds: TimeInterval, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    pumpMain(
+      until: { clock.scheduled.contains { $0.deadline == clock.timerNow + seconds } },
+      "\(seconds) 秒の間を空ける", file: file, line: line)
+    clock.advance(by: seconds)
+  }
+
+  func testARefusedAuthorizationEndsWithoutARequest() throws {
+    installer.start(.install, for: RelayStoreFake(), language: .ja)
+    _ = try ReturnVisit.open(returnAddress(["error": "access_denied"]))
+    waitForResult()
+    XCTAssertEqual(installer.state, .failed(.install, .authorizationDenied))
+    XCTAssertEqual(cloudflare.calls, [])
+    XCTAssertEqual(broughtToFront, 1)
+  }
+
+  func testAnotherErrorShowsOnlyItsName() throws {
+    for (sent, shown) in [("server_error", "server_error"), ("<b>secret</b>", "unknown_error")] {
+      installer.start(.install, for: RelayStoreFake(), language: .ja)
+      _ = try ReturnVisit.open(returnAddress(["error": sent, "error_description": "secret"]))
+      waitForResult()
+      guard case .failed(.install, .rejected(let rejection), nil) = installer.state else {
+        return XCTFail("\(installer.state)")
+      }
+      XCTAssertEqual(rejection.text, shown)
+    }
+  }
+
+  func testAFailedExchangeDoesNotShowWhatWasSent() throws {
+    cloudflare.faults[.token] = [
+      .replied(400, #"{"error": "invalid_grant", "error_description": "secret-code"}"#)
+    ]
+    let state = try finish(.install, for: RelayStoreFake())
+    XCTAssertEqual(
+      state, .failed(.install, .rejected(.init(status: 400, code: "invalid_grant"))))
+    XCTAssertFalse("\(state)".contains("secret"))
+    XCTAssertEqual(cloudflare.calls, [.token])
+  }
+
+  func testOnlyASingleAccountIsAccepted() throws {
+    let account = cloudflare.accounts[0]
+    let cases: [([RelayInstallation.Account], RelayFailure)] = [
+      ([], .noAccount), ([account, .init(id: "account-2", name: "Other")], .severalAccounts),
+    ]
+    for (index, (accounts, failure)) in cases.enumerated() {
+      cloudflare.accounts = accounts
+      XCTAssertEqual(
+        try finish(.install, for: RelayStoreFake()), .failed(.install, failure))
+      waitForCalls(.revoke, index + 1)
+    }
+    XCTAssertEqual(Set(cloudflare.calls), [.token, .accounts, .revoke])
+  }
+
+  func testAnUnreadableSubdomainIsNotReplaced() throws {
+    cloudflare.faults[.readSubdomain] = [.refused(500, code: 10_013, message: "busy")]
+    XCTAssertEqual(
+      try finish(.install, for: RelayStoreFake()), .failed(.install, .rejected(refused)))
+    waitForCalls(.revoke)
+    XCTAssertEqual(cloudflare.calls, [.token, .accounts, .readSubdomain, .revoke])
+  }
+
+  func testAFailureAfterPlacingRemovesTheWorker() throws {
+    cloudflare.faults[.expose] = [.refused(500, code: 10_013, message: "busy")]
+    let store = RelayStoreFake()
+    XCTAssertEqual(try finish(.install, for: store), .failed(.install, .rejected(refused)))
+    waitForCalls(.revoke)
+    XCTAssertEqual(cloudflare.workers, [])
+    XCTAssertEqual(cloudflare.calls.suffix(3), [.expose, .delete, .revoke])
+    XCTAssertNil(store.relay)
+  }
+
+  func testAFailureToSaveRemovesTheWorker() throws {
+    let store = RelayStoreFake()
+    store.fault = CocoaError(.fileWriteOutOfSpace)
+    XCTAssertEqual(
+      try finish(.install, for: store),
+      .failed(.install, .notSaved(CocoaError(.fileWriteOutOfSpace).localizedDescription)))
+    XCTAssertEqual(cloudflare.workers, [])
+  }
+
+  func testAWorkerPlacedAfterTheFirstCheckIsRemoved() throws {
+    cloudflare.faults[.put] = [.lost()]
+    try authorize(.install, for: RelayStoreFake())
+    waitForCalls(.delete)
+    let name = try XCTUnwrap(cloudflare.sent(.delete).first?.path.split(separator: "/").last)
+    cloudflare.workers = [String(name)]
+    waitForPause(3)
+    waitForResult()
+    XCTAssertEqual(installer.state, .failed(.install, .unreachable))
+    XCTAssertEqual(cloudflare.workers, [])
+  }
+
+  func testARefusedPlacementIsNotRemoved() throws {
+    cloudflare.faults[.put] = [.refused(403, code: 10_000, message: #"no\u202E\n"#)]
+    XCTAssertEqual(
+      try finish(.install, for: RelayStoreFake()),
+      .failed(.install, .rejected(.init(status: 403, code: "10000", message: "no"))))
+    waitForCalls(.revoke)
+    XCTAssertEqual(cloudflare.sent(.delete).count, 0)
+  }
+
+  func testAWorkerThatCannotBeRemovedIsNamed() throws {
+    cloudflare.faults[.expose] = [.refused(500)]
+    cloudflare.faults[.delete] = [.refused(500), .refused(500), .refused(500)]
+    try authorize(.install, for: RelayStoreFake())
+    waitForPause(3)
+    waitForPause(10)
+    waitForResult()
+    XCTAssertEqual(
+      installer.state,
+      .failed(
+        .install, .rejected(.init(status: 500)), leftover: try XCTUnwrap(cloudflare.workers.first)))
+    waitForCalls(.revoke)
+  }
+
+  func testRemovingStopsAfterThirtySecondsSoThatTheAuthorizationIsRevoked() throws {
+    cloudflare.faults[.expose] = [.refused(500)]
+    cloudflare.faults[.delete] = [.held]
+    try authorize(.install, for: RelayStoreFake())
+    pumpMain(until: { cloudflare.held == 1 })
+    clock.advance(by: 29)
+    nextTurn()
+    XCTAssertEqual(cloudflare.sent(.revoke).count, 0)
+    clock.advance(by: 1)
+    waitForCalls(.revoke)
+    XCTAssertEqual(cloudflare.sent(.delete).count, 1)
+  }
+
+  func testTheWorkStopsAfterTwoMinutes() throws {
+    cloudflare.faults[.accounts] = [.held]
+    try authorize(.install, for: RelayStoreFake())
+    pumpMain(until: { cloudflare.held == 1 })
+    clock.advance(by: 119)
+    nextTurn()
+    XCTAssertEqual(installer.state, .running(.install, .working))
+    clock.advance(by: 1)
+    waitForResult()
+    XCTAssertEqual(installer.state, .failed(.install, .unreachable))
+    waitForCalls(.revoke)
+  }
+
+  func testAnAuthorizationThatCannotBeRevokedIsReportedUntilItExpires() throws {
+    cloudflare.faults[.revoke] = [.refused(500), .lost(), .refused(500), .refused(500)]
+    let store = RelayStoreFake()
+    XCTAssertEqual(
+      try finish(.install, for: store), .done(.placed(.init(kind: .new, isSubdomainNew: false))),
+      "取り消しを待たずに結果を出す")
+    for gap in [3.0, 10, 30] { waitForPause(gap) }
+    pumpMain(until: { installer.needsManualRevocation })
+    XCTAssertEqual(cloudflare.sent(.revoke).count, 4)
+    clock.advance(by: 3_600)
+    XCTAssertFalse(installer.needsManualRevocation)
+  }
+
+  func testQuittingRemovesWhatWasPlacedAndRevokesTheAuthorization() throws {
+    cloudflare.faults[.expose] = [.held]
+    try authorize(.install, for: RelayStoreFake())
+    pumpMain(until: { cloudflare.held == 1 })
+    var hasEnded = false
+    let shutdown = try XCTUnwrap(installer.beginShutdown())
+    Task {
+      await shutdown.value
+      hasEnded = true
+    }
+    pumpMain(until: { hasEnded })
+    XCTAssertEqual(cloudflare.workers, [])
+    XCTAssertEqual(cloudflare.calls.suffix(2), [.delete, .revoke])
+    XCTAssertNil(installer.beginShutdown())
+  }
+
+  func testQuittingWaitsForThreeSecondsAtMost() throws {
+    cloudflare.faults[.revoke] = [.held]
+    _ = try finish(.install, for: RelayStoreFake())
+    pumpMain(until: { cloudflare.held == 1 })
+    var hasEnded = false
+    let shutdown = try XCTUnwrap(installer.beginShutdown())
+    Task {
+      await shutdown.value
+      hasEnded = true
+    }
+    clock.advance(by: 2)
+    nextTurn()
+    XCTAssertFalse(hasEnded)
+    clock.advance(by: 1)
+    pumpMain(until: { hasEnded })
+    clock.advance(by: 3_600)
+    pumpMain(until: { cloudflare.held == 0 })
+  }
+}
