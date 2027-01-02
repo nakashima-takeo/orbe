@@ -8,8 +8,8 @@ extension L10n {
     ),
     .settingsRemoteAccessLabel: ("ほかのデバイスからの接続", "Connections from Other Devices"),
     .settingsRemoteAccessNote: (
-      "Tailscale でつながった iPhone などから Orbe を使います",
-      "Use Orbe from an iPhone or other device on Tailscale"
+      "iPhone などのデバイスから、この Mac の Orbe を使います",
+      "Use Orbe on this Mac from an iPhone or other device"
     ),
     .settingsRemoteAccessBreadcrumb: (
       "‹ ほかのデバイスからの接続", "‹ Connections from Other Devices"

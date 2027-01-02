@@ -1381,6 +1381,68 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsRemoteAccessNotSaved
   case settingsRemoteAccessRegisterNotSaved
   case settingsRemoteAccessKeyFailed
+  case settingsRemoteAccessRegisterNote
+  case settingsRoute
+  case settingsRouteBreadcrumb
+  case settingsRouteRelay
+  case settingsRouteTailscale
+  case settingsRouteQuestion
+  case settingsRouteUsesTailscale
+  case settingsRouteUsesTailscaleNote
+  case settingsRouteNoTailscale
+  case settingsRouteRegisterWithTailscale
+  case settingsRouteRegisterWithTailscaleNote
+  case settingsRouteRegisterWithoutTailscale
+  case settingsRouteChangeToTailscale
+  case settingsRouteChangeToRelay
+  case settingsRouteChangeKeepsDevices
+  case settingsRouteChange
+  case settingsRouteRescanNote
+  case settingsRelay
+  case settingsRelayBreadcrumb
+  case settingsRelayPermission
+  case settingsRelayAccountPermission
+  case settingsRelayAuthorizing
+  case settingsRelayAccountAuthorizing
+  case settingsRelayStuck
+  case settingsRelayReopen
+  case settingsRelayReopenNote
+  case settingsRelayInstalling
+  case settingsRelayUninstalling
+  case settingsRelayConnecting
+  case settingsRelayTakesMinutes
+  case settingsRelayTryOtherNetwork
+  case settingsRelayInstalled
+  case settingsRelayReplaced
+  case settingsRelayMoved
+  case settingsRelayDenied
+  case settingsRelayTimedOut
+  case settingsRelaySeveralAccounts
+  case settingsRelayReceiverFailed
+  case settingsRelayNoAccount
+  case settingsRelayAccountMissing
+  case settingsRelayUnknown
+  case settingsRelayMissing
+  case settingsRelayUnreachable
+  case settingsRelayInstallRejected
+  case settingsRelayUninstallRejected
+  case settingsRelayNotSaved
+  case settingsRelayLeftover
+  case settingsRelayNotRevoked
+  case settingsRelayOpenCloudflare
+  case settingsRelayNewProgram
+  case settingsRelayReinstall
+  case settingsRelayReinstallNote
+  case settingsRelayReplaceNote
+  case settingsRelayUpdated
+  case settingsRelayDelete
+  case settingsRelayDeleteNote
+  case settingsRelayDeletesDevices
+  case settingsRelayDeleted
+  case settingsRelayForget
+  case settingsRelayForgetNote
+  case settingsRelayForgetsDevices
+  case settingsRemoteAccessDeviceFailing
   case pushWaiting
   case pushJobWaiting
   case pushDone

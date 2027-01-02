@@ -1,7 +1,7 @@
 import Foundation
 import OrbeRemoteWire
 
-extension RemoteAccess {
+extension RemoteAccess: RelayStoring {
   var relay: RelayInstallation? { contents?.relay }
 
   // 保存できなければ、何も変えない。
