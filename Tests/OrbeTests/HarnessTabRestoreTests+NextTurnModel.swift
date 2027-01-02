@@ -74,6 +74,55 @@ extension HarnessTabRestoreTests {
     XCTAssertEqual(after.saved, [])
   }
 
+  func testAnInputBeingHandedOffStaysSavedAndCannotBeCancelledUntilItIsDelivered() throws {
+    for quits in [false, true] {
+      let folder = try makeDir("handoff-\(quits)")
+      let conversation = seededConversation(in: folder)
+      let gate = TestScratch.caseDir.appendingPathComponent("finish-\(quits)").path
+      let (sent, cancelled) = ("!say 送る", "!say 取り消す")
+      let before = try openSaved(
+        conversation, in: folder, launcher: Support.fakeLauncher(defaultArgs: ["--steering"]))
+      Support.startSteerableTurn("!say 作業中\n!await-file \(gate)", in: before.hub)
+      try selectNextTurnCodex(in: before.hub)
+      for text in [cancelled, sent] { before.hub.submitHuman(text) }
+      let tab = try XCTUnwrap(before.wc.store.tab(forHarnessConversationId: conversation))
+      let (sentId, cancelledId) = (try before.id(of: sent), try before.id(of: cancelled))
+      try stream(of: before).sendNow(sentId)
+
+      XCTAssertFalse(try before.wc.session.cancelQueuedInstruction(sentId, of: tab))
+      XCTAssertTrue(try before.wc.session.cancelQueuedInstruction(cancelledId, of: tab))
+      XCTAssertEqual(before.saved, [sent])
+      XCTAssertEqual(before.hub.queuedHumanInputs.map(\.shown), [sent])
+
+      guard quits else {
+        XCTAssertTrue(FileManager.default.createFile(atPath: gate, contents: nil))
+        pumpMain(
+          until: { !before.hub.hasRunningTurn }, timeout: Support.timeout, "選んだモデルでの完了")
+        XCTAssertEqual(before.delivered.last, [sent])
+        XCTAssertEqual(before.delivered.filter { $0 == [sent] }.count, 1)
+        XCTAssertEqual(before.hub.rootSession.kind, .codex)
+        XCTAssertEqual(before.saved, [])
+        before.quit()
+        continue
+      }
+      before.quit()
+
+      let after = try openSaved(conversation, in: folder)
+      XCTAssertEqual(after.saved, [sent])
+      XCTAssertEqual(after.hub.rootSession.kind, .claude)
+      XCTAssertEqual(after.hub.nextTurnModel?.phase, .waiting)
+      let deliveredBefore = after.delivered.count
+      try stream(of: after).sendNow(try after.id(of: sent))
+      pumpMain(
+        until: { after.delivered.count > deliveredBefore && !after.hub.hasRunningTurn },
+        timeout: Support.timeout, "開き直した後の送信")
+      XCTAssertEqual(after.delivered.last?.last, sent)
+      XCTAssertEqual(after.delivered.count, deliveredBefore + 1)
+      XCTAssertEqual(after.hub.rootSession.kind, .codex)
+      XCTAssertEqual(after.saved, [])
+    }
+  }
+
   func testAModelSwitchFromADeviceIsRefusedWhileAnotherSwitchIsInProgress() throws {
     let folder = try makeDir("refused-switch")
     let conversation = seededConversation(in: folder)
