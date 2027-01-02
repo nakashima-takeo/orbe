@@ -22,6 +22,7 @@ public enum HostMessage: Equatable, Sendable {
   case atPrompt(Bool)
   case reports([TerminalReport])
   case ending
+  case grid(TerminalGrid)
 }
 
 public enum Refusal: Error, Equatable, Sendable {
@@ -44,6 +45,21 @@ public struct TerminalState: Equatable, Sendable {
     self.workingDirectory = workingDirectory
     self.isReadingPassword = isReadingPassword
     self.isAtPrompt = isAtPrompt
+  }
+}
+
+public struct TerminalGrid: Equatable, Sendable {
+  public var columns: UInt16
+  public var rows: UInt16
+  public var isInControl: Bool
+  // 主の画面が操作中のときも、操作中の画面が無いときも nil。
+  public var controller: String?
+
+  public init(columns: UInt16, rows: UInt16, isInControl: Bool, controller: String?) {
+    self.columns = columns
+    self.rows = rows
+    self.isInControl = isInControl
+    self.controller = controller
   }
 }
 
@@ -82,6 +98,7 @@ extension HostMessage {
     case atPrompt = 145
     case reports = 146
     case ending = 147
+    case grid = 148
   }
 
   public var frames: [Frame] {
@@ -110,6 +127,7 @@ extension HostMessage {
     case .atPrompt(let isAtPrompt): [Self.frame(.atPrompt, WirePrompt(atPrompt: isAtPrompt))]
     case .reports(let reports): [Self.frame(.reports, WireReports(reports: reports))]
     case .ending: [Frame(kind: Kind.ending.rawValue, payload: [])]
+    case .grid(let grid): [Self.frame(.grid, WireGrid(value: grid))]
     }
   }
 
@@ -149,6 +167,7 @@ extension HostMessage {
       case .atPrompt: content(WirePrompt.self).map { .atPrompt($0.atPrompt) }
       case .reports: content(WireReports.self).map { .reports($0.reports.compactMap(\.value)) }
       case .ending: .ending
+      case .grid: content(WireGrid.self).map { .grid($0.value) }
       case nil: nil
       }
     guard let message else { return nil }

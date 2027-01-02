@@ -18,6 +18,7 @@ extension HostedTerminal {
   enum Update: Sendable {
     case state(TerminalState)
     case screen(TerminalState, ScreenEncoding, [UInt8])
+    case grid(TerminalGrid, requiresFit: Bool)
     case output([UInt8])
     case event(Event)
     case reports([TerminalReport])

@@ -5,6 +5,10 @@ import OrbeTerminalWire
 import os
 
 final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
+  private enum Answer {
+    case state, screen
+  }
+
   let descriptor: Int32
   private let server: TerminalHostServer
   private let lifetime: HostLifetime
@@ -12,13 +16,14 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
   private let queue: DispatchQueue
   private let connection: FramedConnection
   private var terminal: HostedTerminal?
+  private var role: TerminalViewer.Role?
   private var launch: (request: LaunchRequest, input: [UInt8])?
   private var pasted: [UInt8] = []
-  private var encoding: ScreenEncoding?
+  private var encoding = ScreenEncoding.vt
   private var unsent = FrameQueue()
   private var isSending = false
   private var isLagging = false
-  private var awaitsTerminal = false
+  private var awaitedAnswer: Answer?
   private var hasScreen = false
   private var exit: ShellExit?
   private var hasSentExit = false
@@ -94,15 +99,18 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
       launch = (request, [])
       launchAfterInput()
     case .open(let id) where terminal == nil && launch == nil:
-      bind { () throws(Refusal) in try server.terminal(id) }
-    case .requestScreen(let size, let encoding):
-      requestScreen(as: encoding, size: size)
+      bind(as: .main) { () throws(Refusal) in try server.terminal(id) }
+    case .view(let id, let name) where terminal == nil && launch == nil:
+      bind(as: .additional(name: name)) { () throws(Refusal) in try server.terminal(id) }
+    case .takeControl: terminal?.takeControl(for: self)
+    case .requestScreen(let size, let encoding, let historyRows):
+      requestScreen(as: encoding, historyRows: historyRows, size: size)
     case .input(let bytes):
       terminal?.write(bytes, from: self)
       launch?.input += bytes
       launchAfterInput()
     case .key(let press): terminal?.press(press, from: self)
-    case .paste(let text): if terminal != nil { pasted += text }
+    case .paste(let text): if role == .main { pasted += text }
     case .pasteEnd:
       terminal?.paste(pasted, from: self)
       pasted = []
@@ -121,8 +129,8 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     case .screenShown: terminal?.screenShown(by: self)
     case .keep(let value): terminal?.keep(value, from: self)
     case .reportsApplied: terminal?.removeAppliedReports(from: self)
-    case .leave: terminal?.detach(self, keepsScreen: true)
-    case .launch, .open, .swapHost, nil:
+    case .leave: terminal?.leave(self)
+    case .launch, .open, .view, .swapHost, nil:
       reply(.unsupported(kind: frame.kind))
     }
   }
@@ -130,15 +138,21 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
   private func launchAfterInput() {
     guard let launch, launch.input.count >= launch.request.inputLength else { return }
     self.launch = nil
-    bind { () throws(Refusal) in try server.launch(launch.request, input: launch.input) }
+    bind(as: .main) { () throws(Refusal) in
+      try server.launch(launch.request, input: launch.input)
+    }
   }
 
-  private func bind(_ find: () throws(Refusal) -> HostedTerminal) {
+  private func bind(
+    as role: TerminalViewer.Role, _ find: () throws(Refusal) -> HostedTerminal
+  ) {
     do throws(Refusal) {
       let terminal = try find()
       self.terminal = terminal
+      self.role = role
+      unsent.limit = role == .main ? .main : .additional
       reply(.attached)
-      terminal.attach(self)
+      terminal.attach(self, as: role)
     } catch {
       reply(.refused(error))
     }
@@ -150,26 +164,35 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     }
   }
 
-  private func requestScreen(as encoding: ScreenEncoding, size: TerminalSize?) {
+  private func requestScreen(
+    as encoding: ScreenEncoding, historyRows: Int? = nil, size: TerminalSize?
+  ) {
     guard let terminal else { return }
     self.encoding = encoding
-    awaitsTerminal = true
-    terminal.sendScreen(as: encoding, size: size, to: self)
+    awaitedAnswer = .screen
+    terminal.sendScreen(as: encoding, historyRows: historyRows, size: size, to: self)
   }
 
   private func handle(_ update: HostedTerminal.Update) {
     switch update {
     case .state(let state):
       isLagging = false
-      if encoding == nil { awaitsTerminal = false }
+      if awaitedAnswer == .state { awaitedAnswer = nil }
       append(.state(state))
     case .screen(let state, let encoding, let bytes):
       isLagging = false
-      awaitsTerminal = false
+      awaitedAnswer = nil
       hasScreen = true
       unsent.append(
         HostMessage.state(state).frames + Self.frames(of: bytes, as: encoding), as: .screen,
         at: now())
+    case .grid(let grid, let requiresFit):
+      if requiresFit {
+        isLagging = false
+        awaitedAnswer = nil
+        hasScreen = false
+      }
+      unsent.append(HostMessage.grid(grid).frames, as: .reply, at: now())
     case .output(let bytes): append(.output(bytes))
     case .event(.title(let title)): append(.title(title))
     case .event(.workingDirectory(let path)): append(.workingDirectory(path))
@@ -216,7 +239,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     dropExcessBacklog()
     if let next = unsent.popFirst() {
       send([next.frame])
-    } else if awaitsTerminal {
+    } else if awaitedAnswer != nil {
       return
     } else if isLagging {
       restoreLatest()
@@ -234,10 +257,10 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
   }
 
   private func restoreLatest() {
-    if let encoding {
+    if hasScreen {
       requestScreen(as: encoding, size: nil)
     } else {
-      awaitsTerminal = true
+      awaitedAnswer = .state
       terminal?.sendState(to: self)
     }
   }

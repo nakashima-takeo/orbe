@@ -8,20 +8,18 @@ final class HostedTerminal: @unchecked Sendable {
   private static let synchronizedOutputLimit = DispatchTimeInterval.seconds(1)
 
   let queue = DispatchQueue(label: "dev.orbe.terminal", qos: .userInitiated)
-  private var screen: TerminalScreen
+  var screen: TerminalScreen
   let process: PtyProcess
   private let onEvent: @Sendable (Event) -> Void
   private var passwordCheck: DispatchSourceTimer?
   private var synchronizedOutputTimeout: DispatchSourceTimer?
-  private var state: TerminalState { didSet { updateListed() } }
-  private var kept: Data? { didSet { updateListed() } }
+  private(set) var state: TerminalState { didSet { updateListed() } }
+  var kept: Data? { didSet { updateListed() } }
   // 一覧は、この端末のキューが詰まっていても答える。
   private let listed = Mutex<(state: TerminalState, kept: Data?)?>(nil)
   var reports: UnappliedReports
-  private var exit: ShellExit?
-  private(set) var receiver: (any TerminalReceiver)?
-  private var requestedEncoding: ScreenEncoding?
-  private var awaitsScreenShown = false
+  private(set) var exit: ShellExit?
+  var viewers = TerminalViewers()
 
   static func start(
     _ launch: ShellLaunch, size: TerminalSize, launchSettings: TerminalLaunchSettings,
@@ -74,113 +72,10 @@ final class HostedTerminal: @unchecked Sendable {
     }
   }
 
-  func write(_ input: [UInt8], from sender: (any TerminalReceiver)? = nil) {
-    perform(for: sender) { [self] in process.write(input) }
-  }
-
-  func press(_ key: TerminalKeyPress, from sender: (any TerminalReceiver)? = nil) {
-    perform(for: sender) { [self] in process.write(screen.encoded(key)) }
-  }
-
-  func paste(_ text: [UInt8], from sender: (any TerminalReceiver)? = nil) {
-    perform(for: sender) { [self] in process.write(screen.encoded(pasting: text)) }
-  }
-
-  func resize(_ size: TerminalSize, from sender: (any TerminalReceiver)? = nil) {
-    perform(for: sender) { [self] in
-      if exit == nil { changeSize(size) }
-    }
-  }
-
-  func apply(_ settings: TerminalSettings, from sender: (any TerminalReceiver)? = nil) {
-    perform(for: sender) { [self] in
-      // 同じ設定でも、付け直すと、プログラムが変えたカーソルの点滅が既定に戻る。
-      if exit == nil, settings != screen.settings { screen.apply(settings) }
-    }
-  }
-
-  func setVisible(_ isVisible: Bool, from sender: (any TerminalReceiver)? = nil) {
-    perform(for: sender) { [self] in changeVisibility(isVisible) }
-  }
-
-  func clear(from sender: (any TerminalReceiver)? = nil) {
-    perform(for: sender) { [self] in
-      screen.clear()
-      checkPrompt()
-    }
-  }
-
-  func reset(from sender: (any TerminalReceiver)? = nil) {
-    perform(for: sender) { [self] in
-      screen.reset()
-      checkPrompt()
-    }
-  }
-
-  func readText(
-    scrollback: Bool, from sender: (any TerminalReceiver)? = nil,
-    completion: @escaping @Sendable (String) -> Void
-  ) {
-    perform(for: sender) { [self] in completion(screen.text(scrollback: scrollback)) }
-  }
-
-  func stop(from sender: (any TerminalReceiver)? = nil) {
-    perform(for: sender) { [self] in process.stop() }
-  }
-
   func running(as id: TerminalID) -> RunningTerminal? {
     guard let (state, kept) = listed.withLock({ $0 }) else { return nil }
     return RunningTerminal(
       id: id, title: state.title, workingDirectory: state.workingDirectory, kept: kept)
-  }
-
-  func keep(_ value: Data, from receiver: any TerminalReceiver) {
-    perform(for: receiver) { [self] in kept = value }
-  }
-
-  func attach(_ receiver: any TerminalReceiver) {
-    queue.async { [self] in
-      self.receiver?.receive(.replaced)
-      startSending(to: receiver)
-      // 画面側は、状態が届いた時点で、残っていた報告をすべて受け取ったとみなす。
-      send(reports.deliver())
-      receiver.receive(.state(state))
-      if let exit { receiver.receive(.event(.exited(exit))) }
-    }
-  }
-
-  func detach(_ receiver: any TerminalReceiver, keepsScreen: Bool = false) {
-    perform(for: receiver) { [self] in
-      if keepsScreen { awaitsScreenShown = false }
-      startSending(to: nil)
-    }
-  }
-
-  func sendState(to receiver: any TerminalReceiver) {
-    perform(for: receiver) { [self] in receiver.receive(.state(state)) }
-  }
-
-  func sendScreen(
-    as encoding: ScreenEncoding, size: TerminalSize?, to receiver: any TerminalReceiver
-  ) {
-    perform(for: receiver) { [self] in
-      if let size { changeSize(size) }
-      requestedEncoding = encoding
-      sendRequestedScreen()
-    }
-  }
-
-  func screenShown(by receiver: any TerminalReceiver) {
-    perform(for: receiver) { [self] in awaitsScreenShown = false }
-  }
-
-  // 端末を新しい接続に引き継いだ後に、前の接続から遅れて届いた操作を捨てる。sender が無いのは、端末ホスト自身の操作。
-  func perform(
-    for sender: (any TerminalReceiver)?, _ operation: @escaping @Sendable () -> Void
-  ) {
-    queue.async { [self] in
-      if sender == nil || sender === receiver { operation() }
-    }
   }
 
   private func updateListed() {
@@ -188,53 +83,14 @@ final class HostedTerminal: @unchecked Sendable {
     listed.withLock { $0 = current }
   }
 
-  private func startSending(to receiver: (any TerminalReceiver)?) {
-    if awaitsScreenShown { discardContent() }
-    awaitsScreenShown = false
-    self.receiver = receiver
-    reports.forgetDelivery()
-    screen.onOutput = nil
-    requestedEncoding = nil
-    changeVisibility(false)
-  }
-
-  private func sendRequestedScreen() {
-    guard let encoding = requestedEncoding else { return }
-    var bytes = screen.encoded(as: encoding)
-    if bytes == nil, exit != nil {
-      cancelUnfinishedSequence()
-      bytes = screen.encoded(as: encoding)
-    }
-    guard let bytes else { return }
-    awaitsScreenShown = true
-    requestedEncoding = nil
-    receiver?.receive(.screen(state, encoding, bytes))
-    screen.onOutput = { [unowned self] in receiver?.receive(.output(Array($0))) }
-  }
-
-  // 映し終える前に相手がいなくなったら、画面の中身が原因で落ちたとみなす。残すと、つなぎ直すたびに落ちる。
-  private func discardContent() {
-    guard process.isRunning,
-      let screen = screen.withoutContent(
-        shownTitle: state.title, workingDirectory: state.workingDirectory)
-    else { return }
-    screen.onEvent = self.screen.onEvent
-    self.screen = screen
-    checkPrompt()
-  }
-
-  private func cancelUnfinishedSequence() {
-    let cancel: [UInt8] = [0x18]
-    cancel.withUnsafeBytes(screen.process)
-  }
-
   private func receive(_ output: UnsafeRawBufferPointer) {
     screen.process(output)
     checkPrompt()
-    sendRequestedScreen()
+    sendMissingPrimaryScreens()
+    sendRequestedScreens()
   }
 
-  private func changeSize(_ size: TerminalSize) {
+  func changeSize(_ size: TerminalSize) {
     // 同じ大きさでも、ghostty は大きさを報告し、プログラムが始めた同期出力を打ち切る。
     guard size != screen.size else { return }
     // 大きさの報告（mode 2048）は、画面のコピーの大きさを変える途中で出る。PTY の大きさが変わる前に届くと、シェルは古い大きさを読む。
@@ -245,7 +101,7 @@ final class HostedTerminal: @unchecked Sendable {
     checkPrompt()
   }
 
-  private func changeVisibility(_ isVisible: Bool) {
+  func changeVisibility(_ isVisible: Bool) {
     screen.setVisible(isVisible)
     if isVisible { startCheckingPassword() } else { stopCheckingPassword() }
   }
@@ -267,7 +123,7 @@ final class HostedTerminal: @unchecked Sendable {
 
   private func report(_ event: Event) {
     onEvent(event)
-    receiver?.receive(.event(event))
+    viewers.send(event)
   }
 
   private func limitSynchronizedOutput(_ isHeld: Bool) {
@@ -304,7 +160,7 @@ final class HostedTerminal: @unchecked Sendable {
     report(.passwordInput(state.isReadingPassword))
   }
 
-  private func checkPrompt() {
+  func checkPrompt() {
     guard exit == nil, screen.isAtPrompt != state.isAtPrompt else { return }
     state.isAtPrompt.toggle()
     report(.atPrompt(state.isAtPrompt))
@@ -315,7 +171,7 @@ final class HostedTerminal: @unchecked Sendable {
     send(reports.deliver())
     reports = UnappliedReports()
     stopCheckingPassword()
-    sendRequestedScreen()
+    sendRequestedScreens()
     report(.exited(exit))
   }
 }

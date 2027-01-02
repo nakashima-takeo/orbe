@@ -1,0 +1,91 @@
+import OrbeTerminalCore
+import OrbeTerminalWire
+
+// 端末を映している画面 1 つ。端末のキューの中だけで使う。
+final class TerminalViewer {
+  enum Role: Equatable, Sendable {
+    case main
+    case additional(name: String)
+
+    var name: String? {
+      switch self {
+      case .main: nil
+      case .additional(let name): name
+      }
+    }
+  }
+
+  struct ScreenRequest {
+    let encoding: ScreenEncoding
+    let historyRows: Int?
+  }
+
+  let receiver: any TerminalReceiver
+  let role: Role
+  var isVisible = false
+  var cell: CellSize?
+  var awaitsScreenShown = false
+  private(set) var encoding = ScreenEncoding.vt
+  private(set) var request: ScreenRequest?
+  private(set) var receivesOutput = false
+  private(set) var lacksPrimaryScreen = false
+  private var grid: TerminalGrid?
+  private var awaitsFit = false
+
+  // 主の画面は、自分が操作中で、端末が自分の大きさに合っているものとして付く。
+  init(_ receiver: any TerminalReceiver, as role: Role, size: TerminalSize) {
+    self.receiver = receiver
+    self.role = role
+    grid =
+      role == .main
+      ? TerminalGrid(columns: size.columns, rows: size.rows, isInControl: true, controller: nil)
+      : nil
+  }
+
+  func requestScreen(as encoding: ScreenEncoding, historyRows: Int?) {
+    awaitsFit = false
+    setRequest(as: encoding, historyRows: historyRows)
+  }
+
+  func requestLatestScreen(as encoding: ScreenEncoding) {
+    guard request == nil, !awaitsFit else { return }
+    setRequest(as: encoding, historyRows: role == .main ? nil : 0)
+  }
+
+  private func setRequest(as encoding: ScreenEncoding, historyRows: Int?) {
+    self.encoding = role == .main ? encoding : .vt
+    request = ScreenRequest(encoding: self.encoding, historyRows: historyRows)
+  }
+
+  func send(_ screen: [UInt8], _ state: TerminalState, isAlternate: Bool) {
+    request = nil
+    receivesOutput = true
+    awaitsScreenShown = role == .main
+    lacksPrimaryScreen = role != .main && isAlternate
+    receiver.receive(.screen(state, encoding, screen))
+  }
+
+  func fitted(to size: TerminalSize) {
+    grid?.columns = size.columns
+    grid?.rows = size.rows
+  }
+
+  func tell(_ current: TerminalGrid) {
+    guard current != grid else { return }
+    let isSameSize = grid?.columns == current.columns && grid?.rows == current.rows
+    grid = current
+    guard !isSameSize else { return receiver.receive(.grid(current, requiresFit: false)) }
+    let isAnswerAwaited = request != nil
+    sendGridRequiringFit()
+    // 画面の要求 1 つに、答えを 1 つ返す。大きさが変わった知らせは、答えとは別に届く。
+    if isAnswerAwaited { sendGridRequiringFit() }
+  }
+
+  func sendGridRequiringFit() {
+    guard let grid else { return }
+    awaitsFit = true
+    request = nil
+    receivesOutput = false
+    receiver.receive(.grid(grid, requiresFit: true))
+  }
+}

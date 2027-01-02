@@ -15,8 +15,8 @@ extension HostedTerminal {
     }
   }
 
-  func removeAppliedReports(from receiver: any TerminalReceiver) {
-    perform(for: receiver) { [self] in
+  func removeAppliedReports(from sender: any TerminalReceiver) {
+    performForMain(sender) { [self] in
       reports.removeDelivered()
       deliverNextReport()
     }
@@ -30,11 +30,11 @@ extension HostedTerminal {
 
   // 答えを待たずに渡し続けると、画面側が反映できない間に、画面側のメモリに際限なく溜まる。
   private func deliverNextReport() {
-    if receiver != nil, !reports.isAwaitingAnswer { send(reports.deliver(upTo: 1)) }
+    if viewers.main != nil, !reports.isAwaitingAnswer { send(reports.deliver(upTo: 1)) }
   }
 
   func send(_ reports: [TerminalReport]) {
-    if !reports.isEmpty { receiver?.receive(.reports(reports)) }
+    if !reports.isEmpty { viewers.main?.receiver.receive(.reports(reports)) }
   }
 
   // 前のシェルから遅れて届くと、再開した会話の ID を消す。ほかの状態は、シェルが替わっても動き続けるプログラムも報告する。

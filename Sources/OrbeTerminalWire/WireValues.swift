@@ -56,29 +56,39 @@ struct WireOpenRequest: Codable {
   var terminal: Int
 }
 
+struct WireViewRequest: Codable {
+  var terminal: Int
+  var name: String
+}
+
 struct WireScreenRequest: Codable {
   var size: WireSize
   var encoding: ScreenEncoding
+  var historyRows: Int?
 
   private enum CodingKeys: CodingKey {
-    case size, encoding
+    case size, encoding, historyRows
   }
 
-  init(size: WireSize, encoding: ScreenEncoding) {
+  init(size: WireSize, encoding: ScreenEncoding, historyRows: Int?) {
     self.size = size
     self.encoding = encoding
+    self.historyRows = historyRows
   }
 
   init(from decoder: any Decoder) throws {
     let content = try decoder.container(keyedBy: CodingKeys.self)
     size = try content.decode(WireSize.self, forKey: .size)
     encoding = content.named(.encoding, or: .vt)
+    let rows: Int? = content.value(.historyRows, or: nil)
+    historyRows = rows.map { max(0, $0) }
   }
 
   func encode(to encoder: any Encoder) throws {
     var content = encoder.container(keyedBy: CodingKeys.self)
     try content.encode(size, forKey: .size)
     try content.encode(encoding.wireName, forKey: .encoding)
+    try content.encodeIfPresent(historyRows, forKey: .historyRows)
   }
 }
 
@@ -256,6 +266,35 @@ struct WirePasswordInput: Codable {
 
 struct WirePrompt: Codable {
   var atPrompt: Bool
+}
+
+struct WireGrid: Codable {
+  var value: TerminalGrid
+
+  private enum CodingKeys: CodingKey {
+    case columns, rows, inControl, controller
+  }
+
+  init(value: TerminalGrid) {
+    self.value = value
+  }
+
+  init(from decoder: any Decoder) throws {
+    let content = try decoder.container(keyedBy: CodingKeys.self)
+    value = TerminalGrid(
+      columns: try content.decode(UInt16.self, forKey: .columns),
+      rows: try content.decode(UInt16.self, forKey: .rows),
+      isInControl: content.value(.inControl, or: false),
+      controller: content.value(.controller, or: nil))
+  }
+
+  func encode(to encoder: any Encoder) throws {
+    var content = encoder.container(keyedBy: CodingKeys.self)
+    try content.encode(value.columns, forKey: .columns)
+    try content.encode(value.rows, forKey: .rows)
+    try content.encode(value.isInControl, forKey: .inControl)
+    try content.encodeIfPresent(value.controller, forKey: .controller)
+  }
 }
 
 struct WireReports: Codable {

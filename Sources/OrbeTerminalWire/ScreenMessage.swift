@@ -4,7 +4,9 @@ import OrbeTerminalCore
 public enum ScreenMessage: Equatable, Sendable {
   case launch(LaunchRequest)
   case open(TerminalID)
-  case requestScreen(size: TerminalSize, encoding: ScreenEncoding)
+  case view(TerminalID, name: String)
+  case takeControl
+  case requestScreen(size: TerminalSize, encoding: ScreenEncoding, historyRows: Int? = nil)
   case input([UInt8])
   case key(TerminalKeyPress)
   case paste([UInt8])
@@ -26,6 +28,7 @@ public enum ScreenMessage: Equatable, Sendable {
 
   // 一覧の 1 通に base64 で入るので、1 通の上限より小さくする。
   public static let keptLimit = 1024 * 1024
+  public static let nameLimit = 256
 }
 
 public struct LaunchRequest: Equatable, Sendable {
@@ -80,17 +83,22 @@ extension ScreenMessage {
     case key = 19
     case paste = 20
     case pasteEnd = 21
+    case view = 22
+    case takeControl = 23
   }
 
   public var frames: [Frame] {
     switch self {
     case .launch(let request): [Self.frame(.launch, WireLaunchRequest(value: request))]
     case .open(let id): [Self.frame(.open, WireOpenRequest(terminal: id.rawValue))]
-    case .requestScreen(let size, let encoding):
+    case .view(let id, let name):
+      [Self.frame(.view, WireViewRequest(terminal: id.rawValue, name: name))]
+    case .takeControl: [Frame(kind: Kind.takeControl.rawValue, payload: [])]
+    case .requestScreen(let size, let encoding, let historyRows):
       [
         Self.frame(
           .requestScreen,
-          WireScreenRequest(size: WireSize(size), encoding: encoding))
+          WireScreenRequest(size: WireSize(size), encoding: encoding, historyRows: historyRows))
       ]
     case .input(let bytes): Frame.chunks(kind: Kind.input.rawValue, bytes)
     case .key(let press): [Self.frame(.key, WireKeyPress(value: press))]
@@ -127,9 +135,14 @@ extension ScreenMessage {
       switch Kind(rawValue: frame.kind) {
       case .launch: content(WireLaunchRequest.self).map { .launch($0.value) }
       case .open: content(WireOpenRequest.self).map { .open(TerminalID($0.terminal)) }
+      case .view:
+        content(WireViewRequest.self).flatMap {
+          $0.name.utf8.count <= Self.nameLimit ? .view(TerminalID($0.terminal), name: $0.name) : nil
+        }
+      case .takeControl: .takeControl
       case .requestScreen:
         content(WireScreenRequest.self).map {
-          .requestScreen(size: $0.size.value, encoding: $0.encoding)
+          .requestScreen(size: $0.size.value, encoding: $0.encoding, historyRows: $0.historyRows)
         }
       case .input: .input(frame.payload)
       case .key: content(WireKeyPress.self).map { .key($0.value) }
