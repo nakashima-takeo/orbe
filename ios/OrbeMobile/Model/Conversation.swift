@@ -17,6 +17,10 @@ struct Conversation: Equatable, Sendable {
 
   var showsResponseFirst: Bool { isInProgress && response?.answersPrompt == false }
 
+  func hasSameExchange(as other: Conversation) -> Bool {
+    prompt == other.prompt && response == other.response
+  }
+
   func followed(by instruction: String) -> Conversation {
     var response = response
     response?.answersPrompt = false
