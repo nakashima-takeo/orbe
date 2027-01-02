@@ -228,6 +228,45 @@ import Testing
     #expect(link.starts.count == 1)
   }
 
+  @Test("バックグラウンドで待てる時間のうちに登録解除の応答が返らなければ、解除中の接続も切って終え、戻ってきても再開しない")
+  func endsUnregisterInBackground() async throws {
+    let link = FakeLink(mac)
+    let kept = FakeLink(.sample("書斎の Mac"))
+    let macs = try makeMacs(link, registering: FakeRegistration(.success(kept)))
+    #expect(try await register(kept.mac, in: macs) == nil)
+    macs.resume()
+    link.isSilent = true
+    defer { link.isSilent = false }
+    let start = Task {
+      await failure { () throws(Failure) in
+        try await macs.start(
+          in: WorkspaceRef(mac: mac.id, id: UUID()), from: nil, agent: "claude",
+          prompt: "直して", attempt: UUID())
+      }
+    }
+    await wait { link.unanswered == 1 }
+    let removal = Task.immediate { await macs.unregister(mac.id) }
+    await wait { link.unanswered == 2 }
+    let suspension = Task.immediate { await macs.suspend() }
+    #expect(link.isActive)
+    #expect(kept.isActive)
+    suspension.cancel()
+    guard await wait(until: { !link.isActive && !kept.isActive && link.unanswered == 0 }) else {
+      return
+    }
+    await suspension.value
+    #expect(await removal.value == .unconfirmed)
+    #expect(await start.value == .unconfirmed)
+    #expect(link.isClosed)
+    macs.resume()
+    #expect(!link.isActive)
+    #expect(kept.isActive)
+    let nextSuspension = Task.immediate { await macs.suspend() }
+    defer { nextSuspension.cancel() }
+    guard await wait(until: { !kept.isActive }) else { return }
+    await nextSuspension.value
+  }
+
   @Test("届いたかもしれない指示は、送り直せなかったときも、送信できなかったとは示さない") func remembersUnansweredAttempt() async throws {
     let link = FakeLink(mac, tabs: [.row("idle")])
     let offline = RequestFailure.unreachable(.noTailnet, wasSent: false)

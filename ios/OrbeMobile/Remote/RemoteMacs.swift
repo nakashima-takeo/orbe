@@ -21,6 +21,7 @@ import OrbeRemoteWire
   @ObservationIgnored private var store: RegistrationStore
   @ObservationIgnored private var unanswered: Set<String> = []
   @ObservationIgnored private var pushToken: String?
+  @ObservationIgnored private var unregistering: [any RemoteLink] = []
 
   init(
     folder: URL = .applicationSupportDirectory.appending(path: "Registrations"),
@@ -70,7 +71,7 @@ import OrbeRemoteWire
     foregroundGeneration &+= 1
     await wait(upTo: nil) { [weak self] in self.map { $0.isActive || !$0.isSending } ?? true }
     guard !isActive else { return }
-    for link in links { link.suspend() }
+    for link in links + unregistering { link.suspend() }
     registering?.suspend()
   }
 
@@ -210,8 +211,12 @@ import OrbeRemoteWire
     answered[mac] = nil
     endedRequests[mac] = nil
     pushKeys.remove(mac)
+    unregistering.append(link)
     sending += 1
-    defer { sending -= 1 }
+    defer {
+      unregistering.removeAll { $0 === link }
+      sending -= 1
+    }
     let isConfirmed = await link.unregister()
     link.close()
     return isConfirmed ? .confirmed : .unconfirmed

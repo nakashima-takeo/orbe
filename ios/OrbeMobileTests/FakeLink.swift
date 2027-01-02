@@ -75,8 +75,11 @@ import OrbeRemoteWire
   }
   func close() { isClosed = true }
   func unregister() async -> Bool {
-    if isSilent { _ = try? await respond() }
-    close()
+    defer { close() }
+    guard !isClosed, isActive else { return false }
+    if isSilent {
+      do { try await respond() } catch { return false }
+    }
     return unregisters
   }
 
