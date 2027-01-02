@@ -154,6 +154,8 @@ final class SecureChannelTerminalTests: OrbeTestCase {
     XCTAssertEqual(arrived.updates.map(\.message), [.closed(.notAllowed)])
     XCTAssertTrue(try pair.device.send(.clear, on: closed, sealedBy: limit))
     XCTAssertTrue(pair.device.takeOutput().isEmpty)
+    let next = try XCTUnwrap(pair.device.openTerminal(allowedBy: hello("open_terminal")))
+    XCTAssertFalse([closed, other].contains(next))
     assertFails(.rejected) { try pair.mac.acceptTerminal(self.request(closed)) }
   }
 

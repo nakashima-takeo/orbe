@@ -18,9 +18,10 @@ final class TerminalMessageTests: OrbeTestCase {
     XCTAssertEqual(String(bytes: encoded.content, encoding: .utf8), content, line: line)
   }
 
-  private func size(_ columns: Int = 80, _ rows: Int = 24, cell: Int = 16) -> TerminalRequest.Size?
-  {
-    TerminalRequest.Size(columns: columns, rows: rows, cellWidth: 8, cellHeight: cell)
+  private func size(
+    _ columns: Int = 80, _ rows: Int = 24, width: Int = 8, height: Int = 16
+  ) -> TerminalRequest.Size? {
+    TerminalRequest.Size(columns: columns, rows: rows, cellWidth: width, cellHeight: height)
   }
 
   func testTheRequestToOpenKeepsItsPublishedForm() throws {
@@ -98,11 +99,12 @@ final class TerminalMessageTests: OrbeTestCase {
 
   func testValuesOutsideTheLimitsAreNeitherReadNorMade() throws {
     for broken in [
-      size(0), size(2049), size(80, 0), size(80, 1025), size(cell: -1), size(cell: 4097),
+      size(0), size(2049), size(80, 0), size(80, 1025), size(width: -1), size(width: 4097),
+      size(height: -1), size(height: 4097),
     ] {
       XCTAssertNil(broken)
     }
-    let size = try XCTUnwrap(size(2048, 1024, cell: 0))
+    let size = try XCTUnwrap(size(2048, 1024, width: 0, height: 0))
     XCTAssertNil(TerminalRequest.ScreenRequest(size: size, historyRows: -1))
     XCTAssertNil(TerminalRequest.ScreenRequest(size: size, historyRows: 100_001))
     let name = String(repeating: "あ", count: 86)
@@ -134,6 +136,7 @@ final class TerminalMessageTests: OrbeTestCase {
       (129, #"{"foreground":0,"background":0,"palette":[\#(palette(256, "16777216"))]}"#),
       (129, #"{"foreground":-1,"background":0,"palette":[\#(palette(256, "0"))]}"#),
       (130, #"{"columns":80,"rows":0,"isInControl":true}"#),
+      (130, #"{"columns":0,"rows":24,"isInControl":true}"#),
       (130, #"{"columns":80,"rows":24}"#),
       (130, #"{"columns":80,"rows":24,"isInControl":true,"controller":"\#(name)"}"#),
       (131, #"{"historyRows":-1}"#), (131, #"{"historyRows":100001}"#), (134, "true"),
