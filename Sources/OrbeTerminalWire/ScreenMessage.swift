@@ -4,7 +4,7 @@ import OrbeTerminalCore
 public enum ScreenMessage: Equatable, Sendable {
   case launch(LaunchRequest)
   case open(TerminalID)
-  case view(TerminalID, name: String)
+  case view(TerminalID, name: String, owner: String? = nil)
   case takeControl
   case requestScreen(size: TerminalSize, encoding: ScreenEncoding, historyRows: Int? = nil)
   case input([UInt8])
@@ -25,11 +25,12 @@ public enum ScreenMessage: Equatable, Sendable {
   case keep(Data)
   case reportsApplied
   case leave
-  case discardInput
+  case discardInput(owner: String)
 
   // 一覧の 1 通に base64 で入るので、1 通の上限より小さくする。
   public static let keptLimit = 1024 * 1024
   public static let nameLimit = 256
+  public static let ownerLimit = 256
 }
 
 public struct LaunchRequest: Equatable, Sendable {
@@ -93,8 +94,8 @@ extension ScreenMessage {
     switch self {
     case .launch(let request): [Self.frame(.launch, WireLaunchRequest(value: request))]
     case .open(let id): [Self.frame(.open, WireOpenRequest(terminal: id.rawValue))]
-    case .view(let id, let name):
-      [Self.frame(.view, WireViewRequest(terminal: id.rawValue, name: name))]
+    case .view(let id, let name, let owner):
+      [Self.frame(.view, WireViewRequest(terminal: id.rawValue, name: name, owner: owner))]
     case .takeControl: [Frame(kind: Kind.takeControl.rawValue, payload: [])]
     case .requestScreen(let size, let encoding, let historyRows):
       [
@@ -122,7 +123,7 @@ extension ScreenMessage {
     case .keep(let value): [Frame(kind: Kind.keep.rawValue, payload: Array(value))]
     case .reportsApplied: [Frame(kind: Kind.reportsApplied.rawValue, payload: [])]
     case .leave: [Frame(kind: Kind.leave.rawValue, payload: [])]
-    case .discardInput: [Frame(kind: Kind.discardInput.rawValue, payload: [])]
+    case .discardInput(let owner): [Self.frame(.discardInput, WireInputOwner(owner: owner))]
     }
   }
 
@@ -140,7 +141,10 @@ extension ScreenMessage {
       case .open: content(WireOpenRequest.self).map { .open(TerminalID($0.terminal)) }
       case .view:
         content(WireViewRequest.self).flatMap {
-          $0.name.utf8.count <= Self.nameLimit ? .view(TerminalID($0.terminal), name: $0.name) : nil
+          guard $0.name.utf8.count <= Self.nameLimit,
+            $0.owner.map({ $0.utf8.count <= Self.ownerLimit }) != false
+          else { return nil }
+          return .view(TerminalID($0.terminal), name: $0.name, owner: $0.owner)
         }
       case .takeControl: .takeControl
       case .requestScreen:
@@ -165,7 +169,7 @@ extension ScreenMessage {
       case .keep: frame.payload.count <= Self.keptLimit ? .keep(Data(frame.payload)) : nil
       case .reportsApplied: .reportsApplied
       case .leave: .leave
-      case .discardInput: .discardInput
+      case .discardInput: content(WireInputOwner.self).map { .discardInput(owner: $0.owner) }
       case nil: nil
       }
     guard let message else { return nil }

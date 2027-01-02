@@ -8,14 +8,10 @@ import XCTest
 
 final class ViewerInputTests: OrbeTestCase {
   private final class Receiver: TerminalReceiver {
-    private let discarded = LockedBox(false)
-    var hasDiscarded: Bool { discarded.get() }
-
-    func receive(_ update: HostedTerminal.Update) {
-      if case .inputDiscarded = update { discarded.set(true) }
-    }
+    func receive(_ update: HostedTerminal.Update) {}
   }
 
+  private static let owner = "持ち主"
   private static let pasteStart = "\u{1b}[200~"
   private static let pasteEnd = "\u{1b}[201~"
   private static let text = String(repeating: "あいう\n", count: 2_000)
@@ -52,24 +48,24 @@ final class ViewerInputTests: OrbeTestCase {
       ("\u{1b}", "[200~ab" + end, "[200~" + end), (Self.pasteStart + "a", "b\r" + end, end),
       (Self.pasteStart + "a\u{1b}[2", "01~b", "01~"), (Self.pasteStart + end + "a", "b", ""),
     ] {
-      let input = ViewerInput()
+      let input = ViewerInput(owner: Self.owner)
       input.wrote(written.utf8, upToEnd: false)
       XCTAssertEqual(input.discard(unwritten.utf8), Array(ending.utf8), "\(written) \(unwritten)")
     }
     let (two, four) = (Array("é".utf8), Array("😀".utf8))
     for character in [two, Array("あ".utf8), four] {
-      let input = ViewerInput()
+      let input = ViewerInput(owner: Self.owner)
       input.wrote(character.prefix(1), upToEnd: false)
       XCTAssertEqual(input.discard(character.dropFirst() + two), Array(character.dropFirst()))
     }
   }
 
   func testTheNextKeyIsNotTheRestOfTheKeyWrittenBefore() {
-    let input = ViewerInput()
+    let input = ViewerInput(owner: Self.owner)
     input.wrote("\u{1b}".utf8, upToEnd: true)
     XCTAssertEqual(input.discard("\rls".utf8), [])
 
-    let paste = ViewerInput()
+    let paste = ViewerInput(owner: Self.owner)
     paste.wrote(Self.pasteStart.utf8, upToEnd: true)
     XCTAssertEqual(paste.discard("ls\r".utf8), Array(Self.pasteEnd.utf8), "印と中身が別の入力")
   }
@@ -78,7 +74,7 @@ final class ViewerInputTests: OrbeTestCase {
     for isBracketed in [true, false] {
       let received = try received(isBracketed ? "\u{1b}[?2004h" : "") { terminal, viewer in
         terminal.paste(Array(Self.text.utf8), from: viewer)
-        terminal.discardInput(from: viewer)
+        terminal.discardInput(of: Self.owner, in: DispatchGroup())
         terminal.paste(Array("late".utf8), from: viewer)
         terminal.write(Array("late".utf8), from: viewer)
       }
@@ -97,9 +93,35 @@ final class ViewerInputTests: OrbeTestCase {
     let received = try received("\u{1b}[?2004h") { terminal, viewer in
       terminal.write(Array(before.utf8))
       terminal.paste(Array(Self.text.utf8), from: viewer)
-      terminal.discardInput(from: viewer)
+      terminal.discardInput(of: Self.owner, in: DispatchGroup())
     }
     XCTAssertEqual(received, before + "end")
+  }
+
+  func testTheInputOfEveryScreenOfTheOwnerIsDiscarded() throws {
+    let before = String(repeating: "m", count: 5_000)
+    let received = try received("") { terminal, left in
+      func type(_ text: String, from viewer: Receiver) {
+        terminal.takeControl(for: viewer)
+        terminal.write(Array(text.utf8), from: viewer)
+      }
+      let (attached, other, later) = (Receiver(), Receiver(), Receiver())
+      terminal.attach(attached, as: .additional(name: "別の画面", owner: Self.owner))
+      terminal.attach(other, as: .additional(name: "別の画面", owner: "ほかの持ち主"))
+      terminal.write(Array(before.utf8))
+      type("left", from: left)
+      terminal.detach(left)
+      type("other", from: other)
+      type("attached", from: attached)
+
+      terminal.discardInput(of: Self.owner, in: DispatchGroup())
+
+      type("attached", from: attached)
+      terminal.detach(attached)
+      terminal.attach(later, as: .additional(name: "別の画面", owner: Self.owner))
+      type("later", from: later)
+    }
+    XCTAssertEqual(received, before + "other" + "later" + "end")
   }
 
   func testTheInputOfAScreenThatLeftIsWrittenToTheEnd() throws {
@@ -121,7 +143,7 @@ final class ViewerInputTests: OrbeTestCase {
     let shell = try host(.python(Self.reader, modes, reading.path, received.path))
     shell.waitForText("ready")
     let viewer = Receiver()
-    shell.terminal.attach(viewer, as: .additional(name: "別の画面"))
+    shell.terminal.attach(viewer, as: .additional(name: "別の画面", owner: Self.owner))
     shell.terminal.takeControl(for: viewer)
 
     operate(shell.terminal, viewer)

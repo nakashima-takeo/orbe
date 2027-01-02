@@ -93,6 +93,14 @@ public final class TerminalHostServer: @unchecked Sendable {
     return terminal
   }
 
+  func discardInput(
+    of owner: String, notifying queue: DispatchQueue, completion: @escaping @Sendable () -> Void
+  ) {
+    let group = DispatchGroup()
+    lock.withLock { terminals }.values.forEach { $0.discardInput(of: owner, in: group) }
+    group.notify(queue: queue, execute: completion)
+  }
+
   func runningTerminals() -> [RunningTerminal] {
     lock.withLock { terminals }.sorted { $0.key.rawValue < $1.key.rawValue }
       .compactMap { id, terminal in terminal.running(as: id) }

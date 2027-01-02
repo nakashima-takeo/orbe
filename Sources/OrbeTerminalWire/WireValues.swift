@@ -59,6 +59,11 @@ struct WireOpenRequest: Codable {
 struct WireViewRequest: Codable {
   var terminal: Int
   var name: String
+  var owner: String?
+}
+
+struct WireInputOwner: Codable {
+  var owner: String
 }
 
 struct WireScreenRequest: Codable {

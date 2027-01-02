@@ -1,3 +1,4 @@
+import Foundation
 import OrbeTerminalCore
 import OrbeTerminalWire
 
@@ -38,11 +39,12 @@ extension HostedTerminal {
     }
   }
 
-  func discardInput(from receiver: any TerminalReceiver) {
-    performForViewer(receiver) { [self] in
-      guard let input = $0.input else { return }
-      process.discard(input)
-      $0.receiver.receive(.inputDiscarded)
+  func discardInput(of owner: String, in group: DispatchGroup) {
+    queue.async(group: group) { [self] in
+      let inputs = process.unwrittenSources + viewers.all.compactMap(\.input)
+      for input in inputs where input.owner == owner && !input.isDiscarded {
+        process.discard(input)
+      }
     }
   }
 

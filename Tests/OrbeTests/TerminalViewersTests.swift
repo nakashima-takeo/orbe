@@ -21,7 +21,11 @@ final class TerminalViewersTests: OrbeTestCase {
     for (message, frame) in [
       (.view(TerminalID(7), name: "名前"), frame(22, #"{"name":"名前","terminal":7}"#)),
       (.takeControl, frame(23, "")),
-      (.discardInput, frame(24, "")),
+      (
+        .view(TerminalID(7), name: "名前", owner: "印"),
+        frame(22, #"{"name":"名前","owner":"印","terminal":7}"#)
+      ),
+      (.discardInput(owner: "印"), frame(24, #"{"owner":"印"}"#)),
       (
         .requestScreen(size: Self.size, encoding: .vt, historyRows: 5),
         frame(3, #"{"encoding":"vt","historyRows":5,"size":\#(screenSize)}"#)
@@ -40,12 +44,16 @@ final class TerminalViewersTests: OrbeTestCase {
       XCTAssertEqual(message.frames, [frame])
       XCTAssertEqual(HostMessage(frame), message)
     }
-    XCTAssertEqual(HostMessage.inputDiscarded.frames, [frame(149, "")])
-    XCTAssertEqual(HostMessage(frame(149, "")), .inputDiscarded)
+    let discarded = frame(149, #"{"owner":"印"}"#)
+    XCTAssertEqual(HostMessage.inputDiscarded(owner: "印").frames, [discarded])
+    XCTAssertEqual(HostMessage(discarded), .inputDiscarded(owner: "印"))
     let longest = String(repeating: "a", count: ScreenMessage.nameLimit)
     for (name, isReadable) in [(longest, true), (longest + "a", false)] {
-      let frame = ScreenMessage.view(TerminalID(7), name: name).frames[0]
-      XCTAssertEqual(ScreenMessage(frame) != nil, isReadable)
+      for message in [
+        .view(TerminalID(7), name: name), .view(TerminalID(7), name: "名前", owner: name),
+      ] as [ScreenMessage] {
+        XCTAssertEqual(ScreenMessage(message.frames[0]) != nil, isReadable)
+      }
     }
   }
 
@@ -233,9 +241,11 @@ final class TerminalViewersTests: OrbeTestCase {
     return main
   }
 
-  func viewer(of id: TerminalID, on host: TestTerminalHost) throws -> HostPeer {
+  func viewer(
+    of id: TerminalID, on host: TestTerminalHost, owner: String? = nil
+  ) throws -> HostPeer {
     let viewer = try host.peer()
-    viewer.send(.view(id, name: Self.name))
+    viewer.send(.view(id, name: Self.name, owner: owner))
     pumpMain(until: { viewer.isAttached }, "追加の画面が付く")
     return viewer
   }

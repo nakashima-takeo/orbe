@@ -1,4 +1,4 @@
-// 追加の画面 1 つの入力を、シェルにどこまで書いたか。捨てるときに、キーや文字の途中で切らず、貼り付けを開いたまま残さない。
+// 持ち主の印がある画面 1 つの入力を、シェルにどこまで書いたか。捨てるときに、キーや文字の途中で切らず、貼り付けを開いたまま残さない。
 // 端末のキューの中だけで使う。
 final class ViewerInput: @unchecked Sendable {
   private enum Unfinished {
@@ -16,9 +16,12 @@ final class ViewerInput: @unchecked Sendable {
   private static let pasteEnd = Array("201".utf8)
   private static let printable: ClosedRange<UInt8> = 0x20...0x7E
 
+  let owner: String
   private(set) var isDiscarded = false
   private var unfinished = Unfinished.nothing
   private var isPasting = false
+
+  init(owner: String) { self.owner = owner }
 
   func wrote(_ bytes: some Sequence<UInt8>, upToEnd isWhole: Bool) {
     for byte in bytes where !continues(with: byte) { begin(with: byte) }

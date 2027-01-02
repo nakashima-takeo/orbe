@@ -5,12 +5,19 @@ import OrbeTerminalWire
 final class TerminalViewer {
   enum Role: Equatable, Sendable {
     case main
-    case additional(name: String)
+    case additional(name: String, owner: String? = nil)
 
     var name: String? {
       switch self {
       case .main: nil
-      case .additional(let name): name
+      case .additional(let name, _): name
+      }
+    }
+
+    fileprivate var inputOwner: String? {
+      switch self {
+      case .main: nil
+      case .additional(_, let owner): owner
       }
     }
   }
@@ -39,7 +46,7 @@ final class TerminalViewer {
   init(_ receiver: any TerminalReceiver, as role: Role, size: TerminalSize) {
     self.receiver = receiver
     self.role = role
-    input = role == .main ? nil : ViewerInput()
+    input = role.inputOwner.map(ViewerInput.init)
     grid =
       role == .main
       ? TerminalGrid(columns: size.columns, rows: size.rows, isInControl: true, controller: nil)

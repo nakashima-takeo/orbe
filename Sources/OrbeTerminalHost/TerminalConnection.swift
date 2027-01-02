@@ -109,8 +109,10 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
       launchAfterInput()
     case .open(let id) where terminal == nil && launch == nil:
       bind(as: .main) { () throws(Refusal) in try server.terminal(id) }
-    case .view(let id, let name) where terminal == nil && launch == nil:
-      bind(as: .additional(name: name)) { () throws(Refusal) in try server.terminal(id) }
+    case .view(let id, let name, let owner) where terminal == nil && launch == nil:
+      bind(as: .additional(name: name, owner: owner)) { () throws(Refusal) in
+        try server.terminal(id)
+      }
     case .takeControl: terminal?.takeControl(for: self)
     case .requestScreen(let size, let encoding, let historyRows):
       requestScreen(as: encoding, historyRows: historyRows, size: size)
@@ -123,7 +125,6 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     case .pasteEnd:
       terminal?.paste(pasted, from: self)
       pasted = []
-    case .discardInput where isAdditional: terminal?.discardInput(from: self)
     case .resize(let size): terminal?.resize(size, from: self)
     case .apply(let settings): terminal?.apply(settings, from: self)
     case .setVisible(let isVisible): setVisible(isVisible)
@@ -133,6 +134,10 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     case .readText(let scrollback): readText(scrollback: scrollback)
     case .listTerminals:
       reply(server.runningTerminals().map { .listedTerminal($0) } + [.terminalListEnd])
+    case .discardInput(let owner):
+      server.discardInput(of: owner, notifying: queue) { [self] in
+        reply(.inputDiscarded(owner: owner))
+      }
     case .stopHost: lifetime.stop()
     case .swapHost(let executable) where terminal == nil && launch == nil:
       server.swap(to: HostExecutable(path: executable), requestedBy: self)
@@ -140,7 +145,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     case .keep(let value): terminal?.keep(value, from: self)
     case .reportsApplied: terminal?.removeAppliedReports(from: self)
     case .leave: terminal?.leave(self)
-    case .launch, .open, .view, .swapHost, .discardInput, nil:
+    case .launch, .open, .view, .swapHost, nil:
       reply(.unsupported(kind: frame.kind))
     }
   }
@@ -161,8 +166,9 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
       self.terminal = terminal
       self.role = role
       unsent.limit = role == .main ? .main : .additional
-      reply(.attached)
+      // 返事を見た側が別の接続から捨てるように求めても、この画面に届くように、先に付ける。
       terminal.attach(self, as: role)
+      reply(.attached)
     } catch {
       reply(.refused(error))
     }
@@ -219,7 +225,6 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     case .event(.exited(let exit)): self.exit = exit
     case .reports(let reports):
       unsent.append(HostMessage.reports(reports).frames, as: .reply, at: now())
-    case .inputDiscarded: unsent.append(HostMessage.inputDiscarded.frames, as: .reply, at: now())
     case .replaced: connection.close()
     }
     sendNext()
