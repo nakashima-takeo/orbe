@@ -117,6 +117,22 @@ final class RemoteWireTests: OrbeTestCase {
       answer as? NSDictionary, ["requestId": "r-1", "optionId": "a"], "前の版の Orbe は、知らない引数を断る")
   }
 
+  func testTheReasonForClosingIsReadEvenWhenANewerOrbeAddsOne() throws {
+    for (name, reason) in [
+      ("sleep", ConnectionClosing.Reason.sleep), ("quit", .quit), ("access_off", .accessOff),
+      ("later", .unknown),
+    ] {
+      let params = Data(#"{"reason":"\#(name)","later":1}"#.utf8)
+      XCTAssertEqual(
+        try JSONDecoder().decode(ConnectionClosing.self, from: params),
+        ConnectionClosing(reason: reason))
+    }
+    XCTAssertEqual(
+      String(
+        bytes: try JSONEncoder().encode(ConnectionClosing(reason: .accessOff)), encoding: .utf8),
+      #"{"reason":"access_off"}"#)
+  }
+
   func testTheRegistrationInfoKeepsItsPublishedForm() throws {
     let encoded = try XCTUnwrap(info().text().split(separator: ":").last)
     var fields = try XCTUnwrap(
@@ -166,6 +182,12 @@ final class RemoteWireTests: OrbeTestCase {
       with: JSONEncoder().encode(RegistrationRequest(name: "iPhone", commit: bytes)))
     XCTAssertEqual(
       register as? NSDictionary, ["name": "iPhone", "commit": bytes.base64EncodedString()])
+    let withTerminals = try JSONSerialization.jsonObject(
+      with: JSONEncoder().encode(
+        RegistrationRequest(name: "Mac", commit: bytes, usesTerminals: true)))
+    XCTAssertEqual(
+      withTerminals as? NSDictionary,
+      ["name": "Mac", "commit": bytes.base64EncodedString(), "usesTerminals": true])
     let confirm = try JSONSerialization.jsonObject(
       with: JSONEncoder().encode(RegistrationNonce(nonce: bytes)))
     XCTAssertEqual(confirm as? NSDictionary, ["nonce": bytes.base64EncodedString()])
