@@ -153,6 +153,43 @@ final class SettingsPaletteRelayTests: OrbeTestCase {
     XCTAssertEqual(settings.labels, ["接続を受け付ける  オン", "デバイスを登録", "通知の鍵"])
   }
 
+  func testEachFailureOfTheSetupIsToldAndTryingAgainLeadsToTheCode() throws {
+    let settings = try makeSettings()
+    let cloudflare = settings.cloudflare
+    try settings.saveRelay()
+    (cloudflare.workers, cloudflare.subdomain) = ([], nil)
+    settings.relay.refusal = .init(status: 404)
+    settings.open()
+    try settings.activate("デバイスを登録")
+    settings.wait(for: "もう一度設置")
+    try settings.activate("もう一度設置")
+    for step in [CloudflareFake.Call.accounts, .createSubdomain] {
+      cloudflare.faults[step] = [.refused(500, code: 10_013, message: "busy")]
+      try RelaySettings.answerAuthorization()
+      settings.wait(for: "再試行")
+      XCTAssertEqual(
+        settings.labels, ["中継サーバーを設置できませんでした（10013: busy）", "再試行", Self.withTailscale])
+      try settings.activate("再試行")
+    }
+
+    cloudflare.faults = [
+      .expose: [.refused(500)], .delete: Array(repeating: .refused(500), count: 3),
+    ]
+    try RelaySettings.answerAuthorization()
+    for gap in [3, 10] { settings.mac.clock.passPause(TimeInterval(gap)) }
+    settings.wait(for: "再試行")
+    let name = try XCTUnwrap(cloudflare.workers.first)
+    XCTAssertEqual(
+      settings.labels.first,
+      "中継サーバーを設置できませんでした（HTTP 500）。Cloudflare の画面で、\(name) を削除してください。")
+
+    settings.relay.refusal = nil
+    try settings.activate("再試行")
+    try RelaySettings.answerAuthorization()
+    settings.wait(for: "登録の情報をコピー")
+    XCTAssertEqual(settings.labels, [Self.installed, "登録の情報をコピー", Self.withTailscale])
+  }
+
   func testAFailureAfterLeavingIsShownUntilTheNextWork() throws {
     let settings = try makeSettings()
     settings.cloudflare.faults[.accounts] = [.held]
