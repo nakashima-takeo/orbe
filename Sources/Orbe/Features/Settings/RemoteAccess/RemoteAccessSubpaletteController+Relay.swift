@@ -18,6 +18,10 @@ extension RemoteAccessSubpaletteController {
     ].compactMap(\.self)
   }
 
+  var asksToRescan: Bool {
+    hasChangedRoute || (placement?.kind == .moved && !access.devices.isEmpty)
+  }
+
   // 終わった後に接続方法が変わっても、その作業で起きたことを伝える。
   private func text(of placement: RelayInstaller.Placement) -> String? {
     let keepsDevices = placement.route == .tailscale

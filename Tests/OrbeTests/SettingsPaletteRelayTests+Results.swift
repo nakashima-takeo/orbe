@@ -65,6 +65,29 @@ extension SettingsPaletteRelayTests {
     }
   }
 
+  func testTheRelayIsDeletedToTheEndAfterTheSettingsAreClosed() throws {
+    let settings = try makeSettings(registeredBy: .relay)
+    try startWork("削除", in: settings)
+    settings.palette.settleSubpalette()
+    pumpMain(until: { !settings.installer.state.isRunning })
+    XCTAssertNil(settings.mac.access.relay)
+    settings.open()
+    XCTAssertEqual(settings.palette.render.caption, "中継サーバーを削除しました。")
+    XCTAssertEqual(settings.labels, Self.list + ["接続方法  Cloudflare"])
+  }
+
+  func testADeviceIsNotRegisteredThroughTheRelayBeingDeleted() throws {
+    let settings = try makeSettings(registeredBy: .relay)
+    try startWork("削除", in: settings)
+    settings.palette.render.onEscape()
+    try settings.activate("デバイスを登録")
+    XCTAssertEqual(settings.palette.render.breadcrumb, "‹ ほかのデバイスとの接続 › 中継サーバー")
+    XCTAssertNil(settings.mac.access.registration)
+    settings.wait(for: "デバイスを登録")
+    XCTAssertEqual(settings.palette.render.caption, "中継サーバーを削除しました。")
+    XCTAssertNil(settings.mac.access.relay)
+  }
+
   func testWhileOffTheCodeIsPromisedForLater() throws {
     let settings = try makeSettings(registeredBy: .tailscale)
     try settings.saveRelay()

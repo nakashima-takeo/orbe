@@ -45,6 +45,9 @@ extension SettingsPaletteRelayTests {
     settings.mac.network.change()
     pumpMain(until: { settings.mac.access.status == .relay(.missing) })
     XCTAssertEqual(settings.row("中継サーバー")?.detail, "Example")
+    let route = settings.row("接続方法  Cloudflare")
+    XCTAssertEqual(route?.detail, "中継サーバーが見つかりません。「中継サーバー」から、もう一度設置してください。")
+    XCTAssertEqual(route?.failure, true)
     try settings.activate("中継サーバー")
     XCTAssertEqual(
       settings.labels,
@@ -123,6 +126,9 @@ extension SettingsPaletteRelayTests {
         "「Example」が許可されなかったため、変更しませんでした。許可の画面で、このアカウントを選択してください。",
         "再試行", "この Mac の情報だけを削除",
       ])
+    XCTAssertEqual(
+      settings.row("この Mac の情報だけを削除")?.detail,
+      "中継サーバーは残るので、Cloudflare の画面で削除してください。デバイスの登録もすべて削除されます。")
     settings.palette.render.onEscape()
     XCTAssertEqual(settings.selected?.label, "削除")
     settings.palette.render.onActivate()

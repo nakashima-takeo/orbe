@@ -110,6 +110,50 @@ final class SettingsPaletteRelayTests: OrbeTestCase {
     XCTAssertEqual(settings.selected?.label, "デバイスを登録")
   }
 
+  func testAnAuthorizationThatDoesNotArriveIsExplainedAfterTheUserReturns() throws {
+    let settings = try makeSettings()
+    settings.open()
+    try settings.startRegistration(by: "Cloudflare")
+    settings.returnToOrbe()
+    XCTAssertEqual(settings.labels, [Self.authorizing, "ブラウザーをもう一度開く"])
+    settings.mac.clock.advance(by: 60)
+    XCTAssertEqual(
+      settings.labels,
+      [
+        Self.authorizing + "許可した後もこの画面が進まない場合は、"
+          + "Cloudflare の「接続済みアプリケーション」で Orbe の許可を取り消してください。",
+        "ブラウザーをもう一度開く", "「接続済みアプリケーション」を開く",
+      ])
+    XCTAssertEqual(settings.selected?.label, "ブラウザーをもう一度開く")
+  }
+
+  func testARelayJustSetUpIsNotToldAsDeletedUntilTheWaitIsOver() throws {
+    for (subdomain, limit) in [("example", 60.0), (nil, 300)] {
+      let settings = try makeSettings()
+      settings.cloudflare.subdomain = subdomain
+      settings.relay.refusal = .init(status: 404)
+      settings.open()
+      try settings.startRegistration(by: "Cloudflare")
+      try RelaySettings.answerAuthorization()
+      func awaitMissing() {
+        pumpMain(until: { settings.mac.access.status == .relay(.missing) })
+      }
+      awaitMissing()
+      let waiting = settings.labels
+      XCTAssertEqual(waiting.count, 1)
+      XCTAssertEqual(waiting.first?.hasPrefix("中継サーバーに接続しています。"), true, "\(waiting)")
+      settings.mac.clock.advance(by: limit - 1)
+      settings.mac.network.change()
+      awaitMissing()
+      XCTAssertEqual(settings.labels, waiting)
+      settings.mac.clock.advance(by: 1)
+      settings.wait(for: "中継サーバーが見つかりません。Cloudflare の画面で削除された可能性があります。")
+      settings.relay.refusal = nil
+      settings.mac.network.change()
+      settings.wait(for: Self.copyRow)
+    }
+  }
+
   func testAFailureTellsWhyAndCanBeTriedAgain() throws {
     let settings = try makeSettings()
     settings.open()
@@ -159,7 +203,7 @@ final class SettingsPaletteRelayTests: OrbeTestCase {
     }
 
     cloudflare.faults = [
-      .expose: [.refused(500)], .delete: Array(repeating: .refused(500), count: 3),
+      .expose: [.refused(403)], .delete: Array(repeating: .refused(500), count: 3),
     ]
     try RelaySettings.answerAuthorization()
     for gap in [3, 10] { settings.mac.clock.passPause(TimeInterval(gap)) }
@@ -167,7 +211,7 @@ final class SettingsPaletteRelayTests: OrbeTestCase {
     let name = try XCTUnwrap(cloudflare.workers.first)
     XCTAssertEqual(
       settings.labels.first,
-      "中継サーバーを設置できませんでした（HTTP 500）。Cloudflare の画面で、\(name) を削除してください。")
+      "中継サーバーを設置できませんでした（HTTP 403）。Cloudflare の画面で、\(name) を削除してください。")
 
     settings.relay.refusal = nil
     try settings.activate("再試行")

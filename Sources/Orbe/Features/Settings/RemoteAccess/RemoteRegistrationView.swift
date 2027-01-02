@@ -18,7 +18,7 @@ enum RemoteRegistrationState {
 
   init(
     _ access: RemoteAccess, job: RelayInstaller.State, connecting: RelayStage,
-    l10n: LocalizationStore
+    isNewRelay: Bool, l10n: LocalizationStore
   ) {
     if let stage = job.stage(in: access.relay?.account.name) {
       self = .setup(stage)
@@ -40,6 +40,9 @@ enum RemoteRegistrationState {
       } else {
         self = Self.waiting(access.status, offer: offer, connecting: connecting, l10n: l10n)
       }
+    // 設置した直後の中継は、使えるようになる前にも、無いと返ることがある。
+    case .preparing where isNewRelay && access.status == .relay(.missing):
+      self = .setup(connecting)
     case .preparing:
       self = Self.waiting(access.status, offer: nil, connecting: connecting, l10n: l10n)
     case .ended(.declined): self = .ended(.settingsRemoteAccessDeclined)
@@ -95,6 +98,7 @@ struct RemoteRegistrationView: View {
 
   let state: RemoteRegistrationState
   let clock: TimerClock
+  let hasOwnScanNote: Bool
 
   @Environment(\.localization) private var l10n
 
@@ -103,7 +107,7 @@ struct RemoteRegistrationView: View {
       switch state {
       case .ready(let code, let offer):
         VStack(spacing: Theme.Space.tick) {
-          note(.settingsRemoteAccessScanNote)
+          if !hasOwnScanNote { note(.settingsRemoteAccessScanNote) }
           note(.settingsRemoteAccessPowerNote)
         }
         codeView(code)

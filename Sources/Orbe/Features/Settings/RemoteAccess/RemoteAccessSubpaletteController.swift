@@ -168,12 +168,15 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
   private func renderRegistration(
     by route: RemoteRoute, into palette: PaletteModel
   ) -> [RemoteAccessRows.Row] {
+    let isOverdue = watchOverdue()
     let state = RemoteRegistrationState(
       access, job: route == .relay ? job : .idle,
       connecting: .connecting(
-        takesMinutes: placement?.isSubdomainNew == true, isOverdue: watchOverdue()), l10n: l10n)
+        takesMinutes: placement?.isSubdomainNew == true, isOverdue: isOverdue),
+      isNewRelay: placement != nil && !isOverdue, l10n: l10n)
     if state.hasBody {
-      palette.customBody = AnyView(RemoteRegistrationView(state: state, clock: access.clock))
+      palette.customBody = AnyView(
+        RemoteRegistrationView(state: state, clock: access.clock, hasOwnScanNote: asksToRescan))
     }
     return RemoteAccessRows.registration(
       .init(
