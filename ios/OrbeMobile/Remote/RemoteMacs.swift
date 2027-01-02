@@ -107,7 +107,7 @@ import OrbeRemoteWire
     -> InstructionResult
   {
     let before = row(of: tab)?.stateChangedAt
-    readings.send(text, in: tab, at: before)
+    let conversation = readings.conversations[tab]?.conversation
     let request = SendInstructionRequest(tabId: tab.id, text: text, requestId: attempt)
     let reply = try await send(
       attempt.uuidString, to: tab.mac,
@@ -117,7 +117,7 @@ import OrbeRemoteWire
       })
     switch reply.outcome {
     case .sent:
-      readings.accept(in: tab)
+      readings.expect(text, in: tab, after: conversation)
       await wait { [weak self] in self?.row(of: tab)?.stateChangedAt != before }
       if row(of: tab)?.stateChangedAt == before { await read(.conversation(tab)) }
       return .started

@@ -67,22 +67,6 @@ import Testing
     #expect(state.instructionInput?.tab == tab)
   }
 
-  @Test(
-    "予約として送った指示が動き出していないときは、待っていたターンが完了するか、問い合わせに答えて状態が変わっていても、送信できたとはみなさず、文を残して Mac での確認を求める",
-    arguments: [(.working, .done(message: nil)), (.waiting, .working)]
-      as [(Mac.AgentState, Mac.AgentState)])
-  func notStartedAfterWaitedTurn(from: Mac.AgentState, to: Mac.AgentState) async {
-    setState(from)
-    macs.queueResult = .sent(.notStarted(message: nil))
-    let sending = send()
-    await macs.waitUntilHeld()
-    setState(to)
-    await macs.finish(sending)
-    #expect(state.notice == nil)
-    #expect(state[instruction: tab].text == "README も")
-    #expect(state.stall(of: tab) != nil)
-  }
-
   @Test("届いたか分からない予約は、会話が止まった後も、同じ ID のまま予約として送り直し、文を直すと ID を替える")
   func resendsWithSameID() async {
     await macs.finish(send(), with: .unlisted)

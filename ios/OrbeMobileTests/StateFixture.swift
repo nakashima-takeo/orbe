@@ -29,6 +29,12 @@ extension Conversation {
     conversation.isAwaitingResponse = true
     return conversation
   }
+
+  var sentHere: Conversation {
+    var conversation = inProgress
+    conversation.isPromptSentHere = true
+    return conversation
+  }
 }
 
 extension Detail.Body {

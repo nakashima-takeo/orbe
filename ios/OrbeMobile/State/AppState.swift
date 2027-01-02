@@ -276,7 +276,7 @@ extension AppState {
       do throws(Failure) {
         let outcome =
           isQueued
-          ? try await queue(draft, in: tab, attempt: attempt)
+          ? try await queue(draft, in: tab, since: since, attempt: attempt)
           : outcome(
             of: try await macs.instruct(tab, draft.instruction, attempt: attempt), in: tab,
             since: since, text: draft.text)

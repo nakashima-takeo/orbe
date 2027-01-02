@@ -30,11 +30,13 @@ enum ReadRow: Equatable, Sendable {
     let isDormant: Bool
     let holdsClearedMessage: Bool
     let startState: String?
-    let queued: [UUID]
+    var queued: [UUID]
   }
 
-  var stateChangedAt: RemoteTimestamp? {
-    if case .tab(let tab) = self { tab.stateChangedAt } else { nil }
+  fileprivate func isSameState(as other: ReadRow?) -> Bool {
+    guard case .tab(var tab) = self, case .tab(let before) = other else { return false }
+    tab.queued = before.queued
+    return tab == before
   }
 
   fileprivate var doneAt: Date? {
@@ -50,7 +52,6 @@ enum ReadRow: Equatable, Sendable {
 
 struct Readings {
   var conversations: [TabRef: Reading<Conversation>] = [:]
-  private var sent: [TabRef: SentInstruction] = [:]
   var screens: [TabRef: Reading<String>] = [:]
   var contents: [RequestRef: Reading<RequestContent>] = [:]
   var starts: [StartRef: Reading<Mac.Start.Content>] = [:]
@@ -58,14 +59,10 @@ struct Readings {
   var sources: [WorkspaceRef: Reading<WorktreeSources>] = [:]
   var latestSources: [WorkspaceRef: Reading<WorktreeSources>] = [:]
 
-  func conversation(of tab: TabRef) -> Reading<Conversation>? {
-    conversations[tab].map { sent[tab]?.applied(to: $0) ?? $0 }
-  }
-
   func completionDate(of source: Source) -> Date? {
     switch source {
     case .conversation(let tab):
-      guard let reading = conversation(of: tab), case .loaded = reading.value else { return nil }
+      guard let reading = conversations[tab], case .loaded = reading.value else { return nil }
       return reading.row.doneAt
     case .screen(let tab):
       guard let reading = screens[tab], case .loaded = reading.value else { return nil }
@@ -79,26 +76,29 @@ struct Readings {
     if let screen = screens[ref], screen.value != .failed, screen.row.isDone(at: done) {
       return true
     }
-    guard let reading = conversation(of: ref), reading.row.isDone(at: done),
-      let conversation = reading.conversation
+    guard let reading = conversations[ref], reading.row.isDone(at: done),
+      case .loaded(let conversation) = reading.value
     else { return false }
     return !tab.showsScreen(insteadOf: conversation)
   }
 
-  mutating func send(_ text: String, in tab: TabRef, at stateChangedAt: RemoteTimestamp?) {
-    sent[tab] = SentInstruction(
-      text: text, stateChangedAt: stateChangedAt, before: conversations[tab]?.conversation)
-  }
-
-  mutating func accept(in tab: TabRef) { sent[tab]?.isAwaitingStart = true }
-
-  fileprivate mutating func didRead(_ tab: TabRef, at row: ReadRow) {
-    if row.stateChangedAt != sent[tab]?.stateChangedAt { sent[tab]?.isAwaitingStart = false }
+  // 送信の結果が届く前に、指示が載った会話や、応答まで終わった会話を読み終えていることがある。
+  mutating func expect(_ prompt: String, in tab: TabRef, after before: Conversation?) {
+    guard let last = conversations[tab] else { return }
+    var read = last.conversation ?? before ?? Conversation()
+    let followed = read.followed(by: prompt)
+    if before.map(read.hasSameExchange) ?? (read.prompt != followed.prompt) {
+      read = followed
+    } else if read.isInProgress, read.response?.answersPrompt != true,
+      read.prompt == followed.prompt
+    {
+      read.isPromptSentHere = true
+    }
+    conversations[tab] = Reading(value: .loaded(read), row: last.row)
   }
 
   mutating func remove(_ mac: Mac.ID) {
     conversations = conversations.filter { $0.key.mac != mac }
-    sent = sent.filter { $0.key.mac != mac }
     screens = screens.filter { $0.key.mac != mac }
     contents = contents.filter { $0.key.mac != mac }
     starts = starts.filter { $0.key.mac != mac }
@@ -110,7 +110,7 @@ struct Readings {
   mutating func forget(_ source: Source, unless row: ReadRow) {
     switch source {
     case .conversation(let tab):
-      if let reading = conversation(of: tab), reading.row != row || reading.hasMessageWithoutState {
+      if let reading = conversations[tab], reading.row != row || reading.hasMessageWithoutState {
         conversations[tab] = nil
       }
     case .screen(let tab): if screens[tab]?.row != row { screens[tab] = nil }
@@ -128,7 +128,7 @@ struct Readings {
 
 extension RemoteMacs {
   func conversation(of tab: TabRef) -> Loading<Conversation> {
-    readings.conversation(of: tab)?.value ?? .loading
+    readings.conversations[tab]?.value ?? .loading
   }
 
   func screen(of tab: TabRef) -> Loading<String> { readings.screens[tab]?.value ?? .loading }
@@ -173,10 +173,8 @@ extension RemoteMacs {
     return switch source {
     case .conversation(let tab):
       await read(\.conversations, tab, row) { () throws(RequestFailure) in
-        let conversation = Conversation(
-          try await link.conversation(of: tab.id), at: row, after: readings.conversation(of: tab))
-        readings.didRead(tab, at: row)
-        return conversation
+        Conversation(
+          try await link.conversation(of: tab.id), at: row, after: readings.conversations[tab])
       }
     case .screen(let tab):
       await read(\.screens, tab, row) { () throws(RequestFailure) in
@@ -280,8 +278,14 @@ extension Conversation {
       self.message = message
       return
     }
-    isAwaitingResponse = tab.agentState != "done" && tab.agentState != "idle"
-    isInProgress = tab.agentState == "working" || tab.agentState == "waiting"
+    let isFinished = tab.agentState == "done" || tab.agentState == "idle"
+    let isSameExchange = before.map(hasSameExchange) == true
+    let isUnchanged = isSameExchange && row.isSameState(as: last?.row)
+    isAwaitingResponse = !isFinished || (isUnchanged && before?.isAwaitingResponse == true)
+    isInProgress =
+      tab.agentState == "working" || tab.agentState == "waiting"
+      || (isUnchanged && before?.isInProgress == true)
+    isPromptSentHere = isInProgress && isSameExchange && before?.isPromptSentHere == true
     guard !isAwaitingResponse, response?.answersPrompt != true else { return }
     if tab.agentState == "done" {
       message = tab.message
