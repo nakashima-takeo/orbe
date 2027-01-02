@@ -24,6 +24,7 @@ public final class MacLink {
   public private(set) var snapshotID: UUID?
   public private(set) var clockOffset: TimeInterval = 0
   public private(set) var canStartFromSources = false
+  public private(set) var canQueueInstructions = false
   @ObservationIgnored public var pushDestination: PushDestination? {
     didSet { if pushDestination != oldValue { registerPush() } }
   }
@@ -181,6 +182,7 @@ public final class MacLink {
     guard !Task.isCancelled else { throw .noResponse }
     clockOffset = offset
     canStartFromSources = verbs.isSuperset(of: Verb.neededToStartFromSources)
+    canQueueInstructions = verbs.contains(.cancelInstruction)
     self.state = state.inOrder
     snapshotID = UUID()
     mac.name = reply.macName
