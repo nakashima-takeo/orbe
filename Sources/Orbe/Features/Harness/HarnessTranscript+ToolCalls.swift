@@ -223,7 +223,7 @@ extension HarnessTranscript {
 
   private func finishTool(id: String, isStoppedByHandoff: Bool, into effect: inout Effect) {
     guard var entry = runningById.removeValue(forKey: id) else { return }
-    // claude と agy は、途中で打ち切られたツールも failed で返す。
+    // ACP v1 のツールの状態には中断を表すものが無く、打ち切られたツールも failed で返ることがある。
     if isStoppedByHandoff, entry.status == .failed { entry.status = .unknown }
     runningOrder.removeAll { $0 == id }
     finishedToolTitles[id] = entry.title
