@@ -42,6 +42,25 @@ extension L10n {
     .settingsRemoteAccessFailed: (
       "待ち受けを開始できませんでした（%@）", "Couldn’t start listening (%@)"
     ),
+    .settingsRemoteAccessRelayConnecting: (
+      "中継サーバーに接続しています", "Connecting to the relay server"
+    ),
+    .settingsRemoteAccessRelayWaiting: ("接続を待っています", "Waiting for connections"),
+    .settingsRemoteAccessRelayUnreachable: (
+      "中継サーバーに接続できません", "Can’t connect to the relay server"
+    ),
+    .settingsRemoteAccessRelayMissing: (
+      "中継サーバーが見つかりません。「中継サーバー」から、もう一度設置してください",
+      "The relay server wasn’t found. Set it up again from “Relay Server”"
+    ),
+    .settingsRemoteAccessRelayRefused: (
+      "中継サーバーに拒否されました。「中継サーバー」から、もう一度設置してください",
+      "The relay server refused the connection. Set it up again from “Relay Server”"
+    ),
+    .settingsRemoteAccessRelayLimitReached: (
+      "Cloudflare の無料枠の上限に達しました。%@に戻ります",
+      "The Cloudflare free plan limit has been reached. It resets at %@"
+    ),
     .settingsRemoteAccessRegister: ("デバイスを登録", "Register a Device"),
     .settingsRemoteAccessRegisterPaused: (
       "「接続を受け付ける」をオンにすると登録できます", "Turn on “Accept Connections” to register"

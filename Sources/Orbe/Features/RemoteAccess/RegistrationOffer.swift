@@ -1,11 +1,18 @@
 import Foundation
 import OrbeRemoteWire
 
+// 登録の情報を出す前の状態。つながる用意ができるまで続く。
+struct RegistrationPreparation {
+  let secret = RegistrationSecret()
+  // 接続を始めた時刻。中継を設置している間は無い。
+  var waitingSince: TimerClock.Instant?
+}
+
 struct RegistrationOffer {
   static let lifetime: TimeInterval = 5 * 60
   private static let nonceLimit = 3
 
-  let secret = RegistrationSecret()
+  let secret: RegistrationSecret
   let startedAt: Date
   let deadline: TimerClock.Instant
   private(set) var pending: PendingRegistration?
@@ -15,7 +22,8 @@ struct RegistrationOffer {
   // 番号を出した後は、ほかのデバイスと入れ替われない。
   private var reservedKey: PeerPublicKey?
 
-  init(date: Date, now: TimerClock.Instant) {
+  init(_ secret: RegistrationSecret, date: Date, now: TimerClock.Instant) {
+    self.secret = secret
     startedAt = date
     deadline = now + Self.lifetime
   }

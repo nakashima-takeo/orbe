@@ -11,7 +11,7 @@ struct PendingRegistration {
   let name: String
   let deviceKey: PeerPublicKey
   let confirmation: MacConfirmation
-  private let linkSecret: RegistrationSecret
+  let linkSecret: RegistrationSecret
   private(set) var candidate: Candidate?
   // 番号を出した後は、接続が切れて nil になっても、承認を待ち続ける。
   var visitor: RemoteVisitor?

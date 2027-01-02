@@ -9,7 +9,7 @@ enum RemoteRegistrationState {
   case registered(PendingRegistration.Candidate)
   case ended(L10nKey)
   case failed(String)
-  case unavailable(String, offer: RegistrationOffer)
+  case unavailable(String, offer: RegistrationOffer?)
 
   static let pixelsPerModule: CGFloat = 6
 
@@ -23,17 +23,22 @@ enum RemoteRegistrationState {
         self = .confirming(candidate, isConnected: pending.visitor != nil)
       } else if let text = try? access.registrationInfo?.text(), let code = Self.code(text) {
         self = .ready(code: code, offer: offer)
-      } else if access.status == .noTailnet {
-        self = .unavailable(l10n.string(.settingsRemoteAccessRegisterNoTailnet), offer: offer)
       } else {
-        self = .unavailable(RemoteAccessRows.statusText(access.status, l10n: l10n), offer: offer)
+        self = .unavailable(Self.obstacle(access, l10n: l10n), offer: offer)
       }
+    case .preparing: self = .unavailable(Self.obstacle(access, l10n: l10n), offer: nil)
     case .ended(.declined): self = .ended(.settingsRemoteAccessDeclined)
     case .ended(.triedTooOften): self = .ended(.settingsRemoteAccessTriedTooOften)
     case .ended(.keyFailed(let reason)):
       self = .failed(l10n.format(.settingsRemoteAccessKeyFailed, reason))
     case .ended(.expired), nil: self = .ended(.settingsRemoteAccessExpired)
     }
+  }
+
+  private static func obstacle(_ access: RemoteAccess, l10n: LocalizationStore) -> String {
+    access.status == .noTailnet
+      ? l10n.string(.settingsRemoteAccessRegisterNoTailnet)
+      : RemoteAccessRows.statusText(access.status, l10n: l10n)
   }
 
   static func code(_ text: String) -> CGImage? {
