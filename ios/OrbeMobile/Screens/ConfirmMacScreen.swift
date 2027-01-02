@@ -32,20 +32,22 @@ struct ConfirmMacScreen: View {
         }
       }
     }
-    ScreenFooter {
-      if let confirmation {
-        if !confirmation.isAccepted { choices(confirmation) }
-      } else if let failure, failure.needsNewCode {
-        Button("QR コードを読み取り直す") { _ = state.path.popLast() }
+    if confirmation?.isAccepted != true {
+      ScreenFooter {
+        if let confirmation {
+          choices(confirmation)
+        } else if let failure, failure.needsNewCode {
+          Button("QR コードを読み取り直す") { _ = state.path.popLast() }
+            .buttonStyle(ActionButtonStyle(style: .primary))
+        } else {
+          Button {
+            Task { await register() }
+          } label: {
+            Text(failure == nil ? "登録" : "再試行").sending(isRegistering)
+          }
           .buttonStyle(ActionButtonStyle(style: .primary))
-      } else {
-        Button {
-          Task { await register() }
-        } label: {
-          Text(failure == nil ? "登録" : "再試行").sending(isRegistering)
+          .disabled(isRegistering || Registration.deviceName(deviceName).isEmpty)
         }
-        .buttonStyle(ActionButtonStyle(style: .primary))
-        .disabled(isRegistering || Registration.deviceName(deviceName).isEmpty)
       }
     }
   }
