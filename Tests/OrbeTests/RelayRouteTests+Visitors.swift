@@ -6,6 +6,32 @@ import XCTest
 @testable import Orbe
 
 extension RelayRouteTests {
+  func testWhatADeviceSendsToAnotherRelayIsRefusedByTheRealOne() throws {
+    let (relay, other) = (try makeRelay(), try makeRelay())
+    let mac = makeMac()
+    try mac.access.saveRelay(relay.installation)
+    let info = try mac.offer(by: .relay)
+    let altered = RegistrationInfo(
+      macId: info.macId, macName: info.macName, endpoint: other.endpoint, macKey: info.macKey,
+      secret: info.secret, expiresAt: info.expiresAt)
+    _ = makePhone().register(altered)
+    pumpMain(until: { !other.tokens.isEmpty }, "すり替えた宛先へつながない")
+
+    var address = try XCTUnwrap(
+      URLComponents(url: relay.installation.url, resolvingAgainstBaseURL: false))
+    (address.scheme, address.path) = ("ws", "/1/device")
+    var request = URLRequest(url: try XCTUnwrap(address.url))
+    request.setValue(other.tokens[0].base64URL, forHTTPHeaderField: "Orbe-Token")
+    let hasEnded = LockedBox(false)
+    let task = URLSession.shared.webSocketTask(with: request)
+    defer { task.cancel() }
+    task.receive { _ in hasEnded.set(true) }
+    task.resume()
+    pumpMain(until: { hasEnded.get() }, "ほかの中継で得た値で、つながった")
+    XCTAssertEqual(
+      (task.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Orbe-Relay"), "refused")
+  }
+
   func testTheMacStopsWaitingOnlyWhileTooManyDevicesAreUnverified() throws {
     let relay = try makeRelay()
     let openings = LockedBox(0)

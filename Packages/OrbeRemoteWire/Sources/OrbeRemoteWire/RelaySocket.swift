@@ -166,7 +166,7 @@ extension RelaySocket.Role {
     address.path = path
     var request = URLRequest(url: address.url ?? relay)
     request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
-    for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+    for (name, value) in headers(for: relay) { request.setValue(value, forHTTPHeaderField: name) }
     return request
   }
 
@@ -182,20 +182,20 @@ extension RelaySocket.Role {
     }
   }
 
-  private var headers: [String: String] {
+  private func headers(for relay: URL) -> [String: String] {
     switch self {
     case .mac(let token, let secrets):
       [
         "Orbe-Token": token.base64URL,
-        "Orbe-Allow": secrets.map(Self.entry).joined(separator: ","),
+        "Orbe-Allow": secrets.map { Self.entry(of: $0, for: relay) }.joined(separator: ","),
       ]
-    case .device(let secret): ["Orbe-Token": secret.relayToken.base64URL]
+    case .device(let secret): ["Orbe-Token": secret.relayToken(for: relay).base64URL]
     }
   }
 
-  private static func entry(of secret: RegistrationSecret) -> String {
+  private static func entry(of secret: RegistrationSecret, for relay: URL) -> String {
     secret.registrationId.base64URL + ":"
-      + Data(SHA256.hash(data: secret.relayToken)).base64URL
+      + Data(SHA256.hash(data: secret.relayToken(for: relay))).base64URL
   }
 }
 

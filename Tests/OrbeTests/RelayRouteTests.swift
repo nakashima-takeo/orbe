@@ -185,7 +185,9 @@ final class RelayRouteTests: OrbeTestCase {
     XCTAssertEqual(try preparation(of: mac).waitingSince, mac.access.clock.now())
     XCTAssertEqual(mac.access.status, .relay(.connecting))
     XCTAssertNil(mac.access.registrationInfo)
-    mac.clock.advance(by: 10)
+    mac.clock.advance(by: 9)
+    XCTAssertEqual(mac.access.status, .relay(.connecting))
+    mac.clock.advance(by: 1)
     XCTAssertEqual(mac.access.status, .relay(.unreachable))
 
     mac.clock.advance(by: RegistrationOffer.lifetime)

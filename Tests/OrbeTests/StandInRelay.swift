@@ -26,6 +26,7 @@ final class StandInRelay {
   var isHolding = false
   private(set) var requests: [String] = []
   private(set) var messages: [Data] = []
+  private(set) var tokens: [Data] = []
   private let listener: RemoteListener
   private var visits: [Visit] = []
   private var held: [(message: Data, mac: Visit)] = []
@@ -76,10 +77,11 @@ final class StandInRelay {
   // つないでよければ、どちらの側かを返す。
   fileprivate func admit(_ request: [String: String], _ path: String) -> Result<Side, Refusal> {
     requests.append(path)
-    if let refusal { return .failure(refusal) }
     guard let token = request["orbe-token"].flatMap({ Data(base64URL: $0) }) else {
       return .failure(Refusal(status: 400))
     }
+    tokens.append(token)
+    if let refusal { return .failure(refusal) }
     if path == "/1/mac" {
       guard token == installation.token else {
         return .failure(Refusal(status: 403, reason: "refused"))
@@ -209,7 +211,10 @@ private final class Visit {
       relay?.didOpen(self)
     case .failure(let refusal):
       respond(
-        ["HTTP/1.1 \(refusal.status) Refused", "Content-Length: 0", "Connection: close"]
+        [
+          "HTTP/1.1 \(refusal.status) Refused", "Content-Length: 0", "Connection: close",
+          "Location: /elsewhere",
+        ]
           + (refusal.reason.map { ["Orbe-Relay: \($0)"] } ?? []))
       socket.closeAfterDelivery()
     case nil: hangUp()

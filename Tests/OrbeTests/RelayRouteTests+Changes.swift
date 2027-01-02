@@ -28,6 +28,7 @@ extension RelayRouteTests {
     let info = try awaitInfo(mac)
     XCTAssertEqual(info.endpoint, relay.endpoint)
     for (phone, link) in zip(phones, links) {
+      phone.tailnet.turn(isUp: false)
       mac.clock.advance(by: 1)
       awaitWaiting(mac)
       let registering = phone.register(info, known: link.mac)
@@ -70,8 +71,10 @@ extension RelayRouteTests {
     ]
     for (refusal, reason) in reasons {
       relay.refusal = refusal
+      let count = relay.count(of: "/1/device")
       XCTAssertEqual(
         try phone.register(info, known: link.mac).attempt.failure(), .unreachable(reason))
+      XCTAssertEqual(relay.count(of: "/1/device"), count + 1, "\(reason)")
     }
     XCTAssertEqual(phone.reveals, reveals, "ふつうの登録へ進んだ")
   }
@@ -102,9 +105,9 @@ extension RelayRouteTests {
     let link = try register(phone, on: mac, by: .tailscale)
     XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o500), 0)
     XCTAssertThrowsError(try mac.access.changeRoute(to: .relay))
-    var other = relay.installation
-    other = RelayInstallation(
-      url: other.url, token: .remoteNonce(), account: other.account, programHash: Data())
+    let other = RelayInstallation(
+      url: relay.installation.url, token: .remoteNonce(), account: relay.installation.account,
+      programHash: Data())
     XCTAssertThrowsError(try mac.access.saveRelay(other))
     XCTAssertEqual(chmod(TestScratch.caseDir.path, 0o700), 0)
     XCTAssertEqual(mac.access.route, .tailscale)

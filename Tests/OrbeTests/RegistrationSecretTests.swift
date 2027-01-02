@@ -13,6 +13,7 @@ private struct SecretVector: Decodable {
   let secret: Hex
   let registrationId: Hex
   let presharedKey: Hex
+  let relay: URL
   let relayToken: Hex
   let handshakeHash: Hex
   let macNonce: Hex
@@ -31,7 +32,9 @@ final class RegistrationSecretTests: OrbeTestCase {
       XCTAssertEqual(secret.bytes, vector.secret.data)
       XCTAssertEqual(secret.registrationId, vector.registrationId.data)
       XCTAssertEqual(secret.presharedKey, SymmetricKey(data: vector.presharedKey.data))
-      XCTAssertEqual(secret.relayToken, vector.relayToken.data)
+      XCTAssertEqual(secret.relayToken(for: vector.relay), vector.relayToken.data)
+      XCTAssertNotEqual(
+        secret.relayToken(for: vector.relay.appending(path: "/")), vector.relayToken.data)
     }
   }
 
