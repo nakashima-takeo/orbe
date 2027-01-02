@@ -32,13 +32,12 @@ export function newRegistration() {
   };
 }
 
-export async function startRelay(t, { wrapper } = {}) {
-  const macTokenBytes = secret(randomBytes(32));
-  const macToken = macTokenBytes.toString("base64url");
-  const output = [];
-  const miniflare = new Miniflare({
+export async function launch({ macToken, port = 0, wrapper, output = [] }) {
+  return new Miniflare({
     cf: false,
     enableDevRegistry: false,
+    host: "127.0.0.1",
+    port,
     verbose: true,
     handleStructuredLogs: ({ message }) => output.push(message),
     workers: [
@@ -55,13 +54,20 @@ export async function startRelay(t, { wrapper } = {}) {
           },
           env: {
             [room.name]: { type: "durable-object", worker: "relay", exportName: room.class_name },
-            MAC_TOKEN_HASH: { type: "text", value: hash(macTokenBytes) },
+            MAC_TOKEN_HASH: { type: "text", value: hash(macToken) },
           },
           exports: { [room.class_name]: { type: "durable-object", storage: "sqlite" } },
         },
       },
     ],
   });
+}
+
+export async function startRelay(t, { wrapper } = {}) {
+  const macTokenBytes = secret(randomBytes(32));
+  const macToken = macTokenBytes.toString("base64url");
+  const output = [];
+  const miniflare = await launch({ macToken: macTokenBytes, wrapper, output });
   const connections = [];
   t.after(async () => {
     for (const connection of connections) connection.disconnect();
