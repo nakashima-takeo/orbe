@@ -1,7 +1,7 @@
 ---
 title: worktree パレット
 description: ⌘⇧X でブランチ・worktree・Issue・PR を選び、worktree 作成からエージェント起動・掃除までを完結させる
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # worktree パレット
@@ -10,11 +10,11 @@ updated: 2027-01-01
 
 ## 構成とデータ供給
 
-専用 2 ペイン（左レール＋右ペイン＋下部プレビュー＋フッター）を持ち、一覧・掃除・最新化確認・ベース選択を同一の器に収め覚える近道を増やさない。git 管理外では「このディレクトリ」1 行の縮小カードになる。
+専用 2 ペイン（左レール＋右ペイン＋下部プレビュー＋フッター）を持ち、一覧・掃除・最新化確認・ベース選択を同一の器に収め覚える近道を増やさない。git 管理外では「このディレクトリ」1 行の縮小カードになる。管理下かを調べられなかったときは、始める場所を出さず、理由と再試行を示す。
 
 - **workspace 固定**: 開封時 workspace（[layout](../chrome/layout.md)）へ結び付き、作成中に別 workspace へ切り替わっても起動先・前回ベース保存先を変えない（削除時は中止）。
 - **2 層分離**: リポジトリ事実層（git 列挙〔rebase / bisect 途中の worktree も開始時ブランチへ対応付け → [git](../platform/git.md)〕・提示時 `fetch --prune`・gh 可否・remote 台帳・行き先・worktree 操作）とパレット層（使用状況・前回ベース・掃除分類・一覧組立）を分離。内部 fetch は `FETCH_HEAD` を書き換えない。
-- **デバイスからの開始との共有**: 行き先の決定・worktree の用意・タブを開く処理は、登録したデバイスからの[会話の開始](../control/start.md)と同じものを通す。パレットに残すのは、Enter の預かり・2 択・作成中と失敗の表示・前回ベースの記憶など、画面に関わるものだけ。
+- **デバイスからの開始との共有**: 行き先の決定・worktree の用意・タブを開く処理は、[デバイスからの会話の開始](../control/start.md)と共有する。パレットに残すのは、Enter の預かり・2 択・作成中と失敗の表示・前回ベースの記憶など、画面に関わるものだけ。
 - **fetch 着地境界**: 提示時 `git fetch --prune origin` は裏で並走させ他 git 操作を止めない（[git](../platform/git.md)）。fetch 値依存の経路（新規作成・リモート・origin 追跡ローカルの Enter）のみ「fetch 完了＋再列挙」着地を待ち、失敗時は手元 ref で続行。origin fetch は撃ち直さず、origin 以外の remote ベースのみ着地後に単体 fetch（`remote.<name>.fetch` 外は書かず設定不変）。
 - **描画と固定**: 列挙着地前はスケルトン表示で誤確定防止。Issue / PR はアプリ単一ストア（[github](../platform/github.md)）を共有。表示中の「タブ中」「使用中」は開封時点で固定し行移動を防ぐ（端末ホスト照合待ち中は掃除分類を始めない → [persistence](../platform/persistence.md)）。
 
@@ -31,7 +31,7 @@ updated: 2027-01-01
 
 ## 最新化（遅れたローカルブランチ）
 
-origin 追跡ローカルブランチが fast-forward 可能な遅れ（ahead 0・behind > 0）かつ作成先が登録 worktree と衝突しない場合のみ 2 択画面（「最新化して作成」／「そのまま作成」）へ入る。fetch → 祖先判定後、作成先再照合と `git fetch .` による完全 ref 更新を worktree 排他キュー内で行い、git 検査で非 fast-forward・他 worktree 衝突を防ぐ。失敗時は ref 無傷で戻す（fetch/FF 失敗は 2 択、衝突・作成失敗は一覧へ）。
+origin 追跡ローカルブランチが fast-forward 可能な遅れ（ahead 0・behind > 0）かつ作成先が登録 worktree と衝突しない場合のみ 2 択画面（「最新化して作成」／「そのまま作成」）へ入る。fetch → 祖先判定後、作成先再照合と `git fetch .` による完全 ref 更新を worktree 排他キュー内で行い、git 検査で非 fast-forward・他 worktree 衝突を防ぐ。fetch/FF の失敗は 2 択へ、衝突・作成の失敗は一覧へ戻す。進めた ref は、その後の作成が失敗しても元へ戻さない。
 
 ## 掃除（worktree の削除）
 

@@ -225,6 +225,9 @@ struct WorktreePaletteCard: View {
               case .item(let index, let item): itemRow(index, item)
               }
             }
+            if model.source.failure != nil {
+              WorktreePaletteEmptyNote(text: l10n.string(.worktreePaletteErrNotGitRepo))
+            }
             gitHubNote
             if let count = model.listSummary.crossCategoryCount {
               WorktreePaletteCrossCategoryHint(count: count) {

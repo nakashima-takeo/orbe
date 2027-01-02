@@ -55,9 +55,23 @@ final class ScmPanelTests: OrbeTestCase {
       panel = ScmPanel(root: GitWorktreeRoot.normalizedPath(dir.path))
       panel.isLive = true
       panel.isShown = true
-      if dir == broken { XCTAssertNil(panel.isManaged, "前提: git に訊く判定はまだ済んでいない") }
-      pumpMain(until: { self.panel.isManaged == false }, "\(dir.lastPathComponent): 管理外")
+      if dir == broken { XCTAssertNil(panel.opening, "前提: git に訊く判定はまだ済んでいない") }
+      pumpMain(
+        until: { self.panel.opening?.isOutside == true }, "\(dir.lastPathComponent): 管理外")
     }
+  }
+
+  func testRefreshAfterAFailureFindsThatTheRootIsNoLongerARepository() throws {
+    try FixtureGit(directory: repo.dir).makeUnreadable()
+    show(until: { $0.isUnavailable }, "調べ終わらない")
+    guard case .failed = panel.opening else { return XCTFail("失敗にならない") }
+    XCTAssertEqual(panel.listState, .none)
+
+    try FileManager.default.removeItem(at: repo.dir.appendingPathComponent(".git"))
+    panel.refresh()
+    XCTAssertNil(panel.opening)
+    XCTAssertEqual(panel.listState, .coming)
+    pumpMain(until: { self.panel.opening?.isOutside == true }, "再読込で管理外にならない")
   }
 
   func testStagingKeepsKnowingWhetherTheHeadIsPushed() throws {

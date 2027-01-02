@@ -22,6 +22,10 @@ extension WindowController {
       guard let self, let p, self.isActiveWorktreePalette(p) else { return }
       self.dismissPalette()
     }
+    p.onRetryOpening = { [weak self, weak p] in
+      guard let self, let p, self.isActiveWorktreePalette(p) else { return }
+      self.model.worktreePaletteProvider?.load()
+    }
     p.onOpenURL = { [weak self, weak p] url in
       guard let self, let p, self.isActiveWorktreePalette(p) else { return }
       ExternalOpener.open(url)

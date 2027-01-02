@@ -2,12 +2,12 @@ import Foundation
 
 extension ScmPanel {
   var listState: EditorListState {
-    if isManaged == false { return .none }
+    if isUnavailable { return .none }
     if tab == .graph {
       if commitTree.hasSelectableRows { return .rows }
-      return (isManaged == nil || isReadingGraph) ? .coming : .none
+      return (opening == nil || isReadingGraph) ? .coming : .none
     }
-    if isManaged == nil || changesArePending { return .coming }
+    if opening == nil || changesArePending { return .coming }
     return layout.items.isEmpty ? .none : .rows
   }
 

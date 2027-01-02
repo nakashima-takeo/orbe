@@ -6,7 +6,7 @@ import XCTest
 
 @MainActor
 final class WorktreePaletteLifecycleTests: OrbeTestCase {
-  private func controller(root: String) throws -> WindowController {
+  func controller(root: String) throws -> WindowController {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
       workspaces: [WorkspaceState(name: "main", rootPath: root, activeTab: 0, tabs: [])])
@@ -15,7 +15,7 @@ final class WorktreePaletteLifecycleTests: OrbeTestCase {
     return WindowController(window: OrbeWindowFake(), terminals: TabTerminalsFake())
   }
 
-  private func open(_ wc: WindowController) throws -> WorktreePaletteModel {
+  func open(_ wc: WindowController) throws -> WorktreePaletteModel {
     wc.showWorktreePalette()
     let palette = try XCTUnwrap(wc.model.worktreePalette)
     palette.chooseTarget(at: try XCTUnwrap(palette.targets.firstIndex(of: .shell)))

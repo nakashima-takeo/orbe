@@ -130,13 +130,25 @@ final class BranchPullRequest {
     lookUpPullRequest()
   }
 
+  func reopenRepositoryIfFailed() {
+    guard case .unavailable(.repositoryFailed) = answer, let files else { return }
+    files.reopenIfFailed()
+    if !files.isResolved { settle(.reading) }
+  }
+
   private func lookUpPullRequest() {
     guard watchers > 0, let files else { return }
     awaitingStatus = false
-    guard files.isResolved else { return }
-    guard let repo = files.repo else {
+    let repo: GitRepo
+    switch files.opening {
+    case nil: return
+    case .opened(let opened): repo = opened
+    case .outside:
       branch = nil
       return settle(.unavailable(.notGit))
+    case .failed(let failure):
+      branch = nil
+      return settle(.unavailable(.repositoryFailed(failure)))
     }
     guard let status = files.status else {
       awaitingStatus = true

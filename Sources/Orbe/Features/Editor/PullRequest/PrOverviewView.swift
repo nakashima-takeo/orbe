@@ -37,12 +37,12 @@ private struct PrNoticeContent: View {
         )
         .padding(.top, Self.buttonTop)
       }
-    case .unavailable(.failed(let failure)):
-      failed(PrPanelText.unavailable(.failed(failure), l10n))
     case .unavailable(let reason):
-      EditorMessage(
-        title: l10n.string(.editorPrUnavailableTitle),
-        lead: PrPanelText.unavailable(reason, l10n))
+      let text = PrPanelText.unavailable(reason, l10n)
+      switch reason {
+      case .failed, .repositoryFailed: failed(text)
+      default: EditorMessage(title: l10n.string(.editorPrUnavailableTitle), lead: text)
+      }
     case .pullRequest(let state):
       if let content = state.content {
         if panel.tab == .commits, content.commits.isEmpty {

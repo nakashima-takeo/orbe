@@ -4,9 +4,15 @@ enum WorktreePaletteSource: Equatable {
   case loading
   case directory(String)
   case repository(WorktreePaletteRepository)
+  case failed(GitFailure)
 
   var repository: WorktreePaletteRepository? {
     if case .repository(let repository) = self { return repository }
+    return nil
+  }
+
+  var failure: GitFailure? {
+    if case .failed(let failure) = self { return failure }
     return nil
   }
 }
@@ -146,7 +152,7 @@ enum WorktreePaletteListBuilder {
 
   static func build(_ input: Input) -> Output {
     switch input.source {
-    case .loading:
+    case .loading, .failed:
       return Output()
     case .directory(let path):
       return Output(sections: [
