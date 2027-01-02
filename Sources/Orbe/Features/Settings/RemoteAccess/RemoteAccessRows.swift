@@ -61,9 +61,7 @@ enum RemoteAccessRows {
         route.map {
           self.route($0, status: access.status, opensPage: !access.devices.isEmpty, l10n: l10n)
         },
-        access.relay.map {
-          relay($0, hasNewProgram: installer?.hasNewProgram(for: $0) == true, l10n: l10n)
-        },
+        access.relay.map { relay($0, hasNewProgram: settings.hasNewRelayProgram, l10n: l10n) },
         pushKey(settings, l10n: l10n),
       ].compactMap(\.self)
     guard !access.devices.isEmpty else { return rows }

@@ -5,6 +5,13 @@ struct RemoteAccessSettings {
   let installer: RelayInstaller?
   let pushKeys: PushKeyStore
   let chooseKeyFile: @MainActor () -> URL?
+
+  @MainActor var isRelayMissing: Bool { access.status == .relay(.missing) }
+
+  @MainActor var hasNewRelayProgram: Bool {
+    guard let relay = access.relay, !isRelayMissing else { return false }
+    return installer?.hasNewProgram(for: relay) == true
+  }
 }
 
 @MainActor
@@ -176,15 +183,13 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
 
   private func renderRelay(into palette: PaletteModel) -> [RemoteAccessRows.Row] {
     if let relay = access.relay, !job.isRunning {
-      let news =
-        installer?.hasNewProgram(for: relay) == true
-        ? l10n.string(.settingsRelayNewProgram) : ""
+      let news = settings.hasNewRelayProgram ? l10n.string(.settingsRelayNewProgram) : ""
       palette.caption = [notice, relay.account.name, relay.url.absoluteString, news]
         .filter { !$0.isEmpty }.joined(separator: "\n")
     }
     return RemoteAccessRows.relayPage(
       .init(
-        relay: access.relay, job: job, isMissing: access.status == .relay(.missing),
+        relay: access.relay, job: job, isMissing: settings.isRelayMissing,
         keepsDevices: keepsDevices, needsManualRevocation: needsManualRevocation), l10n: l10n)
   }
 

@@ -29,6 +29,34 @@ extension SettingsPaletteRelayTests {
         "登録の情報をコピー",
       ])
     XCTAssertEqual(settings.mac.access.devices.count, 0)
+    settings.palette.render.onEscape()
+    try settings.activate("中継サーバー")
+    XCTAssertEqual(settings.labels, ["もう一度設置", "削除"])
+  }
+
+  func testAMissingRelayIsToldWhereItIsSetUpAgain() throws {
+    let settings = try makeSettings(registeredBy: .relay)
+    try settings.saveRelay(programHash: Data([1]))
+    settings.relay.refusal = .init(status: 404)
+    settings.mac.network.change()
+    pumpMain(until: { settings.mac.access.status == .relay(.missing) })
+    XCTAssertEqual(settings.row("中継サーバー")?.detail, "Example")
+    try settings.activate("中継サーバー")
+    XCTAssertEqual(
+      settings.labels,
+      ["中継サーバーが見つかりません。Cloudflare の画面で削除された可能性があります。", "もう一度設置", "削除"])
+    XCTAssertEqual(settings.palette.render.rows.first?.failure, true)
+    XCTAssertEqual(settings.selected?.label, "もう一度設置")
+    XCTAssertEqual(settings.palette.render.caption, "Example\n\(RelaySettings.url)")
+
+    settings.relay.refusal = nil
+    settings.mac.network.change()
+    pumpMain(until: { settings.labels == ["もう一度設置", "削除"] }, "\(settings.labels)")
+    XCTAssertEqual(settings.selected?.label, "もう一度設置")
+    XCTAssertEqual(
+      settings.palette.render.caption, "Example\n\(RelaySettings.url)\n新しいプログラムがあります")
+    settings.palette.render.onEscape()
+    XCTAssertEqual(settings.row("中継サーバー")?.detail, "Example・新しいプログラムがあります")
   }
 
   func testTheRelayIsUpdatedMovedAndDeletedFromItsPage() throws {

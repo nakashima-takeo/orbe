@@ -25,11 +25,12 @@ extension RemoteAccessRows {
     } else if let failure = page.job.setupFailure {
       rows = setupFailure(failure, keepsDevices: page.keepsDevices, l10n: l10n)
     } else if let relay = page.relay {
-      rows = [
-        reinstall(
-          relay, replaces: page.isMissing && !page.keepsDevices, l10n: l10n),
-        delete(relay, keepsDevices: page.keepsDevices, l10n: l10n),
-      ]
+      rows =
+        (page.isMissing ? [self.failure(l10n.string(.settingsRelayMissing))] : []) + [
+          reinstall(
+            relay, replaces: page.isMissing && !page.keepsDevices, l10n: l10n),
+          delete(relay, keepsDevices: page.keepsDevices, l10n: l10n),
+        ]
     } else {
       rows = []
     }
