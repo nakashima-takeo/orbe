@@ -23,7 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   var windowController: WindowController!
   private var menuBarController: MenuBarController?
   private var jobRunner: JobRunner?
-  private var pushSender: PushSender?
+  var pushSender: PushSender?
   private var localCmdTap: CmdDoubleTapMonitor?
   private var globalCmdTap: CmdDoubleTapMonitor?
   private var launchOrigin: LaunchOrigin?
@@ -298,25 +298,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
-  private func beginShutdown(
-    for reason: QuitReason, windowController target: WindowController?, jobRunner: JobRunner?
-  ) -> [Task<Void, Never>] {
-    let jobs = MainActor.assumeIsolated { jobRunner?.beginShutdown() }
-    let harnesses = (target?.session).flatMap {
-      $0.needsDeferredHarnessShutdown ? $0.beginShutdownAllHarnesses() : nil
-    }
-    let worktreeStarts = MainActor.assumeIsolated { target?.session.cancelWorktreeStarts() }
-    let terminals = (target?.terminals).map { terminals in
-      Task { @MainActor in
-        switch reason {
-        case .quit: await terminals.stopAll()
-        case .update: await terminals.leaveAll()
-        }
-      }
-    }
-    return [jobs, harnesses, worktreeStarts, terminals].compactMap { $0 }
-  }
-
   @MainActor
   private func completeDeferredTermination() {
     guard terminationState == .shuttingDown else { return }
@@ -352,32 +333,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 extension AppDelegate {
-  @MainActor
-  private func openToDevices() {
-    guard let access = RemoteAccess.forThisMac(), let keys = PushKeyStore.forThisMac() else {
-      return
-    }
-    windowController.remoteAccess = access
-    windowController.pushKeys = keys
-    windowController.session.connect(access)
-    pushSender = PushSender(session: windowController.session, access: access, keys: keys)
-    let notifications = NSWorkspace.shared.notificationCenter
-    notifications.addObserver(
-      self, selector: #selector(willSleepRemoteAccess), name: NSWorkspace.willSleepNotification,
-      object: nil)
-    notifications.addObserver(
-      self, selector: #selector(didWakeRemoteAccess), name: NSWorkspace.didWakeNotification,
-      object: nil)
-  }
-
-  @objc private func willSleepRemoteAccess() {
-    MainActor.assumeIsolated { windowController.remoteAccess?.willSleep() }
-  }
-
-  @objc private func didWakeRemoteAccess() {
-    MainActor.assumeIsolated { windowController.remoteAccess?.didWake() }
-  }
-
   private func startOutsideWork() {
     ControlServer.shared.start(
       target: windowController.session, screen: windowController)
@@ -386,6 +341,26 @@ extension AppDelegate {
       pushSender?.start()
       jobRunner?.isAwaitingTabs = false
     }
+  }
+
+  private func beginShutdown(
+    for reason: QuitReason, windowController target: WindowController?, jobRunner: JobRunner?
+  ) -> [Task<Void, Never>] {
+    let jobs = MainActor.assumeIsolated { jobRunner?.beginShutdown() }
+    let harnesses = (target?.session).flatMap {
+      $0.needsDeferredHarnessShutdown ? $0.beginShutdownAllHarnesses() : nil
+    }
+    let worktreeStarts = MainActor.assumeIsolated { target?.session.cancelWorktreeStarts() }
+    let relay = MainActor.assumeIsolated { target?.relayInstaller?.beginShutdown() }
+    let terminals = (target?.terminals).map { terminals in
+      Task { @MainActor in
+        switch reason {
+        case .quit: await terminals.stopAll()
+        case .update: await terminals.leaveAll()
+        }
+      }
+    }
+    return [jobs, harnesses, worktreeStarts, relay, terminals].compactMap { $0 }
   }
 
   // ControlServer.stop() は、外からの受け口を閉じない。残すと、終了の処理の間もデバイスがつなぎ直せる。

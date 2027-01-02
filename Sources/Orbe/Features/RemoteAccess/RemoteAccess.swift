@@ -75,7 +75,7 @@ final class RemoteAccess {
     expectedPeers.update(contents, nil)
   }
 
-  static func forThisMac(offersRelay: Bool = false) -> RemoteAccess? {
+  static func forThisMac(offersRelay: Bool) -> RemoteAccess? {
     StateDir.base().map { stateDir in
       RemoteAccess(
         server: .shared, file: RemoteAccessFile(directory: stateDir),
