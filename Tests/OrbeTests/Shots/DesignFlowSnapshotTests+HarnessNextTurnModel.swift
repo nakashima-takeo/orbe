@@ -50,6 +50,8 @@ extension DesignFlowSnapshotTests {
           ("applied_same_cli", { show(.applied, sonnet) }),
           ("long_name", { show(.running, longName) }),
           ("failed_same_cli", { show(.failed, sonnet) }),
+          ("handing_off", { show(.handingOff, codex) }),
+          ("handoff_failed", { show(.handoffFailed, codex) }),
         ])
     }
   }
@@ -60,6 +62,8 @@ extension DesignFlowSnapshotTests {
     case switching
     case applied
     case failed
+    case handingOff
+    case handoffFailed
   }
 
   private func report(
@@ -67,12 +71,13 @@ extension DesignFlowSnapshotTests {
   ) {
     let next = "テストも追加してください"
     let isApplied = stage == .applied
+    let hasFailed = stage == .failed || stage == .handoffFailed
     let kind = isApplied ? selection?.kind ?? .claude : .claude
     let model = isApplied ? selection?.modelId ?? "opus" : "opus"
     let effort = isApplied ? (kind == .codex ? "ultra" : "medium") : "high"
     scene.report(
       kind: kind, model: model, effort: effort,
-      hasRunningTurn: stage != .failed,
+      hasRunningTurn: !hasFailed,
       isModelSwitching: stage == .switching, state: stage == .switching ? .connecting : nil)
     guard var source = scene.stream.previewSource else { return }
     source.entriesBySession["s1"] = entries(
@@ -82,16 +87,25 @@ extension DesignFlowSnapshotTests {
     case .switching:
       source.nextTurnModel?.phase = .applying
       source.refusesSteering = true
-    case .failed:
+    case .handingOff:
+      source.nextTurnModel?.phase = .applying
+      source.refusesSteering = true
+      source.isRootTurnRunning = true
+    case .failed, .handoffFailed:
       source.nextTurnModel?.phase = .failed(
         .init(changesCLI: selection?.kind == .codex, returnsInput: true))
     case .running, .queued, .applied: break
     }
     source.queuedHumanInputs =
-      stage == .queued || stage == .switching ? [HarnessQueuedInput(next)] : []
+      switch stage {
+      case .queued, .switching: [HarnessQueuedInput(next)]
+      case .handingOff:
+        [HarnessQueuedInput(next), HarnessQueuedInput("最後に変更点をまとめてください")]
+      case .running, .applied, .failed, .handoffFailed: []
+      }
     scene.stream.previewSource = source
     scene.stream.composer.replaceDraftProgrammatically(
-      stage == .failed ? next : "", discardUndo: true)
+      hasFailed ? next : "", discardUndo: true)
     scene.stream.reloadAll()
   }
 
@@ -115,6 +129,15 @@ extension DesignFlowSnapshotTests {
       completed(48_300),
       human("同じ競合がほかの画面にもないか調べてください"),
     ]
+    if stage == .handingOff || stage == .handoffFailed {
+      entries += [
+        .message(text: "設定画面に同じ競合が 1 件あります。同じ方法で直します。"),
+        .tool(
+          HarnessToolEntry(
+            id: "t1", title: "swift test --filter SettingsTests", kind: "execute",
+            status: .unknown, content: [], output: "")),
+      ]
+    }
     if stage == .switching || stage == .applied || stage == .failed {
       entries += [.message(text: "設定画面に同じ競合が 1 件あり、同じ方法で直しました。"), completed(188_000)]
     }
@@ -132,7 +155,7 @@ extension DesignFlowSnapshotTests {
         human(next),
       ]
     }
-    if stage == .failed {
+    if stage == .failed || stage == .handoffFailed {
       entries.append(
         .model(
           HarnessModelEntry(
@@ -141,6 +164,9 @@ extension DesignFlowSnapshotTests {
               ? HarnessACPError.spawnFailed(executable: "codex-acp", errno: EACCES)
                 .errorDescription
               : HarnessMessages.modelNotInOptions("sonnet"))))
+    }
+    if stage == .handoffFailed {
+      entries.append(.outcome(.cancelled(cause: .modelSwitchFailed)))
     }
     return entries
   }

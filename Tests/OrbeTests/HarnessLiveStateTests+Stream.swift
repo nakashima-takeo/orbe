@@ -164,6 +164,30 @@ extension HarnessLiveStateTests {
     XCTAssertEqual(idleAll.displayedPhase, .completed)
   }
 
+  func testLiveActivityStaysVisibleWhileARunningTurnIsHandedToTheNextTurnModel() {
+    let startedAt = Date(timeIntervalSince1970: 100)
+    for (isRunning, expected) in [
+      (
+        true,
+        HarnessStreamLiveActivity.Mode.active(
+          phase: .thinking, tool: nil, thoughtExcerpt: nil, startedAt: startedAt)
+      ), (false, .hidden),
+    ] {
+      let activity = HarnessStreamLiveActivity.derive(
+        .init(
+          isLive: true, activeDisplayedSessionId: "s1",
+          sessions: [makeSummary(id: "s1", seq: 1, parentId: nil, state: .working)],
+          inquiries: [], displayedWaits: [],
+          liveProgressById: [
+            "s1": HarnessSessionLiveProgress(
+              sessionId: "s1", phase: .thinking, tool: nil, turnStartedAt: startedAt)
+          ],
+          displayedThoughtExcerpt: nil, isApplyingNextTurnModel: true,
+          isRootTurnRunning: isRunning))
+      XCTAssertEqual(activity.mode, expected, "ターンが動いているか: \(isRunning)")
+    }
+  }
+
   func testLiveActivityWaitingChildrenCollectsWorkingDescendantsAndActiveWaitsOnly() {
     let tParent = Date(timeIntervalSince1970: 500)
     let s1 = makeSummary(id: "s1", seq: 1, parentId: nil, state: .waitingChild)
