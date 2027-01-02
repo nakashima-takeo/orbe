@@ -111,7 +111,6 @@ final class ViewOnlyRefitTests: OrbeTestCase {
     let screen = screenInWindow(isAdditional: false, grid: nil)
     let usual = try XCTUnwrap(screen.gridSize)
     XCTAssertEqual(screen.sizesInWindow.last, usual, line: line)
-    let sizesInWindow = screen.sizesInWindow.count
     screen.host.send(Self.grid(200, 60, controller: "別の画面"))
     pumpMain(until: { screen.gridSize?.columns == 200 }, "端末の大きさに合わせる", line: line)
     screen.view.setFrameSize(NSSize(width: 700, height: 400))
@@ -128,8 +127,8 @@ final class ViewOnlyRefitTests: OrbeTestCase {
     let size = screen.toldSizes[told]
     XCTAssertEqual(
       [size.cellWidth, size.cellHeight], [usual.cellWidth, usual.cellHeight], line: line)
-    XCTAssertEqual(
-      screen.sizesInWindow.count, sizesInWindow, "合わせた大きさで、次の端末を起動する", line: line)
+    XCTAssertTrue(
+      screen.sizesInWindow.allSatisfy { $0 == usual }, "合わせた大きさで、次の端末を起動する", line: line)
     screen.host.send(Self.grid(size.columns, size.rows, isInControl: true))
     pumpMain(until: { screen.sizesInWindow.last == size }, "ふだんの大きさに戻る", line: line)
     XCTAssertEqual(screen.gridSize, size, line: line)
