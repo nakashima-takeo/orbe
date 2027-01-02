@@ -25,16 +25,19 @@ extension RemoteAccessRows {
   static func alternative(
     _ route: RemoteRoute, hasRelay: Bool, l10n: LocalizationStore
   ) -> Row {
-    switch route {
-    case .tailscale:
-      action(
-        .registerBy(.tailscale), .settingsRouteRegisterWithTailscale, pinned: true,
-        note: [l10n.string(.settingsRouteRegisterWithTailscaleNote)], l10n: l10n)
-    case .relay:
-      action(
-        .registerBy(.relay), .settingsRouteRegisterWithoutTailscale, pinned: true,
-        note: [registerNote(asksPermission: !hasRelay, l10n: l10n)], l10n: l10n)
-    }
+    var row =
+      switch route {
+      case .tailscale:
+        action(
+          .registerBy(.tailscale), .settingsRouteRegisterWithTailscale, pinned: true,
+          note: [l10n.string(.settingsRouteRegisterWithTailscaleNote)], l10n: l10n)
+      case .relay:
+        action(
+          .registerBy(.relay), .settingsRouteRegisterWithoutTailscale, pinned: true,
+          note: [registerNote(asksPermission: !hasRelay, l10n: l10n)], l10n: l10n)
+      }
+    row.item.needsExplicitSelection = true
+    return row
   }
 
   static func changePage(

@@ -83,11 +83,6 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
     rows.indices.contains(host.selectedIndex) ? rows[host.selectedIndex] : nil
   }
 
-  // 選べる行が 1 つだけのときの選択は、利用者が選んだものではない。
-  private var chosenRow: RemoteAccessRows.Kind? {
-    rows.indices.filter { host.isRowEnabled(at: $0) }.count > 1 ? selectedRow : nil
-  }
-
   func render(into palette: PaletteModel) -> Int? {
     leaveMissingPage()
     palette.query = ""
@@ -106,7 +101,7 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
     guard let pending = pendingSelection else { return nil }
     pendingSelection = nil
     if let index = rows.firstIndex(of: pending), palette.rows[index].enabled { return index }
-    return palette.rows.firstIndex(where: \.enabled)
+    return palette.automaticSelection
   }
 
   private func leaveMissingPage() {
@@ -313,7 +308,7 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
   }
 
   func rebuildKeepingSelection() {
-    pendingSelection = pendingSelection ?? chosenRow ?? .copy
+    pendingSelection = pendingSelection ?? selectedRow ?? .copy
     host.requestRebuild()
   }
 

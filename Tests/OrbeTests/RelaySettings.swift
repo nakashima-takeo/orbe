@@ -49,7 +49,9 @@ final class RelaySettings {
 
   var selected: PaletteModel.RowItem? {
     let render = palette.render
-    return render.rows.indices.contains(render.selected) ? render.rows[render.selected] : nil
+    guard render.rows.indices.contains(render.selected) else { return nil }
+    let row = render.rows[render.selected]
+    return row.enabled ? row : nil
   }
 
   func row(_ label: String) -> PaletteModel.RowItem? {

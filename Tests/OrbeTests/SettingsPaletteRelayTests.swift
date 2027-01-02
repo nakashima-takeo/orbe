@@ -122,9 +122,58 @@ final class SettingsPaletteRelayTests: OrbeTestCase {
     XCTAssertEqual(settings.installer.state, .idle)
     XCTAssertEqual(settings.labels, [Self.withoutTailscale])
     XCTAssertNotNil(settings.palette.render.customBody)
+
+    XCTAssertNil(settings.selected)
+    settings.palette.render.onActivate()
+    XCTAssertEqual(settings.labels, [Self.withoutTailscale], "選んでいないのに、接続方法が替わった")
     settings.mac.monitor.change(to: RemoteMac.loopback)
     settings.wait(for: "登録の情報をコピー")
-    XCTAssertEqual(settings.selected?.label, "登録の情報をコピー", "前の画面のただ 1 つの行が選ばれたまま残る")
+    XCTAssertEqual(settings.selected?.label, "登録の情報をコピー")
+  }
+
+  func testPressingEnterAgainDoesNotChangeTheRoute() throws {
+    let settings = try makeSettings()
+    try settings.saveRelay()
+    settings.relay.refusal = .init(status: 503)
+    settings.open()
+    XCTAssertEqual(settings.selected?.label, "デバイスを登録")
+    settings.palette.render.onActivate()
+    let connecting = ["中継サーバーに接続しています。", Self.withTailscale]
+    XCTAssertEqual(settings.labels, connecting)
+    XCTAssertNil(settings.selected)
+    settings.palette.render.onActivate()
+    XCTAssertEqual(settings.labels, connecting, "選んでいないのに、接続方法が替わった")
+
+    settings.relay.refusal = .init(status: 429)
+    settings.mac.network.change()
+    pumpMain(until: { settings.labels.first?.contains("無料枠の上限") == true })
+    XCTAssertNil(settings.selected)
+    settings.palette.render.onActivate()
+    XCTAssertEqual(settings.labels.last, Self.withTailscale, "選んでいないのに、接続方法が替わった")
+
+    settings.relay.refusal = nil
+    settings.mac.network.change()
+    settings.wait(for: "登録の情報をコピー")
+    XCTAssertEqual(settings.selected?.label, "登録の情報をコピー")
+  }
+
+  func testTheOtherRouteIsUsedOnceItsRowIsChosen() throws {
+    let settings = try makeSettings()
+    try settings.saveRelay()
+    settings.relay.refusal = .init(status: 503)
+    settings.open()
+    try settings.activate("デバイスを登録")
+    settings.palette.render.onDown()
+    XCTAssertEqual(settings.selected?.label, Self.withTailscale)
+    settings.relay.refusal = nil
+    settings.mac.network.change()
+    settings.wait(for: "登録の情報をコピー")
+    XCTAssertEqual(settings.selected?.label, Self.withTailscale, "利用者が選んだ行から、選択が移った")
+    settings.palette.render.onActivate()
+    XCTAssertEqual(settings.labels, [Self.withoutTailscale])
+    settings.palette.render.onTapRow(0)
+    settings.wait(for: "登録の情報をコピー")
+    XCTAssertEqual(settings.labels, ["登録の情報をコピー", Self.withTailscale])
   }
 
   func testAFailureTellsWhyAndCanBeTriedAgain() throws {
