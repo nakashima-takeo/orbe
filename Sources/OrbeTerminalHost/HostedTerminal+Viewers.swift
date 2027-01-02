@@ -46,10 +46,7 @@ extension HostedTerminal {
 
   func discardInput(of owner: String, in group: DispatchGroup) {
     queue.async(group: group) { [self] in
-      let inputs = process.unwrittenSources + viewers.all.compactMap(\.input)
-      for input in inputs where input.owner == owner && !input.isDiscarded {
-        process.discard(input)
-      }
+      process.discardInput(of: owner, attached: viewers.all.compactMap(\.input))
     }
   }
 

@@ -9,6 +9,8 @@ final class ViewerInput: @unchecked Sendable {
 
   init(owner: String?) { self.owner = owner }
 
+  var isPasting: Bool { written.isPasting }
+
   func wrote(_ bytes: some Sequence<UInt8>, upToEnd isWhole: Bool) {
     written.append(bytes, upToEnd: isWhole)
   }

@@ -59,6 +59,8 @@ final class PtyProcess: @unchecked Sendable {
   private static let hangUpIntervalLimit = 1.0
   private static let readSize = 64 * 1024
   private static let unwrittenReplyLimit = 1024 * 1024
+  // Swift からは参照できない `_POSIX_VDISABLE` の値。
+  private static let disabledCharacter: UInt8 = 0xFF
 
   private var shell: RunningShell
   private let queue: DispatchQueue
@@ -69,6 +71,8 @@ final class PtyProcess: @unchecked Sendable {
   private var watcher: DispatchSourceProcess?
   private var unwrittenReplySize: Int
   private var isHoldingWrites = false
+  // シェルに書いた行が途中のとき、その続きを最後に書いた画面。
+  private var unfinishedLineSource: ViewerInput?
   private var shellExit: ShellExit?
   private var onOutput: ((UnsafeRawBufferPointer) -> Void)?
   private var onRunningEnd: (() -> Void)?
@@ -116,9 +120,13 @@ final class PtyProcess: @unchecked Sendable {
   }
 
   var isReadingPassword: Bool {
-    var attributes = termios()
-    guard shellExit == nil, tcgetattr(shell.pty, &attributes) == 0 else { return false }
+    guard let attributes else { return false }
     return attributes.c_lflag & tcflag_t(ICANON) != 0 && attributes.c_lflag & tcflag_t(ECHO) == 0
+  }
+
+  private var attributes: termios? {
+    var attributes = termios()
+    return shellExit == nil && tcgetattr(shell.pty, &attributes) == 0 ? attributes : nil
   }
 
   func resize(_ size: TerminalSize) {
@@ -140,21 +148,52 @@ final class PtyProcess: @unchecked Sendable {
     if source?.isDiscarded != true { enqueue(input, isReply: false, from: source) }
   }
 
-  // 画面が離れた後も、書いていない入力には、届けた画面の記録が残る。
-  var unwrittenSources: [ViewerInput] { shell.unwritten.compactMap(\.source) }
-
   // 離れた画面の貼り付けの続きは、もう届かない。
   func finish(_ source: ViewerInput) {
     let unwritten = shell.unwritten.filter { $0.source === source }.map(\.bytes)
     enqueue(source.ending(after: unwritten), isReply: false, from: source)
   }
 
-  func discard(_ source: ViewerInput) {
+  // 画面が離れた後も、書いていない入力には、届けた画面の記録が残る。
+  var unwrittenSources: [ViewerInput] { shell.unwritten.compactMap(\.source) }
+
+  func discardInput(of owner: String, attached: [ViewerInput]) {
+    if isLineCut(byDiscardingInputOf: owner) { insert(lineErase, at: endOfWritten) }
+    for source in unwrittenSources + attached where source.owner == owner && !source.isDiscarded {
+      discard(source)
+    }
+    if writer == nil, !isHoldingWrites { flush() }
+  }
+
+  // 途中で切れた行を残すと、次の入力とつながって、誰も打っていない 1 行が実行される。
+  private func isLineCut(byDiscardingInputOf owner: String) -> Bool {
+    guard let source = unfinishedLineSource, source.owner == owner else { return false }
+    return source.isPasting || shell.unwritten.contains { $0.source?.owner == owner }
+  }
+
+  private func discard(_ source: ViewerInput) {
     let position = shell.unwritten.firstIndex { $0.source === source }
     let ending = source.discard(position.map { shell.unwritten[$0].bytes } ?? [])
-    guard let position else { return enqueue(ending, isReply: false) }
-    shell.unwritten[position] = .init(bytes: ending[...], isReply: false)
-    shell.unwritten.removeAll { $0.source === source || $0.bytes.isEmpty }
+    let isLast = source === unfinishedLineSource
+    insert(ending, at: isLast ? endOfWritten : position ?? shell.unwritten.endIndex)
+    shell.unwritten.removeAll { $0.source === source }
+  }
+
+  // シェルに書いた分のすぐ後。書きかけの返事は、途中で切らない。
+  private var endOfWritten: Int {
+    shell.unwritten.firstIndex { !$0.isReply } ?? shell.unwritten.endIndex
+  }
+
+  private func insert(_ bytes: [UInt8], at position: Int) {
+    guard shellExit == nil, !bytes.isEmpty else { return }
+    shell.unwritten.insert(.init(bytes: bytes[...], isReply: false), at: position)
+  }
+
+  // 書く時点の端末の状態では決めない。行単位のときに溜まった入力を、シェルは、行単位をやめてから読む。
+  private var lineErase: [UInt8] {
+    guard let attributes else { return [] }
+    let character = withUnsafeBytes(of: attributes.c_cc) { $0[Int(VKILL)] }
+    return character == Self.disabledCharacter ? [] : [character]
   }
 
   func reply(_ reply: [UInt8]) {
@@ -236,7 +275,9 @@ final class PtyProcess: @unchecked Sendable {
     let first = shell.unwritten.startIndex
     let next = shell.unwritten[first]
     if next.isReply { unwrittenReplySize -= count }
-    next.source?.wrote(next.bytes.prefix(count), upToEnd: count == next.bytes.count)
+    let written = next.bytes.prefix(count)
+    next.source?.wrote(written, upToEnd: count == next.bytes.count)
+    if !next.isReply { unfinishedLineSource = written.endsLine ? nil : next.source }
     shell.unwritten[first].bytes.removeFirst(count)
     if shell.unwritten[first].bytes.isEmpty { shell.unwritten.removeFirst() }
   }
@@ -299,6 +340,10 @@ final class PtyProcess: @unchecked Sendable {
       onExit = nil
     }
   }
+}
+
+extension ArraySlice<UInt8> {
+  fileprivate var endsLine: Bool { last == UInt8(ascii: "\r") || last == UInt8(ascii: "\n") }
 }
 
 extension ShellExit.Status {

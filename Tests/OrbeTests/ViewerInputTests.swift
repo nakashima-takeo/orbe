@@ -14,13 +14,15 @@ final class ViewerInputTests: OrbeTestCase {
   private static let owner = "持ち主"
   private static let pasteStart = "\u{1b}[200~"
   private static let pasteEnd = "\u{1b}[201~"
+  private static let lineErase = "\u{15}"
   private static let text = String(repeating: "あいう\n", count: 2_000)
 
   // isReading ができるまで入力を読まず、その後に「end」まで読んだ列を書き出す。
   private static let reader = """
     import os, signal, sys, time, tty
-    started, reading, received = sys.argv[1:]
+    started, line_erase, reading, received = sys.argv[1:]
     signal.alarm(120)
+    os.system("stty kill " + line_erase)
     tty.setraw(0)
     os.write(1, started.encode() + b"ready")
     while not os.path.exists(reading):
@@ -80,12 +82,69 @@ final class ViewerInputTests: OrbeTestCase {
       }
 
       let (start, end) = isBracketed ? (Self.pasteStart, Self.pasteEnd) : ("", "")
-      XCTAssertTrue(received.hasPrefix(start) && received.hasSuffix(end + "end"), received)
-      let pasted = received.dropFirst(start.count).dropLast((end + "end").count)
+      let written = try XCTUnwrap(received.wholeMatch(of: #/(.*?)\u{15}?end/#.dotMatchesNewlines()))
+        .1
+      XCTAssertTrue(written.hasPrefix(start) && written.hasSuffix(end), received)
+      let pasted = written.dropFirst(start.count).dropLast(end.count)
+      XCTAssertEqual(
+        received.hasSuffix(Self.lineErase + "end"), pasted.last?.isNewline == false, received)
       let text = isBracketed ? Self.text : Self.text.replacingOccurrences(of: "\n", with: "\r")
       XCTAssertTrue(!pasted.isEmpty && text.hasPrefix(pasted), String(pasted))
       XCTAssertLessThan(pasted.count, text.count)
     }
+  }
+
+  func testALineCutInTheMiddleIsErasedBeforeTheNextInput() throws {
+    let many = { (text: String) in String(repeating: text, count: 5_000) }
+    for (name, lineErase, typed, expected) in [
+      ("途中で切れる", "^U", [many("a")], "a\u{15}"), ("行消去が無効", "undef", [many("a")], "a"),
+      ("行の境目で切れる", "^U", [many("\r")], "\r"),
+      ("後ろに別の入力が渡っている", "^U", ["a", many("m"), "a"], "am"),
+    ] {
+      let received = try received("", lineErase: lineErase) { terminal, viewer in
+        for (index, text) in typed.enumerated() {
+          terminal.write(Array(text.utf8), from: index == 1 ? nil : viewer)
+        }
+        terminal.write(Array("ls\r".utf8))
+        terminal.discardInput(of: Self.owner, in: DispatchGroup())
+      }
+      let shortened = received.replacing(#/([am\r])\1+/#) { $0.1 }
+      XCTAssertEqual(shortened, expected + "ls\rend", name)
+    }
+  }
+
+  func testDiscardingNothingErasesTheLineOnlyInAnOpenPaste() throws {
+    let paste = Self.pasteStart + "a"
+    for (written, ending) in [("a", ""), (paste, Self.pasteEnd + Self.lineErase)] {
+      let received = try received("") { terminal, viewer in
+        terminal.write(Array(written.utf8), from: viewer)
+        terminal.discardInput(of: Self.owner, in: DispatchGroup())
+      }
+      XCTAssertEqual(received, written + ending + "end")
+    }
+  }
+
+  func testACutLineIsNotJoinedToTheNextCommandThatTheShellReadsLater() throws {
+    let folder = TestScratch.caseDir
+    let (reading, executed) = (
+      folder.appendingPathComponent("reading"), folder.appendingPathComponent("executed")
+    )
+    let shell = try host(.program(["/bin/zsh", "-f", "-i"]))
+    let viewer = Receiver()
+    shell.terminal.attach(viewer, as: .additional(name: "別の画面", owner: Self.owner))
+    shell.type("echo star''ted; until [ -e '\(reading.path)' ]; do sleep 0.01; done\r")
+    shell.waitForText("started")
+
+    shell.terminal.takeControl(for: viewer)
+    let line = "echo \(String(repeating: "a", count: 50))\r"
+    shell.terminal.write(Array(String(repeating: line, count: 200).utf8), from: viewer)
+    shell.terminal.discardInput(of: Self.owner, in: DispatchGroup())
+    shell.type("echo next > '\(executed.path)'\r")
+    shell.terminal.queue.sync {}
+    XCTAssertTrue(FileManager.default.createFile(atPath: reading.path, contents: nil))
+
+    let output = { (try? String(contentsOf: executed, encoding: .utf8)) ?? "" }
+    pumpMain(until: { output() == "next\n" }, output())
   }
 
   func testAPasteThatWasNotStartedLeavesNothingAndTheOtherInputRemains() throws {
@@ -151,14 +210,14 @@ final class ViewerInputTests: OrbeTestCase {
   }
 
   private func received(
-    _ modes: String, _ operate: (HostedTerminal, Receiver) -> Void
+    _ modes: String, lineErase: String = "^U", _ operate: (HostedTerminal, Receiver) -> Void
   ) throws -> String {
     let folder = TestScratch.caseDir.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let (reading, received) = (
       folder.appendingPathComponent("reading"), folder.appendingPathComponent("received")
     )
-    let shell = try host(.python(Self.reader, modes, reading.path, received.path))
+    let shell = try host(.python(Self.reader, modes, lineErase, reading.path, received.path))
     shell.waitForText("ready")
     let viewer = Receiver()
     shell.terminal.attach(viewer, as: .additional(name: "別の画面", owner: Self.owner))

@@ -89,7 +89,7 @@ extension TerminalViewersTests {
     let main = try host.peer()
     main.send(.open(id))
     main.send(.takeControl)
-    main.type("\nend\n")
+    main.type("end\n")
     try requestScreen(main, Self.size)
 
     main.waitForText("executed")
