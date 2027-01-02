@@ -87,6 +87,18 @@ extension RelayInstallerTests {
     }
   }
 
+  func testOtherAuthorizedAccountsAreNotTouched() throws {
+    for operation in [RelayInstaller.Operation.reinstall, .uninstall] {
+      let store = try makeStore()
+      cloudflare.accounts = [
+        .init(id: "account-2", name: "Other"), .init(id: "account-1", name: "Example"),
+      ]
+      XCTAssertTrue(try finish(operation, for: store).isDone)
+      cloudflare.accounts = [.init(id: "account-1", name: "Example")]
+    }
+    XCTAssertFalse(cloudflare.requests.contains { $0.path.contains("account-2") })
+  }
+
   func testUninstallingRemovesTheWorkerAndTheSavedRelay() throws {
     for isAlreadyGone in [false, true] {
       let store = try makeStore()

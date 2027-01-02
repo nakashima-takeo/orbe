@@ -66,6 +66,8 @@ final class AuthorizationReceiverTests: OrbeTestCase {
     let port = try port()
     let lines = [
       "GET /callback?code=a&state=other HTTP/1.1", "GET /callback?code=a HTTP/1.1",
+      "GET /callback?error=access_denied&state=other HTTP/1.1",
+      "GET /callback?error=access_denied HTTP/1.1",
       "GET /callback?code=a&state=expected&state=expected HTTP/1.1",
       "GET /callback?code=a&state=other&state=expected HTTP/1.1",
       "GET /callback?code=a&code=b&state=expected HTTP/1.1",
@@ -113,7 +115,7 @@ final class AuthorizationReceiverTests: OrbeTestCase {
     waitForVisitors(0)
   }
 
-  func testChildProcessesDoNotInheritThePort() throws {
+  func testThePortIsOnlyOnLoopbackAndNotInheritedByChildProcesses() throws {
     let port = try port()
     let descriptors = (0..<1024).filter { descriptor in
       var name = sockaddr_in()
@@ -125,6 +127,7 @@ final class AuthorizationReceiverTests: OrbeTestCase {
       }
       return status == 0 && name.sin_family == sa_family_t(AF_INET)
         && UInt16(bigEndian: name.sin_port) == port
+        && name.sin_addr.s_addr == INADDR_LOOPBACK.bigEndian
     }
     XCTAssertEqual(descriptors.count, 1)
     for descriptor in descriptors {
