@@ -117,6 +117,22 @@ final class RemoteWireTests: OrbeTestCase {
       answer as? NSDictionary, ["requestId": "r-1", "optionId": "a"], "前の版の Orbe は、知らない引数を断る")
   }
 
+  func testTheReasonForClosingIsReadEvenWhenANewerOrbeAddsOne() throws {
+    for (name, reason) in [
+      ("sleep", ConnectionClosing.Reason.sleep), ("quit", .quit), ("access_off", .accessOff),
+      ("later", .unknown),
+    ] {
+      let params = Data(#"{"reason":"\#(name)","later":1}"#.utf8)
+      XCTAssertEqual(
+        try JSONDecoder().decode(ConnectionClosing.self, from: params),
+        ConnectionClosing(reason: reason))
+    }
+    XCTAssertEqual(
+      String(
+        bytes: try JSONEncoder().encode(ConnectionClosing(reason: .accessOff)), encoding: .utf8),
+      #"{"reason":"access_off"}"#)
+  }
+
   func testTheRegistrationInfoKeepsItsPublishedForm() throws {
     let encoded = try XCTUnwrap(info().text().split(separator: ":").last)
     var fields = try XCTUnwrap(

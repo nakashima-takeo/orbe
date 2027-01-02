@@ -46,6 +46,10 @@ final class StandInMac {
     connections = []
   }
 
+  func notify(_ message: String) {
+    for connection in connections { connection.channel.send(Data((message + "\n").utf8)) }
+  }
+
   // 止めている間は、受け取った内容の確認を返さない。
   func withholdReceipts(while work: () throws -> Void) rethrows {
     let connections = connections
