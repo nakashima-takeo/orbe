@@ -64,7 +64,5 @@ extension RemoteMacs {
     return lists(instruction)
   }
 
-  private func lists(_ instruction: QueuedRef) -> Bool {
-    row(of: instruction.tab)?.queuedInstructions?.contains { $0.id == instruction.id } == true
-  }
+  private func lists(_ instruction: QueuedRef) -> Bool { all.lists(instruction) }
 }

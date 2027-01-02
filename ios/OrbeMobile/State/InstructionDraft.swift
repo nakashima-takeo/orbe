@@ -16,7 +16,7 @@ struct InstructionDraft: Equatable {
 
   var isQueued: Bool { attempt?.isQueued == true }
 
-  // Mac は、タブの状態が変わった後も、同じ ID の予約を 2 回は受け付けない。
+  // 待っていたターンが完了するだけで、タブの状態は変わる。そこで予約の ID を替えると、受け付けられていた指示がもう一度送られる。
   mutating func attempt(since: Date? = nil, isQueued: Bool = false) -> UUID {
     if let attempt, attempt.isQueued == isQueued, isQueued || attempt.since == since {
       return attempt.id

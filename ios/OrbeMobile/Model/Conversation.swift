@@ -7,7 +7,9 @@ struct Conversation: Equatable, Sendable {
   var prompt: Excerpt?
   var response: Response?
   var message: String?
+  // 状態が無い会話（休眠中など）でも true になる。
   var isAwaitingResponse = false
+  // 状態が無いだけでは true にしない。true にすると、応答が無いまま止まった会話で、前の応答が指示より先に出るため。
   var isInProgress = false
   var isPromptSentHere = false
 

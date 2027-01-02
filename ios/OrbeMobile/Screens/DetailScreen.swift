@@ -150,7 +150,7 @@ private struct OutageFooter: View {
   }
 }
 
-struct StateFooter: View {
+private struct StateFooter: View {
   var kind: StatusGlyph.Kind?
   let text: String
   var dismissing: StartRef?

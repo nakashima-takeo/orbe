@@ -21,10 +21,10 @@ struct DetailContentView: View {
       }
     case .conversation(let conversation, let heading, let folder):
       let exchange = Detail.Exchange(conversation, heading: heading)
-      let showsPrompt = heading == nil && conversation.isPromptSentHere
-      let anchor: UnitPoint? = showsPrompt ? .bottom : nil
+      let showsPromptAtBottom = heading == nil && conversation.isPromptSentHere
+      let anchor: UnitPoint? = showsPromptAtBottom ? .bottom : nil
       ScreenBody(
-        top: 12, side: 18, bottom: showsPrompt ? .noticeAreaHeight : 20, subject: exchange
+        top: 12, side: 18, bottom: showsPromptAtBottom ? .noticeAreaHeight : 20, subject: exchange
       ) {
         ConversationView(exchange: exchange, message: conversation.message, folder: folder)
       }
