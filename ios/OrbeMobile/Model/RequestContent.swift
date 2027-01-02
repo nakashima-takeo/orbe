@@ -66,7 +66,7 @@ enum Material: Equatable, Sendable {
   case diff(Diff)
 }
 
-struct Excerpt: Equatable, Sendable {
+struct Excerpt: Hashable, Sendable {
   var text: String
   var isTruncated = false
 }

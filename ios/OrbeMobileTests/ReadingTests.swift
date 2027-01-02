@@ -66,14 +66,13 @@ import Testing
 
   @Test("記録の無い会話には端末の文字を出し、応答を渡さないエージェントには、完了とアイドルなら端末の文字を、実行中なら直前の指示を出す")
   func screenInsteadOfMissingResponse() async throws {
-    let prompt = Detail.Content.conversation(Conversation("直して"))
+    let prompt = Detail.Content.conversation(Conversation("直して").inProgress)
     #expect(try await read(.row("working", agent: "agy"), reply(nil)) == prompt)
     link.replace([.row("done", at: 1, agent: "agy")])
     #expect(
       try state.detail(.tab(tab)).body
         == .content(
-          .conversation(Conversation(prompt: Excerpt(text: "直して"), isAwaitingResponse: true)),
-          .reply(tab)))
+          .conversation(Conversation("直して").inProgress), .reply(tab)))
     for row in [
       RemoteState.Tab.row("done", at: 1, agent: "agy"), .row("idle", at: 1, agent: "agy"),
     ] {
@@ -99,7 +98,7 @@ import Testing
     link.replies = [.success(SendInstructionReply(outcome: .sent))]
     let prompt = "更新してください"
     let operation = Task { await state.instruct(tab, prompt) }
-    let pending = Conversation(prompt: Excerpt(text: prompt), isAwaitingResponse: true)
+    let pending = Conversation("直して", response: response).followed(by: prompt)
     await wait { macs.conversation(of: tab) == .loaded(pending) }
     #expect(state.show()?.body == .content(.conversation(pending), .reply(tab)))
     let busy = RemoteState.Tab.row("idle", at: 1, agent: agent, acceptsInstruction: false)
@@ -108,7 +107,10 @@ import Testing
     #expect(state.show()?.body == .content(.conversation(pending), .reply(tab)))
     #expect(link.reads == 1)
     link.conversations = [
-      .success(.init(prompt: .init(text: prompt, truncated: false), response: nil))
+      .success(
+        .init(
+          prompt: .init(text: prompt, truncated: false),
+          response: response.map { .init(text: $0, truncated: false, answersPrompt: false) }))
     ]
     link.replace([.row("working", at: 2, agent: agent)])
     await operation.value
@@ -116,7 +118,7 @@ import Testing
     reading.cancel()
     await reading.value
     #expect(link.reads == 2)
-    #expect(state.show()?.body == .content(.conversation(Conversation(prompt)), .working))
+    #expect(state.show()?.body == .content(.conversation(pending), .working))
   }
 
   @Test(
@@ -152,7 +154,10 @@ import Testing
       #expect(try await read(row, .success(empty)) == failure)
     }
     _ = try await read(next, .success(empty))
-    #expect(macs.conversation(of: tab) == .loaded(Conversation(isAwaitingResponse: true)))
+    let isWorking = next.agentState == "working"
+    #expect(
+      macs.conversation(of: tab)
+        == .loaded(Conversation(isAwaitingResponse: true, isInProgress: isWorking)))
   }
 
   @Test(

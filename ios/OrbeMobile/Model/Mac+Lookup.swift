@@ -55,6 +55,13 @@ extension Mac.Request {
 extension Mac.Tab {
   var isShell: Bool { kind == .terminal && agent == nil }
 
+  var isInProgress: Bool {
+    switch activity?.state {
+    case .working, .waiting: true
+    case .done, .idle, nil: false
+    }
+  }
+
   var hasScreen: Bool { kind == .terminal && !isDormant }
 
   var isUnconnectedHarness: Bool {

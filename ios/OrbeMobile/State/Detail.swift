@@ -31,6 +31,20 @@ struct Detail: Equatable {
     case message(String, heading: String? = nil)
   }
 
+  struct Exchange: Hashable {
+    let heading: String?
+    let prompt: Excerpt?
+    let response: Conversation.Response?
+    let showsResponseFirst: Bool
+
+    init(_ conversation: Conversation, heading: String?) {
+      self.heading = heading
+      prompt = conversation.prompt
+      response = conversation.response
+      showsResponseFirst = heading == nil && conversation.showsResponseFirst
+    }
+  }
+
   enum Footer: Equatable {
     case reply(TabRef, note: String? = nil, dismissing: StartRef? = nil)
     case working

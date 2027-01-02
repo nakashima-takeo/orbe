@@ -28,7 +28,7 @@ import Testing
       MacOnlyWait(
         extra: .macOnlyWithoutScreen, title: "ビルドの警告の解消", tab: SampleData.buildTab,
         content: .conversation(
-          Conversation("ビルドの警告をなくして"),
+          Conversation("ビルドの警告をなくして").inProgress,
           heading: "npm install --save-dev remark-lint")),
       MacOnlyWait(
         extra: .macOnlyWithoutScreen, title: "リンク切れの確認",
@@ -92,10 +92,37 @@ import Testing
     #expect(try AppState.sample().detail(.tab(tab)).header.state == state)
   }
 
-  @Test("実行中の会話には、直前の指示だけを出し、前の応答を出さない") func workingConversationHidesResponse() throws {
+  @Test("実行中の会話にも、前の指示への応答を出す") func workingConversationKeepsResponse() throws {
     #expect(
       try AppState.sample().detail(.tab(SampleData.nightTab)).body
-        == .content(.conversation(Conversation("昨夜のテストが失敗した原因を調べて")), .working))
+        == .content(
+          .conversation(
+            Conversation(
+              "昨夜のテストが失敗した原因を調べて", response: "夜間テストの一覧を docs/nightly.md にまとめました。",
+              answersPrompt: false
+            ).inProgress), .working))
+  }
+
+  @Test("応答を待つ間だけ、前の指示への応答を、直前の指示の前に出す。問い合わせの見出しを出す画面では、直前の指示を先に出す")
+  func exchangeOrder() {
+    let older = Conversation("直して", response: "応答", answersPrompt: false)
+    let answered = Conversation("直して", response: "応答")
+    #expect(Detail.Exchange(older.inProgress, heading: nil).showsResponseFirst)
+    #expect(!Detail.Exchange(older.inProgress, heading: "ls").showsResponseFirst)
+    #expect(!Detail.Exchange(older, heading: nil).showsResponseFirst)
+    #expect(!Detail.Exchange(answered.inProgress, heading: nil).showsResponseFirst)
+  }
+
+  @Test("応答が無いまま止まると、出す中身は同じでも、別の 1 往復として、画面の位置を決め直す。停止の理由が消えただけでは、決め直さない")
+  func exchangeIdentity() {
+    let conversation = Conversation("直して", response: "応答", answersPrompt: false)
+    var stopped = conversation
+    stopped.message = "API のエラーで停止しました。"
+    #expect(
+      Detail.Exchange(conversation.inProgress, heading: nil)
+        != Detail.Exchange(conversation, heading: nil))
+    #expect(
+      Detail.Exchange(stopped, heading: nil) == Detail.Exchange(conversation, heading: nil))
   }
 
   @Test(
@@ -156,11 +183,11 @@ import Testing
     data.macs[0].contents?.tabs[index].acceptsInstruction = false
     if isWaiting { data.macs[0].contents?.tabs[index].activity?.state = .waiting }
     let state = AppState(macs: SampleMacs(data))
+    let conversation = Conversation("429 が急に増えた原因を調べて", response: SampleTexts.rateResponse)
     #expect(
       try state.detail(.tab(tab)).body
         == .content(
-          .conversation(
-            Conversation("429 が急に増えた原因を調べて", response: SampleTexts.rateResponse)),
+          .conversation(isWaiting ? conversation.inProgress : conversation),
           .status("ジョブが使用中です")))
   }
 

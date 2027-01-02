@@ -75,9 +75,10 @@ struct Readings {
   }
 
   mutating func expect(_ prompt: String, in tab: TabRef) {
-    guard let row = conversations[tab]?.row else { return }
-    let conversation = Conversation(prompt: Excerpt(text: prompt), isAwaitingResponse: true)
-    conversations[tab] = Reading(value: .loaded(conversation), row: row)
+    guard let last = conversations[tab] else { return }
+    let before =
+      if case .loaded(let conversation) = last.value { conversation } else { Conversation() }
+    conversations[tab] = Reading(value: .loaded(before.followed(by: prompt)), row: last.row)
   }
 
   mutating func remove(_ mac: Mac.ID) {
@@ -262,7 +263,14 @@ extension Conversation {
       return
     }
     let isFinished = tab.agentState == "done" || tab.agentState == "idle"
-    isAwaitingResponse = !isFinished || (last?.row == row && before?.isAwaitingResponse == true)
+    let isUnchanged = last?.row == row
+    isAwaitingResponse = !isFinished || (isUnchanged && before?.isAwaitingResponse == true)
+    isInProgress =
+      tab.agentState == "working" || tab.agentState == "waiting"
+      || (isUnchanged && before?.isInProgress == true)
+    isPromptSentHere =
+      isInProgress && response?.answersPrompt != true && before?.isPromptSentHere == true
+      && prompt == before?.prompt
     guard !isAwaitingResponse, response?.answersPrompt != true else { return }
     if tab.agentState == "done" {
       message = tab.message

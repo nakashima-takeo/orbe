@@ -22,6 +22,21 @@ import Testing
   return isMet
 }
 
+extension Conversation {
+  var inProgress: Conversation {
+    var conversation = self
+    conversation.isInProgress = true
+    conversation.isAwaitingResponse = true
+    return conversation
+  }
+}
+
+extension Detail.Body {
+  static func working(on prompt: String, after response: String? = nil) -> Detail.Body {
+    .content(.conversation(Conversation("", response: response).followed(by: prompt)), .working)
+  }
+}
+
 struct NotRequest: Error {
   let body: Detail.Body
 }

@@ -48,7 +48,13 @@ import Observation
   func suspend() async {}
 
   func conversation(of tab: TabRef) -> Loading<Conversation> {
-    isReadable ? .loaded(conversations[tab] ?? Conversation()) : .failed
+    guard isReadable else { return .failed }
+    var conversation = conversations[tab] ?? Conversation()
+    let isInProgress = all.tab(tab)?.isInProgress == true
+    conversation.isInProgress = isInProgress
+    conversation.isAwaitingResponse = isInProgress
+    conversation.isPromptSentHere = isInProgress && conversation.isPromptSentHere
+    return .loaded(conversation)
   }
 
   func screen(of tab: TabRef) -> Loading<String> { read(screens[tab]) }
@@ -99,7 +105,7 @@ import Observation
     -> InstructionResult
   {
     try await reach(for: .instruct)
-    conversations[tab] = Conversation(prompt: Excerpt(text: text))
+    conversations[tab] = (conversations[tab] ?? Conversation()).followed(by: text)
     update(tab.mac) { setState(.working, of: tab.id, in: &$0) }
     return .started
   }

@@ -144,7 +144,7 @@ extension SendingTests.Harness {
       let reads = link.reads
       let expected =
         retry.agentState == "working"
-        ? Conversation(isAwaitingResponse: true) : Conversation(message: "接続に失敗しました")
+        ? Conversation().inProgress : Conversation(message: "接続に失敗しました")
       reading = Task { await macs.keepReading(.conversation(listed.tab)) }
       await wait { link.reads > reads && macs.conversation(of: listed.tab) == .loaded(expected) }
     } else {

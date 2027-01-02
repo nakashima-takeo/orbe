@@ -150,7 +150,7 @@ import Testing
     #expect(try await macs.instruct(tab, "続けて", attempt: attempt) == .started)
     #expect(
       macs.conversation(of: tab)
-        == .loaded(Conversation(prompt: Excerpt(text: "続けて"), isAwaitingResponse: true)))
+        == .loaded(Conversation(nil, "応答").followed(by: "続けて")))
     #expect(link.instructions.map(\.requestId) == Array(repeating: attempt, count: 4))
     #expect(Set(link.deadlines).count == 1, "送り直しで、期限が延びた")
     link.replies = [.failure(.unavailable(message: ""))]

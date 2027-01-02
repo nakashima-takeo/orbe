@@ -199,9 +199,7 @@ import Testing
     await macs.finish(Task { await state.instruct(tab) })
     #expect(Set(macs.attempts).count == 2)
     _ = try await macs.sample.instruct(tab, "もう一度", attempt: UUID())
-    #expect(
-      try state.detail(.tab(tab)).body
-        == .content(.conversation(Conversation("もう一度")), .working))
+    #expect(try state.detail(.tab(tab)).body == .working(on: "もう一度"))
     #expect(state.failure(of: .instruct(tab)) == .unconfirmed)
     state.open(.settings())
     #expect(state.failure(of: .instruct(tab)) == .unconfirmed)
@@ -263,7 +261,7 @@ import Testing
     _ = try await macs.sample.instruct(SampleData.docsTab, "英語版も", attempt: UUID())
     await macs.finish(operation)
     #expect(
-      try state.detail(docs).body == .content(.conversation(Conversation("英語版も")), .working))
+      try state.detail(docs).body == .working(on: "英語版も", after: SampleTexts.docsResponse))
     #expect(state[instruction: SampleData.docsTab].text.isEmpty)
     #expect(state.notice == Notice(text: "送信しました"))
   }
