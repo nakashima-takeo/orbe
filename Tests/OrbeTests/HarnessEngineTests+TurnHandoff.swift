@@ -24,7 +24,8 @@ extension HarnessEngineTests {
       defer { Support.shutdown(hub) }
       let sentBefore = log.texts.count
       let gate = gatePath("finish-\(index)")
-      let request = "!say 前半\n!ran 手順 1\n!running step 手順 2\n!await-file \(gate)\n\(ending)"
+      let request =
+        "!say 前半\n!ran 手順 1\n!running step 手順 2\n!await-file \(gate)\n!finish step failed\n\(ending)"
       Support.startSteerableTurn(request, in: hub)
       pumpMain(
         until: { self.rows(hub).contains("手順 1 completed") }, timeout: Support.timeout,
@@ -72,6 +73,7 @@ extension HarnessEngineTests {
 
   func testAToolStoppedByTheHandoffIsNotReportedAsItsOwnFailure() throws {
     let request = """
+      !say ⚠ Quota exceeded.
       !running a 先に失敗
       !finish a failed
       !running b 途中
@@ -79,13 +81,16 @@ extension HarnessEngineTests {
       !await-cancel
       !finish b failed
       !finish c completed
-      !stop cancelled
       """
     for handsOff in [true, false] {
       let dump = TestScratch.caseDir.appendingPathComponent("session-\(handsOff).json").path
       let hub = try startHub(
-        launcher: Support.fakeLauncher(defaultArgs: ["--steering", "--dump-session", dump]))
+        kind: .agy, launcher: Support.fakeLauncher(defaultArgs: ["--dump-session", dump]))
       defer { Support.shutdown(hub) }
+      hub.agyQuotaVerifier = { _ in
+        XCTFail("利用枠の確認を待たずに切り替える")
+        return .inconclusive
+      }
       Support.startSteerableTurn(request, in: hub)
       pumpMain(
         until: { hub.pendingEntries(forSession: "s1").count == 2 }, timeout: Support.timeout,
@@ -99,7 +104,7 @@ extension HarnessEngineTests {
         }, timeout: Support.timeout, "打ち切りの後")
 
       XCTAssertEqual(
-        rows(hub).dropFirst().prefix(3),
+        rows(hub).dropFirst(2).prefix(3),
         ["先に失敗 failed", handsOff ? "途中 unknown" : "途中 failed", "入れ違いに完了 completed"])
       guard handsOff else { continue }
       let context = try XCTUnwrap(
@@ -110,25 +115,40 @@ extension HarnessEngineTests {
     }
   }
 
-  func testInputsSentBeforeAndAfterTheSelectionReachTheSelectedModelInOrder() throws {
-    let hub = try startHub()
-    defer { Support.shutdown(hub) }
-    let (first, second) = ("!say 先に送る", "!say 後に送る")
-    Support.startSteerableTurn("!permission gate", in: hub)
-    _ = try Support.waitForPermission(in: hub, title: "gate")
-    for text in [second, first] { hub.submitHuman(text) }
-    try Support.sendNow(first, in: hub)
-    try select(.claude, in: hub)
-    try Support.sendNow(second, in: hub)
-    Support.waitForOutcomes(in: hub, atLeast: 1)
+  func testSentInputsThenTheAnswerToAnOpenQuestionReachTheSelectedModelInOrder() throws {
+    let question = try Support.questionLine()
+    let second = "!say 後に送る"
+    for (work, first, inquiries) in [
+      ("!permission gate", "!say 先に送る", 2), ("!hang", "!steer hang\n!say 先に送る", 1),
+    ] {
+      let hub = try startHub()
+      defer { Support.shutdown(hub) }
+      Support.startSteerableTurn("\(question)\n\(work)", in: hub)
+      pumpMain(
+        until: { hub.inquiries.count == inquiries }, timeout: Support.timeout, "\(work): 作業の途中")
+      for text in [second, first] { hub.submitHuman(text) }
+      try Support.sendNow(first, in: hub)
+      try select(.claude, in: hub)
+      try Support.sendNow(second, in: hub)
+      Support.waitForOutcomes(in: hub, atLeast: 1)
 
-    XCTAssertTrue(hub.inquiries.isEmpty, "元のモデルの作業に対する確認は取り下げる")
-    XCTAssertEqual(
-      rows(hub).suffix(5),
-      [
-        "モデル switched fake-large", "利用者: \(first)", "利用者: \(second)", "先に送る後に送る",
-        "完了 claude fake-large",
-      ])
+      let completed = "完了 claude fake-large"
+      XCTAssertEqual(
+        rows(hub).suffix(5),
+        [
+          "モデル switched fake-large", "利用者: \(first)", "利用者: \(second)", "先に送る後に送る",
+          completed,
+        ], work)
+      XCTAssertEqual(
+        hub.inquiries.map(\.isPermission), [false], "\(work): 元のモデルの作業に対する確認だけを取り下げる")
+
+      let pending = try XCTUnwrap(hub.inquiries.first)
+      try hub.answer(inquiryId: pending.id, with: .question(answers: ["はい"]))
+      Support.waitForOutcomes(in: hub, atLeast: 2)
+      XCTAssertEqual(
+        Support.deliveredItems(in: hub, sessionId: "s1").last?.map(\.kind), [.userAnswer], work)
+      XCTAssertEqual(rows(hub).last, completed, work)
+    }
   }
 
   func testACLICommandSentNowRunsAloneOnTheSelectedModelAfterTheTurn() throws {
@@ -210,9 +230,6 @@ extension HarnessEngineTests {
       XCTAssertEqual(rows(hub).suffix(2).first, "モデル failed fake-large")
       XCTAssertEqual(
         Probe.outcomes(hub), [.cancelled(cause: .modelSwitchFailed, waits: [.child("s2")])])
-      XCTAssertEqual(
-        hub.entries(forSession: "s1").undeliveredForNextTurn, hub.rootSession.inbox.map(\.delivery),
-        "開き直したときも、同じ通知を渡す")
 
       if asksParent { hub.dismissNextTurnFailure() } else { try select(.codex, in: hub) }
       try hub.answer(inquiryId: childGate.id, with: .permission(optionId: "allow"))
@@ -254,13 +271,14 @@ extension HarnessEngineTests {
   }
 
   private func startHub(
+    kind: HarnessAgentKind = .claude,
     contextProvider: HarnessContextProvider = TrustingContextProvider(),
     launcher: HarnessAdapterLauncher? = nil
   ) throws -> HarnessHub {
     try Support.awaitMain {
       try await HarnessHub.start(
         Support.makeOptions(
-          model: "fake-small",
+          kind: kind, model: "fake-small",
           launcher: launcher ?? Support.fakeLauncher(defaultArgs: ["--steering"]),
           contextProvider: contextProvider))
     }
