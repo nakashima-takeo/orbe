@@ -16,12 +16,12 @@ final class FakeControlTarget: ControlTarget, ControlScreen {
   var startSources = StartSources()
   private(set) var startSourcesRequests: [StartSourcesRequest] = []
   private(set) var startRequests: [StartConversationRequest] = []
-  struct DismissedFailedStart: Equatable {
+  struct DismissedStart: Equatable {
     let tabId: Int
     let stateChangedAt: RemoteTimestamp
   }
   var cancelledStarts: [UUID] = []
-  var dismissedFailedStarts: [DismissedFailedStart] = []
+  var dismissedStarts: [DismissedStart] = []
   var startOutcome: @MainActor () async -> StartConversationReply = {
     StartConversationReply(outcome: .started, tabId: 4242)
   }

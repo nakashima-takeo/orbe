@@ -84,9 +84,8 @@ extension PushTarget {
       return .unmatched
     }
     if let at, let startAt = clearedStartDate(for: tab, in: contents) {
-      if startAt < at { return .ahead }
       if startAt > at { return .superseded }
-      return .read
+      if startAt == at { return .read }
     }
     return .unmatched
   }

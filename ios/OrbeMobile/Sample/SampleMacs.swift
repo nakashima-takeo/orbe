@@ -131,21 +131,27 @@ import Observation
   func dismiss(_ start: StartRef) async throws(Failure) {
     try await reach(for: .dismiss)
     update(start.mac) { contents in
-      for index in contents.tabs.indices
-      where contents.failedStart(of: contents.tabs[index])?.id == start.id {
-        contents.tabs[index].activity = nil
+      if let dismissed = contents.starts.first(where: { $0.id == start.id }),
+        [.failed, .notStarted].contains(dismissed.state),
+        let failedAt = dismissed.stateChangedAt
+      {
+        for index in contents.tabs.indices {
+          let tab = contents.tabs[index]
+          if tab.startID == start.id, tab.isUnconnectedHarness,
+            let activity = tab.activity, case .done = activity.state,
+            activity.changedAt == failedAt
+          {
+            contents.tabs[index].activity = nil
+          }
+        }
       }
       contents.starts.removeAll { $0.id == start.id }
     }
   }
 
   func markRead(_ tab: TabRef) {
-    update(tab.mac) { contents in
-      guard let index = contents.tabs.firstIndex(where: { $0.id == tab.id }),
-        case .done = contents.tabs[index].activity?.state
-      else { return }
-      contents.tabs[index].activity?.state = .idle
-    }
+    guard let date = all.tab(tab)?.activity?.changedAt else { return }
+    markRead(tab, at: date)
   }
 
   func markRead(_ tab: TabRef, at date: Date) {

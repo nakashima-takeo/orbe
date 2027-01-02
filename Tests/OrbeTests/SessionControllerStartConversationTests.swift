@@ -342,11 +342,11 @@ extension SessionControllerStartConversationTests {
     XCTAssertEqual(failedAt, row.stateChangedAt)
 
     let wrongAt = RemoteTimestamp(failedAt.date.addingTimeInterval(10))
-    session.controlDismissFailedStart(tabId: tabId, stateChangedAt: wrongAt)
+    session.controlDismissStart(tabId: tabId, stateChangedAt: wrongAt)
     XCTAssertTrue(body.hasUnreadConnectFailure)
     XCTAssertEqual(tab.agentStatus?.state, "done")
 
-    session.controlDismissFailedStart(tabId: tabId, stateChangedAt: failedAt)
+    session.controlDismissStart(tabId: tabId, stateChangedAt: failedAt)
     XCTAssertFalse(body.hasUnreadConnectFailure)
     XCTAssertNil(tab.agentStatus)
 
@@ -356,7 +356,44 @@ extension SessionControllerStartConversationTests {
       draft: HarnessDraftConfig(kind: .claude), environment: .empty,
       failure: .adapterNotInstalled(.claude), pendingFirstInput: .composer("再試行"))
     XCTAssertTrue(body.hasUnreadConnectFailure)
-    session.controlDismissFailedStart(tabId: tabId, stateChangedAt: failedAt)
+    session.controlDismissStart(tabId: tabId, stateChangedAt: failedAt)
+    XCTAssertTrue(body.hasUnreadConnectFailure)
+    XCTAssertEqual(tab.agentStatus?.state, "done")
+  }
+
+  func testABlockedHarnessStartDismissClearsOnlyMatchingAttempt() throws {
+    try start(hasHarnessCLI: true)
+    let project = try TempGitRepo(name: "project")
+    session.current.rootPath = project.root
+    let started = try session.controlStartConversation(request("harness"))
+    session.current.rootPath = folder
+
+    let reply = try finish(started)
+    let tabId = try XCTUnwrap(reply.tabId)
+    let tab = try XCTUnwrap(session.current.tabs.first { $0.id == tabId })
+    let body = try XCTUnwrap(tab.harnessBody)
+    let blockedAt = try XCTUnwrap(reply.stateChangedAt)
+    XCTAssertEqual(reply.outcome, .notStarted)
+    XCTAssertTrue(body.hasUnreadConnectFailure)
+    XCTAssertEqual(tab.agentStatus?.state, "done")
+
+    let wrongAt = RemoteTimestamp(blockedAt.date.addingTimeInterval(10))
+    session.controlDismissStart(tabId: tabId, stateChangedAt: wrongAt)
+    XCTAssertTrue(body.hasUnreadConnectFailure)
+    XCTAssertEqual(tab.agentStatus?.state, "done")
+
+    session.controlDismissStart(tabId: tabId, stateChangedAt: blockedAt)
+    XCTAssertFalse(body.hasUnreadConnectFailure)
+    XCTAssertNil(tab.agentStatus)
+    XCTAssertNotNil(body.connectFailure)
+
+    let retryAt = blockedAt.date.addingTimeInterval(20)
+    body.now = { retryAt }
+    body.failFreshConnectImmediately(
+      draft: HarnessDraftConfig(kind: .claude), environment: .empty,
+      failure: .adapterNotInstalled(.claude), pendingFirstInput: .composer("再試行"))
+    XCTAssertTrue(body.hasUnreadConnectFailure)
+    session.controlDismissStart(tabId: tabId, stateChangedAt: blockedAt)
     XCTAssertTrue(body.hasUnreadConnectFailure)
     XCTAssertEqual(tab.agentStatus?.state, "done")
   }

@@ -105,7 +105,7 @@ extension SessionController {
   }
 
   @MainActor
-  func controlDismissFailedStart(tabId: Int, stateChangedAt: RemoteTimestamp) {
+  func controlDismissStart(tabId: Int, stateChangedAt: RemoteTimestamp) {
     guard let body = controlResolveTab(tabId)?.harnessBody,
       body.hasUnreadConnectFailure,
       body.connectFailureStateChangedAt.map(RemoteTimestamp.init) == stateChangedAt

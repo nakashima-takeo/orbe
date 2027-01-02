@@ -88,11 +88,11 @@ extension ControlServer {
         let request = try params.decoded(StartRequest.self)
         let access = try self.requireRemoteAccess(for: .device(key: deviceKey))
         if let dismissed = try access.requestLog.dismiss(request.startId),
-          dismissed.outcome == .failed,
+          dismissed.outcome == .failed || dismissed.outcome == .notStarted,
           let tabId = dismissed.tabId,
-          let failedAt = dismissed.stateChangedAt
+          let stateChangedAt = dismissed.stateChangedAt
         {
-          self.target?.controlDismissFailedStart(tabId: tabId, stateChangedAt: failedAt)
+          self.target?.controlDismissStart(tabId: tabId, stateChangedAt: stateChangedAt)
         }
         return Self.object(DismissStartReply(outcome: .dismissed))
       } catch {

@@ -337,4 +337,48 @@ extension StartedTests {
     #expect(!state.agents.done.contains { $0.subject == .tab(tab) })
     #expect(rows.map(\.id) == [.start(start)])
   }
+
+  @Test("not_started の開始行を削除するときも、同一時刻の未読ハーネス初回接続失敗だけを解除し、別試行・時刻なし・unknown は残す")
+  func dismissesNotStartedUnreadHarnessFailureOnlyWhenTimestampMatches() async {
+    let at = Date(timeIntervalSince1970: 5)
+    let otherAt = Date(timeIntervalSince1970: 6)
+    func setup(
+      startState: Mac.Start.State, startAt: Date?, tabAt: Date
+    ) {
+      macs.sample.update(mac) { contents in
+        contents.starts = [
+          Mac.Start(
+            id: start.id, workspaceID: SampleData.core.id, agent: "harness", state: startState,
+            number: 147, name: "指示が失われる", message: "信頼していないリポジトリです。",
+            stateChangedAt: startAt)
+        ]
+      }
+      openTab { row in
+        row.kind = .harness
+        row.agent = "claude"
+        row.activity = Mac.Activity(state: .done(message: "接続に失敗しました"), changedAt: tabAt)
+        row.acceptsInstruction = false
+      }
+    }
+
+    setup(startState: .notStarted, startAt: at, tabAt: at)
+    await state.dismiss(start)
+    #expect(state.macs.all.start(start) == nil)
+    #expect(state.macs.all.tab(tab)?.activity == nil)
+
+    for (startState, startAt, tabAt) in [
+      (Mac.Start.State.notStarted, at as Date?, otherAt),
+      (.notStarted, nil, at),
+      (.unknown, at, at),
+    ] {
+      setup(startState: startState, startAt: startAt, tabAt: tabAt)
+      await state.dismiss(start)
+      #expect(state.macs.all.start(start) == nil)
+      #expect(state.macs.all.tab(tab)?.activity?.changedAt == tabAt)
+    }
+
+    setup(startState: .notStarted, startAt: at, tabAt: at)
+    macs.markRead(tab)
+    #expect(state.macs.all.tab(tab)?.activity == nil)
+  }
 }

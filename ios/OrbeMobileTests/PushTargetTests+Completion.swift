@@ -21,7 +21,7 @@ extension PushTargetTests {
   }
 
   @Test(
-    "既読後に状態が消えたハーネスタブは、failed・not_started 開始行の時刻で完了通知を判定し、保留せず消去する",
+    "既読後に状態が消えたハーネスタブは、failed・not_started 開始行の時刻以前を既読・終了確定とし、新しい時刻は保留外で消去する",
     arguments: [Mac.Start.State.failed, .notStarted])
   func resolvesClearedHarnessFailureUsingStartTimestamp(startState: Mac.Start.State) throws {
     let cleared = [clearedHarnessMac(startState: startState, at: 5)]
@@ -36,8 +36,8 @@ extension PushTargetTests {
     #expect(same.status(in: cleared) == .read)
     #expect(same.isOver(in: cleared))
     #expect(!same.awaitsUpdate(in: cleared))
-    #expect(later.status(in: cleared) == .ahead)
-    #expect(!later.isOver(in: cleared))
+    #expect(later.status(in: cleared) == .unmatched)
+    #expect(later.isOver(in: cleared))
     #expect(later.awaitsUpdate(in: cleared))
     #expect(untimed.status(in: cleared) == .unmatched)
     #expect(untimed.isOver(in: cleared))
@@ -49,6 +49,15 @@ extension PushTargetTests {
     checks.willPresent("later", target: later, in: cleared)
     let delivered = ["earlier": earlier, "same": same, "later": later]
     #expect(try checks.reconcile(delivered, in: cleared).sorted() == ["earlier", "same"])
+
+    var unheld = foreground(cleared)
+    #expect(try unheld.reconcile(["later": later], in: cleared) == ["later"])
+
+    var retried = cleared
+    retried[0].contents?.tabs[0].activity = Mac.Activity(
+      state: .done(message: nil), changedAt: Date(timeIntervalSince1970: 6))
+    #expect(try checks.reconcile(["later": later], in: retried).isEmpty)
+    #expect(try checks.reconcile(["later": later], in: cleared) == ["later"])
 
     let working = [mac(.working, at: 4)]
     var deferred = foreground(working)

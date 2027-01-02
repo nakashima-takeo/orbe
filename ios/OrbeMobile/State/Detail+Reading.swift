@@ -89,7 +89,7 @@ import Foundation
       sources.insert(.conversation(ref))
     }
     if isUnverified, let reason = message {
-      if !tab.hasScreen, start != nil { sources.insert(.conversation(ref)) }
+      if start != nil { sources.insert(.conversation(ref)) }
       return .startResult(reason, on: mac, dismissing: dismissed)
     }
     return .content(
