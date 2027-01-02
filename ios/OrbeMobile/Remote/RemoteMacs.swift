@@ -22,7 +22,7 @@ import OrbeRemoteWire
 
   init(
     folder: URL = .applicationSupportDirectory.appending(path: "Registrations"),
-    links make: RemoteLinks = .tailnet, pushKeys: PushKeys = .keychain,
+    links make: RemoteLinks = .live, pushKeys: PushKeys = .keychain,
     retryInterval: Duration = .seconds(1)
   ) {
     self.make = make
@@ -128,21 +128,27 @@ import OrbeRemoteWire
     } catch .newerFormat { throw .newerFormat } catch { throw .unrecognized }
   }
 
+  var deviceName: String? { store.deviceName }
+
   func register(_ registration: Registration, deviceName: String)
-    async throws(Registration.Failure)
+    async throws(Registration.Failure) -> Registration.Outcome
   {
     guard let info = try? RegistrationInfo(text: registration.code) else { throw .refused }
     let key: DeviceKey
     do { key = try savedKey(for: info.macId) } catch { throw .notSavedOnPhone }
     cancelRegistration()
-    let attempt = make.register(info, deviceName, key, store[info.macId]?.reveals) {
+    let known = self.link(info.macId)?.mac
+    let attempt = make.register(info, known, deviceName, key, store[info.macId]?.reveals) {
       try self.store.save($0, for: info.macId)
     }
     registering = attempt
     defer { if registering === attempt { registering = nil } }
     let link: any RemoteLink
     do { link = try await attempt.finish() } catch { throw Registration.Failure(error) }
-    do { try store.save(link.mac) } catch {
+    do {
+      try store.save(deviceName: deviceName)
+      try store.save(link.mac)
+    } catch {
       link.close()
       throw .notSavedOnPhone
     }
@@ -154,6 +160,7 @@ import OrbeRemoteWire
       links.append(link)
     }
     if !isActive { link.suspend() }
+    return link.mac.linkSecret == known?.linkSecret ? .endpointChanged : .registered
   }
 
   var confirmation: Registration.Confirmation? {

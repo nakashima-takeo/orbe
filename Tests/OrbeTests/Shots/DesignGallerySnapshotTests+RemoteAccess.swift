@@ -21,7 +21,7 @@ extension DesignGallerySnapshotTests {
         values: ScopedSettingsValues(global: SettingsLayer()), fontNames: [], agents: [],
         localization: LocalizationStore(language: language),
         remoteAccess: RemoteAccessSettings(
-          access: mac.access, pushKeys: keys, chooseKeyFile: { nil }))
+          access: mac.access, installer: nil, pushKeys: keys, chooseKeyFile: { nil }))
       palette.openSubpalette(.remoteAccess)
       palette.render.selected = 1
       palette.render.onActivate()

@@ -1,16 +1,15 @@
 import OrbeRemoteWire
 
 public enum UnreachableReason: Error, Equatable, Sendable {
+  case noNetwork
+  case relayUnreachable
+  case relayLimit
+  case macAbsent
   case noTailnet
+  case macUnreachable
   case noResponse
+  case notRegistered
   case orbeOutdated
-
-  var persists: Bool {
-    switch self {
-    case .noTailnet, .noResponse: false
-    case .orbeOutdated: true
-    }
-  }
 }
 
 public enum RequestFailure: Error, Equatable, Sendable {
@@ -33,9 +32,9 @@ public enum RequestFailure: Error, Equatable, Sendable {
 }
 
 public enum RegistrationFailure: Error, Equatable, Sendable {
-  case noTailnet
-  case noResponse
+  case unreachable(UnreachableReason)
   case infoMismatch
+  case endpointNotChanged
   case expired
   case used
   case declined
@@ -52,7 +51,11 @@ public enum RegistrationFailure: Error, Equatable, Sendable {
     case .refused(RemoteErrorCode.registrationDeclined.rawValue, _): self = .declined
     case .refused(-32000, _): self = .notSaved
     case .refused(let code, let message): self = .refused(code: code, message: message)
-    case .unreadable, .lost: self = hasExpired ? .expired : .noResponse
+    case .unreadable, .lost: self.init(.noResponse, hasExpired: hasExpired)
     }
+  }
+
+  init(_ reason: UnreachableReason, hasExpired: Bool) {
+    self = hasExpired || reason == .notRegistered ? .expired : .unreachable(reason)
   }
 }

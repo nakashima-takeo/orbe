@@ -33,15 +33,15 @@ final class RemoteAccessTests: OrbeTestCase {
     mac.access.setEnabled(true)
     XCTAssertEqual(mac.access.status, .noDevice)
 
-    let info = try mac.offer()
-    XCTAssertEqual(mac.access.status, .listening(port: info.port))
-    XCTAssertTrue((40_000...49_151).contains(info.port))
-    XCTAssertTrue(TCP.isRefused(host: "127.0.0.1", port: info.port), "ほかのアドレスでは待たない")
+    _ = try mac.offer()
+    let port = try XCTUnwrap(mac.port)
+    XCTAssertTrue((40_000...49_151).contains(port))
+    XCTAssertTrue(TCP.isRefused(host: "127.0.0.1", port: port), "ほかのアドレスでは待たない")
 
     mac.clock.advance(by: RegistrationOffer.lifetime)
     XCTAssertEqual(mac.access.status, .noDevice)
     XCTAssertNil(mac.access.registrationInfo)
-    XCTAssertTrue(TCP.isRefused(port: info.port), "登録が無いまま期限が切れたら閉じる")
+    XCTAssertTrue(TCP.isRefused(port: port), "登録が無いまま期限が切れたら閉じる")
   }
 
   func testShowingARegistrationInfoTurnsAcceptanceOnOnlyWithoutDevices() throws {

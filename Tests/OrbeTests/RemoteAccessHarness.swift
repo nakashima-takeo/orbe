@@ -16,6 +16,8 @@ final class FakeTailnetAddressMonitor: TailnetAddressMonitoring {
 
   init(_ address: TailnetAddress?) { current = address }
 
+  func readOnce() -> TailnetAddress? { current }
+
   func start(onChange: @escaping () -> Void) {
     self.onChange = onChange
     isWatching = true
@@ -36,6 +38,20 @@ final class FakeTailnetAddressMonitor: TailnetAddressMonitoring {
 }
 
 @MainActor
+final class FakeNetwork {
+  private var onChange: (@MainActor () -> Void)?
+
+  var watch: NetworkWatch {
+    NetworkWatch { onChange in
+      self.onChange = onChange
+      return { self.onChange = nil }
+    }
+  }
+
+  func change() { onChange?() }
+}
+
+@MainActor
 final class RemoteMac {
   static let loopback = TailnetAddress(in6addr_loopback)
   nonisolated static let loopbackRange = TailnetAddress.Range(
@@ -46,6 +62,7 @@ final class RemoteMac {
   let target = FakeControlTarget()
   let clock = ManualClock()
   let monitor = FakeTailnetAddressMonitor(RemoteMac.loopback)
+  let network = FakeNetwork()
   let file: RemoteAccessFile
   let access: RemoteAccess
   private var clients: [WireClient] = []
@@ -53,16 +70,18 @@ final class RemoteMac {
   init(
     id: Result<UUID, POSIXError> = .success(UUID()), directory: URL = TestScratch.caseDir,
     peers: TailnetAddress.Range = RemoteMac.loopbackRange,
-    server: ControlServer = ControlServer(stateDir: nil),
+    server: ControlServer = ControlServer(stateDir: nil), offersRelay: Bool = false,
     makeMacKey: @escaping () throws -> MacKey = RemoteMac.makeMacKey,
-    checkMacKey: @escaping (MacKey) throws -> Void = { try $0.check() }
+    checkMacKey: @escaping (MacKey) throws -> Void = { try $0.check() },
+    makeRelayChannel: @escaping RelayChannel.Make = RelayChannel.init(to:allowing:)
   ) {
     self.server = server
     file = RemoteAccessFile(directory: directory, checkKey: checkMacKey)
     access = RemoteAccess(
       server: server, file: file, identity: MacIdentity(id: id, name: { "書斎の Mac" }),
-      monitor: monitor, peers: peers, clock: clock.makeTimers().clock, date: { Self.date },
-      makeMacKey: makeMacKey)
+      monitor: monitor, network: network.watch, peers: peers, offersRelay: offersRelay,
+      clock: clock.makeTimers().clock, date: { Self.date },
+      makeMacKey: makeMacKey, makeRelayChannel: makeRelayChannel)
     server.connect(target)
     access.start()
   }
@@ -106,8 +125,12 @@ final class RemoteMac {
       to: "::1", port: XCTUnwrap(port, "待ち受けていない: \(access.status)", file: file, line: line))
   }
 
-  func offer(file: StaticString = #filePath, line: UInt = #line) throws -> RegistrationInfo {
-    access.offerRegistration()
+  func offer(
+    by route: RemoteRoute? = nil, file: StaticString = #filePath, line: UInt = #line
+  ) throws -> RegistrationInfo {
+    access.offerRegistration(by: route)
+    pumpMain(
+      until: { access.offer != nil }, "登録の情報が出ない: \(access.status)", file: file, line: line)
     return try XCTUnwrap(access.registrationInfo, file: file, line: line)
   }
 

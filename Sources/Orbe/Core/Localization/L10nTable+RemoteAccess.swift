@@ -2,10 +2,14 @@ import Foundation
 
 extension L10n {
   static let remoteAccessTable: [L10nKey: (ja: String, en: String)] = [
+    .relayAuthorizationReceived: (
+      "許可の結果を Orbe で受け取りました。この画面を閉じて、Orbe に戻ってください。",
+      "Orbe received the result of the authorization. Close this page and return to Orbe."
+    ),
     .settingsRemoteAccessLabel: ("ほかのデバイスからの接続", "Connections from Other Devices"),
     .settingsRemoteAccessNote: (
-      "Tailscale でつながった iPhone などから Orbe を使います",
-      "Use Orbe from an iPhone or other device on Tailscale"
+      "iPhone などのデバイスから、この Mac の Orbe を使います",
+      "Use Orbe on this Mac from an iPhone or other device"
     ),
     .settingsRemoteAccessBreadcrumb: (
       "‹ ほかのデバイスからの接続", "‹ Connections from Other Devices"
@@ -37,6 +41,25 @@ extension L10n {
     ),
     .settingsRemoteAccessFailed: (
       "待ち受けを開始できませんでした（%@）", "Couldn’t start listening (%@)"
+    ),
+    .settingsRemoteAccessRelayConnecting: (
+      "中継サーバーに接続しています", "Connecting to the relay server"
+    ),
+    .settingsRemoteAccessRelayWaiting: ("接続を待っています", "Waiting for connections"),
+    .settingsRemoteAccessRelayUnreachable: (
+      "中継サーバーに接続できません", "Can’t connect to the relay server"
+    ),
+    .settingsRemoteAccessRelayMissing: (
+      "中継サーバーが見つかりません。「中継サーバー」から、もう一度設置してください",
+      "The relay server wasn’t found. Set it up again from “Relay Server”"
+    ),
+    .settingsRemoteAccessRelayRefused: (
+      "中継サーバーに拒否されました。「中継サーバー」から、もう一度設置してください",
+      "The relay server refused the connection. Set it up again from “Relay Server”"
+    ),
+    .settingsRemoteAccessRelayLimitReached: (
+      "Cloudflare の無料枠の上限に達しました。%@に戻ります",
+      "The Cloudflare free plan limit has been reached. It resets at %@"
     ),
     .settingsRemoteAccessRegister: ("デバイスを登録", "Register a Device"),
     .settingsRemoteAccessRegisterPaused: (

@@ -45,9 +45,11 @@ final class Phone {
     }
   }
 
-  func register(_ info: RegistrationInfo, as name: String = "iPhone") -> Registering {
+  func register(
+    _ info: RegistrationInfo, as name: String = "iPhone", known: RegisteredMac? = nil
+  ) -> Registering {
     let registration = MacRegistration(
-      info, deviceName: name, key: DeviceKey(key), reveals: reveals,
+      info, known: known, deviceName: name, key: DeviceKey(key), reveals: reveals,
       saving: {
         guard self.canSave else { throw CocoaError(.fileWriteNoPermission) }
         self.reveals = $0

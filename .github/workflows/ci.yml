@@ -71,6 +71,25 @@ jobs:
         id: test
         # チャンク単位で並列に走らせ、完了ごとにログを連結し、テストが固まれば sample を残して失敗で終える（scripts/ci-test.sh）。
         run: scripts/ci-test.sh "$RUNNER_TEMP/test-logs"
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: relay/.node-version
+          cache: npm
+          cache-dependency-path: relay/package-lock.json
+      - name: test (relay protocol)
+        # 本物の workerd で動かした中継に、Mac とデバイスの実装でつなぐ。
+        timeout-minutes: 5
+        run: |
+          npm ci --ignore-scripts --prefix relay
+          log="$RUNNER_TEMP/relay.log"
+          node relay/test/start.js >"$log" 2>&1 &
+          relay=$!
+          trap 'kill "$relay"' EXIT
+          until url="$(sed -n 's/^ORBE_RELAY_URL=//p' "$log")" && [ -n "$url" ]; do
+            kill -0 "$relay" || { cat "$log"; exit 1; }
+            sleep 1
+          done
+          ORBE_RELAY_URL="$url" swift test --skip-build --filter RelayRouteTests.testTheRelayProgram
       - name: test timing
         # 見張りがテストを止めたとき（stalled）は、ログが途中で終わっているので集計しない。止まった場所は test のステップが出す。
         if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') && steps.test.outputs.stalled != 'true' }}

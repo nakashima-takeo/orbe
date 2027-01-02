@@ -16,7 +16,7 @@ extension DesignFlowSnapshotTests {
       localization: LocalizationStore(language: .ja),
       update: UpdateState(currentVersion: "0.9.0"),
       remoteAccess: RemoteAccessSettings(
-        access: mac.access, pushKeys: keys, chooseKeyFile: { chosen }))
+        access: mac.access, installer: nil, pushKeys: keys, chooseKeyFile: { chosen }))
     let keyFile = try PushKeyTests.keyFile()
     let stage = NSSize(width: 640, height: 640)
     let select: (Int) -> Void = { index in

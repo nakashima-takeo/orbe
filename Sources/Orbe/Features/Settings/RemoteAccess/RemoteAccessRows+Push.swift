@@ -68,7 +68,11 @@ extension RemoteAccessRows {
 
   static func pushFailureMark(_ device: RegisteredDevice) -> AnyView? {
     guard let failure = device.push?.failure, !failure.isKeyRejected else { return nil }
-    return AnyView(MarkGlyph(kind: .warning, color: Color.theme.danger))
+    return warningMark
+  }
+
+  static var warningMark: AnyView {
+    AnyView(MarkGlyph(kind: .warning, color: Color.theme.danger))
   }
 
   private static func keyId(_ keys: PushKeyStore, l10n: LocalizationStore) -> String? {

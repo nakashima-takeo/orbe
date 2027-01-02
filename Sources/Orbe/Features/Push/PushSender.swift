@@ -79,7 +79,10 @@ final class PushSender {
   private func refresh() {
     needsRefresh = false
     cancelRetry()
-    guard isStarted, access.isEnabled, let client else { return }
+    // 中継が削除されていれば、外出先から通知も止められるようにする。
+    guard isStarted, access.isEnabled, access.status != .relay(.missing), let client else {
+      return
+    }
     let notices = session.pushNotices
     // 別の会話の報告で待ちが途切れても、確認は出たままのことがある。
     let current = Set(notices.map(\.id) + session.openRequests.map(\.id))

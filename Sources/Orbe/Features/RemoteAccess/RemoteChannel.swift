@@ -3,6 +3,12 @@ import OrbeRemoteWire
 import os
 
 final class RemoteChannel {
+  enum HandshakeOutcome {
+    case succeeded
+    case mismatched
+    case interrupted
+  }
+
   static let longestVisit = 8 << 10
   private static let longestClosing = Duration.seconds(10)
 
@@ -27,11 +33,12 @@ final class RemoteChannel {
     var confirmed = 0
   }
 
-  let queue = DispatchQueue(label: "dev.orbe.remote.connection")
-  private let socket: SocketChannel
+  let queue: DispatchQueue
+  private let transport: any ByteChannel
   private let clock: RemoteClock
   private let delivery = OSAllocatedUnfairLock(initialState: Delivery())
   private var stage: Stage
+  private let recordHandshake: (Data, HandshakeOutcome) -> Void
   private var didFinishHandshake: (@MainActor (SecureSession?) -> Void)?
   private var owner: Owner?
   private var receiveLimit: Int? = longestVisit
@@ -40,12 +47,16 @@ final class RemoteChannel {
   private var closesBy: ContinuousClock.Instant?
   private var timer: (deadline: ContinuousClock.Instant, cancel: () -> Void)?
 
-  init?(
-    fd: Int32, macKey: MacKey, expecting peer: @escaping (Data) -> ExpectedPeer?,
+  // transport は、queue の上だけで使う。
+  init(
+    over transport: any ByteChannel, on queue: DispatchQueue, macKey: MacKey,
+    expecting peer: @escaping (Data) -> ExpectedPeer?,
+    recording recordHandshake: @escaping (Data, HandshakeOutcome) -> Void = { _, _ in },
     clock: RemoteClock
   ) {
-    guard let socket = SocketChannel(fd: fd, queue: queue) else { return nil }
-    self.socket = socket
+    self.queue = queue
+    self.transport = transport
+    self.recordHandshake = recordHandshake
     self.clock = clock
     stage = .handshake(macKey.handshake(expecting: peer, queue: queue, clock: clock))
   }
@@ -53,7 +64,7 @@ final class RemoteChannel {
   func start(_ didFinishHandshake: @escaping @MainActor (SecureSession?) -> Void) {
     queue.async {
       self.didFinishHandshake = didFinishHandshake
-      self.socket.open(for: self)
+      self.transport.open(for: self)
     }
   }
 
@@ -118,10 +129,11 @@ extension RemoteChannel {
   private func shakeHands(_ handshake: MacHandshake, _ bytes: Data) {
     do throws(SecureChannelFailure) {
       guard let secure = try handshake.receive(bytes) else {
-        socket.send(handshake.takeOutput())
+        transport.send(handshake.takeOutput())
         return schedule(handshake.deadline)
       }
       stage = .secured(secure)
+      recordHandshake(secure.session.registrationId, .succeeded)
       reportHandshake(secure.session)
       proceed { _ in }
     } catch {
@@ -138,7 +150,7 @@ extension RemoteChannel {
     } catch {
       return fail(error)
     }
-    socket.send(secure.takeOutput())
+    transport.send(secure.takeOutput())
     guard case .secured = stage else { return }
     if secure.isDelivered { reportDelivery() }
     if let closesBy, secure.isDelivered || clock.now >= closesBy { return fail() }
@@ -184,16 +196,29 @@ extension RemoteChannel {
     if let failure {
       Log.remote.notice("connection closed: \(String(describing: failure), privacy: .public)")
     }
-    end()
+    end(failure)
     reportHandshake(nil)
     tellOwner { $0.channelDidClose() }
   }
 
-  private func end() {
+  private func end(_ failure: SecureChannelFailure? = nil) {
+    if case .handshake(let handshake) = stage, let id = handshake.registrationId,
+      let outcome = Self.outcome(of: failure)
+    {
+      recordHandshake(id, outcome)
+    }
     stage = .ended
     timer?.cancel()
     timer = nil
-    socket.close()
+    transport.close()
+  }
+
+  private static func outcome(of failure: SecureChannelFailure?) -> HandshakeOutcome? {
+    switch failure {
+    case .rejected: .mismatched
+    case .timedOut, nil: .interrupted
+    case .ownKeyUnusable, .unknownRegistration, .tooMuchWaiting, .recordLimitReached: nil
+    }
   }
 
   private func reportHandshake(_ session: SecureSession?) {

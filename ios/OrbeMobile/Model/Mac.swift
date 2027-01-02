@@ -8,7 +8,10 @@ struct Mac: Identifiable, Equatable, Sendable {
   }
 
   enum Obstacle: Equatable, Sendable {
-    case tailscaleOff, noAnswer, notRegistered, outdatedOrbe
+    case networkOff
+    case relayUnreachable, relayLimit, relayRefused, macAbsent
+    case tailscaleOff, noAnswer
+    case unresponsive, notRegistered, outdatedOrbe
   }
 
   struct Contents: Equatable, Sendable {

@@ -22,7 +22,8 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
   private func makePalette(_ access: RemoteAccess?) -> SettingsPaletteModel {
     let settings = access.map {
       RemoteAccessSettings(
-        access: $0, pushKeys: pushKeys, chooseKeyFile: { [unowned self] in chosenKeyFile })
+        access: $0, installer: nil, pushKeys: pushKeys,
+        chooseKeyFile: { [unowned self] in chosenKeyFile })
     }
     return SettingsPaletteModel(
       values: ScopedSettingsValues(global: SettingsLayer()), fontNames: [], agents: [],
@@ -62,7 +63,7 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
   func testTheRowIsInTheAppSectionAndFoundByItsNote() throws {
     XCTAssertNil(makePalette(nil).rootRowIndex(for: .subpalette(.remoteAccess)))
     let palette = makePalette(makeMac().access)
-    for query in ["iPhone", "Tailscale", "ほかのデバイス", "通知の鍵"] {
+    for query in ["iPhone", "Tailscale", "Cloudflare", "接続方法", "ほかのデバイス", "通知の鍵"] {
       palette.render.query = query
       palette.render.onQueryChange()
       XCTAssertEqual(labels(palette), ["アプリ", "ほかのデバイスからの接続"], query)
@@ -100,6 +101,22 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
     XCTAssertFalse(register.enabled, "登録があるのにオフの間は選べない")
     XCTAssertEqual(register.detail, "「接続を受け付ける」をオンにすると登録できます")
     XCTAssertEqual(labels(palette).suffix(2), ["登録済みのデバイス", device.name])
+  }
+
+  // Cloudflare の無料枠は、UTC の 0 時に戻る。
+  func testTheTimeOfTheLimitIsShownInTheTimeZoneOfTheMac() throws {
+    let evening = Date(timeIntervalSince1970: 1_800_000_000)
+    let times = [
+      ("Asia/Tokyo", "午前 9 時", "9 AM"), ("Asia/Kolkata", "午前 5 時 30 分", "5:30 AM"),
+      ("America/Los_Angeles", "午後 4 時", "4 PM"),
+    ]
+    for (name, ja, en) in times {
+      let timeZone = try XCTUnwrap(TimeZone(identifier: name))
+      for (language, expected) in [(Language.ja, ja), (.en, en)] {
+        XCTAssertEqual(
+          RemoteAccessRows.limitResetTime(language, after: evening, in: timeZone), expected)
+      }
+    }
   }
 
   func testAFailureToSaveTheSwitchIsShownUntilItIsSaved() throws {

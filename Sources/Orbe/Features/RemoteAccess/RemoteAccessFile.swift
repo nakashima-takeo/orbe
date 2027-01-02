@@ -17,8 +17,10 @@ struct RemoteAccessFile {
   struct Contents: Codable {
     var macId: UUID
     var isEnabled = false
+    var route: RemoteRoute?
     var port: UInt16?
     var macKey: MacKey?
+    var relay: RelayInstallation?
     var devices: [RegisteredDevice] = []
   }
 
@@ -31,12 +33,14 @@ struct RemoteAccessFile {
     let empty = Contents(macId: macId)
     guard let data = try? Data(contentsOf: url) else { return empty }
     do {
-      let contents = try JSONDecoder().decode(Contents.self, from: data)
+      var contents = try JSONDecoder().decode(Contents.self, from: data)
       guard contents.macId == macId else {
         try? FileManager.default.removeItem(at: url)
         return empty
       }
       if let macKey = contents.macKey { try checkKey(macKey) }
+      // 接続方法を保存しない版で登録したデバイスは、Tailscale でつながる。
+      if contents.route == nil, !contents.devices.isEmpty { contents.route = .tailscale }
       return contents
     } catch {
       Log.remote.error(
