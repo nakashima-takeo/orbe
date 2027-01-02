@@ -247,7 +247,7 @@ extension PushTargetTests {
     #expect(try checks.reconcile(delivered, in: current) == ["untimed"])
   }
 
-  @Test("前面受信と消去候補が重なった識別子だけを再照合し、置換後の回答は既読になるまで残す")
+  @Test("前面受信と消去候補が重なった識別子のうち不明通知だけを再照合し、置換後の回答は既読になるまで残す")
   func rechecksReplacedNotification() throws {
     let first = target(.done(1, at: Date(timeIntervalSince1970: 5)))
     let next = target(.done(1, at: Date(timeIntervalSince1970: 6)))
@@ -255,13 +255,15 @@ extension PushTargetTests {
     var checks = foreground(current)
     let initial = try checks.nextCheck()
     checks.willPresent("tab-1", target: next, in: current)
+    checks.willPresent("unknown", target: nil, in: current)
     checks.willPresent("request", target: target(.request("r-1", tab: 1)), in: current)
-    let delivered = ["tab-1": first, "tab-2": target(.done(2))]
+    let delivered = [
+      "tab-1": first, "tab-2": target(.done(2)), "unknown": target(.done(3)),
+    ]
     #expect(checks.finish(initial, delivered: delivered, in: current) == ["tab-2"])
     let recheck = try checks.nextCheck()
-    #expect(recheck.scope == .identifiers(["tab-1"]))
-    let updated = ["tab-1": next, "tab-3": target(.done(3))]
-    #expect(checks.finish(recheck, delivered: updated, in: current).isEmpty)
+    #expect(recheck.scope == .identifiers(["unknown"]))
+    #expect(checks.finish(recheck, delivered: ["tab-3": target(.done(4))], in: current).isEmpty)
     #expect(checks.begin() == nil)
     #expect(try checks.reconcile(["tab-1": next], in: [mac(.idle, at: 6)]) == ["tab-1"])
   }
@@ -280,7 +282,6 @@ extension PushTargetTests {
     checks.willPresent("new", target: notice, in: current)
     let delivered = ["new": notice]
     #expect(checks.finish(first, delivered: delivered, in: current).isEmpty)
-    #expect(try checks.reconcile(delivered, in: current).isEmpty)
     #expect(checks.begin() == nil)
     let updated = [mac(requests: ["r-2"])]
     #expect(try checks.reconcile(delivered, in: updated).isEmpty)

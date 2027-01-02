@@ -78,15 +78,12 @@ import Foundation
   ) -> Detail.Body {
     let dismissed = start.map { StartRef(mac: mac.id, id: $0.id) }
     let message = stall?.message ?? start?.message
-    let failedAt = stall?.failedAt ?? start?.stateChangedAt
     let isNewHarness = stall?.isNewHarness ?? (tab.kind == .harness && start?.stateChangedAt != nil)
     let isUnverified = isNewHarness && tab.activity == nil
     if isNewHarness, !isUnverified, message != nil {
       stallHold = Detail.StallHold(snapshot: mac.snapshotID)
     }
-    if message != nil, !tab.hasScreen, !tab.acceptsInstruction, !tab.isHeldByJob,
-      case .done = tab.activity?.state, failedAt == nil || tab.activity?.changedAt == failedAt
-    {
+    if message != nil, tab.isUnconnectedHarness, case .done = tab.activity?.state {
       sources.insert(.conversation(ref))
     }
     if isUnverified, let reason = message {

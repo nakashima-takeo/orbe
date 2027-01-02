@@ -138,10 +138,11 @@ import Testing
   }
 
   @Test(
-    "初回接続失敗の文は既読後の再読でも保持し、次の接続開始か休眠で消す",
+    "初回接続失敗の文は既読後の再読でも保持し、次の接続開始・休眠・ジョブ使用中で消す",
     arguments: [
       RemoteState.Tab.row("working", at: 6, kind: "harness"),
       .row(nil, kind: "harness", isDormant: true, acceptsInstruction: false),
+      .row(nil, kind: "harness", heldByJob: true, acceptsInstruction: false),
     ])
   func keepsConnectFailureUntilNextState(next: RemoteState.Tab) async throws {
     let empty = RemoteConversation(prompt: nil, response: nil)

@@ -1,6 +1,7 @@
 import OSLog
 import Observation
 import OrbeRemoteWire
+import Synchronization
 import UIKit
 import UserNotifications
 
@@ -10,6 +11,7 @@ final class PushReceiver: NSObject, UIApplicationDelegate {
   private var macs: RemoteMacs?
   private var state: AppState?
   private var reconciliation = PushReconciliation()
+  private nonisolated let presentations = PushPresentationQueue()
 
   func start(_ macs: RemoteMacs, opening state: AppState) {
     self.macs = macs
@@ -38,11 +40,14 @@ final class PushReceiver: NSObject, UIApplicationDelegate {
   }
 
   private func removeEnded(from macs: RemoteMacs) {
-    guard macs.isActive, let check = reconciliation.begin() else { return }
+    guard macs.isActive, let check = reconciliation.begin(inFlight: presentations.inFlight) else {
+      return
+    }
     Task {
       let delivered = await Self.delivered(for: check)
       reconciliation.setForeground(macs.foreground)
-      let ended = reconciliation.finish(check, delivered: delivered, in: macs.all)
+      let ended = reconciliation.finish(
+        check, delivered: delivered, in: macs.all, inFlight: presentations.inFlight)
       if !ended.isEmpty {
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ended)
       }
@@ -86,18 +91,21 @@ extension PushReceiver: UNUserNotificationCenterDelegate {
   ) {
     let identifier = notification.request.identifier
     let push = PushSubject(notification.request.content)
-    Task {
-      let target = push.map { PushTarget($0, with: .keychain) }
-      await MainActor.run {
+    presentations.enqueue(
+      identifier,
+      prepare: { push.map { PushTarget($0, with: .keychain) } },
+      commit: { target in
         let options =
-          target.flatMap { state?.presentationOptions(for: $0) } ?? [.banner, .list, .sound]
-        if !options.isEmpty, let macs {
-          reconciliation.setForeground(macs.foreground)
-          reconciliation.willPresent(identifier, target: target, in: macs.all)
+          target.flatMap { self.state?.presentationOptions(for: $0) } ?? [.banner, .list, .sound]
+        if !options.isEmpty, let macs = self.macs {
+          self.reconciliation.setForeground(macs.foreground)
+          self.reconciliation.willPresent(identifier, target: target, in: macs.all)
         }
         finish(options)
-      }
-    }
+      },
+      onIdle: {
+        if let macs = self.macs { self.removeEnded(from: macs) }
+      })
   }
 
   nonisolated func userNotificationCenter(
@@ -111,6 +119,55 @@ extension PushReceiver: UNUserNotificationCenterDelegate {
         state?.open(target)
         finish()
       }
+    }
+  }
+}
+
+final class PushPresentationQueue: Sendable {
+  private struct State: Sendable {
+    var inFlight: [String: Int] = [:]
+    var tail: Task<Void, Never>?
+    var nextID: UInt64 = 0
+  }
+
+  private let state = Mutex(State())
+
+  var inFlight: Set<String> { state.withLock { Set($0.inFlight.keys) } }
+
+  @discardableResult func enqueue<Value: Sendable>(
+    _ identifier: String,
+    prepare: @escaping @Sendable () async -> Value,
+    commit: @escaping @MainActor @Sendable (Value) -> Void,
+    onIdle: @escaping @MainActor @Sendable () -> Void = {}
+  ) -> Task<Void, Never> {
+    state.withLock { state in
+      state.inFlight[identifier, default: 0] += 1
+      let previous = state.tail
+      state.nextID &+= 1
+      let id = state.nextID
+      let task = Task {
+        let value = await prepare()
+        await previous?.value
+        await MainActor.run {
+          commit(value)
+          if self.finish(identifier, taskID: id) == 0 { onIdle() }
+        }
+      }
+      state.tail = task
+      return task
+    }
+  }
+
+  private func finish(_ identifier: String, taskID: UInt64) -> Int {
+    state.withLock { state in
+      let remaining = (state.inFlight[identifier] ?? 1) - 1
+      if remaining <= 0 {
+        state.inFlight.removeValue(forKey: identifier)
+      } else {
+        state.inFlight[identifier] = remaining
+      }
+      if state.nextID == taskID { state.tail = nil }
+      return max(0, remaining)
     }
   }
 }
@@ -139,6 +196,7 @@ struct PushReconciliation {
   private var previous: [Mac] = []
   private var pendingMacs: Set<Mac.ID>?
   private var awaitingUpdate: [String: PushTarget] = [:]
+  private var lastPresented: [String: PushTarget] = [:]
   private var presented: Set<String>?
   private var collided: Set<String> = []
 
@@ -149,6 +207,7 @@ struct PushReconciliation {
     pendingMacs = nil
     presented = nil
     collided = []
+    lastPresented = [:]
   }
 
   mutating func update(_ macs: [Mac]) {
@@ -168,16 +227,17 @@ struct PushReconciliation {
     previous = macs
   }
 
-  mutating func begin() -> Check? {
+  mutating func begin(inFlight: Set<String> = []) -> Check? {
     guard let generation, presented == nil else { return nil }
+    let readyCollided = collided.subtracting(inFlight)
     let scope: Scope
-    if collided.isEmpty {
+    if readyCollided.isEmpty {
       if let pendingMacs, pendingMacs.isEmpty { return nil }
       scope = pendingMacs.map(Scope.macs) ?? .all
       pendingMacs = []
     } else {
-      scope = .identifiers(collided)
-      collided = []
+      scope = .identifiers(readyCollided)
+      collided.subtract(readyCollided)
     }
     presented = []
     return Check(generation: generation, scope: scope)
@@ -187,22 +247,42 @@ struct PushReconciliation {
     update(macs)
     presented?.insert(identifier)
     awaitingUpdate[identifier] = target.flatMap { $0.awaitsUpdate(in: macs) ? $0 : nil }
+    if generation != nil { lastPresented[identifier] = target }
   }
 
-  mutating func finish(_ check: Check, delivered: [String: PushTarget], in macs: [Mac]) -> [String]
-  {
+  mutating func finish(
+    _ check: Check, delivered: [String: PushTarget], in macs: [Mac],
+    inFlight: Set<String> = []
+  ) -> [String] {
     guard generation == check.generation, let presented else { return [] }
     self.presented = nil
     update(macs)
-    var ended: [String] = []
-    for (id, target) in delivered where check.includes(id, from: target.mac) {
-      if presented.contains(id) {
-        collided.insert(id)
-      } else if awaitingUpdate[id] != target {
-        awaitingUpdate[id] = nil
-        if target.isOver(in: macs) { ended.append(id) }
-      }
+    return delivered.compactMap { id, target in
+      guard check.includes(id, from: target.mac),
+        shouldEnd(id, delivered: target, in: macs, presented: presented, inFlight: inFlight)
+      else { return nil }
+      return id
     }
-    return ended
+  }
+
+  private mutating func shouldEnd(
+    _ id: String, delivered target: PushTarget, in macs: [Mac],
+    presented: Set<String>, inFlight: Set<String>
+  ) -> Bool {
+    if inFlight.contains(id) {
+      collided.insert(id)
+      return false
+    }
+    if lastPresented[id] == nil, presented.contains(id) {
+      collided.insert(id)
+      return false
+    }
+    let current = lastPresented[id] ?? target
+    if lastPresented[id] == target { lastPresented[id] = nil }
+    guard awaitingUpdate[id] != current else { return false }
+    awaitingUpdate[id] = nil
+    guard current.isOver(in: macs) else { return false }
+    lastPresented[id] = nil
+    return true
   }
 }
