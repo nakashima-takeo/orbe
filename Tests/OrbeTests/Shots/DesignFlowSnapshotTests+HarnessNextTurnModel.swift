@@ -131,12 +131,9 @@ extension DesignFlowSnapshotTests {
     ]
     if stage == .handingOff || stage == .handoffFailed {
       entries += [
-        .message(text: "設定画面に同じ競合が 1 件あります。同じ方法で直します。"),
-        .tool(
-          HarnessToolEntry(
-            id: "t1", title: "swift test --filter SettingsTests", kind: "execute",
-            status: .unknown, content: [], output: "")),
+        .message(text: "設定画面に同じ競合が 1 件あります。同じ方法で直します。")
       ]
+      entries += toolStoppedByHandoff("swift test --filter SettingsTests")
     }
     if stage == .switching || stage == .applied || stage == .failed {
       entries += [.message(text: "設定画面に同じ競合が 1 件あり、同じ方法で直しました。"), completed(188_000)]
@@ -169,6 +166,21 @@ extension DesignFlowSnapshotTests {
       entries.append(.outcome(.cancelled(cause: .modelSwitchFailed)))
     }
     return entries
+  }
+
+  private func toolStoppedByHandoff(_ title: String) -> [HarnessEntry] {
+    let transcript = HarnessTranscript()
+    func report(_ status: HarnessACPToolStatus, _ content: [HarnessACPToolContent]?) {
+      transcript.apply(
+        .toolCallUpdate(
+          HarnessACPToolCallInfo(
+            toolCallId: "t1", title: title, name: nil, kind: "execute", status: status,
+            content: content, rawInput: nil, rawOutput: nil, meta: nil)),
+        kind: .claude, excludedTools: [], isStoppedByHandoff: status == .failed)
+    }
+    report(.inProgress, nil)
+    report(.failed, [.text("Command was terminated by signal or canceled.")])
+    return transcript.committed
   }
 
   @ViewBuilder
