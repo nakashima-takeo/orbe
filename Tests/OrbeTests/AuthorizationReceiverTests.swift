@@ -97,15 +97,14 @@ final class AuthorizationReceiverTests: OrbeTestCase {
   func testASlowRequestEndsFiveSecondsAfterItConnected() throws {
     let descriptor = try visit()
     waitForVisitors(1)
-    for letter in "GET " {
-      ReturnVisit.send(String(letter), on: descriptor)
-      clock.advance(by: 1)
-    }
-    XCTAssertEqual(clock.scheduled.count, 1)
-    ReturnVisit.send("/", on: descriptor)
+    clock.advance(by: 4)
+    ReturnVisit.send("GET /", on: descriptor)
+    // 後からつないだ接続が応答を受け取ったときには、先に届いた分は読み終えている。
+    _ = try ReturnVisit.open(address("state=other"))
+    waitForVisitors(1)
     clock.advance(by: 1)
-    XCTAssertEqual(ReturnVisit.reply(on: descriptor), "")
     XCTAssertEqual(clock.scheduled.count, 0)
+    XCTAssertEqual(ReturnVisit.reply(on: descriptor), "")
   }
 
   func testALongFirstLineIsCutOff() throws {
@@ -117,6 +116,8 @@ final class AuthorizationReceiverTests: OrbeTestCase {
 
   func testThePortIsOnlyOnLoopbackAndNotInheritedByChildProcesses() throws {
     let port = try port()
+    _ = try visit()
+    waitForVisitors(1)
     let descriptors = (0..<1024).filter { descriptor in
       var name = sockaddr_in()
       var length = socklen_t(MemoryLayout<sockaddr_in>.size)
@@ -129,7 +130,7 @@ final class AuthorizationReceiverTests: OrbeTestCase {
         && UInt16(bigEndian: name.sin_port) == port
         && name.sin_addr.s_addr == INADDR_LOOPBACK.bigEndian
     }
-    XCTAssertEqual(descriptors.count, 1)
+    XCTAssertEqual(descriptors.count, 2, "待ち受けと、受け付けた接続")
     for descriptor in descriptors {
       XCTAssertEqual(fcntl(Int32(descriptor), F_GETFD) & FD_CLOEXEC, FD_CLOEXEC)
     }

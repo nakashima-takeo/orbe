@@ -173,7 +173,10 @@ enum ReturnVisit {
     var buffer = [UInt8](repeating: 0, count: 4096)
     while true {
       let count = recv(descriptor, &buffer, buffer.count, 0)
-      guard count > 0 else { break }
+      guard count > 0 else {
+        XCTAssertEqual(count, 0, "接続が閉じられない")
+        break
+      }
       received += buffer[..<count]
     }
     return String(bytes: received, encoding: .utf8) ?? ""
