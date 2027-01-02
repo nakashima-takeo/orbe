@@ -21,12 +21,13 @@ final class HostTerminalConnection: @unchecked Sendable {
     }
   }
 
-  private typealias Request = (ScreenEncoding) -> ScreenMessage
+  typealias Request = (ScreenEncoding) -> ScreenMessage
 
   private struct Received {
     var isAttached = false
     var text: [UInt8] = []
     var unshownExit: ShellExit?
+    var grid: TerminalGrid?
   }
 
   private static let shownDelay = DispatchTimeInterval.seconds(1)
@@ -52,6 +53,7 @@ final class HostTerminalConnection: @unchecked Sendable {
   private var isKeptSent = false
   private var isShellAtPrompt = false
   private var hasExited = false
+  private var isAdditional = false
 
   deinit { closeSocket() }
 
@@ -90,6 +92,16 @@ final class HostTerminalConnection: @unchecked Sendable {
     connect(descriptor, sending: ScreenMessage.open(id).frames)
   }
 
+  func view(_ id: TerminalID, name: String, isVisible: Bool, over descriptor: Int32) {
+    lock.withLock {
+      isAdditional = true
+      settingsBeforeAttach = nil
+      requestsBeforeAttach = [{ _ in .setVisible(isVisible) }]
+      isKeptSent = true
+    }
+    connect(descriptor, sending: ScreenMessage.view(id, name: name).frames)
+  }
+
   func apply(_ settings: TerminalSettings) {
     lock.withLock {
       if requestsBeforeAttach == nil {
@@ -111,6 +123,8 @@ final class HostTerminalConnection: @unchecked Sendable {
   var isAtPrompt: Bool { lock.withLock { isShellAtPrompt } }
 
   var isOpen: Bool { lock.withLock { socket != nil } }
+
+  var isAdditionalScreen: Bool { lock.withLock { isAdditional } }
 
   // 最後の画面が届くのを待たずに、終了が届いた時点で true になる。
   var hasShellEnded: Bool { lock.withLock { hasExited } }
@@ -148,19 +162,22 @@ final class HostTerminalConnection: @unchecked Sendable {
       onScreenMessage = onMessage
       lock.withLock { awaitsScreen = true }
       if received.isAttached {
-        onMessage(.attached)
+        if let grid = received.grid { onMessage(.grid(grid)) }
+        if received.grid != nil || !isAdditionalScreen { onMessage(.attached) }
       } else if let unshownExit = received.unshownExit {
         finish(with: unshownExit, in: lock.withLock { attempt })
       }
     }
   }
 
-  func requestScreen(size: TerminalSize, as encoding: ScreenEncoding? = nil) {
+  func requestScreen(
+    size: TerminalSize, as encoding: ScreenEncoding? = nil, historyRows: Int? = nil
+  ) {
     lock.withLock {
       awaitsScreen = true
       screenRevision += 1
     }
-    send { .requestScreen(size: size, encoding: encoding ?? $0) }
+    send { .requestScreen(size: size, encoding: encoding ?? $0, historyRows: historyRows) }
   }
 
   func stopScreen(completion: @escaping () -> Void) {
@@ -217,7 +234,7 @@ final class HostTerminalConnection: @unchecked Sendable {
     }
   }
 
-  private func send(_ request: @escaping Request) {
+  func send(_ request: @escaping Request) {
     lock.withLock {
       if requestsBeforeAttach == nil {
         socket?.send(request(readableEncoding).frames)
@@ -291,7 +308,7 @@ final class HostTerminalConnection: @unchecked Sendable {
       .ending, .grid:
       break
     }
-    onScreenMessage?(message)
+    pass(message)
     if case .screenEnd = message, !isAwaitingScreen {
       confirmScreenLater(in: attempt)
       if let unshownExit = received.unshownExit { finish(with: unshownExit, in: attempt) }
@@ -329,6 +346,22 @@ final class HostTerminalConnection: @unchecked Sendable {
 }
 
 extension HostTerminalConnection {
+  // 求め直すと決まった画面が届くまで、終了を知らせない。
+  func awaitScreen() { lock.withLock { awaitsScreen = true } }
+
+  // 追加の画面は、端末の大きさに合わせてから画面を求める。大きさは、つながった知らせの後に届く。
+  private func pass(_ message: HostMessage) {
+    switch message {
+    case .attached where isAdditionalScreen: break
+    case .grid(let grid):
+      let isFirst = received.grid == nil
+      received.grid = grid
+      onScreenMessage?(message)
+      if isFirst, isAdditionalScreen { onScreenMessage?(.attached) }
+    default: onScreenMessage?(message)
+    }
+  }
+
   private func finish(with exit: ShellExit, in attempt: Int) {
     if let onScreenMessage {
       received.unshownExit = nil
@@ -355,25 +388,7 @@ extension HostTerminalConnection {
 }
 
 extension HostTerminalConnection {
-  func write(_ input: [UInt8]) { send { _ in .input(input) } }
-
-  func send(_ input: TerminalInputQueue.ControlInput) {
-    switch input {
-    case .text(let text):
-      send { _ in .paste(Array(text.utf8)) }
-      send { _ in .pasteEnd }
-    case .key(let key): send { _ in .key(key) }
-    }
-  }
-
-  func resize(_ size: TerminalSize) { send { _ in .resize(size) } }
-  func setVisible(_ isVisible: Bool) { send { _ in .setVisible(isVisible) } }
-  func clear() { send { _ in .clear } }
-  func reset() { send { _ in .reset } }
-  func stop() { send { _ in .stop } }
   private func confirmScreen() { send { _ in .screenShown } }
-  func confirmReports() { send { _ in .reportsApplied } }
-  func leave() { send { _ in .leave } }
 
   // 返答には、どの要求への返答かが載らない。同じ接続では、頼んだ順に届く。
   func readText(scrollback: Bool, completion: @escaping (String) -> Void) {
