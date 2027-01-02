@@ -6,7 +6,6 @@ import Observation
 
   var listRows: [AttentionRow] { AttentionSnapshot.listRows(rows) }
   var count: Int { listRows.count }
-  var workingSummary: (count: Int, names: [String])? { AttentionSnapshot.workingSummary(rows) }
 
   enum TransientContent {
     case tab(AttentionRow)

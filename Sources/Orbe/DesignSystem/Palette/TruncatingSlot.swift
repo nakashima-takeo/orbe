@@ -25,9 +25,9 @@ struct TruncatingSlot<Content: View>: View {
   }
 }
 
-private struct TruncatingSlotLayout: Layout {
-  let leading: CGFloat
-  let trailing: CGFloat
+struct TruncatingSlotLayout: Layout {
+  var leading: CGFloat = 0
+  var trailing: CGFloat = 0
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
     guard let content = subviews.first else { return .zero }

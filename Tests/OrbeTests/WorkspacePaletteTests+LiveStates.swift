@@ -7,13 +7,14 @@ extension WorkspacePaletteTests {
   private func liveItems() -> [WorkspacePaletteModel.Item] {
     [
       WorkspacePaletteModel.Item(
-        index: 0, name: "api", isActive: true, dir: "/", canSetDir: true, canClose: true,
+        id: Self.ids[0], name: "api", isActive: true, dir: "/", canSetDir: true, canClose: true,
         live: .init(rollup: [], dormant: false)),
       WorkspacePaletteModel.Item(
-        index: 2, name: "api-infra", isActive: false, dir: "/", canSetDir: true, canClose: true,
+        id: Self.ids[2], name: "api-infra", isActive: false, dir: "/", canSetDir: true,
+        canClose: true,
         live: .init(rollup: [(state: "dormant", count: 2)], dormant: true)),
       WorkspacePaletteModel.Item(
-        index: 1, name: "docs", isActive: false, dir: "/", canSetDir: true, canClose: true,
+        id: Self.ids[1], name: "docs", isActive: false, dir: "/", canSetDir: true, canClose: true,
         live: .init(rollup: [], dormant: false)),
     ]
   }
@@ -27,9 +28,10 @@ extension WorkspacePaletteTests {
     let rowCount = p.render.rows.count
 
     p.updateLiveStates([
-      .init(rollup: [], dormant: false),
-      .init(rollup: [], dormant: false),
-      .init(rollup: [(state: "working", count: 1), (state: "dormant", count: 1)], dormant: false),
+      Self.ids[0]: .init(rollup: [], dormant: false),
+      Self.ids[1]: .init(rollup: [], dormant: false),
+      Self.ids[2]: .init(
+        rollup: [(state: "working", count: 1), (state: "dormant", count: 1)], dormant: false),
     ])
 
     XCTAssertEqual(p.items[1].live.rollup.map(\.state), ["working", "dormant"])
@@ -42,9 +44,9 @@ extension WorkspacePaletteTests {
     XCTAssertTrue(p.render.fieldVisible, "一覧モードのまま")
 
     p.updateLiveStates([
-      .init(rollup: [], dormant: false),
-      .init(rollup: [], dormant: false),
-      .init(rollup: [], dormant: true),
+      Self.ids[0]: .init(rollup: [], dormant: false),
+      Self.ids[1]: .init(rollup: [], dormant: false),
+      Self.ids[2]: .init(rollup: [], dormant: true),
     ])
     XCTAssertTrue(p.items[1].live.rollup.isEmpty, "0 件になったチップは消える")
     XCTAssertTrue(p.render.rows[1].dimmed, "起床済みタブが尽きた行は再び減光する")
@@ -60,9 +62,9 @@ extension WorkspacePaletteTests {
     XCTAssertEqual(p.render.breadcrumb, "‹ api-infra")
 
     p.updateLiveStates([
-      .init(rollup: [], dormant: false),
-      .init(rollup: [], dormant: false),
-      .init(rollup: [(state: "working", count: 1)], dormant: false),
+      Self.ids[0]: .init(rollup: [], dormant: false),
+      Self.ids[1]: .init(rollup: [], dormant: false),
+      Self.ids[2]: .init(rollup: [(state: "working", count: 1)], dormant: false),
     ])
 
     XCTAssertEqual(p.render.breadcrumb, "‹ api-infra", "live 更新は詳細メニューから引き戻さない")
@@ -75,7 +77,7 @@ extension WorkspacePaletteTests {
 
   func testUpdateLiveStatesKeepsRenameInputAndCommitTarget() {
     let p = palette()
-    var renamed: (Int, String)?
+    var renamed: (UUID, String)?
     p.onRename = { renamed = ($0, $1) }
     p.setItems(liveItems())
     send(p, down)
@@ -84,16 +86,16 @@ extension WorkspacePaletteTests {
     type(p, "api-infra-2")
 
     p.updateLiveStates([
-      .init(rollup: [], dormant: false),
-      .init(rollup: [], dormant: false),
-      .init(rollup: [(state: "working", count: 1)], dormant: false),
+      Self.ids[0]: .init(rollup: [], dormant: false),
+      Self.ids[1]: .init(rollup: [], dormant: false),
+      Self.ids[2]: .init(rollup: [(state: "working", count: 1)], dormant: false),
     ])
 
     XCTAssertEqual(p.render.query, "api-infra-2", "打ちかけの名前を live 更新が消さない")
     XCTAssertTrue(p.render.rows.isEmpty, "改名モードのまま（一覧へ引き戻されない）")
 
     send(p, enter)
-    XCTAssertEqual(renamed?.0, 2, "改名の宛先は潜った先の workspace（行位置ではなく offset）のまま")
+    XCTAssertEqual(renamed?.0, Self.ids[2], "改名の宛先は潜った先の workspace のまま")
     XCTAssertEqual(renamed?.1, "api-infra-2")
   }
 }

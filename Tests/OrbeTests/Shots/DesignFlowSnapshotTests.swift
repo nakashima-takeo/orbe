@@ -117,13 +117,13 @@ final class DesignFlowSnapshotTests: ShotTestCase {
     let workspace = WorkspacePaletteModel(localization: LocalizationStore(language: .ja))
     let items = [
       WorkspacePaletteModel.Item(
-        index: 0, name: "main", isActive: true, dir: "/", canSetDir: true, canClose: true,
+        id: UUID(), name: "main", isActive: true, dir: "/", canSetDir: true, canClose: true,
         live: .init(rollup: [], dormant: false)),
       WorkspacePaletteModel.Item(
-        index: 1, name: "infra", isActive: false, dir: "/", canSetDir: true, canClose: true,
+        id: UUID(), name: "infra", isActive: false, dir: "/", canSetDir: true, canClose: true,
         live: .init(rollup: [], dormant: false)),
       WorkspacePaletteModel.Item(
-        index: 2, name: "archive", isActive: false, dir: "/", canSetDir: true, canClose: true,
+        id: UUID(), name: "archive", isActive: false, dir: "/", canSetDir: true, canClose: true,
         live: .init(rollup: [], dormant: true)),
     ]
     try flow(
@@ -164,15 +164,16 @@ final class DesignFlowSnapshotTests: ShotTestCase {
 
   func testWorkspaceLiveStatus() throws {
     let workspace = WorkspacePaletteModel(localization: LocalizationStore(language: .ja))
+    let (orbe, infra, docs) = (UUID(), UUID(), UUID())
     let items = [
       WorkspacePaletteModel.Item(
-        index: 0, name: "orbe", isActive: true, dir: "/", canSetDir: true, canClose: true,
+        id: orbe, name: "orbe", isActive: true, dir: "/", canSetDir: true, canClose: true,
         live: .init(rollup: [(state: "done", count: 1)], dormant: false)),
       WorkspacePaletteModel.Item(
-        index: 1, name: "orbe-infra", isActive: false, dir: "/", canSetDir: true, canClose: true,
+        id: infra, name: "orbe-infra", isActive: false, dir: "/", canSetDir: true, canClose: true,
         live: .init(rollup: [(state: "dormant", count: 2)], dormant: true)),
       WorkspacePaletteModel.Item(
-        index: 2, name: "docs", isActive: false, dir: "/", canSetDir: true, canClose: true,
+        id: docs, name: "docs", isActive: false, dir: "/", canSetDir: true, canClose: true,
         live: .init(rollup: [], dormant: false)),
     ]
     try flow(
@@ -192,11 +193,11 @@ final class DesignFlowSnapshotTests: ShotTestCase {
           "materialize",
           {
             workspace.updateLiveStates([
-              .init(rollup: [(state: "done", count: 1)], dormant: false),
-              .init(
+              orbe: .init(rollup: [(state: "done", count: 1)], dormant: false),
+              infra: .init(
                 rollup: [(state: "working", count: 1), (state: "dormant", count: 1)],
                 dormant: false),
-              .init(rollup: [], dormant: false),
+              docs: .init(rollup: [], dormant: false),
             ])
           }
         ),
@@ -204,10 +205,10 @@ final class DesignFlowSnapshotTests: ShotTestCase {
           "settle",
           {
             workspace.updateLiveStates([
-              .init(rollup: [], dormant: false),
-              .init(
+              orbe: .init(rollup: [], dormant: false),
+              infra: .init(
                 rollup: [(state: "idle", count: 1), (state: "dormant", count: 1)], dormant: false),
-              .init(rollup: [], dormant: false),
+              docs: .init(rollup: [], dormant: false),
             ])
           }
         ),
@@ -218,10 +219,10 @@ final class DesignFlowSnapshotTests: ShotTestCase {
     let workspace = WorkspacePaletteModel(localization: LocalizationStore(language: .ja))
     let items = [
       WorkspacePaletteModel.Item(
-        index: 0, name: "main", isActive: true, dir: "/", canSetDir: true, canClose: true,
+        id: UUID(), name: "main", isActive: true, dir: "/", canSetDir: true, canClose: true,
         live: .init(rollup: [], dormant: false)),
       WorkspacePaletteModel.Item(
-        index: 1, name: "infra-experiments", isActive: false, dir: "/Users/me/code/infra",
+        id: UUID(), name: "infra-experiments", isActive: false, dir: "/Users/me/code/infra",
         canSetDir: true, canClose: true,
         live: .init(rollup: [], dormant: false)),
     ]
@@ -243,7 +244,7 @@ final class DesignFlowSnapshotTests: ShotTestCase {
     ]
     let items = names.enumerated().map { i, n in
       WorkspacePaletteModel.Item(
-        index: i, name: n, isActive: i == 0, dir: "/", canSetDir: true, canClose: true,
+        id: UUID(), name: n, isActive: i == 0, dir: "/", canSetDir: true, canClose: true,
         live: .init(rollup: [], dormant: false))
     }
     let workspace = WorkspacePaletteModel(localization: LocalizationStore(language: .ja))

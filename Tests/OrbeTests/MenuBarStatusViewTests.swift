@@ -34,11 +34,13 @@ final class MenuBarStatusViewTests: OrbeTestCase {
     XCTAssertLessThanOrEqual(count.height, 22)
   }
 
-  private func transientStore(workspace: String, message: String) -> AttentionStore {
+  private func transientStore(
+    workspace: String, mac: String? = nil, message: String
+  ) -> AttentionStore {
     let store = AttentionStore()
     let row = AttentionRow(
-      source: .tab(1), workspaceName: workspace, title: "tab", state: "waiting", message: message,
-      stateChangedAt: Date())
+      source: .tab(1), workspaceName: workspace, mac: mac, title: "tab", state: "waiting",
+      message: message, stateChangedAt: Date())
     store.apply(rows: [row])
     store.noteTransient(.tab(row), dwell: anyDwell)
     return store
@@ -63,6 +65,20 @@ final class MenuBarStatusViewTests: OrbeTestCase {
     XCTAssertLessThanOrEqual(
       size.width, MenuBarStatusView.transientMaxWidth + Theme.Space.hair * 2)
     XCTAssertLessThanOrEqual(size.height, 22)
+  }
+
+  func testMacNameWidensAShortPillAndStaysInsideTheCapForALongOne() {
+    func width(mac: String?, message: String) -> CGFloat {
+      fittingSize(
+        store: transientStore(workspace: shortWS, mac: mac, message: message), phase: .open
+      )
+      .width
+    }
+    XCTAssertGreaterThan(
+      width(mac: "Mac mini", message: shortMessage), width(mac: nil, message: shortMessage))
+    XCTAssertLessThanOrEqual(
+      width(mac: String(repeating: "Mac mini ", count: 10), message: longMessage),
+      MenuBarStatusView.transientMaxWidth + Theme.Space.hair * 2)
   }
 
   func testTransientPillHugsContentRegardlessOfProposedWidth() {

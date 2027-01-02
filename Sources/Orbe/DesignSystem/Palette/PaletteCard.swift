@@ -128,10 +128,29 @@ struct PaletteCard: View {
     Rectangle().fill(Color.theme.surface1).frame(height: Theme.Stroke.hairline)
   }
 
+  @ViewBuilder
   private var segmentBar: some View {
-    let isCustom = model.isCustomBodyOnly
-    return PaletteSegmentBar(
+    switch model.segmentLayout {
+    case .equalWidth:
+      let isCustom = model.isCustomBodyOnly
+      segments
+        .padding(.horizontal, isCustom ? Theme.Space.bar : Theme.Space.step)
+        .padding(.top, isCustom ? Theme.Space.beat : Theme.Space.step)
+        .padding(.bottom, isCustom ? Theme.Space.step : Theme.Space.hair)
+    case .leading:
+      VStack(spacing: 0) {
+        segments
+          .padding(.horizontal, Theme.Space.beat + Theme.Space.hair)
+          .padding(.vertical, Theme.Space.step)
+        divider
+      }
+    }
+  }
+
+  private var segments: some View {
+    PaletteSegmentBar(
       items: model.segments,
+      layout: model.segmentLayout,
       isActive: { $0.active },
       onSelect: { index, _ in model.onTapSegment(index) },
       label: { segment, _ in
@@ -144,9 +163,6 @@ struct PaletteCard: View {
         }
       }
     )
-    .padding(.horizontal, isCustom ? Theme.Space.bar : Theme.Space.step)
-    .padding(.top, isCustom ? Theme.Space.beat : Theme.Space.step)
-    .padding(.bottom, isCustom ? Theme.Space.step : Theme.Space.hair)
   }
 
   @ViewBuilder

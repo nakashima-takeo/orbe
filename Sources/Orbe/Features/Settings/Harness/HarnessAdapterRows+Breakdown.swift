@@ -16,7 +16,8 @@ extension HarnessAdapterRows {
       let labelKey: L10nKey =
         scope == .global ? .settingsScopeGlobal : .settingsScopeWorkspace
       return PaletteModel.Segment(
-        label: l10n.string(labelKey), indicator: indicator, active: scope == editor.activeScope)
+        id: scope, label: l10n.string(labelKey), indicator: indicator,
+        active: scope == editor.activeScope)
     }
   }
 

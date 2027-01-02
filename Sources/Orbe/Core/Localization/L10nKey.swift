@@ -1524,6 +1524,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case attentionHintBack
   case attentionEmpty
   case attentionTurnFailed
+  case attentionWorkspaceOnMac
   case jobsTitle
   case jobStateHeld
   case jobStateRunning

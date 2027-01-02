@@ -66,6 +66,50 @@ final class WindowControllerWorkspaceTests: OrbeTestCase {
     }
   }
 
+  func testOpenPaletteKeepsPointingAtTheSameWorkspaceAfterAnotherIsRemoved() throws {
+    let wc = WindowController()
+    for name in ["first", "second", "third"] {
+      wc.session.createWorkspace(name: name, rootPath: "/tmp/ws-\(name)")
+    }
+    wc.showWorkspacePalette()
+    let palette = try XCTUnwrap(wc.model.workspacePalette)
+    let second = try XCTUnwrap(palette.items.first { $0.name == "second" })
+
+    let first = try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "first" })
+    wc.session.closeWorkspace(first, origin: .controlAPI)
+    palette.onRename?(second.id, "renamed")
+    palette.onSwitch?(second.id)
+
+    XCTAssertEqual(wc.regularWorkspaces.map(\.name), ["default", "renamed", "third"])
+    XCTAssertEqual(wc.current.id, second.id)
+    XCTAssertEqual(wc.model.overlay, .none)
+  }
+
+  func testWorkspacePaletteReceivesKeyEquivalentsOnlyWhileOpen() throws {
+    let wc = WindowController()
+    let commandD = try XCTUnwrap(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+        windowNumber: wc.window.windowNumber, context: nil, characters: "d",
+        charactersIgnoringModifiers: "d", isARepeat: false, keyCode: 2))
+    let content = try XCTUnwrap(wc.window.contentView)
+    wc.showWorkspacePalette()
+    let palette = try XCTUnwrap(wc.model.workspacePalette)
+    XCTAssertFalse(content.performKeyEquivalent(with: commandD), "受け手の無いキーは消費しない")
+
+    var received = 0
+    palette.onKey = { event in
+      received += event.charactersIgnoringModifiers == "d" ? 1 : 0
+      return true
+    }
+    XCTAssertTrue(content.performKeyEquivalent(with: commandD))
+    XCTAssertEqual(received, 1)
+
+    wc.dismissPalette()
+    XCTAssertFalse(content.performKeyEquivalent(with: commandD))
+    XCTAssertEqual(received, 1, "閉じた後は届かない")
+  }
+
   func testPalettePinsHomeThenOriginWorkspace() throws {
     let t1 = Date(timeIntervalSinceReferenceDate: 1_000)
     let t2 = Date(timeIntervalSinceReferenceDate: 2_000)

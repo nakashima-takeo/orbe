@@ -8,6 +8,7 @@ struct AttentionRow: Equatable {
 
   let source: Source
   let workspaceName: String
+  let mac: String?
   let title: String
   let state: String
   let message: String?
@@ -18,6 +19,7 @@ struct AttentionRow: Equatable {
   init(
     source: Source,
     workspaceName: String,
+    mac: String? = nil,
     title: String,
     state: String,
     message: String?,
@@ -27,6 +29,7 @@ struct AttentionRow: Equatable {
   ) {
     self.source = source
     self.workspaceName = workspaceName
+    self.mac = mac
     self.title = title
     self.state = state
     self.message = message
@@ -81,11 +84,18 @@ enum AttentionSnapshot {
     rows.filter { $0.state != "working" }
   }
 
-  static func workingSummary(_ rows: [AttentionRow]) -> (count: Int, names: [String])? {
+  static func workingSummary(
+    _ rows: [AttentionRow],
+    localization: LocalizationStore = LocalizationStore(language: .systemDefault)
+  ) -> (count: Int, names: [String])? {
     let working = rows.filter { $0.state == "working" }
     guard !working.isEmpty else { return nil }
     var seen = Set<String>()
-    let names = working.map(\.workspaceName).filter { seen.insert($0).inserted }
+    let names = working.map { row in
+      row.mac.map { localization.format(.attentionWorkspaceOnMac, row.workspaceName, $0) }
+        ?? row.workspaceName
+    }
+    .filter { seen.insert($0).inserted }
     return (working.count, names)
   }
 

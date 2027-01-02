@@ -156,11 +156,12 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
 
   func testDeletingAWorkspaceFromThePaletteClosesAsGesture() throws {
     let wc = try restore([plain("main"), plain("doomed")])
-    let tab = try XCTUnwrap(wc.workspaces[1].tabs.first)
+    let doomed = wc.workspaces[1]
+    let tab = try XCTUnwrap(doomed.tabs.first)
     tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "g-1"))
 
     wc.showWorkspacePalette()
-    try XCTUnwrap(wc.model.workspacePalette).onClose?(1)
+    try XCTUnwrap(wc.model.workspacePalette).onClose?(doomed.id)
 
     XCTAssertEqual(wc.regularWorkspaces.map(\.name), ["main"])
     XCTAssertEqual(

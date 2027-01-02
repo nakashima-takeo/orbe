@@ -197,10 +197,12 @@ enum HarnessSharedRuleRows {
       : .settingsHarnessSharedTabRepository
     return [
       PaletteModel.Segment(
+        id: HarnessSharedRulesSubpaletteController.ScopeTab.global,
         label: l10n.string(.settingsHarnessSharedTabGlobal),
         indicator: hasGlobalAppend ? .saved : .none,
         active: scopeTab == .global),
       PaletteModel.Segment(
+        id: HarnessSharedRulesSubpaletteController.ScopeTab.repository,
         label: l10n.string(repoLabelKey),
         indicator: hasRepoOverride ? .saved : .none,
         active: scopeTab == .repository),

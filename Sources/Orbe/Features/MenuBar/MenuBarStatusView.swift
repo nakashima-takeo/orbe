@@ -95,7 +95,14 @@ struct MenuBarStatusView: View {
     }
     textSlot(row.workspaceName, color: Color.theme.textPrimary)
       .pillSlotCap(Self.transientWorkspaceCap)
-    textSlot(row.message ?? row.title, color: Color.theme.textSecondary)
+    HStack(spacing: Theme.Space.beat) {
+      textSlot(row.message ?? row.title, color: Color.theme.textSecondary)
+      if let mac = row.mac {
+        MacBadge(name: mac, placement: .menuBar)
+          .environment(\.colorScheme, .dark)
+          .layoutPriority(1)
+      }
+    }
   }
 
   @ViewBuilder private func jobSlots(

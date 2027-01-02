@@ -36,6 +36,7 @@ final class HarnessInstructionsSubpaletteController: SettingsSubpaletteControlle
     palette.headerPills = [context.targetHeaderPill(l10n: l10n)]
     palette.segments = HarnessInstructionsEditorModel.Layer.allCases.map { layer in
       PaletteModel.Segment(
+        id: layer,
         label: l10n.string(layer.labelKey),
         indicator: editor.indicator(for: layer),
         active: layer == editor.activeLayer)

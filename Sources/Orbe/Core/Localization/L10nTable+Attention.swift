@@ -11,6 +11,7 @@ extension L10n {
     .attentionHintBack: ("戻る", "Back"),
     .attentionEmpty: ("対応するものはありません", "Nothing needs your attention"),
     .attentionTurnFailed: ("ターンが失敗しました", "Turn failed"),
+    .attentionWorkspaceOnMac: ("%@（%@）", "%@ (%@)"),
     .jobsTitle: ("ジョブ", "Jobs"),
     .jobStateHeld: ("保留中", "On hold"),
     .jobStateRunning: ("動作中", "Running"),

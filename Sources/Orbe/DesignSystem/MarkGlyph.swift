@@ -39,6 +39,7 @@ enum MarkGlyphKind: Equatable {
   case pencil
   case bubble
   case returnKey
+  case mac
 
   fileprivate var box: CGSize {
     switch self {
@@ -51,7 +52,7 @@ enum MarkGlyphKind: Equatable {
       .search, .refresh, .home, .job, .jobHeld:
       CGSize(width: 12, height: 12)
     case .branch, .terminal, .list, .remote, .issue, .pullRequest, .trash, .repository, .folder,
-      .gear, .history, .copy, .stash, .stashSave:
+      .gear, .history, .copy, .stash, .stashSave, .mac:
       CGSize(width: 16, height: 16)
     case .folderWithFlap: CGSize(width: 12, height: 10)
     case .bubble: CGSize(width: 11.5, height: 10)
@@ -68,7 +69,7 @@ enum MarkGlyphKind: Equatable {
     case .refresh, .home: 1.1
     case .plus, .branch, .terminal, .issue: 1.5
     case .list, .remote, .pullRequest, .trash, .repository, .folder, .chevronLeft, .chevronRight,
-      .chevronDown, .history, .copy, .stashSave:
+      .chevronDown, .history, .copy, .stashSave, .mac:
       1.4
     case .folderWithFlap: 0.7
     case .bubble: 0.67
@@ -125,7 +126,8 @@ enum MarkGlyphKind: Equatable {
         [p(5.5, 2.7), p(7.3, 4.5)],
       ]
     case .warning, .errorCircle, .info, .branch, .issue, .pullRequest, .folder, .folderWithFlap,
-      .gear, .history, .search, .refresh, .copy, .stash, .stashSave, .job, .bubble, .returnKey:
+      .gear, .history, .search, .refresh, .copy, .stash, .stashSave, .job, .bubble, .returnKey,
+      .mac:
       return []
     }
   }
@@ -179,6 +181,8 @@ enum MarkGlyphKind: Equatable {
       path = Self.bubblePath(scale: k)
     case .returnKey:
       Self.addReturnKey(to: &path, scale: k)
+    case .mac:
+      Self.addMac(to: &path, scale: k)
     default:
       for line in strokes {
         guard let first = line.first else { continue }
@@ -300,7 +304,9 @@ enum MarkGlyphKind: Equatable {
     path.addLine(to: CGPoint(x: 8.1 * k, y: 8.2 * k))
     path.addLine(to: CGPoint(x: 10.3 * k, y: 9.4 * k))
   }
+}
 
+extension MarkGlyphKind {
   func inline(_ font: NSFont) -> Text {
     let box = self.box
     let image = NSImage(size: box, flipped: true) { _ in

@@ -169,9 +169,9 @@ final class PaletteFitTests: OrbeTestCase {
     model.fieldVisible = false
     model.breadcrumb = "‹ ACP アダプタ › claude"
     model.segments = [
-      .init(label: "claude", indicator: .saved, active: true),
-      .init(label: "codex", indicator: .none, active: false),
-      .init(label: "agy", indicator: .none, active: false),
+      .init(id: "claude", label: "claude", indicator: .saved, active: true),
+      .init(id: "codex", label: "codex", indicator: .none, active: false),
+      .init(id: "agy", label: "agy", indicator: .none, active: false),
     ]
     model.caption = "管理導入 v1.0.0 · Registry v1.0.0（最新）"
     model.rows = [

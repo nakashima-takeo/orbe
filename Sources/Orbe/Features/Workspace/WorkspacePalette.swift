@@ -10,28 +10,30 @@ import SwiftUI
     }
   }
 
-  struct Item {
-    let index: Int
+  struct Item: Identifiable {
+    let id: UUID
     let name: String
     let isActive: Bool
     let dir: String
     let canSetDir: Bool
     let canClose: Bool
+    var mac: String?
     var live: LiveState
   }
 
-  var onSwitch: ((Int) -> Void)?
+  var onSwitch: ((Item.ID) -> Void)?
   var onCreateFlow: ((String?) -> Void)?
-  var onRename: ((Int, String) -> Void)?
-  var onSetDir: ((Int, String) -> Void)?
-  var onClose: ((Int) -> Void)?
+  var onRename: ((Item.ID, String) -> Void)?
+  var onSetDir: ((Item.ID, String) -> Void)?
+  var onClose: ((Item.ID) -> Void)?
+  var onKey: (NSEvent) -> Bool = { _ in false }
   var onDismiss: (() -> Void)?
 
   private enum Mode {
     case list
-    case submenu(Int)
-    case rename(Int)
-    case setDir(Int)
+    case submenu(Item.ID)
+    case rename(Item.ID)
+    case setDir(Item.ID)
   }
   private enum Entry {
     case workspace(Item)
@@ -78,13 +80,12 @@ import SwiftUI
     if resetToActive { selectActiveRow() }
   }
 
-  func updateLiveStates(_ states: [LiveState]) {
+  func updateLiveStates(_ states: [Item.ID: LiveState]) {
     var updated = items
     var changed = false
     for i in updated.indices {
-      guard states.indices.contains(updated[i].index), updated[i].live != states[updated[i].index]
-      else { continue }
-      updated[i].live = states[updated[i].index]
+      guard let state = states[updated[i].id], updated[i].live != state else { continue }
+      updated[i].live = state
       changed = true
     }
     guard changed else { return }
@@ -123,13 +124,7 @@ import SwiftUI
     focus()
   }
 
-  private func name(of index: Int) -> String {
-    items.first(where: { $0.index == index })?.name ?? ""
-  }
-
-  private func dir(of index: Int) -> String {
-    items.first(where: { $0.index == index })?.dir ?? ""
-  }
+  private func item(_ id: Item.ID) -> Item? { items.first { $0.id == id } }
 
   private func rebuild() {
     switch mode {
@@ -140,8 +135,8 @@ import SwiftUI
       entries = matched.map { .workspace($0) }
       let seed = (!query.isEmpty && !items.contains { $0.name == query }) ? query : nil
       entries.append(.createFlow(seed: seed))
-    case .submenu(let idx):
-      let item = items.first { $0.index == idx }
+    case .submenu(let id):
+      let item = self.item(id)
       entries = [.action(.rename)]
       if item?.canSetDir == true { entries.append(.action(.setDir)) }
       if item?.canClose == true { entries.append(.action(.close)) }
@@ -158,9 +153,9 @@ import SwiftUI
       render.placeholder = localization.string(.wsPalettePlaceholder)
       render.breadcrumb = nil
       render.hint = localization.string(.wsPaletteHintList)
-    case .submenu(let idx):
+    case .submenu(let id):
       render.fieldVisible = false
-      render.breadcrumb = "‹ " + name(of: idx)
+      render.breadcrumb = "‹ " + (item(id)?.name ?? "")
       render.hint = localization.string(.wsPaletteHintSubmenu)
     case .rename:
       render.fieldVisible = true
@@ -180,7 +175,7 @@ import SwiftUI
           label: it.name, dimmed: it.live.dormant,
           customContent: AnyView(
             WorkspaceSwitcherRow(
-              name: it.name, rollup: it.live.rollup,
+              name: it.name, rollup: it.live.rollup, mac: it.mac,
               path: (it.dir as NSString).abbreviatingWithTildeInPath)))
       case .createFlow(let seed):
         let label =
@@ -206,26 +201,26 @@ import SwiftUI
     case .list:
       guard entries.indices.contains(render.selected) else { return }
       switch entries[render.selected] {
-      case .workspace(let it): onSwitch?(it.index)
+      case .workspace(let it): onSwitch?(it.id)
       case .createFlow(let seed): onCreateFlow?(seed)
       case .action: break
       }
-    case .submenu(let idx):
+    case .submenu(let id):
       guard entries.indices.contains(render.selected),
         case .action(let a) = entries[render.selected]
       else { return }
       switch a {
-      case .rename: beginRename(idx)
-      case .setDir: beginSetDir(idx)
-      case .close: onClose?(idx)
+      case .rename: beginRename(id)
+      case .setDir: beginSetDir(id)
+      case .close: onClose?(id)
       }
-    case .rename(let idx):
+    case .rename(let id):
       let newName = render.query.trimmingCharacters(in: .whitespaces)
-      if !newName.isEmpty { onRename?(idx, newName) }
+      if !newName.isEmpty { onRename?(id, newName) }
       setMode(.list)
-    case .setDir(let idx):
+    case .setDir(let id):
       let newDir = render.query.trimmingCharacters(in: .whitespaces)
-      if !newDir.isEmpty { onSetDir?(idx, newDir) }
+      if !newDir.isEmpty { onSetDir?(id, newDir) }
       setMode(.list)
     }
   }
@@ -241,14 +236,14 @@ import SwiftUI
     guard case .list = mode, entries.indices.contains(render.selected),
       case .workspace(let it) = entries[render.selected]
     else { return }
-    setMode(.submenu(it.index))
+    setMode(.submenu(it.id))
   }
 
   func goBack() {
     switch mode {
     case .list: onDismiss?()
     case .submenu: setMode(.list)
-    case .rename(let idx), .setDir(let idx): setMode(.submenu(idx))
+    case .rename(let id), .setDir(let id): setMode(.submenu(id))
     }
   }
 
@@ -259,14 +254,14 @@ import SwiftUI
     }
   }
 
-  private func beginRename(_ idx: Int) {
-    setMode(.rename(idx))
-    render.query = name(of: idx)
+  private func beginRename(_ id: Item.ID) {
+    setMode(.rename(id))
+    render.query = item(id)?.name ?? ""
   }
 
-  private func beginSetDir(_ idx: Int) {
-    setMode(.setDir(idx))
-    render.query = dir(of: idx)
+  private func beginSetDir(_ id: Item.ID) {
+    setMode(.setDir(id))
+    render.query = item(id)?.dir ?? ""
   }
 }
 

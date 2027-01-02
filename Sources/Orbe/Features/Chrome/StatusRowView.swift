@@ -36,6 +36,8 @@ struct StatusRowView: View {
   @Environment(\.tabAddMenuOpen) private var tabAddMenuOpen
   @Environment(\.chromeFontResolver) var fontResolver
 
+  private static let rollupWidth: CGFloat = 148
+
   let dragActivation: CGFloat = 6
 
   @State var dragState = DragState()
@@ -82,23 +84,33 @@ struct StatusRowView: View {
           .layoutPriority(1)
       }
       if !model.location.isEmpty {
-        model.location.map { part in
-          fontResolver.text(part.text, base: Theme.Typography.meta)
-            .foregroundStyle(locationColor(part.tone))
+        TruncatingSlotLayout {
+          model.location.map { part in
+            fontResolver.text(part.text, base: Theme.Typography.meta)
+              .foregroundStyle(locationColor(part.tone))
+          }
+          .reduce(Text(verbatim: ""), +)
+          .lineLimit(1)
+          .truncationMode(.head)
+          Text("…/").fixedSize().hidden()
         }
-        .reduce(Text(verbatim: ""), +)
         .font(Font.theme.meta)
-        .lineLimit(1)
-        .truncationMode(.head)
+        .clipped()
       }
 
       Spacer(minLength: Theme.Space.beat)
+
+      if let mac = model.mac {
+        MacBadge(name: mac, placement: .chrome(receded: !windowIsMain))
+          .layoutPriority(1)
+      }
 
       if !model.rollup.isEmpty {
         StatusRollupView(rollup: model.rollup, receded: !windowIsMain)
           .fixedSize()
           .contentShape(Rectangle())
           .onTapGesture { model.onAttentionTap() }
+          .frame(minWidth: model.mac == nil ? nil : Self.rollupWidth, alignment: .trailing)
       }
 
       TopBarSettingsButton(
