@@ -1377,6 +1377,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case pushWaiting
   case pushJobWaiting
   case pushDone
+  case pushConnectFailed
   case settingsPushKey
   case settingsPushKeyBreadcrumb
   case settingsPushKeyNone
@@ -1572,6 +1573,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpShortcutFontReset
 
   case harnessAgentName
+  case harnessAttentionConnectFailed
   case harnessAttentionDeadlock
   case harnessAttentionInquiryCount
   case harnessCloseConfirmTabTitle

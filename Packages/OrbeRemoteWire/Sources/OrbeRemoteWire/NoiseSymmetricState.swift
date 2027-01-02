@@ -3,21 +3,25 @@ import Foundation
 
 struct NoiseCipherState: ~Copyable {
   static let tagLength = 16
-  static let messageLimit: UInt64 = 1 << 20
+  static let volumeLimit = 64 << 30
+  private static let smallestVolume = 32
 
   private let key: SymmetricKey
+  private var remainingVolume: Int
   private var nonce: UInt64 = 0
 
-  fileprivate init(key: SymmetricKey) {
+  init(key: SymmetricKey, volumeLimit: Int = Self.volumeLimit) {
     self.key = key
+    remainingVolume = volumeLimit
   }
 
   mutating func encrypt(
     _ plaintext: Data, authenticating data: Data
   ) throws(SecureChannelFailure) -> Data {
-    guard nonce < Self.messageLimit else { throw .recordLimitReached }
+    let remaining = try remainingVolume(after: plaintext.count + Self.tagLength)
     let number = nonce
     nonce += 1
+    remainingVolume = remaining
     do {
       let box = try AES.GCM.seal(
         plaintext, using: key, nonce: Self.nonce(number), authenticating: data)
@@ -30,7 +34,7 @@ struct NoiseCipherState: ~Copyable {
   mutating func decrypt(
     _ ciphertext: Data, authenticating data: Data
   ) throws(SecureChannelFailure) -> Data {
-    guard nonce < Self.messageLimit else { throw .recordLimitReached }
+    let remaining = try remainingVolume(after: ciphertext.count)
     guard ciphertext.count >= Self.tagLength else { throw .rejected }
     do {
       let box = try AES.GCM.SealedBox(
@@ -38,10 +42,17 @@ struct NoiseCipherState: ~Copyable {
         tag: ciphertext.suffix(Self.tagLength))
       let plaintext = try AES.GCM.open(box, using: key, authenticating: data)
       nonce += 1
+      remainingVolume = remaining
       return plaintext
     } catch {
       throw .rejected
     }
+  }
+
+  private func remainingVolume(after length: Int) throws(SecureChannelFailure) -> Int {
+    let remaining = remainingVolume - max(length, Self.smallestVolume)
+    guard remaining >= 0 else { throw .volumeLimitReached }
+    return remaining
   }
 
   private static func nonce(_ number: UInt64) throws -> AES.GCM.Nonce {

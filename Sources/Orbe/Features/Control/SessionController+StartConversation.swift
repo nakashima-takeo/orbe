@@ -111,6 +111,15 @@ extension SessionController {
   }
 
   @MainActor
+  func controlDismissStart(tabId: Int, stateChangedAt: RemoteTimestamp) {
+    guard let body = controlResolveTab(tabId)?.harnessBody,
+      body.hasUnreadConnectFailure,
+      body.connectFailureStateChangedAt.map(RemoteTimestamp.init) == stateChangedAt
+    else { return }
+    body.clearUnreadConnectFailure()
+  }
+
+  @MainActor
   private func prepareAndOpen(
     _ source: String, _ sources: WorktreeStartSourceProvider, _ creation: WorktreeDeviceCreation,
     _ progress: RemoteRequestLog.Progress<StartConversationReply>,
@@ -207,9 +216,15 @@ extension StartConversationReply {
   fileprivate init(_ start: ConversationStart, tabId: Int) {
     switch start {
     case .started: self.init(outcome: .started, tabId: tabId)
-    case .blocked(let reason): self.init(outcome: .notStarted, tabId: tabId, message: reason)
+    case .blocked(let reason, let at):
+      self.init(
+        outcome: .notStarted, tabId: tabId, message: reason,
+        stateChangedAt: at.map(RemoteTimestamp.init))
     case .timedOut: self.init(outcome: .notStarted, tabId: tabId)
-    case .failed(let reason): self.init(outcome: .failed, tabId: tabId, message: reason)
+    case .failed(let reason, let at):
+      self.init(
+        outcome: .failed, tabId: tabId, message: reason,
+        stateChangedAt: at.map(RemoteTimestamp.init))
     }
   }
 }

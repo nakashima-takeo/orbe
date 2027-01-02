@@ -33,3 +33,4 @@ Mac の設定で登録した iPhone 等のデバイスから、Tailscale 経由�
 - `register` / `confirm` / `hello` の引数は変更・追加不可（応答のみ追加可）。ほかの動詞と [`state_changed`](state.md) は追加専用。公開後に `OrbeRemoteWire` と `remote-access.json` に足す項目は、無くても読める形にする。
 - `register`・`confirm`・`hello` の応答の `macId` と `endpoint` は必ず返し、`endpoint` の書き方（`[fd7a:115c:a1e0::1]:43121`）を変えない。どちらも、登録の情報と同じ所から作る。デバイスは、どちらかが無い応答を受け入れず、`endpoint` は文字列の完全一致で比べるため、書き方が変わると、正しい Mac を拒む。
 - Mac ID の計算と[暗号の契約](secure-channel.md#異版互換契約公開後変更禁止)は不変。登録の情報の非互換変更は形式番号を上げる。保存先は [persistence](../platform/persistence.md) の `remote-access.json`。
+- 通信形式は `stateChangedAt` 等の追加項目の欠落を許容するが、ハーネス初回接続失敗の時刻照合・信頼確認表示・既読後の状態消去と通知消去の整合は、Mac 版・iPhone アプリ双方の対応を前提とする。

@@ -8,6 +8,7 @@ extension L10n {
 
   private static let harnessShellTable: [L10nKey: (ja: String, en: String)] = [
     .harnessAgentName: ("harness", "harness"),
+    .harnessAttentionConnectFailed: ("接続に失敗しました", "Connection failed"),
     .harnessAttentionDeadlock: (
       "子セッションが親の応答待ちで停止しています",
       "Child sessions are waiting for parent response"

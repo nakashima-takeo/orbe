@@ -4,5 +4,5 @@ public enum SecureChannelFailure: Error {
   case rejected
   case timedOut
   case tooMuchWaiting
-  case recordLimitReached
+  case volumeLimitReached
 }

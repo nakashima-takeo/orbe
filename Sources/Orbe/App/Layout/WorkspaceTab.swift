@@ -83,7 +83,7 @@ final class WorkspaceTab {
   }
 
   typealias ResumeCommand = (command: String, env: [String: String])
-  typealias ResumeSpawn = (AgentSession) -> ResumeCommand?
+  typealias ResumeSpawn = (_ session: AgentSession, _ folder: String) -> ResumeCommand?
 
   private(set) var id: Int
   let body: Body

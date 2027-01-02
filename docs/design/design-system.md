@@ -1,7 +1,7 @@
 ---
 title: Orbe デザインシステム
 description: 外観の思想・アクセシビリティ契約・状態言語。値の正は Sources/Orbe/DesignSystem/ の Swift コード
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # Orbe デザインシステム
@@ -43,7 +43,7 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 |---|---|---|---|
 | working | `state.working`（青） | 3/4 円弧・`spin` | 実行中（accent とは別色相に分離） |
 | waiting | `state.waiting`（黄） | 吹き出し・`float` | 入力待ち（最優先で気づかせる） |
-| done | `state.done`（緑） | チェック入り角丸四角・静止 | 完了（見ているタブでは、終わった後の操作で idle へ消費） |
+| done | `state.done`（緑） | チェック入り角丸四角・静止 | 完了（表示中のタブでは完了後の操作で既読。通常は idle、ハーネスの初回送信時の接続失敗は状態なしに変わる） |
 | idle | `state.idle`（グレー） | zzz・静止 | 休止（タブでは非表示、ストリップと一覧に計上） |
 | dormant | `state.dormant`（muted） | zzz・減光 | 休眠エージェント |
 

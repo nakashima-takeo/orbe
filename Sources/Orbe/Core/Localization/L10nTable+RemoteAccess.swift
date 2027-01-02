@@ -123,6 +123,7 @@ extension L10n {
     .pushWaiting: ("エージェントが入力を待っています", "An agent is waiting for your input"),
     .pushJobWaiting: ("ジョブが確認を待っています", "A job is waiting for confirmation"),
     .pushDone: ("エージェントのターンが終わりました", "An agent’s turn has ended"),
+    .pushConnectFailed: ("エージェントの接続に失敗しました", "An agent couldn’t connect"),
     .settingsPushKey: ("通知の鍵", "Notification Key"),
     .settingsPushKeyBreadcrumb: (
       "‹ ほかのデバイスからの接続 › 通知の鍵", "‹ Connections from Other Devices › Notification Key"

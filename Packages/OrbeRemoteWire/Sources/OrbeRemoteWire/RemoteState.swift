@@ -110,13 +110,14 @@ public struct RemoteState: Codable, Equatable, Sendable {
     public let number: Int?
     public let title: String?
     public let message: String?
+    public let stateChangedAt: RemoteTimestamp?
 
     public var id: UUID { startId }
 
     public init(
       startId: UUID, workspaceId: UUID, agent: String, state: String, startedAt: RemoteTimestamp,
       promptExcerpt: String? = nil, number: Int? = nil, title: String? = nil,
-      message: String? = nil
+      message: String? = nil, stateChangedAt: RemoteTimestamp? = nil
     ) {
       self.startId = startId
       self.workspaceId = workspaceId
@@ -127,6 +128,7 @@ public struct RemoteState: Codable, Equatable, Sendable {
       self.number = number
       self.title = title
       self.message = message
+      self.stateChangedAt = stateChangedAt
     }
   }
 }
