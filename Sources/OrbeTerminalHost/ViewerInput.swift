@@ -1,6 +1,35 @@
-// 持ち主の印がある画面 1 つの入力を、シェルにどこまで書いたか。捨てるときに、キーや文字の途中で切らず、貼り付けを開いたまま残さない。
+// 追加の画面 1 つの入力を、シェルにどこまで書いたか。捨てるときや画面が離れたときに、キーや文字の途中で切らず、貼り付けを開いたまま残さない。
 // 端末のキューの中だけで使う。
 final class ViewerInput: @unchecked Sendable {
+  private static let pasteEnd = Array("\u{1B}[201~".utf8)
+
+  let owner: String?
+  private(set) var isDiscarded = false
+  private var written = WrittenKeys()
+
+  init(owner: String?) { self.owner = owner }
+
+  func wrote(_ bytes: some Sequence<UInt8>, upToEnd isWhole: Bool) {
+    written.append(bytes, upToEnd: isWhole)
+  }
+
+  // 捨てる代わりに、最後に書く列。
+  func discard(_ unwritten: some Sequence<UInt8>) -> [UInt8] {
+    isDiscarded = true
+    let rest = written.finish(with: unwritten)
+    defer { written = WrittenKeys() }
+    return rest + (written.isPasting ? Self.pasteEnd : [])
+  }
+
+  // 続きが届かなくなったときに、残りの後に書く列。
+  func ending(after unwritten: [ArraySlice<UInt8>]) -> [UInt8] {
+    var written = written
+    unwritten.forEach { written.append($0, upToEnd: true) }
+    return written.isPasting ? Self.pasteEnd : []
+  }
+}
+
+private struct WrittenKeys {
   private enum Unfinished {
     case nothing
     case character(remaining: Int)
@@ -16,29 +45,25 @@ final class ViewerInput: @unchecked Sendable {
   private static let pasteEnd = Array("201".utf8)
   private static let printable: ClosedRange<UInt8> = 0x20...0x7E
 
-  let owner: String
-  private(set) var isDiscarded = false
+  private(set) var isPasting = false
   private var unfinished = Unfinished.nothing
-  private var isPasting = false
 
-  init(owner: String) { self.owner = owner }
-
-  func wrote(_ bytes: some Sequence<UInt8>, upToEnd isWhole: Bool) {
+  mutating func append(_ bytes: some Sequence<UInt8>, upToEnd isWhole: Bool) {
     for byte in bytes where !continues(with: byte) { begin(with: byte) }
     if isWhole { unfinished = .nothing }
   }
 
-  // 捨てる代わりに、最後に書く列。
-  func discard(_ unwritten: some Sequence<UInt8>) -> [UInt8] {
-    isDiscarded = true
-    var ending = Array(unwritten.prefix(while: continues))
-    unfinished = .nothing
-    if isPasting { ending += "\u{1B}[201~".utf8 }
-    isPasting = false
-    return ending
+  // 書きかけのキーか文字の残り。
+  mutating func finish(with unwritten: some Sequence<UInt8>) -> [UInt8] {
+    var rest: [UInt8] = []
+    for byte in unwritten {
+      guard continues(with: byte) else { break }
+      rest.append(byte)
+    }
+    return rest
   }
 
-  private func begin(with byte: UInt8) {
+  private mutating func begin(with byte: UInt8) {
     unfinished =
       switch byte {
       case Self.escape: .escape
@@ -49,7 +74,7 @@ final class ViewerInput: @unchecked Sendable {
       }
   }
 
-  private func continues(with byte: UInt8) -> Bool {
+  private mutating func continues(with byte: UInt8) -> Bool {
     switch (unfinished, byte) {
     case (.character(let remaining), 0x80...0xBF):
       unfinished = remaining > 1 ? .character(remaining: remaining - 1) : .nothing
@@ -73,7 +98,7 @@ final class ViewerInput: @unchecked Sendable {
     return true
   }
 
-  private func endControl(_ prefix: [UInt8], with final: UInt8) {
+  private mutating func endControl(_ prefix: [UInt8], with final: UInt8) {
     unfinished = .nothing
     switch (prefix, final) {
     case ([], UInt8(ascii: "M")): unfinished = .mouse(remaining: 3)

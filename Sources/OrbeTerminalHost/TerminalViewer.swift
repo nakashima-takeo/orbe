@@ -13,13 +13,6 @@ final class TerminalViewer {
       case .additional(let name, _): name
       }
     }
-
-    fileprivate var inputOwner: String? {
-      switch self {
-      case .main: nil
-      case .additional(_, let owner): owner
-      }
-    }
   }
 
   struct ScreenRequest {
@@ -48,7 +41,7 @@ final class TerminalViewer {
   init(_ receiver: any TerminalReceiver, as role: Role, size: TerminalSize) {
     self.receiver = receiver
     self.role = role
-    input = role.inputOwner.map(ViewerInput.init)
+    input = if case .additional(_, let owner) = role { ViewerInput(owner: owner) } else { nil }
     knowsSharing = role != .main
     grid =
       role == .main

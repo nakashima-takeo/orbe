@@ -7,7 +7,7 @@ struct RunningShell {
   struct Unwritten {
     var bytes: ArraySlice<UInt8>
     let isReply: Bool
-    // 持ち主の印が無い画面の入力と、捨てずに書き終える入力には無い。
+    // 主の画面と制御 API の入力、捨てずに書き終える入力には無い。
     var source: ViewerInput?
   }
 
@@ -142,6 +142,12 @@ final class PtyProcess: @unchecked Sendable {
 
   // 画面が離れた後も、書いていない入力には、届けた画面の記録が残る。
   var unwrittenSources: [ViewerInput] { shell.unwritten.compactMap(\.source) }
+
+  // 離れた画面の貼り付けの続きは、もう届かない。
+  func finish(_ source: ViewerInput) {
+    let unwritten = shell.unwritten.filter { $0.source === source }.map(\.bytes)
+    enqueue(source.ending(after: unwritten), isReply: false, from: source)
+  }
 
   func discard(_ source: ViewerInput) {
     let position = shell.unwritten.firstIndex { $0.source === source }

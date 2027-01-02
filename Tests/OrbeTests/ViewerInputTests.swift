@@ -105,13 +105,15 @@ final class ViewerInputTests: OrbeTestCase {
         terminal.takeControl(for: viewer)
         terminal.write(Array(text.utf8), from: viewer)
       }
-      let (attached, other, later) = (Receiver(), Receiver(), Receiver())
+      let (attached, other, unmarked, later) = (Receiver(), Receiver(), Receiver(), Receiver())
       terminal.attach(attached, as: .additional(name: "別の画面", owner: Self.owner))
       terminal.attach(other, as: .additional(name: "別の画面", owner: "ほかの持ち主"))
+      terminal.attach(unmarked, as: .additional(name: "別の画面"))
       terminal.write(Array(before.utf8))
       type("left", from: left)
       terminal.detach(left)
       type("other", from: other)
+      type("unmarked", from: unmarked)
       type("attached", from: attached)
 
       terminal.discardInput(of: Self.owner, in: DispatchGroup())
@@ -121,7 +123,23 @@ final class ViewerInputTests: OrbeTestCase {
       terminal.attach(later, as: .additional(name: "別の画面", owner: Self.owner))
       type("later", from: later)
     }
-    XCTAssertEqual(received, before + "other" + "later" + "end")
+    XCTAssertEqual(received, before + "other" + "unmarked" + "later" + "end")
+  }
+
+  func testAPasteLeftOpenByAScreenThatLeftIsClosed() throws {
+    let (paste, unread) = (Self.pasteStart + "abc", String(repeating: "m", count: 5_000))
+    for (before, isDiscarded, expected) in [
+      ("", false, paste + Self.pasteEnd), ("", true, paste + Self.pasteEnd),
+      (unread, false, unread + paste + Self.pasteEnd), (unread, true, unread),
+    ] {
+      let received = try received("\u{1b}[?2004h") { terminal, viewer in
+        terminal.write(Array(before.utf8))
+        for part in [Self.pasteStart, "abc"] { terminal.write(Array(part.utf8), from: viewer) }
+        terminal.detach(viewer)
+        if isDiscarded { terminal.discardInput(of: Self.owner, in: DispatchGroup()) }
+      }
+      XCTAssertEqual(received, expected + "end", "\(before.count) \(isDiscarded)")
+    }
   }
 
   func testTheInputOfAScreenThatLeftIsWrittenToTheEnd() throws {

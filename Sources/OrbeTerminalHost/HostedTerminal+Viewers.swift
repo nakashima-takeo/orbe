@@ -177,6 +177,7 @@ extension HostedTerminal {
 
   private func remove(_ viewer: TerminalViewer) {
     viewers.remove(viewer)
+    if let input = viewer.input { process.finish(input) }
     if viewer.role == .main { reports.forgetDelivery() }
     if viewer.awaitsScreenShown { discardContent() }
     changeVisibility(viewers.isAnyVisible)
