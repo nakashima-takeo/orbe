@@ -32,7 +32,7 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
     self.host = host
     let access = settings.access
     pendingSelection = access.devices.isEmpty ? .register : .acceptance
-    listener = access.addListener { [weak self] in self?.handle($0) }
+    listener = access.addListener { [weak self] in self?.rebuildKeepingSelection() }
   }
 
   nonisolated static func entry(for settings: RemoteAccessSettings) -> SettingsSubpaletteEntry {
@@ -65,7 +65,7 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
       pendingSelection = .device(key)
     }
     if case .device(let key)? = pendingSelection,
-      !access.isRegistered(key)
+      !access.devices.contains(where: { $0.deviceKey == key })
     {
       pendingSelection = rowAfterUnregistering
     }
@@ -124,7 +124,7 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
       access.offerRegistration()
       show(.registration, selecting: .copy)
     case .pushKey: show(.pushKey, selecting: .chooseKey)
-    case .device(let key): show(.device(key), selecting: .unregister)
+    case .device(let key): show(.device(key), selecting: .unregister(key))
     case .copy: copyRegistrationInfo()
     case .renew:
       isCopied = false
@@ -136,7 +136,12 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
       }
     case .deleteKey:
       changeKey(orShow: .settingsPushKeyDeleteFailed) { try settings.pushKeys.delete() }
-    case .unregister: unregister()
+    case .unregister(let key): access.remove(key)
+    case .decline(let candidate): access.decline(candidate)
+    case .approve(let candidate):
+      pendingSelection = .close
+      access.approve(candidate)
+    case .close: _ = goBack()
     case .devicesHeader, .failure, .pushStatus: break
     }
   }
@@ -159,13 +164,13 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
   func willLeave() {
     if let listener { access.removeListener(listener) }
     listener = nil
-    if page == .registration { access.withdrawOffer() }
+    if page == .registration { access.closeRegistration() }
   }
 
   private func goBack() -> Bool {
     switch page {
     case .list: return false
-    case .registration: show(.list, selecting: .register)
+    case .registration: leaveRegistration()
     case .pushKey: show(.list, selecting: .pushKey)
     case .device(let key): show(.list, selecting: .device(key))
     }
@@ -181,22 +186,19 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
     errorMessage = nil
     isCopied = false
     pendingSelection = selection
-    if previous == .registration { access.withdrawOffer() }
+    if previous == .registration { access.closeRegistration() }
     host.requestRebuild(refocus: true)
   }
 
-  private func handle(_ change: RemoteAccess.Change) {
-    if case .registered(let device) = change, page == .registration {
-      show(
-        .list, selecting: .device(device.deviceKey),
-        notice: l10n.format(.settingsRemoteAccessRegistered, device.name))
-    } else {
-      rebuildKeepingSelection()
-    }
+  private func leaveRegistration() {
+    guard let device = access.newDevice else { return show(.list, selecting: .register) }
+    show(
+      .list, selecting: .device(device.deviceKey),
+      notice: l10n.format(.settingsRemoteAccessRegistered, device.name))
   }
 
   private func rebuildKeepingSelection() {
-    pendingSelection = pendingSelection ?? selectedRow
+    pendingSelection = pendingSelection ?? selectedRow ?? .copy
     host.requestRebuild()
   }
 
@@ -215,11 +217,5 @@ final class RemoteAccessSubpaletteController: SettingsSubpaletteController {
       errorMessage = RemoteAccessRows.keyFailure(error, otherwise: failure, l10n: l10n)
     }
     rebuildKeepingSelection()
-  }
-
-  private func unregister() {
-    guard case .device(let key) = page else { return }
-    access.remove(key)
-    show(.list, selecting: .device(key))
   }
 }

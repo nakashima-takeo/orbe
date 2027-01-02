@@ -9,32 +9,59 @@ import Testing
   let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   let mac = RegisteredMac.sample()
   let pushKeys = FakePushKeys()
+  let keys = UsedKeys()
+
+  @MainActor final class UsedKeys {
+    var used: [Data] = []
+    var reveals: [RevealCount?] = []
+  }
 
   var tab: TabRef { TabRef(mac: mac.id, id: 1) }
 
-  func makeLinks(_ link: FakeLink, registering new: FakeLink? = nil) -> RemoteLinks {
+  func makeLinks(
+    _ link: FakeLink, registering registration: FakeRegistration? = nil
+  ) -> RemoteLinks {
     RemoteLinks(
-      makeKey: { Data(UUID().uuidString.utf8) }, key: { DeviceKey(publicKey: $0) { $0 } },
+      makeKey: { Data(UUID().uuidString.utf8) },
+      key: {
+        keys.used.append($0)
+        return .sample
+      },
       open: { _, _ in link },
-      register: { _, _, key async throws(RegistrationFailure) in
-        try (new ?? link).register(key)
+      register: { _, _, _, reveals, save in
+        keys.reveals.append(reveals)
+        if let count = registration?.reveals { try? save(count) }
+        return registration ?? FakeRegistration(.success(link))
       })
   }
 
-  func makeMacs(_ link: FakeLink, registering new: FakeLink? = nil) throws -> RemoteMacs {
+  func makeMacs(
+    _ link: FakeLink, registering registration: FakeRegistration? = nil,
+    retryInterval: Duration = .zero
+  ) throws -> RemoteMacs {
     var store = RegistrationStore(folder: folder)
     try store.save(key: Data([7]), for: mac.id)
     try store.save(mac)
     return RemoteMacs(
-      folder: folder, links: makeLinks(link, registering: new), pushKeys: pushKeys.keys,
-      retryInterval: .zero)
+      folder: folder, links: makeLinks(link, registering: registration), pushKeys: pushKeys.keys,
+      retryInterval: retryInterval)
   }
 
   func registration(of mac: RegisteredMac) throws -> Registration {
     let info = RegistrationInfo(
       macId: mac.id, macName: mac.name, host: mac.host, port: mac.port, macKey: mac.macKey,
-      secret: Data([2]), expiresAt: RemoteTimestamp(Date()))
+      secret: RegistrationSecret(), expiresAt: RemoteTimestamp(Date()))
     return Registration(macID: mac.id, macName: mac.name, code: try info.text())
+  }
+
+  func register(
+    _ mac: RegisteredMac, in macs: RemoteMacs
+  ) async throws -> Registration.Failure? {
+    let registration = try registration(of: mac)
+    do {
+      try await macs.register(registration, deviceName: "iPhone")
+      return nil
+    } catch { return error }
   }
 
   func failure<Value>(_ work: () async throws(Failure) -> Value) async -> Failure? {
@@ -130,11 +157,22 @@ import Testing
       macs.conversation(of: tab)
         == .loaded(Conversation(prompt: Excerpt(text: "続けて"), isAwaitingResponse: true)))
     #expect(link.instructions.map(\.requestId) == Array(repeating: attempt, count: 4))
+    #expect(Set(link.deadlines).count == 1, "送り直しで、期限が延びた")
     link.replies = [.failure(.unavailable(message: ""))]
     await #expect(throws: Failure.unavailable) {
       _ = try await macs.instruct(tab, "続けて", attempt: UUID())
     }
     #expect(link.instructions.count == 5)
+  }
+
+  @Test("断られた指示を期限までに送り直せなければ、送り直さず、断られた理由を示す") func stopsRetryingAtTheDeadline() async throws {
+    let link = FakeLink(mac, tabs: [.row("idle")])
+    link.replies = Array(repeating: .failure(.unavailable(message: "")), count: 4)
+    let macs = try makeMacs(link, retryInterval: .seconds(20))
+    await #expect(throws: Failure.unavailable) {
+      _ = try await macs.instruct(tab, "続けて", attempt: UUID())
+    }
+    #expect(link.instructions.count == 1)
   }
 
   @Test(
@@ -160,8 +198,8 @@ import Testing
     #expect(link.isActive)
   }
 
-  @Test("バックグラウンドで待てる時間のうちに結果が出ない指示と会話の開始は取り消し、答えだけを持ち越す")
-  func cancelsInstructionsInBackground() async throws {
+  @Test("バックグラウンドで待てる時間のうちに結果が出なければ、答えも指示も会話の開始も終え、戻ってきても送らない")
+  func endsEveryRequestInBackground() async throws {
     let link = FakeLink(mac, tabs: [.row("idle")], requests: [.permission("a")])
     link.isSilent = true
     let macs = try makeMacs(link)
@@ -179,18 +217,22 @@ import Testing
       }
     }
     let answer = Task {
-      try await macs.answer(RequestRef(mac: mac.id, id: "a"), with: .choice("allow"))
+      await failure { () throws(Failure) in
+        try await macs.answer(RequestRef(mac: mac.id, id: "a"), with: .choice("allow"))
+      }
     }
     await wait { link.unanswered == 3 }
     let suspension = Task.immediate { await macs.suspend() }
     suspension.cancel()
-    guard await wait(until: { !link.isActive && link.unanswered == 1 }) else { return }
+    guard await wait(until: { !link.isActive && link.unanswered == 0 }) else { return }
     #expect(await instruction.value == .noResponse)
+    #expect(await answer.value == .noResponse)
     macs.resume()
     link.status = .connected
     #expect(await start.value == .unlisted)
-    link.isSilent = false
-    #expect(try await answer.value == .accepted)
+    #expect(link.answers.count == 1)
+    #expect(link.instructions.count == 1)
+    #expect(link.starts.count == 1)
   }
 
   @Test("届いたかもしれない指示は、送り直せなかったときも、送信できなかったとは示さない") func remembersUnansweredAttempt() async throws {
@@ -243,67 +285,6 @@ import Testing
     #expect(try await start(.notStarted) == .opened(tab, .notStarted(message: "理由")))
     await #expect(throws: Failure.refused(reason: "理由")) { try await start(.failed) }
     await #expect(throws: Failure.unconfirmed) { try await start(.unknown) }
-  }
-
-  @Test("登録し直すと、同じ鍵のまま前の接続を閉じて置き換え、応答を待っていた指示は送り直さずに会話の確認を求める")
-  func replacesRegistration() async throws {
-    let old = FakeLink(mac, tabs: [.row("idle")])
-    old.isSilent = true
-    var moved = mac
-    moved.name = "書斎の Mac"
-    let new = FakeLink(moved, tabs: [.row("idle")])
-    let macs = try makeMacs(old, registering: new)
-    let instruction = Task {
-      await failure { () throws(Failure) in
-        try await macs.instruct(tab, "続けて", attempt: UUID())
-      }
-    }
-    await wait { old.unanswered == 1 }
-    let registration = try macs.registration(from: try registration(of: moved).code)
-    try await macs.register(registration, deviceName: "iPhone")
-    #expect(new.registeredKeys == [Data([7])])
-    #expect(macs.all.map(\.name) == ["書斎の Mac"])
-    #expect(
-      RegistrationStore(folder: folder).entries == [
-        .init(id: mac.id, key: Data([7]), mac: moved)
-      ])
-    try #require(old.isClosed)
-    #expect(await instruction.value == .unconfirmed)
-    #expect(new.instructions.isEmpty)
-  }
-
-  @Test("応答が届かなかった登録は一覧に出さず、アプリを開き直した後の登録でも同じ鍵を送る") func reusesUnansweredKey() async throws {
-    let link = FakeLink(mac)
-    let registration = try registration(of: mac)
-    let first = RemoteMacs(folder: folder, links: makeLinks(link))
-    link.registrationFailure = .noResponse
-    await #expect(throws: Registration.Failure.unreachable) {
-      try await first.register(registration, deviceName: "iPhone")
-    }
-    #expect(first.all.isEmpty)
-    let second = RemoteMacs(folder: folder, links: makeLinks(link))
-    #expect(second.all.isEmpty)
-    link.registrationFailure = nil
-    try await second.register(registration, deviceName: "iPhone")
-    #expect(second.all.map(\.id) == [mac.id])
-    #expect(link.registeredKeys.count == 2)
-    #expect(Set(link.registeredKeys).count == 1)
-  }
-
-  @Test("解除を保存できなければ、Mac に解除を送らず、接続と登録を残して、もう一度解除できる") func keepsUnsavedRemoval() async throws {
-    let link = FakeLink(mac)
-    let macs = try makeMacs(link)
-    let files = FileManager.default
-    try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
-    #expect(await macs.unregister(mac.id) == .notSaved)
-    #expect(!link.isClosed)
-    #expect(macs.all.map(\.id) == [mac.id])
-    #expect(RegistrationStore(folder: folder).entries.map(\.id) == [mac.id])
-    try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
-    #expect(await macs.unregister(mac.id) == .confirmed)
-    #expect(link.isClosed)
-    #expect(macs.all.isEmpty)
-    #expect(RegistrationStore(folder: folder).entries.isEmpty)
   }
 }
 

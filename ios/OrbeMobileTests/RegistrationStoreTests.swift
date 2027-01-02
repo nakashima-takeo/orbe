@@ -7,13 +7,12 @@ import Testing
 
 struct RegistrationStoreTests {
   let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-  let mac = RegisteredMac(
-    id: UUID(), name: "MacBook Pro", host: "fd7a:115c:a1e0::1", port: 47_100, macKey: Data([1]))
+  let mac = RegisteredMac.sample()
 
   @Test("鍵は登録を送る前に保存し、登録し直しでも同じ鍵が残り、解除すると消える") func keepsKeyForMac() throws {
     var store = RegistrationStore(folder: folder)
     try store.save(key: Data([7]), for: mac.id)
-    #expect(RegistrationStore(folder: folder).key(for: mac.id) == Data([7]))
+    #expect(RegistrationStore(folder: folder)[mac.id]?.key == Data([7]))
     #expect(RegistrationStore(folder: folder).entries.compactMap(\.mac).isEmpty)
     try store.save(mac)
     var renamed = mac
@@ -32,15 +31,29 @@ struct RegistrationStoreTests {
     #expect(values.isExcludedFromBackup == true)
   }
 
-  @Test("保存した鍵で署名でき、公開鍵で検証できる", .enabled(if: SecureEnclave.isAvailable))
+  @Test("乱数を明かした回数は、登録する前から残り、登録しても消えない") func keepsReveals() throws {
+    var store = RegistrationStore(folder: folder)
+    let reveals = try RevealCount.sample(2)
+    #expect(throws: CocoaError.self) { try store.save(reveals, for: mac.id) }
+    try store.save(key: Data([7]), for: mac.id)
+    try store.save(reveals, for: mac.id)
+    try store.save(mac)
+    try store.save(key: Data([8]), for: mac.id)
+    #expect(
+      RegistrationStore(folder: folder).entries == [
+        .init(id: mac.id, key: Data([8]), mac: mac, reveals: reveals)
+      ])
+  }
+
+  @Test("保存した鍵を読み直しても、同じ鍵で鍵交換できる", .enabled(if: SecureEnclave.isAvailable))
   func restoresSecureEnclaveKey() throws {
     let data = try DeviceKey.makeInSecureEnclave()
-    let message = Data("確認".utf8)
-    let signature = try DeviceKey(inSecureEnclave: data).sign(message)
-    let publicKey = try P256.Signing.PublicKey(
-      compressedRepresentation: DeviceKey(inSecureEnclave: data).publicKey)
-    #expect(
-      publicKey.isValidSignature(
-        try P256.Signing.ECDSASignature(rawRepresentation: signature), for: message))
+    let keys = try (0..<2).map { _ in
+      try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: data)
+    }
+    let peer = P256.KeyAgreement.PrivateKey()
+    let expected = try peer.sharedSecretFromKeyAgreement(with: keys[0].publicKey)
+    #expect(try keys[1].sharedSecretFromKeyAgreement(with: peer.publicKey) == expected)
+    _ = try DeviceKey(inSecureEnclave: data)
   }
 }

@@ -1,5 +1,4 @@
 import Foundation
-import Network
 import OSLog
 import Observation
 import OrbeRemoteWire
@@ -12,9 +11,10 @@ public final class MacLink {
     case unreachable(UnreachableReason)
   }
 
-  private static let connectionTimeout = Duration.seconds(10)
+  static let connectionTimeout = Duration.seconds(10)
+  private static let longestRequestDelay = Duration.seconds(15)
   private static let gracePeriod = Duration.seconds(15)
-  private static let quickRetryInterval = Duration.seconds(1)
+  static let quickRetryInterval = Duration.seconds(1)
   private static let retryIntervals = (first: Duration.seconds(2), longest: Duration.seconds(30))
   private static let log = Logger(subsystem: "dev.orbe.ios", category: "link")
 
@@ -29,58 +29,70 @@ public final class MacLink {
 
   @ObservationIgnored private let key: DeviceKey
   @ObservationIgnored private let tailnet: TailnetInterface
-  @ObservationIgnored private let clock: any Clock<Duration>
+  @ObservationIgnored private let access: KeyAccess
+  @ObservationIgnored private let clock: SteadyClock
   @ObservationIgnored private let date: () -> Date
-  @ObservationIgnored private let requests = RequestQueue()
+  @ObservationIgnored private let requests: RequestQueue
   @ObservationIgnored private var connection: MacConnection?
   @ObservationIgnored private var lastFailure = UnreachableReason.noResponse
   @ObservationIgnored private var retryInterval = retryIntervals.first
   @ObservationIgnored private var isClosed = false
-  @ObservationIgnored private var pathWatch: Task<Void, Never>?
+  @ObservationIgnored private var watches: [Task<Void, Never>] = []
   @ObservationIgnored private var connecting: Task<Void, Never>?
   @ObservationIgnored private var retryWait: Task<Void, Never>?
   @ObservationIgnored private var grace: Task<Void, Never>?
 
-  public init(
+  public convenience init(
     _ mac: RegisteredMac, key: DeviceKey, tailnet: TailnetInterface = .tailscale,
-    clock: any Clock<Duration> = ContinuousClock(), date: @escaping () -> Date = { Date() }
+    access: KeyAccess = .always, clock: any Clock<Duration> = ContinuousClock(),
+    date: @escaping () -> Date = { Date() }
+  ) {
+    self.init(
+      mac, key: key, tailnet: tailnet, access: access, clock: SteadyClock(clock), date: date)
+  }
+
+  init(
+    _ mac: RegisteredMac, key: DeviceKey, tailnet: TailnetInterface, access: KeyAccess,
+    clock: SteadyClock, date: @escaping () -> Date
   ) {
     self.mac = mac
     self.key = key
     self.tailnet = tailnet
+    self.access = access
     self.clock = clock
     self.date = date
+    requests = RequestQueue(clock: clock)
   }
 
-  public static func register(
-    _ info: RegistrationInfo, deviceName: String, key: DeviceKey,
-    tailnet: TailnetInterface = .tailscale, clock: any Clock<Duration> = ContinuousClock(),
-    date: @escaping () -> Date = { Date() }
-  ) async throws(RegistrationFailure) -> MacLink {
-    let link = MacLink(RegisteredMac(info), key: key, tailnet: tailnet, clock: clock, date: date)
-    try await link.register(with: info, deviceName: deviceName)
-    return link
-  }
+  public func resume() { resume(following: nil) }
 
-  public func resume() {
-    guard !isClosed, pathWatch == nil else { return }
+  func resume(following approval: RegistrationApproval?) {
+    guard !isClosed else { return }
+    guard watches.isEmpty else { return skipRetryWait() }
+    connection = approval?.connection
     startGrace()
-    start()
+    watches = [tailnet.changes(), access.changes()].map { changes in
+      Task { [weak self] in
+        for await _ in changes { self?.skipRetryWait() }
+      }
+    }
+    keepConnected(following: approval)
   }
 
   public func suspend() {
     if status == .connected { mac.lastConnectedAt = date() }
-    for task in [pathWatch, connecting, retryWait, grace] { task?.cancel() }
-    (pathWatch, connecting) = (nil, nil)
+    for task in watches + [connecting, retryWait, grace].compactMap(\.self) { task.cancel() }
+    watches = []
     connection?.close()
     (connection, requests.connection) = (nil, nil)
     status = .connecting
+    requests.fail(.noResponse)
   }
 
   public func close() {
     isClosed = true
-    suspend()
     requests.cancel()
+    suspend()
   }
 
   public func unregister() async -> Bool {
@@ -88,7 +100,7 @@ public final class MacLink {
     isClosed = true
     defer { close() }
     guard status == .connected, let connection else { return false }
-    let timeout = run(after: Self.connectionTimeout) { connection.close() }
+    let timeout = clock.run(after: Self.connectionTimeout) { connection.close() }
     defer { timeout.cancel() }
     do {
       try await connection.unregister()
@@ -98,61 +110,28 @@ public final class MacLink {
     }
   }
 
+  // 利用者が押した時に 1 回だけ作り、同じ操作のやり直しにも使う。
+  public func makeDeadline() -> ContinuousClock.Instant { clock.now + Self.longestRequestDelay }
+
   func request<Reply: Decodable & Sendable>(
-    _ verb: Verb, _ params: some Encodable & Sendable
+    _ verb: Verb, _ params: some Encodable & Sendable, by deadline: ContinuousClock.Instant? = nil
   ) async throws(RequestFailure) -> Reply {
     guard !isClosed else { throw .cancelled }
-    connectNow()
-    return try await requests.run(verb, params)
+    skipRetryWait()
+    return try await requests.run(verb, params, by: deadline ?? makeDeadline())
   }
 
-  private func register(
-    with info: RegistrationInfo, deviceName: String
-  ) async throws(RegistrationFailure) {
-    guard tailnet.isUp() else { throw .noTailnet }
-    guard let connection = open() else { throw .noResponse }
-    let timeout = run(after: Self.connectionTimeout) { connection.close() }
-    defer { timeout.cancel() }
-    do throws(MacConnection.CallFailure) {
-      try await connection.register(with: info, deviceName: deviceName, key: key)
-    } catch {
-      connection.close()
-      throw RegistrationFailure(error, hasExpired: info.expiresAt.date <= date())
-    }
-    do throws(UnreachableReason) {
-      try await signIn(on: connection)
-      start(following: connection)
-    } catch {
-      connection.close()
-      guard error == .orbeOutdated else { throw .noResponse }
-      giveUp(error)
-      start()
-    }
-  }
-
-  private func start(following connection: MacConnection? = nil) {
-    pathWatch = Task { [weak self, tailnet] in
-      for await _ in tailnet.changes() { self?.skipRetryWait() }
-    }
-    keepConnected(following: connection)
-  }
-
-  private func keepConnected(following connection: MacConnection? = nil) {
+  private func keepConnected(following approval: RegistrationApproval?) {
     connecting = Task {
-      if let connection {
-        await follow(connection)
-        await waitToRetry()
-      }
+      var approval = approval
       while !Task.isCancelled {
+        await access.wait()
+        guard !Task.isCancelled else { return }
         do throws(UnreachableReason) {
-          await follow(try await connect())
+          await follow(try await connect(by: approval.take()))
         } catch {
           guard !Task.isCancelled else { return }
           didFail(error)
-          if error == .notRegistered {
-            connecting = nil
-            return
-          }
         }
         await waitToRetry()
       }
@@ -164,18 +143,16 @@ public final class MacLink {
     retryWait?.cancel()
   }
 
-  private func connectNow() {
-    skipRetryWait()
-    if pathWatch != nil, connecting == nil { keepConnected() }
-  }
-
-  private func connect() async throws(UnreachableReason) -> MacConnection {
+  private func connect(
+    by approval: RegistrationApproval?
+  ) async throws(UnreachableReason) -> MacConnection {
     guard tailnet.isUp() else { throw .noTailnet }
-    guard let connection = open() else { throw .noResponse }
-    let timeout = run(after: Self.connectionTimeout) { connection.close() }
+    guard let connection = approval?.connection ?? open() else { throw .noResponse }
+    self.connection = connection
+    let timeout = clock.run(after: Self.connectionTimeout) { connection.close() }
     defer { timeout.cancel() }
     do throws(UnreachableReason) {
-      try await signIn(on: connection)
+      try await signIn(on: connection, following: approval)
       return connection
     } catch {
       connection.close()
@@ -184,16 +161,19 @@ public final class MacLink {
   }
 
   private func open() -> MacConnection? {
-    guard let address = IPv6Address(mac.host) else { return nil }
-    let connection = MacConnection(to: address, port: mac.port)
-    connection.open()
-    self.connection = connection
-    return connection
+    MacConnection.open(to: mac.endpoint, key: key, clock: clock)
   }
 
-  private func signIn(on connection: MacConnection) async throws(UnreachableReason) {
-    let reply = try await connection.signIn(to: mac, key: key)
-    let offset = reply.now.date.timeIntervalSince(date())
+  private func signIn(
+    on connection: MacConnection, following approval: RegistrationApproval?
+  ) async throws(UnreachableReason) {
+    let reply = if let approval { approval.reply } else { try await connection.greet() }
+    let offset = reply.now.date.timeIntervalSince(approval?.repliedAt ?? date())
+    guard reply.macId == mac.id, reply.endpoint == connection.endpoint.text else {
+      // 応えたのは本物の Mac なので、解除を送ると、正しい登録まで消える。
+      Self.log.error("登録した Mac の ID か宛先が、Mac の答えと異なる")
+      throw .noResponse
+    }
     let verbs = Set(reply.verbs.compactMap(Verb.init))
     guard verbs.isSuperset(of: Verb.needed) else { throw .orbeOutdated }
     let state = try await connection.watchState()
@@ -234,7 +214,7 @@ public final class MacLink {
   private func startGrace() {
     status = .connecting
     lastFailure = .noResponse
-    grace = run(after: Self.gracePeriod) { [weak self] in
+    grace = clock.run(after: Self.gracePeriod) { [weak self] in
       guard let self else { return }
       giveUp(lastFailure)
     }
@@ -258,17 +238,8 @@ public final class MacLink {
     if status != .connecting {
       retryInterval = min(retryInterval * 2, Self.retryIntervals.longest)
     }
-    let wait = run(after: interval) {}
+    let wait = clock.run(after: interval) {}
     retryWait = wait
     await wait.value
-  }
-
-  private func run(
-    after duration: Duration, _ action: @escaping @MainActor () -> Void
-  ) -> Task<Void, Never> {
-    Task { [clock] in
-      do { try await clock.sleep(for: duration) } catch { return }
-      if !Task.isCancelled { action() }
-    }
   }
 }

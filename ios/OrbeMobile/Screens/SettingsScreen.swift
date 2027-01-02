@@ -98,7 +98,8 @@ private struct RegisteredMacRow: View {
     case nil: "解除すると、\(mac.name) のエージェントは表示されなくなります。"
     case .notRegistered: "\(mac.name) に、この iPhone の登録がありません。"
     case .tailscaleOff, .noAnswer, .outdatedOrbe:
-      "\(mac.name) に接続できないため、解除しても Mac 側には登録が残り、通知も届きます。"
+      "\(mac.name) に接続できません。Mac で登録を解除した場合は、登録し直してください。"
+        + "この iPhone で解除しても、Mac 側に登録が残ることがあります。残っている間は、通知も届きます。"
         + "Mac の Orbe の「登録済みのデバイス」でも解除してください。"
     }
   }

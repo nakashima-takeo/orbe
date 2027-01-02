@@ -176,6 +176,11 @@ struct NotRequest: Error {
     try await sample.register(registration, deviceName: deviceName)
   }
 
+  var confirmation: Registration.Confirmation? { sample.confirmation }
+  func accept(_ confirmation: Registration.Confirmation) { sample.accept(confirmation) }
+  func reject(_ confirmation: Registration.Confirmation) async { await sample.reject(confirmation) }
+  func cancelRegistration() { sample.cancelRegistration() }
+
   func unregister(_ mac: Mac.ID) async -> Registration.Removal {
     canSave ? await sample.unregister(mac) : .notSaved
   }

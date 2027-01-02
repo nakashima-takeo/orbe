@@ -226,6 +226,26 @@ struct ConversionTests {
           ]))
   }
 
+  @Test("登録の情報が Mac と一致しない失敗は、つながらない失敗と分けて示す") func registrationFailures() {
+    #expect(Registration.Failure(.infoMismatch) == .infoMismatch)
+    #expect(Registration.Failure(.noResponse) == .unreachable)
+  }
+
+  @Test("登録の情報と番号は、文字にしても中身を出さない") func hidesRegistration() {
+    let texts = ["412903", "000000"].map { secret in
+      let values: [Any] = [
+        Registration(macID: UUID(), macName: "Mac", code: secret),
+        Registration.Confirmation(number: secret),
+      ]
+      return values.map { value in
+        var dumped = ""
+        dump(value, to: &dumped)
+        return "\(value) \(String(reflecting: value)) \(dumped)"
+      }
+    }
+    #expect(texts[0] == texts[1])
+  }
+
   @Test("一度も送れていないときだけ、届いていないと言える失敗にする") func requestFailures() {
     #expect(
       Failure(RequestFailure.unreachable(.noTailnet, wasSent: false)) == .unreachable(.tailscaleOff)

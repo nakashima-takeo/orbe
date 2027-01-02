@@ -1,7 +1,7 @@
 import Foundation
 
 struct DeviceVerb {
-  typealias Handler = (ControlServer) -> (Data, Any?, ControlParams, Connection) -> Void
+  typealias Handler = (ControlServer) -> (RemoteCaller, Any?, ControlParams, Connection) -> Void
 
   let params: [String: ControlParamType]
   let handler: Handler
@@ -13,24 +13,16 @@ struct DeviceVerb {
 
   init(_ handler: @escaping Handler) { self.init([:], handler) }
 
-  func bound(to deviceKey: Data) -> ControlVerb {
+  func bound(to caller: RemoteCaller) -> ControlVerb {
     ControlVerb(
       params,
       .connection { server in
-        { id, params, conn in handler(server)(deviceKey, id, params, conn) }
+        { id, params, conn in handler(server)(caller, id, params, conn) }
       })
   }
 }
 
 extension ControlServer {
-  static let handshakeVerbs: [String: ControlVerb] = [
-    "register": ControlVerb(
-      ["name": .string, "deviceKey": .string, "macKey": .string, "proof": .string],
-      .connection(register)),
-    "hello": ControlVerb(["deviceKey": .string, "deviceNonce": .string], .connection(hello)),
-    "authenticate": ControlVerb(["signature": .string], .connection(authenticate)),
-  ]
-
   static let deviceOnlyVerbs = [
     "answer_request": DeviceVerb(
       ["requestId": .string, "optionId": .string, "text": .string, "answers": .objects],

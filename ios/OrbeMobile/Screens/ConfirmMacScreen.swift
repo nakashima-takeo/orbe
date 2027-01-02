@@ -12,20 +12,30 @@ struct ConfirmMacScreen: View {
     ScreenHeader("Mac を追加")
     ScreenBody(top: 14, side: 20, bottom: 20) {
       VStack(alignment: .leading, spacing: 22) {
-        VStack(alignment: .leading, spacing: 6) {
-          Text("登録する Mac")
-            .textStyle(14, line: 20)
-            .foregroundStyle(Palette.textSecondary)
-          Text(registration.macName).textStyle(21, line: 28, weight: .semibold)
-        }
-        nameField
-        if let failure {
-          RegistrationFailure(failure: failure, macName: registration.macName).id(failure)
+        if let confirmation {
+          ConfirmationNumber(confirmation: confirmation)
+        } else {
+          VStack(alignment: .leading, spacing: 6) {
+            Text("登録する Mac")
+              .textStyle(14, line: 20)
+              .foregroundStyle(Palette.textSecondary)
+            Text(registration.macName).textStyle(21, line: 28, weight: .semibold)
+          }
+          if let mac = registration.macWithChangedKey {
+            Warning(
+              text: "\(mac) の鍵が、前回の登録時と異なります。"
+                + "その Mac で登録をすべて解除した場合や、Mac を初期化した場合は、問題ありません。"
+                + "心当たりが無い場合は、登録しないでください。")
+          }
+          nameField
+          if let failure { RegistrationFailure(failure: failure).id(failure) }
         }
       }
     }
     ScreenFooter {
-      if let failure, failure.needsNewCode {
+      if let confirmation {
+        if !confirmation.isAccepted { choices(confirmation) }
+      } else if let failure, failure.needsNewCode {
         Button("QR コードを読み取り直す") { _ = state.path.popLast() }
           .buttonStyle(ActionButtonStyle(style: .primary))
       } else {
@@ -38,6 +48,16 @@ struct ConfirmMacScreen: View {
         .disabled(isRegistering || Registration.deviceName(deviceName).isEmpty)
       }
     }
+  }
+
+  private var confirmation: Registration.Confirmation? { state.macs.confirmation }
+
+  private func choices(_ confirmation: Registration.Confirmation) -> some View {
+    VStack(spacing: 10) {
+      Button("同じ番号が表示されている") { state.macs.accept(confirmation) }
+      Button("番号が違う、または表示されていない") { Task { await state.macs.reject(confirmation) } }
+    }
+    .buttonStyle(ActionButtonStyle(style: .secondary))
   }
 
   private func register() async {
@@ -69,29 +89,88 @@ struct ConfirmMacScreen: View {
 extension Registration.Failure {
   fileprivate var needsNewCode: Bool {
     switch self {
-    case .expired, .used, .refused: true
-    case .unreachable, .tailscaleOff, .notSavedOnMac, .notSavedOnPhone: false
+    case .infoMismatch, .expired, .used, .declined, .rejected, .refused, .notSavedOnPhone: true
+    case .unreachable, .tailscaleOff, .notSavedOnMac, .cancelled: false
     }
   }
 
-  fileprivate func text(on mac: String) -> String {
+  // 登録の情報はすり替えられることがあるので、そこから読んだ Mac の名前を入れない。
+  fileprivate var text: String {
     switch self {
-    case .unreachable: "\(mac) に接続できません。次の点を確認してください。"
+    case .unreachable: "Mac に接続できません。次の点を確認してください。"
     case .tailscaleOff: "iPhone の Tailscale が接続されていません。接続してから、もう一度登録してください。"
-    case .expired: "登録の情報の期限が切れています。\(mac) の Orbe で新しい QR コードを表示し、読み取ってください。"
+    case .infoMismatch:
+      "この QR コードの内容は、接続した Mac の情報と一致しません。書き換えられた可能性があるため、登録を中止しました。"
+        + "Mac の Orbe に表示されている QR コードを、直接読み取ってください。"
+    case .expired:
+      "この QR コードは使用できません。"
+        + "Mac で「デバイスを登録」を開き直し、新しい QR コードを読み取ってください。"
     case .used:
-      "この QR コードは、別のデバイスの登録に使用済みです。新しい QR コードを表示し、読み取ってください。"
-        + "心当たりが無い場合は、\(mac) の Orbe の「登録済みのデバイス」で、その登録を解除してください。"
-    case .refused: "\(mac) が登録を受け付けませんでした。新しい QR コードを表示し、読み取ってください。"
-    case .notSavedOnMac: "\(mac) が登録を保存できませんでした。もう一度登録してください。"
-    case .notSavedOnPhone: "この iPhone に登録を保存できませんでした。空き容量を確認し、もう一度登録してください。"
+      "この QR コードは、別のデバイスが使用しています。"
+        + "心当たりが無い場合は、Mac で「デバイスを登録」を開き直し、新しい QR コードを読み取ってください。"
+        + "Mac ですでに「登録」を選んだ場合は、Mac で登録を解除してください。"
+    case .declined:
+      "Mac で「登録しない」が選択されました。登録する場合は、Mac に新しい QR コードを表示し、読み取ってください。"
+    case .rejected:
+      "登録を中止しました。Mac ですでに「登録」を選んだ場合は、Mac で登録を解除してください。"
+        + "もう一度登録するには、Mac で「デバイスを登録」を開き直し、新しい QR コードを読み取ってください。"
+    case .refused:
+      "Mac が登録を受け付けませんでした。"
+        + "Mac で「デバイスを登録」を開き直し、新しい QR コードを読み取ってください。"
+    case .notSavedOnMac: "Mac が登録を保存できませんでした。もう一度登録してください。"
+    case .notSavedOnPhone:
+      "この iPhone に登録を保存できませんでした。空き容量を確認し、"
+        + "Mac で「デバイスを登録」を開き直して、新しい QR コードを読み取ってください。"
+    case .cancelled: "登録を中止しました。"
     }
   }
 }
 
+private struct ConfirmationNumber: View {
+  let confirmation: Registration.Confirmation
+
+  private var digits: String {
+    "\(confirmation.number.prefix(3)) \(confirmation.number.dropFirst(3))"
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      Text(digits)
+        .textStyle(40, line: 48, weight: .semibold, isMono: true)
+        .accessibilityLabel(confirmation.number.map(String.init).joined(separator: " "))
+      Text(
+        confirmation.isAccepted
+          ? "Mac で「登録」を選ぶと、登録が完了します。" : "Mac に同じ番号が表示されていますか。"
+      )
+      .textStyle(16, line: 24)
+    }
+    .id(confirmation.number)
+    .onAppear { AccessibilityNotification.ScreenChanged().post() }
+  }
+}
+
+private struct Warning<Details: View>: View {
+  let text: String
+  @ViewBuilder var details: Details
+
+  var body: some View {
+    HStack(alignment: .top, spacing: 10) {
+      Icon(.warning, size: 18, color: Palette.danger).padding(.top, 3)
+      VStack(alignment: .leading, spacing: 8) {
+        Text(text).foregroundStyle(Palette.danger)
+        details
+      }
+      .textStyle(15, line: 23)
+    }
+  }
+}
+
+extension Warning where Details == EmptyView {
+  fileprivate init(text: String) { self.init(text: text) {} }
+}
+
 private struct RegistrationFailure: View {
   let failure: Registration.Failure
-  let macName: String
 
   private static let checks = [
     "iPhone と Mac の Tailscale が接続されていて、同じネットワークにある",
@@ -99,18 +178,9 @@ private struct RegistrationFailure: View {
     "Mac の Orbe の設定で「接続を受け付ける」がオンになっている",
   ]
 
-  private var title: String { failure.text(on: macName) }
-
   var body: some View {
-    HStack(alignment: .top, spacing: 10) {
-      Icon(.warning, size: 18, color: Palette.danger).padding(.top, 3)
-      VStack(alignment: .leading, spacing: 8) {
-        Text(title).foregroundStyle(Palette.danger)
-        if failure == .unreachable { checks }
-      }
-      .textStyle(15, line: 23)
-    }
-    .onAppear { AccessibilityNotification.Announcement(title).post() }
+    Warning(text: failure.text) { if failure == .unreachable { checks } }
+      .onAppear { AccessibilityNotification.Announcement(failure.text).post() }
   }
 
   private var checks: some View {

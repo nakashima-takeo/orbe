@@ -36,7 +36,7 @@ extension MacLinkTests {
     link.pushDestination = second
     awaitDestination(second, on: mac)
 
-    mac.access.updatePush(of: phone.deviceKey.publicKey) { $0.destination = nil }
+    mac.access.updatePush(of: phone.publicKey) { $0.destination = nil }
     mac.goAway()
     awaitStatus(.connecting, of: link)
     mac.comeBack()
@@ -55,5 +55,28 @@ extension MacLinkTests {
     XCTAssertEqual(try reading.value(), TabTerminalFake.visibleText)
     XCTAssertEqual(link.status, .connected)
     XCTAssertNil(mac.access.devices.first?.push)
+  }
+
+  func testNothingButTheGreetingIsSentBeforeItsReply() throws {
+    let phone = makePair().1
+    let mac = try makeStandIn()
+    mac.answers["hello"] = .silence
+    let link = phone.link(to: try mac.registered(macKey: PeerPublicKey(mac.key.publicKey)))
+    link.pushDestination = destination("a1b2")
+    link.resume()
+    let reading = Attempt { () async throws(RequestFailure) in try await link.screenText(of: 1) }
+    phone.awaitWaits([5, 10, 15, 15])
+    phone.clock.advance(by: 5)
+    phone.awaitWaits([5, 5, 10, 10])
+    XCTAssertEqual(mac.requests, ["hello"])
+
+    mac.answers["hello"] = nil
+    phone.clock.advance(by: 5)
+    phone.awaitWaits([1, 5, 5])
+    phone.clock.advance(by: 1)
+    XCTAssertEqual(try reading.failure(), .unreadableReply)
+    pumpMain(until: { mac.requests.count == 5 }, "\(mac.requests)")
+    XCTAssertEqual(mac.requests.prefix(3), ["hello", "hello", "watch_state"])
+    XCTAssertEqual(Set(mac.requests.suffix(2)), ["get_tab_text", "register_push"])
   }
 }

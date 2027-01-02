@@ -45,7 +45,9 @@ extension DesignFlowSnapshotTests {
         ("renewed", { settings.render.onActivate() }),
         ("no_tailnet", { mac.monitor.change(to: nil) }),
         ("connected", { mac.monitor.change(to: RemoteMac.loopback) }),
-        ("registered", { self.register(RemoteDevice(name: "執筆用の iPhone"), on: mac) }),
+      ] + numberSteps(on: mac) + [
+        ("approved", { select(1) }),
+        ("registered", { settings.render.onActivate() }),
         ("device", { settings.render.onActivate() }),
         ("back", { settings.render.onEscape() }),
         ("disabled", { select(0) }),
@@ -63,11 +65,28 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
-  private func register(_ device: RemoteDevice, on mac: RemoteMac) {
-    var device = device
-    device.info = mac.access.registrationInfo
-    XCTAssertNoThrow(try mac.access.register(device.registration()))
-    mac.access.recordConnection(of: device.publicKey)
+  private func numberSteps(on mac: RemoteMac) -> [(label: String, action: () -> Void)] {
+    var proposal: RemoteMac.Proposal?
+    return [
+      (
+        "number",
+        {
+          do {
+            proposal = try mac.propose(
+              RemoteDevice(name: "執筆用の iPhone"), with: XCTUnwrap(mac.access.registrationInfo))
+          } catch {
+            XCTFail("\(error)")
+          }
+        }
+      ),
+      (
+        "reconnecting",
+        {
+          proposal?.wire.teardown()
+          pumpMain(until: { mac.pending?.visitor == nil }, "切断に気づかない")
+        }
+      ),
+    ]
   }
 
   private func unregisterWithoutSaving(on mac: RemoteMac) {

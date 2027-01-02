@@ -27,7 +27,7 @@ extension RemoteAccess {
       throw Self.invalid("encryptionKey")
     }
     guard let index = devices.firstIndex(where: { $0.deviceKey == deviceKey }) else {
-      throw ControlError(.notRegistered)
+      throw Self.notAccepted
     }
     let previous = devices[index].push
     var push = PushRegistration(
@@ -49,7 +49,7 @@ extension RemoteAccess {
     } catch {
       throw Self.notSaved(error)
     }
-    notify(.status)
+    notify()
   }
 
   func updatePush(of deviceKey: Data, _ change: (inout PushRegistration) -> Void) {

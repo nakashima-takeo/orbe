@@ -102,6 +102,7 @@
 				A00000000000000000000042,
 				A00000000000000000000006,
 				A00000000000000000000067 /* Orbe.icon */,
+				A0000000000000000000007B /* p256-public-keys.json */,
 				A00000000000000000000076 /* OrbeMobile.entitlements */,
 				A00000000000000000000077 /* OrbeNotificationService.entitlements */,
 				A00000000000000000000078 /* OrbeNotificationService-Info.plist */,
@@ -351,6 +352,7 @@
 			buildConfigurationList = A00000000000000000000034;
 			buildPhases = (
 				A00000000000000000000037,
+				A00000000000000000000079,
 			);
 			buildRules = (
 			);
@@ -413,6 +415,14 @@
 			files = (
 			);
 		};
+		A00000000000000000000079 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			files = (
+				A0000000000000000000007A /* p256-public-keys.json */,
+			);
+		};
+		A0000000000000000000007A /* p256-public-keys.json */ = {isa = PBXBuildFile; fileRef = A0000000000000000000007B /* p256-public-keys.json */; };
+		A0000000000000000000007B /* p256-public-keys.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "p256-public-keys.json"; path = "../Tests/OrbeTests/Fixtures/p256-public-keys.json"; sourceTree = SOURCE_ROOT; };
 		A00000000000000000000038 = {
 			isa = PBXTargetDependency;
 			target = A00000000000000000000021;

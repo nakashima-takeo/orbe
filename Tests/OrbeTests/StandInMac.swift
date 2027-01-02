@@ -1,108 +1,181 @@
+import CryptoKit
 import Foundation
 import OrbeRemoteClient
 import OrbeRemoteWire
+import OrbeTestSupport
+import XCTest
 
 @testable import Orbe
 
+// 応え方を決められる Mac。相手の要求と、受け取った乱数を記録する。
 @MainActor
 final class StandInMac {
-  enum Difference {
-    case verbs(([String]) -> [String])
-    case signsWithAnotherKey
+  enum Answer {
+    case result(any Encodable)
+    case hangUp
+    case silence
   }
 
-  private struct Call: Decodable {
-    let id: Int
-    let method: String
-  }
-
-  private struct Request<Params: Decodable>: Decodable {
-    let id: Int
-    let params: Params
-  }
-
-  private struct Reply<Value: Encodable>: Encodable {
-    let id: Int
-    let result: Value
-  }
-
+  let key = P256.KeyAgreement.PrivateKey()
+  let id = UUID()
+  var verbs = ControlServer.deviceVerbNames
+  var answers: [String: Answer] = [:]
+  var acceptsLinks = true
+  private(set) var requests: [String] = []
+  private(set) var nonces: [Data] = []
+  private(set) var connectionCount = 0
+  private let clock = RemoteClock(ManualClock().makeTimers().clock)
+  private var secrets: [Data: RegistrationSecret] = [:]
   private let listener: RemoteListener
-  private let mac: RemoteMac
-  private let difference: Difference
-  private var challenge: SessionChallenge?
-  private var connections: [FileHandle] = []
+  private var connections: [Visit] = []
 
-  init(for mac: RemoteMac, _ difference: Difference) throws {
-    self.mac = mac
-    self.difference = difference
-    listener = try RemoteListener(
-      address: RemoteMac.loopback, port: .random(in: 40_000...49_151), reusesAddress: false)
-    listener.start(on: DispatchQueue(label: "stand-in-mac")) { descriptor, _ in
-      DispatchQueue.main.async {
-        MainActor.assumeIsolated { self.accept(descriptor) }
-      }
+  init() throws {
+    listener = try RemoteListener.forTest()
+    listener.start(from: RemoteMac.loopbackRange) { descriptor in
+      DispatchQueue.main.async { MainActor.assumeIsolated { self.accept(descriptor) } }
     }
   }
 
   func stop() {
-    listener.stop()
-    listener.waitUntilClosed()
+    listener.close()
+    hangUp()
   }
 
-  func offer() throws -> RegistrationInfo {
-    var info = try mac.offer()
-    info.port = listener.port
-    return info
+  func hangUp() {
+    for connection in connections { connection.close() }
+    connections = []
   }
 
-  func address(of mac: RegisteredMac) -> RegisteredMac {
-    RegisteredMac(
-      id: mac.id, name: mac.name, host: mac.host, port: listener.port, macKey: mac.macKey)
+  // 止めている間は、受け取った内容の確認を返さない。
+  func withholdReceipts(while work: () throws -> Void) rethrows {
+    let connections = connections
+    for connection in connections { connection.channel.queue.suspend() }
+    defer { for connection in connections { connection.channel.queue.resume() } }
+    try work()
+  }
+
+  func info() -> RegistrationInfo {
+    let secret = RegistrationSecret()
+    secrets[secret.registrationId] = secret
+    return RegistrationInfo(
+      macId: id, macName: "偽の Mac", host: RemoteMac.loopback.text, port: listener.port,
+      macKey: PeerPublicKey(key.publicKey), secret: secret,
+      expiresAt: RemoteTimestamp(RemoteMac.date + 300))
+  }
+
+  func registered(macKey: PeerPublicKey) throws -> RegisteredMac {
+    let secret = try XCTUnwrap(RegistrationSecret(.remoteNonce(), for: .link))
+    secrets[secret.registrationId] = secret
+    return RegisteredMac(
+      id: id, name: "", host: RemoteMac.loopback.text, port: listener.port,
+      macKey: macKey, linkSecret: secret)
+  }
+
+  private var endpoint: String {
+    RemoteEndpoint.text(host: RemoteMac.loopback.text, port: listener.port)
+  }
+
+  var greeting: HelloReply {
+    HelloReply(
+      macId: id, macName: "偽の Mac", endpoint: endpoint, orbeVersion: "", verbs: verbs,
+      now: RemoteTimestamp(RemoteMac.date))
   }
 
   private func accept(_ descriptor: Int32) {
-    let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-    connections.append(file)
-    file.readabilityHandler = { file in
-      let line = file.availableData
-      DispatchQueue.main.async {
-        MainActor.assumeIsolated { self.read(line, from: file) }
-      }
+    connectionCount += 1
+    let secrets = secrets
+    guard
+      let channel = RemoteChannel(
+        fd: descriptor, macKey: .file(key),
+        expecting: { secrets[$0].map { .anyDevice(registering: $0) } }, clock: clock)
+    else { return }
+    connections.append(Visit(channel, self))
+  }
+
+  fileprivate func didRegister(_ linkSecret: RegistrationSecret) {
+    if acceptsLinks { secrets[linkSecret.registrationId] = linkSecret }
+  }
+
+  fileprivate func answer(to method: String, _ line: Data) -> Answer {
+    requests.append(method)
+    if method == "confirm",
+      let confirmation = try? JSONDecoder().decode(Arguments<RegistrationNonce>.self, from: line)
+    {
+      nonces.append(confirmation.params.nonce)
+    }
+    if let answer = answers[method] { return answer }
+    return switch method {
+    case "register":
+      .result(RegistrationReply(nonce: .remoteNonce(), macId: id, endpoint: endpoint))
+    case "confirm", "hello": .result(greeting)
+    case "watch_state": .result(RemoteState(workspaces: [], tabs: [], requests: []))
+    default: .result([String: String]())
+    }
+  }
+}
+
+@MainActor
+private final class Visit {
+  private struct Request: Decodable {
+    let id: Int
+    let method: String
+  }
+
+  private struct Reply: Encodable {
+    let id: Int
+    var result: AnyEncodable?
+  }
+
+  private struct AnyEncodable: Encodable {
+    let value: any Encodable
+
+    func encode(to encoder: any Encoder) throws { try value.encode(to: encoder) }
+  }
+
+  let channel: RemoteChannel
+  private weak var mac: StandInMac?
+  private var framer = LineFramer(maxLineBytes: 1 << 20)
+
+  init(_ channel: RemoteChannel, _ mac: StandInMac) {
+    self.channel = channel
+    self.mac = mac
+    channel.start { session in
+      if let linkSecret = session?.linkSecret { self.mac?.didRegister(linkSecret) }
+      channel.open(for: self)
     }
   }
 
-  private func read(_ line: Data, from file: FileHandle) {
-    guard !line.isEmpty, let reply = try? reply(to: line) else {
-      file.readabilityHandler = nil
-      return
+  func close() { channel.close() }
+
+  private func receive(_ bytes: Data) {
+    guard case .lines(let lines) = framer.feed(bytes) else { return channel.close() }
+    for line in lines {
+      guard let mac, let request = try? JSONDecoder().decode(Request.self, from: line) else {
+        return
+      }
+      var reply = Reply(id: request.id)
+      switch mac.answer(to: request.method, line) {
+      case .result(let value): reply.result = AnyEncodable(value: value)
+      case .hangUp: return channel.close()
+      case .silence: continue
+      }
+      guard let text = try? JSONEncoder().encode(reply) else { return }
+      channel.send(text + [0x0A])
     }
-    try? file.write(contentsOf: reply + [0x0A])
+  }
+}
+
+extension Visit: ControlChannelOwner {
+  nonisolated var queue: DispatchQueue { .main }
+
+  nonisolated func channelDidReceive(_ bytes: Data, validUntil _: ContinuousClock.Instant?) {
+    MainActor.assumeIsolated { receive(bytes) }
   }
 
-  private func reply(to line: Data) throws -> Data {
-    let (decoder, encoder) = (JSONDecoder(), JSONEncoder())
-    let call = try decoder.decode(Call.self, from: line)
-    if call.method == "watch_state" {
-      let state = RemoteState(workspaces: [], tabs: [], requests: [])
-      return try encoder.encode(Reply(id: call.id, result: state))
-    }
-    if let register = try? decoder.decode(Request<RegistrationRequest>.self, from: line) {
-      try mac.access.register(register.params)
-      return try encoder.encode(Reply(id: register.id, result: [String: String]()))
-    }
-    if let hello = try? decoder.decode(Request<HelloRequest>.self, from: line) {
-      let greeting = try mac.access.greet(hello.params)
-      challenge = greeting.challenge
-      var reply = greeting.reply
-      if case .signsWithAnotherKey = difference {
-        reply.signature = try RemoteDevice().sign(greeting.challenge, as: .mac)
-      }
-      return try encoder.encode(Reply(id: hello.id, result: reply))
-    }
-    let request = try decoder.decode(Request<AuthenticateRequest>.self, from: line)
-    guard let challenge else { throw CocoaError(.coderReadCorrupt) }
-    var reply = try mac.access.authenticate(request.params, answering: challenge)
-    if case .verbs(let change) = difference { reply.verbs = change(reply.verbs) }
-    return try encoder.encode(Reply(id: request.id, result: reply))
-  }
+  nonisolated func channelDidDeliver() {}
+  nonisolated func channelDidClose() {}
+}
+
+private struct Arguments<Params: Decodable>: Decodable {
+  let params: Params
 }

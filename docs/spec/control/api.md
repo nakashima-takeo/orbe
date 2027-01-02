@@ -1,7 +1,7 @@
 ---
 title: 制御 API
 description: Unix socket 上の JSON-RPC 2.0 制御チャネルと MCP ブリッジ（orbe-mcp）の外部契約、エラー体系、seq 保証、境界
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # 制御 API
@@ -11,14 +11,14 @@ updated: 2027-01-01
 ## トランスポートと起動・応答境界
 
 - **ソケット公開と所有検証**: `control.sock`（`0600`、`StateDir`/`ORBE_STATE_DIR` 解決 → [persistence](../platform/persistence.md)）を `control.lock` 下で権限・所有 PID 属性（`dev.orbe.control.pid`）設定後にタブ復元前へ原子公開し、端末照合・追いつき完了後に待受開始する（待受前拒否、終了時 unlink）。`sun_path`（104B）超過時は所有 PID 記録可のみ短い別名を使い、子へ渡す `ORBE_SOCK` は自身所有分に限る。
-- **クライアント照合と直列処理**: `orb`/`orbe-mcp`/`orbe-request` は要求ごとに接続先実体と所有 PID を照合し、初回確認の state 実体が替われば後続を全中止する。I/O・配信・タイムアウトは単一キューで直列化し AppKit・surface 操作のみ main へ hop する。1 行受信・出力滞留 8 MiB 超過は切断し、`completion_update`/`completion_end` のみ無応答。応答以外の通知行（`state_changed`）は `watch_state` 接続へ限る（[state](state.md)）。
+- **クライアント照合と直列処理**: `orb`/`orbe-mcp`/`orbe-request` は要求ごとに接続先実体と所有 PID を照合し、初回確認の state 実体が替われば後続を全中止する。`control.sock` の I/O・配信・タイムアウトは単一キューで直列化し AppKit・surface 操作のみ main へ hop する。1 行受信・出力滞留 8 MiB 超過は切断し、`completion_update`/`completion_end` のみ無応答。応答以外の通知行（`state_changed`）は `watch_state` 接続へ限る（[state](state.md)）。
 - **画面非依存と App Nap**: 端末・WS・エージェント・ハーネス・設定・ジョブ会話表示は `SessionController` が応答し**窓不在でも動作する**（画面系 `open_file`/`open_diff`/`completion_accept` のみ `-32000 "no window"`。画面を隠している間は成功 → [terminal/core](../terminal/core.md)。窓不在の `config_set` は保存のみ）。起動〜終了まで `.latencyCritical` で App Nap 抑止（Mac スリープ非妨害）。
 
 ## エラーコード体系
 
 - `-32700` JSON 解析不可（128 段超入れ子・NUL 含む → [harness](../agent/harness.md)）/ `-32600` 不正構造 / `-32601` 未知 method（窓有無非依存）。
 - `-32602` 引数欠落・型不一致・値域外・未知キー（封筒・入れ子含む）・不正パス・定義誤り。
-- `-32004` 宛先不在（tab・WS・ジョブ・問い合わせ・優先順候補・登録プラグイン等）/ `-32006` `after` 履歴外 / `-32009` 楽観ロック競合・対象不在 / `-32010`〜`-32013` デバイス接続認証・登録エラー（[remote](remote.md)）。
+- `-32004` 宛先不在（tab・WS・ジョブ・問い合わせ・優先順候補・登録プラグイン等）/ `-32006` `after` 履歴外 / `-32009` 楽観ロック競合・対象不在 / `-32012`〜`-32014` デバイスの登録エラー（[remote](remote.md)）。
 - `-32000` 実行不可（画面系動詞の窓不在・終了確定後の書込／`harness_plugin_*`・端末専用動詞のハーネス宛・DB 利用不可・プラグイン登録/更新/解除失敗・`prompt_agent` の busy / シェルのプロンプト / 追いつき前 / 入力不可・確認が画面に出る前の端末入出力・端末ホスト未接続・削除不可等）。
 
 ## 引数検証・ID・`fromJob`・後方互換
