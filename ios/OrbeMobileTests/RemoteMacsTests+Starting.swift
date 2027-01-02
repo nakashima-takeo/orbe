@@ -80,16 +80,25 @@ extension RemoteMacsTests {
     #expect(await started.value == result)
   }
 
-  @Test("つなぎ直す前に登録し直した Mac には、開始を送り直させず、会話の確認を求める") func replacedWhileUncertain() async throws {
+  @Test(
+    "応答の前に接続が替わると、新しい接続の一覧を受け取るまで結果を決めない。ID が無ければ、接続方法だけを変えた Mac には、もう一度送信するように、登録し直した Mac には、会話を確認するように求める",
+    arguments: [true, false], [true, false])
+  func replacedWhileUncertain(isListed: Bool, keepsRegistration: Bool) async throws {
     let old = FakeLink(mac)
-    old.status = .unreachable(.noResponse)
-    old.started = .failure(.unreachable(.noResponse, wasSent: true))
-    let macs = try makeMacs(old, registering: FakeRegistration(.success(FakeLink(mac))))
-    let started = start(UUID(), on: macs)
-    await wait { old.starts.count == 1 }
-    let registration = try macs.registration(from: try registration(of: mac).code)
-    _ = try await macs.register(registration, deviceName: "iPhone")
-    #expect(await started.value == .failure(.unconfirmed))
+    old.isSilent = true
+    let new = FakeLink(keepsRegistration ? mac : mac.registeredAgain)
+    new.status = .connecting
+    let macs = try makeMacs(old, registering: FakeRegistration(.success(new)))
+    macs.resume()
+    let attempt = UUID()
+    let started = start(attempt, on: macs)
+    await wait { old.unanswered == 1 }
+    #expect(try await register(mac, in: macs) == nil)
+    await wait { old.unanswered == 0 }
+    if isListed { new.replace([], starts: [.row(attempt, "starting")]) }
+    new.status = .connected
+    let unlisted = keepsRegistration ? Failure.unlisted : .unconfirmed
+    #expect(await started.value == (isListed ? .success(.received) : .failure(unlisted)))
   }
 
   @Test(

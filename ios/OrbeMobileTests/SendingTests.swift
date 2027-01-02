@@ -111,20 +111,6 @@ import Testing
           text: "「CI のエラー修正」: Mac mini に届いたかを確認できません。通信状況を確認してください。", kind: .warning))
   }
 
-  @Test("送信中に Mac で実行中に変わったタブでは、断られた指示の失敗を知らせに出し、書いた文を残す") func failureWithoutComposer()
-    async throws
-  {
-    state.open(.detail(docs))
-    let operation = instruct()
-    await macs.waitUntilHeld()
-    _ = try await macs.sample.instruct(SampleData.docsTab, "Mac からの指示", attempt: UUID())
-    await macs.finish(operation, with: .unavailable)
-    let text = "MacBook Pro が受け付けませんでした。時間をおいて、もう一度送信してください。"
-    #expect(state.notice == Notice(text: "「ドキュメント更新」: \(text)", kind: .warning))
-    #expect(state[instruction: SampleData.docsTab].text == "英語版も")
-    #expect(state.failure(of: .instruct(SampleData.docsTab)) == .unavailable)
-  }
-
   @Test("入力欄のある画面では、指示の失敗を入力欄の上にだけ出す") func failureAboveComposer() async {
     state.open(.detail(docs))
     await macs.finish(instruct(), with: .unavailable)

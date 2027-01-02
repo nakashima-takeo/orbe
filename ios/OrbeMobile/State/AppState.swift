@@ -24,8 +24,15 @@ struct Notice: Equatable {
         updateHarnessStall(for: tab)
       }
       if case .tab(let tab) = shown?.subject { updateHarnessStall(for: tab) }
+      if let request = shown?.detail.answerableRequest,
+        request != oldValue?.detail.answerableRequest
+      {
+        openQueue = nil
+      }
     }
   }
+  var writing: TabRef?
+  var openQueue: TabRef?
 
   var progress: [Operation: Progress] = [:]
   private var questionDrafts: [RequestRef: QuestionDraft] = [:]
@@ -129,8 +136,12 @@ struct Notice: Equatable {
 
   func canUnregister(_ mac: Mac.ID) -> Bool {
     !progress.contains { operation, progress in
-      if case .start = operation { return false }
-      return progress.isSending && operation.macID == mac
+      switch operation {
+      case .start, .cancelQueued: return false
+      case .instruct(let tab) where self[instruction: tab].isQueued: return false
+      case .answer, .instruct, .cancel, .dismiss, .unregister:
+        return progress.isSending && operation.macID == mac
+      }
     }
   }
 
@@ -187,6 +198,7 @@ struct Notice: Equatable {
     if case .confirmMac = old.last { macs.cancelRegistration() }
     query = ""
     notice = nil
+    (writing, openQueue) = (nil, nil)
     let shared = zip(old, path).prefix { $0 == $1 }.count
     markRead(in: old.dropFirst(shared))
     if path.count > old.count { tidyDrafts() }
@@ -256,21 +268,29 @@ extension AppState {
 
   func instruct(_ tab: TabRef) async {
     let since = changedAt(.instruct(tab))
+    let isQueued = queuesInstruction(in: tab)
     await perform(.instruct(tab), named: macs.all.tab(tab)?.title ?? "") { () throws(Failure) in
-      let text = self[instruction: tab].text
-      let attempt = self[instruction: tab].attempt(since: since)
+      writing = tab
+      let draft = self[instruction: tab]
+      let attempt = self[instruction: tab].attempt(since: since, isQueued: isQueued)
       do throws(Failure) {
-        let start = try await macs.instruct(
-          tab, self[instruction: tab].instruction, attempt: attempt)
-        let outcome = outcome(of: start, in: tab, since: since, text: text)
+        let outcome =
+          isQueued
+          ? try await queue(draft, in: tab, since: since, attempt: attempt)
+          : outcome(
+            of: try await macs.instruct(tab, draft.instruction, attempt: attempt), in: tab,
+            since: since, text: draft.text)
         if outcome.progress == nil {
           instructions[tab] = nil
+          if writing == tab { writing = nil }
         } else {
           self[instruction: tab].endAttempt()
+          stopWriting(in: tab)
         }
         return outcome
       } catch {
         if error.hasResult { self[instruction: tab].endAttempt() }
+        stopWriting(in: tab)
         throw error
       }
     }
@@ -322,7 +342,9 @@ extension AppState {
 
   // 登録を解除した Mac には、実行した操作の記録が残らない。同じ ID で送り直すと、もう一度実行される。
   private func endAttempts(on mac: Mac.ID) {
-    for tab in instructions.keys where tab.mac == mac { instructions[tab]?.endAttempt() }
+    for (tab, draft) in instructions where tab.mac == mac {
+      if !(draft.isQueued && isSending(.instruct(tab))) { instructions[tab]?.endAttempt() }
+    }
     for target in openings.keys where target.workspace.mac == mac {
       openings[target]?.endAttempt()
     }

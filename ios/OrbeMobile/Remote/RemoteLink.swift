@@ -9,6 +9,7 @@ import OrbeRemoteWire
   var snapshotID: UUID? { get }
   var clockOffset: TimeInterval { get }
   var canStartFromSources: Bool { get }
+  var canQueueInstructions: Bool { get }
   var pushDestination: PushDestination? { get set }
 
   func resume()
@@ -24,6 +25,9 @@ import OrbeRemoteWire
   func screenText(of tabId: Int) async throws(RequestFailure) -> String
   func instruct(_ request: SendInstructionRequest, by deadline: ContinuousClock.Instant)
     async throws(RequestFailure) -> SendInstructionReply
+  func cancelInstruction(
+    _ request: CancelInstructionRequest, by deadline: ContinuousClock.Instant
+  ) async throws(RequestFailure) -> CancelInstructionReply
   func markRead(_ request: MarkReadRequest) async throws(RequestFailure) -> MarkReadReply
   func startOptions(in workspaceId: UUID) async throws(RequestFailure) -> StartOptions
   func startSources(in workspaceId: UUID, refresh: Bool) async throws(RequestFailure)

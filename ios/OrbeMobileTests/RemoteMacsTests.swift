@@ -323,7 +323,7 @@ import Testing
 }
 
 extension Conversation {
-  fileprivate init(_ prompt: String?, _ response: String) {
+  init(_ prompt: String?, _ response: String) {
     self.init(
       prompt: prompt.map { Excerpt(text: $0) },
       response: Response(text: Excerpt(text: response)))

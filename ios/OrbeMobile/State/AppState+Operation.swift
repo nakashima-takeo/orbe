@@ -4,6 +4,7 @@ extension AppState {
   enum Operation: Hashable {
     case answer(RequestRef)
     case instruct(TabRef)
+    case cancelQueued(QueuedRef)
     case start(Opening.Target)
     case cancel(StartRef)
     case dismiss(StartRef)
@@ -53,6 +54,7 @@ extension AppState {
     var progress: Progress?
     var notice: String?
     var warning: String?
+    var alert: String?
     var next: Destination
   }
 
@@ -92,7 +94,8 @@ extension AppState {
       progress[operation] = outcome.progress
       if path.last == origin {
         show(outcome.next)
-      } else if let warning = outcome.warning {
+        if let alert = outcome.alert { warn(alert, about: nil) }
+      } else if let warning = outcome.alert ?? outcome.warning {
         warn(warning, about: name)
       }
       if let notice = outcome.notice { flash(Notice(text: notice)) }
@@ -100,7 +103,7 @@ extension AppState {
       progress[operation] = .failed(error, since: since)
       guard path.last != origin || !showsFailure(of: operation) else { return }
       let failure = failure(of: operation) ?? error
-      warn(failure.text(on: operation.mac(in: macs.all)), about: name)
+      warn(failure.text(of: operation, on: operation.mac(in: macs.all)), about: name)
     }
   }
 
@@ -113,8 +116,11 @@ extension AppState {
   }
 
   private func showsFailure(of operation: Operation) -> Bool {
-    guard case .instruct(let tab) = operation else { return true }
-    return macs.all.tab(tab)?.acceptsInstruction == true
+    switch operation {
+    case .instruct(let tab): instructionInput?.tab == tab
+    case .cancelQueued(let ref): openDetail?.tab == ref.tab && macs.all.lists(ref)
+    case .answer, .start, .cancel, .dismiss, .unregister: true
+    }
   }
 }
 
@@ -123,6 +129,7 @@ extension AppState.Operation {
     switch self {
     case .answer(let request): request.mac
     case .instruct(let tab): tab.mac
+    case .cancelQueued(let ref): ref.tab.mac
     case .start(let target): target.workspace.mac
     case .cancel(let start), .dismiss(let start): start.mac
     case .unregister(let mac): mac
@@ -135,6 +142,7 @@ extension AppState.Operation {
     switch self {
     case .answer(let request): macs.hasEnded(request)
     case .instruct(let tab): macs.hasClosed(tab)
+    case .cancelQueued(let ref): !macs.lists(ref)
     case .start(let target): target.isGone(from: macs)
     case .cancel(let start), .dismiss(let start): macs.hasEnded(start)
     case .unregister(let mac): macs[mac] == nil

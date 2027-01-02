@@ -56,7 +56,7 @@ import Foundation
     }
     return .content(
       tab.hasScreen ? screen(of: ref) : conversation(of: tab, ref),
-      .status(tab.isHeldByJob ? "ジョブが使用中です" : "現在、指示を受け付けていません"))
+      .status(tab.isHeldByJob ? "ジョブが使用中です" : Detail.notAcceptingText))
   }
 
   func completion(

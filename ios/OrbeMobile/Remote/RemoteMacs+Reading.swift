@@ -29,6 +29,13 @@ enum ReadRow: Equatable, Sendable {
     let isDormant: Bool
     let holdsClearedMessage: Bool
     let startState: String?
+    var queued: [UUID]
+  }
+
+  fileprivate func isSameState(as other: ReadRow?) -> Bool {
+    guard case .tab(var tab) = self, case .tab(let before) = other else { return false }
+    tab.queued = before.queued
+    return tab == before
   }
 
   fileprivate var doneAt: Date? {
@@ -263,7 +270,7 @@ extension Conversation {
       return
     }
     let isFinished = tab.agentState == "done" || tab.agentState == "idle"
-    let isUnchanged = last?.row == row
+    let isUnchanged = row.isSameState(as: last?.row)
     isAwaitingResponse = !isFinished || (isUnchanged && before?.isAwaitingResponse == true)
     isInProgress =
       tab.agentState == "working" || tab.agentState == "waiting"
@@ -287,6 +294,6 @@ extension ReadRow.Tab {
       agentState: tab.agentState, stateChangedAt: tab.stateChangedAt, message: tab.message,
       isDormant: tab.dormant,
       holdsClearedMessage: tab.agentState == nil && Mac.Tab(tab).isUnconnectedHarness,
-      startState: startState)
+      startState: startState, queued: (tab.queuedInstructions ?? []).map(\.id))
   }
 }

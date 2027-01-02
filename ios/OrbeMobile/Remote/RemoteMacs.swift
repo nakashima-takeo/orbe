@@ -265,12 +265,32 @@ import OrbeRemoteWire
       let failure = Failure(error)
       switch failure {
       case .noResponse:
-        guard links.contains(where: { $0 === link }) else { throw .unconfirmed }
         unanswered.insert(id)
+        guard links.contains(where: { $0 === link }) else { throw .unconfirmed }
       case .unreachable where unanswered.contains(id): throw .noResponse
       default: break
       }
       throw failure
+    }
+  }
+
+  func confirm(
+    _ failure: Failure, sentOver link: (any RemoteLink)?, isListed: () -> Bool
+  ) async throws(Failure) {
+    guard let link, failure == .noResponse || failure == .unconfirmed else { throw failure }
+    if !isListed() { await waitForList(of: link.mac.id) }
+    if isListed() { return }
+    let current = self.link(link.mac.id)
+    let isUnanswered = failure == .noResponse || current !== link
+    // 登録し直すと、Mac が前の要求の記録を消していることがある。
+    let keepsRecord = current?.mac.linkSecret == link.mac.linkSecret
+    throw isUnanswered && keepsRecord ? .unlisted : .unconfirmed
+  }
+
+  func waitForList(of mac: Mac.ID) async {
+    await wait(upTo: nil) { [weak self] in
+      guard let link = self?.link(mac) else { return true }
+      return link.status == .connected && link.state != nil
     }
   }
 

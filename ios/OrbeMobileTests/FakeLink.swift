@@ -17,6 +17,7 @@ import OrbeRemoteWire
   var snapshotID: UUID? = UUID()
   var clockOffset: TimeInterval = 0
   var canStartFromSources = false
+  var canQueueInstructions = false
   var pushDestination: PushDestination?
   var isActive = true
   var isClosed = false
@@ -34,6 +35,8 @@ import OrbeRemoteWire
   @ObservationIgnored var startContent: Result<StartContent, RequestFailure> = .success(
     StartContent(prompt: "直して", source: "issue:7"))
   @ObservationIgnored var cancelled = CancelStartReply.Outcome.cancelled
+  @ObservationIgnored var cancelledInstruction: Result<CancelInstructionReply, RequestFailure> =
+    .success(CancelInstructionReply(outcome: .cancelled))
   @ObservationIgnored var didInstruct: (() -> Void)?
   private(set) var unanswered = 0
   private(set) var reads = 0
@@ -41,6 +44,7 @@ import OrbeRemoteWire
   private(set) var instructions: [SendInstructionRequest] = []
   private(set) var starts: [StartConversationRequest] = []
   private(set) var cancels: [CancelStartRequest] = []
+  private(set) var instructionCancels: [CancelInstructionRequest] = []
   private(set) var dismissed: [UUID] = []
   private(set) var marks: [MarkReadRequest] = []
   private(set) var deadlines: [ContinuousClock.Instant] = []
@@ -116,6 +120,14 @@ import OrbeRemoteWire
     let reply = try replies.removeFirst().get()
     didInstruct?()
     return reply
+  }
+
+  func cancelInstruction(
+    _ request: CancelInstructionRequest, by deadline: ContinuousClock.Instant
+  ) async throws(RequestFailure) -> CancelInstructionReply {
+    instructionCancels.append(request)
+    try await respond()
+    return try cancelledInstruction.get()
   }
 
   func markRead(_ request: MarkReadRequest) async throws(RequestFailure) -> MarkReadReply {
@@ -242,6 +254,10 @@ extension RegisteredMac {
       id: UUID(), name: name, endpoint: .tailscale(host: "fd7a:115c:a1e0::1", port: 47_100),
       macKey: .sample(), linkSecret: .link())
   }
+
+  var registeredAgain: RegisteredMac {
+    RegisteredMac(id: id, name: name, endpoint: endpoint, macKey: macKey, linkSecret: .link())
+  }
 }
 
 extension RemoteState.Workspace {
@@ -258,14 +274,15 @@ extension RemoteState.Tab {
   static func row(
     _ state: String?, at seconds: TimeInterval = 0, id: Int = 1, kind: String = "terminal",
     agent: String? = "claude", message: String? = nil, isDormant: Bool = false,
-    heldByJob: Bool = false, acceptsInstruction: Bool? = nil
+    heldByJob: Bool = false, acceptsInstruction: Bool? = nil, queued: [UUID] = []
   ) -> Self {
     Self(
       tabId: id, workspaceId: RemoteState.Workspace.sample.id, order: id, title: "タブ \(id)",
       kind: kind, agent: agent, agentState: state,
       stateChangedAt: state.map { _ in RemoteTimestamp(Date(timeIntervalSince1970: seconds)) },
       message: message, dormant: isDormant, heldByJob: heldByJob,
-      acceptsInstruction: acceptsInstruction ?? (isDormant || ["done", "idle"].contains(state)))
+      acceptsInstruction: acceptsInstruction ?? (isDormant || ["done", "idle"].contains(state)),
+      queuedInstructions: queued.map { .init(id: $0, text: "続けて") })
   }
 }
 

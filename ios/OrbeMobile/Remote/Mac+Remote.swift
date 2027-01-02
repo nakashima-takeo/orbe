@@ -9,7 +9,7 @@ extension Mac {
     self.init(
       id: mac.id, name: mac.name, link: Link(link), contents: link.state.map(Contents.init),
       clockOffset: link.clockOffset, snapshotID: link.snapshotID, endedRequests: ended,
-      offersWorktrees: link.canStartFromSources)
+      offersWorktrees: link.canStartFromSources, offersQueue: link.canQueueInstructions)
     contents?.requests.removeAll { answered.contains($0.id) }
   }
 }
@@ -64,7 +64,9 @@ extension Mac.Tab {
       kind: tab.kind == "terminal" ? .terminal : .harness,
       agent: tab.kind != "terminal" || tab.agentState != nil || tab.dormant ? tab.agent : nil,
       activity: Mac.Activity(tab), isDormant: tab.dormant, isHeldByJob: tab.heldByJob,
-      acceptsInstruction: tab.acceptsInstruction ?? false, startID: tab.startId)
+      acceptsInstruction: tab.acceptsInstruction ?? false, startID: tab.startId,
+      queued: (tab.queuedInstructions ?? []).map { Mac.QueuedInstruction(id: $0.id, text: $0.text) }
+    )
   }
 }
 

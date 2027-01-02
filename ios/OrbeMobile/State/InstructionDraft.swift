@@ -4,6 +4,7 @@ struct InstructionDraft: Equatable {
   private struct Attempt: Equatable {
     let id: UUID
     let since: Date?
+    let isQueued: Bool
   }
 
   var text = "" {
@@ -13,10 +14,15 @@ struct InstructionDraft: Equatable {
 
   var instruction: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-  mutating func attempt(since: Date? = nil) -> UUID {
-    if let attempt, attempt.since == since { return attempt.id }
+  var isQueued: Bool { attempt?.isQueued == true }
+
+  // Mac は、タブの状態が変わった後も、同じ ID の予約を 2 回は受け付けない。
+  mutating func attempt(since: Date? = nil, isQueued: Bool = false) -> UUID {
+    if let attempt, attempt.isQueued == isQueued, isQueued || attempt.since == since {
+      return attempt.id
+    }
     let id = UUID()
-    attempt = Attempt(id: id, since: since)
+    attempt = Attempt(id: id, since: since, isQueued: isQueued)
     return id
   }
 

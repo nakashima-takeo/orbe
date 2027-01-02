@@ -29,12 +29,12 @@ struct SampleData {
     macs = [
       Mac(
         id: Self.macBookPro, name: "MacBook Pro", link: .connected, contents: pro,
-        offersWorktrees: true),
+        offersWorktrees: true, offersQueue: true),
       Mac(
         id: Self.macMini, name: "Mac mini",
         link: isMacMiniOffline
           ? .unreachable(.macAbsent, lastConnected: today(14, 38)) : .connected,
-        contents: mini, offersWorktrees: true),
+        contents: mini, offersWorktrees: true, offersQueue: true),
     ]
   }
 }

@@ -85,6 +85,15 @@ extension [Mac] {
 
   func tab(_ ref: TabRef) -> Mac.Tab? { self[ref.mac]?.contents?.tab(ref.id) }
 
+  func canQueue(in ref: TabRef) -> Bool {
+    guard self[ref.mac]?.offersQueue == true, let tab = tab(ref) else { return false }
+    return tab.isInProgress && !tab.isHeldByJob
+  }
+
+  func lists(_ ref: QueuedRef) -> Bool {
+    tab(ref.tab)?.queued.contains { $0.id == ref.id } == true
+  }
+
   func start(_ ref: StartRef) -> Mac.Start? {
     self[ref.mac]?.contents?.starts.first { $0.id == ref.id }
   }
