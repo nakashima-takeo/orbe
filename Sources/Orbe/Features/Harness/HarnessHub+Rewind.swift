@@ -10,7 +10,7 @@ extension HarnessHub {
   var sessionHistories: [HarnessSessionHistory] { sessionList.map(\.history) }
 
   var canRewind: Bool {
-    parentHandoffBlocker == nil && rootSession.recoveryWait == nil
+    parentHandoffBlocker == nil && !isRootTurnActive && rootSession.recoveryWait == nil
   }
 
   func rewind(to entryIndex: Int, sending text: String) async throws(HarnessRewindFailure) {
@@ -64,6 +64,7 @@ extension HarnessHub {
   }
 
   private func truncateHistory(with plan: HarnessRewindPlan) {
+    nextTurnModel = nil
     let entries = rootSession.transcript.committed
     if !HarnessRewindPoint.exists(in: Array(entries[..<plan.root.keptCount])),
       case .delivered(let items, _) = entries[plan.root.keptCount],

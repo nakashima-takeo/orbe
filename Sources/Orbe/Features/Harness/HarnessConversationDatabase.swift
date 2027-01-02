@@ -17,6 +17,7 @@ final class HarnessConversationDatabase {
     let updatedAt: Date
     let approvalPolicy: HarnessApprovalPolicy
     let origin: HarnessConversationOrigin
+    var nextTurnModel: HarnessNextTurnModel?
   }
 
   struct SessionRowInput {
@@ -59,13 +60,17 @@ final class HarnessConversationDatabase {
       """
       INSERT INTO conversations (
         id, cwd, workspace_id, workspace_root_path, title, created_at, updated_at,
-        closed_at, close_origin, closed_title, approval_policy, origin
+        closed_at, close_origin, closed_title, approval_policy, origin,
+        next_turn_kind, next_turn_model, next_turn_effort
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         title = excluded.title,
         updated_at = excluded.updated_at,
-        approval_policy = excluded.approval_policy
+        approval_policy = excluded.approval_policy,
+        next_turn_kind = excluded.next_turn_kind,
+        next_turn_model = excluded.next_turn_model,
+        next_turn_effort = excluded.next_turn_effort
       """,
       [
         .text(input.id),
@@ -77,6 +82,9 @@ final class HarnessConversationDatabase {
         .date(input.updatedAt),
         .text(input.approvalPolicy.rawValue),
         .text(input.origin.rawValue),
+        .optional(input.nextTurnModel?.selection.kind.rawValue),
+        .optional(input.nextTurnModel?.selection.modelId),
+        .optional(input.nextTurnModel?.effort),
       ]
     )
   }
@@ -256,34 +264,6 @@ final class HarnessConversationDatabase {
       try deleteConversation(id: id.uuidString)
     }
     return toDelete
-  }
-
-  func appendInputHistory(cwd: String, text: String, createdAt: Date, limit: Int) throws -> Bool {
-    let cap = max(0, limit)
-    if cap == 0 {
-      try db.run("DELETE FROM input_history WHERE cwd = ?", [.text(cwd)])
-      return false
-    }
-    let latest = try db.select(
-      "SELECT text FROM input_history WHERE cwd = ? ORDER BY id DESC LIMIT 1",
-      [.text(cwd)]
-    ) { $0.text(at: 0) }.first.flatMap { $0 }
-    if latest == text { return false }
-
-    try db.run(
-      "INSERT INTO input_history (cwd, text, created_at) VALUES (?, ?, ?)",
-      [.text(cwd), .text(text), .date(createdAt)]
-    )
-    try db.run(
-      """
-      DELETE FROM input_history
-      WHERE cwd = ? AND id NOT IN (
-        SELECT id FROM input_history WHERE cwd = ? ORDER BY id DESC LIMIT ?
-      )
-      """,
-      [.text(cwd), .text(cwd), .integer(Int64(cap))]
-    )
-    return true
   }
 
   func upsertModelCache(

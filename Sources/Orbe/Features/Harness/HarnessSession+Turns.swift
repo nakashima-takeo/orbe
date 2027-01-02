@@ -50,7 +50,8 @@ extension HarnessSession {
       trackAgyQuotaWarning(chunk)
     }
     let effect = transcript.apply(
-      update, kind: kind, excludedTools: currentTranscriptExcludedTools)
+      update, kind: kind, excludedTools: currentTranscriptExcludedTools,
+      isStoppedByHandoff: turn?.isHandingOff == true)
     emitEffect(effect)
     emitPostToolUseHooks(effect.completedTools, host: host)
   }

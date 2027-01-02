@@ -25,8 +25,9 @@ func runPromptScript(server: FakeACPServer, session: FakeSession, text: String) 
       handleToolCall(server: server, session: session, rest: rest)
     case "!ran":
       handleRan(server: server, sessionId: session.id, title: rest)
-    case "!running":
-      handleRunning(server: server, sessionId: session.id, rest: rest)
+    case "!running", "!finish":
+      let handle = command == "!running" ? handleRunning : handleFinish
+      handle(server, session.id, rest)
     case "!terminal-delta":
       handleTerminalDelta(server: server, sessionId: session.id, rest: rest)
     case "!delayed-diff":
@@ -36,7 +37,7 @@ func runPromptScript(server: FakeACPServer, session: FakeSession, text: String) 
       handlePermission(server: server, sessionId: session.id, title: title)
     case "!mcp-permission":
       handleMCPPermission(server: server, sessionId: session.id, rest: rest)
-    case "!hang", "!await-steer", "!await-file":
+    case "!hang", "!await-steer", "!await-file", "!await-cancel":
       if let ending = waitCommand(command, rest, server, session) { return ending }
     case "!config-update", "!effort-update", "!commands-update":
       settingsUpdateCommand(command, rest, server, session)
@@ -68,6 +69,10 @@ private func waitCommand(
 ) -> PromptEnding? {
   if command == "!await-file" {
     waitForFile(rest)
+    return nil
+  }
+  if command == "!await-cancel" {
+    session.waitForCancel()
     return nil
   }
   guard command == "!await-steer" else {
@@ -128,6 +133,13 @@ private func handleRunning(server: FakeACPServer, sessionId: String, rest: Strin
       "status": "in_progress",
     ]
   )
+}
+
+private func handleFinish(server: FakeACPServer, sessionId: String, rest: String) {
+  let (id, status) = splitHeadAndTail(rest)
+  server.sendUpdate(
+    sessionId: sessionId,
+    update: ["sessionUpdate": "tool_call_update", "toolCallId": id, "status": status])
 }
 
 private func handleTerminalDelta(server: FakeACPServer, sessionId: String, rest: String) {

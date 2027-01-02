@@ -20,18 +20,25 @@ extension HarnessHub {
     childFailureReason: String = HarnessMessages.fallbackExhaustedStopReason
   ) {
     guard !session.isRoot else {
-      var recovered: [HarnessDelivery] = []
-      withDatabaseBatch {
-        session.appendCommitted(.fallbackExhausted(.init(mode: .stopped, detail: detail)))
-        recovered = session.takeHumanInputsDemotingOthers()
-        setUnreadCompletion(true)
-      }
-      showRootExhaustedStopBanner(detail)
-      if !recovered.isEmpty { notify(.recoveredInput(recovered)) }
-      notify(.sessionsChanged)
+      let entry = HarnessEntry.fallbackExhausted(.init(mode: .stopped, detail: detail))
+      stopRoot(recording: entry) { _ in rootExhaustedStopBanner = detail }
       return
     }
     failChildWithoutTurn(session, reason: childFailureReason, fallbackExhausted: detail)
+  }
+
+  func stopRoot(
+    recording entry: HarnessEntry, settling settle: (_ returnsInput: Bool) -> Void
+  ) {
+    var recovered: [HarnessDelivery] = []
+    withDatabaseBatch {
+      rootSession.appendCommitted(entry)
+      recovered = rootSession.takeHumanInputsDemotingOthers()
+      settle(!recovered.isEmpty)
+      setUnreadCompletion(true)
+    }
+    if !recovered.isEmpty { notify(.recoveredInput(recovered)) }
+    notify(.sessionsChanged)
   }
 
   func enterRecoveryWait(
@@ -148,11 +155,11 @@ extension HarnessHub {
   }
 
   private func abandonSuspendedTurn(of session: HarnessSession) {
-    let steered = session.transcript.committed.inputsSteeredIntoInterruptedTurn
+    let inputs = session.transcript.committed.interruptedInputs
     session.appendCommitted(.cancelled(cause: .interrupt, waits: []))
-    guard !steered.isEmpty else { return }
+    guard !inputs.steered.isEmpty else { return }
     session.enqueue(
-      delivery: HarnessMessages.notice(cause: .interrupt, steeredInputs: steered), answers: nil,
+      delivery: HarnessMessages.notice(cause: .interrupt, inputs: inputs), answers: nil,
       startsTurn: false)
   }
 

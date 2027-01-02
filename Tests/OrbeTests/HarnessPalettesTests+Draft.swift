@@ -48,7 +48,7 @@ extension HarnessPalettesTests {
 
     let live = HarnessModelTargetStub(
       state: HarnessModelTargetState(
-        currentKind: .codex, currentModel: nil, modelSwitchBlocker: nil, parentHandoffBlocker: nil),
+        currentKind: .codex, currentModel: nil, modelSwitchBlocker: nil, cliSelectionBlocker: nil),
       catalog: draftCatalog())
     XCTAssertNotNil(live.makePalette().selectedId, "ライブは先頭候補へ初期カーソルを置く")
   }
@@ -75,7 +75,7 @@ extension HarnessPalettesTests {
 
       stub.state = HarnessModelTargetState(
         currentKind: .codex, currentModel: "gpt-5.4", modelSwitchBlocker: nil,
-        parentHandoffBlocker: nil)
+        cliSelectionBlocker: nil)
       palette.sync()
 
       XCTAssertEqual(palette.selectedId, expected, query)
@@ -97,7 +97,7 @@ extension HarnessPalettesTests {
   private func draftStub(kind: HarnessAgentKind?, model: String?) -> HarnessModelTargetStub {
     let stub = HarnessModelTargetStub(
       state: HarnessModelTargetState(
-        currentKind: kind, currentModel: model, modelSwitchBlocker: nil, parentHandoffBlocker: nil),
+        currentKind: kind, currentModel: model, modelSwitchBlocker: nil, cliSelectionBlocker: nil),
       catalog: draftCatalog())
     stub.isDraft = true
     return stub

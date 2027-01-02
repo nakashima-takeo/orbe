@@ -100,7 +100,7 @@ extension HarnessHub {
   }
 
   private func resumeFromRecoveryWait(
-    _ session: HarnessSession, continuation: HarnessMessages.AutoFallbackContinuation
+    _ session: HarnessSession, continuation: HarnessMessages.TurnContinuation
   ) {
     guard let wait = releaseRecoveryWait(session) else { return }
     if let budget = wait.inProgressTurn {

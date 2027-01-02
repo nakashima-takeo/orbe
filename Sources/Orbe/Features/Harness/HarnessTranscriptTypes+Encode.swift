@@ -168,9 +168,10 @@ extension HarnessEntry {
       try c.encodeIfPresent(meta?.model, forKey: .model)
       try c.encodeIfPresent(meta?.effort, forKey: .effort)
       try c.encodeIfPresent(meta?.durationMs, forKey: .durationMs)
-    case .cancelled(let cause):
+    case .cancelled(let cause, let waits):
       try c.encode("cancelled", forKey: .outcome)
       try c.encode(cause, forKey: .cause)
+      if !waits.isEmpty { try c.encode(waits, forKey: .waits) }
     case .failed(let reason, let waits, let fallbackExhausted):
       try c.encode("failed", forKey: .outcome)
       try c.encode(reason, forKey: .reason)

@@ -159,12 +159,3 @@ extension Sequence<HarnessEntry> {
     }
   }
 }
-
-extension [HarnessEntry] {
-  fileprivate var waitsAtLastBoundary: [HarnessWait] {
-    switch lastBoundary {
-    case .outcome(.completed(let waits, _, _, _)), .outcome(.failed(_, let waits, _)): waits
-    case .outcome(.cancelled), .cancelled, nil: []
-    }
-  }
-}

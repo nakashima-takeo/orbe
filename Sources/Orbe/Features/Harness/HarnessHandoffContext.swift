@@ -18,14 +18,14 @@ struct HarnessHandoffContext {
     let fromKind: HarnessAgentKind
     let fromModel: String?
     var targetEntryLimit: Int?
-    var inProgressTurnHint = false
+    var redeliveries: [HarnessDelivery] = []
   }
 
   let promptBlock: String?
   let recentTurnCount: Int
   let changedFiles: [HarnessHandoffChangedFile]
   let totalChangedFileCount: Int
-  let resumableChildren: [HarnessHandoffResumableChild]
+  let resumableChildren: [HarnessHandoffChild]
   let totalResumableChildCount: Int
 
   static func extract(
@@ -42,19 +42,20 @@ struct HarnessHandoffContext {
       anchors: anchors, cwd: source.cwd)
     let children = collectResumableChildren(
       target: target, sessions: source.subtreeSessions, provider: source.contextProvider)
+    let runningChildren = source.subtreeSessions.filter {
+      $0.parentId == target.id && $0.isReportAwaited
+    }
     let childBlocks = children.selected.map { child in
       ChildBlock(
         entry: child.entry,
         excerpt: latestReport(of: child.session, targetEntries: targetEntries))
     }
-    var turns = Array(splitTurns(targetEntries).suffix(maxRecentTurns))
-    if source.inProgressTurnHint, let last = turns.indices.last, turns[last].status == nil {
-      turns[last].isInProgress = true
-    }
+    let turns = Array(splitTurns(targetEntries).suffix(maxRecentTurns))
     let rendered = render(
       HandoffParts(
-        files: files.selected, totalFiles: files.total, children: childBlocks,
-        totalChildren: children.total, turns: turns),
+        files: files.selected, totalFiles: files.total,
+        runningChildren: runningChildren.map(childEntry), children: childBlocks,
+        totalChildren: children.total, questions: collectOpenQuestions(source), turns: turns),
       header: HeaderFacts(
         targetId: target.parentId == nil ? nil : target.id, fromKind: source.fromKind,
         fromModel: source.fromModel),
@@ -191,7 +192,7 @@ struct HarnessHandoffContext {
 
   private struct ResumableChild {
     let session: HarnessSessionHistory
-    let entry: HarnessHandoffResumableChild
+    let entry: HarnessHandoffChild
   }
 
   private static func latestReport(
@@ -230,13 +231,14 @@ struct HarnessHandoffContext {
   private static func splitTurns(_ targetEntries: [HarnessEntry]) -> [Turn] {
     var turns: [Turn] = []
     var current: Turn?
-    func close(status: String?) {
+    func close(status: String?, isInProgress: Bool = false) {
       guard var turn = current else { return }
       turn.status = status
+      turn.isInProgress = isInProgress
       turns.append(turn)
       current = nil
     }
-    for entry in targetEntries {
+    for (index, entry) in targetEntries.enumerated() {
       switch entry {
       case .delivered(let items, _):
         if current == nil {
@@ -245,6 +247,8 @@ struct HarnessHandoffContext {
           current?.items += items
           current?.body.append(entry)
         }
+      case .outcome where targetEntries.leavesRequestUnfinished(at: index):
+        close(status: nil, isInProgress: true)
       case .cancelled, .outcome(.cancelled):
         close(status: "[中断]")
       case .outcome(.failed(let reason, _, _)):
@@ -255,7 +259,7 @@ struct HarnessHandoffContext {
         current?.body.append(entry)
       }
     }
-    close(status: nil)
+    close(status: nil, isInProgress: true)
     return turns
   }
 
@@ -305,25 +309,28 @@ extension HarnessHandoffContext {
   ) -> (selected: [ResumableChild], total: Int) {
     guard target.canSpawnChild else { return ([], 0) }
     let resumable = sessions.compactMap { child -> ResumableChild? in
-      guard child.parentId == target.id, child.isResumable else { return nil }
-      var agent: String?
+      guard child.parentId == target.id, child.isResumable, !child.isReportAwaited else {
+        return nil
+      }
+      let entry = childEntry(child)
       if let identity = child.agentIdentity {
         guard
           case .available(let definition) = provider.resolveAgentForResume(identity),
-          definition.identity == identity
+          definition.identity == identity, entry.agent != nil
         else { return nil }
-        let sanitized = HarnessTextSanitizer.sanitizeTitle(identity.name)
-        guard !sanitized.isEmpty else { return nil }
-        agent = sanitized
       }
-      return ResumableChild(
-        session: child,
-        entry: HarnessHandoffResumableChild(
-          id: child.id, agent: agent, kind: child.kind, model: child.model))
+      return ResumableChild(session: child, entry: entry)
     }
     let selected = resumable.sorted { $0.session.seq > $1.session.seq }
       .prefix(maxResumableChildren)
       .sorted { $0.session.seq < $1.session.seq }
     return (selected, resumable.count)
+  }
+
+  private static func childEntry(_ child: HarnessSessionHistory) -> HarnessHandoffChild {
+    HarnessHandoffChild(
+      id: child.id,
+      agent: HarnessTextSanitizer.sanitizeOptionalTitle(child.agentIdentity?.name),
+      kind: child.kind, model: child.model)
   }
 }

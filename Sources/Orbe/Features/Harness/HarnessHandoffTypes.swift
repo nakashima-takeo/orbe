@@ -11,7 +11,6 @@ enum HarnessParentHandoffBlocker: Equatable, Sendable {
   case effortChanging
   case approvalPolicySwitching
   case notReady
-  case turnActive
   case pendingInquiries
   case activeChildrenOrWaits
 
@@ -22,7 +21,6 @@ enum HarnessParentHandoffBlocker: Equatable, Sendable {
     case .effortChanging: self = .effortChanging
     case .approvalPolicySwitching: self = .approvalPolicySwitching
     case .notReady: self = .notReady
-    case .turnActive: self = .turnActive
     }
   }
 
@@ -33,7 +31,6 @@ enum HarnessParentHandoffBlocker: Equatable, Sendable {
     case .effortChanging: "effort の変更を実行中のため親 CLI を切り替えられません。"
     case .approvalPolicySwitching: "承認ポリシーの切替を実行中のため親 CLI を切り替えられません。"
     case .notReady: "親セッションが接続完了状態ではないため親 CLI を切り替えられません。"
-    case .turnActive: "親セッションのターン進行中または開始待ち中は親 CLI を切り替えられません。"
     case .pendingInquiries: "未回答の問い合わせがあるため親 CLI を切り替えられません。"
     case .activeChildrenOrWaits: "稼働中・待ち中の子セッションまたは未配信の報告があるため親 CLI を切り替えられません。"
     }
@@ -42,6 +39,7 @@ enum HarnessParentHandoffBlocker: Equatable, Sendable {
 
 enum HarnessParentHandoffResult: Equatable, Sendable {
   case switched(kind: HarnessAgentKind, model: String?)
+  case appliesNextTurn
   case rejected(String)
 }
 
@@ -51,7 +49,7 @@ struct HarnessHandoffChangedFile: Codable, Equatable, Sendable {
   let removedLines: Int?
 }
 
-struct HarnessHandoffResumableChild: Codable, Equatable, Sendable {
+struct HarnessHandoffChild: Codable, Equatable, Sendable {
   let id: String
   let agent: String?
   let kind: HarnessAgentKind
@@ -82,7 +80,7 @@ struct HarnessParentHandoffEntry: Equatable, Sendable {
   let recentTurnCount: Int
   let changedFiles: [HarnessHandoffChangedFile]
   let totalChangedFileCount: Int
-  let resumableChildren: [HarnessHandoffResumableChild]
+  let resumableChildren: [HarnessHandoffChild]
   let totalResumableChildCount: Int
   var trigger: HarnessHandoffTrigger = .manual
   var reasonPoolLabel: String?
@@ -108,7 +106,7 @@ extension HarnessParentHandoffEntry {
       changedFiles: try c.decode([HarnessHandoffChangedFile].self, forKey: .changedFiles),
       totalChangedFileCount: try c.decode(Int.self, forKey: .totalChangedFileCount),
       resumableChildren: try c.decode(
-        [HarnessHandoffResumableChild].self, forKey: .resumableChildren),
+        [HarnessHandoffChild].self, forKey: .resumableChildren),
       totalResumableChildCount: try c.decode(Int.self, forKey: .totalResumableChildCount),
       trigger: try c.decodeIfPresent(HarnessHandoffTrigger.self, forKey: .trigger) ?? .manual,
       reasonPoolLabel: try c.decodeIfPresent(String.self, forKey: .reasonPoolLabel),

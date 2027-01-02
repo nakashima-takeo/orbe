@@ -33,7 +33,8 @@ extension HarnessConversationDatabase {
     _ = try db.select(
       """
       SELECT id, cwd, workspace_id, workspace_root_path, title,
-             closed_at, close_origin, closed_title, approval_policy, origin
+             closed_at, close_origin, closed_title, approval_policy, origin,
+             next_turn_kind, next_turn_model, next_turn_effort
       FROM conversations
       """,
       []
@@ -57,6 +58,9 @@ extension HarnessConversationDatabase {
         originRaw: statement.text(at: 6),
         title: statement.text(at: 7)
       )
+      _ = try Self.decodeNextTurnModel(
+        kindRaw: statement.text(at: 10), model: statement.text(at: 11),
+        effort: statement.text(at: 12))
     }
     return ids
   }

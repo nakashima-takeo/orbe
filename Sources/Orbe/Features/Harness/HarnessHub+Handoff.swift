@@ -5,18 +5,19 @@ struct SessionHandoffSpec {
   let targetKind: HarnessAgentKind
   let initialModel: String?
   let initialModelMode: HarnessACPInitialModelMode
+  var effort: HarnessEffortChoice?
   let trigger: HarnessHandoffTrigger
-  let reasonMeta: HarnessHandoffReasonMeta?
-  let contextEntryLimit: Int?
-  let inProgressTurnHint: Bool
-  let recoveryGeneration: UInt64?
-  let quotaVerifier: HarnessQuotaVerifier?
+  var reasonMeta: HarnessHandoffReasonMeta?
+  var inProgressTurn: ActiveTurnBudget?
+  var recoveryGeneration: UInt64?
+  var quotaVerifier: HarnessQuotaVerifier?
 }
 
 enum SessionHandoffOutcome: Equatable {
   case switched(kind: HarnessAgentKind, model: String?)
   case notSelected
   case aborted
+  case cancelled
   case rejected(String)
 }
 
@@ -25,8 +26,12 @@ extension HarnessHub {
     session.isRoot ? "親 CLI" : "子セッション \(session.id) の CLI"
   }
 
-  private static func handoffCancelledMessage(_ session: HarnessSession) -> String {
+  static func handoffCancelledMessage(_ session: HarnessSession) -> String {
     "\(cliLabel(session)) の切り替えを中断しました。"
+  }
+
+  private static func handoffConflictedMessage(_ session: HarnessSession) -> String {
+    "切り替え中に接続の終了や承認ポリシーの変更などがあったため、\(cliLabel(session)) を切り替えられませんでした。"
   }
 
   func handoffRoot(
@@ -40,49 +45,43 @@ extension HarnessHub {
     guard targetKind != root.kind else {
       return .rejected("親セッションはすでに \(targetKind.rawValue) で接続しています。")
     }
-    if let blocker = parentHandoffBlocker { return .rejected(blocker.message) }
+    if let blocker = cliSelectionBlocker { return .rejected(blocker.message) }
     guard root.connection != nil else {
       return .rejected(HarnessParentHandoffBlocker.notReady.message)
     }
-    let initialModel: String?
-    let initialModelMode: HarnessACPInitialModelMode
-    switch selection {
-    case .explicit(let raw):
-      guard HarnessIdentifier.isValidModelName(raw) else {
-        let safe =
-          HarnessTextSanitizer.sanitizeOptionalTitle(
-            raw, limit: HarnessTextSanitizer.defaultTitleLimit)
-          ?? "（空）"
-        return .rejected("モデル「\(safe)」は指定できない形式です。")
-      }
-      (initialModel, initialModelMode) = (raw, .required)
-    case .cliDefault:
-      (initialModel, initialModelMode) = (nil, .fallbackToCurrent)
+    let target = HarnessModelTargetSelection(kind: targetKind, model: selection)
+    if let raw = target.modelId, !HarnessIdentifier.isValidModelName(raw) {
+      let safe =
+        HarnessTextSanitizer.sanitizeOptionalTitle(
+          raw, limit: HarnessTextSanitizer.defaultTitleLimit)
+        ?? "（空）"
+      return .rejected("モデル「\(safe)」は指定できない形式です。")
+    }
+    guard !defersModelSelection else {
+      selectNextTurnModel(target)
+      return .appliesNextTurn
     }
 
     pauseRecoveryWaitForManualSwitch(root)
     let outcome = await executeSessionHandoff(
       SessionHandoffSpec(
-        session: root, targetKind: targetKind, initialModel: initialModel,
-        initialModelMode: initialModelMode, trigger: .manual, reasonMeta: nil,
-        contextEntryLimit: nil, inProgressTurnHint: false, recoveryGeneration: nil,
-        quotaVerifier: nil))
+        session: root, targetKind: targetKind, initialModel: target.modelId,
+        initialModelMode: target.initialModelMode, trigger: .manual))
     switch outcome {
     case .switched(let kind, let model):
-      if origin == .manual {
-        switch selection {
-        case .explicit: onManualModelSelection?(kind, model)
-        case .cliDefault: onManualModelSelection?(kind, nil)
-        }
-      }
+      if origin == .manual { recordManualSelection(target, model: model) }
       return .switched(kind: kind, model: model)
-    case .notSelected, .aborted:
+    case .notSelected, .aborted, .cancelled:
       resumePausedRecoveryWait(root)
       return .rejected(Self.handoffCancelledMessage(root))
     case .rejected(let reason):
       resumePausedRecoveryWait(root)
       return .rejected(reason)
     }
+  }
+
+  func recordManualSelection(_ selection: HarnessModelTargetSelection, model: String?) {
+    onManualModelSelection?(selection.kind, selection.modelId == nil ? nil : model)
   }
 
   func executeSessionHandoff(_ spec: SessionHandoffSpec) async -> SessionHandoffOutcome {
@@ -94,7 +93,7 @@ extension HarnessHub {
       request: .init(
         purpose: .handoff, targetKind: spec.targetKind, opening: .new,
         initialModel: spec.initialModel, initialModelMode: spec.initialModelMode,
-        effortScene: .newSession(nil),
+        effortScene: .newSession(spec.effort),
         extractContext: { self.extractHandoffContext(for: spec) }),
       recoveryGeneration: spec.recoveryGeneration, quotaVerifier: spec.quotaVerifier)
     do {
@@ -106,7 +105,8 @@ extension HarnessHub {
     } catch {
       switch error {
       case .closing: return .rejected(HarnessParentHandoffBlocker.closing.message)
-      case .cancelled, .conflicted: return .rejected(Self.handoffCancelledMessage(session))
+      case .cancelled: return .cancelled
+      case .conflicted: return .rejected(Self.handoffConflictedMessage(session))
       case .notSelected: return .notSelected
       case .aborted: return .aborted
       case .launchFailed(let error):
@@ -123,6 +123,7 @@ extension HarnessHub {
     committed: HarnessSession.CommittedReplacement, context: HarnessHandoffContext?
   ) {
     let session = spec.session
+    if session.isRoot, spec.trigger == .manual { nextTurnModel = nil }
     guard let context else {
       session.replaceUnmaterializedHistory(with: committed)
       settleRecoveryWaitAfterManualSwitch(session)
@@ -151,8 +152,10 @@ extension HarnessHub {
     guard !session.isRoot || isMaterialized || writtenCounts[session.id] != nil else { return nil }
     var source = handoffSource(
       of: subtreeHistories(of: session), fromKind: session.kind, fromModel: session.currentModel)
-    source.targetEntryLimit = spec.contextEntryLimit
-    source.inProgressTurnHint = spec.inProgressTurnHint
+    if let turn = spec.inProgressTurn {
+      source.targetEntryLimit = turn.hasProgress ? nil : turn.turnStartCommittedCount
+      source.redeliveries = turn.originalDeliveries
+    }
     return HarnessHandoffContext.extract(source)
   }
 

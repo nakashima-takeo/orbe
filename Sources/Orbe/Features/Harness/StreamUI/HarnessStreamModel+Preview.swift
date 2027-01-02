@@ -12,7 +12,9 @@ extension HarnessStreamModel {
     let waitsBySession: [String: [HarnessWait]]
     var isLiveOverride: Bool?
     var hasRunningTurn = false
+    var isRootTurnRunning = false
     var isModelSwitching = false
+    var nextTurnModel: HarnessNextTurnModel?
     var pendingEffort: String?
     var approvalPolicy: HarnessApprovalPolicy = .auto
     var isApprovalPolicySwitching = false

@@ -15,6 +15,14 @@ extension HarnessHub {
   func switchSession(
     _ session: HarnessSession, to target: AutoSwitchTarget
   ) async -> HarnessAutoSwitchResult {
+    let result = await performVerifiedSwitch(session, to: target)
+    if result == .switched, session.isRoot { releaseNextTurnModelIfRunning() }
+    return result
+  }
+
+  private func performVerifiedSwitch(
+    _ session: HarnessSession, to target: AutoSwitchTarget
+  ) async -> HarnessAutoSwitchResult {
     guard let verifier = target.quotaVerifier else {
       return await performSessionSwitch(session, to: target)
     }
@@ -46,16 +54,14 @@ extension HarnessHub {
         initialModelMode: .required,
         trigger: target.trigger,
         reasonMeta: target.meta,
-        contextEntryLimit: target.budget.flatMap {
-          $0.hasProgress ? nil : $0.turnStartCommittedCount
-        },
-        inProgressTurnHint: target.budget?.hasProgress == true,
+        inProgressTurn: target.budget,
         recoveryGeneration: target.recoveryGeneration,
         quotaVerifier: target.quotaVerifier)
       switch await executeSessionHandoff(spec) {
       case .switched: return .switched
       case .notSelected: return .notSelected
       case .aborted: return .aborted
+      case .cancelled: return .failed(Self.handoffCancelledMessage(session))
       case .rejected(let reason): return .failed(reason)
       }
     }
@@ -87,7 +93,7 @@ extension HarnessHub {
     guard let choice = session.currentModelChoice,
       choice.options.contains(where: { $0.value == model })
     else {
-      return .failed(HarnessMessages.autoFallbackModelNotInOptions(model))
+      return .failed(HarnessMessages.modelNotInOptions(model))
     }
     let command = HarnessModelSwitchCommand(
       session: session, connection: conn, choice: choice, model: model, trigger: trigger)

@@ -164,13 +164,11 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertEqual(root.state(hasPermission: false), .working)
     XCTAssertTrue(root.hasContinuousActivity)
     XCTAssertTrue(hub.hasRunningTurn)
-    XCTAssertEqual(hub.modelSwitchBlocker, .turnActive)
-    XCTAssertEqual(hub.parentHandoffBlocker, .turnActive)
+    XCTAssertTrue(hub.isRootTurnActive)
 
     let switchResult = try Support.awaitMain { await hub.setModel("fake-large", origin: .manual) }
-    guard case .rejected = switchResult else {
-      return XCTFail("継続ターン待ち中は setModel 実呼び出しを拒否する: \(switchResult)")
-    }
+    XCTAssertEqual(switchResult, .appliesNextTurn, "継続ターン待ち中の選択は次のターンから反映する")
+    XCTAssertEqual(root.currentModel, "fake-small")
 
     hub.submitHuman("保留指示")
     XCTAssertEqual(hub.queuedHumanInputs.map(\.shown), ["保留指示"], "継続ターン待ち中の利用者入力は予約入力へ入る")

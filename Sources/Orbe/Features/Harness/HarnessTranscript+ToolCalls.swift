@@ -32,6 +32,7 @@ extension HarnessTranscript {
     _ info: HarnessACPToolCallInfo,
     kind: HarnessAgentKind,
     excludedTools: Set<String>,
+    isStoppedByHandoff: Bool,
     into effect: inout Effect
   ) {
     let id = info.toolCallId
@@ -58,7 +59,7 @@ extension HarnessTranscript {
       runningById[id] = existing
       effect.pendingChanged = true
       if existing.status == .completed || existing.status == .failed {
-        finishTool(id: id, into: &effect)
+        finishTool(id: id, isStoppedByHandoff: isStoppedByHandoff, into: &effect)
       }
     } else {
       startNewTool(id: id, merged: merged, extraOutput: extra, into: &effect)
@@ -220,8 +221,10 @@ extension HarnessTranscript {
     }
   }
 
-  private func finishTool(id: String, into effect: inout Effect) {
-    guard let entry = runningById.removeValue(forKey: id) else { return }
+  private func finishTool(id: String, isStoppedByHandoff: Bool, into effect: inout Effect) {
+    guard var entry = runningById.removeValue(forKey: id) else { return }
+    // ACP v1 のツールの状態には中断を表すものが無く、打ち切られたツールも failed で返ることがある。
+    if isStoppedByHandoff, entry.status == .failed { entry.status = .unknown }
     runningOrder.removeAll { $0 == id }
     finishedToolTitles[id] = entry.title
     let merged = mergedCalls.removeValue(forKey: id)

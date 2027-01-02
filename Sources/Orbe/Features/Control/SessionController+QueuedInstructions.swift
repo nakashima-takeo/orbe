@@ -24,9 +24,9 @@ extension SessionController {
     body.beginNextTurn(with: next.text)
   }
 
-  // 取り消せたら true。予約がもう無ければ false。
   func cancelQueuedInstruction(_ id: UUID, of tab: WorkspaceTab) throws -> Bool {
-    guard let conversation = tab.queuedConversation else { return false }
+    let isRefused = MainActor.assumeIsolated { tab.harnessBody?.refusesCancel(of: id) } ?? false
+    guard !isRefused, let conversation = tab.queuedConversation else { return false }
     let wasSaved = try queuedInstructions.remove(id, from: conversation)
     let wasWaiting = MainActor.assumeIsolated { tab.harnessBody?.cancelQueued(id) } ?? false
     return wasSaved || wasWaiting

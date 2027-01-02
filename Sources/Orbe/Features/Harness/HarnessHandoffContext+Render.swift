@@ -7,10 +7,12 @@ extension HarnessHandoffContext {
   static let turnInputLines = 40
   static let turnResponseBytes = 3_072
   static let turnResponseLines = 60
+  static let turnStepsBytes = 1_536
   static let omissionMarker = "…（以下省略）"
+  static let earlierOmissionMarker = "（ここまで省略）…"
 
   struct ChildBlock {
-    let entry: HarnessHandoffResumableChild
+    let entry: HarnessHandoffChild
     let excerpt: String
   }
 
@@ -23,8 +25,10 @@ extension HarnessHandoffContext {
   struct HandoffParts {
     let files: [HarnessHandoffChangedFile]
     let totalFiles: Int
+    let runningChildren: [HarnessHandoffChild]
     let children: [ChildBlock]
     let totalChildren: Int
+    let questions: [OpenQuestion]
     let turns: [Turn]
   }
 
@@ -33,13 +37,17 @@ extension HarnessHandoffContext {
     header facts: HeaderFacts,
     boundaryGenerator: () -> String
   ) -> (block: String?, turnCount: Int) {
-    guard !parts.files.isEmpty || !parts.children.isEmpty || !parts.turns.isEmpty else {
-      return (nil, 0)
-    }
+    guard
+      !parts.files.isEmpty || !parts.runningChildren.isEmpty || !parts.children.isEmpty
+        || !parts.questions.isEmpty || !parts.turns.isEmpty
+    else { return (nil, 0) }
     let model = HarnessTextSanitizer.sanitizeOptionalTitle(facts.fromModel) ?? "未取得"
     var boundary = boundaryGenerator()
     while true {
-      let header = trustedHeader(facts, model: model, boundary: boundary)
+      let header =
+        trustedHeader(facts, model: model, boundary: boundary)
+        + (parts.runningChildren.isEmpty ? "" : "\n" + runningChildrenGuidance)
+        + (parts.questions.isEmpty ? "" : "\n" + openQuestionsGuidance)
       let open = "<<<ORBE_HANDOFF_CONTEXT boundary=\"\(boundary)\">>>"
       let close = "<<<END_ORBE_HANDOFF_CONTEXT boundary=\"\(boundary)\">>>"
       let framing = "\(header)\n\n\(open)\n\n\(close)".utf8.count
@@ -52,6 +60,9 @@ extension HarnessHandoffContext {
       return ("\(header)\n\n\(open)\n\(body.text)\n\(close)", body.turnCount)
     }
   }
+
+  private static let runningChildrenGuidance =
+    "稼働中の子セッションからは、作業が終わると報告が届きます。続行の指示は不要です。"
 
   private static func trustedHeader(
     _ facts: HeaderFacts,
@@ -84,15 +95,21 @@ extension HarnessHandoffContext {
     let files = renderFiles(
       parts.files, total: parts.totalFiles, budget: min(maxSectionBytes, remaining()))
     if !files.isEmpty { sections.append(files) }
+    let running = renderRunningChildren(
+      parts.runningChildren, budget: min(maxSectionBytes, remaining()))
+    if !running.isEmpty { sections.append(running) }
     let children = renderChildren(
       parts.children, total: parts.totalChildren, budget: min(maxSectionBytes, remaining()))
     if !children.isEmpty { sections.append(children) }
+    let questions = renderOpenQuestions(
+      parts.questions, budget: min(maxSectionBytes, remaining()))
+    if !questions.isEmpty { sections.append(questions) }
     let turns = renderTurns(parts.turns, budget: remaining())
     if !turns.text.isEmpty { sections.append(turns.text) }
     return (sections.joined(separator: "\n\n"), turns.count)
   }
 
-  private static func renderList(
+  static func renderList(
     heading: String,
     lines: [String],
     total: Int,
@@ -126,16 +143,27 @@ extension HarnessHandoffContext {
     return renderList(heading: "## 変更ファイル", lines: lines, total: total, budget: budget)
   }
 
+  private static func renderRunningChildren(
+    _ children: [HarnessHandoffChild], budget: Int
+  ) -> String {
+    renderList(
+      heading: "## 稼働中の子セッション", lines: children.map(childLine), total: children.count,
+      budget: budget)
+  }
+
+  private static func childLine(_ child: HarnessHandoffChild) -> String {
+    let model = HarnessTextSanitizer.sanitizeOptionalTitle(child.model) ?? "既定モデル"
+    let agentPart = child.agent.map { "エージェント: \($0)、" } ?? ""
+    return "- \(child.id)（\(agentPart)CLI: \(child.kind.rawValue)、モデル: \(model)）"
+  }
+
   private static func renderChildren(
     _ children: [ChildBlock],
     total: Int,
     budget: Int
   ) -> String {
     let lines = children.map { child in
-      let entry = child.entry
-      let model = HarnessTextSanitizer.sanitizeOptionalTitle(entry.model) ?? "既定モデル"
-      let agentPart = entry.agent.map { "エージェント: \($0)、" } ?? ""
-      var line = "- \(entry.id)（\(agentPart)CLI: \(entry.kind.rawValue)、モデル: \(model)）"
+      var line = childLine(child.entry)
       let excerpt = bounded(child.excerpt, maxBytes: childExcerptBytes, maxLines: childExcerptLines)
       if !excerpt.isEmpty {
         line +=
@@ -165,12 +193,11 @@ extension HarnessHandoffContext {
 
   private static func renderTurn(_ turn: Turn) -> String {
     let input = bounded(inputText(turn.items), maxBytes: turnInputBytes, maxLines: turnInputLines)
-    var rawResponse = finalResponse(of: turn.body)
-    if turn.isInProgress, rawResponse.isEmpty {
-      rawResponse = completedSteps(of: turn.body)
-    }
-    let response = bounded(
-      rawResponse, maxBytes: turnResponseBytes, maxLines: turnResponseLines)
+    let response =
+      turn.isInProgress
+      ? progress(of: turn.body)
+      : bounded(
+        finalResponse(of: turn.body), maxBytes: turnResponseBytes, maxLines: turnResponseLines)
     let status = turn.isInProgress ? "[途中引き継ぎ]" : turn.status
     let heading = status.map { "### ターン \($0)" } ?? "### ターン"
     return """
@@ -182,21 +209,38 @@ extension HarnessHandoffContext {
       """
   }
 
-  private static func completedSteps(of body: [HarnessEntry]) -> String {
-    let steps = body.compactMap { entry -> String? in
+  private static func progress(of body: [HarnessEntry]) -> String {
+    let messages = body.compactMap { entry -> String? in
+      if case .message(let text) = entry { text } else { nil }
+    }
+    let response = boundedKeepingEnd(
+      messages.joined(separator: "\n"), maxBytes: turnResponseBytes, maxLines: turnResponseLines)
+    let steps = boundedKeepingEnd(
+      steps(of: body).joined(separator: "\n"), maxBytes: turnStepsBytes, maxLines: .max)
+    return [response, steps.isEmpty ? "" : "実行済みのステップ:\n" + steps]
+      .filter { !$0.isEmpty }.joined(separator: "\n\n")
+  }
+
+  private static func steps(of body: [HarnessEntry]) -> [String] {
+    var finished: [String] = []
+    var stopped: [String] = []
+    for entry in body {
       switch entry {
       case .tool(let tool) where tool.status == .completed:
-        return "- \(tool.displayVerb) \(tool.displaySummary)"
+        finished.append("- \(tool.displayVerb) \(tool.displaySummary)")
+      case .tool(let tool) where tool.status == .failed:
+        finished.append("- \(tool.displayVerb) \(tool.displaySummary)（失敗）")
+      case .tool(let tool) where tool.status == .unknown:
+        stopped.append("- \(tool.displayVerb) \(tool.displaySummary)（途中で停止）")
       case .agentStarted(let info):
-        return "- Agent \(info.child) 起動"
+        finished.append("- Agent \(info.child) 起動")
       case .agentResumed(let child, _, _, _):
-        return "- Agent \(child) 続行"
+        finished.append("- Agent \(child) 続行")
       default:
-        return nil
+        continue
       }
     }
-    guard !steps.isEmpty else { return "" }
-    return "実行済みのステップ:\n" + steps.suffix(maxInProgressSteps).joined(separator: "\n")
+    return finished.suffix(maxInProgressSteps) + stopped
   }
 
   static func bounded(_ raw: String, maxBytes: Int, maxLines: Int) -> String {
@@ -208,5 +252,15 @@ extension HarnessHandoffContext {
     guard room > 0, maxLines > 1 else { return "" }
     let cut = HarnessTextSanitizer.sanitizeOutputResult(raw, maxBytes: room, maxLines: maxLines - 1)
     return cut.text + marker
+  }
+
+  static func boundedKeepingEnd(_ raw: String, maxBytes: Int, maxLines: Int) -> String {
+    let full = HarnessTextSanitizer.sanitizeOutput(raw)
+    let lines = full.split(separator: "\n", omittingEmptySubsequences: false)
+    guard full.utf8.count > maxBytes || lines.count > maxLines else { return full }
+    let marker = earlierOmissionMarker + "\n"
+    let kept = lines.suffix(maxLines - 1).joined(separator: "\n").utf8
+      .suffix(maxBytes - marker.utf8.count).drop(while: UTF8.isContinuation)
+    return marker + (String(bytes: kept, encoding: .utf8) ?? "")
   }
 }

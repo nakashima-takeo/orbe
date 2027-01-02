@@ -3,6 +3,7 @@ import Foundation
 enum HarnessCancelCause: String, Codable, Equatable, Sendable {
   case interrupt
   case exit
+  case modelSwitchFailed = "model-switch-failed"
 }
 
 enum HarnessWait: Hashable, Equatable, Sendable {
@@ -143,6 +144,7 @@ enum HarnessGroupWaitingFor: Equatable, Sendable {
 enum HarnessModelEventResult: String, Codable, Equatable, Sendable {
   case switched
   case rejected
+  case failed
   case listed
   case fallback
 }
@@ -216,7 +218,7 @@ enum HarnessTurnOutcome: Equatable, Sendable {
     held: Bool,
     meta: HarnessTurnMeta? = nil
   )
-  case cancelled(cause: HarnessCancelCause)
+  case cancelled(cause: HarnessCancelCause, waits: [HarnessWait] = [])
   case failed(
     reason: String,
     waits: [HarnessWait],
@@ -300,7 +302,7 @@ enum HarnessEntry: Equatable, Sendable {
       switch entry.result {
       case .switched, .fallback:
         true
-      case .listed, .rejected:
+      case .listed, .rejected, .failed:
         false
       }
     case .skillAccepted, .agentStarted, .agentResumed, .askParentAccepted, .askUserAccepted,

@@ -5,6 +5,7 @@ enum HarnessProjectedMessage: Equatable, Sendable {
   case connectFailed
   case deadlock
   case turnFailed
+  case nextTurnSwitchFailed(HarnessDisplayText)
 
   func resolve(with localization: LocalizationStore) -> String {
     switch self {
@@ -16,6 +17,8 @@ enum HarnessProjectedMessage: Equatable, Sendable {
       localization.string(.harnessAttentionDeadlock)
     case .turnFailed:
       localization.string(.attentionTurnFailed)
+    case .nextTurnSwitchFailed(let text):
+      text.resolve(with: localization)
     }
   }
 }
@@ -91,6 +94,7 @@ struct HarnessStatusProjection: Equatable, Sendable {
     deadlocked: Bool,
     rootState: HarnessSessionState?
   ) -> HarnessProjectedMessage? {
+    if let text = hub.nextTurnModel?.failureText { return .nextTurnSwitchFailed(text) }
     if deadlocked { return .deadlock }
     if rootState == .failed { return .turnFailed }
     return sanitize(hub.rootSession.transcript.finalMessage()).map(HarnessProjectedMessage.text)

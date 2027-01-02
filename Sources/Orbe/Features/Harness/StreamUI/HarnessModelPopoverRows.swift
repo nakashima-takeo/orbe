@@ -67,12 +67,16 @@ private struct Builder {
   private var blocksAllModels: Bool { input.isSubmitting || state.modelSwitchBlocker != nil }
 
   private func blocksOtherCLI(_ kind: HarnessAgentKind) -> Bool {
-    !input.isDraft && kind != state.currentKind && state.parentHandoffBlocker != nil
+    !input.isDraft && kind != state.currentKind && state.cliSelectionBlocker != nil
+  }
+
+  private func listsSelectedModel(of kind: HarnessAgentKind) -> Bool {
+    (input.isDraft || state.nextTurnSelection != nil) && kind == state.selectedKind
   }
 
   private func blockReason(for kind: HarnessAgentKind) -> String? {
     guard !blocksAllModels, blocksOtherCLI(kind) else { return nil }
-    switch state.parentHandoffBlocker {
+    switch state.cliSelectionBlocker {
     case .pendingInquiries: return l10n.string(.harnessModelPopoverBlockedInquiries)
     case .activeChildrenOrWaits: return l10n.string(.harnessModelPopoverBlockedChildren)
     default: return nil
@@ -105,7 +109,7 @@ private struct Builder {
     guard query.admits(entry.kind) else { return nil }
     let kind = entry.kind
     let quota = input.quotasByKind[kind] ?? .idle(kind)
-    let quotaModel = kind == state.currentKind ? state.currentModel : nil
+    let quotaModel = kind == state.selectedKind ? state.selectedModel : nil
     let primaryPool = quota.primaryPool(
       forModel: quotaModel, hints: input.policy.modelHints, at: input.now)
     var headerPool = primaryPool
@@ -182,9 +186,9 @@ private struct Builder {
   ) -> [HarnessModelPopoverRow] {
     let kind = entry.kind
     let enabled = modelRowsEnabled(kind)
-    let isDraftCurrent = input.isDraft && state.currentKind == kind
+    let listsSelected = listsSelectedModel(of: kind)
     var rows: [HarnessModelPopoverRow] = []
-    if isDraftCurrent, let current = state.currentModel, query.matchesModel(current, kind: kind) {
+    if listsSelected, let current = state.selectedModel, query.matchesModel(current, kind: kind) {
       let spec = HarnessModelPopoverRows.ModelRowSpec(
         id: "\(kind.rawValue)/current", kind: kind, modelId: current, isCurrent: true,
         action: .confirmCurrent)
@@ -192,7 +196,7 @@ private struct Builder {
     }
     let defaultLabel = l10n.string(.harnessModelPopoverDefaultModel)
     if query.listsWholeSection(kind) || defaultLabel.lowercased().contains(query.term) {
-      let isCurrent = isDraftCurrent && state.currentModel == nil
+      let isCurrent = listsSelected && state.selectedModel == nil
       rows.append(
         HarnessModelPopoverRow(
           id: "\(kind.rawValue)/default", kind: kind, style: .phrase, label: defaultLabel,
@@ -241,7 +245,7 @@ private struct Builder {
   ) -> [HarnessModelPopoverRows.ModelLine] {
     let kind = entry.kind
     let enabled = modelRowsEnabled(kind)
-    let current = kind == state.currentKind ? state.currentModel : nil
+    let current = kind == state.selectedKind ? state.selectedModel : nil
     var lines = customLines(entry, current: current, enabled: enabled, layout: layout)
     for option in query.filterOptions(entry.options, kind: kind) {
       let isCurrent = current == option.value
@@ -263,7 +267,7 @@ private struct Builder {
     layout: HarnessModelPopoverRows.QuotaLayout
   ) -> [HarnessModelPopoverRows.ModelLine] {
     let kind = entry.kind
-    guard input.isDraft, state.currentKind == kind, let current,
+    guard listsSelectedModel(of: kind), let current,
       !entry.options.contains(where: { $0.value == current }),
       query.matchesModel(current, kind: kind)
     else { return [] }

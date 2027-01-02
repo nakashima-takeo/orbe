@@ -1,15 +1,20 @@
 import Foundation
 
 extension HarnessMessages {
-  enum AutoFallbackContinuation {
-    case modelSwitched
-    case handedOff
+  enum TurnSwitchReason: Equatable {
+    case quotaLimit
+    case userSelection
+  }
+
+  enum TurnContinuation: Equatable {
+    case modelSwitched(TurnSwitchReason)
+    case handedOff(TurnSwitchReason)
     case recovered
   }
 
   static func turnPrompt(
     _ budget: ActiveTurnBudget,
-    continuation: AutoFallbackContinuation?,
+    continuation: TurnContinuation?,
     cliCommands: [HarnessCLICommand],
     mcpNames: HarnessMCPConnectionNames
   ) -> String {
@@ -20,7 +25,7 @@ extension HarnessMessages {
     guard let continuation, budget.hasProgress else {
       return format(budget.originalDeliveries + steered)
     }
-    let instruction = autoFallbackContinueInstruction(continuation)
+    let instruction = continueInstruction(continuation)
     switch continuation {
     case .handedOff:
       let subject = steered.isEmpty ? "中断した作業の元の依頼は" : "中断した作業の元の依頼と、作業の途中で届いた発言は"
@@ -32,14 +37,18 @@ extension HarnessMessages {
     }
   }
 
-  private static func autoFallbackContinueInstruction(
-    _ continuation: AutoFallbackContinuation
-  ) -> String {
+  private static func continueInstruction(_ continuation: TurnContinuation) -> String {
     switch continuation {
-    case .modelSwitched:
+    case .modelSwitched(.quotaLimit):
       "利用枠の上限によりモデルを切り替えました。中断した作業を続けてください。"
-    case .handedOff:
+    case .handedOff(.quotaLimit):
       "利用枠の上限により別の CLI へ引き継ぎました。引き継ぎ情報を確認し、中断した作業を続けてください。"
+    case .modelSwitched(.userSelection):
+      "利用者の選択により、モデルを切り替えました。実行中だったツール呼び出しは途中で止まっています。"
+        + "途中で届いた発言に答えながら、中断した作業の残りを続けてください。"
+    case .handedOff(.userSelection):
+      "利用者の選択により、別の CLI へ引き継ぎました。引き継ぎ情報を確認してください。実行中だったツール呼び出しは途中で止まっています。"
+        + "途中で届いた発言に答えながら、中断した作業の残りを続けてください。"
     case .recovered:
       "利用枠が回復しました。中断した作業を続けてください。"
     }
@@ -54,7 +63,7 @@ extension HarnessMessages {
   static let requiredModelMismatch = "指定したモデルが適用されていません。"
   static let requiredEffortMismatch = "指定した effort が適用されていません。"
 
-  static func autoFallbackModelNotInOptions(_ model: String) -> String {
+  static func modelNotInOptions(_ model: String) -> String {
     "モデル \(model) は CLI のモデル一覧にありません。"
   }
 }

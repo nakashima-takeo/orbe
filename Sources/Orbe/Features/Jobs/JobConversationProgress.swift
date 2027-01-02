@@ -18,7 +18,9 @@ enum JobConversationProgress: Equatable {
     } else if root.turn?.cancelled != nil {
       self = .interrupted
     } else if !hub.deadlockedChildIds.isEmpty {
-      self = .failed("the child agents wait for an answer that cannot come")
+      self =
+        root.awaitsInputAfterFailedSwitch
+        ? .interrupted : .failed("the child agents wait for an answer that cannot come")
     } else if state.isWorkingState {
       self = .working
     } else {
@@ -38,6 +40,7 @@ enum JobConversationProgress: Equatable {
           exhausted.map { JobConversations.reason($0, isPinned: isPinned) } ?? reason)
       case .fallbackExhausted(let entry) where entry.mode == .stopped:
         return .failed(JobConversations.reason(entry.detail, isPinned: isPinned))
+      case .model(let entry) where entry.result == .failed: return .interrupted
       case .outcome(.cancelled), .cancelled, .fallbackExhausted: return .interrupted
       default: continue
       }

@@ -177,6 +177,10 @@ extension HarnessStreamEntryMapper {
       dot = .failure
       main = safeRequested ?? ""
       note = .key(.harnessLogNoteModelRejected)
+    case .failed:
+      dot = .failure
+      main = safeRequested ?? ""
+      note = .key(.harnessLogNoteFailed)
     case .listed:
       dot = .chevron
       main = safeCurrent ?? ""
@@ -332,7 +336,11 @@ extension HarnessStreamEntryMapper {
   }
 
   static func cancelCauseKey(_ cause: HarnessCancelCause) -> L10nKey {
-    cause == .interrupt ? .harnessLogCancelByInterrupt : .harnessLogCancelByExit
+    switch cause {
+    case .interrupt: .harnessLogCancelByInterrupt
+    case .exit: .harnessLogCancelByExit
+    case .modelSwitchFailed: .harnessLogCancelByModelSwitchFailure
+    }
   }
 
   static func waitDetail(_ wait: HarnessWait) -> HarnessDisplayText {

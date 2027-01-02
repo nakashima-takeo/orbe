@@ -32,11 +32,7 @@ extension HarnessHub {
     if closing { return .closing }
     let root = rootSession
     if root.configChange == .effort { return .effortChanging }
-    if root.configChange == .model || root.isReplacingConnection
-      || root.recoveryWait?.isProbing == true
-    {
-      return .modelSwitching
-    }
+    if isChangingRootModel { return .modelSwitching }
     if isApprovalPolicySwitching { return .approvalPolicySwitching }
     if root.process != .ready || root.connection == nil { return .notReady }
     return nil
@@ -44,15 +40,15 @@ extension HarnessHub {
 
   func setEffort(_ value: String) async -> HarnessSetEffortResult {
     if let blocker = effortChangeBlocker { return .rejected(blocker.message) }
+    if let nextTurnModel {
+      guard nextTurnModel.selection.modelId != nil else { return Self.unlistedEffort(value) }
+      setNextTurnEffort(value)
+      return .changed
+    }
     let root = rootSession
     guard let conn = root.connection, let reported = conn.reportedConfig().effort,
       reported.options.option(value) != nil
-    else {
-      let safeValue =
-        HarnessTextSanitizer.sanitizeOptionalTitle(
-          value, limit: HarnessTextSanitizer.defaultTitleLimit) ?? "（空）"
-      return .rejected("effort「\(safeValue)」は現在の選択肢に存在しません。")
-    }
+    else { return Self.unlistedEffort(value) }
     let awaitsNextTurn =
       root.turn != nil || root.hasPendingTurnContinuation || root.hasStartingInbox
       || root.recoveryWait != nil
@@ -66,15 +62,22 @@ extension HarnessHub {
     }
   }
 
+  private static func unlistedEffort(_ value: String) -> HarnessSetEffortResult {
+    let safeValue =
+      HarnessTextSanitizer.sanitizeOptionalTitle(
+        value, limit: HarnessTextSanitizer.defaultTitleLimit) ?? "（空）"
+    return .rejected("effort「\(safeValue)」は現在の選択肢に存在しません。")
+  }
+
   func restoreDefaultEffort() async -> HarnessSetEffortResult {
     if let blocker = effortChangeBlocker { return .rejected(blocker.message) }
     let root = rootSession
-    guard modelSwitchBlocker == nil, let conn = root.connection else {
+    guard !isRootTurnActive, let conn = root.connection else {
       return .rejected("親セッションのターン進行中または開始待ち中は effort を既定に戻せません。")
     }
     let reported = conn.reportedConfig()
     guard let effort = reported.effort else { return .changed }
-    switch root.effortRule(.modelSwitch(effort: root.desiredEffort))
+    switch root.effortRule(.modelSwitch(nil, currentEffort: root.desiredEffort))
       .decision(kind: root.kind, model: reported.model)
     {
     case .keep:

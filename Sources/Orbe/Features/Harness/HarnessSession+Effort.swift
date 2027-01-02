@@ -31,10 +31,11 @@ extension HarnessSession {
     HarnessEffortRule(scene: scene, policy: host?.effortPolicy ?? HarnessEffortPolicy())
   }
 
-  func applyEffortAfterModel(on conn: HarnessACPConnection) async throws -> String? {
-    try await conn.applyEffort(effortRule(.modelSwitch(effort: desiredEffort))) { query in
-      await self.awaitEffortQuery(query)
-    }
+  func applyEffortAfterModel(
+    _ choice: HarnessEffortChoice? = nil, on conn: HarnessACPConnection
+  ) async throws -> String? {
+    let rule = effortRule(.modelSwitch(choice, currentEffort: desiredEffort))
+    return try await conn.applyEffort(rule) { query in await self.awaitEffortQuery(query) }
   }
 
   func cancelEffortQuery() {

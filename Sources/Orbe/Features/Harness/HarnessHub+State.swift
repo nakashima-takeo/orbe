@@ -58,23 +58,26 @@ extension HarnessHub {
   var isModelSwitching: Bool { !closing && rootSession.configChange == .model }
   var isApprovalPolicySwitching: Bool { !closing && approvalPolicySwitchTarget != nil }
 
+  var isChangingRootModel: Bool {
+    let root = rootSession
+    return root.configChange == .model || root.isReplacingConnection
+      || root.recoveryWait?.isProbing == true || nextTurnModel?.phase == .applying
+  }
+
   var modelSwitchBlocker: HarnessModelSwitchBlocker? {
     if closing { return .closing }
     let root = rootSession
     if root.configChange == .effort { return .effortChanging }
-    if root.configChange == .model || root.isReplacingConnection
-      || root.recoveryWait?.isProbing == true
-    {
-      return .switching
-    }
+    if isChangingRootModel { return .switching }
     if isApprovalPolicySwitching { return .approvalPolicySwitching }
     if root.process != .ready || root.connection == nil { return .notReady }
-    if root.turn != nil || root.hasPendingTurnContinuation
-      || (root.hasStartingInbox && root.recoveryWait == nil)
-    {
-      return .turnActive
-    }
     return nil
+  }
+
+  var isRootTurnActive: Bool {
+    let root = rootSession
+    return root.turn != nil || root.hasPendingTurnContinuation
+      || (root.hasStartingInbox && root.recoveryWait == nil)
   }
 
   var approvalPolicySwitchBlocker: HarnessApprovalPolicySwitchBlocker? {

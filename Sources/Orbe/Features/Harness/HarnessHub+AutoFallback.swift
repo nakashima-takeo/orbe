@@ -46,7 +46,7 @@ enum HarnessFallbackSelection: Equatable {
 }
 
 enum HarnessAutoFallbackRun: Equatable {
-  case switched(HarnessMessages.AutoFallbackContinuation)
+  case switched(HarnessMessages.TurnContinuation)
   case stayCurrent
   case exhausted(HarnessFallbackExhaustedDetail)
   case unavailable
@@ -127,7 +127,7 @@ extension HarnessHub {
     return .exhausted
   }
 
-  func autoFallbackBeforeTurn(_ session: HarnessSession) async -> HarnessPreTurnFallbackOutcome {
+  func autoFallbackBeforeTurn(_ session: HarnessSession) async -> HarnessPreTurnOutcome {
     guard !closing, !session.stopped, let launch = fallbackLaunchContext() else {
       return .proceed
     }
@@ -181,7 +181,7 @@ extension HarnessHub {
 
   func handleTurnQuotaExceeded(
     _ session: HarnessSession, failure: HarnessTurnFailure, budget: ActiveTurnBudget
-  ) async -> HarnessTurnQuotaHandling {
+  ) async -> HarnessTurnHandling {
     guard !closing, !session.stopped, case .quotaExceeded(let exceeded) = failure.kind,
       let plan = fallbackPlan(for: session)
     else { return .notApplicable }
@@ -203,7 +203,7 @@ extension HarnessHub {
       return .notApplicable
     case .exhausted(let detail):
       session.fallbackCycle = FallbackCycleLedger()
-      guard detail.hasRecoverableQuotaCandidate else {
+      guard detail.hasRecoverableQuotaCandidate, !hasInputReservedForNextTurnModel(session) else {
         return .finish(
           .failed(
             HarnessTurnFailure(
@@ -261,7 +261,8 @@ extension HarnessHub {
         }
         switch result {
         case .switched:
-          return .switched(candidate.kind == previousKind ? .modelSwitched : .handedOff)
+          return .switched(
+            candidate.kind == previousKind ? .modelSwitched(.quotaLimit) : .handedOff(.quotaLimit))
         case .notSelected:
           continue
         case .failed(let message):

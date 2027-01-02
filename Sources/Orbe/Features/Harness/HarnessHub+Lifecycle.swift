@@ -117,36 +117,43 @@ extension HarnessHub {
     )
     let hub = HarnessHub(metadata: metadata, runtime: runtime)
     hub.inquiryQueue.restoreQuestionSequence(maxQuestionSeq)
+    hub.nextTurnModel = saved.nextTurnModel
 
     for savedSession in saved.sessions {
-      let restoredModel =
-        savedSession.parentId == nil ? (options.model ?? savedSession.model) : savedSession.model
-      let modelMode = options.modelMode(of: savedSession)
-      let session = HarnessSession(
-        config: .init(
-          id: savedSession.id,
-          seq: savedSession.seq,
-          kind: savedSession.kind,
-          parent: savedSession.parentId.flatMap { hub.sessionById[$0] },
-          agentIdentity: agentIdentity(of: savedSession),
-          requestedInitialModel: restoredModel,
-          requestedInitialModelMode: modelMode,
-          restoredModel: restoredModel,
-          resumedModelMode: modelMode,
-          restoredAgentSessionId: isUnprompted(savedSession) ? nil : savedSession.agentSessionId,
-          restoredEntries: savedSession.entries,
-          effort: savedSession.effortChoice,
-          initialAgentDefinition: nil,
-          autoFallbackDisabled: savedSession.autoFallbackDisabled
-        ),
-        host: hub
-      )
-      hub.writtenCounts[savedSession.id] = savedSession.entries.count
-      hub.registerSession(session)
-      applyResumeRecovery(to: session)
+      restoreSession(savedSession, options: options, in: hub)
     }
     hub.syncLiveProgressBaseline()
     return hub
+  }
+
+  private static func restoreSession(
+    _ saved: HarnessSavedSession, options: HarnessHubResumeOptions, in hub: HarnessHub
+  ) {
+    let restoredModel =
+      saved.parentId == nil ? (options.model ?? saved.model) : saved.model
+    let modelMode = options.modelMode(of: saved)
+    let session = HarnessSession(
+      config: .init(
+        id: saved.id,
+        seq: saved.seq,
+        kind: saved.kind,
+        parent: saved.parentId.flatMap { hub.sessionById[$0] },
+        agentIdentity: agentIdentity(of: saved),
+        requestedInitialModel: restoredModel,
+        requestedInitialModelMode: modelMode,
+        restoredModel: restoredModel,
+        resumedModelMode: modelMode,
+        restoredAgentSessionId: isUnprompted(saved) ? nil : saved.agentSessionId,
+        restoredEntries: saved.entries,
+        effort: saved.effortChoice,
+        initialAgentDefinition: nil,
+        autoFallbackDisabled: saved.autoFallbackDisabled
+      ),
+      host: hub
+    )
+    hub.writtenCounts[saved.id] = saved.entries.count
+    hub.registerSession(session)
+    applyResumeRecovery(to: session)
   }
 
   func startRootSession() async throws {
@@ -272,17 +279,9 @@ extension HarnessHub {
   private static func applyResumeRecovery(to session: HarnessSession) {
     if session.transcript.committed.endsInsideTurn {
       _ = session.transcript.add(.cancelled(cause: .exit, waits: []))
-    } else if !session.transcript.hasUndeliveredAfterLastBoundary(),
-      let boundary = session.transcript.committed.lastBoundary
-    {
-      switch boundary {
-      case .outcome(.completed(let waits, _, _, _)) where !waits.isEmpty:
-        _ = session.transcript.add(.cancelled(cause: .exit, waits: waits))
-      case .outcome(.failed(_, let waits, _)) where !waits.isEmpty:
-        _ = session.transcript.add(.cancelled(cause: .exit, waits: waits))
-      default:
-        break
-      }
+    } else if !session.transcript.hasUndeliveredAfterLastBoundary() {
+      let waits = session.transcript.committed.waitsAtLastBoundary
+      if !waits.isEmpty { _ = session.transcript.add(.cancelled(cause: .exit, waits: waits)) }
     }
 
     for delivery in session.transcript.committed.undeliveredForNextTurn {

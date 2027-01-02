@@ -317,7 +317,8 @@ extension HarnessConversationStore {
         id: canonicalId, cwd: batch.cwd, workspaceId: batch.workspaceId,
         workspaceRootPath: batch.workspaceRootPath, title: batch.title,
         createdAt: batch.createdAt, updatedAt: batch.updatedAt,
-        approvalPolicy: batch.approvalPolicy, origin: batch.origin
+        approvalPolicy: batch.approvalPolicy, origin: batch.origin,
+        nextTurnModel: batch.nextTurnModel
       ))
     if batch.clearClosure { try database.markOpened(id: canonicalId) }
     for sessionId in batch.removedSessionIds {

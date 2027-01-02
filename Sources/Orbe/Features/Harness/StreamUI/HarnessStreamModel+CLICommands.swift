@@ -7,7 +7,7 @@ extension HarnessStreamModel {
   }
 
   var cliCommandSource: CLICommandSource? {
-    if let kind = rewindSettings?.kind, kind != liveHub?.rootSession.kind {
+    if let kind = rewindSettings?.kind ?? nextTurnKind, kind != liveHub?.rootSession.kind {
       return savedCLICommandSource(of: kind)
     }
     if let root = liveHub?.rootSession {
@@ -18,6 +18,10 @@ extension HarnessStreamModel {
         ?? sessions.first(where: { $0.id == rootSessionId })?.kind
     else { return nil }
     return savedCLICommandSource(of: kind)
+  }
+
+  private var nextTurnKind: HarnessAgentKind? {
+    liveHub.flatMap { $0.isRootTurnActive ? nil : $0.nextTurnModel?.selection.kind }
   }
 
   private func savedCLICommandSource(of kind: HarnessAgentKind) -> CLICommandSource {

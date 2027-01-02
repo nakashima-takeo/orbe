@@ -133,7 +133,7 @@ extension HarnessModelPopoverQuotaTests {
       currentRootKind: .claude)
     let blockedPalette = makeKeyboardFetchPalette(
       catalog: allCachedCatalog, store: store, currentKind: .claude,
-      modelSwitchBlocker: .turnActive)
+      modelSwitchBlocker: .switching)
     XCTAssertNil(blockedPalette.selectedId)
     let codexGate = AsyncGate()
     let agyGate = AsyncGate()
@@ -178,7 +178,7 @@ extension HarnessModelPopoverQuotaTests {
       currentKind: currentKind,
       currentModel: currentKind == .claude ? "claude-opus-4-7" : nil,
       modelSwitchBlocker: modelSwitchBlocker,
-      parentHandoffBlocker: nil)
+      cliSelectionBlocker: nil)
     let target = HarnessModelPaletteTarget(
       readState: { state },
       initialCatalog: catalog,

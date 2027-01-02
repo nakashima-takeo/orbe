@@ -58,7 +58,7 @@ extension HarnessStreamEntryMapper {
         openRecoveryWait = index
       case .cancelled:
         discardIndices.append(index)
-      case .outcome(.cancelled):
+      case .outcome(.cancelled(_, let waits)) where waits.isEmpty:
         discardIndices.append(index)
       case .outcome(.failed) where !isRootSession:
         discardIndices.append(index)

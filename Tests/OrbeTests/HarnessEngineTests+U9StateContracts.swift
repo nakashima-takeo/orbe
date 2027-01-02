@@ -28,10 +28,11 @@ extension HarnessEngineTests {
     hub.submitHuman("!say quick-turn")
     XCTAssertEqual(hub.queuedHumanInputs, [], "アイドル通常送信の同期直後は送信待ち帯を出さない")
     XCTAssertTrue(hub.hasRunningTurn, "投入同期直後は hasStartingInbox により稼働中扱い")
-    XCTAssertEqual(hub.modelSwitchBlocker, .turnActive)
+    XCTAssertTrue(hub.isRootTurnActive)
+    XCTAssertNil(hub.modelSwitchBlocker, "ターンの開始待ちはモデルの選択を阻まない")
     Support.waitForOutcomes(in: hub, atLeast: 1)
     pumpMain(until: { !hub.hasRunningTurn }, timeout: Support.timeout, "通常ターン完了で非稼働へ戻る")
-    XCTAssertNil(hub.modelSwitchBlocker)
+    XCTAssertFalse(hub.isRootTurnActive)
 
     try verifyChildOnlyRunningAndQueuedHumanInputs(hub: hub)
     try verifyNonTurnWaitingAndDeadlockExcludeHasRunningTurn(hub: hub)
@@ -39,7 +40,7 @@ extension HarnessEngineTests {
     hub.submitHuman("!permission gate-before-close")
     _ = try Support.waitForPermission(in: hub, title: "gate-before-close", sessionId: "s1")
     hub.submitHuman("!say queued-before-close")
-    XCTAssertEqual(hub.modelSwitchBlocker, .turnActive)
+    XCTAssertTrue(hub.isRootTurnActive)
     XCTAssertTrue(hub.hasRunningTurn)
     XCTAssertEqual(hub.queuedHumanInputs.map(\.shown), ["!say queued-before-close"])
 
@@ -56,7 +57,7 @@ extension HarnessEngineTests {
         "Agent", ["agent": "worker", "prompt": "!permission gate-s2\n!say from-child"]))
     let gateS2 = try Support.waitForPermission(in: hub, title: "gate-s2", sessionId: "s2")
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: s1Outcomes + 1)
-    XCTAssertNil(hub.modelSwitchBlocker, "親ターン終了後の子単独稼働中は親モデル切替を阻まない")
+    XCTAssertFalse(hub.isRootTurnActive, "親ターン終了後の子単独稼働中は、親のモデルをその場で切り替えられる")
     XCTAssertTrue(hub.hasRunningTurn, "子セッションのみ稼働中でも hasRunningTurn == true")
     XCTAssertFalse(hub.queuesHumanInput, "子セッションの稼働・確認待ちだけなら、送った文は予約にならない")
 
@@ -64,7 +65,7 @@ extension HarnessEngineTests {
     hub.submitHuman("!permission gate-u9-queue")
     let gate = try Support.waitForPermission(in: hub, title: "gate-u9-queue", sessionId: "s1")
     XCTAssertTrue(hub.hasRunningTurn)
-    XCTAssertEqual(hub.modelSwitchBlocker, .turnActive)
+    XCTAssertTrue(hub.isRootTurnActive)
 
     try hub.answer(inquiryId: gateS2.id, with: .permission(optionId: "allow"))
     Support.waitForOutcomes(in: hub, sessionId: "s2", atLeast: 1)

@@ -10,6 +10,12 @@ extension HarnessStreamWorkGroupTests {
       model: .preview(screenMode: .stream(banner: nil)), scope: HarnessFileReferenceScope())
   }
 
+  private struct StoppedStepCase {
+    let label: String
+    let entries: [HarnessEntry]
+    let isStopped: Bool
+  }
+
   private struct SingleStepDetailCase {
     let label: String
     let entries: [HarnessEntry]
@@ -97,6 +103,48 @@ extension HarnessStreamWorkGroupTests {
     XCTAssertFalse(multiHeader.contains("委譲 · plan"), "複数ステップでは単一ステップ要約へ倒さない: \(multiHeader)")
   }
 
+  func testAGroupWithAStepOfUnreportedStatusAnnouncesItAndStaysExpandable() throws {
+    enableSwiftUIAccessibility()
+    let unknown = L10n.string(.harnessLogNoteUnknownStatus, .ja)
+    let stopped = HarnessEntry.tool(tool("t1", kind: "execute", status: .unknown, output: "打ち切り"))
+    let finished = HarnessEntry.tool(tool("t2", kind: "execute", output: "ok"))
+    let cases = [
+      StoppedStepCase(label: "1 件", entries: [stopped], isStopped: true),
+      StoppedStepCase(
+        label: "自動許可の記録を伴う 1 件", entries: [.autoApproved(title: "Bash"), stopped],
+        isStopped: true),
+      StoppedStepCase(label: "完了した 1 件", entries: [finished], isStopped: false),
+      StoppedStepCase(
+        label: "失敗した 2 件",
+        entries: ["t3", "t4"].map { .tool(tool($0, kind: "execute", status: .failed)) },
+        isStopped: false),
+      StoppedStepCase(label: "2 件", entries: [finished, stopped], isStopped: true),
+    ]
+    for item in cases {
+      let group = try unwrapWorkGroup(mapCommitted(item.entries).first)
+      for isOpen in [false, true] {
+        var toggledIds: [String] = []
+        let inspect: ([AXNode]) throws -> Void = { nodes in
+          let button = try XCTUnwrap(nodes.first { $0.role == .button }, item.label)
+          let spoken = [button.label, button.title].compactMap { $0 }.joined(separator: " ")
+          XCTAssertEqual(spoken.contains(unknown), item.isStopped, "\(item.label): \(spoken)")
+          XCTAssertTrue(button.performPress(), item.label)
+          XCTAssertEqual(toggledIds, [group.id], item.label)
+        }
+        try withWorkGroupRow(
+          group, isLogExpanded: { isOpen && $0 == group.id },
+          onToggle: { toggledIds.append($0) }, inspect: inspect)
+      }
+    }
+
+    let bodyless = try unwrapWorkGroup(
+      mapCommitted([.tool(tool("t1", kind: "execute", status: .unknown))]).first)
+    try withWorkGroupRow(bodyless) { nodes in
+      XCTAssertNil(nodes.first { $0.role == .button })
+      XCTAssertTrue(nodes.contains { $0.label == unknown })
+    }
+  }
+
   private func assertDelegatedStepModelLabels(in buttons: [AXNode]) {
     let buttonLabels = buttons.map {
       [$0.label, $0.title].compactMap { $0 }.joined(separator: " ")
@@ -149,21 +197,30 @@ extension HarnessStreamWorkGroupTests {
   }
 
   private func renderWorkGroupHeaderLabel(_ group: HarnessWorkGroup) throws -> String {
+    try withWorkGroupRow(group) { nodes in
+      let headerButton = try XCTUnwrap(nodes.first { $0.role == .button })
+      return [headerButton.label, headerButton.title].compactMap { $0 }.joined(separator: " ")
+    }
+  }
+
+  private func withWorkGroupRow<Result>(
+    _ group: HarnessWorkGroup,
+    isLogExpanded: @escaping (String) -> Bool = { _ in false },
+    onToggle: @escaping (String) -> Void = { _ in },
+    inspect: ([AXNode]) throws -> Result
+  ) throws -> Result {
     let window = OrbeWindowFake(
       contentRect: NSRect(x: 0, y: 0, width: 640, height: 120),
       styleMask: [.borderless], backing: .buffered, defer: false)
-    let hosting = NSHostingView(
+    window.contentView = NSHostingView(
       rootView: HarnessWorkGroupRowView(
-        group: group, fileLinks: Self.noFileLinks, isLogExpanded: { _ in false },
-        onToggle: { _ in }, onOpenSession: { _ in }
+        group: group, fileLinks: Self.noFileLinks, isLogExpanded: isLogExpanded,
+        onToggle: onToggle, onOpenSession: { _ in }
       )
       .frame(width: 640)
       .environment(\.localization, LocalizationStore(language: .ja))
       .environment(\.chromeFontResolver, ChromeFontResolver()))
-    window.contentView = hosting
     defer { window.contentView = nil }
-    let headerButton = try XCTUnwrap(
-      try accessibilityNodes(in: window).first { $0.role == .button })
-    return [headerButton.label, headerButton.title].compactMap { $0 }.joined(separator: " ")
+    return try inspect(accessibilityNodes(in: window))
   }
 }
