@@ -87,11 +87,11 @@ extension HarnessHandoffContextTests {
     var root: [HarnessEntry] = [
       Fixture.delivered(.human, "途中の依頼"), .message(text: words + "直前の説明"),
     ]
-    root += (1...8).map { command("手順 \($0)", .completed) }
+    root += (1...8).map { command("手順 \($0)", $0 == 5 ? .failed : .completed) }
     root += [.message(text: "最後の一言"), command("手順 9", .unknown)]
     let expected =
       "最後の一言\n\n実行済みのステップ:\n"
-      + (3...8).map { "- Bash 手順 \($0)\n" }.joined() + "- Bash 手順 9（途中で停止）"
+      + (3...8).map { "- Bash 手順 \($0)\($0 == 5 ? "（失敗）" : "")\n" }.joined() + "- Bash 手順 9（途中で停止）"
 
     for boundary in [
       nil, HarnessEntry.outcome(.cancelled(cause: .modelSwitchFailed, waits: [.child("s2")])),

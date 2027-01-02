@@ -222,23 +222,25 @@ extension HarnessHandoffContext {
   }
 
   private static func steps(of body: [HarnessEntry]) -> [String] {
-    var completed: [String] = []
+    var finished: [String] = []
     var stopped: [String] = []
     for entry in body {
       switch entry {
       case .tool(let tool) where tool.status == .completed:
-        completed.append("- \(tool.displayVerb) \(tool.displaySummary)")
+        finished.append("- \(tool.displayVerb) \(tool.displaySummary)")
+      case .tool(let tool) where tool.status == .failed:
+        finished.append("- \(tool.displayVerb) \(tool.displaySummary)（失敗）")
       case .tool(let tool) where tool.status == .unknown:
         stopped.append("- \(tool.displayVerb) \(tool.displaySummary)（途中で停止）")
       case .agentStarted(let info):
-        completed.append("- Agent \(info.child) 起動")
+        finished.append("- Agent \(info.child) 起動")
       case .agentResumed(let child, _, _, _):
-        completed.append("- Agent \(child) 続行")
+        finished.append("- Agent \(child) 続行")
       default:
         continue
       }
     }
-    return completed.suffix(maxInProgressSteps) + stopped
+    return finished.suffix(maxInProgressSteps) + stopped
   }
 
   static func bounded(_ raw: String, maxBytes: Int, maxLines: Int) -> String {
