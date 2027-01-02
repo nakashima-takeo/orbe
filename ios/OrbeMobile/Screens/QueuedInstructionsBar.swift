@@ -90,7 +90,7 @@ struct QueuedInstructionsBar: View {
           .copyable(first.text)
           .frame(maxWidth: .infinity, alignment: .leading)
         if queue.items.count == 1 {
-          CancelQueuedButton(instruction: ref(first))
+          CancelQueuedButton(instruction: ref(first)).id(first.id)
         } else {
           link("ほか \(queue.items.count - 1) 件", icon: .expandUp, opening: queue.tab)
         }
