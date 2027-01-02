@@ -76,6 +76,8 @@ Orbe は作業場所の準備・エージェントの起動・状態確認をま
 - [requests](spec/control/requests.md) — 答えを待つ質問・許可・計画の承認の、一覧・中身・デバイスからの答え（`get_request`・`answer_request`）
 - [remote](spec/control/remote.md) — ほかのデバイスからの接続（中継サーバーか Tailscale）・登録・許可動詞
 - [secure-channel](spec/control/secure-channel.md) — デバイスとの暗号化した接続・登録の承認・要求の遅れの上限
+- [relay](spec/control/relay.md) — 中継の要求と返事、Mac とデバイスの接続を対にする決まり
+- [relay-setup](spec/control/relay-setup.md) — 利用者の Cloudflare に置く中継サーバーの設置と、許可の安全境界
 - [instruct](spec/control/instruct.md) — デバイスからの次の指示（実行中のエージェントへの予約・取り消し）と完了の既読
 - [start](spec/control/start.md) — デバイスからの会話の開始（始める場所の候補・worktree の用意と片付け・二重実行の防止）
 - [starts](spec/control/starts.md) — 始めている途中の会話と、始まらなかった会話の一覧（`starts`・`get_start`・`cancel_start`・`dismiss_start`）

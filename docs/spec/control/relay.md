@@ -8,7 +8,7 @@ updated: 2027-01-02
 
 外からの接続を受けられない Mac と、外出先のデバイスをつなぐ。両方が中継へ WebSocket で接続し、中継は 1 組ずつ対にして、暗号文をそのまま渡す。中継は信用しない相手とする。中身の秘匿と相手の確認は[暗号化した接続](secure-channel.md)が持ち、中継が書き換えられても、中継にできるのは、接続の妨害と、時刻・量・向き・両側の IP アドレスを見ることだけ。
 
-正本は `relay/worker.js`（中継プログラム）、`Packages/OrbeRemoteWire` の `RelaySocket`（Mac とデバイスに共通の接続）、`Sources/Orbe/Features/RemoteAccess/` の `RelayConnector`（Mac の待機の接続）。
+正本は `relay/worker.js`（中継プログラム）、`Packages/OrbeRemoteWire` の `RelaySocket`（Mac とデバイスに共通の接続）、`Sources/Orbe/Features/RemoteAccess/` の `RelayConnector`（Mac の待機の接続）。利用者の Cloudflare への置き方と、そのための許可は [relay-setup](relay-setup.md) が持つ。
 
 ## 要求と返事
 
