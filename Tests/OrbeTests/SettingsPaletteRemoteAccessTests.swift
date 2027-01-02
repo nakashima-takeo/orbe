@@ -22,7 +22,8 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
   private func makePalette(_ access: RemoteAccess?) -> SettingsPaletteModel {
     let settings = access.map {
       RemoteAccessSettings(
-        access: $0, pushKeys: pushKeys, chooseKeyFile: { [unowned self] in chosenKeyFile })
+        access: $0, installer: nil, pushKeys: pushKeys,
+        chooseKeyFile: { [unowned self] in chosenKeyFile })
     }
     return SettingsPaletteModel(
       values: ScopedSettingsValues(global: SettingsLayer()), fontNames: [], agents: [],
@@ -62,7 +63,7 @@ final class SettingsPaletteRemoteAccessTests: OrbeTestCase {
   func testTheRowIsInTheAppSectionAndFoundByItsNote() throws {
     XCTAssertNil(makePalette(nil).rootRowIndex(for: .subpalette(.remoteAccess)))
     let palette = makePalette(makeMac().access)
-    for query in ["iPhone", "Tailscale", "ほかのデバイス", "通知の鍵"] {
+    for query in ["iPhone", "Tailscale", "Cloudflare", "接続方法", "ほかのデバイス", "通知の鍵"] {
       palette.render.query = query
       palette.render.onQueryChange()
       XCTAssertEqual(labels(palette), ["アプリ", "ほかのデバイスからの接続"], query)
