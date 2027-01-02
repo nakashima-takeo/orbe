@@ -17,7 +17,10 @@ extension HostedTerminal {
   }
 
   func paste(_ text: [UInt8], from sender: (any TerminalReceiver)? = nil) {
-    performForMain(sender) { [self] in process.write(screen.encoded(pasting: text)) }
+    perform(for: sender) { [self] viewer in
+      if let viewer, viewer.role != .main, !viewers.isInControl(viewer) { return }
+      process.write(screen.encoded(pasting: text))
+    }
   }
 
   func resize(_ size: TerminalSize, from sender: (any TerminalReceiver)? = nil) {

@@ -116,7 +116,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
       launch?.input += bytes
       launchAfterInput()
     case .key(let press): terminal?.press(press, from: self)
-    case .paste(let text): if role == .main { pasted += text }
+    case .paste(let text): if role != nil { pasted += text }
     case .pasteEnd:
       terminal?.paste(pasted, from: self)
       pasted = []
