@@ -89,6 +89,7 @@ final class AuthorizationReceiverTests: OrbeTestCase {
     for _ in 0..<100 { _ = try visit() }
     _ = try ReturnVisit.open(address("code=a&state=expected"))
     pumpMain(until: { results.count == 1 })
+    XCTAssertLessThanOrEqual(clock.scheduled.count, 16)
   }
 
   func testASlowRequestEndsFiveSecondsAfterItConnected() throws {
