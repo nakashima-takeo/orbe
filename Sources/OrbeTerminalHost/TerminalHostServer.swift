@@ -126,14 +126,14 @@ public final class TerminalHostServer: @unchecked Sendable {
         throw HostSwap.Failure.connectionClosed
       }
       defer { connection.resume() }
-      try Self.waitUntilReady(lifetime, until: deadline)
+      try waitUntilReady(lifetime, until: deadline)
       reportQueue.sync { reportAcceptor?.suspend() }
       defer { reportAcceptor?.resume() }
       try body(lock.withLock { terminals })
     }
   }
 
-  private static func waitUntilReady(
+  private func waitUntilReady(
     _ lifetime: HostLifetime, until deadline: DispatchTime
   ) throws(HostSwap.Failure) {
     while true {
@@ -142,7 +142,9 @@ public final class TerminalHostServer: @unchecked Sendable {
       case .ending: throw .hostEnding
       case .otherConnections:
         guard .now() < deadline else { throw .otherConnections }
-        usleep(connectionCheckInterval)
+        // つながったままの追加の画面があると、入れ替えを断り続ける。
+        lock.withLock { connections }.values.forEach { $0.closeIfAdditional() }
+        usleep(Self.connectionCheckInterval)
       }
     }
   }

@@ -72,6 +72,12 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     connection.resumeReceiving()
   }
 
+  func closeIfAdditional() {
+    queue.async { [self] in
+      if case .additional = role { connection.close() }
+    }
+  }
+
   func refuseSwap(_ failure: HostSwap.Failure) {
     HostInstance.log.warning(
       "terminal host swap refused: \(failure.logPublicSummary, privacy: .public)")
