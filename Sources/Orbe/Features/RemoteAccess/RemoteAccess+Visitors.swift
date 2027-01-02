@@ -1,43 +1,29 @@
-import Darwin
 import Foundation
 import OrbeRemoteWire
 
 extension RemoteAccess {
-  private static let visitorLimit = 16
+  static let visitorLimit = 16
 
-  func accept(from listener: RemoteListener) {
-    listener.start(from: peers) { [weak self, weak listener, visitorCount] descriptor in
-      let hasRoom = visitorCount.withLock { count in
-        guard count < Self.visitorLimit else { return false }
-        count += 1
-        return true
-      }
-      guard hasRoom else {
-        Darwin.close(descriptor)
-        return
-      }
-      DispatchQueue.main.async {
-        MainActor.assumeIsolated {
-          guard let self, let listener, listener === self.listener else {
-            Darwin.close(descriptor)
-            visitorCount.withLock { $0 -= 1 }
-            return
-          }
-          self.welcome(descriptor)
-        }
-      }
-    }
+  // 承認を待つ接続は、利用者が選ぶまで続くので数えない。
+  var hasRoomForVisitor: Bool {
+    let pendingCount = offer?.pending?.visitor == nil ? 0 : 1
+    return visitorCount.withLock { $0 } - pendingCount < Self.visitorLimit
   }
 
-  private func welcome(_ descriptor: Int32) {
-    guard let macKey = contents?.macKey,
-      let channel = RemoteChannel(
-        fd: descriptor, macKey: macKey,
-        expecting: { [expectedPeers] in expectedPeers.peer(for: $0) }, clock: remoteClock)
-    else {
+  // 呼ぶ前に、visitorCount に数えておく。
+  func welcome(_ transport: any ByteChannel, on queue: DispatchQueue) {
+    guard let macKey = contents?.macKey else {
       visitorCount.withLock { $0 -= 1 }
+      queue.async { transport.close() }
       return
     }
+    let channel = RemoteChannel(
+      over: transport, on: queue, macKey: macKey,
+      expecting: { [expectedPeers] in expectedPeers.peer(for: $0) },
+      recording: { [weak self, expectedPeers] id, outcome in
+        guard expectedPeers.record(outcome, of: id) else { return }
+        DispatchQueue.main.async { MainActor.assumeIsolated { self?.refresh() } }
+      }, clock: remoteClock)
     let visitor = RemoteVisitor(channel: channel, access: self)
     visitors.append(visitor)
     visitor.start(clock)
@@ -47,6 +33,7 @@ extension RemoteAccess {
     guard let index = visitors.firstIndex(where: { $0 === visitor }) else { return }
     visitors.remove(at: index)
     visitorCount.withLock { $0 -= 1 }
+    entrance?.update(for: allowedSecrets)
     guard offer?.pending?.visitor === visitor else { return }
     updateOffer { $0.lose(visitor) }
     notify()
@@ -85,7 +72,7 @@ extension RemoteAccess {
         validUntil: remoteClock.now))
     visitor.reply(
       HelloReply(
-        macId: macId, macName: identity.name(), endpoint: endpoint,
+        macId: macId, macName: identity.name(), endpoint: endpoint.text,
         orbeVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
           as? String ?? "dev",
         verbs: ControlServer.deviceVerbNames, now: RemoteTimestamp(date())))

@@ -9,17 +9,46 @@ final class ExpectedPeers: Sendable {
     let deadline: TimerClock.Instant?
   }
 
+  private struct State {
+    var known: [Data: Known] = [:]
+    var failures = HandshakeFailures()
+  }
+
   private let clock: TimerClock
-  private let known = OSAllocatedUnfairLock<[Data: Known]>(initialState: [:])
+  private let state = OSAllocatedUnfairLock(initialState: State())
 
   init(clock: TimerClock) {
     self.clock = clock
   }
 
+  var nextResumption: TimerClock.Instant? {
+    state.withLock { $0.failures.nextResumption(after: clock.now()) }
+  }
+
   func peer(for registrationId: Data) -> ExpectedPeer? {
-    guard let found = known.withLock({ $0[registrationId] }) else { return nil }
-    if let deadline = found.deadline, clock.now() >= deadline { return nil }
-    return found.peer
+    let now = clock.now()
+    return state.withLock { state in
+      guard let found = state.known[registrationId],
+        !state.failures.isSuspended(registrationId, at: now)
+      else { return nil }
+      if let deadline = found.deadline, now >= deadline { return nil }
+      return found.peer
+    }
+  }
+
+  func isSuspended(_ registrationId: Data) -> Bool {
+    state.withLock { $0.failures.isSuspended(registrationId, at: clock.now()) }
+  }
+
+  func hasRepeatedFailures(_ registrationId: Data) -> Bool {
+    state.withLock { $0.failures.areRepeated(registrationId) }
+  }
+
+  func record(_ outcome: RemoteChannel.HandshakeOutcome, of registrationId: Data) -> Bool {
+    state.withLock { state in
+      guard state.known[registrationId] != nil else { return false }
+      return state.failures.add(outcome, of: registrationId, at: clock.now())
+    }
   }
 
   func update(_ contents: RemoteAccessFile.Contents?, _ offer: RegistrationOffer?) {
@@ -40,6 +69,9 @@ final class ExpectedPeers: Sendable {
           deadline: offer.deadline)
       }
     }
-    self.known.withLock { $0 = known }
+    state.withLock {
+      $0.known = known
+      $0.failures.forgetAll(except: known.keys)
+    }
   }
 }

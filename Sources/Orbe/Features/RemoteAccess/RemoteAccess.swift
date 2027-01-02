@@ -11,11 +11,8 @@ final class RemoteAccess {
     case noTailnet
     case portInUse(UInt16)
     case failed(String)
+    case relay(RelayConnector.Status)
   }
-
-  private static let ports: ClosedRange<UInt16> = 40_000...49_151
-  private static let portAttempts = 20
-  private static let retryInterval: TimeInterval = 10
 
   let identity: MacIdentity
   let clock: TimerClock
@@ -27,9 +24,13 @@ final class RemoteAccess {
   let expectedPeers: ExpectedPeers
   private let file: RemoteAccessFile
   private let monitor: any TailnetAddressMonitoring
+  private let network: NetworkWatch
+  private let makeRelayChannel: RelayChannel.Make
   let peers: TailnetAddress.Range
+  let offersRelay: Bool
   private let makeMacKey: () throws -> MacKey
   private var isStarted = false
+  var isAsleep = false
   private(set) var contents: RemoteAccessFile.Contents? {
     didSet { expectedPeers.update(contents, offer) }
   }
@@ -37,27 +38,31 @@ final class RemoteAccess {
   var registration: Registration? {
     didSet { expectedPeers.update(contents, offer) }
   }
+  var chosenRoute: RemoteRoute?
   let visitorCount = OSAllocatedUnfairLock(initialState: 0)
   var visitors: [RemoteVisitor] = []
   var cancelExpiry: () -> Void = {}
-  private(set) var listener: RemoteListener?
-  private var failure: POSIXError?
-  private var cancelRetry: () -> Void = {}
+  private(set) var entrance: (any RemoteEntrance)?
+  private var cancelResumption: () -> Void = {}
   private var listeners: [UUID: () -> Void] = [:]
 
   init(
     server: ControlServer, file: RemoteAccessFile, identity: MacIdentity,
-    monitor: any TailnetAddressMonitoring,
-    peers: TailnetAddress.Range = .tailscale, clock: TimerClock = .continuous,
-    date: @escaping () -> Date = Date.init,
-    makeMacKey: @escaping () throws -> MacKey = MacKey.make
+    monitor: any TailnetAddressMonitoring, network: NetworkWatch = .system,
+    peers: TailnetAddress.Range = .tailscale, offersRelay: Bool = false,
+    clock: TimerClock = .continuous, date: @escaping () -> Date = Date.init,
+    makeMacKey: @escaping () throws -> MacKey = MacKey.make,
+    makeRelayChannel: @escaping RelayChannel.Make = RelayChannel.init(to:allowing:)
   ) {
     self.server = server
     self.file = file
     requestLog = RemoteRequestLog(directory: file.directory, date: date)
     self.identity = identity
     self.monitor = monitor
+    self.network = network
+    self.makeRelayChannel = makeRelayChannel
     self.peers = peers
+    self.offersRelay = offersRelay
     self.clock = clock
     remoteClock = RemoteClock(clock)
     expectedPeers = ExpectedPeers(clock: clock)
@@ -70,11 +75,12 @@ final class RemoteAccess {
     expectedPeers.update(contents, nil)
   }
 
-  static func forThisMac() -> RemoteAccess? {
+  static func forThisMac(offersRelay: Bool = false) -> RemoteAccess? {
     StateDir.base().map { stateDir in
       RemoteAccess(
         server: .shared, file: RemoteAccessFile(directory: stateDir),
-        identity: .current(stateDir: stateDir), monitor: SystemTailnetAddressMonitor())
+        identity: .current(stateDir: stateDir), monitor: SystemTailnetAddressMonitor(),
+        offersRelay: offersRelay)
     }
   }
 
@@ -86,26 +92,23 @@ final class RemoteAccess {
 
   var canRegister: Bool { contents != nil && (isEnabled || devices.isEmpty) }
 
+  // Tailscale の変化を見張るのは待ち受ける間だけなので、そのほかの時にも読めるようにする。
+  var isOnTailnet: Bool { monitor.readOnce() != nil }
+
   var status: Status {
     if case .failure(let error) = identity.id { return .failed(Self.reason(error)) }
     guard isEnabled || devices.isEmpty else { return .off }
-    guard isWanted else { return .noDevice }
-    if let listener { return .listening(port: listener.port) }
-    guard let failure else { return .noTailnet }
-    if failure.code == .EADDRINUSE, let port = contents?.port { return .portInUse(port) }
-    return .failed(Self.reason(failure))
+    return entrance?.status ?? .noDevice
   }
 
-  var endpoint: String? {
-    listener.map { RemoteEndpoint.text(host: $0.address.text, port: $0.port) }
-  }
+  var endpoint: RemoteEndpoint? { entrance?.endpoint }
 
   var registrationInfo: RegistrationInfo? {
-    guard let contents, let macKey = contents.macKey, let offer, let listener else { return nil }
+    guard let contents, let macKey = contents.macKey, let offer, let endpoint else { return nil }
+    if case .relay(let relay) = status, relay.isFailure { return nil }
     return RegistrationInfo(
-      macId: contents.macId, macName: identity.name(), host: listener.address.text,
-      port: listener.port, macKey: macKey.publicKey, secret: offer.secret,
-      expiresAt: offer.expiresAt)
+      macId: contents.macId, macName: identity.name(), endpoint: endpoint,
+      macKey: macKey.publicKey, secret: offer.secret, expiresAt: offer.expiresAt)
   }
 
   func addListener(_ listener: @escaping () -> Void) -> UUID {
@@ -120,7 +123,7 @@ final class RemoteAccess {
     for listener in listeners.values { listener() }
   }
 
-  private static func reason(_ error: POSIXError) -> String {
+  static func reason(_ error: POSIXError) -> String {
     String(cString: strerror(error.code.rawValue))
   }
 
@@ -147,9 +150,12 @@ final class RemoteAccess {
     refresh()
   }
 
-  func offerRegistration() {
+  // 接続方法が決まっていれば、渡した値は使わない。省くと、前の登録の情報と同じ方法で作り直す。
+  func offerRegistration(by route: RemoteRoute? = nil) {
     guard canRegister else { return }
+    let route = route ?? chosenRoute ?? .tailscale
     endOffer(with: nil, answering: ControlError(.registrationExpired))
+    chosenRoute = route
     do {
       // 登録が 1 台も無ければ、前の鍵を知る人を締め出すために作り直す。
       if devices.isEmpty || contents?.macKey == nil { contents?.macKey = try makeMacKey() }
@@ -162,26 +168,14 @@ final class RemoteAccess {
       registration = .ended(.keyFailed(error.localizedDescription))
       return refresh()
     }
-    contents?.isEnabled = true
-    saveOrLog()
-    let offer = RegistrationOffer(date: date(), now: clock.now())
-    registration = .offered(offer)
-    cancelExpiry = clock.schedule(offer.deadline, .main) { [weak self] in
-      MainActor.assumeIsolated {
-        self?.endOffer(with: .ended(.expired), answering: ControlError(.registrationExpired))
-        self?.refresh()
-      }
-    }
+    change { $0.isEnabled = true }
+    registration = .preparing(RegistrationPreparation())
     refresh()
   }
 
   func update(_ deviceKey: Data, _ change: (inout RegisteredDevice) -> Void) {
-    guard var changed = contents,
-      let index = changed.devices.firstIndex(where: { $0.deviceKey == deviceKey })
-    else { return }
-    change(&changed.devices[index])
-    contents = changed
-    saveOrLog()
+    guard let index = devices.firstIndex(where: { $0.deviceKey == deviceKey }) else { return }
+    self.change { change(&$0.devices[index]) }
     notify()
   }
 
@@ -219,6 +213,15 @@ final class RemoteAccess {
     saveError = nil
   }
 
+  // 保存に失敗しても、変えたままにして、次に保存する。
+  func change(_ change: (inout RemoteAccessFile.Contents) -> Void) {
+    if var changed = contents {
+      change(&changed)
+      contents = changed
+    }
+    saveOrLog()
+  }
+
   private func saveOrLog() {
     do {
       try commit { _ in }
@@ -232,64 +235,40 @@ final class RemoteAccess {
     }
   }
 
-  private var isWanted: Bool {
-    isEnabled && (!devices.isEmpty || validOffer != nil)
+  private var wantedRoute: RemoteRoute? {
+    guard isStarted, isEnabled, !isAsleep, !devices.isEmpty || isRegistering else { return nil }
+    return route
   }
 
-  private var wantedAddress: TailnetAddress? { isWanted ? monitor.address : nil }
+  private func makeEntrance(_ route: RemoteRoute) -> (any RemoteEntrance)? {
+    switch route {
+    case .tailscale: TailnetEntrance(for: self, watching: monitor)
+    case .relay:
+      relay.map { RelayConnector(to: $0, for: self, watching: network, by: makeRelayChannel) }
+    }
+  }
+
+  func closeEntrance() {
+    entrance?.close()
+    entrance = nil
+  }
 
   func refresh() {
-    if isStarted, isEnabled {
-      monitor.start { [weak self] in self?.refresh() }
-    } else {
-      monitor.stop()
+    let route = wantedRoute
+    if let entrance, entrance.route != route { closeEntrance() }
+    if entrance == nil, let route, let opening = makeEntrance(route) {
+      entrance = opening
+      opening.open()
     }
-    cancelRetry()
-    cancelRetry = {}
-    failure = nil
-    let address = wantedAddress
-    if let listener, listener.address != address {
-      listener.close()
-      self.listener = nil
-      if listener.address != monitor.address { disconnectAll() }
-    }
-    if let address, listener == nil { listen(at: address) }
+    entrance?.update(for: allowedSecrets)
+    advancePreparation()
+    cancelResumption()
+    cancelResumption =
+      expectedPeers.nextResumption.map { resumption in
+        clock.schedule(resumption, .main) { [weak self] in
+          MainActor.assumeIsolated { self?.refresh() }
+        }
+      } ?? {}
     notify()
-  }
-
-  private func listen(at address: TailnetAddress) {
-    do throws(POSIXError) {
-      let listener = try bind(to: address)
-      accept(from: listener)
-      self.listener = listener
-    } catch {
-      failure = error
-      cancelRetry = clock.schedule(clock.now() + Self.retryInterval, .main) { [weak self] in
-        MainActor.assumeIsolated { self?.refresh() }
-      }
-    }
-  }
-
-  private func bind(to address: TailnetAddress) throws(POSIXError) -> RemoteListener {
-    if let port = contents?.port {
-      return try RemoteListener(address: address, port: port, reusesAddress: true)
-    }
-    for _ in 1..<Self.portAttempts {
-      do throws(POSIXError) {
-        return try chooseListener(at: address)
-      } catch  where error.code == .EADDRINUSE {
-        continue
-      }
-    }
-    return try chooseListener(at: address)
-  }
-
-  private func chooseListener(at address: TailnetAddress) throws(POSIXError) -> RemoteListener {
-    // SO_REUSEADDR を付けると、ほかのアプリが全アドレスで使っている番号でも開けてしまう。
-    let listener = try RemoteListener(
-      address: address, port: .random(in: Self.ports), reusesAddress: false)
-    contents?.port = listener.port
-    saveOrLog()
-    return listener
   }
 }

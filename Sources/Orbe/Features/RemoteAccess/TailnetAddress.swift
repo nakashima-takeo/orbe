@@ -39,6 +39,7 @@ struct TailnetAddress: Equatable {
 @MainActor
 protocol TailnetAddressMonitoring: AnyObject {
   var address: TailnetAddress? { get }
+  func readOnce() -> TailnetAddress?
   func start(onChange: @escaping () -> Void)
   func stop()
 }
@@ -50,6 +51,10 @@ final class SystemTailnetAddressMonitor: TailnetAddressMonitoring {
   private(set) var address: TailnetAddress?
   private var store: SCDynamicStore?
   private var onChange: () -> Void = {}
+
+  func readOnce() -> TailnetAddress? {
+    SCDynamicStoreCreate(nil, "Orbe" as CFString, nil, nil).flatMap(Self.address)
+  }
 
   func start(onChange: @escaping () -> Void) {
     guard store == nil else { return }

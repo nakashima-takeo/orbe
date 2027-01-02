@@ -1,11 +1,14 @@
 import Foundation
 
-protocol ControlChannel: AnyObject {
-  var isDelivered: Bool { get }
-
+protocol ByteChannel: AnyObject {
   func open(for owner: any ControlChannelOwner)
   func send(_ bytes: Data)
   func close()
+}
+
+protocol ControlChannel: ByteChannel {
+  var isDelivered: Bool { get }
+
   func closeAfterDelivery()
 }
 
