@@ -100,6 +100,7 @@ extension HarnessHandoffContextTests {
     ]
     for boundaries in [
       [], [failedSwitch], [failedSwitch, .cancelled(cause: .exit, waits: [.child("s2")])],
+      [failedSwitch, Fixture.delivered(.human, "次"), .outcome(.cancelled(cause: .interrupt))],
     ] {
       let entries = root + boundaries
       let block = try XCTUnwrap(
